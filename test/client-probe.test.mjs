@@ -128,7 +128,8 @@ function makeMockCtx({ sessionId = 'std-session-1' } = {}) {
   let activeSessionId = sessionId
 
   const ctx = {
-    locale: { t: (k) => k.replace(/^plugin-dk-dsh-bots\./, '') },
+    // Cordis rejects direct reads of services outside the client inject list.
+    get locale() { throw new Error('cannot get property "locale" without inject') },
     slots: {
       entries(name) { return slotEntries.get(name) || [] },
       register(options, component) {
@@ -170,6 +171,9 @@ function makeMockCtx({ sessionId = 'std-session-1' } = {}) {
       cb(injected)
     },
     get(svc) {
+      if (svc === 'locale') return {
+        bind: (ns) => (key) => ns === 'plugin-dk-dsh-bots' && key === 'Bots' ? '助手' : key,
+      }
       if (svc === 'layout') return {
         selectPanel(id) { layoutCalls.push(['selectPanel', id]) },
         toggleSidebar() { layoutCalls.push(['toggleSidebar']) },
@@ -234,6 +238,7 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   const footerTree = React.renderNode(footerEntry.component, { wide: true }, 'footer')
   const footerBtns = collectNodes(footerTree, (n) => n.props?.['data-dk-bots-entry'] === 'footer')
   assert.equal(footerBtns.length, 1)
+  assert.ok(collectNodes(footerTree, (n) => n.props?.children?.includes('助手')).length, 'footer uses the bound locale')
 
   // SessionHeaderPill returns null on ordinary standard session!
   const headerPillEntry = ctx._slotEntries.get('conversation.session.header.actions')?.find((e) => e.options.id === 'dk-dsh-bots:session-header-pill')

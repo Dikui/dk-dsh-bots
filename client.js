@@ -4312,7 +4312,7 @@ function apply(ctx) {
   const React = require('react')
   const store = createBotsStore()
   const BotAvatar = createBotAvatarComponent(React)
-  const t = (key) => ctx.locale?.t?.(`${NS}.${key}`) || key
+  const t = (key) => ctx.get('locale')?.bind(NS)(key) ?? key
 
   const getCurrentSessionId = () => {
     try {
