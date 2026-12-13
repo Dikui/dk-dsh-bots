@@ -1,0 +1,52 @@
+{
+  "name": "dk-dsh-bots",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Stage 0 technical probe and foundation for dk-dsh-bots in DeepSeek Harness.",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "engines": {
+    "node": ">=22.19.0",
+    "dsh": "^0.3.0-rc.1"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./steward": "./src/host/steward-probe.js",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "src/host/steward-probe.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "README.md"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js && node --check src/host/steward-probe.js && node --check scripts/probe-verify.mjs",
+    "test": "node --test test/*.test.mjs",
+    "probe": "node scripts/probe-verify.mjs"
+  }
+}
