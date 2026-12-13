@@ -52,12 +52,14 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
     const snap = useStoreSnapshot(React, store)
     if (snap.surfaceMode === 'bot') return null
     const mainBot = snap.bots[0]
-    const totalNeedsYou = snap.bots.reduce((sum, b) => sum + (b.needsYouCount || 0), 0)
+    const totalNeedsYou = pendingCount(snap)
+    const label = `${t('Bots')} · ${t('待处理')}: ${totalNeedsYou}`
     return h('button', {
       type: 'button',
       className: wide ? 'bt-footer-pill' : 'bt-footer-pill is-rail',
       'data-dk-bots-entry': 'footer',
-      title: '切换至 Bots 助手工作台',
+      title: label,
+      'aria-label': label,
       onClick: () => actions.enterBotMode(),
     },
     mainBot ? h(BotAvatar, {
@@ -69,8 +71,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
       size: 18,
       interactive: false,
     }) : null,
-    wide ? h('span', null, t('Bots')) : null,
-    wide && totalNeedsYou > 0 ? h('span', { className: 'bt-footer-badge' }, String(totalNeedsYou)) : null)
+    totalNeedsYou > 0 ? h('span', { className: 'bt-footer-badge' }, String(totalNeedsYou)) : null)
   }
 
   function SessionHeaderPill(props) {
@@ -105,7 +106,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
     const otherBots = snap.bots.slice(1)
-    const totalNeedsYou = snap.bots.reduce((sum, b) => sum + (b.needsYouCount || 0), 0)
+    const totalNeedsYou = pendingCount(snap)
 
     if (!wide) {
       return h('aside', { className: 'bt-side is-rail', 'data-dk-bots-sidebar': 'rail' },
@@ -416,8 +417,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
               }, lbl))))) : null)
   }
 
-  function InboxPanel() {
-    const snap = useStoreSnapshot(React, store)
+  function inboxItems(snap) {
     const items = []
     for (const bot of snap.bots) {
       for (const tItem of snap.boardByBot[bot.id] || []) {
@@ -434,6 +434,16 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
       }
     }
 
+    return items
+  }
+
+  function pendingCount(snap) {
+    return inboxItems(snap).filter((item) => item.category === 'needs-you').length
+  }
+
+  function InboxPanel() {
+    const snap = useStoreSnapshot(React, store)
+    const items = inboxItems(snap)
     const shown = items.filter((it) => snap.inboxFilter === 'all' || it.category === snap.inboxFilter)
     const urgent = items.find((it) => it.urgent)
 

@@ -112,14 +112,16 @@ body[data-ds-dark-theme] {
 .bt-footer-pill {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: 3px;
   height: 30px;
-  width: 100%;
+  width: fit-content;
+  flex: none;
   box-sizing: border-box;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--bt-line);
-  background: var(--bt-card);
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
   color: var(--bt-ink);
   font-family: var(--bt-font);
   font-size: 12.5px;
@@ -127,20 +129,22 @@ body[data-ds-dark-theme] {
   cursor: pointer;
   transition: background-color .14s ease, border-color .14s ease, transform .12s ease;
 }
-.bt-footer-pill:hover { background: var(--bt-hover); border-color: var(--bt-line-2); }
+.bt-footer-pill:hover { background: var(--bt-hover); }
+.bt-footer-pill:focus-visible { outline: 2px solid var(--bt-accent); }
 .bt-footer-pill:active { transform: scale(.97); }
-.bt-footer-pill.is-rail { justify-content: center; width: 32px; height: 32px; padding: 0; }
+.bt-footer-pill.is-rail { min-width: 32px; height: 32px; padding: 0; gap: 1px; }
+.bt-footer-pill .dkb-avatar {
+  --bt-avatar-body: var(--bt-ink);
+  --bt-avatar-eye: var(--bt-main);
+}
+:is(:root[data-theme="dark"], :root[data-dsh-theme="dark"], body[data-ds-dark-theme]) .bt-footer-pill .dkb-avatar {
+  --bt-avatar-body: #fff;
+  --bt-avatar-eye: #141414;
+}
 .bt-footer-badge {
-  margin-left: auto;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--bt-accent-soft);
   color: var(--bt-accent);
   font-size: 11px;
-  line-height: 18px;
-  text-align: center;
+  line-height: 1;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }

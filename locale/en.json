@@ -4,6 +4,7 @@
     "description": "DS-Bot dual-surface agent workbench, bidirectional board, memory recall, and 3D SDF dynamic avatars"
   },
   "Bots": "Bots",
+  "待处理": "Pending",
   "Bots Inbox": "Bots Inbox",
   "Bot 详情": "Bot Details"
 }

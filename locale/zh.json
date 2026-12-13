@@ -4,6 +4,7 @@
     "description": "支持 DS-Bot 双态表面切换、人机双向看板、记忆召回与 3D SDF 动态头像的协作中心"
   },
   "Bots": "Bots",
+  "待处理": "待处理",
   "Bots Inbox": "Bots 收件箱",
   "Bot 详情": "Bot 详情"
 }

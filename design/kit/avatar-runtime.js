@@ -2073,7 +2073,7 @@ function renderPlanToSvgDom(svgEl, plan) {
   if (plan.bodyPath) {
     const body = svgEl.ownerDocument.createElementNS(ns, 'path')
     body.setAttribute('d', plan.bodyPath)
-    body.setAttribute('fill', plan.fill)
+    body.setAttribute('fill', `var(--bt-avatar-body, ${plan.fill})`)
     body.setAttribute('fill-rule', 'nonzero')
     svgEl.appendChild(body)
   }
@@ -2093,7 +2093,7 @@ function renderPlanToSvgDom(svgEl, plan) {
   for (const eye of plan.eyePaths) {
     const p = svgEl.ownerDocument.createElementNS(ns, 'path')
     p.setAttribute('d', eye.d)
-    p.setAttribute('fill', plan.eyeFill)
+    p.setAttribute('fill', `var(--bt-avatar-eye, ${plan.eyeFill})`)
     if (eye.opacity < 1) p.setAttribute('opacity', String(eye.opacity))
     svgEl.appendChild(p)
   }

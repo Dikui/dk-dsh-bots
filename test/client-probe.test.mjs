@@ -238,7 +238,12 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   const footerTree = React.renderNode(footerEntry.component, { wide: true }, 'footer')
   const footerBtns = collectNodes(footerTree, (n) => n.props?.['data-dk-bots-entry'] === 'footer')
   assert.equal(footerBtns.length, 1)
-  assert.ok(collectNodes(footerTree, (n) => n.props?.children?.includes('助手')).length, 'footer uses the bound locale')
+  for (const button of [footerBtns[0], React.renderNode(footerEntry.component, { wide: false }, 'footer-rail')]) {
+    assert.equal(button.props['aria-label'], '助手 · 待处理: 3')
+    assert.equal(collectNodes(button, (n) => n.props?.children?.includes('助手')).length, 0)
+    const badge = collectNodes(button, (n) => n.props?.className === 'bt-footer-badge')[0]
+    assert.equal(badge.props.children[0], '3', 'two unfinished requests and one pending approval')
+  }
 
   // SessionHeaderPill returns null on ordinary standard session!
   const headerPillEntry = ctx._slotEntries.get('conversation.session.header.actions')?.find((e) => e.options.id === 'dk-dsh-bots:session-header-pill')
