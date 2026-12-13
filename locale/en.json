@@ -1,25 +1,9 @@
 {
   "meta": {
     "title": "DK Bots",
-    "description": "Stage 0 technical probe verifying official sidebar slots and custom context steward preset isolation on DeepSeek Harness 0.3.0-rc.1."
+    "description": "DS-Bot dual-surface agent workbench, bidirectional board, memory recall, and 3D SDF dynamic avatars"
   },
-  "sidebarHeading": "Bots",
-  "workbenchTitle": "Bots Workbench",
-  "boardTabTitle": "Bot Board",
-  "boardTabDesc": "Preview shared task board, layered memory, and Stage 0 probe status.",
-  "openWorkbench": "Workbench",
-  "probeReady": "Stage 0 probe ready",
-  "loading": "Loading probe status…",
-  "refresh": "Refresh",
-  "createSession": "New dk-bot session",
-  "runHandoff": "Test segment handoff + FTS5 recall",
-  "openChat": "Open chat",
-  "presetStatus": "Preset isolation",
-  "stewardStatus": "Custom steward",
-  "sqliteStatus": "SQLite FTS5 trigram",
-  "recallHits": "Recall hits",
-  "needsYouBadge": "{count} pending",
-  "readyLabel": "Verified",
-  "pendingLabel": "Pending",
-  "boardPreviewHint": "Board & memory workbench shell ready for Stage 1–3."
+  "Bots": "Bots",
+  "Bots Inbox": "Bots Inbox",
+  "Bot 详情": "Bot Details"
 }

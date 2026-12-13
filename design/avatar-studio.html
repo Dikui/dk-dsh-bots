@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>dk-avatar/v1 3D SDF 动态头像规范实验室</title>
+  <link rel="stylesheet" href="./kit/tokens.css" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --st-bg: var(--bg, #141414);
+      --st-surface: var(--surface, #1b1b1b);
+      --st-card: var(--card, #1f1f1f);
+      --st-bubble: var(--bubble, #262626);
+      --st-ink: var(--text, #f2f2f2);
+      --st-muted: var(--muted, rgba(242, 242, 242, 0.62));
+      --st-faint: var(--faint, rgba(242, 242, 242, 0.44));
+      --st-line: var(--border, rgba(255, 255, 255, 0.09));
+      --st-line-2: var(--border-strong, rgba(255, 255, 255, 0.16));
+      --st-accent: var(--accent, #5b7bff);
+    }
+    html[data-theme="light"] {
+      color-scheme: light;
+      --st-bg: #f5f6f8;
+      --st-surface: #ffffff;
+      --st-card: #ffffff;
+      --st-bubble: #eef0f3;
+      --st-ink: #141414;
+      --st-muted: rgba(20, 20, 20, 0.62);
+      --st-faint: rgba(20, 20, 20, 0.42);
+      --st-line: rgba(20, 20, 20, 0.08);
+      --st-line-2: rgba(20, 20, 20, 0.16);
+      --st-accent: #4d6bfe;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--st-bg);
+      color: var(--st-ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 24px;
+      background: color-mix(in srgb, var(--st-bg) 82%, transparent);
+      backdrop-filter: blur(18px) saturate(1.5);
+      border-bottom: 1px solid var(--st-line);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(91, 123, 255, 0.16);
+      color: var(--st-accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(127, 127, 127, 0.14);
+      gap: 2px;
+    }
+    .seg button, .pill-btn {
+      height: 28px;
+      padding: 0 11px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--st-muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .seg button[aria-selected="true"] {
+      background: var(--st-card);
+      color: var(--st-ink);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    }
+    .pill-btn {
+      border: 1px solid var(--st-line);
+      background: var(--st-card);
+      color: var(--st-ink);
+      border-radius: 8px;
+    }
+    .pill-btn:hover { border-color: var(--st-line-2); }
+    select.ctrl-sel {
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--st-line);
+      background: var(--st-card);
+      color: var(--st-ink);
+      font-size: 12.5px;
+    }
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 22px 24px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+    .sec-title {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .sec-title h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .sec-sub { font-size: 12px; color: var(--st-muted); }
+
+    .roster-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 1100px) {
+      .roster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    .char-card {
+      background: var(--st-card);
+      border: 1px solid var(--st-line);
+      border-radius: 16px;
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      transition: border-color .14s ease, transform .14s ease;
+    }
+    .char-card[data-active="true"] {
+      border-color: var(--st-accent);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--st-accent) 40%, transparent);
+    }
+    .char-head {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .char-name { font-size: 13px; font-weight: 600; }
+    .char-id { font-size: 11px; color: var(--st-faint); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .ink-dots { display: flex; gap: 5px; }
+    .ink-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+    .ink-dot[aria-pressed="true"] { border-color: var(--st-ink); transform: scale(1.15); }
+
+    .mid-split {
+      display: grid;
+      grid-template-columns: 360px minmax(0, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 980px) { .mid-split { grid-template-columns: 1fr; } }
+
+    .panel-box {
+      background: var(--st-card);
+      border: 1px solid var(--st-line);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .sizes-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      align-items: end;
+    }
+    .size-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 6px;
+      border-radius: 12px;
+      background: var(--st-surface);
+      border: 1px solid var(--st-line);
+    }
+    .size-lbl { font-size: 11px; color: var(--st-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .states-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+    }
+    @media (max-width: 1100px) { .states-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .state-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 6px;
+      border-radius: 12px;
+      border: 1px solid var(--st-line);
+      background: var(--st-surface);
+      color: var(--st-ink);
+      cursor: pointer;
+      font-size: 11.5px;
+    }
+    .state-btn[aria-pressed="true"] {
+      border-color: var(--st-accent);
+      background: rgba(91, 123, 255, 0.14);
+    }
+
+    .studio-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) 360px;
+      gap: 16px;
+    }
+    @media (max-width: 980px) { .studio-grid { grid-template-columns: 1fr; } }
+    textarea.bp-editor {
+      width: 100%;
+      min-height: 250px;
+      border-radius: 12px;
+      border: 1px solid var(--st-line);
+      background: var(--st-surface);
+      color: var(--st-ink);
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      resize: vertical;
+    }
+    .err-banner {
+      padding: 8px 12px;
+      border-radius: 10px;
+      background: rgba(255, 107, 114, 0.14);
+      border: 1px solid rgba(255, 107, 114, 0.35);
+      color: #ff8e94;
+      font-size: 12px;
+    }
+    .custom-preview-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex: 1;
+      min-height: 220px;
+      border-radius: 14px;
+      background: var(--st-surface);
+      border: 1px solid var(--st-line);
+      padding: 16px;
+    }
+    .meta-line { font-size: 11.5px; color: var(--st-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong style="font-size:15px;">DK Bots 3D SDF 动态头像规范实验室</strong>
+      <span class="brand-tag">dk-avatar/v1</span>
+    </div>
+    <div class="controls">
+      <div class="seg" role="tablist" aria-label="动效等级">
+        <button type="button" class="motion-btn" data-motion="off" aria-selected="false">关闭 (off)</button>
+        <button type="button" class="motion-btn" data-motion="subtle" aria-selected="false">微动效 (subtle)</button>
+        <button type="button" class="motion-btn" data-motion="expressive" aria-selected="true">生动 (expressive)</button>
+      </div>
+      <select id="state-select" class="ctrl-sel" aria-label="当前 Bot 状态"></select>
+      <button type="button" id="theme-toggle" class="pill-btn">切换浅色/深色</button>
+      <button type="button" id="poke-all" class="pill-btn">全部戳一下互动</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section>
+      <div class="sec-title">
+        <h2>内置 6 款原创 3D SDF 角色（真 3D 体积 · Surface Nets · Marching Triangles 轮廓）</h2>
+        <span class="sec-sub">移动鼠标触发安全目光追踪与轻抚压扁，点击头像触发 360° / 720° 互动反馈</span>
+      </div>
+      <div id="roster-grid" class="roster-grid"></div>
+    </section>
+
+    <section class="mid-split">
+      <div class="panel-box">
+        <div class="sec-title" style="margin:0;">
+          <h2>多尺寸可读性标尺</h2>
+          <span id="size-char-label" class="sec-sub">pebble</span>
+        </div>
+        <div id="sizes-row" class="sizes-row"></div>
+        <div class="sec-sub">
+          20px 用于侧栏超紧凑位置，24px 用于灵动岛顶栏与列表，36px 用于左侧列表主行，60px 用于 Main Bot Hero Tile 与抽屉头部。
+        </div>
+      </div>
+
+      <div class="panel-box">
+        <div class="sec-title" style="margin:0;">
+          <h2>11 态动作语言矩阵（当前角色）</h2>
+          <span class="sec-sub">点击任意状态卡片切换全局实时演示</span>
+        </div>
+        <div id="states-grid" class="states-grid"></div>
+      </div>
+    </section>
+
+    <section class="panel-box">
+      <div class="sec-title" style="margin:0;">
+        <h2>自由设计：实时 `AvatarBlueprint` JSON 工坊</h2>
+        <div class="controls">
+          <button type="button" class="pill-btn preset-btn" data-preset="compass">示例：指南针（带顶环）</button>
+          <button type="button" class="pill-btn preset-btn" data-preset="lantern">查看：小提灯（双环轮廓）</button>
+          <button type="button" class="pill-btn preset-btn" data-preset="image">示例：静态图兜底 (imageUrl)</button>
+        </div>
+      </div>
+      <div class="studio-grid">
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <textarea id="bp-editor" class="bp-editor" spellcheck="false"></textarea>
+          <div id="bp-error" class="err-banner" style="display:none;"></div>
+        </div>
+        <div class="custom-preview-stage">
+          <div id="custom-stage" style="width:120px; height:120px; display:flex; align-items:center; justify-content:center;"></div>
+          <div id="custom-stats" class="meta-line">加载中…</div>
+          <div class="sec-sub">编辑左侧 JSON 即时校验并编译 3D Surface Nets 网格</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./kit/avatar-runtime.js"></script>
+  <script>
+    (function () {
+      const A = window.DkAvatar;
+      const STATE_LABELS = {
+        resting: '休息 resting',
+        idle: '待命 idle',
+        listening: '聆听 listening',
+        thinking: '思考 thinking',
+        working: '工作 working',
+        calling: '调用 calling',
+        speaking: '回复 speaking',
+        waiting: '待批 waiting',
+        completed: '完成 completed',
+        error: '异常 error',
+        celebrating: '庆祝 celebrating',
+      };
+
+      const PRESETS = {
+        compass: {
+          spec: 'dk-avatar/v1',
+          id: 'compass-studio',
+          label: '指南针',
+          defaultInk: 'amber',
+          cell: 0.10,
+          bound: 1.48,
+          eyeScale: 0.96,
+          primitives: [
+            { shape: 'ellipsoid', op: 'union', at: [0, -0.08, 0], params: { rx: 0.72, ry: 0.62, rz: 0.56 } },
+            { shape: 'roundCone', op: 'smoothUnion', k: 0.14, at: [0, 0.56, 0], params: { a: [0, -0.18, 0], b: [0, 0.22, 0], r1: 0.24, r2: 0.08 } },
+            { shape: 'torus', op: 'union', at: [0, 0.90, 0], params: { major: 0.18, minor: 0.065 } },
+          ],
+          decals: [
+            { kind: 'ellipse', at: [-0.22, -0.34, 0.54], size: [0.28, 0.12], rot: 0.22, tone: 'light', alpha: 0.20 },
+          ],
+          eyes: { left: [-0.22, -0.06, 0.58], right: [0.22, -0.06, 0.58] },
+        },
+        lantern: A.getAvatarBlueprint('lantern'),
+        image: {
+          spec: 'dk-avatar/v1',
+          id: 'flat-badge',
+          label: 'SVG 图兜底',
+          defaultInk: 'slate',
+          imageUrl: 'data:image/svg+xml;utf8,' + encodeURIComponent(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#7CA3FF"/><circle cx="38" cy="46" r="6" fill="#0D172B"/><circle cx="62" cy="46" r="6" fill="#0D172B"/></svg>'
+          ),
+        },
+      };
+
+      let currentMotion = 'expressive';
+      let currentState = 'idle';
+      let selectedId = 'pebble';
+      const inkOverrides = {};
+      const mountedRoster = [];
+      let mountedSizes = [];
+      let mountedStates = [];
+      let customMount = null;
+
+      const stateSelect = document.getElementById('state-select');
+      for (const st of A.BOT_STATES) {
+        const opt = document.createElement('option');
+        opt.value = st;
+        opt.textContent = STATE_LABELS[st] || st;
+        stateSelect.appendChild(opt);
+      }
+      stateSelect.value = currentState;
+
+      const rosterGrid = document.getElementById('roster-grid');
+      const allInks = Object.values(A.INKS);
+
+      function renderRoster() {
+        while (mountedRoster.length) mountedRoster.pop().destroy();
+        rosterGrid.innerHTML = '';
+        for (const bp of A.BUILTIN_BLUEPRINTS) {
+          const activeInk = inkOverrides[bp.id] || bp.defaultInk;
+          const card = document.createElement('div');
+          card.className = 'char-card';
+          card.dataset.active = String(selectedId === bp.id);
+
+          const head = document.createElement('div');
+          head.className = 'char-head';
+          head.innerHTML = `<span class="char-name">${bp.label}</span><span class="char-id">${bp.id}</span>`;
+          head.addEventListener('click', () => {
+            selectedId = bp.id;
+            renderRoster();
+            renderSizeStrip();
+            renderStateMatrix();
+          });
+
+          const slot = document.createElement('div');
+          slot.style.cssText = 'width:84px;height:84px;display:flex;align-items:center;justify-content:center;';
+
+          const dots = document.createElement('div');
+          dots.className = 'ink-dots';
+          for (const ink of allInks) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'ink-dot';
+            btn.title = ink.label;
+            btn.style.background = ink.dark;
+            btn.setAttribute('aria-pressed', String(activeInk === ink.id));
+            btn.addEventListener('click', () => {
+              inkOverrides[bp.id] = ink.id;
+              renderRoster();
+              if (selectedId === bp.id) {
+                renderSizeStrip();
+                renderStateMatrix();
+              }
+            });
+            dots.appendChild(btn);
+          }
+
+          card.appendChild(head);
+          card.appendChild(slot);
+          card.appendChild(dots);
+          rosterGrid.appendChild(card);
+
+          mountedRoster.push(A.mountAvatar(slot, {
+            botId: `studio-${bp.id}`,
+            avatarId: bp.id,
+            ink: activeInk,
+            state: currentState,
+            motion: currentMotion,
+            size: 84,
+            interactive: true,
+          }));
+        }
+      }
+
+      const sizesRow = document.getElementById('sizes-row');
+      function renderSizeStrip() {
+        while (mountedSizes.length) mountedSizes.pop().destroy();
+        sizesRow.innerHTML = '';
+        const bp = A.getAvatarBlueprint(selectedId);
+        document.getElementById('size-char-label').textContent = `${bp.label} (${bp.id})`;
+        const ink = inkOverrides[bp.id] || bp.defaultInk;
+        for (const sz of [20, 24, 36, 60]) {
+          const cell = document.createElement('div');
+          cell.className = 'size-cell';
+          const box = document.createElement('div');
+          box.style.cssText = `width:${sz}px;height:${sz}px;display:flex;align-items:center;justify-content:center;`;
+          const lbl = document.createElement('span');
+          lbl.className = 'size-lbl';
+          lbl.textContent = `${sz}px`;
+          cell.appendChild(box);
+          cell.appendChild(lbl);
+          sizesRow.appendChild(cell);
+          mountedSizes.push(A.mountAvatar(box, {
+            botId: `sz-${bp.id}-${sz}`,
+            avatarId: bp.id,
+            ink,
+            state: currentState,
+            motion: currentMotion,
+            size: sz,
+          }));
+        }
+      }
+
+      const statesGrid = document.getElementById('states-grid');
+      function renderStateMatrix() {
+        while (mountedStates.length) mountedStates.pop().destroy();
+        statesGrid.innerHTML = '';
+        const bp = A.getAvatarBlueprint(selectedId);
+        const ink = inkOverrides[bp.id] || bp.defaultInk;
+        for (const st of A.BOT_STATES) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'state-btn';
+          btn.setAttribute('aria-pressed', String(st === currentState));
+          const box = document.createElement('div');
+          box.style.cssText = 'width:36px;height:36px;display:flex;align-items:center;justify-content:center;';
+          const lbl = document.createElement('span');
+          lbl.textContent = (STATE_LABELS[st] || st).split(' ')[0];
+          btn.appendChild(box);
+          btn.appendChild(lbl);
+          btn.addEventListener('click', () => {
+            currentState = st;
+            stateSelect.value = st;
+            syncAllControls();
+            renderStateMatrix();
+          });
+          statesGrid.appendChild(btn);
+          mountedStates.push(A.mountAvatar(box, {
+            botId: `st-${bp.id}-${st}`,
+            avatarId: bp.id,
+            ink,
+            state: st,
+            motion: currentMotion,
+            size: 36,
+          }));
+        }
+      }
+
+      function syncAllControls() {
+        for (const ctrl of mountedRoster) ctrl.update({ state: currentState, motion: currentMotion });
+        for (const ctrl of mountedSizes) ctrl.update({ state: currentState, motion: currentMotion });
+        if (customMount) customMount.update({ state: currentState, motion: currentMotion });
+      }
+
+      document.querySelectorAll('.motion-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          currentMotion = btn.dataset.motion;
+          document.querySelectorAll('.motion-btn').forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+          syncAllControls();
+          renderStateMatrix();
+        });
+      });
+
+      stateSelect.addEventListener('change', () => {
+        currentState = stateSelect.value;
+        syncAllControls();
+        renderStateMatrix();
+      });
+
+      document.getElementById('theme-toggle').addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+        const next = cur === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        renderRoster();
+        renderSizeStrip();
+        renderStateMatrix();
+        applyCustomJson();
+      });
+
+      document.getElementById('poke-all').addEventListener('click', () => {
+        for (const ctrl of mountedRoster) ctrl.poke();
+        if (customMount) customMount.poke();
+      });
+
+      // Live AvatarBlueprint JSON workshop
+      const editor = document.getElementById('bp-editor');
+      const errBox = document.getElementById('bp-error');
+      const customStage = document.getElementById('custom-stage');
+      const customStats = document.getElementById('custom-stats');
+
+      function applyCustomJson() {
+        try {
+          const parsed = JSON.parse(editor.value);
+          const check = A.validateBlueprint(parsed);
+          A.registerAvatarBlueprint(parsed);
+          errBox.style.display = 'none';
+          if (customMount) customMount.destroy();
+          customMount = A.mountAvatar(customStage, {
+            botId: `custom-${parsed.id}`,
+            blueprint: parsed,
+            ink: parsed.defaultInk,
+            state: currentState,
+            motion: currentMotion,
+            size: 120,
+          });
+          const asset = A.getCompiledAsset(parsed);
+          if (asset.mode === 'image') {
+            customStats.textContent = `mode: image (flatTransform) | id: ${parsed.id}`;
+          } else {
+            const snap = customMount.getSnapshot();
+            const plan = A.computeRenderPlan(parsed, snap, { size: 120 });
+            customStats.textContent = `mode: 3D SDF | ${asset.mesh.vertexCount} verts · ${asset.mesh.triCount} tris · ${plan.loops.length} contour loop(s)`;
+          }
+        } catch (err) {
+          errBox.style.display = 'block';
+          errBox.textContent = err && err.message ? err.message : String(err);
+        }
+      }
+
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const preset = PRESETS[btn.dataset.preset];
+          editor.value = JSON.stringify(preset, null, 2);
+          applyCustomJson();
+        });
+      });
+
+      editor.addEventListener('input', applyCustomJson);
+
+      editor.value = JSON.stringify(PRESETS.compass, null, 2);
+      renderRoster();
+      renderSizeStrip();
+      renderStateMatrix();
+      applyCustomJson();
+    })();
+  </script>
+</body>
+</html>

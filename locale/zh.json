@@ -1,25 +1,9 @@
 {
   "meta": {
     "title": "DK Bots 助手中心",
-    "description": "阶段 0 技术探针：在 DeepSeek Harness 0.3.0-rc.1 上验证官方侧边栏插槽、自定义上下文管家 Preset 隔离与 FTS5 中文回查。"
+    "description": "支持 DS-Bot 双态表面切换、人机双向看板、记忆召回与 3D SDF 动态头像的协作中心"
   },
-  "sidebarHeading": "Bots",
-  "workbenchTitle": "Bot 工作台",
-  "boardTabTitle": "Bot 看板",
-  "boardTabDesc": "查看人机共享任务看板、分层记忆状态与阶段 0 探针结果。",
-  "openWorkbench": "工作台",
-  "probeReady": "阶段 0 探针已就绪",
-  "loading": "正在读取探针状态…",
-  "refresh": "刷新",
-  "createSession": "新建 dk-bot 会话",
-  "runHandoff": "测试换段交接 + FTS5 回查",
-  "openChat": "打开会话",
-  "presetStatus": "Preset 隔离",
-  "stewardStatus": "自定义上下文管家",
-  "sqliteStatus": "SQLite FTS5 trigram",
-  "recallHits": "回查命中",
-  "needsYouBadge": "{count} 待确认",
-  "readyLabel": "已验证",
-  "pendingLabel": "待验证",
-  "boardPreviewHint": "阶段 0 探针右侧栏骨架已挂载，阶段 1–3 将接入真实看板与记忆面板。"
+  "Bots": "Bots",
+  "Bots Inbox": "Bots 收件箱",
+  "Bot 详情": "Bot 详情"
 }

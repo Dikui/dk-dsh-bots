@@ -139,20 +139,56 @@ async function writeAtomicJson(targetPath, data) {
 export function apply(ctx) {
   const bots = [
     {
+      id: 'main-bot',
+      name: 'Main Bot',
+      role: '全局统筹与日常对话助手',
+      isMain: true,
+      avatarId: 'pebble',
+      ink: 'teal',
+      needsYouCount: 0,
+      currentSessionId: null,
+      pastSessionIds: [],
+      segmentEpoch: 1,
+      contextRatio: 0.22,
+    },
+    {
       id: 'research-bot',
       name: 'Research Bot',
       role: 'Deep research & codebase review',
+      isMain: false,
+      avatarId: 'sprout',
+      ink: 'moss',
       needsYouCount: 1,
       currentSessionId: null,
       pastSessionIds: [],
+      segmentEpoch: 1,
+      contextRatio: 0.42,
     },
     {
       id: 'writer-bot',
       name: 'Writer Bot',
       role: 'Notes & synthesis',
+      isMain: false,
+      avatarId: 'cloud',
+      ink: 'violet',
       needsYouCount: 0,
       currentSessionId: null,
       pastSessionIds: [],
+      segmentEpoch: 1,
+      contextRatio: 0.18,
+    },
+    {
+      id: 'repo-watcher',
+      name: 'Repo Watcher',
+      role: '代码仓只读巡检与提醒',
+      isMain: false,
+      avatarId: 'radar',
+      ink: 'slate',
+      needsYouCount: 1,
+      currentSessionId: null,
+      pastSessionIds: [],
+      segmentEpoch: 1,
+      contextRatio: 0.31,
     },
   ]
 
@@ -176,7 +212,7 @@ export function apply(ctx) {
     ctx.effect?.(() => offSessionEvent, 'dk-dsh-bots: host session/event observer')
   }
 
-  const getBot = botId => bots.find(b => b.id === botId) ?? bots[0]
+  const getBot = botId => bots.find(b => b.id === botId) ?? bots.find(b => b.id === 'research-bot') ?? bots[0]
 
   const mountPresetForAgent = (presetId) => async (agentCtx) => {
     const presetsService = latestAgentPresets ?? ctx.get?.('agentPresets')
@@ -313,6 +349,8 @@ export function apply(ctx) {
         bot.pastSessionIds.push(sourceId)
       }
       bot.currentSessionId = toSessionId
+      bot.segmentEpoch = (bot.segmentEpoch ?? 1) + 1
+      bot.contextRatio = 0.14
 
       return {
         ok: true,
@@ -343,15 +381,39 @@ export function apply(ctx) {
 
   registerRoute('status', 'GET', async () => Response.json(await snapshotStatus()))
 
+  registerRoute('create-bot', 'POST', async (request) => {
+    const body = await readJsonBody(request)
+    if (body === null) return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 })
+    const nameStr = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : '协作助手'
+    const slug = nameStr.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot'
+    const id = bots.some(b => b.id === slug) ? `${slug}-${Date.now().toString(36)}` : slug
+    const bot = {
+      id,
+      name: nameStr,
+      role: typeof body.role === 'string' && body.role.trim() ? body.role.trim() : '专项协作助手',
+      isMain: false,
+      avatarId: typeof body.avatarId === 'string' && body.avatarId.trim() ? body.avatarId.trim() : 'pebble',
+      ink: typeof body.ink === 'string' && body.ink.trim() ? body.ink.trim() : 'teal',
+      needsYouCount: 0,
+      currentSessionId: null,
+      pastSessionIds: [],
+      segmentEpoch: 1,
+      contextRatio: 0.10,
+    }
+    bots.push(bot)
+    return Response.json({ ok: true, bot, status: await snapshotStatus() })
+  })
+
   registerRoute('create-bot-session', 'POST', async (request) => {
     const body = await readJsonBody(request)
     if (body === null) return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 })
     try {
-      return Response.json(await createBotSession({
+      const created = await createBotSession({
         botId: typeof body.botId === 'string' ? body.botId : 'research-bot',
         userText: typeof body.userText === 'string' ? body.userText : undefined,
         assistantText: typeof body.assistantText === 'string' ? body.assistantText : undefined,
-      }))
+      })
+      return Response.json({ ...created, status: await snapshotStatus() })
     } catch (error) {
       return Response.json(
         { ok: false, error: error instanceof Error ? error.message : String(error) },
@@ -364,11 +426,12 @@ export function apply(ctx) {
     const body = await readJsonBody(request)
     if (body === null) return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 })
     try {
-      return Response.json(await handoffBotSession({
+      const handed = await handoffBotSession({
         botId: typeof body.botId === 'string' ? body.botId : 'research-bot',
         fromSessionId: typeof body.fromSessionId === 'string' ? body.fromSessionId : undefined,
         query: typeof body.query === 'string' ? body.query : '否决方案',
-      }))
+      })
+      return Response.json({ ...handed, status: await snapshotStatus() })
     } catch (error) {
       return Response.json(
         { ok: false, error: error instanceof Error ? error.message : String(error) },

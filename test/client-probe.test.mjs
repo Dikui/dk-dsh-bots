@@ -1,195 +1,301 @@
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import test from 'node:test'
+import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const rootDir = dirname(dirname(fileURLToPath(import.meta.url)))
-const clientSource = readFileSync(join(rootDir, 'client.js'), 'utf8')
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const clientSource = readFileSync(path.join(rootDir, 'client.js'), 'utf8')
 
-/** Minimal synchronous React stub for evaluating pure slot components without DOM/bundler deps. */
-function makeReactStub() {
-  const Fragment = Symbol('Fragment')
-  const createElement = (type, props, ...children) => ({
-    type,
-    props: { ...(props ?? {}), children: children.length <= 1 ? children[0] : children },
-  })
-  return {
-    Fragment,
-    createElement,
-    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
-    useEffect: () => {},
-    useCallback: fn => fn,
-  }
-}
-
-/** Flatten virtual element trees for deterministic structural assertions. */
-function collectNodes(node, out = []) {
-  if (node === null || node === undefined || typeof node === 'boolean') return out
-  if (Array.isArray(node)) {
-    for (const item of node) collectNodes(item, out)
-    return out
-  }
-  if (typeof node === 'object') {
-    out.push(node)
-    if (node.props && 'children' in node.props) collectNodes(node.props.children, out)
-  }
-  return out
-}
-
-test('client.js obeys DSH UI plugin rules (no ui-primitives imports, registers official slots, cleans up)', () => {
-  assert.equal(
-    /(?:require\(|import\s+[^;]*from)\s*['"]@deepseek-ai\/dsh-client-ui-primitives/.test(clientSource),
-    false,
-    'client.js must not import @deepseek-ai/dsh-client-ui-primitives',
-  )
-
-  let loadedModule
-  const headNodes = []
-  const prevWindow = globalThis.window
-  const prevDocument = globalThis.document
-
-  globalThis.window = {
+function loadClientModule() {
+  let loaded = null
+  const windowStub = {
     __ModuleLoader__: {
-      load(entry) {
-        loadedModule = entry
-      },
+      load(entry) { loaded = entry },
     },
+    addEventListener() {},
+    removeEventListener() {},
   }
-  globalThis.document = {
+  const styleNodes = []
+  const documentStub = {
+    visibilityState: 'visible',
     head: {
-      querySelectorAll: () => [],
+      querySelector(sel) {
+        return styleNodes.find((n) => n.attrs['data-dk-dsh-bots-style'] && sel.includes(n.attrs['data-dk-dsh-bots-style'])) || null
+      },
       appendChild(node) {
-        headNodes.push(node)
+        node.parentNode = this
+        styleNodes.push(node)
+      },
+      removeChild(node) {
+        const idx = styleNodes.indexOf(node)
+        if (idx !== -1) styleNodes.splice(idx, 1)
+        node.parentNode = null
       },
     },
     createElement(tag) {
       return {
-        tagName: tag.toUpperCase(),
+        tagName: tag,
         attrs: {},
         textContent: '',
         setAttribute(k, v) { this.attrs[k] = v },
-        remove() {
-          const idx = headNodes.indexOf(this)
-          if (idx >= 0) headNodes.splice(idx, 1)
-        },
+        removeAttribute(k) { delete this.attrs[k] },
       }
     },
+    addEventListener() {},
+    removeEventListener() {},
+    _styleNodes: styleNodes,
   }
+  const fn = new Function('window', 'document', 'localStorage', clientSource)
+  const storeMem = new Map()
+  const ls = {
+    getItem: (k) => (storeMem.has(k) ? storeMem.get(k) : null),
+    setItem: (k, v) => { storeMem.set(k, String(v)) },
+  }
+  fn(windowStub, documentStub, ls)
+  return { loaded, documentStub }
+}
 
-  try {
-    const reactStub = makeReactStub()
-    // eslint-disable-next-line no-new-func
-    new Function(clientSource)()
-    assert.equal(loadedModule.id, 'dk-dsh-bots')
-    const plugin = loadedModule.factory((id) => {
-      assert.equal(id, 'react')
-      return reactStub
-    })
-
-    const slotRegistrations = []
-    const rightTabs = []
-    const effectDisposers = []
-    let localeRegistered = false
-
-    const makeCtx = () => {
-      const ctx = {
-        locale: {
-          register(ns, dict) {
-            assert.equal(ns, 'dk-dsh-bots')
-            assert.ok(dict.en && dict.zh)
-            localeRegistered = true
-            return () => { localeRegistered = false }
-          },
-          bind: () => key => key,
-          getSnapshot: () => ({ active: 'zh' }),
-        },
-        slots: {
-          inject(_name, factory) {
-            return factory()
-          },
-          register(opts, Component) {
-            const record = { opts, Component, disposed: false }
-            slotRegistrations.push(record)
-            return () => { record.disposed = true }
-          },
-        },
-        layout: {
-          selectPanel: () => {},
-        },
-        uiWorkspace: {
-          openSession: () => {},
-        },
-        sidebarRightTabs: {
-          register(def) {
-            const rec = { def, disposed: false }
-            rightTabs.push(rec)
-            return () => { rec.disposed = true }
-          },
-        },
-        effect(fn) {
-          const cleanup = fn()
-          if (typeof cleanup === 'function') effectDisposers.push(cleanup)
-          return cleanup
-        },
-        inject(deps, fn) {
-          if (deps.every(d => d in ctx)) {
-            const childCleanups = []
-            const scoped = {
-              ...ctx,
-              effect(fn2) {
-                const c = fn2()
-                if (typeof c === 'function') childCleanups.push(c)
-                return c
-              },
-            }
-            fn(scoped)
-            return {
-              dispose() {
-                while (childCleanups.length > 0) childCleanups.pop()()
-              },
-            }
-          }
-          return { dispose() {} }
+function makeReactStub() {
+  const states = new Map()
+  let hookCursor = 0
+  let currentKey = 'root'
+  const createElement = (type, props, ...children) => ({
+    type,
+    props: { ...(props || {}), children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false) },
+  })
+  const React = {
+    createElement,
+    Fragment: Symbol('Fragment'),
+    useState(init) {
+      const k = `${currentKey}:${hookCursor++}`
+      if (!states.has(k)) states.set(k, typeof init === 'function' ? init() : init)
+      return [states.get(k), (v) => states.set(k, typeof v === 'function' ? v(states.get(k)) : v)]
+    },
+    useRef(init) { return { current: init } },
+    useMemo(fn) { return fn() },
+    useEffect() {},
+    useSyncExternalStore(_sub, getSnap) { return getSnap() },
+    renderNode(Comp, props = {}, key = 'node') {
+      currentKey = key
+      hookCursor = 0
+      const el = typeof Comp === 'function' ? Comp(props) : Comp
+      return expandTree(el)
+    },
+  }
+  function expandTree(node, depth = 0) {
+    if (!node || typeof node !== 'object' || depth > 12) return node
+    if (Array.isArray(node)) return node.map((c) => expandTree(c, depth + 1))
+    if (typeof node.type === 'function') {
+      return expandTree(node.type(node.props || {}), depth + 1)
+    }
+    if (node.props?.children) {
+      return {
+        ...node,
+        props: {
+          ...node.props,
+          children: node.props.children.map((c) => expandTree(c, depth + 1)),
         },
       }
-      return ctx
     }
-
-    plugin.apply(makeCtx())
-
-    assert.equal(localeRegistered, true)
-    assert.equal(headNodes.length, 1, 'injects stylesheet into document.head')
-
-    const slotNames = slotRegistrations.map(r => `${r.opts.name}:${r.opts.key ?? r.opts.id ?? ''}`)
-    assert.ok(slotNames.includes('sidebar.session.action:dk-dsh-bots-sidebar'))
-    assert.ok(slotNames.includes('sidebar.panellist:dk-dsh-bots'))
-    assert.ok(slotNames.includes('sidebar.panellist.trailing:dk-dsh-bots'))
-    assert.ok(slotNames.includes('main:dk-dsh-bots'))
-    assert.ok(slotNames.includes('sidebar.right.pane.tab:dk-dsh-bots:board'))
-    assert.ok(slotNames.includes('sidebar.right.pane.tab.title:dk-dsh-bots:board'))
-    assert.equal(rightTabs.length, 1)
-    assert.equal(rightTabs[0].def.id, 'dk-dsh-bots:board')
-
-    // Verify HOC slot behavior across collapsed rail (`wide: false`) vs expanded (`wide: true`).
-    const hocEntry = slotRegistrations.find(r => r.opts.name === 'sidebar.session.action')
-    const nativeButton = reactStub.createElement('button', { id: 'native-new-session' }, 'New')
-    const collapsedTree = hocEntry.Component({ wide: false, children: nativeButton })
-    assert.equal(collapsedTree, nativeButton, 'collapsed rail returns children untouched')
-
-    const expandedTree = hocEntry.Component({ wide: true, children: nativeButton })
-    const expandedNodes = collectNodes(expandedTree)
-    assert.ok(expandedNodes.some(n => n.props?.id === 'native-new-session'))
-    assert.ok(expandedNodes.some(n => 'data-dk-bots-sidebar' in (n.props ?? {})))
-
-    // Verify clean disposal of all effects, slots, styles, and locale registrations.
-    while (effectDisposers.length > 0) effectDisposers.pop()()
-    assert.equal(headNodes.length, 0, 'removes stylesheet on dispose')
-    assert.equal(localeRegistered, false, 'unregisters locale on dispose')
-    assert.equal(slotRegistrations.every(r => r.disposed), true, 'disposes all slot registrations')
-    assert.equal(rightTabs.every(r => r.disposed), true, 'disposes right sidebar tab type')
-  } finally {
-    globalThis.window = prevWindow
-    globalThis.document = prevDocument
+    return node
   }
+  return React
+}
+
+function collectNodes(tree, pred) {
+  const hits = []
+  const visit = (n) => {
+    if (!n || typeof n !== 'object') return
+    if (Array.isArray(n)) { n.forEach(visit); return }
+    if (pred(n)) hits.push(n)
+    if (n.props?.children) visit(n.props.children)
+  }
+  visit(tree)
+  return hits
+}
+
+function makeMockCtx({ sessionId = 'std-session-1' } = {}) {
+  const slotEntries = new Map()
+  // Simulate built-in DSH sidebar & conversation.session.header occupants at priority 0
+  slotEntries.set('sidebar', [{ options: { name: 'sidebar', priority: 0 }, registrant: 'ui-sidebar' }])
+  slotEntries.set('conversation.session.header', [{ options: { name: 'conversation.session.header', priority: 0 }, registrant: 'ui-conversation' }])
+
+  const effectDisposers = []
+  const rightTabRegistrations = []
+  const layoutCalls = []
+  const rightOpenCalls = []
+  let activeSessionId = sessionId
+
+  const ctx = {
+    locale: { t: (k) => k.replace(/^plugin-dk-dsh-bots\./, '') },
+    slots: {
+      entries(name) { return slotEntries.get(name) || [] },
+      register(options, component) {
+        const list = slotEntries.get(options.name) || []
+        const entry = { options, component, registrant: 'dk-dsh-bots' }
+        list.push(entry)
+        slotEntries.set(options.name, list)
+        return () => {
+          const cur = slotEntries.get(options.name) || []
+          const idx = cur.indexOf(entry)
+          if (idx !== -1) cur.splice(idx, 1)
+        }
+      },
+      inject(slotName, fn) {
+        const dispose = fn()
+        return () => { if (typeof dispose === 'function') dispose() }
+      },
+    },
+    inject(_deps, cb) {
+      const injected = {
+        sidebarRight: {
+          openTab(kind, opts) { rightOpenCalls.push({ kind, opts }) },
+        },
+        sidebarRightTabs: {
+          register(spec) {
+            rightTabRegistrations.push(spec)
+            return () => {
+              const i = rightTabRegistrations.indexOf(spec)
+              if (i !== -1) rightTabRegistrations.splice(i, 1)
+            }
+          },
+        },
+        slots: ctx.slots,
+        effect(fn) {
+          const clean = fn()
+          if (typeof clean === 'function') effectDisposers.push(clean)
+        },
+      }
+      cb(injected)
+    },
+    get(svc) {
+      if (svc === 'layout') return {
+        selectPanel(id) { layoutCalls.push(['selectPanel', id]) },
+        toggleSidebar() { layoutCalls.push(['toggleSidebar']) },
+      }
+      if (svc === 'uiWorkspace') return {
+        selection: { getSnapshot: () => ({ sessionId: activeSessionId }) },
+        openSession(id) { activeSessionId = id },
+      }
+      if (svc === 'sidebarRight') return {
+        openTab(kind, opts) { rightOpenCalls.push({ kind, opts }) },
+      }
+      return undefined
+    },
+    effect(fn) {
+      const clean = fn()
+      if (typeof clean === 'function') effectDisposers.push(clean)
+    },
+    _setSessionId(sid) { activeSessionId = sid },
+    _slotEntries: slotEntries,
+    _rightTabRegistrations: rightTabRegistrations,
+    _layoutCalls: layoutCalls,
+    _rightOpenCalls: rightOpenCalls,
+    _dispose() {
+      while (effectDisposers.length) effectDisposers.pop()()
+    },
+  }
+  return ctx
+}
+
+test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitives, and full disposal', async () => {
+  assert.equal(/require\(['"]@deepseek-ai\/dsh-client-ui-primitives/.test(clientSource), false, 'must NOT import ui-primitives')
+  assert.equal(clientSource.includes('@deepseek-ai/dsh-client-ui-primitives'), false, 'zero references to ui-primitives')
+
+  const { loaded, documentStub } = loadClientModule()
+  assert.equal(loaded.id, 'dk-dsh-bots')
+
+  const React = makeReactStub()
+  const plugin = loaded.factory((id) => {
+    if (id === 'react') return React
+    throw new Error(`Unexpected require: ${id}`)
+  })
+
+  assert.equal(plugin.PLUGIN_ID, 'dk-dsh-bots')
+  assert.ok(plugin.__test)
+
+  const ctx = makeMockCtx({ sessionId: 'ordinary-standard-session' })
+  plugin.apply(ctx)
+
+  // Never touches removed probe slots
+  assert.equal(ctx._slotEntries.has('sidebar.session.action'), false)
+  assert.equal(ctx._slotEntries.has('sidebar.panellist'), false)
+
+  // Default Agent mode: FooterModeTrigger is mounted; sidebar & conversation.session.header are NOT shadowed
+  const footerEntry = ctx._slotEntries.get('sidebar.footer.action')?.find((e) => e.options.id === 'dk-dsh-bots:footer-trigger')
+  assert.ok(footerEntry, 'footer trigger mounted in sidebar.footer.action')
+  assert.equal(ctx._slotEntries.get('sidebar').length, 1, 'sidebar not shadowed in agent mode')
+  assert.equal(ctx._slotEntries.get('conversation.session.header').length, 1, 'header not shadowed in agent mode')
+  assert.equal(documentStub._styleNodes.some((s) => s.attrs['data-dk-dsh-bots-style'] === 'shell'), true)
+  assert.equal(documentStub._styleNodes.some((s) => s.attrs['data-dk-dsh-bots-style'] === 'conversation'), false)
+
+  // Footer button renders in agent mode
+  const footerTree = React.renderNode(footerEntry.component, { wide: true }, 'footer')
+  const footerBtns = collectNodes(footerTree, (n) => n.props?.['data-dk-bots-entry'] === 'footer')
+  assert.equal(footerBtns.length, 1)
+
+  // SessionHeaderPill returns null on ordinary standard session!
+  const headerPillEntry = ctx._slotEntries.get('conversation.session.header.actions')?.find((e) => e.options.id === 'dk-dsh-bots:session-header-pill')
+  assert.ok(headerPillEntry)
+  const pillOnStd = React.renderNode(headerPillEntry.component, { sessionId: 'ordinary-standard-session' }, 'pill-std')
+  assert.equal(pillOnStd, null, 'SessionHeaderPill returns null for non-bot standard sessions')
+
+  // Simulate opening DetailsDrawer '新对话' so a bot session exists locally, then verify SessionHeaderPill renders ONLY for it
+  const drawerPre = React.renderNode(ctx._slotEntries.get('sidebar.right.pane.tab')?.[0].component, {}, 'drawer-pre')
+  const newSessBtn = collectNodes(drawerPre, (n) => n.type === 'button' && n.props?.className === 'bt-round bt-round-solid')[0]
+  await newSessBtn.props.onClick()
+  const activeBotSid = ctx.get('uiWorkspace').selection.getSnapshot().sessionId
+  const pillOnBot = React.renderNode(headerPillEntry.component, { sessionId: activeBotSid }, 'pill-bot')
+  assert.equal(collectNodes(pillOnBot, (n) => n.props?.['data-dk-bots-session-pill']).length, 1, 'SessionHeaderPill renders for dk-bot sessions')
+  assert.equal(React.renderNode(headerPillEntry.component, { sessionId: 'another-standard-session' }, 'pill-std-2'), null)
+
+  // Switching to Bot mode mounts sidebar & header shadow at strictly lower priority + CONVERSATION_CSS
+  footerBtns[0].props.onClick()
+  assert.equal(ctx._slotEntries.get('sidebar').length, 2)
+  const shadowSidebar = ctx._slotEntries.get('sidebar').find((e) => e.options.id === 'dk-dsh-bots:sidebar-shadow')
+  assert.ok(shadowSidebar.options.priority < 0, 'sidebar shadow priority < 0')
+  const shadowHeader = ctx._slotEntries.get('conversation.session.header').find((e) => e.options.id === 'dk-dsh-bots:header-shadow')
+  assert.ok(shadowHeader.options.priority < 0, 'header shadow priority < 0')
+  assert.equal(documentStub._styleNodes.some((s) => s.attrs['data-dk-dsh-bots-style'] === 'conversation'), true)
+
+  // Footer returns null in bot mode
+  assert.equal(React.renderNode(footerEntry.component, { wide: true }, 'footer-bot'), null)
+
+  // Botswana/Main tile & Bot sidebar rows render with SVG 3D SDF avatars
+  const sidebarTree = React.renderNode(shadowSidebar.component, { collapsed: false, drawer: false }, 'sidebar-tree')
+  const svgs = collectNodes(sidebarTree, (n) => n.type === 'svg')
+  assert.ok(svgs.length >= 4, 'renders SVG 3D SDF avatars in Bot sidebar')
+
+  // Right sidebar tab & DetailsDrawer 4-tab Segmented control
+  assert.equal(ctx._rightTabRegistrations.length, 1)
+  const drawerEntry = ctx._slotEntries.get('sidebar.right.pane.tab')?.[0]
+  const drawerTree = React.renderNode(drawerEntry.component, {}, 'drawer-tree')
+  const tabs = collectNodes(drawerTree, (n) => n.props?.role === 'tab')
+  assert.equal(tabs.length, 4, 'DetailsDrawer renders 4 Segmented tabs')
+  tabs[1].props.onClick() // Switch to Memory tab
+  const drawerAfterTab = React.renderNode(drawerEntry.component, {}, 'drawer-tree')
+  const memSearch = collectNodes(drawerAfterTab, (n) => n.type === 'input' && n.props?.type === 'search')
+  assert.equal(memSearch.length, 1, 'Memory tab renders live search bar')
+
+  // Main inbox & dialog overlay present
+  assert.equal(ctx._slotEntries.get('main')?.[0]?.options?.key, 'dk-dsh-bots-inbox')
+  assert.equal(ctx._slotEntries.get('shell.overlay')?.[0]?.options?.id, 'dk-dsh-bots:dialog-overlay')
+
+  // Exit back to Agent mode cleanly removes sidebar/header shadow and CONVERSATION_CSS
+  const exitBtn = collectNodes(sidebarTree, (n) => n.props?.['data-dk-bots-exit'] === 'agent')[0]
+  exitBtn.props.onClick()
+  assert.equal(ctx._slotEntries.get('sidebar').length, 1, 'sidebar restored on exit to agent mode')
+  assert.equal(ctx._slotEntries.get('conversation.session.header').length, 1, 'header restored on exit to agent mode')
+  assert.equal(documentStub._styleNodes.some((s) => s.attrs['data-dk-dsh-bots-style'] === 'conversation'), false)
+
+  // Full plugin disposal removes remaining slots, rightbar tabs, styles, and RAF clock
+  ctx._dispose()
+  assert.equal(ctx._slotEntries.get('sidebar.footer.action')?.length ?? 0, 0)
+  assert.equal(ctx._slotEntries.get('conversation.session.header.actions')?.length ?? 0, 0)
+  assert.equal(ctx._slotEntries.get('main')?.length ?? 0, 0)
+  assert.equal(ctx._slotEntries.get('shell.overlay')?.length ?? 0, 0)
+  assert.equal(ctx._rightTabRegistrations.length, 0)
+  assert.equal(documentStub._styleNodes.length, 0)
+  assert.equal(plugin.__test.getActiveClockCount(), 0)
 })
