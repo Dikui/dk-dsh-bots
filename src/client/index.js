@@ -38,14 +38,55 @@ export function apply(ctx) {
   const t = (key) => ctx.get('locale')?.bind(NS)(key) ?? key
 
   const getCurrentSessionId = () => {
+    const list = ctx.get('sessions')?.list.getSnapshot()
+    return list?.ids.find(id => list.byId[id]?.retainedBy?.mainView) ?? null
+  }
+
+  let navigation = 0
+  const pending = new Map()
+  async function openConversation(botId, mode = 'resume') {
+    const ticket = ++navigation
+    store.clearNotice()
     try {
-      const sel = ctx.get?.('uiWorkspace')?.selection?.getSnapshot?.()
-      if (typeof sel === 'string') return sel
-      if (sel && typeof sel === 'object') return sel.sessionId ?? sel.currentSessionId ?? null
-    } catch {
-      // Optional service
+      const sessions = ctx.get('sessions')
+      const workspace = ctx.get('uiWorkspace')
+      const bot = store.getSnapshot().bots.find(b => b.id === botId)
+      if (!bot || !sessions || !workspace) throw new Error('会话服务不可用')
+      const previous = getCurrentSessionId()
+      let id = mode === 'new' ? null : bot.currentSessionId
+      if (mode === 'handoff') {
+        if (!id) throw new Error('请先打开助手会话')
+        const result = await store.handoffBot(botId)
+        if (ticket !== navigation) return
+        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw new Error('换段失败')
+        id = result.toSessionId
+        await sessions.refresh()
+      }
+      if (!id) {
+        const current = ctx.get('workspaces')?.list.getSnapshot().items.find(w => w.sessionIds.includes(previous))
+        const cwd = sessions.list.getSnapshot().byId[previous]?.cwd
+        if (!current && !cwd) throw new Error('请先打开工作区')
+        // Never reuse a different Bot’s blank, even when both use the same preset.
+        if (!pending.has(botId)) {
+          const scope = current ? { workspaceId: current.workspaceId } : { cwd }
+          pending.set(botId, sessions.create({ ...scope, agentPreset: 'dk-bot' })
+            .finally(() => pending.delete(botId)))
+        }
+        id = await pending.get(botId)
+        if (typeof id !== 'string' || !id || id === previous || store.findBotBySessionId(id)) {
+          throw new Error('未创建独立会话')
+        }
+      }
+      if (ticket !== navigation) return
+      await sessions.using(id, { source: 'controllerOperation', facets: { conversation: true } }, () => {
+        if (ticket !== navigation || getCurrentSessionId() !== previous) return
+        workspace.openSession(id)
+        if (getCurrentSessionId() !== id) throw new Error('主窗口未切换')
+        store.sessionOpened(botId, id)
+      })
+    } catch (error) {
+      if (ticket === navigation) store.sessionFailed(error)
     }
-    return null
   }
 
   const actions = {
@@ -55,10 +96,11 @@ export function apply(ctx) {
       actions.syncSurfaceMode('bot')
     },
     exitBotMode() {
+      navigation++
       store.setSurfaceMode('agent')
       actions.syncSurfaceMode('agent')
       try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
+        ctx.get?.('layout')?.selectPanel?.(null)
       } catch {
         // Ignore if layout unavailable in tests
       }
@@ -71,6 +113,7 @@ export function apply(ctx) {
       }
     },
     openInbox() {
+      navigation++
       store.setSurfaceMode('bot')
       actions.syncSurfaceMode('bot')
       try {
@@ -81,7 +124,7 @@ export function apply(ctx) {
     },
     closeInbox() {
       try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
+        ctx.get?.('layout')?.selectPanel?.(null)
       } catch {
         // Ignore
       }
@@ -99,30 +142,9 @@ export function apply(ctx) {
       }
       store.openDialog('memory', { botId: botId || store.getSnapshot().selectedBotId })
     },
-    async openBotConversation(botId) {
-      store.selectBot(botId)
-      const bot = store.getSnapshot().bots.find((b) => b.id === botId)
-      let sessionId = bot?.currentSessionId
-      if (!sessionId) {
-        const created = await store.createBotSession(botId)
-        sessionId = created?.sessionId
-      }
-      try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
-        if (sessionId) ctx.get?.('uiWorkspace')?.openSession?.(sessionId)
-      } catch {
-        // Ignore when offline/headless test
-      }
-    },
-    async createAndOpenSession(botId) {
-      const created = await store.createBotSession(botId)
-      try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
-        if (created?.sessionId) ctx.get?.('uiWorkspace')?.openSession?.(created.sessionId)
-      } catch {
-        // Ignore
-      }
-    },
+    openBotConversation: botId => openConversation(botId),
+    createAndOpenSession: botId => openConversation(botId, 'new'),
+    handoffBot: botId => openConversation(botId, 'handoff'),
     syncSurfaceMode: null,
   }
 
@@ -253,6 +275,7 @@ export function apply(ctx) {
   Promise.resolve().then(() => store.refreshStatus()).catch(() => {})
 
   ctx.effect?.(() => () => {
+    navigation++
     clearBotSurface()
     for (const fn of permanentDisposers.splice(0)) {
       try { fn?.() } catch { /* ignore */ }

@@ -103,6 +103,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
 
   function BotsSidebar(props) {
     const snap = useStoreSnapshot(React, store)
+    const activeId = store.findBotBySessionId(actions.getCurrentSessionId())?.id
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
     const otherBots = snap.bots.slice(1)
@@ -122,7 +123,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
             type: 'button',
             className: 'bt-round',
             style: { width: 40, height: 40 },
-            'aria-current': snap.selectedBotId === bot.id ? 'page' : undefined,
+            'aria-current': activeId === bot.id ? 'page' : undefined,
             title: bot.name,
             onClick: () => actions.openBotConversation(bot.id),
           }, h(BotAvatar, {
@@ -173,7 +174,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
           h('button', {
             type: 'button',
             className: 'bt-tile',
-            'aria-current': snap.selectedBotId === mainBot.id ? 'page' : undefined,
+            'aria-current': activeId === mainBot.id ? 'page' : undefined,
             onClick: () => actions.openBotConversation(mainBot.id),
           },
           h(BotAvatar, {
@@ -191,7 +192,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
           key: bot.id,
           type: 'button',
           className: 'bt-row',
-          'aria-current': snap.selectedBotId === bot.id ? 'page' : undefined,
+          'aria-current': activeId === bot.id ? 'page' : undefined,
           onClick: () => actions.openBotConversation(bot.id),
         },
         h(BotAvatar, {
@@ -230,8 +231,8 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
   function DynamicIslandHeader(props) {
     const snap = useStoreSnapshot(React, store)
     const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = store.findBotBySessionId(sid) || snap.bots.find((b) => b.id === snap.selectedBotId) || snap.bots[0]
-    if (!bot) return null
+    const bot = store.findBotBySessionId(sid)
+    if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || '请选择助手打开对话')
     const avatarState = deriveBotAvatarState(bot, snap)
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
 
@@ -321,7 +322,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
             h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
             h('span', null, '新对话')),
           h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => store.handoffBot(bot.id) }, '段'),
+            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => actions.handoffBot(bot.id) }, '段'),
             h('span', null, '换段交接')),
           h('div', { className: 'bt-act-col' },
             h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => store.openDialog('memory', { botId: bot.id }) }, '记'),
@@ -634,8 +635,8 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
       body = h(Frag, null,
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 10 } },
           h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, '刷新状态'),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => store.createBotSession(snap.selectedBotId) }, '测试开启会话'),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.handoffBot(snap.selectedBotId) }, '测试换段与召回')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => actions.createAndOpenSession(snap.selectedBotId) }, '测试开启会话'),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.handoffBot(snap.selectedBotId) }, '测试换段与召回')),
         h('pre', { style: { margin: 0, padding: 10, borderRadius: 10, background: 'var(--bt-bubble)', fontSize: 11.5, fontFamily: 'var(--bt-mono)', overflowX: 'auto' } },
           JSON.stringify({
             surfaceMode: snap.surfaceMode,

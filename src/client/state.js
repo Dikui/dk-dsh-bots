@@ -252,7 +252,11 @@ export function createBotsStore() {
     },
     applyStatusPayload(payload) {
       if (!payload || !Array.isArray(payload.bots)) return
-      const normalized = payload.bots.map(normalizeBotRecord)
+      // The probe roster does not own native conversation bindings.
+      const normalized = payload.bots.map(normalizeBotRecord).map(bot => {
+        const local = state.bots.find(b => b.id === bot.id)
+        return { ...bot, currentSessionId: local?.currentSessionId ?? null, pastSessionIds: local?.pastSessionIds ?? [] }
+      })
       const collections = ensureBotCollections(normalized, state)
       const selectedExists = normalized.some((b) => b.id === state.selectedBotId)
       setState({
@@ -304,37 +308,16 @@ export function createBotsStore() {
       setState({ bots, selectedBotId: nextBot.id, lastNotice: `已创建助手 ${nextBot.name}`, dialog: null, ...collections })
       return nextBot
     },
-    async createBotSession(botId, fetchImpl = globalThis.fetch) {
-      const targetId = botId || state.selectedBotId
-      if (typeof fetchImpl === 'function') {
-        try {
-          const res = await fetchImpl('/api/dk-dsh-bots/probe/create-bot-session', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ botId: targetId }),
-          })
-          if (res.ok) {
-            const data = await res.json()
-            if (data.status) this.applyStatusPayload(data.status)
-            setState({ selectedBotId: targetId, lastNotice: '已开启新对话会话' })
-            return data
-          }
-        } catch {
-          // Fallback in local/test environments
-        }
-      }
-      const sid = `sess-${targetId}-${Date.now().toString(36)}`
-      const bots = state.bots.map((b) =>
-        b.id === targetId
-          ? {
-              ...b,
-              pastSessionIds: b.currentSessionId ? [...b.pastSessionIds, b.currentSessionId] : b.pastSessionIds,
-              currentSessionId: sid,
-            }
-          : b,
-      )
-      setState({ bots, selectedBotId: targetId, lastNotice: '已开启新对话会话' })
-      return { botId: targetId, sessionId: sid }
+    sessionOpened(botId, sessionId) {
+      const bots = state.bots.map(bot => {
+        if (bot.id !== botId || bot.currentSessionId === sessionId) return bot
+        const pastSessionIds = bot.currentSessionId ? [...bot.pastSessionIds, bot.currentSessionId] : bot.pastSessionIds
+        return { ...bot, currentSessionId: sessionId, pastSessionIds }
+      })
+      setState({ bots, selectedBotId: botId, lastNotice: null })
+    },
+    sessionFailed(error) {
+      setState({ lastNotice: `无法打开助手会话：${error?.message || '请重试'}` })
     },
     async handoffBot(botId, query = 'F20', fetchImpl = globalThis.fetch) {
       const targetId = botId || state.selectedBotId
@@ -353,7 +336,7 @@ export function createBotsStore() {
           const res = await fetchImpl('/api/dk-dsh-bots/probe/handoff', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ botId: targetId, query }),
+            body: JSON.stringify({ botId: targetId, fromSessionId: bot?.currentSessionId, query }),
           })
           if (res.ok) {
             const data = await res.json()
@@ -361,32 +344,17 @@ export function createBotsStore() {
             setState((s) => ({
               ...s,
               cowSnapshotsByBot: { ...s.cowSnapshotsByBot, [targetId]: snapshot },
-              lastNotice: '已完成换段交接并召回关联记忆',
             }))
             return data
           }
-        } catch {
-          // Fallback
+          throw new Error(`HTTP ${res.status}`)
+        } catch (error) {
+          setState({ lastNotice: `换段失败：${error.message}` })
+          return null
         }
       }
-      const nextSid = `sess-${targetId}-ep${(bot?.segmentEpoch ?? 1) + 1}`
-      const bots = state.bots.map((b) =>
-        b.id === targetId
-          ? {
-              ...b,
-              pastSessionIds: b.currentSessionId ? [...b.pastSessionIds, b.currentSessionId] : b.pastSessionIds,
-              currentSessionId: nextSid,
-              segmentEpoch: b.segmentEpoch + 1,
-              contextRatio: 0.14,
-            }
-          : b,
-      )
-      setState({
-        bots,
-        cowSnapshotsByBot: { ...state.cowSnapshotsByBot, [targetId]: snapshot },
-        lastNotice: '已完成换段交接，历史保留至记忆库',
-      })
-      return { newSessionId: nextSid }
+      setState({ lastNotice: '换段服务不可用' })
+      return null
     },
     addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
       const text = (title || '').trim()

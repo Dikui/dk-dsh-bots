@@ -3369,7 +3369,11 @@ function createBotsStore() {
     },
     applyStatusPayload(payload) {
       if (!payload || !Array.isArray(payload.bots)) return
-      const normalized = payload.bots.map(normalizeBotRecord)
+      // The probe roster does not own native conversation bindings.
+      const normalized = payload.bots.map(normalizeBotRecord).map(bot => {
+        const local = state.bots.find(b => b.id === bot.id)
+        return { ...bot, currentSessionId: local?.currentSessionId ?? null, pastSessionIds: local?.pastSessionIds ?? [] }
+      })
       const collections = ensureBotCollections(normalized, state)
       const selectedExists = normalized.some((b) => b.id === state.selectedBotId)
       setState({
@@ -3421,37 +3425,16 @@ function createBotsStore() {
       setState({ bots, selectedBotId: nextBot.id, lastNotice: `已创建助手 ${nextBot.name}`, dialog: null, ...collections })
       return nextBot
     },
-    async createBotSession(botId, fetchImpl = globalThis.fetch) {
-      const targetId = botId || state.selectedBotId
-      if (typeof fetchImpl === 'function') {
-        try {
-          const res = await fetchImpl('/api/dk-dsh-bots/probe/create-bot-session', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ botId: targetId }),
-          })
-          if (res.ok) {
-            const data = await res.json()
-            if (data.status) this.applyStatusPayload(data.status)
-            setState({ selectedBotId: targetId, lastNotice: '已开启新对话会话' })
-            return data
-          }
-        } catch {
-          // Fallback in local/test environments
-        }
-      }
-      const sid = `sess-${targetId}-${Date.now().toString(36)}`
-      const bots = state.bots.map((b) =>
-        b.id === targetId
-          ? {
-              ...b,
-              pastSessionIds: b.currentSessionId ? [...b.pastSessionIds, b.currentSessionId] : b.pastSessionIds,
-              currentSessionId: sid,
-            }
-          : b,
-      )
-      setState({ bots, selectedBotId: targetId, lastNotice: '已开启新对话会话' })
-      return { botId: targetId, sessionId: sid }
+    sessionOpened(botId, sessionId) {
+      const bots = state.bots.map(bot => {
+        if (bot.id !== botId || bot.currentSessionId === sessionId) return bot
+        const pastSessionIds = bot.currentSessionId ? [...bot.pastSessionIds, bot.currentSessionId] : bot.pastSessionIds
+        return { ...bot, currentSessionId: sessionId, pastSessionIds }
+      })
+      setState({ bots, selectedBotId: botId, lastNotice: null })
+    },
+    sessionFailed(error) {
+      setState({ lastNotice: `无法打开助手会话：${error?.message || '请重试'}` })
     },
     async handoffBot(botId, query = 'F20', fetchImpl = globalThis.fetch) {
       const targetId = botId || state.selectedBotId
@@ -3470,7 +3453,7 @@ function createBotsStore() {
           const res = await fetchImpl('/api/dk-dsh-bots/probe/handoff', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ botId: targetId, query }),
+            body: JSON.stringify({ botId: targetId, fromSessionId: bot?.currentSessionId, query }),
           })
           if (res.ok) {
             const data = await res.json()
@@ -3478,32 +3461,17 @@ function createBotsStore() {
             setState((s) => ({
               ...s,
               cowSnapshotsByBot: { ...s.cowSnapshotsByBot, [targetId]: snapshot },
-              lastNotice: '已完成换段交接并召回关联记忆',
             }))
             return data
           }
-        } catch {
-          // Fallback
+          throw new Error(`HTTP ${res.status}`)
+        } catch (error) {
+          setState({ lastNotice: `换段失败：${error.message}` })
+          return null
         }
       }
-      const nextSid = `sess-${targetId}-ep${(bot?.segmentEpoch ?? 1) + 1}`
-      const bots = state.bots.map((b) =>
-        b.id === targetId
-          ? {
-              ...b,
-              pastSessionIds: b.currentSessionId ? [...b.pastSessionIds, b.currentSessionId] : b.pastSessionIds,
-              currentSessionId: nextSid,
-              segmentEpoch: b.segmentEpoch + 1,
-              contextRatio: 0.14,
-            }
-          : b,
-      )
-      setState({
-        bots,
-        cowSnapshotsByBot: { ...state.cowSnapshotsByBot, [targetId]: snapshot },
-        lastNotice: '已完成换段交接，历史保留至记忆库',
-      })
-      return { newSessionId: nextSid }
+      setState({ lastNotice: '换段服务不可用' })
+      return null
     },
     addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
       const text = (title || '').trim()
@@ -3719,6 +3687,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
 
   function BotsSidebar(props) {
     const snap = useStoreSnapshot(React, store)
+    const activeId = store.findBotBySessionId(actions.getCurrentSessionId())?.id
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
     const otherBots = snap.bots.slice(1)
@@ -3738,7 +3707,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
             type: 'button',
             className: 'bt-round',
             style: { width: 40, height: 40 },
-            'aria-current': snap.selectedBotId === bot.id ? 'page' : undefined,
+            'aria-current': activeId === bot.id ? 'page' : undefined,
             title: bot.name,
             onClick: () => actions.openBotConversation(bot.id),
           }, h(BotAvatar, {
@@ -3789,7 +3758,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           h('button', {
             type: 'button',
             className: 'bt-tile',
-            'aria-current': snap.selectedBotId === mainBot.id ? 'page' : undefined,
+            'aria-current': activeId === mainBot.id ? 'page' : undefined,
             onClick: () => actions.openBotConversation(mainBot.id),
           },
           h(BotAvatar, {
@@ -3807,7 +3776,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           key: bot.id,
           type: 'button',
           className: 'bt-row',
-          'aria-current': snap.selectedBotId === bot.id ? 'page' : undefined,
+          'aria-current': activeId === bot.id ? 'page' : undefined,
           onClick: () => actions.openBotConversation(bot.id),
         },
         h(BotAvatar, {
@@ -3846,8 +3815,8 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
   function DynamicIslandHeader(props) {
     const snap = useStoreSnapshot(React, store)
     const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = store.findBotBySessionId(sid) || snap.bots.find((b) => b.id === snap.selectedBotId) || snap.bots[0]
-    if (!bot) return null
+    const bot = store.findBotBySessionId(sid)
+    if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || '请选择助手打开对话')
     const avatarState = deriveBotAvatarState(bot, snap)
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
 
@@ -3937,7 +3906,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
             h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
             h('span', null, '新对话')),
           h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => store.handoffBot(bot.id) }, '段'),
+            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => actions.handoffBot(bot.id) }, '段'),
             h('span', null, '换段交接')),
           h('div', { className: 'bt-act-col' },
             h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => store.openDialog('memory', { botId: bot.id }) }, '记'),
@@ -4250,8 +4219,8 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
       body = h(Frag, null,
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 10 } },
           h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, '刷新状态'),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => store.createBotSession(snap.selectedBotId) }, '测试开启会话'),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.handoffBot(snap.selectedBotId) }, '测试换段与召回')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => actions.createAndOpenSession(snap.selectedBotId) }, '测试开启会话'),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.handoffBot(snap.selectedBotId) }, '测试换段与召回')),
         h('pre', { style: { margin: 0, padding: 10, borderRadius: 10, background: 'var(--bt-bubble)', fontSize: 11.5, fontFamily: 'var(--bt-mono)', overflowX: 'auto' } },
           JSON.stringify({
             surfaceMode: snap.surfaceMode,
@@ -4329,14 +4298,55 @@ function apply(ctx) {
   const t = (key) => ctx.get('locale')?.bind(NS)(key) ?? key
 
   const getCurrentSessionId = () => {
+    const list = ctx.get('sessions')?.list.getSnapshot()
+    return list?.ids.find(id => list.byId[id]?.retainedBy?.mainView) ?? null
+  }
+
+  let navigation = 0
+  const pending = new Map()
+  async function openConversation(botId, mode = 'resume') {
+    const ticket = ++navigation
+    store.clearNotice()
     try {
-      const sel = ctx.get?.('uiWorkspace')?.selection?.getSnapshot?.()
-      if (typeof sel === 'string') return sel
-      if (sel && typeof sel === 'object') return sel.sessionId ?? sel.currentSessionId ?? null
-    } catch {
-      // Optional service
+      const sessions = ctx.get('sessions')
+      const workspace = ctx.get('uiWorkspace')
+      const bot = store.getSnapshot().bots.find(b => b.id === botId)
+      if (!bot || !sessions || !workspace) throw new Error('会话服务不可用')
+      const previous = getCurrentSessionId()
+      let id = mode === 'new' ? null : bot.currentSessionId
+      if (mode === 'handoff') {
+        if (!id) throw new Error('请先打开助手会话')
+        const result = await store.handoffBot(botId)
+        if (ticket !== navigation) return
+        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw new Error('换段失败')
+        id = result.toSessionId
+        await sessions.refresh()
+      }
+      if (!id) {
+        const current = ctx.get('workspaces')?.list.getSnapshot().items.find(w => w.sessionIds.includes(previous))
+        const cwd = sessions.list.getSnapshot().byId[previous]?.cwd
+        if (!current && !cwd) throw new Error('请先打开工作区')
+        // Never reuse a different Bot’s blank, even when both use the same preset.
+        if (!pending.has(botId)) {
+          const scope = current ? { workspaceId: current.workspaceId } : { cwd }
+          pending.set(botId, sessions.create({ ...scope, agentPreset: 'dk-bot' })
+            .finally(() => pending.delete(botId)))
+        }
+        id = await pending.get(botId)
+        if (typeof id !== 'string' || !id || id === previous || store.findBotBySessionId(id)) {
+          throw new Error('未创建独立会话')
+        }
+      }
+      if (ticket !== navigation) return
+      await sessions.using(id, { source: 'controllerOperation', facets: { conversation: true } }, () => {
+        if (ticket !== navigation || getCurrentSessionId() !== previous) return
+        workspace.openSession(id)
+        if (getCurrentSessionId() !== id) throw new Error('主窗口未切换')
+        store.sessionOpened(botId, id)
+      })
+    } catch (error) {
+      if (ticket === navigation) store.sessionFailed(error)
     }
-    return null
   }
 
   const actions = {
@@ -4346,10 +4356,11 @@ function apply(ctx) {
       actions.syncSurfaceMode('bot')
     },
     exitBotMode() {
+      navigation++
       store.setSurfaceMode('agent')
       actions.syncSurfaceMode('agent')
       try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
+        ctx.get?.('layout')?.selectPanel?.(null)
       } catch {
         // Ignore if layout unavailable in tests
       }
@@ -4362,6 +4373,7 @@ function apply(ctx) {
       }
     },
     openInbox() {
+      navigation++
       store.setSurfaceMode('bot')
       actions.syncSurfaceMode('bot')
       try {
@@ -4372,7 +4384,7 @@ function apply(ctx) {
     },
     closeInbox() {
       try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
+        ctx.get?.('layout')?.selectPanel?.(null)
       } catch {
         // Ignore
       }
@@ -4390,30 +4402,9 @@ function apply(ctx) {
       }
       store.openDialog('memory', { botId: botId || store.getSnapshot().selectedBotId })
     },
-    async openBotConversation(botId) {
-      store.selectBot(botId)
-      const bot = store.getSnapshot().bots.find((b) => b.id === botId)
-      let sessionId = bot?.currentSessionId
-      if (!sessionId) {
-        const created = await store.createBotSession(botId)
-        sessionId = created?.sessionId
-      }
-      try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
-        if (sessionId) ctx.get?.('uiWorkspace')?.openSession?.(sessionId)
-      } catch {
-        // Ignore when offline/headless test
-      }
-    },
-    async createAndOpenSession(botId) {
-      const created = await store.createBotSession(botId)
-      try {
-        ctx.get?.('layout')?.selectPanel?.('conversation')
-        if (created?.sessionId) ctx.get?.('uiWorkspace')?.openSession?.(created.sessionId)
-      } catch {
-        // Ignore
-      }
-    },
+    openBotConversation: botId => openConversation(botId),
+    createAndOpenSession: botId => openConversation(botId, 'new'),
+    handoffBot: botId => openConversation(botId, 'handoff'),
     syncSurfaceMode: null,
   }
 
@@ -4544,6 +4535,7 @@ function apply(ctx) {
   Promise.resolve().then(() => store.refreshStatus()).catch(() => {})
 
   ctx.effect?.(() => () => {
+    navigation++
     clearBotSurface()
     for (const fn of permanentDisposers.splice(0)) {
       try { fn?.() } catch { /* ignore */ }

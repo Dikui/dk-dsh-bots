@@ -126,6 +126,23 @@ function makeMockCtx({ sessionId = 'std-session-1' } = {}) {
   const layoutCalls = []
   const rightOpenCalls = []
   let activeSessionId = sessionId
+  const ids = [sessionId]
+  const sessions = {
+    list: { getSnapshot: () => ({ ids, byId: Object.fromEntries(ids.map(id => [id, {
+      retainedBy: id === activeSessionId ? { mainView: 1 } : {}, cwd: '/test',
+    }])) }) },
+    async create({ workspaceId, agentPreset }) {
+      assert.equal(workspaceId, 'test-workspace')
+      assert.equal(agentPreset, 'dk-bot')
+      const id = `native-${ids.length}`
+      ids.push(id)
+      return id
+    },
+    async using(id, options, fn) {
+      assert.ok(ids.includes(id))
+      return fn({ sessionId: id })
+    },
+  }
 
   const ctx = {
     // Cordis rejects direct reads of services outside the client inject list.
@@ -175,9 +192,14 @@ function makeMockCtx({ sessionId = 'std-session-1' } = {}) {
         bind: (ns) => (key) => ns === 'plugin-dk-dsh-bots' && key === 'Bots' ? '助手' : key,
       }
       if (svc === 'layout') return {
-        selectPanel(id) { layoutCalls.push(['selectPanel', id]) },
+        selectPanel(id) {
+          if (id === 'conversation') throw new Error('unregistered panel')
+          layoutCalls.push(['selectPanel', id])
+        },
         toggleSidebar() { layoutCalls.push(['toggleSidebar']) },
       }
+      if (svc === 'sessions') return sessions
+      if (svc === 'workspaces') return { list: { getSnapshot: () => ({ items: [{ workspaceId: 'test-workspace', sessionIds: ids }] }) } }
       if (svc === 'uiWorkspace') return {
         selection: { getSnapshot: () => ({ sessionId: activeSessionId }) },
         openSession(id) { activeSessionId = id },
@@ -256,6 +278,7 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   const newSessBtn = collectNodes(drawerPre, (n) => n.type === 'button' && n.props?.className === 'bt-round bt-round-solid')[0]
   await newSessBtn.props.onClick()
   const activeBotSid = ctx.get('uiWorkspace').selection.getSnapshot().sessionId
+  assert.equal(activeBotSid, 'native-1')
   const pillOnBot = React.renderNode(headerPillEntry.component, { sessionId: activeBotSid }, 'pill-bot')
   assert.equal(collectNodes(pillOnBot, (n) => n.props?.['data-dk-bots-session-pill']).length, 1, 'SessionHeaderPill renders for dk-bot sessions')
   assert.equal(React.renderNode(headerPillEntry.component, { sessionId: 'another-standard-session' }, 'pill-std-2'), null)
@@ -308,4 +331,50 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   assert.equal(ctx._rightTabRegistrations.length, 0)
   assert.equal(documentStub._styleNodes.length, 0)
   assert.equal(plugin.__test.getActiveClockCount(), 0)
+})
+
+test('Bot navigation confirms the main view, isolates blanks and ignores late completions', async () => {
+  const { loaded } = loadClientModule()
+  const React = makeReactStub()
+  const ctx = makeMockCtx()
+  const plugin = loaded.factory(() => React)
+  plugin.apply(ctx)
+  try {
+    const entry = (slot, id) => ctx._slotEntries.get(slot).find(e => e.options.id === `dk-dsh-bots:${id}`).component
+    React.renderNode(entry('sidebar.footer.action', 'footer-trigger'), { wide: true }, 'enter').props.onClick()
+    const sidebar = entry('sidebar', 'sidebar-shadow')
+    const header = entry('conversation.session.header', 'header-shadow')
+    const rows = () => collectNodes(React.renderNode(sidebar, {}, 'bots'), n => n.props?.className === 'bt-row')
+    const active = () => ctx.get('uiWorkspace').selection.getSnapshot().sessionId
+    const island = () => React.renderNode(header, { sessionId: active() }, 'header')
+    const sessions = ctx.get('sessions')
+    const create = sessions.create
+    sessions.create = async () => { throw new Error('creation failed') }
+    await rows()[2].props.onClick()
+    assert.equal(active(), 'std-session-1')
+    assert.equal(island().props['data-dk-bots-island'], undefined)
+    assert.match(island().props.children[0], /creation failed/)
+    sessions.create = create
+    const get = ctx.get.bind(ctx)
+    ctx.get = key => key === 'uiWorkspace' ? { ...get(key), openSession() {} } : get(key)
+    await rows()[2].props.onClick()
+    assert.match(island().props.children[0], /主窗口未切换/)
+    ctx.get = get
+    const slow = Promise.withResolvers()
+    sessions.create = async opts => { await slow.promise; return create(opts) }
+    const first = rows()[0].props.onClick()
+    sessions.create = create
+    await rows()[2].props.onClick()
+    const repo = active()
+    slow.resolve()
+    await first
+    assert.equal(active(), repo)
+    assert.equal(island().props['data-dk-bots-island'], 'repo-watcher')
+    await rows()[1].props.onClick()
+    assert.notEqual(active(), repo)
+    assert.equal(island().props['data-dk-bots-island'], 'writer-bot')
+    await rows()[2].props.onClick()
+    assert.equal(active(), repo)
+    assert.equal(rows()[2].props['aria-current'], 'page')
+  } finally { ctx._dispose() }
 })
