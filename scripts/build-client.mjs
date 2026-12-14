@@ -22,6 +22,9 @@ const CLIENT_MODULES = [
   'styles.js',
   'locale.js',
   'state.js',
+  'menu.css',
+  'menu.js',
+  'copy.js',
   'components.js',
   'index.js',
 ]
@@ -104,6 +107,7 @@ function buildModuleRegistry(relFiles) {
     }
     const abs = path.join(clientDir, rel)
     const src = fs.readFileSync(abs, 'utf8')
+    if (rel === 'menu.css') return transformModule(rel, `export const MENU_CSS = ${JSON.stringify(src)}`)
     return transformModule(rel, src)
   })
   return `

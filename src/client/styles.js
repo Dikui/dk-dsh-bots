@@ -1,5 +1,6 @@
 // DS-Bot design tokens derived from host --dsw-alias-* CSS variables + complete shell/drawer/dialog CSS.
 import { INKS } from './avatar/blueprints.js'
+
 export const STYLE_ATTR = 'data-dk-dsh-bots-style'
 
 const inkVarsLight = Object.entries(INKS)
@@ -543,10 +544,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 }
 .bt-dialog.is-wide { width: min(680px, 94vw); }
 .bt-dialog::backdrop { background: rgba(0, 0, 0, 0.56); backdrop-filter: blur(4px); }
-.bt-dialog.bt-bot-menu { position: fixed; inset: auto; margin: 0; padding: 5px; box-sizing: border-box; width: 160px; border-radius: 12px; }
-.bt-dialog.bt-bot-menu::backdrop { background: transparent; backdrop-filter: none; }
-.bt-bot-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; font: inherit; font-size: 13px; cursor: pointer; color: var(--bt-danger); background: transparent; border: none; border-radius: 8px; }
-.bt-bot-menu button:hover, .bt-bot-menu button:focus-visible { background: var(--bt-danger-soft); }
+.bt-section-name { flex: none; padding: 12px 12px 4px; color: var(--bt-ink-3); font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-unread-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: 4px; flex: none; background: var(--bt-accent); border-radius: 50%; }
+.is-rail .bt-unread-dot { position: absolute; top: 4px; right: 4px; }
+.bt-main-star { font-size: 12px; color: var(--bt-accent); }
+.bt-menu-notice { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 40; padding: 10px 16px; border-radius: 12px; box-shadow: var(--bt-glass-shadow); background: var(--bt-card); color: var(--bt-ink); pointer-events: none; }
 .bt-dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .bt-dialog-title { font-size: 15.5px; font-weight: 600; }
 .bt-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }

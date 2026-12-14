@@ -49,6 +49,8 @@ function normalizeBotRecord(bot, index) {
     name: bot.name || bot.id,
     role: bot.role || message('desktop'),
     isMain: Boolean(bot.isMain ?? isMain),
+    pinned: !!bot.pinned, hidden: !!bot.hidden, muted: !!bot.muted, unread: !!bot.unread,
+    section: bot.section || '', private: !!bot.private,
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
     needsYouCount: Number(bot.needsYouCount ?? 0),
@@ -185,6 +187,7 @@ export function createBotsStore(t = key => key) {
   const listeners = new Set()
   const deleted = new Set()
   const offline = new Set()
+  let rosterRevision = 0
   const notify = () => {
     for (const fn of [...listeners]) fn()
   }
@@ -279,20 +282,49 @@ export function createBotsStore(t = key => key) {
       setState({ memoryQuery: q })
     },
     openDialog(type, data = null) {
-      setState({ dialog: { type, data }, deleteError: false })
+      setState({ dialog: { type, data }, deleteError: false, menuError: null, menuNotice: null })
     },
     closeDialog() {
+      if (state.menuBusy || state.deleting) return
       setState({ dialog: null })
     },
+    async menuAction(run, successKey) {
+      if (state.menuBusy) return
+      setState({ menuBusy: true, menuError: null })
+      try {
+        await run()
+        setState({ menuBusy: false, dialog: null, menuNotice: successKey ? t(successKey) : null })
+      } catch (err) {
+        const key = { NO_SESSION: 'menuNoSession', EMPTY: 'menuEmpty', COPY_FAILED: 'menuCopyFailed' }[err.code]
+        setState({ menuBusy: false, menuError: t(key || 'menuFailed') })
+      }
+    },
+    async updateBot(botId, action, fields, fetchImpl = globalThis.fetch) {
+      const res = await fetchImpl('/api/dk-dsh-bots/probe/update-bot', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...fields, botId, action }),
+      })
+      const result = await res.json()
+      if (!res.ok || !result.ok || !result.status?.bots || !result.bot?.id) throw new Error('Update failed')
+      this.applyStatusPayload(result.status)
+      if (action === 'duplicate') setState({ selectedBotId: result.bot.id, panel: null })
+      return result.bot
+    },
+    dismissMenuNotice() { setState({ menuNotice: null }) },
     clearNotice() {
       setState({ lastNotice: null })
     },
     applyStatusPayload(payload) {
       if (!payload || !Array.isArray(payload.bots)) return
+      rosterRevision++
       const normalized = payload.bots.filter(b => !deleted.has(b.id)).map(normalizeBotRecord)
+      for (const bot of normalized) {
+        const local = state.bots.find(b => b.id === bot.id)
+        if (local && state.probeReport) bot.needsYouCount = local.needsYouCount
+      }
       normalized.push(...state.bots.filter(b => offline.has(b.id)))
       const collections = ensureBotCollections(normalized, state)
-      const selectedExists = normalized.some((b) => b.id === state.selectedBotId)
+      const selectedExists = normalized.some((b) => b.id === state.selectedBotId && !b.hidden)
       setState({
         bots: normalized,
         selectedBotId: selectedExists ? state.selectedBotId : normalized[0]?.id ?? null,
@@ -303,12 +335,13 @@ export function createBotsStore(t = key => key) {
     },
     async refreshStatus(fetchImpl = globalThis.fetch) {
       if (typeof fetchImpl !== 'function') return null
+      const revision = rosterRevision
       setState({ syncing: true, error: null })
       try {
         const res = await fetchImpl('/api/dk-dsh-bots/probe/status')
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const payload = await res.json()
-        this.applyStatusPayload(payload)
+        if (revision === rosterRevision) this.applyStatusPayload(payload)
         setState({ syncing: false })
         return payload
       } catch (err) {
@@ -345,7 +378,7 @@ export function createBotsStore(t = key => key) {
     },
     async deleteBot(botId, fetchImpl = globalThis.fetch) {
       const bot = state.bots.find(b => b.id === botId)
-      if (!bot || bot.isMain || botId === 'main-bot' || state.deleting) return false
+      if (!bot || bot.isMain || state.deleting) return false
       setState({ deleting: true, deleteError: false })
       try {
         if (!offline.has(botId)) {
@@ -371,7 +404,12 @@ export function createBotsStore(t = key => key) {
         return false
       }
     },
-    addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
+    abandonWait(botId, waitId) {
+      const tasks = state.boardByBot[botId] || []
+      const next = tasks.map(item => item.id === waitId ? { ...item, waitFor: null } : item)
+      setState({ boardByBot: { ...state.boardByBot, [botId]: next } })
+    },
+    addBoardTask(botId, { title, owner = 'human', needsYou = false, waitFor }) {
       const text = (title || '').trim()
       if (!text) return
       const item = {
@@ -382,13 +420,19 @@ export function createBotsStore(t = key => key) {
         needsYou: Boolean(needsYou),
         tag: needsYou ? message('needsYou') : owner === 'human' ? message('todo') : message('shared'),
       }
+      const boardByBot = { ...state.boardByBot }
+      if (waitFor && waitFor !== botId && state.bots.some(b => b.id === waitFor)) {
+        const assigned = { ...item, id: `${item.id}-assigned`, owner: 'bot', needsYou: false, tag: message('shared') }
+        boardByBot[waitFor] = [assigned, ...boardByBot[waitFor]]
+        item.waitFor = { botId: waitFor, taskId: assigned.id }
+      }
       const list = state.boardByBot[botId] || []
       const bots = state.bots.map((b) =>
         b.id === botId && needsYou ? { ...b, needsYouCount: b.needsYouCount + 1 } : b,
       )
       setState({
         bots,
-        boardByBot: { ...state.boardByBot, [botId]: [item, ...list] },
+        boardByBot: { ...boardByBot, [botId]: [item, ...list] },
         dialog: null,
         lastNotice: message('added'),
       })

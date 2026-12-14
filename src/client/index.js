@@ -7,6 +7,9 @@ import { createAvatarEngine } from './avatar/engine.js'
 import { getAvatarBlueprint, listAvatarBlueprints, registerAvatarBlueprint } from './avatar/blueprints.js'
 import { dictionaries } from './locale.js'
 import { createComponents } from './components.js'
+import { MENU_CSS } from './menu.css'
+import { copyBotConversation } from './copy.js'
+
 export const PLUGIN_ID = 'dk-dsh-bots'
 export const inject = ['slots', 'locale']
 
@@ -51,7 +54,16 @@ export function apply(ctx) {
     openBotConversation(botId) {
       store.selectBot(botId)
       store.setPanel(null)
+      if (store.getSnapshot().bots.find(b => b.id === botId)?.unread) {
+        store.updateBot(botId, 'flags', { unread: false }).catch(() => store.refreshStatus())
+      }
     },
+    updateBot: (id, action, fields) => store.menuAction(() => store.updateBot(id, action, fields)),
+    copyConversation: (id, format) => store.menuAction(() => {
+      const bot = displayBot(store.getSnapshot().bots.find(b => b.id === id))
+      return copyBotConversation(store, bot, format, t('menuYou'))
+    }, 'menuCopied'),
+    abandonWait: (id, waitId) => store.menuAction(() => store.abandonWait(id, waitId)),
     deleteBot: id => store.deleteBot(id),
     createAndOpenSession(id) {
       store.setPanel(null)
@@ -60,7 +72,7 @@ export function apply(ctx) {
   }
   const components = createComponents({ React, t, store, BotAvatar, actions, displayBot })
   const disposeStyle = typeof document !== 'undefined'
-    ? installStyleSheet(document, 'shell', SHELL_CSS + CONVERSATION_CSS) : () => {}
+    ? installStyleSheet(document, 'shell', SHELL_CSS + CONVERSATION_CSS + MENU_CSS) : () => {}
   const register = (name, id, order, component) => ctx.slots.inject(name, () =>
     ctx.slots.register({ name, id, order }, component))
   const footer = register('sidebar.footer.action', ENTRY_IDS.footer, -20, components.FooterModeTrigger)
