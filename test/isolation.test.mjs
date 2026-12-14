@@ -1,0 +1,61 @@
+// Session isolation regression: real plugin, Chrome and SQLite; simulated host slots and model only.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {dirname,join} from 'node:path'
+import {tmpdir} from 'node:os'
+import {apply} from '../index.js'
+const require=createRequire(import.meta.url)
+const {chromium}=require('playwright')
+test('Bot navigation, drafts and history never use DSH sessions [medium regression]',async t=>{
+ const dir=mkdtempSync(join(tmpdir(),'bot-window-')), routes=new Map(), cleanup=[],errors=[]
+ t.after(()=>{cleanup.reverse().forEach(f=>f());rmSync(dir,{recursive:true})})
+ const services={profileContext:{dir},agentDefaultModel:{currentSelection:()=>({provider:'test',model:'echo'})},llm:{async *stream({messages}){
+   yield {type:'text-delta',text:'Answer: '+messages.at(-1).content[0].text}
+   yield {type:'finish',reason:{kind:'stop'}}
+ }}}
+ apply({get:k=>services[k],effect(fn){const d=fn();if(typeof d==='function')cleanup.push(d)},connection:{fetch:{register(r){routes.set(r.path,r.fetch)}}}})
+ const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close())
+ const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(4000)
+ page.on('pageerror',e=>errors.push(e.message))
+ await page.route('**/*',async route=>{
+   const r=route.request(),path=new URL(r.url()).pathname
+   if(path==='/')return route.fulfill({contentType:'text/html',body:'<input id="native" value="DSH draft"><div id="root"></div>'})
+   if(!routes.has(path)){errors.push(path);return route.abort()}
+   const res=await routes.get(path)(new Request(r.url(),{method:r.method(),headers:r.headers(),body:r.postData()??undefined}))
+   await route.fulfill({status:res.status,contentType:'application/json',body:await res.text()})
+ })
+ async function mount(){
+   await page.goto('https://isolated.test/')
+   await page.evaluate(()=>{window.mods={};window.require=id=>mods[id];window.__ModuleLoader__={load:m=>window.plugin=m.factory(require)}})
+   for(const id of ['scheduler','react','react-dom','react-dom/client']){
+     const js=readFileSync(join(dirname(require.resolve(id.split('/')[0])),'cjs',id.replace('/','-')+'.production.js'),'utf8')
+     await page.addScriptTag({content:`((exports)=>{${js}\n})(mods['${id}']={})`})
+   }
+   await page.addScriptTag({content:readFileSync(new URL('../client.js',import.meta.url),'utf8')})
+   await page.evaluate(()=>{
+     const entries={},h=mods.react.createElement
+     plugin.apply({get:k=>{if(k!=='locale')throw Error('Unexpected host access: '+k)},slots:{inject:(k,f)=>f(),register:(o,c)=>{entries[o.name]=c}}})
+     if(Object.keys(entries).sort().join()!=='shell.overlay,sidebar.footer.action')throw Error('Unexpected session integration')
+     mods['react-dom/client'].createRoot(document.querySelector('#root')).render(h('div',{},h(entries['sidebar.footer.action']),h(entries['shell.overlay'])))
+   })
+ }
+ await mount();await page.click('.bt-footer-pill')
+ const input=page.locator('.bt-compose textarea')
+ await input.fill('private conversation');await input.press('Enter')
+ await page.getByText('Answer: private conversation',{exact:true}).waitFor()
+ await input.fill('unsent');await page.locator('.bt-row').first().click();await input.fill('other bot')
+ assert.equal(await page.locator('.bt-answer').count(),0)
+ await page.click('.bt-tile');assert.equal(await input.inputValue(),'unsent')
+ await page.click('.bt-threads button');await page.waitForFunction(()=>document.querySelector('select')?.options.length===2)
+ assert.equal(await input.inputValue(),'');await page.selectOption('select',{index:1})
+ await page.locator('.bt-answer').waitFor();assert.equal(await input.inputValue(),'unsent')
+ if(process.env.BOT_SCREEN)await page.screenshot({path:process.env.BOT_SCREEN+'/desktop.png'})
+ await page.click('.bt-exit-pill');assert.equal(await page.locator('#native').inputValue(),'DSH draft');assert.equal(await page.locator('.bt-window').count(),0)
+ await page.setViewportSize({width:390,height:844});await page.emulateMedia({colorScheme:'dark'})
+ await mount();await page.click('.bt-footer-pill');await page.waitForFunction(()=>document.querySelector('select')?.options.length===2)
+ await page.selectOption('select',{index:1});await page.locator('.bt-answer').waitFor()
+ if(process.env.BOT_SCREEN)await page.screenshot({path:process.env.BOT_SCREEN+'/mobile.png'})
+ await page.keyboard.press('Escape');await page.locator('.bt-footer-pill').waitFor();assert.deepEqual(errors,[])
+})

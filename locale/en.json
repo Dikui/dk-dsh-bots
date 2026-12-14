@@ -4,6 +4,11 @@
     "description": "DS-Bot dual-surface agent workbench, bidirectional board, memory recall, and 3D SDF dynamic avatars"
   },
   "bots": "Bots",
+  "botOptions": "More options for {name}",
+  "deleteBot": "Delete bot",
+  "deletePrompt": "Delete “{name}”? This cannot be undone.",
+  "deleteFailed": "Could not delete this bot. Refresh and try again.",
+  "deletingBot": "Deleting…",
   "openChat": "Open chat",
   "toggle": "Toggle sidebar",
   "back": "Back to DSH",
@@ -170,5 +175,9 @@
   "radar": "Radar",
   "cloud": "Cloud",
   "lantern": "Lantern",
-  "acorn": "Acorn"
+  "acorn": "Acorn",
+  "send": "Send",
+  "threads": "Bot conversations",
+  "chatUnavailable": "Bot service unavailable. Please try again.",
+  "reload": "Reload"
 }

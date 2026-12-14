@@ -274,60 +274,14 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
     assert.equal(badge.props.children[0], '3', 'two unfinished requests and one pending approval')
   }
 
-  // SessionHeaderPill returns null on ordinary standard session!
-  const headerPillEntry = ctx._slotEntries.get('conversation.session.header.actions')?.find((e) => e.options.id === 'dk-dsh-bots:session-header-pill')
-  assert.ok(headerPillEntry)
-  const pillOnStd = React.renderNode(headerPillEntry.component, { sessionId: 'ordinary-standard-session' }, 'pill-std')
-  assert.equal(pillOnStd, null, 'SessionHeaderPill returns null for non-bot standard sessions')
-
-  // Simulate opening DetailsDrawer '新对话' so a bot session exists locally, then verify SessionHeaderPill renders ONLY for it
-  const drawerPre = React.renderNode(ctx._slotEntries.get('sidebar.right.pane.tab')?.[0].component, {}, 'drawer-pre')
-  const newSessBtn = collectNodes(drawerPre, (n) => n.type === 'button' && n.props?.className === 'bt-round bt-round-solid')[0]
-  await newSessBtn.props.onClick()
-  const activeBotSid = ctx.get('uiWorkspace').selection.getSnapshot().sessionId
-  assert.equal(activeBotSid, 'native-1')
-  const pillOnBot = React.renderNode(headerPillEntry.component, { sessionId: activeBotSid }, 'pill-bot')
-  assert.equal(collectNodes(pillOnBot, (n) => n.props?.['data-dk-bots-session-pill']).length, 1, 'SessionHeaderPill renders for dk-bot sessions')
-  assert.equal(React.renderNode(headerPillEntry.component, { sessionId: 'another-standard-session' }, 'pill-std-2'), null)
-
-  // Switching to Bot mode mounts sidebar & header shadow at strictly lower priority + CONVERSATION_CSS
+  // Private chat must not register a native header or change the selected session.
   footerBtns[0].props.onClick()
-  assert.equal(ctx._slotEntries.get('sidebar').length, 2)
-  const shadowSidebar = ctx._slotEntries.get('sidebar').find((e) => e.options.id === 'dk-dsh-bots:sidebar-shadow')
-  assert.ok(shadowSidebar.options.priority < 0, 'sidebar shadow priority < 0')
-  const shadowHeader = ctx._slotEntries.get('conversation.session.header').find((e) => e.options.id === 'dk-dsh-bots:header-shadow')
-  assert.ok(shadowHeader.options.priority < 0, 'header shadow priority < 0')
-  assert.equal(documentStub._styleNodes.some((s) => s.attrs['data-dk-dsh-bots-style'] === 'conversation'), true)
-
-  // Footer returns null in bot mode
+  assert.equal(ctx._slotEntries.get('conversation.session.header.actions')?.length ?? 0, 0)
+  assert.equal(ctx._slotEntries.get('sidebar').length, 1)
+  assert.equal(ctx._slotEntries.get('conversation.session.header').length, 1)
+  assert.equal(ctx.get('uiWorkspace').selection.getSnapshot().sessionId, 'ordinary-standard-session')
+  assert.equal(ctx._slotEntries.get('shell.overlay').length, 1)
   assert.equal(React.renderNode(footerEntry.component, { wide: true }, 'footer-bot'), null)
-
-  // Botswana/Main tile & Bot sidebar rows render with SVG 3D SDF avatars
-  const sidebarTree = React.renderNode(shadowSidebar.component, { collapsed: false, drawer: false }, 'sidebar-tree')
-  const svgs = collectNodes(sidebarTree, (n) => n.type === 'svg')
-  assert.ok(svgs.length >= 4, 'renders SVG 3D SDF avatars in Bot sidebar')
-
-  // Right sidebar tab & DetailsDrawer 4-tab Segmented control
-  assert.equal(ctx._rightTabRegistrations.length, 1)
-  const drawerEntry = ctx._slotEntries.get('sidebar.right.pane.tab')?.[0]
-  const drawerTree = React.renderNode(drawerEntry.component, {}, 'drawer-tree')
-  const tabs = collectNodes(drawerTree, (n) => n.props?.role === 'tab')
-  assert.equal(tabs.length, 4, 'DetailsDrawer renders 4 Segmented tabs')
-  tabs[1].props.onClick() // Switch to Memory tab
-  const drawerAfterTab = React.renderNode(drawerEntry.component, {}, 'drawer-tree')
-  const memSearch = collectNodes(drawerAfterTab, (n) => n.type === 'input' && n.props?.type === 'search')
-  assert.equal(memSearch.length, 1, 'Memory tab renders live search bar')
-
-  // Main inbox & dialog overlay present
-  assert.equal(ctx._slotEntries.get('main')?.[0]?.options?.key, 'dk-dsh-bots-inbox')
-  assert.equal(ctx._slotEntries.get('shell.overlay')?.[0]?.options?.id, 'dk-dsh-bots:dialog-overlay')
-
-  // Exit back to Agent mode cleanly removes sidebar/header shadow and CONVERSATION_CSS
-  const exitBtn = collectNodes(sidebarTree, (n) => n.props?.['data-dk-bots-exit'] === 'agent')[0]
-  exitBtn.props.onClick()
-  assert.equal(ctx._slotEntries.get('sidebar').length, 1, 'sidebar restored on exit to agent mode')
-  assert.equal(ctx._slotEntries.get('conversation.session.header').length, 1, 'header restored on exit to agent mode')
-  assert.equal(documentStub._styleNodes.some((s) => s.attrs['data-dk-dsh-bots-style'] === 'conversation'), false)
 
   // Full plugin disposal removes remaining slots, rightbar tabs, styles, and RAF clock
   ctx._dispose()
@@ -338,93 +292,4 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   assert.equal(ctx._rightTabRegistrations.length, 0)
   assert.equal(documentStub._styleNodes.length, 0)
   assert.equal(plugin.__test.getActiveClockCount(), 0)
-})
-
-test('Bots dock native content only on bound sessions and release the shell on exit', async () => {
-  const { loaded } = loadClientModule()
-  const React = makeReactStub()
-  const ctx = makeMockCtx()
-  loaded.factory(() => React).apply(ctx)
-  const entries = name => ctx._slotEntries.get(name) || []
-  try {
-    assert.equal(entries('main.conversation').length, 0)
-    const pending = React.renderNode(entries('sidebar.footer.action')[0].component).props.onClick()
-    const [shell] = entries('main.conversation')
-    assert.equal(shell.options.children, undefined, 'the host already owns conversation.header')
-    const [hint] = entries('conversation.input.placeholder')
-    const calls = []
-    const render = (sessionId, extra = {}) => React.renderNode(shell.component, {
-      sessionId, useSession: select => select({ blank: true, openState: 'open', ...extra }),
-      useConversation: select => select({ activeTargets: new Set() }),
-      renderFactorySlot(name, props) { calls.push({ name, ...props }); return name },
-    }, 'chat')
-    const hasWelcome = tree => collectNodes(tree, n => n.props?.className === 'bt-welcome').length
-    assert.equal(collectNodes(render('std-session-1'), n => n.props?.inert).length, 1)
-    await pending
-    const sessionId = ctx.get('uiWorkspace').selection.getSnapshot().sessionId
-    assert.equal(sessionId, 'native-1')
-    assert.equal(hasWelcome(render('std-session-1')), 1)
-    assert.equal(calls.length, 0)
-    assert.equal(hint.options.select({ sessionId: 'std-session-1' }), null)
-    const matched = hint.options.select({ sessionId })
-    assert.equal(matched.id, 'main-bot')
-    assert.equal(hint.component({ matched }), '发送消息给 主助手')
-    assert.equal(hasWelcome(render(sessionId)), 1)
-    assert.equal(hasWelcome(render(sessionId, { running: true })), 0)
-    assert.equal(hasWelcome(render(sessionId, { pendingInteraction: {} })), 0)
-    assert.equal(hasWelcome(render(sessionId, { blank: false })), 0)
-    assert.equal(calls.length, 4)
-    assert.ok(calls.every(c => c.name === 'conversation.content' && c.hero === false && c.phase === 'active' && c.variant === 'main'))
-    const sidebar = React.renderNode(entries('sidebar').at(-1).component, {})
-    collectNodes(sidebar, n => n.props?.['data-dk-bots-exit'])[0].props.onClick()
-    assert.equal(entries('main.conversation').length, 0)
-    assert.equal(entries('conversation.input.placeholder').length, 0)
-  } finally { ctx._dispose() }
-})
-
-test('Bot navigation confirms the main view, isolates blanks and ignores late completions', async () => {
-  const { loaded } = loadClientModule()
-  const React = makeReactStub()
-  const ctx = makeMockCtx()
-  const plugin = loaded.factory(() => React)
-  plugin.apply(ctx)
-  try {
-    const entry = (slot, id) => ctx._slotEntries.get(slot).find(e => e.options.id === `dk-dsh-bots:${id}`).component
-    React.renderNode(entry('sidebar.footer.action', 'footer-trigger'), { wide: true }, 'enter').props.onClick()
-    const sidebar = entry('sidebar', 'sidebar-shadow')
-    const header = entry('conversation.session.header', 'header-shadow')
-    const rows = () => collectNodes(React.renderNode(sidebar, {}, 'bots'), n => n.props?.className === 'bt-row')
-    const active = () => ctx.get('uiWorkspace').selection.getSnapshot().sessionId
-    const island = () => React.renderNode(header, { sessionId: active() }, 'header')
-    const sessions = ctx.get('sessions')
-    const create = sessions.create
-    sessions.create = async () => { throw new Error('creation failed') }
-    await rows()[2].props.onClick()
-    assert.equal(active(), 'std-session-1')
-    assert.equal(island().props['data-dk-bots-island'], undefined)
-    assert.match(island().props.children[0], /^无法打开助手会话：/)
-    assert.doesNotMatch(island().props.children[0], /creation failed/)
-    sessions.create = create
-    const get = ctx.get.bind(ctx)
-    ctx.get = key => key === 'uiWorkspace' ? { ...get(key), openSession() {} } : get(key)
-    await rows()[2].props.onClick()
-    assert.match(island().props.children[0], /主窗口未切换/)
-    ctx.get = get
-    const slow = Promise.withResolvers()
-    sessions.create = async opts => { await slow.promise; return create(opts) }
-    const first = rows()[0].props.onClick()
-    sessions.create = create
-    await rows()[2].props.onClick()
-    const repo = active()
-    slow.resolve()
-    await first
-    assert.equal(active(), repo)
-    assert.equal(island().props['data-dk-bots-island'], 'repo-watcher')
-    await rows()[1].props.onClick()
-    assert.notEqual(active(), repo)
-    assert.equal(island().props['data-dk-bots-island'], 'writer-bot')
-    await rows()[2].props.onClick()
-    assert.equal(active(), repo)
-    assert.equal(rows()[2].props['aria-current'], 'page')
-  } finally { ctx._dispose() }
 })

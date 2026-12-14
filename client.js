@@ -2605,26 +2605,6 @@ body[data-ds-dark-theme] {
 }
 
 /* Context pill shown ONLY for dk-bot sessions in conversation.session.header.actions */
-.bt-ctx-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px 0 6px;
-  border-radius: 999px;
-  border: 1px solid var(--bt-line);
-  background: var(--bt-card);
-  color: var(--bt-ink);
-  font-family: var(--bt-font);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color .14s ease, border-color .14s ease;
-}
-.bt-ctx-pill:hover { background: var(--bt-hover); border-color: var(--bt-line-2); }
-.bt-ctx-pill-sub { color: var(--bt-ink-3); font-size: 11px; }
-
-/* Bot Mode Sidebar (shadows DSH sidebar at lower priority) */
 .bt-side {
   display: flex;
   flex-direction: column;
@@ -2758,6 +2738,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
   transition: background-color .12s ease;
 }
 .bt-row:hover { background: var(--bt-hover); }
+.bt-row-wrap { position: relative; flex-shrink: 0; }
+.bt-row-wrap .bt-row { padding-right: 40px; }
+.bt-row-wrap .bt-more { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.bt-row-wrap:hover .bt-more, .bt-row-wrap:focus-within .bt-more { opacity: 1; }
+@media (hover: none) { .bt-row-wrap .bt-more { opacity: 1; } }
 .bt-row[aria-current="page"] { background: var(--bt-active); }
 .bt-row[aria-current="page"] .bt-row-title { font-weight: 600; }
 .bt-row-body { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 2px; }
@@ -3012,6 +2997,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 }
 .bt-dialog.is-wide { width: min(680px, 94vw); }
 .bt-dialog::backdrop { background: rgba(0, 0, 0, 0.56); backdrop-filter: blur(4px); }
+.bt-dialog.bt-bot-menu { position: fixed; inset: auto; margin: 0; padding: 5px; box-sizing: border-box; width: 160px; border-radius: 12px; }
+.bt-dialog.bt-bot-menu::backdrop { background: transparent; backdrop-filter: none; }
+.bt-bot-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; font: inherit; font-size: 13px; cursor: pointer; color: var(--bt-danger); background: transparent; border: none; border-radius: 8px; }
+.bt-bot-menu button:hover, .bt-bot-menu button:focus-visible { background: var(--bt-danger-soft); }
 .bt-dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .bt-dialog-title { font-size: 15.5px; font-weight: 600; }
 .bt-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
@@ -3066,14 +3055,20 @@ const CONVERSATION_CSS = `
 .bt-start { padding: 9px 18px; color: var(--bt-ink); background: var(--bt-hover); border: 0; border-radius: 22px; cursor: pointer; }
 .bt-start:hover { background: var(--bt-active); }
 .bt-start-actions .bt-start:first-of-type { background: var(--bt-ink); color: var(--bt-main); }
-.bt-chat [data-composer-seat] { z-index: 2; }
-.bt-chat [data-composer-card] { border-radius: 22px; box-shadow: 0 3px 16px var(--bt-line); }
-.bt-chat [data-composer-card]:focus-within { box-shadow: 0 0 0 1px var(--bt-line-2), 0 4px 18px var(--bt-line); }
-.bt-chat [data-chat-flow-kind='user'] [data-message-bubble] {
-  color: var(--bt-main); background: var(--bt-ink); border-radius: 20px 20px 6px 20px;
-  padding: 10px 16px; line-height: 1.6; --dsw-alias-label-primary: var(--bt-main);
-}
-.bt-chat [data-chat-flow-kind='turn-process'] { border-inline-start: 2px solid var(--bt-line); padding-inline-start: 12px; }
+.bt-window[open] { display:flex; inset:0; margin:0; padding:0; border:0; max-width:none; max-height:none; width:100%; height:100%; pointer-events:auto; overflow:hidden; background:var(--bt-main); color:var(--bt-ink); font:14px var(--bt-font); }
+.bt-window .bt-side { flex:0 0 264px; border-right:1px solid var(--bt-line); }
+.bt-window .bt-side.is-rail { flex-basis:60px; }
+.bt-private-details { width:min(340px,100%); overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-private-details > button { position:absolute; right:12px; top:10px; z-index:1; }
+.bt-threads,.bt-compose { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; }
+.bt-threads select { max-width:55%; min-width:0; color:inherit; background:var(--bt-card); border:1px solid var(--bt-line); border-radius:10px; padding:7px; text-overflow:ellipsis; }
+.bt-transcript { overflow:auto; padding:16px max(16px, (100% - 760px)/2); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; }
+.bt-user { width:fit-content; max-width:85%; margin:12px 0 12px auto; background:var(--bt-bubble); border-radius:18px; padding:9px 15px; }
+.bt-answer { margin:14px 0 26px; }
+.bt-compose { margin:12px auto 24px; width:min(760px,92%); border-radius:20px; border:1px solid var(--bt-line-2); background:var(--bt-card); box-sizing:border-box; }
+.bt-compose textarea { flex:1; min-width:0; padding:8px; resize:vertical; max-height:30vh; color:inherit; background:none; border:none; font:15px/1.5 var(--bt-font); }
+.bt-compose button:disabled { opacity:.5; }
+@media(max-width:720px){.bt-window .bt-side:not(.is-rail),.bt-private-details { position:absolute; inset:0 auto 0 0; width:min(288px,100%); z-index:31; box-shadow:var(--bt-glass-shadow); } .bt-private-details { inset:0 0 0 auto; width:100%; z-index:32; } }
 @media (max-height: 480px) { .bt-chat:not([data-dk-chat='home']) .bt-welcome { display: none; } }
 @container bt-chat (max-width: 540px) {
   .bt-chat .bt-island-go, .bt-chat .bt-epoch { display: none; }
@@ -3172,6 +3167,11 @@ __exports["CONVERSATION_CSS"] = CONVERSATION_CSS;
 const dictionaries = {
   "zh": {
     "bots": "助手",
+    "botOptions": "{name} 的更多操作",
+    "deleteBot": "删除助手",
+    "deletePrompt": "确定删除「{name}」吗？此操作无法撤销。",
+    "deleteFailed": "无法删除助手，请刷新后重试。",
+    "deletingBot": "正在删除…",
     "openChat": "打开对话",
     "toggle": "切换侧栏",
     "back": "返回 DSH",
@@ -3338,10 +3338,19 @@ const dictionaries = {
     "radar": "小雷达",
     "cloud": "小云朵",
     "lantern": "小提灯",
-    "acorn": "小橡果"
+    "acorn": "小橡果",
+    "send": "发送",
+    "threads": "助手会话",
+    "chatUnavailable": "助手服务暂不可用，请重试。",
+    "reload": "重新加载"
   },
   "en": {
     "bots": "Bots",
+    "botOptions": "More options for {name}",
+    "deleteBot": "Delete bot",
+    "deletePrompt": "Delete “{name}”? This cannot be undone.",
+    "deleteFailed": "Could not delete this bot. Refresh and try again.",
+    "deletingBot": "Deleting…",
     "openChat": "Open chat",
     "toggle": "Toggle sidebar",
     "back": "Back to DSH",
@@ -3508,7 +3517,11 @@ const dictionaries = {
     "radar": "Radar",
     "cloud": "Cloud",
     "lantern": "Lantern",
-    "acorn": "Acorn"
+    "acorn": "Acorn",
+    "send": "Send",
+    "threads": "Bot conversations",
+    "chatUnavailable": "Bot service unavailable. Please try again.",
+    "reload": "Reload"
   }
 }
 __exports["dictionaries"] = dictionaries;
@@ -3569,8 +3582,6 @@ function normalizeBotRecord(bot, index) {
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
     needsYouCount: Number(bot.needsYouCount ?? 0),
-    currentSessionId: bot.currentSessionId ?? null,
-    pastSessionIds: Array.isArray(bot.pastSessionIds) ? [...bot.pastSessionIds] : [],
     segmentEpoch: Number(bot.segmentEpoch ?? 1),
     contextRatio: Number(bot.contextRatio ?? (isMain ? 0.24 : 0.38)),
   }
@@ -3684,6 +3695,7 @@ function createBotsStore(t = key => key) {
     surfaceMode: storedMode === 'bot' ? 'bot' : 'agent',
     motionTier: ['off', 'subtle', 'expressive'].includes(storedMotion) ? storedMotion : 'expressive',
     bots: initialBots,
+    chats: {}, panel: null, collapsed: globalThis.innerWidth < 720,
     selectedBotId: initialBots[0].id,
     activeDrawerTab: 'board', // 'board' | 'memory' | 'wiki' | 'patrol'
     inboxFilter: 'all', // 'all' | 'needs-you' | 'system'
@@ -3701,6 +3713,8 @@ function createBotsStore(t = key => key) {
   }
 
   const listeners = new Set()
+  const deleted = new Set()
+  const offline = new Set()
   const notify = () => {
     for (const fn of [...listeners]) fn()
   }
@@ -3736,8 +3750,39 @@ function createBotsStore(t = key => key) {
     refreshLabels() {
       setState({})
     },
-    setOpeningBot(openingBotId) {
-      setState({ openingBotId })
+    setPanel(panel) { setState({ panel }) },
+    toggleSidebar() { setState({ collapsed: !state.collapsed }) },
+    draft(botId, draft) {
+      const chat = state.chats[botId]
+      if (!chat?.threadId || chat.busy) return
+      setState({ chats: { ...state.chats, [botId]: { ...chat, draft } } })
+    },
+    async chat(botId, action = 'load', target) {
+      const previous = state.chats[botId] || { messages: [], threads: [], draft: '' }
+      if (previous.busy || !state.bots.some(b => b.id === botId)) return
+      const text = action === 'send' ? previous.draft.trim() : undefined
+      if (action === 'send' && (!text || !previous.threadId)) return
+      const threadId = action === 'send' ? previous.threadId : target
+      const update = value => setState({ chats: { ...state.chats, [botId]: value } })
+      const pending = { ...previous, busy: action, failed: false }
+      update(pending)
+      try {
+        const res = await fetch('/api/dk-dsh-bots/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ botId, action, threadId, text }),
+        })
+        if (!res.ok) throw new Error('Bot chat unavailable')
+        const data = await res.json()
+        if (!data.threadId || (threadId && data.threadId !== threadId) ||
+            !Array.isArray(data.messages) || !Array.isArray(data.threads)) throw new Error('Invalid thread')
+        if (state.chats[botId] !== pending) return
+        const drafts = { ...previous.drafts }
+        if (previous.threadId) drafts[previous.threadId] = text ? '' : previous.draft
+        update({ threadId: data.threadId, messages: data.messages, threads: data.threads,
+          drafts, draft: drafts[data.threadId] || '' })
+      } catch {
+        if (state.chats[botId] === pending) update({ ...previous, failed: true })
+      }
     },
     setSurfaceMode(mode) {
       const next = mode === 'bot' ? 'bot' : 'agent'
@@ -3764,7 +3809,7 @@ function createBotsStore(t = key => key) {
       setState({ memoryQuery: q })
     },
     openDialog(type, data = null) {
-      setState({ dialog: { type, data } })
+      setState({ dialog: { type, data }, deleteError: false })
     },
     closeDialog() {
       setState({ dialog: null })
@@ -3772,19 +3817,10 @@ function createBotsStore(t = key => key) {
     clearNotice() {
       setState({ lastNotice: null })
     },
-    findBotBySessionId(sessionId) {
-      if (!sessionId) return null
-      return state.bots.find(
-        (b) => b.currentSessionId === sessionId || b.pastSessionIds.includes(sessionId),
-      ) || null
-    },
     applyStatusPayload(payload) {
       if (!payload || !Array.isArray(payload.bots)) return
-      // The probe roster does not own native conversation bindings.
-      const normalized = payload.bots.map(normalizeBotRecord).map(bot => {
-        const local = state.bots.find(b => b.id === bot.id)
-        return { ...bot, currentSessionId: local?.currentSessionId ?? null, pastSessionIds: local?.pastSessionIds ?? [] }
-      })
+      const normalized = payload.bots.filter(b => !deleted.has(b.id)).map(normalizeBotRecord)
+      normalized.push(...state.bots.filter(b => offline.has(b.id)))
       const collections = ensureBotCollections(normalized, state)
       const selectedExists = normalized.some((b) => b.id === state.selectedBotId)
       setState({
@@ -3831,58 +3867,39 @@ function createBotsStore(t = key => key) {
         }
       }
       const nextBot = normalizeBotRecord({ id: localId, name: trimmed, role, avatarId, ink, isMain: false }, state.bots.length)
+      offline.add(localId)
       const bots = [...state.bots, nextBot]
       const collections = ensureBotCollections(bots, state)
       setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null, ...collections })
       return nextBot
     },
-    sessionOpened(botId, sessionId) {
-      const bots = state.bots.map(bot => {
-        if (bot.id !== botId || bot.currentSessionId === sessionId) return bot
-        const pastSessionIds = bot.currentSessionId ? [...bot.pastSessionIds, bot.currentSessionId] : bot.pastSessionIds
-        return { ...bot, currentSessionId: sessionId, pastSessionIds }
-      })
-      setState({ bots, selectedBotId: botId, lastNotice: null })
-    },
-    sessionFailed(error) {
-      setState({ lastNotice: message('failed', { reason: error?.uiKey || 'retry' }) })
-    },
-    async handoffBot(botId, query = 'F20', fetchImpl = globalThis.fetch) {
-      const targetId = botId || state.selectedBotId
-      // Take CoW rollback snapshot before advancing segment
-      const bot = state.bots.find((b) => b.id === targetId)
-      const prevBoard = state.boardByBot[targetId] || []
-      const snapshot = {
-        id: `cow-${Date.now().toString(36)}`,
-        createdAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
-        epoch: bot?.segmentEpoch ?? 1,
-        board: prevBoard.map((i) => ({ ...i })),
-      }
-
-      if (typeof fetchImpl === 'function') {
-        try {
-          const res = await fetchImpl('/api/dk-dsh-bots/probe/handoff', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ botId: targetId, fromSessionId: bot?.currentSessionId, query }),
+    async deleteBot(botId, fetchImpl = globalThis.fetch) {
+      const bot = state.bots.find(b => b.id === botId)
+      if (!bot || bot.isMain || botId === 'main-bot' || state.deleting) return false
+      setState({ deleting: true, deleteError: false })
+      try {
+        if (!offline.has(botId)) {
+          const res = await fetchImpl('/api/dk-dsh-bots/probe/delete-bot', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ botId }),
           })
-          if (res.ok) {
-            const data = await res.json()
-            if (data.status) this.applyStatusPayload(data.status)
-            setState((s) => ({
-              ...s,
-              cowSnapshotsByBot: { ...s.cowSnapshotsByBot, [targetId]: snapshot },
-            }))
-            return data
-          }
-          throw new Error(`HTTP ${res.status}`)
-        } catch (error) {
-          setState({ lastNotice: message('handoffFailed') })
-          return null
+          const result = await res.json()
+          if (!res.ok || !result.ok || result.botId !== botId) throw new Error('Delete failed')
         }
+        offline.delete(botId)
+        deleted.add(botId)
+        const bots = state.bots.filter(b => b.id !== botId)
+        const patch = {}
+        for (const key of ['chats', 'boardByBot', 'memoryByBot', 'wikiByBot', 'patrolByBot', 'cowSnapshotsByBot']) {
+          patch[key] = { ...state[key] }
+          delete patch[key][botId]
+        }
+        setState({ ...patch, bots, deleting: false, dialog: null, lastNotice: null,
+          selectedBotId: state.selectedBotId === botId ? bots[0].id : state.selectedBotId })
+        return true
+      } catch {
+        setState({ deleting: false, deleteError: true })
+        return false
       }
-      setState({ lastNotice: message('noHandoff') })
-      return null
     },
     addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
       const text = (title || '').trim()
@@ -4084,36 +4101,16 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     totalNeedsYou > 0 ? h('span', { className: 'bt-footer-badge' }, String(totalNeedsYou)) : null)
   }
 
-  function SessionHeaderPill(props) {
-    const snap = useSnapshot()
-    if (snap.surfaceMode === 'bot') return null
-    const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = displayBot(store.findBotBySessionId(sid))
-    // Ordinary DSH standard sessions must remain untouched.
-    if (!bot) return null
-    return h('button', {
-      type: 'button',
-      className: 'bt-ctx-pill',
-      'data-dk-bots-session-pill': bot.id,
-      onClick: () => actions.openDetailsDrawer(bot.id),
-    },
-    h(BotAvatar, {
-      botId: bot.id,
-      avatarId: bot.avatarId,
-      ink: bot.ink,
-      state: deriveBotAvatarState(bot, snap),
-      motion: snap.motionTier,
-      size: 18,
-      interactive: false,
-    }),
-    h('span', null, bot.name),
-    h('span', { className: 'bt-ctx-pill-sub' }, t('epoch', { epoch: bot.segmentEpoch })),
-    h('span', { className: 'bt-ctx-pill-sub' }, t('go')))
-  }
-
   function BotsSidebar(props) {
+    function menu(event, bot) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (bot.isMain) return
+      const rect = event.currentTarget.getBoundingClientRect()
+      store.openDialog('bot-menu', { botId: bot.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom })
+    }
     const snap = useSnapshot()
-    const activeId = store.findBotBySessionId(actions.getCurrentSessionId())?.id
+    const activeId = snap.selectedBotId
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
     const otherBots = snap.bots.slice(1)
@@ -4135,6 +4132,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
             style: { width: 40, height: 40 },
             'aria-current': activeId === bot.id ? 'page' : undefined,
             title: bot.name,
+            onContextMenu: e => menu(e, bot),
             onClick: () => actions.openBotConversation(bot.id),
           }, h(BotAvatar, {
             botId: bot.id,
@@ -4184,6 +4182,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
           h('button', {
             type: 'button',
             className: 'bt-tile',
+            onContextMenu: e => e.preventDefault(),
             'aria-current': activeId === mainBot.id ? 'page' : undefined,
             onClick: () => actions.openBotConversation(mainBot.id),
           },
@@ -4198,8 +4197,9 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
           h('span', { className: 'bt-tile-name' }, mainBot.name),
           h('span', { className: 'bt-chip' }, mainBot.needsYouCount > 0 ? t('pending', { count: mainBot.needsYouCount }) : mainBot.role))) : null,
 
-        otherBots.map((bot) => h('button', {
-          key: bot.id,
+        otherBots.map((bot) => h('div', {
+          key: bot.id, className: 'bt-row-wrap', onContextMenu: e => menu(e, bot),
+        }, h('button', {
           type: 'button',
           className: 'bt-row',
           'aria-current': activeId === bot.id ? 'page' : undefined,
@@ -4217,7 +4217,9 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
           h('div', { className: 'bt-row-top' },
             h('span', { className: 'bt-row-title' }, bot.name)),
           h('div', { className: 'bt-row-sub' }, bot.role)),
-        bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null))),
+        bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null),
+        h('button', { type: 'button', className: 'bt-round bt-more', title: t('botOptions', { name: bot.name }),
+          'aria-label': t('botOptions', { name: bot.name }), 'aria-haspopup': 'dialog', onClick: e => menu(e, bot) }, '⋯')))),
 
       h('div', { className: 'bt-side-foot' },
         h('button', {
@@ -4238,44 +4240,74 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         h('span', null, t('back')))))
   }
 
-  function BotConversation(props) {
+  function BotWindow() {
     const snap = useSnapshot()
-    const { sessionId, useSession, useConversation, renderFactorySlot, openWorkspace } = props
-    const bound = displayBot(store.findBotBySessionId(sessionId))
-    const opening = snap.bots.find(b => b.id === snap.openingBotId)
-    const bot = opening || bound || snap.bots.find(b => b.id === snap.selectedBotId) || snap.bots[0]
-    const blank = useSession(s => !!s && s.openState === 'open' && (s.blank || s.awaitingFirstTurn) && !s.running && !s.promptAttempted && !s.pendingInteraction)
-    const quiet = useConversation(s => s?.activeTargets.size === 0)
-    const welcome = !bound || (blank && quiet)
-    // Never attach the input of an unrelated DSH session to a Bot landing page.
-    const fallback = h('button', { className: 'bt-start', type: 'button', onClick: actions.exitBotMode }, t('back'))
-    return h('section', { className: 'bt-chat', 'data-dk-chat': bound?.id ?? 'home' },
-      h('header', { className: 'bt-home-bar', 'data-window-drag': '' },
-        h('button', { className: 'bt-round', type: 'button', title: t('toggle'), onClick: actions.toggleSidebar }, h(IconSidebar)),
-        bound && h(DynamicIslandHeader, { sessionId, useSession })),
-      opening && h('div', { className: 'bt-opening', role: 'status' }, t('opening', { name: opening.name })),
-      h('div', { className: 'bt-chat-body', inert: opening ? true : undefined },
-        welcome && !opening && h('div', { className: 'bt-welcome', key: 'welcome' },
-          bot && h(BotAvatar, { botId: bot.id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
-          h('h1', null, bot?.name || t('bots')),
-          h('p', null, bot?.role),
-          !bound && h('div', { className: 'bt-start-actions' },
-            snap.lastNotice && h('p', { role: 'alert' }, snap.lastNotice),
-            bot && h('button', { type: 'button', className: 'bt-start', onClick: () => actions.openBotConversation(bot.id) }, t('openChat')),
-            fallback)),
-        bound && renderFactorySlot('conversation.content', {
-          variant: 'main', phase: 'active', hero: false, onWorkspaceSelected: openWorkspace,
-        }, { fallback })))
+    const ref = React.useRef(null)
+    React.useLayoutEffect(() => {
+      const el = ref.current
+      if (!el) return
+      el.showModal()
+      return () => el.close()
+    }, [snap.surfaceMode])
+    if (snap.surfaceMode !== 'bot') return null
+    return h('dialog', { className: 'bt-window', ref, 'aria-label': t('bots'),
+      onCancel: e => { e.preventDefault(); actions.exitBotMode() },
+      onKeyDown: e => e.stopPropagation() },
+      h(BotsSidebar, { collapsed: snap.collapsed }),
+      snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
+      snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
+        h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
+        h(DetailsDrawer)),
+      h(DialogHost))
+  }
+
+  function BotConversation() {
+    const snap = useSnapshot()
+    const id = snap.selectedBotId
+    const bot = snap.bots.find(b => b.id === id)
+    const chat = snap.chats[id]
+    const log = React.useRef(null)
+    React.useEffect(() => { if (id && !store.getSnapshot().chats[id]) store.chat(id) }, [id])
+    React.useLayoutEffect(() => {
+      if (log.current) log.current.scrollTop = log.current.scrollHeight
+    }, [chat?.messages, chat?.busy])
+    if (!bot) return null
+    const disabled = !chat?.threadId || !!chat.busy
+    const send = () => store.chat(id, 'send')
+    return h('section', { className: 'bt-chat', 'data-dk-chat': id },
+      h('header', { className: 'bt-home-bar' },
+        h('button', { className: 'bt-round', title: t('toggle'), onClick: actions.toggleSidebar }, h(IconSidebar)),
+        h(DynamicIslandHeader, { busy: chat?.busy === 'send' })),
+      h('div', { className: 'bt-threads' },
+        h('select', { value: chat?.threadId || '', disabled, 'aria-label': t('threads'),
+          onChange: e => store.chat(id, 'load', e.target.value) },
+          chat?.threads.map(thread => h('option', { key: thread.id, value: thread.id }, thread.title || t('newChat')))),
+        h('button', { className: 'bt-btn', disabled, onClick: () => actions.createAndOpenSession(id) }, '+ ', t('newChat'))),
+      h('div', { className: 'bt-chat-body' },
+        !chat?.messages.length && chat?.busy !== 'send' && h('div', { className: 'bt-welcome' },
+          h(BotAvatar, { botId: id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
+          h('h1', null, bot.name), h('p', null, bot.role)),
+        h('div', { className: 'bt-transcript', ref: log, role: 'log' },
+          chat?.messages.map((m,i) => h('div', { key: i, className: m.role === 'user' ? 'bt-user' : 'bt-answer' }, m.content)),
+          chat?.busy === 'send' && h(Frag, null, h('div', { className: 'bt-user' }, chat.draft), h('div', { role: 'status' }, t('thinking'))))),
+      chat?.failed && h('div', { role: 'alert', className: 'bt-threads' }, t('chatUnavailable'),
+        h('button', { className: 'bt-btn', onClick: () => store.chat(id, 'load', chat.threadId) }, t('reload'))),
+      h('form', { className: 'bt-compose', onSubmit: e => { e.preventDefault(); send() } },
+        h('textarea', { rows: 2, maxLength: 32000, disabled, placeholder: t('message', { name: bot.name }),
+          value: chat?.busy === 'send' ? '' : chat?.draft || '', onChange: e => store.draft(id, e.target.value),
+          onKeyDown: e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault(); send()
+            }
+          } }),
+        h('button', { className: 'bt-btn bt-btn-primary', disabled: disabled || !chat.draft.trim() }, t('send'))))
   }
 
   function DynamicIslandHeader(props) {
     const snap = useSnapshot()
-    const live = props.useSession?.(s => s?.pendingInteraction ? 'waiting' : s?.running ? 'working' : null)
-    const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = displayBot(store.findBotBySessionId(sid))
+    const bot = snap.bots.find(b => b.id === snap.selectedBotId)
     if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || t('select'))
-    const status = deriveBotAvatarState(bot, snap)
-    const avatarState = live === 'waiting' || status === 'waiting' ? 'waiting' : status === 'error' ? status : live || status
+    const avatarState = props.busy ? 'working' : snap.chats[bot.id]?.failed ? 'error' : 'idle'
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
 
     return h('div', { className: 'bt-island-bar', 'data-dk-bots-island': bot.id },
@@ -4295,7 +4327,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
           size: 24,
         }),
         h('span', { className: 'bt-island-name' }, bot.name),
-        h('span', { className: 'bt-island-state' }, stateLabel(t, avatarState), h('span', { className: 'bt-epoch' }, ' · ', t('epoch', { epoch: bot.segmentEpoch }))),
+        h('span', { className: 'bt-island-state' }, stateLabel(t, avatarState)),
         h('span', { className: 'bt-island-go' }, t('go'))),
 
         pendingProposal ? h('button', {
@@ -4358,15 +4390,10 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         }),
         h('div', { className: 'bt-drawer-name' }, bot.name),
         h('div', { className: 'bt-drawer-role' }, bot.role),
-        h('div', { className: 'bt-drawer-stats' },
-          t('context', { epoch: bot.segmentEpoch, percent: Math.round(bot.contextRatio * 100), count: bot.pastSessionIds.length })),
         h('div', { className: 'bt-drawer-actions' },
           h('div', { className: 'bt-act-col' },
             h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('newChat'), onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
             h('span', null, t('newChat'))),
-          h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('handoff'), onClick: () => actions.handoffBot(bot.id) }, t('segmentIcon')),
-            h('span', null, t('handoff'))),
           h('div', { className: 'bt-act-col' },
             h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('memories'), onClick: () => store.openDialog('memory', { botId: bot.id }) }, t('memoryIcon')),
             h('span', null, t('memories'))),
@@ -4566,7 +4593,25 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     let title = ''
     let wide = false
 
-    if (type === 'new-bot') {
+    if (type === 'bot-menu') {
+      return h('dialog', { key: type, ref: dlgRef, className: 'bt-dialog bt-bot-menu', 'aria-label': t('bots'),
+        style: { left: `clamp(6px, ${data.x}px, 100vw - 166px)`, top: `clamp(6px, ${data.y}px, 100dvh - 62px)` },
+        onClick: e => { if (e.target === e.currentTarget) store.closeDialog() },
+        onContextMenu: e => { e.preventDefault(); store.closeDialog() },
+      }, h('button', { type: 'button', onClick: () => store.openDialog('delete-bot', data) },
+        h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, 'aria-hidden': true },
+          h('path', { d: 'M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6v6m2-6v6' })), t('deleteBot')))
+    } else if (type === 'delete-bot') {
+      const bot = snap.bots.find(b => b.id === data.botId)
+      title = t('deleteBot')
+      body = h(Frag, null,
+        h('p', { style: { overflowWrap: 'anywhere' } }, bot ? t('deletePrompt', { name: bot.name }) : t('deleteFailed')),
+        snap.deleteError && h('p', { role: 'alert', style: { color: 'var(--bt-danger)' } }, t('deleteFailed')),
+        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+          h('button', { type: 'button', className: 'bt-btn', disabled: snap.deleting, onClick: () => store.closeDialog() }, t('cancel')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-danger', disabled: !bot || bot.isMain || snap.deleting,
+            onClick: () => actions.deleteBot(data.botId) }, snap.deleting ? t('deletingBot') : title)))
+    } else if (type === 'new-bot') {
       title = t('createBot')
       body = h('form', {
         noValidate: true,
@@ -4685,9 +4730,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
       const report = snap.probeReport
       body = h(Frag, null,
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 10 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, t('refresh')),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => actions.createAndOpenSession(snap.selectedBotId) }, t('testOpen')),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.handoffBot(snap.selectedBotId) }, t('testHandoff'))),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, t('refresh'))),
         snap.error && h('div', { role: 'alert' }, text(snap.error)),
         h('pre', { style: { margin: 0, padding: 10, borderRadius: 10, background: 'var(--bt-bubble)', fontSize: 11.5, fontFamily: 'var(--bt-mono)', overflowX: 'auto' } },
           JSON.stringify({
@@ -4701,19 +4744,20 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     }
 
     return h('dialog', {
+      key: type, 'aria-label': title, onCancel: e => { if (snap.deleting) e.preventDefault() },
       ref: dlgRef,
       className: wide ? 'bt-dialog is-wide' : 'bt-dialog',
       'data-dk-bots-dialog': type,
     },
     h('div', { className: 'bt-dialog-head' },
       h('span', { className: 'bt-dialog-title' }, title),
-      h('button', { type: 'button', className: 'bt-round', title: t('close'), onClick: () => store.closeDialog() }, h(IconClose))),
+      h('button', { type: 'button', className: 'bt-round', disabled: snap.deleting, title: t('close'), onClick: () => store.closeDialog() }, h(IconClose))),
     body)
   }
 
   return {
     FooterModeTrigger,
-    SessionHeaderPill,
+    BotWindow,
     BotsSidebar,
     BotConversation,
     DynamicIslandHeader,
@@ -4741,32 +4785,13 @@ const PLUGIN_ID = 'dk-dsh-bots'
 const inject = ['slots', 'locale']
 
 const NS = 'dk-dsh-bots.ui'
-const ENTRY_IDS = {
-  footer: 'dk-dsh-bots:footer-trigger',
-  sessionPill: 'dk-dsh-bots:session-header-pill',
-  sidebarShadow: 'dk-dsh-bots:sidebar-shadow',
-  headerShadow: 'dk-dsh-bots:header-shadow',
-  chat: 'dk-dsh-bots:chat',
-  rightTab: RIGHT_TAB_KIND,
-  rightTitle: `${RIGHT_TAB_KIND}-title`,
-  inbox: PANEL_INBOX_KEY,
-  dialogOverlay: 'dk-dsh-bots:dialog-overlay',
-}
-
-function freePriority(ctx, slotName, start = -10) {
-  const entries = typeof ctx.slots?.entries === 'function'
-    ? ctx.slots.entries(slotName)
-    : (typeof ctx.slots?.entriesOfSlot === 'function' ? ctx.slots.entriesOfSlot(slotName) : [])
-  const taken = (entries || []).map((e) => Number(e?.options?.priority ?? 0)).filter(Number.isFinite)
-  const lowest = Math.min(start, ...taken)
-  return lowest - 1
-}
+const ENTRY_IDS = { footer: 'dk-dsh-bots:footer-trigger', dialogOverlay: 'dk-dsh-bots:dialog-overlay' }
 
 function apply(ctx) {
   const React = require('react')
   const locale = ctx.get('locale')
   const unregister = locale?.register(NS, dictionaries)
-  const t = locale?.bind(NS) ?? (key => dictionaries.en[key] ?? key)
+  const t = locale?.bind(NS) ?? ((key, params) => (dictionaries.en[key] ?? key).replace(/\{(\w+)\}/g, (match, name) => params?.[name] ?? match))
   const store = createBotsStore(t)
   const BotAvatar = createBotAvatarComponent(React)
   // Only localize the stock roster. Names and roles supplied by users stay literal.
@@ -4782,276 +4807,46 @@ function apply(ctx) {
     }
     return { ...bot, name: field('name'), role: field('role') }
   }
-  const uiError = uiKey => Object.assign(new Error(uiKey), { uiKey })
-
   const unsubscribe = locale?.subscribe(() => store.refreshLabels())
-
-  const getCurrentSessionId = () => {
-    const list = ctx.get('sessions')?.list.getSnapshot()
-    return list?.ids.find(id => list.byId[id]?.retainedBy?.mainView) ?? null
-  }
-
-  let navigation = 0
-  const pending = new Map()
-  async function openConversation(botId, mode = 'resume') {
-    const ticket = ++navigation
-    store.clearNotice()
-    store.setOpeningBot(botId)
-    try {
-      const sessions = ctx.get('sessions')
-      const workspace = ctx.get('uiWorkspace')
-      const bot = store.getSnapshot().bots.find(b => b.id === botId)
-      if (!bot || !sessions || !workspace) throw uiError('noService')
-      const previous = getCurrentSessionId()
-      let id = mode === 'new' ? null : bot.currentSessionId
-      if (mode === 'handoff') {
-        if (!id) throw uiError('openFirst')
-        const result = await store.handoffBot(botId)
-        if (ticket !== navigation) return
-        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw uiError('handoffFailed')
-        id = result.toSessionId
-        await sessions.refresh()
-      }
-      if (!id) {
-        const current = ctx.get('workspaces')?.list.getSnapshot().items.find(w => w.sessionIds.includes(previous))
-        const cwd = sessions.list.getSnapshot().byId[previous]?.cwd
-        if (!current && !cwd) throw uiError('workspace')
-        // Never reuse a different Bot’s blank, even when both use the same preset.
-        if (!pending.has(botId)) {
-          const scope = current ? { workspaceId: current.workspaceId } : { cwd }
-          pending.set(botId, sessions.create({ ...scope, agentPreset: 'dk-bot' })
-            .finally(() => pending.delete(botId)))
-        }
-        id = await pending.get(botId)
-        if (typeof id !== 'string' || !id || id === previous || store.findBotBySessionId(id)) {
-          throw uiError('noSession')
-        }
-      }
-      if (ticket !== navigation) return
-      await sessions.using(id, { source: 'controllerOperation', facets: { conversation: true } }, () => {
-        if (ticket !== navigation || getCurrentSessionId() !== previous) return
-        workspace.openSession(id)
-        if (getCurrentSessionId() !== id) throw uiError('noSwitch')
-        store.sessionOpened(botId, id)
-      })
-    } catch (error) {
-      if (ticket === navigation) store.sessionFailed(error)
-    } finally {
-      if (ticket === navigation) store.setOpeningBot(null)
-    }
-  }
-
   const actions = {
-    getCurrentSessionId,
-    enterBotMode() {
-      store.setSurfaceMode('bot')
-      actions.syncSurfaceMode('bot')
-      actions.closeInbox()
-      const bot = store.findBotBySessionId(getCurrentSessionId())
-      if (bot) store.selectBot(bot.id)
-      else if (store.getSnapshot().selectedBotId) return openConversation(store.getSnapshot().selectedBotId)
-    },
+    enterBotMode: () => store.setSurfaceMode('bot'),
     exitBotMode() {
-      navigation++
-      store.setOpeningBot(null)
+      store.closeDialog()
+      store.setPanel(null)
       store.setSurfaceMode('agent')
-      actions.syncSurfaceMode('agent')
-      try {
-        ctx.get?.('layout')?.selectPanel?.(null)
-      } catch {
-        // Ignore if layout unavailable in tests
-      }
     },
-    toggleSidebar() {
-      try {
-        ctx.get?.('layout')?.toggleSidebar?.()
-      } catch {
-        // Ignore
-      }
-    },
-    openInbox() {
-      navigation++
-      store.setOpeningBot(null)
-      store.setSurfaceMode('bot')
-      actions.syncSurfaceMode('bot')
-      try {
-        ctx.get?.('layout')?.selectPanel?.(PANEL_INBOX_KEY)
-      } catch {
-        // Ignore
-      }
-    },
-    closeInbox() {
-      try {
-        ctx.get?.('layout')?.selectPanel?.(null)
-      } catch {
-        // Ignore
-      }
-    },
+    toggleSidebar: () => store.toggleSidebar(),
+    openInbox: () => store.setPanel('inbox'),
+    closeInbox: () => store.setPanel(null),
     openDetailsDrawer(botId) {
-      if (botId) store.selectBot(botId)
-      try {
-        const sr = ctx.get?.('sidebarRight')
-        if (sr && typeof sr.openTab === 'function') {
-          sr.openTab(RIGHT_TAB_KIND, { replaceTab: false, revealIfOpened: true })
-          return
-        }
-      } catch {
-        // Fall through to dialog fallback when sidebarRight has no open conversation
-      }
-      store.openDialog('memory', { botId: botId || store.getSnapshot().selectedBotId })
+      store.selectBot(botId)
+      store.setPanel('details')
     },
-    openBotConversation: botId => openConversation(botId),
-    createAndOpenSession: botId => openConversation(botId, 'new'),
-    handoffBot: botId => openConversation(botId, 'handoff'),
-    syncSurfaceMode: null,
+    openBotConversation(botId) {
+      store.selectBot(botId)
+      store.setPanel(null)
+    },
+    deleteBot: id => store.deleteBot(id),
+    createAndOpenSession(id) {
+      store.setPanel(null)
+      return store.chat(id, 'new')
+    },
   }
-
   const components = createComponents({ React, t, store, BotAvatar, actions, displayBot })
-
-  // Install persistent shell stylesheet cleanly removed on dispose
-  const disposeShellCss = typeof document !== 'undefined'
-    ? installStyleSheet(document, 'shell', SHELL_CSS)
-    : () => {}
-
-  // Keep the host's session binding and content factory; replace only its outer frame.
-  let botSurfaceDisposers = []
-  let botConvCssDispose = null
-
-  const clearBotSurface = () => {
-    for (const fn of botSurfaceDisposers.splice(0)) {
-      try { fn?.() } catch { /* ignore */ }
-    }
-    if (botConvCssDispose) {
-      try { botConvCssDispose() } catch { /* ignore */ }
-      botConvCssDispose = null
-    }
-  }
-
-  const mountBotSurface = () => {
-    if (botSurfaceDisposers.length > 0) return
-    if (typeof document !== 'undefined') {
-      botConvCssDispose = installStyleSheet(document, 'conversation', CONVERSATION_CSS)
-    }
-    try {
-      const d1 = ctx.slots.inject('sidebar', () => ctx.slots.register({
-        name: 'sidebar',
-        id: ENTRY_IDS.sidebarShadow,
-        priority: freePriority(ctx, 'sidebar', -20),
-      }, components.BotsSidebar))
-      if (typeof d1 === 'function') botSurfaceDisposers.push(d1)
-    } catch {
-      // Sidebar slot may not exist in minimal host probe
-    }
-    try {
-      const d2 = ctx.slots.inject('conversation.session.header', () => ctx.slots.register({
-        name: 'conversation.session.header',
-        id: ENTRY_IDS.headerShadow,
-        priority: freePriority(ctx, 'conversation.session.header', -20),
-      }, components.DynamicIslandHeader))
-      if (typeof d2 === 'function') botSurfaceDisposers.push(d2)
-    } catch {
-      // Optional conversation header slot
-    }
-    tryInject('main.conversation', () => ctx.slots.register({
-      name: 'main.conversation', id: ENTRY_IDS.chat,
-      priority: freePriority(ctx, 'main.conversation', -20),
-    }, components.BotConversation), botSurfaceDisposers)
-    tryInject('conversation.input.placeholder', () => ctx.slots.register({
-      name: 'conversation.input.placeholder',
-      select: ({ sessionId }) => store.findBotBySessionId(sessionId) ?? null,
-    }, ({ matched }) => t('message', { name: displayBot(matched).name })), botSurfaceDisposers)
-  }
-
-  actions.syncSurfaceMode = (mode) => {
-    if (mode === 'bot') mountBotSurface()
-    else clearBotSurface()
-  }
-
-  // Always-on lightweight mounts (footer pill in Agent mode, header action ONLY on bot sessions, inbox main panel, dialog overlay)
-  const permanentDisposers = []
-
-  const tryInject = (slotName, builder, disposers = permanentDisposers) => {
-    try {
-      const d = ctx.slots.inject(slotName, builder)
-      if (typeof d === 'function') disposers.push(d)
-    } catch {
-      // Slot might be absent in headless/minimal mock hosts
-    }
-  }
-
-  tryInject('sidebar.footer.action', () => ctx.slots.register({
-    name: 'sidebar.footer.action',
-    id: ENTRY_IDS.footer,
-    order: -20,
-  }, components.FooterModeTrigger))
-
-  tryInject('conversation.session.header.actions', () => ctx.slots.register({
-    name: 'conversation.session.header.actions',
-    id: ENTRY_IDS.sessionPill,
-    order: 20,
-  }, components.SessionHeaderPill))
-
-  tryInject('main', () => ctx.slots.register({
-    name: 'main',
-    key: ENTRY_IDS.inbox,
-    label: () => t('inboxTitle'),
-  }, components.InboxPanel))
-
-  tryInject('shell.overlay', () => ctx.slots.register({
-    name: 'shell.overlay',
-    id: ENTRY_IDS.dialogOverlay,
-    order: 40,
-  }, components.DialogHost))
-
-  // Right sidebar tab registration when @deepseek-ai/dsh-client-ui-sidebar-right is present
-  ctx.inject?.(['sidebarRight', 'sidebarRightTabs', 'slots'], (injectedCtx) => {
-    try {
-      const disposeTabType = injectedCtx.sidebarRightTabs.register({
-        id: RIGHT_TAB_KIND,
-        kind: RIGHT_TAB_KIND,
-        multiple: false,
-        keepMounted: false,
-        title: () => t('details'),
-      })
-      const dBody = injectedCtx.slots.inject('sidebar.right.pane.tab', () => injectedCtx.slots.register({
-        name: 'sidebar.right.pane.tab',
-        key: ENTRY_IDS.rightTab,
-      }, components.DetailsDrawer))
-      const dTitle = injectedCtx.slots.inject('sidebar.right.pane.tab.title', () => injectedCtx.slots.register({
-        name: 'sidebar.right.pane.tab.title',
-        key: ENTRY_IDS.rightTab,
-      }, components.DetailsDrawerTitle))
-
-      const cleanup = () => {
-        try { disposeTabType?.() } catch { /* ignore */ }
-        try { dBody?.() } catch { /* ignore */ }
-        try { dTitle?.() } catch { /* ignore */ }
-      }
-      injectedCtx.effect?.(() => cleanup)
-      return cleanup
-    } catch {
-      return undefined
-    }
-  })
-
-  // Apply persisted surfaceMode ('agent' default, or 'bot' if user left it active)
-  actions.syncSurfaceMode(store.getSnapshot().surfaceMode)
-
-  // Non-blocking background sync with Host stage0 routes
-  Promise.resolve().then(() => store.refreshStatus()).catch(() => {})
-
+  const disposeStyle = typeof document !== 'undefined'
+    ? installStyleSheet(document, 'shell', SHELL_CSS + CONVERSATION_CSS) : () => {}
+  const register = (name, id, order, component) => ctx.slots.inject(name, () =>
+    ctx.slots.register({ name, id, order }, component))
+  const footer = register('sidebar.footer.action', ENTRY_IDS.footer, -20, components.FooterModeTrigger)
+  const overlay = register('shell.overlay', ENTRY_IDS.dialogOverlay, 40, components.BotWindow)
+  store.refreshStatus()
   ctx.effect?.(() => () => {
-    navigation++
-    clearBotSurface()
-    for (const fn of permanentDisposers.splice(0)) {
-      try { fn?.() } catch { /* ignore */ }
-    }
-    disposeShellCss()
+    footer?.()
+    overlay?.()
+    disposeStyle()
     unsubscribe?.()
     unregister?.()
   })
-
-  return undefined
 }
 
 const __test = Object.freeze({
@@ -5059,7 +4854,6 @@ const __test = Object.freeze({
   ENTRY_IDS,
   PANEL_INBOX_KEY,
   RIGHT_TAB_KIND,
-  freePriority,
   createBotsStore,
   createBotAvatarComponent,
   createAvatarEngine,
@@ -5070,7 +4864,6 @@ const __test = Object.freeze({
   getActiveClockCount,
 })
 
-__exports["freePriority"] = freePriority;
 __exports["apply"] = apply;
 __exports["PLUGIN_ID"] = PLUGIN_ID;
 __exports["inject"] = inject;
