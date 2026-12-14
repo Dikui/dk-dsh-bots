@@ -2696,8 +2696,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-width: 112px;
-  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   padding: 10px 14px 8px;
   border: 0;
   border-radius: 16px;
@@ -2709,7 +2709,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 }
 .bt-tile:hover { background: var(--bt-hover); }
 .bt-tile[aria-current="page"] { background: var(--bt-active); }
-.bt-tile-name { font-size: 13px; line-height: 18px; font-weight: 500; }
+.bt-tile-name { max-width: 100%; font-weight: 500; }
 .bt-chip {
   font-size: 11px;
   line-height: 16px;
@@ -2748,7 +2748,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 .bt-row-body { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 2px; }
 .bt-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .bt-row-title { font-size: 13.5px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bt-row-sub { font-size: 11.5px; line-height: 15px; color: var(--bt-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bt-unread {
   flex: none;
   min-width: 18px;
@@ -3731,7 +3730,7 @@ function normalizeBotRecord(bot, index) {
   return {
     id: bot.id,
     name: bot.name || bot.id,
-    role: bot.role || message('desktop'),
+    role: bot.role || '',
     isMain: Boolean(bot.isMain ?? isMain),
     pinned: !!bot.pinned, hidden: !!bot.hidden, muted: !!bot.muted, unread: !!bot.unread,
     section: bot.section || '', private: !!bot.private,
@@ -3746,15 +3745,8 @@ function message(key, params) {
   return { key, params }
 }
 
-const INITIAL_RAW_BOTS = [
-  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal' },
-  { id: 'research-bot', avatarId: 'sprout', ink: 'moss' },
-  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet' },
-  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate' },
-]
-
 function createBotsStore(t = key => key) {
-  const initialBots = INITIAL_RAW_BOTS.map((bot, index) => normalizeBotRecord({ ...bot, name: message(`${bot.id}.name`), role: message(`${bot.id}.role`) }, index))
+  const initialBots = [normalizeBotRecord({ id: 'main-bot', name: message('main-bot.name'), isMain: true }, 0)]
   let boardRevision = 0
   let polling = false
   const storedMode = safeStorageGet(MODE_STORAGE_KEY, 'agent')
@@ -4165,7 +4157,7 @@ function renderBotMenu({ React, t, store, snap, actions, dlgRef, type, data, Bot
     const name = values.get('name').trim()
     if (!edit) return update('rename', { name })
     return update('edit', { name, role: values.get('role').trim(), avatarId: values.get('avatarId'), ink: values.get('ink') })
-  }, field('name', 'menuName', bot.name), edit && field('role', 'role', bot.role),
+  }, field('name', 'menuName', bot.name), edit && field('role', 'role', bot.role, false),
   edit && h('fieldset', { disabled: busy }, h('legend', null, t('choose')),
     h('div', { className: 'bt-picker-grid' }, listAvatarBlueprints().map(bp => h('label', { className: 'bt-picker-item', key: bp.id },
       h('input', { type: 'radio', name: 'avatarId', value: bp.id, defaultChecked: bot.avatarId === bp.id, required: true }),
@@ -4469,8 +4461,10 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
             motion: snap.motionTier,
             size: 60,
           }),
-          h('span', { className: 'bt-tile-name' }, mainBot.name, indicators(mainBot)),
-          h('span', { className: 'bt-chip' }, !mainBot.muted && mainBot.needsYouCount > 0 ? t('pending', { count: mainBot.needsYouCount }) : mainBot.role)), more(mainBot)) : null,
+          h('span', { className: 'bt-row-top bt-tile-name' },
+            h('span', { className: 'bt-row-title' }, mainBot.name), indicators(mainBot),
+            !mainBot.muted && mainBot.needsYouCount > 0 && h('span', { className: 'bt-unread',
+              'aria-label': t('pending', { count: mainBot.needsYouCount }) }, String(mainBot.needsYouCount)))), more(mainBot)) : null,
 
         groupKeys.map(key => h(Frag, { key: JSON.stringify(key) },
           (key || key === null || hasSections) && h('div', { className: 'bt-section-name' },
@@ -4493,8 +4487,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         }),
         h('div', { className: 'bt-row-body' },
           h('div', { className: 'bt-row-top' },
-            h('span', { className: 'bt-row-title' }, bot.name), indicators(bot)),
-          h('div', { className: 'bt-row-sub' }, bot.role)),
+            h('span', { className: 'bt-row-title' }, bot.name), indicators(bot))),
         !bot.muted && bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null), more(bot)))))),
 
       h('div', { className: 'bt-side-foot' },
@@ -4659,7 +4652,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
       h('div', { className: 'bt-chat-body' },
         !chat?.messages.length && chat?.busy !== 'send' && h('div', { className: 'bt-welcome' },
           h(BotAvatar, { botId: id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
-          h('h1', null, bot.name), h('p', null, bot.role)),
+          h('h1', null, bot.name), bot.role && h('p', null, bot.role)),
         h('div', { className: 'bt-transcript', ref: log, role: 'log' },
           chat?.messages.map((m,i) => h('div', { key: i, className: m.role === 'user' ? 'bt-user' : 'bt-answer' }, m.content)),
           chat?.busy === 'send' && h(Frag, null, h('div', { className: 'bt-user' }, chat.draft), h('div', { role: 'status' }, t('thinking'))))),

@@ -16,6 +16,8 @@ test('Bot navigation, drafts and history never use DSH sessions [medium regressi
    yield {type:'finish',reason:{kind:'stop'}}
  }}}
  apply({get:k=>services[k],effect(fn){const d=fn();if(typeof d==='function')cleanup.push(d)},connection:{fetch:{register(r){routes.set(r.path,r.fetch)}}}})
+ const create=routes.get('/api/dk-dsh-bots/probe/create-bot')
+ const {bot:writer}=await (await create(new Request('https://isolated.test/',{method:'POST',body:JSON.stringify({name:'Writer',role:'Private role'})}))).json()
  const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close())
  const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(4000)
  page.on('pageerror',e=>errors.push(e.message))
@@ -45,6 +47,9 @@ test('Bot navigation, drafts and history never use DSH sessions [medium regressi
  const input=page.locator('.bt-compose textarea')
  await input.fill('private conversation');await input.press('Enter')
  await page.getByText('Answer: private conversation',{exact:true}).waitFor()
+ await page.locator('.bt-row').first().waitFor()
+ assert.equal(await page.locator('.bt-row').first().innerText(),'Writer')
+ assert.equal(await page.locator('.bt-tile').innerText(),'Main Bot')
  await input.fill('unsent');await page.locator('.bt-row').first().click();await input.fill('other bot')
  assert.equal(await page.locator('.bt-answer').count(),0)
  await page.click('.bt-tile');assert.equal(await input.inputValue(),'unsent')
@@ -96,7 +101,7 @@ test('Bot navigation, drafts and history never use DSH sessions [medium regressi
   const click = name => page.getByRole('button',{name,exact:true}).first().click()
   await click('Global board');await click('+ New task')
   await page.fill('.bt-dialog input','Review weekly report')
-  await page.selectOption('select[name=assignee]','writer-bot');await click('Create')
+  await page.selectOption('select[name=assignee]',writer.id);await click('Create')
   await page.locator('.bt-board-task').getByText('Review weekly report',{exact:true}).waitFor()
   await page.locator('.bt-side-nav .bt-unread').waitFor({timeout:9000})
   if(process.env.BOT_SCREEN)await page.screenshot({path:process.env.BOT_SCREEN+'/board.png'})

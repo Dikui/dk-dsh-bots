@@ -106,7 +106,7 @@ export function renderBotMenu({ React, t, store, snap, actions, dlgRef, type, da
     const name = values.get('name').trim()
     if (!edit) return update('rename', { name })
     return update('edit', { name, role: values.get('role').trim(), avatarId: values.get('avatarId'), ink: values.get('ink') })
-  }, field('name', 'menuName', bot.name), edit && field('role', 'role', bot.role),
+  }, field('name', 'menuName', bot.name), edit && field('role', 'role', bot.role, false),
   edit && h('fieldset', { disabled: busy }, h('legend', null, t('choose')),
     h('div', { className: 'bt-picker-grid' }, listAvatarBlueprints().map(bp => h('label', { className: 'bt-picker-item', key: bp.id },
       h('input', { type: 'radio', name: 'avatarId', value: bp.id, defaultChecked: bot.avatarId === bp.id, required: true }),

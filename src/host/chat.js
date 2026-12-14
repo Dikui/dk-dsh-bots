@@ -112,8 +112,9 @@ export async function answer(ctx, bot, turns, text, signal, digest = '') {
   messages.push(user(text))
   // Keep the checkpoint in the user channel, never in the privileged persona.
   if (prefix) messages[0] = user(prefix + messages[0].content[0].text)
+  const role = bot.role ? ` Role: ${bot.role}.` : ''
   return complete(ctx, messages,
-    `You are ${bot.name}. Role: ${bot.role}. This is a private text chat. You cannot access DSH sessions or execute tools.`, signal)
+    `You are ${bot.name}.${role} This is a private text chat. You cannot access DSH sessions or execute tools.`, signal)
 }
 
 // Bound legacy imports and exceptionally long replies without changing stored text.

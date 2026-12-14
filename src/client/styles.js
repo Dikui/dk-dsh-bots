@@ -243,8 +243,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  min-width: 112px;
-  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
   padding: 10px 14px 8px;
   border: 0;
   border-radius: 16px;
@@ -256,7 +256,7 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 }
 .bt-tile:hover { background: var(--bt-hover); }
 .bt-tile[aria-current="page"] { background: var(--bt-active); }
-.bt-tile-name { font-size: 13px; line-height: 18px; font-weight: 500; }
+.bt-tile-name { max-width: 100%; font-weight: 500; }
 .bt-chip {
   font-size: 11px;
   line-height: 16px;
@@ -295,7 +295,6 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 .bt-row-body { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 2px; }
 .bt-row-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .bt-row-title { font-size: 13.5px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bt-row-sub { font-size: 11.5px; line-height: 15px; color: var(--bt-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bt-unread {
   flex: none;
   min-width: 18px;

@@ -21,7 +21,7 @@ test('Chinese and English Bot messages accept the same parameters [small spec]',
 
 test('Mounted Bot surfaces follow DSH language without losing edits [medium regression]', async () => {
   const { chromium } = require('playwright')
-  const runtime = join(process.env.DSH_INSTALL_DIR, '../dsh-client-locale/lib/client.js')
+  const runtime = require.resolve('@deepseek-ai/dsh-client-locale/client')
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   try {
     const page = await browser.newPage()

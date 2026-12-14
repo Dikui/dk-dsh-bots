@@ -25,6 +25,22 @@ function newBot({ name, role, avatarId, ink }) {
 }
 
 // The ordered roster is a single atomic record. Thread contents and bindings never belong here.
+const legacyExamples = new Map([
+  ['research-bot', ['Research Bot', 'Deep research & codebase review', 'sprout', 'moss']],
+  ['writer-bot', ['Writer Bot', 'Notes & synthesis', 'cloud', 'violet']],
+  ['repo-watcher', ['Repo Watcher', '代码仓只读巡检与提醒', 'radar', 'slate']],
+])
+
+// Keep customized examples and any Bot with existing conversations or assignments.
+function unusedExample(db, bot) {
+  const original = legacyExamples.get(bot.id)
+  if (!original || bot.isMain || bot.hidden || bot.pinned || bot.muted || bot.unread || bot.section || bot.private) return false
+  if (![bot.name, bot.role, bot.avatarId, bot.ink].every((v, i) => v === original[i])) return false
+  if (db.prepare('SELECT 1 FROM threads WHERE bot = ? LIMIT 1').get(bot.id)) return false
+  return !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'board_tasks'").get() ||
+    !db.prepare('SELECT 1 FROM board_tasks WHERE assignee = ? LIMIT 1').get(bot.id)
+}
+
 function rosterStorage(db, profileDir, defaults) {
   db.exec('CREATE TABLE IF NOT EXISTS bot_roster (id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL)')
   let data = db.prepare('SELECT data FROM bot_roster WHERE id = 1').get()?.data
@@ -33,14 +49,14 @@ function rosterStorage(db, profileDir, defaults) {
   try {
     const legacy = JSON.parse(readFileSync(join(profileDir, 'dk-dsh-bots.removed.json'), 'utf8'))
     if (!Array.isArray(legacy)) throw new TypeError('Invalid legacy deletion list')
-    for (const bot of defaults) if (!bot.isMain && legacy.includes(bot.id)) removed.add(bot.id)
+    for (const id of legacy) if (legacyExamples.has(id)) removed.add(id)
   } catch (err) {
     if (err.code !== 'ENOENT' && data === undefined) throw err
     if (err.code !== 'ENOENT') console.warn('dk-dsh-bots: unable to read legacy deletion list; keeping existing roster')
   }
-  const keep = bot => bot.isMain || !removed.has(bot.id)
+  const keep = bot => bot.isMain || (!removed.has(bot.id) && !unusedExample(db, bot))
   if (data === undefined) {
-    const initial = defaults.filter(keep)
+    const initial = [...defaults]
     for (const { data } of db.prepare('SELECT data FROM custom_bots ORDER BY rowid').all()) {
       const { id, name, role, avatarId, ink, needsYouCount, segmentEpoch, contextRatio } = JSON.parse(data)
       initial.push({ id, name, role, avatarId, ink, needsYouCount, segmentEpoch, contextRatio, isMain: false })
@@ -69,46 +85,13 @@ export function apply(ctx) {
     {
       id: 'main-bot',
       name: 'Main Bot',
-      role: '全局统筹与日常对话助手',
+      role: '',
       isMain: true,
       avatarId: 'pebble',
       ink: 'teal',
       needsYouCount: 0,
       segmentEpoch: 1,
       contextRatio: 0.22,
-    },
-    {
-      id: 'research-bot',
-      name: 'Research Bot',
-      role: 'Deep research & codebase review',
-      isMain: false,
-      avatarId: 'sprout',
-      ink: 'moss',
-      needsYouCount: 1,
-      segmentEpoch: 1,
-      contextRatio: 0.42,
-    },
-    {
-      id: 'writer-bot',
-      name: 'Writer Bot',
-      role: 'Notes & synthesis',
-      isMain: false,
-      avatarId: 'cloud',
-      ink: 'violet',
-      needsYouCount: 0,
-      segmentEpoch: 1,
-      contextRatio: 0.18,
-    },
-    {
-      id: 'repo-watcher',
-      name: 'Repo Watcher',
-      role: '代码仓只读巡检与提醒',
-      isMain: false,
-      avatarId: 'radar',
-      ink: 'slate',
-      needsYouCount: 1,
-      segmentEpoch: 1,
-      contextRatio: 0.31,
     },
   ]
 
@@ -143,7 +126,7 @@ export function apply(ctx) {
     const nameStr = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : '协作助手'
     const bot = newBot({
       name: nameStr,
-      role: typeof body.role === 'string' && body.role.trim() ? body.role.trim() : '专项协作助手',
+      role: typeof body.role === 'string' ? body.role.trim() : '',
       avatarId: typeof body.avatarId === 'string' && body.avatarId.trim() ? body.avatarId.trim() : 'pebble',
       ink: typeof body.ink === 'string' && body.ink.trim() ? body.ink.trim() : 'teal',
     })
@@ -165,7 +148,7 @@ export function apply(ctx) {
         const fields = body.action === 'rename' ? ['name'] : ['name', 'role', 'avatarId', 'ink'].filter(k => k in body)
         if (!fields.length) return failure(400, 'Missing bot details')
         for (const key of fields) {
-          if (typeof body[key] !== 'string' || !body[key].trim()) return failure(400, `Invalid ${key}`)
+          if (typeof body[key] !== 'string' || (key !== 'role' && !body[key].trim())) return failure(400, `Invalid ${key}`)
           bot[key] = body[key].trim()
         }
         break

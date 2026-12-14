@@ -31,15 +31,18 @@ function host(t, dir = mkdtempSync(join(tmpdir(), 'bots-board-'))) {
     }))
     const data = await response.json()
     assert.equal(response.status, status, `${action}: ${data.error || response.status}`)
-    return data.tasks
+    return data.tasks ?? data.bot
   }
   return { dir, calls, close, post }
 }
-const assignee = 'writer-bot'
+async function writer(post) {
+  return (await post('create', { name: 'Writer' }, 200, {}, 'probe/create-bot')).id
+}
 
 test('An approved result unlocks only direct dependents on the shared board [medium spec]', async t => {
   const { post, calls, close, dir } = host(t)
   assert.deepEqual(await post('list'), [])
+  const assignee = await writer(post)
   const [first] = await post('create', { title: 'Draft notes', assignee })
   assert.equal(first.status, 'running')
   const [next] = await post('create', { title: 'Summarize', assignee: 'main-bot', dependsOn: first.id })
@@ -68,6 +71,7 @@ test('An approved result unlocks only direct dependents on the shared board [med
 
 test('Reassignment and cancellation fence late replies [medium regression]', async t => {
   const { post, calls } = host(t)
+  const assignee = await writer(post)
   const [{ id }] = await post('create', { title: 'Draft', assignee })
   await post('assign', { id, assignee: 'main-bot' })
   assert.ok(calls[0].options.signal.aborted)
@@ -84,6 +88,7 @@ test('Reassignment and cancellation fence late replies [medium regression]', asy
 
 test('Failed or interrupted jobs require explicit retry without exposing partial answers [medium spec]', async t => {
   const api = host(t)
+  const assignee = await writer(api.post)
   const [{ id }] = await api.post('create', { title: 'Notes', assignee })
   api.calls[0].resolve(null)
   await tick()
@@ -102,6 +107,7 @@ test('Failed or interrupted jobs require explicit retry without exposing partial
 
 test('Deleting an assignee returns its open tasks to the board [medium spec]', async t => {
   const { post, calls } = host(t)
+  const assignee = await writer(post)
   const [{ id }] = await post('create', { title: 'Notes', assignee })
   await post('delete', { botId: assignee }, 200, {}, 'probe/delete-bot')
   assert.ok(calls[0].options.signal.aborted)

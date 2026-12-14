@@ -47,7 +47,7 @@ function normalizeBotRecord(bot, index) {
   return {
     id: bot.id,
     name: bot.name || bot.id,
-    role: bot.role || message('desktop'),
+    role: bot.role || '',
     isMain: Boolean(bot.isMain ?? isMain),
     pinned: !!bot.pinned, hidden: !!bot.hidden, muted: !!bot.muted, unread: !!bot.unread,
     section: bot.section || '', private: !!bot.private,
@@ -62,15 +62,8 @@ export function message(key, params) {
   return { key, params }
 }
 
-const INITIAL_RAW_BOTS = [
-  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal' },
-  { id: 'research-bot', avatarId: 'sprout', ink: 'moss' },
-  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet' },
-  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate' },
-]
-
 export function createBotsStore(t = key => key) {
-  const initialBots = INITIAL_RAW_BOTS.map((bot, index) => normalizeBotRecord({ ...bot, name: message(`${bot.id}.name`), role: message(`${bot.id}.role`) }, index))
+  const initialBots = [normalizeBotRecord({ id: 'main-bot', name: message('main-bot.name'), isMain: true }, 0)]
   let boardRevision = 0
   let polling = false
   const storedMode = safeStorageGet(MODE_STORAGE_KEY, 'agent')

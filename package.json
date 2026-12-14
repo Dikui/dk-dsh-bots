@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-bots",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "private": true,
   "description": "Bots workbench, DS-Bot dual-surface shell, and dk-avatar/v1 3D SDF dynamic avatars for DeepSeek Harness.",
   "type": "module",
@@ -51,5 +51,12 @@
     "check": "node --check index.js && node --check client.js && node --check design/kit/avatar-runtime.js && node --check src/host/steward-probe.js && node --check scripts/probe-verify.mjs && node --check scripts/build-client.mjs",
     "test": "node --test test/*.test.mjs",
     "probe": "node scripts/probe-verify.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.2",
+    "playwright": "1.66.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "scheduler": "0.28.0"
   }
 }

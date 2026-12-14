@@ -52,6 +52,7 @@ test('Each Bot opens only its own private threads after a restart [medium regres
   t.after(() => api.close())
   assert.equal(api.routes.has('/api/dk-dsh-bots/probe/create-bot-session'), false)
   assert.equal(api.routes.has('/api/dk-dsh-bots/probe/handoff'), false)
+  const { bot: writer } = await api.post({ name: 'Writer' }, '/api/dk-dsh-bots/probe/create-bot')
   const first = await api.post(main)
   assert.ok(first.threadId)
   assert.deepEqual(first.messages, [])
@@ -62,7 +63,7 @@ test('Each Bot opens only its own private threads after a restart [medium regres
   const again = host(dir)
   t.after(() => again.close())
   assert.equal((await again.post(main)).threadId, next.threadId)
-  assert.equal((await again.post({ ...main, botId: 'writer-bot', threadId: next.threadId })).status, 404)
+  assert.equal((await again.post({ ...main, botId: writer.id, threadId: next.threadId })).status, 404)
   assert.equal((await again.post({ ...main, threadId: 'native-dsh' })).status, 404)
 })
 
@@ -77,6 +78,7 @@ test('The default model receives only the requested Bot thread [medium spec]', a
   })
   t.after(() => api.close())
   const { threadId } = await api.post(main)
+  const { bot: writer } = await api.post({ name: 'Writer' }, '/api/dk-dsh-bots/probe/create-bot')
   const send = { ...main, action: 'send', threadId, text: 'first' }
   const first = await api.post(send)
   assert.deepEqual(first.messages, [{ role: 'user', content: 'first' }, { role: 'assistant', content: 'reply' }])
@@ -84,7 +86,7 @@ test('The default model receives only the requested Bot thread [medium spec]', a
   const second = await api.post({ ...main, action: 'new' })
   await api.post({ ...send, threadId: second.threadId, text: 'second' })
   await api.post({ ...send, text: 'third' })
-  assert.equal((await api.post({ ...send, botId: 'writer-bot' })).status, 404)
+  assert.equal((await api.post({ ...send, botId: writer.id })).status, 404)
   assert.deepEqual(calls.map(c => c.messages.map(m => m.content[0].text)), [['first'], ['second'], ['first', 'reply', 'third']])
   assert.ok(calls.every(c => c.provider === 'local' && c.model === 'test' && !c.sessionId && !c.tools))
   api.close()
