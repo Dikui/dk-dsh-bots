@@ -2623,7 +2623,7 @@ body[data-ds-dark-theme] {
 .bt-side.is-rail { padding: 8px 6px 10px; align-items: center; }
 html[data-platform='darwin']:not([data-fullscreen]) .bt-side-top { padding-inline-start: 72px; }
 html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-top: 48px; }
-.bt-side-top button, .bt-chat button { -webkit-app-region: no-drag; }
+.bt-side-top button, .bt-chat button, .bt-private-details { -webkit-app-region: no-drag; }
 @container bt-side (max-width: 251px) {
   html[data-platform='darwin']:not([data-fullscreen]) .bt-brand svg { display: none; }
 }

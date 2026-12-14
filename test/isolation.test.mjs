@@ -44,6 +44,22 @@ test('Bot navigation, drafts and history never use DSH sessions [medium regressi
    })
  }
  await mount();await page.click('.bt-footer-pill')
+ await t.test('Bot details can switch from Checks to every other tab [medium regression]',async()=>{
+     await page.click('.bt-island')
+     const drawer=page.locator('.bt-private-details')
+     // Chrome exercises clicks but does not implement Electron's native window dragging.
+     assert.equal(await drawer.evaluate(el=>getComputedStyle(el).webkitAppRegion),'no-drag')
+     const tab=name=>drawer.getByRole('tab',{name,exact:true})
+     for(const [name,content] of [['Board','Global board'],['Memory','No memories'],['Wiki','No knowledge pages']]){
+       await tab('Checks').click()
+       await drawer.getByText('Open diagnostics').waitFor()
+       await tab(name).click()
+       await drawer.getByText(content,{exact:true}).waitFor()
+       assert.equal(await tab(name).getAttribute('aria-selected'),'true')
+       assert.equal(await tab('Checks').getAttribute('aria-selected'),'false')
+     }
+     await page.click('.bt-island')
+ })
  const input=page.locator('.bt-compose textarea')
  await input.fill('private conversation');await input.press('Enter')
  await page.getByText('Answer: private conversation',{exact:true}).waitFor()
