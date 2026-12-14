@@ -2,12 +2,12 @@
 import { validateBlueprint, compileBlueprint } from './sdf.js'
 
 export const INKS = Object.freeze({
-  teal: { id: 'teal', label: '青屿', light: '#0F766E', dark: '#2DD4BF', eye: '#FFFFFF', eyeDark: '#062825' },
-  slate: { id: 'slate', label: '靛岩', light: '#3B5998', dark: '#7CA3FF', eye: '#FFFFFF', eyeDark: '#0D172B' },
-  moss: { id: 'moss', label: '新苔', light: '#2F855A', dark: '#68D391', eye: '#FFFFFF', eyeDark: '#0B2418' },
-  amber: { id: 'amber', label: '暖珀', light: '#C05621', dark: '#F6AD55', eye: '#FFFFFF', eyeDark: '#261306' },
-  violet: { id: 'violet', label: '暮岚', light: '#6B46C1', dark: '#B794F4', eye: '#FFFFFF', eyeDark: '#190E33' },
-  coral: { id: 'coral', label: '珊瑚', light: '#C53030', dark: '#FC8181', eye: '#FFFFFF', eyeDark: '#2A0B0B' },
+  teal: { id: 'teal', labelKey: 'teal', light: '#0F766E', dark: '#2DD4BF', eye: '#FFFFFF', eyeDark: '#062825' },
+  slate: { id: 'slate', labelKey: 'slate', light: '#3B5998', dark: '#7CA3FF', eye: '#FFFFFF', eyeDark: '#0D172B' },
+  moss: { id: 'moss', labelKey: 'moss', light: '#2F855A', dark: '#68D391', eye: '#FFFFFF', eyeDark: '#0B2418' },
+  amber: { id: 'amber', labelKey: 'amber', light: '#C05621', dark: '#F6AD55', eye: '#FFFFFF', eyeDark: '#261306' },
+  violet: { id: 'violet', labelKey: 'violet', light: '#6B46C1', dark: '#B794F4', eye: '#FFFFFF', eyeDark: '#190E33' },
+  coral: { id: 'coral', labelKey: 'coral', light: '#C53030', dark: '#FC8181', eye: '#FFFFFF', eyeDark: '#2A0B0B' },
 })
 
 export function resolveInkColors(inkId = 'teal', dark = true) {
@@ -23,7 +23,7 @@ export const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'pebble',
-    label: '鹅卵石',
+    labelKey: 'pebble',
     defaultInk: 'teal',
     cell: 0.11,
     bound: 1.4,
@@ -45,7 +45,7 @@ export const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'sprout',
-    label: '新芽',
+    labelKey: 'sprout',
     defaultInk: 'moss',
     cell: 0.105,
     bound: 1.45,
@@ -68,7 +68,7 @@ export const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'radar',
-    label: '小雷达',
+    labelKey: 'radar',
     defaultInk: 'slate',
     cell: 0.105,
     bound: 1.45,
@@ -90,7 +90,7 @@ export const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'cloud',
-    label: '小云朵',
+    labelKey: 'cloud',
     defaultInk: 'violet',
     cell: 0.11,
     bound: 1.5,
@@ -111,7 +111,7 @@ export const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'lantern',
-    label: '小提灯',
+    labelKey: 'lantern',
     defaultInk: 'amber',
     cell: 0.085,
     bound: 1.48,
@@ -133,7 +133,7 @@ export const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'acorn',
-    label: '小橡果',
+    labelKey: 'acorn',
     defaultInk: 'coral',
     cell: 0.105,
     bound: 1.45,

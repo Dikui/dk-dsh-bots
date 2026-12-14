@@ -954,12 +954,12 @@ __exports["VIEW"] = VIEW;
 // Dual-theme avatar ink palette and 6 original dk-avatar/v1 3D SDF blueprints.
 const { validateBlueprint, compileBlueprint } = __req("avatar/sdf.js");
 const INKS = Object.freeze({
-  teal: { id: 'teal', label: '青屿', light: '#0F766E', dark: '#2DD4BF', eye: '#FFFFFF', eyeDark: '#062825' },
-  slate: { id: 'slate', label: '靛岩', light: '#3B5998', dark: '#7CA3FF', eye: '#FFFFFF', eyeDark: '#0D172B' },
-  moss: { id: 'moss', label: '新苔', light: '#2F855A', dark: '#68D391', eye: '#FFFFFF', eyeDark: '#0B2418' },
-  amber: { id: 'amber', label: '暖珀', light: '#C05621', dark: '#F6AD55', eye: '#FFFFFF', eyeDark: '#261306' },
-  violet: { id: 'violet', label: '暮岚', light: '#6B46C1', dark: '#B794F4', eye: '#FFFFFF', eyeDark: '#190E33' },
-  coral: { id: 'coral', label: '珊瑚', light: '#C53030', dark: '#FC8181', eye: '#FFFFFF', eyeDark: '#2A0B0B' },
+  teal: { id: 'teal', labelKey: 'teal', light: '#0F766E', dark: '#2DD4BF', eye: '#FFFFFF', eyeDark: '#062825' },
+  slate: { id: 'slate', labelKey: 'slate', light: '#3B5998', dark: '#7CA3FF', eye: '#FFFFFF', eyeDark: '#0D172B' },
+  moss: { id: 'moss', labelKey: 'moss', light: '#2F855A', dark: '#68D391', eye: '#FFFFFF', eyeDark: '#0B2418' },
+  amber: { id: 'amber', labelKey: 'amber', light: '#C05621', dark: '#F6AD55', eye: '#FFFFFF', eyeDark: '#261306' },
+  violet: { id: 'violet', labelKey: 'violet', light: '#6B46C1', dark: '#B794F4', eye: '#FFFFFF', eyeDark: '#190E33' },
+  coral: { id: 'coral', labelKey: 'coral', light: '#C53030', dark: '#FC8181', eye: '#FFFFFF', eyeDark: '#2A0B0B' },
 })
 
 function resolveInkColors(inkId = 'teal', dark = true) {
@@ -975,7 +975,7 @@ const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'pebble',
-    label: '鹅卵石',
+    labelKey: 'pebble',
     defaultInk: 'teal',
     cell: 0.11,
     bound: 1.4,
@@ -997,7 +997,7 @@ const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'sprout',
-    label: '新芽',
+    labelKey: 'sprout',
     defaultInk: 'moss',
     cell: 0.105,
     bound: 1.45,
@@ -1020,7 +1020,7 @@ const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'radar',
-    label: '小雷达',
+    labelKey: 'radar',
     defaultInk: 'slate',
     cell: 0.105,
     bound: 1.45,
@@ -1042,7 +1042,7 @@ const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'cloud',
-    label: '小云朵',
+    labelKey: 'cloud',
     defaultInk: 'violet',
     cell: 0.11,
     bound: 1.5,
@@ -1063,7 +1063,7 @@ const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'lantern',
-    label: '小提灯',
+    labelKey: 'lantern',
     defaultInk: 'amber',
     cell: 0.085,
     bound: 1.48,
@@ -1085,7 +1085,7 @@ const BUILTIN_BLUEPRINTS = Object.freeze([
   {
     spec: 'dk-avatar/v1',
     id: 'acorn',
-    label: '小橡果',
+    labelKey: 'acorn',
     defaultInk: 'coral',
     cell: 0.105,
     bound: 1.45,
@@ -3168,6 +3168,352 @@ __exports["SHELL_CSS"] = SHELL_CSS;
 __exports["CONVERSATION_CSS"] = CONVERSATION_CSS;
   };
 
+  __factories["locale.js"] = function (__exports, __req) {
+const dictionaries = {
+  "zh": {
+    "bots": "助手",
+    "openChat": "打开对话",
+    "toggle": "切换侧栏",
+    "back": "返回 DSH",
+    "inboxTitle": "助手收件箱",
+    "details": "助手详情",
+    "waiting": "待确认",
+    "working": "工作中",
+    "thinking": "思考中",
+    "calling": "检索中",
+    "speaking": "输出中",
+    "error": "需关注",
+    "completed": "已完成",
+    "celebrating": "完成庆祝",
+    "resting": "休眠中",
+    "listening": "专注就绪",
+    "idle": "就绪",
+    "go": "详情 →",
+    "expand": "展开侧栏",
+    "inbox": "收件箱",
+    "newBot": "新建助手",
+    "search": "检索记忆与任务",
+    "collapse": "收起侧栏",
+    "select": "请选择助手打开对话",
+    "review": "审阅",
+    "showDetails": "展开右侧详情抽屉",
+    "newChat": "新对话",
+    "segmentIcon": "段",
+    "handoff": "换段交接",
+    "memoryIcon": "记",
+    "memories": "记忆全览",
+    "diagIcon": "检",
+    "diag": "诊断",
+    "board": "看板",
+    "memory": "记忆",
+    "wiki": "知识",
+    "patrol": "巡检",
+    "newTask": "+ 新建任务",
+    "snapshot": "可回滚快照 (CoW)",
+    "rollback": "回滚",
+    "human": "由你负责",
+    "query": "输入关键词实时检索记忆…",
+    "pinned": "置顶规则",
+    "core": "核心记忆",
+    "archive": "归档",
+    "knowledge": "自动整理的主题知识库",
+    "organize": "整理归档",
+    "ok": "正常",
+    "suggest": "只读建议",
+    "pendingApproval": "待人类审批参数变更",
+    "approved": "已批准应用",
+    "rejected": "已驳回",
+    "reviewParams": "审阅冻存参数",
+    "motion": "动效与运行诊断",
+    "openDiag": "打开诊断",
+    "off": "关闭",
+    "subtle": "微动效",
+    "expressive": "生动",
+    "inboxBrand": "DSH 助手收件箱",
+    "attention": "需要你关注的动态",
+    "return": "返回对话",
+    "all": "全部",
+    "needsYou": "需要你",
+    "checks": "系统巡检",
+    "reviewNow": "立即审阅",
+    "empty": "当前暂无需要你处理的事项。",
+    "view": "查看详情",
+    "createBot": "新建协作助手",
+    "specialist": "专项协作助手",
+    "choose": "选择 3D SDF 角色造型",
+    "botName": "助手名称（如：代码审查助手）",
+    "role": "职责描述（可选）",
+    "cancel": "取消",
+    "create": "创建",
+    "addTask": "添加双向看板任务",
+    "taskInput": "输入待办或确认事项…",
+    "add": "添加",
+    "approval": "冻存参数审批",
+    "reject": "驳回建议",
+    "approve": "批准并解冻写入",
+    "memoryTitle": "助手记忆全览与归档",
+    "restore": "恢复写时复制快照",
+    "keep": "保留当前",
+    "confirm": "确认回滚",
+    "searchTitle": "检索助手记忆与任务",
+    "keywords": "输入关键词检索…",
+    "diagnostics": "技术探针与系统诊断",
+    "refresh": "刷新状态",
+    "testOpen": "测试开启会话",
+    "testHandoff": "测试换段与召回",
+    "close": "关闭窗口",
+    "required": "请填写此项。",
+    "noService": "会话服务不可用",
+    "openFirst": "请先打开助手会话",
+    "handoffFailed": "换段失败",
+    "workspace": "请先打开工作区",
+    "noSession": "未创建独立会话",
+    "noSwitch": "主窗口未切换",
+    "desktop": "桌面协作助手",
+    "confirmParams": "确认新会话段参数与写入边界",
+    "observe": "保持增量观察并汇总进展",
+    "progress": "进行中",
+    "boundaries": "边界纪律",
+    "rules": "涉及外部变更、分支切换与参数覆写前先发起确认。",
+    "today": "今天",
+    "preferences": "协作偏好",
+    "preferenceText": "结论先行，代码改动需带最小可验证测试与文件链接。",
+    "yesterday": "昨天",
+    "summary": "上一轮会话摘要（已保留快照）",
+    "scan": "已完成插件目录扫描，保留关键结构索引以支持换段无损召回。",
+    "twoDays": "2 天前",
+    "wikiText": "自动整理自近 3 段会话与仓库关键文件，支持三元组检索。",
+    "found": "检测到未归档的设计草稿与测试扩展点",
+    "suggestTests": "只读巡检建议为关键客户端插槽补充回归断言，附参数冻存建议。",
+    "threshold": "调整后台巡检静默阈值并记录主题标签",
+    "healthy": "日常只读健康巡检正常",
+    "stable": "近期会话流与工作区依赖状态稳定，无需干预。",
+    "syncFailed": "同步状态失败",
+    "newAssistant": "新协作助手",
+    "retry": "请重试",
+    "noHandoff": "换段服务不可用",
+    "todo": "待办",
+    "shared": "协同任务",
+    "added": "已添加至双向看板",
+    "applied": "已批准冻存参数并应用",
+    "declined": "已拒绝该参数调整建议",
+    "dream": "自动提炼的新主题",
+    "dreamText": "已从近期对话片段提炼结构化上下文并同步至 FTS5 索引。",
+    "dreamDone": "自动整理完成",
+    "footer": "助手 · 待处理：{count}",
+    "message": "发送消息给 {name}",
+    "opening": "正在打开 {name}…",
+    "epoch": "第 {epoch} 段",
+    "pending": "{count} 项待确认",
+    "proposal": "待审批：{title}",
+    "botDetails": "{name} 详情",
+    "context": "第 {epoch} 会话段 · 上下文占用 {percent}% · 历史 {count} 段",
+    "tasks": "人机双向待办 ({count})",
+    "saved": "第 {epoch} 段换段前状态 · 保存于 {time}",
+    "entries": "{count} 篇",
+    "awaiting": "{name} 正在等待你的确认",
+    "urgent": "待审阅冻存建议 · {name}",
+    "restoreQuestion": "确定将看板任务状态回滚到第 {epoch} 段快照（保存于 {time}）吗？",
+    "organizeContext": "整理 {name} 当前工作区核心上下文",
+    "notes": "{name} 领域主题笔记",
+    "created": "已创建助手 {name}",
+    "failed": "无法打开助手会话：{reason}",
+    "restored": "已回滚至第 {epoch} 段快照 ({time})",
+    "main-bot.name": "主助手",
+    "main-bot.role": "全局统筹与日常对话助手",
+    "research-bot.name": "研究助手",
+    "research-bot.role": "深入研究与代码审查",
+    "writer-bot.name": "写作助手",
+    "writer-bot.role": "笔记与总结",
+    "repo-watcher.name": "仓库巡检助手",
+    "repo-watcher.role": "代码仓只读巡检与提醒",
+    "teal": "青屿",
+    "slate": "靛岩",
+    "moss": "新苔",
+    "amber": "暖珀",
+    "violet": "暮岚",
+    "coral": "珊瑚",
+    "pebble": "鹅卵石",
+    "sprout": "新芽",
+    "radar": "小雷达",
+    "cloud": "小云朵",
+    "lantern": "小提灯",
+    "acorn": "小橡果"
+  },
+  "en": {
+    "bots": "Bots",
+    "openChat": "Open chat",
+    "toggle": "Toggle sidebar",
+    "back": "Back to DSH",
+    "inboxTitle": "Bots inbox",
+    "details": "Bot details",
+    "waiting": "Awaiting confirmation",
+    "working": "Working",
+    "thinking": "Thinking",
+    "calling": "Searching",
+    "speaking": "Responding",
+    "error": "Needs attention",
+    "completed": "Completed",
+    "celebrating": "Celebrating",
+    "resting": "Resting",
+    "listening": "Listening",
+    "idle": "Ready",
+    "go": "Details →",
+    "expand": "Expand sidebar",
+    "inbox": "Inbox",
+    "newBot": "New bot",
+    "search": "Search memories and tasks",
+    "collapse": "Collapse sidebar",
+    "select": "Select a bot to start chatting",
+    "review": "Review",
+    "showDetails": "Open details panel",
+    "newChat": "New chat",
+    "segmentIcon": "S",
+    "handoff": "Handoff",
+    "memoryIcon": "M",
+    "memories": "Memories",
+    "diagIcon": "D",
+    "diag": "Diagnostics",
+    "board": "Board",
+    "memory": "Memory",
+    "wiki": "Wiki",
+    "patrol": "Checks",
+    "newTask": "+ New task",
+    "snapshot": "Restore point (CoW)",
+    "rollback": "Restore",
+    "human": "Assigned to you",
+    "query": "Search memories…",
+    "pinned": "Pinned rule",
+    "core": "Core memory",
+    "archive": "Archived",
+    "knowledge": "Auto-Dream knowledge base",
+    "organize": "Organize",
+    "ok": "Healthy",
+    "suggest": "Read-only suggestion",
+    "pendingApproval": "Parameter changes awaiting approval",
+    "approved": "Approved and applied",
+    "rejected": "Rejected",
+    "reviewParams": "Review frozen parameters",
+    "motion": "Motion and diagnostics",
+    "openDiag": "Open diagnostics",
+    "off": "Off",
+    "subtle": "Subtle",
+    "expressive": "Expressive",
+    "inboxBrand": "DSH Bots inbox",
+    "attention": "Updates that need your attention",
+    "return": "Back to chat",
+    "all": "All",
+    "needsYou": "Needs you",
+    "checks": "System checks",
+    "reviewNow": "Review now",
+    "empty": "Nothing needs your attention right now.",
+    "view": "View details",
+    "createBot": "Create a bot",
+    "specialist": "Specialist assistant",
+    "choose": "Choose a 3D SDF avatar",
+    "botName": "Bot name (e.g. Code Reviewer)",
+    "role": "Role (optional)",
+    "cancel": "Cancel",
+    "create": "Create",
+    "addTask": "Add a shared task",
+    "taskInput": "Enter a task or confirmation request…",
+    "add": "Add",
+    "approval": "Frozen parameter approval",
+    "reject": "Reject suggestion",
+    "approve": "Approve and apply",
+    "memoryTitle": "Bot memories and archive",
+    "restore": "Restore CoW snapshot",
+    "keep": "Keep current state",
+    "confirm": "Confirm restore",
+    "searchTitle": "Search bot memories and tasks",
+    "keywords": "Enter keywords…",
+    "diagnostics": "Probes and diagnostics",
+    "refresh": "Refresh status",
+    "testOpen": "Test session creation",
+    "testHandoff": "Test handoff and recall",
+    "close": "Close dialog",
+    "required": "Please fill in this field.",
+    "noService": "Session service unavailable",
+    "openFirst": "Open a bot session first",
+    "handoffFailed": "Handoff failed",
+    "workspace": "Open a workspace first",
+    "noSession": "Could not create a separate session",
+    "noSwitch": "Could not switch the main window",
+    "desktop": "Desktop assistant",
+    "confirmParams": "Confirm new segment parameters and write permissions",
+    "observe": "Monitor changes and summarize progress",
+    "progress": "In progress",
+    "boundaries": "Boundaries",
+    "rules": "Ask before making external changes, switching branches or overriding parameters.",
+    "today": "Today",
+    "preferences": "Collaboration preferences",
+    "preferenceText": "Lead with the conclusion. Include a minimal test and file links for code changes.",
+    "yesterday": "Yesterday",
+    "summary": "Previous session summary (snapshot saved)",
+    "scan": "Plugin scan complete. Key structures were indexed for recall across segments.",
+    "twoDays": "2 days ago",
+    "wikiText": "Compiled from the last three segments and key repository files. Supports trigram search.",
+    "found": "Unarchived design drafts and testing opportunities found",
+    "suggestTests": "The read-only check recommends regression tests for key client slots and proposes parameter changes.",
+    "threshold": "Adjust the background check threshold and record topic tags",
+    "healthy": "Routine read-only checks passed",
+    "stable": "Recent sessions and workspace dependencies are stable. No action needed.",
+    "syncFailed": "Could not refresh status",
+    "newAssistant": "New assistant",
+    "retry": "Please try again",
+    "noHandoff": "Handoff service unavailable",
+    "todo": "To do",
+    "shared": "Shared task",
+    "added": "Added to the shared board",
+    "applied": "Frozen parameters approved and applied",
+    "declined": "Parameter changes rejected",
+    "dream": "New Auto-Dream topic",
+    "dreamText": "Structured context from recent conversations was added to the FTS5 index.",
+    "dreamDone": "Auto-Dream complete",
+    "footer": "Bots · Pending: {count}",
+    "message": "Message {name}",
+    "opening": "Opening {name}…",
+    "epoch": "Segment {epoch}",
+    "pending": "Awaiting confirmation: {count}",
+    "proposal": "Pending approval: {title}",
+    "botDetails": "Details for {name}",
+    "context": "Segment {epoch} · Context: {percent}% · Past segments: {count}",
+    "tasks": "Shared tasks ({count})",
+    "saved": "Before handoff from segment {epoch} · Saved at {time}",
+    "entries": "Entries: {count}",
+    "awaiting": "{name} is waiting for your confirmation",
+    "urgent": "Frozen proposal for review · {name}",
+    "restoreQuestion": "Restore board tasks to the segment {epoch} snapshot saved at {time}?",
+    "organizeContext": "Organize workspace context for {name}",
+    "notes": "Topic notes for {name}",
+    "created": "Created bot: {name}",
+    "failed": "Could not open the bot session: {reason}",
+    "restored": "Restored segment {epoch} snapshot ({time})",
+    "main-bot.name": "Main Bot",
+    "main-bot.role": "Coordination and everyday conversations",
+    "research-bot.name": "Research Bot",
+    "research-bot.role": "Deep research & codebase review",
+    "writer-bot.name": "Writer Bot",
+    "writer-bot.role": "Notes & synthesis",
+    "repo-watcher.name": "Repo Watcher",
+    "repo-watcher.role": "Read-only repository checks and alerts",
+    "teal": "Teal",
+    "slate": "Slate",
+    "moss": "Moss",
+    "amber": "Amber",
+    "violet": "Violet",
+    "coral": "Coral",
+    "pebble": "Pebble",
+    "sprout": "Sprout",
+    "radar": "Radar",
+    "cloud": "Cloud",
+    "lantern": "Lantern",
+    "acorn": "Acorn"
+  }
+}
+__exports["dictionaries"] = dictionaries;
+  };
+
   __factories["state.js"] = function (__exports, __req) {
 // Reactive store for surface mode, Bot roster, board tasks, frozen approvals, FTS5 memory search, and dialogs.
 
@@ -3218,7 +3564,7 @@ function normalizeBotRecord(bot, index) {
   return {
     id: bot.id,
     name: bot.name || bot.id,
-    role: bot.role || '桌面协作助手',
+    role: bot.role || message('desktop'),
     isMain: Boolean(bot.isMain ?? isMain),
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
@@ -3228,6 +3574,11 @@ function normalizeBotRecord(bot, index) {
     segmentEpoch: Number(bot.segmentEpoch ?? 1),
     contextRatio: Number(bot.contextRatio ?? (isMain ? 0.24 : 0.38)),
   }
+}
+
+// Keep UI messages unresolved so existing tasks, notices and snapshots follow DSH.
+function message(key, params) {
+  return { key, params }
 }
 
 function buildSeedBoard(bots) {
@@ -3240,19 +3591,19 @@ function buildSeedBoard(bots) {
     boardByBot[bot.id] = [
       {
         id: `${bot.id}-t1`,
-        title: `整理 ${bot.name} 当前工作区核心上下文`,
+        title: message('organizeContext', { botId: bot.id }),
         owner: 'bot',
         done: true,
         needsYou: false,
-        tag: '已完成',
+        tag: message('completed'),
       },
       {
         id: `${bot.id}-t2`,
-        title: bot.needsYouCount > 0 ? '确认新会话段参数与写入边界' : '保持增量观察并汇总进展',
+        title: bot.needsYouCount > 0 ? message('confirmParams') : message('observe'),
         owner: bot.needsYouCount > 0 ? 'human' : 'bot',
         done: false,
         needsYou: bot.needsYouCount > 0,
-        tag: bot.needsYouCount > 0 ? '需要你' : '进行中',
+        tag: bot.needsYouCount > 0 ? message('needsYou') : message('progress'),
       },
     ]
 
@@ -3260,31 +3611,31 @@ function buildSeedBoard(bots) {
       {
         id: `${bot.id}-m1`,
         kind: 'pinned',
-        title: '边界纪律',
-        summary: '涉及外部变更、分支切换与参数覆写前先发起确认。',
-        updatedAt: '今天',
+        title: message('boundaries'),
+        summary: message('rules'),
+        updatedAt: message('today'),
       },
       {
         id: `${bot.id}-m2`,
         kind: 'core',
-        title: '协作偏好',
-        summary: '结论先行，代码改动需带最小可验证测试与文件链接。',
-        updatedAt: '昨天',
+        title: message('preferences'),
+        summary: message('preferenceText'),
+        updatedAt: message('yesterday'),
       },
       {
         id: `${bot.id}-m3`,
         kind: 'archive',
-        title: '上一轮会话摘要（CoW 快照已留存）',
-        summary: '已完成插件目录扫描，保留关键结构索引以支持换段无损召回。',
-        updatedAt: '2 天前',
+        title: message('summary'),
+        summary: message('scan'),
+        updatedAt: message('twoDays'),
       },
     ]
 
     wikiByBot[bot.id] = [
       {
         id: `${bot.id}-w1`,
-        topic: `${bot.name} 领域主题笔记`,
-        summary: '自动 Dream 整理自近 3 段会话与仓库关键文件，支持 trigram 检索。',
+        topic: message('notes', { botId: bot.id }),
+        summary: message('wikiText'),
         entries: 4,
       },
     ]
@@ -3293,12 +3644,12 @@ function buildSeedBoard(bots) {
       ? [
           {
             id: `${bot.id}-p1`,
-            title: '检测到未归档的设计草稿与测试扩展点',
+            title: message('found'),
             severity: 'info',
-            summary: '只读巡检建议为关键客户端插槽补充回归断言，附参数冻存建议。',
+            summary: message('suggestTests'),
             frozenProposal: {
               id: `freeze-${bot.id}-1`,
-              title: '调整后台巡检静默阈值并记录主题标签',
+              title: message('threshold'),
               params: { patrolIntervalSec: 900, silentMode: true, autoArchiveDays: 7 },
               status: 'pending',
             },
@@ -3307,9 +3658,9 @@ function buildSeedBoard(bots) {
       : [
           {
             id: `${bot.id}-p1`,
-            title: '日常只读健康巡检正常',
+            title: message('healthy'),
             severity: 'ok',
-            summary: '近期会话流与工作区依赖状态稳定，无需干预。',
+            summary: message('stable'),
           },
         ]
   }
@@ -3317,14 +3668,14 @@ function buildSeedBoard(bots) {
 }
 
 const INITIAL_RAW_BOTS = [
-  { id: 'main-bot', name: 'Main Bot', role: '全局统筹与日常对话助手', isMain: true, avatarId: 'pebble', ink: 'teal', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.22 },
-  { id: 'research-bot', name: 'Research Bot', role: 'Deep research & codebase review', avatarId: 'sprout', ink: 'moss', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.42 },
-  { id: 'writer-bot', name: 'Writer Bot', role: 'Notes & synthesis', avatarId: 'cloud', ink: 'violet', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.18 },
-  { id: 'repo-watcher', name: 'Repo Watcher', role: '代码仓只读巡检与提醒', avatarId: 'radar', ink: 'slate', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.31 },
+  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.22 },
+  { id: 'research-bot', avatarId: 'sprout', ink: 'moss', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.42 },
+  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.18 },
+  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.31 },
 ]
 
-function createBotsStore() {
-  const initialBots = INITIAL_RAW_BOTS.map(normalizeBotRecord)
+function createBotsStore(t = key => key) {
+  const initialBots = INITIAL_RAW_BOTS.map((bot, index) => normalizeBotRecord({ ...bot, name: message(`${bot.id}.name`), role: message(`${bot.id}.role`) }, index))
   const seeds = buildSeedBoard(initialBots)
   const storedMode = safeStorageGet(MODE_STORAGE_KEY, 'agent')
   const storedMotion = safeStorageGet(MOTION_STORAGE_KEY, 'expressive')
@@ -3381,6 +3732,9 @@ function createBotsStore() {
     },
     getSnapshot() {
       return state
+    },
+    refreshLabels() {
+      setState({})
     },
     setOpeningBot(openingBotId) {
       setState({ openingBotId })
@@ -3452,12 +3806,12 @@ function createBotsStore() {
         setState({ syncing: false })
         return payload
       } catch (err) {
-        setState({ syncing: false, error: err?.message || '同步状态失败' })
+        setState({ syncing: false, error: message('syncFailed') })
         return null
       }
     },
     async createBot({ name, role, avatarId, ink }, fetchImpl = globalThis.fetch) {
-      const trimmed = (name || '').trim() || '新协作助手'
+      const trimmed = (name || '').trim() || t('newAssistant')
       const localId = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'bot'}-${Date.now().toString(36)}`
       if (typeof fetchImpl === 'function') {
         try {
@@ -3469,7 +3823,7 @@ function createBotsStore() {
           if (res.ok) {
             const data = await res.json()
             if (data.status) this.applyStatusPayload(data.status)
-            if (data.bot?.id) setState({ selectedBotId: data.bot.id, lastNotice: `已创建助手 ${data.bot.name}`, dialog: null })
+            if (data.bot?.id) setState({ selectedBotId: data.bot.id, lastNotice: message('created', { name: data.bot.name }), dialog: null })
             return data.bot
           }
         } catch {
@@ -3479,7 +3833,7 @@ function createBotsStore() {
       const nextBot = normalizeBotRecord({ id: localId, name: trimmed, role, avatarId, ink, isMain: false }, state.bots.length)
       const bots = [...state.bots, nextBot]
       const collections = ensureBotCollections(bots, state)
-      setState({ bots, selectedBotId: nextBot.id, lastNotice: `已创建助手 ${nextBot.name}`, dialog: null, ...collections })
+      setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null, ...collections })
       return nextBot
     },
     sessionOpened(botId, sessionId) {
@@ -3491,7 +3845,7 @@ function createBotsStore() {
       setState({ bots, selectedBotId: botId, lastNotice: null })
     },
     sessionFailed(error) {
-      setState({ lastNotice: `无法打开助手会话：${error?.message || '请重试'}` })
+      setState({ lastNotice: message('failed', { reason: error?.uiKey || 'retry' }) })
     },
     async handoffBot(botId, query = 'F20', fetchImpl = globalThis.fetch) {
       const targetId = botId || state.selectedBotId
@@ -3500,7 +3854,7 @@ function createBotsStore() {
       const prevBoard = state.boardByBot[targetId] || []
       const snapshot = {
         id: `cow-${Date.now().toString(36)}`,
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        createdAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
         epoch: bot?.segmentEpoch ?? 1,
         board: prevBoard.map((i) => ({ ...i })),
       }
@@ -3523,11 +3877,11 @@ function createBotsStore() {
           }
           throw new Error(`HTTP ${res.status}`)
         } catch (error) {
-          setState({ lastNotice: `换段失败：${error.message}` })
+          setState({ lastNotice: message('handoffFailed') })
           return null
         }
       }
-      setState({ lastNotice: '换段服务不可用' })
+      setState({ lastNotice: message('noHandoff') })
       return null
     },
     addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
@@ -3539,7 +3893,7 @@ function createBotsStore() {
         owner,
         done: false,
         needsYou: Boolean(needsYou),
-        tag: needsYou ? '需要你' : owner === 'human' ? '待办' : '协同任务',
+        tag: needsYou ? message('needsYou') : owner === 'human' ? message('todo') : message('shared'),
       }
       const list = state.boardByBot[botId] || []
       const bots = state.bots.map((b) =>
@@ -3549,7 +3903,7 @@ function createBotsStore() {
         bots,
         boardByBot: { ...state.boardByBot, [botId]: [item, ...list] },
         dialog: null,
-        lastNotice: '已添加至双向看板',
+        lastNotice: message('added'),
       })
     },
     toggleBoardTask(botId, taskId) {
@@ -3559,7 +3913,7 @@ function createBotsStore() {
         if (item.id !== taskId) return item
         const nextDone = !item.done
         if (item.needsYou) delta = nextDone ? -1 : 1
-        return { ...item, done: nextDone, tag: nextDone ? '已完成' : item.needsYou ? '需要你' : '进行中' }
+        return { ...item, done: nextDone, tag: nextDone ? message('completed') : item.needsYou ? message('needsYou') : message('progress') }
       })
       const bots = state.bots.map((b) =>
         b.id === botId ? { ...b, needsYouCount: Math.max(0, b.needsYouCount + delta) } : b,
@@ -3588,7 +3942,7 @@ function createBotsStore() {
         bots,
         patrolByBot: { ...state.patrolByBot, [botId]: nextPatrol },
         dialog: null,
-        lastNotice: decision === 'approved' ? '已批准冻存参数并应用' : '已拒绝该参数调整建议',
+        lastNotice: decision === 'approved' ? message('applied') : message('declined'),
       })
     },
     rollbackCowSnapshot(botId) {
@@ -3600,20 +3954,20 @@ function createBotsStore() {
         boardByBot: { ...state.boardByBot, [botId]: snap.board },
         cowSnapshotsByBot: nextSnaps,
         dialog: null,
-        lastNotice: `已回滚至第 ${snap.epoch} 段快照 (${snap.createdAt})`,
+        lastNotice: message('restored', { epoch: snap.epoch, time: snap.createdAt }),
       })
     },
     triggerAutoDream(botId) {
       const current = state.wikiByBot[botId] || []
       const nextEntry = {
         id: `wiki-dream-${Date.now().toString(36)}`,
-        topic: 'Auto-Dream 增量提炼主题',
-        summary: '已从近期对话片段提炼结构化上下文并同步至 FTS5 索引。',
+        topic: message('dream'),
+        summary: message('dreamText'),
         entries: 1,
       }
       setState({
         wikiByBot: { ...state.wikiByBot, [botId]: [nextEntry, ...current] },
-        lastNotice: 'Auto-Dream 整理完成',
+        lastNotice: message('dreamDone'),
       })
     },
   }
@@ -3631,6 +3985,7 @@ function deriveBotAvatarState(bot, snapshot) {
   return 'idle'
 }
 
+__exports["message"] = message;
 __exports["createBotsStore"] = createBotsStore;
 __exports["deriveBotAvatarState"] = deriveBotAvatarState;
 __exports["MODE_STORAGE_KEY"] = MODE_STORAGE_KEY;
@@ -3652,25 +4007,39 @@ function useStoreSnapshot(React, store) {
   return snap
 }
 
-const stateLabel = (st) => {
+const stateLabel = (t, st) => {
   switch (st) {
-    case 'waiting': return '待确认'
-    case 'working': return '工作中'
-    case 'thinking': return '思考中'
-    case 'calling': return '检索中'
-    case 'speaking': return '输出中'
-    case 'error': return '需关注'
-    case 'completed': return '已完成'
-    case 'celebrating': return '完成庆祝'
-    case 'resting': return '休眠中'
-    case 'listening': return '专注就绪'
-    default: return '就绪'
+    case 'waiting': return t('waiting')
+    case 'working': return t('working')
+    case 'thinking': return t('thinking')
+    case 'calling': return t('calling')
+    case 'speaking': return t('speaking')
+    case 'error': return t('error')
+    case 'completed': return t('completed')
+    case 'celebrating': return t('celebrating')
+    case 'resting': return t('resting')
+    case 'listening': return t('listening')
+    default: return t('idle')
   }
 }
 
-function createComponents({ React, t, store, BotAvatar, actions }) {
+function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
   const h = React.createElement
   const Frag = React.Fragment
+  function text(value) {
+    if (!value || typeof value === 'string') return value
+    const { key, params } = value
+    if (params?.botId) {
+      const bot = store.getSnapshot().bots.find(b => b.id === params.botId)
+      return t(key, { name: displayBot(bot)?.name ?? params.botId })
+    }
+    if (key === 'failed') return t(key, { reason: t(params.reason) })
+    return t(key, params)
+  }
+  function useSnapshot() {
+    const snap = useStoreSnapshot(React, store)
+    return { ...snap, bots: snap.bots.map(displayBot), lastNotice: text(snap.lastNotice) }
+  }
 
   // Clean inline outline SVG icons
   const IconSearch = () => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true },
@@ -3690,11 +4059,11 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     h('path', { d: 'M4 4l8 8M12 4l-8 8', strokeLinecap: 'round' }))
 
   function FooterModeTrigger({ wide = true }) {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     if (snap.surfaceMode === 'bot') return null
     const mainBot = snap.bots[0]
     const totalNeedsYou = pendingCount(snap)
-    const label = `${t('Bots')} · ${t('待处理')}: ${totalNeedsYou}`
+    const label = t('footer', { count: totalNeedsYou })
     return h('button', {
       type: 'button',
       className: wide ? 'bt-footer-pill' : 'bt-footer-pill is-rail',
@@ -3716,10 +4085,10 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
   }
 
   function SessionHeaderPill(props) {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     if (snap.surfaceMode === 'bot') return null
     const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = store.findBotBySessionId(sid)
+    const bot = displayBot(store.findBotBySessionId(sid))
     // Ordinary DSH standard sessions must remain untouched.
     if (!bot) return null
     return h('button', {
@@ -3738,12 +4107,12 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
       interactive: false,
     }),
     h('span', null, bot.name),
-    h('span', { className: 'bt-ctx-pill-sub' }, `第 ${bot.segmentEpoch} 段`),
-    h('span', { className: 'bt-ctx-pill-sub' }, '详情 →'))
+    h('span', { className: 'bt-ctx-pill-sub' }, t('epoch', { epoch: bot.segmentEpoch })),
+    h('span', { className: 'bt-ctx-pill-sub' }, t('go')))
   }
 
   function BotsSidebar(props) {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const activeId = store.findBotBySessionId(actions.getCurrentSessionId())?.id
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
@@ -3755,7 +4124,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         h('button', {
           type: 'button',
           className: 'bt-round',
-          title: '展开侧栏',
+          title: t('expand'),
           onClick: () => actions.toggleSidebar(),
         }, h(IconSidebar)),
         h('div', { className: 'bt-list', style: { alignItems: 'center', marginTop: 8 } },
@@ -3777,8 +4146,8 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
             interactive: false,
           })))),
         h('div', { className: 'bt-side-foot' },
-          h('button', { type: 'button', className: 'bt-round', title: '收件箱', onClick: () => actions.openInbox() }, h(IconInbox)),
-          h('button', { type: 'button', className: 'bt-round', title: '返回 DSH', onClick: () => actions.exitBotMode() }, h(IconBack))))
+          h('button', { type: 'button', className: 'bt-round', title: t('inbox'), onClick: () => actions.openInbox() }, h(IconInbox)),
+          h('button', { type: 'button', className: 'bt-round', title: t('back'), onClick: () => actions.exitBotMode() }, h(IconBack))))
     }
 
     return h('aside', { className: 'bt-side', 'data-dk-bots-sidebar': 'full' },
@@ -3790,23 +4159,23 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         },
         h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'var(--bt-accent)', 'aria-hidden': true },
           h('rect', { x: 2, y: 3, width: 12, height: 10, rx: 5 })),
-        h('span', null, 'Bots')),
+        h('span', null, t('bots'))),
         h('button', {
           type: 'button',
           className: 'bt-round',
-          title: '新建助手',
+          title: t('newBot'),
           onClick: () => store.openDialog('new-bot'),
         }, h(IconPlus)),
         h('button', {
           type: 'button',
           className: 'bt-round',
-          title: '检索记忆与任务',
+          title: t('search'),
           onClick: () => store.openDialog('search'),
         }, h(IconSearch)),
         h('button', {
           type: 'button',
           className: 'bt-round',
-          title: '收起侧栏',
+          title: t('collapse'),
           onClick: () => actions.toggleSidebar(),
         }, h(IconSidebar))),
 
@@ -3827,7 +4196,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
             size: 60,
           }),
           h('span', { className: 'bt-tile-name' }, mainBot.name),
-          h('span', { className: 'bt-chip' }, mainBot.needsYouCount > 0 ? `${mainBot.needsYouCount} 项待确认` : mainBot.role))) : null,
+          h('span', { className: 'bt-chip' }, mainBot.needsYouCount > 0 ? t('pending', { count: mainBot.needsYouCount }) : mainBot.role))) : null,
 
         otherBots.map((bot) => h('button', {
           key: bot.id,
@@ -3857,7 +4226,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           onClick: () => actions.openInbox(),
         },
         h(IconInbox),
-        h('span', { style: { flex: 1, textAlign: 'left' } }, '收件箱'),
+        h('span', { style: { flex: 1, textAlign: 'left' } }, t('inbox')),
         totalNeedsYou > 0 ? h('span', { className: 'bt-unread' }, String(totalNeedsYou)) : null),
         h('button', {
           type: 'button',
@@ -3866,33 +4235,33 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           onClick: () => actions.exitBotMode(),
         },
         h(IconBack),
-        h('span', null, '返回 DSH'))))
+        h('span', null, t('back')))))
   }
 
   function BotConversation(props) {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const { sessionId, useSession, useConversation, renderFactorySlot, openWorkspace } = props
-    const bound = store.findBotBySessionId(sessionId)
+    const bound = displayBot(store.findBotBySessionId(sessionId))
     const opening = snap.bots.find(b => b.id === snap.openingBotId)
     const bot = opening || bound || snap.bots.find(b => b.id === snap.selectedBotId) || snap.bots[0]
     const blank = useSession(s => !!s && s.openState === 'open' && (s.blank || s.awaitingFirstTurn) && !s.running && !s.promptAttempted && !s.pendingInteraction)
     const quiet = useConversation(s => s?.activeTargets.size === 0)
     const welcome = !bound || (blank && quiet)
     // Never attach the input of an unrelated DSH session to a Bot landing page.
-    const fallback = h('button', { className: 'bt-start', type: 'button', onClick: actions.exitBotMode }, t('返回 DSH'))
+    const fallback = h('button', { className: 'bt-start', type: 'button', onClick: actions.exitBotMode }, t('back'))
     return h('section', { className: 'bt-chat', 'data-dk-chat': bound?.id ?? 'home' },
       h('header', { className: 'bt-home-bar', 'data-window-drag': '' },
-        h('button', { className: 'bt-round', type: 'button', title: t('切换侧栏'), onClick: actions.toggleSidebar }, h(IconSidebar)),
+        h('button', { className: 'bt-round', type: 'button', title: t('toggle'), onClick: actions.toggleSidebar }, h(IconSidebar)),
         bound && h(DynamicIslandHeader, { sessionId, useSession })),
-      opening && h('div', { className: 'bt-opening', role: 'status' }, `${t('正在打开')} ${opening.name}…`),
+      opening && h('div', { className: 'bt-opening', role: 'status' }, t('opening', { name: opening.name })),
       h('div', { className: 'bt-chat-body', inert: opening ? true : undefined },
         welcome && !opening && h('div', { className: 'bt-welcome', key: 'welcome' },
           bot && h(BotAvatar, { botId: bot.id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
-          h('h1', null, bot?.name || t('Bots')),
+          h('h1', null, bot?.name || t('bots')),
           h('p', null, bot?.role),
           !bound && h('div', { className: 'bt-start-actions' },
             snap.lastNotice && h('p', { role: 'alert' }, snap.lastNotice),
-            bot && h('button', { type: 'button', className: 'bt-start', onClick: () => actions.openBotConversation(bot.id) }, t('打开对话')),
+            bot && h('button', { type: 'button', className: 'bt-start', onClick: () => actions.openBotConversation(bot.id) }, t('openChat')),
             fallback)),
         bound && renderFactorySlot('conversation.content', {
           variant: 'main', phase: 'active', hero: false, onWorkspaceSelected: openWorkspace,
@@ -3900,11 +4269,11 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
   }
 
   function DynamicIslandHeader(props) {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const live = props.useSession?.(s => s?.pendingInteraction ? 'waiting' : s?.running ? 'working' : null)
     const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = store.findBotBySessionId(sid)
-    if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || '请选择助手打开对话')
+    const bot = displayBot(store.findBotBySessionId(sid))
+    if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || t('select'))
     const status = deriveBotAvatarState(bot, snap)
     const avatarState = live === 'waiting' || status === 'waiting' ? 'waiting' : status === 'error' ? status : live || status
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
@@ -3914,7 +4283,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         h('button', {
           type: 'button',
           className: 'bt-island',
-          title: `${bot.name} · ${t('Bot 详情')}`,
+          title: `${bot.name} · ${t('details')}`,
           onClick: () => actions.openDetailsDrawer(bot.id),
         },
         h(BotAvatar, {
@@ -3926,8 +4295,8 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           size: 24,
         }),
         h('span', { className: 'bt-island-name' }, bot.name),
-        h('span', { className: 'bt-island-state' }, stateLabel(avatarState), h('span', { className: 'bt-epoch' }, ` · 第 ${bot.segmentEpoch} 段`)),
-        h('span', { className: 'bt-island-go' }, '详情 →')),
+        h('span', { className: 'bt-island-state' }, stateLabel(t, avatarState), h('span', { className: 'bt-epoch' }, ' · ', t('epoch', { epoch: bot.segmentEpoch }))),
+        h('span', { className: 'bt-island-go' }, t('go'))),
 
         pendingProposal ? h('button', {
           type: 'button',
@@ -3935,8 +4304,8 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           onClick: () => store.openDialog('approval', { botId: bot.id, item: pendingProposal }),
         },
         h('span', { className: 'bt-island-dot' }),
-        h('span', null, `待审批：${pendingProposal.frozenProposal.title}`),
-        h('span', { style: { color: 'var(--bt-accent)', fontWeight: 600 } }, '审阅')) : null,
+        h('span', null, t('proposal', { title: text(pendingProposal.frozenProposal.title) })),
+        h('span', { style: { color: 'var(--bt-accent)', fontWeight: 600 } }, t('review'))) : null,
 
         snap.lastNotice ? h('button', {
           type: 'button',
@@ -3950,19 +4319,19 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         h('button', {
           type: 'button',
           className: 'bt-round',
-          title: '展开右侧详情抽屉',
+          title: t('showDetails'),
           onClick: () => actions.openDetailsDrawer(bot.id),
         }, h(IconSidebar))))
   }
 
   function DetailsDrawerTitle() {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const bot = snap.bots.find((b) => b.id === snap.selectedBotId) || snap.bots[0]
-    return h('span', null, bot ? `${bot.name} 详情` : '助手详情')
+    return h('span', null, bot ? t('botDetails', { name: bot.name }) : t('details'))
   }
 
   function DetailsDrawer() {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const bot = snap.bots.find((b) => b.id === snap.selectedBotId) || snap.bots[0]
     if (!bot) return null
 
@@ -3974,7 +4343,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     const cowSnap = snap.cowSnapshotsByBot[bot.id]
     const query = (snap.memoryQuery || '').trim().toLowerCase()
     const filteredMemories = query
-      ? memories.filter((m) => (`${m.title} ${m.summary}`).toLowerCase().includes(query))
+      ? memories.filter((m) => (`${text(m.title)} ${text(m.summary)}`).toLowerCase().includes(query))
       : memories
 
     return h('div', { className: 'bt-panel', 'data-dk-bots-drawer': bot.id },
@@ -3990,23 +4359,23 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         h('div', { className: 'bt-drawer-name' }, bot.name),
         h('div', { className: 'bt-drawer-role' }, bot.role),
         h('div', { className: 'bt-drawer-stats' },
-          `第 ${bot.segmentEpoch} 会话段 · 上下文占用 ${Math.round(bot.contextRatio * 100)}% · 历史 ${bot.pastSessionIds.length} 段`),
+          t('context', { epoch: bot.segmentEpoch, percent: Math.round(bot.contextRatio * 100), count: bot.pastSessionIds.length })),
         h('div', { className: 'bt-drawer-actions' },
           h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
-            h('span', null, '新对话')),
+            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('newChat'), onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
+            h('span', null, t('newChat'))),
           h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => actions.handoffBot(bot.id) }, '段'),
-            h('span', null, '换段交接')),
+            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('handoff'), onClick: () => actions.handoffBot(bot.id) }, t('segmentIcon')),
+            h('span', null, t('handoff'))),
           h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => store.openDialog('memory', { botId: bot.id }) }, '记'),
-            h('span', null, '记忆全览')),
+            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('memories'), onClick: () => store.openDialog('memory', { botId: bot.id }) }, t('memoryIcon')),
+            h('span', null, t('memories'))),
           h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', onClick: () => store.openDialog('diagnostics') }, '检'),
-            h('span', null, '诊断')))),
+            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('diag'), onClick: () => store.openDialog('diagnostics') }, t('diagIcon')),
+            h('span', null, t('diag'))))),
 
       h('div', { className: 'bt-seg', role: 'tablist' },
-        [['board', '看板'], ['memory', '记忆'], ['wiki', '知识'], ['patrol', '巡检']].map(([key, label]) =>
+        [['board', t('board')], ['memory', t('memory')], ['wiki', t('wiki')], ['patrol', t('patrol')]].map(([key, label]) =>
           h('button', {
             key,
             type: 'button',
@@ -4018,13 +4387,13 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
 
       snap.activeDrawerTab === 'board' ? h(Frag, null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-          h('span', { className: 'bt-card-meta' }, `人机双向待办 (${tasks.filter((x) => !x.done).length})`),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.openDialog('new-task', { botId: bot.id }) }, '+ 新建任务')),
+          h('span', { className: 'bt-card-meta' }, t('tasks', { count: tasks.filter(x => !x.done).length })),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.openDialog('new-task', { botId: bot.id }) }, t('newTask'))),
         cowSnap ? h('div', { className: 'bt-card' },
           h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, '可回滚快照 (CoW)'),
-            h('button', { type: 'button', className: 'bt-btn bt-btn-danger', onClick: () => store.openDialog('rollback', { botId: bot.id, snapshot: cowSnap }) }, '回滚')),
-          h('div', { className: 'bt-card-body' }, `第 ${cowSnap.epoch} 段换段前状态 · 保存于 ${cowSnap.createdAt}`)) : null,
+            h('span', { className: 'bt-card-title' }, t('snapshot')),
+            h('button', { type: 'button', className: 'bt-btn bt-btn-danger', onClick: () => store.openDialog('rollback', { botId: bot.id, snapshot: cowSnap }) }, t('rollback'))),
+          h('div', { className: 'bt-card-body' }, t('saved', { epoch: cowSnap.epoch, time: cowSnap.createdAt }))) : null,
         tasks.map((task) => h('div', { key: task.id, className: 'bt-task-row' },
           h('input', {
             type: 'checkbox',
@@ -4033,14 +4402,14 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
             style: { marginTop: 3 },
           }),
           h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { style: { textDecoration: task.done ? 'line-through' : 'none', color: task.done ? 'var(--bt-ink-3)' : 'var(--bt-ink)' } }, task.title),
-            h('div', { className: 'bt-card-meta' }, `${task.owner === 'human' ? '由你负责' : bot.name} · ${task.tag}`))))) : null,
+            h('div', { style: { textDecoration: task.done ? 'line-through' : 'none', color: task.done ? 'var(--bt-ink-3)' : 'var(--bt-ink)' } }, text(task.title)),
+            h('div', { className: 'bt-card-meta' }, `${task.owner === 'human' ? t('human') : bot.name} · ${text(task.tag)}`))))) : null,
 
       snap.activeDrawerTab === 'memory' ? h(Frag, null,
         h('input', {
           type: 'search',
           className: 'bt-input',
-          placeholder: '输入关键词实时检索记忆…',
+          placeholder: t('query'),
           value: snap.memoryQuery,
           onChange: (e) => store.setMemoryQuery(e.target.value),
         }),
@@ -4051,38 +4420,38 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           onClick: () => store.openDialog('memory', { botId: bot.id, item: mem }),
         },
         h('div', { className: 'bt-card-head' },
-          h('span', { className: 'bt-card-title' }, mem.title),
-          h('span', { className: 'bt-chip' }, mem.kind === 'pinned' ? '置顶规则' : mem.kind === 'core' ? '核心记忆' : '归档')),
-        h('div', { className: 'bt-card-body' }, mem.summary)))) : null,
+          h('span', { className: 'bt-card-title' }, text(mem.title)),
+          h('span', { className: 'bt-chip' }, mem.kind === 'pinned' ? t('pinned') : mem.kind === 'core' ? t('core') : t('archive'))),
+        h('div', { className: 'bt-card-body' }, text(mem.summary))))) : null,
 
       snap.activeDrawerTab === 'wiki' ? h(Frag, null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-          h('span', { className: 'bt-card-meta' }, 'Auto-Dream 主题知识库'),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.triggerAutoDream(bot.id) }, '整理归档')),
+          h('span', { className: 'bt-card-meta' }, t('knowledge')),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.triggerAutoDream(bot.id) }, t('organize'))),
         wikis.map((w) => h('div', { key: w.id, className: 'bt-card' },
           h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, w.topic),
-            h('span', { className: 'bt-chip' }, `${w.entries} 篇`)),
-          h('div', { className: 'bt-card-body' }, w.summary)))) : null,
+            h('span', { className: 'bt-card-title' }, text(w.topic)),
+            h('span', { className: 'bt-chip' }, t('entries', { count: w.entries }))),
+          h('div', { className: 'bt-card-body' }, text(w.summary))))) : null,
 
       snap.activeDrawerTab === 'patrol' ? h(Frag, null,
         patrols.map((p) => h('div', { key: p.id, className: 'bt-card' },
           h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, p.title),
-            h('span', { className: 'bt-chip' }, p.severity === 'ok' ? '正常' : '只读建议')),
-          h('div', { className: 'bt-card-body' }, p.summary),
+            h('span', { className: 'bt-card-title' }, text(p.title)),
+            h('span', { className: 'bt-chip' }, p.severity === 'ok' ? t('ok') : t('suggest'))),
+          h('div', { className: 'bt-card-body' }, text(p.summary)),
           p.frozenProposal ? h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 } },
             h('span', { className: 'bt-card-meta' },
-              p.frozenProposal.status === 'pending' ? '待人类审批参数变更' : p.frozenProposal.status === 'approved' ? '已批准应用' : '已驳回'),
+              p.frozenProposal.status === 'pending' ? t('pendingApproval') : p.frozenProposal.status === 'approved' ? t('approved') : t('rejected')),
             p.frozenProposal.status === 'pending'
-              ? h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => store.openDialog('approval', { botId: bot.id, item: p }) }, '审阅冻存参数')
+              ? h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => store.openDialog('approval', { botId: bot.id, item: p }) }, t('reviewParams'))
               : null) : null)),
         h('div', { className: 'bt-card' },
           h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, '动效与运行诊断'),
-            h('button', { type: 'button', className: 'bt-btn', onClick: () => store.openDialog('diagnostics') }, '打开诊断')),
+            h('span', { className: 'bt-card-title' }, t('motion')),
+            h('button', { type: 'button', className: 'bt-btn', onClick: () => store.openDialog('diagnostics') }, t('openDiag'))),
           h('div', { className: 'bt-seg' },
-            [['off', '关闭'], ['subtle', '微动效'], ['expressive', '生动']].map(([tier, lbl]) =>
+            [['off', t('off')], ['subtle', t('subtle')], ['expressive', t('expressive')]].map(([tier, lbl]) =>
               h('button', {
                 key: tier,
                 type: 'button',
@@ -4097,14 +4466,14 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     for (const bot of snap.bots) {
       for (const tItem of snap.boardByBot[bot.id] || []) {
         if (!tItem.done && tItem.needsYou) {
-          items.push({ id: `b-${tItem.id}`, category: 'needs-you', bot, title: tItem.title, summary: `${bot.name} 正在等待你的确认`, action: () => actions.openDetailsDrawer(bot.id) })
+          items.push({ id: `b-${tItem.id}`, category: 'needs-you', bot, title: text(tItem.title), summary: t('awaiting', { name: bot.name }), action: () => actions.openDetailsDrawer(bot.id) })
         }
       }
       for (const pItem of snap.patrolByBot[bot.id] || []) {
         if (pItem.frozenProposal?.status === 'pending') {
-          items.push({ id: `p-${pItem.id}`, category: 'needs-you', urgent: true, bot, title: pItem.frozenProposal.title, summary: pItem.summary, action: () => store.openDialog('approval', { botId: bot.id, item: pItem }) })
+          items.push({ id: `p-${pItem.id}`, category: 'needs-you', urgent: true, bot, title: text(pItem.frozenProposal.title), summary: text(pItem.summary), action: () => store.openDialog('approval', { botId: bot.id, item: pItem }) })
         } else {
-          items.push({ id: `p-${pItem.id}`, category: 'system', bot, title: pItem.title, summary: pItem.summary, action: () => actions.openDetailsDrawer(bot.id) })
+          items.push({ id: `p-${pItem.id}`, category: 'system', bot, title: text(pItem.title), summary: text(pItem.summary), action: () => actions.openDetailsDrawer(bot.id) })
         }
       }
     }
@@ -4117,7 +4486,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
   }
 
   function InboxPanel() {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const items = inboxItems(snap)
     const shown = items.filter((it) => snap.inboxFilter === 'all' || it.category === snap.inboxFilter)
     const urgent = items.find((it) => it.urgent)
@@ -4126,12 +4495,12 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
       h('div', { className: 'bt-inbox-inner' },
         h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 } },
           h('div', null,
-            h('div', { className: 'bt-eyebrow' }, 'DSH Bots 收件箱'),
-            h('h2', { style: { margin: '4px 0 0', fontSize: 20, fontWeight: 600 } }, '需要你关注的动态')),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.closeInbox() }, '返回对话')),
+            h('div', { className: 'bt-eyebrow' }, t('inboxBrand')),
+            h('h2', { style: { margin: '4px 0 0', fontSize: 20, fontWeight: 600 } }, t('attention'))),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.closeInbox() }, t('return'))),
 
         h('div', { className: 'bt-seg', style: { maxWidth: 320 } },
-          [['all', '全部'], ['needs-you', '需要你'], ['system', '系统巡检']].map(([key, label]) =>
+          [['all', t('all')], ['needs-you', t('needsYou')], ['system', t('checks')]].map(([key, label]) =>
             h('button', {
               key,
               type: 'button',
@@ -4142,12 +4511,12 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
 
         urgent ? h('div', { className: 'bt-deepview' },
           h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, `待审阅冻存建议 · ${urgent.bot.name}`),
-            h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: urgent.action }, '立即审阅')),
+            h('span', { className: 'bt-card-title' }, t('urgent', { name: urgent.bot.name })),
+            h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: urgent.action }, t('reviewNow'))),
           h('div', { className: 'bt-card-body' }, `${urgent.title} — ${urgent.summary}`)) : null,
 
         shown.length === 0
-          ? h('div', { className: 'bt-card' }, h('div', { className: 'bt-card-body' }, '当前暂无需要你处理的事项。'))
+          ? h('div', { className: 'bt-card' }, h('div', { className: 'bt-card-body' }, t('empty')))
           : shown.map((it) => h('div', { key: it.id, className: 'bt-inbox-item' },
               h(BotAvatar, {
                 botId: it.bot.id,
@@ -4160,20 +4529,22 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
               h('div', { className: 'bt-inbox-item-main' },
                 h('div', { className: 'bt-card-title' }, it.title),
                 h('div', { className: 'bt-card-body' }, it.summary)),
-              h('button', { type: 'button', className: 'bt-btn', onClick: it.action }, '查看详情')))))
+              h('button', { type: 'button', className: 'bt-btn', onClick: it.action }, t('view'))))))
   }
 
   function DialogHost() {
-    const snap = useStoreSnapshot(React, store)
+    const snap = useSnapshot()
     const dlgRef = React.useRef(null)
     const [newName, setNewName] = React.useState('')
     const [newRole, setNewRole] = React.useState('')
     const [newAvatarId, setNewAvatarId] = React.useState('pebble')
     const [newInk, setNewInk] = React.useState('teal')
     const [taskTitle, setTaskTitle] = React.useState('')
+    const [invalid, setInvalid] = React.useState(false)
     const [searchQ, setSearchQ] = React.useState('')
 
     React.useEffect(() => {
+      setInvalid(false)
       const el = dlgRef.current
       if (!el || !snap.dialog) return undefined
       if (!el.open && typeof el.showModal === 'function') {
@@ -4196,16 +4567,18 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     let wide = false
 
     if (type === 'new-bot') {
-      title = '新建协作助手'
+      title = t('createBot')
       body = h('form', {
+        noValidate: true,
         onSubmit: (e) => {
           e.preventDefault()
-          store.createBot({ name: newName, role: newRole || '专项协作助手', avatarId: newAvatarId, ink: newInk })
+          if (!newName.trim()) return setInvalid(true)
+          store.createBot({ name: newName, role: newRole, avatarId: newAvatarId, ink: newInk })
           setNewName('')
           setNewRole('')
         },
       },
-      h('div', { className: 'bt-card-meta' }, '选择 3D SDF 角色造型'),
+      h('div', { className: 'bt-card-meta' }, t('choose')),
       h('div', { className: 'bt-picker-grid' },
         blueprints.map((bp) => h('button', {
           key: bp.id,
@@ -4218,79 +4591,83 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           },
         },
         h(BotAvatar, { botId: `preview-${bp.id}`, avatarId: bp.id, ink: newInk, state: 'listening', motion: snap.motionTier, size: 42 }),
-        h('span', null, bp.label)))),
+        h('span', null, bp.labelKey ? t(bp.labelKey) : bp.label)))),
       h('div', { className: 'bt-ink-row' },
         Object.values(INKS).map((k) => h('button', {
           key: k.id,
           type: 'button',
           className: 'bt-swatch',
-          title: k.label,
+          title: t(k.labelKey),
           'aria-pressed': newInk === k.id ? 'true' : 'false',
           style: { background: k.dark },
           onClick: () => setNewInk(k.id),
         }))),
       h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-        h('input', { className: 'bt-input', placeholder: '助手名称（如：Code Reviewer）', value: newName, onChange: (e) => setNewName(e.target.value), required: true }),
-        h('input', { className: 'bt-input', placeholder: '职责描述（可选）', value: newRole, onChange: (e) => setNewRole(e.target.value) }),
+        h('input', { className: 'bt-input', placeholder: t('botName'), value: newName, onChange: (e) => { setNewName(e.target.value); setInvalid(false) }, required: true, 'aria-invalid': invalid }),
+        invalid && h('span', { role: 'alert' }, t('required')),
+        h('input', { className: 'bt-input', placeholder: t('role'), value: newRole, onChange: (e) => setNewRole(e.target.value) }),
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, '取消'),
-          h('button', { type: 'submit', className: 'bt-btn bt-btn-primary' }, '创建'))))
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('cancel')),
+          h('button', { type: 'submit', className: 'bt-btn bt-btn-primary' }, t('create')))))
     } else if (type === 'new-task') {
-      title = '添加双向看板任务'
+      title = t('addTask')
       body = h('form', {
+        noValidate: true,
         onSubmit: (e) => {
           e.preventDefault()
+          if (!taskTitle.trim()) return setInvalid(true)
           store.addBoardTask(data.botId, { title: taskTitle, owner: 'human', needsYou: true })
           setTaskTitle('')
         },
       },
-      h('input', { className: 'bt-input', placeholder: '输入待办或确认事项…', value: taskTitle, onChange: (e) => setTaskTitle(e.target.value), required: true }),
+      h('input', { className: 'bt-input', placeholder: t('taskInput'), value: taskTitle, onChange: (e) => { setTaskTitle(e.target.value); setInvalid(false) }, required: true, 'aria-invalid': invalid }),
+      invalid && h('span', { role: 'alert' }, t('required')),
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 } },
-        h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, '取消'),
-        h('button', { type: 'submit', className: 'bt-btn bt-btn-primary' }, '添加')))
+        h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('cancel')),
+        h('button', { type: 'submit', className: 'bt-btn bt-btn-primary' }, t('add'))))
     } else if (type === 'approval') {
-      title = '冻存参数审批 (Frozen Approval)'
+      title = t('approval')
       const prop = data.item.frozenProposal
       body = h(Frag, null,
         h('div', { className: 'bt-card', style: { marginBottom: 12 } },
-          h('div', { className: 'bt-card-title' }, prop.title),
+          h('div', { className: 'bt-card-title' }, text(prop.title)),
           h('pre', { style: { margin: 0, fontSize: 12, fontFamily: 'var(--bt-mono)', color: 'var(--bt-ink-2)', whiteSpace: 'pre-wrap' } },
             JSON.stringify(prop.params, null, 2))),
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.resolveFrozenApproval(data.botId, prop.id, 'rejected') }, '驳回建议'),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => store.resolveFrozenApproval(data.botId, prop.id, 'approved') }, '批准并解冻写入')))
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.resolveFrozenApproval(data.botId, prop.id, 'rejected') }, t('reject')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => store.resolveFrozenApproval(data.botId, prop.id, 'approved') }, t('approve'))))
     } else if (type === 'memory') {
       wide = true
-      title = 'Bot 记忆全览与归档'
+      title = t('memoryTitle')
       const list = snap.memoryByBot[data.botId] || []
       body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
         list.map((m) => h('div', { key: m.id, className: 'bt-card' },
           h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, m.title),
-            h('span', { className: 'bt-chip' }, m.updatedAt)),
-          h('div', { className: 'bt-card-body' }, m.summary))))
+            h('span', { className: 'bt-card-title' }, text(m.title)),
+            h('span', { className: 'bt-chip' }, text(m.updatedAt))),
+          h('div', { className: 'bt-card-body' }, text(m.summary)))))
     } else if (type === 'rollback') {
-      title = 'CoW 快照状态回滚'
+      title = t('restore')
       body = h(Frag, null,
         h('div', { className: 'bt-card-body', style: { marginBottom: 12 } },
-          `确定将看板任务状态回滚到第 ${data.snapshot.epoch} 段快照（保存于 ${data.snapshot.createdAt}）吗？`),
+          t('restoreQuestion', { epoch: data.snapshot.epoch, time: data.snapshot.createdAt })),
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, '保留当前'),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-danger', onClick: () => store.rollbackCowSnapshot(data.botId) }, '确认回滚')))
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('keep')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-danger', onClick: () => store.rollbackCowSnapshot(data.botId) }, t('confirm'))))
     } else if (type === 'search') {
       wide = true
-      title = '检索 Bot 记忆与任务'
+      title = t('searchTitle')
       const q = searchQ.trim().toLowerCase()
       const hits = []
       for (const b of snap.bots) {
         for (const m of snap.memoryByBot[b.id] || []) {
-          if (!q || (`${b.name} ${m.title} ${m.summary}`).toLowerCase().includes(q)) {
-            hits.push({ id: m.id, bot: b, label: m.title, desc: m.summary })
+          if (!q || (`${b.name} ${text(m.title)} ${text(m.summary)}`).toLowerCase().includes(q)) {
+            hits.push({ id: m.id, bot: b, label: text(m.title), desc: text(m.summary) })
           }
         }
       }
       body = h(Frag, null,
-        h('input', { className: 'bt-input', placeholder: '输入汉字或英文关键词检索…', value: searchQ, onChange: (e) => setSearchQ(e.target.value), style: { marginBottom: 10 } }),
+        h('input', { className: 'bt-input', placeholder: t('keywords'), value: searchQ, onChange: (e) => setSearchQ(e.target.value), style: { marginBottom: 10 } }),
         h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' } },
           hits.slice(0, 12).map((hit) => h('button', {
             key: hit.id,
@@ -4304,13 +4681,14 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           h('div', { className: 'bt-card-body' }, hit.desc)))))
     } else if (type === 'diagnostics') {
       wide = true
-      title = '技术探针与系统诊断'
+      title = t('diagnostics')
       const report = snap.probeReport
       body = h(Frag, null,
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 10 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, '刷新状态'),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => actions.createAndOpenSession(snap.selectedBotId) }, '测试开启会话'),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.handoffBot(snap.selectedBotId) }, '测试换段与召回')),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, t('refresh')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => actions.createAndOpenSession(snap.selectedBotId) }, t('testOpen')),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.handoffBot(snap.selectedBotId) }, t('testHandoff'))),
+        snap.error && h('div', { role: 'alert' }, text(snap.error)),
         h('pre', { style: { margin: 0, padding: 10, borderRadius: 10, background: 'var(--bt-bubble)', fontSize: 11.5, fontFamily: 'var(--bt-mono)', overflowX: 'auto' } },
           JSON.stringify({
             surfaceMode: snap.surfaceMode,
@@ -4329,7 +4707,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     },
     h('div', { className: 'bt-dialog-head' },
       h('span', { className: 'bt-dialog-title' }, title),
-      h('button', { type: 'button', className: 'bt-round', onClick: () => store.closeDialog() }, h(IconClose))),
+      h('button', { type: 'button', className: 'bt-round', title: t('close'), onClick: () => store.closeDialog() }, h(IconClose))),
     body)
   }
 
@@ -4357,11 +4735,12 @@ const { createBotAvatarComponent, getActiveClockCount } = __req("avatar/live.js"
 const { computeRenderPlan } = __req("avatar/render.js");
 const { createAvatarEngine } = __req("avatar/engine.js");
 const { getAvatarBlueprint, listAvatarBlueprints, registerAvatarBlueprint } = __req("avatar/blueprints.js");
+const { dictionaries } = __req("locale.js");
 const { createComponents } = __req("components.js");
 const PLUGIN_ID = 'dk-dsh-bots'
-const inject = ['slots']
+const inject = ['slots', 'locale']
 
-const NS = 'plugin-dk-dsh-bots'
+const NS = 'dk-dsh-bots.ui'
 const ENTRY_IDS = {
   footer: 'dk-dsh-bots:footer-trigger',
   sessionPill: 'dk-dsh-bots:session-header-pill',
@@ -4385,9 +4764,27 @@ function freePriority(ctx, slotName, start = -10) {
 
 function apply(ctx) {
   const React = require('react')
-  const store = createBotsStore()
+  const locale = ctx.get('locale')
+  const unregister = locale?.register(NS, dictionaries)
+  const t = locale?.bind(NS) ?? (key => dictionaries.en[key] ?? key)
+  const store = createBotsStore(t)
   const BotAvatar = createBotAvatarComponent(React)
-  const t = (key) => ctx.get('locale')?.bind(NS)(key) ?? key
+  // Only localize the stock roster. Names and roles supplied by users stay literal.
+  const displayBot = bot => {
+    if (!bot) return bot
+    const field = key => {
+      const value = bot[key]
+      if (typeof value !== 'string') return t(value.key)
+      const id = `${bot.id}.${key}`
+      if (value === dictionaries.en[id] || value === dictionaries.zh[id]) return t(id)
+      if (key === 'role' && value === dictionaries.zh.specialist) return t('specialist')
+      return value
+    }
+    return { ...bot, name: field('name'), role: field('role') }
+  }
+  const uiError = uiKey => Object.assign(new Error(uiKey), { uiKey })
+
+  const unsubscribe = locale?.subscribe(() => store.refreshLabels())
 
   const getCurrentSessionId = () => {
     const list = ctx.get('sessions')?.list.getSnapshot()
@@ -4404,21 +4801,21 @@ function apply(ctx) {
       const sessions = ctx.get('sessions')
       const workspace = ctx.get('uiWorkspace')
       const bot = store.getSnapshot().bots.find(b => b.id === botId)
-      if (!bot || !sessions || !workspace) throw new Error('会话服务不可用')
+      if (!bot || !sessions || !workspace) throw uiError('noService')
       const previous = getCurrentSessionId()
       let id = mode === 'new' ? null : bot.currentSessionId
       if (mode === 'handoff') {
-        if (!id) throw new Error('请先打开助手会话')
+        if (!id) throw uiError('openFirst')
         const result = await store.handoffBot(botId)
         if (ticket !== navigation) return
-        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw new Error('换段失败')
+        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw uiError('handoffFailed')
         id = result.toSessionId
         await sessions.refresh()
       }
       if (!id) {
         const current = ctx.get('workspaces')?.list.getSnapshot().items.find(w => w.sessionIds.includes(previous))
         const cwd = sessions.list.getSnapshot().byId[previous]?.cwd
-        if (!current && !cwd) throw new Error('请先打开工作区')
+        if (!current && !cwd) throw uiError('workspace')
         // Never reuse a different Bot’s blank, even when both use the same preset.
         if (!pending.has(botId)) {
           const scope = current ? { workspaceId: current.workspaceId } : { cwd }
@@ -4427,14 +4824,14 @@ function apply(ctx) {
         }
         id = await pending.get(botId)
         if (typeof id !== 'string' || !id || id === previous || store.findBotBySessionId(id)) {
-          throw new Error('未创建独立会话')
+          throw uiError('noSession')
         }
       }
       if (ticket !== navigation) return
       await sessions.using(id, { source: 'controllerOperation', facets: { conversation: true } }, () => {
         if (ticket !== navigation || getCurrentSessionId() !== previous) return
         workspace.openSession(id)
-        if (getCurrentSessionId() !== id) throw new Error('主窗口未切换')
+        if (getCurrentSessionId() !== id) throw uiError('noSwitch')
         store.sessionOpened(botId, id)
       })
     } catch (error) {
@@ -4509,7 +4906,7 @@ function apply(ctx) {
     syncSurfaceMode: null,
   }
 
-  const components = createComponents({ React, t, store, BotAvatar, actions })
+  const components = createComponents({ React, t, store, BotAvatar, actions, displayBot })
 
   // Install persistent shell stylesheet cleanly removed on dispose
   const disposeShellCss = typeof document !== 'undefined'
@@ -4561,8 +4958,8 @@ function apply(ctx) {
     }, components.BotConversation), botSurfaceDisposers)
     tryInject('conversation.input.placeholder', () => ctx.slots.register({
       name: 'conversation.input.placeholder',
-      select: ({ sessionId }) => store.findBotBySessionId(sessionId)?.name ?? null,
-    }, ({ matched }) => `${t('发送消息给')} ${matched}`), botSurfaceDisposers)
+      select: ({ sessionId }) => store.findBotBySessionId(sessionId) ?? null,
+    }, ({ matched }) => t('message', { name: displayBot(matched).name })), botSurfaceDisposers)
   }
 
   actions.syncSurfaceMode = (mode) => {
@@ -4597,7 +4994,7 @@ function apply(ctx) {
   tryInject('main', () => ctx.slots.register({
     name: 'main',
     key: ENTRY_IDS.inbox,
-    label: () => t('Bots Inbox'),
+    label: () => t('inboxTitle'),
   }, components.InboxPanel))
 
   tryInject('shell.overlay', () => ctx.slots.register({
@@ -4614,7 +5011,7 @@ function apply(ctx) {
         kind: RIGHT_TAB_KIND,
         multiple: false,
         keepMounted: false,
-        title: () => t('Bot 详情'),
+        title: () => t('details'),
       })
       const dBody = injectedCtx.slots.inject('sidebar.right.pane.tab', () => injectedCtx.slots.register({
         name: 'sidebar.right.pane.tab',
@@ -4650,6 +5047,8 @@ function apply(ctx) {
       try { fn?.() } catch { /* ignore */ }
     }
     disposeShellCss()
+    unsubscribe?.()
+    unregister?.()
   })
 
   return undefined
