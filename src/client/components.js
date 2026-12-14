@@ -1,6 +1,8 @@
 // DS-Bot visual components built directly on React and DSH host tokens.
 import { INKS, listAvatarBlueprints } from './avatar/blueprints.js'
 import { deriveBotAvatarState, PANEL_INBOX_KEY } from './state.js'
+import { renderBotMenu } from './menu.js'
+
 function useStoreSnapshot(React, store) {
   if (typeof React.useSyncExternalStore === 'function') {
     return React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
@@ -41,7 +43,16 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
   }
   function useSnapshot() {
     const snap = useStoreSnapshot(React, store)
-    return { ...snap, bots: snap.bots.map(displayBot), lastNotice: text(snap.lastNotice) }
+    const bots = snap.bots.map(displayBot)
+    for (const bot of bots) {
+      bot.waits = (snap.boardByBot[bot.id] || []).flatMap(task => {
+        if (!task.waitFor || task.done) return []
+        const target = bots.find(b => b.id === task.waitFor.botId)
+        if (!target || !snap.boardByBot[target.id]?.some(item => item.id === task.waitFor.taskId && !item.done)) return []
+        return [{ id: task.id, name: target.name }]
+      })
+    }
+    return { ...snap, bots, lastNotice: text(snap.lastNotice) }
   }
 
   // Clean inline outline SVG icons
@@ -91,7 +102,6 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     function menu(event, bot) {
       event.preventDefault()
       event.stopPropagation()
-      if (bot.isMain) return
       const rect = event.currentTarget.getBoundingClientRect()
       store.openDialog('bot-menu', { botId: bot.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom })
     }
@@ -99,7 +109,27 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     const activeId = snap.selectedBotId
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
-    const otherBots = snap.bots.slice(1)
+    const groups = new Map()
+    for (const bot of snap.bots.slice(1).filter(b => !b.hidden)) {
+      const key = bot.pinned ? null : bot.section
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(bot)
+    }
+    const groupKeys = [...groups.keys()].sort((a,b) => Number(b === null) - Number(a === null) || Number(b === '') - Number(a === ''))
+    const otherBots = groupKeys.flatMap(key => groups.get(key))
+    const hasSections = groupKeys.some(Boolean)
+    function indicators(bot) {
+      return h(Frag, null,
+        bot.isMain && bot !== mainBot && h('span', { title: t('menuMainLabel'), className: 'bt-main-star' }, '★'),
+        bot.muted && h('svg', { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, 'aria-label': t('menuMuted') },
+          h('path', { d: 'M2 2l12 12M4 5q-1 2-1 6h8M6 3q6-3 7 6M6 13q2 2 4 0' })),
+        bot.unread && h('span', { className: 'bt-unread-dot', role: 'img', 'aria-label': t('menuUnreadStatus') }))
+    }
+    function more(bot) {
+      const label = t('botOptions', { name: bot.name })
+      return h('button', { type: 'button', className: 'bt-round bt-more', title: label,
+        'aria-label': label, 'aria-haspopup': 'dialog', onClick: e => menu(e, bot) }, '⋯')
+    }
     const totalNeedsYou = pendingCount(snap)
 
     if (!wide) {
@@ -111,11 +141,11 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
           onClick: () => actions.toggleSidebar(),
         }, h(IconSidebar)),
         h('div', { className: 'bt-list', style: { alignItems: 'center', marginTop: 8 } },
-          snap.bots.map((bot, idx) => h('button', {
+          [mainBot, ...otherBots].filter(Boolean).map((bot, idx) => h('button', {
             key: bot.id,
             type: 'button',
             className: 'bt-round',
-            style: { width: 40, height: 40 },
+            style: { width: 40, height: 40, position: 'relative' },
             'aria-current': activeId === bot.id ? 'page' : undefined,
             title: bot.name,
             onContextMenu: e => menu(e, bot),
@@ -128,7 +158,7 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
             motion: snap.motionTier,
             size: idx === 0 ? 28 : 24,
             interactive: false,
-          })))),
+          }), bot.unread && h('span', { className: 'bt-unread-dot' })))),
         h('div', { className: 'bt-side-foot' },
           h('button', { type: 'button', className: 'bt-round', title: t('inbox'), onClick: () => actions.openInbox() }, h(IconInbox)),
           h('button', { type: 'button', className: 'bt-round', title: t('back'), onClick: () => actions.exitBotMode() }, h(IconBack))))
@@ -164,11 +194,10 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         }, h(IconSidebar))),
 
       h('div', { className: 'bt-list' },
-        mainBot ? h('div', { className: 'bt-tile-wrap' },
+        mainBot ? h('div', { className: 'bt-tile-wrap bt-row-wrap', onContextMenu: e => menu(e, mainBot) },
           h('button', {
             type: 'button',
             className: 'bt-tile',
-            onContextMenu: e => e.preventDefault(),
             'aria-current': activeId === mainBot.id ? 'page' : undefined,
             onClick: () => actions.openBotConversation(mainBot.id),
           },
@@ -180,10 +209,13 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
             motion: snap.motionTier,
             size: 60,
           }),
-          h('span', { className: 'bt-tile-name' }, mainBot.name),
-          h('span', { className: 'bt-chip' }, mainBot.needsYouCount > 0 ? t('pending', { count: mainBot.needsYouCount }) : mainBot.role))) : null,
+          h('span', { className: 'bt-tile-name' }, mainBot.name, indicators(mainBot)),
+          h('span', { className: 'bt-chip' }, !mainBot.muted && mainBot.needsYouCount > 0 ? t('pending', { count: mainBot.needsYouCount }) : mainBot.role)), more(mainBot)) : null,
 
-        otherBots.map((bot) => h('div', {
+        groupKeys.map(key => h(Frag, { key: JSON.stringify(key) },
+          (key || key === null || hasSections) && h('div', { className: 'bt-section-name' },
+            key === null ? t('menuPinnedLabel') : key || t('menuOthers')),
+          groups.get(key).map((bot) => h('div', {
           key: bot.id, className: 'bt-row-wrap', onContextMenu: e => menu(e, bot),
         }, h('button', {
           type: 'button',
@@ -201,13 +233,13 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         }),
         h('div', { className: 'bt-row-body' },
           h('div', { className: 'bt-row-top' },
-            h('span', { className: 'bt-row-title' }, bot.name)),
+            h('span', { className: 'bt-row-title' }, bot.name), indicators(bot)),
           h('div', { className: 'bt-row-sub' }, bot.role)),
-        bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null),
-        h('button', { type: 'button', className: 'bt-round bt-more', title: t('botOptions', { name: bot.name }),
-          'aria-label': t('botOptions', { name: bot.name }), 'aria-haspopup': 'dialog', onClick: e => menu(e, bot) }, '⋯')))),
+        !bot.muted && bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null), more(bot)))))),
 
       h('div', { className: 'bt-side-foot' },
+        snap.bots.some(b => b.hidden) && h('button', { type: 'button', className: 'bt-side-nav',
+          onClick: () => store.openDialog('bot-hidden') }, t('menuHidden'), ' · ', snap.bots.filter(b => b.hidden).length),
         h('button', {
           type: 'button',
           className: 'bt-side-nav',
@@ -228,6 +260,11 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
 
   function BotWindow() {
     const snap = useSnapshot()
+    React.useEffect(() => {
+      if (!snap.menuNotice) return
+      const timer = setTimeout(() => store.dismissMenuNotice(), 2200)
+      return () => clearTimeout(timer)
+    }, [snap.menuNotice])
     const ref = React.useRef(null)
     React.useLayoutEffect(() => {
       const el = ref.current
@@ -237,13 +274,14 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     }, [snap.surfaceMode])
     if (snap.surfaceMode !== 'bot') return null
     return h('dialog', { className: 'bt-window', ref, 'aria-label': t('bots'),
-      onCancel: e => { e.preventDefault(); actions.exitBotMode() },
+      onCancel: e => { if (e.target === e.currentTarget) { e.preventDefault(); actions.exitBotMode() } },
       onKeyDown: e => e.stopPropagation() },
       h(BotsSidebar, { collapsed: snap.collapsed }),
       snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
       snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
         h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
         h(DetailsDrawer)),
+      snap.menuNotice && h('div', { role: 'status', className: 'bt-menu-notice' }, snap.menuNotice),
       h(DialogHost))
   }
 
@@ -416,7 +454,8 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
           }),
           h('div', { style: { flex: 1, minWidth: 0 } },
             h('div', { style: { textDecoration: task.done ? 'line-through' : 'none', color: task.done ? 'var(--bt-ink-3)' : 'var(--bt-ink)' } }, text(task.title)),
-            h('div', { className: 'bt-card-meta' }, `${task.owner === 'human' ? t('human') : bot.name} · ${text(task.tag)}`))))) : null,
+            h('div', { className: 'bt-card-meta' }, `${task.owner === 'human' ? t('human') : bot.name} · ${text(task.tag)}`,
+              bot.waits.filter(w => w.id === task.id).map(w => h('span', { key: w.id }, ' · ', t('menuWaiting', { name: w.name })))))))) : null,
 
       snap.activeDrawerTab === 'memory' ? h(Frag, null,
         h('input', {
@@ -495,7 +534,7 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
   }
 
   function pendingCount(snap) {
-    return inboxItems(snap).filter((item) => item.category === 'needs-you').length
+    return inboxItems(snap).filter((item) => item.category === 'needs-you' && !item.bot.muted).length
   }
 
   function InboxPanel() {
@@ -561,7 +600,12 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
       const el = dlgRef.current
       if (!el || !snap.dialog) return undefined
       if (!el.open && typeof el.showModal === 'function') {
-        try { el.showModal() } catch { /* ignore if already open */ }
+        try {
+          el.showModal()
+          if (snap.dialog.type === 'bot-menu') {
+            el.style.setProperty('--menu-height', `min(${el.offsetHeight}px, 100dvh - 16px)`)
+          }
+        } catch { /* ignore if already open */ }
       }
       const onClose = () => store.closeDialog()
       el.addEventListener('close', onClose)
@@ -579,14 +623,8 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     let title = ''
     let wide = false
 
-    if (type === 'bot-menu') {
-      return h('dialog', { key: type, ref: dlgRef, className: 'bt-dialog bt-bot-menu', 'aria-label': t('bots'),
-        style: { left: `clamp(6px, ${data.x}px, 100vw - 166px)`, top: `clamp(6px, ${data.y}px, 100dvh - 62px)` },
-        onClick: e => { if (e.target === e.currentTarget) store.closeDialog() },
-        onContextMenu: e => { e.preventDefault(); store.closeDialog() },
-      }, h('button', { type: 'button', onClick: () => store.openDialog('delete-bot', data) },
-        h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, 'aria-hidden': true },
-          h('path', { d: 'M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6v6m2-6v6' })), t('deleteBot')))
+    if (type.startsWith('bot-')) {
+      return renderBotMenu({ React, t, store, snap, actions, dlgRef, type, data, BotAvatar, listAvatarBlueprints, INKS })
     } else if (type === 'delete-bot') {
       const bot = snap.bots.find(b => b.id === data.botId)
       title = t('deleteBot')
@@ -647,11 +685,14 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         onSubmit: (e) => {
           e.preventDefault()
           if (!taskTitle.trim()) return setInvalid(true)
-          store.addBoardTask(data.botId, { title: taskTitle, owner: 'human', needsYou: true })
+          store.addBoardTask(data.botId, { title: taskTitle, owner: 'human', needsYou: true, waitFor: e.currentTarget.elements.waitFor.value })
           setTaskTitle('')
         },
       },
       h('input', { className: 'bt-input', placeholder: t('taskInput'), value: taskTitle, onChange: (e) => { setTaskTitle(e.target.value); setInvalid(false) }, required: true, 'aria-invalid': invalid }),
+      h('label', { className: 'bt-card-meta' }, t('menuWaitingFor'),
+        h('select', { name: 'waitFor', className: 'bt-input' }, h('option', { value: '' }, t('menuNoWait')),
+          snap.bots.filter(b => b.id !== data.botId && !b.hidden).map(b => h('option', { key: b.id, value: b.id }, b.name)))),
       invalid && h('span', { role: 'alert' }, t('required')),
       h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 } },
         h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('cancel')),
