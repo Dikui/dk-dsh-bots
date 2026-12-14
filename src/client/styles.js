@@ -134,6 +134,8 @@ body[data-ds-dark-theme] {
 .bt-footer-pill:active { transform: scale(.97); }
 .bt-footer-pill.is-rail { min-width: 32px; height: 32px; padding: 0; gap: 1px; }
 .bt-footer-pill .dkb-avatar {
+  /* Redrawn SVG paths must not own a press across animation frames. */
+  pointer-events: none;
   --bt-avatar-body: var(--bt-ink);
   --bt-avatar-eye: var(--bt-main);
 }
