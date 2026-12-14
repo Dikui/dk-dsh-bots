@@ -20,6 +20,7 @@ const AVATAR_MODULES = [
 const CLIENT_MODULES = [
   ...AVATAR_MODULES,
   'styles.js',
+  'locale.js',
   'state.js',
   'components.js',
   'index.js',
@@ -93,6 +94,14 @@ function transformModule(relPath, source) {
 
 function buildModuleRegistry(relFiles) {
   const blocks = relFiles.map((rel) => {
+    if (rel === 'locale.js') {
+      const dictionaries = {}
+      for (const language of ['zh', 'en']) {
+        const { meta, ...messages } = JSON.parse(fs.readFileSync(path.join(root, 'locale', `${language}.json`), 'utf8'))
+        dictionaries[language] = messages
+      }
+      return transformModule(rel, `export const dictionaries = ${JSON.stringify(dictionaries, null, 2)}`)
+    }
     const abs = path.join(clientDir, rel)
     const src = fs.readFileSync(abs, 'utf8')
     return transformModule(rel, src)

@@ -5,12 +5,13 @@ import { createBotAvatarComponent, getActiveClockCount } from './avatar/live.js'
 import { computeRenderPlan } from './avatar/render.js'
 import { createAvatarEngine } from './avatar/engine.js'
 import { getAvatarBlueprint, listAvatarBlueprints, registerAvatarBlueprint } from './avatar/blueprints.js'
+import { dictionaries } from './locale.js'
 import { createComponents } from './components.js'
 
 export const PLUGIN_ID = 'dk-dsh-bots'
-export const inject = ['slots']
+export const inject = ['slots', 'locale']
 
-const NS = 'plugin-dk-dsh-bots'
+const NS = 'dk-dsh-bots.ui'
 const ENTRY_IDS = {
   footer: 'dk-dsh-bots:footer-trigger',
   sessionPill: 'dk-dsh-bots:session-header-pill',
@@ -34,9 +35,27 @@ export function freePriority(ctx, slotName, start = -10) {
 
 export function apply(ctx) {
   const React = require('react')
-  const store = createBotsStore()
+  const locale = ctx.get('locale')
+  const unregister = locale?.register(NS, dictionaries)
+  const t = locale?.bind(NS) ?? (key => dictionaries.en[key] ?? key)
+  const store = createBotsStore(t)
   const BotAvatar = createBotAvatarComponent(React)
-  const t = (key) => ctx.get('locale')?.bind(NS)(key) ?? key
+  // Only localize the stock roster. Names and roles supplied by users stay literal.
+  const displayBot = bot => {
+    if (!bot) return bot
+    const field = key => {
+      const value = bot[key]
+      if (typeof value !== 'string') return t(value.key)
+      const id = `${bot.id}.${key}`
+      if (value === dictionaries.en[id] || value === dictionaries.zh[id]) return t(id)
+      if (key === 'role' && value === dictionaries.zh.specialist) return t('specialist')
+      return value
+    }
+    return { ...bot, name: field('name'), role: field('role') }
+  }
+  const uiError = uiKey => Object.assign(new Error(uiKey), { uiKey })
+
+  const unsubscribe = locale?.subscribe(() => store.refreshLabels())
 
   const getCurrentSessionId = () => {
     const list = ctx.get('sessions')?.list.getSnapshot()
@@ -53,21 +72,21 @@ export function apply(ctx) {
       const sessions = ctx.get('sessions')
       const workspace = ctx.get('uiWorkspace')
       const bot = store.getSnapshot().bots.find(b => b.id === botId)
-      if (!bot || !sessions || !workspace) throw new Error('会话服务不可用')
+      if (!bot || !sessions || !workspace) throw uiError('noService')
       const previous = getCurrentSessionId()
       let id = mode === 'new' ? null : bot.currentSessionId
       if (mode === 'handoff') {
-        if (!id) throw new Error('请先打开助手会话')
+        if (!id) throw uiError('openFirst')
         const result = await store.handoffBot(botId)
         if (ticket !== navigation) return
-        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw new Error('换段失败')
+        if (!result?.toSessionId || result.fromSessionId !== id || result.botId !== botId) throw uiError('handoffFailed')
         id = result.toSessionId
         await sessions.refresh()
       }
       if (!id) {
         const current = ctx.get('workspaces')?.list.getSnapshot().items.find(w => w.sessionIds.includes(previous))
         const cwd = sessions.list.getSnapshot().byId[previous]?.cwd
-        if (!current && !cwd) throw new Error('请先打开工作区')
+        if (!current && !cwd) throw uiError('workspace')
         // Never reuse a different Bot’s blank, even when both use the same preset.
         if (!pending.has(botId)) {
           const scope = current ? { workspaceId: current.workspaceId } : { cwd }
@@ -76,14 +95,14 @@ export function apply(ctx) {
         }
         id = await pending.get(botId)
         if (typeof id !== 'string' || !id || id === previous || store.findBotBySessionId(id)) {
-          throw new Error('未创建独立会话')
+          throw uiError('noSession')
         }
       }
       if (ticket !== navigation) return
       await sessions.using(id, { source: 'controllerOperation', facets: { conversation: true } }, () => {
         if (ticket !== navigation || getCurrentSessionId() !== previous) return
         workspace.openSession(id)
-        if (getCurrentSessionId() !== id) throw new Error('主窗口未切换')
+        if (getCurrentSessionId() !== id) throw uiError('noSwitch')
         store.sessionOpened(botId, id)
       })
     } catch (error) {
@@ -158,7 +177,7 @@ export function apply(ctx) {
     syncSurfaceMode: null,
   }
 
-  const components = createComponents({ React, t, store, BotAvatar, actions })
+  const components = createComponents({ React, t, store, BotAvatar, actions, displayBot })
 
   // Install persistent shell stylesheet cleanly removed on dispose
   const disposeShellCss = typeof document !== 'undefined'
@@ -210,8 +229,8 @@ export function apply(ctx) {
     }, components.BotConversation), botSurfaceDisposers)
     tryInject('conversation.input.placeholder', () => ctx.slots.register({
       name: 'conversation.input.placeholder',
-      select: ({ sessionId }) => store.findBotBySessionId(sessionId)?.name ?? null,
-    }, ({ matched }) => `${t('发送消息给')} ${matched}`), botSurfaceDisposers)
+      select: ({ sessionId }) => store.findBotBySessionId(sessionId) ?? null,
+    }, ({ matched }) => t('message', { name: displayBot(matched).name })), botSurfaceDisposers)
   }
 
   actions.syncSurfaceMode = (mode) => {
@@ -246,7 +265,7 @@ export function apply(ctx) {
   tryInject('main', () => ctx.slots.register({
     name: 'main',
     key: ENTRY_IDS.inbox,
-    label: () => t('Bots Inbox'),
+    label: () => t('inboxTitle'),
   }, components.InboxPanel))
 
   tryInject('shell.overlay', () => ctx.slots.register({
@@ -263,7 +282,7 @@ export function apply(ctx) {
         kind: RIGHT_TAB_KIND,
         multiple: false,
         keepMounted: false,
-        title: () => t('Bot 详情'),
+        title: () => t('details'),
       })
       const dBody = injectedCtx.slots.inject('sidebar.right.pane.tab', () => injectedCtx.slots.register({
         name: 'sidebar.right.pane.tab',
@@ -299,6 +318,8 @@ export function apply(ctx) {
       try { fn?.() } catch { /* ignore */ }
     }
     disposeShellCss()
+    unsubscribe?.()
+    unregister?.()
   })
 
   return undefined

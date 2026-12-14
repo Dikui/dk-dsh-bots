@@ -189,7 +189,14 @@ function makeMockCtx({ sessionId = 'std-session-1' } = {}) {
     },
     get(svc) {
       if (svc === 'locale') return {
-        bind: (ns) => (key) => ns === 'plugin-dk-dsh-bots' && key === 'Bots' ? '助手' : key,
+        register(ns, dictionaries) {
+          this[ns] = dictionaries.zh
+          return () => { delete this[ns] }
+        },
+        subscribe: () => () => {},
+        bind(ns) {
+          return (key, params = {}) => this[ns][key].replace(/\{(\w+)\}/g, (_, name) => params[name])
+        },
       }
       if (svc === 'layout') return {
         selectPanel(id) {
@@ -261,7 +268,7 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   const footerBtns = collectNodes(footerTree, (n) => n.props?.['data-dk-bots-entry'] === 'footer')
   assert.equal(footerBtns.length, 1)
   for (const button of [footerBtns[0], React.renderNode(footerEntry.component, { wide: false }, 'footer-rail')]) {
-    assert.equal(button.props['aria-label'], '助手 · 待处理: 3')
+    assert.equal(button.props['aria-label'], '助手 · 待处理：3')
     assert.equal(collectNodes(button, (n) => n.props?.children?.includes('助手')).length, 0)
     const badge = collectNodes(button, (n) => n.props?.className === 'bt-footer-badge')[0]
     assert.equal(badge.props.children[0], '3', 'two unfinished requests and one pending approval')
@@ -359,7 +366,9 @@ test('Bots dock native content only on bound sessions and release the shell on e
     assert.equal(hasWelcome(render('std-session-1')), 1)
     assert.equal(calls.length, 0)
     assert.equal(hint.options.select({ sessionId: 'std-session-1' }), null)
-    assert.equal(hint.options.select({ sessionId }), 'Main Bot')
+    const matched = hint.options.select({ sessionId })
+    assert.equal(matched.id, 'main-bot')
+    assert.equal(hint.component({ matched }), '发送消息给 主助手')
     assert.equal(hasWelcome(render(sessionId)), 1)
     assert.equal(hasWelcome(render(sessionId, { running: true })), 0)
     assert.equal(hasWelcome(render(sessionId, { pendingInteraction: {} })), 0)
@@ -393,7 +402,8 @@ test('Bot navigation confirms the main view, isolates blanks and ignores late co
     await rows()[2].props.onClick()
     assert.equal(active(), 'std-session-1')
     assert.equal(island().props['data-dk-bots-island'], undefined)
-    assert.match(island().props.children[0], /creation failed/)
+    assert.match(island().props.children[0], /^无法打开助手会话：/)
+    assert.doesNotMatch(island().props.children[0], /creation failed/)
     sessions.create = create
     const get = ctx.get.bind(ctx)
     ctx.get = key => key === 'uiWorkspace' ? { ...get(key), openSession() {} } : get(key)

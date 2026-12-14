@@ -47,7 +47,7 @@ function normalizeBotRecord(bot, index) {
   return {
     id: bot.id,
     name: bot.name || bot.id,
-    role: bot.role || '桌面协作助手',
+    role: bot.role || message('desktop'),
     isMain: Boolean(bot.isMain ?? isMain),
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
@@ -57,6 +57,11 @@ function normalizeBotRecord(bot, index) {
     segmentEpoch: Number(bot.segmentEpoch ?? 1),
     contextRatio: Number(bot.contextRatio ?? (isMain ? 0.24 : 0.38)),
   }
+}
+
+// Keep UI messages unresolved so existing tasks, notices and snapshots follow DSH.
+export function message(key, params) {
+  return { key, params }
 }
 
 function buildSeedBoard(bots) {
@@ -69,19 +74,19 @@ function buildSeedBoard(bots) {
     boardByBot[bot.id] = [
       {
         id: `${bot.id}-t1`,
-        title: `整理 ${bot.name} 当前工作区核心上下文`,
+        title: message('organizeContext', { botId: bot.id }),
         owner: 'bot',
         done: true,
         needsYou: false,
-        tag: '已完成',
+        tag: message('completed'),
       },
       {
         id: `${bot.id}-t2`,
-        title: bot.needsYouCount > 0 ? '确认新会话段参数与写入边界' : '保持增量观察并汇总进展',
+        title: bot.needsYouCount > 0 ? message('confirmParams') : message('observe'),
         owner: bot.needsYouCount > 0 ? 'human' : 'bot',
         done: false,
         needsYou: bot.needsYouCount > 0,
-        tag: bot.needsYouCount > 0 ? '需要你' : '进行中',
+        tag: bot.needsYouCount > 0 ? message('needsYou') : message('progress'),
       },
     ]
 
@@ -89,31 +94,31 @@ function buildSeedBoard(bots) {
       {
         id: `${bot.id}-m1`,
         kind: 'pinned',
-        title: '边界纪律',
-        summary: '涉及外部变更、分支切换与参数覆写前先发起确认。',
-        updatedAt: '今天',
+        title: message('boundaries'),
+        summary: message('rules'),
+        updatedAt: message('today'),
       },
       {
         id: `${bot.id}-m2`,
         kind: 'core',
-        title: '协作偏好',
-        summary: '结论先行，代码改动需带最小可验证测试与文件链接。',
-        updatedAt: '昨天',
+        title: message('preferences'),
+        summary: message('preferenceText'),
+        updatedAt: message('yesterday'),
       },
       {
         id: `${bot.id}-m3`,
         kind: 'archive',
-        title: '上一轮会话摘要（CoW 快照已留存）',
-        summary: '已完成插件目录扫描，保留关键结构索引以支持换段无损召回。',
-        updatedAt: '2 天前',
+        title: message('summary'),
+        summary: message('scan'),
+        updatedAt: message('twoDays'),
       },
     ]
 
     wikiByBot[bot.id] = [
       {
         id: `${bot.id}-w1`,
-        topic: `${bot.name} 领域主题笔记`,
-        summary: '自动 Dream 整理自近 3 段会话与仓库关键文件，支持 trigram 检索。',
+        topic: message('notes', { botId: bot.id }),
+        summary: message('wikiText'),
         entries: 4,
       },
     ]
@@ -122,12 +127,12 @@ function buildSeedBoard(bots) {
       ? [
           {
             id: `${bot.id}-p1`,
-            title: '检测到未归档的设计草稿与测试扩展点',
+            title: message('found'),
             severity: 'info',
-            summary: '只读巡检建议为关键客户端插槽补充回归断言，附参数冻存建议。',
+            summary: message('suggestTests'),
             frozenProposal: {
               id: `freeze-${bot.id}-1`,
-              title: '调整后台巡检静默阈值并记录主题标签',
+              title: message('threshold'),
               params: { patrolIntervalSec: 900, silentMode: true, autoArchiveDays: 7 },
               status: 'pending',
             },
@@ -136,9 +141,9 @@ function buildSeedBoard(bots) {
       : [
           {
             id: `${bot.id}-p1`,
-            title: '日常只读健康巡检正常',
+            title: message('healthy'),
             severity: 'ok',
-            summary: '近期会话流与工作区依赖状态稳定，无需干预。',
+            summary: message('stable'),
           },
         ]
   }
@@ -146,14 +151,14 @@ function buildSeedBoard(bots) {
 }
 
 const INITIAL_RAW_BOTS = [
-  { id: 'main-bot', name: 'Main Bot', role: '全局统筹与日常对话助手', isMain: true, avatarId: 'pebble', ink: 'teal', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.22 },
-  { id: 'research-bot', name: 'Research Bot', role: 'Deep research & codebase review', avatarId: 'sprout', ink: 'moss', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.42 },
-  { id: 'writer-bot', name: 'Writer Bot', role: 'Notes & synthesis', avatarId: 'cloud', ink: 'violet', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.18 },
-  { id: 'repo-watcher', name: 'Repo Watcher', role: '代码仓只读巡检与提醒', avatarId: 'radar', ink: 'slate', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.31 },
+  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.22 },
+  { id: 'research-bot', avatarId: 'sprout', ink: 'moss', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.42 },
+  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.18 },
+  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.31 },
 ]
 
-export function createBotsStore() {
-  const initialBots = INITIAL_RAW_BOTS.map(normalizeBotRecord)
+export function createBotsStore(t = key => key) {
+  const initialBots = INITIAL_RAW_BOTS.map((bot, index) => normalizeBotRecord({ ...bot, name: message(`${bot.id}.name`), role: message(`${bot.id}.role`) }, index))
   const seeds = buildSeedBoard(initialBots)
   const storedMode = safeStorageGet(MODE_STORAGE_KEY, 'agent')
   const storedMotion = safeStorageGet(MOTION_STORAGE_KEY, 'expressive')
@@ -210,6 +215,9 @@ export function createBotsStore() {
     },
     getSnapshot() {
       return state
+    },
+    refreshLabels() {
+      setState({})
     },
     setOpeningBot(openingBotId) {
       setState({ openingBotId })
@@ -281,12 +289,12 @@ export function createBotsStore() {
         setState({ syncing: false })
         return payload
       } catch (err) {
-        setState({ syncing: false, error: err?.message || '同步状态失败' })
+        setState({ syncing: false, error: message('syncFailed') })
         return null
       }
     },
     async createBot({ name, role, avatarId, ink }, fetchImpl = globalThis.fetch) {
-      const trimmed = (name || '').trim() || '新协作助手'
+      const trimmed = (name || '').trim() || t('newAssistant')
       const localId = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'bot'}-${Date.now().toString(36)}`
       if (typeof fetchImpl === 'function') {
         try {
@@ -298,7 +306,7 @@ export function createBotsStore() {
           if (res.ok) {
             const data = await res.json()
             if (data.status) this.applyStatusPayload(data.status)
-            if (data.bot?.id) setState({ selectedBotId: data.bot.id, lastNotice: `已创建助手 ${data.bot.name}`, dialog: null })
+            if (data.bot?.id) setState({ selectedBotId: data.bot.id, lastNotice: message('created', { name: data.bot.name }), dialog: null })
             return data.bot
           }
         } catch {
@@ -308,7 +316,7 @@ export function createBotsStore() {
       const nextBot = normalizeBotRecord({ id: localId, name: trimmed, role, avatarId, ink, isMain: false }, state.bots.length)
       const bots = [...state.bots, nextBot]
       const collections = ensureBotCollections(bots, state)
-      setState({ bots, selectedBotId: nextBot.id, lastNotice: `已创建助手 ${nextBot.name}`, dialog: null, ...collections })
+      setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null, ...collections })
       return nextBot
     },
     sessionOpened(botId, sessionId) {
@@ -320,7 +328,7 @@ export function createBotsStore() {
       setState({ bots, selectedBotId: botId, lastNotice: null })
     },
     sessionFailed(error) {
-      setState({ lastNotice: `无法打开助手会话：${error?.message || '请重试'}` })
+      setState({ lastNotice: message('failed', { reason: error?.uiKey || 'retry' }) })
     },
     async handoffBot(botId, query = 'F20', fetchImpl = globalThis.fetch) {
       const targetId = botId || state.selectedBotId
@@ -329,7 +337,7 @@ export function createBotsStore() {
       const prevBoard = state.boardByBot[targetId] || []
       const snapshot = {
         id: `cow-${Date.now().toString(36)}`,
-        createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        createdAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
         epoch: bot?.segmentEpoch ?? 1,
         board: prevBoard.map((i) => ({ ...i })),
       }
@@ -352,11 +360,11 @@ export function createBotsStore() {
           }
           throw new Error(`HTTP ${res.status}`)
         } catch (error) {
-          setState({ lastNotice: `换段失败：${error.message}` })
+          setState({ lastNotice: message('handoffFailed') })
           return null
         }
       }
-      setState({ lastNotice: '换段服务不可用' })
+      setState({ lastNotice: message('noHandoff') })
       return null
     },
     addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
@@ -368,7 +376,7 @@ export function createBotsStore() {
         owner,
         done: false,
         needsYou: Boolean(needsYou),
-        tag: needsYou ? '需要你' : owner === 'human' ? '待办' : '协同任务',
+        tag: needsYou ? message('needsYou') : owner === 'human' ? message('todo') : message('shared'),
       }
       const list = state.boardByBot[botId] || []
       const bots = state.bots.map((b) =>
@@ -378,7 +386,7 @@ export function createBotsStore() {
         bots,
         boardByBot: { ...state.boardByBot, [botId]: [item, ...list] },
         dialog: null,
-        lastNotice: '已添加至双向看板',
+        lastNotice: message('added'),
       })
     },
     toggleBoardTask(botId, taskId) {
@@ -388,7 +396,7 @@ export function createBotsStore() {
         if (item.id !== taskId) return item
         const nextDone = !item.done
         if (item.needsYou) delta = nextDone ? -1 : 1
-        return { ...item, done: nextDone, tag: nextDone ? '已完成' : item.needsYou ? '需要你' : '进行中' }
+        return { ...item, done: nextDone, tag: nextDone ? message('completed') : item.needsYou ? message('needsYou') : message('progress') }
       })
       const bots = state.bots.map((b) =>
         b.id === botId ? { ...b, needsYouCount: Math.max(0, b.needsYouCount + delta) } : b,
@@ -417,7 +425,7 @@ export function createBotsStore() {
         bots,
         patrolByBot: { ...state.patrolByBot, [botId]: nextPatrol },
         dialog: null,
-        lastNotice: decision === 'approved' ? '已批准冻存参数并应用' : '已拒绝该参数调整建议',
+        lastNotice: decision === 'approved' ? message('applied') : message('declined'),
       })
     },
     rollbackCowSnapshot(botId) {
@@ -429,20 +437,20 @@ export function createBotsStore() {
         boardByBot: { ...state.boardByBot, [botId]: snap.board },
         cowSnapshotsByBot: nextSnaps,
         dialog: null,
-        lastNotice: `已回滚至第 ${snap.epoch} 段快照 (${snap.createdAt})`,
+        lastNotice: message('restored', { epoch: snap.epoch, time: snap.createdAt }),
       })
     },
     triggerAutoDream(botId) {
       const current = state.wikiByBot[botId] || []
       const nextEntry = {
         id: `wiki-dream-${Date.now().toString(36)}`,
-        topic: 'Auto-Dream 增量提炼主题',
-        summary: '已从近期对话片段提炼结构化上下文并同步至 FTS5 索引。',
+        topic: message('dream'),
+        summary: message('dreamText'),
         entries: 1,
       }
       setState({
         wikiByBot: { ...state.wikiByBot, [botId]: [nextEntry, ...current] },
-        lastNotice: 'Auto-Dream 整理完成',
+        lastNotice: message('dreamDone'),
       })
     },
   }
