@@ -1,7 +1,8 @@
 // Session isolation request: exercise the owner-only Fetch boundary with a synthetic DSH profile.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../index.js'
@@ -108,4 +109,79 @@ test('Browser requests from other origins cannot open threads [small spec]', asy
   t.after(() => api.close())
   assert.equal((await api.post(main, chat, { origin: 'https://other.test' })).status, 403)
   assert.equal((await api.post(main, chat, { 'content-type': 'text/plain' })).status, 415)
+})
+
+// A04–A07: legacy private data is indexed without changing thread identity.
+test('Search finds pre-upgrade turns only within their owning Bot [medium regression]', async t => {
+  const dir = profile(t)
+  mkdirSync(join(dir, 'dk-dsh-bots'))
+  const db = new DatabaseSync(join(dir, 'dk-dsh-bots', 'chat.sqlite'))
+  db.exec(`CREATE TABLE threads(id TEXT PRIMARY KEY,bot TEXT,title TEXT DEFAULT '',updated INTEGER DEFAULT 0);
+    CREATE TABLE turns(seq INTEGER PRIMARY KEY,thread TEXT,prompt TEXT,reply TEXT,provider TEXT,model TEXT);
+    INSERT INTO threads VALUES('old','main-bot','old',1),('latest','main-bot','latest',2),('other','writer-bot','other',3);
+    INSERT INTO turns VALUES(1,'old','版本号 "alpha"','周报 50%','local','test'),
+      (2,'other','版本号 "alpha"','周报 50%','local','test');`)
+  db.close()
+  const api = host(dir)
+  t.after(() => api.close())
+  const find = { ...main, action: 'search', query: '版本号' }
+  for (const query of ['版本号', '"alpha"', '周报', '%', '50%']) {
+    const { hits } = await api.post({ ...find, query })
+    assert.deepEqual(hits, [{ prompt: '版本号 "alpha"', reply: '周报 50%', threadId: 'old' }])
+  }
+  assert.deepEqual((await api.post({ ...find, threadId: 'latest' })).hits, [])
+  assert.equal((await api.post({ ...find, threadId: 'other' })).status, 404)
+  assert.equal((await api.post({ ...find, query: '  ' })).status, 400)
+  assert.equal((await api.post(main)).threadId, 'latest')
+})
+
+test('Automatic handoff keeps a stable transcript and resumes from the checkpoint after restart [medium spec]', async t => {
+  const dir = profile(t), calls = []
+  async function* model(options) {
+    calls.push(options)
+    const text = options.system.startsWith('Summarize') ? 'checkpoint: release 42' : 'ok'
+    yield { type: 'text-delta', text }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  const api = host(dir, model)
+  t.after(() => api.close())
+  const { threadId } = await api.post(main)
+  const send = { ...main, action: 'send', threadId }
+  for (const text of ['release 42' + 'X'.repeat(31000), 'recent', 'Z'.repeat(16000)]) {
+    assert.equal((await api.post({ ...send, text })).status, 200)
+  }
+  assert.match(calls.at(-1).messages[0].content[0].text, /checkpoint: release 42[\s\S]+recent/)
+  assert.ok(calls.every(c => !c.tools && !c.sessionId && !c.system.includes('release 42')))
+  api.close()
+  const restart = host(dir, model)
+  t.after(() => restart.close())
+  const result = await restart.post({ ...send, text: 'continue' })
+  assert.equal(result.threadId, threadId)
+  assert.equal(result.segmentEpoch, 2)
+  assert.equal(result.messages.length, 8)
+  assert.match(calls.at(-1).messages[0].content[0].text, /checkpoint: release 42/)
+  const { hits } = await restart.post({ ...main, action: 'search', query: 'release 42' })
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].prompt, result.messages[0].content)
+})
+
+test('A failed answer leaves the previous segment intact even when summarization fails [medium spec]', async t => {
+  let fail = false, last
+  const api = host(profile(t), async function* (options) {
+    if (options.system.startsWith('Summarize') || fail) throw new Error('offline')
+    last = options.messages
+    yield { type: 'text-delta', text: 'ok' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })
+  t.after(() => api.close())
+  const send = { ...main, action: 'send', text: 'keep original context' + 'x'.repeat(25000) }
+  await api.post(send)
+  fail = true
+  assert.equal((await api.post(send)).status, 502)
+  const before = await api.post(main)
+  assert.equal(before.segmentEpoch, 1)
+  assert.equal(before.messages.length, 2)
+  fail = false
+  assert.equal((await api.post({ ...send, text: 'z'.repeat(26000) })).segmentEpoch, 2)
+  assert.match(last[0].content[0].text, /keep original context/)
 })

@@ -51,15 +51,19 @@ test('Hiding the active bot selects the main tile without losing its draft [medi
   assert.equal(store.getSnapshot().bots.find(b => b.id === 'writer-bot').hidden, false)
 })
 
-test('Giving up a board wait leaves the assigned task intact [small spec]', () => {
+test('Board snapshots keep one task and derive per-bot approvals after reassignment', async () => {
   const store = createBotsStore()
-  store.addBoardTask('writer-bot', { title: 'Read', waitFor: 'research-bot' })
-  const task = store.getSnapshot().boardByBot['writer-bot'][0]
-  const assigned = store.getSnapshot().boardByBot['research-bot'][0]
-  assert.equal(task.waitFor.taskId, assigned.id)
-  store.abandonWait('writer-bot', task.id)
-  assert.equal(store.getSnapshot().boardByBot['writer-bot'][0].waitFor, null)
-  assert.equal(store.getSnapshot().boardByBot['research-bot'][0].done, false)
+  const load = assignee => store.board('list', {}, async () => Response.json({ tasks: [
+    { id: 'one', status: 'review', assignee, dependsOn: 'parent' },
+  ] }))
+  await load('writer-bot')
+  const count = id => store.getSnapshot().bots.find(b => b.id === id).needsYouCount
+  assert.equal(count('writer-bot'), 1)
+  await load('research-bot')
+  assert.equal(count('writer-bot'), 0)
+  assert.equal(count('research-bot'), 1)
+  assert.equal(store.getSnapshot().tasks.length, 1)
+  assert.equal(store.getSnapshot().tasks[0].dependsOn, 'parent')
 })
 
 test('Migration retains stock exclusions and custom bots without leaking thread bindings [medium regression]', async t => {

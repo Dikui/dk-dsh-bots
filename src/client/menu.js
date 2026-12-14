@@ -74,7 +74,6 @@ export function renderBotMenu({ React, t, store, snap, actions, dlgRef, type, da
         main && snap.bots.filter(b => b.isMain).length > 1 && item(t('menuRemoveMain'), 'star', () => update('main', { isMain: false }), { slash: true })],
       [item(t('menuMarkdown'), 'markdown', () => actions.copyConversation(bot.id, 'markdown')),
         item(t('menuID'), 'id', () => actions.copyConversation(bot.id, 'id'))],
-      (bot.waits ?? []).map(wait => item(t('menuAbandon', { name: wait.name }), 'stop', () => actions.abandonWait(bot.id, wait.id), { key: wait.id })),
       [!main && item(t('menuHide'), 'hide', flags({ hidden: true })), !main && item(t('deleteBot'), 'trash', open('delete-bot'), { danger: true })],
     ]
     const title = t('botOptions', { name: bot.name })

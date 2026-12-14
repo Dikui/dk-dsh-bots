@@ -53,9 +53,7 @@ function normalizeBotRecord(bot, index) {
     section: bot.section || '', private: !!bot.private,
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
-    needsYouCount: Number(bot.needsYouCount ?? 0),
-    segmentEpoch: Number(bot.segmentEpoch ?? 1),
-    contextRatio: Number(bot.contextRatio ?? (isMain ? 0.24 : 0.38)),
+    needsYouCount: 0,
   }
 }
 
@@ -64,102 +62,17 @@ export function message(key, params) {
   return { key, params }
 }
 
-function buildSeedBoard(bots) {
-  const boardByBot = {}
-  const memoryByBot = {}
-  const wikiByBot = {}
-  const patrolByBot = {}
-
-  for (const bot of bots) {
-    boardByBot[bot.id] = [
-      {
-        id: `${bot.id}-t1`,
-        title: message('organizeContext', { botId: bot.id }),
-        owner: 'bot',
-        done: true,
-        needsYou: false,
-        tag: message('completed'),
-      },
-      {
-        id: `${bot.id}-t2`,
-        title: bot.needsYouCount > 0 ? message('confirmParams') : message('observe'),
-        owner: bot.needsYouCount > 0 ? 'human' : 'bot',
-        done: false,
-        needsYou: bot.needsYouCount > 0,
-        tag: bot.needsYouCount > 0 ? message('needsYou') : message('progress'),
-      },
-    ]
-
-    memoryByBot[bot.id] = [
-      {
-        id: `${bot.id}-m1`,
-        kind: 'pinned',
-        title: message('boundaries'),
-        summary: message('rules'),
-        updatedAt: message('today'),
-      },
-      {
-        id: `${bot.id}-m2`,
-        kind: 'core',
-        title: message('preferences'),
-        summary: message('preferenceText'),
-        updatedAt: message('yesterday'),
-      },
-      {
-        id: `${bot.id}-m3`,
-        kind: 'archive',
-        title: message('summary'),
-        summary: message('scan'),
-        updatedAt: message('twoDays'),
-      },
-    ]
-
-    wikiByBot[bot.id] = [
-      {
-        id: `${bot.id}-w1`,
-        topic: message('notes', { botId: bot.id }),
-        summary: message('wikiText'),
-        entries: 4,
-      },
-    ]
-
-    patrolByBot[bot.id] = bot.id === 'repo-watcher'
-      ? [
-          {
-            id: `${bot.id}-p1`,
-            title: message('found'),
-            severity: 'info',
-            summary: message('suggestTests'),
-            frozenProposal: {
-              id: `freeze-${bot.id}-1`,
-              title: message('threshold'),
-              params: { patrolIntervalSec: 900, silentMode: true, autoArchiveDays: 7 },
-              status: 'pending',
-            },
-          },
-        ]
-      : [
-          {
-            id: `${bot.id}-p1`,
-            title: message('healthy'),
-            severity: 'ok',
-            summary: message('stable'),
-          },
-        ]
-  }
-  return { boardByBot, memoryByBot, wikiByBot, patrolByBot }
-}
-
 const INITIAL_RAW_BOTS = [
-  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.22 },
-  { id: 'research-bot', avatarId: 'sprout', ink: 'moss', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.42 },
-  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.18 },
-  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.31 },
+  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal' },
+  { id: 'research-bot', avatarId: 'sprout', ink: 'moss' },
+  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet' },
+  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate' },
 ]
 
 export function createBotsStore(t = key => key) {
   const initialBots = INITIAL_RAW_BOTS.map((bot, index) => normalizeBotRecord({ ...bot, name: message(`${bot.id}.name`), role: message(`${bot.id}.role`) }, index))
-  const seeds = buildSeedBoard(initialBots)
+  let boardRevision = 0
+  let polling = false
   const storedMode = safeStorageGet(MODE_STORAGE_KEY, 'agent')
   const storedMotion = safeStorageGet(MOTION_STORAGE_KEY, 'expressive')
 
@@ -173,11 +86,8 @@ export function createBotsStore(t = key => key) {
     inboxFilter: 'all', // 'all' | 'needs-you' | 'system'
     memoryQuery: '',
     dialog: null, // { type: 'new-bot' | 'new-task' | 'approval' | 'memory' | 'rollback' | 'search' | 'diagnostics', data?: any }
-    boardByBot: seeds.boardByBot,
-    memoryByBot: seeds.memoryByBot,
-    wikiByBot: seeds.wikiByBot,
-    patrolByBot: seeds.patrolByBot,
-    cowSnapshotsByBot: {},
+    tasks: [], boardBusy: false, boardError: false,
+    memoryByBot: {}, wikiByBot: {}, patrolByBot: {},
     probeReport: null,
     syncing: false,
     error: null,
@@ -194,22 +104,15 @@ export function createBotsStore(t = key => key) {
 
   const setState = (patch) => {
     state = typeof patch === 'function' ? patch(state) : { ...state, ...patch }
-    notify()
-  }
-
-  const ensureBotCollections = (bots, curState) => {
-    const boardByBot = { ...curState.boardByBot }
-    const memoryByBot = { ...curState.memoryByBot }
-    const wikiByBot = { ...curState.wikiByBot }
-    const patrolByBot = { ...curState.patrolByBot }
-    const freshSeeds = buildSeedBoard(bots)
-    for (const b of bots) {
-      if (!boardByBot[b.id]) boardByBot[b.id] = freshSeeds.boardByBot[b.id]
-      if (!memoryByBot[b.id]) memoryByBot[b.id] = freshSeeds.memoryByBot[b.id]
-      if (!wikiByBot[b.id]) wikiByBot[b.id] = freshSeeds.wikiByBot[b.id]
-      if (!patrolByBot[b.id]) patrolByBot[b.id] = freshSeeds.patrolByBot[b.id]
+    if (patch.tasks || patch.bots || patch.patrolByBot) {
+      const counts = new Map()
+      for (const task of state.tasks) {
+        if (task.status === 'review') counts.set(task.assignee, (counts.get(task.assignee) || 0) + 1)
+      }
+      state.bots = state.bots.map(bot => ({ ...bot, needsYouCount: (counts.get(bot.id) || 0) +
+        (state.patrolByBot[bot.id] || []).filter(p => p.frozenProposal?.status === 'pending').length }))
     }
-    return { boardByBot, memoryByBot, wikiByBot, patrolByBot }
+    notify()
   }
 
   return {
@@ -282,7 +185,7 @@ export function createBotsStore(t = key => key) {
       setState({ memoryQuery: q })
     },
     openDialog(type, data = null) {
-      setState({ dialog: { type, data }, deleteError: false, menuError: null, menuNotice: null })
+      setState({ boardWriteError: false, dialog: { type, data }, deleteError: false, menuError: null, menuNotice: null })
     },
     closeDialog() {
       if (state.menuBusy || state.deleting) return
@@ -318,19 +221,13 @@ export function createBotsStore(t = key => key) {
       if (!payload || !Array.isArray(payload.bots)) return
       rosterRevision++
       const normalized = payload.bots.filter(b => !deleted.has(b.id)).map(normalizeBotRecord)
-      for (const bot of normalized) {
-        const local = state.bots.find(b => b.id === bot.id)
-        if (local && state.probeReport) bot.needsYouCount = local.needsYouCount
-      }
       normalized.push(...state.bots.filter(b => offline.has(b.id)))
-      const collections = ensureBotCollections(normalized, state)
       const selectedExists = normalized.some((b) => b.id === state.selectedBotId && !b.hidden)
       setState({
         bots: normalized,
         selectedBotId: selectedExists ? state.selectedBotId : normalized[0]?.id ?? null,
         probeReport: payload,
         error: null,
-        ...collections,
       })
     },
     async refreshStatus(fetchImpl = globalThis.fetch) {
@@ -372,8 +269,7 @@ export function createBotsStore(t = key => key) {
       const nextBot = normalizeBotRecord({ id: localId, name: trimmed, role, avatarId, ink, isMain: false }, state.bots.length)
       offline.add(localId)
       const bots = [...state.bots, nextBot]
-      const collections = ensureBotCollections(bots, state)
-      setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null, ...collections })
+      setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null })
       return nextBot
     },
     async deleteBot(botId, fetchImpl = globalThis.fetch) {
@@ -392,7 +288,7 @@ export function createBotsStore(t = key => key) {
         deleted.add(botId)
         const bots = state.bots.filter(b => b.id !== botId)
         const patch = {}
-        for (const key of ['chats', 'boardByBot', 'memoryByBot', 'wikiByBot', 'patrolByBot', 'cowSnapshotsByBot']) {
+        for (const key of ['chats', 'memoryByBot', 'wikiByBot', 'patrolByBot']) {
           patch[key] = { ...state[key] }
           delete patch[key][botId]
         }
@@ -404,55 +300,31 @@ export function createBotsStore(t = key => key) {
         return false
       }
     },
-    abandonWait(botId, waitId) {
-      const tasks = state.boardByBot[botId] || []
-      const next = tasks.map(item => item.id === waitId ? { ...item, waitFor: null } : item)
-      setState({ boardByBot: { ...state.boardByBot, [botId]: next } })
-    },
-    addBoardTask(botId, { title, owner = 'human', needsYou = false, waitFor }) {
-      const text = (title || '').trim()
-      if (!text) return
-      const item = {
-        id: `task-${Date.now().toString(36)}`,
-        title: text,
-        owner,
-        done: false,
-        needsYou: Boolean(needsYou),
-        tag: needsYou ? message('needsYou') : owner === 'human' ? message('todo') : message('shared'),
+    async board(action = 'list', fields = {}, fetchImpl = globalThis.fetch) {
+      const read = action === 'list'
+      if (state.boardBusy || (read && polling)) return false
+      const revision = ++boardRevision
+      if (read) polling = true
+      else setState({ boardBusy: true, boardWriteError: false })
+      try {
+        const res = await fetchImpl('/api/dk-dsh-bots/board', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...fields, action }),
+        })
+        const data = await res.json()
+        if (!res.ok || !Array.isArray(data.tasks)) throw new Error('Invalid board response')
+        if (revision !== boardRevision) return false
+        if (!read || state.boardError || JSON.stringify(data.tasks) !== JSON.stringify(state.tasks)) {
+          setState({ tasks: data.tasks, boardError: false, ...(!read && { boardWriteError: false }) })
+        }
+        return true
+      } catch {
+        if (revision === boardRevision) setState(read ? { boardError: true } : { boardWriteError: true })
+        return false
+      } finally {
+        if (read) polling = false
+        else setState({ boardBusy: false })
       }
-      const boardByBot = { ...state.boardByBot }
-      if (waitFor && waitFor !== botId && state.bots.some(b => b.id === waitFor)) {
-        const assigned = { ...item, id: `${item.id}-assigned`, owner: 'bot', needsYou: false, tag: message('shared') }
-        boardByBot[waitFor] = [assigned, ...boardByBot[waitFor]]
-        item.waitFor = { botId: waitFor, taskId: assigned.id }
-      }
-      const list = state.boardByBot[botId] || []
-      const bots = state.bots.map((b) =>
-        b.id === botId && needsYou ? { ...b, needsYouCount: b.needsYouCount + 1 } : b,
-      )
-      setState({
-        bots,
-        boardByBot: { ...boardByBot, [botId]: [item, ...list] },
-        dialog: null,
-        lastNotice: message('added'),
-      })
-    },
-    toggleBoardTask(botId, taskId) {
-      const list = state.boardByBot[botId] || []
-      let delta = 0
-      const nextList = list.map((item) => {
-        if (item.id !== taskId) return item
-        const nextDone = !item.done
-        if (item.needsYou) delta = nextDone ? -1 : 1
-        return { ...item, done: nextDone, tag: nextDone ? message('completed') : item.needsYou ? message('needsYou') : message('progress') }
-      })
-      const bots = state.bots.map((b) =>
-        b.id === botId ? { ...b, needsYouCount: Math.max(0, b.needsYouCount + delta) } : b,
-      )
-      setState({
-        bots,
-        boardByBot: { ...state.boardByBot, [botId]: nextList },
-      })
     },
     resolveFrozenApproval(botId, proposalId, decision) {
       const list = state.patrolByBot[botId] || []
@@ -466,39 +338,10 @@ export function createBotsStore(t = key => key) {
           },
         }
       })
-      const bots = state.bots.map((b) =>
-        b.id === botId ? { ...b, needsYouCount: Math.max(0, b.needsYouCount - 1) } : b,
-      )
       setState({
-        bots,
         patrolByBot: { ...state.patrolByBot, [botId]: nextPatrol },
         dialog: null,
         lastNotice: decision === 'approved' ? message('applied') : message('declined'),
-      })
-    },
-    rollbackCowSnapshot(botId) {
-      const snap = state.cowSnapshotsByBot[botId]
-      if (!snap) return
-      const nextSnaps = { ...state.cowSnapshotsByBot }
-      delete nextSnaps[botId]
-      setState({
-        boardByBot: { ...state.boardByBot, [botId]: snap.board },
-        cowSnapshotsByBot: nextSnaps,
-        dialog: null,
-        lastNotice: message('restored', { epoch: snap.epoch, time: snap.createdAt }),
-      })
-    },
-    triggerAutoDream(botId) {
-      const current = state.wikiByBot[botId] || []
-      const nextEntry = {
-        id: `wiki-dream-${Date.now().toString(36)}`,
-        topic: message('dream'),
-        summary: message('dreamText'),
-        entries: 1,
-      }
-      setState({
-        wikiByBot: { ...state.wikiByBot, [botId]: [nextEntry, ...current] },
-        lastNotice: message('dreamDone'),
       })
     },
   }
@@ -510,8 +353,7 @@ export function deriveBotAvatarState(bot, snapshot) {
   const patrols = snapshot.patrolByBot?.[bot.id] || []
   if (patrols.some((p) => p.frozenProposal?.status === 'pending')) return 'waiting'
   if (patrols.some((p) => p.severity === 'error')) return 'error'
-  const tasks = snapshot.boardByBot?.[bot.id] || []
-  if (tasks.some((t) => !t.done && t.owner === 'bot')) return 'working'
+  if (snapshot.tasks?.some(task => task.assignee === bot.id && task.status === 'running')) return 'working'
   if (snapshot.selectedBotId === bot.id) return 'listening'
   return 'idle'
 }

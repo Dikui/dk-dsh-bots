@@ -268,10 +268,10 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   const footerBtns = collectNodes(footerTree, (n) => n.props?.['data-dk-bots-entry'] === 'footer')
   assert.equal(footerBtns.length, 1)
   for (const button of [footerBtns[0], React.renderNode(footerEntry.component, { wide: false }, 'footer-rail')]) {
-    assert.equal(button.props['aria-label'], '助手 · 待处理：3')
+    assert.equal(button.props['aria-label'], '助手 · 待处理：0')
     assert.equal(collectNodes(button, (n) => n.props?.children?.includes('助手')).length, 0)
     const badge = collectNodes(button, (n) => n.props?.className === 'bt-footer-badge')[0]
-    assert.equal(badge.props.children[0], '3', 'two unfinished requests and one pending approval')
+    assert.equal(badge, undefined, 'no synthetic badge before the first snapshot')
   }
 
   // Private chat must not register a native header or change the selected session.

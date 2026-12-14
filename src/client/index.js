@@ -37,6 +37,9 @@ export function apply(ctx) {
     return { ...bot, name: field('name'), role: field('role') }
   }
   const unsubscribe = locale?.subscribe(() => store.refreshLabels())
+  function closeMobileSidebar() {
+    if (!store.getSnapshot().collapsed && globalThis.matchMedia?.('(max-width: 720px)').matches) store.toggleSidebar()
+  }
   const actions = {
     enterBotMode: () => store.setSurfaceMode('bot'),
     exitBotMode() {
@@ -45,13 +48,18 @@ export function apply(ctx) {
       store.setSurfaceMode('agent')
     },
     toggleSidebar: () => store.toggleSidebar(),
-    openInbox: () => store.setPanel('inbox'),
+    openPanel(panel) {
+      closeMobileSidebar()
+      store.setPanel(panel)
+    },
     closeInbox: () => store.setPanel(null),
     openDetailsDrawer(botId) {
+      closeMobileSidebar()
       store.selectBot(botId)
       store.setPanel('details')
     },
     openBotConversation(botId) {
+      closeMobileSidebar()
       store.selectBot(botId)
       store.setPanel(null)
       if (store.getSnapshot().bots.find(b => b.id === botId)?.unread) {
@@ -63,12 +71,7 @@ export function apply(ctx) {
       const bot = displayBot(store.getSnapshot().bots.find(b => b.id === id))
       return copyBotConversation(store, bot, format, t('menuYou'))
     }, 'menuCopied'),
-    abandonWait: (id, waitId) => store.menuAction(() => store.abandonWait(id, waitId)),
     deleteBot: id => store.deleteBot(id),
-    createAndOpenSession(id) {
-      store.setPanel(null)
-      return store.chat(id, 'new')
-    },
   }
   const components = createComponents({ React, t, store, BotAvatar, actions, displayBot })
   const disposeStyle = typeof document !== 'undefined'
@@ -78,6 +81,7 @@ export function apply(ctx) {
   const footer = register('sidebar.footer.action', ENTRY_IDS.footer, -20, components.FooterModeTrigger)
   const overlay = register('shell.overlay', ENTRY_IDS.dialogOverlay, 40, components.BotWindow)
   store.refreshStatus()
+  store.board('list')
   ctx.effect?.(() => () => {
     footer?.()
     overlay?.()

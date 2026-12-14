@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chatHandler, openDatabase } from './src/host/chat.js'
+import { createBoard } from './src/host/board.js'
 
 export const name = 'dk-dsh-bots'
 export const inject = ['connection']
@@ -108,6 +109,7 @@ export function apply(ctx) {
   const db = openDatabase(profileDir)
   ctx.effect(() => () => db.close(), 'dk-dsh-bots: private threads')
   const { bots, save } = rosterStorage(db, profileDir, defaults)
+  const board = createBoard(ctx, db)
   const snapshotStatus = () => ({ ok: true, plugin: name, bots })
 
   function commit(next, bot, previous) {
@@ -125,6 +127,7 @@ export function apply(ctx) {
     }), `dk-dsh-bots: ${method} ${subPath}`)
   }
   registerRoute('chat', 'POST', chatHandler(ctx, db, bots))
+  registerRoute('board', 'POST', board.fetch)
   registerRoute('probe/status', 'GET', async () => Response.json(snapshotStatus()))
 
   registerRoute('probe/create-bot', 'POST', async (request) => {
@@ -197,6 +200,7 @@ export function apply(ctx) {
     if (bot.isMain) return Response.json({ ok: false, error: 'Main Bot is protected' }, { status: 403 })
     try { save(bots.filter(b => b !== bot)) } catch { return failure(500, 'Unable to save roster') }
     bots.splice(index, 1)
+    board.botDeleted(bot.id)
     return Response.json({ ok: true, botId: bot.id })
   })
 

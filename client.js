@@ -2789,6 +2789,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
   transition: background-color .12s ease, color .12s ease;
 }
 .bt-side-nav:hover, .bt-side-nav[aria-current="page"] { background: var(--bt-hover); color: var(--bt-ink); }
+.is-rail .bt-side-foot .bt-round { position: relative; }
+.is-rail .bt-side-foot .bt-unread { position: absolute; right: -8px; top: -5px; background: var(--bt-accent); color: white; box-sizing: border-box; }
 .bt-exit-pill {
   display: inline-flex;
   align-items: center;
@@ -2947,6 +2949,8 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 
 /* Inbox Panel in main */
 .bt-inbox {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -3042,7 +3046,6 @@ const CONVERSATION_CSS = `
 .bt-opening { position: absolute; top: 42%; align-self: center; z-index: 3; background: var(--bt-card); padding: 10px 18px; border-radius: 22px; box-shadow: var(--bt-glass-shadow); }
 .bt-home-bar { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 52px; padding-inline-start: var(--dsh-frame-leading-clearance, 0px); }
 .bt-home-bar > * { grid-area: 1 / 1; }
-.bt-home-bar > .bt-round { margin-inline-start: 12px; z-index: 21; }
 .bt-welcome {
   position: absolute; inset: 0 0 16%; display: flex; flex-direction: column; align-items: center;
   justify-content: center; gap: 8px; padding: 16px; text-align: center; pointer-events: none;
@@ -3056,25 +3059,40 @@ const CONVERSATION_CSS = `
 .bt-start { padding: 9px 18px; color: var(--bt-ink); background: var(--bt-hover); border: 0; border-radius: 22px; cursor: pointer; }
 .bt-start:hover { background: var(--bt-active); }
 .bt-start-actions .bt-start:first-of-type { background: var(--bt-ink); color: var(--bt-main); }
+.bt-global-board { flex:1; min-width:0; overflow:auto; padding:clamp(12px,3vw,44px); }
+.bt-global-board h2 { margin:0; font-size:20px; }
+.bt-global-board > .bt-board-actions { margin:20px 0; }
+.bt-board-actions { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.bt-board-actions [aria-pressed=true] { color:var(--bt-accent); background:var(--bt-accent-soft); }
+.bt-board-columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:12px; align-items:start; }
+.bt-board-columns > section { background:var(--bt-sidebar); padding:12px; border-radius:14px; min-width:0; }
+.bt-board-task { margin-top:10px; overflow-wrap:anywhere; min-width:0; }
+.bt-board-task .bt-card-title { white-space:pre-wrap; overflow-wrap:anywhere; }
+.bt-board-task .bt-board-actions { margin-top:6px; }
+.bt-board-form,.bt-board-form label { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+.bt-board-form select { min-width:0; width:100%; }
+.bt-board-form summary { cursor:pointer; }
 .bt-window[open] { display:flex; inset:0; margin:0; padding:0; border:0; max-width:none; max-height:none; width:100%; height:100%; pointer-events:auto; overflow:hidden; background:var(--bt-main); color:var(--bt-ink); font:14px var(--bt-font); }
 .bt-window .bt-side { flex:0 0 264px; border-right:1px solid var(--bt-line); }
 .bt-window .bt-side.is-rail { flex-basis:60px; }
-.bt-private-details { width:min(340px,100%); overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-private-details { position:relative; width:min(340px,100%); flex:none; overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
 .bt-private-details > button { position:absolute; right:12px; top:10px; z-index:1; }
-.bt-threads,.bt-compose { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; }
-.bt-threads select { max-width:55%; min-width:0; color:inherit; background:var(--bt-card); border:1px solid var(--bt-line); border-radius:10px; padding:7px; text-overflow:ellipsis; }
+.bt-threads { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; }
 .bt-transcript { overflow:auto; padding:16px max(16px, (100% - 760px)/2); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; }
 .bt-user { width:fit-content; max-width:85%; margin:12px 0 12px auto; background:var(--bt-bubble); border-radius:18px; padding:9px 15px; }
 .bt-answer { margin:14px 0 26px; }
-.bt-compose { margin:12px auto 24px; width:min(760px,92%); border-radius:20px; border:1px solid var(--bt-line-2); background:var(--bt-card); box-sizing:border-box; }
-.bt-compose textarea { flex:1; min-width:0; padding:8px; resize:vertical; max-height:30vh; color:inherit; background:none; border:none; font:15px/1.5 var(--bt-font); }
+.bt-compose { display:flex; flex-direction:column; flex:none; gap:6px; padding:10px 12px; margin:12px auto 20px; width:min(760px,92%); border-radius:20px; border:1px solid var(--bt-line-2); background:var(--bt-card); box-sizing:border-box; }
+.bt-compose textarea { min-width:0; padding:5px; resize:vertical; max-height:30vh; color:inherit; background:none; border:none; font:15px/1.5 var(--bt-font); }
+.bt-compose-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.bt-compose .bt-history { background:transparent; border-color:transparent; color:var(--bt-ink-2); gap:6px; }
+.bt-compose .bt-history:hover { background:var(--bt-hover); color:var(--bt-ink); }
 .bt-compose button:disabled { opacity:.5; }
-@media(max-width:720px){.bt-window .bt-side:not(.is-rail),.bt-private-details { position:absolute; inset:0 auto 0 0; width:min(288px,100%); z-index:31; box-shadow:var(--bt-glass-shadow); } .bt-private-details { inset:0 0 0 auto; width:100%; z-index:32; } }
+@media(max-width:1100px){.bt-private-details { position:absolute; inset:0 0 0 auto; box-sizing:border-box; z-index:32; box-shadow:var(--bt-glass-shadow); } }
+@media(max-width:720px){.bt-window .bt-side:not(.is-rail) { position:absolute; inset:0 auto 0 0; width:min(288px,100%); z-index:31; box-shadow:var(--bt-glass-shadow); } .bt-compose { margin:6px auto 8px; } }
 @media (max-height: 480px) { .bt-chat:not([data-dk-chat='home']) .bt-welcome { display: none; } }
 @container bt-chat (max-width: 540px) {
   .bt-chat .bt-island-go, .bt-chat .bt-epoch { display: none; }
   .bt-chat .bt-island-bar { padding-inline: 44px 34px; }
-  .bt-chat .bt-island-corner { right: 0; }
 }
 /* Dynamic Island Header (active ONLY when surface.mode === 'bot') */
 .bt-island-bar {
@@ -3134,13 +3152,6 @@ const CONVERSATION_CSS = `
   font-size: 12px;
   color: var(--bt-ink);
   cursor: pointer;
-}
-.bt-island-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bt-warn); flex: none; }
-.bt-island-corner {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
 }
 `
 
@@ -3235,7 +3246,7 @@ const dictionaries = {
     "expand": "展开侧栏",
     "inbox": "收件箱",
     "newBot": "新建助手",
-    "search": "检索记忆与任务",
+    "search": "搜索任务与对话",
     "collapse": "收起侧栏",
     "select": "请选择助手打开对话",
     "review": "审阅",
@@ -3298,8 +3309,8 @@ const dictionaries = {
     "restore": "恢复写时复制快照",
     "keep": "保留当前",
     "confirm": "确认回滚",
-    "searchTitle": "检索助手记忆与任务",
-    "keywords": "输入关键词检索…",
+    "searchTitle": "搜索任务与对话",
+    "keywords": "输入关键词",
     "diagnostics": "技术探针与系统诊断",
     "refresh": "刷新状态",
     "testOpen": "测试开启会话",
@@ -3385,7 +3396,34 @@ const dictionaries = {
     "send": "发送",
     "threads": "助手会话",
     "chatUnavailable": "助手服务暂不可用，请重试。",
-    "reload": "重新加载"
+    "reload": "重新加载",
+    "globalBoard": "全局看板",
+    "history": "历史",
+    "task_pending": "待处理",
+    "task_review": "待我确认",
+    "task_running": "执行中",
+    "task_done": "已完成",
+    "task_cancelled": "已取消",
+    "taskClosed": "已结束",
+    "emptyBoard": "暂无任务",
+    "emptyMemory": "暂无记忆",
+    "emptyWiki": "暂无知识页",
+    "unassigned": "未指派",
+    "assignTask": "指派给助手",
+    "reassign": "改派",
+    "approveTask": "确认完成",
+    "finishTask": "标记完成",
+    "cancelTask": "取消任务",
+    "startTask": "执行",
+    "retryTask": "执行中断或模型不可用，可重新执行。",
+    "taskFailed": "操作未完成，请检查指派对象、任务依赖或最新状态。",
+    "boardUnavailable": "看板暂不可用",
+    "historyFailed": "部分历史记录加载失败",
+    "noResults": "暂无匹配记录",
+    "dependency": "前置任务",
+    "depMet": "已满足",
+    "noDependency": "无依赖",
+    "assignHint": "指派后自动调用模型生成文本结果，不会执行命令或读写文件。前置任务完成后才会开始。"
   },
   "en": {
     "bots": "Bots",
@@ -3456,7 +3494,7 @@ const dictionaries = {
     "expand": "Expand sidebar",
     "inbox": "Inbox",
     "newBot": "New bot",
-    "search": "Search memories and tasks",
+    "search": "Search tasks and chats",
     "collapse": "Collapse sidebar",
     "select": "Select a bot to start chatting",
     "review": "Review",
@@ -3519,8 +3557,8 @@ const dictionaries = {
     "restore": "Restore CoW snapshot",
     "keep": "Keep current state",
     "confirm": "Confirm restore",
-    "searchTitle": "Search bot memories and tasks",
-    "keywords": "Enter keywords…",
+    "searchTitle": "Search tasks and chats",
+    "keywords": "Enter keywords",
     "diagnostics": "Probes and diagnostics",
     "refresh": "Refresh status",
     "testOpen": "Test session creation",
@@ -3606,7 +3644,34 @@ const dictionaries = {
     "send": "Send",
     "threads": "Bot conversations",
     "chatUnavailable": "Bot service unavailable. Please try again.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "globalBoard": "Global board",
+    "history": "History",
+    "task_pending": "Pending",
+    "task_review": "Needs review",
+    "task_running": "Running",
+    "task_done": "Done",
+    "task_cancelled": "Cancelled",
+    "taskClosed": "Closed",
+    "emptyBoard": "No tasks",
+    "emptyMemory": "No memories",
+    "emptyWiki": "No knowledge pages",
+    "unassigned": "Unassigned",
+    "assignTask": "Assign bot",
+    "reassign": "Reassign",
+    "approveTask": "Approve",
+    "finishTask": "Mark done",
+    "cancelTask": "Cancel task",
+    "startTask": "Run",
+    "retryTask": "Interrupted or model unavailable. Run again to retry.",
+    "taskFailed": "Action failed. Check the assignee, dependencies and task status.",
+    "boardUnavailable": "Board unavailable",
+    "historyFailed": "Some chat history could not be loaded",
+    "noResults": "No matches",
+    "dependency": "Prerequisite",
+    "depMet": "Prerequisite met",
+    "noDependency": "None",
+    "assignHint": "Assigned bots generate text only, without tools or file access. Work starts once the prerequisite is complete."
   }
 }
 __exports["dictionaries"] = dictionaries;
@@ -3668,9 +3733,7 @@ function normalizeBotRecord(bot, index) {
     section: bot.section || '', private: !!bot.private,
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
-    needsYouCount: Number(bot.needsYouCount ?? 0),
-    segmentEpoch: Number(bot.segmentEpoch ?? 1),
-    contextRatio: Number(bot.contextRatio ?? (isMain ? 0.24 : 0.38)),
+    needsYouCount: 0,
   }
 }
 
@@ -3679,102 +3742,17 @@ function message(key, params) {
   return { key, params }
 }
 
-function buildSeedBoard(bots) {
-  const boardByBot = {}
-  const memoryByBot = {}
-  const wikiByBot = {}
-  const patrolByBot = {}
-
-  for (const bot of bots) {
-    boardByBot[bot.id] = [
-      {
-        id: `${bot.id}-t1`,
-        title: message('organizeContext', { botId: bot.id }),
-        owner: 'bot',
-        done: true,
-        needsYou: false,
-        tag: message('completed'),
-      },
-      {
-        id: `${bot.id}-t2`,
-        title: bot.needsYouCount > 0 ? message('confirmParams') : message('observe'),
-        owner: bot.needsYouCount > 0 ? 'human' : 'bot',
-        done: false,
-        needsYou: bot.needsYouCount > 0,
-        tag: bot.needsYouCount > 0 ? message('needsYou') : message('progress'),
-      },
-    ]
-
-    memoryByBot[bot.id] = [
-      {
-        id: `${bot.id}-m1`,
-        kind: 'pinned',
-        title: message('boundaries'),
-        summary: message('rules'),
-        updatedAt: message('today'),
-      },
-      {
-        id: `${bot.id}-m2`,
-        kind: 'core',
-        title: message('preferences'),
-        summary: message('preferenceText'),
-        updatedAt: message('yesterday'),
-      },
-      {
-        id: `${bot.id}-m3`,
-        kind: 'archive',
-        title: message('summary'),
-        summary: message('scan'),
-        updatedAt: message('twoDays'),
-      },
-    ]
-
-    wikiByBot[bot.id] = [
-      {
-        id: `${bot.id}-w1`,
-        topic: message('notes', { botId: bot.id }),
-        summary: message('wikiText'),
-        entries: 4,
-      },
-    ]
-
-    patrolByBot[bot.id] = bot.id === 'repo-watcher'
-      ? [
-          {
-            id: `${bot.id}-p1`,
-            title: message('found'),
-            severity: 'info',
-            summary: message('suggestTests'),
-            frozenProposal: {
-              id: `freeze-${bot.id}-1`,
-              title: message('threshold'),
-              params: { patrolIntervalSec: 900, silentMode: true, autoArchiveDays: 7 },
-              status: 'pending',
-            },
-          },
-        ]
-      : [
-          {
-            id: `${bot.id}-p1`,
-            title: message('healthy'),
-            severity: 'ok',
-            summary: message('stable'),
-          },
-        ]
-  }
-  return { boardByBot, memoryByBot, wikiByBot, patrolByBot }
-}
-
 const INITIAL_RAW_BOTS = [
-  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.22 },
-  { id: 'research-bot', avatarId: 'sprout', ink: 'moss', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.42 },
-  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet', needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.18 },
-  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate', needsYouCount: 1, segmentEpoch: 1, contextRatio: 0.31 },
+  { id: 'main-bot', isMain: true, avatarId: 'pebble', ink: 'teal' },
+  { id: 'research-bot', avatarId: 'sprout', ink: 'moss' },
+  { id: 'writer-bot', avatarId: 'cloud', ink: 'violet' },
+  { id: 'repo-watcher', avatarId: 'radar', ink: 'slate' },
 ]
 
 function createBotsStore(t = key => key) {
   const initialBots = INITIAL_RAW_BOTS.map((bot, index) => normalizeBotRecord({ ...bot, name: message(`${bot.id}.name`), role: message(`${bot.id}.role`) }, index))
-  const seeds = buildSeedBoard(initialBots)
+  let boardRevision = 0
+  let polling = false
   const storedMode = safeStorageGet(MODE_STORAGE_KEY, 'agent')
   const storedMotion = safeStorageGet(MOTION_STORAGE_KEY, 'expressive')
 
@@ -3788,11 +3766,8 @@ function createBotsStore(t = key => key) {
     inboxFilter: 'all', // 'all' | 'needs-you' | 'system'
     memoryQuery: '',
     dialog: null, // { type: 'new-bot' | 'new-task' | 'approval' | 'memory' | 'rollback' | 'search' | 'diagnostics', data?: any }
-    boardByBot: seeds.boardByBot,
-    memoryByBot: seeds.memoryByBot,
-    wikiByBot: seeds.wikiByBot,
-    patrolByBot: seeds.patrolByBot,
-    cowSnapshotsByBot: {},
+    tasks: [], boardBusy: false, boardError: false,
+    memoryByBot: {}, wikiByBot: {}, patrolByBot: {},
     probeReport: null,
     syncing: false,
     error: null,
@@ -3809,22 +3784,15 @@ function createBotsStore(t = key => key) {
 
   const setState = (patch) => {
     state = typeof patch === 'function' ? patch(state) : { ...state, ...patch }
-    notify()
-  }
-
-  const ensureBotCollections = (bots, curState) => {
-    const boardByBot = { ...curState.boardByBot }
-    const memoryByBot = { ...curState.memoryByBot }
-    const wikiByBot = { ...curState.wikiByBot }
-    const patrolByBot = { ...curState.patrolByBot }
-    const freshSeeds = buildSeedBoard(bots)
-    for (const b of bots) {
-      if (!boardByBot[b.id]) boardByBot[b.id] = freshSeeds.boardByBot[b.id]
-      if (!memoryByBot[b.id]) memoryByBot[b.id] = freshSeeds.memoryByBot[b.id]
-      if (!wikiByBot[b.id]) wikiByBot[b.id] = freshSeeds.wikiByBot[b.id]
-      if (!patrolByBot[b.id]) patrolByBot[b.id] = freshSeeds.patrolByBot[b.id]
+    if (patch.tasks || patch.bots || patch.patrolByBot) {
+      const counts = new Map()
+      for (const task of state.tasks) {
+        if (task.status === 'review') counts.set(task.assignee, (counts.get(task.assignee) || 0) + 1)
+      }
+      state.bots = state.bots.map(bot => ({ ...bot, needsYouCount: (counts.get(bot.id) || 0) +
+        (state.patrolByBot[bot.id] || []).filter(p => p.frozenProposal?.status === 'pending').length }))
     }
-    return { boardByBot, memoryByBot, wikiByBot, patrolByBot }
+    notify()
   }
 
   return {
@@ -3897,7 +3865,7 @@ function createBotsStore(t = key => key) {
       setState({ memoryQuery: q })
     },
     openDialog(type, data = null) {
-      setState({ dialog: { type, data }, deleteError: false, menuError: null, menuNotice: null })
+      setState({ boardWriteError: false, dialog: { type, data }, deleteError: false, menuError: null, menuNotice: null })
     },
     closeDialog() {
       if (state.menuBusy || state.deleting) return
@@ -3933,19 +3901,13 @@ function createBotsStore(t = key => key) {
       if (!payload || !Array.isArray(payload.bots)) return
       rosterRevision++
       const normalized = payload.bots.filter(b => !deleted.has(b.id)).map(normalizeBotRecord)
-      for (const bot of normalized) {
-        const local = state.bots.find(b => b.id === bot.id)
-        if (local && state.probeReport) bot.needsYouCount = local.needsYouCount
-      }
       normalized.push(...state.bots.filter(b => offline.has(b.id)))
-      const collections = ensureBotCollections(normalized, state)
       const selectedExists = normalized.some((b) => b.id === state.selectedBotId && !b.hidden)
       setState({
         bots: normalized,
         selectedBotId: selectedExists ? state.selectedBotId : normalized[0]?.id ?? null,
         probeReport: payload,
         error: null,
-        ...collections,
       })
     },
     async refreshStatus(fetchImpl = globalThis.fetch) {
@@ -3987,8 +3949,7 @@ function createBotsStore(t = key => key) {
       const nextBot = normalizeBotRecord({ id: localId, name: trimmed, role, avatarId, ink, isMain: false }, state.bots.length)
       offline.add(localId)
       const bots = [...state.bots, nextBot]
-      const collections = ensureBotCollections(bots, state)
-      setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null, ...collections })
+      setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null })
       return nextBot
     },
     async deleteBot(botId, fetchImpl = globalThis.fetch) {
@@ -4007,7 +3968,7 @@ function createBotsStore(t = key => key) {
         deleted.add(botId)
         const bots = state.bots.filter(b => b.id !== botId)
         const patch = {}
-        for (const key of ['chats', 'boardByBot', 'memoryByBot', 'wikiByBot', 'patrolByBot', 'cowSnapshotsByBot']) {
+        for (const key of ['chats', 'memoryByBot', 'wikiByBot', 'patrolByBot']) {
           patch[key] = { ...state[key] }
           delete patch[key][botId]
         }
@@ -4019,55 +3980,31 @@ function createBotsStore(t = key => key) {
         return false
       }
     },
-    abandonWait(botId, waitId) {
-      const tasks = state.boardByBot[botId] || []
-      const next = tasks.map(item => item.id === waitId ? { ...item, waitFor: null } : item)
-      setState({ boardByBot: { ...state.boardByBot, [botId]: next } })
-    },
-    addBoardTask(botId, { title, owner = 'human', needsYou = false, waitFor }) {
-      const text = (title || '').trim()
-      if (!text) return
-      const item = {
-        id: `task-${Date.now().toString(36)}`,
-        title: text,
-        owner,
-        done: false,
-        needsYou: Boolean(needsYou),
-        tag: needsYou ? message('needsYou') : owner === 'human' ? message('todo') : message('shared'),
+    async board(action = 'list', fields = {}, fetchImpl = globalThis.fetch) {
+      const read = action === 'list'
+      if (state.boardBusy || (read && polling)) return false
+      const revision = ++boardRevision
+      if (read) polling = true
+      else setState({ boardBusy: true, boardWriteError: false })
+      try {
+        const res = await fetchImpl('/api/dk-dsh-bots/board', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...fields, action }),
+        })
+        const data = await res.json()
+        if (!res.ok || !Array.isArray(data.tasks)) throw new Error('Invalid board response')
+        if (revision !== boardRevision) return false
+        if (!read || state.boardError || JSON.stringify(data.tasks) !== JSON.stringify(state.tasks)) {
+          setState({ tasks: data.tasks, boardError: false, ...(!read && { boardWriteError: false }) })
+        }
+        return true
+      } catch {
+        if (revision === boardRevision) setState(read ? { boardError: true } : { boardWriteError: true })
+        return false
+      } finally {
+        if (read) polling = false
+        else setState({ boardBusy: false })
       }
-      const boardByBot = { ...state.boardByBot }
-      if (waitFor && waitFor !== botId && state.bots.some(b => b.id === waitFor)) {
-        const assigned = { ...item, id: `${item.id}-assigned`, owner: 'bot', needsYou: false, tag: message('shared') }
-        boardByBot[waitFor] = [assigned, ...boardByBot[waitFor]]
-        item.waitFor = { botId: waitFor, taskId: assigned.id }
-      }
-      const list = state.boardByBot[botId] || []
-      const bots = state.bots.map((b) =>
-        b.id === botId && needsYou ? { ...b, needsYouCount: b.needsYouCount + 1 } : b,
-      )
-      setState({
-        bots,
-        boardByBot: { ...boardByBot, [botId]: [item, ...list] },
-        dialog: null,
-        lastNotice: message('added'),
-      })
-    },
-    toggleBoardTask(botId, taskId) {
-      const list = state.boardByBot[botId] || []
-      let delta = 0
-      const nextList = list.map((item) => {
-        if (item.id !== taskId) return item
-        const nextDone = !item.done
-        if (item.needsYou) delta = nextDone ? -1 : 1
-        return { ...item, done: nextDone, tag: nextDone ? message('completed') : item.needsYou ? message('needsYou') : message('progress') }
-      })
-      const bots = state.bots.map((b) =>
-        b.id === botId ? { ...b, needsYouCount: Math.max(0, b.needsYouCount + delta) } : b,
-      )
-      setState({
-        bots,
-        boardByBot: { ...state.boardByBot, [botId]: nextList },
-      })
     },
     resolveFrozenApproval(botId, proposalId, decision) {
       const list = state.patrolByBot[botId] || []
@@ -4081,39 +4018,10 @@ function createBotsStore(t = key => key) {
           },
         }
       })
-      const bots = state.bots.map((b) =>
-        b.id === botId ? { ...b, needsYouCount: Math.max(0, b.needsYouCount - 1) } : b,
-      )
       setState({
-        bots,
         patrolByBot: { ...state.patrolByBot, [botId]: nextPatrol },
         dialog: null,
         lastNotice: decision === 'approved' ? message('applied') : message('declined'),
-      })
-    },
-    rollbackCowSnapshot(botId) {
-      const snap = state.cowSnapshotsByBot[botId]
-      if (!snap) return
-      const nextSnaps = { ...state.cowSnapshotsByBot }
-      delete nextSnaps[botId]
-      setState({
-        boardByBot: { ...state.boardByBot, [botId]: snap.board },
-        cowSnapshotsByBot: nextSnaps,
-        dialog: null,
-        lastNotice: message('restored', { epoch: snap.epoch, time: snap.createdAt }),
-      })
-    },
-    triggerAutoDream(botId) {
-      const current = state.wikiByBot[botId] || []
-      const nextEntry = {
-        id: `wiki-dream-${Date.now().toString(36)}`,
-        topic: message('dream'),
-        summary: message('dreamText'),
-        entries: 1,
-      }
-      setState({
-        wikiByBot: { ...state.wikiByBot, [botId]: [nextEntry, ...current] },
-        lastNotice: message('dreamDone'),
       })
     },
   }
@@ -4125,8 +4033,7 @@ function deriveBotAvatarState(bot, snapshot) {
   const patrols = snapshot.patrolByBot?.[bot.id] || []
   if (patrols.some((p) => p.frozenProposal?.status === 'pending')) return 'waiting'
   if (patrols.some((p) => p.severity === 'error')) return 'error'
-  const tasks = snapshot.boardByBot?.[bot.id] || []
-  if (tasks.some((t) => !t.done && t.owner === 'bot')) return 'working'
+  if (snapshot.tasks?.some(task => task.assignee === bot.id && task.status === 'running')) return 'working'
   if (snapshot.selectedBotId === bot.id) return 'listening'
   return 'idle'
 }
@@ -4222,7 +4129,6 @@ function renderBotMenu({ React, t, store, snap, actions, dlgRef, type, data, Bot
         main && snap.bots.filter(b => b.isMain).length > 1 && item(t('menuRemoveMain'), 'star', () => update('main', { isMain: false }), { slash: true })],
       [item(t('menuMarkdown'), 'markdown', () => actions.copyConversation(bot.id, 'markdown')),
         item(t('menuID'), 'id', () => actions.copyConversation(bot.id, 'id'))],
-      (bot.waits ?? []).map(wait => item(t('menuAbandon', { name: wait.name }), 'stop', () => actions.abandonWait(bot.id, wait.id), { key: wait.id })),
       [!main && item(t('menuHide'), 'hide', flags({ hidden: true })), !main && item(t('deleteBot'), 'trash', open('delete-bot'), { danger: true })],
     ]
     const title = t('botOptions', { name: bot.name })
@@ -4386,14 +4292,6 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
   function useSnapshot() {
     const snap = useStoreSnapshot(React, store)
     const bots = snap.bots.map(displayBot)
-    for (const bot of bots) {
-      bot.waits = (snap.boardByBot[bot.id] || []).flatMap(task => {
-        if (!task.waitFor || task.done) return []
-        const target = bots.find(b => b.id === task.waitFor.botId)
-        if (!target || !snap.boardByBot[target.id]?.some(item => item.id === task.waitFor.taskId && !item.done)) return []
-        return [{ id: task.id, name: target.name }]
-      })
-    }
     return { ...snap, bots, lastNotice: text(snap.lastNotice) }
   }
 
@@ -4406,6 +4304,11 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
   const IconSidebar = () => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, 'aria-hidden': true },
     h('rect', { x: 2, y: 2.5, width: 12, height: 11, rx: 2 }),
     h('path', { d: 'M6 2.5v11' }))
+  const IconBoard = () => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, 'aria-hidden': true },
+    h('rect', { x: 2, y: 2.5, width: 12, height: 11, rx: 2 }),
+    h('path', { d: 'M6 2.5v11M10 2.5v11' }))
+  const IconHistory = () => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, 'aria-hidden': true },
+    h('circle', { cx: 8, cy: 8, r: 6 }), h('path', { d: 'M8 4.5V8l2.5 1.5', strokeLinecap: 'round' }))
   const IconInbox = () => h('svg', { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, 'aria-hidden': true },
     h('path', { d: 'M2.5 9.5l1.6-6h7.8l1.6 6v4H2.5z', strokeLinejoin: 'round' }),
     h('path', { d: 'M2.5 9.5h3.2l1 1.8h2.6l1-1.8h3.2' }))
@@ -4448,7 +4351,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
       store.openDialog('bot-menu', { botId: bot.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom })
     }
     const snap = useSnapshot()
-    const activeId = snap.selectedBotId
+    const activeId = snap.panel === 'board' || snap.panel === 'inbox' ? null : snap.selectedBotId
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
     const groups = new Map()
@@ -4473,6 +4376,17 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         'aria-label': label, 'aria-haspopup': 'dialog', onClick: e => menu(e, bot) }, '⋯')
     }
     const totalNeedsYou = pendingCount(snap)
+
+    function panelButton(panel, label, Icon, count) {
+      return h('button', {
+        type: 'button', className: wide ? 'bt-side-nav' : 'bt-round', title: label,
+        'aria-current': snap.panel === panel ? 'page' : undefined,
+        onClick: () => actions.openPanel(panel),
+      }, h(Icon), wide && h('span', { style: { flex: 1, textAlign: 'left' } }, label),
+      count > 0 && h('span', { className: 'bt-unread' }, String(count)))
+    }
+    const board = panelButton('board', t('globalBoard'), IconBoard)
+    const inbox = panelButton('inbox', t('inbox'), IconInbox, totalNeedsYou)
 
     if (!wide) {
       return h('aside', { className: 'bt-side is-rail', 'data-dk-bots-sidebar': 'rail' },
@@ -4502,7 +4416,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
             interactive: false,
           }), bot.unread && h('span', { className: 'bt-unread-dot' })))),
         h('div', { className: 'bt-side-foot' },
-          h('button', { type: 'button', className: 'bt-round', title: t('inbox'), onClick: () => actions.openInbox() }, h(IconInbox)),
+          board, inbox,
           h('button', { type: 'button', className: 'bt-round', title: t('back'), onClick: () => actions.exitBotMode() }, h(IconBack))))
     }
 
@@ -4582,14 +4496,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
       h('div', { className: 'bt-side-foot' },
         snap.bots.some(b => b.hidden) && h('button', { type: 'button', className: 'bt-side-nav',
           onClick: () => store.openDialog('bot-hidden') }, t('menuHidden'), ' · ', snap.bots.filter(b => b.hidden).length),
-        h('button', {
-          type: 'button',
-          className: 'bt-side-nav',
-          onClick: () => actions.openInbox(),
-        },
-        h(IconInbox),
-        h('span', { style: { flex: 1, textAlign: 'left' } }, t('inbox')),
-        totalNeedsYou > 0 ? h('span', { className: 'bt-unread' }, String(totalNeedsYou)) : null),
+        board, inbox,
         h('button', {
           type: 'button',
           className: 'bt-exit-pill',
@@ -4602,6 +4509,24 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
 
   function BotWindow() {
     const snap = useSnapshot()
+    React.useEffect(() => {
+      if (snap.surfaceMode !== 'bot') return
+      let loading = false
+      async function refresh() {
+        if (document.hidden || loading) return
+        loading = true
+        try { await store.board('list') }
+        catch { /* Keep the last snapshot and retry on the next visible tick. */ }
+        finally { loading = false }
+      }
+      refresh()
+      const timer = setInterval(refresh, 4000)
+      document.addEventListener('visibilitychange', refresh)
+      return () => {
+        clearInterval(timer)
+        document.removeEventListener('visibilitychange', refresh)
+      }
+    }, [snap.surfaceMode])
     React.useEffect(() => {
       if (!snap.menuNotice) return
       const timer = setTimeout(() => store.dismissMenuNotice(), 2200)
@@ -4616,10 +4541,15 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     }, [snap.surfaceMode])
     if (snap.surfaceMode !== 'bot') return null
     return h('dialog', { className: 'bt-window', ref, 'aria-label': t('bots'),
-      onCancel: e => { if (e.target === e.currentTarget) { e.preventDefault(); actions.exitBotMode() } },
+      onCancel: e => {
+        if (e.target !== e.currentTarget) return
+        e.preventDefault()
+        if (snap.panel) store.setPanel(null)
+        else actions.exitBotMode()
+      },
       onKeyDown: e => e.stopPropagation() },
       h(BotsSidebar, { collapsed: snap.collapsed }),
-      snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
+      snap.panel === 'board' ? h(GlobalBoard) : snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
       snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
         h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
         h(DetailsDrawer)),
@@ -4642,13 +4572,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     const send = () => store.chat(id, 'send')
     return h('section', { className: 'bt-chat', 'data-dk-chat': id },
       h('header', { className: 'bt-home-bar' },
-        h('button', { className: 'bt-round', title: t('toggle'), onClick: actions.toggleSidebar }, h(IconSidebar)),
         h(DynamicIslandHeader, { busy: chat?.busy === 'send' })),
-      h('div', { className: 'bt-threads' },
-        h('select', { value: chat?.threadId || '', disabled, 'aria-label': t('threads'),
-          onChange: e => store.chat(id, 'load', e.target.value) },
-          chat?.threads.map(thread => h('option', { key: thread.id, value: thread.id }, thread.title || t('newChat')))),
-        h('button', { className: 'bt-btn', disabled, onClick: () => actions.createAndOpenSession(id) }, '+ ', t('newChat'))),
       h('div', { className: 'bt-chat-body' },
         !chat?.messages.length && chat?.busy !== 'send' && h('div', { className: 'bt-welcome' },
           h(BotAvatar, { botId: id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
@@ -4666,15 +4590,19 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
               e.preventDefault(); send()
             }
           } }),
-        h('button', { className: 'bt-btn bt-btn-primary', disabled: disabled || !chat.draft.trim() }, t('send'))))
+        h('div', { className: 'bt-compose-actions' },
+          h('button', { type: 'button', className: 'bt-btn bt-history',
+            onClick: () => store.openDialog('search', { botId: bot.id, history: true }) }, h(IconHistory), t('history')),
+          h('button', { className: 'bt-btn bt-btn-primary', disabled: disabled || !chat.draft.trim() }, t('send')))))
   }
 
   function DynamicIslandHeader(props) {
     const snap = useSnapshot()
     const bot = snap.bots.find(b => b.id === snap.selectedBotId)
     if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || t('select'))
-    const avatarState = props.busy ? 'working' : snap.chats[bot.id]?.failed ? 'error' : 'idle'
-    const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
+    const activity = deriveBotAvatarState(bot, snap)
+    const avatarState = props.busy ? 'working' : snap.chats[bot.id]?.failed ? 'error' : activity === 'listening' ? 'idle' : activity
+    const expanded = snap.panel === 'details'
 
     return h('div', { className: 'bt-island-bar', 'data-dk-bots-island': bot.id },
       h('div', { className: 'bt-island-stack' },
@@ -4682,7 +4610,8 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
           type: 'button',
           className: 'bt-island',
           title: `${bot.name} · ${t('details')}`,
-          onClick: () => actions.openDetailsDrawer(bot.id),
+          'aria-expanded': expanded,
+          onClick: () => expanded ? store.setPanel(null) : actions.openDetailsDrawer(bot.id),
         },
         h(BotAvatar, {
           botId: bot.id,
@@ -4694,16 +4623,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         }),
         h('span', { className: 'bt-island-name' }, bot.name),
         h('span', { className: 'bt-island-state' }, stateLabel(t, avatarState)),
-        h('span', { className: 'bt-island-go' }, t('go'))),
-
-        pendingProposal ? h('button', {
-          type: 'button',
-          className: 'bt-island-pod',
-          onClick: () => store.openDialog('approval', { botId: bot.id, item: pendingProposal }),
-        },
-        h('span', { className: 'bt-island-dot' }),
-        h('span', null, t('proposal', { title: text(pendingProposal.frozenProposal.title) })),
-        h('span', { style: { color: 'var(--bt-accent)', fontWeight: 600 } }, t('review'))) : null,
+        h('span', { className: 'bt-island-go' }, expanded ? t('close') : t('go'))),
 
         snap.lastNotice ? h('button', {
           type: 'button',
@@ -4711,15 +4631,105 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
           onClick: () => store.clearNotice(),
         },
         h('span', null, snap.lastNotice),
-        h('span', { style: { color: 'var(--bt-ink-3)' } }, '×')) : null),
+        h('span', { style: { color: 'var(--bt-ink-3)' } }, '×')) : null))
+  }
 
-      h('div', { className: 'bt-island-corner' },
-        h('button', {
-          type: 'button',
-          className: 'bt-round',
-          title: t('showDetails'),
-          onClick: () => actions.openDetailsDrawer(bot.id),
-        }, h(IconSidebar))))
+  function button(label, onClick, disabled = false, primary = false) {
+    return h('button', { type: 'button', className: primary ? 'bt-btn bt-btn-primary' : 'bt-btn', onClick, disabled }, t(label))
+  }
+
+  const ended = task => ['done', 'cancelled'].includes(task.status)
+  function boardNotice(snap) {
+    return (snap.boardError || snap.boardWriteError) && h('div', { role: 'alert', className: 'bt-card-body' },
+      t(snap.boardWriteError ? 'taskFailed' : 'boardUnavailable'), ' ', button('refresh', () => store.board()))
+  }
+
+  async function mutate(snap, action, id) {
+    if (await store.board(action, { id }) && snap.dialog && store.getSnapshot().dialog === snap.dialog) store.closeDialog()
+  }
+
+  function taskCard(snap, task, full = false) {
+    const owner = snap.bots.find(b => b.id === task.assignee)
+    const dep = snap.tasks.find(x => x.id === task.dependsOn)
+    const blocked = dep && dep.status !== 'done'
+    const busy = snap.boardBusy
+    return h('article', { className: 'bt-card bt-board-task', key: task.id },
+      h('div', { className: 'bt-card-head' }, h('span', { className: 'bt-card-meta' }, owner ? '@' + owner.name : t('unassigned')),
+        h('span', { className: 'bt-chip' }, t('task_' + task.status))),
+      h('strong', { className: 'bt-card-title' }, task.title),
+      dep && h('div', { className: 'bt-card-meta' }, t(blocked ? 'dependency' : 'depMet'), ' · ', dep.title),
+      task.result && h('div', { className: 'bt-card-body', style: { whiteSpace: 'pre-wrap', maxHeight: full ? '45vh' : 110, overflow: 'auto' } },
+        task.status === 'pending' ? t('retryTask') : task.result),
+      h('div', { className: 'bt-board-actions' },
+        !full && task.result && button('view', () => store.openDialog('task', { id: task.id })),
+        !ended(task) && button(task.assignee ? 'reassign' : 'assignTask', () => store.openDialog('new-task', { id: task.id }), busy),
+        task.status === 'pending' && button(task.assignee ? 'startTask' : 'finishTask', () => mutate(snap, task.assignee ? 'run' : 'complete', task.id), busy || blocked),
+        task.status === 'review' && button('approveTask', () => mutate(snap, 'approve', task.id), busy, true),
+        !ended(task) && button('cancelTask', () => store.openDialog('cancel-task', { id: task.id }), busy)))
+  }
+
+  function GlobalBoard() {
+    const snap = useSnapshot()
+    const [filter, setFilter] = React.useState('all')
+    const shown = snap.tasks.filter(x => filter === 'all' || (filter === 'current' ? x.assignee === snap.selectedBotId : filter === 'unassigned' ? !x.assignee : x.status === filter))
+    return h('main', { className: 'bt-global-board' },
+      h('div', { className: 'bt-card-head' }, h('h2', null, t('globalBoard')),
+        h('div', { className: 'bt-board-actions' }, button('return', () => store.setPanel(null)),
+          button('newTask', () => { setFilter('all'); store.openDialog('new-task', {}) }, snap.boardBusy, true))),
+      h('div', { className: 'bt-board-actions' }, ['all', 'current', 'review', 'done', 'unassigned', 'cancelled'].map(key =>
+        h('button', { key, type: 'button', className: 'bt-btn', 'aria-pressed': filter === key, onClick: () => setFilter(key) },
+          key === 'current' ? snap.bots.find(b => b.id === snap.selectedBotId)?.name : t(['all', 'unassigned'].includes(key) ? key : 'task_' + key)))),
+      boardNotice(snap),
+      h('div', { className: 'bt-board-columns' }, [['pending'], ['running'], ['review'], ['done', 'cancelled']].map(group => {
+        const tasks = shown.filter(x => group.includes(x.status))
+        if (filter !== 'all' && !tasks.length) return null
+        return h('section', { key: group[0] }, h('strong', null, t(group.length > 1 ? 'taskClosed' : 'task_' + group[0]), ' · ', tasks.length),
+          tasks.map(task => taskCard(snap, task)))
+      })), !shown.length && h('p', { className: 'bt-card-meta' }, t('emptyBoard')))
+  }
+
+  function SearchResults({ botId }) {
+    const snap = useSnapshot()
+    const [query, setQuery] = React.useState('')
+    const [results, setResults] = React.useState([])
+    const [failed, setFailed] = React.useState(false)
+    const [loading, setLoading] = React.useState(false)
+    const ids = JSON.stringify(botId ? [botId] : snap.bots.map(b => b.id))
+    const q = query.trim().toLowerCase()
+    React.useEffect(() => {
+      setResults([])
+      setFailed(false)
+      setLoading(Boolean(q || botId))
+      if (!q && !botId) return
+      const controller = new AbortController()
+      const timer = setTimeout(async () => {
+        const rows = await Promise.all(JSON.parse(ids).map(async id => {
+          try {
+            const res = await fetch('/api/dk-dsh-bots/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: q ? 'search' : 'recent', botId: id, query: q }), signal: controller.signal })
+            if (!res.ok) throw new Error('Search failed')
+            return (await res.json()).hits.map(hit => ({ ...hit, id }))
+          } catch {
+            if (!controller.signal.aborted) setFailed(true)
+            return []
+          }
+        }))
+        if (!controller.signal.aborted) { setResults(rows.flat()); setLoading(false) }
+      }, 250)
+      return () => { clearTimeout(timer); controller.abort() }
+    }, [ids, q, botId])
+    const tasks = botId ? [] : snap.tasks.filter(x => `${x.title} ${x.result}`.toLowerCase().includes(q))
+    return h('div', { className: 'bt-board-form' },
+      h('input', { type: 'search', maxLength: 256, className: 'bt-input', placeholder: t('keywords'), value: query, autoFocus: true, onChange: e => setQuery(e.target.value) }),
+      failed && h('div', { role: 'alert' }, t('historyFailed')),
+      h('div', { style: { maxHeight: '55vh', overflowY: 'auto' } },
+        tasks.map(task => h('button', { key: task.id, className: 'bt-mem-row', onClick: () => store.openDialog('task', { id: task.id }) },
+          h('small', null, t('globalBoard'), ' · ', t('task_' + task.status)), h('strong', null, task.title))),
+        results.map((hit, i) => h('details', { className: 'bt-card bt-board-task', key: i },
+          h('summary', null, snap.bots.find(b => b.id === hit.id)?.name, ' · ', hit.prompt),
+          h('div', { style: { whiteSpace: 'pre-wrap' } }, hit.reply))),
+        loading && h('small', { role: 'status' }, '…'),
+        !loading && !failed && !tasks.length && !results.length && h('small', null, t('noResults'))))
   }
 
   function DetailsDrawerTitle() {
@@ -4733,40 +4743,17 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     const bot = snap.bots.find((b) => b.id === snap.selectedBotId) || snap.bots[0]
     if (!bot) return null
 
-    const avatarState = deriveBotAvatarState(bot, snap)
-    const tasks = snap.boardByBot[bot.id] || []
+    const tasks = snap.tasks.filter(task => task.assignee === bot.id)
     const memories = snap.memoryByBot[bot.id] || []
     const wikis = snap.wikiByBot[bot.id] || []
     const patrols = snap.patrolByBot[bot.id] || []
-    const cowSnap = snap.cowSnapshotsByBot[bot.id]
     const query = (snap.memoryQuery || '').trim().toLowerCase()
     const filteredMemories = query
       ? memories.filter((m) => (`${text(m.title)} ${text(m.summary)}`).toLowerCase().includes(query))
       : memories
 
     return h('div', { className: 'bt-panel', 'data-dk-bots-drawer': bot.id },
-      h('div', { className: 'bt-drawer-head' },
-        h(BotAvatar, {
-          botId: bot.id,
-          avatarId: bot.avatarId,
-          ink: bot.ink,
-          state: avatarState,
-          motion: snap.motionTier,
-          size: 64,
-        }),
-        h('div', { className: 'bt-drawer-name' }, bot.name),
-        h('div', { className: 'bt-drawer-role' }, bot.role),
-        h('div', { className: 'bt-drawer-actions' },
-          h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('newChat'), onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
-            h('span', null, t('newChat'))),
-          h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('memories'), onClick: () => store.openDialog('memory', { botId: bot.id }) }, t('memoryIcon')),
-            h('span', null, t('memories'))),
-          h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('diag'), onClick: () => store.openDialog('diagnostics') }, t('diagIcon')),
-            h('span', null, t('diag'))))),
-
+      h('div', { className: 'bt-card-title' }, t('details')),
       h('div', { className: 'bt-seg', role: 'tablist' },
         [['board', t('board')], ['memory', t('memory')], ['wiki', t('wiki')], ['patrol', t('patrol')]].map(([key, label]) =>
           h('button', {
@@ -4780,26 +4767,14 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
 
       snap.activeDrawerTab === 'board' ? h(Frag, null,
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-          h('span', { className: 'bt-card-meta' }, t('tasks', { count: tasks.filter(x => !x.done).length })),
+          h('span', { className: 'bt-card-meta' }, t('tasks', { count: tasks.filter(x => !ended(x)).length })),
           h('button', { type: 'button', className: 'bt-btn', onClick: () => store.openDialog('new-task', { botId: bot.id }) }, t('newTask'))),
-        cowSnap ? h('div', { className: 'bt-card' },
-          h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, t('snapshot')),
-            h('button', { type: 'button', className: 'bt-btn bt-btn-danger', onClick: () => store.openDialog('rollback', { botId: bot.id, snapshot: cowSnap }) }, t('rollback'))),
-          h('div', { className: 'bt-card-body' }, t('saved', { epoch: cowSnap.epoch, time: cowSnap.createdAt }))) : null,
-        tasks.map((task) => h('div', { key: task.id, className: 'bt-task-row' },
-          h('input', {
-            type: 'checkbox',
-            checked: task.done,
-            onChange: () => store.toggleBoardTask(bot.id, task.id),
-            style: { marginTop: 3 },
-          }),
-          h('div', { style: { flex: 1, minWidth: 0 } },
-            h('div', { style: { textDecoration: task.done ? 'line-through' : 'none', color: task.done ? 'var(--bt-ink-3)' : 'var(--bt-ink)' } }, text(task.title)),
-            h('div', { className: 'bt-card-meta' }, `${task.owner === 'human' ? t('human') : bot.name} · ${text(task.tag)}`,
-              bot.waits.filter(w => w.id === task.id).map(w => h('span', { key: w.id }, ' · ', t('menuWaiting', { name: w.name })))))))) : null,
+        boardNotice(snap),
+        tasks.map(task => taskCard(snap, task)),
+        button('globalBoard', () => store.setPanel('board'))) : null,
 
       snap.activeDrawerTab === 'memory' ? h(Frag, null,
+        !memories.length && h('div', { className: 'bt-card-meta' }, t('emptyMemory')),
         h('input', {
           type: 'search',
           className: 'bt-input',
@@ -4819,9 +4794,7 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         h('div', { className: 'bt-card-body' }, text(mem.summary))))) : null,
 
       snap.activeDrawerTab === 'wiki' ? h(Frag, null,
-        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-          h('span', { className: 'bt-card-meta' }, t('knowledge')),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.triggerAutoDream(bot.id) }, t('organize'))),
+        !wikis.length && h('div', { className: 'bt-card-meta' }, t('emptyWiki')),
         wikis.map((w) => h('div', { key: w.id, className: 'bt-card' },
           h('div', { className: 'bt-card-head' },
             h('span', { className: 'bt-card-title' }, text(w.topic)),
@@ -4858,9 +4831,10 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
   function inboxItems(snap) {
     const items = []
     for (const bot of snap.bots) {
-      for (const tItem of snap.boardByBot[bot.id] || []) {
-        if (!tItem.done && tItem.needsYou) {
-          items.push({ id: `b-${tItem.id}`, category: 'needs-you', bot, title: text(tItem.title), summary: t('awaiting', { name: bot.name }), action: () => actions.openDetailsDrawer(bot.id) })
+      for (const task of snap.tasks) {
+        if (task.assignee === bot.id && task.status === 'review') {
+          items.push({ id: task.id, category: 'needs-you', bot, title: task.title, summary: bot.name,
+            action: () => store.openDialog('task', { id: task.id }) })
         }
       }
       for (const pItem of snap.patrolByBot[bot.id] || []) {
@@ -4876,13 +4850,13 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
   }
 
   function pendingCount(snap) {
-    return inboxItems(snap).filter((item) => item.category === 'needs-you' && !item.bot.muted).length
+    return snap.bots.reduce((n, bot) => n + bot.needsYouCount, 0)
   }
 
   function InboxPanel() {
     const snap = useSnapshot()
     const items = inboxItems(snap)
-    const shown = items.filter((it) => snap.inboxFilter === 'all' || it.category === snap.inboxFilter)
+    const shown = items.filter(it => snap.inboxFilter === 'all' || it.category === snap.inboxFilter || it.bot.id === snap.inboxFilter)
     const urgent = items.find((it) => it.urgent)
 
     return h('div', { className: 'bt-inbox', 'data-dk-bots-inbox': 'root' },
@@ -4903,7 +4877,10 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
               onClick: () => store.setInboxFilter(key),
             }, label))),
 
-        urgent ? h('div', { className: 'bt-deepview' },
+        boardNotice(snap),
+        h('div', { className: 'bt-board-actions' }, snap.bots.map(bot => h('button', { type: 'button', key: bot.id,
+          className: 'bt-btn', 'aria-pressed': snap.inboxFilter === bot.id, onClick: () => store.setInboxFilter(bot.id) }, `${bot.name} · ${bot.needsYouCount}`))),
+        urgent && shown.includes(urgent) ? h('div', { className: 'bt-deepview' },
           h('div', { className: 'bt-card-head' },
             h('span', { className: 'bt-card-title' }, t('urgent', { name: urgent.bot.name })),
             h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: urgent.action }, t('reviewNow'))),
@@ -4935,7 +4912,6 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
     const [newInk, setNewInk] = React.useState('teal')
     const [taskTitle, setTaskTitle] = React.useState('')
     const [invalid, setInvalid] = React.useState(false)
-    const [searchQ, setSearchQ] = React.useState('')
 
     React.useEffect(() => {
       setInvalid(false)
@@ -5020,25 +4996,38 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8 } },
           h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('cancel')),
           h('button', { type: 'submit', className: 'bt-btn bt-btn-primary' }, t('create')))))
+    } else if (type === 'task' || type === 'cancel-task') {
+      const task = snap.tasks.find(x => x.id === data.id)
+      title = t(type === 'task' ? 'globalBoard' : 'cancelTask')
+      body = !task ? t('empty') : type === 'task' ? h(Frag, null, boardNotice(snap), taskCard(snap, task, true)) :
+        h(Frag, null, h('p', null, task.title), boardNotice(snap),
+          button('confirm', () => mutate(snap, 'cancel', task.id), snap.boardBusy, true))
     } else if (type === 'new-task') {
-      title = t('addTask')
-      body = h('form', {
-        noValidate: true,
-        onSubmit: (e) => {
-          e.preventDefault()
-          if (!taskTitle.trim()) return setInvalid(true)
-          store.addBoardTask(data.botId, { title: taskTitle, owner: 'human', needsYou: true, waitFor: e.currentTarget.elements.waitFor.value })
+      const task = snap.tasks.find(x => x.id === data.id)
+      title = t(task ? 'assignTask' : 'addTask')
+      body = h('form', { className: 'bt-board-form', onSubmit: async e => {
+        e.preventDefault()
+        if (!task && !taskTitle.trim()) return setInvalid(true)
+        const form = new FormData(e.currentTarget)
+        const assignee = form.get('assignee') || null
+        const fields = task ? { id: task.id, assignee } : { title: taskTitle.trim(), assignee, dependsOn: form.get('dependsOn') || null }
+        if (await store.board(task ? 'assign' : 'create', fields)) {
           setTaskTitle('')
-        },
-      },
-      h('input', { className: 'bt-input', placeholder: t('taskInput'), value: taskTitle, onChange: (e) => { setTaskTitle(e.target.value); setInvalid(false) }, required: true, 'aria-invalid': invalid }),
-      h('label', { className: 'bt-card-meta' }, t('menuWaitingFor'),
-        h('select', { name: 'waitFor', className: 'bt-input' }, h('option', { value: '' }, t('menuNoWait')),
-          snap.bots.filter(b => b.id !== data.botId && !b.hidden).map(b => h('option', { key: b.id, value: b.id }, b.name)))),
+          if (store.getSnapshot().dialog === snap.dialog) {
+            store.closeDialog()
+            if (snap.panel === 'details' && assignee !== snap.selectedBotId) store.setPanel('board')
+          }
+        }
+      } },
+      task ? h('strong', null, task.title) : h('input', { className: 'bt-input', placeholder: t('taskInput'), value: taskTitle,
+        onChange: e => { setTaskTitle(e.target.value); setInvalid(false) }, required: true, 'aria-invalid': invalid }),
       invalid && h('span', { role: 'alert' }, t('required')),
-      h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 } },
-        h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('cancel')),
-        h('button', { type: 'submit', className: 'bt-btn bt-btn-primary' }, t('add'))))
+      h('label', null, t('assignTask'), h('select', { name: 'assignee', className: 'bt-input', defaultValue: task?.assignee || data.botId || '' },
+        h('option', { value: '' }, t('unassigned')), snap.bots.filter(b => !b.hidden || task?.assignee === b.id).map(b => h('option', { key: b.id, value: b.id }, '@' + b.name)))),
+      !task && h('label', null, t('dependency'), h('select', { name: 'dependsOn', className: 'bt-input' },
+        h('option', { value: '' }, t('noDependency')), snap.tasks.filter(x => x.status !== 'cancelled').map(x => h('option', { key: x.id, value: x.id }, x.title)))),
+      h('small', { className: 'bt-card-meta' }, t('assignHint')), boardNotice(snap),
+      h('button', { type: 'submit', className: 'bt-btn bt-btn-primary', disabled: snap.boardBusy }, t(task ? 'menuSave' : 'create')))
     } else if (type === 'approval') {
       title = t('approval')
       const prop = data.item.frozenProposal
@@ -5060,39 +5049,10 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
             h('span', { className: 'bt-card-title' }, text(m.title)),
             h('span', { className: 'bt-chip' }, text(m.updatedAt))),
           h('div', { className: 'bt-card-body' }, text(m.summary)))))
-    } else if (type === 'rollback') {
-      title = t('restore')
-      body = h(Frag, null,
-        h('div', { className: 'bt-card-body', style: { marginBottom: 12 } },
-          t('restoreQuestion', { epoch: data.snapshot.epoch, time: data.snapshot.createdAt })),
-        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.closeDialog() }, t('keep')),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-danger', onClick: () => store.rollbackCowSnapshot(data.botId) }, t('confirm'))))
     } else if (type === 'search') {
       wide = true
-      title = t('searchTitle')
-      const q = searchQ.trim().toLowerCase()
-      const hits = []
-      for (const b of snap.bots) {
-        for (const m of snap.memoryByBot[b.id] || []) {
-          if (!q || (`${b.name} ${text(m.title)} ${text(m.summary)}`).toLowerCase().includes(q)) {
-            hits.push({ id: m.id, bot: b, label: text(m.title), desc: text(m.summary) })
-          }
-        }
-      }
-      body = h(Frag, null,
-        h('input', { className: 'bt-input', placeholder: t('keywords'), value: searchQ, onChange: (e) => setSearchQ(e.target.value), style: { marginBottom: 10 } }),
-        h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' } },
-          hits.slice(0, 12).map((hit) => h('button', {
-            key: hit.id,
-            type: 'button',
-            className: 'bt-mem-row',
-            onClick: () => { store.selectBot(hit.bot.id); store.closeDialog(); actions.openDetailsDrawer(hit.bot.id) },
-          },
-          h('div', { className: 'bt-card-head' },
-            h('span', { className: 'bt-card-title' }, hit.label),
-            h('span', { className: 'bt-chip' }, hit.bot.name)),
-          h('div', { className: 'bt-card-body' }, hit.desc)))))
+      title = t(data?.history ? 'history' : 'searchTitle')
+      body = h(SearchResults, { botId: data?.history ? data.botId : null })
     } else if (type === 'diagnostics') {
       wide = true
       title = t('diagnostics')
@@ -5179,6 +5139,9 @@ function apply(ctx) {
     return { ...bot, name: field('name'), role: field('role') }
   }
   const unsubscribe = locale?.subscribe(() => store.refreshLabels())
+  function closeMobileSidebar() {
+    if (!store.getSnapshot().collapsed && globalThis.matchMedia?.('(max-width: 720px)').matches) store.toggleSidebar()
+  }
   const actions = {
     enterBotMode: () => store.setSurfaceMode('bot'),
     exitBotMode() {
@@ -5187,13 +5150,18 @@ function apply(ctx) {
       store.setSurfaceMode('agent')
     },
     toggleSidebar: () => store.toggleSidebar(),
-    openInbox: () => store.setPanel('inbox'),
+    openPanel(panel) {
+      closeMobileSidebar()
+      store.setPanel(panel)
+    },
     closeInbox: () => store.setPanel(null),
     openDetailsDrawer(botId) {
+      closeMobileSidebar()
       store.selectBot(botId)
       store.setPanel('details')
     },
     openBotConversation(botId) {
+      closeMobileSidebar()
       store.selectBot(botId)
       store.setPanel(null)
       if (store.getSnapshot().bots.find(b => b.id === botId)?.unread) {
@@ -5205,12 +5173,7 @@ function apply(ctx) {
       const bot = displayBot(store.getSnapshot().bots.find(b => b.id === id))
       return copyBotConversation(store, bot, format, t('menuYou'))
     }, 'menuCopied'),
-    abandonWait: (id, waitId) => store.menuAction(() => store.abandonWait(id, waitId)),
     deleteBot: id => store.deleteBot(id),
-    createAndOpenSession(id) {
-      store.setPanel(null)
-      return store.chat(id, 'new')
-    },
   }
   const components = createComponents({ React, t, store, BotAvatar, actions, displayBot })
   const disposeStyle = typeof document !== 'undefined'
@@ -5220,6 +5183,7 @@ function apply(ctx) {
   const footer = register('sidebar.footer.action', ENTRY_IDS.footer, -20, components.FooterModeTrigger)
   const overlay = register('shell.overlay', ENTRY_IDS.dialogOverlay, 40, components.BotWindow)
   store.refreshStatus()
+  store.board('list')
   ctx.effect?.(() => () => {
     footer?.()
     overlay?.()
