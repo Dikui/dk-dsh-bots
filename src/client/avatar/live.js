@@ -1,328 +1,537 @@
-// Shared single-RAF clock, viewport/visibility gating, pointer gaze, and React/DOM mount API.
-import { createAvatarEngine } from './engine.js'
-import { computeRenderPlan, renderPlanToSvgDom } from './render.js'
-import { getAvatarBlueprint } from './blueprints.js'
+import { Avatar } from './engine.js'
+import { rigFor, rigJob, rigReady } from './rig.js'
+import { drawShapes, shapesOf } from './render.js'
+import { GRADIENTS, INKS, inkName, isHex } from '../inks.js'
+import { reducedEffects, reducedMotion } from '../effects.js'
+import { REST_MS } from '../motion-rest.js'
+import { CONFETTI_INKS, DOZE_MS, FLAT_ORIGIN, flatPose, MARGIN } from './stage.js'
 
-const instances = new Set()
-let rafId = null
-let lastTs = 0
-let reducedQuery = null
-let reducedHandler = null
-let intersectionObserver = null
-let visibilityHandler = null
-let pointerHandler = null
+// Live marks in the page: a canvas over the mark's flat art, drawn by one shared clock.
+//
+// One set of listeners serves every mark: input (for resting and for marks that follow
+// the pointer), page visibility, which marks are in view, and the motion settings.
+// The clock only asks for frames while some mark moves. A mark at rest sleeps until its
+// next blink or fidget; a mark out of view, or in a hidden page, is skipped. When
+// nobody has touched the window for REST_MS (as for the page's other loops,
+// motion-rest.js), marks finish what they are doing and keep only their state's own
+// moves, further apart and at 30 fps at most: idle and asleep hold still. After
+// DOZE_MS a lively mark at rest nods off, and wakes on input.
+//
+// A mark shows its flat art until it first leaves the rest pose. Only then is its
+// model built (in idle slices) and the canvas put over the art; the move waits for
+// the model, so it never starts on the art and jumps.
 
-function isDarkTheme() {
-  if (typeof document === 'undefined') return true
-  const root = document.documentElement
-  const attr = root?.getAttribute?.('data-theme') || root?.getAttribute?.('data-dsh-theme') || ''
-  if (attr.includes('light')) return false
-  if (attr.includes('dark')) return true
-  if (typeof window !== 'undefined' && window.matchMedia) {
-    return !window.matchMedia('(prefers-color-scheme: light)').matches
-  }
-  return true
-}
+// DOZE_MS and MARGIN live in stage.js: the phone app's clock shares them.
+export { DOZE_MS, MARGIN }
 
-function getReducedMotion() {
-  if (typeof window === 'undefined' || !window.matchMedia) return false
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
+const marks = new Set()
+let frame = 0
+let timer = 0
+let looping = false
+let lastInput = typeof performance === 'undefined' ? 0 : performance.now()
+let resting = false
+let dozing = false
+let watching = false
+let restTimer = 0
+let observer = null
+let settingsObserver = null
+let reduceQuery = null
+// What the settings were when the marks last heard of them; the inks follow the theme.
+let shownSettings = ''
+let shownDark = null
+let themeEpoch = 0
+// The pointer, for marks that follow it: a new position is read on the next frame.
+let pointer = null
+let aimed = true
+let followers = 0
 
-function ensureObserver() {
-  if (intersectionObserver || typeof IntersectionObserver === 'undefined') return
-  intersectionObserver = new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      const inst = e.target.__dkAvatarInst
-      if (inst) inst.visible = e.isIntersecting
-    }
-  }, { threshold: 0.01 })
-}
-
-function tick(ts) {
-  rafId = null
-  if (instances.size === 0) {
-    teardownClock()
-    return
-  }
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-    lastTs = 0
-    return
-  }
-  const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60
-  lastTs = ts
-  const dark = isDarkTheme()
-  const reduced = getReducedMotion()
-
-  for (const inst of instances) {
-    if (!inst.visible || !inst.svg) continue
-    inst.engine.setReducedMotion(reduced)
-    const frame = inst.engine.step(dt)
-    const plan = computeRenderPlan(inst.blueprint, frame, {
-      ink: inst.ink,
-      size: inst.size,
-      dark,
-    })
-    renderPlanToSvgDom(inst.svg, plan)
-    inst.onFrame?.(frame, plan)
-  }
-
-  if (instances.size > 0 && typeof requestAnimationFrame === 'function') {
-    rafId = requestAnimationFrame(tick)
-  }
-}
-
-function ensureClock() {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return
-  ensureObserver()
-  if (!visibilityHandler) {
-    visibilityHandler = () => {
-      if (document.visibilityState === 'visible' && instances.size > 0 && !rafId) {
-        lastTs = 0
-        rafId = requestAnimationFrame(tick)
-      }
-    }
-    document.addEventListener('visibilitychange', visibilityHandler)
-  }
-  if (!pointerHandler) {
-    pointerHandler = (ev) => {
-      for (const inst of instances) {
-        if (!inst.visible || !inst.hostEl || !inst.interactive) continue
-        const rect = inst.hostEl.getBoundingClientRect?.()
-        if (!rect || rect.width <= 0) continue
-        const cx = rect.left + rect.width * 0.5
-        const cy = rect.top + rect.height * 0.5
-        const dx = (ev.clientX - cx) / Math.max(120, rect.width * 2.5)
-        const dy = (ev.clientY - cy) / Math.max(120, rect.height * 2.5)
-        const dist = Math.hypot(dx, dy)
-        if (dist < 1.35) {
-          inst.engine.setPointer(dx, dy, true)
-        } else {
-          inst.engine.setPointer(0, 0, false)
-        }
-      }
-    }
-    window.addEventListener('pointermove', pointerHandler, { passive: true })
-  }
-  if (!reducedHandler && window.matchMedia) {
-    reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-    reducedHandler = () => {
-      const red = getReducedMotion()
-      for (const inst of instances) inst.engine.setReducedMotion(red)
-    }
-    reducedQuery.addEventListener?.('change', reducedHandler)
-  }
-  if (!rafId && typeof requestAnimationFrame === 'function') {
-    lastTs = 0
-    rafId = requestAnimationFrame(tick)
-  }
-}
-
-function teardownClock() {
-  if (rafId !== null && typeof cancelAnimationFrame === 'function') {
-    cancelAnimationFrame(rafId)
-    rafId = null
-  }
-  if (visibilityHandler && typeof document !== 'undefined') {
-    document.removeEventListener('visibilitychange', visibilityHandler)
-    visibilityHandler = null
-  }
-  if (pointerHandler && typeof window !== 'undefined') {
-    window.removeEventListener('pointermove', pointerHandler)
-    pointerHandler = null
-  }
-  if (reducedQuery && reducedHandler) {
-    reducedQuery.removeEventListener?.('change', reducedHandler)
-    reducedQuery = null
-    reducedHandler = null
-  }
-  if (intersectionObserver) {
-    intersectionObserver.disconnect()
-    intersectionObserver = null
-  }
-  lastTs = 0
-}
-
-export function mountAvatar(container, opts = {}) {
-  if (!container) return { update() {}, poke() {}, destroy() {} }
-  const doc = container.ownerDocument
-  const ns = 'http://www.w3.org/2000/svg'
-  const svg = doc.createElementNS(ns, 'svg')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.style.display = 'block'
-  svg.style.overflow = 'visible'
-  container.innerHTML = ''
-  container.appendChild(svg)
-
-  const engine = createAvatarEngine({
-    botId: opts.botId || opts.avatarId || 'pebble',
-    state: opts.state || 'idle',
-    motion: opts.motion || 'expressive',
-    size: opts.size || 36,
-    reducedMotion: getReducedMotion(),
-  })
-
-  const inst = {
-    hostEl: container,
-    svg,
-    engine,
-    blueprint: opts.blueprint || getAvatarBlueprint(opts.avatarId || 'pebble'),
-    ink: opts.ink,
-    size: opts.size || 36,
-    interactive: opts.interactive !== false,
-    visible: true,
-    onFrame: opts.onFrame || null,
-  }
-
-  container.__dkAvatarInst = inst
-  instances.add(inst)
-  ensureClock()
-  intersectionObserver?.observe(container)
-
-  const onClick = () => {
-    if (inst.interactive) inst.engine.poke()
-  }
-  const onEnter = () => {
-    if (inst.interactive) inst.engine.wake()
-  }
-  container.addEventListener('click', onClick)
-  container.addEventListener('pointerenter', onEnter)
-
-  // Paint initial frame synchronously so headless snapshots & first paint never flash blank.
-  const initFrame = engine.step(1 / 60)
-  const initPlan = computeRenderPlan(inst.blueprint, initFrame, {
-    ink: inst.ink,
-    size: inst.size,
-    dark: isDarkTheme(),
-  })
-  renderPlanToSvgDom(svg, initPlan)
-
+// Motion settings come from the page: `data-bt-motion` (quiet, normal, lively) and the
+// interface motion level, or the system's reduced-motion request (effects.js).
+export function motionSettings() {
+  const tier = typeof document === 'undefined' ? undefined : document.body?.dataset?.btMotion
   return {
-    update(next = {}) {
-      if (next.blueprint) inst.blueprint = next.blueprint
-      else if (next.avatarId) inst.blueprint = getAvatarBlueprint(next.avatarId)
-      if (next.ink !== undefined) inst.ink = next.ink
-      if (next.state !== undefined) engine.setState(next.state)
-      if (next.motion !== undefined) engine.setMotionTier(next.motion)
-      if (next.size !== undefined) {
-        inst.size = next.size
-        engine.setSize(next.size)
-      }
-      if (next.interactive !== undefined) inst.interactive = Boolean(next.interactive)
-      const frame = engine.step(0.001)
-      const plan = computeRenderPlan(inst.blueprint, frame, {
-        ink: inst.ink,
-        size: inst.size,
-        dark: isDarkTheme(),
-      })
-      renderPlanToSvgDom(svg, plan)
-    },
-    poke() { return engine.poke() },
-    getSnapshot() { return engine.snapshot() },
-    destroy() {
-      container.removeEventListener('click', onClick)
-      container.removeEventListener('pointerenter', onEnter)
-      intersectionObserver?.unobserve(container)
-      delete container.__dkAvatarInst
-      instances.delete(inst)
-      if (svg.parentNode === container) container.removeChild(svg)
-      if (instances.size === 0) teardownClock()
-    },
+    tier: tier === 'quiet' || tier === 'lively' ? tier : 'normal',
+    effects: reducedMotion() ? 'off' : reducedEffects() ? 'reduced' : 'full',
   }
 }
 
-export function createBotAvatarComponent(React) {
-  const { createElement: h, useEffect, useMemo, useRef } = React
+function now() { return performance.now() }
 
-  return function BotAvatar({
-    botId = 'pebble',
-    avatarId = 'pebble',
-    blueprint = null,
-    ink,
-    state = 'idle',
-    motion = 'expressive',
-    size = 36,
-    interactive = true,
-    className = '',
-    title,
-  }) {
-    const hostRef = useRef(null)
-    const ctrlRef = useRef(null)
+function hasVisibleFollower() {
+  if (followers <= 0) return false
+  for (const mark of marks) if (mark.follow && mark.visible) return true
+  return false
+}
 
-    const staticFallbackPlan = useMemo(() => {
-      if (typeof document !== 'undefined' && typeof document.createElementNS === 'function') return null
-      // SSR / Node test render path: compute static SVG plan cleanly with zero DOM timers.
-      const bp = blueprint || getAvatarBlueprint(avatarId)
-      const eng = createAvatarEngine({ botId, state, motion, size, reducedMotion: true })
-      const frame = eng.step(1 / 60)
-      return computeRenderPlan(bp, frame, { ink, size, dark: true })
-    }, [avatarId, blueprint, botId, ink, motion, size, state])
+function hasVisibleMark() {
+  for (const mark of marks) if (mark.visible) return true
+  return false
+}
 
-    useEffect(() => {
-      if (typeof document === 'undefined' || typeof document.createElementNS !== 'function' || !hostRef.current) return undefined
-      const ctrl = mountAvatar(hostRef.current, {
-        botId,
-        avatarId,
-        blueprint,
-        ink,
-        state,
-        motion,
-        size,
-        interactive,
-      })
-      ctrlRef.current = ctrl
-      return () => {
-        ctrl.destroy()
-        ctrlRef.current = null
-      }
-    }, [botId])
+function pauseLoop() {
+  if (frame) { cancelAnimationFrame(frame); frame = 0 }
+  if (timer) { clearTimeout(timer); timer = 0 }
+}
 
-    useEffect(() => {
-      ctrlRef.current?.update({ avatarId, blueprint, ink, state, motion, size, interactive })
-    }, [avatarId, blueprint, ink, state, motion, size, interactive])
+function kick() {
+  // Inside the loop the loop itself asks for the next frame.
+  if (frame || looping || marks.size === 0 || document.hidden === true || !hasVisibleMark()) return
+  if (timer) { clearTimeout(timer); timer = 0 }
+  frame = requestAnimationFrame(loop)
+}
 
-    if (staticFallbackPlan) {
-      return h(
-        'span',
-        {
-          className: `dkb-avatar ${className}`.trim(),
-          'data-bot-id': botId,
-          'data-avatar-id': avatarId,
-          'data-avatar-state': state,
-          title,
-          style: { width: size, height: size, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' },
-        },
-        h(
-          'svg',
-          { viewBox: staticFallbackPlan.viewBox, width: size, height: size, 'aria-hidden': true },
-          staticFallbackPlan.bodyPath ? h('path', { d: staticFallbackPlan.bodyPath, fill: staticFallbackPlan.fill, fillRule: 'nonzero' }) : null,
-          ...staticFallbackPlan.eyePaths.map((eye, idx) =>
-            h('path', { key: idx, d: eye.d, fill: staticFallbackPlan.eyeFill, opacity: eye.opacity }),
-          ),
-        ),
-      )
+function loop(time) {
+  frame = 0
+  looping = true
+  let soonest = Infinity
+  const hidden = document.hidden === true
+  try {
+    if (!aimed && !hidden) aim()
+    for (const mark of marks) {
+      if (hidden || !mark.visible) continue
+      soonest = Math.min(soonest, mark.step(time))
     }
+  } finally {
+    looping = false
+  }
+  if (hidden || marks.size === 0 || !hasVisibleMark()) { pauseLoop(); return }
+  if (soonest <= 0.03) frame = requestAnimationFrame(loop)
+  else if (Number.isFinite(soonest)) timer = setTimeout(() => { timer = 0; kick() }, Math.min(soonest * 1000, 60_000))
+}
 
-    return h('span', {
-      ref: hostRef,
-      className: `dkb-avatar ${className}`.trim(),
-      'data-bot-id': botId,
-      'data-avatar-id': avatarId,
-      'data-avatar-state': state,
-      title,
-      style: {
-        width: size,
-        height: size,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
-        cursor: interactive ? 'pointer' : 'default',
-      },
+function onPointer(event) {
+  onInput()
+  if (pointer && pointer.x === event.clientX && pointer.y === event.clientY) return
+  pointer = { x: event.clientX, y: event.clientY }
+  aimed = false
+  if (hasVisibleFollower()) kick()
+}
+
+function onPointerLeave() {
+  pointer = null
+  aimed = false
+  if (hasVisibleFollower()) kick()
+}
+
+function onResize() {
+  const dpr = Math.min(3, window.devicePixelRatio || 1)
+  let changed = false
+  for (const mark of marks) {
+    if (!mark.canvas) continue
+    const px = Math.round(mark.size * (1 + MARGIN * 2) * dpr)
+    if (mark.canvas.width !== px) { mark.resize(); changed = true }
+  }
+  if (pointer && hasVisibleFollower()) { aimed = false; changed = true }
+  if (changed) kick()
+}
+
+// Points every following mark at the pointer, in mark radii from its middle. Reads all
+// the boxes first, then moves the engines.
+function aim() {
+  aimed = true
+  const boxes = []
+  for (const mark of marks) {
+    if (!mark.follow || !mark.visible || !mark.host.isConnected) continue
+    if (pointer && !mark.engine.follows) continue
+    boxes.push([mark, pointer ? mark.host.getBoundingClientRect() : null])
+  }
+  for (const [mark, box] of boxes) {
+    const r = box ? Math.max(box.width / 2, 1) : 1
+    mark.engine.gaze(box && { x: (pointer.x - box.left - r) / r, y: (pointer.y - box.top - box.height / 2) / r })
+    mark.dirty = true
+  }
+}
+
+function onInput() {
+  lastInput = now()
+  if (resting || dozing) {
+    resting = false
+    dozing = false
+    for (const mark of marks) { mark.engine.rest(false); mark.engine.doze(false); mark.dirty = true }
+    kick()
+  }
+}
+
+function checkRest() {
+  const idle = now() - lastInput
+  if (!resting && idle >= REST_MS) {
+    resting = true
+    let woke = false
+    for (const mark of marks) {
+      const wasPetting = !!mark.engine.petting
+      mark.engine.rest(true)
+      if (wasPetting) { mark.dirty = true; woke = true }
+    }
+    if (woke) kick()
+  }
+  if (!dozing && idle >= DOZE_MS) {
+    dozing = true
+    let woke = false
+    for (const mark of marks) {
+      if (mark.engine.live && mark.engine.tier === 'lively') {
+        const before = mark.engine.state
+        mark.engine.doze(true)
+        if (mark.engine.state !== before) { mark.dirty = true; woke = true }
+      }
+    }
+    if (woke) kick()
+  }
+}
+
+function onVisibility() {
+  if (document.hidden === true) {
+    pauseLoop()
+    return
+  }
+  for (const mark of marks) mark.sync()
+  kick()
+}
+
+// Only a change the marks show counts: the motion levels, and dark mode for the inks.
+function onSettings() {
+  const settings = motionSettings()
+  const key = `${settings.tier}|${settings.effects}`
+  const dark = document.body?.hasAttribute('data-ds-dark-theme') === true
+  if (key === shownSettings && dark === shownDark) return
+  if (dark !== shownDark) themeEpoch += 1
+  shownSettings = key
+  shownDark = dark
+  aimed = false
+  for (const mark of marks) { mark.engine.setOptions(settings); mark.dirty = true }
+  kick()
+}
+
+const INPUTS = ['pointerdown', 'keydown', 'wheel', 'touchstart']
+
+function watch() {
+  if (watching) return
+  watching = true
+  // No input was heard while no mark was up, and a mark usually comes up because
+  // someone just did something: resting starts counting again.
+  lastInput = now()
+  resting = false
+  dozing = false
+  const settings = motionSettings()
+  shownSettings = `${settings.tier}|${settings.effects}`
+  shownDark = document.body?.hasAttribute('data-ds-dark-theme') === true
+  window.addEventListener('pointermove', onPointer, { passive: true, capture: true })
+  window.addEventListener('resize', onResize, { passive: true })
+  for (const type of INPUTS) window.addEventListener(type, onInput, { passive: true, capture: true })
+  document.documentElement.addEventListener('pointerleave', onPointerLeave)
+  document.addEventListener('visibilitychange', onVisibility)
+  restTimer = setInterval(checkRest, 5000)
+  if (typeof IntersectionObserver === 'function') {
+    observer = new IntersectionObserver((records) => {
+      let becameVisible = false
+      for (const record of records) {
+        const mark = record.target.__btLive
+        if (!mark) continue
+        mark.visible = record.isIntersecting
+        if (mark.visible) { mark.sync(); aimed = false; becameVisible = true }
+      }
+      if (becameVisible) kick()
+      else if (!hasVisibleMark()) pauseLoop()
     })
   }
+  if (typeof MutationObserver === 'function' && document.body) {
+    settingsObserver = new MutationObserver(onSettings)
+    settingsObserver.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-bt-motion', 'data-bt-effects'] })
+    settingsObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-bt-effects'] })
+  }
+  // The same query object both ways: each matchMedia call returns a new one.
+  reduceQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null
+  reduceQuery?.addEventListener?.('change', onSettings)
 }
 
-export function getActiveClockCount() {
-  return instances.size
+function unwatch() {
+  if (!watching || marks.size > 0) return
+  watching = false
+  window.removeEventListener('pointermove', onPointer, { capture: true })
+  window.removeEventListener('resize', onResize)
+  for (const type of INPUTS) window.removeEventListener(type, onInput, { capture: true })
+  document.documentElement.removeEventListener('pointerleave', onPointerLeave)
+  document.removeEventListener('visibilitychange', onVisibility)
+  pointer = null
+  clearInterval(restTimer)
+  observer?.disconnect()
+  observer = null
+  settingsObserver?.disconnect()
+  settingsObserver = null
+  reduceQuery?.removeEventListener?.('change', onSettings)
+  reduceQuery = null
+  pauseLoop()
+  stopBuilding()
+}
+
+// Rigs take tens of milliseconds to build, so they are built in slices in idle
+// moments, for the first waiting mark's shape; until a mark's rig is ready it shows its
+// flat art, which is the same pose. A shape whose marks all went is left part-built
+// and goes on from there if one comes back.
+const queue = []
+const jobs = new Map()
+let building = false
+let idleAsk = null
+// A page that is never idle still gets FORCED_MS of building after IDLE_WAIT_MS.
+// Without requestIdleCallback, a slice gets a few milliseconds of its own.
+const IDLE_WAIT_MS = 300
+const FORCED_MS = 5
+const idleSoon = (fn) => {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(fn, { timeout: IDLE_WAIT_MS })
+    idleAsk = { cancel: () => window.cancelIdleCallback?.(id) }
+  } else {
+    const id = setTimeout(() => { const start = now(); fn({ timeRemaining: () => Math.max(0, 8 - (now() - start)) }) }, 16)
+    idleAsk = { cancel: () => clearTimeout(id) }
+  }
+}
+function stopBuilding() {
+  idleAsk?.cancel()
+  idleAsk = null
+  building = false
+  // Nobody is left to wait for a model: what was part-built goes too.
+  if (marks.size === 0) jobs.clear()
+}
+function buildSoon(mark) {
+  if (!queue.includes(mark)) queue.push(mark)
+  if (building) return
+  building = true
+  const work = (deadline) => {
+    idleAsk = null
+    const until = deadline.didTimeout === true ? now() + FORCED_MS : 0
+    while (now() < until || deadline.timeRemaining() > 2) {
+      const mark = queue[0]
+      if (!mark) { stopBuilding(); return }
+      const { shape } = mark.look
+      let job = jobs.get(shape)
+      if (!job) jobs.set(shape, job = rigJob(shape, mark.def))
+      if (!job()) continue
+      jobs.delete(shape)
+      // Every waiting mark of this shape can take the rig now.
+      for (const waiting of queue.filter(other => rigReady(other.look.shape, other.def))) {
+        queue.splice(queue.indexOf(waiting), 1)
+        if (marks.has(waiting)) waiting.attachRig()
+      }
+    }
+    if (queue.length === 0) { stopBuilding(); return }
+    idleSoon(work)
+  }
+  idleSoon(work)
+}
+
+// A mark with nothing to turn moves as a whole (flatPose in stage.js).
+export function flatTransform(frame) {
+  const { x, y, roll, sx, sy } = flatPose(frame)
+  return `translate(${x.toFixed(2)}%,${y.toFixed(2)}%) rotate(${roll.toFixed(2)}deg) scale(${sx.toFixed(4)},${sy.toFixed(4)})`
+}
+
+export class LiveMark {
+  // host: the mark's element. `look` { shape, color }, `def` its shape (characters.js).
+  // `canvas: false` keeps the flat art and moves it as a whole (an uploaded photo).
+  // `follow`: the eyes and head follow the pointer.
+  constructor(host, { look, def, size, seed, live = false, state = 'idle', canvas = true, follow = false } = {}) {
+    this.host = host
+    this.look = look
+    this.def = def
+    this.size = size
+    this.visible = true
+    this.dirty = true
+    this.tickedAt = 0
+    this.rig = undefined
+    this.inkEpoch = -1
+    this.wantsCanvas = canvas
+    // Listening first: the window's rest is counted afresh when the first mark comes up.
+    watch()
+    // The engine starts from the flat art's pose and goes into the state from there,
+    // so a state's opening move (a done hop, a call for attention) plays as it appears.
+    this.engine = new Avatar({ seed, size, live, state: 'idle', ...motionSettings() })
+    if (resting) this.engine.rest(true)
+    if (state !== 'idle') this.engine.setState(state)
+    this.follow = false
+    host.__btLive = this
+    marks.add(this)
+    this.setFollow(follow)
+    observer?.observe(host)
+    // A photo has nothing to build; a character builds its model when it first moves.
+    if (!canvas) this.attachRig()
+    kick()
+  }
+
+  attachRig() {
+    if (this.rig !== undefined) return
+    this.rig = this.wantsCanvas ? rigFor(this.look.shape, this.def) : null
+    // A page without a 2D canvas (or a shape with no model) moves the flat art instead.
+    const canvas = this.rig ? document.createElement('canvas') : null
+    const ctx = canvas?.getContext?.('2d') ?? null
+    if (!ctx) this.rig = null
+    if (!this.rig) {
+      this.flat = this.host.firstElementChild
+      if (this.flat) this.flat.style.transformOrigin = FLAT_ORIGIN
+      this.dirty = true
+      kick()
+      return
+    }
+    canvas.className = 'bt-mark-live'
+    canvas.setAttribute('aria-hidden', 'true')
+    this.canvas = canvas
+    this.ctx = ctx
+    this.resize()
+    this.host.appendChild(canvas)
+    this.host.dataset.live3d = ''
+    this.dirty = true
+    kick()
+  }
+
+  // Back to the flat art, for a new shape; the model is built again when it moves.
+  detachRig() {
+    this.rig = undefined
+    this.canvas?.remove()
+    this.canvas = null
+    this.ctx = null
+    this.scratch = null
+    if (this.flat) { this.flat.style.transform = ''; this.flat.style.transformOrigin = '' }
+    this.flat = null
+    delete this.host.dataset.live3d
+    const at = queue.indexOf(this)
+    if (at >= 0) queue.splice(at, 1)
+  }
+
+  resize() {
+    if (!this.canvas) return
+    const dpr = Math.min(3, window.devicePixelRatio || 1)
+    const box = this.size * (1 + MARGIN * 2)
+    const px = Math.round(box * dpr)
+    if (this.canvas.width !== px) { this.canvas.width = px; this.canvas.height = px }
+    this.canvas.style.width = `${box}px`
+    this.canvas.style.height = `${box}px`
+    this.canvas.style.left = `${-this.size * MARGIN}px`
+    this.canvas.style.top = `${-this.size * MARGIN}px`
+    this.scale = px / ((1 + MARGIN * 2) * 100)
+    this.dirty = true
+    kick()
+  }
+
+  setFollow(on) {
+    if (on === this.follow) return
+    this.follow = on
+    followers += on ? 1 : -1
+    if (on) aimed = false
+    else this.engine.gaze(null)
+    this.dirty = true
+    kick()
+  }
+
+  update({ look, def, size, live, state, follow }) {
+    let changed = false
+    if (look && (look.shape !== this.look.shape || def !== this.def)) {
+      this.detachRig()
+      this.look = look
+      this.def = def
+      this.inkEpoch = -1
+      if (!this.wantsCanvas) this.attachRig()
+      changed = true
+    } else if (look && look.color !== this.look.color) {
+      this.look = look
+      this.inkEpoch = -1
+      changed = true
+    }
+    if (size !== undefined && size !== this.size) {
+      this.size = size
+      this.engine.setOptions({ size })
+      this.resize()
+      changed = true
+    }
+    if (live !== undefined && live !== this.engine.live) {
+      this.engine.setOptions({ live })
+      changed = true
+    }
+    if (state !== undefined) {
+      const before = this.engine.state
+      this.engine.setState(state)
+      if (this.engine.state !== before) changed = true
+    }
+    if (follow !== undefined && follow !== this.follow) {
+      this.setFollow(follow)
+      changed = true
+    }
+    if (!changed) return
+    this.dirty = true
+    kick()
+  }
+
+  // Called by the clock: moves on and draws. Returns seconds until it needs a frame.
+  step(time) {
+    const elapsed = this.tickedAt ? Math.max(0, (time - this.tickedAt) / 1000) : 1 / 60
+    // A settled mark with nothing pending sleeps until its next blink/fidget without
+    // ticking or tripping the 30 fps chip/resting throttle into scheduling extra frames.
+    if (this.engine.settled && !this.dirty && this.tickedAt) {
+      const wait = this.engine.wakeIn()
+      if (wait > elapsed) return wait - elapsed
+    }
+    // Small marks, and every mark while the window rests, draw at most 30 times a second.
+    if ((this.engine.lod === 'chip' || this.engine.resting) && elapsed < 1 / 31 && !this.dirty) return 1 / 30 - elapsed
+    // Still on the flat art: time runs on while nothing would move. A move waits for the
+    // model; the mark's clock starts again once the model is in (attachRig kicks it).
+    if (this.rig === undefined && !(this.engine.atRest && this.engine.wakeIn() > elapsed)) {
+      if (!rigReady(this.look.shape, this.def)) { buildSoon(this); this.tickedAt = 0; return Infinity }
+      this.attachRig()
+    }
+    this.tickedAt = time
+    const moving = this.engine.tick(elapsed)
+    if (moving || this.dirty) this.draw()
+    return moving ? 0 : this.engine.wakeIn()
+  }
+
+  // The clock skipped this mark (hidden, or out of view); start its time again.
+  sync() { this.tickedAt = 0; this.dirty = true }
+
+  ink() {
+    if (this.inkEpoch === themeEpoch && this.inkValue) return this.inkValue
+    const color = this.look.color
+    let value
+    if (GRADIENTS[color]) {
+      value = this.ctx.createLinearGradient(18, 10, 78, 92)
+      for (const [offset, stop] of GRADIENTS[color]) value.addColorStop(offset, stop)
+    } else if (isHex(color)) value = color
+    else value = getComputedStyle(this.host).getPropertyValue(`--bt-ink-${inkName(color)}`).trim() || INKS[inkName(color)][0]
+    this.inkValue = value
+    this.inkEpoch = themeEpoch
+    return value
+  }
+
+  // The colors a spin's confetti mixes with the body's: the theme's inks.
+  confetti() {
+    if (this.confettiEpoch === themeEpoch && this.confettiValue) return this.confettiValue
+    const style = getComputedStyle(this.host)
+    this.confettiValue = CONFETTI_INKS.map(name => style.getPropertyValue(`--bt-ink-${name}`).trim() || INKS[name][0])
+    this.confettiEpoch = themeEpoch
+    return this.confettiValue
+  }
+
+  draw() {
+    this.dirty = false
+    if (this.flat) { this.flat.style.transform = flatTransform(this.engine.frame); return }
+    if (!this.rig || !this.ctx) return
+    const ctx = this.ctx
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height)
+    ctx.setTransform(this.scale, 0, 0, this.scale, MARGIN * 100 * this.scale, MARGIN * 100 * this.scale)
+    const shapes = shapesOf(this.rig, this.engine.frame, this.scratch ??= {})
+    drawShapes(ctx, shapes, this.ink(), shapes.accent?.kind === 'confetti' ? this.confetti() : undefined)
+  }
+
+  // Actions, each answered with a frame.
+  act(fn) { fn(this.engine); this.dirty = true; kick() }
+
+  destroy() {
+    if (this.follow) {
+      this.follow = false
+      followers -= 1
+    }
+    this.detachRig()
+    marks.delete(this)
+    observer?.unobserve(this.host)
+    delete this.host.__btLive
+    if (marks.size === 0) unwatch()
+    else if (!hasVisibleMark()) pauseLoop()
+  }
 }

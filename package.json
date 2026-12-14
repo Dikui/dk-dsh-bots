@@ -1,62 +1,196 @@
 {
-  "name": "dk-dsh-bots",
-  "version": "0.0.12",
-  "private": true,
-  "description": "Bots workbench, DS-Bot dual-surface shell, and dk-avatar/v1 3D SDF dynamic avatars for DeepSeek Harness.",
-  "type": "module",
-  "main": "./index.js",
-  "icon": "./icon.svg",
-  "engines": {
-    "node": ">=22.19.0",
-    "dsh": "^0.3.0-rc.1"
+  "name": "dk-dsh-bots-fork",
+  "version": "0.0.13",
+  "description": "DK Bots — isolated DS Bot fork for DeepSeek Harness",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "deepseek",
+    "bot",
+    "multi-agent",
+    "agents"
+  ],
+  "homepage": "https://github.com/Fei-Craft/DS-Bot#readme",
+  "bugs": {
+    "url": "https://github.com/Fei-Craft/DS-Bot/issues"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Fei-Craft/DS-Bot.git",
+    "directory": "ds-bot"
+  },
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "plugin.js",
   "exports": {
-    ".": "./index.js",
+    ".": "./plugin.js",
+    "./socket-tos-guard": "./src/host/socket-tos-guard.js",
     "./client": "./client.js",
-    "./steward": "./src/host/steward-probe.js",
-    "./icon": "./icon.svg",
-    "./locale/*.json": "./locale/*.json",
+    "./deep-view/core": "./src/deep-view/core.js",
+    "./deep-view/fence-languages": "./src/deep-view/fence-languages.js",
+    "./deep-view/react": "./src/deep-view/react.js",
+    "./plugin-sdk": "./src/host/plugins/sdk.js",
+    "./browser-provider": "./src/host/plugins/sdk.js",
+    "./code-mode": "./code-mode.js",
     "./package.json": "./package.json"
   },
   "files": [
+    "assets/",
+    "bin/",
+    "plugin.js",
     "index.js",
+    "src/host/",
+    "src/client/agent-logos.js",
+    "src/client/agent-routes.js",
+    "src/client/inks.js",
+    "src/shared/",
+    "src/deep-view/",
+    "src/office/",
     "client.js",
-    "src/**/*",
+    "link.js",
+    "office.js",
+    "web-search.js",
+    "web-fetch.js",
+    "code-mode.js",
     "cordis.patch.yml",
-    "icon.svg",
-    "locale/*.json",
-    "README.md"
+    "assets/pwa/",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
-  "dsh": {
-    "manifestVersion": 1,
-    "bundle": {
-      "patch": "./cordis.patch.yml"
+  "scripts": {
+    "build": "node scripts/build-client.mjs && node scripts/build-link.mjs",
+    "test": "node scripts/test-package.mjs",
+    "test:windows": "node --import ./test/harness-resolve.mjs --test --test-concurrency=2 --test-timeout=120000 --test-force-exit \"test/*.test.js\"",
+    "test:windows:shard": "node scripts/run-tests-shard.mjs",
+    "test:browser": "node --import ./test/harness-resolve.mjs --test --test-concurrency=1 --test-timeout=120000 --test-force-exit \"test/browser/*.test.js\"",
+    "lint": "node scripts/lint.mjs",
+    "harness": "npm ci --prefix dev/harness --maxsockets=10 --fetch-retries=4 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=8000 --fetch-timeout=60000 --legacy-peer-deps=false --ignore-scripts --no-fund --no-audit",
+    "check": "node scripts/build-client.mjs --check && npm run lint",
+    "check:bench": "sh dev/check.sh",
+    "test:repo": "node --import ./test/harness-resolve.mjs --test --test-timeout=120000 --test-force-exit \"test/*.test.js\"",
+    "precheck": "node scripts/ensure-harness.mjs"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-fs-patch": "*",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-ptc-runtime": "*",
+    "@deepseek-ai/dsh-sandbox": "*",
+    "@deepseek-ai/dsh-sandbox-policy": "*",
+    "@deepseek-ai/dsh-scope": "*",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-web": "*",
+    "@deepseek-ai/schemastery": "*",
+    "@deepseek-ai/dsh-llm-pi-ai": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-web": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-schedule": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-schedule": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-storage-domain": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-storage-json": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-registry-native": ">=0.3.0-rc.2",
+    "@deepseek-ai/dsh-tool-registry-ptc": ">=0.3.0-rc.2"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-fs-patch": {
+      "optional": true
     },
-    "client": {
-      "platform": "web",
-      "immediately": true,
-      "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-slots",
-        "@deepseek-ai/dsh-client-ui-layout",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-workspace",
-        "@deepseek-ai/dsh-client-ui-conversation",
-        "@deepseek-ai/dsh-client-ui-sidebar-right"
-      ]
+    "@deepseek-ai/dsh-ptc-runtime": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    },
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-sandbox": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-sandbox-policy": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-scope": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-web": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm-pi-ai": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-web": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-schedule": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-schedule": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-storage-domain": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-storage-json": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-registry-native": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-registry-ptc": {
+      "optional": true
     }
   },
-  "scripts": {
-    "build": "node scripts/build-client.mjs",
-    "check": "node --check index.js && node --check client.js && node --check design/kit/avatar-runtime.js && node --check src/host/steward-probe.js && node --check scripts/probe-verify.mjs && node --check scripts/build-client.mjs",
-    "test": "node --test test/*.test.mjs",
-    "probe": "node scripts/probe-verify.mjs"
+  "dsh": {
+    "client": {
+      "platform": "web"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.2",
-    "playwright": "1.66.0",
+    "@xmldom/xmldom": "0.9.12",
+    "@xyflow/react": "12.12.1",
+    "esbuild": "0.28.2",
+    "mafs": "0.21.0",
+    "maplibre-gl": "6.18.0",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "scheduler": "0.28.0"
-  }
+    "react-dom": "19.3.1"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "@jitl/quickjs-ng-wasmfile-release-sync": "0.32.0",
+    "@modelcontextprotocol/client": "2.4.0",
+    "acorn": "8.19.0",
+    "imapflow": "2.9.1",
+    "jpeg-js": "0.4.4",
+    "jsonrepair": "3.15.0",
+    "mailparser": "3.12.4",
+    "nodemailer": "10.2.1",
+    "playwright-core": "1.64.1",
+    "pngjs": "7.0.0",
+    "quickjs-emscripten-core": "0.32.0",
+    "saxes": "6.0.0",
+    "semver": "^7.8.6",
+    "undici": "8.11.2",
+    "ws": "8.18.3"
+  },
+  "bin": {
+    "dk-bots": "./bin/ds-bot-cli.mjs",
+    "dk-bots-mcp": "./bin/ds-bot-mcp.mjs"
+  },
+  "private": true
 }

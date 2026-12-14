@@ -1,493 +1,505 @@
-// 11-state behavioral pose/clip machine, per-channel springs, gaze/pet/poke choreography.
-import { FACES, mixEye, blendableFaces } from './face.js'
+import { blinkClip, CHANNELS, CLIPS, sampleTrack } from './clips.js'
+import { blendable, FACES, mixEye } from './face.js'
+import { STATES, stateName } from './states.js'
 
-export const BOT_STATES = Object.freeze([
-  'resting', 'idle', 'listening', 'thinking', 'working',
-  'calling', 'speaking', 'waiting', 'completed', 'error', 'celebrating',
-])
+// One character's motion: a state, the clips it plays, the springs that carry the
+// body between poses, and the actions the pointer and the app call. `tick(dt)` moves
+// it on and fills `frame`; a renderer draws the frame. Nothing here touches the DOM,
+// so the desktop, the web client, and the phone app share it.
+//
+// Motion levels (`tier`): quiet plays only the states' own motion; normal adds petting,
+// pokes, and following the pointer; lively adds life at rest (blinks, glances,
+// fidgets, dozing off). Once nobody has touched the window for a while (`rest`), a mark
+// keeps only its state's own moves, further apart, so idle and asleep hold still.
+// `effects` (the interface motion setting): `reduced` keeps one-shot moves and
+// expressions but no loops; `off` holds still and changes expressions in place.
 
-const STATE_ALIASES = {
-  rest: 'resting',
-  asleep: 'resting',
-  ready: 'idle',
-  searching: 'calling',
-  tool: 'calling',
-  sending: 'speaking',
-  relaying: 'calling',
-  background: 'working',
-  alert: 'waiting',
-  done: 'completed',
-  failed: 'error',
+// Spring per channel: [ω (rad/s), damping ratio]. Squash is loose so it jiggles; eyes
+// are quick so a glance snaps; the head is slower than the eyes it follows.
+const SPRINGS = {
+  x: [13, 0.7], y: [13, 0.7], yaw: [9, 0.78], pitch: [11, 0.75], roll: [11, 0.7],
+  sq: [16, 0.42], scale: [14, 0.6], gx: [30, 0.9], gy: [30, 0.9], lid: [22, 1], pupil: [18, 0.55],
 }
 
-export function normalizeBotState(state) {
-  if (!state) return 'idle'
-  if (STATE_ALIASES[state]) return STATE_ALIASES[state]
-  return BOT_STATES.includes(state) ? state : 'idle'
-}
-
-// Each state has distinct 18px-legible posture & motion rhythm; passive yaw never exceeds +-5 deg.
-export const STATES = Object.freeze({
-  resting: {
-    face: 'asleep',
-    pose: { y: 3.2, pitch: 8, roll: -4, sq: 0.05, yaw: -3, gx: 0, gy: 0 },
-    ampY: 0.65,
-    freq: 1.1,
-    rockRoll: 1.2,
-    nodPitch: 1.5,
-    blink: false,
-    settle: 0.45,
-  },
-  idle: {
-    face: 'neutral',
-    pose: { y: 0, pitch: 0, roll: 0, sq: 0, yaw: 0, gx: 0, gy: 0 },
-    ampY: 1.1,
-    freq: 1.9,
-    rockRoll: 1.8,
-    nodPitch: 1.4,
-    blink: [2.6, 6.2],
-    settle: 1.0,
-  },
-  listening: {
-    face: 'wide',
-    pose: { y: -1.4, pitch: -5, roll: 3, scale: 1.03, sq: -0.02, yaw: 4, gx: 0, gy: -0.1 },
-    ampY: 1.0,
-    freq: 2.3,
-    rockRoll: 1.4,
-    nodPitch: 1.8,
-    blink: [2.4, 5.2],
-    settle: 1.2,
-  },
-  thinking: {
-    face: 'think',
-    pose: { y: -0.8, pitch: -7, roll: 7, sq: 0, yaw: -4, gx: 0.35, gy: -0.58 },
-    ampY: 1.3,
-    freq: 1.55,
-    rockRoll: 5.5,
-    nodPitch: 3.0,
-    blink: [3.2, 6.8],
-    settle: 0.9,
-  },
-  working: {
-    face: 'focus',
-    pose: { y: 0.8, pitch: 7, roll: 0, sq: 0.03, yaw: 2, gx: 0, gy: 0.32 },
-    ampY: 2.4,
-    freq: 4.8,
-    rockRoll: 3.2,
-    nodPitch: 4.2,
-    blink: [2.5, 5.8],
-    settle: 1.3,
-  },
-  calling: {
-    face: 'curious',
-    pose: { y: -0.6, pitch: 4, roll: -7, sq: -0.02, yaw: -5, gx: -0.45, gy: -0.15 },
-    ampY: 1.8,
-    freq: 3.4,
-    rockRoll: 4.5,
-    nodPitch: 2.6,
-    blink: [2.2, 4.8],
-    settle: 1.25,
-  },
-  speaking: {
-    face: 'content',
-    pose: { y: -1.2, pitch: -2, roll: 2, scale: 1.02, sq: -0.03, yaw: 3, gx: 0.05, gy: 0 },
-    ampY: 2.8,
-    freq: 6.2,
-    rockRoll: 2.8,
-    nodPitch: 3.5,
-    blink: [2.8, 5.6],
-    settle: 1.35,
-  },
-  waiting: {
-    face: 'worried',
-    pose: { y: -2.0, pitch: -4, roll: -5, scale: 1.02, sq: -0.02, yaw: 4, gx: 0.15, gy: -0.2 },
-    ampY: 2.6,
-    freq: 2.9,
-    rockRoll: 4.0,
-    nodPitch: 2.2,
-    blink: [2.0, 4.4],
-    settle: 1.15,
-  },
-  completed: {
-    face: 'happy',
-    pose: { y: -1.8, pitch: -4, roll: 4, scale: 1.04, sq: -0.04, yaw: 2, gx: 0, gy: 0 },
-    ampY: 2.2,
-    freq: 3.2,
-    rockRoll: 3.4,
-    nodPitch: 3.8,
-    blink: [3.2, 6.2],
-    settle: 1.2,
-  },
-  error: {
-    face: 'worried',
-    pose: { y: 2.6, pitch: 9, roll: -7, scale: 0.96, sq: 0.05, yaw: -4, gx: 0, gy: 0.25 },
-    ampY: 0.9,
-    freq: 8.5,
-    rockRoll: 6.0,
-    nodPitch: 1.4,
-    blink: [3.2, 6.5],
-    shudder: true,
-    settle: 1.3,
-  },
-  celebrating: {
-    face: 'happy',
-    pose: { y: -3.4, pitch: -6, roll: 5, scale: 1.06, sq: -0.06, yaw: 5, gx: 0, gy: -0.15 },
-    ampY: 4.5,
-    freq: 5.0,
-    rockRoll: 7.5,
-    nodPitch: 5.5,
-    blink: [3.4, 6.8],
-    sparkles: true,
-    settle: 1.4,
-  },
-})
-
-export const MOTION_TIERS = Object.freeze(['off', 'subtle', 'expressive'])
-
-export function normalizeMotionTier(tier) {
-  return MOTION_TIERS.includes(tier) ? tier : 'expressive'
-}
-
-export function sizeTierOf(px = 36) {
-  if (px <= 16) return 'micro'
-  if (px <= 28) return 'row'
-  if (px <= 72) return 'card'
-  return 'studio'
-}
-
-export function hashSeed(str = 'dk-bot') {
-  let h = 2166136261 >>> 0
-  for (let i = 0; i < str.length; i += 1) {
-    h ^= str.charCodeAt(i)
-    h = Math.imul(h, 16777619) >>> 0
+// Seeded random numbers (mulberry32), so a Bot's moves differ from its neighbor's.
+export function random(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6D2B79F5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
-  return (h % 10000) / 10000
 }
 
-function springStep(cur, vel, target, stiffness, damping, dt) {
-  const force = (target - cur) * stiffness - vel * damping
-  const nextVel = vel + force * dt
-  const nextCur = cur + nextVel * dt
-  return [nextCur, nextVel]
-}
+export const lodOf = size => (size >= 48 ? 'hero' : size >= 28 ? 'row' : 'chip')
 
-const CHANNELS = ['x', 'y', 'scale', 'sq', 'yaw', 'pitch', 'roll', 'gx', 'gy']
+const FACE_BLEND = 0.22
+// One-shot flourishes and their lengths: a done sparkle, the confetti of a spin. A
+// state's accent keeps moving for ACCENT_RUN seconds with no input.
+const ONE_SHOT = { sparkle: 1.1, confetti: 1.7 }
+const ACCENT_RUN = 600
+// A dozing mark's z drifts a few times, then holds still mid-air.
+const Z_RUN = 8
+const SWAP_CLOSE = 0.075
+const POKE_WINDOW = 1.6
+// A sleeping mark peeks after SNEAK_FIRST seconds [min, max], then less and less often:
+// each wait is SNEAK_DEEPER times the last, so it sleeps deeper the longer nobody comes.
+const SNEAK_FIRST = [7, 14]
+const SNEAK_DEEPER = 1.7
+// While the window rests, a state's own moves come REST_GAP seconds [min, max] apart.
+const REST_GAP = [4, 7]
+// States with nothing going on: their motion is life at rest, not news.
+const AMBIENT = new Set(['idle', 'sleeping'])
 
-export function createAvatarEngine(opts = {}) {
-  const seed = hashSeed(opts.botId || opts.id || 'pebble')
-  const phase = seed * Math.PI * 2
-  let state = normalizeBotState(opts.state || 'idle')
-  let motionTier = normalizeMotionTier(opts.motion || 'expressive')
-  let sizePx = opts.size || 36
-  let reducedMotion = Boolean(opts.reducedMotion)
-  let time = seed * 10
-  let lastActiveAt = time
-
-  const cur = { x: 0, y: 0, scale: 1, sq: 0, yaw: 0, pitch: 0, roll: 0, gx: 0, gy: 0 }
-  const vel = { x: 0, y: 0, scale: 0, sq: 0, yaw: 0, pitch: 0, roll: 0, gx: 0, gy: 0 }
-
-  // Expression transitions & blink mask
-  let currentFaceName = STATES[state].face
-  let fromFaceName = currentFaceName
-  let targetFaceName = currentFaceName
-  let faceMix = 1
-  let pendingSwap = null
-
-  let nextBlinkAt = time + 2 + seed * 3
-  let blinkPhase = 0 // 0 = open, >0 = closing/opening progress 0..1
-
-  // Interactive channels: gaze (pointer vector), pet (stroke distance), poke (click streak)
-  let pointerGx = 0
-  let pointerGy = 0
-  let hovering = false
-  let petEnergy = 0
-  let lastPointerX = null
-  let lastPointerY = null
-  let pokeCount = 0
-  let pokeWindowUntil = -Infinity
-  let transientUntil = -Infinity
-  let transientFace = null
-
-  let twirlCur = 0
-  let twirlTarget = 0
-  let twirlVel = 0
-
-  const confetti = []
-
-  const getEffectiveTier = () => {
-    if (reducedMotion || motionTier === 'off' || sizeTierOf(sizePx) === 'micro') return 'off'
-    return motionTier
+export class Avatar {
+  constructor({ seed = 1, size = 36, live = false, tier = 'normal', effects = 'full', state = 'idle' } = {}) {
+    this.rng = random(seed)
+    this.time = 0
+    this.size = size
+    this.lod = lodOf(size)
+    this.live = live
+    this.tier = tier
+    this.effects = effects
+    this.springs = Object.fromEntries(CHANNELS.map(name => [name, { x: 0, v: 0, target: 0 }]))
+    this.springs.scale.x = 0
+    this.clips = []
+    this.frame = { face: FACES.neutral, closed: [0, 0], accent: null }
+    for (const name of CHANNELS) this.frame[name] = 0
+    this.face = { from: FACES.neutral, to: FACES.neutral, mix: 1, name: 'neutral', swap: null }
+    this.override = { face: null, faceUntil: 0, pose: null }
+    this.gazeTarget = null
+    this.petting = null
+    this.pokes = { count: 0, last: -Infinity }
+    this.saccade = { gx: 0, gy: 0, until: 0, next: 0 }
+    this.dozing = false
+    this.resting = false
+    this.state = null
+    this.setState(state, { instant: true })
   }
 
-  const spawnConfetti = (count = 8) => {
-    confetti.length = 0
-    for (let i = 0; i < count; i += 1) {
-      const a = (Math.PI * 2 * i) / count + seed
-      confetti.push({
-        x: 50,
-        y: 44,
-        vx: Math.cos(a) * (18 + (i % 3) * 8),
-        vy: Math.sin(a) * (18 + (i % 2) * 8) - 24,
-        life: 0,
-        maxLife: 0.72 + (i % 3) * 0.12,
-        r: 2.2 + (i % 2) * 0.9,
-        hue: (i * 55 + Math.round(seed * 360)) % 360,
-      })
+  get still() { return this.effects === 'off' }
+  get calm() { return this.effects !== 'full' }
+  // Whether the mark answers the pointer (petting, following it).
+  get follows() { return !this.calm && this.tier !== 'quiet' }
+  // Whether the frame is the flat art: nothing playing, every channel at zero, and open
+  // neutral eyes, now and on the next tick. Until a mark leaves this pose it needs no model.
+  get atRest() {
+    if (this.clips.length > 0 || this.frame.accent || this.face.swap || this.face.mix < 1 || this.face.name !== 'neutral' || this.faceWanted() !== 'neutral') return false
+    for (const name of CHANNELS) {
+      const spring = this.springs[name]
+      if (spring.x !== 0 || spring.v !== 0 || spring.target !== 0) return false
     }
+    return true
   }
 
-  const requestFace = (name) => {
-    const validName = FACES[name] ? name : 'neutral'
-    if (validName === targetFaceName && !pendingSwap) return
-    const curSet = FACES[currentFaceName]
-    const nextSet = FACES[validName]
-    if (blendableFaces(curSet, nextSet)) {
-      fromFaceName = currentFaceName
-      targetFaceName = validName
-      faceMix = 0
-      pendingSwap = null
-    } else {
-      // Cross between capsule & stroke hides smoothly under a quick blink.
-      pendingSwap = validName
-      if (blinkPhase === 0) blinkPhase = 0.01
+  setOptions({ size, live, tier, effects }) {
+    if (size !== undefined) { this.size = size; this.lod = lodOf(size) }
+    if (live !== undefined) this.live = live
+    if (tier !== undefined) this.tier = tier
+    if (effects !== undefined) this.effects = effects
+    if (this.still) this.clips = []
+    if (!this.follows) { this.gazeTarget = null; this.petting = null }
+    // Reduced motion keeps one-shots (a sparkle) but no running flourish.
+    if (this.calm && this.frame.accent && !ONE_SHOT[this.frame.accent.kind]) this.frame.accent = null
+    if (!Number.isFinite(this.nextLoop)) this.nextLoop = this.time + 0.3
+    this.retarget()
+  }
+
+  // ---- State.
+  setState(name, { instant = false } = {}) {
+    const next = stateName(name)
+    if (next === this.state && !instant) return
+    const was = this.state
+    this.state = next
+    this.stateSince = this.time
+    const def = STATES[next]
+    // Clips of the last state fade out unless they must finish (a spin).
+    for (const play of this.clips) if (!play.commit && !play.blink) play.fade = -1
+    if (was === 'sleeping' && next !== 'sleeping' && !this.still) this.play('wake')
+    if (next === 'sleeping') this.sneak = { wait: SNEAK_FIRST[0] + this.rng() * (SNEAK_FIRST[1] - SNEAK_FIRST[0]), at: 0 }
+    if (!this.still && !instant) {
+      const enter = this.lod === 'chip' && def.compactEnter ? def.compactEnter : def.enter
+      if (enter) this.play(this.draw(enter))
     }
+    this.nextLoop = this.time + (def.enter ? 0.6 : 0.15 + this.rng() * 0.4)
+    this.nextBlink = this.time + 0.6 + this.rng() * 1.6
+    this.retarget()
+    if (instant) this.snap()
   }
 
-  return {
-    setState(nextState) {
-      const norm = normalizeBotState(nextState)
-      if (norm !== state) {
-        state = norm
-        lastActiveAt = time
-        if (norm === 'celebrating' && getEffectiveTier() === 'expressive') {
-          spawnConfetti(10)
-        }
+  // Dozing: a resting mark nods off after a long while without input, and wakes on input.
+  doze(on) {
+    if (on === this.dozing) return
+    this.dozing = on
+    if (on && this.state === 'idle') this.setState('sleeping')
+    else if (!on && this.state === 'sleeping') this.setState('idle')
+  }
+
+  // ---- Actions.
+  play(name, options = {}) {
+    const make = CLIPS[name]
+    if (!make || this.still) return null
+    const clip = make(this.rng)
+    const play = { name, clip, t: 0, weight: 1, fade: 0, commit: !!clip.commit, blink: false, ...options }
+    this.clips.push(play)
+    if (clip.accent && this.lod !== 'chip') this.burst(clip.accent)
+    return play
+  }
+
+  // A one-shot accent, each with its own seed. Confetti thrown while some is still in
+  // the air joins it, so the first burst falls on instead of vanishing.
+  burst(kind) {
+    const seed = Math.floor(this.rng() * 2 ** 31)
+    const accent = this.frame.accent
+    if (kind === 'confetti' && accent?.kind === 'confetti') accent.bursts.push({ at: accent.t, seed })
+    else this.frame.accent = kind === 'confetti' ? { kind, t: 0, bursts: [{ at: 0, seed }] } : { kind, t: 0, seed }
+  }
+
+  blink(double = this.rng() < 0.18) {
+    if (this.still) return
+    const shape = this.shownFace()
+    if (shape.some(eye => eye.kind !== 'capsule')) return
+    this.clips.push({ name: 'blink', clip: blinkClip(double), t: 0, weight: 1, fade: 0, commit: true, blink: true })
+  }
+
+  // Holds an expression for `hold` seconds (Infinity until cleared with null).
+  setFace(name, hold = 1.6) {
+    this.override.face = name && FACES[name] ? name : null
+    this.override.faceUntil = this.time + hold
+  }
+
+  // Looks somewhere for a while: eyes go first, the head follows.
+  look(gx, gy, hold = 1.2) {
+    if (this.calm) return
+    this.saccade = { gx: clamp(gx, -1, 1), gy: clamp(gy, -1, 1), until: this.time + hold, next: this.time + hold + 2 }
+    this.retarget()
+  }
+
+  // Follows a point: {x, y} from the mark's middle in mark radii, or null to stop.
+  gaze(point) {
+    this.gazeTarget = point && this.follows ? point : null
+    this.retarget()
+  }
+
+  // Petting: the pointer rests on the mark. `side` is where the pointer sits (-1 left).
+  pet(on, side = 1) {
+    const allowed = on && this.follows
+    if (!!this.petting === allowed) return
+    this.petting = allowed ? { since: this.time, side: side < 0 ? -1 : 1 } : null
+    if (!allowed) {
+      for (const play of this.clips) if (play.name === 'nuzzle') play.fade = -1
+      this.blink(false)
+    }
+    this.nextLoop = this.time + 0.25
+    this.retarget()
+  }
+
+  // A click: each quick poke goes one step further, from a bounce to a dizzy spell.
+  poke() {
+    if (this.still || this.tier === 'quiet') return
+    if (this.clips.some(play => play.commit && !play.blink && play.name.startsWith('poke'))) return
+    const quick = this.time - this.pokes.last < POKE_WINDOW
+    this.pokes.count = quick ? this.pokes.count + 1 : 1
+    this.pokes.last = this.time
+    if (this.calm) { this.play('pokeBounce'); return }
+    const step = ['pokeBounce', 'pokeSpin', 'pokeSpin2'][this.pokes.count - 1]
+    if (step) this.play(step)
+    else { this.play('dizzy'); this.pokes.count = 0 }
+  }
+
+  // ---- Running.
+  // Moves time on by dt seconds. Returns whether the frame changed: anything moving, or,
+  // with motion off, a face or pose that switched in place. A mark whose frame did not
+  // change can stop asking for frames until `wakeIn()`.
+  tick(dt) {
+    dt = Math.max(dt, 0)
+    // A long gap (the mark slept between events) passes at once when nothing was
+    // moving; a moving mark never jumps more than a tenth of a second.
+    if (dt > 0.1) { if (this.settled) this.time += dt - 0.1; dt = 0.1 }
+    this.time += dt
+    const def = STATES[this.state]
+    if (this.override.face && this.time >= this.override.faceUntil) this.override.face = null
+    if (def.next && this.time - this.stateSince >= def.hold && !this.clips.some(play => play.commit && !play.blink)) this.setState(def.next)
+    this.schedule()
+
+    // Springs toward the pose.
+    let moving = false
+    let changed = false
+    const settle = (STATES[this.state].settle ?? 1)
+    for (const name of CHANNELS) {
+      const spring = this.springs[name]
+      if (this.still) { if (spring.x !== spring.target) changed = true; spring.x = spring.target; spring.v = 0; continue }
+      const [w0, zeta] = SPRINGS[name]
+      const w = w0 * settle
+      let rest = dt
+      while (rest > 0) {
+        const h = Math.min(rest, 1 / 240)
+        const a = w * w * (spring.target - spring.x) - 2 * zeta * w * spring.v
+        spring.v += a * h
+        spring.x += spring.v * h
+        rest -= h
       }
-    },
-    getState() { return state },
-    setMotionTier(tier) { motionTier = normalizeMotionTier(tier) },
-    setSize(px) { sizePx = Number(px) || 36 },
-    setReducedMotion(flag) { reducedMotion = Boolean(flag) },
-    setPointer(nx, ny, inside = true) {
-      hovering = Boolean(inside)
-      lastActiveAt = time
-      if (inside) {
-        pointerGx = Math.max(-1, Math.min(1, nx))
-        pointerGy = Math.max(-1, Math.min(1, ny))
-        if (lastPointerX !== null && getEffectiveTier() === 'expressive') {
-          const dist = Math.hypot(nx - lastPointerX, ny - lastPointerY)
-          if (dist > 0.04) petEnergy = Math.min(1, petEnergy + dist * 0.55)
-        }
-        lastPointerX = nx
-        lastPointerY = ny
-      } else {
-        pointerGx = 0
-        pointerGy = 0
-        lastPointerX = null
-        lastPointerY = null
+      if (Math.abs(spring.target - spring.x) > 1e-3 || Math.abs(spring.v) > 1e-3) moving = true
+      else { spring.x = spring.target; spring.v = 0 }
+    }
+
+    // Clips on top.
+    const out = {}
+    for (const name of CHANNELS) out[name] = this.springs[name].x
+    let clipFace = null
+    let blinks = 0
+    for (const play of this.clips) {
+      play.t += dt
+      if (play.fade < 0) play.weight = Math.max(0, play.weight - dt / 0.25)
+      const { clip } = play
+      const t = Math.min(play.t, clip.dur)
+      for (const [name, keys] of Object.entries(clip.tracks)) out[name] += sampleTrack(keys, t) * play.weight
+      if (clip.face) for (const [at, face] of clip.face) if (t >= at) clipFace = face === null ? undefined : face
+      if (clip.blink) for (const at of clip.blink) if (!play.blinked?.includes(at) && t >= at) { (play.blinked ??= []).push(at); blinks += 1 }
+      moving = true
+    }
+    this.clips = this.clips.filter(play => play.t < play.clip.dur && play.weight > 0)
+    if (blinks > 0) this.blink(false)
+
+    // Expression: a clip's beats over the face the mark wants.
+    if (this.updateFace(clipFace ?? this.faceWanted(), dt)) changed = true
+    if (this.face.mix < 1 || this.face.swap) moving = true
+    let swapLid = 0
+    if (this.face.swap) {
+      const s = this.face.swap
+      s.t += dt
+      swapLid = s.t < SWAP_CLOSE ? s.t / SWAP_CLOSE : Math.max(0, 1 - (s.t - SWAP_CLOSE) / 0.16)
+      if (!s.done && s.t >= SWAP_CLOSE) { this.face.from = FACES[s.name]; this.face.to = FACES[s.name]; this.face.mix = 1; s.done = true }
+      if (s.t >= SWAP_CLOSE + 0.16) this.face.swap = null
+    }
+
+    const closed = clamp(out.lid + swapLid, 0, 1)
+    Object.assign(this.frame, out, {
+      face: this.shownFace(),
+      closed: [closed, closed],
+      pupil: out.pupil,
+    })
+    // Accents: a done sparkle plays once; a state's accent (thinking dots, dozing z)
+    // runs while someone is around and holds still once the window rests.
+    const held = STATES[this.state].accent
+    let accent = this.frame.accent
+    if (accent && !ONE_SHOT[accent.kind] && (accent.kind !== held || this.calm)) accent = this.frame.accent = null
+    if (!accent && held && this.lod === 'hero' && !this.calm) accent = this.frame.accent = { kind: held, t: 0 }
+    if (accent) {
+      if (ONE_SHOT[accent.kind]) {
+        accent.t += dt
+        const life = ONE_SHOT[accent.kind]
+        const bursts = accent.bursts
+        if (bursts) while (bursts.length > 0 && accent.t - bursts[0].at > life) bursts.shift()
+        if (bursts ? bursts.length === 0 : accent.t > life) this.frame.accent = null
+        moving = true
+      } else if ((!this.resting || (accent.kind === 'z' && accent.t < Z_RUN)) && accent.t < ACCENT_RUN) {
+        accent.t += dt
+        moving = true
       }
-    },
-    poke() {
-      lastActiveAt = time
-      const tier = getEffectiveTier()
-      if (tier === 'off') return { level: 0 }
-      if (time < pokeWindowUntil) pokeCount += 1
-      else pokeCount = 1
-      pokeWindowUntil = time + 2.2
+    }
+    this.settled = !moving
+    return moving || changed
+  }
 
-      if (tier === 'subtle') {
-        transientFace = 'wide'
-        transientUntil = time + 0.65
-        vel.y -= 28
-        return { level: 1 }
+  // Seconds until the next thing this mark will do on its own.
+  wakeIn() {
+    if (this.clips.length > 0 || this.face.swap || this.face.mix < 1) return 0
+    // Only what would really happen counts, or a still mark would wake for nothing. A
+    // still or resting mark starts nothing new, but a held face ends and done hands on.
+    const times = []
+    const def = STATES[this.state]
+    if (def.next) times.push(this.stateSince + def.hold)
+    if (this.override.face) times.push(this.override.faceUntil)
+    if (this.sneaks()) times.push(this.sneakAt())
+    if (this.still) return Math.max(0, Math.min(...times) - this.time)
+    if (this.resting) {
+      if (this.stateLoop(def)) times.push(this.nextLoop)
+      return Math.max(0, Math.min(...times.filter(Number.isFinite)) - this.time)
+    }
+    if (this.loopOf(def)) times.push(this.nextLoop)
+    if (this.blinks()) times.push(this.nextBlink)
+    if (this.glances()) times.push(this.saccade.until > this.time ? this.saccade.until : this.saccade.next)
+    return Math.max(0, Math.min(...times.filter(Number.isFinite)) - this.time)
+  }
+
+  // Resting: nobody has touched the window for a while. Moves under way finish. A state
+  // keeps showing what the Bot is doing, a move every REST_GAP seconds, also under a
+  // pointer left on the mark: someone glancing at the screen to see how the work goes is
+  // not touching anything. Idle and asleep hold still; fidgets, glances, blinks and
+  // petting wait for input.
+  rest(on) {
+    const changed = this.resting !== on
+    this.resting = on
+    // A pointer left on the mark leans and smiles only while someone is around.
+    if (changed && this.petting) this.retarget()
+    if (!on) { this.nextLoop = Math.min(this.nextLoop, this.time + 0.4 + this.rng() * 1.2); this.nextBlink = Math.min(this.nextBlink, this.time + 0.3 + this.rng()) }
+  }
+
+  // ---- Inside.
+  schedule() {
+    if (this.still) return
+    const def = STATES[this.state]
+    // A sleeping mark peeks even while the window rests: that is when someone may be
+    // reading, not touching anything.
+    if (this.sneaks() && this.time >= this.sneakAt() && !this.clips.some(play => !play.blink)) {
+      this.play('sneak')
+      this.sneak = { wait: this.sneak.wait * SNEAK_DEEPER, at: this.time }
+    }
+    if (this.resting) { this.loopOn(def, this.stateLoop(def), REST_GAP); return }
+    if (this.blinks() && this.time >= this.nextBlink) {
+      this.blink()
+      this.nextBlink = this.time + def.blink[0] + this.rng() * (def.blink[1] - def.blink[0])
+    }
+    if (this.glances()) {
+      const s = this.saccade
+      if (s.until > 0 && this.time >= s.until) { s.until = 0; s.gx = 0; s.gy = 0; this.retarget() }
+      if (s.until === 0 && this.time >= s.next) {
+        s.gx = (this.rng() * 2 - 1) * 0.3
+        s.gy = (this.rng() * 2 - 1) * 0.18
+        s.until = this.time + 0.5 + this.rng() * 1.3
+        s.next = s.until + 2.5 + this.rng() * 4
+        this.retarget()
       }
+    }
+    // The state's clips.
+    const loop = this.loopOf(def)
+    this.loopOn(def, loop, loop?.gap)
+  }
 
-      if (pokeCount === 1) {
-        transientFace = 'surprised'
-        transientUntil = time + 0.8
-        twirlTarget += 360
-        vel.y -= 55
-        vel.sq += 1.4
-      } else if (pokeCount === 2) {
-        transientFace = 'wink'
-        transientUntil = time + 0.95
-        vel.y -= 70
-        vel.roll += 95
-      } else {
-        transientFace = state === 'error' ? 'dizzy' : 'happy'
-        transientUntil = time + 1.25
-        twirlTarget += 720
-        vel.y -= 85
-        spawnConfetti(10)
-      }
-      return { level: pokeCount }
-    },
-    wake() {
-      lastActiveAt = time
-      if (state === 'resting') requestFace('peek')
-    },
-    step(dtRaw = 1 / 60) {
-      const dt = Math.max(0.001, Math.min(0.05, dtRaw))
-      time += dt
-      const tier = getEffectiveTier()
+  // Plays the next clip of `loop` once its time has come, `gap` seconds [min, max] after
+  // the last one ends.
+  loopOn(def, loop, gap) {
+    if (this.time < this.nextLoop) return
+    if (this.clips.some(play => !play.blink && play.weight >= 1)) return
+    if (!loop) { this.nextLoop = this.petted || def.next ? this.time + 0.5 : Infinity; return }
+    this.play(this.draw(loop.bag))
+    const dur = this.clips.at(-1)?.clip.dur ?? 0
+    this.nextLoop = this.time + dur + gap[0] + this.rng() * (gap[1] - gap[0])
+  }
 
-      // 30s idle -> resting auto-settle unless overridden by transient interaction
-      const activeStateKey = (state === 'idle' && !hovering && (time - lastActiveAt) > 30)
-        ? 'resting'
-        : state
-      const spec = STATES[activeStateKey] || STATES.idle
+  // Blinks are part of every state's motion (they repeat, so reduced motion has none);
+  // at rest only a lively mark blinks.
+  blinks() {
+    const def = STATES[this.state]
+    return !!def.blink && !this.calm && (!AMBIENT.has(this.state) || this.petted || (this.live && this.tier === 'lively'))
+  }
 
-      const desiredFace = (time < transientUntil && transientFace)
-        ? transientFace
-        : (petEnergy > 0.45 && tier === 'expressive' ? 'content' : spec.face)
-      requestFace(desiredFace)
+  // Peeks while asleep, on large lively marks (only they doze off).
+  sneaks() {
+    return this.state === 'sleeping' && !!this.sneak && this.live && this.tier === 'lively' && !this.calm && this.lod !== 'chip'
+  }
+  sneakAt() { return (this.sneak.at || this.stateSince) + this.sneak.wait }
 
-      if (tier === 'off') {
-        const p = spec.pose || {}
-        cur.x = p.x || 0
-        cur.y = p.y || 0
-        cur.scale = p.scale || 1
-        cur.sq = p.sq || 0
-        cur.yaw = Math.max(-5, Math.min(5, p.yaw || 0))
-        cur.pitch = p.pitch || 0
-        cur.roll = p.roll || 0
-        cur.gx = 0
-        cur.gy = 0
-        twirlCur = 0
-        twirlTarget = 0
-        twirlVel = 0
-        blinkPhase = 0
-        confetti.length = 0
-        if (pendingSwap) {
-          currentFaceName = pendingSwap
-          targetFaceName = pendingSwap
-          pendingSwap = null
-        } else {
-          currentFaceName = targetFaceName
-        }
-        faceMix = 1
-        return this.snapshot(activeStateKey, tier)
-      }
+  // Small glances while resting, on large lively marks.
+  glances() {
+    return this.state === 'idle' && this.live && this.tier === 'lively' && !this.calm && this.lod !== 'chip' && !this.gazeTarget && !this.petted
+  }
 
-      // Passive wave offsets scaled cleanly per tier & size
-      const isCompact = sizeTierOf(sizePx) === 'row'
-      const waveScale = (tier === 'subtle' ? 0.55 : 1.0) * (isCompact ? 1.15 : 1.0)
-      const w1 = Math.sin(time * spec.freq + phase)
-      const w2 = Math.cos(time * spec.freq * 0.5 + phase * 1.7)
-      const base = spec.pose || {}
+  loopOf(def) {
+    if (this.calm) return null
+    if (this.petted) return { bag: { nuzzle: 1 }, gap: [0.05, 0.3] }
+    const own = this.stateLoop(def)
+    if (own) return own
+    if (def.lively && this.tier === 'lively') return def.lively
+    if (def.idle && this.live && this.tier === 'lively' && this.lod !== 'chip') return def.idle
+    return null
+  }
 
-      let targetX = base.x || 0
-      let targetY = (base.y || 0) + w1 * spec.ampY * waveScale
-      let targetScale = (base.scale || 1) + (tier === 'expressive' ? Math.sin(time * 2.1 + phase) * 0.014 : 0)
-      let targetSq = (base.sq || 0) - w1 * 0.018 * waveScale + (petEnergy * 0.06)
-      // Enforce +-5 deg passive yaw bound
-      const rawYaw = (base.yaw || 0) + w2 * 2.5 * waveScale + (hovering ? pointerGx * 4.5 : 0)
-      const targetYaw = Math.max(-5, Math.min(5, rawYaw))
-      const targetPitch = (base.pitch || 0) + w2 * spec.nodPitch * waveScale + (hovering ? pointerGy * 6 : 0)
-      let targetRoll = (base.roll || 0) + w2 * spec.rockRoll * waveScale + (hovering ? pointerGx * 4 : 0)
+  // Petting counts while someone is around: a pointer left on the mark of a resting
+  // window is nobody's hand, so the mark shows its state, face and pose.
+  get petted() { return !!this.petting && !this.resting }
 
-      if (spec.shudder && tier === 'expressive') {
-        targetX += Math.sin(time * 24) * 1.4
-        targetRoll += Math.cos(time * 22) * 3.0
-      }
+  // The moves that show what the Bot is doing: they play at every motion level, and on
+  // through a resting window, also under a pointer left on the mark. Idle and asleep
+  // show nothing going on, so a resting window holds them still.
+  stateLoop(def) {
+    if (this.calm) return null
+    if (this.resting ? AMBIENT.has(this.state) : this.petted) return null
+    return (this.lod === 'chip' && def.compact) || def.loop || null
+  }
 
-      const targetGx = hovering ? pointerGx * 0.92 : (base.gx || 0) + w2 * 0.14
-      const targetGy = hovering ? pointerGy * 0.92 : (base.gy || 0) + w1 * 0.08
+  // A weighted draw that avoids playing the same clip twice in a row.
+  draw(bag) {
+    const entries = Object.entries(bag).filter(([name]) => CLIPS[name])
+    const pool = entries.length > 1 ? entries.filter(([name]) => name !== this.lastDrawn) : entries
+    const total = pool.reduce((sum, [, weight]) => sum + weight, 0)
+    let pick = this.rng() * total
+    for (const [name, weight] of pool) {
+      pick -= weight
+      if (pick <= 0) { this.lastDrawn = name; return name }
+    }
+    this.lastDrawn = pool[pool.length - 1]?.[0]
+    return this.lastDrawn
+  }
 
-      const targets = {
-        x: targetX, y: targetY, scale: targetScale, sq: targetSq,
-        yaw: targetYaw, pitch: targetPitch, roll: targetRoll,
-        gx: targetGx, gy: targetGy,
-      }
+  retarget() {
+    const pose = STATES[this.state].pose
+    const target = Object.fromEntries(CHANNELS.map(name => [name, pose[name] ?? 0]))
+    const g = this.gazeTarget
+    if (g) {
+      // The eyes follow the pointer across the face; the body only leans and shifts a
+      // little toward it (see TURN in clips.js). Right on the mark, the eyes look out
+      // of the screen, at you.
+      const fx = clamp(g.x / 2.5, -1, 1)
+      const fy = clamp(g.y / 2.5, -1, 1)
+      target.gx = fx
+      target.gy = fy * 0.85
+      target.x += fx * 1.4
+      target.roll -= fx * 3
+      target.pitch += fy * 3
+    } else if (this.saccade.until > this.time) {
+      target.gx += this.saccade.gx
+      target.gy += this.saccade.gy
+    }
+    if (this.petted) {
+      // Leans into the hand and sinks under it a little, eyes on you.
+      target.x = (pose.x ?? 0) + this.petting.side * 1.2
+      target.roll = (pose.roll ?? 0) - this.petting.side * 5
+      target.pitch -= 2
+      target.sq += 0.03
+      target.gx = 0
+      target.gy = 0
+    }
+    if (this.state === 'sleeping' || this.state === 'done') { target.gx = pose.gx ?? 0; target.gy = pose.gy ?? 0 }
+    for (const name of CHANNELS) this.springs[name].target = target[name]
+  }
 
-      const kStiff = 110 * (spec.settle || 1)
-      const kDamp = 16 * Math.sqrt(spec.settle || 1)
-      for (const ch of CHANNELS) {
-        const [nc, nv] = springStep(cur[ch], vel[ch], targets[ch], kStiff, kDamp, dt)
-        cur[ch] = nc
-        vel[ch] = nv
-      }
+  snap() {
+    for (const name of CHANNELS) { const s = this.springs[name]; s.x = s.target; s.v = 0 }
+    const face = FACES[STATES[this.state].face]
+    this.face = { from: face, to: face, mix: 1, name: STATES[this.state].face, swap: null }
+  }
 
-      // Interactive twirl impulse (360 / 720 degrees)
-      if (Math.abs(twirlTarget - twirlCur) > 0.2 || Math.abs(twirlVel) > 0.2) {
-        const [nt, nv] = springStep(twirlCur, twirlVel, twirlTarget, 85, 13, dt)
-        twirlCur = nt
-        twirlVel = nv
-      } else {
-        twirlCur = twirlTarget
-        twirlVel = 0
-      }
+  // The face the mark is going to, clips aside: a held face over petting over the state's.
+  faceWanted() {
+    if (this.override.face && this.time < this.override.faceUntil) return this.override.face
+    if (this.petted) return this.time - this.petting.since > 0.35 ? 'happy' : 'content'
+    return STATES[this.state].face
+  }
 
-      // Decay pet energy
-      petEnergy = Math.max(0, petEnergy - dt * 0.85)
+  shownFace() {
+    const { from, to, mix } = this.face
+    return mix >= 1 ? to : [mixEye(from[0], to[0], ease(mix)), mixEye(from[1], to[1], ease(mix))]
+  }
 
-      // Smooth blend between capsule faces
-      if (faceMix < 1) {
-        faceMix = Math.min(1, faceMix + dt * 6.5)
-        if (faceMix >= 1) currentFaceName = targetFaceName
-      }
-
-      // Blink timer & mid-blink stroke swap
-      if (spec.blink && blinkPhase === 0 && time >= nextBlinkAt) {
-        blinkPhase = 0.01
-      }
-      if (blinkPhase > 0) {
-        blinkPhase += dt * 5.8
-        if (blinkPhase >= 0.5 && pendingSwap) {
-          currentFaceName = pendingSwap
-          fromFaceName = pendingSwap
-          targetFaceName = pendingSwap
-          faceMix = 1
-          pendingSwap = null
-        }
-        if (blinkPhase >= 1) {
-          blinkPhase = 0
-          const range = spec.blink || [2.8, 6.0]
-          nextBlinkAt = time + range[0] + ((Math.sin(time * 13.7 + seed) * 0.5 + 0.5) * (range[1] - range[0]))
-        }
-      }
-
-      // Advance confetti particles
-      for (let i = confetti.length - 1; i >= 0; i -= 1) {
-        const c = confetti[i]
-        c.life += dt
-        if (c.life >= c.maxLife) {
-          confetti.splice(i, 1)
-          continue
-        }
-        c.vy += 65 * dt
-        c.x += c.vx * dt
-        c.y += c.vy * dt
-      }
-
-      return this.snapshot(activeStateKey, tier)
-    },
-    snapshot(activeStateKey = state, tier = getEffectiveTier()) {
-      const closed = blinkPhase > 0 ? Math.sin(Math.min(1, blinkPhase) * Math.PI) : 0
-      const baseA = FACES[fromFaceName] || FACES.neutral
-      const baseB = FACES[targetFaceName] || FACES.neutral
-      const eyes = [
-        mixEye(baseA[0], baseB[0], faceMix),
-        mixEye(baseA[1], baseB[1], faceMix),
-      ]
-      return {
-        state: activeStateKey,
-        motionTier: tier,
-        faceName: targetFaceName,
-        pose: {
-          x: cur.x,
-          y: cur.y,
-          scale: cur.scale,
-          sq: cur.sq,
-          yaw: cur.yaw + twirlCur,
-          pitch: cur.pitch,
-          roll: cur.roll,
-        },
-        gaze: [cur.gx, cur.gy],
-        closed,
-        eyes,
-        confetti: confetti.map((c) => ({ ...c })),
-      }
-    },
+  // Moves the face toward `name`; returns whether it set out for a new one.
+  updateFace(name, dt) {
+    const face = this.face
+    const fresh = name !== face.name
+    if (fresh) {
+      const target = FACES[name] ?? FACES.neutral
+      const shown = this.shownFace()
+      face.name = name
+      if (this.still) { face.from = target; face.to = target; face.mix = 1; face.swap = null }
+      else if (blendable(shown, target)) { face.from = shown; face.to = target; face.mix = 0; face.swap = null }
+      else { face.swap = { name, t: 0, done: false }; face.from = shown; face.to = shown; face.mix = 1 }
+    }
+    if (face.mix < 1) face.mix = Math.min(1, face.mix + dt / FACE_BLEND)
+    return fresh
   }
 }
+
+const clamp = (value, lo, hi) => Math.max(lo, Math.min(hi, value))
+const ease = t => t * t * (3 - 2 * t)

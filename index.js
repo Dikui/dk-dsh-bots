@@ -1,199 +1,151 @@
-/** Owner-only Bot routes. No agent, session or native workspace services. */
-import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+// DS Bot: a team of long-lived Bots on top of ordinary dsh root Sessions.
+// Every Bot is one root Session; the roster, rooms, and the bot-to-bot exchange log live
+// in one JSON file under DSH_HOME so they survive restarts without new Session event types.
 import { join } from 'node:path'
-import { chatHandler, openDatabase } from './src/host/chat.js'
-import { createBoard } from './src/host/board.js'
+import { installBotModelServices } from './src/host/bot-model-services.js'
+import * as diagnostics from './src/host/diagnostics.js'
+import * as branding from './src/host/branding.js'
+import * as telemetry from './src/host/telemetry.js'
+import * as store from './src/host/store.js'
+import * as sessionRecovery from './src/host/session-recovery.js'
+import * as sessionLifecycle from './src/host/session-lifecycle.js'
+import * as contextRuntime from './src/host/context-runtime.js'
+import * as coordinationDb from './src/host/coordination-db.js'
+import * as dshAdapter from './src/host/dsh-adapter.js'
+import * as models from './src/host/models.js'
+import * as providers from './src/host/providers.js'
+import * as chatgpt from './src/host/chatgpt.js'
+import * as xaiPlan from './src/host/xai-plan.js'
+import * as permissions from './src/host/permissions.js'
+import * as turns from './src/host/turns.js'
+import * as steer from './src/host/steer.js'
+import * as handoffs from './src/host/handoffs.js'
+import * as requests from './src/host/requests.js'
+import * as sessionPool from './src/host/session-pool.js'
+import * as delivery from './src/host/delivery.js'
+import * as roster from './src/host/roster.js'
+import * as folders from './src/host/folders.js'
+import * as privacy from './src/host/privacy.js'
+import * as agents from './src/host/agents.js'
+import * as prompt from './src/host/prompt.js'
+import * as timeContext from './src/host/time-context.js'
+import * as tools from './src/host/tools.js'
+import * as chatIndex from './src/host/chat-index.js'
+import * as groups from './src/host/groups.js'
+import * as ledger from './src/host/ledger.js'
+import * as goals from './src/host/goals.js'
+import * as agentCommands from './src/host/agent-commands.js'
+import * as tasks from './src/host/tasks.js'
+import * as approvals from './src/host/approvals.js'
+import * as extraFolders from './src/host/extra-folders.js'
+import * as resume from './src/host/resume.js'
+import * as memory from './src/host/memory.js'
+import * as parts from './src/host/parts.js'
+import * as botTasks from './src/host/bot-tasks.js'
+import * as changes from './src/host/changes.js'
+import * as images from './src/host/images.js'
+import * as avatarLibrary from './src/host/avatar-library.js'
+import * as appearance from './src/host/appearance.js'
+import * as browser from './src/host/browser.js'
+import * as browserPlugins from './src/host/browser-plugins.js'
+import * as computer from './src/host/computer/index.js'
+import * as inbox from './src/host/inbox.js'
+import * as secrets from './src/host/secrets.js'
+import * as connectors from './src/host/connectors/index.js'
+import * as capabilities from './src/host/capabilities.js'
+import * as plugins from './src/host/plugins/index.js'
+import * as learning from './src/host/learning.js'
+import * as schedules from './src/host/schedules.js'
+import * as providerGate from './src/host/provider-gate.js'
+import * as usage from './src/host/usage.js'
+import * as update from './src/host/update.js'
+import * as releaseNotes from './src/host/release-notes.js'
+import * as dshUpdate from './src/host/dsh-update.js'
+import * as thinking from './src/host/thinking.js'
+import * as cloudAuth from './src/host/cloud-auth.js'
+import * as phone from './src/host/phone.js'
+import * as channel from './src/host/channel.js'
+import * as remote from './src/host/remote.js'
+import * as mobile from './src/host/mobile.js'
+import * as feed from './src/host/feed.js'
+import * as fonts from './src/host/fonts.js'
+import * as deepViewAssets from './src/host/deep-view-assets.js'
+import * as sessionFollow from './src/host/session-follow.js'
+import * as sessionControls from './src/host/session-controls.js'
+import * as jobs from './src/host/jobs.js'
+import * as workspacePanel from './src/host/workspace-panel.js'
+import * as engineSettings from './src/host/engine-settings.js'
+import * as messageFeedback from './src/host/message-feedback.js'
+import * as im from './src/host/im/index.js'
+import * as externalApi from './src/host/api/index.js'
+import * as officeSkills from './src/host/office-skills.js'
+import * as goalSkills from './src/host/goal-skills.js'
+import * as maintenanceSkills from './src/host/maintenance-skills.js'
+import * as issueReport from './src/host/issue-report.js'
+import * as manualSkills from './src/host/manual-skills.js'
+import * as localAgents from './src/host/local-agents/index.js'
+import { installBotCodeMode } from './src/host/bot-code-mode.js'
+import * as deepseekServices from './src/host/deepseek-services.js'
+import * as sideApp from './src/host/side-app.js'
+import * as mentions from './src/host/mentions.js'
 
-export const name = 'dk-dsh-bots'
-export const inject = ['connection']
+export { COLORS } from './src/host/constants.js'
+export { defineBotPlugin, defineBrowserProvider } from './src/host/plugins/sdk.js'
 
-async function readJsonBody(request) {
-  try { return await request.json() } catch { return null }
+export { name, inject } from './src/host/entry.js'
+
+// Each module's install(rt) registers its listeners, tools, and effects, and puts on `rt`
+// the functions other modules call; they call them through `rt` at run time, never during
+// install. Listeners run and tools are listed in registration order, so this order holds:
+// store → contextRuntime → coordinationDb → ledger → dshAdapter come first so every
+// module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
+// after every listener that rewrites them; privacy checks a call before tools do;
+// extraFolders answers an approval ahead of approvals, which would show it to the user.
+const MODULES = [diagnostics, branding, store, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, agents, prompt, timeContext, tools, issueReport, deepseekServices, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, chatgpt, xaiPlan, providerGate, usage, update, releaseNotes, dshUpdate, telemetry, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, workspacePanel, engineSettings, messageFeedback, cloudAuth, phone, im, externalApi, channel, remote, officeSkills, goalSkills, maintenanceSkills, manualSkills, localAgents]
+
+export function apply(ctx, config = {}) {
+  // Never patch socket prototypes in a process shared with native DSH.
+  return createRuntime(ctx, config)
 }
 
-function failure(status, error) {
-  return Response.json({ ok: false, error }, { status })
-}
-
-function newBot({ name, role, avatarId, ink }) {
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bot'
-  return {
-    id: `${slug}-${randomUUID()}`, name, role, avatarId, ink, isMain: false,
-    needsYouCount: 0, segmentEpoch: 1, contextRatio: 0.10,
-  }
-}
-
-// The ordered roster is a single atomic record. Thread contents and bindings never belong here.
-const legacyExamples = new Map([
-  ['research-bot', ['Research Bot', 'Deep research & codebase review', 'sprout', 'moss']],
-  ['writer-bot', ['Writer Bot', 'Notes & synthesis', 'cloud', 'violet']],
-  ['repo-watcher', ['Repo Watcher', '代码仓只读巡检与提醒', 'radar', 'slate']],
-])
-
-// Keep customized examples and any Bot with existing conversations or assignments.
-function unusedExample(db, bot) {
-  const original = legacyExamples.get(bot.id)
-  if (!original || bot.isMain || bot.hidden || bot.pinned || bot.muted || bot.unread || bot.section || bot.private) return false
-  if (![bot.name, bot.role, bot.avatarId, bot.ink].every((v, i) => v === original[i])) return false
-  if (db.prepare('SELECT 1 FROM threads WHERE bot = ? LIMIT 1').get(bot.id)) return false
-  return !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'board_tasks'").get() ||
-    !db.prepare('SELECT 1 FROM board_tasks WHERE assignee = ? LIMIT 1').get(bot.id)
-}
-
-function rosterStorage(db, profileDir, defaults) {
-  db.exec('CREATE TABLE IF NOT EXISTS bot_roster (id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL)')
-  let data = db.prepare('SELECT data FROM bot_roster WHERE id = 1').get()?.data
-  // An older host may have recorded more deletions after the first import.
-  const removed = new Set()
-  try {
-    const legacy = JSON.parse(readFileSync(join(profileDir, 'dk-dsh-bots.removed.json'), 'utf8'))
-    if (!Array.isArray(legacy)) throw new TypeError('Invalid legacy deletion list')
-    for (const id of legacy) if (legacyExamples.has(id)) removed.add(id)
-  } catch (err) {
-    if (err.code !== 'ENOENT' && data === undefined) throw err
-    if (err.code !== 'ENOENT') console.warn('dk-dsh-bots: unable to read legacy deletion list; keeping existing roster')
-  }
-  const keep = bot => bot.isMain || (!removed.has(bot.id) && !unusedExample(db, bot))
-  if (data === undefined) {
-    const initial = [...defaults]
-    for (const { data } of db.prepare('SELECT data FROM custom_bots ORDER BY rowid').all()) {
-      const { id, name, role, avatarId, ink, needsYouCount, segmentEpoch, contextRatio } = JSON.parse(data)
-      initial.push({ id, name, role, avatarId, ink, needsYouCount, segmentEpoch, contextRatio, isMain: false })
-    }
-    data = JSON.stringify(initial)
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      db.prepare('INSERT INTO bot_roster VALUES (1, ?)').run(data)
-      db.exec('DELETE FROM custom_bots; COMMIT')
-    } catch (err) { db.exec('ROLLBACK'); throw err }
-  }
-  const write = db.prepare('UPDATE bot_roster SET data = ? WHERE id = 1 AND data = ?')
-  function save(next) {
-    const encoded = JSON.stringify(next)
-    if (write.run(encoded, data).changes !== 1) throw new Error('Roster changed')
-    data = encoded
-  }
-  const stored = JSON.parse(data)
-  const bots = stored.filter(keep)
-  if (bots.length !== stored.length) save(bots)
-  return { bots, save }
-}
-
-export function apply(ctx) {
-  const defaults = [
-    {
-      id: 'main-bot',
-      name: 'Main Bot',
-      role: '',
-      isMain: true,
-      avatarId: 'pebble',
-      ink: 'teal',
-      needsYouCount: 0,
-      segmentEpoch: 1,
-      contextRatio: 0.22,
+export function createRuntime(ctx, config = {}, codeMode, privatePlugins) {
+  const dshHome = folders.dshHomeOf(process.env.DSH_HOME)
+  // The public plugin entry strips overrides. Direct embedders may supply a
+  // temporary home but cannot redirect it to the host's own data.
+  const home = folders.forkHome(dshHome, config.home)
+  const rt = {
+    isolatedHost: true,
+    config,
+    dshHome,
+    home,
+    statePath: join(home, 'state.json'),
+    // The Bot-only tools each module defines; tools.js registers them in each
+    // Bot Session's own scope, never globally (see shareBotTools).
+    teamTools: [],
+    // False while MODULES are still installing so per-agent `tools/execute` hooks
+    // (steer.js) defer until host-level privacy/secrets wrappers have registered.
+    installed: false,
+    defaults: {
+      mainName: config.mainName ?? 'Chief',
+      mainRole: config.mainRole ?? 'Chief of Staff',
     },
-  ]
-
-  const profileDir = ctx.get?.('profileContext')?.dir ?? process.env.DSH_PROFILE_DIR
-  const db = openDatabase(profileDir)
-  ctx.effect(() => () => db.close(), 'dk-dsh-bots: private threads')
-  const { bots, save } = rosterStorage(db, profileDir, defaults)
-  const board = createBoard(ctx, db)
-  const snapshotStatus = () => ({ ok: true, plugin: name, bots })
-
-  function commit(next, bot, previous) {
-    try { save(next) } catch { return failure(500, 'Unable to save roster') }
-    // Chat checks object identity after each model reply. Only deletion should invalidate it.
-    if (previous) next[next.indexOf(bot)] = Object.assign(previous, bot)
-    bots.splice(0, bots.length, ...next)
-    return Response.json({ ok: true, bot, status: snapshotStatus() })
   }
-
-  // DSH authenticates the shared /api channel and restricts exact routes to the owner.
-  function registerRoute(subPath, method, fetch) {
-    ctx.effect(() => ctx.connection.fetch.register({
-      path: `/api/dk-dsh-bots/${subPath}`, methods: [method], requestBody: 'buffered', fetch,
-    }), `dk-dsh-bots: ${method} ${subPath}`)
+  installBotModelServices(rt, ctx)
+  for (const module of MODULES) {
+    const options = module === plugins || module === schedules ? privatePlugins
+      : module === computer ? privatePlugins?.privateComputer : undefined
+    module.install(rt, options)
   }
-  registerRoute('chat', 'POST', chatHandler(ctx, db, bots))
-  registerRoute('board', 'POST', board.fetch)
-  registerRoute('probe/status', 'GET', async () => Response.json(snapshotStatus()))
-
-  registerRoute('probe/create-bot', 'POST', async (request) => {
-    const body = await readJsonBody(request)
-    if (body === null) return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 })
-    const nameStr = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : '协作助手'
-    const bot = newBot({
-      name: nameStr,
-      role: typeof body.role === 'string' ? body.role.trim() : '',
-      avatarId: typeof body.avatarId === 'string' && body.avatarId.trim() ? body.avatarId.trim() : 'pebble',
-      ink: typeof body.ink === 'string' && body.ink.trim() ? body.ink.trim() : 'teal',
-    })
-    return commit([...bots, bot], bot)
-  })
-
-  registerRoute('probe/update-bot', 'POST', async request => {
-    if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
-      return failure(415, 'JSON required')
-    }
-    const body = await readJsonBody(request)
-    if (typeof body?.botId !== 'string') return failure(400, 'Invalid bot ID')
-    const previous = bots.find(b => b.id === body.botId)
-    if (!previous) return failure(404, 'Bot not found')
-    const bot = { ...previous }
-    switch (body.action) {
-      case 'edit':
-      case 'rename': {
-        const fields = body.action === 'rename' ? ['name'] : ['name', 'role', 'avatarId', 'ink'].filter(k => k in body)
-        if (!fields.length) return failure(400, 'Missing bot details')
-        for (const key of fields) {
-          if (typeof body[key] !== 'string' || (key !== 'role' && !body[key].trim())) return failure(400, `Invalid ${key}`)
-          bot[key] = body[key].trim()
-        }
-        break
-      }
-      case 'duplicate': {
-        const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : `${bot.name} (copy)`
-        const copy = newBot({ ...bot, name })
-        return commit([...bots, copy], copy)
-      }
-      case 'flags': {
-        const keys = ['pinned', 'hidden', 'muted', 'unread'].filter(k => k in body)
-        if (!keys.length || keys.some(k => typeof body[k] !== 'boolean')) return failure(400, 'Invalid flags')
-        if (bot.isMain && body.hidden) return failure(403, 'Main Bot is protected')
-        for (const key of keys) bot[key] = body[key]
-        break
-      }
-      case 'section':
-        if (typeof body.section !== 'string') return failure(400, 'Invalid section')
-        bot.section = body.section.trim()
-        break
-      case 'main':
-        if (typeof body.isMain !== 'boolean') return failure(400, 'Invalid main role')
-        if (!body.isMain && !bots.some(b => b !== previous && b.isMain)) return failure(403, 'Last Main Bot is protected')
-        bot.isMain = body.isMain
-        if (bot.isMain) bot.hidden = false
-        break
-      default: return failure(400, 'Invalid action')
-    }
-    const next = bots.map(b => b === previous ? bot : b)
-    if (!next[0].isMain) next.unshift(...next.splice(next.findIndex(b => b.isMain), 1))
-    return commit(next, bot, previous)
-  })
-
-  registerRoute('probe/delete-bot', 'POST', async request => {
-    const body = await readJsonBody(request)
-    const index = bots.findIndex(b => b.id === body?.botId)
-    if (index < 0) return Response.json({ ok: false, error: 'Bot not found' }, { status: 404 })
-    const bot = bots[index]
-    if (bot.isMain) return Response.json({ ok: false, error: 'Main Bot is protected' }, { status: 403 })
-    try { save(bots.filter(b => b !== bot)) } catch { return failure(500, 'Unable to save roster') }
-    bots.splice(index, 1)
-    board.botDeleted(bot.id)
-    return Response.json({ ok: true, botId: bot.id })
-  })
-
+  if (codeMode !== undefined) installBotCodeMode(rt, { ...codeMode, ctx: rt.ctx })
+  rt.finishBotModelServices()
+  rt.installed = true
+  // A live Agent can be scoped before the last module has added its tools (the memory
+  // module starts a load during install): complete the scope now that every tool is in.
+  rt.syncScopedTools?.()
+  // dsh can load this plugin again in place, its files replaced while it runs: dsh
+  // keeps the turns and child agents it had, while this runtime starts with empty
+  // maps. Adopt them now, so Stop, the group view and a late child settle still see
+  // the work. A fresh start has nothing to adopt.
+  void rt.adoptLiveWork?.({ lazy: true }).catch(error => rt.warn?.('ds-bot: adopting the work still running failed: %s', error))
+  return rt
 }
-
-export default { name, inject, apply }

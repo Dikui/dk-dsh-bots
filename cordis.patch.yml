@@ -1,55 +1,7 @@
+# No replacement of DSH settings, web providers or native tools.
 - insert:
-    - id: dk-dsh-bots
-      name: dk-dsh-bots
-    - id: preset-dk-bot
-      name: '@deepseek-ai/dsh-agent-preset'
+    - id: dk-dsh-bots-fork
+      name: dk-dsh-bots-fork
       config:
-        id: dk-bot
-        name: DK Bot
-        description: Dedicated preset for dk-dsh-bots with custom context steward instead of stock auto-compaction.
-        order: 20
-        plugins:
-          - id: persona
-            name: '@deepseek-ai/dsh-persona'
-            config:
-              prefix: You are a long-running personal Bot managed by dk-dsh-bots.
-          - id: time-context
-            name: '@deepseek-ai/dsh-time-context'
-          - id: tool-bash
-            name: '@deepseek-ai/dsh-tool-bash'
-            disabled: !!js process.platform === 'win32'
-          - id: tool-pwsh
-            name: '@deepseek-ai/dsh-tool-pwsh'
-            disabled: !!js process.platform !== 'win32'
-          - id: tool-fs
-            name: '@deepseek-ai/dsh-tool-fs'
-          - id: tool-fs-search
-            name: '@deepseek-ai/dsh-tool-fs-search'
-            config:
-              sampleOverCapGlobResults: false
-          - id: tool-jobs
-            name: '@deepseek-ai/dsh-tool-jobs'
-          - id: tool-schedule
-            name: '@deepseek-ai/dsh-tool-schedule'
-          - id: tool-web
-            name: '@deepseek-ai/dsh-tool-web'
-            config:
-              fetch: true
-              searchTimeoutMs: 60000
-          - id: tool-ask-user
-            name: '@deepseek-ai/dsh-tool-ask-user'
-          - id: compaction
-            name: cordis:group
-            group: true
-            isolate:
-              compaction: true
-              toolResultPruner: true
-            config:
-              - id: dk-bot-steward
-                name: dk-dsh-bots/steward
-              - id: tool-result-pruner
-                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
-                config:
-                  thresholdChars: 8192
-                  headChars: 4096
-                  tailChars: 1024
+        codeMode:
+          enabled: false
