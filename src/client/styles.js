@@ -1,6 +1,5 @@
 // DS-Bot design tokens derived from host --dsw-alias-* CSS variables + complete shell/drawer/dialog CSS.
 import { INKS } from './avatar/blueprints.js'
-
 export const STYLE_ATTR = 'data-dk-dsh-bots-style'
 
 const inkVarsLight = Object.entries(INKS)
@@ -152,26 +151,6 @@ body[data-ds-dark-theme] {
 }
 
 /* Context pill shown ONLY for dk-bot sessions in conversation.session.header.actions */
-.bt-ctx-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px 0 6px;
-  border-radius: 999px;
-  border: 1px solid var(--bt-line);
-  background: var(--bt-card);
-  color: var(--bt-ink);
-  font-family: var(--bt-font);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color .14s ease, border-color .14s ease;
-}
-.bt-ctx-pill:hover { background: var(--bt-hover); border-color: var(--bt-line-2); }
-.bt-ctx-pill-sub { color: var(--bt-ink-3); font-size: 11px; }
-
-/* Bot Mode Sidebar (shadows DSH sidebar at lower priority) */
 .bt-side {
   display: flex;
   flex-direction: column;
@@ -305,6 +284,11 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
   transition: background-color .12s ease;
 }
 .bt-row:hover { background: var(--bt-hover); }
+.bt-row-wrap { position: relative; flex-shrink: 0; }
+.bt-row-wrap .bt-row { padding-right: 40px; }
+.bt-row-wrap .bt-more { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); opacity: 0; }
+.bt-row-wrap:hover .bt-more, .bt-row-wrap:focus-within .bt-more { opacity: 1; }
+@media (hover: none) { .bt-row-wrap .bt-more { opacity: 1; } }
 .bt-row[aria-current="page"] { background: var(--bt-active); }
 .bt-row[aria-current="page"] .bt-row-title { font-weight: 600; }
 .bt-row-body { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 2px; }
@@ -559,6 +543,10 @@ html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-t
 }
 .bt-dialog.is-wide { width: min(680px, 94vw); }
 .bt-dialog::backdrop { background: rgba(0, 0, 0, 0.56); backdrop-filter: blur(4px); }
+.bt-dialog.bt-bot-menu { position: fixed; inset: auto; margin: 0; padding: 5px; box-sizing: border-box; width: 160px; border-radius: 12px; }
+.bt-dialog.bt-bot-menu::backdrop { background: transparent; backdrop-filter: none; }
+.bt-bot-menu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; font: inherit; font-size: 13px; cursor: pointer; color: var(--bt-danger); background: transparent; border: none; border-radius: 8px; }
+.bt-bot-menu button:hover, .bt-bot-menu button:focus-visible { background: var(--bt-danger-soft); }
 .bt-dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .bt-dialog-title { font-size: 15.5px; font-weight: 600; }
 .bt-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0 12px; }
@@ -613,14 +601,20 @@ export const CONVERSATION_CSS = `
 .bt-start { padding: 9px 18px; color: var(--bt-ink); background: var(--bt-hover); border: 0; border-radius: 22px; cursor: pointer; }
 .bt-start:hover { background: var(--bt-active); }
 .bt-start-actions .bt-start:first-of-type { background: var(--bt-ink); color: var(--bt-main); }
-.bt-chat [data-composer-seat] { z-index: 2; }
-.bt-chat [data-composer-card] { border-radius: 22px; box-shadow: 0 3px 16px var(--bt-line); }
-.bt-chat [data-composer-card]:focus-within { box-shadow: 0 0 0 1px var(--bt-line-2), 0 4px 18px var(--bt-line); }
-.bt-chat [data-chat-flow-kind='user'] [data-message-bubble] {
-  color: var(--bt-main); background: var(--bt-ink); border-radius: 20px 20px 6px 20px;
-  padding: 10px 16px; line-height: 1.6; --dsw-alias-label-primary: var(--bt-main);
-}
-.bt-chat [data-chat-flow-kind='turn-process'] { border-inline-start: 2px solid var(--bt-line); padding-inline-start: 12px; }
+.bt-window[open] { display:flex; inset:0; margin:0; padding:0; border:0; max-width:none; max-height:none; width:100%; height:100%; pointer-events:auto; overflow:hidden; background:var(--bt-main); color:var(--bt-ink); font:14px var(--bt-font); }
+.bt-window .bt-side { flex:0 0 264px; border-right:1px solid var(--bt-line); }
+.bt-window .bt-side.is-rail { flex-basis:60px; }
+.bt-private-details { width:min(340px,100%); overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-private-details > button { position:absolute; right:12px; top:10px; z-index:1; }
+.bt-threads,.bt-compose { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; }
+.bt-threads select { max-width:55%; min-width:0; color:inherit; background:var(--bt-card); border:1px solid var(--bt-line); border-radius:10px; padding:7px; text-overflow:ellipsis; }
+.bt-transcript { overflow:auto; padding:16px max(16px, (100% - 760px)/2); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; }
+.bt-user { width:fit-content; max-width:85%; margin:12px 0 12px auto; background:var(--bt-bubble); border-radius:18px; padding:9px 15px; }
+.bt-answer { margin:14px 0 26px; }
+.bt-compose { margin:12px auto 24px; width:min(760px,92%); border-radius:20px; border:1px solid var(--bt-line-2); background:var(--bt-card); box-sizing:border-box; }
+.bt-compose textarea { flex:1; min-width:0; padding:8px; resize:vertical; max-height:30vh; color:inherit; background:none; border:none; font:15px/1.5 var(--bt-font); }
+.bt-compose button:disabled { opacity:.5; }
+@media(max-width:720px){.bt-window .bt-side:not(.is-rail),.bt-private-details { position:absolute; inset:0 auto 0 0; width:min(288px,100%); z-index:31; box-shadow:var(--bt-glass-shadow); } .bt-private-details { inset:0 0 0 auto; width:100%; z-index:32; } }
 @media (max-height: 480px) { .bt-chat:not([data-dk-chat='home']) .bt-welcome { display: none; } }
 @container bt-chat (max-width: 540px) {
   .bt-chat .bt-island-go, .bt-chat .bt-epoch { display: none; }

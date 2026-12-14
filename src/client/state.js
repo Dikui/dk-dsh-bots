@@ -52,8 +52,6 @@ function normalizeBotRecord(bot, index) {
     avatarId: defaultAvatarForBot(bot, index),
     ink: defaultInkForBot(bot, index),
     needsYouCount: Number(bot.needsYouCount ?? 0),
-    currentSessionId: bot.currentSessionId ?? null,
-    pastSessionIds: Array.isArray(bot.pastSessionIds) ? [...bot.pastSessionIds] : [],
     segmentEpoch: Number(bot.segmentEpoch ?? 1),
     contextRatio: Number(bot.contextRatio ?? (isMain ? 0.24 : 0.38)),
   }
@@ -167,6 +165,7 @@ export function createBotsStore(t = key => key) {
     surfaceMode: storedMode === 'bot' ? 'bot' : 'agent',
     motionTier: ['off', 'subtle', 'expressive'].includes(storedMotion) ? storedMotion : 'expressive',
     bots: initialBots,
+    chats: {}, panel: null, collapsed: globalThis.innerWidth < 720,
     selectedBotId: initialBots[0].id,
     activeDrawerTab: 'board', // 'board' | 'memory' | 'wiki' | 'patrol'
     inboxFilter: 'all', // 'all' | 'needs-you' | 'system'
@@ -184,6 +183,8 @@ export function createBotsStore(t = key => key) {
   }
 
   const listeners = new Set()
+  const deleted = new Set()
+  const offline = new Set()
   const notify = () => {
     for (const fn of [...listeners]) fn()
   }
@@ -219,8 +220,39 @@ export function createBotsStore(t = key => key) {
     refreshLabels() {
       setState({})
     },
-    setOpeningBot(openingBotId) {
-      setState({ openingBotId })
+    setPanel(panel) { setState({ panel }) },
+    toggleSidebar() { setState({ collapsed: !state.collapsed }) },
+    draft(botId, draft) {
+      const chat = state.chats[botId]
+      if (!chat?.threadId || chat.busy) return
+      setState({ chats: { ...state.chats, [botId]: { ...chat, draft } } })
+    },
+    async chat(botId, action = 'load', target) {
+      const previous = state.chats[botId] || { messages: [], threads: [], draft: '' }
+      if (previous.busy || !state.bots.some(b => b.id === botId)) return
+      const text = action === 'send' ? previous.draft.trim() : undefined
+      if (action === 'send' && (!text || !previous.threadId)) return
+      const threadId = action === 'send' ? previous.threadId : target
+      const update = value => setState({ chats: { ...state.chats, [botId]: value } })
+      const pending = { ...previous, busy: action, failed: false }
+      update(pending)
+      try {
+        const res = await fetch('/api/dk-dsh-bots/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ botId, action, threadId, text }),
+        })
+        if (!res.ok) throw new Error('Bot chat unavailable')
+        const data = await res.json()
+        if (!data.threadId || (threadId && data.threadId !== threadId) ||
+            !Array.isArray(data.messages) || !Array.isArray(data.threads)) throw new Error('Invalid thread')
+        if (state.chats[botId] !== pending) return
+        const drafts = { ...previous.drafts }
+        if (previous.threadId) drafts[previous.threadId] = text ? '' : previous.draft
+        update({ threadId: data.threadId, messages: data.messages, threads: data.threads,
+          drafts, draft: drafts[data.threadId] || '' })
+      } catch {
+        if (state.chats[botId] === pending) update({ ...previous, failed: true })
+      }
     },
     setSurfaceMode(mode) {
       const next = mode === 'bot' ? 'bot' : 'agent'
@@ -247,7 +279,7 @@ export function createBotsStore(t = key => key) {
       setState({ memoryQuery: q })
     },
     openDialog(type, data = null) {
-      setState({ dialog: { type, data } })
+      setState({ dialog: { type, data }, deleteError: false })
     },
     closeDialog() {
       setState({ dialog: null })
@@ -255,19 +287,10 @@ export function createBotsStore(t = key => key) {
     clearNotice() {
       setState({ lastNotice: null })
     },
-    findBotBySessionId(sessionId) {
-      if (!sessionId) return null
-      return state.bots.find(
-        (b) => b.currentSessionId === sessionId || b.pastSessionIds.includes(sessionId),
-      ) || null
-    },
     applyStatusPayload(payload) {
       if (!payload || !Array.isArray(payload.bots)) return
-      // The probe roster does not own native conversation bindings.
-      const normalized = payload.bots.map(normalizeBotRecord).map(bot => {
-        const local = state.bots.find(b => b.id === bot.id)
-        return { ...bot, currentSessionId: local?.currentSessionId ?? null, pastSessionIds: local?.pastSessionIds ?? [] }
-      })
+      const normalized = payload.bots.filter(b => !deleted.has(b.id)).map(normalizeBotRecord)
+      normalized.push(...state.bots.filter(b => offline.has(b.id)))
       const collections = ensureBotCollections(normalized, state)
       const selectedExists = normalized.some((b) => b.id === state.selectedBotId)
       setState({
@@ -314,58 +337,39 @@ export function createBotsStore(t = key => key) {
         }
       }
       const nextBot = normalizeBotRecord({ id: localId, name: trimmed, role, avatarId, ink, isMain: false }, state.bots.length)
+      offline.add(localId)
       const bots = [...state.bots, nextBot]
       const collections = ensureBotCollections(bots, state)
       setState({ bots, selectedBotId: nextBot.id, lastNotice: message('created', { name: nextBot.name }), dialog: null, ...collections })
       return nextBot
     },
-    sessionOpened(botId, sessionId) {
-      const bots = state.bots.map(bot => {
-        if (bot.id !== botId || bot.currentSessionId === sessionId) return bot
-        const pastSessionIds = bot.currentSessionId ? [...bot.pastSessionIds, bot.currentSessionId] : bot.pastSessionIds
-        return { ...bot, currentSessionId: sessionId, pastSessionIds }
-      })
-      setState({ bots, selectedBotId: botId, lastNotice: null })
-    },
-    sessionFailed(error) {
-      setState({ lastNotice: message('failed', { reason: error?.uiKey || 'retry' }) })
-    },
-    async handoffBot(botId, query = 'F20', fetchImpl = globalThis.fetch) {
-      const targetId = botId || state.selectedBotId
-      // Take CoW rollback snapshot before advancing segment
-      const bot = state.bots.find((b) => b.id === targetId)
-      const prevBoard = state.boardByBot[targetId] || []
-      const snapshot = {
-        id: `cow-${Date.now().toString(36)}`,
-        createdAt: new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
-        epoch: bot?.segmentEpoch ?? 1,
-        board: prevBoard.map((i) => ({ ...i })),
-      }
-
-      if (typeof fetchImpl === 'function') {
-        try {
-          const res = await fetchImpl('/api/dk-dsh-bots/probe/handoff', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ botId: targetId, fromSessionId: bot?.currentSessionId, query }),
+    async deleteBot(botId, fetchImpl = globalThis.fetch) {
+      const bot = state.bots.find(b => b.id === botId)
+      if (!bot || bot.isMain || botId === 'main-bot' || state.deleting) return false
+      setState({ deleting: true, deleteError: false })
+      try {
+        if (!offline.has(botId)) {
+          const res = await fetchImpl('/api/dk-dsh-bots/probe/delete-bot', {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ botId }),
           })
-          if (res.ok) {
-            const data = await res.json()
-            if (data.status) this.applyStatusPayload(data.status)
-            setState((s) => ({
-              ...s,
-              cowSnapshotsByBot: { ...s.cowSnapshotsByBot, [targetId]: snapshot },
-            }))
-            return data
-          }
-          throw new Error(`HTTP ${res.status}`)
-        } catch (error) {
-          setState({ lastNotice: message('handoffFailed') })
-          return null
+          const result = await res.json()
+          if (!res.ok || !result.ok || result.botId !== botId) throw new Error('Delete failed')
         }
+        offline.delete(botId)
+        deleted.add(botId)
+        const bots = state.bots.filter(b => b.id !== botId)
+        const patch = {}
+        for (const key of ['chats', 'boardByBot', 'memoryByBot', 'wikiByBot', 'patrolByBot', 'cowSnapshotsByBot']) {
+          patch[key] = { ...state[key] }
+          delete patch[key][botId]
+        }
+        setState({ ...patch, bots, deleting: false, dialog: null, lastNotice: null,
+          selectedBotId: state.selectedBotId === botId ? bots[0].id : state.selectedBotId })
+        return true
+      } catch {
+        setState({ deleting: false, deleteError: true })
+        return false
       }
-      setState({ lastNotice: message('noHandoff') })
-      return null
     },
     addBoardTask(botId, { title, owner = 'human', needsYou = false }) {
       const text = (title || '').trim()

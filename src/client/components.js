@@ -1,7 +1,6 @@
 // DS-Bot visual components built directly on React and DSH host tokens.
 import { INKS, listAvatarBlueprints } from './avatar/blueprints.js'
 import { deriveBotAvatarState, PANEL_INBOX_KEY } from './state.js'
-
 function useStoreSnapshot(React, store) {
   if (typeof React.useSyncExternalStore === 'function') {
     return React.useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
@@ -88,36 +87,16 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     totalNeedsYou > 0 ? h('span', { className: 'bt-footer-badge' }, String(totalNeedsYou)) : null)
   }
 
-  function SessionHeaderPill(props) {
-    const snap = useSnapshot()
-    if (snap.surfaceMode === 'bot') return null
-    const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = displayBot(store.findBotBySessionId(sid))
-    // Ordinary DSH standard sessions must remain untouched.
-    if (!bot) return null
-    return h('button', {
-      type: 'button',
-      className: 'bt-ctx-pill',
-      'data-dk-bots-session-pill': bot.id,
-      onClick: () => actions.openDetailsDrawer(bot.id),
-    },
-    h(BotAvatar, {
-      botId: bot.id,
-      avatarId: bot.avatarId,
-      ink: bot.ink,
-      state: deriveBotAvatarState(bot, snap),
-      motion: snap.motionTier,
-      size: 18,
-      interactive: false,
-    }),
-    h('span', null, bot.name),
-    h('span', { className: 'bt-ctx-pill-sub' }, t('epoch', { epoch: bot.segmentEpoch })),
-    h('span', { className: 'bt-ctx-pill-sub' }, t('go')))
-  }
-
   function BotsSidebar(props) {
+    function menu(event, bot) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (bot.isMain) return
+      const rect = event.currentTarget.getBoundingClientRect()
+      store.openDialog('bot-menu', { botId: bot.id, x: event.clientX || rect.left, y: event.clientY || rect.bottom })
+    }
     const snap = useSnapshot()
-    const activeId = store.findBotBySessionId(actions.getCurrentSessionId())?.id
+    const activeId = snap.selectedBotId
     const wide = Boolean(props.drawer || !props.collapsed)
     const mainBot = snap.bots[0]
     const otherBots = snap.bots.slice(1)
@@ -139,6 +118,7 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
             style: { width: 40, height: 40 },
             'aria-current': activeId === bot.id ? 'page' : undefined,
             title: bot.name,
+            onContextMenu: e => menu(e, bot),
             onClick: () => actions.openBotConversation(bot.id),
           }, h(BotAvatar, {
             botId: bot.id,
@@ -188,6 +168,7 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
           h('button', {
             type: 'button',
             className: 'bt-tile',
+            onContextMenu: e => e.preventDefault(),
             'aria-current': activeId === mainBot.id ? 'page' : undefined,
             onClick: () => actions.openBotConversation(mainBot.id),
           },
@@ -202,8 +183,9 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
           h('span', { className: 'bt-tile-name' }, mainBot.name),
           h('span', { className: 'bt-chip' }, mainBot.needsYouCount > 0 ? t('pending', { count: mainBot.needsYouCount }) : mainBot.role))) : null,
 
-        otherBots.map((bot) => h('button', {
-          key: bot.id,
+        otherBots.map((bot) => h('div', {
+          key: bot.id, className: 'bt-row-wrap', onContextMenu: e => menu(e, bot),
+        }, h('button', {
           type: 'button',
           className: 'bt-row',
           'aria-current': activeId === bot.id ? 'page' : undefined,
@@ -221,7 +203,9 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
           h('div', { className: 'bt-row-top' },
             h('span', { className: 'bt-row-title' }, bot.name)),
           h('div', { className: 'bt-row-sub' }, bot.role)),
-        bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null))),
+        bot.needsYouCount > 0 ? h('span', { className: 'bt-unread' }, String(bot.needsYouCount)) : null),
+        h('button', { type: 'button', className: 'bt-round bt-more', title: t('botOptions', { name: bot.name }),
+          'aria-label': t('botOptions', { name: bot.name }), 'aria-haspopup': 'dialog', onClick: e => menu(e, bot) }, '⋯')))),
 
       h('div', { className: 'bt-side-foot' },
         h('button', {
@@ -242,44 +226,74 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         h('span', null, t('back')))))
   }
 
-  function BotConversation(props) {
+  function BotWindow() {
     const snap = useSnapshot()
-    const { sessionId, useSession, useConversation, renderFactorySlot, openWorkspace } = props
-    const bound = displayBot(store.findBotBySessionId(sessionId))
-    const opening = snap.bots.find(b => b.id === snap.openingBotId)
-    const bot = opening || bound || snap.bots.find(b => b.id === snap.selectedBotId) || snap.bots[0]
-    const blank = useSession(s => !!s && s.openState === 'open' && (s.blank || s.awaitingFirstTurn) && !s.running && !s.promptAttempted && !s.pendingInteraction)
-    const quiet = useConversation(s => s?.activeTargets.size === 0)
-    const welcome = !bound || (blank && quiet)
-    // Never attach the input of an unrelated DSH session to a Bot landing page.
-    const fallback = h('button', { className: 'bt-start', type: 'button', onClick: actions.exitBotMode }, t('back'))
-    return h('section', { className: 'bt-chat', 'data-dk-chat': bound?.id ?? 'home' },
-      h('header', { className: 'bt-home-bar', 'data-window-drag': '' },
-        h('button', { className: 'bt-round', type: 'button', title: t('toggle'), onClick: actions.toggleSidebar }, h(IconSidebar)),
-        bound && h(DynamicIslandHeader, { sessionId, useSession })),
-      opening && h('div', { className: 'bt-opening', role: 'status' }, t('opening', { name: opening.name })),
-      h('div', { className: 'bt-chat-body', inert: opening ? true : undefined },
-        welcome && !opening && h('div', { className: 'bt-welcome', key: 'welcome' },
-          bot && h(BotAvatar, { botId: bot.id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
-          h('h1', null, bot?.name || t('bots')),
-          h('p', null, bot?.role),
-          !bound && h('div', { className: 'bt-start-actions' },
-            snap.lastNotice && h('p', { role: 'alert' }, snap.lastNotice),
-            bot && h('button', { type: 'button', className: 'bt-start', onClick: () => actions.openBotConversation(bot.id) }, t('openChat')),
-            fallback)),
-        bound && renderFactorySlot('conversation.content', {
-          variant: 'main', phase: 'active', hero: false, onWorkspaceSelected: openWorkspace,
-        }, { fallback })))
+    const ref = React.useRef(null)
+    React.useLayoutEffect(() => {
+      const el = ref.current
+      if (!el) return
+      el.showModal()
+      return () => el.close()
+    }, [snap.surfaceMode])
+    if (snap.surfaceMode !== 'bot') return null
+    return h('dialog', { className: 'bt-window', ref, 'aria-label': t('bots'),
+      onCancel: e => { e.preventDefault(); actions.exitBotMode() },
+      onKeyDown: e => e.stopPropagation() },
+      h(BotsSidebar, { collapsed: snap.collapsed }),
+      snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
+      snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
+        h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
+        h(DetailsDrawer)),
+      h(DialogHost))
+  }
+
+  function BotConversation() {
+    const snap = useSnapshot()
+    const id = snap.selectedBotId
+    const bot = snap.bots.find(b => b.id === id)
+    const chat = snap.chats[id]
+    const log = React.useRef(null)
+    React.useEffect(() => { if (id && !store.getSnapshot().chats[id]) store.chat(id) }, [id])
+    React.useLayoutEffect(() => {
+      if (log.current) log.current.scrollTop = log.current.scrollHeight
+    }, [chat?.messages, chat?.busy])
+    if (!bot) return null
+    const disabled = !chat?.threadId || !!chat.busy
+    const send = () => store.chat(id, 'send')
+    return h('section', { className: 'bt-chat', 'data-dk-chat': id },
+      h('header', { className: 'bt-home-bar' },
+        h('button', { className: 'bt-round', title: t('toggle'), onClick: actions.toggleSidebar }, h(IconSidebar)),
+        h(DynamicIslandHeader, { busy: chat?.busy === 'send' })),
+      h('div', { className: 'bt-threads' },
+        h('select', { value: chat?.threadId || '', disabled, 'aria-label': t('threads'),
+          onChange: e => store.chat(id, 'load', e.target.value) },
+          chat?.threads.map(thread => h('option', { key: thread.id, value: thread.id }, thread.title || t('newChat')))),
+        h('button', { className: 'bt-btn', disabled, onClick: () => actions.createAndOpenSession(id) }, '+ ', t('newChat'))),
+      h('div', { className: 'bt-chat-body' },
+        !chat?.messages.length && chat?.busy !== 'send' && h('div', { className: 'bt-welcome' },
+          h(BotAvatar, { botId: id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
+          h('h1', null, bot.name), h('p', null, bot.role)),
+        h('div', { className: 'bt-transcript', ref: log, role: 'log' },
+          chat?.messages.map((m,i) => h('div', { key: i, className: m.role === 'user' ? 'bt-user' : 'bt-answer' }, m.content)),
+          chat?.busy === 'send' && h(Frag, null, h('div', { className: 'bt-user' }, chat.draft), h('div', { role: 'status' }, t('thinking'))))),
+      chat?.failed && h('div', { role: 'alert', className: 'bt-threads' }, t('chatUnavailable'),
+        h('button', { className: 'bt-btn', onClick: () => store.chat(id, 'load', chat.threadId) }, t('reload'))),
+      h('form', { className: 'bt-compose', onSubmit: e => { e.preventDefault(); send() } },
+        h('textarea', { rows: 2, maxLength: 32000, disabled, placeholder: t('message', { name: bot.name }),
+          value: chat?.busy === 'send' ? '' : chat?.draft || '', onChange: e => store.draft(id, e.target.value),
+          onKeyDown: e => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault(); send()
+            }
+          } }),
+        h('button', { className: 'bt-btn bt-btn-primary', disabled: disabled || !chat.draft.trim() }, t('send'))))
   }
 
   function DynamicIslandHeader(props) {
     const snap = useSnapshot()
-    const live = props.useSession?.(s => s?.pendingInteraction ? 'waiting' : s?.running ? 'working' : null)
-    const sid = props.sessionId ?? actions.getCurrentSessionId?.()
-    const bot = displayBot(store.findBotBySessionId(sid))
+    const bot = snap.bots.find(b => b.id === snap.selectedBotId)
     if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || t('select'))
-    const status = deriveBotAvatarState(bot, snap)
-    const avatarState = live === 'waiting' || status === 'waiting' ? 'waiting' : status === 'error' ? status : live || status
+    const avatarState = props.busy ? 'working' : snap.chats[bot.id]?.failed ? 'error' : 'idle'
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
 
     return h('div', { className: 'bt-island-bar', 'data-dk-bots-island': bot.id },
@@ -299,7 +313,7 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
           size: 24,
         }),
         h('span', { className: 'bt-island-name' }, bot.name),
-        h('span', { className: 'bt-island-state' }, stateLabel(t, avatarState), h('span', { className: 'bt-epoch' }, ' · ', t('epoch', { epoch: bot.segmentEpoch }))),
+        h('span', { className: 'bt-island-state' }, stateLabel(t, avatarState)),
         h('span', { className: 'bt-island-go' }, t('go'))),
 
         pendingProposal ? h('button', {
@@ -362,15 +376,10 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         }),
         h('div', { className: 'bt-drawer-name' }, bot.name),
         h('div', { className: 'bt-drawer-role' }, bot.role),
-        h('div', { className: 'bt-drawer-stats' },
-          t('context', { epoch: bot.segmentEpoch, percent: Math.round(bot.contextRatio * 100), count: bot.pastSessionIds.length })),
         h('div', { className: 'bt-drawer-actions' },
           h('div', { className: 'bt-act-col' },
             h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('newChat'), onClick: () => actions.createAndOpenSession(bot.id) }, h(IconPlus)),
             h('span', null, t('newChat'))),
-          h('div', { className: 'bt-act-col' },
-            h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('handoff'), onClick: () => actions.handoffBot(bot.id) }, t('segmentIcon')),
-            h('span', null, t('handoff'))),
           h('div', { className: 'bt-act-col' },
             h('button', { type: 'button', className: 'bt-round bt-round-solid', title: t('memories'), onClick: () => store.openDialog('memory', { botId: bot.id }) }, t('memoryIcon')),
             h('span', null, t('memories'))),
@@ -570,7 +579,25 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     let title = ''
     let wide = false
 
-    if (type === 'new-bot') {
+    if (type === 'bot-menu') {
+      return h('dialog', { key: type, ref: dlgRef, className: 'bt-dialog bt-bot-menu', 'aria-label': t('bots'),
+        style: { left: `clamp(6px, ${data.x}px, 100vw - 166px)`, top: `clamp(6px, ${data.y}px, 100dvh - 62px)` },
+        onClick: e => { if (e.target === e.currentTarget) store.closeDialog() },
+        onContextMenu: e => { e.preventDefault(); store.closeDialog() },
+      }, h('button', { type: 'button', onClick: () => store.openDialog('delete-bot', data) },
+        h('svg', { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.3, 'aria-hidden': true },
+          h('path', { d: 'M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6v6m2-6v6' })), t('deleteBot')))
+    } else if (type === 'delete-bot') {
+      const bot = snap.bots.find(b => b.id === data.botId)
+      title = t('deleteBot')
+      body = h(Frag, null,
+        h('p', { style: { overflowWrap: 'anywhere' } }, bot ? t('deletePrompt', { name: bot.name }) : t('deleteFailed')),
+        snap.deleteError && h('p', { role: 'alert', style: { color: 'var(--bt-danger)' } }, t('deleteFailed')),
+        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+          h('button', { type: 'button', className: 'bt-btn', disabled: snap.deleting, onClick: () => store.closeDialog() }, t('cancel')),
+          h('button', { type: 'button', className: 'bt-btn bt-btn-danger', disabled: !bot || bot.isMain || snap.deleting,
+            onClick: () => actions.deleteBot(data.botId) }, snap.deleting ? t('deletingBot') : title)))
+    } else if (type === 'new-bot') {
       title = t('createBot')
       body = h('form', {
         noValidate: true,
@@ -689,9 +716,7 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
       const report = snap.probeReport
       body = h(Frag, null,
         h('div', { style: { display: 'flex', gap: 8, marginBottom: 10 } },
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, t('refresh')),
-          h('button', { type: 'button', className: 'bt-btn bt-btn-primary', onClick: () => actions.createAndOpenSession(snap.selectedBotId) }, t('testOpen')),
-          h('button', { type: 'button', className: 'bt-btn', onClick: () => actions.handoffBot(snap.selectedBotId) }, t('testHandoff'))),
+          h('button', { type: 'button', className: 'bt-btn', onClick: () => store.refreshStatus() }, t('refresh'))),
         snap.error && h('div', { role: 'alert' }, text(snap.error)),
         h('pre', { style: { margin: 0, padding: 10, borderRadius: 10, background: 'var(--bt-bubble)', fontSize: 11.5, fontFamily: 'var(--bt-mono)', overflowX: 'auto' } },
           JSON.stringify({
@@ -705,19 +730,20 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     }
 
     return h('dialog', {
+      key: type, 'aria-label': title, onCancel: e => { if (snap.deleting) e.preventDefault() },
       ref: dlgRef,
       className: wide ? 'bt-dialog is-wide' : 'bt-dialog',
       'data-dk-bots-dialog': type,
     },
     h('div', { className: 'bt-dialog-head' },
       h('span', { className: 'bt-dialog-title' }, title),
-      h('button', { type: 'button', className: 'bt-round', title: t('close'), onClick: () => store.closeDialog() }, h(IconClose))),
+      h('button', { type: 'button', className: 'bt-round', disabled: snap.deleting, title: t('close'), onClick: () => store.closeDialog() }, h(IconClose))),
     body)
   }
 
   return {
     FooterModeTrigger,
-    SessionHeaderPill,
+    BotWindow,
     BotsSidebar,
     BotConversation,
     DynamicIslandHeader,

@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url'
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const tmpHome = mkdtempSync(join(tmpdir(), 'dk-dsh-bots-probe-'))
 const env = { ...process.env, DSH_HOME: tmpHome }
-const reportPath = join(tmpHome, 'probe-report.json')
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -77,7 +76,7 @@ async function main() {
 
     console.log('[4/4] Booting isolated dsh web server and running live Stage 0 self-test…')
     child = spawn('dsh', ['--profile', 'probe', '--no-open', '--port', '0'], {
-      env: { ...env, DK_DSH_BOTS_PROBE_SELF_TEST: reportPath },
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 
@@ -97,13 +96,10 @@ async function main() {
       if (child.exitCode !== null) {
         throw new Error(`dsh exited prematurely (${child.exitCode}):\n${logs}`)
       }
-      if (webUrl && existsSync(reportPath)) break
+      if (webUrl) break
       await delay(150)
     }
 
-    if (!existsSync(reportPath)) {
-      throw new Error(`Timed out waiting for Stage 0 probe report at ${reportPath}\nLogs:\n${logs}`)
-    }
     if (!webUrl) {
       throw new Error(`Timed out waiting for DSH web server URL\nLogs:\n${logs}`)
     }
@@ -124,38 +120,23 @@ async function main() {
       assert.equal(apiResp.status, 200, `Expected HTTP 200 from /api/dk-dsh-bots/probe/status, got ${apiResp.status}`)
       const apiJson = await apiResp.json()
       assert.equal(apiJson.ok, true)
-      console.log(`Verified live HTTP probe endpoint on ${origin} (cookie auth, dkBotPresetReady=${apiJson.dkBotPresetReady})`)
+      const chat = async body => {
+        const response = await fetch(`${origin}/api/dk-dsh-bots/chat`, {
+          method: 'POST', headers: { cookie: cookiePair, 'content-type': 'application/json', origin },
+          body: JSON.stringify({ botId: 'main-bot', ...body }),
+        })
+        assert.equal(response.status, 200)
+        return response.json()
+      }
+      const first = await chat({ action: 'load' })
+      const second = await chat({ action: 'new' })
+      assert.ok(first.threadId && second.threadId)
+      assert.notEqual(second.threadId, first.threadId)
+      assert.deepEqual(second.messages, [])
+      assert.equal((await chat({ action: 'load', threadId: first.threadId })).threadId, first.threadId)
     } else {
-      console.log(`Verified DSH web listener on ${origin} (HTTP ${httpResp.status})`)
+      throw new Error('Missing authentication cookie for the isolated probe')
     }
-
-    const report = JSON.parse(readFileSync(reportPath, 'utf8'))
-    console.log('=== Live Stage 0 Probe Report ===')
-    console.log(JSON.stringify(report, null, 2))
-
-    assert.equal(report.ok, true, `Probe self-test failed: ${report.error ?? 'see report'}`)
-    assert.equal(report.dkBotPresetReady, true)
-    assert.equal(report.dkBotDiagnostic, null)
-    assert.equal(report.standardPresetIntact, true)
-    assert.ok(report.stewardActivatedCount >= 1)
-    assert.equal(report.compactionOwner, 'dk-dsh-bots/steward')
-    assert.equal(report.session1.composedPreset, 'dk-bot')
-    assert.equal(report.session1.compactionOwner, 'dk-dsh-bots/steward')
-    assert.equal(report.handoff.composedPreset, 'dk-bot')
-    assert.equal(report.handoff.compactionOwner, 'dk-dsh-bots/steward')
-    assert.equal(report.standardControl.composedPreset, 'standard')
-    assert.equal(report.standardControl.compactionClass, 'BasicCompactionEngine')
-    assert.ok(report.hostObservedEventTypes.includes('user/message'))
-    assert.ok(report.observedEventTypes.includes('session/event:user/message'))
-    assert.equal(report.session1.flushed, true)
-    assert.equal(report.handoff.flushed, true)
-    assert.notEqual(report.handoff.toSessionId, report.handoff.fromSessionId)
-    assert.ok(
-      report.handoff.recalledHits.some(hit => hit.sessionId === report.session1.id),
-      'FTS5 trigram recall must retrieve Segment 1 decision from Segment 2 handoff',
-    )
-
-    console.log('Stage 0 Probe PASSED: H1 + H2 verified cleanly on dsh 0.3.0-rc.1.')
   } finally {
     await stopChild(child)
     rmSync(tmpHome, { recursive: true, force: true })

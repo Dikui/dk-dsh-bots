@@ -1,4 +1,4 @@
-// Set BOT_BROWSER_TEST=1 with DSH_INSTALL_DIR, Playwright, Chrome and React 19 available.
+// 2026-12-14 Bot UI localization request. Uses the installed DSH locale service.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
@@ -19,9 +19,7 @@ test('Chinese and English Bot messages accept the same parameters [small spec]',
   }
 })
 
-test('Mounted Bot surfaces follow DSH language without losing edits [medium regression]', {
-  skip: process.env.BOT_BROWSER_TEST !== '1' && 'Set BOT_BROWSER_TEST=1 to run with DSH and Chrome',
-}, async () => {
+test('Mounted Bot surfaces follow DSH language without losing edits [medium regression]', async () => {
   const { chromium } = require('playwright')
   const runtime = join(process.env.DSH_INSTALL_DIR, '../dsh-client-locale/lib/client.js')
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -62,34 +60,36 @@ test('Mounted Bot surfaces follow DSH language without losing edits [medium regr
     const click = selector => page.locator(selector).first().evaluate(el => el.click())
     const visible = text => page.getByText(text, { exact: true }).first().waitFor({ state: 'attached' })
     await click('[title*="待处理"]')
-    await page.evaluate(() => show('sidebar', 'main.conversation', 'sidebar.right.pane.tab', 'main', 'shell.overlay'))
-    await visible('无法打开助手会话：会话服务不可用')
+    await page.evaluate(() => show('shell.overlay'))
+    await page.locator('.bt-threads[role=alert]').waitFor()
+    await click('.bt-island')
     await click('[title="新建助手"]')
-    await click('dialog [type=submit]')
+    await click('.bt-dialog [type=submit]')
     await visible('请填写此项。')
     await switchTo('en')
     await visible('Please fill in this field.')
-    await visible('Could not open the bot session: Session service unavailable')
+    assert.match(await page.locator('.bt-threads[role=alert]').textContent(), /Bot service unavailable/)
     await visible('Pebble')
     await visible('Organize workspace context for Main Bot')
     assert.doesNotMatch(await page.locator('body').innerText(), /\p{Script=Han}/u)
-    const input = page.locator('dialog input').first()
+    const input = page.locator('.bt-dialog input').first()
     await input.fill('我的 Bot {name}')
     await switchTo('zh')
     await visible('新建协作助手')
     assert.equal(await input.inputValue(), '我的 Bot {name}')
-    await click('[title="关闭窗口"]')
+    await click('.bt-dialog [title="关闭窗口"]')
     await click('[title="诊断"]')
     await visible('同步状态失败')
     const raw = await page.locator('dialog pre').textContent()
     await switchTo('en')
     await visible('Could not refresh status')
     assert.equal(await page.locator('dialog pre').textContent(), raw)
-    await click('[title="Close dialog"]')
+    await click('.bt-dialog [title="Close dialog"]')
     for (const [tab, label] of [['Memory', 'Boundaries'], ['Wiki', 'Topic notes for Main Bot'], ['Checks', 'Routine read-only checks passed']]) {
       await page.getByRole('tab', { name: tab, exact: true }).evaluate(el => el.click())
       await visible(label)
     }
+    await click('.bt-side-nav')
     await page.getByText('Review now', { exact: true }).evaluate(el => el.click())
     await visible('Frozen parameter approval')
     await switchTo('zh')

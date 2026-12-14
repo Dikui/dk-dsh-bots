@@ -4,6 +4,11 @@
     "description": "支持 DS-Bot 双态表面切换、人机双向看板、记忆召回与 3D SDF 动态头像的协作中心"
   },
   "bots": "助手",
+  "botOptions": "{name} 的更多操作",
+  "deleteBot": "删除助手",
+  "deletePrompt": "确定删除「{name}」吗？此操作无法撤销。",
+  "deleteFailed": "无法删除助手，请刷新后重试。",
+  "deletingBot": "正在删除…",
   "openChat": "打开对话",
   "toggle": "切换侧栏",
   "back": "返回 DSH",
@@ -170,5 +175,9 @@
   "radar": "小雷达",
   "cloud": "小云朵",
   "lantern": "小提灯",
-  "acorn": "小橡果"
+  "acorn": "小橡果",
+  "send": "发送",
+  "threads": "助手会话",
+  "chatUnavailable": "助手服务暂不可用，请重试。",
+  "reload": "重新加载"
 }
