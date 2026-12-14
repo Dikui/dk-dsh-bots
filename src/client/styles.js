@@ -177,7 +177,8 @@ body[data-ds-dark-theme] {
   height: 100%;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px 10px 10px;
+  padding: 4px 10px 10px;
+  container: bt-side / inline-size;
   background: var(--bt-sidebar);
   color: var(--bt-ink);
   font-family: var(--bt-font);
@@ -185,6 +186,16 @@ body[data-ds-dark-theme] {
   -webkit-user-select: none;
 }
 .bt-side.is-rail { padding: 8px 6px 10px; align-items: center; }
+html[data-platform='darwin']:not([data-fullscreen]) .bt-side-top { padding-inline-start: 72px; }
+html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-top: 48px; }
+.bt-side-top button, .bt-chat button { -webkit-app-region: no-drag; }
+@container bt-side (max-width: 251px) {
+  html[data-platform='darwin']:not([data-fullscreen]) .bt-brand svg { display: none; }
+}
+@container bt-side (max-width: 231px) {
+  html[data-platform='darwin']:not([data-fullscreen]) .bt-brand { display: none; }
+  .bt-side-top { justify-content: flex-end; }
+}
 .bt-side-top {
   display: flex;
   align-items: center;
@@ -577,6 +588,43 @@ body[data-ds-dark-theme] {
 `
 
 export const CONVERSATION_CSS = `
+.bt-chat, .bt-chat-body {
+  position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+}
+.bt-chat { height: 100%; flex: 1; color: var(--bt-ink); background: var(--bt-main); font-family: var(--bt-font); container: bt-chat / inline-size; }
+.bt-chat-body { flex: 1; }
+.bt-chat-body[inert] { opacity: .35; }
+.bt-opening { position: absolute; top: 42%; align-self: center; z-index: 3; background: var(--bt-card); padding: 10px 18px; border-radius: 22px; box-shadow: var(--bt-glass-shadow); }
+.bt-home-bar { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 52px; padding-inline-start: var(--dsh-frame-leading-clearance, 0px); }
+.bt-home-bar > * { grid-area: 1 / 1; }
+.bt-home-bar > .bt-round { margin-inline-start: 12px; z-index: 21; }
+.bt-welcome {
+  position: absolute; inset: 0 0 16%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 8px; padding: 16px; text-align: center; pointer-events: none;
+  overflow: hidden; overflow-wrap: anywhere; z-index: 1;
+}
+.bt-chat[data-dk-chat='home'] .bt-welcome { inset: 0; overflow: auto; justify-content: safe center; pointer-events: auto; }
+.bt-welcome h1 { margin: 6px 0 0; font: 600 24px/1.25 var(--bt-font); letter-spacing: -.025em; }
+.bt-welcome p { margin: 0; max-width: 40ch; font-size: 14px; line-height: 1.55; color: var(--bt-ink-2); }
+.bt-start-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.bt-start-actions [role=alert] { flex-basis: 100%; color: var(--bt-danger); }
+.bt-start { padding: 9px 18px; color: var(--bt-ink); background: var(--bt-hover); border: 0; border-radius: 22px; cursor: pointer; }
+.bt-start:hover { background: var(--bt-active); }
+.bt-start-actions .bt-start:first-of-type { background: var(--bt-ink); color: var(--bt-main); }
+.bt-chat [data-composer-seat] { z-index: 2; }
+.bt-chat [data-composer-card] { border-radius: 22px; box-shadow: 0 3px 16px var(--bt-line); }
+.bt-chat [data-composer-card]:focus-within { box-shadow: 0 0 0 1px var(--bt-line-2), 0 4px 18px var(--bt-line); }
+.bt-chat [data-chat-flow-kind='user'] [data-message-bubble] {
+  color: var(--bt-main); background: var(--bt-ink); border-radius: 20px 20px 6px 20px;
+  padding: 10px 16px; line-height: 1.6; --dsw-alias-label-primary: var(--bt-main);
+}
+.bt-chat [data-chat-flow-kind='turn-process'] { border-inline-start: 2px solid var(--bt-line); padding-inline-start: 12px; }
+@media (max-height: 480px) { .bt-chat:not([data-dk-chat='home']) .bt-welcome { display: none; } }
+@container bt-chat (max-width: 540px) {
+  .bt-chat .bt-island-go, .bt-chat .bt-epoch { display: none; }
+  .bt-chat .bt-island-bar { padding-inline: 44px 34px; }
+  .bt-chat .bt-island-corner { right: 0; }
+}
 /* Dynamic Island Header (active ONLY when surface.mode === 'bot') */
 .bt-island-bar {
   position: relative;
@@ -584,7 +632,7 @@ export const CONVERSATION_CSS = `
   align-items: center;
   justify-content: center;
   min-height: 52px;
-  padding: 6px 16px;
+  padding: 6px 48px;
   width: 100%;
   box-sizing: border-box;
   font-family: var(--bt-font);
@@ -595,8 +643,12 @@ export const CONVERSATION_CSS = `
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  max-width: min(560px, 76vw);
+  max-width: min(560px, 100%);
+  min-width: 0;
 }
+.bt-island, .bt-island-pod { max-width: 100%; box-sizing: border-box; }
+.bt-island-name, .bt-island-pod span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-island-state, .bt-island-go { flex: none; }
 .bt-island {
   display: inline-flex;
   align-items: center;

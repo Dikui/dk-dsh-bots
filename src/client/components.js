@@ -141,7 +141,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
     }
 
     return h('aside', { className: 'bt-side', 'data-dk-bots-sidebar': 'full' },
-      h('div', { className: 'bt-side-top' },
+      h('div', { className: 'bt-side-top', 'data-window-drag': '' },
         h('button', {
           type: 'button',
           className: 'bt-brand',
@@ -228,12 +228,44 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
         h('span', null, '返回 DSH'))))
   }
 
+  function BotConversation(props) {
+    const snap = useStoreSnapshot(React, store)
+    const { sessionId, useSession, useConversation, renderFactorySlot, openWorkspace } = props
+    const bound = store.findBotBySessionId(sessionId)
+    const opening = snap.bots.find(b => b.id === snap.openingBotId)
+    const bot = opening || bound || snap.bots.find(b => b.id === snap.selectedBotId) || snap.bots[0]
+    const blank = useSession(s => !!s && s.openState === 'open' && (s.blank || s.awaitingFirstTurn) && !s.running && !s.promptAttempted && !s.pendingInteraction)
+    const quiet = useConversation(s => s?.activeTargets.size === 0)
+    const welcome = !bound || (blank && quiet)
+    // Never attach the input of an unrelated DSH session to a Bot landing page.
+    const fallback = h('button', { className: 'bt-start', type: 'button', onClick: actions.exitBotMode }, t('返回 DSH'))
+    return h('section', { className: 'bt-chat', 'data-dk-chat': bound?.id ?? 'home' },
+      h('header', { className: 'bt-home-bar', 'data-window-drag': '' },
+        h('button', { className: 'bt-round', type: 'button', title: t('切换侧栏'), onClick: actions.toggleSidebar }, h(IconSidebar)),
+        bound && h(DynamicIslandHeader, { sessionId, useSession })),
+      opening && h('div', { className: 'bt-opening', role: 'status' }, `${t('正在打开')} ${opening.name}…`),
+      h('div', { className: 'bt-chat-body', inert: opening ? true : undefined },
+        welcome && !opening && h('div', { className: 'bt-welcome', key: 'welcome' },
+          bot && h(BotAvatar, { botId: bot.id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
+          h('h1', null, bot?.name || t('Bots')),
+          h('p', null, bot?.role),
+          !bound && h('div', { className: 'bt-start-actions' },
+            snap.lastNotice && h('p', { role: 'alert' }, snap.lastNotice),
+            bot && h('button', { type: 'button', className: 'bt-start', onClick: () => actions.openBotConversation(bot.id) }, t('打开对话')),
+            fallback)),
+        bound && renderFactorySlot('conversation.content', {
+          variant: 'main', phase: 'active', hero: false, onWorkspaceSelected: openWorkspace,
+        }, { fallback })))
+  }
+
   function DynamicIslandHeader(props) {
     const snap = useStoreSnapshot(React, store)
+    const live = props.useSession?.(s => s?.pendingInteraction ? 'waiting' : s?.running ? 'working' : null)
     const sid = props.sessionId ?? actions.getCurrentSessionId?.()
     const bot = store.findBotBySessionId(sid)
     if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || '请选择助手打开对话')
-    const avatarState = deriveBotAvatarState(bot, snap)
+    const status = deriveBotAvatarState(bot, snap)
+    const avatarState = live === 'waiting' || status === 'waiting' ? 'waiting' : status === 'error' ? status : live || status
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
 
     return h('div', { className: 'bt-island-bar', 'data-dk-bots-island': bot.id },
@@ -241,6 +273,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
         h('button', {
           type: 'button',
           className: 'bt-island',
+          title: `${bot.name} · ${t('Bot 详情')}`,
           onClick: () => actions.openDetailsDrawer(bot.id),
         },
         h(BotAvatar, {
@@ -252,7 +285,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
           size: 24,
         }),
         h('span', { className: 'bt-island-name' }, bot.name),
-        h('span', { className: 'bt-island-state' }, `${stateLabel(avatarState)} · 第 ${bot.segmentEpoch} 段`),
+        h('span', { className: 'bt-island-state' }, stateLabel(avatarState), h('span', { className: 'bt-epoch' }, ` · 第 ${bot.segmentEpoch} 段`)),
         h('span', { className: 'bt-island-go' }, '详情 →')),
 
         pendingProposal ? h('button', {
@@ -663,6 +696,7 @@ export function createComponents({ React, t, store, BotAvatar, actions }) {
     FooterModeTrigger,
     SessionHeaderPill,
     BotsSidebar,
+    BotConversation,
     DynamicIslandHeader,
     DetailsDrawerTitle,
     DetailsDrawer,

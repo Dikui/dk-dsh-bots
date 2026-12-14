@@ -4,6 +4,11 @@
     "description": "DS-Bot dual-surface agent workbench, bidirectional board, memory recall, and 3D SDF dynamic avatars"
   },
   "Bots": "Bots",
+  "打开对话": "Open chat",
+  "正在打开": "Opening",
+  "切换侧栏": "Toggle sidebar",
+  "返回 DSH": "Back to DSH",
+  "发送消息给": "Message",
   "待处理": "Pending",
   "Bots Inbox": "Bots Inbox",
   "Bot 详情": "Bot Details"

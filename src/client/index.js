@@ -16,6 +16,7 @@ const ENTRY_IDS = {
   sessionPill: 'dk-dsh-bots:session-header-pill',
   sidebarShadow: 'dk-dsh-bots:sidebar-shadow',
   headerShadow: 'dk-dsh-bots:header-shadow',
+  chat: 'dk-dsh-bots:chat',
   rightTab: RIGHT_TAB_KIND,
   rightTitle: `${RIGHT_TAB_KIND}-title`,
   inbox: PANEL_INBOX_KEY,
@@ -47,6 +48,7 @@ export function apply(ctx) {
   async function openConversation(botId, mode = 'resume') {
     const ticket = ++navigation
     store.clearNotice()
+    store.setOpeningBot(botId)
     try {
       const sessions = ctx.get('sessions')
       const workspace = ctx.get('uiWorkspace')
@@ -86,6 +88,8 @@ export function apply(ctx) {
       })
     } catch (error) {
       if (ticket === navigation) store.sessionFailed(error)
+    } finally {
+      if (ticket === navigation) store.setOpeningBot(null)
     }
   }
 
@@ -94,9 +98,14 @@ export function apply(ctx) {
     enterBotMode() {
       store.setSurfaceMode('bot')
       actions.syncSurfaceMode('bot')
+      actions.closeInbox()
+      const bot = store.findBotBySessionId(getCurrentSessionId())
+      if (bot) store.selectBot(bot.id)
+      else if (store.getSnapshot().selectedBotId) return openConversation(store.getSnapshot().selectedBotId)
     },
     exitBotMode() {
       navigation++
+      store.setOpeningBot(null)
       store.setSurfaceMode('agent')
       actions.syncSurfaceMode('agent')
       try {
@@ -114,6 +123,7 @@ export function apply(ctx) {
     },
     openInbox() {
       navigation++
+      store.setOpeningBot(null)
       store.setSurfaceMode('bot')
       actions.syncSurfaceMode('bot')
       try {
@@ -155,7 +165,7 @@ export function apply(ctx) {
     ? installStyleSheet(document, 'shell', SHELL_CSS)
     : () => {}
 
-  // Surface Group: conditional Bot-mode slot shadows & conversation header skin
+  // Keep the host's session binding and content factory; replace only its outer frame.
   let botSurfaceDisposers = []
   let botConvCssDispose = null
 
@@ -194,6 +204,14 @@ export function apply(ctx) {
     } catch {
       // Optional conversation header slot
     }
+    tryInject('main.conversation', () => ctx.slots.register({
+      name: 'main.conversation', id: ENTRY_IDS.chat,
+      priority: freePriority(ctx, 'main.conversation', -20),
+    }, components.BotConversation), botSurfaceDisposers)
+    tryInject('conversation.input.placeholder', () => ctx.slots.register({
+      name: 'conversation.input.placeholder',
+      select: ({ sessionId }) => store.findBotBySessionId(sessionId)?.name ?? null,
+    }, ({ matched }) => `${t('发送消息给')} ${matched}`), botSurfaceDisposers)
   }
 
   actions.syncSurfaceMode = (mode) => {
@@ -204,10 +222,10 @@ export function apply(ctx) {
   // Always-on lightweight mounts (footer pill in Agent mode, header action ONLY on bot sessions, inbox main panel, dialog overlay)
   const permanentDisposers = []
 
-  const tryInject = (slotName, builder) => {
+  const tryInject = (slotName, builder, disposers = permanentDisposers) => {
     try {
       const d = ctx.slots.inject(slotName, builder)
-      if (typeof d === 'function') permanentDisposers.push(d)
+      if (typeof d === 'function') disposers.push(d)
     } catch {
       // Slot might be absent in headless/minimal mock hosts
     }

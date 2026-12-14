@@ -211,6 +211,9 @@ export function createBotsStore() {
     getSnapshot() {
       return state
     },
+    setOpeningBot(openingBotId) {
+      setState({ openingBotId })
+    },
     setSurfaceMode(mode) {
       const next = mode === 'bot' ? 'bot' : 'agent'
       safeStorageSet(MODE_STORAGE_KEY, next)

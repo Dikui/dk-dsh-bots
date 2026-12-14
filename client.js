@@ -2630,7 +2630,8 @@ body[data-ds-dark-theme] {
   height: 100%;
   min-height: 0;
   box-sizing: border-box;
-  padding: 8px 10px 10px;
+  padding: 4px 10px 10px;
+  container: bt-side / inline-size;
   background: var(--bt-sidebar);
   color: var(--bt-ink);
   font-family: var(--bt-font);
@@ -2638,6 +2639,16 @@ body[data-ds-dark-theme] {
   -webkit-user-select: none;
 }
 .bt-side.is-rail { padding: 8px 6px 10px; align-items: center; }
+html[data-platform='darwin']:not([data-fullscreen]) .bt-side-top { padding-inline-start: 72px; }
+html[data-platform='darwin']:not([data-fullscreen]) .bt-side.is-rail { padding-top: 48px; }
+.bt-side-top button, .bt-chat button { -webkit-app-region: no-drag; }
+@container bt-side (max-width: 251px) {
+  html[data-platform='darwin']:not([data-fullscreen]) .bt-brand svg { display: none; }
+}
+@container bt-side (max-width: 231px) {
+  html[data-platform='darwin']:not([data-fullscreen]) .bt-brand { display: none; }
+  .bt-side-top { justify-content: flex-end; }
+}
 .bt-side-top {
   display: flex;
   align-items: center;
@@ -3030,6 +3041,43 @@ body[data-ds-dark-theme] {
 `
 
 const CONVERSATION_CSS = `
+.bt-chat, .bt-chat-body {
+  position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+}
+.bt-chat { height: 100%; flex: 1; color: var(--bt-ink); background: var(--bt-main); font-family: var(--bt-font); container: bt-chat / inline-size; }
+.bt-chat-body { flex: 1; }
+.bt-chat-body[inert] { opacity: .35; }
+.bt-opening { position: absolute; top: 42%; align-self: center; z-index: 3; background: var(--bt-card); padding: 10px 18px; border-radius: 22px; box-shadow: var(--bt-glass-shadow); }
+.bt-home-bar { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-height: 52px; padding-inline-start: var(--dsh-frame-leading-clearance, 0px); }
+.bt-home-bar > * { grid-area: 1 / 1; }
+.bt-home-bar > .bt-round { margin-inline-start: 12px; z-index: 21; }
+.bt-welcome {
+  position: absolute; inset: 0 0 16%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 8px; padding: 16px; text-align: center; pointer-events: none;
+  overflow: hidden; overflow-wrap: anywhere; z-index: 1;
+}
+.bt-chat[data-dk-chat='home'] .bt-welcome { inset: 0; overflow: auto; justify-content: safe center; pointer-events: auto; }
+.bt-welcome h1 { margin: 6px 0 0; font: 600 24px/1.25 var(--bt-font); letter-spacing: -.025em; }
+.bt-welcome p { margin: 0; max-width: 40ch; font-size: 14px; line-height: 1.55; color: var(--bt-ink-2); }
+.bt-start-actions { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+.bt-start-actions [role=alert] { flex-basis: 100%; color: var(--bt-danger); }
+.bt-start { padding: 9px 18px; color: var(--bt-ink); background: var(--bt-hover); border: 0; border-radius: 22px; cursor: pointer; }
+.bt-start:hover { background: var(--bt-active); }
+.bt-start-actions .bt-start:first-of-type { background: var(--bt-ink); color: var(--bt-main); }
+.bt-chat [data-composer-seat] { z-index: 2; }
+.bt-chat [data-composer-card] { border-radius: 22px; box-shadow: 0 3px 16px var(--bt-line); }
+.bt-chat [data-composer-card]:focus-within { box-shadow: 0 0 0 1px var(--bt-line-2), 0 4px 18px var(--bt-line); }
+.bt-chat [data-chat-flow-kind='user'] [data-message-bubble] {
+  color: var(--bt-main); background: var(--bt-ink); border-radius: 20px 20px 6px 20px;
+  padding: 10px 16px; line-height: 1.6; --dsw-alias-label-primary: var(--bt-main);
+}
+.bt-chat [data-chat-flow-kind='turn-process'] { border-inline-start: 2px solid var(--bt-line); padding-inline-start: 12px; }
+@media (max-height: 480px) { .bt-chat:not([data-dk-chat='home']) .bt-welcome { display: none; } }
+@container bt-chat (max-width: 540px) {
+  .bt-chat .bt-island-go, .bt-chat .bt-epoch { display: none; }
+  .bt-chat .bt-island-bar { padding-inline: 44px 34px; }
+  .bt-chat .bt-island-corner { right: 0; }
+}
 /* Dynamic Island Header (active ONLY when surface.mode === 'bot') */
 .bt-island-bar {
   position: relative;
@@ -3037,7 +3085,7 @@ const CONVERSATION_CSS = `
   align-items: center;
   justify-content: center;
   min-height: 52px;
-  padding: 6px 16px;
+  padding: 6px 48px;
   width: 100%;
   box-sizing: border-box;
   font-family: var(--bt-font);
@@ -3048,8 +3096,12 @@ const CONVERSATION_CSS = `
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  max-width: min(560px, 76vw);
+  max-width: min(560px, 100%);
+  min-width: 0;
 }
+.bt-island, .bt-island-pod { max-width: 100%; box-sizing: border-box; }
+.bt-island-name, .bt-island-pod span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bt-island-state, .bt-island-go { flex: none; }
 .bt-island {
   display: inline-flex;
   align-items: center;
@@ -3327,6 +3379,9 @@ function createBotsStore() {
     },
     getSnapshot() {
       return state
+    },
+    setOpeningBot(openingBotId) {
+      setState({ openingBotId })
     },
     setSurfaceMode(mode) {
       const next = mode === 'bot' ? 'bot' : 'agent'
@@ -3725,7 +3780,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     }
 
     return h('aside', { className: 'bt-side', 'data-dk-bots-sidebar': 'full' },
-      h('div', { className: 'bt-side-top' },
+      h('div', { className: 'bt-side-top', 'data-window-drag': '' },
         h('button', {
           type: 'button',
           className: 'bt-brand',
@@ -3812,12 +3867,44 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         h('span', null, '返回 DSH'))))
   }
 
+  function BotConversation(props) {
+    const snap = useStoreSnapshot(React, store)
+    const { sessionId, useSession, useConversation, renderFactorySlot, openWorkspace } = props
+    const bound = store.findBotBySessionId(sessionId)
+    const opening = snap.bots.find(b => b.id === snap.openingBotId)
+    const bot = opening || bound || snap.bots.find(b => b.id === snap.selectedBotId) || snap.bots[0]
+    const blank = useSession(s => !!s && s.openState === 'open' && (s.blank || s.awaitingFirstTurn) && !s.running && !s.promptAttempted && !s.pendingInteraction)
+    const quiet = useConversation(s => s?.activeTargets.size === 0)
+    const welcome = !bound || (blank && quiet)
+    // Never attach the input of an unrelated DSH session to a Bot landing page.
+    const fallback = h('button', { className: 'bt-start', type: 'button', onClick: actions.exitBotMode }, t('返回 DSH'))
+    return h('section', { className: 'bt-chat', 'data-dk-chat': bound?.id ?? 'home' },
+      h('header', { className: 'bt-home-bar', 'data-window-drag': '' },
+        h('button', { className: 'bt-round', type: 'button', title: t('切换侧栏'), onClick: actions.toggleSidebar }, h(IconSidebar)),
+        bound && h(DynamicIslandHeader, { sessionId, useSession })),
+      opening && h('div', { className: 'bt-opening', role: 'status' }, `${t('正在打开')} ${opening.name}…`),
+      h('div', { className: 'bt-chat-body', inert: opening ? true : undefined },
+        welcome && !opening && h('div', { className: 'bt-welcome', key: 'welcome' },
+          bot && h(BotAvatar, { botId: bot.id, avatarId: bot.avatarId, ink: bot.ink, motion: snap.motionTier, size: 84, state: 'listening', interactive: false }),
+          h('h1', null, bot?.name || t('Bots')),
+          h('p', null, bot?.role),
+          !bound && h('div', { className: 'bt-start-actions' },
+            snap.lastNotice && h('p', { role: 'alert' }, snap.lastNotice),
+            bot && h('button', { type: 'button', className: 'bt-start', onClick: () => actions.openBotConversation(bot.id) }, t('打开对话')),
+            fallback)),
+        bound && renderFactorySlot('conversation.content', {
+          variant: 'main', phase: 'active', hero: false, onWorkspaceSelected: openWorkspace,
+        }, { fallback })))
+  }
+
   function DynamicIslandHeader(props) {
     const snap = useStoreSnapshot(React, store)
+    const live = props.useSession?.(s => s?.pendingInteraction ? 'waiting' : s?.running ? 'working' : null)
     const sid = props.sessionId ?? actions.getCurrentSessionId?.()
     const bot = store.findBotBySessionId(sid)
     if (!bot) return h('div', { className: 'bt-island-bar', role: 'status' }, snap.lastNotice || '请选择助手打开对话')
-    const avatarState = deriveBotAvatarState(bot, snap)
+    const status = deriveBotAvatarState(bot, snap)
+    const avatarState = live === 'waiting' || status === 'waiting' ? 'waiting' : status === 'error' ? status : live || status
     const pendingProposal = (snap.patrolByBot[bot.id] || []).find((p) => p.frozenProposal?.status === 'pending')
 
     return h('div', { className: 'bt-island-bar', 'data-dk-bots-island': bot.id },
@@ -3825,6 +3912,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
         h('button', {
           type: 'button',
           className: 'bt-island',
+          title: `${bot.name} · ${t('Bot 详情')}`,
           onClick: () => actions.openDetailsDrawer(bot.id),
         },
         h(BotAvatar, {
@@ -3836,7 +3924,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
           size: 24,
         }),
         h('span', { className: 'bt-island-name' }, bot.name),
-        h('span', { className: 'bt-island-state' }, `${stateLabel(avatarState)} · 第 ${bot.segmentEpoch} 段`),
+        h('span', { className: 'bt-island-state' }, stateLabel(avatarState), h('span', { className: 'bt-epoch' }, ` · 第 ${bot.segmentEpoch} 段`)),
         h('span', { className: 'bt-island-go' }, '详情 →')),
 
         pendingProposal ? h('button', {
@@ -4247,6 +4335,7 @@ function createComponents({ React, t, store, BotAvatar, actions }) {
     FooterModeTrigger,
     SessionHeaderPill,
     BotsSidebar,
+    BotConversation,
     DynamicIslandHeader,
     DetailsDrawerTitle,
     DetailsDrawer,
@@ -4276,6 +4365,7 @@ const ENTRY_IDS = {
   sessionPill: 'dk-dsh-bots:session-header-pill',
   sidebarShadow: 'dk-dsh-bots:sidebar-shadow',
   headerShadow: 'dk-dsh-bots:header-shadow',
+  chat: 'dk-dsh-bots:chat',
   rightTab: RIGHT_TAB_KIND,
   rightTitle: `${RIGHT_TAB_KIND}-title`,
   inbox: PANEL_INBOX_KEY,
@@ -4307,6 +4397,7 @@ function apply(ctx) {
   async function openConversation(botId, mode = 'resume') {
     const ticket = ++navigation
     store.clearNotice()
+    store.setOpeningBot(botId)
     try {
       const sessions = ctx.get('sessions')
       const workspace = ctx.get('uiWorkspace')
@@ -4346,6 +4437,8 @@ function apply(ctx) {
       })
     } catch (error) {
       if (ticket === navigation) store.sessionFailed(error)
+    } finally {
+      if (ticket === navigation) store.setOpeningBot(null)
     }
   }
 
@@ -4354,9 +4447,14 @@ function apply(ctx) {
     enterBotMode() {
       store.setSurfaceMode('bot')
       actions.syncSurfaceMode('bot')
+      actions.closeInbox()
+      const bot = store.findBotBySessionId(getCurrentSessionId())
+      if (bot) store.selectBot(bot.id)
+      else if (store.getSnapshot().selectedBotId) return openConversation(store.getSnapshot().selectedBotId)
     },
     exitBotMode() {
       navigation++
+      store.setOpeningBot(null)
       store.setSurfaceMode('agent')
       actions.syncSurfaceMode('agent')
       try {
@@ -4374,6 +4472,7 @@ function apply(ctx) {
     },
     openInbox() {
       navigation++
+      store.setOpeningBot(null)
       store.setSurfaceMode('bot')
       actions.syncSurfaceMode('bot')
       try {
@@ -4415,7 +4514,7 @@ function apply(ctx) {
     ? installStyleSheet(document, 'shell', SHELL_CSS)
     : () => {}
 
-  // Surface Group: conditional Bot-mode slot shadows & conversation header skin
+  // Keep the host's session binding and content factory; replace only its outer frame.
   let botSurfaceDisposers = []
   let botConvCssDispose = null
 
@@ -4454,6 +4553,14 @@ function apply(ctx) {
     } catch {
       // Optional conversation header slot
     }
+    tryInject('main.conversation', () => ctx.slots.register({
+      name: 'main.conversation', id: ENTRY_IDS.chat,
+      priority: freePriority(ctx, 'main.conversation', -20),
+    }, components.BotConversation), botSurfaceDisposers)
+    tryInject('conversation.input.placeholder', () => ctx.slots.register({
+      name: 'conversation.input.placeholder',
+      select: ({ sessionId }) => store.findBotBySessionId(sessionId)?.name ?? null,
+    }, ({ matched }) => `${t('发送消息给')} ${matched}`), botSurfaceDisposers)
   }
 
   actions.syncSurfaceMode = (mode) => {
@@ -4464,10 +4571,10 @@ function apply(ctx) {
   // Always-on lightweight mounts (footer pill in Agent mode, header action ONLY on bot sessions, inbox main panel, dialog overlay)
   const permanentDisposers = []
 
-  const tryInject = (slotName, builder) => {
+  const tryInject = (slotName, builder, disposers = permanentDisposers) => {
     try {
       const d = ctx.slots.inject(slotName, builder)
-      if (typeof d === 'function') permanentDisposers.push(d)
+      if (typeof d === 'function') disposers.push(d)
     } catch {
       // Slot might be absent in headless/minimal mock hosts
     }

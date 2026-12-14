@@ -333,6 +333,46 @@ test('client.js complies with DS-Bot dual-surface architecture, zero ui-primitiv
   assert.equal(plugin.__test.getActiveClockCount(), 0)
 })
 
+test('Bots dock native content only on bound sessions and release the shell on exit', async () => {
+  const { loaded } = loadClientModule()
+  const React = makeReactStub()
+  const ctx = makeMockCtx()
+  loaded.factory(() => React).apply(ctx)
+  const entries = name => ctx._slotEntries.get(name) || []
+  try {
+    assert.equal(entries('main.conversation').length, 0)
+    const pending = React.renderNode(entries('sidebar.footer.action')[0].component).props.onClick()
+    const [shell] = entries('main.conversation')
+    assert.equal(shell.options.children, undefined, 'the host already owns conversation.header')
+    const [hint] = entries('conversation.input.placeholder')
+    const calls = []
+    const render = (sessionId, extra = {}) => React.renderNode(shell.component, {
+      sessionId, useSession: select => select({ blank: true, openState: 'open', ...extra }),
+      useConversation: select => select({ activeTargets: new Set() }),
+      renderFactorySlot(name, props) { calls.push({ name, ...props }); return name },
+    }, 'chat')
+    const hasWelcome = tree => collectNodes(tree, n => n.props?.className === 'bt-welcome').length
+    assert.equal(collectNodes(render('std-session-1'), n => n.props?.inert).length, 1)
+    await pending
+    const sessionId = ctx.get('uiWorkspace').selection.getSnapshot().sessionId
+    assert.equal(sessionId, 'native-1')
+    assert.equal(hasWelcome(render('std-session-1')), 1)
+    assert.equal(calls.length, 0)
+    assert.equal(hint.options.select({ sessionId: 'std-session-1' }), null)
+    assert.equal(hint.options.select({ sessionId }), 'Main Bot')
+    assert.equal(hasWelcome(render(sessionId)), 1)
+    assert.equal(hasWelcome(render(sessionId, { running: true })), 0)
+    assert.equal(hasWelcome(render(sessionId, { pendingInteraction: {} })), 0)
+    assert.equal(hasWelcome(render(sessionId, { blank: false })), 0)
+    assert.equal(calls.length, 4)
+    assert.ok(calls.every(c => c.name === 'conversation.content' && c.hero === false && c.phase === 'active' && c.variant === 'main'))
+    const sidebar = React.renderNode(entries('sidebar').at(-1).component, {})
+    collectNodes(sidebar, n => n.props?.['data-dk-bots-exit'])[0].props.onClick()
+    assert.equal(entries('main.conversation').length, 0)
+    assert.equal(entries('conversation.input.placeholder').length, 0)
+  } finally { ctx._dispose() }
+})
+
 test('Bot navigation confirms the main view, isolates blanks and ignores late completions', async () => {
   const { loaded } = loadClientModule()
   const React = makeReactStub()
