@@ -259,23 +259,45 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         h('span', null, t('back')))))
   }
 
-  function PaneDivider({ right, width, min, max, setWidth }) {
+  function PaneDivider({ right, width, min, max, setWidth, preview, collapse }) {
     const drag = React.useRef(null)
+    React.useEffect(() => () => preview(false), [preview])
     const resize = (start, delta) => setWidth(Math.max(min, Math.min(max, start + (right ? -delta : delta))))
     return h('div', {
       className: 'bt-divider', role: 'separator', tabIndex: 0, title: t('resizePane'),
       'aria-label': t(right ? 'details' : 'bots'), 'aria-orientation': 'vertical',
       'aria-valuenow': width, 'aria-valuemin': min, 'aria-valuemax': max,
       onPointerDown(e) {
-        if (e.button !== 0 || !e.isPrimary) return
+        if (e.button !== 0 || !e.isPrimary || drag.current) return
         e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = { id: e.pointerId, x: e.clientX, width }
+        drag.current = { id: e.pointerId, x: e.clientX, width, snapped: false }
       },
       onPointerMove(e) {
         const start = drag.current
-        if (start?.id === e.pointerId) resize(start.width, e.clientX - start.x)
+        if (start?.id !== e.pointerId) return
+        const delta = e.clientX - start.x
+        const proposed = start.width + (right ? -delta : delta)
+        // Separate snap and release thresholds prevent flicker around the edge.
+        start.snapped = proposed < min - (start.snapped ? 16 : 48)
+        preview(start.snapped)
+        if (!start.snapped) resize(start.width, delta)
       },
-      onLostPointerCapture() { drag.current = null },
+      onPointerUp(e) {
+        const start = drag.current
+        if (start?.id !== e.pointerId) return
+        drag.current = null
+        if (start.snapped) {
+          setWidth(start.width)
+          preview(false)
+          collapse()
+        }
+      },
+      onLostPointerCapture() {
+        if (!drag.current) return
+        setWidth(drag.current.width)
+        drag.current = null
+        preview(false)
+      },
       onKeyDown(e) {
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
         e.preventDefault()
@@ -288,6 +310,8 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
     const snap = useSnapshot()
     const [leftWidth, setLeft] = React.useState(264)
     const [rightWidth, setRight] = React.useState(340)
+    const [railPreview, previewLeft] = React.useState(false)
+    const [closePreview, previewRight] = React.useState(false)
     const [viewport, setViewport] = React.useState(window.innerWidth)
     React.useLayoutEffect(() => {
       if (snap.surfaceMode !== 'bot') return
@@ -342,8 +366,9 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         else actions.exitBotMode()
       },
       onKeyDown: e => e.stopPropagation() },
-      h(BotsSidebar, { collapsed: snap.collapsed }),
+      h(BotsSidebar, { collapsed: snap.collapsed || (dockLeft && railPreview) }),
       dockLeft && h(PaneDivider, {
+        preview: previewLeft, collapse: actions.toggleSidebar,
         width: left, min: 210, max: Math.min(520, budget - right),
         setWidth(value) {
           // Keep a viewport-constrained details pane stationary during a left drag.
@@ -352,8 +377,11 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         },
       }),
       snap.panel === 'board' ? h(GlobalBoard) : snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
-      dockRight && h(PaneDivider, { right: true, width: right, min: 310, max: Math.min(680, budget - left), setWidth: setRight }),
-      snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
+      dockRight && h(PaneDivider, {
+        right: true, width: right, min: 310, max: Math.min(680, budget - left), setWidth: setRight,
+        preview: previewRight, collapse: () => store.setPanel(null),
+      }),
+      snap.panel === 'details' && h('aside', { className: 'bt-private-details', hidden: dockRight && closePreview },
         h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
         h(DetailsDrawer)),
       snap.menuNotice && h('div', { role: 'status', className: 'bt-menu-notice' }, snap.menuNotice),

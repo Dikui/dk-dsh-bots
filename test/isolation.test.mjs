@@ -74,7 +74,25 @@ test('Bot navigation, drafts and history never use DSH sessions [medium regressi
      await page.locator('.bt-divider').nth(1).waitFor()
      assert.deepEqual(await widths(),[left+80,right+44])
    })
-  await page.click('.bt-island');assert.equal(await page.locator('.bt-private-details').count(),0)
+   await t.test('Both panes snap during drag, reverse before release and remember the expanded width',async()=>{
+     const rail=page.locator('.bt-side.is-rail'),details=page.locator('.bt-private-details')
+     for(const right of [false,true]){
+       const pane=right?details:page.locator('.bt-side')
+       const {x,width}=await pane.boundingBox(),edge=right?x:x+width,close=right?1220:140
+       await page.mouse.move(edge,450);await page.mouse.down()
+       await page.mouse.move(close,450,{steps:5})
+       await (right?details:rail).waitFor({state:right?'hidden':'visible'})
+       await page.mouse.move(edge,450,{steps:5})
+       await (right?details:rail).waitFor({state:right?'visible':'hidden'})
+       assert.equal((await pane.boundingBox()).width,width)
+       await page.mouse.move(close,450,{steps:5});await page.mouse.up()
+       if(right)await details.waitFor({state:'detached'})
+       await page.click(right?'.bt-island':'.bt-side.is-rail > button:first-child')
+       await pane.waitFor()
+       assert.equal((await pane.boundingBox()).width,width)
+     }
+   })
+   await page.click('.bt-island');assert.equal(await page.locator('.bt-private-details').count(),0)
   const click = name => page.getByRole('button',{name,exact:true}).first().click()
   await click('Global board');await click('+ New task')
   await page.fill('.bt-dialog input','Review weekly report')
