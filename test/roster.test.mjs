@@ -81,6 +81,22 @@ test('Migration retains stock exclusions and custom bots without leaking thread 
   assert.deepEqual((await host(t, dir).bots()).map(b => b.id), ['main-bot', 'research-bot', 'repo-watcher'])
 })
 
+// Upgrade regression: the legacy host recorded deletions after SQLite initialization.
+test('Late legacy deletions persist across roster reloads [medium regression]', async t => {
+  const dir = profile(t), api = host(t, dir)
+  const { bot } = await api.call('probe/create-bot', { name: 'Writer Bot' })
+  await api.update('research-bot', 'main', { isMain: true })
+  api.close()
+  const file = join(dir, 'dk-dsh-bots.removed.json')
+  writeFileSync(file, JSON.stringify(['research-bot', 'writer-bot', 'repo-watcher', bot.id]))
+  const restarted = host(t, dir)
+  const expected = ['main-bot', 'research-bot', bot.id]
+  assert.deepEqual((await restarted.bots()).map(b => b.id), expected)
+  restarted.close()
+  writeFileSync(file, '[]')
+  assert.deepEqual((await host(t, dir).bots()).map(b => b.id), expected)
+})
+
 test('Only a visible main can occupy the first tile across role changes [medium spec]', async t => {
   const dir = profile(t), api = host(t, dir)
   assert.equal((await api.update('main-bot', 'main', { isMain: false })).code, 403)

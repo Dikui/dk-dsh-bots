@@ -28,13 +28,19 @@ function newBot({ name, role, avatarId, ink }) {
 function rosterStorage(db, profileDir, defaults) {
   db.exec('CREATE TABLE IF NOT EXISTS bot_roster (id INTEGER PRIMARY KEY CHECK(id = 1), data TEXT NOT NULL)')
   let data = db.prepare('SELECT data FROM bot_roster WHERE id = 1').get()?.data
+  // An older host may have recorded more deletions after the first import.
+  const removed = new Set()
+  try {
+    const legacy = JSON.parse(readFileSync(join(profileDir, 'dk-dsh-bots.removed.json'), 'utf8'))
+    if (!Array.isArray(legacy)) throw new TypeError('Invalid legacy deletion list')
+    for (const bot of defaults) if (!bot.isMain && legacy.includes(bot.id)) removed.add(bot.id)
+  } catch (err) {
+    if (err.code !== 'ENOENT' && data === undefined) throw err
+    if (err.code !== 'ENOENT') console.warn('dk-dsh-bots: unable to read legacy deletion list; keeping existing roster')
+  }
+  const keep = bot => bot.isMain || !removed.has(bot.id)
   if (data === undefined) {
-    const removed = new Set()
-    try {
-      const legacy = readFileSync(join(profileDir, 'dk-dsh-bots.removed.json'), 'utf8')
-      for (const id of JSON.parse(legacy)) removed.add(id)
-    } catch (err) { if (err.code !== 'ENOENT') throw err }
-    const initial = defaults.filter(b => b.isMain || !removed.has(b.id))
+    const initial = defaults.filter(keep)
     for (const { data } of db.prepare('SELECT data FROM custom_bots ORDER BY rowid').all()) {
       const { id, name, role, avatarId, ink, needsYouCount, segmentEpoch, contextRatio } = JSON.parse(data)
       initial.push({ id, name, role, avatarId, ink, needsYouCount, segmentEpoch, contextRatio, isMain: false })
@@ -47,14 +53,15 @@ function rosterStorage(db, profileDir, defaults) {
     } catch (err) { db.exec('ROLLBACK'); throw err }
   }
   const write = db.prepare('UPDATE bot_roster SET data = ? WHERE id = 1 AND data = ?')
-  return {
-    bots: JSON.parse(data),
-    save(next) {
-      const encoded = JSON.stringify(next)
-      if (write.run(encoded, data).changes !== 1) throw new Error('Roster changed')
-      data = encoded
-    },
+  function save(next) {
+    const encoded = JSON.stringify(next)
+    if (write.run(encoded, data).changes !== 1) throw new Error('Roster changed')
+    data = encoded
   }
+  const stored = JSON.parse(data)
+  const bots = stored.filter(keep)
+  if (bots.length !== stored.length) save(bots)
+  return { bots, save }
 }
 
 export function apply(ctx) {
