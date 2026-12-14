@@ -3073,9 +3073,11 @@ const CONVERSATION_CSS = `
 .bt-board-form select { min-width:0; width:100%; }
 .bt-board-form summary { cursor:pointer; }
 .bt-window[open] { display:flex; inset:0; margin:0; padding:0; border:0; max-width:none; max-height:none; width:100%; height:100%; pointer-events:auto; overflow:hidden; background:var(--bt-main); color:var(--bt-ink); font:14px var(--bt-font); }
-.bt-window .bt-side { flex:0 0 264px; border-right:1px solid var(--bt-line); }
+.bt-window .bt-side { flex:0 0 var(--bt-left); border-right:1px solid var(--bt-line); }
 .bt-window .bt-side.is-rail { flex-basis:60px; }
-.bt-private-details { position:relative; width:min(340px,100%); flex:none; overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-private-details { position:relative; width:min(var(--bt-right),100%); box-sizing:border-box; flex:none; overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-divider { position:relative; flex:0 0 10px; margin-inline:-5px; z-index:31; cursor:col-resize; touch-action:none; user-select:none; -webkit-app-region:no-drag; }
+.bt-divider:is(:hover,:focus-visible,:active)::after { content:''; position:absolute; inset:0 4px; background:var(--bt-accent); }
 .bt-private-details > button { position:absolute; right:12px; top:10px; z-index:1; }
 .bt-threads { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; }
 .bt-transcript { overflow:auto; padding:16px max(16px, (100% - 760px)/2); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; }
@@ -3179,6 +3181,7 @@ __exports["CONVERSATION_CSS"] = CONVERSATION_CSS;
 const dictionaries = {
   "zh": {
     "bots": "助手",
+    "resizePane": "拖动或按左右方向键调整宽度",
     "botOptions": "{name} 的更多操作",
     "menuPin": "置顶",
     "menuYou": "你",
@@ -3427,6 +3430,7 @@ const dictionaries = {
   },
   "en": {
     "bots": "Bots",
+    "resizePane": "Drag or use the left and right arrow keys to resize",
     "botOptions": "More options for {name}",
     "menuPin": "Pin",
     "menuYou": "You",
@@ -4507,8 +4511,43 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
         h('span', null, t('back')))))
   }
 
+  function PaneDivider({ right, width, min, max, setWidth }) {
+    const drag = React.useRef(null)
+    const resize = (start, delta) => setWidth(Math.max(min, Math.min(max, start + (right ? -delta : delta))))
+    return h('div', {
+      className: 'bt-divider', role: 'separator', tabIndex: 0, title: t('resizePane'),
+      'aria-label': t(right ? 'details' : 'bots'), 'aria-orientation': 'vertical',
+      'aria-valuenow': width, 'aria-valuemin': min, 'aria-valuemax': max,
+      onPointerDown(e) {
+        if (e.button !== 0 || !e.isPrimary) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { id: e.pointerId, x: e.clientX, width }
+      },
+      onPointerMove(e) {
+        const start = drag.current
+        if (start?.id === e.pointerId) resize(start.width, e.clientX - start.x)
+      },
+      onLostPointerCapture() { drag.current = null },
+      onKeyDown(e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+        e.preventDefault()
+        resize(width, e.key === 'ArrowLeft' ? -16 : 16)
+      },
+    })
+  }
+
   function BotWindow() {
     const snap = useSnapshot()
+    const [leftWidth, setLeft] = React.useState(264)
+    const [rightWidth, setRight] = React.useState(340)
+    const [viewport, setViewport] = React.useState(window.innerWidth)
+    React.useLayoutEffect(() => {
+      if (snap.surfaceMode !== 'bot') return
+      const update = () => setViewport(window.innerWidth)
+      update()
+      window.addEventListener('resize', update)
+      return () => window.removeEventListener('resize', update)
+    }, [snap.surfaceMode])
     React.useEffect(() => {
       if (snap.surfaceMode !== 'bot') return
       let loading = false
@@ -4540,7 +4579,14 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
       return () => el.close()
     }, [snap.surfaceMode])
     if (snap.surfaceMode !== 'bot') return null
+    // Reserve room for chat when reopening details or shrinking the window.
+    const dockLeft = !snap.collapsed && viewport > 720
+    const dockRight = snap.panel === 'details' && viewport > 1100
+    const budget = viewport - 400
+    const left = dockLeft ? Math.min(leftWidth, budget - (dockRight ? 310 : 0)) : 60
+    const right = dockRight ? Math.min(rightWidth, budget - left) : 0
     return h('dialog', { className: 'bt-window', ref, 'aria-label': t('bots'),
+      style: { '--bt-left': left + 'px', '--bt-right': (right || 340) + 'px' },
       onCancel: e => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -4549,7 +4595,16 @@ function createComponents({ React, t, store, BotAvatar, actions, displayBot }) {
       },
       onKeyDown: e => e.stopPropagation() },
       h(BotsSidebar, { collapsed: snap.collapsed }),
+      dockLeft && h(PaneDivider, {
+        width: left, min: 210, max: Math.min(520, budget - right),
+        setWidth(value) {
+          // Keep a viewport-constrained details pane stationary during a left drag.
+          if (dockRight) setRight(right)
+          setLeft(value)
+        },
+      }),
       snap.panel === 'board' ? h(GlobalBoard) : snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
+      dockRight && h(PaneDivider, { right: true, width: right, min: 310, max: Math.min(680, budget - left), setWidth: setRight }),
       snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
         h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
         h(DetailsDrawer)),

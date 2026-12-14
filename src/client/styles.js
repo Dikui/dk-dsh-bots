@@ -620,9 +620,11 @@ export const CONVERSATION_CSS = `
 .bt-board-form select { min-width:0; width:100%; }
 .bt-board-form summary { cursor:pointer; }
 .bt-window[open] { display:flex; inset:0; margin:0; padding:0; border:0; max-width:none; max-height:none; width:100%; height:100%; pointer-events:auto; overflow:hidden; background:var(--bt-main); color:var(--bt-ink); font:14px var(--bt-font); }
-.bt-window .bt-side { flex:0 0 264px; border-right:1px solid var(--bt-line); }
+.bt-window .bt-side { flex:0 0 var(--bt-left); border-right:1px solid var(--bt-line); }
 .bt-window .bt-side.is-rail { flex-basis:60px; }
-.bt-private-details { position:relative; width:min(340px,100%); flex:none; overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-private-details { position:relative; width:min(var(--bt-right),100%); box-sizing:border-box; flex:none; overflow:auto; border-left:1px solid var(--bt-line); background:var(--bt-card); z-index:30; }
+.bt-divider { position:relative; flex:0 0 10px; margin-inline:-5px; z-index:31; cursor:col-resize; touch-action:none; user-select:none; -webkit-app-region:no-drag; }
+.bt-divider:is(:hover,:focus-visible,:active)::after { content:''; position:absolute; inset:0 4px; background:var(--bt-accent); }
 .bt-private-details > button { position:absolute; right:12px; top:10px; z-index:1; }
 .bt-threads { display:flex; align-items:center; justify-content:center; gap:10px; padding:8px; }
 .bt-transcript { overflow:auto; padding:16px max(16px, (100% - 760px)/2); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7; font-size:15px; }

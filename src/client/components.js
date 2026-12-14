@@ -259,8 +259,43 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
         h('span', null, t('back')))))
   }
 
+  function PaneDivider({ right, width, min, max, setWidth }) {
+    const drag = React.useRef(null)
+    const resize = (start, delta) => setWidth(Math.max(min, Math.min(max, start + (right ? -delta : delta))))
+    return h('div', {
+      className: 'bt-divider', role: 'separator', tabIndex: 0, title: t('resizePane'),
+      'aria-label': t(right ? 'details' : 'bots'), 'aria-orientation': 'vertical',
+      'aria-valuenow': width, 'aria-valuemin': min, 'aria-valuemax': max,
+      onPointerDown(e) {
+        if (e.button !== 0 || !e.isPrimary) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { id: e.pointerId, x: e.clientX, width }
+      },
+      onPointerMove(e) {
+        const start = drag.current
+        if (start?.id === e.pointerId) resize(start.width, e.clientX - start.x)
+      },
+      onLostPointerCapture() { drag.current = null },
+      onKeyDown(e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+        e.preventDefault()
+        resize(width, e.key === 'ArrowLeft' ? -16 : 16)
+      },
+    })
+  }
+
   function BotWindow() {
     const snap = useSnapshot()
+    const [leftWidth, setLeft] = React.useState(264)
+    const [rightWidth, setRight] = React.useState(340)
+    const [viewport, setViewport] = React.useState(window.innerWidth)
+    React.useLayoutEffect(() => {
+      if (snap.surfaceMode !== 'bot') return
+      const update = () => setViewport(window.innerWidth)
+      update()
+      window.addEventListener('resize', update)
+      return () => window.removeEventListener('resize', update)
+    }, [snap.surfaceMode])
     React.useEffect(() => {
       if (snap.surfaceMode !== 'bot') return
       let loading = false
@@ -292,7 +327,14 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
       return () => el.close()
     }, [snap.surfaceMode])
     if (snap.surfaceMode !== 'bot') return null
+    // Reserve room for chat when reopening details or shrinking the window.
+    const dockLeft = !snap.collapsed && viewport > 720
+    const dockRight = snap.panel === 'details' && viewport > 1100
+    const budget = viewport - 400
+    const left = dockLeft ? Math.min(leftWidth, budget - (dockRight ? 310 : 0)) : 60
+    const right = dockRight ? Math.min(rightWidth, budget - left) : 0
     return h('dialog', { className: 'bt-window', ref, 'aria-label': t('bots'),
+      style: { '--bt-left': left + 'px', '--bt-right': (right || 340) + 'px' },
       onCancel: e => {
         if (e.target !== e.currentTarget) return
         e.preventDefault()
@@ -301,7 +343,16 @@ export function createComponents({ React, t, store, BotAvatar, actions, displayB
       },
       onKeyDown: e => e.stopPropagation() },
       h(BotsSidebar, { collapsed: snap.collapsed }),
+      dockLeft && h(PaneDivider, {
+        width: left, min: 210, max: Math.min(520, budget - right),
+        setWidth(value) {
+          // Keep a viewport-constrained details pane stationary during a left drag.
+          if (dockRight) setRight(right)
+          setLeft(value)
+        },
+      }),
       snap.panel === 'board' ? h(GlobalBoard) : snap.panel === 'inbox' ? h(InboxPanel) : h(BotConversation, { key: snap.selectedBotId }),
+      dockRight && h(PaneDivider, { right: true, width: right, min: 310, max: Math.min(680, budget - left), setWidth: setRight }),
       snap.panel === 'details' && h('aside', { className: 'bt-private-details' },
         h('button', { className: 'bt-round', title: t('close'), onClick: () => store.setPanel(null) }, h(IconClose)),
         h(DetailsDrawer)),

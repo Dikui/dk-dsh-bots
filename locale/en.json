@@ -4,6 +4,7 @@
     "description": "DS-Bot dual-surface agent workbench, bidirectional board, memory recall, and 3D SDF dynamic avatars"
   },
   "bots": "Bots",
+  "resizePane": "Drag or use the left and right arrow keys to resize",
   "botOptions": "More options for {name}",
   "menuPin": "Pin",
   "menuYou": "You",

@@ -4,6 +4,7 @@
     "description": "支持 DS-Bot 双态表面切换、人机双向看板、记忆召回与 3D SDF 动态头像的协作中心"
   },
   "bots": "助手",
+  "resizePane": "拖动或按左右方向键调整宽度",
   "botOptions": "{name} 的更多操作",
   "menuPin": "置顶",
   "menuYou": "你",
