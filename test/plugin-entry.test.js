@@ -26,7 +26,7 @@ test('the package entry is the thin plugin.js', () => {
 test('plugin.js declares the host\'s name and services', async () => {
   const entry = await import('../plugin.js')
   const host = await import('../index.js')
-  assert.equal(entry.name, 'dk-dsh-bots-fork')
+  assert.equal(entry.name, 'dk-dsh-bots')
   assert.equal(entry.name, host.name)
   assert.deepEqual(entry.inject, host.inject)
 })
@@ -48,7 +48,7 @@ console.log('imported', entry.name)
 await entry.apply({}, {}).then(() => console.log('applied'), error => console.log('apply failed:', error.message))`
     const run = spawnSync(process.execPath, ['--import', pathToFileURL(join(dir, 'register.mjs')).href, '--input-type=module', '-e', script], { encoding: 'utf8' })
     assert.equal(run.status, 0, run.stderr)
-    assert.deepEqual(run.stdout.trim().split('\n'), ['imported dk-dsh-bots-fork', 'apply failed: host failed to load'])
+    assert.deepEqual(run.stdout.trim().split('\n'), ['imported dk-dsh-bots', 'apply failed: host failed to load'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

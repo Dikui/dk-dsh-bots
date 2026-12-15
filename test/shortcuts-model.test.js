@@ -182,7 +182,7 @@ test('validateBinding and eventToBinding reject unsafe combos while allowing mac
 
 test('loadShortcutOverrides drops stale invalid overrides while keeping valid overrides and explicit unbinds', () => {
   const storage = memoryStorage()
-  storage.setItem('dk-dsh-bots-fork:ds-bot.shortcuts.v1', JSON.stringify({
+  storage.setItem('dk-dsh-bots:ds-bot.shortcuts.v1', JSON.stringify({
     other: {
       browser: { code: 'Enter', mod: true, ctrl: false, alt: false, shift: true },
       inbox: { code: 'Period', mod: true, ctrl: false, alt: true, shift: false },
@@ -329,7 +329,7 @@ test('unified shortcut table filters by host and avoids DSH Desktop browser-pane
 
 test('saved user overrides win over changed defaults on upgrade without leaking derived unbinds', () => {
   const makeStorage = (initial) => {
-    const bag = new Map(initial ? [['dk-dsh-bots-fork:ds-bot.shortcuts.v1', JSON.stringify(initial)]] : [])
+    const bag = new Map(initial ? [['dk-dsh-bots:ds-bot.shortcuts.v1', JSON.stringify(initial)]] : [])
     return {
       bag,
       getItem: key => (bag.has(key) ? bag.get(key) : null),
@@ -360,7 +360,7 @@ test('saved user overrides win over changed defaults on upgrade without leaking 
 
   // Editing an unrelated shortcut must NOT persist derived `browser: null` to storage.
   assert.deepEqual(store.setBinding('inbox', { code: 'KeyI', mod: true, shift: true }), { ok: true })
-  const savedAfterInbox = JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot.shortcuts.v1'))
+  const savedAfterInbox = JSON.parse(storage.getItem('dk-dsh-bots:ds-bot.shortcuts.v1'))
   assert.equal(Object.prototype.hasOwnProperty.call(savedAfterInbox.mac, 'browser'), false)
   assert.equal(store.bindingOf('browser'), null)
 
@@ -369,7 +369,7 @@ test('saved user overrides win over changed defaults on upgrade without leaking 
   assert.deepEqual(store.resetBinding('details'), { ok: true })
   assert.deepEqual(store.bindingOf('details'), { code: 'KeyD', mod: true, ctrl: false, alt: false, shift: true })
   assert.deepEqual(store.bindingOf('browser'), { code: 'KeyB', mod: true, ctrl: false, alt: false, shift: true })
-  const savedAfterReset = JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot.shortcuts.v1'))
+  const savedAfterReset = JSON.parse(storage.getItem('dk-dsh-bots:ds-bot.shortcuts.v1'))
   assert.equal(Object.prototype.hasOwnProperty.call(savedAfterReset.mac, 'browser'), false)
 
   const reloaded = createShortcutStore({ storage, mac: true })
@@ -408,7 +408,7 @@ test('saved user overrides win over changed defaults on upgrade without leaking 
 
 test('loadShortcutOverrides strips saved overrides that now equal the current default', () => {
   const bag = new Map([[
-    'dk-dsh-bots-fork:ds-bot.shortcuts.v1',
+    'dk-dsh-bots:ds-bot.shortcuts.v1',
     JSON.stringify({
       mac: {
         // User previously customized browser to Mod+Shift+B before it became the default.
@@ -432,7 +432,7 @@ test('loadShortcutOverrides strips saved overrides that now equal the current de
     browser: { code: 'KeyB', mod: true, ctrl: false, alt: false, shift: true },
     'non-desktop-unknown': { code: 'KeyZ', mod: true, ctrl: false, alt: false, shift: true },
   }, storage, true)
-  assert.deepEqual(JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot.shortcuts.v1')).mac, {})
+  assert.deepEqual(JSON.parse(storage.getItem('dk-dsh-bots:ds-bot.shortcuts.v1')).mac, {})
 })
 
 test('visibleSidebarTargets keeps a Bot in place when its open row has no time yet', () => {

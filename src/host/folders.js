@@ -53,7 +53,7 @@ export const dshHomeOf = value => resolve(expandHome(value?.trim() ? value : joi
 // Validate before any module (including diagnostics) opens files. Never follow
 // a redirected home, workspace or state file into an existing team on startup.
 export function forkHome(dshHome, override) {
-  const home = override == null ? join(dshHome, 'dk-dsh-bots-fork') : resolve(override)
+  const home = override == null ? join(dshHome, 'dk-dsh-bots') : resolve(override)
   if (override != null) {
     const existingRoot = (path) => {
       try { return realpathSync(path) } catch (error) {

@@ -50,7 +50,7 @@ test('the switches default to on with nothing muted, and survive bad storage', (
   const muted = writeNotifyPrefs(off, { mute: { id: 's-9', on: true } })
   assert.deepEqual(muted, { enabled: false, muted: { 's-9': true } })
   assert.deepEqual(writeNotifyPrefs(muted, { mute: { id: 's-9', on: false } }), { enabled: false, muted: {} })
-  assert.equal(NOTIFY_KEY, 'dk-dsh-bots-fork:ds-bot:notify')
+  assert.equal(NOTIFY_KEY, 'dk-dsh-bots:ds-bot:notify')
 })
 
 test('the badge counts conversations with something new', () => {

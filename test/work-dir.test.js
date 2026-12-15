@@ -47,7 +47,7 @@ async function start({ services = {}, workspaces = [], llm, team: saved = TEAM, 
   const root = rootDir ?? realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-work-dir-')))
   mkdirSync(root, { recursive: true })
   const dsh = join(root, 'dsh')
-  const home = customHome ?? join(dsh, 'dk-dsh-bots-fork')
+  const home = customHome ?? join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(root, 'project')
   for (const dir of [team, project]) mkdirSync(dir, { recursive: true })
@@ -484,7 +484,7 @@ test('the folder menu lists only the folders Bots use, not native DSH projects o
   await call('update-room', { id: 'r1', workDir: other })
   assert.deepEqual((await call('folders', {})).value, {
     team,
-    data: join(root, 'dsh', 'dk-dsh-bots-fork'),
+    data: join(root, 'dsh', 'dk-dsh-bots'),
     picker: null,
     folders: [{ path: project, title: 'project' }, { path: other, title: 'other' }],
   })
@@ -966,7 +966,7 @@ test('a team workspace that is a data root still keeps Bots out of it', async (t
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
   for (const name of ['dsh', 'bot']) {
     const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-work-dir-')))
-    const at = name === 'dsh' ? join(root, 'dsh') : join(root, 'dsh', 'dk-dsh-bots-fork')
+    const at = name === 'dsh' ? join(root, 'dsh') : join(root, 'dsh', 'dk-dsh-bots')
     const env = await start({
       root,
       workspaces: [{ id: 'w9', path: at, title: name }],
@@ -1494,7 +1494,7 @@ test('compressed group replies do not restore a shortened legacy log line as com
       if (source === 'room log') {
         saved.rooms.r1.log = log.map(line => line.length === undefined ? line : { ...line, text: line.text.slice(0, 40) })
       } else {
-        const ledger = join(root, 'dsh', 'dk-dsh-bots-fork', 'ledger')
+        const ledger = join(root, 'dsh', 'dk-dsh-bots', 'ledger')
         mkdirSync(ledger, { recursive: true })
         writeFileSync(join(ledger, 'group-r1.jsonl'), log.map(({ length, ...line }) => `${JSON.stringify(line)}\n`).join(''))
       }

@@ -1,5 +1,5 @@
 // Unified inventory of durable and host-managed files/directories under
-// `<DSH_HOME>/dk-dsh-bots-fork/` (`bot-home`) and `<DSH_HOME>/` (`dsh-home`).
+// `<DSH_HOME>/dk-dsh-bots/` (`bot-home`) and `<DSH_HOME>/` (`dsh-home`).
 //
 // Zero-dependency pure module: privacy guards, tests, and audits derive their
 // host protection lists from this single source of truth instead of hand-copying

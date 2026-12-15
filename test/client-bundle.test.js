@@ -71,7 +71,7 @@ test('client.js registers a factory that exports apply and inject', () => {
   runInNewContext(committed(), { window: { __ModuleLoader__: { load: registration => registrations.push(registration) } } })
   assert.equal(registrations.length, 1)
   const [{ id, factory, ...rest }] = registrations
-  assert.equal(id, 'dk-dsh-bots-fork')
+  assert.equal(id, 'dk-dsh-bots')
   assert.deepEqual(Object.keys(rest), [])
 
   const requested = []

@@ -129,7 +129,7 @@ test('SettingsDialog ⌘K ignores repeat holds and never steals focus from a for
   globalThis.cancelAnimationFrame = id => clearTimeout(id)
   globalThis.IS_REACT_ACT_ENVIRONMENT = true
   // Prevent SettingsTour from auto-starting during the test.
-  dom.window.localStorage.setItem('dk-dsh-bots-fork:ds-bot:settings-tour-v1', '1')
+  dom.window.localStorage.setItem('dk-dsh-bots:ds-bot:settings-tour-v1', '1')
 
   const { createRoot } = await import('react-dom/client')
   const { SettingsDialog, settingsOwnsKeyboard } = loadSettingsModule()

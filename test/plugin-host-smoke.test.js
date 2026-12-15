@@ -121,7 +121,7 @@ function loadBuiltClientBundle(domWindow) {
   const run = new Function('window', CLIENT_BUNDLE)
   run(domWindow)
   assert.equal(registrations.length, 1, 'client.js must register exactly one module')
-  assert.equal(registrations[0].id, 'dk-dsh-bots-fork')
+  assert.equal(registrations[0].id, 'dk-dsh-bots')
   const primitives = makePrimitives()
   return registrations[0].factory((specifier) => {
     if (specifier === 'react') return React
@@ -955,7 +955,7 @@ test('Agent keeps native settings, and switching Bots on and off releases its UI
       'settings.section': { kind: 'list', scope: 'root' },
     } }, native)
     const built = loadBuiltClientBundle(dom.window)
-    const fiber = await host.root.plugin({ name: 'dk-dsh-bots-fork', inject: built.inject, apply: built.apply })
+    const fiber = await host.root.plugin({ name: 'dk-dsh-bots', inject: built.inject, apply: built.apply })
     await delay(40)
     const entry = host.slots.entries('sidebar.footer.action').find(e => e.options.id === 'bot-return')
     const { actions, hooks } = entry.options.inject()

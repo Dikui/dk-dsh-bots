@@ -1,6 +1,6 @@
 // Generated from src/client by `npm run build` (scripts/build-client.mjs). Do not edit by hand.
 window.__ModuleLoader__.load({
-  id: 'dk-dsh-bots-fork',
+  id: 'dk-dsh-bots',
   factory: (require) => {
 const module = { exports: {} }
 var __create = Object.create;
@@ -29656,40 +29656,40 @@ function seenKeyOf(roster, id) {
 
 // src/client/storage.js
 var STORAGE = Object.freeze({
-  unread: "dk-dsh-bots-fork:ds-bot:unread",
-  reactions: "dk-dsh-bots-fork:ds-bot:reactions",
-  seen: "dk-dsh-bots-fork:ds-bot:seen",
-  prefs: "dk-dsh-bots-fork:ds-bot:prefs",
-  surface: "dk-dsh-bots-fork:ds-bot:surface",
-  agentSessions: "dk-dsh-bots-fork:ds-bot:agent-sessions",
-  agentForks: "dk-dsh-bots-fork:ds-bot:pending-agent-forks",
-  browserWidth: "dk-dsh-bots-fork:ds-bot:browser-width",
-  sideApps: "dk-dsh-bots-fork:ds-bot:side-apps",
-  browserImportSource: "dk-dsh-bots-fork:ds-bot:browser-import-source",
-  sidebar: "dk-dsh-bots-fork:ds-bot:sidebar",
-  browsers: "dk-dsh-bots-fork:ds-bot.browser.v2",
-  drafts: "dk-dsh-bots-fork:ds-bot:drafts",
-  rescuedDrafts: "dk-dsh-bots-fork:ds-bot:rescued-drafts",
-  failedSends: "dk-dsh-bots-fork:ds-bot:failed-sends",
-  language: "dk-dsh-bots-fork:ds-bot:language",
-  notify: "dk-dsh-bots-fork:ds-bot:notify",
-  settingsTour: "dk-dsh-bots-fork:ds-bot:settings-tour-v1",
-  shortcuts: "dk-dsh-bots-fork:ds-bot.shortcuts.v1",
-  previewWrap: "dk-dsh-bots-fork:dsb.preview.wrap",
-  previewAutoRefresh: "dk-dsh-bots-fork:dsb.preview.autoRefresh",
-  workspaceTabs: "dk-dsh-bots-fork:dsb.workspace.tabs.v1"
+  unread: "dk-dsh-bots:ds-bot:unread",
+  reactions: "dk-dsh-bots:ds-bot:reactions",
+  seen: "dk-dsh-bots:ds-bot:seen",
+  prefs: "dk-dsh-bots:ds-bot:prefs",
+  surface: "dk-dsh-bots:ds-bot:surface",
+  agentSessions: "dk-dsh-bots:ds-bot:agent-sessions",
+  agentForks: "dk-dsh-bots:ds-bot:pending-agent-forks",
+  browserWidth: "dk-dsh-bots:ds-bot:browser-width",
+  sideApps: "dk-dsh-bots:ds-bot:side-apps",
+  browserImportSource: "dk-dsh-bots:ds-bot:browser-import-source",
+  sidebar: "dk-dsh-bots:ds-bot:sidebar",
+  browsers: "dk-dsh-bots:ds-bot.browser.v2",
+  drafts: "dk-dsh-bots:ds-bot:drafts",
+  rescuedDrafts: "dk-dsh-bots:ds-bot:rescued-drafts",
+  failedSends: "dk-dsh-bots:ds-bot:failed-sends",
+  language: "dk-dsh-bots:ds-bot:language",
+  notify: "dk-dsh-bots:ds-bot:notify",
+  settingsTour: "dk-dsh-bots:ds-bot:settings-tour-v1",
+  shortcuts: "dk-dsh-bots:ds-bot.shortcuts.v1",
+  previewWrap: "dk-dsh-bots:dsb.preview.wrap",
+  previewAutoRefresh: "dk-dsh-bots:dsb.preview.autoRefresh",
+  workspaceTabs: "dk-dsh-bots:dsb.workspace.tabs.v1"
 });
 var SESSION_STORAGE = Object.freeze({
-  desktopSession: "dk-dsh-bots-fork:ds-bot:desktop-session",
-  safeAppearance: "dk-dsh-bots-fork:ds-bot.safe-appearance"
+  desktopSession: "dk-dsh-bots:ds-bot:desktop-session",
+  safeAppearance: "dk-dsh-bots:ds-bot.safe-appearance"
 });
-var LEGACY_PREFIXES = ["dk-dsh-bots-fork:dsh-bot:", "dk-dsh-bots-fork:dsh-bot-team:"];
-var LEGACY_BROWSER_KEYS = ["dk-dsh-bots-fork:ds-bot.browser.v1", "dk-dsh-bots-fork:dsh-bot.browser.v1"];
+var LEGACY_PREFIXES = ["dk-dsh-bots:dsh-bot:", "dk-dsh-bots:dsh-bot-team:"];
+var LEGACY_BROWSER_KEYS = ["dk-dsh-bots:ds-bot.browser.v1", "dk-dsh-bots:dsh-bot.browser.v1"];
 var LEGACY_THEMES = { grok: "mono", celadon: "fei" };
 function legacyKeys(key) {
   if (key === STORAGE.browsers) return LEGACY_BROWSER_KEYS;
-  if (typeof key !== "string" || !key.startsWith("dk-dsh-bots-fork:ds-bot:")) return [];
-  const name = key.slice("dk-dsh-bots-fork:ds-bot:".length);
+  if (typeof key !== "string" || !key.startsWith("dk-dsh-bots:ds-bot:")) return [];
+  const name = key.slice("dk-dsh-bots:ds-bot:".length);
   return LEGACY_PREFIXES.map((prefix) => `${prefix}${name}`);
 }
 var migrateBrowsers = (storage) => {
@@ -43267,7 +43267,7 @@ function scaleCss(css) {
 }
 
 // src/client/style-install.js
-var PLUGIN_ID = "dk-dsh-bots-fork";
+var PLUGIN_ID = "dk-dsh-bots";
 var lastSheet = null;
 var botCss = (source) => scaleCss(source.replaceAll(
   "body[data-ds-dark-theme]",
@@ -121886,7 +121886,7 @@ ${rules.join("\n")}` : rules.join("\n");
       activeTheme = selected;
       skin.apply();
       const release2 = releaseTokens;
-      releaseTokens = ctx.theme.overrideTokens("dk-dsh-bots-fork", shellTokens(selected, through ? surfaceColors(selected) : void 0));
+      releaseTokens = ctx.theme.overrideTokens("dk-dsh-bots", shellTokens(selected, through ? surfaceColors(selected) : void 0));
       if (typeof release2 === "function") release2();
     };
     render();

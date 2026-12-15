@@ -148,7 +148,7 @@ test('the fork leaves the DSH settings shell row owned by dsh-web-app', () => {
   // Validate the complete patch, including nested operations: no override,
   // replacement, removal, or extra registration is allowed in this fork.
   const ours = parse(readFileSync(`${plugin}/cordis.patch.yml`, 'utf8'))
-  assert.deepEqual(ours, [{ insert: [{ id: 'dk-dsh-bots-fork', name: 'dk-dsh-bots-fork', config: { codeMode: { enabled: false } } }] }])
+  assert.deepEqual(ours, [{ insert: [{ id: 'dk-dsh-bots', name: 'dk-dsh-bots', config: { codeMode: { enabled: false } } }] }])
 })
 
 // The public slot contract: child declarations have one owner, duplicate entry

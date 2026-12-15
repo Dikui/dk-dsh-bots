@@ -166,7 +166,7 @@ test('W6 PR C: readDraftText reads un-flushed debounced drafts from in-memory ca
   }
   keepDraft({ chatId: 'b1', part: 'b1', text: 'typed quickly', files: [] }, storage, { deferMs: 5000 })
   // Not flushed to localStorage yet, but readDraftText sees it immediately via cache.
-  assert.equal(storage.getItem('dk-dsh-bots-fork:ds-bot:drafts'), null)
+  assert.equal(storage.getItem('dk-dsh-bots:ds-bot:drafts'), null)
   assert.equal(readDraftText('b1', storage), 'typed quickly')
   flushDrafts(storage)
   assert.equal(readDraftText('b1', storage), 'typed quickly')

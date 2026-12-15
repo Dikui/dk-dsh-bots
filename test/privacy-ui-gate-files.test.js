@@ -9,7 +9,7 @@ import { fakeContext } from './fake-ctx.js'
 test('plugin-kill-list.json and ui-plugin-consent.json stay protected from Bots even in a single-Bot team with no private Bots', async () => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-ui-gate-priv-')))
   const dsh = join(root, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   mkdirSync(team, { recursive: true })
   writeFileSync(join(home, 'state.json'), JSON.stringify({

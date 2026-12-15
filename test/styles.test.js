@@ -118,7 +118,7 @@ const bench = (rows) => {
 
 // #228: our style tags carry the client module id, so another module's materialization
 // cannot claim them and its teardown cannot delete them.
-test('every Bot style is owned by the dk-dsh-bots-fork client module', async () => {
+test('every Bot style is owned by the dk-dsh-bots client module', async () => {
   const { window, module, register, materialize, update } = bench(['other'])
   const { installStyles, installCompiledStyles } = module.exports
   const { document } = window
@@ -132,7 +132,7 @@ test('every Bot style is owned by the dk-dsh-bots-fork client module', async () 
   document.head.appendChild(stray)
   for (const style of [plain, compiled]) {
     assert.equal(style.dataset.dshBot !== undefined, true)
-    assert.equal(style.dataset.plugin, 'dk-dsh-bots-fork')
+    assert.equal(style.dataset.plugin, 'dk-dsh-bots')
     assert.equal(style.matches('style:not([data-plugin])'), false)
   }
 
@@ -140,8 +140,8 @@ test('every Bot style is owned by the dk-dsh-bots-fork client module', async () 
   // versions may not); ours keep their owner either way.
   materialize('other')
   const claimed = stray.dataset.plugin === 'other'
-  assert.equal(plain.dataset.plugin, 'dk-dsh-bots-fork')
-  assert.equal(compiled.dataset.plugin, 'dk-dsh-bots-fork')
+  assert.equal(plain.dataset.plugin, 'dk-dsh-bots')
+  assert.equal(compiled.dataset.plugin, 'dk-dsh-bots')
 
   // A newer revision of that module replaces it: what it claimed goes, ours stay.
   update('r2')

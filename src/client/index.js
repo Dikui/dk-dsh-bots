@@ -452,7 +452,7 @@ export function apply(ctx) {
       activeTheme = selected
       skin.apply()
       const release = releaseTokens
-      releaseTokens = ctx.theme.overrideTokens('dk-dsh-bots-fork', shellTokens(selected, through ? surfaceColors(selected) : undefined))
+      releaseTokens = ctx.theme.overrideTokens('dk-dsh-bots', shellTokens(selected, through ? surfaceColors(selected) : undefined))
       if (typeof release === 'function') release()
     }
     render()

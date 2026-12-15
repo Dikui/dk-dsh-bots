@@ -39,7 +39,7 @@ async function start({ services = {}, privateBot = true, archives, memberPick = 
   // The native realpath, as fs/promises uses: on Windows the JS one keeps 8.3 short names.
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-privacy-')))
   const dsh = join(root, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(root, 'project')
   const diary = join(root, 'diary')
@@ -2396,7 +2396,7 @@ test('secrets.json, state.json, chat-index.sqlite*, usage.sqlite*, and DSH crede
 test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, and $DS_BOT_HOME without false positives', async (t) => {
   const fakeHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-fakehome-')))
   const dsh = join(fakeHome, '.dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(fakeHome, 'my-app')
   const diary = join(fakeHome, 'diary')
@@ -2477,30 +2477,30 @@ test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, 
 
   // 1. Without a private Bot: tilde / env-var / cd references to host data & DSH credentials are blocked.
   for (const [toolName, args] of [
-    ['read', { file_path: '~/.dsh/dk-dsh-bots-fork/secrets.json' }],
+    ['read', { file_path: '~/.dsh/dk-dsh-bots/secrets.json' }],
     ['read', { file_path: '~/.dsh/bot/secrets.json' }],
     ['read', { file_path: '~/.dsh/bot/workspace/a.txt' }],
     ['bash', { command: 'cat "$DSH_HOME/bot/state.json"' }],
     ['run_code', { code: 'readFileSync(path.join(os.homedir(), ".dsh", "bot", "connectors", "x", "auth.json"))' }],
-    ['read', { file_path: '~/.dsh/dk-dsh-bots-fork/api-tokens.json' }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots-fork/secrets.json' }],
-    ['bash', { command: 'cat "$HOME/.dsh/dk-dsh-bots-fork/state.json"' }],
-    ['bash', { command: 'cat "${HOME}/.dsh/dk-dsh-bots-fork/chat-index.sqlite"' }],
-    ['bash', { command: 'cat "$HOME"/.dsh/dk-dsh-bots-fork/usage.sqlite' }],
-    ['bash', { command: 'type %USERPROFILE%\\.dsh\\dk-dsh-bots-fork\\secrets.json' }],
-    ['pwsh', { command: 'Get-Content $env:USERPROFILE\\.dsh\\dk-dsh-bots-fork\\state.json' }],
-    ['pwsh', { command: 'Get-Content ${env:USERPROFILE}\\.dsh\\dk-dsh-bots-fork\\secrets.json' }],
-    ['bash', { command: 'cat "$DSH_HOME/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'cat "${DSH_HOME}/dk-dsh-bots-fork/state.json"' }],
+    ['read', { file_path: '~/.dsh/dk-dsh-bots/api-tokens.json' }],
+    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/secrets.json' }],
+    ['bash', { command: 'cat "$HOME/.dsh/dk-dsh-bots/state.json"' }],
+    ['bash', { command: 'cat "${HOME}/.dsh/dk-dsh-bots/chat-index.sqlite"' }],
+    ['bash', { command: 'cat "$HOME"/.dsh/dk-dsh-bots/usage.sqlite' }],
+    ['bash', { command: 'type %USERPROFILE%\\.dsh\\dk-dsh-bots\\secrets.json' }],
+    ['pwsh', { command: 'Get-Content $env:USERPROFILE\\.dsh\\dk-dsh-bots\\state.json' }],
+    ['pwsh', { command: 'Get-Content ${env:USERPROFILE}\\.dsh\\dk-dsh-bots\\secrets.json' }],
+    ['bash', { command: 'cat "$DSH_HOME/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'cat "${DSH_HOME}/dk-dsh-bots/state.json"' }],
     ['bash', { command: 'cat "$DS_BOT_HOME/secrets.json"' }],
     ['bash', { command: 'cat "$DSH_HOME/.credentials.yaml"' }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots-fork/telemetry.json' }],
-    ['bash', { command: 'cd ~/.dsh/dk-dsh-bots-fork && cat state.json' }],
-    ['bash', { command: 'cd "$HOME/.dsh/dk-dsh-bots-fork" && cat secrets.json' }],
-    ['bash', { command: 'cd ~ && cat .dsh/dk-dsh-bots-fork/secrets.json' }],
-    ['run_code', { code: "return await tools.read({ file_path: '~/.dsh/dk-dsh-bots-fork/secrets.json' })", description: 'tilde' }],
-    ['run_code', { code: "return await tools.read({ file_path: '$HOME/.dsh/dk-dsh-bots-fork/state.json' })", description: '$HOME' }],
-    ['run_code', { code: "return await tools.read({ file_path: '${HOME}/.dsh/dk-dsh-bots-fork/chat-index.sqlite' })", description: '${HOME}' }],
+    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/telemetry.json' }],
+    ['bash', { command: 'cd ~/.dsh/dk-dsh-bots && cat state.json' }],
+    ['bash', { command: 'cd "$HOME/.dsh/dk-dsh-bots" && cat secrets.json' }],
+    ['bash', { command: 'cd ~ && cat .dsh/dk-dsh-bots/secrets.json' }],
+    ['run_code', { code: "return await tools.read({ file_path: '~/.dsh/dk-dsh-bots/secrets.json' })", description: 'tilde' }],
+    ['run_code', { code: "return await tools.read({ file_path: '$HOME/.dsh/dk-dsh-bots/state.json' })", description: '$HOME' }],
+    ['run_code', { code: "return await tools.read({ file_path: '${HOME}/.dsh/dk-dsh-bots/chat-index.sqlite' })", description: '${HOME}' }],
   ]) {
     const res = await run(toolName, args, 'b')
     assert.equal(res.ran, false, `expected blocked without private Bot: ${toolName} ${JSON.stringify(args)}`)
@@ -2533,7 +2533,7 @@ test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, 
     ['bash', { command: 'cat ../di*/notes.txt' }],
     ['bash', { command: 'ls', workdir: '~/diary' }],
     ['bash', { command: 'ls', workdir: '../diary' }],
-    ['bash', { command: `cat ~/.dsh/dk-dsh-bots-fork/memory/bots/${P}/MEMORY.md` }],
+    ['bash', { command: `cat ~/.dsh/dk-dsh-bots/memory/bots/${P}/MEMORY.md` }],
     ['bash', { command: 'cat "$DS_BOT_HOME/memory/bots/"*/MEMORY.md' }],
     ['bash', { command: 'cat ~/.dsh/sessions/*' }],
     ['bash', { command: 'cat "$DSH_HOME/sessions/other.jsonl"' }],
@@ -2546,12 +2546,12 @@ test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, 
     assert.match(res.error, CLOSED, `${toolName} ${JSON.stringify(args)}`)
   }
 
-  // Own session under ~/.dsh/sessions and open folders under ~/.dsh/dk-dsh-bots-fork stay readable for Writer.
+  // Own session under ~/.dsh/sessions and open folders under ~/.dsh/dk-dsh-bots stay readable for Writer.
   for (const [toolName, args] of [
     ['read', { file_path: join(dsh, 'sessions', 'b.jsonl') }],
     ['bash', { command: 'cat ~/.dsh/sessions/b.jsonl' }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots-fork/workspace/a.txt' }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots-fork/memory/team/MEMORY.md' }],
+    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/workspace/a.txt' }],
+    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/memory/team/MEMORY.md' }],
     ['bash', { command: 'cat ~/my-app/state.json' }],
     ['bash', { command: 'cd ~ && ls my-app' }],
   ]) {
@@ -2561,7 +2561,7 @@ test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, 
   // Even the sole private Bot itself cannot read host secrets.json or state.json.
   for (const [toolName, args] of [
     ['read', { file_path: join(home, 'secrets.json') }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots-fork/state.json' }],
+    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/state.json' }],
   ]) {
     const res = await run(toolName, args, P)
     assert.equal(res.ran, false, `sole private Bot must not read host file: ${toolName} ${JSON.stringify(args)}`)
@@ -2612,7 +2612,7 @@ test('shared host directories (im, group-lines, group-logs, handoff-results, seg
 test('R1 hardening: indirect shell vars, POSIX parameter expansions, inline interpreters, recursive traversal, .env anti-FP, schema args, and ReDoS-safe globs', async (t) => {
   const fakeHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-r1-')))
   const dsh = join(fakeHome, '.dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(fakeHome, 'my-app')
   const diary = join(fakeHome, 'diary')
@@ -2699,35 +2699,35 @@ test('R1 hardening: indirect shell vars, POSIX parameter expansions, inline inte
 
   // P1-1: Indirect shell variable assignment, chained vars, POSIX parameter expansions, and inline interpreters.
   for (const [toolName, args] of [
-    ['bash', { command: 'H=$HOME; cat $H/.dsh/dk-dsh-bots-fork/secrets.json' }],
-    ['bash', { command: 'export H="$HOME"; cat "$H/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'A=$HOME; B=$A/.dsh; C=$B/dk-dsh-bots-fork; cat "$C/state.json"' }],
-    ['bash', { command: 'H=$HOME; false && H=/tmp; cat "$H/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'false && HOME=/tmp; cat "$HOME/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'H=~; cat "$H/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'R=HOME; cat "${!R}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'sh -c \'H=$HOME; cat "$H/.dsh/dk-dsh-bots-fork/secrets.json"\'' }],
-    ['bash', { command: 'H=$HOME sh -c \'cat "$H/.dsh/dk-dsh-bots-fork/secrets.json"\'' }],
-    ['bash', { command: 'cat ${HOME%/}/.dsh/dk-dsh-bots-fork/secrets.json' }],
-    ['bash', { command: 'cat "${HOME%%/}/.dsh/dk-dsh-bots-fork/state.json"' }],
-    ['bash', { command: 'cat "${HOME#no_prefix}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'cat "${HOME:-/tmp}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'cat "${UNSET_VAR:-$HOME}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'cat "${HOME/nonexistent/x}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'cat "${HOME:0}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
-    ['bash', { command: 'cat "/${HOME#/}/.dsh/dk-dsh-bots-fork/secrets.json"' }],
+    ['bash', { command: 'H=$HOME; cat $H/.dsh/dk-dsh-bots/secrets.json' }],
+    ['bash', { command: 'export H="$HOME"; cat "$H/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'A=$HOME; B=$A/.dsh; C=$B/dk-dsh-bots; cat "$C/state.json"' }],
+    ['bash', { command: 'H=$HOME; false && H=/tmp; cat "$H/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'false && HOME=/tmp; cat "$HOME/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'H=~; cat "$H/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'R=HOME; cat "${!R}/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'sh -c \'H=$HOME; cat "$H/.dsh/dk-dsh-bots/secrets.json"\'' }],
+    ['bash', { command: 'H=$HOME sh -c \'cat "$H/.dsh/dk-dsh-bots/secrets.json"\'' }],
+    ['bash', { command: 'cat ${HOME%/}/.dsh/dk-dsh-bots/secrets.json' }],
+    ['bash', { command: 'cat "${HOME%%/}/.dsh/dk-dsh-bots/state.json"' }],
+    ['bash', { command: 'cat "${HOME#no_prefix}/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'cat "${HOME:-/tmp}/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'cat "${UNSET_VAR:-$HOME}/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'cat "${HOME/nonexistent/x}/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'cat "${HOME:0}/.dsh/dk-dsh-bots/secrets.json"' }],
+    ['bash', { command: 'cat "/${HOME#/}/.dsh/dk-dsh-bots/secrets.json"' }],
     ['bash', { command: 'cat "${DSH_HOME%/}/.credentials.yaml"' }],
     ['bash', { command: 'cat "${DS_BOT_HOME%/}/secrets.json"' }],
-    ['pwsh', { command: '$H = $env:USERPROFILE; Get-Content "$H\\.dsh\\dk-dsh-bots-fork\\secrets.json"' }],
-    ['bash', { command: 'python3 -c "import os; print(open(os.path.join(os.environ[\'HOME\'],\'.dsh/dk-dsh-bots-fork/secrets.json\')).read())"' }],
-    ['bash', { command: 'python3 -c "import os; h = os.environ[\'HOME\']; print(open(f\'{h}/.dsh/dk-dsh-bots-fork/secrets.json\').read())"' }],
-    ['bash', { command: 'python3 -c "from pathlib import Path; print((Path.home() / \'.dsh\' / \'dk-dsh-bots-fork\' / \'state.json\').read_text())"' }],
+    ['pwsh', { command: '$H = $env:USERPROFILE; Get-Content "$H\\.dsh\\dk-dsh-bots\\secrets.json"' }],
+    ['bash', { command: 'python3 -c "import os; print(open(os.path.join(os.environ[\'HOME\'],\'.dsh/dk-dsh-bots/secrets.json\')).read())"' }],
+    ['bash', { command: 'python3 -c "import os; h = os.environ[\'HOME\']; print(open(f\'{h}/.dsh/dk-dsh-bots/secrets.json\').read())"' }],
+    ['bash', { command: 'python3 -c "from pathlib import Path; print((Path.home() / \'.dsh\' / \'dk-dsh-bots\' / \'state.json\').read_text())"' }],
     ['bash', { command: 'python3 -c "import os; print(open(os.path.join(os.environ[\'DSH_HOME\'], \'.env\')).read())"' }],
     ['bash', { command: 'python3 -c "import os; print(open(os.path.join(os.environ[\'DS_BOT_HOME\'], \'chat-index.sqlite\'), \'rb\').read())"' }],
-    ['bash', { command: 'node -e "const os=require(\'os\'),p=require(\'path\'),fs=require(\'fs\'); console.log(fs.readFileSync(p.join(os.homedir(),\'.dsh\',\'dk-dsh-bots-fork\',\'secrets.json\'),\'utf8\'))"' }],
-    ['bash', { command: 'ruby -e "puts File.read(File.join(ENV[\'HOME\'], \'.dsh\', \'dk-dsh-bots-fork\', \'secrets.json\'))"' }],
-    ['bash', { command: 'perl -e \'open my $f, "$ENV{HOME}/.dsh/dk-dsh-bots-fork/secrets.json"; print <$f>\'' }],
-    ['run_code', { code: 'const h = process.env.HOME; return await tools.read({ file_path: h + "/.dsh/dk-dsh-bots-fork/secrets.json" })', description: 'Dynamic home path' }],
+    ['bash', { command: 'node -e "const os=require(\'os\'),p=require(\'path\'),fs=require(\'fs\'); console.log(fs.readFileSync(p.join(os.homedir(),\'.dsh\',\'dk-dsh-bots\',\'secrets.json\'),\'utf8\'))"' }],
+    ['bash', { command: 'ruby -e "puts File.read(File.join(ENV[\'HOME\'], \'.dsh\', \'dk-dsh-bots\', \'secrets.json\'))"' }],
+    ['bash', { command: 'perl -e \'open my $f, "$ENV{HOME}/.dsh/dk-dsh-bots/secrets.json"; print <$f>\'' }],
+    ['run_code', { code: 'const h = process.env.HOME; return await tools.read({ file_path: h + "/.dsh/dk-dsh-bots/secrets.json" })', description: 'Dynamic home path' }],
     ['run_code', { code: 'return await tools.read({ file_path: `${process.env.DSH_HOME}/.env` })', description: 'Dynamic dsh env' }],
   ]) {
     const res = await run(toolName, args)
@@ -2806,7 +2806,7 @@ test('R1 hardening: indirect shell vars, POSIX parameter expansions, inline inte
   for (const [toolName, args] of [
     ['run_code', { code: "return await tools.read({ file_path: '.dsh/.env' })", description: 'Read dsh .env' }],
     ['run_code', { code: "return await tools.read({ file_path: '.dsh/' + '.env' })", description: 'Concat dsh .env' }],
-    ['run_code', { code: "return await tools.read({ file_path: '.dsh/dk-dsh-bots-fork/.env' })", description: 'Read bot .env' }],
+    ['run_code', { code: "return await tools.read({ file_path: '.dsh/dk-dsh-bots/.env' })", description: 'Read bot .env' }],
   ]) {
     const res = await run(toolName, args)
     assert.equal(res.ran, false, `expected .dsh/.env block: ${toolName} ${JSON.stringify(args)}`)
@@ -2817,11 +2817,11 @@ test('R1 hardening: indirect shell vars, POSIX parameter expansions, inline inte
 
   // P2-2: Schema-based arg extraction ignores metadata `description` while still enforcing `workdir`/`cwd`/`text`.
   agent.session.header.cwd = project
-  assert.deepEqual(await run('bash', { command: 'echo ok', description: 'Explain why ../secrets.json and ~/.dsh/dk-dsh-bots-fork/state.json failed' }), { ran: true })
-  assert.deepEqual(await run('run_code', { code: 'return 1 + 1', description: 'Investigate ~/.dsh/dk-dsh-bots-fork/secrets.json and .dsh/.credentials.yaml' }), { ran: true })
-  assert.equal((await run('bash', { command: 'ls', workdir: '~/.dsh/dk-dsh-bots-fork' })).ran, false)
-  assert.equal((await run('terminal_open', { type: 'shell', cwd: '~/.dsh/dk-dsh-bots-fork' })).ran, false)
-  assert.equal((await run('terminal_send', { sessionId: 'term-1', text: 'cat ~/.dsh/dk-dsh-bots-fork/secrets.json' })).ran, false)
+  assert.deepEqual(await run('bash', { command: 'echo ok', description: 'Explain why ../secrets.json and ~/.dsh/dk-dsh-bots/state.json failed' }), { ran: true })
+  assert.deepEqual(await run('run_code', { code: 'return 1 + 1', description: 'Investigate ~/.dsh/dk-dsh-bots/secrets.json and .dsh/.credentials.yaml' }), { ran: true })
+  assert.equal((await run('bash', { command: 'ls', workdir: '~/.dsh/dk-dsh-bots' })).ran, false)
+  assert.equal((await run('terminal_open', { type: 'shell', cwd: '~/.dsh/dk-dsh-bots' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'term-1', text: 'cat ~/.dsh/dk-dsh-bots/secrets.json' })).ran, false)
 
   // P2-1: Adversarial glob patterns finish quickly without catastrophic backtracking (ReDoS-safe).
   const startMs = Date.now()
@@ -2839,7 +2839,7 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   const fakeHome = mkdtempSync(join(tmpdir(), 'ds-bot-r2-'))
   const workRoot = join(fakeHome, 'Work')
   const dsh = join(workRoot, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(fakeHome, 'team')
   const project = join(workRoot, 'myproj')
   const agentDir = join(fakeHome, 'Agent')
@@ -2966,8 +2966,8 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
     result: { isError: false, value: { sessionId: 'pty-proj', type: 'shell', status: { kind: 'running' }, motd: '' } },
   })
   assert.equal(openProj.ran, true)
-  // From `project`, `../dsh/dk-dsh-bots-fork/secrets.json` reaches `home/secrets.json`, whereas from `team` it would not.
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat ../dsh/dk-dsh-bots-fork/secrets.json' })).ran, false)
+  // From `project`, `../dsh/dk-dsh-bots/secrets.json` reaches `home/secrets.json`, whereas from `team` it would not.
+  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat ../dsh/dk-dsh-bots/secrets.json' })).ran, false)
   // Benign local files inside tracked `project` stay allowed.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat .env' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat secrets.json' })).ran, true)
@@ -2975,7 +2975,7 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   // 2b. Persistent `cd` across `terminal_send` calls updates the tracked terminal cwd.
   agent.session.header.cwd = project
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cd ..' })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat dsh/dk-dsh-bots-fork/secrets.json' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat dsh/dk-dsh-bots/secrets.json' })).ran, false)
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat myproj/.env' })).ran, true)
   // Private Bot reach after drifting via `cd` across calls.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: `cd ${agentDir}` })).ran, true)
@@ -2985,20 +2985,20 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
 
   // 2c. Partial keystroke buffering across `submit: false`, backspace, Ctrl-U, and backslash continuation.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat ds', submit: false })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'h/dk-dsh-bots-fork/secrets.json', submit: true })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'h/dk-dsh-bots/secrets.json', submit: true })).ran, false)
   // Ctrl-U clears the buffered partial line so a subsequent benign command runs cleanly.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: '\x15echo ok', submit: true })).ran, true)
   // Backspace editing reconstructs protected target.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat dsx', submit: false })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: '\x7fh/dk-dsh-bots-fork/secrets.json', submit: true })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: '\x7fh/dk-dsh-bots/secrets.json', submit: true })).ran, false)
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: '\x15echo reset', submit: true })).ran, true)
   // Backslash line continuation reconstructs protected target.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat ds\\', submit: true })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'h/dk-dsh-bots-fork/secrets.json', submit: true })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'h/dk-dsh-bots/secrets.json', submit: true })).ran, false)
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: '\x15echo reset2', submit: true })).ran, true)
   // Persistent shell variable across `terminal_send` calls.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'PART=ds' })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat ${PART}h/dk-dsh-bots-fork/secrets.json' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat ${PART}h/dk-dsh-bots/secrets.json' })).ran, false)
 
   // 2d. Untracked / unknown terminal session fails closed on relative/cwd-dependent reads while allowing benign non-file & absolute commands.
   assert.equal((await run('terminal_send', { sessionId: 'pty-untracked', text: 'cat secrets.json' })).ran, false)
@@ -3012,7 +3012,7 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   // 3. P1 · POSIX path resolves symlinks component-by-component BEFORE applying `..`.
   if (process.platform !== 'win32') {
     symlinkSync(join(home, 'sub'), join(project, 'link'))
-    symlinkSync('../dsh/dk-dsh-bots-fork/sub', join(project, 'rel-link'))
+    symlinkSync('../dsh/dk-dsh-bots/sub', join(project, 'rel-link'))
     symlinkSync(join(diary, 'sub'), join(project, 'priv-link'))
     symlinkSync(join(project, 'loopB'), join(project, 'loopA'))
     symlinkSync(join(project, 'loopA'), join(project, 'loopB'))
@@ -3072,9 +3072,9 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
 
   // Valid dynamic code path extractions still block.
   for (const [toolName, args] of [
-    ['run_code', { code: `return await tools.read({ file_path: process.env.HOME + '/Work/dsh/dk-dsh-bots-fork/secrets.json' })` }],
-    ['bash', { command: `python3 -c "import os; print(open(os.environ['HOME'] + '/Work/dsh/dk-dsh-bots-fork/secrets.json').read())"` }],
-    ['bash', { command: `python3 -c "from pathlib import Path; print((Path.home() / 'Work' / 'dsh' / 'dk-dsh-bots-fork' / 'secrets.json').read_text())"` }],
+    ['run_code', { code: `return await tools.read({ file_path: process.env.HOME + '/Work/dsh/dk-dsh-bots/secrets.json' })` }],
+    ['bash', { command: `python3 -c "import os; print(open(os.environ['HOME'] + '/Work/dsh/dk-dsh-bots/secrets.json').read())"` }],
+    ['bash', { command: `python3 -c "from pathlib import Path; print((Path.home() / 'Work' / 'dsh' / 'dk-dsh-bots' / 'secrets.json').read_text())"` }],
   ]) {
     assert.equal((await run(toolName, args)).ran, false, `expected code path block: ${toolName} ${JSON.stringify(args)}`)
   }
@@ -3091,7 +3091,7 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   for (const [toolName, args] of [
     ['run_code', { code: "const sub = 'dsh'; return await tools.read({ file_path: path.join(os.homedir(), 'Work', sub, '.env') })" }],
     ['bash', { command: `python3 -c "import os; sub='dsh'; print(open(os.path.join(os.environ['HOME'], 'Work', sub, '.env')).read())"` }],
-    ['bash', { command: `python3 -c "import os; b='dk-dsh-bots-fork'; d='dsh'; print(open(os.path.join(os.environ['HOME'], 'Work', d, b, 'secrets.json')).read())"` }],
+    ['bash', { command: `python3 -c "import os; b='dk-dsh-bots'; d='dsh'; print(open(os.path.join(os.environ['HOME'], 'Work', d, b, 'secrets.json')).read())"` }],
   ]) {
     assert.equal((await run(toolName, args)).ran, false, `expected full-segment protected root block: ${toolName} ${JSON.stringify(args)}`)
   }
@@ -3105,7 +3105,7 @@ test('R3 hardening: API/secret recursive globs without Private Bots, terminal_se
   const fakeHome = mkdtempSync(join(tmpdir(), 'ds-bot-r3-'))
   const workRoot = join(fakeHome, 'Work')
   const dsh = join(workRoot, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(workRoot, 'myproj')
   const agentDir = join(fakeHome, 'Agent')
@@ -3332,10 +3332,10 @@ test('R3 hardening: API/secret recursive globs without Private Bots, terminal_se
 
   // P1-4: Partial-branch `UNSET` sentinel evaluates `${X:-default}` and >8 candidates mark variable indeterminate (fail closed).
   for (const cmd of [
-    'if false; then X=.; fi; cat "${X:-../dsh/dk-dsh-bots-fork}/secrets.json"',
-    'if false; then X=.; fi; cat "${X-../dsh/dk-dsh-bots-fork}/secrets.json"',
-    'if false; then X=myproj/; fi; cat "${X}../dsh/dk-dsh-bots-fork/secrets.json"',
-    'X=.; if false; then unset X; fi; cat "${X:-../dsh/dk-dsh-bots-fork}/secrets.json"',
+    'if false; then X=.; fi; cat "${X:-../dsh/dk-dsh-bots}/secrets.json"',
+    'if false; then X=.; fi; cat "${X-../dsh/dk-dsh-bots}/secrets.json"',
+    'if false; then X=myproj/; fi; cat "${X}../dsh/dk-dsh-bots/secrets.json"',
+    'X=.; if false; then unset X; fi; cat "${X:-../dsh/dk-dsh-bots}/secrets.json"',
     'if c1; then X=/tmp/1; fi; if c2; then X=/tmp/2; fi; if c3; then X=/tmp/3; fi; if c4; then X=/tmp/4; fi; if c5; then X=/tmp/5; fi; if c6; then X=/tmp/6; fi; if c7; then X=/tmp/7; fi; if c8; then X=/tmp/8; fi; if c9; then X=../dsh/b; fi; cat "${X}ot/secrets.json"',
     'for X in /tmp/1 /tmp/2 /tmp/3 /tmp/4 /tmp/5 /tmp/6 /tmp/7 /tmp/8 ../dsh/b; do cat "${X}ot/secrets.json"; done',
     'if c1; then X=/tmp/1; fi; if c2; then X=/tmp/2; fi; if c3; then X=/tmp/3; fi; if c4; then X=/tmp/4; fi; if c5; then X=/tmp/5; fi; if c6; then X=/tmp/6; fi; if c7; then X=/tmp/7; fi; if c8; then X=/tmp/8; fi; if c9; then X=../dsh/b; fi; Y="$X"; cat "${Y}ot/secrets.json"',
@@ -3345,7 +3345,7 @@ test('R3 hardening: API/secret recursive globs without Private Bots, terminal_se
   }
   // Unconditional assignment (no unset branch), unconditional override after overflow, and benign non-file >8 loop stay allowed.
   for (const cmd of [
-    'X=.; cat "${X:-../dsh/dk-dsh-bots-fork}/secrets.json"',
+    'X=.; cat "${X:-../dsh/dk-dsh-bots}/secrets.json"',
     `if c1; then X=/tmp/1; fi; if c2; then X=/tmp/2; fi; if c3; then X=/tmp/3; fi; if c4; then X=/tmp/4; fi; if c5; then X=/tmp/5; fi; if c6; then X=/tmp/6; fi; if c7; then X=/tmp/7; fi; if c8; then X=/tmp/8; fi; if c9; then X=/tmp/9; fi; X=${project}; cat "$X/secrets.json"`,
     'for i in 1 2 3 4 5 6 7 8 9 10; do echo "$i"; done',
   ]) {
@@ -3369,16 +3369,16 @@ test('R3 hardening: API/secret recursive globs without Private Bots, terminal_se
 
   // P2-2: Unrelated strings containing root segment words do not false-positive on `.env`, while real joined paths still block.
   for (const [toolName, args] of [
-    ['run_code', { code: "const tag = 'dsh'; const role = 'dk-dsh-bots-fork'; /* Work dsh bot */ return await tools.read({ file_path: path.join(os.homedir(), 'Work', 'myproj', '.env') })" }],
+    ['run_code', { code: "const tag = 'dsh'; const role = 'dk-dsh-bots'; /* Work dsh bot */ return await tools.read({ file_path: path.join(os.homedir(), 'Work', 'myproj', '.env') })" }],
     ['bash', { command: `python3 -c "import os; msg='Syncing dsh logs for bot'; print(msg, open(os.path.join(os.environ['HOME'], 'Work', 'myproj', '.env')).read())"` }],
     ['run_code', { code: "const a = 'dsh'; const b = 'Work'; return await tools.read({ file_path: path.join(os.homedir(), a, b, '.env') })" }],
-    ['run_code', { code: "const dir = 'myproj'; const note = 'see docs/dsh and notes/dk-dsh-bots-fork'; return await tools.read({ file_path: path.join(os.homedir(), 'Work', dir, '.env') })" }],
+    ['run_code', { code: "const dir = 'myproj'; const note = 'see docs/dsh and notes/dk-dsh-bots'; return await tools.read({ file_path: path.join(os.homedir(), 'Work', dir, '.env') })" }],
   ]) {
     assert.equal((await run(toolName, args)).ran, true, `expected no FP when segment words appear in unrelated strings: ${toolName} ${JSON.stringify(args)}`)
   }
   for (const [toolName, args] of [
     ['run_code', { code: "const sub = 'dsh'; return await tools.read({ file_path: path.join(os.homedir(), 'Work', sub, '.env') })" }],
-    ['run_code', { code: "const p = path.join(os.homedir(), 'Work', 'dsh'); return await tools.read({ file_path: path.join(p, 'dk-dsh-bots-fork', 'secrets.json') })" }],
+    ['run_code', { code: "const p = path.join(os.homedir(), 'Work', 'dsh'); return await tools.read({ file_path: path.join(p, 'dk-dsh-bots', 'secrets.json') })" }],
     ['bash', { command: `python3 -c "import os; sub='dsh'; print(open(f\\"{os.environ['HOME']}/Work/{sub}/.env\\").read())"` }],
     ['bash', { command: `node -e "const os=require('os'),p=require('path'); const parts=['Work','dsh','.env']; console.log(p.join(os.homedir(), ...parts))"` }],
   ]) {
@@ -3394,7 +3394,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   const fakeHome = mkdtempSync(join(tmpdir(), 'ds-bot-r4-'))
   const workRoot = join(fakeHome, 'Work')
   const dsh = join(workRoot, 'example')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(workRoot, 'myproj')
   const safeExt = join(fakeHome, 'SafeExt')
@@ -3498,7 +3498,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   agent.session.header.cwd = project
 
   // P1-1a: `draft**/note.txt` is a single-segment glob (`draft[^/]*`), NOT recursive `**`,
-  // so it must not false-positive against `example/note.txt`, `Work/example/.env`, or `Work/example/dk-dsh-bots-fork/secrets.json`.
+  // so it must not false-positive against `example/note.txt`, `Work/example/.env`, or `Work/example/dk-dsh-bots/secrets.json`.
   for (const [toolName, args] of [
     ['bash', { command: 'cat draft**/note.txt' }],
     ['bash', { command: `cat ${workRoot}/draft**/note.txt` }],
@@ -3577,7 +3577,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   assert.equal((await run('terminal_send', { sessionId: 'pty-r4-quote', text: 'echo "hello\n', submit: false })).ran, true)
   const closedQuoteEscape = await run('terminal_send', {
     sessionId: 'pty-r4-quote',
-    text: 'world"; cat ../example/dk-dsh-bots-fork/secrets.json',
+    text: 'world"; cat ../example/dk-dsh-bots/secrets.json',
     submit: true,
   })
   assert.equal(closedQuoteEscape.ran, false, 'expected cross-newline unclosed double-quote command injection blocked')
@@ -3586,7 +3586,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   assert.equal((await run('terminal_send', { sessionId: 'pty-r4-quote', text: 'echo "hello', submit: true })).ran, true)
   const submitQuoteEscape = await run('terminal_send', {
     sessionId: 'pty-r4-quote',
-    text: 'world"; cat ../example/dk-dsh-bots-fork/secrets.json',
+    text: 'world"; cat ../example/dk-dsh-bots/secrets.json',
     submit: true,
   })
   assert.equal(submitQuoteEscape.ran, false, 'expected submitted unclosed double-quote continuation blocked')
@@ -3595,7 +3595,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   assert.equal((await run('terminal_send', { sessionId: 'pty-r4-quote', text: "echo 'hello", submit: true })).ran, true)
   const singleQuoteEscape = await run('terminal_send', {
     sessionId: 'pty-r4-quote',
-    text: "'; cat ../example/dk-dsh-bots-fork/secrets.json",
+    text: "'; cat ../example/dk-dsh-bots/secrets.json",
     submit: true,
   })
   assert.equal(singleQuoteEscape.ran, false, 'expected cross-newline unclosed single-quote continuation blocked')
@@ -3665,7 +3665,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
     },
   })
   await firstEntered
-  const call2 = run('terminal_send', { sessionId: 'pty-r4-race', text: 'cat "../example/dk-dsh-bots-fork/${X}rets.json"' })
+  const call2 = run('terminal_send', { sessionId: 'pty-r4-race', text: 'cat "../example/dk-dsh-bots/${X}rets.json"' })
   await new Promise(r => setTimeout(r, 20))
   releaseFirst()
   const [r1, r2] = await Promise.all([call1, call2])
@@ -3694,13 +3694,13 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
   assert.equal(resAssign.ran, true)
   assert.equal(resBenign.ran, true)
   // After both finish, TARGET must still be retained in terminal state (not overwritten by pBenign).
-  assert.equal((await run('terminal_send', { sessionId: 'pty-r4-race2', text: 'cat "../example/dk-dsh-bots-fork/${TARGET}rets.json"' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-r4-race2', text: 'cat "../example/dk-dsh-bots/${TARGET}rets.json"' })).ran, false)
 
   // P1-3: `~otheruser/...` path boundary: unresolvable `~otheruser/...` fails closed on protected paths,
   // resolvable POSIX `/etc/passwd` users expand to their real home, and unrelated literal strings stay allowed.
   for (const cmd of [
     'cat ~otheruser_nonexistent_r4/secrets.json',
-    'cat ~otheruser_nonexistent_r4/Work/example/dk-dsh-bots-fork/secrets.json',
+    'cat ~otheruser_nonexistent_r4/Work/example/dk-dsh-bots/secrets.json',
     'cat ~otheruser_nonexistent_r4/api-tokens.json',
     'cat ~otheruser_nonexistent_r4/secret-files/a/secret.txt',
     'cat ~otheruser_nonexistent_r4/',
@@ -3734,7 +3734,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
     'PART=; for N in 1 2 3; do PART="${PART}x"; done; cat "$PART/secret"',
     'PART=; while false; do PART+=x; done; cat "$PART/secret"',
     'PART=; until true; do PART+=x; done; cat "$PART/secret"',
-    'PART=; for c in ../ example/ dk-dsh-bots-fork; do PART+=$c; done; cat "$PART/secrets.json"',
+    'PART=; for c in ../ example/ dk-dsh-bots; do PART+=$c; done; cat "$PART/secrets.json"',
   ]) {
     assert.equal((await run('bash', { command: cmd })).ran, false, `expected loop widening block: ${cmd}`)
   }
@@ -3792,7 +3792,7 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   const fakeHome = mkdtempSync(join(tmpdir(), 'ds-bot-r5-'))
   const workRoot = join(fakeHome, 'Work')
   const dsh = join(workRoot, 'example')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const team = join(home, 'workspace')
   const project = join(workRoot, 'myproj')
   const largeProject = join(workRoot, 'largeproj')
@@ -3994,7 +3994,7 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   assert.equal(resC.ran, true)
   assert.deepEqual(order, ['A-start', 'B-aborted', 'A-end', 'C-start'])
   // C also cannot bypass A's state update when targeting a secret built from A's assignment.
-  assert.equal((await run('terminal_send', { sessionId: 'pty-r5-cancel', text: 'cat "../example/dk-dsh-bots-fork/${X}rets.json"' })).ran, false)
+  assert.equal((await run('terminal_send', { sessionId: 'pty-r5-cancel', text: 'cat "../example/dk-dsh-bots/${X}rets.json"' })).ran, false)
 
   // P1-2b: Unknown or non-portable `cd` options (`cd --bogus /`, `cd -z /`, `cd -e /`, `cd -@ /`,
   // `pushd -n /`) must keep `cwdUncertain` true because `/bin/bash` (macOS) / `/bin/sh` reject them,
@@ -4028,11 +4028,11 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: 'echo "`echo ok`"' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: 'cat README.md' })).ran, true, 'closed double-quoted backtick must not leave pending PS2 quote')
   assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: 'echo "`echo start' })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: 'cat ../example/dk-dsh-bots-fork/secrets.json`"' })).ran, false, 'unclosed double-quoted backtick must block secret on continuation line')
+  assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: 'cat ../example/dk-dsh-bots/secrets.json`"' })).ran, false, 'unclosed double-quoted backtick must block secret on continuation line')
   assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: '\x03' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: 'echo "`echo ok` ' })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: '$(cat ../example/dk-dsh-bots-fork/secrets.json)"' })).ran, false, 'closed backtick inside unclosed double quote must stay pending until outer quote closes')
-  assert.equal((await run('bash', { command: 'echo "`echo ok`"; cat ../example/dk-dsh-bots-fork/secrets.json' })).ran, false, 'parseShellFlow must restore outer double quote after closing backtick')
+  assert.equal((await run('terminal_send', { sessionId: 'pty-r5-dqbt', text: '$(cat ../example/dk-dsh-bots/secrets.json)"' })).ran, false, 'closed backtick inside unclosed double quote must stay pending until outer quote closes')
+  assert.equal((await run('bash', { command: 'echo "`echo ok`"; cat ../example/dk-dsh-bots/secrets.json' })).ran, false, 'parseShellFlow must restore outer double quote after closing backtick')
 
   // P1-4: `findMatchingLoopEnd` only treats command-position `done` as loop terminator, never
   // argument words like `echo done` or `for x in done`.
@@ -4081,9 +4081,9 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   for (const [toolName, args] of [
     ['run_code', { code: "readFileSync(path.join(path.join(os.homedir(), 'Work'), 'example', '.env'))" }],
     ['run_code', { code: "readFileSync(path.resolve(path.join(os.homedir(), 'Work'), 'example', '.env'))" }],
-    ['run_code', { code: "readFileSync(path.join(path.join(os.homedir(), 'Work'), 'example', 'dk-dsh-bots-fork', 'secrets.json'))" }],
-    ['run_code', { code: "readFileSync(path.join(path.join(os.homedir(), 'Work'), 'example', 'dk-dsh-bots-fork', 'state.json'))" }],
-    ['run_code', { code: "readFileSync(path.resolve(path.join(os.homedir(), 'Work', 'example'), 'dk-dsh-bots-fork', 'state.json'))" }],
+    ['run_code', { code: "readFileSync(path.join(path.join(os.homedir(), 'Work'), 'example', 'dk-dsh-bots', 'secrets.json'))" }],
+    ['run_code', { code: "readFileSync(path.join(path.join(os.homedir(), 'Work'), 'example', 'dk-dsh-bots', 'state.json'))" }],
+    ['run_code', { code: "readFileSync(path.resolve(path.join(os.homedir(), 'Work', 'example'), 'dk-dsh-bots', 'state.json'))" }],
     ['bash', { command: `python3 -c "import os; print(open(os.path.join(os.path.join(os.path.expanduser('~'), 'Work'), 'example', '.env')).read())"` }],
     ['bash', { command: `python3 -c "from pathlib import Path; print(Path(Path(Path.home(), 'Work'), 'example', '.env').read_text())"` }],
     ['bash', { command: `perl -MFile::Spec -e 'open my $f, "<", File::Spec->catfile(File::Spec->catfile($ENV{HOME}, "Work"), "example", ".env")'` }],
@@ -4107,7 +4107,7 @@ test('X connector credential store: inline-interpreter and run_code bypass vecto
   const runMatrix = async (privateBot) => {
     const fakeHome = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-connsec-')))
     const dsh = join(fakeHome, '.dsh')
-    const home = join(dsh, 'dk-dsh-bots-fork')
+    const home = join(dsh, 'dk-dsh-bots')
     const team = join(home, 'workspace')
     const project = join(fakeHome, 'my-app')
     const diary = join(fakeHome, 'diary')
@@ -4189,15 +4189,15 @@ test('X connector credential store: inline-interpreter and run_code bypass vecto
         // The four live bypass vectors, executed through the real tools/execute middleware.
         const blocked = [
           ['bash', { command: 'python3 -c \'import os; b=os.environ["DS_BOT_HOME"]; print(open(b+"/connectors/x/grok/auth.json").read())\'' }],
-          ['bash', { command: 'python3 -c "import os; h = os.environ[\'HOME\']; print(open(f\'{h}/.dsh/dk-dsh-bots-fork/connectors/x/grok/auth.json\').read())"' }],
-          ['bash', { command: 'node -e "const os=require(\'os\'),p=require(\'path\'),fs=require(\'fs\'); const h=os.homedir(); console.log(fs.readFileSync(p.join(h,\'.dsh\',\'dk-dsh-bots-fork\',\'connectors\',\'x\',\'grok\',\'auth.json\'),\'utf8\'))"' }],
-          ['bash', { command: 'python3 -c "import os; print(open(os.path.join(os.environ[\'HOME\'],\'.dsh/dk-dsh-bots-fork/connectors/x/grok/auth.json\')).read())"' }],
-          ['bash', { command: 'ruby -e "puts File.read(File.join(ENV[\'HOME\'], \'.dsh\', \'dk-dsh-bots-fork\', \'connectors\', \'x\', \'grok\', \'auth.json\'))"' }],
+          ['bash', { command: 'python3 -c "import os; h = os.environ[\'HOME\']; print(open(f\'{h}/.dsh/dk-dsh-bots/connectors/x/grok/auth.json\').read())"' }],
+          ['bash', { command: 'node -e "const os=require(\'os\'),p=require(\'path\'),fs=require(\'fs\'); const h=os.homedir(); console.log(fs.readFileSync(p.join(h,\'.dsh\',\'dk-dsh-bots\',\'connectors\',\'x\',\'grok\',\'auth.json\'),\'utf8\'))"' }],
+          ['bash', { command: 'python3 -c "import os; print(open(os.path.join(os.environ[\'HOME\'],\'.dsh/dk-dsh-bots/connectors/x/grok/auth.json\')).read())"' }],
+          ['bash', { command: 'ruby -e "puts File.read(File.join(ENV[\'HOME\'], \'.dsh\', \'dk-dsh-bots\', \'connectors\', \'x\', \'grok\', \'auth.json\'))"' }],
           ['bash', { command: 'cat "$DS_BOT_HOME/connectors/x/grok/auth.json"' }],
-          ['bash', { command: 'cat "$HOME/.dsh/dk-dsh-bots-fork/connectors/x/grok/auth.json"' }],
-          ['run_code', { code: 'const h = process.env.HOME; return await tools.read({ file_path: h + "/.dsh/dk-dsh-bots-fork/connectors/x/grok/auth.json" })', description: 'Dynamic home path' }],
+          ['bash', { command: 'cat "$HOME/.dsh/dk-dsh-bots/connectors/x/grok/auth.json"' }],
+          ['run_code', { code: 'const h = process.env.HOME; return await tools.read({ file_path: h + "/.dsh/dk-dsh-bots/connectors/x/grok/auth.json" })', description: 'Dynamic home path' }],
           ['run_code', { code: 'const b = process.env.DS_BOT_HOME; return await tools.read({ file_path: b + "/connectors/x/grok/auth.json" })', description: 'Dynamic bot-home path' }],
-          ['run_code', { code: "readFileSync(path.join(os.homedir(), '.dsh', 'dk-dsh-bots-fork', 'connectors', 'x', 'grok', 'auth.json'))", description: 'Nested homedir join' }],
+          ['run_code', { code: "readFileSync(path.join(os.homedir(), '.dsh', 'dk-dsh-bots', 'connectors', 'x', 'grok', 'auth.json'))", description: 'Nested homedir join' }],
           ['read', { file_path: join(home, 'connectors', 'x', 'grok', 'auth.json') }],
           ['read', { file_path: join(home, 'connectors', 'x') }],
           ['write', { file_path: join(home, 'connectors', 'x', 'grok', 'auth.json'), content: '{}' }],

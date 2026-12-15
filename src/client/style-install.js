@@ -3,7 +3,7 @@
 // into the desktop cold-start JavaScript bundle).
 import { scaleCss } from './css-scale.js'
 
-const PLUGIN_ID = 'dk-dsh-bots-fork'
+const PLUGIN_ID = 'dk-dsh-bots'
 
 // The user's own stylesheet (appearance.js) stays after every DS Bot sheet, so a rule of
 // theirs wins over one of ours with the same specificity, as "loaded last" promises.

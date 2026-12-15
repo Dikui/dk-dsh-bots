@@ -14,39 +14,39 @@ const memoryStorage = (entries = {}) => {
 
 test('values saved under the dsh-bot keys move to the ds-bot keys', () => {
   const storage = memoryStorage({
-    'dk-dsh-bots-fork:dsh-bot:unread': '{"a":true}',
-    'dk-dsh-bots-fork:dsh-bot:reactions': '{"t1":"👍"}',
-    'dk-dsh-bots-fork:dsh-bot:seen': '{"a":1}',
-    'dk-dsh-bots-fork:dsh-bot:prefs': '{"theme":"paper"}',
-    'dk-dsh-bots-fork:dsh-bot:browser-width': '600',
-    'dk-dsh-bots-fork:dsh-bot.browser.v1': '{"a":{"url":"https://example.com/"}}',
+    'dk-dsh-bots:dsh-bot:unread': '{"a":true}',
+    'dk-dsh-bots:dsh-bot:reactions': '{"t1":"👍"}',
+    'dk-dsh-bots:dsh-bot:seen': '{"a":1}',
+    'dk-dsh-bots:dsh-bot:prefs': '{"theme":"paper"}',
+    'dk-dsh-bots:dsh-bot:browser-width': '600',
+    'dk-dsh-bots:dsh-bot.browser.v1': '{"a":{"url":"https://example.com/"}}',
     'other:key': 'kept',
   })
   migrateStorage(storage)
   assert.deepEqual(Object.fromEntries(storage.map), {
-    'dk-dsh-bots-fork:ds-bot:unread': '{"a":true}',
-    'dk-dsh-bots-fork:ds-bot:reactions': '{"t1":"👍"}',
-    'dk-dsh-bots-fork:ds-bot:seen': '{"a":1}',
-    'dk-dsh-bots-fork:ds-bot:prefs': '{"theme":"paper"}',
-    'dk-dsh-bots-fork:ds-bot:browser-width': '600',
-    'dk-dsh-bots-fork:ds-bot.browser.v2': '{"a":{"tabs":[{"id":"v1-a","url":"https://example.com/","title":""}],"active":"v1-a"}}',
+    'dk-dsh-bots:ds-bot:unread': '{"a":true}',
+    'dk-dsh-bots:ds-bot:reactions': '{"t1":"👍"}',
+    'dk-dsh-bots:ds-bot:seen': '{"a":1}',
+    'dk-dsh-bots:ds-bot:prefs': '{"theme":"paper"}',
+    'dk-dsh-bots:ds-bot:browser-width': '600',
+    'dk-dsh-bots:ds-bot.browser.v2': '{"a":{"tabs":[{"id":"v1-a","url":"https://example.com/","title":""}],"active":"v1-a"}}',
     'other:key': 'kept',
   })
 })
 
 test('the dsh-bot-team keys move too, and the newer name wins', () => {
-  const storage = memoryStorage({ 'dk-dsh-bots-fork:dsh-bot-team:unread': 'oldest', 'dk-dsh-bots-fork:dsh-bot-team:prefs': 'team', 'dk-dsh-bots-fork:dsh-bot:prefs': 'newer' })
+  const storage = memoryStorage({ 'dk-dsh-bots:dsh-bot-team:unread': 'oldest', 'dk-dsh-bots:dsh-bot-team:prefs': 'team', 'dk-dsh-bots:dsh-bot:prefs': 'newer' })
   migrateStorage(storage)
   assert.equal(storage.getItem(STORAGE.unread), 'oldest')
   assert.equal(storage.getItem(STORAGE.prefs), 'newer')
-  assert.equal(storage.getItem('dk-dsh-bots-fork:dsh-bot-team:prefs'), null)
+  assert.equal(storage.getItem('dk-dsh-bots:dsh-bot-team:prefs'), null)
 })
 
 test('a value already under the current key is never overwritten', () => {
-  const storage = memoryStorage({ 'dk-dsh-bots-fork:ds-bot:seen': 'current', 'dk-dsh-bots-fork:dsh-bot:seen': 'old' })
+  const storage = memoryStorage({ 'dk-dsh-bots:ds-bot:seen': 'current', 'dk-dsh-bots:dsh-bot:seen': 'old' })
   migrateStorage(storage)
   assert.equal(storage.getItem(STORAGE.seen), 'current')
-  assert.equal(storage.getItem('dk-dsh-bots-fork:dsh-bot:seen'), null)
+  assert.equal(storage.getItem('dk-dsh-bots:dsh-bot:seen'), null)
   migrateStorage(storage)
   assert.equal(storage.getItem(STORAGE.seen), 'current')
 })
@@ -56,7 +56,7 @@ test('every ds-bot: key has legacy keys, dot keys have none, and unusable storag
   assert.equal(new Set(allValues).size, allValues.length)
   for (const key of allValues) assert.ok(typeof key === 'string' && key.length > 0, String(key))
   for (const key of Object.values(STORAGE)) {
-    if (key === STORAGE.browsers || key.startsWith('dk-dsh-bots-fork:ds-bot:')) {
+    if (key === STORAGE.browsers || key.startsWith('dk-dsh-bots:ds-bot:')) {
       assert.ok(legacyKeys(key).length > 0, key)
     } else {
       assert.deepEqual(legacyKeys(key), [], key)
@@ -67,14 +67,14 @@ test('every ds-bot: key has legacy keys, dot keys have none, and unusable storag
 })
 
 test('a saved legacy grok theme becomes the mono theme', () => {
-  const storage = memoryStorage({ 'dk-dsh-bots-fork:dsh-bot:prefs': '{"theme":"grok","accent":"#123456"}' })
+  const storage = memoryStorage({ 'dk-dsh-bots:dsh-bot:prefs': '{"theme":"grok","accent":"#123456"}' })
   migrateStorage(storage)
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE.prefs)), { theme: 'mono', accent: '#123456' })
-  migrateStorage(memoryStorage({ 'dk-dsh-bots-fork:ds-bot:prefs': 'not json' }))
+  migrateStorage(memoryStorage({ 'dk-dsh-bots:ds-bot:prefs': 'not json' }))
 })
 
 test('a saved legacy celadon theme becomes the fei theme', () => {
-  const storage = memoryStorage({ 'dk-dsh-bots-fork:ds-bot:prefs': '{"theme":"celadon"}' })
+  const storage = memoryStorage({ 'dk-dsh-bots:ds-bot:prefs': '{"theme":"celadon"}' })
   migrateStorage(storage)
   assert.deepEqual(JSON.parse(storage.getItem(STORAGE.prefs)), { theme: 'fei' })
 })

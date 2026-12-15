@@ -83,7 +83,7 @@ function fakeLlm(registry) {
 async function start(t, { saved = team(), presets } = {}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-run-mode-')))
   const dsh = join(root, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   const workspace = join(home, 'workspace')
   mkdirSync(workspace, { recursive: true })
   const starts = join(root, 'starts.log')

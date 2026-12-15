@@ -3754,7 +3754,7 @@ test('PR #3128 R63 P1-1, P2-1 & P2-2: 3-window f0/f1/f2 request-scoped delete no
       expectedRev: revAfterA,
     }, rawSeedLs), true)
     modPrune.pruneDrafts(['bee'], rawSeedLs)
-    const leftover = Array.from(store.keys()).filter(k => k.startsWith('dk-dsh-bots-fork:ds-bot:drafts:slot:bee'))
+    const leftover = Array.from(store.keys()).filter(k => k.startsWith('dk-dsh-bots:ds-bot:drafts:slot:bee'))
     assert.deepEqual(leftover, [], 'pruneDrafts must remove all per-chat lock & sidecar keys even after draft was already cleared')
   }
 })

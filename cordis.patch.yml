@@ -1,7 +1,7 @@
 # No replacement of DSH settings, web providers or native tools.
 - insert:
-    - id: dk-dsh-bots-fork
-      name: dk-dsh-bots-fork
+    - id: dk-dsh-bots
+      name: dk-dsh-bots
       config:
         codeMode:
           enabled: false

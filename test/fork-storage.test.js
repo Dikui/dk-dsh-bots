@@ -21,7 +21,7 @@ test('fork workspace and lock leave upstream state untouched and hide native wor
   mkdirSync(old)
   writeFileSync(join(old, 'state.json'), 'legacy')
   const home = forkHome(root)
-  assert.equal(home, join(root, 'dk-dsh-bots-fork'))
+  assert.equal(home, join(root, 'dk-dsh-bots'))
   const rt = { home, dshHome: root, isolatedHost: true, config: { workspace: old }, state: { bots: {}, rooms: {} },
     ctx: { workspaceRegistry: { list: () => assert.fail('Native workspace history queried') } } }
   folders(rt)
@@ -48,9 +48,9 @@ test('a redirected data root or workspace cannot adopt a legacy team', t => {
   symlinkSync(old, join(home, 'workspace'), 'junction')
   assert.throws(() => forkHome(root), /symbolic link/)
   const other = temp(t)
-  symlinkSync(old, join(other, 'dk-dsh-bots-fork'), 'junction')
+  symlinkSync(old, join(other, 'dk-dsh-bots'), 'junction')
   assert.throws(() => forkHome(other), /symbolic link/)
-  assert.throws(() => forkHome(root, join(other, 'dk-dsh-bots-fork')), /overlaps/)
+  assert.throws(() => forkHome(root, join(other, 'dk-dsh-bots')), /overlaps/)
 })
 
 test('isolated updates never consult or invoke the host package manager', async () => {

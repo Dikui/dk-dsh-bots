@@ -59,7 +59,7 @@ export async function bundleClient() {
   return [
     '// Generated from src/client by `npm run build` (scripts/build-client.mjs). Do not edit by hand.',
     'window.__ModuleLoader__.load({',
-    '  id: \'dk-dsh-bots-fork\',',
+    '  id: \'dk-dsh-bots\',',
     '  factory: (require) => {',
     'const module = { exports: {} }',
     result.outputFiles[0].text.trimEnd().replaceAll('require("@deepseek-ai/dsh-client-ui-primitives")', 'require("@deepseek-ai/dsh-client-ui-primitives/client")'),

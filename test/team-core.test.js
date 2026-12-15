@@ -136,7 +136,7 @@ test('team-core pull serializes out-of-order replies, short-circuits unchanged l
   assert.equal(await pull(), true)
   assert.deepEqual(removedLog, [['bot-b']])
   assert.deepEqual(hydratedLog, [2, 3])
-  assert.equal(JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot:prefs')).theme, 'ember')
+  assert.equal(JSON.parse(storage.getItem('dk-dsh-bots:ds-bot:prefs')).theme, 'ember')
 
   // diffLiveRosterFields detects boolean, nullable, and JSON live fields including speech, memoryReviews & cloudAuth.
   const diff = diffLiveRosterFields(
@@ -297,7 +297,7 @@ test('team-core drafts manage draft files, failed-send reload guard, and removed
   pool.pruneBySessions(sid => sid !== 'bot-a')
   assert.deepEqual(pool.draftFiles(ids), [])
 
-  const storage = makeStorage({ 'dk-dsh-bots-fork:ds-bot:drafts': JSON.stringify({ 'bot-a': 'hello', 'bot-b': 'keep' }) })
+  const storage = makeStorage({ 'dk-dsh-bots:ds-bot:drafts': JSON.stringify({ 'bot-a': 'hello', 'bot-b': 'keep' }) })
   const prunedChats = []
   const questionDrafts = { pruneChats: chats => prunedChats.push(...chats) }
   pendingFailedByChat.set('bot-a', [{ text: 'failed', items: [{ previewUrl: 'blob:a' }] }])
@@ -305,7 +305,7 @@ test('team-core drafts manage draft files, failed-send reload guard, and removed
   pruneRemovedChatDrafts(['bot-a'], questionDrafts, { storage })
   assert.deepEqual(prunedChats, ['bot-a'])
   assert.equal(hasPendingFailedAttachments(), false)
-  assert.deepEqual(JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot:drafts')), { 'bot-b': 'keep' })
+  assert.deepEqual(JSON.parse(storage.getItem('dk-dsh-bots:ds-bot:drafts')), { 'bot-b': 'keep' })
 })
 
 test('team-core navigation actions serialize recoverOpening and landOn across async pulls', async () => {
@@ -730,9 +730,9 @@ test('team-core store uses injected storage for migration, sharedMap writes, sto
 
   // Writes go to injected storage.
   store.writeUnread('bot-a', true)
-  assert.equal(JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot:unread'))['bot-a'], true)
+  assert.equal(JSON.parse(storage.getItem('dk-dsh-bots:ds-bot:unread'))['bot-a'], true)
   store.toggleReaction('msg-1', 0, '👍')
-  assert.deepEqual(JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot:reactions'))['msg-1']['0'], ['👍'])
+  assert.deepEqual(JSON.parse(storage.getItem('dk-dsh-bots:ds-bot:reactions'))['msg-1']['0'], ['👍'])
 
   // attachWindowListeners syncs unread, reactions, seen, rescuedDrafts and records visits on pagehide.
   const listeners = new Map()
@@ -744,26 +744,26 @@ test('team-core store uses injected storage for migration, sharedMap writes, sto
   try {
     store.beginVisit('bot-a-p2')
     listeners.get('pagehide')()
-    const seenAfterHide = JSON.parse(storage.getItem('dk-dsh-bots-fork:ds-bot:seen'))
+    const seenAfterHide = JSON.parse(storage.getItem('dk-dsh-bots:ds-bot:seen'))
     assert.equal(typeof seenAfterHide['bot-a'], 'number')
 
     // Simulate another window updating unread, reactions, seen, and rescuedDrafts.
-    storage.setItem('dk-dsh-bots-fork:ds-bot:unread', JSON.stringify({ 'bot-other': true }))
-    listeners.get('storage')({ key: 'dk-dsh-bots-fork:ds-bot:unread', storageArea: storage })
+    storage.setItem('dk-dsh-bots:ds-bot:unread', JSON.stringify({ 'bot-other': true }))
+    listeners.get('storage')({ key: 'dk-dsh-bots:ds-bot:unread', storageArea: storage })
     assert.deepEqual(store.ui.getSnapshot().unread, { 'bot-other': true })
 
-    storage.setItem('dk-dsh-bots-fork:ds-bot:reactions', JSON.stringify({ 'msg-2': { 0: ['🔥'] } }))
-    listeners.get('storage')({ key: 'dk-dsh-bots-fork:ds-bot:reactions', storageArea: storage })
+    storage.setItem('dk-dsh-bots:ds-bot:reactions', JSON.stringify({ 'msg-2': { 0: ['🔥'] } }))
+    listeners.get('storage')({ key: 'dk-dsh-bots:ds-bot:reactions', storageArea: storage })
     assert.deepEqual(store.ui.getSnapshot().reactions, { 'msg-2': { 0: ['🔥'] } })
 
     const futureSeen = Date.now() + 60_000
-    storage.setItem('dk-dsh-bots-fork:ds-bot:seen', JSON.stringify({ 'bot-a': futureSeen }))
-    listeners.get('storage')({ key: 'dk-dsh-bots-fork:ds-bot:seen', storageArea: storage })
+    storage.setItem('dk-dsh-bots:ds-bot:seen', JSON.stringify({ 'bot-a': futureSeen }))
+    listeners.get('storage')({ key: 'dk-dsh-bots:ds-bot:seen', storageArea: storage })
     store.beginVisit('bot-a-p2')
     assert.equal(store.ui.getSnapshot().visits['bot-a-p2']?.seen, futureSeen)
 
-    storage.setItem('dk-dsh-bots-fork:ds-bot:rescued-drafts', JSON.stringify({ 'bot-a': 'rescued from tab 2' }))
-    listeners.get('storage')({ key: 'dk-dsh-bots-fork:ds-bot:rescued-drafts', storageArea: storage })
+    storage.setItem('dk-dsh-bots:ds-bot:rescued-drafts', JSON.stringify({ 'bot-a': 'rescued from tab 2' }))
+    listeners.get('storage')({ key: 'dk-dsh-bots:ds-bot:rescued-drafts', storageArea: storage })
     assert.equal(readRescuedForChat(store.questionDrafts.rescued.getSnapshot(), 'bot-a', 'bot-a-p2'), 'rescued from tab 2')
   } finally {
     detach()

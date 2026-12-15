@@ -836,7 +836,7 @@ test('an error confirmed across UTC midnight claims its emission day, not the ne
 test('runtime blocks daily uploads; standalone collector still enforces noticeVersion and payload schema', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsb-tel-real-'))
   const dsh = join(root, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   mkdirSync(home, { recursive: true })
   const prevHome = process.env.DSH_HOME
   process.env.DSH_HOME = dsh
@@ -925,7 +925,7 @@ test('maybeSendDaily aborts send if user opts out while awaiting schedule lookup
 test('runtime blocks error uploads; standalone diagnostics preserve schema-valid error codes', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'dsb-tel-errname-'))
   const dsh = join(root, 'dsh')
-  const home = join(dsh, 'dk-dsh-bots-fork')
+  const home = join(dsh, 'dk-dsh-bots')
   mkdirSync(home, { recursive: true })
   const prevHome = process.env.DSH_HOME
   process.env.DSH_HOME = dsh

@@ -1,48 +1,48 @@
 // The fork never consumes or removes upstream storage. Schema migration, including
 // old browser layouts and theme names, operates inside its own namespace only.
 export const STORAGE = Object.freeze({
-  unread: 'dk-dsh-bots-fork:ds-bot:unread',
-  reactions: 'dk-dsh-bots-fork:ds-bot:reactions',
-  seen: 'dk-dsh-bots-fork:ds-bot:seen',
-  prefs: 'dk-dsh-bots-fork:ds-bot:prefs',
-  surface: 'dk-dsh-bots-fork:ds-bot:surface',
-  agentSessions: 'dk-dsh-bots-fork:ds-bot:agent-sessions',
-  agentForks: 'dk-dsh-bots-fork:ds-bot:pending-agent-forks',
-  browserWidth: 'dk-dsh-bots-fork:ds-bot:browser-width',
-  sideApps: 'dk-dsh-bots-fork:ds-bot:side-apps',
-  browserImportSource: 'dk-dsh-bots-fork:ds-bot:browser-import-source',
-  sidebar: 'dk-dsh-bots-fork:ds-bot:sidebar',
-  browsers: 'dk-dsh-bots-fork:ds-bot.browser.v2',
-  drafts: 'dk-dsh-bots-fork:ds-bot:drafts',
-  rescuedDrafts: 'dk-dsh-bots-fork:ds-bot:rescued-drafts',
-  failedSends: 'dk-dsh-bots-fork:ds-bot:failed-sends',
-  language: 'dk-dsh-bots-fork:ds-bot:language',
-  notify: 'dk-dsh-bots-fork:ds-bot:notify',
-  settingsTour: 'dk-dsh-bots-fork:ds-bot:settings-tour-v1',
-  shortcuts: 'dk-dsh-bots-fork:ds-bot.shortcuts.v1',
-  previewWrap: 'dk-dsh-bots-fork:dsb.preview.wrap',
-  previewAutoRefresh: 'dk-dsh-bots-fork:dsb.preview.autoRefresh',
-  workspaceTabs: 'dk-dsh-bots-fork:dsb.workspace.tabs.v1',
+  unread: 'dk-dsh-bots:ds-bot:unread',
+  reactions: 'dk-dsh-bots:ds-bot:reactions',
+  seen: 'dk-dsh-bots:ds-bot:seen',
+  prefs: 'dk-dsh-bots:ds-bot:prefs',
+  surface: 'dk-dsh-bots:ds-bot:surface',
+  agentSessions: 'dk-dsh-bots:ds-bot:agent-sessions',
+  agentForks: 'dk-dsh-bots:ds-bot:pending-agent-forks',
+  browserWidth: 'dk-dsh-bots:ds-bot:browser-width',
+  sideApps: 'dk-dsh-bots:ds-bot:side-apps',
+  browserImportSource: 'dk-dsh-bots:ds-bot:browser-import-source',
+  sidebar: 'dk-dsh-bots:ds-bot:sidebar',
+  browsers: 'dk-dsh-bots:ds-bot.browser.v2',
+  drafts: 'dk-dsh-bots:ds-bot:drafts',
+  rescuedDrafts: 'dk-dsh-bots:ds-bot:rescued-drafts',
+  failedSends: 'dk-dsh-bots:ds-bot:failed-sends',
+  language: 'dk-dsh-bots:ds-bot:language',
+  notify: 'dk-dsh-bots:ds-bot:notify',
+  settingsTour: 'dk-dsh-bots:ds-bot:settings-tour-v1',
+  shortcuts: 'dk-dsh-bots:ds-bot.shortcuts.v1',
+  previewWrap: 'dk-dsh-bots:dsb.preview.wrap',
+  previewAutoRefresh: 'dk-dsh-bots:dsb.preview.autoRefresh',
+  workspaceTabs: 'dk-dsh-bots:dsb.workspace.tabs.v1',
 })
 
 // Session-scoped browser storage keys (window.sessionStorage).
 export const SESSION_STORAGE = Object.freeze({
-  desktopSession: 'dk-dsh-bots-fork:ds-bot:desktop-session',
-  safeAppearance: 'dk-dsh-bots-fork:ds-bot.safe-appearance',
+  desktopSession: 'dk-dsh-bots:ds-bot:desktop-session',
+  safeAppearance: 'dk-dsh-bots:ds-bot.safe-appearance',
 })
 
 // Newest legacy name first: when both exist, the more recent value wins.
-const LEGACY_PREFIXES = ['dk-dsh-bots-fork:dsh-bot:', 'dk-dsh-bots-fork:dsh-bot-team:']
+const LEGACY_PREFIXES = ['dk-dsh-bots:dsh-bot:', 'dk-dsh-bots:dsh-bot-team:']
 // The v1 store kept one page per Bot; v2 keeps a tab strip per Bot.
-const LEGACY_BROWSER_KEYS = ['dk-dsh-bots-fork:ds-bot.browser.v1', 'dk-dsh-bots-fork:dsh-bot.browser.v1']
+const LEGACY_BROWSER_KEYS = ['dk-dsh-bots:ds-bot.browser.v1', 'dk-dsh-bots:dsh-bot.browser.v1']
 // The saved theme only paints the first frame before the team loads; it follows the
 // host's rename of the theme ids.
 const LEGACY_THEMES = { grok: 'mono', celadon: 'fei' }
 
 export function legacyKeys(key) {
   if (key === STORAGE.browsers) return LEGACY_BROWSER_KEYS
-  if (typeof key !== 'string' || !key.startsWith('dk-dsh-bots-fork:ds-bot:')) return []
-  const name = key.slice('dk-dsh-bots-fork:ds-bot:'.length)
+  if (typeof key !== 'string' || !key.startsWith('dk-dsh-bots:ds-bot:')) return []
+  const name = key.slice('dk-dsh-bots:ds-bot:'.length)
   return LEGACY_PREFIXES.map(prefix => `${prefix}${name}`)
 }
 
