@@ -1,5 +1,5 @@
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
-import { DotsIcon, MemoryIcon, PlusIcon, StackIcon } from './icons.js'
+import { DotsIcon, PlusIcon } from './icons.js'
 import { t } from './i18n.js'
 import { Segmented } from './motion.js'
 import { SelectMenu } from './select-menu.js'
@@ -265,16 +265,15 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
     const open = !builtin && expanded === engine.id
     const name = builtin ? t('Built-in Memory') : engine.id
     return h('div', {
-      key: builtin ? 'builtin' : `package:${engine.id}`, className: 'bt-set-card bt-memory-engine',
+      key: builtin ? 'builtin' : `package:${engine.id}`, className: 'bt-connector bt-memory-engine',
       'data-engine': engine?.id, 'data-builtin': builtin, 'data-active': active,
     },
-    h('div', { className: 'bt-set-row' },
-      h('div', { className: 'bt-engine-main' },
-        h('span', { className: 'bt-engine-icon' }, h(builtin ? MemoryIcon : StackIcon)),
-        h('span', { className: 'bt-set-copy' },
-          h('span', { className: 'bt-connector-title' }, h('strong', null, name),
-            h('span', { className: 'bt-set-hint' }, builtin ? t('Default') : `v${engine.version}`)),
-          h('span', { className: 'bt-set-hint' }, builtin ? t('Included with Bots') : meta(engine)))),
+    h('div', { className: 'bt-connector-head bt-engine-main' },
+      h('span', { className: 'bt-connector-text' },
+        h('span', { className: 'bt-connector-title' },
+          h('span', { className: 'bt-connector-name' }, name),
+          h('span', { className: 'bt-tag' }, 'Mem')),
+        h('span', { className: 'bt-connector-status' }, builtin ? t('Included with Bots') : meta(engine))),
       h('div', { className: 'bt-connector-actions' },
         active ? h('span', { className: 'bt-engine-active' }, t('Active'))
           : button(builtin ? 'restore' : 'enable', t('Enable'), () => builtin ? disable(entry.active) : enable(engine.id)),
@@ -284,7 +283,7 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
           onClick: () => { setConfirming(''); setExpanded(open ? null : engine.id) },
         }, h(DotsIcon)))),
     builtin ? null : h('div', { hidden: !open },
-      h('div', { className: 'bt-set-row' },
+      h('div', { className: 'bt-set-row bt-engine-detail' },
         h('span', { className: 'bt-set-copy bt-set-hint' }, active
           ? t('Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.')
           : t('Uninstalling removes the engine package only; memories are kept.')),
@@ -295,23 +294,24 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
   }
 
   return h(Fragment, null,
-    h('div', { className: 'bt-la-sec-head' }, h('h3', null, t('Memory'))),
-    h('span', { className: 'bt-set-hint' }, t('Choose one memory engine for all Bots. Each Bot’s memories stay separate.')),
+    h('div', { className: 'bt-la-sec-head' },
+      h('h3', null, t('Memory')),
+      h('button', {
+        type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon bt-engine-install', disabled,
+        'data-action': 'toggle-install', 'aria-expanded': installOpen,
+        onClick: () => {
+          if (disabled) return
+          setInstallOpen(!installOpen)
+          if (review?.mode === 'install') setReview(null)
+        },
+      }, h(PlusIcon), t('Install a memory engine'))),
     readOnly ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint', role: 'status' }, t('Bots is read-only. Memory engines cannot be changed.'))) : null,
     entry.failed ? h('div', { className: 'bt-plg-banner', 'data-tone': 'error', role: 'alert' }, h('span', null, t('Engine failed to load. Using built-in memory.'))) : null,
     entry.legacy ? h('div', { className: 'bt-plg-banner', 'data-tone': 'warn', role: 'status' }, h('span', null, t('A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.'))) : null,
     error ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-danger bt-set-hint', role: 'alert' }, error)) : null,
-    engineCard(null),
-    engines.map(engineCard),
-    h('button', {
-      type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon bt-engine-install', disabled,
-      'data-action': 'toggle-install', 'aria-expanded': installOpen,
-      onClick: () => {
-        if (disabled) return
-        setInstallOpen(!installOpen)
-        if (review?.mode === 'install') setReview(null)
-      },
-    }, h(PlusIcon), t('Install a memory engine')),
+    h('div', { className: 'bt-set-card bt-connectors-card bt-memory-engines' },
+      engineCard(null),
+      engines.map(engineCard)),
     reviewCard,
     h('div', { className: 'bt-set-card', hidden: !installOpen, style: installOpen ? undefined : { display: 'none' } },
       h('form', { onSubmit: event => inspectSource(event) },

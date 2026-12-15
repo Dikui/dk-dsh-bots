@@ -446,7 +446,6 @@ var init_zh = __esm({
       "Bots memory engine": "Bots 记忆引擎",
       "Built-in Memory": "内置记忆",
       "Included with Bots": "随 Bots 提供",
-      "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "所有 Bot 共用一个记忆引擎，各自的记忆保持独立。",
       Uninstall: "卸载",
       "Engine failed to load. Using built-in memory.": "引擎加载失败，已回退到内置记忆。",
       "Active for all Bots. Disable to use built-in memory.": "所有 Bot 正在使用此引擎。停用后切回内置记忆。",
@@ -4770,7 +4769,6 @@ var init_ja = __esm({
       "Bots memory engine": "Bots のメモリエンジン",
       "Built-in Memory": "内蔵メモリ",
       "Included with Bots": "Bots に標準搭載",
-      "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "すべての Bot で使うメモリエンジンを選択します。記憶は Bot ごとに分離されます。",
       "Uninstall": "アンインストール",
       "Engine failed to load. Using built-in memory.": "読み込みに失敗したため、内蔵メモリを使用しています。",
       "Active for all Bots. Disable to use built-in memory.": "全 Bot で使用中です。無効にすると内蔵メモリに戻ります。",
@@ -9395,7 +9393,6 @@ var init_ko = __esm({
       "Bots memory engine": "Bots 메모리 엔진",
       "Built-in Memory": "내장 메모리",
       "Included with Bots": "Bots에 기본 제공",
-      "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "모든 Bot이 사용할 메모리 엔진 하나를 선택하세요. 각 Bot의 기억은 분리되어 유지됩니다.",
       "Uninstall": "제거",
       "Engine failed to load. Using built-in memory.": "엔진을 불러오지 못해 내장 메모리를 사용합니다.",
       "Active for all Bots. Disable to use built-in memory.": "모든 Bot에서 사용 중입니다. 비활성화하면 내장 메모리로 전환됩니다.",
@@ -14063,7 +14060,6 @@ var init_es = __esm({
       "Bots memory engine": "Motor de memoria de Bots",
       "Built-in Memory": "Memoria integrada",
       "Included with Bots": "Incluida con Bots",
-      "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "Elige un motor de memoria para todos los Bots. Cada Bot conserva sus recuerdos por separado.",
       "Uninstall": "Desinstalar",
       "Engine failed to load. Using built-in memory.": "No se pudo cargar el motor. Se usa la memoria integrada.",
       "Active for all Bots. Disable to use built-in memory.": "Activo para todos los Bots. Desactívalo para usar la memoria integrada.",
@@ -18729,7 +18725,6 @@ var init_fr = __esm({
       "Bots memory engine": "Moteur de mémoire des Bots",
       "Built-in Memory": "Mémoire intégrée",
       "Included with Bots": "Incluse avec Bots",
-      "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "Choisissez un moteur de mémoire pour tous les Bots. Les souvenirs de chaque Bot restent séparés.",
       "Uninstall": "Désinstaller",
       "Engine failed to load. Using built-in memory.": "Échec du chargement du moteur. La mémoire intégrée est utilisée.",
       "Active for all Bots. Disable to use built-in memory.": "Actif pour tous les Bots. Désactivez-le pour utiliser la mémoire intégrée.",
@@ -23354,7 +23349,6 @@ var init_de = __esm({
       "Bots memory engine": "Bots-Speichermodul",
       "Built-in Memory": "Integrierter Speicher",
       "Included with Bots": "In Bots enthalten",
-      "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "Wähle ein Speichermodul für alle Bots. Die Erinnerungen der einzelnen Bots bleiben getrennt.",
       "Uninstall": "Deinstallieren",
       "Engine failed to load. Using built-in memory.": "Modul konnte nicht geladen werden. Der integrierte Speicher wird verwendet.",
       "Active for all Bots. Disable to use built-in memory.": "Für alle Bots aktiv. Zum Wechsel zum integrierten Speicher deaktivieren.",
@@ -44501,22 +44495,17 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-hint{font-size:12px;line-height:17px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
 .bt-set-hint.bt-capability-hint{color:var(--bt-ink-2)}
 .bt-memory-engine[data-active=false]{background:color-mix(in srgb,var(--bt-ink) 3%,var(--bt-card))}
-.bt-memory-engine[data-active=true]{background:color-mix(in srgb,var(--bt-accent) 6%,var(--bt-card));border-color:color-mix(in srgb,var(--bt-accent) 58%,var(--bt-line))}
+.bt-memory-engine[data-active=true]{background:color-mix(in srgb,var(--bt-accent) 6%,var(--bt-card));box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--bt-accent) 58%,var(--bt-line))}
 .bt-engine-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1;overflow-wrap:anywhere}
 .bt-engine-main .bt-connector-title{flex-wrap:wrap;overflow-wrap:anywhere}
-.bt-engine-main .bt-set-copy{overflow-wrap:anywhere}
 .bt-memory-engine[data-active=false] .bt-engine-main{color:var(--bt-ink-2)}
-.bt-engine-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:var(--bt-hover);color:var(--bt-ink-2)}
-.bt-engine-icon svg{width:22px;height:22px}
-.bt-memory-engine[data-active=true] .bt-engine-icon{color:var(--bt-accent-ink);background:var(--bt-accent)}
 .bt-memory-engine .bt-connector-actions{align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .bt-engine-active{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--bt-accent-soft);color:var(--bt-accent);font-size:12px;font-weight:600}
 .bt-engine-active:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 .bt-soft.bt-engine-more{background:transparent;padding:0;width:30px}
 .bt-soft.bt-engine-more[aria-expanded=true],.bt-soft.bt-engine-more:hover{background:var(--bt-hover)}
-.bt-soft.bt-engine-install{align-self:flex-start;color:var(--bt-accent);background:transparent;padding:0 6px}
-.bt-soft.bt-engine-install:hover{background:var(--bt-hover)}
 .bt-engine-install[aria-expanded=true] svg{transform:rotate(45deg)}
+.bt-memory-engine>.bt-engine-detail{padding:12px 0 0;min-height:0;border-top:.5px solid var(--bt-line)}
 .bt-set-control{flex:0 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:8px}
 .bt-set-row:has(>.bt-set-control>.bt-switch:only-child)>.bt-set-control{flex:none}
 .bt-set-row:where(:not(.bt-bs-stack))>.bt-set-control:where(:has(>.bt-seg)){max-width:72%}
@@ -71929,29 +71918,24 @@ function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
       "div",
       {
         key: builtin2 ? "builtin" : `package:${engine.id}`,
-        className: "bt-set-card bt-memory-engine",
+        className: "bt-connector bt-memory-engine",
         "data-engine": engine?.id,
         "data-builtin": builtin2,
         "data-active": active
       },
       (0, import_react48.createElement)(
         "div",
-        { className: "bt-set-row" },
+        { className: "bt-connector-head bt-engine-main" },
         (0, import_react48.createElement)(
-          "div",
-          { className: "bt-engine-main" },
-          (0, import_react48.createElement)("span", { className: "bt-engine-icon" }, (0, import_react48.createElement)(builtin2 ? MemoryIcon : StackIcon)),
+          "span",
+          { className: "bt-connector-text" },
           (0, import_react48.createElement)(
             "span",
-            { className: "bt-set-copy" },
-            (0, import_react48.createElement)(
-              "span",
-              { className: "bt-connector-title" },
-              (0, import_react48.createElement)("strong", null, name),
-              (0, import_react48.createElement)("span", { className: "bt-set-hint" }, builtin2 ? t("Default") : `v${engine.version}`)
-            ),
-            (0, import_react48.createElement)("span", { className: "bt-set-hint" }, builtin2 ? t("Included with Bots") : meta(engine))
-          )
+            { className: "bt-connector-title" },
+            (0, import_react48.createElement)("span", { className: "bt-connector-name" }, name),
+            (0, import_react48.createElement)("span", { className: "bt-tag" }, "Mem")
+          ),
+          (0, import_react48.createElement)("span", { className: "bt-connector-status" }, builtin2 ? t("Included with Bots") : meta(engine))
         ),
         (0, import_react48.createElement)(
           "div",
@@ -71976,7 +71960,7 @@ function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
         { hidden: !open },
         (0, import_react48.createElement)(
           "div",
-          { className: "bt-set-row" },
+          { className: "bt-set-row bt-engine-detail" },
           (0, import_react48.createElement)("span", { className: "bt-set-copy bt-set-hint" }, active ? t("Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.") : t("Uninstalling removes the engine package only; memories are kept.")),
           active ? button("disable", t("Disable"), () => disable(engine.id)) : (0, import_react48.createElement)(
             "div",
@@ -71991,26 +71975,33 @@ function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
   return (0, import_react48.createElement)(
     import_react48.Fragment,
     null,
-    (0, import_react48.createElement)("div", { className: "bt-la-sec-head" }, (0, import_react48.createElement)("h3", null, t("Memory"))),
-    (0, import_react48.createElement)("span", { className: "bt-set-hint" }, t("Choose one memory engine for all Bots. Each Bot’s memories stay separate.")),
+    (0, import_react48.createElement)(
+      "div",
+      { className: "bt-la-sec-head" },
+      (0, import_react48.createElement)("h3", null, t("Memory")),
+      (0, import_react48.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm bt-with-icon bt-engine-install",
+        disabled,
+        "data-action": "toggle-install",
+        "aria-expanded": installOpen,
+        onClick: () => {
+          if (disabled) return;
+          setInstallOpen(!installOpen);
+          if (review?.mode === "install") setReview(null);
+        }
+      }, (0, import_react48.createElement)(PlusIcon), t("Install a memory engine"))
+    ),
     readOnly ? (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-set-hint", role: "status" }, t("Bots is read-only. Memory engines cannot be changed."))) : null,
     entry.failed ? (0, import_react48.createElement)("div", { className: "bt-plg-banner", "data-tone": "error", role: "alert" }, (0, import_react48.createElement)("span", null, t("Engine failed to load. Using built-in memory."))) : null,
     entry.legacy ? (0, import_react48.createElement)("div", { className: "bt-plg-banner", "data-tone": "warn", role: "status" }, (0, import_react48.createElement)("span", null, t("A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept."))) : null,
     error ? (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-danger bt-set-hint", role: "alert" }, error)) : null,
-    engineCard(null),
-    engines.map(engineCard),
-    (0, import_react48.createElement)("button", {
-      type: "button",
-      className: "bt-soft bt-soft-sm bt-with-icon bt-engine-install",
-      disabled,
-      "data-action": "toggle-install",
-      "aria-expanded": installOpen,
-      onClick: () => {
-        if (disabled) return;
-        setInstallOpen(!installOpen);
-        if (review?.mode === "install") setReview(null);
-      }
-    }, (0, import_react48.createElement)(PlusIcon), t("Install a memory engine")),
+    (0, import_react48.createElement)(
+      "div",
+      { className: "bt-set-card bt-connectors-card bt-memory-engines" },
+      engineCard(null),
+      engines.map(engineCard)
+    ),
     reviewCard,
     (0, import_react48.createElement)(
       "div",

@@ -100,9 +100,32 @@ test('memory engines list state, active restrictions and read-only mode', async 
   const calls = []
   const m = mountMemory(entry, { actions: { manageMemoryPackage: async payload => { calls.push({ ...payload }); return entry } } })
   m.render()
+  assert.ok(!m.text().includes('Choose one memory engine for all Bots. Each Bot’s memories stay separate.'))
+  const head = m.nodes().find(node => node.props?.className === 'bt-la-sec-head' && textOf(node).includes('Memory'))
+  assert.ok(walk(head).some(node => node.props?.['data-action'] === 'toggle-install' && node.type === 'button'))
+  const list = m.nodes().find(node => String(node.props?.className).includes('bt-memory-engines'))
+  assert.equal(list.props.className, 'bt-set-card bt-connectors-card bt-memory-engines')
+  assert.ok(walk(list).some(node => node.props?.['data-builtin']))
+  assert.ok(walk(list).some(node => node.props?.['data-engine'] === 'mem-a'))
+  assert.ok(walk(list).some(node => node.props?.['data-engine'] === 'mem-b'))
+  assert.equal(m.nodes().filter(node => String(node.props?.className).split(' ').includes('bt-memory-engine')).length, 3)
+  assert.ok(!m.nodes().some(node => String(node.props?.className).split(' ').includes('bt-engine-icon')))
   assert.deepEqual(m.engineButtons('mem-a').map(b => b.props['data-action']), ['more', 'disable'])
   assert.equal(m.engineRow('mem-a').props['data-active'], true)
   assert.equal(m.engineRow('mem-b').props['data-active'], false)
+  assert.doesNotMatch(textOf(m.nodes().find(node => node.props?.['data-builtin'])), /Default/)
+  for (const row of [m.nodes().find(node => node.props?.['data-builtin']), m.engineRow('mem-a'), m.engineRow('mem-b')]) {
+    assert.equal(textOf(walk(row).find(node => node.props?.className === 'bt-tag')), 'Mem')
+  }
+  assert.ok(!textOf(m.engineRow('mem-a')).includes('v1.0.0'))
+  assert.ok(!textOf(m.engineRow('mem-b')).includes('v2.0.0'))
+  const builtinRow = m.nodes().find(node => node.props?.['data-builtin'])
+  for (const row of [builtinRow, m.engineRow('mem-a'), m.engineRow('mem-b')]) {
+    assert.ok(walk(row).some(node => node.props?.className === 'bt-connector-name'))
+    assert.ok(walk(row).some(node => node.props?.className === 'bt-connector-status'))
+    assert.ok(walk(row).some(node => node.props?.className === 'bt-connector-text'))
+  }
+  assert.ok(!walk(list).some(node => node.type === 'strong'))
   assert.equal(m.engineButton('mem-a', 'more').props['aria-expanded'], false)
   await m.clickIn('mem-a', 'more')
   assert.equal(m.engineButton('mem-a', 'more').props['aria-expanded'], true)

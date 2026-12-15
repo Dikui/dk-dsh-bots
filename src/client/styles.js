@@ -781,22 +781,17 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-hint{font-size:12px;line-height:17px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
 .bt-set-hint.bt-capability-hint{color:var(--bt-ink-2)}
 .bt-memory-engine[data-active=false]{background:color-mix(in srgb,var(--bt-ink) 3%,var(--bt-card))}
-.bt-memory-engine[data-active=true]{background:color-mix(in srgb,var(--bt-accent) 6%,var(--bt-card));border-color:color-mix(in srgb,var(--bt-accent) 58%,var(--bt-line))}
+.bt-memory-engine[data-active=true]{background:color-mix(in srgb,var(--bt-accent) 6%,var(--bt-card));box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--bt-accent) 58%,var(--bt-line))}
 .bt-engine-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1;overflow-wrap:anywhere}
 .bt-engine-main .bt-connector-title{flex-wrap:wrap;overflow-wrap:anywhere}
-.bt-engine-main .bt-set-copy{overflow-wrap:anywhere}
 .bt-memory-engine[data-active=false] .bt-engine-main{color:var(--bt-ink-2)}
-.bt-engine-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;background:var(--bt-hover);color:var(--bt-ink-2)}
-.bt-engine-icon svg{width:22px;height:22px}
-.bt-memory-engine[data-active=true] .bt-engine-icon{color:var(--bt-accent-ink);background:var(--bt-accent)}
 .bt-memory-engine .bt-connector-actions{align-items:center;flex-wrap:wrap;justify-content:flex-end}
 .bt-engine-active{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--bt-accent-soft);color:var(--bt-accent);font-size:12px;font-weight:600}
 .bt-engine-active:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
 .bt-soft.bt-engine-more{background:transparent;padding:0;width:30px}
 .bt-soft.bt-engine-more[aria-expanded=true],.bt-soft.bt-engine-more:hover{background:var(--bt-hover)}
-.bt-soft.bt-engine-install{align-self:flex-start;color:var(--bt-accent);background:transparent;padding:0 6px}
-.bt-soft.bt-engine-install:hover{background:var(--bt-hover)}
 .bt-engine-install[aria-expanded=true] svg{transform:rotate(45deg)}
+.bt-memory-engine>.bt-engine-detail{padding:12px 0 0;min-height:0;border-top:.5px solid var(--bt-line)}
 .bt-set-control{flex:0 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:8px}
 .bt-set-row:has(>.bt-set-control>.bt-switch:only-child)>.bt-set-control{flex:none}
 .bt-set-row:where(:not(.bt-bs-stack))>.bt-set-control:where(:has(>.bt-seg)){max-width:72%}

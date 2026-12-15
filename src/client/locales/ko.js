@@ -539,7 +539,6 @@ export const KO = {
   "Bots memory engine": "Bots 메모리 엔진",
   "Built-in Memory": "내장 메모리",
   "Included with Bots": "Bots에 기본 제공",
-  "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "모든 Bot이 사용할 메모리 엔진 하나를 선택하세요. 각 Bot의 기억은 분리되어 유지됩니다.",
   "Uninstall": "제거",
   "Engine failed to load. Using built-in memory.": "엔진을 불러오지 못해 내장 메모리를 사용합니다.",
   "Active for all Bots. Disable to use built-in memory.": "모든 Bot에서 사용 중입니다. 비활성화하면 내장 메모리로 전환됩니다.",

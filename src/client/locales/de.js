@@ -539,7 +539,6 @@ export const DE = {
   "Bots memory engine": "Bots-Speichermodul",
   "Built-in Memory": "Integrierter Speicher",
   "Included with Bots": "In Bots enthalten",
-  "Choose one memory engine for all Bots. Each Bot’s memories stay separate.": "Wähle ein Speichermodul für alle Bots. Die Erinnerungen der einzelnen Bots bleiben getrennt.",
   "Uninstall": "Deinstallieren",
   "Engine failed to load. Using built-in memory.": "Modul konnte nicht geladen werden. Der integrierte Speicher wird verwendet.",
   "Active for all Bots. Disable to use built-in memory.": "Für alle Bots aktiv. Zum Wechsel zum integrierten Speicher deaktivieren.",

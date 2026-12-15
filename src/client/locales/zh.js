@@ -399,7 +399,6 @@ export const ZH = {
   'Bots memory engine': 'Bots 记忆引擎',
   'Built-in Memory': '内置记忆',
   'Included with Bots': '随 Bots 提供',
-  'Choose one memory engine for all Bots. Each Bot’s memories stay separate.': '所有 Bot 共用一个记忆引擎，各自的记忆保持独立。',
   Uninstall: '卸载',
   'Engine failed to load. Using built-in memory.': '引擎加载失败，已回退到内置记忆。',
   'Active for all Bots. Disable to use built-in memory.': '所有 Bot 正在使用此引擎。停用后切回内置记忆。',
