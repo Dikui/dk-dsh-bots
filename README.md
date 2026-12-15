@@ -8,9 +8,13 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 ## Bots 私有记忆引擎
 
-在本机 Bots → 设置 → 能力 → Bots 记忆引擎中，先安装 `dk-dsh-mem`，再启用。所有 Bot 使用同一引擎，各自的记忆仍按原作用域隔离。默认使用内置记忆，不再自动连接 DSH 的 `memoryEngine` 服务；旧版通过 DSH 挂接的用户也需在此启用，已有的引擎数据可直接复用。停用切回内置记忆，卸载仅移除 Bots 私有注册，不删除记忆，也不改动 DSH 插件。`memory: false` 或 `memoryEngine: builtin` 会关闭该管理入口。
+在本机 **Bots → 设置 → 能力 → Bots 记忆引擎** 输入一个来源：公开 GitHub 仓库根地址（例如 `https://github.com/Dikui/dk-dsh-mem`），或本地项目根目录的绝对路径（例如 `/projects/dk-dsh-mem`）。根目录必须已有 `bots-memory.json`。检查来源、引擎 ID、版本、清单摘要和 GitHub 提交，确认安装，再单独启用。Bots 不内置 Mem，不搜索插件，也不自动连接 DSH 的 `memoryEngine` 服务。
 
-离线包随 Bots 发行，安装记录保存在 Bots 数据目录的 `capabilities/dk-dsh-mem.json`。只加载随包的可信代码，不从用户目录执行脚本。维护者更新离线包时，在 Bots 根目录运行 `node_modules/.bin/esbuild ../dk-dsh-mem/index.js --bundle --platform=node --target=node22 --format=esm --outfile=assets/dk-dsh-mem.mjs`，然后运行记忆桥接测试。普通构建不需要相邻的 Mem 源码仓库。
+**只启用信任的代码。** 引擎在主机进程中运行，可读取本机文件、会话和记忆，也可以访问网络。SHA-256 只校验文件与清单一致，不证明作者身份或代码安全。检查时读取本地快照，或锁定 GitHub 默认分支的具体提交；五分钟内确认只会保存已检查的字节，不执行安装脚本、不链接源码。启用和重启时复核文件并加载。安装记录和独立副本位于 Bots 数据目录的 `plugins/memory/`。
+
+所有 Bot 共用一个启用的引擎，Bot、群和团队作用域仍隔离。停用切回内置记忆；更新前先停用，再从原来源重新检查并确认，最后重新启用。同一 ID 只保留一个已安装版本。卸载不删除记忆、原项目或 DSH 插件。**从 0.0.17 升级**时，旧离线注册不会自动执行，请从可信来源重新安装并启用 `dk-dsh-mem`，原有记忆沿用原目录。其他引擎按 ID 隔离。`memory: false` 或 `memoryEngine: builtin` 关闭管理入口。
+
+引擎清单包含 `protocol: "dsh-memory-engine/v1"`、`id`、`version`（三段数字）、`entry` 和 `files`（相对路径到小写 SHA-256 的映射）。入口及所有依赖均须列入清单，仅支持可同步加载的 ESM `.js` / `.mjs` 与 Node 内建模块，最多 64 个文件、合计 4 MiB。入口导出 `createMemoryEngine()`，返回与清单匹配的引擎并实现 Bots 主机接口。普通构建与测试无需 Mem 仓库；两仓库并排开发时另运行 `node --import ./test/harness-resolve.mjs --test --test-force-exit test/memory-engine-bridge.integration.js` 验证真实 Mem、Dream、记忆隔离和旧数据导入。
 
 ## Features
 

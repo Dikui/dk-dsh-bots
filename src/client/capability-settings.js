@@ -128,25 +128,182 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
         item.builtin ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled, onClick: onDelete }, confirming ? t('Click again to delete.') : t('Delete')))))
 }
 
-function MemoryPackage({ entry, actions, run, readOnly }) {
-  const [busy, setBusy] = useState(false)
-  const button = (action, label) => h('button', {
-    type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || busy,
-    onClick: () => {
-      setBusy(true)
-      void run(actions.manageMemoryPackage(action).finally(() => setBusy(false)))
-    },
+const memoryError = failure => failure?.message ?? String(failure)
+
+export function MemoryPackage({ entry, actions, run, readOnly = false }) {
+  const engines = [...(entry.engines ?? [])]
+  const notify = typeof run === 'function' ? run : promise => promise
+  const [source, setSource] = useState('')
+  const [review, setReview] = useState(null)
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState('')
+  const [confirming, setConfirming] = useState('')
+  const locked = useRef(false)
+  useEffect(() => {
+    if (!confirming) return undefined
+    const timer = setTimeout(() => setConfirming(''), 4000)
+    return () => clearTimeout(timer)
+  }, [confirming])
+  const disabled = readOnly || Boolean(busy)
+
+  const act = async (key, payload) => {
+    if (readOnly || locked.current) return { ok: false, skipped: true }
+    locked.current = true
+    setBusy(key)
+    setError('')
+    let failure = null
+    try {
+      const task = Promise.resolve().then(() => actions.manageMemoryPackage(payload))
+      task.catch(caught => { failure = caught })
+      let accepted
+      try { accepted = await notify(task) } catch (caught) { throw caught ?? failure }
+      let result
+      try { result = await task } catch (caught) { throw caught ?? failure }
+      if (accepted === false) throw failure ?? new Error(t('Operation failed.'))
+      return { ok: true, result }
+    } catch (caught) {
+      const reason = caught ?? failure
+      setError(memoryError(reason))
+      return { ok: false, error: reason }
+    } finally {
+      locked.current = false
+      setBusy(null)
+    }
+  }
+
+  const acceptReview = (result, mode) => {
+    if (!result?.reviewId || !result.id) { setError(t('Inspection did not return an install review.')); return }
+    setReview({ ...result, mode })
+  }
+
+  const inspectSource = async event => {
+    event?.preventDefault?.()
+    if (disabled || locked.current) return
+    const value = source.trim()
+    if (!value) { setError(t('Enter a GitHub repository URL or an absolute local folder.')); return }
+    setConfirming('')
+    setReview(null)
+    const outcome = await act('inspect', { action: 'inspect', source: value })
+    if (outcome.ok) acceptReview(outcome.result, 'install')
+  }
+
+  const inspectUpdate = async id => {
+    if (disabled || locked.current) return
+    setConfirming('')
+    setReview(null)
+    const outcome = await act(`inspect:${id}`, { action: 'inspect', id })
+    if (outcome.ok) acceptReview(outcome.result, 'update')
+  }
+
+  const installReview = async () => {
+    if (!review?.reviewId || disabled || locked.current) return
+    const { mode, id } = review
+    const outcome = await act(`install:${id}`, { action: 'install', reviewId: review.reviewId })
+    if (outcome.skipped) return
+    setReview(null)
+    if (outcome.ok && mode === 'install') setSource('')
+  }
+
+  const enable = async id => {
+    if (disabled || locked.current) return
+    setConfirming('')
+    const outcome = await act(`enable:${id}`, { action: 'enable', id })
+    if (outcome.ok) setReview(null)
+  }
+
+  const disable = async id => {
+    if (disabled || locked.current) return
+    setConfirming('')
+    const outcome = await act(`disable:${id}`, { action: 'disable', id })
+    if (outcome.ok) setReview(null)
+  }
+
+  const uninstall = async id => {
+    if (disabled || locked.current) return
+    if (confirming !== id) { setConfirming(id); return }
+    setConfirming('')
+    const outcome = await act(`uninstall:${id}`, { action: 'uninstall', id })
+    if (outcome.ok) setReview(null)
+  }
+
+  const button = (action, label, onClick, className = 'bt-soft bt-soft-sm') => h('button', {
+    type: 'button', className, 'data-action': action, disabled, onClick,
   }, label)
+
+  const meta = engine => {
+    const parts = [engine.source]
+    if (engine.revision) parts.push(t('Revision {revision}', { revision: engine.revision.slice(0, 12) }))
+    return parts.filter(Boolean).join(' · ')
+  }
+
+  const infoRow = (label, value, code = false) => h('div', { className: 'bt-set-row bt-bs-row' },
+    h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t(label))),
+    code ? h('code', { className: 'bt-plg-code' }, String(value ?? ''))
+      : h('span', { className: 'bt-set-hint' }, String(value ?? '')))
+
+  const reviewCard = review ? h('div', { className: 'bt-set-card', 'data-review': review.mode },
+    h('div', { className: 'bt-set-row' }, h('strong', null, review.mode === 'update'
+      ? t('Review update: {id}', { id: review.id }) : t('Review installation: {id}', { id: review.id }))),
+    infoRow('Engine ID', review.id),
+    infoRow('Version', review.version),
+    infoRow('Source', review.source),
+    infoRow('Revision', review.revision || t('Local folder')),
+    infoRow('Digest', review.digest, true),
+    h('div', { className: 'bt-set-row' }, h('div', { className: 'bt-plg-banner', 'data-tone': 'warn', role: 'alert' },
+      h('span', null, t("Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.")))),
+    h('div', { className: 'bt-set-row bt-task-foot' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled, onClick: () => { if (!disabled) setReview(null) } }, t('Cancel')),
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', 'data-action': 'confirm-install', disabled, onClick: () => installReview() },
+        busy === `install:${review.id}` ? t('Installing…') : review.mode === 'update' ? t('Install update') : t('Install engine')))) : null
+
   return h(Fragment, null,
     h('div', { className: 'bt-la-sec-head' }, h('h3', null, t('Bots memory engine'))),
-    h('div', { className: 'bt-set-card' }, h('div', { className: 'bt-set-row' },
-      h('div', { className: 'bt-set-main' },
-        h('strong', null, 'dk-dsh-mem'),
-        h('div', { className: 'bt-set-hint' }, entry.failed ? t('Engine failed to load. Using built-in memory.')
-          : entry.active ? t('Active for all Bots. Disable to use built-in memory.')
-            : t('Built-in memory is active. Removing this offline package keeps your memories.'))),
-      !entry.installed ? button('install', t('Install')) : entry.active ? button('disable', t('Disable'))
-        : h(Fragment, null, button('enable', t('Enable')), button('uninstall', t('Uninstall'))))))
+    readOnly ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint', role: 'status' }, t('Bots is read-only. Memory engines cannot be changed.'))) : null,
+    entry.failed ? h('div', { className: 'bt-plg-banner', 'data-tone': 'error', role: 'alert' }, h('span', null, t('Engine failed to load. Using built-in memory.'))) : null,
+    entry.legacy ? h('div', { className: 'bt-plg-banner', 'data-tone': 'warn', role: 'status' }, h('span', null, t('A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.'))) : null,
+    error ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-danger bt-set-hint', role: 'alert' }, error)) : null,
+    h('div', { className: 'bt-set-card' },
+      engines.length === 0 ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No memory engines installed. Built-in memory is active.')))
+        : h(Fragment, null,
+          entry.active ? null : h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('Built-in memory is active. Install or enable an engine to use it for all Bots.'))),
+          engines.map(engine => {
+            const active = entry.active === engine.id
+            const switching = Boolean(entry.active) && !active
+            return h('div', { key: engine.id, className: 'bt-connector', 'data-engine': engine.id },
+              h('div', { className: 'bt-connector-head' },
+                h('span', { className: 'bt-connector-text' },
+                  h('span', { className: 'bt-connector-title' },
+                    h('span', { className: 'bt-connector-name' }, engine.id),
+                    h('span', { className: 'bt-tag' }, `v${engine.version}`),
+                    active ? h('span', { className: 'bt-tag' }, t('In use')) : null),
+                  h('span', { className: 'bt-connector-status' }, meta(engine)),
+                  h('span', { className: 'bt-set-hint' }, active
+                    ? t('Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.')
+                    : t('Uninstalling removes the engine package only; memories are kept.'))),
+                h('span', { className: 'bt-connector-actions' },
+                  active
+                    ? button('disable', t('Disable'), () => disable(engine.id))
+                    : h(Fragment, null,
+                      button('enable', switching ? t('Switch to this engine') : t('Enable'), () => enable(engine.id)),
+                      button('update', busy === `inspect:${engine.id}` ? t('Inspecting…') : t('Check for update'), () => inspectUpdate(engine.id)),
+                      button('uninstall', confirming === engine.id ? t('Click again to uninstall.') : t('Uninstall'), () => uninstall(engine.id))))))
+          }))),
+    reviewCard,
+    h('div', { className: 'bt-set-card' },
+      h('form', { onSubmit: event => inspectSource(event) },
+        h('label', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
+          h('span', { className: 'bt-set-copy' },
+            h('span', { className: 'bt-bs-label' }, t('Install a memory engine')),
+            h('span', { className: 'bt-set-hint' }, t('Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.'))),
+          h('input', {
+            className: 'bt-input', type: 'text', value: source, disabled, spellCheck: false,
+            placeholder: t('https://github.com/owner/repository or /absolute/local/folder'),
+            'aria-label': t('Install source'),
+            onChange: event => setSource(event.target.value),
+          })),
+        h('div', { className: 'bt-set-row bt-task-foot' },
+          h('button', { type: 'button', className: 'bt-send bt-soft-sm', 'data-action': 'inspect', disabled, onClick: () => inspectSource() },
+            busy === 'inspect' ? t('Inspecting…') : t('Inspect package'))))))
 }
 
 export function CapabilitiesPage({ roster, actions, run }) {

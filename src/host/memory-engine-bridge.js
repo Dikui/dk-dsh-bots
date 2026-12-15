@@ -4,8 +4,8 @@
 // Bot memory tools (`memory_list`, `memory_read`, `memory_write`, `memory_delete`).
 // Unloading or disabling the external engine cleanly restores built-in memory.
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { memoryPackages } from './memory-packages.js'
 import { appendFile, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -36,7 +36,6 @@ import { INPUT_CONTENT_BLOCKED, normalizeFailureCode } from './overload.js'
 import { splitRef, textOf, unquote } from './text.js'
 import { output } from './tools.js'
 
-const PROTOCOL_V1 = 'dsh-memory-engine/v1'
 const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference']
 const ENGINE_INDEX_LIMIT_BYTES = 25_000
 const HISTORY_READ_TIMEOUT_MS = 10_000
@@ -55,17 +54,6 @@ const MEMORY_MESSAGE_KINDS = new Set([
 const GROUP_ROUND_START = /This round so far[^\n]*:\n/g
 const GROUP_ROUND_EMPTY = /(?:^|\n\n)Nothing new in this round since your last message\.(?:\n\n|$)/
 const GROUP_ROUND_END = /\n\n(?:Conversations the user referenced in this round:|Still at work on |Members answer this message |Called together with you:|Also in this round:|Reply with your message for the group|Reply for the group)/
-
-function isValidMemoryEngineV1(candidate) {
-  return Boolean(
-    candidate &&
-      typeof candidate === 'object' &&
-      candidate.protocol === PROTOCOL_V1 &&
-      typeof candidate.engineId === 'string' &&
-      candidate.engineId.trim() !== '' &&
-      typeof candidate.createHost === 'function',
-  )
-}
 
 function toAuthorParamSpec(jsonSchema) {
   const props = jsonSchema?.properties ?? {}
@@ -160,13 +148,29 @@ function atomicWriteJsonSync(filePath, data) {
 }
 
 export function install(rt) {
-  const { ctx, config, home, state } = rt
-  rt.externalMemoryEngineActive = () => false
+  const { ctx, config, home } = rt
+  rt.externalMemoryEngineActive = () => Boolean(rt.externalMemoryBridge)
   if (config.memory === false || config.memoryEngine === 'builtin') return
 
+  const packages = memoryPackages({
+    home, selected: config.memoryEngine,
+    mount: candidate => mountEngine(rt, candidate),
+    readOnly: () => rt.readOnly?.() !== undefined,
+    warn: (message, error) => rt.warn?.('ds-bot: %s: %s', message, error.message),
+  })
+  ctx.effect(() => packages.close, 'ds-bot: private memory engine')
+  rt.memoryPackageView = packages.view
+  rt.manageMemoryPackage = packages.manage
+}
+
+// A fresh closure per mount prevents a late result from one engine from
+// looking up another engine's scope, journal, summaries or active turns.
+function mountEngine(rt, candidate) {
+  const { ctx, config, home, state } = rt
   const contextRuntime = ensureContextRuntime(rt)
   const safeId = id => (/^[\w-]{1,128}$/.test(id) ? id : createHash('sha256').update(String(id)).digest('hex').slice(0, 32))
-  const memRoot = join(home, 'memory')
+  // Preserve the original Mem location across the 0.0.17 upgrade.
+  const memRoot = candidate.engineId === 'dk-dsh-mem' ? join(home, 'memory') : join(home, 'memory', 'engines', candidate.engineId)
   const engineDataDir = join(memRoot, 'engine')
   const botEngineDir = botId => join(memRoot, 'bots', safeId(botId), 'engine')
   const groupEngineDir = roomId => join(memRoot, 'groups', safeId(roomId), 'engine')
@@ -772,9 +776,9 @@ export function install(rt) {
     return sessionsForScope(scopeKey).at(-1)
   }
 
-  let active = false
+  let detach
   let hostHandle = null
-  let attachedEngineId = null
+  const attachedEngineId = candidate.engineId
   const news = new Map()
   const summaries = new Map()
   const summarizing = new Map()
@@ -1538,12 +1542,6 @@ export function install(rt) {
   }
 
   function attach() {
-    // Only load the immutable offline package shipped with Bots. Never execute
-    // paths or JS supplied by a request, the team state or a writable Bot home.
-    const { createMemoryEngine } = createRequire(import.meta.url)('../../assets/dk-dsh-mem.mjs')
-    const candidate = createMemoryEngine()
-    if (!isValidMemoryEngineV1(candidate) || candidate.engineId !== 'dk-dsh-mem') throw new Error('Invalid Bots memory package')
-
     const handle = candidate.createHost({
       hostId: 'dk-dsh-bots',
       dataDir: engineDataDir,
@@ -1589,25 +1587,32 @@ export function install(rt) {
       },
     })
 
-    const rawTools = handle.getToolDefinitions({
-      includeHistorySearch: false,
-      resolveScopeForTool,
-    })
-    const adaptedTools = rawTools.map(adaptEngineTool)
+    let adaptedTools
+    try {
+      const required = ['getToolDefinitions', 'getPromptGuidance', 'prepareTurn', 'onTurnEnd', 'invalidateSession',
+        'setActiveTurn', 'getActiveTurn', 'flushBeforeCompaction', 'list', 'read', 'write', 'delete', 'dream',
+        'archiveScope', 'rollback', 'setPinned', 'dispose']
+      if (required.some(key => typeof handle?.[key] !== 'function')) throw new Error('Incomplete memory host contract')
+      const rawTools = handle.getToolDefinitions({ includeHistorySearch: false, resolveScopeForTool })
+      const names = ['memory_list', 'memory_read', 'memory_write', 'memory_delete']
+      if (rawTools.length !== names.length || names.some(name => !rawTools.some(t => t.name === name && typeof t.execute === 'function'))) {
+        throw new Error('Invalid memory tool definitions')
+      }
+      adaptedTools = rawTools.map(adaptEngineTool)
+    } catch (error) {
+      handle?.dispose?.()
+      throw error
+    }
     hostHandle = handle
-    attachedEngineId = candidate.engineId
-    active = true
     const subscriptions = []
     detach = () => {
       detach = null
-      active = false
       rt.externalMemoryBridge = null
       hostHandle = null
-      attachedEngineId = null
       activeTurns.clear()
       lastPrepared.clear()
       for (const off of subscriptions) off?.()
-      handle.dispose()
+      try { handle.dispose() } catch (error) { rt.warn?.('Memory engine dispose failed: %s', error.message) }
       for (const def of adaptedTools) rt.removeTeamTool?.(def.name)
       for (const def of rt.builtinMemoryTools ?? []) rt.addTeamTool?.(def)
     }
@@ -1844,47 +1849,11 @@ export function install(rt) {
 
   }
 
-  rt.externalMemoryEngineActive = () => active
-  if (config.memoryEngine && !['auto', 'dk-dsh-mem'].includes(config.memoryEngine)) return
-  const manifest = join(home, 'capabilities', 'dk-dsh-mem.json')
-  let detach = null
-  let installed = false
-  let failed = false
-  ctx.effect(() => () => detach?.(), 'ds-bot: private memory engine')
   try {
-    if (existsSync(manifest)) {
-      installed = true
-      const entry = JSON.parse(readFileSync(manifest, 'utf8'))
-      if (entry.id !== 'dk-dsh-mem' || typeof entry.enabled !== 'boolean') throw new Error('Invalid memory registration')
-      if (entry.enabled) attach()
-    }
+    attach()
+    return detach
   } catch (error) {
     detach?.()
-    failed = true
-    rt.warn?.('ds-bot: using built-in memory: %s', error.message)
-  }
-  rt.memoryPackageView = () => ({ installed, active, failed })
-  rt.manageMemoryPackage = action => {
-    if (rt.readOnly?.() !== undefined) throw new Error('Bots is read-only')
-    if (action === 'install' && !installed) {
-      atomicWriteJsonSync(manifest, { id: 'dk-dsh-mem', enabled: false })
-      installed = true
-    } else if (action === 'enable' && installed && !active) {
-      try {
-        attach()
-        atomicWriteJsonSync(manifest, { id: 'dk-dsh-mem', enabled: true })
-      } catch (error) {
-        detach?.()
-        throw error
-      }
-    } else if (action === 'disable' && installed && active) {
-      atomicWriteJsonSync(manifest, { id: 'dk-dsh-mem', enabled: false })
-      detach()
-    } else if (action === 'uninstall' && installed && !active) {
-      unlinkSync(manifest)
-      installed = false
-    } else throw new Error('Invalid memory package transition')
-    failed = false
-    return rt.memoryPackageView()
+    throw error
   }
 }

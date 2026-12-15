@@ -448,6 +448,35 @@ var init_zh = __esm({
       "Engine failed to load. Using built-in memory.": "引擎加载失败，已回退到内置记忆。",
       "Active for all Bots. Disable to use built-in memory.": "所有 Bot 正在使用此引擎。停用后切回内置记忆。",
       "Built-in memory is active. Removing this offline package keeps your memories.": "当前使用内置记忆。此离线包仅供 Bots 使用，卸载保留记忆。",
+      "Bots is read-only. Memory engines cannot be changed.": "Bots 为只读状态，无法更改记忆引擎。",
+      "A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.": "检测到旧的 Bots 记忆引擎。请重新安装引擎以继续使用；已有记忆会保留。",
+      "No memory engines installed. Built-in memory is active.": "尚未安装记忆引擎，当前使用内置记忆。",
+      "Built-in memory is active. Install or enable an engine to use it for all Bots.": "当前使用内置记忆。安装或启用引擎后，所有 Bot 将统一使用该引擎。",
+      "Revision {revision}": "修订 {revision}",
+      "Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.": "所有 Bot 正在使用此引擎。更新或卸载前请先停用；停用后切回内置记忆。",
+      "Uninstalling removes the engine package only; memories are kept.": "卸载仅移除引擎包，不会删除记忆。",
+      "Switch to this engine": "切换到此引擎",
+      "Check for update": "检查更新",
+      "Inspecting…": "正在检查…",
+      "Click again to uninstall.": "再次点击以卸载。",
+      "Install a memory engine": "安装记忆引擎",
+      "Install source": "安装来源",
+      "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository 或 /absolute/local/folder",
+      "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "请输入明确的 GitHub 仓库 URL 或本地文件夹的绝对路径。检查只会读取安装包，不会运行其中的代码。",
+      "Enter a GitHub repository URL or an absolute local folder.": "请输入 GitHub 仓库 URL 或本地文件夹的绝对路径。",
+      "Inspect package": "检查安装包",
+      "Inspection did not return an install review.": "检查未返回可确认的安装预览。",
+      "Review installation: {id}": "确认安装：{id}",
+      "Review update: {id}": "确认更新：{id}",
+      "Engine ID": "引擎 ID",
+      Version: "版本",
+      Revision: "修订",
+      Digest: "摘要",
+      "Local folder": "本地文件夹",
+      "Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.": "记忆引擎是本机原生代码，可在 Bots 的宿主权限下运行任意代码。请只安装你信任的包。检查不会运行该包；安装仅保存本次确认的包内容，启用后才会运行。",
+      "Install engine": "安装引擎",
+      "Install update": "安装更新",
+      "Operation failed.": "操作失败。",
       "Add capability": "添加能力",
       "No capabilities saved": "还没有保存能力",
       Type: "类型",
@@ -4740,6 +4769,35 @@ var init_ja = __esm({
       "Engine failed to load. Using built-in memory.": "読み込みに失敗したため、内蔵メモリを使用しています。",
       "Active for all Bots. Disable to use built-in memory.": "全 Bot で使用中です。無効にすると内蔵メモリに戻ります。",
       "Built-in memory is active. Removing this offline package keeps your memories.": "内蔵メモリを使用中です。このオフラインパッケージを削除しても記憶は残ります。",
+      "Bots is read-only. Memory engines cannot be changed.": "Bots は読み取り専用のため、メモリエンジンを変更できません。",
+      "A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.": "以前の Bots メモリエンジンが見つかりました。引き続き使用するにはエンジンを再インストールしてください。記憶は保持されます。",
+      "No memory engines installed. Built-in memory is active.": "メモリエンジンはインストールされていません。内蔵メモリを使用中です。",
+      "Built-in memory is active. Install or enable an engine to use it for all Bots.": "内蔵メモリを使用中です。エンジンをインストールまたは有効化すると、すべての Bots で使用されます。",
+      "Revision {revision}": "リビジョン {revision}",
+      "Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.": "すべての Bots で使用中です。更新や削除の前に無効化してください。無効化すると内蔵メモリに戻ります。",
+      "Uninstalling removes the engine package only; memories are kept.": "アンインストールするとエンジンパッケージのみが削除され、記憶は保持されます。",
+      "Switch to this engine": "このエンジンに切り替える",
+      "Check for update": "更新を確認",
+      "Inspecting…": "確認中…",
+      "Click again to uninstall.": "もう一度クリックしてアンインストールします。",
+      "Install a memory engine": "メモリエンジンをインストール",
+      "Install source": "インストール元",
+      "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository または /absolute/local/folder",
+      "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "明示的な GitHub リポジトリ URL またはローカルフォルダーの絶対パスを入力してください。検査はパッケージを読み取るだけで、実行しません。",
+      "Enter a GitHub repository URL or an absolute local folder.": "GitHub リポジトリ URL またはローカルフォルダーの絶対パスを入力してください。",
+      "Inspect package": "パッケージを検査",
+      "Inspection did not return an install review.": "検査からインストール確認情報が返されませんでした。",
+      "Review installation: {id}": "インストール内容の確認：{id}",
+      "Review update: {id}": "更新内容の確認：{id}",
+      "Engine ID": "エンジン ID",
+      "Version": "バージョン",
+      "Revision": "リビジョン",
+      "Digest": "ダイジェスト",
+      "Local folder": "ローカルフォルダー",
+      "Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.": "メモリエンジンはネイティブコードであり、Bots のホスト権限で任意のコードを実行できます。信頼できるパッケージのみインストールしてください。検査では実行されません。インストールすると確認した内容が保存され、有効化したときに実行されます。",
+      "Install engine": "エンジンをインストール",
+      "Install update": "更新をインストール",
+      "Operation failed.": "操作に失敗しました。",
       "Add capability": "機能を追加",
       "No capabilities saved": "保存された機能はありません",
       "Type": "種類",
@@ -9333,6 +9391,35 @@ var init_ko = __esm({
       "Engine failed to load. Using built-in memory.": "엔진을 불러오지 못해 내장 메모리를 사용합니다.",
       "Active for all Bots. Disable to use built-in memory.": "모든 Bot에서 사용 중입니다. 비활성화하면 내장 메모리로 전환됩니다.",
       "Built-in memory is active. Removing this offline package keeps your memories.": "내장 메모리를 사용 중입니다. 이 오프라인 패키지를 제거해도 기억은 유지됩니다.",
+      "Bots is read-only. Memory engines cannot be changed.": "Bots가 읽기 전용이라 메모리 엔진을 변경할 수 없습니다.",
+      "A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.": "이전 Bots 메모리 엔진이 발견되었습니다. 계속 사용하려면 엔진을 다시 설치하세요. 기억은 유지됩니다.",
+      "No memory engines installed. Built-in memory is active.": "설치된 메모리 엔진이 없습니다. 내장 메모리를 사용 중입니다.",
+      "Built-in memory is active. Install or enable an engine to use it for all Bots.": "내장 메모리를 사용 중입니다. 엔진을 설치하거나 활성화하면 모든 Bots에 적용됩니다.",
+      "Revision {revision}": "리비전 {revision}",
+      "Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.": "모든 Bots에서 사용 중입니다. 업데이트하거나 삭제하기 전에 비활성화하세요. 비활성화하면 내장 메모리로 돌아갑니다.",
+      "Uninstalling removes the engine package only; memories are kept.": "제거하면 엔진 패키지만 삭제되며 기억은 유지됩니다.",
+      "Switch to this engine": "이 엔진으로 전환",
+      "Check for update": "업데이트 확인",
+      "Inspecting…": "확인 중…",
+      "Click again to uninstall.": "다시 클릭하면 제거됩니다.",
+      "Install a memory engine": "메모리 엔진 설치",
+      "Install source": "설치 소스",
+      "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository 또는 /absolute/local/folder",
+      "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "명시적인 GitHub 저장소 URL 또는 로컬 폴더의 절대 경로를 입력하세요. 검사는 패키지를 읽기만 하며 실행하지 않습니다.",
+      "Enter a GitHub repository URL or an absolute local folder.": "GitHub 저장소 URL 또는 로컬 폴더의 절대 경로를 입력하세요.",
+      "Inspect package": "패키지 검사",
+      "Inspection did not return an install review.": "검사에서 설치 검토 정보가 반환되지 않았습니다.",
+      "Review installation: {id}": "설치 검토: {id}",
+      "Review update: {id}": "업데이트 검토: {id}",
+      "Engine ID": "엔진 ID",
+      "Version": "버전",
+      "Revision": "리비전",
+      "Digest": "다이제스트",
+      "Local folder": "로컬 폴더",
+      "Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.": "메모리 엔진은 네이티브 코드이며 Bots 호스트 권한으로 임의 코드를 실행할 수 있습니다. 신뢰하는 패키지만 설치하세요. 검사는 패키지를 실행하지 않습니다. 설치하면 검토한 패키지가 저장되고 활성화할 때 실행됩니다.",
+      "Install engine": "엔진 설치",
+      "Install update": "업데이트 설치",
+      "Operation failed.": "작업에 실패했습니다.",
       "Add capability": "기능 추가",
       "No capabilities saved": "저장된 기능 없음",
       Type: "유형",
@@ -13969,6 +14056,35 @@ var init_es = __esm({
       "Engine failed to load. Using built-in memory.": "No se pudo cargar el motor. Se usa la memoria integrada.",
       "Active for all Bots. Disable to use built-in memory.": "Activo para todos los Bots. Desactívalo para usar la memoria integrada.",
       "Built-in memory is active. Removing this offline package keeps your memories.": "Se usa la memoria integrada. Desinstalar este paquete sin conexión conserva los recuerdos.",
+      "Bots is read-only. Memory engines cannot be changed.": "Bots es de solo lectura. No se pueden cambiar los motores de memoria.",
+      "A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.": "Se encontró un motor de memoria anterior de Bots. Vuelve a instalar un motor para seguir usándolo; tus recuerdos se conservan.",
+      "No memory engines installed. Built-in memory is active.": "No hay motores de memoria instalados. Se usa la memoria integrada.",
+      "Built-in memory is active. Install or enable an engine to use it for all Bots.": "Se usa la memoria integrada. Instala o activa un motor para usarlo en todos los Bots.",
+      "Revision {revision}": "Revisión {revision}",
+      "Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.": "En uso para todos los Bots. Desactívalo antes de actualizarlo o desinstalarlo; al desactivarlo se vuelve a la memoria integrada.",
+      "Uninstalling removes the engine package only; memories are kept.": "Desinstalar solo elimina el paquete del motor; los recuerdos se conservan.",
+      "Switch to this engine": "Cambiar a este motor",
+      "Check for update": "Buscar actualización",
+      "Inspecting…": "Inspeccionando…",
+      "Click again to uninstall.": "Haz clic de nuevo para desinstalar.",
+      "Install a memory engine": "Instalar un motor de memoria",
+      "Install source": "Origen de instalación",
+      "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository o /absolute/local/folder",
+      "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Introduce una URL de repositorio de GitHub explícita o una carpeta local absoluta. La inspección lee el paquete sin ejecutarlo.",
+      "Enter a GitHub repository URL or an absolute local folder.": "Introduce una URL de repositorio de GitHub o una carpeta local absoluta.",
+      "Inspect package": "Inspeccionar paquete",
+      "Inspection did not return an install review.": "La inspección no devolvió una revisión de instalación.",
+      "Review installation: {id}": "Revisar instalación: {id}",
+      "Review update: {id}": "Revisar actualización: {id}",
+      "Engine ID": "ID del motor",
+      "Version": "Versión",
+      "Revision": "Revisión",
+      "Digest": "Resumen",
+      "Local folder": "Carpeta local",
+      "Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.": "Los motores de memoria son código nativo y pueden ejecutar código arbitrario con los permisos del host de Bots. Instala solo paquetes de confianza. La inspección no ejecuta el paquete; al instalarlo se guarda este paquete revisado, que se ejecuta cuando lo activas.",
+      "Install engine": "Instalar motor",
+      "Install update": "Instalar actualización",
+      "Operation failed.": "La operación falló.",
       "Add capability": "Añadir capacidad",
       "No capabilities saved": "No hay capacidades guardadas",
       Type: "Tipo",
@@ -18603,6 +18719,35 @@ var init_fr = __esm({
       "Engine failed to load. Using built-in memory.": "Échec du chargement du moteur. La mémoire intégrée est utilisée.",
       "Active for all Bots. Disable to use built-in memory.": "Actif pour tous les Bots. Désactivez-le pour utiliser la mémoire intégrée.",
       "Built-in memory is active. Removing this offline package keeps your memories.": "La mémoire intégrée est active. La suppression de ce paquet hors ligne conserve les souvenirs.",
+      "Bots is read-only. Memory engines cannot be changed.": "Bots est en lecture seule. Impossible de modifier les moteurs de mémoire.",
+      "A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.": "Un ancien moteur de mémoire Bots a été trouvé. Réinstallez un moteur pour continuer à l’utiliser ; vos souvenirs sont conservés.",
+      "No memory engines installed. Built-in memory is active.": "Aucun moteur de mémoire installé. La mémoire intégrée est active.",
+      "Built-in memory is active. Install or enable an engine to use it for all Bots.": "La mémoire intégrée est active. Installez ou activez un moteur pour l’utiliser sur tous les Bots.",
+      "Revision {revision}": "Révision {revision}",
+      "Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.": "Utilisé par tous les Bots. Désactivez-le avant de le mettre à jour ou de le désinstaller ; la désactivation revient à la mémoire intégrée.",
+      "Uninstalling removes the engine package only; memories are kept.": "La désinstallation supprime uniquement le paquet du moteur ; les souvenirs sont conservés.",
+      "Switch to this engine": "Passer à ce moteur",
+      "Check for update": "Rechercher une mise à jour",
+      "Inspecting…": "Vérification…",
+      "Click again to uninstall.": "Cliquez à nouveau pour désinstaller.",
+      "Install a memory engine": "Installer un moteur de mémoire",
+      "Install source": "Source d’installation",
+      "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository ou /absolute/local/folder",
+      "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Saisissez une URL de dépôt GitHub explicite ou un dossier local absolu. L’inspection lit le paquet sans l’exécuter.",
+      "Enter a GitHub repository URL or an absolute local folder.": "Saisissez une URL de dépôt GitHub ou un dossier local absolu.",
+      "Inspect package": "Inspecter le paquet",
+      "Inspection did not return an install review.": "L’inspection n’a pas renvoyé de récapitulatif d’installation.",
+      "Review installation: {id}": "Vérifier l’installation : {id}",
+      "Review update: {id}": "Vérifier la mise à jour : {id}",
+      "Engine ID": "ID du moteur",
+      "Version": "Version",
+      "Revision": "Révision",
+      "Digest": "Empreinte",
+      "Local folder": "Dossier local",
+      "Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.": "Les moteurs de mémoire sont du code natif et peuvent exécuter du code arbitraire avec les autorisations d’hôte de Bots. N’installez que des paquets de confiance. L’inspection n’exécute pas le paquet ; l’installation enregistre ce paquet vérifié, qui s’exécute lorsque vous l’activez.",
+      "Install engine": "Installer le moteur",
+      "Install update": "Installer la mise à jour",
+      "Operation failed.": "L’opération a échoué.",
       "Add capability": "Ajouter une capacité",
       "No capabilities saved": "Aucune capacité enregistrée",
       "Type": "Type",
@@ -23196,6 +23341,35 @@ var init_de = __esm({
       "Engine failed to load. Using built-in memory.": "Modul konnte nicht geladen werden. Der integrierte Speicher wird verwendet.",
       "Active for all Bots. Disable to use built-in memory.": "Für alle Bots aktiv. Zum Wechsel zum integrierten Speicher deaktivieren.",
       "Built-in memory is active. Removing this offline package keeps your memories.": "Der integrierte Speicher ist aktiv. Bei der Deinstallation dieses Offlinepakets bleiben Erinnerungen erhalten.",
+      "Bots is read-only. Memory engines cannot be changed.": "Bots ist schreibgeschützt. Speichermodule können nicht geändert werden.",
+      "A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.": "Ein früheres Bots-Speichermodul wurde gefunden. Installiere ein Modul erneut, um es weiter zu verwenden; deine Erinnerungen bleiben erhalten.",
+      "No memory engines installed. Built-in memory is active.": "Keine Speichermodule installiert. Der integrierte Speicher ist aktiv.",
+      "Built-in memory is active. Install or enable an engine to use it for all Bots.": "Der integrierte Speicher ist aktiv. Installiere oder aktiviere ein Modul, um es für alle Bots zu nutzen.",
+      "Revision {revision}": "Revision {revision}",
+      "Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.": "Für alle Bots aktiv. Deaktiviere es vor einer Aktualisierung oder Deinstallation; nach dem Deaktivieren wird wieder der integrierte Speicher verwendet.",
+      "Uninstalling removes the engine package only; memories are kept.": "Beim Deinstallieren wird nur das Modulpaket entfernt; Erinnerungen bleiben erhalten.",
+      "Switch to this engine": "Zu diesem Modul wechseln",
+      "Check for update": "Nach Aktualisierung suchen",
+      "Inspecting…": "Wird geprüft…",
+      "Click again to uninstall.": "Zum Deinstallieren erneut klicken.",
+      "Install a memory engine": "Speichermodul installieren",
+      "Install source": "Installationsquelle",
+      "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository oder /absolute/local/folder",
+      "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Gib eine explizite GitHub-Repository-URL oder einen absoluten lokalen Ordner ein. Die Prüfung liest das Paket, ohne es auszuführen.",
+      "Enter a GitHub repository URL or an absolute local folder.": "Gib eine GitHub-Repository-URL oder einen absoluten lokalen Ordner ein.",
+      "Inspect package": "Paket prüfen",
+      "Inspection did not return an install review.": "Die Prüfung hat keine Installationsübersicht zurückgegeben.",
+      "Review installation: {id}": "Installation prüfen: {id}",
+      "Review update: {id}": "Aktualisierung prüfen: {id}",
+      "Engine ID": "Modul-ID",
+      "Version": "Version",
+      "Revision": "Revision",
+      "Digest": "Prüfsumme",
+      "Local folder": "Lokaler Ordner",
+      "Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it.": "Speichermodule sind nativer Code und können beliebigen Code mit den Host-Berechtigungen von Bots ausführen. Installiere nur Pakete, denen du vertraust. Die Prüfung führt das Paket nicht aus; bei der Installation wird dieses geprüfte Paket gespeichert, das erst beim Aktivieren ausgeführt wird.",
+      "Install engine": "Modul installieren",
+      "Install update": "Aktualisierung installieren",
+      "Operation failed.": "Vorgang fehlgeschlagen.",
       "Add capability": "Fähigkeit hinzufügen",
       "No capabilities saved": "Noch keine Fähigkeiten gespeichert",
       Type: "Typ",
@@ -40165,7 +40339,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     imRetry: (id) => after(call2("im-retry", { id })),
     imLoginStart: (payload) => call2("im-login-start", payload),
     imLoginWait: (payload) => call2("im-login-wait", payload),
-    manageMemoryPackage: (action) => after(call2("memory-package", { action })),
+    manageMemoryPackage: (payload) => after(call2("memory-package", payload)),
     saveCapability: (capability) => after(call2("capability-save", capability)),
     deleteCapability: (name) => after(call2("capability-delete", { name })),
     approveCapability: (name) => after(call2("capability-approve", { name })),
@@ -71552,32 +71726,249 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
     )
   );
 }
-function MemoryPackage({ entry, actions, run: run2, readOnly }) {
-  const [busy, setBusy] = (0, import_react48.useState)(false);
-  const button = (action, label) => (0, import_react48.createElement)("button", {
-    type: "button",
-    className: "bt-soft bt-soft-sm",
-    disabled: readOnly || busy,
-    onClick: () => {
-      setBusy(true);
-      void run2(actions.manageMemoryPackage(action).finally(() => setBusy(false)));
+var memoryError = (failure) => failure?.message ?? String(failure);
+function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
+  const engines = [...entry.engines ?? []];
+  const notify2 = typeof run2 === "function" ? run2 : (promise) => promise;
+  const [source, setSource] = (0, import_react48.useState)("");
+  const [review, setReview] = (0, import_react48.useState)(null);
+  const [busy, setBusy] = (0, import_react48.useState)(null);
+  const [error, setError] = (0, import_react48.useState)("");
+  const [confirming, setConfirming] = (0, import_react48.useState)("");
+  const locked = (0, import_react48.useRef)(false);
+  (0, import_react48.useEffect)(() => {
+    if (!confirming) return void 0;
+    const timer3 = setTimeout(() => setConfirming(""), 4e3);
+    return () => clearTimeout(timer3);
+  }, [confirming]);
+  const disabled = readOnly || Boolean(busy);
+  const act = async (key, payload) => {
+    if (readOnly || locked.current) return { ok: false, skipped: true };
+    locked.current = true;
+    setBusy(key);
+    setError("");
+    let failure = null;
+    try {
+      const task = Promise.resolve().then(() => actions.manageMemoryPackage(payload));
+      task.catch((caught) => {
+        failure = caught;
+      });
+      let accepted;
+      try {
+        accepted = await notify2(task);
+      } catch (caught) {
+        throw caught ?? failure;
+      }
+      let result;
+      try {
+        result = await task;
+      } catch (caught) {
+        throw caught ?? failure;
+      }
+      if (accepted === false) throw failure ?? new Error(t("Operation failed."));
+      return { ok: true, result };
+    } catch (caught) {
+      const reason = caught ?? failure;
+      setError(memoryError(reason));
+      return { ok: false, error: reason };
+    } finally {
+      locked.current = false;
+      setBusy(null);
     }
+  };
+  const acceptReview = (result, mode) => {
+    if (!result?.reviewId || !result.id) {
+      setError(t("Inspection did not return an install review."));
+      return;
+    }
+    setReview({ ...result, mode });
+  };
+  const inspectSource = async (event) => {
+    event?.preventDefault?.();
+    if (disabled || locked.current) return;
+    const value = source.trim();
+    if (!value) {
+      setError(t("Enter a GitHub repository URL or an absolute local folder."));
+      return;
+    }
+    setConfirming("");
+    setReview(null);
+    const outcome = await act("inspect", { action: "inspect", source: value });
+    if (outcome.ok) acceptReview(outcome.result, "install");
+  };
+  const inspectUpdate = async (id) => {
+    if (disabled || locked.current) return;
+    setConfirming("");
+    setReview(null);
+    const outcome = await act(`inspect:${id}`, { action: "inspect", id });
+    if (outcome.ok) acceptReview(outcome.result, "update");
+  };
+  const installReview = async () => {
+    if (!review?.reviewId || disabled || locked.current) return;
+    const { mode, id } = review;
+    const outcome = await act(`install:${id}`, { action: "install", reviewId: review.reviewId });
+    if (outcome.skipped) return;
+    setReview(null);
+    if (outcome.ok && mode === "install") setSource("");
+  };
+  const enable = async (id) => {
+    if (disabled || locked.current) return;
+    setConfirming("");
+    const outcome = await act(`enable:${id}`, { action: "enable", id });
+    if (outcome.ok) setReview(null);
+  };
+  const disable = async (id) => {
+    if (disabled || locked.current) return;
+    setConfirming("");
+    const outcome = await act(`disable:${id}`, { action: "disable", id });
+    if (outcome.ok) setReview(null);
+  };
+  const uninstall = async (id) => {
+    if (disabled || locked.current) return;
+    if (confirming !== id) {
+      setConfirming(id);
+      return;
+    }
+    setConfirming("");
+    const outcome = await act(`uninstall:${id}`, { action: "uninstall", id });
+    if (outcome.ok) setReview(null);
+  };
+  const button = (action, label, onClick, className = "bt-soft bt-soft-sm") => (0, import_react48.createElement)("button", {
+    type: "button",
+    className,
+    "data-action": action,
+    disabled,
+    onClick
   }, label);
+  const meta = (engine) => {
+    const parts = [engine.source];
+    if (engine.revision) parts.push(t("Revision {revision}", { revision: engine.revision.slice(0, 12) }));
+    return parts.filter(Boolean).join(" · ");
+  };
+  const infoRow = (label, value, code = false) => (0, import_react48.createElement)(
+    "div",
+    { className: "bt-set-row bt-bs-row" },
+    (0, import_react48.createElement)("span", { className: "bt-set-copy" }, (0, import_react48.createElement)("span", { className: "bt-bs-label" }, t(label))),
+    code ? (0, import_react48.createElement)("code", { className: "bt-plg-code" }, String(value ?? "")) : (0, import_react48.createElement)("span", { className: "bt-set-hint" }, String(value ?? ""))
+  );
+  const reviewCard = review ? (0, import_react48.createElement)(
+    "div",
+    { className: "bt-set-card", "data-review": review.mode },
+    (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("strong", null, review.mode === "update" ? t("Review update: {id}", { id: review.id }) : t("Review installation: {id}", { id: review.id }))),
+    infoRow("Engine ID", review.id),
+    infoRow("Version", review.version),
+    infoRow("Source", review.source),
+    infoRow("Revision", review.revision || t("Local folder")),
+    infoRow("Digest", review.digest, true),
+    (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)(
+      "div",
+      { className: "bt-plg-banner", "data-tone": "warn", role: "alert" },
+      (0, import_react48.createElement)("span", null, t("Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it."))
+    )),
+    (0, import_react48.createElement)(
+      "div",
+      { className: "bt-set-row bt-task-foot" },
+      (0, import_react48.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled, onClick: () => {
+        if (!disabled) setReview(null);
+      } }, t("Cancel")),
+      (0, import_react48.createElement)(
+        "button",
+        { type: "button", className: "bt-send bt-soft-sm", "data-action": "confirm-install", disabled, onClick: () => installReview() },
+        busy === `install:${review.id}` ? t("Installing…") : review.mode === "update" ? t("Install update") : t("Install engine")
+      )
+    )
+  ) : null;
   return (0, import_react48.createElement)(
     import_react48.Fragment,
     null,
     (0, import_react48.createElement)("div", { className: "bt-la-sec-head" }, (0, import_react48.createElement)("h3", null, t("Bots memory engine"))),
-    (0, import_react48.createElement)("div", { className: "bt-set-card" }, (0, import_react48.createElement)(
+    readOnly ? (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-set-hint", role: "status" }, t("Bots is read-only. Memory engines cannot be changed."))) : null,
+    entry.failed ? (0, import_react48.createElement)("div", { className: "bt-plg-banner", "data-tone": "error", role: "alert" }, (0, import_react48.createElement)("span", null, t("Engine failed to load. Using built-in memory."))) : null,
+    entry.legacy ? (0, import_react48.createElement)("div", { className: "bt-plg-banner", "data-tone": "warn", role: "status" }, (0, import_react48.createElement)("span", null, t("A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept."))) : null,
+    error ? (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-danger bt-set-hint", role: "alert" }, error)) : null,
+    (0, import_react48.createElement)(
       "div",
-      { className: "bt-set-row" },
+      { className: "bt-set-card" },
+      engines.length === 0 ? (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-set-hint" }, t("No memory engines installed. Built-in memory is active."))) : (0, import_react48.createElement)(
+        import_react48.Fragment,
+        null,
+        entry.active ? null : (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-set-hint" }, t("Built-in memory is active. Install or enable an engine to use it for all Bots."))),
+        engines.map((engine) => {
+          const active = entry.active === engine.id;
+          const switching = Boolean(entry.active) && !active;
+          return (0, import_react48.createElement)(
+            "div",
+            { key: engine.id, className: "bt-connector", "data-engine": engine.id },
+            (0, import_react48.createElement)(
+              "div",
+              { className: "bt-connector-head" },
+              (0, import_react48.createElement)(
+                "span",
+                { className: "bt-connector-text" },
+                (0, import_react48.createElement)(
+                  "span",
+                  { className: "bt-connector-title" },
+                  (0, import_react48.createElement)("span", { className: "bt-connector-name" }, engine.id),
+                  (0, import_react48.createElement)("span", { className: "bt-tag" }, `v${engine.version}`),
+                  active ? (0, import_react48.createElement)("span", { className: "bt-tag" }, t("In use")) : null
+                ),
+                (0, import_react48.createElement)("span", { className: "bt-connector-status" }, meta(engine)),
+                (0, import_react48.createElement)("span", { className: "bt-set-hint" }, active ? t("Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.") : t("Uninstalling removes the engine package only; memories are kept."))
+              ),
+              (0, import_react48.createElement)(
+                "span",
+                { className: "bt-connector-actions" },
+                active ? button("disable", t("Disable"), () => disable(engine.id)) : (0, import_react48.createElement)(
+                  import_react48.Fragment,
+                  null,
+                  button("enable", switching ? t("Switch to this engine") : t("Enable"), () => enable(engine.id)),
+                  button("update", busy === `inspect:${engine.id}` ? t("Inspecting…") : t("Check for update"), () => inspectUpdate(engine.id)),
+                  button("uninstall", confirming === engine.id ? t("Click again to uninstall.") : t("Uninstall"), () => uninstall(engine.id))
+                )
+              )
+            )
+          );
+        })
+      )
+    ),
+    reviewCard,
+    (0, import_react48.createElement)(
+      "div",
+      { className: "bt-set-card" },
       (0, import_react48.createElement)(
-        "div",
-        { className: "bt-set-main" },
-        (0, import_react48.createElement)("strong", null, "dk-dsh-mem"),
-        (0, import_react48.createElement)("div", { className: "bt-set-hint" }, entry.failed ? t("Engine failed to load. Using built-in memory.") : entry.active ? t("Active for all Bots. Disable to use built-in memory.") : t("Built-in memory is active. Removing this offline package keeps your memories."))
-      ),
-      !entry.installed ? button("install", t("Install")) : entry.active ? button("disable", t("Disable")) : (0, import_react48.createElement)(import_react48.Fragment, null, button("enable", t("Enable")), button("uninstall", t("Uninstall")))
-    ))
+        "form",
+        { onSubmit: (event) => inspectSource(event) },
+        (0, import_react48.createElement)(
+          "label",
+          { className: "bt-set-row bt-bs-row bt-bs-stack" },
+          (0, import_react48.createElement)(
+            "span",
+            { className: "bt-set-copy" },
+            (0, import_react48.createElement)("span", { className: "bt-bs-label" }, t("Install a memory engine")),
+            (0, import_react48.createElement)("span", { className: "bt-set-hint" }, t("Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it."))
+          ),
+          (0, import_react48.createElement)("input", {
+            className: "bt-input",
+            type: "text",
+            value: source,
+            disabled,
+            spellCheck: false,
+            placeholder: t("https://github.com/owner/repository or /absolute/local/folder"),
+            "aria-label": t("Install source"),
+            onChange: (event) => setSource(event.target.value)
+          })
+        ),
+        (0, import_react48.createElement)(
+          "div",
+          { className: "bt-set-row bt-task-foot" },
+          (0, import_react48.createElement)(
+            "button",
+            { type: "button", className: "bt-send bt-soft-sm", "data-action": "inspect", disabled, onClick: () => inspectSource() },
+            busy === "inspect" ? t("Inspecting…") : t("Inspect package")
+          )
+        )
+      )
+    )
   );
 }
 function CapabilitiesPage({ roster, actions, run: run2 }) {

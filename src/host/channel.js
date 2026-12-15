@@ -1087,7 +1087,7 @@ export function install(rt) {
           await rt.prepareStateCatalog()
           await rt.loadSecrets()
           const answer = liveAnswer()
-          const { api: _, telemetryPrompt: _tp, releaseNotes: _rn, userQuestions: _uq, sessionQueues: _sq, sideAppOpens: _sao, ...remoteLive } = answer.value
+          const { api: _, memoryPackage: _memoryPackage, telemetryPrompt: _tp, releaseNotes: _rn, userQuestions: _uq, sessionQueues: _sq, sideAppOpens: _sao, ...remoteLive } = answer.value
           const liveValue = remote
             ? {
               ...remoteLive,
@@ -1608,7 +1608,7 @@ export function install(rt) {
         case 'memory-package':
           if (remote || !rt.manageMemoryPackage) return fail('Local Bots memory management unavailable.', 'bot/refused')
           await rt.load()
-          return ok(rt.manageMemoryPackage(body.action))
+          return ok(await rt.manageMemoryPackage(body))
         case 'capability-save':
         case 'capability-delete':
         case 'capability-approve':
@@ -3337,6 +3337,13 @@ export function install(rt) {
         let requestOrigin
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
+        if (endpoint === 'memory-package') {
+          const origin = request.headers?.get('origin')
+          const site = request.headers?.get('sec-fetch-site')
+          if ((origin && origin !== requestOrigin) || (site && site !== 'same-origin' && site !== 'none')) {
+            return Response.json(fail('Local Bots memory management unavailable.', 'bot/refused'), { status: 403 })
+          }
+        }
         const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin })
         const headers = { 'content-type': 'application/json' }
         if (endpoint === 'session-trace' || endpoint === 'session-subagents') headers['cache-control'] = 'no-store'
