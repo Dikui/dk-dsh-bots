@@ -2060,17 +2060,16 @@ export function FooterAccount(props) {
 
 // The only entry registered in every mode: in Agent mode the whole Bot surface is
 // withdrawn, and this button in the shell's own footer is the way back.
-export function BotReturn({ wide, useSurface, useRoster, actions }) {
+export function BotReturn({ useSurface, useRoster, actions }) {
   const mode = useSurface(value => value.mode)
   const ready = useRoster(value => value.ready)
+  const main = useRoster(value => value.byId[value.mainBotId])
   // Agent mode draws no team sidebar; there this button is the team interface.
   useReportReady(mode === 'agent' && ready)
   if (mode !== 'agent') return null
   const label = t('Back to DS Bot')
-  return h('button', { type: 'button', className: 'bt-return', 'aria-label': label, title: label, onClick: () => actions.setSurface('bot') },
-    h(BotMark, { look: MAIN_LOOK, size: 20 }),
-    wide ? h('span', { className: 'bt-return-name' }, label) : null,
-    wide ? h('span', { className: 'bt-return-swap', 'aria-hidden': true }, h(SwitchIcon)) : null)
+  return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: () => actions.setSurface('bot') },
+    h(BotAvatar, { bot: main, size: 24 }))
 }
 
 // Agent mode has none of the shell-group styles, so the return button carries its own.
@@ -2087,6 +2086,9 @@ export const RETURN_CSS = `
 .bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-return-swap{display:inline-flex;flex:none;line-height:0;opacity:.55}
 .bt-return-swap svg{width:16px;height:16px}
+/* Agent mode: the way back to the team is the Main Bot's small avatar, no label. */
+.bt-return-avatar{box-sizing:border-box;flex:none;width:32px;height:32px;min-height:0;padding:4px;gap:0;background:transparent;border-radius:999px}
+.bt-return-avatar:hover{background:var(--bt-return-fill-hover)}
 `
 
 export function BrandMark({ size = 24 }) {

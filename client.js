@@ -83145,18 +83145,17 @@ function FooterAccount(props) {
   if (seated) return null;
   return (0, import_react67.createElement)("span", { className: "bt-foot-account" }, (0, import_react67.createElement)(AccountLauncher, { ...props, seat: false }));
 }
-function BotReturn({ wide, useSurface, useRoster, actions }) {
+function BotReturn({ useSurface, useRoster, actions }) {
   const mode = useSurface((value) => value.mode);
   const ready = useRoster((value) => value.ready);
+  const main = useRoster((value) => value.byId[value.mainBotId]);
   useReportReady(mode === "agent" && ready);
   if (mode !== "agent") return null;
   const label = t("Back to DS Bot");
   return (0, import_react67.createElement)(
     "button",
-    { type: "button", className: "bt-return", "aria-label": label, title: label, onClick: () => actions.setSurface("bot") },
-    (0, import_react67.createElement)(BotMark, { look: MAIN_LOOK, size: 20 }),
-    wide ? (0, import_react67.createElement)("span", { className: "bt-return-name" }, label) : null,
-    wide ? (0, import_react67.createElement)("span", { className: "bt-return-swap", "aria-hidden": true }, (0, import_react67.createElement)(SwitchIcon)) : null
+    { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: () => actions.setSurface("bot") },
+    (0, import_react67.createElement)(BotAvatar, { bot: main, size: 24 })
   );
 }
 var RETURN_CSS = `
@@ -83172,6 +83171,9 @@ var RETURN_CSS = `
 .bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-return-swap{display:inline-flex;flex:none;line-height:0;opacity:.55}
 .bt-return-swap svg{width:16px;height:16px}
+/* Agent mode: the way back to the team is the Main Bot's small avatar, no label. */
+.bt-return-avatar{box-sizing:border-box;flex:none;width:32px;height:32px;min-height:0;padding:4px;gap:0;background:transparent;border-radius:999px}
+.bt-return-avatar:hover{background:var(--bt-return-fill-hover)}
 `;
 function BrandMark({ size = 24 }) {
   return (0, import_react67.createElement)("span", { className: "bt-brand-whale" }, (0, import_react67.createElement)(BotMark, { look: MAIN_LOOK, size }));
