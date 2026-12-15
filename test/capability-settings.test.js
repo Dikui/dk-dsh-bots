@@ -100,10 +100,15 @@ test('memory engines list state, active restrictions and read-only mode', async 
   const calls = []
   const m = mountMemory(entry, { actions: { manageMemoryPackage: async payload => { calls.push({ ...payload }); return entry } } })
   m.render()
-  assert.deepEqual(m.engineButtons('mem-a').map(textOf), ['Disable'])
-  assert.ok(m.text().includes('In use'))
+  assert.deepEqual(m.engineButtons('mem-a').map(b => b.props['data-action']), ['more', 'disable'])
+  assert.equal(m.engineRow('mem-a').props['data-active'], true)
+  assert.equal(m.engineRow('mem-b').props['data-active'], false)
+  assert.equal(m.engineButton('mem-a', 'more').props['aria-expanded'], false)
+  await m.clickIn('mem-a', 'more')
+  assert.equal(m.engineButton('mem-a', 'more').props['aria-expanded'], true)
+  assert.ok(textOf(m.engineRow('mem-a')).includes('Active'))
   assert.ok(m.text().includes('Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.'))
-  assert.deepEqual(m.engineButtons('mem-b').map(textOf), ['Switch to this engine', 'Check for update', 'Uninstall'])
+  assert.deepEqual(m.engineButtons('mem-b').map(b => b.props['data-action']), ['enable', 'more', 'update', 'uninstall'])
   assert.ok(m.text().includes('Uninstalling removes the engine package only; memories are kept.'))
   assert.equal(m.engineButton('mem-a', 'update'), undefined)
   assert.equal(m.engineButton('mem-a', 'uninstall'), undefined)
@@ -127,7 +132,11 @@ test('installing a memory engine inspects first, shows the native code warning, 
   const preview = reviewFor({ id: 'mem-new', version: '1.2.3', source: 'https://github.com/acme/mem', digest: 'c'.repeat(64), revision: 'd'.repeat(40) }, 'review-xyz')
   const m = mountMemory(noPackage, { actions: { manageMemoryPackage: async payload => { calls.push({ ...payload }); return payload.action === 'inspect' ? preview : { ...noPackage, engines: [preview] } } } })
   m.render()
-  assert.ok(m.text().includes('No memory engines installed. Built-in memory is active.'))
+  assert.ok(m.text().includes('Built-in Memory'))
+  assert.equal(m.nodes().find(n => n.props['data-builtin']).props['data-active'], true)
+  assert.equal(m.button('toggle-install').props['aria-expanded'], false)
+  await m.click('toggle-install')
+  assert.equal(m.button('toggle-install').props['aria-expanded'], true)
   m.setSource('  https://github.com/acme/mem  ')
   await m.inspect()
   assert.deepEqual(calls, [{ action: 'inspect', source: 'https://github.com/acme/mem' }])
@@ -141,6 +150,8 @@ test('installing a memory engine inspects first, shows the native code warning, 
   assert.deepEqual(calls[1], { action: 'install', reviewId: 'review-xyz' })
   assert.ok(!m.text().includes('Review installation:'))
   assert.equal(m.input().props.value, '')
+  assert.equal(m.button('toggle-install').props['aria-expanded'], false)
+  assert.equal(calls.length, 2)
 })
 
 test('a local folder source is inspected and reviewed as a local folder without revision', async () => {
@@ -213,7 +224,21 @@ test('inactive engines update through inspect(id) and an explicit review, while 
   assert.ok(m.engineButton('mem-a', 'update'))
   assert.ok(m.engineButton('mem-a', 'uninstall'))
   assert.equal(textOf(m.engineButton('mem-a', 'enable')), 'Enable')
-  assert.ok(m.text().includes('Built-in memory is active. Install or enable an engine to use it for all Bots.'))
+  assert.equal(m.nodes().find(n => n.props['data-builtin']).props['data-active'], true)
+  assert.equal(m.button('restore'), undefined)
+})
+
+test('built-in card switches back by disabling only the active package', async () => {
+  const calls = []
+  const m = mountMemory({ ...noPackage, engines: [memA, memB], active: memB.id }, {
+    actions: { manageMemoryPackage: async payload => { calls.push({ ...payload }) } },
+  })
+  m.render()
+  const builtin = m.nodes().find(n => n.props['data-builtin'])
+  assert.equal(builtin.props['data-active'], false)
+  assert.deepEqual(walk(builtin).filter(n => n.type === 'button').map(textOf), ['Enable'])
+  await m.click('restore')
+  assert.deepEqual(calls, [{ action: 'disable', id: memB.id }])
 })
 
 test('enable/switch, disable and confirmed uninstall send only the selected engine action', async () => {
