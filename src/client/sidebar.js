@@ -2086,7 +2086,7 @@ export const RETURN_CSS = `
 body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
 /* Agent mode: the way back to the team is the Main Bot's small avatar, no label. */
 .bt-return-avatar{width:32px;height:32px;padding:4px}
-.bt-return-avatar:hover{background:var(--bt-return-fill-hover)}
+.bt-return-avatar:hover{background:transparent}
 `
 
 export function BrandMark({ size = 24 }) {

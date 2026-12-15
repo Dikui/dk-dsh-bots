@@ -84033,7 +84033,7 @@ var RETURN_CSS = `
 body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
 /* Agent mode: the way back to the team is the Main Bot's small avatar, no label. */
 .bt-return-avatar{width:32px;height:32px;padding:4px}
-.bt-return-avatar:hover{background:var(--bt-return-fill-hover)}
+.bt-return-avatar:hover{background:transparent}
 `;
 function BrandMark({ size = 24 }) {
   return (0, import_react67.createElement)("span", { className: "bt-brand-whale" }, (0, import_react67.createElement)(BotMark, { look: MAIN_LOOK, size }));
