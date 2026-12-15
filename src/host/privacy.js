@@ -5579,6 +5579,16 @@ export function install(rt) {
         if (bot) throw closed(bot, 'memory')
         return
       }
+      case 'memory_list':
+      case 'memory_read':
+      case 'memory_write':
+      case 'memory_delete': {
+        const rawScope = args.scope ?? args.scope_id
+        const normalized = typeof rawScope === 'string' && rawScope.startsWith('bot:') ? rawScope.slice(4) : rawScope
+        const bot = target(rawScope) ?? target(normalized)
+        if (bot) throw closed(bot, 'memory')
+        return
+      }
       default:
     }
   }

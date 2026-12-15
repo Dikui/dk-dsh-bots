@@ -23,6 +23,8 @@ export const READ_ONLY_TOOLS = new Set([
   'list_bots',
   'bot_recall',
   'recall',
+  'memory_list',
+  'memory_read',
 ])
 
 export const MUTATING_FILE_TOOLS = new Set(['write', 'edit', 'apply_patch'])

@@ -94,6 +94,7 @@ export const NON_WORK_TOOLS = new Set([
   'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'message_bot', 'stop_bot',
   'list_bots', 'list_bot_models', 'post_to_group', 'group_relay',
   'bot_remember', 'bot_forget', 'bot_recall', 'remember', 'forget', 'recall',
+  'memory_list', 'memory_read', 'memory_write', 'memory_delete',
   'read_own_chat', 'read_group_chat',
   'list_secrets', 'list_capabilities', 'list_connectors',
 ])

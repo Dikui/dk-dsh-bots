@@ -55,7 +55,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'api-set', 'api-token-create', 'api-token-update', 'api-token-revoke', 'api-audit', 'api-audit-clear',
   'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
-  'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
+  'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
   'learning-answer',
   'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'usage-summary', 'memory-edit', 'memory-add', 'markdown-image', 'image',
   'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send', 'btw-delete',
@@ -1621,6 +1621,8 @@ export function install(rt) {
         case 'memory-ask':
         case 'memory-pin':
         case 'memory-tidy-undo':
+        case 'memory-dream':
+        case 'memory-import-legacy':
         case 'memory-layer':
         case 'memory-move':
         case 'memory-forget':

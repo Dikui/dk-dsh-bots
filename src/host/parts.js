@@ -2488,6 +2488,11 @@ export function install(rt) {
     const sessionId = agent.session.id
     const target = inTurn ? lines.hard : lines.check
     const formatError = error => (error?.cause ? `${error} (cause: ${error.cause?.message ?? error.cause})` : error)
+    await rt.flushMemoryBeforeCompaction?.(sessionId, {
+      reason: inTurn ? 'overflow-checkpoint' : 'idle-checkpoint',
+      timeoutMs: inTurn ? 3_000 : 8_000,
+      signal,
+    })?.catch(error => rt.warn('ds-bot: memory flush before condense of %s failed: %s', agent.id, error))
     condensing.add(sessionId)
     try {
       // Through the service itself, past DS Bot's own wrapper: only a call on the
@@ -2569,6 +2574,11 @@ export function install(rt) {
     const epochBefore = contextRuntime.epochOf(agent.id)
     let result
     let requested
+    await rt.flushMemoryBeforeCompaction?.(agent.id, {
+      reason: 'cli-compact',
+      timeoutMs: 8_000,
+      signal,
+    })?.catch(error => rt.warn('ds-bot: memory flush before local condense of %s failed: %s', agent.id, error))
     try {
       // Under the agent's maintenance, so no turn starts on the CLI session meanwhile.
       result = await agent.runMaintenance(held => {
@@ -4740,6 +4750,13 @@ export function install(rt) {
     // A tool-history repair rotation starts with tool blocks stripped into plain text so
     // the handoff note succeeds even when the session contains orphan tool_use blocks.
     const tryToolRepairNote = job.toolHistoryRepair === true && !local && !job.bare && bot !== undefined
+    if (!job.bare && !job.contentBlocked && bot !== undefined) {
+      await rt.flushMemoryBeforeCompaction?.(agent.id, {
+        reason: 'part-switch',
+        timeoutMs: 8_000,
+        signal,
+      })?.catch(error => rt.warn('ds-bot: memory flush before part switch of %s failed: %s', agent.id, error))
+    }
     if (tryToolRepairNote || (!job.bare && !job.preset && !job.engine && !job.overflow && job.cutoff !== true && job.runtimeLost !== true && job.failed === undefined && !whole && bot !== undefined)) {
       try {
         const timeoutMs = tryToolRepairNote ? TOOL_REPAIR_NOTE_TIMEOUT_MS : NOTE_TIMEOUT_MS

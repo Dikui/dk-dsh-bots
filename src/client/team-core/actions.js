@@ -662,6 +662,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     memoryLayer: (id, entry, always) => call('memory-layer', { ...memoryOf(id), topic: entry.topic, text: entry.text, always }),
     memoryMove: (id, entry, to) => call('memory-move', { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, to }),
     memoryTidyUndo: (id, scope, batch) => call('memory-tidy-undo', { ...memoryOf(id), scope, batch }),
+    memoryDream: (id, scope) => call('memory-dream', { ...memoryOf(id), ...(scope ? { scope } : {}), force: true }),
+    memoryImportLegacy: (id, scope) => call('memory-import-legacy', { ...memoryOf(id), ...(scope ? { scope } : {}) }),
     memoryPin: (id, entry, pin) => call('memory-pin', { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, pin }),
     memoryForget: (id, entry) => call('memory-forget', { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text }),
     memoryHistory: (id, before) => call('memory-history', { ...memoryOf(id), ...(before === undefined ? {} : { before }) }),

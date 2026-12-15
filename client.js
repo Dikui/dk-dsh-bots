@@ -1766,6 +1766,21 @@ var init_zh = __esm({
       "Remove from memory": "从记忆中删除",
       "until {day}": "有效至 {day}",
       "Tidied: {merged} merged, {moved} moved, {retired} archived": "已整理：合并 {merged} 条，移动 {moved} 条，归档 {retired} 条",
+      User: "用户",
+      Project: "项目",
+      Reference: "参考",
+      "{days}d old": "{days} 天前",
+      "Saved {days} days ago — verify before relying on it": "保存于 {days} 天前 — 使用前请核实是否仍然有效",
+      "Consolidate memory (Dream)": "整理长期记忆（Dream）",
+      "Dream now": "立即整理",
+      "Consolidating…": "正在整理…",
+      "Memory consolidation finished": "记忆整理完成",
+      "Dream snapshots ({count})": "整理快照（{count}）",
+      "Restore snapshot": "恢复此快照",
+      "{count} legacy memories found": "发现 {count} 条旧版记忆",
+      "Original files stay untouched": "原文件保持不变",
+      "Import legacy memories": "导入旧版记忆",
+      "Imported {imported} memories ({skipped} skipped)": "已导入 {imported} 条记忆（跳过 {skipped} 条）",
       "Only when needed": "需要时才读",
       "Move to…": "移到…",
       "Every conversation": "每次都带",
@@ -5804,6 +5819,21 @@ var init_ja = __esm({
       "Remove from memory": "メモリから削除",
       "until {day}": "{day} まで有効",
       "Tidied: {merged} merged, {moved} moved, {retired} archived": "整理完了: {merged} 件統合、{moved} 件移動、{retired} 件アーカイブ",
+      "User": "ユーザー",
+      "Project": "プロジェクト",
+      "Reference": "リファレンス",
+      "{days}d old": "{days} 日前",
+      "Saved {days} days ago — verify before relying on it": "{days} 日前に保存 — 参照前に現在も有効か確認してください",
+      "Consolidate memory (Dream)": "メモリを整理（Dream）",
+      "Dream now": "今すぐ整理",
+      "Consolidating…": "整理中…",
+      "Memory consolidation finished": "メモリ整理が完了しました",
+      "Dream snapshots ({count})": "整理スナップショット（{count}）",
+      "Restore snapshot": "このスナップショットに戻す",
+      "{count} legacy memories found": "{count} 件の旧メモリが見つかりました",
+      "Original files stay untouched": "元のファイルは変更されません",
+      "Import legacy memories": "旧メモリをインポート",
+      "Imported {imported} memories ({skipped} skipped)": "{imported} 件のメモリをインポートしました（{skipped} 件スキップ）",
       "Only when needed": "必要なときのみ参照",
       "Move to…": "移動先…",
       "Every conversation": "すべての会話で参照",
@@ -10409,6 +10439,21 @@ var init_ko = __esm({
       "Remove from memory": "메모리에서 삭제",
       "until {day}": "{day}까지 유효",
       "Tidied: {merged} merged, {moved} moved, {retired} archived": "정리됨: {merged}개 병합, {moved}개 이동, {retired}개 보관",
+      User: "사용자",
+      Project: "프로젝트",
+      Reference: "참조",
+      "{days}d old": "{days}일 전",
+      "Saved {days} days ago — verify before relying on it": "{days}일 전에 저장됨 — 참고하기 전에 유효성을 확인하세요",
+      "Consolidate memory (Dream)": "메모리 정리(Dream)",
+      "Dream now": "지금 정리",
+      "Consolidating…": "정리 중…",
+      "Memory consolidation finished": "메모리 정리가 완료되었습니다",
+      "Dream snapshots ({count})": "정리 스냅샷 ({count})",
+      "Restore snapshot": "이 스냅샷으로 복원",
+      "{count} legacy memories found": "이전 메모리 {count}개 발견됨",
+      "Original files stay untouched": "원본 파일은 변경되지 않습니다",
+      "Import legacy memories": "이전 메모리 가져오기",
+      "Imported {imported} memories ({skipped} skipped)": "메모리 {imported}개 가져옴({skipped}개 건너뜀)",
       "Only when needed": "필요할 때만 읽음",
       "Move to…": "이동…",
       "Every conversation": "모든 대화에 포함",
@@ -15025,6 +15070,21 @@ var init_es = __esm({
       "Remove from memory": "Quitar de la memoria",
       "until {day}": "hasta el {day}",
       "Tidied: {merged} merged, {moved} moved, {retired} archived": "Organizado: {merged} fusionadas, {moved} movidas, {retired} archivadas",
+      User: "Usuario",
+      Project: "Proyecto",
+      Reference: "Referencia",
+      "{days}d old": "hace {days} d",
+      "Saved {days} days ago — verify before relying on it": "Guardado hace {days} días: verifica que siga vigente antes de usarlo",
+      "Consolidate memory (Dream)": "Consolidar memoria (Dream)",
+      "Dream now": "Consolidar ahora",
+      "Consolidating…": "Consolidando…",
+      "Memory consolidation finished": "Consolidación de memoria finalizada",
+      "Dream snapshots ({count})": "Instantáneas de Dream ({count})",
+      "Restore snapshot": "Restaurar instantánea",
+      "{count} legacy memories found": "Se encontraron {count} memorias anteriores",
+      "Original files stay untouched": "Los archivos originales no se modifican",
+      "Import legacy memories": "Importar memorias anteriores",
+      "Imported {imported} memories ({skipped} skipped)": "Se importaron {imported} memorias ({skipped} omitidas)",
       "Only when needed": "Solo cuando sea necesario",
       "Move to…": "Mover a…",
       "Every conversation": "Cada conversación",
@@ -19607,6 +19667,21 @@ var init_fr = __esm({
       "Remove from memory": "Supprimer de la mémoire",
       "until {day}": "jusqu’au {day}",
       "Tidied: {merged} merged, {moved} moved, {retired} archived": "Trié : {merged} fusionné(s), {moved} déplacé(s), {retired} archivé(s)",
+      "User": "Utilisateur",
+      "Project": "Projet",
+      "Reference": "Référence",
+      "{days}d old": "il y a {days} j",
+      "Saved {days} days ago — verify before relying on it": "Enregistré il y a {days} jours — vérifiez son actualité avant de vous y fier",
+      "Consolidate memory (Dream)": "Consolider la mémoire (Dream)",
+      "Dream now": "Consolider maintenant",
+      "Consolidating…": "Consolidation…",
+      "Memory consolidation finished": "Consolidation de la mémoire terminée",
+      "Dream snapshots ({count})": "Instantanés Dream ({count})",
+      "Restore snapshot": "Restaurer l’instantané",
+      "{count} legacy memories found": "{count} anciennes mémoires trouvées",
+      "Original files stay untouched": "Les fichiers d’origine restent intacts",
+      "Import legacy memories": "Importer les anciennes mémoires",
+      "Imported {imported} memories ({skipped} skipped)": "{imported} mémoires importées ({skipped} ignorées)",
       "Only when needed": "Seulement au besoin",
       "Move to…": "Déplacer vers…",
       "Every conversation": "Chaque discussion",
@@ -24212,6 +24287,21 @@ var init_de = __esm({
       "Remove from memory": "Aus dem Gedächtnis löschen",
       "until {day}": "gültig bis {day}",
       "Tidied: {merged} merged, {moved} moved, {retired} archived": "Aufgeräumt: {merged} zusammengeführt, {moved} verschoben, {retired} archiviert",
+      User: "Benutzer",
+      Project: "Projekt",
+      Reference: "Referenz",
+      "{days}d old": "vor {days} T.",
+      "Saved {days} days ago — verify before relying on it": "Vor {days} Tagen gespeichert — vor Verwendung Aktualität prüfen",
+      "Consolidate memory (Dream)": "Erinnerung konsolidieren (Dream)",
+      "Dream now": "Jetzt konsolidieren",
+      "Consolidating…": "Konsolidiere…",
+      "Memory consolidation finished": "Erinnerungskonsolidierung abgeschlossen",
+      "Dream snapshots ({count})": "Dream-Snapshots ({count})",
+      "Restore snapshot": "Snapshot wiederherstellen",
+      "{count} legacy memories found": "{count} ältere Erinnerungen gefunden",
+      "Original files stay untouched": "Originaldateien bleiben unverändert",
+      "Import legacy memories": "Ältere Erinnerungen importieren",
+      "Imported {imported} memories ({skipped} skipped)": "{imported} Erinnerungen importiert ({skipped} übersprungen)",
       "Only when needed": "Nur bei Bedarf",
       "Move to…": "Verschieben nach…",
       "Every conversation": "In jedem Gespräch",
@@ -40085,6 +40175,8 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     memoryLayer: (id, entry, always) => call2("memory-layer", { ...memoryOf(id), topic: entry.topic, text: entry.text, always }),
     memoryMove: (id, entry, to) => call2("memory-move", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, to }),
     memoryTidyUndo: (id, scope, batch) => call2("memory-tidy-undo", { ...memoryOf(id), scope, batch }),
+    memoryDream: (id, scope) => call2("memory-dream", { ...memoryOf(id), ...scope ? { scope } : {}, force: true }),
+    memoryImportLegacy: (id, scope) => call2("memory-import-legacy", { ...memoryOf(id), ...scope ? { scope } : {} }),
     memoryPin: (id, entry, pin) => call2("memory-pin", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, pin }),
     memoryForget: (id, entry) => call2("memory-forget", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text }),
     memoryHistory: (id, before) => call2("memory-history", { ...memoryOf(id), ...before === void 0 ? {} : { before } }),
@@ -44911,6 +45003,25 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-tidy{margin-bottom:12px;font-size:12px;color:var(--bt-ink-3)}
 .bt-mem-tidy summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer}
 .bt-mem-tidy ul{margin:8px 0 0;padding-left:16px}
+.bt-mem-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:2px}
+.bt-mem-badge,.bt-mem-stale{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;font-weight:500}
+.bt-mem-badge{background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-mem-badge[data-kind="feedback"]{background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
+.bt-mem-badge[data-kind="user"]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-mem-stale{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-mem-entry-name{font-size:12.5px;line-height:18px;font-weight:600;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-mem-entry-md{display:flex;flex-direction:column;gap:4px}
+.bt-mem-md-h{font-weight:600;color:var(--bt-ink)}
+.bt-mem-md-list{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:2px}
+.bt-mem-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.bt-mem-legacy{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:.5px solid var(--bt-line-2);background:var(--bt-hover)}
+.bt-mem-legacy-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:18px}
+.bt-mem-legacy-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-mem-backups{font-size:12px;color:var(--bt-ink-3)}
+.bt-mem-backups summary{cursor:pointer;user-select:none}
+.bt-mem-backups-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.bt-mem-backup-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:var(--bt-hover)}
+.bt-mem-backup-meta{font-variant-numeric:tabular-nums;color:var(--bt-ink-2)}
 .bt-mem-place{flex:none;height:28px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--bt-ink-3);font:inherit;font-size:12px;cursor:pointer;opacity:0}
 .bt-mem-entry:hover .bt-mem-place,.bt-mem-place:focus-visible{opacity:1}
 .bt-mem-place:hover{background:var(--bt-hover);color:var(--bt-ink)}
@@ -71822,14 +71933,93 @@ function Skeleton({ label }) {
     label ? (0, import_react50.createElement)("div", { className: "bt-mem-skel-label" }, label) : null
   );
 }
-function Summary({ owner, view, regenerate }) {
+var MEMORY_TYPE_LABELS = {
+  user: () => t("User"),
+  feedback: () => t("Feedback"),
+  project: () => t("Project"),
+  reference: () => t("Reference")
+};
+function LegacyImportBanner({ legacy, importing = false, onImport }) {
+  if (!legacy || !(legacy.pendingCount > 0)) return null;
+  return (0, import_react50.createElement)(
+    "div",
+    { className: "bt-mem-legacy" },
+    (0, import_react50.createElement)(
+      "div",
+      { className: "bt-mem-legacy-copy" },
+      (0, import_react50.createElement)("span", null, t("{count} legacy memories found", { count: legacy.pendingCount })),
+      (0, import_react50.createElement)("span", { className: "bt-mem-legacy-sub" }, t("Original files stay untouched"))
+    ),
+    (0, import_react50.createElement)("button", {
+      type: "button",
+      className: "bt-soft bt-soft-sm",
+      disabled: importing,
+      onClick: () => onImport?.()
+    }, importing ? t("Importing…") : t("Import legacy memories"))
+  );
+}
+function DreamBackups({ backups, scopeOrder = ["own", "group", "team"], restore, now: now3 = Date.now() }) {
+  const [busyId, setBusyId] = (0, import_react50.useState)(null);
+  const items = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const scope of scopeOrder) {
+    for (const item of backups?.[scope] ?? []) {
+      const key = `${scope}:${item.backupId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({ ...item, scope });
+    }
+  }
+  if (items.length === 0) return null;
+  const runRestore = async (scope, backupId) => {
+    if (busyId) return;
+    setBusyId(`${scope}:${backupId}`);
+    try {
+      await restore?.(scope, backupId);
+    } finally {
+      setBusyId(null);
+    }
+  };
+  return (0, import_react50.createElement)(
+    "details",
+    { className: "bt-mem-backups" },
+    (0, import_react50.createElement)("summary", null, t("Dream snapshots ({count})", { count: items.length })),
+    (0, import_react50.createElement)(
+      "ul",
+      { className: "bt-mem-backups-list" },
+      items.map((item) => {
+        const ts = item.createdAt ? Date.parse(item.createdAt) : Number.NaN;
+        const when3 = Number.isFinite(ts) ? ago(ts, now3) ?? t("just now") : item.backupId;
+        const itemKey = `${item.scope}:${item.backupId}`;
+        return (0, import_react50.createElement)(
+          "li",
+          { key: itemKey, className: "bt-mem-backup-row" },
+          (0, import_react50.createElement)("span", { className: "bt-mem-backup-meta" }, [when3, t("{count} files", { count: item.fileCount ?? 0 })].join(" · ")),
+          (0, import_react50.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: busyId === itemKey,
+            onClick: () => void runRestore(item.scope, item.backupId)
+          }, t("Restore snapshot"))
+        );
+      })
+    )
+  );
+}
+function Summary({ owner, view, regenerate, importing = false, importLegacy }) {
+  const legacyBanner = view.legacy?.pendingCount > 0 ? (0, import_react50.createElement)(LegacyImportBanner, { legacy: view.legacy, importing, onImport: importLegacy }) : null;
   if (view.entries.length === 0) {
     return (0, import_react50.createElement)(
-      "div",
-      { className: "bt-mem-empty" },
-      (0, import_react50.createElement)("div", { className: "bt-mem-empty-mark" }, (0, import_react50.createElement)(MemoryIcon)),
-      (0, import_react50.createElement)("div", { className: "bt-mem-empty-title" }, owner.group ? t("Nothing is saved for this group yet") : t("{name} has not saved anything yet", { name: owner.name })),
-      (0, import_react50.createElement)("div", { className: "bt-mem-empty-text" }, owner.group ? t("A group keeps the decisions, rules, and facts its work needs, for its members to read here. Tell it below, or in the group.") : t("Bots keep lasting preferences, decisions, and what you ask them to remember. Tell {name} below, or in its chat.", { name: owner.name }))
+      import_react50.Fragment,
+      null,
+      legacyBanner,
+      (0, import_react50.createElement)(
+        "div",
+        { className: "bt-mem-empty" },
+        (0, import_react50.createElement)("div", { className: "bt-mem-empty-mark" }, (0, import_react50.createElement)(MemoryIcon)),
+        (0, import_react50.createElement)("div", { className: "bt-mem-empty-title" }, owner.group ? t("Nothing is saved for this group yet") : t("{name} has not saved anything yet", { name: owner.name })),
+        (0, import_react50.createElement)("div", { className: "bt-mem-empty-text" }, owner.group ? t("A group keeps the decisions, rules, and facts its work needs, for its members to read here. Tell it below, or in the group.") : t("Bots keep lasting preferences, decisions, and what you ask them to remember. Tell {name} below, or in its chat.", { name: owner.name }))
+      )
     );
   }
   const failed = view.error && !view.summarizing ? (0, import_react50.createElement)(
@@ -71838,10 +72028,11 @@ function Summary({ owner, view, regenerate }) {
     (0, import_react50.createElement)("span", null, view.summary ? t("The summary is out of date: {reason}", { reason: hostText(view.error) }) : t("The summary could not be written: {reason}", { reason: hostText(view.error) })),
     (0, import_react50.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: regenerate }, t("Try again"))
   ) : null;
-  if (!view.summary) return (0, import_react50.createElement)(import_react50.Fragment, null, failed, failed ? null : (0, import_react50.createElement)(Skeleton, { label: t("Writing the summary…") }));
+  if (!view.summary) return (0, import_react50.createElement)(import_react50.Fragment, null, legacyBanner, failed, failed ? null : (0, import_react50.createElement)(Skeleton, { label: t("Writing the summary…") }));
   return (0, import_react50.createElement)(
     import_react50.Fragment,
     null,
+    legacyBanner,
     failed,
     (0, import_react50.createElement)(
       "div",
@@ -71857,6 +72048,64 @@ var groupEntries = (entries3) => entries3.reduce((groups, entry) => {
   else groups.push({ key, scope: entry.scope, topic: entry.topic, entries: [entry] });
   return groups;
 }, []);
+var normalizeTitle = (value) => String(value ?? "").toLowerCase().replace(/[\s：:_-]+/g, "");
+function formatEntryMarkdown(raw, titleName = "") {
+  const src = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
+  if (!src) return null;
+  if (!src.includes("\n") && !/^(?:#{1,6}|[-*•])\s+/.test(src)) return null;
+  const blocks2 = [];
+  let list = null;
+  let paragraph = [];
+  let skippedTitle = false;
+  let sawContent = false;
+  const flushParagraph = () => {
+    if (paragraph.length > 0) {
+      blocks2.push({ kind: "p", text: paragraph.join(" ") });
+      paragraph = [];
+      sawContent = true;
+    }
+  };
+  const flushList = () => {
+    if (list && list.items.length > 0) {
+      blocks2.push(list);
+      list = null;
+      sawContent = true;
+    }
+  };
+  for (const rawLine of src.split("\n")) {
+    const line = rawLine.trim().replace(/\*\*|__/g, "");
+    if (!line) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.+)$/.exec(line);
+    if (heading) {
+      flushParagraph();
+      flushList();
+      const headingText = heading[1].trim();
+      if (!skippedTitle && !sawContent && titleName && normalizeTitle(headingText) === normalizeTitle(titleName)) {
+        skippedTitle = true;
+        continue;
+      }
+      blocks2.push({ kind: "h", text: headingText });
+      sawContent = true;
+      continue;
+    }
+    const bullet = /^[-*•]\s+(.+)$/.exec(line);
+    if (bullet) {
+      flushParagraph();
+      if (!list) list = { kind: "ul", items: [] };
+      list.items.push(bullet[1].trim());
+      continue;
+    }
+    flushList();
+    paragraph.push(line);
+  }
+  flushParagraph();
+  flushList();
+  return blocks2.length > 0 ? blocks2 : null;
+}
 function EntryRow({ entry, remove, pin, layer, openMove }) {
   const [confirming, setConfirming] = (0, import_react50.useState)(false);
   const [busy, setBusy] = (0, import_react50.useState)(false);
@@ -71868,6 +72117,11 @@ function EntryRow({ entry, remove, pin, layer, openMove }) {
   const by = entry.source === "memory panel" ? t("by you") : entry.by ? t("by {name}", { name: entry.by }) : null;
   const until = entry.until ? t(entry.expired ? "ended {day}" : "until {day}", { day: entry.until }) : null;
   const meta = [entry.added, by, until].filter(Boolean).join(" · ");
+  const typeLabel = MEMORY_TYPE_LABELS[entry.memoryType]?.();
+  const staleDays = entry.stale === true && Number(entry.ageDays) > 0 ? Number(entry.ageDays) : 0;
+  const hasTags = Boolean(typeLabel || staleDays > 0);
+  const titleName = entry.name && entry.name.trim() !== "" && entry.name.trim() !== entry.text.trim() ? entry.name.trim() : "";
+  const mdBlocks = entry.memoryType ? formatEntryMarkdown(entry.text, titleName) : null;
   const click = async () => {
     if (!confirming) {
       setConfirming(true);
@@ -71882,7 +72136,18 @@ function EntryRow({ entry, remove, pin, layer, openMove }) {
     (0, import_react50.createElement)(
       "div",
       { className: "bt-mem-entry-copy" },
-      (0, import_react50.createElement)("span", { className: "bt-mem-entry-text" }, entry.text),
+      hasTags ? (0, import_react50.createElement)(
+        "div",
+        { className: "bt-mem-tags" },
+        typeLabel ? (0, import_react50.createElement)("span", { className: "bt-mem-badge", "data-kind": entry.memoryType }, typeLabel) : null,
+        staleDays > 0 ? (0, import_react50.createElement)("span", { className: "bt-mem-stale", title: t("Saved {days} days ago — verify before relying on it", { days: staleDays }) }, t("{days}d old", { days: staleDays })) : null
+      ) : null,
+      titleName ? (0, import_react50.createElement)("span", { className: "bt-mem-entry-name" }, titleName) : null,
+      mdBlocks ? (0, import_react50.createElement)(
+        "div",
+        { className: "bt-mem-entry-text bt-mem-entry-md" },
+        mdBlocks.map((block, index) => block.kind === "h" ? (0, import_react50.createElement)("div", { key: index, className: "bt-mem-md-h" }, block.text) : block.kind === "ul" ? (0, import_react50.createElement)("ul", { key: index, className: "bt-mem-md-list" }, block.items.map((item, at3) => (0, import_react50.createElement)("li", { key: at3 }, item))) : (0, import_react50.createElement)("div", { key: index, className: "bt-mem-md-p" }, block.text))
+      ) : (0, import_react50.createElement)("span", { className: "bt-mem-entry-text" }, entry.text),
       meta ? (0, import_react50.createElement)("span", { className: "bt-mem-entry-meta" }, meta) : null
     ),
     (0, import_react50.createElement)("button", {
@@ -71957,16 +72222,33 @@ function TidyNote({ tidy, undo }) {
     (0, import_react50.createElement)("ul", null, tidy.items.map((item, at3) => (0, import_react50.createElement)("li", { key: at3 }, item.text)))
   );
 }
-function Entries({ owner, view, remove, pin, layer, openMove, undoTidy }) {
+function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, now: now3 = Date.now() }) {
   const groups = groupEntries(view.entries);
-  const sections = owner.group ? [{ scope: "group", title: t("Group memory"), hint: t("Only its members read it"), size: view.sizes.group }] : [
-    { scope: "own", title: t("{name}'s memory", { name: owner.name }), size: view.sizes.own },
-    { scope: "team", title: t("Team memory"), hint: t("Every Bot reads it"), size: view.sizes.team }
+  const sections = owner.group ? [{ scope: "group", title: t("Group memory"), hint: t("Only its members read it"), size: view.sizes?.group ?? 0 }] : [
+    { scope: "own", title: t("{name}'s memory", { name: owner.name }), size: view.sizes?.own ?? 0 },
+    { scope: "team", title: t("Team memory"), hint: t("Every Bot reads it"), size: view.sizes?.team ?? 0 }
   ];
   return (0, import_react50.createElement)(
     "div",
     { className: "bt-mem-entries" },
-    view.tidy ? (0, import_react50.createElement)(TidyNote, { tidy: view.tidy, undo: undoTidy }) : null,
+    view.legacy?.pendingCount > 0 ? (0, import_react50.createElement)(LegacyImportBanner, { legacy: view.legacy, importing, onImport: importLegacy }) : null,
+    view.engineId ? (0, import_react50.createElement)(
+      "div",
+      { className: "bt-mem-toolbar" },
+      (0, import_react50.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: dreaming || view.entries.length === 0,
+        onClick: () => runDream?.()
+      }, dreaming ? t("Consolidating…") : t("Dream now"))
+    ) : null,
+    !view.engineId && view.tidy ? (0, import_react50.createElement)(TidyNote, { tidy: view.tidy, undo: undoTidy }) : null,
+    view.engineId && view.backups ? (0, import_react50.createElement)(DreamBackups, {
+      backups: view.backups,
+      scopeOrder: sections.map((s) => s.scope),
+      restore: (scope, batch) => undoTidy(scope, batch),
+      now: now3
+    }) : null,
     sections.map((section) => (0, import_react50.createElement)(
       "section",
       { key: section.scope, className: "bt-mem-section" },
@@ -71975,13 +72257,13 @@ function Entries({ owner, view, remove, pin, layer, openMove, undoTidy }) {
         { className: "bt-mem-section-head" },
         (0, import_react50.createElement)("h3", null, section.title),
         section.hint ? (0, import_react50.createElement)("span", null, section.hint) : null,
-        (0, import_react50.createElement)("span", { className: "bt-mem-size", title: t("MEMORY.md, which every conversation reads") }, t("{used} of {limit} characters", { used: section.size.toLocaleString(dateLocale()), limit: view.limits[section.scope].toLocaleString(dateLocale()) }))
+        (0, import_react50.createElement)("span", { className: "bt-mem-size", title: t("MEMORY.md, which every conversation reads") }, t("{used} of {limit} characters", { used: (section.size ?? 0).toLocaleString(dateLocale()), limit: (view.limits?.[section.scope] ?? 0).toLocaleString(dateLocale()) }))
       ),
       groups.some((group) => group.scope === section.scope) ? groups.filter((group) => group.scope === section.scope).map((group) => (0, import_react50.createElement)(
         import_react50.Fragment,
         { key: group.key },
         group.topic ? (0, import_react50.createElement)("div", { className: "bt-mem-topic" }, group.topic) : null,
-        (0, import_react50.createElement)("ul", { className: "bt-mem-list" }, group.entries.map((entry) => (0, import_react50.createElement)(EntryRow, { key: `${entry.topic ?? ""}:${entry.text}`, entry, remove, pin, layer, openMove })))
+        (0, import_react50.createElement)("ul", { className: "bt-mem-list" }, group.entries.map((entry) => (0, import_react50.createElement)(EntryRow, { key: entry.id ?? `${entry.topic ?? ""}:${entry.text}`, entry, remove, pin, layer, openMove })))
       )) : (0, import_react50.createElement)("div", { className: "bt-mem-none" }, t("Nothing saved yet"))
     ))
   );
@@ -71994,7 +72276,8 @@ function changeLine(change) {
   return change.scope === "team" ? t("Added to team memory: {text}", { text }) : t("Added: {text}", { text });
 }
 function historyLine(row) {
-  const text = row.text.length > 120 ? `${row.text.slice(0, 120)}…` : row.text;
+  const clean = String(row.text ?? "").replace(/^#{1,6}\s+/gm, "").replace(/\r?\n+/g, " · ").replace(/\s*·\s*[-*•]\s+/g, " · ").replace(/^[-*•]\s+/, "").replace(/\s{2,}/g, " ").trim();
+  const text = clean.length > 120 ? `${clean.slice(0, 120)}…` : clean;
   if (row.op === "remove") return row.scope === "team" ? t("Removed from team memory: {text}", { text }) : t("Removed: {text}", { text });
   if (row.op === "replace") return t("Updated: {text}", { text });
   return row.scope === "team" ? t("Added to team memory: {text}", { text }) : t("Added: {text}", { text });
@@ -72156,6 +72439,8 @@ function MemoryDialog({ owner, actions, leaving = false }) {
   const moveAnchor = (0, import_react50.useRef)(null);
   const [text, setText] = (0, import_react50.useState)("");
   const [answer, setAnswer] = (0, import_react50.useState)(null);
+  const [dreaming, setDreaming] = (0, import_react50.useState)(false);
+  const [importing, setImporting] = (0, import_react50.useState)(false);
   const menuRef = (0, import_react50.useRef)(null);
   const dotsRef = (0, import_react50.useRef)(null);
   const inputRef = (0, import_react50.useRef)(null);
@@ -72213,11 +72498,46 @@ function MemoryDialog({ owner, actions, leaving = false }) {
       return false;
     }
   };
-  const undoTidy = async (tidy) => {
+  const undoTidy = async (tidyOrScope, maybeBatch) => {
+    const scope = typeof tidyOrScope === "string" ? tidyOrScope : tidyOrScope?.scope;
+    const batch = typeof tidyOrScope === "string" ? maybeBatch : tidyOrScope?.batch;
     try {
-      show2(await actions.memoryTidyUndo(owner.id, tidy.scope, tidy.batch));
+      show2(await actions.memoryTidyUndo(owner.id, scope, batch));
     } catch (failure) {
       setAnswer({ asked: t("Undo"), error: failure?.message ?? String(failure) });
+    }
+  };
+  const runDream = async () => {
+    if (dreaming || answer?.pending) return;
+    setDreaming(true);
+    try {
+      const scope = owner.group ? "group" : "own";
+      const result = await actions.memoryDream(owner.id, scope);
+      if (result?.view) show2(result.view);
+      setAnswer({ asked: t("Dream now"), reply: result?.summary || t("Memory consolidation finished"), changes: [] });
+      void load({ summarize: page === "summary" });
+    } catch (failure) {
+      setAnswer({ asked: t("Dream now"), error: failure?.message ?? String(failure) });
+    } finally {
+      setDreaming(false);
+    }
+  };
+  const runLegacyImport = async () => {
+    if (importing || answer?.pending) return;
+    setImporting(true);
+    try {
+      const result = await actions.memoryImportLegacy(owner.id);
+      if (result?.view) show2(result.view);
+      setAnswer({
+        asked: t("Import legacy memories"),
+        reply: t("Imported {imported} memories ({skipped} skipped)", { imported: result?.imported ?? 0, skipped: result?.skipped ?? 0 }),
+        changes: []
+      });
+      void load({ summarize: page === "summary" });
+    } catch (failure) {
+      setAnswer({ asked: t("Import legacy memories"), error: failure?.message ?? String(failure) });
+    } finally {
+      setImporting(false);
     }
   };
   const move = async (entry, to) => {
@@ -72312,14 +72632,22 @@ function MemoryDialog({ owner, actions, leaving = false }) {
             "button",
             { type: "button", role: "menuitem", disabled: count === 0 || view?.summarizing, onClick: regenerate },
             (0, import_react50.createElement)("span", { className: "bt-menu-label" }, t("Regenerate summary"))
-          )
+          ),
+          view?.engineId ? (0, import_react50.createElement)(
+            "button",
+            { type: "button", role: "menuitem", disabled: dreaming || count === 0, onClick: () => {
+              setMenu(false);
+              void runDream();
+            } },
+            (0, import_react50.createElement)("span", { className: "bt-menu-label" }, dreaming ? t("Consolidating…") : t("Consolidate memory (Dream)"))
+          ) : null
         ) : null
       ),
       (0, import_react50.createElement)(
         "div",
         { className: "bt-mem-body" },
         error ? (0, import_react50.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, hostText(error)) : null,
-        view === null ? error ? null : (0, import_react50.createElement)(Skeleton) : page === "entries" ? (0, import_react50.createElement)(Entries, { owner, view, remove, pin, layer, openMove, undoTidy }) : page === "history" ? (0, import_react50.createElement)(History, { owner, actions, undo, now: now3 }) : (0, import_react50.createElement)(Summary, { owner, view, regenerate })
+        view === null ? error ? null : (0, import_react50.createElement)(Skeleton) : page === "entries" ? (0, import_react50.createElement)(Entries, { owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming, importLegacy: runLegacyImport, importing, now: now3 }) : page === "history" ? (0, import_react50.createElement)(History, { owner, actions, undo, now: now3 }) : (0, import_react50.createElement)(Summary, { owner, view, regenerate, importing, importLegacy: runLegacyImport })
       ),
       (0, import_react50.createElement)(
         "div",

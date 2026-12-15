@@ -1507,6 +1507,25 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-tidy{margin-bottom:12px;font-size:12px;color:var(--bt-ink-3)}
 .bt-mem-tidy summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer}
 .bt-mem-tidy ul{margin:8px 0 0;padding-left:16px}
+.bt-mem-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:2px}
+.bt-mem-badge,.bt-mem-stale{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;font-weight:500}
+.bt-mem-badge{background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-mem-badge[data-kind="feedback"]{background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
+.bt-mem-badge[data-kind="user"]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-mem-stale{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-mem-entry-name{font-size:12.5px;line-height:18px;font-weight:600;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-mem-entry-md{display:flex;flex-direction:column;gap:4px}
+.bt-mem-md-h{font-weight:600;color:var(--bt-ink)}
+.bt-mem-md-list{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:2px}
+.bt-mem-toolbar{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.bt-mem-legacy{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;border:.5px solid var(--bt-line-2);background:var(--bt-hover)}
+.bt-mem-legacy-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:18px}
+.bt-mem-legacy-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
+.bt-mem-backups{font-size:12px;color:var(--bt-ink-3)}
+.bt-mem-backups summary{cursor:pointer;user-select:none}
+.bt-mem-backups-list{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.bt-mem-backup-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:var(--bt-hover)}
+.bt-mem-backup-meta{font-variant-numeric:tabular-nums;color:var(--bt-ink-2)}
 .bt-mem-place{flex:none;height:28px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--bt-ink-3);font:inherit;font-size:12px;cursor:pointer;opacity:0}
 .bt-mem-entry:hover .bt-mem-place,.bt-mem-place:focus-visible{opacity:1}
 .bt-mem-place:hover{background:var(--bt-hover);color:var(--bt-ink)}

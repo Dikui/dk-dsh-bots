@@ -90,22 +90,87 @@ function Skeleton({ label }) {
     label ? h('div', { className: 'bt-mem-skel-label' }, label) : null)
 }
 
-function Summary({ owner, view, regenerate }) {
+const MEMORY_TYPE_LABELS = {
+  user: () => t('User'),
+  feedback: () => t('Feedback'),
+  project: () => t('Project'),
+  reference: () => t('Reference'),
+}
+
+export function LegacyImportBanner({ legacy, importing = false, onImport }) {
+  if (!legacy || !(legacy.pendingCount > 0)) return null
+  return h('div', { className: 'bt-mem-legacy' },
+    h('div', { className: 'bt-mem-legacy-copy' },
+      h('span', null, t('{count} legacy memories found', { count: legacy.pendingCount })),
+      h('span', { className: 'bt-mem-legacy-sub' }, t('Original files stay untouched'))),
+    h('button', {
+      type: 'button',
+      className: 'bt-soft bt-soft-sm',
+      disabled: importing,
+      onClick: () => onImport?.(),
+    }, importing ? t('Importing…') : t('Import legacy memories')))
+}
+
+export function DreamBackups({ backups, scopeOrder = ['own', 'group', 'team'], restore, now = Date.now() }) {
+  const [busyId, setBusyId] = useState(null)
+  const items = []
+  const seen = new Set()
+  for (const scope of scopeOrder) {
+    for (const item of backups?.[scope] ?? []) {
+      const key = `${scope}:${item.backupId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      items.push({ ...item, scope })
+    }
+  }
+  if (items.length === 0) return null
+  const runRestore = async (scope, backupId) => {
+    if (busyId) return
+    setBusyId(`${scope}:${backupId}`)
+    try {
+      await restore?.(scope, backupId)
+    } finally {
+      setBusyId(null)
+    }
+  }
+  return h('details', { className: 'bt-mem-backups' },
+    h('summary', null, t('Dream snapshots ({count})', { count: items.length })),
+    h('ul', { className: 'bt-mem-backups-list' },
+      items.map((item) => {
+        const ts = item.createdAt ? Date.parse(item.createdAt) : Number.NaN
+        const when = Number.isFinite(ts) ? (ago(ts, now) ?? t('just now')) : item.backupId
+        const itemKey = `${item.scope}:${item.backupId}`
+        return h('li', { key: itemKey, className: 'bt-mem-backup-row' },
+          h('span', { className: 'bt-mem-backup-meta' }, [when, t('{count} files', { count: item.fileCount ?? 0 })].join(' · ')),
+          h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm',
+            disabled: busyId === itemKey,
+            onClick: () => void runRestore(item.scope, item.backupId),
+          }, t('Restore snapshot')))
+      })))
+}
+
+function Summary({ owner, view, regenerate, importing = false, importLegacy }) {
+  const legacyBanner = view.legacy?.pendingCount > 0
+    ? h(LegacyImportBanner, { legacy: view.legacy, importing, onImport: importLegacy })
+    : null
   if (view.entries.length === 0) {
-    return h('div', { className: 'bt-mem-empty' },
-      h('div', { className: 'bt-mem-empty-mark' }, h(MemoryIcon)),
-      h('div', { className: 'bt-mem-empty-title' }, owner.group ? t('Nothing is saved for this group yet') : t('{name} has not saved anything yet', { name: owner.name })),
-      h('div', { className: 'bt-mem-empty-text' }, owner.group
-        ? t('A group keeps the decisions, rules, and facts its work needs, for its members to read here. Tell it below, or in the group.')
-        : t('Bots keep lasting preferences, decisions, and what you ask them to remember. Tell {name} below, or in its chat.', { name: owner.name })))
+    return h(Fragment, null, legacyBanner,
+      h('div', { className: 'bt-mem-empty' },
+        h('div', { className: 'bt-mem-empty-mark' }, h(MemoryIcon)),
+        h('div', { className: 'bt-mem-empty-title' }, owner.group ? t('Nothing is saved for this group yet') : t('{name} has not saved anything yet', { name: owner.name })),
+        h('div', { className: 'bt-mem-empty-text' }, owner.group
+          ? t('A group keeps the decisions, rules, and facts its work needs, for its members to read here. Tell it below, or in the group.')
+          : t('Bots keep lasting preferences, decisions, and what you ask them to remember. Tell {name} below, or in its chat.', { name: owner.name }))))
   }
   const failed = view.error && !view.summarizing
     ? h('div', { className: 'bt-mem-failed', role: 'alert' },
         h('span', null, view.summary ? t('The summary is out of date: {reason}', { reason: hostText(view.error) }) : t('The summary could not be written: {reason}', { reason: hostText(view.error) })),
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: regenerate }, t('Try again')))
     : null
-  if (!view.summary) return h(Fragment, null, failed, failed ? null : h(Skeleton, { label: t('Writing the summary…') }))
-  return h(Fragment, null, failed,
+  if (!view.summary) return h(Fragment, null, legacyBanner, failed, failed ? null : h(Skeleton, { label: t('Writing the summary…') }))
+  return h(Fragment, null, legacyBanner, failed,
     h('div', { key: view.summary.at, className: 'bt-mem-summary', 'data-stale': !view.fresh || undefined },
       summaryBlocks(view.summary.text).map((block, index) => (block.kind === 'h'
         ? h('h3', { key: index }, block.text)
@@ -120,7 +185,67 @@ const groupEntries = entries => entries.reduce((groups, entry) => {
   return groups
 }, [])
 
-function EntryRow({ entry, remove, pin, layer, openMove }) {
+const normalizeTitle = value => String(value ?? '').toLowerCase().replace(/[\s：:_-]+/g, '')
+
+function formatEntryMarkdown(raw, titleName = '') {
+  const src = String(raw ?? '').replace(/\r\n?/g, '\n').trim()
+  if (!src) return null
+  if (!src.includes('\n') && !/^(?:#{1,6}|[-*•])\s+/.test(src)) return null
+  const blocks = []
+  let list = null
+  let paragraph = []
+  let skippedTitle = false
+  let sawContent = false
+  const flushParagraph = () => {
+    if (paragraph.length > 0) {
+      blocks.push({ kind: 'p', text: paragraph.join(' ') })
+      paragraph = []
+      sawContent = true
+    }
+  }
+  const flushList = () => {
+    if (list && list.items.length > 0) {
+      blocks.push(list)
+      list = null
+      sawContent = true
+    }
+  }
+  for (const rawLine of src.split('\n')) {
+    const line = rawLine.trim().replace(/\*\*|__/g, '')
+    if (!line) {
+      flushParagraph()
+      flushList()
+      continue
+    }
+    const heading = /^#{1,6}\s+(.+)$/.exec(line)
+    if (heading) {
+      flushParagraph()
+      flushList()
+      const headingText = heading[1].trim()
+      if (!skippedTitle && !sawContent && titleName && normalizeTitle(headingText) === normalizeTitle(titleName)) {
+        skippedTitle = true
+        continue
+      }
+      blocks.push({ kind: 'h', text: headingText })
+      sawContent = true
+      continue
+    }
+    const bullet = /^[-*•]\s+(.+)$/.exec(line)
+    if (bullet) {
+      flushParagraph()
+      if (!list) list = { kind: 'ul', items: [] }
+      list.items.push(bullet[1].trim())
+      continue
+    }
+    flushList()
+    paragraph.push(line)
+  }
+  flushParagraph()
+  flushList()
+  return blocks.length > 0 ? blocks : null
+}
+
+export function EntryRow({ entry, remove, pin, layer, openMove }) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
@@ -131,6 +256,11 @@ function EntryRow({ entry, remove, pin, layer, openMove }) {
   const by = entry.source === 'memory panel' ? t('by you') : entry.by ? t('by {name}', { name: entry.by }) : null
   const until = entry.until ? t(entry.expired ? 'ended {day}' : 'until {day}', { day: entry.until }) : null
   const meta = [entry.added, by, until].filter(Boolean).join(' · ')
+  const typeLabel = MEMORY_TYPE_LABELS[entry.memoryType]?.()
+  const staleDays = entry.stale === true && Number(entry.ageDays) > 0 ? Number(entry.ageDays) : 0
+  const hasTags = Boolean(typeLabel || staleDays > 0)
+  const titleName = entry.name && entry.name.trim() !== '' && entry.name.trim() !== entry.text.trim() ? entry.name.trim() : ''
+  const mdBlocks = entry.memoryType ? formatEntryMarkdown(entry.text, titleName) : null
   const click = async () => {
     if (!confirming) { setConfirming(true); return }
     setBusy(true)
@@ -138,7 +268,18 @@ function EntryRow({ entry, remove, pin, layer, openMove }) {
   }
   return h('li', { className: 'bt-mem-entry', 'data-busy': busy || undefined },
     h('div', { className: 'bt-mem-entry-copy' },
-      h('span', { className: 'bt-mem-entry-text' }, entry.text),
+      hasTags ? h('div', { className: 'bt-mem-tags' },
+        typeLabel ? h('span', { className: 'bt-mem-badge', 'data-kind': entry.memoryType }, typeLabel) : null,
+        staleDays > 0 ? h('span', { className: 'bt-mem-stale', title: t('Saved {days} days ago — verify before relying on it', { days: staleDays }) }, t('{days}d old', { days: staleDays })) : null) : null,
+      titleName ? h('span', { className: 'bt-mem-entry-name' }, titleName) : null,
+      mdBlocks
+        ? h('div', { className: 'bt-mem-entry-text bt-mem-entry-md' },
+            mdBlocks.map((block, index) => (block.kind === 'h'
+              ? h('div', { key: index, className: 'bt-mem-md-h' }, block.text)
+              : block.kind === 'ul'
+                ? h('ul', { key: index, className: 'bt-mem-md-list' }, block.items.map((item, at) => h('li', { key: at }, item)))
+                : h('div', { key: index, className: 'bt-mem-md-p' }, block.text))))
+        : h('span', { className: 'bt-mem-entry-text' }, entry.text),
       meta ? h('span', { className: 'bt-mem-entry-meta' }, meta) : null),
     h('button', {
       type: 'button', className: 'bt-mem-remove bt-mem-pin', 'data-on': entry.pinned || undefined, disabled: busy, 'aria-pressed': entry.pinned,
@@ -181,25 +322,39 @@ function TidyNote({ tidy, undo }) {
     h('ul', null, tidy.items.map((item, at) => h('li', { key: at }, item.text))))
 }
 
-function Entries({ owner, view, remove, pin, layer, openMove, undoTidy }) {
+export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, now = Date.now() }) {
   const groups = groupEntries(view.entries)
   const sections = owner.group
-    ? [{ scope: 'group', title: t('Group memory'), hint: t('Only its members read it'), size: view.sizes.group }]
+    ? [{ scope: 'group', title: t('Group memory'), hint: t('Only its members read it'), size: view.sizes?.group ?? 0 }]
     : [
-        { scope: 'own', title: t("{name}'s memory", { name: owner.name }), size: view.sizes.own },
-        { scope: 'team', title: t('Team memory'), hint: t('Every Bot reads it'), size: view.sizes.team },
+        { scope: 'own', title: t("{name}'s memory", { name: owner.name }), size: view.sizes?.own ?? 0 },
+        { scope: 'team', title: t('Team memory'), hint: t('Every Bot reads it'), size: view.sizes?.team ?? 0 },
       ]
   return h('div', { className: 'bt-mem-entries' },
-    view.tidy ? h(TidyNote, { tidy: view.tidy, undo: undoTidy }) : null,
+    view.legacy?.pendingCount > 0 ? h(LegacyImportBanner, { legacy: view.legacy, importing, onImport: importLegacy }) : null,
+    view.engineId ? h('div', { className: 'bt-mem-toolbar' },
+      h('button', {
+        type: 'button',
+        className: 'bt-soft bt-soft-sm',
+        disabled: dreaming || view.entries.length === 0,
+        onClick: () => runDream?.(),
+      }, dreaming ? t('Consolidating…') : t('Dream now'))) : null,
+    !view.engineId && view.tidy ? h(TidyNote, { tidy: view.tidy, undo: undoTidy }) : null,
+    view.engineId && view.backups ? h(DreamBackups, {
+      backups: view.backups,
+      scopeOrder: sections.map(s => s.scope),
+      restore: (scope, batch) => undoTidy(scope, batch),
+      now,
+    }) : null,
     sections.map(section => h('section', { key: section.scope, className: 'bt-mem-section' },
       h('div', { className: 'bt-mem-section-head' },
         h('h3', null, section.title),
         section.hint ? h('span', null, section.hint) : null,
-        h('span', { className: 'bt-mem-size', title: t('MEMORY.md, which every conversation reads') }, t('{used} of {limit} characters', { used: section.size.toLocaleString(dateLocale()), limit: view.limits[section.scope].toLocaleString(dateLocale()) }))),
+        h('span', { className: 'bt-mem-size', title: t('MEMORY.md, which every conversation reads') }, t('{used} of {limit} characters', { used: (section.size ?? 0).toLocaleString(dateLocale()), limit: (view.limits?.[section.scope] ?? 0).toLocaleString(dateLocale()) }))),
       groups.some(group => group.scope === section.scope)
         ? groups.filter(group => group.scope === section.scope).map(group => h(Fragment, { key: group.key },
             group.topic ? h('div', { className: 'bt-mem-topic' }, group.topic) : null,
-            h('ul', { className: 'bt-mem-list' }, group.entries.map(entry => h(EntryRow, { key: `${entry.topic ?? ''}:${entry.text}`, entry, remove, pin, layer, openMove })))))
+            h('ul', { className: 'bt-mem-list' }, group.entries.map(entry => h(EntryRow, { key: entry.id ?? `${entry.topic ?? ''}:${entry.text}`, entry, remove, pin, layer, openMove })))))
         : h('div', { className: 'bt-mem-none' }, t('Nothing saved yet')))))
 }
 
@@ -212,7 +367,14 @@ function changeLine(change) {
 }
 
 function historyLine(row) {
-  const text = row.text.length > 120 ? `${row.text.slice(0, 120)}…` : row.text
+  const clean = String(row.text ?? '')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\r?\n+/g, ' · ')
+    .replace(/\s*·\s*[-*•]\s+/g, ' · ')
+    .replace(/^[-*•]\s+/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+  const text = clean.length > 120 ? `${clean.slice(0, 120)}…` : clean
   if (row.op === 'remove') return row.scope === 'team' ? t('Removed from team memory: {text}', { text }) : t('Removed: {text}', { text })
   if (row.op === 'replace') return t('Updated: {text}', { text })
   return row.scope === 'team' ? t('Added to team memory: {text}', { text }) : t('Added: {text}', { text })
@@ -345,6 +507,8 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
   const moveAnchor = useRef(null)
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState(null)
+  const [dreaming, setDreaming] = useState(false)
+  const [importing, setImporting] = useState(false)
   const menuRef = useRef(null)
   const dotsRef = useRef(null)
   const inputRef = useRef(null)
@@ -386,11 +550,46 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
       return false
     }
   }
-  const undoTidy = async (tidy) => {
+  const undoTidy = async (tidyOrScope, maybeBatch) => {
+    const scope = typeof tidyOrScope === 'string' ? tidyOrScope : tidyOrScope?.scope
+    const batch = typeof tidyOrScope === 'string' ? maybeBatch : tidyOrScope?.batch
     try {
-      show(await actions.memoryTidyUndo(owner.id, tidy.scope, tidy.batch))
+      show(await actions.memoryTidyUndo(owner.id, scope, batch))
     } catch (failure) {
       setAnswer({ asked: t('Undo'), error: failure?.message ?? String(failure) })
+    }
+  }
+  const runDream = async () => {
+    if (dreaming || answer?.pending) return
+    setDreaming(true)
+    try {
+      const scope = owner.group ? 'group' : 'own'
+      const result = await actions.memoryDream(owner.id, scope)
+      if (result?.view) show(result.view)
+      setAnswer({ asked: t('Dream now'), reply: result?.summary || t('Memory consolidation finished'), changes: [] })
+      void load({ summarize: page === 'summary' })
+    } catch (failure) {
+      setAnswer({ asked: t('Dream now'), error: failure?.message ?? String(failure) })
+    } finally {
+      setDreaming(false)
+    }
+  }
+  const runLegacyImport = async () => {
+    if (importing || answer?.pending) return
+    setImporting(true)
+    try {
+      const result = await actions.memoryImportLegacy(owner.id)
+      if (result?.view) show(result.view)
+      setAnswer({
+        asked: t('Import legacy memories'),
+        reply: t('Imported {imported} memories ({skipped} skipped)', { imported: result?.imported ?? 0, skipped: result?.skipped ?? 0 }),
+        changes: [],
+      })
+      void load({ summarize: page === 'summary' })
+    } catch (failure) {
+      setAnswer({ asked: t('Import legacy memories'), error: failure?.message ?? String(failure) })
+    } finally {
+      setImporting(false)
     }
   }
   const move = async (entry, to) => {
@@ -472,13 +671,15 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
           h('button', { type: 'button', role: 'menuitem', onClick: openHistory },
             h('span', { className: 'bt-menu-label' }, t('Change history'))),
           h('button', { type: 'button', role: 'menuitem', disabled: count === 0 || view?.summarizing, onClick: regenerate },
-            h('span', { className: 'bt-menu-label' }, t('Regenerate summary')))) : null),
+            h('span', { className: 'bt-menu-label' }, t('Regenerate summary'))),
+          view?.engineId ? h('button', { type: 'button', role: 'menuitem', disabled: dreaming || count === 0, onClick: () => { setMenu(false); void runDream() } },
+            h('span', { className: 'bt-menu-label' }, dreaming ? t('Consolidating…') : t('Consolidate memory (Dream)'))) : null) : null),
       h('div', { className: 'bt-mem-body' },
         error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, hostText(error)) : null,
         view === null ? (error ? null : h(Skeleton))
-          : page === 'entries' ? h(Entries, { owner, view, remove, pin, layer, openMove, undoTidy })
+          : page === 'entries' ? h(Entries, { owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming, importLegacy: runLegacyImport, importing, now })
             : page === 'history' ? h(History, { owner, actions, undo, now })
-              : h(Summary, { owner, view, regenerate })),
+              : h(Summary, { owner, view, regenerate, importing, importLegacy: runLegacyImport })),
       h('div', { className: 'bt-mem-foot' },
         answer ? h(Reply, { answer, dismiss: () => setAnswer(null) }) : null,
         h('form', { className: 'bt-mem-ask', onSubmit: ask },

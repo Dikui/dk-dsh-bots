@@ -453,7 +453,7 @@ export function installTidy(rt, memory) {
     return FAILURE_BACKOFF_MS[Math.min(count - 1, FAILURE_BACKOFF_MS.length - 1)]
   }
   async function tick() {
-    if (running || rt.readOnly() !== undefined) return
+    if (running || rt.readOnly() !== undefined || rt.externalMemoryEngineActive?.() === true) return
     running = true
     try {
       await rt.load()
@@ -499,6 +499,7 @@ export function installTidy(rt, memory) {
   }
 
   const tidyNow = async (key) => {
+    if (rt.externalMemoryEngineActive?.() === true) return
     await rt.load()
     const job = jobs().find(item => scopeKey(item.scope) === key)
     if (job !== undefined && (await doneOfAsync(job.scope))?.day !== today()) {
