@@ -89,6 +89,38 @@ test('review and installation execute nothing; approved snapshot stays pinned, p
   assert.ok(existsSync(source))
 })
 
+test('memory inspection checks the original Host when DSH substitutes its internal URL', async t => {
+  const { home, engine } = fixture(t)
+  const ctx = fakeContext()
+  let route
+  const register = ctx.connection.fetch.register
+  ctx.connection.fetch.register = options => {
+    if (options.path === '/api/bot') route = options
+    return register(options)
+  }
+  const rt = createRuntime(ctx, { home })
+  t.after(() => ctx.dispose())
+  await rt.load()
+  const source = engine('one')
+  const inspect = headers => route.fetch(new Request('http://dsh.internal/api/bot', {
+    method: 'POST', headers,
+    body: JSON.stringify({ endpoint: 'memory-package', payload: { action: 'inspect', source } }),
+  }))
+  const local = { host: 'bots.example:3080', origin: 'http://bots.example:3080' }
+  const response = await inspect(local)
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).value.id, 'one')
+  assert.equal((await inspect({ host: 'bots.example:443', origin: 'https://bots.example' })).status, 200)
+  for (const headers of [
+    { ...local, origin: 'http://other.example:3080' },
+    { ...local, origin: 'http://bots.example:3081' },
+    { ...local, origin: 'http://dsh.internal' },
+    { ...local, origin: 'null' },
+    { ...local, 'sec-fetch-site': 'cross-site' },
+    { origin: local.origin, 'x-forwarded-host': local.host },
+  ]) assert.equal((await inspect(headers)).status, 403, JSON.stringify(headers))
+})
+
 test('real Bots runtime ignores host provider and old marker; switching and failure rollback never duplicate tools', async t => {
   const { home, engine } = fixture(t)
   mkdirSync(join(home, 'capabilities'))

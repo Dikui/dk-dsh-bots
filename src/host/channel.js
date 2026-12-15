@@ -28,6 +28,19 @@ import { xaiPlanRoutes } from './xai-plan.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 
+function matchesMemoryOrigin(origin, requestOrigin, host) {
+  if (requestOrigin !== 'http://dsh.internal') return origin === requestOrigin
+  // DSH replaces the URL authority but preserves the validated Host. Use the
+  // browser scheme to normalize default ports, including behind TLS termination.
+  if (!host || /[\s/\\@?#,]/.test(host)) return false
+  try {
+    const { protocol } = new URL(origin)
+    return (protocol === 'http:' || protocol === 'https:') && new URL(`${protocol}//${host}`).origin === origin
+  } catch {
+    return false
+  }
+}
+
 // Remaining inline `switch (endpoint)` cases in `handle()` below. Kept in exact parity with
 // the AST of `switch (endpoint)` (guarded by `test/channel-registry.test.js`) and ratcheted
 // down as domains migrate to `registerChannelRoutes`.
@@ -3340,7 +3353,7 @@ export function install(rt) {
         if (endpoint === 'memory-package') {
           const origin = request.headers?.get('origin')
           const site = request.headers?.get('sec-fetch-site')
-          if ((origin && origin !== requestOrigin) || (site && site !== 'same-origin' && site !== 'none')) {
+          if ((origin != null && !matchesMemoryOrigin(origin, requestOrigin, request.headers.get('host'))) || (site && site !== 'same-origin' && site !== 'none')) {
             return Response.json(fail('Local Bots memory management unavailable.', 'bot/refused'), { status: 403 })
           }
         }
