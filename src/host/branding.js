@@ -17,17 +17,6 @@ const MANIFEST = JSON.stringify({
   ],
 }, null, 2) + '\n'
 
-// Keep every URL relative to the index or manifest. A reverse proxy that mounts
-// DSH below a path prefix then resolves the same routes without configuration.
-export function brandHtml(html) {
-  return html
-    .replace('<title>DeepSeek Harness</title>', '<title>DS Bot</title>')
-    .replace('content="DSH"', 'content="DS Bot"')
-    .replace('href="./manifest.webmanifest"', 'href="./ds-bot/manifest.webmanifest"')
-    .replace('href="./apple-touch-icon.png"', 'href="./ds-bot/apple-touch-icon.png"')
-    .replaceAll(/href="\.\/favicon(?:-dark)?\.svg"/g, 'href="./ds-bot/icon.svg"')
-}
-
 function reply(response, type, body) {
   response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' })
   response.end(body)
@@ -45,7 +34,7 @@ export function install(rt) {
   const attach = (sub) => {
     const web = sub.webServer ?? sub.get?.('webServer')
     if (!web) return
-    sub.effect(() => web.tapIndex(brandHtml), 'ds-bot: PWA name and icons')
+    // Keep existing /ds-bot/ URLs available without rebranding the host index.
     for (const [name, type, body] of routes) {
       sub.effect(() => web.register({
         kind: 'exact',

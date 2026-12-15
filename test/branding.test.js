@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { brandHtml, install } from '../src/host/branding.js'
+import { install } from '../src/host/branding.js'
 import { installTitle } from '../src/client/branding.js'
 
 test('the browser title stays DS Bot after the host script updates it', () => {
@@ -59,33 +59,14 @@ test('a title element created by setting document.title is observed', () => {
   dispose()
 })
 
-test('the Web index and install metadata use DS Bot branding', () => {
-  const html = brandHtml(`<!doctype html><head>
-    <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <meta name="apple-mobile-web-app-title" content="DSH" />
-    <link rel="icon" href="./favicon-dark.svg" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" href="./favicon.svg" media="(prefers-color-scheme: light)" />
-    <title>DeepSeek Harness</title>
-  </head>`)
-  assert.match(html, /<title>DS Bot<\/title>/)
-  assert.match(html, /content="DS Bot"/)
-  assert.match(html, /href="\.\/ds-bot\/manifest\.webmanifest"/)
-  assert.match(html, /href="\.\/ds-bot\/apple-touch-icon\.png"/)
-  assert.equal(html.match(/href="\.\/ds-bot\/icon\.svg"/g)?.length, 2)
-  assert.doesNotMatch(html, /DeepSeek Harness|content="DSH"/)
-})
-
 test('the PWA routes serve a scoped manifest and original DS Bot icons', () => {
   const routes = new Map()
-  let transform
   const web = {
-    tapIndex(fn) { transform = fn; return () => {} },
+    tapIndex() { assert.fail('Bots must not override the host title, icons or PWA metadata') },
     register(route) { routes.set(route.path, route); return () => {} },
   }
   const ctx = { get: name => name === 'webServer' ? web : undefined, effect: fn => fn() }
   install({ ctx })
-  assert.equal(typeof transform, 'function')
   for (const path of [
     '/ds-bot/apple-touch-icon.png',
     '/ds-bot/icon.svg',
@@ -118,11 +99,10 @@ test('the PWA routes serve a scoped manifest and original DS Bot icons', () => {
 
 test('install attaches through ctx.inject when webServer arrives late', () => {
   const routes = new Map()
-  let transform
   let injectedDeps
   let attachFn
   const web = {
-    tapIndex(fn) { transform = fn; return () => {} },
+    tapIndex() { assert.fail('Bots must not override the host title, icons or PWA metadata') },
     register(route) { routes.set(route.path, route); return () => {} },
   }
   const ctx = {
@@ -133,6 +113,5 @@ test('install attaches through ctx.inject when webServer arrives late', () => {
   assert.deepEqual(injectedDeps, ['webServer'])
   assert.equal(routes.size, 0)
   attachFn({ webServer: web, effect: fn => fn() })
-  assert.equal(typeof transform, 'function')
   assert.equal(routes.size, 6)
 })
