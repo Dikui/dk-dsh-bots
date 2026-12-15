@@ -364,7 +364,7 @@ test('memory engine UI copy is translated in every supported locale, with Chines
   }
   for (const key of keys) assert.ok(typeof ZH[key] === 'string' && ZH[key].length > 0, `zh should translate: ${key}`)
   assert.equal(ZH['Bots memory engine'], 'Bots 记忆引擎')
-  assert.equal(ZH['Install a memory engine'], '安装记忆引擎')
+  assert.equal(ZH['Add memory'], '添加记忆')
   assert.equal(ZH['Inspect package'], '检查安装包')
   assert.equal(ZH['Review installation: {id}'], '确认安装：{id}')
   assert.equal(ZH['Review update: {id}'], '确认更新：{id}')

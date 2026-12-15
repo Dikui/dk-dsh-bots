@@ -551,7 +551,7 @@ export const JA = {
   "Check for update": "更新を確認",
   "Inspecting…": "確認中…",
   "Click again to uninstall.": "もう一度クリックしてアンインストールします。",
-  "Install a memory engine": "メモリエンジンをインストール",
+  "Add memory": "メモリを追加",
   "Install source": "インストール元",
   "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository または /absolute/local/folder",
   "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "明示的な GitHub リポジトリ URL またはローカルフォルダーの絶対パスを入力してください。検査はパッケージを読み取るだけで、実行しません。",

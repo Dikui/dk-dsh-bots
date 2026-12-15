@@ -554,7 +554,7 @@ export const KO = {
   "Check for update": "업데이트 확인",
   "Inspecting…": "확인 중…",
   "Click again to uninstall.": "다시 클릭하면 제거됩니다.",
-  "Install a memory engine": "메모리 엔진 설치",
+  "Add memory": "메모리 추가",
   "Install source": "설치 소스",
   "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository 또는 /absolute/local/folder",
   "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "명시적인 GitHub 저장소 URL 또는 로컬 폴더의 절대 경로를 입력하세요. 검사는 패키지를 읽기만 하며 실행하지 않습니다.",

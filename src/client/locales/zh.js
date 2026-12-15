@@ -414,7 +414,7 @@ export const ZH = {
   'Check for update': '检查更新',
   'Inspecting…': '正在检查…',
   'Click again to uninstall.': '再次点击以卸载。',
-  'Install a memory engine': '安装记忆引擎',
+  'Add memory': '添加记忆',
   'Install source': '安装来源',
   'https://github.com/owner/repository or /absolute/local/folder': 'https://github.com/owner/repository 或 /absolute/local/folder',
   'Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.': '请输入明确的 GitHub 仓库 URL 或本地文件夹的绝对路径。检查只会读取安装包，不会运行其中的代码。',

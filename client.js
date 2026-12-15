@@ -461,7 +461,7 @@ var init_zh = __esm({
       "Check for update": "检查更新",
       "Inspecting…": "正在检查…",
       "Click again to uninstall.": "再次点击以卸载。",
-      "Install a memory engine": "安装记忆引擎",
+      "Add memory": "添加记忆",
       "Install source": "安装来源",
       "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository 或 /absolute/local/folder",
       "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "请输入明确的 GitHub 仓库 URL 或本地文件夹的绝对路径。检查只会读取安装包，不会运行其中的代码。",
@@ -4784,7 +4784,7 @@ var init_ja = __esm({
       "Check for update": "更新を確認",
       "Inspecting…": "確認中…",
       "Click again to uninstall.": "もう一度クリックしてアンインストールします。",
-      "Install a memory engine": "メモリエンジンをインストール",
+      "Add memory": "メモリを追加",
       "Install source": "インストール元",
       "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository または /absolute/local/folder",
       "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "明示的な GitHub リポジトリ URL またはローカルフォルダーの絶対パスを入力してください。検査はパッケージを読み取るだけで、実行しません。",
@@ -9408,7 +9408,7 @@ var init_ko = __esm({
       "Check for update": "업데이트 확인",
       "Inspecting…": "확인 중…",
       "Click again to uninstall.": "다시 클릭하면 제거됩니다.",
-      "Install a memory engine": "메모리 엔진 설치",
+      "Add memory": "메모리 추가",
       "Install source": "설치 소스",
       "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository 또는 /absolute/local/folder",
       "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "명시적인 GitHub 저장소 URL 또는 로컬 폴더의 절대 경로를 입력하세요. 검사는 패키지를 읽기만 하며 실행하지 않습니다.",
@@ -14075,7 +14075,7 @@ var init_es = __esm({
       "Check for update": "Buscar actualización",
       "Inspecting…": "Inspeccionando…",
       "Click again to uninstall.": "Haz clic de nuevo para desinstalar.",
-      "Install a memory engine": "Instalar un motor de memoria",
+      "Add memory": "Añadir memoria",
       "Install source": "Origen de instalación",
       "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository o /absolute/local/folder",
       "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Introduce una URL de repositorio de GitHub explícita o una carpeta local absoluta. La inspección lee el paquete sin ejecutarlo.",
@@ -18740,7 +18740,7 @@ var init_fr = __esm({
       "Check for update": "Rechercher une mise à jour",
       "Inspecting…": "Vérification…",
       "Click again to uninstall.": "Cliquez à nouveau pour désinstaller.",
-      "Install a memory engine": "Installer un moteur de mémoire",
+      "Add memory": "Ajouter de la mémoire",
       "Install source": "Source d’installation",
       "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository ou /absolute/local/folder",
       "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Saisissez une URL de dépôt GitHub explicite ou un dossier local absolu. L’inspection lit le paquet sans l’exécuter.",
@@ -23364,7 +23364,7 @@ var init_de = __esm({
       "Check for update": "Nach Aktualisierung suchen",
       "Inspecting…": "Wird geprüft…",
       "Click again to uninstall.": "Zum Deinstallieren erneut klicken.",
-      "Install a memory engine": "Speichermodul installieren",
+      "Add memory": "Speicher hinzufügen",
       "Install source": "Installationsquelle",
       "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository oder /absolute/local/folder",
       "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Gib eine explizite GitHub-Repository-URL oder einen absoluten lokalen Ordner ein. Die Prüfung liest das Paket, ohne es auszuführen.",
@@ -71990,7 +71990,7 @@ function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
           setInstallOpen(!installOpen);
           if (review?.mode === "install") setReview(null);
         }
-      }, (0, import_react48.createElement)(PlusIcon), t("Install a memory engine"))
+      }, (0, import_react48.createElement)(PlusIcon), t("Add memory"))
     ),
     readOnly ? (0, import_react48.createElement)("div", { className: "bt-set-row" }, (0, import_react48.createElement)("span", { className: "bt-set-hint", role: "status" }, t("Bots is read-only. Memory engines cannot be changed."))) : null,
     entry.failed ? (0, import_react48.createElement)("div", { className: "bt-plg-banner", "data-tone": "error", role: "alert" }, (0, import_react48.createElement)("span", null, t("Engine failed to load. Using built-in memory."))) : null,
@@ -72015,7 +72015,7 @@ function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
           (0, import_react48.createElement)(
             "span",
             { className: "bt-set-copy" },
-            (0, import_react48.createElement)("span", { className: "bt-bs-label" }, t("Install a memory engine")),
+            (0, import_react48.createElement)("span", { className: "bt-bs-label" }, t("Add memory")),
             (0, import_react48.createElement)("span", { className: "bt-set-hint" }, t("Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it."))
           ),
           (0, import_react48.createElement)("input", {

@@ -551,7 +551,7 @@ export const FR = {
   "Check for update": "Rechercher une mise à jour",
   "Inspecting…": "Vérification…",
   "Click again to uninstall.": "Cliquez à nouveau pour désinstaller.",
-  "Install a memory engine": "Installer un moteur de mémoire",
+  "Add memory": "Ajouter de la mémoire",
   "Install source": "Source d’installation",
   "https://github.com/owner/repository or /absolute/local/folder": "https://github.com/owner/repository ou /absolute/local/folder",
   "Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.": "Saisissez une URL de dépôt GitHub explicite ou un dossier local absolu. L’inspection lit le paquet sans l’exécuter.",

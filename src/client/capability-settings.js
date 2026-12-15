@@ -304,7 +304,7 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
           setInstallOpen(!installOpen)
           if (review?.mode === 'install') setReview(null)
         },
-      }, h(PlusIcon), t('Install a memory engine'))),
+      }, h(PlusIcon), t('Add memory'))),
     readOnly ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint', role: 'status' }, t('Bots is read-only. Memory engines cannot be changed.'))) : null,
     entry.failed ? h('div', { className: 'bt-plg-banner', 'data-tone': 'error', role: 'alert' }, h('span', null, t('Engine failed to load. Using built-in memory.'))) : null,
     entry.legacy ? h('div', { className: 'bt-plg-banner', 'data-tone': 'warn', role: 'status' }, h('span', null, t('A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.'))) : null,
@@ -317,7 +317,7 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
       h('form', { onSubmit: event => inspectSource(event) },
         h('label', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
           h('span', { className: 'bt-set-copy' },
-            h('span', { className: 'bt-bs-label' }, t('Install a memory engine')),
+            h('span', { className: 'bt-bs-label' }, t('Add memory')),
             h('span', { className: 'bt-set-hint' }, t('Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it.'))),
           h('input', {
             className: 'bt-input', type: 'text', value: source, disabled, spellCheck: false,
