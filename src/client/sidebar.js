@@ -1523,18 +1523,18 @@ export function TeamSidebar(props) {
   const returnToAgent = typeof actions.setSurface === 'function'
     ? h('button', {
         type: 'button', className: 'bt-return bt-return-agent', title: t('Switch to classic Agent mode'),
-        'aria-label': t('Switch to classic Agent mode'), onClick: () => actions.setSurface('agent'),
-      }, h('span', { className: 'bt-return-swap', 'aria-hidden': true }, h(SwitchIcon)),
-      wideContent ? h('span', { className: 'bt-return-name' }, 'DSH') : null)
+        'aria-label': t('Switch to classic Agent mode'), onClick: event => props.switchFromIcon ? props.switchFromIcon('agent', event.currentTarget) : actions.setSurface('agent'),
+      }, h(FishLogo, { size: 24 }))
     : null
   const foot = wideContent
-    ? h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions }), h(PluginsButton, { actions }), returnToAgent, props.renderFooterActions?.(wideContent))
+    ? h(Fragment, null, returnToAgent,
+        h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions }), h(PluginsButton, { actions }), props.renderFooterActions?.(wideContent)))
     : h('div', { className: 'bt-leftcol-foot bt-leftcol-foot-rail' },
         h(InboxEntry, { roster, open: inboxOpen, rail: true, actions: rowActions }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
+        returnToAgent,
         h(AccountLauncher, { seat: false, roster, actions }),
         h(PluginsButton, { actions }),
-        returnToAgent,
         props.renderFooterActions?.(wideContent))
   const hasSections = sections.length > 0
   const ungroupedPinnedCount = useMemo(
@@ -2060,7 +2060,7 @@ export function FooterAccount(props) {
 
 // The only entry registered in every mode: in Agent mode the whole Bot surface is
 // withdrawn, and this button in the shell's own footer is the way back.
-export function BotReturn({ useSurface, useRoster, actions }) {
+export function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const mode = useSurface(value => value.mode)
   const ready = useRoster(value => value.ready)
   const main = useRoster(value => value.byId[value.mainBotId])
@@ -2068,27 +2068,24 @@ export function BotReturn({ useSurface, useRoster, actions }) {
   useReportReady(mode === 'agent' && ready)
   if (mode !== 'agent') return null
   const label = t('Back to DS Bot')
-  return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: () => actions.setSurface('bot') },
+  return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: event => switchFromIcon ? switchFromIcon('bot', event.currentTarget) : actions.setSurface('bot') },
     h(BotAvatar, { bot: main, size: 24 }))
 }
 
 // Agent mode has none of the shell-group styles, so the return button carries its own.
 export const RETURN_CSS = `
-.bt-return{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:var(--bt-return-fill);color:inherit;font:inherit;font-size:14px;line-height:20px;cursor:pointer;transition:background-color .12s ease}
-.bt-leftcol-foot:not(.bt-leftcol-foot-rail) .bt-return-agent{flex:1;min-width:0}
-.bt-leftcol-foot-rail .bt-return-agent{width:36px;padding:0}
-.bt-return:hover{background:var(--bt-return-fill-hover)}
+.bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.bt-side>.bt-return-agent{align-self:flex-start}
+.bt-return-agent svg{width:24px;height:24px}
+.bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}
 .bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
 .bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
 /* Tint the rendered character, including live frames, without flattening uploaded photos. */
 .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0)}
 body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
-.bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-return-swap{display:inline-flex;flex:none;line-height:0;opacity:.55}
-.bt-return-swap svg{width:16px;height:16px}
 /* Agent mode: the way back to the team is the Main Bot's small avatar, no label. */
-.bt-return-avatar{box-sizing:border-box;flex:none;width:32px;height:32px;min-height:0;padding:4px;gap:0;background:transparent;border-radius:999px}
+.bt-return-avatar{width:32px;height:32px;padding:4px}
 .bt-return-avatar:hover{background:var(--bt-return-fill-hover)}
 `
 

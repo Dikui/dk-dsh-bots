@@ -82,6 +82,7 @@ import {
 } from './session-history.js'
 import { STORAGE } from './storage.js'
 import { freePriority, groupsFor, surfaceGroups, writeMode } from './surface.js'
+import { surfaceTransition } from './surface-transition.js'
 import './locales/all.js'
 import { installLocale, language, t } from './i18n.js'
 import { noteClientError, quietly } from './diagnostics.js'
@@ -1109,12 +1110,15 @@ export function apply(ctx) {
   // Track live TeamSidebar mounts so `verifySidebar` recognizes a mounted sidebar
   // even when another plugin wraps the slot entry's component on `sidebar.workspaces`.
   let sidebarMounts = 0
+  const transition = surfaceTransition()
+  ctx.effect(() => transition.dispose, 'ds-bot: surface transition')
+  const switchFromIcon = (mode, button) => transition.start(button, mode, effectsOf(roster.getSnapshot().prefs), () => actions.setSurface(mode))
   const SidebarSeat = (props) => {
     useLayoutEffect(() => {
       sidebarMounts += 1
       return () => { sidebarMounts -= 1 }
     }, [])
-    return h(TeamSidebar, { ...props, actions })
+    return h(TeamSidebar, { ...props, actions, switchFromIcon })
   }
   SidebarSeat.displayName = 'DsBot(TeamSidebar)'
   pinnedComponents.set(SidebarSeat, SidebarSeat)
@@ -1350,7 +1354,7 @@ export function apply(ctx) {
   ]
   // The return button belongs to neither group: it renders only in Agent mode.
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, 'return'), 'ds-bot: return styles')
-  ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: face }, BotReturn), 'ds-bot: mode switch')
+  ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), 'ds-bot: mode switch')
 
   ctx.effect(() => {
     let stopped = false

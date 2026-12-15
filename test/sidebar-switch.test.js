@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { visibleSidebarTargets } from '../src/client/shortcuts-model.js'
+import { surfaceTransition } from '../src/client/surface-transition.js'
 import { createSource } from '../src/client/sources.js'
 
 // jsdom comes from the harness that test/harness-resolve.mjs found, like the dsh packages.
@@ -1066,6 +1067,49 @@ test('the Plugins shortcut opens the plugin manager and names itself', () => {
   button.props.onClick()
   assert.deepEqual(calls, ['open'])
 })
+
+for (const mode of ['bot', 'agent']) {
+  test(`the ${mode} icon expands before committing the surface once and releasing the cover`, async t => {
+    const dom = new JSDOM('<button><svg><defs><mask id="eyes"/></defs><g mask="url(#eyes)"/></svg></button>', { pretendToBeVisual: true })
+    const { document, Element } = dom.window
+    const button = document.querySelector('button')
+    const transition = surfaceTransition()
+    t.after(() => { transition.dispose(); dom.window.close() })
+    const animations = []
+    Element.prototype.animate = function (frames) {
+      const { promise, resolve } = Promise.withResolvers()
+      animations.push({ node: this, frames, resolve })
+      return { finished: promise }
+    }
+    button.firstChild.getBoundingClientRect = () => ({ left: 12, top: 671, width: 24, height: 24 })
+    let commits = 0
+    const click = () => transition.start(button, mode, 'full', () => { commits++ })
+    click()
+    click()
+    assert.equal(commits, 0)
+    const [flight, cover] = animations
+    assert.match(flight.frames[0].transform, /scale\(1\)$/)
+    assert.ok(parseFloat(flight.frames.at(-1).transform.split('scale(')[1]) > 50)
+    assert.equal(document.querySelectorAll('#eyes').length, 1)
+    assert.equal(flight.node.querySelector('g').getAttribute('mask'), 'url(#eyes-flight)')
+    cover.resolve()
+    await Promise.resolve()
+    assert.equal(commits, 1)
+    assert.equal(cover.node.style.backgroundColor, 'black')
+    animations.at(-1).resolve()
+    await Promise.resolve()
+    assert.equal(cover.node.isConnected, false)
+    assert.equal(button.style.opacity, '')
+    click()
+    transition.dispose()
+    animations.at(-1).resolve()
+    await Promise.resolve()
+    assert.equal(commits, 1, 'unloading must not switch workspaces')
+    assert.equal(document.body.childElementCount, 1)
+    for (const effects of ['off', 'reduced']) transition.start(button, mode, effects, () => { commits++ })
+    assert.equal(commits, 3, 'motion preferences bypass the overlay')
+  })
+}
 
 // The foot of the team column is the sidebar's own `.bt-leftcol-foot`, not the
 // shell's footArea: only the account menu and the Agent-mode return button go

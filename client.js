@@ -83449,26 +83449,26 @@ function TeamSidebar(props) {
     main ? (0, import_react67.createElement)(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? (0, import_react67.createElement)(BootFailed, { actions }) : (0, import_react67.createElement)("div", { className: "bt-hint" }, t("Setting up your Main Bot…")),
     (0, import_react67.createElement)("span", { className: "bt-rail-sep", "aria-hidden": true })
   );
-  const returnToAgent = typeof actions.setSurface === "function" ? (0, import_react67.createElement)(
-    "button",
-    {
-      type: "button",
-      className: "bt-return bt-return-agent",
-      title: t("Switch to classic Agent mode"),
-      "aria-label": t("Switch to classic Agent mode"),
-      onClick: () => actions.setSurface("agent")
-    },
-    (0, import_react67.createElement)("span", { className: "bt-return-swap", "aria-hidden": true }, (0, import_react67.createElement)(SwitchIcon)),
-    wideContent ? (0, import_react67.createElement)("span", { className: "bt-return-name" }, "DSH") : null
-  ) : null;
-  const foot = wideContent ? (0, import_react67.createElement)("div", { className: "bt-leftcol-foot" }, (0, import_react67.createElement)(AccountLauncher, { seat: false, roster, actions }), (0, import_react67.createElement)(PluginsButton, { actions }), returnToAgent, props.renderFooterActions?.(wideContent)) : (0, import_react67.createElement)(
+  const returnToAgent = typeof actions.setSurface === "function" ? (0, import_react67.createElement)("button", {
+    type: "button",
+    className: "bt-return bt-return-agent",
+    title: t("Switch to classic Agent mode"),
+    "aria-label": t("Switch to classic Agent mode"),
+    onClick: (event) => props.switchFromIcon ? props.switchFromIcon("agent", event.currentTarget) : actions.setSurface("agent")
+  }, (0, import_react67.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: 24 })) : null;
+  const foot = wideContent ? (0, import_react67.createElement)(
+    import_react67.Fragment,
+    null,
+    returnToAgent,
+    (0, import_react67.createElement)("div", { className: "bt-leftcol-foot" }, (0, import_react67.createElement)(AccountLauncher, { seat: false, roster, actions }), (0, import_react67.createElement)(PluginsButton, { actions }), props.renderFooterActions?.(wideContent))
+  ) : (0, import_react67.createElement)(
     "div",
     { className: "bt-leftcol-foot bt-leftcol-foot-rail" },
     (0, import_react67.createElement)(InboxEntry, { roster, open: inboxOpen, rail: true, actions: rowActions }),
     (0, import_react67.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("New…"), title: t("New…"), onClick: () => actions.openNewChat("new") }, (0, import_react67.createElement)(PlusIcon)),
+    returnToAgent,
     (0, import_react67.createElement)(AccountLauncher, { seat: false, roster, actions }),
     (0, import_react67.createElement)(PluginsButton, { actions }),
-    returnToAgent,
     props.renderFooterActions?.(wideContent)
   );
   const hasSections = sections.length > 0;
@@ -84007,7 +84007,7 @@ function FooterAccount(props) {
   if (seated) return null;
   return (0, import_react67.createElement)("span", { className: "bt-foot-account" }, (0, import_react67.createElement)(AccountLauncher, { ...props, seat: false }));
 }
-function BotReturn({ useSurface, useRoster, actions }) {
+function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const mode = useSurface((value) => value.mode);
   const ready = useRoster((value) => value.ready);
   const main = useRoster((value) => value.byId[value.mainBotId]);
@@ -84016,26 +84016,23 @@ function BotReturn({ useSurface, useRoster, actions }) {
   const label = t("Back to DS Bot");
   return (0, import_react67.createElement)(
     "button",
-    { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: () => actions.setSurface("bot") },
+    { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: (event) => switchFromIcon ? switchFromIcon("bot", event.currentTarget) : actions.setSurface("bot") },
     (0, import_react67.createElement)(BotAvatar, { bot: main, size: 24 })
   );
 }
 var RETURN_CSS = `
-.bt-return{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;padding:0 14px;border:0;border-radius:999px;background:var(--bt-return-fill);color:inherit;font:inherit;font-size:14px;line-height:20px;cursor:pointer;transition:background-color .12s ease}
-.bt-leftcol-foot:not(.bt-leftcol-foot-rail) .bt-return-agent{flex:1;min-width:0}
-.bt-leftcol-foot-rail .bt-return-agent{width:36px;padding:0}
-.bt-return:hover{background:var(--bt-return-fill-hover)}
+.bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.bt-side>.bt-return-agent{align-self:flex-start}
+.bt-return-agent svg{width:24px;height:24px}
+.bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}
 .bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
 .bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
 /* Tint the rendered character, including live frames, without flattening uploaded photos. */
 .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0)}
 body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
-.bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-return-swap{display:inline-flex;flex:none;line-height:0;opacity:.55}
-.bt-return-swap svg{width:16px;height:16px}
 /* Agent mode: the way back to the team is the Main Bot's small avatar, no label. */
-.bt-return-avatar{box-sizing:border-box;flex:none;width:32px;height:32px;min-height:0;padding:4px;gap:0;background:transparent;border-radius:999px}
+.bt-return-avatar{width:32px;height:32px;padding:4px}
 .bt-return-avatar:hover{background:var(--bt-return-fill-hover)}
 `;
 function BrandMark({ size = 24 }) {
@@ -120875,6 +120872,98 @@ function attachMouseNavigation({
   };
 }
 
+// src/client/surface-transition.js
+function surfaceTransition() {
+  let active;
+  function start(button, mode, effects, commit) {
+    if (active) return;
+    const doc = button?.ownerDocument;
+    const view = doc?.defaultView;
+    if (!view || doc.hidden || effects !== "full" || reducedEffects()) return commit();
+    const icon4 = button.querySelector("svg, img");
+    const box = icon4?.getBoundingClientRect();
+    if (!box?.width || !box.height || !icon4.animate) return commit();
+    const duration = mode === "bot" ? 720 : 620;
+    const layer = doc.createElement("div");
+    const copy2 = icon4.cloneNode(true);
+    const ink = doc.body.hasAttribute("data-ds-dark-theme") ? "white" : "black";
+    const x = box.left + box.width / 2 - view.innerWidth / 2;
+    const y = box.top + box.height / 2 - view.innerHeight / 2;
+    const zoom = 2 * Math.hypot(view.innerWidth, view.innerHeight) / box.width;
+    layer.setAttribute("aria-hidden", "true");
+    Object.assign(layer.style, { position: "fixed", inset: "0", overflow: "hidden", pointerEvents: "none", zIndex: String(LAYER.DRAG), color: ink });
+    Object.assign(copy2.style, {
+      position: "absolute",
+      left: "50%",
+      top: "50%",
+      width: `${box.width}px`,
+      height: `${box.height}px`,
+      visibility: "visible",
+      transformOrigin: "center",
+      borderRadius: icon4.localName === "img" ? "50%" : "",
+      filter: icon4.localName === "img" ? "none" : `brightness(0)${ink === "white" ? " invert(1)" : ""}`
+    });
+    for (const def of copy2.querySelectorAll("[id]")) {
+      const ref = `url(#${def.id})`;
+      def.id += "-flight";
+      for (const node of copy2.querySelectorAll("[mask], [fill]")) {
+        for (const attr of ["mask", "fill"]) {
+          if (node.getAttribute(attr) === ref) node.setAttribute(attr, `url(#${def.id})`);
+        }
+      }
+    }
+    layer.append(copy2);
+    const opacity = button.style.opacity;
+    let timeout;
+    let handedOff = false;
+    const cleanup = () => {
+      if (active !== cleanup) return;
+      clearTimeout(timeout);
+      layer.remove();
+      button.style.opacity = opacity;
+      active = void 0;
+    };
+    active = cleanup;
+    const finish = () => {
+      if (active !== cleanup || handedOff) return;
+      handedOff = true;
+      clearTimeout(timeout);
+      layer.style.setProperty("background-color", ink, "important");
+      copy2.remove();
+      try {
+        commit();
+      } finally {
+        timeout = setTimeout(cleanup, 500);
+        try {
+          const reveal = layer.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 32, duration: duration * 0.24, easing: "ease-out", fill: "forwards" });
+          reveal.finished.then(cleanup, cleanup);
+        } catch {
+          cleanup();
+        }
+      }
+    };
+    try {
+      doc.body.append(layer);
+      button.style.opacity = "0";
+      const timing = { duration: duration * 0.76, fill: "forwards" };
+      const pose = (dx, dy, scale) => `translate(-50%, -50%) translate(${dx}px, ${dy}px) scale(${scale})`;
+      copy2.animate([
+        { transform: pose(x, y, 1), easing: "cubic-bezier(.32,0,.32,1)" },
+        { transform: pose(0, 0, Math.sqrt(zoom)), offset: 0.59, easing: "ease-in" },
+        { opacity: 1, offset: 0.8 },
+        { transform: pose(0, 0, zoom), opacity: 0 }
+      ], timing);
+      const cover = layer.animate([{ backgroundColor: "transparent", offset: 0.73 }, { backgroundColor: ink }], timing);
+      timeout = setTimeout(finish, timing.duration + 150);
+      cover.finished.then(finish, finish);
+    } catch {
+      cleanup();
+      commit();
+    }
+  }
+  return { start, dispose: () => active?.() };
+}
+
 // src/client/locales/all.js
 init_i18n();
 init_zh();
@@ -123377,6 +123466,9 @@ ${rules.join("\n")}` : rules.join("\n");
     return Bound;
   };
   let sidebarMounts = 0;
+  const transition = surfaceTransition();
+  ctx.effect(() => transition.dispose, "ds-bot: surface transition");
+  const switchFromIcon = (mode, button) => transition.start(button, mode, effectsOf(roster.getSnapshot().prefs), () => actions.setSurface(mode));
   const SidebarSeat = (props) => {
     (0, import_react144.useLayoutEffect)(() => {
       sidebarMounts += 1;
@@ -123384,7 +123476,7 @@ ${rules.join("\n")}` : rules.join("\n");
         sidebarMounts -= 1;
       };
     }, []);
-    return (0, import_react144.createElement)(TeamSidebar, { ...props, actions });
+    return (0, import_react144.createElement)(TeamSidebar, { ...props, actions, switchFromIcon });
   };
   SidebarSeat.displayName = "DsBot(TeamSidebar)";
   pinnedComponents.set(SidebarSeat, SidebarSeat);
@@ -123609,7 +123701,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => shadow("conversation.input.dock", { id: "queue", order: 20, priority: BOT_PRIORITY, inject: queueFace }, SessionQueueDock)
   ];
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, "return"), "ds-bot: return styles");
-  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: face }, BotReturn), "ds-bot: mode switch");
+  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
   ctx.effect(() => {
     let stopped = false;
     let timer3 = 0;
