@@ -6,6 +6,12 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 > For LLM/automated operations, diagnostics, upgrade playbooks, and recovery, see [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) and the bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill. For capabilities, connectors, standalone DSH plugins, local ACP CLIs, and `ds-bot` extension development, see [Plugin & Extension Development Reference](../docs/plugin-development.md) and the bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill.
 
+## Bots 私有记忆引擎
+
+在本机 Bots → 设置 → 能力 → Bots 记忆引擎中，先安装 `dk-dsh-mem`，再启用。所有 Bot 使用同一引擎，各自的记忆仍按原作用域隔离。默认使用内置记忆，不再自动连接 DSH 的 `memoryEngine` 服务；旧版通过 DSH 挂接的用户也需在此启用，已有的引擎数据可直接复用。停用切回内置记忆，卸载仅移除 Bots 私有注册，不删除记忆，也不改动 DSH 插件。`memory: false` 或 `memoryEngine: builtin` 会关闭该管理入口。
+
+离线包随 Bots 发行，安装记录保存在 Bots 数据目录的 `capabilities/dk-dsh-mem.json`。只加载随包的可信代码，不从用户目录执行脚本。维护者更新离线包时，在 Bots 根目录运行 `node_modules/.bin/esbuild ../dk-dsh-mem/index.js --bundle --platform=node --target=node22 --format=esm --outfile=assets/dk-dsh-mem.mjs`，然后运行记忆桥接测试。普通构建不需要相邻的 Mem 源码仓库。
+
 ## Features
 
 - **Long-lived Bots**: each Bot has its own saved profile (name, role, instructions, model, thinking level, folder and permissions). It works in dsh Sessions: its own chat, separate group and background-task Sessions, and fresh parts when needed. This is not a separate DSH installation profile.

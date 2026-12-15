@@ -10,8 +10,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createRuntime } from '../index.js'
 import { install as ensureContextRuntime } from '../src/host/context-runtime.js'
-import * as dkDshMemPlugin from '../../dk-dsh-mem/index.js'
-import { createMemoryEngine } from '../../dk-dsh-mem/index.js'
+import * as dkDshMemPlugin from '../assets/dk-dsh-mem.mjs'
+import { createMemoryEngine } from '../assets/dk-dsh-mem.mjs'
 import { fakeContext } from './fake-ctx.js'
 
 const TEAM = {
@@ -96,7 +96,8 @@ function makeLlmAndSessionMocks({ history = {}, responder } = {}) {
 
 function startBridge({
   home = mkdtempSync(join(tmpdir(), 'ds-bot-mem-bridge-')),
-  services = { memoryEngine: createMemoryEngine() },
+  services = {},
+  install = true,
   config = {},
   history = {},
   responder,
@@ -122,6 +123,10 @@ function startBridge({
     return register(options)
   }
   const rt = createRuntime(ctx, { home, ...config })
+  if (install && rt.manageMemoryPackage && !rt.memoryPackageView().installed) {
+    rt.manageMemoryPackage('install')
+    rt.manageMemoryPackage('enable')
+  }
   Object.assign(rt.botModelServices.llm, ctx.llm)
 
   const call = async (endpoint, payload) => {
@@ -146,7 +151,7 @@ function startBridge({
   return { ctx, home, rt, call, tool, section, requests, warnings, stop }
 }
 
-test('1. external memoryEngine auto-takes over tools and prompt guidance while preserving read_own_chat and botShot', async (t) => {
+test('1. private memoryEngine takes over tools and prompt guidance while preserving read_own_chat and botShot', async (t) => {
   const { rt, section, stop } = startBridge()
   t.after(() => stop())
 
@@ -190,7 +195,7 @@ test('2. config.memoryEngine = "builtin" ignores external engine and keeps built
   assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'MEMORY.md')))
 })
 
-test('3. real Cordis Context reactive attach and hot-detach cleanly swap and restore built-in tools', async (t) => {
+test('3. private installation and removal independent of real Cordis provider cleanly swap and restore built-in tools', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-cordis-bridge-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const cordis = new Context()
@@ -245,7 +250,10 @@ test('3. real Cordis Context reactive attach and hot-detach cleanly swap and res
     },
   })
   await settle(20)
-
+  assert.equal(rt.externalMemoryEngineActive(), false)
+  rt.manageMemoryPackage('install')
+  assert.equal(rt.externalMemoryEngineActive(), false)
+  rt.manageMemoryPackage('enable')
   assert.equal(rt.externalMemoryEngineActive(), true)
   assert.ok(rt.teamTools.some(d => d.name === 'memory_list'))
   assert.ok(rt.teamTools.some(d => d.name === 'memory_write'))
@@ -260,6 +268,10 @@ test('3. real Cordis Context reactive attach and hot-detach cleanly swap and res
 
   await fork.dispose()
   await settle(20)
+  assert.equal(rt.externalMemoryEngineActive(), true)
+  rt.manageMemoryPackage('disable')
+  rt.manageMemoryPackage('uninstall')
+  assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'cordis_rule.md')))
 
   assert.equal(rt.externalMemoryEngineActive(), false)
   assert.equal(rt.externalMemoryBridge, null)
@@ -760,4 +772,27 @@ test('9. legacy memory importer migrates non-destructively, filters expired/secr
   assert.equal(imp2.ok, true)
   assert.equal(imp2.value.imported, 0)
   assert.equal(imp2.value.skipped, 3)
+})
+
+test('local package endpoint persists selection, rejects invalid transitions and preserves memory on reinstall', async (t) => {
+  const first = startBridge({ install: false, services: { memoryEngine: createMemoryEngine() } })
+  const { home, call } = first
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  assert.equal(first.rt.externalMemoryEngineActive(), false)
+  const initial = (await call('state', {})).value
+  assert.equal(initial.memoryPackage.installed, false)
+  assert.equal((await call('memory-package', { action: 'enable' })).ok, false)
+  assert.equal((await call('memory-package', { action: 'install' })).value.active, false)
+  const updated = (await call('state', { revision: initial.revision, live: initial.liveKey })).value
+  assert.equal(updated.memoryPackage.installed, true)
+  assert.equal((await call('memory-package', { action: 'enable' })).value.active, true)
+  assert.equal((await call('memory-package', { action: 'uninstall' })).ok, false)
+  await first.stop({ keep: true })
+  const second = startBridge({ home, install: false })
+  t.after(() => second.stop())
+  assert.equal(second.rt.externalMemoryEngineActive(), true)
+  for (const action of ['disable', 'uninstall', 'install', 'enable']) {
+    assert.equal((await second.call('memory-package', { action })).ok, true)
+  }
+  assert.equal(second.rt.teamTools.filter(d => d.name === 'memory_write').length, 1)
 })

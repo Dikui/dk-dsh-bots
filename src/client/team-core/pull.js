@@ -15,6 +15,7 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'secrets', mode: 'json', fallback: [] },
   { key: 'connectors', mode: 'json', fallback: [] },
   { key: 'capabilityStatuses', mode: 'json', fallback: {} },
+  { key: 'memoryPackage', mode: 'json', fallback: null },
   { key: 'phone', mode: 'json', fallback: null },
   { key: 'cloudAuth', mode: 'json', fallback: null },
   { key: 'api', mode: 'json', fallback: null },

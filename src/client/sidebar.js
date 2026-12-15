@@ -2081,8 +2081,9 @@ export const RETURN_CSS = `
 .bt-return:active{transform:scale(.96)}
 .bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
 .bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
-/* Shell styles carry --bt-ink-deepseek and Agent mode withdraws them; pin it here. */
-.bt-return .bt-mark{--bt-ink-deepseek:#4D6BFE}
+/* Tint the rendered character, including live frames, without flattening uploaded photos. */
+.bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0)}
+body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
 .bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-return-swap{display:inline-flex;flex:none;line-height:0;opacity:.55}
 .bt-return-swap svg{width:16px;height:16px}

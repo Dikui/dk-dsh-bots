@@ -621,6 +621,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     imRetry: id => after(call('im-retry', { id })),
     imLoginStart: payload => call('im-login-start', payload),
     imLoginWait: payload => call('im-login-wait', payload),
+    manageMemoryPackage: action => after(call('memory-package', { action })),
     saveCapability: capability => after(call('capability-save', capability)),
     deleteCapability: name => after(call('capability-delete', { name })),
     approveCapability: name => after(call('capability-approve', { name })),

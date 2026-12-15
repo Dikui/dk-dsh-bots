@@ -152,6 +152,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'on agent/disposed',
     'effect ds-bot: memory review',
     'effect ds-bot: memory tidy',
+    'effect ds-bot: private memory engine',
     'effect ds-bot: Bot compaction',
     'on agent/created',
     'on session/event',

@@ -200,6 +200,8 @@ export interface HostRuntime {
   btwPartCards: any
   /** @owner src/host/btw.js */
   btwView: any
+  /** @owner src/host/memory.js */
+  builtinMemoryTools: any
   /** @owner src/host/store.js */
   cacheAffinityOf: any
   /** @owner src/host/models.js */
@@ -550,6 +552,10 @@ export interface HostRuntime {
   existingCoordDb: any
   /** @owner src/host/capabilities.js */
   expandCapabilities: any
+  /** @owner src/host/memory-engine-bridge.js */
+  externalMemoryBridge: any
+  /** @owner src/host/memory-engine-bridge.js */
+  externalMemoryEngineActive: any
   /** @owner src/host/extra-folders.js */
   extraDirsOf: any
   /** @owner src/host/extra-folders.js */
@@ -576,6 +582,8 @@ export interface HostRuntime {
   finishBotModelServices: any
   /** @owner src/host/groups.js */
   finishLateRoomExchange: any
+  /** @owner src/host/memory.js */
+  flushMemoryBeforeCompaction: any
   /** @owner src/host/tools.js */
   flushPendingToolMasks: any
   /** @owner src/host/folders.js */
@@ -986,6 +994,8 @@ export interface HostRuntime {
   logRoom: any
   /** @owner src/host/connectors/index.js */
   mailView: any
+  /** @owner src/host/memory-engine-bridge.js */
+  manageMemoryPackage: any
   /** @owner src/host/groups.js */
   markExplicitRoomCall: any
   /** @owner src/host/handoffs.js */
@@ -1010,6 +1020,8 @@ export interface HostRuntime {
   memoryEndpoint: any
   /** @owner src/host/memory.js */
   memoryNews: any
+  /** @owner src/host/memory-engine-bridge.js */
+  memoryPackageView: any
   /** @owner src/host/memory.js */
   memoryReviewChanged: any
   /** @owner src/host/memory.js */
@@ -1226,6 +1238,8 @@ export interface HostRuntime {
   projectGroupMemoryMessage: any
   /** @owner src/host/session-follow.js */
   projectGroupSessionEvent: any
+  /** @owner src/host/memory.js */
+  projectMemoryForGroup: any
   /** @owner src/host/session-follow.js */
   projectPendingMessage: any
   /** @owner src/host/groups.js */

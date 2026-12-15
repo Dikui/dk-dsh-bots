@@ -128,6 +128,27 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
         item.builtin ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled, onClick: onDelete }, confirming ? t('Click again to delete.') : t('Delete')))))
 }
 
+function MemoryPackage({ entry, actions, run, readOnly }) {
+  const [busy, setBusy] = useState(false)
+  const button = (action, label) => h('button', {
+    type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || busy,
+    onClick: () => {
+      setBusy(true)
+      void run(actions.manageMemoryPackage(action).finally(() => setBusy(false)))
+    },
+  }, label)
+  return h(Fragment, null,
+    h('div', { className: 'bt-la-sec-head' }, h('h3', null, t('Bots memory engine'))),
+    h('div', { className: 'bt-set-card' }, h('div', { className: 'bt-set-row' },
+      h('div', { className: 'bt-set-main' },
+        h('strong', null, 'dk-dsh-mem'),
+        h('div', { className: 'bt-set-hint' }, entry.failed ? t('Engine failed to load. Using built-in memory.')
+          : entry.active ? t('Active for all Bots. Disable to use built-in memory.')
+            : t('Built-in memory is active. Removing this offline package keeps your memories.'))),
+      !entry.installed ? button('install', t('Install')) : entry.active ? button('disable', t('Disable'))
+        : h(Fragment, null, button('enable', t('Enable')), button('uninstall', t('Uninstall'))))))
+}
+
 export function CapabilitiesPage({ roster, actions, run }) {
   const readOnly = Boolean(roster?.readOnly)
   const items = [...(roster.capabilities ?? [])].sort((a, b) => a.name.localeCompare(b.name))
@@ -158,6 +179,7 @@ export function CapabilitiesPage({ roster, actions, run }) {
     void run(actions.deleteCapability(item.name))
   }
   return h('section', { className: 'bt-set-section' },
+    roster.memoryPackage && actions.manageMemoryPackage ? h(MemoryPackage, { entry: roster.memoryPackage, actions, run, readOnly }) : null,
     h('div', { className: 'bt-la-sec-head' },
       h('h3', null, t('Shared capabilities')),
       draft ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'cap-add', disabled: readOnly, onClick: startNew }, h(PlusIcon), t('Add capability'))),

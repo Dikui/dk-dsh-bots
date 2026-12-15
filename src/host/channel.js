@@ -53,7 +53,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'connector-connect', 'connector-disconnect', 'connector-retry', 'connector-sign-in-code', 'connector-cancel', 'connector-client', 'connector-set', 'connector-add', 'connector-remove', 'connector-import-scan', 'connector-import', 'connector-request-cancel',
   'mail-account-add', 'mail-account-remove', 'mail-rule-set', 'mail-send-answer', 'mail-sign-in-code',
   'api-set', 'api-token-create', 'api-token-update', 'api-token-revoke', 'api-audit', 'api-audit-clear',
-  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
+  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability', 'memory-package',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
   'learning-answer',
@@ -695,6 +695,7 @@ export function install(rt) {
       learningSettled: rt.learningSettledView(),
       connectors: rt.connectorsView(),
       capabilityStatuses: rt.capabilityStatusesView(),
+      memoryPackage: rt.memoryPackageView?.() ?? null,
       phone: rt.phoneView(),
       cloudAuth: rt.cloudAuthView?.() ?? null,
       api: rt.apiView?.() ?? null,
@@ -1604,6 +1605,10 @@ export function install(rt) {
         case 'api-audit-clear':
           await rt.load()
           return ok(await rt.apiEndpoint(endpoint, body))
+        case 'memory-package':
+          if (remote || !rt.manageMemoryPackage) return fail('Local Bots memory management unavailable.', 'bot/refused')
+          await rt.load()
+          return ok(rt.manageMemoryPackage(body.action))
         case 'capability-save':
         case 'capability-delete':
         case 'capability-approve':

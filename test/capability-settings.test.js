@@ -30,6 +30,26 @@ const render = (bot = {}, extra = {}) => BotCapabilitiesCard({
 })
 const groups = tree => walk(tree).filter(node => node.type?.name === 'Segmented')
 
+test('private memory controls follow installation state and respect read-only mode', () => {
+  for (const [installed, active, expected] of [[false, false, ['install']], [true, false, ['enable', 'uninstall']], [true, true, ['disable']]]) {
+    for (const readOnly of [false, true]) {
+      const calls = []
+      const tree = CapabilitiesPage({
+        roster: { memoryPackage: { installed, active }, readOnly },
+        actions: { manageMemoryPackage: async action => calls.push(action) }, run: promise => promise,
+      })
+      const row = walk(tree).find(node => node.type?.name === 'MemoryPackage')
+      const buttons = walk(row.type(row.props)).filter(node => node.type === 'button')
+      assert.equal(buttons.length, expected.length)
+      for (const button of buttons) {
+        assert.equal(button.props.disabled, readOnly)
+        if (!readOnly) button.props.onClick()
+      }
+      assert.deepEqual(calls, readOnly ? [] : expected)
+    }
+  }
+})
+
 test('each capability kind renders Always on, In catalog and Off from the saved Bot lists', () => {
   for (const item of items) {
     for (const [mode, fields] of [['always', { capabilities: [item.name] }], ['catalog', { packs: [item.name] }], ['off', {}]]) {

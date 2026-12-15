@@ -443,6 +443,11 @@ var init_zh = __esm({
       "In catalog via {name}": "通过 {name} 列入清单",
       "Allow it in Shared capabilities.": "请在共享能力中允许此项目。",
       "Shared capabilities": "共享能力",
+      "Bots memory engine": "Bots 记忆引擎",
+      Uninstall: "卸载",
+      "Engine failed to load. Using built-in memory.": "引擎加载失败，已回退到内置记忆。",
+      "Active for all Bots. Disable to use built-in memory.": "所有 Bot 正在使用此引擎。停用后切回内置记忆。",
+      "Built-in memory is active. Removing this offline package keeps your memories.": "当前使用内置记忆。此离线包仅供 Bots 使用，卸载保留记忆。",
       "Add capability": "添加能力",
       "No capabilities saved": "还没有保存能力",
       Type: "类型",
@@ -4730,6 +4735,11 @@ var init_ja = __esm({
       "Disabled": "無効",
       "Capabilities": "機能",
       "Shared capabilities": "共有機能",
+      "Bots memory engine": "Bots のメモリエンジン",
+      "Uninstall": "アンインストール",
+      "Engine failed to load. Using built-in memory.": "読み込みに失敗したため、内蔵メモリを使用しています。",
+      "Active for all Bots. Disable to use built-in memory.": "全 Bot で使用中です。無効にすると内蔵メモリに戻ります。",
+      "Built-in memory is active. Removing this offline package keeps your memories.": "内蔵メモリを使用中です。このオフラインパッケージを削除しても記憶は残ります。",
       "Add capability": "機能を追加",
       "No capabilities saved": "保存された機能はありません",
       "Type": "種類",
@@ -9318,6 +9328,11 @@ var init_ko = __esm({
       Disabled: "사용 안 함",
       Capabilities: "기능",
       "Shared capabilities": "공유 기능",
+      "Bots memory engine": "Bots 메모리 엔진",
+      "Uninstall": "제거",
+      "Engine failed to load. Using built-in memory.": "엔진을 불러오지 못해 내장 메모리를 사용합니다.",
+      "Active for all Bots. Disable to use built-in memory.": "모든 Bot에서 사용 중입니다. 비활성화하면 내장 메모리로 전환됩니다.",
+      "Built-in memory is active. Removing this offline package keeps your memories.": "내장 메모리를 사용 중입니다. 이 오프라인 패키지를 제거해도 기억은 유지됩니다.",
       "Add capability": "기능 추가",
       "No capabilities saved": "저장된 기능 없음",
       Type: "유형",
@@ -13949,6 +13964,11 @@ var init_es = __esm({
       Disabled: "Desactivado",
       Capabilities: "Capacidades",
       "Shared capabilities": "Capacidades compartidas",
+      "Bots memory engine": "Motor de memoria de Bots",
+      "Uninstall": "Desinstalar",
+      "Engine failed to load. Using built-in memory.": "No se pudo cargar el motor. Se usa la memoria integrada.",
+      "Active for all Bots. Disable to use built-in memory.": "Activo para todos los Bots. Desactívalo para usar la memoria integrada.",
+      "Built-in memory is active. Removing this offline package keeps your memories.": "Se usa la memoria integrada. Desinstalar este paquete sin conexión conserva los recuerdos.",
       "Add capability": "Añadir capacidad",
       "No capabilities saved": "No hay capacidades guardadas",
       Type: "Tipo",
@@ -18578,6 +18598,11 @@ var init_fr = __esm({
       "Disabled": "Désactivé",
       "Capabilities": "Capacités",
       "Shared capabilities": "Capacités partagées",
+      "Bots memory engine": "Moteur de mémoire des Bots",
+      "Uninstall": "Désinstaller",
+      "Engine failed to load. Using built-in memory.": "Échec du chargement du moteur. La mémoire intégrée est utilisée.",
+      "Active for all Bots. Disable to use built-in memory.": "Actif pour tous les Bots. Désactivez-le pour utiliser la mémoire intégrée.",
+      "Built-in memory is active. Removing this offline package keeps your memories.": "La mémoire intégrée est active. La suppression de ce paquet hors ligne conserve les souvenirs.",
       "Add capability": "Ajouter une capacité",
       "No capabilities saved": "Aucune capacité enregistrée",
       "Type": "Type",
@@ -23166,6 +23191,11 @@ var init_de = __esm({
       Disabled: "Deaktiviert",
       Capabilities: "Fähigkeiten",
       "Shared capabilities": "Geteilte Fähigkeiten",
+      "Bots memory engine": "Bots-Speichermodul",
+      "Uninstall": "Deinstallieren",
+      "Engine failed to load. Using built-in memory.": "Modul konnte nicht geladen werden. Der integrierte Speicher wird verwendet.",
+      "Active for all Bots. Disable to use built-in memory.": "Für alle Bots aktiv. Zum Wechsel zum integrierten Speicher deaktivieren.",
+      "Built-in memory is active. Removing this offline package keeps your memories.": "Der integrierte Speicher ist aktiv. Bei der Deinstallation dieses Offlinepakets bleiben Erinnerungen erhalten.",
       "Add capability": "Fähigkeit hinzufügen",
       "No capabilities saved": "Noch keine Fähigkeiten gespeichert",
       Type: "Typ",
@@ -32839,6 +32869,7 @@ var LIVE_ROSTER_FIELDS = [
   { key: "secrets", mode: "json", fallback: [] },
   { key: "connectors", mode: "json", fallback: [] },
   { key: "capabilityStatuses", mode: "json", fallback: {} },
+  { key: "memoryPackage", mode: "json", fallback: null },
   { key: "phone", mode: "json", fallback: null },
   { key: "cloudAuth", mode: "json", fallback: null },
   { key: "api", mode: "json", fallback: null },
@@ -40134,6 +40165,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     imRetry: (id) => after(call2("im-retry", { id })),
     imLoginStart: (payload) => call2("im-login-start", payload),
     imLoginWait: (payload) => call2("im-login-wait", payload),
+    manageMemoryPackage: (action) => after(call2("memory-package", { action })),
     saveCapability: (capability) => after(call2("capability-save", capability)),
     deleteCapability: (name) => after(call2("capability-delete", { name })),
     approveCapability: (name) => after(call2("capability-approve", { name })),
@@ -71520,6 +71552,34 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
     )
   );
 }
+function MemoryPackage({ entry, actions, run: run2, readOnly }) {
+  const [busy, setBusy] = (0, import_react48.useState)(false);
+  const button = (action, label) => (0, import_react48.createElement)("button", {
+    type: "button",
+    className: "bt-soft bt-soft-sm",
+    disabled: readOnly || busy,
+    onClick: () => {
+      setBusy(true);
+      void run2(actions.manageMemoryPackage(action).finally(() => setBusy(false)));
+    }
+  }, label);
+  return (0, import_react48.createElement)(
+    import_react48.Fragment,
+    null,
+    (0, import_react48.createElement)("div", { className: "bt-la-sec-head" }, (0, import_react48.createElement)("h3", null, t("Bots memory engine"))),
+    (0, import_react48.createElement)("div", { className: "bt-set-card" }, (0, import_react48.createElement)(
+      "div",
+      { className: "bt-set-row" },
+      (0, import_react48.createElement)(
+        "div",
+        { className: "bt-set-main" },
+        (0, import_react48.createElement)("strong", null, "dk-dsh-mem"),
+        (0, import_react48.createElement)("div", { className: "bt-set-hint" }, entry.failed ? t("Engine failed to load. Using built-in memory.") : entry.active ? t("Active for all Bots. Disable to use built-in memory.") : t("Built-in memory is active. Removing this offline package keeps your memories."))
+      ),
+      !entry.installed ? button("install", t("Install")) : entry.active ? button("disable", t("Disable")) : (0, import_react48.createElement)(import_react48.Fragment, null, button("enable", t("Enable")), button("uninstall", t("Uninstall")))
+    ))
+  );
+}
 function CapabilitiesPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
   const items = [...roster.capabilities ?? []].sort((a, b2) => a.name.localeCompare(b2.name));
@@ -71557,6 +71617,7 @@ function CapabilitiesPage({ roster, actions, run: run2 }) {
   return (0, import_react48.createElement)(
     "section",
     { className: "bt-set-section" },
+    roster.memoryPackage && actions.manageMemoryPackage ? (0, import_react48.createElement)(MemoryPackage, { entry: roster.memoryPackage, actions, run: run2, readOnly }) : null,
     (0, import_react48.createElement)(
       "div",
       { className: "bt-la-sec-head" },
@@ -83494,8 +83555,9 @@ var RETURN_CSS = `
 .bt-return:active{transform:scale(.96)}
 .bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
 .bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
-/* Shell styles carry --bt-ink-deepseek and Agent mode withdraws them; pin it here. */
-.bt-return .bt-mark{--bt-ink-deepseek:#4D6BFE}
+/* Tint the rendered character, including live frames, without flattening uploaded photos. */
+.bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0)}
+body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
 .bt-return-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-return-swap{display:inline-flex;flex:none;line-height:0;opacity:.55}
 .bt-return-swap svg{width:16px;height:16px}
