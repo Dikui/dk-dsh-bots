@@ -281,7 +281,7 @@ function ThemeSection({ prefs, actions, run, Section, Row, Choice, ownWindow, bo
   const [accent, pickAccent, dropAccent] = useResting(prefs.accent ?? themes.deepseek.light.accent, (value) => { triggerColorMorph(); return run(actions.setPrefs({ accent: value })) })
   const custom = Boolean(prefs.accent) && !ACCENT_INKS.some(ink => INKS[ink][0] === prefs.accent)
   return h(Section, { title: t('Theme') },
-    ownWindow || botOnly ? h(Row, { label: t('Color mode') }, h(Choice, { label: t('Color mode'), value: appearance.mode ?? (botOnly ? 'light' : 'system'), options: MODES, disabled: readOnly, pick: (id) => { triggerColorMorph(); return run(actions.setPrefs({ appearance: { mode: id } })) } })) : null,
+    ownWindow || botOnly ? h(Row, { label: t('Color mode') }, h(Choice, { label: t('Color mode'), value: appearance.mode ?? 'system', options: MODES, disabled: readOnly, pick: (id) => { triggerColorMorph(); return run(actions.setPrefs({ appearance: { mode: id } })) } })) : null,
     ownWindow || botOnly ? null : dshRows.filter(row => dshRowId(row) === 'appearance'),
     h('div', { className: 'bt-look-themes', 'data-tour': 'theme-grid' },
       Object.entries(themes).map(([id, theme]) => h(ThemeCard, { key: id, id, theme, current, dark, pick, disabled: readOnly },

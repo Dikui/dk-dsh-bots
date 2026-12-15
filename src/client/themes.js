@@ -190,7 +190,7 @@ const declarations = vars => Object.entries(vars).map(([name, value]) => `${name
 // DSH picks a token branch according to its own color mode. Mirror a fixed Bot
 // mode into both branches so switching Bots never changes the host preference.
 export function botModeTheme(theme, mode, accent) {
-  const botMode = mode === 'dark' || mode === 'system' ? mode : 'light'
+  const botMode = mode === 'dark' || mode === 'light' ? mode : 'system'
   const light = { ...theme.light, accent: accentIn(theme, 'light', accent) }
   const dark = { ...theme.dark, accent: accentIn(theme, 'dark', accent) }
   return { ...theme, botMode, light: botMode === 'dark' ? dark : light, dark: botMode === 'light' ? light : dark }

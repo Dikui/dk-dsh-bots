@@ -41744,7 +41744,7 @@ function themeVars(mode, dark, accent = mode.accent) {
 }
 var declarations = (vars) => Object.entries(vars).map(([name, value]) => `${name}:${value}`).join(";");
 function botModeTheme(theme, mode, accent) {
-  const botMode = mode === "dark" || mode === "system" ? mode : "light";
+  const botMode = mode === "dark" || mode === "light" ? mode : "system";
   const light = { ...theme.light, accent: accentIn(theme, "light", accent) };
   const dark = { ...theme.dark, accent: accentIn(theme, "dark", accent) };
   return { ...theme, botMode, light: botMode === "dark" ? dark : light, dark: botMode === "light" ? light : dark };
@@ -49953,7 +49953,8 @@ body[data-bt-effects=off] [class*="_centerCol"]{transition:none!important}
 `;
 var DSH_CONVERSATION_CSS = `
 [data-trigger-menu] [role=option]>span{text-align:left}
-[data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px)}
+[data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px);scrollbar-width:none!important;scrollbar-gutter:auto!important}
+[data-conversation-scroll]::-webkit-scrollbar{display:none!important}
 [class*="_scroll"]>[class*="_column"]::before{content:var(--bt-first-sep,none);display:block;flex:none;height:28px;margin:17px 0 12px;font-size:12px;line-height:28px;text-align:center;color:var(--bt-ink-2);white-space:nowrap}
 [data-step-process]>div:first-child{display:none!important}
 [data-step-process]>[data-step-process-body]{display:block!important;content-visibility:visible!important;max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto!important}
@@ -73690,7 +73691,7 @@ function ThemeSection({ prefs, actions, run: run2, Section: Section2, Row: Row4,
   return (0, import_react51.createElement)(
     Section2,
     { title: t("Theme") },
-    ownWindow || botOnly ? (0, import_react51.createElement)(Row4, { label: t("Color mode") }, (0, import_react51.createElement)(Choice3, { label: t("Color mode"), value: appearance.mode ?? (botOnly ? "light" : "system"), options: MODES3, disabled: readOnly, pick: (id) => {
+    ownWindow || botOnly ? (0, import_react51.createElement)(Row4, { label: t("Color mode") }, (0, import_react51.createElement)(Choice3, { label: t("Color mode"), value: appearance.mode ?? "system", options: MODES3, disabled: readOnly, pick: (id) => {
       triggerColorMorph();
       return run2(actions.setPrefs({ appearance: { mode: id } }));
     } })) : null,
@@ -122796,7 +122797,6 @@ ${rules.join("\n")}` : rules.join("\n");
       observer2.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
       observer2.observe(document.head, { childList: true, subtree: true, characterData: true });
     }
-    const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
     const render = () => {
       if (disposed) return;
       const snapshot = roster.getSnapshot();
@@ -122804,9 +122804,7 @@ ${rules.join("\n")}` : rules.join("\n");
       const themes = themesOf(prefs);
       const id = themes[prefs.theme] ? prefs.theme : "deepseek";
       const accent = isHex(prefs.accent) ? prefs.accent : void 0;
-      const choice = prefs.appearance?.mode ?? "light";
-      const mode = choice === "system" ? systemDark?.matches ? "dark" : "light" : choice;
-      const selected = botModeTheme(themes[id], mode, accent);
+      const selected = botModeTheme(themes[id], prefs.appearance?.mode, accent);
       const open = shownSessionId();
       const chat = open === void 0 ? void 0 : snapshot.byId?.[open] ?? snapshot.roomsById?.[open];
       const safe2 = safeAppearance();
@@ -122847,7 +122845,6 @@ ${rules.join("\n")}` : rules.join("\n");
     };
     render();
     const offRoster = roster.subscribe(render);
-    systemDark?.addEventListener?.("change", render);
     const offRegistry = registry2.subscribe(render);
     const offShown = ctx.sessions.list.subscribe(render);
     const offSafe = onSafeAppearance((on2) => {
@@ -122858,7 +122855,6 @@ ${rules.join("\n")}` : rules.join("\n");
     return () => {
       disposed = true;
       offRoster();
-      systemDark?.removeEventListener?.("change", render);
       offRegistry();
       offShown();
       offSafe();

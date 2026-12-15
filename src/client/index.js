@@ -406,7 +406,6 @@ export function apply(ctx) {
       observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
       observer.observe(document.head, { childList: true, subtree: true, characterData: true })
     }
-    const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)')
     const render = () => {
       if (disposed) return
       const snapshot = roster.getSnapshot()
@@ -414,9 +413,8 @@ export function apply(ctx) {
       const themes = themesOf(prefs)
       const id = themes[prefs.theme] ? prefs.theme : 'deepseek'
       const accent = isHex(prefs.accent) ? prefs.accent : undefined
-      const choice = prefs.appearance?.mode ?? 'light'
-      const mode = choice === 'system' ? (systemDark?.matches ? 'dark' : 'light') : choice
-      const selected = botModeTheme(themes[id], mode, accent)
+      // Keep both palettes in automatic mode: DSH, not the OS, selects the active one.
+      const selected = botModeTheme(themes[id], prefs.appearance?.mode, accent)
       // The open chat's own background, over the team's (docs/plans/2026-11-21-appearance.md).
       const open = shownSessionId()
       const chat = open === undefined ? undefined : snapshot.byId?.[open] ?? snapshot.roomsById?.[open]
@@ -458,7 +456,6 @@ export function apply(ctx) {
     }
     render()
     const offRoster = roster.subscribe(render)
-    systemDark?.addEventListener?.('change', render)
     const offRegistry = registry.subscribe(render)
     const offShown = ctx.sessions.list.subscribe(render)
     const offSafe = onSafeAppearance((on) => {
@@ -469,7 +466,6 @@ export function apply(ctx) {
     return () => {
       disposed = true
       offRoster()
-      systemDark?.removeEventListener?.('change', render)
       offRegistry()
       offShown()
       offSafe()

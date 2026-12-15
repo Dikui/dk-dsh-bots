@@ -2,16 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { allThemes, botModeTheme, layoutOf, shellTokens, themeCss } from '../src/client/themes.js'
 
-test('Bots starts with the white canvas and paired charcoal/light bubbles even in a dark host', () => {
+test('Bots follows DSH by default and preserves both host palettes', () => {
   const original = allThemes().deepseek
   const selected = botModeTheme(original)
-  assert.equal(selected.botMode, 'light')
+  assert.equal(selected.botMode, 'system')
   assert.equal(layoutOf({}), 'bubble')
   assert.deepEqual(selected.light, {
     bg: '#ffffff', sidebar: '#f5f6f8', bubble: '#f0f1f4', card: '#ffffff',
     text: '#20242b', user: '#20242b', userText: '#ffffff', accent: '#3957bb',
   })
-  assert.deepEqual(selected.dark, selected.light)
+  assert.deepEqual(selected.dark, original.dark)
+  assert.deepEqual(shellTokens(selected)['--dsw-alias-bg-base'], { light: original.light.bg, dark: original.dark.bg })
   assert.notEqual(original.light.bg, original.dark.bg)
 })
 

@@ -569,6 +569,13 @@ test('Windows frameless right panel compacts drawer top and subhead below the ca
   assert.equal(mac.drawerTop.paddingTop, '11px')
 })
 
+test('Bot chat hides the transcript scrollbar without disabling scrolling', async () => {
+  const { DSH_CONVERSATION_CSS: css } = await import('../src/client/styles-dsh.js')
+  assert.match(css, /\[data-conversation-scroll\]\{[^}]*scrollbar-width:none/)
+  assert.match(css, /\[data-conversation-scroll\]::-webkit-scrollbar\{display:none/)
+  assert.doesNotMatch(css, /\[data-conversation-scroll\]\{[^}]*overflow(?:-y)?:(?:hidden|clip)/)
+})
+
 test('sidebar list scrollbars auto-hide when idle and reveal on scroll or thumb hover', () => {
   const css = readFileSync(new URL('../src/client/styles.js', import.meta.url), 'utf8')
   const sidebar = readFileSync(new URL('../src/client/sidebar.js', import.meta.url), 'utf8')

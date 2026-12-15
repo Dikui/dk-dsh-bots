@@ -91,7 +91,8 @@ body[data-bt-effects=off] [class*="_centerCol"]{transition:none!important}
 // user bubble, toBottomSlot, composer dock) when DS Bot runs inside DSH.
 export const DSH_CONVERSATION_CSS = `
 [data-trigger-menu] [role=option]>span{text-align:left}
-[data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px)}
+[data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px);scrollbar-width:none!important;scrollbar-gutter:auto!important}
+[data-conversation-scroll]::-webkit-scrollbar{display:none!important}
 [class*="_scroll"]>[class*="_column"]::before{content:var(--bt-first-sep,none);display:block;flex:none;height:28px;margin:17px 0 12px;font-size:12px;line-height:28px;text-align:center;color:var(--bt-ink-2);white-space:nowrap}
 [data-step-process]>div:first-child{display:none!important}
 [data-step-process]>[data-step-process-body]{display:block!important;content-visibility:visible!important;max-height:none!important;overflow:visible!important;mask-image:none!important;scrollbar-gutter:auto!important}
