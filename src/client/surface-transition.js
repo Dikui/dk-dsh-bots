@@ -16,6 +16,7 @@ export function surfaceTransition() {
 
     const duration = mode === 'bot' ? 720 : 620
     const layer = doc.createElement('div')
+    const backdrop = doc.createElement('div')
     const copy = icon.cloneNode(true)
     const ink = doc.body.hasAttribute('data-ds-dark-theme') ? 'white' : 'black'
     const x = box.left + box.width / 2 - view.innerWidth / 2
@@ -23,6 +24,7 @@ export function surfaceTransition() {
     const zoom = 2 * Math.hypot(view.innerWidth, view.innerHeight) / box.width
     layer.setAttribute('aria-hidden', 'true')
     Object.assign(layer.style, { position: 'fixed', inset: '0', overflow: 'hidden', pointerEvents: 'none', zIndex: String(LAYER.DRAG), color: ink })
+    Object.assign(backdrop.style, { position: 'absolute', inset: '0', backgroundColor: ink })
     Object.assign(copy.style, {
       position: 'absolute', left: '50%', top: '50%', width: `${box.width}px`, height: `${box.height}px`,
       visibility: 'visible', transformOrigin: 'center', borderRadius: icon.localName === 'img' ? '50%' : '',
@@ -39,7 +41,7 @@ export function surfaceTransition() {
         }
       }
     }
-    layer.append(copy)
+    layer.append(backdrop, copy)
     const opacity = button.style.opacity
     let timeout
     let handedOff = false
@@ -55,14 +57,14 @@ export function surfaceTransition() {
       if (active !== cleanup || handedOff) return
       handedOff = true
       clearTimeout(timeout)
-      layer.style.setProperty('background-color', ink, 'important')
-      copy.remove()
+      // Pin the cover even on timeout or cancellation, but keep the zoom running.
+      backdrop.style.setProperty('opacity', '1', 'important')
       try {
         commit()
       } finally {
         timeout = setTimeout(cleanup, 500)
         try {
-          const reveal = layer.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 32, duration: duration * .24, easing: 'ease-out', fill: 'forwards' })
+          const reveal = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * .32, easing: 'ease-out', fill: 'forwards' })
           reveal.finished.then(cleanup, cleanup)
         } catch {
           cleanup()
@@ -82,8 +84,11 @@ export function surfaceTransition() {
       ], timing)
       // Irregular silhouettes, transparent photos and eye cutouts must all
       // be entirely opaque before switching the underlying workspace.
-      const cover = layer.animate([{ backgroundColor: 'transparent', offset: .73 }, { backgroundColor: ink }], timing)
-      timeout = setTimeout(finish, timing.duration + 150)
+      // Fade a solid plane rather than repainting a viewport-sized color each
+      // frame. Mount the destination under the last part of the icon flight.
+      const coverDuration = timing.duration * .82
+      const cover = backdrop.animate([{ opacity: 0 }, { opacity: 0, offset: .8 }, { opacity: 1 }], { ...timing, duration: coverDuration })
+      timeout = setTimeout(finish, coverDuration + 150)
       cover.finished.then(finish, finish)
     } catch {
       cleanup()

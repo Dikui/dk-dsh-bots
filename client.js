@@ -120885,6 +120885,7 @@ function surfaceTransition() {
     if (!box?.width || !box.height || !icon4.animate) return commit();
     const duration = mode === "bot" ? 720 : 620;
     const layer = doc.createElement("div");
+    const backdrop = doc.createElement("div");
     const copy2 = icon4.cloneNode(true);
     const ink = doc.body.hasAttribute("data-ds-dark-theme") ? "white" : "black";
     const x = box.left + box.width / 2 - view.innerWidth / 2;
@@ -120892,6 +120893,7 @@ function surfaceTransition() {
     const zoom = 2 * Math.hypot(view.innerWidth, view.innerHeight) / box.width;
     layer.setAttribute("aria-hidden", "true");
     Object.assign(layer.style, { position: "fixed", inset: "0", overflow: "hidden", pointerEvents: "none", zIndex: String(LAYER.DRAG), color: ink });
+    Object.assign(backdrop.style, { position: "absolute", inset: "0", backgroundColor: ink });
     Object.assign(copy2.style, {
       position: "absolute",
       left: "50%",
@@ -120912,7 +120914,7 @@ function surfaceTransition() {
         }
       }
     }
-    layer.append(copy2);
+    layer.append(backdrop, copy2);
     const opacity = button.style.opacity;
     let timeout;
     let handedOff = false;
@@ -120928,14 +120930,13 @@ function surfaceTransition() {
       if (active !== cleanup || handedOff) return;
       handedOff = true;
       clearTimeout(timeout);
-      layer.style.setProperty("background-color", ink, "important");
-      copy2.remove();
+      backdrop.style.setProperty("opacity", "1", "important");
       try {
         commit();
       } finally {
         timeout = setTimeout(cleanup, 500);
         try {
-          const reveal = layer.animate([{ opacity: 1 }, { opacity: 0 }], { delay: 32, duration: duration * 0.24, easing: "ease-out", fill: "forwards" });
+          const reveal = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration * 0.32, easing: "ease-out", fill: "forwards" });
           reveal.finished.then(cleanup, cleanup);
         } catch {
           cleanup();
@@ -120953,8 +120954,9 @@ function surfaceTransition() {
         { opacity: 1, offset: 0.8 },
         { transform: pose(0, 0, zoom), opacity: 0 }
       ], timing);
-      const cover = layer.animate([{ backgroundColor: "transparent", offset: 0.73 }, { backgroundColor: ink }], timing);
-      timeout = setTimeout(finish, timing.duration + 150);
+      const coverDuration = timing.duration * 0.82;
+      const cover = backdrop.animate([{ opacity: 0 }, { opacity: 0, offset: 0.8 }, { opacity: 1 }], { ...timing, duration: coverDuration });
+      timeout = setTimeout(finish, coverDuration + 150);
       cover.finished.then(finish, finish);
     } catch {
       cleanup();

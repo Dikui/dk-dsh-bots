@@ -1076,9 +1076,9 @@ for (const mode of ['bot', 'agent']) {
     const transition = surfaceTransition()
     t.after(() => { transition.dispose(); dom.window.close() })
     const animations = []
-    Element.prototype.animate = function (frames) {
+    Element.prototype.animate = function (frames, timing) {
       const { promise, resolve } = Promise.withResolvers()
-      animations.push({ node: this, frames, resolve })
+      animations.push({ node: this, frames, timing, resolve })
       return { finished: promise }
     }
     button.firstChild.getBoundingClientRect = () => ({ left: 12, top: 671, width: 24, height: 24 })
@@ -1092,10 +1092,14 @@ for (const mode of ['bot', 'agent']) {
     assert.ok(parseFloat(flight.frames.at(-1).transform.split('scale(')[1]) > 50)
     assert.equal(document.querySelectorAll('#eyes').length, 1)
     assert.equal(flight.node.querySelector('g').getAttribute('mask'), 'url(#eyes-flight)')
+    assert.ok(cover.timing.duration < flight.timing.duration, 'switch before zoom ends')
+    assert.equal(cover.frames.at(-1).opacity, 1)
     cover.resolve()
     await Promise.resolve()
     assert.equal(commits, 1)
     assert.equal(cover.node.style.backgroundColor, 'black')
+    assert.ok(flight.node.isConnected, 'let the icon finish fading over the new surface')
+    assert.equal(animations.at(-1).timing.delay ?? 0, 0)
     animations.at(-1).resolve()
     await Promise.resolve()
     assert.equal(cover.node.isConnected, false)
