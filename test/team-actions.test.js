@@ -14,6 +14,12 @@ function bench() {
   return { actions, sent, ui, pulls: () => pulls }
 }
 
+test('standalone DS Bot login is unavailable while phone actions remain available', () => {
+  const { actions } = bench()
+  assert.deepEqual(Object.keys(actions).filter(key => key.startsWith('cloudAuth')), [])
+  assert.equal(typeof actions.phoneSet, 'function')
+})
+
 test('rapid section folds save in order, keeping the latest intent visible until it settles', async () => {
   const roster = createSource({ sections: [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }], revision: 1 })
   const ui = createSource({})

@@ -119,7 +119,7 @@ export function PhonePage({ roster, actions, Section, Row }) {
   const ssh = { ...DEFAULT_SSH, ...(phone.ssh ?? {}), commands: { ...DEFAULT_SSH.commands, ...(phone.ssh?.commands ?? {}) } }
   const cloudAuth = roster.cloudAuth ?? null
   const cloudSignedIn = Boolean(cloudAuth?.signedIn && cloudAuth?.user)
-  const showCloudRow = Boolean(actions.openSettings) && (
+  const showCloudRow = typeof actions.cloudAuthStatus === 'function' && Boolean(actions.openSettings) && (
     mode === 'official' || (mode === 'custom-relay' && (cloudSignedIn || phone.authRequired))
   )
 

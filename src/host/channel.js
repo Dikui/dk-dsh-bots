@@ -809,7 +809,7 @@ export function install(rt) {
     },
   })
   registerChannelRoutes('side-app', sideAppRoutes(rt))
-  registerChannelRoutes('cloud-auth', cloudAuthRoutes(rt))
+  if (rt.cloudAuthEndpoint) registerChannelRoutes('cloud-auth', cloudAuthRoutes(rt))
   registerChannelRoutes('staged-uploads', {
     'stage-upload-start': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.start(body, meta)) },
     'stage-upload-chunk': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.chunk(body, meta)) },

@@ -1,6 +1,7 @@
 // Shared team action orchestration, update polling, Bot browser bridge actions,
 // navigation helpers, and computer-use desktop bridge shared by both hosts.
 import { createBotBrowsers, serveBrowserReads } from '../bot-browsers.js'
+import { CLOUD_AUTH_ENABLED } from '../../shared/cloud-auth-enabled.js'
 import { noteClientError } from '../diagnostics.js'
 import { chatOfSession } from '../draft-keep.js'
 import { sameVersion } from '../dsh-offer.js'
@@ -597,15 +598,17 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     phoneRemove: id => after(call('phone-remove', { id })),
     phoneProbe: () => after(call('phone-probe')),
     phoneTest: server => call('phone-test', server === undefined ? {} : { server }),
-    cloudAuthStatus: (refresh = false) => call('cloud-auth-status', { refresh }),
-    cloudAuthStart: (provider, opts) => after(call('cloud-auth-start', {
-      provider,
-      ...(opts?.remote ? { remote: true } : {}),
-      ...(opts?.mode ? { mode: opts.mode } : {}),
-    })),
-    cloudAuthComplete: callbackUrl => after(call('cloud-auth-complete', { callbackUrl })),
-    cloudAuthCancel: () => after(call('cloud-auth-cancel')),
-    cloudAuthSignOut: () => after(call('cloud-auth-signout')),
+    ...(CLOUD_AUTH_ENABLED ? {
+      cloudAuthStatus: (refresh = false) => call('cloud-auth-status', { refresh }),
+      cloudAuthStart: (provider, opts) => after(call('cloud-auth-start', {
+        provider,
+        ...(opts?.remote ? { remote: true } : {}),
+        ...(opts?.mode ? { mode: opts.mode } : {}),
+      })),
+      cloudAuthComplete: callbackUrl => after(call('cloud-auth-complete', { callbackUrl })),
+      cloudAuthCancel: () => after(call('cloud-auth-cancel')),
+      cloudAuthSignOut: () => after(call('cloud-auth-signout')),
+    } : {}),
     apiSet: settings => after(call('api-set', settings)),
     apiTokenCreate: payload => after(call('api-token-create', payload)),
     apiTokenUpdate: (keyId, patch) => after(call('api-token-update', { keyId, ...patch })),

@@ -173,14 +173,10 @@ test('Models and API keys opens the Models page of Settings', () => {
   assert.equal(none.item(none.open(), 'Models and API keys'), undefined)
 })
 
-test('Sign in to DeepSeek shows only while the account plugin says signed out', () => {
-  const signIns = []
-  const actions = { signIn: () => signIns.push('signIn') }
+test('the account menu omits standalone DeepSeek sign-in regardless of account status', () => {
+  const actions = { signIn: () => {} }
   const out = launcher({ status: 'signed-out', actions })
-  const item = out.item(out.open(), 'Sign in to DeepSeek')
-  assert.ok(item !== undefined)
-  item.props.onClick()
-  assert.deepEqual(signIns, ['signIn'])
+  assert.equal(out.item(out.open(), 'Sign in to DeepSeek'), undefined)
   const inside = launcher({ actions })
   assert.equal(inside.item(inside.open(), 'Sign in to DeepSeek'), undefined)
   // An account snapshot that has not answered yet is no sign-out.
@@ -218,16 +214,16 @@ test('the account menu falls back to Settings schedules when selectPanel is abse
   assert.deepEqual(errors, [['boom', 'menu']])
 })
 
-test('the account menu switches to classic Agent mode, and only where the surface can switch', () => {
+test('the account menu offers Switch to classic Agent mode only where the surface can switch', () => {
   const calls = []
   const side = launcher({ actions: { setSurface: mode => calls.push(mode) } })
-  side.item(side.open(), 'Classic Agent mode').props.onClick()
+  side.item(side.open(), 'Switch to classic Agent mode').props.onClick()
   assert.deepEqual(calls, ['agent'])
   const plain = launcher()
-  assert.equal(plain.item(plain.open(), 'Classic Agent mode'), undefined)
+  assert.equal(plain.item(plain.open(), 'Switch to classic Agent mode'), undefined)
 })
 
-test('when DS Bot cloud auth is available, the account menu shows Sign in to DS Bot and opens Settings Account', () => {
+test('signed-out DS Bot users can open Settings without a separate sign-in item', () => {
   const opened = []
   const side = launcher({
     status: 'signed-out',
@@ -240,10 +236,9 @@ test('when DS Bot cloud auth is available, the account menu shows Sign in to DS 
   })
   const menu = side.open()
   assert.equal(side.item(menu, 'Sign in to DeepSeek'), undefined)
-  const item = side.item(menu, 'Sign in to DS Bot')
-  assert.ok(item !== undefined)
-  item.props.onClick()
-  assert.deepEqual(opened, ['account'])
+  assert.equal(side.item(menu, 'Sign in to DS Bot'), undefined)
+  side.item(menu, 'Settings').props.onClick()
+  assert.deepEqual(opened, ['overview'])
 })
 
 test('when signed in to DS Bot, the account menu shows Sign out with account hint and confirms before signing out', async () => {

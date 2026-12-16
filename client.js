@@ -39658,6 +39658,9 @@ function serveBrowserReads({ browsers, post, clientId = globalThis.crypto.random
   };
 }
 
+// src/shared/cloud-auth-enabled.js
+var CLOUD_AUTH_ENABLED = false;
+
 // src/client/dsh-offer.js
 var APP_OFFER = /* @__PURE__ */ new Set(["available", "downloading", "verifying", "installing", "ready"]);
 var bare = (value) => String(value ?? "").trim().replace(/^v/i, "").split("+")[0];
@@ -40327,15 +40330,17 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     phoneRemove: (id) => after(call2("phone-remove", { id })),
     phoneProbe: () => after(call2("phone-probe")),
     phoneTest: (server) => call2("phone-test", server === void 0 ? {} : { server }),
-    cloudAuthStatus: (refresh = false) => call2("cloud-auth-status", { refresh }),
-    cloudAuthStart: (provider, opts) => after(call2("cloud-auth-start", {
-      provider,
-      ...opts?.remote ? { remote: true } : {},
-      ...opts?.mode ? { mode: opts.mode } : {}
-    })),
-    cloudAuthComplete: (callbackUrl) => after(call2("cloud-auth-complete", { callbackUrl })),
-    cloudAuthCancel: () => after(call2("cloud-auth-cancel")),
-    cloudAuthSignOut: () => after(call2("cloud-auth-signout")),
+    ...CLOUD_AUTH_ENABLED ? {
+      cloudAuthStatus: (refresh = false) => call2("cloud-auth-status", { refresh }),
+      cloudAuthStart: (provider, opts) => after(call2("cloud-auth-start", {
+        provider,
+        ...opts?.remote ? { remote: true } : {},
+        ...opts?.mode ? { mode: opts.mode } : {}
+      })),
+      cloudAuthComplete: (callbackUrl) => after(call2("cloud-auth-complete", { callbackUrl })),
+      cloudAuthCancel: () => after(call2("cloud-auth-cancel")),
+      cloudAuthSignOut: () => after(call2("cloud-auth-signout"))
+    } : {},
     apiSet: (settings) => after(call2("api-set", settings)),
     apiTokenCreate: (payload) => after(call2("api-token-create", payload)),
     apiTokenUpdate: (keyId, patch) => after(call2("api-token-update", { keyId, ...patch })),
@@ -83717,7 +83722,6 @@ function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSett
   const accountSource = ops.hooks?.account;
   const account = (0, import_react67.useSyncExternalStore)(accountSource?.subscribe ?? NO_SUBSCRIBE2, accountSource ? () => accountSource.getSnapshot() : NO_SNAPSHOT);
   const signedIn = signIn !== null && typeof ops.signOut === "function" && account?.view?.status === "credential-stored";
-  const signedOut = signIn !== null && typeof actions.signIn === "function" && account?.view?.status === "signed-out";
   const accountT = actions.accountT?.() ?? ((key) => key);
   const hasCloudAuth = typeof actions.cloudAuthStatus === "function";
   const cloudAuth = activeRoster?.cloudAuth ?? null;
@@ -83786,15 +83790,12 @@ function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSett
       [t("Scheduled tasks"), ClockIcon, () => actions.openSettings("schedules")],
       [t("Settings"), GearIcon, () => actions.openSettings("overview")]
     ].filter(Boolean),
-    typeof actions.setSurface === "function" ? [[t("Classic Agent mode"), SwitchIcon, () => actions.setSurface("agent")]] : null
+    typeof actions.setSurface === "function" ? [[t("Switch to classic Agent mode"), SwitchIcon, () => actions.setSurface("agent")]] : null
   ].filter(Boolean);
-  if (hasCloudAuth) {
-    if (cloudSignedIn) groups.push([[t("Sign out"), SignOutIcon, askCloudSignOut, cloudLabel || void 0, true]]);
-    else if (typeof actions.openSettings === "function") groups.push([[t("Sign in to DS Bot"), SignInIcon, () => actions.openSettings("account")]]);
-  } else if (signedIn) {
+  if (cloudSignedIn) {
+    groups.push([[t("Sign out"), SignOutIcon, askCloudSignOut, cloudLabel || void 0, true]]);
+  } else if (!hasCloudAuth && signedIn) {
     groups.push([[accountT("signOut"), SignOutIcon, askSignOut, void 0, true]]);
-  } else if (signedOut) {
-    groups.push([[t("Sign in to DeepSeek"), SignInIcon, () => actions.signIn()]]);
   }
   const confirmLabel = confirm === "cloud" ? t("Sign out") : accountT("signOut");
   const confirmText = confirm === "cloud" ? t("Sign out of your DS Bot account?") : accountT(confirm === "running" ? "signOutRunningDescription" : confirm === "unknown" ? "signOutUnknownDescription" : "signOutDescription");
@@ -102230,7 +102231,7 @@ function PhonePage({ roster, actions, Section: Section2, Row: Row4 }) {
   const ssh = { ...DEFAULT_SSH, ...phone.ssh ?? {}, commands: { ...DEFAULT_SSH.commands, ...phone.ssh?.commands ?? {} } };
   const cloudAuth = roster.cloudAuth ?? null;
   const cloudSignedIn = Boolean(cloudAuth?.signedIn && cloudAuth?.user);
-  const showCloudRow = Boolean(actions.openSettings) && (mode === "official" || mode === "custom-relay" && (cloudSignedIn || phone.authRequired));
+  const showCloudRow = typeof actions.cloudAuthStatus === "function" && Boolean(actions.openSettings) && (mode === "official" || mode === "custom-relay" && (cloudSignedIn || phone.authRequired));
   const savedCustomServer = phone.customServer ?? (phone.server && phone.server !== OFFICIAL_RELAY ? phone.server : "");
   const [server, setServer] = (0, import_react111.useState)(savedCustomServer);
   const [tsServePort, setTsServePort] = (0, import_react111.useState)(String(ts.servePort));
