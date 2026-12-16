@@ -346,6 +346,7 @@ export const AGENT_CARDS_CSS = `
 .bt-cli-menu-dot[data-state=true]{background:var(--bt-green)}
 .bt-cli-menu-dot[data-state=false]{background:var(--bt-warn)}
 .bt-cli-menu-login{flex:none;min-height:22px;padding:0 6px}
+.bt-cli-group-row>.bt-cli-menu-login{width:auto}
 .bt-menu button.bt-cli-model-item{padding-left:28px}
 .bt-cli-reading{padding:4px 8px 6px 28px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 .bt-runmode{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px}
