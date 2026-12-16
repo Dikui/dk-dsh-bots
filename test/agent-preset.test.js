@@ -83,7 +83,7 @@ test('a new Bot Session is made with the standard preset when DSH serves it', as
   t.after(stop)
   await rt.load()
   await rt.createSession('Chief')
-  assert.deepEqual(created, [{ workspaceId: 'w1', agentPreset: 'standard' }])
+  assert.deepEqual(created, [{ cwd: join(rt.home, 'workspace'), agentPreset: 'standard' }])
 })
 
 test('without a usable standard preset a Bot Session keeps DSH\'s default', async (t) => {
@@ -92,7 +92,7 @@ test('without a usable standard preset a Bot Session keeps DSH\'s default', asyn
     t.after(stop)
     await rt.load()
     await rt.createSession('Chief')
-    assert.deepEqual(created, [{ workspaceId: 'w1' }])
+    assert.deepEqual(created, [{ cwd: join(rt.home, 'workspace') }])
   }
 })
 

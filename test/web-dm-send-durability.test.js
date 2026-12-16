@@ -661,7 +661,7 @@ test('Issue #3035: durability confirmation checks exact receiving session even i
   const flushedIds = []
 
   // Create a second live session S2 to represent a rolled-over foreground.
-  const { sessionId: movedSessionId } = await host.rt.ctx.sessionController.create({ workspaceId: state.body.value.workspaceId })
+  const { sessionId: movedSessionId } = await host.rt.ctx.sessionController.create({ cwd: host.rt.teamFolder() })
   await host.rt.ctx.sessionController.resolveAgent(movedSessionId)
 
   host.rt.ctx.sessionController.prompt = async (req, sig) => {

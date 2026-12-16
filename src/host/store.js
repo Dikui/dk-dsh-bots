@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { copyFile, mkdir, open as openFile, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
 import { replaceFile, syncDir, syncDirRequired } from './files.js'
 import { homeLock } from './home-lock.js'
@@ -60,7 +60,7 @@ async function eachLimited(items, limit, work) {
 export function install(rt) {
   const { ctx, home, statePath } = rt
 
-  /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, mainBotIds:string[], bots:Record<string,any>, privateArchives:any[], rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, contextParts:Record<string,any>, revision:number}} */
+  /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, teamWorkDir?:string, mainBotIds:string[], bots:Record<string,any>, privateArchives:any[], rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, contextParts:Record<string,any>, revision:number}} */
   const state = { version: 1, mainBotIds: [], bots: {}, privateArchives: [], rooms: {}, agents: {}, sections: [], capabilities: { items: {} }, plugins: { slots: {}, enabled: {}, offFor: {}, custom: {}, snapshots: {}, sources: [], knownPrefixes: {} }, exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
   let loaded = null
   let storeReady = false
@@ -582,6 +582,16 @@ export function install(rt) {
     for (const key of Object.keys(state)) delete state[key]
     Object.assign(state, JSON.parse(EMPTY), parsed ?? {})
     let migrated = !hadCapabilities
+    if (rt.isolatedHost) {
+      // Keep a legacy folder choice without retaining a native project binding.
+      const path = state.teamWorkDir ?? (state.workspaceId && ctx.workspaceRegistry?.get?.(state.workspaceId)?.path)
+      if (typeof path === 'string' && isAbsolute(path)) state.teamWorkDir = path
+      else delete state.teamWorkDir
+      if (state.workspaceId !== undefined) {
+        delete state.workspaceId
+        migrated = true
+      }
+    }
     if (state.lastSeenVersion !== undefined) {
       const cleanVersion = cleanSemver(state.lastSeenVersion)
       if (cleanVersion === null) {

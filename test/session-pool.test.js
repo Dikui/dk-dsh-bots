@@ -14,7 +14,6 @@ import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
-import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { createRuntime } from '../index.js'
@@ -822,23 +821,16 @@ test('real DSH SessionController: idle unload restores cold SessionSummary via a
   const evictedChild = await rt.evictIdleSessions({ idleUnloadMs: 0 })
   assert.deepEqual(evictedChild.evicted, [forked.sessionId], 'forked child unloads cleanly')
 
-  // 3b. Fork attachSession failure throws RemoteError with sessionId & workspaceId details (for partial adoption).
-  const ws = root.workspaceRegistry.list().find(w => w.sessionIds.includes(sid))
-  assert.ok(ws, 'source session attached to workspace')
-  const origAttach = ws.attachSession.bind(ws)
-  ws.attachSession = async () => { throw new Error('workspace busy') }
-  try {
-    await assert.rejects(
-      () => rt.ctx.sessionController.fork({ sessionId: sid }),
-      err => err instanceof RemoteError
-        && err.code === 'session/workspace-attach-failed'
-        && typeof err.details?.sessionId === 'string'
-        && err.details?.workspaceId === ws.id,
-      'fork attach failure preserves RemoteError code and sessionId/workspaceId details',
-    )
-  } finally {
-    ws.attachSession = origAttach
-  }
+  // Even a legacy source attached to a native project cannot pass membership to a fork.
+  const [ws] = root.workspaceRegistry.list()
+  assert.ok(ws)
+  assert.ok(!ws.sessionIds.includes(sid))
+  assert.ok(!ws.sessionIds.includes(forked.sessionId))
+  await ws.attachSession(sid)
+  const legacyFork = await rt.ctx.sessionController.fork({ sessionId: sid })
+  assert.ok(ws.sessionIds.includes(sid))
+  assert.ok(!ws.sessionIds.includes(legacyFork.sessionId))
+  await rt.evictIdleSessions({ idleUnloadMs: 0 })
 
   // 4. Resume failure inside SessionPool propagates as RemoteError without falling back to raw activation.
   const origResume = root.agents.resume.bind(root.agents)

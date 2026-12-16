@@ -176,6 +176,28 @@ const until = async (check, { turns = 500, stepMs = 20 } = {}) => {
   throw new Error(`until: the condition did not hold within ${turns} event-loop turns (${(turns * stepMs / 1000).toFixed(0)} s at full speed; ${wall} s wall elapsed)`)
 }
 
+test('Bot sessions use private folders without registering or joining native workspaces', async t => {
+  const { rt, ctx, home, stop } = start()
+  t.after(stop)
+  const project = mkdtempSync(join(tmpdir(), 'bot-project-'))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const requests = []
+  const create = ctx.sessionController.create
+  ctx.sessionController.create = request => { requests.push(request); return create(request) }
+  await rt.load()
+  await rt.createSession('WorkBench Bot')
+  assert.equal(ctx.workspaceRegistry.get('w1'), undefined)
+  const native = await ctx.workspaceRegistry.create(project)
+  await rt.createSession('Project', { dir: project })
+  const moved = await rt.setTeamWorkspace(join(project, 'moved'))
+  await rt.createSession('Moved')
+  assert.deepEqual(requests.map(r => r.cwd), [join(home, 'workspace'), project, moved])
+  assert.ok(requests.every(r => !('workspaceId' in r)))
+  assert.equal(ctx.workspaceRegistry.get(native.id), native)
+  assert.equal(ctx.workspaceRegistry.get('w2'), undefined)
+  assert.equal(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).teamWorkDir, moved)
+})
+
 test('API-created Bots retain a non-user creator across persistence and receive no Main rights', async t => {
   const { stop, home, sent } = start(undefined, { models: ['deepseek-v4-flash'] })
   t.after(stop)

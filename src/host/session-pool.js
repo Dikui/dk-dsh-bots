@@ -957,6 +957,7 @@ export function install(rt) {
   }
 
   async function forkWorkspace(sourceHeader) {
+    if (rt.isolatedHost) return undefined
     const workspaces = ctx.workspaceRegistry?.list?.() ?? []
     const direct = workspaces.find(workspace => workspace.sessionIds.includes(sourceHeader.id))
     if (direct !== undefined || sourceHeader.origin !== 'subagent') return direct

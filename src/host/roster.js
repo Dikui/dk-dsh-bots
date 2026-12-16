@@ -172,6 +172,15 @@ export function install(rt) {
   }
 
   async function ensureWorkspace() {
+    if (rt.isolatedHost) {
+      const path = rt.teamFolder() ?? rt.defaultTeamFolder()
+      await mkdir(path, { recursive: true })
+      if (state.teamWorkDir === undefined) {
+        state.teamWorkDir = path
+        await rt.save()
+      }
+      return undefined
+    }
     if (state.workspaceId && ctx.workspaceRegistry.get(state.workspaceId)) {
       await keepTeamFolder()
       return state.workspaceId
@@ -493,9 +502,7 @@ export function install(rt) {
     ctx.emit?.('api-session/error', rt.chatOf(bot.id), why)
   }
 
-  // `dir` is a working folder outside the team workspace. Such a Session is made by cwd
-  // alone, so it joins no DSH workspace and the user's own project lists stay as they are —
-  // unless the folder is already registered as a workspace, which it then joins (#710).
+  // An isolated Bot uses only cwd, even when the same path is a native project.
   // `bot` is the Bot the Session speaks for; its own preset applies. A group's own relay
   // Session names no Bot and keeps the standard default.
   async function createSession(title, { dir, bot, agentPreset } = {}) {
@@ -509,8 +516,10 @@ export function install(rt) {
     const preset = await sessionPreset(local ? undefined : agentPreset !== undefined ? agentPreset : bot?.agentPreset)
     const usable = dir !== undefined && await rt.isFolder(dir)
     if (dir !== undefined && !usable) rt.warn('ds-bot: the working folder %s is gone; %s starts in the team workspace', dir, title)
-    const known = usable ? await ctx.workspaceRegistry.resolveByPath(dir) : undefined
-    const place = known !== undefined ? { workspaceId: known.id } : usable ? { cwd: dir } : { workspaceId: await ensureWorkspace() }
+    const workspaceId = usable
+      ? rt.isolatedHost ? undefined : (await ctx.workspaceRegistry.resolveByPath(dir))?.id
+      : await ensureWorkspace()
+    const place = workspaceId === undefined ? { cwd: usable ? dir : rt.teamFolder() } : { workspaceId }
     const { sessionId } = await (rt.createManagedSession ?? ctx.sessionController.create.bind(ctx.sessionController))({ ...place, ...preset })
     try {
       await (rt.withSessionLease ?? ((_id, fn) => fn()))(sessionId, async () => {

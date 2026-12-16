@@ -254,14 +254,14 @@ test('a working folder is a full path to a folder outside the DeepSeek Harness d
 })
 
 test('a new Bot with a folder starts its Session there; others start in the team workspace', async (t) => {
-  const { call, created, project, state, stop } = await start()
+  const { call, created, project, team, state, stop } = await start()
   t.after(stop)
   const made = (await call('create-bot', { name: 'Builder', workDir: project })).value
   assert.equal(made.workDir, project)
   assert.deepEqual(created.at(-1), { cwd: project })
   assert.equal(state().bots[made.id].workDir, project)
   await call('create-bot', { name: 'Plain' })
-  assert.deepEqual(created.at(-1), { workspaceId: 'w1' })
+  assert.deepEqual(created.at(-1), { cwd: team })
   // A copy works in the same folder.
   await call('duplicate-bot', { id: made.id })
   assert.deepEqual(created.at(-1), { cwd: project })
@@ -285,7 +285,7 @@ test('an idle Bot\'s own chat moves to its new folder at once, and back', async 
   assert.equal((await call('update-bot', { id: 'b', workDir: '' })).ok, true)
   await untilChatIndexed('s2', 'b')
   await until(() => handoffOf(agentOf('s2')) !== undefined)
-  assert.deepEqual(created.at(-1), { workspaceId: 'w1' })
+  assert.deepEqual(created.at(-1), { cwd: team })
   assert.match(handoffOf(agentOf('s2')), new RegExp(`because your working folder changed to ${escapeRegExp(team)}\\.`))
 })
 
@@ -666,7 +666,7 @@ test('a Bot whose folder is gone changes to the team folder before DSH checks it
   const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'Still there?' }], source: { kind: 'user' } }
   assert.deepEqual(await preStep('s1', [notice, input]), { kind: 'enter', messages: [] })
   await untilChatIndexed('s2', 'b')
-  assert.deepEqual(created.at(-1), { workspaceId: 'w1' })
+  assert.deepEqual(created.at(-1), { cwd: team })
   await until(() => agentOf('s2').calls.length >= 2)
   assert.deepEqual(agentOf('s2').calls.map(([kind, message]) => [kind, message.source.role ?? textOf(message)]), [['followup', 'handoff'], ['followup', 'Still there?']])
   // A folder that is there is left as it is.
@@ -691,8 +691,8 @@ test('a copied team ignores the DS-Bot app workspace and moves old sessions into
   const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'Hello again' }], source: { kind: 'user' } }
   assert.deepEqual(await preStep('b', [input]), { kind: 'enter', messages: [] })
   await untilChatIndexed('s1', 'b')
-  assert.equal(state().workspaceId, 'w1')
-  assert.deepEqual(created, [{ workspaceId: 'w1' }])
+  assert.equal(state().teamWorkDir, team)
+  assert.deepEqual(created, [{ cwd: team }])
   assert.equal(agentOf('s1').session.header.cwd, team)
   await until(() => agentOf('s1').calls.length >= 2)
   assert.deepEqual(agentOf('s1').calls.map(([kind, message]) => [kind, message.source.role ?? textOf(message)]), [['followup', 'handoff'], ['followup', 'Hello again']])
@@ -704,13 +704,13 @@ test('the user moves the team workspace, and Bots without a folder of their own 
   await call('update-bot', { id: 'a', workDir: project })
   const moved = join(root, 'moved')
   assert.deepEqual((await call('team-workspace', { path: moved })).value, { team: moved })
-  assert.equal(state().workspaceId, 'w-new')
+  assert.equal(state().teamWorkDir, join(root, 'moved'))
   assert.equal(existsSync(team), true)
   const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'Hello again' }], source: { kind: 'user' } }
   assert.deepEqual(await preStep('b', [input]), { kind: 'enter', messages: [] })
   await untilChatMoved('b', 'b', state)
   assert.equal(agentOf(state().bots.b.sessionId).session.header.cwd, moved)
-  assert.deepEqual(created.at(-1), { workspaceId: 'w-new' })
+  assert.deepEqual(created.at(-1), { cwd: moved })
   // A Bot with a folder of its own stays where it works.
   assert.equal(state().bots.a.workDir, project)
 })
@@ -824,15 +824,13 @@ test("a member that never reached the group's folder still brings the one-time n
   assert.equal(notice().length, 1)
 })
 
-// #710: a Session made for a folder that is registered as a workspace joins it, so it
-// does not stay ungrouped.
-test('a Bot whose working folder is a registered workspace joins it', async (t) => {
+test('a Bot uses a registered folder without joining its native workspace', async (t) => {
   const { ctx, call, project, created, stop } = await start()
   t.after(stop)
   await ctx.workspaceRegistry.create(project)
   assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
   await untilChatIndexed('s1', 'b')
-  assert.deepEqual(created.at(-1), { workspaceId: 'w-new' })
+  assert.deepEqual(created.at(-1), { cwd: project })
 })
 
 // #710: a notice past the limit is refused, not silently cut.
@@ -919,10 +917,10 @@ test('the team workspace holds no DeepSeek Harness data, apart from the plugin\'
   linkDirectory(dsh, join(root, 'dsh-link'))
   assert.match(await error(join(root, 'dsh-link', 'new')), /holds DeepSeek Harness data/)
   assert.equal(existsSync(join(dsh, 'new')), false)
-  assert.equal(state().workspaceId, 'w1')
+  assert.equal(state().teamWorkDir, team)
   await call('team-workspace', { path: join(root, 'moved') })
   assert.deepEqual((await call('team-workspace', { path: join(home, 'workspace') })).value, { team })
-  assert.equal(state().workspaceId, 'w1')
+  assert.equal(state().teamWorkDir, team)
   // The default replaced by a link into the data, to all of it or a part, is refused.
   await call('team-workspace', { path: join(root, 'moved') })
   rmSync(team, { recursive: true, force: true })
@@ -932,7 +930,7 @@ test('the team workspace holds no DeepSeek Harness data, apart from the plugin\'
   mkdirSync(join(dsh, 'profiles'))
   linkDirectory(join(dsh, 'profiles'), team)
   assert.match(await error(team), /holds DeepSeek Harness data/)
-  assert.equal(state().workspaceId, 'w-new')
+  assert.equal(state().teamWorkDir, join(root, 'moved'))
 })
 
 // #508: older profiles, imports and DS_BOT_USER_DSH_HOME can leave a workspace that
@@ -1010,7 +1008,7 @@ test('a copied team shows its default team workspace before the workspace is reg
 })
 
 test('in the desktop app the user\'s own DSH data is no team workspace and no Bot\'s folder either', async (t) => {
-  const { root, state, call, stop } = await start()
+  const { root, team, state, call, stop } = await start()
   t.after(stop)
   const user = join(root, 'user-dsh')
   mkdirSync(join(user, 'profiles'), { recursive: true })
@@ -1019,7 +1017,7 @@ test('in the desktop app the user\'s own DSH data is no team workspace and no Bo
   assert.match((await call('team-workspace', { path: join(user, 'new') })).error?.message, /holds DeepSeek Harness data/)
   assert.equal(existsSync(join(user, 'new')), false)
   assert.equal((await call('update-bot', { id: 'b', workDir: join(user, 'profiles') })).error?.message, `${join(user, 'profiles')} holds DeepSeek Harness data, so Bots cannot work there`)
-  assert.equal(state().workspaceId, 'w1')
+  assert.equal(state().teamWorkDir, team)
 })
 
 test('a team folder that was deleted is made again before DSH checks it', async (t) => {
@@ -1189,7 +1187,7 @@ test('a Bot changes back to the team workspace when the team workspace is known 
   t.after(stop)
   const link = join(root, 'team-link')
   linkDirectory(team, link)
-  ctx.workspaceRegistry.get('w1').path = link
+  rt.state.teamWorkDir = link
   mkdirSync(join(team, 'site'))
   // The team workspace widens nothing, so nobody is asked, also for a folder inside it.
   assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
@@ -1264,7 +1262,7 @@ test('a member that changes to the team workspace in a group stays there, not ba
   assert.equal(state().bots.b.workDir, own)
   assert.deepEqual(await preStep('gb'), { kind: 'enter', messages: [] })
   await untilMemberIndexed('s2', 'r1', 'b')
-  assert.deepEqual(created.at(-1), { workspaceId: 'w1' })
+  assert.deepEqual(created.at(-1), { cwd: team })
 })
 
 test('a member\'s folder pick in a group goes with the group\'s folder setting or the member', async (t) => {
@@ -1329,7 +1327,7 @@ test('a group folder change moves the group\'s own Session to a part in the fold
   assert.equal((await call('update-room', { id: 'r1', workDir: '' })).ok, true)
   assert.equal(state().rooms.r1.workDir, undefined)
   await untilIndexed('s2')
-  assert.deepEqual(created.map(options => options.cwd ?? options.workspaceId), [project, 'w1'])
+  assert.deepEqual(created, [{ cwd: project }, { cwd: team }])
   assert.deepEqual(state().rooms.r1.parts.map(segment => segment.sessionId), ['r1', 's1'])
   assert.equal(state().rooms.r1.id, 'r1')
 })

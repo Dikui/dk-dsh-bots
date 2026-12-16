@@ -77,7 +77,9 @@ export function forkHome(dshHome, override) {
 export function install(rt) {
   const { ctx, state } = rt
 
-  const teamFolder = () => state.workspaceId ? ctx.workspaceRegistry?.get?.(state.workspaceId)?.path : undefined
+  const teamFolder = () => rt.isolatedHost
+    ? state.teamWorkDir
+    : state.workspaceId ? ctx.workspaceRegistry?.get?.(state.workspaceId)?.path : undefined
   // The desktop app names the folder the user chose for the Bots' files.
   const defaultTeamFolder = () => rt.isolatedHost
     ? join(rt.home, 'workspace')
@@ -207,8 +209,12 @@ export function install(rt) {
     if (path === await realTeam()) return path
     const clash = await rt.privateClash(path)
     if (clash) throw new Error(`${text} is in or around the folder of ${clash.name}, a private Bot, so it cannot be the team workspace`)
-    const workspace = await ctx.workspaceRegistry.resolveByPath(path) ?? await ctx.workspaceRegistry.create(path, 'DK Bots')
-    state.workspaceId = workspace.id
+    if (rt.isolatedHost) {
+      state.teamWorkDir = path
+    } else {
+      const workspace = await ctx.workspaceRegistry.resolveByPath(path) ?? await ctx.workspaceRegistry.create(path, 'DK Bots')
+      state.workspaceId = workspace.id
+    }
     await rt.save()
     return path
   }

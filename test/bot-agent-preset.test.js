@@ -791,7 +791,7 @@ test('a new Bot is made with the preset the user picked and keeps it', async (t)
   await host.call('state')
   const writer = (await host.call('create-bot', { name: 'Writer', agentPreset: 'research' })).value
   assert.equal(writer.agentPreset, 'research')
-  assert.deepEqual(host.created.at(-1), { sessionId: writer.id, workspaceId: 'w1', agentPreset: 'research' })
+  assert.deepEqual(host.created.at(-1), { sessionId: writer.id, cwd: host.teamPath, agentPreset: 'research' })
   assert.equal(host.state().bots[writer.id].agentPreset, 'research')
   const view = (await host.call('state')).value.bots.find(bot => bot.id === writer.id)
   assert.equal(view.agentPreset, 'research')
