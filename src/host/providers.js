@@ -420,6 +420,7 @@ export function install(rt, { fetchImpl = globalThis.fetch } = {}) {
   // own Models page. Explicit user settings win per field.
   let repairing = Promise.resolve()
   async function ensureCustomCompat() {
+    if (rt.botModelServices?.native) return
     const found = seams()
     if (found === undefined) return
     const section = sections(found.settings).get(PI_AI)

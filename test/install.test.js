@@ -56,7 +56,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
   const { ctx, stop } = start()
   t.after(stop)
   assert.deepEqual(ctx.calls, [
-    'effect Bots: private model registry',
+    'effect Bots: local agent registry',
     'effect ds-bot: diagnostics log',
     'effect ds-bot: state lock',
     'effect ds-bot: session recovery',
@@ -76,6 +76,10 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'on agent/inbox/discarded',
     'on agent/error',
     'on agent/request-error (prepend)',
+    'on llm/adapters-updated',
+    'on credentials/reference-updated',
+    'on credentials/record-updated',
+    'on settings/document-updated',
     'on agent/disposed',
     'effect ds-bot: auxiliary llm retry',
     'on tools/pre-execute (prepend)',
@@ -427,7 +431,7 @@ test('a custom agent keeps the local agents adapter live after install', async (
   t.after(stop)
   await rt.load()
   assert.deepEqual(ctx.adapters ?? [], [])
-  const entry = rt.botModelServices.llm.registration('local-acp-a1')
+  const entry = rt.botModelServices.cliLlm.registration('local-acp-a1')
   assert.ok(entry, 'the custom route is registered')
   assert.equal(entry.adapter.disposed, false, 'the adapter survives install')
 })
@@ -472,7 +476,7 @@ test('a Bot saved on an old local-agent route moves to the prefixed one', async 
   const routes = (ctx.adapters ?? []).flatMap(entry => entry.routes)
   for (const route of ['local-codex-cli', 'local-opencode', 'local-acp-a1']) {
     assert.ok(!routes.includes(route), route)
-    assert.ok(rt.botModelServices.llm.registration(route).adapter, route)
+    assert.ok(rt.botModelServices.cliLlm.registration(route).adapter, route)
   }
   assert.ok(!routes.some(route => ['codex-cli', 'opencode', 'acp-a1'].includes(route)))
 })

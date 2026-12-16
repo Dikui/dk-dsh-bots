@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 
-// jsdom comes from the harness that test/harness-resolve.mjs found, like the dsh packages.
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
-const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..', 'deepseek-harness'), 'package.json'))('jsdom')
 
 // The Create Bot form, bundled once and rendered with the minimal React stand-in of
 // connectors-page.test.js: hooks are numbered by expansion order, effects never run.
@@ -29,20 +26,18 @@ const expand = (node) => {
   return { ...node, props: { ...node.props, children: expand(node.props?.children) } }
 }
 const rerender = () => { idx = 0; concrete = expand(module.exports.CreateBot(props)) }
-// The props of the last ModelMenu and CliList elements the form created, caught at
-// element creation time: expand() inlines function components, so the elements
+// The props of the last ModelMenu and AgentPresetMenu elements the form created, caught
+// at element creation time: expand() inlines function components, so the elements
 // themselves never survive into the tree a test can search. Their callbacks close
-// over the render that made them, so a test must use the props of the latest render
-// — in local mode without a picked CLI the menu does not render at all, and stale
-// props would act on the wrong mode.
+// over the render that made them, so a test must use the props of the latest render.
+// The form has one model picker for Harness models and local agents alike, so a test
+// picks the way its list rows do: through onPick with the model ref they carry.
 let modelMenuProps = null
 let presetMenuProps = null
-let cliListProps = null
 const react = {
   createElement: (type, p, ...children) => {
     if (typeof type === 'function' && type.name === 'ModelMenu') modelMenuProps = p
     if (typeof type === 'function' && type.name === 'AgentPresetMenu') presetMenuProps = p
-    if (typeof type === 'function' && type.name === 'CliList') cliListProps = p
     return { type, props: { ...p, children } }
   },
   Fragment: 'fragment',
@@ -60,11 +55,11 @@ const react = {
     return slots[i]
   },
 }
-const dom = new JSDOM('<!doctype html><body></body>')
 const module = { exports: {} }
 runInNewContext(outputFiles[0].text, {
   module, exports: module.exports, btoa, atob,
-  document: dom.window.document,
+  // Portals render into this synthetic tree; no browser DOM is mounted.
+  document: { body: {} },
   window: { matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
@@ -100,10 +95,15 @@ const MODELS = [
   { ref: 'local-codex-cli/default', provider: 'local-codex-cli', id: 'default', name: 'CLI default', providerName: 'Codex CLI' },
 ]
 
-test('the form opens on Built-in engine and can create at once', () => {
+test('the form opens on one model picker and can create at once', () => {
   render({ models: MODELS })
-  assert.equal(button('Built-in engine').props['aria-pressed'], true)
-  assert.equal(button('Local agent').props['aria-pressed'], false)
+  // No engine to choose first: the picker holds Harness models and local agents together.
+  assert.equal(button('Built-in engine'), undefined)
+  assert.equal(modelMenuProps.sources.localAgents, true)
+  assert.equal(button('Local agent'), undefined)
+  assert.equal(modelMenuProps.inline, undefined)
+  assert.equal(modelMenuProps.wide, true)
+  assert.equal(modelMenuProps.bot.model, MODELS[0].ref)
   assert.equal(button('Create').props.disabled, false)
 })
 
@@ -119,27 +119,24 @@ test('the full-column form owns both picker portals but the inline form leaves t
   assert.equal(presetMenuProps.portalRef, undefined)
 })
 
-test('a name another Bot has blocks Create on both sides', () => {
+test('a name another Bot has blocks Create', () => {
   render({ models: MODELS, bots: [{ id: 'a', name: 'Ada' }] })
   collect(n => n.type === 'input' && n.props['aria-label'] === 'Name')[0].props.onChange({ target: { value: 'Ada' } })
   assert.match(flatten(concrete).join(' '), /A Bot named Ada already exists/)
   assert.equal(button('Create').props.disabled, true)
-  button('Local agent').props.onClick()
-  assert.equal(button('Create').props.disabled, true)
 })
 
-test('on Local agent, Create waits for a CLI', () => {
+test('a local agent picked for a Bot without a Harness model switches the form to it, and hides the Agent preset', () => {
   render({ models: MODELS })
   const presetPickers = () => collect(n => String(n.props?.className ?? '').includes('bt-preset-trigger'))
   assert.equal(presetPickers().length, 1)
-  button('Local agent').props.onClick()
+  modelMenuProps.onPick('local-codex-cli/default')
+  assert.equal(modelMenuProps.bot.model, 'local-codex-cli/default')
   assert.equal(presetPickers().length, 0)
-  assert.equal(button('Local agent').props['aria-pressed'], true)
-  assert.match(flatten(concrete).join(' '), /Looking for agent CLIs/)
-  assert.equal(button('Create').props.disabled, true)
-  button('Built-in engine').props.onClick()
-  assert.equal(presetPickers().length, 1)
   assert.equal(button('Create').props.disabled, false)
+  // The thinking level of the Harness model does not carry over to the CLI.
+  modelMenuProps.onPick(MODELS[0].ref)
+  assert.equal(presetPickers().length, 1)
 })
 
 test('a thinking level picked for a local agent reaches the creation payload', async () => {
@@ -148,11 +145,8 @@ test('a thinking level picked for a local agent reaches the creation payload', a
   render({ models: MODELS })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } }, agentModels: route => reading.push(route) }
   rerender()
-  button('Local agent').props.onClick()
-  // The CLI list is empty in tests (effects never run), so pick through the same
-  // onPick the list rows call: the agent ref resets the level and asks for models.
-  cliListProps.onPick({ route: 'local-grok-cli' })
   modelMenuProps.onPick('local-grok-cli/grok-4.7')
+  assert.deepEqual(reading, ['local-grok-cli'])
   modelMenuProps.onPickEffort('high')
   const [nameInput] = collect(n => n.type === 'input' && n.props['aria-label'] === 'Name')
   nameInput.props.onChange({ target: { value: 'Grokky' } })
@@ -162,6 +156,7 @@ test('a thinking level picked for a local agent reaches the creation payload', a
   assert.equal(created.length, 1)
   assert.equal(created[0].model, 'local-grok-cli/grok-4.7')
   assert.equal(created[0].effort, 'high')
+  assert.equal('agentPreset' in created[0], false)
 })
 
 test('picking the CLI default level on a local agent clears the effort to null', async () => {
@@ -171,9 +166,9 @@ test('picking the CLI default level on a local agent clears the effort to null',
   rerender()
   // The DS Bot model side keeps its own level and never leaks into the agent pick.
   modelMenuProps.onPickEffort('low')
-  button('Local agent').props.onClick()
-  cliListProps.onPick({ route: 'local-grok-cli' })
   modelMenuProps.onPick('local-grok-cli/grok-4.7')
+  assert.equal(modelMenuProps.bot.effort, undefined)
+  modelMenuProps.onPickEffort('high')
   modelMenuProps.onPickEffort(null)
   const [nameInput] = collect(n => n.type === 'input' && n.props['aria-label'] === 'Name')
   nameInput.props.onChange({ target: { value: 'Grokky' } })
@@ -197,25 +192,22 @@ test('a thinking level picked for a DS Bot model reaches the creation payload', 
   assert.equal(created[0].model, MODELS[0].ref)
 })
 
-test('re-picking the current model keeps the selected thinking level on both modes', async () => {
+test('re-picking the current model keeps the selected thinking level', async () => {
   const created = []
   render({ models: MODELS })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } }, agentModels() {} }
   rerender()
 
-  // DS Bot model mode: re-picking the active model ref preserves effort.
+  // Harness model: re-picking the active ref preserves effort, another model clears it.
   modelMenuProps.onPickEffort('low')
   modelMenuProps.onPick(MODELS[0].ref)
   assert.equal(modelMenuProps.bot.effort, 'low')
   modelMenuProps.onPick(MODELS[1].ref)
   assert.equal(modelMenuProps.bot.effort, undefined)
 
-  // Local agent mode: re-picking the same agent card or same model ref preserves effort.
-  button('Local agent').props.onClick()
-  cliListProps.onPick({ route: 'local-grok-cli' })
+  // Local agent: re-picking the same CLI route preserves effort, another model clears it.
+  modelMenuProps.onPick('local-grok-cli/default')
   modelMenuProps.onPickEffort('high')
-  cliListProps.onPick({ route: 'local-grok-cli' })
-  assert.equal(modelMenuProps.bot.effort, 'high')
   modelMenuProps.onPick('local-grok-cli/default')
   assert.equal(modelMenuProps.bot.effort, 'high')
   modelMenuProps.onPick('local-grok-cli/grok-4.7')

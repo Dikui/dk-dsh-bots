@@ -1360,7 +1360,7 @@ test('savedWindow/saveWindow guard prototype keys and custom agent update/remove
   await rt.load()
   const route = 'local-acp-mycli'
   assert.equal(adapters.has(route), false, 'native model registry stays untouched')
-  const adapter = rt.botModelServices.llm.adapters.get(route)?.adapter
+  const adapter = rt.botModelServices.cliLlm.adapters.get(route)?.adapter
   assert.ok(adapter, 'custom agent route should be registered')
 
   // Prototype pollution attempts must be ignored without touching Object or Object.prototype.
@@ -1421,7 +1421,7 @@ test('CLI profile config update and removal drop persisted and in-memory windows
   await rt.load()
   const route = 'local-codex-cli@work'
   assert.equal(adapters.has(route), false, 'native model registry stays untouched')
-  const adapter = rt.botModelServices.llm.adapters.get(route)?.adapter
+  const adapter = rt.botModelServices.cliLlm.adapters.get(route)?.adapter
   assert.ok(adapter, 'profile route should be registered via Bot ref')
 
   adapter.deps.saveWindow(route, 'gpt-5.4', 1_048_576)

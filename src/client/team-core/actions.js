@@ -393,8 +393,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     // One local agent's models: the first look starts its CLI, later ones read what it said.
     agentModels: route => after(call('local-agent-models', { route })).catch(() => {}),
     efforts: ref => call('efforts', { ref }),
-    // Provider keys are sent only to the Bot host, not to a native settings slot.
-    providers: () => call('providers'),
     chatgpt: () => call('chatgpt'),
     chatgptSignIn: body => call('chatgpt-sign-in', body),
     chatgptCancel: () => call('chatgpt-cancel'),
@@ -406,13 +404,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     xaiPlanCancel: () => call('xai-plan-cancel'),
     xaiPlanSignOut: () => call('xai-plan-sign-out'),
     xaiPlanModels: () => call('xai-plan-models'),
-    setProviderKey: (provider, value) => after(call('provider-key', { provider, value })),
-    addProvider: body => after(call('provider-add', body)),
-    providerModels: body => call('provider-models', body),
-    testProvider: body => call('provider-test', body),
-    providerDetail: (provider, options) => call('provider-detail', { provider, ...options }),
-    saveProvider: body => after(call('provider-save', body)),
-    removeProvider: provider => after(call('provider-remove', { provider })),
     // After a failed turn: the Bot answers the user's last unanswered message, which is never sent again.
     resume: (botId, target) => {
       const sessionId = typeof target === 'string' ? target : target?.sessionId

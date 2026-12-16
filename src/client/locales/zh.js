@@ -509,6 +509,13 @@ export const ZH = {
   // Models page
   'This DSH cannot set up model providers.': '这个 DSH 不能设置模型服务商。',
   'This DSH cannot set up model providers': '这个 DSH 不能设置模型服务商',
+  "Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot's chat later.": '可以直接选择本地 Agent，也可以先在 DSH 中配置模型，或稍后在 Bot 对话里选择。',
+  'DSH Models': 'DSH 模型',
+  'Search models and local agents…': '搜索模型和本地 Agent…',
+  'Search models and local agents': '搜索模型和本地 Agent',
+  'No matching models or local agents.': '没有匹配的模型或本地 Agent。',
+  'Batch switch': '批量切换',
+  'Manage models and API keys in DSH Settings.': '请在 DSH 设置中管理模型和 API 密钥。',
   'Model providers · {count}': '模型服务商 · {count}',
   'Add a provider': '添加服务商',
   'Needs an API key': '需要 API key',

@@ -158,8 +158,10 @@ test('an API model picker keeps the unset choice separate and marks keys that ne
   const [fallback] = nodes(view.tree, n => n.props.role === 'menuitemradio')
   assert.equal(fallback.children[0].children[0], 'Use Bot model')
   assert.equal(fallback.props['aria-checked'], false)
-  const [rows] = nodes(view.tree, n => n.type.name === 'ModelRows')
-  assert.deepEqual(Array.from(rows.props.roster.models, model => model.ref), [api.ref])
+  // Automatic memory review only accepts a DSH model.
+  const [rows] = nodes(view.tree, n => n.type.name === 'ModelGroupList')
+  assert.deepEqual(Array.from(rows.props.groups.flatMap(([, list]) => list), model => model.ref), [api.ref])
+  assert.equal(nodes(view.tree, n => n.type.name === 'LocalAgentMenuList').length, 0)
   const groups = ModelGroupList({
     groups: [['API', [api]]], current: api.ref, currentId: 'api', onPick: rows.props.onPick, manual: {},
   })
@@ -169,8 +171,13 @@ test('an API model picker keeps the unset choice separate and marks keys that ne
   fallback.props.onClick()
   assert.deepEqual(picks, [api.ref, null])
 
+  // With no model the unset choice starts out checked. The menu is still open from the
+  // clicks above (a pick closes it, but the menu's lines were read before that render),
+  // so it takes one click to close it and another to open it again.
+  const triggerNow = () => nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0]
+  triggerNow().props.onClick()
   view.rerender({ ...element.props, bot: { ...element.props.bot, model: undefined }, roster: { models: [] } })
-  nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0].props.onClick()
+  triggerNow().props.onClick()
   assert.equal(nodes(view.tree, n => n.props.role === 'menuitemradio')[0].props['aria-checked'], true)
   view.unmount()
 })

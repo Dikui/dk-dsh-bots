@@ -848,12 +848,12 @@ export function install(rt) {
     return { entries: answerable(entries), failed }
   }
 
-  // The profile default model of DSH as set, served or not, and able to answer.
+  // The Bots default model as set: the team's own `defaultBotModel` while it is set,
+  // else DSH's profile default, which is read-only here (installed by
+  // bot-model-services.js). Served or not, and able to answer.
   const defaultRef = () => {
-    if (rt.botModelServices) {
-      const ref = state.prefs?.defaultBotModel
-      return refused.has(ref) ? undefined : ref
-    }
+    const own = state.prefs?.defaultBotModel
+    if (own) return refused.has(own) ? undefined : own
     const selection = ctx.get?.('agentDefaultModel')?.currentSelection?.()
     if (!selection?.provider || !selection?.model) return undefined
     const ref = `${selection.provider}/${selection.model}`

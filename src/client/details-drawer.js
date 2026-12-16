@@ -9,7 +9,7 @@ import { browserPaneMode } from './browser-plugin-mode.js'
 import { drawerMenuKeys } from './side-model.js'
 import { BotSettingsForm, InlineText } from './bot-settings.js'
 import { GroupSettingsForm, GroupTodos, ROOM_MODES, roomSubtitle, shownMode } from './group-settings.js'
-import { ModelMenu, modelOf } from './model-menu.js'
+import { MODEL_SOURCES, ModelMenu, modelOf } from './model-menu.js'
 import { WorkingFolders } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
 import { ScheduleSummary } from './schedules.js'
@@ -370,7 +370,9 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
         h(RunStats, { key: 'stats', bot, part, running, actions }),
         h('div', { key: 'model', className: 'bt-drawer-model' },
           h('div', { className: 'bt-section-title' }, t('Model')),
-          h(ModelMenu, { bot, roster, actions, run, wide: true, inline: true, allowEngineSwitch: true, disabled: Boolean(roster.readOnly) }),
+          h(ModelMenu, {
+            bot, roster, actions, run, wide: true, inline: true, disabled: Boolean(roster.readOnly), sources: MODEL_SOURCES,
+          }),
           modelOf(bot, roster) ? null : h('div', { className: 'bt-note' }, t('Pick a model and {name} can start.', { name: bot.name })),
         ),
         h(PermissionRow, { key: 'permission', bot, roster, actions, run }),

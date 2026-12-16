@@ -9,9 +9,9 @@ import { Dialog } from './ui/dialog.js'
 import { createPayload, freshBotName, startModel } from './bot-draft.js'
 import { AgentPresetMenu, useAgentPresets } from './agent-preset-menu.js'
 import { defaultPreset, presetState } from './agent-preset.js'
-import { ModelMenu, useAgentModels } from './model-menu.js'
-import { CliList, ReadingModels, RunModeSwitch, useLocalAgents } from './agent-cards.js'
-import { agentAvatar, modelsFor, routeOf } from './agent-routes.js'
+import { MODEL_SOURCES, ModelMenu, useAgentModels } from './model-menu.js'
+import { ReadingModels } from './agent-cards.js'
+import { agentAvatar, isLocalRoute, modelsFor, routeOf } from './agent-routes.js'
 import { hostText, t } from './i18n.js'
 import { nameProblem } from '../shared/mentions.js'
 
@@ -22,19 +22,18 @@ const randomLook = (avoid = {}) => {
   return { shape: pick(shapes), color: pick(colors) }
 }
 
-// The new-Bot form: what it runs on, then look, name and model. Nothing exists until Create.
-// `inline` drops the pane's header for a form shown inside Settings.
+// The new-Bot form: look, name and what it runs on. Nothing exists until Create.
+// The one model picker holds DeepSeek Harness's models and the local agents on this
+// machine, so there is no engine to choose first. `inline` drops the pane's header for
+// a form shown inside Settings.
 export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBack, onCreated, inline = false }) {
   const [look, setLook] = useState(() => randomLook())
   const [image, setImage] = useState(null)
   const [library, setLibrary] = useState(false)
   const [name, setName] = useState(start?.name ?? '')
-  const [mode, setMode] = useState('model')
   const [model, setModel] = useState(() => startModel(roster))
-  const [agentModel, setAgentModel] = useState('')
   const [ownLook, setOwnLook] = useState(false)
   const [effort, setEffort] = useState(undefined)
-  const [agentEffort, setAgentEffort] = useState(undefined)
   const [pickedPreset, setPickedPreset] = useState(undefined)
   const { presets, dsBotDefault, error: presetError, refresh: refreshPresets } = useAgentPresets(actions)
   const inheritedPreset = presetState(roster.prefs?.defaultBotPreset, presets, dsBotDefault)
@@ -45,26 +44,22 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const fileRef = useRef(null)
   const dialogRef = useRef(null)
   const portalRef = inline ? undefined : dialogRef
-  const localAgents = useLocalAgents(mode === 'local')
   const [reading, readModels] = useAgentModels(actions)
   const [role, setRole] = useState('')
   const [instructions, setInstructions] = useState('')
-  const local = mode === 'local'
-  const chosen = local ? agentModel : model
-  const chosenEffort = local ? agentEffort : effort
-  useEscape(onBack)
-  useCloseLayer(onBack)
+  const local = isLocalRoute(model)
+  // A local agent has no Agent preset of its own: presets belong to DeepSeek Harness.
   const fallbackName = freshBotName(roster, t('New Bot'))
   const finalName = name.trim() || fallbackName
   const clash = roster.bots.some(bot => bot.name.toLowerCase() === finalName.toLowerCase())
   const problem = nameProblem(finalName)
-  const blocked = busy || clash || Boolean(problem) || (local && chosen === '')
+  const blocked = busy || clash || Boolean(problem)
   const create = async () => {
     if (blocked) return
     setError('')
     setBusy(true)
     try {
-      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model: chosen, effort: chosenEffort, brief, role: inline ? role : undefined, instructions: inline ? instructions : undefined, agentPreset: local ? undefined : pickedPreset, ownLook, sectionId: start?.sectionId }))
+      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model, effort, brief, role: inline ? role : undefined, instructions: inline ? instructions : undefined, agentPreset: local ? undefined : pickedPreset, ownLook, sectionId: start?.sectionId }))
       onCreated(bot)
     } catch (failure) {
       setError(failure?.message ?? String(failure))
@@ -77,14 +72,6 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setError('')
     avatarImage(file).then(setImage, failure => setError(failure?.message ?? String(failure)))
   }
-  const pickAgent = (agent) => {
-    const next = `${agent.route}/default`
-    if (next !== agentModel) {
-      setAgentModel(next)
-      setAgentEffort(undefined)
-    }
-    readModels(agent.route)
-  }
   const defaultInfo = defaultPreset(presets, dsBotDefault)
   const createPresetError = Boolean(presetError) || (agentPreset === null && defaultInfo.error)
   const createPresetNote = presetError
@@ -94,10 +81,9 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
       : !agentPreset && (defaultInfo.fallback || defaultInfo.error)
         ? defaultInfo.description
         : null
-  const worn = local && chosen !== '' && !ownLook ? agentAvatar(routeOf(chosen))?.image : undefined
+  const worn = local && !ownLook ? agentAvatar(routeOf(model))?.image : undefined
   const previewLook = image ? { ...look, image } : worn ? { ...look, image: worn } : look
   const card = h('div', { className: 'bt-create-card' },
-    h(RunModeSwitch, { mode, setMode }),
     h('div', { className: 'bt-create-preview' },
       // The key remounts the mark, so every new pick plays the pop.
       h('span', { key: `${look.shape}:${look.color}:${previewLook.image ? 'photo' : ''}`, className: 'bt-create-pop' },
@@ -134,15 +120,24 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     inline ? h('label', { className: 'bt-field' },
       h('span', { className: 'bt-field-label' }, t('Instructions')),
       h('textarea', { className: 'bt-input bt-input-area', value: instructions, placeholder: t('What this Bot is responsible for…'), 'aria-label': t('Instructions'), onChange: event => setInstructions(event.target.value) })) : null,
-    local ? h('div', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, t('Local agent')),
-      h(CliList, { ...localAgents, selected: routeOf(chosen), onPick: pickAgent, actions })) : null,
-    !local || chosen !== '' ? h('div', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, t('Model'), local && reading ? h(ReadingModels) : null),
-      h(ModelMenu, { bot: { id: 'new-bot', name: finalName, model: chosen || undefined, effort: chosenEffort }, roster, actions, wide: true, portalRef, onPick: (ref) => { if (local) { if (ref !== agentModel) { setAgentModel(ref); setAgentEffort(undefined) } return } if (ref !== model) { setModel(ref); setEffort(undefined) } }, onPickEffort: picked => (local ? setAgentEffort(picked ?? null) : setEffort(picked ?? null)) }),
-      !chosen ? h('span', { className: 'bt-note' }, modelsFor(roster.models).length > 0
+    h('div', { className: 'bt-field' },
+      h('span', { className: 'bt-field-label' }, local && reading ? h(ReadingModels) : t('Model')),
+      h(ModelMenu, {
+        bot: { id: 'new-bot', name: finalName, model: model || undefined, effort },
+        roster, actions, wide: true, sources: MODEL_SOURCES, portalRef,
+        onPick: (ref) => {
+          const next = ref ?? ''
+          if (next !== model) {
+            setModel(next)
+            setEffort(undefined)
+          }
+          if (isLocalRoute(next)) readModels(routeOf(next))
+        },
+        onPickEffort: picked => setEffort(picked ?? null),
+      }),
+      !model ? h('span', { className: 'bt-note' }, modelsFor(roster.models).length > 0
         ? t('Pick a model here, or the Bot asks for one in its chat.')
-        : t('Add a provider and a model in DeepSeek Harness first, or pick one in the Bot\'s chat later.')) : null) : null,
+        : t('Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot\'s chat later.')) : null),
     !local ? h('div', { className: 'bt-field' },
       h('span', { className: 'bt-field-label' }, t('Agent preset')),
       h(AgentPresetMenu, { value: agentPreset, presets, dsBotDefault, error: presetError, onPick: setPickedPreset, onRefresh: refreshPresets, allowReselect: true, wide: true, portalRef }),

@@ -4,14 +4,11 @@ import { CHARACTERS, PICKER_SHAPES, CHARACTER_COLORS, SHAPES, hasShape, shapeOf,
 import { isMainOf } from './sources.js'
 import { PencilIcon, ChevronRightIcon } from './icons.js'
 import { lookOf, BotMark } from './mark.js'
-import { ModelMenu, modelOf } from './model-menu.js'
+import { MODEL_SOURCES, ModelMenu, modelOf } from './model-menu.js'
 import { AgentPresetMenu, useAgentPresets } from './agent-preset-menu.js'
 import { presetHint, presetState, presetUpdate } from './agent-preset.js'
 import { CodeModeMenu, codeModeHint } from './code-mode-menu.js'
-import { EngineSwitchConfirm } from './agent-cards.js'
 import { botEngineOf } from './agent-routes.js'
-import { engineSwitchPatch } from './bot-draft.js'
-import { Collapse } from './ui/popover.js'
 import { WorkingFolders } from './folder-menu.js'
 import { BotSchedules } from './schedules.js'
 import { BotCapabilitiesCard } from './capability-settings.js'
@@ -44,36 +41,19 @@ function modelHint(bot, roster) {
   return t('Applies from the next message.')
 }
 
-// Unified Model & local-agent card in Bot settings: same-engine picks apply immediately;
-// cross-engine picks open an inline confirmation directly beneath the row.
+// The Model & local-agent card in Bot settings. The one picker holds DeepSeek Harness
+// models and local agents; a pick that keeps the Bot on what it runs on saves at once,
+// and one that moves it to the other, or from one local agent to another, asks first.
+// The confirmation is the picker's own inline view, so it never becomes a second picker.
 export function RunModeCard({ bot, roster, actions, run, Card: CardBox = Card, disabled = false, hint, drawer = false }) {
-  const [staged, setStaged] = useState(null)
-  const [confirming, setConfirming] = useState(false)
-  const confirmGenRef = useRef(0)
+  const readOnly = Boolean(roster.readOnly)
+  const blocked = disabled || readOnly
   const currentEngine = botEngineOf(bot)
   const engineName = currentEngine === undefined
     ? t('Built-in engine')
     : ((roster?.models ?? []).find(model => model.provider === currentEngine)?.providerName ?? currentEngine)
-  useEffect(() => {
-    confirmGenRef.current += 1
-    setStaged(null)
-    setConfirming(false)
-    return () => { confirmGenRef.current += 1 }
-  }, [bot.id, currentEngine])
-  const confirm = () => {
-    if (!staged || confirming || disabled) return
-    const mine = ++confirmGenRef.current
-    setConfirming(true)
-    void Promise.resolve()
-      .then(() => run(actions.updateBot(bot.id, engineSwitchPatch(bot, staged.target))))
-      .catch(() => false)
-      .then((done) => { if (confirmGenRef.current === mine && done !== false) setStaged(null) })
-      .finally(() => { if (confirmGenRef.current === mine) setConfirming(false) })
-  }
-  const open = staged !== null
   const modelMenu = h(ModelMenu, {
-    bot, roster, actions, run, disabled: disabled || confirming, allowEngineSwitch: true,
-    onStageEngineSwitch: next => { if (!confirming) setStaged(next ?? null) },
+    bot, roster, actions, run, inline: true, disabled: blocked, sources: MODEL_SOURCES,
   })
   return h(CardBox, { title: t('Model') },
     drawer
@@ -84,14 +64,7 @@ export function RunModeCard({ bot, roster, actions, run, Card: CardBox = Card, d
           h('span', { className: 'bt-set-copy' },
             h('span', { className: 'bt-bs-label' }, engineName),
             hint ? h('span', { className: 'bt-set-hint' }, hint) : null),
-          modelMenu),
-    h(Collapse, { open },
-      open ? h('div', { className: drawer ? 'bt-runmode bt-runmode-drawer' : 'bt-runmode' },
-        h(EngineSwitchConfirm, {
-          bot, roster, target: staged.target, agent: staged.agent, busy: confirming,
-          compact: drawer,
-          onConfirm: confirm, onCancel: () => setStaged(null),
-        })) : null))
+          modelMenu))
 }
 
 // The selection ring of a picker cell follows the shape: a 1px line 3px outside it.
@@ -366,6 +339,26 @@ label.bt-bs-row{cursor:text}
 .bt-bs-stack{flex-direction:column;align-items:stretch;gap:8px}
 .bt-bs-row.bt-runmode-drawer-row{gap:6px}
 .bt-bs-row.bt-runmode-drawer-row>.bt-model-trigger{flex:none;width:100%;min-width:0;max-width:100%;box-sizing:border-box;justify-content:space-between;padding:6px 10px 6px 12px}
+.bt-bs-row.bt-runmode-drawer-row>.bt-model-inline,.bt-bs-row.bt-runmode-drawer-row>.bt-model-inline>.bt-model-trigger{width:100%;max-width:100%;box-sizing:border-box}
+.bt-runmode{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px}
+.bt-runmode-confirm{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-hover)}
+.bt-runmode-head{display:flex;align-items:center;gap:8px;min-width:0}
+.bt-runmode-logo{flex:none;width:22px;height:22px;border-radius:6px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:10px}
+.bt-runmode-heading{display:flex;flex-direction:column;min-width:0;gap:1px}
+.bt-runmode-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-ink)}
+.bt-runmode-target{font-size:12px;line-height:16px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-notes{display:flex;flex-direction:column;gap:4px;margin:0;padding:0 0 0 16px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
+.bt-runmode-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-top:2px}
+.bt-runmode-go{height:28px;min-width:0;padding:0 12px;font-size:12px;font-weight:500}
+.bt-runmode.bt-runmode-drawer{gap:0;padding:0}
+.bt-runmode-drawer>.bt-runmode-confirm{gap:10px;padding:14px 16px 16px;border:0;border-radius:0;background:color-mix(in srgb,var(--bt-hover) 55%,transparent)}
+.bt-runmode-drawer .bt-runmode-head{flex-direction:column;align-items:stretch;gap:5px}
+.bt-runmode-drawer .bt-runmode-logo{width:16px;height:16px;border-radius:4px;font-size:8px}
+.bt-runmode-drawer .bt-runmode-title{line-height:19px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-target{display:flex;align-items:center;gap:6px;font-weight:500;overflow:visible;white-space:normal}
+.bt-runmode-drawer .bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-runmode-drawer .bt-runmode-notes{gap:5px;padding-left:14px;line-height:18px;text-wrap:pretty}
+.bt-runmode-drawer .bt-runmode-notes li::marker{color:var(--bt-ink-3)}
 .bt-runmode-drawer-hint{padding:0 2px}
 .bt-bs-area{flex:none;width:100%;min-width:0;max-width:100%;min-height:112px;height:auto;margin:0;padding:8px 11px;border:.5px solid var(--bt-line-2);background:var(--bt-card);line-height:19px;text-align:left;resize:vertical}
 .bt-bs-area:hover:not(:focus){background:var(--bt-card);border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}

@@ -83,26 +83,14 @@ test('ChatGPT uses only account endpoints, never provider keys or relay credenti
   ])
 })
 
-test('every window reaches the host model providers, and key changes read the team again', async () => {
+test('Bots refresh the DSH catalog without exposing provider management', async () => {
   const { actions, sent, pulls } = bench()
-  await actions.providers()
-  await actions.setProviderKey('deepseek-official', 'sk-test-ok')
-  await actions.setProviderKey('deepseek-official', null)
-  await actions.addProvider({ provider: 'router', key: 'k' })
-  await actions.providerModels({ baseURL: 'https://gateway.example/v1', api: 'openai-completions', key: '' })
-  await actions.testProvider({ provider: 'router', model: 'm1' })
-  await actions.removeProvider('router')
-  assert.deepEqual(sent, [
-    ['providers', undefined],
-    ['provider-key', { provider: 'deepseek-official', value: 'sk-test-ok' }],
-    ['provider-key', { provider: 'deepseek-official', value: null }],
-    ['provider-add', { provider: 'router', key: 'k' }],
-    ['provider-models', { baseURL: 'https://gateway.example/v1', api: 'openai-completions', key: '' }],
-    ['provider-test', { provider: 'router', model: 'm1' }],
-    ['provider-remove', { provider: 'router' }],
-  ])
-  // Reads (the list, model discovery and connection tests) leave the team as it is.
-  assert.equal(pulls(), 4)
+  for (const key of ['providers', 'setProviderKey', 'addProvider', 'providerModels', 'testProvider', 'providerDetail', 'saveProvider', 'removeProvider']) {
+    assert.equal(actions[key], undefined, key)
+  }
+  await actions.refreshModels()
+  assert.deepEqual(sent, [['models', undefined]])
+  assert.equal(pulls(), 1)
 })
 
 test('capability choices send the channel mode and refresh the roster after saving', async () => {

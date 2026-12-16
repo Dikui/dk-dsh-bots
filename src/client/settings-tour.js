@@ -45,8 +45,7 @@ const SECTION_TOURS = {
     { target: 'motion', title: 'Motion', cue: 'Tune interface motion and Bot animation intensity here.' },
   ],
   models: [
-    { target: 'provider-list', title: 'Providers', cue: 'Click a provider to set its API key, endpoint, and models.' },
-    { target: 'provider-add', title: 'Add a provider', cue: 'Click here to add a known provider or a custom OpenAI, Anthropic, or Gemini endpoint.' },
+    { target: 'provider-list', title: 'DSH Models', cue: 'Manage models and API keys in DSH Settings.' },
   ],
   'bot-models': [
     { target: 'bm-list', title: 'Select Bots', cue: 'Check the Bots whose model you want to switch together.' },
@@ -123,8 +122,8 @@ export function stepsForTour(mode, { hasProviders = true } = {}) {
     return [
       { page: 'overview', target: 'search', title: 'Search settings', cue: 'Click here to search any setting, Bot, or model.' },
       hasProviders
-        ? { page: 'models', target: 'provider-list', title: 'Models', cue: 'Click a provider to enter your API key, or click "+ Add a provider".' }
-        : { page: 'bot-models', target: 'bm-bar', title: 'Bot models', cue: 'Select Bots below and pick a model here to switch them together.' },
+        ? { page: 'models', target: 'provider-list', title: 'Models', cue: 'Manage models and API keys in DSH Settings.' }
+        : { page: 'bot-models', target: 'bm-bar', title: 'Batch switch', cue: 'Select Bots below and pick a model here to switch them together.' },
       { page: 'bots', target: 'new-bot', title: 'Team', cue: 'Click "+ New Bot" to add a member, or click any Bot row to edit it.' },
       { page: 'phone', target: 'phone-pair', title: 'Connect', cue: 'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.' },
       { page: 'appearance', target: 'theme-grid', title: 'Appearance', cue: 'Pick a theme, accent color, and layout here. Replay this guide anytime in About DS Bot.' },

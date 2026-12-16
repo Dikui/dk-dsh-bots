@@ -5,11 +5,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
-const repoRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
 async function loadBundle(contents) {
   const { outputFiles } = await build({
-    stdin: { contents, resolveDir: join(repoRoot, 'ds-bot') },
+    stdin: { contents, resolveDir: repoRoot },
     bundle: true,
     format: 'cjs',
     platform: 'browser',
@@ -502,11 +502,22 @@ test('SettingsDialog opens on Overview, lists 10 nav groups, and switches discre
     // The legacy `guide` landing resolves to Overview.
     assert.equal(textOf(findAll(renderPage('guide'), n => n.type === 'h2')[0]), 'Overview')
 
-    // Models lists its scroll-spy anchors in order providers → local agents → Bot models → DeepSeek services,
+    // Models lists the DSH catalog, local agents, batch switch and DeepSeek services,
     // rendering all parts inside the shared scrolling page with clean separators and zero duplicate headings.
     const models = renderPage('models')
+    const catalog = renderPage('models', 'add', {
+      actions: { ...actions, providers: undefined },
+      roster: { ...baseRoster, models: [
+        { ref: 'native/chat', name: 'Native Chat', provider: 'native' },
+        { ref: 'local-codex-cli/default', name: 'CLI default', provider: 'local-codex-cli' },
+      ] },
+    })
+    const [section] = findAll(catalog, n => n.props?.['data-tour'] === 'provider-list')
+    assert.match(textOf(section), /Native Chat/)
+    assert.doesNotMatch(textOf(section), /CLI default|Add a provider/)
+    assert.equal(findAll(section, n => n.type === 'input').length, 0)
     const anchorsOf = tree => findAll(tree, n => n.type === 'nav' && n.props?.className === 'bt-settings-anchors')[0]
-    assert.deepEqual(findAll(anchorsOf(models), n => n.type === 'button').map(textOf), ['Providers', 'Local agents', 'Bot models', 'DeepSeek services'])
+    assert.deepEqual(findAll(anchorsOf(models), n => n.type === 'button').map(textOf), ['DSH Models', 'Local agents', 'Batch switch', 'DeepSeek services'])
     assert.deepEqual(findAll(models, n => n.props?.className === 'bt-set-part').map(n => n.props['data-part']), ['models', 'local-agents', 'bot-models', 'deepseek-services'])
     // Keyboard navigation on the anchor bar jumps smoothly between parts.
     opened.length = 0
@@ -516,9 +527,9 @@ test('SettingsDialog opens on Overview, lists 10 nav groups, and switches discre
     assert.deepEqual(opened.at(-1), ['deepseek-services', null])
 
     const routes = [
-      ['models', 'Models', 'Providers'],
+      ['models', 'Models', 'DSH Models'],
       ['local-agents', 'Models', 'Local agents'],
-      ['bot-models', 'Models', 'Bot models'],
+      ['bot-models', 'Models', 'Batch switch'],
       ['deepseek-services', 'Models', 'DeepSeek services'],
       ['bots', 'Team', 'Bots'],
       ['groups', 'Team', 'Group chats'],
@@ -700,17 +711,15 @@ test('Settings search opens as a palette from the rail or ⌘K, finds settings, 
     assert.ok(searchInput())
     assert.ok(hits().length > 0, 'empty query should show quick-jump pages and Bots')
 
-    // Title/group matches rank ahead of keyword-only hits ("model" ranks Default model / Bot models ahead of Providers / keywords).
+    // DSH Models is now a title match; batch switching is also found by keyword.
     type('model')
     const modelTitles = hits().map(h => textOf(findAll(h, n => n.props?.className === 'bt-set-search-title')[0]))
-    assert.ok(modelTitles.indexOf('Default model') >= 0 && modelTitles.indexOf('Bot models') >= 0 && modelTitles.indexOf('Providers') >= 0)
-    assert.ok(modelTitles.indexOf('Default model') < modelTitles.indexOf('Providers'), 'title match must outrank group/keyword hit')
-    assert.ok(modelTitles.indexOf('Bot models') < modelTitles.indexOf('Providers'), 'title match must outrank group/keyword hit')
+    assert.ok(modelTitles.indexOf('Default model') >= 0 && modelTitles.indexOf('Batch switch') >= 0 && modelTitles.indexOf('DSH Models') >= 0)
 
     // Searching "模型" surfaces Default model / Providers / Bot models without irrelevant General ahead of them.
     type('模型')
     const zhModelTitles = hits().map(h => textOf(findAll(h, n => n.props?.className === 'bt-set-search-title')[0]))
-    assert.ok(zhModelTitles.includes('Default model') && zhModelTitles.includes('Providers') && zhModelTitles.includes('Bot models'))
+    assert.ok(zhModelTitles.includes('Default model') && zhModelTitles.includes('DSH Models') && zhModelTitles.includes('Batch switch'))
     assert.equal(zhModelTitles.includes('General'), false)
 
     // Chinese keywords reach IM.
@@ -899,7 +908,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.equal(mobilePos.bottom, 12, 'mobile target near top docks card at bottom')
 
     // Every data-tour target referenced by settings-tour.js exists in client source.
-    const clientDir = join(repoRoot, 'ds-bot/src/client')
+    const clientDir = join(repoRoot, 'src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
     const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'deepseek-services', 'bots', 'groups', 'schedules', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
     for (const mode of modes) {
@@ -1358,7 +1367,7 @@ test('BrowserPage collapses Allow an action form behind Allow action toggle and 
   })
 })
 
-test('Overview fixes a missing API key in place, marks the Bots it stops, and sums the last 7 days', async () => {
+test('Overview directs missing keys to DSH, marks the Bots it stops, and sums the last 7 days', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -1409,12 +1418,9 @@ test('Overview fixes a missing API key in place, marks the Bots it stops, and su
     assert.equal(alerts.length, 1, 'only the provider a Bot uses and lacks a key asks for one')
     assert.match(textOf(alerts[0]), /Anthropic needs an API key/)
     assert.match(textOf(alerts[0]), /Used by Writer/)
-    const field = findAll(alerts[0], n => n.type === 'input' && n.props?.className === 'bt-secret-input')[0]
-    field.props.onChange({ target: { value: 'sk-test' } })
-    tree = draw()
-    const save = findAll(findAll(tree, n => n.props?.className === 'bt-ov-alert')[0], n => n.type === 'button' && textOf(n) === 'Save')[0]
-    save.props.onClick()
-    assert.deepEqual(keys, [['anthropic', 'sk-test']])
+    assert.equal(findAll(alerts[0], n => n.type === 'input').length, 0)
+    assert.ok(findAll(alerts[0], n => n.type === 'button' && textOf(n) === 'Open').length)
+    assert.deepEqual(keys, [])
 
     // The Bot on the keyless model wears a warning dot; the other does not.
     const faces = findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-ov-bot')
@@ -1482,9 +1488,9 @@ test('Overview lists a Bot the model stopped once, and the Bots list shows engin
       schedules: () => Promise.resolve({ available: true, tasks: [] }),
     }
     const draw = (page, extra = actions) => harness.render(harness.React.createElement(SettingsDialog, { page, id: null, roster, actions: extra, useUpdate: sel => sel({}) }))
-    // Before the providers answer, keyless Writer waits for its key row instead of showing a failure.
+    // The roster provides key warnings immediately, before any other requests finish.
     const first = findAll(draw('overview'), n => n.props?.className === 'bt-ov-alert')
-    assert.deepEqual(first.map(alert => textOf(findAll(alert, n => n.props?.className === 'bt-ov-alert-title')[0])), ['Coder'])
+    assert.deepEqual(first.map(alert => textOf(findAll(alert, n => n.props?.className === 'bt-ov-alert-title')[0])), ['Anthropic needs an API key', 'Coder'])
     await new Promise(resolve => setTimeout(resolve, 0))
     draw('overview')
     await new Promise(resolve => setTimeout(resolve, 0))
@@ -1539,7 +1545,7 @@ test('Overview lists a Bot the model stopped once, and the Bots list shows engin
     assert.equal(findAll(chief, n => n.props?.className === 'bt-agent-badge').length, 0)
     assert.deepEqual(tagsOf(chief), ['Main Bot'])
     assert.deepEqual(tagsOf(rowOf('Writer')), ['Needs fix'])
-    const stylesSrc = readFileSync(join(repoRoot, 'ds-bot/src/client/styles.js'), 'utf8')
+    const stylesSrc = readFileSync(join(repoRoot, 'src/client/styles.js'), 'utf8')
     assert.ok(!/^[.]bt-set-model[{]/m.test(stylesSrc), 'General page model rows share .bt-set-model and must not get the Bots-list width cap')
     assert.ok(stylesSrc.includes('.bt-set-bot .bt-tag{flex:0 1 auto;min-width:0}'), 'Bots-list tags shrink in narrow rows')
     harness.unmount()
@@ -1750,7 +1756,7 @@ test('searchHits indexes Engine settings subpages when DSH plugins/models sectio
   const subAgentHits = searchHits('subagents', { roster, extra, dsh: dshAgent })
   assert.ok(subAgentHits.some(h => h.page === 'plugins' && h.target === 'dsh:subagent'), 'Subagents indexed in Classic Agent mode search')
 
-  // DS Bot edits model providers itself; a search for the old DSH page lands on Providers.
+  // The old provider keywords still lead to the DSH catalog.
   const advModelsHits = searchHits('advanced settings', { roster, extra, dsh: dshAgent })
   assert.equal(advModelsHits.some(h => h.target === 'advanced'), false)
   assert.ok(advModelsHits.some(h => h.page === 'models' && h.id === 'models'), 'Providers found by the old page name')

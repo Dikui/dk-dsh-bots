@@ -592,8 +592,10 @@ export function install(rt, {
 
   let registration
   let registeredRoutes = new Set()
-  // Never advertise local profiles or credentials in the native model picker.
-  const llm = () => rt.botModelServices?.llm
+  // The Bot model service composes its list: DSH's own registry plus this Bot-private
+  // Local Agents registry. Registering here adds a CLI route to Bots only, so DSH's own
+  // model list (and DSH's default model) never offers it.
+  const llm = () => rt.botModelServices?.cliLlm ?? rt.botModelServices?.llm
   const supported = () => typeof llm()?.registerAdapter === 'function'
   const usedRefs = () => [...new Set(Object.values(state.bots ?? {}).flatMap(bot => [bot.model, bot.appliedModel]).filter(Boolean))]
   // A route a Bot runs on stays registered when its CLI goes away: the turn then fails

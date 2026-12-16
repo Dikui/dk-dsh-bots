@@ -138,10 +138,6 @@ function start(team, { home: existingHome, keepHome = false, inflight, models = 
   rt = createRuntime(ctx, { home }, undefined, schedules === undefined ? undefined : privateSchedule(ctx))
   const scope = rt.botModelServices
   Object.assign(scope.llm, ctx.llm, { resolveCallConfig: async route => route })
-  if (keys !== undefined) {
-    Object.assign(scope.credentials, services.credentials)
-    Object.assign(scope.settings, services.settings)
-  }
   const emit = ctx.emit
   ctx.emit = (event, ...args) => {
     if (!scope.listeners.has(event)) return emit(event, ...args)
@@ -1555,7 +1551,7 @@ const failed = (code, extra = {}) => ({ kind: 'error', error: { code, message: `
 const botIn = async (call, id) => (await call('state', {})).value.bots.find(bot => bot.id === id)
 
 test('a model whose provider has no key is never given to a new Bot', async (t) => {
-  const { call, stop, sent } = start(undefined, { models: ['deepseek-v4-flash'], keys: [] })
+  const { call, stop, sent, ctx } = start(undefined, { models: ['deepseek-v4-flash'], keys: [] })
   t.after(stop)
   const team = (await call('state', {})).value
   assert.equal(team.models[0].needsKey, true)
@@ -1571,7 +1567,8 @@ test('a model whose provider has no key is never given to a new Bot', async (t) 
   assert.deepEqual(sent.map(entry => entry.sessionId), [team.mainBotId])
   assert.equal((await botIn(call, writer.id)).waiting, true)
 
-  assert.equal((await call('provider-key', { provider: 'deepseek', value: 'sk-test-ok' })).ok, true)
+  assert.equal((await call('provider-key', { provider: 'deepseek', value: 'sk-test-ok' })).ok, false)
+  await ctx.get('credentials').set('DEEPSEEK_API_KEY', 'sk-test-ok')
   assert.equal((await call('state', {})).value.defaultModel, 'deepseek/deepseek-v4-flash')
   assert.equal((await call('create-bot', { name: 'Critic' })).value.model, 'deepseek/deepseek-v4-flash')
 })
@@ -1588,7 +1585,7 @@ test('a message the user writes before the first Main Bot has a model is answere
   assert.equal(main.blocked.code, 'MISSING_CREDENTIAL')
 
   // The key lifts the block; the greeting still waits for a model.
-  await call('provider-key', { provider: 'deepseek', value: 'sk-test-ok' })
+  await ctx.get('credentials').set('DEEPSEEK_API_KEY', 'sk-test-ok')
   await settle()
   main = await botIn(call, chief)
   assert.equal(main.blocked, undefined)
@@ -1644,7 +1641,7 @@ test('a greeting that fails on a key is held again and goes out once the key is 
   assert.equal(sent.length, 1)
   assert.equal((await botIn(call, chief)).waiting, true)
 
-  await call('provider-key', { provider: 'deepseek', value: 'sk-test-ok' })
+  await ctx.get('credentials').set('DEEPSEEK_API_KEY', 'sk-test-ok')
   await until(() => sent.length === 2)
   assert.equal(sent[1].message.source.role, 'kickoff')
   assert.equal(sent[1].message.content[0].text, sent[0].message.content[0].text)
@@ -1678,7 +1675,7 @@ test('a Bot is blocked by the facts of a failure only the user can fix, until it
   ctx.emit('llm/adapters-updated')
   await settle()
   assert.equal((await botIn(call, chief)).blocked.code, 'AUTH')
-  await rt.botModelServices.credentials.set('DEEPSEEK_API_KEY', 'sk-test-ok')
+  await ctx.get('credentials').set('DEEPSEEK_API_KEY', 'sk-test-ok')
   await settle()
   assert.equal((await botIn(call, chief)).blocked, undefined)
 
@@ -1780,7 +1777,7 @@ test('a held greeting goes out again only on a change that can fix its block: ne
   assert.equal(main.waiting, true)
   assert.equal(sent.length, 2)
 
-  await call('provider-key', { provider: 'deepseek', value: 'sk-test-ok' })
+  await ctx.get('credentials').set('DEEPSEEK_API_KEY', 'sk-test-ok')
   await until(() => sent.length === 3)
   assert.equal(sent[2].message.source.role, 'kickoff')
   assert.equal((await botIn(call, chief)).blocked, undefined)
@@ -1798,7 +1795,7 @@ test('the first Main Bot keeps its greeting when the user writes while a key blo
   await settle()
   assert.equal((await botIn(call, chief)).waiting, true)
 
-  await call('provider-key', { provider: 'deepseek', value: 'sk-test-ok' })
+  await ctx.get('credentials').set('DEEPSEEK_API_KEY', 'sk-test-ok')
   await until(() => sent.length === 2)
   assert.equal(sent[1].message.source.role, 'kickoff')
   assert.match(sent[1].message.content[0].text, /^\[Bot team setup\]\nYou were just set up as the user's Main Bot\. The user wrote to you before your model could answer; their message above has no answer yet\./)

@@ -51,8 +51,7 @@ import {
   PhonePage,
   PluginsPage,
   PrivacyPage,
-  ProviderPage,
-  ProvidersPage,
+  DshModelsPage,
   SchedulesPage,
   SecretsPage,
   SettingsPalette,
@@ -75,7 +74,7 @@ const NAV_GROUPS = [
     id: 'models',
     label: 'Models',
     icon: 'models',
-    pages: [['models', 'Providers'], ['local-agents', 'Local agents'], ['bot-models', 'Bot models'], ['deepseek-services', 'DeepSeek services']],
+    pages: [['models', 'DSH Models'], ['local-agents', 'Local agents'], ['bot-models', 'Batch switch'], ['deepseek-services', 'DeepSeek services']],
     section: 'main',
   },
   {
@@ -567,14 +566,14 @@ const OWN_HEAD_PARTS = new Set(['groups', 'schedules', 'capabilities', 'feedback
 export function SettingsDialog({ page, id, roster, actions: hostActions, useUpdate, leaving = false, dsh }) {
   // Warm host and client local-agent quota caches as soon as Settings opens so Models →
   // Local agents and Usage show readings with zero wait. The proxy below passes
-  // `providers` through unchanged, so the host's own reference keys the effect.
+  // `refreshModels` through unchanged, so the host's own reference keys the effect.
   useEffect(() => {
     if (leaving) {
       closeActiveQuotaPopover()
       return
     }
-    if (hostActions.providers !== undefined) warmClientQuotas()
-  }, [leaving, hostActions.providers])
+    if (hostActions.refreshModels !== undefined) warmClientQuotas()
+  }, [leaving, hostActions.refreshModels])
   const [error, setError] = useState('')
   const [palette, setPalette] = useState(false)
   const [paletteFailures, setPaletteFailures] = useState(0)
@@ -685,7 +684,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
     .then(() => { setError(''); return true })
     .catch(failure => { setError(failure?.message ?? String(failure)); return false })
 
-  const hasProviders = actions.providers !== undefined
   const hasServices = actions.deepseekServices !== undefined
   const hasSurface = typeof actions.setSurface === 'function'
   const hasAccount = hasSection(dsh, 'account')
@@ -694,15 +692,14 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   const hasWebSearch = hasSection(dsh, 'web-search')
   const hasEngineDiagnostics = hasSection(dsh, 'engine-diagnostics')
   const ownWindow = dsh?.ownWindow ?? (dsh === undefined)
-  const pageAvailable = key => (key !== 'models' || actions.providers !== undefined)
-    && (key !== 'deepseek-services' || actions.deepseekServices !== undefined)
+  const pageAvailable = key => (key !== 'deepseek-services' || actions.deepseekServices !== undefined)
     && (key !== 'account' || hasAnyAccount)
     && (key !== 'web-search' || hasWebSearch)
     && (key !== 'shortcuts' || ownWindow)
   const groups = useMemo(() => NAV_GROUPS.map(group => ({
     ...group,
     pages: group.pages.filter(([key]) => pageAvailable(key)),
-  })).filter(group => group.pages.length > 0), [hasProviders, hasServices, hasAnyAccount, hasWebSearch, ownWindow])
+  })).filter(group => group.pages.length > 0), [hasServices, hasAnyAccount, hasWebSearch, ownWindow])
 
   const extra = dshPages(dsh)
   const [rawSectionId, rawSubTarget] = typeof id === 'string' && (page === 'dsh' || page === 'plugins') ? id.split(':', 2) : [id, undefined]
@@ -725,14 +722,12 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
       ? 'web-search'
       : (legacyEnginePlugins || legacyDiag)
         ? 'plugins'
-        : (GROUP_ALIASES[page] ?? (page === 'models' && !hasProviders ? 'bot-models' : page))
+        : GROUP_ALIASES[page] ?? page
   const [sectionId, subTarget] = legacyEnginePlugins || (resolvedPage === 'plugins' && rawSectionId === 'dsh' && !legacyDiag)
     ? ['plugins', rawSubTarget]
     : [rawSectionId, rawSubTarget]
   // A DSH page is `dsh` with its section id; one no longer registered falls back to Overview.
   const section = resolvedPage === 'dsh' ? extra.find(row => row.id === sectionId) : undefined
-  // One model provider's page, or the page that adds one, one level into Models.
-  const providerRoute = resolvedPage === 'models' && hasProviders && typeof id === 'string' && (id === 'add' || id === 'custom' || /^(?:provider|new):./.test(id)) ? id : null
   // DSH's Plugins page (engine bundles, custom profile plugins, experimental toggles), one level into Plugins.
   const enginePlugins = (legacyEnginePlugins || (resolvedPage === 'plugins' && rawSectionId === 'dsh' && !legacyDiag)) && hasSection(dsh, 'plugins')
   const validPage = groups.some(group => group.pages.some(([key]) => key === resolvedPage))
@@ -743,11 +738,11 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   const room = shown === 'groups' && id ? roster.roomsById[id] : undefined
   const activeGroup = section ? null : groups.find(group => group.pages.some(([key]) => key === shown)) ?? groups[0]
   const usageFocus = shown === 'usage' && id ? id : null
-  const depth = bot || creatingBot || room || enginePlugins || providerRoute ? 1 : 0
+  const depth = bot || creatingBot || room || enginePlugins ? 1 : 0
   const atHome = shown === 'overview'
   const label = section ? section.label : creatingBot ? t('New Bot') : enginePlugins ? t('Engine plugins') : atHome && narrowNav ? t('Settings') : t(activeGroup.label)
   // Phone width: the rail hides and Overview lists the pages, so each page leads back there.
-  const back = bot || creatingBot ? t('Back to Bots') : room ? t('Back to group chats') : usageFocus ? t('All usage') : providerRoute ? t('Back to models') : enginePlugins ? t('Back to Plugins') : narrowNav && !atHome ? t('Settings') : null
+  const back = bot || creatingBot ? t('Back to Bots') : room ? t('Back to group chats') : usageFocus ? t('All usage') : enginePlugins ? t('Back to Plugins') : narrowNav && !atHome ? t('Settings') : null
   const goBack = () => actions.openSettings(depth > 0 || usageFocus ? shown : 'overview')
   const navKey = section ? `dsh:${section.id}` : activeGroup.id
   const lookPrefs = roster?.prefs?.appearance
@@ -758,7 +753,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   }, [navKey])
 
   const usableModels = (roster.models ?? []).filter(entry => entry.needsKey !== true && !isLocalRoute(entry.ref))
-  const needsModel = hasProviders && usableModels.length === 0
+  const needsModel = usableModels.length === 0 && roster.bots.some(bot => !isLocalRoute(bot.model ?? bot.appliedModel))
   const keyMissing = (roster.models ?? []).some(entry => entry.needsKey === true && (roster.bots ?? []).some(one => (one.model ?? one.appliedModel) === entry.ref))
   const phoneConnected = Boolean(roster.phone?.on && roster.phone?.status === 'online' && (roster.phone?.phones ?? []).some(entry => entry.connected))
 
@@ -795,7 +790,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
   // its own entrance and its data across its own levels, so they share one page.
   const pageKey = parts
     ? `group:${activeGroup.id}`
-    : `${shown}:${bot?.id ?? (creatingBot ? 'new' : null) ?? room?.id ?? section?.id ?? providerRoute ?? (enginePlugins ? 'dsh' : shown === 'schedules' ? (id ?? '') : '')}`
+    : `${shown}:${bot?.id ?? (creatingBot ? 'new' : null) ?? room?.id ?? section?.id ?? (enginePlugins ? 'dsh' : shown === 'schedules' ? (id ?? '') : '')}`
   // The part an anchor scrolled to itself; the route it sets preserves any saved part request.
   const anchored = useRef(null)
   // A request a part opened with (a search's model preset, a new-task link, a Bot filter) stays
@@ -1103,11 +1098,11 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
     switch (key) {
       case 'general': return h(GeneralPage, { roster, actions, run, dsh, openAdvanced: advancedToken })
       case 'shortcuts': return h(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? 'bot', Section: SetSection, Row: SetRow })
-      case 'models': return h(ProvidersPage, { actions, roster, Section: SetSection })
+      case 'models': return h(DshModelsPage, { actions, roster })
       case 'local-agents': return h(LocalAgentsPage, { run, Section: SetSection, Row: SetRow, readOnly: Boolean(roster?.readOnly) })
       // A preset opens the page afresh each time search offers it.
       case 'bot-models': return h(BotModelsPage, { key: request('bot-models')?.key ?? 'bot-models', roster, actions, run, Section: SetSection, preset: request('bot-models')?.id ?? null })
-      // It reads the DeepSeek key once; a key saved under Providers changes the catalog's key.
+      // It reads the DeepSeek key once; a key saved in DSH changes the catalog's key.
       case 'deepseek-services': return h(DeepSeekServicesPage, {
         key: roster.modelsKey ?? '', actions, run, Section: SetSection, Row: SetRow, Switch, Segmented, readOnly: Boolean(roster?.readOnly),
         onOpenWebSearch: hasWebSearch
@@ -1182,7 +1177,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
       errorLine,
       h(PageBoundary, null,
         atHome ? h(OverviewPage, {
-          roster, actions, run, icons: PAGE_ICONS, hasProviders, needsModel, homeGroups,
+          roster, actions, run, icons: PAGE_ICONS, needsModel, homeGroups,
           homeStatus: key => groupStatus(key),
           onHomeOpen: item => (item.page === 'dsh' ? goUser('dsh', item.id) : goUser(item.page)),
           onNavigate: goUser,
@@ -1211,10 +1206,9 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
         enginePlugins ? h('div', { className: 'bt-dsh-section' }, dsh.renderSlot('settings.section', { close, subTarget, jump }, { only: 'plugins' })) : null,
         section ? h('div', { className: 'bt-dsh-section' }, dsh.renderSlot('settings.section', { close, subTarget, openModels: () => actions.openSettings('models') }, { only: section.id })) : null,
         creatingBot ? h('div', { className: 'bt-settings-form' }, h(CreateBot, { roster, actions, inline: true, onBack: () => actions.openSettings('bots'), onCreated: created => actions.openSettings('bots', created.id) })) : null,
-        providerRoute ? h(ProviderPage, { key: providerRoute, route: providerRoute, actions, roster }) : null,
         bot ? h('div', { className: 'bt-settings-form' }, h(BotSettingsForm, { key: bot.id, bot, roster, actions, run })) : null,
         room ? h('div', { className: 'bt-settings-form' }, h(GroupSettingsForm, { key: room.id, room, roster, actions, run })) : null,
-        !parts && !atHome && !bot && !creatingBot && !room && !enginePlugins && !providerRoute && !section && !['account', 'general', 'appearance', 'plugins', 'usage'].includes(shown) ? partPage(shown) : null))
+        !parts && !atHome && !bot && !creatingBot && !room && !enginePlugins && !section && !['account', 'general', 'appearance', 'plugins', 'usage'].includes(shown) ? partPage(shown) : null))
   }
 
   return h(Dialog, {
@@ -1248,7 +1242,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
       h('div', { className: 'bt-settings-main' },
         h('div', { className: 'bt-settings-head', 'data-parts': domainPages ? '' : undefined },
           back ? h('button', { type: 'button', className: 'bt-icon-btn', 'aria-label': back, title: back, onClick: goBack }, h(ChevronLeftIcon)) : null,
-          h('h2', { key: bot?.id ?? (creatingBot ? 'new' : null) ?? room?.id ?? section?.id ?? providerRoute ?? (enginePlugins ? 'dsh' : activeGroup.id) }, bot?.name ?? room?.name ?? label),
+          h('h2', { key: bot?.id ?? (creatingBot ? 'new' : null) ?? room?.id ?? section?.id ?? (enginePlugins ? 'dsh' : activeGroup.id) }, bot?.name ?? room?.name ?? label),
           h('div', { className: 'bt-settings-head-end' },
             dsh?.renderSlot ? h('div', { className: 'bt-settings-actions' }, dsh.renderSlot('settings.action', {})) : null,
             showSectionGuide ? h('button', {
@@ -1299,7 +1293,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, useUpda
         tour,
         currentPage: activePart ?? shown,
         dialogRef,
-        hasProviders,
         onNavigate: navigateForTour,
         onDismiss: dismissTour,
       }))

@@ -62,7 +62,7 @@ const servicePrefs = rt => ({ ...defaultServices(), ...normalizeServices(rt.stat
 
 export function install(rt) {
   const { ctx } = rt
-  const credentials = () => ctx.get?.('credentials')
+  const credentials = () => rt.botModelServices?.credentials ?? ctx.get?.('credentials')
   const isRef = value => /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
 
   // The official DeepSeek route may point somewhere else — a gateway the user gave a
@@ -74,8 +74,8 @@ export function install(rt) {
   const BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
   function keyRoute() {
     let ref = DEFAULT_REF
-    // The private pi-ai catalog owns DEEPSEEK_API_KEY as `deepseek`, not
-    // `deepseek-official`. Its configured gateway key must never reach OCR/TTS.
+    // Never resolve the host's model key for standalone paid services.
+    if (rt.botModelServices?.native) return { ref: DEFAULT_REF }
     const entry = ctx.llm?.listConfigurableProviders?.().find(candidate => candidate.provider === (rt.botModelServices ? 'deepseek' : PROVIDER))
     if (entry === undefined) {
       const rawEnvURL = ctx.get?.('launchEnvironment')?.get?.(BASE_URL_ENV)?.value

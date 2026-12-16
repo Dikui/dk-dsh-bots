@@ -1,11 +1,10 @@
-// Local agent discovery, CLI logos, CLI pickers and the engine-switch confirmation shared
+// Local agent discovery, CLI logos and the CLI part of the unified model picker shared
 // by Create Bot, Bot details and Bot settings.
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
 import { agentAvatar, isLocalRoute, routeOf } from './agent-routes.js'
-import { call } from './api.js'
 import { runModeNotes } from './bot-draft.js'
+import { call } from './api.js'
 import { CheckIcon } from './icons.js'
-import { Segmented } from './motion.js'
 import { t } from './i18n.js'
 
 const MenuCaret = () => h('svg', { className: 'bt-model-caret', width: 12, height: 12, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true }, h('path', { d: 'M5.5 8l4.5 4.5L14.5 8' }))
@@ -129,8 +128,9 @@ export function localAgentModelsFor(rosterModels, agent) {
 }
 
 // Keeps the Bot's current local CLI visible while the async local-agents scan is still in flight,
-// and appends any already-registered CLI routes present in roster.models.
-export function mergeLocalAgents(agents, rosterModels, currentEngine) {
+// and appends any already-registered CLI routes present in roster.models: the Bot's own
+// route comes from its model, so a CLI that is no longer installed still has a row.
+export function mergeLocalAgents(agents, rosterModels) {
   const seen = new Set()
   const out = []
   for (const agent of agents ?? []) {
@@ -143,9 +143,6 @@ export function mergeLocalAgents(agents, rosterModels, currentEngine) {
     const route = routeOf(model?.ref)
     if (!isLocalRoute(model?.ref) || seen.has(route) || fallbackRoutes.has(route)) continue
     fallbackRoutes.set(route, { route, name: model.providerName ?? route, signedIn: null })
-  }
-  if (currentEngine && isLocalRoute(currentEngine) && !seen.has(currentEngine) && !fallbackRoutes.has(currentEngine)) {
-    fallbackRoutes.set(currentEngine, { route: currentEngine, name: currentEngine, signedIn: null })
   }
   for (const entry of fallbackRoutes.values()) out.push(entry)
   return out
@@ -194,15 +191,15 @@ function CliGroupSignIn({ command }) {
 }
 
 // Expandable CLI groups inside the unified ModelMenu's Local agents tab.
-export function LocalAgentMenuList({ agents, known, scanning, refresh, rosterModels, current, currentEngine, query = '', opening = 0, readingRoute = '', onExpand, onPick, actions, onClose }) {
+export function LocalAgentMenuList({ agents, known, scanning, refresh, rosterModels, current, query = '', opening = 0, readingRoute = '', onExpand, onPick, actions }) {
   const [state, setState] = useState({ opening, manual: NO_MANUAL })
   const expandedRef = useRef('')
-  const merged = mergeLocalAgents(agents, rosterModels, currentEngine)
+  const merged = mergeLocalAgents(agents, rosterModels)
   const trimmed = typeof query === 'string' ? query.trim() : ''
   const filtering = trimmed.length > 0
   const groups = merged.length > 0 ? filterLocalAgents(merged, rosterModels, trimmed) : []
   const manual = state.opening === opening ? state.manual : NO_MANUAL
-  const autoExpandedRoute = !filtering && !currentEngine && groups.length === 1 && manual[groups[0].agent.route] === undefined
+  const autoExpandedRoute = !filtering && groups.length === 1 && manual[groups[0].agent.route] === undefined
     ? groups[0].agent.route
     : undefined
   useEffect(() => {
@@ -212,19 +209,16 @@ export function LocalAgentMenuList({ agents, known, scanning, refresh, rosterMod
     expandedRef.current = key
     onExpand?.(autoExpandedRoute)
   }, [opening, autoExpandedRoute])
-  if (!known && merged.length === 0) {
-    return h('div', { className: 'bt-model-none', role: 'status' }, t('Looking for agent CLIs…'))
-  }
+  // Nothing to list here: the picker shows what both sources have, so this part stays empty.
+  if (!known && merged.length === 0) return null
   if (merged.length === 0) {
     return h('div', { className: 'bt-cli-none bt-cli-none-menu' },
       h('div', { className: 'bt-empty' }, scanning ? t('Looking for agent CLIs…') : t('No agent CLIs found')),
       h('div', { className: 'bt-cli-none-actions' },
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: scanning, onClick: refresh }, t('Refresh')),
-        actions?.openSettings ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => { onClose?.(); actions.openSettings('local-agents') } }, t('Local agents')) : null))
+        actions?.openSettings ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.openSettings('local-agents') }, t('Local agents')) : null))
   }
-  if (groups.length === 0) {
-    return h('div', { className: 'bt-model-none', role: 'status' }, t('No matching local agents.'))
-  }
+  if (groups.length === 0) return null
   const toggle = (route, open) => {
     const next = !open
     setState(previous => ({
@@ -236,7 +230,6 @@ export function LocalAgentMenuList({ agents, known, scanning, refresh, rosterMod
   const openOf = (route) => {
     if (filtering) return true
     if (manual[route] !== undefined) return manual[route]
-    if (currentEngine) return route === currentEngine
     return groups.length === 1
   }
   return groups.map(({ agent, models }) => {
@@ -272,10 +265,6 @@ export function LocalAgentMenuList({ agents, known, scanning, refresh, rosterMod
         readingRoute === agent.route ? h('div', { className: 'bt-model-none bt-cli-reading', role: 'status' }, t('Reading models…')) : null) : null)
   })
 }
-
-export const RunModeSwitch = ({ mode, setMode }) => h(Segmented, { label: t('Engine'), value: mode },
-  h('button', { type: 'button', 'aria-pressed': mode === 'model', onClick: () => setMode('model') }, t('Built-in engine')),
-  h('button', { type: 'button', 'aria-pressed': mode === 'local', onClick: () => setMode('local') }, t('Local agent')))
 
 export const ReadingModels = () => h('span', { className: 'bt-loading' },
   h('i', { className: 'bt-loading-spin', 'aria-hidden': true }), t('Reading models…'))
@@ -318,37 +307,6 @@ export function EngineSwitchConfirm({ bot, roster, target, agent, busy = false, 
 }
 
 export const AGENT_CARDS_CSS = `
-.bt-cli-list{display:flex;flex-direction:column;gap:8px}
-.bt-cli{display:flex;align-items:center;gap:4px;padding:5px 6px 5px 8px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);transition:background-color .12s ease,box-shadow .12s ease}
-.bt-cli:hover{background:var(--bt-hover)}
-.bt-cli[data-selected]{box-shadow:inset 0 0 0 1.5px var(--bt-accent)}
-.bt-cli-pick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:42px;padding:2px 4px;border:0;border-radius:8px;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}
-.bt-cli-pick:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
-.bt-cli-logo{flex:none;width:28px;height:28px;border-radius:8px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover}
-.bt-cli-mono{display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;font-weight:600}
-.bt-cli-copy{display:flex;flex:1;flex-direction:column;min-width:0}
-.bt-cli-name{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-cli-meta{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
-.bt-cli-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3)}
-.bt-cli-meta[data-state=true] .bt-cli-dot{background:var(--bt-green)}
-.bt-cli-check{flex:none;display:inline-flex;width:16px;height:16px;color:var(--bt-accent)}
-.bt-cli-login{flex:none;margin-right:2px}
-.bt-cli-none{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 12px;border:1px dashed var(--bt-line-2);border-radius:12px;background:var(--bt-card)}
-.bt-cli-none-menu{padding:14px 10px;border:0;background:transparent}
-.bt-cli-none .bt-empty{padding:0}
-.bt-cli-none-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
-.bt-field-label .bt-loading{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-weight:400;color:var(--bt-ink-3)}
-.bt-loading-spin{flex:none;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--bt-line-2);border-top-color:var(--bt-ink-3);animation:bt-model-spin .7s linear infinite}
-.bt-cli-group-row{display:flex;align-items:center;gap:4px;min-width:0}
-.bt-cli-group-toggle,.bt-cli-group-head{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
-.bt-cli-menu-logo{flex:none;width:16px;height:16px;border-radius:4px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:8px}
-.bt-cli-menu-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3);margin-right:2px}
-.bt-cli-menu-dot[data-state=true]{background:var(--bt-green)}
-.bt-cli-menu-dot[data-state=false]{background:var(--bt-warn)}
-.bt-cli-menu-login{flex:none;min-height:22px;padding:0 6px}
-.bt-cli-group-row>.bt-cli-menu-login{width:auto}
-.bt-menu button.bt-cli-model-item{padding-left:28px}
-.bt-cli-reading{padding:4px 8px 6px 28px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 .bt-runmode{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px}
 .bt-runmode-confirm{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-hover)}
 .bt-runmode-head{display:flex;align-items:center;gap:8px;min-width:0}
@@ -368,5 +326,36 @@ export const AGENT_CARDS_CSS = `
 .bt-runmode-drawer .bt-runmode-target-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-runmode-drawer .bt-runmode-notes{gap:5px;padding-left:14px;line-height:18px;text-wrap:pretty}
 .bt-runmode-drawer .bt-runmode-notes li::marker{color:var(--bt-ink-3)}
+.bt-cli-list{display:flex;flex-direction:column;gap:8px}
+.bt-cli{display:flex;align-items:center;gap:4px;padding:5px 6px 5px 8px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);transition:background-color .12s ease,box-shadow .12s ease}
+.bt-cli:hover{background:var(--bt-hover)}
+.bt-cli[data-selected]{box-shadow:inset 0 0 0 1.5px var(--bt-accent)}
+.bt-cli-pick{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:42px;padding:2px 4px;border:0;border-radius:8px;background:none;color:var(--bt-ink);font:inherit;text-align:left;cursor:pointer}
+.bt-cli-pick:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
+.bt-cli-logo{flex:none;width:28px;height:28px;border-radius:8px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover}
+.bt-cli-mono{display:inline-flex;align-items:center;justify-content:center;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11px;font-weight:600}
+.bt-cli-copy{display:flex;flex:1;flex-direction:column;min-width:0}
+.bt-cli-name{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-cli-meta{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:16px;color:var(--bt-ink-2)}
+.bt-cli-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3)}
+.bt-cli-meta[data-state=true] .bt-cli-dot{background:var(--bt-green)}
+.bt-cli-check{flex:none;display:inline-flex;width:16px;height:16px;color:var(--bt-accent)}
+.bt-cli-login{flex:none;margin-right:2px}
+.bt-cli-none{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 12px;border:1px dashed var(--bt-line-2);border-radius:12px;background:var(--bt-card)}
+.bt-cli-none-menu{padding:10px 8px;border:0;background:transparent}
+.bt-cli-none .bt-empty{padding:0}
+.bt-cli-none-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.bt-field-label .bt-loading{display:inline-flex;align-items:center;gap:6px;margin-left:8px;font-weight:400;color:var(--bt-ink-3)}
+.bt-loading-spin{flex:none;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--bt-line-2);border-top-color:var(--bt-ink-3);animation:bt-model-spin .7s linear infinite}
+.bt-cli-group-row{display:flex;align-items:center;gap:4px;min-width:0}
+.bt-cli-group-toggle,.bt-cli-group-head{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+.bt-cli-menu-logo{flex:none;width:16px;height:16px;border-radius:4px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:8px}
+.bt-cli-menu-dot{flex:none;width:6px;height:6px;border-radius:50%;corner-shape:round;background:var(--bt-ink-3);margin-right:2px}
+.bt-cli-menu-dot[data-state=true]{background:var(--bt-green)}
+.bt-cli-menu-dot[data-state=false]{background:var(--bt-warn)}
+.bt-cli-menu-login{flex:none;min-height:22px;padding:0 6px}
+.bt-cli-group-row>.bt-cli-menu-login{width:auto}
+.bt-model-section{flex:none;margin:6px -2px 0;padding:8px 10px 2px;border-top:.5px solid var(--bt-line-2);font-size:11px;line-height:14px;font-weight:500;color:var(--bt-ink-3)}
+.bt-cli-reading{padding:4px 8px 6px 28px;font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 @media (prefers-reduced-motion:reduce){.bt-loading-spin{animation-duration:2s}}
 `

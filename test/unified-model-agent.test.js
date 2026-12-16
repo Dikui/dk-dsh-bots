@@ -77,10 +77,13 @@ const sandbox = {
   },
   document: { activeElement: null, body: {} },
   navigator: { clipboard: { writeText: async () => {} } },
-  fetch: async (url) => {
+  fetch: async (url, options) => {
     const key = String(url).split('/').pop()
-    const payload = fetchResponses[key] ?? { detected: [], profiles: [], custom: [] }
-    return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload }
+    let endpoint = key
+    try { endpoint = JSON.parse(options?.body ?? '{}').endpoint ?? key } catch {}
+    const value = fetchResponses[endpoint] ?? fetchResponses[key] ?? { detected: [], profiles: [], custom: [] }
+    const body = { ok: true, value }
+    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }
   },
   setTimeout, clearTimeout, btoa, unescape, encodeURIComponent,
 }
@@ -104,10 +107,10 @@ runInNewContext(bundle.outputFiles[0].text, {
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: tree => tree } : {}),
 })
 const {
-  botEngineOf, engineOfRef, isEngineSwitch,
+  botEngineOf, engineOfRef,
   localAgentModelsFor, mergeLocalAgents, filterLocalAgents,
-  LocalAgentMenuList, EngineSwitchConfirm, AGENT_CARDS_CSS,
-  ModelMenu, MODEL_CSS, engineSwitchPatch,
+  LocalAgentMenuList, AGENT_CARDS_CSS, MODEL_CSS, ModelMenu, engineSwitchPatch,
+  MODEL_SOURCES, DSH_MODELS_ONLY,
 } = mod.exports
 
 const renderTree = (tree) => {
@@ -127,36 +130,16 @@ const nodes = (tree, match) => {
 const settle = () => new Promise(done => setTimeout(done, 15))
 const plain = value => JSON.parse(JSON.stringify(value))
 
-test('engineOfRef, botEngineOf and isEngineSwitch distinguish same-engine vs cross-engine picks', () => {
+test('engineOfRef and botEngineOf tell a Harness model from a local CLI, and from which CLI', () => {
   assert.equal(engineOfRef('ds/chat'), undefined)
   assert.equal(engineOfRef('local-claude-code/claude-sonnet-4-5'), 'local-claude-code')
   assert.equal(engineOfRef('local-claude-code@work/default'), 'local-claude-code@work')
   assert.equal(engineOfRef('local-acp-custom/default'), 'local-acp-custom')
 
-  const modelBot = { id: 'b1', name: 'Writer', model: 'ds/chat' }
-  const unsetBot = { id: 'b2', name: 'Fresh' }
-  const claudeBot = { id: 'b3', name: 'Coder', model: 'local-claude-code/default', engine: 'local-claude-code' }
-  const workProfileBot = { id: 'b4', name: 'Work', model: 'local-claude-code@work/default', engine: 'local-claude-code@work' }
-
-  assert.equal(botEngineOf(modelBot), undefined)
-  assert.equal(botEngineOf(unsetBot), undefined)
-  assert.equal(botEngineOf(claudeBot), 'local-claude-code')
-  assert.equal(botEngineOf(workProfileBot), 'local-claude-code@work')
-
-  // Same engine: no switch
-  assert.equal(isEngineSwitch(modelBot, 'openai/gpt-5'), false)
-  assert.equal(isEngineSwitch(unsetBot, 'ds/chat'), false)
-  assert.equal(isEngineSwitch(claudeBot, 'local-claude-code/claude-opus-4-6'), false)
-  assert.equal(isEngineSwitch(workProfileBot, 'local-claude-code@work/claude-sonnet-4-5'), false)
-
-  // Cross engine: switch required
-  assert.equal(isEngineSwitch(modelBot, 'local-claude-code/default'), true)
-  assert.equal(isEngineSwitch(unsetBot, 'local-codex-cli/default'), true)
-  assert.equal(isEngineSwitch(claudeBot, 'ds/chat'), true)
-  assert.equal(isEngineSwitch(claudeBot, 'local-codex-cli/default'), true)
-  assert.equal(isEngineSwitch(claudeBot, 'local-claude-code@work/default'), true)
-  assert.equal(isEngineSwitch(modelBot, ''), false)
-  assert.equal(isEngineSwitch(modelBot, null), false)
+  assert.equal(botEngineOf({ id: 'b1', name: 'Writer', model: 'ds/chat' }), undefined)
+  assert.equal(botEngineOf({ id: 'b2', name: 'Fresh' }), undefined)
+  assert.equal(botEngineOf({ id: 'b3', name: 'Coder', model: 'local-claude-code/default', engine: 'local-claude-code' }), 'local-claude-code')
+  assert.equal(botEngineOf({ id: 'b4', name: 'Work', model: 'local-claude-code@work/default', engine: 'local-claude-code@work' }), 'local-claude-code@work')
 })
 
 test('localAgentModelsFor, mergeLocalAgents and filterLocalAgents support fallback defaults and search', () => {
@@ -177,9 +160,10 @@ test('localAgentModelsFor, mergeLocalAgents and filterLocalAgents support fallba
     'local-claude-code/claude-opus-4-6',
   ])
 
-  // mergeLocalAgents keeps current CLI visible even while discovery has not returned yet.
-  const merged = mergeLocalAgents([], rosterModels, 'local-gemini-cli')
-  assert.deepEqual(plain(merged.map(a => a.route)), ['local-claude-code', 'local-gemini-cli'])
+  // mergeLocalAgents keeps a CLI visible while discovery has not returned yet, from the
+  // routes the roster already models; a route discovery lists is never doubled.
+  assert.deepEqual(plain(mergeLocalAgents([], rosterModels).map(a => a.route)), ['local-claude-code'])
+  assert.deepEqual(plain(mergeLocalAgents(agents, rosterModels).map(a => a.route)), ['local-claude-code', 'local-codex-cli'])
 
   // Query matching CLI name keeps all models of that CLI; query matching one model keeps only that model.
   assert.deepEqual(plain(filterLocalAgents(agents, rosterModels, 'claude').map(g => g.models.map(m => m.ref))), [
@@ -191,146 +175,117 @@ test('localAgentModelsFor, mergeLocalAgents and filterLocalAgents support fallba
   assert.deepEqual(plain(filterLocalAgents(agents, rosterModels, 'nonexistent')), [])
 })
 
-test('InlineModelMenu with allowEngineSwitch handles same-engine direct save and cross-engine inline confirmation', async () => {
-  fetchResponses = {
-    'local-agents': {
-      detected: [
-        { route: 'local-claude-code', name: 'Claude Code', signedIn: true },
-        { route: 'local-codex-cli', name: 'Codex', signedIn: false, signIn: 'codex login' },
-      ],
-      profiles: [],
-      custom: [],
-    },
-  }
+const SCAN = {
+  detected: [
+    { route: 'local-claude-code', name: 'Claude Code', signedIn: true },
+    { route: 'local-codex-cli', name: 'Codex', signedIn: false, signIn: 'codex login' },
+  ],
+  profiles: [],
+  custom: [],
+}
+// The picker refreshes the list on every opening, so both endpoints answer the same.
+const CLIENTS = { 'local-agents': SCAN, 'local-agent-refresh': SCAN }
+const ROSTER = {
+  ready: true,
+  defaultModel: 'ds/chat',
+  rooms: [{ id: 'r1', members: ['writer'] }],
+  models: [
+    { ref: 'ds/chat', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Chat' },
+    { ref: 'ds/reasoner', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Reasoner' },
+    { ref: 'local-claude-code/default', id: 'default', provider: 'local-claude-code', providerName: 'Claude Code', name: 'CLI default' },
+    { ref: 'local-claude-code/claude-sonnet-4-5', id: 'claude-sonnet-4-5', provider: 'local-claude-code', providerName: 'Claude Code', name: 'Claude Sonnet 4.5' },
+  ],
+}
+
+test('one inline list holds the Harness models and the local agents, and cross-engine edits confirm the handoff', async () => {
+  fetchResponses = CLIENTS
   const updates = []
   const probed = []
-  const roster = {
-    ready: true,
-    defaultModel: 'ds/chat',
-    rooms: [{ id: 'r1', members: ['writer'] }],
-    models: [
-      { ref: 'ds/chat', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Chat' },
-      { ref: 'ds/reasoner', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Reasoner' },
-      { ref: 'local-claude-code/default', id: 'default', provider: 'local-claude-code', providerName: 'Claude Code', name: 'CLI default' },
-      { ref: 'local-claude-code/claude-sonnet-4-5', id: 'claude-sonnet-4-5', provider: 'local-claude-code', providerName: 'Claude Code', name: 'Claude Sonnet 4.5' },
-    ],
-  }
-  const bot = { id: 'writer', name: 'Writer', model: 'ds/chat', capabilities: ['github'] }
   const actions = {
     updateBot: (id, patch) => { updates.push([id, patch]); return Promise.resolve(true) },
     agentModels: (route) => { probed.push(route); return Promise.resolve() },
     refreshModels: () => {},
     openSettings: () => {},
   }
-  const props = { bot, roster, actions, run: p => p, wide: true, inline: true, allowEngineSwitch: true }
+  const bot = { id: 'writer', name: 'Writer', model: 'ds/chat', capabilities: ['github'] }
+  const props = { bot, sources: MODEL_SOURCES, roster: ROSTER, actions, run: p => p, wide: true, inline: true }
   const el = ModelMenu(props)
   const view = mount(el.type, el.props)
-
-  // Open menu: defaults to Models tab for a model Bot.
   const trigger = () => nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0]
-  trigger().props.onClick()
-  const segButtons = () => nodes(view.tree, n => n.type === 'button' && (n.children.includes('Models') || n.children.includes('Local agents')))
-  assert.equal(segButtons().find(b => b.children.includes('Models')).props['aria-pressed'], true)
-  assert.equal(segButtons().find(b => b.children.includes('Local agents')).props['aria-pressed'], false)
 
-  // Picking another built-in model saves immediately without confirmation.
-  const rows = nodes(view.tree, n => n.type?.name === 'ModelRows')[0]
-  rows.props.onPick('ds/reasoner')
-  assert.equal(JSON.stringify(updates), JSON.stringify([['writer', { model: 'ds/reasoner' }]]))
-  assert.equal(nodes(view.tree, n => n.type === EngineSwitchConfirm).length, 0)
-
-  // Reopen and switch to Local agents tab.
+  // Opening shows both sources under one search box: no engine tabs, no confirmation.
   trigger().props.onClick()
-  segButtons().find(b => b.children.includes('Local agents')).props.onClick()
   await settle()
+  assert.equal(nodes(view.tree, n => n.props.className === 'bt-model-tabs').length, 0)
+  const [search] = nodes(view.tree, n => n.props.className === 'bt-input bt-model-search-input')
+  assert.equal(search.props.placeholder, 'Search models and local agents…')
+  assert.deepEqual(nodes(view.tree, n => n.props.className === 'bt-model-section').map(n => n.children[0]), ['DSH Models', 'Local agents'])
+  const models = nodes(view.tree, n => n.props.className === 'bt-model-scroll')[0]
+  const [groupList, localList] = nodes(models, n => n.type?.name === 'ModelGroupList' || n.type?.name === 'LocalAgentMenuList')
+  assert.deepEqual(plain(groupList.props.groups.flatMap(([, list]) => list.map(m => m.ref))), ['ds/chat', 'ds/reasoner'])
 
-  const localList = nodes(view.tree, n => n.type === LocalAgentMenuList)[0]
-  assert.ok(localList, 'renders LocalAgentMenuList on Local agents tab')
-  // Expanding Claude Code probes its models.
-  localList.props.onExpand('local-claude-code')
+  // A Harness model saves directly.
+  groupList.props.onPick('ds/reasoner')
+  assert.deepEqual(plain(updates), [['writer', { model: 'ds/reasoner' }]])
+
+  // A local agent saves the same way: the picker clears effort and authorizes the engine switch.
+  trigger().props.onClick()
+  await settle()
+  const list = () => nodes(view.tree, n => n.type?.name === 'LocalAgentMenuList')[0]
+  list().props.onExpand('local-claude-code')
   assert.deepEqual(probed, ['local-claude-code'])
-
-  // Picking Claude Sonnet 4.5 stages confirmation instead of writing immediately.
-  localList.props.onPick('local-claude-code/claude-sonnet-4-5', { agent: fetchResponses['local-agents'].detected[0] })
+  list().props.onPick('local-claude-code/claude-sonnet-4-5', { agent: CLIENTS['local-agents'].detected[0] })
   assert.equal(updates.length, 1)
-  const confirm = () => nodes(view.tree, n => n.type === EngineSwitchConfirm)[0]
-  assert.ok(confirm(), 'opens EngineSwitchConfirm for cross-engine pick')
-  assert.equal(confirm().props.target, 'local-claude-code/claude-sonnet-4-5')
-
-  // Verify EngineSwitchConfirm renders target summary and notes.
-  const confirmTree = renderTree(confirm())
-  const confirmText = JSON.stringify(confirmTree)
-  assert.match(confirmText, /Claude Code · Claude Sonnet 4\.5/)
-  assert.match(confirmText, /1 group chats/)
-  assert.match(confirmText, /shared MCP servers and skills/)
-
-  // Cancelling clears staged switch without saving.
-  confirm().props.onCancel()
-  assert.equal(confirm(), undefined)
-  assert.equal(updates.length, 1)
-
-  // Stage again and confirm: sends changeEngine: true and clears effort.
-  trigger().props.onClick()
-  segButtons().find(b => b.children.includes('Local agents')).props.onClick()
-  nodes(view.tree, n => n.type === LocalAgentMenuList)[0].props.onPick('local-claude-code/claude-sonnet-4-5', { agent: fetchResponses['local-agents'].detected[0] })
-  confirm().props.onConfirm()
+  nodes(view.tree, n => n.type?.name === 'EngineSwitchConfirm')[0].props.onConfirm()
   await settle()
+  assert.deepEqual(plain(updates.at(-1)), ['writer', { model: 'local-claude-code/claude-sonnet-4-5', effort: null, changeEngine: true }])
   assert.equal(updates.length, 2)
-  assert.deepEqual(plain(updates[1]), ['writer', plain(engineSwitchPatch(bot, 'local-claude-code/claude-sonnet-4-5'))])
-  assert.equal(updates[1][1].changeEngine, true)
-  assert.equal(updates[1][1].effort, null)
-  assert.equal(confirm(), undefined)
-
-  // Switching to another Bot clears any staged confirmation.
-  trigger().props.onClick()
-  segButtons().find(b => b.children.includes('Local agents')).props.onClick()
-  nodes(view.tree, n => n.type === LocalAgentMenuList)[0].props.onPick('local-codex-cli/default', { agent: fetchResponses['local-agents'].detected[1] })
-  assert.ok(confirm())
-  view.rerender({ ...props, bot: { id: 'other', name: 'Other', model: 'ds/chat' } })
-  assert.equal(confirm(), undefined)
   view.unmount()
 })
 
-test('CLI Bot switches same-CLI models directly and stages confirmation when returning to built-in models', () => {
+test('the picker shows a local agent Bot on the same list, and a pick keeps its CLI logo in the trigger', async () => {
+  fetchResponses = CLIENTS
   const updates = []
-  const staged = []
-  const roster = {
-    ready: true,
-    models: [
-      { ref: 'ds/chat', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Chat' },
-      { ref: 'local-claude-code/default', id: 'default', provider: 'local-claude-code', providerName: 'Claude Code', name: 'CLI default' },
-      { ref: 'local-claude-code/claude-opus-4-6', id: 'claude-opus-4-6', provider: 'local-claude-code', providerName: 'Claude Code', name: 'Claude Opus 4.6' },
-    ],
-  }
+  const roster = { ...ROSTER, models: [ROSTER.models[0], ROSTER.models[2], ROSTER.models[3]] }
+  // This Bot's trigger is the popup, which needs a DOM to place itself in.
+  sandbox.document.body = {}
   const bot = { id: 'coder', name: 'Coder', model: 'local-claude-code/default', engine: 'local-claude-code' }
   const el = ModelMenu({
-    bot, roster,
+    bot, roster, sources: MODEL_SOURCES,
     actions: { updateBot: (id, patch) => { updates.push([id, patch]); return Promise.resolve(true) }, agentModels: () => {}, refreshModels: () => {} },
     run: p => p,
-    allowEngineSwitch: true,
-    onStageEngineSwitch: next => staged.push(next),
   })
   const view = mount(el.type, el.props)
-  const trigger = nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0]
-  trigger.props.ref.current = { getBoundingClientRect: () => ({ left: 200, right: 420, width: 220, top: 200, bottom: 234 }) }
-  // Trigger shows CLI logo for a local-agent Bot.
-  assert.equal(nodes(trigger, n => n.props.className === 'bt-model-cli-logo').length, 1)
+  const trigger = () => nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0]
+  trigger().props.ref.current = { getBoundingClientRect: () => ({ left: 200, right: 420, width: 220, top: 200, bottom: 234 }) }
+  assert.equal(nodes(trigger(), n => n.props.className === 'bt-model-cli-logo').length, 1)
+  trigger().props.onClick()
+  await settle()
+  await settle()
+  // The Bot's own CLI is open by itself, and every Harness model is there too.
+  const list = nodes(view.tree, n => n.type?.name === 'LocalAgentMenuList')[0]
+  assert.deepEqual(plain(list.props.agents.map(a => a.route)), ['local-claude-code', 'local-codex-cli'])
+  const [groupList] = nodes(view.tree, n => n.type?.name === 'ModelGroupList')
+  assert.deepEqual(plain(groupList.props.groups.flatMap(([, models]) => models.map(m => m.ref))), ['ds/chat'])
+  // Picking a Harness model from a CLI Bot is one edit, like any other.
+  groupList.props.onPick('ds/chat')
+  assert.deepEqual(plain(updates), [['coder', { model: 'ds/chat', changeEngine: true, effort: null }]])
+  view.unmount()
+})
 
-  trigger.props.onClick()
-  const localList = nodes(view.tree, n => n.type === LocalAgentMenuList)[0]
-  assert.ok(localList, 'CLI Bot opens directly on the Local agents tab')
-  // Same CLI model pick saves directly and clears staged state.
-  localList.props.onPick('local-claude-code/claude-opus-4-6', { agent: { route: 'local-claude-code', name: 'Claude Code' } })
-  assert.deepEqual(plain(updates), [['coder', { model: 'local-claude-code/claude-opus-4-6' }]])
-  assert.deepEqual(plain(staged), [null])
-
-  // Reopen, switch to Models tab, pick built-in model -> stages cross-engine confirmation.
-  trigger.props.onClick()
-  const modelsTab = nodes(view.tree, n => n.type === 'button' && n.children.includes('Models'))[0]
-  modelsTab.props.onClick()
-  nodes(view.tree, n => n.type?.name === 'ModelRows')[0].props.onPick('ds/chat')
-  assert.equal(updates.length, 1)
-  assert.deepEqual(plain(staged.at(-1)), { target: 'ds/chat' })
+test('the picker searches Harness models and local agents with one query', async () => {
+  fetchResponses = CLIENTS
+  const el = ModelMenu({ sources: MODEL_SOURCES, bot: { id: 'writer', name: 'Writer', model: 'ds/chat' }, roster: ROSTER, actions: { refreshModels: () => {} }, run: p => p, inline: true })
+  const view = mount(el.type, el.props)
+  nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0].props.onClick()
+  await settle()
+  const search = () => nodes(view.tree, n => n.props.className === 'bt-input bt-model-search-input')[0]
+  search().props.onChange({ target: { value: 'codex' } })
+  const list = () => nodes(view.tree, n => n.type?.name === 'LocalAgentMenuList')
+  assert.deepEqual(plain(list().map(n => n.props.query)), ['codex'])
+  search().props.onChange({ target: { value: 'nothing-matches' } })
+  const [empty] = nodes(view.tree, n => n.props.className === 'bt-model-none' && n.children?.[0] === 'No matching models or local agents.')
+  assert.ok(empty, 'one empty state for both sources')
   view.unmount()
 })
 
@@ -357,7 +312,6 @@ test('LocalAgentMenuList keeps hook order stable across loading, empty, auto-exp
   const baseProps = {
     rosterModels: [],
     current: 'ds/chat',
-    currentEngine: undefined,
     query: '',
     opening: 1,
     readingRoute: '',
@@ -391,61 +345,69 @@ test('LocalAgentMenuList keeps hook order stable across loading, empty, auto-exp
   view.unmount()
 })
 
-test('EngineSwitchConfirm keeps origin/dev default card layout and scopes integrated compact layout to the right drawer', () => {
-  const roster = {
-    rooms: [],
-    models: [
-      { ref: 'local-antigravity/gemini-4-neon', id: 'gemini-4-neon', provider: 'local-antigravity', providerName: 'Antigravity', name: 'Gemini 4 Neon' },
-    ],
+test('the local agent part of the picker leaves an empty list to the picker, not a second empty state', () => {
+  const base = { rosterModels: [], current: undefined, query: '', opening: 1, readingRoute: '', onExpand: () => {}, onPick: () => {}, refresh: () => {} }
+  const view = mount(LocalAgentMenuList, { ...base, agents: [], known: false, scanning: true })
+  // Nothing known yet: the picker's own status line speaks for both sources.
+  assert.equal(JSON.stringify(view.tree ?? null), 'null')
+  // A machine with no CLI says what to do about it, right under the heading.
+  view.rerender({ ...base, agents: [], known: true, scanning: false, actions: { openSettings: () => {} } })
+  const empty = JSON.stringify(renderTree(view.tree))
+  // A query that matches no CLI leaves the notice out: the picker says so once, for both sources.
+  view.rerender({ ...base, agents: [], known: true, scanning: false, query: 'codex' })
+  // (The rows are already built when a query arrives, so the tree only shrinks on the
+  // next render; what matters is that no second "no match" line is drawn here.)
+  assert.equal(JSON.stringify(view.tree ?? null).includes('No matching local agents'), false)
+  view.unmount()
+  assert.match(empty, /No agent CLIs found/)
+  assert.match(empty, /bt-cli-none-actions/)
+  // Keep the handoff warning, not a separate engine selector.
+  assert.match(AGENT_CARDS_CSS, /bt-runmode-confirm/)
+  assert.doesNotMatch(MODEL_CSS, /bt-model-tabs|bt-model-confirm/)
+  // The one list has its own heading and search styles.
+  assert.match(AGENT_CARDS_CSS, /\.bt-model-section\{/)
+})
+
+test('a picker that takes a DSH model alone lists no local agents and touches none', async () => {
+  let fetched = 0
+  const previous = sandbox.fetch
+  sandbox.fetch = async (...args) => { fetched += 1; return previous(...args) }
+  try {
+    const props = {
+      bot: { id: 'approval-model', name: 'Approval model', model: 'ds/chat' },
+      roster: ROSTER, actions: { refreshModels() {} }, run: p => p, inline: true,
+      withEfforts: false, sources: DSH_MODELS_ONLY, onPick() {},
+    }
+    const el = ModelMenu(props)
+    const view = mount(el.type, el.props)
+    nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0].props.onClick()
+    await settle()
+    assert.equal(nodes(view.tree, n => n.type?.name === 'LocalAgentMenuList').length, 0)
+    // The heading that stands over the DeepSeek Harness models stays; no CLI section does.
+    assert.deepEqual(nodes(view.tree, n => n.props.className === 'bt-model-section').map(n => n.children[0]), ['DSH Models'])
+    assert.equal(nodes(view.tree, n => n.props['aria-label'] === 'Search models')[0].props.placeholder, 'Search models…')
+    assert.equal(fetched, 0, 'a DSH-only picker never asks this machine for CLIs')
+    view.unmount()
+
+    // The same setting with the sources of a Bot's model keeps them.
+    assert.equal(MODEL_SOURCES.localAgents, true)
+  } finally {
+    sandbox.fetch = previous
   }
-  // Default (global Settings modal & Details Overview): preserves origin/dev 22px logo beside .bt-runmode-heading.
-  const defaultTree = renderTree(EngineSwitchConfirm({
-    bot: { id: 'b1', name: '安卓APP负责人', model: 'keepai/muse' },
-    roster,
-    target: 'local-antigravity/gemini-4-neon',
-    agent: { route: 'local-antigravity', name: 'Antigravity' },
-    onConfirm: () => {},
-    onCancel: () => {},
-  }))
-  const defaultHead = nodes(defaultTree, n => n.props.className === 'bt-runmode-head')[0]
-  assert.equal(defaultHead.children.some(c => typeof c?.props?.className === 'string' && c.props.className.includes('bt-runmode-logo')), true, 'default EngineSwitchConfirm keeps logo beside heading')
-  assert.equal(nodes(defaultHead, n => n.props.className === 'bt-runmode-heading').length, 1, 'default EngineSwitchConfirm keeps .bt-runmode-heading wrapper')
+})
 
-  // Drawer compact mode: places 16px logo inside target row so narrow headings span full card width.
-  const drawerTree = renderTree(EngineSwitchConfirm({
-    bot: { id: 'b1', name: '安卓APP负责人', model: 'keepai/muse' },
-    roster,
-    target: 'local-antigravity/gemini-4-neon',
-    agent: { route: 'local-antigravity', name: 'Antigravity' },
-    compact: true,
-    onConfirm: () => {},
-    onCancel: () => {},
-  }))
-  const drawerHead = nodes(drawerTree, n => n.props.className === 'bt-runmode-head')[0]
-  const drawerTitle = nodes(drawerHead, n => n.props.className === 'bt-runmode-title')[0]
-  const drawerTarget = nodes(drawerHead, n => n.props.className === 'bt-runmode-target')[0]
-  assert.ok(drawerTitle, 'compact mode renders full-width title directly under head')
-  assert.ok(drawerTarget, 'compact mode renders target line under title')
-  assert.equal(drawerHead.children.some(c => typeof c?.props?.className === 'string' && c.props.className.includes('bt-runmode-logo')), false, 'compact mode logo is not a sibling of the title')
-  assert.equal(nodes(drawerTarget, n => typeof n.props.className === 'string' && n.props.className.includes('bt-runmode-logo')).length, 1, 'compact local target renders 16px logo inside target row')
-  assert.match(JSON.stringify(drawerTarget), /Antigravity · Gemini 4 Neon/)
-
-  // Built-in target omits the CLI logo cleanly in compact mode too.
-  const builtInTree = renderTree(EngineSwitchConfirm({
-    bot: { id: 'b2', name: 'Coder', model: 'local-antigravity/gemini-4-neon', engine: 'local-antigravity' },
-    roster: { rooms: [], models: [{ ref: 'ds/chat', provider: 'ds', providerName: 'DeepSeek', name: 'DeepSeek Chat' }] },
-    target: 'ds/chat',
-    compact: true,
-    onConfirm: () => {},
-    onCancel: () => {},
-  }))
-  assert.equal(nodes(builtInTree, n => typeof n.props.className === 'string' && n.props.className.includes('bt-runmode-logo')).length, 0)
-
-  // Base .bt-runmode / .bt-runmode-confirm and MODEL_CSS stay identical to origin/dev for global Settings & Overview.
-  assert.match(AGENT_CARDS_CSS, /\.bt-runmode\{display:flex;flex-direction:column;gap:12px;padding:0 12px 12px\}/)
-  assert.match(AGENT_CARDS_CSS, /\.bt-runmode-confirm\{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:12px;border:1px solid var\(--bt-line\);border-radius:12px;background:var\(--bt-hover\)\}/)
-  assert.match(MODEL_CSS, /\.bt-model-confirm\{padding-top:8px\}/)
-  // Drawer-scoped integrated band CSS applies strictly under .bt-runmode-drawer.
-  assert.match(AGENT_CARDS_CSS, /\.bt-runmode\.bt-runmode-drawer\{gap:0;padding:0\}/)
-  assert.match(AGENT_CARDS_CSS, /\.bt-runmode-drawer>\.bt-runmode-confirm\{gap:10px;padding:14px 16px 16px;border:0;border-radius:0;/)
+test('a Bot on a CLI still refreshes the DSH list when its picker opens', async () => {
+  fetchResponses = CLIENTS
+  let refreshed = 0
+  const el = ModelMenu({
+    bot: { id: 'coder', name: 'Coder', model: 'local-claude-code/default', engine: 'local-claude-code' },
+    roster: ROSTER, actions: { refreshModels: () => { refreshed += 1 }, agentModels: () => {} }, run: p => p,
+    inline: true, sources: MODEL_SOURCES,
+  })
+  const view = mount(el.type, el.props)
+  nodes(view.tree, n => n.props.className === 'bt-model-trigger')[0].props.onClick()
+  await settle()
+  assert.ok(refreshed >= 1, 'opening a CLI Bot picker asks for the DSH models too')
+  assert.ok(nodes(view.tree, n => n.type?.name === 'ModelGroupList').length === 1, 'and lists them beside the CLIs')
+  view.unmount()
 })

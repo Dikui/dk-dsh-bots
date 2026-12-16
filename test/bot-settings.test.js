@@ -112,7 +112,10 @@ test('RunModeCard keeps Built-in engine row in global Settings while omitting re
   assert.match(globalText, /Built-in engine/)
   assert.equal(globalRendered.some(node => node.props?.className === 'bt-bs-label'), true, 'global RunModeCard keeps original row label')
   assert.equal(globalRendered.some(node => typeof node.props?.className === 'string' && node.props.className.includes('bt-runmode-drawer')), false, 'global RunModeCard stays free of drawer-only classes')
-  assert.match(globalText, /"allowEngineSwitch":true/)
+  // The card's picker is the one inline picker of Bot settings, and a pick that crosses
+  // engines there is saved the way any other model pick is.
+  assert.match(globalText, /"inline":true/)
+  assert.equal(globalRendered.some(node => node.props?.sources?.localAgents), true, 'global RunModeCard saves cross-engine picks')
   assert.doesNotMatch(globalText, /Answers with a model served by DS Bot/)
   assert.doesNotMatch(globalText, /Answers through this CLI/)
 

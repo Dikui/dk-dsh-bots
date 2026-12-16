@@ -1070,12 +1070,19 @@ export function install(rt) {
   }
 
   const classicEndpoints = new Set(['add-agent', 'agent-session', 'agent-chat', 'agent-adopt', 'agent-archive', 'agent-rename', 'session-fork', 'remove-agent', 'stop-agent'])
+  // Bots run on DSH's own providers: an installed provider, its key and a model
+  // discovery result are DSH's, changed in DSH Settings. These routes would write them.
+  const nativeProviderEndpoints = new Set(['provider-key', 'provider-add', 'provider-save', 'provider-remove', 'provider-models', 'provider-detail', 'providers', 'provider-test'])
   const handle = async (endpoint, payload, signal, metaOrRemote = false) => {
     const remote = metaOrRemote === true || metaOrRemote?.remote === true
     const meta = metaOrRemote && typeof metaOrRemote === 'object' ? metaOrRemote : undefined
     try {
       const body = payload ?? {}
       if (rt.isolatedHost && classicEndpoints.has(endpoint)) return fail('Classic sessions are not available in Bots.', 'bot/refused')
+      // Refused before a route, a save or a catalog refresh runs.
+      if (rt.isolatedHost && rt.botModelServices?.native === true && nativeProviderEndpoints.has(endpoint)) {
+        return fail('Provider and model settings are managed by DSH. Change them in DSH Settings.', 'bot/refused')
+      }
       const requests = {}
       if (endpoint === 'set-prefs') {
         for (const key of Object.keys(modelRequests)) if (body[key] !== undefined) requests[key] = ++modelRequests[key]

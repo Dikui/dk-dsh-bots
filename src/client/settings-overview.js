@@ -2,7 +2,6 @@ import { createElement as h, useEffect, useState } from 'react'
 import { BotAvatar } from './mark.js'
 import { ChevronRightIcon, PlusIcon, SearchIcon } from './icons.js'
 import { KeyIcon } from './secret-card.js'
-import { KeyEditor, UsedBy, translated, usersOf } from './providers-page.js'
 import { modelLine } from './bot-models-page.js'
 import { modelRefOf } from './bot-model-batch.js'
 import { nextText, useSchedules } from './schedules.js'
@@ -13,24 +12,9 @@ import { isLocalRoute } from './agent-routes.js'
 import { t } from './i18n.js'
 
 // Settings → Overview: what needs the user first, the team, and one card per area.
-// Each card opens its page; a missing API key is fixed in place.
+// Each card opens its page; credentials are managed by DSH.
 
 const TEAM_SLOTS = 6
-
-// `loaded`: the first answer came, or failed; until then Overview cannot tell which bar a
-// keyless Bot needs.
-function useProviders(actions) {
-  const [view, setView] = useState(null)
-  const [loaded, setLoaded] = useState(actions.providers === undefined)
-  useEffect(() => {
-    if (actions.providers === undefined) return
-    void translated(actions.providers())
-      .then((next) => { if (next?.providers) setView(next) })
-      .catch(() => {})
-      .finally(() => setLoaded(true))
-  }, [])
-  return [view, setView, loaded]
-}
 
 // The last seven days of tokens, from the same rows as the Usage page. Phone width shows
 // no cards, so it asks for none.
@@ -58,35 +42,33 @@ const needsKey = (bot, roster) => {
   return Boolean(ref) && (roster.models ?? []).some(entry => entry.ref === ref && entry.needsKey === true)
 }
 
-// Without the providers' view (no Providers page here) a Bot on a keyless model still
-// shows, from the roster alone, and leads to its model.
-function Attention({ roster, actions, run, view, setView, loaded, needsModel, keyMissing, onNavigate }) {
-  const readOnly = Boolean(roster?.readOnly)
+// Group key warnings from the same catalog the picker displays.
+function missingKeys(roster) {
+  const groups = new Map()
+  for (const model of roster.models ?? []) {
+    if (!model.needsKey || isLocalRoute(model.ref)) continue
+    const id = model.provider ?? model.ref.split('/')[0]
+    const users = roster.bots.filter(bot => modelRefOf(bot) === model.ref)
+    if (!users.length) continue
+    if (!groups.has(id)) groups.set(id, { provider: { id, name: model.providerName ?? id }, users: [] })
+    groups.get(id).users.push(...users)
+  }
+  return [...groups.values()]
+}
+
+function Attention({ roster, actions, missing, needsModel, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings
-  const missing = (view?.providers ?? [])
-    .filter(provider => provider.key && !provider.key.configured)
-    .map(provider => ({ provider, users: usersOf(provider, roster) }))
-    .filter(entry => entry.users.length > 0)
-  const apply = promise => run(translated(promise).then((next) => {
-    if (next?.providers) setView(next)
-    void actions.refreshModels?.()
-  }))
-  const blind = keyMissing && loaded && missing.length === 0
-  // A Bot stopped by a missing key is already named in its key row. Until the providers
-  // answer, the roster's keyless models stand in, so the row does not flash as a failure.
   const keyed = new Set(missing.flatMap(entry => entry.users).map(bot => bot.id))
-  const stuck = (roster.bots ?? []).filter(bot => bot.blocked !== undefined && !keyed.has(bot.id) && (loaded || !needsKey(bot, roster)))
+  const stuck = (roster.bots ?? []).filter(bot => bot.blocked !== undefined && !keyed.has(bot.id))
   const canOpen = typeof actions.openSession === 'function'
-  if (missing.length === 0 && !needsModel && !blind && stuck.length === 0) return null
+  if (missing.length === 0 && !needsModel && stuck.length === 0) return null
   return h('section', { className: 'bt-ov-attention', 'aria-label': t('Needs your attention') },
     missing.map(({ provider, users }) => h('div', { key: provider.id, className: 'bt-ov-alert' },
       h('span', { className: 'bt-ov-alert-icon', 'aria-hidden': true }, h(KeyIcon)),
       h('span', { className: 'bt-ov-alert-copy' },
         h('span', { className: 'bt-ov-alert-title' }, t('{provider} needs an API key', { provider: provider.name })),
-        h('span', { className: 'bt-ov-alert-meta' }, h(UsedBy, { bots: users, size: 16, max: 3 }), t('Used by {names}', { names: users.map(bot => bot.name).join(t(', ')) }))),
-      provider.key.writable && !readOnly
-        ? h(KeyEditor, { provider, apply, actions, compact: true })
-        : h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => navigate('models') }, t('Open')))),
+        h('span', { className: 'bt-ov-alert-meta' }, t('Used by {names}', { names: users.map(bot => bot.name).join(t(', ')) }))),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => navigate('models') }, t('Open')))),
     // Close Settings before opening the conversation that reported the failure.
     stuck.map(bot => h('div', { key: `blocked:${bot.id}`, className: 'bt-ov-alert' },
       h(BotAvatar, { bot, size: 32, main: (roster.mainBotIds ?? []).includes(bot.id), live: false }),
@@ -98,12 +80,8 @@ function Attention({ roster, actions, run, view, setView, loaded, needsModel, ke
       canOpen ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => { actions.closeSettings?.(); actions.openSession(bot.blocked.roomId ?? bot.id) } }, t('Open chat')) : null)),
     missing.length === 0 && needsModel ? h('div', { className: 'bt-ov-alert' },
       h('span', { className: 'bt-ov-alert-icon', 'aria-hidden': true }, h(KeyIcon)),
-      h('span', { className: 'bt-ov-alert-copy' }, h('span', { className: 'bt-ov-alert-title' }, t('Add a model provider'))),
-      h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: () => navigate('models') }, t('Set up'))) : null,
-    missing.length === 0 && !needsModel && blind ? h('div', { className: 'bt-ov-alert' },
-      h('span', { className: 'bt-ov-alert-icon', 'aria-hidden': true }, h(KeyIcon)),
-      h('span', { className: 'bt-ov-alert-copy' }, h('span', { className: 'bt-ov-alert-title' }, t('Needs an API key'))),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => navigate('bot-models') }, t('Open'))) : null)
+      h('span', { className: 'bt-ov-alert-copy' }, h('span', { className: 'bt-ov-alert-title' }, t('Manage models and API keys in DSH Settings.'))),
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: () => navigate('models') }, t('Open'))) : null)
 }
 
 function Team({ roster, actions, onNavigate }) {
@@ -148,14 +126,14 @@ function Tile({ icon: Icon, title, onOpen, value, unit, children, extra = null }
 
 const uniq = list => [...new Set(list.filter(Boolean))]
 
-function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate }) {
+function Tiles({ roster, actions, icons, missing, narrow, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings
   const week = useWeek(actions, !narrow)
   const schedules = useSchedules(actions)
   const prefs = roster.prefs ?? {}
   const models = roster.models ?? []
   const usable = models.filter(entry => entry.needsKey !== true && !isLocalRoute(entry.ref))
-  const keyless = uniq((view?.providers ?? []).filter(provider => provider.key && !provider.key.configured && usersOf(provider, roster).length > 0).map(provider => provider.name))
+  const keyless = missing.map(entry => entry.provider.name)
   const providers = uniq(usable.map(entry => entry.providerName ?? entry.ref.split('/')[0])).filter(name => !keyless.includes(name))
   const local = (roster.bots ?? []).filter(bot => isLocalRoute(modelRefOf(bot))).length
 
@@ -178,7 +156,7 @@ function Tiles({ roster, actions, icons, view, hasProviders, narrow, onNavigate 
   const peak = week ? Math.max(1, ...week.days) : 1
 
   return h('section', { className: 'bt-ov-tiles', 'aria-label': t('Overview') },
-    h(Tile, { icon: icons.models, title: t('Models'), onOpen: () => navigate(hasProviders ? 'models' : 'bot-models'), value: usable.length, unit: t('models') },
+    h(Tile, { icon: icons.models, title: t('Models'), onOpen: () => navigate('models'), value: usable.length, unit: t('models') },
       providers.slice(0, 3).map(name => h(Chip, { key: name }, name)),
       keyless.map(name => h(Chip, { key: `k:${name}`, tone: 'warn' }, name)),
       local > 0 ? h(Chip, null, t('Local {count}', { count: local })) : null),
@@ -223,13 +201,13 @@ function HomeList({ groups, icons, status, onOpen }) {
         h(ChevronRightIcon))))))
 }
 
-export function OverviewPage({ roster, actions, run, icons, hasProviders, needsModel, keyMissing = false, narrow = false, homeGroups, homeStatus, onHomeOpen, onNavigate, onSearch }) {
-  const [view, setView, loaded] = useProviders(actions)
+export function OverviewPage({ roster, actions, icons, needsModel, narrow = false, homeGroups, homeStatus, onHomeOpen, onNavigate, onSearch }) {
+  const missing = missingKeys(roster)
   return [
     h('button', { key: 'search', type: 'button', className: 'bt-ov-search', 'data-tour': 'search', onClick: onSearch }, h(SearchIcon), h('span', null, t('Search'))),
-    h(Attention, { key: 'attention', roster, actions, run, view, setView, loaded, needsModel, keyMissing, onNavigate }),
+    h(Attention, { key: 'attention', roster, actions, missing, needsModel, onNavigate }),
     h(Team, { key: 'team', roster, actions, onNavigate }),
-    h(Tiles, { key: 'tiles', roster, actions, icons, view, hasProviders, narrow, onNavigate }),
+    h(Tiles, { key: 'tiles', roster, actions, icons, missing, narrow, onNavigate }),
     h(HomeList, { key: 'home', groups: homeGroups, icons, status: homeStatus, onOpen: onHomeOpen }),
   ]
 }
