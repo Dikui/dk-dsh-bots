@@ -829,8 +829,6 @@ export interface HostRuntime {
   /** @owner src/host/session-pool.js */
   isSessionDisposing: any
   /** @owner src/host/bot-tasks.js */
-  isStartupLegacyTaskWork: any
-  /** @owner src/host/bot-tasks.js */
   isSupersededPart: any
   /** @owner src/host/parts.js */
   isSwitchingPart: any
@@ -1268,8 +1266,6 @@ export interface HostRuntime {
   reconcileScheduler: any
   /** @owner src/host/groups.js */
   reconcileStoppedRoomTask: any
-  /** @owner src/host/bot-tasks.js */
-  reconcileTasksAfterRestart: any
   /** @owner src/host/handoffs.js */
   recordPairExchange: any
   /** @owner src/host/usage.js */
@@ -1392,10 +1388,6 @@ export interface HostRuntime {
   retireGroupSession: any
   /** @owner src/host/store.js */
   retireParts: any
-  /** @owner src/host/bot-tasks.js */
-  retireSettledTasksAfterIdle: any
-  /** @owner src/host/bot-tasks.js */
-  retireTasks: any
   /** @owner src/host/roster.js */
   retitleRoom: any
   /** @owner src/host/models.js */
@@ -1612,8 +1604,6 @@ export interface HostRuntime {
   startTask: any
   /** @owner src/host/resume.js */
   startupDispatchHoldReason: any
-  /** @owner src/host/bot-tasks.js */
-  startupLegacyTaskWorkMatcher: any
   /** @owner src/host/store.js */
   state: any
   /** @owner index.js */
@@ -1638,8 +1628,6 @@ export interface HostRuntime {
   stopOtherRoomWork: any
   /** @owner src/host/turns.js */
   stoppedRoomBackgroundAt: any
-  /** @owner src/host/bot-tasks.js */
-  stopRetiringTasks: any
   /** @owner src/host/turns.js */
   stopRoomActivity: any
   /** @owner src/host/groups.js */

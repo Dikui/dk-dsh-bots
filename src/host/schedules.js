@@ -7,6 +7,7 @@ import { apply as registerScheduleTools } from '@deepseek-ai/dsh-tool-schedule'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { resolveSession } from './bot-identity.js'
 import { isContextOnlySource } from './context-messages.js'
 import { createScriptSchedules, isScriptTaskId } from './script-schedules.js'
 import { GROUP_SCHEDULE_LOCKED, redactDeep } from './secrets.js'
@@ -209,7 +210,6 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       scheduleGraceTimer = undefined
       if (disposed) return
       void rt.retireParts?.()
-      void rt.retireTasks?.()
       void rt.heldBack?.()?.catch?.(error => rt.warn('ds-bot: handing on input kept in earlier parts failed: %s', error))
     }, wait)
     scheduleGraceTimer.unref?.()
@@ -241,7 +241,6 @@ export function install(rt, { mountPrivateSchedule } = {}) {
     setService(schedule)
     clearGraceTimer()
     void rt.retireParts?.()
-    void rt.retireTasks?.()
     void rt.heldBack?.()?.catch?.(error => rt.warn('ds-bot: handing on input kept in earlier parts failed: %s', error))
     return () => { if (service === schedule) setService(null) }
   }
@@ -328,32 +327,33 @@ export function install(rt, { mountPrivateSchedule } = {}) {
 
   // The Bot (and group chat) a task's Session speaks for, the group chat for a group's
   // own Session, or nothing for a Session outside the team.
+  const sessionIdentity = sessionId => rt.resolveSession?.(sessionId) ?? resolveSession(rt, sessionId)
   const ownerOf = (sessionId) => {
-    const chat = rt.chatOwners.get(sessionId)
-    if (chat !== undefined) return { botId: chat }
-    const room = rt.roomOf(sessionId)
-    if (room !== undefined) return { roomId: room.id }
-    return rt.groupOwners.get(sessionId) ?? rt.pastOwners.get(sessionId)
+    const info = sessionIdentity(sessionId)
+    if (info.kind === 'none' || (info.kind === 'alias' && info.roomId === undefined)) return undefined
+    return {
+      ...(info.botId !== undefined ? { botId: info.botId } : {}),
+      ...(info.roomId !== undefined ? { roomId: info.roomId } : {}),
+    }
   }
 
   const scripts = createScriptSchedules(rt)
   rt.canScriptSchedule = (sessionId) => {
-    if (!scripts.isAvailable() || rt.readOnly?.() !== undefined || rt.isBotSession?.(sessionId) !== true || rt.taskOwners?.has(sessionId)) return false
-    if (rt.chatOwners?.has(sessionId)) return rt.botOf(rt.chatOwners.get(sessionId)) !== undefined
-    const groupOwner = rt.groupOwners?.get(sessionId)
-    if (groupOwner !== undefined) {
-      const room = rt.roomOf(groupOwner.roomId)
-      return room !== undefined && room.members?.includes(groupOwner.botId) && rt.botOf(groupOwner.botId) !== undefined
+    if (!scripts.isAvailable() || rt.readOnly?.() !== undefined) return false
+    const info = sessionIdentity(sessionId)
+    if (info.kind === 'chat') return info.botId !== undefined && rt.botOf(info.botId) !== undefined
+    if (info.kind === 'group') {
+      const room = rt.roomOf(info.roomId)
+      return room !== undefined && room.members?.includes(info.botId) && rt.botOf(info.botId) !== undefined
     }
     return false
   }
 
   function groupScheduleRoomFor(sessionId) {
-    if (rt.chatOwners.has(sessionId) || rt.taskOwners.has(sessionId)) return undefined
-    const owner = rt.groupOwners.get(sessionId)
-    if (owner === undefined || rt.botOf(owner.botId) === undefined) return undefined
-    const room = rt.roomOf(owner.roomId)
-    return room?.members.includes(owner.botId) ? room : undefined
+    const info = sessionIdentity(sessionId)
+    if (info.kind !== 'group' || info.botId === undefined || rt.botOf(info.botId) === undefined) return undefined
+    const room = rt.roomOf(info.roomId)
+    return room?.members.includes(info.botId) ? room : undefined
   }
   rt.canScheduleInGroup = sessionId => rt.readOnly() === undefined && hasGroupScheduleService() && groupScheduleRoomFor(sessionId) !== undefined
 
@@ -462,7 +462,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
   const known = owner => owner !== undefined && (owner.botId === undefined ? rt.roomOf(owner.roomId) !== undefined : rt.botOf(owner.botId) !== undefined)
   const roomOfSchedule = (entry) => {
     const id = sessionOf(entry)
-    return id === undefined ? undefined : (ownerOf(id) ?? rt.taskOwners?.get(id))?.roomId
+    return id === undefined ? undefined : ownerOf(id)?.roomId
   }
   async function roomsMatchingSchedules(mask) {
     const schedule = service
@@ -500,12 +500,15 @@ export function install(rt, { mountPrivateSchedule } = {}) {
       : redactDeep(block, mask))
   }
 
-  // A group's own relay Session: its current part (`roomOwners`, plus the first part the
-  // room id itself answers for) or an earlier part still lying around (`pastOwners` keeps
-  // one with a roomId and no botId, unlike a member's own segments). Member sessions and
-  // Bot chats are never relay Sessions.
-  const isRelaySession = (sessionId) => rt.roomOf(sessionId) !== undefined
-    || (rt.pastOwners?.get(sessionId)?.roomId !== undefined && rt.pastOwners.get(sessionId).botId === undefined)
+  // A group's own relay Session: its current part (`relay`) or an earlier part still
+  // lying around (`past` with a roomId and no botId, unlike a member's own segments).
+  // Member sessions and Bot chats are never relay Sessions.
+  const isRelaySession = (sessionId) => {
+    const info = sessionIdentity(sessionId)
+    return info.kind === 'relay'
+      || (info.kind === 'past' && info.roomId !== undefined && info.botId === undefined)
+      || (info.kind === 'alias' && info.roomId !== undefined)
+  }
 
   // Every `[SCHEDULE CHANGE]` notice a relay Session's durable inbox still holds, in both
   // pending lists, is noise the relay never reads. Removing each one durably (one splice

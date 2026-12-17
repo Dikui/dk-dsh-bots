@@ -6248,7 +6248,6 @@ export function install(rt) {
   ctx.on('agent/status', ({ agent, status }) => {
     if (status === 'idle') {
       inFlightRouteEpoch.delete(agent.id)
-      rt.retireSettledTasksAfterIdle?.(agent.id)
     }
     if (status === 'idle' && rt.isBotSession(agent.id)) {
       releaseRescued(agent)

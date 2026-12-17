@@ -8,7 +8,6 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { install as installCoordDb, openCoordinationDb } from '../src/host/coordination-db.js'
 import { install as installHandoffs } from '../src/host/handoffs.js'
-import { install as installBotTasks } from '../src/host/bot-tasks.js'
 
 const tempDirs = []
 const openDbs = []
@@ -209,12 +208,12 @@ describe('#2974 ghost waits and legacy migration terminal-work safety', () => {
     assert.ok(askerInbox.some(m => m.kind === 'answer' && m.bodyPreview.includes('ended') && m.bodyPreview.includes('before answering')))
   })
 
-  it('reconcileTasksAfterRestart unstarves waiting parents of retired task:* works and waitingView/statusOf ignore terminal calls', async () => {
-    const { dir } = makeDbPath('reconcile-tasks')
+  it('waitingView/statusOf ignore terminal call rows', () => {
+    const { dir } = makeDbPath('ghost-wait-terminal-call')
     const state = {
       bots: {
-        main: { id: 'main', name: 'Chief', role: 'main', sessionId: 'sess-main', tasks: [{ id: 'old-task', status: 'running', sessionId: 'sess-old-task' }] },
-        worker: { id: 'worker', name: 'Builder', role: 'member', sessionId: 'sess-worker', tasks: [] },
+        main: { id: 'main', name: 'Chief', role: 'main', sessionId: 'sess-main' },
+        worker: { id: 'worker', name: 'Builder', role: 'member', sessionId: 'sess-worker' },
       },
       rooms: {},
       exchanges: [],
@@ -246,38 +245,9 @@ describe('#2974 ghost waits and legacy migration terminal-work safety', () => {
     installCoordDb(rt)
     openDbs.push(rt.coordDb)
     installHandoffs(rt)
-    installBotTasks(rt)
 
-    const fgMain = rt.ensureForegroundWorkForBot('main')
-    rt.coordDb.createWork({
-      workId: 'task:old-task',
-      botId: 'worker',
-      kind: 'task',
-      logicalAddress: 'task:old-task',
-      sessionId: 'sess-old-task',
-      status: 'waiting',
-    })
-    rt.coordDb.createCall({
-      callId: 'call:old-task',
-      parentWorkId: fgMain.workId,
-      childWorkId: 'task:old-task',
-      callerBotId: 'main',
-      calleeBotId: 'worker',
-      returnAddress: 'foreground:main',
-    })
-    // Park fgMain in waiting on that legacy task.
-    rt.coordDb.parkWaiting(fgMain.workId)
-    assert.equal(rt.coordDb.getWork(fgMain.workId).status, 'waiting')
-
-    await rt.reconcileTasksAfterRestart(new Set())
-
-    assert.equal(rt.coordDb.getWork('task:old-task').status, 'stopped')
-    assert.equal(rt.coordDb.getWork(fgMain.workId).status, 'idle')
-    assert.equal(rt.statusOf('main'), 'idle')
-    assert.deepEqual(rt.waitingView(), {})
-
-    // Defense in depth: even before a sweep runs, a wait pointing at a terminal call row
-    // must not render as a ghost wait in waitingView() or statusOf().
+    // A wait pointing at a terminal call row must not render as a ghost wait
+    // in waitingView() or statusOf().
     rt.coordDb.createWork({ workId: 'w-live-parent', botId: 'main', kind: 'task', logicalAddress: 'task:w-live-parent', sessionId: 'sess-main', status: 'waiting' })
     rt.coordDb.createWork({ workId: 'w-live-child', botId: 'worker', kind: 'task', logicalAddress: 'task:w-live-child', sessionId: 'sess-worker', status: 'waiting' })
     rt.coordDb.createCall({

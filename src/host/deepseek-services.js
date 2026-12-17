@@ -8,7 +8,6 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { serviceOf } from './services.js'
 import { own } from './store.js'
 
 // The text answer every team tool gives (tools.js exports the same shape).
@@ -16,7 +15,6 @@ const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 
 
 const OFFICIAL_ORIGIN = 'https://api.deepseek.com'
 const DEFAULT_REF = 'DEEPSEEK_API_KEY'
-const PROVIDER = 'deepseek-official'
 const ASR_PROVIDER_ID = 'deepseek-asr'
 // The API detects the language itself; 'auto' is the only honest hint to advertise.
 const ASR_LANGUAGES = ['auto']
@@ -63,70 +61,14 @@ const servicePrefs = rt => ({ ...defaultServices(), ...normalizeServices(rt.stat
 export function install(rt) {
   const { ctx } = rt
   const credentials = () => rt.botModelServices?.credentials ?? ctx.get?.('credentials')
-  const isRef = value => /^[A-Za-z_][A-Za-z0-9_]*$/.test(value)
 
-  // The official DeepSeek route may point somewhere else — a gateway the user gave a
-  // baseURL in settings, or DEEPSEEK_BASE_URL in the launch environment (the adapter's
-  // own precedence: profile value, then the env override, then the default). Then its
-  // stored key is that gateway's, and must not go to api.deepseek.com — not even when
-  // it happens to be named DEEPSEEK_API_KEY. `route` answers {ref} or {blocked} when
-  // the same name would leak it.
-  const BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
-  function keyRoute() {
-    let ref = DEFAULT_REF
-    // Never resolve the host's model key for standalone paid services.
-    if (rt.botModelServices?.native) return { ref: DEFAULT_REF }
-    const entry = ctx.llm?.listConfigurableProviders?.().find(candidate => candidate.provider === (rt.botModelServices ? 'deepseek' : PROVIDER))
-    if (entry === undefined) {
-      const rawEnvURL = ctx.get?.('launchEnvironment')?.get?.(BASE_URL_ENV)?.value
-      const envURL = typeof rawEnvURL === 'string' && rawEnvURL.trim() !== '' ? rawEnvURL : undefined
-      let envOrigin
-      try { envOrigin = envURL === undefined ? undefined : new URL(envURL).origin } catch { envOrigin = 'unparseable' }
-      // Without a route there is no profile to name another ref, so DEEPSEEK_API_KEY
-      // is the only credential an independent service could mean — unless the env
-      // points the route elsewhere: then a DEEPSEEK_API_KEY set for that env is the
-      // gateway's key under the official name.
-      if (envOrigin !== undefined && envOrigin !== OFFICIAL_ORIGIN) return { blocked: `DEEPSEEK_BASE_URL points at another endpoint and the only credential name is ${DEFAULT_REF}; DS Bot cannot tell that key from the official DeepSeek API key` }
-      return { ref: DEFAULT_REF }
-    }
-    const section = ctx.get?.('settings')?.describe?.({ redactSecrets: true })?.find(section => section.ns === entry.settingsNs)
-    const profile = entry.settingsPath.reduce((value, key) => value?.[key], section?.value)
-    if (typeof profile?.apiKeyEnv === 'string' && isRef(profile.apiKeyEnv)) ref = profile.apiKeyEnv
-    // The adapter's real endpoint: the profile's baseURL, then the env override
-    // (the names the adapter publishes, plus the one this repo's adapter reads),
-    // then the shipped default. Any origin that is not api.deepseek.com is another
-    // server whose key must not leave under the official name.
-    const env = ctx.get?.('launchEnvironment')
-    const envURL = [...(entry.baseURLEnv ?? []), BASE_URL_ENV]
-      .map(name => env?.get?.(name)?.value).find(value => typeof value === 'string' && value !== '')
-    // The descriptor carries no defaultBaseURL: the shipped endpoint is the
-    // adapter's own default (dsh-llm-deepseek's PUBLIC_BASE_URL), which is
-    // api.deepseek.com — used only when neither profile nor env overrides it.
-    const baseURL = typeof profile?.baseURL === 'string' && profile.baseURL.trim() !== '' ? profile.baseURL
-      : (envURL !== undefined ? envURL : (entry.defaultBaseURL ?? 'https://api.deepseek.com/anthropic'))
-    let official = false
-    try {
-      official = baseURL !== undefined && new URL(baseURL).origin === OFFICIAL_ORIGIN
-    } catch { official = false }
-    if (official) return { ref }
-    // The route is not the official endpoint, so the key its profile names is the
-    // other server's. A custom env name is harmless: the independent ref below still
-    // resolves DEEPSEEK_API_KEY. Only when both names coincide would the other
-    // server's key go out under the official name, so that combination is refused.
-    if (ref === DEFAULT_REF) {
-      return { blocked: `the DeepSeek model route points at another endpoint and stores its key as ${DEFAULT_REF}; DS Bot cannot tell that key from the official DeepSeek API key` }
-    }
-    return { ref: DEFAULT_REF }
-  }
-
-  // A plain-string ref rides the credentials seam the same way providers.js' set does.
+  // Always resolve through Bot-isolated auxiliary credentials under DEEPSEEK_API_KEY
+  // rather than inspecting host model routes or launch environment.
   async function describeKey() {
-    const route = keyRoute()
-    if (route.blocked !== undefined) return { ref: DEFAULT_REF, configured: false, reason: `DS Bot cannot tell the DeepSeek key from another server's: ${route.blocked}. These services stay off until the DeepSeek model route points at api.deepseek.com or its key uses another credential name.` }
     const creds = credentials()
-    if (creds === undefined) return { ref: route.ref, configured: false, reason: 'This DSH has no credential store.' }
-    const info = await creds.describe(route.ref).catch(() => undefined)
-    return { ref: route.ref, configured: info?.configured === true }
+    if (creds === undefined) return { ref: DEFAULT_REF, configured: false, reason: 'This DSH has no credential store.' }
+    const info = await creds.describe(DEFAULT_REF).catch(() => undefined)
+    return { ref: DEFAULT_REF, configured: info?.configured === true }
   }
 
   // The value itself, resolved only at call time (a changed key reaches the next call).
@@ -250,7 +192,6 @@ export function install(rt) {
   // exactly "the API key resolves", which the Settings page renders as setup state.
   // The registry itself tracks provider registration; this flag lets the status
   // answer why it did not happen (service missing vs. id taken).
-  let asrRegistration = 'pending'
   let asrReady = null
   const asrListeners = new Set()
   let asrGeneration = 0
@@ -370,77 +311,38 @@ export function install(rt) {
   }
   scheduleAsrRefresh()
 
-  const mountAsr = (sub) => {
-    sub.effect(() => {
-      let unregister
-      try {
-        const service = serviceOf(ctx, 'speechToText')
-        if (typeof service?.register !== 'function') return
-        unregister = service.register(asrProvider)
-        asrRegistration = 'registered'
-        scheduleAsrRefresh()
-      } catch (error) {
-        asrRegistration = `another provider already answers as ${ASR_PROVIDER_ID}: ${error?.message ?? error}`
-      }
-      // Readiness re-reads on key changes, on the route's settings document
-      // (baseURL/apiKeyEnv may move the effective endpoint), and on the provider
-      // directory changing — each can change what the key means.
-      const offs = [
-        ctx.on?.('credentials/reference-updated', scheduleAsrRefresh),
-        ctx.on?.('settings/document-updated', scheduleAsrRefresh),
-        ctx.on?.('llm/adapters-updated', scheduleAsrRefresh),
-      ]
-      return async () => {
-        asrRegistration = 'pending'
-        cancelAsrRefresh()
-        for (const off of offs) off?.()
-        if (unregister !== undefined) await unregister()
-      }
-    }, 'ds-bot: deepseek speech provider')
-  }
-  // In the fork, only the Bot API can select or invoke this recognizer.
+  // Only the Bot API can select or invoke this recognizer.
   // Absence of an explicit Bot selection must never imply cloud consent.
-  if (rt.botModelServices) {
-    asrRegistration = 'registered'
-    const check = id => {
-      if (id !== ASR_PROVIDER_ID) throw invalid('Select a recognizer in Bots settings')
-    }
-    rt.botSpeechController = {
-      async catalog() {
-        await rt.load()
-        await refreshAsrKey()
-        return {
-          providers: [{ ...asrProvider.info, preparation: asrProvider.preparation.snapshot() }],
-          selection: { providerId: servicePrefs(rt).asr === true ? ASR_PROVIDER_ID : '', language: 'auto' },
-          maxDurationSeconds: ASR_MAX_SECONDS, maxAudioBytes: ASR_MAX_BYTES,
-        }
-      },
-      async configure(patch) {
-        check(patch.providerId)
-        await rt.load()
-        if (servicePrefs(rt).asr !== true) await updateServices({ asr: true })
-        return this.catalog()
-      },
-      async prepare(id) { check(id); await refreshAsrKey() },
-      async cancelPreparation(id) { check(id); return false },
-      async transcribe({ providerId, audioBase64 }, signal) {
-        check(providerId)
-        await rt.load()
-        if (servicePrefs(rt).asr !== true) throw refused('Enable dictation in Bots settings first')
-        if (typeof audioBase64 !== 'string' || audioBase64.length > 4 * Math.ceil(ASR_MAX_BYTES / 3)) throw invalid('Invalid audio size')
-        const audio = Buffer.from(audioBase64, 'base64')
-        if (audio.toString('base64') !== audioBase64 || !wavSeconds(audio)) throw invalid('Expected a PCM16 WAV recording')
-        return asrProvider.transcribe({ audio }, signal)
-      },
-    }
-  } else if (typeof ctx.inject === 'function') {
-    try {
-      ctx.inject(['speechToText'], mountAsr)
-    } catch {
-      // speechToText absent from this composition: ASR stays unregistered.
-    }
-  } else if (ctx.get?.('speechToText') !== undefined) {
-    mountAsr(ctx)
+  const checkAsrProvider = id => {
+    if (id !== ASR_PROVIDER_ID) throw invalid('Select a recognizer in Bots settings')
+  }
+  rt.botSpeechController = {
+    async catalog() {
+      await rt.load()
+      await refreshAsrKey()
+      return {
+        providers: [{ ...asrProvider.info, preparation: asrProvider.preparation.snapshot() }],
+        selection: { providerId: servicePrefs(rt).asr === true ? ASR_PROVIDER_ID : '', language: 'auto' },
+        maxDurationSeconds: ASR_MAX_SECONDS, maxAudioBytes: ASR_MAX_BYTES,
+      }
+    },
+    async configure(patch) {
+      checkAsrProvider(patch.providerId)
+      await rt.load()
+      if (servicePrefs(rt).asr !== true) await updateServices({ asr: true })
+      return this.catalog()
+    },
+    async prepare(id) { checkAsrProvider(id); await refreshAsrKey() },
+    async cancelPreparation(id) { checkAsrProvider(id); return false },
+    async transcribe({ providerId, audioBase64 }, signal) {
+      checkAsrProvider(providerId)
+      await rt.load()
+      if (servicePrefs(rt).asr !== true) throw refused('Enable dictation in Bots settings first')
+      if (typeof audioBase64 !== 'string' || audioBase64.length > 4 * Math.ceil(ASR_MAX_BYTES / 3)) throw invalid('Invalid audio size')
+      const audio = Buffer.from(audioBase64, 'base64')
+      if (audio.toString('base64') !== audioBase64 || !wavSeconds(audio)) throw invalid('Expected a PCM16 WAV recording')
+      return asrProvider.transcribe({ audio }, signal)
+    },
   }
 
   // ---- text-to-speech -----------------------------------------------------------
@@ -712,7 +614,6 @@ export function install(rt) {
   async function servicesStatus() {
     const key = await refreshAsrKey()
     const prefs = servicePrefs(rt)
-    const speechService = rt.botSpeechController !== undefined || ctx.get?.('speechToText') !== undefined
     return {
       endpoint: OFFICIAL_ORIGIN,
       key,
@@ -730,19 +631,12 @@ export function install(rt) {
         reason: key.configured !== true ? (key.reason ?? `The DeepSeek API key (${key.ref}) is not set`) : undefined,
       },
       speech: {
-        registered: asrRegistration === 'registered',
+        registered: true,
         providerId: ASR_PROVIDER_ID,
-        // Absent preference reads as enabled: dictation only ever runs after the
-        // user selects this recognizer, so nothing is silently on — and nothing
-        // an upgrade writes turns an existing selection off.
-        enabled: rt.botModelServices ? prefs.asr === true : prefs.asr !== false,
+        enabled: prefs.asr === true,
         configured: key.configured,
-        ready: asrRegistration === 'registered' && key.configured === true && asrReady === true,
-        reason: speechService === false ? 'This DSH has no speech-to-text service (voice input is not mounted)'
-          : asrRegistration === 'pending' ? 'The speech provider is registering'
-            : asrRegistration === 'registered'
-              ? (key.configured !== true ? (key.reason ?? `The DeepSeek API key (${key.ref}) is not set`) : undefined)
-              : asrRegistration,
+        ready: key.configured === true && asrReady === true,
+        reason: key.configured !== true ? (key.reason ?? `The DeepSeek API key (${key.ref}) is not set`) : undefined,
       },
       preferences: prefs,
     }

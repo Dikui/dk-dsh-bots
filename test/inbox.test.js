@@ -260,16 +260,9 @@ test('the inbox lists what waits on the user, by group, the longest wait first',
 
 test('a card asked in a background task names the task', async (t) => {
   const state = team()
-  // A task a restart left running is settled at start (bot-tasks.js); once it is,
-  // the start is over and a task added now stays.
-  state.bots.coder.tasks = [{ id: 'task-0', sessionId: 'coder-old-task', title: 'Left over', status: 'running' }]
+  state.bots.coder.tasks = [{ id: 'task-1', sessionId: 'coder-task', title: 'Nightly check', status: 'running' }]
   const { rt } = openHost(t, state)
   await rt.load()
-  for (let tries = 0; rt.state.bots.coder.tasks.some(task => task.id === 'task-0' && task.status === 'running'); tries += 1) {
-    assert.ok(tries < 200, 'the left-over task is settled at start')
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-  rt.state.bots.coder.tasks.push({ id: 'task-1', sessionId: 'coder-task', title: 'Nightly check', status: 'running' })
   rt.state.questions['coder-task'] = { id: 'q-task', question: 'Skip the flaky test?', options: [{ label: 'Yes' }, { label: 'No' }], multiSelect: false, askedAt: 38 }
   await rt.save()
   const item = rt.inboxView().items.find(entry => entry.id === 'question:q-task')

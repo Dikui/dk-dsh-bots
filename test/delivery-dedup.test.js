@@ -533,45 +533,6 @@ test('restart settles a handoff task even when DSH page reads this.ctx', async (
   await host.stop()
 })
 
-test('restart retires legacy active background tasks without leaking them into foreground', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-dedup-retired-task-'))
-  const seed = baseSeed()
-  seed.bots.b.tasks = [{ id: 'task-1', sessionId: 'b-task-new', segments: [{ sessionId: 'b-task-old' }], title: 'Background task', status: 'running' }]
-  writeFileSync(join(home, 'state.json'), JSON.stringify(seed))
-  seedCoord(home, (db) => {
-    db.ensureForegroundWork({ botId: 'b', workId: 'fg:b', logicalAddress: 'foreground:b', sessionId: 'b' })
-    db.createWork({ workId: 'task:task-1', botId: 'b', kind: 'task', logicalAddress: 'task:task-1', status: 'idle', parentWorkId: 'fg:b', sessionId: 'b-task-new' })
-  })
-  const host = await createRestartHost(t, home, new Map())
-  t.after(async () => {
-    await host.stop()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 })
-  })
-  await host.rt.adoptLiveWork()
-  assert.deepEqual(host.agentOf('b').calls, [], 'the foreground must not receive retired task traffic')
-  assert.equal(host.rt.state.bots.b.tasks[0].status, 'stopped')
-  assert.equal(host.rt.state.bots.b.tasks[0].retired, true)
-})
-
-test('restart never leaks a failed task session into foreground during legacy inflight migration', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-dedup-failed-task-'))
-  const seed = baseSeed()
-  seed.bots.b.tasks = [{ id: 'task-1', sessionId: 'b-task', title: 'Background task', status: 'failed' }]
-  writeFileSync(join(home, 'state.json'), JSON.stringify(seed))
-  const args = { fromId: 'a', toId: 'b', sessionId: 'b-task', role: 'reply', exchangeId: 'reply', text: 'Result for the failed task' }
-  writeFileSync(join(home, 'inflight.json'), JSON.stringify({ turns: {}, queued: { 'b-task': [{ at: 1, args }] } }))
-  const host = await createRestartHost(t, home, new Map())
-  t.after(async () => {
-    await host.stop()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 })
-  })
-  await host.rt.adoptLiveWork()
-  await host.rt.reconcileTasksAfterRestart()
-  // v2 strict isolation: terminal/failed task sessions are NEVER routed into foreground chat!
-  assert.deepEqual(host.agentOf('b-task').calls, [])
-  assert.deepEqual(host.agentOf('b').calls, [], 'failed background task session must never leak into foreground chat')
-})
-
 test('answerSender keeps separate continuations for distinct parent works sharing a failed turn', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-dedup-parents-'))
   const seed = baseSeed()

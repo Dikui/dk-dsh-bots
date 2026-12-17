@@ -817,15 +817,10 @@ test('pruned private task history stays protected after reloading state and dele
   const { rt, run, state, stop } = await start()
   t.after(stop)
   const bot = rt.botOf(P)
-  bot.tasks = Array.from({ length: 51 }, (_, n) => ({
-    id: `task-${n}`, sessionId: `retired-private-${n}`, status: 'completed',
-  }))
-  bot.tasks[0].segments = [{ sessionId: 'retired-private-earlier' }]
-  await rt.reconcileTasksAfterRestart()
+  bot.retiredTaskSessions = ['retired-private-0', 'retired-private-earlier']
+  await rt.save()
   const saved = state().bots[P]
-  assert.equal(saved.tasks.length, 50)
   assert.deepEqual(saved.retiredTaskSessions, ['retired-private-0', 'retired-private-earlier'])
-  rt.state.bots[P] = saved
   const ids = { session_ids: saved.retiredTaskSessions }
   assert.match((await run('session_search', ids, 'b')).error, CLOSED)
   assert.deepEqual(await run('session_search', ids, P), { ran: true })

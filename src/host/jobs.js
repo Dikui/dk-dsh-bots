@@ -3,6 +3,7 @@
 // inspecting live logs in the desktop window never advances the model's cursor or
 // suppresses completion notices. Human cancellation passes `'cancelled by the user'`,
 // matching `@deepseek-ai/dsh-api-job-controller`.
+import { liveSessionIds } from './bot-identity.js'
 import { serviceOf, unwrapService } from './services.js'
 import { ownedJob, ownedJobs, ownsRuntimeSession } from './job-owner.js'
 import { installJobTools } from './job-tools.js'
@@ -126,17 +127,15 @@ export function install(rt) {
     }
     source = current
     if (typeof jobs?.events?.subscribe !== 'function') return
-    for (const map of [rt.chatOwners, rt.groupOwners, rt.roomOwners]) {
-      for (const id of map?.keys() ?? []) {
-        if (!ownsRuntimeSession(rt, id) || subscriptions.has(id)) continue
-        try {
-          const off = jobs.events.subscribe({ owner: id }, event => {
-            const job = event?.type === 'output' ? event : event?.job
-            if (!disposed && current === source && job?.owner === id && ownsRuntimeSession(rt, id)) scheduleNotice(id, job.id)
-          })
-          subscriptions.set(id, off)
-        } catch { /* optional event service; retry on next sync */ }
-      }
+    for (const id of liveSessionIds(rt)) {
+      if (!ownsRuntimeSession(rt, id) || subscriptions.has(id)) continue
+      try {
+        const off = jobs.events.subscribe({ owner: id }, event => {
+          const job = event?.type === 'output' ? event : event?.job
+          if (!disposed && current === source && job?.owner === id && ownsRuntimeSession(rt, id)) scheduleNotice(id, job.id)
+        })
+        subscriptions.set(id, off)
+      } catch { /* optional event service; retry on next sync */ }
     }
   }
   rt.syncJobOwners = attachEvents

@@ -9,7 +9,6 @@ import { install as installCoordDb } from '../src/host/coordination-db.js'
 import { install as installStore } from '../src/host/store.js'
 import { install as installAdapter, inspectDeliveryStatusFromEvents, createPersistedSessionFileProbe } from '../src/host/dsh-adapter.js'
 import { install as installResume } from '../src/host/resume.js'
-import { install as installBotTasks } from '../src/host/bot-tasks.js'
 import { install as installDelivery } from '../src/host/delivery.js'
 import { SOURCE_KIND } from '../src/host/constants.js'
 
@@ -2186,7 +2185,6 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
         return { status: 'not_found', consumed: false, toolCalls: 0, interruptedTools: [] }
       },
     })
-    let legacyMarkerBuilds = 0
     const rt = {
       ctx,
       home,
@@ -2197,15 +2195,10 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
       resolveAgent: async id => ctx.get('agents').get(id),
       resolveLogicalSession: () => undefined,
       chatOf: botId => (botId === 'botBind' ? 'sess-bot-bind' : undefined),
-      startupLegacyTaskWorkMatcher: () => {
-        legacyMarkerBuilds += 1
-        return () => false
-      },
     }
     installCoordDb(rt)
     installAdapter(rt)
     installResume(rt)
-    rt.reconcileTasksAfterRestart = async () => {}
     rt.settleRoomBatches = async () => {}
     rt.reconcileApiRuns = async () => {}
 
@@ -2240,7 +2233,6 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     releaseStatus.resolve()
     await startup
     assert.equal(rt.coordDb.getWork('w-pending-bind-startup').sessionId, 'sess-bot-bind', 'binding recovery binds the interrupted delegation')
-    assert.equal(legacyMarkerBuilds, 1, 'startup legacy markers are built once outside the queued-work loop')
     ctx.dispose()
   })
 
@@ -2272,9 +2264,9 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     installCoordDb(rt)
     installAdapter(rt)
     installResume(rt)
-    let startupKeepSessions
-    rt.reconcileTasksAfterRestart = async (keepSessions) => {
-      startupKeepSessions = new Set(keepSessions)
+    let settledRoomBatches = false
+    rt.settleRoomBatches = async () => {
+      settledRoomBatches = true
     }
 
     rt.coordDb.createWork({ workId: 'w-stuck-startup', botId: 'botStuck', kind: 'task', sessionId: 'sess-stuck' })
@@ -2292,104 +2284,10 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
       await new Promise(resolve => setTimeout(resolve, 5))
     }
     assert.equal(healthyAgent.followups.length, 1, 'healthy ready work dispatches while the first D2 query is still hung')
-    assert.equal(startupKeepSessions, undefined, 'task retirement waits for interrupted-delivery reconciliation')
+    assert.equal(settledRoomBatches, false, 'post-delivery startup settlement waits for interrupted-delivery reconciliation')
     await adoption
-    assert.equal(startupKeepSessions?.has('sess-stuck'), true, 'task retirement keeps a Session whose delivery adoption is still in progress')
+    assert.equal(settledRoomBatches, true, 'post-delivery startup settlement runs after interrupted-delivery reconciliation completes')
     assert.equal(rt.coordDb.getWork('w-stuck-startup').status, 'needs_verification', 'the hung first query is bounded and isolated')
-    ctx.dispose()
-  })
-
-
-  it('startup dispatch barrier fails closed before the legacy task matcher is installed', async () => {
-    const home = makeHome()
-    const agent = makeFakeAgent('sess-legacy-early')
-    const gate = Promise.withResolvers()
-    const entered = Promise.withResolvers()
-    const ctx = makeFakeCtx({ agentsMap: new Map([['sess-legacy-early', agent]]) })
-    const rt = {
-      ctx,
-      home,
-      state: { bots: {}, rooms: {}, works: {} },
-      load: async () => {},
-      readOnly: () => undefined,
-      warn: () => {},
-      resolveAgent: async id => ctx.get('agents').get(id),
-      adoptLiveTurnMaps: async () => { entered.resolve(); await gate.promise },
-      startupLegacyTaskWorkMatcher: () => work => work.workId.startsWith('task:'),
-    }
-    installCoordDb(rt)
-    installAdapter(rt)
-    installResume(rt)
-    rt.reconcileTasksAfterRestart = async () => {}
-    rt.settleRoomBatches = async () => {}
-    rt.reconcileApiRuns = async () => {}
-
-    rt.coordDb.createWork({ workId: 'task:legacy-fail-closed', botId: 'botA', kind: 'task', logicalAddress: 'task:legacy-fail-closed', sessionId: 'sess-legacy-early' })
-    rt.coordDb.receiveMessage({ workId: 'task:legacy-fail-closed', kind: 'request', bodyPreview: 'legacy', payload: { role: 'request', text: 'legacy' }, wake: true })
-    const startup = rt.adoptLiveWork()
-    await entered.promise
-    assert.equal(rt.isAdoptingLiveWork(), true)
-    await rt.kickScheduler()
-    assert.equal(await eventually(() => agent.followups.length > 0, 80), false, 'full scheduler kick cannot race before startup classification exists')
-    assert.equal(rt.coordDb.getWork('task:legacy-fail-closed').status, 'queued')
-    gate.resolve()
-    await startup
-    ctx.dispose()
-  })
-
-  it('startup dispatch barrier also holds persistent card continuations through full and periodic scans', async () => {
-    const home = makeHome()
-    const agent = makeFakeAgent('sess-legacy-card-startup')
-    const gate = Promise.withResolvers()
-    const entered = Promise.withResolvers()
-    const ctx = makeFakeCtx({ agentsMap: new Map([['sess-legacy-card-startup', agent]]) })
-    const rt = {
-      ctx,
-      home,
-      state: { bots: {}, rooms: {}, works: {} },
-      load: async () => {},
-      readOnly: () => undefined,
-      warn: () => {},
-      resolveAgent: async id => ctx.get('agents').get(id),
-      adoptLiveTurnMaps: async () => { entered.resolve(); await gate.promise },
-    }
-    installCoordDb(rt)
-    installAdapter(rt)
-    installResume(rt)
-    installBotTasks(rt)
-    rt.settleRoomBatches = async () => {}
-    rt.reconcileApiRuns = async () => {}
-
-    const workId = 'task:legacy-card-startup'
-    rt.coordDb.createWork({ workId, botId: 'botA', kind: 'task', logicalAddress: workId, sessionId: agent.id })
-    rt.coordDb.receiveMessage({ workId, kind: 'request', bodyPreview: 'legacy', payload: { role: 'request', text: 'legacy' }, wake: true })
-    rt.coordDb.updateWorkMeta(workId, meta => ({
-      ...(meta ?? {}),
-      pendingDirectContinuations: [{
-        workId,
-        sessionId: agent.id,
-        idempotencyKey: 'coord-direct:legacy-card-startup',
-        continuationToken: 'legacy-card-startup-token',
-        state: 'pending',
-        content: [{ type: 'text', text: 'Legacy card reply' }],
-        source: { kind: 'user-question-reply' },
-      }],
-    }))
-
-    const startup = rt.adoptLiveWork()
-    await entered.promise
-    assert.equal(rt.startupDispatchHoldReason(rt.coordDb.getWork(workId)), 'startup_recovery_classifier_pending')
-    await rt.kickScheduler()
-    assert.equal(agent.followups.length, 0, 'full scheduler scan must not claim the persistent card continuation before classification')
-    assert.equal(rt.coordDb.getWork(workId).status, 'queued')
-    rt.reconcileScheduler({ reason: 'test_startup_card_scan', kick: false })
-    await new Promise(resolve => setTimeout(resolve, 30))
-    assert.equal(agent.followups.length, 0, 'periodic reconcile scan uses the same startup barrier')
-    assert.equal(rt.coordDb.getWork(workId).status, 'queued')
-    gate.resolve()
-    await startup
-    assert.equal(agent.followups.length, 0, 'upgrade migration stops the legacy task before the continuation can commit')
-    assert.equal(rt.coordDb.getWork(workId).status, 'stopped')
     ctx.dispose()
   })
 

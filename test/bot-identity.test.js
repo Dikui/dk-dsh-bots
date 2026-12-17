@@ -8,6 +8,8 @@ import {
   BOT_TYPES,
   SESSION_KINDS,
   SESSION_PROFILES,
+  liveSessionIds,
+  ownershipSignature,
   resolveBotType,
   resolveSession,
   resolveSessionOwnership,
@@ -276,4 +278,38 @@ test('resolveSessionOwnership and resolveSession fall back cleanly for minimal t
   assert.equal(resolveSession(mockRt, 'r1-s').profile, 'relay')
   assert.equal(resolveSession(mockRt, 'r1-b1').profile, 'private')
   assert.equal(resolveSession(mockRt, 'other').kind, 'none')
+})
+
+test('liveSessionIds and ownershipSignature handle map-backed runtimes, minimal map doubles, and state fallbacks', () => {
+  assert.deepEqual(liveSessionIds(undefined), [])
+  assert.equal(ownershipSignature(undefined), '0:0')
+
+  const minimalRt = {
+    chatOwners: new Map([['s-chat', 'b1'], ['s-shared', 'b1']]),
+    groupOwners: new Map([['s-shared', { botId: 'b1', roomId: 'r1' }], ['s-grp', { botId: 'b2', roomId: 'r1' }]]),
+    roomOwners: new Map([['s-relay', 'r1']]),
+  }
+  assert.deepEqual(liveSessionIds(minimalRt), ['s-chat', 's-shared', 's-grp', 's-relay'])
+  assert.equal(ownershipSignature(minimalRt), '2:2')
+  minimalRt.groupOwners.delete('s-grp')
+  assert.equal(ownershipSignature(minimalRt), '2:1')
+
+  // Map-only test double omitting state and groupOwners/roomOwners.
+  assert.deepEqual(liveSessionIds({ chatOwners: new Map([['only-chat', 'b1'], ['', 'skip']]) }), ['only-chat'])
+
+  // State fallback when ownership maps are absent.
+  const stateOnlyRt = {
+    state: {
+      bots: {
+        b1: { id: 'b1', sessionId: 'b1-chat' },
+        b2: { id: 'b2' },
+      },
+      rooms: {
+        r1: { id: 'r1', sessionId: 'r1-relay', sessions: { b1: 'r1-b1', b2: 'b1-chat' } },
+      },
+    },
+    sessionOfRoom: room => room.sessionId,
+  }
+  assert.deepEqual(liveSessionIds(stateOnlyRt), ['b1-chat', 'b2', 'r1-relay', 'r1-b1'])
+  assert.equal(ownershipSignature(stateOnlyRt), '0:0')
 })

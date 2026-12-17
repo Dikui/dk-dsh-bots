@@ -1942,11 +1942,11 @@ test('createRuntime keeps coordination.sqlite uncreated on fresh/settled homes a
         if (loadCalls === 1) await loadGate.promise
         return origLoad(...args)
       }
-      const origReconcileTasks = rt.reconcileTasksAfterRestart
-      rt.reconcileTasksAfterRestart = async (...args) => {
+      const origSettleRoomBatches = rt.settleRoomBatches
+      rt.settleRoomBatches = async (...args) => {
         recoveryCalls += 1
         await recoveryGate.promise
-        return origReconcileTasks?.(...args)
+        return origSettleRoomBatches?.(...args)
       }
 
       const lazyRun = rt.adoptLiveWork({ lazy: true })
@@ -2270,8 +2270,6 @@ test('createRuntime survives corrupt_backup_failed without crashing startup or p
     assert.equal(rt.statusOf?.('a'), 'idle', 'passive statusOf succeeds without throwing')
     const taskView = rt.taskViewOf(rt.state.bots.a)
     assert.deepEqual(taskView, [], 'passive taskViewOf returns empty array cleanly without throwing')
-    await rt.reconcileTasksAfterRestart()
-    assert.equal(rt.state.bots.a.tasks[0].status, 'running', 'reconcileTasksAfterRestart preserves task state instead of crashing or clobbering when ledger backup failed')
     assert.equal(rt.existingCoordDb(), null, 'passive existingCoordDb returns null without creating an empty ledger')
     assert.throws(
       () => rt.coordDb,

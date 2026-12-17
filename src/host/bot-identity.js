@@ -248,6 +248,52 @@ export function resolveSessionOwnership(rt, sessionId) {
 }
 
 /**
+ * Enumerate unique live session IDs across Bot chats, group member sessions,
+ * and room relay sessions, falling back to `state` when ownership maps are absent.
+ */
+export function liveSessionIds(rt) {
+  if (!rt) return []
+  const ids = new Set()
+  const hasMaps = rt.chatOwners !== undefined || rt.groupOwners !== undefined || rt.roomOwners !== undefined
+  if (hasMaps) {
+    for (const map of [rt.chatOwners, rt.groupOwners, rt.roomOwners]) {
+      if (!map) continue
+      const keys = typeof map.keys === 'function' ? map.keys() : map
+      for (const id of keys) {
+        if (typeof id === 'string' && id !== '') ids.add(id)
+      }
+    }
+    return [...ids]
+  }
+  if (rt.state?.bots && typeof rt.state.bots === 'object') {
+    for (const [id, bot] of Object.entries(rt.state.bots)) {
+      if (!bot || typeof bot !== 'object') continue
+      const sid = nonEmpty(bot.sessionId) ?? nonEmpty(bot.id) ?? nonEmpty(id)
+      if (sid !== undefined) ids.add(sid)
+    }
+  }
+  if (rt.state?.rooms && typeof rt.state.rooms === 'object') {
+    for (const room of Object.values(rt.state.rooms)) {
+      if (!room || typeof room !== 'object') continue
+      const roomSid = sessionOfRoom(rt, room)
+      if (roomSid !== undefined) ids.add(roomSid)
+      for (const sid of Object.values(room.sessions ?? {})) {
+        const clean = nonEmpty(sid)
+        if (clean !== undefined) ids.add(clean)
+      }
+    }
+  }
+  return [...ids]
+}
+
+/**
+ * O(1) ownership map size signature for policy change detection.
+ */
+export function ownershipSignature(rt) {
+  return `${rt?.chatOwners?.size ?? 0}:${rt?.groupOwners?.size ?? 0}`
+}
+
+/**
  * Resolve unified session identity:
  * `{ kind, botId, roomId, isPrivate, botType, profile }`.
  */

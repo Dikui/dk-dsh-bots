@@ -11,6 +11,7 @@ import { LEGACY_EXECUTABLES, LEGACY_NAME } from '../legacy.mjs'
 import { classify, isComputerTool, levelAllows, LEVELS, DRIVER_GLOBAL, DRIVER_LISTINGS, DRIVER_REFUSED } from './catalog.js'
 import { createLeases } from './leases.js'
 import { prepareComputerHelper } from './mac-helper.js'
+import { ownershipSignature, resolveSession } from '../bot-identity.js'
 import { REPLY_KIND, SOURCE_KIND } from '../constants.js'
 import { output, toolNamesOf } from '../tools.js'
 
@@ -896,7 +897,7 @@ export function install(rt, privateComputer = undefined) {
   const computerPolicySig = () => {
     const bots = Object.values(state.bots ?? {})
     const rooms = Object.values(state.rooms ?? {})
-    let sig = `${enabled() ? 1 : 0}:${providerStatus.state}:${mountedByUs ? 1 : 0}:${rt.chatOwners?.size ?? 0}:${rt.groupOwners?.size ?? 0}`
+    let sig = `${enabled() ? 1 : 0}:${providerStatus.state}:${mountedByUs ? 1 : 0}:${ownershipSignature(rt)}`
     for (const bot of bots) {
       const taskSids = Object.values(bot.tasks ?? {}).map(task => task?.sessionId ?? '').join(',')
       sig += `|b:${bot.id}:${levelOf(bot)}:${bot.sessionId ?? ''}:${bot.segments?.length ?? 0}:${taskSids}`
@@ -1546,7 +1547,8 @@ export function install(rt, privateComputer = undefined) {
   const askAppAccess = ({ botId, sessionId, callId, app, revokeApp = app, signal }) => new Promise((resolve) => {
     if (signal?.aborted) { resolve({ answer: 'deny', cancelled: true, consent: undefined }); return }
     const id = randomUUID()
-    const roomId = rt.groupOwners?.get(sessionId)?.roomId ?? rt.taskOwners?.get(sessionId)?.roomId
+    const identity = rt.resolveSession?.(sessionId) ?? resolveSession(rt, sessionId)
+    const roomId = identity.kind === 'group' || identity.kind === 'task' ? identity.roomId : undefined
     const openRevokeEpochs = captureRevokeEpochs(botId, revokeApp)
     const openGlobalOffEpoch = globalOffEpoch
     const openOffEpoch = botOffEpochOf(botId)
@@ -2524,8 +2526,9 @@ export function install(rt, privateComputer = undefined) {
       const bot = rt.botOf(rt.selfOf(sessionId))
       if (bot === undefined || !rt.isBotSession(sessionId)) return 'Only Bots on the team can hand the computer to the user.'
       if (!enabled() || pendingGlobalDisableCount > 0 || effectiveLevelOf(bot) === 'off') return 'Computer use is off for you.'
-      if (rt.taskOwners?.has(sessionId)) return 'Background tasks cannot hand the computer to the user. Report back to your own chat so it can ask the user to take over.'
-      const callId = rt.chatOwners.get(sessionId) === bot.id && typeof exec.callId === 'string' ? exec.callId : undefined
+      const identity = rt.resolveSession?.(sessionId) ?? resolveSession(rt, sessionId)
+      if (identity.kind === 'task') return 'Background tasks cannot hand the computer to the user. Report back to your own chat so it can ask the user to take over.'
+      const callId = identity.kind === 'chat' && identity.botId === bot.id && typeof exec.callId === 'string' ? exec.callId : undefined
       holds.set(bot.id, {
         id: randomUUID(),
         by: 'bot', fromBot: true, surface: 'computer',

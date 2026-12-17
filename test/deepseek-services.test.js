@@ -9,15 +9,16 @@ import { install, normalizeServices } from '../src/host/deepseek-services.js'
 // `profile` the deepseek-official route's settings section, `env` the launch
 // environment (DEEPSEEK_BASE_URL overrides the route's endpoint the same way
 // the adapter reads it), and `calls.fetch` records every api.deepseek.com hit.
-function setup({ keys = {}, profile, directory, env, fs, attachments, speechToText, spillStore, inject, prefs = {}, sessions = {}, bots = {} } = {}) {
+function setup({ keys = {}, botKeys, profile, directory, env, fs, attachments, speechToText, spillStore, inject, prefs = {}, sessions = {}, bots = {} } = {}) {
   const calls = { fetch: [] }
   const values = { ...keys }
+  const credsOf = store => ({
+    describe: async ref => store[ref] === undefined ? { configured: false, writable: true } : { configured: true, writable: true },
+    resolve: async ref => store[ref] === undefined ? undefined : { value: store[ref], source: 'test' },
+  })
   const ctx = {
     get: name => ({
-      credentials: {
-        describe: async ref => values[ref] === undefined ? { configured: false, writable: true } : { configured: true, writable: true },
-        resolve: async ref => values[ref] === undefined ? undefined : { value: values[ref], source: 'test' },
-      },
+      credentials: keys === null ? undefined : credsOf(values),
       settings: {
         describe: () => profile === undefined ? [] : [{ ns: 'llm-deepseek-api-key', value: profile }],
       },
@@ -52,6 +53,7 @@ function setup({ keys = {}, profile, directory, env, fs, attachments, speechToTe
     roomOf: () => undefined,
     inData: async path => String(path).startsWith('/dsh'),
     real: async path => path,
+    ...(botKeys !== undefined ? { botModelServices: { credentials: botKeys === null ? undefined : credsOf(botKeys) } } : {}),
   }
   install(rt)
   return { rt, ctx, calls, keys: values, saved: () => stateSaved }
@@ -96,73 +98,62 @@ test('normalizeServices keeps only known values', () => {
   assert.deepEqual(normalizeServices({ asr: 'off' }), {})
 })
 
-test('key route: a non-official route with a custom ref leaves DEEPSEEK_API_KEY alone', async () => {
+test('key resolution: always uses DEEPSEEK_API_KEY via botModelServices credentials, ignoring host routes and DEEPSEEK_BASE_URL', async (t) => {
   const profile = { apiKeyEnv: 'MY_DS_KEY', baseURL: 'https://gateway.example/v1' }
-  const { rt } = setup({ keys: { MY_DS_KEY: 'sk-gateway', DEEPSEEK_API_KEY: 'sk-official' }, profile })
-  const status = await rt.servicesStatus()
-  assert.equal(status.key.ref, 'DEEPSEEK_API_KEY')
-  assert.equal(status.key.configured, true)
-})
-
-test('key route: a non-official route whose ref IS DEEPSEEK_API_KEY blocks the services', async (t) => {
-  const profile = { apiKeyEnv: 'DEEPSEEK_API_KEY', baseURL: 'https://gateway.example/v1' }
-  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-gateway' }, profile, sessions: { bot1: 'bot1' }, attachments: { async* readFileStream() { yield new Uint8Array([1]) } } })
-  const status = await rt.servicesStatus()
-  assert.equal(status.key.configured, false)
-  assert.match(status.key.reason, /cannot tell/)
-  const calls = stubFetch(t, () => json({}))
-  rt.state.prefs.deepseekServices = { tts: 'deepseek' }
-  await assert.rejects(() => rt.deepseekEndpoint('deepseek-synthesize', { text: 'hi' }), /cannot tell|not set/)
-  await rt.deepseekEndpoint('deepseek-services-config', { ocr: true })
-  await assert.rejects(() => readTool(rt).execute({ attachment_id: 'sha256:aa' }, exec(sessionWithFile('sha256:aa'))), /cannot tell|not set/)
-  assert.equal(calls.length, 0)
-})
-
-test('key route: official default baseURL keeps the route ref; no route means DEEPSEEK_API_KEY', async () => {
-  const official = setup({ keys: { OWN_KEY: 'sk-1' }, profile: { apiKeyEnv: 'OWN_KEY' } })
-  assert.equal((await official.rt.servicesStatus()).key.ref, 'OWN_KEY')
-  const bare = setup({ keys: { DEEPSEEK_API_KEY: 'sk-2' }, directory: [] })
-  const status = await bare.rt.servicesStatus()
-  assert.equal(status.key.ref, 'DEEPSEEK_API_KEY')
-  assert.equal(status.key.configured, true)
-})
-
-test('key route: the real minimal descriptor (no defaultBaseURL) still resolves the official key', async () => {
-  // Live regression: the api-key route's descriptor names no endpoint, and a key
-  // stored under DEEPSEEK_API_KEY still configures the services.
-  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-live' } })
-  const status = await rt.servicesStatus()
+  const env = { DEEPSEEK_BASE_URL: 'https://gateway.example/v1' }
+  // botModelServices.credentials takes precedence over ctx credentials and is isolated from host gateway routes.
+  const isolated = setup({
+    keys: { MY_DS_KEY: 'sk-gateway', DEEPSEEK_API_KEY: 'sk-host' },
+    botKeys: { DEEPSEEK_API_KEY: 'sk-bot-private' },
+    profile,
+    env,
+    prefs: { deepseekServices: { tts: 'deepseek' } },
+  })
+  const status = await isolated.rt.servicesStatus()
   assert.equal(status.key.ref, 'DEEPSEEK_API_KEY')
   assert.equal(status.key.configured, true)
   assert.equal(status.key.reason, undefined)
+  const calls = stubFetch(t, (_url, init) => {
+    assert.equal(init.headers.authorization, 'Bearer sk-bot-private')
+    return new Response(wav(16), { status: 200 })
+  })
+  await isolated.rt.deepseekEndpoint('deepseek-synthesize', { text: 'hi' })
+  assert.equal(calls.length, 1)
+
+  // A custom host route or missing key does not fall back to host gateway keys.
+  const missingBotKey = setup({ keys: { MY_DS_KEY: 'sk-gateway' }, profile, env, directory: [] })
+  const missingStatus = await missingBotKey.rt.servicesStatus()
+  assert.equal(missingStatus.key.ref, 'DEEPSEEK_API_KEY')
+  assert.equal(missingStatus.key.configured, false)
 })
 
-test('key route: DEEPSEEK_BASE_URL to a gateway blocks when the ref is DEEPSEEK_API_KEY, even with no route', async () => {
-  const env = { DEEPSEEK_BASE_URL: 'https://gateway.example/v1' }
-  // No route at all: the env still proves the name belongs to the gateway.
-  const noRoute = setup({ keys: { DEEPSEEK_API_KEY: 'sk-gateway' }, directory: [], env })
-  const noRouteStatus = await noRoute.rt.servicesStatus()
-  assert.equal(noRouteStatus.key.configured, false)
-  assert.match(noRouteStatus.key.reason, /DEEPSEEK_BASE_URL/)
-  // A route whose profile leaves baseURL unset inherits the env endpoint → blocked.
-  const routed = setup({ keys: { DEEPSEEK_API_KEY: 'sk-gateway' }, profile: { apiKeyEnv: 'DEEPSEEK_API_KEY' }, env })
-  const routedStatus = await routed.rt.servicesStatus()
-  assert.equal(routedStatus.key.configured, false)
-  assert.match(routedStatus.key.reason, /cannot tell/)
-  // With a custom ref, only DEEPSEEK_API_KEY resolves for the services.
-  const custom = setup({ keys: { DEEPSEEK_API_KEY: 'sk-official', GW: 'sk-gw' }, profile: { apiKeyEnv: 'GW' }, env })
-  const status = await custom.rt.servicesStatus()
-  assert.equal(status.key.ref, 'DEEPSEEK_API_KEY')
-  assert.equal(status.key.configured, true)
+test('key resolution: reports unavailable store cleanly when no credential store exists', async (t) => {
+  const { rt } = setup({ keys: null, botKeys: null, sessions: { bot1: 'bot1' }, attachments: { async* readFileStream() { yield new Uint8Array([1]) } } })
+  const status = await rt.servicesStatus()
+  assert.equal(status.key.configured, false)
+  assert.match(status.key.reason, /no credential store/)
+  const calls = stubFetch(t, () => json({}))
+  rt.state.prefs.deepseekServices = { tts: 'deepseek' }
+  await assert.rejects(() => rt.deepseekEndpoint('deepseek-synthesize', { text: 'hi' }), /no credential store/)
+  await rt.deepseekEndpoint('deepseek-services-config', { ocr: true })
+  await assert.rejects(() => readTool(rt).execute({ attachment_id: 'sha256:aa' }, exec(sessionWithFile('sha256:aa'))), /no credential store/)
+  assert.equal(calls.length, 0)
 })
 
 // --- status and config ---------------------------------------------------
 
-test('status is local: no fetch, prefs normalized, speech.ready requires registration and key', async (t) => {
+test('status is local: no fetch, prefs normalized, speech.ready follows the key without registering on host speechToText', async (t) => {
   const calls = stubFetch(t, () => json({}))
-  const { rt: unmounted } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-x' }, prefs: { deepseekServices: { ocr: true, tts: 'deepseek', voice: 'tide', extra: 1 } } })
-  const status = await unmounted.servicesStatus()
+  let hostRegisters = 0
+  const { rt: keyed } = setup({
+    keys: { DEEPSEEK_API_KEY: 'sk-x' },
+    speechToText: { register: () => { hostRegisters += 1; return () => {} } },
+    inject: (_deps, fn) => fn({ effect: execute => execute() }),
+    prefs: { deepseekServices: { ocr: true, tts: 'deepseek', voice: 'tide', extra: 1 } },
+  })
+  const status = await keyed.servicesStatus()
   assert.equal(calls.length, 0)
+  assert.equal(hostRegisters, 0)
   assert.equal(status.endpoint, 'https://api.deepseek.com')
   assert.equal(status.key.configured, true)
   assert.deepEqual(status.preferences, { ocr: true, tts: 'deepseek', voice: 'tide' })
@@ -170,36 +161,18 @@ test('status is local: no fetch, prefs normalized, speech.ready requires registr
   assert.equal(status.tts.enabled, true)
   assert.deepEqual(status.tts.voices, ['stella', 'tide'])
   assert.equal(status.speech.providerId, 'deepseek-asr')
-  // Even after the key check settles, speech.ready stays false without a mounted speechToText service.
-  await new Promise(resolve => setTimeout(resolve, 0))
-  const afterUnmounted = await unmounted.servicesStatus()
-  assert.equal(afterUnmounted.speech.registered, false)
-  assert.equal(afterUnmounted.speech.ready, false)
-  assert.match(afterUnmounted.speech.reason, /no speech-to-text service/)
+  assert.equal(status.speech.registered, true)
+  assert.equal(status.speech.ready, true)
+  assert.equal(status.speech.enabled, false)
+  assert.equal(status.speech.reason, undefined)
 
-  // When speechToText is mounted and registers deepseek-asr, speech.ready settles true.
-  const { rt: mounted } = setup({
-    keys: { DEEPSEEK_API_KEY: 'sk-x' },
-    speechToText: { register: () => () => {} },
-    inject: (_deps, fn) => fn({ effect: execute => execute() }),
-  })
-  await new Promise(resolve => setTimeout(resolve, 0))
-  const afterMounted = await mounted.servicesStatus()
-  assert.equal(afterMounted.speech.registered, true)
-  assert.equal(afterMounted.speech.ready, true)
-  assert.equal(afterMounted.speech.reason, undefined)
-
-  // If another provider already took deepseek-asr, speech.ready stays false and surfaces the reason.
-  const { rt: duplicate } = setup({
-    keys: { DEEPSEEK_API_KEY: 'sk-x' },
-    speechToText: { register: () => { throw new Error('id taken') } },
-    inject: (_deps, fn) => fn({ effect: execute => execute() }),
-  })
-  await new Promise(resolve => setTimeout(resolve, 0))
-  const afterDuplicate = await duplicate.servicesStatus()
-  assert.equal(afterDuplicate.speech.registered, false)
-  assert.equal(afterDuplicate.speech.ready, false)
-  assert.match(afterDuplicate.speech.reason, /id taken/)
+  // Missing key leaves speech.registered true while speech.ready stays false with a reason.
+  const { rt: unkeyed } = setup()
+  const unkeyedStatus = await unkeyed.servicesStatus()
+  assert.equal(unkeyedStatus.speech.registered, true)
+  assert.equal(unkeyedStatus.speech.configured, false)
+  assert.equal(unkeyedStatus.speech.ready, false)
+  assert.match(unkeyedStatus.speech.reason, /is not set/)
 })
 
 test('config patch: absent keeps, null resets, invalid refuses', async () => {
@@ -218,10 +191,10 @@ test('config patch: absent keeps, null resets, invalid refuses', async () => {
   assert.ok(saved() >= 3)
 })
 
-test('asr flag: patch round-trips, null resets to the enabled default, invalid refuses', async () => {
+test('asr flag: patch round-trips, null resets to opt-in disabled, invalid refuses', async () => {
   const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-x' } })
   const initial = await rt.servicesStatus()
-  assert.equal(initial.speech.enabled, true, 'an absent preference reads as enabled')
+  assert.equal(initial.speech.enabled, false, 'an absent preference is opt-in disabled')
   const off = await rt.deepseekEndpoint('deepseek-services-config', { asr: false })
   assert.equal(off.speech.enabled, false)
   assert.deepEqual(rt.state.prefs.deepseekServices, { asr: false })
@@ -229,47 +202,40 @@ test('asr flag: patch round-trips, null resets to the enabled default, invalid r
   assert.equal(on.speech.enabled, true)
   assert.deepEqual(rt.state.prefs.deepseekServices, { asr: true })
   const reset = await rt.deepseekEndpoint('deepseek-services-config', { asr: null })
-  assert.equal(reset.speech.enabled, true)
+  assert.equal(reset.speech.enabled, false)
   assert.equal(rt.state.prefs.deepseekServices, undefined, 'null deletes the key and the empty object with it')
   await assert.rejects(() => rt.deepseekEndpoint('deepseek-services-config', { asr: 'off' }), /asr must be true, false or null/)
   await assert.rejects(() => rt.deepseekEndpoint('deepseek-services-config', { asr: 0 }), /asr must be true, false or null/)
 })
 
-test('asr off fails closed: transcribe refuses before any fetch, even while selected and keyed', async (t) => {
-  const registered = []
-  const inject = (_deps, fn) => fn({ effect: execute => execute() })
-  const speechToText = { register(p) { registered.push(p); return () => {} } }
+test('asr off fails closed: transcribe refuses before any fetch while unconfigured or off', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, speechToText, inject })
-  const provider = registered[0]
+  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' } })
   t.mock.timers.tick(100)
   t.mock.timers.reset()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  assert.equal(provider.preparation.snapshot().phase, 'ready')
+  await rt.botSpeechController.prepare('deepseek-asr')
+  const audioBase64 = Buffer.from(wav16()).toString('base64')
   const calls = stubFetch(t, () => json({ text: 'paid transcription' }))
+  await assert.rejects(() => rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }), /Enable dictation/)
   await rt.deepseekEndpoint('deepseek-services-config', { asr: false })
-  await assert.rejects(() => provider.transcribe({ audio: wav16() }), /is off/)
-  assert.equal(calls.length, 0, 'no paid request leaves while the flag is off')
-  await rt.deepseekEndpoint('deepseek-services-config', { asr: true })
-  const result = await provider.transcribe({ audio: wav16() })
+  await assert.rejects(() => rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }), /Enable dictation/)
+  assert.equal(calls.length, 0, 'no paid request leaves while dictation is off')
+  await rt.botSpeechController.configure({ providerId: 'deepseek-asr' })
+  const result = await rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 })
   assert.equal(result.text, 'paid transcription')
-  assert.equal(calls.length, 1, 'turning the flag back on restores the path')
+  assert.equal(calls.length, 1, 'enabling dictation restores the path')
 })
 
 test('asr off loads saved prefs on a cold start before transcribing', async (t) => {
-  const registered = []
-  const inject = (_deps, fn) => fn({ effect: execute => execute() })
-  const speechToText = { register(p) { registered.push(p); return () => {} } }
-  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, speechToText, inject })
+  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' } })
   let loads = 0
   rt.load = async () => {
     loads += 1
     rt.state.prefs.deepseekServices = { asr: false }
   }
-  const provider = registered[0]
-  await new Promise(resolve => setTimeout(resolve, 0))
+  const audioBase64 = Buffer.from(wav16()).toString('base64')
   const calls = stubFetch(t, () => json({ text: 'no' }))
-  await assert.rejects(() => provider.transcribe({ audio: wav16() }), /is off/)
+  await assert.rejects(() => rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }), /Enable dictation/)
   assert.ok(loads >= 1, 'transcribe loads prefs before reading the flag')
   assert.equal(calls.length, 0)
 })
@@ -569,90 +535,79 @@ const wav16 = (seconds = 2, rate = 16000) => {
   return bytes
 }
 
-test('the speech provider registers through inject', async () => {
-  const registered = []
-  const inject = (deps, fn) => {
-    assert.deepEqual(deps, ['speechToText'])
-    fn({ effect: execute => execute() })
-  }
-  const speechToText = { register(provider) { registered.push(provider); return () => {} } }
-  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, speechToText, inject })
-  assert.equal(registered.length, 1)
-  const provider = registered[0]
-  assert.equal(provider.info.id, 'deepseek-asr')
-  assert.equal(provider.info.location, 'cloud')
-  assert.deepEqual(provider.info.languages, ['auto'])
+test('botSpeechController exposes deepseek-asr catalog, prepare, cancelPreparation, and configure without registering on speechToText', async () => {
+  let injectCalls = 0
+  const { rt } = setup({
+    keys: { DEEPSEEK_API_KEY: 'sk-1' },
+    speechToText: { register: () => { throw new Error('must not register globally') } },
+    inject: () => { injectCalls += 1 },
+  })
+  assert.equal(injectCalls, 0)
+  const before = await rt.botSpeechController.catalog()
+  assert.equal(before.providers.length, 1)
+  assert.equal(before.providers[0].id, 'deepseek-asr')
+  assert.equal(before.providers[0].location, 'cloud')
+  assert.deepEqual(before.providers[0].languages, ['auto'])
+  assert.deepEqual(before.providers[0].preparation, { phase: 'ready' })
+  assert.deepEqual(before.selection, { providerId: '', language: 'auto' })
+  assert.equal(before.maxDurationSeconds, 120)
+  assert.equal(before.maxAudioBytes, 8 * 1024 * 1024)
+  await assert.rejects(() => rt.botSpeechController.configure({ providerId: 'other' }), /Select a recognizer/)
+  const after = await rt.botSpeechController.configure({ providerId: 'deepseek-asr' })
+  assert.equal(after.selection.providerId, 'deepseek-asr')
+  assert.equal(await rt.botSpeechController.cancelPreparation('deepseek-asr'), false)
   assert.equal((await rt.servicesStatus()).speech.registered, true)
 })
 
-test('startup ASR credential checks coalesce across registration and key-change events', async (t) => {
+test('startup ASR key refresh runs after debounce and cancels cleanly on effect dispose', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const listeners = new Map()
-  const effects = []
+  const disposers = []
   let describes = 0
   let configured = false
-  let provider
-  let mount
-  const ctx = {
+  const makeCtx = () => ({
     get: name => ({
-      credentials: { describe: async () => { describes++; return { configured } } },
-      speechToText: { register: value => { provider = value; return () => {} } },
+      credentials: { describe: async () => { describes += 1; return { configured } } },
     })[name],
-    on(name, listener) {
-      listeners.set(name, listener)
-      return () => listeners.delete(name)
-    },
-    effect: execute => { effects.push(execute()) },
-    inject: (_deps, run) => { mount = () => run(ctx); mount() },
-  }
-  install({ ctx, state: { prefs: {} }, teamTools: [] })
-  const events = ['credentials/reference-updated', 'settings/document-updated', 'llm/adapters-updated']
-  for (const name of events) listeners.get(name)()
+    on: () => () => {},
+    effect: execute => { disposers.push(execute()) },
+  })
+  const rt = { ctx: makeCtx(), state: { prefs: {} }, teamTools: [], load: async () => {}, save: async () => {} }
+  install(rt)
   t.mock.timers.tick(99)
   assert.equal(describes, 0)
   configured = true
-  listeners.get(events[0])()
   t.mock.timers.tick(1)
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(describes, 1)
-  assert.equal(provider.preparation.snapshot().phase, 'ready')
-  t.mock.timers.tick(100)
-  assert.equal(describes, 1)
+  const catalog = await rt.botSpeechController.catalog()
+  assert.equal(describes, 2)
+  assert.equal(catalog.providers[0].preparation.phase, 'ready')
 
   configured = false
-  provider.preparation.prepare()
-  assert.equal(describes, 2)
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(provider.preparation.snapshot().phase, 'unprepared')
+  await rt.botSpeechController.prepare('deepseek-asr')
+  assert.equal(describes, 3)
+  assert.equal((await rt.servicesStatus()).speech.ready, false)
 
-  listeners.get(events[0])()
-  await effects[1]()
+  // Disposing the lifetime effect before the 100ms startup timer fires skips the describe call.
+  const rtDisposed = { ctx: makeCtx(), state: { prefs: {} }, teamTools: [], load: async () => {}, save: async () => {} }
+  install(rtDisposed)
+  disposers.at(-1)()
   t.mock.timers.tick(100)
-  assert.equal(describes, 2)
-  mount()
-  await effects[0]()
-  listeners.get(events[0])()
-  t.mock.timers.tick(100)
-  assert.equal(describes, 2)
+  assert.equal(describes, 4)
 })
 
-test('ASR readiness follows the key, and transcribe posts the audio', async (t) => {
-  const registered = []
-  const inject = (deps, fn) => fn({ effect: execute => execute() })
-  const speechToText = { register(provider) { registered.push(provider); return () => {} } }
-  setup({ speechToText, inject })
-  const provider = registered[0]
-  assert.equal(provider.preparation.snapshot().phase, 'unprepared')
-  await assert.rejects(() => provider.transcribe({ audio: wav16() }), /API key|key/)
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, speechToText, inject })
-  const ready = registered[1]
-  t.mock.timers.tick(100)
-  t.mock.timers.reset()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  assert.equal(ready.preparation.snapshot().phase, 'ready')
+test('ASR readiness follows the key, and botSpeechController.transcribe posts the audio', async (t) => {
+  const { rt: unkeyed } = setup({ prefs: { deepseekServices: { asr: true } } })
+  const unkeyedCatalog = await unkeyed.botSpeechController.catalog()
+  assert.equal(unkeyedCatalog.providers[0].preparation.phase, 'unprepared')
+  const audioBase64 = Buffer.from(wav16()).toString('base64')
+  await assert.rejects(() => unkeyed.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }), /API key|key/)
+
+  const { rt: keyed } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, prefs: { deepseekServices: { asr: true } } })
+  const keyedCatalog = await keyed.botSpeechController.catalog()
+  assert.equal(keyedCatalog.providers[0].preparation.phase, 'ready')
   const calls = stubFetch(t, () => json({ request_id: 'r1', text: 'hello there', duration_ms: 3200 }))
-  const result = await ready.transcribe({ audio: wav16() }, AbortSignal.timeout(1000))
+  const result = await keyed.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }, AbortSignal.timeout(1000))
   assert.equal(result.text, 'hello there')
   assert.equal(result.audioSeconds, 3.2)
   const call = calls[0]
@@ -666,23 +621,22 @@ test('ASR transcribes when a scheduled key check overtakes its own lookup', asyn
   const own = Promise.withResolvers()
   const scheduled = Promise.withResolvers()
   let describes = 0
-  let provider
   const ctx = {
     get: name => ({
       credentials: {
         describe: async () => [own.promise, scheduled.promise][describes++] ?? { configured: true },
         resolve: async () => ({ value: 'sk-1' }),
       },
-      speechToText: { register: value => { provider = value; return () => {} } },
     })[name],
     on: () => () => {},
     effect: execute => execute(),
-    inject: (_deps, mount) => mount(ctx),
   }
-  install({ ctx, state: { prefs: {} }, teamTools: [] })
+  const rt = { ctx, state: { prefs: { deepseekServices: { asr: true } } }, teamTools: [], load: async () => {}, save: async () => {} }
+  install(rt)
   const calls = stubFetch(t, () => json({ text: 'hello there' }))
+  const audioBase64 = Buffer.from(wav16()).toString('base64')
 
-  const result = provider.transcribe({ audio: wav16() })
+  const result = rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 })
   // transcribe loads preferences before its own key lookup, so the first
   // describe lands a microtask later rather than synchronously.
   await new Promise(resolve => setImmediate(resolve))
@@ -692,97 +646,91 @@ test('ASR transcribes when a scheduled key check overtakes its own lookup', asyn
   own.resolve({ configured: true })
   assert.equal((await result).text, 'hello there')
   assert.equal(calls.length, 1)
-  assert.equal(provider.preparation.snapshot().phase, 'unprepared')
 
   scheduled.resolve({ configured: true })
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(provider.preparation.snapshot().phase, 'ready')
+  assert.equal((await rt.botSpeechController.catalog()).providers[0].preparation.phase, 'ready')
 })
 
 test('ASR refuses over-length audio before upload', async (t) => {
-  const registered = []
-  const inject = (deps, fn) => fn({ effect: execute => execute() })
-  const speechToText = { register(p) { registered.push(p); return () => {} } }
-  setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, speechToText, inject })
-  const provider = registered[0]
-  await new Promise(resolve => setTimeout(resolve, 0))
+  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, prefs: { deepseekServices: { asr: true } } })
+  await rt.botSpeechController.prepare('deepseek-asr')
+  const audioBase64 = Buffer.from(wav16(121)).toString('base64')
   const calls = stubFetch(t, () => json({}))
-  await assert.rejects(() => provider.transcribe({ audio: wav16(121) }), /120/)
+  await assert.rejects(() => rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }), /120/)
   assert.equal(calls.length, 0)
 })
 
 test('an out-of-order key describe cannot roll readiness back, in either direction', async (t) => {
-  // refresh #1 (install) and #2 (prepare) race: whichever resolves later must
+  // refresh #1 (startup) and #2 (prepare) race: whichever resolves later must
   // win, and the stale answer — ready or not-ready — must not roll back.
   const deferred = () => { let resolve; return { promise: new Promise(r => { resolve = r }), resolve } }
   const d1 = deferred()
   const d2 = deferred()
-  const describes = [d1.promise, d2.promise]
   let call = 0
   const credentials = {
-    describe: async () => describes[call++] ?? d2.promise,
+    describe: async () => [d1.promise, d2.promise, Promise.resolve({ configured: true })][call++],
     resolve: async () => ({ value: 'sk-1', source: 'test' }),
   }
-  const registered = []
-  const inject = (deps, fn) => fn({ effect: execute => execute() })
-  const speechToText = { register(p) { registered.push(p); return () => {} } }
   const ctx = {
     get: name => ({
       credentials,
       settings: { describe: () => [] },
       launchEnvironment: { get: () => undefined },
-      speechToText,
     })[name],
     llm: { listConfigurableProviders: () => [] },
     on: () => () => {},
     effect: execute => execute(),
-    inject,
   }
-  const rt = { ctx, state: { prefs: {} }, teamTools: [], warn: () => {}, load: async () => {}, save: async () => {}, selfOf: () => 'b', isBotSession: () => true, roomOf: () => undefined, inData: async () => false, real: async p => p }
+  const rt = { ctx, state: { prefs: { deepseekServices: { asr: true } } }, teamTools: [], warn: () => {}, load: async () => {}, save: async () => {}, selfOf: () => 'b', isBotSession: () => true, roomOf: () => undefined, inData: async () => false, real: async p => p }
   t.mock.timers.enable({ apis: ['setTimeout'] })
   install(rt)
   t.mock.timers.tick(100)
   t.mock.timers.reset()
-  const provider = registered[0]
-  // refresh #2 begins through the provider's own prepare hook.
-  provider.preparation.prepare()
-  // Newer answer settles first: the snapshot goes to ready.
+  // refresh #2 begins through prepare().
+  const prep = rt.botSpeechController.prepare('deepseek-asr')
+  // Newer answer settles first: readiness goes to true.
   d2.resolve({ configured: true })
-  await new Promise(r => setTimeout(r, 0))
-  assert.equal(provider.preparation.snapshot().phase, 'ready')
-  // The stale #1 lands after: it must not un-ready the provider.
+  await prep
+  // The stale #1 lands after: it must not un-ready asrReady.
   d1.resolve({ configured: false })
   await new Promise(r => setTimeout(r, 0))
-  assert.equal(provider.preparation.snapshot().phase, 'ready')
+  const calls = stubFetch(t, () => json({ text: 'ok' }))
+  const audioBase64 = Buffer.from(wav16()).toString('base64')
+  const res = await rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 })
+  assert.equal(res.text, 'ok')
+  // Only resolveKey() described again (call === 3); if d1 had un-readied asrReady, refreshAsrKey() would also run.
+  assert.equal(call, 3)
+  assert.equal(calls.length, 1)
 
   // The same race in the other direction: a stale ready answer must not
   // resurrect readiness after a newer check found the key gone.
   const d3 = deferred()
   const d4 = deferred()
-  let calls = 0
+  let calls2 = 0
   const ctx2 = {
     get: name => ({
-      credentials: { describe: async () => [d3.promise, d4.promise][calls++] ?? d4.promise, resolve: async () => ({ value: 'sk-1', source: 'test' }) },
+      credentials: { describe: async () => [d3.promise, d4.promise, Promise.resolve({ configured: false })][calls2++], resolve: async () => ({ value: 'sk-1', source: 'test' }) },
       settings: { describe: () => [] },
       launchEnvironment: { get: () => undefined },
-      speechToText,
     })[name],
     llm: { listConfigurableProviders: () => [] },
     on: () => () => {},
     effect: execute => execute(),
-    inject,
   }
+  const rt2 = { ctx: ctx2, state: { prefs: { deepseekServices: { asr: true } } }, teamTools: [], warn: () => {}, load: async () => {}, save: async () => {}, selfOf: () => 'b', isBotSession: () => true, roomOf: () => undefined, inData: async () => false, real: async p => p }
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  install({ ctx: ctx2, state: { prefs: {} }, teamTools: [], warn: () => {}, load: async () => {}, save: async () => {}, selfOf: () => 'b', isBotSession: () => true, roomOf: () => undefined, inData: async () => false, real: async p => p })
+  install(rt2)
   t.mock.timers.tick(100)
   t.mock.timers.reset()
-  registered[1].preparation.prepare()
+  const prep2 = rt2.botSpeechController.prepare('deepseek-asr')
   d4.resolve({ configured: false })
-  await new Promise(r => setTimeout(r, 0))
-  assert.equal(registered[1].preparation.snapshot().phase, 'unprepared')
+  await prep2
   d3.resolve({ configured: true })
   await new Promise(r => setTimeout(r, 0))
-  assert.equal(registered[1].preparation.snapshot().phase, 'unprepared')
+  // Because asrReady stayed false, transcribe enters refreshAsrKey() and throws its unprepared-key message.
+  await assert.rejects(() => rt2.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64 }), /needs the DeepSeek API key/)
+  assert.equal(calls2, 3)
 })
 
 test('billed characters: supplementary-plane Han counts as 2, emoji as 1', async (t) => {
@@ -997,12 +945,7 @@ test('config rejects non-object payloads, rolls back on save failure, and reject
 })
 
 test('ASR wavSeconds handles truncated fmt chunks and zero sample rate without throwing RangeError', async (t) => {
-  const registered = []
-  const inject = (_deps, fn) => fn({ effect: execute => execute() })
-  const speechToText = { register(p) { registered.push(p); return () => {} } }
-  setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, speechToText, inject })
-  const provider = registered[0]
-  await new Promise(resolve => setTimeout(resolve, 0))
+  const { rt } = setup({ keys: { DEEPSEEK_API_KEY: 'sk-1' }, prefs: { deepseekServices: { asr: true } } })
   const calls = stubFetch(t, () => json({ request_id: 'r-malformed', text: 'ok', duration_ms: 500 }))
   // Truncated fmt chunk near end of a >= 44-byte RIFF/WAVE buffer (size declares 16, only 4 bytes remain).
   const truncatedFmt = new Uint8Array(48)
@@ -1014,21 +957,23 @@ test('ASR wavSeconds handles truncated fmt chunks and zero sample rate without t
   v1.setUint32(16, 16, true)
   truncatedFmt.set([102, 109, 116, 32], 36) // fmt  at offset 36 (at + 24 = 60 > 48)
   v1.setUint32(40, 16, true)
-  const res1 = await provider.transcribe({ audio: truncatedFmt })
-  assert.equal(res1.text, 'ok')
-  // Zero sample rate must not divide by zero into Infinity or reject locally.
+  await assert.rejects(
+    () => rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64: Buffer.from(truncatedFmt).toString('base64') }),
+    err => err.code === 'bot/invalid' && /PCM16 WAV/.test(err.message),
+  )
+  // Zero sample rate must not divide by zero into Infinity or throw RangeError.
   const zeroRate = wav(16)
   new DataView(zeroRate.buffer).setUint32(24, 0, true)
-  const res2 = await provider.transcribe({ audio: zeroRate })
-  assert.equal(res2.text, 'ok')
-  assert.equal(calls.length, 2)
+  await assert.rejects(
+    () => rt.botSpeechController.transcribe({ providerId: 'deepseek-asr', audioBase64: Buffer.from(zeroRate).toString('base64') }),
+    err => err.code === 'bot/invalid' && /PCM16 WAV/.test(err.message),
+  )
+  assert.equal(calls.length, 0)
 })
 
 test('servicesStatus keeps speech.ready synchronized with key changes and pre-aborted calls skip fetch', async (t) => {
   const { rt, keys } = setup({
     keys: { DEEPSEEK_API_KEY: 'sk-1' },
-    speechToText: { register: () => () => {} },
-    inject: (_deps, fn) => fn({ effect: execute => execute() }),
     prefs: { deepseekServices: { tts: 'deepseek' } },
   })
   // Even before any timer tick, servicesStatus resolves key + asrReady together.

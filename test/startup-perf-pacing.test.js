@@ -658,11 +658,6 @@ test('resume.adoptLiveWork bounds concurrent startup deliveryStatus probes, pres
     }
   }
 
-  let observedLiveTaskSessions
-  rt.reconcileTasksAfterRestart = async (liveSet) => {
-    observedLiveTaskSessions = new Set(liveSet)
-  }
-
   await rt.adoptLiveWork()
   // Allow background fire-and-forget early dispatches to finish draining.
   for (let i = 0; i < 100 && earlyDispatched.length < 8; i += 1) await realDelay(15)
@@ -671,7 +666,6 @@ test('resume.adoptLiveWork bounds concurrent startup deliveryStatus probes, pres
   assert.equal(finishedOrder.length, 11, '11 unclaimed interrupted works must reconcile while work-int-12 is skipped')
   assert.equal(finishedOrder.includes('task-sess-12'), false, 'work claimed mid-flight while queued must not be queried')
   assert.notEqual(finishedOrder[0], 'task-sess-1', 'healthy sessions must complete without waiting on slow session #1 (no HoL blocking)')
-  assert.equal(observedLiveTaskSessions.size, 12, 'every interrupted session must remain protected in liveTaskSessions')
   for (let i = 1; i <= 11; i += 1) {
     assert.equal(rt.coordDb.getWork(`work-int-${i}`).status, 'done', `work-int-${i} should settle cleanly instead of timing out`)
   }

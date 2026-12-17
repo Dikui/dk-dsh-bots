@@ -870,14 +870,11 @@ test('empty inflight: orphan leaf work with existing D2 completed log recovers c
   assert.equal(host3.agentOf('dm-d').calls.length, 0)
 })
 
-test('empty inflight: top-level orphan leaf notifies its foreground caller visibly while legacy task:* parent is retired', async (t) => {
+test('empty inflight: top-level orphan leaf notifies its foreground caller visibly', async (t) => {
   const home = tempHome('ds-bot-orphan-bg-')
   const team = seedTeam({
     bots: {
-      a: {
-        id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1,
-        tasks: [{ id: 'task-1', title: 'Audit', sessionId: 'a-task-1', status: 'waiting_work', createdAt: 100, updatedAt: 100 }],
-      },
+      a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1 },
       b: { id: 'b', name: 'Writer', role: 'Dev', sessionId: 'dm-b', createdAt: 2 },
       c: { id: 'c', name: 'Reviewer', role: 'QA', sessionId: 'dm-c', createdAt: 3 },
     },
@@ -885,10 +882,6 @@ test('empty inflight: top-level orphan leaf notifies its foreground caller visib
 
   seedCoord(home, (db) => {
     db.ensureForegroundWork({ botId: 'a', workId: 'fg:a', logicalAddress: 'foreground:a', sessionId: 'dm-a' })
-    db.createWork({
-      workId: 'task:task-1', botId: 'a', kind: 'task', logicalAddress: 'task:task-1',
-      status: 'waiting', parentWorkId: 'fg:a', sessionId: 'a-task-1',
-    })
     // Top-level orphan work owned by b with missing session.
     db.createWork({
       workId: 'w-top', workRef: 'W9', botId: 'b', kind: 'task', logicalAddress: 'task:w-top',
@@ -908,8 +901,6 @@ test('empty inflight: top-level orphan leaf notifies its foreground caller visib
   await settle(() => host.agentOf('dm-a').calls.length > 0)
 
   assert.equal(host.rt.coordDb.getWork('w-top').status, 'failed')
-  assert.equal(host.rt.coordDb.getWork('task:task-1').status, 'stopped')
-  assert.equal(host.rt.botOf('a').tasks[0].retired, true)
 
   const fgMsg = host.agentOf('dm-a').calls.find(([kind]) => kind === 'followup')?.[1]
   assert.ok(fgMsg, 'foreground caller notified of orphaned top-level work')
