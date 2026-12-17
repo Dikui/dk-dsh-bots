@@ -11,6 +11,7 @@ import { viewCardText } from '../parts.js'
 import { imPlatform, IM_PLATFORMS } from '../../shared/im-platforms.js'
 import { REPLY_KIND, shouldHideSilentText, SOURCE_KIND } from '../constants.js'
 import { isContextOnlySource } from '../context-messages.js'
+import { installDshImBridge, isPrivateOutboundBlocked, resolveDshImTargetSession } from './dsh-im-bridge.js'
 import { normalizeImOrigin, sameImChat, sameImOrigin } from './origin.js'
 import { extractLocalMarkdownFiles, extractLocalMarkdownImages, prepareOutboundReply } from './outbound-images.js'
 import { resolveOutboundFile } from './outbound-files.js'
@@ -688,6 +689,9 @@ export function install(rt) {
     work.then(done, done)
     return work
   }
+  let dshImBridge
+  const isConnectionActive = conn => conn !== undefined
+    && (runners.has(conn.id) || dshImBridge?.isConnectionLive(conn) === true)
   const imWhenIdle = async () => {
     // Dispatch and drains can add work on a different chat while we wait.
     do {
@@ -1017,7 +1021,7 @@ export function install(rt) {
     if (entry?.mixed === true) return undefined
     if (entry?.connId === undefined || entry?.chatKey === undefined) return undefined
     const conn = Object.values(connections()).find(item => item.id === entry.connId)
-    if (conn === undefined || !runners.has(conn.id)) return undefined
+    if (!isConnectionActive(conn)) return undefined
     if (entry.senderId !== undefined && !paired(conn, entry.senderId)) return undefined
     const chat = conn.chats?.[entry.chatKey]
     if (chat === undefined) return undefined
@@ -1195,7 +1199,7 @@ export function install(rt) {
     const entry = sessionId === undefined ? undefined : origins.get(sessionId)
     if (entry === undefined) return undefined
     const conn = Object.values(connections()).find(item => item.id === entry.connId)
-    if (conn === undefined || !runners.has(conn.id)) return undefined
+    if (!isConnectionActive(conn)) return undefined
     if (entry.senderId !== undefined && !paired(conn, entry.senderId)) return undefined
     const chat = conn.chats?.[entry.chatKey]
     if (chat === undefined) return undefined
@@ -1306,6 +1310,10 @@ export function install(rt) {
   }
 
   const enqueue = (conn, chatKey, job) => {
+    if (!runners.has(conn.id) && dshImBridge?.handlesConnection(conn) && dshImBridge.isConnectionLive(conn)) {
+      void dshImBridge.enqueue(conn, chatKey, job)
+      return
+    }
     const runner = runners.get(conn.id)
     if (runner === undefined) {
       void Promise.resolve(job.onDrop?.()).catch(() => {})
@@ -1472,9 +1480,13 @@ export function install(rt) {
       return
     }
     const runner = runners.get(conn.id)
+    const bridged = runner === undefined && dshImBridge?.handlesConnection(conn)
     afterStage(conn, chatKey, () => {
       const liveConn = fresh(conn.id)
-      if (stopped || liveConn === undefined || runners.get(conn.id) !== runner || runner?.stopped) {
+      const valid = bridged
+        ? (dshImBridge?.handlesConnection(liveConn) && dshImBridge.isConnectionLive(liveConn))
+        : (runners.get(conn.id) === runner && !runner?.stopped)
+      if (stopped || liveConn === undefined || !valid) {
         void Promise.resolve(job.onDrop?.()).catch(() => {})
         return
       }
@@ -1485,7 +1497,11 @@ export function install(rt) {
   const sendTo = (conn, chatKey, chat, body, buttons, after) => enqueueAfterStage(conn, chatKey, { chat, text: body, buttons, after })
   const originStillValid = (connId, chatKey, runner, senderId, binding) => {
     const liveConn = fresh(connId)
-    if (stopped || liveConn === undefined || runners.get(connId) !== runner || runner?.stopped) return undefined
+    if (stopped || liveConn === undefined) return undefined
+    const valid = runner !== undefined
+      ? (runners.get(connId) === runner && !runner.stopped)
+      : (dshImBridge?.handlesConnection(liveConn) && dshImBridge.isConnectionLive(liveConn))
+    if (!valid) return undefined
     if (senderId !== undefined && !paired(liveConn, senderId)) return undefined
     if (liveConn.chats?.[chatKey] === undefined) return undefined
     if (binding !== undefined && bindingOf(liveConn, chatKey) !== binding) return undefined
@@ -1496,24 +1512,28 @@ export function install(rt) {
     const where = { key: chatKey, kind: chat.kind, title: chat.title }
     const stageKey = `${conn.id}:${chatKey}`
     const runner = runners.get(conn.id)
+    const bridged = runner === undefined && dshImBridge?.handlesConnection(conn)
+    const guard = bridged ? { sessionId, botId, roomId: rt.roomOf?.(sessionId)?.id, getOrigin: () => originOf(sessionId), mixed, nonImTurn } : undefined
+    if (guard !== undefined && isPrivateOutboundBlocked(rt, { ...guard, origin }).blocked) return
     const imageLinks = extractLocalMarkdownImages(body)
-    const filesPossible = typeof runner?.handle?.sendFile === 'function' || runner?.handle === undefined
+    const filesPossible = bridged || typeof runner?.handle?.sendFile === 'function' || runner?.handle === undefined
     const fileLinks = filesPossible ? extractLocalMarkdownFiles(body) : []
     const maybeImages = typeof rt.mobileEndpoint === 'function'
-      && (typeof runner?.handle?.sendImage === 'function' || runner?.handle === undefined)
+      && (bridged || typeof runner?.handle?.sendImage === 'function' || runner?.handle === undefined)
       && imageLinks.length > 0
     const maybeFiles = filesPossible && fileLinks.length > 0
     if (!maybeImages && !maybeFiles && !outboundStages.has(stageKey)) {
-      enqueue(conn, chatKey, { chat: where, text: `${prefix}${body}` })
+      enqueue(conn, chatKey, { chat: where, text: `${prefix}${body}`, ...(bridged ? { markdown: true, guard, useReplyContext: true } : {}) })
       return
     }
     afterStage(conn, chatKey, async () => {
       const before = originStillValid(conn.id, chatKey, runner, senderId, binding)
       if (before === undefined) return
-      const canImages = maybeImages && typeof runner?.handle?.sendImage === 'function'
-      const canFiles = maybeFiles && typeof runner?.handle?.sendFile === 'function'
+      if (guard !== undefined && isPrivateOutboundBlocked(rt, { ...guard, origin: originOf(sessionId) }).blocked) return
+      const canImages = maybeImages && (bridged || typeof runner?.handle?.sendImage === 'function')
+      const canFiles = maybeFiles && (bridged || typeof runner?.handle?.sendFile === 'function')
       if (!canImages && !canFiles) {
-        enqueue(before, chatKey, { chat: where, text: `${prefix}${body}` })
+        enqueue(before, chatKey, { chat: where, text: `${prefix}${body}`, ...(bridged ? { markdown: true, guard, useReplyContext: true } : {}) })
         return
       }
       const prepared = await prepareOutboundReply(body, {
@@ -1535,11 +1555,12 @@ export function install(rt) {
       }
       const liveConn = originStillValid(conn.id, chatKey, runner, senderId, binding)
       if (liveConn === undefined) return
+      if (guard !== undefined && isPrivateOutboundBlocked(rt, { ...guard, origin: originOf(sessionId) }).blocked) return
       const mediaCount = prepared.images.length + prepared.files.length
       const fullText = prepared.text !== '' ? `${prefix}${prepared.text}` : (mediaCount > 0 && prefix !== '' ? prefix.trimEnd() : '')
-      if (fullText !== '') enqueue(liveConn, chatKey, { chat: where, text: fullText })
-      for (const image of prepared.images) enqueue(liveConn, chatKey, { chat: where, image })
-      for (const file of prepared.files) enqueue(liveConn, chatKey, { chat: where, file })
+      if (fullText !== '') enqueue(liveConn, chatKey, { chat: where, text: fullText, ...(bridged ? { markdown: true, guard, useReplyContext: true } : {}) })
+      for (const image of prepared.images) enqueue(liveConn, chatKey, { chat: where, image, ...(bridged ? { guard, useReplyContext: true } : {}) })
+      for (const file of prepared.files) enqueue(liveConn, chatKey, { chat: where, file, ...(bridged ? { guard, useReplyContext: true } : {}) })
     })
   }
 
@@ -2068,34 +2089,30 @@ export function install(rt) {
   // Every platform-redelivered message enters through this funnel: dedupe by the
   // key the adapter derives from the platform's own message id, share one
   // in-flight attempt, and only the surviving delivery is processed.
-  const onMessage = (conn, accountPin) => (msg) => {
+  const resolvedActiveSessionOf = (conn, msg, priorSessionId) => {
+    const target = resolveTarget(conn, conn?.chats?.[msg.chat?.key] ?? (msg.chat?.kind === 'direct' ? { kind: 'direct' } : undefined))
+    return resolveDshImTargetSession(rt, target, priorSessionId)?.activeSessionId
+  }
+  const ingestInbound = (conn, msg, accountPin, bridgeOpts) => {
     const platformMsgId = msg.messageId !== undefined && String(msg.messageId).trim() !== '' ? String(msg.messageId).trim() : ''
-    // The dedupe key carries the account behind the connection: a swapped-in
-    // account reuses the same chat keys and overlapping platform message ids,
-    // and its messages must never be mistaken for the old account's
-    // redeliveries.
     const accountKey = accountKeyOf(conn, accountPin)
     const inboundKey = platformMsgId !== '' ? `${conn.id}:${accountKey}:${msg.chat.key}:${platformMsgId}` : ''
     const legacyKey = platformMsgId !== '' && hasLegacyKeyCompat(conn) ? `${conn.id}:${msg.chat.key}:${platformMsgId}` : ''
-    // Deduplicate platform redeliveries BEFORE card-answer or command handlers so a
-    // redelivered ordinary message (e.g. "1") can never answer a newly opened card (#2077).
     if (inboundKey !== '') {
       if (Array.isArray(conn.seenInbound)
-        && (conn.seenInbound.includes(inboundKey) || (legacyKey !== '' && conn.seenInbound.includes(legacyKey)))) return Promise.resolve()
+        && (conn.seenInbound.includes(inboundKey) || (legacyKey !== '' && conn.seenInbound.includes(legacyKey)))) {
+        return Promise.resolve({ kind: 'prompt', deduplicated: true, sessionId: resolvedActiveSessionOf(conn, msg, bridgeOpts?.priorSessionId) })
+      }
       const inFlight = inboundInFlight.get(inboundKey)
       if (inFlight !== undefined) {
-        // The first attempt is still deciding this message's fate; the redelivery
-        // must never race ahead of it — it succeeds or fails exactly with it.
         return inFlight
       }
-      // A redelivery is already proven when either the qualified or the legacy
-      // unqualified form of its key is in memory; only the qualified form is
-      // marked, since nothing post-upgrade ever derives the legacy form for a
-      // fresh mark.
-      if (seenInboundIds.has(inboundKey) || (legacyKey !== '' && seenInboundIds.has(legacyKey))) return Promise.resolve()
+      if (seenInboundIds.has(inboundKey) || (legacyKey !== '' && seenInboundIds.has(legacyKey))) {
+        return Promise.resolve({ kind: 'prompt', deduplicated: true, sessionId: resolvedActiveSessionOf(conn, msg, bridgeOpts?.priorSessionId) })
+      }
       markInboundSeen(inboundKey)
     }
-    const delivery = (async () => processInbound(conn, msg, inboundKey, legacyKey, accountPin))()
+    const delivery = (async () => processInbound(conn, msg, inboundKey, legacyKey, accountPin, bridgeOpts))()
     if (inboundKey !== '') {
       inboundInFlight.set(inboundKey, delivery)
       const cleanup = () => { if (inboundInFlight.get(inboundKey) === delivery) inboundInFlight.delete(inboundKey) }
@@ -2103,29 +2120,30 @@ export function install(rt) {
     }
     return delivery
   }
+  const onMessage = (conn, accountPin) => (msg) => ingestInbound(conn, msg, accountPin).then(() => undefined)
 
   // ANY failure anywhere in the inbound pipeline — including the first
   // chat-recording save before the inner try/catch even starts — must release
   // the in-memory dedupe key, or a redelivery is mistaken for a confirmed
   // duplicate and dropped without ever reaching DSH.
-  const processInbound = async (conn, msg, inboundKey, legacyKey = '', accountPin) => {
+  const processInbound = async (conn, msg, inboundKey, legacyKey = '', accountPin, bridgeOpts) => {
     try {
-      return await processInboundInner(conn, msg, inboundKey, legacyKey, accountPin)
+      return await processInboundInner(conn, msg, inboundKey, legacyKey, accountPin, bridgeOpts)
     } catch (error) {
       if (inboundKey !== '') seenInboundIds.delete(inboundKey)
       throw error
     }
   }
-  const processInboundInner = async (conn, msg, inboundKey, legacyKey = '', accountPin) => {
+  const processInboundInner = async (conn, msg, inboundKey, legacyKey = '', accountPin, bridgeOpts) => {
     if (!paired(conn, msg.sender.id)) {
-      if (msg.chat.kind === 'group' && !msg.mentioned) return
-      if (!requested(conn, msg)) return
+      if (msg.chat.kind === 'group' && !msg.mentioned) return { kind: 'ignored' }
+      if (!requested(conn, msg)) return { kind: 'pairing' }
       await rt.save()
       await sendText(conn, msg.chat, text('requested'))
-      return
+      return { kind: 'pairing' }
     }
     conn.chats ??= {}
-    if (msg.chat.kind === 'group' && !msg.mentioned) return
+    if (msg.chat.kind === 'group' && !msg.mentioned) return { kind: 'ignored' }
     if (conn.chats[msg.chat.key] === undefined) {
       conn.chats[msg.chat.key] = { kind: msg.chat.kind, title: msg.chat.title, at: Date.now() }
       await rt.save()
@@ -2275,38 +2293,38 @@ export function install(rt) {
       // so let them reach `answerViewCode` directly without scanning unrelated cold histories.
       // Only guard ambiguous legacy `V<n>` view replies before `answerViewCode`.
       if (!isReservedCardCommand && /^V[1-9]\d*(?=\s|$)/i.test(trimmedStart)) {
-        if (await checkPriorImAdmission()) return
+        if (await checkPriorImAdmission()) return { kind: 'card', deduplicated: true }
       }
       const viewCodeProof = {}
       if (await answerViewCode(conn, msg.chat, trimmedStart, msg.sender.id, typedActionId, accountPin, viewCodeProof)) {
         assertDurableProof(viewCodeProof.proof)
         await persistInboundSeen()
-        return
+        return { kind: 'card' }
       }
       if (/^\/start(?:@\S+)?\s*$/.test(body)) {
         const name = target === undefined ? undefined : targetName(conn, target)
         await sendText(conn, msg.chat, name === undefined ? text(msg.chat.kind === 'group' ? 'unboundGroup' : 'unbound') : text('greeting', { name }))
         await persistInboundSeen()
-        return
+        return { kind: 'command' }
       }
       if (/^\/stop(?:@\S+)?\s*$/.test(body)) {
         if (target === undefined) {
           await sendText(conn, msg.chat, text(msg.chat.kind === 'group' ? 'unboundGroup' : 'unbound'))
-          return
+          return { kind: 'command' }
         }
         const stopped = target.botId !== undefined ? await rt.stopChat(target.botId) : await rt.stopRoomWork(target.roomId)
         await persistInboundSeen()
         await sendText(conn, msg.chat, text(stopped ? 'stopped' : 'idle'))
-        return
+        return { kind: 'command' }
       }
       if (/^\/(?:background|bg)(?:@\S+)?\s*$/.test(body)) {
         if (target === undefined) {
           await sendText(conn, msg.chat, text(msg.chat.kind === 'group' ? 'unboundGroup' : 'unbound'))
-          return
+          return { kind: 'command' }
         }
         await persistInboundSeen()
         await sendText(conn, msg.chat, text('backgroundRetired'))
-        return
+        return { kind: 'command' }
       }
       let promptMode = 'queue'
       let effectiveBody = body
@@ -2314,13 +2332,13 @@ export function install(rt) {
       if (steerCommand !== null) {
         if (target === undefined) {
           await sendText(conn, msg.chat, text(msg.chat.kind === 'group' ? 'unboundGroup' : 'unbound'))
-          return
+          return { kind: 'command' }
         }
         const steerText = (steerCommand[1] ?? '').trim()
         if (steerText === '' && (msg.images ?? []).length === 0 && (msg.files ?? []).length === 0) {
           await sendText(conn, msg.chat, text('steerUsage'))
           await persistInboundSeen()
-          return
+          return { kind: 'command' }
         }
         effectiveBody = steerText
         if (target.botId !== undefined) promptMode = 'steer'
@@ -2329,18 +2347,12 @@ export function install(rt) {
         const picked = body.trim().split(/\s+/).map(Number)
         const held = newestOpenCard(conn, msg.chat.key)
         const privacyPending = held === undefined && picked.length === 1 && (picked[0] === 1 || picked[0] === 2) && hasOpenPrivacyCard(conn, msg.chat.key)
-        // Before letting a bare numeric message answer an open card, suppress redelivered
-        // ordinary messages already admitted into DSH (even if `conn.seenInbound` was lost
-        // across restart) so a redelivered "1" never answers a newly opened card (#2077).
-        if ((held !== undefined || privacyPending) && await checkPriorImAdmission()) return
+        if ((held !== undefined || privacyPending) && await checkPriorImAdmission()) return { kind: 'card', deduplicated: true }
         if (privacyPending) {
           await sendCardReply(conn, msg.chat, text('privacyApprovalRefused'))
           await persistInboundSeen()
-          return
+          return { kind: 'card' }
         }
-        // Anything that does not clearly answer the newest open card — a stale
-        // source, an out-of-range pick, several picks on a single choice — is a
-        // normal message for the Bot, never swallowed and never 'stale'.
         if (held !== undefined && held.cardKey.startsWith('q:')) {
           const found = questionById(held.cardKey.slice(2))
           if (found !== undefined) {
@@ -2350,7 +2362,7 @@ export function install(rt) {
             if (inRange) {
               const qProof = {}
               const answered = await answerQuestionCard(conn, msg.chat, held.cardKey, picked.map(index => options[index - 1].label), msg.sender.id, typedActionId, accountPin, qProof)
-              if (answered !== false) { assertDurableProof(qProof.proof); await persistInboundSeen(); return }
+              if (answered !== false) { assertDurableProof(qProof.proof); await persistInboundSeen(); return { kind: 'card', sessionId: found.sessionId } }
             }
           }
         } else if (held !== undefined && held.cardKey.startsWith('v:') && picked.length === 1) {
@@ -2358,7 +2370,7 @@ export function install(rt) {
           if (found !== undefined && imViewChoices(found.view.view)[picked[0] - 1] !== undefined) {
             const vProof = {}
             const answered = await answerViewCard(conn, msg.chat, held.cardKey, picked[0] - 1, msg.sender.id, typedActionId, accountPin, vProof)
-            if (answered !== false) { assertDurableProof(vProof.proof); await persistInboundSeen(); return }
+            if (answered !== false) { assertDurableProof(vProof.proof); await persistInboundSeen(); return { kind: 'card', sessionId: found.sessionId } }
           }
         } else if (held !== undefined && held.cardKey.startsWith('a:')
           && picked.length === 1 && (picked[0] === 1 || picked[0] === 2)) {
@@ -2366,7 +2378,7 @@ export function install(rt) {
           if (entry !== undefined && !isPrivacyApprovalEntry(entry)) {
             const answered = await answerApprovalCard(conn, msg.chat, held.cardKey, picked[0] === 1 ? 'allow' : 'reject')
             if (answered === 'answered' && shouldClaimApprovalChat(conn, msg.chat, entry)) claimChat(conn, msg.chat, msg.sender.id)
-            if (answered !== false) { await persistInboundSeen(); return }
+            if (answered !== false) { await persistInboundSeen(); return { kind: 'card' } }
           }
         }
       }
@@ -2388,10 +2400,13 @@ export function install(rt) {
       // when the flush failed — without the scan that redelivery would be
       // enqueued as a DUPLICATE ordinary message, the exact leak the
       // deterministic typed receipt exists to close.
-      if (await checkPriorImAdmission()) return
+      const resolvedTarget = bridgeOpts?.resolved ?? resolveDshImTargetSession(rt, target, bridgeOpts?.priorSessionId)
+      if (await checkPriorImAdmission()) {
+        return { kind: 'prompt', deduplicated: true, sessionId: resolvedTarget?.activeSessionId }
+      }
       if (target === undefined) {
         await sendText(conn, msg.chat, text(msg.chat.kind === 'group' ? 'unboundGroup' : 'unbound'))
-        return
+        return { kind: 'unbound' }
       }
       const sessionId = target.botId ?? target.roomId
       let requestId
@@ -2400,9 +2415,9 @@ export function install(rt) {
         // Session moves on to a fresh part (`room.sessionId`) while `room.id` stays the
         // first one, so uploading under the id leaves the receipt on a Session the
         // message never reaches and DSH drops the file (#1121).
-        const uploadTo = target.botId !== undefined
+        const uploadTo = resolvedTarget?.uploadSessionId ?? (target.botId !== undefined
           ? rt.chatOf(target.botId)
-          : rt.sessionOfRoom(rt.roomOf(target.roomId))
+          : rt.sessionOfRoom(rt.roomOf(target.roomId)))
         const content = []
         // A quoted reply goes in as the quoted message, then what the user said:
         // commands above are read from the reply alone.
@@ -2421,7 +2436,7 @@ export function install(rt) {
         }
         if (content.length === 0) {
           releaseInboundSeen()
-          return
+          return { kind: 'ignored' }
         }
         requestId = inboundKey !== ''
           ? `im:${conn.platform}:${inboundKey}`
@@ -2443,18 +2458,15 @@ export function install(rt) {
           }
           if (confirmed) await persistInboundSeen()
           else {
-            // The message is inside DSH (or the idempotent requestId admission
-            // deduped it), but its durability could not be confirmed. Resolving
-            // success here was the exact leak: a polling adapter acks its update
-            // and a host crash before the session flush loses the message for
-            // good. Reject retryably instead — the redelivery replays the same
-            // deterministic requestId, which admission dedupe turns into a
-            // confirmation instead of a second prompt.
             throw Object.assign(
               new Error('the message was admitted but is not durably confirmed yet'),
               { durable: false },
             )
           }
+        }
+        return {
+          kind: 'prompt',
+          sessionId: deliveredSid ?? resolvedTarget?.activeSessionId,
         }
       } catch (error) {
         // Only a failure that never reached DSH drops the route: when the
@@ -2575,7 +2587,7 @@ export function install(rt) {
 
   const sendCard = async (conn, cardKey, targets, body, buttons, numbered = false, tokenView) => {
     const data = await dataOf(conn.id)
-    if (!runners.has(conn.id)) return
+    if (!isConnectionActive(conn)) return
     const entries = data.cards[cardKey] = (data.cards[cardKey] ?? []).filter(entry => entry.binding !== undefined && (tokenView === undefined || entry.code !== undefined))
     const recorded = new Set(entries.filter(entry => !resendCards.has(entry)).map(entry => entry.chatKey))
     const pending = targets.filter(({ chatKey }) => !recorded.has(chatKey))
@@ -2617,10 +2629,20 @@ export function install(rt) {
       }
       const message = entries.find(entry => entry.chatKey === chatKey).text
       inFlightCards.add(inFlightCardKey(conn.id, cardKey, chatKey))
+      const bridged = !runners.has(conn.id) && dshImBridge?.handlesConnection(conn)
+      const bridgeDecor = bridged ? dshImBridge.sendCard(conn, cardKey, targets, message, buttons, tokenView) : undefined
       enqueueAfterStage(conn, chatKey, {
         chat: { key: chatKey, kind: chat.kind, title: chat.title },
         text: message,
-        buttons,
+        buttons: bridgeDecor !== undefined ? bridgeDecor.buttons : buttons,
+        ...(bridgeDecor !== undefined ? {
+          cardKey: bridgeDecor.cardKey,
+          markdown: bridgeDecor.markdown,
+          selects: bridgeDecor.selects,
+          checkboxes: bridgeDecor.checkboxes,
+          guard: bridgeDecor.guard,
+          useReplyContext: bridgeDecor.useReplyContext,
+        } : {}),
         after: (sent) => markCard(conn.id, cardKey, chatKey, sent?.messageId, message),
         onDrop: () => unmarkCard(conn.id, cardKey, chatKey),
       })
@@ -2630,8 +2652,7 @@ export function install(rt) {
   const dispatchCards = async () => {
     if (rt.readOnly() !== undefined) return
     for (const conn of Object.values(connections())) {
-      const runner = runners.get(conn.id)
-      if (runner === undefined) continue
+      if (!isConnectionActive(conn)) continue
       await dataOf(conn.id)
       // Questions: one card per open question id, on the connection whose chat asked.
       for (const [sessionId, question] of Object.entries(state.questions ?? {})) {
@@ -2999,6 +3020,7 @@ export function install(rt) {
   const canStartConnection = (id) => {
     const current = connections()[id]
     if (current === undefined) return undefined
+    if (dshImBridge?.handlesConnection(current)) return undefined
     if (stopped === true || removingConnections.has(id) || swappingConnections.has(id)) return undefined
     if (adapters[current.platform] === undefined || current.enabled === false) return undefined
     if (rt.readOnly() !== undefined || !hasSecrets(current)) return undefined
@@ -3176,9 +3198,11 @@ export function install(rt) {
     if (stopped) return Promise.resolve()
     const run = syncing.then(async () => {
       if (stopped) return
+      dshImBridge?.sync()
       const conns = connections()
       for (const conn of Object.values(conns)) {
-        const wants = stopped !== true && !removingConnections.has(conn.id) && !swappingConnections.has(conn.id) && adapters[conn.platform] !== undefined && conn.enabled !== false
+        const bridged = dshImBridge?.handlesConnection(conn) === true
+        const wants = stopped !== true && !bridged && !removingConnections.has(conn.id) && !swappingConnections.has(conn.id) && adapters[conn.platform] !== undefined && conn.enabled !== false
           && rt.readOnly() === undefined && hasSecrets(conn)
         if (wants && !runners.has(conn.id)) {
           const allowRetry = retryRecovery === true || retryRecoveryId === conn.id
@@ -3189,6 +3213,10 @@ export function install(rt) {
       for (const id of [...runners.keys()]) if (conns[id] === undefined) await stop(id)
       for (const id of [...statuses.keys()]) if (conns[id] === undefined) { statuses.delete(id); sendStatuses.delete(id) }
       for (const conn of Object.values(conns)) {
+        if (dshImBridge?.handlesConnection(conn)) {
+          dshImBridge.syncConnectionStatus(conn)
+          continue
+        }
         if (conn.enabled === false || !runners.has(conn.id)) {
           if (statuses.get(conn.id)?.state !== 'error') setStatus(conn.id, { state: 'off', at: Date.now() })
         }
@@ -3858,6 +3886,7 @@ export function install(rt) {
     // await: a sync() that fires while secrets are being deleted must not
     // restart the runner and receive messages against a half-removed connection.
     removingConnections.add(id)
+    dshImBridge?.sync()
     try {
       await stop(id)
       for (const name of Object.values(conn.secrets ?? {})) {
@@ -4080,6 +4109,10 @@ export function install(rt) {
       if (statuses.get(conn.id)?.state !== 'ready') {
         if (runners.has(conn.id)) await stop(conn.id)
         await sync({ retryRecoveryId: conn.id })
+      }
+      if (!runners.has(conn.id) && dshImBridge?.handlesConnection(conn)) {
+        dshImBridge.sync()
+        return true
       }
       if (!runners.has(conn.id)) return true
       const chats = failedSends.get(conn.id)
@@ -4538,6 +4571,17 @@ export function install(rt) {
       // working and post later; only a Bot's turn ending ends the chat's claim. A
       // pending reset means the turn never got a message to classify, so apply it now.
       if (rt.roomOf(session.id) === undefined) {
+        const closingOrigin = originOf(session.id)
+        if (closingOrigin !== undefined && dshImBridge?.handlesConnection(closingOrigin.conn)) {
+          dshImBridge.finishStreamTurn(session.id, event.data?.turn, undefined, {
+            sessionId: session.id,
+            botId: rt.chatOwners.get(session.id),
+            origin: closingOrigin,
+            getOrigin: () => originOf(session.id),
+            mixed,
+            nonImTurn,
+          })
+        }
         recordWithheldQuestions()
         resetOrigin(session.id)
         detachHeldOrigin(session.id)
@@ -4555,13 +4599,23 @@ export function install(rt) {
     const origin = originOf(session.id)
     const liveEntry = rt.live?.get(session.id)
     const liveInfo = liveEntry?.info
-    // The audience filter is a QQ-only quota adaptation: bots messaging each
-    // other stay off the limited passive-reply budget. Other platforms keep
-    // their exact source-kind classification and rendering behavior.
     const qqOrigin = origin?.conn?.platform === 'qq'
     const silentBotTurn = liveEntry?.userInput !== true && (qqOrigin
       ? liveInfo?.kind === SOURCE_KIND && liveInfo.audience !== 'user'
       : liveInfo?.kind === SOURCE_KIND)
+    if (event.type === 'assistant/attempt') {
+      if (!silentBotTurn && origin !== undefined && dshImBridge?.handlesConnection(origin.conn)) {
+        dshImBridge.handleStreamAttempt(session.id, event, {
+          sessionId: session.id,
+          botId,
+          origin,
+          getOrigin: () => originOf(session.id),
+          mixed,
+          nonImTurn,
+        })
+      }
+      return
+    }
     const displayItems = rt.displayItems(session.id, [event])
     const outboundItems = qqOrigin ? [] : displayItems
     if (qqOrigin) {
@@ -4611,11 +4665,26 @@ export function install(rt) {
     for (const item of outboundItems) {
       if (item.kind !== 'bot' && (item.kind !== 'view' || item.pending === true)) continue
       if (origin === undefined) {
+        void dshImBridge?.abortSessionStreams(session.id)
         warnWithheldOrigin(session.id, event.data?.turn ?? turnWork.get(session.id)?.turn)
         continue
       }
       const body = item.kind === 'bot' ? item.text : viewCardText({ title: item.title, view: item.view }) || (item.title ?? '')
       if (item.kind === 'bot' && shouldHideSilentText(body, silentBotTurn)) continue
+      if (item.kind === 'bot'
+        && dshImBridge?.handlesConnection(origin.conn)
+        && extractLocalMarkdownImages(body).length === 0
+        && extractLocalMarkdownFiles(body).length === 0
+        && dshImBridge.finishStreamTurn(session.id, event.data?.turn, body, {
+          sessionId: session.id,
+          botId,
+          origin,
+          getOrigin: () => originOf(session.id),
+          mixed,
+          nonImTurn,
+        })) {
+        continue
+      }
       sendReply(origin, body, { sessionId: session.id, botId })
     }
   })
@@ -4664,7 +4733,7 @@ export function install(rt) {
   rt.onSaved(() => {
     if (stopped) return
     const hasConns = Object.keys(connections()).length > 0
-    if (!hasConns && runners.size === 0 && launchOrigins.size === 0 && sentQuestions.size === 0 && withheldQuestions.size === 0) {
+    if (!hasConns && runners.size === 0 && !dshImBridge?.hasActiveRules() && launchOrigins.size === 0 && sentQuestions.size === 0 && withheldQuestions.size === 0) {
       return
     }
     // A notice can only ever arrive on the exact Session that launched the work,
@@ -4680,6 +4749,48 @@ export function install(rt) {
     recordWithheldQuestions()
     void trackOutbound(diffCards().then(settleGone).catch(() => {}))
     if (recoverySavesInFlight === 0) void trackOutbound(sync().catch(() => {}))
+    else dshImBridge?.sync()
+  })
+
+  dshImBridge = installDshImBridge(rt, {
+    isStopped: () => stopped,
+    connections,
+    removingConnections,
+    swappingConnections,
+    fencedSwaps,
+    pendingDurableStateSwaps,
+    adapters,
+    trackOutbound,
+    setStatus,
+    setSendStatus,
+    text,
+    paired,
+    resolveTarget,
+    originOf,
+    mixed,
+    nonImTurn,
+    questionById,
+    viewById,
+    isPrivacyApprovalId,
+    canAnswerCard,
+    openCard,
+    consumedCardAction,
+    settleCard,
+    rememberRequest,
+    requests,
+    confirmActionAdmission,
+    cardAnswerRequestId,
+    undurableActionError,
+    assertDurableProof,
+    answerViewCard,
+    answerQuestionCard,
+    accountKeyOf,
+    seenActionIds,
+    markActionSeen,
+    actionInFlight,
+    processAction,
+    ingestBridgeMessage: (conn, msg, pin, opts) => ingestInbound(conn, msg, pin, opts),
+    sync,
   })
 
   const drainOutboundBounded = async (ms = DISPOSE_DRAIN_MS) => {
@@ -4700,7 +4811,7 @@ export function install(rt) {
   let interval
   ctx.effect(() => {
     interval = setInterval(() => {
-      if (Object.keys(connections()).length === 0 && runners.size === 0) return
+      if (Object.keys(connections()).length === 0 && runners.size === 0 && !dshImBridge?.hasActiveRules()) return
       void trackOutbound(rt.refresh().then(() => sync({ retryRecovery: true })).catch(() => {}))
     }, RECONCILE_MS)
     interval.unref?.()
@@ -4713,7 +4824,10 @@ export function install(rt) {
       taintedCoordWorks.clear()
       withheldQuestions.clear()
       sentQuestions.clear()
-      return Promise.all([...runners.keys()].map(stop)).then(async () => {
+      return Promise.all([
+        ...[...runners.keys()].map(stop),
+        dshImBridge?.dispose?.(),
+      ]).then(async () => {
         await drainOutboundBounded()
         runtimeWritesClosed = true
         for (const held of runtimes.values()) {
