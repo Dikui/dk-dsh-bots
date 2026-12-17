@@ -57,7 +57,6 @@ export {
   teamActions,
   createStoreActions,
   createNavigationActions,
-  createUpdateController,
   createBrowserController,
   startComputerBridge,
 } from './actions.js'

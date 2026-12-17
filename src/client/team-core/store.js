@@ -83,11 +83,9 @@ export function createTeamStore({
     paste: {},
     pendingOpen: null,
     settings: null,
-    releaseNotes: null,
     memory: null,
     toast: null,
     signIn: null,
-    renameAgent: null,
     unread: unreadStore.read(),
     reactions: reactionStore.read(),
     visits: {},
@@ -130,7 +128,6 @@ export function createTeamStore({
   const cards = createSource({})
   const heldCards = createSource({})
   const turnClock = createSource({})
-  const update = createSource({ available: false, phase: 'idle' })
   const questionDrafts = createQuestionDrafts({ storage })
 
   // Per Bot, its latest memory change, and `seen`: when this window first saw it, or 0
@@ -262,7 +259,6 @@ export function createTeamStore({
     heldCards,
     turnClock,
     botCompletions,
-    update,
     surface,
     sidebarPref,
     layout,

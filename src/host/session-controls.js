@@ -9,10 +9,8 @@ import { decodeSelection } from './bot-model-routes.js'
 import { randomUUID } from 'node:crypto'
 import { readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { serviceOf } from './services.js'
-import { splitRef } from './text.js'
+import { ownsBotJournal, serviceOf } from './services.js'
 import { windowError } from './session-follow.js'
-import { ownsBotJournal } from './classic-session.js'
 
 const SESSION_ID = /^[\w-]{1,128}$/
 const LIST_FILES_SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', '.cache', '__pycache__'])
@@ -29,52 +27,6 @@ async function defaultProtectedCheck(rt, target) {
   if (typeof rt.isProtectedData === 'function') return await rt.isProtectedData(target)
   if (typeof rt.inData === 'function') return await rt.inData(target)
   return false
-}
-
-async function passiveSessionCwd(ctx, sessionId, signal) {
-  if (typeof ctx.sessionController?.list === 'function') {
-    try {
-      const listed = await ctx.sessionController.list({}, signal)
-      const items = Array.isArray(listed?.items) ? listed.items : (Array.isArray(listed) ? listed : [])
-      for (const item of items) {
-        const id = item?.sessionId ?? item?.id
-        if (id === sessionId && typeof item?.cwd === 'string' && item.cwd.trim() !== '') {
-          return item.cwd
-        }
-      }
-      return undefined
-    } catch { /* fall back to persistence list */ }
-  }
-  const persistence = ctx.get?.('sessionPersistence')
-  if (typeof persistence?.list === 'function') {
-    try {
-      const snaps = await persistence.list({ signal })
-      for (const snap of snaps ?? []) {
-        if (snap?.header?.id === sessionId && typeof snap?.header?.cwd === 'string' && snap.header.cwd.trim() !== '') {
-          return snap.header.cwd
-        }
-      }
-    } catch { /* ignore */ }
-  }
-  return undefined
-}
-
-async function resolveClassicSessionRoot(rt, ctx, sessionId, liveAgent, signal) {
-  const live = ctx.sessions?.get?.(sessionId) ?? liveAgent?.session
-  let raw = live !== undefined ? (rt.sessionFolder?.(live) ?? (typeof live.cwd === 'string' ? live.cwd : undefined)) : undefined
-  if (raw === undefined) {
-    raw = await passiveSessionCwd(ctx, sessionId, signal)
-  }
-  if (typeof raw !== 'string' || raw.trim() === '') {
-    // Never fall back to the team workspace for a cold Classic session whose
-    // workspace could not be recovered passively; live sessions fall back to
-    // resolveSafeSessionRoot only as a protected-data filter bound.
-    return liveAgent !== undefined ? await resolveSafeSessionRoot(rt, ctx, sessionId) : null
-  }
-  const realRoot = typeof rt.real === 'function' ? await rt.real(raw) : await realpath(raw)
-  if (await defaultProtectedCheck(rt, realRoot)) return null
-  if (typeof rt.isFolder === 'function' && !(await rt.isFolder(realRoot))) return null
-  return realRoot
 }
 
 async function resolveSafeSessionRoot(rt, ctx, sessionId) {
@@ -187,54 +139,6 @@ const CONTROL_EVENTS = new Set([
   'goal/change',
 ])
 
-// First-party DSH command identities & localized Chinese aliases (mirrors `@deepseek-ai/dsh-commands/builtin`).
-const BUILTIN_DEFINITION_NAMES = Object.freeze({
-  '@deepseek-ai/dsh-command-goal': 'goal',
-  '@deepseek-ai/dsh-plan-mode': 'plan',
-  '@deepseek-ai/dsh-command-feedback': 'feedback',
-  '@deepseek-ai/dsh-command-compact': 'compact',
-  '@deepseek-ai/dsh-permission-presets': 'permission',
-  '@deepseek-ai/dsh-session-log-export': 'export',
-})
-const BUILTIN_COMMAND_ALIASES = Object.freeze({
-  goal: Object.freeze(['目标']),
-  plan: Object.freeze(['计划']),
-  feedback: Object.freeze(['反馈']),
-  compact: Object.freeze(['压缩']),
-  permission: Object.freeze(['权限']),
-  export: Object.freeze(['导出']),
-})
-
-function aliasesOfDescriptor(item) {
-  if (!item || typeof item !== 'object') return []
-  const out = new Set()
-  if (Array.isArray(item.aliases)) {
-    for (const alias of item.aliases) {
-      if (typeof alias === 'string' && alias.trim() !== '') out.add(alias.trim())
-    }
-  }
-  const builtinName = (typeof item.definitionId === 'string' ? BUILTIN_DEFINITION_NAMES[item.definitionId] : undefined)
-    ?? (item.definitionId === undefined && typeof item.name === 'string' && Object.hasOwn(BUILTIN_COMMAND_ALIASES, item.name) ? item.name : undefined)
-  if (builtinName !== undefined) {
-    for (const alias of BUILTIN_COMMAND_ALIASES[builtinName] ?? []) out.add(alias)
-  }
-  return [...out]
-}
-
-function canonicalizeCommandLine(line, descriptors) {
-  const match = /^\/([^\s]+)/u.exec(line)
-  if (!match?.[1]) return line
-  const rawToken = match[1]
-  const list = Array.isArray(descriptors) ? descriptors : []
-  if (list.some(item => item?.name === rawToken)) return line
-  const lower = rawToken.toLowerCase()
-  const exactCi = list.find(item => typeof item?.name === 'string' && item.name.toLowerCase() === lower)
-  if (exactCi) return `/${exactCi.name}${line.slice(match[0].length)}`
-  const byAlias = list.find(item => aliasesOfDescriptor(item).some(alias => alias.toLowerCase() === lower))
-  if (byAlias?.name) return `/${byAlias.name}${line.slice(match[0].length)}`
-  return line
-}
-
 function normalizeTodos(raw) {
   if (!Array.isArray(raw)) return null
   const items = []
@@ -244,31 +148,6 @@ function normalizeTodos(raw) {
     items.push({ content: item.content, status })
   }
   return items
-}
-
-function normalizeGoalView(liveGoal, projGoal) {
-  const src = liveGoal && typeof liveGoal === 'object'
-    ? liveGoal
-    : (projGoal?.goal && typeof projGoal.goal === 'object'
-      ? {
-        ...projGoal.goal,
-        roundsStarted: projGoal.roundsStarted ?? 0,
-        createdAt: projGoal.createdAt ?? 0,
-        updatedAt: projGoal.updatedAt ?? 0,
-        activation: 'disarmed',
-      }
-      : null)
-  if (!src || typeof src.objective !== 'string' || typeof src.phase !== 'string') return null
-  return {
-    ...(typeof src.id === 'string' ? { id: src.id } : {}),
-    ...(Number.isSafeInteger(src.revision) ? { revision: src.revision } : {}),
-    objective: src.objective,
-    phase: src.phase,
-    ...(src.blockedReason && typeof src.blockedReason === 'object' ? { blockedReason: { ...src.blockedReason } } : {}),
-    ...(Number.isSafeInteger(src.roundsStarted) ? { roundsStarted: src.roundsStarted } : {}),
-    ...(Number.isSafeInteger(src.maxGoalRounds) ? { maxGoalRounds: src.maxGoalRounds } : {}),
-    ...(typeof src.activation === 'string' ? { activation: src.activation } : {}),
-  }
 }
 
 function normalizeContextPressure(raw) {
@@ -410,7 +289,6 @@ export function install(rt) {
 
   const notify = () => { rt.notifyLive?.() }
 
-  const isOwnedClassic = sessionId => !rt.isolatedHost && rt.agentOf?.(sessionId) !== undefined
   const isForegroundBotSession = (sessionId) => {
     const botId = rt.chatOwners?.get?.(sessionId)
     return botId !== undefined
@@ -419,11 +297,10 @@ export function install(rt) {
       && !rt.taskOwners?.has?.(sessionId)
       && !rt.pastOwners?.has?.(sessionId)
   }
-  // Only Classic Agent sessions and active foreground Bot chats render `ClassicQuestionDock`
-  // / `ClassicPlanReviewDock` in `app/ui/src/chat.js`. Group rooms, group member sessions,
-  // background tasks, and retired past segments have no dock and must pass through to `next()`.
-  const isDrawableQuestionSession = sessionId => isOwnedClassic(sessionId) || isForegroundBotSession(sessionId)
-  const isOwnedSession = sessionId => rt.isolatedHost ? ownsBotJournal(rt, sessionId) : isOwnedClassic(sessionId)
+  // Only active foreground Bot chats render a question dock; group rooms, group member
+  // sessions, background tasks, and retired past segments pass through to `next()`.
+  const isDrawableQuestionSession = sessionId => isForegroundBotSession(sessionId)
+  const isOwnedSession = sessionId => ownsBotJournal(rt, sessionId)
     || rt.selfOf?.(sessionId) !== undefined
     || rt.chatOwners?.has?.(sessionId) === true
     || rt.roomOf?.(sessionId) !== undefined
@@ -902,10 +779,6 @@ export function install(rt) {
 
     const questions = userQuestionsView().filter(item => item.sessionId === sessionId)
     const todos = normalizeTodos(projValues?.todos)
-    const liveGoal = liveAgent !== undefined ? (() => {
-      try { return serviceOf(ctx, 'goals')?.get?.(liveAgent) ?? null } catch { return null }
-    })() : null
-    const goal = isOwnedClassic(sessionId) ? normalizeGoalView(liveGoal, projValues?.goal) : null
     let contextPressure = normalizeContextPressure(projValues?.contextPressure)
     const contextSession = liveAgent?.session
     const contextTarget = contextSession ?? sessionId
@@ -950,178 +823,29 @@ export function install(rt) {
       queue,
       questions,
       ...(todos !== null ? { todos } : {}),
-      ...(goal !== null ? { goal } : {}),
       ...(contextPressure !== null ? { contextPressure } : {}),
       ...(contextBreakdown !== null ? { contextBreakdown } : {}),
     }
   }
 
-  async function selectClassicModel(body, signal) {
+  async function setClassicPermission(body) {
     writeCheck()
     await rt.load()
-    const sessionId = requireSessionId(body?.sessionId)
-    if (!isOwnedClassic(sessionId)) throw refused('Session model selection applies to Classic sessions only')
-    const controller = serviceOf(ctx, 'sessionController')
-    if (!rt.botModelServices && typeof controller?.selectModel !== 'function') throw refused('Model selection is unavailable on this host')
-
-    const currentControls = await readControls(sessionId, signal)
-    const rawRef = body?.ref === undefined || body?.ref === null ? currentControls.model?.ref : String(body.ref).trim()
-    if (!rawRef) throw invalid('Choose a model first')
-    const modelScope = await rt.sessionModelScope?.(sessionId, {}, rawRef)
-    const ref = await rt.resolveModel(rawRef, modelScope)
-    const { provider, model } = splitRef(ref)
-    if (!provider || !model) throw invalid('Invalid model reference')
-
-    let reasoningEffort
-    if (body?.effort !== undefined) {
-      if (body.effort === null || body.effort === '') {
-        reasoningEffort = undefined
-      } else {
-        reasoningEffort = await rt.resolveEffort(ref, String(body.effort), modelScope)
-      }
-    } else if (ref === currentControls.model?.ref && currentControls.model?.effort) {
-      reasoningEffort = await rt.resolveEffort(ref, currentControls.model.effort, modelScope).catch(() => undefined)
-    }
-
-    try {
-      const select = () => controller.selectModel({
-        sessionId,
-        provider,
-        model,
-        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
-      })
-      if (rt.botModelServices) await rt.selectSessionModel(sessionId, { provider, model, reasoningEffort }, { modelScope, force: true })
-      else await (rt.withSessionModelScope === undefined ? select() : rt.withSessionModelScope(provider, model, modelScope, select))
-    } catch (error) {
-      throw windowError(error)
-    }
-    notify()
-    return await readControls(sessionId, signal)
-  }
-
-  async function setClassicPermission(body, signal) {
-    writeCheck()
-    await rt.load()
-    const sessionId = requireSessionId(body?.sessionId)
-    if (!isOwnedClassic(sessionId)) throw refused('Session permission preset applies to Classic sessions only')
-    const preset = typeof body?.preset === 'string' ? body.preset.trim() : ''
-    if (preset === '') throw invalid('Choose a permission preset')
-    const permService = serviceOf(ctx, 'permissionPresets')
-    if (permService === undefined) throw refused('Permissions are not available on this host')
-    // Validate preset name against DSH's registry before touching the session.
-    let spec
-    try {
-      spec = permService.resolve(preset)
-    } catch (error) {
-      throw invalid(error?.message || `Unknown permission preset "${preset}"`)
-    }
-    const agent = await rt.resolveAgent(sessionId)
-    const commands = serviceOf(ctx, 'commands')
-    const hasPermissionCmd = typeof commands?.list === 'function'
-      && commands.list(agent).some(cmd => cmd?.name === 'permission')
-    if (hasPermissionCmd && typeof commands?.execute === 'function') {
-      const exec = await commands.execute(agent, `/permission ${preset}`, [], signal ?? AbortSignal.timeout(15_000))
-      if (exec?.result?.kind === 'error') throw refused(exec.result.text || 'Could not change permission preset')
-    } else {
-      permService.set(agent.session, preset)
-    }
-    // A local agent CLI took its permission mode when it opened: a tighter preset
-    // restarts it now; full access waits for the next turn to reopen it.
-    if (!(spec?.sandbox === 'danger-full-access' && spec?.approval === 'never')) await rt.closeLocalAgentSession?.(sessionId, 'the permission mode changed')
-    notify()
-    return await readControls(sessionId, signal)
+    requireSessionId(body?.sessionId)
+    throw refused('Session permission preset applies to Classic sessions only')
   }
 
   async function listCommands(body) {
     await rt.load()
-    const sessionId = requireSessionId(body?.sessionId)
-    if (!isOwnedClassic(sessionId)) return { commands: [] }
-    const commands = serviceOf(ctx, 'commands')
-    if (typeof commands?.list !== 'function') return { commands: [] }
-    const liveAgent = serviceOf(ctx, 'agents')?.get?.(sessionId)
-    // Never wake a cold Agent from browsing sessions; only resolve when explicitly asked (`wake: true`)
-    // and the host is writable. Otherwise return global commands (`commands.list(undefined)`).
-    let agent = liveAgent
-    if (agent === undefined && body?.wake === true && rt.readOnly?.() === undefined) {
-      agent = await rt.resolveAgent(sessionId)
-    }
-    const list = commands.list(agent) ?? []
-    return {
-      commands: list.map((item) => {
-        const aliases = aliasesOfDescriptor(item)
-        return {
-          name: item.name,
-          description: item.description ?? '',
-          ...(aliases.length > 0 ? { aliases } : {}),
-          ...(item.input !== undefined ? { input: item.input } : {}),
-          ...(item.definitionId !== undefined ? { definitionId: item.definitionId } : {}),
-        }
-      }),
-    }
+    requireSessionId(body?.sessionId)
+    return { commands: [] }
   }
 
-  async function runCommand(body, signal) {
+  async function runCommand(body) {
     writeCheck()
     await rt.load()
-    const sessionId = requireSessionId(body?.sessionId)
-    if (!isOwnedClassic(sessionId)) throw refused('Host commands run in Classic sessions only')
-    const line = typeof body?.line === 'string' ? body.line.trim() : ''
-    if (!line.startsWith('/') || line.length < 2) throw invalid('A slash command is required')
-    const commands = serviceOf(ctx, 'commands')
-    if (typeof commands?.execute !== 'function') throw refused('Commands are not available on this host')
-    const claimed = typeof body?.claimAttachments === 'function'
-      ? await body.claimAttachments(sessionId, signal)
-      : { submittedAttachments: Array.isArray(body?.submittedAttachments) ? body.submittedAttachments : [], restore: () => {} }
-    let execution
-    try {
-      const agent = await rt.resolveAgent(sessionId)
-      const descriptors = typeof commands?.list === 'function' ? commands.list(agent) : []
-      const canonicalLine = canonicalizeCommandLine(line, descriptors)
-      execution = await commands.execute(agent, canonicalLine, claimed.submittedAttachments, signal ?? AbortSignal.timeout(30_000))
-    } catch (error) {
-      claimed.restore?.()
-      throw error
-    }
-    notify()
-    if (execution === undefined) {
-      return { matched: false, result: null }
-    }
-    return {
-      matched: true,
-      result: execution.result ?? null,
-      controls: await readControls(sessionId, signal).catch(() => undefined),
-    }
-  }
-
-  async function recordSessionFeedback(body, signal) {
-    writeCheck()
-    await rt.load()
-    const sessionId = requireSessionId(body?.sessionId)
-    if (!isOwnedClassic(sessionId)) throw refused('Session feedback applies to Classic sessions only')
-    const text = typeof body?.text === 'string' ? body.text.trim() : ''
-    const category = typeof body?.category === 'string' && body.category.trim() !== '' ? body.category.trim() : undefined
-    if (text === '' && category === undefined) throw invalid('Feedback text or category is required')
-    const agent = await rt.resolveAgent(sessionId)
-    const feedbackService = serviceOf(ctx, 'sessionFeedback')
-    if (typeof feedbackService?.record === 'function') {
-      const res = await feedbackService.record({
-        sessionId: agent?.session?.id ?? sessionId,
-        ...(text !== '' ? { text } : {}),
-        ...(category !== undefined ? { category } : {}),
-      })
-      if (res?.ok === false) throw refused(res?.error?.message || 'Could not record feedback')
-      notify()
-      return { recorded: true }
-    }
-    const commands = serviceOf(ctx, 'commands')
-    if (typeof commands?.execute === 'function') {
-      const payload = [category ? `[${category}]` : '', text].filter(Boolean).join(' ')
-      const exec = await commands.execute(agent, `/feedback ${payload}`, [], signal ?? AbortSignal.timeout(15_000))
-      if (exec?.result?.kind === 'error') throw refused(exec.result.text || 'Could not record feedback')
-      notify()
-      return { recorded: true, result: exec?.result ?? null }
-    }
-    throw refused('Session feedback is unavailable on this host')
+    requireSessionId(body?.sessionId)
+    throw refused('Host commands run in Classic sessions only')
   }
 
   async function listSkills(body, signal) {
@@ -1146,47 +870,15 @@ export function install(rt) {
     const query = typeof body?.query === 'string' ? body.query.slice(0, 500) : ''
     const effectiveSignal = signal ?? AbortSignal.timeout(10_000)
 
-    // For live Classic Agent sessions, keep DSH's fileReferences service while filtering
-    // protected DS Bot/DSH data roots and symlink escapes; never wake cold sessions on `@`.
-    const classic = isOwnedClassic(sessionId)
-    const liveAgent = classic ? serviceOf(ctx, 'agents')?.get?.(sessionId) : undefined
-    const refs = liveAgent !== undefined ? serviceOf(ctx, 'fileReferences') : undefined
     let realRoot = null
     let extraRoots = []
     try {
-      if (classic) {
-        realRoot = await resolveClassicSessionRoot(rt, ctx, sessionId, liveAgent, effectiveSignal)
-      } else {
-        const roots = await resolveSafeSessionRoots(rt, ctx, sessionId)
-        realRoot = roots[0]?.path ?? null
-        extraRoots = roots.slice(1)
-      }
+      const roots = await resolveSafeSessionRoots(rt, ctx, sessionId)
+      realRoot = roots[0]?.path ?? null
+      extraRoots = roots.slice(1)
     } catch {
       realRoot = null
       extraRoots = []
-    }
-
-    if (liveAgent !== undefined && typeof refs?.list === 'function') {
-      try {
-        const list = await refs.list(liveAgent, query, effectiveSignal)
-        if (!Array.isArray(list)) return { files: [] }
-        const out = []
-        for (const entry of list) {
-          const rawPath = String(entry?.path ?? '')
-          if (rawPath === '' || rawPath.includes('\0')) continue
-          if (realRoot !== null) {
-            const candidate = isAbsolute(rawPath) ? resolve(rawPath) : resolve(realRoot, rawPath)
-            let realEntry
-            try { realEntry = await realpath(candidate) } catch { continue }
-            if (!withinRootDir(realEntry, realRoot)) continue
-            if (await defaultProtectedCheck(rt, realEntry)) continue
-          }
-          out.push({ path: rawPath.split(sep).join('/'), kind: entry.kind === 'directory' ? 'directory' : 'file' })
-        }
-        return { files: out }
-      } catch {
-        return { files: [] }
-      }
     }
 
     if (realRoot === null) return { files: [] }
@@ -1417,7 +1109,6 @@ export function install(rt) {
 
   const SESSION_CONTROL_NAMES = new Set([
     'controls',
-    'model',
     'permission',
     'commands',
     'command-run',
@@ -1427,15 +1118,12 @@ export function install(rt) {
     'question-dismiss',
     'question-hold',
     'queue-update',
-    'feedback',
   ])
 
   const sessionControlsEndpoint = async (name, body = {}, signal) => {
     switch (name) {
       case 'controls':
         return await readControls(requireSessionId(body?.sessionId), signal)
-      case 'model':
-        return await selectClassicModel(body, signal)
       case 'permission':
         return await setClassicPermission(body, signal)
       case 'commands':
@@ -1454,8 +1142,6 @@ export function install(rt) {
         return await holdUserQuestion(body)
       case 'queue-update':
         return await updateQueue(body)
-      case 'feedback':
-        return await recordSessionFeedback(body, signal)
       default:
         throw notFound(`Unknown endpoint session-${name}`)
     }

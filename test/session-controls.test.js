@@ -39,6 +39,8 @@ const TEAM = {
 function isolatedHarness({
   readOnly = false,
   ownWindow = false,
+  includeColdBot = false,
+  m1Model = { provider: 'deepseek', model: 'deepseek-chat' },
   preset = 'workspace-write',
   planActive = false,
   continued = [],
@@ -48,7 +50,32 @@ function isolatedHarness({
   onSteerQueued = null,
 } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-session-controls-'))
-  writeFileSync(join(home, 'state.json'), JSON.stringify({ ...TEAM, rooms }))
+  const extraBots = includeColdBot ? {
+    m2: {
+      id: 'm2',
+      sessionId: 'm2',
+      segments: [],
+      name: 'Cold',
+      role: 'Helper',
+      instructions: '',
+      createdAt: 1,
+    },
+    'm2-minimal': {
+      id: 'm2-minimal',
+      sessionId: 'm2-minimal',
+      segments: [],
+      name: 'Minimal',
+      role: 'Minimal',
+      instructions: '',
+      createdAt: 1,
+    },
+  } : {}
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    ...TEAM,
+    mainBotIds: includeColdBot ? ['m1', 'm2', 'm2-minimal'] : TEAM.mainBotIds,
+    bots: { ...TEAM.bots, ...extraBots },
+    rooms,
+  }))
 
   let currentPreset = preset
   let currentModel = { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' }
@@ -108,13 +135,20 @@ function isolatedHarness({
       id: 'm1',
       status: 'idle',
       session: { id: 'm1', seq: 1 },
-      model: { current: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
+      model: { current: () => m1Model },
       inbox: makeInbox(inboxBySession.m1),
       steer(msg) {
         steeredMessages.push(msg)
         this.inbox.nextStep.push(msg)
       },
     }],
+    ...(inboxBySession['g-m1'] ? [['g-m1', {
+      id: 'g-m1',
+      status: 'idle',
+      session: { id: 'g-m1', seq: 1 },
+      model: { current: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
+      inbox: makeInbox(inboxBySession['g-m1']),
+    }]] : []),
   ])
 
   const permService = {
@@ -200,7 +234,7 @@ function isolatedHarness({
           'next-step': [],
         },
         userQuestions: {
-          active: session.id === 'classic-1' ? continued : [],
+          active: session.id === 'm1' ? continued : [],
         },
       },
     }),
@@ -213,7 +247,7 @@ function isolatedHarness({
   const sessionQueryService = {
     observeSession: async (sessionId, options) => {
       observeSessionCalls.push({ sessionId, options })
-      if (sessionId === 'classic-cold') {
+      if (sessionId === 'm2') {
         return {
           projections: {
             values: {
@@ -228,7 +262,7 @@ function isolatedHarness({
           [Symbol.dispose]() {},
         }
       }
-      if (sessionId === 'classic-minimal') {
+      if (sessionId === 'm2-minimal') {
         return {
           projections: {
             values: {
@@ -249,7 +283,7 @@ function isolatedHarness({
 
   const agentPresetsService = {
     defaultId: 'preset-standard',
-    serviceFor: (agent, name) => (agent?.id === 'classic-1' && name === 'planMode' ? {} : undefined),
+    serviceFor: (agent, name) => (agent?.id === 'm1' && name === 'planMode' ? {} : undefined),
     inspectCompositions: () => [
       { id: 'preset-standard', modules: [{ moduleName: '@deepseek-ai/dsh-plan-mode' }] },
       { id: 'preset-minimal', modules: [{ moduleName: '@deepseek-ai/dsh-core' }] },
@@ -446,14 +480,6 @@ function isolatedHarness({
   }
 }
 
-// Retain upstream Classic behavior tests against mock services only.
-function legacyClassicHarness(options) {
-  const h = isolatedHarness(options)
-  assert.equal(h.rt.isolatedHost, true)
-  h.rt.isolatedHost = false
-  return h
-}
-
 test('isolated controls reject stale Classic and unknown IDs before resolving or writing', async t => {
   const h = isolatedHarness({ ownWindow: true })
   t.after(h.stop)
@@ -462,7 +488,7 @@ test('isolated controls reject stale Classic and unknown IDs before resolving or
   for (const sessionId of ['classic-1', 'classic-cold', 'native']) {
     for (const endpoint of ['session-controls', 'session-command-run', 'session-model', 'session-permission', 'session-queue-update']) {
       const { body } = await h.call(endpoint, { sessionId, command: '/help', wake: true, preset: 'auto', model: 'deepseek/v4' })
-      const missing = endpoint === 'session-controls' || endpoint === 'session-queue-update'
+      const missing = endpoint === 'session-controls' || endpoint === 'session-queue-update' || endpoint === 'session-model'
       assert.equal(body.error.code, missing ? 'bot/not-found' : 'bot/refused', endpoint)
     }
   }
@@ -474,10 +500,12 @@ test('isolated controls reject stale Classic and unknown IDs before resolving or
 })
 
 test('session-controls reads model, thinking effort, permissions (incl. auto), preset-based plan availability, and filtered queue', async (t) => {
-  const h = legacyClassicHarness({
+  const h = isolatedHarness({
     planActive: true,
+    includeColdBot: true,
+    m1Model: { provider: 'deepseek', model: 'deepseek-reasoner', reasoningEffort: 'high' },
     inboxBySession: {
-      'classic-1': [
+      m1: [
         { id: 'q1', content: [{ type: 'text', text: 'follow up' }], source: { kind: 'user' } },
         { id: 'q-internal', content: [{ type: 'text', text: 'relay' }], source: { kind: 'bot' } },
       ],
@@ -485,7 +513,7 @@ test('session-controls reads model, thinking effort, permissions (incl. auto), p
   })
   t.after(h.stop)
 
-  const res = await h.call('session-controls', { sessionId: 'classic-1' })
+  const res = await h.call('session-controls', { sessionId: 'm1' })
   assert.equal(res.body.ok, true)
   const data = res.body.value
   assert.equal(data.model.ref, 'deepseek/deepseek-reasoner')
@@ -502,9 +530,9 @@ test('session-controls reads model, thinking effort, permissions (incl. auto), p
   assert.equal(data.queue[0].id, 'q1')
 
   // Cold sessions inspect preset composition without waking the Agent, and pass `{ signal }` options object to `observeSession`.
-  const coldStd = (await h.call('session-controls', { sessionId: 'classic-cold' })).body.value
+  const coldStd = (await h.call('session-controls', { sessionId: 'm2' })).body.value
   assert.equal(coldStd.plan.available, true, 'cold preset-standard session reports plan available')
-  const coldMin = (await h.call('session-controls', { sessionId: 'classic-minimal' })).body.value
+  const coldMin = (await h.call('session-controls', { sessionId: 'm2-minimal' })).body.value
   assert.equal(coldMin.plan.available, false, 'cold preset-minimal session reports plan unavailable')
   assert.equal(h.resolveAgentCalls.length, 0, 'browsing cold sessions never wakes their Agent')
   assert.equal(h.observeSessionCalls.length >= 2, true)
@@ -517,102 +545,31 @@ test('session-controls reads model, thinking effort, permissions (incl. auto), p
   }
 })
 
-test('session-model and session-permission update owned Classic sessions, validate presets, and refuse Bot sessions', async (t) => {
-  const h = legacyClassicHarness()
+test('removed Classic session control routes refuse/return empty cleanly and session-skills lists Bot skills', async (t) => {
+  const h = isolatedHarness()
   t.after(h.stop)
 
-  const m1 = await h.call('session-model', { sessionId: 'classic-1', ref: 'deepseek/deepseek-reasoner', effort: 'low' })
-  assert.equal(m1.body.ok, true)
-  assert.equal(m1.body.value.model.effort, 'low')
-  assert.equal(h.selectModelCalls.length, 1)
-  assert.equal(h.selectModelCalls[0].reasoningEffort, 'low')
-
-  // Clear effort back to default (null).
-  const m2 = await h.call('session-model', { sessionId: 'classic-1', ref: 'deepseek/deepseek-chat', effort: null })
-  assert.equal(m2.body.ok, true)
-  assert.equal(m2.body.value.model.ref, 'deepseek/deepseek-chat')
-  assert.equal(m2.body.value.model.effort, null)
-
-  // Permission preset delegates to `/permission <preset>` when registered.
-  const p1 = await h.call('session-permission', { sessionId: 'classic-1', preset: 'auto' })
-  assert.equal(p1.body.ok, true)
-  assert.equal(p1.body.value.permission.current, 'auto')
-  assert.deepEqual(h.executedCommands.map(c => c.line), ['/permission auto'])
-  assert.deepEqual(h.closedLocalAgents, [['classic-1', 'the permission mode changed']], 'its local agent CLI restarts on the new preset')
-  await h.call('session-permission', { sessionId: 'classic-1', preset: 'danger-full-access' })
-  assert.equal(h.closedLocalAgents.length, 1, 'full access does not cut off a running turn')
-
-  // Unknown preset returns `bot/invalid` (400), not `bot/refused` or 500.
-  const badPerm = await h.call('session-permission', { sessionId: 'classic-1', preset: 'does-not-exist' })
-  assert.equal(badPerm.body.ok, false)
-  assert.equal(badPerm.body.error.code, 'bot/invalid')
-
-  // Bot sessions cannot be mutated via classic session-model or session-permission.
   const botModel = await h.call('session-model', { sessionId: 'm1', ref: 'deepseek/deepseek-chat' })
   assert.equal(botModel.body.ok, false)
-  assert.equal(botModel.body.error.code, 'bot/refused')
+  assert.equal(botModel.body.error.code, 'bot/not-found')
 
   const botPerm = await h.call('session-permission', { sessionId: 'm1', preset: 'read-only' })
   assert.equal(botPerm.body.ok, false)
   assert.equal(botPerm.body.error.code, 'bot/refused')
-})
 
-test('session-commands stays lazy on cold sessions unless wake: true, forwards attachments on command-run, and lists skills/files', async (t) => {
-  const h = legacyClassicHarness()
-  t.after(h.stop)
+  const cmds = await h.call('session-commands', { sessionId: 'm1' })
+  assert.equal(cmds.body.ok, true)
+  assert.deepEqual(cmds.body.value.commands, [])
 
-  // Cold session without wake: returns global commands without waking the cold Agent.
-  const coldCmds = await h.call('session-commands', { sessionId: 'classic-cold' })
-  assert.equal(coldCmds.body.ok, true)
-  assert.deepEqual(coldCmds.body.value.commands.map(c => c.name), ['compact'])
-  assert.equal(h.resolveAgentCalls.length, 0, 'session-commands without wake must not wake cold Agent')
+  const runCmd = await h.call('session-command-run', { sessionId: 'm1', line: '/compact' })
+  assert.equal(runCmd.body.ok, false)
+  assert.equal(runCmd.body.error.code, 'bot/refused')
 
-  // Cold session WITH wake: wakes the Agent and returns per-agent commands.
-  const wokeCmds = await h.call('session-commands', { sessionId: 'classic-cold', wake: true })
-  assert.equal(wokeCmds.body.ok, true)
-  assert.deepEqual(wokeCmds.body.value.commands.map(c => c.name), ['permission', 'plan', 'compact', 'attach-cmd'])
-  assert.deepEqual(h.resolveAgentCalls, ['classic-cold'])
-
-  const runPlan = await h.call('session-command-run', { sessionId: 'classic-1', line: '/plan on' })
-  assert.equal(runPlan.body.ok, true)
-  assert.equal(runPlan.body.value.matched, true)
-  assert.equal(runPlan.body.value.controls.plan.active, true)
-
-  // Running a command with staged image + file forwards submittedAttachments to commands.execute.
-  const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82])
-  const imgRes = await h.call('stage-image', { mediaType: 'image/png', data: pngBytes.toString('base64'), name: 'shot.png' })
-  assert.equal(imgRes.body.ok, true, `stage-image should succeed: ${JSON.stringify(imgRes.body)}`)
-  const img = imgRes.body.value
-  const fileRes = await h.call('stage-file', { name: 'notes.txt', data: Buffer.from('hello').toString('base64'), mediaType: 'text/plain' })
-  assert.equal(fileRes.body.ok, true, `stage-file should succeed: ${JSON.stringify(fileRes.body)}`)
-  const file = fileRes.body.value
-  const runAttach = await h.call('session-command-run', {
-    sessionId: 'classic-1',
-    line: '/attach-cmd check',
-    images: [img.id],
-    files: [file.id],
-  })
-  assert.equal(runAttach.body.ok, true)
-  assert.equal(runAttach.body.value.matched, true)
-  const lastExec = h.executedCommands.at(-1)
-  assert.equal(lastExec.line, '/attach-cmd check')
-  assert.equal(lastExec.submittedAttachments.length, 2)
-  assert.equal(lastExec.submittedAttachments[0].type, 'image')
-  assert.equal(lastExec.submittedAttachments[0].mediaType, 'image/png')
-  assert.equal(lastExec.submittedAttachments[1].type, 'file')
-  assert.equal(lastExec.submittedAttachments[1].receiptId, 'rcpt-1')
-
-  const runUnknown = await h.call('session-command-run', { sessionId: 'classic-1', line: '/unknown' })
-  assert.equal(runUnknown.body.ok, true)
-  assert.equal(runUnknown.body.value.matched, false)
-
-  const skills = await h.call('session-skills', { sessionId: 'classic-1' })
+  const skills = await h.call('session-skills', { sessionId: 'm1' })
   assert.equal(skills.body.ok, true)
   assert.deepEqual(skills.body.value.skills.map(s => s.name), ['code-review', 'refactor'])
-
-  const files = await h.call('session-files', { sessionId: 'classic-1', query: 'plan' })
-  assert.equal(files.body.ok, true)
-  assert.deepEqual(files.body.value.files, [{ path: 'docs/my plan.md', kind: 'file' }])
+  assert.equal(h.resolveAgentCalls.length, 0)
+  assert.deepEqual(h.executedCommands, [])
 })
 
 test('user-questions/request passes through untouched outside desktop app or when no desktop window is connected', async (t) => {
@@ -631,7 +588,7 @@ test('user-questions/request passes through untouched outside desktop app or whe
 
   await assert.rejects(
     pluginHost.runUserQuestionWaterfall({
-      agent: pluginHost.liveAgents.get('classic-1'),
+      agent: pluginHost.liveAgents.get('m1'),
       questions: [{ id: 'q1', question: 'Plugin mode question?' }],
     }),
     err => err?.code === 'NO_PROVIDER',
@@ -642,7 +599,7 @@ test('user-questions/request passes through untouched outside desktop app or whe
   t.after(desktopHost.stop)
   await assert.rejects(
     desktopHost.runUserQuestionWaterfall({
-      agent: desktopHost.liveAgents.get('classic-1'),
+      agent: desktopHost.liveAgents.get('m1'),
       questions: [{ id: 'q1', question: 'Headless desktop question?' }],
     }),
     err => err?.code === 'NO_PROVIDER',
@@ -653,7 +610,7 @@ test('user-questions/request passes through untouched outside desktop app or whe
   t.after(closeDesktopFeed)
   await assert.rejects(
     desktopHost.runUserQuestionWaterfall({
-      agent: desktopHost.liveAgents.get('classic-1'),
+      agent: desktopHost.liveAgents.get('m1'),
       questions: [{ id: 'cua-custom-action', question: 'Allow computer action?' }],
     }),
     err => err?.code === 'NO_PROVIDER',
@@ -661,14 +618,14 @@ test('user-questions/request passes through untouched outside desktop app or whe
 })
 
 test('desktop window claims user-questions/request, handles timed attachWait, plan review, race, disconnect, dispose, and ownership checks', async (t) => {
-  const h = legacyClassicHarness({ ownWindow: true })
+  const h = isolatedHarness({ ownWindow: true })
   t.after(h.stop)
   const closeFeed = await h.connectLocalFeed()
 
   // 1. Downstream provider still wins if it answers directly.
   const passthrough = await h.runUserQuestionWaterfall(
     {
-      agent: h.liveAgents.get('classic-1'),
+      agent: h.liveAgents.get('m1'),
       questions: [{ id: 'q1', question: 'Pick one', options: [{ label: 'A' }] }],
     },
     async () => ({ answers: [{ id: 'q1', selected: ['A'] }] }),
@@ -677,14 +634,14 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
 
   // 2. Blocking question answered via session-question-answer.
   const askPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     questions: [
       { id: 'q1', header: 'Auth', question: 'Which method?', options: [{ label: 'OAuth (Recommended)' }, { label: 'API Key' }] },
       { id: 'q2', question: 'Extra notes?' },
     ],
   })
   await new Promise(resolve => setImmediate(resolve))
-  const controls = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const controls = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(controls.questions.length, 1)
   const reqId = controls.questions[0].id
 
@@ -705,7 +662,7 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
   assert.equal(wrongDismiss.body.error.code, 'bot/not-found')
 
   const answered = await h.call('session-question-answer', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: reqId,
     answers: [
       { id: 'q1', selected: ['OAuth (Recommended)'] },
@@ -723,12 +680,12 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
   // 3. Timed question (`wait: { callId, timed: true }`) calls `attachWait`, exposes `deadlineAt`, and rejects `ASK_TIMED_OUT` on expiry.
   h.setAttachWaitRemainingMs(35)
   const timedPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     wait: { callId: 'call-timed-1', timed: true },
     questions: [{ id: 'q-t', question: 'Still deciding?' }],
   })
   await new Promise(resolve => setTimeout(resolve, 10))
-  const timedControls = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const timedControls = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(h.attachWaitCalls.length, 1)
   assert.equal(h.attachWaitCalls[0].callId, 'call-timed-1')
   assert.equal(timedControls.questions[0]?.timed, true)
@@ -738,7 +695,7 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
 
   // 4. Plan review dismiss rejects with UserQuestionError(ASK_CANCELLED).
   const planPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     questions: [{
       id: 'plan-review',
       question: 'Review this plan',
@@ -748,10 +705,10 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
     }],
   })
   await new Promise(resolve => setImmediate(resolve))
-  const planControls = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const planControls = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(planControls.questions[0].kind, 'plan-review')
   const dismissed = await h.call('session-question-dismiss', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: planControls.questions[0].id,
   })
   assert.equal(dismissed.body.ok, true)
@@ -759,7 +716,7 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
 
   // 5. Disconnecting local desktop window releases pending question with NO_PROVIDER instead of hanging.
   const hangPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     questions: [{ id: 'q-dc', question: 'Window closing?' }],
   })
   const hangCheck = assert.rejects(hangPromise, err => err?.name === 'UserQuestionError' && err?.code === 'NO_PROVIDER')
@@ -772,11 +729,11 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
   t.after(closeFeed2)
   h.setAttachWaitRemainingMs(60_000)
   const disposePromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     questions: [{ id: 'q-dispose', question: 'Reloading plugin?' }],
   })
   const disposeTimedPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     wait: { callId: 'call-dispose-timed', timed: true },
     questions: [{ id: 'q-dispose-t', question: 'Reloading timed?' }],
   })
@@ -788,23 +745,23 @@ test('desktop window claims user-questions/request, handles timed attachWait, pl
 })
 
 test('remote state strips userQuestions and sessionQueues across channel, phone, and remote browser paths', async (t) => {
-  const h = legacyClassicHarness({
+  const h = isolatedHarness({
     ownWindow: true,
     inboxBySession: {
-      'classic-1': [{ id: 'q-secret', content: [{ type: 'text', text: 'private draft queue' }], source: { kind: 'user' } }],
+      m1: [{ id: 'q-secret', content: [{ type: 'text', text: 'private draft queue' }], source: { kind: 'user' } }],
     },
     continued: [{
       callId: 'call-private',
       state: 'continued',
       at: 1000,
-      questions: [{ id: 'q1', question: 'Secret classic prompt?' }],
+      questions: [{ id: 'q1', question: 'Secret prompt?' }],
     }],
   })
   t.after(h.stop)
 
   const localState = (await h.call('state', {})).body.value
   assert.equal(localState.userQuestions.length, 1)
-  assert.equal(localState.sessionQueues['classic-1'].length, 1)
+  assert.equal(localState.sessionQueues.m1.length, 1)
 
   // 1. channelCall(..., remote = true) used by phoneServe:
   const channelRemote = (await h.rt.channelCall('state', {}, undefined, true)).value
@@ -824,7 +781,8 @@ test('remote state strips userQuestions and sessionQueues across channel, phone,
 })
 
 test('continued (timed-out) questions appear for both live and cold sessions and enforce ownership checks', async (t) => {
-  const h = legacyClassicHarness({
+  const h = isolatedHarness({
+    includeColdBot: true,
     continued: [{
       callId: 'call-99',
       state: 'continued',
@@ -841,18 +799,18 @@ test('continued (timed-out) questions appear for both live and cold sessions and
   t.after(h.stop)
 
   // Live session continued question
-  const controls = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const controls = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(controls.questions.length, 1)
   assert.equal(controls.questions[0].id, 'continued:call-99')
   assert.equal(controls.questions[0].mode, 'continued')
 
   // Cold session continued question surfaces in both session-controls AND live state without waking Agent.
-  const coldControls = (await h.call('session-controls', { sessionId: 'classic-cold' })).body.value
+  const coldControls = (await h.call('session-controls', { sessionId: 'm2' })).body.value
   assert.equal(coldControls.questions.length, 1)
   assert.equal(coldControls.questions[0].id, 'continued:call-cold-7')
   assert.equal(h.resolveAgentCalls.length, 0)
   const localState = (await h.call('state', {})).body.value
-  assert.ok(localState.userQuestions.some(q => q.id === 'continued:call-cold-7' && q.sessionId === 'classic-cold'))
+  assert.ok(localState.userQuestions.some(q => q.id === 'continued:call-cold-7' && q.sessionId === 'm2'))
 
   // Ownership check on continued answer rejects foreign sessionId.
   const badOwner = await h.call('session-question-answer', {
@@ -864,7 +822,7 @@ test('continued (timed-out) questions appear for both live and cold sessions and
   assert.equal(badOwner.body.error.code, 'bot/not-found')
 
   const res = await h.call('session-question-answer', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: 'continued:call-99',
     answers: [{ id: 'q1', selected: ['Yes'] }],
   })
@@ -875,11 +833,17 @@ test('continued (timed-out) questions appear for both live and cold sessions and
 })
 
 test('session-queue-update supports edit/remove/steer, rejects editing non-text rows, protects Bot work on steer, and mobile image resolves queued images', async (t) => {
-  const h = legacyClassicHarness({
+  const h = isolatedHarness({
+    rooms: {
+      r1: { id: 'r1', name: 'War Room', members: ['m1'], sessions: { m1: 'g-m1' }, createdAt: 1 },
+    },
     inboxBySession: {
-      'classic-1': [
-        { id: 'q1', content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } },
-        { id: 'q2', content: [{ type: 'text', text: 'second' }], source: { kind: 'user' } },
+      'g-m1': [
+        { id: 'g-q1', content: [{ type: 'text', text: 'first' }], source: { kind: 'user' } },
+        { id: 'g-q2', content: [{ type: 'text', text: 'second' }], source: { kind: 'user' } },
+      ],
+      m1: [
+        { id: 'bot-q1', content: [{ type: 'text', text: 'queued for bot' }], source: { kind: 'user' } },
         {
           id: 'q-img',
           content: [
@@ -889,22 +853,19 @@ test('session-queue-update supports edit/remove/steer, rejects editing non-text 
           source: { kind: 'user' },
         },
       ],
-      m1: [
-        { id: 'bot-q1', content: [{ type: 'text', text: 'queued for bot' }], source: { kind: 'user' } },
-      ],
     },
   })
   t.after(h.stop)
 
   // Queued image resolves from live inbox before reaching the paged transcript!
-  const imgRes = await h.call('image', { sessionId: 'classic-1', attachmentId: 'att-queued-1', preview: true })
+  const imgRes = await h.call('image', { sessionId: 'm1', attachmentId: 'att-queued-1', preview: true })
   assert.equal(imgRes.body.ok, true)
   assert.equal(imgRes.body.value.mime, 'image/png')
   assert.ok(typeof imgRes.body.value.data === 'string' && imgRes.body.value.data.length > 0)
 
   // Editing a queued row containing non-text attachments is rejected with bot/invalid (no silent drop).
   const editImg = await h.call('session-queue-update', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     itemId: 'q-img',
     action: { kind: 'edit', text: 'replaced text' },
   })
@@ -912,34 +873,10 @@ test('session-queue-update supports edit/remove/steer, rejects editing non-text 
   assert.equal(editImg.body.error.code, 'bot/invalid')
 
   // Edit plain text row
-  const edited = await h.call('session-queue-update', { sessionId: 'classic-1', itemId: 'q1', action: { kind: 'edit', text: 'first edited' } })
+  const edited = await h.call('session-queue-update', { sessionId: 'm1', itemId: 'bot-q1', action: { kind: 'edit', text: 'first edited' } })
   assert.equal(edited.body.ok, true)
   assert.equal(edited.body.value.accepted, true)
-  assert.equal(h.liveAgents.get('classic-1').inbox.nextTurn[0].content[0].text, 'first edited')
-
-  // Remove
-  const removed = await h.call('session-queue-update', { sessionId: 'classic-1', itemId: 'q1', action: { kind: 'remove' } })
-  assert.equal(removed.body.ok, true)
-  assert.equal(removed.body.value.accepted, true)
-
-  // Race: item already started -> accepted: false, no 500
-  const staleRemove = await h.call('session-queue-update', { sessionId: 'classic-1', itemId: 'gone', action: { kind: 'remove' } })
-  assert.equal(staleRemove.body.ok, true)
-  assert.equal(staleRemove.body.value.accepted, false)
-  assert.equal(staleRemove.body.value.code, 'session/queue-item-not-found')
-
-  // Steer unavailable -> accepted: false
-  h.setNextQueueError(Object.assign(new Error('idle'), { code: 'session/steer-unavailable' }))
-  const idleSteer = await h.call('session-queue-update', { sessionId: 'classic-1', itemId: 'q2', action: { kind: 'steer' } })
-  assert.equal(idleSteer.body.ok, true)
-  assert.equal(idleSteer.body.value.accepted, false)
-  assert.equal(idleSteer.body.value.code, 'session/steer-unavailable')
-
-  // Steer-all succeeds on remaining classic items
-  const steered = await h.call('session-queue-update', { sessionId: 'classic-1', action: { kind: 'steer-all' } })
-  assert.equal(steered.body.ok, true)
-  assert.equal(steered.body.value.accepted, true)
-  assert.equal(steered.body.value.steered, 2)
+  assert.equal(h.liveAgents.get('m1').inbox.nextTurn[0].content[0].text, 'first edited')
 
   // Bot session single-item steer respects rt.steerQueued (never bypasses hidden-work isolation by falling back to raw controller.updateQueue).
   const beforeUpdateCount = h.updateQueueCalls.length
@@ -947,23 +884,47 @@ test('session-queue-update supports edit/remove/steer, rejects editing non-text 
   assert.equal(botSteer.body.ok, true)
   assert.equal(botSteer.body.value.accepted, false, 'idle Bot steerQueued returns 0 without falling back to raw sessionController.updateQueue')
   assert.equal(h.updateQueueCalls.length, beforeUpdateCount, 'raw sessionController.updateQueue was not called on Bot steer')
+
+  // Remove
+  const removed = await h.call('session-queue-update', { sessionId: 'm1', itemId: 'bot-q1', action: { kind: 'remove' } })
+  assert.equal(removed.body.ok, true)
+  assert.equal(removed.body.value.accepted, true)
+
+  // Race: item already started -> accepted: false, no 500
+  const staleRemove = await h.call('session-queue-update', { sessionId: 'm1', itemId: 'gone', action: { kind: 'remove' } })
+  assert.equal(staleRemove.body.ok, true)
+  assert.equal(staleRemove.body.value.accepted, false)
+  assert.equal(staleRemove.body.value.code, 'session/queue-item-not-found')
+
+  // Steer unavailable -> accepted: false
+  h.setNextQueueError(Object.assign(new Error('idle'), { code: 'session/steer-unavailable' }))
+  const idleSteer = await h.call('session-queue-update', { sessionId: 'g-m1', itemId: 'g-q2', action: { kind: 'steer' } })
+  assert.equal(idleSteer.body.ok, true)
+  assert.equal(idleSteer.body.value.accepted, false)
+  assert.equal(idleSteer.body.value.code, 'session/steer-unavailable')
+
+  // Steer-all succeeds on remaining owned session items
+  const steered = await h.call('session-queue-update', { sessionId: 'g-m1', action: { kind: 'steer-all' } })
+  assert.equal(steered.body.ok, true)
+  assert.equal(steered.body.value.accepted, true)
+  assert.equal(steered.body.value.steered, 2)
 })
 
 test('read-only window rejects session control writes', async (t) => {
   const h = isolatedHarness({ readOnly: true })
   t.after(h.stop)
 
-  const m = await h.call('session-model', { sessionId: 'classic-1', ref: 'deepseek/deepseek-chat' })
-  assert.equal(m.body.ok, false)
-  assert.equal(m.body.error.code, 'bot/read-only')
-
-  const p = await h.call('session-permission', { sessionId: 'classic-1', preset: 'read-only' })
+  const p = await h.call('session-permission', { sessionId: 'm1', preset: 'read-only' })
   assert.equal(p.body.ok, false)
   assert.equal(p.body.error.code, 'bot/read-only')
 
-  const q = await h.call('session-queue-update', { sessionId: 'classic-1', itemId: 'q1', action: { kind: 'remove' } })
+  const q = await h.call('session-queue-update', { sessionId: 'm1', itemId: 'q1', action: { kind: 'remove' } })
   assert.equal(q.body.ok, false)
   assert.equal(q.body.error.code, 'bot/read-only')
+
+  const d = await h.call('session-question-dismiss', { sessionId: 'm1', requestId: 'missing' })
+  assert.equal(d.body.ok, false)
+  assert.equal(d.body.error.code, 'bot/read-only')
 })
 
 test('user-questions/request only claims Classic and active foreground Bot chats, skipping groups, tasks, and retired segments', async (t) => {
@@ -1014,7 +975,7 @@ test('user-questions/request only claims Classic and active foreground Bot chats
 })
 
 test('SSE rotation emits : rotate without dropping blocking questions, and timed questions clear & re-attach attachWait across reconnects', async (t) => {
-  const h = legacyClassicHarness({ ownWindow: true })
+  const h = isolatedHarness({ ownWindow: true })
   t.after(h.stop)
   await h.call('state')
 
@@ -1027,7 +988,7 @@ test('SSE rotation emits : rotate without dropping blocking questions, and timed
   assert.ok(helloChunk.includes('event: hello'))
 
   const blockingPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     questions: [{ id: 'q-rot', question: 'Survive rotation?' }],
   })
   await Promise.resolve()
@@ -1047,10 +1008,10 @@ test('SSE rotation emits : rotate without dropping blocking questions, and timed
   const res2 = await h.routes['/api/bot/feed'].fetch(new Request('http://localhost/api/bot/feed', { signal: ac2.signal }))
   const reader2 = res2.body.getReader()
   await reader2.read()
-  const controls = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const controls = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(controls.questions.length, 1, 'blocking question stays open across SSE rotation')
   await h.call('session-question-answer', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: controls.questions[0].id,
     answers: [{ id: 'q-rot', selected: [], custom: 'Still here' }],
   })
@@ -1064,20 +1025,20 @@ test('SSE rotation emits : rotate without dropping blocking questions, and timed
   const closeA = await h.connectLocalFeed()
   h.setAttachWaitRemainingMs(45_000)
   const timedPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     wait: { callId: 'call-reattach', timed: true },
     questions: [{ id: 'q-reattach', question: 'Pause & resume timer?' }],
   })
   await new Promise(resolve => setTimeout(resolve, 15))
   assert.equal(h.attachWaitCalls.length, 1)
   assert.equal(h.attachWaitCalls[0].signal.aborted, false)
-  const beforeDc = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const beforeDc = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.ok(Number.isFinite(beforeDc.questions[0]?.deadlineAt), 'initial deadlineAt populated')
 
   // Disconnect window -> first attachWait aborted and deadlineAt cleared (no stale countdown).
   await closeA()
   assert.equal(h.attachWaitCalls[0].signal.aborted, true, 'disconnect aborts initial attachWait claim')
-  const whileDc = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const whileDc = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(whileDc.questions.length, 1, 'timed question remains answerable while Host unattended timer runs')
   assert.equal(whileDc.questions[0].deadlineAt, undefined, 'stale deadlineAt cleared while disconnected')
 
@@ -1088,11 +1049,11 @@ test('SSE rotation emits : rotate without dropping blocking questions, and timed
   await new Promise(resolve => setTimeout(resolve, 15))
   assert.equal(h.attachWaitCalls.length, 2, 'reconnecting local feed re-attaches attachWait for open timed questions')
   assert.equal(h.attachWaitCalls[1].signal.aborted, false)
-  const afterReconnect = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const afterReconnect = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.ok(Number.isFinite(afterReconnect.questions[0]?.deadlineAt), 'fresh deadlineAt restored on reconnect')
 
   await h.call('session-question-answer', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: afterReconnect.questions[0].id,
     answers: [{ id: 'q-reattach', selected: [], custom: 'Done' }],
   })
@@ -1134,51 +1095,6 @@ test('foreground Bot single-item steer supports schedule and user-question-reply
   assert.equal(blocked.body.value.accepted, false)
   assert.equal(blocked.body.value.code, 'session/steer-unavailable')
   assert.equal(h.updateQueueCalls.length, beforeUpdate)
-})
-
-test('session-command-run validates session ownership, slash syntax, and read-only BEFORE uploading files or waking Agent', async (t) => {
-  const h = legacyClassicHarness()
-  t.after(h.stop)
-
-  const fileRes = await h.call('stage-file', { name: 'check.txt', data: Buffer.from('abc').toString('base64'), mediaType: 'text/plain' })
-  assert.equal(fileRes.body.ok, true)
-  const fileId = fileRes.body.value.id
-
-  // 1. Bot session -> refused without calling uploadStream or resolveAgent.
-  const botRes = await h.call('session-command-run', { sessionId: 'm1', line: '/compact', files: [fileId] })
-  assert.equal(botRes.body.ok, false)
-  assert.equal(botRes.body.error.code, 'bot/refused')
-  assert.equal(h.uploadedFiles.length, 0, 'invalid target session must not upload staged files')
-  assert.equal(h.resolveAgentCalls.length, 0, 'invalid target session must not wake Agent')
-
-  // 2. Foreign / unowned session -> refused without calling uploadStream or resolveAgent.
-  const foreignRes = await h.call('session-command-run', { sessionId: 'foreign-session', line: '/compact', files: [fileId] })
-  assert.equal(foreignRes.body.ok, false)
-  assert.equal(foreignRes.body.error.code, 'bot/refused')
-  assert.equal(h.uploadedFiles.length, 0)
-  assert.equal(h.resolveAgentCalls.length, 0)
-
-  // 3. Invalid non-slash command line -> bot/invalid without uploading or waking cold Agent.
-  const badLine = await h.call('session-command-run', { sessionId: 'classic-cold', line: 'not-a-command', files: [fileId] })
-  assert.equal(badLine.body.ok, false)
-  assert.equal(badLine.body.error.code, 'bot/invalid')
-  assert.equal(h.uploadedFiles.length, 0)
-  assert.equal(h.resolveAgentCalls.length, 0)
-
-  // 4. Staged file is still intact and succeeds on a valid Classic command!
-  const validRes = await h.call('session-command-run', { sessionId: 'classic-1', line: '/attach-cmd ok', files: [fileId] })
-  assert.equal(validRes.body.ok, true)
-  assert.equal(h.uploadedFiles.length, 1)
-  assert.equal(h.uploadedFiles[0].sessionId, 'classic-1')
-
-  // 5. Read-only host refuses before touching uploadStream or resolveAgent.
-  const ro = legacyClassicHarness({ readOnly: true })
-  t.after(ro.stop)
-  const roCmd = await ro.call('session-command-run', { sessionId: 'classic-cold', line: '/compact', files: ['nonexistent-staged'] })
-  assert.equal(roCmd.body.ok, false)
-  assert.equal(roCmd.body.error.code, 'bot/read-only')
-  assert.equal(ro.uploadedFiles.length, 0)
-  assert.equal(ro.resolveAgentCalls.length, 0)
 })
 
 test('session-files scans both primary working folder and extra project folders for Bot @mentions', async (t) => {
@@ -1226,7 +1142,8 @@ test('session-files scans both primary working folder and extra project folders 
 })
 
 test('ContextMeter refreshes on DSH projection batches and clears cached cold questions', async (t) => {
-  const h = legacyClassicHarness({
+  const h = isolatedHarness({
+    includeColdBot: true,
     coldContinued: [{
       callId: 'context-test-question',
       state: 'continued',
@@ -1235,7 +1152,7 @@ test('ContextMeter refreshes on DSH projection batches and clears cached cold qu
     }],
   })
   t.after(h.stop)
-  const cold = { id: 'classic-cold' }
+  const cold = { id: 'm2' }
   const controls = (await h.call('session-controls', { sessionId: cold.id })).body.value
   assert.equal(controls.questions.length, 1)
   let notifications = 0
@@ -1294,8 +1211,8 @@ test('ContextMeter uses local CLI occupancy in both cold and live sessions witho
   assert.deepEqual(await read(), reportedPressure, 'model-backed cold sessions keep the DSH projection')
 })
 
-test('ContextMeter uses the cold Classic session route without waking its Agent', async (t) => {
-  const h = legacyClassicHarness()
+test('ContextMeter uses the cold session route without waking its Agent', async (t) => {
+  const h = isolatedHarness({ includeColdBot: true })
   t.after(h.stop)
   const local = { provider: 'local-codex-cli', model: 'gpt-5.4' }
   const model = { provider: 'deepseek', model: 'deepseek-chat' }
@@ -1307,9 +1224,9 @@ test('ContextMeter uses the cold Classic session route without waking its Agent'
   h.rt.botModelServices.llm.resolveModelInfo = async (provider, name) =>
     provider === local.provider && name === local.model ? { context: { contextWindow: 500000 } } : undefined
   let report = { used: 275500 }
-  h.rt.localAgentContext = id => id === 'classic-cold' ? report : undefined
+  h.rt.localAgentContext = id => id === 'm2' ? report : undefined
   const read = async () => {
-    const response = await h.call('session-controls', { sessionId: 'classic-cold' })
+    const response = await h.call('session-controls', { sessionId: 'm2' })
     assert.equal(response.body.ok, true)
     assert.deepEqual(response.body.value.contextBreakdown, breakdown)
     return response.body.value.contextPressure
@@ -1328,7 +1245,7 @@ test('ContextMeter uses the cold Classic session route without waking its Agent'
   assert.deepEqual(await read(), occupancy, 'a cold session with no last-used model falls back to the next route')
 
   h.ctx.get('sessionProjections').snapshot = () => ({ values })
-  h.liveAgents.set('classic-cold', { session: { id: 'classic-cold', requestHeader: () => ({ config: model }) } })
+  h.liveAgents.set('m2', { session: { id: 'm2', requestHeader: () => ({ config: model }) } })
   assert.deepEqual(await read(), projected, 'the warm session header still determines the route')
   assert.deepEqual(h.resolveAgentCalls, [])
 })
@@ -1364,31 +1281,12 @@ test('ContextMeter trusts a cold group member session route over its Bot default
   assert.deepEqual(h.resolveAgentCalls, [])
 })
 
-test('Batch 3 host: Chinese command aliases, todos/goal/context projections, session-feedback, and binary POST /api/bot/upload', async (t) => {
-  const h = legacyClassicHarness()
+test('Batch 3 host: todos/context projections and binary POST /api/bot/upload', async (t) => {
+  const h = isolatedHarness()
   t.after(h.stop)
   await h.rt.load()
 
-  // 1. session-commands exposes localized Chinese aliases and session-command-run canonicalizes them.
-  const cmdsRes = await h.call('session-commands', { sessionId: 'classic-1', wake: true })
-  assert.equal(cmdsRes.body.ok, true)
-  const planCmd = cmdsRes.body.value.commands.find(c => c.name === 'plan')
-  const compactCmd = cmdsRes.body.value.commands.find(c => c.name === 'compact')
-  const permCmd = cmdsRes.body.value.commands.find(c => c.name === 'permission')
-  assert.ok(planCmd.aliases.includes('计划'), 'plan command exposes /计划 alias')
-  assert.ok(compactCmd.aliases.includes('压缩'), 'compact command exposes /压缩 alias')
-  assert.ok(permCmd.aliases.includes('权限'), 'permission command exposes /权限 alias')
-
-  const zhPlan = await h.call('session-command-run', { sessionId: 'classic-1', line: '/计划 on' })
-  assert.equal(zhPlan.body.ok, true)
-  assert.equal(zhPlan.body.value.matched, true)
-  assert.equal(h.executedCommands.at(-1).line, '/plan on', 'host canonicalizes /计划 on -> /plan on')
-
-  const zhCompact = await h.call('session-command-run', { sessionId: 'classic-1', line: '/压缩' })
-  assert.equal(zhCompact.body.ok, true)
-  assert.equal(h.executedCommands.at(-1).line, '/compact', 'host canonicalizes /压缩 -> /compact')
-
-  // 2. session-controls surfaces todos, goal, contextPressure, and contextBreakdown from projections.
+  // 1. session-controls surfaces todos, contextPressure, and contextBreakdown from projections.
   const projectionsSvc = h.ctx.get('sessionProjections')
   const origSnapshot = projectionsSvc.snapshot
   projectionsSvc.snapshot = (session) => {
@@ -1398,36 +1296,21 @@ test('Batch 3 host: Chinese command aliases, todos/goal/context projections, ses
       values: {
         ...base.values,
         todos: [{ content: 'Ship batch 3', status: 'in_progress' }],
-        goal: { goal: { id: 'g1', objective: 'Verify parity', phase: 'active' }, roundsStarted: 2 },
         contextPressure: { pressureTokens: 64000, projectedTokens: 64000, contextWindow: 128000 },
         contextBreakdown: { systemTokens: 4000, toolsTokens: 12000, messageTokens: 48000 },
       },
     }
   }
-  const controlsRes = await h.call('session-controls', { sessionId: 'classic-1' })
+  const controlsRes = await h.call('session-controls', { sessionId: 'm1' })
   assert.equal(controlsRes.body.ok, true)
   assert.equal(controlsRes.body.value.todos.length, 1)
   assert.equal(controlsRes.body.value.todos[0].content, 'Ship batch 3')
-  assert.equal(controlsRes.body.value.goal.objective, 'Verify parity')
-  assert.equal(controlsRes.body.value.goal.phase, 'active')
   assert.equal(controlsRes.body.value.contextPressure.pressureTokens, 64000)
   assert.equal(controlsRes.body.value.contextPressure.contextWindow, 128000)
   assert.equal(controlsRes.body.value.contextBreakdown.systemTokens, 4000)
   assert.equal(controlsRes.body.value.contextBreakdown.toolsTokens, 12000)
 
-  // 3. session-feedback records feedback through sessionFeedback service (falling back to /feedback).
-  const feedbackRecords = []
-  const origGet = h.ctx.get.bind(h.ctx)
-  h.ctx.get = (name) => (name === 'sessionFeedback'
-    ? { record: async (args) => { feedbackRecords.push(args); return { ok: true } } }
-    : origGet(name))
-  const fbRes = await h.call('session-feedback', { sessionId: 'classic-1', category: 'bug', text: 'Works great' })
-  assert.equal(fbRes.body.ok, true)
-  assert.equal(feedbackRecords.length, 1)
-  assert.equal(feedbackRecords[0].sessionId, 'classic-1')
-
-  // 4. Binary streaming upload route POST /api/bot/upload streams directly into fileUploads.uploadStream
-  // when X-Session-Id is owned and reuses the receiptId on command-run without re-uploading.
+  // 2. Binary streaming upload route POST /api/bot/upload streams directly into fileUploads.uploadStream when X-Session-Id is owned.
   const uploadRoute = h.routes['/api/bot/upload']
   assert.ok(uploadRoute, 'POST /api/bot/upload route is registered')
   assert.equal(uploadRoute.requestBody, 'streaming', 'upload route uses streaming request body')
@@ -1440,7 +1323,7 @@ test('Batch 3 host: Chinese command aliases, todos/goal/context projections, ses
       'x-file-name': encodeURIComponent('report 报告.txt'),
       'x-upload-kind': 'file',
       'x-media-type': 'text/plain',
-      'x-session-id': 'classic-1',
+      'x-session-id': 'm1',
     },
     body: payload,
   }))
@@ -1449,17 +1332,7 @@ test('Batch 3 host: Chinese command aliases, todos/goal/context projections, ses
   assert.equal(typeof streamBody.value.id, 'string')
   assert.equal(h.uploadedFiles.length, beforeUploads + 1, 'streaming upload writes straight to fileUploads.uploadStream')
   assert.equal(h.uploadedFiles.at(-1).name, 'report 报告.txt')
-  assert.equal(h.uploadedFiles.at(-1).sessionId, 'classic-1')
-
-  // Claiming that pre-uploaded file on the same session reuses receiptId without a second uploadStream call.
-  const cmdWithStreamed = await h.call('session-command-run', {
-    sessionId: 'classic-1',
-    line: '/attach-cmd note',
-    files: [streamBody.value.id],
-  })
-  assert.equal(cmdWithStreamed.body.ok, true)
-  assert.equal(h.uploadedFiles.length, beforeUploads + 1, 'claiming pre-uploaded receipt reuses it without re-uploading')
-  assert.equal(h.executedCommands.at(-1).submittedAttachments.length, 1)
+  assert.equal(h.uploadedFiles.at(-1).sessionId, 'm1')
 
   // Binary image upload also works through POST /api/bot/upload.
   const imgRes = await uploadRoute.fetch(new Request('http://localhost/api/bot/upload', {
@@ -1477,20 +1350,20 @@ test('Batch 3 host: Chinese command aliases, todos/goal/context projections, ses
 })
 
 test('session-question-hold pauses timed question expiry on the host, enforces ownership, and allows answering after hold', async (t) => {
-  const h = legacyClassicHarness({ ownWindow: true })
+  const h = isolatedHarness({ ownWindow: true })
   t.after(h.stop)
   const closeFeed = await h.connectLocalFeed()
   t.after(closeFeed)
 
   h.setAttachWaitRemainingMs(60)
   const askPromise = h.runUserQuestionWaterfall({
-    agent: h.liveAgents.get('classic-1'),
+    agent: h.liveAgents.get('m1'),
     wait: { callId: 'call-hold-1', timed: true },
     questions: [{ id: 'q1', question: 'Take your time?' }],
   })
   await new Promise(resolve => setImmediate(resolve))
 
-  const before = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const before = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   const reqId = before.questions[0]?.id
   assert.ok(reqId, 'timed question should be visible')
   assert.equal(before.questions[0]?.timed, true)
@@ -1508,7 +1381,7 @@ test('session-question-hold pauses timed question expiry on the host, enforces o
 
   // Hold pauses the countdown so it survives past the original 60ms timeout.
   const heldRes = await h.call('session-question-hold', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: reqId,
     held: true,
   })
@@ -1517,14 +1390,14 @@ test('session-question-hold pauses timed question expiry on the host, enforces o
 
   await new Promise(resolve => setTimeout(resolve, 95))
 
-  const during = (await h.call('session-controls', { sessionId: 'classic-1' })).body.value
+  const during = (await h.call('session-controls', { sessionId: 'm1' })).body.value
   assert.equal(during.questions.length, 1, 'held question must not time out while held')
   assert.equal(during.questions[0]?.held, true)
   assert.equal(during.questions[0]?.deadlineAt, undefined)
 
   // Answer succeeds after original deadline passed.
   const answered = await h.call('session-question-answer', {
-    sessionId: 'classic-1',
+    sessionId: 'm1',
     requestId: reqId,
     answers: [{ id: 'q1', selected: [], custom: 'yes, thanks' }],
   })

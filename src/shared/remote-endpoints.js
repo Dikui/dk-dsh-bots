@@ -7,22 +7,20 @@
 // Endpoints that act on the team and may be called by a paired phone. Browsers are
 // narrower still: BROWSER_ALLOWED in browser-endpoints.js must be a subset of these.
 export const TEAM_ENDPOINTS = new Set([
-  'abandon-work', 'add-agent', 'agent-adopt', 'agent-archive',
-  'agent-chat', 'agent-rename', 'agent-session', 'answer-question',
+  'abandon-work', 'answer-question',
   'approval-answer', 'avatar', 'avatar-delete', 'avatar-import',
   'avatar-library', 'background-add', 'background-picture', 'bot-capability',
   'bot-move-to-background', 'bot-steer-queue', 'bot-stop-task', 'bot-task-read',
   'bot-task-send', 'browser-frame', 'browser-give-back', 'browser-stop',
   'browser-takeover', 'btw-delete', 'cancel-work', 'capability-approve',
   'capability-delete', 'capability-save', 'changes-check', 'chat',
-  'chatgpt', 'chatgpt-cancel', 'chatgpt-models', 'chatgpt-sign-out',
   'computer-app-answer', 'computer-stop', 'connector-add', 'connector-cancel', 'connector-client',
   'connector-connect', 'connector-disconnect',
   'connector-remove', 'connector-request-cancel', 'connector-retry', 'connector-set',
   'connector-sign-in-code', 'create-bot', 'create-room', 'deepseek-services',
   'deepseek-services-config', 'deepseek-synthesize', 'delete-bot', 'delete-room',
   'diagnostics', 'diagnostics-clear', 'diagnostics-log', 'dismiss-blocked',
-  'dismiss-question', 'dismiss-view', 'dsh-update-install', 'duplicate-bot', 'earlier',
+  'dismiss-question', 'dismiss-view', 'duplicate-bot', 'earlier',
   'efforts', 'exchange', 'exchange-text', 'file-download',
   'file-text', 'folder-list', 'folder-mkdir', 'folders', 'goal-control',
   'goal-draft', 'group-new-part', 'group-relay-replies', 'group-rows', 'group-search',
@@ -36,10 +34,10 @@ export const TEAM_ENDPOINTS = new Set([
   'memory-ask', 'memory-edit', 'memory-forget', 'memory-history',
   'memory-layer', 'memory-move', 'memory-pin', 'memory-restore',
   'memory-tidy-undo', 'memory-view', 'models', 'new-part',
-  'notices', 'presets', 'private-release', 'provider-add',
-  'pin-order', 'provider-detail', 'provider-key', 'provider-models', 'provider-remove', 'provider-save', 'provider-test',
-  'providers', 'push-register', 'push-unregister', 'remove-agent',
-  'repo-stars', 'recover-session', 'resume', 'resume-room-pause', 'resume-work',
+  'notices', 'presets', 'private-release',
+  'pin-order',
+  'push-register', 'push-unregister',
+  'recover-session', 'resume', 'resume-room-pause', 'resume-work',
   'room-chat', 'room-progress', 'room-todo', 'run-stats',
   'schedule-create', 'schedule-delete', 'schedule-pause', 'schedule-run', 'schedules',
   'secret-allow', 'secret-cancel', 'secret-decrypt', 'secret-delete',
@@ -49,22 +47,16 @@ export const TEAM_ENDPOINTS = new Set([
   'set-main', 'set-prefs', 'side-ask', 'side-cancel',
   'side-close', 'side-new', 'stage-file', 'stage-image',
   'stage-upload-abort', 'stage-upload-chunk', 'stage-upload-finish', 'stage-upload-start',
-  'state', 'stop-agent', 'stop-chat', 'stop-member-work',
+  'state', 'stop-chat', 'stop-member-work',
   'stop-room-work', 'stop-subagent', 'task-cancel', 'task-note', 'team-workspace',
-  'thinking', 'update-bot', 'update-check', 'update-install',
+  'thinking', 'update-bot',
   'update-room', 'usage', 'usage-summary', 'view-reply',
-  'xai-plan', 'xai-plan-cancel', 'xai-plan-models', 'xai-plan-sign-out',
 ])
 
 // Exact endpoints that belong to the computer even though their names carry no prefix.
 export const COMPUTER_ONLY_ENDPOINTS = new Set([
   // Opens the native folder chooser on the computer.
   'folder-pick',
-  // Opens the computer's external browser for the ChatGPT sign-in flow.
-  'chatgpt-sign-in',
-  // Starts xAI subscription OAuth sign-in or completes a pasted loopback callback code on this computer.
-  'xai-plan-sign-in',
-  'xai-plan-code',
   // The desktop window's side of the Bot browser bridge: a remote client must not
   // impersonate the computer that serves browser reads.
   'browser-wait',
@@ -72,8 +64,6 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   // Reads other apps' connector configurations and secrets from this computer's home folder.
   'connector-import-scan',
   'connector-import',
-  // Claims the computer's own post-upgrade release notes notice; phones track their own app version locally.
-  'release-notes-claim',
   // Side Apps act on this computer alone: `open` moves a window on it, and
   // read/diff/preview/opened/bytes all read files out of the computer's own working
   // folders. No phone authorization surface exists for them yet, so a paired phone
@@ -113,17 +103,14 @@ export const TEAM_COMPUTER_PREFIX_EXCEPTIONS = new Set(['computer-stop', 'comput
 // itself stays in charge of that control.
 export const COMPUTER_ONLY_PREFIXES = Object.freeze([
   'phone-',
-  'cloud-auth-',
   'session-',
   'job-',
   'api-',
   'mcp-',
   'workspace-',
   'terminal-',
-  'engine-',
   'plugins-',
   'speech-',
-  'telemetry-',
   'computer-',
 ])
 

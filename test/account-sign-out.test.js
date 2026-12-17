@@ -227,9 +227,7 @@ test('signed-out DS Bot users can open Settings without a separate sign-in item'
   const opened = []
   const side = launcher({
     status: 'signed-out',
-    roster: { cloudAuth: { signedIn: false, user: null } },
     actions: {
-      cloudAuthStatus: async () => ({ signedIn: false }),
       openSettings: page => opened.push(page),
       signIn: () => opened.push('deepseek-signin'),
     },
@@ -239,32 +237,4 @@ test('signed-out DS Bot users can open Settings without a separate sign-in item'
   assert.equal(side.item(menu, 'Sign in to DS Bot'), undefined)
   side.item(menu, 'Settings').props.onClick()
   assert.deepEqual(opened, ['overview'])
-})
-
-test('when signed in to DS Bot, the account menu shows Sign out with account hint and confirms before signing out', async () => {
-  const calls = []
-  const rosterSnap = { cloudAuth: { signedIn: true, user: { displayName: 'Ada', email: 'ada@example.com' } } }
-  const side = launcher({
-    status: 'signed-out',
-    hooks: { roster: { subscribe: () => () => {}, getSnapshot: () => rosterSnap } },
-    actions: {
-      cloudAuthStatus: async () => rosterSnap.cloudAuth,
-      cloudAuthSignOut: async () => { calls.push('cloudAuthSignOut') },
-      openSettings: page => calls.push(page),
-    },
-  })
-  let tree = side.open()
-  const signOutItem = side.items(tree).find(node => textOf(node) === 'Sign outAda')
-  assert.ok(signOutItem !== undefined)
-  signOutItem.props.onClick()
-  tree = side.render()
-  const [confirm] = walk(tree, node => node.props?.className === 'bt-confirm')
-  assert.match(textOf(confirm), /Sign out of your DS Bot account\?/)
-  const [go] = walk(tree, node => node.props?.className === 'bt-confirm-go')
-  assert.equal(go.props.disabled, false)
-  go.props.onClick()
-  await tick()
-  await tick()
-  assert.deepEqual(calls, ['cloudAuthSignOut'])
-  assert.equal(walk(side.render(), node => node.props?.className === 'bt-menu').length, 0)
 })

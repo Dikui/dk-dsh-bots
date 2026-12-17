@@ -6974,16 +6974,6 @@ export function install(rt) {
     return botId
   }
 
-  // A DSH Agent's newest Session, paged like one part of a Bot's chat.
-  async function agentPage(agentId, cursor, steps = false) {
-    const agent = rt.agentById(agentId)
-    if (agent === undefined) throw Object.assign(new Error('Unknown DSH Agent'), { code: 'bot/not-found' })
-    // Every Session archived: the Agent is still there, with an empty chat.
-    const sessionId = agent.sessions.at(-1)
-    if (sessionId === undefined) return { items: [], cursor: null }
-    return { sessionId, ...(await partPage([{ sessionId }], 0, cursor, steps, { classic: true })) }
-  }
-
   // Opens a dedicated Session for a Bot's background task (`bot.tasks`).
   // When `fork` is true (default), forks the foreground Session at the latest
   // completed turn boundary on a DSH model in the same folder, falling back to
@@ -7896,7 +7886,7 @@ export function install(rt) {
     }
   }
 
-  Object.assign(rt, { clock, partsOf, partsOfTask, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, agentPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, hasHeldPartDelivery, openTaskPart, forkForegroundPart, forgetSessionParts, recoverNewPart, recoverGroupNewPart, isGroupNewPartActive, waitForGroupNewPart, recoverMissingSession, restoreStepInput: restore, redriveInbox, isSwitchingPart: id => switches.has(id), isCheckingContext: id => checking.has(id) || condensing.has(id), isCompactingPart: id => condensing.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain, clearToolHistoryRecovery })
+  Object.assign(rt, { clock, partsOf, partsOfTask, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, hasHeldPartDelivery, openTaskPart, forkForegroundPart, forgetSessionParts, recoverNewPart, recoverGroupNewPart, isGroupNewPartActive, waitForGroupNewPart, recoverMissingSession, restoreStepInput: restore, redriveInbox, isSwitchingPart: id => switches.has(id), isCheckingContext: id => checking.has(id) || condensing.has(id), isCompactingPart: id => condensing.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain, clearToolHistoryRecovery })
 }
 
 export function partsRoutes(rt) {

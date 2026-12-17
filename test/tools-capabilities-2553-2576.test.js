@@ -116,18 +116,10 @@ function setup({ tools, services = {} } = {}) {
 const stateFile = directory => JSON.parse(readFileSync(join(directory, 'state.json'), 'utf8'))
 
 // ---------------------------------------------------------------------------
-// #2553 — ctx.tools.schemas renamed/absent (DSH 0.2.3-alpha.3 compatibility)
+// #2553 — ctx.tools.getAll() support & missing-registry resilience (DSH 0.2.3+)
 // ---------------------------------------------------------------------------
 
-test('#2553 toolSchemasOf reads schemas() on DSH 0.2.2 hosts', () => {
-  let scoped
-  const ctx = { tools: { schemas: agent => { scoped = agent?.id; return [{ name: 'seen', description: 'd', parameters: {} }] } } }
-  const agent = { id: 'a' }
-  assert.deepEqual(toolSchemasOf(ctx, agent), [{ name: 'seen', description: 'd', parameters: {} }])
-  assert.equal(scoped, 'a', 'the agent scope is passed through')
-})
-
-test('#2553 toolSchemasOf reads getAll() on DSH 0.2.3 hosts and projects schema fields only', () => {
+test('#2553 toolSchemasOf reads getAll() on DSH 0.2.3+ hosts and projects schema fields only', () => {
   const ctx = {
     tools: {
       getAll: () => [{
@@ -144,11 +136,6 @@ test('#2553 toolSchemasOf reads getAll() on DSH 0.2.3 hosts and projects schema 
   const schemas = toolSchemasOf(ctx, agent)
   assert.equal(Array.isArray(schemas), true)
   assert.deepEqual(schemas, [{ name: 'seen', description: 'd', parameters: { type: 'object' } }])
-})
-
-test('#2553 toolSchemasOf reads definitions() when neither schemas nor getAll exist', () => {
-  const ctx = { tools: { definitions: () => [{ name: 'seen', description: 'd', parameters: {}, execute: async () => {} }] } }
-  assert.deepEqual(toolSchemasOf(ctx, { id: 'a' }), [{ name: 'seen', description: 'd', parameters: {} }])
 })
 
 test('#2553 toolSchemasOf returns undefined when the host offers no enumeration and when it throws', () => {

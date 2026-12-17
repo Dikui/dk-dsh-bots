@@ -517,13 +517,9 @@ test('corrupt/missing group session recovery keeps team/vault ownership, blocks 
   await rt.heldBack()
   assert.ok(archived.includes('g-b2-1'), 'heldBack must retry and archive retired corrupt session')
   assert.equal(rt.state.switching['g-b2-1'], undefined)
-  const archivedList = await rt.channelCall('engine-archived-list', {})
-  assert.equal(archivedList.ok, true)
-  assert.equal(archivedList.value.sessions.some(item => item.id === 'classic-1'), false, 'native archive must remain private')
-  assert.equal(archivedList.value.sessions.some(item => item.id === 'g-b2-1'), false, 'retired group segment must never appear in Classic archived-list')
-  const unarchiveAttempt = await rt.channelCall('engine-archived-unarchive', { sessionId: 'g-b2-1' })
-  assert.equal(unarchiveAttempt.ok, false)
-  assert.match(unarchiveAttempt.error.message, /cannot be restored into Classic mode|Classic sessions are not available/)
+  assert.equal(rt.isTeamSession('g-b2-1'), true)
+  assert.equal((await rt.channelCall('engine-archived-list', {})).ok, false)
+  assert.equal((await rt.channelCall('engine-archived-unarchive', { sessionId: 'g-b2-1' })).ok, false)
 
   // 3. Real SQLite open failure (`coordination.sqlite` is an unopenable directory) fails CLOSED.
   mkdirSync(join(home, 'coordination.sqlite'), { recursive: true })

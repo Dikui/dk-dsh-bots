@@ -83,7 +83,7 @@ function navigationSidebar(wide, { leftDrawer = false, room = { id: 'room', name
   const walk = (node) => {
     if (Array.isArray(node)) { node.forEach(walk); return }
     if (!node || typeof node !== 'object') return
-    if (['BotRow', 'RoomRow', 'AgentRow'].includes(node.type?.name)) rows.push(node)
+    if (['BotRow', 'RoomRow'].includes(node.type?.name)) rows.push(node)
     walk(node.props?.children)
   }
   const render = (nextWide = wide, sessions = { ids: [], byId: {} }) => {
@@ -112,9 +112,9 @@ for (const width of [390, 1023, 1024, 1280]) {
     test(`sidebar navigation at ${width}px with ${wide ? 'expanded content' : 'our own column'} just navigates`, () => {
       viewport.innerWidth = width
       const initial = navigationSidebar(wide)
-      assert.equal(initial.rows.length, 3)
-      for (const [index, row] of initial.rows.entries()) {
-        const names = row.type.name === 'AgentRow' ? ['openAgent', 'openAgentSession', 'newAgentSession'] : ['openSession']
+      assert.equal(initial.rows.length, 2)
+      for (const index of initial.rows.keys()) {
+        const names = ['openSession']
         for (const name of names) {
           const { rows, calls } = navigationSidebar(wide)
           assert.equal(rows[index].props.actions[name]('selected'), 'selected')
@@ -146,13 +146,13 @@ test('a group chat keeps its sidebar position until it gets an activity time', (
   const withRoom = (session) => render(true, { ids: ['room'], byId: { room: session } })
   const opened = { id: 'room', retainedBy: { mainView: 1 } }
 
-  assert.deepEqual(order(), ['agent', 'room', 'writer'])
+  assert.deepEqual(order(), ['room', 'writer'])
   for (const updatedAt of [undefined, 0, -1, Number.NaN, Infinity]) {
     withRoom({ ...opened, updatedAt })
-    assert.deepEqual(order(), ['agent', 'room', 'writer'])
+    assert.deepEqual(order(), ['room', 'writer'])
   }
   withRoom({ ...opened, updatedAt: 4 })
-  assert.deepEqual(order(), ['room', 'agent', 'writer'])
+  assert.deepEqual(order(), ['room', 'writer'])
 })
 
 test('sidebar and shortcuts preserve roster order for ties and put untimed chats last', () => {
@@ -163,7 +163,7 @@ test('sidebar and shortcuts preserve roster order for ties and put untimed chats
     const { render, rows, roster } = navigationSidebar(true, { room })
     render(true, { ids: Object.keys(byId), byId })
     const order = rows.map(({ props }) => (props.bot ?? props.room ?? props.agent).id)
-    assert.deepEqual(order, ['writer', 'agent', 'room'])
+    assert.deepEqual(order, ['writer', 'room'])
     assert.deepEqual(visibleSidebarTargets(roster, byId).map(item => item.id), order)
   }
 })
@@ -174,8 +174,8 @@ test('sidebar and shortcuts order unopened chats by their saved activity', () =>
   const { render, rows, roster } = navigationSidebar(true, { room })
   roster.botTails = { writer: { lastAt: 5 } }
   render()
-  assert.deepEqual(rows.map(({ props }) => (props.bot ?? props.room ?? props.agent).id), ['writer', 'room', 'agent'])
-  assert.deepEqual(visibleSidebarTargets(roster, {}).map(item => item.id), ['writer', 'room', 'agent'])
+  assert.deepEqual(rows.map(({ props }) => (props.bot ?? props.room ?? props.agent).id), ['writer', 'room'])
+  assert.deepEqual(visibleSidebarTargets(roster, {}).map(item => item.id), ['writer', 'room'])
 })
 
 // A Bot working in its own chat previews what it is doing, the way a group row does

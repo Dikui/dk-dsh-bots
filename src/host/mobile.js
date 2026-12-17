@@ -1041,7 +1041,7 @@ export function install(rt) {
     const botId = room === undefined
       ? rt.chatOwners.get(id) ?? rt.pastOwners.get(id)?.botId ?? rt.taskOwners?.get(id)?.botId ?? rt.groupOwners?.get(id)?.botId
       : undefined
-    const ok = botId !== undefined || room !== undefined || rt.agentOf?.(id) !== undefined
+    const ok = botId !== undefined || room !== undefined
     return { room, botId, ok }
   }
 
@@ -1342,10 +1342,8 @@ export function install(rt) {
     const botId = memberBotId ?? (room === undefined
       ? rt.chatOwners.get(sessionId) ?? pastOwner?.botId ?? rt.botOf(sessionId)?.id
       : undefined)
-    const dshAgent = botId === undefined && room === undefined ? rt.agentOf?.(sessionId) : undefined
-    if (botId === undefined && room === undefined && dshAgent === undefined) throw Object.assign(new Error('Unknown session'), { code: 'bot/not-found' })
+    if (botId === undefined && room === undefined) throw Object.assign(new Error('Unknown session'), { code: 'bot/not-found' })
     const owned = new Set([
-      ...(dshAgent !== undefined ? [sessionId] : []),
       ...(room !== undefined && memberBotId === undefined ? [rt.sessionOfRoom(room)] : []),
       ...(room !== undefined && memberBotId !== undefined && room.sessions?.[memberBotId] ? [room.sessions[memberBotId]] : []),
       ...(room === undefined && botId !== undefined ? [rt.chatOf(botId)] : []),
@@ -1547,7 +1545,7 @@ export function install(rt) {
     const room = rt.roomOf(sessionId) ?? rt.roomOf(groupOwner?.roomId ?? pastOwner?.roomId)
     const botId = groupOwner?.botId ?? (pastOwner?.roomId !== undefined ? pastOwner.botId : undefined)
       ?? (room === undefined ? rt.chatOwners.get(sessionId) ?? pastOwner?.botId ?? rt.botOf(sessionId)?.id : undefined)
-    if (botId === undefined && room === undefined && rt.agentOf?.(sessionId) === undefined) throw Object.assign(new Error('Unknown session'), { code: 'bot/not-found' })
+    if (botId === undefined && room === undefined) throw Object.assign(new Error('Unknown session'), { code: 'bot/not-found' })
     const requestedAuthorId = trustedAuthorId ?? body.botId
     const authorId = room !== undefined && typeof requestedAuthorId === 'string' && rt.botOf(requestedAuthorId) !== undefined
       && (room.members?.includes(requestedAuthorId) || rt.botOf(requestedAuthorId)?.private !== true)

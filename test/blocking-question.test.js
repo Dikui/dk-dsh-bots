@@ -84,7 +84,7 @@ async function setup({ served = ['read', 'ask_user', QUESTION], goals, schedule,
     await created(agent)
     return agent
   }
-  ctx.tools.schemas = () => served.map(name => ({ name }))
+  ctx.tools.getAll = () => served.map(name => ({ name }))
   Object.assign(ctx, {
     llm: {
       listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],

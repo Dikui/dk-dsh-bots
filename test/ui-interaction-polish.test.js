@@ -7,7 +7,6 @@ const code = await loadClientBundle(`
   export * from './src/client/icons.js'
   export { SHELL_CSS } from './src/client/styles.js'
   export { ESCAPE_PRIORITY, useEscape } from './src/client/overlay-hooks.js'
-  export { AboutPage } from './src/client/about.js'
   export { ChangesCard } from './src/client/changes-card.js'
   export { SecretToolCell } from './src/client/secret-card.js'
 `)
@@ -502,30 +501,10 @@ test('useStableBusyWidth locks pre-busy minWidth during async work and releases 
   assert.equal(tree.props.style, undefined)
 })
 
-test('AboutPage and SecretCard wire useStableBusyWidth and MiddleEllipsis cleanly', async () => {
-  const { mod, h, render } = loadBundle()
+test('SecretCard and ChangesCard wire useStableBusyWidth and MiddleEllipsis cleanly', async () => {
+  const { mod, render } = loadBundle()
 
-  // 1. AboutPage "Check for updates" button locks minWidth and sets aria-busy while checking.
-  let updateState = { source: 'registry', checkedAt: Date.now(), latest: '0.2.1', checking: false }
-  const aboutProps = {
-    useUpdate: sel => sel(updateState),
-    actions: { repoStars: async () => null, openSettings() {}, checkUpdate: async () => {} },
-    run: p => p,
-    Section: ({ children }) => h('section', null, children),
-    Row: ({ children }) => h('div', null, children),
-  }
-  let aboutTree = render(mod.AboutPage, aboutProps)
-  const checkBtn = findAll(aboutTree, n => n.type === 'button' && textOf(n) === 'Check for updates')[0]
-  assert.ok(checkBtn, 'AboutPage renders Check for updates button')
-  checkBtn.props.ref.current = { offsetWidth: 142, getBoundingClientRect: () => ({ width: 141.6 }) }
-  checkBtn.props.onClick()
-  updateState = { ...updateState, checking: true }
-  aboutTree = render(mod.AboutPage, aboutProps)
-  const busyCheckBtn = findAll(aboutTree, n => n.type === 'button' && textOf(n) === 'Checking…')[0]
-  assert.equal(busyCheckBtn.props['aria-busy'], true)
-  assert.equal(busyCheckBtn.props.style?.minWidth, '142px')
-
-  // 2. SecretCard uses MiddleEllipsis on long secret name and locks Allow button minWidth during submit.
+  // 1. SecretCard uses MiddleEllipsis on long secret name and locks Allow button minWidth during submit.
   let resolveGrant = null
   const secretName = 'DEEPSEEK_PRODUCTION_API_KEY_V2'
   const bot = { id: 'bot-1', name: 'Helper', kind: 'bot' }

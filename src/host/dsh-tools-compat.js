@@ -1,6 +1,5 @@
-// Dual-version compatibility helper for DSH tool execution lookup.
-// DSH 0.2.2 exposes `ctx.tools.executable(name, agent, toolSet)` (and `get()`).
-// DSH 0.2.3 snapshots each model step's tool definitions onto `exec.definition` and
+// Tool execution lookup helpers for DSH 0.2.3+ / 0.3.x.
+// DSH snapshots each model step's tool definitions onto `exec.definition` and
 // revalidates at dispatch start that the live registry still offers that exact object:
 // top-level calls (`exec.parent === undefined`, even though `rootCallId` is set on every
 // execution) resolve against the selected root via `ctx.tools.get(name, agent)`. Nested
@@ -11,46 +10,31 @@
 // Callers bypassing `next()` must neither fall back to live lookups when `exec.definition`
 // is absent nor run a stale `exec.definition` after replacement/unload.
 
-export function isModernToolRegistry(tools) {
-  return (typeof tools?.getAll === 'function' || typeof tools?.registered === 'function')
-    && typeof tools?.schemas !== 'function'
-    && typeof tools?.executable !== 'function'
-}
-
 export function resolveExecutionDefinition(tools, exec) {
-  const hasCaptured = exec !== null && typeof exec === 'object' && Object.hasOwn(exec, 'definition')
-  if (hasCaptured || isModernToolRegistry(tools)) {
-    const captured = exec?.definition
-    if (captured === undefined) return undefined
-    const name = exec?.name
-    if (typeof name === 'string' && name !== '') {
-      const isNested = exec.parent !== undefined
-      const lookup = isNested && typeof tools?.registered === 'function'
-        ? () => tools.registered(name, exec.agent)
-        : typeof tools?.get === 'function'
-          ? () => tools.get(name, exec.agent)
-          : undefined
-      if (lookup !== undefined) {
-        let live
-        try {
-          live = lookup()
-        } catch {
-          return undefined
-        }
-        if (live !== captured) return undefined
-      }
-    }
-    return captured
-  }
+  const captured = exec?.definition
+  if (captured === undefined) return undefined
   const name = exec?.name
-  if (typeof name !== 'string' || name === '') return undefined
-  if (typeof tools?.executable === 'function') return tools.executable(name, exec.agent, exec.toolSet)
-  return tools?.get?.(name, exec.agent, exec.toolSet)
+  if (typeof name === 'string' && name !== '') {
+    const isNested = exec.parent !== undefined
+    const lookup = isNested && typeof tools?.registered === 'function'
+      ? () => tools.registered(name, exec.agent)
+      : typeof tools?.get === 'function'
+        ? () => tools.get(name, exec.agent)
+        : undefined
+    if (lookup !== undefined) {
+      let live
+      try {
+        live = lookup()
+      } catch {
+        return undefined
+      }
+      if (live !== captured) return undefined
+    }
+  }
+  return captured
 }
 
-// Check whether a named tool is currently executable for `exec.agent` across DSH 0.2.2 and 0.2.3.
-// On 0.2.2, `tools.executable(name, agent, toolSet)` honors agent masking and per-step `toolSet`.
-// On 0.2.3 (`executable` removed):
+// Check whether a named tool is currently executable for `exec.agent` on DSH >= 0.2.3:
 // - Direct calls (`exec.parent === undefined`) check the selected root via `tools.get(name, agent)`
 //   AND honor `exec.toolStep.declares(live)` when a `ToolStep` snapshot is attached, so tools added
 //   or replaced after step capture are not admitted in the same step.
@@ -60,13 +44,6 @@ export function resolveExecutionDefinition(tools, exec) {
 // Registry or snapshot lookup errors fail closed (`undefined`).
 export function lookupExecutableTool(tools, name, exec) {
   if (typeof name !== 'string' || name === '') return undefined
-  if (typeof tools?.executable === 'function') {
-    try {
-      return tools.executable(name, exec?.agent, exec?.toolSet)
-    } catch {
-      return undefined
-    }
-  }
   if (exec?.parent !== undefined) {
     if (typeof tools?.registered !== 'function') return undefined
     try {

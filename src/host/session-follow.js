@@ -16,9 +16,8 @@
 import { randomUUID } from 'node:crypto'
 import { errorCode } from './errors.js'
 import { redactDeep, streamVaultText } from './secrets.js'
-import { CLASSIC_STATS_KEYS, classicStatsValue, ownsBotJournal, requireClassicSession } from './classic-session.js'
 import { HANDOFF_ACK, ROUTE, VAULT_SHELL_TOOL } from './constants.js'
-import { serviceOf } from './services.js'
+import { ownsBotJournal, serviceOf } from './services.js'
 import { stripReasoning } from './text.js'
 
 export const SESSION_ROUTE = `${ROUTE}/session`
@@ -82,40 +81,6 @@ function activityTrace(events, turn, redact) {
     for (const row of calls.values()) if (row.status === 'running') row.status = 'ended'
   }
   return { startedAt, finishedAt, reason, step, recentError, rows: rows.slice(-ACTIVITY_ROWS), truncated: rows.length > ACTIVITY_ROWS }
-}
-
-function followClassicStats(rt, sessionId, write) {
-  const pending = new Map()
-  let cursor
-  const emit = (kind, seq, values) => write('classic-stats', { kind, sessionId, asOfSeq: seq, values }, { live: true })
-  const off = serviceOf(rt.ctx, 'sessionProjections')?.onEventChanged?.((session, changes, seq) => {
-    if (session.id !== sessionId || rt.agentOf?.(sessionId) === undefined || (cursor !== undefined && seq <= cursor)) return
-    const values = {}
-    for (const { key, val } of changes) {
-      if (!CLASSIC_STATS_KEYS.includes(key)) continue
-      const value = classicStatsValue(key, val)
-      if (cursor === undefined) pending.set(key, { seq, value })
-      else values[key] = value
-    }
-    if (Object.keys(values).length > 0) {
-      cursor = seq
-      emit('delta', cursor, values)
-    }
-  })
-  return {
-    baseline(frame) {
-      requireClassicSession(rt, sessionId)
-      cursor = frame.projections?.asOfSeq ?? frame.cursor
-      const values = Object.fromEntries(CLASSIC_STATS_KEYS.map(key => [key, classicStatsValue(key, frame.projections?.values?.[key])]))
-      emit('snapshot', cursor, values)
-      const newer = [...pending].filter(([, entry]) => entry.seq > cursor)
-      pending.clear()
-      if (newer.length === 0) return
-      cursor = Math.max(...newer.map(([, entry]) => entry.seq))
-      emit('delta', cursor, Object.fromEntries(newer.map(([key, entry]) => [key, entry.value])))
-    },
-    close: () => off?.(),
-  }
 }
 
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
@@ -604,9 +569,9 @@ export function install(rt) {
     requestBody: 'buffered',
     fetch: async (request) => {
       const query = new URL(request.url).searchParams
-      const stats = query.get('stats') === '1'
       let follow
       try {
+        if (query.get('stats') === '1') throw Object.assign(new Error('Classic session stats are unavailable'), { code: 'bot/refused' })
         await rt.load()
         const max = whole(query.get('max'), 'max', 1)
         const after = whole(query.get('after'), 'after', 0)
@@ -619,16 +584,6 @@ export function install(rt) {
         }
       } catch (error) {
         return Response.json({ ok: false, error: { code: error.code ?? 'bot/invalid', message: error.message, details: {} } }, { status: error.code === 'bot/refused' ? 403 : 400 })
-      }
-      if (stats) {
-        const { address } = follow.request
-        await rt.refresh()
-        try {
-          requireClassicSession(rt, address.kind === 'session' ? address.sessionId : address.childSessionId)
-          if (address.kind !== 'session') throw Object.assign(new Error('Classic stats require a top-level Session address'), { code: 'bot/refused' })
-        } catch (error) {
-          return Response.json({ ok: false, error: { code: error.code, message: error.message, details: {} } }, { status: 403 })
-        }
       }
       const stop = new AbortController()
       const ended = () => stop.abort()
@@ -670,10 +625,8 @@ export function install(rt) {
             keepalive.unref?.()
             open.add(ended)
             let live = false
-            let statsFollow
             const projectText = streamVaultText(() => rt.groupVaultMask(ownerSession(follow.request.address)))
             try {
-              if (stats) statsFollow = followClassicStats(rt, follow.request.address.sessionId, write)
               for await (const frame of resumedFollow(follow.request, follow.after, stop.signal)) {
                 if (stop.signal.aborted) break
                 if (!live) await waitForDemand()
@@ -682,7 +635,6 @@ export function install(rt) {
                   : frame?.type === 'event' ? { ...frame, event: projectEvent(address, frame.event, { live }) } : projectStream(address, frame, projectText)
                 if (stop.signal.aborted || !write('frame', value, { live })) break
                 if (frame?.type === 'snapshot') {
-                  statsFollow?.baseline(frame)
                   live = true
                 }
               }
@@ -695,7 +647,6 @@ export function install(rt) {
                 write('error', { code, message: mapped.message })
               }
             } finally {
-              statsFollow?.close()
               clearInterval(keepalive)
               open.delete(ended)
               request.signal.removeEventListener('abort', ended)

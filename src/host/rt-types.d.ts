@@ -22,16 +22,12 @@ export interface HostRuntime {
   activeRoomTasks: any
   /** @owner src/host/turns.js */
   activityView: any
-  /** @owner src/host/agents.js */
-  addAgent: any
   /** @owner src/host/bot-skills.js */
   addBotSkillProvider: any
   /** @owner src/host/inbox.js */
   addInboxSource: any
   /** @owner src/host/mobile.js */
   addNotice: any
-  /** @owner src/host/providers.js */
-  addProvider: any
   /** @owner src/host/roster.js */
   addRoomTodo: any
   /** @owner src/host/tools.js */
@@ -42,8 +38,6 @@ export interface HostRuntime {
   admitUserDelegation: any
   /** @owner src/host/dsh-adapter.js */
   adoptActiveDelivery: any
-  /** @owner src/host/agents.js */
-  adoptAgentSession: any
   /** @owner src/host/dsh-adapter.js */
   adoptDirectContinuation: any
   /** @owner src/host/turns.js */
@@ -52,20 +46,12 @@ export interface HostRuntime {
   adoptLiveWork: any
   /** @owner src/host/dsh-adapter.js */
   adoptQueuedDelivery: any
-  /** @owner src/host/agents.js */
-  agentById: any
-  /** @owner src/host/agents.js */
-  agentOf: any
-  /** @owner src/host/parts.js */
-  agentPage: any
   /** @owner src/host/roster.js */
   agentPresetCatalog: any
   /** @owner src/host/roster.js */
   agentPresetFits: any
   /** @owner src/host/roster.js */
   agentPresetRows: any
-  /** @owner src/host/turns.js */
-  agentWorkView: any
   /** @owner src/host/approvals.js */
   answerApproval: any
   /** @owner src/host/handoffs.js */
@@ -112,8 +98,6 @@ export interface HostRuntime {
   approveExtraDirs: any
   /** @owner src/host/folders.js */
   approveFolder: any
-  /** @owner src/host/agents.js */
-  archiveAgentSession: any
   /** @owner src/host/memory.js */
   archiveBotMemory: any
   /** @owner src/host/memory.js */
@@ -272,18 +256,6 @@ export interface HostRuntime {
   channelCall: any
   /** @owner src/host/channel.js */
   channelRoutes: any
-  /** @owner src/host/chatgpt.js */
-  chatgpt: any
-  /** @owner src/host/chatgpt.js */
-  chatgptCancel: any
-  /** @owner src/host/chatgpt.js */
-  chatgptModels: any
-  /** @owner src/host/chatgpt.js */
-  chatgptSignIn: any
-  /** @owner src/host/chatgpt.js */
-  chatgptSignOut: any
-  /** @owner src/host/chatgpt.js */
-  chatgptStatus: any
   /** @owner src/host/store.js */
   chatOf: any
   /** @owner src/host/store.js */
@@ -316,8 +288,6 @@ export interface HostRuntime {
   checkWorkVisibility: any
   /** @owner src/host/issue-report.js */
   claimIssueDraft: any
-  /** @owner src/host/release-notes.js */
-  claimReleaseNotes: any
   /** @owner src/host/im/index.js */
   classifyRoomUserSource: any
   /** @owner src/host/extra-folders.js */
@@ -338,8 +308,6 @@ export interface HostRuntime {
   clearGroupPresented: any
   /** @owner src/host/im/index.js */
   clearImOrigin: any
-  /** @owner src/host/providers.js */
-  clearProviderKey: any
   /** @owner src/host/groups.js */
   clearRoomIdleStreak: any
   /** @owner src/host/im/index.js */
@@ -362,12 +330,6 @@ export interface HostRuntime {
   closeLocalAgentSession: any
   /** @owner src/host/handoffs.js */
   closeWork: any
-  /** @owner src/host/cloud-auth.js */
-  cloudAuthEndpoint: any
-  /** @owner src/host/cloud-auth.js */
-  cloudAuthToken: any
-  /** @owner src/host/cloud-auth.js */
-  cloudAuthView: any
   /** @owner src/host/bot-code-mode.js */
   codeModeDeltaFor: any
   /** @owner src/host/bot-code-mode.js */
@@ -408,8 +370,6 @@ export interface HostRuntime {
   corruptSessionOf: any
   /** @owner src/host/session-recovery.js */
   corruptSessions: any
-  /** @owner src/host/agents.js */
-  createAgentSession: any
   /** @owner src/host/roster.js */
   createBot: any
   /** @owner src/host/handoffs.js */
@@ -422,8 +382,6 @@ export interface HostRuntime {
   createSession: any
   /** @owner src/host/bot-model-services.js */
   ctx: any
-  /** @owner src/host/release-notes.js */
-  currentReleaseVersion: any
   /** @owner src/host/session-recovery.js */
   decorateCorruptSessionError: any
   /** @owner src/host/deepseek-services.js */
@@ -468,8 +426,6 @@ export interface HostRuntime {
   diagnostics: any
   /** @owner src/host/schedules.js */
   discardGroupSchedule: any
-  /** @owner src/host/providers.js */
-  discoverModels: any
   /** @owner src/host/turns.js */
   dismissBlocked: any
   /** @owner src/host/dsh-adapter.js */
@@ -502,12 +458,6 @@ export interface HostRuntime {
   dshCapabilities: any
   /** @owner index.js */
   dshHome: any
-  /** @owner src/host/dsh-update.js */
-  dshUpdateCheck: any
-  /** @owner src/host/dsh-update.js */
-  dshUpdateStart: any
-  /** @owner src/host/dsh-update.js */
-  dshUpdateView: any
   /** @owner src/host/roster.js */
   duplicateBot: any
   /** @owner src/host/parts.js */
@@ -518,8 +468,6 @@ export interface HostRuntime {
   emitWorkSettled: any
   /** @owner src/host/room-reports.js */
   endWithdrawingRelay: any
-  /** @owner src/host/engine-settings.js */
-  engineEndpoint: any
   /** @owner src/host/local-agents/index.js */
   engineNameOf: any
   /** @owner src/host/local-agents/index.js */
@@ -562,8 +510,6 @@ export interface HostRuntime {
   extraDirsOfSession: any
   /** @owner src/host/groups.js */
   failRoomTurn: any
-  /** @owner src/host/message-feedback.js */
-  feedbackEndpoint: any
   /** @owner src/host/feed.js */
   feedTap: any
   /** @owner src/host/delivery.js */
@@ -632,8 +578,6 @@ export interface HostRuntime {
   forgetSessionTurn: any
   /** @owner src/host/resume.js */
   forgetWorkDeliveries: any
-  /** @owner src/host/agents.js */
-  forkAgentSession: any
   /** @owner src/host/parts.js */
   forkForegroundPart: any
   /** @owner src/host/local-agents/index.js */
@@ -794,8 +738,6 @@ export interface HostRuntime {
   inboxView: any
   /** @owner src/host/folders.js */
   inData: any
-  /** @owner src/host/agents.js */
-  indexAgents: any
   /** @owner src/host/session-pool.js */
   inspectSession: any
   /** @owner index.js */
@@ -814,7 +756,7 @@ export interface HostRuntime {
   isBotSession: any
   /** @owner src/host/plugins/index.js */
   isBridgedPluginPromptSection: any
-  /** @owner src/host/chatgpt.js */
+  /** @owner src/host/cache-key.js */
   isCacheAffinityRewritten: any
   /** @owner src/host/parts.js */
   isCheckingContext: any
@@ -1154,7 +1096,7 @@ export interface HostRuntime {
   openWork: any
   /** @owner src/host/handoffs.js */
   openWorksBetween: any
-  /** @owner src/host/chatgpt.js */
+  /** @owner src/host/cache-key.js */
   originalSessionId: any
   /** @owner src/host/chat-index.js */
   overviewOwnChat: any
@@ -1250,12 +1192,8 @@ export interface HostRuntime {
   projectScheduleContent: any
   /** @owner src/host/schedules.js */
   projectScheduledStep: any
-  /** @owner src/host/providers.js */
-  providerDetail: any
   /** @owner src/host/provider-gate.js */
   providerGateSnapshot: any
-  /** @owner src/host/providers.js */
-  providersView: any
   /** @owner src/host/groups.js */
   pruneCommittedRoomInbox: any
   /** @owner src/host/local-agents/index.js */
@@ -1372,24 +1310,16 @@ export interface HostRuntime {
   releaseBot: any
   /** @owner src/host/roster.js */
   releaseKickoff: any
-  /** @owner src/host/release-notes.js */
-  releaseNotesView: any
   /** @owner src/host/session-lifecycle.js */
   releaseSession: any
   /** @owner src/host/handoffs.js */
   rememberImReplyOrigin: any
   /** @owner src/host/remote.js */
   remoteRpc: any
-  /** @owner src/host/agents.js */
-  removeAgent: any
-  /** @owner src/host/providers.js */
-  removeProvider: any
   /** @owner src/host/roster.js */
   removeRoomTodo: any
   /** @owner src/host/tools.js */
   removeTeamTool: any
-  /** @owner src/host/agents.js */
-  renameAgentSession: any
   /** @owner src/host/memory.js */
   renewMemory: any
   /** @owner src/host/roster.js */
@@ -1398,8 +1328,6 @@ export interface HostRuntime {
   reorderSections: any
   /** @owner src/host/feed.js */
   replayFeed: any
-  /** @owner src/host/update.js */
-  repoStars: any
   /** @owner src/host/approvals.js */
   requestActionApproval: any
   /** @owner src/host/requests.js */
@@ -1530,10 +1458,6 @@ export interface HostRuntime {
   sameWork: any
   /** @owner src/host/store.js */
   save: any
-  /** @owner src/host/providers.js */
-  saveProvider: any
-  /** @owner src/host/providers.js */
-  saveProviderModels: any
   /** @owner src/host/roster.js */
   saveSection: any
   /** @owner src/host/handoffs.js */
@@ -1622,8 +1546,6 @@ export interface HostRuntime {
   setMain: any
   /** @owner src/host/permissions.js */
   setPermission: any
-  /** @owner src/host/providers.js */
-  setProviderKey: any
   /** @owner src/host/permissions.js */
   setRoomPermission: any
   /** @owner src/host/roster.js */
@@ -1692,8 +1614,6 @@ export interface HostRuntime {
   steeredView: any
   /** @owner src/host/steer.js */
   steerQueued: any
-  /** @owner src/host/turns.js */
-  stopAgent: any
   /** @owner src/host/bot-tasks.js */
   stopAllTasksOfBot: any
   /** @owner src/host/api/runs.js */
@@ -1794,14 +1714,10 @@ export interface HostRuntime {
   teamWriteAccess: any
   /** @owner src/host/store.js */
   teamWriteLease: any
-  /** @owner src/host/telemetry.js */
-  telemetry: any
   /** @owner src/host/workspace-panel.js */
   terminalDispose: any
   /** @owner src/host/workspace-panel.js */
   terminalEndpoint: any
-  /** @owner src/host/providers.js */
-  testProvider: any
   /** @owner src/host/thinking.js */
   thinkingOf: any
   /** @owner src/host/memory.js */
@@ -1834,14 +1750,8 @@ export interface HostRuntime {
   unreadOf: any
   /** @owner src/host/roster.js */
   updateBot: any
-  /** @owner src/host/update.js */
-  updateCheck: any
   /** @owner src/host/roster.js */
   updateRoom: any
-  /** @owner src/host/update.js */
-  updateStart: any
-  /** @owner src/host/update.js */
-  updateView: any
   /** @owner src/host/handoffs.js */
   upstreamOf: any
   /** @owner src/host/usage.js */
@@ -1918,12 +1828,6 @@ export interface HostRuntime {
   workView: any
   /** @owner src/host/store.js */
   writeSegmentNote: any
-  /** @owner src/host/xai-plan.js */
-  xaiPlanEndpoint: any
-  /** @owner src/host/xai-plan.js */
-  xaiPlanInternals: any
-  /** @owner src/host/xai-plan.js */
-  xaiPlanStatus: any
   /** @owner src/host/groups.js */
   yieldRoomTurn: any
   /** @owner src/host/dsh-adapter.js */
@@ -1932,8 +1836,6 @@ export interface HostRuntime {
   // Documented external / host / test injection seams
   /** @externalHook test timing override in capabilities.js */
   capabilityEnsureTimeoutMs?: any
-  /** @externalHook test/host fetch override in cloud-auth.js */
-  cloudAuthFetch?: any
   /** @externalHook desktop/test PDF converter hook in workspace-panel.js */
   convertOfficeToPdf?: any
   /** @externalHook test backoff override in dsh-adapter.js */
@@ -1944,8 +1846,6 @@ export interface HostRuntime {
   dispatchActivationTimeoutMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
   dispatchFlushTimeoutMs?: any
-  /** @externalHook test spawn override in dsh-update.js */
-  dshSpawn?: any
   /** @externalHook optional event-driven router hook in api/routes.js */
   eventsIngest?: any
   /** @externalHook desktop Electron host IPC bridge in workspace-panel.js */
@@ -1956,10 +1856,6 @@ export interface HostRuntime {
   imRuntimeWriteBarrier?: any
   /** @externalHook test/host memory snapshot size hook in parts.js */
   memorySnapshotBytes?: any
-  /** @externalHook desktop Electron host opener in engine-settings.js */
-  openConfigFile?: any
-  /** @externalHook desktop Electron host opener in engine-settings.js */
-  openUiPluginsDir?: any
   /** @externalHook desktop Electron host opener in workspace-panel.js */
   openWorkspacePath?: any
   /** @externalHook test override allowing loopback push endpoints in phone.js */
@@ -1968,10 +1864,6 @@ export interface HostRuntime {
   pushFetch?: any
   /** @externalHook test/host DNS lookup override in phone.js */
   pushLookup?: any
-  /** @externalHook desktop Electron host bundle directory resolver in engine-settings.js */
-  resolveBundleDir?: any
-  /** @externalHook test command runner override in update.js */
-  runPluginCommand?: any
   /** @externalHook test timing override in dsh-adapter.js */
   schedulerReconcileIntervalMs?: any
   /** @externalHook test timing override in dsh-adapter.js */

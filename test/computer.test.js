@@ -512,7 +512,7 @@ test('masking: disabled Bots lose computer tools and native agents stay untouche
   await rt.computerEndpoint('provider-retry', {})
   const w1 = makeAgent('w1')
   const plain = makeAgent('plain')
-  ctx.tools.schemas = () => [{ name: 'cua' }, { name: 'bash' }]
+  ctx.tools.getAll = () => [{ name: 'cua' }, { name: 'bash' }]
   services.agents = { list: () => [w1, plain] }
   await rt.computerEndpoint('set-level', { botId: 'w1', level: 'off' })
   assert.deepEqual(denied, [['w1', undefined], ['w1', ['cua']]])
@@ -561,7 +561,7 @@ test('tools/change bursts refresh masking once without scheduling another refres
   ctx.get = name => name === 'agents' ? { list: () => { listed++; return agents } } : undefined
   let schemas = 0
   let tools = [{ name: 'cua' }]
-  ctx.tools.schemas = () => { schemas++; return tools }
+  ctx.tools.getAll = () => { schemas++; return tools }
 
   for (let i = 0; i < 20; i++) ctx.emit('tools/change')
   t.mock.timers.tick(49)
@@ -602,7 +602,7 @@ test('a plain Session keeps DSH\'s own computer use while the DS Bot switch is o
   const services = { agents: { list: () => [] } }
   ctx.get = name => services[name]
   await rt.load()
-  ctx.tools.schemas = () => [{ name: 'cua' }, { name: 'bash' }]
+  ctx.tools.getAll = () => [{ name: 'cua' }, { name: 'bash' }]
   const call = gateOf(ctx)
   assert.equal(await call('plain', 'cua', { method: 'click', params: {} }), 'allowed')
   assert.equal((await call('w1', 'cua', { method: 'click', params: {} })).kind, 'deny')

@@ -12,19 +12,14 @@ import { splitRef } from './text.js'
 import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, MAX_USAGE_MODEL_COLORS, ROUTE, SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS, safeSendConfirmErrorCode } from './constants.js'
 import { presentedFileName } from '../shared/group-replies.js'
 import { COMPUTER_APPEARANCE_FIELDS } from '../shared/appearance.js'
-import { listClassicSubagents, ownsBotJournal, readClassicTrace } from './classic-session.js'
+import { ownsBotJournal } from './services.js'
 import { errorCode } from './errors.js'
-import { windowError } from './session-follow.js'
 import { createStagedUploads } from './staged-uploads.js'
 import { createChannelRegistry } from './channel-registry.js'
-import { cloudAuthRoutes } from './cloud-auth.js'
 import { diagnosticsRoutes } from './diagnostics.js'
 import { phoneRoutes } from './phone.js'
-import { providerRoutes } from './providers.js'
-import { telemetryRoutes } from './telemetry.js'
 import { sideAppRoutes } from './side-app.js'
 import { localAgentAccountRoutes } from './local-agents/index.js'
-import { xaiPlanRoutes } from './xai-plan.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 
@@ -45,11 +40,9 @@ function matchesMemoryOrigin(origin, requestOrigin, host) {
 // the AST of `switch (endpoint)` (guarded by `test/channel-registry.test.js`) and ratcheted
 // down as domains migrate to `registerChannelRoutes`.
 export const INLINE_CHANNEL_ROUTES = Object.freeze([
-  'state', 'models', 'presets', 'efforts', 'thinking', 'providers',
-  'chatgpt', 'chatgpt-sign-in', 'chatgpt-cancel', 'chatgpt-sign-out', 'chatgpt-models',
-  'provider-key', 'provider-add', 'provider-models', 'provider-detail', 'provider-save', 'provider-remove',
+  'state', 'models', 'presets', 'efforts', 'thinking',
   'duplicate-bot', 'set-prefs', 'exchange', 'exchange-text', 'file-text', 'earlier',
-  'session-trace', 'session-subagents', 'session-mentions',
+  'session-mentions',
   'chat', 'run-stats', 'usage', 'room-progress', 'group-search', 'changes-check', 'group-rows', 'group-relay-replies',
   'create-bot', 'update-bot', 'abandon-work', 'resume-work', 'cancel-work', 'resume-room-pause',
   'resume', 'new-part', 'recover-session',
@@ -57,11 +50,10 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'avatar-library', 'avatar-import', 'avatar-delete',
   'delete-bot', 'private-release', 'set-main', 'create-room', 'update-room', 'room-todo',
   'folders', 'folder-pick', 'folder-list', 'folder-mkdir', 'team-workspace',
-  'add-agent', 'agent-chat', 'agent-session', 'agent-adopt', 'agent-archive', 'agent-rename', 'session-fork', 'remove-agent',
   'set-flags', 'section-save', 'section-order', 'section-delete', 'delete-room',
   'approval-answer', 'stop-member-work', 'stop-room-work',
   'goal-draft', 'goal-control', 'task-note', 'task-cancel',
-  'stop-chat', 'stop-agent', 'stop-subagent', 'dismiss-question', 'dismiss-view',
+  'stop-chat', 'stop-subagent', 'dismiss-question', 'dismiss-view',
   'secret-set', 'secret-allow', 'secret-cancel', 'secret-update', 'secret-delete', 'secret-store', 'secret-unlock', 'secret-encrypt', 'secret-decrypt', 'secret-refresh-external',
   'connector-connect', 'connector-disconnect', 'connector-retry', 'connector-sign-in-code', 'connector-cancel', 'connector-client', 'connector-set', 'connector-add', 'connector-remove', 'connector-import-scan', 'connector-import', 'connector-request-cancel',
   'mail-account-add', 'mail-account-remove', 'mail-rule-set', 'mail-send-answer', 'mail-sign-in-code',
@@ -73,7 +65,6 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'usage-summary', 'memory-edit', 'memory-add', 'markdown-image', 'image',
   'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send', 'btw-delete',
   'side-new', 'side-ask', 'side-cancel', 'side-close',
-  'update-check', 'update-install', 'release-notes-claim', 'dsh-update-install', 'repo-stars',
   'browser-frame', 'browser-wait', 'browser-result', 'browser-takeover', 'browser-give-back', 'browser-stop',
   'im-add', 'im-update', 'im-remove', 'im-pair', 'im-unpair', 'im-chat', 'im-retry', 'im-login-start', 'im-login-wait',
   'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-quotas', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove', 'local-agent-profile-add', 'local-agent-profile-update', 'local-agent-profile-remove',
@@ -105,25 +96,6 @@ export const PREFIX_CHANNEL_ROUTES = Object.freeze([
     names: Object.freeze(['shells', 'list', 'open', 'read', 'clear', 'rename', 'input', 'resize', 'close']),
   }),
   Object.freeze({
-    domain: 'engine',
-    prefix: 'engine-',
-    names: Object.freeze([
-      'settings-list', 'settings-open-file', 'settings-mutate',
-      'account-state', 'account-signin', 'account-cancel', 'account-signout', 'account-running-tasks',
-      'plugins-list', 'plugins-inventory', 'plugins-open-ui-dir', 'plugins-exempt-version',
-      'plugins-toggle-bundle', 'plugins-toggle-plugin', 'plugins-install', 'plugins-remove',
-      'presets-list', 'presets-read', 'presets-default',
-      'archived-list', 'archived-unarchive',
-      'web-providers', 'credentials-describe', 'credentials-set', 'credentials-unset',
-      'model-catalog', 'classic-sessions', 'inactive-sessions-set', 'inactive-sessions',
-    ]),
-  }),
-  Object.freeze({
-    domain: 'engine-feedback',
-    prefix: 'engine-feedback-',
-    names: Object.freeze(['list', 'put', 'delete']),
-  }),
-  Object.freeze({
     domain: 'plugins',
     prefix: 'plugins-',
     names: Object.freeze([
@@ -141,8 +113,8 @@ export const PREFIX_CHANNEL_ROUTES = Object.freeze([
     domain: 'session-controls',
     prefix: 'session-',
     names: Object.freeze([
-      'controls', 'model', 'permission', 'commands', 'command-run', 'skills', 'files',
-      'question-answer', 'question-dismiss', 'question-hold', 'queue-update', 'feedback',
+      'controls', 'permission', 'commands', 'command-run', 'skills', 'files',
+      'question-answer', 'question-dismiss', 'question-hold', 'queue-update',
     ]),
   }),
   Object.freeze({
@@ -701,7 +673,7 @@ export function install(rt) {
       secretStore: rt.secretStoreStatus(),
       secrets: rt.secretsView(),
       activity: rt.activityView(),
-      work: { bots: rt.workView(), agents: rt.agentWorkView?.() ?? {}, rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
+      work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
       memoryNews: rt.memoryNews(),
       memoryReviews: rt.memoryReviews(),
       learning,
@@ -710,7 +682,6 @@ export function install(rt) {
       capabilityStatuses: rt.capabilityStatusesView(),
       memoryPackage: rt.memoryPackageView?.() ?? null,
       phone: rt.phoneView(),
-      cloudAuth: rt.cloudAuthView?.() ?? null,
       api: rt.apiView?.() ?? null,
       imStatus: rt.imStatusView?.() ?? {},
       imVia: rt.imViaView?.() ?? {},
@@ -751,10 +722,6 @@ export function install(rt) {
           || entry.latestTurn !== undefined
         return hasData ? [[bot.id, entry]] : []
       })),
-      // True once until the user confirms or declines the telemetry privacy notice.
-      telemetryPrompt: rt.telemetry?.shouldPromptNotice?.() === true,
-      // Release notes state for local windows (excluded from remote/relay payloads).
-      releaseNotes: rt.releaseNotesView?.() ?? null,
       // Side App opens no window has claimed yet. An open appears when a tool call ends,
       // with no revision bump, so it rides on the live fields.
       sideAppOpens: rt.sideAppOpensView?.() ?? {},
@@ -777,9 +744,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'providers', 'provider-detail', 'provider-models', 'earlier', 'chat', 'agent-chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'update-check', 'update-install', 'dsh-update-install', 'repo-stars', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'speech-catalog', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'session-controls', 'session-commands', 'session-skills', 'session-files', 'workspace-list', 'workspace-search', 'workspace-read', 'workspace-changes', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-shells', 'engine-settings-list', 'engine-account-state', 'engine-account-running-tasks', 'engine-plugins-list', 'engine-plugins-inventory', 'engine-presets-list', 'engine-presets-read', 'engine-archived-list', 'engine-classic-sessions', 'engine-feedback-list', 'engine-web-providers', 'engine-credentials-describe', 'engine-model-catalog', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
-  READS.add('engine-inactive-sessions')
-  READS.add('chatgpt')
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'speech-catalog', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'session-controls', 'session-commands', 'session-skills', 'session-files', 'workspace-list', 'workspace-search', 'workspace-read', 'workspace-changes', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-shells', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
   READS.add('local-agent-quota')
   READS.add('local-agent-quotas')
 
@@ -798,7 +763,6 @@ export function install(rt) {
     throw err
   }
   registerChannelRoutes('diagnostics', diagnosticsRoutes(rt))
-  registerChannelRoutes('telemetry', telemetryRoutes(rt))
   registerChannelRoutes('sidebar', {
     'pin-order': {
       handler: async ({ body }) => {
@@ -809,17 +773,14 @@ export function install(rt) {
     },
   })
   registerChannelRoutes('side-app', sideAppRoutes(rt))
-  if (rt.cloudAuthEndpoint) registerChannelRoutes('cloud-auth', cloudAuthRoutes(rt))
   registerChannelRoutes('staged-uploads', {
     'stage-upload-start': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.start(body, meta)) },
     'stage-upload-chunk': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.chunk(body, meta)) },
     'stage-upload-finish': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.finish(body, meta)) },
     'stage-upload-abort': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.abort(body, meta)) },
   })
-  registerChannelRoutes('xai-plan', xaiPlanRoutes(rt))
   registerChannelRoutes('phone', phoneRoutes(rt))
   registerChannelRoutes('local-agent-accounts', localAgentAccountRoutes(rt))
-  registerChannelRoutes('providers', providerRoutes(rt))
   registerChannelRoutes('parts', partsRoutes(rt))
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
   registerChannelRoutes('inbox', inboxRoutes(rt))
@@ -1069,20 +1030,11 @@ export function install(rt) {
     return { secretShellModeChanged, secretProvidersChanged }
   }
 
-  const classicEndpoints = new Set(['add-agent', 'agent-session', 'agent-chat', 'agent-adopt', 'agent-archive', 'agent-rename', 'session-fork', 'remove-agent', 'stop-agent'])
-  // Bots run on DSH's own providers: an installed provider, its key and a model
-  // discovery result are DSH's, changed in DSH Settings. These routes would write them.
-  const nativeProviderEndpoints = new Set(['provider-key', 'provider-add', 'provider-save', 'provider-remove', 'provider-models', 'provider-detail', 'providers', 'provider-test'])
   const handle = async (endpoint, payload, signal, metaOrRemote = false) => {
     const remote = metaOrRemote === true || metaOrRemote?.remote === true
     const meta = metaOrRemote && typeof metaOrRemote === 'object' ? metaOrRemote : undefined
     try {
       const body = payload ?? {}
-      if (rt.isolatedHost && classicEndpoints.has(endpoint)) return fail('Classic sessions are not available in Bots.', 'bot/refused')
-      // Refused before a route, a save or a catalog refresh runs.
-      if (rt.isolatedHost && rt.botModelServices?.native === true && nativeProviderEndpoints.has(endpoint)) {
-        return fail('Provider and model settings are managed by DSH. Change them in DSH Settings.', 'bot/refused')
-      }
       const requests = {}
       if (endpoint === 'set-prefs') {
         for (const key of Object.keys(modelRequests)) if (body[key] !== undefined) requests[key] = ++modelRequests[key]
@@ -1094,7 +1046,7 @@ export function install(rt) {
         rt.refreshCoordDb?.()
         const allowedInReadOnly = registered !== undefined
           ? registered.readOnly === true
-          : (READS.has(endpoint) || endpoint === 'session-trace' || endpoint === 'session-subagents')
+          : READS.has(endpoint)
         if (!allowedInReadOnly) return fail(readOnly, 'bot/read-only')
       }
       if (registered !== undefined) {
@@ -1107,7 +1059,7 @@ export function install(rt) {
           await rt.prepareStateCatalog()
           await rt.loadSecrets()
           const answer = liveAnswer()
-          const { api: _, memoryPackage: _memoryPackage, telemetryPrompt: _tp, releaseNotes: _rn, userQuestions: _uq, sessionQueues: _sq, sideAppOpens: _sao, ...remoteLive } = answer.value
+          const { api: _, memoryPackage: _memoryPackage, userQuestions: _uq, sessionQueues: _sq, sideAppOpens: _sao, ...remoteLive } = answer.value
           const liveValue = remote
             ? {
               ...remoteLive,
@@ -1149,33 +1101,6 @@ export function install(rt) {
           const ms = await rt.thinkingOf(sessionId, turn)
           return ok(ms === undefined ? {} : { ms })
         }
-        // Model providers and their keys, for a window without DSH's own Models page.
-        case 'providers':
-          return ok(await rt.providersView())
-        case 'chatgpt':
-          return ok(await rt.chatgpt())
-        case 'chatgpt-sign-in':
-          return ok(await rt.chatgptSignIn(body))
-        case 'chatgpt-cancel':
-          return ok(await rt.chatgptCancel())
-        case 'chatgpt-sign-out':
-          return ok(await rt.chatgptSignOut())
-        case 'chatgpt-models':
-          return ok(await rt.chatgptModels())
-        case 'provider-key':
-          if (body.value === null) await rt.clearProviderKey(String(body.provider ?? ''))
-          else await rt.setProviderKey(String(body.provider ?? ''), body.value)
-          return ok(await rt.providersView())
-        case 'provider-add':
-          return ok(await rt.addProvider(body))
-        case 'provider-models':
-          return ok(await rt.discoverModels(body))
-        case 'provider-detail':
-          return ok(await rt.providerDetail(String(body.provider ?? ''), { custom: body.custom === true }))
-        case 'provider-save':
-          return ok(await rt.saveProvider(body))
-        case 'provider-remove':
-          return ok(await rt.removeProvider(String(body.provider ?? '')))
         case 'duplicate-bot':
           await rt.load()
           return ok(await rt.duplicateBot(body.id))
@@ -1207,22 +1132,6 @@ export function install(rt) {
           await rt.load()
           if (rt.isolatedHost && !ownsBotJournal(rt, body.sessionId)) return fail('Unknown Bot session', 'bot/refused')
           return ok(await rt.earlierPage(String(body.sessionId ?? ''), body.cursor ?? undefined, body.deliverables === true))
-        case 'session-trace':
-        case 'session-subagents': {
-          const deadline = AbortSignal.timeout(30_000)
-          const readSignal = signal ? AbortSignal.any([signal, deadline]) : deadline
-          try {
-            return ok(await (endpoint === 'session-trace'
-              ? readClassicTrace(rt, body, readSignal)
-              : listClassicSubagents(rt, body.sessionId, readSignal)))
-          } catch (error) {
-            if (readSignal.aborted) return fail('The Classic session read was cancelled or timed out', 'bot/unavailable')
-            if (error?.code === 'SESSION_QUERY_CORRUPT_SESSION' || error?.code === 'SESSION_QUERY_SOURCE_CONFLICT') {
-              return fail('The Classic session journal could not be read', 'bot/unavailable')
-            }
-            throw windowError(error)
-          }
-        }
         case 'session-mentions': {
           const { sessionId, seqs } = body
           if (typeof sessionId !== 'string' || !/^[\w-]{1,128}$/.test(sessionId)
@@ -1440,35 +1349,6 @@ export function install(rt) {
         case 'team-workspace':
           await rt.load()
           return ok({ team: await rt.setTeamWorkspace(String(body.path ?? '')) })
-        case 'add-agent':
-          await rt.load()
-          return ok(await rt.addAgent(body.agentPreset))
-        case 'agent-chat':
-          await rt.load()
-          return ok(await rt.agentPage(String(body.agentId ?? ''), body.cursor ?? undefined, body.steps === true))
-        case 'agent-session':
-          await rt.load()
-          return ok({ sessionId: await rt.createAgentSession(body.agentId, body.workspaceId, body.agentPreset, body.workDir) })
-        case 'agent-adopt':
-          await rt.load()
-          return ok({ sessionId: await rt.adoptAgentSession(body.agentId, body.sessionId) })
-        case 'agent-archive':
-          await rt.load()
-          await rt.archiveAgentSession(body.agentId, body.sessionId)
-          return ok(true)
-        case 'agent-rename':
-          await rt.load()
-          await rt.renameAgentSession(body.agentId, body.sessionId, body.title)
-          return ok(true)
-        case 'session-fork':
-          await rt.load()
-          return ok(await rt.forkAgentSession(
-            String(body.sessionId ?? ''), Number.isSafeInteger(body.atSeq) ? { atSeq: body.atSeq } : {},
-          ))
-        case 'remove-agent':
-          await rt.load()
-          await rt.removeAgent(body.agentId)
-          return ok(view())
         case 'set-flags':
           await rt.load()
           return ok(await rt.setFlags(body.id, body))
@@ -1544,11 +1424,6 @@ export function install(rt) {
         }
         case 'stop-chat':
           return ok(await rt.stopChat(String(body.botId ?? '')))
-        case 'stop-agent':
-          return ok(await rt.stopAgent(
-            String(body.agentId ?? ''),
-            typeof body.sessionId === 'string' && body.sessionId !== '' ? body.sessionId : undefined,
-          ))
         case 'stop-subagent':
           return ok(await rt.stopSubagent(
             String(body.sessionId ?? ''),
@@ -1893,19 +1768,6 @@ export function install(rt) {
           await rt.load()
           return ok(await rt.sideClose({ chatId: body.chatId }))
         }
-        case 'update-check': {
-          const fresh = body.fresh === true
-          return ok({ ...(await rt.updateCheck({ fresh })), dsh: (await rt.dshUpdateCheck?.({ fresh })) ?? null })
-        }
-        case 'update-install':
-          return ok(rt.updateStart())
-        case 'release-notes-claim':
-          if (remote) return fail('Release notes can only be claimed on this computer', 'bot/refused')
-          return ok(await rt.claimReleaseNotes(body.version))
-        case 'dsh-update-install':
-          return ok(rt.dshUpdateStart?.())
-        case 'repo-stars':
-          return ok(await rt.repoStars())
         case 'browser-frame': {
           if (rt.browserFrame === undefined && rt.browserChannel === undefined) return fail('Bot browsers are off on this host', 'bot/browser-off')
           const frame = typeof rt.browserFrame === 'function' ? await rt.browserFrame(String(body.botId ?? '')) : undefined
@@ -2199,8 +2061,6 @@ export function install(rt) {
           if (endpoint.startsWith('job-')) return ok(await rt.jobEndpoint(endpoint.slice('job-'.length), body, signal))
           if (endpoint.startsWith('workspace-')) return ok(await rt.workspaceEndpoint(endpoint.slice('workspace-'.length), body, signal))
           if (endpoint.startsWith('terminal-')) return ok(await rt.terminalEndpoint(endpoint.slice('terminal-'.length), body, signal))
-          if (endpoint.startsWith('engine-feedback-')) return ok(await rt.feedbackEndpoint(endpoint.slice('engine-feedback-'.length), body, signal))
-          if (endpoint.startsWith('engine-')) return ok(await rt.engineEndpoint(endpoint.slice('engine-'.length), body, signal, meta))
           if (endpoint.startsWith('computer-')) {
             if (remote && endpoint === 'computer-app-answer' && body?.answer === 'full') {
               return fail('Full access is available on the computer', 'bot/refused')
@@ -3262,8 +3122,7 @@ export function install(rt) {
         const past = rt.pastOwners.get(rawSessionId)
         const room = rt.roomOf(rawSessionId) ?? (past?.roomId !== undefined ? rt.roomOf(past.roomId) : undefined)
         const resolved = ownThreadTarget(rawSessionId, past) ?? (room !== undefined ? rt.sessionOfRoom(room) : rawSessionId)
-        const isOwned = rt.isolatedHost ? ownsBotJournal(rt, resolved) : rt.agentOf?.(resolved) !== undefined
-          || rt.selfOf?.(resolved) !== undefined
+        const isOwned = rt.isolatedHost ? ownsBotJournal(rt, resolved) : rt.selfOf?.(resolved) !== undefined
           || rt.chatOwners?.has?.(resolved) === true
           || rt.roomOf?.(resolved) !== undefined
           || rt.botOf?.(resolved) !== undefined
@@ -3366,7 +3225,6 @@ export function install(rt) {
         }
         const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin })
         const headers = { 'content-type': 'application/json' }
-        if (endpoint === 'session-trace' || endpoint === 'session-subagents') headers['cache-control'] = 'no-store'
         return new Response(JSON.stringify(result), { status: 200, headers })
       },
     })

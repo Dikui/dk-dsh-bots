@@ -67,7 +67,7 @@ export async function resolveOutboundFile(rt, { sessionId, path, trustedAuthorId
   const room = rt.roomOf?.(sessionId) ?? rt.roomOf?.(groupOwner?.roomId ?? pastOwner?.roomId)
   const botId = groupOwner?.botId ?? (pastOwner?.roomId !== undefined ? pastOwner.botId : undefined)
     ?? (room === undefined ? rt.chatOwners?.get(sessionId) ?? pastOwner?.botId ?? rt.botOf?.(sessionId)?.id : undefined)
-  if (botId === undefined && room === undefined && rt.agentOf?.(sessionId) === undefined) throw new Error('Unknown session')
+  if (botId === undefined && room === undefined) throw new Error('Unknown session')
   const authorId = room !== undefined && typeof trustedAuthorId === 'string' && rt.botOf?.(trustedAuthorId) !== undefined
     && (room.members?.includes(trustedAuthorId) || rt.botOf?.(trustedAuthorId)?.private !== true)
     ? trustedAuthorId

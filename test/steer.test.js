@@ -113,7 +113,7 @@ const start = async ({ services = {}, def = shellDef() } = {}) => {
   }
   const agentById = agentOf('dm-a')
   ctx.tools.register({ ...def })
-  ctx.tools.schemas = () => [{ name: 'pwsh' }, { name: 'bash' }, { name: 'ask_user_question' }]
+  ctx.tools.getAll = () => [{ name: 'pwsh' }, { name: 'bash' }, { name: 'ask_user_question' }]
   ctx.tools.get = (name) => (name === def.name ? def : undefined)
   ctx.tools.executable = (name) => (name === def.name ? def : undefined)
   Object.assign(ctx, {
@@ -155,7 +155,7 @@ const start = async ({ services = {}, def = shellDef() } = {}) => {
     return {
       calls: def.calls,
       async execute(args, exec) {
-        const dispatchExec = { ...exec, arguments: args }
+        const dispatchExec = { definition: def, ...exec, arguments: args }
         const res = await handler(dispatchExec, async () => ({ isError: false, value: await def.execute(args, dispatchExec) }))
         if (res?.isError) {
           const err = new Error(res.error?.message ?? 'tool error')

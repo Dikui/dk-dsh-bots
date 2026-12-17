@@ -78,14 +78,6 @@ export function reportCardError(name, error, actions, componentStack = '') {
   try {
     noteClientError(`card:${name}`, error)
   } catch { /* diagnostics must never crash recovery */ }
-  try {
-    actions?.telemetryClientError?.({
-      errorName: typeof error?.name === 'string' ? error.name : 'Error',
-      errorCode: typeof error?.code === 'string' ? error.code : undefined,
-      where: `card.${name}`,
-      stack: typeof error?.stack === 'string' ? error.stack : undefined,
-    })
-  } catch { /* telemetry must never crash recovery */ }
 }
 
 // Lightweight per-card / per-cell ErrorBoundary for chat cards in `cells.js` and `transcript-tail.js`.

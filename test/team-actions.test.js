@@ -67,22 +67,6 @@ test('section edits other than a standalone fold still refresh the roster', asyn
   assert.equal(pulls(), 3)
 })
 
-test('ChatGPT uses only account endpoints, never provider keys or relay credentials', async () => {
-  const { actions, sent } = bench()
-  await actions.chatgpt()
-  await actions.chatgptSignIn({ consent: true })
-  await actions.chatgptCancel()
-  await actions.chatgptSignOut()
-  await actions.chatgptModels()
-  assert.deepEqual(sent, [
-    ['chatgpt', undefined],
-    ['chatgpt-sign-in', { consent: true }],
-    ['chatgpt-cancel', undefined],
-    ['chatgpt-sign-out', undefined],
-    ['chatgpt-models', undefined],
-  ])
-})
-
 test('Bots refresh the DSH catalog without exposing provider management', async () => {
   const { actions, sent, pulls } = bench()
   for (const key of ['providers', 'setProviderKey', 'addProvider', 'providerModels', 'testProvider', 'providerDetail', 'saveProvider', 'removeProvider']) {

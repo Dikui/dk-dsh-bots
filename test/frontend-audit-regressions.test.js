@@ -72,9 +72,6 @@ function textOf(node) {
 
 
 test('renderer-only drafts and retries use bounded LRU maps and cancel their repeat timers', () => {
-  const providerPage = readFileSync(join(clientDir, 'providers-page.js'), 'utf8')
-  assert.match(providerPage, /MAX_PROVIDER_DRAFTS = 64/)
-  assert.match(providerPage, /lruSet\(drafts, memoryKey,/)
   const learningState = readFileSync(join(clientDir, 'learning-state.js'), 'utf8')
   const learningCard = readFileSync(join(clientDir, 'learning-card.js'), 'utf8')
   assert.match(learningState, /MAX_FAILED_ANSWERS = 128/)
@@ -1302,13 +1299,10 @@ test('PanelStrip translates vertical wheel to horizontal scroll, tracks overflow
     new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (
       id === 'react-dom' ? { createPortal: el => el } : harness.React
     ))
-    const { PanelMenu, PanelStrip, DetailsDrawer, SHELL_CSS, SIDEBAR_CSS } = mod.exports
+    const { PanelMenu, PanelStrip, DetailsDrawer, SHELL_CSS } = mod.exports
 
     // macOS drag rule excludes .bt-ptabs-in so wheel/trackpad scrolling is never swallowed.
     assert.match(SHELL_CSS, /html\[data-platform=darwin\] \.bt-panel \[data-window-drag\] :is\([^)]*\.bt-ptabs-in[^)]*\)\{-webkit-app-region:no-drag\}/)
-    // DSH Agent whale sits cleanly on transparent background without a fake-selected grey disc.
-    assert.match(SIDEBAR_CSS, /\.bt-agent-ava\{[^}]*background:transparent/)
-    assert.doesNotMatch(SIDEBAR_CSS, /\.bt-agent-ava\{[^}]*background:var\(--bt-hover\)/)
 
     const listeners = new Map()
     const botTab = { isConnected: true, offsetLeft: 0, offsetWidth: 64 }

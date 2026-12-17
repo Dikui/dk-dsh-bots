@@ -236,7 +236,6 @@ export function remoteAccessError(device, endpoint) {
 }
 
 // A browser may not open DSH Agent chats, so it may not read their media or answer their approvals either.
-const AGENT_MEDIA = new Set(['image', 'file-download', 'markdown-image'])
 const BROWSER_DENIED = { code: 'bot/refused', message: 'Not available from a browser. Use the phone app or the computer.', details: {} }
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
 
@@ -752,7 +751,7 @@ export function install(rt, {
     const id = String(payload?.id ?? '')
     if (id === '') return false
     const entry = rt.approvalById?.(id) ?? rt.approvalsView?.()?.find(item => item.id === id)
-    return entry !== undefined && (entry.botId === undefined || rt.agentOf?.(entry.sessionId) !== undefined || rt.agentOf?.(entry.ownerSessionId) !== undefined)
+    return entry !== undefined && entry.botId === undefined
   }
   const hasParentArg = payload => payload?.parent !== undefined && payload?.parent !== null && String(payload.parent).trim() !== ''
   const agentAccessError = (device, endpoint, payload) => {
@@ -767,12 +766,7 @@ export function install(rt, {
         ? BROWSER_DENIED
         : { code: 'bot/refused', message: 'Session logs are read on the computer', details: {} }
     }
-    if (device.kind !== 'phone'
-      && ((AGENT_MEDIA.has(endpoint) && (
-        rt.agentOf?.(String(payload?.sessionId ?? '')) !== undefined
-        || rt.agentOf?.(String(payload?.parent ?? '')) !== undefined
-      ))
-        || agentApprovalDenied(endpoint, payload))) {
+    if (device.kind !== 'phone' && agentApprovalDenied(endpoint, payload)) {
       return BROWSER_DENIED
     }
     return undefined
@@ -911,25 +905,10 @@ export function install(rt, {
       rt.notifyLive?.()
       return
     }
-    const allowCloudToken = canSendCloudTokenToRelay(targetServer)
     link = new HostLink({
       ...commonHandlers(myGen),
       url: targetServer,
       accessToken: data.accessToken,
-      ...(allowCloudToken ? {
-        getAccountToken: async (opts) => {
-          const view = rt.cloudAuthView?.()
-          if (!view?.signedIn || !view.issuer) return undefined
-          const expectedIssuer = await resolveRelayCloudIssuer(targetServer, {
-            fetchFn: fetchFn ?? fetch,
-            bypassCache: opts?.forceRefresh === true,
-            cache: authInfoCache,
-            sessionIssuer: view.issuer,
-          })
-          if (!expectedIssuer || expectedIssuer !== view.issuer) return undefined
-          return rt.cloudAuthToken?.({ ...opts, issuer: expectedIssuer })
-        },
-      } : {}),
       onAuthError: () => {
         if (myGen !== runGen) return
         authInfoCache.clear()

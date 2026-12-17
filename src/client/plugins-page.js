@@ -663,7 +663,7 @@ function InstalledSummary({ plugins, count, onClick }) {
     h(ChevronRightIcon))
 }
 
-export function PluginsPage({ roster, actions, Section, Row, initialFilter = null, openEnginePlugins = null, windowPlugins = null, engineDiagnostics = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache }) {
+export function PluginsPage({ roster, actions, Section, Row, initialFilter = null, ownWindow = Boolean(globalThis.dsBotApp), viewCache }) {
   const [view, setView] = useState(() => viewCache?.current ?? null)
   const [loading, setLoading] = useState(view === null)
   const [error, setError] = useState('')
@@ -1010,13 +1010,7 @@ export function PluginsPage({ roster, actions, Section, Row, initialFilter = nul
           type: 'button',
           'aria-pressed': category === id,
           onClick: () => { setCategory(id); setShowAllDiscover(false) },
-        }, t(label)))),
-      openEnginePlugins ? h('button', {
-        type: 'button',
-        className: 'bt-plg-engine-link',
-        onClick: openEnginePlugins,
-      }, t('Engine plugins'), h(ChevronRightIcon)) : null),
-    !searching && category === 'all' ? windowPlugins : null,
+        }, t(label))))),
     loading && !view
       ? h(DelayedLoading, null, h('p', { className: 'bt-plg-empty' }, t('Loading…')))
       : [
@@ -1095,6 +1089,5 @@ export function PluginsPage({ roster, actions, Section, Row, initialFilter = nul
         !showBrowserSection && generalInstalled.length === 0 && visibleDiscover.length === 0
           ? h('p', { key: 'empty', className: 'bt-plg-empty' }, t('No matching plugins'))
           : null,
-      ],
-    engineDiagnostics)
+      ])
 }

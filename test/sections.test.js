@@ -880,19 +880,7 @@ test('ContextMenu collapses section moves into a secondary Move to section subme
     const roomSubBtns = walk(walk(tree, n => n.type === 'div' && n.props?.role === 'menu')[1], n => n.type === 'button')
     assert.deepEqual(roomSubBtns.map(labelOf), ['产品设计', '研发工程', 'Move to new section…'])
 
-    // 3) DSH Agent menu also collapses section moves into the secondary popup
-    stateful.unmount()
-    const agentMenu = { kind: 'agent', id: 'agent-1', x: 80, y: 80 }
-    tree = stateful.render(h(StatefulMenu, { menu: agentMenu, roster, actions }))
-    const agentTrigger = walk(tree, n => n.type === 'button' && labelOf(n) === 'Move to section')[0]
-    assert.ok(agentTrigger, 'AgentMenu renders Move to section trigger')
-    agentTrigger.props.onMouseEnter()
-    tree = stateful.render(h(StatefulMenu, { menu: agentMenu, roster, actions }))
-    const agentMenus = walk(tree, n => n.type === 'div' && n.props?.role === 'menu')
-    assert.equal(agentMenus.length, 2)
-    assert.deepEqual(walk(agentMenus[1], n => n.type === 'button').map(labelOf), ['产品设计', '研发工程', 'Remove from section', 'Move to new section…'])
-
-    // 4) Zero sections renders direct 1-click "Move to new section…" in main menu without submenu
+    // 3) Zero sections renders direct 1-click "Move to new section…" in main menu without submenu
     stateful.unmount()
     const emptyRoster = { ...roster, sections: [], byId: { chief, writer: { ...writer, sectionId: undefined } } }
     const emptyTree = stateful.render(h(StatefulMenu, { menu: botMenu, roster: emptyRoster, actions }))
@@ -1099,9 +1087,7 @@ test('section header avoids accidental double-click rename, supports F2, and gua
 test('section expand/collapse CSS avoids overshoot, padding jumps, and sticky mouse focus actions', () => {
   const slideRule = `grid-template-rows ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}`
   assert.ok(SIDEBAR_CSS.includes(`.bt-sec-body{display:grid;grid-template-rows:1fr;transition:${slideRule}}`))
-  assert.ok(SIDEBAR_CSS.includes(`.bt-agent-sub{display:grid;grid-template-rows:0fr;transition:${slideRule}}`))
   assert.equal(SIDEBAR_CSS.includes('.bt-sec[data-collapsed=false] .bt-sec-body-in{padding-top:'), false)
-  assert.equal(SIDEBAR_CSS.includes('.bt-agent-sub[data-open] .bt-agent-sub-in{padding-top:'), false)
   assert.ok(SIDEBAR_CSS.includes('.bt-sec-head-wrap:is(:hover,:has(:focus-visible)) .bt-sec-acts'))
   assert.ok(SIDEBAR_CSS.includes('.bt-sec-head-wrap:is(:hover,:has(:focus-visible)) .bt-sec-tail'))
   assert.equal(SIDEBAR_CSS.includes(':focus-within'), false)

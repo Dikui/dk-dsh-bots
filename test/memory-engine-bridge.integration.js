@@ -222,7 +222,7 @@ test('3. private installation and removal independent of real Cordis provider cl
     guard: () => () => {},
     setRoot: () => () => {},
     list: () => [...registeredTools.values()],
-    schemas: () => [],
+    getAll: () => [],
     get: name => registeredTools.get(name),
   })
   cordis.provide('systemPrompt', {

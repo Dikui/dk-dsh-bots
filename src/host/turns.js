@@ -1395,16 +1395,6 @@ export function install(rt) {
     if (removedAny) markSessionInboxDirty(agent.session)
   }
 
-  // Per DSH Agent, the turn one of its Sessions is running, for the phone.
-  const agentWorkView = () => {
-    const agents = {}
-    for (const [id, entry] of live) {
-      const agent = entry.turn === undefined ? undefined : rt.agentOf?.(id)
-      if (agent !== undefined) agents[agent.id] = { since: entry.since, ...doingOf(entry) }
-    }
-    return agents
-  }
-
   // Stop a single subagent session (used when viewing a continuable subagent and clicking Stop).
   async function stopSubagent(childSessionId, parentSessionId) {
     await rt.load()
@@ -1424,8 +1414,7 @@ export function install(rt) {
     const knownParent = parentOf(childSessionId)
     if (!knownParent) return false
     const isDirectOwned = (id) => typeof id === 'string' && id !== '' && (
-      rt.agentOf?.(id) !== undefined
-      || rt.botOf?.(id) !== undefined
+      rt.botOf?.(id) !== undefined
       || rt.roomOf?.(id) !== undefined
       || rt.chatOwners?.has?.(id) === true
     )
@@ -1461,66 +1450,6 @@ export function install(rt) {
       })
     }
     return stopped
-  }
-
-  // Stop for a DSH Agent: cancels only `sessionId` when specified (and owned by this Agent),
-  // or ends every running Session of the Agent when omitted (e.g. phone-wide Stop).
-  async function stopAgent(agentId, sessionId) {
-    await rt.load()
-    const owned = rt.agentById?.(agentId)?.sessions ?? []
-    const scope = typeof sessionId === 'string' && sessionId !== ''
-      ? (owned.includes(sessionId) ? [sessionId] : [])
-      : owned
-    // 1. Freeze every running Session's exact turn identity BEFORE any await so a slow
-    //    flush or agent resolution on one Session can never cancel a newer post-stop turn
-    //    or clear newly confirmed queued input on another Session.
-    const targets = scope
-      .map(sid => ({ sid, captured: captureTurnIdentity(sid) }))
-      .filter(item => item.captured !== undefined && item.captured.turn !== rt.effortReplayTurn?.(item.sid))
-    const stoppedReplays = scope.map(id => rt.cancelEffortReplay?.(id)).filter(Boolean)
-    const cancelledSessions = new Set()
-    const cancelIfSameTurn = (sid, captured, agent) => {
-      if (agent === undefined || !isSameCapturedTurn(sid, captured)) return
-      const inboxBefore = (agent.inbox?.nextStep?.length ?? 0) + (agent.inbox?.nextTurn?.length ?? 0)
-      agent.cancel?.({ kind: 'user' })
-      const inboxAfter = (agent.inbox?.nextStep?.length ?? 0) + (agent.inbox?.nextTurn?.length ?? 0)
-      if (inboxBefore > 0 && inboxAfter < inboxBefore) {
-        markSessionInboxDirty(agent.session)
-      }
-      if (agent.session !== undefined) cancelledSessions.add(agent.session)
-    }
-    // 2. Cancel all live in-memory targets synchronously first, then resolve any cold
-    //    targets in parallel and re-check turn identity across `await` before cancelling.
-    const needsResolve = []
-    for (const target of targets) {
-      const liveAgent = liveAgentInMemory(target.sid)
-      if (liveAgent !== undefined) cancelIfSameTurn(target.sid, target.captured, liveAgent)
-      else needsResolve.push(target)
-    }
-    if (needsResolve.length > 0) {
-      await Promise.allSettled(needsResolve.map(async ({ sid, captured }) => {
-        const agent = await (rt.resolveLiveAgent ?? rt.resolveAgent)(sid).catch(() => undefined)
-        cancelIfSameTurn(sid, captured, agent)
-      }))
-    }
-    const replayResults = stoppedReplays.length > 0 ? await Promise.allSettled(stoppedReplays) : []
-    // 3. Wait for every targeted Session's inbox flush independently and aggregate errors
-    //    so a flush failure on one Session never skips flushing sibling Sessions.
-    const flushSessions = new Set(cancelledSessions)
-    for (const sid of scope) {
-      const liveAgent = liveAgentInMemory(sid)
-      if (liveAgent?.session !== undefined) flushSessions.add(liveAgent.session)
-    }
-    const flushResults = await Promise.allSettled(
-      [...flushSessions].map(session => ensureSessionInboxFlushed(ctx, session, {
-        markDirty: false,
-        label: `cancelled agent inbox for ${session?.id ?? agentId}`,
-      })),
-    )
-    const firstError = flushResults.find(r => r.status === 'rejected')?.reason
-      ?? replayResults.find(r => r.status === 'rejected')?.reason
-    if (firstError !== undefined) throw firstError
-    return targets.length > 0 || stoppedReplays.length > 0
   }
 
   // The phone's Stop for a Bot's own-chat turn: end the running turn and any subagents.
@@ -2528,14 +2457,6 @@ export function install(rt) {
     if (id === undefined) return
     const ownerComposer = event.type === 'user/message' && rt.takeOwnerComposerPrompt?.(id, event.data?.source?.rpcId) === true
     const switchedEnd = event.type === 'turn/end' && live.get(id)?.switched === true && rt.pastOwners?.has(id)
-    // A DSH Agent's plain Session is only watched for its running turn, for the phone's Stop.
-    if (rt.agentOf?.(id) !== undefined && !rt.isBotSession(id)) {
-      if (event.type === 'turn/start') {
-        Object.assign(liveOf(id), { turn: event.data?.turn, since: event.time ?? Date.now() })
-        bumpTurnGen(id)
-      } else if (event.type === 'turn/end' && live.delete(id)) setActivity(id, undefined)
-      return
-    }
     if (!rt.isBotSession(id) && !rt.roomOf(id) && !switchedEnd) {
       if (live.delete(id)) setActivity(id, undefined)
       return
@@ -3858,5 +3779,5 @@ export function install(rt) {
 
   const callSeq = (sessionId, callId) => live.get(sessionId)?.calls?.get(callId)?.seq
 
-  Object.assign(rt, { live, liveOf, latestTurnOf: id => latestTurns.get(id), hasPendingHandback, roomWaiters, roomProgress, roomInbox, activityView, workView, agentWorkView, roomWorkView, turnsView, steeredView, callDetail, callSeq, doingOf, noteLocalAgentEvent, stopRoomTurn, stopChat, stopAgent, stopSubagent, releaseBot, forgetSessionTurn, unblockBots, dismissBlocked, resumeBot, markSteerCut, clearActivity: id => setActivity(id, undefined), hasSubagents, subagentsForWork, descendantSubagentIds, stopSubagents, suppressToolJobs, stopSessionJobs, adoptLiveTurnMaps, isHiddenBotWorkTurn, checkRunawayBeforeStep, carryRunawayGuard, clearRunawayGuard })
+  Object.assign(rt, { live, liveOf, latestTurnOf: id => latestTurns.get(id), hasPendingHandback, roomWaiters, roomProgress, roomInbox, activityView, workView, roomWorkView, turnsView, steeredView, callDetail, callSeq, doingOf, noteLocalAgentEvent, stopRoomTurn, stopChat, stopSubagent, releaseBot, forgetSessionTurn, unblockBots, dismissBlocked, resumeBot, markSteerCut, clearActivity: id => setActivity(id, undefined), hasSubagents, subagentsForWork, descendantSubagentIds, stopSubagents, suppressToolJobs, stopSessionJobs, adoptLiveTurnMaps, isHiddenBotWorkTurn, checkRunawayBeforeStep, carryRunawayGuard, clearRunawayGuard })
 }

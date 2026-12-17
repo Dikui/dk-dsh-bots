@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { format } from 'node:util'
 import { install as partsInstall } from '../src/host/parts.js'
-import { install as installChatGPT } from '../src/host/chatgpt.js'
+import { install as installCacheKey } from '../src/host/cache-key.js'
 import { install as installImages } from '../src/host/images.js'
 import { install as installUsage } from '../src/host/usage.js'
 import { stableCacheKey } from '../src/host/cache-key.js'
@@ -206,7 +206,7 @@ async function switchPart(t, { decision = 'switch', noteReplies = [], tokens = 1
   const services = { compaction: engine, tokenMeter: { measure: () => ({ totalTokens: tokens }) } }
   const baseGet = ctx.get
   ctx.get = name => (name in services ? services[name] : baseGet(name))
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
   partsInstall(rt)
   installUsage(rt)
   ctx.emit('agent/created', { agent })
@@ -325,7 +325,7 @@ test('cache affinity maps prefix-reusable handoff onto the session key and stewa
     ownRequest: options => options?.messages?.[0]?.source?.kind === 'memory-own',
     isLocalAgentRoute: () => false,
   }
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
   const listener = listeners.find(fn => fn.name === 'cacheAffinitySession')
   assert.ok(listener)
   const invoke = options => {
@@ -587,7 +587,7 @@ test('handoff note with live image in history still passes through images.js for
   // Match real host MODULES order from ds-bot/index.js: parts -> images -> chatgpt -> usage.
   partsInstall(rt)
   installImages(rt)
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
   installUsage(rt)
   ctx.emit('agent/created', { agent })
   ctx.emit('agent/status', { agent, status: 'idle' })

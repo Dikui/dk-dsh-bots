@@ -309,35 +309,12 @@ export function install(rt) {
     }
   }
 
-  // The modern loop owns `agent.model` and passes the captured selection on
-  // `agent/pre-step`. Legacy hosts (0.2.1) instead require the SessionController's
-  // two-argument mutable-selection hook. SessionPool must not call that hook
-  // without the controller-owned selection reference: when the controller's
-  // agent owner is available, ask it to install and cache the authoritative
-  // selection for this live Agent; otherwise keep the recorded initial options
-  // above rather than installing an incompatible hook.
-  const installLoopModelSelection = (installSelection, agentCtx, agent) => {
-    if (installSelection.length < 2
-      && typeof agent?.model?.current === 'function'
-      && typeof agent?.model?.select === 'function') {
-      return installSelection(agentCtx)
-    }
-    const owner = unwrapService(service('sessionController'))?.agents
-    if (typeof owner?.selectionFor !== 'function') return undefined
-    try {
-      return owner.selectionFor(agent)
-    } catch (error) {
-      rt.warn?.('ds-bot: legacy Session model selection for %s was not installed: %s', agent?.id ?? 'unknown', error)
-      return undefined
-    }
-  }
-
   async function composeAgent(presetId, { fallbackSessionId } = {}) {
     const installSelection = await loadInstallModelSelection()
     const presets = service('agentPresets')
     if (presets === undefined) {
       return {
-        setup: (agentCtx, agent) => { installLoopModelSelection(installSelection, agentCtx, agent) },
+        setup: (agentCtx) => { installSelection(agentCtx) },
       }
     }
     const resolve = async id => presets.resolve(id)
@@ -364,8 +341,8 @@ export function install(rt) {
     const resolvedId = resolved.id
     return {
       agentPreset: resolvedId,
-      setup: async (agentCtx, agent) => {
-        installLoopModelSelection(installSelection, agentCtx, agent)
+      setup: async (agentCtx) => {
+        installSelection(agentCtx)
         await presets.mount(agentCtx, resolvedId)
       },
     }
@@ -1291,8 +1268,7 @@ export function install(rt) {
       || rt.isBotSession?.(sessionId) === true
       || rt.taskOwners?.has(sessionId) === true
       || rt.pastOwners?.has(sessionId) === true
-      || rt.roomOf?.(sessionId) !== undefined
-      || rt.agentOf?.(sessionId) !== undefined)
+      || rt.roomOf?.(sessionId) !== undefined)
 
   function scheduleArchivedDispose(sessionId) {
     if (stopped || typeof sessionId !== 'string' || !owned.has(sessionId) || archivedDisposing.has(sessionId)) return

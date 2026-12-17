@@ -728,7 +728,7 @@ test('useMorph restores clamped scrollTop on collapse, uses critically damped SP
 
 test('scroll containers scope overflow-anchor:none away from content-visibility scrollers and exclude .bt-earlier from tail override', () => {
   const { SHELL_CSS, CONVERSATION_CSS } = loadClient().exports
-  for (const selector of ['.bt-list', '.bt-drawer-body', '.bt-settings-scroll', '.bt-mem-body', '.bt-rn-body']) {
+  for (const selector of ['.bt-list', '.bt-drawer-body', '.bt-settings-scroll', '.bt-mem-body']) {
     assert.match(SHELL_CSS, new RegExp(`${selector.replace(/\./g, '\\.')}\\{[^}]*overflow-anchor:none`), `${selector} sets overflow-anchor:none`)
   }
   assert.match(SHELL_CSS, /\[data-morph\]\{[^}]*overflow-anchor:none/)

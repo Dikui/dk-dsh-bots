@@ -10,7 +10,6 @@ import { install as installComputer } from '../src/host/computer/index.js'
 import { installBotCodeMode } from '../src/host/bot-code-mode.js'
 import { install as installModels } from '../src/host/models.js'
 import { install as installDshAdapter } from '../src/host/dsh-adapter.js'
-import { install as installEngineSettings } from '../src/host/engine-settings.js'
 import { fakeContext } from './fake-ctx.js'
 
 test('session-lifecycle releases non-active archived Sessions, guards active owners, and isolates listener errors', async () => {
@@ -21,7 +20,6 @@ test('session-lifecycle releases non-active archived Sessions, guards active own
     chatOwners: new Map([['active-chat', 'bot-1']]),
     groupOwners: new Map([['active-group', { botId: 'bot-1', roomId: 'room-1' }]]),
     roomOwners: new Map([['active-room', 'room-1']]),
-    agentOf: id => (id === 'active-classic' ? { id: 'agent-1' } : undefined),
     warn: (...args) => warnings.push(args),
   }
   installSessionLifecycle(rt)
@@ -31,7 +29,7 @@ test('session-lifecycle releases non-active archived Sessions, guards active own
   rt.onSessionReleased((sessionId, info) => { released.push({ sessionId, reason: info.reason }) })
 
   // Active owners must NOT be released when DSH emits workspace/session-archived externally.
-  for (const activeId of ['active-chat', 'active-group', 'active-room', 'active-classic']) {
+  for (const activeId of ['active-chat', 'active-group', 'active-room']) {
     ctx.emit('workspace/session-archived', { sessionId: activeId })
   }
   assert.deepEqual(released, [])
@@ -318,86 +316,6 @@ test('dsh-adapter readSessionEvidence prefers point observeSession over full-lis
   await ctx.dispose()
 })
 
-test('engine-settings coalesces concurrent passive session listings and invalidates on archive/unarchive without stale overwrite', async () => {
-  const ctx = fakeContext()
-  let listCalls = 0
-  let releaseFirst
-  const firstGate = new Promise((resolve) => { releaseFirst = resolve })
-  const archived = ['s-arch-1']
-
-  ctx.sessionController = {
-    list: async () => {
-      listCalls += 1
-      const callNum = listCalls
-      if (callNum === 1) await firstGate
-      return {
-        items: [
-          { sessionId: 's-classic-1', title: `Classic #${callNum}`, updatedAt: 1000 + callNum, running: false, blank: false },
-          { sessionId: 's-arch-1', title: `Arch #${callNum}`, updatedAt: 900 + callNum, running: false, blank: false },
-        ],
-      }
-    },
-  }
-  ctx.workspaceRegistry = {
-    get archivedSessionIds() { return archived },
-    list: () => [],
-    unarchiveSession: async (id) => {
-      const idx = archived.indexOf(id)
-      if (idx >= 0) archived.splice(idx, 1)
-    },
-  }
-
-  const rt = {
-    ctx,
-    config: {},
-    state: {
-      bots: {},
-      rooms: {},
-      agents: { a1: { id: 'a1', sessions: ['s-classic-1'] } },
-    },
-    load: async () => {},
-    readOnly: () => undefined,
-    isTeamSession: () => false,
-    agentOf: id => (id === 's-classic-1' ? rt.state.agents.a1 : undefined),
-    warn: () => {},
-  }
-  installSessionLifecycle(rt)
-  installEngineSettings(rt)
-
-  // Two concurrent reads share one single sessionController.list() call.
-  const pClassic = rt.engineEndpoint('classic-sessions', {})
-  const pArchived = rt.engineEndpoint('archived-list', {})
-  // A third caller with its own AbortController aborts without cancelling the shared scan.
-  const ac = new AbortController()
-  const pAborted = rt.engineEndpoint('classic-sessions', {}, ac.signal)
-  ac.abort(new Error('caller cancelled'))
-  await assert.rejects(pAborted, /caller cancelled/)
-
-  releaseFirst()
-  const [classicRes, archivedRes] = await Promise.all([pClassic, pArchived])
-  assert.equal(listCalls, 1, 'concurrent classic-sessions and archived-list must coalesce into 1 scan')
-  assert.equal(classicRes.sessions[0].title, 'Classic #1')
-  assert.equal(archivedRes.sessions[0].title, 'Arch #1')
-
-  // Subsequent read within short TTL hits cache without rescanning.
-  const cachedClassic = await rt.engineEndpoint('classic-sessions', {})
-  assert.equal(listCalls, 1)
-  assert.equal(cachedClassic.sessions[0].title, 'Classic #1')
-
-  // Unarchiving invalidates cache immediately so next read fetches fresh metadata.
-  await rt.engineEndpoint('archived-unarchive', { sessionId: 's-arch-1', adopt: false })
-  const freshClassic = await rt.engineEndpoint('classic-sessions', {})
-  assert.equal(listCalls, 2, 'archived-unarchive must invalidate passive session cache')
-  assert.equal(freshClassic.sessions[0].title, 'Classic #2')
-
-  // Emitting workspace/session-archived for a non-active session also invalidates cache immediately.
-  ctx.emit('workspace/session-archived', { sessionId: 's-arch-2' })
-  const afterArchive = await rt.engineEndpoint('classic-sessions', {})
-  assert.equal(listCalls, 3)
-  assert.equal(afterArchive.sessions[0].title, 'Classic #3')
-  await ctx.dispose()
-})
-
 test('computer/index.js does not rebuild applied restrictions on archived Agents during refreshComputer()', async () => {
   let restrictCalls = 0
   let liftCalls = 0
@@ -428,7 +346,7 @@ test('computer/index.js does not rebuild applied restrictions on archived Agents
         list: () => [fakeAgent],
       },
       tools: {
-        schemas: () => [{ name: 'cua' }],
+        getAll: () => [{ name: 'cua' }],
       },
     },
   })
@@ -720,7 +638,7 @@ test('computer/index.js leaves native Agents untouched across archive, unarchive
         import: async () => ({ name: 'fake-cua-provider', apply() {} }),
       },
       tools: {
-        schemas: () => [{ name: 'cua' }],
+        getAll: () => [{ name: 'cua' }],
       },
     },
   })

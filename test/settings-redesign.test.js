@@ -494,9 +494,8 @@ test('SettingsDialog opens on Overview, lists 10 nav groups, and switches discre
     const nav = findAll(home, n => n.type === 'nav' && n.props?.className === 'bt-settings-nav')[0]
     const labels = findAll(nav, n => n.props?.className === 'bt-settings-label').map(textOf)
     assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Connect', 'Tools', 'Plugins', 'Usage', 'About DS Bot'])
-    // Team shows its count; About shows an update when one is out.
+    // Team shows its count.
     assert.equal(textOf(findAll(nav, n => n.props?.className === 'bt-settings-count')[0]), '2')
-    assert.equal(textOf(findAll(nav, n => n.props?.className === 'bt-settings-chip')[0]), 'Update')
     assert.equal(findAll(home, n => n.type === 'section' && n.props?.className === 'bt-ov-tiles').length, 1)
     assert.equal(findAll(home, n => n.props?.className === 'bt-ov-team').length, 1)
     // The legacy `guide` landing resolves to Overview.
@@ -542,8 +541,6 @@ test('SettingsDialog opens on Overview, lists 10 nav groups, and switches discre
       ['browser', 'Tools', 'Browser'],
       ['capabilities', 'Tools', 'Capabilities'],
       ['secrets', 'Tools', 'Secrets'],
-      ['about', 'About DS Bot', 'About'],
-      ['feedback', 'About DS Bot', 'Feedback'],
     ]
     for (const [page, expectedGroup, expectedPart] of routes) {
       const tree = renderPage(page)
@@ -556,6 +553,9 @@ test('SettingsDialog opens on Overview, lists 10 nav groups, and switches discre
       const partSections = findAll(tree, n => n.props?.className === 'bt-set-part')
       assert.ok(partSections.some(n => n.props['data-part'] === page), `page "${page}" should render its scrolling section`)
     }
+
+    assert.equal(textOf(findAll(renderPage('feedback'), n => n.type === 'h2')[0]), 'About DS Bot')
+    assert.equal(anchorsOf(renderPage('feedback')), undefined)
 
     // Team renders Bots, Group chats, and Scheduled tasks stacked without duplicate outer headings on Groups/Schedules.
     const teamParts = findAll(renderPage('bots'), n => n.props?.className === 'bt-set-part')
@@ -583,75 +583,6 @@ test('SettingsDialog opens on Overview, lists 10 nav groups, and switches discre
     const primaryPicker = findAll(multiMainTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Primary tile')[0]
     assert.ok(primaryPicker, 'Primary tile selector appears when multiple Main Bots are selected')
     assert.equal(primaryPicker.props['data-value'], 'chief')
-
-    // Deep-linking `dsh` with `plugins:web-search` falls back to `Plugins → Engine plugins` when no dedicated `web-search` slot exists,
-    // and routes directly to `Tools → Web search` when Desktop registers `web-search` + `engine-diagnostics`.
-    const slotCalls = []
-    const dshStub = {
-      sections: [{ id: 'plugins', label: 'Plugins' }],
-      items: [],
-      renderSlot: (name, props, opts) => { slotCalls.push({ name, props, opts }); return null },
-    }
-    const plugTree = renderPage('dsh', 'plugins:web-search', { dsh: dshStub })
-    assert.equal(textOf(findAll(plugTree, n => n.type === 'h2')[0]), 'Engine plugins')
-    assert.equal(findAll(plugTree, n => n.type === 'button' && n.props?.['aria-label'] === 'Back to Plugins').length, 1)
-    const sectionCall = slotCalls.find(c => c.name === 'settings.section')
-    assert.equal(sectionCall.opts.only, 'plugins')
-    assert.equal(sectionCall.props.subTarget, 'web-search')
-
-    const desktopSlotCalls = []
-    const desktopDshStub = {
-      ownWindow: true,
-      pluginSubTarget: true,
-      sections: [
-        { id: 'account', label: 'Account' },
-        { id: 'web-search', label: 'Web search' },
-        { id: 'plugins', label: 'Plugins' },
-        { id: 'engine-diagnostics', label: 'Engine diagnostics' },
-        { id: 'agent-presets', label: 'Agent presets' },
-      ],
-      items: [],
-      renderSlot: (name, props, opts) => { desktopSlotCalls.push({ name, props, opts }); return null },
-    }
-    const accountTree = renderPage('account', null, { dsh: desktopDshStub })
-    const accountNavLabels = findAll(
-      findAll(accountTree, n => n.type === 'nav' && n.props?.className === 'bt-settings-nav')[0],
-      n => n.props?.className === 'bt-settings-label',
-    ).map(textOf)
-    assert.deepEqual(accountNavLabels.slice(0, 3), ['Overview', 'Account', 'General'])
-    assert.deepEqual(accountNavLabels.slice(-2), ['Agent presets', 'About DS Bot'])
-    assert.equal(textOf(findAll(accountTree, n => n.type === 'h2')[0]), 'Account')
-    const accountCall = desktopSlotCalls.find(c => c.name === 'settings.section' && c.opts.only === 'account')
-    assert.ok(accountCall, 'Account renders its settings.section slot')
-    assert.equal(typeof accountCall.props.openModels, 'function', 'Account passes openModels callback')
-
-    desktopSlotCalls.length = 0
-    const legacyAccountTree = renderPage('dsh', 'account', { dsh: desktopDshStub })
-    assert.equal(textOf(findAll(legacyAccountTree, n => n.type === 'h2')[0]), 'Account')
-    assert.ok(desktopSlotCalls.some(c => c.name === 'settings.section' && c.opts.only === 'account'))
-
-    desktopSlotCalls.length = 0
-    const toolsTree = renderPage('dsh', 'plugins:web-search', { dsh: desktopDshStub })
-    assert.equal(textOf(findAll(toolsTree, n => n.type === 'h2')[0]), 'Tools')
-    assert.deepEqual(
-      findAll(anchorsOf(toolsTree), n => n.type === 'button').map(textOf),
-      ['Computer use', 'Browser', 'Web search', 'Capabilities', 'Secrets'],
-    )
-    assert.ok(desktopSlotCalls.some(c => c.name === 'settings.section' && c.opts.only === 'web-search'))
-
-    desktopSlotCalls.length = 0
-    const diagTree = renderPage('plugins', 'diagnostics:shell', { dsh: desktopDshStub })
-    assert.equal(textOf(findAll(diagTree, n => n.type === 'h2')[0]), 'Plugins')
-    const diagCall = desktopSlotCalls.find(c => c.name === 'settings.section' && c.opts.only === 'engine-diagnostics')
-    assert.ok(diagCall, 'Plugins renders engine-diagnostics slot')
-    assert.equal(diagCall.props.subTarget, 'shell')
-    assert.ok(diagCall.props.openToken > 0, 'diagnostics deep link opens Engine diagnostics')
-
-    desktopSlotCalls.length = 0
-    const legacyDiagTree = renderPage('dsh', 'plugins:agent-loop', { dsh: desktopDshStub })
-    assert.equal(textOf(findAll(legacyDiagTree, n => n.type === 'h2')[0]), 'Plugins')
-    const legacyDiagCall = desktopSlotCalls.find(c => c.name === 'settings.section' && c.opts.only === 'engine-diagnostics')
-    assert.equal(legacyDiagCall?.props?.subTarget, 'agent-loop')
 
     // A drilled-down Bot hides the anchors and leads back to Bots.
     const botDetail = renderPage('bots', 'chief')
@@ -883,20 +814,6 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     assert.equal(tourLayer.props['data-tour-mode'], 'general')
     assert.equal(tourLayer.props['data-tour-step'], 'default-model')
 
-    // About page exposes Settings guide replay row that starts the full walkthrough again.
-    harness.unmount()
-    currentPage = 'about'
-    tree = draw()
-    const aboutStart = findAll(tree, n => n.type === 'button' && textOf(n).includes('Start'))[0]
-    assert.ok(aboutStart, 'About page should have Start button for Settings guide')
-    aboutStart.props.onClick()
-    tree = draw()
-    assert.equal(currentPage, 'overview')
-    tree = draw()
-    tourLayer = findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0]
-    assert.ok(tourLayer)
-    assert.equal(tourLayer.props['data-tour-mode'], 'full')
-
     // Smart card placement keeps popover inside dialog bounds on desktop and mobile.
     const railPos = placeCard({ left: 10, top: 16, width: 192, height: 32, dialogW: 1100, dialogH: 780 }, 304, 140)
     assert.ok(railPos.left > 202, 'left-rail target places card to the right')
@@ -999,29 +916,6 @@ test('SettingsTour replays from step 0 without unmounting, ends when search open
     guideBtn().props.onClick()
     tree = draw()
     assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'default-model', 'replaying dismissed section guide must start at step 0')
-
-    // Replay full guide from About without unmounting: advance to Models, skip, start again → must start at step 0 (search).
-    currentPage = 'about'
-    tree = draw()
-    const startFull = () => findAll(tree, n => n.type === 'button' && textOf(n).includes('Start'))[0]
-    startFull().props.onClick()
-    tree = draw()
-    tree = draw()
-    assert.equal(currentPage, 'overview')
-    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'search')
-    findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-send bt-soft-sm')[0].props.onClick()
-    tree = draw()
-    tree = draw()
-    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'provider-list')
-    findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-tour-skip')[0].props.onClick()
-    tree = draw()
-    currentPage = 'about'
-    tree = draw()
-    startFull().props.onClick()
-    tree = draw()
-    tree = draw()
-    assert.equal(currentPage, 'overview')
-    assert.equal(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer'))[0].props['data-tour-step'], 'search', 'replaying dismissed full guide must start at step 0')
     harness.unmount()
 
     // Standalone SettingsTour: changing currentPage externally must not snap back; schedules tour falls back to open-plugins when new-task is absent.
@@ -1713,151 +1607,22 @@ test('searchHits finds the team Agent preset setting in General', async () => {
   }
 })
 
-test('searchHits indexes Engine settings subpages when DSH plugins/models sections exist and respects surfaceMode', async () => {
+test('searchHits routes old provider keywords to Models and excludes removed desktop sections', async () => {
   const code = await loadBundle("export { searchHits } from './src/client/settings-palette.js'")
   const mod = { exports: {} }
   new Function('module', 'exports', 'require', code)(mod, mod.exports, () => makeStatefulReact().React)
   const { searchHits } = mod.exports
   const roster = { bots: [], rooms: [], models: [] }
-  const dshBot = {
-    ownWindow: true,
-    pluginSubTarget: true,
-    surfaceMode: 'bot',
-    sections: [
-      { id: 'account', label: 'Account' },
-      { id: 'plugins', label: 'Plugins' },
-      { id: 'agent-presets', label: 'Agent presets' },
-    ],
-  }
-  const extra = dshBot.sections.filter(s => s.id !== 'plugins')
-
-  const loopHits = searchHits('agent loop', { roster, extra, dsh: dshBot })
-  assert.ok(loopHits.some(h => h.page === 'plugins' && h.target === 'dsh:agent-loop'), 'Agent loop indexed in settings search')
-
-  const shellHits = searchHits('shell', { roster, extra, dsh: dshBot })
-  assert.ok(shellHits.some(h => h.page === 'plugins' && h.target === 'dsh:shell'), 'Shell indexed in settings search')
-
-  const webHits = searchHits('web search', { roster, extra, dsh: dshBot })
-  assert.ok(webHits.some(h => h.page === 'plugins' && h.target === 'dsh:web-search'), 'Web search indexed in settings search')
-
-  const engPlugHits = searchHits('engine plugins', { roster, extra, dsh: dshBot })
-  assert.ok(engPlugHits.some(h => h.page === 'plugins' && h.target === 'dsh'), 'Engine plugins indexed in settings search')
-
-  const subBotHits = searchHits('subagents', { roster, extra, dsh: dshBot })
-  assert.equal(subBotHits.some(h => h.target === 'dsh:subagent'), false, 'Subagents hidden in Bot mode search')
-
-  // Native DSH Web surface (no ownWindow / pluginSubTarget) keeps Engine plugins root but omits unsupported detail links.
-  const dshNativeWeb = { sections: dshBot.sections }
-  assert.ok(searchHits('engine plugins', { roster, extra, dsh: dshNativeWeb }).some(h => h.page === 'plugins' && h.target === 'dsh'))
-  assert.equal(searchHits('shell', { roster, extra, dsh: dshNativeWeb }).some(h => h.target === 'dsh:shell'), false)
-  assert.equal(searchHits('agent loop', { roster, extra, dsh: dshNativeWeb }).some(h => h.target === 'dsh:agent-loop'), false)
-
-  const dshAgent = { ...dshBot, surfaceMode: 'agent', sections: [...dshBot.sections, { id: 'models', label: 'Models' }] }
-  const subAgentHits = searchHits('subagents', { roster, extra, dsh: dshAgent })
-  assert.ok(subAgentHits.some(h => h.page === 'plugins' && h.target === 'dsh:subagent'), 'Subagents indexed in Classic Agent mode search')
 
   // The old provider keywords still lead to the DSH catalog.
-  const advModelsHits = searchHits('advanced settings', { roster, extra, dsh: dshAgent })
+  const advModelsHits = searchHits('advanced settings', { roster, extra: [], dsh: { sections: [] } })
   assert.equal(advModelsHits.some(h => h.target === 'advanced'), false)
   assert.ok(advModelsHits.some(h => h.page === 'models' && h.id === 'models'), 'Providers found by the old page name')
 
-  const dshDesktop = {
-    ownWindow: true,
-    pluginSubTarget: true,
-    surfaceMode: 'bot',
-    sections: [
-      { id: 'account', label: 'Account' },
-      { id: 'web-search', label: 'Web search' },
-      { id: 'plugins', label: 'Plugins' },
-      { id: 'engine-diagnostics', label: 'Engine diagnostics' },
-      { id: 'agent-presets', label: 'Agent presets' },
-    ],
-  }
-  const desktopExtra = dshDesktop.sections.filter(s => !['account', 'plugins', 'web-search', 'engine-diagnostics'].includes(s.id))
-
-  const accountDesktopHits = searchHits('account', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.ok(accountDesktopHits.some(h => h.page === 'account' && !h.dshId), 'Account indexed as top-level setting')
-  assert.equal(accountDesktopHits.some(h => h.id === 'dsh:account'), false, 'Account not duplicated under Engine')
-  assert.ok(searchHits('账号', { roster, extra: desktopExtra, dsh: dshDesktop }).some(h => h.page === 'account'), 'Chinese Account keyword hits top-level Account')
-  assert.equal(
-    searchHits('account', { roster, extra: desktopExtra, dsh: dshDesktop, pageAvailable: p => p !== 'account' }).some(h => h.page === 'account'),
-    false,
-    'Account search hit respects pageAvailable("account")',
-  )
-
-  const webDesktopHits = searchHits('web search', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.ok(webDesktopHits.some(h => h.page === 'web-search' && !h.target), 'Web search indexed under Tools')
-  assert.equal(webDesktopHits.some(h => h.target === 'dsh:web-search'), false, 'legacy Engine web-search hit omitted when Tools Web search exists')
-
-  const diagDesktopHits = searchHits('engine diagnostics', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.ok(diagDesktopHits.some(h => h.page === 'plugins' && h.target === 'diagnostics'), 'Engine diagnostics indexed under Plugins')
-
-  const invDesktopHits = searchHits('plugin list', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.ok(invDesktopHits.some(h => h.page === 'plugins' && h.target === 'diagnostics:inventory'), 'Plugin list routes to Engine diagnostics inventory')
-
-  const shellDesktopHits = searchHits('shell', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.ok(shellDesktopHits.some(h => h.page === 'plugins' && h.target === 'diagnostics:shell'), 'Shell routes to Engine diagnostics')
-
-  const loopDesktopHits = searchHits('agent loop', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.ok(loopDesktopHits.some(h => h.page === 'plugins' && h.target === 'diagnostics:agent-loop'), 'Agent loop routes to Engine diagnostics')
-
-  const defModelHits = searchHits('default model', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.equal(defModelHits.some(h => h.id === 'engine:default-model'), false, 'duplicate Engine default-model search entry removed')
-
-  const subDesktopBot = searchHits('subagents', { roster, extra: desktopExtra, dsh: dshDesktop })
-  assert.equal(subDesktopBot.some(h => h.target === 'diagnostics:subagent'), false, 'Subagents hidden in Bot mode search')
-
-  const subDesktopAgent = searchHits('subagents', { roster, extra: desktopExtra, dsh: { ...dshDesktop, surfaceMode: 'agent' } })
-  assert.ok(subDesktopAgent.some(h => h.page === 'plugins' && h.target === 'diagnostics:subagent'), 'Subagents indexed under diagnostics in Classic Agent mode')
-
-  // Respects pageAvailable('plugins') === false symmetrically with models.
-  assert.equal(
-    searchHits('engine plugins', { roster, extra, dsh: dshBot, pageAvailable: p => p !== 'plugins' }).some(h => h.page === 'plugins'),
-    false,
-    'engine plugin hits respect pageAvailable("plugins")',
-  )
-})
-
-test('PrivacyPage displays Saved confirmation when session log upload succeeds and clears stale Saved on subsequent failure', async () => {
-  const code = await loadBundle("export { PrivacyPage } from './src/client/privacy-page.js'")
-  const harness = makeStatefulReact()
-  const mod = { exports: {} }
-  new Function('module', 'exports', 'require', code)(mod, mod.exports, () => harness.React)
-  const { PrivacyPage } = mod.exports
-
-  let current = { usage: false, errors: false, noticeAccepted: true, dshSessionLog: false, dshFeedbackTelemetry: false, anonId: 'a1', anonMonth: '2026-11', recentSent: [] }
-  let failNext = false
-  const errors = []
-  const actions = {
-    telemetryStatus: async () => current,
-    telemetryUpdate: async (patch) => {
-      if (failNext) throw new Error('write failed')
-      current = { ...current, ...patch }
-      return current
-    },
-  }
-  const run = p => Promise.resolve(p).catch(err => { errors.push(err.message) })
-  const Section = ({ title, children }) => harness.React.createElement('section', null, title, ...(children ?? []))
-  const Row = ({ label, children }) => harness.React.createElement('div', null, label, ...(children ?? []))
-  const draw = () => harness.render(harness.React.createElement(PrivacyPage, { actions, run, Section, Row }))
-
-  draw()
-  await new Promise(r => setTimeout(r, 0))
-  let tree = draw()
-  const logSwitch = findAll(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Upload Session Log to DeepSeek API')[0]
-  assert.ok(logSwitch)
-  logSwitch.props.onClick()
-  await new Promise(r => setTimeout(r, 0))
-  tree = draw()
-  assert.ok(findAll(tree, n => n.props?.role === 'status' && textOf(n).includes('Saved')).length === 1, 'shows Saved status after toggling session log upload')
-
-  failNext = true
-  findAll(tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Upload Session Log to DeepSeek API')[0].props.onClick()
-  await new Promise(r => setTimeout(r, 0))
-  tree = draw()
-  assert.deepEqual(errors, ['write failed'])
-  assert.equal(findAll(tree, n => n.props?.role === 'status' && textOf(n).includes('Saved')).length, 0, 'clears stale Saved status when next save fails')
-  harness.unmount()
+  // Removed desktop entries (`account`, `web-search`, `engine-diagnostics`) are not indexed.
+  assert.equal(searchHits('agent loop', { roster, extra: [], dsh: { ownWindow: true, sections: [] } }).some(h => h.target === 'diagnostics:agent-loop'), false)
+  assert.equal(searchHits('account', { roster, extra: [], dsh: { ownWindow: true, sections: [] } }).some(h => h.page === 'account'), false)
+  assert.equal(searchHits('web search', { roster, extra: [], dsh: { ownWindow: true, sections: [] } }).some(h => h.page === 'web-search'), false)
 })
 
 test('SettingsDialog passes dsh?.ownWindow to PluginsPage so plugin fallback without dsh keeps all DSH bundles visible while desktop hides disabled ones', async () => {
@@ -2119,14 +1884,6 @@ test('readOnly roster disables mutating controls across all Settings pages while
       assert.equal(findAll(tools.tree, n => n.type === 'button' && n.props?.['data-tour'] === 'cap-add')[0]?.props?.disabled, true)
       assert.equal(findAll(tools.tree, n => n.type === 'button' && n.props?.['data-tour'] === 'secret-add')[0]?.props?.disabled, true)
       assert.equal(findAll(tools.tree, n => n.type === 'button' && textOf(n) === 'Encrypt keys at rest')[0]?.props?.disabled, true)
-
-      // Privacy: switches & Clear disabled; Show inspection stays enabled.
-      const priv = await open('privacy')
-      const privSwitches = findAll(priv.tree, n => n.type === 'button' && n.props?.role === 'switch')
-      assert.ok(privSwitches.length >= 4, 'Privacy switches render')
-      assert.equal(privSwitches.every(s => s.props?.disabled === true), true, 'all Privacy switches disabled in readOnly')
-      assert.equal(findAll(priv.tree, n => n.type === 'button' && textOf(n) === 'Clear')[0]?.props?.disabled, true)
-      assert.equal(findAll(priv.tree, n => n.type === 'button' && textOf(n) === 'Show')[0]?.props?.disabled, false)
     } finally {
       for (const m of mounted) m.unmount()
     }
@@ -2250,6 +2007,11 @@ test('⌘K Advanced jump stays anchored when ResizeObserver fires past 450 ms an
 test('Overview tiles/links and anchor bar goPart dismiss an active walkthrough tour', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
+    const store = new Map()
+    globalThis.window.localStorage = {
+      getItem: key => (store.has(key) ? store.get(key) : null),
+      setItem: (key, val) => { store.set(key, String(val)) },
+    }
     const harness = makeStatefulReact()
     const mod = { exports: {} }
     new Function('module', 'exports', 'require', code)(mod, mod.exports, dep => (
@@ -2274,15 +2036,10 @@ test('Overview tiles/links and anchor bar goPart dismiss an active walkthrough t
       page: currentPage, id: currentId, roster: baseRoster, actions, dsh: { ownWindow: true, sections: [], renderSlot: () => null }, useUpdate: sel => sel({}),
     }))
 
-    // Start tour from About → Settings guide, then return to Overview and click a tile.
+    // Auto-start tour on Overview, then click a tile/link and confirm the active tour dismisses.
     try {
-      currentPage = 'about'
       let tree = draw()
-      const startBtn = findAll(tree, n => n.type === 'button' && textOf(n).includes('Start'))[0]
-      assert.ok(startBtn, 'Settings guide Start button renders')
-      startBtn.props.onClick()
-      currentPage = 'overview'
-      tree = draw()
+      assert.ok(findAll(tree, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-tour-layer')).length === 1, 'Overview auto-starts active tour')
       const ovLink = findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-ov-link')[0]
       assert.ok(ovLink, 'Overview team link renders')
       ovLink.props.onClick()
@@ -2369,86 +2126,6 @@ test('General and Shortcuts switch as discrete tabs instead of stacking on one s
       assert.deepEqual(opened, [['general', null]])
     } finally {
       harness.unmount()
-    }
-  })
-})
-
-test('SettingsDialog only embeds inline windowPlugins slot on desktop ownWindow, never in DSH Web', async () => {
-  const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
-  await withGlobals(async () => {
-    const harness = makeStatefulReact()
-    const mod = { exports: {} }
-    new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (
-      id === '@deepseek-ai/dsh-client-ui-primitives' ? primitivesStub : id === 'react-dom' ? { createPortal: el => el } : harness.React
-    ))
-    const { SettingsDialog } = mod.exports
-
-    const actions = {
-      openSettings: () => {},
-      closeSettings: () => {},
-      pluginsList: () => Promise.resolve({ available: true, managerAvailable: true, plugins: [], slots: {} }),
-    }
-
-    const webCalls = []
-    const webDsh = {
-      ownWindow: false,
-      sections: [{ id: 'plugins', label: 'Plugins' }],
-      renderSlot: (name, props, opts) => {
-        webCalls.push({ name, props, opts })
-        return harness.React.createElement('div', { 'data-slot-only': opts?.only }, 'upstream-plugins')
-      },
-    }
-    try {
-      const webTree = harness.render(harness.React.createElement(SettingsDialog, {
-        page: 'plugins', id: null, roster: baseRoster, actions, dsh: webDsh, useUpdate: sel => sel({}),
-      }))
-      assert.equal(
-        webCalls.some(c => c.opts?.only === 'plugins' && c.props?.onlyWindowPlugins === true),
-        false,
-        'DSH Web must not invoke plugins slot with desktop-only onlyWindowPlugins prop',
-      )
-      assert.equal(
-        findAll(webTree, n => n.props?.['data-slot-only'] === 'plugins').length,
-        0,
-        'DSH Web must not embed upstream plugins section inside PluginsPage',
-      )
-    } finally {
-      harness.unmount()
-    }
-
-    const desktopHarness = makeStatefulReact()
-    const desktopMod = { exports: {} }
-    new Function('module', 'exports', 'require', code)(desktopMod, desktopMod.exports, id => (
-      id === '@deepseek-ai/dsh-client-ui-primitives' ? primitivesStub : id === 'react-dom' ? { createPortal: el => el } : desktopHarness.React
-    ))
-    const desktopCalls = []
-    const desktopDsh = {
-      ownWindow: true,
-      sections: [{ id: 'plugins', label: 'Plugins' }],
-      renderSlot: (name, props, opts) => {
-        desktopCalls.push({ name, props, opts })
-        if (name === 'settings.section' && opts?.only === 'plugins' && props?.onlyWindowPlugins === true) {
-          return desktopHarness.React.createElement('div', { 'data-window-plugins-slot': '1' }, 'window-plugins')
-        }
-        return null
-      },
-    }
-    try {
-      const desktopTree = desktopHarness.render(desktopHarness.React.createElement(desktopMod.exports.SettingsDialog, {
-        page: 'plugins', id: null, roster: baseRoster, actions, dsh: desktopDsh, useUpdate: sel => sel({}),
-      }))
-      assert.equal(
-        desktopCalls.some(c => c.opts?.only === 'plugins' && c.props?.onlyWindowPlugins === true),
-        true,
-        'Desktop ownWindow renders plugins slot with onlyWindowPlugins: true on PluginsPage',
-      )
-      assert.equal(
-        findAll(desktopTree, n => n.props?.['data-window-plugins-slot'] === '1').length,
-        1,
-        'Desktop PluginsPage embeds windowPlugins slot',
-      )
-    } finally {
-      desktopHarness.unmount()
     }
   })
 })

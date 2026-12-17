@@ -11,7 +11,6 @@ import {
   createStoreActions,
   createTeamPull,
   createTeamStore,
-  createUpdateController,
   diffLiveRosterFields,
   hasPendingFailedAttachments,
   indexRoster,
@@ -138,62 +137,16 @@ test('team-core pull serializes out-of-order replies, short-circuits unchanged l
   assert.deepEqual(hydratedLog, [2, 3])
   assert.equal(JSON.parse(storage.getItem('dk-dsh-bots:ds-bot:prefs')).theme, 'ember')
 
-  // diffLiveRosterFields detects boolean, nullable, and JSON live fields including speech, memoryReviews & cloudAuth.
+  // diffLiveRosterFields detects boolean, nullable, and JSON live fields including speech and memoryReviews.
   const diff = diffLiveRosterFields(
-    { readOnly: 'locked', speech: true, memoryReviews: { 'bot-a': { status: 'pending' } }, cloudAuth: { signedIn: false, user: null } },
-    { readOnly: null, speech: false, memoryReviews: {}, cloudAuth: { signedIn: true, user: { id: 'u1', displayName: 'Ada' } } },
+    { readOnly: 'locked', speech: true, memoryReviews: { 'bot-a': { status: 'pending' } } },
+    { readOnly: null, speech: false, memoryReviews: {} },
   )
   assert.deepEqual(diff, {
     readOnly: 'locked',
     speech: true,
     memoryReviews: { 'bot-a': { status: 'pending' } },
-    cloudAuth: { signedIn: false, user: null },
   })
-})
-
-test('team-core pull propagates cloudAuth sign-in and sign-out across unchanged-revision live pulls', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  const responses = [
-    {
-      revision: 1,
-      modelsKey: 'm1',
-      liveKey: 'lk-signed-in',
-      bots: [{ id: 'bot-a', sessionId: 'bot-a', parts: ['bot-a'] }],
-      rooms: [],
-      agents: [],
-      sections: [],
-      cloudAuth: { signedIn: true, user: { id: 'u1', displayName: 'Ada' } },
-    },
-    {
-      revision: 1,
-      unchanged: true,
-      liveKey: 'lk-signed-out',
-      cloudAuth: { signedIn: false, user: null },
-    },
-    {
-      revision: 1,
-      unchanged: true,
-      liveKey: 'lk-signed-in-2',
-      cloudAuth: { signedIn: true, user: { id: 'u2', displayName: 'Grace' } },
-    },
-  ]
-  const { pull } = createTeamPull({
-    call: async () => responses.shift(),
-    store,
-    storage,
-  })
-  assert.equal(await pull(), true)
-  assert.equal(store.roster.getSnapshot().cloudAuth?.signedIn, true)
-  assert.equal(store.roster.getSnapshot().cloudAuth?.user?.displayName, 'Ada')
-
-  assert.equal(await pull(), true)
-  assert.equal(store.roster.getSnapshot().cloudAuth?.signedIn, false)
-  assert.equal(store.roster.getSnapshot().cloudAuth?.user, null)
-
-  assert.equal(await pull(), true)
-  assert.equal(store.roster.getSnapshot().cloudAuth?.signedIn, true)
-  assert.equal(store.roster.getSnapshot().cloudAuth?.user?.displayName, 'Grace')
 })
 
 test('team-core session store and feed controller deduplicate replays and manage reconnect state', async () => {
@@ -363,48 +316,6 @@ test('team-core navigation actions serialize recoverOpening and landOn across as
   assert.deepEqual(landed, ['bot-a-p3'])
 })
 
-test('team-core update controller merges plugin, DSH, and ownApp updates without duplicate check calls', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  const calls = []
-  let ownListener = null
-  const ctrl = createUpdateController({
-    call: async (name, body) => {
-      calls.push([name, body])
-      if (name === 'update-check') return { phase: 'available', latest: '0.4.3', current: '0.4.2' }
-      if (name === 'update-install') return { phase: 'installing' }
-      if (name === 'dsh-update-install') return { phase: 'installing', latest: '1.2.0' }
-      return {}
-    },
-    update: store.update,
-    getAppUpdates: () => null,
-    getOwnAppUpdates: () => ({
-      state: async () => ({ phase: 'idle', version: '0.4.2' }),
-      subscribe: (fn) => { ownListener = fn; return () => { ownListener = null } },
-      check: async () => { calls.push(['own-check']) },
-    }),
-  })
-  const stop = ctrl.start()
-  try {
-    await new Promise(resolve => setTimeout(resolve, 10))
-    assert.equal(store.update.getSnapshot().latest, '0.4.3')
-    assert.equal(store.update.getSnapshot().ownApp.version, '0.4.2')
-
-    const countBefore = calls.filter(([n]) => n === 'update-check').length
-    await ctrl.actions.checkUpdate()
-    const countAfter = calls.filter(([n]) => n === 'update-check').length
-    // Fresh checkUpdate must NOT trigger a second immediate update-check.
-    assert.equal(countAfter - countBefore, 1)
-
-    ownListener?.({ phase: 'available', version: '0.4.3' })
-    assert.equal(store.update.getSnapshot().ownApp.phase, 'available')
-    await ctrl.actions.checkOwnApp()
-    assert.equal(calls.some(([n]) => n === 'own-check'), true)
-  } finally {
-    stop()
-  }
-})
-
 test('team-core browser and computer controllers manage tabs, retains, cursor abort, and store actions', async () => {
   const storage = makeStorage()
   const store = createTeamStore({ storage })
@@ -512,7 +423,6 @@ test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openS
     onRecovered: () => {},
     onLand: () => {},
   })
-  const updateCtrl = createUpdateController({ call: async () => ({}), update: store.update, getAppUpdates: () => null, getOwnAppUpdates: () => null })
   const browserCtrl = createBrowserController({ call: async () => ({}), store, bridge: null })
   const actions = assembleTeamActions({
     call: async (endpoint, body) => {
@@ -525,7 +435,6 @@ test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openS
     foldWrites: sectionFoldWrites(),
     panelFolded: () => false,
     nav,
-    updateCtrl,
     browserCtrl,
     host: {
       afterClosePanel: () => { closedPanelCount += 1 },
@@ -819,51 +728,6 @@ test('team-core feed controller start/stop is idempotent across duplicate starts
   assert.deepEqual(closedCalls, [0, 1])
 })
 
-test('team-core update controller start/stop is idempotent, ignores stale stop, and guards null appUpdates', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  const calls = []
-  let activeOwnSubs = 0
-  const ctrl = createUpdateController({
-    call: async (name) => {
-      calls.push(name)
-      if (name === 'update-install') return { phase: 'installing' }
-      return { phase: 'idle' }
-    },
-    update: store.update,
-    getAppUpdates: () => null,
-    getOwnAppUpdates: () => ({
-      state: async () => ({ phase: 'idle' }),
-      subscribe: () => {
-        activeOwnSubs += 1
-        return () => { activeOwnSubs -= 1 }
-      },
-    }),
-  })
-
-  // openAppUpdates is a safe no-op when appUpdates bridge is absent.
-  await ctrl.actions.openAppUpdates('0.4.2')
-
-  const stop1 = ctrl.start()
-  const stop2 = ctrl.start()
-  try {
-    // Second start must have torn down first start's subscriptions.
-    assert.equal(activeOwnSubs, 1)
-    // Calling stale stop1() must NOT reset wakeUpdate or break active run #2.
-    stop1()
-    assert.equal(activeOwnSubs, 1)
-
-    const checksBefore = calls.filter(n => n === 'update-check').length
-    await ctrl.actions.installUpdate()
-    await new Promise(resolve => setTimeout(resolve, 15))
-    const checksAfter = calls.filter(n => n === 'update-check').length
-    assert.equal(checksAfter > checksBefore, true, 'stale stop1 must not disable wakeUpdate for active run #2')
-  } finally {
-    stop2()
-  }
-  assert.equal(activeOwnSubs, 0)
-})
-
 test('team-core browser controller start/stop is idempotent and survives stop-then-restart cleanly', async () => {
   const storage = makeStorage()
   const store = createTeamStore({ storage })
@@ -1059,9 +923,8 @@ test('team-core assembleTeamActions rejects extra keys colliding with shared act
     onRecovered: () => {},
     onLand: () => {},
   })
-  const updateCtrl = createUpdateController({ call, update: store.update, getAppUpdates: () => null, getOwnAppUpdates: () => null })
   const browserCtrl = createBrowserController({ call, store, bridge: null })
-  const baseArgs = { call, after, store, foldWrites: sectionFoldWrites(), panelFolded: () => false, nav, updateCtrl, browserCtrl }
+  const baseArgs = { call, after, store, foldWrites: sectionFoldWrites(), panelFolded: () => false, nav, browserCtrl }
 
   assert.throws(
     () => assembleTeamActions({ ...baseArgs, extra: { openSettings: () => {} } }),

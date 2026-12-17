@@ -5,8 +5,8 @@
 // host endpoint — is refused fail-closed on both the host and the web client.
 export const BROWSER_ALLOWED = new Set([
   // Team state, metadata, diagnostics, and read-only views
-  'hello', 'state', 'notices', 'avatar', 'models', 'efforts', 'providers',
-  'usage', 'usage-summary', 'run-stats', 'update-check',
+  'hello', 'state', 'notices', 'avatar', 'models', 'efforts',
+  'usage', 'usage-summary', 'run-stats',
   'diagnostics', 'diagnostics-log', 'diagnostics-clear',
   // Chat, group chat, attachments, cards, and safe pending-request cancellations
   'chat', 'room-chat', 'send', 'stage-image', 'stage-file',

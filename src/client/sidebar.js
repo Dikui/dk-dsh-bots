@@ -4,21 +4,19 @@ import { memo } from './memo.js'
 import { FishLogo } from './dsh-primitives.js'
 import { inkFill } from './inks.js'
 import { isMainOf, sectionCollapsed } from './sources.js'
-import { currentPart, previewOf, relativeShort } from './text.js'
+import { currentPart, previewOf } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
-import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, ConnectorIcon, PlugIcon, SwitchIcon, CloudDownloadIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
+import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, ConnectorIcon, PlugIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
 import { lookOf, MAIN_LOOK } from './characters.js'
 import { botState, lastTurnFailed, latestTurnOf, BotMark, BotAvatar, RoomAvatar } from './mark.js'
 export { botPendingOf } from './mark.js'
 import { AgentBadge } from './agent-badge.js'
 import { reducedMotion } from './activity-row.js'
 import { Shimmer, workPhrase } from './cells.js'
-import { SPRING_GLIDE, SPRING_POP, SPRING_SHAPE, SPRING_SLIDE, SPRING_TAP, liveSprings, stepMenuFocus, useAutoHideScrollbar, useLinger, useViewport, viewBottom } from './motion.js'
+import { SPRING_GLIDE, SPRING_POP, SPRING_SLIDE, SPRING_TAP, liveSprings, stepMenuFocus, useAutoHideScrollbar, useViewport, viewBottom } from './motion.js'
 import { hostText, t } from './i18n.js'
-import { clientErrors } from './diagnostics.js'
-import { showsDshRow } from './dsh-offer.js'
-import { quietly } from './diagnostics.js'
+import { clientErrors, quietly } from './diagnostics.js'
 import { frameLayout, dragColumn, RAIL_WIDTH, FALLBACK_SIDEBAR_WIDTH, userSidebarToggle, measuredLeftInset } from './frame-layout.js'
 import { chatRoom, dshCollapsed } from './chat-room.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
@@ -279,123 +277,6 @@ const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useS
       : !wide && !active && (approval || unread) ? h('span', { className: `bt-dot${approval ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)
 }, sameRoomRow, 'RoomRow')
 
-const agentSessionTitle = session => (session.title === '' ? t('New session') : session.title)
-
-// One expanded DSH Agent Session row: title, relative stamp, rename field, and a
-// context menu for rename/archive.
-function AgentSessionRow({ session, agent, actions, renaming, index }) {
-  const input = useRef(null)
-  useLayoutEffect(() => {
-    if (!renaming) return
-    input.current?.focus()
-    input.current?.select()
-  }, [renaming])
-  if (renaming) {
-    const commit = (keep) => {
-      const value = input.current?.value ?? ''
-      if (!keep || value.trim() === '' || value.trim() === session.title) { actions.endAgentRename(); return }
-      // The editor closes only after the rename landed; a failure keeps it open.
-      void (async () => {
-        try {
-          await actions.renameAgentSession(agent.id, session.id, value)
-          actions.endAgentRename()
-        } catch (error) {
-          actions.reportError(error, 'agent-rename')
-        }
-      })()
-    }
-    return h('div', { className: 'bt-agent-sub-row bt-agent-edit', style: { '--i': index } },
-      h('input', {
-        ref: input, defaultValue: session.title, 'aria-label': t('Rename'),
-        onKeyDown: (event) => {
-          if (event.nativeEvent.isComposing) return
-          if (event.key === 'Enter') commit(true)
-          else if (event.key === 'Escape') commit(false)
-        },
-        onBlur: () => commit(true),
-      }))
-  }
-  return h('button', {
-    type: 'button', className: 'bt-agent-sub-row', 'aria-current': session.active ? 'page' : undefined, style: { '--i': index },
-    onClick: () => actions.openAgentSession(session.id),
-    onContextMenu: (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-      actions.openMenu({ kind: 'agent-session', id: session.id, agentId: agent.id, x: event.clientX, y: event.clientY })
-    },
-  },
-  h('span', { className: 'bt-agent-sub-title' }, agentSessionTitle(session)),
-  h('span', { className: 'bt-agent-sub-time' }, session.at > 0 ? relativeShort(session.at) : ''))
-}
-
-// The DSH Agent row: a plain dsh Session list lives in the Bot workspace, so it
-// sits among the Bots with the harness's own whale mark.
-function AgentRow({ agent, actions, useSessions, useSessionStatus, useUi, wide, marked, canDrag, dragging, dropPos, onDragStart, onDragOverRow, onDropRow, onKeyDownRow }) {
-  const info = useSessions(list => JSON.stringify(agent.sessions.map((id) => {
-    const row = list.byId[id]
-    return {
-      id,
-      // A blank Session's title is the workspace folder name; show the label instead.
-      title: row?.blank === true ? '' : (row?.displayTitle ?? row?.title ?? ''),
-      at: activityTime(row?.updatedAt),
-      running: row?.running === true,
-      active: (row?.retainedBy?.mainView ?? 0) > 0,
-    }
-  }).sort((a, b) => b.at - a.at)))
-  const statusInfo = useSessionStatus(map => JSON.stringify(agent.sessions.map(id => ({
-    id, running: map.get(id)?.running === true, unread: map.get(id)?.completionUnread === true,
-  }))))
-  const sessions = useMemo(() => {
-    const statuses = Object.fromEntries(JSON.parse(statusInfo).map(entry => [entry.id, entry]))
-    return JSON.parse(info).map(session => ({
-      ...session,
-      running: statuses[session.id]?.running ?? session.running,
-      unread: statuses[session.id]?.unread ?? false,
-    }))
-  }, [info, statusInfo])
-  const renaming = useUi(value => value.renameAgent)
-  const active = sessions.some(session => session.active)
-  const running = sessions.some(session => session.running)
-  const unread = sessions.some(session => session.unread) || (marked && !active)
-  useMarkedUnread(agent.id, active, marked, actions)
-  const preview = sessions[0] === undefined ? t('New session') : agentSessionTitle(sessions[0])
-  const label = ['DSH Agent', running ? t('Working') : '', unread ? t('Unread activity') : ''].filter(Boolean).join(', ')
-  const open = active && wide
-  const pinned = agent.pinned === true
-  const draggable = wide && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart)
-  const canDropPin = wide && pinned && Boolean(onDragOverRow && onDropRow)
-  return h('div', { className: 'bt-agent' },
-    h('button', {
-      type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active ? 'page' : undefined,
-      'data-agent-id': agent.id, title: wide ? undefined : 'DSH Agent',
-      'data-dragging': dragging ? 'true' : undefined,
-      'data-drop-pos': dropPos || undefined,
-      draggable: draggable ? true : undefined,
-      onDragStart: draggable ? event => onDragStart(event, agent.id) : undefined,
-      onDragOver: canDropPin ? event => onDragOverRow(event, agent.id) : undefined,
-      onDrop: canDropPin ? event => onDropRow(event, agent.id) : undefined,
-      onKeyDown: canDropPin && onKeyDownRow ? event => onKeyDownRow(event, agent.id) : undefined,
-      onClick: () => actions.openAgent(agent.id),
-      onContextMenu: (event) => { event.preventDefault(); actions.openMenu({ kind: 'agent', id: agent.id, x: event.clientX, y: event.clientY }) },
-    },
-    h('span', { className: `bt-agent-ava${running ? ' bt-run' : ''}` }, h(FishLogo, { size: wide ? 22 : 24 })),
-    wide ? h('span', { className: 'bt-row-body' },
-      h('span', { className: 'bt-row-name' }, 'DSH Agent'),
-      preview ? h('span', { className: 'bt-row-preview' }, preview) : null) : null,
-    wide && unread && !active ? h('span', { className: 'bt-unread', 'aria-hidden': true })
-      : !wide && unread && !active ? h('span', { className: 'bt-dot', 'aria-hidden': true }) : null),
-    // The rail has no Session list. Left in, its text is wider than the rail, so this wrapper
-    // filled the rail and the 56px row sat at its left edge instead of the centre.
-    wide ? h('div', { className: 'bt-agent-sub', 'data-open': open || undefined },
-      h('div', { className: 'bt-agent-sub-in' },
-        h('button', { type: 'button', className: 'bt-agent-sub-row bt-agent-new', style: { '--i': 0 }, onClick: () => { void actions.newAgentSession(agent.id).catch(error => actions.reportError(error, 'agent-session')) } },
-          h(PlusIcon), h('span', { className: 'bt-agent-sub-title' }, t('New session'))),
-        sessions.map((session, index) => h(AgentSessionRow, {
-          key: session.id, session, agent, actions, index: index + 1,
-          renaming: renaming === session.id,
-        })))) : null)
-}
-
 function renderSidebarEntry(entry, rowProps, markedUnread, rowDrag) {
   const id = entry.item.id
   const dragProps = rowDrag ? {
@@ -409,15 +290,11 @@ function renderSidebarEntry(entry, rowProps, markedUnread, rowDrag) {
   } : null
   return entry.kind === 'bot'
     ? h(BotRow, { key: id, ...rowProps, ...dragProps, bot: entry.item, marked: markedUnread[id] === true })
-    : entry.kind === 'room'
-      ? h(RoomRow, { key: id, ...rowProps, ...dragProps, room: entry.item, marked: markedUnread[id] === true })
-      : h(AgentRow, { key: id, ...rowProps, ...dragProps, agent: entry.item, marked: markedUnread[id] === true })
+    : h(RoomRow, { key: id, ...rowProps, ...dragProps, room: entry.item, marked: markedUnread[id] === true })
 }
 
 const entrySessionIds = entry => (
-  entry.kind === 'bot' ? [currentPart(entry.item)]
-    : entry.kind === 'room' ? [entry.item.sessionId ?? entry.item.id]
-      : entry.item.sessions ?? []
+  entry.kind === 'bot' ? [currentPart(entry.item)] : [entry.item.sessionId ?? entry.item.id]
 )
 
 // The folded pile shows who is stopped on the user first, then who has a deferred card, then who
@@ -1463,9 +1340,6 @@ export function TeamSidebar(props) {
     return {
       ...actions,
       openSession: id => navigate(actions.openSession, id),
-      openAgent: id => navigate(actions.openAgent, id),
-      openAgentSession: id => navigate(actions.openAgentSession, id),
-      newAgentSession: id => navigate(actions.newAgentSession, id),
       openInbox: () => {
         const result = actions.openInbox?.()
         if (leftDrawerRef.current) actions.setLeftDrawer?.(false)
@@ -1508,13 +1382,11 @@ export function TeamSidebar(props) {
   const top = wideContent
     ? h('div', { className: 'bt-side-top' },
         h('span', { className: 'bt-brand' }, h(BrandName)),
-        h(UpdateButton, { useUpdate: props.useUpdate, actions }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Search'), title: t('Search'), onClick: () => actions.openPalette() }, h(SearchIcon)),
         h(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)))
     : h('div', { className: 'bt-rail-top' },
-        h(UpdateButton, { useUpdate: props.useUpdate, actions }),
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)),
         main ? h(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? h(BootFailed, { actions }) : h('div', { className: 'bt-hint' }, t('Setting up your Main Bot…')),
         h('span', { className: 'bt-rail-sep', 'aria-hidden': true }))
@@ -1602,98 +1474,6 @@ export function TeamSidebar(props) {
     shown === 'hidden' ? null : h(LeftColumn, { columnRef: leftColRef, mode: shown, width: ourWidth, onGrip: startDrag, leaving }, content))
 }
 
-// The update button at the sidebar's top right: a cloud while a newer DS Bot —
-// or a newer verified DSH — is available, then the install's progress and
-// result. Its card has one row each for the bot and DSH, with their versions,
-// the release notes link, and each row's own button.
-function UpdateButton({ useUpdate, actions }) {
-  const update = useUpdate(value => value)
-  const [open, setOpen] = useState(false)
-  const [shown, leaving] = useLinger(open, 120)
-  const [box, setBox] = useState(null)
-  const [error, setError] = useState('')
-  const [dshError, setDshError] = useState('')
-  const button = useRef(null)
-  useEscape(() => { setOpen(false); button.current?.focus() }, open, { priority: ESCAPE_PRIORITY.MENU })
-  useEffect(() => {
-    if (!open) return undefined
-    const onDown = (event) => {
-      if (event.target instanceof Element && (event.target.closest('.bt-update-pop') || button.current?.contains(event.target))) return
-      setOpen(false)
-    }
-    window.addEventListener('mousedown', onDown)
-    return () => { window.removeEventListener('mousedown', onDown) }
-  }, [open])
-  const phase = update?.phase ?? 'idle'
-  const dsh = update?.dsh
-  const dshPhase = dsh?.phase ?? 'idle'
-  const dshRow = showsDshRow(dsh, update?.app)
-  // Hooks first: an update that turns visible after the sidebar mounted would
-  // otherwise add hooks on a later render and crash the slot.
-  const tick = useViewport(open)
-  useLayoutEffect(() => {
-    if (!open) return
-    const rect = button.current?.getBoundingClientRect()
-    if (rect) setBox({ left: Math.max(8, Math.min(rect.left, window.innerWidth - 288)), top: rect.bottom + 6 })
-  }, [open, tick])
-  if (!update?.available && !dshRow && phase === 'idle' && dshPhase === 'idle') return null
-  const cloudPhase = phase === 'installing' || dshPhase === 'installing' ? 'installing' : phase !== 'idle' ? phase : dshPhase
-  const toggle = () => setOpen(value => !value)
-  const start = () => {
-    setError('')
-    void actions.installUpdate().catch(failure => setError(hostText(failure?.message ?? String(failure))))
-  }
-  const startDsh = () => {
-    setDshError('')
-    void actions.installDshUpdate().catch(failure => setDshError(hostText(failure?.message ?? String(failure))))
-  }
-  const label = phase === 'installing' ? t('Updating DS Bot…')
-    : dshPhase === 'installing' ? t('Updating DSH…')
-      : phase === 'installed' ? t('DS Bot {version} is installed. Restart DSH to use it.', { version: update.installed ?? update.latest })
-        : phase === 'updated' ? t('DS Bot {version} is installed.', { version: update.installed ?? update.latest })
-        : dshPhase === 'installed' ? t('Restart DSH to start using DSH {version}.', { version: dsh.installed ?? dsh.verified })
-          : update?.available ? t('DS Bot {version} is available', { version: update.latest })
-            : t('DSH {version} is available', { version: dsh?.verified })
-  const message = error || (phase === 'failed' ? update.error : '')
-  const dshMessage = dshError || (dshPhase === 'failed' ? dsh?.error : '')
-  const dshText = dshPhase === 'installed'
-    ? t('Restart DSH to start using DSH {version}.', { version: dsh.installed ?? dsh.verified })
-    : dsh?.available === false && dsh?.blockedBy
-      ? t('Update DS Bot {version} first.', { version: dsh.blockedBy })
-      : t('You have {version}.', { version: dsh?.current })
-  return h(Fragment, null,
-    h('button', {
-      ref: button, type: 'button', className: 'bt-round bt-update', 'data-phase': cloudPhase, 'aria-label': label, title: label,
-      'aria-haspopup': 'dialog', 'aria-expanded': open, onClick: toggle,
-    }, h(CloudDownloadIcon, { done: phase === 'installed' || phase === 'updated' }), phase === 'failed' || dshPhase === 'failed' ? h('span', { className: 'bt-update-dot', 'aria-hidden': true }) : null),
-    shown && box ? h(Dialog, { variant: 'anchored', dismiss: 'none', portal: true, leaving, label: update?.available || phase !== 'idle' ? t('DS Bot update') : t('DSH update'), style: box, className: 'bt-update-pop' },
-      update?.available || phase !== 'idle' ? h(Fragment, null,
-        h('div', { className: 'bt-update-title' }, phase === 'installed' || phase === 'updated' ? t('Update installed') : t('DS Bot {version}', { version: update.latest })),
-        h('div', { className: 'bt-update-text' }, phase === 'installed'
-          ? t('Restart DSH to start using DS Bot {version}.', { version: update.installed ?? update.latest })
-          : phase === 'updated' ? t('DS Bot {version} is installed.', { version: update.installed ?? update.latest })
-            : t('You have {version}.', { version: update.current })),
-        message ? h('div', { className: 'bt-update-error', role: 'alert' }, t('The update did not finish: {reason}', { reason: message })) : null,
-        h('div', { className: 'bt-update-actions' },
-          update.notesUrl ? h('a', { className: 'bt-update-notes', href: update.notesUrl, target: '_blank', rel: 'noopener noreferrer' }, t("What's new")) : null,
-          phase === 'installed' || phase === 'updated' ? null : h('button', {
-            type: 'button', className: 'bt-update-go', disabled: phase === 'installing', onClick: start,
-          }, phase === 'installing' ? t('Updating…') : phase === 'failed' ? t('Try again') : t('Update')))) : null,
-      dshRow ? h('div', { className: 'bt-update-dsh' },
-        h('div', { className: 'bt-update-title' }, t('DSH {version}', { version: dsh.verified })),
-        h('div', { className: 'bt-update-text' }, dshText),
-        dshMessage ? h('div', { className: 'bt-update-error', role: 'alert' }, t('The update did not finish: {reason}', { reason: dshMessage })) : null,
-        h('div', { className: 'bt-update-actions' },
-          dsh.kind === 'app' ? (dsh.available
-            ? h('button', { type: 'button', className: 'bt-update-go', onClick: () => void actions.openAppUpdates(dsh.verified).catch(() => {}) }, t('Open updates'))
-            : null)
-            : !dsh.available && dshPhase === 'idle' ? null
-              : dshPhase === 'installed' ? null
-                : h('button', {
-                  type: 'button', className: 'bt-update-go', disabled: dshPhase === 'installing', onClick: startDsh,
-                }, dshPhase === 'installing' ? t('Updating…') : dshPhase === 'failed' ? t('Try again') : t('Update')))) : null) : null)
-}
-
 // Account seat of the Settings trigger: the visible label stays for assistive tech only.
 export function YouAvatar() {
   return h('span', { className: 'bt-you-wrap' },
@@ -1725,19 +1505,13 @@ const NO_SNAPSHOT = () => null
 // `seat` is the shell's settings.launcher seat: at priority -10 the whale wins it
 // over a shell account plugin's own launcher (the Desktop's "··· More"), which comes
 // back in Agent mode; FooterAccount stands in while no seat exists at all.
-export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSettings, roster: rosterProp, hooks, actions: rawActions }) {
+export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
   const actions = rawActions && typeof rawActions.openSettings === 'function'
     ? rawActions
     : {
       ...rawActions,
       ...(typeof seatOpenSettings === 'function' ? { openSettings: (page) => seatOpenSettings(page) } : {}),
     }
-  const rosterSource = hooks?.roster
-  const syncedRoster = useSyncExternalStore(
-    rosterSource?.subscribe ?? NO_SUBSCRIBE,
-    rosterSource ? () => rosterSource.getSnapshot() : NO_SNAPSHOT,
-  )
-  const activeRoster = rosterProp ?? syncedRoster
   const [open, setOpen] = useState(false)
   useLayoutEffect(() => {
     if (!seat) return undefined
@@ -1771,18 +1545,9 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
   const account = useSyncExternalStore(accountSource?.subscribe ?? NO_SUBSCRIBE, accountSource ? () => accountSource.getSnapshot() : NO_SNAPSHOT)
   const signedIn = signIn !== null && typeof ops.signOut === 'function' && account?.view?.status === 'credential-stored'
   const accountT = actions.accountT?.() ?? (key => key)
-  const hasCloudAuth = typeof actions.cloudAuthStatus === 'function'
-  const cloudAuth = activeRoster?.cloudAuth ?? null
-  const cloudSignedIn = hasCloudAuth && Boolean(cloudAuth?.signedIn && cloudAuth?.user)
-  const cloudLabel = cloudSignedIn ? (cloudAuth.user.displayName || cloudAuth.user.email || '') : ''
-  const cloudReadOnly = Boolean(activeRoster?.readOnly)
   const [confirm, setConfirm] = useState(null)
   const [busy, setBusy] = useState(false)
   const [signOutError, setSignOutError] = useState('')
-  const askCloudSignOut = () => {
-    setSignOutError('')
-    setConfirm('cloud')
-  }
   const askSignOut = async () => {
     setSignOutError('')
     let state = 'none'
@@ -1796,8 +1561,7 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
     setBusy(true)
     setSignOutError('')
     try {
-      if (confirm === 'cloud') await actions.cloudAuthSignOut?.()
-      else await ops.signOut()
+      await ops.signOut()
       setConfirm(null)
       setOpen(false)
     } catch (error) {
@@ -1831,15 +1595,11 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
     ].filter(Boolean),
     typeof actions.setSurface === 'function' ? [[t('Switch to classic Agent mode'), SwitchIcon, () => actions.setSurface('agent')]] : null,
   ].filter(Boolean)
-  if (cloudSignedIn) {
-    groups.push([[t('Sign out'), SignOutIcon, askCloudSignOut, cloudLabel || undefined, true]])
-  } else if (!hasCloudAuth && signedIn) {
+  if (signedIn) {
     groups.push([[accountT('signOut'), SignOutIcon, askSignOut, undefined, true]])
   }
-  const confirmLabel = confirm === 'cloud' ? t('Sign out') : accountT('signOut')
-  const confirmText = confirm === 'cloud'
-    ? t('Sign out of your DS Bot account?')
-    : accountT(confirm === 'running' ? 'signOutRunningDescription' : confirm === 'unknown' ? 'signOutUnknownDescription' : 'signOutDescription')
+  const confirmLabel = accountT('signOut')
+  const confirmText = accountT(confirm === 'running' ? 'signOutRunningDescription' : confirm === 'unknown' ? 'signOutUnknownDescription' : 'signOutDescription')
   return h(Fragment, null,
     h('button', { ref: button, type: 'button', className: 'bt-account', 'aria-label': t('Account'), 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: toggle },
       h('span', { className: 'bt-you', 'aria-hidden': true }, h(GearIcon))),
@@ -1849,7 +1609,7 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
         signOutError !== '' ? h('p', { className: 'bt-confirm-error', role: 'alert' }, signOutError) : null,
         h('div', { className: 'bt-confirm-row' },
           h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: cancelSignOut }, t('Cancel')),
-          h('button', { type: 'button', className: 'bt-confirm-go', disabled: busy || (confirm === 'cloud' && cloudReadOnly), onClick: () => { void runSignOut() } }, confirmLabel)))
+          h('button', { type: 'button', className: 'bt-confirm-go', disabled: busy, onClick: () => { void runSignOut() } }, confirmLabel)))
         : groups.map((group, index) => h(Fragment, { key: index },
           index > 0 ? h('div', { className: 'bt-menu-sep', role: 'separator' }) : null,
           group.map(([label, Icon, run, hint, stay]) => h('button', {
@@ -2112,58 +1872,6 @@ export const SIDEBAR_CSS = `
 .bt-rail .bt-pin{position:absolute;top:1px;left:calc(50% + 14px)}
 .bt-side .bt-read-only{margin:4px 8px 6px;padding:8px 10px;border-radius:10px;background:var(--bt-hover);font-size:12px;line-height:1.45;text-align:left}
 
-/* The update cloud springs in when a newer DS Bot shows up; its arrow drops in a
-   loop while the install runs. */
-.bt-round.bt-update{position:relative;color:var(--bt-accent,#4D6BFE);animation:bt-update-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
-.bt-round.bt-update svg{width:17px;height:17px}
-.bt-round.bt-update[data-phase=installed]{color:var(--bt-ink-2)}
-@keyframes bt-update-in{from{opacity:0;transform:scale(.6);filter:var(--bt-fx-blur-4,blur(4px))}}
-.bt-update[data-phase=installing] .bt-cloud-arrow{animation:bt-cloud-drop 1.1s cubic-bezier(.45,0,.55,1) infinite}
-@keyframes bt-cloud-drop{0%{transform:translateY(-3px);opacity:0}35%{opacity:1}70%{transform:translateY(1px);opacity:1}100%{transform:translateY(2px);opacity:0}}
-.bt-update-dot{position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:#E5484D;box-shadow:0 0 0 1.5px var(--bt-sidebar)}
-.bt-update-pop{position:fixed;z-index:var(--bt-z-popover);width:280px;padding:14px 14px 12px;border-radius:16px;background:var(--bt-glass-bg);-webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);border:.5px solid var(--bt-glass-rim);box-shadow:var(--bt-glass-shadow);color:var(--bt-ink);box-sizing:border-box;transform-origin:top left;font-family:var(--bt-font);animation:bt-update-pop ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing}}
-.bt-update-pop[data-leaving]{animation:bt-pop-out .12s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
-@keyframes bt-update-pop{from{opacity:0;transform:scale(.96);filter:var(--bt-fx-blur-4,blur(4px))}}
-.bt-update-title{font-size:14px;line-height:20px;font-weight:600}
-.bt-update-text{margin-top:2px;font-size:12px;line-height:18px;color:var(--bt-ink-2)}
-.bt-update-error{margin-top:8px;font-size:12px;line-height:17px;color:var(--bt-danger);overflow-wrap:anywhere;max-height:90px;overflow:auto}
-.bt-update-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:12px}
-.bt-update-notes{margin-right:auto;font-size:12px;color:var(--bt-ink-2);text-decoration:none}
-.bt-update-notes:hover{color:var(--bt-ink);text-decoration:underline}
-.bt-update-go{height:30px;padding:0 14px;border:0;border-radius:999px;background:var(--bt-accent,#4D6BFE);color:var(--bt-accent-ink,#fff);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:opacity .12s ease,transform .12s ease}
-.bt-update-go:hover:not(:disabled){opacity:.9}
-.bt-update-go:active:not(:disabled){transform:scale(.96)}
-.bt-update-go:disabled{opacity:.6;cursor:default}
-.bt-update-dsh:not(:first-child){margin-top:12px;padding-top:12px;border-top:.5px solid var(--bt-line-2)}
-@media (prefers-reduced-motion:reduce){.bt-round.bt-update,.bt-update-pop,.bt-update .bt-cloud-arrow{animation:none}}
-
-/* The DSH Agent row and its expanding Session list. The black whale is the
-   harness's own mark, so the row reads as "plain dsh" next to the Bot marks. */
-.bt-agent-ava{flex:none;width:36px;height:36px;border-radius:50%;corner-shape:round;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--bt-ink)}
-.bt-agent-ava.bt-run{animation:bt-agent-pulse 1.4s ease-in-out infinite}
-@keyframes bt-agent-pulse{0%,100%{opacity:1}50%{opacity:.55}}
-.bt-agent-sub{display:grid;grid-template-rows:0fr;transition:grid-template-rows ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}}
-.bt-agent-sub[data-open]{grid-template-rows:1fr}
-.bt-agent-sub-in{overflow:hidden;min-height:0;margin-left:44px;display:flex;flex-direction:column;gap:4px;opacity:0;transition:opacity .12s ease}
-.bt-agent-sub[data-open] .bt-agent-sub-in{opacity:1;transition-duration:.18s}
-.bt-agent-sub-in>:first-child{margin-top:4px}
-.bt-agent-sub-in>:last-child{margin-bottom:2px}
-.bt-agent-sub-row{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:5px 10px 5px 8px;border:0;border-radius:8px;background:none;color:var(--bt-ink-2);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer;transition:background-color .12s ease,color .12s ease}
-.bt-agent-sub-row:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-agent-sub-row:active{background:var(--bt-active)}
-.bt-agent-sub-row[aria-current=page]{background:var(--bt-hover);color:var(--bt-ink);font-weight:500}
-/* .bt-agent-sub-in clips for the expand animation and the rows touch its edges, so the ring goes inside. */
-.bt-agent-sub-row:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-.bt-agent-sub-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-agent-sub-time{flex:none;font-size:11px;color:var(--bt-ink-3)}
-.bt-agent-new{color:var(--bt-ink-3)}
-.bt-agent-new svg{width:14px;height:14px;flex:none}
-.bt-agent-edit{padding:3px 10px 3px 4px}
-.bt-agent-edit input{width:100%;box-sizing:border-box;border:0;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;font-size:13px;line-height:20px;padding:2px 8px;outline:none;box-shadow:inset 0 0 0 .5px var(--bt-line-2)}
-.bt-agent-sub[data-open] .bt-agent-sub-row{animation:bt-agent-row-in .24s ease both;animation-delay:calc(var(--i, 0)*30ms)}
-@keyframes bt-agent-row-in{from{opacity:0;filter:var(--bt-fx-blur-4,blur(4px))}to{opacity:1;filter:none}}
-@media (prefers-reduced-motion:reduce){.bt-agent-sub,.bt-agent-sub-in{transition:none}.bt-agent-sub .bt-agent-sub-row{animation:none}}
-
 /* Sidebar sections: collapsible header with a 3D character pile and live status when
    folded, active conversation peek, drag-and-drop highlight, and 88px rail cluster. */
 .bt-sec-ungrouped{display:flex;flex-direction:column;gap:3px;border-radius:10px;transition:min-height .14s ease,background-color .14s ease,box-shadow .14s ease}
@@ -2236,5 +1944,5 @@ export const SIDEBAR_CSS = `
 .bt-menu-color-dot:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
 .bt-sec-add-menu{max-width:260px}
 .bt-sec-add-list{display:flex;flex-direction:column;gap:2px;max-height:240px;overflow-y:auto}
-@media (prefers-reduced-motion:reduce){.bt-sec-body,.bt-sec-body-in,.bt-sec-chev,.bt-sec-tail,.bt-sec-act,.bt-rail-folder{transition:none}.bt-sec-pile,.bt-agent-ava.bt-run{animation:none}}
+@media (prefers-reduced-motion:reduce){.bt-sec-body,.bt-sec-body-in,.bt-sec-chev,.bt-sec-tail,.bt-sec-act,.bt-rail-folder{transition:none}.bt-sec-pile{animation:none}}
 `

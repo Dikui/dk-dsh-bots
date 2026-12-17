@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import { currentPart } from './text.js'
 import { CheckIcon, SlidersIcon } from './icons.js'
 import { BotMark } from './mark.js'
-import { KeyIcon } from './secret-card.js'
 import { SPRING_POP, SPRING_SHAPE, SPRING_SLIDE, SPRING_TAP, spring, stepMenuFocus, useLinger } from './motion.js'
 import { t } from './i18n.js'
 import { engineSwitchPatch } from './bot-draft.js'
@@ -12,7 +11,7 @@ import { AgentLogo, EngineSwitchConfirm, LocalAgentMenuList, filterLocalAgents, 
 import { lruGet, lruSet } from './memo.js'
 import { Slider } from './ui/slider.js'
 import { DeepView } from './ui/deep-view.js'
-import { DeepViewActions, DeepViewFields, DeepViewOptions, useCardAction } from './ui/deep-view-blocks.js'
+import { DeepViewOptions } from './ui/deep-view-blocks.js'
 import { Collapse, useAnchoredMenu, useInlineMenu } from './ui/popover.js'
 
 export { Collapse, useAnchoredMenu, useInlineMenu }
@@ -605,8 +604,6 @@ export function ModelChoiceTail({ ctx }) {
   const lost = bot.model ? !models.some(model => model.ref === bot.model) : false
   // An unknown catalog (none listed) cannot tell a lost model from a slow provider.
   if (bot.model && (!lost || models.length === 0)) return null
-  // The missing key is taken here, through the host.
-  const keyFor = usable.length === 0 && actions.setProviderKey ? models.find(model => model.needsKey) : undefined
   const manage = manageModels(actions)
   const pick = (ref) => {
     setBusy(ref)
@@ -617,22 +614,9 @@ export function ModelChoiceTail({ ctx }) {
   }
   const text = lost
     ? t('{model} is not available anymore. Pick another model for me.', { model: bot.model.split('/').slice(1).join('/') })
-    : keyFor
-      ? t("Hi, I'm {name}. I need a {provider} API key before I can start.", { name: bot.name, provider: keyFor.providerName ?? keyFor.provider })
-      : usable.length === 0
-        ? t("Hi, I'm {name}. I don't have a model yet. How do you want to set one up?", { name: bot.name })
-        : t("Hi, I'm {name}. Pick a model for me first. You can change it later in my details.", { name: bot.name })
-
-  if (keyFor) {
-    return h('div', { className: 'bt-q-inline' },
-      h(ModelKeyCard, {
-        key: keyFor.provider,
-        model: keyFor,
-        actions,
-        icon: h(BotMark, { bot, size: 22 }),
-        detail: text,
-      }))
-  }
+    : usable.length === 0
+      ? t("Hi, I'm {name}. I don't have a model yet. How do you want to set one up?", { name: bot.name })
+      : t("Hi, I'm {name}. Pick a model for me first. You can change it later in my details.", { name: bot.name })
 
   const body = usable.length === 0
     ? h(DeepViewOptions, {
@@ -680,55 +664,6 @@ export function ModelChoiceTail({ ctx }) {
       busy: busy !== '',
       error,
     }, body))
-}
-
-const DEEPSEEK_KEYS_URL = 'https://platform.deepseek.com/api_keys'
-
-// The provider's API key, saved through the host; once it is set, the provider's
-// models become the choices. `onSaved` runs once the host took the key.
-export function ModelKeyCard({ model, actions, onSaved, icon = null, detail = null }) {
-  const [value, setValue] = useState('')
-  const label = t('{provider} API key', { provider: model.providerName ?? model.provider })
-  const { busy, error, run } = useCardAction(
-    () => actions.setProviderKey(model.provider, value),
-    { onSuccess: () => { setValue(''); onSaved?.() } },
-  )
-  const ready = value.trim() !== '' && !busy
-  const save = () => { if (ready) void run() }
-  const official = model.provider === 'deepseek-official'
-  return h(DeepView, {
-    className: 'bt-model-key',
-    ariaLabel: label,
-    busy,
-    icon: icon ?? h(KeyIcon),
-    title: label,
-    detail,
-    error,
-    footer: h(DeepViewActions, {
-      start: actions.openModels
-        ? h('button', { type: 'button', className: 'bt-q-btn', onClick: actions.openModels }, t('Another provider'))
-        : null,
-      actions: [
-        { key: 'save', label: busy ? t('Saving…') : t('Save'), variant: 'primary', disabled: !ready, onClick: save },
-      ],
-    }),
-  },
-  h(DeepViewFields, {
-    busy,
-    onSubmit: save,
-    fields: [{
-      id: 'api-key',
-      kind: 'secret',
-      ariaLabel: label,
-      placeholder: label,
-      value,
-      autoFocus: true,
-      onChange: setValue,
-    }],
-  }),
-  official ? h('div', { className: 'bt-model-key-help' },
-    h('a', { className: 'bt-model-key-link', href: DEEPSEEK_KEYS_URL, target: '_blank', rel: 'noopener noreferrer' }, t('Create a key on the DeepSeek platform ↗')),
-    h('span', { className: 'bt-model-key-note' }, t('The API is billed by usage; the account needs a balance first.'))) : null)
 }
 
 // Where the providers are set up: the Models page of Settings.

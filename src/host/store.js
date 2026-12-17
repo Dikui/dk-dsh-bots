@@ -1693,10 +1693,6 @@ export function install(rt) {
         if (sid !== undefined) groupOwners.set(sid, { botId, roomId })
       }
     }
-    // The agents module owns the DSH Agent session index, and tools.js re-syncs
-    // the scoped tools with this ownership (drops Sessions that left, scopes
-    // live Agents that joined); both install after this.
-    rt.indexAgents?.()
     rt.syncScopedTools?.()
     rt.syncJobOwners?.()
     rt.syncTerminalOwners?.()

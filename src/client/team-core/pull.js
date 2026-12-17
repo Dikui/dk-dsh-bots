@@ -17,7 +17,6 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'capabilityStatuses', mode: 'json', fallback: {} },
   { key: 'memoryPackage', mode: 'json', fallback: null },
   { key: 'phone', mode: 'json', fallback: null },
-  { key: 'cloudAuth', mode: 'json', fallback: null },
   { key: 'api', mode: 'json', fallback: null },
   { key: 'learning', mode: 'json', fallback: {} },
   { key: 'learningSettled', mode: 'json', fallback: {} },
@@ -32,8 +31,6 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'inbox', mode: 'json', fallback: null },
   { key: 'botTails', mode: 'json', fallback: {} },
   { key: 'speech', mode: 'boolean', fallback: false },
-  { key: 'telemetryPrompt', mode: 'boolean', fallback: false },
-  { key: 'releaseNotes', mode: 'json', fallback: null },
 ]
 
 export function diffLiveRosterFields(value, base) {

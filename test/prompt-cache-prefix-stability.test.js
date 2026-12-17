@@ -8,11 +8,10 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { install as installChatGPT } from '../src/host/chatgpt.js'
+import { install as installCacheKey, stableCacheKey } from '../src/host/cache-key.js'
 import { sessionComplete } from '../src/host/browser/session-model.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { install as installBuiltinPacks } from '../src/host/builtin-packs.js'
-import { stableCacheKey } from '../src/host/cache-key.js'
 import {
   assessPruneCacheImpact,
   calibratedRetainTokens,
@@ -43,7 +42,7 @@ function chatGPTCacheHook() {
     ownRequest: options => options?.messages?.[0]?.source?.kind === 'memory-own',
     isLocalAgentRoute: () => false,
   }
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
   const listener = listeners.find(fn => fn.name === 'cacheAffinitySession')
   assert.ok(listener)
   const invoke = options => {
@@ -163,7 +162,7 @@ test('a frozen session-title request re-enters the official llm/stream path with
     ownRequest: () => false,
     isLocalAgentRoute: () => false,
   }
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
 
   const call = await llmContext.llm.prepareCall({ provider: 'mock', model: 'default' })
   for await (const chunk of call.stream(deepFreeze({
@@ -213,7 +212,7 @@ test('real Agent Loop frozen main chat and prefix-preserving compaction share on
     ownRequest: () => false,
     isLocalAgentRoute: () => false,
   }
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
   const harness = await mountAgentLoopTestHarness(ctx)
   const agent = await harness.create(SessionId('cache-child'), { provider: 'mock', model: 'default' })
   const idle = new Promise(resolve => {
@@ -334,7 +333,7 @@ test('/btw on a forked child inherits the clamped parent affinity key while usag
     cacheAffinityOf: id => id === childSessionId ? parentAffinity : undefined,
     isLocalAgentRoute: () => false,
   }
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
   installUsage(rt)
   t.after(async () => {
     await ctx.dispose()
@@ -595,7 +594,7 @@ test('prefix-reusable compaction mark survives earlier llm/stream cloning hooks 
     ownRequest: () => false,
   }
   installBuiltinPacks(rt)
-  installChatGPT(rt, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey(rt)
 
   const tools = [{ name: 'create_bot' }, { name: 'read_file' }]
   const messages = [createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } })]
@@ -1476,7 +1475,7 @@ test('llm-pi-ai/request-headers attaches hashed session affinity headers without
     on(name, listener) { if (name === 'llm-pi-ai/request-headers') headerListeners.push(listener) },
     llm: {},
   }
-  installChatGPT({ ctx }, { env: {}, request: async () => ({ state: 'unsupported' }), ipc: { on() {}, off() {} } })
+  installCacheKey({ ctx })
   const listener = headerListeners.find(fn => fn.name === 'sessionAffinityHeaders')
   assert.ok(listener, 'sessionAffinityHeaders must register on llm-pi-ai/request-headers')
 

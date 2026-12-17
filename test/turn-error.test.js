@@ -115,7 +115,6 @@ function cell({ code, message = '', turn = 3, blocked, model = models[0].ref, la
     canSignIn: () => signIn,
     signInEntry: () => (signIn ? { inject: () => ops } : null),
     showDetails: id => calls.push(['showDetails', id]),
-    setProviderKey: (provider, value) => { calls.push(['key', provider, value]) },
     openModels: () => calls.push(['openModels']),
     openHarnessOnboarding: id => calls.push(['onboarding', id]),
   }
@@ -182,30 +181,8 @@ test('a missing key offers the key first, the sign-in and another model, but no 
   assert.deepEqual(side.calls, [['signIn'], ['showDetails', 'chief-part']])
 })
 
-test('Enter API key opens the key card for the failing provider, with the DeepSeek link', () => {
+test('Enter API key routes to the shell key editor of the official route', () => {
   const side = cell({ code: 'MISSING_CREDENTIAL', blocked: { code: 'MISSING_CREDENTIAL', provider: 'deepseek-official', at: 1 } })
-  side.buttons(side.render())[0].node.props.onClick()
-  const [card] = walk(side.render(), node => node.props?.model !== undefined)
-  assert.equal(card.props.model.provider, 'deepseek-official')
-  assert.equal(card.props.model.providerName, 'DeepSeek')
-  const [link] = walk(card, node => node.type === 'a')
-  assert.equal(link.props.href, 'https://platform.deepseek.com/api_keys')
-  assert.equal(link.props.target, '_blank')
-  assert.match(textOf(card), /billed by usage; the account needs a balance first/)
-  // The key goes to the failing provider.
-  const [input] = walk(card, node => typeof node.props?.onChange === 'function' && node.props?.label !== undefined)
-  input.props.onChange('sk-test-ok')
-  const [save] = walk(side.render(), node => node.type === 'button' && textOf(node) === 'Save')
-  save.props.onClick()
-  assert.deepEqual(side.calls, [['key', 'deepseek-official', 'sk-test-ok']])
-  // Saving closes the card again.
-  card.props.onSaved()
-  assert.equal(walk(side.render(), node => node.props?.model !== undefined).length, 0)
-})
-
-test('without the host key endpoint, Enter API key goes to the shell key editor of the official route', () => {
-  const side = cell({ code: 'MISSING_CREDENTIAL', blocked: { code: 'MISSING_CREDENTIAL', provider: 'deepseek-official', at: 1 } })
-  delete side.actions.setProviderKey
   side.buttons(side.render())[0].node.props.onClick()
   assert.deepEqual(side.calls, [['onboarding', 'deepseek-official']])
 })
@@ -643,14 +620,6 @@ test('in a Chinese interface every repair card state reads in Chinese, outside T
   } finally {
     off()
   }
-})
-
-test('a provider that is not in the catalog yet keeps a readable name in the key card', () => {
-  const side = cell({ code: 'MISSING_CREDENTIAL', blocked: { code: 'MISSING_CREDENTIAL', provider: 'deepseek-official', at: 1 }, catalog: [models[1]] })
-  side.buttons(side.render())[0].node.props.onClick()
-  const [card] = walk(side.render(), node => node.props?.model !== undefined)
-  assert.equal(card.props.model.provider, 'deepseek-official')
-  assert.equal(card.props.model.providerName, 'DeepSeek')
 })
 
 test('INVALID_REQUEST surfaces the extracted provider reason and HTTP status, while AUTH never surfaces provider text', () => {

@@ -10,7 +10,6 @@ import {
   createSource,
   createTeamPull,
   createTeamStore,
-  createUpdateController,
   isAgentSession,
   ownerOfSession as resolveSessionOwner,
   pruneRemovedChatDrafts,
@@ -80,7 +79,6 @@ import {
   isNavigationTargetReachable,
   isSessionNavigationBlocked,
 } from './session-history.js'
-import { STORAGE } from './storage.js'
 import { freePriority, groupsFor, surfaceGroups, writeMode } from './surface.js'
 import { surfaceTransition } from './surface-transition.js'
 import './locales/all.js'
@@ -91,8 +89,6 @@ import { installCommandActions } from './command-actions.js'
 import { newPartSource } from './new-part-source.js'
 import { RIGHTBAR_ATTRIBUTES, columnOpened, createSwitchWindow, drawerOpened, rightColumnOpen } from './right-panel.js'
 import { ErrorToast, FEEDBACK_CSS } from './feedback.js'
-import { PRIVACY_CSS } from './privacy-page.js'
-import { ABOUT_CSS } from './about.js'
 import { INBOX_CSS } from './inbox.js'
 import { MEMBER_CSS } from './member-status.js'
 import { APPROVAL_CARD_CSS } from './approval-card.js'
@@ -111,11 +107,9 @@ import { noticeApprovals } from './approval-notices.js'
 import { listedOpener } from './open-listed.js'
 import { pollDelay } from './polling.js'
 import { installMotionRest } from './motion-rest.js'
-import { agentSessionToReuse, singleFlight } from './agent-new.js'
 import { TextSelectionAction, ANNOTATION_CSS } from './text-annotation.js'
-import { installAgentForks } from './agent-fork.js'
 import { watchBotCompletions } from './bot-completions.js'
-import { callServiceMethod, createSessionStatusSource, hasContextProperty, readServiceMember } from './host-service.js'
+import { callServiceMethod, createSessionStatusSource, hasContextProperty } from './host-service.js'
 
 export const inject = ['sessions', 'uiWorkspace', 'uiConversation', 'uiSession', 'slots', 'theme', 'layout']
 
@@ -164,30 +158,13 @@ export function apply(ctx) {
     heldCards,
     turnClock,
     botCompletions,
-    update,
     surface,
     sidebarPref,
     frame,
     questionDrafts,
   } = store
-  // DSH Agent Session ids from the last pull, so a reload already knows the main
-  // view is a plain Session before the team answers.
-  let agentSessionCache = new Set()
-  try { agentSessionCache = new Set(JSON.parse(localStorage.getItem(STORAGE.agentSessions) ?? '[]')) } catch { agentSessionCache = new Set() }
-  // Sessions adopted on this window (workspace pick, fork) but not yet in the roster.
-  const pendingAdopt = new Map()
-  // A create can finish before the DSH list publishes its Session (#1225).
-  const pendingAgentSession = new Map()
-  const agentNewInFlight = new Map()
-  const isAgentSessionId = id => isAgentSession(roster.getSnapshot(), agentSessionCache, id) || pendingAdopt.has(id)
-  const agentOfSession = id => roster.getSnapshot().agentOf[id] ?? pendingAdopt.get(id)
-  // The workspace a Session lives in, for follow-up creates and switch detection.
-  const workspaceOf = (sessionId) => {
-    const items = readServiceMember(ctx, 'workspaces', 'list')?.getSnapshot()?.items ?? []
-    return items.find(item => item.sessionIds?.includes(sessionId))?.workspaceId
-  }
-  // A navigation this plugin started: the surface effect trusts the id it lands on.
-  let expected = null
+  const EMPTY_AGENT_CACHE = new Set()
+  const isAgentSessionId = id => isAgentSession(roster.getSnapshot(), EMPTY_AGENT_CACHE, id)
   const setPlain = (plain) => surface.set(state => (state.plain === plain ? state : { ...state, plain }))
   // A DSH Agent Session shows the plain conversation: the Bot details and browser
   // panels would follow it and report it is not on the team, so they close.
@@ -204,19 +181,6 @@ export function apply(ctx) {
     onLiveValue: value => sessionQueues.set(value.sessionQueues),
     onChatsRemoved: (gone) => { pruneRemovedChatDrafts(gone, questionDrafts) },
     onHydrated: (indexed) => {
-      try {
-        const ids = (indexed.agents ?? []).flatMap(agent => agent.sessions ?? [])
-        localStorage.setItem(STORAGE.agentSessions, JSON.stringify(ids))
-        agentSessionCache = new Set(ids)
-      } catch { /* storage unavailable */ }
-      // Adopted ids are known by the roster now; ones gone from the list were archived.
-      const listed = ctx.sessions.list.getSnapshot().byId ?? {}
-      for (const id of pendingAdopt.keys()) {
-        if (indexed.agentOf[id] !== undefined || listed[id] === undefined) pendingAdopt.delete(id)
-      }
-      for (const [agentId, sessionId] of pendingAgentSession) {
-        if (listed[sessionId] !== undefined || indexed.agentOf[sessionId] !== agentId) pendingAgentSession.delete(agentId)
-      }
       const activeIds = new Set([...indexed.bots.map(currentPart), ...indexed.rooms.map(room => room.sessionId ?? room.id)])
       for (const id of refreshed) {
         if (!activeIds.has(id)) refreshed.delete(id)
@@ -270,9 +234,6 @@ export function apply(ctx) {
     void loop()
     return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', wake) }
   }, 'ds-bot: roster poll')
-
-  // Updating the fork or its host is a profile-owner action, not a Bot preference.
-  const updateCtrl = createUpdateController({ call, update, managed: false })
 
   // Whether the open Bot panel is folded away for lack of room: its opener then
   // means "show it" (the column yields), not "close it". A panel shown because
@@ -559,14 +520,6 @@ export function apply(ctx) {
   }
 
   const after = promise => promise.then(async (value) => { await pull().catch(() => {}); return value })
-  // Sessions owned by an Agent, including ones adopted before the roster caught up.
-  const agentSessions = (agentId) => {
-    const ids = [...(roster.getSnapshot().agentsById[agentId]?.sessions ?? [])]
-    for (const [id, owner] of pendingAdopt) if (owner === agentId && !ids.includes(id)) ids.push(id)
-    return ids
-  }
-  const latestAgentSession = (agentId, list) => agentSessions(agentId)
-    .sort((a, b) => (list.byId[b]?.updatedAt ?? 0) - (list.byId[a]?.updatedAt ?? 0))[0]
   const mainView = () => Object.values(ctx.sessions.list.getSnapshot().byId ?? {}).find(session => (session?.retainedBy?.mainView ?? 0) > 0)?.id
   // A Session the Host made a moment ago is not in the shell's list yet, so the main view
   // would keep showing the chat that was there before — for a Bot the user just opened,
@@ -600,7 +553,6 @@ export function apply(ctx) {
   let agentLanding
   const show = listedOpener({ list: ctx.sessions.list, refresh: () => Promise.resolve(ctx.sessions.refresh?.()).catch(quietly('refresh sessions')), open: (target) => {
     if (surface.getSnapshot().mode !== 'bot') return
-    expected = target
     ctx.uiWorkspace.openSession(target)
   }, current: mainView, begin: beginOpening, done: endOpening, fail: failOpening, gone: lostSession })
   const nav = createNavigationActions({
@@ -690,7 +642,6 @@ export function apply(ctx) {
     foldWrites,
     panelFolded,
     nav,
-    updateCtrl,
     browserCtrl,
     earlierMounted,
     clearPanelYieldOnToggle: true,
@@ -757,10 +708,9 @@ export function apply(ctx) {
           cancelMessageJump?.()
           cancelChangesReview()
           clearEarlierJump()
-          expected = null
           // Cancel any waiting listedOpener without starting a new navigation.
           show(mainView())
-          ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, releaseNotes: null, signIn: null, leftDrawer: false, palette: null, groupSearch: null, groupActivity: null, newChat: null, inbox: false, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
+          ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, signIn: null, leftDrawer: false, palette: null, groupSearch: null, groupActivity: null, newChat: null, inbox: false, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
         }
         writeMode(mode)
         surface.set(state => ({ ...state, mode }))
@@ -779,68 +729,6 @@ export function apply(ctx) {
         if (mode !== 'bot') return
         if (ctx.layout.panelInfo?.getSnapshot().activePanelId) ctx.layout.selectPanel(null)
         ensureBotHome()
-      },
-      agent: {
-        addAgent: async () => {
-          const agent = await after(call('add-agent'))
-          if (agent?.sessions?.[0] !== undefined) actions.openAgentSession(agent.sessions[0])
-          return agent
-        },
-        openAgent: (agentId) => {
-          const agent = roster.getSnapshot().agentsById[agentId]
-          if (agent === undefined) return
-          const list = ctx.sessions.list.getSnapshot()
-          const latest = latestAgentSession(agentId, list)
-          if (latest === undefined) return actions.newAgentSession(agentId)
-          actions.openAgentSession(latest)
-        },
-        newAgentSession: async (agentId) => {
-          const agent = roster.getSnapshot().agentsById[agentId]
-          if (agent === undefined) return
-          return singleFlight(agentNewInFlight, agentId, async () => {
-            const list = ctx.sessions.list.getSnapshot()
-            const latest = latestAgentSession(agentId, list)
-            const pending = pendingAgentSession.get(agentId)
-            if (pending !== undefined && list.byId[pending] !== undefined) pendingAgentSession.delete(agentId)
-            const reuse = agentSessionToReuse(list, latest, pending)
-            if (reuse !== undefined) {
-              actions.openAgentSession(reuse)
-              return reuse
-            }
-            const { sessionId } = await after(call('agent-session', { agentId, workspaceId: workspaceOf(latest) }))
-            if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) pendingAgentSession.set(agentId, sessionId)
-            actions.openAgentSession(sessionId)
-            return sessionId
-          })
-        },
-        archiveAgentSession: async (agentId, sessionId) => {
-          await after(call('agent-archive', { agentId, sessionId }))
-          const list = ctx.sessions.list.getSnapshot()
-          const main = Object.values(list.byId ?? {}).find(session => (session?.retainedBy?.mainView ?? 0) > 0)?.id
-          if (main !== sessionId) return
-          const rest = roster.getSnapshot().agentsById[agentId]?.sessions ?? []
-          if (rest.length > 0) actions.openAgent(agentId)
-          else if (roster.getSnapshot().mainBotId) actions.openSession(roster.getSnapshot().mainBotId)
-        },
-        renameAgentSession: (agentId, sessionId, title) => after(call('agent-rename', { agentId, sessionId, title })),
-        forkSession: async (sessionId, options = {}) => {
-          const atSeq = Number.isInteger(options?.atSeq) ? options.atSeq : options?.seq
-          const res = await after(call('session-fork', {
-            sessionId,
-            ...(Number.isInteger(atSeq) && atSeq > 0 ? { atSeq } : {}),
-          }))
-          const forkedId = res?.sessionId
-          if (typeof forkedId === 'string' && forkedId !== '') actions.openAgentSession(forkedId)
-          return forkedId
-        },
-        removeAgent: async (agentId) => {
-          const owned = agentSessions(agentId)
-          const result = await after(call('remove-agent', { agentId }))
-          const list = ctx.sessions.list.getSnapshot()
-          const main = Object.values(list.byId ?? {}).find(session => (session?.retainedBy?.mainView ?? 0) > 0)?.id
-          if (main !== undefined && owned.includes(main) && roster.getSnapshot().mainBotId) actions.openSession(roster.getSnapshot().mainBotId)
-          return result
-        },
       },
       selectPanel: (id, a) => { if (SETTINGS_PANEL_IDS.has(id)) a.openSettings(id) },
       toggleSidebar: () => ctx.layout.toggleSidebar(),
@@ -954,7 +842,7 @@ export function apply(ctx) {
     onStop: (botId, all) => actions.computerStop(botId, all),
     onAllowForeground: botId => actions.computerAllowForeground(botId),
   }), 'ds-bot: computer bridge')
-  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, update, frame, sidebarPref } })
+  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, frame, sidebarPref } })
   // Since DSH 0.2.1-alpha.3 user text is drawn by rules and a content factory, not the
   // primitives' text projection; the user's bubble draws with either (user-message.js).
   const hostDrawsUserText = typeof ctx.uiConversation.userText?.register === 'function'
@@ -1198,8 +1086,6 @@ export function apply(ctx) {
     [APPEARANCE_PAGE_CSS, 'appearance-page'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],
     [FEEDBACK_CSS, 'feedback'],
-    [PRIVACY_CSS, 'privacy'],
-    [ABOUT_CSS, 'about'],
     [MEMBER_CSS, 'members'],
     [APPROVAL_CARD_CSS, 'approvals'],
     [TASK_CSS, 'tasks'],
@@ -1352,108 +1238,15 @@ export function apply(ctx) {
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, 'return'), 'ds-bot: return styles')
   ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), 'ds-bot: mode switch')
 
+  // The main view decides `plain`: a non-team Session keeps the Bot shell but
+  // withdraws the conversation replacements, so the native dsh page shows.
   ctx.effect(() => {
-    let stopped = false
-    let timer = 0
-    let forks = null
-    const syncTimer = () => {
-      if (stopped) return
-      const active = forks?.hasPending() === true
-      if (active && !timer) timer = setInterval(reconcile, 5000)
-      else if (!active && timer) { clearInterval(timer); timer = 0 }
-    }
-    const reconcile = () => {
-      if (stopped || !forks) return
-      void forks.reconcile()
-        .catch(error => actions.reportError(error, 'agent-fork-reconcile'))
-        .finally(syncTimer)
-    }
-    forks = installAgentForks({
-      sessions: ctx.sessions,
-      ownerOf: id => roster.getSnapshot().agentOf[id],
-      hasAgent: id => roster.getSnapshot().agentsById[id] !== undefined,
-      pending: pendingAdopt,
-      ready: async () => { if (!roster.getSnapshot().ready) await pull() },
-      adopt: (agentId, sessionId) => call('agent-adopt', { agentId, sessionId }),
-      refresh: pull,
-      report: (error, source) => actions.reportError(error, source),
-      storage: globalThis.localStorage,
-      onPendingChange: syncTimer,
-    })
-    const onChange = () => {
-      if (stopped) return
-      if (forks.hasPending()) reconcile()
-      else syncTimer()
-    }
-    const onStorage = (event) => {
-      if (!stopped && (event.key === null || event.key === STORAGE.agentForks)) reconcile()
-    }
-    const offRoster = roster.subscribe(onChange)
-    const offList = ctx.sessions.list.subscribe(onChange)
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('storage', onStorage)
-    }
-    reconcile()
-    return () => {
-      stopped = true
-      offRoster()
-      offList()
-      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
-        window.removeEventListener('storage', onStorage)
-      }
-      if (timer) { clearInterval(timer); timer = 0 }
-      return forks.dispose()
-    }
-  }, 'ds-bot: Agent forks')
-
-  // The main view decides `plain`: a DSH Agent Session keeps the Bot shell but
-  // withdraws the conversation replacements, so the native dsh page shows. The
-  // hero's workspace picker creates a blank Session, adopted into the same Agent;
-  // Bot menu forks use session-fork. Native forks are never intercepted.
-  ctx.effect(() => {
-    let previous
     const sync = () => {
       const list = ctx.sessions.list.getSnapshot()
       const main = Object.values(list.byId ?? {}).find(session => (session?.retainedBy?.mainView ?? 0) > 0)?.id
       const plain = !ownerOfSession(main) || isAgentSessionId(main)
       setPlain(plain)
       if (plain) dropPanels()
-      if (main === previous) return
-      const before = previous
-      previous = main
-      const ours = expected !== null && main === expected
-      expected = null
-      if (ours || main === undefined) return
-      // Adoption is a Bot-mode affair: in Agent mode the native sidebar owns
-      // navigation, and opening an existing Session there must not pull it in.
-      if (surface.getSnapshot().mode !== 'bot') return
-      const agentId = before !== undefined ? agentOfSession(before) : undefined
-      if (agentId === undefined) return
-      const snapshot = roster.getSnapshot()
-      if (snapshot.byId[main] !== undefined || snapshot.roomsById[main] !== undefined || agentOfSession(main) !== undefined) return
-      // Only a blank Session from the workspace picker joins here. Existing
-      // Sessions opened from the native sidebar keep their tools and stay out.
-      const row = list.byId[main]
-      // A subagent child reports the Agent Session as its parent, but adopting it
-      // would steal it from subagent routing — the Host refuses anyway, so skip.
-      if (row?.origin === 'subagent') return
-      if (row?.blank !== true) return
-      pendingAdopt.set(main, agentId)
-      setPlain(true)
-      void call('agent-adopt', { agentId, sessionId: main }).then(() => pull()).catch((error) => {
-        pendingAdopt.delete(main)
-        console.warn('[ds-bot] agent-adopt', error)
-        // The Session never joined the Agent: the sync puts the team surface
-        // back (a Map delete fires no subscription), and the user hears why.
-        sync()
-        actions.reportError(error, 'agent-adopt')
-      })
-      // The hero's workspace picker leaves the blank Session it switched away from
-      // behind; in another workspace it stays empty forever, so it is archived.
-      const next = workspaceOf(main)
-      if (list.byId[before]?.blank === true && next !== undefined && workspaceOf(before) !== next) {
-        void call('agent-archive', { agentId, sessionId: before }).then(() => pull()).catch(() => {})
-      }
     }
     const offList = ctx.sessions.list.subscribe(sync)
     const offRoster = roster.subscribe(sync)

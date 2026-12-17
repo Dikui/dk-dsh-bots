@@ -11,7 +11,6 @@ import { installFrameWatch } from '../src/client/frame-watch.js'
 import { installMotionRest } from '../src/client/motion-rest.js'
 import { openCapture } from '../src/client/speech.js'
 import { createAppViewProxy, createBotBrowsers } from '../src/client/bot-browsers.js'
-import { installAgentForks } from '../src/client/agent-fork.js'
 import { teamActions } from '../src/client/team-actions.js'
 import { createSource } from '../src/client/sources.js'
 import { characterMarkup, markupCache, maskCache, maskOf } from '../src/client/characters.js'
@@ -292,7 +291,7 @@ async function bootClientIndex({ rpc, dsBotApp, storage = makeStorage(), initial
     }
   }
 
-  return { window, document, storage, sessionsList, timers, intervals, dispose, disposeEffect }
+  return { window, document, storage, sessionsList, slotsMap, timers, intervals, dispose, disposeEffect }
 }
 
 // -------------------------------------------------------------------------
@@ -1050,7 +1049,6 @@ test('bot-browsers handles change.live=false without overwriting live or calling
 // -------------------------------------------------------------------------
 // index.js real apply(ctx) integration tests:
 // - computer-cursor-wait 2s backoff isolation
-// - agent-fork cleanup (no orphan interval) & cross-tab storage polling activation
 // - #1967 avatar-refs pull loop does not advance `since` on transient error
 // - installMentions identical-length PNG IEND trailer update
 
@@ -1102,100 +1100,6 @@ test('index.js computer-cursor-wait 2s error backoff is NOT broken by unrelated 
   // Disposing must cancel the active 2000ms backoff timer immediately.
   await app.dispose()
   assert.equal(backoffTimers().length, 0, 'dispose must cancel active 2000ms backoff timer')
-})
-
-test('index.js agent-fork prevents orphan 5s setInterval on dispose and activates polling on cross-tab storage writes', async () => {
-  let releaseAdopt
-  let adoptCalls = 0
-  const storage = makeStorage()
-  storage.setItem(STORAGE.agentForks, JSON.stringify([{ agentId: 'a1', sessionId: 's-pending' }]))
-
-  // Part A: Dispose while adopt/reconcile is in flight -> zero orphan 5000ms interval!
-  const appA = await bootClientIndex({
-    storage,
-    initialSessions: { 's-pending': { id: 's-pending' } },
-    rpc: async (endpoint) => {
-      if (endpoint === 'state') {
-        return {
-          revision: 1,
-          modelsKey: 'm1',
-          bots: [],
-          rooms: [],
-          agents: [{ id: 'a1', sessions: [] }],
-        }
-      }
-      if (endpoint === 'agent-adopt') {
-        adoptCalls += 1
-        await new Promise(resolve => { releaseAdopt = resolve })
-        throw new Error('transient adopt failure')
-      }
-      return {}
-    },
-  })
-  await tick()
-  await tick()
-  assert.equal(adoptCalls, 1)
-
-  const disposePromise = appA.disposeEffect('ds-bot: Agent forks')
-  // Reject the in-flight adopt AFTER dispose started:
-  releaseAdopt()
-  await disposePromise
-  await tick()
-  const orphanIntervals = [...appA.intervals.values()].filter(t => t.ms === 5000)
-  assert.equal(orphanIntervals.length, 0, 'in-flight reconcile finishing after dispose must NEVER leak a 5000ms setInterval')
-  await appA.dispose()
-
-  // Part B: Cross-tab storage write activates 5000ms polling until adopted, then clears it!
-  const storageB = makeStorage()
-  let adoptB = 0
-  let revB = 1
-  const adoptedSessionsB = []
-  const appB = await bootClientIndex({
-    storage: storageB,
-    initialSessions: {},
-    rpc: async (endpoint, payload) => {
-      if (endpoint === 'state') {
-        if (payload?.since === revB) return { unchanged: true, revision: revB }
-        return {
-          revision: revB,
-          modelsKey: 'm1',
-          bots: [],
-          rooms: [],
-          agents: [{ id: 'a1', sessions: [...adoptedSessionsB] }],
-        }
-      }
-      if (endpoint === 'agent-adopt') {
-        adoptB += 1
-        adoptedSessionsB.push(payload.sessionId)
-        revB += 1
-        return { ok: true }
-      }
-      return {}
-    },
-  })
-  await tick()
-  await tick()
-  const forkTimersB = () => [...appB.intervals.values()].filter(t => t.ms === 5000)
-  assert.equal(forkTimersB().length, 0, 'idle window with empty storage must have 0 fork intervals')
-
-  // Another tab writes a pending fork for a session not listed yet, firing a storage event.
-  const crossTabVal = JSON.stringify([{ agentId: 'a1', sessionId: 's-cross' }])
-  storageB.setItem(STORAGE.agentForks, crossTabVal)
-  const evt = new appB.window.Event('storage')
-  Object.defineProperty(evt, 'key', { value: STORAGE.agentForks })
-  Object.defineProperty(evt, 'newValue', { value: crossTabVal })
-  appB.window.dispatchEvent(evt)
-  await tick()
-  await tick()
-  assert.equal(forkTimersB().length, 1, 'cross-tab pending fork in storage must activate 5000ms retry interval')
-
-  // Once the session appears in sessions.list, reconcile adopts it and clears the interval!
-  appB.sessionsList.set({ byId: { 's-cross': { id: 's-cross' } } })
-  await tick()
-  await tick()
-  assert.equal(adoptB, 1)
-  assert.equal(forkTimersB().length, 0, 'interval must stop once cross-tab pending fork is adopted')
-  await appB.dispose()
 })
 
 test('index.js pull loop keeps retrying avatar on transient failure without advancing since, and installMentions detects same-length PNG IEND changes', async () => {
@@ -1351,13 +1255,9 @@ test('index.js pull loop keeps retrying avatar on transient failure without adva
   pollEntry[1].fn()
   await tick()
   assert.equal(typeof releaseAvatar1, 'function', 'pull #1 is in-flight inside avatar fetch')
-  // Trigger concurrent pull #2 (order = 3) via agent-adopt; it reaches call('state') and waits.
-  app2.sessionsList.set({
-    byId: {
-      's-agent-1': { id: 's-agent-1', retainedBy: { mainView: 0 } },
-      's-agent-2': { id: 's-agent-2', blank: true, retainedBy: { mainView: 1 } },
-    },
-  })
+  // Trigger concurrent pull #2 (order = 3) via an action pull; it reaches call('state') and waits.
+  const toastSlot = app2.slotsMap.get('shell.overlay')?.find(entry => entry.id === 'bot-toast')
+  void toastSlot.component({}).props.actions.refreshModels()
   await tick()
   assert.equal(typeof releaseState2, 'function', 'pull #2 is in-flight overlapping pull #1')
   // Release pull #2's state (sets applied = 3 > pull #1's order = 2) right as pull #1 writes cache!
@@ -1888,38 +1788,6 @@ test('LRU helpers and client caches enforce upper bounds (markupCache, maskCache
   assert.equal(Object.keys(turnClock.getSnapshot()).length, 40)
   assert.equal('s-0' in turnClock.getSnapshot(), false)
   assert.equal('s-59' in turnClock.getSnapshot(), true)
-})
-
-test('agent-fork reports hasPending and tracks cross-tab storage entries during reconcile', async () => {
-  const changes = []
-  const store = new Map()
-  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) }
-  const forks = installAgentForks({
-    sessions: { list: { getSnapshot: () => ({ byId: {} }) }, fork: async () => 'x' },
-    ownerOf: () => undefined,
-    hasAgent: () => false,
-    pending: new Map(),
-    adopt: async () => ({}),
-    refresh: async () => {},
-    report: () => {},
-    storage,
-    ready: async () => {},
-    onPendingChange: () => { changes.push(forks.hasPending()) },
-  })
-  assert.equal(forks.hasPending(), false)
-
-  // Another tab writes a pending entry to storage; reconcile must surface it via hasPending().
-  storage.setItem(STORAGE.agentForks, JSON.stringify([{ agentId: 'a1', sessionId: 's-other' }]))
-  await forks.reconcile()
-  assert.equal(forks.hasPending(), true)
-
-  // Clearing storage in the other tab resets hasPending() back to false.
-  storage.setItem(STORAGE.agentForks, '[]')
-  await forks.reconcile()
-  assert.equal(forks.hasPending(), false)
-
-  await forks.dispose()
-  assert.deepEqual(changes, [true, false])
 })
 
 test('BtwTail skips turnFacts and watchTurns when the session has no btw cards', async () => {

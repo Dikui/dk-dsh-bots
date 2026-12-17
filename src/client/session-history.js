@@ -85,7 +85,6 @@ export function isSessionNavigationBlocked({
     ui.shortcuts
     || ui.palette
     || ui.groupSearch
-    || ui.releaseNotes
     || ui.memory
     || ui.settings
     || ui.newChat

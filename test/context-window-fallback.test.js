@@ -7,16 +7,12 @@ import * as PiAiPlugin from '@deepseek-ai/dsh-llm-pi-ai'
 import { install as installContextRuntime, isTokenContextOverflow, parseContextWindowLimit } from '../src/host/context-runtime.js'
 import { install as installModels } from '../src/host/models.js'
 import { install as installParts } from '../src/host/parts.js'
-import { DEEPSEEK_DEFAULTS, PI_AI_DEFAULTS, install as installProviders } from '../src/host/providers.js'
+import { install as installProviders } from '../src/host/providers.js'
 import { DEFAULT_WINDOW, linesFor } from '../src/host/steward.js'
 import { fakeContext } from './fake-ctx.js'
 
 test('undeclared model window defaults are conservative (128k) instead of inflated 500k/1M', async () => {
   assert.equal(DEFAULT_WINDOW, 128_000)
-  assert.equal(PI_AI_DEFAULTS.contextWindow, 128_000)
-  assert.equal(DEEPSEEK_DEFAULTS.contextWindow, 128_000)
-  assert.ok(PI_AI_DEFAULTS.maxTokens < PI_AI_DEFAULTS.contextWindow)
-  assert.ok(DEEPSEEK_DEFAULTS.maxTokens < DEEPSEEK_DEFAULTS.contextWindow)
 
   // Steward fallback uses 128k -> check line ~102.4k instead of 400k.
   const fallbackLines = linesFor({})
@@ -24,8 +20,8 @@ test('undeclared model window defaults are conservative (128k) instead of inflat
   assert.equal(fallbackLines.check, 102_400)
   assert.equal(fallbackLines.hard, 121_600)
 
-  // providerDetail preserves explicit profile.defaultContextWindow (e.g. DeepSeek 1M),
-  // and falls back to conservative 128k when omitted.
+  // Undeclared custom pi-ai route falls back to conservative 128k while explicit
+  // profile.defaultContextWindow (e.g. DeepSeek 1M) is preserved.
   const services = {
     settings: {
       describe: () => [
@@ -47,18 +43,19 @@ test('undeclared model window defaults are conservative (128k) instead of inflat
         { provider: 'ollama', displayName: 'Ollama', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'ollama'], declared: true },
       ],
       discoverModels: async () => [],
+      resolveModelInfo: async () => ({ context: { contextWindow: 1_000_000 } }),
     },
   }
   const rt = { ctx, state: { bots: {} } }
   installModels(rt)
   installProviders(rt)
+  const cr = installContextRuntime(rt)
 
-  const dsDetail = await rt.providerDetail('deepseek-official')
-  assert.equal(dsDetail.models.defaults.contextWindow, 1_000_000, 'explicit DeepSeek profile defaultContextWindow is preserved')
+  const dsWin = await cr.resolveWindow({ id: 's-ds', requestHeader: () => ({ config: { provider: 'deepseek-official', model: 'deepseek-chat' } }) })
+  assert.equal(dsWin.window, 1_000_000, 'explicit DeepSeek profile defaultContextWindow is preserved')
 
-  const ollamaDetail = await rt.providerDetail('ollama')
-  assert.equal(ollamaDetail.models.defaults.contextWindow, 128_000, 'undeclared custom pi-ai route defaults to conservative 128k')
-  assert.equal(ollamaDetail.models.defaults.maxTokens, 16_384)
+  const ollamaWin = await cr.resolveWindow({ id: 's-ollama', requestHeader: () => ({ config: { provider: 'ollama', model: 'qwen3' } }) })
+  assert.equal(ollamaWin.window, 128_000, 'undeclared custom pi-ai route defaults to conservative 128k')
 })
 
 test('parseContextWindowLimit extracts real provider limits without misparsing input sizes, status codes, rate limits, or output limits', () => {
@@ -344,9 +341,9 @@ test('learned ceilings reset cleanly on provider endpoint/metadata updates witho
   assert.equal((await cr.resolveWindow(otherSession)).window, 16_384)
   assert.equal((await cr.resolveWindow(customSession)).window, 24_576)
 
-  // 1) Saving gateway (which fires shared-namespace settings/document-updated('llm-pi-ai') AND
+  // 1) Updating gateway in settings (firing shared-namespace settings/document-updated('llm-pi-ai') AND
   // llm/adapters-updated) clears gateway's learned ceiling without wiping unchanged `other`.
-  await rt.saveProvider({ provider: 'gateway', revision, patch: { baseURL: 'http://new-gateway.local:8000/v1' } })
+  await settings.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', 'gateway', 'baseURL'], value: 'http://new-gateway.local:8000/v1' }])
   const gwAfterSave = await cr.resolveWindow(gwSession)
   assert.equal(gwAfterSave.window, 128_000)
   assert.equal(gwAfterSave.source, 'model-declared')
@@ -740,9 +737,9 @@ test('stale in-flight request from old endpoint is discarded after provider swit
     : undefined)
   dispatchStream(0)
 
-  // 2) While request is in flight, user switches `gateway` to a new 128k endpoint via saveProvider.
-  const detail = await rt.providerDetail('gateway')
-  await rt.saveProvider({ provider: 'gateway', revision: detail.revision, patch: { baseURL: 'http://new-128k.local:8000/v1' } })
+  // 2) While request is in flight, user switches `gateway` to a new 128k endpoint via DSH settings.
+  await settings.mutate('llm-pi-ai', [{ op: 'set', path: ['providers', 'gateway', 'baseURL'], value: 'http://new-128k.local:8000/v1' }])
+  for (const fn of ctx.listeners.get('settings/document-updated') ?? []) fn('llm-pi-ai', revision)
 
   // 3) Late overflow error from the old endpoint arrives on agent/request-error.
   const reqErrListeners = ctx.listeners.get('agent/request-error') ?? []
@@ -849,24 +846,17 @@ test('real dsh-llm-pi-ai custom ID-only model ignores DSH synthetic 1M default a
   assert.equal(localWin.window, 128_000, 'ID-only custom pi-ai model must fall back to 128k')
   assert.equal(localWin.source, 'default')
 
-  // 2) providerDetail on real PiAiConfig-validated settings still surfaces conservative 128k / 16k defaults!
-  const ollamaDetail = await rt.providerDetail('ollama')
-  assert.equal(ollamaDetail.models.defaults.contextWindow, 128_000)
-  assert.equal(ollamaDetail.models.defaults.maxTokens, 16_384)
-
-  // 3) Model with explicit user-declared contextWindow: 1,000,000 is preserved as 'model-declared'!
+  // 2) Model with explicit user-declared contextWindow: 1,000,000 is preserved as 'model-declared'!
   const explicitModelSession = { id: 's-1m-model', requestHeader: () => ({ config: { provider: 'ollama', model: 'explicit-1m' } }) }
   const explicitModelWin = await cr.resolveWindow(explicitModelSession)
   assert.equal(explicitModelWin.window, 1_000_000)
   assert.equal(explicitModelWin.source, 'model-declared')
 
-  // 4) Provider with explicit user-declared defaultContextWindow: 1,000,000 is preserved as 'model-declared'!
+  // 3) Provider with explicit user-declared defaultContextWindow: 1,000,000 is preserved as 'model-declared'!
   const explicitProvSession = { id: 's-1m-prov', requestHeader: () => ({ config: { provider: 'explicit-default-gw', model: 'big-model' } }) }
   const explicitProvWin = await cr.resolveWindow(explicitProvSession)
   assert.equal(explicitProvWin.window, 1_000_000)
   assert.equal(explicitProvWin.source, 'model-declared')
-  const explicitProvDetail = await rt.providerDetail('explicit-default-gw')
-  assert.equal(explicitProvDetail.models.defaults.contextWindow, 1_000_000)
 })
 
 test('unparsed overflow at/past known hard line does not falsely shrink a healthy declared window, while premature or explicit overflows still learn', async () => {
@@ -1018,9 +1008,6 @@ test('inherited (base) custom pi-ai routes ignore schema-filled 1M defaults whil
   })
   assert.equal(idOnlyWithout.window, 128_000, 'inherited ID-only custom model falls back to 128k without configEditor')
   assert.equal(idOnlyWithout.source, 'default')
-  const detailWithout = await withoutEditor.rt.providerDetail('inherited-ollama')
-  assert.equal(detailWithout.models.defaults.contextWindow, 128_000, 'providerDetail ignores schema-filled base 1M')
-  assert.equal(detailWithout.models.defaults.maxTokens, 16_384, 'providerDetail ignores schema-filled base 128k maxTokens')
 
   // Model-entry contextWindow: 1_000_000 and non-1M base defaultContextWindow stay explicit even without configEditor.
   const entry1mWithout = await withoutEditor.cr.resolveWindow({
@@ -1046,9 +1033,6 @@ test('inherited (base) custom pi-ai routes ignore schema-filled 1M defaults whil
   })
   assert.equal(idOnlyWith.window, 128_000, 'inherited ID-only custom model falls back to 128k with configEditor')
   assert.equal(idOnlyWith.source, 'default')
-  const detailOmittedWith = await withEditor.rt.providerDetail('inherited-ollama')
-  assert.equal(detailOmittedWith.models.defaults.contextWindow, 128_000)
-  assert.equal(detailOmittedWith.models.defaults.maxTokens, 16_384)
 
   const explicitBase1mWith = await withEditor.cr.resolveWindow({
     id: 's5',
@@ -1056,8 +1040,6 @@ test('inherited (base) custom pi-ai routes ignore schema-filled 1M defaults whil
   })
   assert.equal(explicitBase1mWith.window, 1_000_000, 'explicit inherited defaultContextWindow: 1M is honored via configEditor')
   assert.equal(explicitBase1mWith.source, 'model-declared')
-  const detailExplicit1m = await withEditor.rt.providerDetail('inherited-explicit-1m')
-  assert.equal(detailExplicit1m.models.defaults.contextWindow, 1_000_000)
 })
 
 test('unknown-window (source: default) unnumbered overflow at/above fallback hard line learns ceiling and shrinks checkpoint retry', async () => {

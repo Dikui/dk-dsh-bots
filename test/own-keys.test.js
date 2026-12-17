@@ -107,8 +107,6 @@ const ENDPOINTS = [
   ['earlier', id => ({ sessionId: id })],
   ['run-stats', id => ({ botId: id })],
   ['send', id => ({ sessionId: id, text: 'hi' })],
-  ['agent-session', id => ({ agentId: id })],
-  ['remove-agent', id => ({ agentId: id })],
 ]
 
 test('api endpoints answer an inherited name like any unknown id and never write through it', async (t) => {

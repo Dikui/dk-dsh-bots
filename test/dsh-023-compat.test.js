@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  isModernToolRegistry,
   lookupExecutableTool,
   resolveExecutionDefinition,
 } from '../src/host/dsh-tools-compat.js'
@@ -24,20 +23,11 @@ import { fakeContext } from './fake-ctx.js'
 
 test('resolveExecutionDefinition uses exec.definition on 0.2.3 without falling back to live registry', async () => {
   const agent = { id: 'a1' }
-  const v022 = {
-    schemas: () => [{ name: 'bash' }],
-    executable: (name) => (name === 'bash' ? { name: 'bash', from: 'executable' } : undefined),
-    get: (name) => ({ name, from: 'get' }),
-  }
-  assert.equal(isModernToolRegistry(v022), false)
-  assert.deepEqual(resolveExecutionDefinition(v022, { name: 'bash', agent }), { name: 'bash', from: 'executable' })
-
   const directDef = { name: 'bash', from: 'exec.definition' }
   const v023 = {
     getAll: () => [directDef],
     get: (name) => (name === 'bash' ? directDef : undefined),
   }
-  assert.equal(isModernToolRegistry(v023), true)
   assert.equal(resolveExecutionDefinition(v023, { name: 'bash', agent, definition: directDef }), directDef)
   // Missing or undefined exec.definition on 0.2.3 must stay undefined so DSH rejects unknown/replaced tools.
   assert.equal(resolveExecutionDefinition(v023, { name: 'bash', agent }), undefined)
@@ -361,15 +351,8 @@ test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.
     return { declares: def => map.get(def.name) === def }
   }
 
-  // 1. Unit checks for lookupExecutableTool across 0.2.2, 0.2.3 direct (with & without toolStep),
+  // 1. Unit checks for lookupExecutableTool across 0.2.3 direct (with & without toolStep),
   // 0.2.3 nested PTC (with & without private registered()), and throwing registries.
-  const v022 = {
-    definitions: () => [shellDef, readDef, shadowedDef],
-    executable: (name) => (name === nativeName ? shellDef : name === 'read' ? readDef : undefined),
-  }
-  assert.equal(lookupExecutableTool(v022, nativeName, { agent }), shellDef)
-  assert.equal(lookupExecutableTool(v022, 'grep', { agent }), undefined)
-
   const v023Direct = {
     getAll: () => [shellDef, readDef, shadowedDef, nonProgramDef],
     get: (name) => (name === nativeName ? shellDef : name === 'read' ? readDef : name === 'custom_non_program' ? nonProgramDef : undefined),

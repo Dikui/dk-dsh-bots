@@ -1109,13 +1109,11 @@ test('cleanText scrubs URL-encoded private names in query values and avoids pros
   await rt.stop()
 })
 
-test('noteFailure deep-sanitizes arbitrary extended fields and blocks telemetry.noteError for private sources without sessionId', async (t) => {
+test('noteFailure deep-sanitizes arbitrary extended fields for private sources without sessionId', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-extra-fields-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
-  const telemetryCalls = []
   const rt = host(home, {
-    telemetry: { noteError: payload => telemetryCalls.push(payload) },
     state: {
       bots: {
         pub: { id: 'pub', name: 'Chief', model: 'deepseek/deepseek-chat' },
@@ -1135,8 +1133,7 @@ test('noteFailure deep-sanitizes arbitrary extended fields and blocks telemetry.
   cyclic.self = cyclic
   const nullProto = Object.assign(Object.create(null), { secret: 'sk-abcdef123456', path: '/Users/Shared/secret.txt' })
 
-  // 1. Private group identified ONLY via `where` (no sessionId, no bot/botId) must NOT call telemetry.noteError,
-  //    and extended fields (nested objects, arrays, null-proto, URL, Error, cycles) must be sanitized before disk write.
+  // 1. Extended fields (nested objects, arrays, null-proto, URL, Error, cycles) are sanitized before disk write.
   rt.noteFailure({
     source: 'turn',
     text: 'group turn error',
@@ -1144,7 +1141,7 @@ test('noteFailure deep-sanitizes arbitrary extended fields and blocks telemetry.
     detail: 'token Bearer secretToken123 at /private/diary/note.md',
     nested: { list: ['PrivateDiary', nullProto], err: new Error('fail at /Users/Shared/key.pem'), cyclic },
   })
-  // 2. Private archive identified ONLY via `where` or `archiveId` (no sessionId) must also be gated from telemetry.
+  // 2. Private archive failure is also sanitized.
   rt.noteFailure({
     source: 'host',
     text: 'archive load failed',
@@ -1156,7 +1153,7 @@ test('noteFailure deep-sanitizes arbitrary extended fields and blocks telemetry.
     text: 'archive cleanup failed',
     archiveId: 'arch-1',
   })
-  // 3. Public error still reaches telemetry.noteError while its extended fields are still sanitized.
+  // 3. Public error URL credentials are sanitized as well.
   rt.noteFailure({
     source: 'host',
     text: 'public failure',
@@ -1166,8 +1163,6 @@ test('noteFailure deep-sanitizes arbitrary extended fields and blocks telemetry.
   })
 
   await rt.stop()
-  assert.equal(telemetryCalls.length, 1, 'only the non-private error may reach telemetry.noteError')
-  assert.equal(telemetryCalls[0].bot, 'Chief')
 
   const rawLog = readFileSync(join(home, 'logs', 'diagnostics.jsonl'), 'utf8')
   for (const leaked of ['PrivateDiary', 'Secret Council', 'OldDiary', 'arch-1', 'secretToken123', 'OpaqueSecret123', 'PublicLeak123', 'sk-abcdef123456', 'sk-9876543210ab', '/private/diary', '/private/archives', '/Users/Shared', 'u:p']) {

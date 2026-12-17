@@ -1,7 +1,7 @@
 import { createElement as h, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { currentPart, isHiddenTurn } from './text.js'
 import { CheckIcon, CopyIcon } from './icons.js'
-import { ModelKeyCard, manageModels } from './model-menu.js'
+import { manageModels } from './model-menu.js'
 import { extractProviderReason, isAuthLikeFailure, knownFailure, shouldShowProviderReason } from './diagnostics.js'
 import { hostText, t } from './i18n.js'
 import { useRosterPick } from './memo.js'
@@ -249,7 +249,6 @@ export function FailureCell({ node, sessionId, useRoster, useTurnClock, actions 
   const account = useAccountView(actions)
   const signedIn = account?.status === 'credential-stored'
   const topUp = topUpOf(account)
-  const [keying, setKeying] = useState(false)
   const [retry, setRetry] = useState('idle')
   const [switching, setSwitching] = useState('idle')
   const [error, setError] = useState('')
@@ -291,7 +290,6 @@ export function FailureCell({ node, sessionId, useRoster, useTurnClock, actions 
   if (!current) return settled()
   const official = provider === OFFICIAL
   const canSignIn = typeof actions.signIn === 'function' && actions.canSignIn?.() === true
-  const keyHere = typeof actions.setProviderKey === 'function' && provider !== undefined
   const keyElsewhere = official && actions.openHarnessOnboarding ? () => actions.openHarnessOnboarding(OFFICIAL) : manageModels(actions)
   const viaAccount = () => {
     if (signedIn) { moveToAccount(); return }
@@ -306,8 +304,8 @@ export function FailureCell({ node, sessionId, useRoster, useTurnClock, actions 
       .then(() => setSwitching('sent'), (failure) => { setSwitching('idle'); setError(hostText(failure?.message ?? String(failure))) })
   }
   const runs = {
-    key: keyHere ? () => setKeying(value => !value) : keyElsewhere,
-    rekey: keyHere ? () => setKeying(value => !value) : keyElsewhere,
+    key: keyElsewhere,
+    rekey: keyElsewhere,
     'sign-in': viaAccount,
     'use-account': viaAccount,
     'sign-in-again': () => actions.signIn(),
@@ -341,8 +339,7 @@ export function FailureCell({ node, sessionId, useRoster, useTurnClock, actions 
     if (fix === 'new-part') {
       return h('button', { key: fix, type: 'button', className, disabled: switching !== 'idle', onClick: () => startNewPart() }, switching === 'idle' ? FIX_LABELS[fix](data.code) : t('Starting a new part…'))
     }
-    const toggles = keyHere && (fix === 'key' || fix === 'rekey')
-    return h('button', { key: fix, type: 'button', className, 'aria-expanded': toggles ? keying : undefined, onClick: () => runs[fix]() }, FIX_LABELS[fix](signedIn))
+    return h('button', { key: fix, type: 'button', className, onClick: () => runs[fix]() }, FIX_LABELS[fix](signedIn))
   }
   const paused = PAUSED_CODES.has(data.code)
   const retryButton = primary => h('button', { key: 'retry', type: 'button', className: primary ? 'bt-send bt-fail-go' : 'bt-soft bt-soft-sm', disabled: retry !== 'idle', onClick: resume }, retry === 'idle' ? (paused ? t('Continue') : t('Retry')) : (paused ? t('Continuing…') : t('Retrying…')))
@@ -365,7 +362,6 @@ export function FailureCell({ node, sessionId, useRoster, useTurnClock, actions 
     reason ? h('div', { className: 'bt-fail-reason', 'data-provider-reason': '' }, reason) : null,
     repeatedCleanPart ? h('div', { className: 'bt-fail-hint' }, t('Failed {count} times in a row. Starting a clean part can clear stuck context or upstream blocks.', { count: repeatedCount })) : null,
     h('div', { className: 'bt-fail-actions' }, row),
-    keying && keyHere ? h(ModelKeyCard, { model: { provider, providerName: providerName(roster, provider) }, actions, onSaved: () => setKeying(false) }) : null,
     error ? h('div', { className: 'bt-fail-error', role: 'alert' }, error) : null,
     h(TechnicalDetails, { facts }))
 }
@@ -383,8 +379,6 @@ export const TURN_ERROR_CSS = `
 .bt-fail-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-left:15px}
 .bt-fail-actions .bt-fail-go{height:28px;padding:0 12px;font:inherit;font-size:12px}
 .bt-fail-link{display:inline-flex;align-items:center;box-sizing:border-box;text-decoration:none}
-.bt-fail:has(.bt-model-key){width:min(480px,86%)}
-.bt-fail .bt-q.bt-model-key{margin:0 0 0 15px;width:auto;padding:0;background:none;box-shadow:none;border-radius:0;animation:none}
 .bt-fail-error{margin-left:15px;font-size:12px;line-height:17px;color:var(--bt-danger);overflow-wrap:anywhere}
 .bt-fail-tech{margin-left:15px;font-size:12px;line-height:17px;color:var(--bt-ink-2)}
 .bt-fail-tech summary{width:max-content;cursor:pointer;color:var(--bt-ink-3)}

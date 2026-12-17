@@ -117,11 +117,6 @@ export function PhonePage({ roster, actions, Section, Row }) {
   const mode = effectiveMode(phone)
   const ts = { ...DEFAULT_TS, ...(phone.tailscale ?? {}) }
   const ssh = { ...DEFAULT_SSH, ...(phone.ssh ?? {}), commands: { ...DEFAULT_SSH.commands, ...(phone.ssh?.commands ?? {}) } }
-  const cloudAuth = roster.cloudAuth ?? null
-  const cloudSignedIn = Boolean(cloudAuth?.signedIn && cloudAuth?.user)
-  const showCloudRow = typeof actions.cloudAuthStatus === 'function' && Boolean(actions.openSettings) && (
-    mode === 'official' || (mode === 'custom-relay' && (cloudSignedIn || phone.authRequired))
-  )
 
   const savedCustomServer = phone.customServer ?? (phone.server && phone.server !== OFFICIAL_RELAY ? phone.server : '')
   const [server, setServer] = useState(savedCustomServer)
@@ -354,18 +349,6 @@ export function PhonePage({ roster, actions, Section, Row }) {
           }, t(label))))),
 
       // Official relay details
-      showCloudRow ? h(Row, {
-        label: t('DS Bot'),
-        hint: cloudSignedIn
-          ? (cloudAuth.user.displayName || cloudAuth.user.email || t('Signed in'))
-          : (phone.authRequired ? t('Sign in required for this Relay Server') : t('Not signed in')),
-        className: !cloudSignedIn && phone.authRequired ? 'bt-phone-warn' : '',
-      },
-      h('button', {
-        type: 'button',
-        className: !cloudSignedIn && phone.authRequired ? 'bt-send bt-soft-sm' : 'bt-soft bt-soft-sm',
-        onClick: () => actions.openSettings('account'),
-      }, cloudSignedIn ? t('Manage') : t('Sign in'))) : null,
       mode === 'official'
         ? h(Row, { label: t('Server'), hint: serverHost(OFFICIAL_RELAY) })
         : null,

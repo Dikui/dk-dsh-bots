@@ -1081,23 +1081,10 @@ export function install(rt) {
     // Frames only: the first line repeats the message, which is already the text.
     const frames = typeof stack === 'string' ? stack.split('\n').filter(line => /^\s+at /.test(line)).slice(0, STACK_LINES).map(line => line.trim()) : []
     if (frames.length > 0) entry.stack = frames.join('\n')
-    const { entry: stored, privateSource } = sanitizeEntryWithMeta(entry)
+    const { entry: stored } = sanitizeEntryWithMeta(entry)
     fresh.push(stored)
     if (fresh.length > KEEP) fresh = fresh.slice(-KEEP)
     append(stored)
-    if (!privateSource && (level === 'error' || (level === 'warn' && typeof stack === 'string' && stack !== ''))) {
-      const errName = errorName ?? /^([A-Za-z][A-Za-z0-9_]*Error)\b/.exec(String(text ?? ''))?.[1]
-      void rt.telemetry?.noteError({
-        source: source === 'api' ? 'host' : source,
-        errorName: errName ?? 'Error',
-        code: fields.code,
-        where: fields.where,
-        stack,
-        bot: fields.bot,
-        botId: fields.botId,
-        sessionId: fields.sessionId,
-      })
-    }
     return stored
   }
 

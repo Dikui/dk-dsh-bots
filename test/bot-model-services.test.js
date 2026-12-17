@@ -66,7 +66,7 @@ export function fixture(t, { home = mkdtempSync(join(tmpdir(), 'bot-model-test-'
 
 test('the Bot host mounts no private API providers or key store', (t) => {
   const { rt, native } = fixture(t)
-  const { llm, agentDefaultModel } = rt.botModelServices
+  const { llm } = rt.botModelServices
   // Listings are DSH's own registry, and `stream`/`registerAdapter` are DSH's calls:
   // no second registry answers for a DSH provider, and nothing is registered on DSH.
   assert.equal(rt.botModelServices.native, true)

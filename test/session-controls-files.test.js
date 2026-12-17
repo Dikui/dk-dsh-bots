@@ -11,15 +11,13 @@ import { install as installSessionControls } from '../src/host/session-controls.
 import { install as installWorkspacePanel } from '../src/host/workspace-panel.js'
 import { flushDrafts, keepDraft, readDraftText } from '../src/client/draft-keep.js'
 
-function createControlsRuntime(rootDir, { dshHome, bots, rooms, agents, liveAgents, fileReferences, sessionController, sessionPersistence, resolveAgentSpy } = {}) {
+function createControlsRuntime(rootDir, { dshHome, bots, rooms, liveAgents, sessionController, sessionPersistence, resolveAgentSpy } = {}) {
   const botMap = bots ?? { b1: { id: 'b1', name: 'Chief', sessionId: 'b1' } }
   const roomMap = rooms ?? { r1: { id: 'r1', name: 'Launch', sessionId: 'r1', members: ['b1'] } }
-  const agentMap = agents ?? {}
   const chatMap = new Map(Object.values(botMap).map(b => [b.sessionId ?? b.id, b.id]))
   const groupMap = new Map(Object.values(roomMap).map(r => [r.sessionId ?? r.id, r.id]))
   const services = new Map()
   services.set('agents', { get: id => liveAgents?.get(id) })
-  if (fileReferences) services.set('fileReferences', fileReferences)
   if (sessionPersistence) services.set('sessionPersistence', sessionPersistence)
   const ctx = {
     get: name => services.get(name),
@@ -38,11 +36,10 @@ function createControlsRuntime(rootDir, { dshHome, bots, rooms, agents, liveAgen
     config: {},
     dshHome,
     home: join(dshHome, 'bot'),
-    state: { revision: 1, workspaceId: 'ws-1', bots: botMap, rooms: roomMap, agents: agentMap },
+    state: { revision: 1, workspaceId: 'ws-1', bots: botMap, rooms: roomMap },
     load: async () => {},
     onSaved: () => () => {},
     botOf: id => botMap[id],
-    agentOf: id => Object.values(agentMap).find(a => a.sessions?.includes(id)),
     selfOf: id => chatMap.get(id),
     chatOwners: chatMap,
     roomOf: id => roomMap[id],
@@ -107,53 +104,24 @@ test('W6 PR C: sessionFiles never wakes cold Bot/group sessions, excludes protec
   const dotRes = await rt.sessionControlsEndpoint('files', { sessionId: 'b1', query: '.dsh' })
   assert.deepEqual(dotRes.files, [], 'dot-query must still never expose protected .dsh/secrets data')
 
-  // 3. Live Classic Agent session filters protected/escaping entries returned by fileReferences.list.
-  const classicSessionId = 'classic-s1'
-  const liveAgents = new Map([[classicSessionId, { id: classicSessionId }]])
-  const { rt: classicRt } = createControlsRuntime(parentDir, {
+  // 3. Live Bot session filters protected/escaping workspace entries without waking extra agents.
+  const liveAgents = new Map([['b1', { id: 'b1' }]])
+  const { rt: liveRt } = createControlsRuntime(parentDir, {
     dshHome,
-    agents: { a1: { id: 'a1', sessions: [classicSessionId], workDir: parentDir } },
     liveAgents,
-    fileReferences: {
-      list: async () => [
-        { path: 'src/app.js', kind: 'file' },
-        { path: '.dsh/bot/secrets.enc', kind: 'file' },
-        { path: 'escape-file.txt', kind: 'file' },
-        { path: join(outsideDir, 'outside.txt'), kind: 'file' },
-      ],
-    },
     resolveAgentSpy: id => wakeCalls.push(id),
   })
-  const classicRes = await classicRt.sessionControlsEndpoint('files', { sessionId: classicSessionId, query: '' })
-  assert.deepEqual(classicRes.files, [{ path: 'src/app.js', kind: 'file' }])
+  const liveRes = await liveRt.sessionControlsEndpoint('files', { sessionId: 'b1', query: '' })
+  assert.deepEqual(liveRes.files, [
+    { path: 'README.md', kind: 'file' },
+    { path: 'src', kind: 'directory' },
+    { path: 'src/app.js', kind: 'file' },
+  ])
   assert.deepEqual(wakeCalls, [])
 
-  // 4. Cold Classic session in a separate project workspace lists that project's files
-  // passively (without waking the agent), and never falls back to the team workspace
-  // when no passive cwd is available.
-  const projectDir = mkdtempSync(join(tmpdir(), 'dsb-sf-proj-'))
-  t.after(() => rmSync(projectDir, { recursive: true, force: true }))
-  writeFileSync(join(projectDir, 'PROJECT_ONLY.md'), '# Project\n')
-
-  const coldWithCwd = 'classic-cold-proj'
-  const coldNoCwd = 'classic-cold-unknown'
-  const { rt: coldRt } = createControlsRuntime(parentDir, {
-    dshHome,
-    agents: { a1: { id: 'a1', sessions: [coldWithCwd, coldNoCwd] } },
-    sessionController: {
-      list: async () => ({
-        items: [
-          { sessionId: coldWithCwd, cwd: projectDir },
-          { sessionId: coldNoCwd },
-        ],
-      }),
-    },
-    resolveAgentSpy: id => wakeCalls.push(id),
-  })
-  const coldProjRes = await coldRt.sessionControlsEndpoint('files', { sessionId: coldWithCwd, query: '' })
-  assert.deepEqual(coldProjRes.files, [{ path: 'PROJECT_ONLY.md', kind: 'file' }])
-  const coldUnknownRes = await coldRt.sessionControlsEndpoint('files', { sessionId: coldNoCwd, query: '' })
-  assert.deepEqual(coldUnknownRes.files, [], 'cold Classic session without recoverable cwd must not leak team workspace files')
+  // 4. Unowned/foreign session IDs never leak workspace files and never wake agents.
+  const foreignRes = await liveRt.sessionControlsEndpoint('files', { sessionId: 'foreign-s1', query: '' })
+  assert.deepEqual(foreignRes.files, [], 'unowned session must not leak team workspace files')
   assert.deepEqual(wakeCalls, [])
 })
 

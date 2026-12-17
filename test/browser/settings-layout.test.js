@@ -442,7 +442,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       contents: `
         import { SHELL_CSS } from './src/client/styles.js'
         import { SECRET_CSS } from './src/client/secret-card.js'
-        import { PROVIDERS_CSS } from './src/client/providers-page.js'
         import { AGENT_PRESET_CSS } from './src/client/agent-preset-menu.js'
         import { MODEL_CSS } from './src/client/model-menu.js'
         import { FOLDER_CSS } from './src/client/folder-menu.js'
@@ -458,7 +457,7 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         export const SHEETS = [
           COMPUTER_CSS,
           SHELL_CSS,
-          SECRET_CSS + PROVIDERS_CSS,
+          SECRET_CSS,
           AGENT_PRESET_CSS,
           MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS,
           SCHEDULE_CSS,
@@ -563,15 +562,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         </div>
       </section>
       <section class="bt-set-section">
-        <div class="bt-set-card" data-card="provider-summary">
-          <button type="button" class="bt-set-row bt-pv-row" id="row-provider-summary">
-            <span class="bt-pv-logo" data-size="32">D</span>
-            <span class="bt-set-copy"><span class="bt-pv-row-title">DeepSeek OpenAI</span><span class="bt-set-hint">2 models</span></span>
-            <span class="bt-set-control"><span class="bt-pv-state" data-state="outside" title="Key set outside DS Bot"><span class="bt-pv-state-text">Key set outside DS Bot</span></span><span class="bt-pv-chevron">›</span></span>
-          </button>
-        </div>
-      </section>
-      <section class="bt-set-section">
         <div class="bt-set-card" data-card="runmode-drawer-confirm">
           <div class="bt-set-row bt-bs-row bt-bs-stack bt-runmode-drawer-row" id="row-runmode-drawer">
             <button type="button" class="bt-model-trigger"><span class="bt-model-copy"><span class="bt-model-name">Muse Ember 1.1</span><span class="bt-model-provider">keepai · Xhigh</span></span><span class="bt-model-caret">▾</span></button>
@@ -663,11 +653,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       }
       const createCard = scope.querySelector('#create-card-probe')
       const createCardOverflow = createCard ? createCard.scrollWidth > createCard.clientWidth + 1 : false
-      const provRow = scope.querySelector('#row-provider-summary')
-      const provCopy = provRow.querySelector('.bt-set-copy').getBoundingClientRect()
-      const provCtrl = provRow.querySelector('.bt-set-control').getBoundingClientRect()
-      const provOverlap = provCopy.right > provCtrl.left + 1 && provCopy.bottom > provCtrl.top + 1 && provCtrl.bottom > provCopy.top + 1
-      const providerSummary = { copyW: Math.round(provCopy.width), overlap: provOverlap }
       const rmCard = scope.querySelector('[data-card="runmode-drawer-confirm"]')
       const rmTrigger = rmCard.querySelector('#row-runmode-drawer .bt-model-trigger')
       const rmCollapse = rmCard.querySelector('.bt-collapse')
@@ -691,7 +676,7 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         globalPadTop: parseFloat(glCs.paddingTop),
         globalOverflow: glCard.scrollWidth > glCard.clientWidth + 1,
       }
-      return { overflowCards, createCardOverflow, providerSummary, runModeConfirm, rows }
+      return { overflowCards, createCardOverflow, runModeConfirm, rows }
     }
     return Object.fromEntries([...document.querySelectorAll('.wrap')].map(el => [el.id, inspect(el.id)]))
   }
@@ -749,8 +734,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
           assert.ok(r.ctrlW >= r.innerCtrlW - 1, `${scopeName} ${id} control compressed: ${JSON.stringify(r)}`)
           assert.ok(r.copyW >= 120, `${scopeName} ${id} copy squeezed: ${JSON.stringify(r)}`)
         }
-        assert.equal(report[scopeName].providerSummary.overlap, false, `${scopeName} provider summary overlapped: ${JSON.stringify(report[scopeName].providerSummary)}`)
-        assert.ok(report[scopeName].providerSummary.copyW >= 100, `${scopeName} provider summary copy squeezed: ${JSON.stringify(report[scopeName].providerSummary)}`)
       }
       assert.ok(report.narrow.rows['row-label'].hintH <= 24, `narrow label hint wrapped excessively: ${JSON.stringify(report.narrow.rows['row-label'])}`)
       assert.ok(report.narrow.rows['row-group-name'].hintH <= 24, `narrow group name hint wrapped excessively: ${JSON.stringify(report.narrow.rows['row-group-name'])}`)
@@ -798,8 +781,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
           assert.equal(r.clipped, false, `${vpName} ${id} clipped: ${JSON.stringify(r)}`)
           assert.ok(r.ctrlW >= r.innerCtrlW - 1, `${vpName} ${id} control compressed: ${JSON.stringify(r)}`)
         }
-        assert.equal(vpReport.providerSummary.overlap, false, `${vpName} provider summary overlapped: ${JSON.stringify(vpReport.providerSummary)}`)
-        assert.ok(vpReport.providerSummary.copyW >= 100, `${vpName} provider summary copy squeezed: ${JSON.stringify(vpReport.providerSummary)}`)
       }
     } finally { await page.close() }
   } finally { await browser.close() }

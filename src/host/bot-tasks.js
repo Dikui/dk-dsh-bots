@@ -1406,8 +1406,7 @@ export function install(rt) {
     } catch {}
     return archivedTaskSessions.has(id)
   }
-  const hasLiveSessionOwner = id => rt.agentOf?.(id) !== undefined
-    || rt.chatOwners.has(id) || rt.groupOwners.has(id) || rt.roomOwners.has(id)
+  const hasLiveSessionOwner = id => rt.chatOwners.has(id) || rt.groupOwners.has(id) || rt.roomOwners.has(id)
   const hasSessionOwner = id => hasLiveSessionOwner(id) || rt.pastOwners.has(id)
   const isInherited = id => Object.values(state.bots ?? {}).some(bot => tasksOf(bot).some(task =>
     task?.from === id || task?.inheritedSegments?.some(segment => segment?.sessionId === id)))

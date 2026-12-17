@@ -1136,8 +1136,6 @@ test('CLI thread bindings survive archive, deleteBot, deleteRoom, and background
     if (idx >= 0) archivedIds.splice(idx, 1)
   }
 
-  // Bots may not mutate native Classic sessions, including archived chats.
-  await assert.rejects(rt.archiveAgentSession('a1', 'classic-arch'), { code: 'bot/refused' })
   await rt.deleteRoom('r1')
   await rt.deleteBot('pub')
   await rt.deleteBot('priv')
@@ -1161,9 +1159,9 @@ test('CLI thread bindings survive archive, deleteBot, deleteRoom, and background
   assert.deepEqual(host.state().localAgents.sessions.pub, { route: 'local-codex', threadId: 'thr-pub' })
   assert.deepEqual(host.state().localAgents.sessions.r1, { route: 'local-codex', threadId: 'thr-r1' })
 
-  // 3. Restore each archived session via Classic restore endpoint and confirm CLI thread bindings remain intact.
+  // 3. Unarchiving via workspaceRegistry leaves CLI thread bindings intact.
   for (const [sid, threadId] of [['classic-arch', 'thr-classic-arch'], ['pub', 'thr-pub'], ['r1', 'thr-r1']]) {
-    await assert.rejects(rt.engineEndpoint('archived-unarchive', { sessionId: sid, adopt: true }), { code: 'bot/refused' })
+    await host.ctx.workspaceRegistry.unarchiveSession(sid)
     assert.deepEqual(host.state().localAgents.sessions[sid], { route: 'local-codex', threadId })
   }
 })

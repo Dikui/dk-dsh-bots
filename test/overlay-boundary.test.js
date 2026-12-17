@@ -139,7 +139,6 @@ const bundleCode = await loadBundle(`
   export { CommandPalette } from './src/client/palette.js'
   export { OverlayBoundary } from './src/client/overlay-boundary.js'
   export { coversConversation, Overlays } from './src/client/overlays.js'
-  export { SettingsShell } from './src/client/settings-shell.js'
   export { teamActions } from './src/client/team-actions.js'
   export { createSource, EMPTY_ROSTER } from './src/client/sources.js'
   export { clientErrors, clearClientErrors } from './src/client/diagnostics.js'
@@ -537,26 +536,26 @@ test('Overlays forwards optional workspace prop to BotPanel without a remounting
   assert.equal(botPanelNode.props.workspace, workspace)
 })
 
-test('SettingsShell wraps its SettingsDialog portal in an OverlayBoundary', () => {
+test('Overlays wraps its SettingsDialog portal in an OverlayBoundary', () => {
   const { react } = createRuntime()
-  const { SettingsShell, OverlayBoundary } = loadModule(react)
+  const { Overlays, OverlayBoundary, EMPTY_ROSTER } = loadModule(react)
 
-  const tree = SettingsShell({
-    wide: true,
-    renderSlot: () => null,
-    actions: { openSettings() {}, closeSettings() {} },
-    useUi: select => select({ settings: { page: 'general', id: null } }),
-    useRoster: select => select({ bots: [], rooms: [], byId: {}, roomsById: {}, prefs: {} }),
-    useUpdate: select => select({}),
+  const tree = Overlays({
+    useUi: select => select({ settings: { page: 'general', id: null }, details: null, view: 'details' }),
+    useRoster: select => select(EMPTY_ROSTER),
     useSessions: select => select({ byId: {} }),
-    useSections: select => select([]),
-    useGeneralItems: select => select([]),
-    useOnboardingSteps: select => select([]),
-    useOnboardingRequest: select => select(undefined),
-    useConnectionState: select => select({ status: 'connected' }),
-    useDesktopUpdate: select => select({ presentation: null }),
-    useSettingsShortcut: select => select(null),
-    reconnect() {}, openDesktopUpdate() {}, openOnboarding() {}, finishOnboarding() {}, holdSeat: () => () => {},
+    useSessionStatus: select => select({}),
+    useActivity: select => select({}),
+    useWork: select => select({}),
+    useBotCompletions: select => select({}),
+    useRegistry: select => select({}),
+    useComputer: select => select({}),
+    useBrowserTabs: select => select([]),
+    useBrowserPages: select => select({}),
+    useBrowserHolds: select => select({}),
+    useFrame: select => select({ viewport: 1400, sidebarWidth: 280, collapsedWidth: 0 }),
+    useSidebarPref: select => select('open'),
+    actions: { openSettings() {}, closeSettings() {} },
   })
   const boundaries = collect(tree, node => node.type === OverlayBoundary && node.props?.name === 'settings')
   assert.equal(boundaries.length, 1)

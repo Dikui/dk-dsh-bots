@@ -79,44 +79,7 @@ function legacyAgent() {
   }
 }
 
-test('legacy resume carries the recorded session model in initial options without installing the modern pre-step hook', async () => {
-  const { rt, resumeCalls, scopedListeners } = poolHarness({
-    agent: legacyAgent(),
-    observation: {
-      projections: {
-        modelSelection: { next: { provider: 'deepseek', model: 'v4-pro', reasoningEffort: 'high' } },
-      },
-    },
-  })
-
-  await rt.resolveAgent('s1')
-
-  assert.equal(resumeCalls.length, 1)
-  assert.equal(resumeCalls[0].agentOptions.provider, 'deepseek')
-  assert.equal(resumeCalls[0].agentOptions.model, 'v4-pro')
-  assert.equal(resumeCalls[0].agentOptions.reasoningEffort, 'high')
-  assert.equal(scopedListeners.some(entry => entry.event === 'agent/pre-step'), false)
-})
-
-test('legacy resume delegates mutable selection installation to the SessionController agent owner', async () => {
-  const agent = legacyAgent()
-  const selected = []
-  const { rt, scopedListeners } = poolHarness({
-    agent,
-    observation: {},
-    selectionFor: (target) => {
-      selected.push(target)
-      return { current: undefined, assembled: undefined }
-    },
-  })
-
-  await rt.resolveAgent('s1')
-
-  assert.deepEqual(selected, [agent])
-  assert.equal(scopedListeners.some(entry => entry.event === 'agent/pre-step'), false, 'the owner installs its own scoped hook')
-})
-
-test('legacy resume reconstructs the session model from the latest request header when projections are unavailable', async () => {
+test('resume reconstructs the session model from the latest request header when projections are unavailable', async () => {
   const { rt, resumeCalls } = poolHarness({
     agent: legacyAgent(),
     observation: {
@@ -155,31 +118,4 @@ test('the fallback modern model-selection notice tolerates a legacy pre-step pay
   )
   assert.equal(decision.kind, 'enter')
   assert.equal(decision.messages.length, 1, 'no model-switch notice is invented when the host contract has no captured selection')
-})
-
-test('a two-argument legacy installModelSelection is never invoked without its selection reference', async () => {
-  const agent = {
-    ...legacyAgent(),
-    model: { current: () => undefined, select: () => {} },
-  }
-  let calls = 0
-  const legacyInstall = (agentCtx, selection) => {
-    void agentCtx
-    void selection
-    calls += 1
-    return () => {}
-  }
-  const { rt, scopedListeners } = poolHarness({
-    agent,
-    observation: {},
-    loader: {
-      import: async () => ({ installModelSelection: legacyInstall }),
-      unwrapExports: value => value,
-    },
-  })
-
-  await rt.resolveAgent('s1')
-
-  assert.equal(calls, 0)
-  assert.equal(scopedListeners.some(entry => entry.event === 'agent/pre-step'), false)
 })

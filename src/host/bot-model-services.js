@@ -166,7 +166,7 @@ export function installBotModelServices(rt, host = rt.ctx) {
     host.on('llm/stream', (options, next) => {
       if (forwarding.delete(options)) return next()
       const id = options?.sessionId
-      const owned = rt.isTeamSession?.(id) || rt.agentOf?.(id) !== undefined
+      const owned = rt.isTeamSession?.(id)
       if (!owned) return encoded(options?.provider) ? unavailable() : next()
       if (!encoded(options?.provider)) return unavailable()
       const request = decodeSelection(options)

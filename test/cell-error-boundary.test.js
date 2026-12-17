@@ -207,7 +207,6 @@ function loadModule(react, { consoleError = () => {} } = {}) {
 
 test('CellErrorBoundary isolates a throwing card while sibling cards stay intact, and recovers on Retry and resetKey change', () => {
   const errors = []
-  const telemetry = []
   const { react, render } = createRuntime()
   const { CellErrorBoundary, clientErrors, clearClientErrors } = loadModule(react, {
     consoleError: (...args) => errors.push(args),
@@ -222,7 +221,7 @@ test('CellErrorBoundary isolates a throwing card while sibling cards stay intact
   function SiblingCard() {
     return react.createElement('div', { className: 'sibling-card' }, 'Sibling alive')
   }
-  const actions = { telemetryClientError: payload => telemetry.push(payload) }
+  const actions = {}
 
   const makeTree = (resetKey) => react.createElement('div', null,
     react.createElement(CellErrorBoundary, { name: 'ask_user', resetKey, actions },
@@ -236,8 +235,6 @@ test('CellErrorBoundary isolates a throwing card while sibling cards stay intact
   assert.equal(fallbacks.length, 1, 'throwing card renders compact error fallback')
   assert.match(textOf(fallbacks[0]), /This view could not be shown\./)
   assert.ok(clientErrors().some(entry => entry.text.includes('card:ask_user: corrupted choice card')))
-  assert.equal(telemetry.length, 1)
-  assert.equal(telemetry[0].where, 'card.ask_user')
   assert.equal(errors.length, 1)
 
   // Clicking Retry recovers once the card stops throwing.

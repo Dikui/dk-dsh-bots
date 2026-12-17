@@ -43,7 +43,6 @@ import { after, test } from 'node:test'
 import { apply } from '../index.js'
 import { RelayTransport, RpcClient, SecureTransport, deviceIdFor, generateKeyPair, parsePairingUri, randomToken } from '../link.js'
 import { startRelayServer } from '../../link/server/server.ts'
-import { install as installCloudAuth } from '../src/host/cloud-auth.js'
 import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installStore } from '../src/host/store.js'
 import { TEXT_KEPT } from '../src/host/constants.js'
@@ -751,91 +750,6 @@ test('phone.js: a revocation whose disk write failed can be retried — the owed
   const fourth = await desk.call('phone-remove', { id: deviceId })
   assert.equal(fourth.ok, false)
   assert.match(String(fourth.error?.message ?? ''), /not paired/i)
-})
-
-// --- cloud-auth.js: cloud-auth.json -------------------------------------------
-
-function cloudAuthRuntime(t, cleanup, { seed } = {}) {
-  const home = cleanup.dir('ds-bot-csd-auth-')
-  if (seed !== undefined) writeFileSync(join(home, 'cloud-auth.json'), JSON.stringify(seed))
-  const warnings = []
-  const secretBag = new Map()
-  const cleanups = []
-  const rt = {
-    home,
-    config: {},
-    ctx: { effect: (fn) => { cleanups.push(fn()) } },
-    state: { revision: 1 },
-    warn: (...args) => warnings.push(args),
-    notifyLive: () => {},
-    loadSecrets: async () => {},
-    secretValue: (name) => secretBag.get(name),
-    secretEndpoint: async (endpoint, body) => {
-      if (endpoint === 'secret-set') secretBag.set(body.name, body.value)
-      if (endpoint === 'secret-delete') secretBag.delete(body.name)
-    },
-  }
-  installCloudAuth(rt)
-  cleanup.dispose(async () => { for (const stop of cleanups) await stop?.() })
-  return { rt, home, warnings, secretBag }
-}
-
-test('cloud-auth.js: cloud-auth.json publishes flushed bytes atomically with a directory fsync, keeping 0600', async (t) => {
-  const cleanup = createCleanup(t)
-  const probe = cleanup.dir('ds-bot-csd-probe-')
-  const spy = await spyFs(cleanup, probe)
-  const { rt, home, secretBag } = cloudAuthRuntime(t, cleanup, {
-    seed: { issuer: 'https://auth.example.test', user: { id: 'u1', displayName: 'Tester' }, updatedAt: 1 },
-  })
-  secretBag.set('CLOUD_AUTH_REFRESH_TOKEN', 'dsbr_test')
-  spy.clear()
-
-  await rt.cloudAuthEndpoint('cloud-auth-signout')
-
-  const target = join(home, 'cloud-auth.json')
-  assertPublishOrder(spy.events, {
-    tmpSuffix: '.tmp',
-    target,
-    dir: home,
-    syncOp: e => e.flags === 'r' || e.flags === undefined,
-  })
-  const write = spy.events.find(e => e.op === 'writeFileSync' && e.path.endsWith('.tmp'))
-  assert.equal(write.isBuffer, true, 'the flushed write goes through writeFileFlushedSync (Buffer payload, real fsync)')
-  assert.equal(write.mode, 0o600, 'the temp file is written with private 0600 permissions')
-  if (process.platform !== 'win32') {
-    assert.equal(statSync(target).mode & 0o777, 0o600, 'the published cloud-auth.json keeps private 0600 permissions')
-  }
-  const onDisk = JSON.parse(readFileSync(target, 'utf8'))
-  assert.equal(onDisk.user, undefined, 'the sign-out removed the user from disk')
-  assert.equal(secretBag.has('CLOUD_AUTH_REFRESH_TOKEN'), false)
-})
-
-test('cloud-auth.js: a directory-fsync failure after the publish neither rejects nor undoes the sign-out', { skip: skipOnWindows }, async (t) => {
-  const cleanup = createCleanup(t)
-  const probe = cleanup.dir('ds-bot-csd-probe-')
-  const spy = await spyFs(cleanup, probe)
-  const { rt, home, warnings } = cloudAuthRuntime(t, cleanup, {
-    seed: { issuer: 'https://auth.example.test', user: { id: 'u1', displayName: 'Tester' }, updatedAt: 1 },
-  })
-
-  let injected = false
-  spy.setOnSyncOpen((path, flags) => {
-    if (!injected && path === home && flags === 'r') {
-      injected = true
-      throw EIO()
-    }
-  })
-  const view = await rt.cloudAuthEndpoint('cloud-auth-signout')
-  spy.setOnSyncOpen(null)
-
-  assert.equal(injected, true, 'the injected directory fsync failure must actually have fired')
-  assert.equal(view.signedIn, false, 'the sign-out completes: the publish already landed atomically')
-  const onDisk = JSON.parse(readFileSync(join(home, 'cloud-auth.json'), 'utf8'))
-  assert.equal(onDisk.user, undefined)
-  assert.ok(
-    warnings.some(args => args.map(String).join(' ').includes('cloud-auth.json')),
-    'a durability warning names cloud-auth.json instead of failing the sign-out',
-  )
 })
 
 // --- handoffs.js: handoff-results ---------------------------------------------

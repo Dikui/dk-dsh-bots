@@ -273,7 +273,7 @@ export function install(rt) {
   rt.notifyLive = live
   ctx.on('agent/status', ({ agent, status }) => {
     if (status === 'idle') clearWritingFor(agent?.id)
-    if (rt.selfOf(agent.id) !== undefined || rt.agentOf?.(agent.id) !== undefined) live()
+    if (rt.selfOf(agent.id) !== undefined) live()
   })
   ctx.on?.('agent/disposed', ({ agent }) => {
     clearWritingFor(agent?.id)

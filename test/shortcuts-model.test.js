@@ -286,7 +286,6 @@ test('visibleSidebarTargets mirrors sidebar.js order (Main -> ungrouped -> expan
     'bot-main',
     'room-1', // ungrouped, 200
     'bot-ungrouped', // ungrouped, 150
-    'agent-1', // ungrouped agent, 120
     'bot-sec-b', // pinned inside expanded section
     'bot-sec-a', // unpinned inside expanded section
   ])

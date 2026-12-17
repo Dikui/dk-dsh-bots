@@ -1542,7 +1542,6 @@ export function install(rt, {
       if (
         liveIds.has(sid)
         || classicAgentIds.has(sid)
-        || rt.agentOf?.(sid) !== undefined
         || restorableArchived.has(sid)
         || (retainedDuringArchive.get(sid) ?? 0) > 0
       ) {

@@ -1442,7 +1442,7 @@ export function install(rt) {
     turnSyncTimers.set(sessionId, timer)
   }
   ctx.on?.('session/event', (session, event) => {
-    if (rt.isolatedHost && !rt.isTeamSession?.(session?.id) && !rt.agentOf?.(session?.id)) return
+    if (rt.isolatedHost && !rt.isTeamSession?.(session?.id)) return
     if (typeof session?.id !== 'string' || session.id === '') return
     // When a step or turn ends, every request it sent has either logged its answer
     // (the answer consumed its noted send) or settled without one; reclaim the

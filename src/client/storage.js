@@ -7,7 +7,6 @@ export const STORAGE = Object.freeze({
   prefs: 'dk-dsh-bots:ds-bot:prefs',
   surface: 'dk-dsh-bots:ds-bot:surface',
   agentSessions: 'dk-dsh-bots:ds-bot:agent-sessions',
-  agentForks: 'dk-dsh-bots:ds-bot:pending-agent-forks',
   browserWidth: 'dk-dsh-bots:ds-bot:browser-width',
   sideApps: 'dk-dsh-bots:ds-bot:side-apps',
   browserImportSource: 'dk-dsh-bots:ds-bot:browser-import-source',

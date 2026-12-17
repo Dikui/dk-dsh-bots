@@ -718,7 +718,7 @@ export function install(rt, privateComputer = undefined) {
     const archived = releasedAgents.has(agent) || (!ignoreArchiveFlag && isArchivedInRegistry(id, archivedSet))
     if (!archived) return false
     // A Session re-adopted back into active team ownership resumes normally.
-    if (rt.isBotSession?.(id) || rt.roomOf?.(id) !== undefined || rt.agentOf?.(id) !== undefined) {
+    if (rt.isBotSession?.(id) || rt.roomOf?.(id) !== undefined) {
       releasedAgents.delete(agent)
       return false
     }

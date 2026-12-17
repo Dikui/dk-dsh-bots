@@ -85,24 +85,12 @@ export function projectToolSchemaEntry(entry) {
   }
 }
 
-function rawToolEntriesOf(ctx, agent, { preferDefinitions = false } = {}) {
+function rawToolEntriesOf(ctx, agent) {
   const tools = ctx?.tools
-  // On DSH <= 0.2.2, `tools.schemas(agent)` calls `definitions(agent).map(projectToolSchema)`
-  // which deep-clones every parameter schema (`snapshotJsonValue` / `walkJsonValue`). When a
-  // caller only needs tool names (e.g. masking), prefer `definitions(agent)` on real hosts
-  // where `schemas` is inherited from the prototype rather than an own mock/spy override, while
-  // still preferring `getAll(agent)` on DSH >= 0.2.3 so PTC root selection stays authoritative.
-  const enumerate = preferDefinitions && typeof tools?.getAll !== 'function' && typeof tools?.definitions === 'function'
-    && (typeof tools?.schemas !== 'function' || !Object.hasOwn(tools, 'schemas'))
-    ? () => tools.definitions(agent)
-    : typeof tools?.schemas === 'function' ? () => tools.schemas(agent)
-      : typeof tools?.getAll === 'function' ? () => tools.getAll(agent)
-        : typeof tools?.definitions === 'function' ? () => tools.definitions(agent)
-          : undefined
-  if (enumerate === undefined) return undefined
+  if (typeof tools?.getAll !== 'function') return undefined
   let entries
   try {
-    entries = enumerate()
+    entries = tools.getAll(agent)
   } catch {
     return undefined
   }
@@ -115,16 +103,10 @@ function rawToolEntriesOf(ctx, agent, { preferDefinitions = false } = {}) {
   return entries
 }
 
-// The model-facing tool schemas an Agent is served, enumerated through whichever
-// API the host's tools service offers: `tools.schemas(scope)` on DSH up to
-// 0.2.2, `tools.getAll(scope)` since 0.2.3-alpha.1 renamed it (the entries of
-// the root the scope selects), `tools.definitions(scope)` as the last resort.
-// getAll() entries are full definitions; only the model-facing schema fields
-// are projected, as `projectToolSchema()` does inside DSH. `undefined` means the
+// The model-facing tool schemas an Agent is served via `tools.getAll(scope)`
+// (full definitions projected down to schema fields). `undefined` means the
 // host offers no enumeration — or it refused this read (e.g. a PTC-rooted host
-// whose root is not selected yet) — not that the Agent serves no tools; callers
-// that mask by enumeration must then decide how to fail, never crash with
-// `ctx.tools.schemas is not a function` (#2553).
+// whose root is not selected yet) — not that the Agent serves no tools (#2553).
 export function toolSchemasOf(ctx, agent) {
   const entries = rawToolEntriesOf(ctx, agent)
   if (entries === undefined) return undefined
@@ -142,9 +124,9 @@ export function toolSchemasOf(ctx, agent) {
 
 // Lightweight name-only enumeration for masking callers: skips schema
 // projection and parameter deep-cloning while preserving the exact same
-// DSH 0.2.2 / 0.2.3 / PTC non-enumerable contract as `toolSchemasOf` (#3000).
+// PTC non-enumerable contract as `toolSchemasOf` (#3000).
 export function toolNamesOf(ctx, agent) {
-  const entries = rawToolEntriesOf(ctx, agent, { preferDefinitions: true })
+  const entries = rawToolEntriesOf(ctx, agent)
   if (entries === undefined) return undefined
   const names = new Set()
   for (const entry of entries) {
@@ -157,12 +139,9 @@ export function toolNamesOf(ctx, agent) {
 
 // Probe a finite set of tool names when bulk enumeration is unavailable (e.g. a
 // PTC-rooted host whose bulk list exposes only `run_code`), preserving per-Agent
-// scoping and restrictions (#2553). DSH 0.2.3 renamed the registration lookup:
-// `tools.get(name, scope)` reads only the entries of the scope's selected root
-// (a PTC root: only `run_code`), while the scope's registrations — the program
-// bindings a PTC root's programs call, inherited scheduling tools included —
-// resolve through `registered(name, scope)` (#2624 P1). Up to 0.2.2, `get` is
-// itself the registration lookup, so it stays the fallback.
+// scoping and restrictions (#2553). `tools.get(name, scope)` reads only the
+// entries of the scope's selected root (a PTC root: only `run_code`), while the
+// scope's registrations resolve through `registered(name, scope)` (#2624 P1).
 export function toolSchemasByName(ctx, agent, names) {
   const lookup = (tools) => typeof tools?.registered === 'function' ? name => tools.registered(name, agent)
     : typeof tools?.get === 'function' ? name => tools.get(name, agent)

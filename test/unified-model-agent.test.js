@@ -109,7 +109,7 @@ runInNewContext(bundle.outputFiles[0].text, {
 const {
   botEngineOf, engineOfRef,
   localAgentModelsFor, mergeLocalAgents, filterLocalAgents,
-  LocalAgentMenuList, AGENT_CARDS_CSS, MODEL_CSS, ModelMenu, engineSwitchPatch,
+  LocalAgentMenuList, AGENT_CARDS_CSS, MODEL_CSS, ModelMenu,
   MODEL_SOURCES, DSH_MODELS_ONLY,
 } = mod.exports
 
@@ -221,7 +221,7 @@ test('one inline list holds the Harness models and the local agents, and cross-e
   assert.equal(search.props.placeholder, 'Search models and local agents…')
   assert.deepEqual(nodes(view.tree, n => n.props.className === 'bt-model-section').map(n => n.children[0]), ['DSH Models', 'Local agents'])
   const models = nodes(view.tree, n => n.props.className === 'bt-model-scroll')[0]
-  const [groupList, localList] = nodes(models, n => n.type?.name === 'ModelGroupList' || n.type?.name === 'LocalAgentMenuList')
+  const [groupList] = nodes(models, n => n.type?.name === 'ModelGroupList' || n.type?.name === 'LocalAgentMenuList')
   assert.deepEqual(plain(groupList.props.groups.flatMap(([, list]) => list.map(m => m.ref))), ['ds/chat', 'ds/reasoner'])
 
   // A Harness model saves directly.

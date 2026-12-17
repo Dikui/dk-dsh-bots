@@ -77,7 +77,7 @@ function createFakeHost(botCount) {
   }
 
   let schemaReads = 0
-  ctx.tools.schemas = (agent) => {
+  ctx.tools.getAll = (agent) => {
     schemaReads += 1
     const denied = new Set()
     for (const entry of restricted) {
@@ -174,9 +174,8 @@ function createFakeHost(botCount) {
   }
 }
 
-test('#3000 toolNamesOf prefers prototype definitions() without deep-cloning parameters and preserves DSH 0.2.3/PTC semantics', () => {
-  let schemasCalled = 0
-  let definitionsCalled = 0
+test('#3000 toolNamesOf reads getAll() without accessing parameters and preserves DSH 0.2.3+/PTC semantics', () => {
+  let getAllCalled = 0
   let parametersRead = 0
   const makeEntry = (name) => ({
     name,
@@ -186,58 +185,35 @@ test('#3000 toolNamesOf prefers prototype definitions() without deep-cloning par
     },
   })
 
-  // 1. DSH 0.2.2-shaped ToolsService (schemas & definitions live on prototype):
-  // toolNamesOf must call definitions() and never trigger schemas() or touch parameters.
-  class Dsh022Tools {
-    definitions() {
-      definitionsCalled += 1
+  // 1. Standard DSH 0.2.3+ ToolsService: toolNamesOf calls getAll() and never touches parameters.
+  class Dsh023Tools {
+    getAll() {
+      getAllCalled += 1
       return [makeEntry('bash'), makeEntry('mcp__notion__search')]
     }
-    schemas() {
-      schemasCalled += 1
-      return this.definitions().map(e => ({ name: e.name, parameters: structuredClone(e.parameters) }))
-    }
   }
-  const dsh022 = { tools: new Dsh022Tools() }
-  const names = toolNamesOf(dsh022, { id: 'b0' })
+  const dsh023 = { tools: new Dsh023Tools() }
+  const names = toolNamesOf(dsh023, { id: 'b0' })
   assert.deepEqual([...names].sort(), ['bash', 'mcp__notion__search'])
-  assert.equal(definitionsCalled, 1)
-  assert.equal(schemasCalled, 0)
+  assert.equal(getAllCalled, 1)
   assert.equal(parametersRead, 0)
 
   // Contrast: toolSchemasOf still projects & detaches parameters.
-  const projected = toolSchemasOf(dsh022, { id: 'b0' })
+  const projected = toolSchemasOf(dsh023, { id: 'b0' })
   assert.equal(projected.length, 2)
-  assert.equal(schemasCalled, 1)
+  assert.equal(getAllCalled, 2)
   assert.ok(parametersRead > 0)
 
-  // 2. Own-property schemas spy override is still respected without cloning parameters.
-  let ownSchemasCalled = 0
-  parametersRead = 0
-  const overridden = new Dsh022Tools()
-  overridden.schemas = () => {
-    ownSchemasCalled += 1
-    return [makeEntry('custom_tool')]
-  }
-  assert.deepEqual([...toolNamesOf({ tools: overridden }, { id: 'b0' })], ['custom_tool'])
-  assert.equal(ownSchemasCalled, 1)
-  assert.equal(parametersRead, 0)
-
-  // 3. DSH 0.2.3 PTC root: getAll() wins over definitions() so run_code-only stays undefined.
-  let getAllCalled = 0
-  let defs23Called = 0
+  // 2. DSH 0.2.3+ PTC root: getAll() returning only run_code stays undefined.
   const dsh023Ptc = {
     tools: {
-      getAll: () => { getAllCalled += 1; return [{ name: 'run_code' }] },
-      definitions: () => { defs23Called += 1; return [{ name: 'bash' }, { name: 'mcp__notion__search' }] },
+      getAll: () => [{ name: 'run_code' }],
     },
   }
   assert.equal(toolNamesOf(dsh023Ptc, { id: 'b0' }), undefined)
-  assert.equal(getAllCalled, 1)
-  assert.equal(defs23Called, 0)
 
-  // 4. Throwing enumeration returns undefined.
-  assert.equal(toolNamesOf({ tools: { definitions: () => { throw new Error('boom') } } }, { id: 'b0' }), undefined)
+  // 3. Throwing enumeration returns undefined.
+  assert.equal(toolNamesOf({ tools: { getAll: () => { throw new Error('boom') } } }, { id: 'b0' }), undefined)
 })
 
 test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_bots * N_tools^2) CPU storm', async (t) => {

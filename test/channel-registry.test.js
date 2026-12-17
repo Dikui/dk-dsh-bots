@@ -282,31 +282,31 @@ test('AST route scanner fails closed on non-literal switch cases and dynamic sta
   )
 })
 
-test('overlapping prefix routes dispatch to the more specific handler at runtime', async (t) => {
+test('prefix dispatchers handle registered families at runtime', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-registry-prefix-order-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const { ctx, rt, call } = openRuntime(home)
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
 
   const hits = []
-  rt.feedbackEndpoint = async (name) => {
-    hits.push(['engine-feedback', name])
-    return { handler: 'feedback', name }
+  rt.jobEndpoint = async (name) => {
+    hits.push(['job', name])
+    return { handler: 'job', name }
   }
-  rt.engineEndpoint = async (name) => {
-    hits.push(['engine', name])
-    return { handler: 'engine', name }
+  rt.sessionControlsEndpoint = async (name) => {
+    hits.push(['session-controls', name])
+    return { handler: 'session-controls', name }
   }
 
-  const fbRes = await call('engine-feedback-list', {})
-  assert.deepEqual(fbRes, { ok: true, value: { handler: 'feedback', name: 'list' } })
+  const jobRes = await call('job-list', {})
+  assert.deepEqual(jobRes, { ok: true, value: { handler: 'job', name: 'list' } })
 
-  const engRes = await call('engine-diagnostics', {})
-  assert.deepEqual(engRes, { ok: true, value: { handler: 'engine', name: 'diagnostics' } })
+  const ctrlRes = await call('session-controls', {})
+  assert.deepEqual(ctrlRes, { ok: true, value: { handler: 'session-controls', name: 'controls' } })
 
   assert.deepEqual(hits, [
-    ['engine-feedback', 'list'],
-    ['engine', 'diagnostics'],
+    ['job', 'list'],
+    ['session-controls', 'controls'],
   ])
 })
 
@@ -317,8 +317,6 @@ test('PREFIX_CHANNEL_ROUTES and live runtime route enumeration match every prefi
     computer: switchStringCases(findFunctionBody(parseFile('src/host/computer/index.js'), 'computerEndpoint'), 'endpoint'),
     workspace: comparedStringNames(findFunctionBody(parseFile('src/host/workspace-panel.js'), 'workspaceEndpoint'), 'name', ['===']),
     terminal: comparedStringNames(findFunctionBody(parseFile('src/host/workspace-panel.js'), 'terminalEndpoint'), 'name', ['===']),
-    engine: switchStringCases(findFunctionBody(parseFile('src/host/engine-settings.js'), 'engineEndpoint'), 'name'),
-    'engine-feedback': switchStringCases(findFunctionBody(parseFile('src/host/message-feedback.js'), 'feedbackEndpoint'), 'name'),
     plugins: switchStringCases(findFunctionBody(parseFile('src/host/plugins/index.js'), 'pluginEndpoint'), 'action'),
     'session-follow': comparedStringNames(findFunctionBody(parseFile('src/host/session-follow.js'), 'sessionEndpoint'), 'name', ['!==']),
     'session-controls': switchStringCases(findFunctionBody(parseFile('src/host/session-controls.js'), 'sessionControlsEndpoint'), 'name'),
@@ -351,7 +349,7 @@ test('PREFIX_CHANNEL_ROUTES and live runtime route enumeration match every prefi
   }
 })
 
-test('pilot diagnostics and telemetry routes dispatch through the registry with full read-only and remote parity', async (t) => {
+test('pilot diagnostics routes dispatch through the registry with full read-only and remote parity', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-registry-pilot-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const { ctx, rt, call } = openRuntime(home)
@@ -363,13 +361,8 @@ test('pilot diagnostics and telemetry routes dispatch through the registry with 
   for (const ep of ['diagnostics', 'diagnostics-log', 'diagnostics-clear']) {
     assert.deepEqual(byName.get(ep), { endpoint: ep, domain: 'diagnostics', kind: 'registered', readOnly: true })
   }
-  assert.deepEqual(byName.get('telemetry-status'), { endpoint: 'telemetry-status', domain: 'telemetry', kind: 'registered', readOnly: true })
-  assert.deepEqual(byName.get('telemetry-client-error'), { endpoint: 'telemetry-client-error', domain: 'telemetry', kind: 'registered', readOnly: true })
-  for (const ep of ['telemetry-update', 'telemetry-reset-id', 'telemetry-clear-log']) {
-    assert.deepEqual(byName.get(ep), { endpoint: ep, domain: 'telemetry', kind: 'registered', readOnly: false })
-  }
 
-  // Writable local window: diagnostics + telemetry all succeed.
+  // Writable local window: diagnostics succeed.
   const diagReport = await call('diagnostics', {})
   assert.equal(diagReport.ok, true)
   assert.equal(typeof diagReport.value.markdown, 'string')
@@ -379,55 +372,16 @@ test('pilot diagnostics and telemetry routes dispatch through the registry with 
   const diagClear = await call('diagnostics-clear', {})
   assert.deepEqual(diagClear, { ok: true, value: true })
 
-  const telBefore = await call('telemetry-status', {})
-  assert.equal(telBefore.ok, true)
-  assert.equal(typeof telBefore.value.anonId, 'string')
-
-  const telUpdated = await call('telemetry-update', { noticeAccepted: true, usage: false, errors: false })
-  assert.equal(telUpdated.ok, true)
-  assert.equal(telUpdated.value.noticeAccepted, true)
-
-  const telReset = await call('telemetry-reset-id', {})
-  assert.equal(telReset.ok, true)
-  assert.notEqual(telReset.value.anonId, telBefore.value.anonId)
-
-  const telCleared = await call('telemetry-clear-log', {})
-  assert.equal(telCleared.ok, true)
-  assert.deepEqual(telCleared.value.recentSent, [])
-
-  const telErr = await call('telemetry-client-error', { errorName: 'Error', where: 'channel' })
-  assert.deepEqual(telErr, { ok: true, value: true })
-
-  // Remote direct calls: diagnostics allowed; telemetry refused with exact legacy messages.
+  // Remote direct calls: diagnostics allowed.
   assert.equal((await rt.channelCall('diagnostics', {}, undefined, true)).ok, true)
   assert.equal((await rt.channelCall('diagnostics-log', {}, undefined, true)).ok, true)
   assert.equal((await rt.channelCall('diagnostics-clear', {}, undefined, true)).ok, true)
 
-  assert.deepEqual(await rt.channelCall('telemetry-status', {}, undefined, true), {
-    ok: false,
-    error: { code: 'bot/refused', message: 'Privacy settings can only be viewed on this computer', details: {} },
-  })
-  for (const ep of ['telemetry-update', 'telemetry-reset-id', 'telemetry-clear-log', 'telemetry-client-error']) {
-    assert.deepEqual(await rt.channelCall(ep, {}, undefined, true), {
-      ok: false,
-      error: { code: 'bot/refused', message: 'Privacy settings can only be changed on this computer', details: {} },
-    }, ep)
-  }
-
-  // Read-only window: readOnly:true routes pass; readOnly:false routes return bot/read-only.
+  // Read-only window: readOnly:true routes pass.
   rt.readOnly = () => 'The team is open elsewhere'
   assert.equal((await call('diagnostics', {})).ok, true)
   assert.equal((await call('diagnostics-log', {})).ok, true)
   assert.equal((await call('diagnostics-clear', {})).ok, true)
-  assert.equal((await call('telemetry-status', {})).ok, true)
-  assert.equal((await call('telemetry-client-error', { errorName: 'Error' })).ok, true)
-  for (const ep of ['telemetry-update', 'telemetry-reset-id', 'telemetry-clear-log']) {
-    const res = await call(ep, {})
-    assert.deepEqual(res, {
-      ok: false,
-      error: { code: 'bot/read-only', message: 'The team is open elsewhere', details: {} },
-    }, ep)
-  }
 })
 
 test('local-agent account routes register outside the inline switch with accounts and login-status read-only', async (t) => {

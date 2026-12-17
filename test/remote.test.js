@@ -294,7 +294,7 @@ test('createRemoteService serves dsBot/call and dsBot/feed through real DSH Type
   const rt = {
     async channelCall(endpoint, payload, signal) {
       received.push({ endpoint, payload, aborted: signal?.aborted ?? false })
-      if (endpoint === 'update-check') {
+      if (endpoint === 'usage-summary') {
         await new Promise((_resolve, reject) => {
           signal?.addEventListener('abort', () => {
             abortedStates.push(signal.aborted)
@@ -378,7 +378,7 @@ test('createRemoteService serves dsBot/call and dsBot/feed through real DSH Type
   const abortControl = new AbortController()
   const inflight = gateway.dispatchRpc(
     `${RPC_NAMESPACE}/call`,
-    { args: { endpoint: 'update-check', payload: {} } },
+    { args: { endpoint: 'usage-summary', payload: {} } },
     abortControl.signal,
     ownerPeer(),
   )

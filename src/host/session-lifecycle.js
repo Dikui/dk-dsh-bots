@@ -16,7 +16,6 @@ export function install(rt) {
     rt.chatOwners?.has(sessionId) === true
     || rt.groupOwners?.has(sessionId) === true
     || rt.roomOwners?.has(sessionId) === true
-    || rt.agentOf?.(sessionId) !== undefined
   )
 
   const liveAgentOf = (sessionId) => serviceOf(ctx, 'agents')?.get?.(sessionId)

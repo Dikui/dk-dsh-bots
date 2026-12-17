@@ -17,7 +17,6 @@ const bundled = (await build({
   stdin: {
     contents: [
       "export { TeamSidebar, AccountLauncher } from './src/client/sidebar.js'",
-      "export { installSettingsShell, snapshotStore } from './src/client/settings-shell.js'",
     ].join('\n'),
     resolveDir: PLUGIN,
   },
@@ -229,97 +228,5 @@ test('AccountLauncher falls back to seat openSettings when actions.openSettings 
     assert.deepEqual(errors, [])
 
     act(() => { root.unmount() })
-  })
-})
-
-test('installSettingsShell keeps DS Bot actions pinned even when face() omits actions or renderer passes store.actions', async (t) => {
-  await withDom(t, async ({ window }) => {
-    const { installSettingsShell, snapshotStore } = loadComponents()
-    const registered = []
-    const slots = {
-      inject: (_name, fn) => { const off = fn(); return () => off?.() },
-      register: (options, component) => {
-        const entry = { options, component }
-        registered.push(entry)
-        return () => {
-          const idx = registered.indexOf(entry)
-          if (idx >= 0) registered.splice(idx, 1)
-        }
-      },
-      entries: () => [],
-      getVersion: () => 0,
-      subscribe: () => () => {},
-    }
-    const ctx = {
-      slots,
-      get: () => undefined,
-      inject: () => ({ dispose() {} }),
-      effect: (fn) => { const off = fn(); return { dispose: off } },
-    }
-    const ui = snapshotStore({ settings: { page: 'bots', id: null } })
-    const botA = { id: 'bot-a', name: 'Alpha', sessionId: 'bot-a', createdAt: 1 }
-    const roster = {
-      ready: true,
-      mainBotId: 'bot-a',
-      mainBotIds: ['bot-a'],
-      bots: [botA],
-      byId: { 'bot-a': botA },
-      rooms: [],
-      roomsById: {},
-      models: [],
-      prefs: {},
-    }
-    const actions = {
-      openSettings: (page = 'general', id = null) => ui.set(s => ({ ...s, settings: { page, id } })),
-      closeSettings: () => ui.set(s => ({ ...s, settings: null })),
-    }
-    const held = snapshotStore(false)
-    const installed = installSettingsShell(ctx, {
-      // Simulate face() returning empty actions object while installSettingsShell receives real actions.
-      face: () => ({ actions: {}, hooks: { ui, roster, update: snapshotStore({}) } }),
-      actions,
-      ui,
-      held,
-    })
-
-    const seat = registered.find(row => row.options.name === 'sidebar.settings')
-    assert.ok(seat, 'sidebar.settings entry must be registered')
-    const injected = seat.options.inject()
-    assert.equal(typeof injected.actions.openSettings, 'function', 'shellFace().actions must resolve to DS Bot actions with openSettings')
-
-    // Render seat component while passing colliding mirror store actions (no `openSettings`).
-    const mirror = seat.options.store.create()
-    const pick = src => sel => sel(src.getSnapshot())
-    const container = window.document.getElementById('root')
-    const root = createRoot(container)
-    act(() => {
-      root.render(h(seat.component, {
-        wide: true,
-        renderSlot: () => null,
-        ...injected,
-        useUi: pick(ui),
-        useRoster: pick(snapshotStore(roster)),
-        useUpdate: pick(snapshotStore({})),
-        useSessions: pick(snapshotStore({ byId: {} })),
-        useSections: pick(snapshotStore([])),
-        useGeneralItems: pick(snapshotStore([])),
-        useOnboardingSteps: pick(snapshotStore([])),
-        useOnboardingRequest: pick(snapshotStore(undefined)),
-        useConnectionState: pick(snapshotStore('connected')),
-        useDesktopUpdate: pick(snapshotStore({})),
-        useSettingsShortcut: pick(snapshotStore(undefined)),
-        actions: mirror.actions,
-      }))
-    })
-    const botRow = Array.from(window.document.querySelectorAll('button.bt-set-row'))
-      .find(el => el.textContent?.includes('Alpha'))
-    assert.ok(botRow, 'Settings → Bots should render Alpha Bot row')
-    act(() => {
-      botRow.dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
-    })
-    assert.deepEqual(ui.getSnapshot().settings, { page: 'bots', id: 'bot-a' }, 'clicking Alpha must open Bot settings even with clobbered store.actions')
-
-    act(() => { root.unmount() })
-    installed.dispose()
   })
 })

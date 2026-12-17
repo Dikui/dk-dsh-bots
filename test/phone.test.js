@@ -98,9 +98,6 @@ test('a phone pairs with the QR code and calls the same endpoints as the window'
   const diag = await link.client.rpc('bot', { endpoint: 'diagnostics', payload: {} })
   assert.equal(diag.ok, true)
   assert.equal(typeof diag.value.markdown, 'string')
-  const telemetry = await link.client.rpc('bot', { endpoint: 'telemetry-status', payload: {} })
-  assert.equal(telemetry.ok, false)
-  assert.equal(telemetry.error.code, 'bot/refused')
 
   const listed = (await desk.call('state', {})).value.phone
   assert.equal(listed.pairing, null)
@@ -224,10 +221,10 @@ test('the host enforces a default-deny browser allowlist across every channel ro
   const gatedRoutes = new Set([...gatedSrc.matchAll(/'([^']+)'/g)].map(match => match[1]))
 
   // Sanity-check that migrated domains and every prefix family are present in the live inventory.
-  for (const migrated of ['diagnostics', 'diagnostics-log', 'diagnostics-clear', 'telemetry-status', 'telemetry-update', 'telemetry-reset-id', 'telemetry-clear-log', 'telemetry-client-error']) {
+  for (const migrated of ['diagnostics', 'diagnostics-log', 'diagnostics-clear']) {
     assert.equal(registeredRoutes.has(migrated), true, `expected ${migrated} to be registered in the live channel registry`)
   }
-  for (const requiredPrefix of ['computer-', 'workspace-', 'terminal-', 'engine-', 'engine-feedback-', 'plugins-', 'session-', 'job-', 'connector-']) {
+  for (const requiredPrefix of ['computer-', 'workspace-', 'terminal-', 'plugins-', 'session-', 'job-', 'connector-']) {
     assert.equal([...allHostRoutes].some(endpoint => endpoint.startsWith(requiredPrefix)), true, `expected live routes for prefix ${requiredPrefix}`)
   }
 
@@ -269,7 +266,6 @@ test('the host enforces a default-deny browser allowlist across every channel ro
     ...gatedRoutes,
     'connector-add', 'connector-remove', 'connector-set', 'connector-import', 'connector-import-scan', 'connector-cancel',
     'secret-encrypt', 'secret-decrypt', 'secret-unlock', 'secret-store',
-    'provider-models', 'provider-save', 'provider-detail', 'provider-add', 'provider-key', 'provider-remove', 'provider-test',
     'im-add', 'im-update', 'im-remove', 'im-pair', 'im-unpair', 'im-chat', 'im-retry', 'im-login-start', 'im-login-wait',
     'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-quotas', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove',
     'mail-account-add', 'mail-account-remove', 'mail-rule-set', 'mail-send-answer', 'mail-sign-in-code',
@@ -295,20 +291,16 @@ test('the host enforces a default-deny browser allowlist across every channel ro
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'computer-open-settings').code, 'bot/refused')
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'computer-shot').code, 'bot/refused')
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'browser-wait').code, 'bot/refused')
-  assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'chatgpt-sign-in').code, 'bot/refused')
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'computer-stop'), undefined)
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'computer-app-answer'), undefined)
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'browser' }, 'computer-app-answer').code, 'bot/refused')
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'connector-import-scan').code, 'bot/refused')
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'connector-import').code, 'bot/refused')
-  assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'engine-feedback-list').code, 'bot/refused')
-  assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'engine-feedback-put').code, 'bot/refused')
-  assert.equal(remoteAccessError({ deviceId: 'x', kind: 'browser' }, 'engine-feedback-delete').code, 'bot/refused')
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'future-unlisted-endpoint').code, 'bot/refused')
   assert.equal(BROWSER_ALLOWED.has('session-page'), false)
   assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, 'job-list').message, 'Background jobs are available on the computer')
   assert.equal(sessionControlRoutes.length >= 10, true, 'session-controls routes are included in remote boundary checks')
-  for (const localOnly of ['job-list', 'job-read', 'job-kill', ...sessionControlRoutes, 'workspace-list', 'workspace-read', 'workspace-changes', 'terminal-open', 'terminal-read', 'engine-settings-list', 'engine-settings-mutate', 'engine-account-state', 'speech-catalog', 'speech-configure', 'speech-prepare', 'speech-cancel', 'speech-transcribe', 'telemetry-status', 'telemetry-update', 'telemetry-reset-id', 'telemetry-clear-log', 'telemetry-client-error']) {
+  for (const localOnly of ['job-list', 'job-read', 'job-kill', ...sessionControlRoutes, 'workspace-list', 'workspace-read', 'workspace-changes', 'terminal-open', 'terminal-read', 'speech-catalog', 'speech-configure', 'speech-prepare', 'speech-cancel', 'speech-transcribe']) {
     assert.equal(remoteAccessError({ deviceId: 'x', kind: 'phone' }, localOnly).code, 'bot/refused')
     assert.equal(remoteAccessError({ deviceId: 'x', kind: 'browser' }, localOnly).code, 'bot/refused')
     assert.equal(BROWSER_ALLOWED.has(localOnly), false)
@@ -330,7 +322,7 @@ test('the host enforces a default-deny browser allowlist across every channel ro
 
   const home = mkdtempSync(join(tmpdir(), 'dsb-gated-'))
   const ctx = fakeContext()
-  const rt = { home, ctx, state: { revision: 0 }, load: async () => {}, readOnly: () => undefined, feedTap: () => () => {}, agentOf: id => (id === 'agent-s1' ? { id: 'a1' } : undefined) }
+  const rt = { home, ctx, state: { revision: 0 }, load: async () => {}, readOnly: () => undefined, feedTap: () => () => {} }
   installPhone(rt)
   const served = []
   rt.phoneServe(async endpoint => { served.push(endpoint); return { ok: true, value: endpoint } })
@@ -355,16 +347,6 @@ test('the host enforces a default-deny browser allowlist across every channel ro
       } else if (isTeamEndpoint(endpoint)) assert.deepEqual(answer, { ok: true, value: endpoint }, endpoint)
       else assert.equal(answer.ok, false, endpoint)
     }
-    // DSH Agent chats are phone-only, and so is their media.
-    for (const endpoint of ['image', 'file-download', 'markdown-image']) {
-      const answer = await link.client.rpc('bot', { endpoint, payload: { sessionId: 'agent-s1' } })
-      if (kind === 'browser') assert.deepEqual(answer, { ok: false, error: { code: 'bot/refused', message: 'Not available from a browser. Use the phone app or the computer.', details: {} } }, endpoint)
-      else assert.deepEqual(answer, { ok: true, value: endpoint }, endpoint)
-    }
-    // Subagent image reads via `parent` are computer-only (prevents paired-browser Classic Agent bypass).
-    const subImgAnswer = await link.client.rpc('bot', { endpoint: 'image', payload: { sessionId: 'sub-child-1', parent: 'agent-s1', attachmentId: 'att-1' } })
-    assert.equal(subImgAnswer.ok, false)
-    assert.equal(subImgAnswer.error.code, 'bot/refused')
     for (const endpoint of ['state', 'send', 'chat', 'diagnostics', 'secret-cancel', 'connector-request-cancel']) {
       assert.equal((await link.client.rpc('bot', { endpoint })).ok, true, `${kind} should reach ${endpoint}`)
     }
@@ -496,13 +478,12 @@ test('a bare Server host means the link path; a dead Server shows why', async (t
   assert.equal((await desk.call('state', {})).value.phone.server, DEFAULT_SERVER)
 })
 
-test('paired browsers cannot see or answer Classic Agent approvals in state, live events, or approval-answer, while paired phones can', async (t) => {
+test('paired phones and browsers strip alwaysAllow and fail closed on computer-only approval choices', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-browser-approvals-'))
   const ctx = fakeContext()
   let tap
   const botApproval = { id: 'appr-bot', sessionId: 'm1', botId: 'm1', tool: 'write', reason: 'Bot write', answerable: true, alwaysAllow: { kind: 'extra-dir', dirs: ['/tmp/ext'], scope: 'bot' } }
-  const agentApproval = { id: 'appr-agent', sessionId: 'agent-s1', tool: 'write', reason: 'Classic write', answerable: true, alwaysAllow: { kind: 'extra-dir', dirs: ['/tmp/ext'], scope: 'bot' } }
-  const approvals = [botApproval, agentApproval]
+  const approvals = [botApproval]
   const answered = []
   const rt = {
     home,
@@ -511,7 +492,6 @@ test('paired browsers cannot see or answer Classic Agent approvals in state, liv
     load: async () => {},
     readOnly: () => undefined,
     feedTap: (listener) => { tap = listener; return () => { tap = undefined } },
-    agentOf: id => (id === 'agent-s1' ? { id: 'a1' } : undefined),
     approvalsView: () => approvals,
     approvalById: id => approvals.find(entry => entry.id === id),
   }
@@ -538,15 +518,14 @@ test('paired browsers cannot see or answer Classic Agent approvals in state, liv
 
   await until(async () => tap, callback => typeof callback === 'function')
 
-  // `state` strips Classic Agent approvals for browser, keeps them for phone, and strips `alwaysAllow` for ALL remote devices.
+  // `state` and `live` feed events strip `alwaysAllow` for ALL remote devices.
   const browserState = await browserLink.client.rpc('bot', { endpoint: 'state', payload: {} })
   assert.deepEqual(browserState.value.work.approvals.map(a => a.id), ['appr-bot'])
   assert.equal(browserState.value.work.approvals[0].alwaysAllow, undefined)
   const phoneState = await phoneLink.client.rpc('bot', { endpoint: 'state', payload: {} })
-  assert.deepEqual(phoneState.value.work.approvals.map(a => a.id), ['appr-bot', 'appr-agent'])
+  assert.deepEqual(phoneState.value.work.approvals.map(a => a.id), ['appr-bot'])
   assert.equal(phoneState.value.work.approvals.every(a => a.alwaysAllow === undefined), true)
 
-  // `live` feed events also filter per device and strip `alwaysAllow` for all remote devices.
   const browserEvents = []
   const phoneEvents = []
   const offBrowser = browserLink.client.onEvent(e => browserEvents.push(e))
@@ -558,7 +537,7 @@ test('paired browsers cannot see or answer Classic Agent approvals in state, liv
   offPhone()
   assert.deepEqual(bEvt.data.work.approvals.map(a => a.id), ['appr-bot'])
   assert.equal(bEvt.data.work.approvals[0].alwaysAllow, undefined)
-  assert.deepEqual(pEvt.data.work.approvals.map(a => a.id), ['appr-bot', 'appr-agent'])
+  assert.deepEqual(pEvt.data.work.approvals.map(a => a.id), ['appr-bot'])
   assert.equal(pEvt.data.work.approvals.every(a => a.alwaysAllow === undefined), true)
 
   // Both paired browsers AND paired phones are refused `choice: 'always'` (Always allow is computer-only).
@@ -575,17 +554,9 @@ test('paired browsers cannot see or answer Classic Agent approvals in state, liv
   assert.equal(phoneComputerFull.ok, false)
   assert.equal(phoneComputerFull.error.code, 'bot/refused')
 
-  // Browser is refused when trying to answer a Classic Agent approval, but may still answer a Bot approval.
-  const denied = await browserLink.client.rpc('bot', { endpoint: 'approval-answer', payload: { id: 'appr-agent', choice: 'allow' } })
-  assert.equal(denied.ok, false)
-  assert.equal(denied.error.code, 'bot/refused')
-  assert.equal(answered.length, 0)
-
   const allowedBot = await browserLink.client.rpc('bot', { endpoint: 'approval-answer', payload: { id: 'appr-bot', choice: 'allow' } })
   assert.equal(allowedBot.ok, true)
-  const allowedAgentOnPhone = await phoneLink.client.rpc('bot', { endpoint: 'approval-answer', payload: { id: 'appr-agent', choice: 'allow' } })
-  assert.equal(allowedAgentOnPhone.ok, true)
-  assert.deepEqual(answered.map(entry => entry.id), ['appr-bot', 'appr-agent'])
+  assert.deepEqual(answered.map(entry => entry.id), ['appr-bot'])
 
   await browserLink.client.close()
   await phoneLink.client.close()

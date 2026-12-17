@@ -391,7 +391,7 @@ test('hideBotUnusedTools isolates scopeCodeMode errors without aborting team too
   }))
   const ctx = fakeContext({ services: { tools: {}, systemPrompt: {} } })
   t.after(() => ctx.dispose())
-  ctx.tools.schemas = () => [{ name: 'ask_user_question' }]
+  ctx.tools.getAll = () => [{ name: 'ask_user_question' }]
   Object.assign(ctx, {
     llm: { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) },
     workspaceRegistry: { get: () => undefined, list: () => [], resolveByPath: async () => undefined, create: async path => ({ id: 'w1', path }), archiveSession: async () => {} },

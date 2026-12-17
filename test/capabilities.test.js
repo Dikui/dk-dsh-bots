@@ -193,7 +193,7 @@ test('use_pack tools report empty packs, always-on entries, failures and known c
   t.after(() => env.dispose())
   const { rt, ctx, mounts, skills } = env
   const agent = testAgent('chief', mounts, skills)
-  agent.ctx.tools = { schemas: () => [{ name: 'mcp__echo__ping' }, { name: 'other' }] }
+  agent.ctx.tools = { getAll: () => [{ name: 'mcp__echo__ping' }, { name: 'other' }] }
   rt.resolveAgent = async () => agent
   await created(env)({ agent })
   await rt.capabilitySave(mcp('echo'), { ui: true })
@@ -262,7 +262,7 @@ test('a pending MCP startup does not block another pack removal before the next 
         await env.dispose()
       })
       agent.status = 'running'
-      agent.ctx.tools = { schemas: () => [{ name: 'mcp__slow__echo' }] }
+      agent.ctx.tools = { getAll: () => [{ name: 'mcp__slow__echo' }] }
       rt.resolveAgent = async () => agent
       await created(env)({ agent })
       for (const name of ['slow', 'fast']) await rt.capabilitySave(mcp(name), { ui: true })

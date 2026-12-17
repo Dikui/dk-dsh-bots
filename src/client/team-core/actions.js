@@ -1,10 +1,8 @@
 // Shared team action orchestration, update polling, Bot browser bridge actions,
 // navigation helpers, and computer-use desktop bridge shared by both hosts.
 import { createBotBrowsers, serveBrowserReads } from '../bot-browsers.js'
-import { CLOUD_AUTH_ENABLED } from '../../shared/cloud-auth-enabled.js'
 import { noteClientError } from '../diagnostics.js'
 import { chatOfSession } from '../draft-keep.js'
-import { sameVersion } from '../dsh-offer.js'
 import { t } from '../i18n.js'
 import { lookOf } from '../mark.js'
 import { needsIdleSample } from '../polling.js'
@@ -202,9 +200,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     // DS Bot's own Models page: the providers DSH serves, their keys and models.
     openModels: () => openSettings('models'),
     closeSettings: () => { ui.set(state => (state.settings ? { ...state, settings: null } : state)) },
-    openReleaseNotes: (options = {}) => { ui.set(state => ({ ...state, releaseNotes: { mode: 'manual', current: options?.current ?? null, notesUrl: options?.notesUrl ?? null }, menu: null, palette: null })) },
-    closeReleaseNotes: () => { ui.set(state => (state.releaseNotes ? { ...state, releaseNotes: null } : state)) },
-    claimReleaseNotes: version => after(call('release-notes-claim', { version })),
     openMemory: (id) => { ui.set(state => ({ ...state, memory: id, menu: null, palette: null })) },
     closeMemory: () => { ui.set(state => (state.memory ? { ...state, memory: null } : state)) },
     openConnectors: () => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), settings: { page: 'connectors', id: null }, menu: null, palette: null, newChat: null })) },
@@ -213,8 +208,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     signIn: () => ui.set(state => ({ ...state, signIn: (state.signIn ?? 0) + 1 })),
     closeSignIn: () => ui.set(state => ({ ...state, signIn: null })),
     learningAnswer: (id, approve) => after(call('learning-answer', { id, approve })),
-    beginAgentRename: sessionId => ui.set(state => ({ ...state, renameAgent: sessionId })),
-    endAgentRename: () => ui.set(state => (state.renameAgent ? { ...state, renameAgent: null } : state)),
     setPanelView: (view) => {
       if (!isSideApp(view) && view !== 'workspace') return
       ui.set(state => (state.details && state.view !== view ? { ...state, view, ...(view === 'details' ? { tab: null } : {}), panelYield: yieldTo(state, view) } : state))
@@ -393,17 +386,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     // One local agent's models: the first look starts its CLI, later ones read what it said.
     agentModels: route => after(call('local-agent-models', { route })).catch(() => {}),
     efforts: ref => call('efforts', { ref }),
-    chatgpt: () => call('chatgpt'),
-    chatgptSignIn: body => call('chatgpt-sign-in', body),
-    chatgptCancel: () => call('chatgpt-cancel'),
-    chatgptSignOut: () => call('chatgpt-sign-out'),
-    chatgptModels: () => call('chatgpt-models'),
-    xaiPlan: () => call('xai-plan'),
-    xaiPlanSignIn: body => call('xai-plan-sign-in', body),
-    xaiPlanCode: body => call('xai-plan-code', body),
-    xaiPlanCancel: () => call('xai-plan-cancel'),
-    xaiPlanSignOut: () => call('xai-plan-sign-out'),
-    xaiPlanModels: () => call('xai-plan-models'),
     // After a failed turn: the Bot answers the user's last unanswered message, which is never sent again.
     resume: (botId, target) => {
       const sessionId = typeof target === 'string' ? target : target?.sessionId
@@ -589,17 +571,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     phoneRemove: id => after(call('phone-remove', { id })),
     phoneProbe: () => after(call('phone-probe')),
     phoneTest: server => call('phone-test', server === undefined ? {} : { server }),
-    ...(CLOUD_AUTH_ENABLED ? {
-      cloudAuthStatus: (refresh = false) => call('cloud-auth-status', { refresh }),
-      cloudAuthStart: (provider, opts) => after(call('cloud-auth-start', {
-        provider,
-        ...(opts?.remote ? { remote: true } : {}),
-        ...(opts?.mode ? { mode: opts.mode } : {}),
-      })),
-      cloudAuthComplete: callbackUrl => after(call('cloud-auth-complete', { callbackUrl })),
-      cloudAuthCancel: () => after(call('cloud-auth-cancel')),
-      cloudAuthSignOut: () => after(call('cloud-auth-signout')),
-    } : {}),
     apiSet: settings => after(call('api-set', settings)),
     apiTokenCreate: payload => after(call('api-token-create', payload)),
     apiTokenUpdate: (keyId, patch) => after(call('api-token-update', { keyId, ...patch })),
@@ -666,11 +637,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     diagnostics: payload => call('diagnostics', payload),
     diagnosticsLog: () => call('diagnostics-log'),
     diagnosticsClear: () => call('diagnostics-clear'),
-    telemetryStatus: () => call('telemetry-status'),
-    telemetryUpdate: patch => after(call('telemetry-update', patch)),
-    telemetryResetId: () => call('telemetry-reset-id'),
-    telemetryClearLog: () => call('telemetry-clear-log'),
-    telemetryClientError: payload => call('telemetry-client-error', payload).catch(() => {}),
     repoStars: () => call('repo-stars'),
     // A failed action away from any form (a menu, the palette) shows as a toast.
     reportError: (error, where = 'action') => {
@@ -857,115 +823,6 @@ export function createNavigationActions({
       },
     },
   }
-}
-
-// Plugin, DSH, and standalone desktop app update polling + action orchestration.
-export function createUpdateController({
-  call,
-  update,
-  managed = true,
-  getAppUpdates = () => (globalThis.dshDesktop?.protocolVersion === 1 ? globalThis.dshDesktop.updates ?? null : null),
-  getOwnAppUpdates = () => globalThis.dsBotApp?.updates ?? null,
-}) {
-  if (!managed) {
-    update.set(previous => ({ ...previous, enabled: false, available: false, phase: 'idle' }))
-    return { actions: {}, start: () => () => {} }
-  }
-  const mergeUpdate = (value) => {
-    if (!value || typeof value !== 'object') return
-    update.set(previous => ({ ...previous, ...value, app: previous.app, ownApp: previous.ownApp }))
-  }
-  let wakeUpdate = () => {}
-  let scheduleUpdate = () => {}
-  let activeRun = 0
-  let activeStop = null
-
-  const start = () => {
-    activeStop?.()
-    const run = ++activeRun
-    let stopped = false
-    let updateTimer
-    const nextDelay = value => (value?.phase === 'installing' || value?.dsh?.phase === 'installing' ? 2000 : 60 * 60_000)
-    const arm = (value) => {
-      clearTimeout(updateTimer)
-      if (!stopped) updateTimer = setTimeout(() => { void pollUpdate() }, nextDelay(value))
-    }
-    const pollUpdate = async () => {
-      clearTimeout(updateTimer)
-      if (stopped) return
-      const value = await call('update-check', { fresh: false }).catch(() => null)
-      if (stopped) return
-      mergeUpdate(value)
-      arm(value)
-    }
-    wakeUpdate = () => { void pollUpdate() }
-    scheduleUpdate = arm
-    void pollUpdate()
-
-    let unsubscribeApp = null
-    const appUpdates = getAppUpdates()
-    if (appUpdates?.status && appUpdates.subscribe) {
-      const takeApp = (app) => { if (!stopped && app) update.set(previous => ({ ...previous, app })) }
-      void Promise.resolve(appUpdates.status()).then(takeApp, () => {})
-      unsubscribeApp = appUpdates.subscribe(takeApp)
-    }
-
-    let unsubscribeOwn = null
-    const ownAppUpdates = getOwnAppUpdates()
-    if (ownAppUpdates?.state && ownAppUpdates.subscribe) {
-      const takeOwn = (ownApp) => { if (!stopped && ownApp) update.set(previous => ({ ...previous, ownApp })) }
-      void Promise.resolve(ownAppUpdates.state()).then(takeOwn, () => {})
-      unsubscribeOwn = ownAppUpdates.subscribe(takeOwn)
-    }
-
-    const stop = () => {
-      if (stopped) return
-      stopped = true
-      clearTimeout(updateTimer)
-      if (activeRun === run) {
-        activeStop = null
-        wakeUpdate = () => {}
-        scheduleUpdate = () => {}
-      }
-      unsubscribeApp?.()
-      unsubscribeOwn?.()
-    }
-    activeStop = stop
-    return stop
-  }
-
-  const actions = {
-    checkUpdate: async () => {
-      const value = await call('update-check', { fresh: true })
-      mergeUpdate(value)
-      scheduleUpdate(value)
-    },
-    installUpdate: async () => {
-      const value = await call('update-install')
-      mergeUpdate(value)
-      wakeUpdate()
-    },
-    installDshUpdate: async () => {
-      const dsh = await call('dsh-update-install')
-      update.set(previous => ({ ...previous, dsh }))
-      wakeUpdate()
-    },
-    openAppUpdates: async (verified) => {
-      const appUpdates = getAppUpdates()
-      if (!appUpdates?.status) return
-      const app = await appUpdates.status()
-      if (app) update.set(previous => ({ ...previous, app }))
-      if (sameVersion(app?.version, verified)) await appUpdates.open?.()
-    },
-    checkOwnApp: async () => { await getOwnAppUpdates()?.check?.() },
-    installOwnApp: async () => { await getOwnAppUpdates()?.install?.() },
-    openOwnApp: async () => { await getOwnAppUpdates()?.open?.() },
-    downloadOwnApp: async () => { await getOwnAppUpdates()?.download?.() },
-    setOwnAppAutoUpdate: async (enabled) => { await getOwnAppUpdates()?.setAutoUpdate?.(enabled === true) },
-    setOwnAppUpdateChannel: async (channel) => { await getOwnAppUpdates()?.setChannel?.(channel) },
-  }
-
-  return { actions, start }
 }
 
 // Shared Bot Browser bridge controller (webview tabs, cookie import, host read-loop, retain).
@@ -1386,7 +1243,6 @@ export function assembleTeamActions({
   foldWrites,
   panelFolded,
   nav,
-  updateCtrl,
   browserCtrl,
   earlierMounted,
   clearPanelYieldOnToggle = false,
@@ -1416,7 +1272,6 @@ export function assembleTeamActions({
     ...baseActions,
     ...storeActions,
     ...nav.actions,
-    ...updateCtrl.actions,
     ...browserCtrl.actions,
 
     closePanel: () => {
@@ -1485,14 +1340,6 @@ export function assembleTeamActions({
     },
     openAgentSession: sessionId => host.openAgentSession?.(sessionId, { nav, actions }),
     setSurface: mode => host.setSurface?.(mode, { actions }),
-
-    addAgent: (...args) => host.agent?.addAgent?.(...args),
-    openAgent: (...args) => host.agent?.openAgent?.(...args),
-    newAgentSession: (...args) => host.agent?.newAgentSession?.(...args),
-    archiveAgentSession: (...args) => host.agent?.archiveAgentSession?.(...args),
-    renameAgentSession: (...args) => host.agent?.renameAgentSession?.(...args),
-    forkSession: (...args) => host.agent?.forkSession?.(...args),
-    removeAgent: (...args) => host.agent?.removeAgent?.(...args),
 
     selectPanel: id => host.selectPanel?.(id, actions),
     toggleSidebar: () => (host.toggleSidebar ? host.toggleSidebar(actions) : actions.toggleLeftHidden()),

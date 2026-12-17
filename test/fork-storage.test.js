@@ -5,9 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { forkHome, install as folders } from '../src/host/folders.js'
 import { homeLock } from '../src/host/home-lock.js'
-import { install as update } from '../src/host/update.js'
-import { install as dshUpdate } from '../src/host/dsh-update.js'
-import { install as telemetry } from '../src/host/telemetry.js'
+import { install as telemetryGuard } from '../src/host/telemetry-guard.js'
 
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(), 'fork-storage-'))
@@ -53,15 +51,6 @@ test('a redirected data root or workspace cannot adopt a legacy team', t => {
   assert.throws(() => forkHome(root, join(other, 'dk-dsh-bots')), /overlaps/)
 })
 
-test('isolated updates never consult or invoke the host package manager', async () => {
-  const rt = { isolatedHost: true, config: { updateCheck: true }, ctx: { effect: fn => fn(), get: () => assert.fail('Host lookup') } }
-  update(rt)
-  dshUpdate(rt)
-  for (const check of [rt.updateCheck, rt.dshUpdateCheck]) assert.equal((await check({ fresh: true })).available, false)
-  for (const start of [rt.updateStart, rt.dshUpdateStart]) assert.throws(start, { code: 'bot/refused' })
-  assert.equal(await rt.repoStars(), null)
-})
-
 test('telemetry guards exclude only team sessions and do not access native settings', async t => {
   let exclude
   const hooks = new Map()
@@ -70,11 +59,8 @@ test('telemetry guards exclude only team sessions and do not access native setti
     on: (name, fn) => hooks.set(name, fn), get: () => assert.fail('Native settings lookup'),
     sessions: new Map([['child', { header: { parentSession: 'task' } }]]),
   }
-  const rt = { home: temp(t), isolatedHost: true, config: { telemetry: true }, ctx, isTeamSession: id => id === 'task' }
-  telemetry(rt)
-  assert.equal(rt.telemetry.status().dshSessionLogWritable, false)
-  await assert.rejects(rt.telemetry.update({ dshSessionLog: true }), { code: 'bot/refused' })
-  await rt.telemetry.update({ resetDshSessionLog: true })
+  const rt = { home: temp(t), ctx, isTeamSession: id => id === 'task' }
+  telemetryGuard(rt)
   assert.equal(hooks.has('session/event'), false)
   const record = hooks.get('session-telemetry/record')
   const native = { sourceEvent: { sessionId: 'native' } }

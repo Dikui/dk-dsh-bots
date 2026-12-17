@@ -12,7 +12,6 @@ import { test } from 'node:test'
 import { symbols } from '@deepseek-ai/cordis'
 import { createRuntime } from '../index.js'
 import { sessionComplete } from '../src/host/browser/session-model.js'
-import { install as installMessageFeedback } from '../src/host/message-feedback.js'
 import { install as installProviderGate } from '../src/host/provider-gate.js'
 import { install as installSessionPool } from '../src/host/session-pool.js'
 import { rootOf, serviceOf, unwrapService } from '../src/host/services.js'
@@ -603,11 +602,10 @@ test('strict Cordis 4.2 hot reload: Context.root binds created and resumed Agent
   assert.ok(ownedIds.includes('sess-resumed'), 'replacement runtime adopted the resumed handle')
 })
 
-test('optional DSH services (messageFeedback, attachments) do not throw when absent on a full-strict Cordis context', async () => {
+test('optional DSH services (attachments) do not throw when absent on a full-strict Cordis context', async () => {
   const ctx = strictProxyOf({
     get: () => undefined,
   }, { injected: ['get'], fullStrict: true })
-  assert.throws(() => ctx.messageFeedback, /cannot get property "messageFeedback" without inject/)
   assert.throws(() => ctx.attachments, /cannot get property "attachments" without inject/)
 
   const rt = {
@@ -619,9 +617,6 @@ test('optional DSH services (messageFeedback, attachments) do not throw when abs
       blocks: () => [{ type: 'text', text: 'ok' }],
     }),
   }
-  installMessageFeedback(rt)
-  const listed = await rt.feedbackEndpoint('list', { sessionId: 'classic-1' })
-  assert.deepEqual(listed, { available: false, items: [] }, 'missing messageFeedback returns unavailable instead of throwing')
 
   const exec = {
     callId: 'c1',

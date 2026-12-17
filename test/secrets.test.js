@@ -1335,7 +1335,7 @@ function stubCordisHost(ctx) {
   const noop = () => () => {}
   const services = {
     llm: { listProviders: () => [], registerAdapter: () => { const h = () => {}; h.replace = () => {}; return h } },
-    tools: { register: noop, guard: noop, schemas: () => [] },
+    tools: { register: noop, guard: noop, getAll: () => [] },
     systemPrompt: { section: noop },
     sessionController: { runningSessions: () => [], running: () => new Set(), list: () => [], get: () => undefined, resolveAgent: async () => undefined, watch: noop },
     sessions: { list: async () => [], get: async () => null, load: async () => null, on: noop },

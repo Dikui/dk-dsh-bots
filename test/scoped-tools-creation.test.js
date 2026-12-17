@@ -127,7 +127,7 @@ const start = (team = TEAM, services = {}, globals = [], shared = {}) => {
   // ask_user_question is served, so the deny list is not empty in a Bot scope;
   // a Session's own registrations join its list and shadow globals of one name,
   // as DSH's scope view does.
-  ctx.tools.schemas = (agent) => {
+  ctx.tools.getAll = (agent) => {
     const view = new Map()
     for (const name of ['ask_user_question', 'show_view']) view.set(name, { name })
     for (const entry of scoped.filter(entry => entry.sessionId === agent?.id)) {
@@ -499,8 +499,8 @@ test('a Bot with no connector off never reads the served schemas for the mask', 
   rt.connectorOffFor = () => []
   const before = host.restricted.length
   let reads = 0
-  const served = host.ctx.tools.schemas
-  host.ctx.tools.schemas = (agent) => { reads += 1; return served(agent) }
+  const served = host.ctx.tools.getAll
+  host.ctx.tools.getAll = (agent) => { reads += 1; return served(agent) }
   rt.reapplyToolMasks()
   assert.equal(reads, 0)
   assert.equal(host.restricted.length, before)
@@ -511,7 +511,7 @@ test('an off connector masks all its tools in one scope', async (t) => {
   t.after(host.stop)
   await host.call('state', {})
   await host.agentCreated('a')
-  host.ctx.tools.schemas = () => [{ name: 'ask_user_question' }, { name: 'mcp__notion__search' }, { name: 'mcp__notion__fetch' }]
+  host.ctx.tools.getAll = () => [{ name: 'ask_user_question' }, { name: 'mcp__notion__search' }, { name: 'mcp__notion__fetch' }]
   rt.connectorOffFor = () => ['mcp__notion__']
   rt.reapplyToolMasks()
   const masks = host.restricted.filter(entry => entry.sessionId === 'a' && entry.deny.some(name => name.startsWith('mcp__notion__')))
@@ -524,7 +524,7 @@ test('two prefixes matching the same tool deny it once', async (t) => {
   t.after(host.stop)
   await host.call('state', {})
   await host.agentCreated('a')
-  host.ctx.tools.schemas = () => [{ name: 'mcp__notion__search' }, { name: 'mcp__notion__fetch' }, { name: 'mcp__other__read' }]
+  host.ctx.tools.getAll = () => [{ name: 'mcp__notion__search' }, { name: 'mcp__notion__fetch' }, { name: 'mcp__other__read' }]
   rt.connectorOffFor = () => ['mcp__notion__', 'mcp__notion__search']
   rt.reapplyToolMasks()
   const masks = host.restricted.filter(entry => entry.sessionId === 'a' && entry.deny.some(name => name.startsWith('mcp__notion__')))
@@ -1051,7 +1051,7 @@ test('reapplying a connector mask keeps tools that the current scope already hid
   await host.call('state', {})
   await host.agentCreated('a')
   const name = 'mcp__notion__search'
-  host.ctx.tools.schemas = agent => host.restricted.some(entry => entry.sessionId === agent.id && entry.deny.includes(name)) ? [] : [{ name }]
+  host.ctx.tools.getAll = agent => host.restricted.some(entry => entry.sessionId === agent.id && entry.deny.includes(name)) ? [] : [{ name }]
   rt.connectorOffFor = () => ['mcp__notion__']
   rt.reapplyToolMasks()
   rt.reapplyToolMasks()
@@ -1071,7 +1071,7 @@ test('a POST-only Codex Main Bot can update its first group without refreshing t
   await host.agentCreated('a')
 
   const agent = host.agentOf('a')
-  const mcp = new LoopbackMcp(() => host.ctx.tools.schemas(agent), async ({ name, arguments: args, callId }) => {
+  const mcp = new LoopbackMcp(() => host.ctx.tools.getAll(agent), async ({ name, arguments: args, callId }) => {
     const scoped = host.scoped.find(entry => entry.sessionId === agent.id && entry.name === name)
     assert.ok(scoped, `${name} is no longer registered for this Session`)
     return { text: await scoped.tool.execute(args, { agent, name, callId }) }
@@ -1230,7 +1230,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
       execute: async () => 'ok',
     })
   }
-  host.ctx.tools.schemas = agent => root.tools.getAll(agent)
+  host.ctx.tools.getAll = agent => root.tools.getAll(agent)
 
   const seenBySession = new Map()
   class Adapter extends LlmAdapter {
@@ -1382,7 +1382,7 @@ test('connector offFor unmounts and restores Agent-scoped team tools (mail_*) ac
   assert.equal(scopedNames(host, 'b').includes('mail_search'), true)
 
   // Turn off mail for Bot a only (also with a global MCP tool denied at the same time).
-  host.ctx.tools.schemas = (agent) => [
+  host.ctx.tools.getAll = (agent) => [
     ...scopedNames(host, agent.id).map(name => ({ name })),
     { name: 'mcp__notion__search' },
   ]
@@ -1450,7 +1450,7 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
     execute: async () => 'ok',
   })
   let schemaReads = 0
-  host.ctx.tools.schemas = (agent) => { schemaReads += 1; return root.tools.getAll(agent) }
+  host.ctx.tools.getAll = (agent) => { schemaReads += 1; return root.tools.getAll(agent) }
   let localCliNotifications = 0
   rt.notifyLocalAgentToolsChanged = () => { localCliNotifications += 1 }
   root.on('tools/change', () => {
@@ -1544,7 +1544,7 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
   // Fast-path invariant after full restore: another reapplyToolMasks() reads 0 schemas.
   schemaReads = 0
   rt.reapplyToolMasks()
-  assert.equal(schemaReads, 0, 'fast path must not read ctx.tools.schemas when no connector is off')
+  assert.equal(schemaReads, 0, 'fast path must not read ctx.tools.getAll when no connector is off')
 })
 
 test('real DSH ToolsService: a tools/change burst masks a turned-off connector at once and re-masks the rest once per burst (#3000)', async (t) => {
@@ -1559,11 +1559,10 @@ test('real DSH ToolsService: a tools/change burst masks a turned-off connector a
   await host.call('state', {})
   await mountAgentLoopTestDependencies(root)
   const readsBy = new Map()
-  host.ctx.tools.schemas = (agent) => {
+  host.ctx.tools.getAll = (agent) => {
     if (agent) readsBy.set(agent.session.id, (readsBy.get(agent.session.id) ?? 0) + 1)
     return root.tools.getAll(agent)
   }
-  host.ctx.tools.definitions = scope => root.tools.getAll(scope)
   let localCliNotifications = 0
   rt.notifyLocalAgentToolsChanged = () => { localCliNotifications += 1 }
   let shadowAgents = []
@@ -1655,8 +1654,7 @@ test('a prompt assembled during nested tools/change excludes the second Bot’s 
     await host.stop()
   })
   await host.call('state', {})
-  host.ctx.tools.schemas = scope => root.tools.getAll(scope)
-  host.ctx.tools.definitions = scope => root.tools.getAll(scope)
+  host.ctx.tools.getAll = scope => root.tools.getAll(scope)
   rt.connectorOffFor = () => ['mcp__notion__']
   root.on('tools/change', () => {
     for (const fn of host.ctx.listeners.get('tools/change') ?? []) fn()
@@ -1726,8 +1724,7 @@ test('an attached MCP capability sharing a disabled custom connector prefix does
     await host.stop()
   })
   await host.call('state', {})
-  host.ctx.tools.schemas = scope => root.tools.getAll(scope)
-  host.ctx.tools.definitions = (scope, toolSet) => root.tools.getAll(scope, toolSet)
+  host.ctx.tools.getAll = (scope, toolSet) => root.tools.getAll(scope, toolSet)
   let offered
   class Adapter extends LlmAdapter {
     async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } } }
