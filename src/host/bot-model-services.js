@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmRuntime } from '@deepseek-ai/dsh-llm'
 import { serviceOf, unwrapService } from './services.js'
-import { encoded, decodeSelection, encodeSelection } from './bot-model-routes.js'
+import { encoded, isLocalProvider, decodeSelection, encodeSelection } from './bot-model-routes.js'
 
 const refused = async () => { throw Object.assign(new Error('Manage models and API keys in DSH Settings.'), { code: 'bot/refused' }) }
 
@@ -38,12 +38,13 @@ function modelDirectory(host, scope, cli) {
     listProviders: () => [...(native()?.listProviders?.() ?? []).filter(entry => !owns(entry.id)), ...cli.listProviders()],
     listConfigurableProviders: () => native()?.listConfigurableProviders?.() ?? [],
     registerAdapter: (...args) => cli.registerAdapter(...args),
+    registration: provider => registry(provider)?.registration?.(provider),
     discoverModels: (...args) => native().discoverModels(...args),
     fileRequestText: ref => native().fileRequestText(ref),
     resolveCallConfig: (config, signal) => registry(config.provider).resolveCallConfig(config, signal),
     prepareCall: (config, signal) => registry(config.provider).prepareCall(config, signal),
     stream(options) {
-      if (owns(options.provider)) return cli.stream(options)
+      if (owns(options.provider) || isLocalProvider(options.provider)) return cli.stream(options)
       // Run the Bot middleware once, then use the host's normal stream (including
       // its adapter and authentication). Only this re-entry may use a plain route.
       return scope.waterfall(cli, 'llm/stream', options, () => {
@@ -100,6 +101,43 @@ function unavailable() {
   })()
 }
 
+const PLUGIN_INVENTORY_READ_METHODS = new Set(['list', 'get', 'describe', 'snapshot', 'inspect', 'entries', 'read', 'status', 'metaOf'])
+
+function createPluginInventoryAccessor(host) {
+  const proxies = new WeakMap()
+  return () => {
+    const target = serviceOf(host, 'pluginInventory')
+    if (target == null || typeof target !== 'object') return undefined
+    let proxy = proxies.get(target)
+    if (proxy !== undefined) return proxy
+    const methods = new Map()
+    const methodOf = (key) => {
+      if (typeof key !== 'string' || !PLUGIN_INVENTORY_READ_METHODS.has(key)) return undefined
+      if (methods.has(key)) return methods.get(key)
+      const fn = target[key]
+      if (typeof fn !== 'function') return undefined
+      const bound = fn.bind(target)
+      methods.set(key, bound)
+      return bound
+    }
+    proxy = new Proxy(Object.create(null), {
+      get: (_t, key) => methodOf(key),
+      has: (_t, key) => methodOf(key) !== undefined,
+      ownKeys: () => [...PLUGIN_INVENTORY_READ_METHODS].filter(key => typeof target[key] === 'function'),
+      getOwnPropertyDescriptor: (_t, key) => {
+        const value = methodOf(key)
+        return value === undefined ? undefined : { configurable: true, enumerable: true, writable: false, value }
+      },
+      set: () => false,
+      defineProperty: () => false,
+      deleteProperty: () => false,
+      setPrototypeOf: () => false,
+    })
+    proxies.set(target, proxy)
+    return proxy
+  }
+}
+
 export function installBotModelServices(rt, host = rt.ctx) {
   const scope = new Context()
   host.effect(() => () => scope.fiber.dispose(), 'Bots: local agent registry')
@@ -124,17 +162,22 @@ export function installBotModelServices(rt, host = rt.ctx) {
     writable: false, mutate: refused,
     describe: () => serviceOf(host, 'settings')?.describe?.({ redactSecrets: true }) ?? [],
   }
+  const pluginInventory = createPluginInventoryAccessor(host)
   const services = {
     llm, credentials, settings, agentDefaultModel,
     sessionController: privateController(host.sessionController, llm),
     launchEnvironment: undefined, configEditor: undefined, deepseekAccount: undefined,
-    pluginManager: undefined, pluginInventory: undefined, authorization: undefined,
+    pluginManager: undefined, authorization: undefined,
   }
   const privateEvents = new Set(['llm/stream', 'llm-pi-ai/request-headers'])
   const listeners = host[Symbol.for('dk-dsh-bots.privateListeners')]
   const overrides = {
     ...services,
-    get: (name, ...args) => Object.hasOwn(services, name) ? services[name] : host.get?.(name, ...args),
+    get pluginInventory() { return pluginInventory() },
+    get: (name, ...args) => {
+      if (name === 'pluginInventory') return pluginInventory()
+      return Object.hasOwn(services, name) ? services[name] : host.get?.(name, ...args)
+    },
     on(name, ...args) {
       if (name === 'llm/adapters-updated') scope.on(name, ...args)
       if (!privateEvents.has(name)) return host.on(name, ...args)
@@ -158,21 +201,39 @@ export function installBotModelServices(rt, host = rt.ctx) {
     // the host commits user input, so the existing one-shot replay can repair it.
     host.on('agent/request', async ({ agent, signal }, next) => {
       const config = await next()
-      if (encoded(config?.provider) && config.reasoningEffort !== undefined && rt.isBotSession?.(agent?.id)) {
-        await llm.resolveCallConfig(decodeSelection(config), signal)
+      if (config?.reasoningEffort !== undefined) {
+        if (rt.hasLoaded?.() === false) await rt.load?.()
+        const decoded = decodeSelection(config)
+        if (typeof decoded?.provider === 'string' && decoded.provider.trim() !== '' && rt.isBotSession?.(agent?.id)) {
+          await llm.resolveCallConfig(decoded, signal)
+        }
       }
       return config
     })
+    const dispatchStream = (options, next) => {
+      const id = options?.sessionId
+      const owned = rt.isTeamSession?.(id) === true
+      const provider = options?.provider
+      if (!owned) return encoded(provider) ? unavailable() : next()
+      if (typeof provider !== 'string' || provider.trim() === '') return unavailable()
+      if (!encoded(provider) && isLocalProvider(provider)) return unavailable()
+      const decoded = decodeSelection(options)
+      if (typeof decoded.provider !== 'string' || decoded.provider.trim() === '') return unavailable()
+      // Assistant replay metadata also carries the durable namespaced provider.
+      const messages = Array.isArray(decoded.messages) ? decoded.messages.map(decodeMessage) : decoded.messages
+      const changedMessages = Array.isArray(messages) && messages.some((msg, i) => msg !== decoded.messages[i])
+      const request = changedMessages ? { ...decoded, messages } : decoded
+      return llm.stream(request)
+    }
     host.on('llm/stream', (options, next) => {
       if (forwarding.delete(options)) return next()
-      const id = options?.sessionId
-      const owned = rt.isTeamSession?.(id)
-      if (!owned) return encoded(options?.provider) ? unavailable() : next()
-      if (!encoded(options?.provider)) return unavailable()
-      const request = decodeSelection(options)
-      // Assistant replay metadata also carries the durable namespaced provider.
-      if (Array.isArray(request.messages)) request.messages = request.messages.map(decodeMessage)
-      return llm.stream(request)
+      if (rt.hasLoaded?.() === false) {
+        return (async function* () {
+          await rt.load?.()
+          yield* dispatchStream(options, next)
+        })()
+      }
+      return dispatchStream(options, next)
     }, { prepend: true })
   }
 }

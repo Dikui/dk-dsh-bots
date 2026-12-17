@@ -8,6 +8,7 @@ import * as branding from './src/host/branding.js'
 import * as cacheKey from './src/host/cache-key.js'
 import * as telemetryGuard from './src/host/telemetry-guard.js'
 import * as store from './src/host/store.js'
+import * as botAccessPolicy from './src/host/bot-access-policy.js'
 import * as sessionRecovery from './src/host/session-recovery.js'
 import * as sessionLifecycle from './src/host/session-lifecycle.js'
 import * as contextRuntime from './src/host/context-runtime.js'
@@ -94,7 +95,7 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, branding, store, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, issueReport, deepseekServices, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, workspacePanel, phone, im, externalApi, channel, remote, officeSkills, goalSkills, maintenanceSkills, manualSkills, localAgents]
+const MODULES = [diagnostics, branding, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, issueReport, deepseekServices, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, workspacePanel, phone, im, externalApi, channel, remote, officeSkills, goalSkills, maintenanceSkills, manualSkills, localAgents]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.

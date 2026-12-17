@@ -65,6 +65,7 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
 
 const GROUP_DISALLOWED_SCRIPT_TOOLS = new Set(['read_own_chat'])
 const FORBIDDEN_STATE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const SCRIPT_POLICY_EXECS = (globalThis[Symbol.for('ds-bot:script-policy-execs')] ??= new WeakSet())
 
 // Comment- and string-aware stripping so static escape checks never false-positive
 // on ordinary text like `"Message from 'CI'"` or `// import (later)`.
@@ -569,13 +570,18 @@ export function createScriptSchedules(rt) {
         ? ctx.waterfall(carrier, event, payload, terminal)
         : ctx.waterfall(event, payload, terminal)
     )
-    const decision = await callWaterfall('tools/pre-execute', exec, async () => ({ kind: 'allow' }))
-    if (decision?.kind !== 'allow') {
-      throw refused(decision?.reason || 'Check script denied by security policy.')
-    }
-    const result = await callWaterfall('tools/execute', exec, async () => ({ isError: false, value: null, content: [] }))
-    if (result?.isError) {
-      throw refused(result.error?.message || contentToText(result.content) || 'Check script denied by security policy.')
+    SCRIPT_POLICY_EXECS.add(exec)
+    try {
+      const decision = await callWaterfall('tools/pre-execute', exec, async () => ({ kind: 'allow' }))
+      if (decision?.kind !== 'allow') {
+        throw refused(decision?.reason || 'Check script denied by security policy.')
+      }
+      const result = await callWaterfall('tools/execute', exec, async () => ({ isError: false, value: null, content: [] }))
+      if (result?.isError) {
+        throw refused(result.error?.message || contentToText(result.content) || 'Check script denied by security policy.')
+      }
+    } finally {
+      SCRIPT_POLICY_EXECS.delete(exec)
     }
   }
 
@@ -644,14 +650,19 @@ export function createScriptSchedules(rt) {
           const runWf = (event, payload, terminal) => (
             carrier !== undefined ? ctx.waterfall(carrier, event, payload, terminal) : ctx.waterfall(event, payload, terminal)
           )
-          const decision = await runWf('tools/pre-execute', exec, async () => ({ kind: 'allow' }))
-          if (decision?.kind !== 'allow') throw new Error(decision?.reason || `Tool ${toolName} denied`)
-          const executed = await runWf('tools/execute', exec, async () => {
-            const value = await def.execute(args, exec)
-            return { isError: false, value, content: [] }
-          })
-          if (executed?.isError) throw new Error(executed.error?.message || contentToText(executed.content) || `Tool ${toolName} failed`)
-          return toJsonValue(executed?.value, contentToText(executed?.content))
+          SCRIPT_POLICY_EXECS.add(exec)
+          try {
+            const decision = await runWf('tools/pre-execute', exec, async () => ({ kind: 'allow' }))
+            if (decision?.kind !== 'allow') throw new Error(decision?.reason || `Tool ${toolName} denied`)
+            const executed = await runWf('tools/execute', exec, async () => {
+              const value = await def.execute(args, exec)
+              return { isError: false, value, content: [] }
+            })
+            if (executed?.isError) throw new Error(executed.error?.message || contentToText(executed.content) || `Tool ${toolName} failed`)
+            return toJsonValue(executed?.value, contentToText(executed?.content))
+          } finally {
+            SCRIPT_POLICY_EXECS.delete(exec)
+          }
         }
         const raw = await def.execute(args, exec)
         return toJsonValue(raw, String(raw ?? ''))

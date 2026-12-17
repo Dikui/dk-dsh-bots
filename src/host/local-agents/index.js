@@ -10,6 +10,7 @@ import { satisfies } from 'semver'
 import { serviceOf } from '../services.js'
 import { splitRef } from '../text.js'
 import { output, toolSchemasByName, toolSchemasOf } from '../tools.js'
+import { evaluateTool } from '../bot-access-policy.js'
 import { LocalAgentAdapter } from './adapter.js'
 import { AcpEngine } from './acp.js'
 import { CodexEngine } from './codex.js'
@@ -561,6 +562,15 @@ export function install(rt, {
       // Close the coalesced tools/change mask window before reading live schemas
       // so a tools/list during a burst cannot leak connector-off tools (#3000).
       rt.flushPendingToolMasks?.()
+      const policyAllowed = (toolName) => {
+        const opts = {
+          allowUnscopedMock: true,
+          honorTaskPrefixSchema: true,
+        }
+        return typeof rt.botAccessPolicy?.evaluateTool === 'function'
+          ? rt.botAccessPolicy.evaluateTool(sessionId, toolName, opts).allow
+          : evaluateTool(rt, sessionId, toolName, opts).allow
+      }
       // Private schedule definitions join teamTools only when their host is ready.
       // Never advertise a native fallback by name during startup or teardown.
       // Read live scoped schemas from the active Agent when available so
@@ -569,22 +579,22 @@ export function install(rt, {
       const names = new Set([...rt.teamTools.map(def => def.name), 'approve_agent_action'])
       const liveAgent = sessionId === undefined ? undefined : ctx.get?.('agents')?.get?.(sessionId)
       const live = liveAgent === undefined ? undefined : toolSchemasOf(ctx, liveAgent)
-      if (live !== undefined) return live.filter(tool => names.has(tool.name))
+      if (live !== undefined) return live.filter(tool => names.has(tool.name) && policyAllowed(tool.name))
       // Under a PTC root whose bulk enumeration returns only `run_code` (or throws),
       // probe the registry per bridged tool name so Agent-scoped registrations and
       // restrictions remain authoritative (#2553).
       if (liveAgent !== undefined) {
         const probed = toolSchemasByName(ctx, liveAgent, names)
-        if (probed !== undefined && probed.length > 0) return probed
+        if (probed !== undefined && probed.length > 0) return probed.filter(tool => policyAllowed(tool.name))
       }
-      const fromOptions = (options?.tools ?? []).filter(tool => names.has(tool.name))
+      const fromOptions = (options?.tools ?? []).filter(tool => names.has(tool.name) && policyAllowed(tool.name))
       if (fromOptions.length > 0) return fromOptions
       // Last resort under a PTC-only stream (`options.tools === [run_code]`) when
       // the host cannot enumerate or look up bound tools by name: project the Bot's
       // currently scoped team/local-agent tools directly.
       const ptcOnly = Array.isArray(options?.tools) && options.tools.some(tool => tool?.name === 'run_code')
       if (ptcOnly && sessionId !== undefined && typeof rt.scopedToolsOf === 'function') {
-        return rt.scopedToolsOf(sessionId).filter(tool => names.has(tool.name))
+        return rt.scopedToolsOf(sessionId).filter(tool => names.has(tool.name) && policyAllowed(tool.name))
       }
       return []
     },

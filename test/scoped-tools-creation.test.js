@@ -263,10 +263,11 @@ for (const main of [false, true]) {
     test(`real DSH ${group ? 'group' : 'own-chat'} turn freezes team-admin during ${main ? 'demotion' : 'promotion'}`, async (t) => {
       const team = structuredClone(TEAM)
       team.rooms.r1.sessions = { a: 'ga', b: 'gb' }
+      const botId = main ? 'a' : 'b'
+      team.bots[botId].dshAccess = { allow: ['flip_role'] }
       const host = start(team)
       t.after(host.stop)
       await host.call('state', {})
-      const botId = main ? 'a' : 'b'
       const id = group ? `g${botId}` : botId
       const root = new Context()
       t.after(() => root.fiber.dispose())
@@ -1319,6 +1320,8 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   // 2) KV-cache stability mid-turn: Worker starts groupless & packless; mid-turn tool adds a room
   // and attaches a catalog pack; Step 2 of Turn 1 MUST see the exact same frozen tool set as Step 1,
   // and Turn 2 MUST see the newly unlocked group + catalog pack tools!
+  rt.state.bots.b.dshAccess = { allow: ['mutate_mid_turn'] }
+  await rt.save()
   const workerAgent = await root.agentLoop.create(SessionId('b'), { provider: 'prune-test', model: 'test' })
   await created({ agent: workerAgent })
   workerAgent.ctx.tools.register({

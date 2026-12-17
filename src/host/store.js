@@ -12,6 +12,8 @@ import { currentColor, headOf, normalize, unquote } from './text.js'
 import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, legacyRoute } from './local-agents/engines.js'
 import { cleanSemver } from '../shared/semver.js'
+import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
+import { normalizeDshAccess } from './bot-access-policy.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
 // outside (a request body, a tool argument, a name a model gives) go through this, so
@@ -696,6 +698,24 @@ export function install(rt) {
       if (bot.codeMode !== undefined && !['off', 'hybrid', 'script', 'code-only'].includes(bot.codeMode)) {
         delete bot.codeMode
         migrated = true
+      }
+      if (bot.dshAccess !== undefined) {
+        if (bot.dshAccess === null || typeof bot.dshAccess !== 'object' || Array.isArray(bot.dshAccess)) {
+          delete bot.dshAccess
+          migrated = true
+        } else {
+          const prev = bot.dshAccess
+          const next = normalizeDshAccess(prev)
+          const same = Object.keys(prev).length === 4
+            && prev.mode === next.mode
+            && prev.skills === next.skills
+            && Array.isArray(prev.deny) && prev.deny.length === next.deny.length && prev.deny.every((v, i) => v === next.deny[i])
+            && Array.isArray(prev.allow) && prev.allow.length === next.allow.length && prev.allow.every((v, i) => v === next.allow[i])
+          if (!same) {
+            bot.dshAccess = next
+            migrated = true
+          }
+        }
       }
       // LEGACY: Bots saved with a lab ran on that lab's default model; the model they
       // last ran on becomes their own, so dropping the lab changes nothing for them.
@@ -1698,22 +1718,36 @@ export function install(rt) {
     rt.syncTerminalOwners?.()
     restoreCurrent()
   }
-  // The Bot a Session speaks for: its own chat, one of its group Sessions, or an
-  // earlier segment of either.
-  const selfOf = id => chatOwners.get(id) ?? groupOwners.get(id)?.botId ?? pastOwners.get(id)?.botId
-  // A Session where the Bot speaks now, as opposed to an archived segment.
-  const isBotSession = id => chatOwners.has(id) || groupOwners.has(id)
+  const ownershipSource = {
+    get state() { return state },
+    botOf,
+    roomOf,
+    sessionOfRoom,
+    chatOwners,
+    taskOwners,
+    groupOwners,
+    roomOwners,
+    pastOwners,
+    get isLocalAgentRef() { return rt.isLocalAgentRef },
+    get imView() { return rt.imView },
+  }
+  const ownershipTarget = () => (rt.chatOwners !== undefined ? rt : ownershipSource)
+  const resolveSession = id => resolveBotSession(ownershipTarget(), id)
+  // The Bot a Session speaks for: its own chat, active task, group Session, or an
+  // earlier segment of any of them.
+  const selfOf = (id) => {
+    const { kind, botId } = resolveSessionOwnership(ownershipTarget(), id)
+    return (kind === 'chat' || kind === 'group' || kind === 'task' || kind === 'past') ? botId : undefined
+  }
+  // A Session where the Bot speaks now (own chat, active task, or group member Session),
+  // as opposed to an archived segment or room relay.
+  const isBotSession = (id) => {
+    const { kind } = resolveSessionOwnership(ownershipTarget(), id)
+    return kind === 'chat' || kind === 'group' || kind === 'task'
+  }
   // Any Session owned by the team (current or archived): Bot chats, active or settled tasks,
   // hidden group member Sessions, group room Sessions, and earlier segments/parts of any of them.
-  const isTeamSession = id => typeof id === 'string' && id !== '' && (
-    chatOwners.has(id)
-    || taskOwners.has(id)
-    || groupOwners.has(id)
-    || roomOwners.has(id)
-    || pastOwners.has(id)
-    || botOf(id) !== undefined
-    || roomOf(id) !== undefined
-  )
+  const isTeamSession = (id) => resolveSessionOwnership(ownershipTarget(), id).kind !== 'none'
   const roomsOf = botId => (botId === undefined ? [] : Object.values(state.rooms).filter(room => Array.isArray(room?.members) && room.members.includes(botId)))
   const groupSessionsOf = botId => Object.values(state.rooms).map(room => room.sessions?.[botId]).filter(Boolean)
   const hasGroupVaultHistory = botId => groupSessionsOf(botId).length > 0
@@ -1830,7 +1864,7 @@ export function install(rt) {
     state, load, save, refresh, readOnly, hasLoaded, hasExistingTeamData, retireParts, isRetiring, syncReadOnly, waitForRestore, own, onSaved, onAdopted, closeCard,
     readSegmentNote, readSegmentNoteAsync, preloadSegmentNotes, writeSegmentNote, deleteSegmentNotes,
     teamWriteAccess, teamWriteLease, assertTeamWriteLease,
-    botOf, roomOf, isMain, chatOf, sessionOfRoom, selfOf, isBotSession, isTeamSession,
+    botOf, roomOf, isMain, chatOf, sessionOfRoom, selfOf, isBotSession, isTeamSession, resolveSession,
     chatOwners, taskOwners, groupOwners, roomOwners, pastOwners,
     cacheAffinityOf, setCacheAffinity, forgetCacheAffinity,
     groupSessionsOf, hasGroupVaultHistory, roomsOf, dropGroupSession, retireGroupSession, findBot, findRooms, isAdminOf,

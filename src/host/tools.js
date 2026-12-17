@@ -8,6 +8,7 @@ import { readAvatar } from './avatar.js'
 import { botWebTools } from './bot-web.js'
 import { installBotSkills } from './bot-skills.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
+import { evaluatePromptSection, evaluateTool, matchesToolPattern, normalizeDshAccess } from './bot-access-policy.js'
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
 import {
   CATALOG_PACK_TOOLS,
@@ -167,13 +168,11 @@ const GOAL_TOOLS = ['create_goal', 'update_goal', 'get_goal']
 const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph', 'spawn_teammate', 'wait_agent', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
 const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]
 const HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()
-const HIDDEN_SECTIONS = new Set([...HIDDEN_TOOLS.map(name => `tool:${name}`), 'tool:goal', 'team:policy'])
 // DSH's subagent control plugin registers a required `subagent:identity` runtime context
 // telling every root Session `Your name is "lead".` after the user message, which overrides
 // `bot-identity`. Shadowing it on each Bot Session's scope suppresses it in both `assemble()`
 // and `refreshContext()`; `team:identity` covers older DSH builds (#2795).
 const HIDDEN_CONTEXTS = new Set(['subagent:identity', 'team:identity'])
-const LOCAL_CLI_SECTIONS = new Set(['bot-team-rules', 'bot-identity', 'bot-memory', 'feature-packs', 'bot-skills'])
 const GOAL_REFUSAL = 'Bot chats do not run /goal. To give a group a goal, use Set a goal in its + menu.'
 const SCHEDULE_TARGET_TOOLS = ['schedule_create', 'schedule_edit']
 const TASK_HIDDEN_GLOBAL_TOOLS = ['browser_handoff', 'plugin_manager', ...SCHEDULE_TARGET_TOOLS]
@@ -182,7 +181,6 @@ const RELAY_ONLY_TOOL = 'group_relay'
 const SCHEDULE_TARGET_REFUSAL = 'A Bot’s scheduled tasks run in its own chat. Use target "this_session".'
 const GROUP_SCHEDULE_TARGET_REFUSAL = `${SCHEDULE_TARGET_REFUSAL} To create a scheduled message in your current group chat, use group_schedule_create.`
 const SCHEDULE_UPDATE_FIELDS = new Set(['id', 'action', 'title', 'prompt', 'rrule', 'target', 'active', 'expectedUpdatedAt'])
-const DELEGATION_REFUSAL = 'Bots do not start subagents, teammates or workflows. Do the work yourself, or delegate it to another Bot with delegate_work.'
 const MODE_PARAM = {
   type: 'string',
   enum: ROOM_MODES,
@@ -2507,12 +2505,18 @@ export function install(rt) {
       for (const lift of held.pluginLifts ?? []) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
       held.pluginLifts = []
       held.pluginDenied = new Set()
+      held.dshAccessSig = undefined
       for (const dispose of held.disposers) {
         try { runSelfToolOp(() => dispose()) } catch (error) { rt.warn('ds-bot: a scoped tool of %s was not removed: %s', id, error) }
       }
       for (const dispose of held.nonToolDisposers ?? []) {
         try { dispose() } catch (error) { rt.warn('ds-bot: a scoped cleanup of %s failed: %s', id, error) }
       }
+      if (typeof held.liftGuard === 'function') {
+        try { runSelfToolOp(() => held.liftGuard()) } catch { /* already lifted */ }
+        held.liftGuard = undefined
+      }
+      held.guarded = false
       if (typeof held.liftIsolation === 'function') runSelfToolOp(() => held.liftIsolation())
     })
   }
@@ -2592,6 +2596,12 @@ export function install(rt) {
     held.retryTimer.unref?.()
   }
 
+  const dshAccessSigFor = (bot) => {
+    if (bot?.dshAccess === undefined) return undefined
+    const norm = normalizeDshAccess(bot.dshAccess)
+    return `${norm.mode}:${norm.skills ? 1 : 0}:${norm.deny.join(',')}:${norm.allow.join(',')}`
+  }
+
   const registerless = new WeakSet()
   const shareBotTools = (agent, servedReader) => {
     if (isContextDisposing() || isAgentInactive(agent)) return
@@ -2613,23 +2623,48 @@ export function install(rt) {
         scoped.set(id, held)
         agent.ctx?.effect?.(() => () => { if (scoped.get(id) === held) unscope(id) })
       }
+      const nextDshAccessSig = dshAccessSigFor(self)
+      if (held.isolated && held.dshAccessSig !== nextDshAccessSig && typeof agent.ctx?.tools?.restrict === 'function') {
+        if (typeof held.liftIsolation === 'function') {
+          try { runSelfToolOp(() => held.liftIsolation()) } catch { /* already lifted */ }
+          held.liftIsolation = undefined
+        }
+        held.isolated = false
+        servedReader?.invalidate?.()
+      }
       if (!held.isolated && typeof agent.ctx?.tools?.restrict === 'function') {
         const names = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
         const entries = names && Array.from(names, name => ({ name }))
-        held.liftIsolation = runSelfToolOp(() => restrictBotTools(agent, entries, relayOnly))
+        held.liftIsolation = runSelfToolOp(() => restrictBotTools(agent, entries, relayOnly, { rt, sessionId: id }))
         held.isolated = true
+        held.dshAccessSig = nextDshAccessSig
+      }
+      if (!held.guarded && typeof agent.ctx?.tools?.guard === 'function') {
+        held.liftGuard = runSelfToolOp(() => agent.ctx.tools.guard((exec) => {
+          const currentId = exec.agent?.session?.id ?? exec.agent?.id ?? id
+          const reason = evaluateBotToolExecution(currentId, exec, scoped.get(currentId) ?? held)
+          return reason === undefined ? undefined : { reason }
+        }))
+        held.guarded = true
       }
       const botId = owns ? rt.selfOf(id) : undefined
       const scopedDenied = botId ? (rt.pluginDeniedRules?.(botId)?.scopedDenied ?? new Set()) : new Set()
       const connectorOffPrefixes = botId ? (rt.connectorOffFor?.(botId) ?? []) : []
       const connectorDenied = name => connectorOffPrefixes.some(prefix => prefix && name.startsWith(prefix))
+      const dshAccess = !relayOnly && self?.dshAccess !== undefined ? normalizeDshAccess(self.dshAccess) : undefined
+      const dshAccessDenied = name => dshAccess !== undefined
+        && ((dshAccess.skills === false && name === 'skill') || dshAccess.deny.some(pattern => matchesToolPattern(name, pattern)))
       const hiddenScoped = relayOnly ? null : hiddenTeamToolsFor(id)
       const scopeKey = relayOnly ? 'relay' : scopeKeyOf(id)
       if (held?.tools === true) {
         if (!relayOnly && held.scopeKey !== scopeKey) {
           held.scopeKey = scopeKey
           for (const name of held.added ?? []) {
-            if (hiddenScoped.has(name)) disposeScopedTool(held, name)
+            if (hiddenScoped.has(name) || dshAccessDenied(name)) disposeScopedTool(held, name)
+          }
+        } else if (dshAccess !== undefined) {
+          for (const name of held.added ?? []) {
+            if (dshAccessDenied(name)) disposeScopedTool(held, name)
           }
         }
         for (const def of [...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])]) {
@@ -2637,9 +2672,10 @@ export function install(rt) {
           if (!relayOnly && hiddenScoped.has(def.name)) continue
           const deniedByPlugin = !relayOnly && scopedDenied.has(def.name)
           const deniedByConnector = !relayOnly && connectorDenied(def.name)
+          const deniedByAccess = dshAccessDenied(def.name)
           if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
           if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
-          if (deniedByPlugin || deniedByConnector) continue
+          if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
           if (held.added?.has(def.name) === true) continue
           try {
             const dispose = runSelfToolOp(() => agent.ctx.tools.register(def))
@@ -2662,7 +2698,7 @@ export function install(rt) {
             rt.warn('ds-bot: team tool %s not added to %s: %s', def.name, id, error)
           }
         }
-        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name)) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
+        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name)) && !dshAccessDenied(def.name) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
           retryBotTools(agent, held)
         } else {
           clearTimeout(held.retryTimer)
@@ -2686,9 +2722,10 @@ export function install(rt) {
         if (!relayOnly && hiddenScoped.has(def.name)) continue
         const deniedByPlugin = !relayOnly && scopedDenied.has(def.name)
         const deniedByConnector = !relayOnly && connectorDenied(def.name)
+        const deniedByAccess = dshAccessDenied(def.name)
         if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
-        if (deniedByPlugin || deniedByConnector) continue
+        if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
         try {
           const dispose = runSelfToolOp(() => agent.ctx.tools.register(def))
           if (typeof dispose === 'function') {
@@ -3185,7 +3222,17 @@ export function install(rt) {
         return false
       }
     }
-    if (rt.isBotSession(agent.session?.id) && typeof agent.ctx?.tools?.restrict === 'function'
+    const id = agent.session?.id
+    if (rt.isBotSession(id) && typeof agent.ctx?.tools?.restrict === 'function') {
+      const bot = rt.botOf(rt.selfOf(id))
+      const nextSig = dshAccessSigFor(bot)
+      if (nextSig !== held.dshAccessSig) {
+        run('dshAccess isolation sync', () => {
+          shareBotTools(agent, servedReader)
+        })
+      }
+    }
+    if (rt.isBotSession(id) && typeof agent.ctx?.tools?.restrict === 'function'
       && (held.hiddenChecked !== true || (held.hiddenPending?.size ?? 0) > 0)) {
       run('hidden tool mask', () => {
         const served = held.hiddenChecked !== true ? servedReader.read() : undefined
@@ -3332,26 +3379,7 @@ export function install(rt) {
     if (scoped.size > 0) syncMaskAddedGlobalTools()
     scheduleReapplyToolMasks()
   })
-  ctx.tools.guard((exec) => {
-    const id = exec.agent?.session?.id ?? exec.agent?.id
-    if (!rt.isBotSession(id) && !isRoomRelaySession(id)) return undefined
-    if (exec.name === BLOCKING_QUESTION_TOOL) return `Bots cannot use ${BLOCKING_QUESTION_TOOL}. Ask with ask_user in your own chat, or ask in your reply.`
-    const botId = rt.selfOf(id)
-    if (botId && rt.isPluginToolBlockedForBot?.(botId, exec.name)) {
-      return `Tool "${exec.name}" is disabled for this Bot by the current plugin configuration.`
-    }
-    // Defense in depth for connector switches (#2553): the mask in
-    // maskConnectorTools needs tool enumeration, which a PTC-rooted or
-    // mid-swap host cannot always give — this guard denies execution even when
-    // the schema never left the model's list.
-    if (botId && isConnectorDeniedTool(botId, exec.name)) {
-      return `Tool "${exec.name}" is disabled for this Bot: its connector is switched off in DS Bot settings.`
-    }
-    if (rt.taskOwners?.has(id)) {
-      if (exec.name === 'browser_handoff') return 'Background tasks cannot hand the browser to the user. Report back to your own chat so it can ask the user to take over.'
-      if (exec.name === 'plugin_manager') return 'Background tasks cannot manage plugins. Report back to your own chat so it can ask the user.'
-      if (SCHEDULE_TARGET_TOOLS.includes(exec.name) || exec.name === 'group_schedule_create' || exec.name === 'schedule_script') return 'Background tasks cannot create or change schedules on a temporary task session. Report back to your own chat so it can manage schedules there.'
-    }
+  const scheduleArgumentRefusal = (id, exec) => {
     if (exec.name === 'schedule_edit' && exec.arguments?.action === 'update') {
       const unsupported = Object.keys(exec.arguments).filter(field => !SCHEDULE_UPDATE_FIELDS.has(field))
       if (unsupported.length > 0) return `These schedule_edit fields are not editable: ${unsupported.join(', ')}. To change frequency, send rrule with a DTSTART anchor in the intended time zone followed by an RRULE line (for example, "DTSTART;TZID=Asia/Taipei:20261118T090000\nRRULE:FREQ=HOURLY;INTERVAL=3"); this converts the task to kind rrule.`
@@ -3360,9 +3388,45 @@ export function install(rt) {
     if (SCHEDULE_TARGET_TOOLS.includes(exec.name) && target !== undefined && target !== 'this_session') {
       return rt.canScheduleInGroup?.(id) ? GROUP_SCHEDULE_TARGET_REFUSAL : SCHEDULE_TARGET_REFUSAL
     }
-    if (DELEGATION_TOOLS.includes(exec.name)) return DELEGATION_REFUSAL
-    if (!rt.botToolAllowed(id, exec.name)) return `Tool "${exec.name}" is not available in this Bot session.`
     return undefined
+  }
+  const evaluateBotToolExecution = (id, exec, heldOverride) => {
+    if (!rt.isBotSession(id) && !isRoomRelaySession(id)) return undefined
+    const isRelay = isRoomRelaySession(id)
+    const held = heldOverride ?? scoped.get(id)
+    const explicitDecision = evaluateTool(rt, id, exec.name, {
+      held,
+      isRelay,
+      skipAllowlistCheck: true,
+    })
+    if (!explicitDecision.allow) return explicitDecision.reason
+    const argRefusal = scheduleArgumentRefusal(id, exec)
+    if (argRefusal !== undefined) return argRefusal
+    const full = evaluateTool(rt, id, exec.name, { held, isRelay, requireScoped: true })
+    if (!full.allow) return full.reason
+    return undefined
+  }
+  ctx.tools.guard((exec) => {
+    const id = exec.agent?.session?.id ?? exec.agent?.id
+    return evaluateBotToolExecution(id, exec)
+  })
+  const scriptPolicyExecs = (globalThis[Symbol.for('ds-bot:script-policy-execs')] ??= new WeakSet())
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const id = exec.agent?.session?.id ?? exec.agent?.id
+    if (!rt.isBotSession(id) && !isRoomRelaySession(id)) return next()
+    const held = scoped.get(id)
+    const isRelay = isRoomRelaySession(id)
+    const isScriptPolicy = scriptPolicyExecs.has(exec)
+    const decision = evaluateTool(rt, id, exec.name, {
+      held,
+      isRelay,
+      requireScoped: !isScriptPolicy && held !== undefined,
+      skipAllowlistCheck: isScriptPolicy || held === undefined,
+    })
+    if (!decision.allow) return { kind: 'deny', reason: decision.reason }
+    const argRefusal = scheduleArgumentRefusal(id, exec)
+    if (argRefusal !== undefined) return { kind: 'deny', reason: argRefusal }
+    return next()
   })
   ctx.on('agent/created', async ({ agent, signal }) => {
     try {
@@ -3411,20 +3475,27 @@ export function install(rt) {
     const hidden = new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])
     const localCli = rt.contextRuntime?.isLocal?.(agent?.session ?? id) === true
     const bridged = localCli ? new Set([...rt.teamTools.map(def => def.name), 'approve_agent_action']) : undefined
-    const scopedTools = scoped.get(id)?.added
+    const held = scoped.get(id)
+    const scopedTools = held?.added
+    const isRelay = isRoomRelaySession(id)
     const hasBridgedTool = name => bridged?.has(name) && !hidden.has(name) && scopedTools?.has(name) === true
-    const dropTool = tool => hidden.has(tool?.name) || !rt.botToolAllowed(id, tool?.name)
-    const dropSection = (section) => {
-      const name = section?.name
-      if (HIDDEN_SECTIONS.has(name)) return true
-      if (typeof name === 'string' && name.startsWith('tool:')) {
-        const toolName = name.slice(5)
-        return hidden.has(toolName) || !rt.botToolAllowed(id, toolName) || (bridged !== undefined && !bridged.has(toolName))
-      }
-      // Plugins can contribute tool instructions outside the tool: namespace.
-      // Local CLIs need only DS Bot context and prose for bridged tools.
-      return localCli && !LOCAL_CLI_SECTIONS.has(name) && !rt.isBridgedPluginPromptSection?.(name, hasBridgedTool)
-    }
+    const dropTool = tool => hidden.has(tool?.name) || !evaluateTool(rt, id, tool?.name, {
+      held,
+      isRelay,
+      requireScoped: true,
+      honorTaskPrefixSchema: true,
+      hiddenSessionTools: hidden,
+    }).allow
+    const dropSection = section => !evaluatePromptSection(rt, id, section?.name, {
+      agent,
+      isLocalCli: localCli,
+      bridgedTools: bridged,
+      hasBridgedTool,
+      held,
+      isRelay,
+      requireScoped: true,
+      hiddenSessionTools: hidden,
+    })
     const dropContext = context => HIDDEN_CONTEXTS.has(context?.name)
     const filterTools = Array.isArray(assembled.tools) && assembled.tools.some(dropTool)
     const filterSections = Array.isArray(assembled.sections) && assembled.sections.some(dropSection)
@@ -3495,8 +3566,14 @@ export function install(rt) {
     flushPendingToolMasks()
     if (rt.isCacheAffinityRewritten?.(options) || !Array.isArray(options.tools)) return next()
     // A connector can be switched off after the Agent captured its tools.
-    const prefixes = rt.isBotSession(options.sessionId) ? connectorPrefixesFor(rt.selfOf(options.sessionId)) : []
-    const enabled = options.tools.filter(tool => rt.botToolAllowed(options.sessionId, tool?.name) && !matchesConnectorPrefix(tool?.name, prefixes))
+    const held = scoped.get(options.sessionId)
+    const isRelay = isRoomRelaySession(options.sessionId)
+    const enabled = options.tools.filter(tool => evaluateTool(rt, options.sessionId, tool?.name, {
+      held,
+      isRelay,
+      requireScoped: true,
+      honorTaskPrefixSchema: true,
+    }).allow)
     let changed = enabled.length !== options.tools.length
     const tools = enabled.map((tool) => {
       if (tool === null || typeof tool !== 'object' || tool.parameters === null || typeof tool.parameters !== 'object') return tool
@@ -3733,6 +3810,13 @@ export function install(rt) {
     const projected = []
     for (const name of held.added) {
       if (hidden.has(name)) continue
+      if (!evaluateTool(rt, id, name, {
+        held,
+        isRelay: held.relay === true,
+        requireScoped: true,
+        honorTaskPrefixSchema: true,
+        hiddenSessionTools: hidden,
+      }).allow) continue
       const schema = projectToolSchemaEntry(catalog.get(name))
       if (schema !== undefined) projected.push(schema)
     }

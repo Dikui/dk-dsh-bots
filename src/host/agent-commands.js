@@ -21,6 +21,9 @@
 // The whole shield is one module and one switch: `config.commandShield: false` in the
 // host config turns it off, and removing this module (and its MODULES entry in index.js)
 // removes it entirely — expected when DSH enables session-scoped trigger sources upstream.
+import { resolveSession } from './bot-identity.js'
+import { evaluateCommand } from './bot-access-policy.js'
+
 export function install(rt) {
   if (rt.config?.commandShield === false) return
   const { ctx } = rt
@@ -29,12 +32,19 @@ export function install(rt) {
   // the user sees in a group chat.
   // A Bot created moments ago may not be indexed in chatOwners yet when its first agent
   // is created, so also match the Session in the saved state.
-  const botChat = sessionId => Object.values(rt.state?.bots ?? {}).some(bot => rt.chatOf?.(bot.id) === sessionId)
-  const roomChat = sessionId => rt.roomOf?.(sessionId) !== undefined
+  const policyCommand = (sessionId, name) => (
+    typeof rt.botAccessPolicy?.evaluateCommand === 'function'
+      ? rt.botAccessPolicy.evaluateCommand(sessionId, name)
+      : evaluateCommand(rt, sessionId, name)
+  )
+  const roomChat = sessionId => (rt.resolveSession?.(sessionId) ?? resolveSession(rt, sessionId)).kind === 'relay'
+    || rt.roomOf?.(sessionId) !== undefined
     || Object.values(rt.state?.rooms ?? {}).some(room => rt.sessionOfRoom?.(room) === sessionId)
-  const covered = sessionId => rt.chatOwners?.has?.(sessionId) === true || roomChat(sessionId) || botChat(sessionId)
+  const covered = sessionId => !policyCommand(sessionId, 'goal').allow
   const isGroup = sessionId => roomChat(sessionId)
   const refusal = (sessionId, name) => {
+    const decision = policyCommand(sessionId, name)
+    if (!decision.allow && decision.reason) return decision.reason
     const where = isGroup(sessionId) ? 'a group chat' : "a Bot's chat"
     const goal = name === 'goal' && isGroup(sessionId) ? ' Use the group Goal in the group details panel instead.' : ''
     return `The DSH /${name} command does not run in ${where}.${goal}`
@@ -77,6 +87,8 @@ export function install(rt) {
       if (!currentNames.has(name)) shield.warned.delete(name)
     }
     for (const definition of definitions) {
+      const decision = policyCommand(shield.sessionId, definition.name)
+      if (decision.allow) continue
       try {
         // Keep the host descriptor's identity and input hint: the client uses them to
         // claim a typed line with arguments and to keep the row's first-party face.
@@ -86,7 +98,7 @@ export function install(rt) {
           description: rowCopy(shield.sessionId),
           ...(definition.definitionId === undefined ? {} : { definitionId: definition.definitionId }),
           ...(definition.input === undefined ? {} : { input: definition.input }),
-          handler: () => ({ kind: 'error', text: refusal(shield.sessionId, definition.name) }),
+          handler: () => ({ kind: 'error', text: decision.reason ?? refusal(shield.sessionId, definition.name) }),
         })
         if (typeof lift === 'function') shield.lifts.push(lift)
         shield.warned.delete(definition.name)

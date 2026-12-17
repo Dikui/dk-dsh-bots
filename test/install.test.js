@@ -116,6 +116,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'effect ds-bot: scoped team tools',
     'on tools/change',
     'tools guard',
+    'on tools/pre-execute',
     'on agent/created',
     'on agent/pre-step',
     'on system-prompt/assemble',

@@ -125,7 +125,7 @@ function isolatedHarness({
       status: 'idle',
       session: { id: 'classic-1', seq: 1 },
       model: { current: () => currentModel, select: req => {
-        assert.equal(req.provider, 'dk-bots:deepseek')
+        assert.equal(req.provider, 'deepseek')
         selectModelCalls.push(req)
         currentModel = req
       } },

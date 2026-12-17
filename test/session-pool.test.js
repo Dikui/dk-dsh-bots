@@ -1124,9 +1124,9 @@ test('real DSH SessionController: historical fork derives initial model route fr
     root.on('session/event', (session, ev) => {
       if (ev?.type !== 'request/header' || typeof session?.id !== 'string') return
       const provider = ev.data?.header?.config?.provider
-      assert.ok(provider.startsWith('dk-bots:'))
+      assert.equal(provider.startsWith('dk-bots:'), false)
       const list = routedProviders.get(session.id) ?? []
-      list.push(provider.slice('dk-bots:'.length))
+      list.push(provider)
       routedProviders.set(session.id, list)
     })
   }

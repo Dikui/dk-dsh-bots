@@ -1,0 +1,617 @@
+// Deep policy module governing Bot tool access, prompt section visibility,
+// slash-command gating, and normalized `bot.dshAccess` configuration.
+//
+// Phase 2 keeps default `standard` tool visibility backward-compatible
+// (workspace + scoped Bot tools + capability/computer/code-mode + explicit dshAccess.allow)
+// while enforcing the hard-conflict blacklist across all 6 runtime seams and structuring
+// the 5-bucket x 4-profile policy matrix for Phase 3b's inheritance flip.
+import { isComputerTool } from './computer/catalog.js'
+import {
+  TASK_HIDDEN_TEAM_TOOLS,
+  VAULT_SHELL_TOOL,
+} from './constants.js'
+import { isPrivateBot, resolveBotType, resolveSession } from './bot-identity.js'
+
+export const POLICY_BUCKETS = Object.freeze([
+  'conflict',
+  'workspace',
+  'bot-owned',
+  'dsh-restricted',
+  'dsh-optional',
+])
+
+export const POLICY_PROFILES = Object.freeze(['relay', 'task', 'private', 'standard'])
+
+export const WORKSPACE_TOOLS = new Set([
+  'read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'bash',
+  'present', 'load_workspace_dependencies',
+])
+
+export const DSH_IM_TOOLS = Object.freeze([
+  'im_read',
+  'im_history',
+  'im_members',
+  'im_send',
+  'im_reply',
+  'im_send_file',
+  'im_read_image',
+  'im_read_file',
+])
+const DSH_IM_TOOL_SET = new Set(DSH_IM_TOOLS)
+
+export const BLOCKING_QUESTION_TOOL = 'ask_user_question'
+export const GOAL_TOOLS = Object.freeze(['create_goal', 'update_goal', 'get_goal'])
+export const DELEGATION_TOOLS = Object.freeze([
+  'subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code',
+  'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents',
+  'workflow', 'ralph', 'spawn_teammate', 'wait_agent',
+  'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+])
+const DELEGATION_TOOL_SET = new Set(DELEGATION_TOOLS)
+
+export const HARD_CONFLICT_TOOLS = new Set([
+  BLOCKING_QUESTION_TOOL,
+  ...GOAL_TOOLS,
+  ...DELEGATION_TOOLS,
+  'session_search',
+  'dsh-cua',
+  ...DSH_IM_TOOLS,
+])
+
+export const TASK_HIDDEN_GLOBAL_TOOLS = Object.freeze([
+  'browser_handoff',
+  'plugin_manager',
+  'schedule_create',
+  'schedule_edit',
+])
+const TASK_HIDDEN_GLOBAL_SET = new Set(TASK_HIDDEN_GLOBAL_TOOLS)
+const TASK_HIDDEN_TEAM_SET = new Set(TASK_HIDDEN_TEAM_TOOLS)
+
+export const HIDDEN_SECTIONS = new Set([
+  ...HARD_CONFLICT_TOOLS,
+  'goal',
+].map(name => `tool:${name}`).concat(['team:policy']))
+
+export const LOCAL_CLI_SECTIONS = new Set([
+  'bot-team-rules',
+  'bot-identity',
+  'bot-memory',
+  'feature-packs',
+  'bot-skills',
+])
+
+export const DELEGATION_REFUSAL = 'Bots do not start subagents, teammates or workflows. Do the work yourself, or delegate it to another Bot with delegate_work.'
+export const BLOCKING_QUESTION_REFUSAL = `Bots cannot use ${BLOCKING_QUESTION_TOOL}. Ask with ask_user in your own chat, or ask in your reply.`
+
+// Phase 3b flips these two switches to inherit non-conflicting DSH tools & slash commands.
+export const INHERIT_STANDARD_DSH_TOOLS = false
+export const COMMAND_CONFLICT_ONLY = false
+
+export const CONFLICT_COMMANDS = new Set([
+  'goal',
+  'subagent',
+  'workflow',
+  'ralph',
+  'spawn_teammate',
+  'teammate',
+  'agents',
+  'im',
+])
+
+export const DEFAULT_DSH_ACCESS = Object.freeze({
+  mode: 'inherit',
+  skills: true,
+  deny: Object.freeze([]),
+  allow: Object.freeze([]),
+})
+
+const own = (table, key) => (table != null && typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined)
+
+function cleanToolPatternList(list) {
+  if (!Array.isArray(list)) return []
+  const out = []
+  const seen = new Set()
+  for (const item of list) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (clean === '' || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out
+}
+
+export function normalizeDshAccess(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { mode: 'inherit', skills: true, deny: [], allow: [] }
+  }
+  return {
+    mode: raw.mode === 'restrict' ? 'restrict' : 'inherit',
+    skills: raw.skills !== false,
+    deny: cleanToolPatternList(raw.deny),
+    allow: cleanToolPatternList(raw.allow),
+  }
+}
+
+export function matchesToolPattern(toolName, pattern) {
+  if (typeof toolName !== 'string' || typeof pattern !== 'string' || pattern === '') return false
+  if (pattern.endsWith('*')) return toolName.startsWith(pattern.slice(0, -1))
+  return toolName === pattern
+}
+
+function matchesPatternList(toolName, list) {
+  return Array.isArray(list) && list.some(pattern => matchesToolPattern(toolName, pattern))
+}
+
+function botRecordOf(rt, botId) {
+  if (typeof botId !== 'string' || botId === '') return undefined
+  return rt?.botOf?.(botId) ?? own(rt?.state?.bots, botId)
+}
+
+function connectorPrefixesFor(rt, botId) {
+  if (!botId) return []
+  const raw = rt?.connectorOffFor?.(botId) ?? []
+  return Array.isArray(raw) ? raw.filter(Boolean) : []
+}
+
+function matchesConnectorPrefix(toolName, prefixes) {
+  return typeof toolName === 'string' && prefixes.some(prefix => prefix && toolName.startsWith(prefix))
+}
+
+function isComputerConflict(rt, sessionId, toolName, resolved) {
+  if (toolName === 'dsh-cua') return true
+  if (!isComputerTool(toolName)) return false
+  if (resolved?.profile === 'relay' || resolved?.profile === 'task') return true
+  if (rt?.computerStatus?.().state === 'occupied') return true
+  if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) return false
+  if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return false
+  return true
+}
+
+function conflictReasonFor(toolName) {
+  if (toolName === BLOCKING_QUESTION_TOOL) return BLOCKING_QUESTION_REFUSAL
+  if (DELEGATION_TOOL_SET.has(toolName)) return DELEGATION_REFUSAL
+  if (DSH_IM_TOOL_SET.has(toolName)) {
+    return `Tool "${toolName}" is disabled in DS Bot sessions: DSH native IM tools conflict with DS Bot IM routing.`
+  }
+  if (toolName === 'session_search') {
+    return 'Tool "session_search" is disabled in DS Bot sessions. Use read_own_chat instead.'
+  }
+  if (toolName === 'dsh-cua' || isComputerTool(toolName)) {
+    return `Tool "${toolName}" is disabled in DS Bot sessions due to computer-use policy conflict.`
+  }
+  return `Tool "${toolName}" is not available in this Bot session.`
+}
+
+function taskDenialReason(toolName) {
+  if (toolName === 'browser_handoff') {
+    return 'Background tasks cannot hand the browser to the user. Report back to your own chat so it can ask the user to take over.'
+  }
+  if (toolName === 'plugin_manager') {
+    return 'Background tasks cannot manage plugins. Report back to your own chat so it can ask the user.'
+  }
+  if (
+    toolName === 'schedule_create'
+    || toolName === 'schedule_edit'
+    || toolName === 'group_schedule_create'
+    || toolName === 'schedule_script'
+  ) {
+    return 'Background tasks cannot create or change schedules on a temporary task session. Report back to your own chat so it can manage schedules there.'
+  }
+  return `Tool "${toolName}" is not available in a background task session.`
+}
+
+function isTaskPrefixPreserved(rt, sessionId) {
+  const override = rt?.toolScopeForTurn?.(sessionId)
+  if (override !== undefined) return override.isTask === true && override.preserveTaskPrefix === true
+  return rt?.taskOwners?.get?.(sessionId)?.preservePrefix === true
+}
+
+function isTaskBlockedTool(rt, sessionId, resolved, toolName) {
+  const override = rt?.toolScopeForTurn?.(sessionId)
+  const isTask = override !== undefined
+    ? override.isTask === true
+    : (resolved?.profile === 'task' || rt?.taskOwners?.has?.(sessionId) === true)
+  if (!isTask) return false
+  if (TASK_HIDDEN_GLOBAL_SET.has(toolName) || TASK_HIDDEN_TEAM_SET.has(toolName)) return true
+  if (toolName === 'group_schedule_create' || toolName === 'schedule_script') return true
+  if (toolName === 'delegate_work' && (resolved?.roomId !== undefined || rt?.taskOwners?.get?.(sessionId)?.roomId !== undefined)) {
+    return true
+  }
+  return false
+}
+
+function isBotOwnedToolName(rt, sessionId, toolName, held) {
+  if (toolName === 'group_relay') return true
+  if (held?.added?.has(toolName)) return true
+  if (toolName === 'run_code' || toolName === 'wait_for_script') return true
+  if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return true
+  if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) return true
+  if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) return true
+  if (Array.isArray(rt?.localAgentTools) && rt.localAgentTools.some(def => def?.name === toolName)) return true
+  return false
+}
+
+export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolveSession(rt, sessionId), held, dshAccess } = {}) {
+  if (typeof toolName !== 'string' || toolName === '') return 'dsh-optional'
+  if (HARD_CONFLICT_TOOLS.has(toolName) || isComputerConflict(rt, sessionId, toolName, resolved)) {
+    return 'conflict'
+  }
+  if (WORKSPACE_TOOLS.has(toolName)) return 'workspace'
+  if (isBotOwnedToolName(rt, sessionId, toolName, held)) return 'bot-owned'
+
+  const botId = resolved?.botId
+  const access = dshAccess ?? normalizeDshAccess(botRecordOf(rt, botId)?.dshAccess)
+  if (
+    TASK_HIDDEN_GLOBAL_SET.has(toolName)
+    || (access.skills === false && toolName === 'skill')
+    || matchesPatternList(toolName, access.deny)
+    || (botId && rt?.isPluginToolBlockedForBot?.(botId, toolName) === true)
+    || (botId && matchesConnectorPrefix(toolName, connectorPrefixesFor(rt, botId)))
+  ) {
+    return 'dsh-restricted'
+  }
+  return 'dsh-optional'
+}
+
+function denyResult(bucket, reason) {
+  return { allow: false, reason, bucket }
+}
+
+function allowResult(bucket) {
+  return { allow: true, reason: undefined, bucket }
+}
+
+function isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts = {}) {
+  const hidden = opts.hiddenSessionTools ?? rt?.hiddenSessionTools?.(sessionId)
+  if (hidden?.has?.(toolName)) return true
+  const preserveTask = opts.honorTaskPrefixSchema === true && isTaskPrefixPreserved(rt, sessionId)
+  if (!preserveTask && resolved?.profile === 'task' && (TASK_HIDDEN_TEAM_SET.has(toolName) || TASK_HIDDEN_GLOBAL_SET.has(toolName))) {
+    return true
+  }
+  if (resolved?.kind === 'group' && toolName === 'prepare_ds_bot_issue') return true
+  if (resolved?.kind !== 'group' && toolName === VAULT_SHELL_TOOL) return true
+  return false
+}
+
+/**
+ * Evaluate whether `sessionId` is allowed to see/invoke `toolName`.
+ * Returns `{ allow, reason, bucket }`.
+ */
+export function evaluateTool(rt, sessionId, toolName, opts = {}) {
+  const resolved = opts.resolved ?? resolveSession(rt, sessionId)
+  const isRelay = opts.isRelay === true || resolved.profile === 'relay'
+
+  if (resolved.kind === 'none' && !isRelay) {
+    return allowResult('dsh-optional')
+  }
+  if (typeof toolName !== 'string' || toolName === '') {
+    return denyResult('dsh-optional', 'Tool name is missing.')
+  }
+
+  const held = opts.held
+  const botId = resolved.botId
+  const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
+  const dshAccess = normalizeDshAccess(bot?.dshAccess)
+  const bucket = classifyToolBucket(rt, sessionId, toolName, { resolved, held, dshAccess })
+
+  // 1. Hard-conflict blacklist: NEVER allowed even for `standard` or `dshAccess.allow`.
+  if (bucket === 'conflict') {
+    return denyResult('conflict', conflictReasonFor(toolName))
+  }
+
+  // 2. Relay profile admits ONLY `group_relay`.
+  if (isRelay) {
+    if (toolName !== 'group_relay') {
+      return denyResult(bucket, `Tool "${toolName}" is not available in a group relay session.`)
+    }
+    if (held !== undefined && held.added?.has('group_relay') !== true) {
+      return denyResult('bot-owned', 'Tool "group_relay" is not available in this group relay session.')
+    }
+    if (held === undefined && opts.requireScoped === true) {
+      return denyResult('bot-owned', 'Tool "group_relay" is not available in this group relay session.')
+    }
+    return allowResult('bot-owned')
+  }
+
+  // 3. Explicit/legacy per-Bot & profile denials (cannot be bypassed by held.added or dshAccess.allow).
+  if (isTaskBlockedTool(rt, sessionId, resolved, toolName)) {
+    // Allow forked/prefix-preserving task schemas only when explicitly requested for schema inspection,
+    // never when guarding execution or default policy checks.
+    const preserveTaskPrefix = opts.honorTaskPrefixSchema === true && isTaskPrefixPreserved(rt, sessionId)
+    if (!preserveTaskPrefix) {
+      return denyResult(bucket, taskDenialReason(toolName))
+    }
+  }
+  if (botId && rt?.isPluginToolBlockedForBot?.(botId, toolName) === true) {
+    return denyResult(bucket, `Tool "${toolName}" is disabled for this Bot by the current plugin configuration.`)
+  }
+  if (botId && matchesConnectorPrefix(toolName, connectorPrefixesFor(rt, botId))) {
+    return denyResult(bucket, `Tool "${toolName}" is disabled for this Bot: its connector is switched off in DS Bot settings.`)
+  }
+  if (dshAccess.skills === false && toolName === 'skill') {
+    return denyResult(bucket, 'Skills are disabled for this Bot by dshAccess settings.')
+  }
+  if (matchesPatternList(toolName, dshAccess.deny)) {
+    return denyResult(bucket, `Tool "${toolName}" is denied for this Bot by dshAccess policy.`)
+  }
+
+  // 4. Execution-only explicit check (`skipAllowlistCheck`) defers final
+  // allowlist evaluation when a caller (such as schedule argument validation or
+  // unscoped pre-execute hooks) only needs conflict/relay/explicit-denial checks.
+  if (opts.skipAllowlistCheck === true) {
+    if (opts.checkRoleHidden !== false && isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
+      return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+    }
+    return allowResult(bucket)
+  }
+
+  // 5. Scoped Agent evaluation (when `tools.js` has scoped `held` for this Session).
+  if (held !== undefined) {
+    if (held.added?.has(toolName)) {
+      if (opts.checkRoleHidden !== false && isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
+        return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+      }
+      return allowResult('bot-owned')
+    }
+    if (!held.isolated) {
+      return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+    }
+    if (bucket === 'workspace') {
+      return allowResult('workspace')
+    }
+    if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
+      return allowResult('bot-owned')
+    }
+    if ((toolName === 'run_code' || toolName === 'wait_for_script') && (rt?.codeModeFor?.(sessionId) ?? 'off') !== 'off') {
+      return allowResult('bot-owned')
+    }
+    if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) {
+      return allowResult('bot-owned')
+    }
+    if (matchesPatternList(toolName, dshAccess.allow)) {
+      return allowResult(bucket)
+    }
+    if (
+      (opts.inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
+      && resolved.profile === 'standard'
+      && dshAccess.mode === 'inherit'
+      && bucket === 'dsh-optional'
+    ) {
+      return allowResult('dsh-optional')
+    }
+    return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+  }
+
+  // 5. Unscoped evaluation (`held === undefined`).
+  if (opts.requireScoped === true) {
+    return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+  }
+
+  if (bucket === 'workspace') return allowResult('workspace')
+
+  if (bucket === 'bot-owned') {
+    if (toolName === 'group_relay') {
+      return denyResult('bot-owned', 'Tool "group_relay" is only available in group relay sessions.')
+    }
+    if (toolName === 'run_code' || toolName === 'wait_for_script') {
+      return (rt?.codeModeFor?.(sessionId) ?? 'off') !== 'off'
+        ? allowResult('bot-owned')
+        : denyResult('bot-owned', `Tool "${toolName}" is disabled when code mode is off.`)
+    }
+    if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true || rt?.hasBotComputerTool?.(sessionId, toolName) === true) {
+      return allowResult('bot-owned')
+    }
+    if (Array.isArray(rt?.localAgentTools) && rt.localAgentTools.some(def => def?.name === toolName)) {
+      return (resolved.botType === 'local' || opts.allowUnscopedMock === true)
+        ? allowResult('bot-owned')
+        : denyResult('bot-owned', `Tool "${toolName}" is only available for local-agent Bots.`)
+    }
+    if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) {
+      if (isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
+        return denyResult('bot-owned', `Tool "${toolName}" is not available in this Bot session.`)
+      }
+      return allowResult('bot-owned')
+    }
+  }
+
+  if (matchesPatternList(toolName, dshAccess.allow)) {
+    return allowResult(bucket)
+  }
+
+  if (opts.allowUnscopedMock === true && rt?.botToolAllowed === undefined) {
+    return allowResult(bucket)
+  }
+
+  if (
+    (opts.inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
+    && resolved.profile === 'standard'
+    && dshAccess.mode === 'inherit'
+    && bucket === 'dsh-optional'
+  ) {
+    return allowResult('dsh-optional')
+  }
+
+  return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+}
+
+/**
+ * Determine which inherited global tool names `restrictBotTools` should admit.
+ */
+export function allowedInheritedTools(entries, relay, { rt, sessionId, inheritStandardDshTools } = {}) {
+  if (relay) return []
+  const resolved = rt && sessionId ? resolveSession(rt, sessionId) : undefined
+  const botId = resolved?.botId
+  const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
+  const dshAccess = normalizeDshAccess(bot?.dshAccess)
+  const inheritStandard = (inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
+    && resolved?.profile === 'standard'
+    && dshAccess.mode === 'inherit'
+  const connectorPrefixes = botId ? connectorPrefixesFor(rt, botId) : []
+  const out = []
+  const seen = new Set()
+  for (const tool of entries ?? []) {
+    const name = tool?.name
+    if (typeof name !== 'string' || name === '' || seen.has(name)) continue
+    seen.add(name)
+    if (rt && sessionId) {
+      if (HARD_CONFLICT_TOOLS.has(name) || isComputerConflict(rt, sessionId, name, resolved)) continue
+      if (isTaskBlockedTool(rt, sessionId, resolved, name)) continue
+      if (botId && rt?.isPluginToolBlockedForBot?.(botId, name) === true) continue
+      if (botId && matchesConnectorPrefix(name, connectorPrefixes)) continue
+      if (matchesPatternList(name, dshAccess.deny)) continue
+      if (dshAccess.skills === false && name === 'skill') continue
+      if (
+        WORKSPACE_TOOLS.has(name)
+        || matchesPatternList(name, dshAccess.allow)
+        || (inheritStandard && !TASK_HIDDEN_GLOBAL_SET.has(name))
+      ) {
+        out.push(name)
+      }
+      continue
+    }
+    if (WORKSPACE_TOOLS.has(name)) out.push(name)
+  }
+  return out
+}
+
+/**
+ * Evaluate whether `sectionName` should appear in the assembled system prompt for `sessionId`.
+ */
+export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
+  const resolved = opts.resolved ?? resolveSession(rt, sessionId)
+  if (resolved.kind === 'none') return true
+  if (typeof sectionName !== 'string' || sectionName === '') return true
+
+  const bot = resolved.botId !== undefined ? botRecordOf(rt, resolved.botId) : undefined
+  const dshAccess = normalizeDshAccess(bot?.dshAccess)
+
+  if (HIDDEN_SECTIONS.has(sectionName)) return false
+
+  if (dshAccess.skills === false && (sectionName === 'bot-skills' || sectionName === 'tool:skill' || sectionName === 'skills')) {
+    return false
+  }
+
+  const localCli = opts.isLocalCli ?? (
+    typeof rt?.contextRuntime?.isLocal === 'function'
+      ? rt.contextRuntime.isLocal(opts.agent?.session ?? sessionId) === true
+      : resolved.botType === 'local'
+  )
+
+  if (sectionName.startsWith('tool:')) {
+    const toolName = sectionName.slice(5)
+    const toolDecision = evaluateTool(rt, sessionId, toolName, {
+      ...opts,
+      resolved,
+      honorTaskPrefixSchema: true,
+    })
+    if (!toolDecision.allow) return false
+    if (localCli) {
+      const bridged = opts.bridgedTools ?? new Set([
+        ...(rt?.teamTools ?? []).map(def => def?.name).filter(Boolean),
+        'approve_agent_action',
+      ])
+      return bridged.has(toolName)
+    }
+    return true
+  }
+
+  if (localCli) {
+    if (LOCAL_CLI_SECTIONS.has(sectionName)) return true
+    if (typeof opts.hasBridgedTool === 'function' && rt?.isBridgedPluginPromptSection?.(sectionName, opts.hasBridgedTool)) {
+      return true
+    }
+    return false
+  }
+
+  return true
+}
+
+function isBotChatFallback(rt, sessionId) {
+  const bots = rt?.state?.bots
+  if (!bots || typeof bots !== 'object') return false
+  const hasChatOf = typeof rt?.chatOf === 'function'
+  return Object.values(bots).some(bot => bot && (hasChatOf ? rt.chatOf(bot.id) : (bot.sessionId ?? bot.id)) === sessionId)
+}
+
+function isRoomChatFallback(rt, sessionId) {
+  if (rt?.roomOf?.(sessionId) !== undefined) return true
+  const rooms = rt?.state?.rooms
+  if (!rooms || typeof rooms !== 'object') return false
+  const hasSessionOfRoom = typeof rt?.sessionOfRoom === 'function'
+  return Object.values(rooms).some(room => room && (hasSessionOfRoom ? rt.sessionOfRoom(room) : (room.sessionId ?? room.id)) === sessionId)
+}
+
+/**
+ * Evaluate whether DSH slash command `commandName` may execute in `sessionId`.
+ * Preserves Phase 2 default blocking for Bot chats and group relay chats, ready
+ * for Phase 3b's `conflictOnly` flip.
+ */
+export function evaluateCommand(rt, sessionId, commandName, opts = {}) {
+  const resolved = opts.resolved ?? resolveSession(rt, sessionId)
+  const isGroup = resolved.kind === 'relay' || (resolved.kind === 'alias' && resolved.roomId !== undefined) || isRoomChatFallback(rt, sessionId)
+  const isBotChat = resolved.kind === 'chat' || resolved.kind === 'task' || isBotChatFallback(rt, sessionId)
+
+  if (!isGroup && !isBotChat) {
+    return { allow: true, reason: undefined }
+  }
+
+  const name = typeof commandName === 'string' ? commandName.replace(/^\//, '').trim() : ''
+  const conflictOnly = opts.conflictOnly ?? COMMAND_CONFLICT_ONLY
+  if (conflictOnly && !isGroup && !CONFLICT_COMMANDS.has(name)) {
+    return { allow: true, reason: undefined }
+  }
+
+  const where = isGroup ? 'a group chat' : "a Bot's chat"
+  const goal = name === 'goal' && isGroup ? ' Use the group Goal in the group details panel instead.' : ''
+  return {
+    allow: false,
+    reason: `The DSH /${name} command does not run in ${where}.${goal}`,
+  }
+}
+
+/**
+ * Describe a Bot's identity and effective access policy configuration.
+ */
+export function describeBot(rt, botId) {
+  const bot = botRecordOf(rt, botId)
+  if (!bot) return undefined
+  const id = typeof bot.id === 'string' && bot.id !== '' ? bot.id : botId
+  const botType = resolveBotType(rt, bot)
+  const isPrivate = botType === 'private' || isPrivateBot(bot)
+  const profile = isPrivate ? 'private' : 'standard'
+  const dshAccess = normalizeDshAccess(bot.dshAccess)
+  const pluginRules = rt?.pluginDeniedRules?.(id)
+  const chatId = rt?.chatOf?.(id) ?? bot.sessionId ?? id
+  return {
+    botId: id,
+    botType,
+    profile,
+    isPrivate,
+    isMain: rt?.isMain?.(id) === true,
+    dshAccess,
+    connectorOff: connectorPrefixesFor(rt, id),
+    pluginDenied: {
+      prefixes: [...(pluginRules?.prefixes ?? [])],
+      exact: [...(pluginRules?.exact ?? [])],
+      scopedDenied: [...(pluginRules?.scopedDenied ?? [])],
+    },
+    codeMode: rt?.codeModeFor?.(chatId) ?? bot.codeMode ?? 'off',
+    computerLevel: bot.computer?.level ?? 'off',
+    inheritStandardDshTools: INHERIT_STANDARD_DSH_TOOLS,
+  }
+}
+
+export function createBotAccessPolicy(rt, defaults = {}) {
+  return {
+    evaluateTool: (sessionId, toolName, opts) => evaluateTool(rt, sessionId, toolName, { ...defaults, ...opts }),
+    evaluatePromptSection: (sessionId, sectionName, opts) => evaluatePromptSection(rt, sessionId, sectionName, { ...defaults, ...opts }),
+    evaluateCommand: (sessionId, commandName, opts) => evaluateCommand(rt, sessionId, commandName, { ...defaults, ...opts }),
+    describeBot: botId => describeBot(rt, botId),
+    normalizeDshAccess,
+  }
+}
+
+export function install(rt) {
+  rt.botAccessPolicy = createBotAccessPolicy(rt)
+}

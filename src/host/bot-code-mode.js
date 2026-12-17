@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import { carryPrefixReusableCompaction } from './cache-prefix.js'
+import { evaluateTool } from './bot-access-policy.js'
 import { ScriptRunManager } from './code-mode/manager.js'
 import { ScriptWorkerPool } from './code-mode/sandbox-host.js'
 import { renderDeltaBindings } from './code-mode/sdk-gen.js'
@@ -264,7 +265,18 @@ export function installBotCodeMode(rt, { ctx: scopeCtx = rt.ctx, plugin, config 
     const scope = createScope(scopeCtx, key)
     const filterTools = tools => {
       const hidden = rt.hiddenToolsFor?.(id)
-      return tools.filter(tool => rt.isBotSession(id) && !hidden?.has(tool.name) && rt.botToolAllowed?.(id, tool.name) !== false)
+      return tools.filter((tool) => {
+        if (!rt.isBotSession(id) || hidden?.has(tool.name)) return false
+        if (rt.botToolAllowed?.(id, tool.name) === false) return false
+        const opts = {
+          allowUnscopedMock: true,
+          honorTaskPrefixSchema: true,
+          hiddenSessionTools: hidden,
+        }
+        return typeof rt.botAccessPolicy?.evaluateTool === 'function'
+          ? rt.botAccessPolicy.evaluateTool(id, tool.name, opts).allow
+          : evaluateTool(rt, id, tool.name, opts).allow
+      })
     }
     const filterConnectorTools = tools => {
       const prefixes = rt.connectorOffFor?.(rt.selfOf?.(id)) ?? []

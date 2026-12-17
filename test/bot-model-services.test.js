@@ -77,11 +77,15 @@ test('the Bot host mounts no private API providers or key store', (t) => {
   assert.deepEqual(native.listConfigurableProviders(), [])
   // Nothing Bot-side is stored where a private registry used to keep it.
   assert.equal(existsSync(join(rt.home, 'model-providers.json')), false)
-  // Every Bot model keeps the reserved prefix in the Session, while the request DSH
-  // dispatches (and history carries) names DSH's own provider.
+  // Plain DSH models stay unprefixed in the Session, while local-* routes keep the
+  // reserved prefix; legacy dk-bots:* records still decode cleanly.
   const route = { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' }
-  assert.equal(encodeSelection(route).provider, 'dk-bots:deepseek')
-  assert.deepEqual(decodeSelection(encodeSelection(route)), route)
+  assert.deepEqual(encodeSelection(route), route)
+  assert.equal(encodeSelection(route).provider, 'deepseek')
+  assert.deepEqual(decodeSelection({ provider: 'dk-bots:deepseek', model: 'deepseek-chat', reasoningEffort: 'high' }), route)
+  const localRoute = { provider: 'local-codex-cli', model: 'default' }
+  assert.equal(encodeSelection(localRoute).provider, 'dk-bots:local-codex-cli')
+  assert.deepEqual(decodeSelection(encodeSelection(localRoute)), localRoute)
 })
 
 test('the DSH default model is read-only for Bots and every Bot-side write to it is refused', async (t) => {
@@ -110,18 +114,20 @@ test('a Bot turn streams through DSH\'s own model list', async t => {
     const chunks = await Array.fromAsync(native.stream({ sessionId, provider, model: 'example', messages: [] }))
     return chunks.at(-1)?.reason?.kind
   }
-  // One registry serves both: a Bot Session reaches the provider through it, and so
-  // does a DSH Session, because the Bot host registered nothing of its own.
-  assert.equal(await run('owned', 'mock'), 'error')
+  // One registry serves both: an owned Bot Session reaches DSH's provider with an
+  // unprefixed route (and still decodes legacy dk-bots:*), while an unowned session
+  // never touches dk-bots:* routes.
+  assert.equal(await run('owned', 'mock'), 'stop')
+  assert.equal(await run('owned', 'dk-bots:mock'), 'stop')
   assert.equal(await run('native', 'dk-bots:mock'), 'error')
   assert.deepEqual((await rt.catalog()).map(entry => entry.ref), ['mock/example'])
   let route
   rt.resolveAgent = async () => ({ model: { select: selected => { route = selected } } })
   await rt.selectSessionModel('owned', { provider: 'mock', model: 'example' })
-  assert.equal(route.provider, 'dk-bots:mock')
+  assert.equal(route.provider, 'mock')
   assert.equal(await run('owned', route.provider), 'stop')
   assert.equal(await run('native', 'mock'), 'stop')
-  assert.deepEqual(dispatches, ['mock', 'mock'])
+  assert.deepEqual(dispatches, ['mock', 'mock', 'mock', 'mock'])
 })
 
 test('a Bot provider operation never modifies DSH', async (t) => {
@@ -160,11 +166,23 @@ test('a Local Agent Bot keeps a Bot-private registry: its CLI route is never on 
   }
   const bot = await run('owned', encodeSelection({ provider: 'local-mock-cli', model: 'cli-model' }).provider)
   assert.equal(bot?.kind, 'stop')
+  // Unencoded local-* or missing providers on an owned Bot session fail closed.
+  const unencodedLocal = await run('owned', 'local-mock-cli')
+  assert.equal(unencodedLocal?.kind, 'error')
+  assert.equal(unencodedLocal?.failure?.code, 'NO_ADAPTER')
+  const badLocal = await run('owned', 'local-missing')
+  assert.equal(badLocal?.kind, 'error')
+  assert.equal(badLocal?.failure?.code, 'NO_ADAPTER')
+  const missingProvider = await run('owned', '')
+  assert.equal(missingProvider?.kind, 'error')
+  assert.equal(missingProvider?.failure?.code, 'NO_ADAPTER')
   // A Session the Bot host does not own gets an error finish, and no CLI turn.
   const alien = await run('not-a-bot', 'dk-bots:local-mock-cli')
   assert.equal(alien?.kind, 'error')
   assert.equal(alien?.failure?.code, 'NO_ADAPTER')
   assert.deepEqual(dispatched, ['local-mock-cli'])
+  // registration(provider) resolves private local-agent registrations cleanly.
+  assert.ok(rt.botModelServices.llm.registration('local-mock-cli').adapter instanceof CliMock)
 })
 
 test('voice recognition requires explicit Bot consent and never uses native speech or its key', async t => {
@@ -196,4 +214,156 @@ test('voice recognition requires explicit Bot consent and never uses native spee
   await rt.deepseekEndpoint('deepseek-services-config', { asr: false })
   await assert.rejects(transcribeWave(speech, catalog, wave), /Enable dictation/)
   assert.equal(fetches.mock.callCount(), 1)
+})
+
+test('cold-start turns fail closed: load runs before ownership checks on llm/stream and agent/request', async (t) => {
+  const { rt, native } = fixture(t)
+  let loaded = false
+  let loadCalls = 0
+  let loading
+  let ownershipCheckedBeforeLoad = 0
+  const owned = new Set()
+  const gate = Promise.withResolvers()
+  rt.hasLoaded = () => loaded
+  rt.load = () => loading ??= (async () => {
+    loadCalls += 1
+    await gate.promise
+    loaded = true
+    owned.add('cold-bot')
+  })()
+  rt.isTeamSession = (id) => {
+    if (!loaded) ownershipCheckedBeforeLoad += 1
+    return owned.has(id)
+  }
+  rt.isBotSession = (id) => {
+    if (!loaded) ownershipCheckedBeforeLoad += 1
+    return owned.has(id)
+  }
+
+  const seenByBotMiddleware = []
+  rt.ctx.on('llm/stream', (options, next) => {
+    seenByBotMiddleware.push({ sessionId: options.sessionId, provider: options.provider })
+    return next()
+  })
+
+  const dispatches = []
+  const resolvedConfigs = []
+  class Mock extends LlmAdapter {
+    providerInfo(id) { return { id, name: id } }
+    async listModels(provider) { return [{ provider, id: 'example', name: 'example' }] }
+    async resolveModel(provider, id) {
+      resolvedConfigs.push(`${provider}/${id}`)
+      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 8192 }, reasoning: { efforts: [{ id: 'high', name: 'High' }] } }
+    }
+    async *stream(options) {
+      dispatches.push([options.sessionId, options.provider, options.messages.map(m => m.source?.provider)])
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  native.registerAdapter(['mock'], new Mock())
+
+  // Start a cold-start Bot turn (unprefixed provider) and a cold-start native turn before rt.load() resolves.
+  const frozenLegacyMsg = Object.freeze({
+    role: 'assistant',
+    content: [{ type: 'text', text: 'earlier reply' }],
+    source: Object.freeze({ kind: 'model', provider: 'dk-bots:mock', model: 'example' }),
+  })
+  const frozenReq = Object.freeze({
+    sessionId: 'cold-bot',
+    provider: 'mock',
+    model: 'example',
+    messages: Object.freeze([frozenLegacyMsg]),
+  })
+  const botStreamPromise = Array.fromAsync(native.stream(frozenReq))
+  const nativeStreamPromise = Array.fromAsync(native.stream({ sessionId: 'native', provider: 'mock', model: 'example', messages: [] }))
+  const reqPromise = native.ctx.waterfall('agent/request', {
+    agent: { id: 'cold-bot' },
+    signal: AbortSignal.timeout(5000),
+  }, async () => ({ provider: 'mock', model: 'example', reasoningEffort: 'high' }))
+
+  await Promise.resolve()
+  assert.equal(loadCalls, 1)
+  assert.equal(ownershipCheckedBeforeLoad, 0, 'ownership must never be checked before rt.load() finishes')
+  assert.deepEqual(dispatches, [], 'nothing dispatches before rt.load() completes')
+
+  gate.resolve()
+  const [botChunks, nativeChunks, resolvedReqConfig] = await Promise.all([botStreamPromise, nativeStreamPromise, reqPromise])
+  assert.equal(botChunks.at(-1)?.reason?.kind, 'stop')
+  assert.equal(nativeChunks.at(-1)?.reason?.kind, 'stop')
+  assert.deepEqual(resolvedReqConfig, { provider: 'mock', model: 'example', reasoningEffort: 'high' })
+  assert.equal(resolvedConfigs.includes('mock/example'), true, 'agent/request resolves effort for unprefixed owned Bot routes')
+  // Cold-start Bot turn routed through Bot scope middleware and decoded legacy assistant source, while native bypassed Bot scope.
+  assert.deepEqual(seenByBotMiddleware, [{ sessionId: 'cold-bot', provider: 'mock' }])
+  assert.deepEqual(dispatches, [
+    ['cold-bot', 'mock', ['mock']],
+    ['native', 'mock', []],
+  ])
+  assert.equal(frozenLegacyMsg.source.provider, 'dk-bots:mock', 'original frozen message stays untouched')
+})
+
+test('agent/request validates unprefixed owned Bot reasoningEffort and skips non-Bots', async (t) => {
+  const { rt, native } = fixture(t)
+  let loaded = true
+  rt.hasLoaded = () => loaded
+  rt.load = async () => { loaded = true }
+  rt.isBotSession = id => id === 'owned'
+  class Mock extends LlmAdapter {
+    providerInfo(id) { return { id, name: id } }
+    async resolveModel(provider, id) {
+      return { provider, id, name: id, reasoning: { efforts: [{ id: 'low', name: 'Low' }] } }
+    }
+    async *stream() { yield { type: 'finish', reason: { kind: 'stop' } } }
+  }
+  native.registerAdapter(['mock'], new Mock())
+
+  await assert.rejects(
+    native.ctx.waterfall('agent/request', { agent: { id: 'owned' }, signal: AbortSignal.timeout(5000) }, async () => ({
+      provider: 'mock', model: 'example', reasoningEffort: 'unsupported',
+    })),
+    err => err?.code === 'UNSUPPORTED_REASONING_EFFORT',
+  )
+  // Native session is never checked against Bot resolveCallConfig by agent/request.
+  const nativeConfig = await native.ctx.waterfall(
+    'agent/request',
+    { agent: { id: 'native' }, signal: AbortSignal.timeout(5000) },
+    async () => ({ provider: 'mock', model: 'example', reasoningEffort: 'unsupported' }),
+  )
+  assert.deepEqual(nativeConfig, { provider: 'mock', model: 'example', reasoningEffort: 'unsupported' })
+})
+
+test('pluginInventory is exposed strictly read-only while pluginManager and mutators remain locked', async (t) => {
+  const { rt, native } = fixture(t)
+  assert.equal(rt.ctx.get('pluginInventory'), undefined)
+  assert.equal(rt.ctx.pluginInventory, undefined)
+  assert.equal(rt.ctx.get('pluginManager'), undefined)
+  assert.equal(rt.ctx.get('configEditor'), undefined)
+  assert.equal(rt.ctx.get('launchEnvironment'), undefined)
+  assert.equal(rt.ctx.get('deepseekAccount'), undefined)
+  assert.equal(rt.ctx.get('authorization'), undefined)
+
+  const snapshot = { entries: [{ entryId: 'e1', moduleName: '@deepseek-ai/test', enabled: true, fiberPhase: 'active' }] }
+  const hostInventory = {
+    ctx: native.ctx,
+    typertRemote: { serviceKey: 'pluginInventory' },
+    [Symbol.for('cordis.original')]: { secret: true },
+    list: async () => snapshot,
+    mutate: () => { throw new Error('must not expose mutator') },
+    install: () => { throw new Error('must not expose mutator') },
+    dispose: () => { throw new Error('must not expose dispose') },
+  }
+  native.ctx.provide('pluginInventory', hostInventory)
+
+  const ro = rt.ctx.get('pluginInventory')
+  assert.ok(ro)
+  assert.equal(rt.ctx.pluginInventory, ro)
+  assert.deepEqual(await ro.list(), snapshot)
+  assert.equal(ro.ctx, undefined)
+  assert.equal(ro.typertRemote, undefined)
+  assert.equal(ro[Symbol.for('cordis.original')], undefined)
+  assert.equal(ro.mutate, undefined)
+  assert.equal(ro.install, undefined)
+  assert.equal(ro.dispose, undefined)
+  assert.throws(() => { ro.list = () => {} }, TypeError)
+  assert.throws(() => { ro.extra = 1 }, TypeError)
+  assert.throws(() => { delete ro.list }, TypeError)
 })

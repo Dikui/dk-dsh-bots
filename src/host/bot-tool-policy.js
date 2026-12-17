@@ -1,13 +1,11 @@
-// Inherit only stateless workspace operations enforced by the host sandbox.
-// In particular, no native web, MCP, credentials, plugins, schedules, session
-// search, delegation or skill namespace. Bot equivalents register one layer nearer.
-const workspace = new Set([
-  'read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'bash',
-  'present', 'load_workspace_dependencies',
-])
+// Thin wrapper preserving restrictBotTools / botToolAllowed entry points while
+// delegating policy decisions to the deep BotAccessPolicy module.
+import { allowedInheritedTools, evaluateTool, WORKSPACE_TOOLS } from './bot-access-policy.js'
 
-export function restrictBotTools(agent, entries, relay) {
-  const allow = relay ? [] : [...new Set((entries ?? []).map(tool => tool?.name).filter(name => workspace.has(name)))]
+export const workspace = WORKSPACE_TOOLS
+
+export function restrictBotTools(agent, entries, relay, policyContext) {
+  const allow = allowedInheritedTools(entries, relay, policyContext)
   // A missing or opaque registry must not grant access to the global tool list.
   try {
     return agent.ctx.tools.restrict({ allow })
@@ -21,11 +19,10 @@ export function restrictBotTools(agent, entries, relay) {
 
 export function botToolAllowed(rt, held, id, name) {
   if (!held) return false
-  if (held.relay) return name === 'group_relay' && held.added?.has(name) === true
-  if (held.added?.has(name)) return true
-  if (!held.isolated) return false
-  if (workspace.has(name)) return true
-  if (rt.hasBotCapabilityTool?.(id, name)) return true
-  if (name === 'run_code' || name === 'wait_for_script') return (rt.codeModeFor?.(id) ?? 'off') !== 'off'
-  return rt.hasBotComputerTool?.(id, name) === true
+  return evaluateTool(rt, id, name, {
+    held,
+    isRelay: held.relay === true,
+    requireScoped: true,
+    honorTaskPrefixSchema: true,
+  }).allow
 }

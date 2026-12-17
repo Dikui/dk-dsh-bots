@@ -146,6 +146,8 @@ export interface HostRuntime {
   blockTasks: any
   /** @owner src/host/roster.js */
   bootstrap: any
+  /** @owner src/host/bot-access-policy.js */
+  botAccessPolicy: any
   /** @owner src/host/capabilities.js */
   botCapabilitySkills: any
   /** @owner src/host/bot-model-services.js */
@@ -1352,6 +1354,8 @@ export interface HostRuntime {
   resolveModel: any
   /** @owner src/host/roster.js */
   resolveOwnedPreset: any
+  /** @owner src/host/store.js */
+  resolveSession: any
   /** @owner src/host/channel.js */
   resolveUserQuestionWait: any
   /** @owner src/host/handoffs.js */
