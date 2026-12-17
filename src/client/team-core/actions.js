@@ -374,6 +374,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     importAvatars: items => call('avatar-import', { items }),
     deleteAvatar: id => call('avatar-delete', { id }),
     createRoom: (members, options = {}) => after(call('create-room', { members, ...options })),
+    describeBot: botId => call('describe-bot', { botId }),
     updateBot: (id, patch) => after(call('update-bot', { id, ...patch })),
     // Give up one wait the Bot has on a hand-off that will not come back.
     abandonWork: id => after(call('abandon-work', { id })),
@@ -1225,12 +1226,12 @@ export function startComputerBridge({
 
 // Canonical settings page ids recognized by `selectPanel` in standalone mode.
 export const SETTINGS_PANEL_IDS = new Set([
-  'overview', 'account', 'general', 'shortcuts', 'appearance',
+  'overview', 'general', 'shortcuts', 'appearance',
   'models', 'local-agents', 'bot-models', 'deepseek-services',
   'bots', 'groups', 'schedules',
   'connectors', 'im', 'phone', 'api',
-  'computer', 'browser', 'web-search', 'capabilities', 'secrets',
-  'plugins', 'usage', 'about', 'privacy', 'feedback',
+  'computer', 'browser', 'capabilities', 'secrets',
+  'plugins', 'usage', 'feedback',
 ])
 
 // Shared action assembler: builds the complete shared-view action surface from

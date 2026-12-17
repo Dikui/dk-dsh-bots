@@ -10,7 +10,7 @@ import {
   TASK_HIDDEN_TEAM_TOOLS,
   VAULT_SHELL_TOOL,
 } from './constants.js'
-import { CONNECTOR_OFF_TARGETS, isBotConnectorTool } from './bot-mcp.js'
+import { CONNECTOR_OFF_TARGETS, isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { isPrivateBot, resolveBotType, resolveSession } from './bot-identity.js'
 import { serviceOf } from './services.js'
 
@@ -954,6 +954,82 @@ export function createBotAccessPolicy(rt, defaults = {}) {
     probeOptionalBPlugins: () => probeOptionalBPlugins(rt),
     readPluginInventory: () => readPluginInventory(rt),
     normalizeDshAccess,
+  }
+}
+
+function sanitizePluginEntry(entry) {
+  if (!entry || typeof entry !== 'object') return undefined
+  const entryId = typeof entry.entryId === 'string' && entry.entryId.trim() !== '' ? entry.entryId.trim() : undefined
+  const moduleName = typeof entry.moduleName === 'string' && entry.moduleName.trim() !== '' ? entry.moduleName.trim() : undefined
+  const name = typeof entry.name === 'string' && entry.name.trim() !== '' ? entry.name.trim() : undefined
+  const label = typeof entry.label === 'string' && entry.label.trim() !== '' ? entry.label.trim() : undefined
+  if (!entryId && !moduleName && !name && !label) return undefined
+  return {
+    ...(entryId ? { entryId } : {}),
+    ...(moduleName ? { moduleName } : {}),
+    ...(name ? { name } : {}),
+    ...(label ? { label } : {}),
+    enabled: entry.enabled !== false,
+    ...(typeof entry.status === 'string' && entry.status !== '' ? { status: entry.status } : {}),
+  }
+}
+
+function sanitizePluginInventory(inventory) {
+  const entries = Array.isArray(inventory?.entries)
+    ? inventory.entries.map(sanitizePluginEntry).filter(Boolean)
+    : []
+  const optionalPlugins = {}
+  for (const [id, enabled] of Object.entries(inventory?.optionalPlugins ?? {})) {
+    optionalPlugins[id] = enabled === true
+  }
+  return {
+    available: inventory?.available === true,
+    entries,
+    optionalPlugins,
+  }
+}
+
+function listDshMcpServers(rt) {
+  const toolsSvc = serviceOf(rt?.ctx, 'tools')
+  let defs = []
+  try {
+    const listed = toolsSvc?.getAll?.()
+    if (Array.isArray(listed)) defs = listed
+  } catch { /* host tools registry may require a session argument */ }
+  const servers = new Set()
+  for (const def of defs) {
+    if (typeof def?.name !== 'string') continue
+    const server = parseMcpToolServer(def.name)
+    if (!server) continue
+    if (isBotConnectorTool(rt, def.name, { server, toolDef: def })) continue
+    servers.add(server)
+  }
+  return [...servers].sort()
+}
+
+/** Expose read-only Bot access policy + DSH capability inventory routes on the team channel. */
+export function botAccessRoutes(rt) {
+  return {
+    'describe-bot': {
+      readOnly: true,
+      handler: async ({ body }) => {
+        await rt.load()
+        const rawId = typeof body?.botId === 'string' && body.botId.trim() !== ''
+          ? body.botId.trim()
+          : typeof body?.id === 'string' && body.id.trim() !== ''
+            ? body.id.trim()
+            : ''
+        if (!rawId) throw Object.assign(new Error('Bot id is required'), { code: 'bot/invalid' })
+        const described = describeBot(rt, rawId)
+        if (!described) throw Object.assign(new Error(`Bot not found: ${rawId}`), { code: 'bot/not-found' })
+        const inventory = await readPluginInventory(rt)
+        return {
+          ...described,
+          dshMcpServers: listDshMcpServers(rt),
+          pluginInventory: sanitizePluginInventory(inventory),
+        }
+      },
+    },
   }
 }
 

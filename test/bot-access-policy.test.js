@@ -938,3 +938,146 @@ test('Phase 3b 4-way MCP exclusion, bumpEpoch pinner invalidation, and bot-mcp v
   const afterDenySections = await assembleSections()
   assert.deepEqual(afterDenySections, ['bot-identity', 'mcp:github', 'mcp:github:tools'])
 })
+
+test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP servers, and read-only parity while rejecting pruned dead routes', async (t) => {
+  const { INLINE_CHANNEL_ROUTES } = await import('../src/host/channel.js')
+  const { TEAM_ENDPOINTS } = await import('../src/shared/remote-endpoints.js')
+  const { BROWSER_ALLOWED } = await import('../src/shared/browser-endpoints.js')
+
+  assert.equal(TEAM_ENDPOINTS.has('describe-bot'), true)
+  assert.equal(BROWSER_ALLOWED.has('describe-bot'), true)
+  assert.equal(TEAM_ENDPOINTS.has('stop-subagent'), false)
+  assert.equal(BROWSER_ALLOWED.has('stop-subagent'), false)
+  assert.equal(INLINE_CHANNEL_ROUTES.includes('stop-subagent'), false)
+
+  const home = mkdtempSync(join(tmpdir(), 'dsb-phase5-describe-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['std'],
+    revision: 1,
+    bots: {
+      std: { id: 'std', sessionId: 'std-s', name: 'Standard', createdAt: 1 },
+    },
+  }))
+
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await mountAgentLoopTestDependencies(root)
+  root.tools.register({ name: 'mcp__notion__native_search', description: 'notion', parameters: { type: 'object', properties: {} }, output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] }, execute: async () => 'ok' })
+
+  const hostCtx = fakeContext({
+    services: {
+      ocr: { readDocument: async () => '' },
+      pluginInventory: {
+        list: async () => ({
+          entries: [
+            {
+              entryId: 'dk-dsh-ocr',
+              moduleName: '@deepseek-ai/dk-dsh-ocr',
+              label: 'Document Reader (OCR)',
+              enabled: true,
+              status: 'active',
+              path: '/secret/local/path/ocr',
+              configPath: '/Users/dev/.dsh/ocr.json',
+            },
+            {
+              entryId: 'disabled-plugin',
+              moduleName: 'disabled-plugin',
+              enabled: false,
+            },
+          ],
+        }),
+      },
+      tools: root.tools,
+    },
+  })
+  hostCtx.plugin = function (plugin, config) {
+    if (this && this !== hostCtx && this.tools && this.tools !== hostCtx.tools) {
+      let dispose
+      const ready = Promise.resolve().then(() => (typeof plugin?.apply === 'function' ? plugin.apply(this, config) : undefined)).then((res) => {
+        dispose = typeof res === 'function' ? res : res?.dispose
+      })
+      return {
+        await: () => ready,
+        dispose: async () => { await ready.catch(() => {}); await dispose?.() },
+      }
+    }
+    return root.plugin(plugin, config)
+  }
+  t.after(() => hostCtx.dispose())
+
+  let apiRoute
+  const origRegister = hostCtx.connection.fetch.register
+  hostCtx.connection.fetch.register = (route) => {
+    if (route.path === '/api/bot') apiRoute = route
+    return origRegister(route)
+  }
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+
+  // Register a Bots-own `bot-mcp.js` connector named `botonly` so `listDshMcpServers` excludes it
+  // while retaining native DSH MCP server `notion`.
+  const connFiber = mountBotConnector(rt, {
+    inject: ['tools'],
+    apply(c) { c.tools.register({ name: 'mcp__botonly__custom', description: 'bot', inputSchema: { type: 'object', properties: {} }, execute: async () => '' }) },
+  }, { serverName: 'botonly' })
+  await connFiber.await()
+  t.after(() => connFiber.dispose())
+
+  const callRpc = async (endpoint, payload = {}) => {
+    const res = await apiRoute.fetch(new Request('http://localhost/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return res.json()
+  }
+
+  assert.equal(
+    rt.channelRoutes().some(entry => entry.endpoint === 'describe-bot' && entry.domain === 'bot-access' && entry.readOnly === true),
+    true,
+  )
+
+  const invalidRes = await callRpc('describe-bot', { botId: '' })
+  assert.equal(invalidRes.ok, false)
+  assert.equal(invalidRes.error.code, 'bot/invalid')
+
+  const missingRes = await callRpc('describe-bot', { botId: 'missing' })
+  assert.equal(missingRes.ok, false)
+  assert.equal(missingRes.error.code, 'bot/not-found')
+
+  const desc = await callRpc('describe-bot', { botId: 'std' })
+  assert.equal(desc.ok, true)
+  assert.equal(desc.value.botId, 'std')
+  assert.deepEqual(desc.value.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: [] })
+  assert.deepEqual(desc.value.dshMcpServers, ['notion'])
+  assert.equal(desc.value.pluginInventory.available, true)
+  assert.equal(desc.value.pluginInventory.optionalPlugins['dk-dsh-ocr'], true)
+  assert.equal(desc.value.pluginInventory.entries.length, 2)
+  assert.equal(Object.hasOwn(desc.value.pluginInventory.entries[0], 'path'), false)
+  assert.equal(Object.hasOwn(desc.value.pluginInventory.entries[0], 'configPath'), false)
+  assert.equal(desc.value.pluginInventory.entries[0].label, 'Document Reader (OCR)')
+  assert.equal(desc.value.pluginInventory.entries[1].enabled, false)
+
+  const updated = await callRpc('update-bot', {
+    id: 'std',
+    dshAccess: { mode: 'restrict', skills: false, deny: ['web_search'], allow: ['mcp:notion'] },
+  })
+  assert.equal(updated.ok, true)
+  const descAfter = await callRpc('describe-bot', { botId: 'std' })
+  assert.deepEqual(descAfter.value.dshAccess, {
+    mode: 'restrict',
+    skills: false,
+    deny: ['web_search'],
+    allow: ['mcp:notion'],
+  })
+
+  // Read-only computer mode allows describe-bot while refusing update-bot.
+  rt.readOnly = () => 'Locked elsewhere'
+  const roDescribe = await callRpc('describe-bot', { botId: 'std' })
+  assert.equal(roDescribe.ok, true)
+  const roUpdate = await callRpc('update-bot', { id: 'std', dshAccess: { mode: 'inherit' } })
+  assert.equal(roUpdate.ok, false)
+})

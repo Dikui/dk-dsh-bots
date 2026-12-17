@@ -82,10 +82,10 @@ test('the page groups DeepSeek services into 2 clean untitled cards, shows key s
   const { tree } = form()
   const nodes = tree()
   const sections = nodes.filter(node => node.type === Section)
-  assert.equal(sections.length, 2, 'must render exactly 2 clean cards (key+search, capabilities)')
+  assert.equal(sections.length, 2, 'must render exactly 2 clean cards (key, capabilities)')
   assert.equal(sections.some(node => node.props?.title), false, 'no heavy stacked sub-headings inside DeepSeek services')
   const rows = nodes.filter(node => node.type === Row).map(node => node.props.label)
-  assert.deepEqual(rows, ['API key', 'DeepSeek Web Search', 'Image and document reading', 'Read replies aloud', 'Speech recognition'])
+  assert.deepEqual(rows, ['API key', 'Image and document reading', 'Read replies aloud', 'Speech recognition'])
   const text = textOf(nodes)
   assert.ok(text.includes('Key set'))
   assert.equal(text.includes('https://api.deepseek.com'), false)
@@ -163,22 +163,10 @@ test('text-to-speech is an explicit choice; the voice picker appears only for De
   assert.deepEqual(withTts.log, [['save', { voice: 'tide' }]])
 })
 
-test('the Web search row navigates to Plugins → Web search via onOpenWebSearch or falls back to onOpenPlugins', () => {
-  const { tree, log } = form()
-  const row = tree().find(node => node.type === Row && node.props.label === 'DeepSeek Web Search')
-  assert.ok(row)
-  assert.equal(row.props.hint, undefined)
-  const button = walk(row).find(node => node.type === 'button' && textOf(node) === 'Open Plugins')
-  button.props.onClick()
-  assert.deepEqual(log, [['plugins']])
-
-  const pluginHits = []
-  const own = form({ onOpenWebSearch: () => pluginHits.push('plugins:web-search') })
-  const ownRow = own.tree().find(node => node.type === Row && node.props.label === 'DeepSeek Web Search')
-  assert.equal(ownRow.props.hint, undefined)
-  const ownBtn = walk(ownRow).find(node => node.type === 'button' && textOf(node) === 'Configure')
-  ownBtn.props.onClick()
-  assert.deepEqual(pluginHits, ['plugins:web-search'])
+test('DeepSeekServices does not duplicate DSH Web Search configuration', () => {
+  const { tree } = form()
+  const rows = tree().filter(node => node.type === Row).map(node => node.props.label)
+  assert.equal(rows.includes('DeepSeek Web Search'), false)
 })
 
 test('dictation needs a registered, configured provider; setup and key entries are shown otherwise', () => {

@@ -22,6 +22,7 @@ import { sideAppRoutes } from './side-app.js'
 import { localAgentAccountRoutes } from './local-agents/index.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
+import { botAccessRoutes } from './bot-access-policy.js'
 
 function matchesMemoryOrigin(origin, requestOrigin, host) {
   if (requestOrigin !== 'http://dsh.internal') return origin === requestOrigin
@@ -53,7 +54,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'set-flags', 'section-save', 'section-order', 'section-delete', 'delete-room',
   'approval-answer', 'stop-member-work', 'stop-room-work',
   'goal-draft', 'goal-control', 'task-note', 'task-cancel',
-  'stop-chat', 'stop-subagent', 'dismiss-question', 'dismiss-view',
+  'stop-chat', 'dismiss-question', 'dismiss-view',
   'secret-set', 'secret-allow', 'secret-cancel', 'secret-update', 'secret-delete', 'secret-store', 'secret-unlock', 'secret-encrypt', 'secret-decrypt', 'secret-refresh-external',
   'connector-connect', 'connector-disconnect', 'connector-retry', 'connector-sign-in-code', 'connector-cancel', 'connector-client', 'connector-set', 'connector-add', 'connector-remove', 'connector-import-scan', 'connector-import', 'connector-request-cancel',
   'mail-account-add', 'mail-account-remove', 'mail-rule-set', 'mail-send-answer', 'mail-sign-in-code',
@@ -784,6 +785,7 @@ export function install(rt) {
   registerChannelRoutes('parts', partsRoutes(rt))
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
   registerChannelRoutes('inbox', inboxRoutes(rt))
+  registerChannelRoutes('bot-access', botAccessRoutes(rt))
 
   const modelRequests = { approvalModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
 
@@ -1424,11 +1426,6 @@ export function install(rt) {
         }
         case 'stop-chat':
           return ok(await rt.stopChat(String(body.botId ?? '')))
-        case 'stop-subagent':
-          return ok(await rt.stopSubagent(
-            String(body.sessionId ?? ''),
-            typeof body.parentSessionId === 'string' && body.parentSessionId !== '' ? body.parentSessionId : undefined,
-          ))
         case 'dismiss-question':
           await rt.load()
           if (rt.own(state.questions, body.sessionId) !== undefined) {

@@ -18,7 +18,7 @@ export const TEAM_ENDPOINTS = new Set([
   'connector-connect', 'connector-disconnect',
   'connector-remove', 'connector-request-cancel', 'connector-retry', 'connector-set',
   'connector-sign-in-code', 'create-bot', 'create-room', 'deepseek-services',
-  'deepseek-services-config', 'deepseek-synthesize', 'delete-bot', 'delete-room',
+  'deepseek-services-config', 'deepseek-synthesize', 'delete-bot', 'delete-room', 'describe-bot',
   'diagnostics', 'diagnostics-clear', 'diagnostics-log', 'dismiss-blocked',
   'dismiss-question', 'dismiss-view', 'duplicate-bot', 'earlier',
   'efforts', 'exchange', 'exchange-text', 'file-download',
@@ -48,7 +48,7 @@ export const TEAM_ENDPOINTS = new Set([
   'side-close', 'side-new', 'stage-file', 'stage-image',
   'stage-upload-abort', 'stage-upload-chunk', 'stage-upload-finish', 'stage-upload-start',
   'state', 'stop-chat', 'stop-member-work',
-  'stop-room-work', 'stop-subagent', 'task-cancel', 'task-note', 'team-workspace',
+  'stop-room-work', 'task-cancel', 'task-note', 'team-workspace',
   'thinking', 'update-bot',
   'update-room', 'usage', 'usage-summary', 'view-reply',
 ])

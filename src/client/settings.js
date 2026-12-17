@@ -705,7 +705,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
   }, [navKey])
 
   const usableModels = (roster.models ?? []).filter(entry => entry.needsKey !== true && !isLocalRoute(entry.ref))
-  const needsModel = usableModels.length === 0 && roster.bots.some(bot => !isLocalRoute(bot.model ?? bot.appliedModel))
+  const needsModel = usableModels.length === 0 && (roster.bots ?? []).some(bot => !isLocalRoute(bot.model ?? bot.appliedModel))
   const keyMissing = (roster.models ?? []).some(entry => entry.needsKey === true && (roster.bots ?? []).some(one => (one.model ?? one.appliedModel) === entry.ref))
   const phoneConnected = Boolean(roster.phone?.on && roster.phone?.status === 'online' && (roster.phone?.phones ?? []).some(entry => entry.connected))
 
@@ -717,8 +717,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       pendingAdvancedScroll.current = true
       setAdvancedToken(token => token + 1)
     }
-    if (hit.page === 'dsh') go('dsh', hit.dshId)
-    else go(hit.page, hit.target)
+    go(hit.page, hit.target)
   }
 
   // Multi-part domains show a top bar: stacked domains share one scrolling page with
@@ -1086,7 +1085,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
           onNavigate: goUser,
           onSearch: openPalette,
           narrow: narrowNav,
-          keyMissing,
         }) : null,
         shown === 'general' ? h(GeneralPage, { roster, actions, run, dsh, openAdvanced: advancedToken }) : null,
         shown === 'appearance' ? h(AppearancePage, { roster, actions, run, Section: SetSection, Row: SetRow, Choice, Switch, botOnly: dsh?.botOnly === true, ownWindow, dshRows: lookRows(dsh) }) : null,

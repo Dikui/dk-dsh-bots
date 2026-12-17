@@ -24,7 +24,7 @@ const BOT_CONNECTOR_SERVER_OF_DEF = new WeakMap()
 // Per-rt refcounted map: rt -> Map<toolName, Map<serverName, number>>
 const CONNECTOR_TOOLS_BY_RT = new WeakMap()
 
-function parseMcpToolServer(toolName) {
+export function parseMcpToolServer(toolName) {
   if (typeof toolName !== 'string' || !toolName.startsWith('mcp__')) return undefined
   const rest = toolName.slice(5)
   const sep = rest.indexOf('__')

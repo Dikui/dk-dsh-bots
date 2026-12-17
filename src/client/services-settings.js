@@ -83,7 +83,7 @@ function Choice({ label, value, options, disabled, pick, Segmented }) {
 
 // Pure rendering half, so a mock UI test can drive it with a fixed host status.
 export function ServicesForm({ status, selection, busy, saved, asrBusy, speechAvailable, pluginsAvailable, readOnly = false,
-  save, selectAsr, stopAsr, onOpenModels, onOpenPlugins, onOpenWebSearch, Section, Row, Switch, Segmented }) {
+  save, selectAsr, stopAsr, onOpenModels, onOpenPlugins, Section, Row, Switch, Segmented }) {
   const prefs = { ...DEFAULTS, ...status?.preferences }
   const key = status?.key ?? {}
   const asr = status?.speech ?? null
@@ -117,10 +117,6 @@ export function ServicesForm({ status, selection, busy, saved, asrBusy, speechAv
         h('div', { className: 'bt-svc-actions' },
           ready ? h(Pill, { state: key.configured ? 'ready' : 'warn', text: key.configured ? t('Key set') : t('Needs an API key') }) : null,
           h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenModels }, t('Providers')))),
-      h(Row, { label: t('DeepSeek Web Search') },
-        onOpenWebSearch
-          ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenWebSearch }, t('Configure'))
-          : pluginsAvailable ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenPlugins }, t('Open Plugins')) : null),
       saved || busy ? h('div', { className: 'bt-svc-line' },
         h('span', { className: 'bt-svc-note', role: 'status' }, saved ? t('Saved.') : t('Saving…'))) : null),
     h(Section, { key: 'caps' },
@@ -152,7 +148,7 @@ export function ServicesForm({ status, selection, busy, saved, asrBusy, speechAv
           asr?.registered && pluginsAvailable ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onOpenPlugins }, t('Open Plugins')) : null))))
 }
 
-export function DeepSeekServicesPage({ actions, run, Section, Row, Switch, Segmented, readOnly = false, onOpenWebSearch, openEnginePlugins = null }) {
+export function DeepSeekServicesPage({ actions, run, Section, Row, Switch, Segmented, readOnly = false }) {
   const [status, setStatus] = useState(null)
   const [selection, setSelection] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -223,15 +219,10 @@ export function DeepSeekServicesPage({ actions, run, Section, Row, Switch, Segme
     h(ServicesForm, {
       status, selection, busy, saved, asrBusy, speechAvailable, pluginsAvailable, readOnly,
       save, selectAsr, stopAsr, onOpenModels: () => actions.openModels?.(),
-      // DSH's own Web Search API & engine plugin switches live in the nested
-      // `plugins` → `dsh` view when available; otherwise fall back to closing
-      // the dialog and calling the legacy `openPlugins` action.
       onOpenPlugins: () => {
-        if (openEnginePlugins) { openEnginePlugins(); return }
         actions.closeSettings?.()
         actions.openPlugins?.()
       },
-      onOpenWebSearch,
       Section, Row, Switch, Segmented,
     }))
 }
