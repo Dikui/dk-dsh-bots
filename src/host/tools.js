@@ -8,7 +8,7 @@ import { readAvatar } from './avatar.js'
 import { botWebTools } from './bot-web.js'
 import { installBotSkills } from './bot-skills.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
-import { evaluatePromptSection, evaluateTool, matchesToolPattern, normalizeDshAccess } from './bot-access-policy.js'
+import { evaluatePromptSection, evaluateTool, matchesToolPattern, normalizeDshAccess, WORKSPACE_TOOLS } from './bot-access-policy.js'
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
 import {
   CATALOG_PACK_TOOLS,
@@ -2258,6 +2258,7 @@ export function install(rt) {
   let suppressMutationNotify = false
   let reapplyScheduled = false
   let externalToolsChanged = false
+  let delegatableGlobalRevision = 0
   const selfToolOpFrames = []
 
   // Cordis FiberState.DISPOSED = 4, FiberState.UNLOADING = 5 (const enum inlined as numbers).
@@ -2368,10 +2369,31 @@ export function install(rt) {
   // schemas. Keeps the full reapply pass coalesced per burst while ensuring
   // turned-off connector or denied plugin tools are never visible in scoped
   // schema reads or pre-queued SystemPrompt.assemble() calls (#3000).
+  const DELEGATABLE_GLOBAL_TOOLS = ['web_search', 'web_fetch', 'skill']
+  const isDelegatedOrAllowedGlobal = (name) => {
+    if (WORKSPACE_TOOLS.has(name) || name === 'skill') return true
+    for (const held of scoped.values()) {
+      const sid = held.agent?.session?.id
+      const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
+      if (bot?.dshAccess?.allow?.length) {
+        if (normalizeDshAccess(bot.dshAccess).allow.some(pattern => matchesToolPattern(name, pattern))) return true
+      }
+    }
+    return false
+  }
+  const anyBotHasAllow = () => {
+    for (const held of scoped.values()) {
+      const sid = held.agent?.session?.id
+      const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
+      if (bot?.dshAccess?.allow?.length) return true
+    }
+    return false
+  }
   const syncMaskAddedGlobalTools = () => {
     const current = toolNamesOf(ctx, undefined)
     if (current === undefined) {
       knownGlobalTools = undefined
+      delegatableGlobalRevision += 1
       return
     }
     const before = knownGlobalTools
@@ -2379,6 +2401,31 @@ export function install(rt) {
     const added = before === undefined
       ? [...current]
       : [...current].filter(name => !before.has(name))
+    const delegatableRemoved = before !== undefined && DELEGATABLE_GLOBAL_TOOLS.some(name => before.has(name) && !current.has(name))
+    let delegatableChanged = delegatableRemoved
+    if (!delegatableChanged) {
+      if (before !== undefined) {
+        delegatableChanged = added.some(isDelegatedOrAllowedGlobal)
+      } else {
+        for (const held of scoped.values()) {
+          if (!held.isolated) continue
+          if (DELEGATABLE_GLOBAL_TOOLS.some(name => current.has(name) !== (held.nativeGlobals?.has(name) === true))) {
+            delegatableChanged = true
+            break
+          }
+          const sid = held.agent?.session?.id
+          const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
+          if (bot?.dshAccess?.allow?.length) {
+            const allow = normalizeDshAccess(bot.dshAccess).allow
+            if (added.some(name => allow.some(pattern => matchesToolPattern(name, pattern)))) {
+              delegatableChanged = true
+              break
+            }
+          }
+        }
+      }
+    }
+    if (delegatableChanged) delegatableGlobalRevision += 1
     if (added.length === 0) return
     withToolMutation(undefined, () => {
       for (const [id, held] of scoped.entries()) {
@@ -2518,7 +2565,10 @@ export function install(rt) {
       }
       held.guarded = false
       if (typeof held.liftIsolation === 'function') runSelfToolOp(() => held.liftIsolation())
+      held.delegatableGlobalRevision = undefined
+      held.nativeGlobals = undefined
     })
+    rt.disposeBotSkillsScope?.(id)
   }
   const isAgentInactive = (agent) => agent === undefined
     || isFiberInactive(agent.ctx?.fiber)
@@ -2549,7 +2599,10 @@ export function install(rt) {
   const syncScopedSession = (id) => {
     if (id === undefined) return
     const held = scoped.get(id)
-    if (held?.agent !== undefined) hideBotUnusedTools(held.agent)
+    if (held?.agent !== undefined) {
+      hideBotUnusedTools(held.agent)
+      void rt.syncBotSkillsScope?.(held.agent)
+    }
   }
   const syncScopedTools = () => {
     withToolMutation(undefined, () => {
@@ -2602,6 +2655,52 @@ export function install(rt) {
     return `${norm.mode}:${norm.skills ? 1 : 0}:${norm.deny.join(',')}:${norm.allow.join(',')}`
   }
 
+  const supportsDirectGlobalLookup = () => (
+    typeof ctx?.tools?.registered === 'function' || typeof ctx?.tools?.get === 'function'
+  )
+  const isDirectGlobalTool = (name) => {
+    const tools = ctx?.tools
+    if (!tools || typeof name !== 'string' || name === '') return false
+    if (typeof tools.registered === 'function') {
+      try { if (tools.registered(name, undefined) !== undefined) return true } catch { /* fall through */ }
+    }
+    if (typeof tools.get === 'function') {
+      try { if (tools.get(name, undefined) !== undefined) return true } catch { /* fall through */ }
+    }
+    return false
+  }
+  const collectNativeGlobals = (servedNames) => {
+    const direct = supportsDirectGlobalLookup()
+    const out = new Set()
+    for (const name of DELEGATABLE_GLOBAL_TOOLS) {
+      if (servedNames?.has(name) || (direct && isDirectGlobalTool(name))) out.add(name)
+    }
+    return out
+  }
+  const shouldSkipTeamToolForNative = (id, name, relayOnly, held) => {
+    if (relayOnly) return false
+    if (name !== 'web_search' && name !== 'web_fetch' && name !== 'skill') return false
+    const hasGlobal = held?.nativeGlobals?.has(name) === true || (supportsDirectGlobalLookup() && isDirectGlobalTool(name))
+    if (!hasGlobal) return false
+    if (name !== 'skill') return true
+    return evaluateTool(rt, id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true
+  }
+  const inheritedEntriesFor = (agent, servedReader) => {
+    const scopedNames = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
+    if (scopedNames === undefined) return { scopedNames: undefined, entries: undefined }
+    const direct = supportsDirectGlobalLookup()
+    let names = scopedNames
+    if (direct) {
+      for (const name of DELEGATABLE_GLOBAL_TOOLS) {
+        if (!names.has(name) && isDirectGlobalTool(name)) {
+          if (names === scopedNames) names = new Set(scopedNames)
+          names.add(name)
+        }
+      }
+    }
+    return { scopedNames: names, entries: Array.from(names, name => ({ name })) }
+  }
+
   const registerless = new WeakSet()
   const shareBotTools = (agent, servedReader) => {
     if (isContextDisposing() || isAgentInactive(agent)) return
@@ -2624,7 +2723,12 @@ export function install(rt) {
         agent.ctx?.effect?.(() => () => { if (scoped.get(id) === held) unscope(id) })
       }
       const nextDshAccessSig = dshAccessSigFor(self)
-      if (held.isolated && held.dshAccessSig !== nextDshAccessSig && typeof agent.ctx?.tools?.restrict === 'function') {
+      const currentGlobalRevision = delegatableGlobalRevision
+      if (
+        held.isolated
+        && (held.dshAccessSig !== nextDshAccessSig || held.delegatableGlobalRevision !== currentGlobalRevision)
+        && typeof agent.ctx?.tools?.restrict === 'function'
+      ) {
         if (typeof held.liftIsolation === 'function') {
           try { runSelfToolOp(() => held.liftIsolation()) } catch { /* already lifted */ }
           held.liftIsolation = undefined
@@ -2632,13 +2736,18 @@ export function install(rt) {
         held.isolated = false
         servedReader?.invalidate?.()
       }
+      let isolatedNames
       if (!held.isolated && typeof agent.ctx?.tools?.restrict === 'function') {
-        const names = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
-        const entries = names && Array.from(names, name => ({ name }))
+        const { scopedNames, entries } = inheritedEntriesFor(agent, servedReader)
+        isolatedNames = scopedNames
         held.liftIsolation = runSelfToolOp(() => restrictBotTools(agent, entries, relayOnly, { rt, sessionId: id }))
         held.isolated = true
-        held.dshAccessSig = nextDshAccessSig
       }
+      if (isolatedNames !== undefined || held.nativeGlobals === undefined || held.delegatableGlobalRevision !== currentGlobalRevision) {
+        held.nativeGlobals = collectNativeGlobals(isolatedNames)
+      }
+      held.dshAccessSig = nextDshAccessSig
+      held.delegatableGlobalRevision = currentGlobalRevision
       if (!held.guarded && typeof agent.ctx?.tools?.guard === 'function') {
         held.liftGuard = runSelfToolOp(() => agent.ctx.tools.guard((exec) => {
           const currentId = exec.agent?.session?.id ?? exec.agent?.id ?? id
@@ -2660,16 +2769,17 @@ export function install(rt) {
         if (!relayOnly && held.scopeKey !== scopeKey) {
           held.scopeKey = scopeKey
           for (const name of held.added ?? []) {
-            if (hiddenScoped.has(name) || dshAccessDenied(name)) disposeScopedTool(held, name)
+            if (hiddenScoped.has(name) || dshAccessDenied(name) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
           }
-        } else if (dshAccess !== undefined) {
+        } else {
           for (const name of held.added ?? []) {
-            if (dshAccessDenied(name)) disposeScopedTool(held, name)
+            if (dshAccessDenied(name) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
           }
         }
         for (const def of [...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])]) {
           if (relayOnly && def.name !== 'group_relay') continue
           if (!relayOnly && hiddenScoped.has(def.name)) continue
+          if (shouldSkipTeamToolForNative(id, def.name, relayOnly, held)) continue
           const deniedByPlugin = !relayOnly && scopedDenied.has(def.name)
           const deniedByConnector = !relayOnly && connectorDenied(def.name)
           const deniedByAccess = dshAccessDenied(def.name)
@@ -2698,7 +2808,7 @@ export function install(rt) {
             rt.warn('ds-bot: team tool %s not added to %s: %s', def.name, id, error)
           }
         }
-        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name)) && !dshAccessDenied(def.name) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
+        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !shouldSkipTeamToolForNative(id, def.name, relayOnly, held) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name)) && !dshAccessDenied(def.name) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
           retryBotTools(agent, held)
         } else {
           clearTimeout(held.retryTimer)
@@ -2720,6 +2830,7 @@ export function install(rt) {
       for (const def of [...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])]) {
         if (relayOnly && def.name !== 'group_relay') continue
         if (!relayOnly && hiddenScoped.has(def.name)) continue
+        if (shouldSkipTeamToolForNative(id, def.name, relayOnly, held)) continue
         const deniedByPlugin = !relayOnly && scopedDenied.has(def.name)
         const deniedByConnector = !relayOnly && connectorDenied(def.name)
         const deniedByAccess = dshAccessDenied(def.name)
@@ -3226,10 +3337,17 @@ export function install(rt) {
     if (rt.isBotSession(id) && typeof agent.ctx?.tools?.restrict === 'function') {
       const bot = rt.botOf(rt.selfOf(id))
       const nextSig = dshAccessSigFor(bot)
-      if (nextSig !== held.dshAccessSig) {
+      const directNativeChanged = supportsDirectGlobalLookup()
+        && DELEGATABLE_GLOBAL_TOOLS.some(name => isDirectGlobalTool(name) !== (held.nativeGlobals?.has(name) === true))
+      if (
+        nextSig !== held.dshAccessSig
+        || held.delegatableGlobalRevision !== delegatableGlobalRevision
+        || directNativeChanged
+      ) {
         run('dshAccess isolation sync', () => {
           shareBotTools(agent, servedReader)
         })
+        if (nextSig !== held.dshAccessSig) void rt.syncBotSkillsScope?.(agent)
       }
     }
     if (rt.isBotSession(id) && typeof agent.ctx?.tools?.restrict === 'function'
@@ -3279,6 +3397,9 @@ export function install(rt) {
               externalToolsChanged = false
               toolsChangedDuringMutation = true
               pendingNotifyAll = true
+              if (scoped.size > 0 && (!supportsDirectGlobalLookup() || anyBotHasAllow())) {
+                syncMaskAddedGlobalTools()
+              }
             }
             for (const [id, held] of Array.from(scoped.entries())) {
               if (held.agent === undefined) continue
@@ -3377,6 +3498,7 @@ export function install(rt) {
       return
     }
     if (scoped.size > 0) syncMaskAddedGlobalTools()
+    else knownGlobalTools = undefined
     scheduleReapplyToolMasks()
   })
   const scheduleArgumentRefusal = (id, exec) => {
@@ -3435,6 +3557,8 @@ export function install(rt) {
       await rt.load()
       signal?.throwIfAborted?.()
       flushPendingToolMasks()
+      await rt.syncBotSkillsScope?.(agent, { awaitReady: true })
+      signal?.throwIfAborted?.()
       hideBotUnusedTools(agent)
       scoped.get(agent?.session?.id)?.unlisted?.clear()
     } catch (error) {
@@ -3517,6 +3641,7 @@ export function install(rt) {
     try {
       await rt.load()
       flushPendingToolMasks()
+      if (!scoped.has(id)) await rt.syncBotSkillsScope?.(agent, { awaitReady: true })
       hideBotUnusedTools(agent)
     } catch (error) {
       rt.warn('ds-bot: scoping the tools of %s failed: %s', id, error)

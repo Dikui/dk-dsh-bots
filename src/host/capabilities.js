@@ -704,6 +704,7 @@ export function install(rt) {
     }
     if (mount?.fiber) await Promise.resolve().then(() => mount.fiber.dispose()).catch(() => {})
     await mount?.release?.()
+    if (mount?.skill !== undefined && typeof mount.sessionId === 'string') rt.onBotSkillsChanged?.(mount.sessionId)
   }
   const mountOne = async (agent, bot, agentMounts, name) => {
     const sessionId = agent.session.id
@@ -753,6 +754,7 @@ export function install(rt) {
       if (item.kind === 'skill') {
         mounted.skill = config
         statusSet(bot.id, name, sessionId, { state: 'ready' })
+        rt.onBotSkillsChanged?.(sessionId)
         return
       }
       const plugin = await loadMcpPlugin()

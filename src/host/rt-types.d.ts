@@ -434,6 +434,8 @@ export interface HostRuntime {
   dispatchNote: any
   /** @owner src/host/parts.js */
   displayItems: any
+  /** @owner src/host/bot-skills.js */
+  disposeBotSkillsScope: any
   /** @owner src/host/turns.js */
   doingOf: any
   /** @owner src/host/delivery.js */
@@ -1050,6 +1052,8 @@ export interface HostRuntime {
   onApproval: any
   /** @owner src/host/roster.js */
   onBotDelete: any
+  /** @owner src/host/bot-skills.js */
+  onBotSkillsChanged: any
   /** @owner src/host/inbox.js */
   onInboxAdded: any
   /** @owner src/host/inbox.js */
@@ -1664,6 +1668,8 @@ export interface HostRuntime {
   suppressToolJobs: any
   /** @owner src/host/parts.js */
   switchJobs: any
+  /** @owner src/host/bot-skills.js */
+  syncBotSkillsScope: any
   /** @owner src/host/deepseek-services.js */
   syncDeepseekTools: any
   /** @owner src/host/jobs.js */

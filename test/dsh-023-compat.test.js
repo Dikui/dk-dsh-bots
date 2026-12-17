@@ -18,7 +18,6 @@ import { RETRY_FALLBACK } from '../src/host/provider-schema.js'
 import { assembleLlmStream, install as installModels } from '../src/host/models.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { install as installPrompt } from '../src/host/prompt.js'
-import { officeProvider } from '../src/host/office-skills.js'
 import { fakeContext } from './fake-ctx.js'
 
 test('resolveExecutionDefinition uses exec.definition on 0.2.3 without falling back to live registry', async () => {
@@ -315,7 +314,7 @@ test('extra-folders omits working_directory prose when 0.2.3 tool registry does 
   ctx.dispose()
 })
 
-test('prompt and office skills name both document_* and office_* tools', async () => {
+test('prompt names both document_* and office_* tools', async () => {
   const ctx = fakeContext()
   installPrompt({
     ctx,
@@ -328,14 +327,6 @@ test('prompt and office skills name both document_* and office_* tools', async (
   assert.match(rules, /document_render/)
   assert.match(rules, /office_render/)
   ctx.dispose()
-
-  const provider = officeProvider()
-  const [officeSkill] = (await provider.list()).filter(s => s.name === 'office')
-  const loaded = await provider.get(officeSkill)
-  assert.match(loaded.content, /`document_render`/)
-  assert.match(loaded.content, /`document_convert`/)
-  assert.match(loaded.content, /`document_recalculate`/)
-  assert.match(loaded.content, /`office_render`/)
 })
 
 test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.2.3, and code-mode pins registry entries to its Agent', async (t) => {

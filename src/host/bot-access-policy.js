@@ -25,6 +25,7 @@ export const POLICY_PROFILES = Object.freeze(['relay', 'task', 'private', 'stand
 export const WORKSPACE_TOOLS = new Set([
   'read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'bash',
   'present', 'load_workspace_dependencies',
+  'web_search', 'web_fetch',
 ])
 
 export const DSH_IM_TOOLS = Object.freeze([
@@ -373,6 +374,14 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
       return allowResult(bucket)
     }
     if (
+      toolName === 'skill'
+      && resolved.profile === 'standard'
+      && dshAccess.mode === 'inherit'
+      && dshAccess.skills !== false
+    ) {
+      return allowResult('dsh-optional')
+    }
+    if (
       (opts.inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
       && resolved.profile === 'standard'
       && dshAccess.mode === 'inherit'
@@ -419,6 +428,15 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     return allowResult(bucket)
   }
 
+  if (
+    toolName === 'skill'
+    && resolved.profile === 'standard'
+    && dshAccess.mode === 'inherit'
+    && dshAccess.skills !== false
+  ) {
+    return allowResult('dsh-optional')
+  }
+
   if (opts.allowUnscopedMock === true && rt?.botToolAllowed === undefined) {
     return allowResult(bucket)
   }
@@ -444,6 +462,9 @@ export function allowedInheritedTools(entries, relay, { rt, sessionId, inheritSt
   const botId = resolved?.botId
   const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
   const dshAccess = normalizeDshAccess(bot?.dshAccess)
+  const inheritSkill = resolved?.profile === 'standard'
+    && dshAccess.mode === 'inherit'
+    && dshAccess.skills !== false
   const inheritStandard = (inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
     && resolved?.profile === 'standard'
     && dshAccess.mode === 'inherit'
@@ -463,6 +484,7 @@ export function allowedInheritedTools(entries, relay, { rt, sessionId, inheritSt
       if (dshAccess.skills === false && name === 'skill') continue
       if (
         WORKSPACE_TOOLS.has(name)
+        || (name === 'skill' && inheritSkill)
         || matchesPatternList(name, dshAccess.allow)
         || (inheritStandard && !TASK_HIDDEN_GLOBAL_SET.has(name))
       ) {
@@ -488,7 +510,19 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
 
   if (HIDDEN_SECTIONS.has(sectionName)) return false
 
-  if (dshAccess.skills === false && (sectionName === 'bot-skills' || sectionName === 'tool:skill' || sectionName === 'skills')) {
+  if (dshAccess.skills === false && (sectionName === 'bot-skills' || sectionName === 'tool:skill' || sectionName === 'skills' || sectionName === 'skill-catalog')) {
+    return false
+  }
+  if (
+    resolved.profile === 'relay'
+    && (sectionName === 'bot-skills' || sectionName === 'skills' || sectionName === 'skill-catalog')
+  ) {
+    return false
+  }
+  if (
+    sectionName === 'skill-catalog'
+    && !(resolved.profile === 'standard' && dshAccess.mode === 'inherit' && dshAccess.skills !== false)
+  ) {
     return false
   }
 

@@ -67,8 +67,6 @@ export async function bundleClient() {
   ].join('\n')
 }
 
-const OFFICE_OUTPUT = join(PLUGIN, 'office.js')
-
 export async function bundleDeepViewRich() {
   const result = await build({
     absWorkingDir: PLUGIN,
@@ -98,27 +96,6 @@ export async function bundleDeepViewRich() {
   ].join('\n')
 }
 
-export async function bundleOffice() {
-  const result = await build({
-    absWorkingDir: PLUGIN,
-    preserveSymlinks: true,
-    entryPoints: ['src/office/cli.js'],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    target: 'es2022',
-    charset: 'utf8',
-    write: false,
-    logLevel: 'silent',
-    banner: {
-      js: '#!/usr/bin/env node\n// Generated from src/office by `npm run build` (scripts/build-client.mjs). Do not edit by hand.',
-    },
-  })
-  if (result.warnings.length > 0) throw new Error(`esbuild warnings:\n${result.warnings.map(warning => warning.text).join('\n')}`)
-  if (result.outputFiles.length !== 1) throw new Error(`bundleOffice expected 1 output file, got ${result.outputFiles.length}`)
-  return result.outputFiles[0].text
-}
-
 function writeIfChanged(path, content) {
   try {
     if (readFileSync(path, 'utf8') === content) return
@@ -128,23 +105,19 @@ function writeIfChanged(path, content) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--check')) {
-    let current = null, currentRich = null, currentOffice = null
+    let current = null, currentRich = null
     const next = await bundleClient()
     const rich = await bundleDeepViewRich()
-    const office = await bundleOffice()
     try { current = readFileSync(OUTPUT, 'utf8') } catch { /* missing counts as stale */ }
     try { currentRich = readFileSync(DEEP_VIEW_RICH_OUTPUT, 'utf8') } catch { /* missing counts as stale */ }
-    try { currentOffice = readFileSync(OFFICE_OUTPUT, 'utf8') } catch { /* missing counts as stale */ }
-    if (current !== next || currentRich !== rich || currentOffice !== office) {
-      console.error('client.js, assets/deep-view-rich.js or office.js is stale: run `npm run build` in ds-bot and commit the result')
+    if (current !== next || currentRich !== rich) {
+      console.error('client.js or assets/deep-view-rich.js is stale: run `npm run build` in ds-bot and commit the result')
       process.exit(1)
     }
   } else {
     const next = await bundleClient()
     const rich = await bundleDeepViewRich()
-    const office = await bundleOffice()
     writeIfChanged(OUTPUT, next)
     writeIfChanged(DEEP_VIEW_RICH_OUTPUT, rich)
-    writeIfChanged(OFFICE_OUTPUT, office)
   }
 }

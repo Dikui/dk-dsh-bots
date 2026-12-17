@@ -2,18 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
-import { bundleClient, bundleDeepViewRich, bundleOffice } from '../scripts/build-client.mjs'
+import { bundleClient, bundleDeepViewRich } from '../scripts/build-client.mjs'
 
 const committed = () => readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 const committedDeepViewRich = () => readFileSync(new URL('../assets/deep-view-rich.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-const committedOffice = () => readFileSync(new URL('../office.js', import.meta.url), 'utf8')
 
 test('client.js is the build of src/client', async () => {
   assert.equal(await bundleClient(), committed(), 'client.js is stale: run `npm run build` and commit it')
-})
-
-test('office.js is the build of src/office', async () => {
-  assert.equal(await bundleOffice(), committedOffice(), 'office.js is stale: run `npm run build` and commit it')
 })
 
 test('assets/deep-view-rich.js is fresh and instantiates FlowView, MathView, and MapView with react/jsx-runtime', async () => {

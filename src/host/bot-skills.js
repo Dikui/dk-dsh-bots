@@ -1,42 +1,353 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { BUNDLED_SKILL_RANK, isSkillName, renderSkillContent } from '@deepseek-ai/dsh-skill'
+import { evaluateTool } from './bot-access-policy.js'
+import { serviceOf } from './services.js'
 
-// Never publish Bot-owned providers into the profile. A scoped loader shadows
-// DSH's loader, which also prevents its native skill-catalog prompt injection.
+const RUNTIME_SKILL_RANK = 250
+
+function normalizeResourceBase(base) {
+  if (!base || typeof base !== 'object') return undefined
+  if (base.kind === 'directory' && typeof base.path === 'string') {
+    return typeof base.host === 'string' ? { kind: 'directory', path: base.path, host: base.host } : { kind: 'directory', path: base.path }
+  }
+  if (base.kind === 'url' && typeof base.url === 'string') return { kind: 'url', url: base.url }
+  if (base.kind === 'opaque' && typeof base.description === 'string') return { kind: 'opaque', description: base.description }
+  return undefined
+}
+
+function normalizeCandidate(candidate, providerName) {
+  if (!candidate || typeof candidate !== 'object' || !isSkillName(candidate.name)) return undefined
+  const description = typeof candidate.description === 'string' && candidate.description.length > 0
+    ? candidate.description
+    : candidate.name
+  const invocation = candidate.invocation && typeof candidate.invocation.modelInvocable === 'boolean' && typeof candidate.invocation.userInvocable === 'boolean'
+    ? candidate.invocation
+    : { modelInvocable: true, userInvocable: true }
+  const resourceBase = normalizeResourceBase(candidate.resourceBase)
+  return {
+    name: candidate.name,
+    description,
+    ...(typeof candidate.whenToUse === 'string' ? { whenToUse: candidate.whenToUse } : {}),
+    invocation,
+    source: typeof candidate.source === 'string' && candidate.source.length > 0 ? candidate.source : 'bundled',
+    provider: providerName,
+    rank: Number.isFinite(candidate.rank) ? candidate.rank : BUNDLED_SKILL_RANK,
+    locator: candidate.locator ?? candidate.name,
+    ...(resourceBase !== undefined ? { resourceBase } : {}),
+    ...(typeof candidate.path === 'string' ? { path: candidate.path } : {}),
+    ...(candidate.metadata && typeof candidate.metadata === 'object' ? { metadata: candidate.metadata } : {}),
+  }
+}
+
+function hasSkillsRegistry(ctx) {
+  const skills = serviceOf(ctx, 'skills')
+  return typeof skills?.registerProvider === 'function'
+}
+
+export function hasGlobalSkillTool(rt) {
+  const tools = serviceOf(rt?.ctx, 'tools')
+  if (!tools) return false
+  if (typeof tools.registered === 'function') {
+    try { if (tools.registered('skill', undefined) !== undefined) return true } catch { /* ignore */ }
+  }
+  if (typeof tools.get === 'function') {
+    try { if (tools.get('skill', undefined) !== undefined) return true } catch { /* ignore */ }
+  }
+  if (typeof tools.getAll === 'function') {
+    try {
+      const entries = tools.getAll(undefined)
+      if (Array.isArray(entries) && !(entries.length === 1 && entries[0]?.name === 'run_code')) {
+        return entries.some(entry => entry?.name === 'skill')
+      }
+    } catch { /* ignore */ }
+  }
+  return false
+}
+
+// Never publish Bot-owned providers into the unscoped global layer: each enabled
+// Bot mounts its bundled and capability skill providers inside `agent.ctx` via
+// scope-aware `ctx.skills`, leaving native sessions completely isolated.
 export function installBotSkills(rt) {
   const providers = []
+  const scopes = new Map()
+  const scopedSkillCache = new Map()
+  let nextFallbackId = 1
+
+  const policyEvaluate = (id, name, opts) => (
+    typeof rt.botAccessPolicy?.evaluateTool === 'function'
+      ? rt.botAccessPolicy.evaluateTool(id, name, opts)
+      : evaluateTool(rt, id, name, opts)
+  )
+  const isSkillsEnabled = id => Boolean(
+    rt.isBotSession?.(id) && policyEvaluate(id, 'skill', { skipAllowlistCheck: true }).allow === true,
+  )
+  const inheritsGlobalSkills = id => Boolean(
+    rt.isBotSession?.(id) && policyEvaluate(id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true,
+  )
+
+  const mountProviderIntoScope = (scope, skillsSvc, entry) => {
+    const wrappedName = entry.providerName
+    const rawByKey = new Map()
+    let invalidateFn
+    const dispose = skillsSvc.registerProvider((control) => {
+      invalidateFn = control.invalidate
+      entry.invalidators.add(invalidateFn)
+      return {
+        name: wrappedName,
+        async list(options) {
+          await entry.ready
+          if (!entry.provider) return []
+          const raw = await entry.provider.list(options)
+          const listItems = Array.isArray(raw) ? raw : (raw?.candidates ?? [])
+          const complete = Array.isArray(raw) ? true : raw?.complete !== false
+          rawByKey.clear()
+          const candidates = []
+          for (const rawCandidate of listItems) {
+            const norm = normalizeCandidate(rawCandidate, wrappedName)
+            if (!norm) continue
+            rawByKey.set(norm.name, rawCandidate)
+            candidates.push(norm)
+          }
+          return complete ? candidates : { candidates, complete: false }
+        },
+        async get(candidate, options) {
+          await entry.ready
+          if (!entry.provider) return undefined
+          const orig = rawByKey.get(candidate?.name) ?? candidate
+          const loaded = await entry.provider.get(orig, options)
+          if (!loaded || typeof loaded.content !== 'string') return undefined
+          const base = normalizeCandidate({ ...candidate, ...loaded }, wrappedName) ?? candidate
+          return {
+            ...base,
+            content: loaded.content,
+            provider: wrappedName,
+          }
+        },
+      }
+    })
+    scope.disposers.push(() => {
+      if (invalidateFn) entry.invalidators.delete(invalidateFn)
+      dispose()
+    })
+  }
+
+  const mountCapabilitiesIntoScope = (scope, skillsSvc, id) => {
+    const CAP_PROVIDER = 'ds-bot-capabilities'
+    const snapshots = new Map()
+    const dispose = skillsSvc.registerProvider((control) => {
+      scope.invalidateCaps = control.invalidate
+      return {
+        name: CAP_PROVIDER,
+        async list() {
+          snapshots.clear()
+          const items = rt.botCapabilitySkills?.(id) ?? []
+          const out = []
+          for (const skill of items) {
+            const norm = normalizeCandidate({
+              ...skill,
+              source: skill?.source ?? 'runtime',
+              rank: RUNTIME_SKILL_RANK,
+              locator: skill?.name,
+            }, CAP_PROVIDER)
+            if (!norm) continue
+            snapshots.set(norm.name, skill)
+            out.push(norm)
+          }
+          return out
+        },
+        async get(candidate) {
+          const live = rt.botCapabilitySkills?.(id)?.find(skill => skill?.name === candidate?.name)
+          const skill = live ?? snapshots.get(candidate?.name)
+          if (!skill || typeof skill.content !== 'string') return undefined
+          const base = normalizeCandidate({
+            ...skill,
+            source: skill?.source ?? 'runtime',
+            rank: RUNTIME_SKILL_RANK,
+            locator: skill?.name,
+          }, CAP_PROVIDER) ?? candidate
+          return {
+            ...base,
+            content: skill.content,
+            provider: CAP_PROVIDER,
+          }
+        },
+      }
+    })
+    scope.disposers.push(dispose)
+  }
+
+  const cleanupScope = (id, expected) => {
+    const current = scopes.get(id)
+    if (!current || (expected !== undefined && current !== expected)) return
+    scopes.delete(id)
+    scopedSkillCache.delete(id)
+    current.disposed = true
+    current.invalidateCaps = undefined
+    current.childSkills = undefined
+    for (const dispose of current.disposers.splice(0).reverse()) {
+      try { dispose() } catch { /* already disposed */ }
+    }
+    try {
+      const done = current.fiber?.dispose?.()
+      if (done && typeof done.then === 'function') void Promise.resolve(done).catch(() => {})
+    } catch { /* already disposed */ }
+    current.resolveReady?.()
+  }
+
+  const refreshScopedCatalog = async (id, agent, skillsSvc) => {
+    if (!skillsSvc || typeof skillsSvc.list !== 'function' || !inheritsGlobalSkills(id)) {
+      scopedSkillCache.delete(id)
+      return
+    }
+    try {
+      const list = await skillsSvc.list({ scope: agent })
+      if (!Array.isArray(list)) return
+      const mapped = list
+        .filter(item => item?.invocation?.modelInvocable !== false)
+        .map(item => ({ name: item.name, description: item.description, source: item.source ?? 'runtime' }))
+      if (scopes.has(id) && isSkillsEnabled(id)) scopedSkillCache.set(id, mapped)
+    } catch { /* keep fallback catalog on transient listing errors */ }
+  }
+
+  const syncBotSkillsScope = async (agent, { awaitReady = false } = {}) => {
+    const id = agent?.session?.id ?? agent?.id
+    const wantMount = Boolean(id && rt.isBotSession?.(id) && isSkillsEnabled(id) && hasSkillsRegistry(rt.ctx) && typeof agent?.ctx?.plugin === 'function')
+    const existing = id === undefined ? undefined : scopes.get(id)
+    if (existing !== undefined) {
+      if (!wantMount || existing.agent !== agent) {
+        cleanupScope(id, existing)
+      } else {
+        if (awaitReady) await existing.ready
+        if (!hasGlobalSkillTool(rt) && existing.childSkills) {
+          await refreshScopedCatalog(id, agent, existing.childSkills)
+        }
+        return
+      }
+    }
+    if (!wantMount) return
+
+    const scope = { id, agent, disposers: [], disposed: false, childSkills: undefined, invalidateCaps: undefined }
+    scope.ready = new Promise((resolve) => { scope.resolveReady = resolve })
+    scopes.set(id, scope)
+    try {
+      scope.fiber = agent.ctx.plugin({
+        name: 'ds-bot-skills',
+        inject: [],
+        apply(child) {
+          if (scope.disposed || scopes.get(id) !== scope) {
+            scope.resolveReady?.()
+            return
+          }
+          const skillsSvc = serviceOf(child, 'skills')
+          scope.childSkills = skillsSvc
+          if (typeof skillsSvc?.registerProvider === 'function') {
+            for (const entry of providers) {
+              try {
+                mountProviderIntoScope(scope, skillsSvc, entry)
+              } catch (error) {
+                rt.warn?.('ds-bot: scoped skill provider %s failed for %s: %s', entry.providerName, id, error)
+              }
+            }
+            try {
+              mountCapabilitiesIntoScope(scope, skillsSvc, id)
+            } catch (error) {
+              rt.warn?.('ds-bot: capability skill provider failed for %s: %s', id, error)
+            }
+          }
+          child.effect?.(() => () => { cleanupScope(id, scope) })
+          scope.resolveReady?.()
+        },
+      })
+    } catch (error) {
+      cleanupScope(id, scope)
+      rt.warn?.('ds-bot: mounting scoped skills for %s failed: %s', id, error)
+      return
+    }
+    if (awaitReady) {
+      await wait()
+      let timer
+      await Promise.race([
+        scope.ready,
+        Promise.resolve(scope.fiber?.await?.()).catch(() => {}),
+        new Promise((resolve) => { timer = setTimeout(resolve, 2_000); timer.unref?.() }),
+      ])
+      clearTimeout(timer)
+      if (!hasGlobalSkillTool(rt) && scope.childSkills) {
+        await refreshScopedCatalog(id, agent, scope.childSkills)
+      }
+    }
+  }
+
   rt.addBotSkillProvider = factory => {
     const entries = new Map()
-    const ready = (async () => {
+    const invalidators = new Set()
+    const fallbackName = `ds-bot-provider-${nextFallbackId++}`
+    const entry = { entries, invalidators, provider: undefined, providerName: fallbackName, ready: undefined }
+    entry.ready = (async () => {
       try {
         const provider = factory()
+        entry.provider = provider
+        if (typeof provider?.name === 'string' && provider.name.length > 0) entry.providerName = provider.name
         for (const candidate of await provider.list()) {
           entries.set(candidate.name, { candidate, get: () => provider.get(candidate) })
         }
+        for (const invalidate of invalidators) invalidate()
       } catch (error) {
         rt.warn?.('ds-bot: bundled skill catalog unavailable: %s', error)
       }
     })()
-    providers.push({ entries, ready })
+    providers.push(entry)
+    for (const scope of scopes.values()) {
+      if (!scope.disposed && typeof scope.childSkills?.registerProvider === 'function') {
+        try { mountProviderIntoScope(scope, scope.childSkills, entry) } catch { /* ignore late mount failure */ }
+      }
+    }
   }
+
   const catalog = id => {
     const entries = new Map()
-    if (!rt.isBotSession(id)) return entries
+    if (!isSkillsEnabled(id)) return entries
     for (const provider of providers) for (const [key, entry] of provider.entries) entries.set(key, entry)
     for (const skill of rt.botCapabilitySkills?.(id) ?? []) {
       if (!entries.has(skill.name)) entries.set(skill.name, { candidate: skill, get: () => skill })
     }
     return entries
   }
-  const list = id => [...catalog(id).values()].map(({ candidate }) => ({
+  const listOwn = id => [...catalog(id).values()].map(({ candidate }) => ({
     name: candidate.name, description: candidate.description, source: candidate.source ?? 'runtime',
   }))
   const wait = () => Promise.all(providers.map(provider => provider.ready))
-  rt.listBotSkills = async id => { await wait(); return list(id) }
+  rt.listBotSkills = async id => {
+    if (!isSkillsEnabled(id)) return []
+    await wait()
+    const scope = scopes.get(id)
+    if (inheritsGlobalSkills(id) && scope?.childSkills && !hasGlobalSkillTool(rt)) {
+      await refreshScopedCatalog(id, scope.agent, scope.childSkills)
+      if (scopedSkillCache.has(id)) return scopedSkillCache.get(id)
+    }
+    return listOwn(id)
+  }
+  rt.syncBotSkillsScope = syncBotSkillsScope
+  rt.disposeBotSkillsScope = id => cleanupScope(id)
+  rt.onBotSkillsChanged = id => {
+    if (id === undefined) return
+    const scope = scopes.get(id)
+    if (!scope || scope.disposed) return
+    scope.invalidateCaps?.()
+    if (!hasGlobalSkillTool(rt) && scope.childSkills) {
+      void refreshScopedCatalog(id, scope.agent, scope.childSkills)
+    }
+  }
+
   rt.ctx.systemPrompt?.section?.({
     name: 'bot-skills', order: 10311, interpolate: false,
     text({ agent }) {
       const id = agent?.session?.id ?? agent?.id
-      const skills = list(id)
+      if (!isSkillsEnabled(id)) return ''
+      if (inheritsGlobalSkills(id) && hasGlobalSkillTool(rt) && hasSkillsRegistry(rt.ctx)) return ''
+      const skills = inheritsGlobalSkills(id) && scopedSkillCache.has(id)
+        ? scopedSkillCache.get(id)
+        : listOwn(id)
       return skills.length ? ['# Bot skills', 'Call skill with an exact name when applicable.', ...skills.map(({ name, description }) => `- ${name}: ${description}`)].join('\n') : ''
     },
   })
@@ -46,9 +357,19 @@ export function installBotSkills(rt) {
     output: { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] },
     async execute({ name }, exec) {
       const id = exec.agent?.session?.id ?? exec.agent?.id
+      if (!rt.isBotSession?.(id)) throw new Error('Skill is not available to this Bot.')
+      if (!isSkillsEnabled(id)) throw new Error('Skills are disabled for this Bot by dshAccess settings.')
       await wait()
+      const scope = scopes.get(id)
+      const skillsSvc = inheritsGlobalSkills(id)
+        ? (scope?.childSkills ?? serviceOf(rt.ctx, 'skills'))
+        : undefined
+      if (skillsSvc && typeof skillsSvc.get === 'function') {
+        const loaded = await skillsSvc.get(name, { scope: exec.agent, signal: exec.signal })
+        if (loaded) return renderSkillContent(loaded)
+      }
       const skill = await catalog(id).get(name)?.get()
-      if (!skill || !rt.isBotSession(id)) throw new Error('Skill is not available to this Bot.')
+      if (!skill) throw new Error('Skill is not available to this Bot.')
       const base = skill.resourceBase?.path
       return base ? `Skill directory: ${base}\n\n${skill.content}` : skill.content
     },
