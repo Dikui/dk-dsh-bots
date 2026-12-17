@@ -19,6 +19,7 @@ import { adapters } from './platforms/index.js'
 import { boundedFetch } from './platforms/media.js'
 import { imViewChoices } from './view-choices.js'
 import { imViewFormText, isLegacyImViewFormAnswer, parseImViewForm } from './view-form.js'
+import { serviceOf } from '../services.js'
 
 const RECONCILE_MS = 15_000
 const RUNTIME_SAVE_MS = 400
@@ -621,7 +622,12 @@ export function install(rt) {
 
   // ------------------------------------------------------------- connections
   const connections = () => (state.im ??= { connections: {} }).connections
-  const adaptersFor = () => Object.keys(adapters)
+  const getImAdapters = () => serviceOf(ctx, 'imAdapters')
+  const adaptersFor = () => {
+    const pluginPlatforms = getImAdapters()?.platforms
+    if (!Array.isArray(pluginPlatforms) || pluginPlatforms.length === 0) return Object.keys(adapters)
+    return [...new Set([...Object.keys(adapters), ...pluginPlatforms])]
+  }
   const hasSecrets = conn => Object.values(conn.secrets ?? {}).every(name => rt.secretValue(name) !== undefined)
   const fieldsOf = (conn) => {
     const fields = { ...conn.settings }
@@ -653,7 +659,15 @@ export function install(rt) {
   }
   const checkAccount = async (platform, fields, env) => {
     try {
-      return await adapters[platform.id].check(fields, env)
+      const localCheck = adapters[platform.id]?.check
+      if (typeof localCheck === 'function') return await localCheck(fields, env)
+      const descriptor = getImAdapters()?.getPlatformDescriptor?.(platform.id) ?? getImAdapters()?.descriptors?.[platform.id]
+      if (typeof descriptor?.check === 'function') {
+        const res = await descriptor.check(fields, env)
+        if (res?.account) return res
+        if (res?.ok && res?.bot) return { account: res.bot }
+      }
+      throw new Error('This platform is not available yet')
     } catch (error) {
       throw new Error(scrub(rt.redactSecrets(reasonOf(error)), fields, platform))
     }
@@ -3939,7 +3953,8 @@ export function install(rt) {
   const endpoints = {
     async 'im-add'(body) {
       const platform = imPlatform(String(body.platform ?? ''))
-      if (platform === undefined || adapters[platform.id] === undefined) throw new Error('This platform is not available yet')
+      const hasAdapter = platform !== undefined && (adapters[platform.id] !== undefined || adaptersFor().includes(platform.id))
+      if (!hasAdapter) throw new Error('This platform is not available yet')
       const bot = rt.botOf(String(body.botId ?? ''))
       if (bot === undefined) throw new Error('Choose a Bot first')
       if (platform.login === 'qr') throw new Error('This platform signs in by scanning a code; not available yet')
@@ -4790,6 +4805,7 @@ export function install(rt) {
     actionInFlight,
     processAction,
     ingestBridgeMessage: (conn, msg, pin, opts) => ingestInbound(conn, msg, pin, opts),
+    getImAdapters,
     sync,
   })
 

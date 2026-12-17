@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { own } from '../store.js'
-import { bumpBotSessionEpochs } from '../bot-access-policy.js'
+import { bumpBotSessionEpochs, isOptionalBPluginTool } from '../bot-access-policy.js'
 import { botMcpContext } from '../bot-mcp.js'
 import { encodeUrlComponent } from '../secrets.js'
 import {
@@ -4040,6 +4040,7 @@ function oversizedConsentMessage(hashError) {
   }
   function isPluginToolForId(pluginId, toolName) {
     if (typeof pluginId !== 'string' || pluginId === '' || typeof toolName !== 'string' || toolName === '') return false
+    if (isOptionalBPluginTool(pluginId, toolName)) return true
     const store = pluginStore()
     const customEntry = own(store.custom, pluginId)
     const snapshotEntry = own(store.snapshots, pluginId)

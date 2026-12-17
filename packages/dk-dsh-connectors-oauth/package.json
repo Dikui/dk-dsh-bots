@@ -1,0 +1,86 @@
+{
+  "name": "dk-dsh-connectors-oauth",
+  "version": "0.1.0",
+  "description": "Standalone DSH connector plugin: OAuth PKCE/CIMD/DCR flows, non-extracting bearer gateway, connector catalog, Mailbox (IMAP/SMTP/Gmail), and X connector.",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "connectors",
+    "oauth",
+    "pkce",
+    "cimd",
+    "dcr",
+    "mcp",
+    "mail",
+    "x"
+  ],
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./oauth": "./src/oauth.js",
+    "./gateway": "./src/gateway.js",
+    "./catalog": "./src/catalog.js",
+    "./mail": "./src/mail/index.js",
+    "./mail/presets": "./src/mail/presets.js",
+    "./mail/transport": "./src/mail/transport.js",
+    "./x": "./src/x/index.js",
+    "./x/api": "./src/x/api.js",
+    "./x/installer": "./src/x/installer.js",
+    "./x/runner": "./src/x/runner.js",
+    "./callback-page": "./src/callback-page.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "src/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "imapflow": "^2.9.1",
+    "mailparser": "^3.12.4",
+    "nodemailer": "^10.2.1",
+    "undici": "^8.11.2"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-authorization": "*",
+    "@deepseek-ai/dsh-credentials": "*",
+    "@deepseek-ai/dsh-mcp-client": "*",
+    "@deepseek-ai/dsh-scope": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-authorization": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-credentials": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-mcp-client": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-scope": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    }
+  }
+}

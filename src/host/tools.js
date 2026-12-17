@@ -48,6 +48,7 @@ import { stripToolCallTags } from '../shared/assistant-text.js'
 import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
 import { resolveViewInput, showViewDescription, showViewParameters, viewCardText } from '../deep-view/core.js'
 import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.js'
+import { serviceOf } from './services.js'
 
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 export const GROUP_REF = { type: 'string', required: true, description: 'Exact group chat name from list_bots' }
@@ -2108,7 +2109,10 @@ export function install(rt) {
         if (existing === undefined) return `Unknown view_id "${viewId}" for base_revision ${baseRevision}.`
         if (baseRevision !== existing.revision) return `View "${viewId}" is at revision ${existing.revision}, not ${baseRevision}.`
       }
-      const resolved = resolveViewInput(args.title, args.view, baseRevision !== undefined ? existing : undefined)
+      const deepView = serviceOf(ctx, 'deepView')
+      const resolveView = typeof deepView?.resolveViewInput === 'function' ? deepView.resolveViewInput : resolveViewInput
+      const formatCardText = typeof deepView?.viewCardText === 'function' ? deepView.viewCardText : viewCardText
+      const resolved = resolveView(args.title, args.view, baseRevision !== undefined ? existing : undefined)
       if (resolved.error !== undefined) return resolved.error
       const checked = resolved.shown
       const title = checked.title
@@ -2142,7 +2146,7 @@ export function install(rt) {
       const awaitReply = args.await_reply ?? checked.interactive
       if (!awaitReply) {
         if (owner !== undefined) {
-          rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, text: viewCardText({ title, view }) || title })
+          rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, text: formatCardText({ title, view }) || title })
           await rt.save()
         } else if (recordedPatch) {
           await rt.save()
@@ -2167,7 +2171,7 @@ export function install(rt) {
       }
       state.views[id] = card
       if (owner !== undefined) {
-        rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, viewId: card.id, text: viewCardText({ title, view }) || title })
+        rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, viewId: card.id, text: formatCardText({ title, view }) || title })
       }
       if (writableCoordDb()) {
         const work = rt.resolveWorkForSession?.(id)

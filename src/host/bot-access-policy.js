@@ -12,6 +12,7 @@ import {
 } from './constants.js'
 import { CONNECTOR_OFF_TARGETS, isBotConnectorTool } from './bot-mcp.js'
 import { isPrivateBot, resolveBotType, resolveSession } from './bot-identity.js'
+import { serviceOf } from './services.js'
 
 export const POLICY_BUCKETS = Object.freeze([
   'conflict',
@@ -201,6 +202,99 @@ export function parsePluginExcludeId(pattern) {
   if (typeof pattern !== 'string' || !pattern.startsWith('plugin:')) return undefined
   const id = pattern.slice('plugin:'.length).trim()
   return id !== '' ? id : undefined
+}
+
+export const OPTIONAL_B_PLUGIN_SERVICES = Object.freeze({
+  'dk-dsh-deep-view': 'deepView',
+  'dk-dsh-ocr': 'ocr',
+  'dk-dsh-connectors-oauth': 'connectorsOAuth',
+  'dk-dsh-im-adapters': 'imAdapters',
+})
+
+const OPTIONAL_B_PLUGIN_TOOLS = Object.freeze({
+  'dk-dsh-deep-view': Object.freeze({ exact: Object.freeze(['show_view']), prefixes: Object.freeze([]) }),
+  'dk-dsh-ocr': Object.freeze({ exact: Object.freeze(['read_document']), prefixes: Object.freeze([]) }),
+  'dk-dsh-connectors-oauth': Object.freeze({ exact: Object.freeze(['x_post']), prefixes: Object.freeze(['mail_', 'x_']) }),
+  'dk-dsh-im-adapters': Object.freeze({ exact: Object.freeze([]), prefixes: Object.freeze([]) }),
+})
+
+function normalizeOptionalPluginId(pluginId) {
+  if (typeof pluginId !== 'string') return ''
+  let clean = pluginId.trim()
+  if (clean.startsWith('dsh:')) clean = clean.slice(4)
+  if (clean.startsWith('@deepseek-ai/')) clean = clean.slice('@deepseek-ai/'.length)
+  return clean
+}
+
+export function isOptionalBPluginTool(pluginId, toolName) {
+  if (typeof toolName !== 'string' || toolName === '') return false
+  const rule = own(OPTIONAL_B_PLUGIN_TOOLS, normalizeOptionalPluginId(pluginId))
+  if (!rule) return false
+  return rule.exact.includes(toolName) || rule.prefixes.some(prefix => toolName.startsWith(prefix))
+}
+
+function inventoryEntriesFromSync(inventory) {
+  if (!inventory || typeof inventory !== 'object') return []
+  try {
+    if (typeof inventory.snapshot === 'function') {
+      const snap = inventory.snapshot()
+      if (snap && typeof snap.then !== 'function' && Array.isArray(snap.entries)) return snap.entries
+    }
+    if (typeof inventory.entries === 'function') {
+      const list = inventory.entries()
+      if (list && typeof list.then !== 'function' && Array.isArray(list)) return list
+    }
+    if (Array.isArray(inventory.entries)) return inventory.entries
+  } catch { /* ignore opaque inventory */ }
+  return []
+}
+
+function inventoryHasPlugin(entries, pluginId) {
+  const canonical = normalizeOptionalPluginId(pluginId)
+  return entries.some((entry) => {
+    if (!entry || entry.enabled === false) return false
+    const mod = normalizeOptionalPluginId(entry.moduleName)
+    const entryId = normalizeOptionalPluginId(entry.entryId)
+    return mod === canonical || entryId === canonical
+  })
+}
+
+/** Synchronously probe mounted optional B-class services and any sync `ctx.pluginInventory` state. */
+export function probeOptionalBPlugins(rt) {
+  const ctx = rt?.ctx
+  const inventory = serviceOf(ctx, 'pluginInventory')
+  const entries = inventoryEntriesFromSync(inventory)
+  const mounted = {}
+  for (const [pluginId, serviceName] of Object.entries(OPTIONAL_B_PLUGIN_SERVICES)) {
+    const service = serviceOf(ctx, serviceName)
+    mounted[serviceName] = service !== undefined || inventoryHasPlugin(entries, pluginId)
+  }
+  return {
+    ...mounted,
+    hasPluginInventory: inventory !== undefined && inventory !== null,
+  }
+}
+
+/** Safely read read-only `ctx.pluginInventory` entries alongside optional B-class plugin states. */
+export async function readPluginInventory(rt) {
+  const ctx = rt?.ctx
+  const inventory = serviceOf(ctx, 'pluginInventory')
+  let entries = inventoryEntriesFromSync(inventory)
+  if (entries.length === 0 && typeof inventory?.list === 'function') {
+    try {
+      const snap = await inventory.list()
+      if (Array.isArray(snap?.entries)) entries = snap.entries
+    } catch { /* inventory unavailable */ }
+  }
+  const optionalPlugins = {}
+  for (const [pluginId, serviceName] of Object.entries(OPTIONAL_B_PLUGIN_SERVICES)) {
+    optionalPlugins[pluginId] = serviceOf(ctx, serviceName) !== undefined || inventoryHasPlugin(entries, pluginId)
+  }
+  return {
+    available: inventory !== undefined && inventory !== null,
+    entries,
+    optionalPlugins,
+  }
 }
 
 /**
@@ -400,7 +494,7 @@ export function matchesDshDeny(rt, toolName, dshAccess, { isBotConnector = false
     }
     const pluginId = parsePluginExcludeId(pattern)
     if (pluginId) {
-      if (rt?.isPluginToolForId?.(pluginId, toolName) === true) return true
+      if (rt?.isPluginToolForId?.(pluginId, toolName) === true || isOptionalBPluginTool(pluginId, toolName)) return true
       continue
     }
     const mcpServer = parseMcpExcludeServer(pattern)
@@ -857,6 +951,8 @@ export function createBotAccessPolicy(rt, defaults = {}) {
     evaluatePromptSection: (sessionId, sectionName, opts) => evaluatePromptSection(rt, sessionId, sectionName, { ...defaults, ...opts }),
     evaluateCommand: (sessionId, commandName, opts) => evaluateCommand(rt, sessionId, commandName, { ...defaults, ...opts }),
     describeBot: botId => describeBot(rt, botId),
+    probeOptionalBPlugins: () => probeOptionalBPlugins(rt),
+    readPluginInventory: () => readPluginInventory(rt),
     normalizeDshAccess,
   }
 }

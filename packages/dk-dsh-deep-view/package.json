@@ -1,0 +1,82 @@
+{
+  "name": "dk-dsh-deep-view",
+  "version": "0.1.0",
+  "description": "Standalone Deep View declarative UI engine, deepui-lang parser, React components, CSP-sandboxed preview assets, and Cordis DSH plugin",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./core": "./src/core.js",
+    "./core-lite": "./src/core-lite.js",
+    "./fence-languages": "./src/fence-languages.js",
+    "./react": "./src/react.js",
+    "./assets": "./src/assets.js",
+    "./styles": "./src/styles.js",
+    "./parser": "./src/parser.js",
+    "./legacy": "./src/legacy.js",
+    "./option-keys": "./src/option-keys.js",
+    "./contracts": "./src/contracts.js",
+    "./react/rich-bundle": "./src/react/rich-bundle.js",
+    "./react/rich-lazy-plugin": "./src/react/rich-lazy-plugin.jsx",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "assets/",
+    "src/",
+    "scripts/",
+    "index.js",
+    "cordis.patch.yml",
+    "README.md",
+    "package.json"
+  ],
+  "scripts": {
+    "build": "node scripts/build-rich.mjs",
+    "check": "node scripts/build-rich.mjs --check",
+    "test": "node --test test/*.test.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "3.1.4",
+    "jsonrepair": "3.15.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2",
+    "@xyflow/react": "*",
+    "mafs": "*",
+    "maplibre-gl": "*",
+    "react": "*",
+    "react-dom": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tools": {
+      "optional": true
+    },
+    "@xyflow/react": {
+      "optional": true
+    },
+    "mafs": {
+      "optional": true
+    },
+    "maplibre-gl": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

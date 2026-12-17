@@ -1,0 +1,6 @@
+# Registers the 6 standalone Satori IM platform adapters (weixin, dingtalk, wecom,
+# telegram, discord, slack) with DSH IM Connector when present.
+- insert:
+    - id: dk-dsh-im-adapters
+      name: dk-dsh-im-adapters
+      config: {}

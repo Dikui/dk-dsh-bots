@@ -5,6 +5,7 @@ import { threadCurrentOfPart } from '../threads.js'
 import { imPlatform } from '../../shared/im-platforms.js'
 import { imViewChoices } from './view-choices.js'
 import { validateViewAnswer } from '../../deep-view/core.js'
+import { serviceOf } from '../services.js'
 
 export const BRIDGE_OWNER = 'dk-dsh-bots'
 export const DSH_IM_TOOLS = Object.freeze([
@@ -64,7 +65,7 @@ const compatiblePlatform = (connPlatform, botPlatform) => {
 }
 
 /** Candidate Satori bot ids corresponding to a dk-dsh-bots connection configuration. */
-export const resolveSatoriBotIds = (conn) => {
+export const resolveSatoriBotIds = (conn, imAdapters) => {
   if (conn === undefined || conn === null) return []
   const ids = []
   const add = (value) => {
@@ -78,6 +79,16 @@ export const resolveSatoriBotIds = (conn) => {
   const platform = conn.platform
   const appId = conn.settings?.appId ?? conn.account?.appId
   const accountId = conn.account?.id
+  const descriptor = typeof platform === 'string' && platform !== ''
+    ? (imAdapters?.getPlatformDescriptor?.(platform) ?? imAdapters?.descriptors?.[platform])
+    : undefined
+  if (typeof descriptor?.satoriId === 'function') {
+    const rawKey = conn.settings?.clientId ?? conn.settings?.botId ?? appId ?? accountId
+    if (typeof rawKey === 'string' && rawKey.trim() !== '') {
+      const trimmed = rawKey.trim()
+      add(trimmed.includes(':') ? trimmed : descriptor.satoriId(trimmed))
+    }
+  }
   if (platform === 'feishu') {
     if (typeof appId === 'string' && appId.trim() !== '') {
       add(`lark:${appId.trim()}`)
@@ -100,9 +111,9 @@ export const resolveSatoriBotIds = (conn) => {
   return ids
 }
 
-const findMountedBot = (conn, mountedBots = []) => {
+const findMountedBot = (conn, mountedBots = [], imAdapters) => {
   if (conn === undefined || !Array.isArray(mountedBots) || mountedBots.length === 0) return undefined
-  const candidates = resolveSatoriBotIds(conn)
+  const candidates = resolveSatoriBotIds(conn, imAdapters)
   for (const id of candidates) {
     const byId = mountedBots.find(bot => bot?.id === id)
     if (byId !== undefined) return byId
@@ -118,15 +129,15 @@ const findMountedBot = (conn, mountedBots = []) => {
 }
 
 /** Pick the canonical Satori bot id for `sources.provide`, or `undefined` if not dsh-im backed yet. */
-export const primarySatoriBotId = (conn, mountedBots = []) => {
+export const primarySatoriBotId = (conn, mountedBots = [], imAdapters) => {
   if (conn === undefined || conn === null) return undefined
-  const mounted = findMountedBot(conn, mountedBots)
+  const mounted = findMountedBot(conn, mountedBots, imAdapters)
   if (mounted?.id) return mounted.id
   if (typeof conn.satoriId === 'string' && conn.satoriId.trim() !== '') return conn.satoriId.trim()
   if (typeof conn.dshBotId === 'string' && conn.dshBotId.trim() !== '') return conn.dshBotId.trim()
   if (typeof conn.imBotId === 'string' && conn.imBotId.trim() !== '') return conn.imBotId.trim()
   if (conn.platform === 'feishu' || conn.platform === 'qq' || conn.dshIm === true || conn.transport === 'dsh-im') {
-    return resolveSatoriBotIds(conn)[0]
+    return resolveSatoriBotIds(conn, imAdapters)[0]
   }
   return undefined
 }
@@ -562,6 +573,13 @@ export function installDshImBridge(rt, host) {
   const recentMessageOutcomes = new Map() // `${dshChatKey}:${messageKey}` -> outcome
   const mountDisposers = []
 
+  const getImAdapters = () => host.getImAdapters?.() ?? serviceOf(ctx, 'imAdapters')
+  const isAdapterPlatformManaged = (platform, adaptersSvc) => {
+    if (!adaptersSvc || typeof platform !== 'string' || platform === '') return false
+    if (Array.isArray(adaptersSvc.platforms) && adaptersSvc.platforms.includes(platform)) return true
+    return Boolean(adaptersSvc.getPlatformDescriptor?.(platform) ?? adaptersSvc.descriptors?.[platform])
+  }
+
   const mountedBots = () => {
     const bots = []
     const seen = new Set()
@@ -596,8 +614,10 @@ export function installDshImBridge(rt, host) {
     if (disposed || mountedIm === undefined || conn === undefined) return false
     if (conn.dshIm === true || conn.transport === 'dsh-im') return true
     if (dshActiveConns.has(conn.id)) return true
-    if (findMountedBot(conn, mountedBots()) !== undefined) return true
+    const imAdapters = getImAdapters()
+    if (findMountedBot(conn, mountedBots(), imAdapters) !== undefined) return true
     if (host.adapters?.[conn.platform] === undefined && providedSources.has(conn.id)) return true
+    if (isAdapterPlatformManaged(conn.platform, imAdapters) && providedSources.has(conn.id)) return true
     return false
   }
 
@@ -607,7 +627,7 @@ export function installDshImBridge(rt, host) {
     if (host.isStopped() || conn.enabled === false || rt.readOnly() !== undefined) return false
     if (host.removingConnections.has(conn.id) || host.swappingConnections.has(conn.id)) return false
     if (host.fencedSwaps.has(conn.id) || host.pendingDurableStateSwaps.has(conn.id)) return false
-    const mounted = findMountedBot(conn, mountedBots())
+    const mounted = findMountedBot(conn, mountedBots(), getImAdapters())
     if (mounted !== undefined) {
       return mapBotStatus(mounted, false).state === 'ready'
         || mapBotStatus(mounted, false).state === 'connecting'
@@ -617,7 +637,7 @@ export function installDshImBridge(rt, host) {
 
   const syncConnectionStatus = (conn) => {
     if (conn === undefined || !handlesConnection(conn)) return false
-    const mounted = findMountedBot(conn, mountedBots())
+    const mounted = findMountedBot(conn, mountedBots(), getImAdapters())
     if (conn.enabled === false) {
       host.setStatus(conn.id, { state: 'off' })
       return true
@@ -643,11 +663,12 @@ export function installDshImBridge(rt, host) {
   const sync = () => {
     if (disposed || mountedIm === undefined) return
     const bots = mountedBots()
+    const imAdapters = getImAdapters()
     const conns = host.connections()
     const desired = new Map()
     for (const conn of Object.values(conns)) {
       if (!canProvideSource(conn)) continue
-      const bot = primarySatoriBotId(conn, bots)
+      const bot = primarySatoriBotId(conn, bots, imAdapters)
       if (bot === undefined) continue
       desired.set(conn.id, { id: sourceIdOf(conn.id), bot })
     }
@@ -692,7 +713,7 @@ export function installDshImBridge(rt, host) {
     const metaKey = `${conn.id}:${localChatKey}`
     const prev = chatMeta.get(metaKey) ?? {}
     const dshChatKey = dshChat?.key ?? prev.dshChatKey
-    const botId = extra.botId ?? dshChat?.bot ?? prev.botId ?? primarySatoriBotId(conn, mountedBots())
+    const botId = extra.botId ?? dshChat?.bot ?? prev.botId ?? primarySatoriBotId(conn, mountedBots(), getImAdapters())
     const next = {
       dshChatKey: dshChatKey ?? (botId !== undefined ? `${botId}|${localChatKey}` : undefined),
       botId,
@@ -710,12 +731,13 @@ export function installDshImBridge(rt, host) {
     const meta = chatMeta.get(`${conn.id}:${localChatKey}`)
     if (meta?.dshChatKey !== undefined) return meta.dshChatKey
     if (typeof localChatKey === 'string' && localChatKey.includes('|')) return localChatKey
-    const botId = primarySatoriBotId(conn, mountedBots())
+    const botId = primarySatoriBotId(conn, mountedBots(), getImAdapters())
     return botId !== undefined ? `${botId}|${localChatKey}` : undefined
   }
 
   const findConnectionForEvent = (botId, chat, sourceId) => {
     const conns = host.connections()
+    const imAdapters = getImAdapters()
     const bySourceId = connIdFromSourceId(sourceId)
     if (bySourceId !== undefined) {
       const matched = conns[bySourceId]
@@ -727,8 +749,8 @@ export function installDshImBridge(rt, host) {
     }
     if (typeof botId === 'string' && botId !== '') {
       for (const conn of Object.values(conns)) {
-        if (resolveSatoriBotIds(conn).includes(botId)) return conn
-        if (primarySatoriBotId(conn, mountedBots()) === botId) return conn
+        if (resolveSatoriBotIds(conn, imAdapters).includes(botId)) return conn
+        if (primarySatoriBotId(conn, mountedBots(), imAdapters) === botId) return conn
       }
     }
     return undefined
@@ -1367,7 +1389,7 @@ export function installDshImBridge(rt, host) {
       handlesConnection(conn)
       || event.source?.id === sourceIdOf(conn.id)
       || providedSources.has(conn.id)
-      || resolveSatoriBotIds(conn).includes(botId)
+      || resolveSatoriBotIds(conn, getImAdapters()).includes(botId)
     )
     if (!matchedByRuleOrBot || conn.enabled === false) {
       return next()
@@ -1507,6 +1529,10 @@ export function installDshImBridge(rt, host) {
 
   if (typeof ctx.inject === 'function') {
     ctx.inject(['im'], (sub) => { mount(sub) })
+    ctx.inject(['imAdapters'], () => {
+      sync()
+      void host.trackOutbound?.(Promise.resolve(host.sync?.()).catch(() => {}))
+    })
   } else if (ctx.get?.('im') !== undefined) {
     mount(ctx)
   }

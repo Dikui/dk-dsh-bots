@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { serviceOf } from './services.js'
 import { own } from './store.js'
 
 // The text answer every team tool gives (tools.js exports the same shape).
@@ -533,9 +534,49 @@ export function install(rt) {
     }
   }
 
+  const getOcrService = () => serviceOf(ctx, 'ocr')
+  const delegatedOcrTools = new WeakMap()
+  const getDelegatedOcrTool = (ocrSvc) => {
+    let cached = delegatedOcrTools.get(ocrSvc)
+    if (cached !== undefined) return cached
+    cached = ocrSvc.createOcrTool({
+      ctx,
+      signal: lifetime.signal,
+      describeKey,
+      resolveKey: async () => resolveKey(),
+      isEnabled: () => servicePrefs(rt).ocr === true,
+      authorize: async (exec) => {
+        await rt.load()
+        if (rt.selfOf(exec.agent?.id) === undefined) return 'Only Bots on the team can use read_document.'
+      },
+      inData: rt.inData,
+      resolveSpillPolicy: async (exec) => {
+        const callerBotId = rt.selfOf(exec.agent?.id)
+        const callerBot = callerBotId !== undefined && typeof rt.botOf === 'function' ? rt.botOf(callerBotId) : undefined
+        return {
+          isPrivate: callerBot?.private === true,
+          ownerId: callerBotId,
+          workDir: callerBot?.workDir,
+          readOnly: rt.readOnly?.() !== undefined,
+          privateLabel: 'private Bot',
+        }
+      },
+      redactText: (sessionId, text) => rt.redactGroupVault?.(sessionId, text) ?? text,
+      redactName: (sessionId, text) => rt.redactGroupVault?.(sessionId, text) ?? text,
+      errorCodes: { invalid: 'bot/invalid', unavailable: 'bot/unavailable', refused: 'bot/refused' },
+      warn: (...args) => rt.warn?.(...args),
+    })
+    delegatedOcrTools.set(ocrSvc, cached)
+    return cached
+  }
+
   async function ocrDocument(args, exec) {
     const prefs = servicePrefs(rt)
     if (prefs.ocr !== true) throw unavailable('DeepSeek document recognition is off. Ask the user to turn it on in DS Bot settings.')
+    const ocrSvc = getOcrService()
+    if (typeof ocrSvc?.createOcrTool === 'function') {
+      return getDelegatedOcrTool(ocrSvc).execute(args, exec)
+    }
     const purpose = args.purpose === undefined ? 'text_recognition' : String(args.purpose)
     if (!PURPOSES.includes(purpose)) throw invalid(`purpose must be ${PURPOSES.join(' or ')}`)
     // Snapshot privacy ownership before the long OCR network request, so deleting
@@ -544,23 +585,46 @@ export function install(rt) {
     const callerBot = callerBotId !== undefined && typeof rt.botOf === 'function' ? rt.botOf(callerBotId) : undefined
     const isPrivateBot = callerBot?.private === true
     const input = await inputBytes(exec, args)
-    const form = new FormData()
-    form.append('purpose', purpose)
-    form.append('file', new Blob([input.bytes], { type: input.mediaType }), input.name)
-    const call = await requestService('/v1/tools/ocr', { method: 'POST', body: form }, { timeoutMs: OCR_TIMEOUT_MS, signal: exec.signal })
-    const body = await jsonResult(call, 'Document recognition', call.response)
-    const pages = Array.isArray(body.pages) ? body.pages : []
-    const count = typeof body.page_count === 'number' ? body.page_count : pages.length
-    if (pages.length === 0) throw refused('Document recognition returned no pages')
-    const raw = pages.map((page) => {
-      const index = typeof page?.index === 'number' ? page.index : '?'
-      const cut = page?.finish_reason === 'length' ? ' — possibly incomplete' : ''
-      return `[page ${index}${cut}]\n${typeof page?.text === 'string' ? page.text : ''}`
-    }).join('\n\n')
+    let body
+    const recognizeFn = typeof ocrSvc?.recognize === 'function'
+      ? ocrSvc.recognize.bind(ocrSvc)
+      : (typeof ocrSvc?.client?.recognize === 'function' ? ocrSvc.client.recognize.bind(ocrSvc.client) : undefined)
+    if (recognizeFn !== undefined) {
+      body = await recognizeFn({
+        bytes: input.bytes,
+        name: input.name,
+        mediaType: input.mediaType,
+        purpose,
+        signal: exec.signal,
+      })
+    } else {
+      const form = new FormData()
+      form.append('purpose', purpose)
+      form.append('file', new Blob([input.bytes], { type: input.mediaType }), input.name)
+      const call = await requestService('/v1/tools/ocr', { method: 'POST', body: form }, { timeoutMs: OCR_TIMEOUT_MS, signal: exec.signal })
+      body = await jsonResult(call, 'Document recognition', call.response)
+    }
+    const pages = Array.isArray(body?.pages) ? body.pages : []
+    const count = typeof body?.pageCount === 'number'
+      ? body.pageCount
+      : (typeof body?.page_count === 'number' ? body.page_count : pages.length)
+    if (pages.length === 0 && typeof body?.rawText !== 'string') throw refused('Document recognition returned no pages')
+    const raw = typeof body?.rawText === 'string'
+      ? body.rawText
+      : pages.map((page) => {
+        const index = typeof page?.index === 'number' ? page.index : '?'
+        const cut = page?.finish_reason === 'length' ? ' — possibly incomplete' : ''
+        return `[page ${index}${cut}]\n${typeof page?.text === 'string' ? page.text : ''}`
+      }).join('\n\n')
+    const charCount = typeof body?.charCount === 'number'
+      ? body.charCount
+      : pages.reduce((total, page) => total + String(page?.text ?? '').length, 0)
     const sessionId = exec.agent?.session?.id ?? exec.agent?.id
     const whole = rt.redactGroupVault?.(sessionId, raw) ?? raw
-    const head = [`Recognized ${input.name} on api.deepseek.com: ${count} page${count === 1 ? '' : 's'}, ${pages.reduce((total, page) => total + String(page?.text ?? '').length, 0)} characters.`]
-    if (pages.some(page => page?.finish_reason === 'length')) head.push('Pages marked "possibly incomplete" were cut at the service\'s per-page output limit.')
+    const head = [`Recognized ${input.name} on api.deepseek.com: ${count} page${count === 1 ? '' : 's'}, ${charCount} characters.`]
+    if (body?.hasIncompletePages === true || pages.some(page => page?.finish_reason === 'length')) {
+      head.push('Pages marked "possibly incomplete" were cut at the service\'s per-page output limit.')
+    }
     if (whole.length <= OCR_INLINE_MAX) return `${head.join(' ')}\n\n${whole}`
     const spillName = rt.redactGroupVault?.(sessionId, input.name) ?? input.name
     const spilled = await spillResult(exec, whole, spillName, { isPrivateBot, privateBot: callerBot })

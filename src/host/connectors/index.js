@@ -21,6 +21,7 @@ import { preferredCallbackLang, sendOAuthCallbackPage } from '../oauth-callback-
 import { output } from '../tools.js'
 import { CONNECTOR_OFF_TARGETS, mountBotConnector } from '../bot-mcp.js'
 import { bumpBotSessionEpochs } from '../bot-access-policy.js'
+import { serviceOf } from '../services.js'
 
 export const GITHUB_SECRET = 'GITHUB_TOKEN'
 const MCP_CLIENT = '@deepseek-ai/dsh-mcp-client'
@@ -51,7 +52,32 @@ export async function signIn(token, { api = GITHUB_API, fetch: request = fetch }
 
 export function install(rt) {
   const { ctx, state } = rt
-  for (const entry of CATALOG) CONNECTOR_IDS.add(entry.id)
+  const getConnectorsOAuth = () => serviceOf(ctx, 'connectorsOAuth')
+  const catalogList = () => {
+    const svc = getConnectorsOAuth()
+    return Array.isArray(svc?.catalog) ? svc.catalog : CATALOG
+  }
+  const catalogEntryOf = (id) => {
+    const svc = getConnectorsOAuth()
+    return (typeof svc?.entryOf === 'function' ? svc.entryOf(id) : undefined) ?? entryOf(id)
+  }
+  const oauthApi = () => {
+    const svc = getConnectorsOAuth()
+    if (svc?.oauthHelpers && typeof svc.oauthHelpers.discover === 'function') return svc.oauthHelpers
+    if (svc?.oauth && typeof svc.oauth.discover === 'function') return svc.oauth
+    return oauth
+  }
+  const gatewayFactory = () => {
+    const svc = getConnectorsOAuth()
+    return svc?.createGateway ?? svc?.createBearerGateway ?? createGateway
+  }
+  const allowedConnectorUrl = (url) => {
+    const svc = getConnectorsOAuth()
+    const check = typeof svc?.isAllowedConnectorUrl === 'function' ? svc.isAllowedConnectorUrl : isAllowedConnectorUrl
+    return check(url)
+  }
+
+  for (const entry of catalogList()) CONNECTOR_IDS.add(entry.id)
   const options = rt.config.github === false ? null : { api: GITHUB_API, ...rt.config.github }
   const insecure = (url) => !/^https:\/\//i.test(String(url))
   let stopped = false
@@ -77,14 +103,14 @@ export function install(rt) {
     return { ...added, auth: { kind: 'oauth' }, remote: { url: custom.url } }
   }
   const entries = () => {
-    const list = [...CATALOG.filter(entry => entry.id !== 'github' || options !== null)]
+    const list = catalogList().filter(entry => entry.id !== 'github' || options !== null)
     for (const [id, saved] of Object.entries(state.connectors ?? {})) {
       if (saved?.custom) list.push(customEntry(id, saved.custom))
     }
     return list
   }
   const entryFor = (id) => {
-    const catalog = entryOf(id)
+    const catalog = catalogEntryOf(id)
     // rt.config.github keeps its url/api overrides from the old single connector.
     if (catalog !== undefined && id === 'github' && options?.url !== undefined) {
       return { ...catalog, remote: { url: options.url } }
@@ -163,7 +189,7 @@ export function install(rt) {
   }
 
   const gateway = async () => {
-    gateways.gw ??= createGateway({
+    gateways.gw ??= gatewayFactory()({
       preventMcpToolReplay: true,
       credential: upstreamOf,
       readOnly: id => state.connectors?.[id]?.readOnly === true,
@@ -680,9 +706,10 @@ export function install(rt) {
       listener.once('listening', onOk)
       listener.listen(port, '127.0.0.1')
     })
+    const oa = oauthApi()
     try {
-      await listen(oauth.FIXED_CALLBACK_PORT)
-      return { listener, fixed: true, redirectUri: `http://127.0.0.1:${oauth.FIXED_CALLBACK_PORT}/callback` }
+      await listen(oa.FIXED_CALLBACK_PORT)
+      return { listener, fixed: true, redirectUri: `http://127.0.0.1:${oa.FIXED_CALLBACK_PORT}/callback` }
     } catch {
       await listen(0)
       const port = listener.address().port
@@ -731,7 +758,8 @@ export function install(rt) {
       // the active connection's client or secret.
       let registeredClient
       const persist = async (client) => { registeredClient = client }
-      const resolved = await oauth.resolveClient(entry, pending.discovery, redirectUri, fixed, storedClient, { persist })
+      const oa = oauthApi()
+      const resolved = await oa.resolveClient(entry, pending.discovery, redirectUri, fixed, storedClient, { persist })
       if (stopped || pendings.get(id) !== attempt) {
         if (stopped) await endPending(id, undefined, attempt)
         return
@@ -743,7 +771,7 @@ export function install(rt) {
         statuses.set(id, { state: 'needs-client', owner: 'sign-in' })
         return
       }
-      const trustScope = oauth.clientTrustScope(pending.discovery)
+      const trustScope = oa.clientTrustScope(pending.discovery)
       const pendingClient = registeredClient ?? (resolved.via === 'dcr' && storedClient !== undefined
         ? {
           ...storedClient,
@@ -759,7 +787,7 @@ export function install(rt) {
           ...trustScope,
         })
       const stateParam = randomBytes(16).toString('base64url')
-      const { url, codeVerifier } = await oauth.beginBrowser(pending.discovery, resolved.clientInformation, redirectUri, { state: stateParam })
+      const { url, codeVerifier } = await oa.beginBrowser(pending.discovery, resolved.clientInformation, redirectUri, { state: stateParam })
       if (stopped || pendings.get(id) !== attempt) {
         if (stopped) await endPending(id, undefined, attempt)
         return
@@ -793,7 +821,8 @@ export function install(rt) {
       if (result.error !== null && result.error !== undefined) throw new Error(result.errorDescription ?? result.error)
       if (result.state !== pending.expectedState) throw new Error('The sign-in answer did not match this attempt (state mismatch). Try again.')
       const entry = entryFor(id)
-      const tokens = await oauth.exchange(pending.discovery, pending.clientInformation, { code: result.code, codeVerifier: pending.codeVerifier, redirectUri: pending.redirectUri, iss: result.iss ?? undefined })
+      const oa = oauthApi()
+      const tokens = await oa.exchange(pending.discovery, pending.clientInformation, { code: result.code, codeVerifier: pending.codeVerifier, redirectUri: pending.redirectUri, iss: result.iss ?? undefined })
       // Re-confirm this attempt was not cancelled or superseded while `exchange()`
       // was in flight so a late callback can never overwrite credentials or wipe a
       // newer sign-in attempt.
@@ -803,7 +832,7 @@ export function install(rt) {
         resource: pending.discovery.resource,
         scope: pending.discovery.scope,
         issuer: typeof pending.discovery.metadata?.issuer === 'string' ? pending.discovery.metadata.issuer : undefined,
-        tokenEndpointOrigin: oauth.tokenEndpointOrigin(pending.discovery.authorizationServerUrl, pending.discovery.metadata),
+        tokenEndpointOrigin: oa.tokenEndpointOrigin(pending.discovery.authorizationServerUrl, pending.discovery.metadata),
       } : undefined)
       const committed = await finishTokens(id, entry, tokens, {
         oauth: oauthPin,
@@ -820,15 +849,16 @@ export function install(rt) {
   }
 
   async function startDeviceFlow(id, entry, pending) {
+    const oa = oauthApi()
     const clientId = entry.auth.client.id
-    const device = await oauth.deviceBegin(clientId, (entry.auth.scopes ?? []).join(' '), { endpoints: rt.config.github?.endpoints })
+    const device = await oa.deviceBegin(clientId, (entry.auth.scopes ?? []).join(' '), { endpoints: rt.config.github?.endpoints })
     if (stopped) return
     const poll = async () => {
       const current = pendings.get(id)
       if (current === undefined || current.kind !== 'device' || stopped) return
       if (Date.now() >= current.device.expiresAt) { await expire(id); return }
       try {
-        const step = await oauth.devicePoll(clientId, current.device, { endpoints: rt.config.github?.endpoints })
+        const step = await oa.devicePoll(clientId, current.device, { endpoints: rt.config.github?.endpoints })
         if (step.state === 'done') {
           await endPending(id)
           await finishTokens(id, entry, { access_token: step.token })
@@ -871,10 +901,11 @@ export function install(rt) {
         await startDeviceFlow(id, entry, { previousStatus })
         return
       }
+      const oa = oauthApi()
       const remote = entry.remote?.url
       if (remote === undefined) throw new Error('This connector has no server address')
       if (insecure(remote)) throw new Error('Connector addresses must start with https://')
-      const discovery = await oauth.discover(remote)
+      const discovery = await oa.discover(remote)
       if (stopped || pendings.get(id) !== marker) return
       if (discovery.metadata === undefined) throw new Error('This service does not publish OAuth sign-in metadata')
       // Hold the prospective pin on the pending sign-in session in memory; it
@@ -885,7 +916,7 @@ export function install(rt) {
         resource: discovery.resource,
         scope: discovery.scope,
         issuer: typeof discovery.metadata.issuer === 'string' ? discovery.metadata.issuer : undefined,
-        tokenEndpointOrigin: oauth.tokenEndpointOrigin(discovery.authorizationServerUrl, discovery.metadata),
+        tokenEndpointOrigin: oa.tokenEndpointOrigin(discovery.authorizationServerUrl, discovery.metadata),
       }
       await startBrowserFlow(id, entry, { discovery, pendingOauth, previousStatus }, marker)
     } catch (error) {
@@ -909,8 +940,9 @@ export function install(rt) {
         await credentialCommits.get(id)
       }
       const saved = state.connectors?.[id]
+      const oa = oauthApi()
       if (taintedCredentials.has(id) || saved?.credentialsTainted === true) {
-        statuses.set(id, { state: 'needs-sign-in', error: reason(oauth.lockError()), owner: 'refresh' })
+        statuses.set(id, { state: 'needs-sign-in', error: reason(oa.lockError()), owner: 'refresh' })
         return false
       }
       const refresh = rt.secretValue(refreshSecretOf(id))
@@ -923,7 +955,7 @@ export function install(rt) {
         return false
       }
       try {
-        const discovery = await oauth.rediscover(saved.oauth)
+        const discovery = await oa.rediscover(saved.oauth)
         if (epochOf(id) !== epoch) {
           rt.warn('ds-bot: connector %s token refresh discarded: the connection changed while it was in flight', id)
           return false
@@ -934,8 +966,8 @@ export function install(rt) {
         // CIMD when the AS supports it, otherwise ask the user to sign in again.
         const via = saved.client?.via
         const clientId = via === 'catalog' ? entryFor(id)?.auth?.client?.id
-          : via === 'cimd' ? oauth.CIMD_CLIENT_ID
-          : saved.client?.clientId ?? (discovery.metadata?.client_id_metadata_document_supported === true ? oauth.CIMD_CLIENT_ID : undefined)
+          : via === 'cimd' ? oa.CIMD_CLIENT_ID
+          : saved.client?.clientId ?? (discovery.metadata?.client_id_metadata_document_supported === true ? oa.CIMD_CLIENT_ID : undefined)
         const clientVia = via ?? (saved.client?.clientId ? 'manual' : 'cimd')
         if (via === undefined && clientId !== undefined) path = `inferred/${clientVia}`
         if (clientId === undefined) {
@@ -947,13 +979,13 @@ export function install(rt) {
         const storedClientForScope = saved.client !== undefined
           ? { ...saved.client, ...(secret !== undefined ? { clientSecret: secret } : {}) }
           : undefined
-        if (storedClientForScope !== undefined && clientVia !== 'cimd' && clientVia !== 'catalog' && !oauth.clientScopeMatches(storedClientForScope, discovery)) {
-          throw oauth.lockError()
+        if (storedClientForScope !== undefined && clientVia !== 'cimd' && clientVia !== 'catalog' && !oa.clientScopeMatches(storedClientForScope, discovery)) {
+          throw oa.lockError()
         }
         const client = { client_id: clientId, ...(secret !== undefined ? { client_secret: secret } : {}) }
-        const tokens = await oauth.refreshTokens(discovery, client, refresh, {
+        const tokens = await oa.refreshTokens(discovery, client, refresh, {
           scope: saved.oauth.scope,
-          expectedTokenEndpointOrigin: saved.oauth.tokenEndpointOrigin ?? oauth.originOf(saved.oauth.authorizationServerUrl),
+          expectedTokenEndpointOrigin: saved.oauth.tokenEndpointOrigin ?? oa.originOf(saved.oauth.authorizationServerUrl),
         })
         if (epochOf(id) !== epoch) {
           rt.warn('ds-bot: connector %s token refresh discarded: the connection changed while it was in flight', id)
@@ -1016,12 +1048,12 @@ export function install(rt) {
         }
         if (error?.code === 'oauth-lock') {
           statuses.set(id, { state: 'needs-sign-in', error: reason(error), owner: 'refresh' })
-        } else if (oauth.invalidGrant(error)) {
+        } else if (oa.invalidGrant(error)) {
           statuses.set(id, { state: 'needs-sign-in', error: 'Sign in again', owner: 'refresh' })
         } else {
           statuses.set(id, { state: 'error', error: reason(error), owner: 'refresh' })
         }
-        rt.warn('ds-bot: connector %s token refresh failed (client: %s; %s)', id, path, error?.code === 'oauth-lock' ? 'oauth-lock' : oauth.invalidGrant(error) ? 'invalid_grant' : 'refresh error')
+        rt.warn('ds-bot: connector %s token refresh failed (client: %s; %s)', id, path, error?.code === 'oauth-lock' ? 'oauth-lock' : oa.invalidGrant(error) ? 'invalid_grant' : 'refresh error')
         return false
       }
     })().finally(() => refreshes.delete(id))
@@ -1170,7 +1202,7 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const id = String(args.id ?? '').trim()
-      const entry = id === 'mail' ? entryOf('mail') : entryFor(id)
+      const entry = id === 'mail' ? catalogEntryOf('mail') : entryFor(id)
       if (entry === undefined) return `No connector named ${id}.`
       const agentId = exec.agent?.id
       const bot = rt.botOf(rt.selfOf(agentId))
@@ -1475,7 +1507,7 @@ export function install(rt) {
         via: 'manual',
         clientId,
         ...(rawClientSecret !== undefined ? { clientSecret: rawClientSecret } : {}),
-        ...oauth.clientTrustScope(pending.discovery),
+        ...oauthApi().clientTrustScope(pending.discovery),
       }
       await startBrowserFlow(entry.id, entry, { ...pending, pendingClient }, pending)
       return connectorsView()
@@ -1508,7 +1540,7 @@ export function install(rt) {
       if (name === '') throw new Error('Name the connector')
       const url = typeof body.url === 'string' ? body.url.trim() : undefined
       const command = typeof body.command === 'string' ? body.command.trim() : undefined
-      if (url !== undefined && !isAllowedConnectorUrl(url)) throw new Error('Connector addresses must start with https://')
+      if (url !== undefined && !allowedConnectorUrl(url)) throw new Error('Connector addresses must start with https://')
       if (url === undefined && command === undefined) throw new Error('Enter an address or a command')
       // An address can sign in with OAuth instead of a fixed header; commands cannot.
       const oauth = body.oauth === true && url !== undefined
@@ -1561,7 +1593,7 @@ export function install(rt) {
         const custom = { name }
         const address = importUrl(spec)
         if (address !== undefined) {
-          if (!isAllowedConnectorUrl(address)) {
+          if (!allowedConnectorUrl(address)) {
             skipped.push({ name, reason: 'Connector addresses must start with https://' })
             continue
           }
