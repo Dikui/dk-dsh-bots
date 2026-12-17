@@ -5,6 +5,7 @@
 import { accessSync, constants as fsConstants, lstatSync, opendirSync, readFileSync, readlinkSync, statSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { VAULT_SHELL_TOOL } from './constants.js'
 import { manualDirectory } from './manual-skills.js'
 import { within } from './folders.js'
@@ -6726,6 +6727,290 @@ export function install(rt) {
   }
 
   // Before the tools' own hooks, so that a closed call never reaches a card they show.
+  const TIER1_TOOLS = new Set([
+    ...Object.keys(FILE_TOOLS),
+    'present',
+    'apply_patch',
+    ...SEARCH_TOOLS,
+    ...SHELL_TOOLS,
+    'subagent',
+    'subagent_fork',
+    'working_directory',
+    ...SESSION_TOOLS,
+  ])
+
+  const TIER2_EXEMPT_TOOLS = new Set([
+    'group_relay',
+    'delegate_work',
+    'note_bot',
+    'ask_back',
+    'answer_work',
+    'cancel_work',
+    'post_to_group',
+    'ask_user',
+    'show_view',
+    'bot_remember',
+    'bot_recall',
+    'bot_forget',
+    'memory_save',
+    'memory_search',
+    'memory_get',
+    'create_bot',
+    'update_bot',
+    'delete_bot',
+    'create_group',
+    'update_group',
+    'update_section',
+    'save_capability',
+    'schedule_create',
+    'schedule_edit',
+    'schedule_list',
+    'schedule_delete',
+    'group_schedule_create',
+    'schedule_script',
+    'job_list',
+    'job_kill',
+    'job_output',
+    'request_permission',
+    'request_connector',
+    'prepare_ds_bot_issue',
+    'web_search',
+    'web_fetch',
+    'skill',
+    'list_bots',
+    'list_bot_models',
+    'list_secrets',
+    'approve_agent_action',
+    'computer_handoff',
+    'browser_handoff',
+    'wait_for_script',
+    'read_own_chat',
+    'mail_list',
+    'mail_read',
+    'mail_send',
+    'mail_reply',
+    'x_read_timeline',
+    'x_post_tweet',
+    'x_search',
+    'x_like',
+    'x_retweet',
+    'x_reply',
+    'x_follow',
+    'x_user',
+  ])
+
+  const NON_FILE_URL_RE = /^(?:https?|mailto|data|wss?|ftp|urn|about|chrome|edge):/i
+  const EMBEDDED_FILE_URL_RE = /file:\/\/[^\s"'`<>)}\]]+/gi
+  const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/
+  const ENV_VAR_PATH_RE = /\$(?:\{?(?:HOME|DSH_HOME|DS_BOT_HOME|DS_BOT_USER_DSH_HOME)\}?)|%(?:USERPROFILE|DSH_HOME)%/i
+
+  function decodeFileUrl(raw) {
+    try {
+      return fileURLToPath(raw)
+    } catch {
+      try {
+        const parsed = new URL(raw)
+        if (parsed.protocol === 'file:') return decodeURIComponent(parsed.pathname)
+      } catch { /* ignore malformed URL */ }
+    }
+    return undefined
+  }
+
+  function looksLikePathToken(token) {
+    if (typeof token !== 'string' || token === '' || token.length > 4096) return false
+    if (NON_FILE_URL_RE.test(token)) return false
+    if (token.startsWith('file://') || token.startsWith('FILE://')) return true
+    if (token === '~' || token.startsWith('~/') || token.startsWith('~\\')) return true
+    if (token === '..' || token.startsWith('./') || token.startsWith('.\\') || token.startsWith('../') || token.startsWith('..\\')) return true
+    if (token.startsWith('/') || token.startsWith('\\\\') || WINDOWS_DRIVE_RE.test(token)) return true
+    if (ENV_VAR_PATH_RE.test(token)) return true
+    if ((token.includes('/') || token.includes('\\')) && !token.includes('://')) return true
+    return false
+  }
+
+  function stripTokenQuotes(s) {
+    return s.replace(/^['"`(\[]+|['"`)\],;!?]+$/g, '')
+  }
+
+  function extractTier2Candidates(value) {
+    const out = new Set()
+    const seen = new WeakSet()
+    let visited = 0
+    const MAX_NODES = 2000
+    const MAX_DEPTH = 16
+
+    const recordToken = (rawToken) => {
+      if (typeof rawToken !== 'string' || rawToken === '') return
+      const token = stripTokenQuotes(rawToken.trim())
+      if (!token || token.length > 4096) return
+      if (token.toLowerCase().startsWith('file://')) {
+        const decoded = decodeFileUrl(token)
+        if (decoded) out.add(decoded)
+        return
+      }
+      if (NON_FILE_URL_RE.test(token)) return
+      if (looksLikePathToken(token)) {
+        out.add(token)
+      }
+      const eqIdx = token.indexOf('=')
+      if (eqIdx > 0 && eqIdx < token.length - 1) {
+        const rhs = stripTokenQuotes(token.slice(eqIdx + 1))
+        if (rhs.toLowerCase().startsWith('file://')) {
+          const decoded = decodeFileUrl(rhs)
+          if (decoded) out.add(decoded)
+        } else if (looksLikePathToken(rhs)) {
+          out.add(rhs)
+        }
+      }
+    }
+
+    const inspectString = (raw) => {
+      if (typeof raw !== 'string') return
+      const trimmed = raw.trim()
+      if (trimmed === '' || trimmed.length > 16_384) return
+      if (trimmed.toLowerCase().startsWith('file://')) {
+        const decoded = decodeFileUrl(trimmed)
+        if (decoded) out.add(decoded)
+      }
+      for (const match of trimmed.matchAll(EMBEDDED_FILE_URL_RE)) {
+        const decoded = decodeFileUrl(match[0])
+        if (decoded) out.add(decoded)
+      }
+      if (!/\s/.test(trimmed)) {
+        recordToken(trimmed)
+        return
+      }
+      for (const part of trimmed.split(/\s+/)) {
+        if (part) recordToken(part)
+      }
+    }
+
+    const walk = (node, depth) => {
+      if (node == null || depth > MAX_DEPTH || visited >= MAX_NODES) return
+      visited += 1
+      if (typeof node === 'string') {
+        inspectString(node)
+        return
+      }
+      if (typeof node !== 'object') return
+      if (seen.has(node)) return
+      seen.add(node)
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item, depth + 1)
+        return
+      }
+      const proto = Object.getPrototypeOf(node)
+      if (proto !== Object.prototype && proto !== null) return
+      for (const v of Object.values(node)) walk(v, depth + 1)
+    }
+
+    walk(value, 0)
+    return [...out]
+  }
+
+  function expandTier2Path(raw, vars) {
+    let text = raw
+    if (vars.home) {
+      text = text.replace(/\$\{?HOME\}?/g, vars.home)
+    }
+    if (vars.userProfile) {
+      text = text.replace(/%USERPROFILE%/gi, vars.userProfile)
+    }
+    if (vars.dshHome) {
+      text = text.replace(/\$\{?DSH_HOME\}?/g, vars.dshHome).replace(/%DSH_HOME%/gi, vars.dshHome)
+    }
+    if (vars.botHome) {
+      text = text.replace(/\$\{?DS_BOT_HOME\}?/g, vars.botHome)
+    }
+    if (vars.userDshHome) {
+      text = text.replace(/\$\{?DS_BOT_USER_DSH_HOME\}?/g, vars.userDshHome)
+    }
+    return expandHome(text)
+  }
+
+  const isInsidePath = (target, root) => {
+    const a = normalizeSlashes(resolve(target)).replace(/\/+$/, '') || '/'
+    const b = normalizeSlashes(resolve(root)).replace(/\/+$/, '') || '/'
+    if (a === b) return true
+    return b === '/' ? a.startsWith('/') : a.startsWith(`${b}/`)
+  }
+
+  async function guardTier2Paths(exec, self, memo = new Map()) {
+    const name = exec?.name
+    if (typeof name !== 'string' || TIER1_TOOLS.has(name) || TIER2_EXEMPT_TOOLS.has(name)) return
+    const candidates = extractTier2Candidates(exec.arguments)
+    if (candidates.length === 0) return
+
+    const base = rt.sessionFolder?.(exec.agent?.session ?? exec.agent)
+    const vars = shellPathVars()
+    const [apiSet, hostSet, secRoots] = await Promise.all([
+      apiProtectedSet(memo),
+      hostProtectedSet(memo),
+      spelledSecretRoots(memo),
+    ])
+    const spelledSecretRefs = (secRoots?.refsRoot ?? []).flatMap(asShell)
+    const dshOnlyRoots = [
+      rt.dshHome,
+      process.env.DSH_HOME?.trim(),
+      process.env.DS_BOT_USER_DSH_HOME?.trim(),
+      join(homedir(), '.dsh'),
+    ].filter(Boolean).map(dir => resolve(dir))
+    // Synthetic test harnesses sometimes create a Bot session directly in a temp `rt.home`
+    // (outside real `$DSH_HOME`). `hostProtectedSet`/`apiProtectedSet` still guard host files there,
+    // while `dshDataRoots`/`rt.inData` avoid blocking normal relative workspace tools in that folder.
+    const baseIsSyntheticBotHome = typeof base === 'string' && typeof rt.home === 'string'
+      && resolve(base) === resolve(rt.home)
+      && !dshOnlyRoots.some(root => isInsidePath(base, root))
+    const dshDataRoots = baseIsSyntheticBotHome
+      ? dshOnlyRoots
+      : [...dshOnlyRoots, rt.home].filter(Boolean).map(dir => resolve(dir))
+    const botExtraDirs = self ? (rt.botOf?.(self)?.extraDirs ?? []) : []
+    const workRoots = [rt.state?.teamWorkDir, base, ...botExtraDirs].filter(Boolean).map(dir => resolve(dir))
+
+    for (const raw of candidates) {
+      const expanded = expandTier2Path(raw, vars)
+      const owner = await ownerOfPath(expanded, { self, search: false, base, memo })
+      if (owner !== undefined) throw closed(owner, 'files')
+
+      const baseDir = isAbsolute(expanded) ? undefined : base
+      const keys = await spellings(expanded, memo, baseDir)
+      if (matchesProtectedSet(keys, apiSet)) {
+        throw new Error('Bots cannot read or modify DS Bot API token, audit, or telemetry consent files.')
+      }
+      if (matchesProtectedSet(keys, hostSet)) {
+        throw new Error('Bots cannot read or modify DS Bot host state, secret store, credential, or database files.')
+      }
+      if (spelledSecretRefs.length > 0) {
+        const flats = keys.map(key => fold(normalizeSlashes(key)))
+        if (flats.some(flat => spelledSecretRefs.some(ref => hasDirPathMatch(flat, ref) || flat === ref))) {
+          throw new Error('Bots cannot access secret reference files or another Bot\'s temporary secret files.')
+        }
+      }
+
+      const absTarget = isAbsolute(expanded)
+        ? (hasDotDotSegment(expanded) ? (walkRealPosixSync(expanded) ?? resolve(expanded)) : resolve(expanded))
+        : (typeof base === 'string' && isAbsolute(base)
+          ? (hasDotDotSegment(expanded) || hasDotDotSegment(base) ? (walkRealPosixSync(expanded, base) ?? resolve(base, expanded)) : resolve(base, expanded))
+          : undefined)
+
+      if (absTarget !== undefined && typeof rt.inData === 'function' && !baseIsSyntheticBotHome) {
+        if (await rt.inData(absTarget)) {
+          throw new Error('Bots cannot read or modify DeepSeek Harness data files.')
+        }
+      }
+      const checkPaths = absTarget !== undefined ? [absTarget, ...keys.filter(k => isAbsolute(k))] : keys.filter(k => isAbsolute(k))
+      for (const p of checkPaths) {
+        for (const root of dshDataRoots) {
+          if (!isInsidePath(p, root)) continue
+          const exemptWorkspace = workRoots.some(w => w !== root && isInsidePath(w, root) && isInsidePath(p, w))
+          if (!exemptWorkspace) {
+            throw new Error('Bots cannot read or modify DeepSeek Harness data files.')
+          }
+        }
+      }
+    }
+  }
+
   ctx.on('tools/execute', async (exec, next) => {
     const self = await callerOf(exec)
     const runExecution = async () => {
@@ -6761,6 +7046,7 @@ export function install(rt) {
         await guardSecretFiles(exec, self, execCache.memo, termCtx, execCache)
         await guardPresentData(exec)
         await guardHostDataFiles(exec, execCache.memo, termCtx, execCache)
+        await guardTier2Paths(exec, self, execCache.memo)
       }
       if (termCtx?.uncertainCwdBlocked && hasGuardedScope) {
         throw new Error('Terminal working directory is unknown or untracked, so relative or cwd-dependent commands cannot be verified. Open a new terminal or run an absolute `cd <path>` first.')

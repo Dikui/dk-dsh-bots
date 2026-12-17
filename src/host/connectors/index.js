@@ -19,7 +19,8 @@ import { matchSecretRefs } from '../secret-refs.js'
 import { DS_BOT_REPO } from '../diagnostics.js'
 import { preferredCallbackLang, sendOAuthCallbackPage } from '../oauth-callback-page.js'
 import { output } from '../tools.js'
-import { mountBotConnector } from '../bot-mcp.js'
+import { CONNECTOR_OFF_TARGETS, mountBotConnector } from '../bot-mcp.js'
+import { bumpBotSessionEpochs } from '../bot-access-policy.js'
 
 export const GITHUB_SECRET = 'GITHUB_TOKEN'
 const MCP_CLIENT = '@deepseek-ai/dsh-mcp-client'
@@ -1488,6 +1489,14 @@ export function install(rt) {
       const patch = {}
       if (body.readOnly !== undefined) patch.readOnly = body.readOnly === true
       if (Array.isArray(body.offFor)) patch.offFor = [...new Set(body.offFor.filter(id => rt.botOf(id) !== undefined))]
+      // Bump prompt pinner epoch when per-Bot offFor changes.
+      const prevOff = offFor(entry.id)
+      const offChanged = (Array.isArray(patch.offFor) && patch.offFor.join('\0') !== prevOff.join('\0'))
+        || (patch.readOnly !== undefined && patch.readOnly !== (state.connectors?.[entry.id]?.readOnly === true))
+      if (offChanged) {
+        const affected = new Set([...prevOff, ...(patch.offFor ?? prevOff)])
+        queueMicrotask(() => bumpBotSessionEpochs(rt, affected.size > 0 ? [...affected] : Object.keys(state.bots ?? {}), 'connector-off-changed'))
+      }
       // Share the per-connector mutation queue with credential commits/rollbacks so
       // a failing WAL write or rollback can never overwrite a concurrent readOnly/offFor update.
       await mutateConnector(entry.id, () => saveState(entry.id, patch))
@@ -1644,7 +1653,7 @@ export function install(rt) {
     connectorsView,
     connectorEndpoint,
     publishDsBotIssue,
-    connectorOffFor: (botId) => {
+    connectorOffFor: Object.assign((botId) => {
       const prefixes = []
       for (const entry of entries()) {
         if (!offFor(entry.id).includes(botId)) continue
@@ -1653,7 +1662,19 @@ export function install(rt) {
         else prefixes.push(`mcp__${entry.id}__`)
       }
       return prefixes
-    },
+    }, {
+      [CONNECTOR_OFF_TARGETS]: (botId) => {
+        const mcpServers = []
+        const directPrefixes = []
+        for (const entry of entries()) {
+          if (!offFor(entry.id).includes(botId)) continue
+          if (entry.id === 'mail') directPrefixes.push('mail_')
+          else if (entry.id === 'x') directPrefixes.push(...X_TOOL_NAMES)
+          else mcpServers.push(entry.id)
+        }
+        return { mcpServers, directPrefixes }
+      },
+    }),
     connectorSettleRequests: settleRequests,
     secretsChanged: () => { void sync() },
     connectorsInternals: { mounts, statuses, pendings, gateways, refreshConnector, upstreamOf },

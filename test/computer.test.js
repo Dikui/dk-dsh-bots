@@ -515,7 +515,7 @@ test('masking: disabled Bots lose computer tools and native agents stay untouche
   ctx.tools.getAll = () => [{ name: 'cua' }, { name: 'bash' }]
   services.agents = { list: () => [w1, plain] }
   await rt.computerEndpoint('set-level', { botId: 'w1', level: 'off' })
-  assert.deepEqual(denied, [['w1', undefined], ['w1', ['cua']]])
+  assert.deepEqual(denied, [['w1', ['cua']]])
   assert.equal(scoped.some(entry => entry.id === 'plain'), false)
   // w1 at view loses its mask but keeps the handoff tool off until background
   const registeredBefore = ctx.registeredTools.size

@@ -356,22 +356,24 @@ test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_b
 
   assert.equal(b0After.has('mcp__notion__t0'), false, 'connector-off bot masks newly registered notion tools')
   assert.equal(b0After.has('mcp__notion__t19'), false)
-  assert.equal(b0After.has('acme_t0'), false)
-  assert.equal(b0After.has('other_t0'), false)
+  assert.equal(b0After.has('acme_t0'), true, 'standard connector-off bot still inherits non-conflicting plugin tools')
+  assert.equal(b0After.has('other_t0'), true)
 
   assert.equal(b5After.has('acme_t0'), false, 'plugin-denied bot masks newly registered acme_ tools')
   assert.equal(b5After.has('acme_t19'), false)
   assert.equal(b5After.has('danger_op'), false, 'plugin-denied bot masks exact denied tool')
-  assert.equal(b5After.has('mcp__notion__t0'), false)
+  assert.equal(b5After.has('mcp__notion__t0'), true, 'standard plugin-denied bot still inherits non-denied MCP tools')
 
   assert.equal(b10After.has('browser_handoff'), false, 'task bot masks task-hidden global tools')
   assert.equal(b10After.has('schedule_create'), false)
   assert.equal(b10After.has('mcp__notion__t0'), false)
 
-  assert.equal(b49After.has('mcp__notion__t0'), false, 'clean bot also excludes all native registrations')
-  assert.equal(b49After.has('acme_t0'), false)
-  assert.equal(b49After.has('danger_op'), false)
-  assert.equal(b49After.has('other_t8'), false)
+  assert.equal(b49After.has('mcp__notion__t0'), true, 'standard clean bot inherits non-conflicting DSH MCP tools')
+  assert.equal(b49After.has('acme_t0'), true)
+  assert.equal(b49After.has('danger_op'), true)
+  assert.equal(b49After.has('other_t8'), true)
+  assert.equal(b49After.has('ask_user_question'), false, 'standard bot still excludes hard conflicts')
+  assert.equal(b49After.has('subagent'), false)
 })
 
 test('#3000 addTeamTool, removeTeamTool, syncScopedTools, and unscope batch synchronous tools/change without fan-out', async (t) => {
@@ -585,11 +587,17 @@ test('#3000 overlapping mask lift keeps tools masked by earlier masks in one pas
   assert.equal(visible().has('mcp__notion__search'), false, 'partial plugin lift must not re-expose connector-denied tool')
   assert.equal(visible().has('acme_ping'), false, 'remaining plugin exact denial stays active')
 
-  // Full plugin clear via hideBotUnusedTools: mcp__notion__search stays masked by connector, acme_ping returns.
+  // Full plugin clear via hideBotUnusedTools: mcp__notion__search stays masked by connector,
+  // acme_ping is inherited on standard mode, and stays masked when restricted.
   host.rt.pluginDeniedRules = () => ({ prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
   host.rt.hideBotUnusedTools(a0)
   assert.equal(visible().has('mcp__notion__search'), false, 'full plugin clear must keep connector-denied tool masked')
-  assert.equal(visible().has('acme_ping'), false, 'clearing a Bot mask must not reveal a native tool')
+  assert.equal(visible().has('acme_ping'), true, 'standard bot inherits non-denied plugin tool after clearing mask')
+  host.rt.state.bots.b0.dshAccess = { mode: 'restrict' }
+  host.rt.reapplyToolMasks()
+  assert.equal(visible().has('acme_ping'), false, 'restrict mode keeps native optional tool hidden after clearing mask')
+  delete host.rt.state.bots.b0.dshAccess
+  host.rt.reapplyToolMasks()
 
   // Case 2: connector hides schedule_create -> bot enters task mode -> connector turns back on -> task mask keeps schedule_create hidden.
   host.rt.connectorOffFor = botId => (botId === 'b0' ? ['schedule_'] : [])
@@ -663,8 +671,10 @@ test('#3000 re-entrant external global tools/change during withToolMutation mask
 
     const b1Visible = new Set(root.tools.getAll(agentB).map(d => d.name))
     const b0Visible = new Set(root.tools.getAll(agentA).map(d => d.name))
-    assert.equal(b0Visible.has(externalToolName), false, `[${listenerOrder}] Bot A excludes newly registered native tool`)
+    assert.equal(b0Visible.has(externalToolName), true, `[${listenerOrder}] standard Bot A inherits non-conflicting native tool`)
     assert.equal(b1Visible.has(externalToolName), false, `[${listenerOrder}] Bot B with connector off must mask re-entrant global tool`)
+    assert.equal(b1Visible.has('ask_user_question'), false)
+    assert.equal(b0Visible.has('ask_user_question'), false)
     assert.equal(notifiedTargets.includes(undefined), true, `[${listenerOrder}] re-entrant global tool must trigger broadcast notifyLocalAgentToolsChanged()`)
   }
 })

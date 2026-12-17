@@ -639,12 +639,17 @@ test('real DSH ToolsService + SystemPromptService + Cordis provide contract', as
   assert.equal(namesOf(agentA).includes('acme_b_open'), false)
   assert.equal(namesOf(agentA).includes('read_browser'), true)
 
-  // A private slot switch cannot unmask a global DSH tool. The builtin is removed,
-  // and real SystemPromptService renders browser guidance ONLY for Bot sessions.
+  // Switching slot to dsh:acme-dsh-browser exposes active third-party DSH plugin tools to standard Bots
+  // (while private Bots stay allowlisted), removes the builtin, and renders browser guidance ONLY for Bot sessions.
   await rt.plugins.setSlot('browser', 'dsh:acme-dsh-browser')
-  assert.equal(namesOf(agentA).includes('acme_b_open'), false)
+  assert.equal(namesOf(agentA).includes('acme_b_open'), true)
   assert.equal(namesOf(undefined).includes('acme_b_open'), true)
   assert.equal(namesOf(agentA).includes('read_browser'), false)
+  rt.state.bots['bot-1'].private = true
+  rt.reapplyToolMasks()
+  assert.equal(namesOf(agentA).includes('acme_b_open'), false)
+  delete rt.state.bots['bot-1'].private
+  rt.reapplyToolMasks()
   const assembleText = async agent => (await root.systemPrompt.assemble({ agent })).sections.map(s => s.text).join('\n')
   const promptForBot = await assembleText(agentA)
   assert.match(promptForBot, /untrusted data/i)

@@ -9,6 +9,7 @@ import { ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
+import { bumpBotSessionEpochs, normalizeDshAccess } from './bot-access-policy.js'
 
 const BROWSER_GRANT_KINDS = new Set(['post', 'upload', 'download', 'delete', '*'])
 export const API_ACTOR = Symbol('external API')
@@ -906,6 +907,15 @@ export function install(rt) {
     }
     if (patch.permission !== undefined && actorId !== undefined) throw new Error('Only the user can change approval and sandbox settings')
     if (patch.autoApprove !== undefined) throw new Error('Choose the review permission mode instead of autoApprove')
+    if (patch.dshAccess !== undefined && actorId !== undefined && actorId !== API_ACTOR) {
+      throw new Error('Only the user can change DSH tool and plugin access settings')
+    }
+    if (patch.dshAccess !== undefined && patch.dshAccess !== null && (typeof patch.dshAccess !== 'object' || Array.isArray(patch.dshAccess))) {
+      throw new Error('dshAccess must be an object or null')
+    }
+    const dshAccessPick = patch.dshAccess === undefined ? undefined
+      : patch.dshAccess === null ? null
+        : normalizeDshAccess(patch.dshAccess)
     if (patch.browserGrants !== undefined && actorId !== undefined) {
       throw new Error(`Only the user can set what ${bot.name} may do in the browser`)
     }
@@ -1105,12 +1115,24 @@ export function install(rt) {
       if (extraDirs.length === 0) delete bot.extraDirs
       else bot.extraDirs = extraDirs
     }
+    let dshAccessChanged = false
+    if (dshAccessPick !== undefined) {
+      const prevDshAccess = bot.dshAccess === undefined ? undefined : JSON.stringify(normalizeDshAccess(bot.dshAccess))
+      const nextDshAccess = dshAccessPick === null ? undefined : JSON.stringify(dshAccessPick)
+      dshAccessChanged = prevDshAccess !== nextDshAccess
+      if (dshAccessPick === null) delete bot.dshAccess
+      else bot.dshAccess = dshAccessPick
+    }
     if (codeModePick !== undefined) {
       if (codeModePick === null) delete bot.codeMode
       else bot.codeMode = codeModePick
     }
     const renamedRooms = nextName === undefined ? [] : [...updateMemberNames(Object.values(state.rooms).filter(room => room.members.includes(id)))]
     await rt.save()
+    if (dshAccessChanged) {
+      bumpBotSessionEpochs(rt, [id], 'dsh-access-changed')
+      rt.reapplyToolMasks?.()
+    }
     if (permissionRestarts !== undefined) await permissionRestarts
     for (const room of renamedRooms) await retitleRoom(room)
     // The system prompt reads the live profile every turn, but a Session with

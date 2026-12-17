@@ -24,6 +24,7 @@ import { install as installAgentCommands } from '../src/host/agent-commands.js'
 import { install as installLocalAgents } from '../src/host/local-agents/index.js'
 import { install as installAccessPolicy } from '../src/host/bot-access-policy.js'
 import { install as installStore } from '../src/host/store.js'
+import { mountBotConnector } from '../src/host/bot-mcp.js'
 import { fakeContext } from './fake-ctx.js'
 
 const HARD_CONFLICT_SAMPLE = [
@@ -218,10 +219,11 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
   assert.equal(evaluateTool(rt, 'std-task', 'schedule_create', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-task', 'plugin_manager', { held: heldTask, requireScoped: true }).allow, false)
 
-  // 4. Phase 2 default denies unapproved dsh-optional tools; explicit dshAccess.allow + capability/codeMode pass;
-  //    offFor + pluginDenied + dshAccess.deny + skills:false cannot be bypassed by dshAccess.allow.
+  // 4. Phase 3b standard inherit admits non-conflicting dsh-optional tools on standard+inherit,
+  //    while external, private, task, and restrict bots stay allowlisted; offFor + pluginDenied + dshAccess.deny
+  //    + skills:false cannot be bypassed by dshAccess.allow.
   assert.equal(evaluateTool(rt, 'std-chat', 'read', { held: heldStd, requireScoped: true }).allow, true)
-  assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-chat', 'web_search', { held: heldStd, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-chat', 'mcp__extra_query', { held: heldStd, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-chat', 'mcp__blocked_del', { held: heldStd, requireScoped: true }).allow, false)
@@ -234,12 +236,15 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plug_bad', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plug_off_op', { held: heldRestrict, requireScoped: true }).allow, false)
 
-  // 5. Phase 3b inherit simulation admits dsh-optional ONLY on standard + mode:'inherit'.
-  assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true, inheritStandardDshTools: true }).allow, true)
-  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'other_dsh_tool', { held: heldRestrict, requireScoped: true, inheritStandardDshTools: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'priv-chat', 'other_dsh_tool', { held: heldPriv, requireScoped: true, inheritStandardDshTools: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'std-task', 'other_dsh_tool', { held: heldTask, requireScoped: true, inheritStandardDshTools: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'r1-relay', 'other_dsh_tool', { held: heldRelay, requireScoped: true, inheritStandardDshTools: true }).allow, false)
+  // 5. Phase 3b inherit matrix: standard+inherit admits optional DSH/MCP/plugin tools,
+  //    while restrict, private, external, task, and relay deny them; explicit inheritStandardDshTools=false overrides.
+  assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, true)
+  assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true, inheritStandardDshTools: false }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'other_dsh_tool', { held: heldRestrict, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'priv-chat', 'other_dsh_tool', { held: heldPriv, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'ext-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-task', 'other_dsh_tool', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'r1-relay', 'other_dsh_tool', { held: heldRelay, requireScoped: true }).allow, false)
 
   // Non-Bot session passes untouched.
   assert.equal(evaluateTool(rt, 'user-main', 'im_send').allow, true)
@@ -259,7 +264,7 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
     pluginDenied: { prefixes: [], exact: [], scopedDenied: [] },
     codeMode: 'hybrid',
     computerLevel: 'off',
-    inheritStandardDshTools: false,
+    inheritStandardDshTools: true,
   })
   assert.deepEqual(describeBot(rt, 'priv').profile, 'private')
   assert.equal(describeBot(rt, 'loc').botType, 'local')
@@ -284,20 +289,22 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'unrelated-dsh-section'), false)
   assert.equal(evaluatePromptSection(rt, 'user-main', 'team:policy'), true)
 
-  // Commands: Phase 2 default blocks all commands in Bot chats & relay chats, none outside.
+  // Commands: Phase 3b conflict-only default blocks conflict commands in Bot chats & all commands in relay,
+  // while passing safe DSH / third-party plugin commands through.
   assert.equal(evaluateCommand(rt, 'std-chat', '/compact').allow, false)
+  assert.equal(evaluateCommand(rt, 'std-chat', '/plan').allow, true)
+  assert.equal(evaluateCommand(rt, 'std-chat', '/feedback').allow, true)
+  assert.equal(evaluateCommand(rt, 'std-chat', '/custom-plugin:run').allow, true)
   assert.match(evaluateCommand(rt, 'std-chat', '/goal').reason, /a Bot's chat/)
   assert.equal(evaluateCommand(rt, 'r1-relay', '/goal').allow, false)
   assert.match(evaluateCommand(rt, 'r1-relay', '/goal').reason, /group Goal/)
   assert.equal(evaluateCommand(rt, 'r1-std', '/compact').allow, true)
   assert.equal(evaluateCommand(rt, 'user-main', '/goal').allow, true)
 
-  // Phase 3b conflictOnly simulation: allows benign commands in Bot chat, blocks conflicts & relay.
-  assert.equal(evaluateCommand(rt, 'std-chat', '/compact', { conflictOnly: true }).allow, true)
-  for (const cmd of ['/goal', '/subagent', '/workflow', '/ralph', '/spawn_teammate', '/teammate', '/agents', '/im']) {
-    assert.equal(evaluateCommand(rt, 'std-chat', cmd, { conflictOnly: true }).allow, false, `${cmd} must remain blocked in conflictOnly`)
+  for (const cmd of ['/goal', '/compact', '/subagent', '/subagent_fork', '/workflow', '/ralph', '/spawn_teammate', '/session_search', '/teammate', '/agents', '/im', '/目标', '/压缩']) {
+    assert.equal(evaluateCommand(rt, 'std-chat', cmd).allow, false, `${cmd} must remain blocked in Bot chat`)
   }
-  assert.equal(evaluateCommand(rt, 'r1-relay', '/compact', { conflictOnly: true }).allow, false)
+  assert.equal(evaluateCommand(rt, 'r1-relay', '/plan').allow, false)
 })
 
 test('store adopt() normalizes bot.dshAccess, drops corrupt shapes, and leaves untouched Bots without dshAccess clean', async (t) => {
@@ -460,7 +467,22 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   await mountAgentLoopTestHarness(root)
   hostCtx.tools = root.tools
   hostCtx.llm = root.llm
-  hostCtx.plugin = root.plugin.bind(root)
+  hostCtx.plugin = function (plugin, config) {
+    if (this && this !== hostCtx && this.tools && this.tools !== hostCtx.tools) {
+      let dispose
+      const ready = Promise.resolve().then(() => (typeof plugin?.apply === 'function' ? plugin.apply(this, config) : undefined)).then((res) => {
+        dispose = typeof res === 'function' ? res : res?.dispose
+      })
+      return {
+        await: () => ready,
+        dispose: async () => {
+          await ready.catch(() => {})
+          await dispose?.()
+        },
+      }
+    }
+    return root.plugin(plugin, config)
+  }
 
   let capturedCodeModeOpts = null
   const fakeCodeMode = {
@@ -494,6 +516,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
 
   // Register agent-scoped disallowed tools directly on agent.ctx.tools (bypassing tools.restrict).
   stdAgent.ctx.tools.register(makeTool('agent_direct_secret'))
+  stdAgent.ctx.tools.register(makeTool('mcp__blocked_on_demand'))
   stdAgent.ctx.tools.register(makeTool('cua_driver_native__click'))
   stdAgent.ctx.tools.register(makeTool('im_send'))
 
@@ -518,8 +541,11 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const allowedRes = await runTool(stdAgent, 'mcp__allowed_tool')
   assert.equal(allowedRes.isError, false)
   assert.match(JSON.stringify(allowedRes.content), /ran:mcp__allowed_tool/)
+  const inheritedRes = await runTool(stdAgent, 'foreign_dsh_tool')
+  assert.equal(inheritedRes.isError, false, 'std-s inherits non-conflicting optional DSH tool')
+  assert.match(JSON.stringify(inheritedRes.content), /ran:foreign_dsh_tool/)
 
-  // All 8 IM tools, hard conflicts, unapproved global foreign_dsh_tool, and direct agent-scoped leaks are denied!
+  // All 8 IM tools, hard conflicts, dshAccess-denied tools, and direct agent-scoped leaks are denied!
   for (const blocked of [
     ...DSH_IM_TOOLS,
     'subagent',
@@ -529,7 +555,6 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     'session_search',
     'dsh-cua',
     'cua',
-    'foreign_dsh_tool',
     'mcp__blocked_tool',
     'delegate_work',
     'skill',
@@ -537,10 +562,20 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     const res = await runTool(stdAgent, blocked)
     assert.equal(res.isError, true, `std-s execution of ${blocked} must fail/be denied`)
   }
-  // Specifically prove agent-scoped tools (invisible to tools.restrict) are blocked by agent.ctx.tools.guard reason!
+  // Specifically prove agent-scoped tools (invisible to tools.restrict) are blocked by agent.ctx.tools.guard:
+  // dshAccess.deny matches block on-demand registrations even on standard Bots, and restrict mode blocks agent_direct_secret too.
+  const directBlockedMcp = await runTool(stdAgent, 'mcp__blocked_on_demand')
+  assert.equal(directBlockedMcp.isError, true)
+  assert.match(JSON.stringify(directBlockedMcp.content), /denied for this Bot/)
+  const directOptionalStd = await runTool(stdAgent, 'agent_direct_secret')
+  assert.equal(directOptionalStd.isError, false, 'standard inherit allows non-conflicting optional tool')
+  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed_tool'] }
+  rt.reapplyToolMasks()
   const directSecretRes = await runTool(stdAgent, 'agent_direct_secret')
   assert.equal(directSecretRes.isError, true)
   assert.match(JSON.stringify(directSecretRes.content), /not available in this Bot session/)
+  rt.state.bots.std.dshAccess = { mode: 'inherit', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed_tool'] }
+  rt.reapplyToolMasks()
   const directCuaRes = await runTool(stdAgent, 'cua_driver_native__click')
   assert.equal(directCuaRes.isError, true)
   assert.match(JSON.stringify(directCuaRes.content), /computer-use policy conflict/)
@@ -560,7 +595,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const imPreRes = await runPreExecute({ name: 'im_send', arguments: {}, agent: stdAgent })
   assert.equal(imPreRes.kind, 'deny')
   const foreignPreRes = await runPreExecute({ name: 'foreign_dsh_tool', arguments: {}, agent: stdAgent })
-  assert.equal(foreignPreRes.kind, 'deny')
+  assert.equal(foreignPreRes.kind, 'allow', 'stdAgent inherits non-conflicting optional tool at tools/pre-execute')
   // Even without agent/created scoping, hard conflicts (subagent, im_*) are denied at tools/pre-execute!
   const unscopedSubagent = await runPreExecute({ name: 'subagent', arguments: {}, agent: { id: 'r1-std', session: { id: 'r1-std' } } })
   assert.equal(unscopedSubagent.kind, 'deny')
@@ -585,7 +620,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
       { name: 'team:policy', content: 'policy' },
     ],
   }))
-  assert.deepEqual(assembled.tools.map(t => t.name), ['read', 'mcp__allowed_tool'])
+  assert.deepEqual(assembled.tools.map(t => t.name), ['read', 'mcp__allowed_tool', 'foreign_dsh_tool'])
   assert.deepEqual(assembled.sections.map(s => s.name), ['bot-identity', 'tool:read'])
 
   // Pinner stabilizes section set across calls for the same session/epoch and releases on forget.
@@ -614,7 +649,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const streamAgentIter = rt.ctx.llm.stream(adapterStream)
   assert.ok(streamAgentIter)
   for await (const _chunk of streamAgentIter) void _chunk
-  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool'])
+  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'foreign_dsh_tool'])
 
   // Seam 5: bot-code-mode filterTools filters out disallowed / conflict / deny tools.
   rt.scopeCodeMode(stdAgent)
@@ -630,7 +665,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     { name: 'mcp__allowed_tool' },
     { name: 'foreign_dsh_tool' },
   ])
-  assert.deepEqual(cmFiltered.map(t => t.name), ['read', 'ask_user', 'mcp__allowed_tool'])
+  assert.deepEqual(cmFiltered.map(t => t.name), ['read', 'ask_user', 'mcp__allowed_tool', 'foreign_dsh_tool'])
 
   // Disposal cleanup lifts guard & forgets pinner cache cleanly.
   for (const fn of hostCtx.listeners.get('agent/disposed') ?? []) {
@@ -711,4 +746,195 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   })
   assert.deepEqual(registeredCmds.map(c => c.name), ['compact', 'goal'])
   assert.match(registeredCmds[0].handler().text, /The DSH \/compact command does not run in a Bot's chat/)
+})
+
+test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, enforce hard blacklist, and support pattern forms', () => {
+  const rt = makeFixtureRuntime()
+  const heldStd = { isolated: true, added: new Set(['ask_user', 'delegate_work']) }
+  const heldRestrict = { isolated: true, added: new Set(['ask_user', 'delegate_work']) }
+  const heldPriv = { isolated: true, added: new Set(['ask_user', 'delegate_work']) }
+  const heldTask = { isolated: true, added: new Set(['ask_user', 'delegate_work']) }
+
+  // Safe third-party plugin tools (e.g. dsh-open-artifacts Artifact*) and safe DSH MCP tools inherit ONLY on non-external standard+inherit.
+  for (const safeTool of ['ArtifactCreate', 'ArtifactRead', 'mcp__github__list_issues', 'mcp__github__load_tools']) {
+    assert.equal(evaluateTool(rt, 'std-chat', safeTool, { held: heldStd, requireScoped: true }).allow, true, `std-chat inherits ${safeTool}`)
+    assert.equal(evaluateTool(rt, 'priv-chat', safeTool, { held: heldPriv, requireScoped: true }).allow, false, `priv-chat blocks ${safeTool}`)
+    assert.equal(evaluateTool(rt, 'ext-chat', safeTool, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks ${safeTool}`)
+    assert.equal(evaluateTool(rt, 'std-task', safeTool, { held: heldTask, requireScoped: true }).allow, false, `std-task blocks ${safeTool}`)
+    assert.equal(evaluateTool(rt, 'std-restrict-chat', safeTool, { held: heldRestrict, requireScoped: true }).allow, false, `restrict blocks ${safeTool}`)
+  }
+
+  // Hard conflicts (including subagent*, cua_run_code, all 8 im_*, and unowned job_*) never pass on any profile.
+  for (const conflict of [...DSH_IM_TOOLS, 'subagent', 'subagent_codex', 'subagent_custom', 'cua_run_code', 'dsh-cua', 'workflow', 'ralph', 'spawn_teammate', 'session_search', 'ask_user_question', 'job_list', 'job_kill', 'job_output']) {
+    assert.equal(evaluateTool(rt, 'std-chat', conflict, { held: heldStd, requireScoped: true }).allow, false, `std-chat blocks conflict ${conflict}`)
+    assert.equal(evaluateTool(rt, 'ext-chat', conflict, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks conflict ${conflict}`)
+  }
+  // Bot-owned job_list (in held.added / rt.teamTools) remains allowed!
+  assert.equal(evaluateTool(rt, 'std-chat', 'job_list', { held: { isolated: true, added: new Set(['job_list']) }, requireScoped: true }).allow, true)
+
+  // Pattern forms in dshAccess.deny: mcp:<s>, mcp__<s>__, mcp__<s>__*, prefix*, exact, connector:<s>.
+  rt.state.bots.std.dshAccess = {
+    mode: 'inherit',
+    deny: ['mcp:notion', 'mcp__sqlite__', 'Artifact*', 'exact_ban'],
+    allow: [],
+  }
+  for (const banned of ['mcp__notion__load_tools', 'mcp__notion__search', 'mcp__sqlite__load_tools', 'mcp__sqlite__query', 'ArtifactCreate', 'exact_ban']) {
+    assert.equal(evaluateTool(rt, 'std-chat', banned, { held: heldStd, requireScoped: true }).allow, false, `${banned} denied`)
+  }
+  assert.equal(evaluateTool(rt, 'std-chat', 'mcp__github__search', { held: heldStd, requireScoped: true }).allow, true)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:notion'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:notion:tools'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:sqlite'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:sqlite:tools'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:github'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:github:tools'), true)
+  assert.equal(evaluatePromptSection(rt, 'priv-chat', 'mcp:github'), false)
+  assert.equal(evaluatePromptSection(rt, 'ext-chat', 'mcp:github'), false)
+})
+
+test('Phase 3b 4-way MCP exclusion, bumpEpoch pinner invalidation, and bot-mcp vs native MCP namespace isolation', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-3b-mcp-ns-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['std'],
+    revision: 1,
+    bots: {
+      std: { id: 'std', sessionId: 'std-s', name: 'Standard', model: 'custom/chat', createdAt: 1 },
+    },
+    connectors: {
+      notion: { offFor: [] },
+    },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+
+  const hostCtx = fakeContext()
+  t.after(() => hostCtx.dispose())
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await mountAgentLoopTestDependencies(root)
+
+  const makeTool = name => ({
+    name,
+    description: `Tool ${name}`,
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    execute: async () => `ran:${name}`,
+  })
+
+  // DSH native MCP server `notion` + unrelated safe server `github`.
+  root.tools.register(makeTool('mcp__notion__load_tools'))
+  root.tools.register(makeTool('mcp__notion__native_search'))
+  root.tools.register(makeTool('mcp__github__load_tools'))
+  root.tools.register(makeTool('mcp__github__list'))
+
+  class NsAdapter extends LlmAdapter {
+    async resolveModel(provider, id) {
+      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } }
+    }
+    async *stream() { yield { type: 'finish', reason: { kind: 'stop' } } }
+  }
+  root.llm.registerAdapter(['ns-test'], new NsAdapter())
+  await mountAgentLoopTestHarness(root)
+  hostCtx.tools = root.tools
+  hostCtx.llm = root.llm
+  hostCtx.plugin = function (plugin, config) {
+    if (this && this !== hostCtx && this.tools && this.tools !== hostCtx.tools) {
+      let dispose
+      const ready = Promise.resolve().then(() => (typeof plugin?.apply === 'function' ? plugin.apply(this, config) : undefined)).then((res) => {
+        dispose = typeof res === 'function' ? res : res?.dispose
+      })
+      return {
+        await: () => ready,
+        dispose: async () => {
+          await ready.catch(() => {})
+          await dispose?.()
+        },
+      }
+    }
+    return root.plugin(plugin, config)
+  }
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+  for (const fn of hostCtx.listeners.get('system-prompt/assemble') ?? []) {
+    root.on('system-prompt/assemble', fn)
+  }
+
+  // Mount a Bots-own `bot-mcp.js` connector ALSO named `notion` (`mcp__notion__bot_notes`).
+  const connPlugin = {
+    inject: ['tools'],
+    apply(c) {
+      c.tools.register(makeTool('mcp__notion__bot_notes'))
+    },
+  }
+  const fiber = mountBotConnector(rt, connPlugin, { serverName: 'notion' })
+  await fiber.await()
+  t.after(() => fiber.dispose())
+
+  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'ns-test', model: 'test' })
+  for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
+    await fn({ agent: stdAgent })
+  }
+
+  const visibleNames = () => new Set(root.tools.getAll(stdAgent).map(d => d.name))
+  const runTool = async (name) => {
+    const batch = await stdAgent.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'c1', name, arguments: '{}' }],
+      agent: stdAgent,
+      signal: new AbortController().signal,
+    })
+    return batch.results[0].result
+  }
+  const assembleSections = async () => (await root.serial('system-prompt/assemble', {}, { agent: stdAgent }, async () => ({
+    tools: root.tools.getAll(stdAgent).map(d => ({ name: d.name })),
+    sections: [
+      { name: 'bot-identity', content: 'id' },
+      { name: 'mcp:notion', content: 'Native Notion MCP instructions' },
+      { name: 'mcp:notion:tools', content: 'Native Notion on-demand loader guidance' },
+      { name: 'mcp:github', content: 'GitHub MCP instructions' },
+      { name: 'mcp:github:tools', content: 'GitHub loader guidance' },
+    ],
+  }))).sections.map(s => s.name)
+
+  // Baseline: both native MCP `notion` and Bots-own connector `mcp__notion__bot_notes` work, and systemPromptPinner caches `mcp:notion`.
+  assert.equal(visibleNames().has('mcp__notion__native_search'), true)
+  assert.equal(visibleNames().has('mcp__notion__bot_notes'), true)
+  const initialSections = await assembleSections()
+  assert.deepEqual(initialSections, ['bot-identity', 'mcp:notion', 'mcp:notion:tools', 'mcp:github', 'mcp:github:tools'])
+  const epochBefore = rt.contextRuntime.epochOf('std-s')
+
+  // Direction A: Disable Bots-own connector `notion` via `connector-set` (`offFor`).
+  // Must hide `mcp__notion__bot_notes` WITHOUT knocking out same-named native DSH MCP `mcp__notion__native_search` or `mcp:notion`!
+  await rt.connectorEndpoint('connector-set', { id: 'notion', offFor: ['std'] })
+  assert.equal(visibleNames().has('mcp__notion__bot_notes'), false, 'disabled bot connector tool masked')
+  assert.equal((await runTool('mcp__notion__bot_notes')).isError, true, 'disabled bot connector execution blocked')
+  assert.equal(visibleNames().has('mcp__notion__native_search'), true, 'native DSH MCP remains visible when connector is off')
+  assert.equal(visibleNames().has('mcp__notion__load_tools'), true, 'native DSH MCP load_tools remains visible')
+  assert.equal((await runTool('mcp__notion__native_search')).isError, false, 'native DSH MCP remains callable')
+
+  // Re-enable connector `notion`, then test Direction B: Exclude DSH native MCP `notion` via `updateBot` `dshAccess.deny: ['mcp:notion']`.
+  await rt.connectorEndpoint('connector-set', { id: 'notion', offFor: [] })
+  assert.equal(visibleNames().has('mcp__notion__bot_notes'), true)
+
+  const epochBeforeDeny = rt.contextRuntime.epochOf('std-s')
+  await rt.updateBot('std', { dshAccess: { mode: 'inherit', deny: ['mcp:notion'] } })
+  // Layer 4: epoch bumped immediately!
+  assert.ok(rt.contextRuntime.epochOf('std-s') > Math.max(epochBefore, epochBeforeDeny), 'dshAccess MCP exclusion bumps session epoch')
+  // Layer 1: static native MCP tools + load_tools excluded while bot-mcp connector stays visible!
+  assert.equal(visibleNames().has('mcp__notion__load_tools'), false, 'Layer 1 denies mcp__notion__load_tools')
+  assert.equal(visibleNames().has('mcp__notion__native_search'), false, 'Layer 1 denies native mcp__notion__*')
+  assert.equal(visibleNames().has('mcp__notion__bot_notes'), true, 'bot-mcp connector notion survives mcp:notion DSH exclusion')
+  assert.equal((await runTool('mcp__notion__bot_notes')).isError, false, 'bot-mcp connector remains callable')
+  // Layer 2: dynamically loaded on-demand native tool is blocked by tools.guard!
+  stdAgent.ctx.tools.register(makeTool('mcp__notion__dynamically_loaded'))
+  const dynRes = await runTool('mcp__notion__dynamically_loaded')
+  assert.equal(dynRes.isError, true, 'Layer 2 guard blocks dynamically loaded on-demand tool for excluded MCP server')
+  // Layer 3 & 4: pinned `mcp:notion` and `mcp:notion:tools` dropped immediately after epoch bump!
+  const afterDenySections = await assembleSections()
+  assert.deepEqual(afterDenySections, ['bot-identity', 'mcp:github', 'mcp:github:tools'])
 })

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { referencesApiFile } from '../src/host/privacy.js'
@@ -4251,4 +4252,78 @@ test('X connector credential store: inline-interpreter and run_code bypass vecto
 
   await runMatrix(false) // non-private team
   await runMatrix(true) // private team, including the private Bot itself
+})
+
+test('Tier 2 universal privacy guard blocks private Bot paths & $DSH_HOME data on arbitrary MCP/plugin tools without false positives', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'ds-bot-tier2-guard-'))
+  const home = join(dir, 'home')
+  const dshHome = join(dir, 'dsh-home')
+  const publicDir = join(dir, 'public-ws')
+  const vaultDir = join(dir, 'vault-ws')
+  mkdirSync(home, { recursive: true })
+  mkdirSync(join(dshHome, 'dk-dsh-bots'), { recursive: true })
+  mkdirSync(publicDir, { recursive: true })
+  mkdirSync(vaultDir, { recursive: true })
+  writeFileSync(join(vaultDir, 'secret-note.txt'), 'top-secret')
+  writeFileSync(join(dshHome, 'auth.json'), '{"token":"abc"}')
+  writeFileSync(join(dshHome, 'dk-dsh-bots', 'secrets.json'), '{}')
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['pub-bot'],
+    bots: {
+      'pub-bot': { id: 'pub-bot', sessionId: 'pub-bot', name: 'Public', workDir: publicDir, dshAccess: { mode: 'inherit' }, createdAt: 1 },
+      'vault-bot': { id: 'vault-bot', sessionId: 'vault-bot', name: 'Vault', private: true, workDir: vaultDir, createdAt: 2 },
+    },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }))
+
+  const ctx = fakeContext()
+  t.after(() => ctx.dispose())
+  const runtime = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  runtime.dshHome = dshHome
+  await runtime.load()
+  runtime.inData = p => {
+    const abs = join('/', relative('/', p))
+    return abs === dshHome || abs.startsWith(`${dshHome}/`) || abs === home || abs.startsWith(`${home}/`)
+  }
+
+  const runCustomTool = async (name, args) => {
+    const exec = {
+      name,
+      arguments: args,
+      agent: { id: 'pub-bot', session: { id: 'pub-bot', header: { cwd: publicDir } } },
+    }
+    const chain = ctx.listeners.get('tools/execute') ?? []
+    let ran = false
+    await chain.reduceRight((next, fn) => () => fn(exec, next), async () => { ran = true })()
+    return { ran }
+  }
+
+  // Blocked across arbitrary unknown/MCP/plugin tool argument shapes:
+  const blockedPayloads = [
+    ['mcp__fs__read_file', { path: join(vaultDir, 'secret-note.txt') }],
+    ['mcp__custom__batch', { items: [{ nested: { src: pathToFileURL(join(vaultDir, 'secret-note.txt')).href } }] }],
+    ['ArtifactOpen', { uri: '../vault-ws/secret-note.txt' }],
+    ['third_party_export', { targets: ['docs/ok.md', join(dshHome, 'auth.json')] }],
+    ['mcp__host__read', { file: '$DSH_HOME/dk-dsh-bots/secrets.json' }],
+    ['mcp__host__read', { cli: `inspect --input=${join(home, 'state.json')}` }],
+  ]
+  for (const [toolName, args] of blockedPayloads) {
+    await assert.rejects(() => runCustomTool(toolName, args), /private Bot|DeepSeek Harness|secret|host state/i, `${toolName} must block ${JSON.stringify(args)}`)
+  }
+
+  // Benign inputs and safe workspace relative paths must pass without false positives:
+  const allowedPayloads = [
+    ['mcp__github__comment', { body: 'Compare apples/oranges and check docs/readme.md for details.', url: 'https://example.com/vault-ws/issue/1' }],
+    ['ArtifactCreate', { path: 'docs/report.md', content: 'Revenue grew 20% in Q1/Q2 across US/EU.' }],
+    ['mcp__sqlite__query', { sql: 'SELECT id, status FROM orders WHERE region = "ap-east"' }],
+  ]
+  for (const [toolName, args] of allowedPayloads) {
+    const res = await runCustomTool(toolName, args)
+    assert.equal(res.ran, true, `benign call to ${toolName} must not false-positive`)
+  }
 })

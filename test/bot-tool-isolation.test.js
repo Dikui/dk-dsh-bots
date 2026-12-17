@@ -13,23 +13,31 @@ const rt = {
 }
 
 test('allow dsh-core workspace operations including web_search and web_fetch from parent registry while isolating relay and optional/denied tools', () => {
-  const denied = ['schedule_create', 'job_list', 'terminal_send', 'cua_run_code', 'session_search', 'plugin_manager', 'private_mcp']
+  const alwaysDenied = ['schedule_create', 'job_list', 'cua_run_code', 'session_search', 'plugin_manager', 'im_send', 'subagent']
+  const optionalGlobal = ['terminal_send', 'private_mcp']
   const seen = []
   const agent = { ctx: { tools: { restrict: rule => seen.push(rule) } } }
-  const entries = [...denied, 'skill', 'web_search', 'web_fetch', 'read', 'edit'].map(name => ({ name }))
+  const entries = [...alwaysDenied, ...optionalGlobal, 'skill', 'web_search', 'web_fetch', 'read', 'edit'].map(name => ({ name }))
   restrictBotTools(agent, entries, false)
   restrictBotTools(agent, entries, true)
   restrictBotTools(agent, undefined, false)
   assert.deepEqual(seen, [{ allow: ['web_search', 'web_fetch', 'read', 'edit'] }, { allow: [] }, { allow: [] }])
   const held = { added: new Set(), isolated: true }
-  for (const name of denied) assert.equal(botToolAllowed(rt, held, 'job', name), false)
+  for (const name of alwaysDenied) assert.equal(botToolAllowed(rt, held, 'job', name), false)
+  for (const name of optionalGlobal) assert.equal(botToolAllowed(rt, held, 'job', name), true)
   assert.equal(botToolAllowed(rt, held, 'job', 'web_search'), true)
   assert.equal(botToolAllowed(rt, held, 'job', 'web_fetch'), true)
   assert.equal(botToolAllowed(rt, held, 'job', 'skill'), true)
+  const restrictedRt = {
+    ...rt,
+    botOf: id => (id === 'bot' ? { model: 'custom/chat', private: true } : undefined),
+  }
+  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), false)
+  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'terminal_send'), false)
   held.added.add('private_mcp')
-  assert.equal(botToolAllowed(rt, held, 'job', 'private_mcp'), true)
+  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), true)
   held.added.delete('private_mcp')
-  assert.equal(botToolAllowed(rt, held, 'job', 'private_mcp'), false)
+  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), false)
   assert.equal(botToolAllowed(rt, undefined, 'job', 'read'), false)
 
   const deniedWebRt = {
@@ -39,10 +47,17 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   const seenDenied = []
   const deniedAgent = { ctx: { tools: { restrict: rule => seenDenied.push(rule) } } }
   restrictBotTools(deniedAgent, entries, false, { rt: deniedWebRt, sessionId: 'job' })
-  assert.deepEqual(seenDenied, [{ allow: ['web_fetch', 'read', 'edit'] }])
+  assert.deepEqual(seenDenied, [{ allow: ['terminal_send', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_search'), false)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_fetch'), true)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'skill'), false)
+  const privDeniedRt = {
+    ...rt,
+    botOf: id => (id === 'bot' ? { model: 'custom/chat', private: true, dshAccess: { deny: ['web_search'], skills: false } } : undefined),
+  }
+  const seenPriv = []
+  restrictBotTools({ ctx: { tools: { restrict: rule => seenPriv.push(rule) } } }, entries, false, { rt: privDeniedRt, sessionId: 'job' })
+  assert.deepEqual(seenPriv, [{ allow: ['web_fetch', 'read', 'edit'] }])
 })
 
 test('private web tools route a background task only via the Bot model; native calls rejected', async () => {

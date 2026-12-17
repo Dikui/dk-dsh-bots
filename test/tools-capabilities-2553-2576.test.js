@@ -213,9 +213,14 @@ test('#2553 system-prompt assembly never throws when schemas is absent', async t
   env.rt.hideBotUnusedTools(agent)
   const listener = env.ctx.listeners.get('system-prompt/assemble').find(fn => fn.name === 'scopeTeamTools')
   assert.ok(listener)
-  const assembled = await listener({}, { agent }, async () => ({ tools: [{ name: 'unrelated' }] }))
-  // Never throws; unrelated native registrations cannot leak into a Bot request.
-  assert.deepEqual(assembled, { tools: [] })
+  const assembled = await listener({}, { agent }, async () => ({
+    tools: [{ name: 'unrelated' }, { name: 'ask_user_question' }, { name: 'im_send' }],
+  }))
+  // Never throws; standard Bot inherits safe native tools while dropping hard conflicts; private Bot drops unrelated.
+  assert.deepEqual(assembled, { tools: [{ name: 'unrelated' }] })
+  env.rt.state.bots.chief.private = true
+  const privateAssembled = await listener({}, { agent }, async () => ({ tools: [{ name: 'unrelated' }] }))
+  assert.deepEqual(privateAssembled, { tools: [] })
 })
 
 // ---------------------------------------------------------------------------
@@ -552,9 +557,12 @@ test('#2553 the tools guard denies connector-off tools even when masking cannot 
   assert.ok(!denied.includes('mail_send'), 'the prefix mask cannot apply without enumeration')
   const verdicts = capturedGuards.map(guard => guard({ agent: { id: 'chief' }, name: 'mail_send', arguments: {} }))
   assert.ok(verdicts.some(verdict => typeof verdict === 'string' && /disabled/.test(verdict)), `the guard denies the execution, got ${JSON.stringify(verdicts)}`)
-  // An unmounted native connector stays invisible even when not explicitly denied.
+  // Standard Bot allows non-conflicting optional tools unless excluded, while private Bot keeps them blocked.
   const allowed = capturedGuards.map(guard => guard({ agent: { id: 'chief' }, name: 'calendar_read', arguments: {} }))
-  assert.ok(allowed.some(verdict => typeof verdict === 'string'), 'native connector excluded')
+  assert.ok(allowed.every(verdict => verdict === undefined), 'standard bot inherits non-conflicting calendar_read')
+  env.rt.state.bots.chief.private = true
+  const privDenied = capturedGuards.map(guard => guard({ agent: { id: 'chief' }, name: 'calendar_read', arguments: {} }))
+  assert.ok(privDenied.some(verdict => typeof verdict === 'string'), 'private bot still excludes unmounted calendar_read')
   assert.ok(capturedGuards.every(guard => guard({ agent: { id: 'native' }, name: 'calendar_read', arguments: {} }) === undefined))
 })
 

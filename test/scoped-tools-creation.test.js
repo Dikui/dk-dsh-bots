@@ -1494,7 +1494,7 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
   const namesOf = (agent) => root.tools.getAll(agent).map(s => s.name)
   assert.equal(namesOf(agentA).includes('mail_search'), true)
   assert.equal(namesOf(agentA).includes('mail_send'), true)
-  assert.equal(namesOf(agentA).includes('mcp__notion__search'), false)
+  assert.equal(namesOf(agentA).includes('mcp__notion__search'), true)
 
   // Turn off both mail (Agent-scoped) and notion (inherited global) for Bot a only.
   // Real DSH ToolsService synchronously emits tools/change on every dispose()/restrict().
@@ -1509,7 +1509,7 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
   assert.equal(namesOf(agentA).includes('mcp__notion__search'), false)
   assert.equal(namesOf(agentB).includes('mail_search'), true)
   assert.equal(namesOf(agentB).includes('mail_send'), true)
-  assert.equal(namesOf(agentB).includes('mcp__notion__search'), false)
+  assert.equal(namesOf(agentB).includes('mcp__notion__search'), true)
 
   agentA.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'with mail off' }] }))
   await agentA.whenIdle()
@@ -1528,21 +1528,21 @@ test('real DSH ToolsService + ReactLoopAgent contract: mail_* unmount/restore wi
   rt.reapplyToolMasks()
   assert.equal(namesOf(agentA).includes('mail_search'), false, 'lifting plugin alone must keep connector-disabled mail_search hidden')
 
-  // Re-enabling a connector must never grant access to native MCP tools.
+  // Re-enabling a connector restores Bot a's access on standard Bots, while denied MCP stays blocked.
   localCliNotifications = 0
   rt.connectorOffFor = () => []
   rt.reapplyToolMasks()
   assert.equal(localCliNotifications, 1)
   assert.equal(namesOf(agentA).includes('mail_search'), true)
   assert.equal(namesOf(agentA).includes('mail_send'), true)
-  assert.equal(namesOf(agentA).includes('mcp__notion__search'), false)
+  assert.equal(namesOf(agentA).includes('mcp__notion__search'), true)
 
   agentA.followup(createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'with mail back on' }] }))
   await agentA.whenIdle()
   const turnOnTools = seenBySession.get('a').at(-1)
   assert.equal(turnOnTools.includes('mail_search'), true)
   assert.equal(turnOnTools.includes('mail_send'), true)
-  assert.equal(turnOnTools.includes('mcp__notion__search'), false)
+  assert.equal(turnOnTools.includes('mcp__notion__search'), true)
 
   // Fast-path invariant after full restore: another reapplyToolMasks() reads 0 schemas.
   schemaReads = 0
@@ -1639,13 +1639,16 @@ test('real DSH ToolsService: a tools/change burst masks a turned-off connector a
   assert.deepEqual(shadowAgents.sort(), ['a', 'b', 'r1'], 'one re-mask per Bot and relay, not once per tools/change')
   assert.equal(localCliNotifications, 1, `local agents hear about the burst once (${localCliNotifications})`)
   assert.equal(root.tools.getAll(agentA).some(schema => notion(schema.name)), false, 'every new tool of the off connector is masked for Bot a')
-  assert.equal(root.tools.getAll(agentB).filter(schema => notion(schema.name)).length, 0, 'Bot b inherits no native MCP tools')
+  assert.equal(root.tools.getAll(agentB).filter(schema => notion(schema.name)).length, 20, 'standard Bot b inherits non-denied MCP tools')
   assert.equal(root.tools.getAll().filter(schema => notion(schema.name)).length, 20, 'native catalog keeps every new tool')
 
   // Turning the connector back on lifts the denials made inside the burst too.
   rt.connectorOffFor = () => []
   rt.reapplyToolMasks()
-  assert.equal(root.tools.getAll(agentA).filter(schema => notion(schema.name)).length, 0, 'Bot a never inherits native MCP tools')
+  assert.equal(root.tools.getAll(agentA).filter(schema => notion(schema.name)).length, 20, 'standard Bot a sees native MCP tools once connectorOff lifts')
+  rt.state.bots.a.dshAccess = { mode: 'restrict' }
+  rt.reapplyToolMasks()
+  assert.equal(root.tools.getAll(agentA).filter(schema => notion(schema.name)).length, 0, 'restrict mode hides native MCP tools')
 })
 
 test('a prompt assembled during nested tools/change excludes the second Bot’s disabled connector', async (t) => {

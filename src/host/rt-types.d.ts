@@ -808,6 +808,8 @@ export interface HostRuntime {
   isPendingAttachWork: any
   /** @owner src/host/plugins/index.js */
   isPluginToolBlockedForBot: any
+  /** @owner src/host/plugins/index.js */
+  isPluginToolForId: any
   /** @owner src/host/approvals.js */
   isPrivacyApproval: any
   /** @owner src/host/privacy.js */

@@ -100,36 +100,42 @@ function world({ config = {}, onRegister } = {}) {
   return { cleanups, ctx, rt, service, registerGlobal, registerScoped, emit, agent, agents, runs: () => dshRuns }
 }
 
-test('the shield shadows every command a Bot sees and refuses a typed command with its arguments', () => {
+test('the shield shadows conflicting DSH commands a Bot sees and passes safe plugin/host commands through', async () => {
   const w = world()
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
   w.registerGlobal('plan')
   w.registerGlobal('compact')
+  w.registerGlobal('goal')
   const a = w.agent('a')
   w.emit('agent/created', { agent: a })
 
-  assert.equal(w.service.find(a, 'plan').description, 'Not available in a Bot chat — use the Bot’s own controls')
-  assert.equal(w.service.list(a).length, 2, 'every command the Bot sees has a shadow')
-  return w.service.execute(a, '/plan 明天上线').then(({ result }) => {
-    assert.equal(result.kind, 'error')
-    assert.match(result.text, /DSH \/plan command does not run in a Bot's chat/)
-    assert.equal(w.runs(), 0, 'the DSH handler never ran')
-  })
+  assert.equal(w.service.find(a, 'compact').description, 'Not available in a Bot chat — use the Bot’s own controls')
+  assert.equal(w.service.find(a, 'goal').description, 'Not available in a Bot chat — use the Bot’s own controls')
+  assert.equal(w.service.find(a, 'plan').description, 'global plan', 'safe non-conflicting command passes through')
+  assert.equal(w.service.list(a).length, 3)
+  const planRes = await w.service.execute(a, '/plan 明天上线')
+  assert.equal(planRes.result.kind, 'success')
+  assert.equal(w.runs(), 1, 'safe DSH/plugin handler still runs')
+
+  const compactRes = await w.service.execute(a, '/compact now')
+  assert.equal(compactRes.result.kind, 'error')
+  assert.match(compactRes.result.text, /DSH \/compact command does not run in a Bot's chat/)
+  assert.equal(w.runs(), 1, 'conflicting DSH handler never ran')
 })
 
 test('one Bot\u2019s shadow stays out of another Bot\u2019s commands', async () => {
   const w = world()
   install(w.rt)
   w.rt.chatOwners.set('a', 'a').set('b', 'b')
-  w.registerGlobal('plan')
+  w.registerGlobal('goal')
   const a = w.agent('a')
   const b = w.agent('b')
   // Only a's agent is mounted, so only a is shadowed; b's scope is untouched.
   w.emit('agent/created', { agent: a })
-  assert.match(w.service.find(a, 'plan').description, /Not available/)
-  assert.equal(w.service.find(b, 'plan').description, 'global plan')
-  const { result } = await w.service.execute(b, '/plan 明天上线')
+  assert.match(w.service.find(a, 'goal').description, /Not available/)
+  assert.equal(w.service.find(b, 'goal').description, 'global goal')
+  const { result } = await w.service.execute(b, '/goal ship')
   assert.equal(result.kind, 'success')
   assert.equal(w.runs(), 1, 'the other Bot still runs the DSH command')
 })
@@ -148,10 +154,11 @@ test('two mounted agents are both shielded, each with its own Session\u2019s ref
   w.emit('agent/created', { agent: a })
   w.emit('agent/created', { agent: room })
 
-  assert.match(w.service.find(a, 'plan').description, /Bot chat/)
+  assert.match(w.service.find(a, 'goal').description, /Bot chat/)
+  assert.equal(w.service.find(a, 'plan').description, 'global plan')
   assert.match(w.service.find(room, 'plan').description, /group chat/)
 
-  const fromBot = await w.service.execute(a, '/plan 明天上线')
+  const fromBot = await w.service.execute(a, '/goal 明天上线')
   const fromGroup = await w.service.execute(room, '/goal 明天上线')
   assert.equal(fromBot.result.kind, 'error')
   assert.equal(fromGroup.result.kind, 'error')
@@ -178,34 +185,39 @@ test('a group chat\u2019s own Session is covered and its /goal points at the gro
   assert.equal(w.runs(), 0)
 })
 
-test('a command registered after the agent is covered by the next commands/change', async () => {
+test('a conflicting command registered after the agent is covered by the next commands/change while safe plugin commands pass through', async () => {
   const w = world()
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
-  w.registerGlobal('plan')
+  w.registerGlobal('goal')
   const a = w.agent('a')
   w.emit('agent/created', { agent: a })
-  w.registerGlobal('model')
-  assert.match(w.service.find(a, 'model').description, /Not available/)
-  const { result } = await w.service.execute(a, '/model cheap')
-  assert.equal(result.kind, 'error')
+  w.registerGlobal('ralph')
+  w.registerGlobal('open-artifacts:preview')
+  assert.match(w.service.find(a, 'ralph').description, /Not available/)
+  const ralphRes = await w.service.execute(a, '/ralph loop')
+  assert.equal(ralphRes.result.kind, 'error')
   assert.equal(w.runs(), 0)
+
+  const pluginRes = await w.service.execute(a, '/open-artifacts:preview report.html')
+  assert.equal(pluginRes.result.kind, 'success')
+  assert.equal(w.runs(), 1)
 })
 
 test('a Bot whose agent arrives before its state entry gets the shield on the next save', async () => {
   const w = world()
   install(w.rt)
-  w.registerGlobal('plan')
+  w.registerGlobal('compact')
   const a = w.agent('a')
   // The agent is created first, like a Bot created a moment ago: the state does not know
   // the chat yet, so the shield mounts and registers nothing.
   w.emit('agent/created', { agent: a })
-  assert.equal(w.service.find(a, 'plan').description, 'global plan')
+  assert.equal(w.service.find(a, 'compact').description, 'global compact')
   // The Bot is saved; the shield re-checks and registers its shadows.
   w.rt.chatOwners.set('a', 'a')
   for (const listener of w.rt.saved) listener()
-  assert.match(w.service.find(a, 'plan').description, /Not available/)
-  const { result } = await w.service.execute(a, '/plan 明天上线')
+  assert.match(w.service.find(a, 'compact').description, /Not available/)
+  const { result } = await w.service.execute(a, '/compact')
   assert.equal(result.kind, 'error')
   assert.equal(w.runs(), 0)
 })
@@ -214,11 +226,11 @@ test('the shield switch turns it off and leaves the DSH commands alone', async (
   const w = world({ config: { commandShield: false } })
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
-  w.registerGlobal('plan')
+  w.registerGlobal('compact')
   const a = w.agent('a')
   w.emit('agent/created', { agent: a })
-  assert.equal(w.service.find(a, 'plan').description, 'global plan')
-  const { result } = await w.service.execute(a, '/plan 明天上线')
+  assert.equal(w.service.find(a, 'compact').description, 'global compact')
+  const { result } = await w.service.execute(a, '/compact')
   assert.equal(result.kind, 'success')
   assert.equal(w.runs(), 1)
 })
@@ -228,55 +240,57 @@ test('unloading the plugin lifts commands from agents that stay alive', async ()
   const w = world()
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
-  w.registerGlobal('plan')
+  w.registerGlobal('compact')
   const a = w.agent('a')
   w.emit('agent/created', { agent: a })
-  assert.match(w.service.find(a, 'plan').description, /Not available/)
+  assert.match(w.service.find(a, 'compact').description, /Not available/)
   for (const cleanup of w.cleanups) cleanup?.()
-  assert.equal(w.service.find(a, 'plan').description, 'global plan')
+  assert.equal(w.service.find(a, 'compact').description, 'global compact')
   for (const saved of w.rt.saved) saved()
-  assert.equal((await w.service.execute(a, '/plan')).result.kind, 'success')
+  assert.equal((await w.service.execute(a, '/compact')).result.kind, 'success')
 })
 
 test('same-scope commands keep their own handler without logging rt.warn across resyncs', async () => {
   const w = world()
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
-  w.registerGlobal('plan')
+  w.registerGlobal('goal')
   w.registerScoped('a', 'computer-use', () => ({ kind: 'success', text: 'computer-use ran' }))
   const a = w.agent('a')
   w.emit('agent/created', { agent: a })
 
   // Trigger repeated commands/change resyncs (including registering new global commands).
   w.registerGlobal('compact')
+  w.registerGlobal('plugin-safe')
   w.emit('commands/change', {})
   w.emit('commands/change', {})
 
   assert.deepEqual(w.rt.warnings, [], 'expected same-scope collisions must not log rt.warn')
   assert.equal((await w.service.execute(a, '/computer-use')).result.text, 'computer-use ran')
-  assert.equal((await w.service.execute(a, '/plan')).result.kind, 'error')
+  assert.equal((await w.service.execute(a, '/goal')).result.kind, 'error')
   assert.equal((await w.service.execute(a, '/compact')).result.kind, 'error')
-  assert.equal(w.runs(), 0)
+  assert.equal((await w.service.execute(a, '/plugin-safe')).result.kind, 'success')
+  assert.equal(w.runs(), 1)
 })
 
 test('unexpected registration failures warn once per session, command, and reason, and reset on recovery or unmount', () => {
   let failMessage = 'registry temporarily closed'
   const w = world({
     onRegister: (_sessionId, definition) => {
-      if (definition.name === 'plan' && failMessage !== undefined) {
+      if (definition.name === 'goal' && failMessage !== undefined) {
         throw new Error(failMessage)
       }
     },
   })
   install(w.rt)
   w.rt.chatOwners.set('a', 'a').set('b', 'b')
-  w.registerGlobal('plan')
+  w.registerGlobal('goal')
   w.registerGlobal('compact')
 
   const a = w.agent('a')
   w.emit('agent/created', { agent: a })
   assert.equal(w.rt.warnings.length, 1)
-  assert.match(w.rt.warnings[0], /plan.*a.*registry temporarily closed/)
+  assert.match(w.rt.warnings[0], /goal.*a.*registry temporarily closed/)
 
   // Repeated commands/change resyncs with the same error do not spam warnings.
   w.emit('commands/change', {})
@@ -287,10 +301,10 @@ test('unexpected registration failures warn once per session, command, and reaso
   const b = w.agent('b')
   w.emit('agent/created', { agent: b })
   assert.equal(w.rt.warnings.length, 2)
-  assert.match(w.rt.warnings[1], /plan.*b.*registry temporarily closed/)
+  assert.match(w.rt.warnings[1], /goal.*b.*registry temporarily closed/)
 
   // A different failure reason for the same command warns once for each affected session.
-  failMessage = 'command "plan" is already registered (for a per-agent variant, mount a command-injected plugin under that agent\'s `agent.ctx`)'
+  failMessage = 'command "goal" is already registered (for a per-agent variant, mount a command-injected plugin under that agent\'s `agent.ctx`)'
   w.emit('commands/change', {})
   assert.equal(w.rt.warnings.length, 4, 'global-layer collision is unexpected and must still warn')
   w.emit('commands/change', {})
@@ -299,7 +313,7 @@ test('unexpected registration failures warn once per session, command, and reaso
   // Recovery clears dedupe state, so a future failure warns again.
   failMessage = undefined
   w.emit('commands/change', {})
-  assert.match(w.service.find(a, 'plan').description, /Not available/)
+  assert.match(w.service.find(a, 'goal').description, /Not available/)
   failMessage = 'registry temporarily closed'
   w.emit('commands/change', {})
   assert.equal(w.rt.warnings.length, 6, 'failure after a successful registration warns again')
@@ -414,8 +428,9 @@ test('real DSH CommandRuntime contract: agent-scoped command keeps its handler w
 
   const signal = new AbortController().signal
   const botPlan = await commandsService.execute(botAgent, '/plan now', [], signal)
-  assert.equal(botPlan.result.kind, 'error')
-  assert.match(botPlan.result.text, /DSH \/plan command does not run in a Bot's chat/)
+  assert.equal(botPlan.result.kind, 'success', 'safe /plan command passes through in Bot chat')
+  assert.equal(botPlan.result.text, 'global plan ran')
+  assert.equal(globalRuns, 1)
 
   const botCompact = await commandsService.execute(botAgent, '/compact', [], signal)
   assert.equal(botCompact.result.kind, 'error')
@@ -429,5 +444,5 @@ test('real DSH CommandRuntime contract: agent-scoped command keeps its handler w
   const plainPlan = await commandsService.execute(plainAgent, '/plan now', [], signal)
   assert.equal(plainPlan.result.kind, 'success')
   assert.equal(plainPlan.result.text, 'global plan ran')
-  assert.equal(globalRuns, 1)
+  assert.equal(globalRuns, 2)
 })

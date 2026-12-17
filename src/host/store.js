@@ -2,7 +2,7 @@
 // host on the same data from writing it, and the indexes that map a Session to the Bot
 // or group chat it belongs to.
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { copyFile, mkdir, open as openFile, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import { LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
@@ -583,6 +583,7 @@ export function install(rt) {
     const hadCapabilities = parsed !== null && parsed !== undefined && Object.hasOwn(parsed, 'capabilities')
     for (const key of Object.keys(state)) delete state[key]
     Object.assign(state, JSON.parse(EMPTY), parsed ?? {})
+    if (parsed?.dshAccessMigrated !== true) delete state.dshAccessMigrated
     let migrated = !hadCapabilities
     if (rt.isolatedHost) {
       // Keep a legacy folder choice without retaining a native project binding.
@@ -973,14 +974,105 @@ export function install(rt) {
         migrated = true
       }
     }
+  const migrateLegacyOffFor = (writer) => {
+    if (!writer || state.dshAccessMigrated === true) return false
+    const slotPlugins = new Set(['dsh:dsh-ego-browser', 'dsh:ego-browser', 'dsh:browser'])
+    for (const value of Object.values(state.plugins?.slots ?? {})) {
+      if (typeof value === 'string' && value !== '') slotPlugins.add(value)
+    }
+
+    /** @type {Map<string, Set<string>>} */
+    const extraDenyByBot = new Map()
+    const addPattern = (botId, pattern) => {
+      if (typeof botId !== 'string' || !own(state.bots, botId) || typeof pattern !== 'string' || pattern === '') return
+      let set = extraDenyByBot.get(botId)
+      if (!set) {
+        set = new Set()
+        extraDenyByBot.set(botId, set)
+      }
+      set.add(pattern)
+    }
+
+    // 1. Legacy connectors.<id>.offFor -> connector:<id>
+    for (const [connId, entry] of Object.entries(state.connectors ?? {})) {
+      if (!Array.isArray(entry?.offFor)) continue
+      for (const botId of entry.offFor) addPattern(botId, `connector:${connId}`)
+    }
+    if (Array.isArray(state.mail?.offFor)) {
+      for (const botId of state.mail.offFor) addPattern(botId, 'connector:mail')
+    }
+
+    // 2. Legacy non-slot plugins.offFor.<pluginId> -> known prefixes/names or plugin:<id>
+    const formatPrefix = (prefix) => {
+      if (typeof prefix !== 'string' || prefix === '') return undefined
+      if (prefix.endsWith('*')) return prefix
+      return prefix.endsWith('_') ? `${prefix}*` : prefix
+    }
+    for (const [pluginId, offBots] of Object.entries(state.plugins?.offFor ?? {})) {
+      if (!Array.isArray(offBots) || offBots.length === 0) continue
+      const customEntry = own(state.plugins?.custom, pluginId)
+      if (
+        slotPlugins.has(pluginId)
+        || pluginId.startsWith('builtin:')
+        || customEntry?.slot
+      ) {
+        continue
+      }
+      const patterns = new Set()
+      const known = own(state.plugins?.knownPrefixes, pluginId)
+      for (const prefix of Array.isArray(known) ? known : []) {
+        const formatted = formatPrefix(prefix)
+        if (formatted) patterns.add(formatted)
+      }
+      const snapshotEntry = own(state.plugins?.snapshots, pluginId)
+      for (const entry of [customEntry, snapshotEntry]) {
+        for (const prefix of Array.isArray(entry?.toolPrefixes) ? entry.toolPrefixes : []) {
+          const formatted = formatPrefix(prefix)
+          if (formatted) patterns.add(formatted)
+        }
+        for (const toolName of Array.isArray(entry?.toolNames) ? entry.toolNames : []) {
+          if (typeof toolName === 'string' && toolName !== '') patterns.add(toolName)
+        }
+      }
+      if (pluginId.startsWith('mcp:')) patterns.add(pluginId)
+      if (patterns.size === 0) patterns.add(`plugin:${pluginId}`)
+      for (const botId of offBots) {
+        for (const pattern of patterns) addPattern(botId, pattern)
+      }
+    }
+
+    if (extraDenyByBot.size === 0) return false
+    let changed = false
+    for (const [botId, additions] of extraDenyByBot) {
+      const bot = state.bots[botId]
+      const current = bot.dshAccess !== undefined ? normalizeDshAccess(bot.dshAccess) : normalizeDshAccess(undefined)
+      const denySet = new Set(current.deny)
+      let botChanged = bot.dshAccess === undefined
+      for (const pattern of additions) {
+        if (!denySet.has(pattern)) {
+          denySet.add(pattern)
+          botChanged = true
+        }
+      }
+      if (botChanged) {
+        bot.dshAccess = normalizeDshAccess({ ...current, deny: [...denySet] })
+        changed = true
+      }
+    }
+    state.dshAccessMigrated = true
+    return changed || true
+  }
+
     // Unnamed groups from before names followed their members may still list old names.
     const stale = Object.values(state.rooms).filter(room => !room.named && room.name !== rt.autoRoomName(room.members))
     for (const room of stale) room.name = rt.autoRoomName(room.members)
+    const migratedDshAccess = migrateLegacyOffFor(writer)
+    if (migratedDshAccess) migrated = true
     indexSessions()
     for (const listener of adoptListeners) {
       try { listener() } catch (error) { warn('ds-bot: adopted listener failed: %s', error) }
     }
-    return { migrated: migrated || stale.length > 0, stale, foldedOpenParts }
+    return { migrated: migrated || stale.length > 0, stale, foldedOpenParts, migratedDshAccess }
   }
 
   const hasLoaded = () => storeReady
@@ -1074,10 +1166,20 @@ export function install(rt) {
     return tracked
   }
 
+  const backupPreRestructureState = () => {
+    const backupPath = `${statePath}.pre-restructure.bak`
+    if (!existsSync(statePath) || existsSync(backupPath)) return
+    try {
+      copyFileSync(statePath, backupPath)
+    } catch (error) {
+      warn('ds-bot: backing up state to %s failed: %s', backupPath, error)
+    }
+  }
+
   const load = () => loaded ??= (async () => {
     claimLock()
     if (holder !== undefined) warn('ds-bot: %s', readOnly())
-    const { migrated, stale } = adopt(readFileState())
+    const { migrated, stale, migratedDshAccess } = adopt(readFileState())
     storeReady = true
     notifyStoreSync()
     if (holder !== undefined) {
@@ -1100,6 +1202,7 @@ export function install(rt) {
     const storageMigrated = stuck === undefined ? await runStorageMigrations() : false
     void retireParts()
     if ((migrated || storageMigrated) && stuck === undefined) {
+      if (migratedDshAccess) backupPreRestructureState()
       // A failed write must not poison `loaded`: the migrated state stays in
       // memory and the next save() writes it.
       try {

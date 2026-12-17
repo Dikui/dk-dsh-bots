@@ -8,7 +8,19 @@ import { readAvatar } from './avatar.js'
 import { botWebTools } from './bot-web.js'
 import { installBotSkills } from './bot-skills.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
-import { evaluatePromptSection, evaluateTool, matchesToolPattern, normalizeDshAccess, WORKSPACE_TOOLS } from './bot-access-policy.js'
+import { CONNECTOR_OFF_TARGETS, isBotConnectorTool } from './bot-mcp.js'
+import {
+  DSH_IM_TOOLS,
+  evaluatePromptSection,
+  evaluateTool,
+  excludedMcpServersOf,
+  isAllowlistIsolation,
+  isBotConnectorDisabled,
+  matchesDshDeny,
+  matchesToolPattern,
+  normalizeDshAccess,
+  WORKSPACE_TOOLS,
+} from './bot-access-policy.js'
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
 import {
   CATALOG_PACK_TOOLS,
@@ -166,8 +178,14 @@ export function toolSchemasByName(ctx, agent, names) {
 const BLOCKING_QUESTION_TOOL = 'ask_user_question'
 const GOAL_TOOLS = ['create_goal', 'update_goal', 'get_goal']
 const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph', 'spawn_teammate', 'wait_agent', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
-const HIDDEN_TOOL_GROUPS = [[BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS], DELEGATION_TOOLS]
+const HIDDEN_TOOL_GROUPS = [
+  [BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS],
+  DELEGATION_TOOLS,
+  DSH_IM_TOOLS,
+  ['session_search', 'dsh-cua', 'cua_run_code', 'plugin_manager'],
+]
 const HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()
+const HIDDEN_TOOL_SET = new Set(HIDDEN_TOOLS)
 // DSH's subagent control plugin registers a required `subagent:identity` runtime context
 // telling every root Session `Your name is "lead".` after the user message, which overrides
 // `bot-identity`. Shadowing it on each Bot Session's scope suppresses it in both `assemble()`
@@ -2370,19 +2388,24 @@ export function install(rt) {
   // turned-off connector or denied plugin tools are never visible in scoped
   // schema reads or pre-queued SystemPrompt.assemble() calls (#3000).
   const DELEGATABLE_GLOBAL_TOOLS = ['web_search', 'web_fetch', 'skill']
+  const UNOWNED_CONFLICT_TOOLS_SET = new Set(['job_list', 'job_kill', 'job_output'])
+  const teamToolNameSet = () => new Set((rt.teamTools ?? []).map(def => def?.name).filter(Boolean))
   const isDelegatedOrAllowedGlobal = (name) => {
-    if (WORKSPACE_TOOLS.has(name) || name === 'skill') return true
+    const teamNames = teamToolNameSet()
     for (const held of scoped.values()) {
+      if (held.isolationMode !== 'allow') continue
+      if (WORKSPACE_TOOLS.has(name) || name === 'skill') return true
       const sid = held.agent?.session?.id
       const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
       if (bot?.dshAccess?.allow?.length) {
         if (normalizeDshAccess(bot.dshAccess).allow.some(pattern => matchesToolPattern(name, pattern))) return true
       }
     }
-    return false
+    return teamNames.has('__never__')
   }
   const anyBotHasAllow = () => {
     for (const held of scoped.values()) {
+      if (held.isolationMode === 'allow') return true
       const sid = held.agent?.session?.id
       const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
       if (bot?.dshAccess?.allow?.length) return true
@@ -2408,7 +2431,7 @@ export function install(rt) {
         delegatableChanged = added.some(isDelegatedOrAllowedGlobal)
       } else {
         for (const held of scoped.values()) {
-          if (!held.isolated) continue
+          if (!held.isolated || held.isolationMode !== 'allow') continue
           if (DELEGATABLE_GLOBAL_TOOLS.some(name => current.has(name) !== (held.nativeGlobals?.has(name) === true))) {
             delegatableChanged = true
             break
@@ -2427,6 +2450,8 @@ export function install(rt) {
     }
     if (delegatableChanged) delegatableGlobalRevision += 1
     if (added.length === 0) return
+    const teamNames = teamToolNameSet()
+    const hasNativeConnectorTargets = typeof rt.connectorOffFor?.[CONNECTOR_OFF_TARGETS] === 'function'
     withToolMutation(undefined, () => {
       for (const [id, held] of scoped.entries()) {
         const agent = held.agent
@@ -2434,16 +2459,51 @@ export function install(rt) {
         const fresh = added.filter(name => !held.added?.has(name))
         if (fresh.length === 0) continue
         const botId = rt.selfOf(id)
+        const bot = botId ? rt.botOf(botId) : undefined
         try {
-          if (!burstConnectorOff.has(botId)) {
-            const raw = rt.connectorOffFor?.(botId) ?? []
-            burstConnectorOff.set(botId, raw.length === 0 ? raw : raw.filter(Boolean))
+          if (!maskingHidden.has(agent)) {
+            const deniedHidden = (held.hiddenDenied ??= new Set())
+            const toDenyHidden = fresh.filter((name) => {
+              if (deniedHidden.has(name)) return false
+              if (HIDDEN_TOOL_SET.has(name) || name.startsWith('subagent')) return true
+              if (teamNames.has(name)) return false
+              if (UNOWNED_CONFLICT_TOOLS_SET.has(name)) return true
+              return false
+            })
+            addIncrementalDenials(agent, toDenyHidden, held.disposers, deniedHidden)
           }
-          const prefixes = burstConnectorOff.get(botId)
-          if (prefixes.length > 0 && !maskingConnectors.has(agent)) {
-            const denied = (held.connectorDenied ??= new Set())
-            const toDeny = fresh.filter(name => !denied.has(name) && prefixes.some(prefix => name.startsWith(prefix)))
-            addIncrementalDenials(agent, toDeny, (held.connectorLifts ??= []), denied)
+          if (bot?.dshAccess !== undefined && !held.relay && !maskingDshAccess.has(agent)) {
+            const dshAccess = normalizeDshAccess(bot.dshAccess)
+            if (dshAccess.deny.length > 0 || dshAccess.skills === false) {
+              const deniedAccess = (held.dshAccessDenied ??= new Set())
+              const toDenyAccess = fresh.filter(name => !deniedAccess.has(name) && (
+                (dshAccess.skills === false && name === 'skill')
+                || matchesDshDeny(rt, name, dshAccess, {
+                  isBotConnector: isBotConnectorTool(rt, name),
+                  isOwnedTool: teamNames.has(name),
+                })
+              ))
+              addIncrementalDenials(agent, toDenyAccess, (held.dshAccessLifts ??= []), deniedAccess)
+            }
+          }
+          if (hasNativeConnectorTargets) {
+            if (!maskingConnectors.has(agent)) {
+              const denied = (held.connectorDenied ??= new Set())
+              const toDeny = fresh.filter(name => !denied.has(name)
+                && isBotConnectorDisabled(rt, botId, name, { isOwnedTool: teamNames.has(name) }))
+              addIncrementalDenials(agent, toDeny, (held.connectorLifts ??= []), denied)
+            }
+          } else {
+            if (!burstConnectorOff.has(botId)) {
+              const raw = rt.connectorOffFor?.(botId) ?? []
+              burstConnectorOff.set(botId, raw.length === 0 ? raw : raw.filter(Boolean))
+            }
+            const prefixes = burstConnectorOff.get(botId)
+            if (prefixes.length > 0 && !maskingConnectors.has(agent)) {
+              const denied = (held.connectorDenied ??= new Set())
+              const toDeny = fresh.filter(name => !denied.has(name) && prefixes.some(prefix => name.startsWith(prefix)))
+              addIncrementalDenials(agent, toDeny, (held.connectorLifts ??= []), denied)
+            }
           }
           if (!burstPluginRules.has(botId)) {
             const rules = rt.pluginDeniedRules?.(botId)
@@ -2552,7 +2612,12 @@ export function install(rt) {
       for (const lift of held.pluginLifts ?? []) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
       held.pluginLifts = []
       held.pluginDenied = new Set()
+      for (const lift of held.dshAccessLifts ?? []) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
+      held.dshAccessLifts = []
+      held.dshAccessDenied = new Set()
       held.dshAccessSig = undefined
+      held.dshAccessEpochSig = undefined
+      held.isolationMode = undefined
       for (const dispose of held.disposers) {
         try { runSelfToolOp(() => dispose()) } catch (error) { rt.warn('ds-bot: a scoped tool of %s was not removed: %s', id, error) }
       }
@@ -2604,7 +2669,37 @@ export function install(rt) {
       void rt.syncBotSkillsScope?.(held.agent)
     }
   }
+  let suppressingEpochSync = false
+  const pendingEpochBumps = new Set()
+  const queueOrBumpEpoch = (id) => {
+    if (typeof rt.contextRuntime?.bumpEpoch !== 'function') return
+    if (reapplying || suppressingEpochSync) {
+      pendingEpochBumps.add(id)
+      return
+    }
+    suppressingEpochSync = true
+    try {
+      rt.contextRuntime.bumpEpoch(id, 'dsh-access-changed')
+    } finally {
+      suppressingEpochSync = false
+    }
+  }
+  const flushPendingEpochBumps = () => {
+    if (pendingEpochBumps.size === 0 || typeof rt.contextRuntime?.bumpEpoch !== 'function') {
+      pendingEpochBumps.clear()
+      return
+    }
+    const ids = [...pendingEpochBumps]
+    pendingEpochBumps.clear()
+    suppressingEpochSync = true
+    try {
+      for (const id of ids) rt.contextRuntime.bumpEpoch(id, 'dsh-access-changed')
+    } finally {
+      suppressingEpochSync = false
+    }
+  }
   const syncScopedTools = () => {
+    if (suppressingEpochSync) return
     withToolMutation(undefined, () => {
       for (const id of Array.from(scoped.keys())) {
         if (!rt.isBotSession(id) && !isRoomRelaySession(id)) unscope(id)
@@ -2653,6 +2748,15 @@ export function install(rt) {
     if (bot?.dshAccess === undefined) return undefined
     const norm = normalizeDshAccess(bot.dshAccess)
     return `${norm.mode}:${norm.skills ? 1 : 0}:${norm.deny.join(',')}:${norm.allow.join(',')}`
+  }
+
+  const dshAccessEpochSigFor = (botId, bot) => {
+    const access = dshAccessSigFor(bot) ?? ''
+    const conn = botId ? [...(rt.connectorOffFor?.(botId) ?? [])].filter(Boolean).sort().join(',') : ''
+    const plugin = botId ? rt.pluginDeniedRules?.(botId) : undefined
+    const pExact = plugin?.exact ? [...plugin.exact].sort().join(',') : ''
+    const pPrefix = plugin?.prefixes ? [...plugin.prefixes].sort().join(',') : ''
+    return `${access}|${conn}|${pExact}|${pPrefix}`
   }
 
   const supportsDirectGlobalLookup = () => (
@@ -2724,9 +2828,15 @@ export function install(rt) {
       }
       const nextDshAccessSig = dshAccessSigFor(self)
       const currentGlobalRevision = delegatableGlobalRevision
+      const allowlistMode = isAllowlistIsolation(rt, id, { bot: self })
+      const nextIsoMode = allowlistMode ? 'allow' : 'deny'
       if (
         held.isolated
-        && (held.dshAccessSig !== nextDshAccessSig || held.delegatableGlobalRevision !== currentGlobalRevision)
+        && (
+          held.dshAccessSig !== nextDshAccessSig
+          || held.isolationMode !== nextIsoMode
+          || (allowlistMode && held.delegatableGlobalRevision !== currentGlobalRevision)
+        )
         && typeof agent.ctx?.tools?.restrict === 'function'
       ) {
         if (typeof held.liftIsolation === 'function') {
@@ -2734,16 +2844,34 @@ export function install(rt) {
           held.liftIsolation = undefined
         }
         held.isolated = false
-        servedReader?.invalidate?.()
+        if (allowlistMode) servedReader?.invalidate?.()
       }
       let isolatedNames
       if (!held.isolated && typeof agent.ctx?.tools?.restrict === 'function') {
-        const { scopedNames, entries } = inheritedEntriesFor(agent, servedReader)
-        isolatedNames = scopedNames
-        held.liftIsolation = runSelfToolOp(() => restrictBotTools(agent, entries, relayOnly, { rt, sessionId: id }))
-        held.isolated = true
+        if (allowlistMode) {
+          const { scopedNames, entries } = inheritedEntriesFor(agent, servedReader)
+          isolatedNames = scopedNames
+          held.liftIsolation = runSelfToolOp(() => restrictBotTools(agent, entries, relayOnly, { rt, sessionId: id }))
+          held.isolationMode = 'allow'
+          held.isolated = true
+        } else {
+          held.liftIsolation = undefined
+          held.isolationMode = 'deny'
+          held.isolated = true
+          if (held.hiddenChecked !== true) {
+            const servedForHidden = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
+            if (held.nativeGlobals === undefined && !supportsDirectGlobalLookup()) isolatedNames = servedForHidden
+            maskHiddenTools(agent, held, servedForHidden, servedReader)
+          } else if (held.nativeGlobals === undefined && !supportsDirectGlobalLookup()) {
+            isolatedNames = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
+          }
+        }
       }
-      if (isolatedNames !== undefined || held.nativeGlobals === undefined || held.delegatableGlobalRevision !== currentGlobalRevision) {
+      if (
+        isolatedNames !== undefined
+        || held.nativeGlobals === undefined
+        || held.delegatableGlobalRevision !== currentGlobalRevision
+      ) {
         held.nativeGlobals = collectNativeGlobals(isolatedNames)
       }
       held.dshAccessSig = nextDshAccessSig
@@ -2758,22 +2886,25 @@ export function install(rt) {
       }
       const botId = owns ? rt.selfOf(id) : undefined
       const scopedDenied = botId ? (rt.pluginDeniedRules?.(botId)?.scopedDenied ?? new Set()) : new Set()
-      const connectorOffPrefixes = botId ? (rt.connectorOffFor?.(botId) ?? []) : []
-      const connectorDenied = name => connectorOffPrefixes.some(prefix => prefix && name.startsWith(prefix))
+      const connectorDenied = (name, def) => botId ? isBotConnectorDisabled(rt, botId, name, { isOwnedTool: true, toolDef: def }) : false
       const dshAccess = !relayOnly && self?.dshAccess !== undefined ? normalizeDshAccess(self.dshAccess) : undefined
-      const dshAccessDenied = name => dshAccess !== undefined
-        && ((dshAccess.skills === false && name === 'skill') || dshAccess.deny.some(pattern => matchesToolPattern(name, pattern)))
+      const dshAccessDenied = (name, def) => dshAccess !== undefined
+        && ((dshAccess.skills === false && name === 'skill') || matchesDshDeny(rt, name, dshAccess, {
+          isBotConnector: isBotConnectorTool(rt, name, { toolDef: def }),
+          isOwnedTool: true,
+        }))
       const hiddenScoped = relayOnly ? null : hiddenTeamToolsFor(id)
       const scopeKey = relayOnly ? 'relay' : scopeKeyOf(id)
       if (held?.tools === true) {
+        const teamDefByName = new Map((rt.teamTools ?? []).map(def => [def?.name, def]))
         if (!relayOnly && held.scopeKey !== scopeKey) {
           held.scopeKey = scopeKey
           for (const name of held.added ?? []) {
-            if (hiddenScoped.has(name) || dshAccessDenied(name) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
+            if (hiddenScoped.has(name) || dshAccessDenied(name, teamDefByName.get(name)) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
           }
         } else {
           for (const name of held.added ?? []) {
-            if (dshAccessDenied(name) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
+            if (dshAccessDenied(name, teamDefByName.get(name)) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
           }
         }
         for (const def of [...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])]) {
@@ -2781,8 +2912,8 @@ export function install(rt) {
           if (!relayOnly && hiddenScoped.has(def.name)) continue
           if (shouldSkipTeamToolForNative(id, def.name, relayOnly, held)) continue
           const deniedByPlugin = !relayOnly && scopedDenied.has(def.name)
-          const deniedByConnector = !relayOnly && connectorDenied(def.name)
-          const deniedByAccess = dshAccessDenied(def.name)
+          const deniedByConnector = !relayOnly && connectorDenied(def.name, def)
+          const deniedByAccess = dshAccessDenied(def.name, def)
           if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
           if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
           if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
@@ -2808,7 +2939,7 @@ export function install(rt) {
             rt.warn('ds-bot: team tool %s not added to %s: %s', def.name, id, error)
           }
         }
-        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !shouldSkipTeamToolForNative(id, def.name, relayOnly, held) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name)) && !dshAccessDenied(def.name) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
+        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !shouldSkipTeamToolForNative(id, def.name, relayOnly, held) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name, def)) && !dshAccessDenied(def.name, def) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
           retryBotTools(agent, held)
         } else {
           clearTimeout(held.retryTimer)
@@ -2832,8 +2963,8 @@ export function install(rt) {
         if (!relayOnly && hiddenScoped.has(def.name)) continue
         if (shouldSkipTeamToolForNative(id, def.name, relayOnly, held)) continue
         const deniedByPlugin = !relayOnly && scopedDenied.has(def.name)
-        const deniedByConnector = !relayOnly && connectorDenied(def.name)
-        const deniedByAccess = dshAccessDenied(def.name)
+        const deniedByConnector = !relayOnly && connectorDenied(def.name, def)
+        const deniedByAccess = dshAccessDenied(def.name, def)
         if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
         if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
@@ -2945,18 +3076,28 @@ export function install(rt) {
     maskingConnectors.add(agent)
     try {
       const botId = rt.selfOf(agent.session?.id)
-      const rawPrefixes = rt.connectorOffFor?.(botId) ?? []
+      const targetFn = rt.connectorOffFor?.[CONNECTOR_OFF_TARGETS]
+      const nativeTargets = typeof targetFn === 'function'
+        ? (botId ? targetFn(botId) : { mcpServers: [], directPrefixes: [] })
+        : undefined
+      const rawPrefixes = nativeTargets ? [] : (rt.connectorOffFor?.(botId) ?? [])
       const prefixes = rawPrefixes.length === 0 ? rawPrefixes : rawPrefixes.filter(Boolean)
+      const hasOffRules = nativeTargets
+        ? (nativeTargets.mcpServers.length > 0 || nativeTargets.directPrefixes.length > 0)
+        : prefixes.length > 0
+      const teamNames = teamToolNameSet()
 
-      // 1. Sync Agent-scoped team tools matching off connector prefixes (e.g. mail_*).
-      if ((prefixes.length > 0 || (held.connectorHiddenScoped?.size ?? 0) > 0)
+      // 1. Sync Agent-scoped team tools matching off connector switches.
+      if ((hasOffRules || (held.connectorHiddenScoped?.size ?? 0) > 0)
         && held.tools === true && !held.relay && typeof agent.ctx?.tools?.register === 'function') {
         const hiddenScoped = (held.connectorHiddenScoped ??= new Set())
         let hiddenTeam
         let pluginScopedDenied
         let scopedChanged = false
         for (const def of rt.teamTools) {
-          const shouldHide = prefixes.some(prefix => def.name.startsWith(prefix))
+          const shouldHide = botId
+            ? isBotConnectorDisabled(rt, botId, def.name, { isOwnedTool: true, toolDef: def })
+            : false
           if (shouldHide) {
             hiddenScoped.add(def.name)
             if (held.toolLifts?.has(def.name) === true || held.added?.has(def.name) === true) {
@@ -2988,7 +3129,7 @@ export function install(rt) {
       if (typeof agent.ctx?.tools?.restrict !== 'function') return false
       // Fast path when no connector is off: lift any stale restrictions without
       // enumerating served tool names (#3000).
-      if (prefixes.length === 0) {
+      if (!hasOffRules) {
         if ((held.connectorLifts?.length ?? 0) === 0 && (held.connectorDenied?.size ?? 0) === 0) return false
         const prevLifts = held.connectorLifts ?? []
         const hadDenied = (held.connectorDenied?.size ?? 0) > 0
@@ -3009,15 +3150,29 @@ export function install(rt) {
         served = new Set(rawServed)
         for (const name of held.connectorDenied) served.add(name)
       }
+      const matchGlobalConnectorOff = (name, rule) => {
+        if (nativeTargets === undefined) return name.startsWith(rule)
+        if (rule.kind === 'direct') return name.startsWith(rule.prefix)
+        return (isBotConnectorTool(rt, name, { server: rule.server }) || teamNames.has(name))
+          && name.startsWith(`mcp__${rule.server}__`)
+      }
+      const rules = nativeTargets
+        ? [
+          ...nativeTargets.mcpServers.map(server => ({ kind: 'mcp', server })),
+          ...nativeTargets.directPrefixes.map(prefix => ({ kind: 'direct', prefix })),
+        ]
+        : prefixes.map(prefix => ({ kind: 'legacy', prefix }))
       // One restrict() per connector: one per tool would take the scope once for each.
-      // A tool two prefixes match is denied once, by the first prefix that names it.
+      // A tool two rules match is denied once, by the first rule that names it.
       const deny = new Set()
       const groups = []
       if (served !== undefined) {
-        for (const prefix of prefixes) {
+        for (const rule of rules) {
           const names = []
           for (const name of served) {
-            if (!deny.has(name) && !held.added?.has(name) && name.startsWith(prefix)) names.push(name)
+            if (deny.has(name) || held.added?.has(name)) continue
+            const matches = nativeTargets ? matchGlobalConnectorOff(name, rule) : name.startsWith(rule.prefix)
+            if (matches) names.push(name)
           }
           if (names.length === 0) continue
           groups.push(names)
@@ -3029,7 +3184,11 @@ export function install(rt) {
         // the off connectors, so keep them until enumeration recovers, fail closed.
         const kept = []
         for (const name of held.connectorDenied ?? []) {
-          if (!held.added?.has(name) && prefixes.some(prefix => name.startsWith(prefix))) kept.push(name)
+          if (held.added?.has(name)) continue
+          const matches = nativeTargets
+            ? rules.some(rule => matchGlobalConnectorOff(name, rule))
+            : prefixes.some(prefix => name.startsWith(prefix))
+          if (matches) kept.push(name)
         }
         if (kept.length > 0) groups.push(kept)
         for (const name of kept) deny.add(name)
@@ -3271,28 +3430,143 @@ export function install(rt) {
       maskingTaskGlobals.delete(agent)
     }
   }
+  const maskingDshAccess = new WeakSet()
+  const maskDshAccessTools = (agent, held, servedReader) => {
+    if (maskingDshAccess.has(agent)) return false
+    if (typeof agent?.ctx?.tools?.restrict !== 'function') return false
+    const id = agent.session?.id
+    const botId = rt.isBotSession(id) ? rt.selfOf(id) : undefined
+    const bot = botId ? rt.botOf(botId) : undefined
+    const dshAccess = !held.relay && bot?.dshAccess !== undefined ? normalizeDshAccess(bot.dshAccess) : undefined
+    const hasRules = dshAccess !== undefined && (dshAccess.deny.length > 0 || dshAccess.skills === false)
+    if (!hasRules) {
+      if ((held.dshAccessLifts?.length ?? 0) === 0 && (held.dshAccessDenied?.size ?? 0) === 0) return false
+      maskingDshAccess.add(agent)
+      try {
+        const prevLifts = held.dshAccessLifts ?? []
+        const hadDenied = (held.dshAccessDenied?.size ?? 0) > 0
+        held.dshAccessLifts = []
+        held.dshAccessDenied = new Set()
+        for (const lift of prevLifts) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
+        servedReader?.invalidate()
+        return prevLifts.length > 0 || hadDenied
+      } finally {
+        maskingDshAccess.delete(agent)
+      }
+    }
+    maskingDshAccess.add(agent)
+    try {
+      const teamNames = teamToolNameSet()
+      const excludedServers = excludedMcpServersOf(dshAccess)
+      const deny = new Set()
+      for (const server of excludedServers) {
+        const loadTools = `mcp__${server}__load_tools`
+        if (!held.added?.has(loadTools) && !isBotConnectorTool(rt, loadTools)) {
+          deny.add(loadTools)
+        }
+      }
+      if (dshAccess.skills === false && !held.added?.has('skill')) deny.add('skill')
+
+      if (dshAccess.deny.length > 0) {
+        const rawServed = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
+        let served = rawServed
+        if (rawServed !== undefined && (held.dshAccessDenied?.size ?? 0) > 0) {
+          served = new Set(rawServed)
+          for (const name of held.dshAccessDenied) served.add(name)
+        }
+        if (served !== undefined) {
+          for (const name of served) {
+            if (deny.has(name) || held.added?.has(name)) continue
+            if (matchesDshDeny(rt, name, dshAccess, {
+              isBotConnector: isBotConnectorTool(rt, name),
+              isOwnedTool: teamNames.has(name),
+            })) {
+              deny.add(name)
+            }
+          }
+        } else {
+          for (const name of held.dshAccessDenied ?? []) {
+            if (held.added?.has(name)) continue
+            if (matchesDshDeny(rt, name, dshAccess, {
+              isBotConnector: isBotConnectorTool(rt, name),
+              isOwnedTool: teamNames.has(name),
+            })) {
+              deny.add(name)
+            }
+          }
+        }
+      }
+
+      const before = held.dshAccessDenied ?? new Set()
+      if (deny.size === before.size && [...deny].every(name => before.has(name))) return false
+
+      const prevLifts = held.dshAccessLifts ?? []
+      held.dshAccessLifts = []
+      held.dshAccessDenied = new Set()
+      for (const lift of prevLifts) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
+
+      if (deny.size === 0) {
+        if (prevLifts.length > 0) servedReader?.invalidate()
+        return prevLifts.length > 0 || before.size > 0
+      }
+
+      const names = [...deny]
+      const applied = new Set()
+      try {
+        const lift = runSelfToolOp(() => agent.ctx.tools.restrict({ deny: names }))
+        if (typeof lift === 'function') held.dshAccessLifts.push(lift)
+        for (const name of names) applied.add(name)
+      } catch {
+        for (const name of names) {
+          try {
+            const lift = runSelfToolOp(() => agent.ctx.tools.restrict({ deny: [name] }))
+            if (typeof lift === 'function') held.dshAccessLifts.push(lift)
+            applied.add(name)
+          } catch { /* scoped or unavailable tool cannot be restricted via inherited deny */ }
+        }
+      }
+      held.dshAccessDenied = applied
+      if (prevLifts.length > 0) servedReader?.invalidate()
+      else if (applied.size > 0) servedReader?.removeDenied(applied)
+      return didLiftDenied(before, applied)
+    } finally {
+      maskingDshAccess.delete(agent)
+    }
+  }
+
   const maskingHidden = new WeakSet()
   const maskHiddenTools = (agent, held, served, servedReader) => {
     if (maskingHidden.has(agent)) return
     if (typeof agent?.ctx?.tools?.restrict !== 'function') return
+    const teamNames = teamToolNameSet()
     const denied = (held.hiddenDenied ??= new Set())
     const pending = (held.hiddenPending ??= new Set())
     const initial = held.hiddenChecked !== true
     if (!initial && pending.size === 0) return
-    // Track actually-applied restrictions per tool name and retry only failed
-    // targets instead of a coarse boolean latch (#2553): if every restrict()
-    // call throws (even when enumerable), or one group lands while another
-    // fails under PTC, every unmasked target stays in `hiddenPending` for retry
-    // while already-masked Agents keep the zero-schema-read fast path.
     const groups = HIDDEN_TOOL_GROUPS
       .map(group => group.filter(name => !denied.has(name) && !held.added?.has(name)
         && (initial ? (served === undefined || served.has(name)) : pending.has(name))))
       .filter(group => group.length > 0)
+    if (initial && served !== undefined) {
+      const dynamicHidden = []
+      for (const name of served) {
+        if (denied.has(name) || held.added?.has(name)) continue
+        if (HIDDEN_TOOL_SET.has(name)) continue
+        if (
+          name.startsWith('subagent')
+          || (!teamNames.has(name) && UNOWNED_CONFLICT_TOOLS_SET.has(name))
+        ) {
+          dynamicHidden.push(name)
+        }
+      }
+      if (dynamicHidden.length > 0) groups.push(dynamicHidden)
+    }
     held.hiddenChecked = true
     if (groups.length === 0) return
     maskingHidden.add(agent)
     try {
       const newlyDenied = []
+      let lastRestrictError
       for (const deny of groups) {
         try {
           const lift = runSelfToolOp(() => agent.ctx.tools.restrict({ deny }))
@@ -3310,20 +3584,25 @@ export function install(rt) {
               denied.add(name)
               pending.delete(name)
               newlyDenied.push(name)
-            } catch {
-              // Keep failed names pending so later hideBotUnusedTools / reapplyToolMasks retry them.
+            } catch (error) {
+              lastRestrictError = error
               pending.add(name)
             }
           }
         }
       }
-      if (newlyDenied.length > 0) servedReader?.removeDenied(newlyDenied)
+      if (newlyDenied.length > 0) {
+        servedReader?.removeDenied(newlyDenied)
+      } else if (denied.size === 0 && pending.size > 0 && lastRestrictError !== undefined) {
+        held.hiddenChecked = false
+        throw lastRestrictError
+      }
     } finally {
       maskingHidden.delete(agent)
     }
   }
 
-  const applyAgentMasks = (agent, held, { isolateErrors = false, servedReader = createServedReader(agent) } = {}) => {
+  const applyAgentMasks = (agent, held, { isolateErrors = false, servedReader = createServedReader(agent), skipPendingHidden = false } = {}) => {
     const run = (label, fn) => {
       if (!isolateErrors) return fn() === true
       try {
@@ -3334,24 +3613,38 @@ export function install(rt) {
       }
     }
     const id = agent.session?.id
-    if (rt.isBotSession(id) && typeof agent.ctx?.tools?.restrict === 'function') {
-      const bot = rt.botOf(rt.selfOf(id))
-      const nextSig = dshAccessSigFor(bot)
-      const directNativeChanged = supportsDirectGlobalLookup()
-        && DELEGATABLE_GLOBAL_TOOLS.some(name => isDirectGlobalTool(name) !== (held.nativeGlobals?.has(name) === true))
-      if (
-        nextSig !== held.dshAccessSig
-        || held.delegatableGlobalRevision !== delegatableGlobalRevision
-        || directNativeChanged
-      ) {
-        run('dshAccess isolation sync', () => {
-          shareBotTools(agent, servedReader)
-        })
-        if (nextSig !== held.dshAccessSig) void rt.syncBotSkillsScope?.(agent)
+    if (rt.isBotSession(id)) {
+      const botId = rt.selfOf(id)
+      const bot = rt.botOf(botId)
+      const nextEpochSig = dshAccessEpochSigFor(botId, bot)
+      if (held.dshAccessEpochSig === undefined) {
+        held.dshAccessEpochSig = nextEpochSig
+      } else if (held.dshAccessEpochSig !== nextEpochSig) {
+        held.dshAccessEpochSig = nextEpochSig
+        queueOrBumpEpoch(id)
+      }
+      if (typeof agent.ctx?.tools?.restrict === 'function') {
+        const nextSig = dshAccessSigFor(bot)
+        const allowlistMode = isAllowlistIsolation(rt, id, { bot })
+        const nextIsoMode = allowlistMode ? 'allow' : 'deny'
+        const directNativeChanged = allowlistMode
+          && supportsDirectGlobalLookup()
+          && DELEGATABLE_GLOBAL_TOOLS.some(name => isDirectGlobalTool(name) !== (held.nativeGlobals?.has(name) === true))
+        if (
+          nextSig !== held.dshAccessSig
+          || held.isolationMode !== nextIsoMode
+          || (allowlistMode && (held.delegatableGlobalRevision !== delegatableGlobalRevision || directNativeChanged))
+        ) {
+          const prevSig = held.dshAccessSig
+          run('dshAccess isolation sync', () => {
+            shareBotTools(agent, servedReader)
+          })
+          if (nextSig !== prevSig) void rt.syncBotSkillsScope?.(agent)
+        }
       }
     }
     if (rt.isBotSession(id) && typeof agent.ctx?.tools?.restrict === 'function'
-      && (held.hiddenChecked !== true || (held.hiddenPending?.size ?? 0) > 0)) {
+      && (held.hiddenChecked !== true || (!skipPendingHidden && (held.hiddenPending?.size ?? 0) > 0))) {
       run('hidden tool mask', () => {
         const served = held.hiddenChecked !== true ? servedReader.read() : undefined
         maskHiddenTools(agent, held, served, servedReader)
@@ -3360,14 +3653,18 @@ export function install(rt) {
     run('task tool mask', () => maskTaskGlobalTools(agent, held, servedReader))
     const connectorLifted = run('connector mask', () => maskConnectorTools(agent, held, servedReader))
     const pluginLifted = run('plugin mask', () => maskPluginTools(agent, held, servedReader))
+    const dshAccessLifted = run('dshAccess mask', () => maskDshAccessTools(agent, held, servedReader))
     // If a later mask lifted a restriction, an earlier mask may not have seen the
     // tool while it was hidden. Re-run earlier masks once on this same agent so
     // overlapping denials converge in O(1) without fanning out across other Bots.
-    if (connectorLifted || pluginLifted) {
+    if (connectorLifted || pluginLifted || dshAccessLifted) {
       run('task tool mask', () => maskTaskGlobalTools(agent, held, servedReader))
     }
-    if (pluginLifted) {
+    if (pluginLifted || dshAccessLifted) {
       run('connector mask', () => maskConnectorTools(agent, held, servedReader))
+    }
+    if (dshAccessLifted) {
+      run('plugin mask', () => maskPluginTools(agent, held, servedReader))
     }
   }
 
@@ -3416,6 +3713,7 @@ export function install(rt) {
       } while (reapplyQueued && !isContextDisposing())
     } finally {
       reapplying = false
+      flushPendingEpochBumps()
     }
   }
 
@@ -3453,6 +3751,7 @@ export function install(rt) {
       return
     }
     withToolMutation(id, () => {
+      const hadHiddenBefore = scoped.get(id)?.hiddenChecked === true
       // Isolation and deny masks consume the same pre-restriction inherited names.
       const servedReader = createServedReader(agent)
       shareBotTools(agent, servedReader)
@@ -3474,7 +3773,7 @@ export function install(rt) {
       held.agent = agent
       scoped.set(id, held)
       shadowHiddenContexts(agent, held)
-      applyAgentMasks(agent, held, { isolateErrors: false, servedReader })
+      applyAgentMasks(agent, held, { isolateErrors: false, servedReader, skipPendingHidden: !hadHiddenBefore })
     })
   }
   ctx.on('tools/change', () => {
@@ -3604,6 +3903,7 @@ export function install(rt) {
     const isRelay = isRoomRelaySession(id)
     const hasBridgedTool = name => bridged?.has(name) && !hidden.has(name) && scopedTools?.has(name) === true
     const dropTool = tool => hidden.has(tool?.name) || !evaluateTool(rt, id, tool?.name, {
+      toolDef: tool,
       held,
       isRelay,
       requireScoped: true,
@@ -3694,6 +3994,7 @@ export function install(rt) {
     const held = scoped.get(options.sessionId)
     const isRelay = isRoomRelaySession(options.sessionId)
     const enabled = options.tools.filter(tool => evaluateTool(rt, options.sessionId, tool?.name, {
+      toolDef: tool,
       held,
       isRelay,
       requireScoped: true,

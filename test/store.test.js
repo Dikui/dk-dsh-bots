@@ -1058,3 +1058,71 @@ test('a required save rejects with ELOCKLOST when reclaiming a lock adopts a cha
   assert.equal(disk.revision, 2)
   assert.equal(disk.views.s1?.id, 'v1')
 })
+
+test('migrates legacy connectors.offFor and non-slot plugins.offFor into bot.dshAccess with a one-time .pre-restructure.bak backup', async (t) => {
+  const legacyState = {
+    version: 1,
+    bots: {
+      b1: { id: 'b1', name: 'One' },
+      b2: { id: 'b2', name: 'Two', dshAccess: { mode: 'restrict', allow: ['web_fetch'], deny: ['custom_x'] } },
+    },
+    rooms: {},
+    connectors: {
+      notion: { offFor: ['b1', 'b2'] },
+    },
+    mail: { accounts: [], offFor: ['b1'] },
+    plugins: {
+      slots: { browser: 'builtin:readonly' },
+      enabled: {},
+      offFor: { p1: ['b1'], 'dsh:dsh-ego-browser': ['b1'] },
+      knownPrefixes: { p1: ['p1_'] },
+      custom: {},
+      snapshots: {},
+      sources: [],
+    },
+  }
+  const rawBefore = JSON.stringify(legacyState)
+  const { rt, statePath, dispose } = runtime(t, rawBefore)
+  await rt.load()
+
+  // Backup file created once with exact pre-migration state bytes before save.
+  const bakPath = `${statePath}.pre-restructure.bak`
+  assert.equal(fs.existsSync(bakPath), true, 'state.json.pre-restructure.bak created on first migration')
+  assert.equal(fs.readFileSync(bakPath, 'utf8'), rawBefore)
+
+  // Migrated rules respect bot-mcp connector vs DSH MCP namespace separation and skip slot plugins.
+  assert.deepEqual(rt.state.bots.b1.dshAccess, {
+    mode: 'inherit',
+    skills: true,
+    allow: [],
+    deny: ['connector:notion', 'connector:mail', 'p1_*'],
+  })
+  assert.deepEqual(rt.state.bots.b2.dshAccess, {
+    mode: 'restrict',
+    skills: true,
+    allow: ['web_fetch'],
+    deny: ['custom_x', 'connector:notion'],
+  })
+  assert.equal(rt.state.dshAccessMigrated, true)
+  // Legacy offFor fields remain intact for read-only compatibility.
+  assert.deepEqual(rt.state.connectors.notion.offFor, ['b1', 'b2'])
+  assert.deepEqual(rt.state.mail.offFor, ['b1'])
+  assert.deepEqual(rt.state.plugins.offFor.p1, ['b1'])
+
+  // User later clears b1.dshAccess.deny; reloading must be idempotent and never recreate migrated entries or overwrite .bak.
+  rt.state.bots.b1.dshAccess = { mode: 'inherit', skills: true, allow: [], deny: [] }
+  await rt.save()
+  await dispose()
+
+  const rt2 = runtime(t)
+  fs.writeFileSync(rt2.statePath, fs.readFileSync(statePath, 'utf8'))
+  fs.writeFileSync(`${rt2.statePath}.pre-restructure.bak`, 'sentinel-keep-bak')
+  await rt2.rt.load()
+  assert.deepEqual(rt2.rt.state.bots.b1.dshAccess.deny, [], 'idempotent reload does not re-add cleared denials')
+  assert.equal(fs.readFileSync(`${rt2.statePath}.pre-restructure.bak`, 'utf8'), 'sentinel-keep-bak', 'never overwrites existing pre-restructure backup')
+
+  // Clean state with no legacy offFor does NOT create a .pre-restructure.bak file.
+  const clean = runtime(t, { version: 1, bots: { clean: { id: 'clean', name: 'Clean' } }, rooms: {} })
+  await clean.rt.load()
+  assert.equal(fs.existsSync(`${clean.statePath}.pre-restructure.bak`), false)
+})

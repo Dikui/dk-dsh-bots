@@ -17,6 +17,68 @@ export function botMcpContext(ctx, tools) {
   }
 }
 
+export const CONNECTOR_OFF_TARGETS = Symbol.for('ds-bot.connectorOffTargets')
+
+const BOT_CONNECTOR_DEFS = new WeakSet()
+const BOT_CONNECTOR_SERVER_OF_DEF = new WeakMap()
+// Per-rt refcounted map: rt -> Map<toolName, Map<serverName, number>>
+const CONNECTOR_TOOLS_BY_RT = new WeakMap()
+
+function parseMcpToolServer(toolName) {
+  if (typeof toolName !== 'string' || !toolName.startsWith('mcp__')) return undefined
+  const rest = toolName.slice(5)
+  const sep = rest.indexOf('__')
+  return sep > 0 ? rest.slice(0, sep) : undefined
+}
+
+function recordConnectorTool(rt, def, serverName) {
+  if (!def || typeof def.name !== 'string') return
+  const server = serverName || parseMcpToolServer(def.name) || ''
+  BOT_CONNECTOR_DEFS.add(def)
+  BOT_CONNECTOR_SERVER_OF_DEF.set(def, server)
+  if (!rt || typeof rt !== 'object') return
+  let byTool = CONNECTOR_TOOLS_BY_RT.get(rt)
+  if (!byTool) {
+    byTool = new Map()
+    CONNECTOR_TOOLS_BY_RT.set(rt, byTool)
+  }
+  let servers = byTool.get(def.name)
+  if (!servers) {
+    servers = new Map()
+    byTool.set(def.name, servers)
+  }
+  servers.set(server, (servers.get(server) ?? 0) + 1)
+}
+
+function unrecordConnectorTool(rt, def) {
+  if (!rt || typeof rt !== 'object' || !def || typeof def.name !== 'string') return
+  const byTool = CONNECTOR_TOOLS_BY_RT.get(rt)
+  const servers = byTool?.get(def.name)
+  if (!servers) return
+  const server = BOT_CONNECTOR_SERVER_OF_DEF.get(def) ?? parseMcpToolServer(def.name) ?? ''
+  const next = (servers.get(server) ?? 0) - 1
+  if (next <= 0) servers.delete(server)
+  else servers.set(server, next)
+  if (servers.size === 0) byTool.delete(def.name)
+}
+
+/** Whether `def` was registered by a Bots-own `bot-mcp.js` connector. */
+export function isBotConnectorToolDef(def) {
+  return Boolean(def && BOT_CONNECTOR_DEFS.has(def))
+}
+
+/** Whether `toolName` (or `toolDef`) belongs to an active Bots-own `bot-mcp.js` connector. */
+export function isBotConnectorTool(rt, toolName, { server, toolDef } = {}) {
+  if (toolDef && BOT_CONNECTOR_DEFS.has(toolDef)) {
+    if (!server) return true
+    return BOT_CONNECTOR_SERVER_OF_DEF.get(toolDef) === server
+  }
+  if (!rt || typeof rt !== 'object' || typeof toolName !== 'string') return false
+  const servers = CONNECTOR_TOOLS_BY_RT.get(rt)?.get(toolName)
+  if (!servers || servers.size === 0) return false
+  return server ? servers.has(server) : true
+}
+
 export function mountBotConnector(rt, plugin, config) {
   if (!rt.addTeamTool || !rt.removeTeamTool) throw new Error('Bot connector registrar unavailable.')
   let closed = false
@@ -25,10 +87,14 @@ export function mountBotConnector(rt, plugin, config) {
     register(def) {
       if (closed || !def?.name?.startsWith(`mcp__${config.serverName}__`)) throw new Error('Invalid Bot connector registration.')
       if (rt.teamTools.some(tool => tool.name === def.name)) throw new Error(`Duplicate connector tool: ${def.name}`)
+      recordConnectorTool(rt, def, config?.serverName)
       rt.addTeamTool(def)
       owned.add(def)
       return () => {
-        if (owned.delete(def) && rt.teamTools.includes(def)) rt.removeTeamTool(def.name)
+        if (owned.delete(def)) {
+          unrecordConnectorTool(rt, def)
+          if (rt.teamTools.includes(def)) rt.removeTeamTool(def.name)
+        }
       }
     },
   })
@@ -37,7 +103,10 @@ export function mountBotConnector(rt, plugin, config) {
     if (closed) return
     closed = true
     try {
-      for (const def of owned) if (rt.teamTools.includes(def)) rt.removeTeamTool(def.name)
+      for (const def of owned) {
+        unrecordConnectorTool(rt, def)
+        if (rt.teamTools.includes(def)) rt.removeTeamTool(def.name)
+      }
       owned.clear()
     } finally {
       try { await fiber?.dispose() } finally { await release?.() }

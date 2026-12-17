@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { own } from '../store.js'
+import { bumpBotSessionEpochs } from '../bot-access-policy.js'
 import { botMcpContext } from '../bot-mcp.js'
 import { encodeUrlComponent } from '../secrets.js'
 import {
@@ -3525,6 +3526,7 @@ function oversizedConsentMessage(hashError) {
     else store.offFor[id] = [...current]
     lastSyncSignature = fingerprint(store)
     await rt.save()
+    bumpBotSessionEpochs(rt, [targetBot], 'plugin-access-changed')
     rt.reapplyToolMasks?.()
     return buildPluginsView()
   }
@@ -4036,11 +4038,29 @@ function oversizedConsentMessage(hashError) {
     buildPluginsView,
     setSlot,
   }
+  function isPluginToolForId(pluginId, toolName) {
+    if (typeof pluginId !== 'string' || pluginId === '' || typeof toolName !== 'string' || toolName === '') return false
+    const store = pluginStore()
+    const customEntry = own(store.custom, pluginId)
+    const snapshotEntry = own(store.snapshots, pluginId)
+    const known = own(store.knownPrefixes, pluginId)
+    for (const list of [known, customEntry?.toolPrefixes, snapshotEntry?.toolPrefixes]) {
+      if (Array.isArray(list) && list.some(p => typeof p === 'string' && p !== '' && toolName.startsWith(p))) return true
+    }
+    for (const entry of [customEntry, snapshotEntry]) {
+      if (Array.isArray(entry?.toolNames) && entry.toolNames.includes(toolName)) return true
+    }
+    if (pluginId.startsWith('mcp:') && toolName.startsWith(`mcp__${pluginId.slice(4)}__`)) return true
+    const serverName = mcpServerNameOf(pluginId)
+    return typeof serverName === 'string' && serverName !== '' && toolName.startsWith(`mcp__${serverName}__`)
+  }
+
   rt.pluginEndpoint = pluginEndpoint
   rt.pluginsSummary = summaryView
   rt.pluginDeniedRules = pluginDeniedRules
   rt.isBridgedPluginPromptSection = isBridgedPluginPromptSection
   rt.isPluginToolBlockedForBot = isPluginToolBlockedForBot
+  rt.isPluginToolForId = isPluginToolForId
   rt.reconcilePlugins = reconcileAll
   rt.onPluginsStoreSync = onPluginsStoreSync
 }
