@@ -1,6 +1,14 @@
 // Japanese (ja) localization for DS Bot client and DSH settings namespaces.
 
 export const JA = {
+  "Role Mode": "役割設定",
+  "Job title": "職種",
+  "Product manager": "プロダクトマネージャー",
+  "Architect": "アーキテクト",
+  "Software engineer": "ソフトウェアエンジニア",
+  "Code reviewer": "コードレビュアー",
+  "Test engineer": "テストエンジニア",
+  "Choose a role or enter your own. This does not change instructions or permissions.": "役割を選ぶか入力してください。指示や権限は変わりません。",
   'Install Grok CLI': 'Grok CLI をインストール',
   'Downloading Grok CLI…': 'Grok CLI をダウンロード中…',
   'Downloading Grok CLI… {percent}%': 'Grok CLI をダウンロード中… {percent}%',

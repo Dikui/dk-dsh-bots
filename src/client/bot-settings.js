@@ -7,7 +7,7 @@ import { lookOf, BotMark } from './mark.js'
 import { MODEL_SOURCES, ModelMenu, modelOf } from './model-menu.js'
 import { AgentPresetMenu, useAgentPresets } from './agent-preset-menu.js'
 import { presetHint, presetState, presetUpdate } from './agent-preset.js'
-import { CodeModeMenu, codeModeHint } from './code-mode-menu.js'
+import { RoleChoices } from './role-mode.js'
 import { botEngineOf } from './agent-routes.js'
 import { WorkingFolders } from './folder-menu.js'
 import { BotSchedules } from './schedules.js'
@@ -193,7 +193,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
   const [confirming, setConfirming] = useState(false)
   const { presets, dsBotDefault, error: presetError, refresh: refreshPresets } = useAgentPresets(actions)
   const [savingPreset, setSavingPreset] = useState(false)
-  const [savingCodeMode, setSavingCodeMode] = useState(false)
   const closeEditor = useCallback(() => setEditing(false), [])
   useEffect(() => {
     if (!confirming) return undefined
@@ -216,11 +215,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
     setSavingPreset(true)
     void Promise.resolve(run(actions.updateBot(bot.id, { agentPreset: next }))).finally(() => setSavingPreset(false))
   }
-  const saveCodeMode = (next) => {
-    if (readOnly || savingCodeMode) return
-    setSavingCodeMode(true)
-    void Promise.resolve(save({ codeMode: next })).finally(() => setSavingCodeMode(false))
-  }
   const duplicate = () => (readOnly ? undefined : run(actions.duplicateBot(bot.id).then(copy => actions.openSession(copy.id))))
   const remove = () => { if (readOnly) return; if (confirming) void run(actions.deleteBot(bot.id)); else setConfirming(true) }
   const modelNote = modelHint(bot, roster)
@@ -237,8 +231,14 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
         h('span', { className: 'bt-bs-name' }, bot.name),
         h('span', { className: 'bt-bs-sub' }, [bot.role, isMainBot ? t('Main Bot') : ''].filter(Boolean).join(' · ') || t('Bot')))),
     h(Card, { title: t('Profile') },
-      h(Row, { label: t('Name') }, h(InlineText, { label: t('Name'), value: bot.name, placeholder: 'Bob', required: true, maxLength: 40, disabled: readOnly, onSave: name => save({ name }) })),
-      h(Row, { label: t('Label') }, h(InlineText, { label: t('Label'), value: bot.role, placeholder: t('Research, admin…'), maxLength: 24, disabled: readOnly, onSave: role => save({ role }) }))),
+      h(Row, { label: t('Name') }, h(InlineText, { label: t('Name'), value: bot.name, placeholder: 'Bob', required: true, maxLength: 40, disabled: readOnly, onSave: name => save({ name }) }))),
+    h(Card, { title: t('Role Mode') },
+      h(Row, { label: t('Job title') }, h(InlineText, { label: t('Job title'), value: bot.role, placeholder: t('Research, admin…'), maxLength: 24, disabled: readOnly, onSave: role => save({ role }) })),
+      h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
+        h(RoleChoices, { value: bot.role, disabled: readOnly, onPick: role => save({ role }) }),
+        h('span', { className: 'bt-set-hint' }, t('Choose a role or enter your own. This does not change instructions or permissions.'))),
+      h(Row, { label: t('What this Bot does'), stack: true },
+        h(InlineText, { label: t('Instructions'), value: bot.instructions, multiline: true, disabled: readOnly, placeholder: t('What this Bot is responsible for…'), onSave: instructions => save({ instructions }) }))),
     h(RunModeCard, { bot, roster, actions, run, Card, disabled: readOnly, hint: modelNote, drawer }),
     !botEngineOf(bot) ? h(Card, { title: t('Agent preset') },
       h('div', { className: 'bt-set-row bt-bs-row' },
@@ -252,16 +252,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
         h(AgentPresetMenu, {
           value: bot.agentPreset, presets, dsBotDefault, error: presetError, onRefresh: refreshPresets,
           disabled: readOnly || savingPreset, onPick: savePreset,
-        }))) : null,
-    !botEngineOf(bot) ? h(Card, { title: t('Code mode') },
-      h('div', { className: 'bt-set-row bt-bs-row' },
-        h('span', { className: 'bt-set-copy' },
-          h('span', { className: 'bt-bs-label' }, t('Code mode')),
-          h('span', { className: 'bt-set-hint' }, codeModeHint(bot.codeMode))),
-        h(CodeModeMenu, {
-          value: bot.codeMode,
-          disabled: readOnly || savingCodeMode,
-          onPick: saveCodeMode,
         }))) : null,
     h(BotConnectors, { bot, roster, actions, run, Card, disabled: readOnly }),
     h(Card, { title: t('Working folder') },
@@ -283,9 +273,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
         disabled: readOnly || (bot.private !== true && (isMainBot || inGroup || !bot.workDir || bot.extraDirs?.length > 0)),
         onChange: value => save({ private: value }),
       })),
-    h(Card, { title: t('Instructions') },
-      h(Row, { label: t('What this Bot does'), stack: true },
-        h(InlineText, { label: t('Instructions'), value: bot.instructions, multiline: true, disabled: readOnly, placeholder: t('What this Bot is responsible for…'), onSave: instructions => save({ instructions }) }))),
     h(BotCapabilitiesCard, { bot, roster, actions, run, Card, disabled: readOnly }),
     h(BotComputerCard, { bot, roster, actions, run, Card, Row, disabled: readOnly }),
     h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly }),

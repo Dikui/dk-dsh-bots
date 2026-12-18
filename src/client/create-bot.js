@@ -1,6 +1,7 @@
 import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
+import { RoleChoices } from './role-mode.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
 import { DEFAULT_SHAPES, DEFAULT_COLORS } from './characters.js'
 import { ChevronLeftIcon, CloseIcon } from './icons.js'
@@ -58,7 +59,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setError('')
     setBusy(true)
     try {
-      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model, effort, brief, role: inline ? role : undefined, instructions: inline ? instructions : undefined, agentPreset: local ? undefined : pickedPreset, ownLook, sectionId: start?.sectionId }))
+      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model, effort, brief, role, instructions, agentPreset: local ? undefined : pickedPreset, ownLook, sectionId: start?.sectionId }))
       onCreated(bot)
     } catch (failure) {
       setError(failure?.message ?? String(failure))
@@ -112,13 +113,13 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
       }),
       problem ? h('span', { className: 'bt-note bt-danger' }, hostText(problem))
         : clash ? h('span', { className: 'bt-note bt-danger' }, t('A Bot named {name} already exists', { name: finalName })) : null),
-    // Only the Settings entry asks what the Bot does; New chat keeps its short form.
-    inline ? h('label', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, t('Label')),
-      h('input', { className: 'bt-input', value: role, placeholder: t('Research, admin…'), maxLength: 24, 'aria-label': t('Label'), onChange: event => setRole(event.target.value), onKeyDown: createOnEnter })) : null,
-    inline ? h('label', { className: 'bt-field' },
+    h('div', { className: 'bt-field' },
+      h('span', { className: 'bt-field-label' }, t('Role Mode')),
+      h('input', { className: 'bt-input', value: role, placeholder: t('Research, admin…'), maxLength: 24, 'aria-label': t('Job title'), onChange: event => setRole(event.target.value), onKeyDown: createOnEnter }),
+      h(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })),
+    h('label', { className: 'bt-field' },
       h('span', { className: 'bt-field-label' }, t('Instructions')),
-      h('textarea', { className: 'bt-input bt-input-area', value: instructions, placeholder: t('What this Bot is responsible for…'), 'aria-label': t('Instructions'), onChange: event => setInstructions(event.target.value) })) : null,
+      h('textarea', { className: 'bt-input bt-input-area', value: instructions, placeholder: t('What this Bot is responsible for…'), 'aria-label': t('Instructions'), onChange: event => setInstructions(event.target.value) })),
     h('div', { className: 'bt-field' },
       h('span', { className: 'bt-field-label' }, local && reading ? h(ReadingModels) : t('Model')),
       h(ModelMenu, {

@@ -1,6 +1,14 @@
 // French (fr) localization for DS Bot client and DSH settings namespaces.
 
 export const FR = {
+  "Role Mode": "Choix du rôle",
+  "Job title": "Poste",
+  "Product manager": "Chef de produit",
+  "Architect": "Architecte",
+  "Software engineer": "Ingénieur logiciel",
+  "Code reviewer": "Relecteur de code",
+  "Test engineer": "Ingénieur de test",
+  "Choose a role or enter your own. This does not change instructions or permissions.": "Choisissez un rôle ou saisissez le vôtre. Les instructions et les autorisations restent inchangées.",
   'Install Grok CLI': 'Installer Grok CLI',
   'Downloading Grok CLI…': 'Téléchargement de Grok CLI…',
   'Downloading Grok CLI… {percent}%': 'Téléchargement de Grok CLI… {percent}%',

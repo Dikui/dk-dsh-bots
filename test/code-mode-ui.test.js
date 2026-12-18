@@ -9,7 +9,6 @@ const documentFixture = { body: { nodeName: 'BODY' }, hidden: false }
 const { outputFiles } = await build({
   stdin: {
     contents: [
-      "export * from './src/client/code-mode-menu.js'",
       "export { BotSettingsForm } from './src/client/bot-settings.js'",
       "export { ToolCell, isBotTool } from './src/client/cells.js'",
     ].join('\n'),
@@ -19,8 +18,6 @@ const { outputFiles } = await build({
   external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
 
-let menusOpen = false
-const portals = []
 const Fragment = Symbol('Fragment')
 const h = (type, props, ...children) => ({ type, props: { ...props, children: children.flat(Infinity) } })
 const react = {
@@ -33,7 +30,7 @@ const react = {
   },
   useContext: ctx => ctx.value,
   useState: (initial) => {
-    const value = menusOpen && initial === null ? { left: 8, top: 40, width: 240 } : (typeof initial === 'function' ? initial() : initial)
+    const value = (typeof initial === 'function' ? initial() : initial)
     return [value, () => {}]
   },
   useEffect() {},
@@ -52,13 +49,13 @@ runInNewContext(outputFiles[0].text, {
   document: documentFixture,
   require: (name) => {
     if (name === 'react') return react
-    if (name === 'react-dom') return { createPortal: (node, container) => { portals.push({ node, container }); return node } }
+    if (name === 'react-dom') return { createPortal: node => node }
     if (name === '@deepseek-ai/dsh-client-ui-primitives') return { MarkdownText: ({ text }) => text }
     return {}
   },
 })
 
-const { CODE_MODE_OPTIONS, CodeModeMenu, codeModeHint, BotSettingsForm, ToolCell, isBotTool } = module.exports
+const { BotSettingsForm, ToolCell, isBotTool } = module.exports
 
 function walk(node, found = []) {
   if (Array.isArray(node)) { for (const child of node) walk(child, found); return found }
@@ -85,75 +82,32 @@ function textOf(node) {
 const bot = { id: 'coder', name: 'Coder', role: 'Engineer', instructions: '' }
 const roster = { bots: [bot], byId: { coder: bot }, mainBotIds: [], mainBotId: null, rooms: [], roomsById: {}, exchangeTurns: {}, models: [], memory: false }
 
-test('CODE_MODE_OPTIONS lists Default, Off, Hybrid, Script, and Code only with descriptions', () => {
-  assert.deepEqual(Array.from(CODE_MODE_OPTIONS, option => option.id), [null, 'off', 'hybrid', 'script', 'code-only'])
-  assert.deepEqual(Array.from(CODE_MODE_OPTIONS, option => option.label), ['Default', 'Off', 'Hybrid', 'Script', 'Code only'])
-  assert.equal(codeModeHint(undefined), 'Follow the profile setting (off unless enabled).')
-  assert.equal(codeModeHint(null), 'Follow the profile setting (off unless enabled).')
-  assert.equal(codeModeHint('unknown'), 'Follow the profile setting (off unless enabled).')
-  assert.equal(codeModeHint('off'), 'Call each tool directly.')
-  assert.equal(codeModeHint('hybrid'), 'Direct tools plus run_code; MCP tools run inside scripts.')
-  assert.equal(codeModeHint('script'), 'Orchestrate tools via run_code; interactive tools stay direct.')
-  assert.equal(codeModeHint('code-only'), 'Run all visible tools inside run_code.')
-})
-
-test('CodeModeMenu renders the active option, opens into document.body, and calls onPick on change', () => {
-  menusOpen = true
-  try {
-    portals.length = 0
-    const picked = []
-    const tree = walk(CodeModeMenu({ value: 'hybrid', onPick: next => picked.push(next) }))
-    const trigger = tree.find(node => String(node.props?.className ?? '').includes('bt-preset-trigger'))
-    assert.ok(trigger)
-    assert.equal(textOf(trigger), 'Hybrid')
-    assert.equal(trigger.props['aria-label'], 'Code mode: Hybrid')
-
-    assert.equal(portals.length, 1)
-    assert.equal(portals[0].container, documentFixture.body)
-    assert.match(String(portals[0].node.props.className), /bt-preset-menu/)
-
-    const items = walk(portals[0].node).filter(node => node.props?.role === 'menuitemradio')
-    assert.equal(items.length, 5)
-    assert.deepEqual(items.map(item => item.props['aria-checked']), [false, false, true, false, false])
-
-    // Re-picking the active option is a no-op; picking another option or Default emits the normalized value.
-    items[2].props.onClick()
-    items[3].props.onClick()
-    items[0].props.onClick()
-    assert.deepEqual(picked, ['script', null])
-
-    // Unknown or missing values normalize to Default.
-    portals.length = 0
-    const fallbackTree = walk(CodeModeMenu({ value: 'invalid', onPick: () => {} }))
-    const fallbackTrigger = fallbackTree.find(node => String(node.props?.className ?? '').includes('bt-preset-trigger'))
-    assert.equal(textOf(fallbackTrigger), 'Default')
-  } finally {
-    menusOpen = false
-  }
-})
-
-test('BotSettingsForm renders Code mode for model Bots and omits it for local-agent Bots', () => {
+test('Role Mode changes only the job title, preserving instructions and technical settings', async () => {
   const writes = []
-  const actions = { updateBot: (id, patch) => { writes.push([id, patch]); return Promise.resolve() } }
-  const modelTree = walk(BotSettingsForm({ bot: { ...bot, codeMode: 'script' }, roster, actions, run: value => value }))
-  const picker = modelTree.find(node => node.type === CodeModeMenu)
-  assert.ok(picker, 'model Bot settings render CodeModeMenu')
-  assert.equal(picker.props.value, 'script')
-  const row = modelTree.find(node => String(node.props?.className ?? '').includes('bt-bs-row')
-    && walk(node).some(child => child.props?.className === 'bt-bs-label' && child.props?.children?.[0] === 'Code mode'))
-  assert.ok(row, 'Code mode row is rendered')
-  const hint = walk(row).find(node => node.props?.className === 'bt-set-hint')?.props?.children?.[0]
-  assert.equal(hint, codeModeHint('script'))
+  const actions = { updateBot: (id, patch) => writes.push([id, patch]) }
+  const form = walk(BotSettingsForm({ bot: { ...bot, instructions: 'Keep me', codeMode: 'script' }, roster, actions, run: value => value }))
+  const role = form.find(node => node.props?.title === 'Role Mode')
+  const choices = walk(role).find(node => node.props?.onPick)
+  assert.equal(choices.props.value, 'Engineer')
+  const useState = react.useState
+  react.useState = initial => initial === null ? [{ left: 8, top: 40 }, () => {}] : useState(initial)
+  let buttons
+  try { buttons = walk(expand(choices)).filter(node => node.props?.role === 'menuitemradio') }
+  finally { react.useState = useState }
+  assert.equal(buttons.length, 5)
+  await buttons.find(node => textOf(node) === 'Code reviewer').props.onClick()
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [['coder', { role: 'Code reviewer' }]])
+  assert.ok(walk(role).some(node => node.props?.value === 'Keep me'))
+})
 
-  picker.props.onPick('code-only')
-  picker.props.onPick(null)
-  assert.deepEqual(JSON.parse(JSON.stringify(writes)), [
-    ['coder', { codeMode: 'code-only' }],
-    ['coder', { codeMode: null }],
-  ])
-
-  const localTree = walk(BotSettingsForm({ bot: { ...bot, engine: 'codex' }, roster, actions, run: value => value }))
-  assert.equal(localTree.some(node => node.type === CodeModeMenu), false)
+test('Bot settings omit the script selector even with a saved mode', () => {
+  for (const engine of [undefined, 'codex']) {
+    const tree = BotSettingsForm({ bot: { ...bot, engine, codeMode: 'script' }, roster, actions: {}, run: value => value })
+    assert.ok(walk(tree).some(node => node.props?.title === 'Role Mode'))
+    assert.equal(walk(tree).some(node => node.props?.value === 'script'), false)
+    assert.doesNotMatch(textOf(tree), /Tool calling|Code mode|Advanced settings/i)
+    assert.equal(walk(tree).some(node => node.props?.title === 'Agent preset'), engine === undefined)
+  }
 })
 
 test('cells.js marks wait_for_script as a Bot tool, leaves run_code native, and renders wait/status/kill states', () => {

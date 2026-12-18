@@ -1,6 +1,14 @@
 // Spanish (es) localization for DS Bot client and DSH settings namespaces.
 
 export const ES = {
+  "Role Mode": "Configuración de rol",
+  "Job title": "Puesto",
+  "Product manager": "Responsable de producto",
+  "Architect": "Arquitecto",
+  "Software engineer": "Ingeniero de software",
+  "Code reviewer": "Revisor de código",
+  "Test engineer": "Ingeniero de pruebas",
+  "Choose a role or enter your own. This does not change instructions or permissions.": "Elige un rol o escribe uno propio. Las instrucciones y los permisos no cambian.",
   'Install Grok CLI': 'Instalar Grok CLI',
   'Downloading Grok CLI…': 'Descargando Grok CLI…',
   'Downloading Grok CLI… {percent}%': 'Descargando Grok CLI… {percent}%',

@@ -93,15 +93,14 @@ var init_zh = __esm({
       "X query was canceled.": "已取消 X 查询。",
       "X query timed out while waiting for Grok CLI.": "等待 Grok CLI 响应超时。",
       "X query output exceeded the maximum size limit.": "X 查询返回内容超出大小上限。",
-      "Code mode": "代码模式",
-      "Code mode: {mode}": "代码模式：{mode}",
-      "Follow the profile setting (off unless enabled).": "跟随配置默认设置（未启用时关闭）。",
-      "Call each tool directly.": "直接逐个调用工具。",
-      Hybrid: "混合",
-      "Direct tools plus run_code; MCP tools run inside scripts.": "常用工具直调与 run_code 并存；MCP 工具在脚本中运行。",
-      "Orchestrate tools via run_code; interactive tools stay direct.": "通过 run_code 编排工具；交互类工具保持直调。",
-      "Code only": "仅代码",
-      "Run all visible tools inside run_code.": "所有可见工具均在 run_code 中运行。",
+      "Role Mode": "角色模式",
+      "Job title": "职务",
+      "Product manager": "产品经理",
+      Architect: "架构师",
+      "Software engineer": "开发工程师",
+      "Code reviewer": "代码审查员",
+      "Test engineer": "测试工程师",
+      "Choose a role or enter your own. This does not change instructions or permissions.": "选择或输入职务。切换职务不会修改指令或权限。",
       "Couldn't stop script": "无法停止脚本",
       "Stopped script": "已停止脚本",
       "Stopping script…": "正在停止脚本…",
@@ -4264,6 +4263,14 @@ var JA, HOST_ERRORS_JA, DSH_JA;
 var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
+      "Role Mode": "役割設定",
+      "Job title": "職種",
+      "Product manager": "プロダクトマネージャー",
+      "Architect": "アーキテクト",
+      "Software engineer": "ソフトウェアエンジニア",
+      "Code reviewer": "コードレビュアー",
+      "Test engineer": "テストエンジニア",
+      "Choose a role or enter your own. This does not change instructions or permissions.": "役割を選ぶか入力してください。指示や権限は変わりません。",
       "Install Grok CLI": "Grok CLI をインストール",
       "Downloading Grok CLI…": "Grok CLI をダウンロード中…",
       "Downloading Grok CLI… {percent}%": "Grok CLI をダウンロード中… {percent}%",
@@ -8915,6 +8922,14 @@ var KO, HOST_ERRORS_KO, DSH_KO;
 var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
+      "Role Mode": "역할 설정",
+      "Job title": "직무",
+      "Product manager": "제품 관리자",
+      "Architect": "아키텍트",
+      "Software engineer": "소프트웨어 엔지니어",
+      "Code reviewer": "코드 검토자",
+      "Test engineer": "테스트 엔지니어",
+      "Choose a role or enter your own. This does not change instructions or permissions.": "역할을 선택하거나 직접 입력하세요. 지침과 권한은 바뀌지 않습니다.",
       "Install Grok CLI": "Grok CLI 설치",
       "Downloading Grok CLI…": "Grok CLI 다운로드 중…",
       "Downloading Grok CLI… {percent}%": "Grok CLI 다운로드 중… {percent}%",
@@ -13611,6 +13626,14 @@ var ES, HOST_ERRORS_ES, DSH_ES;
 var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
+      "Role Mode": "Configuración de rol",
+      "Job title": "Puesto",
+      "Product manager": "Responsable de producto",
+      "Architect": "Arquitecto",
+      "Software engineer": "Ingeniero de software",
+      "Code reviewer": "Revisor de código",
+      "Test engineer": "Ingeniero de pruebas",
+      "Choose a role or enter your own. This does not change instructions or permissions.": "Elige un rol o escribe uno propio. Las instrucciones y los permisos no cambian.",
       "Install Grok CLI": "Instalar Grok CLI",
       "Downloading Grok CLI…": "Descargando Grok CLI…",
       "Downloading Grok CLI… {percent}%": "Descargando Grok CLI… {percent}%",
@@ -18307,6 +18330,14 @@ var FR, HOST_ERRORS_FR, DSH_FR;
 var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
+      "Role Mode": "Choix du rôle",
+      "Job title": "Poste",
+      "Product manager": "Chef de produit",
+      "Architect": "Architecte",
+      "Software engineer": "Ingénieur logiciel",
+      "Code reviewer": "Relecteur de code",
+      "Test engineer": "Ingénieur de test",
+      "Choose a role or enter your own. This does not change instructions or permissions.": "Choisissez un rôle ou saisissez le vôtre. Les instructions et les autorisations restent inchangées.",
       "Install Grok CLI": "Installer Grok CLI",
       "Downloading Grok CLI…": "Téléchargement de Grok CLI…",
       "Downloading Grok CLI… {percent}%": "Téléchargement de Grok CLI… {percent}%",
@@ -22958,6 +22989,14 @@ var DE, HOST_ERRORS_DE, DSH_DE;
 var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
+      "Role Mode": "Rollenwahl",
+      "Job title": "Berufsbezeichnung",
+      "Product manager": "Produktmanager",
+      "Architect": "Architekt",
+      "Software engineer": "Softwareentwickler",
+      "Code reviewer": "Codeprüfer",
+      "Test engineer": "Testingenieur",
+      "Choose a role or enter your own. This does not change instructions or permissions.": "Wähle eine Rolle aus oder gib eine eigene ein. Anweisungen und Berechtigungen bleiben unverändert.",
       "Install Grok CLI": "Grok CLI installieren",
       "Downloading Grok CLI…": "Grok CLI wird heruntergeladen…",
       "Downloading Grok CLI… {percent}%": "Grok CLI wird heruntergeladen… {percent}%",
@@ -69695,94 +69734,53 @@ var AGENT_PRESET_CSS = `
 .bt-set-hint[data-error]{color:var(--bt-danger)}
 `;
 
-// src/client/code-mode-menu.js
+// src/client/role-mode.js
 var import_react45 = require("react");
 var import_react_dom9 = require("react-dom");
 init_i18n();
-var VALID_MODES = /* @__PURE__ */ new Set(["off", "hybrid", "script", "code-only"]);
-var CODE_MODE_OPTIONS = Object.freeze([
-  Object.freeze({ id: null, label: "Default", desc: "Follow the profile setting (off unless enabled)." }),
-  Object.freeze({ id: "off", label: "Off", desc: "Call each tool directly." }),
-  Object.freeze({ id: "hybrid", label: "Hybrid", desc: "Direct tools plus run_code; MCP tools run inside scripts." }),
-  Object.freeze({ id: "script", label: "Script", desc: "Orchestrate tools via run_code; interactive tools stay direct." }),
-  Object.freeze({ id: "code-only", label: "Code only", desc: "Run all visible tools inside run_code." })
-]);
-var normalizeCodeMode = (value) => VALID_MODES.has(value) ? value : null;
-var optionOf = (value) => {
-  const id = normalizeCodeMode(value);
-  return CODE_MODE_OPTIONS.find((entry) => entry.id === id) ?? CODE_MODE_OPTIONS[0];
-};
-function codeModeHint(value) {
-  return t(optionOf(value).desc);
-}
-function optionRow(option, current2, pick2) {
-  const label = t(option.label);
-  const desc = t(option.desc);
-  return (0, import_react45.createElement)(
-    "button",
-    {
-      key: option.id ?? "default",
-      type: "button",
-      role: "menuitemradio",
-      "aria-checked": option.id === current2,
-      className: "bt-preset-item",
-      title: desc,
-      onClick: () => pick2(option.id)
-    },
-    (0, import_react45.createElement)(
-      "span",
-      { className: "bt-preset-copy" },
-      (0, import_react45.createElement)("span", { className: "bt-preset-name" }, label),
-      (0, import_react45.createElement)("span", { className: "bt-preset-desc" }, desc)
-    ),
-    (0, import_react45.createElement)("span", { className: "bt-model-tick", "aria-hidden": true }, option.id === current2 ? (0, import_react45.createElement)(CheckIcon) : null)
-  );
-}
-function CodeModeMenu({ value, onPick, disabled = false }) {
+function RoleChoices({ value, disabled, onPick, portalRef }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu();
-  const current2 = normalizeCodeMode(value);
-  const active = optionOf(current2);
-  const toggle = () => {
-    if (isOpen) close();
-    else open();
-  };
-  const pick2 = (id) => {
-    close();
-    const next = normalizeCodeMode(id);
-    if (next !== current2) onPick(next);
-  };
-  const node = (0, import_react45.createElement)("div", {
+  const [saving, setSaving] = (0, import_react45.useState)(false);
+  const titles = [t("Product manager"), t("Architect"), t("Software engineer"), t("Code reviewer"), t("Test engineer")];
+  const options = (0, import_react45.createElement)("div", {
     ref: menu,
-    className: `bt-menu bt-model-menu bt-preset-menu${shownPlace?.bottom !== void 0 ? " bt-menu-up" : ""}`,
+    className: `bt-menu bt-model-menu${shownPlace?.bottom !== void 0 ? " bt-menu-up" : ""}`,
     role: "menu",
-    "aria-label": t("Code mode"),
+    "aria-label": t("Role Mode"),
     style: shownPlace,
     "data-leaving": leaving || void 0
-  }, (0, import_react45.createElement)("div", { className: "bt-model-scroll" }, CODE_MODE_OPTIONS.map((option) => optionRow(option, current2, pick2))));
+  }, (0, import_react45.createElement)("div", { className: "bt-model-scroll" }, titles.map((title) => (0, import_react45.createElement)("button", {
+    key: title,
+    type: "button",
+    className: "bt-preset-item",
+    disabled: disabled || saving,
+    role: "menuitemradio",
+    "aria-checked": value === title,
+    onClick: async () => {
+      close();
+      if (disabled || saving || value === title) return;
+      setSaving(true);
+      try {
+        await onPick(title);
+      } finally {
+        setSaving(false);
+      }
+    }
+  }, title))));
   return (0, import_react45.createElement)(
     import_react45.Fragment,
     null,
-    (0, import_react45.createElement)(
-      "button",
-      {
-        ref: button,
-        type: "button",
-        className: "bt-model-trigger bt-preset-trigger",
-        "aria-haspopup": "menu",
-        "aria-expanded": isOpen,
-        "aria-label": t("Code mode: {mode}", { mode: t(active.label) }),
-        onClick: toggle,
-        disabled
-      },
-      (0, import_react45.createElement)(
-        "span",
-        { className: "bt-model-copy" },
-        (0, import_react45.createElement)("span", { className: "bt-model-name" }, t(active.label))
-      ),
-      (0, import_react45.createElement)(Caret)
-    ),
-    // The menu lives in the document, so it is not cut off by the panel it opens from.
-    shownPlace ? (0, import_react_dom9.createPortal)(node, document.body) : null
+    (0, import_react45.createElement)("button", {
+      ref: button,
+      type: "button",
+      className: "bt-model-trigger",
+      disabled: disabled || saving,
+      "aria-haspopup": "menu",
+      "aria-expanded": isOpen,
+      "aria-label": t("Role Mode"),
+      onClick: isOpen ? close : () => open()
+    }, (0, import_react45.createElement)("span", { className: "bt-model-name" }, value || t("Job title")), (0, import_react45.createElement)(Caret)),
+    shownPlace ? (0, import_react_dom9.createPortal)(options, portalRef?.current ?? document.body) : null
   );
 }
 
@@ -74872,7 +74870,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
   const [confirming, setConfirming] = (0, import_react55.useState)(false);
   const { presets, dsBotDefault, error: presetError, refresh: refreshPresets } = useAgentPresets(actions);
   const [savingPreset, setSavingPreset] = (0, import_react55.useState)(false);
-  const [savingCodeMode, setSavingCodeMode] = (0, import_react55.useState)(false);
   const closeEditor = (0, import_react55.useCallback)(() => setEditing(false), []);
   (0, import_react55.useEffect)(() => {
     if (!confirming) return void 0;
@@ -74892,11 +74889,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
     if (next === void 0 || savingPreset) return;
     setSavingPreset(true);
     void Promise.resolve(run2(actions.updateBot(bot.id, { agentPreset: next }))).finally(() => setSavingPreset(false));
-  };
-  const saveCodeMode = (next) => {
-    if (readOnly || savingCodeMode) return;
-    setSavingCodeMode(true);
-    void Promise.resolve(save({ codeMode: next })).finally(() => setSavingCodeMode(false));
   };
   const duplicate = () => readOnly ? void 0 : run2(actions.duplicateBot(bot.id).then((copy2) => actions.openSession(copy2.id)));
   const remove = () => {
@@ -74937,8 +74929,23 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
     (0, import_react55.createElement)(
       SettingCard,
       { title: t("Profile") },
-      (0, import_react55.createElement)(Row, { label: t("Name") }, (0, import_react55.createElement)(InlineText, { label: t("Name"), value: bot.name, placeholder: "Bob", required: true, maxLength: 40, disabled: readOnly, onSave: (name) => save({ name }) })),
-      (0, import_react55.createElement)(Row, { label: t("Label") }, (0, import_react55.createElement)(InlineText, { label: t("Label"), value: bot.role, placeholder: t("Research, admin…"), maxLength: 24, disabled: readOnly, onSave: (role) => save({ role }) }))
+      (0, import_react55.createElement)(Row, { label: t("Name") }, (0, import_react55.createElement)(InlineText, { label: t("Name"), value: bot.name, placeholder: "Bob", required: true, maxLength: 40, disabled: readOnly, onSave: (name) => save({ name }) }))
+    ),
+    (0, import_react55.createElement)(
+      SettingCard,
+      { title: t("Role Mode") },
+      (0, import_react55.createElement)(Row, { label: t("Job title") }, (0, import_react55.createElement)(InlineText, { label: t("Job title"), value: bot.role, placeholder: t("Research, admin…"), maxLength: 24, disabled: readOnly, onSave: (role) => save({ role }) })),
+      (0, import_react55.createElement)(
+        "div",
+        { className: "bt-set-row bt-bs-row bt-bs-stack" },
+        (0, import_react55.createElement)(RoleChoices, { value: bot.role, disabled: readOnly, onPick: (role) => save({ role }) }),
+        (0, import_react55.createElement)("span", { className: "bt-set-hint" }, t("Choose a role or enter your own. This does not change instructions or permissions."))
+      ),
+      (0, import_react55.createElement)(
+        Row,
+        { label: t("What this Bot does"), stack: true },
+        (0, import_react55.createElement)(InlineText, { label: t("Instructions"), value: bot.instructions, multiline: true, disabled: readOnly, placeholder: t("What this Bot is responsible for…"), onSave: (instructions) => save({ instructions }) })
+      )
     ),
     (0, import_react55.createElement)(RunModeCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, hint: modelNote, drawer }),
     !botEngineOf(bot) ? (0, import_react55.createElement)(
@@ -74968,25 +74975,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
         })
       )
     ) : null,
-    !botEngineOf(bot) ? (0, import_react55.createElement)(
-      SettingCard,
-      { title: t("Code mode") },
-      (0, import_react55.createElement)(
-        "div",
-        { className: "bt-set-row bt-bs-row" },
-        (0, import_react55.createElement)(
-          "span",
-          { className: "bt-set-copy" },
-          (0, import_react55.createElement)("span", { className: "bt-bs-label" }, t("Code mode")),
-          (0, import_react55.createElement)("span", { className: "bt-set-hint" }, codeModeHint(bot.codeMode))
-        ),
-        (0, import_react55.createElement)(CodeModeMenu, {
-          value: bot.codeMode,
-          disabled: readOnly || savingCodeMode,
-          onPick: saveCodeMode
-        })
-      )
-    ) : null,
     (0, import_react55.createElement)(BotConnectors, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly }),
     (0, import_react55.createElement)(
       SettingCard,
@@ -75012,15 +75000,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
         disabled: readOnly || bot.private !== true && (isMainBot2 || inGroup || !bot.workDir || bot.extraDirs?.length > 0),
         onChange: (value) => save({ private: value })
       })
-    ),
-    (0, import_react55.createElement)(
-      SettingCard,
-      { title: t("Instructions") },
-      (0, import_react55.createElement)(
-        Row,
-        { label: t("What this Bot does"), stack: true },
-        (0, import_react55.createElement)(InlineText, { label: t("Instructions"), value: bot.instructions, multiline: true, disabled: readOnly, placeholder: t("What this Bot is responsible for…"), onSave: (instructions) => save({ instructions }) })
-      )
     ),
     (0, import_react55.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly }),
     (0, import_react55.createElement)(BotComputerCard, { bot, roster, actions, run: run2, Card: SettingCard, Row, disabled: readOnly }),
@@ -90699,7 +90678,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
     setError("");
     setBusy(true);
     try {
-      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model: model2, effort, brief, role: inline ? role : void 0, instructions: inline ? instructions : void 0, agentPreset: local ? void 0 : pickedPreset, ownLook, sectionId: start?.sectionId }));
+      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model: model2, effort, brief, role, instructions, agentPreset: local ? void 0 : pickedPreset, ownLook, sectionId: start?.sectionId }));
       onCreated(bot);
     } catch (failure) {
       setError(failure?.message ?? String(failure));
@@ -90793,19 +90772,19 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
       }),
       problem2 ? (0, import_react87.createElement)("span", { className: "bt-note bt-danger" }, hostText(problem2)) : clash ? (0, import_react87.createElement)("span", { className: "bt-note bt-danger" }, t("A Bot named {name} already exists", { name: finalName })) : null
     ),
-    // Only the Settings entry asks what the Bot does; New chat keeps its short form.
-    inline ? (0, import_react87.createElement)(
-      "label",
+    (0, import_react87.createElement)(
+      "div",
       { className: "bt-field" },
-      (0, import_react87.createElement)("span", { className: "bt-field-label" }, t("Label")),
-      (0, import_react87.createElement)("input", { className: "bt-input", value: role, placeholder: t("Research, admin…"), maxLength: 24, "aria-label": t("Label"), onChange: (event) => setRole(event.target.value), onKeyDown: createOnEnter })
-    ) : null,
-    inline ? (0, import_react87.createElement)(
+      (0, import_react87.createElement)("span", { className: "bt-field-label" }, t("Role Mode")),
+      (0, import_react87.createElement)("input", { className: "bt-input", value: role, placeholder: t("Research, admin…"), maxLength: 24, "aria-label": t("Job title"), onChange: (event) => setRole(event.target.value), onKeyDown: createOnEnter }),
+      (0, import_react87.createElement)(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })
+    ),
+    (0, import_react87.createElement)(
       "label",
       { className: "bt-field" },
       (0, import_react87.createElement)("span", { className: "bt-field-label" }, t("Instructions")),
       (0, import_react87.createElement)("textarea", { className: "bt-input bt-input-area", value: instructions, placeholder: t("What this Bot is responsible for…"), "aria-label": t("Instructions"), onChange: (event) => setInstructions(event.target.value) })
-    ) : null,
+    ),
     (0, import_react87.createElement)(
       "div",
       { className: "bt-field" },

@@ -1,6 +1,14 @@
 // Korean (ko) localization for DS Bot client and DSH settings namespaces.
 
 export const KO = {
+  "Role Mode": "역할 설정",
+  "Job title": "직무",
+  "Product manager": "제품 관리자",
+  "Architect": "아키텍트",
+  "Software engineer": "소프트웨어 엔지니어",
+  "Code reviewer": "코드 검토자",
+  "Test engineer": "테스트 엔지니어",
+  "Choose a role or enter your own. This does not change instructions or permissions.": "역할을 선택하거나 직접 입력하세요. 지침과 권한은 바뀌지 않습니다.",
   'Install Grok CLI': 'Grok CLI 설치',
   'Downloading Grok CLI…': 'Grok CLI 다운로드 중…',
   'Downloading Grok CLI… {percent}%': 'Grok CLI 다운로드 중… {percent}%',

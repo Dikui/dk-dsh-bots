@@ -221,40 +221,40 @@ test('inline Settings subpage does not autoFocus Name below the avatar picker', 
   assert.equal(collect(n => n.type === 'input' && n.props['aria-label'] === 'Name')[0].props.autoFocus, true)
 })
 
-test('the Settings form shows Label and Instructions directly without helper notes and sends them on Create', async () => {
+test('the Settings form sends a custom job title and instructions on Create', async () => {
   const created = []
   render({ models: MODELS }, { inline: true })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
   rerender()
   const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
   assert.equal(button('What does it do?'), undefined)
-  assert.equal(field('Label').props.maxLength, 24)
+  assert.equal(field('Job title').props.maxLength, 24)
   assert.ok(field('Instructions'))
   const notes = collect(n => n.type === 'span' && n.props.className === 'bt-note').map(n => (n.props.children ?? []).join(''))
   assert.equal(notes.includes('Optional. Shown under the name.'), false)
   assert.equal(notes.includes("Its job on the team. Part of the Bot's system prompt."), false)
   assert.equal(notes.includes('The Bot runs on this model. You can change it later in its details.'), false)
   assert.equal(notes.includes('The Bot runs on the default agent preset.'), false)
-  field('Label').props.onChange({ target: { value: ' Research ' } })
+  field('Job title').props.onChange({ target: { value: ' Research ' } })
   field('Instructions').props.onChange({ target: { value: 'Find sources.' } })
   // Enter in the instructions writes a new line; it does not create.
   assert.equal(field('Instructions').props.onKeyDown, undefined)
-  field('Label').props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
+  field('Job title').props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(created.length, 1)
   assert.equal(created[0].role, 'Research')
   assert.equal(created[0].instructions, 'Find sources.')
 })
 
-test('the New chat form has no label or instructions and sends none', async () => {
+test('New chat offers Role Mode but omits untouched job title and instructions', async () => {
   const created = []
   render({ models: MODELS })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
   rerender()
   const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
   assert.equal(button('What does it do?'), undefined)
-  assert.equal(field('Label'), undefined)
-  assert.equal(field('Instructions'), undefined)
+  assert.equal(field('Job title').props.value, '')
+  assert.equal(field('Instructions').props.value, '')
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(created.length, 1)
