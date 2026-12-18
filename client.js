@@ -69682,7 +69682,7 @@ function AgentPresetMenu({ value, presets = null, dsBotDefault, error = "", onRe
   );
 }
 var AGENT_PRESET_CSS = `
-.bt-menu .bt-preset-item{min-height:38px;padding:7px 8px;gap:8px}
+.bt-menu .bt-preset-item{flex:none;min-height:38px;padding:7px 8px;gap:8px}
 .bt-preset-copy{flex:1;display:flex;flex-direction:column;min-width:0;gap:1px}
 .bt-preset-name{font-size:13px;line-height:18px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-preset-desc{font-size:11px;line-height:14px;color:var(--bt-ink-3);overflow-wrap:anywhere}
