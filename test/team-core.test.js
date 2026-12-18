@@ -37,10 +37,10 @@ function makeStorage(initial = {}) {
   }
 }
 
-test('the cached team default Agent preset is available before the first roster pull', () => {
+test('the removed team default Agent preset is not cached before the first roster pull', () => {
   const storage = makeStorage()
   persistPrefs({ defaultBotPreset: 'research' }, storage)
-  assert.equal(createTeamStore({ storage }).roster.getSnapshot().prefs.defaultBotPreset, 'research')
+  assert.equal(createTeamStore({ storage }).roster.getSnapshot().prefs.defaultBotPreset, undefined)
   persistPrefs({}, storage)
   assert.equal(createTeamStore({ storage }).roster.getSnapshot().prefs.defaultBotPreset, undefined)
 })

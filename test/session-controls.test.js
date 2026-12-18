@@ -285,7 +285,7 @@ function isolatedHarness({
     defaultId: 'preset-standard',
     serviceFor: (agent, name) => (agent?.id === 'm1' && name === 'planMode' ? {} : undefined),
     inspectCompositions: () => [
-      { id: 'preset-standard', modules: [{ moduleName: '@deepseek-ai/dsh-plan-mode' }] },
+      { id: 'standard', modules: [{ moduleName: '@deepseek-ai/dsh-plan-mode' }] },
       { id: 'preset-minimal', modules: [{ moduleName: '@deepseek-ai/dsh-core' }] },
     ],
   }
@@ -533,7 +533,7 @@ test('session-controls reads model, thinking effort, permissions (incl. auto), p
   const coldStd = (await h.call('session-controls', { sessionId: 'm2' })).body.value
   assert.equal(coldStd.plan.available, true, 'cold preset-standard session reports plan available')
   const coldMin = (await h.call('session-controls', { sessionId: 'm2-minimal' })).body.value
-  assert.equal(coldMin.plan.available, false, 'cold preset-minimal session reports plan unavailable')
+  assert.equal(coldMin.plan.available, true, 'a cold Bot with a legacy Minimal selection resumes on Standard')
   assert.equal(h.resolveAgentCalls.length, 0, 'browsing cold sessions never wakes their Agent')
   assert.equal(h.observeSessionCalls.length >= 2, true)
   for (const call of h.observeSessionCalls) {

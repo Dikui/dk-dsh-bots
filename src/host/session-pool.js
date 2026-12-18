@@ -309,7 +309,7 @@ export function install(rt) {
     }
   }
 
-  async function composeAgent(presetId, { fallbackSessionId } = {}) {
+  async function composeAgent(presetId, { sessionId } = {}) {
     const installSelection = await loadInstallModelSelection()
     const presets = service('agentPresets')
     if (presets === undefined) {
@@ -317,26 +317,11 @@ export function install(rt) {
         setup: (agentCtx) => { installSelection(agentCtx) },
       }
     }
-    const resolve = async id => presets.resolve(id)
-    const fallback = async (reason, originalError) => {
-      const fallbackId = fallbackSessionId === undefined
-        ? undefined
-        : await rt.resolveOwnedPreset?.(fallbackSessionId, presetId, { reason })
-      if (fallbackId === undefined || fallbackId === presetId) {
-        if (originalError !== undefined) throw originalError
-        return undefined
-      }
-      return resolve(fallbackId)
-    }
-    let resolved
-    try {
-      resolved = await resolve(presetId)
-    } catch (error) {
-      if (error?.code !== 'agent-preset/not-found') throw error
-      resolved = await fallback('it is not available in this DeepSeek Harness', error)
-    }
-    if (resolved?.broken !== undefined) {
-      resolved = await fallback(resolved.broken) ?? resolved
+    // A saved preset can still be valid in DSH but is no longer a Bot option.
+    const required = sessionId === undefined ? presetId : await rt.resolveOwnedPreset?.(sessionId)
+    const resolved = await presets.resolve(required ?? presetId)
+    if (required !== undefined && (resolved.id !== required || resolved.broken !== undefined)) {
+      throw new Error(`Cannot mount ${required}: ${resolved.broken ?? 'unexpected preset'}`)
     }
     const resolvedId = resolved.id
     return {
@@ -709,7 +694,7 @@ export function install(rt) {
       throwIfActivationCancelled(signal, sessionId)
       const presetId = observation.projections?.values?.agentPreset ?? undefined
       const recordedSelection = recordedModelSelection(observation.projections?.values?.modelSelection, observation.events)
-      const composition = await composeAgent(presetId, { fallbackSessionId: sessionId })
+      const composition = await composeAgent(presetId, { sessionId })
       throwIfActivationCancelled(signal, sessionId)
       assertActiveContext()
       if (isArchivedSession(sessionId)) {
@@ -734,6 +719,10 @@ export function install(rt) {
       // runtime stopped mid-resume, so the replacement runtime never loses it.
       owned.set(sessionId, handle)
       resumedCount += 1
+      // Keep the replayed selection aligned with the mounted Bot composition.
+      if (rt.isTeamSession?.(sessionId) && composition.agentPreset !== undefined && presetId !== composition.agentPreset) {
+        handle.agent.session.append?.('agent-preset/selected', { agentPreset: composition.agentPreset })
+      }
       if (!stopped) touchSession(sessionId)
       try {
         assertActiveContext()
@@ -1036,7 +1025,7 @@ export function install(rt) {
       // Derive the forked child's initial route solely from the seeded event prefix
       // written to the child so historical forks never inherit a provider chosen after `atSeq`.
       const recordedSelection = recordedModelSelection(undefined, seed)
-      const composition = await composeAgent(source.projections?.values?.agentPreset ?? undefined, { fallbackSessionId: fromSessionId })
+      const composition = await composeAgent(source.projections?.values?.agentPreset ?? undefined, { sessionId: fromSessionId })
       assertActiveContext()
       const childId = `session-${randomUUID()}`
       const handle = await runWithoutInitiator(agents, async () => dataFork ? agents.createFromData(await source.data.fork(childId, {
@@ -1059,12 +1048,8 @@ export function install(rt) {
         setup: composition.setup,
       }))
       try {
-        // The inherited prefix replays every `agent-preset/selected` the source logged
-        // over the child header, so a composition that fell back past the source's dead
-        // pick would project right back onto it: after an idle unload the fork could no
-        // longer reopen (only owning team Sessions resolve past a dead preset). Record
-        // the mounted composition as the child's own selection event — DSH's existing
-        // preset-selection mechanism — whenever the replayed projection disagrees.
+        // Selection events from the forked prefix override the child's header.
+        // Record the mounted preset if replay restored a legacy choice.
         if (composition.agentPreset !== undefined
           && service('agentPresets')?.presetForSession?.(handle.agent.session) !== composition.agentPreset) {
           handle.agent.session.append?.('agent-preset/selected', { agentPreset: composition.agentPreset })

@@ -1,7 +1,7 @@
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -143,11 +143,13 @@ function hostWithRealPrompt({ acquireScope, presets }) {
   })
 }
 
-test('presetFits marks only the complete preset broken and createSession refuses it', async (t) => {
+test('the catalog probes and offers only Standard; a complete old preset is ignored at creation', async (t) => {
   const keys = {}
+  const probed = []
   const host = await hostWithRealPrompt({
     presets: [{ id: 'standard', name: 'Standard' }, { id: 'minimal', name: 'Minimal' }],
     acquireScope: async (id) => {
+      probed.push(id)
       const key = id === 'standard' ? keys.ordinary : id === 'minimal' ? keys.complete : undefined
       if (key === undefined) throw new Error(`no scope for ${id}`)
       return { key, [Symbol.asyncDispose]: async () => {} }
@@ -159,51 +161,94 @@ test('presetFits marks only the complete preset broken and createSession refuses
 
   const listed = await host.call('presets')
   assert.equal(listed.ok, true, JSON.stringify(listed))
-  const standard = listed.value.presets.find(row => row.id === 'standard')
-  const minimal = listed.value.presets.find(row => row.id === 'minimal')
-  assert.equal(standard.broken, undefined)
-  assert.match(minimal.broken, /replaces/)
+  assert.deepEqual(listed.value, {
+    presets: [{ id: 'standard', name: 'Standard' }],
+    dsBotDefault: {
+      id: 'standard', name: 'Standard',
+      effective: { id: 'standard', name: 'Standard', usable: true },
+    },
+  })
+  assert.deepEqual(probed, ['standard'], 'catalog never probes unrelated presets')
 
   await host.call('state')
-  const before = host.created.length
-  const refused = await host.call('create-bot', { name: 'Writer', agentPreset: 'minimal' })
-  assert.equal(refused.ok, false, JSON.stringify(refused))
-  assert.match(refused.error.message, /cannot be used for a Bot/)
-  assert.match(refused.error.message, /replaces/)
-  assert.equal(host.created.length, before, 'a complete preset must not create a Session')
-
-  const made = await host.call('create-bot', { name: 'Writer', agentPreset: 'standard' })
+  const made = await host.call('create-bot', { name: 'Writer', agentPreset: 'minimal', defaultBotPreset: 'minimal' })
   assert.equal(made.ok, true, JSON.stringify(made))
+  assert.equal(made.value.agentPreset, 'standard')
   assert.equal(host.created.at(-1).agentPreset, 'standard')
+  assert.equal(host.rt.botOf(made.value.id).agentPreset, 'standard')
+  assert.ok(probed.every(id => id === 'standard'), 'creation ignores the old complete pick')
 })
 
-test('a probe that throws is refused, and a registry without acquireScope stays usable', async (t) => {
+test('a Standard whose composition replaces the Bot prompt is listed broken and refused', async (t) => {
   const keys = {}
   const host = await hostWithRealPrompt({
     presets: [{ id: 'standard', name: 'Standard' }, { id: 'odd', name: 'Odd' }],
     acquireScope: async (id) => {
-      if (id === 'odd') throw new Error('scope lease failed')
-      return { key: keys.ordinary, [Symbol.asyncDispose]: async () => {} }
+      assert.equal(id, 'standard')
+      return { key: keys.complete, [Symbol.asyncDispose]: async () => {} }
     },
   })
-  keys.ordinary = host.ordinary.key
+  keys.complete = host.complete.key
   t.after(host.stop)
   const listed = await host.call('presets')
   assert.equal(listed.ok, true, JSON.stringify(listed))
-  assert.equal(listed.value.presets.find(row => row.id === 'standard').broken, undefined)
-  assert.match(listed.value.presets.find(row => row.id === 'odd').broken, /could not verify/)
+  assert.deepEqual(listed.value.presets.map(row => row.id), ['standard'])
+  assert.match(listed.value.presets[0].broken, /DS Bot needs the Bot's own prompt, which this preset replaces/)
+  assert.equal(listed.value.dsBotDefault.effective.usable, false)
 
-  const bare = fakeContext({ services: { agentPresets: { list: async () => [{ id: 'standard', name: 'Standard' }] } } })
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-preset-old-'))
-  writeFileSync(join(home, 'state.json'), JSON.stringify({
-    version: 1, mainBotIds: [], workspaceId: 'w1', bots: {}, rooms: {}, agents: {},
-    exchanges: [], exchangeTurns: {}, questions: {}, prefs: {}, revision: 0,
-  }))
-  const rt = createRuntime(bare, { home, github: false, diagnosticsFile: false })
-  t.after(async () => {
-    await bare.dispose()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  await host.call('state')
+  const expected = /The agent preset "standard" cannot run: DS Bot needs the Bot's own prompt, which this preset replaces/
+  const before = host.created.length
+  const refused = await host.call('create-bot', { name: 'Writer', agentPreset: 'odd' })
+  assert.equal(refused.ok, false, JSON.stringify(refused))
+  assert.match(refused.error.message, expected)
+  await assert.rejects(host.rt.createSession('Direct'), expected)
+  assert.equal(host.created.length, before, 'an incompatible Standard never creates a Session')
+  assert.deepEqual(JSON.parse(readFileSync(join(host.home, 'state.json'), 'utf8')).bots, {})
+})
+
+test('an unverifiable Standard is refused, while a registry without acquireScope stays usable', async (t) => {
+  const host = await hostWithRealPrompt({
+    presets: [{ id: 'standard', name: 'Standard' }, { id: 'odd', name: 'Odd' }],
+    acquireScope: async (id) => {
+      assert.equal(id, 'standard')
+      throw new Error('scope lease failed')
+    },
   })
-  const rows = await rt.agentPresetRows({ fit: true })
-  assert.deepEqual(rows, [{ id: 'standard', name: 'Standard' }])
+  t.after(host.stop)
+  const listed = await host.call('presets')
+  assert.equal(listed.ok, true, JSON.stringify(listed))
+  assert.deepEqual(listed.value.presets.map(row => row.id), ['standard'])
+  assert.match(listed.value.presets[0].broken, /could not verify that it keeps the Bot's own prompt/)
+  assert.equal(listed.value.dsBotDefault.effective.usable, false)
+
+  await host.call('state')
+  const expected = /The agent preset "standard" cannot run: DS Bot could not verify that it keeps the Bot's own prompt/
+  const before = host.created.length
+  const refused = await host.call('create-bot', { name: 'Writer', agentPreset: 'odd' })
+  assert.equal(refused.ok, false, JSON.stringify(refused))
+  assert.match(refused.error.message, expected)
+  await assert.rejects(host.rt.createSession('Direct'), expected)
+  assert.equal(host.created.length, before, 'an unverifiable Standard never creates a Session')
+
+  const old = await hostWithRealPrompt({
+    presets: [{ id: 'standard', name: 'Standard' }, { id: 'odd', name: 'Odd' }],
+    acquireScope: undefined,
+  })
+  t.after(old.stop)
+  const oldCatalog = await old.call('presets')
+  assert.equal(oldCatalog.ok, true, JSON.stringify(oldCatalog))
+  assert.deepEqual(oldCatalog.value, {
+    presets: [{ id: 'standard', name: 'Standard' }],
+    dsBotDefault: {
+      id: 'standard', name: 'Standard',
+      effective: { id: 'standard', name: 'Standard', usable: true },
+    },
+  })
+  await old.call('state')
+  const made = await old.call('create-bot', { name: 'Legacy Writer', agentPreset: 'odd' })
+  assert.equal(made.ok, true, JSON.stringify(made))
+  assert.equal(made.value.agentPreset, 'standard')
+  assert.equal(old.created.at(-1).agentPreset, 'standard')
+  assert.deepEqual(await old.rt.agentPresetRows({ fit: true }), [{ id: 'standard', name: 'Standard' }])
 })

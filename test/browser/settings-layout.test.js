@@ -442,7 +442,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       contents: `
         import { SHELL_CSS } from './src/client/styles.js'
         import { SECRET_CSS } from './src/client/secret-card.js'
-        import { AGENT_PRESET_CSS } from './src/client/agent-preset-menu.js'
         import { MODEL_CSS } from './src/client/model-menu.js'
         import { FOLDER_CSS } from './src/client/folder-menu.js'
         import { PERMISSION_CSS } from './src/client/permission-picker.js'
@@ -458,7 +457,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
           COMPUTER_CSS,
           SHELL_CSS,
           SECRET_CSS,
-          AGENT_PRESET_CSS,
           MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS,
           SCHEDULE_CSS,
           IM_CSS,
@@ -510,10 +508,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
           <div class="bt-set-row bt-bs-row" id="row-model">
             <span class="bt-set-copy"><span class="bt-bs-label">模型</span><span class="bt-set-hint">切换模型不会影响对话历史。</span></span>
             <button type="button" class="bt-model-trigger"><span class="bt-model-copy"><span class="bt-model-name">Codex · routing-default-model</span></span><span class="bt-model-caret">▾</span></button>
-          </div>
-          <div class="bt-set-row bt-bs-row" id="row-preset">
-            <span class="bt-set-copy"><span class="bt-bs-label">Agent-Voreinstellung</span><span class="bt-set-hint">Standard Agent-Voreinstellung</span></span>
-            <button type="button" class="bt-model-trigger bt-preset-trigger"><span class="bt-model-copy"><span class="bt-model-name">Standard</span></span><span class="bt-model-caret">▾</span></button>
           </div>
           <div class="bt-set-row bt-bs-row" id="row-computer">
             <span class="bt-set-copy"><span class="bt-bs-label">电脑使用</span><span class="bt-set-hint">在提供方就绪前，Bot 不会获得电脑工具。</span></span>
@@ -623,7 +617,7 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       const scope = document.getElementById(scopeId)
       const cards = [...scope.querySelectorAll('.bt-set-card')]
       const overflowCards = cards.filter(card => card.scrollWidth > card.clientWidth + 1).map(card => card.dataset.card)
-      const rowIds = ['row-name', 'row-label', 'row-label-de', 'row-group-name', 'row-instructions', 'row-engine', 'row-model', 'row-preset', 'row-computer', 'row-switch', 'row-privacy-switch', 'row-computer-page', 'row-task-target', 'row-task-name', 'row-im']
+      const rowIds = ['row-name', 'row-label', 'row-label-de', 'row-group-name', 'row-instructions', 'row-engine', 'row-model', 'row-computer', 'row-switch', 'row-privacy-switch', 'row-computer-page', 'row-task-target', 'row-task-name', 'row-im']
       const rows = {}
       for (const id of rowIds) {
         const row = scope.querySelector(`#${id}`)
@@ -717,7 +711,7 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         assert.equal(rm.globalOverflow, false, `${scopeName} global settings confirm overflowed: ${JSON.stringify(rm)}`)
       }
 
-      const stackedInNarrow = ['row-name', 'row-label', 'row-label-de', 'row-group-name', 'row-model', 'row-preset', 'row-computer', 'row-computer-page', 'row-task-target', 'row-task-name', 'row-im']
+      const stackedInNarrow = ['row-name', 'row-label', 'row-label-de', 'row-group-name', 'row-model', 'row-computer', 'row-computer-page', 'row-task-target', 'row-task-name', 'row-im']
       for (const scopeName of ['narrow', 'edge440']) {
         for (const id of stackedInNarrow) {
           const r = report[scopeName].rows[id]

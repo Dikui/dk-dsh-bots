@@ -1,11 +1,11 @@
 // Roster: creating, changing, and deleting Bots and group chats, the Main Bot role, and
 // the first Main Bot of a new team.
-import { foregroundAddress, isMissingSessionError, openSessions, ownChatSessions, retiredTaskSessionIds } from './threads.js'
+import { foregroundAddress, isMissingSessionError, openSessions, retiredTaskSessionIds } from './threads.js'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { agentAvatar } from '../shared/agent-routes.js'
 import { cleanAvatarImage } from './avatar.js'
-import { ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, ROLE_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
+import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, ROLE_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
@@ -194,42 +194,25 @@ export function install(rt) {
     return workspace.id
   }
 
-  // Agent presets: the roster the running DSH serves, as the Bot settings list it. A
-  // Bot's own pick is checked against it; a Bot without one keeps DS Bot's standard
-  // default, and no usable standard leaves the choice to DSH.
-  const cleanPreset = (value) => {
-    if (value === undefined) return undefined
-    if (value === null) return null
-    if (typeof value !== 'string') throw new Error('An agent preset must be named by its id')
-    const id = value.trim()
-    return id === '' ? null : id
-  }
-  const standardPreset = { id: 'standard', name: 'Standard' }
+  const standardPreset = { id: BOT_AGENT_PRESET, name: 'Standard' }
+  // Keep the legacy catalog endpoint read-only. Never probe unrelated presets.
   async function agentPresetRows({ fit = false } = {}) {
     const presets = ctx.get?.('agentPresets')
-    if (presets === undefined) return []
-    const rows = (await presets.list())
-      .filter(row => typeof row?.id === 'string' && row.id !== '')
-      .map(row => ({
-        id: row.id,
-        ...(typeof row.name === 'string' && row.name !== '' ? { name: row.name } : {}),
-        ...(typeof row.description === 'string' && row.description !== '' ? { description: row.description } : {}),
-        ...(row.broken === undefined ? {} : { broken: String(row.broken) }),
-      }))
-    return fit ? fitPresetRows(rows, presetFits) : rows
+    if (!presets) return []
+    const row = (await presets.list()).find(entry => entry?.id === standardPreset.id)
+    if (!row) return []
+    const entry = { ...standardPreset }
+    if (typeof row.name === 'string' && row.name) entry.name = row.name
+    if (typeof row.description === 'string' && row.description) entry.description = row.description
+    if (row.broken !== undefined) entry.broken = String(row.broken)
+    else if (fit) {
+      const check = await presetFits(standardPreset.id)
+      if (!check.fits) entry.broken = check.reason
+    }
+    return [entry]
   }
-  function fitPresetRows(rows, check) {
-    return Promise.all(rows.map(async (row) => {
-      if (row.broken !== undefined) return row
-      const checked = await check(row.id)
-      return checked.fits ? row : { ...row, broken: checked.reason }
-    }))
-  }
-  // A preset DS Bot can run keeps the Bot's own prompt. A composition whose persona is
-  // complete replaces every global section — the Bot's identity, its instructions and
-  // the Main Bot rules included — so DS Bot does not offer it. The check goes through
-  // the public registry and prompt services and reads no declaration; a DSH without
-  // them cannot answer, and that baseline is left as it was.
+
+  // A custom composition registered as Standard must still keep Bot identity.
   const BOT_IDENTITY_SECTION = 'bot-identity'
   async function presetFits(id) {
     const presets = ctx.get?.('agentPresets')
@@ -255,266 +238,40 @@ export function install(rt) {
       }
     }
   }
-  async function presetUsability(id, rows, check = presetFits) {
-    const row = rows.find(entry => entry.id === id)
-    if (row === undefined) return {
-      id, usable: false, missing: true,
-      reason: 'it is not available in this DeepSeek Harness',
-      problem: `The agent preset "${id}" is not available in this DeepSeek Harness. Pick another preset in the Bot's settings.`,
-    }
-    if (row.broken !== undefined) return {
-      id, usable: false, broken: true,
-      reason: row.broken,
-      problem: `The agent preset "${id}" cannot run: ${row.broken}. Pick another preset in the Bot's settings.`,
-    }
-    const fit = await check(id)
-    return fit.fits
-      ? { id, usable: true, unverified: fit.unverified === true }
-      : {
-        id, usable: false,
-        reason: fit.reason,
-        problem: `The agent preset "${id}" cannot be used for a Bot: ${fit.reason}. Pick another preset in the Bot's settings.`,
-      }
-  }
-
-  // The built-in PTC composition is the one Bot Sessions avoid when a native-tool
-  // preset is available. Current registries can prove it from the public composition
-  // inventory; older ones cannot, so the shipped id shape is the conservative fallback.
-  async function ptcPresetIds(rows) {
-    const presets = ctx.get?.('agentPresets')
-    if (typeof presets?.compositionInventory === 'function') {
-      try {
-        const inventory = await presets.compositionInventory()
-        return new Set((Array.isArray(inventory) ? inventory : [])
-          .filter(entry => (entry?.rows ?? []).some(row => row?.enabled !== false
-            && (row?.moduleName === '@deepseek-ai/dsh-tool-executor-ptc' || row?.entryId === 'tool-executor-ptc')))
-          .map(entry => entry.id))
-      } catch {
-        // The id-shape fallback below still keeps the deterministic order.
-      }
-    }
-    return new Set(rows.map(row => row.id).filter(id => /(?:^|[-_])ptc(?:[-_]|$)/i.test(id)))
-  }
-
-  async function resolveDefaultPreset(rows, check) {
-    const usabilityChecks = new Map()
-    const checkUsable = (id) => {
-      if (!usabilityChecks.has(id)) usabilityChecks.set(id, presetUsability(id, rows, check))
-      return usabilityChecks.get(id)
-    }
-
-    const standard = await checkUsable(standardPreset.id)
-    if (standard.usable === true) return { effective: { id: standard.id, usable: true } }
-    const fallbackReason = standard.missing === true
-      ? 'Standard is not available in this DeepSeek Harness'
-      : standard.reason
-
-    const defaultId = ctx.get?.('agentPresets')?.defaultId
-    const registryDefault = typeof defaultId === 'string' && defaultId !== '' ? await checkUsable(defaultId) : undefined
-    if (registryDefault?.usable === true && registryDefault.unverified !== true) {
-      return { effective: { id: registryDefault.id, usable: true }, fallbackReason }
-    }
-
-    if (typeof defaultId !== 'string' || defaultId === '') return { fallbackReason }
-
-    // A missing or broken default cannot be left to DSH: it would resolve the same
-    // bad id again. In that failure mode a registered row is better than nothing even
-    // when an old DSH cannot run the compatibility probe.
-    const unverifiedCanFallback = registryDefault?.missing === true || registryDefault?.broken === true
-    const usable = []
-    for (const row of rows) {
-      const candidate = await checkUsable(row.id)
-      if (candidate.usable === true && (candidate.unverified !== true || unverifiedCanFallback)) usable.push(candidate)
-    }
-    if (usable.length > 0) {
-      const ptc = await ptcPresetIds(rows)
-      const fallback = usable.find(candidate => !ptc.has(candidate.id)) ?? usable[0]
-      return { effective: { id: fallback.id, usable: true }, fallbackReason }
-    }
-    if (registryDefault !== undefined && registryDefault.missing !== true && registryDefault.broken !== true && registryDefault.unverified !== true) {
-      return {
-        effective: {
-          ...registryDefault,
-          problem: `The default agent preset "${registryDefault.id}" cannot be used for a Bot: ${registryDefault.reason}. Choose a preset for the Bot in its settings.`,
-        },
-        fallbackReason,
-      }
-    }
-    return { fallbackReason }
-  }
-
   async function agentPresetCatalog() {
-    const rows = await agentPresetRows()
-    const probes = new Map()
-    const check = (id) => {
-      if (!probes.has(id)) probes.set(id, presetFits(id))
-      return probes.get(id)
-    }
-    const [presets, { effective, fallbackReason }] = await Promise.all([
-      fitPresetRows(rows, check),
-      resolveDefaultPreset(rows, check),
-    ])
-    return {
-      presets,
-      dsBotDefault: {
-        ...standardPreset,
-        effective: effective === undefined ? null : {
-          ...effective,
-          name: rows.find(row => row.id === effective.id)?.name ?? (effective.id === standardPreset.id ? standardPreset.name : effective.id),
-        },
-        ...(fallbackReason === undefined ? {} : { fallbackReason }),
-      },
-    }
+    const presets = await agentPresetRows({ fit: true })
+    const row = presets[0]
+    const effective = row ? { ...row, usable: row.broken === undefined } : null
+    return { presets, dsBotDefault: { ...standardPreset, effective } }
   }
 
-  const PRESET_FALLBACK_WARNING_LIMIT = 200
-  const warnedPresetFallbacks = new Map()
-  function notePresetFallback(configured, fallback) {
-    if (configured === undefined) return
-    const targetId = fallback ?? 'dsh-default'
-    if (warnedPresetFallbacks.get(configured.id) === targetId) return
-    warnedPresetFallbacks.delete(configured.id)
-    warnedPresetFallbacks.set(configured.id, targetId)
-    if (warnedPresetFallbacks.size > PRESET_FALLBACK_WARNING_LIMIT) {
-      warnedPresetFallbacks.delete(warnedPresetFallbacks.keys().next().value)
-    }
-    const target = fallback === undefined ? 'leave the choice to DeepSeek Harness' : `use "${fallback}" instead`
-    rt.warn('ds-bot: the configured agent preset "%s" cannot run a Bot here (%s); new Sessions %s. Pick another preset in the Bot\'s settings.', configured.id, configured.reason, target)
+  // Hosts without a preset service have only their native execution path.
+  // On hosts with presets, never silently substitute the profile default.
+  async function requireStandardPreset() {
+    if (!ctx.get?.('agentPresets')) return undefined
+    const [row] = await agentPresetRows({ fit: true })
+    if (!row) throw new Error('The agent preset "standard" is not available in this DeepSeek Harness.')
+    if (row.broken !== undefined) throw new Error(`The agent preset "standard" cannot run: ${row.broken}`)
+    return standardPreset.id
   }
 
-  // What a Bot's Sessions run, resolved once for every path: its own pick when that
-  // still exists and fits, the standard default when DSH serves it, the registry's own
-  // default, then the first usable composition (preferring one outside PTC). A stale
-  // saved pick never names a missing preset again: without any usable row the choice is
-  // left to DSH instead. `usable: false` is kept for strict user picks, not for this
-  // fail-safe resolution.
-  async function effectivePreset(wanted) {
-    const rows = await agentPresetRows()
-    const probes = new Map()
-    const check = (id) => {
-      if (!probes.has(id)) probes.set(id, presetFits(id))
-      return probes.get(id)
-    }
-    const configured = typeof wanted === 'string' && wanted !== '' ? await presetUsability(wanted, rows, check) : undefined
-    if (configured?.usable === true) {
-      warnedPresetFallbacks.delete(configured.id)
-      return { id: configured.id, usable: true }
-    }
-
-    const { effective } = await resolveDefaultPreset(rows, check)
-    if (effective?.usable === true) {
-      notePresetFallback(configured, effective.id)
-      return effective
-    }
-    if (effective !== undefined) return effective
-    notePresetFallback(configured, undefined)
-    return undefined
-  }
-
-  // A pick must be in the roster, usable, and keep the Bot's own prompt: one that is
-  // gone, broken or incompatible is a visible error when the user chooses it, never a
-  // silent fall back. The fail-safe fallback above is only for a pick already saved.
-  async function checkedPreset(id) {
-    const effective = await presetUsability(id, await agentPresetRows())
-    if (!effective.usable) {
-      throw new Error(effective.problem)
-    }
-    return effective.id
-  }
-  // The preset the user chose for new Bots (`prefs.defaultBotPreset`), for a create that
-  // names none. It is saved, not picked now, so one that has since gone or broken is
-  // skipped with a warning and the Bot starts on DS Bot's own default instead.
-  async function newBotPreset(id = state.prefs?.defaultBotPreset) {
-    if (typeof id !== 'string' || id === '') return undefined
-    const effective = await presetUsability(id, await agentPresetRows())
-    if (effective.usable) return effective.id
-    rt.warn('ds-bot: the default agent preset for new Bots "%s" cannot be used (%s); the new Bot starts on DS Bot\'s default. Pick another one in DS Bot settings.', id, effective.reason)
-    return undefined
-  }
-  // What a new Session of a Bot runs. Under the PTC preset (DSH Desktop's default) a
-  // model may call only run_code, which turns down the group_relay call that a group
-  // chat's Session is given; so the standard default is named explicitly when DSH
-  // serves it. A Session keeps the preset it is made with.
-  async function sessionPreset(wanted) {
-    const effective = await effectivePreset(wanted)
-    if (effective === undefined) return {}
-    if (!effective.usable) throw new Error(effective.problem)
-    return { agentPreset: effective.id }
-  }
-  // What a Bot's live parts are expected to run. An explicit pick resolves strictly
-  // here, without the fail-safe fallback that creation, cold resume and fork use: a
-  // saved pick that later goes missing or breaks must never be replaced for the
-  // conversations already running it — only the user's own choice (a new pick, or a
-  // clear that follows the same default creation does) moves a part on. `usable` is
-  // false when the pick is gone, broken, or incompatible, so a part is never made on it.
-  async function botPresetOf(bot) {
+  function botPresetOf(bot) {
     if (rt.isLocalAgentRef?.(bot?.model ?? bot?.appliedModel) === true) return undefined
-    const wanted = typeof bot?.agentPreset === 'string' && bot.agentPreset !== '' ? bot.agentPreset : undefined
-    const resolved = wanted !== undefined
-      ? await presetUsability(wanted, await agentPresetRows())
-      : await effectivePreset(undefined)
-    if (resolved?.usable === true && bot?.id !== undefined) clearPresetWarnings(bot.id)
-    return resolved === undefined ? undefined : { id: resolved.id, usable: resolved.usable }
+    return { id: standardPreset.id, usable: true }
   }
 
-  // The fail-safe preset a dormant team Session may resume or fork with when the
-  // preset recorded in its log no longer composes. The owning Bot's current rule
-  // decides the target; the room relay and ownerless earlier parts use the default
-  // rule. Non-team Sessions keep DSH's strict resolution.
-  async function resolveOwnedPreset(sessionId, presetId, { reason } = {}) {
-    if (!rt.isTeamSession?.(sessionId)) return undefined
-    const botId = rt.selfOf?.(sessionId)
-    const bot = botId === undefined ? undefined : rt.botOf(botId)
-    // A local agent CLI keeps the Bot's saved DSH preset for when it switches back to a
-    // model, but never applies it: the Session carrying the CLI is composed with the
-    // default, exactly as `createSession` passes no configured pick for one.
-    const local = rt.isLocalAgentRef?.(bot?.model ?? bot?.appliedModel) === true
-    const wanted = !local && bot !== undefined && typeof bot.agentPreset === 'string' && bot.agentPreset !== '' ? bot.agentPreset : undefined
-    const effective = await effectivePreset(wanted)
-    if (effective?.usable !== true || effective.id === presetId) return undefined
-    const defaultId = ctx.get?.('agentPresets')?.defaultId
-    const configuredId = typeof presetId === 'string' && presetId !== ''
-      ? presetId
-      : (typeof defaultId === 'string' && defaultId !== '' ? defaultId : undefined)
-    if (configuredId !== undefined && configuredId !== wanted) {
-      notePresetFallback({ id: configuredId, reason: reason ?? 'it is not available in this DeepSeek Harness' }, effective.id)
-    }
-    return effective.id
-  }
-  // A pick that cannot make a part is reported once, in the log and through DSH's
-  // Session error channel, so the user learns why the Bot keeps its old preset.
-  const warnedPresets = new Set()
-  function clearPresetWarnings(botId, presetId) {
-    if (presetId !== undefined) {
-      warnedPresets.delete(`${botId}\0${presetId}`)
-      return
-    }
-    const prefix = `${botId}\0`
-    for (const key of warnedPresets) {
-      if (key.startsWith(prefix)) warnedPresets.delete(key)
-    }
-  }
-  function presetProblem(bot, id) {
-    const key = `${bot.id}\0${id}`
-    if (warnedPresets.has(key)) return
-    warnedPresets.add(key)
-    const why = `The agent preset "${id}" of ${bot.name} cannot run a Bot in this DeepSeek Harness, so it keeps the preset its running conversations were made with. Pick another preset in the Bot's settings.`
-    rt.warn('ds-bot: %s', why)
-    ctx.emit?.('api-session/error', rt.chatOf(bot.id), why)
+  async function resolveOwnedPreset(sessionId) {
+    if (rt.isTeamSession?.(sessionId)) return requireStandardPreset()
   }
 
   // An isolated Bot uses only cwd, even when the same path is a native project.
-  // `bot` is the Bot the Session speaks for; its own preset applies. A group's own relay
-  // Session names no Bot and keeps the standard default.
-  async function createSession(title, { dir, bot, agentPreset } = {}) {
+  async function createSession(title, { dir } = {}) {
     // A Bot's tools run here too; while another dsh holds the team, a new Session would
     // belong to no saved Bot.
     const readOnly = rt.readOnly()
     if (readOnly !== undefined) throw new Error(readOnly)
-    // Checked before anything is made, so a pick that is gone or broken leaves no
-    // workspace, folder, or Session behind.
-    const local = rt.isLocalAgentRef?.(bot?.model ?? bot?.appliedModel) === true
-    const preset = await sessionPreset(local ? undefined : agentPreset !== undefined ? agentPreset : bot?.agentPreset)
+    const id = await requireStandardPreset()
+    const preset = id === undefined ? {} : { agentPreset: id }
     const usable = dir !== undefined && await rt.isFolder(dir)
     if (dir !== undefined && !usable) rt.warn('ds-bot: the working folder %s is gone; %s starts in the team workspace', dir, title)
     const workspaceId = usable
@@ -642,12 +399,7 @@ export function install(rt) {
     return holdName('bot', cleanName, () => buildBot(cleanName, options))
   }
 
-  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main = false, avatar, model, effort, workDir, agentPreset, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels }) {
-    // A chosen preset is checked before the Session is made, so an unknown or broken
-    // one leaves no half-made Bot behind. A create that names none (not even the
-    // default, null) takes the user's preset for new Bots.
-    const inherited = agentPreset === undefined
-    let presetId = inherited ? await newBotPreset() : cleanPreset(agentPreset) ?? undefined
+  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main = false, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels }) {
     async function cleanFolders() {
       const dir = workDir === undefined || workDir === null ? undefined : await rt.cleanWorkDir(workDir)
       const extras = extraDirs === undefined ? [] : await rt.cleanExtraDirs(extraDirs)
@@ -683,12 +435,7 @@ export function install(rt) {
       const effortId = modelRef === undefined ? undefined
         : effort === null || effort === '' ? undefined
         : (await rt.resolveEffort(modelRef, effort, modelScope)) ?? await rt.defaultEffort(modelRef, modelScope)
-      // The preset for new Bots can break while the create runs: it is skipped then too.
-      if (inherited && presetId !== undefined && rt.isLocalAgentRef?.(modelRef) !== true) presetId = await newBotPreset(presetId)
-      const sessionPresetId = presetId !== undefined && !inherited && rt.isLocalAgentRef?.(modelRef) !== true
-        ? await checkedPreset(presetId)
-        : presetId
-      id = await createSession(cleanName, { dir, bot: { model: modelRef }, agentPreset: sessionPresetId })
+      id = await createSession(cleanName, { dir })
       ;(await prepareFolderRecheck())()
       // The record enters the state only after the folder recheck: every privacy
       // census during the build must not count a Bot that does not exist yet, and a
@@ -701,7 +448,7 @@ export function install(rt) {
         // A color is only stored when the user picks one; otherwise the id picks it.
         ...(isColor(currentColor(color)) ? { color: currentColor(color) } : {}),
         ...(cleanAvatarValue ? { avatar: cleanAvatarValue } : {}),
-        ...(presetId !== undefined ? { agentPreset: presetId } : {}),
+        agentPreset: standardPreset.id,
         ...(modelRef ? { model: modelRef } : {}),
         ...(effortId ? { effort: effortId } : {}),
         ...(dir ? { workDir: dir } : {}),
@@ -887,10 +634,6 @@ export function install(rt) {
       // A copy of a Bot on the model's own default stays on it (null marks the
       // explicit Default pick); else the create would inherit the profile level.
       effort: served ? (bot.effort ?? null) : undefined,
-      // A preset that is gone or broken since fails the copy with a visible error,
-      // rather than starting the copy on some other composition. A copy of a Bot on
-      // the default stays on it, not on the preset for new Bots.
-      agentPreset: bot.agentPreset ?? null,
       workDir,
       extraDirs,
       sectionId: bot.sectionId,
@@ -922,8 +665,7 @@ export function install(rt) {
     if (patch.private !== undefined && actorId !== undefined) {
       throw new Error(`Only the user can make ${bot.name} private or open`)
     }
-    // The preset belongs to the user alone: no Bot may choose it for itself or another
-    // one through update_bot.
+    // Guard tool calls from older clients; user-supplied legacy picks are ignored.
     if (patch.agentPreset !== undefined && actorId !== undefined) {
       throw new Error(`Only the user can choose the agent preset of ${bot.name}`)
     }
@@ -935,9 +677,6 @@ export function install(rt) {
       : ['off', 'hybrid', 'script', 'code-only'].includes(patch.codeMode) ? patch.codeMode
       : (() => { throw new Error('Choose codeMode "off", "hybrid", "script", or "code-only"') })()
     checkAccess()
-    // Checked first, so a pick that is gone or broken leaves everything else unchanged.
-    const presetPick = cleanPreset(patch.agentPreset)
-    const presetBefore = bot.agentPreset
     if ((patch.section !== undefined || patch.sectionId !== undefined) && actorId !== undefined && !rt.isMain(actorId)) {
       throw new Error(`Only the user or a Main Bot can move ${bot.name} between sidebar sections`)
     }
@@ -991,8 +730,6 @@ export function install(rt) {
     // A new level resolves against the model the Bot will run on: the new one, the
     // model it keeps, or — the model cleared — the one it last ran on.
     const effortRef = modelRef === undefined ? bot.model ?? bot.appliedModel : modelRef ?? bot.appliedModel
-    const presetId = presetPick === undefined || presetPick === null || rt.isLocalAgentRef?.(effortRef) === true
-      ? presetPick : await checkedPreset(presetPick)
     let effortId
     if (patch.effort !== undefined) {
       if (patch.effort === null || patch.effort === '') effortId = null
@@ -1081,22 +818,6 @@ export function install(rt) {
     }
     if (flag === true) bot.private = true
     else if (flag === false) delete bot.private
-    if (presetId !== undefined) {
-      if (presetId === null) {
-        delete bot.agentPreset
-        // The default is now the user's own choice, not an old team's silence: a switch
-        // that fails is retried on the next turn instead of leaving the old preset.
-        bot.agentPresetDefault = true
-        if (presetBefore !== undefined) bot.agentPresetDefaultPending = [...new Set([
-          ...ownChatSessions(bot),
-          ...rt.groupSessionsOf(bot.id),
-        ].filter(Boolean))]
-      } else {
-        bot.agentPreset = presetId
-        delete bot.agentPresetDefault
-        delete bot.agentPresetDefaultPending
-      }
-    }
     if (patch.section !== undefined || patch.sectionId !== undefined) {
       const prevSec = bot.sectionId ?? null
       const nextSecId = id === state.mainBotIds[0] ? null : resolveSectionInput({ section: patch.section, sectionId: patch.sectionId })
@@ -1157,14 +878,6 @@ export function install(rt) {
     // A new model lifted what blocked the Bot; a new thinking level alone fixes nothing.
     // releaseKickoff itself leaves when the Bot still lacks a model or holds no greeting.
     if (modelChanged && bot.blocked == null) await releaseKickoff(bot)
-    // A Session keeps the preset it was made with, so a new pick moves the Bot's own
-    // chat and each of its group Sessions on to a fresh part at their next idle moment;
-    // the earlier parts stay readable and input that arrives meanwhile moves along.
-    if (presetId !== undefined && presetId !== (presetBefore ?? null)) {
-      clearPresetWarnings(bot.id)
-      void rt.applyBotPreset?.(bot)
-        .catch(error => rt.warn('ds-bot: %s does not move on to a part on its new agent preset: %s', bot.name, error))
-    }
     return bot
   }
 
@@ -2126,7 +1839,6 @@ export function install(rt) {
     deleting.add(id)
     try {
       sentKickoffs.delete(id)
-      clearPresetWarnings(id)
       for (const entry of [...botDeleteHooks]) await entry.hook(id)
       // Atomically stop all coordination works/calls/waits for this Bot and notify upstream
       // BEFORE releasing turns, dropping state, or archiving Sessions.
@@ -2270,7 +1982,6 @@ export function install(rt) {
 
   Object.assign(rt, {
     agentPresetCatalog,
-    checkedPreset,
     // Reverse install order (side before BTW) matches the old delete wrappers.
     onBotDelete: (hook) => {
       const entry = { hook }
@@ -2295,7 +2006,7 @@ export function install(rt) {
       }
     },
     ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setFlags,
-    agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset, presetProblem,
+    agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset,
     saveSection, reorderSections, reorderPinned, deleteSection,
     roomBusy, autoRoomName, retitleRoom, createRoom, updateRoom, deleteRoom, deletingRooms,
     addRoomTodo, setRoomTodoDone, removeRoomTodo, clearDoneRoomTodos,

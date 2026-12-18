@@ -1,6 +1,8 @@
 // Fixed values shared by the host modules: colors, OCR settings, the client route, and
 // the limits on messages, group chats, and chat reads.
 
+export const BOT_AGENT_PRESET = 'standard'
+
 // Classic avatar inks, offered as Bot colors.
 export const COLORS = ['deepseek', 'blue', 'violet', 'orange', 'green', 'magenta', 'cyan', 'red', 'yellow', 'brown', 'gray', 'black', 'aurora']
 // Deeper inks, also offered as accent swatches; each is a valid Bot color too.
@@ -265,4 +267,3 @@ export const safeSendConfirmErrorCode = (errorOrCode) => {
 // this idle grace period and resume transparently from disk on next use.
 export const SESSION_IDLE_UNLOAD_MS = 5 * 60_000
 export const SESSION_IDLE_SWEEP_MS = 60_000
-

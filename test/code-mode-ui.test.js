@@ -105,8 +105,8 @@ test('Bot settings omit the script selector even with a saved mode', () => {
     const tree = BotSettingsForm({ bot: { ...bot, engine, codeMode: 'script' }, roster, actions: {}, run: value => value })
     assert.ok(walk(tree).some(node => node.props?.title === 'Role Mode'))
     assert.equal(walk(tree).some(node => node.props?.value === 'script'), false)
-    assert.doesNotMatch(textOf(tree), /Tool calling|Code mode|Advanced settings/i)
-    assert.equal(walk(tree).some(node => node.props?.title === 'Agent preset'), engine === undefined)
+    assert.doesNotMatch(textOf(tree), /Tool calling|Code mode|Advanced settings|Agent preset/i)
+    assert.equal(walk(tree).some(node => node.props?.title === 'Agent preset'), false)
   }
 })
 

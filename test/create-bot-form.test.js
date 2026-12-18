@@ -26,18 +26,16 @@ const expand = (node) => {
   return { ...node, props: { ...node.props, children: expand(node.props?.children) } }
 }
 const rerender = () => { idx = 0; concrete = expand(module.exports.CreateBot(props)) }
-// The props of the last ModelMenu and AgentPresetMenu elements the form created, caught
-// at element creation time: expand() inlines function components, so the elements
+// The props of the last ModelMenu element the form created, caught at element
+// creation time: expand() inlines function components, so the elements
 // themselves never survive into the tree a test can search. Their callbacks close
 // over the render that made them, so a test must use the props of the latest render.
 // The form has one model picker for Harness models and local agents alike, so a test
 // picks the way its list rows do: through onPick with the model ref they carry.
 let modelMenuProps = null
-let presetMenuProps = null
 const react = {
   createElement: (type, p, ...children) => {
     if (typeof type === 'function' && type.name === 'ModelMenu') modelMenuProps = p
-    if (typeof type === 'function' && type.name === 'AgentPresetMenu') presetMenuProps = p
     return { type, props: { ...p, children } }
   },
   Fragment: 'fragment',
@@ -107,16 +105,14 @@ test('the form opens on one model picker and can create at once', () => {
   assert.equal(button('Create').props.disabled, false)
 })
 
-test('the full-column form owns both picker portals but the inline form leaves them to Settings', () => {
+test('the full-column form owns the model picker portal but the inline form leaves it to Settings', () => {
   render({ models: MODELS })
   assert.equal(concrete.props['aria-modal'], true)
   assert.ok(concrete.props.ref)
   assert.equal(modelMenuProps.portalRef, concrete.props.ref)
-  assert.equal(presetMenuProps.portalRef, concrete.props.ref)
 
   render({ models: MODELS }, { inline: true })
   assert.equal(modelMenuProps.portalRef, undefined)
-  assert.equal(presetMenuProps.portalRef, undefined)
 })
 
 test('a name another Bot has blocks Create', () => {
@@ -126,17 +122,36 @@ test('a name another Bot has blocks Create', () => {
   assert.equal(button('Create').props.disabled, true)
 })
 
-test('a local agent picked for a Bot without a Harness model switches the form to it, and hides the Agent preset', () => {
+test('the form never offers Agent presets, whether the model is a Harness model or a local agent', () => {
   render({ models: MODELS })
   const presetPickers = () => collect(n => String(n.props?.className ?? '').includes('bt-preset-trigger'))
-  assert.equal(presetPickers().length, 1)
+  assert.equal(presetPickers().length, 0)
+  assert.equal(flatten(concrete).join(' ').includes('Agent preset'), false)
   modelMenuProps.onPick('local-codex-cli/default')
   assert.equal(modelMenuProps.bot.model, 'local-codex-cli/default')
   assert.equal(presetPickers().length, 0)
   assert.equal(button('Create').props.disabled, false)
   // The thinking level of the Harness model does not carry over to the CLI.
   modelMenuProps.onPick(MODELS[0].ref)
-  assert.equal(presetPickers().length, 1)
+  assert.equal(presetPickers().length, 0)
+  assert.equal(flatten(concrete).join(' ').includes('Agent preset'), false)
+})
+
+test('Create sends no Agent preset, even when the team has a legacy default', async () => {
+  const created = []
+  const roster = { models: MODELS, prefs: { defaultBotPreset: 'legacy-expert' } }
+  render(roster)
+  props.actions = {
+    createBot: async payload => { created.push(payload); return { id: 'new' } },
+    presets: async () => { throw new Error('the Create form must not load presets') },
+  }
+  rerender()
+  assert.equal(flatten(concrete).join(' ').includes('Agent preset'), false)
+  assert.equal(collect(n => n.type === 'details').length, 0)
+  button('Create').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(created.length, 1)
+  assert.equal('agentPreset' in created[0], false)
 })
 
 test('a thinking level picked for a local agent reaches the creation payload', async () => {

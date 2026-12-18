@@ -1,4 +1,5 @@
 import { decodeSelection } from './bot-model-routes.js'
+import { BOT_AGENT_PRESET } from './constants.js'
 // Per-session controls, queue management, slash/skill/file discovery, and DSH
 // user-questions/plan-review bridging for DS Bot's own desktop window over `/api/bot`.
 // The `user-questions/request` bridge prepends like `approvals.js`, but claims a request
@@ -653,7 +654,7 @@ export function install(rt) {
     return queues
   }
 
-  function isPlanAvailable(liveAgent, projValues) {
+  function isPlanAvailable(sessionId, liveAgent, projValues) {
     if (projValues?.plan?.active === true || projValues?.plan?.pending === true) return true
     if (serviceOf(ctx, 'planMode') !== undefined) return true
     const commands = serviceOf(ctx, 'commands')
@@ -663,9 +664,9 @@ export function install(rt) {
       if (typeof commands?.list === 'function' && commands.list(liveAgent).some(cmd => cmd?.name === 'plan')) return true
       return false
     }
-    // Cold session: inspect its recorded or default preset composition without waking the Agent.
-    const presetId = (typeof projValues?.agentPreset === 'string' && projValues.agentPreset !== '' ? projValues.agentPreset : null)
-      ?? presets?.defaultId
+    // Inspect what will actually mount on resume without waking the Agent.
+    const presetId = rt.isTeamSession?.(sessionId) ? BOT_AGENT_PRESET
+      : (typeof projValues?.agentPreset === 'string' && projValues.agentPreset !== '' ? projValues.agentPreset : presets?.defaultId)
     if (presetId && typeof presets?.inspectCompositions === 'function') {
       try {
         const compositions = presets.inspectCompositions()
@@ -760,7 +761,7 @@ export function install(rt) {
     const plan = {
       active: planRaw?.active === true,
       pending: planRaw?.pending === true,
-      available: isPlanAvailable(liveAgent, projValues),
+      available: isPlanAvailable(sessionId, liveAgent, projValues),
     }
 
     await rt.loadSecrets()

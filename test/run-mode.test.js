@@ -221,13 +221,13 @@ for (const pick of ['ptc', 'removed']) {
     const changed = await env.call('update-bot', { id: 'b', model: CLI, changeEngine: true })
     assert.equal(changed.ok, true, JSON.stringify(changed))
     await until(() => env.archived.length === 3, 'all conversations moved to the local agent')
-    assert.equal(env.state().bots.b.agentPreset, pick)
+    assert.equal(env.state().bots.b.agentPreset, 'standard')
     assert.deepEqual(env.created.map(row => row.agentPreset), ['standard', 'standard', 'standard'])
     assert.equal(await env.rt.botPresetOf(env.rt.botOf('b')), undefined)
     assert.equal(await env.rt.applyBotPreset(env.rt.botOf('b')), false)
     const copy = await env.call('duplicate-bot', { id: 'b' })
     assert.equal(copy.ok, true, JSON.stringify(copy))
-    assert.equal(copy.value.agentPreset, pick)
+    assert.equal(copy.value.agentPreset, 'standard')
     assert.equal(env.created.at(-1).agentPreset, 'standard')
     const fresh = await env.call('create-bot', { name: 'Local newcomer', model: CLI, agentPreset: pick })
     assert.equal(fresh.ok, true, JSON.stringify(fresh))
@@ -239,7 +239,7 @@ for (const pick of ['ptc', 'removed']) {
       }
       assert.equal((await env.call('update-bot', { id: 'b', model: DS, changeEngine: true })).ok, true)
       await until(() => env.archived.length === before + 3, 'all conversations moved back to DSH')
-      assert.deepEqual(env.created.slice(-3).map(row => row.agentPreset), ['ptc', 'ptc', 'ptc'])
+      assert.deepEqual(env.created.slice(-3).map(row => row.agentPreset), ['standard', 'standard', 'standard'])
     }
   })
 }

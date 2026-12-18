@@ -7,7 +7,6 @@ import { build } from 'esbuild'
 import { appearanceCss } from '../src/client/appearance.js'
 import { CONVERSATION_CSS, SHELL_CSS } from '../src/client/styles.js'
 import { themesOf } from '../src/client/themes.js'
-import { presetRows, presetState } from '../src/client/agent-preset.js'
 import { persistPrefs, readSavedPrefs } from '../src/client/team-core/store.js'
 import { clientFacts } from '../src/client/diagnostics.js'
 import { acquireInert, releaseInert } from '../src/client/overlay-hooks.js'
@@ -54,16 +53,6 @@ test('settings palette indexes Notifications under General -> Advanced and Defau
   assert.ok(perm.some(hit => hit.id === 'permission' && hit.label === 'Default permissions' && hit.page === 'general' && !hit.expandAdvanced))
   const permZh = searchHits('默认权限', { roster })
   assert.ok(permZh.some(hit => hit.id === 'permission' && hit.page === 'general' && !hit.expandAdvanced))
-})
-
-test('agent-preset falls back to localized names & descriptions instead of raw IDs when host namespace is absent', () => {
-  const bare = ['standard', 'ptc', 'minimal', 'cordis'].map(id => ({ id }))
-  const rows = presetRows(null, bare).slice(1)
-  assert.deepEqual(rows.map(r => r.name), ['Standard mode', 'PTC mode', 'Minimal mode', 'Creator mode'])
-  for (const row of rows) {
-    assert.ok(typeof row.description === 'string' && row.description.length > 10, `expected description for ${row.id}`)
-  }
-  assert.equal(presetState('unknown', [{ id: 'unknown' }]).name, 'unknown')
 })
 
 test('persistPrefs caches light/dark appearance.mode for cold start and omits system mode', () => {

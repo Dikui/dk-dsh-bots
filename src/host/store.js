@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { copyFile, mkdir, open as openFile, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
-import { LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
+import { BOT_AGENT_PRESET, LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
 import { replaceFile, syncDir, syncDirRequired } from './files.js'
 import { homeLock } from './home-lock.js'
 import { currentColor, headOf, normalize, unquote } from './text.js'
@@ -666,24 +666,14 @@ export function install(rt) {
         bot.color = currentColor(bot.color)
         migrated = true
       }
-      // `bot.agentPreset` is a preset id; a corrupt value is dropped so the Bot falls
-      // back to the standard default rather than failing every Session.
-      if (bot.agentPreset !== undefined && (typeof bot.agentPreset !== 'string' || bot.agentPreset.trim() === '')) {
-        delete bot.agentPreset
-        migrated = true
-      }
-      // `bot.agentPresetDefault` marks a pick the user cleared to the default; it only
-      // means anything without an explicit id, and anything but true is corrupt.
-      if (bot.agentPresetDefault !== undefined && (bot.agentPresetDefault !== true || typeof bot.agentPreset === 'string')) {
-        delete bot.agentPresetDefault
-        migrated = true
-      }
-      if (bot.agentPresetDefaultPending !== undefined && (bot.agentPresetDefault !== true
-        || !Array.isArray(bot.agentPresetDefaultPending)
-        || bot.agentPresetDefaultPending.some(id => typeof id !== 'string' || id === ''))) {
-        delete bot.agentPresetDefaultPending
-        migrated = true
-      }
+      // Migrate both explicit picks and old teams that followed the profile default.
+      // An omitted preset already means Standard. Do not write a new revision
+      // just for reading such a team; persist the explicit id on its next save.
+      if ((bot.agentPreset !== undefined && bot.agentPreset !== BOT_AGENT_PRESET)
+        || bot.agentPresetDefault !== undefined || bot.agentPresetDefaultPending !== undefined) migrated = true
+      bot.agentPreset = BOT_AGENT_PRESET
+      delete bot.agentPresetDefault
+      delete bot.agentPresetDefaultPending
       // `bot.computer` holds the computer-use level and Always-grant apps; corrupt values reset.
       if (bot.computer !== undefined && (bot.computer === null || typeof bot.computer !== 'object' || Array.isArray(bot.computer))) delete bot.computer
       else if (bot.computer !== undefined && (bot.computer.apps === null || typeof bot.computer.apps !== 'object' || Array.isArray(bot.computer.apps))) delete bot.computer.apps
@@ -872,14 +862,8 @@ export function install(rt) {
       migrated = true
     }
     if (state.prefs.defaultBotPreset !== undefined) {
-      const clean = typeof state.prefs.defaultBotPreset === 'string' ? state.prefs.defaultBotPreset.trim() : ''
-      if (clean === '') {
-        delete state.prefs.defaultBotPreset
-        migrated = true
-      } else if (clean !== state.prefs.defaultBotPreset) {
-        state.prefs.defaultBotPreset = clean
-        migrated = true
-      }
+      delete state.prefs.defaultBotPreset
+      migrated = true
     }
     if (state.works === null || typeof state.works !== 'object' || Array.isArray(state.works)) state.works = {}
     if (state.closedWorks === null || typeof state.closedWorks !== 'object' || Array.isArray(state.closedWorks)) state.closedWorks = {}

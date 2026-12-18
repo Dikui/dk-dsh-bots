@@ -270,8 +270,6 @@ export interface HostRuntime {
   chatTail: any
   /** @owner src/host/privacy.js */
   checkBotSettingsAccess: any
-  /** @owner src/host/roster.js */
-  checkedPreset: any
   /** @owner src/host/privacy.js */
   checkNoPrivate: any
   /** @owner src/host/handoffs.js */
@@ -1008,8 +1006,6 @@ export interface HostRuntime {
   noteCorruptSession: any
   /** @owner src/host/parts.js */
   noteCutOffTurn: any
-  /** @owner src/host/parts.js */
-  noteDefaultPresetPending: any
   /** @owner src/host/diagnostics.js */
   noteFailure: any
   /** @owner src/host/dsh-adapter.js */
@@ -1174,8 +1170,6 @@ export interface HostRuntime {
   prepareSecretEnvForSession: any
   /** @owner src/host/models.js */
   prepareStateCatalog: any
-  /** @owner src/host/roster.js */
-  presetProblem: any
   /** @owner src/host/privacy.js */
   privateClash: any
   /** @owner src/host/privacy.js */

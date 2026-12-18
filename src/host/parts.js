@@ -4802,7 +4802,6 @@ export function install(rt) {
       ? (taskEntry.workDir ?? undefined)
       : rt.workDirOf(effectiveRoom !== undefined && job.roomId === undefined ? { ...job, roomId: effectiveRoom.id } : job)
     const intended = dir !== undefined && await rt.isFolder(dir) ? dir : rt.teamFolder()
-    const presetAtCreation = bot?.agentPreset
     const freshId = await rt.createSession(effectiveRoom === undefined ? name : bot === undefined ? effectiveRoom.name : `${name} · ${effectiveRoom.name}`, { dir, bot })
     if (state.switching[agent.id] !== undefined) {
       state.switching[agent.id].freshId = freshId
@@ -4868,7 +4867,6 @@ export function install(rt) {
       ...noted,
     }
     const foregroundRecovery = job.contentBlocked && bot !== undefined && room === undefined && rt.chatOf(bot.id) === agent.id
-    const presetReplacement = presetAtCreation !== undefined ? freshId : undefined
     const hasRuntimeLostUnread = job.runtimeLost === true && !job.bare && unreadRequestsForRuntimeLost(session, agent.id, job).length > 0
     const resume = resumesPartSwitch(job)
     const handoffResume = resume && !hasRuntimeLostUnread
@@ -4951,8 +4949,6 @@ export function install(rt) {
           if (state.switching[agent.id] !== undefined) state.switching[agent.id].next = successor
         }
       }
-      // A clear arriving during creation still belongs to the part made with the old pick.
-      if (!foregroundRecovery) finishPresetClear(bot, agent.id, presetReplacement)
       if (bot !== undefined && !job.contentBlocked) {
         // The card's call stays in the old part: the fresh part raises it in the
         // composer dock (and IM routing for group members) while pending, and closing it
@@ -5013,7 +5009,6 @@ export function install(rt) {
           snap(bot, 'sessionId')
         }
       }
-      if (!foregroundRecovery && bot !== undefined) snap(bot, 'agentPresetDefaultPending', { array: true })
       if (bot !== undefined && !job.contentBlocked) {
         snap(state.questions, agent.id)
         snap(state.questions, freshId)
@@ -5062,10 +5057,6 @@ export function install(rt) {
         bot.segments = [...(bot.segments ?? []), segment]
         bot.sessionId = freshId
         bot.foregroundNoteGeneration = freshId
-        if (bot.agentPresetDefaultPending?.includes(agent.id)) {
-          bot.agentPresetDefaultPending = [...bot.agentPresetDefaultPending]
-          finishPresetClear(bot, agent.id, presetReplacement)
-        }
       }
       let commitCalled = false
       let staleOnCommit = false
@@ -5088,7 +5079,7 @@ export function install(rt) {
           },
           stage() {
             if (isGoneOrStale()) throw new Error('The conversation part changed before recovery could be saved')
-            const keys = ['segments', 'sessionId', 'foregroundNoteGeneration', 'agentPresetDefaultPending']
+            const keys = ['segments', 'sessionId', 'foregroundNoteGeneration']
             const previous = keys.map(key => bot[key])
             publish()
             return () => {
@@ -6886,20 +6877,6 @@ export function install(rt) {
     return { sessionId: parts.at(-1).sessionId, ...(await partPage(parts, index, cursor, steps)) }
   }
 
-  function noteDefaultPresetPending(bot, sessionId) {
-    if (bot?.agentPresetDefault !== true || !Array.isArray(bot.agentPresetDefaultPending)) return false
-    if (typeof sessionId !== 'string' || sessionId === '' || bot.agentPresetDefaultPending.includes(sessionId)) return false
-    bot.agentPresetDefaultPending.push(sessionId)
-    return true
-  }
-
-  function finishPresetClear(bot, sessionId, replacement) {
-    if (!bot?.agentPresetDefaultPending?.includes(sessionId)) return false
-    bot.agentPresetDefaultPending.splice(bot.agentPresetDefaultPending.indexOf(sessionId), 1, ...(replacement === undefined ? [] : [replacement]))
-    if (bot.agentPresetDefaultPending.length === 0) delete bot.agentPresetDefaultPending
-    return true
-  }
-
   // The Sessions a Bot speaks from right now: every live own-chat thread and each group it is in.
   const presetSessionsOf = bot => [...new Set([...ownChatSessions(bot), ...(rt.groupSessionsOf?.(bot.id) ?? [])].filter(Boolean))]
 
@@ -6929,53 +6906,12 @@ export function install(rt) {
     // is not one the Bot speaks from, so a preset change must not move it.
     const bot = rt.botOf(place.botId)
     if (bot === undefined || !presetSessionsOf(bot).includes(agent.id)) return
-    if (!await presetMismatch(agent, place.botId)) return
-    // Resolving the preset can yield to a new turn, a switch of run mode, or a task
-    // that settled and left the live set while the roster was being read.
-    const still = rt.botOf(place.botId)
-    if (agent.status !== 'idle' || placeOf(agent.id)?.botId !== place.botId
-      || lastTurnEnd(agent)?.data?.reason?.kind === 'error'
-      || rt.isLocalAgentRef?.(still?.model ?? still?.appliedModel) === true
-      || still === undefined || !presetSessionsOf(still).includes(agent.id)) return
+    const presets = ctx.get?.('agentPresets')
+    if (typeof presets?.presetForSession !== 'function') return
+    const wanted = rt.botPresetOf?.(bot)
+    if (!wanted || presets.presetForSession(agent.session) === wanted.id) return
     startSwitch(agent, { preset: true })
     return true
-  }
-
-  // Whether the idle part still needs to move to the Bot's saved pick. A Bot with
-  // no pick at all keeps the preset its parts were made with (a team saved before presets
-  // existed); one whose user cleared the pick has stated the default as its intent, so a
-  // switch that failed is tried again here.
-  async function presetMismatch(agent, botId) {
-    const bot = rt.botOf(botId)
-    if (bot === undefined) return undefined
-    const explicit = typeof bot.agentPreset === 'string' && bot.agentPreset !== ''
-    if (!explicit && bot.agentPresetDefault !== true) return undefined
-    const pick = bot.agentPreset
-    const cleared = bot.agentPresetDefault
-    const pending = bot.agentPresetDefaultPending
-    const wanted = await rt.botPresetOf?.(bot)
-    if (rt.botOf(botId) !== bot || bot.agentPreset !== pick || bot.agentPresetDefault !== cleared
-      || bot.agentPresetDefaultPending !== pending) return undefined
-    // A clear still needs a default-composed part when DSH cannot name that default.
-    // Background threads are own chats too, so a live one recorded at the clear qualifies.
-    if (wanted === undefined) {
-      const recorded = bot.agentPresetDefaultPending ?? []
-      if (!recorded.includes(agent.id)) return undefined
-      return presetSessionsOf(bot).includes(agent.id) ? botId : undefined
-    }
-    if (!wanted.usable) {
-      rt.presetProblem?.(bot, wanted.id)
-      return undefined
-    }
-    const presets = ctx.get?.('agentPresets')
-    if (typeof presets?.presetForSession !== 'function') return undefined
-    if (presets.presetForSession(agent.session) === wanted.id) {
-      if (finishPresetClear(bot, agent.id)) await rt.save()
-      return undefined
-    }
-    // The session may have left the live set while the roster was read.
-    if (!presetSessionsOf(bot).includes(agent.id)) return undefined
-    return botId
   }
 
   // Opens a dedicated Session for a Bot's background task (`bot.tasks`).
@@ -7107,9 +7043,6 @@ export function install(rt) {
       ...(workDir !== undefined ? { workDir } : {}),
     }
     ;(bot.tasks ??= []).push(stored)
-    if (dshForked && bot.agentPresetDefaultPending?.includes(fromSessionId)) {
-      noteDefaultPresetPending(bot, sessionId)
-    }
     await rt.save()
     const now = await freshRoute(bot, sourceAgent?.session, sessionId, dir)
     if (now !== undefined && (now.ref !== picked?.ref || now.effort !== picked?.effort)) {
@@ -7811,7 +7744,6 @@ export function install(rt) {
         return { sessionId: rt.chatOf(bot.id), recovered: false }
       }
       const dir = rt.workDirOf({ botId: bot.id })
-      const presetAtCreation = bot.agentPreset
       const freshId = await rt.createSession(bot.name, { dir, bot })
       const picked = await freshRoute(bot, undefined, freshId, dir)
       if (picked !== undefined) await selectRoute({ name: bot.name }, freshId, picked)
@@ -7825,7 +7757,6 @@ export function install(rt) {
       bot.sessionId = freshId
       delete bot.cacheAffinitySessionId
       delete bot.cacheAffinityId
-      finishPresetClear(bot, lostId, presetAtCreation !== undefined ? freshId : undefined)
       if (bot.sessionMissing === lostId) delete bot.sessionMissing
       if (bot.failures?.[lostId] !== undefined) {
         delete bot.failures[lostId]
@@ -7890,7 +7821,7 @@ export function install(rt) {
     }
   }
 
-  Object.assign(rt, { clock, partsOf, partsOfTask, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, hasHeldPartDelivery, openTaskPart, forkForegroundPart, forgetSessionParts, recoverNewPart, recoverGroupNewPart, isGroupNewPartActive, waitForGroupNewPart, recoverMissingSession, restoreStepInput: restore, redriveInbox, isSwitchingPart: id => switches.has(id), isCheckingContext: id => checking.has(id) || condensing.has(id), isCompactingPart: id => condensing.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, noteDefaultPresetPending, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain, clearToolHistoryRecovery })
+  Object.assign(rt, { clock, partsOf, partsOfTask, partsOfThread, historyEntry, partLines, noteText, earlierPage, chatPage, taskPage, displayItems, applySteps, followFolder, followEngine, heldBack, hasHeldPartDelivery, openTaskPart, forkForegroundPart, forgetSessionParts, recoverNewPart, recoverGroupNewPart, isGroupNewPartActive, waitForGroupNewPart, recoverMissingSession, restoreStepInput: restore, redriveInbox, isSwitchingPart: id => switches.has(id), isCheckingContext: id => checking.has(id) || condensing.has(id), isCompactingPart: id => condensing.has(id), isMovingInboxMessage: id => id !== undefined && movingInboxMessages.has(id), applyBotPreset, sessionTokens: session => tokensOf(session), switchJobs: () => switches.values(), clearAutoSwitchChain, clearToolHistoryRecovery })
 }
 
 export function partsRoutes(rt) {

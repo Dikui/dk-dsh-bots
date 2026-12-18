@@ -78,22 +78,40 @@ const relayCall = async (relay, tools) => {
   return chunks.find(chunk => chunk.type === 'block-end').block
 }
 
-test('a new Bot Session is made with the standard preset when DSH serves it', async (t) => {
-  const { rt, created, stop } = start({ presets: [{ id: 'ptc' }, { id: 'standard' }] })
+test('new Bot Sessions use Standard when DSH serves it and ignore old picks', async (t) => {
+  const { rt, created, stop } = start({ presets: [{ id: 'ptc' }, { id: 'research' }, { id: 'standard' }] })
   t.after(stop)
   await rt.load()
   await rt.createSession('Chief')
   assert.deepEqual(created, [{ cwd: join(rt.home, 'workspace'), agentPreset: 'standard' }])
+
+  const writer = await rt.createBot({ name: 'Writer', agentPreset: 'research', defaultBotPreset: 'research' })
+  assert.equal(writer.agentPreset, 'standard')
+  assert.equal(rt.botOf(writer.id).agentPreset, 'standard')
+  assert.equal(created.at(-1).agentPreset, 'standard')
 })
 
-test('without a usable standard preset a Bot Session keeps DSH\'s default', async (t) => {
-  for (const presets of [undefined, [{ id: 'ptc' }], [{ id: 'standard', broken: 'failed to start' }]]) {
+test('without a usable Standard a registry refuses creation; no registry still makes Standard Bots', async (t) => {
+  for (const [presets, expected] of [
+    [[{ id: 'ptc' }], /The agent preset "standard" is not available/],
+    [[{ id: 'standard', broken: 'failed to start' }], /The agent preset "standard" cannot run: failed to start/],
+  ]) {
     const { rt, created, stop } = start({ presets })
     t.after(stop)
     await rt.load()
-    await rt.createSession('Chief')
-    assert.deepEqual(created, [{ cwd: join(rt.home, 'workspace') }])
+    await assert.rejects(rt.createSession('Chief'), expected)
+    await assert.rejects(rt.createBot({ name: 'Writer', agentPreset: 'ptc' }), expected)
+    assert.equal(created.length, 0)
   }
+
+  const { rt, created, stop } = start({ presets: undefined })
+  t.after(stop)
+  await rt.load()
+  await rt.createSession('Chief')
+  assert.deepEqual(created, [{ cwd: join(rt.home, 'workspace') }])
+  const writer = await rt.createBot({ name: 'Legacy', agentPreset: 'ptc', defaultBotPreset: 'ptc' })
+  assert.equal(writer.agentPreset, 'standard')
+  assert.deepEqual(created.at(-1), { cwd: join(rt.home, 'workspace') })
 })
 
 test('a group round calls group_relay directly when the Session declares it', async (t) => {

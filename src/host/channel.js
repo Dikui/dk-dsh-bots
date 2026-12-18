@@ -801,7 +801,6 @@ export function install(rt) {
       }
     }
     const model = await defaultModelOf(body)
-    const defaultBotPreset = await defaultPresetOf(body)
     const reviewRef = body.memoryReviewModel
     let memoryReviewModel
     if (reviewRef !== undefined && reviewRef !== null) {
@@ -818,7 +817,7 @@ export function install(rt) {
     const before = structuredClone(state.prefs)
     let secretChanges
     try {
-      secretChanges = applyPrefs(body, model, approvalModel, memoryReviewModel, defaultBotPreset, requests)
+      secretChanges = applyPrefs(body, model, approvalModel, memoryReviewModel, requests)
     } catch (error) {
       for (const key of Object.keys(state.prefs)) delete state.prefs[key]
       Object.assign(state.prefs, before)
@@ -847,19 +846,7 @@ export function install(rt) {
     return rt.resolveModel(ref)
   }
 
-  // The agent preset new Bots start on when a create names none. It is checked now, so
-  // a missing, broken or incompatible preset is refused when the user chooses it.
-  async function defaultPresetOf(body) {
-    const raw = body.defaultBotPreset
-    if (raw === undefined || raw === null) return raw
-    if (typeof raw !== 'string') throw invalid('An agent preset must be named by its id')
-    const id = raw.trim()
-    if (id === '') return null
-    return rt.checkedPreset(id)
-  }
-  modelRequests.defaultBotPreset = 0
-
-  function applyPrefs(body, model, approvalModel, memoryReviewModel, defaultBotPreset, requests) {
+  function applyPrefs(body, model, approvalModel, memoryReviewModel, requests) {
     if (body.theme !== undefined) {
       if (typeof body.theme !== 'string' || !/^[a-z][\w-]{0,31}$/.test(body.theme)) throw invalid('Unknown theme')
       state.prefs.theme = body.theme
@@ -900,12 +887,6 @@ export function install(rt) {
         if (!state.prefs.approvalModel) rt.cancelApprovalReviews?.({})
         if (model === null || model === '' || model === undefined) delete state.prefs.defaultBotModel
         else state.prefs.defaultBotModel = model
-      }
-    }
-    if (body.defaultBotPreset !== undefined) {
-      if (requests.defaultBotPreset === undefined || requests.defaultBotPreset === modelRequests.defaultBotPreset) {
-        if (defaultBotPreset === null || defaultBotPreset === undefined) delete state.prefs.defaultBotPreset
-        else state.prefs.defaultBotPreset = defaultBotPreset
       }
     }
     if (body.thinking !== undefined) {
@@ -1215,7 +1196,7 @@ export function install(rt) {
           return ok(rt.groupRelayReplies(body.sessionId, body.preview))
         case 'create-bot': {
           await rt.bootstrap()
-          const bot = await rt.createBot({ name: body.name, role: body.role, color: body.color, instructions: body.instructions, brief: body.brief, avatar: body.avatar, model: body.model, effort: body.effort, workDir: body.workDir, agentPreset: body.agentPreset, section: body.section, sectionId: body.sectionId })
+          const bot = await rt.createBot({ name: body.name, role: body.role, color: body.color, instructions: body.instructions, brief: body.brief, avatar: body.avatar, model: body.model, effort: body.effort, workDir: body.workDir, section: body.section, sectionId: body.sectionId })
           return ok(bot)
         }
         case 'update-bot':
