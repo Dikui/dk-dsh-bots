@@ -19,7 +19,7 @@ export function NotificationsRow() {
     return () => { stopped = true }
   }, [])
   const denied = permission === 'denied'
-  return h('div', { className: 'bt-set-row' },
+  return h('div', { className: 'bt-set-row', 'data-setting': 'notifications' },
     h('div', { className: 'bt-set-copy' },
       h('span', null, t('Notifications')),
       denied ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert' }, t('System notifications are turned off for DS Bot. Unread marks still show them.')) : null),

@@ -309,7 +309,7 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
     entry.failed ? h('div', { className: 'bt-plg-banner', 'data-tone': 'error', role: 'alert' }, h('span', null, t('Engine failed to load. Using built-in memory.'))) : null,
     entry.legacy ? h('div', { className: 'bt-plg-banner', 'data-tone': 'warn', role: 'status' }, h('span', null, t('A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept.'))) : null,
     error ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-danger bt-set-hint', role: 'alert' }, error)) : null,
-    h('div', { className: 'bt-set-card bt-connectors-card bt-memory-engines' },
+    h('div', { className: 'bt-set-card bt-connectors-card bt-memory-engines', 'data-setting': 'memory-engine' },
       engineCard(null),
       engines.map(engineCard)),
     reviewCard,
