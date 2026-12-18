@@ -52,6 +52,7 @@ import { isScheduleChangeNotice } from './schedules.js'
 import { findMalformedToolHistory, isCorruptSessionError } from './session-log-repair.js'
 import { normalizeView, readViewReply, resolveViewInput, viewCardText, viewReply, viewReplyText } from '../deep-view/core.js'
 import { viewCardImText } from '../deep-view/im-format.js'
+import { buildWorkerPrompt, normalizeWorkerContext, workerContextSection, workerPrompt } from './worker-context.js'
 
 export { findMalformedToolHistory }
 
@@ -444,6 +445,7 @@ export function isOrphanToolUseError(error) {
 
 export function install(rt) {
   const { ctx, config, state } = rt
+  rt.buildWorkerPrompt = buildWorkerPrompt
 
   const RECENT_TOKENS = config.handoffRecentTokens ?? 16_384
   const RECENT_LINE_MAX = 4_000
@@ -585,6 +587,7 @@ export function install(rt) {
       number: parts.length + 1,
       resume: activeTurn,
       overflow: true,
+      workerContext: workerContextFor(agent.id),
     })
     const meter = ctx.get?.('tokenMeter')
     const size = message => meter?.estimateMessage?.(message) ?? fallbackMessageTokens(message)
@@ -1766,7 +1769,8 @@ export function install(rt) {
   async function writeLocalNote(agent, signal, { folder = false, interruptSuspended = false } = {}) {
     const route = decodeSelection(agent.session.requestHeader()?.config) ?? {}
     let reachedCli = false
-    const written = await noteAttempts(agent.session, route, folder ? FOLDER_PROMPT : HANDOFF_PROMPT,
+    const base = workerPrompt(folder ? FOLDER_PROMPT : HANDOFF_PROMPT, workerContextFor(agent.id))
+    const written = await noteAttempts(agent.session, route, base,
       async (prompt) => {
         const text = String(await rt.localAgentNote(agent.id, prompt, signal, { interruptSuspended }) ?? '').trim()
         reachedCli = true
@@ -1794,7 +1798,7 @@ export function install(rt) {
     const route = decodeSelection(header?.config)
     if (!route?.provider || !route?.model) throw new Error('the Session has not called a model yet')
     const messages = session.deriveMessages()
-    const base = folder ? FOLDER_PROMPT : HANDOFF_PROMPT
+    const base = workerPrompt(folder ? FOLDER_PROMPT : HANDOFF_PROMPT, workerContextFor(session.id))
     const written = await noteThrough(session, header, messages, route, base, signal, { withoutTools })
     if (written.note !== undefined) return { note: rt.redactGroupVault?.(session.id, written.note) ?? written.note, attempts: written.attempts }
     throw new Error(`no usable note in ${NOTE_ATTEMPTS} attempts on ${route.provider}/${route.model}; the last one: ${written.problem}`)
@@ -1833,6 +1837,7 @@ export function install(rt) {
   // that from cache.
   async function writeCheckpoint(input, agent, signal) {
     const session = agent.session
+    const workerContext = workerContextFor(session.id)
     const route = decodeSelection(session?.requestHeader?.()?.config)
     if (!route?.provider || !route?.model) throw new Error('the Session has not called a model yet')
     // The results list grows with the work, so the checkpoint may write as much as one
@@ -1871,7 +1876,7 @@ export function install(rt) {
       }
       if (seen === wanted && wanted > 0) rangeTokens = total
     }
-    const prompt = tail.length === 0 ? CHECKPOINT_PROMPT : `${CHECKPOINT_PROMPT}\n\n${checkpointTailNote(tail)}`
+    const prompt = workerPrompt(tail.length === 0 ? CHECKPOINT_PROMPT : `${CHECKPOINT_PROMPT}\n\n${checkpointTailNote(tail)}`, workerContext, { kind: 'checkpoint' })
     const written = await summaryThrough(session, route, { input, head, tail, prompt, maxTokens, signal, prefixPreserved })
     const place = placeOf(session.id)
     const lines = await contextLines(session).catch(() => undefined)
@@ -1886,7 +1891,11 @@ export function install(rt) {
       includeRecent: !forSwitch && tail.length <= 1,
       tailText,
     })
-    const checkpoint = (summary, kept, more, recent = [], tools = []) => checkpointText({ number: checkpointCount(input.messages) + 1, summary, kept, more, recent, tools })
+    const workerSection = workerContextSection(workerContext)
+    const checkpoint = (summary, kept, more, recent = [], tools = []) => {
+      const text = checkpointText({ number: checkpointCount(input.messages) + 1, summary, kept, more, recent, tools })
+      return workerSection === '' ? text : `${text}\n\n${workerSection}`
+    }
     const redact = rt.groupVaultMask?.(agent.id) ?? (value => value)
     let summary = redact(written?.summary ?? NO_SUMMARY)
     let shownMore = more
@@ -1925,8 +1934,25 @@ export function install(rt) {
       }
       if (cost(text) > budget) {
         const minimal = 'Earlier context: read_own_chat.'
-        const marked = `[Checkpoint ${checkpointCount(input.messages) + 1}] ${minimal}`
-        text = cost(marked) <= budget ? marked : minimal
+        const number = checkpointCount(input.messages) + 1
+        const marked = `[Checkpoint ${number}] ${minimal}`
+        if (workerSection !== '' && cost(text) > budget) {
+          // Even the section-only checkpoint may exceed the shadowed region on a very
+          // small model switch. Clip it with the same budget check rather than drop it.
+          let clipped = workerSection
+          while (clipped.length > 0 && cost(`[Checkpoint ${number}]\n\n${clipped}`) > budget) {
+            let cut = Math.floor(clipped.length * 0.75)
+            const code = clipped.charCodeAt(cut - 1)
+            if (code >= 0xD800 && code <= 0xDBFF) cut -= 1
+            clipped = clipped.slice(0, cut).trimEnd()
+          }
+          const withWorker = clipped === '' ? '' : `[Checkpoint ${number}]\n\n${clipped}`
+          text = withWorker !== '' && cost(withWorker) <= budget
+            ? withWorker
+            : cost(marked) <= budget ? marked : minimal
+        } else {
+          text = cost(marked) <= budget ? marked : minimal
+        }
       }
     }
     return {
@@ -2185,6 +2211,10 @@ export function install(rt) {
     const id = agent.id
     const reasons = []
     let hasLiveActivity = false
+    if (workerContextFor(id) !== '') {
+      reasons.push('worker-active')
+      hasLiveActivity = true
+    }
     if ((rt.runningJobs?.(id)?.length ?? 0) > 0) {
       reasons.push('running-jobs')
       hasLiveActivity = true
@@ -2646,7 +2676,7 @@ export function install(rt) {
   const handoffHeading = number => `[Handoff · part ${number}]`
   const namesReceivingPart = (content, number) => textOf(content).startsWith(`${handoffHeading(number)}\n`)
 
-  function handoffPackage({ room, self = false, segment, lines, number, resume, overflow, cutoff, runtimeLost = false, toolHistoryRepair = false, failed, bare, folder, engine, preset }) {
+  function handoffPackage({ room, self = false, segment, lines, number, resume, overflow, cutoff, runtimeLost = false, toolHistoryRepair = false, failed, bare, folder, engine, preset, workerContext = '' }) {
     const where = room === undefined ? 'your own chat with the user'
       : self ? `the group chat "${room.name}"` : `your conversation in the group chat "${room.name}"`
     const lookup = room === undefined
@@ -2667,6 +2697,7 @@ export function install(rt) {
       ...(unlisted > 0 ? [`(${unlisted} older messages are not listed.)`] : []),
       ...(!complete ? ['(Older messages were not carried; the full record stays saved.)'] : []),
     ]
+    const workerSection = workerContextSection(workerContext)
     return [
       handoffHeading(number),
       `DS Bot moved ${where} on to a fresh conversation, part ${number}, because ${reason}. This message is not from the user.`,
@@ -2678,6 +2709,7 @@ export function install(rt) {
       '',
       '## Handoff note',
       noteText(segment) ?? '(none)',
+      ...(workerSection === '' ? [] : ['', workerSection]),
       ...(room || (earlier.length === 0 && omitted.length === 0) ? [] : [
         '',
         `## Messages to you in part ${number - 1}, before the latest ones (oldest first)`,
@@ -2940,6 +2972,22 @@ export function install(rt) {
     if (owner !== undefined) return { botId: owner.botId, roomId: owner.roomId }
     const roomId = rt.roomOwners.get(sessionId)
     return roomId === undefined ? undefined : { roomId }
+  }
+  // Only the foreground private Home part carries Worker progress. Worker's own
+  // Sessions and task/thread parts have no private Home ownership, and group chats
+  // keep their existing handoff behavior. A manager read failure falls back to an
+  // ordinary checkpoint / handoff rather than blocking context relief.
+  const workerContextFor = (sessionId) => {
+    if (typeof rt.workerContext !== 'function') return ''
+    const place = placeOf(sessionId)
+    if (place?.botId === undefined || place.roomId !== undefined) return ''
+    const bot = rt.botOf?.(place.botId)
+    if (bot === undefined || threadOfPart(bot, sessionId)?.thread !== 'current') return ''
+    try {
+      return normalizeWorkerContext(rt.workerContext(place.botId))
+    } catch {
+      return ''
+    }
   }
   const currentOf = owner => (owner.roomId === undefined ? (owner.next ?? rt.chatOf(owner.botId))
     : owner.botId === undefined ? rt.sessionOfRoom(rt.roomOf(owner.roomId))
@@ -3501,6 +3549,7 @@ export function install(rt) {
       folder,
       engine,
       preset: meta.preset === true,
+      workerContext: workerContextFor(oldSessionId),
     })
     freshParts.set(targetId, estimateTokens(text))
     const recoveredJob = {
@@ -4338,7 +4387,10 @@ export function install(rt) {
     if (contentBlocked && place.roomId !== undefined) {
       blockedRoomSeq = Number.isSafeInteger(recoveryRoomSeq) ? recoveryRoomSeq : rt.roomOf(place.roomId)?.seq
     }
-    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, resumeOrigin, overflow, contentBlocked, blockedRoomSeq, manualClean, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, hard, cutoff, since: Date.now() }
+    // Capture while this is still the Bot's current Home part; the pointer may move
+    // to the fresh part before the handoff package is rendered.
+    const workerContext = workerContextFor(agent.id)
+    const job = { ...place, carry: [...carry], carriedIds: new Set(carriedIds ?? []), info, joined, resume, resumeOrigin, overflow, contentBlocked, blockedRoomSeq, manualClean, runtimeLost, toolHistoryRepair, failed, bare, folder, engine, preset, hard, cutoff, workerContext, since: Date.now() }
     switches.set(agent.id, job)
     const done = runSwitch(agent, job)
       .catch(error => {
@@ -5253,7 +5305,7 @@ export function install(rt) {
             pinCurrentTurn: !hasRuntimeLostUnread,
           })
         }
-        const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, toolHistoryRepair: job.toolHistoryRepair === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset })
+        const text = handoffPackage({ room: effectiveRoom, self: bot === undefined, segment, lines: budgeted, number: number + 1, resume: handoffResume, overflow: job.overflow, cutoff: job.cutoff === true, runtimeLost: job.runtimeLost === true, toolHistoryRepair: job.toolHistoryRepair === true, failed: job.failed, bare: job.bare, folder, engine, preset: job.preset, workerContext: job.workerContext ?? '' })
         freshParts.set(freshId, estimateTokens(text))
         const handoffSrc = handoffSource(job, handoffResume, { from: agent.id, omitOrigin: hasRuntimeLostUnread })
         const matchesHandoff = (m) => m?.source?.handoff === true

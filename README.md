@@ -6,9 +6,19 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 > For LLM/automated operations, diagnostics, upgrade playbooks, and recovery, see [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) and the bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill. For capabilities, connectors, standalone DSH plugins, local ACP CLIs, and `ds-bot` extension development, see [Plugin & Extension Development Reference](../docs/plugin-development.md) and the bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill.
 
+## 私有工作事项
+
+在本机侧栏打开「工作事项」，选择 Bot，创建事项并交给独立 Worker。每个 Bot 默认最多并发 3 个 Worker；同一个 Worker 按顺序处理追问。相同目标可以继续追问，需要独立复核时可在同一事项下再建 Worker。Bot 私聊也可调用 `private_worker`，跨 Bot 仍使用 `delegate_work`。主 Bot 不能直接操控其他 Bot 的 Worker。
+
+默认只读，并继承所属 Bot 的模型。写入须限定在已授权目录；并发写冲突时尝试从 Git HEAD 创建独立工作树，不复制未提交的更改，也不自动合并或删除。无安全隔离条件时拒绝执行。Worker 不提供终端或本地 CLI 代理。暂停只阻止队列继续调度，停止会中断当前运行并取消排队任务。重启后中断的运行不会自动重放，先核查已有改动再追问。删除 Worker 不等于删除 DSH 原生会话或磁盘成果。
+
+使用随包的 `dk-dsh-mem` 时，可从已完成的结果选取不超过 1000 字的原文，确认后才写入项目记忆。仅同一 Bot 在该项目中的 Worker 可获得这些参考笔记，不自动继承私聊记忆。
+
 ## Bots 私有记忆引擎
 
-在本机 **Bots → 设置 → 能力 → Bots 记忆引擎** 输入一个来源：公开 GitHub 仓库根地址（例如 `https://github.com/Dikui/dk-dsh-mem`），或本地项目根目录的绝对路径（例如 `/projects/dk-dsh-mem`）。根目录必须已有 `bots-memory.json`。检查来源、引擎 ID、版本、清单摘要和 GitHub 提交，确认安装，再单独启用。Bots 不内置 Mem，不搜索插件，也不自动连接 DSH 的 `memoryEngine` 服务。
+全新 Bots 数据目录默认使用随包的 `dk-dsh-mem`；已有数据或引擎选择不会被静默替换。无需安装独立插件，也不自动连接普通 DSH 的 `memoryEngine` 服务。
+
+如需其他可信引擎，在本机 **Bots → 设置 → 能力 → Bots 记忆引擎** 输入公开 GitHub 仓库根地址或本地项目根目录的绝对路径。根目录必须已有 `bots-memory.json`。检查来源、引擎 ID、版本、清单摘要和 GitHub 提交，确认安装，再单独启用。
 
 **只启用信任的代码。** 引擎在主机进程中运行，可读取本机文件、会话和记忆，也可以访问网络。SHA-256 只校验文件与清单一致，不证明作者身份或代码安全。检查时读取本地快照，或锁定 GitHub 默认分支的具体提交；五分钟内确认只会保存已检查的字节，不执行安装脚本、不链接源码。启用和重启时复核文件并加载。安装记录和独立副本位于 Bots 数据目录的 `plugins/memory/`。
 

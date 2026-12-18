@@ -558,7 +558,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
   const [paletteFailures, setPaletteFailures] = useState(0)
   const [advancedToken, setAdvancedToken] = useState(0)
   const [moreColorsToken, setMoreColorsToken] = useState(0)
-  const [shortcutsResetToken, setShortcutsResetToken] = useState(0)
+  const [resetFilterToken, setShortcutsResetToken] = useState(0)
   const [settingFocusToken, setSettingFocusToken] = useState(0)
   const [searchSpot, setSearchSpot] = useState(null)
   const highlightedRef = useRef({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null })
@@ -1183,7 +1183,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
   const partPage = (key) => {
     switch (key) {
       case 'general': return h(GeneralPage, { roster, actions, run, dsh, openAdvanced: advancedToken })
-      case 'shortcuts': return h(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? 'bot', Section: SetSection, Row: SetRow, resetFilterToken: shortcutsResetToken })
+      case 'shortcuts': return h(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? 'bot', Section: SetSection, Row: SetRow, resetFilterToken })
       case 'models': return h(DshModelsPage, { actions, roster })
       case 'local-agents': return h(LocalAgentsPage, { run, Section: SetSection, Row: SetRow, readOnly: Boolean(roster?.readOnly) })
       // A preset opens the page afresh each time search offers it.

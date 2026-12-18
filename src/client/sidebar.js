@@ -23,6 +23,7 @@ import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { LAYER } from './ui/layers.js'
 import { InboxEntry, waitLineOf, waitsOf } from './inbox-summary.js'
+import { WorkerEntry } from './worker-panel.js'
 import { awayText, minutesLabel, statusFacts, useMinuteNow, waitText } from './bot-status.js'
 
 // Maximum retries to collapse DSH's own sidebar before stopping, so a shell that
@@ -677,6 +678,8 @@ export function TeamSidebar(props) {
   const renameSection = useUi(value => value.renameSection)
   const sectionFolds = useUi(value => value.sectionFolds)
   const inboxOpen = useUi(value => value.inbox === true)
+  const workersOpen = useUi(value => value.workers != null)
+  const toggleWorkers = () => (workersOpen ? actions.closeWorkers?.() : actions.openWorkers?.())
   props.useRegistry(value => value)
   const frameSnap = props.useFrame ? props.useFrame(value => value) : { viewport: typeof window === 'undefined' ? 0 : window.innerWidth, sidebarWidth: FALLBACK_SIDEBAR_WIDTH, collapsedWidth: 0 }
   const pref = props.useSidebarPref ? props.useSidebarPref(value => value) : 'open'
@@ -1384,6 +1387,7 @@ export function TeamSidebar(props) {
         h('span', { className: 'bt-brand' }, h(BrandName)),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Search'), title: t('Search'), onClick: () => actions.openPalette() }, h(SearchIcon)),
         h(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
+        h(WorkerEntry, { open: workersOpen, onClick: toggleWorkers }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)))
     : h('div', { className: 'bt-rail-top' },
@@ -1403,6 +1407,7 @@ export function TeamSidebar(props) {
         h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions }), h(PluginsButton, { actions }), props.renderFooterActions?.(wideContent)))
     : h('div', { className: 'bt-leftcol-foot bt-leftcol-foot-rail' },
         h(InboxEntry, { roster, open: inboxOpen, rail: true, actions: rowActions }),
+        h(WorkerEntry, { open: workersOpen, rail: true, onClick: toggleWorkers }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
         returnToAgent,
         h(AccountLauncher, { seat: false, roster, actions }),

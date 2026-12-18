@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -35,6 +36,7 @@ async function bootRealDshBot(t, {
   checkRatio = 0.4,
   withPruner = true,
   withPersistence = false,
+  workerProject,
   withReasoning = true,
   alwaysRetry = false,
   rooms = {},
@@ -145,6 +147,11 @@ async function bootRealDshBot(t, {
   if (alwaysRetry) await root.plugin(llmRetry).await()
   await mountAgentLoopTestHarness(root)
   const { agents, tools } = await new Promise(resolve => root.inject(['agents', 'tools'], resolve))
+  if (workerProject) {
+    if (!root.get('agentDefaultModel')) root.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'm' }) })
+    if (!root.get('sessionQuery')) root.provide('sessionQuery', { observeSession: async () => { throw new Error('Unexpected cold session read') } })
+    await new Promise(resolve => root.inject(['agentDefaultModel', 'sessionQuery'], resolve))
+  }
   tools.register(defineTool({
     name: 'read',
     description: 'Inspect a file path',
@@ -192,7 +199,7 @@ async function bootRealDshBot(t, {
     workspaceId: 'ws-1',
     mainBotIds: ['m1'],
     revision: 1,
-    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: 'mock/m' } },
+    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: 'mock/m', workDir: workerProject } },
     rooms: {},
     exchanges: [],
     exchangeTurns: {},
@@ -207,7 +214,7 @@ async function bootRealDshBot(t, {
   const { agent } = await agents.create({
     sessionId: 'm1',
     agentOptions: { provider: 'dk-bots:mock', model: 'm', maxTokens: defaultMaxTokens, reasoningEffort: 'high' },
-    meta: { cwd: home },
+    meta: { cwd: workerProject ?? home },
   })
   await rt.syncModels()
   // Group tests create their own member (some instrument persistence first).
@@ -233,6 +240,46 @@ async function bootRealDshBot(t, {
 
   return { root, rt, agent, agents, calls, archived, runTurn, home }
 }
+
+test('private Worker runs in a separate real DSH loop and reports to the original Home', { timeout: 15000 }, async t => {
+  const project = realpathSync(mkdtempSync(join(tmpdir(), 'worker-project-')))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const inspected = []
+  const { rt, agent, calls } = await bootRealDshBot(t, {
+    withPersistence: true,
+    workerProject: project,
+    toolExecute: ({ path }) => { inspected.push(path); return 'fixture' },
+    onTurn: async step => {
+      if (step <= 2) return { toolCall: { id: `read-${step}`, name: 'read', args: { path: step === 1 ? '../outside' : 'inside.txt' } } }
+      return { text: step === 3 ? 'Worker evidence' : 'Acknowledged' }
+    },
+  })
+  const tool = rt.teamTools.find(def => def.name === 'private_worker')
+  const created = JSON.parse(await tool.execute({ action: 'create', title: 'Inspect project', prompt: 'Inspect the project', requestId: 'inspect' }, { agent }))
+  const state = async () => (await rt.channelCall('workerSnapshot', { botId: 'm1' }, undefined, { requestOrigin: 'http://dsh.internal' })).value
+  const run = () => calls.find(record => record.kind === 'turn' && JSON.stringify(record.messages).includes('Worker evidence') && JSON.stringify(record.messages).includes('Private Worker'))
+  await waitFor(run, 6000)
+  const view = await state()
+  assert.equal(view.runs[0].status, 'completed', view.runs[0].result ?? 'No result')
+  assert.equal(view.runs[0].result, 'Worker evidence')
+  assert.deepEqual(inspected, ['inside.txt'], JSON.stringify(calls.filter(c => c.kind === 'turn')[2]?.messages?.slice(-1)))
+  assert.equal(view.workers[0].id, created.workerId)
+  assert.match(view.workers[0].sessionId, /^session-dk-worker-/)
+  assert.equal(rt.chatOf('m1'), agent.id)
+  assert.match(JSON.stringify(run()?.messages ?? []), /Worker evidence/)
+  const followup = { action: 'send', workerId: created.workerId, prompt: 'Follow up', requestId: 'next' }
+  const sent = JSON.parse(await tool.execute(followup, { agent }))
+  assert.equal(JSON.parse(await tool.execute(followup, { agent })).runId, sent.runId)
+  const db = new DatabaseSync(join(rt.home, 'workers.sqlite'), { readOnly: true })
+  try {
+    const receipt = db.prepare('SELECT delivered_at FROM runs WHERE id = ?')
+    assert.ok(await waitFor(() => receipt.get(sent.runId)?.delivered_at != null))
+  } finally { db.close() }
+  const latest = await state()
+  assert.equal(latest.runs.length, 2)
+  assert.equal(latest.runs[1].status, 'completed', latest.runs[1].result)
+  assert.equal(latest.workers[0].sessionId, view.workers[0].sessionId)
+})
 
 for (const kind of ['chat', 'group', 'persistent provider failure']) {
   test(`real DSH repairs an unsupported explicit thinking level in ${kind}`, { timeout: 8_000 }, async (t) => {

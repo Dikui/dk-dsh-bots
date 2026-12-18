@@ -83,6 +83,21 @@ export const STORAGE_MANIFEST = Object.freeze([
 
   // --- SQLite databases (transactional runtime vs mutable rebuildable index/aggregate) ---
   entry({
+    name: 'workers.sqlite',
+    scope: 'bot-home',
+    kind: 'file',
+    owner: 'src/host/worker-store.js',
+    writeDiscipline: 'sqlite-tx',
+    writeLeaseRequired: true,
+    recovery: 'Recover interrupted private runs without replaying side effects; redeliver committed results by idempotency key.',
+    rebuildable: false,
+    hideFromBots: true,
+    moveWithData: true,
+    sqliteSidecars: true,
+    privacyTier: 'private-shared',
+    privacyShared: true,
+  }),
+  entry({
     name: 'coordination.sqlite',
     scope: 'bot-home',
     kind: 'file',

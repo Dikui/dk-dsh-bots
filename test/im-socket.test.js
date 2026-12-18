@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import dns from 'node:dns'
 import { createServer as createNetServer } from 'node:net'
 import { test } from 'node:test'
 import {
@@ -18,6 +19,20 @@ import { selfSigned } from './fixtures/self-signed.mjs'
 import { clearProxyEnv, connectProxy, withProxyEnv } from './proxy-fixture.js'
 
 clearProxyEnv()
+
+// Some system resolvers map reserved .test names to a proxy address. Keep the
+// direct-dial negative control local and assert that it really attempted DNS.
+function directLookup(t, name) {
+  const original = dns.lookup
+  let attempts = 0
+  t.mock.method(dns, 'lookup', (host, ...args) => {
+    if (host !== name) return original(host, ...args)
+    attempts++
+    const error = Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', hostname: host })
+    process.nextTick(args.at(-1), error)
+  })
+  return () => attempts
+}
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
 
@@ -291,6 +306,7 @@ const proxyWireFixture = async (t, { env = {}, wssOptions } = {}) => {
 }
 
 test('a ws: socket reaches the gateway only through the CONNECT tunnel when the proxy environment applies', async (t) => {
+  const attempts = directLookup(t, 'gw-proxied.test')
   const { proxy, wss, targetPort, Ws } = await proxyWireFixture(t)
   const target = `ws://gw-proxied.test:${targetPort}/socket`
   const ws = new Ws(target)
@@ -314,6 +330,7 @@ test('a ws: socket reaches the gateway only through the CONNECT tunnel when the 
   const directEvents = watchSocket(direct)
   const error = await firstOf([directEvents.error])
   assert.match(error.message, /ENOTFOUND|getaddrinfo/, 'without the proxy the same URL cannot connect at all')
+  assert.equal(attempts(), 1)
   assert.equal(proxy.connects.length, 0)
   assert.equal(wss.sockets.length, 1, 'no extra connection reached the server')
 })
@@ -384,6 +401,7 @@ test('a proxy that rejects the CONNECT surfaces a clean error and nothing crashe
 })
 
 test('no_proxy bypasses the proxy exactly where it matches and nowhere else', async (t) => {
+  const attempts = directLookup(t, 'gw-bypassed.test')
   const proxy = await connectProxy()
   t.after(() => proxy.close())
   const wss = await fakeWsServer({ onSocket(ws) { ws.on('message', data => ws.send(`echo:${data}`)) } })
@@ -398,6 +416,7 @@ test('no_proxy bypasses the proxy exactly where it matches and nowhere else', as
   const bypassedEvents = watchSocket(bypassed)
   const error = await firstOf([bypassedEvents.error])
   assert.match(error.message, /ENOTFOUND|getaddrinfo/, 'the bypassed host dialed direct')
+  assert.equal(attempts(), 1)
   assert.equal(proxy.connects.length, 0, 'no CONNECT was attempted for the bypassed host')
   // A host the entry does NOT cover still tunnels: notexample-style suffix
   // confusion must not bypass.

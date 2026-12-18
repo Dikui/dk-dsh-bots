@@ -263,7 +263,7 @@ export function MemoryPackage({ entry, actions, run, readOnly = false }) {
     const builtin = !engine
     const active = builtin ? !entry.active : entry.active === engine.id
     const open = !builtin && expanded === engine.id
-    const name = builtin ? t('Built-in Memory') : engine.id
+    const name = builtin ? (entry.embedded ? `${t('Built-in Memory')} · dk-dsh-mem` : t('Built-in Memory')) : engine.id
     return h('div', {
       key: builtin ? 'builtin' : `package:${engine.id}`, className: 'bt-connector bt-memory-engine',
       'data-engine': engine?.id, 'data-builtin': builtin, 'data-active': active,

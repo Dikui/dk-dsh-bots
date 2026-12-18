@@ -188,6 +188,8 @@ export interface HostRuntime {
   btwPartCards: any
   /** @owner src/host/btw.js */
   btwView: any
+  /** @owner src/host/parts.js */
+  buildWorkerPrompt: any
   /** @owner src/host/memory.js */
   builtinMemoryTools: any
   /** @owner src/host/store.js */
@@ -222,6 +224,8 @@ export interface HostRuntime {
   cancelWorkByUser: any
   /** @owner src/host/bot-tasks.js */
   canMoveForeground: any
+  /** @owner src/host/session-pool.js */
+  canOwnAgents: any
   /** @owner src/host/schedules.js */
   canScheduleInGroup: any
   /** @owner src/host/schedules.js */
@@ -1802,6 +1806,14 @@ export interface HostRuntime {
   workAsker: any
   /** @owner src/host/folders.js */
   workDirOf: any
+  /** @owner src/host/workers.js */
+  workerContext: any
+  /** @owner src/host/worker-guard.js */
+  workerGuard: any
+  /** @owner src/host/workers.js */
+  workerOf: any
+  /** @owner src/host/memory-engine-bridge.js */
+  workerProjectMemory: any
   /** @owner src/host/folders.js */
   workFolder: any
   /** @owner src/host/handoffs.js */

@@ -40,6 +40,7 @@ import * as extraFolders from './src/host/extra-folders.js'
 import * as resume from './src/host/resume.js'
 import * as memory from './src/host/memory.js'
 import * as memoryEngineBridge from './src/host/memory-engine-bridge.js'
+import * as workers from './src/host/workers.js'
 import * as parts from './src/host/parts.js'
 import * as botTasks from './src/host/bot-tasks.js'
 import * as changes from './src/host/changes.js'
@@ -129,6 +130,7 @@ export function createRuntime(ctx, config = {}, codeMode, privatePlugins) {
       : module === computer ? privatePlugins?.privateComputer : undefined
     module.install(rt, options)
   }
+  workers.install(rt)
   if (codeMode !== undefined) installBotCodeMode(rt, { ...codeMode, ctx: rt.ctx })
   rt.finishBotModelServices()
   rt.installed = true

@@ -6,7 +6,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { memoryPackages } from './memory-packages.js'
-import { appendFile, readFile } from 'node:fs/promises'
+import { createMemoryEngine as createEmbeddedMemoryEngine } from './embedded-memory/bots.js'
+import { access, appendFile, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -30,7 +31,7 @@ import {
   groupSummaryRequest,
   summaryRequest,
 } from './memory-copy.js'
-import { MEMORY_LIMITS, looksSecret, parseAsk } from './memory-entries.js'
+import { MEMORY_LIMITS, cleanEntry, looksSecret, parseAsk } from './memory-entries.js'
 import { importLegacyScope, inspectLegacyScope } from './memory-legacy-import.js'
 import { INPUT_CONTENT_BLOCKED, normalizeFailureCode } from './overload.js'
 import { splitRef, textOf, unquote } from './text.js'
@@ -54,6 +55,46 @@ const MEMORY_MESSAGE_KINDS = new Set([
 const GROUP_ROUND_START = /This round so far[^\n]*:\n/g
 const GROUP_ROUND_EMPTY = /(?:^|\n\n)Nothing new in this round since your last message\.(?:\n\n|$)/
 const GROUP_ROUND_END = /\n\n(?:Conversations the user referenced in this round:|Still at work on |Members answer this message |Called together with you:|Also in this round:|Reply with your message for the group|Reply for the group)/
+const WORKER_SESSION_PREFIX = 'session-dk-worker-'
+const isWorkerSession = sessionId =>
+  typeof sessionId === 'string' && sessionId.startsWith(WORKER_SESSION_PREFIX)
+const EMBEDDED_ENGINE_ID = 'dk-dsh-mem'
+const EMBEDDED_MARKER = '.embedded-engine.json'
+const embeddedCandidate = Object.freeze({
+  engineId: EMBEDDED_ENGINE_ID,
+  version: '0.0.2',
+  embedded: true,
+  createHost: adapter => createEmbeddedMemoryEngine().createHost(adapter),
+})
+
+async function pathExists(path) {
+  try {
+    await access(path)
+    return true
+  } catch (error) {
+    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return false
+    throw error
+  }
+}
+
+// The bundled engine is the default only for a genuinely new Bots home, then
+// remembered by its own marker. A home with an engine registry, the previous
+// dk-dsh-mem marker, state, or any older memory data keeps its existing choice.
+// This probe is asynchronous: startup must never block on synchronous memory IO.
+async function defaultEmbeddedEligible(home, selected) {
+  if (selected && selected !== 'auto' && selected !== EMBEDDED_ENGINE_ID) return false
+  if (await pathExists(join(home, 'plugins', 'memory', 'registry.json'))) return false
+  if (await pathExists(join(home, 'capabilities', 'dk-dsh-mem.json'))) return false
+  if (await pathExists(join(home, 'memory', EMBEDDED_MARKER))) return true
+  if (await pathExists(join(home, 'state.json'))) return false
+  const memoryRoot = join(home, 'memory')
+  if (!await pathExists(memoryRoot)) return true
+  try {
+    return (await readdir(memoryRoot)).length === 0
+  } catch {
+    return false
+  }
+}
 
 function toAuthorParamSpec(jsonSchema) {
   const props = jsonSchema?.properties ?? {}
@@ -78,6 +119,10 @@ function adaptEngineTool(rawDef) {
     ...(typeof rawDef.isConcurrencySafe === 'function' ? { isConcurrencySafe: rawDef.isConcurrencySafe } : {}),
     ...(typeof rawDef.presentCall === 'function' ? { presentCall: rawDef.presentCall } : {}),
     async execute(args, exec) {
+      const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+      if (isWorkerSession(sessionId)) {
+        throw Object.assign(new Error('Workers have no memory authorization.'), { code: 'MEMORY_SCOPE_ERROR' })
+      }
       const result = await rawDef.execute(args, exec)
       return typeof result === 'string' ? result : JSON.stringify(result)
     },
@@ -152,15 +197,92 @@ export function install(rt) {
   rt.externalMemoryEngineActive = () => Boolean(rt.externalMemoryBridge)
   if (config.memory === false || config.memoryEngine === 'builtin') return
 
+  const eligible = defaultEmbeddedEligible(home, config.memoryEngine)
+  let embeddedDetach = null
+  let generation = 0
+  let starting = null
+  let closed = false
+  const stopEmbedded = () => {
+    generation += 1
+    const detach = embeddedDetach
+    embeddedDetach = null
+    try { detach?.() } catch (error) { rt.warn?.('ds-bot: embedded memory dispose failed: %s', error.message) }
+  }
+  const startEmbedded = async () => {
+    const atGeneration = generation
+    if (embeddedDetach || !await eligible || closed || rt.readOnly?.() !== undefined) return
+    const packagesView = packages.view()
+    if (packagesView.active || packagesView.failed) return
+    try {
+      const detach = mountEngine(rt, embeddedCandidate)
+      const memoryDir = join(home, 'memory')
+      const markerPath = join(memoryDir, EMBEDDED_MARKER)
+      const temporary = `${markerPath}.${randomUUID()}.tmp`
+      try {
+        await mkdir(memoryDir, { recursive: true, mode: 0o700 })
+        await writeFile(temporary,
+          JSON.stringify({ engineId: EMBEDDED_ENGINE_ID, version: embeddedCandidate.version }) + '\n',
+          { encoding: 'utf8', mode: 0o600 })
+        if (closed || generation !== atGeneration) {
+          await unlink(temporary).catch(() => {})
+          detach()
+          return
+        }
+        await rename(temporary, markerPath)
+      } catch (error) {
+        await unlink(temporary).catch(() => {})
+        detach()
+        throw error
+      }
+      if (closed || generation !== atGeneration) {
+        detach()
+        return
+      }
+      embeddedDetach = detach
+    } catch (error) {
+      rt.warn?.('ds-bot: embedded memory unavailable, using built-in memory: %s', error.message)
+    }
+  }
+  const ensureEmbedded = () => {
+    if (starting) return starting
+    starting = startEmbedded().catch((error) => {
+      rt.warn?.('ds-bot: embedded memory unavailable, using built-in memory: %s', error?.message ?? error)
+    }).finally(() => {
+      starting = null
+    })
+    return starting
+  }
+  const packageView = () => {
+    const view = packages.view()
+    return embeddedDetach ? { ...view, embedded: true } : view
+  }
   const packages = memoryPackages({
     home, selected: config.memoryEngine,
-    mount: candidate => mountEngine(rt, candidate),
+    mount: candidate => {
+      // Installing/enabling an external engine supersedes the bundled one.
+      stopEmbedded()
+      return mountEngine(rt, candidate)
+    },
     readOnly: () => rt.readOnly?.() !== undefined,
     warn: (message, error) => rt.warn?.('ds-bot: %s: %s', message, error.message),
   })
-  ctx.effect(() => packages.close, 'ds-bot: private memory engine')
-  rt.memoryPackageView = packages.view
-  rt.manageMemoryPackage = packages.manage
+  // Install stays synchronous and IO-free. Begin the asynchronous probe now;
+  // startup/tests that need the selected engine before continuing can await
+  // `rt.externalMemoryEngineActive.ready()`.
+  void ensureEmbedded()
+  rt.externalMemoryEngineActive.ready = ensureEmbedded
+  ctx.effect(() => () => {
+    closed = true
+    stopEmbedded()
+    packages.close()
+  }, 'ds-bot: private memory engine')
+  rt.memoryPackageView = packageView
+  rt.manageMemoryPackage = async body => {
+    const result = await packages.manage(body)
+    // Inspection returns the review candidate; mutations return the view.
+    if (body?.action === 'inspect') return result
+    return embeddedDetach ? { ...result, embedded: true } : result
+  }
 }
 
 // A fresh closure per mount prevents a late result from one engine from
@@ -822,6 +944,7 @@ function mountEngine(rt, candidate) {
   const secretGuard = (text) => (rt.redactSecrets?.(text) ?? text) !== text || looksSecret(text)
 
   function resolveContext({ sessionId } = {}) {
+    if (isWorkerSession(sessionId)) return null
     if (!sessionId || !rt.isBotSession?.(sessionId)) return null
     const bot = rt.botOf(rt.selfOf(sessionId))
     if (!bot) return null
@@ -858,6 +981,7 @@ function mountEngine(rt, candidate) {
 
   function resolveScopeForTool(args, exec, action) {
     const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+    if (isWorkerSession(sessionId)) return { error: 'Workers have no memory authorization.' }
     const botId = rt.selfOf(sessionId)
     const bot = botId ? rt.botOf(botId) : undefined
     if (!bot) return { error: 'Only Bots on the team keep a memory.' }
@@ -986,6 +1110,63 @@ function mountEngine(rt, candidate) {
     return undefined
   }
 
+  const userEntryProblem = (text) => {
+    if (text === '') return 'Write the entry to save.'
+    if (text.length > MEMORY_LIMITS.entry) {
+      return `An entry holds at most ${MEMORY_LIMITS.entry} characters. Keep one fact per entry, or save the details as several entries.`
+    }
+    if ((rt.redactSecrets?.(text) ?? text) !== text || looksSecret(text)) {
+      return 'This looks like a key, token, password, or ID number, which memory never keeps.'
+    }
+    return undefined
+  }
+
+  // The panel edits the user's own words: refuse before touching the engine,
+  // and use the same validation as the built-in memory tools.
+  const checkedUserEntry = (raw) => {
+    const text = cleanEntry(raw)
+    const problem = userEntryProblem(text)
+    if (problem) throw Object.assign(new Error(problem), { code: 'bot/invalid' })
+    return text
+  }
+
+  // Rows written by the panel are the durable record of a user's direct edit.
+  // Fold each file's latest row so restarts keep `by: "user"` without adding
+  // fields to the engine's own Markdown format.
+  async function userPanelAttribution(scopes) {
+    const result = new Map()
+    const allowed = new Set(scopes.map(scope => scope.scopeKey))
+    const journals = new Set(scopes.map(panelJournalPath))
+    for (const file of journals) {
+      let raw
+      try {
+        raw = await readFile(file, 'utf8')
+      } catch {
+        continue
+      }
+      for (const line of raw.split('\n')) {
+        if (!line.trim()) continue
+        let row
+        try {
+          row = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (row?.by !== 'user' || !allowed.has(row.scope) || typeof row.file !== 'string') continue
+        const key = `${row.scope}\0${row.file}`
+        if (row.op === 'remove' || row.op === 'delete') result.delete(key)
+        else if (row.op === 'add' || row.op === 'replace' || row.op === 'pin' || row.op === 'unpin') {
+          result.set(key, {
+            by: 'user',
+            source: 'memory panel',
+            ...(typeof row.text === 'string' ? { text: row.text.trim() } : {}),
+          })
+        }
+      }
+    }
+    return result
+  }
+
   async function resolvePanelFile(scopeDesc, body) {
     const listed = await hostHandle.list(scopeDesc)
     const requestedTopic = typeof body.topic === 'string' ? body.topic.trim() : ''
@@ -1006,6 +1187,7 @@ function mountEngine(rt, candidate) {
   async function memoryView(body) {
     const panel = panelOf(body)
     if (panel.group) await rt.loadSecrets?.()
+    const attribution = await userPanelAttribution(Object.values(panel.scopes))
     const project = value => (panel.group ? rt.projectMemoryForGroup?.(panel.id, value) ?? value : value)
     const listedByTag = {}
     const entries = []
@@ -1042,6 +1224,10 @@ function mountEngine(rt, candidate) {
         }
       }
       for (const m of listed.memories) {
+        const candidate = attribution.get(`${scopeDesc.scopeKey}\0${m.file}`)
+        // A later Bot edit replaces the content; only the exact text the user
+        // wrote or approved still carries the user attribution.
+        const authored = candidate && (candidate.text === undefined || candidate.text === m.content.trim()) ? candidate : undefined
         entries.push({
           scope: tag,
           topic: m.file,
@@ -1052,8 +1238,8 @@ function mountEngine(rt, candidate) {
           text: project(m.content.trim()),
           id: `${tag}:${m.file}`,
           added: m.modified ? m.modified.slice(0, 10) : null,
-          by: 'engine',
-          source: m.type,
+          by: authored?.by ?? 'engine',
+          source: authored?.source ?? m.type,
           until: null,
           pinned: Boolean(m.pinned),
           expired: false,
@@ -1127,8 +1313,10 @@ function mountEngine(rt, candidate) {
   async function memoryAdd(body) {
     const panel = panelOf(body)
     const scopeDesc = panel.scopes[body.scope] ?? panel.scopes[panel.group ? 'group' : 'own']
-    const text = String(body.text ?? '').trim()
-    if (!text) throw Object.assign(new Error('Write the entry to save.'), { code: 'bot/invalid' })
+    if (panel.group && rt.groupVaultUnavailable?.()) {
+      throw Object.assign(new Error('Unlock the vault before changing group memory.'), { code: 'memory/refused' })
+    }
+    const text = checkedUserEntry(body.text ?? '')
     const type = MEMORY_TYPES.includes(body.type) ? body.type : 'project'
     const name = String(body.name ?? '').trim() || text.split(/\r?\n/)[0].slice(0, 48)
     const description = String(body.description ?? '').trim() || text.replace(/\s+/g, ' ').slice(0, 110)
@@ -1164,8 +1352,10 @@ function mountEngine(rt, candidate) {
   async function memoryEdit(body) {
     const panel = panelOf(body)
     const scopeDesc = panel.scopes[body.scope] ?? panel.scopes[panel.group ? 'group' : 'own']
-    const nextText = String(body.next ?? '').trim()
-    if (!nextText) throw Object.assign(new Error('Write the entry to save.'), { code: 'bot/invalid' })
+    if (panel.group && rt.groupVaultUnavailable?.()) {
+      throw Object.assign(new Error('Unlock the vault before changing group memory.'), { code: 'memory/refused' })
+    }
+    const nextText = checkedUserEntry(body.next ?? '')
     const existing = await resolvePanelFile(scopeDesc, body)
     if (!existing) throw new Error('This entry changed or moved. Reload the memory and try again.')
     const updated = await hostHandle.write(
@@ -1604,22 +1794,244 @@ function mountEngine(rt, candidate) {
       throw error
     }
     hostHandle = handle
+    const botMemoryTools = candidate.embedded ? createBotMemoryAdapters() : []
+    const exposedTools = [...adaptedTools, ...botMemoryTools]
+
+    // Keep the public Bot memory tool names and their user-facing authorization
+    // rules while storing entries through the bundled engine. The raw entry
+    // tools above remain available for the engine's own file-oriented workflow.
+    function createBotMemoryAdapters() {
+      const toolError = (message, code = 'memory/refused') => Object.assign(new Error(message), { code })
+      const sessionOf = exec => exec?.agent?.session?.id ?? exec?.agent?.id
+      const targetFor = async (args, exec, action) => {
+        const sessionId = sessionOf(exec)
+        if (isWorkerSession(sessionId)) throw toolError('Workers have no memory authorization.', 'MEMORY_SCOPE_ERROR')
+        if (!hostHandle) throw toolError('Memory engine is unavailable.', 'memory/failed')
+        await rt.load?.()
+        const resolved = resolveScopeForTool(args, exec, action)
+        if (resolved?.error) throw toolError(resolved.error, 'MEMORY_SCOPE_ERROR')
+        return { sessionId, ...resolved }
+      }
+      const checkedText = raw => {
+        const text = cleanEntry(raw ?? '')
+        if (text === '') throw toolError('Write the entry to save.', 'memory/empty')
+        if (text.length > MEMORY_LIMITS.entry) throw toolError(`An entry holds at most ${MEMORY_LIMITS.entry} characters; this one has ${text.length}.`, 'memory/refused')
+        if (secretGuard(text)) throw toolError('This looks like a key, token, password, or ID number, which memory never keeps.', 'memory/refused')
+        return text
+      }
+      const writeEntry = async (scope, input, opts) => {
+        try {
+          return await hostHandle.write(scope, input, opts)
+        } catch (errorValue) {
+          if (errorValue?.code === 'SECRET_DETECTED') {
+            throw toolError('This looks like a key, token, password, or ID number, which memory never keeps.', 'memory/refused')
+          }
+          throw errorValue
+        }
+      }
+      const findEntry = (memories, needle) => {
+        const raw = String(needle ?? '').trim()
+        if (!raw) return undefined
+        return memories.find(m => m.content.trim() === raw) ??
+          memories.find(m => m.name.trim() === raw) ??
+          memories.find(m => m.content.includes(raw)) ??
+          memories.find(m => m.name.includes(raw))
+      }
+      const topicStem = topic => slugFileFromTopic(String(topic ?? '').trim()).replace(/\.md$/i, '')
+      const inTopic = (memory, topic) => {
+        const stem = topicStem(topic)
+        return !stem || memory.file === `${stem}.md` || memory.file.startsWith(`${stem}-`)
+      }
+      const freeFile = (topic, text, listed) => {
+        const base = slugFileFromTopic(String(topic ?? '').trim() || text)
+        if (!listed.some(m => m.file === base)) return base
+        const stem = base.replace(/\.md$/i, '')
+        for (let n = 2; ; n += 1) {
+          const candidate = `${stem}-${n}.md`
+          if (!listed.some(m => m.file === candidate)) return candidate
+        }
+      }
+      const turnOf = sessionId => rt.live?.get(sessionId)?.turn
+
+      return [
+        defineTool({
+          name: 'bot_remember',
+          description: 'Save one durable entry to memory, or replace an existing entry with a corrected fact.',
+          parameters: {
+            text: { type: 'string', required: true, description: 'One self-contained fact or preference to remember.' },
+            replace: { type: 'string', description: 'Text of an existing entry this one replaces.' },
+            topic: { type: 'string', description: 'Optional subject used to group related entries.' },
+            until: { type: 'string', description: 'Optional YYYY-MM-DD day when a temporary arrangement stops holding.' },
+            pin: { type: 'boolean', description: 'Keep this entry permanently unless the user explicitly changes it.' },
+            always: { type: 'boolean', description: 'Keep a team entry in what every Bot sees.' },
+            scope: { type: 'string', description: 'Optional own, group, team, or another Bot scope.' },
+          },
+          output,
+          isConcurrencySafe: () => false,
+          async execute(args, exec) {
+            const resolved = await targetFor(args, exec, 'write')
+            const text = checkedText(args?.text)
+            const scope = resolved.scope
+            const listed = await hostHandle.list(scope)
+            const replacement = String(args?.replace ?? '').trim()
+            if (replacement) {
+              const existing = findEntry(listed.memories, replacement)
+              if (!existing) throw toolError(`No memory entry matches "${replacement}". Save it without replace to add it.`, 'memory/no-match')
+              const written = await writeEntry(scope, {
+                file: existing.file,
+                name: existing.name,
+                type: existing.type || 'project',
+                description: text.replace(/\s+/g, ' ').slice(0, 110),
+                content: text,
+                pinned: args?.pin === true ? true : Boolean(existing.pinned),
+              }, { source: 'bot_remember', sessionId: resolved.sessionId, turn: turnOf(resolved.sessionId) })
+              return `Updated in ${scope.label}: ${written.content}. Other conversations see it at their next step; bot_recall finds it now.`
+            }
+            const written = await writeEntry(scope, {
+              file: freeFile(args?.topic, text, listed.memories),
+              name: String(args?.topic ?? '').trim() || text.slice(0, 48),
+              type: 'project',
+              description: text.replace(/\s+/g, ' ').slice(0, 110),
+              content: text,
+              ...(args?.pin === true ? { pinned: true } : {}),
+            }, { source: 'bot_remember', sessionId: resolved.sessionId, turn: turnOf(resolved.sessionId) })
+            return `Saved in ${scope.label}: ${written.content}. Other conversations see it at their next step; bot_recall finds it now.`
+          },
+        }),
+        defineTool({
+          name: 'bot_forget',
+          description: 'Remove one saved memory entry when it is wrong or no longer true.',
+          parameters: {
+            entry: { type: 'string', required: true, description: 'The entry text, or a part only it contains.' },
+            topic: { type: 'string', description: 'Optional subject that limits which entries are searched.' },
+            always: { type: 'boolean', description: 'Target a team entry that every Bot sees.' },
+            scope: { type: 'string', description: 'Optional own, group, team, or another Bot scope.' },
+          },
+          output,
+          isConcurrencySafe: () => false,
+          async execute(args, exec) {
+            const resolved = await targetFor(args, exec, 'write')
+            const scope = resolved.scope
+            const listed = await hostHandle.list(scope)
+            const candidates = args?.topic ? listed.memories.filter(m => inTopic(m, args.topic)) : listed.memories
+            const existing = findEntry(candidates, args?.entry)
+            if (!existing) throw toolError(`Nothing in ${scope.label} matches "${String(args?.entry ?? '').trim()}".`, 'memory/no-match')
+            const removed = await hostHandle.delete(scope, existing.file, {
+              archive: true,
+              source: 'bot_forget',
+              sessionId: resolved.sessionId,
+              turn: turnOf(resolved.sessionId),
+            })
+            if (!removed) throw toolError('That entry changed or was already removed.', 'memory/no-match')
+            return `Removed from ${scope.label}: ${existing.content.trim()}. The change log keeps a copy.`
+          },
+        }),
+        defineTool({
+          name: 'bot_recall',
+          description: 'Search saved memory or read a topic, including entries saved after this conversation began.',
+          parameters: {
+            query: { type: 'string', description: 'Words to look for, separated by spaces.' },
+            topic: { type: 'string', description: 'Optional subject to read.' },
+            scope: { type: 'string', description: 'Optional own, group, team, or another Bot scope.' },
+          },
+          output,
+          isConcurrencySafe: () => true,
+          async execute(args, exec) {
+            const resolved = await targetFor(args, exec, 'read')
+            const scopes = resolved.scopes ?? [resolved.scope]
+            if (scopes.some(scope => scope.kind === 'group')) await rt.loadSecrets?.()
+            const query = String(args?.query ?? '').trim()
+            const topic = String(args?.topic ?? '').trim()
+            const terms = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))]
+            const loaded = []
+            for (const scope of scopes) {
+              const listed = await hostHandle.list(scope)
+              loaded.push({ scope, listed })
+            }
+            const labels = loaded.map(item => item.listed.label).join(', ')
+            if (topic) {
+              const found = loaded.flatMap(({ scope, listed }) =>
+                listed.memories.filter(m => inTopic(m, topic)).map(m => ({ scope, memory: m })),
+              )
+              if (found.length === 0) return `No topic [[${topic}]] in ${labels}.`
+              return `Topic [[${topic}]] in ${labels}:\n${found.map(({ scope, memory }) => `[${scope.label}] ${memory.content.trim()}`).join('\n\n')}`
+            }
+            if (query) {
+              const hits = []
+              for (const { scope, listed } of loaded) {
+                for (const memory of listed.memories) {
+                  const haystack = `${memory.name}\n${memory.description}\n${memory.content}`.toLowerCase()
+                  const count = terms.filter(term => haystack.includes(term)).length
+                  if (count > 0) hits.push({ scope, memory, count })
+                }
+              }
+              if (hits.length === 0) return `Nothing in ${labels} mentions "${query}".`
+              hits.sort((a, b) => b.count - a.count || (Date.parse(b.memory.modified) || 0) - (Date.parse(a.memory.modified) || 0))
+              return `Entries matching "${query}" in ${labels}:\n${hits.map(({ scope, memory }) => `[${scope.label}] ${memory.content.trim()}`).join('\n\n')}`
+            }
+            const entries = loaded.flatMap(({ scope, listed }) => listed.memories.map(memory => ({ scope, memory })))
+            if (entries.length === 0) return `No memory entries saved in ${labels}.`
+            return entries.map(({ scope, memory }) => `[${scope.label}] ${memory.content.trim()}`).join('\n\n')
+          },
+        }),
+      ]
+    }
+    // Narrow project-scoped facade for approved Worker knowledge. Workers get
+    // no raw engine handle or arbitrary scope selector, and only the bundled
+    // engine exposes this surface. Grant/approval checks belong to the caller.
+    const projectScope = (botId, projectId, readonly) => {
+      if (!rt.botOf?.(botId)) throw new Error('Unknown Bot for project memory.')
+      if (typeof projectId !== 'string' || !/^[a-f0-9]{64}$/.test(projectId)) {
+        throw new Error('Invalid project memory key.')
+      }
+      const safeBot = safeId(botId)
+      return {
+        scopeKey: `worker-project:${safeBot}:${projectId}`,
+        label: `Project memory ${projectId.slice(0, 12)}`,
+        kind: 'project',
+        storageDir: join(memRoot, 'projects', safeBot, projectId, 'engine'),
+        readonly,
+      }
+    }
+    const requireCurrentHandle = () => {
+      if (hostHandle !== handle) throw new Error('Project memory is unavailable.')
+    }
+    const workerProjectMemory = candidate.embedded
+      ? Object.freeze({
+          async listProject(botId, projectId) {
+            requireCurrentHandle()
+            return handle.list(projectScope(botId, projectId, true))
+          },
+          readProject(botId, projectId, file) {
+            requireCurrentHandle()
+            return handle.read(projectScope(botId, projectId, true), file) ?? null
+          },
+          async writeProject(botId, projectId, input) {
+            requireCurrentHandle()
+            if (rt.readOnly?.() !== undefined) throw new Error('Project memory is read-only.')
+            const scope = projectScope(botId, projectId, false)
+            return handle.write(scope, input, { source: 'worker project approval' })
+          },
+        })
+      : null
+    if (workerProjectMemory) rt.workerProjectMemory = workerProjectMemory
     const subscriptions = []
     detach = () => {
       detach = null
       rt.externalMemoryBridge = null
+      if (workerProjectMemory && rt.workerProjectMemory === workerProjectMemory) rt.workerProjectMemory = undefined
       hostHandle = null
       activeTurns.clear()
       lastPrepared.clear()
       for (const off of subscriptions) off?.()
       try { handle.dispose() } catch (error) { rt.warn?.('Memory engine dispose failed: %s', error.message) }
-      for (const def of adaptedTools) rt.removeTeamTool?.(def.name)
+      for (const def of exposedTools) rt.removeTeamTool?.(def.name)
       for (const def of rt.builtinMemoryTools ?? []) rt.addTeamTool?.(def)
     }
     for (const name of ['bot_remember', 'bot_forget', 'bot_recall']) {
       rt.removeTeamTool?.(name)
     }
-    for (const def of adaptedTools) {
+    for (const def of exposedTools) {
       rt.addTeamTool?.(def)
     }
 
@@ -1630,6 +2042,7 @@ function mountEngine(rt, candidate) {
       (epoch === 0 ? true : (message.source?.epoch ?? 0) >= epoch)
 
     subscriptions.push(ctx.on('agent/pre-step', async ({ agent, turn, step, signal, modelSelection }, next) => {
+      if (isWorkerSession(agent?.id)) return next()
       const decision = await next()
       if (hostHandle !== handle || decision?.kind === 'reject' || signal?.aborted || !Array.isArray(decision?.messages)) {
         return decision
@@ -1742,6 +2155,7 @@ function mountEngine(rt, candidate) {
     subscriptions.push(ctx.on('agent/status', ({ agent, status }) => {
       if (hostHandle !== handle) return
       const sessionId = agent?.id
+      if (isWorkerSession(sessionId)) return
       if (!sessionId || !rt.isBotSession?.(sessionId)) return
       if (status !== 'idle') {
         const currentTurn = rt.live?.get(sessionId)?.turn ?? hostHandle.getActiveTurn(sessionId)
@@ -1767,7 +2181,7 @@ function mountEngine(rt, candidate) {
       handle,
       systemPromptText(context) {
         const sessionId = context?.agent?.id
-        if (sessionId === undefined || !rt.botOf(rt.selfOf(sessionId))) return ''
+        if (sessionId === undefined || isWorkerSession(sessionId) || !rt.botOf(rt.selfOf(sessionId))) return ''
         return handle.getPromptGuidance({
           toolNames: ['memory_list', 'memory_read', 'memory_write', 'memory_delete'],
           historyToolName: 'read_own_chat',
@@ -1778,7 +2192,7 @@ function mountEngine(rt, candidate) {
         handle.invalidateSession(sessionId)
       },
       freshMemoryView(sessionId) {
-        if (!sessionId) return undefined
+        if (!sessionId || isWorkerSession(sessionId)) return undefined
         const bot = rt.botOf(rt.selfOf(sessionId))
         if (!bot) return undefined
         const roomId = roomIdOf(sessionId)
@@ -1809,7 +2223,7 @@ function mountEngine(rt, candidate) {
         }
       },
       async flushBeforeCompaction(sessionId, opts = {}) {
-        if (!sessionId || !rt.isBotSession?.(sessionId)) return null
+        if (!sessionId || isWorkerSession(sessionId) || !rt.isBotSession?.(sessionId)) return null
         return handle.flushBeforeCompaction({ sessionId, ...opts })
       },
       async archiveBotMemory(botId) {

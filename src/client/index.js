@@ -89,6 +89,7 @@ import { newPartSource } from './new-part-source.js'
 import { RIGHTBAR_ATTRIBUTES, columnOpened, createSwitchWindow, drawerOpened, rightColumnOpen } from './right-panel.js'
 import { ErrorToast, FEEDBACK_CSS } from './feedback.js'
 import { INBOX_CSS } from './inbox.js'
+import { WORKER_CSS } from './worker-panel.js'
 import { MEMBER_CSS } from './member-status.js'
 import { APPROVAL_CARD_CSS } from './approval-card.js'
 import { TASK_CSS } from './task-board.js'
@@ -658,8 +659,8 @@ export function apply(ctx) {
       },
       isAgentSession: id => isAgentSessionId(id),
       openTeamSession: ({ id, target, fromInbox, message }) => {
-        ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.groupActivity || state.inbox || state.inboxTarget
-          ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? target : null }
+        ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.groupActivity || state.inbox || state.inboxTarget || state.workers != null
+          ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, workers: null, inboxTarget: fromInbox ? target : null }
           : state))
         show(target)
         const jump = messageJumpTarget(id, message)
@@ -687,7 +688,7 @@ export function apply(ctx) {
         cancelMessageJump = null
         clearEarlierJump()
         const fromInbox = ui.getSnapshot().inbox === true
-        ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
+        ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, workers: null, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
         setPlain(true)
         show(sessionId)
       },
@@ -709,7 +710,7 @@ export function apply(ctx) {
           clearEarlierJump()
           // Cancel any waiting listedOpener without starting a new navigation.
           show(mainView())
-          ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, signIn: null, leftDrawer: false, palette: null, groupSearch: null, groupActivity: null, newChat: null, inbox: false, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
+          ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, signIn: null, leftDrawer: false, palette: null, groupSearch: null, groupActivity: null, newChat: null, inbox: false, workers: null, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
         }
         writeMode(mode)
         surface.set(state => ({ ...state, mode }))
@@ -1076,6 +1077,7 @@ export function apply(ctx) {
     [DSH_SHELL_CSS, 'dsh-shell'],
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
+    [WORKER_CSS, 'workers'],
     [SECRET_CSS + CONNECTOR_CSS + CONNECTORS_PAGE_CSS + DSH_MODELS_CSS, 'secrets'],
     [LEARNING_CSS, 'learning'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],

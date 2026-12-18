@@ -34,6 +34,7 @@ src/host/bot-code-mode.js allowUnscopedMock:[[:space:]]*true
 src/host/local-agents/index.js allowUnscopedMock:[[:space:]]*true
 
 # 单元测试人工假数据与占位路径
+test/worker-directory.test.js ("token"[:]"do-not-read"|worker@example\.invalid)
 test/bot-tool-isolation.test.js (secret:[[:space:]]*'hidden'|internalSecret:[[:space:]]*'never-leak'|internalHostKey:[[:space:]]*'secret-token')
 test/deepseek-services.test.js DEEPSEEK_API_KEY:[[:space:]]*'sk-bot-private'
 test/bot-access-policy.test.js [/]Users[/]dev[/]\.dsh[/]

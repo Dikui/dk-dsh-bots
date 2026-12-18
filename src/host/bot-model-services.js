@@ -189,6 +189,7 @@ export function installBotModelServices(rt, host = rt.ctx) {
   rt.ctx = new Proxy(host, { get: (target, key) => Object.hasOwn(overrides, key) ? overrides[key] : Reflect.get(target, key, target) })
   rt.botModelServices = { native: true, llm, cliLlm, credentials: auxiliaryKeys(rt, host), agentDefaultModel, encodeSelection, decodeSelection, listeners }
   rt.finishBotModelServices = () => {
+    const workerSession = id => typeof id === 'string' && id.startsWith('session-dk-worker-')
     // Preserve prompt-prefix identity for immutable Session snapshots only.
     const decodedMessages = new WeakMap()
     const decodeMessage = message => {
@@ -204,7 +205,7 @@ export function installBotModelServices(rt, host = rt.ctx) {
       if (config?.reasoningEffort !== undefined) {
         if (rt.hasLoaded?.() === false) await rt.load?.()
         const decoded = decodeSelection(config)
-        if (typeof decoded?.provider === 'string' && decoded.provider.trim() !== '' && rt.isBotSession?.(agent?.id)) {
+        if (typeof decoded?.provider === 'string' && decoded.provider.trim() !== '' && (rt.isBotSession?.(agent?.id) || rt.workerOf?.(agent?.id))) {
           await llm.resolveCallConfig(decoded, signal)
         }
       }
@@ -212,12 +213,15 @@ export function installBotModelServices(rt, host = rt.ctx) {
     })
     const dispatchStream = (options, next) => {
       const id = options?.sessionId
-      const owned = rt.isTeamSession?.(id) === true
+      const worker = workerSession(id)
+      if (worker && !rt.workerOf?.(id)) return unavailable()
+      const owned = worker || rt.isTeamSession?.(id) === true
       const provider = options?.provider
       if (!owned) return encoded(provider) ? unavailable() : next()
       if (typeof provider !== 'string' || provider.trim() === '') return unavailable()
       if (!encoded(provider) && isLocalProvider(provider)) return unavailable()
       const decoded = decodeSelection(options)
+      if (worker && isLocalProvider(decoded.provider)) return unavailable()
       if (typeof decoded.provider !== 'string' || decoded.provider.trim() === '') return unavailable()
       // Assistant replay metadata also carries the durable namespaced provider.
       const messages = Array.isArray(decoded.messages) ? decoded.messages.map(decodeMessage) : decoded.messages

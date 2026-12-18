@@ -1,0 +1,89 @@
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { output } from './tools.js'
+import { createWorkerRuntime } from './worker-runtime.js'
+import { createWorkerStore } from './worker-store.js'
+import { resolveWorkerDirectory, validateWorkerDirectory } from './worker-directory.js'
+import { installWorkerGuard } from './worker-guard.js'
+import { executeWorker } from './worker-executor.js'
+
+const refused = () => Object.assign(new Error('Private worker access requires the owning Home or local user.'), { code: 'bot/refused' })
+
+export function workerRoutes(runtime) {
+  function local({ remote, meta, body }) {
+    if (remote || !meta?.requestOrigin) throw refused()
+    return body.botId
+  }
+  return {
+    workerSnapshot: { handler: request => runtime.snapshot(local(request)) },
+    workerCommand: { async handler(request) {
+      const id = local(request)
+      await runtime.command(id, request.body)
+      return runtime.snapshot(id)
+    } },
+  }
+}
+
+export function privateWorkerTool(rt, runtime) {
+  return defineTool({
+    name: 'private_worker',
+    description: 'Manage your own private project work in your Home only. List before creating: continue the same goal via send; create a separate Worker for unrelated work or an independent review. Never share a Worker ID, its history or private context with other Bots. Return only authorized results via delegate_work. No shell access. Creation queues work; end your turn rather than polling. Results arrive in Home. Pause defers queued work; stop cancels it and interrupts the current run.',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['list', 'create', 'send', 'pause', 'resume', 'stop', 'close'], description: 'Action in your private workspace.' },
+      workerId: { type: 'string', description: 'Your Worker ID for send, pause, resume or stop.' },
+      itemId: { type: 'string', description: 'Existing item to close or add a new Worker to.' },
+      title: { type: 'string', description: 'Short concrete goal for create.' },
+      prompt: { type: 'string', description: 'Self-contained work request for create or send.' },
+      mode: { type: 'string', enum: ['read', 'write'], description: 'Default read. Only choose write for explicitly authorized edits.' },
+      cwd: { type: 'string', description: 'Approved project directory for creation.' },
+      isolate: { type: 'boolean', description: 'Require an isolated worktree for this edit.' },
+      requestId: { type: 'string', description: 'Reuse the same request ID when retrying an identical request.' },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const sid = exec.agent?.session?.id
+      const id = rt.selfOf(sid)
+      if (!id || !sid || exec.agent.id !== sid || rt.chatOf(id) !== sid || !rt.isBotSession(sid)) throw refused()
+      if (args.action === 'list') {
+        const { items, workers, runs } = runtime.snapshot(id)
+        return JSON.stringify({ items: items.slice(-50), workers: workers.slice(-50), recent: runs.slice(-20).map(({ id, workerId, status }) => ({ id, workerId, status })) })
+      }
+      if (!['create', 'send', 'pause', 'resume', 'stop', 'close'].includes(args.action)) throw refused()
+      const { worker, item, run } = await runtime.command(id, { ...args, model: undefined })
+      return JSON.stringify({ workerId: worker?.id, itemId: item?.id, runId: run?.id, status: worker?.status ?? item?.status })
+    },
+  })
+}
+
+export function install(rt) {
+  const runtime = createWorkerRuntime(rt, {
+    createStore: createWorkerStore, execute: executeWorker,
+    validateDirectory: validateWorkerDirectory,
+    resolveDirectory(host, bot, input, busy) {
+      // Worktree creation itself writes Git metadata, so check owner rights
+      // before directory resolution, not just before the model's first tool.
+      const home = host.chatOf(bot.id)
+      const tool = input.mode === 'write' ? 'write' : 'read'
+      if (!host.workerGuard?.ready || !host.canOwnAgents?.() || !home || host.selfOf(home) !== bot.id ||
+        host.botToolAllowed?.(home, tool) !== true || host.botAccessPolicy?.evaluateTool(home, tool)?.allow !== true) throw refused()
+      return resolveWorkerDirectory(host, bot, input, busy)
+    },
+    async workerKnowledge(host, worker) {
+      if (!host.workerProjectMemory) return ''
+      return (await import('./worker-knowledge.js')).workerKnowledge(host, worker)
+    },
+    async approveWorkerMemory(...args) {
+      if (!rt.workerProjectMemory) throw new Error('Project memory requires the embedded Bots memory engine.')
+      return (await import('./worker-knowledge.js')).approveWorkerMemory(...args)
+    },
+  })
+  rt.workerOf = runtime.workerOf
+  rt.workerContext = runtime.context
+  installWorkerGuard(rt)
+  rt.registerChannelRoutes('private-workers', workerRoutes(runtime))
+  rt.teamTools.push(privateWorkerTool(rt, runtime))
+  rt.ctx.effect(() => {
+    void rt.load().then(runtime.recover).catch(error => rt.warn('Worker recovery unavailable: %s', error.message))
+    return runtime.dispose
+  }, 'dk-bots: private workers')
+}

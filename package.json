@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-bots",
-  "version": "0.0.42",
+  "version": "0.0.43",
   "description": "DK Bots — isolated DS Bot fork for DeepSeek Harness",
   "keywords": [
     "dsh-plugin",
@@ -78,6 +78,7 @@
     "@deepseek-ai/dsh-sandbox": "*",
     "@deepseek-ai/dsh-sandbox-policy": "*",
     "@deepseek-ai/dsh-scope": "*",
+    "@deepseek-ai/dsh-skill": ">=0.3.0-rc.2",
     "@deepseek-ai/dsh-tools": ">=0.3.0-rc.2",
     "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.2",
     "@deepseek-ai/dsh-web": "*",
@@ -92,6 +93,7 @@
     "@deepseek-ai/dsh-tool-registry-ptc": ">=0.3.0-rc.2"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-skill": { "optional": true },
     "@deepseek-ai/dsh-fs-patch": {
       "optional": true
     },

@@ -892,6 +892,10 @@ export function install(rt) {
   async function createManagedSession(request = {}) {
     assertActiveContext()
     const { workspaceId, cwd, agentPreset } = request
+    const worker = request.workerId !== undefined
+    if (worker && (!canOwnAgents() || workspaceId !== undefined || !cwd || typeof cwd !== 'string' || typeof request.beforeWorkerCreate !== 'function')) {
+      throw new Error('Worker sessions require a managed agent, an approved directory and a binding')
+    }
     if (!canOwnAgents()) {
       return ctx.sessionController.create(request)
     }
@@ -906,12 +910,16 @@ export function install(rt) {
     if (typeof targetCwd !== 'string' || targetCwd === '') {
       return ctx.sessionController.create(request)
     }
-    await mkdir(targetCwd, { recursive: true })
+    if (!worker) await mkdir(targetCwd, { recursive: true })
     assertActiveContext()
     const composition = await composeAgent(agentPreset)
     assertActiveContext()
     const agents = ownerAgents()
-    const sessionId = `session-${randomUUID()}`
+    const sessionId = worker ? `session-dk-worker-${randomUUID()}` : `session-${randomUUID()}`
+    if (worker) {
+      await request.beforeWorkerCreate(sessionId)
+      assertActiveContext()
+    }
     const handle = await runWithoutInitiator(agents, () => agents.create({
       sessionId,
       agentOptions: agentOptions(),
@@ -1512,7 +1520,7 @@ export function install(rt) {
     readSessionInbox,
     observeSession,
     inspectSession,
-    createManagedSession,
+    canOwnAgents, createManagedSession,
     forkManagedSession,
     touchSession,
     withSessionLease,

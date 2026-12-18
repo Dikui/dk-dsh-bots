@@ -265,6 +265,9 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'route POST /api/bot',
     'effect ds-bot: load state',
     'effect ds-bot: local agents',
+    'tools guard',
+    'on tools/pre-execute (prepend)',
+    'effect dk-bots: private workers',
     'on agent/request',
     'on llm/stream (prepend)',
   ])

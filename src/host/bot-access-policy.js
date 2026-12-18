@@ -541,6 +541,7 @@ function allowResult(bucket) {
 }
 
 function isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts = {}) {
+  if (toolName === 'private_worker' && (resolved?.kind !== 'chat' || !resolved.botId || rt.chatOf?.(resolved.botId) !== sessionId)) return true
   const hidden = opts.hiddenSessionTools ?? rt?.hiddenSessionTools?.(sessionId)
   if (hidden?.has?.(toolName)) return true
   const preserveTask = opts.honorTaskPrefixSchema === true && isTaskPrefixPreserved(rt, sessionId)

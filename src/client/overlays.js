@@ -6,6 +6,7 @@ import { GroupSearch } from './group-search.js'
 import { GroupActivityDialog } from './group-activity.js'
 import { NewChat } from './new-chat.js'
 import { InboxPane } from './inbox.js'
+import { WorkerPane } from './worker-panel.js'
 import { ExchangeDialog } from './exchange.js'
 import { VoiceMode } from './voice.js'
 import { SettingsDialog } from './settings.js'
@@ -26,7 +27,7 @@ const useDefaultFrame = () => ({ viewport: typeof window === 'undefined' ? 0 : w
 const NO_TABS = []
 const useDefaultSidebarPref = () => 'open'
 
-export const coversConversation = ui => Boolean(ui.newChat) || ui.inbox === true
+export const coversConversation = ui => Boolean(ui.newChat) || ui.inbox === true || ui.workers != null
 
 export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity, useWork, useComputer, useRegistry, useBrowserPages, useBrowserTabs, useBrowserHolds, useBotCompletions, useFrame, useSidebarPref, dsh, actions, workspace }) {
   const roster = useRoster(value => value)
@@ -79,8 +80,8 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
   // A Session the Host made a moment ago is not in the shell's list yet: the asked-for
   // Bot fills the conversation area instead of the chat that was there before.
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current, roster })
-  const paletteToken = ui.palette?.token
-  const groupSearchToken = ui.groupSearch?.token
+  const cmdKey = ui.palette?.token
+  const roomKey = ui.groupSearch?.token
   return h(Fragment, null,
     h(OverlayBoundary, { key: 'ds-bot:notifications', name: 'notifications', notify: false },
       h(NotificationWatcher, { useSessions, useSessionStatus, useRoster, useWork, useBotCompletions, useRegistry, actions })),
@@ -101,15 +102,19 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       name: 'inbox', reset: 'inbox',
       onDismiss: () => actions.closeInbox?.(), actions,
     }, createPortal(h(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    ui.workers != null && !ui.newChat && !ui.inbox ? h(OverlayBoundary, {
+      name: 'workers', reset: `workers:${ui.workers.botId ?? ''}`,
+      onDismiss: () => actions.closeWorkers?.(), actions,
+    }, createPortal(h(WorkerPane, { key: `workers:${ui.workers.botId ?? ''}`, paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
     ui.palette ? h(OverlayBoundary, {
-      name: 'palette', reset: paletteToken,
-      onDismiss: () => actions.closePalette?.(paletteToken), actions,
-    }, createPortal(h(CommandPalette, { key: ui.palette.token, start: ui.palette.query, token: ui.palette.token, roster, actions, useSessions }), document.body)) : null,
+      name: 'palette', reset: cmdKey,
+      onDismiss: () => actions.closePalette?.(cmdKey), actions,
+    }, createPortal(h(CommandPalette, { key: cmdKey, start: ui.palette.query, token: cmdKey, roster, actions, useSessions }), document.body)) : null,
     ui.groupSearch && roster.roomsById[ui.groupSearch.roomId]
       ? h(OverlayBoundary, {
-          name: 'group-search', reset: groupSearchToken,
-          onDismiss: () => actions.closeGroupSearch?.(groupSearchToken), actions,
-        }, createPortal(h(GroupSearch, { key: ui.groupSearch.token, room: roster.roomsById[ui.groupSearch.roomId], roster, token: ui.groupSearch.token, actions }), document.body))
+          name: 'group-search', reset: roomKey,
+          onDismiss: () => actions.closeGroupSearch?.(roomKey), actions,
+        }, createPortal(h(GroupSearch, { key: roomKey, room: roster.roomsById[ui.groupSearch.roomId], roster, token: roomKey, actions }), document.body))
       : null,
     ui.exchange ? h(OverlayBoundary, {
       name: 'exchange', reset: Array.isArray(ui.exchange) ? ui.exchange.join(':') : String(ui.exchange),

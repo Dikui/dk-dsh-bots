@@ -699,6 +699,8 @@ test('checkpointText keeps backward-compatible format when recent/tools are empt
 
 async function bootRealDshBot(t, { contextWindow = 100_000, defaultMaxTokens = 4_000, checkRatio = 0.5, onTurn }) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-real-dsh-ctx-'))
+  const project = join(home, 'project')
+  mkdirSync(project, { recursive: true })
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
   await root.plugin(TokenMeter)
@@ -774,10 +776,10 @@ async function bootRealDshBot(t, { contextWindow = 100_000, defaultMaxTokens = 4
   root.provide('workspaceRegistry', {
     archiveSession: async () => {},
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', rootPath: home }),
-    create: async () => ({ id: 'ws-1', rootPath: home }),
-    get: async () => ({ id: 'ws-1', rootPath: home }),
-    listAll: async () => [{ id: 'ws-1', rootPath: home }],
+    resolveByPath: async () => ({ id: 'ws-1', rootPath: project }),
+    create: async () => ({ id: 'ws-1', rootPath: project }),
+    get: async () => ({ id: 'ws-1', rootPath: project }),
+    listAll: async () => [{ id: 'ws-1', rootPath: project }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
@@ -807,7 +809,7 @@ async function bootRealDshBot(t, { contextWindow = 100_000, defaultMaxTokens = 4
     version: 1,
     mainBotIds: ['m1'],
     revision: 1,
-    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: 'mock/m' } },
+    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: 'mock/m', workDir: project } },
     rooms: {},
     exchanges: [],
     exchangeTurns: {},
@@ -820,7 +822,7 @@ async function bootRealDshBot(t, { contextWindow = 100_000, defaultMaxTokens = 4
   const { agent } = await agents.create({
     sessionId: 'm1',
     agentOptions: { provider: 'dk-bots:mock', model: 'm', maxTokens: defaultMaxTokens, reasoningEffort: 'high' },
-    meta: { cwd: home },
+    meta: { cwd: project },
   })
   t.after(async () => {
     await root.fiber.dispose()

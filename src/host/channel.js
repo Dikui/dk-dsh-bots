@@ -3194,11 +3194,11 @@ export function install(rt) {
         let requestOrigin
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
-        if (endpoint === 'memory-package') {
+        if (endpoint === 'memory-package' || endpoint === 'workerSnapshot' || endpoint === 'workerCommand') {
           const origin = request.headers?.get('origin')
           const site = request.headers?.get('sec-fetch-site')
-          if ((origin != null && !matchesMemoryOrigin(origin, requestOrigin, request.headers.get('host'))) || (site && site !== 'same-origin' && site !== 'none')) {
-            return Response.json(fail('Local Bots memory management unavailable.', 'bot/refused'), { status: 403 })
+          if ((!origin && endpoint !== 'memory-package') || (origin != null && !matchesMemoryOrigin(origin, requestOrigin, request.headers.get('host'))) || (site && site !== 'same-origin' && site !== 'none')) {
+            return Response.json(fail(endpoint === 'memory-package' ? 'Local Bots memory management unavailable.' : 'Local worker access required.', 'bot/refused'), { status: 403 })
           }
         }
         const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin })

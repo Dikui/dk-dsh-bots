@@ -1,6 +1,6 @@
 // Real DSH loop + TokenMeter + BasicCompactionEngine contract tests for Issue #1409.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -42,6 +42,8 @@ const until = async (check, label, ms = 4000) => {
 
 async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, onTurn, stewardAction }) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-1409-'))
+  const project = join(home, 'project')
+  mkdirSync(project, { recursive: true })
   const root = new Context()
   await mountAgentLoopTestDependencies(root)
   await root.plugin(TokenMeter)
@@ -128,10 +130,10 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
   root.provide('workspaceRegistry', {
     archiveSession: async () => {},
     unarchiveSession: async () => {},
-    resolveByPath: async () => ({ id: 'ws-1', rootPath: home }),
-    create: async () => ({ id: 'ws-1', rootPath: home }),
-    get: async () => ({ id: 'ws-1', rootPath: home }),
-    listAll: async () => [{ id: 'ws-1', rootPath: home }],
+    resolveByPath: async () => ({ id: 'ws-1', rootPath: project }),
+    create: async () => ({ id: 'ws-1', rootPath: project }),
+    get: async () => ({ id: 'ws-1', rootPath: project }),
+    listAll: async () => [{ id: 'ws-1', rootPath: project }],
   })
   root.provide('connection', { fetch: { register: () => () => {} } })
   root.provide('sessionController', {
@@ -154,7 +156,7 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
     version: 1,
     mainBotIds: ['m1'],
     revision: 1,
-    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: `${provider}/${model}` } },
+    bots: { m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', instructions: '', createdAt: 1, model: `${provider}/${model}`, workDir: project } },
     rooms: {},
     exchanges: [],
     exchangeTurns: {},
@@ -169,8 +171,11 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
   const { agent } = await agents.create({
     sessionId: 'm1',
     agentOptions: { provider: `dk-bots:${provider}`, model, maxTokens: defaultMaxTokens },
-    meta: { cwd: home },
+    meta: { cwd: project },
   })
+  // Resolve the fixture's provider before turn one, not partway through the
+  // high-token turns where a model switch would itself trigger compaction.
+  await rt.syncModels()
 
   t.after(async () => {
     await root.fiber.dispose()
@@ -189,6 +194,9 @@ async function bootBot(t, { provider, model, contextWindow, defaultMaxTokens, on
     })
     active.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
     await done
+    // Agent idle starts the asynchronous steward. Do not inject the next
+    // fixture turn while the prior check still owns the session.
+    await until(() => !rt.isCheckingContext(active.id), 'idle context check settled')
   }
 
   return { root, rt, agents, tokenMeter, agent, calls, warnings, runTurn }
@@ -215,6 +223,10 @@ test('a post-compaction TokenMeter overestimate calibrated down by real usage do
   await runTurn('你'.repeat(200_000))
   await runTurn('好'.repeat(20_000))
   await until(() => calls.some(c => c.kind === 'checkpoint'), 'initial checkpoint')
+  // The adapter records the request before the compactor commits it. Starting
+  // the calibration turn in that gap races the session's token-meter reset.
+  await until(() => agent.session.deriveMessages().some(message => message.role === 'user' &&
+    message.content?.some(block => block.text?.includes('[Checkpoint 1]'))), 'committed checkpoint before recalibration')
   assert.equal(rt.chatOf('m1'), 'm1')
   assert.ok(tokenMeter.measure(agent.session).totalTokens > 500_000)
 

@@ -22,8 +22,14 @@ try {
   // suite without the I/O pressure of the concurrent room durability workers.
   const admission = 'test/context-pr1-durability.test.js'
   if (!targets.includes(admission)) throw new Error(`Missing required suite: ${admission}`)
-  for (const batch of [[admission], targets.filter(file => file !== admission)]) {
-    const run = spawnSync(process.execPath, ['--import', './test/harness-resolve.mjs', '--test', '--test-timeout=120000', '--test-force-exit', ...batch], { env, stdio: 'inherit' })
+  // The real-loop compaction and recovery fixtures also use short deadlines.
+  // Run them away from the bulk filesystem suites; do not relax their timers.
+  const sensitive = new Set(['test/auto-room-partbase.test.js', 'test/context-amnesia.test.js', 'test/roster.test.js', 'test/schedules.test.js'])
+  const batches = [[admission], targets.filter(file => sensitive.has(file)), targets.filter(file => file !== admission && !sensitive.has(file))]
+  for (const batch of batches) {
+    if (!batch.length) continue
+    const concurrency = sensitive.has(batch[0]) ? ['--test-concurrency=2'] : []
+    const run = spawnSync(process.execPath, ['--import', './test/harness-resolve.mjs', '--test', ...concurrency, '--test-timeout=120000', '--test-force-exit', ...batch], { env, stdio: 'inherit' })
     if (run.error) throw run.error
     if (run.status !== 0) process.exitCode = run.status ?? 1
   }
