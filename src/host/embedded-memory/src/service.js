@@ -1045,6 +1045,43 @@ export function createHost(adapter) {
     }
   }
 
+  function notifyDreamComplete(event) {
+    if (typeof guards.onDreamComplete !== 'function') return
+    try {
+      void Promise.resolve(guards.onDreamComplete(event)).catch(() => {})
+    } catch {
+      // Never allow observer errors to break consolidation
+    }
+  }
+
+  function notifyProposal(payload) {
+    if (typeof guards.onProposal !== 'function') return
+    try {
+      void Promise.resolve(guards.onProposal(payload)).catch(() => {})
+    } catch {
+      // Never allow observer errors to break consolidation
+    }
+  }
+
+  function emitDreamNotifications(scopeKey, source, res) {
+    if (!res?.ran) return
+    const proposalHints = Array.isArray(res.proposalHints) ? res.proposalHints : []
+    notifyDreamComplete({
+      scopeKey,
+      source,
+      updated: res.updated,
+      deleted: res.deleted,
+      summary: res.summary ?? '',
+      proposalHints,
+      touchedTypes: Array.isArray(res.touchedTypes) ? res.touchedTypes : [],
+      backupId: res.backupId ?? null,
+      lastConsolidatedAt: res.lastConsolidatedAt,
+    })
+    for (const hint of proposalHints) {
+      notifyProposal({ scopeKey, source, hint })
+    }
+  }
+
   function assertWritable(desc) {
     if (desc.readonly) {
       throw codedError('READONLY_SCOPE', `Memory scope "${desc.scopeKey}" is read-only`)
@@ -1371,6 +1408,9 @@ export function createHost(adapter) {
       if (res.ran && (res.updated > 0 || res.deleted > 0)) {
         notifyChanged({ scopeKey: s.scopeKey, source: 'dream', written: res.updated, deleted: res.deleted })
       }
+      if (res.ran) {
+        emitDreamNotifications(s.scopeKey, force ? 'manual' : 'auto', res)
+      }
       return res
     })
   }
@@ -1449,6 +1489,9 @@ export function createHost(adapter) {
             if (d.ran && (d.updated > 0 || d.deleted > 0)) {
               notifyChanged({ scopeKey: writeScope.scopeKey, source: 'dream', written: d.updated, deleted: d.deleted })
             }
+            if (d.ran) {
+              emitDreamNotifications(writeScope.scopeKey, 'auto', d)
+            }
           }
         })
         return { skipped: true, reason: 'manual_tool_write' }
@@ -1490,6 +1533,9 @@ export function createHost(adapter) {
               written: dreamRes.updated,
               deleted: dreamRes.deleted,
             })
+          }
+          if (dreamRes.ran) {
+            emitDreamNotifications(writeScope.scopeKey, 'auto', dreamRes)
           }
         }
         return { skipped: false, extraction, dream: dreamRes }

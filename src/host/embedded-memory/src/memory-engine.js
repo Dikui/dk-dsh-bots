@@ -60,6 +60,10 @@ const EXTRACTOR_SYSTEM = [
   'Return {"operations":[]} when nothing durable should be saved.',
 ].join('\n')
 
+const MAX_PROPOSAL_HINTS = 2
+const MAX_HINT_TOPIC_CHARS = 120
+const MAX_HINT_RATIONALE_CHARS = 240
+
 const DREAM_SYSTEM = [
   'Auto-Dream consolidator: perform 4-phase offline memory consolidation (Orient, Gather Signal, Consolidate, Prune & Index).',
   'Compare existing memory files against compaction digests and recent conversation transcripts (ground truth):',
@@ -69,8 +73,9 @@ const DREAM_SYSTEM = [
   '4. Delete obsolete, completed one-off, or noisy entries — do NOT delete valid unrelated durable memories.',
   '5. Ensure every updated description is concise (<= 110 chars) and reflects ONLY the current active state (no superseded values or rejected alternatives in description).',
   '6. NEVER modify, overwrite, or delete any memory file marked [PINNED].',
+  '7. Optionally include "proposal_hints": 0-2 concise candidates ONLY when consolidated feedback/project memories reveal a reusable multi-step workflow ("skill") or lasting repository rule ("agents"). Default to []. Never include secrets or one-off tasks. Each item has shape {"kind":"skill"|"agents","topic":"...","rationale":"...","evidenceFiles":["optional_file.md"]}.',
   'Use types user|feedback|project|reference only. Never save secrets or API tokens.',
-  'Return strictly JSON: {"operations":[{"action":"upsert","file":"optional_file.md","name":"...","description":"...","type":"user|feedback|project|reference","content":"..."},{"action":"delete","file":"old.md"}],"summary":"concise summary"}.',
+  'Return strictly JSON: {"operations":[{"action":"upsert","file":"optional_file.md","name":"...","description":"...","type":"user|feedback|project|reference","content":"..."},{"action":"delete","file":"old.md"}],"summary":"concise summary","proposal_hints":[]}.',
 ].join('\n')
 
 const QUERY_EXPANDER_SYSTEM = [
@@ -343,6 +348,47 @@ function buildExistingBodiesBlock(memories, maxChars = MAX_EXISTING_BODIES_CHARS
   return out || '(none)'
 }
 
+function textHasSecret(text, extraSecretCheck) {
+  if (!text) return false
+  if (containsSecret(text)) return true
+  if (typeof extraSecretCheck === 'function') {
+    try {
+      if (extraSecretCheck(text) === true) return true
+    } catch {
+      return true
+    }
+  }
+  return false
+}
+
+function sanitizeProposalHints(rawHints, extraSecretCheck) {
+  if (!Array.isArray(rawHints) || rawHints.length === 0) return []
+  const sanitized = []
+  for (const item of rawHints) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    if (item.kind !== 'skill' && item.kind !== 'agents') continue
+    const rawTopic = typeof item.topic === 'string' ? item.topic.trim() : ''
+    const rawRationale = typeof item.rationale === 'string' ? item.rationale.trim() : ''
+    if (!rawTopic || !rawRationale) continue
+    if (textHasSecret(rawTopic, extraSecretCheck) || textHasSecret(rawRationale, extraSecretCheck)) {
+      continue
+    }
+    const topic = rawTopic.slice(0, MAX_HINT_TOPIC_CHARS).trim()
+    const rationale = rawRationale.slice(0, MAX_HINT_RATIONALE_CHARS).trim()
+    if (!topic || !rationale) continue
+    const hint = { kind: item.kind, topic, rationale }
+    if (Array.isArray(item.evidenceFiles)) {
+      hint.evidenceFiles = item.evidenceFiles
+        .filter((f) => typeof f === 'string')
+        .map((f) => f.trim())
+        .filter(Boolean)
+    }
+    sanitized.push(hint)
+    if (sanitized.length >= MAX_PROPOSAL_HINTS) break
+  }
+  return sanitized
+}
+
 async function applyOperations(
   dataDir,
   scopeKey,
@@ -355,12 +401,14 @@ async function applyOperations(
     storageDir,
     pinnedFiles = new Set(),
     existingFiles = new Set(),
+    existingTypes = new Map(),
     extraSecretCheck,
     isRecentlyDeleted,
   } = {},
 ) {
   let written = 0
   let deleted = 0
+  const touchedTypes = new Set()
   for (const op of operations) {
     if (!op || typeof op !== 'object') continue
     if (op.action === 'delete') {
@@ -376,6 +424,8 @@ async function applyOperations(
           })
         ) {
           deleted++
+          const prevType = existingTypes.get(safeFile)
+          if (MEMORY_TYPES.includes(prevType)) touchedTypes.add(prevType)
         }
       } catch {
         // Skip invalid or pinned targets cleanly
@@ -418,12 +468,13 @@ async function applyOperations(
           { nowMs, label, rootPath, storageDir, protectPinned: true, extraSecretCheck },
         )
         written++
+        touchedTypes.add(type)
       } catch {
         // Skip failing entry without aborting batch
       }
     }
   }
-  return { written, deleted }
+  return { written, deleted, touchedTypes }
 }
 
 export async function extractMemories({
@@ -644,6 +695,7 @@ export async function runAutoDream({
     const existing = scanMemoryFiles(dataDir, scopeKey, { nowMs, storageDir })
     const pinnedFiles = new Set(existing.filter((m) => m.pinned === true).map((m) => m.file))
     const existingFiles = new Set(existing.map((m) => m.file))
+    const existingTypes = new Map(existing.map((m) => [m.file, m.type]))
     const initialIndex = readMemoryIndex(dataDir, scopeKey, { storageDir })
 
     // Phase 2: Gather Signal (recent events + compaction digests)
@@ -675,6 +727,8 @@ export async function runAutoDream({
         summary: 'No memories or recent turns to consolidate.',
         index: initialIndex,
         lastConsolidatedAt: nowMs,
+        proposalHints: [],
+        touchedTypes: [],
       }
     }
 
@@ -746,7 +800,7 @@ export async function runAutoDream({
       existing.length > 0 ? createDreamBackup(dataDir, scopeKey, { nowMs, storageDir }) : null
 
     // Phase 4: Prune & Index
-    const { written, deleted } = await applyOperations(
+    const { written, deleted, touchedTypes: opTouchedTypes } = await applyOperations(
       dataDir,
       scopeKey,
       parsed.operations,
@@ -758,10 +812,18 @@ export async function runAutoDream({
         storageDir,
         pinnedFiles,
         existingFiles,
+        existingTypes,
         extraSecretCheck,
         isRecentlyDeleted,
       },
     )
+    const touchedTypes = new Set(opTouchedTypes)
+    for (const m of existing) {
+      if (m.type === 'feedback' || m.type === 'project') {
+        touchedTypes.add(m.type)
+      }
+    }
+    const proposalHints = sanitizeProposalHints(parsed.proposal_hints, extraSecretCheck)
     const index = rebuildIndex(dataDir, scopeKey, { nowMs, storageDir })
 
     const nextMeta = readMeta(dataDir, scopeKey, { storageDir })
@@ -787,6 +849,8 @@ export async function runAutoDream({
       backupId: backup?.backupId ?? null,
       index,
       lastConsolidatedAt: nowMs,
+      proposalHints,
+      touchedTypes: [...touchedTypes],
     }
   } catch {
     return { ran: false, reason: 'error', updated: 0, deleted: 0 }

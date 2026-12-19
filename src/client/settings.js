@@ -196,6 +196,8 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
           unsetLabel: t('Use Bot model'),
           onPick: ref => run(actions.setPrefs({ memoryReviewModel: ref })),
         })) : null,
+        h(SetRow, { key: 'learning-proposals', label: t('Automatic learning proposals'), settingId: 'learning-proposals' },
+          h(Switch, { label: t('Automatic learning proposals'), on: prefs.learning !== false, disabled: readOnly, onChange: learning => run(actions.setPrefs({ learning })) })),
         ...MEMORY_SIZES.map(({ scope, label, size }) => h(SetRow, { key: scope, label: t(label), settingId: `memory-limit-${scope}` },
           h(MemorySize, { label: t(label), value: prefs.memoryLimits?.[scope] ?? size, disabled: readOnly, save: value => run(actions.setPrefs({ memoryLimits: { [scope]: value } })) }))),
         h(SetRow, { key: 'bg', label: t('Background commands after (seconds)'), settingId: 'background-after' },

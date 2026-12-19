@@ -603,6 +603,8 @@ export function install(rt) {
       work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
       memoryNews: rt.memoryNews?.() ?? {},
       memoryReviews: rt.memoryReviews?.() ?? 0,
+      learning: rt.learningView?.() ?? {},
+      learningSettled: rt.learningSettledView?.() ?? {},
       capabilityStatuses: rt.capabilityStatusesView(),
       // Why this host cannot write the team, or null. It changes without a save — the
       // other dsh can quit while this window stays open and this host takes the lock
@@ -684,6 +686,16 @@ export function install(rt) {
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
   registerChannelRoutes('inbox', inboxRoutes(rt))
   registerChannelRoutes('bot-access', botAccessRoutes(rt))
+  registerChannelRoutes('dream-learning', {
+    'learning-answer': {
+      readOnly: false,
+      handler: async ({ body }) => {
+        if (typeof rt.learningEndpoint !== 'function') throw Object.assign(new Error('Automatic learning is turned off on this host'), { code: 'bot/not-found' })
+        await rt.load()
+        return rt.learningEndpoint('learning-answer', body)
+      },
+    },
+  })
 
   const modelRequests = { approvalModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
 

@@ -750,8 +750,16 @@ export interface HostRuntime {
   latestTurnOf: any
   /** @owner src/host/handoffs.js */
   lateWork: any
+  /** @owner src/host/dream-learning.js */
+  learningEnabled: any
+  /** @owner src/host/dream-learning.js */
+  learningEndpoint: any
   /** @owner src/host/memory-facade.js */
   learningMemoryLines: any
+  /** @owner src/host/dream-learning.js */
+  learningSettledView: any
+  /** @owner src/host/dream-learning.js */
+  learningView: any
   /** @owner src/host/ledger.js */
   ledger: any
   /** @owner src/host/groups.js */
@@ -906,6 +914,8 @@ export interface HostRuntime {
   onAdopted: any
   /** @owner src/host/approvals.js */
   onApproval: any
+  /** @owner src/host/dream-learning.js */
+  onAutoDreamComplete: any
   /** @owner src/host/roster.js */
   onBotDelete: any
   /** @owner src/host/bot-skills.js */

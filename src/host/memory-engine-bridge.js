@@ -1736,8 +1736,17 @@ function mountEngine(rt, candidate) {
             news.set(scopeKey.slice(6), { text: `Memory updated (${source ?? 'engine'})`, at: Date.now() })
           }
         },
-        // Reserved optional Auto-Dream adapter guard hooks (Section 五).
-        onDreamComplete() {},
+        onDreamComplete(event) {
+          try {
+            return Promise.resolve(rt.onAutoDreamComplete?.(event)).catch(error => {
+              rt.warn?.('ds-bot: dream-learning hook failed: %s', error?.message ?? error)
+            })
+          } catch (error) {
+            rt.warn?.('ds-bot: dream-learning hook failed: %s', error?.message ?? error)
+            return undefined
+          }
+        },
+        // `dream-learning.js` consumes `event.proposalHints` via `onAutoDreamComplete`.
         onProposal() {},
       },
     })

@@ -18,6 +18,7 @@ import { PendingQuestion } from './questions.js'
 import { PendingView } from './widget-cell.js'
 import { SecretCard } from './secret-card.js'
 import { PendingHandoff } from './handoff-card.js'
+import { ProposalCard } from './dream-proposals.js'
 import { sendsOnEnter } from './enter-key.js'
 import { currentPart, previewOf } from './text.js'
 import { t } from './i18n.js'
@@ -46,6 +47,10 @@ function outcomeOf(kind, choice) {
     if (choice === 'once') return { tone: 'ok', label: 'Approved once' }
     if (choice === 'always' || choice === 'full') return { tone: 'ok', label: 'Approved' }
     if (choice === 'deny') return { tone: 'reject', label: 'Rejected' }
+  }
+  if (kind === 'learning') {
+    if (choice === true) return { tone: 'ok', label: 'Approved' }
+    if (choice === false) return { tone: 'reject', label: 'Declined' }
   }
   return DEFAULT_OUTCOME
 }
@@ -85,6 +90,11 @@ function resolvePayload(item, bot, roster, hooks) {
       if (item.surface === 'computer') return null
       const hold = hooks.browserHolds[item.botId]
       return hold && hold.callId !== undefined && String(hold.callId) === String(item.ref) ? hold : null
+    }
+    case 'learning': {
+      if (!bot) return null
+      const list = roster.learning?.[item.botId]
+      return Array.isArray(list) ? (list.find(entry => String(entry?.id) === String(item.ref)) ?? null) : null
     }
     case 'room-paused':
     case 'blocked': return true
@@ -160,6 +170,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     ...actions,
     answerApproval: (id, choice) => run(() => actions.answerApproval(id, choice), { rethrow: true, outcome: outcomeOf('approval', choice) }),
     computerAppAnswer: (id, choice) => run(() => actions.computerAppAnswer(id, choice), { rethrow: true, outcome: outcomeOf('computer', choice) }),
+    learningAnswer: (id, approve) => run(() => actions.learningAnswer(id, approve), { rethrow: true, outcome: outcomeOf('learning', approve) }),
     ...(bot ? {
       openBrowser: (id) => {
         actions.openSession?.(bot.id)
@@ -194,6 +205,10 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case 'handoff':
       if (!bot || !payload || item.surface === 'computer') return openFallback()
       return h(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true })
+    case 'learning':
+      return payload && bot
+        ? h(ProposalCard, { proposal: payload, actions: guardedActions, inline: true, readOnly })
+        : openFallback()
     case 'room-paused':
       return compact('Continue', () => { if (!readOnly) void run(() => actions.resumeRoomPause(item.roomId)) }, { disabled: busy || readOnly, dotTone: 'warn' })
     // The chat's own failure card holds every fix (a key, a sign-in, another model).
