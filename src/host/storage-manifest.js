@@ -766,7 +766,7 @@ export const STORAGE_MANIFEST = Object.freeze([
     name: 'backgrounds',
     scope: 'bot-home',
     kind: 'dir',
-    owner: 'src/host/appearance.js',
+    owner: 'src/host/privacy.js',
     writeDiscipline: 'dir-entries',
     writeLeaseRequired: true,
     recovery: 'Custom chat background assets written atomically; missing files fall back to theme defaults.',

@@ -18,14 +18,7 @@ import { DeepViewActions, DeepViewFields, MaskedInput, useCardAction } from './u
 export { MaskedInput }
 
 const MIN_VALUE = 4
-const MAX_OP_REF_LENGTH = 512
 const NONE = {}
-const OP_REF_RE = /^op:\/\/[A-Za-z0-9._:@+-]+\/[A-Za-z0-9._:@+-]+\/[A-Za-z0-9._:@+-]+(?:\/[A-Za-z0-9._:@+-]+)?$/
-const validOpRef = value => {
-  const trimmed = String(value ?? '').trim()
-  if (trimmed.length === 0 || trimmed.length > MAX_OP_REF_LENGTH || !OP_REF_RE.test(trimmed)) return false
-  return !trimmed.slice(5).split('/').some(seg => seg === '.' || seg === '..')
-}
 
 export const KeyIcon = () => h('svg', { width: 15, height: 15, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
   h('circle', { cx: 6.75, cy: 10, r: 3.25 }), h('path', { d: 'M10 10h7M14.25 10v2.5M16.75 10v1.8' }))
@@ -48,18 +41,8 @@ function ScopeSwitch({ value, onChange, bot, className = 'bt-secret-scope-seg' }
     }, text)))
 }
 
-function SourceSwitch({ value, onChange, className = 'bt-secret-scope-seg' }) {
-  const options = [['value', t('Direct value')], ['onepassword', t('1Password')]]
-  return h(Segmented, { label: t('Secret source'), value, className },
-    options.map(([id, text]) => h('button', {
-      key: id, type: 'button', 'aria-pressed': value === id, onClick: () => onChange(id),
-    }, text)))
-}
-
 export function SecretCard({ sessionId, bot, request, roster, actions, inline = false }) {
   const [value, setValue] = useState('')
-  const [reference, setReference] = useState('')
-  const [source, setSource] = useState('value')
   const [scope, setScope] = useState('all')
   const [replacing, setReplacing] = useState(false)
   const hold = useDockHold(sessionId, 'secret', request.id, actions, inline)
@@ -77,20 +60,16 @@ export function SecretCard({ sessionId, bot, request, roster, actions, inline = 
     },
     {
       formatError: raw => String(raw ?? ''),
-      onSuccess: () => { setValue(''); setReference('') },
+      onSuccess: () => { setValue('') },
     },
   )
   const cancel = () => { void run(() => actions.secretCancel(request.id)) }
   const filling = request.kind === 'fill' || replacing
-  const usingExternal = isVault && filling && source === 'onepassword'
   const long = value.trim().length >= MIN_VALUE
-  const refReady = validOpRef(reference)
-  const ready = usingExternal ? refReady : long
+  const ready = long
   const save = () => {
     if (!ready || busy) return
-    if (usingExternal) {
-      void run(() => actions.secretSet({ requestId: request.id, reference: reference.trim(), scope }))
-    } else if (isVault) {
+    if (isVault) {
       void run(() => actions.secretSet({ requestId: request.id, value, scope }))
     } else {
       void run(() => actions.secretSet({ requestId: request.id, value }))
@@ -112,28 +91,17 @@ export function SecretCard({ sessionId, bot, request, roster, actions, inline = 
           t('{bot} never sees the value here. It receives only the temporary file path.', { bot: bot.name }),
           filling && value !== '' && !long ? t(' At least {count} characters.', { count: MIN_VALUE }) : '',
         ]
-      : usingExternal
-        ? [
-            t('{bot} never sees the value. Only the op:// reference is saved; 1Password unlocks it on demand.', { bot: bot.name }),
-            reference !== '' && !refReady ? t(' Use op://vault/item/field.') : '',
-          ]
-        : [
-            t("{bot} never sees the value. It reaches {bot}'s shell as ", { bot: bot.name }),
-            h('code', null, envVar),
-            '.',
-            filling && value !== '' && !long ? t(' At least {count} characters.', { count: MIN_VALUE }) : '',
-          ]
+      : [
+          t("{bot} never sees the value. It reaches {bot}'s shell as ", { bot: bot.name }),
+          h('code', null, envVar),
+          '.',
+          filling && value !== '' && !long ? t(' At least {count} characters.', { count: MIN_VALUE }) : '',
+        ]
   const submitLabel = busy
     ? t('Saving…')
     : isRef ? t('Provide once') : isFile ? t('Save to file') : t('Save')
   const startReplace = () => {
     hold()
-    if (secret?.kind === 'external') {
-      setSource('onepassword')
-      if (typeof secret.reference === 'string' && secret.reference !== '') {
-        setReference(prev => (prev === '' ? secret.reference : prev))
-      }
-    }
     setReplacing(true)
   }
   const submitStable = useStableBusyWidth(busy)
@@ -173,37 +141,19 @@ export function SecretCard({ sessionId, bot, request, roster, actions, inline = 
   const noteNode = h('div', { className: 'bt-secret-note', id: noteId },
     h('span', { className: 'bt-secret-note-ico', 'aria-hidden': true }, h(LockIcon)),
     h('span', { className: 'bt-secret-note-text' }, ...note))
-  const fieldHeaderRight = isVault
-    ? h(SourceSwitch, { value: source, onChange: next => { hold(); setSource(next) }, className: 'bt-secret-seg-compact' })
-    : null
   const fields = filling
     ? [
-        usingExternal
-          ? {
-              id: 'reference',
-              kind: 'text',
-              label: t('1Password reference'),
-              ariaLabel: t('1Password reference'),
-              placeholder: 'op://vault/item/field',
-              controlClassName: 'bt-secret-ref-input',
-              value: reference,
-              autoFocus: replacing,
-              headerRight: fieldHeaderRight,
-              note: noteNode,
-              onChange: next => { hold(); setReference(next) },
-            }
-          : {
-              id: 'value',
-              kind: 'multiline-secret',
-              label: t('Value'),
-              ariaLabel: t('Value of {name}', { name: request.name }),
-              placeholder: t('Value of {name}', { name: request.name }),
-              value,
-              autoFocus: replacing,
-              headerRight: fieldHeaderRight,
-              note: noteNode,
-              onChange: next => { hold(); setValue(next) },
-            },
+        {
+          id: 'value',
+          kind: 'multiline-secret',
+          label: t('Value'),
+          ariaLabel: t('Value of {name}', { name: request.name }),
+          placeholder: t('Value of {name}', { name: request.name }),
+          value,
+          autoFocus: replacing,
+          note: noteNode,
+          onChange: next => { hold(); setValue(next) },
+        },
       ]
     : []
   return h(DeepView, {
@@ -344,40 +294,11 @@ function ValueEditor({ secret, onSave, disabled = false }) {
       : replaced ? h('div', { className: 'bt-set-hint bt-secret-ok', role: 'status' }, h(CheckIcon), t('Replaced. Bots get the new value from their next command.')) : null)
 }
 
-function ReferenceEditor({ secret, onSave, disabled = false }) {
-  const [reference, setReference] = useState(secret.reference ?? '')
-  const [saved, setSaved] = useState(false)
-  const trimmed = reference.trim()
-  const ready = validOpRef(trimmed) && trimmed !== (secret.reference ?? '')
-  const save = () => {
-    if (disabled || !ready) return
-    void Promise.resolve(onSave(trimmed)).then(ok => { if (ok) setSaved(true) })
-  }
-  return h('div', { className: 'bt-secret-edit-block' },
-    h('div', { className: 'bt-secret-edit-label' }, t('1Password reference')),
-    h('div', { className: 'bt-secret-inline' },
-      h('input', {
-        className: 'bt-input bt-secret-ref-input',
-        disabled,
-        'aria-label': t('1Password reference'),
-        placeholder: 'op://vault/item/field',
-        value: reference,
-        spellCheck: false,
-        autoComplete: 'off',
-        onChange: event => { if (!disabled) { setReference(event.target.value); setSaved(false) } },
-      }),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: disabled || !ready, onClick: save }, t('Save'))),
-    trimmed !== '' && !validOpRef(trimmed) ? h('div', { className: 'bt-set-hint' }, t('Use op://vault/item/field.'))
-      : secret.externalError ? h('div', { className: 'bt-secret-error', role: 'alert' }, secret.externalError)
-        : saved ? h('div', { className: 'bt-set-hint bt-secret-ok', role: 'status' }, h(CheckIcon), t('Updated.')) : null)
-}
-
 function SecretRow({ secret, roster, actions, run, open, onToggle, readOnly = false }) {
   const [confirm, setConfirm] = useState(false)
   useEffect(() => { if (!open) setConfirm(false) }, [open])
   const asker = secret.requestedBy ? roster.byId[secret.requestedBy]?.name ?? t('a deleted Bot') : t('you')
   const allowed = secret.scope === 'all' ? [] : secret.scope.map(id => roster.byId[id]).filter(Boolean)
-  const external = secret.kind === 'external'
   const meta = [t('Asked by {name}', { name: asker }), t('added {time}', { time: when(secret.createdAt) }), secret.lastUsedAt ? t('last used {time}', { time: when(secret.lastUsedAt) }) : t('not used yet')].join(' · ')
   return h('div', { className: 'bt-secret-item', 'data-open': open ? '' : undefined },
     h('button', { type: 'button', className: 'bt-set-row bt-secret-summary', 'aria-expanded': open, onClick: onToggle },
@@ -385,8 +306,6 @@ function SecretRow({ secret, roster, actions, run, open, onToggle, readOnly = fa
         h('span', { className: 'bt-secret-title' },
           h(KeyIcon),
           h('code', { className: 'bt-secret-name' }, h(MiddleEllipsis, { text: secret.name, kind: 'id' })),
-          external ? h('span', { className: 'bt-tag' }, '1Password') : null,
-          external && secret.externalStatus === 'error' ? h('span', { className: 'bt-tag bt-secret-tag-warn' }, t('Error')) : null,
           secret.purpose ? h('span', { className: 'bt-secret-purpose' }, secret.purpose) : null),
         h('span', { className: 'bt-set-hint' }, meta)),
       h('span', { className: 'bt-set-control' },
@@ -396,9 +315,7 @@ function SecretRow({ secret, roster, actions, run, open, onToggle, readOnly = fa
     open ? h('div', { className: 'bt-secret-edit' },
       h(ScopeEditor, { key: JSON.stringify(secret.scope), secret, roster, disabled: readOnly, onSave: scope => run(actions.secretUpdate(secret.name, { scope })) }),
       h(PurposeEditor, { key: secret.purpose ?? '', secret, disabled: readOnly, onSave: purpose => run(actions.secretUpdate(secret.name, { purpose })) }),
-      external
-        ? h(ReferenceEditor, { key: secret.reference ?? '', secret, disabled: readOnly, onSave: reference => run(actions.secretSet({ name: secret.name, reference })) })
-        : h(ValueEditor, { secret, disabled: readOnly, onSave: value => run(actions.secretSet({ name: secret.name, value })) }),
+      h(ValueEditor, { secret, disabled: readOnly, onSave: value => run(actions.secretSet({ name: secret.name, value })) }),
       h('div', { className: 'bt-secret-row-actions' },
         confirm
           ? [
@@ -412,40 +329,19 @@ function SecretRow({ secret, roster, actions, run, open, onToggle, readOnly = fa
 function AddSecret({ actions, run, onDone }) {
   const [name, setName] = useState('')
   const [purpose, setPurpose] = useState('')
-  const [source, setSource] = useState('value')
   const [value, setValue] = useState('')
-  const [reference, setReference] = useState('')
   const root = useRef(null)
   useEffect(() => { root.current?.scrollIntoView?.({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' }) }, [])
   const nameReady = /^[A-Za-z][\w-]{0,63}$/.test(name.trim())
-  const ready = nameReady && (source === 'onepassword' ? validOpRef(reference) : value.trim().length >= MIN_VALUE)
+  const ready = nameReady && value.trim().length >= MIN_VALUE
   const save = () => {
     if (!ready) return
-    const payload = source === 'onepassword'
-      ? { name, purpose, reference: reference.trim(), scope: 'all' }
-      : { name, purpose, value, scope: 'all' }
-    void run(actions.secretSet(payload)).then(ok => { if (ok) { setValue(''); setReference(''); onDone() } })
+    void run(actions.secretSet({ name, purpose, value, scope: 'all' })).then(ok => { if (ok) { setValue(''); onDone() } })
   }
   return h('div', { ref: root, className: 'bt-set-row bt-set-paste bt-secret-add' },
-    h(SourceSwitch, { value: source, onChange: setSource }),
     h('input', { className: 'bt-input', 'aria-label': t('Key name'), placeholder: t('NAME, e.g. GITHUB_TOKEN'), value: name, spellCheck: false, autoComplete: 'off', autoFocus: true, onChange: event => setName(event.target.value.toUpperCase()) }),
     h('input', { className: 'bt-input', 'aria-label': t('What it is for'), placeholder: t('What it is for'), value: purpose, autoComplete: 'off', onChange: event => setPurpose(event.target.value) }),
-    source === 'onepassword'
-      ? h('input', {
-          className: 'bt-input bt-secret-ref-input',
-          'aria-label': t('1Password reference'),
-          placeholder: 'op://vault/item/field',
-          value: reference,
-          spellCheck: false,
-          autoComplete: 'off',
-          onChange: event => setReference(event.target.value),
-          onKeyDown: (event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
-            event.preventDefault()
-            save()
-          },
-        })
-      : h('label', { className: 'bt-q-field bt-secret-field bt-secret-field-multi' }, h(MaskedInput, { value, onChange: setValue, onEnter: save, label: t('Value'), multiline: true })),
+    h('label', { className: 'bt-q-field bt-secret-field bt-secret-field-multi' }, h(MaskedInput, { value, onChange: setValue, onEnter: save, label: t('Value'), multiline: true })),
     h('div', { className: 'bt-secret-row-actions' },
       h('span', { className: 'bt-set-hint' }, t('New keys are for all Bots; narrow it down afterwards.')),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onDone }, t('Cancel')),
@@ -525,28 +421,13 @@ function SecretStoreCard({ store, actions, run, Section, readOnly = false }) {
           h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => { if (!readOnly) setForm('encrypt') } }, t('Encrypt keys at rest')))))
 }
 
-function SecretOptionsCard({ prefs, hasExternal, actions, run, Section, readOnly = false }) {
+function SecretOptionsCard({ prefs, actions, run, Section, readOnly = false }) {
   const shellMode = prefs?.secretShellMode === 'file' ? 'file' : 'env'
-  const savedAccount = prefs?.secretProviders?.onepassword?.account ?? ''
-  const [account, setAccount] = useState(savedAccount)
-  const [refreshed, setRefreshed] = useState(false)
-  useEffect(() => { setAccount(savedAccount) }, [savedAccount])
-  const accountText = typeof account === 'string' ? account : savedAccount
-  const accountChanged = accountText.trim() !== savedAccount
   const setMode = (next) => {
     if (readOnly || next === shellMode || typeof actions.setPrefs !== 'function') return
     void run(actions.setPrefs({ secretShellMode: next }))
   }
-  const saveAccount = () => {
-    if (readOnly || !accountChanged || typeof actions.setPrefs !== 'function') return
-    void run(actions.setPrefs({ secretProviders: { onepassword: { account: accountText.trim() } } }))
-  }
-  const refreshExternal = () => {
-    if (readOnly || typeof actions.secretRefreshExternal !== 'function') return
-    setRefreshed(false)
-    void run(actions.secretRefreshExternal()).then(ok => { if (ok) setRefreshed(true) })
-  }
-  return h(Section, { title: t('Shell & external providers'), tour: 'secret-providers', settingId: 'secret-providers' },
+  return h(Section, { title: t('Shell exposure'), tour: 'secret-providers', settingId: 'secret-providers' },
     h('div', { className: 'bt-set-row' },
       h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Shell exposure'))),
       h('span', { className: 'bt-set-control' },
@@ -554,32 +435,7 @@ function SecretOptionsCard({ prefs, hasExternal, actions, run, Section, readOnly
           h('span', { className: 'bt-secret-glide', 'data-at': shellMode === 'env' ? 0 : 1, 'aria-hidden': true }),
           [['env', t('Environment')], ['file', t('Temp file')]].map(([id, text]) => h('button', {
             key: id, type: 'button', role: 'radio', 'aria-checked': shellMode === id, disabled: readOnly, className: 'bt-secret-seg', onClick: () => setMode(id),
-          }, text))))),
-    h('div', { className: 'bt-set-row' },
-      h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('1Password account'))),
-      h('span', { className: 'bt-set-control bt-secret-account-ctrl' },
-        h('input', {
-          className: 'bt-input bt-secret-account-input',
-          disabled: readOnly,
-          'aria-label': t('1Password account'),
-          placeholder: t('Default account'),
-          value: accountText,
-          spellCheck: false,
-          autoComplete: 'off',
-          onChange: event => { if (!readOnly) setAccount(event.target.value) },
-          onKeyDown: (event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
-            event.preventDefault()
-            saveAccount()
-          },
-        }),
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly || !accountChanged, onClick: saveAccount }, t('Save')))),
-    hasExternal || refreshed ? h('div', { className: 'bt-set-row' },
-      h('span', { className: 'bt-set-copy' },
-        h('span', { className: 'bt-bs-label' }, t('External secrets')),
-        refreshed ? h('span', { className: 'bt-set-hint bt-secret-ok', role: 'status' }, h(CheckIcon), t('External cache cleared.')) : null),
-      h('span', { className: 'bt-set-control' },
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: refreshExternal }, t('Refresh external secrets')))) : null)
+          }, text))))))
 }
 
 export function SecretsPage({ roster, actions, run, Section }) {
@@ -587,7 +443,6 @@ export function SecretsPage({ roster, actions, run, Section }) {
   const [open, setOpen] = useState(null)
   const [adding, setAdding] = useState(false)
   const secrets = roster.secrets ?? []
-  const hasExternal = secrets.some(secret => secret.kind === 'external')
   const addBtn = adding ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-with-icon', 'data-tour': 'secret-add', disabled: readOnly, onClick: () => { if (!readOnly) setAdding(true) } }, h(PlusIcon), t('Add a key'))
   return [
     h(SecretStoreCard, { key: 'store', store: roster.secretStore, actions, run, Section, readOnly }),
@@ -595,7 +450,7 @@ export function SecretsPage({ roster, actions, run, Section }) {
       secrets.length === 0 && !adding ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No keys yet.'))) : null,
       secrets.map(secret => h(SecretRow, { key: secret.name, secret, roster, actions, run, readOnly, open: open === secret.name, onToggle: () => setOpen(open === secret.name ? null : secret.name) })),
       adding && !readOnly ? h(AddSecret, { actions, run, onDone: () => setAdding(false) }) : null),
-    h(SecretOptionsCard, { key: 'options', prefs: roster.prefs, hasExternal, actions, run, Section, readOnly }),
+    h(SecretOptionsCard, { key: 'options', prefs: roster.prefs, actions, run, Section, readOnly }),
   ]
 }
 
@@ -616,8 +471,8 @@ export const SECRET_CSS = `
 .bt-secret-field-label{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
 .bt-secret-field{align-items:center;min-height:36px}
 .bt-secret-field-multi{padding:7px 11px}
-.bt-secret .bt-secret-field,.bt-secret .bt-secret-ref-input{min-height:38px;padding:8px 12px;border:1px solid var(--bt-line-2);border-radius:8px;background:var(--bt-main);box-sizing:border-box;transition:border-color .12s ease,box-shadow .12s ease,background-color .12s ease}
-.bt-secret .bt-secret-field:focus-within,.bt-secret .bt-secret-ref-input:focus{border-color:var(--bt-accent);background:var(--bt-card);box-shadow:0 0 0 2px var(--bt-accent-soft);outline:none}
+.bt-secret .bt-secret-field{min-height:38px;padding:8px 12px;border:1px solid var(--bt-line-2);border-radius:8px;background:var(--bt-main);box-sizing:border-box;transition:border-color .12s ease,box-shadow .12s ease,background-color .12s ease}
+.bt-secret .bt-secret-field:focus-within{border-color:var(--bt-accent);background:var(--bt-card);box-shadow:0 0 0 2px var(--bt-accent-soft);outline:none}
 .bt-secret-body>.bt-secret-field,.bt-secret-input-group>.bt-secret-field,.bt-secret-add>.bt-secret-field{flex:none}
 .bt-secret-input{flex:1;width:100%;min-width:0;margin:0;padding:0;border:0;outline:none;background:transparent;color:var(--bt-ink);font-family:var(--bt-mono);font-size:14px;line-height:20px;letter-spacing:.04em}
 .bt-secret-input-multi{display:block;min-height:20px;max-height:160px;resize:none;overflow-x:hidden;overflow-y:hidden;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -685,10 +540,6 @@ export const SECRET_CSS = `
 .bt-secret-danger{color:var(--bt-danger);display:inline-flex;align-items:center;gap:4px}
 .bt-secret-danger svg{width:13px;height:13px}
 .bt-secret-add .bt-input{height:34px}
-.bt-secret-ref-input{font-family:var(--bt-mono);font-size:13px}
-.bt-secret-account-ctrl{display:flex;align-items:center;gap:8px}
-.bt-secret-account-input{width:200px;height:32px;font-size:13px}
-.bt-secret-tag-warn{color:var(--bt-warn);background:color-mix(in srgb,var(--bt-warn) 14%,transparent)}
 @media (max-width:640px){.bt-secret .bt-secret-seg-compact button{min-height:34px;line-height:34px}.bt-secret-foot .bt-q-btn,.bt-secret-foot .bt-q-submit{min-height:36px;height:auto}}
 @media (prefers-reduced-motion:reduce){.bt-secret-glide{transition:none}.bt-secret-check,.bt-secret-done,.bt-secret-ok,.bt-secret-edit{animation:none}}
 `

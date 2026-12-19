@@ -1,6 +1,6 @@
 import { Component, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
-import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, KeyboardIcon, LayersIcon, OverviewIcon, PaletteIcon, PlusIcon, SearchIcon, SlidersIcon, SETTINGS_ICONS } from './icons.js'
+import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { modelLine } from './bot-models-page.js'
 import { settingsOwnsKeyboard } from './overlay-hooks.js'
@@ -24,7 +24,6 @@ import { NotificationsRow } from './notifications.js'
 import { isShortcutRecording } from './shortcuts-model.js'
 import { isImeComposing } from './enter-key.js'
 import {
-  AppearancePage,
   BotModelsPage,
   BotSettingsForm,
   CapabilitiesPage,
@@ -49,7 +48,6 @@ const isMac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(
 const NAV_GROUPS = [
   { id: 'overview', label: 'Overview', icon: 'overview', pages: [['overview', 'Overview']], section: 'top' },
   { id: 'general', label: 'General', icon: 'general', pages: [['general', 'General'], ['shortcuts', 'Shortcuts']], tabbed: true, section: 'main' },
-  { id: 'appearance', label: 'Appearance', icon: 'appearance', pages: [['appearance', 'Appearance']], section: 'main' },
   {
     id: 'models',
     label: 'Models',
@@ -76,14 +74,14 @@ const NAV_GROUPS = [
 // `guide` was the landing page before Overview.
 const GROUP_ALIASES = { team: 'bots', tools: 'capabilities', guide: 'overview' }
 
-// DSH General rows placed in Appearance, New Bots, or Basics; the rest go under Advanced.
+// DSH General rows placed in Basics or New Bots; the rest go under Advanced.
 const LOOK_ITEMS = ['appearance', 'font-size']
 const NEW_BOT_ITEMS = ['permission']
 const BASIC_ITEMS = ['language', 'composer-enter']
 const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => row.id === id)).map(id => dshItem(dsh, id))
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
-const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon }
+const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, 'bot-models': LayersIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon }
 
 // What each MEMORY.md holds by default, in characters of entry text.
 const MEMORY_SIZES = [
@@ -120,6 +118,7 @@ function SecondsField({ label, value, save, disabled = false }) {
 
 export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
   const items = (dsh?.items ?? []).map(row => row.id).filter(id => id !== '')
+  const lookDsh = lookRows(dsh)
   const newBotDsh = NEW_BOT_ITEMS.filter(id => items.includes(id))
   const basicDsh = BASIC_ITEMS.filter(id => items.includes(id))
   const more = items.filter(id => !LOOK_ITEMS.includes(id) && !NEW_BOT_ITEMS.includes(id) && !BASIC_ITEMS.includes(id))
@@ -145,6 +144,7 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
       ...newBotDsh.map(id => dshItem(dsh, id))),
     h(SetSection, { key: 'basics', title: t('Basics') },
       basicDsh.includes('language') ? dshItem(dsh, 'language') : null,
+      ...lookDsh,
       dsh?.botOnly ? h(NotificationsRow) : null,
       h(SetRow, { label: t('Enter sends message'), settingId: 'enter-send' },
         h(Switch, { label: t('Enter sends message'), on: prefs.enterToSend !== false, disabled: readOnly, onChange: enterToSend => run(actions.setPrefs({ enterToSend })) })),
@@ -387,7 +387,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
   const [palette, setPalette] = useState(false)
   const [paletteFailures, setPaletteFailures] = useState(0)
   const [advancedToken, setAdvancedToken] = useState(0)
-  const [moreColorsToken, setMoreColorsToken] = useState(0)
   const [resetFilterToken, setShortcutsResetToken] = useState(0)
   const [settingFocusToken, setSettingFocusToken] = useState(0)
   const [searchSpot, setSearchSpot] = useState(null)
@@ -532,8 +531,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
     actions.openSettings(depth > 0 ? shown : 'overview')
   }
   const navKey = activeGroup.id
-  const lookPrefs = roster?.prefs?.appearance
-  const layoutSyncKey = `${lookPrefs?.fontSize ?? ''}:${lookPrefs?.lineHeight ?? ''}:${lookPrefs?.density ?? ''}:${lookPrefs?.font ?? ''}:${t('Appearance')}`
+  const layoutSyncKey = t('General')
   const nav = useGlide(navKey, { axis: 'y', syncKey: layoutSyncKey })
   useEffect(() => {
     nav.box.current?.querySelector('[aria-current=page]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -551,7 +549,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       pendingAdvancedScroll.current = true
       setAdvancedToken(token => token + 1)
     }
-    if (hit.expandColorsMore) setMoreColorsToken(token => token + 1)
     if (hit.page === 'shortcuts' && hit.settingId) setShortcutsResetToken(token => token + 1)
     if (hit.settingId) {
       pendingSettingRef.current = { page: hit.page, settingId: hit.settingId, highlighted: false }
@@ -616,7 +613,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       pendingAdvancedScroll.current = false
       if (advancedToken !== 0) setAdvancedToken(0)
     }
-    if (shown !== 'appearance' && moreColorsToken !== 0) setMoreColorsToken(0)
   }, [shown])
   // A section guide runs while its domain stays open.
   useEffect(() => {
@@ -1065,11 +1061,10 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
           narrow: narrowNav,
         }) : null,
         shown === 'general' ? h(GeneralPage, { roster, actions, run, dsh, openAdvanced: advancedToken }) : null,
-        shown === 'appearance' ? h(AppearancePage, { roster, actions, run, Section: SetSection, Row: SetRow, Choice, Switch, botOnly: dsh?.botOnly === true, ownWindow, dshRows: lookRows(dsh), openMoreColors: moreColorsToken }) : null,
         creatingBot ? h('div', { className: 'bt-settings-form' }, h(CreateBot, { roster, actions, inline: true, onBack: () => actions.openSettings('bots'), onCreated: created => actions.openSettings('bots', created.id) })) : null,
         bot ? h('div', { className: 'bt-settings-form' }, h(BotSettingsForm, { key: bot.id, bot, roster, actions, run })) : null,
         room ? h('div', { className: 'bt-settings-form' }, h(GroupSettingsForm, { key: room.id, room, roster, actions, run })) : null,
-        !parts && !atHome && !bot && !creatingBot && !room && !['general', 'appearance'].includes(shown) ? partPage(shown) : null))
+        !parts && !atHome && !bot && !creatingBot && !room && shown !== 'general' ? partPage(shown) : null))
   }
 
   return h(Dialog, {

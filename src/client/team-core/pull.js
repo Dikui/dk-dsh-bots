@@ -16,7 +16,6 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'capabilityStatuses', mode: 'json', fallback: {} },
   { key: 'memoryPackage', mode: 'json', fallback: null },
   { key: 'sideChats', mode: 'json', fallback: {} },
-  { key: 'sideAppOpens', mode: 'json', fallback: {} },
   { key: 'memoryReviews', mode: 'json', fallback: {} },
   { key: 'inbox', mode: 'json', fallback: null },
   { key: 'botTails', mode: 'json', fallback: {} },

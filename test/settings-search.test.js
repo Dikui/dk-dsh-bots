@@ -186,6 +186,8 @@ test('searchHits finds real granular settings across pages in both Chinese and E
     surfaceMode: 'bot',
     sections: [],
     items: [
+      { id: 'appearance' },
+      { id: 'font-size' },
       { id: 'language' },
       { id: 'notifications' },
       { id: 'permission' },
@@ -197,20 +199,14 @@ test('searchHits finds real granular settings across pages in both Chinese and E
 
   setLocale('zh')
   const zhCases = [
-    ['字号', 'font-size', 'appearance', 'font-size'],
-    ['字体大小', 'font-size', 'appearance', 'font-size'],
-    ['修改字体大小', 'font-size', 'appearance', 'font-size'],
-    ['把字体调大', 'font-size', 'appearance', 'font-size'],
-    ['字太小', 'font-size', 'appearance', 'font-size'],
-    ['深色模式', 'color-mode', 'appearance', 'color-mode'],
-    ['黑色主题', 'color-mode', 'appearance', 'color-mode'],
+    ['字号', 'font-size', 'general', 'font-size'],
+    ['字体大小', 'font-size', 'general', 'font-size'],
+    ['修改字体大小', 'font-size', 'general', 'font-size'],
+    ['把字体调大', 'font-size', 'general', 'font-size'],
+    ['字太小', 'font-size', 'general', 'font-size'],
+    ['深色模式', 'color-mode', 'general', 'color-mode'],
+    ['黑色主题', 'color-mode', 'general', 'color-mode'],
     ['改语言', 'language', 'general', 'language'],
-    ['界面字体', 'ui-font', 'appearance', 'ui-font'],
-    ['代码字体', 'code-font', 'appearance', 'code-font'],
-    ['显示思考过程', 'show-thinking', 'appearance', 'show-thinking'],
-    ['窗口材质', 'window-material', 'appearance', 'window-material'],
-    ['自定义样式表', 'custom-css', 'appearance', 'custom-css'],
-    ['恢复默认外观', 'restore-appearance', 'appearance', 'restore-appearance'],
     ['语言', 'language', 'general', 'language'],
     ['审批模型', 'approval-model', 'general', 'approval-model'],
     ['总工作区', 'team-workspace', 'general', 'team-workspace'],
@@ -234,20 +230,14 @@ test('searchHits finds real granular settings across pages in both Chinese and E
   assert.equal(fontHits[0].id, 'font-size', 'Font size control must rank first for "字号"')
   assert.ok(fontHits[0].meta.includes('›'), 'granular hit meta should show breadcrumb path')
 
-  // Searching the exact page name still puts the page first.
-  const appearanceHits = searchHits('外观', { roster, dsh: dshDesktop })
-  assert.equal(appearanceHits[0].id, 'appearance', 'exact page query "外观" ranks Appearance page first')
-
   // English queries work symmetrically.
   setLocale('en')
-  assert.equal(searchHits('show thinking', { roster, dsh: dshDesktop })[0]?.id, 'show-thinking')
   assert.equal(searchHits('approval model', { roster, dsh: dshDesktop })[0]?.id, 'approval-model')
   assert.equal(searchHits('toggle sidebar', { roster, dsh: dshDesktop })[0]?.id, 'shortcut:sidebar')
 
   // Desktop-only items stay hidden when ownWindow is false, unless hosted by a matching DSH item.
   const webDsh = { ...dshDesktop, ownWindow: false, items: [{ id: 'language' }] }
   assert.equal(searchHits('color mode', { roster, dsh: webDsh }).some(h => h.id === 'color-mode'), false)
-  assert.equal(searchHits('window material', { roster, dsh: webDsh }).some(h => h.id === 'window-material'), false)
   assert.equal(searchHits('notifications', { roster, dsh: webDsh }).some(h => h.id === 'notifications'), false)
   assert.equal(searchHits('permission', { roster, dsh: webDsh }).some(h => h.id === 'permission'), false)
 
@@ -255,13 +245,6 @@ test('searchHits finds real granular settings across pages in both Chinese and E
   const webDshWithLook = { ...webDsh, items: [{ id: 'appearance' }, { id: 'font-size' }] }
   assert.equal(searchHits('color mode', { roster, dsh: webDshWithLook }).some(h => h.id === 'color-mode'), true)
   assert.equal(searchHits('font size', { roster, dsh: webDshWithLook }).some(h => h.id === 'font-size'), true)
-
-  // Text width is only shown in flat message layout.
-  assert.equal(searchHits('text width', { roster, dsh: dshDesktop }).some(h => h.id === 'text-width'), false)
-  assert.equal(
-    searchHits('text width', { roster: { ...roster, prefs: { layout: 'flat' } }, dsh: dshDesktop }).some(h => h.id === 'text-width'),
-    true,
-  )
 
   // Classic Agent mode hides Bot-only shortcuts; browser === false hides browser shortcut.
   const classicDsh = { ...dshDesktop, surfaceMode: 'agent' }
@@ -290,8 +273,6 @@ test('searchHits finds real granular settings across pages in both Chinese and E
   assert.equal(searchHits('sign in', { roster, dsh: dshDesktop }).some(h => h.id === 'cloud-sign-in'), false)
 
   const botOnlyDsh = { ownWindow: false, botOnly: true, sections: [] }
-  const botOnlyColor = searchHits('color mode', { roster, dsh: botOnlyDsh }).find(h => h.id === 'color-mode')
-  assert.ok(botOnlyColor, 'botOnly mode indexes color-mode')
   const botOnlyNotif = searchHits('notifications', { roster, dsh: botOnlyDsh }).find(h => h.id === 'notifications')
   assert.ok(botOnlyNotif, 'botOnly mode indexes notifications')
   assert.equal(botOnlyNotif.expandAdvanced, false, 'botOnly notifications renders in Basics without expanding Advanced')
@@ -324,7 +305,6 @@ test('every settingId declared in SEARCH_ENTRIES has a matching anchor in client
 
   const sourceFiles = [
     'src/client/settings.js',
-    'src/client/appearance-page.js',
     'src/client/shortcuts-page.js',
     'src/client/secret-card.js',
     'src/client/error-toast.js',
@@ -334,7 +314,7 @@ test('every settingId declared in SEARCH_ENTRIES has a matching anchor in client
   const corpus = sourceFiles.map(rel => readFileSync(join(PLUGIN_DIR, rel), 'utf8')).join('\n')
   // Dynamic DSH general items use host slots (`data-item="..."`) and template-based ids use `${...}`.
   const dshItemIds = new Set([
-    'language', 'permission', 'notifications',
+    'language', 'permission', 'notifications', 'color-mode', 'font-size',
   ])
   const templatedIds = new Set([
     'memory-limit-group', 'memory-limit-bot', 'memory-limit-team',
@@ -450,23 +430,24 @@ test('SettingsDialog scrolls to exact data-setting anchor, expands collapsed sec
   }
 
   let tree = draw()
-  // Open search palette, search "显示思考过程", verify highlight mark, and pick it.
+  // Pick a folded General → Advanced setting ("群记忆上限") -> verify highlight mark, expand Advanced, and scroll.
+  scrollCalls.length = 0
   findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-set-search')[0].props.onClick()
   tree = draw()
   const input = () => findAll(tree, n => n.type === 'input' && n.props?.className === 'bt-set-search-input')[0]
-  input().props.onChange({ target: { value: '显示思考' } })
+  input().props.onChange({ target: { value: '群记忆上限' } })
   tree = draw()
   const marks = findAll(tree, n => n.type === 'mark' && n.props?.className === 'bt-set-search-mark')
-  assert.ok(marks.some(m => textOf(m) === '显示思考'), 'matched query text is highlighted with <mark>')
-
-  const thinkingHit = findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n).includes('显示思考过程'))[0]
-  assert.ok(thinkingHit, 'Show thinking hit rendered')
-  thinkingHit.props.onClick()
+  assert.ok(marks.some(m => textOf(m).length > 0), 'matched query text is highlighted with <mark>')
+  const memLimitHit = findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n).includes('群记忆容量'))[0]
+  assert.ok(memLimitHit, 'Group memory size hit rendered')
+  memLimitHit.props.onClick()
   tree = draw()
-  assert.equal(currentPage, 'appearance')
-  assert.ok(scrollCalls.some(top => top > 700), `expected scroll to show-thinking anchor, got ${JSON.stringify(scrollCalls)}`)
-  assert.ok(focusedAttrs.some(entry => entry.top === 920), 'show-thinking anchor received data-search-focus highlight')
-  // Re-render and flush first-frame rAF track() to observe the shared SettingsTour spotlight ring.
+  tree = draw()
+  assert.equal(currentPage, 'general')
+  const advBtn = findAll(tree, n => n.type === 'button' && n.props?.['data-tour'] === 'advanced')[0]
+  assert.equal(advBtn?.props?.['aria-expanded'], true, 'General Advanced auto-expanded when picking Group memory size')
+  assert.ok(focusedAttrs.some(entry => entry.top === 780), 'memory-limit-group anchor received data-search-focus highlight')
   flushRaf()
   tree = draw()
   const spotEl = findAll(tree, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-spot') && n.props.className.includes('bt-search-spot'))[0]
@@ -479,39 +460,6 @@ test('SettingsDialog scrolls to exact data-setting anchor, expands collapsed sec
   tree = draw()
   const ghostSpot = findAll(tree, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-search-spot'))[0]
   assert.equal(ghostSpot, undefined, 'spotlight ring clears immediately when navigating to another page')
-  currentPage = 'appearance'
-  tree = draw()
-
-  // Pick a folded color setting ("侧栏") -> expands ColorsSection more settings and scrolls to color-sidebar.
-  scrollCalls.length = 0
-  findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-set-search')[0].props.onClick()
-  tree = draw()
-  input().props.onChange({ target: { value: '侧栏颜色' } })
-  tree = draw()
-  const sidebarHit = findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n).includes('侧栏'))[0]
-  assert.ok(sidebarHit, 'Sidebar color hit rendered')
-  sidebarHit.props.onClick()
-  tree = draw()
-  tree = draw()
-  const moreBtn = findAll(tree, n => n.type === 'button' && typeof n.props?.className === 'string' && n.props.className.includes('bt-look-more'))[0]
-  assert.equal(moreBtn?.props?.['aria-expanded'], true, 'Colors "More settings" auto-expanded when picking Sidebar color')
-  assert.ok(focusedAttrs.some(entry => entry.top === 540), 'color-sidebar anchor received data-search-focus highlight')
-
-  // Pick a folded General → Advanced setting ("群记忆上限") -> expands Advanced and scrolls to memory-limit-group.
-  scrollCalls.length = 0
-  findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-set-search')[0].props.onClick()
-  tree = draw()
-  input().props.onChange({ target: { value: '群记忆上限' } })
-  tree = draw()
-  const memLimitHit = findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n).includes('群记忆容量'))[0]
-  assert.ok(memLimitHit, 'Group memory size hit rendered')
-  memLimitHit.props.onClick()
-  tree = draw()
-  tree = draw()
-  assert.equal(currentPage, 'general')
-  const advBtn = findAll(tree, n => n.type === 'button' && n.props?.['data-tour'] === 'advanced')[0]
-  assert.equal(advBtn?.props?.['aria-expanded'], true, 'General Advanced auto-expanded when picking Group memory size')
-  assert.ok(focusedAttrs.some(entry => entry.top === 780), 'memory-limit-group anchor received data-search-focus highlight')
 
   // Picking a shortcut hit while ShortcutsPage has an active local filter clears the filter and highlights the row.
   currentPage = 'shortcuts'

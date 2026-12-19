@@ -9,7 +9,7 @@
 export const TEAM_ENDPOINTS = new Set([
   'abandon-work', 'answer-question',
   'approval-answer', 'avatar', 'avatar-delete', 'avatar-import',
-  'avatar-library', 'background-add', 'background-picture', 'bot-capability',
+  'avatar-library', 'bot-capability',
   'bot-move-to-background', 'bot-steer-queue', 'bot-stop-task', 'bot-task-read',
   'bot-task-send', 'cancel-work', 'capability-approve',
   'capability-delete', 'capability-save', 'changes-check', 'chat',
@@ -33,7 +33,7 @@ export const TEAM_ENDPOINTS = new Set([
   'secret-allow', 'secret-cancel', 'secret-decrypt', 'secret-delete',
   'secret-encrypt', 'secret-refresh-external', 'secret-set', 'secret-store',
   'secret-unlock', 'secret-update', 'section-delete', 'section-order',
-  'section-save', 'send', 'set-chat-background', 'set-flags',
+  'section-save', 'send', 'set-flags',
   'set-main', 'set-prefs', 'side-ask', 'side-cancel',
   'side-close', 'side-new', 'stage-file', 'stage-image',
   'stage-upload-abort', 'stage-upload-chunk', 'stage-upload-finish', 'stage-upload-start',
@@ -51,16 +51,6 @@ export const COMPUTER_ONLY_ENDPOINTS = new Set([
   // impersonate the computer that serves browser reads.
   'browser-wait',
   'browser-result',
-  // Side Apps act on this computer alone: `open` moves a window on it, and
-  // read/diff/preview/opened/bytes all read files out of the computer's own working
-  // folders. No phone authorization surface exists for them yet, so a paired phone
-  // stays refused rather than widening by default.
-  'side-app-open',
-  'side-app-read',
-  'side-app-diff',
-  'side-app-preview',
-  'side-app-opened',
-  'side-app-bytes',
   // Enables the host's DSH schedule plugin via pluginManager; engine plugin changes stay on this computer.
   'schedule-enable',
   // Dry-runs an arbitrary unsaved draft check script; stays on this computer.

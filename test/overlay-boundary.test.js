@@ -405,14 +405,14 @@ test('Overlays wraps every overlay and watcher child in an OverlayBoundary', () 
   })
 
   const children = renderOverlays().props.children.filter(Boolean)
-  assert.equal(children.length, 12, 'all 12 overlay slots are mounted in the test fixture')
+  assert.equal(children.length, 10, 'all 10 overlay slots are mounted in the test fixture')
   for (const child of children) {
     assert.equal(child.type, OverlayBoundary, `expected OverlayBoundary wrapper, got ${child.type?.name ?? String(child.type)}`)
   }
   const names = children.map(child => child.props.name)
   assert.deepEqual(names, [
-    'notifications', 'side-app-opens', 'opening', 'panel', 'new-chat', 'palette',
-    'group-search', 'exchange', 'voice', 'menu', 'settings', 'memory',
+    'notifications', 'opening', 'panel', 'new-chat', 'palette',
+    'group-search', 'exchange', 'menu', 'settings', 'memory',
   ])
   const openingBoundary = children.find(child => child.props.name === 'opening')
   assert.equal(openingBoundary.props.children.props.onNewSession, undefined)

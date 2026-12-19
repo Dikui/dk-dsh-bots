@@ -14,13 +14,11 @@ import {
   pruneRemovedChatDrafts,
   sectionFoldWrites,
 } from './team-core/index.js'
-import { botModeTheme, themeCss, shellTokens, surfaceColors, registry, registerShape, registerTheme, allThemes, themesOf, layoutOf, effectsOf, widthOf, flatWidthOf } from './themes.js'
-import { appearanceCss, backgroundShown, disposePictureCache, effectiveBackground, onSafeAppearance, pictureUrl, safeAppearance, setPinnedPicture, userCss, watchSafeAppearance } from './appearance.js'
-import { dshAppearanceCss } from './appearance-dsh.js'
+import { botModeTheme, themeCss, shellTokens, registry, registerShape, registerTheme, allThemes, themesOf, layoutOf, effectsOf, widthOf, flatWidthOf } from './themes.js'
 import { readSkinSurfaceVars, writeSkinSurfaceVars } from './skin.js'
 import { MENTION_ORIGIN, currentPart } from './text.js'
 import { createEarlierContinuation, jumpToMessageThroughHistory, messageJumpTarget, sessionHistoryPaging } from './message-jump.js'
-import { SHELL_CSS, CONVERSATION_CSS, installStyles, installLastStyles, installCompiledStyles, RETURN_TOKENS } from './styles.js'
+import { SHELL_CSS, CONVERSATION_CSS, installStyles, installCompiledStyles, RETURN_TOKENS } from './styles.js'
 import { UI_CSS } from './ui/index.js'
 import { DSH_CONVERSATION_CSS, DSH_SHELL_CSS, dshThemeCss } from './styles-dsh.js'
 import { installDshAdapter } from './adapter-dsh.js'
@@ -33,7 +31,6 @@ import { watchAgentTerminals } from './agent-terminals.js'
 import { ComposerPlus, ComposerVoice, DraftKeeper, menuIcons } from './composer.js'
 import { CHATS_SOURCE, atSources } from './at-menu.js'
 import { SIDE_CSS, sideSource } from './side-chat.js'
-import { SIDE_APP_CSS } from './side-app-styles.js'
 import { closingReplyText } from './speech.js'
 import { AnsweredReply, WIDGET_CSS } from './widget-cell.js'
 import { MarkdownText } from './dsh-primitives.js'
@@ -58,7 +55,6 @@ import { GROUP_SETTINGS_CSS } from './group-settings.js'
 import { FOLDER_CSS } from './folder-menu.js'
 import { PERMISSION_CSS } from './permission-picker.js'
 import { SCHEDULE_CSS } from './schedules.js'
-import { APPEARANCE_PAGE_CSS } from './appearance-page.js'
 import { SHORTCUTS_PAGE_CSS } from './shortcuts-page.js'
 import { registerPluginShortcuts } from './plugin-shortcuts.js'
 import { resolveMouseShortcutEvent } from './shortcuts-model.js'
@@ -298,19 +294,13 @@ export function apply(ctx) {
   const shownSessionId = () => Object.values(ctx.sessions.list.getSnapshot().byId ?? {}).find(session => (session?.retainedBy?.mainView ?? 0) > 0)?.id
   const installTheme = () => {
     const style = installStyles('', 'theme')
-    // The appearance, and the user's own stylesheet after every DS Bot sheet.
-    const look = installStyles('', 'appearance')
-    const userSheet = installLastStyles('user-stylesheet')
     let key = ''
     let releaseTokens = null
     let activeTheme = null
     let disposed = false
-    const pictureOwner = {}
     // A third-party skin's glass sliders change DSH's background tokens; the surfaces
     // follow them through --bt-skin-*, and nothing is set while the tokens are opaque.
-    // DS Bot's own background sets the panes itself (appearance.js); the skin bridge then stays out.
-    let ownBackground = false
-    const skin = writeSkinSurfaceVars(document, () => (activeTheme === null || ownBackground ? {} : readSkinSurfaceVars(document, activeTheme)))
+    const skin = writeSkinSurfaceVars(document, () => (activeTheme === null ? {} : readSkinSurfaceVars(document, activeTheme)))
     let skinRaf = 0
     const scheduleSkin = () => {
       if (skinRaf) return
@@ -347,28 +337,13 @@ export function apply(ctx) {
       const id = themes[prefs.theme] ? prefs.theme : 'deepseek'
       const accent = isHex(prefs.accent) ? prefs.accent : undefined
       // Keep both palettes in automatic mode: DSH, not the OS, selects the active one.
-      const selected = botModeTheme(themes[id], prefs.appearance?.mode, accent)
-      // The open chat's own background, over the team's (docs/plans/2026-11-21-appearance.md).
-      const open = shownSessionId()
-      const chat = open === undefined ? undefined : snapshot.byId?.[open] ?? snapshot.roomsById?.[open]
-      const safe = safeAppearance()
-      const shownBackground = effectiveBackground(prefs.appearance, chat?.background, safe)
-      setPinnedPicture(pictureOwner, shownBackground?.kind === 'image' ? shownBackground.image : undefined)
-      const lookCss = [
-        appearanceCss({ appearance: prefs.appearance, theme: selected, background: chat?.background, pictureUrl: picture => pictureUrl(picture, call, render), safe, user: false }),
-        dshAppearanceCss({ appearance: prefs.appearance, fonts: false }),
-      ].filter(Boolean).join('\n')
-      if (look.textContent !== lookCss) look.textContent = lookCss
-      const mine = userCss(prefs.appearance, safe)
-      if (userSheet.textContent !== mine) userSheet.textContent = mine
-      const through = backgroundShown({ appearance: prefs.appearance, background: chat?.background, pictureUrl: picture => pictureUrl(picture, call, render), safe })
-      ownBackground = through
+      const selected = botModeTheme(themes[id], undefined, accent)
       const motion = prefs.motion === 'quiet' || prefs.motion === 'lively' ? prefs.motion : 'normal'
       const layout = layoutOf(prefs)
       const effects = effectsOf(prefs)
       const width = widthOf(prefs)
       const flatWidth = flatWidthOf(prefs)
-      const next = `${id}|${selected.botMode}|${JSON.stringify(themes[id])}|${accent ?? ''}|${motion}|${layout}|${effects}|${width}|${flatWidth}|${through}|${registry.getSnapshot()}`
+      const next = `${id}|${selected.botMode}|${JSON.stringify(themes[id])}|${accent ?? ''}|${motion}|${layout}|${effects}|${width}|${flatWidth}|${registry.getSnapshot()}`
       if (next === key) return
       key = next
       document.body.dataset.btColorMode = selected.botMode
@@ -384,29 +359,18 @@ export function apply(ctx) {
       activeTheme = selected
       skin.apply()
       const release = releaseTokens
-      releaseTokens = ctx.theme.overrideTokens('dk-dsh-bots', shellTokens(selected, through ? surfaceColors(selected) : undefined))
+      releaseTokens = ctx.theme.overrideTokens('dk-dsh-bots', shellTokens(selected))
       if (typeof release === 'function') release()
     }
     render()
     const offRoster = roster.subscribe(render)
     const offRegistry = registry.subscribe(render)
     const offShown = ctx.sessions.list.subscribe(render)
-    const offSafe = onSafeAppearance((on) => {
-      render()
-      if (on) actions.notice?.(t('Safe appearance: the background and your stylesheet are off in this window. Turn them back on in Settings → Appearance.'))
-    })
-    const stopSafe = watchSafeAppearance()
     return () => {
       disposed = true
       offRoster()
       offRegistry()
       offShown()
-      offSafe()
-      stopSafe()
-      setPinnedPicture(pictureOwner, undefined)
-      disposePictureCache()
-      look.remove()
-      userSheet.remove()
       offTheme()
       if (skinRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(skinRaf)
       observer?.disconnect()
@@ -1042,7 +1006,6 @@ export function apply(ctx) {
     [SECRET_CSS + DSH_MODELS_CSS, 'secrets'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
     [SCHEDULE_CSS, 'schedules'],
-    [APPEARANCE_PAGE_CSS, 'appearance-page'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],
     [ERROR_TOAST_CSS, 'error-toast'],
     [MEMBER_CSS, 'members'],
@@ -1059,7 +1022,6 @@ export function apply(ctx) {
     [HANDOFF_CSS, 'handoff'],
     [SIDE_CSS, 'side'],
     [BROWSER_CSS, 'browser'],
-    [SIDE_APP_CSS, 'side-apps'],
   ]
   // Bot settings are drawn by Overlays, never by a replacement DSH settings store.
   // The desktop app has its own adapter; the plugin never receives native sections.

@@ -86,7 +86,6 @@ export const TEAM_TOOLS = [
   'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall',
   'list_capabilities', 'save_capability', 'delete_capability',
   'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task',
-  'open_canvas', 'open_reader',
 ]
 // Team-meta, memory, and status-inspection tools do not count as external work progress
 // when checking Bot-to-Bot or group ping-pong loops.
@@ -110,7 +109,6 @@ export const INSTANT_WORK_TOOLS = new Set([
   'request_secret',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
-  'open_canvas', 'open_reader',
 ])
 
 // Pure silent/pass/stage-direction text produced on a Bot-triggered own-chat turn when
@@ -139,7 +137,6 @@ export const shouldHideSilentText = (text, botTriggered) => isPassSentinelText(t
 export const USER_UI_TOOLS = new Set([
   'show_view', 'ask_user', 'request_secret',
   'present_file',
-  'open_canvas', 'open_reader',
 ])
 
 // Short wrap-up / acknowledgement / standby texts used to detect ACK-of-ACK ping-pong
@@ -187,7 +184,6 @@ export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 // Team tools unconditionally refused inside legacy background task sessions.
 export const TASK_HIDDEN_TEAM_TOOLS = [
   'ask_user', 'show_view', 'request_secret',
-  'open_canvas', 'open_reader',
 ]
 // A member still at work this long after its first tool call lets the round go on; it
 // posts its reply when the work is done.

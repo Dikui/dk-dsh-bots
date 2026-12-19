@@ -38,12 +38,6 @@ const SECTION_TOURS = {
     { target: 'locations', title: 'Locations', cue: 'Click the folder menu to change the default team workspace.' },
     { target: 'advanced', title: 'Advanced', cue: 'Click here to expand memory limits and background timeouts.' },
   ],
-  appearance: [
-    { target: 'theme-grid', title: 'Theme', cue: 'Click a preview card to switch the visual theme.' },
-    { target: 'accent', title: 'Accent', cue: 'Pick a preset color or click the last swatch for a custom color.' },
-    { target: 'layout', title: 'Messages', cue: 'Switch between Bubble and Flat layout, or adjust width below.' },
-    { target: 'motion', title: 'Motion', cue: 'Tune interface motion and Bot animation intensity here.' },
-  ],
   models: [
     { target: 'provider-list', title: 'DSH Models', cue: 'Manage models and API keys in DSH Settings.' },
   ],
@@ -91,7 +85,6 @@ export function stepsForTour(mode, { hasProviders = true } = {}) {
         ? { page: 'models', target: 'provider-list', title: 'Models', cue: 'Manage models and API keys in DSH Settings.' }
         : { page: 'bot-models', target: 'bm-bar', title: 'Batch switch', cue: 'Select Bots below and pick a model here to switch them together.' },
       { page: 'bots', target: 'new-bot', title: 'Team', cue: 'Click "+ New Bot" to add a member, or click any Bot row to edit it.' },
-      { page: 'appearance', target: 'theme-grid', title: 'Appearance', cue: 'Pick a theme, accent color, and layout here.' },
     ]
   }
   return SECTION_TOURS[mode] ?? []

@@ -1,7 +1,6 @@
 // Static re-exports of Settings sub-pages for single-file plugin builds and synchronous
 // unit tests. The desktop Vite build aliases this module to `app/ui/src/settings-pages-lazy.js`
 // so each Settings page loads on demand when navigated to.
-export { AppearancePage } from './appearance-page.js'
 export { BotModelsPage } from './bot-models-page.js'
 export { BotSettingsForm } from './bot-settings.js'
 export { CapabilitiesPage } from './capability-settings.js'

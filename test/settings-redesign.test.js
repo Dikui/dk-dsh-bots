@@ -381,7 +381,7 @@ test('group settings distinguish user mentions from admin assignments', async ()
   })
 })
 
-test('SettingsDialog opens on Overview, lists 6 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
+test('SettingsDialog opens on Overview, lists 5 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -418,7 +418,7 @@ test('SettingsDialog opens on Overview, lists 6 nav groups, and switches discret
     assert.equal(textOf(findAll(home, n => n.type === 'h2')[0]), 'Overview')
     const nav = findAll(home, n => n.type === 'nav' && n.props?.className === 'bt-settings-nav')[0]
     const labels = findAll(nav, n => n.props?.className === 'bt-settings-label').map(textOf)
-    assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Tools'])
+    assert.deepEqual(labels, ['Overview', 'General', 'Models', 'Team', 'Tools'])
     // Team shows its count.
     assert.equal(textOf(findAll(nav, n => n.props?.className === 'bt-settings-count')[0]), '2')
     assert.equal(findAll(home, n => n.type === 'section' && n.props?.className === 'bt-ov-tiles').length, 1)

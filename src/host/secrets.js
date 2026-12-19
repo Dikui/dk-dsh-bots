@@ -14,8 +14,6 @@ import { TERMINAL_WORK_STATUSES } from './coordination-db.js'
 import { lookupExecutableTool } from './dsh-tools-compat.js'
 import { cleanPassphrase, decryptSecrets, encryptSecrets, isEncryptedSecretsFile, passphraseFromEnv } from './secrets-crypto.js'
 import { createSecretRefs, hashShellValue, shellFileKey } from './secret-refs.js'
-import { createDefaultProviderRegistry } from './secret-providers/registry.js'
-import { createSecretResolver } from './secret-providers/resolver.js'
 import { serviceOf } from './services.js'
 import { replaceFile, syncDir, syncDirRequired, writeFileFlushed } from './files.js'
 import { output } from './tools.js'
@@ -354,66 +352,16 @@ export function install(rt) {
   })
   const LOCKED = 'The secrets store is locked. Unlock it in Settings → Secrets, or start DS Bot with DS_BOT_SECRETS_PASSPHRASE_FILE set to a file that holds the passphrase.'
 
-  /** @type {Map<string, {name:string, value?:string, kind?:'external', providerId?:string, reference?:string, purpose:string, scope:'all'|string[], requestedBy:string|null, groupPrivate?:boolean, approvedRequesters?:string[], createdAt:number, updatedAt:number, lastUsedAt?:number}>} */
+  /** @type {Map<string, {name:string, value:string, purpose:string, scope:'all'|string[], requestedBy:string|null, groupPrivate?:boolean, approvedRequesters?:string[], createdAt:number, updatedAt:number, lastUsedAt?:number}>} */
   const secrets = new Map()
   let groupTombstones = []
-  const providerRegistry = createDefaultProviderRegistry({
-    ...rt.config?.secretProviders,
-    onepassword: {
-      tempDir: join(home, 'secret-files', '_op'),
-      ...rt.config?.secretProviders?.onepassword,
-    },
-  })
-  const resolver = createSecretResolver({ registry: providerRegistry })
-  // Process-lifetime redaction memory for external secret values that may already have
-  // been injected into running MCP servers or shell subprocesses. Kept in memory only,
-  // deduplicated by value, never written to disk, and cleared when the host disposes.
-  /** @type {Map<string, string>} */
-  const retiredExternalRedactions = new Map()
+  // Legacy external-secret entries (e.g. 1Password `op://`) are excluded on load with a one-time warning.
+  const skippedExternalSecrets = new Set()
   /** @type {Map<string, { name: string, value: string, expiresAt: number }>} */
   const ephemeralRedactions = new Map()
   let hasRedactions = false
-  let hasExternalSecrets = false
   const shellMode = () => (state.prefs?.secretShellMode === 'file' ? 'file' : 'env')
-  const providerConfigOf = (providerId) => state.prefs?.secretProviders?.[providerId] ?? {}
-  const resolvedValueOf = (secret) => {
-    if (secret === undefined) return undefined
-    if (secret.kind === 'external') {
-      const hit = resolver.getCached(secret.providerId, providerConfigOf(secret.providerId), secret.reference)
-      return hit?.ok ? hit.value : undefined
-    }
-    return secret.value
-  }
-  const retireExternalValue = (name, value) => {
-    if (typeof value === 'string' && value.length > 0) {
-      retiredExternalRedactions.set(value, name)
-    }
-  }
-  const retireSecretValue = (secret) => {
-    if (secret?.kind !== 'external') return
-    const value = resolvedValueOf(secret)
-    if (value !== undefined) retireExternalValue(secret.name, value)
-  }
-  const retireCachedExternals = (providerId) => {
-    for (const secret of secrets.values()) {
-      if (secret.kind !== 'external') continue
-      if (providerId !== undefined && secret.providerId !== providerId) continue
-      retireSecretValue(secret)
-    }
-  }
-  const hasExternalRef = (providerId, reference, { exceptName } = {}) => {
-    for (const secret of secrets.values()) {
-      if (secret.kind === 'external' && secret.providerId === providerId && secret.reference === reference && secret.name !== exceptName) {
-        return true
-      }
-    }
-    return false
-  }
-  const invalidateRefIfUnused = (providerId, reference, options) => {
-    if (!hasExternalRef(providerId, reference, options)) {
-      resolver.invalidateRef(providerId, providerConfigOf(providerId), reference)
-    }
-  }
+  const resolvedValueOf = secret => secret?.value
   const pruneExpiredEphemeral = (current = Date.now()) => {
     let removed = false
     for (const [id, entry] of ephemeralRedactions.entries()) {
@@ -431,20 +379,13 @@ export function install(rt) {
   const rebuildRedactor = () => {
     pruneExpiredEphemeral()
     const entries = []
-    hasExternalSecrets = false
     for (const secret of secrets.values()) {
-      if (secret.kind === 'external') hasExternalSecrets = true
       const value = resolvedValueOf(secret)
       if (typeof value === 'string' && value.length > 0) {
         entries.push({ name: secret.name, value })
       }
     }
     if (writingPreviousPlaintext !== undefined) entries.push(writingPreviousPlaintext)
-    for (const [value, name] of retiredExternalRedactions.entries()) {
-      if (typeof value === 'string' && value.length > 0) {
-        entries.push({ name, value })
-      }
-    }
     for (const { name, value } of ephemeralRedactions.values()) {
       if (typeof value === 'string' && value.length >= MIN_VALUE) {
         entries.push({ name, value })
@@ -657,14 +598,14 @@ export function install(rt) {
         updatedAt: Number(entry.updatedAt) || Date.now(),
         ...(Number.isFinite(entry.lastUsedAt) ? { lastUsedAt: entry.lastUsedAt } : {}),
       }
-      if (entry.kind === 'external' && typeof entry.providerId === 'string' && typeof entry.reference === 'string') {
-        secrets.set(entry.name, {
-          ...common,
-          kind: 'external',
-          providerId: entry.providerId,
-          reference: entry.reference,
-        })
-      } else if (typeof entry.value === 'string') {
+      if (entry.kind === 'external') {
+        if (!skippedExternalSecrets.has(entry.name)) {
+          skippedExternalSecrets.add(entry.name)
+          rt.warn?.('ds-bot: ignoring legacy external secret %s (%s); external secret providers (1Password) were removed — re-save it as a local secret in Settings → Secrets', entry.name, typeof entry.providerId === 'string' && entry.providerId !== '' ? entry.providerId : 'external')
+        }
+        continue
+      }
+      if (typeof entry.value === 'string') {
         secrets.set(entry.name, {
           ...common,
           value: entry.value,
@@ -1319,14 +1260,11 @@ export function install(rt) {
     const current = secrets.get(name)
     if (previous !== undefined) {
       const changedMatch = current === undefined || current.purpose !== previous.purpose
-        || current.value !== previous.value || current.kind !== previous.kind
-        || current.reference !== previous.reference || current.providerId !== previous.providerId
+        || current.value !== previous.value
       const bots = Object.keys(state.bots ?? {}).filter(botId => canUse(previous, botId)
         && (changedMatch || !canUse(current, botId)) && rt.hasGroupVaultHistory?.(botId))
       if (bots.length > 0 || changedMatch) {
-        const values = previous.kind === 'external'
-          ? [...new Set([resolvedValueOf(previous), ...[...retiredExternalRedactions].filter(([, key]) => key === name).map(([value]) => value)])]
-          : [previous.value]
+        const values = [previous.value]
         const matches = values.map(value => ({ name, purpose: previous.purpose, ...(value === undefined ? {} : { value }), bots }))
         const mask = redactor(matches, { anonymous: true, metadata: matches })
         const rooms = changedMatch ? rt.roomsMatchingVault?.(mask) ?? [] : []
@@ -1353,8 +1291,7 @@ export function install(rt) {
       rebuildRedactor()
       await persist({ durable })
     } catch (error) {
-      if (attempted !== previous && attempted?.kind === 'external') retireSecretValue(attempted)
-      else if (attempted?.value !== previous?.value) trackEphemeralPlaintext(attempted?.value, name)
+      if (attempted?.value !== previous?.value) trackEphemeralPlaintext(attempted?.value, name)
       // Only restore pre-write memory if no newer disk state was loaded while persist() was in flight;
       // otherwise rollback would resurrect a key another host already revoked.
       if (reloadGeneration === genBefore) {
@@ -1416,35 +1353,15 @@ export function install(rt) {
     return found
   }
 
-  const cleanReference = (raw) => {
-    const reference = String(raw ?? '').trim()
-    const driver = providerRegistry.findForReference(reference)
-    if (driver === undefined) {
-      throw new Error('Enter a valid 1Password reference like op://vault/item/field')
-    }
-    return { providerId: driver.kind, reference }
-  }
-  const secretView = (secret) => {
-    const base = {
-      name: secret.name,
-      purpose: secret.purpose,
-      scope: secret.scope,
-      requestedBy: secret.requestedBy,
-      createdAt: secret.createdAt,
-      updatedAt: secret.updatedAt,
-      ...(secret.lastUsedAt !== undefined ? { lastUsedAt: secret.lastUsedAt } : {}),
-    }
-    if (secret.kind !== 'external') return base
-    const hit = resolver.getCached(secret.providerId, providerConfigOf(secret.providerId), secret.reference)
-    return {
-      ...base,
-      kind: 'external',
-      providerId: secret.providerId,
-      reference: secret.reference,
-      externalStatus: hit === undefined ? 'pending' : hit.ok ? 'ready' : 'error',
-      ...(hit && !hit.ok ? { externalError: String(hit.error?.message ?? 'Failed to resolve').slice(0, 200) } : {}),
-    }
-  }
+  const secretView = (secret) => ({
+    name: secret.name,
+    purpose: secret.purpose,
+    scope: secret.scope,
+    requestedBy: secret.requestedBy,
+    createdAt: secret.createdAt,
+    updatedAt: secret.updatedAt,
+    ...(secret.lastUsedAt !== undefined ? { lastUsedAt: secret.lastUsedAt } : {}),
+  })
   const secretsView = () => [...secrets.values()].sort((a, b) => a.name.localeCompare(b.name)).map(secretView)
 
   const groupPrivacy = (secret, approvedBotId) => ({
@@ -1454,80 +1371,7 @@ export function install(rt) {
       : [...new Set([...(secret?.approvedRequesters ?? []), approvedBotId])],
   })
 
-  const externalItemsForBot = (botId, names) => {
-    const nameSet = names === undefined ? null : (names instanceof Set ? names : new Set(names))
-    if (nameSet !== null && nameSet.size === 0) return []
-    const items = []
-    for (const secret of secrets.values()) {
-      if (secret.kind !== 'external') continue
-      if (nameSet !== null && !nameSet.has(secret.name)) continue
-      if (botId !== undefined && !canUse(secret, botId)) continue
-      items.push({
-        name: secret.name,
-        providerId: secret.providerId,
-        config: providerConfigOf(secret.providerId),
-        reference: secret.reference,
-      })
-    }
-    return items
-  }
-  const hasUncachedExternalForBot = (botId) => {
-    if (!hasExternalSecrets) return false
-    for (const secret of secrets.values()) {
-      if (secret.kind !== 'external') continue
-      if (botId !== undefined && !canUse(secret, botId)) continue
-      if (resolver.getCached(secret.providerId, providerConfigOf(secret.providerId), secret.reference) === undefined) return true
-    }
-    return false
-  }
-  async function resolveExternalForBot(botId, { signal, names } = {}) {
-    if (loaded === null) await loadSecrets()
-    if (!hasExternalSecrets) return { resolved: 0, failed: 0, errors: {} }
-    const items = externalItemsForBot(botId, names)
-    if (items.length === 0) return { resolved: 0, failed: 0, errors: {} }
-    const hadBefore = items.map(item => resolver.getCached(item.providerId, item.config, item.reference))
-    const results = await resolver.resolve(items, { signal })
-    let resolved = 0
-    let failed = 0
-    let changedAny = false
-    const errors = {}
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i]
-      const res = results.get(item.reference)
-      if (res?.ok) {
-        resolved += 1
-        retireExternalValue(item.name, res.value)
-        if (!hadBefore[i]?.ok || hadBefore[i].value !== res.value) changedAny = true
-      } else {
-        failed += 1
-        errors[item.name] = res?.error?.message ?? 'Failed to resolve external secret'
-        if (hadBefore[i] === undefined) changedAny = true
-      }
-    }
-    if (changedAny) {
-      rebuildRedactor()
-      scheduleRefreshEnv()
-    }
-    return { resolved, failed, errors }
-  }
-  function resolveUncachedExternalForBot(botId, signal, names) {
-    if (botId === undefined || !hasUncachedExternalForBot(botId)) return
-    if (names !== undefined && names.length === 0) return
-    return resolveExternalForBot(botId, { signal, names }).catch(error => {
-      if (!signal?.aborted) rt.warn('ds-bot: external secret resolution failed: %s', error?.message ?? 'error')
-    })
-  }
-  const referencedExternalNames = (botId, command, caseInsensitive) => {
-    if (typeof command !== 'string' || command === '') return []
-    const names = []
-    const mode = shellMode()
-    for (const secret of secrets.values()) {
-      if (secret.kind !== 'external' || !canUse(secret, botId)) continue
-      const key = mode === 'file' ? envFileName(secret.name) : envName(secret.name)
-      if (secretKeyReferenced(command, key, { caseInsensitive })) names.push(secret.name)
-    }
-    return names
-  }
+  const resolveExternalForBot = async () => ({ resolved: 0, failed: 0, errors: {} })
   const botForSecretSession = sessionId => blocked === undefined && !store.locked ? rt.selfOf(sessionId) : undefined
   async function prepareSecretEnvForSession(sessionId, signal) {
     signal?.throwIfAborted()
@@ -1539,21 +1383,11 @@ export function install(rt) {
       rt.syncReadOnly?.()
       botId = botForSecretSession(sessionId)
     }
-    if (rt.botOf(botId) !== undefined) await resolveUncachedExternalForBot(botId, signal)
+    return botId
   }
-  const invalidateExternal = (providerId) => {
-    retireCachedExternals(providerId)
-    resolver.invalidate(providerId)
-    if (shellMode() === 'file') secretRefs.cleanupShellFiles()
-    rebuildRedactor()
-    scheduleRefreshEnv()
-  }
-  const onPrefsChanged = ({ shellModeChanged = false, providersChanged = false } = {}) => {
-    if (providersChanged) {
-      retireCachedExternals()
-      resolver.invalidate()
-    }
-    if (shellModeChanged || providersChanged) {
+  const invalidateExternal = () => {}
+  const onPrefsChanged = ({ shellModeChanged = false } = {}) => {
+    if (shellModeChanged) {
       secretRefs.cleanupShellFiles()
       changed()
     }
@@ -1719,43 +1553,20 @@ export function install(rt) {
         if (existing === undefined || request.kind === 'fill') scope = body.scope === 'bot' ? [botId] : 'all'
         else scope = existing.scope === 'all' ? 'all' : [...new Set([...existing.scope, botId])]
         if (hasRefInput) {
-          const { providerId, reference } = cleanReference(body.reference)
-          retireSecretValue(existing)
-          secrets.set(request.name, {
-            name: request.name,
-            kind: 'external',
-            providerId,
-            reference,
-            purpose,
-            ...privacy,
-            scope,
-            requestedBy,
-            createdAt: existing?.createdAt ?? now,
-            updatedAt: now,
-            ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
-          })
-          if (existing?.kind === 'external' && (existing.providerId !== providerId || existing.reference !== reference)) {
-            invalidateRefIfUnused(existing.providerId, existing.reference)
-          }
-          invalidateRefIfUnused(providerId, reference, { exceptName: request.name })
-        } else {
-          const value = cleanValue(body.value)
-          retireSecretValue(existing)
-          secrets.set(request.name, {
-            name: request.name,
-            value,
-            purpose,
-            ...privacy,
-            scope,
-            requestedBy,
-            createdAt: existing?.createdAt ?? now,
-            updatedAt: now,
-            ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
-          })
-          if (existing?.kind === 'external') {
-            invalidateRefIfUnused(existing.providerId, existing.reference)
-          }
+          throw new Error('External secret providers (1Password) are no longer supported; save a local secret value instead.')
         }
+        const value = cleanValue(body.value)
+        secrets.set(request.name, {
+          name: request.name,
+          value,
+          purpose,
+          ...privacy,
+          scope,
+          requestedBy,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+          ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
+        })
         await commit(request.name, existing, request, (notes) => {
           settle(botId, request, 'saved')
           if (request.roomId !== undefined) request.answerPending = true
@@ -1767,53 +1578,25 @@ export function install(rt) {
       if (!SECRET_NAME.test(name)) throw new Error('A name uses capitals, digits, and underscores, and starts with a letter')
       const existing = secrets.get(name)
       if (hasRefInput) {
-        const { providerId, reference } = cleanReference(body.reference)
-        retireSecretValue(existing)
-        secrets.set(name, {
-          name,
-          kind: 'external',
-          providerId,
-          reference,
-          purpose: typeof body.purpose === 'string' && body.purpose.trim() !== '' ? body.purpose.trim().slice(0, 300) : existing?.purpose ?? '',
-          scope: body.scope !== undefined ? cleanScope(body.scope) : existing?.scope ?? 'all',
-          requestedBy: existing?.requestedBy ?? null,
-          ...(existing?.groupPrivate === true ? groupPrivacy(existing) : {}),
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
-        })
-        if (existing?.kind === 'external' && (existing.providerId !== providerId || existing.reference !== reference)) {
-          invalidateRefIfUnused(existing.providerId, existing.reference)
-        }
-        invalidateRefIfUnused(providerId, reference, { exceptName: name })
-      } else {
-        const value = cleanValue(body.value)
-        retireSecretValue(existing)
-        secrets.set(name, {
-          name,
-          value,
-          purpose: typeof body.purpose === 'string' && body.purpose.trim() !== '' ? body.purpose.trim().slice(0, 300) : existing?.purpose ?? '',
-          scope: body.scope !== undefined ? cleanScope(body.scope) : existing?.scope ?? 'all',
-          requestedBy: existing?.requestedBy ?? null,
-          ...(existing?.groupPrivate === true ? groupPrivacy(existing) : {}),
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
-        })
-        if (existing?.kind === 'external') {
-          invalidateRefIfUnused(existing.providerId, existing.reference)
-        }
+        throw new Error('External secret providers (1Password) are no longer supported; save a local secret value instead.')
       }
+      const value = cleanValue(body.value)
+      secrets.set(name, {
+        name,
+        value,
+        purpose: typeof body.purpose === 'string' && body.purpose.trim() !== '' ? body.purpose.trim().slice(0, 300) : existing?.purpose ?? '',
+        scope: body.scope !== undefined ? cleanScope(body.scope) : existing?.scope ?? 'all',
+        requestedBy: existing?.requestedBy ?? null,
+        ...(existing?.groupPrivate === true ? groupPrivacy(existing) : {}),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
+      })
       await commit(name, existing, undefined, undefined, { durable: body.durable === true })
       return secretView(secrets.get(name))
     },
-    async 'secret-refresh-external'(body) {
-      const providerId = typeof body.providerId === 'string' && body.providerId !== '' ? body.providerId : undefined
-      invalidateExternal(providerId)
-      if (body.resolve === true) {
-        return resolveExternalForBot(undefined)
-      }
-      return { refreshed: true }
+    async 'secret-refresh-external'() {
+      return { refreshed: false }
     },
     async 'secret-allow'(body) {
       const { botId, request } = pendingRequest(body.requestId)
@@ -1879,13 +1662,7 @@ export function install(rt) {
         }
         throw new Error('No such key')
       }
-      if (existing.kind === 'external') {
-        retireSecretValue(existing)
-      }
       secrets.delete(name)
-      if (existing.kind === 'external') {
-        invalidateRefIfUnused(existing.providerId, existing.reference)
-      }
       await commit(name, existing, undefined, undefined, { durable: body.durable === true })
       return true
     },
@@ -2244,7 +2021,7 @@ export function install(rt) {
       const varFor = name => (shellMode() === 'file' ? `$${envFileName(name)}` : `$${envName(name)}`)
       return [
         'Saved keys (values are never shown):',
-        ...visible.map(secret => `- ${secret.name}${secret.kind === 'external' ? ` (${providerRegistry.get(secret.providerId)?.label ?? secret.providerId})` : ''}${secret.purpose ? ` — ${secret.purpose}` : ''} — for ${scopeText(secret.scope)} — ${canUse(secrets.get(secret.name), self) ? `you may use it as ${varFor(secret.name)}` : 'you may not use it; ask with request_secret'}`),
+        ...visible.map(secret => `- ${secret.name}${secret.purpose ? ` — ${secret.purpose}` : ''} — for ${scopeText(secret.scope)} — ${canUse(secrets.get(secret.name), self) ? `you may use it as ${varFor(secret.name)}` : 'you may not use it; ask with request_secret'}`),
       ].join('\n')
     },
   }))
@@ -2263,12 +2040,6 @@ export function install(rt) {
       if (nativeAgentLaunches.has(exec.name) || (exec.arguments?.run_in_background === true && (exec.name === 'terminal_send' || exec.name === 'workflow'))) {
         throw new Error('This tool cannot start asynchronous work in a group while the vault is locked.')
       }
-    }
-    if (hasExternalSecrets && shell && typeof exec?.arguments?.command === 'string') {
-      const caseInsensitive = exec?.name === 'pwsh' || process.platform === 'win32'
-      const botId = resolveBotId(exec)
-      const names = botId === undefined ? [] : referencedExternalNames(botId, exec.arguments.command, caseInsensitive)
-      if (names.length > 0) await resolveUncachedExternalForBot(botId, undefined, names)
     }
     const groupBotId = groupId === undefined ? undefined : rt.selfOf(groupId)
     const startedWith = redactionEntries
@@ -2518,7 +2289,6 @@ export function install(rt) {
     })
     return () => {
       if (usedTimer !== null) clearTimeout(usedTimer)
-      retiredExternalRedactions.clear()
       ephemeralRedactions.clear()
       secretRefs.dispose()
     }
@@ -2537,8 +2307,8 @@ export function install(rt) {
     sweepExpiredFiles: opts => secretRefs.sweepExpiredFiles(opts),
     resolveExternalForBot,
     invalidateExternal,
-    listProviders: () => providerRegistry.list(),
-    isExternalReference: value => providerRegistry.findForReference(value) !== undefined,
+    listProviders: () => [],
+    isExternalReference: () => false,
     shellMode,
     onPrefsChanged,
   }

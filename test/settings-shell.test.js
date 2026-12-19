@@ -151,7 +151,7 @@ test('one Settings: DS Bot\'s grouped pages without Harness settings or removed 
   const labels = navLabels(dialog().tree)
   assert.ok(!labels.includes('Harness settings'))
   assert.ok(!labels.includes('Account'))
-  assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Tools'])
+  assert.deepEqual(labels, ['Overview', 'General', 'Models', 'Team', 'Tools'])
 })
 
 test('legacy provider links land on the read-only DSH catalog', () => {
@@ -163,18 +163,13 @@ test('legacy provider links land on the read-only DSH catalog', () => {
   }
 })
 
-test('DSH\'s General rows join Appearance (look), New Bots (permission), Basics (language), and Advanced (rest)', () => {
+test('DSH\'s General rows join New Bots (permission), Basics (look + language), and Advanced (rest)', () => {
   const items = [{ id: 'permission', order: -20 }, { id: 'language', order: 0 }, { id: 'appearance', order: 10 }, { id: 'font-size', order: 11 }, { id: 'developer-tools', order: 15 }]
-  const [appearance] = walk(dialog({ page: 'appearance', items }).tree, node => typeof node.type === 'function' && node.type.name === 'AppearancePage')
   const only = node => walk(node, item => item.type === 'slot').map(item => item.props.only)
-  // In DSH, light or dark and the font size stay DSH's own rows, now on the Appearance page.
-  assert.equal(appearance.props.ownWindow, false)
-  assert.equal(appearance.props.dshRows.map(row => row.props['data-item']).join(), 'appearance,font-size')
-
   const [general] = walk(dialog({ page: 'general', items }).tree, node => typeof node.type === 'function' && node.type.name === 'GeneralPage')
   const generalSections = general.type({ ...general.props, openAdvanced: true }).filter(Boolean)
   assert.deepEqual(only(generalSections.find(node => node.props.key === 'new-bots')), ['permission'])
-  assert.deepEqual(only(generalSections.find(node => node.props.key === 'basics')), ['language'])
+  assert.deepEqual(only(generalSections.find(node => node.props.key === 'basics')), ['language', 'appearance', 'font-size'])
   assert.deepEqual(only(generalSections.find(node => node.props.key === 'more')), ['developer-tools'])
 })
 

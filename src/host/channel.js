@@ -5,17 +5,14 @@ import { install as installSide } from './side.js'
 import { partsRoutes, questionReply, viewReply } from './parts.js'
 import { threadCurrentOfPart, threadOfPart } from './threads.js'
 import { validateViewAnswer } from '../deep-view/core.js'
-import { validateOnePasswordConfig } from './secret-providers/onepassword.js'
 import { splitRef } from './text.js'
 import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, MAX_USAGE_MODEL_COLORS, ROUTE, SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS, safeSendConfirmErrorCode } from './constants.js'
 import { presentedFileName } from '../shared/group-replies.js'
-import { COMPUTER_APPEARANCE_FIELDS } from '../shared/appearance.js'
 import { ownsBotJournal } from './services.js'
 import { errorCode } from './errors.js'
 import { createStagedUploads } from './staged-uploads.js'
 import { createChannelRegistry } from './channel-registry.js'
 import { diagnosticsRoutes } from './diagnostics.js'
-import { sideAppRoutes } from './side-app.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 import { botAccessRoutes } from './bot-access-policy.js'
@@ -43,7 +40,6 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'chat', 'run-stats', 'room-progress', 'group-search', 'changes-check', 'group-rows', 'group-relay-replies',
   'create-bot', 'update-bot', 'abandon-work', 'resume-work', 'cancel-work', 'resume-room-pause',
   'resume', 'new-part', 'recover-session',
-  'background-add', 'background-picture', 'set-chat-background',
   'avatar-library', 'avatar-import', 'avatar-delete',
   'delete-bot', 'private-release', 'set-main', 'create-room', 'update-room', 'room-todo',
   'folders', 'folder-pick', 'folder-list', 'folder-mkdir', 'team-workspace',
@@ -634,9 +630,6 @@ export function install(rt) {
           || entry.latestTurn !== undefined
         return hasData ? [[bot.id, entry]] : []
       })),
-      // Side App opens no window has claimed yet. An open appears when a tool call ends,
-      // with no revision bump, so it rides on the live fields.
-      sideAppOpens: rt.sideAppOpensView?.() ?? {},
     })
   }
   // The live fields' sources are spread across the host with no single change
@@ -656,7 +649,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'hello', 'notices', 'avatar', 'room-chat', 'image', 'markdown-image', 'file-download', 'changes-check', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'hello', 'notices', 'avatar', 'room-chat', 'image', 'markdown-image', 'file-download', 'changes-check', 'session-page', 'session-mentions', 'job-list', 'job-read'])
 
   const registry = createChannelRegistry({
     inlineRoutes: INLINE_CHANNEL_ROUTES,
@@ -682,7 +675,6 @@ export function install(rt) {
       },
     },
   })
-  registerChannelRoutes('side-app', sideAppRoutes(rt))
   registerChannelRoutes('staged-uploads', {
     'stage-upload-start': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.start(body, meta)) },
     'stage-upload-chunk': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.chunk(body, meta)) },
@@ -700,13 +692,7 @@ export function install(rt) {
   // unsaved too, so a refused change never shows up later with the next save.
   // Model catalog checks run before anything changes; the rest applies in one step so a
   // refused change cannot roll back another request's save.
-  async function setPrefs(body, requests = {}, { remote = false } = {}) {
-    if (remote && body.appearance !== null && typeof body.appearance === 'object' && !Array.isArray(body.appearance)) {
-      const blocked = Object.keys(body.appearance).filter(field => COMPUTER_APPEARANCE_FIELDS.has(field))
-      if (blocked.length > 0) {
-        throw Object.assign(new Error(`These appearance fields can only be changed on this computer: ${blocked.join(', ')}`), { code: 'bot/refused' })
-      }
-    }
+  async function setPrefs(body, requests = {}) {
     const model = await defaultModelOf(body)
     const reviewRef = body.memoryReviewModel
     let memoryReviewModel
@@ -731,15 +717,10 @@ export function install(rt) {
       throw error
     }
     if (before.memoryReview !== state.prefs.memoryReview) rt.memoryReviewChanged?.()
-    // The appearance and the user themes (appearance.js); a picture a change stops using is removed later.
     await rt.save()
-    if (secretChanges.secretShellModeChanged || secretChanges.secretProvidersChanged) {
-      rt.onSecretPrefsChanged?.({
-        shellModeChanged: secretChanges.secretShellModeChanged,
-        providersChanged: secretChanges.secretProvidersChanged,
-      })
+    if (secretChanges.secretShellModeChanged) {
+      rt.onSecretPrefsChanged?.({ shellModeChanged: true, providersChanged: false })
     }
-    if (body.appearance !== undefined || body.themes !== undefined) void rt.backgroundSweep?.()
     if (body.defaultBotModel !== undefined) await rt.syncRoomSessions?.()
   }
 
@@ -875,7 +856,6 @@ export function install(rt) {
       }
     }
     let secretShellModeChanged = false
-    let secretProvidersChanged = false
     if (body.secretShellMode !== undefined) {
       const prevMode = state.prefs.secretShellMode ?? 'env'
       if (body.secretShellMode === null || body.secretShellMode === 'env') delete state.prefs.secretShellMode
@@ -883,40 +863,12 @@ export function install(rt) {
       else throw invalid('Secret shell exposure must be env or file')
       secretShellModeChanged = (state.prefs.secretShellMode ?? 'env') !== prevMode
     }
-    if (body.secretProviders !== undefined) {
-      const prevJson = JSON.stringify(state.prefs.secretProviders ?? {})
-      if (body.secretProviders === null) {
-        delete state.prefs.secretProviders
-      } else if (typeof body.secretProviders === 'object' && !Array.isArray(body.secretProviders)) {
-        const next = { ...state.prefs.secretProviders }
-        if (body.secretProviders.onepassword !== undefined) {
-          if (body.secretProviders.onepassword === null) {
-            delete next.onepassword
-          } else {
-            let cleaned
-            try {
-              cleaned = validateOnePasswordConfig(body.secretProviders.onepassword)
-            } catch (error) {
-              throw invalid(error?.message ?? 'Invalid 1Password configuration.')
-            }
-            if (cleaned.account === '') delete next.onepassword
-            else next.onepassword = cleaned
-          }
-        }
-        if (Object.keys(next).length === 0) delete state.prefs.secretProviders
-        else state.prefs.secretProviders = next
-      } else {
-        throw invalid('Secret providers settings must be an object')
-      }
-      secretProvidersChanged = JSON.stringify(state.prefs.secretProviders ?? {}) !== prevJson
-    }
     if (body.approvalModel !== undefined && (requests.approvalModel === undefined || requests.approvalModel === modelRequests.approvalModel)) {
       rt.cancelApprovalReviews?.({})
       if (approvalModel) state.prefs.approvalModel = approvalModel
       else delete state.prefs.approvalModel
     }
-    rt.appearancePrefs?.(body)
-    return { secretShellModeChanged, secretProvidersChanged }
+    return { secretShellModeChanged }
   }
 
   const handle = async (endpoint, payload, signal, metaOrRemote = false) => {
@@ -948,7 +900,7 @@ export function install(rt) {
           await rt.prepareStateCatalog()
           await rt.loadSecrets()
           const answer = liveAnswer()
-          const { api: _, memoryPackage: _memoryPackage, userQuestions: _uq, sessionQueues: _sq, sideAppOpens: _sao, ...remoteLive } = answer.value
+          const { api: _, memoryPackage: _memoryPackage, userQuestions: _uq, sessionQueues: _sq, ...remoteLive } = answer.value
           const liveValue = remote
             ? {
               ...remoteLive,
@@ -1150,18 +1102,6 @@ export function install(rt) {
           const botId = String(body.botId ?? '')
           return ok(await rt.recoverMissingSession(botId))
         }
-        // Background pictures and a chat's own background (appearance.js).
-        case 'background-add':
-          if (typeof rt.backgroundAdd !== 'function') return fail('Appearance backgrounds are unavailable on this host', 'bot/not-found')
-          await rt.load()
-          return ok(await rt.backgroundAdd(body.image))
-        case 'background-picture':
-          if (typeof rt.backgroundPicture !== 'function') return fail('Appearance backgrounds are unavailable on this host', 'bot/not-found')
-          return ok(await rt.backgroundPicture(body.id))
-        case 'set-chat-background':
-          if (typeof rt.setChatBackground !== 'function') return fail('Appearance backgrounds are unavailable on this host', 'bot/not-found')
-          await rt.load()
-          return ok(await rt.setChatBackground(body))
         // The avatar library: photos the user imported once, kept beside the team.
         case 'avatar-library':
           await rt.load()

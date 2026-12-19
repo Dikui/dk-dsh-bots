@@ -6,7 +6,6 @@ import { isLocalRoute } from './agent-routes.js'
 import { isImeComposing } from './enter-key.js'
 import { ESCAPE_PRIORITY, topEscapePriority } from './overlay-hooks.js'
 import { shortcutsForHost } from './shortcuts-model.js'
-import { layoutOf } from './themes.js'
 import { Dialog } from './ui/dialog.js'
 import { t } from './i18n.js'
 
@@ -21,6 +20,8 @@ export const SEARCH_ENTRIES = [
   { id: 'default-model', label: 'Default model', group: 'General', section: 'New Bots', page: 'general', icon: 'general', settingId: 'default-model', keywords: 'new bots model default 默认模型 新建 机器人 模型' },
   { id: 'permission', label: 'Default permissions', group: 'General', section: 'New Bots', page: 'general', icon: 'general', settingId: 'permission', requiresDshItem: 'permission', keywords: 'permission permissions default preset sandbox approval full access workspace read only 权限 默认权限 预设 沙箱 审批 只读 完全访问' },
   { id: 'language', label: 'Language', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'language', requiresDshItem: 'language', keywords: 'language locale english chinese japanese korean french german spanish ui 语言 界面语言 中文 英文 简体 繁体 日语 韩语 切换语言' },
+  { id: 'color-mode', label: 'Color mode', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'color-mode', requiresDshItem: 'appearance', keywords: 'dark light system mode night theme appearance 深色 浅色 暗黑 亮色 黑色 白色 黑夜 白天 深色模式 浅色模式 暗黑模式 亮色模式 夜间模式 黑色主题 跟随系统 颜色模式 明暗' },
+  { id: 'font-size', label: 'Font size', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'font-size', requiresDshItem: 'font-size', keywords: 'font size text size zoom scale larger smaller 字体 字号 字体大小 文字大小 字体缩放 字太小 字太大 调大 调小' },
   { id: 'enter-send', label: 'Enter sends message', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'enter-send', keywords: 'input keyboard enter send newline 回车 发送 换行 输入' },
   { id: 'enter-while-running', label: 'Enter while running', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'enter-while-running', keywords: 'enter running busy queue steer interrupt send 运行中 回车 排队 插话 引导 发送' },
   { id: 'approval-model', label: 'Approval model', group: 'General', section: 'Approvals', page: 'general', icon: 'general', settingId: 'approval-model', keywords: 'approval model auto approve review safety risk 审批模型 审批 模型 自动审批 审查' },
@@ -40,36 +41,6 @@ export const SEARCH_ENTRIES = [
   // Shortcuts
   { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'General', page: 'shortcuts', icon: 'shortcuts', isPage: true, keywords: 'shortcut hotkey keybind keyboard browser inbox switch bot mode 快捷键 热键 按键 绑定 键盘' },
 
-  // Appearance
-  { id: 'appearance', label: 'Appearance', group: 'Appearance', page: 'appearance', icon: 'appearance', isPage: true, keywords: 'theme accent color dark light font size background material mica vibrancy corners density stylesheet css 外观 主题 强调色 颜色 深色 浅色 字体 字号 背景 材质 圆角 密度 样式表' },
-  { id: 'color-mode', label: 'Color mode', group: 'Appearance', section: 'Theme', page: 'appearance', icon: 'appearance', settingId: 'color-mode', allowBotOnly: true, requiresOwnWindowOrDshItem: 'appearance', keywords: 'dark light system mode night theme appearance 深色 浅色 暗黑 亮色 黑色 白色 黑夜 白天 深色模式 浅色模式 暗黑模式 亮色模式 夜间模式 黑色主题 跟随系统 颜色模式 明暗' },
-  { id: 'theme-picker', label: 'Theme', group: 'Appearance', section: 'Theme', page: 'appearance', icon: 'appearance', settingId: 'theme-picker', keywords: 'theme preset fei deepseek vscode import export custom skin 主题 皮肤 预设 导入主题 导出主题 自定义主题 VS Code' },
-  { id: 'accent', label: 'Accent', group: 'Appearance', section: 'Theme', page: 'appearance', icon: 'appearance', settingId: 'accent', keywords: 'accent color highlight primary tint swatch 强调色 主题色 高亮色 配色' },
-  { id: 'colors-bg', label: 'Background color', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-bg', keywords: 'background color canvas theme colors 背景颜色 背景色 底色 配色' },
-  { id: 'colors-text', label: 'Text color', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-text', keywords: 'text color foreground font color 文字颜色 字体颜色 前景色' },
-  { id: 'colors-sidebar', label: 'Sidebar', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-sidebar', expandColorsMore: true, keywords: 'sidebar color theme more colors 侧栏颜色 侧边栏颜色 颜色' },
-  { id: 'colors-bubble', label: 'Bubble', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-bubble', expandColorsMore: true, keywords: 'bubble color bot message more colors 气泡颜色 消息气泡 颜色' },
-  { id: 'colors-card', label: 'Card', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-card', expandColorsMore: true, keywords: 'card surface color more colors 卡片颜色 颜色' },
-  { id: 'colors-user-bubble', label: 'Your bubble', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-user', expandColorsMore: true, keywords: 'your bubble user message color more colors 你的气泡 用户气泡 颜色' },
-  { id: 'colors-user-text', label: 'Your bubble text', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'color-userText', expandColorsMore: true, keywords: 'your bubble text user message text color 你的气泡文字 颜色' },
-  { id: 'colors-derive', label: 'Derive from 2 colors', group: 'Appearance', section: 'Colors', page: 'appearance', icon: 'appearance', settingId: 'colors-derive', keywords: 'derive palette generate 2 colors canvas accent 从两种颜色推导 自动配色 生成主题' },
-  { id: 'ui-font', label: 'Interface font', group: 'Appearance', section: 'Text', page: 'appearance', icon: 'appearance', settingId: 'ui-font', keywords: 'font family typeface ui sans pingfang inter yahei 界面字体 字体 字体设置 正文字体' },
-  { id: 'code-font', label: 'Code font', group: 'Appearance', section: 'Text', page: 'appearance', icon: 'appearance', settingId: 'code-font', keywords: 'code font monospace jetbrains fira menlo consolas 代码字体 等宽字体 字体' },
-  { id: 'font-size', label: 'Font size', group: 'Appearance', section: 'Text', page: 'appearance', icon: 'appearance', settingId: 'font-size', requiresOwnWindowOrDshItem: 'font-size', keywords: 'font size text size zoom scale larger smaller 字体 字号 字体大小 文字大小 字体缩放 字太小 字太大 调大 调小' },
-  { id: 'line-height', label: 'Line height', group: 'Appearance', section: 'Text', page: 'appearance', icon: 'appearance', settingId: 'line-height', requiresOwnWindow: true, keywords: 'line height spacing leading text 行高 行距 文字间距' },
-  { id: 'density', label: 'Density', group: 'Appearance', page: 'appearance', icon: 'appearance', settingId: 'density', keywords: 'density compact standard roomy spacing layout 密度 紧凑 标准 宽松 界面间距' },
-  { id: 'window-background', label: 'Window background', group: 'Appearance', page: 'appearance', icon: 'appearance', settingId: 'window-background', keywords: 'background wallpaper picture image gradient blur dim opacity surface 窗口背景 背景图片 壁纸 渐变 模糊 暗化 透明度' },
-  { id: 'window-material', label: 'Window material', group: 'Appearance', section: 'Window background', page: 'appearance', icon: 'appearance', settingId: 'window-material', requiresOwnWindow: true, keywords: 'window material mica vibrancy acrylic translucent glass blur 窗口材质 毛玻璃 半透明 磨砂 透明效果' },
-  { id: 'layout', label: 'Message layout', group: 'Appearance', section: 'Messages', page: 'appearance', icon: 'appearance', settingId: 'message-layout', keywords: 'message layout bubble flat width 消息布局 气泡 平铺 排版' },
-  { id: 'bubble-width', label: 'Bubble width', group: 'Appearance', section: 'Messages', page: 'appearance', icon: 'appearance', settingId: 'bubble-width', keywords: 'bubble width message max width 气泡宽度 消息宽度 宽度' },
-  { id: 'text-width', label: 'Text width', group: 'Appearance', section: 'Messages', page: 'appearance', icon: 'appearance', settingId: 'text-width', requiresFlatLayout: true, keywords: 'text width flat width reading column 正文宽度 文本宽度 平铺宽度' },
-  { id: 'show-thinking', label: 'Show thinking', group: 'Appearance', section: 'Messages', page: 'appearance', icon: 'appearance', settingId: 'show-thinking', keywords: 'show thinking reasoning chain of thought thought process 显示思考过程 思考过程 推理过程 思维链' },
-  { id: 'motion', label: 'Motion', group: 'Appearance', page: 'appearance', icon: 'appearance', settingId: 'motion-section', keywords: 'motion animation effects reduced quiet normal lively 动效 动画 界面动效' },
-  { id: 'interface-motion', label: 'Interface motion', group: 'Appearance', section: 'Motion', page: 'appearance', icon: 'appearance', settingId: 'interface-motion', keywords: 'interface motion effects full reduced none off transition 界面动效 过渡动画 减弱动态效果 关闭动画' },
-  { id: 'bot-animation', label: 'Bot animation', group: 'Appearance', section: 'Motion', page: 'appearance', icon: 'appearance', settingId: 'bot-animation', keywords: 'bot animation avatar character quiet normal lively Bot 动效 头像动画 安静 正常 活泼' },
-  { id: 'custom-css', label: 'Your stylesheet', group: 'Appearance', section: 'Advanced', page: 'appearance', icon: 'appearance', settingId: 'custom-css', keywords: 'stylesheet custom css style override 样式表 自定义样式 自定义 CSS' },
-  { id: 'restore-appearance', label: 'Restore default appearance', group: 'Appearance', section: 'Advanced', page: 'appearance', icon: 'appearance', settingId: 'restore-appearance', keywords: 'restore reset default appearance theme 恢复默认外观 重置外观 重置主题' },
-
   // Models
   { id: 'models', label: 'DSH Models', group: 'Models', page: 'models', icon: 'models', isPage: true, keywords: 'providers api key openai anthropic gemini deepseek openrouter ollama endpoint custom context window max output reasoning retry advanced settings 模型 服务商 模型提供方 密钥 接口 自定义 上下文 推理 重试 高级设置' },
   { id: 'bot-models', label: 'Batch switch', group: 'Models', page: 'bot-models', icon: 'bot-models', isPage: true, keywords: 'batch switch models bot models bots 批量切换 模型 Bot 模型' },
@@ -86,7 +57,7 @@ export const SEARCH_ENTRIES = [
   { id: 'memory-engine', label: 'Bots memory engine', group: 'Tools', section: 'Capabilities', page: 'capabilities', icon: 'capabilities', settingId: 'memory-engine', requiresMemoryPackage: true, keywords: 'memory engine add memory plugin mem external github local install 记忆引擎 私有记忆引擎 添加记忆 记忆插件 安装记忆' },
   { id: 'secrets', label: 'Secrets', group: 'Tools', page: 'secrets', icon: 'secrets', isPage: true, keywords: 'encrypt passphrase password keys vault 密钥 加密 口令 密钥管理' },
   { id: 'secret-encrypt', label: 'Encryption at rest', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-encrypt', keywords: 'encrypt passphrase lock unlock vault password 静态加密 密钥加密 口令 密码保护' },
-  { id: 'secret-providers', label: 'Shell & external providers', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-providers', keywords: '1password op cli env shell external secret provider 外部密钥源 环境变量' },
+  { id: 'secret-providers', label: 'Shell exposure', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-providers', keywords: 'shell env temp file exposure secret 环境变量 临时文件 密钥暴露' },
 ]
 
 // DSH general items dynamically placed under General → Advanced (when registered by host/plugins).
@@ -117,7 +88,7 @@ const SHORTCUT_KEYWORDS = {
   'stop-turn': 'stop generating cancel abort 停止生成 中断',
   settings: 'open settings preferences 打开设置',
 }
-const QUICK_IDS = ['general', 'appearance', 'models', 'bots']
+const QUICK_IDS = ['general', 'models', 'bots', 'capabilities']
 const PER_KIND = 6
 const MAX_SETTING_HITS = 16
 
@@ -321,7 +292,6 @@ export function searchHits(query, { roster, dsh = null, pageAvailable = () => tr
   const hasDshItem = id => dshItems.some(row => row?.id === id)
   const ownWindow = dsh?.ownWindow ?? (dsh === null || dsh === undefined)
   const botOnly = Boolean(dsh?.botOnly)
-  const flatLayout = layoutOf(roster?.prefs) === 'flat'
   const surfaceMode = dsh?.surfaceMode ?? 'bot'
   const hasDesktopProxy = Boolean(globalThis.dsBotApp?.proxy)
   const baseSettings = SEARCH_ENTRIES
@@ -332,8 +302,7 @@ export function searchHits(query, { roster, dsh = null, pageAvailable = () => tr
       && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true)
       && (!entry.requiresOwnWindow || ownWindow)
       && (!entry.requiresOwnWindowOrDshItem || ownWindow || (botOnly && entry.allowBotOnly === true) || hasDshItem(entry.requiresOwnWindowOrDshItem))
-      && (!entry.requiresDshItem || (botOnly ? entry.allowBotOnly === true : (!hasDshItemList || hasDshItem(entry.requiresDshItem))))
-      && (!entry.requiresFlatLayout || flatLayout))
+      && (!entry.requiresDshItem || (botOnly ? entry.allowBotOnly === true : (!hasDshItemList || hasDshItem(entry.requiresDshItem)))))
     .map((entry) => {
       const normalized = botOnly && entry.id === 'notifications'
         ? { ...entry, section: 'Basics', expandAdvanced: false }

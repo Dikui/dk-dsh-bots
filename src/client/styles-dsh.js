@@ -3,8 +3,6 @@
 // never imported by the desktop app (`app/ui/src/main.js`).
 import { DSH_NARROW } from './frame-layout.js'
 import { SPRING_POP, SPRING_SLIDE, SPRING_TAP, spring } from './motion.js'
-import { REPLY_FAMILY } from '../shared/reply-fonts.js'
-import { SERIF_REPLIES } from './themes.js'
 
 const SHELL_FRAME = ':is([class*="_frame"],.dshDesktopFrame)'
 const DESKTOP_SIDEBAR_ANCHOR = ':is([data-pane="sidebar"],[class*="_sidebarCol"])'
@@ -200,8 +198,7 @@ body[data-bt-effects=off] :is([data-composer-card],[data-chat-flow-kind=user] [c
 body[data-bt-effects=off] [class*="_toBottomSlot"]>button{animation:none!important}
 `
 
-// Plugin-only theme supplement for DSH's hashed `_markdown` class inside Bot bubbles.
-export function dshThemeCss(theme) {
-  if (!theme?.css || !theme.css.includes(SERIF_REPLIES)) return ''
-  return `.bt-bubble [class*="_markdown"],.bt-bubble [class*="_markdown"] :is(h1,h2,h3,h4,h5,h6,th,td){font-family:var(--dsh-font-family-text,"${REPLY_FAMILY}","Source Han Serif SC","Noto Serif CJK SC","Songti SC"),var(--dsh-font-family-text-default,sans-serif)}`
+// Plugin-only theme supplement; custom bundled serif fonts were removed in Batch 5.
+export function dshThemeCss() {
+  return ''
 }

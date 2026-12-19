@@ -12,7 +12,6 @@ import { ShellEnvRegistry } from '@deepseek-ai/dsh-shell-env'
 import { createRuntime } from '../index.js'
 import { install as installDiagnostics } from '../src/host/diagnostics.js'
 import { inject as hostInject, name as hostName } from '../src/host/entry.js'
-import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { canUse, encodeUrlComponent, install as installSecrets, normalizeName, redactDeep, redactor, SECRET_NAME, secretKeyReferenced } from '../src/host/secrets.js'
 import { install as installStore } from '../src/host/store.js'
 import { fakeContext } from './fake-ctx.js'
@@ -805,28 +804,6 @@ for (const { endpoint, duplicate, fail } of [
   if (fail) assert.ok((await redactOutput(replacement)) !== replacement)
 })
 
-test('group local agents cannot open vault cards or answer existing ones', async (t) => {
-  const bench = start()
-  t.after(bench.stop)
-  const prior = { name: 'PRIOR_KEY', purpose: 'Private work' }
-  await bench.tool('request_secret', prior, 'g-b2')
-  const [request] = (await bench.view()).secretRequests.b2
-  rt.state.bots.b2.model = 'local-codex-cli/default'
-  assert.equal(rt.isLocalAgentSession('g-b2'), true)
-  const args = { name: 'MISSING_KEY', purpose: 'Private purpose' }
-  const result = await bench.tool('request_secret', args, 'g-b2')
-  assert.match(result.text, /Local agents cannot request vault keys from a group/)
-  assert.equal(result.concluded, false)
-  assert.equal(result.text.includes(args.name) || result.text.includes(args.purpose), false)
-  const view = await bench.view()
-  assert.equal(rt.state.secretRequests.b2.some(item => item.name === args.name), false)
-  assert.equal(view.secretRequests.b2.some(item => item.id === request.id), false)
-  assert.equal(view.inbox.items.some(item => item.ref === request.id), false)
-  assert.equal((await bench.call('secret-set', { requestId: request.id, name: prior.name, value: fresh(), scope: ['b2'] })).ok, false)
-  assert.deepEqual(bench.delivered, [])
-  assert.equal((await bench.tool('request_secret', args, 'b2')).concluded, true)
-})
-
 test('group shells that could background and local CLI sessions receive no vault environment', async (t) => {
   const bench = start()
   t.after(bench.stop)
@@ -840,35 +817,6 @@ test('group shells that could background and local CLI sessions receive no vault
   assert.deepEqual(rt.secretEnvForSession('b2'), { DSH_SECRET_GROUP_TEST_KEY: value })
   assert.equal(rt.hiddenTeamToolsFor('b2').has('vault_shell'), true)
   assert.equal(rt.hiddenTeamToolsFor('g-b2').has('vault_shell'), false)
-})
-
-test('Codex replaces a group CLI process that previously received vault values', async (t) => {
-  const bench = start()
-  t.after(bench.stop)
-  const value = fresh()
-  assert.equal((await bench.call('secret-set', { name: 'GROUP_TEST_KEY', value, scope: ['b2'] })).ok, true)
-  let oldHost = true
-  const spawned = []
-  const closed = []
-  const adapter = new LocalAgentAdapter({
-    customAgents: () => [],
-    home: bench.home,
-    record: () => undefined,
-    secretEnvForSession: id => oldHost ? { DSH_SECRET_GROUP_TEST_KEY: value } : rt.secretEnvForSession(id),
-    spawnEngine: (_kind, _route, spec) => {
-      const id = spawned.push(spec.env)
-      return { close: async () => { closed.push(id) } }
-    },
-  })
-  t.after(() => adapter.dispose())
-  const options = { sessionId: 'g-b2', provider: 'local-codex-cli', model: 'default' }
-  const first = await adapter.liveFor(options, 'default')
-  assert.equal(spawned[0].DSH_SECRET_GROUP_TEST_KEY, value)
-  oldHost = false
-  const next = await adapter.liveFor(options, 'default')
-  assert.notEqual(next, first)
-  assert.deepEqual(closed, [1])
-  assert.equal(spawned[1]?.DSH_SECRET_GROUP_TEST_KEY, undefined)
 })
 
 test('group shell results hide key names and values across a completed rotation', async (t) => {

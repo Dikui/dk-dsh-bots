@@ -2,7 +2,6 @@ import { isHex } from './inks.js'
 import { SHAPES, markupCache, maskCache, bumpShapeRevision } from './characters.js'
 import { createSource } from './sources.js'
 import { BASE_KEYS, contrast, READABLE, THEME_KEYS } from '../shared/appearance.js'
-import { FONT_RANGES, FONT_ROUTE, REPLY_FACES, REPLY_FAMILY } from '../shared/reply-fonts.js'
 import { accentIn, accentInk, BUILT_IN_THEMES, darkAccent, derivePaletteTokens, rgba, resolveThemes } from '../shared/theme-palette.js'
 
 export { accentIn, darkAccent }
@@ -11,19 +10,9 @@ export { accentIn, darkAccent }
 // Themes. A theme names eight colors per mode; every `--bt-*` variable and the shell
 // tokens derive from them, so a registered theme recolors the whole team UI.
 
-// Bot replies in the bundled serif: Source Serif 4 for Latin, Noto Serif SC for Chinese.
-// DSH resolves its Markdown font tokens on body, so rebinding --dsw-font-family here
-// would not reach them; the reply sets font-family on the Markdown root, headings and
-// table cells instead, which DSH draws with `font` shorthands. Only the Markdown is set:
-// the bubble also holds interface parts (the fold note and button). The model picker's
-// greeting is plain text in a bubble that stands for the Bot's first message, so it is set
-// too. Code keeps its own family, and a text font the user set in Settings still wins.
-const fontFace = ({ file, style, weight, range }) => `@font-face{font-family:"${REPLY_FAMILY}";src:url(${FONT_ROUTE}/${file}) format("woff2");font-style:${style};font-weight:${weight};font-display:swap;unicode-range:${FONT_RANGES[range]}}`
-export const SERIF_REPLIES = `${REPLY_FACES.map(fontFace).join('\n')}
-.bt-look-bot,.bt-model-dock .bt-bubble,.bt-bubble .bt-md,.bt-bubble .bt-md :is(h1,h2,h3,h4,h5,h6,th,td){font-family:var(--bt-reply-font,"${REPLY_FAMILY}","Source Han Serif SC","Noto Serif CJK SC","Songti SC"),var(--bt-reply-font-default,sans-serif)}`
-// The color sets live in shared/theme-palette.js so the phone derives the same look;
-// the desktop layers its web extras (the serif reply stylesheet) onto them here.
-const THEMES = { ...BUILT_IN_THEMES, fei: { ...BUILT_IN_THEMES.fei, css: SERIF_REPLIES } }
+// Bundled offline reply fonts were removed; keep empty string export until plugin CSS cleanup lands.
+export const SERIF_REPLIES = ''
+const THEMES = BUILT_IN_THEMES
 // While a background shows (appearance.js): one wash of the main color at the chosen
 // opacity lies over the picture, and the page panes on top of it are clear (`--bt-pane`,
 // DSH's base fill). DSH nests several panes on the same base color, so panes that each let
@@ -263,9 +252,7 @@ export const allThemes = () => ({ ...THEMES, ...customThemes })
 // saved theme that no longer passes the rules is left out, so it falls back to the default.
 // Shared with the phone: shared/theme-palette.js resolveThemes, given the plugin registry.
 export function themesOf(prefs) {
-  const themes = resolveThemes(prefs, customThemes)
-  // The desktop's extras (the serif stylesheet) ride only on the built-in Fei theme.
-  return themes.fei === BUILT_IN_THEMES.fei ? { ...themes, fei: THEMES.fei } : themes
+  return resolveThemes(prefs, customThemes)
 }
 
 // How chat messages are drawn; a value the plugin does not know reads as the default.

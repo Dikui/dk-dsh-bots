@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { themeCssLoadsRemoteFiles, themeCssValueFetches, themeCssWithoutImports } from '../src/shared/theme-css.js'
 import { mountUserStylesheet, sanitizeUserSheet, userStylesheetSupported } from '../src/client/theme-css.js'
-import { userCss } from '../src/client/appearance.js'
 
 // The scanner and the sanitizer are the zero-exfiltration boundary of the user
 // stylesheet: anything that could make the page load a file must be caught, and the
@@ -438,22 +437,6 @@ test('the sheet detaches when the plugin marker leaves the head, and unsupported
   assert.equal(userStylesheetSupported({}), false)
   assert.equal(mountUserStylesheet({}, '.a{}'), false)
   assert.equal(mountUserStylesheet(undefined, '.a{}'), false)
-})
-
-test('userCss never returns text for injection and syncs the constructed sheet instead', () => {
-  const { doc, sheet } = fakeDocument()
-  assert.equal(userCss({ css: '.a{color:red}' }, false, doc), '')
-  assert.equal(doc.adoptedStyleSheets.length, 1)
-  assert.equal(sheet().cssRules.length, 1)
-  // Safe appearance empties the sheet; a cleared stylesheet does the same.
-  userCss({ css: '.a{color:red}' }, true, doc)
-  assert.equal(sheet().cssRules.length, 0)
-  userCss({ css: '.a{color:red}' }, false, doc)
-  assert.equal(sheet().cssRules.length, 1)
-  userCss({}, false, doc)
-  assert.equal(sheet().cssRules.length, 0)
-  // Without a document there is nothing to do, and nothing throws.
-  assert.equal(userCss({ css: '.a{}' }, false, undefined), '')
 })
 
 test('an unchanged stylesheet is not re-parsed or re-sanitized on every render, and sheets are parsed offline before adoption', () => {

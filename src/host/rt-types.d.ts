@@ -66,8 +66,6 @@ export interface HostRuntime {
   answerWork: any
   /** @owner src/host/mobile.js */
   apiVersion: any
-  /** @owner src/host/appearance.js */
-  appearancePrefs: any
   /** @owner src/host/parts.js */
   applyBotPreset: any
   /** @owner src/host/models.js */
@@ -120,12 +118,6 @@ export interface HostRuntime {
   awaitSessionRelease: any
   /** @owner src/host/groups.js */
   backfillGroupLog: any
-  /** @owner src/host/appearance.js */
-  backgroundAdd: any
-  /** @owner src/host/appearance.js */
-  backgroundPicture: any
-  /** @owner src/host/appearance.js */
-  backgroundSweep: any
   /** @owner src/host/steer.js */
   backgroundWaitMs: any
   /** @owner src/host/room-reports.js */
@@ -1338,8 +1330,6 @@ export interface HostRuntime {
   sessionTokens: any
   /** @owner src/host/store.js */
   setCacheAffinity: any
-  /** @owner src/host/appearance.js */
-  setChatBackground: any
   /** @owner src/host/roster.js */
   setFlags: any
   /** @owner src/host/roster.js */
@@ -1372,12 +1362,6 @@ export interface HostRuntime {
   shouldMoveForeground: any
   /** @owner src/host/bot-tasks.js */
   shouldSpawnPeerTask: any
-  /** @owner src/host/side-app.js */
-  sideAppEndpoint: any
-  /** @owner src/host/side-app.js */
-  sideAppInternals: any
-  /** @owner src/host/side-app.js */
-  sideAppOpensView: any
   /** @owner src/host/side.js */
   sideAsk: any
   /** @owner src/host/side.js */

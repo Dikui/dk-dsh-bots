@@ -814,6 +814,7 @@ export function install(rt) {
     }
     if (migrateLocalRoutes(state)) migrated = true
     if (migrateRemovedLocalAgents(state)) migrated = true
+    if (migrateRemovedAppearanceAndProviders(state)) migrated = true
     // A team from before several Main Bots were allowed names a single one.
     if (!Array.isArray(state.mainBotIds)) state.mainBotIds = []
     if ('mainBotId' in state) {
@@ -2035,6 +2036,33 @@ export function migrateRemovedLocalAgents(state) {
       changed = true
     } else if (isLocalAgentRoute(providerOf(bot.appliedModel))) {
       delete bot.appliedModel
+      changed = true
+    }
+  }
+  return changed
+}
+
+// Appearance, custom themes, chat backgrounds, and external secret providers (1Password)
+// were removed in Batch 5: clear legacy persisted fields so stale CSS/backgrounds do not stick.
+export function migrateRemovedAppearanceAndProviders(state) {
+  let changed = false
+  if (state.prefs && typeof state.prefs === 'object') {
+    for (const key of ['appearance', 'themes', 'secretProviders']) {
+      if (Object.hasOwn(state.prefs, key)) {
+        delete state.prefs[key]
+        changed = true
+      }
+    }
+  }
+  for (const bot of Object.values(state.bots ?? {})) {
+    if (bot && typeof bot === 'object' && Object.hasOwn(bot, 'background')) {
+      delete bot.background
+      changed = true
+    }
+  }
+  for (const room of Object.values(state.rooms ?? {})) {
+    if (room && typeof room === 'object' && Object.hasOwn(room, 'background')) {
+      delete room.background
       changed = true
     }
   }

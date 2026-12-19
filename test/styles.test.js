@@ -592,8 +592,7 @@ test('sidebar list scrollbars auto-hide when idle and reveal on scroll or thumb 
   assert.match(sidebar, /onScroll:\s*onListScroll/)
 })
 
-test('lively alert question badge stays inside sidebar tile, row, and rail highlight bounds across standard and compact density', async () => {
-  const { appearanceCss } = await import('../src/client/appearance.js')
+test('lively alert question badge stays inside sidebar tile, row, and rail highlight bounds', () => {
   const { module } = bench([])
   const css = module.exports.SHELL_CSS
   const runCase = (extraCss = '') => {
@@ -663,18 +662,5 @@ test('lively alert question badge stays inside sidebar tile, row, and rail highl
     const peakClearance = clearance + restTop + hopPx - ringPx
     assert.ok(restClearance >= 4, `standard ${id}: rest badge clears highlight top edge by ${restClearance.toFixed(1)}px`)
     assert.ok(peakClearance >= 2, `standard ${id}: bounced badge stays inside highlight top edge by ${peakClearance.toFixed(1)}px`)
-  }
-
-  // Compact density tightens row/rail badge tokens via container inheritance so badges still stay inside highlights.
-  const compact = runCase(appearanceCss({ appearance: { density: 'compact' } }))
-  const cRailClearance = (Number.parseFloat(compact.getComputedStyle(compact.document.querySelector('.bt-rail .bt-row')).height) - 44) / 2
-  const cRowClearance = (Number.parseFloat(compact.getComputedStyle(compact.document.querySelector('body > .bt-row')).minHeight) - 36) / 2
-  assert.equal(cRailClearance, 2)
-  assert.equal(cRowClearance, 4)
-  for (const [id, clearance] of [['rail-q', cRailClearance], ['row-q', cRowClearance], ['row-whale-q', cRowClearance]]) {
-    const restTop = propPxOf(compact, id, '--bt-q-top', baseTop)
-    const hopPx = propPxOf(compact, id, '--bt-q-hop', baseHop)
-    const peakClearance = clearance + restTop + hopPx - ringPx
-    assert.ok(peakClearance >= 0.5, `compact ${id}: bounced badge stays inside highlight top edge by ${peakClearance.toFixed(1)}px`)
   }
 })

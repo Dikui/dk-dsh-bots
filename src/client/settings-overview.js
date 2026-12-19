@@ -5,7 +5,6 @@ import { KeyIcon } from './secret-card.js'
 import { modelLine } from './bot-models-page.js'
 import { modelRefOf } from './bot-model-batch.js'
 import { nextText, useSchedules } from './schedules.js'
-import { effectsOf, layoutOf, themesOf } from './themes.js'
 import { isLocalRoute } from './agent-routes.js'
 import { t } from './i18n.js'
 
@@ -106,7 +105,6 @@ const uniq = list => [...new Set(list.filter(Boolean))]
 function Tiles({ roster, actions, icons, missing, onNavigate }) {
   const navigate = onNavigate ?? actions.openSettings
   const schedules = useSchedules(actions)
-  const prefs = roster.prefs ?? {}
   const models = roster.models ?? []
   const usable = models.filter(entry => entry.needsKey !== true && !isLocalRoute(entry.ref))
   const keyless = missing.map(entry => entry.provider.name)
@@ -118,9 +116,6 @@ function Tiles({ roster, actions, icons, missing, onNavigate }) {
   const tasks = (schedules?.tasks ?? []).filter(task => task.status === 'active')
   const soonest = [...tasks].sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0]
 
-  const themes = themesOf(prefs)
-  const theme = themes[prefs.theme] ?? themes.deepseek
-
   return h('section', { className: 'bt-ov-tiles', 'aria-label': t('Overview') },
     h(Tile, { icon: icons.models, title: t('Models'), onOpen: () => navigate('models'), value: usable.length, unit: t('models') },
       providers.slice(0, 3).map(name => h(Chip, { key: name }, name)),
@@ -128,14 +123,7 @@ function Tiles({ roster, actions, icons, missing, onNavigate }) {
     h(Tile, { icon: icons.capabilities, title: t('Tools'), onOpen: () => navigate('capabilities'), value: capabilities.length, unit: t('capabilities') },
       secrets.length > 0 ? h(Chip, null, t('Secrets {count}', { count: secrets.length })) : null),
     h(Tile, { icon: icons.schedules, title: t('Scheduled tasks'), onOpen: () => navigate('schedules'), value: tasks.length, unit: t('active') },
-      soonest ? h('span', { className: 'bt-ov-meta' }, nextText(soonest)) : null),
-    h(Tile, {
-      icon: icons.appearance, title: t('Appearance'), onOpen: () => navigate('appearance'),
-      value: theme.own ? theme.label : t(theme.label),
-      extra: h('span', { className: 'bt-ov-swatch', 'aria-hidden': true },
-        h('span', { style: { background: theme.light.bg } }, h('i', { style: { background: theme.light.accent } })),
-        h('span', { style: { background: theme.dark.bg } }, h('i', { style: { background: theme.dark.accent } }))),
-    }, h('span', { className: 'bt-ov-meta' }, [layoutOf(prefs) === 'flat' ? t('Flat') : t('Bubble'), effectsOf(prefs) === 'full' ? null : effectsOf(prefs) === 'reduced' ? t('Reduced') : t('None')].filter(Boolean).join(' · '))))
+      soonest ? h('span', { className: 'bt-ov-meta' }, nextText(soonest)) : null))
 }
 
 // Phone width: the page list, as rows under the team.
