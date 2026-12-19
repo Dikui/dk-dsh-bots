@@ -28367,16 +28367,23 @@ body[data-bt-layout=flat] .bt-claim{margin-left:0}
 .bt-create-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:6px 12px;border-bottom:1px solid var(--bt-line);box-sizing:border-box}
 .bt-create-gap{width:28px}
 .bt-create-title{font-size:14px;line-height:20px;font-weight:500}
-.bt-create-body{flex:1;overflow-y:auto;padding:28px 16px 32px;display:flex;justify-content:center}
-.bt-create-card{width:100%;max-width:400px;display:flex;flex-direction:column;gap:18px;animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both,bt-veil-in .22s ease-out both}
+.bt-create-body{flex:1;overflow-y:auto;padding:24px 16px 36px;display:flex;justify-content:center;align-items:flex-start}
+.bt-create-card{width:100%;max-width:440px;display:flex;flex-direction:column;gap:16px;animation:bt-q-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} both,bt-veil-in .22s ease-out both}
+.bt-create-section{display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-sizing:border-box}
+.bt-create-section .bt-field{gap:6px}
+.bt-create-section .bt-field-label{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink)}
+.bt-create-section .bt-input{padding:0 12px;font-size:13px;background:var(--bt-main)}
+.bt-create-section .bt-input-area.bt-create-instructions{min-height:76px;padding:9px 12px;line-height:19px}
+.bt-create-section .bt-model-trigger[data-wide]{height:36px;min-height:36px;border:1px solid var(--bt-line);background:var(--bt-main)}
+.bt-create-section .bt-model-trigger[data-wide]:hover,.bt-create-section .bt-model-trigger[data-wide][aria-expanded=true]{background:var(--bt-hover)}
 .bt-create-preview{display:flex;flex-direction:column;align-items:center;gap:10px}
 .bt-create-pop{display:inline-flex;animation:bt-create-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} both}
 @keyframes bt-create-pop{from{transform:scale(.72);opacity:.4}}
 .bt-create-name{font-size:17px;line-height:24px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-create-step{font-size:12px;line-height:16px;color:var(--bt-ink-2);margin-bottom:-10px}
-.bt-create-looks{display:flex;flex-direction:column;gap:10px;padding:10px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-sizing:border-box}
+.bt-create-looks{display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);box-sizing:border-box}
 .bt-create-lookbar{justify-content:center}
-.bt-create-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:4px}
+.bt-create-foot{display:flex;justify-content:flex-end;gap:10px;padding-top:4px}
 .bt-create-go{height:36px;padding:0 20px}
 @media (prefers-reduced-motion:reduce){.bt-create-card,.bt-create-pop{animation:none}}
 .bt-send{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:40px;min-width:40px;border-radius:999px;border:0;background:var(--bt-accent);color:var(--bt-accent-ink,#fff);font-size:14px;padding:0 14px;text-decoration:none;cursor:pointer;flex:none;white-space:nowrap}
@@ -28516,9 +28523,10 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-danger{color:var(--bt-danger)}
 
 /* Bot settings: fields, the avatar editor popover, and the details-pane sub-view. */
-.bt-field{display:flex;flex-direction:column;gap:6px}
+.bt-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .bt-field-label{font-size:13px;line-height:18px;font-weight:500}
 .bt-input{width:100%;box-sizing:border-box;height:36px;border:.5px solid var(--bt-line-2);border-radius:8px;padding:0 11px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;outline:none;transition:border-color .14s ease,box-shadow .14s ease,background-color .14s ease}
+.bt-input::placeholder{color:var(--bt-ink-3);opacity:1}
 .bt-input:hover:not(:disabled):not(:focus){border-color:color-mix(in srgb,var(--bt-ink) 24%,transparent)}
 .bt-input:focus{border-color:var(--bt-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-input-area{height:auto;min-height:96px;padding:8px 11px;line-height:18px;resize:vertical}
@@ -29680,9 +29688,9 @@ body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger){backgrou
 body[data-ds-dark-theme] .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger):hover:not(:disabled){background:color-mix(in srgb,var(--bt-ink) 11%,var(--bt-card))}
 .bt-soft-sm.bt-with-icon:not(.bt-tour-trigger) svg{width:12px;height:12px;opacity:.75;flex:none}
 .bt-tag-admin{display:inline-flex;align-items:center;gap:4px}
-.bt-create-inline{padding:20px;border:.5px solid var(--bt-glass-rim);border-radius:12px;background:var(--bt-card);box-shadow:var(--bt-card-shadow)}
+.bt-create-inline{padding:0}
 .bt-create-inline .bt-create-card{max-width:none;animation:none}
-.bt-create-inline .bt-create-looks{max-width:340px;width:100%;align-self:center;background:var(--bt-main);border:.5px solid var(--bt-line-2)}
+.bt-create-inline .bt-create-looks{width:100%}
 .bt-panel-view>[data-move=in]{animation:bt-page-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards,bt-veil-in .2s ease-out backwards}
 .bt-panel-view>[data-move=out]{animation:bt-page-out ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing} backwards,bt-veil-in .2s ease-out backwards}
 .bt-panel-view>:is([data-move=in],[data-move=out]):nth-child(2){animation-delay:25ms}
@@ -43491,6 +43499,16 @@ var REPLY_KIND = "user-question-reply";
 var REPLY_SOURCE_KIND = "deep-view-reply";
 var isRecord2 = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 function resolveViewInput(title, view, base = void 0) {
+  if (base === void 0 && typeof view === "string" && view.length <= LANG_SOURCE_MAX_CHARS && view.trimStart().startsWith("{")) {
+    try {
+      view = JSON.parse(view);
+    } catch {
+      return { error: "The view is not JSON data." };
+    }
+    if (isRecord2(view.view) && view.type === void 0) {
+      return { error: "Pass the show_view arguments separately. The view field must contain only the component." };
+    }
+  }
   if (typeof view !== "string") {
     const shown2 = checkShownView(title, view);
     return shown2.error !== void 0 ? { error: shown2.error } : { shown: shown2 };
@@ -45147,10 +45165,11 @@ function ComposerDraftChoice(props) {
 }
 
 // src/deep-view/react/canvas/design-system.js
+var SANDBOX_SANS_FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
 var SANDBOX_DESIGN_SYSTEM_CSS = `
 .dvui-root {
   color: var(--dsw-alias-label-primary);
-  font-family: inherit;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-size: 14px;
   line-height: 22px;
   min-width: 0;
@@ -45397,9 +45416,44 @@ function createCaptureCode(nonce, options) {
   const rawNonceExpr = options?.rawNonceExpr === true;
   const nonceExpr = rawNonceExpr ? nonce : JSON.stringify(nonce);
   const hostNonceExpr = rawNonceExpr ? hostNonce : JSON.stringify(hostNonce);
-  const sizingCss = 'html[data-card-sizing="viewport"],html[data-card-sizing="viewport"]>body{height:100%;margin:0}html[data-card-sizing="content"]{height:auto}html[data-card-sizing="content"]>body{height:auto;min-height:0;margin:0;overflow-y:hidden}';
+  const sizingCss = "html{font-family:" + SANDBOX_SANS_FONT_STACK + ';font-size:14px;line-height:1.5;color:var(--dsw-alias-label-primary);-webkit-text-size-adjust:100%}html :where(*,*::before,*::after){box-sizing:border-box}html[data-card-sizing="viewport"],html[data-card-sizing="viewport"]>body{height:100%;margin:0}html[data-card-sizing="content"]{height:auto;overflow-y:hidden}html[data-card-sizing="content"]>body{height:auto;min-height:0;margin:0;overflow-y:hidden}html:where([data-card-sizing="content"])>:where(body){padding:12px}';
   return [
     "(function(nonce,sizing,initTheme,sizingCss,designCss,hostNonce){",
+    "function makeMemStorage(){",
+    "var map=Object.create(null);",
+    "var api={",
+    "getItem:function(k){var s=String(k);return Object.prototype.hasOwnProperty.call(map,s)?map[s]:null},",
+    "setItem:function(k,v){map[String(k)]=String(v)},",
+    "removeItem:function(k){delete map[String(k)]},",
+    "clear:function(){map=Object.create(null)},",
+    "key:function(i){var keys=Object.keys(map);var n=Number(i)||0;return n>=0&&n<keys.length?keys[n]:null}",
+    "};",
+    "Object.defineProperty(api,'length',{configurable:true,enumerable:false,get:function(){return Object.keys(map).length}});",
+    "if(typeof Proxy==='function'){",
+    "return new Proxy(api,{",
+    "get:function(t,p){if(typeof p==='string'&&!(p in t)&&Object.prototype.hasOwnProperty.call(map,p))return map[p];var v=t[p];return typeof v==='function'?v.bind(t):v},",
+    "set:function(t,p,v){if(typeof p==='string'&&!(p in t)){map[p]=String(v);return true}t[p]=v;return true},",
+    "deleteProperty:function(t,p){if(typeof p==='string'&&Object.prototype.hasOwnProperty.call(map,p)){delete map[p];return true}return true},",
+    "has:function(t,p){return(typeof p==='string'&&Object.prototype.hasOwnProperty.call(map,p))||(p in t)},",
+    "ownKeys:function(){return Object.keys(map)},",
+    "getOwnPropertyDescriptor:function(t,p){if(typeof p==='string'&&Object.prototype.hasOwnProperty.call(map,p))return{value:map[p],writable:true,enumerable:true,configurable:true};return Object.getOwnPropertyDescriptor(t,p)}",
+    "});",
+    "}",
+    "return api;",
+    "}",
+    "function ensureStorage(prop){",
+    "try{var cur=window[prop];if(cur&&typeof cur.getItem==='function')return}catch(e){}",
+    "try{Object.defineProperty(window,prop,{configurable:true,enumerable:true,value:makeMemStorage()})}catch(e){}",
+    "}",
+    "ensureStorage('localStorage');ensureStorage('sessionStorage');",
+    "if(typeof history==='object'&&history){",
+    "['pushState','replaceState'].forEach(function(fn){",
+    "var origFn=history[fn];",
+    "if(typeof origFn==='function'){",
+    "try{history[fn]=function(state,title,url){try{return origFn.call(this,state,title,url)}catch(e){if(e&&e.name==='SecurityError')return;throw e}}}catch(e){}",
+    "}",
+    "});",
+    "}",
     "var rootEl=document.documentElement;",
     "if(rootEl)rootEl.setAttribute('data-card-sizing',sizing);",
     "function mountStyle(id,cssText){",
@@ -45472,7 +45526,31 @@ function createCaptureCode(nonce, options) {
     "send('console',parts.join(' '));",
     "return orig.apply(this,arguments);",
     "};",
-    "var lastHeight=0,lastOverflow=false;",
+    "var lastHeight=0,lastOverflow=false,overflowSynced=false,appliedOverflow=false,mo=null,domEpoch=1,lastResizeEpoch=0,runawaySteps=0;",
+    "function bumpEpoch(){domEpoch++;runawaySteps=0}",
+    "function hasRunningAnimation(){",
+    "if(typeof document.getAnimations!=='function')return false;",
+    "try{",
+    "var anims=document.getAnimations();",
+    "for(var i=0;i<anims.length;i++){",
+    "var a=anims[i];",
+    "if(!a||a.playState!=='running')continue;",
+    "var t=a.effect&&typeof a.effect.getTiming==='function'?a.effect.getTiming():null;",
+    "if(t&&t.iterations===Infinity)continue;",
+    "return true;",
+    "}",
+    "}catch(e){}",
+    "return false;",
+    "}",
+    "function syncOverflow(wantAuto){",
+    "if(overflowSynced&&appliedOverflow===wantAuto)return;",
+    "overflowSynced=true;",
+    "appliedOverflow=wantAuto;",
+    "var r=document.documentElement,b=document.body;",
+    "if(r)r.style.overflowY=wantAuto?'auto':'hidden';",
+    "if(b)b.style.overflowY=wantAuto?'auto':'hidden';",
+    "if(mo)mo.takeRecords();",
+    "}",
     "function emitResize(){",
     "if(sizing!=='content')return;",
     "var b=document.body,r=document.documentElement;",
@@ -45480,19 +45558,39 @@ function createCaptureCode(nonce, options) {
     "var raw=Math.ceil(Math.max(b?b.scrollHeight:0,b&&!quirks?b.offsetHeight:0,r&&!quirks?r.offsetHeight:0));",
     "if(raw<=0)return;",
     "var over=raw>" + CANVAS_INLINE_MAX_HEIGHT + ";",
-    "if(b)b.style.overflowY=over?'auto':'hidden';",
     "var clamped=Math.min(" + CANVAS_INLINE_MAX_HEIGHT + ",Math.max(" + CANVAS_INLINE_MIN_HEIGHT + ",raw));",
     "if(Math.abs(clamped-lastHeight)<1&&over===lastOverflow)return;",
-    "lastHeight=clamped;lastOverflow=over;",
+    "if(hasRunningAnimation()){",
+    "runawaySteps=0;",
+    "}else if(lastHeight>0&&clamped>lastHeight&&domEpoch===lastResizeEpoch){",
+    "runawaySteps++;",
+    "if(runawaySteps>=3){syncOverflow(true);return;}",
+    "}else{runawaySteps=0}",
+    "syncOverflow(over);",
+    "lastHeight=clamped;lastOverflow=over;lastResizeEpoch=domEpoch;",
     "var msg={type:" + JSON.stringify(CANVAS_RESIZE_EVENT) + ",nonce:nonce,height:clamped,overflow:over};",
     "try{parent.postMessage(msg,'*')}catch(e){}",
     "}",
+    "function bumpAndResize(){bumpEpoch();emitResize()}",
     "if(sizing==='content'){",
-    "addEventListener('load',emitResize);",
+    "addEventListener('load',bumpAndResize);",
+    "document.addEventListener('load',bumpAndResize,true);",
+    "addEventListener('transitionend',bumpAndResize,true);",
+    "addEventListener('animationend',bumpAndResize,true);",
+    "if(document.fonts){",
+    "if(document.fonts.ready&&typeof document.fonts.ready.then==='function')document.fonts.ready.then(bumpAndResize,function(){});",
+    "if(typeof document.fonts.addEventListener==='function')document.fonts.addEventListener('loadingdone',bumpAndResize);",
+    "}",
+    "['pointerdown','click','keydown','input','change'].forEach(function(ev){addEventListener(ev,bumpEpoch,true)});",
+    "if(typeof MutationObserver==='function'&&rootEl){",
+    "mo=new MutationObserver(bumpEpoch);",
+    "mo.observe(rootEl,{childList:true,subtree:true,attributes:true,characterData:true});",
+    "}",
     "if(typeof ResizeObserver==='function'){",
     "var ro=new ResizeObserver(function(){emitResize()});",
     "if(rootEl)ro.observe(rootEl);",
-    "addEventListener('DOMContentLoaded',function(){if(document.body)ro.observe(document.body);emitResize()},{once:true});",
+    "if(document.body)ro.observe(document.body);",
+    "addEventListener('DOMContentLoaded',function(){bumpEpoch();if(document.body)ro.observe(document.body);emitResize()},{once:true});",
     "}",
     "}",
     "var readySent=false;",
@@ -46586,7 +46684,33 @@ function streamRuntime(nonce, hostNonce, rawNonceExpr = false) {
     "}",
     "return false;",
     "}",
-    "function scrub(node){",
+    'var lastBodyTag="";',
+    "function findBodyTag(html){",
+    'var re=/<body(?:\\s|>|\\/|$)/ig,m,out="";',
+    "while((m=re.exec(html))){",
+    "var i=m.index+5,q=0,len=html.length;",
+    "while(i<len){var ch=html.charCodeAt(i);if(q){if(ch===q)q=0;}else if(ch===34||ch===39){q=ch;}else if(ch===62){i++;break;}i++;}",
+    'out+=html.slice(m.index,i)+"\\u0000";',
+    "}",
+    "return out;",
+    "}",
+    "function extractBodyShell(html){",
+    'if(!/<body(?:\\s|>|\\/|$)/i.test(html)||typeof DOMParser!=="function")return{cls:"",style:""};',
+    "try{",
+    'var doc=new DOMParser().parseFromString(html,"text/html");',
+    "var b=doc&&doc.body;",
+    'return{cls:(b&&b.getAttribute("class"))||"",style:(b&&b.getAttribute("style"))||""};',
+    '}catch(e){return{cls:"",style:""};}',
+    "}",
+    "function syncRootShell(shell){",
+    'var nextCls=shell.cls||"";',
+    'if(nextCls){if(root.getAttribute("class")!==nextCls)root.setAttribute("class",nextCls);}',
+    'else if(root.hasAttribute("class"))root.removeAttribute("class");',
+    'var nextStyle=shell.style||"";',
+    'if(nextStyle){if(root.getAttribute("style")!==nextStyle)root.setAttribute("style",nextStyle);}',
+    'else if(root.hasAttribute("style"))root.removeAttribute("style");',
+    "}",
+    "function scrub(node,final){",
     'var all=node.querySelectorAll("*");',
     "for(var i=0;i<all.length;i++){",
     "var el=all[i];",
@@ -46595,11 +46719,31 @@ function streamRuntime(nonce, hostNonce, rawNonceExpr = false) {
     "if(SMIL_TAGS.indexOf(tag)!==-1&&isUnsafeSmil(el)){if(el.parentNode)el.parentNode.removeChild(el);continue;}",
     'if(tag==="META"&&/^\\s*refresh\\s*$/i.test(el.getAttribute("http-equiv")||"")){if(el.parentNode)el.parentNode.removeChild(el);continue;}',
     "var attrs=el.attributes;",
+    "var heldHandlers=null;",
     "for(var a=attrs.length-1;a>=0;a--){",
     "var at=attrs[a];",
     'var name=(at.name||"").toLowerCase();',
-    'if(name==="srcdoc"||name.indexOf("on")===0||isScriptUrl(name,at.value))el.removeAttribute(at.name);',
+    'if(name==="data-dvui-handlers"){el.removeAttribute(at.name);continue;}',
+    'if(name==="srcdoc"||isScriptUrl(name,at.value)){el.removeAttribute(at.name);continue;}',
+    'if(name.indexOf("on")===0){',
+    "if(final){if(!heldHandlers)heldHandlers=[];heldHandlers.push([name,at.value]);}",
+    "el.removeAttribute(at.name);",
     "}",
+    "}",
+    'if(heldHandlers)el.setAttribute("data-dvui-handlers",JSON.stringify(heldHandlers));',
+    "}",
+    "}",
+    "function restoreHandlers(){",
+    'var list=root.querySelectorAll("[data-dvui-handlers]");',
+    "for(var i=0;i<list.length;i++){",
+    "var el=list[i];",
+    'var raw=el.getAttribute("data-dvui-handlers");',
+    'el.removeAttribute("data-dvui-handlers");',
+    "if(!raw)continue;",
+    "try{",
+    "var pairs=JSON.parse(raw);",
+    'if(Array.isArray(pairs)){for(var j=0;j<pairs.length;j++){var p=pairs[j];if(Array.isArray(p)&&typeof p[0]==="string"&&p[0].indexOf("on")===0&&typeof p[1]==="string")el.setAttribute(p[0],p[1]);}}',
+    "}catch(e){}",
     "}",
     "}",
     "function hold(node,attr,held){if(node.hasAttribute(attr)){node.setAttribute(held,node.getAttribute(attr));node.removeAttribute(attr);}}",
@@ -46623,10 +46767,12 @@ function streamRuntime(nonce, hostNonce, rawNonceExpr = false) {
     "}",
     "}",
     "function parse(html,final){",
+    "var bodyTag=findBodyTag(html);",
+    "if(final||bodyTag!==lastBodyTag){lastBodyTag=bodyTag;syncRootShell(extractBodyShell(html));}",
     'var tpl=document.createElement("template");',
     "tpl.innerHTML=html;",
     "neutralize(tpl.content);",
-    "scrub(tpl.content);",
+    "scrub(tpl.content,final);",
     "if(!final)deferLoads(tpl.content);",
     'var holder=document.createElement("div");',
     "holder.appendChild(tpl.content);",
@@ -46647,11 +46793,14 @@ function streamRuntime(nonce, hostNonce, rawNonceExpr = false) {
     "var finalized=false,pending=null,scheduled=false;",
     "function apply(html,final){",
     "var holder=parse(html,final);",
-    "morphdom(root,holder,{childrenOnly:true,onBeforeElUpdated:function(fromEl){",
-    "if(isControl(fromEl)&&(touched.indexOf(fromEl)!==-1||fromEl===document.activeElement))return false;",
+    "morphdom(root,holder,{childrenOnly:true,onBeforeElUpdated:function(fromEl,toEl){",
+    "if(isControl(fromEl)&&(touched.indexOf(fromEl)!==-1||fromEl===document.activeElement)){",
+    'if(final&&toEl&&toEl.hasAttribute("data-dvui-handlers"))fromEl.setAttribute("data-dvui-handlers",toEl.getAttribute("data-dvui-handlers"));',
+    "return false;",
+    "}",
     "return true;",
     "}});",
-    "if(final){finalized=true;runScripts();}",
+    "if(final){finalized=true;restoreHandlers();runScripts();}",
     "}",
     "function schedule(html,final){",
     "if(finalized)return;",
@@ -51746,7 +51895,7 @@ function startModel(roster) {
   const usable = modelsFor(roster.models).filter((model2) => model2.needsKey !== true);
   return (usable.find((model2) => model2.ref === roster.prefs?.defaultBotModel) ?? usable.find((model2) => model2.ref === roster.defaultModel) ?? usable[0])?.ref ?? "";
 }
-function createPayload({ name, look, image, model: model2, effort, brief, role, instructions, ownLook = false, sectionId }) {
+function createPayload({ name, look, image, model: model2, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId }) {
   const badge = !image && !ownLook && isLocalRoute(model2) ? agentAvatar(String(model2).split("/")[0]) : void 0;
   const payload = { name, color: look.color, avatar: image ? { shape: look.shape, image } : badge !== void 0 ? { shape: look.shape, image: badge.image } : { shape: look.shape } };
   if (model2) payload.model = model2;
@@ -51756,6 +51905,17 @@ function createPayload({ name, look, image, model: model2, effort, brief, role, 
   if (cleanRole) payload.role = cleanRole;
   const cleanInstructions = String(instructions ?? "").trim();
   if (cleanInstructions) payload.instructions = cleanInstructions;
+  const cleanWorkDir = String(workDir ?? "").trim();
+  if (cleanWorkDir) payload.workDir = cleanWorkDir;
+  const seenExtras = new Set(cleanWorkDir ? [cleanWorkDir] : []);
+  const cleanExtraDirs = [];
+  for (const dir of extraDirs ?? []) {
+    const clean = String(dir ?? "").trim();
+    if (!clean || seenExtras.has(clean)) continue;
+    seenExtras.add(clean);
+    cleanExtraDirs.push(clean);
+  }
+  if (cleanExtraDirs.length > 0) payload.extraDirs = cleanExtraDirs;
   if (sectionId) payload.sectionId = sectionId;
   return payload;
 }
@@ -59140,7 +59300,7 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
     actions.openMenu({ kind: "bot", id, x: event.clientX, y: event.clientY });
   };
   const pinned = bot.pinned === true && !tile;
-  const label = [bot.name, main ? t("Main Bot") : "", pinned ? t("Pinned") : "", running || away ? t("Working") : "", waitsFor, waitLine || deferredWaitLine || "", unread ? t("Unread activity") : ""].filter(Boolean).join(", ");
+  const label = [bot.name, bot.role ?? "", main ? t("Main Bot") : "", pinned ? t("Pinned") : "", running || away ? t("Working") : "", waitsFor, waitLine || deferredWaitLine || "", unread ? t("Unread activity") : ""].filter(Boolean).join(", ");
   if (tile && wide) {
     return (0, import_react49.createElement)("div", { className: "bt-tile-wrap" }, (0, import_react49.createElement)(
       "button",
@@ -59188,7 +59348,7 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
     wide ? (0, import_react49.createElement)(
       "span",
       { className: "bt-row-body" },
-      (0, import_react49.createElement)("span", { className: "bt-row-name" }, (0, import_react49.createElement)("span", { className: "bt-row-title" }, bot.name), pinned ? (0, import_react49.createElement)(PinMark) : null),
+      (0, import_react49.createElement)("span", { className: "bt-row-name" }, (0, import_react49.createElement)("span", { className: "bt-row-title" }, bot.name), bot.role ? (0, import_react49.createElement)("span", { className: "bt-tag" }, bot.role) : null, pinned ? (0, import_react49.createElement)(PinMark) : null),
       waitLine ? previewLine("bt-row-preview bt-row-preview-wait", waitLine, askTime) : runningLine ? (0, import_react49.createElement)("span", { className: "bt-row-preview" }, runningLine) : awayLine ? previewLine("bt-row-preview", (0, import_react49.createElement)(Shimmer, null, awayLine), awayTime) : deferredWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", deferredWaitLine, askTime) : waitsFor ? previewLine("bt-row-preview", waitsFor, waitsTime) : preview ? (0, import_react49.createElement)("span", { className: "bt-row-preview" }, preview) : null
     ) : null,
     wide && alert && !active ? (0, import_react49.createElement)("span", { className: "bt-unread bt-unread-wait", "aria-hidden": true }) : wide && unread && !active ? (0, import_react49.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && !active && (alert || unread) ? (0, import_react49.createElement)("span", { className: `bt-dot${alert ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
@@ -66656,7 +66816,8 @@ function FolderMenu({
   onPick,
   onCommit,
   wide = false,
-  disabled = false
+  disabled = false,
+  portalRef
 }) {
   const committedSel = normalizeSelection(value, extraDirs);
   const allowMultiple = multiple && !team && typeof onCommit === "function";
@@ -66872,7 +67033,9 @@ function FolderMenu({
     const isMulti = multiRef.current;
     activeRef.current = false;
     close();
-    void run2(Promise.resolve(actions.folderPick()).then((path) => {
+    const invoke = typeof run2 === "function" ? run2 : (task) => Promise.resolve(task).catch(() => {
+    });
+    void invoke(Promise.resolve(actions.folderPick()).then((path) => {
       if (allowMultiple && isMulti) {
         const next = path ? applyFolderOp(base, { type: "addMany", paths: [path], teamPath: tp }) : base;
         if (path) rememberEntries([path]);
@@ -67238,7 +67401,7 @@ function FolderMenu({
       { ref: menu, className: `bt-menu bt-model-menu bt-folder-menu${shownPlace.bottom !== void 0 ? " bt-menu-up" : ""}`, role: "menu", "aria-label": team ? t("Team workspace") : t("Working folder"), style: shownPlace, "data-leaving": leaving || void 0 },
       shownView,
       problem2 ? (0, import_react66.createElement)("div", { className: "bt-folder-error", role: "alert" }, problem2) : null
-    ), document.body) : null
+    ), portalRef?.current ?? document.body) : null
   );
 }
 function WorkingFolders({
@@ -67251,7 +67414,8 @@ function WorkingFolders({
   actions,
   run: run2,
   onChange,
-  disabled = false
+  disabled = false,
+  portalRef
 }) {
   const serverSel = normalizeSelection(workDir, extraDirs);
   const serverKey = selectionKey(serverSel);
@@ -67324,6 +67488,7 @@ function WorkingFolders({
     actions,
     run: run2,
     disabled,
+    portalRef,
     onCommit: commit
   } : {
     value: shown.workDir || void 0,
@@ -67333,6 +67498,7 @@ function WorkingFolders({
     actions,
     run: run2,
     disabled,
+    portalRef,
     onPick: (path) => onChangeRef.current({ workDir: path })
   };
   if (compact) return (0, import_react66.createElement)(FolderMenu, menuProps);
@@ -70348,18 +70514,24 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const [reading, readModels] = useAgentModels(actions);
   const [role, setRole] = (0, import_react74.useState)("");
   const [instructions, setInstructions] = (0, import_react74.useState)("");
+  const [workDir, setWorkDir] = (0, import_react74.useState)("");
+  const [extraDirs, setExtraDirs] = (0, import_react74.useState)([]);
   const local = isLocalRoute(model2);
   const fallbackName = freshBotName(roster, t("New Bot"));
   const finalName = name.trim() || fallbackName;
   const clash = roster.bots.some((bot) => bot.name.toLowerCase() === finalName.toLowerCase());
   const problem2 = nameProblem(finalName);
   const blocked = busy || clash || Boolean(problem2);
+  const runFolder = (task) => Promise.resolve(task).catch((failure) => {
+    setError(failure?.message ?? String(failure));
+    return false;
+  });
   const create = async () => {
     if (blocked) return;
     setError("");
     setBusy(true);
     try {
-      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model: model2, effort, brief, role, instructions, ownLook, sectionId: start?.sectionId }));
+      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model: model2, effort, brief, role, instructions, workDir, extraDirs, ownLook, sectionId: start?.sectionId }));
       onCreated(bot);
     } catch (failure) {
       setError(failure?.message ?? String(failure));
@@ -70435,56 +70607,82 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
       setLibrary(false);
     } }) : null,
     (0, import_react74.createElement)(
-      "label",
-      { className: "bt-field" },
-      (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Name")),
-      (0, import_react74.createElement)("input", {
-        className: "bt-input",
-        autoFocus: !inline,
-        value: name,
-        placeholder: fallbackName,
-        maxLength: 40,
-        "aria-label": t("Name"),
-        onChange: (event) => setName(event.target.value),
-        onKeyDown: createOnEnter
-      }),
-      problem2 ? (0, import_react74.createElement)("span", { className: "bt-note bt-danger" }, hostText(problem2)) : clash ? (0, import_react74.createElement)("span", { className: "bt-note bt-danger" }, t("A Bot named {name} already exists", { name: finalName })) : null
-    ),
-    (0, import_react74.createElement)(
       "div",
-      { className: "bt-field" },
-      (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Role Mode")),
-      (0, import_react74.createElement)("input", { className: "bt-input", value: role, placeholder: t("Research, admin…"), maxLength: 24, "aria-label": t("Job title"), onChange: (event) => setRole(event.target.value), onKeyDown: createOnEnter }),
-      (0, import_react74.createElement)(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })
-    ),
-    (0, import_react74.createElement)(
-      "label",
-      { className: "bt-field" },
-      (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Instructions")),
-      (0, import_react74.createElement)("textarea", { className: "bt-input bt-input-area", value: instructions, placeholder: t("What this Bot is responsible for…"), "aria-label": t("Instructions"), onChange: (event) => setInstructions(event.target.value) })
-    ),
-    (0, import_react74.createElement)(
-      "div",
-      { className: "bt-field" },
-      (0, import_react74.createElement)("span", { className: "bt-field-label" }, local && reading ? (0, import_react74.createElement)(ReadingModels) : t("Model")),
-      (0, import_react74.createElement)(ModelMenu, {
-        bot: { id: "new-bot", name: finalName, model: model2 || void 0, effort },
-        roster,
-        actions,
-        wide: true,
-        sources: MODEL_SOURCES,
-        portalRef,
-        onPick: (ref) => {
-          const next = ref ?? "";
-          if (next !== model2) {
-            setModel(next);
-            setEffort(void 0);
+      { className: "bt-create-section" },
+      (0, import_react74.createElement)(
+        "label",
+        { className: "bt-field" },
+        (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Name")),
+        (0, import_react74.createElement)("input", {
+          className: "bt-input",
+          autoFocus: !inline,
+          value: name,
+          placeholder: fallbackName,
+          maxLength: 40,
+          "aria-label": t("Name"),
+          onChange: (event) => setName(event.target.value),
+          onKeyDown: createOnEnter
+        }),
+        problem2 ? (0, import_react74.createElement)("span", { className: "bt-note bt-danger" }, hostText(problem2)) : clash ? (0, import_react74.createElement)("span", { className: "bt-note bt-danger" }, t("A Bot named {name} already exists", { name: finalName })) : null
+      ),
+      (0, import_react74.createElement)(
+        "div",
+        { className: "bt-field" },
+        (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Role Mode")),
+        (0, import_react74.createElement)("input", { className: "bt-input", value: role, placeholder: t("Research, admin…"), maxLength: 24, "aria-label": t("Job title"), onChange: (event) => setRole(event.target.value), onKeyDown: createOnEnter }),
+        (0, import_react74.createElement)(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })
+      ),
+      (0, import_react74.createElement)(
+        "label",
+        { className: "bt-field" },
+        (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Instructions")),
+        (0, import_react74.createElement)("textarea", { className: "bt-input bt-input-area bt-create-instructions", value: instructions, placeholder: t("What this Bot is responsible for…"), "aria-label": t("Instructions"), onChange: (event) => setInstructions(event.target.value) })
+      ),
+      (0, import_react74.createElement)(
+        "div",
+        { className: "bt-field" },
+        (0, import_react74.createElement)("span", { className: "bt-field-label" }, t("Working folder")),
+        (0, import_react74.createElement)(FolderMenu, {
+          value: workDir || void 0,
+          extraDirs,
+          multiple: true,
+          wide: true,
+          portalRef,
+          actions,
+          run: runFolder,
+          onCommit: ({ workDir: nextDir = "", extraDirs: nextExtras = [] }) => {
+            setWorkDir(nextDir);
+            setExtraDirs(nextExtras);
           }
-          if (isLocalRoute(next)) readModels(routeOf(next));
-        },
-        onPickEffort: (picked) => setEffort(picked ?? null)
-      }),
-      !model2 ? (0, import_react74.createElement)("span", { className: "bt-note" }, modelsFor(roster.models).length > 0 ? t("Pick a model here, or the Bot asks for one in its chat.") : t("Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot's chat later.")) : null
+        })
+      )
+    ),
+    (0, import_react74.createElement)(
+      "div",
+      { className: "bt-create-section" },
+      (0, import_react74.createElement)(
+        "div",
+        { className: "bt-field" },
+        (0, import_react74.createElement)("span", { className: "bt-field-label" }, local && reading ? (0, import_react74.createElement)(ReadingModels) : t("Model")),
+        (0, import_react74.createElement)(ModelMenu, {
+          bot: { id: "new-bot", name: finalName, model: model2 || void 0, effort },
+          roster,
+          actions,
+          wide: true,
+          sources: MODEL_SOURCES,
+          portalRef,
+          onPick: (ref) => {
+            const next = ref ?? "";
+            if (next !== model2) {
+              setModel(next);
+              setEffort(void 0);
+            }
+            if (isLocalRoute(next)) readModels(routeOf(next));
+          },
+          onPickEffort: (picked) => setEffort(picked ?? null)
+        }),
+        !model2 ? (0, import_react74.createElement)("span", { className: "bt-note" }, modelsFor(roster.models).length > 0 ? t("Pick a model here, or the Bot asks for one in its chat.") : t("Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot's chat later.")) : null
+      )
     ),
     error ? (0, import_react74.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null,
     (0, import_react74.createElement)(

@@ -173,6 +173,25 @@ test('createDeepViewRichRoute & createDeepViewHtmlFrameRoute enforce strict CSP,
   const htmlBody = await htmlRes.text()
   assert.doesNotMatch(htmlBody, /alert\(1\)/)
   assert.match(htmlBody, /dvui-inline-html-root/)
+  for (const marker of [
+    'function makeMemStorage(){',
+    "ensureStorage('localStorage');ensureStorage('sessionStorage');",
+    'history[fn]=function(state,title,url)',
+    'function bumpEpoch(){domEpoch++;runawaySteps=0}',
+    'function hasRunningAnimation(){',
+    'if(runawaySteps>=3){syncOverflow(true);return;}',
+    'function findBodyTag(html){',
+    'function extractBodyShell(html){',
+    'function syncRootShell(shell){',
+    'function scrub(node,final){',
+    'function restoreHandlers(){',
+    'data-dvui-handlers',
+    'html :where(*,*::before,*::after){box-sizing:border-box}',
+    'html[data-card-sizing=\\"content\\"]{height:auto;overflow-y:hidden}',
+    'html:where([data-card-sizing=\\"content\\"])>:where(body){padding:12px}',
+  ]) {
+    assert.ok(htmlBody.includes(marker), `html frame route missing hardened marker: ${marker}`)
+  }
   const htmlEtag = htmlRes.headers.get('etag')
   assert.ok(htmlEtag)
   const html304 = await htmlRoute.fetch(new Request(`http://127.0.0.1/${DEEP_VIEW_HTML_FRAME_ROUTE}`, {

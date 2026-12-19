@@ -7,6 +7,7 @@ import { DEFAULT_SHAPES, DEFAULT_COLORS } from './characters.js'
 import { ChevronLeftIcon, CloseIcon } from './icons.js'
 import { Dialog } from './ui/dialog.js'
 import { createPayload, freshBotName, startModel } from './bot-draft.js'
+import { FolderMenu } from './folder-menu.js'
 import { MODEL_SOURCES, ModelMenu, useAgentModels } from './model-menu.js'
 import { agentAvatar, isLocalRoute, modelsFor, routeOf } from './agent-routes.js'
 import { hostText, t } from './i18n.js'
@@ -42,18 +43,24 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [reading, readModels] = useAgentModels(actions)
   const [role, setRole] = useState('')
   const [instructions, setInstructions] = useState('')
+  const [workDir, setWorkDir] = useState('')
+  const [extraDirs, setExtraDirs] = useState([])
   const local = isLocalRoute(model)
   const fallbackName = freshBotName(roster, t('New Bot'))
   const finalName = name.trim() || fallbackName
   const clash = roster.bots.some(bot => bot.name.toLowerCase() === finalName.toLowerCase())
   const problem = nameProblem(finalName)
   const blocked = busy || clash || Boolean(problem)
+  const runFolder = task => Promise.resolve(task).catch((failure) => {
+    setError(failure?.message ?? String(failure))
+    return false
+  })
   const create = async () => {
     if (blocked) return
     setError('')
     setBusy(true)
     try {
-      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model, effort, brief, role, instructions, ownLook, sectionId: start?.sectionId }))
+      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook, sectionId: start?.sectionId }))
       onCreated(bot)
     } catch (failure) {
       setError(failure?.message ?? String(failure))
@@ -89,40 +96,54 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         h('input', { ref: fileRef, type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', hidden: true, onChange: (event) => { const file = event.target.files?.[0]; event.target.value = ''; upload(file) } }))),
     // The library is a block of its own under the look, not a part of the button row.
     library ? h(AvatarLibraryPanel, { actions, onPick: entry => { setImage(entry.image); setLibrary(false) } }) : null,
-    h('label', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, t('Name')),
-      h('input', {
-        className: 'bt-input', autoFocus: !inline, value: name, placeholder: fallbackName, maxLength: 40, 'aria-label': t('Name'),
-        onChange: event => setName(event.target.value),
-        onKeyDown: createOnEnter,
-      }),
-      problem ? h('span', { className: 'bt-note bt-danger' }, hostText(problem))
-        : clash ? h('span', { className: 'bt-note bt-danger' }, t('A Bot named {name} already exists', { name: finalName })) : null),
-    h('div', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, t('Role Mode')),
-      h('input', { className: 'bt-input', value: role, placeholder: t('Research, admin…'), maxLength: 24, 'aria-label': t('Job title'), onChange: event => setRole(event.target.value), onKeyDown: createOnEnter }),
-      h(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })),
-    h('label', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, t('Instructions')),
-      h('textarea', { className: 'bt-input bt-input-area', value: instructions, placeholder: t('What this Bot is responsible for…'), 'aria-label': t('Instructions'), onChange: event => setInstructions(event.target.value) })),
-    h('div', { className: 'bt-field' },
-      h('span', { className: 'bt-field-label' }, local && reading ? h(ReadingModels) : t('Model')),
-      h(ModelMenu, {
-        bot: { id: 'new-bot', name: finalName, model: model || undefined, effort },
-        roster, actions, wide: true, sources: MODEL_SOURCES, portalRef,
-        onPick: (ref) => {
-          const next = ref ?? ''
-          if (next !== model) {
-            setModel(next)
-            setEffort(undefined)
-          }
-          if (isLocalRoute(next)) readModels(routeOf(next))
-        },
-        onPickEffort: picked => setEffort(picked ?? null),
-      }),
-      !model ? h('span', { className: 'bt-note' }, modelsFor(roster.models).length > 0
-        ? t('Pick a model here, or the Bot asks for one in its chat.')
-        : t('Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot\'s chat later.')) : null),
+    h('div', { className: 'bt-create-section' },
+      h('label', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, t('Name')),
+        h('input', {
+          className: 'bt-input', autoFocus: !inline, value: name, placeholder: fallbackName, maxLength: 40, 'aria-label': t('Name'),
+          onChange: event => setName(event.target.value),
+          onKeyDown: createOnEnter,
+        }),
+        problem ? h('span', { className: 'bt-note bt-danger' }, hostText(problem))
+          : clash ? h('span', { className: 'bt-note bt-danger' }, t('A Bot named {name} already exists', { name: finalName })) : null),
+      h('div', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, t('Role Mode')),
+        h('input', { className: 'bt-input', value: role, placeholder: t('Research, admin…'), maxLength: 24, 'aria-label': t('Job title'), onChange: event => setRole(event.target.value), onKeyDown: createOnEnter }),
+        h(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })),
+      h('label', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, t('Instructions')),
+        h('textarea', { className: 'bt-input bt-input-area bt-create-instructions', value: instructions, placeholder: t('What this Bot is responsible for…'), 'aria-label': t('Instructions'), onChange: event => setInstructions(event.target.value) })),
+      h('div', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, t('Working folder')),
+        h(FolderMenu, {
+          value: workDir || undefined,
+          extraDirs,
+          multiple: true,
+          wide: true,
+          portalRef,
+          actions,
+          run: runFolder,
+          onCommit: ({ workDir: nextDir = '', extraDirs: nextExtras = [] }) => { setWorkDir(nextDir); setExtraDirs(nextExtras) },
+        }))),
+    h('div', { className: 'bt-create-section' },
+      h('div', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, local && reading ? h(ReadingModels) : t('Model')),
+        h(ModelMenu, {
+          bot: { id: 'new-bot', name: finalName, model: model || undefined, effort },
+          roster, actions, wide: true, sources: MODEL_SOURCES, portalRef,
+          onPick: (ref) => {
+            const next = ref ?? ''
+            if (next !== model) {
+              setModel(next)
+              setEffort(undefined)
+            }
+            if (isLocalRoute(next)) readModels(routeOf(next))
+          },
+          onPickEffort: picked => setEffort(picked ?? null),
+        }),
+        !model ? h('span', { className: 'bt-note' }, modelsFor(roster.models).length > 0
+          ? t('Pick a model here, or the Bot asks for one in its chat.')
+          : t('Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot\'s chat later.')) : null)),
     error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null,
     h('div', { className: 'bt-create-foot' },
       h('button', { type: 'button', className: 'bt-soft', onClick: onBack }, canGoBack ? t('Back') : t('Cancel')),

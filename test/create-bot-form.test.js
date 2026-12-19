@@ -33,9 +33,11 @@ const rerender = () => { idx = 0; concrete = expand(module.exports.CreateBot(pro
 // The form has one model picker for Harness models and local agents alike, so a test
 // picks the way its list rows do: through onPick with the model ref they carry.
 let modelMenuProps = null
+let folderMenuProps = null
 const react = {
   createElement: (type, p, ...children) => {
     if (typeof type === 'function' && type.name === 'ModelMenu') modelMenuProps = p
+    if (typeof type === 'function' && type.name === 'FolderMenu') folderMenuProps = p
     return { type, props: { ...p, children } }
   },
   Fragment: 'fragment',
@@ -105,14 +107,16 @@ test('the form opens on one model picker and can create at once', () => {
   assert.equal(button('Create').props.disabled, false)
 })
 
-test('the full-column form owns the model picker portal but the inline form leaves it to Settings', () => {
+test('the full-column form owns the model and folder picker portals but the inline form leaves them to Settings', () => {
   render({ models: MODELS })
   assert.equal(concrete.props['aria-modal'], true)
   assert.ok(concrete.props.ref)
   assert.equal(modelMenuProps.portalRef, concrete.props.ref)
+  assert.equal(folderMenuProps.portalRef, concrete.props.ref)
 
   render({ models: MODELS }, { inline: true })
   assert.equal(modelMenuProps.portalRef, undefined)
+  assert.equal(folderMenuProps.portalRef, undefined)
 })
 
 test('a name another Bot has blocks Create', () => {
@@ -245,6 +249,8 @@ test('the Settings form sends a custom job title and instructions on Create', as
   assert.equal(button('What does it do?'), undefined)
   assert.equal(field('Job title').props.maxLength, 24)
   assert.ok(field('Instructions'))
+  assert.equal(folderMenuProps.multiple, true)
+  assert.equal(folderMenuProps.wide, true)
   const notes = collect(n => n.type === 'span' && n.props.className === 'bt-note').map(n => (n.props.children ?? []).join(''))
   assert.equal(notes.includes('Optional. Shown under the name.'), false)
   assert.equal(notes.includes("Its job on the team. Part of the Bot's system prompt."), false)
@@ -252,6 +258,7 @@ test('the Settings form sends a custom job title and instructions on Create', as
   assert.equal(notes.includes('The Bot runs on the default agent preset.'), false)
   field('Job title').props.onChange({ target: { value: ' Research ' } })
   field('Instructions').props.onChange({ target: { value: 'Find sources.' } })
+  folderMenuProps.onCommit({ workDir: '/repo/app', extraDirs: ['/repo/shared'] })
   // Enter in the instructions writes a new line; it does not create.
   assert.equal(field('Instructions').props.onKeyDown, undefined)
   field('Job title').props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
@@ -259,9 +266,11 @@ test('the Settings form sends a custom job title and instructions on Create', as
   assert.equal(created.length, 1)
   assert.equal(created[0].role, 'Research')
   assert.equal(created[0].instructions, 'Find sources.')
+  assert.equal(created[0].workDir, '/repo/app')
+  assert.deepEqual([...created[0].extraDirs], ['/repo/shared'])
 })
 
-test('New chat offers Role Mode but omits untouched job title and instructions', async () => {
+test('New chat offers Role Mode and Working folder, and sends chosen folders on Create', async () => {
   const created = []
   render({ models: MODELS })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
@@ -270,9 +279,30 @@ test('New chat offers Role Mode but omits untouched job title and instructions',
   assert.equal(button('What does it do?'), undefined)
   assert.equal(field('Job title').props.value, '')
   assert.equal(field('Instructions').props.value, '')
+  assert.equal(folderMenuProps.multiple, true)
+  folderMenuProps.onCommit({ workDir: '/repo/ui', extraDirs: ['/repo/design'] })
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(created.length, 1)
   assert.equal('role' in created[0], false)
   assert.equal('instructions' in created[0], false)
+  assert.equal(created[0].workDir, '/repo/ui')
+  assert.deepEqual([...created[0].extraDirs], ['/repo/design'])
+})
+
+test('leaving Working folder empty omits workDir and extraDirs, and folder picker failures surface as an alert', async () => {
+  const created = []
+  render({ models: MODELS })
+  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
+  rerender()
+  const handled = await folderMenuProps.run(Promise.reject(new Error('Folder picker unavailable')))
+  assert.equal(handled, false)
+  const alert = collect(n => n.props?.role === 'alert')[0]
+  assert.ok(alert)
+  assert.match(flatten(alert).join(''), /Folder picker unavailable/)
+  button('Create').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(created.length, 1)
+  assert.equal('workDir' in created[0], false)
+  assert.equal('extraDirs' in created[0], false)
 })

@@ -126,6 +126,8 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'effect ds-bot: group rounds',
     'on session/event',
     'effect ds-bot: group step lines',
+    'effect ds-bot: clean room scan cache on agent dispose',
+    'on agent/disposed',
     'on agent/created',
     'on session/event',
     'on agent/status',
