@@ -59,7 +59,7 @@ function createFakeHost(botCount) {
   const globals = new Map([
     ['ask_user_question', { name: 'ask_user_question' }],
     ['subagent', { name: 'subagent' }],
-    ['browser_handoff', { name: 'browser_handoff' }],
+    ['cua_run_code', { name: 'cua_run_code' }],
     ['schedule_create', { name: 'schedule_create' }],
     ['schedule_edit', { name: 'schedule_edit' }],
     ['mcp__notion__search', { name: 'mcp__notion__search' }],
@@ -268,7 +268,6 @@ test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_b
   let notifyCalls = 0
   host.rt.refreshShellShadows = () => { shellRefreshCalls += 1 }
   host.rt.notifyLocalAgentToolsChanged = () => { notifyCalls += 1 }
-  host.rt.connectorOffFor = () => []
   root.on('tools/change', () => {
     for (const fn of host.ctx.listeners.get('tools/change') ?? []) fn()
   })
@@ -308,16 +307,12 @@ test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_b
   assert.equal(b49Names.has('subagent'), false)
 
   // Phase 2: External burst of 50 global MCP/plugin tools registered synchronously across 50 bots:
-  // - Bots 0..4 have Notion connector off
-  // - Bots 5..9 have plugin prefix `acme_` + exact `danger_op` denied
+  // - Bots 0..4 deny mcp__notion__* via dshAccess
+  // - Bots 5..9 deny acme_* + exact danger_op via dshAccess
   // - Bots 10..11 are background tasks
   // - Bots 12..49 have no masks active (must stay on zero-enumeration fast path)
-  const offConnectorBots = new Set(['b0', 'b1', 'b2', 'b3', 'b4'])
-  const offPluginBots = new Set(['b5', 'b6', 'b7', 'b8', 'b9'])
-  host.rt.connectorOffFor = botId => (offConnectorBots.has(botId) ? ['mcp__notion__'] : [])
-  host.rt.pluginDeniedRules = botId => (offPluginBots.has(botId)
-    ? { prefixes: ['acme_'], exact: ['danger_op'], scopedDenied: new Set(), protectedTools: new Set() }
-    : { prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
+  for (const id of ['b0', 'b1', 'b2', 'b3', 'b4']) host.rt.state.bots[id].dshAccess = { deny: ['mcp__notion__*'] }
+  for (const id of ['b5', 'b6', 'b7', 'b8', 'b9']) host.rt.state.bots[id].dshAccess = { deny: ['acme_*', 'danger_op'] }
   host.rt.taskOwners.set('b10', { botId: 'b10' })
   host.rt.taskOwners.set('b11', { botId: 'b11' })
 
@@ -389,7 +384,6 @@ test('#3000 addTeamTool, removeTeamTool, syncScopedTools, and unscope batch sync
   let notifyCalls = 0
   host.rt.refreshShellShadows = () => { shellRefreshCalls += 1 }
   host.rt.notifyLocalAgentToolsChanged = () => { notifyCalls += 1 }
-  host.rt.connectorOffFor = () => []
 
   for (let i = 0; i < BOT_COUNT; i++) {
     host.rt.hideBotUnusedTools(host.agentOf(`b${i}`))
@@ -434,10 +428,7 @@ test('#3000 shared per-agent served reader avoids duplicate reads across overlap
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['mcp__notion__'] : [])
-  host.rt.pluginDeniedRules = botId => (botId === 'b0'
-    ? { prefixes: ['acme_'], exact: ['danger_op'], scopedDenied: new Set(), protectedTools: new Set() }
-    : { prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*', 'acme_*', 'danger_op'] }
   host.rt.taskOwners.set('b0', { botId: 'b0' })
 
   host.resetSchemaReads()
@@ -446,21 +437,20 @@ test('#3000 shared per-agent served reader avoids duplicate reads across overlap
 
   const deniedForB0 = new Set(host.restricted.filter(e => e.sessionId === 'b0').flatMap(e => e.deny))
   assert.equal(deniedForB0.has('ask_user_question'), true)
-  assert.equal(deniedForB0.has('browser_handoff'), true)
+  assert.equal(deniedForB0.has('cua_run_code'), true)
   assert.equal(deniedForB0.has('mcp__notion__search'), true)
   assert.equal(deniedForB0.has('acme_ping'), true)
   assert.equal(deniedForB0.has('danger_op'), true)
 
-  // Clearing connector, plugin, and task rules lifts all restrictions with 0 schema reads!
-  host.rt.connectorOffFor = () => []
-  host.rt.pluginDeniedRules = () => ({ prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
+  // Clearing dshAccess and task rules lifts all restrictions with 0 schema reads!
+  delete host.rt.state.bots.b0.dshAccess
   host.rt.taskOwners.delete('b0')
   host.resetSchemaReads()
   host.rt.reapplyToolMasks()
   assert.equal(host.getSchemaReads(), 0, 'lifting cleared connector/plugin/task masks must not enumerate served tools')
 
   const afterClear = new Set(host.restricted.filter(e => e.sessionId === 'b0').flatMap(e => e.deny))
-  assert.equal(afterClear.has('browser_handoff'), false)
+  assert.equal(afterClear.has('cua_run_code'), false)
   assert.equal(afterClear.has('mcp__notion__search'), false)
   assert.equal(afterClear.has('acme_ping'), false)
   assert.equal(afterClear.has('danger_op'), false)
@@ -476,7 +466,7 @@ test('#3000 explicit reapplyToolMasks cancels pending microtask, cleans inactive
   let notifyCalls = 0
   host.rt.refreshShellShadows = () => { shellRefreshCalls += 1 }
   host.rt.notifyLocalAgentToolsChanged = () => { notifyCalls += 1 }
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['mcp__notion__'] : [])
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
 
   const a0 = host.agentOf('b0')
   const a1 = host.agentOf('b1')
@@ -531,6 +521,8 @@ test('#3000 explicit reapplyToolMasks cancels pending microtask, cleans inactive
   shellRefreshCalls = 0
   notifyCalls = 0
   host.emitToolsChange()
+  // Real Cordis marks ctx.fiber.disposed = true before running LIFO disposers; mirror that in fakeContext.
+  host.ctx.fiber = { disposed: true }
   await host.ctx.dispose()
   await Promise.resolve()
   assert.equal(shellRefreshCalls, 0, 'disposed context must not run queued reapply microtask')
@@ -564,43 +556,34 @@ test('#3000 overlapping mask lift keeps tools masked by earlier masks in one pas
   const a0 = await root.agentLoop.create(SessionId('b0'), { provider: 'overlap-test', model: 'test' })
   const visible = () => new Set(root.tools.getAll(a0).map(d => d.name))
 
-  // Case 1: plugin hides mcp__notion__search -> connector turns off mcp__notion__ -> plugin lifts (full clear).
-  host.rt.connectorOffFor = () => []
-  host.rt.pluginDeniedRules = botId => (botId === 'b0'
-    ? { prefixes: ['mcp__notion__'], exact: ['acme_ping'], scopedDenied: new Set(), protectedTools: new Set() }
-    : { prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
+  // Case 1: dshAccess hides mcp__notion__* and acme_ping -> narrows to acme_ping -> clears -> restrict mode.
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*', 'acme_ping'] }
   host.rt.hideBotUnusedTools(a0)
   assert.equal(visible().has('mcp__notion__search'), false)
   assert.equal(visible().has('acme_ping'), false)
 
-  // Connector turns off mcp__notion__ while plugin still hides mcp__notion__search.
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['mcp__notion__'] : [])
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*', 'acme_ping'] }
   host.rt.reapplyToolMasks()
   assert.equal(visible().has('mcp__notion__search'), false)
 
-  // Partial plugin lift (removes mcp__notion__ prefix, keeps exact acme_ping):
-  // connector mask must immediately pick up mcp__notion__search in the same pass!
-  host.rt.pluginDeniedRules = botId => (botId === 'b0'
-    ? { prefixes: [], exact: ['acme_ping'], scopedDenied: new Set(), protectedTools: new Set() }
-    : { prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
+  // Narrowing deny keeps remaining exact denial active while lifting mcp__notion__search.
+  host.rt.state.bots.b0.dshAccess = { deny: ['acme_ping'] }
   host.rt.reapplyToolMasks()
-  assert.equal(visible().has('mcp__notion__search'), false, 'partial plugin lift must not re-expose connector-denied tool')
-  assert.equal(visible().has('acme_ping'), false, 'remaining plugin exact denial stays active')
+  assert.equal(visible().has('acme_ping'), false, 'remaining exact denial stays active')
 
-  // Full plugin clear via hideBotUnusedTools: mcp__notion__search stays masked by connector,
-  // acme_ping is inherited on standard mode, and stays masked when restricted.
-  host.rt.pluginDeniedRules = () => ({ prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() })
+  // Full clear via hideBotUnusedTools: standard bot inherits non-denied tools; restrict mode hides them.
+  delete host.rt.state.bots.b0.dshAccess
   host.rt.hideBotUnusedTools(a0)
-  assert.equal(visible().has('mcp__notion__search'), false, 'full plugin clear must keep connector-denied tool masked')
-  assert.equal(visible().has('acme_ping'), true, 'standard bot inherits non-denied plugin tool after clearing mask')
+  assert.equal(visible().has('mcp__notion__search'), true, 'full clear restores mcp__notion__search')
+  assert.equal(visible().has('acme_ping'), true, 'standard bot inherits non-denied tool after clearing mask')
   host.rt.state.bots.b0.dshAccess = { mode: 'restrict' }
   host.rt.reapplyToolMasks()
   assert.equal(visible().has('acme_ping'), false, 'restrict mode keeps native optional tool hidden after clearing mask')
   delete host.rt.state.bots.b0.dshAccess
   host.rt.reapplyToolMasks()
 
-  // Case 2: connector hides schedule_create -> bot enters task mode -> connector turns back on -> task mask keeps schedule_create hidden.
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['schedule_'] : [])
+  // Case 2: dshAccess hides schedule_* -> bot enters task mode -> dshAccess clears -> task mask keeps schedule_create hidden.
+  host.rt.state.bots.b0.dshAccess = { deny: ['schedule_*'] }
   host.rt.reapplyToolMasks()
   assert.equal(visible().has('schedule_create'), false)
 
@@ -608,9 +591,9 @@ test('#3000 overlapping mask lift keeps tools masked by earlier masks in one pas
   host.rt.reapplyToolMasks()
   assert.equal(visible().has('schedule_create'), false)
 
-  host.rt.connectorOffFor = () => []
+  delete host.rt.state.bots.b0.dshAccess
   host.rt.reapplyToolMasks()
-  assert.equal(visible().has('schedule_create'), false, 'lifting connector mask must keep task-hidden global tool masked')
+  assert.equal(visible().has('schedule_create'), false, 'lifting dshAccess mask must keep task-hidden global tool masked')
 })
 
 test('#3000 re-entrant external global tools/change during withToolMutation masks other bots and broadcasts notification', async (t) => {
@@ -653,7 +636,7 @@ test('#3000 re-entrant external global tools/change during withToolMutation mask
 
     const notifiedTargets = []
     rt.notifyLocalAgentToolsChanged = (sessionId) => { notifiedTargets.push(sessionId) }
-    rt.connectorOffFor = botId => (botId === 'b1' ? ['mcp__notion__'] : [])
+    rt.state.bots.b1.dshAccess = { deny: ['mcp__notion__*'] }
 
     const agentA = await root.agentLoop.create(SessionId('b0'), { provider: 'reentrant-test', model: 'test' })
     const agentB = await root.agentLoop.create(SessionId('b1'), { provider: 'reentrant-test', model: 'test' })
@@ -684,8 +667,6 @@ test('#3000 re-entrant reapplyToolMasks inside notifyLocalAgentToolsChanged runs
   t.after(host.stop)
   await host.rt.load()
 
-  let connectorOff = false
-  host.rt.connectorOffFor = botId => (botId === 'b0' && connectorOff ? ['mcp__notion__'] : [])
   const a0 = host.agentOf('b0')
   host.rt.hideBotUnusedTools(a0)
 
@@ -705,7 +686,7 @@ test('#3000 re-entrant reapplyToolMasks inside notifyLocalAgentToolsChanged runs
     notifyCount += 1
     if (!triggered) {
       triggered = true
-      connectorOff = true
+      host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
       // Multiple synchronous re-entrant requests from inside notify must coalesce and run!
       host.rt.reapplyToolMasks()
       host.rt.reapplyToolMasks()
@@ -845,7 +826,7 @@ test('#3000 unscope prompt context cleanup does not consume self-tool budget for
   })
   const rt = createRuntime(wired, { home })
   await rt.load()
-  rt.connectorOffFor = botId => (botId === 'b1' ? ['notion_'] : [])
+  rt.state.bots.b1.dshAccess = { deny: ['notion_*'] }
 
   const origShadowShells = rt.shadowShells
   let shellDisposerInjected = false
@@ -895,7 +876,7 @@ test('#3000 newly registered global tool is denied synchronously at sync return 
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['mcp__notion__'] : [])
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
   host.rt.hideBotUnusedTools(host.agentOf('b0'))
   host.rt.hideBotUnusedTools(host.agentOf('b1'))
   await Promise.resolve()
@@ -934,7 +915,7 @@ test('#3000 assemble, pre-step, llm/stream, and agent/created flush deferred rea
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['mcp__notion__'] : [])
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
   const a0 = host.agentOf('b0')
   const a1 = host.agentOf('b1')
   host.rt.hideBotUnusedTools(a0)
@@ -987,7 +968,7 @@ test('#3000 external tools/change during reapply loops until clean and notifies 
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.connectorOffFor = botId => (botId === 'b0' ? ['mcp__notion__'] : [])
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
   host.rt.hideBotUnusedTools(host.agentOf('b0'))
   host.rt.hideBotUnusedTools(host.agentOf('b1'))
   await Promise.resolve()

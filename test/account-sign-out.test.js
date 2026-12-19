@@ -186,15 +186,14 @@ test('the account menu omits standalone DeepSeek sign-in regardless of account s
   assert.equal(entryless.item(entryless.open(), 'Sign in to DeepSeek'), undefined)
 })
 
-// #452: the Connect plugins button left the Bot footer; the account menu that
-// stays keeps the way into the connectors and the automation panel.
+// #452: the account menu keeps Scheduled tasks (Connectors was removed in Batch 3).
 test('the account menu opens Bot schedules, not the native automation panel', () => {
   const calls = []
-  const side = launcher({ actions: { openConnectors: () => calls.push('connectors'), openSettings: page => calls.push(page), selectPanel: id => calls.push(`native:${id}`) } })
+  const side = launcher({ actions: { openSettings: page => calls.push(page), selectPanel: id => calls.push(`native:${id}`) } })
   const menu = side.open()
-  side.item(menu, 'Connectors').props.onClick()
+  assert.equal(side.item(menu, 'Connectors'), undefined)
   side.item(menu, 'Scheduled tasks').props.onClick()
-  assert.deepEqual(calls, ['connectors', 'schedules'])
+  assert.deepEqual(calls, ['schedules'])
 })
 
 test('the account menu falls back to Settings schedules when selectPanel is absent and reports synchronous throws', () => {
@@ -202,15 +201,13 @@ test('the account menu falls back to Settings schedules when selectPanel is abse
   const errors = []
   const side = launcher({
     actions: {
-      openSettings: (page) => calls.push(page),
-      openConnectors: () => { throw new Error('boom') },
+      openSettings: () => { throw new Error('boom') },
       reportError: (err, where) => errors.push([err.message, where]),
     },
   })
   const menu = side.open()
   side.item(menu, 'Scheduled tasks').props.onClick()
-  side.item(menu, 'Connectors').props.onClick()
-  assert.deepEqual(calls, ['schedules'])
+  assert.deepEqual(calls, [])
   assert.deepEqual(errors, [['boom', 'menu']])
 })
 

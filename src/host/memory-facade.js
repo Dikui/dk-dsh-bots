@@ -356,6 +356,12 @@ export function install(rt) {
     return rt.externalMemoryBridge?.invalidateSession?.(sessionId)
   }
 
+  const archivePathOf = result => (
+    typeof result === 'string'
+      ? result
+      : (result?.archived === true && typeof result.path === 'string' ? result.path : undefined)
+  )
+
   Object.assign(rt, {
     memoryEnabled: true,
     memoryReviewEnabled: () => false,
@@ -370,8 +376,8 @@ export function install(rt) {
     memoryAdd: body => withMemoryProjection(body, () => requireBridge('memoryAdd')(body)),
     renewMemory,
     freshMemoryView: sessionId => rt.externalMemoryBridge?.freshMemoryView?.(sessionId),
-    archiveBotMemory: async botId => rt.externalMemoryBridge?.archiveBotMemory?.(botId),
-    archiveGroupMemory: async room => rt.externalMemoryBridge?.archiveGroupMemory?.(room),
+    archiveBotMemory: async botId => archivePathOf(await rt.externalMemoryBridge?.archiveBotMemory?.(botId)),
+    archiveGroupMemory: async room => archivePathOf(await rt.externalMemoryBridge?.archiveGroupMemory?.(room)),
     memoryNews: () => rt.externalMemoryBridge?.memoryNews?.() ?? {},
     hasGroupMemory: roomId => rt.externalMemoryBridge?.hasGroupMemory?.(roomId) === true,
     flushMemoryBeforeCompaction: async (sessionId, opts) => rt.externalMemoryBridge?.flushBeforeCompaction?.(sessionId, opts) ?? null,

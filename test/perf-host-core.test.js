@@ -11,7 +11,6 @@ import { createRuntime } from '../index.js'
 import { install as installAgentCommands } from '../src/host/agent-commands.js'
 import { install as installApprovals } from '../src/host/approvals.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
-import { install as installChannel } from '../src/host/channel.js'
 import { install as installChatIndex } from '../src/host/chat-index.js'
 import { install as installCoordDb } from '../src/host/coordination-db.js'
 import { install as installDelivery } from '../src/host/delivery.js'
@@ -19,12 +18,10 @@ import { install as installFolders } from '../src/host/folders.js'
 import { install as installGroups } from '../src/host/groups.js'
 import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installImages } from '../src/host/images.js'
-import { install as installLearning } from '../src/host/learning.js'
 import { install as installLedger } from '../src/host/ledger.js'
-import { install as installMemory } from '../src/host/memory.js'
 import { avatarRef, clearAvatarRefCache, install as installMobile } from '../src/host/mobile.js'
 import { install as installModels } from '../src/host/models.js'
-import { historyEntry, install as installParts } from '../src/host/parts.js'
+import { install as installParts } from '../src/host/parts.js'
 import { install as installPermissions } from '../src/host/permissions.js'
 import { install as installPrivacy } from '../src/host/privacy.js'
 import { install as installRequests } from '../src/host/requests.js'
@@ -32,20 +29,7 @@ import { install as installSecrets, redactDeep, redactor } from '../src/host/sec
 import { install as installStore } from '../src/host/store.js'
 import { install as installTasks } from '../src/host/tasks.js'
 import { install as installTurns } from '../src/host/turns.js'
-import { install as installUsage } from '../src/host/usage.js'
 import { fakeContext } from './fake-ctx.js'
-
-
-// The review reads transcripts through rt.eventsBackwards + rt.historyEntry (raw
-// events carry the source a line's trust lives on). A fake session of one user
-// line, newest first as the real index yields them, projected by the same
-// historyEntry parts.js installs on the real rt.
-const fakeTranscript = (text) => ({
-  eventsBackwards: async function* () {
-    yield { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text }] } }
-  },
-  historyEntry: (event, group) => historyEntry(event, group),
-})
 
 const tempDirs = []
 after(() => {
@@ -727,136 +711,7 @@ test('secrets.js deterministic barriers: own in-flight rename skips false reload
   assert.equal(rt2.secretsView().some(item => item.name === 'STAY_KEY'), true)
 })
 
-test('channel.js forwards AbortSignal to computerEndpoint and bounds staged images with cleanup on dispose', async (t) => {
-  const { ctx } = minimalCtx()
-  let receivedSignal
-  let route
-  const origRegister = ctx.connection.fetch.register
-  ctx.connection.fetch.register = (options) => { route = options; return origRegister(options) }
-  const rt = {
-    ctx,
-    home: tempDir(t, 'ds-bot-perf-channel-'),
-    state: seedState(),
-    load: async () => {},
-    refresh: async () => {},
-    save: async () => {},
-    readOnly: () => undefined,
-    own: (obj, key) => (obj && Object.hasOwn(obj, key) ? obj[key] : undefined),
-    botOf: id => rt.state.bots[id],
-    roomOf: id => rt.state.rooms[id],
-    chatOf: id => id,
-    selfOf: id => id,
-    chatOwners: new Map([['a', 'a']]),
-    groupOwners: new Map(),
-    pastOwners: new Map(),
-    taskOwners: new Map(),
-    cachedCatalog: () => [],
-    cachedDefault: () => undefined,
-    chatTail: () => undefined,
-    activityView: () => ({}),
-    workView: () => ({}),
-    roomWorkView: () => ({}),
-    turnsView: () => ({}),
-    steeredView: () => ({}),
-    approvalsView: () => [],
-    switchJobs: () => [],
-    phoneServe: () => {},
-    computerEndpoint: async (_name, _body, signal) => { receivedSignal = signal; return { ok: true } },
-    warn() {},
-  }
-  installChannel(rt)
-  t.after(() => ctx.dispose())
-  const call = async (endpoint, payload, signal) => {
-    const req = new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }), ...(signal ? { signal } : {}) })
-    return (await route.fetch(req)).json()
-  }
 
-  const ac = new AbortController()
-  await call('computer-wait', { clientId: 'c1' }, ac.signal)
-  assert.ok(receivedSignal instanceof AbortSignal, 'computerEndpoint receives AbortSignal')
-
-  // Staging 25 images evicts the oldest 5 (max 20 entries).
-  const ids = []
-  for (let i = 0; i < 25; i += 1) {
-    const res = await call('stage-image', { mediaType: 'image/png', data: 'AAAA' })
-    assert.equal(res.ok, true)
-    ids.push(res.value.id)
-  }
-  const staleRes = await call('send', { sessionId: 'a', images: [ids[0]] })
-  assert.equal(staleRes.ok, false)
-  assert.equal(staleRes.error.code, 'bot/stale')
-
-  // Dispose clears staged map so even the newest staged photo is gone afterward.
-  await ctx.dispose()
-  const afterDispose = await call('send', { sessionId: 'a', images: [ids[24]] })
-  assert.equal(afterDispose.ok, false)
-  assert.equal(afterDispose.error.code, 'bot/stale')
-})
-
-test('usage.js journal() uses revision-keyed cache before scanning book.owners()', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-usage-')
-  let listCalls = 0
-  const ctx = fakeContext({
-    services: {
-      sessionQuery: { listSessions: async () => { listCalls += 1; return [] } },
-    },
-  })
-  let journalChatReads = 0
-  const rt = {
-    ctx,
-    home,
-    state: seedState({ revision: 3 }),
-    config: {},
-    load: async () => {},
-    readOnly: () => undefined,
-    cachedCatalog: () => [],
-    chatOf: id => { journalChatReads += 1; return id },
-    chatOwners: new Map([['a', 'a']]),
-    groupOwners: new Map(),
-    roomOwners: new Map(),
-    pastOwners: new Map(),
-    taskOwners: new Map(),
-    botOf: id => rt.state.bots[id],
-    roomOf: id => rt.state.rooms[id],
-    agentOf: () => undefined,
-    warn() {},
-  }
-  installUsage(rt)
-  t.after(() => ctx.dispose())
-
-  let loadCalls = 0
-  rt.load = async () => { loadCalls += 1 }
-  const [onStream] = ctx.listeners.get('llm/stream')
-  const makeStream = () => (async function* () {
-    yield { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } }
-  })()
-  const drain = async (iter) => {
-    let count = 0
-    for await (const chunk of iter) if (chunk !== undefined) count += 1
-    return count
-  }
-  const msgs1 = rt.tagUsage([], { sessionId: 'a', kind: 'memory' })
-  assert.equal(await drain(onStream({ sessionId: 'a', messages: msgs1, provider: 'deepseek', model: 'deepseek-chat' }, () => makeStream())), 1)
-  // Opening usage.sqlite (WAL + schema creation) runs asynchronously behind noteSession();
-  // wait until journal() actually populates the revision-keyed cache before sending msgs2.
-  const journalDeadline = Date.now() + 5000
-  while (journalChatReads === 0 && Date.now() < journalDeadline) {
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-  assert.ok(journalChatReads > 0, 'first noteSession must open the ledger and journal session owners')
-  const loadsAfterFirst = loadCalls
-  const journalReadsAfterFirst = journalChatReads
-
-  const msgs2 = rt.tagUsage([], { sessionId: 'a', kind: 'memory' })
-  assert.equal(await drain(onStream({ sessionId: 'a', messages: msgs2, provider: 'deepseek', model: 'deepseek-chat' }, () => makeStream())), 1)
-  await new Promise(resolve => setTimeout(resolve, 20))
-  assert.equal(loadCalls, loadsAfterFirst, 'second noteSession at same revision hits fast-path journaled cache')
-  assert.equal(journalChatReads, journalReadsAfterFirst, 'second noteSession at same revision skips liveOwners/book.owners scan')
-
-  const view = await rt.usageView({ range: '7d' })
-  assert.equal(view.rows.reduce((sum, row) => sum + row[8], 0), 2)
-  assert.equal(listCalls, 0)
-})
 
 test('images.js skips repeated idle offload scans, handles tool/result message.content, and WeakSet-tracks agent.session across dispose', async (t) => {
   const ctx = fakeContext()
@@ -1012,147 +867,7 @@ test('privacy.js catches newly created/redirected symlinks without bumping state
   assert.equal(doubleCalls <= singleCalls + 1, true, `expected per-call memo to deduplicate glob path+pattern (${doubleCalls} vs single ${singleCalls})`)
 })
 
-test('memory.js shares one deriveMessages() across groupSnapshot + autoRecall, sees same-tick topic edits, and handles vanishing topic replacement', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-memory-')
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    home,
-    config: { memoryReview: false, memoryTidy: false },
-    state: seedState({
-      rooms: {
-        r1: { id: 'r1', name: 'Ops', members: ['a', 'b'], admin: 'a', sessions: { a: 'ga', b: 'gb' } },
-      },
-    }),
-    load: async () => {},
-    readOnly: () => undefined,
-    teamTools: [],
-    chatOwners: new Map([['a', 'a'], ['b', 'b']]),
-    groupOwners: new Map([['ga', { botId: 'a', roomId: 'r1' }], ['gb', { botId: 'b', roomId: 'r1' }]]),
-    pastOwners: new Map(),
-    botOf: id => rt.state.bots[id],
-    roomOf: id => rt.state.rooms[id],
-    chatOf: id => id,
-    sessionOfRoom: room => room.sessionId ?? room.id,
-    groupSessionsOf: id => (id === 'a' ? ['ga'] : id === 'b' ? ['gb'] : []),
-    selfOf: id => (id === 'ga' ? 'a' : id === 'gb' ? 'b' : id),
-    isBotSession: id => ['a', 'b', 'ga', 'gb'].includes(id),
-    isMain: id => id === 'a',
-    isPrivate: () => false,
-    warn() {},
-  }
-  installMemory(rt)
-  t.after(() => ctx.dispose())
 
-  await rt.memoryAdd({ botId: 'a', scope: 'own', topic: 'deploy', text: 'Always run smoke checks before deploy' })
-  await rt.memoryAdd({ botId: 'a', roomId: 'r1', scope: 'group', text: 'Ops deploys on Tuesdays' })
-  let deriveCalls = 0
-  const agent = {
-    id: 'ga',
-    session: {
-      id: 'ga',
-      deriveMessages: () => {
-        deriveCalls += 1
-        return []
-      },
-    },
-  }
-  const [preStep] = ctx.listeners.get('agent/pre-step')
-  const triggerMessage = {
-    role: 'user',
-    source: { kind: 'user' },
-    content: [{ type: 'text', text: 'How should we run deploy smoke checks?' }],
-  }
-  const decision = await preStep({ agent, step: 1, messages: [triggerMessage] }, async () => ({ kind: 'enter', messages: [triggerMessage] }))
-  assert.equal(deriveCalls, 1, 'agent/pre-step must call deriveMessages exactly once across groupSnapshot + autoRecall')
-  const sources = decision.messages.map(m => m.source?.kind)
-  assert.ok(sources.includes('ds-bot-group-memory'), 'groupSnapshot actually ran')
-  assert.ok(sources.includes('ds-bot-memory-recall'), 'autoRecall actually ran and recalled matching topic')
-  const recallText = decision.messages.find(m => m.source?.kind === 'ds-bot-memory-recall').content[0].text
-  assert.match(recallText, /Always run smoke checks before deploy/)
-
-  // Same-tick external topic creation and deletion must be visible immediately (no stale dirNamesCache).
-  const botMemDir = join(home, 'memory', 'bots', 'a')
-  writeFileSync(join(botMemDir, 'alpha.md'), '# alpha\n\n- [2026-11-24] alpha deployment checklist\n')
-  writeFileSync(join(botMemDir, 'beta.md'), '# beta\n\n- [2026-11-24] beta rollback procedure\n')
-  const recallTool = rt.teamTools.find(tool => tool.name === 'bot_recall')
-  const foundBeta = await recallTool.execute({ query: 'beta rollback', scope: 'own' }, { agent: { id: 'a' } })
-  assert.match(String(foundBeta), /beta rollback procedure/)
-
-  // Same-length topic replacement where the new topic file vanishes (dangling symlink `gamma.md`
-  // replaces deleted `beta.md`): `recallEntries` MUST NOT return deleted `beta`!
-  unlinkSync(join(botMemDir, 'beta.md'))
-  symlinkSync(join(botMemDir, 'does-not-exist.md'), join(botMemDir, 'gamma.md'))
-  const afterReplace = await recallTool.execute({ query: 'beta rollback', scope: 'own' }, { agent: { id: 'a' } })
-  assert.doesNotMatch(String(afterReplace), /beta rollback procedure/, 'deleted topic beta must not leak via recallCache when replaced by missing file of same list length')
-
-  await rt.archiveBotMemory('a')
-  await rt.archiveGroupMemory(rt.state.rooms.r1)
-})
-
-test('memory-review.js does not cancel pending review timer on agent/disposed', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-review-')
-  const { ctx } = minimalCtx()
-  let partLinesCalls = 0
-  let llmCalls = 0
-  const rt = {
-    ctx,
-    home,
-    config: { memoryReview: true, memoryReviewDelayMs: 35, memoryTidy: false },
-    state: seedState(),
-    load: async () => {},
-    readOnly: () => undefined,
-    teamTools: [],
-    chatOwners: new Map([['a', 'a']]),
-    groupOwners: new Map(),
-    pastOwners: new Map(),
-    botOf: id => rt.state.bots[id],
-    roomOf: id => rt.state.rooms[id],
-    chatOf: id => id,
-    sessionOfRoom: room => room.sessionId ?? room.id,
-    groupSessionsOf: () => [],
-    selfOf: id => id,
-    isBotSession: id => id === 'a',
-    isMain: id => id === 'a',
-    isPrivate: () => false,
-    partsOfThread: () => [{ sessionId: 'a' }],
-    ...fakeTranscript('Remember that we always ship with tests.'),
-    eventsBackwards: async function* () {
-      partLinesCalls += 1
-      yield { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Remember that we always ship with tests.' }] } }
-    },
-    desiredModel: async () => 'deepseek/deepseek-chat',
-    defaultModel: async () => 'deepseek/deepseek-chat',
-    tagUsage: msgs => msgs,
-    assembleLlm: async () => {
-      llmCalls += 1
-      return { finish: { kind: 'stop' }, blocks: () => [{ type: 'text', text: '[]' }] }
-    },
-    warn() {},
-  }
-  installMemory(rt)
-  t.after(() => ctx.dispose())
-
-  const [onStatus] = ctx.listeners.get('agent/status')
-  const [onDisposed] = ctx.listeners.get('agent/disposed')
-
-  // Turn runs then goes idle -> schedules 35ms review timer.
-  onStatus({ agent: { id: 'a' }, status: 'running' })
-  onStatus({ agent: { id: 'a' }, status: 'idle' })
-  assert.equal(rt.memoryReviews(), 1, 'review timer scheduled on idle')
-
-  // Agent is disposed (e.g. segment switch or idle cold-unload) while timer is still pending!
-  onDisposed({ agent: { id: 'a' } })
-  assert.equal(rt.memoryReviews(), 1, 'agent/disposed must NOT cancel pending memory review timer')
-
-  // Wait for the timer's asynchronous transcript read and review call to finish.
-  const reviewDeadline = Date.now() + 2000
-  while ((partLinesCalls === 0 || llmCalls === 0) && Date.now() < reviewDeadline) {
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-  assert.equal(partLinesCalls >= 1, true, 'final turn memory review actually executed after agent/disposed')
-  assert.equal(llmCalls >= 1, true, 'review LLM call ran after agent/disposed')
-})
 
 test('parts.js and turns.js preserve active session state on cold-unload agent/disposed and clean up archived sessions', async (t) => {
   const home = tempDir(t, 'ds-bot-perf-parts-turns-')
@@ -2029,80 +1744,6 @@ test('requests.js, permissions.js, models.js, and roster.js clean up state maps 
   assert.ok(rt.state.sessionModelSelections.a, 'surviving bot sessionModelSelections preserved')
 })
 
-test('learning.js caps settled entries to settledMax and cleans bot state on deleteBot', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-learning-')
-  writeFileSync(join(home, 'state.json'), JSON.stringify(seedState()))
-  mkdirSync(join(home, 'learning'), { recursive: true })
-  const proposals = {}
-  for (let i = 0; i < 6; i += 1) {
-    proposals[`p-${i}`] = {
-      id: `p-${i}`,
-      kind: 'skill',
-      action: 'create',
-      botId: 'a',
-      at: 100 + i,
-      name: `skill-${i}`,
-      description: `desc ${i}`,
-      content: `content ${i}`,
-      why: 'test',
-    }
-  }
-  proposals['p-b'] = {
-    id: 'p-b',
-    kind: 'skill',
-    action: 'create',
-    botId: 'b',
-    at: 200,
-    name: 'skill-b',
-    description: 'desc b',
-    content: 'content b',
-    why: 'test',
-  }
-  const archivedSettled = {}
-  for (let i = 0; i < 6; i += 1) {
-    archivedSettled[`old-${i}`] = {
-      id: `old-${i}`,
-      kind: 'skill',
-      action: 'create',
-      botId: 'a',
-      sessionId: `a-old-part-${i}`,
-      at: 10 + i,
-      settledAt: 10 + i,
-      outcome: 'declined',
-      name: `old-skill-${i}`,
-      description: `desc ${i}`,
-      content: 'large archived content',
-      why: 'test',
-    }
-  }
-  writeFileSync(join(home, 'learning', 'state.json'), JSON.stringify({
-    pending: { b: ['b'] },
-    cursors: { b: 42, a: 10 },
-    proposals,
-    settled: archivedSettled,
-    declined: [],
-    learned: { b: ['skill-b'] },
-    agentsPending: {},
-  }))
-  const { ctx } = minimalCtx()
-  const rt = createRuntime(ctx, { home, learningTimes: { settledArchiveMax: 3 } })
-  t.after(() => ctx.dispose())
-  await rt.load()
-
-  await rt.learningEndpoint('learning-answer', { id: 'p-0', approve: false })
-  const afterCap = JSON.parse(readFileSync(join(home, 'learning', 'state.json'), 'utf8'))
-  const archivedRemaining = Object.values(afterCap.settled).filter(entry => entry.sessionId !== rt.chatOf(entry.botId))
-  assert.equal(archivedRemaining.length, 3, 'archived settled proposals capped at settledArchiveMax')
-  assert.equal(archivedRemaining.every(entry => entry.content === undefined), true, 'archived settled proposals trimmed of bulky content')
-
-  await rt.deleteBot('b')
-  const afterDelete = JSON.parse(readFileSync(join(home, 'learning', 'state.json'), 'utf8'))
-  assert.equal(afterDelete.pending.b, undefined)
-  assert.equal(afterDelete.learned.b, undefined)
-  assert.equal(afterDelete.cursors.b, undefined)
-  assert.equal(afterDelete.proposals['p-b'], undefined)
-  assert.equal(afterDelete.cursors.a, 10)
-})
 
 test('models.js clears in-memory sessionSelections on agent/disposed and truly evicts expired reasoningCache entries', async (t) => {
   let infoCalls = 0
@@ -2227,100 +1868,6 @@ test('permissions.js forgetBotPermissions clears populated per-bot request state
   assert.equal(rt.state.requests[reqB.key], undefined)
 })
 
-test('memory-review.js deleting a Bot while its review is queued does not reject or poison reviewChain', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-review-queue-')
-  const { ctx } = minimalCtx()
-  let releaseFirst
-  let signalFirstStarted
-  const firstStarted = new Promise((resolve) => { signalFirstStarted = resolve })
-  const reviewed = []
-  const state = seedState({
-    bots: {
-      a: { id: 'a', name: 'A', role: 'Lead', sessionId: 'a', createdAt: 1 },
-      b: { id: 'b', name: 'B', role: 'Mid', sessionId: 'b', createdAt: 2 },
-      c: { id: 'c', name: 'C', role: 'End', sessionId: 'c', createdAt: 3 },
-    },
-  })
-  const rt = {
-    ctx,
-    home,
-    config: { memoryReview: true, memoryReviewDelayMs: 10, memoryTidy: false },
-    state,
-    load: async () => {},
-    readOnly: () => undefined,
-    teamTools: [],
-    chatOwners: new Map([['a', 'a'], ['b', 'b'], ['c', 'c']]),
-    groupOwners: new Map(),
-    pastOwners: new Map(),
-    botOf: id => rt.state.bots[id],
-    roomOf: id => rt.state.rooms[id],
-    chatOf: id => id,
-    sessionOfRoom: room => room.sessionId ?? room.id,
-    groupSessionsOf: () => [],
-    selfOf: id => id,
-    isBotSession: id => ['a', 'b', 'c'].includes(id),
-    isMain: id => id === 'a',
-    isPrivate: () => false,
-    partsOfThread: id => [{ sessionId: id }],
-    ...fakeTranscript(''),
-    eventsBackwards: async function* (id) {
-      yield { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: `Fact for ${id}` }] } }
-    },
-    desiredModel: async () => 'deepseek/deepseek-chat',
-    defaultModel: async () => 'deepseek/deepseek-chat',
-    tagUsage: msgs => msgs,
-    assembleLlm: async (req) => {
-      const text = JSON.stringify(req)
-      const who = text.includes('Fact for a') ? 'a' : text.includes('Fact for b') ? 'b' : 'c'
-      reviewed.push(who)
-      if (who === 'a') {
-        await new Promise((resolve) => {
-          releaseFirst = resolve
-          signalFirstStarted()
-        })
-      }
-      return { finish: { kind: 'stop' }, blocks: () => [{ type: 'text', text: '[]' }] }
-    },
-    warn() {},
-  }
-  installMemory(rt)
-  t.after(() => ctx.dispose())
-
-  const [onStatus] = ctx.listeners.get('agent/status')
-  // Start review for 'a' (blocks inside assembleLlm), then queue 'b' and 'c' behind it.
-  onStatus({ agent: { id: 'a' }, status: 'running' })
-  onStatus({ agent: { id: 'a' }, status: 'idle' })
-  let startTimer
-  try {
-    await Promise.race([
-      firstStarted,
-      new Promise((_, reject) => {
-        startTimer = setTimeout(() => reject(new Error('timed out waiting for review a to start')), 5000)
-      }),
-    ])
-  } finally {
-    clearTimeout(startTimer)
-  }
-  assert.equal(typeof releaseFirst, 'function', 'review for a is in-flight')
-
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  onStatus({ agent: { id: 'b' }, status: 'running' })
-  onStatus({ agent: { id: 'b' }, status: 'idle' })
-  onStatus({ agent: { id: 'c' }, status: 'running' })
-  onStatus({ agent: { id: 'c' }, status: 'idle' })
-  t.mock.timers.tick(rt.config.memoryReviewDelayMs)
-  t.mock.timers.reset()
-
-  // Delete 'b' while its review is queued -> archiveBotMemory calls forgetBotReview -> deletes from reviewQueue without poisoning reviewChain!
-  await rt.archiveBotMemory('b')
-  releaseFirst()
-  const drainDeadline = Date.now() + 5000
-  while (rt.memoryReviews() > 0 && Date.now() < drainDeadline) {
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-  assert.equal(rt.memoryReviews(), 0, 'review queue drained cleanly')
-  assert.deepEqual(reviewed, ['a', 'c'], 'deleted bot b is skipped cleanly and subsequent bot c review still runs')
-})
 
 test('ledger.js mergeRecords releases writing pin for LRU eviction and concurrent drop does not leak totalBytes', async (t) => {
   const home = tempDir(t, 'ds-bot-perf-ledger-merge-')
@@ -2351,82 +1898,4 @@ test('ledger.js mergeRecords releases writing pin for LRU eviction and concurren
   assert.equal(rt.ledger.cachedBytes(), 0, 'queued append/prepend after drop must not leak totalBytes')
 })
 
-test('learning.js dropBot preserves stuck guard when learning/state.json is malformed', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-learning-stuck-')
-  mkdirSync(join(home, 'learning'), { recursive: true })
-  const stateFile = join(home, 'learning', 'state.json')
-  writeFileSync(stateFile, '{not valid json')
 
-  const ctx = fakeContext()
-  const onDeleteHooks = []
-  const rt = {
-    ctx,
-    home,
-    config: {},
-    state: seedState(),
-    readOnly: () => undefined,
-    load: async () => {},
-    save: async () => {},
-    chatOf: id => id,
-    botOf: id => rt.state.bots[id],
-    onBotDelete: fn => { onDeleteHooks.push(fn) },
-    warn() {},
-  }
-  installLearning(rt)
-  t.after(() => ctx.dispose())
-
-  for (const hook of onDeleteHooks) await hook('b')
-  assert.equal(readFileSync(stateFile, 'utf8'), '{not valid json', 'malformed learning state must not be overwritten on dropBot')
-})
-
-test('memory-review.js forgetBotReview cancels pending failure retry timers', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-review-retry-')
-  const { ctx } = minimalCtx()
-  let attempts = 0
-  const rt = {
-    ctx,
-    home,
-    config: { memoryReview: true, memoryReviewDelayMs: 5, memoryReviewRetryMs: 40, memoryReviewRetryMax: 3, memoryReviewCatchupDelayMs: 60_000, memoryTidy: false },
-    state: seedState(),
-    readOnly: () => undefined,
-    load: async () => {},
-    teamTools: [],
-    chatOwners: new Map([['b', 'b']]),
-    groupOwners: new Map(),
-    pastOwners: new Map(),
-    taskOwners: new Map(),
-    botOf: id => rt.state.bots[id],
-    roomOf: id => rt.state.rooms[id],
-    chatOf: id => id,
-    sessionOfRoom: room => room.sessionId ?? room.id,
-    groupSessionsOf: () => [],
-    selfOf: id => id,
-    isBotSession: id => id === 'b',
-    isMain: id => id === 'a',
-    isPrivate: () => false,
-    partsOfThread: id => [{ sessionId: id }],
-    ...fakeTranscript('Remember my test preference.'),
-    desiredModel: async () => 'deepseek/deepseek-chat',
-    defaultModel: async () => 'deepseek/deepseek-chat',
-    tagUsage: msgs => msgs,
-    assembleLlm: async () => {
-      attempts += 1
-      throw new Error('transient model error')
-    },
-    warn() {},
-  }
-  installMemory(rt)
-  t.after(() => ctx.dispose())
-
-  const [onStatus] = ctx.listeners.get('agent/status')
-  onStatus({ agent: { id: 'b' }, status: 'running' })
-  onStatus({ agent: { id: 'b' }, status: 'idle' })
-  const waitFirst = Date.now() + 1000
-  while (attempts === 0 && Date.now() < waitFirst) await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(attempts, 1, 'initial review attempt ran and scheduled retry')
-
-  // Deleting the Bot invokes forgetBotReview -> clearFailure() cancels the 40ms retry timer.
-  await rt.archiveBotMemory('b')
-  await new Promise(resolve => setTimeout(resolve, 120))
-  assert.equal(attempts, 1, 'forgetBotReview must cancel pending failure retry timer')
-})

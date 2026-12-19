@@ -323,7 +323,7 @@ export function FolderMenu({
     close()
   }
 
-  const isLocalElectron = typeof window !== 'undefined' && Boolean(window.dsBotApp)
+  const isLocalElectron = typeof window !== 'undefined' && Boolean(window.dshDesktop)
 
   const browse = (path, hiddenOverride) => {
     const nextHidden = hiddenOverride !== undefined ? hiddenOverride : showHidden

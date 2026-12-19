@@ -67,34 +67,6 @@ const loadClient = (globals = {}, hooks = {}) => {
   return { exports: module.exports, react }
 }
 
-const expand = (node) => {
-  if (node === null || node === undefined || typeof node === 'boolean') return node
-  if (Array.isArray(node)) return node.map(expand)
-  if (typeof node !== 'object') return node
-  if (typeof node.type === 'function') {
-    if (node.type.prototype?.render) {
-      const instance = new node.type(node.props)
-      return expand(instance.render())
-    }
-    return expand(node.type(node.props))
-  }
-  return { ...node, props: node.props ? { ...node.props, children: expand(node.props.children) } : { children: expand(node.props?.children) } }
-}
-
-const walk = (node, visit) => {
-  if (!node || typeof node !== 'object') return
-  if (Array.isArray(node)) { for (const child of node) walk(child, visit); return }
-  visit(node)
-  walk(node.props?.children, visit)
-}
-
-const textOf = (node) => {
-  if (typeof node === 'string' || typeof node === 'number') return String(node)
-  if (!node || typeof node !== 'object') return ''
-  if (Array.isArray(node)) return node.map(textOf).join('')
-  return textOf(node.props?.children)
-}
-
 function startHost() {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-ui-motion-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify({
@@ -230,38 +202,6 @@ test('Traditional Chinese phrase mapping translates 界面动效 and its tier la
   assert.equal(toTraditional('标准'), '標準')
   assert.equal(toTraditional('精简'), '精簡')
   assert.equal(toTraditional('无'), '無')
-})
-
-test('SettingsDialog renders Interface motion choices in Appearance and updates effects', () => {
-  const dom = new JSDOM('<!doctype html><body></body>')
-  const { exports: client, react } = loadClient({ document: dom.window.document, window: dom.window })
-
-  const calls = []
-  const tree = expand(react.createElement(client.SettingsDialog, {
-    page: 'appearance',
-    roster: { byId: {}, roomsById: {}, prefs: { effects: 'reduced' } },
-    actions: {
-      setPrefs: (patch) => { calls.push(patch); return Promise.resolve() },
-      openSettings() {},
-      closeSettings() {},
-    },
-    dsh: { items: [{ id: 'theme' }], sections: [], renderSlot: (_slot, _p, opts) => opts?.fallback ?? null },
-  }))
-
-  let group = null
-  walk(tree, (node) => {
-    if (node.type === 'div' && node.props?.['aria-label'] === 'Interface motion') group = node
-  })
-  assert.ok(group, 'Interface motion Segmented group should render in AppearancePage')
-  const buttons = []
-  walk(group, (node) => { if (node.type === 'button') buttons.push(node) })
-  assert.deepEqual(buttons.map(btn => [textOf(btn), btn.props['aria-pressed']]), [
-    ['None', false],
-    ['Reduced', true],
-    ['Full', false],
-  ])
-  buttons[0].props.onClick()
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ effects: 'off' }])
 })
 
 test('BotMark follows the pointer through its engine and lets go when interface motion is reduced', async () => {

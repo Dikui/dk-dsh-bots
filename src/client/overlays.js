@@ -1,5 +1,4 @@
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
-import { NotificationWatcher } from './notifications.js'
 import { createPortal } from 'react-dom'
 import { CommandPalette } from './palette.js'
 import { GroupSearch } from './group-search.js'
@@ -80,8 +79,6 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
   const cmdKey = ui.palette?.token
   const roomKey = ui.groupSearch?.token
   return h(Fragment, null,
-    h(OverlayBoundary, { key: 'ds-bot:notifications', name: 'notifications', notify: false },
-      h(NotificationWatcher, { useSessions, useSessionStatus, useRoster, useWork, useBotCompletions, useRegistry, actions })),
     opening ? h(OverlayBoundary, { name: 'opening', reset: opening.id, notify: false },
       createPortal(h(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)) : null,
     pane ? h(OverlayBoundary, {

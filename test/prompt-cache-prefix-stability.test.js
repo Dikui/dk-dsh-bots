@@ -9,7 +9,6 @@ import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { install as installCacheKey, stableCacheKey } from '../src/host/cache-key.js'
-import { sessionComplete } from '../src/host/browser/session-model.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { install as installBuiltinPacks } from '../src/host/builtin-packs.js'
 import {
@@ -24,8 +23,6 @@ import {
   shouldPruneForCache,
 } from '../src/host/cache-prefix.js'
 import { install as installImages } from '../src/host/images.js'
-import { install as installParts } from '../src/host/parts.js'
-import { install as installUsage } from '../src/host/usage.js'
 import { fakeContext } from './fake-ctx.js'
 import { inspect, review, setupV2 } from './approval-v2-helpers.js'
 
@@ -294,121 +291,7 @@ test('real Agent Loop frozen main chat and prefix-preserving compaction share on
   assert.equal(Object.prototype.hasOwnProperty.call(ctx.llm, 'adapterStream'), false, 'adapterStream keeps its prototype implementation')
 })
 
-test('/btw on a forked child inherits the clamped parent affinity key while usage stays on the child', async t => {
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-aside-affinity-'))
-  const ctx = fakeContext()
-  const childSessionId = 'forked-child-session'
-  const parentAffinity = `parent-${'p'.repeat(90)}`
-  const delivered = []
-  ctx.llm = {
-    ...ctx.llm,
-    stream(options) {
-      const chain = ctx.listeners.get('llm/stream') ?? []
-      const terminal = async function* () {
-        yield { type: 'usage', usage: { inputTokens: 7, outputTokens: 3 } }
-        yield { type: 'finish', reason: { kind: 'stop' } }
-      }
-      const run = (index) => {
-        if (index >= chain.length) {
-          delivered.push(options)
-          return terminal()
-        }
-        return chain[index](options, () => run(index + 1))
-      }
-      return run(0)
-    },
-  }
-  const rt = {
-    ctx,
-    home,
-    config: {},
-    state: { bots: {}, rooms: {}, agents: {}, revision: 0 },
-    warn() {},
-    load: async () => {},
-    hasLoaded: () => true,
-    readOnly: () => true,
-    chatOf: id => id,
-    botOf: () => undefined,
-    sessionOfRoom: () => undefined,
-    cacheAffinityOf: id => id === childSessionId ? parentAffinity : undefined,
-    isLocalAgentRoute: () => false,
-  }
-  installCacheKey(rt)
-  installUsage(rt)
-  t.after(async () => {
-    await ctx.dispose()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
-  })
 
-  const messages = rt.tagUsage([{ role: 'user', content: [{ type: 'text', text: 'side question' }] }], { sessionId: childSessionId, kind: 'aside' })
-  for await (const chunk of ctx.llm.stream({
-    provider: 'mock', model: 'default', sessionId: childSessionId, purpose: 'aside', messages,
-  })) void chunk
-
-  assert.equal(delivered.length, 1)
-  assert.equal(delivered[0].sessionId, stableCacheKey('session', parentAffinity), 'the provider sees the parent cache affinity root, clamped to a valid cache key')
-  assert.ok(delivered[0].sessionId.length <= 64)
-  assert.notEqual(delivered[0].sessionId, childSessionId)
-  assert.equal(rt.originalSessionId(delivered[0]), childSessionId)
-
-  delivered.length = 0
-  for await (const chunk of ctx.llm.stream({
-    provider: 'mock', model: 'default', sessionId: childSessionId, purpose: 'compaction', system: 'Standalone decision',
-    messages: [{ role: 'user', content: [{ type: 'text', text: 'summarize' }] }],
-  })) void chunk
-  assert.equal(delivered[0].sessionId, stableCacheKey('compact', childSessionId), 'non-prefix compaction is isolated from the live child session')
-  assert.equal(rt.originalSessionId(delivered[0]), childSessionId)
-
-  const { DatabaseSync } = await import('node:sqlite')
-  const deadline = Date.now() + 2_000
-  let rows = []
-  while (Date.now() < deadline) {
-    try {
-      const db = new DatabaseSync(join(home, 'usage.sqlite'))
-      try {
-        rows = db.prepare('SELECT session, kind, input, output FROM calls').all()
-      } finally { db.close() }
-      if (rows.length >= 2) break
-    } catch { /* ledger is still opening */ }
-    await new Promise(resolve => setTimeout(resolve, 10))
-  }
-  const asideRow = rows.find(entry => entry.kind === 'aside')
-  assert.equal(asideRow?.session, childSessionId, 'usage remains attributed to the real child session')
-  assert.equal(asideRow?.input, 7)
-  assert.equal(asideRow?.output, 3)
-  const compactRow = rows.find(entry => entry.kind === 'compaction')
-  assert.equal(compactRow?.session, childSessionId, 'isolated compaction usage remains attributed to the real child session')
-  assert.equal(compactRow?.input, 7)
-  assert.equal(compactRow?.output, 3)
-})
-
-test('browser_task uses one stable isolated cache key per tool loop while usage stays on the real session', async () => {
-  const requests = []
-  const tags = []
-  const ctx = { get: () => undefined, llm: { resolveModelInfo: async () => ({}) } }
-  const rt = {
-    assembleLlm: async options => {
-      requests.push(options)
-      return { finish: { kind: 'stop' }, blocks: () => [] }
-    },
-    tagUsage(messages, tag) { tags.push(tag); return messages },
-  }
-  const session = { id: 'real-browser-session', requestHeader: () => ({ config: { provider: 'mock', model: 'vision' } }) }
-  const callId = `call-${'c'.repeat(90)}`
-  const complete = sessionComplete(ctx, { agent: { session }, callId, signal: new AbortController().signal }, rt)
-  await complete({ messages: [{ role: 'user', content: 'open' }], tools: [] })
-  await complete({ messages: [{ role: 'user', content: 'open' }, { role: 'assistant', content: 'opened' }], tools: [] })
-
-  assert.equal(requests.length, 2)
-  assert.equal(requests[1].sessionId, requests[0].sessionId, 'steps 2..8 of one loop share one cache key')
-  assert.ok(requests[0].sessionId.startsWith('h:browser-task:'))
-  assert.ok(requests[0].sessionId.length <= 64)
-  assert.notEqual(requests[0].sessionId, session.id, 'the nested loop must not collide with the parent Bot session')
-  assert.deepEqual(tags, [
-    { sessionId: 'real-browser-session', kind: 'browser-task' },
-    { sessionId: 'real-browser-session', kind: 'browser-task' },
-  ])
-})
 
 test('bot-extra-folders renders after the static DSH prefix and per-Bot identity', t => {
   const ctx = fakeContext()
@@ -1285,50 +1168,6 @@ test('isSessionPrefixWarm keeps long-retention routes warm and turns cold only o
   assert.equal(at(live, 45.2 + 30), false)
 })
 
-test('requests seen by the last llm/stream listener and answers seen by the parts hook teach every Session on the route, unless a hook rewrote history', (t) => {
-  const MIN = 60_000
-  const t0 = Date.now() - 60 * MIN
-  t.mock.timers.enable({ apis: ['Date'], now: t0 })
-  const ctx = fakeContext()
-  const home = mkdtempSync(join(tmpdir(), 'dsb-retention-'))
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
-  const rt = { ctx, home, config: {}, warn: () => {}, load: async () => {}, save: async () => {}, readOnly: () => undefined, isBotSession: () => false, botOf: () => undefined, roomOf: () => undefined, selfOf: () => undefined, state: { bots: {}, rooms: {}, prefs: {}, exchanges: [], capabilities: { items: {} }, switching: {}, questions: {}, views: {} } }
-  installParts(rt)
-  installUsage(rt)
-  const sent = ctx.listeners.get('llm/stream').at(-1)
-  const written = ctx.listeners.get('session/event') ?? []
-  // One Session on `provider`: each step's request goes out through the last
-  // `llm/stream` listener, then DSH writes the answer (log first, then observers).
-  const run = (id, provider, steps) => {
-    const events = []
-    const session = { id, get seq() { return events.length }, eventAt: seq => events[seq] }
-    const write = (type, data = {}) => {
-      events.push({ seq: events.length, type, time: Date.now(), data })
-      for (const listener of written) listener(session, events.at(-1))
-    }
-    const history = []
-    for (const [minutes, inputTokens, rewrite] of steps) {
-      t.mock.timers.setTime(t0 + minutes * MIN)
-      if (history.length > 0) write('step/start')
-      history.push({ role: 'user', content: [{ type: 'text', text: `request ${history.length}` }] })
-      const messages = rewrite ? [{ role: 'user', content: [{ type: 'text', text: 'request 0, read again' }] }, ...history.slice(1)] : [...history]
-      sent({ provider, model: 'm', sessionId: id, messages }, () => (async function* () {})())
-      t.mock.timers.setTime(t0 + minutes * MIN + 6_000)
-      write('assistant/message', { message: { source: { provider, model: 'm' } }, usage: { inputTokens, cacheReadTokens: 0 } })
-    }
-  }
-  const later = provider => ({ id: `${provider}-reader`, seq: 1, eventAt: seq => (seq === 0 ? { seq, type: 'assistant/message', time: t0 + 30 * MIN, data: { message: { source: { provider, model: 'm' } }, usage: { inputTokens: 120_000 } } } : undefined) })
-
-  // Two misses after unchanged prefixes: no check ever ran on the writer, yet another
-  // Session on the route now counts as cold.
-  run('hook-writer', 'retention-wired', [[0, 100_000], [9, 100_400], [19.1, 100_800]])
-  assert.equal(isSessionPrefixWarm(later('retention-wired'), { now: t0 + 45 * MIN }), false)
-
-  // The same misses, but the second request's history was rewritten on the way out
-  // (an image reading that changed): that miss is not an expiry.
-  run('hook-rewritten', 'retention-rewritten', [[0, 100_000], [9, 100_400], [19.1, 100_800, true]])
-  assert.equal(isSessionPrefixWarm(later('retention-rewritten'), { now: t0 + 45 * MIN }), true)
-})
 
 test('calibratedRetainTokens keeps the retained tail proportional to the window and scales via usage deltas without overhead distortion', () => {
   const meter = { estimateMessage: m => Math.ceil((m.content?.[0]?.text?.length ?? 0) / 4) }

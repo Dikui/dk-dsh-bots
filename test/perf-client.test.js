@@ -10,7 +10,6 @@ import { lruGet, lruSet } from '../src/client/memo.js'
 import { installFrameWatch } from '../src/client/frame-watch.js'
 import { installMotionRest } from '../src/client/motion-rest.js'
 import { openCapture } from '../src/client/speech.js'
-import { createAppViewProxy, createBotBrowsers } from '../src/client/bot-browsers.js'
 import { teamActions } from '../src/client/team-actions.js'
 import { createSource } from '../src/client/sources.js'
 import { characterMarkup, markupCache, maskCache, maskOf } from '../src/client/characters.js'
@@ -746,79 +745,6 @@ test('motion-rest tracks subtree [aria-modal="true"], aria-modal toggles, body-d
 // -------------------------------------------------------------------------
 // cells.js: TOOL_ROSTER_FIELDS includes 'connectors' & MailToolCell updates live
 
-test('cells.js TOOL_ROSTER_FIELDS includes connectors and MailToolCell updates live on roster.connectors changes', async () => {
-  const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost/' })
-  const { exports, resetRender } = await loadClientModule('cells.js', {
-    window: dom.window,
-    document: dom.window.document,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    localStorage: makeStorage(),
-  })
-
-  assert.ok(exports.TOOL_ROSTER_FIELDS.includes('connectors'), 'TOOL_ROSTER_FIELDS must include connectors')
-
-  const rosterSource = createSource({
-    bots: [{ id: 'b1', name: 'Mailer', color: 'blue' }],
-    byId: { b1: { id: 'b1', name: 'Mailer', color: 'blue' } },
-    rooms: [],
-    roomsById: {},
-    exchangeTurns: {},
-    prefs: {},
-    closedCards: {},
-    questions: {},
-    views: {},
-    secrets: [],
-    secretRequests: {},
-    connectors: { mail: { accounts: [{ id: 'acc-1', address: 'old@example.com' }] } },
-    connectorRequests: {},
-    mailRequests: {
-      b1: [{ id: 'req-1', callId: 'c1', sessionId: 'b1', status: 'pending', account: 'acc-1', subject: 'Hi', to: 'to@example.com', body: 'Hello' }],
-    },
-    browser: false,
-    computer: {},
-    imStatus: { slack: 'connected' },
-  })
-  const useRoster = select => select(rosterSource.getSnapshot())
-  const node = {
-    key: 'k1',
-    location: { turn: { turn: 1 } },
-    data: { root: { kind: 'tool-call', callId: 'c1', name: 'mail_send', args: {} } },
-  }
-  const actions = { noteLive() {}, noteCards() {} }
-
-  const findMailFields = (tree) => {
-    if (!tree || typeof tree !== 'object') return null
-    if (tree.type?.name === 'DeepViewFields') {
-      return tree.props?.fields ?? null
-    }
-    if (tree.type?.name === 'MailToolCell' || tree.type?.name === 'MailSendCard') {
-      const rendered = tree.type(tree.props)
-      return findMailFields(rendered)
-    }
-    for (const child of tree.children ?? []) {
-      const hit = findMailFields(child)
-      if (hit) return hit
-    }
-    return null
-  }
-  const fromFieldOf = fields => fields?.find(f => f.id === 'from')?.value
-
-  resetRender()
-  const tree1 = exports.ToolCell({ node, sessionId: 'b1', useRoster, actions })
-  const fields1 = findMailFields(tree1)
-  assert.equal(fromFieldOf(fields1), 'old@example.com')
-
-  // Update roster.connectors live (same revision/mailRequests): ToolCell must pick up the new address!
-  rosterSource.set(prev => ({
-    ...prev,
-    connectors: { mail: { accounts: [{ id: 'acc-1', address: 'new@example.com' }] } },
-  }))
-  resetRender()
-  const tree2 = exports.ToolCell({ node, sessionId: 'b1', useRoster, actions })
-  const fields2 = findMailFields(tree2)
-  assert.equal(fromFieldOf(fields2), 'new@example.com')
-})
 
 // -------------------------------------------------------------------------
 // header.js: remounted [data-conversation-scroll] still receives scroll updates
@@ -978,73 +904,6 @@ test('activity-row useRowEntrances does NOT mark 0-height placeholders seen duri
 // -------------------------------------------------------------------------
 // bot-browsers.js: live=false guard + silent readyOnce + 1x event deduplication
 
-test('bot-browsers handles change.live=false without overwriting live or calling preview, and prevents dom-ready double-fire after silent update', async () => {
-  let viewListener = null
-  let previewCalls = 0
-  let storageWrites = 0
-  const storageMap = new Map()
-  const storage = {
-    getItem: k => storageMap.get(k) ?? null,
-    setItem: (k, v) => { storageWrites += 1; storageMap.set(k, v) },
-    removeItem: k => { storageMap.delete(k) },
-  }
-  const createdViews = []
-  const bridge = {
-    views: {
-      create: async (botId, tabId, url) => {
-        createdViews.push({ botId, tabId, url, title: 'Example', loading: false, canGoBack: false, canGoForward: false })
-        return {}
-      },
-      sync: async () => createdViews,
-      navigate: async () => ({}),
-      read: async () => { previewCalls += 1; return 'Example page excerpt' },
-      place: async () => ({}),
-      close: async () => ({}),
-      command: async () => ({}),
-      focus: async () => ({}),
-      subscribe: (fn) => { viewListener = fn; return () => { viewListener = null } },
-    },
-  }
-
-  // 1) createAppViewProxy: silent update with loading=false marks readyOnce so later non-silent update does NOT double-fire dom-ready.
-  const proxy = createAppViewProxy(bridge, 'bot-1', 'tab-1')
-  const fired = []
-  proxy.addEventListener('dom-ready', () => { fired.push('dom-ready') })
-  proxy.addEventListener('did-navigate', () => { fired.push('did-navigate') })
-  proxy.update({ url: 'https://example.com/a', title: 'A', loading: false }, { silent: true })
-  assert.deepEqual(fired, [])
-  proxy.update({ url: 'https://example.com/b', title: 'B', loading: false })
-  assert.deepEqual(fired, ['did-navigate'], 'must not double-fire dom-ready after a silent ready update')
-
-  // 2) Live appViewEvents deduplication + change.live === false handling.
-  const browsers = createBotBrowsers({ bridge, createSource, storage })
-  const tabId = await browsers.openTab('bot-1', 'https://example.com')
-  await browsers.show(tabId)
-  await new Promise(resolve => setTimeout(resolve, 10))
-  const writesAfterOpen = storageWrites
-  const previewsAfterOpen = previewCalls
-
-  viewListener({ botId: 'bot-1', tabId, url: 'https://example.com/next', title: 'Next', loading: false, canGoBack: true })
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(storageWrites - writesAfterOpen, 1)
-  assert.equal(previewCalls - previewsAfterOpen, 1)
-  assert.ok(browsers.openPages()['bot-1'])
-
-  // Identical state event produces zero extra storage writes and zero extra previews.
-  viewListener({ botId: 'bot-1', tabId, url: 'https://example.com/next', title: 'Next', loading: false, canGoBack: true })
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(storageWrites - writesAfterOpen, 1)
-  assert.equal(previewCalls - previewsAfterOpen, 1)
-
-  // change.live === false: must set ready=false, keep live: false, omit from openPages(), and NOT call preview()!
-  const previewsBeforeDead = previewCalls
-  viewListener({ botId: 'bot-1', tabId, url: 'https://example.com/dead', title: 'Dead', loading: false, live: false })
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(browsers.pages.getSnapshot()[tabId].live, false, 'live: false must not be overwritten with live: true')
-  assert.equal(browsers.openPages()['bot-1'], undefined, 'non-live view must not appear in openPages()')
-  assert.equal(previewCalls, previewsBeforeDead, 'live: false must not invoke preview()')
-  browsers.dispose()
-})
 
 // -------------------------------------------------------------------------
 // index.js real apply(ctx) integration tests:
@@ -1052,55 +911,6 @@ test('bot-browsers handles change.live=false without overwriting live or calling
 // - #1967 avatar-refs pull loop does not advance `since` on transient error
 // - installMentions identical-length PNG IEND trailer update
 
-test('index.js computer-cursor-wait 2s error backoff is NOT broken by unrelated roster updates and cancels cleanly on dispose', async () => {
-  let cursorCalls = 0
-  let stateRev = 1
-  let botName = 'Bot 1'
-  const app = await bootClientIndex({
-    dsBotApp: {
-      computerCursor: () => {},
-    },
-    rpc: async (endpoint) => {
-      if (endpoint === 'state') {
-        return {
-          revision: stateRev,
-          modelsKey: 'm1',
-          bots: [{ id: 'b1', name: botName, color: 'blue' }],
-          rooms: [],
-          computer: { enabled: true },
-        }
-      }
-      if (endpoint === 'computer-cursor-wait') {
-        cursorCalls += 1
-        throw Object.assign(new Error('cursor down'), { code: 'NETWORK' })
-      }
-      return {}
-    },
-  })
-
-  await tick()
-  await tick()
-  assert.equal(cursorCalls, 1)
-  const backoffTimers = () => [...app.timers.entries()].filter(([, t]) => t.ms === 2000)
-  assert.equal(backoffTimers().length, 1, 'failed cursor poll must schedule a 2000ms backoff')
-
-  // Trigger unrelated roster update (same computer.enabled=true, new revision/name):
-  // must NOT cancel the 2000ms backoff or trigger an immediate retry!
-  stateRev = 2
-  botName = 'Bot 1 renamed'
-  const statePoll = [...app.timers.entries()].find(([, t]) => t.ms === 1500)
-  assert.ok(statePoll)
-  app.timers.delete(statePoll[0])
-  statePoll[1].fn()
-  await tick()
-  await tick()
-  assert.equal(cursorCalls, 1, 'unrelated roster update must NOT break 2000ms error backoff')
-  assert.equal(backoffTimers().length, 1, '2000ms backoff timer must stay active')
-
-  // Disposing must cancel the active 2000ms backoff timer immediately.
-  await app.dispose()
-  assert.equal(backoffTimers().length, 0, 'dispose must cancel active 2000ms backoff timer')
-})
 
 test('index.js pull loop keeps retrying avatar on transient failure without advancing since, and installMentions detects same-length PNG IEND changes', async () => {
   // Two valid PNG-like data URLs with IDENTICAL length and IDENTICAL last 24 characters (IEND trailer).
@@ -1687,70 +1497,6 @@ test('speech.js openCapture stops MediaStream tracks and closes AudioContext whe
   }
 })
 
-test('notifications.js matches real preload.cjs onOpenSession (returns undefined), also supports optional unsubscribe, caches prefs, and deduplicates setBadge', async () => {
-  // 1) Real preload.cjs contract: onOpenSession returns undefined (single-slot ipcRenderer listener).
-  let registeredHandler = null
-  const opened = []
-  const badges = []
-  let storageReads = 0
-  const fakeWin = {
-    addEventListener() {},
-    removeEventListener() {},
-    dsBotApp: {
-      onOpenSession: (run) => { registeredHandler = run },
-      setBadge: count => { badges.push(count) },
-    },
-  }
-  const fakeDoc = { hasFocus: () => true, visibilityState: 'visible' }
-  const fakeStorage = {
-    getItem: () => { storageReads += 1; return null },
-    setItem() {},
-  }
-  const mod1 = await loadClientModule('notifications.js', {
-    window: fakeWin,
-    document: fakeDoc,
-    localStorage: fakeStorage,
-  })
-  const readsAtInit = storageReads
-  const props = {
-    useSessions: select => select({ byId: {} }),
-    useSessionStatus: select => select(new Map([['b1', { completionUnread: true }]])),
-    useRoster: select => select({ ready: true, bots: [{ id: 'b1', name: 'Bot' }], rooms: [], questions: {} }),
-    useWork: select => select({ approvals: [] }),
-    actions: { openSession: id => { opened.push(id) } },
-  }
-  mod1.exports.NotificationWatcher(props)
-  mod1.flushEffects()
-  mod1.resetRender()
-  mod1.exports.NotificationWatcher(props)
-  mod1.flushEffects()
-
-  assert.equal(typeof registeredHandler, 'function')
-  registeredHandler('b1')
-  assert.deepEqual(opened, ['b1'])
-  assert.equal(storageReads, readsAtInit, 'NotificationWatcher must read cached prefs without reparsing localStorage')
-  assert.deepEqual(badges, [1], 'setBadge must only be called when badge count changes')
-  assert.doesNotThrow(() => mod1.unmount(), 'unmount must handle preload.cjs undefined return safely')
-
-  // 2) Optional unsubscribe function return is invoked on unmount.
-  let openUnsubscribed = 0
-  const mod2 = await loadClientModule('notifications.js', {
-    window: {
-      addEventListener() {},
-      removeEventListener() {},
-      dsBotApp: {
-        onOpenSession: () => () => { openUnsubscribed += 1 },
-        setBadge() {},
-      },
-    },
-    document: fakeDoc,
-    localStorage: fakeStorage,
-  })
-  mod2.exports.NotificationWatcher(props)
-  mod2.flushEffects()
-  mod2.unmount()
-  assert.equal(openUnsubscribed, 1, 'optional unsubscribe returned by onOpenSession must be called on unmount')
-})
 
 test('LRU helpers and client caches enforce upper bounds (markupCache, maskCache, turnClock)', () => {
   const m = new Map()
@@ -1790,32 +1536,10 @@ test('LRU helpers and client caches enforce upper bounds (markupCache, maskCache
   assert.equal('s-59' in turnClock.getSnapshot(), true)
 })
 
-test('BtwTail skips turnFacts and watchTurns when the session has no btw cards', async () => {
-  let factsCalls = 0
-  let watchCalls = 0
-  const { exports, flushEffects } = await loadClientModule('btw.js')
-  const { makeTailContext } = await import('../src/client/request-registry.js')
-  const tree = exports.BtwTail({
-    ctx: makeTailContext({
-      sessionId: 'b1',
-      hooks: { useRoster: select => select({ ready: true, byId: { b1: { id: 'b1' } }, roomsById: {}, btwCards: {} }) },
-      actions: {
-        turnFacts: () => { factsCalls += 1; return { turns: new Map() } },
-        watchTurns: () => { watchCalls += 1; return () => {} },
-      },
-    }),
-  })
-  flushEffects()
-  assert.equal(tree, null)
-  assert.equal(factsCalls, 0)
-  assert.equal(watchCalls, 0)
-})
 
 test('GPU animations avoid box-shadow and background-position infinite loops', async () => {
   const { readFileSync } = await import('node:fs')
   const stylesSrc = readFileSync(`${clientDir}styles.js`, 'utf8')
-  const imSrc = readFileSync(`${clientDir}im-page.js`, 'utf8')
-  const usageSrc = readFileSync(`${clientDir}usage-page.js`, 'utf8')
 
   const micKeyframes = /@keyframes bt-mic-pulse\{[^}]+\}/.exec(stylesSrc)?.[0] ?? ''
   assert.ok(micKeyframes.includes('transform:scale'), 'bt-mic-pulse must use composited transform:scale')
@@ -1823,8 +1547,6 @@ test('GPU animations avoid box-shadow and background-position infinite loops', a
 
   for (const [label, src, name] of [
     ['styles.js', stylesSrc, 'bt-mem-skel'],
-    ['im-page.js', imSrc, 'bt-im-sheen'],
-    ['usage-page.js', usageSrc, 'bt-us-shine'],
   ]) {
     const kf = new RegExp(`@keyframes ${name}\\{[^}]+\\}`).exec(src)?.[0] ?? ''
     assert.ok(kf.includes('translateX'), `${label} ${name} must use composited translateX`)

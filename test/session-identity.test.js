@@ -122,7 +122,12 @@ for (const sessionId of ['b2', 'g3']) {
     const result = await preStep({ agent: { id: sessionId, session }, messages: [], step: 2, signal: new AbortController().signal }, () => next)
     assert.equal(result, next)
     assert.equal(bench.compacted, 1)
-    assert.deepEqual(bench.requests.map(request => [request.sessionId, request.purpose]), [[stableCacheKey('compact', sessionId), 'steward']])
+    assert.deepEqual(
+      bench.requests
+        .filter(request => !String(request.sessionId).startsWith('h:mem-engine-extract-'))
+        .map(request => [request.sessionId, request.purpose]),
+      [[stableCacheKey('compact', sessionId), 'steward']],
+    )
   })
 }
 

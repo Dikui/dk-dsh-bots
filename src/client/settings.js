@@ -20,7 +20,6 @@ import { requestWindowReload } from './reload-action.js'
 import { t } from './i18n.js'
 import { runningEnterMode } from './enter-key.js'
 import { PREFERENCE_ITEMS, SettingsPreferences } from './settings-preferences.js'
-import { NotificationsRow } from './notifications.js'
 import { isShortcutRecording } from './shortcuts-model.js'
 import { isImeComposing } from './enter-key.js'
 import {
@@ -145,7 +144,6 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
     h(SetSection, { key: 'basics', title: t('Basics') },
       basicDsh.includes('language') ? dshItem(dsh, 'language') : null,
       ...lookDsh,
-      dsh?.botOnly ? h(NotificationsRow) : null,
       h(SetRow, { label: t('Enter sends message'), settingId: 'enter-send' },
         h(Switch, { label: t('Enter sends message'), on: prefs.enterToSend !== false, disabled: readOnly, onChange: enterToSend => run(actions.setPrefs({ enterToSend })) })),
       !basicDsh.includes('composer-enter')
@@ -207,22 +205,18 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
   ]
 }
 
-// The desktop app's preload hands its window `dsBotApp` so data can be moved; in browser
-// or standalone DSH sessions, `folders` still reports the live data path as read-only.
+// `folders` reports the live data path as read-only in standalone DSH sessions.
 function LocationsSection({ actions, run, readOnly = false }) {
-  const app = globalThis.dsBotApp
   const [team, setTeam] = useState(null)
   const [data, setData] = useState(null)
-  // One change at a time: the data move checks the new folder against the team workspace, and
-  // a later team workspace must not finish before an earlier one.
+  // One change at a time so a later team workspace cannot finish before an earlier one.
   const [moving, setMoving] = useState(false)
   const busy = useRef(false)
   useEffect(() => {
     void Promise.resolve(actions.folders()).then((info) => {
       setTeam(info?.team ?? null)
-      if (app === undefined && info?.data) setData({ path: info.data, fixed: true })
+      if (info?.data) setData({ path: info.data })
     }).catch(() => {})
-    if (app !== undefined) void Promise.resolve(app.dataLocation()).then(setData).catch(() => {})
   }, [])
   const pickTeam = (path) => {
     if (busy.current || readOnly) return undefined
@@ -230,7 +224,6 @@ function LocationsSection({ actions, run, readOnly = false }) {
     setMoving(true)
     return run(Promise.resolve(actions.setTeamWorkspace(path)).then((answer) => {
       setTeam(answer.team)
-      app?.teamWorkspaceChanged(answer.team)
     }).finally(() => {
       busy.current = false
       setMoving(false)
@@ -239,8 +232,7 @@ function LocationsSection({ actions, run, readOnly = false }) {
   return h(SetSection, { title: t('Locations'), className: 'bt-set-places', tour: 'locations', settingId: 'locations' },
     h(SetRow, { label: t('Team workspace'), settingId: 'team-workspace' },
       team === null ? null : h(FolderMenu, { value: team, team: true, actions, run, onPick: pickTeam, disabled: moving || readOnly })),
-    data === null ? null : h(SetRow, { label: t('Data location'), hint: data.path, settingId: 'data-location' },
-      data.fixed ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving || readOnly, onClick: () => { if (!busy.current && !readOnly) void run(app.moveData(team ?? undefined)) } }, t('Change…'))))
+    data === null ? null : h(SetRow, { label: t('Data location'), hint: data.path, settingId: 'data-location' }))
 }
 
 // Multiple Bots can hold the Main Bot role at once; clicking any Bot pill toggles it

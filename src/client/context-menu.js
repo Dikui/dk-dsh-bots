@@ -1,5 +1,4 @@
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { isMuted, toggleMuted } from './notifications.js'
 import { inkFill } from './inks.js'
 import { isMainOf } from './sources.js'
 import { HEADER, currentPart, stripHeader } from './text.js'
@@ -284,7 +283,6 @@ export function ContextMenu({ menu, roster, actions, useWork, useSessions, leavi
       isTile ? null : [entry.pinned ? t('Unpin') : t('Pin'), PinIcon, () => actions.setFlags(menu.id, { pinned: !entry.pinned })],
       moveEntry,
       [t('Mark as Unread'), UnreadIcon, () => actions.markUnread(menu.id)],
-      [isMuted(entry.id) ? t('Unmute notifications') : t('Mute notifications'), UnreadIcon, () => toggleMuted(entry.id)],
     ],
     [
       bot ? [t('Rename Bot'), PencilIcon, () => actions.renameBot(bot.id)] : null,

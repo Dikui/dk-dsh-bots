@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { CONNECTOR_IDS } from '../src/host/capabilities.js'
 import { createSecretRefs, SECRET_REF_PATTERN } from '../src/host/secret-refs.js'
 import { decryptSecrets, isEncryptedSecretsFile } from '../src/host/secrets-crypto.js'
 import { fakeContext } from './fake-ctx.js'
@@ -603,7 +602,7 @@ test('in-flight secret-ref files stay valid across secret-encrypt, secret-decryp
   assert.equal(await refs.consumeRef(ref3, { botId: 'b2' }), s3)
 })
 
-test('HTTP connector and mail endpoints reject secret-ref handles without trusting body.botId and leave owner handles intact', async (t) => {
+test('capabilitySave consumes owner secret-ref handle for trusted MCP capability', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-conn-refs-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
   const ctx = fakeContext()
@@ -615,9 +614,6 @@ test('HTTP connector and mail endpoints reject secret-ref handles without trusti
     home,
     github: false,
     diagnosticsFile: false,
-    mail: {
-      connect: async () => ({ usable: true, close: async () => {} }),
-    },
   })
   t.after(async () => {
     await ctx.dispose()
@@ -630,32 +626,7 @@ test('HTTP connector and mail endpoints reject secret-ref handles without trusti
   const refFile = join(home, 'secret-refs', `${ref.slice('secret-ref:'.length)}.json`)
   assert.equal(existsSync(refFile), true)
 
-  // Every HTTP connector/mail endpoint must reject secret-ref handles (with or without forged body.botId)
-  // and must NEVER consume or delete the owner's handle on disk.
-  for (const [endpoint, body] of [
-    ['connector-connect', { id: 'amap', secretRef: ref, botId: 'b2' }],
-    ['connector-connect', { id: 'amap', key: ref }],
-    ['connector-connect', { id: 'amap', key: `Bearer ${ref}`, botId: 'b2' }],
-    ['connector-client', { id: 'notion', clientId: 'cid', secretRef: ref, botId: 'b2' }],
-    ['connector-client', { id: 'notion', clientId: 'cid', clientSecret: ref }],
-    ['connector-add', { name: 'http-ref', url: 'https://dual.example/mcp', headers: { Authorization: `Bearer ${ref}` }, botId: 'b2' }],
-    ['connector-add', { name: 'http-url-ref', url: `https://dual.example/mcp?k=${ref}` }],
-    ['connector-add', { name: 'stdio-ref', command: 'node', args: ['--token', ref], env: { K: 'v' }, botId: 'b2' }],
-    ['connector-add', { name: 'stdio-env-ref', command: 'node', args: [], env: { API_KEY: ref } }],
-    ['mail-account-add', { address: 'user@custom.example', provider: 'other', secretRef: ref, imapHost: 'imap.custom.example', smtpHost: 'smtp.custom.example', botId: 'b2' }],
-    ['mail-account-add', { address: 'user@custom.example', provider: 'other', password: ref, imapHost: 'imap.custom.example', smtpHost: 'smtp.custom.example' }],
-  ]) {
-    await assert.rejects(
-      () => rt.connectorEndpoint(endpoint, body),
-      /Bot host tools/i,
-      `${endpoint} must reject secret-ref handles`,
-    )
-    assert.equal(existsSync(refFile), true, `${endpoint} must not consume or delete the ref file`)
-  }
-  assert.equal(CONNECTOR_IDS.has('http-ref'), false)
-  assert.equal(CONNECTOR_IDS.has('stdio-ref'), false)
-
-  // Owner Bot can still consume the intact handle via the trusted host tool path (`save_capability`).
+  // Owner Bot can consume the handle via the trusted host tool path (`save_capability`).
   const saved = await rt.capabilitySave({
     name: 'trusted-mcp',
     kind: 'mcp',

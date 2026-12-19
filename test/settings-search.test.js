@@ -272,10 +272,9 @@ test('searchHits finds real granular settings across pages in both Chinese and E
   assert.equal(batchHit?.title, 'Batch switch')
   assert.equal(searchHits('sign in', { roster, dsh: dshDesktop }).some(h => h.id === 'cloud-sign-in'), false)
 
-  const botOnlyDsh = { ownWindow: false, botOnly: true, sections: [] }
+  const botOnlyDsh = { ownWindow: false, botOnly: true, sections: [], items: [{ id: 'appearance' }] }
   const botOnlyNotif = searchHits('notifications', { roster, dsh: botOnlyDsh }).find(h => h.id === 'notifications')
-  assert.ok(botOnlyNotif, 'botOnly mode indexes notifications')
-  assert.equal(botOnlyNotif.expandAdvanced, false, 'botOnly notifications renders in Basics without expanding Advanced')
+  assert.equal(botOnlyNotif, undefined, 'notifications requires the DSH notifications item when items are listed')
   assert.equal(searchHits('language', { roster, dsh: botOnlyDsh }).some(h => h.id === 'language'), false)
   assert.equal(searchHits('permission', { roster, dsh: botOnlyDsh }).some(h => h.id === 'permission'), false)
   } finally {
@@ -302,7 +301,6 @@ test('every settingId declared in SEARCH_ENTRIES has a matching anchor in client
     'src/client/secret-card.js',
     'src/client/error-toast.js',
     'src/client/capability-settings.js',
-    'src/client/notifications.js',
   ]
   const corpus = sourceFiles.map(rel => readFileSync(join(PLUGIN_DIR, rel), 'utf8')).join('\n')
   // Dynamic DSH general items use host slots (`data-item="..."`) and template-based ids use `${...}`.

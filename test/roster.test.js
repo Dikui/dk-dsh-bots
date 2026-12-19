@@ -897,7 +897,7 @@ test('a group deletion that fails while archiving leaves the live group memory u
   const { call, stop, home, ctx } = start(TEAM_WITH_ROOM_PARTS)
   t.after(stop)
   await rt.load()
-  const memoryDir = join(home, 'memory', 'groups', 'r1')
+  const memoryDir = join(home, 'memory', 'groups', 'r1', 'engine')
   mkdirSync(memoryDir, { recursive: true })
   writeFileSync(join(memoryDir, 'MEMORY.md'), '# Ops memory\n')
   // Ordering probe, independent of the memory write queue's timing: when exactly is
@@ -928,14 +928,14 @@ test('a group deletion that fails while archiving leaves the live group memory u
   assert.ok(existsSync(join(memoryDir, 'MEMORY.md')), 'the live group memory must survive the failed deletion')
   const archiveEntries = () => (existsSync(join(home, 'memory', 'archive'))
     ? readdirSync(join(home, 'memory', 'archive')) : [])
-  assert.equal(archiveEntries().some(entry => entry.startsWith('group-r1')), false)
+  assert.equal(archiveEntries().some(entry => entry.startsWith('engine-group-r1')), false)
   arm(false)
   assert.equal((await call('delete-room', { id: 'r1' })).ok, true)
   assert.equal(rt.roomOf('r1'), undefined)
   // The memory archive started only once, and only after the room record was gone.
   assert.deepEqual(memoryArchiveStartedWithRoomAlive, [false])
   // With the deletion durable, the memory archive finally runs.
-  await until(() => archiveEntries().some(entry => entry.startsWith('group-r1')))
+  await until(() => archiveEntries().some(entry => entry.startsWith('engine-group-r1')))
   assert.equal(existsSync(memoryDir), false)
 })
 
@@ -986,7 +986,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     const { stop, home } = start(TEAM_WITH_ROOM_PARTS)
     t.after(stop)
     await rt.load()
-    const memoryDir = join(home, 'memory', 'groups', 'r1')
+    const memoryDir = join(home, 'memory', 'groups', 'r1', 'engine')
     mkdirSync(memoryDir, { recursive: true })
     writeFileSync(join(memoryDir, 'MEMORY.md'), '# Live memory before EIO\n')
     const realWriteFile = fsp.writeFile
@@ -1009,7 +1009,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     assert.notEqual(rt.roomOf('r1'), undefined, 'room must remain in memory after state.json EIO')
     assert.equal(existsSync(join(memoryDir, 'MEMORY.md')), true, 'live group memory must remain intact on EIO')
     const archiveEntriesBefore = existsSync(join(home, 'memory', 'archive')) ? readdirSync(join(home, 'memory', 'archive')) : []
-    assert.equal(archiveEntriesBefore.some(entry => entry.startsWith('group-r1')), false)
+    assert.equal(archiveEntriesBefore.some(entry => entry.startsWith('engine-group-r1')), false)
     // Next ordinary save must keep the room on disk rather than silently dropping it.
     await rt.save()
     const onDiskAfterOrdinarySave = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
@@ -1019,7 +1019,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     assert.equal(rt.roomOf('r1'), undefined)
     const onDiskAfterRetry = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
     assert.equal(onDiskAfterRetry.rooms?.r1, undefined)
-    await until(() => (existsSync(join(home, 'memory', 'archive')) ? readdirSync(join(home, 'memory', 'archive')) : []).some(entry => entry.startsWith('group-r1')))
+    await until(() => (existsSync(join(home, 'memory', 'archive')) ? readdirSync(join(home, 'memory', 'archive')) : []).some(entry => entry.startsWith('engine-group-r1')))
     assert.equal(existsSync(memoryDir), false)
   }
 
@@ -1030,7 +1030,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     const { stop, home, ctx } = start(TEAM_WITH_ROOM_PARTS)
     t.after(stop)
     await rt.load()
-    const memoryDir = join(home, 'memory', 'groups', 'r1')
+    const memoryDir = join(home, 'memory', 'groups', 'r1', 'engine')
     mkdirSync(memoryDir, { recursive: true })
     writeFileSync(join(memoryDir, 'MEMORY.md'), '# Live memory before lock loss\n')
     const realArchive = ctx.workspaceRegistry.archiveSession
@@ -1065,7 +1065,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     const { stop, home, ctx, archived } = start(TEAM_WITH_ROOM_PARTS)
     t.after(stop)
     await rt.load()
-    const memoryDir = join(home, 'memory', 'groups', 'r1')
+    const memoryDir = join(home, 'memory', 'groups', 'r1', 'engine')
     mkdirSync(memoryDir, { recursive: true })
     writeFileSync(join(memoryDir, 'MEMORY.md'), '# Live memory before switch race\n')
     const realArchive = ctx.workspaceRegistry.archiveSession
@@ -1140,7 +1140,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     const { stop, home } = start(TEAM_WITH_ROOM_PARTS)
     t.after(stop)
     await rt.load()
-    const memoryDir = join(home, 'memory', 'groups', 'r1')
+    const memoryDir = join(home, 'memory', 'groups', 'r1', 'engine')
     mkdirSync(memoryDir, { recursive: true })
     writeFileSync(join(memoryDir, 'MEMORY.md'), '# Live memory before same-pid reclaim\n')
     const realWriteFile = fsp.writeFile
@@ -1182,7 +1182,7 @@ test('R2 P1-3 & P1-5: in-flight restoreCurrent batch cannot leave r3 unarchived,
     const { stop, home, ctx, archived } = start(TEAM_WITH_ROOM_PARTS)
     t.after(stop)
     await rt.load()
-    const memoryDir = join(home, 'memory', 'groups', 'r1')
+    const memoryDir = join(home, 'memory', 'groups', 'r1', 'engine')
     mkdirSync(memoryDir, { recursive: true })
     writeFileSync(join(memoryDir, 'MEMORY.md'), '# Live memory before late member session\n')
     const realArchive = ctx.workspaceRegistry.archiveSession

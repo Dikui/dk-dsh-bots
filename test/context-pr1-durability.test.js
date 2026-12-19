@@ -2634,7 +2634,7 @@ test('real DSH agent-loop paused after inbox.claim() keeps handoffPending set un
   }
 })
 
-test('immediate handoff claim during moveOn still forwards parked prompts ahead of newer prompts and preserves IM origin across deferred recovery', async (t) => {
+test('immediate handoff claim during moveOn still forwards parked prompts ahead of newer prompts and keeps replay metadata intact', async (t) => {
   // 1) Immediate handoff claim on fresh part: moveOn keeps handoffPending=true and skips archive,
   //    yet forwards parked prompts immediately so a newer prompt sent directly to fresh cannot overtake them.
   {
@@ -2685,59 +2685,7 @@ test('immediate handoff claim during moveOn still forwards parked prompts ahead 
     assert.deepEqual(host.archived, [['b', { stopActivity: true }]])
   }
 
-  // 2) Deferred recovery after initial flush failure preserves one-use IM origin token instead of dropping it in finally.
-  {
-    let failS1Once = true
-    const host = makeSwitchFixture({
-      fail: {
-        onFlush: (session) => {
-          if (session.id === 's1' && failS1Once) {
-            failS1Once = false
-            throw new Error('transient flush error before unread replay')
-          }
-        },
-      },
-    })
-    t.after(host.stop)
-    await host.rt.load()
-
-    const droppedOrigins = []
-    host.rt.holdImOrigin = () => 'im-origin-tok-42'
-    host.rt.dropImOrigin = (tok) => { if (tok !== undefined) droppedOrigins.push(tok) }
-
-    const bAgent = host.agentOf('b')
-    bAgent.session.deriveMessages = () => [
-      {
-        id: 'u-im-1',
-        role: 'user',
-        content: [{ type: 'text', text: 'Answer me over IM' }],
-        source: { kind: 'user', exchangeId: 'ex-im-1' },
-      },
-    ]
-    host.rt.state.localAgents = { sessions: { b: { handedId: 'earlier-0' } } }
-    const reqErrListeners = host.ctx.listeners.get('agent/request-error') ?? []
-    const payload = { agent: bAgent, failure: { code: 'LOCAL_AGENT_SESSION_LOST', message: 'session lost' } }
-    const dispatch = i => (i < reqErrListeners.length ? reqErrListeners[i](payload, () => dispatch(i + 1)) : Promise.resolve(undefined))
-    await dispatch(0)
-
-    assert.equal(await waitFor(() => host.state().bots.b.sessionId === 's1' && !host.rt.isSwitchingPart('b')), true)
-    assert.equal(host.state().switching.b?.handoffPending, true)
-    assert.equal(host.state().switching.b?.runtimeLostContext?.resumeOrigin, 'im-origin-tok-42')
-    assert.deepEqual(droppedOrigins, [], 'switch finalizer must not drop IM origin token retained for deferred recovery')
-
-    // Retry succeeds: forwarded unread request carries the intact IM origin token!
-    await host.rt.heldBack()
-    const s1 = host.agentOf('s1')
-    const forwardedUnread = s1.calls
-      .filter(([kind, m]) => kind === 'followup' && m?.source?.handoff !== true)
-      .map(([, m]) => m)
-    assert.equal(forwardedUnread.length, 1, 'deferred recovery forwards unread IM request once')
-    assert.equal(forwardedUnread[0].source?.imOrigin, 'im-origin-tok-42', 'forwarded unread request preserves intact IM origin token')
-    assert.deepEqual(droppedOrigins, [], 'IM origin token was consumed by replay, never dropped')
-    assert.deepEqual(host.state().switching, {})
-  }
-
-  // 3) Unconfirmed handoff (immediate claim) keeps runtimeLost replay metadata intact so a clean
+  // 2) Unconfirmed handoff (immediate claim) keeps runtimeLost replay metadata intact so a clean
   //    shutdown that cancels the successor's queued unread request still replays prompt + attachment once on restart.
   {
     const host = makeSwitchFixture()

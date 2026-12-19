@@ -4,7 +4,6 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSy
 import fsPromises from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -802,7 +801,6 @@ test('Issue #3035: attachment ownership stays safe across pre-prompt failure, po
   assert.equal(promptCalls, 3)
 })
 
-const FAKE_ACP_FIXTURE = fileURLToPath(new URL('./fixtures/fake-acp.mjs', import.meta.url))
 
 test('Issue #3035: Web DM send racing a real foreground part switch confirms durability on the forwarded replacement part and fails closed if replacement flush fails', async (t) => {
   const forwardedBody = `PART-SWITCH-FORWARD-${randomUUID()}-` + 'f'.repeat(256)
@@ -986,86 +984,6 @@ test('Issue #3035: Web DM send that itself triggers a real folder part-switch co
   } else {
     assert.equal(newMatches.length, 1)
   }
-})
-
-test('Issue #3035: local-agent route Bot confirms Web DM durability cleanly without hanging or false-failing', async (t) => {
-  const host1 = await createRealDshWebHost(t)
-  const added = await host1.postBot('local-agent-add', {
-    name: 'Fake ACP Durability',
-    command: process.execPath,
-    args: [FAKE_ACP_FIXTURE],
-  })
-  assert.equal(added.status, 200)
-  assert.equal(added.body.ok, true)
-  const route = added.body.value.route
-  assert.ok(typeof route === 'string' && route.startsWith('local-acp-'))
-
-  const created = await host1.postBot('create-bot', {
-    name: 'LocalCliBot',
-    role: 'CLI Worker',
-    model: `${route}/default`,
-  })
-  assert.equal(created.status, 200)
-  assert.equal(created.body.ok, true)
-  const cliBot = created.body.value
-  const initialSid = cliBot?.sessionId ?? cliBot?.id
-  assert.ok(cliBot?.id && initialSid)
-
-  // Ensure the Bot's active session is already bound to the local-agent route so the
-  // durability test exercises the direct local-agent prompt -> flush path (no engine switch).
-  const localAgent = await host1.rt.resolveAgent(initialSid)
-  localAgent.model.select(host1.rt.botModelServices.encodeSelection({ provider: route, model: 'default' }))
-
-  const promptBody = `LOCAL-AGENT-DM-${randomUUID()}`
-  const requestId = `local-agent-req-${randomUUID()}`
-  const sent = await host1.postBot('send', {
-    sessionId: cliBot.id,
-    requestId,
-    text: promptBody,
-  })
-  assert.equal(sent.status, 200)
-  assert.deepEqual(sent.body, { ok: true, value: true })
-
-  // Capture disk immediately after HTTP 200 and verify the prompt survives restart.
-  const activeSid = host1.rt.chatOf(cliBot.id)
-  assert.equal(activeSid, initialSid, 'local-agent route Bot should stay on its local-agent session')
-  const crashDir = host1.snapshotCrashDisk()
-  const host2 = await createRealDshWebHost(t, { baseDir: crashDir })
-  const state2 = await host2.postBot('state', {})
-  const cliBot2 = state2.body.value.bots.find(b => b.id === cliBot.id)
-  assert.equal(cliBot2.sessionId, activeSid)
-  const evidence = await host2.rt.readSessionEvidence(cliBot2.sessionId)
-  assert.equal(evidence.status, 'ok')
-  const persisted = evidence.events.some(
-    ev => (ev?.type === 'user/message' && ev.data?.source?.rpcId === requestId && textOf(ev.data) === promptBody)
-      || (ev?.type === 'agent/inbox/spliced'
-        && Array.isArray(ev.data?.inserted)
-        && ev.data.inserted.some(msg => msg?.source?.rpcId === requestId && textOf(msg) === promptBody)),
-  )
-  assert.equal(persisted, true, 'local-agent route Bot Web DM must be durably persisted on disk before HTTP 200')
-
-  // Wait for the local ACP turn to answer and settle cleanly before teardown.
-  const { agent: cliAgent } = await host1.rt.ctx.sessionController.resolveAgent(activeSid)
-  await settle(
-    () => (cliAgent.session?.snapshotEvents?.() ?? []).some(ev => ev?.type === 'assistant/message'),
-    5000,
-    'local-agent turn did not produce an assistant message',
-  )
-  await settle(() => cliAgent.status === 'idle', 5000, 'local-agent turn did not finish cleanly')
-  // Confirm the real fake-acp local agent actually answered (not a fallback model).
-  const cliHistory = await readAllHistoryEvents(host1, activeSid)
-  assert.ok(
-    cliHistory.some(ev => ev?.type === 'assistant/message' && textOf(ev.data?.message ?? ev.data).includes('ok: ')),
-    `local-agent route Bot must have executed the turn through the real ACP local agent, got ${JSON.stringify(cliHistory.map(ev => ({ type: ev?.type, data: ev?.data })))}`,
-  )
-
-  // Retrying the same requestId after restart deduplicates cleanly without hanging.
-  const retry = await host2.postBot('send', {
-    sessionId: cliBot2.id,
-    requestId,
-    text: promptBody,
-  })
-  assert.deepEqual(retry.body, { ok: true, value: true })
 })
 
 test('Issue #3035: mid-read live switch in observeSession never confirms Web DM durable before replacement flush completes (and fails closed if flush fails)', async (t) => {

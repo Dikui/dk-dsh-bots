@@ -174,9 +174,9 @@ test('the drawer `···` lists browser, a side chat, and the column tabs', () =
   }
   const browseRoster = { ...roster, browser: true }
   const withBrowser = drawer('a', actions, browseRoster)
-  assert.deepEqual(menuKeys(withBrowser), ['browser', 'side', 'sep', 'terminal', 'files'])
-  for (const key of ['browser', 'side', 'terminal', 'files']) {
-    const action = { browser: 'openBrowser', side: 'newSideChat', terminal: 'newTerminal', files: 'openFiles' }[key]
+  assert.deepEqual(menuKeys(withBrowser), ['side', 'sep', 'terminal', 'files'])
+  for (const key of ['side', 'terminal', 'files']) {
+    const action = { side: 'newSideChat', terminal: 'newTerminal', files: 'openFiles' }[key]
     menuItem(withBrowser, key).onPick()
     assert.equal(picks[action], 1, `${key} runs ${action}`)
   }

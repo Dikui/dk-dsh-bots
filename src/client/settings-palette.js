@@ -36,7 +36,7 @@ export const SEARCH_ENTRIES = [
   { id: 'memory-limit-bot', label: 'Bot memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-bot', expandAdvanced: true, keywords: 'bot memory size limit characters Bot 记忆上限 记忆大小 容量' },
   { id: 'memory-limit-team', label: 'Team memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-team', expandAdvanced: true, keywords: 'team memory size limit characters 团队记忆上限 团队记忆 记忆大小 容量' },
   { id: 'background', label: 'Background commands after (seconds)', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'background-after', expandAdvanced: true, keywords: 'background work commands after seconds timeout 后台任务 后台命令 后台 运行 超时 秒' },
-  { id: 'notifications', label: 'Notifications', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'notifications', expandAdvanced: true, allowBotOnly: true, requiresDshItem: 'notifications', keywords: 'notify alert desktop badge mute sound system notifications 通知 提醒 桌面通知 角标 静音 提示音' },
+  { id: 'notifications', label: 'Notifications', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'notifications', expandAdvanced: true, requiresDshItem: 'notifications', keywords: 'notify alert desktop badge mute sound system notifications 通知 提醒 桌面通知 角标 静音 提示音' },
 
   // Shortcuts
   { id: 'shortcuts', label: 'Keyboard shortcuts', group: 'General', page: 'shortcuts', icon: 'shortcuts', isPage: true, keywords: 'shortcut hotkey keybind keyboard browser inbox switch bot mode 快捷键 热键 按键 绑定 键盘' },
@@ -290,29 +290,23 @@ export function searchHits(query, { roster, dsh = null, pageAvailable = () => tr
   const hasDshItemList = dsh !== null && Array.isArray(dsh?.items) && dsh.items.length > 0
   const hasDshItem = id => dshItems.some(row => row?.id === id)
   const ownWindow = dsh?.ownWindow ?? (dsh === null || dsh === undefined)
-  const botOnly = Boolean(dsh?.botOnly)
   const surfaceMode = dsh?.surfaceMode ?? 'bot'
-  const hasDesktopProxy = Boolean(globalThis.dsBotApp?.proxy)
   const baseSettings = SEARCH_ENTRIES
     .filter(entry => pageAvailable(entry.page)
       && (!entry.requiresSurface || hasSurface)
-      && (!entry.requiresDesktopProxy || hasDesktopProxy)
       && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true)
       && (!entry.requiresOwnWindow || ownWindow)
-      && (!entry.requiresOwnWindowOrDshItem || ownWindow || (botOnly && entry.allowBotOnly === true) || hasDshItem(entry.requiresOwnWindowOrDshItem))
-      && (!entry.requiresDshItem || (botOnly ? entry.allowBotOnly === true : (!hasDshItemList || hasDshItem(entry.requiresDshItem)))))
+      && (!entry.requiresOwnWindowOrDshItem || ownWindow || hasDshItem(entry.requiresOwnWindowOrDshItem))
+      && (!entry.requiresDshItem || (!hasDshItemList || hasDshItem(entry.requiresDshItem))))
     .map((entry) => {
-      const normalized = botOnly && entry.id === 'notifications'
-        ? { ...entry, section: 'Basics', expandAdvanced: false }
-        : entry
-      const title = t(normalized.label)
-      const meta = settingMeta(normalized)
+      const title = t(entry.label)
+      const meta = settingMeta(entry)
       return {
-        ...normalized,
+        ...entry,
         kind: 'setting',
         title,
         meta,
-        ...buildHaystack(normalized, title, meta),
+        ...buildHaystack(entry, title, meta),
       }
     })
   const dshGeneralEntries = pageAvailable('general') ? dynamicDshItemEntries(dsh) : []

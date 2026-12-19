@@ -41,21 +41,15 @@ test('PR #3128 R3 P1-1: live /api/bot/session SSE user/message before disk flush
   const sid = chief.sessionId
 
   const sessionRoute = host.routes.get('/api/bot/session')
-  const feedRoute = host.routes.get('/api/bot/feed')
-  assert.ok(sessionRoute && feedRoute)
+  assert.ok(sessionRoute)
 
   const sseAbort = new AbortController()
-  const feedAbort = new AbortController()
   const sessionSse = await openSseReader(sessionRoute, `http://127.0.0.1/api/bot/session?id=${encodeURIComponent(sid)}`, sseAbort.signal)
-  const feedSse = await openSseReader(feedRoute, 'http://127.0.0.1/api/bot/feed', feedAbort.signal)
   t.after(async () => {
     sseAbort.abort()
-    feedAbort.abort()
     await sessionSse.close()
-    await feedSse.close()
   })
   await settle(() => sessionSse.events.some(e => e.event === 'frame' && e.data?.type === 'snapshot'), 5000, 'opening snapshot')
-  await settle(() => feedSse.events.some(e => e.event === 'hello'), 5000, 'feed hello')
 
   // Inject flush failure on real DSH host so memory emits live SSE user/message while disk has old snapshot.
   const origFlush = host.root.sessions.flush
@@ -92,7 +86,6 @@ test('PR #3128 R3 P1-1: live /api/bot/session SSE user/message before disk flush
   const resFail = await sendPromise
   assert.equal(resFail.body.ok, false)
   assert.equal(resFail.body.error.code, 'bot/unavailable')
-  assert.equal(feedSse.events.some(e => e.event === 'send-confirmed' && e.data?.requestId === reqFail), false, 'failed flush must never emit send-confirmed')
 
   // Timing 2: bot/unavailable processed first, placing entry into FailedSendBar, then late live SSE arrives -> MUST NOT clear.
   pendingFailedByChat.set(chief.id, [{
@@ -140,15 +133,7 @@ test('PR #3128 R3 P1-1: live /api/bot/session SSE user/message before disk flush
   trackInFlightSend(chief.id, { requestId: reqOk, text: bodyOk, items: [], time: Date.now() })
   const resOk = await host.postBot('send', { sessionId: chief.id, requestId: reqOk, text: bodyOk })
   assert.deepEqual(resOk.body, { ok: true, value: true })
-  await settle(
-    () => feedSse.events.some(e => e.event === 'send-confirmed' && e.data?.requestId === reqOk),
-    5000,
-    'durable send must emit send-confirmed on feed',
-  )
-  const confirmedEv = feedSse.events.find(e => e.event === 'send-confirmed' && e.data?.requestId === reqOk)
-  assert.equal(confirmedEv.data.chatId, chief.id)
-  assert.equal(confirmedEv.data.sessionId, sid)
-  reconcileFailedSends(chief.id, [{ requestId: confirmedEv.data.requestId, durable: true }])
+  reconcileFailedSends(chief.id, [{ requestId: reqOk, durable: true }])
   assert.deepEqual(finishInFlightSend(chief.id, reqOk, { succeeded: false }), { confirmed: true })
 
   // Reopening session after flush succeeded stamps durable:true on reqOk AND on restarted disk snapshot!

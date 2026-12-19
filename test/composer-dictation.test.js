@@ -253,7 +253,7 @@ test('ComposerVoice keeps the browser recognizer off in the desktop app when the
     stop() {}
     abort() {}
   }
-  win.dsBotApp = {}
+  win.dshDesktop = {}
   const inst = mount(micProps(() => ({
     catalog: async () => ({
       ok: true,
@@ -278,7 +278,7 @@ test('ComposerVoice keeps the browser recognizer off in the desktop app when the
   } finally {
     inst.unmount()
     delete win.webkitSpeechRecognition
-    delete win.dsBotApp
+    delete win.dshDesktop
   }
 })
 
@@ -292,7 +292,7 @@ test('ComposerVoice keeps the browser recognizer off in the desktop app when the
     stop() {}
     abort() {}
   }
-  win.dsBotApp = {}
+  win.dshDesktop = {}
   const inst = mount(micProps(() => undefined, {
     notice: (text, opts) => notices.push({ text, opts }),
     openSettings: page => openedSettings.push(page),
@@ -308,7 +308,7 @@ test('ComposerVoice keeps the browser recognizer off in the desktop app when the
   } finally {
     inst.unmount()
     delete win.webkitSpeechRecognition
-    delete win.dsBotApp
+    delete win.dshDesktop
   }
 })
 

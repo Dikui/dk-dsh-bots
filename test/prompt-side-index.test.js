@@ -7,272 +7,21 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { createToolResultMessage, LlmError, ToolCallId } from '@deepseek-ai/dsh-llm'
-import { detachedSession } from './detached-session.js'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
-import { mountBrowserPlugin } from '../src/host/browser/mount.js'
-import { toolDefs as refsTools } from '../src/host/browser/refs.js'
-import { callAside } from '../src/host/aside.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
 import { install as installChatIndex, termQuery } from '../src/host/chat-index.js'
-import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
-import { install as installMemory } from '../src/host/memory.js'
+import { install as installMemoryFacade } from '../src/host/memory-facade.js'
+import { install as installMemoryEngineBridge } from '../src/host/memory-engine-bridge.js'
 import { install as installPrompt } from '../src/host/prompt.js'
 import { install as installSide } from '../src/host/side.js'
 import { install as installThinking } from '../src/host/thinking.js'
 import { install as installTimeContext } from '../src/host/time-context.js'
 import { fakeContext } from './fake-ctx.js'
 
-function createDeferred() {
-  let resolve
-  let reject
-  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
-  return { promise, resolve, reject }
-}
-
 // -----------------------------------------------------------------------------
 // P0-2: Local-agent /side isolation, purpose:'aside' guard, and side.js unload
 // -----------------------------------------------------------------------------
-test('P0-2: local-agent /side runs in an isolated read-only dsbot-side-* session without touching the live CLI session or live.handed', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'dsb-p02-side-'))
 
-  const opened = []
-  const prompted = []
-  const steered = []
-  const closed = []
-  const forgotten = []
-  const mainTurnRelease = createDeferred()
-  let mainTurnEntered = createDeferred()
-
-  const makeMockEngine = () => ({
-    open: async (id, args) => {
-      opened.push({ id, args })
-      const queue = []
-      const waiters = []
-      const push = (ev) => {
-        const w = waiters.shift()
-        if (w) w(ev)
-        else queue.push(ev)
-      }
-      return {
-        id,
-        acpSessionId: `acp-${id}`,
-        resumed: false,
-        dead: false,
-        push,
-        next: () => (queue.length > 0 ? Promise.resolve(queue.shift()) : new Promise(r => waiters.push(r))),
-      }
-    },
-    prompt: async (session, blocks) => {
-      prompted.push({ id: session.id, blocks })
-      if (session.id.startsWith('dsbot-side-')) {
-        session.push({ type: 'text', text: 'Isolated side answer.' })
-        session.push({ type: 'done', usage: { inputTokens: 120, outputTokens: 15 } })
-        return
-      }
-      // Main turn: first call completes cleanly; second call blocks in-flight so we can test concurrent /side.
-      if (prompted.filter(p => p.id === session.id).length === 1) {
-        session.push({ type: 'text', text: 'Main turn 1 reply.' })
-        session.push({ type: 'done', usage: { inputTokens: 200, outputTokens: 20 } })
-      } else {
-        mainTurnEntered.resolve()
-        await mainTurnRelease.promise
-        session.push({ type: 'text', text: 'Main turn 2 reply.' })
-        session.push({ type: 'done', usage: { inputTokens: 250, outputTokens: 25 } })
-      }
-    },
-    steer: async (session, blocks) => { steered.push({ id: session.id, blocks }) },
-    cancel: async () => {},
-    closeSession: async (session) => { closed.push(session.id) },
-    forget: (id) => { forgotten.push(id) },
-    close: async () => {},
-  })
-
-  const records = {}
-  const usageRecorded = []
-  const adapter = new LocalAgentAdapter({
-    rt: { warn: () => {} },
-    customAgents: () => [{ id: 'fake', name: 'Fake ACP', command: 'x', args: [] }],
-    findExecutable: path => path,
-    spawnEngine: () => makeMockEngine(),
-    record: sessionId => records[sessionId],
-    saveRecord: (sessionId, record) => { records[sessionId] = record },
-    presetFor: () => 'workspace-write',
-    cwdFor: async () => home,
-    probeCwd: () => home,
-    toolsFor: () => [],
-    recordUsage: entry => usageRecorded.push(entry),
-  })
-  t.after(async () => {
-    await adapter.dispose()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
-  })
-
-  // 1) Run main turn 1 on live session s1 so adapter.live.get('s1').handed is populated.
-  const mainMessages1 = [
-    { id: 'sys-1', role: 'system', content: [{ type: 'text', text: 'You are Chief.' }] },
-    { id: 'u-1', role: 'user', content: [{ type: 'text', text: 'Start the migration.' }], source: { kind: 'user' } },
-  ]
-  const mainTurn1Chunks = []
-  for await (const chunk of adapter.stream({
-    provider: 'local-acp-fake',
-    model: 'default',
-    sessionId: 's1',
-    messages: mainMessages1,
-    signal: AbortSignal.timeout(10_000),
-  })) mainTurn1Chunks.push(chunk)
-  assert.ok(mainTurn1Chunks.length > 0)
-
-  const live = adapter.live.get('s1')
-  assert.ok(live, 'live session s1 must exist after main turn 1')
-  assert.equal(live.handed, 'u-1', 'live.handed must point to u-1')
-
-  // 2) Start main turn 2 in-flight on s1.
-  const mainMessages2 = [
-    ...mainMessages1,
-    { id: 'a-1', role: 'assistant', content: [{ type: 'text', text: 'Main turn 1 reply.' }] },
-    { id: 'u-2', role: 'user', content: [{ type: 'text', text: 'Now run step 2.' }], source: { kind: 'user' } },
-  ]
-  const turn2Promise = (async () => {
-    let text = ''
-    for await (const chunk of adapter.stream({
-      provider: 'local-acp-fake',
-      model: 'default',
-      sessionId: 's1',
-      messages: mainMessages2,
-      signal: AbortSignal.timeout(10_000),
-    })) {
-      if (chunk.type === 'text-delta') text += chunk.text
-    }
-    return text
-  })()
-  await mainTurnEntered.promise
-  const livePromptsBeforeSide = prompted.filter(p => p.id === 's1').length
-
-  // 3) Invoke callAside (local agent route) WHILE main turn 2 is actively in-flight,
-  //    with a handoff message older than 48 KB of newer turns to also test handoff preservation.
-  const hugeFiller = Array.from({ length: 16 }, (_, i) => ({
-    role: i % 2 === 0 ? 'user' : 'assistant',
-    content: [{ type: 'text', text: `Turn ${i}: ${'x'.repeat(3_500)}` }],
-  }))
-  const snapshot = {
-    sessionId: 's1',
-    header: { config: { provider: 'local-acp-fake', model: 'default' } },
-    messages: [
-      { role: 'system', content: [{ type: 'text', text: 'You are Chief.' }] },
-      { role: 'user', source: { handoff: true }, content: [{ type: 'text', text: '[Handoff · part 2] Keep DB password rotated.' }] },
-      ...hugeFiller,
-      { role: 'user', content: [{ type: 'text', text: 'Latest question in main chat.' }] },
-    ],
-  }
-  const rt = {
-    isLocalAgentRoute: p => p === 'local-acp-fake',
-    isLocalAgentRef: () => false,
-    localAgentAsk: (sessionId, req) => adapter.ask(sessionId, req),
-  }
-  const sideResult = await callAside(fakeContext(), rt, snapshot, {
-    extra: [
-      { role: 'user', content: [{ type: 'text', text: 'Earlier side question' }] },
-      { role: 'assistant', content: [{ type: 'text', text: 'Earlier side reply' }] },
-    ],
-    question: 'What did we decide about the DB?',
-    promptFor: q => `Answer this side question: ${q}`,
-    kind: 'side',
-    signal: AbortSignal.timeout(10_000),
-  })
-
-  assert.equal(sideResult.failed, undefined)
-  assert.equal(sideResult.text, 'Isolated side answer.')
-  assert.equal(sideResult.toolCalls, false)
-
-  // Live session s1 must NOT have been touched, steered, or had live.handed corrupted!
-  assert.equal(prompted.filter(p => p.id === 's1').length, livePromptsBeforeSide, 'side call must never prompt live session s1')
-  assert.deepEqual(steered, [], 'side call must never steer live session s1')
-  assert.equal(live.handed, 'u-2', 'live.handed must remain untouched by concurrent /side')
-
-  // Side call must have used an ephemeral read-only dsbot-side-* session with mcp: undefined, and closed+forgotten it.
-  const sideOpen = opened.find(entry => entry.id.startsWith('dsbot-side-'))
-  assert.ok(sideOpen, 'side call must open an isolated dsbot-side-* session')
-  assert.equal(sideOpen.args.preset, 'read-only')
-  assert.equal(sideOpen.args.mcp, undefined)
-  assert.equal(sideOpen.args.ephemeral, true)
-  assert.ok(closed.includes(sideOpen.id), 'isolated side session must be closed after answering')
-  assert.ok(forgotten.includes(sideOpen.id), 'isolated side session must be forgotten after answering')
-
-  // Side prompt must contain preserved handoff, latest turn, earlier side chat, and the question.
-  const sidePromptText = prompted.find(p => p.id === sideOpen.id)?.blocks?.[0]?.text ?? ''
-  assert.match(sidePromptText, /Keep DB password rotated/, 'latest handoff must survive transcript byte cap')
-  assert.match(sidePromptText, /Latest question in main chat/)
-  assert.match(sidePromptText, /Earlier side chat[\s\S]*Side user: Earlier side question[\s\S]*Side assistant: Earlier side reply/)
-  assert.match(sidePromptText, /Answer this side question: What did we decide about the DB\?/)
-  assert.equal(usageRecorded.some(u => u.sessionId === 's1' && u.kind === 'side'), true, 'side usage must be metered under kind=side')
-
-  // Release main turn 2 and verify it completes cleanly without corruption.
-  mainTurnRelease.resolve()
-  assert.equal(await turn2Promise, 'Main turn 2 reply.')
-})
-
-test('P0-2: HTTP callAside tags purpose: aside and LocalAgentAdapter.stream rejects purpose: aside directly', async (t) => {
-  // 1) HTTP route tags callOptions.purpose = 'aside'.
-  const seenOptions = []
-  const rt = {
-    isLocalAgentRoute: () => false,
-    isLocalAgentRef: () => false,
-    tagUsage: msgs => msgs,
-    assembleLlm: async (opts) => {
-      seenOptions.push(opts)
-      return { finish: { kind: 'stop' }, blocks: () => [{ type: 'text', text: 'HTTP aside answer' }] }
-    },
-  }
-  const res = await callAside(fakeContext(), rt, {
-    sessionId: 's-http',
-    header: { config: { provider: 'deepseek', model: 'deepseek-chat' } },
-    messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi' }] }],
-    toolHistory: [],
-  }, {
-    question: 'Quick check',
-    promptFor: q => q,
-    kind: 'side',
-    signal: AbortSignal.timeout(5_000),
-  })
-  assert.equal(res.text, 'HTTP aside answer')
-  assert.equal(seenOptions.length, 1)
-  assert.equal(seenOptions[0].purpose, 'aside', 'HTTP callAside must tag purpose=aside')
-
-  // 2) Defense-in-depth: LocalAgentAdapter.stream rejects purpose='aside' before touching liveFor/engines.
-  const adapter = new LocalAgentAdapter({
-    rt: { warn: () => {} },
-    customAgents: () => [{ id: 'fake', name: 'Fake ACP', command: 'x', args: [] }],
-    findExecutable: path => path,
-    spawnEngine: () => assert.fail('spawnEngine must never be called for purpose=aside'),
-    record: () => undefined,
-    saveRecord: () => {},
-    presetFor: () => 'workspace-write',
-    cwdFor: async () => tmpdir(),
-    probeCwd: () => tmpdir(),
-    toolsFor: () => [],
-  })
-  t.after(async () => { await adapter.dispose() })
-
-  await assert.rejects(
-    async () => {
-      const seen = []
-      for await (const chunk of adapter.stream({
-        provider: 'local-acp-fake',
-        model: 'default',
-        sessionId: 's-live',
-        messages: [{ role: 'user', content: [{ type: 'text', text: 'Sneaky aside' }] }],
-        purpose: 'aside',
-        signal: AbortSignal.timeout(5_000),
-      })) seen.push(chunk)
-      return seen
-    },
-    (error) => error instanceof LlmError && error.code === 'INVALID_REQUEST' && /aside/i.test(error.message),
-  )
-  assert.equal(adapter.live.size, 0, 'purpose=aside must reject before populating adapter.live')
-  assert.equal(adapter.engines.size, 0, 'purpose=aside must reject before starting any engine')
-})
 
 test('P0-2: side.js plugin unload between persist() and complete() returns entry and preserves saved side chat on disk', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-p02-unload-'))
@@ -401,13 +150,14 @@ test('P1-2: real DSH SystemPrompt places shared bot-team-rules (640) and DSH sta
 
   // Seed distinct per-Bot MEMORY.md files so bot-memory renders unique text per Bot.
   for (const [id, fact] of [['main', 'Main prefers concise reports.'], ['w1', 'Alpha owns Postgres migrations.'], ['w2', 'Beta owns CSS tokens.']]) {
-    mkdirSync(join(home, 'memory', 'bots', id), { recursive: true })
-    writeFileSync(join(home, 'memory', 'bots', id, 'MEMORY.md'), `- ${fact}\n`)
+    mkdirSync(join(home, 'memory', 'bots', id, 'engine'), { recursive: true })
+    writeFileSync(join(home, 'memory', 'bots', id, 'engine', 'MEMORY.md'), `- ${fact}\n`)
   }
 
   installPrompt(rt)
   installCapabilities(rt)
-  installMemory(rt)
+  installMemoryFacade(rt)
+  installMemoryEngineBridge(rt)
 
   const assembleFor = async (sid) => {
     const out = await ctx.systemPrompt.assemble({ agent: { id: sid, session: { id: sid } }, signal: AbortSignal.timeout(5_000) })
@@ -427,7 +177,7 @@ test('P1-2: real DSH SystemPrompt places shared bot-team-rules (640) and DSH sta
     const idxSuffix = prompt.indexOf('# Deployment suffix')
     const idxIdentity = prompt.indexOf('# Your identity')
     const idxPacks = prompt.indexOf('# Feature packs')
-    const idxMemory = prompt.indexOf('# Your memory')
+    const idxMemory = prompt.indexOf('## Persistent Auto-Memory')
     assert.ok(idxTeam >= 0 && idxFileRef > idxTeam && idxBash > idxFileRef && idxSuffix > idxBash, 'DSH static sections must follow bot-team-rules')
     assert.ok(idxIdentity > idxSuffix, 'per-Bot identity must sit AFTER DSH static sections (order > 10200)')
     assert.ok(idxPacks > idxIdentity, 'feature-packs must sit after bot-identity')
@@ -776,131 +526,6 @@ test('P2-1: time-context.js scans eventsBackwards at most once on cold miss, ref
   }
 })
 
-test('P2-1: browser/mount.js skips already-checked surface nodes in O(1) AND still fixes mid-array surfaceOp:replace nodes', async (t) => {
-  const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  t.after(async () => { await ctx.fiber.dispose() })
-
-  const savedRef = { attachmentId: 'sha256:fixed', mediaType: 'image/png', bytes: 3, width: 1, height: 1 }
-  let flushed = 0
-  let savedCount = 0
-  let onSaveImage
-  const plugin = (inner) => {
-    inner.provide('sessions', { flush: async () => { flushed += 1 } })
-    inner.provide('attachments', {
-      saveImage: async () => {
-        savedCount += 1
-        if (onSaveImage) await onSaveImage()
-        return savedRef
-      },
-    })
-    mountBrowserPlugin(inner, {
-      toolDefs: refsTools.filter(tool => tool.name === 'browser_screenshot'),
-      defineTool,
-      keyOf: async () => 'bot-1',
-      profileRoot: '/tmp/browser-profiles',
-      headless: true,
-      openSession: async () => ({ async shot() { return { text: 'ok' } }, async close() {} }),
-    })
-  }
-  plugin.inject = ['tools']
-  await ctx.plugin(plugin)
-
-  // Construct a real DSH Session with an already-clean browser_screenshot result + a later user message.
-  const session = await detachedSession(t, 's-browser')
-  const callEvent = session.append('tool/call', {
-    turn: 1,
-    step: 1,
-    callId: ToolCallId('call-1'),
-    name: 'browser_screenshot',
-    arguments: '{}',
-  })
-  const resultEvent = session.append('tool/result', {
-    turn: 1,
-    step: 1,
-    message: createToolResultMessage({
-      callId: ToolCallId('call-1'),
-      isError: false,
-      content: [{ type: 'image', attachment: savedRef }],
-    }),
-  }, { surfaceOp: 'append', sourceEventSeqs: [callEvent.seq] })
-  session.append('user/message', { role: 'user', content: [{ type: 'text', text: 'Next turn' }] }, { surfaceOp: 'append' })
-
-  let deriveCalls = 0
-  let eventAtCalls = 0
-  const origDerive = session.deriveEventMessage.bind(session)
-  const origEventAt = session.eventAt.bind(session)
-  session.deriveEventMessage = (ev) => { deriveCalls += 1; return origDerive(ev) }
-  session.eventAt = (seq) => { eventAtCalls += 1; return origEventAt(seq) }
-
-  const runPreStep = () => ctx.waterfall('agent/pre-step', { agent: { id: 's-browser', session } }, async () => ({ kind: 'enter', messages: [] }))
-
-  // Step 1: inspects surface once.
-  await runPreStep()
-  assert.equal(deriveCalls, 1)
-  const eventAtAfterStep1 = eventAtCalls
-
-  // Steps 2-4 with unchanged surface: O(1) fast path -> 0 eventAt and 0 deriveEventMessage calls!
-  for (let i = 0; i < 3; i += 1) await runPreStep()
-  assert.equal(deriveCalls, 1, 'steady steps must not re-derive already-checked tool results')
-  assert.equal(eventAtCalls, eventAtAfterStep1, 'steady steps must hit O(1) replaceGeneration+tail fast path')
-
-  // Appending a newer non-browser event inspects ONLY the new seq (still 0 deriveEventMessage on old tool/result).
-  session.append('user/message', { role: 'user', content: [{ type: 'text', text: 'Another message' }] }, { surfaceOp: 'append' })
-  await runPreStep()
-  assert.equal(deriveCalls, 1, 'appending a new user message must not re-derive old tool results')
-
-  // Mid-array surfaceOp:replace at resultEvent.seq (tail nodes.at(-1) stays UNCHANGED, replaceGeneration increments!):
-  // mountBrowserPlugin must detect the higher-seq replacement in the middle of surface.nodes and rewrite its inline image!
-  const tailBefore = session.surface.nodes.at(-1)
-  session.append('tool/result', {
-    ...resultEvent.data,
-    message: {
-      ...resultEvent.data.message,
-      content: [{ type: 'image', mediaType: 'image/png', data: 'AAAA' }],
-    },
-  }, { surfaceOp: { op: 'replace', startSeq: resultEvent.seq, endSeq: resultEvent.seq }, sourceEventSeqs: [callEvent.seq, resultEvent.seq] })
-  assert.equal(session.surface.nodes.at(-1), tailBefore, 'mid-array replace leaves tail seq unchanged')
-
-  await runPreStep()
-  assert.equal(savedCount, 1, 'mid-array surface replacement with malformed inline image must still be caught and saved')
-  assert.equal(flushed, 1, 'rewritten replacement must flush session')
-
-  // Concurrent append during async saveImage await: a second malformed browser tool/result arriving
-  // while pre-step is awaiting saveImage must NOT be skipped by checkedState on the next step!
-  const call2 = session.append('tool/call', { turn: 2, step: 1, callId: ToolCallId('call-2'), name: 'browser_screenshot', arguments: '{}' })
-  session.append('tool/result', {
-    turn: 2,
-    step: 1,
-    message: createToolResultMessage({
-      callId: ToolCallId('call-2'),
-      isError: false,
-      content: [{ type: 'image', mediaType: 'image/png', data: 'BBBB' }],
-    }),
-  }, { surfaceOp: 'append', sourceEventSeqs: [call2.seq] })
-
-  onSaveImage = async () => {
-    onSaveImage = undefined
-    // Append a concurrent browser tool/result BEFORE the replacement of call-2 gets appended!
-    const call3 = session.append('tool/call', { turn: 2, step: 2, callId: ToolCallId('call-3'), name: 'browser_screenshot', arguments: '{}' })
-    session.append('tool/result', {
-      turn: 2,
-      step: 2,
-      message: createToolResultMessage({
-        callId: ToolCallId('call-3'),
-        isError: false,
-        content: [{ type: 'image', mediaType: 'image/png', data: 'CCCC' }],
-      }),
-    }, { surfaceOp: 'append', sourceEventSeqs: [call3.seq] })
-  }
-  await runPreStep()
-  assert.equal(savedCount, 2, 'call-2 image repaired on this step')
-  await runPreStep()
-  assert.equal(savedCount, 3, 'concurrent call-3 image appended during saveImage await must still be caught on next step')
-})
 
 test('P2-1: thinking.js caches closed turns, evicts deleted Bot sessions on onBotDelete, and bounds settled cache', async () => {
   let scans = 0

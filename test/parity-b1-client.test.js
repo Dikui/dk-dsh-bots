@@ -4,10 +4,6 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
-import { appearanceCss } from '../src/client/appearance.js'
-import { CONVERSATION_CSS, SHELL_CSS } from '../src/client/styles.js'
-import { themesOf } from '../src/client/themes.js'
-import { persistPrefs, readSavedPrefs } from '../src/client/team-core/store.js'
 import { clientFacts } from '../src/client/diagnostics.js'
 import { acquireInert, releaseInert } from '../src/client/overlay-hooks.js'
 
@@ -32,16 +28,6 @@ async function loadSettingsPalette() {
   return mod.exports
 }
 
-test('appearanceCss exposes --bt-line-height and Bot/User bubbles honor it over calc fallback', () => {
-  const theme = themesOf({}).deepseek
-  const css = appearanceCss({ appearance: { lineHeight: 1.8, fontSize: 16 }, theme, fonts: true })
-  assert.match(css, /--bt-line-height:1\.8/)
-  assert.match(css, /html body \.bt-md,html body \.md_markdown\{line-height:1\.8\}/)
-  assert.match(SHELL_CSS, /\.bt-bubble\{[^}]*line-height:var\(--bt-line-height,calc\(var\(--bt-content-fs,14px\) \+ 10px\)\)/)
-  assert.match(CONVERSATION_CSS, /\.bt-ububble\{[^}]*line-height:var\(--bt-line-height,calc\(var\(--bt-content-fs,14px\) \+ 10px\)\)/)
-  assert.match(SHELL_CSS, /\.bt-look-chat\{[^}]*line-height:var\(--bt-line-height,1\.57\)/)
-})
-
 test('settings palette indexes Notifications under General -> Advanced and Default permissions under General', async () => {
   const { searchHits } = await loadSettingsPalette()
   const roster = { bots: [], rooms: [], models: [] }
@@ -55,51 +41,19 @@ test('settings palette indexes Notifications under General -> Advanced and Defau
   assert.ok(permZh.some(hit => hit.id === 'permission' && hit.page === 'general' && !hit.expandAdvanced))
 })
 
-test('persistPrefs caches light/dark appearance.mode for cold start and omits system mode', () => {
-  const map = new Map()
-  const storage = {
-    getItem: k => map.get(k) ?? null,
-    setItem: (k, v) => { map.set(k, String(v)) },
-  }
-  persistPrefs({ theme: 'deepseek', appearance: { mode: 'dark', radius: 50 } }, storage)
-  assert.deepEqual(readSavedPrefs(storage).appearance, { mode: 'dark' })
-
-  persistPrefs({ theme: 'deepseek', appearance: { mode: 'light' } }, storage)
-  assert.deepEqual(readSavedPrefs(storage).appearance, { mode: 'light' })
-
-  persistPrefs({ theme: 'deepseek', appearance: { mode: 'system' } }, storage)
-  assert.equal(readSavedPrefs(storage).appearance, undefined)
-})
-
-test('clientFacts reports DS Bot Web when running standalone app/ui without Electron dsBotApp', () => {
-  const prevApp = globalThis.dsBotApp
-  const prevPlugins = globalThis.dsBotPlugins
+test('clientFacts distinguishes DSH Desktop from DSH Web via window.dshDesktop', () => {
   const prevWin = globalThis.window
   const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   try {
-    delete globalThis.dsBotApp
-    globalThis.dsBotPlugins = { id: 'runtime' }
-    globalThis.window = {}
     if (!globalThis.navigator) {
       Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'test-agent' }, configurable: true })
     }
-    assert.equal(clientFacts().surface, 'DS Bot Web')
-
-    globalThis.dsBotApp = {}
-    assert.equal(clientFacts().surface, 'DS Bot Desktop')
-
-    delete globalThis.dsBotApp
-    delete globalThis.dsBotPlugins
     globalThis.window = { dshDesktop: {} }
     assert.equal(clientFacts().surface, 'DSH Desktop')
 
     globalThis.window = {}
     assert.equal(clientFacts().surface, 'DSH Web')
   } finally {
-    if (prevApp === undefined) delete globalThis.dsBotApp
-    else globalThis.dsBotApp = prevApp
-    if (prevPlugins === undefined) delete globalThis.dsBotPlugins
-    else globalThis.dsBotPlugins = prevPlugins
     if (prevWin === undefined) delete globalThis.window
     else globalThis.window = prevWin
     if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav)

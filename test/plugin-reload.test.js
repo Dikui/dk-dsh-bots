@@ -426,15 +426,14 @@ test('a tool whose registration failed is tried again, and another Agent is not 
   dsh.agentOf('b', { status: 'idle' })
   const registered = { gb: [], b: [] }
   const attempts = { gb: [], b: [] }
-  let rememberFailures = 0
+  let blockListBots = true
   for (const id of ['gb', 'b']) {
     dsh.agentOf(id).ctx = {
       tools: {
         register: (def) => {
           attempts[id].push(def.name)
-          // The first attempt happens while the Agent cannot take it yet.
-          if (id === 'gb' && def.name === 'bot_remember' && rememberFailures < 1) {
-            rememberFailures += 1
+          // First sync attempts fail while the Agent cannot take 'list_bots' yet.
+          if (id === 'gb' && def.name === 'list_bots' && blockListBots) {
             throw new Error('the Agent is not ready for scoped tools yet')
           }
           registered[id].push(def.name)
@@ -447,19 +446,21 @@ test('a tool whose registration failed is tried again, and another Agent is not 
   }
   const { ctx, rt } = await loadPlugin(dsh, home)
   cleanup(t, home, ctx)
-  // The scope was built once and 'bot_remember' was refused; it must not count as added.
-  await settle(() => attempts.gb.includes('bot_remember'))
-  assert.equal(registered.gb.includes('bot_remember'), false)
+  // The scope was built once and 'list_bots' was refused; it must not count as added.
+  await settle(() => attempts.gb.includes('list_bots'))
+  assert.equal(registered.gb.includes('list_bots'), false)
   // The next sync tries it again, and this time it lands.
+  const beforeRetry = attempts.gb.filter(name => name === 'list_bots').length
+  blockListBots = false
   rt.syncScopedTools()
-  assert.equal(registered.gb.includes('bot_remember'), true)
-  const settled = attempts.gb.filter(name => name === 'bot_remember').length
-  assert.equal(settled, 2)
+  assert.equal(registered.gb.includes('list_bots'), true)
+  const settled = attempts.gb.filter(name => name === 'list_bots').length
+  assert.equal(settled, beforeRetry + 1)
   rt.syncScopedTools()
-  assert.equal(attempts.gb.filter(name => name === 'bot_remember').length, settled)
+  assert.equal(attempts.gb.filter(name => name === 'list_bots').length, settled)
   // The other Agent got the tool once, and was not touched by the retry.
-  assert.equal(registered.b.includes('bot_remember'), true)
-  assert.equal(attempts.b.filter(name => name === 'bot_remember').length, 1)
+  assert.equal(registered.b.includes('list_bots'), true)
+  assert.equal(attempts.b.filter(name => name === 'list_bots').length, 1)
 })
 
 test('a running group turn that ends after the reload still posts its reply to the group', async (t) => {

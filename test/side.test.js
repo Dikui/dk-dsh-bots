@@ -196,14 +196,6 @@ async function setup({ state = team(), scripts = [], gate = false, messages, seq
 const chatsOf = (rt, botId = 'b1') => rt.sideView?.()[botId] ?? []
 const chatOf = (rt, chatId, botId = 'b1') => chatsOf(rt, botId).find(chat => chat.id === chatId)
 const chatsFile = (home, botId = 'b1') => JSON.parse(readFileSync(join(home, 'side', `${botId}.json`), 'utf8'))
-const totals = (view) => {
-  const sums = {}
-  for (const [, owner, , kind, input, cacheRead, cacheWrite, output] of view.rows) {
-    const name = view.owners[owner].name ?? view.owners[owner].key
-    sums[`${name}/${view.kinds[kind]}`] = (sums[`${name}/${view.kinds[kind]}`] ?? 0) + input + cacheRead + cacheWrite + output
-  }
-  return sums
-}
 
 test('a new side chat persists an empty list of entries', async (t) => {
   const env = await setup()
@@ -282,15 +274,6 @@ test('a side question answers from a snapshot and writes nothing into the sessio
   const file = chatsFile(env.home)
   assert.equal(file.length, 1)
   assert.equal(file[0].entries[0].status, 'done')
-  const meter = env.rt.botModelServices.listeners.get('llm/stream').at(-1)
-  for (const options of requests) {
-    for await (const chunk of meter(options, async function* () {
-      yield { type: 'usage', usage: { inputTokens: 12, outputTokens: 3 } }
-    })) assert.equal(chunk.type, 'usage')
-  }
-  const usage = await env.call('usage', { timeZone: 'UTC' })
-  assert.equal(usage.ok, true)
-  assert.equal(totals(usage.value)['Chief/side'], 15)
 })
 
 test('a finished tool batch and its tool history go through unchanged', async (t) => {

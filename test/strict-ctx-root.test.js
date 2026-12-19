@@ -11,7 +11,6 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { symbols } from '@deepseek-ai/cordis'
 import { createRuntime } from '../index.js'
-import { sessionComplete } from '../src/host/browser/session-model.js'
 import { install as installProviderGate } from '../src/host/provider-gate.js'
 import { install as installSessionPool } from '../src/host/session-pool.js'
 import { rootOf, serviceOf, unwrapService } from '../src/host/services.js'
@@ -602,40 +601,3 @@ test('strict Cordis 4.2 hot reload: Context.root binds created and resumed Agent
   assert.ok(ownedIds.includes('sess-resumed'), 'replacement runtime adopted the resumed handle')
 })
 
-test('optional DSH services (attachments) do not throw when absent on a full-strict Cordis context', async () => {
-  const ctx = strictProxyOf({
-    get: () => undefined,
-  }, { injected: ['get'], fullStrict: true })
-  assert.throws(() => ctx.attachments, /cannot get property "attachments" without inject/)
-
-  const rt = {
-    ctx,
-    load: async () => {},
-    readOnly: () => undefined,
-    assembleLlm: async () => ({
-      finish: { kind: 'stop' },
-      blocks: () => [{ type: 'text', text: 'ok' }],
-    }),
-  }
-
-  const exec = {
-    callId: 'c1',
-    signal: new AbortController().signal,
-    agent: {
-      session: {
-        id: 'sess-browser',
-        requestHeader: () => ({ config: { provider: 'mock', model: 'm1' } }),
-      },
-    },
-  }
-  const complete = sessionComplete(ctx, exec, rt)
-  const result = await complete({
-    messages: [{
-      role: 'user',
-      content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } }],
-    }],
-    tools: [],
-  })
-  assert.equal(result.choices[0].message.content, 'ok')
-  assert.equal(result.vision, 'rejected', 'missing attachments degrades cleanly instead of throwing on ctx.attachments')
-})

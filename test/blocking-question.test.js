@@ -311,15 +311,15 @@ test('Bot Sessions filter the hidden tools and their guidance out of the prompt 
   await agentFor('room-writer')
   const plain = await agentFor('plain')
   const filters = scopedListeners.filter(record => record.event === 'system-prompt/assemble')
-  // Only the computer-use filter attaches per Bot Session; hidden-tool assembly
-  // filtering runs once at host level, and a plain Agent gets neither.
-  assert.deepEqual(filters.map(record => record.sessionId), ['chief', 'room-writer'])
+  // Hidden-tool assembly filtering runs once at host level (per-Bot computer-use
+  // filters were retired in Batch 4), so neither Bot nor plain Agents attach one.
+  assert.deepEqual(filters, [])
   assert.deepEqual(scopedListeners.filter(record => record.event === 'llm/stream'), [])
   // Resolving the same Agent again adds no listener.
   const before = scopedListeners.length
   await rt.resolveAgent('chief')
   assert.equal(scopedListeners.length, before)
-  assert.equal(scopedListeners.filter(record => record.event === 'system-prompt/assemble').length, 2)
+  assert.equal(scopedListeners.filter(record => record.event === 'system-prompt/assemble').length, 0)
   const hostAssemble = ctx.listeners.get('system-prompt/assemble').find(listener => listener.name === 'scopeTeamTools')
   assert.ok(hostAssemble)
   const filtered = await hostAssemble({}, { agent: chief }, async () => ({
@@ -360,13 +360,6 @@ test('Bot Sessions filter the hidden tools and their guidance out of the prompt 
     contexts: [{ name: 'subagent:identity', text: 'You are the root agent. Your name is "lead".' }],
   }
   assert.equal(await hostAssemble({}, { agent: plain }, async () => plainContexts), plainContexts)
-  // The computer-use filter keeps everything but the provider's own sections.
-  const computer = await filters[0].listener({}, {}, async () => ({
-    sections: [{ name: 'bot-identity' }, { name: 'computer-use:dsh-cua' }],
-    contexts: [],
-    variables: {},
-  }))
-  assert.deepEqual(computer, { sections: [{ name: 'bot-identity' }], contexts: [], variables: {} })
   await stop()
   for (const record of scopedListeners) assert.equal(record.disposed, true)
 })

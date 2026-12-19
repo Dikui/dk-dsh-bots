@@ -21,13 +21,12 @@ import { openCapture, speechCatalog, transcribeWave } from './speech.js'
 // Composer: dictation mic. The shell's send button stays the submit path.
 
 export const speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition
-// A window that hosts DS Bot's own frontend: the desktop app's renderer sets
-// `dsBotApp`, DSH Desktop sets `dshDesktop`. Neither ships a browser speech service
+// DSH Desktop sets `dshDesktop` and does not ship a browser speech service
 // (Electron has no Google speech key), so the browser's own recognizer cannot
 // transcribe anything there.
 const desktopShell = () => {
   const scope = typeof window === 'undefined' ? globalThis : window
-  return Boolean(scope?.dsBotApp ?? scope?.dshDesktop ?? globalThis.dsBotApp ?? globalThis.dshDesktop)
+  return Boolean(scope?.dshDesktop ?? globalThis.dshDesktop)
 }
 // Whether the microphone may fall back to the browser's own recognizer. It is the
 // only engine in a plain browser without the host's speech Remote, and never the

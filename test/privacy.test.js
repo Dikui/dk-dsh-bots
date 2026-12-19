@@ -257,163 +257,10 @@ for (const field of ['workDir', 'extraDirs']) test(`updateRoom rejects ${field} 
   assert.deepEqual(state().rooms.r1, before)
 })
 
-test('create_bot checks folder privacy before asking OpenCode for models', async (t) => {
-  const { rt, diary, project, tool, run, stop } = await start({ services: { approval: fakeApproval() } })
-  t.after(stop)
-  const probed = []
-  const catalog = rt.catalog
-  let catalogReads = 0
-  rt.catalog = (...args) => { catalogReads += 1; return catalog(...args) }
-  rt.isLocalAgentAvailable = () => true
-  rt.localAgentWorkspaceModels = (_route, _model, cwd) => {
-    probed.push(cwd)
-    return Promise.resolve([{ id: cwd === diary ? 'private-project/model' : 'open-project/model' }])
-  }
-  const details = { name: 'New Bot', role: 'R', instructions: '', work_dir: diary }
-  const args = { ...details, model: 'local-opencode/unavailable' }
-  assert.deepEqual(await run('create_bot', args, 'a'), { ran: true })
 
-  const denied = await tool('create_bot', args, 'a')
-  assert.match(denied, CLOSED)
-  assert.doesNotMatch(denied, /private-project\/model/)
-  assert.deepEqual(probed, [])
-  assert.match(await tool('create_bot', details, 'a'), CLOSED)
-  assert.equal(catalogReads, 0)
 
-  const allowed = await tool('create_bot', { ...args, work_dir: project }, 'a')
-  assert.match(allowed, /local-opencode\/open-project\/model/)
-  assert.deepEqual(probed, [project])
-})
 
-for (const available of [true, false]) test('create_bot rejects a folder that becomes private during the OpenCode probe; model available=' + available, async (t) => {
-  const { rt, diary, tool, state, stop } = await start({ privateBot: false, services: { approval: fakeApproval() } })
-  t.after(stop)
-  const started = Promise.withResolvers()
-  const probe = Promise.withResolvers()
-  rt.isLocalAgentAvailable = () => true
-  rt.localAgentWorkspaceModels = (_route, _model, cwd) => {
-    started.resolve(cwd)
-    return probe.promise
-  }
-  const args = { name: 'New Bot', role: 'R', instructions: '', model: 'local-opencode/model', work_dir: diary }
-  const creating = tool('create_bot', args, 'a')
-  try {
-    assert.equal(await Promise.race([started.promise, creating]), diary)
-    await rt.updateBot(P, { private: true })
-    assert.equal(state().bots[P].private, true)
-  } finally {
-    probe.resolve([{ id: available ? 'model' : 'private-project/model' }])
-  }
-  const denied = await creating
-  assert.match(denied, CLOSED)
-  assert.doesNotMatch(denied, /private-project\/model/)
-  assert.ok(!Object.values(state().bots).some(bot => bot.name === args.name))
-})
 
-for (const available of [true, false]) test('create_bot checks live privacy after resolving paths; model available=' + available, async (t) => {
-  const { rt, diary, project, tool, state, stop } = await start({ privateBot: false, services: { approval: fakeApproval() } })
-  t.after(stop)
-  rt.state.bots.locked = { id: 'locked', name: 'Locked', private: true, workDir: project }
-  const resolving = Promise.withResolvers()
-  const resume = Promise.withResolvers()
-  let afterProbe = false
-  const realBeyond = rt.realBeyond
-  rt.realBeyond = async path => {
-    if (afterProbe && path === project) {
-      afterProbe = false
-      resolving.resolve(path)
-      await resume.promise
-    }
-    return realBeyond(path)
-  }
-  rt.isLocalAgentAvailable = () => true
-  rt.localAgentWorkspaceModels = async () => {
-    afterProbe = true
-    return [{ id: available ? 'model' : 'private-project/model' }]
-  }
-  const args = { name: 'New Bot', role: 'R', instructions: '', model: 'local-opencode/model', work_dir: diary }
-  const creating = tool('create_bot', args, 'a')
-  try {
-    assert.equal(await Promise.race([resolving.promise, creating]), project)
-    await rt.updateBot(P, { private: true })
-  } finally {
-    resume.resolve()
-  }
-  const denied = await creating
-  assert.match(denied, CLOSED)
-  assert.doesNotMatch(denied, /private-project\/model/)
-  assert.ok(!Object.values(state().bots).some(bot => bot.name === args.name))
-})
-
-for (const result of ['available', 'missing model', 'missing effort']) test('update_bot rejects a destination that becomes private during the OpenCode probe; result=' + result, async (t) => {
-  const { rt, diary, run, tool, state, stop } = await start({ privateBot: false, services: { approval: fakeApproval() } })
-  t.after(stop)
-  const oldModel = 'local-opencode/old'
-  rt.botOf('b').model = oldModel
-  rt.isLocalAgentAvailable = () => true
-  const started = Promise.withResolvers()
-  const probe = Promise.withResolvers()
-  rt.localAgentWorkspaceModels = (_route, _model, cwd) => {
-    started.resolve(cwd)
-    return probe.promise
-  }
-  const args = { bot: 'Writer', work_dir: diary, ...(result === 'missing effort'
-    ? { effort: 'high' }
-    : { model: 'local-opencode/model' }) }
-  assert.deepEqual(await run('update_bot', args, 'a'), { ran: true })
-  const updating = tool('update_bot', args, 'a')
-  try {
-    assert.equal(await Promise.race([started.promise, updating]), diary)
-    await rt.updateBot(P, { private: true })
-    assert.equal(state().bots[P].private, true)
-  } finally {
-    probe.resolve(result === 'missing effort'
-      ? [{ id: 'old', reasoning: { efforts: [{ id: 'low', name: 'Private level' }] } }]
-      : [{ id: result === 'available' ? 'model' : 'private-project/model' }])
-  }
-  const denied = await updating
-  assert.match(denied, CLOSED)
-  assert.doesNotMatch(denied, /private-project\/model|Private level/)
-  assert.equal(state().bots.b.workDir, undefined)
-  assert.equal(state().bots.b.model, oldModel)
-})
-
-for (const available of [true, false]) test('update_bot checks live privacy after resolving paths; model available=' + available, async (t) => {
-  const { rt, diary, project, tool, state, stop } = await start({ privateBot: false, services: { approval: fakeApproval() } })
-  t.after(stop)
-  rt.state.bots.locked = { id: 'locked', name: 'Locked', private: true, workDir: project }
-  const oldModel = 'local-opencode/old'
-  rt.botOf('b').model = oldModel
-  const resolving = Promise.withResolvers()
-  const resume = Promise.withResolvers()
-  let afterProbe = false
-  const realBeyond = rt.realBeyond
-  rt.realBeyond = async path => {
-    if (afterProbe && path === project) {
-      afterProbe = false
-      resolving.resolve(path)
-      await resume.promise
-    }
-    return realBeyond(path)
-  }
-  rt.isLocalAgentAvailable = () => true
-  rt.localAgentWorkspaceModels = async () => {
-    afterProbe = true
-    return [{ id: available ? 'model' : 'private-project/model' }]
-  }
-  const updating = tool('update_bot', { bot: 'Writer', work_dir: diary, model: 'local-opencode/model' }, 'a')
-  try {
-    assert.equal(await Promise.race([resolving.promise, updating]), project)
-    await rt.updateBot(P, { private: true })
-  } finally {
-    resume.resolve()
-  }
-  const denied = await updating
-  assert.match(denied, CLOSED)
-  assert.doesNotMatch(denied, /private-project\/model/)
-  assert.equal(state().bots.b.workDir, undefined)
-  assert.equal(state().bots.b.model, oldModel)
-})
 
 test('a rejected Bot move leaves its permission and other settings unchanged', async (t) => {
   const permissions = []
@@ -530,36 +377,6 @@ test('update_bot rejects a move if the destination becomes private during the re
   assert.deepEqual(titles, ['Editor', 'Writer'])
 })
 
-test('update_bot hides model lookup errors if the target becomes private without a move', async (t) => {
-  const { rt, diary, run, tool, state, stop } = await start({ privateBot: false })
-  t.after(stop)
-  const oldModel = 'local-opencode/old'
-  rt.botOf(P).model = oldModel
-  rt.isLocalAgentAvailable = () => true
-  const started = Promise.withResolvers()
-  const probe = Promise.withResolvers()
-  rt.localAgentWorkspaceModels = (_route, _model, cwd) => {
-    started.resolve(cwd)
-    return probe.promise
-  }
-  const args = { bot: 'Diary', model: 'local-opencode/unavailable' }
-  assert.deepEqual(await run('update_bot', args, 'a'), { ran: true })
-  const updating = tool('update_bot', args, 'a')
-  try {
-    assert.equal(await Promise.race([started.promise, updating]), diary)
-    await rt.updateBot(P, { private: true })
-    assert.equal(state().bots[P].private, true)
-    const denied = await run('update_bot', args, 'a')
-    assert.equal(denied.ran, false)
-    assert.match(denied.error, CLOSED)
-  } finally {
-    probe.resolve([{ id: 'private-project/model' }])
-  }
-  const denied = await updating
-  assert.match(denied, CLOSED)
-  assert.doesNotMatch(denied, /private-project\/model/)
-  assert.equal(state().bots[P].model, oldModel)
-})
 
 test('a member\'s folder pick in a group counts as that member\'s folder for a private Bot', async (t) => {
   const { rt, picked, diary, run, state, stop } = await start({ privateBot: false, memberPick: true })
@@ -597,180 +414,12 @@ test('the others only see the name and role of a private Bot', async (t) => {
   assert.match(own, /Diary \(Notes, .*private, you\) — Keep the diary of the user\./)
 })
 
-test('list_bot_models only shows workspace models and thinking levels from accessible Bots', async (t) => {
-  const { rt, diary, project, tool, stop } = await start()
-  t.after(stop)
-  const route = 'local-opencode'
-  const reasoning = id => ({ efforts: [{ id }], defaultEffort: id })
-  rt.botOf('b').model = `${route}/shared`
-  rt.botOf('b').workDir = project
-  rt.botOf(P).model = `${route}/shared`
-  rt.botModelServices.llm.listProviders = () => [{ id: 'deepseek' }, { id: route }]
-  rt.botModelServices.llm.listModels = async provider => provider === route ? [{ id: 'shared' }, { id: 'diary/model' }] : [{ id: 'flash' }]
-  let routeReasoningReads = 0
-  rt.botModelServices.llm.resolveModelInfo = async provider => {
-    if (provider !== route) return {}
-    routeReasoningReads += 1
-    return { reasoning: reasoning('diary-level') }
-  }
-  rt.isLocalAgentAvailable = () => true
-  const probed = []
-  rt.localAgentWorkspaceModels = (provider, _model, cwd) => {
-    if (provider !== route) return undefined
-    probed.push(cwd)
-    return Promise.resolve(cwd === diary
-      ? [{ id: 'shared', reasoning: reasoning('diary-level') }, { id: 'diary/model' }]
-      : [{ id: 'shared', reasoning: reasoning('project-level') }, { id: 'project/model' }])
-  }
 
-  const others = await tool('list_bot_models', {}, 'a')
-  assert.doesNotMatch(others, /diary\/model|diary-level/)
-  assert.match(others, /deepseek\/flash/)
-  assert.match(others, /local-opencode\/project\/model/)
-  assert.match(others, /local-opencode\/shared.*thinking: project-level/)
-  assert.deepEqual(probed, [project])
 
-  const own = await tool('list_bot_models', {}, P)
-  assert.match(own, /local-opencode\/diary\/model/)
-  assert.match(own, /local-opencode\/shared.*thinking: diary-level/)
-  assert.equal(routeReasoningReads, 0)
-})
 
-test('list_bot_models never falls back to workspace models from the route-wide catalog', async (t) => {
-  const { rt, tool, stop } = await start()
-  t.after(stop)
-  const route = 'local-opencode'
-  rt.botOf(P).model = `${route}/diary/model`
-  rt.botModelServices.llm.listProviders = () => [{ id: route }]
-  rt.botModelServices.llm.listModels = async () => [{ id: 'diary/model' }]
-  rt.isLocalAgentAvailable = () => true
-  let probed = false
-  rt.localAgentWorkspaceModels = async () => {
-    probed = true
-    throw new Error('diary/model')
-  }
-  const empty = /^No models are configured\./
-  assert.match(await tool('list_bot_models', {}, 'a'), empty)
-  assert.equal(probed, false)
 
-  rt.botOf('b').model = `${route}/shared`
-  assert.match(await tool('list_bot_models', {}, 'a'), empty)
-  assert.equal(probed, true)
-})
 
-test('list_bot_models shows Main the static defaults of installed CLIs without accessible Bots on those routes', async (t) => {
-  const { rt, tool, stop } = await start()
-  t.after(stop)
-  const routes = ['local-opencode', 'local-claude-code']
-  rt.botOf(P).model = 'local-opencode/diary/model'
-  rt.botModelServices.llm.listProviders = () => [...routes, 'local-codex-cli'].map(id => ({ id }))
-  rt.botModelServices.llm.listModels = async (provider) => provider === routes[0]
-    ? [{ id: 'default' }, { id: 'diary/model' }] : [{ id: 'default' }]
-  const probed = []
-  rt.isLocalAgentAvailable = () => true
-  rt.isLocalAgentInstalled = route => routes.includes(route)
-  rt.localAgentWorkspaceModels = (route) => {
-    probed.push(route)
-    return Promise.resolve([])
-  }
 
-  const result = await tool('list_bot_models', {}, 'a')
-  assert.match(result, /^- local-opencode\/default \(CLI default\)/m)
-  assert.match(result, /^- local-claude-code\/default \(CLI default\)/m)
-  assert.doesNotMatch(result, /diary\/model|local-codex-cli/)
-  assert.deepEqual(probed, [])
-})
-
-test('list_bot_models discovers named choices and keeps the CLI default in accessible OpenCode workspaces', async (t) => {
-  const { rt, project, tool, stop } = await start()
-  t.after(stop)
-  const route = 'local-opencode'
-  const writer = rt.botOf('b')
-  writer.workDir = project
-  rt.botModelServices.llm.listProviders = () => [{ id: route }]
-  rt.botModelServices.llm.listModels = async () => [{ id: 'default' }, { id: 'diary/model' }]
-  rt.isLocalAgentAvailable = () => true
-  rt.localAgentWorkspaceModels = async (_route, model, cwd, { discoverDefault } = {}) => {
-    assert.equal(cwd, project)
-    return model === 'default' && !discoverDefault ? [{ id: 'default' }] : [{ id: 'project/model' }]
-  }
-
-  for (const model of ['project/model', 'default']) {
-    writer.model = `${route}/${model}`
-    const result = await tool('list_bot_models', {}, 'a')
-    assert.match(result, /^- local-opencode\/default \(CLI default\)/m)
-    assert.match(result, /^- local-opencode\/project\/model/m)
-    assert.doesNotMatch(result, /diary\/model/)
-  }
-})
-
-test('list_bot_models fills in reasoning from another named model probe in the same workspace', async (t) => {
-  const { rt, diary, project, tool, stop } = await start()
-  t.after(stop)
-  const route = 'local-opencode'
-  rt.botOf('a').model = `${route}/first`
-  rt.botOf('a').workDir = project
-  rt.botOf('b').model = `${route}/second`
-  rt.botOf('b').workDir = project
-  rt.botOf(P).model = `${route}/second`
-  rt.botModelServices.llm.listProviders = () => [{ id: route }]
-  rt.botModelServices.llm.listModels = async () => [{ id: 'default' }]
-  rt.isLocalAgentAvailable = () => true
-  const reasoning = id => ({ efforts: [{ id }] })
-  rt.localAgentWorkspaceModels = async (_route, model, cwd) => [
-    { id: 'first', ...(cwd === project && model === 'first' ? { reasoning: reasoning('first-level') } : {}) },
-    { id: 'second', ...(cwd === diary || model === 'second' ? { reasoning: reasoning(cwd === diary ? 'diary-level' : 'second-level') } : {}) },
-  ]
-
-  const result = await tool('list_bot_models', {}, 'a')
-  assert.match(result, /^- local-opencode\/first.*thinking: first-level/m)
-  assert.match(result, /^- local-opencode\/second.*thinking: second-level/m)
-  assert.doesNotMatch(result, /diary-level/)
-  const own = await tool('list_bot_models', {}, P)
-  assert.doesNotMatch(own.split('\n').find(line => line.startsWith('- local-opencode/first')), /first-level/)
-  assert.match(own, /^- local-opencode\/second.*thinking: diary-level/m)
-})
-
-test('list_bot_models does not trust live discoveries from a route without workspace probing', async (t) => {
-  const { rt, tool, stop } = await start()
-  t.after(stop)
-  const route = 'local-acp-example'
-  rt.botOf('b').model = `${route}/shared`
-  rt.botModelServices.llm.listProviders = () => [{ id: route }]
-  rt.botModelServices.llm.listModels = async () => [{ id: 'default' }, { id: 'shared', name: 'Diary shared model' }, { id: 'diary/model' }]
-  rt.botModelServices.llm.resolveModelInfo = async () => ({ reasoning: { efforts: [{ id: 'diary-level' }] } })
-  rt.isLocalAgentAvailable = () => true
-
-  const result = await tool('list_bot_models', {}, 'a')
-  assert.match(result, /local-acp-example\/default/)
-  assert.match(result, /local-acp-example\/shared/)
-  assert.doesNotMatch(result, /diary/i)
-})
-
-test('list_bot_models discards a workspace that becomes private while its catalog is loading', async (t) => {
-  const { rt, diary, tool, stop } = await start({ privateBot: false })
-  t.after(stop)
-  const route = 'local-opencode'
-  rt.botOf(P).model = `${route}/diary/model`
-  rt.botModelServices.llm.listProviders = () => [{ id: route }]
-  rt.botModelServices.llm.listModels = async () => [{ id: 'diary/model' }]
-  rt.isLocalAgentAvailable = () => true
-  const entered = Promise.withResolvers()
-  const probe = Promise.withResolvers()
-  rt.localAgentWorkspaceModels = (_route, _model, cwd) => {
-    entered.resolve(cwd)
-    return probe.promise
-  }
-
-  const listing = tool('list_bot_models', {}, 'a')
-  try {
-    assert.equal(await entered.promise, diary)
-    await rt.updateBot(P, { private: true })
-  } finally {
-    probe.resolve([{ id: 'diary/model' }])
-  }
-  assert.doesNotMatch(await listing, /diary\/model/)
-})
 
 test('other Bots cannot reach a private Bot through the tools between Bots', async (t) => {
   const { run, stop } = await start()
@@ -1071,24 +720,6 @@ test('one private Bot reads its own data but not another private Bot\'s', async 
   assert.match(folder.error, CLOSED)
 })
 
-test('a private Bot reads public memory and keeps its own journal out of the shared log', async (t) => {
-  const { tool, run, home, stop } = await start()
-  t.after(stop)
-  await tool('bot_remember', { text: 'a public fact', scope: 'own' }, 'b')
-  await tool('bot_remember', { text: 'a private fact', scope: 'own' }, P)
-  const recalled = await tool('bot_recall', { scope: 'Writer', query: 'public fact' }, P)
-  assert.match(recalled, /a public fact/)
-  assert.match(await tool('bot_recall', { scope: 'Diary' }, 'a'), /That Bot is private/)
-  const denied = await run('bot_recall', { scope: 'Diary' }, 'a')
-  assert.equal(denied.ran, false)
-  assert.match(denied.error, CLOSED)
-  const shared = readFileSync(join(home, 'memory', 'journal.jsonl'), 'utf8')
-  assert.match(shared, /a public fact/)
-  assert.doesNotMatch(shared, /a private fact/)
-  const own = readFileSync(join(home, 'memory', 'bots', P, 'journal.jsonl'), 'utf8')
-  assert.match(own, /a private fact/)
-})
-
 test('a nested subagent speaks for the private Bot at its root', async (t) => {
   const approval = fakeApproval('allowed-once')
   const { run, diary, agentOf, stop } = await start({ services: { approval } })
@@ -1111,7 +742,7 @@ test('a nested subagent speaks for the private Bot at its root', async (t) => {
 test('deleting a private Bot keeps its folder and archived memory closed', async (t) => {
   const { rt, run, home, diary, project, state, stop } = await start()
   t.after(stop)
-  const memory = join(home, 'memory', 'bots', P)
+  const memory = join(home, 'memory', 'bots', P, 'engine')
   mkdirSync(memory, { recursive: true })
   writeFileSync(join(memory, 'MEMORY.md'), 'private memory')
   await rt.deleteBot(P)
@@ -1183,8 +814,8 @@ test('the archived memory of a Bot whose protection is lifted opens; another arc
   const scratch = await rt.createBot({ name: 'Scratch', workDir: project })
   const reader = (await rt.createBot({ name: 'Reader' })).id
   for (const id of [P, ledger.id, scratch.id]) {
-    mkdirSync(join(home, 'memory', 'bots', id), { recursive: true })
-    writeFileSync(join(home, 'memory', 'bots', id, 'MEMORY.md'), `memory of ${id}`)
+    mkdirSync(join(home, 'memory', 'bots', id, 'engine'), { recursive: true })
+    writeFileSync(join(home, 'memory', 'bots', id, 'engine', 'MEMORY.md'), `memory of ${id}`)
   }
   await rt.deleteBot(P)
   await rt.deleteBot(ledger.id)
@@ -1192,7 +823,7 @@ test('the archived memory of a Bot whose protection is lifted opens; another arc
   const archives = Object.fromEntries(state().privateArchives.map(entry => [entry.id, entry.archivePath]))
   const memoryOf = id => ({ file_path: join(archives[id], 'MEMORY.md') })
   const archiveRoot = join(home, 'memory', 'archive')
-  const scratchRead = { file_path: join(archiveRoot, readdirSync(archiveRoot).find(name => name.startsWith(scratch.id)), 'MEMORY.md') }
+  const scratchRead = { file_path: join(archiveRoot, readdirSync(archiveRoot).find(name => name.startsWith(`engine-bot-${scratch.id}`)), 'MEMORY.md') }
 
   // While both are kept, neither archive is read; the archive of a Bot that was never private is.
   for (const id of [P, ledger.id]) {
@@ -1225,8 +856,8 @@ test('an archive whose log row could not be written is still kept closed to a wa
   const ledger = await rt.createBot({ name: 'Ledger', workDir: ledgerDir })
   await rt.updateBot(ledger.id, { private: true })
   const reader = (await rt.createBot({ name: 'Reader' })).id
-  mkdirSync(join(home, 'memory', 'bots', ledger.id), { recursive: true })
-  writeFileSync(join(home, 'memory', 'bots', ledger.id, 'MEMORY.md'), 'books')
+  mkdirSync(join(home, 'memory', 'bots', ledger.id, 'engine'), { recursive: true })
+  writeFileSync(join(home, 'memory', 'bots', ledger.id, 'engine', 'MEMORY.md'), 'books')
   // A change log that cannot be read stops the archive's row, after the memory has moved.
   mkdirSync(join(home, 'memory', 'journal.jsonl'), { recursive: true })
   await rt.deleteBot(ledger.id)

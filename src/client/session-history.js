@@ -434,8 +434,8 @@ export function createMouseNavDispatcher({
 }
 
 /**
- * Binds capture-phase DOM mouse side-button listeners plus the optional Electron
- * `dsBotApp.onNavigateHistory` channel, returning a single cleanup function.
+ * Binds capture-phase DOM mouse side-button listeners plus an optional desktop bridge
+ * history channel, returning a single cleanup function.
  */
 export function attachMouseNavigation({
   target = typeof window === 'undefined' ? null : window,

@@ -288,14 +288,13 @@ test('Segmented adapts without clipping across narrow/wide panels, services acti
         import { Segmented } from './src/client/motion.js'
         import { SHELL_CSS } from './src/client/styles.js'
         import { BOT_SETTINGS_CSS } from './src/client/bot-settings.js'
-        import { SERVICES_CSS } from './src/client/services-settings.js'
         function Seg({ options, className, initial = 0 }) {
           const [val, setVal] = useState(options[initial][0])
           return h(Segmented, { label: 'Choice', value: val, className },
             options.map(([id, text]) => h('button', { key: id, type: 'button', 'aria-pressed': val === id, onClick: () => setVal(id) }, text)))
         }
         window.__SEG_TEST__ = {
-          CSS: [SHELL_CSS, BOT_SETTINGS_CSS, SERVICES_CSS].join('\\n'),
+          CSS: [SHELL_CSS, BOT_SETTINGS_CSS].join('\\n'),
           mount(rootEl, props) {
             if (!rootEl._root) rootEl._root = createRoot(rootEl)
             rootEl._root.render(
@@ -446,17 +445,12 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         import { FOLDER_CSS } from './src/client/folder-menu.js'
         import { PERMISSION_CSS } from './src/client/permission-picker.js'
         import { BOT_SETTINGS_CSS } from './src/client/bot-settings.js'
-        import { AGENT_CARDS_CSS } from './src/client/agent-cards.js'
         import { GROUP_SETTINGS_CSS } from './src/client/group-settings.js'
         import { SCHEDULE_CSS } from './src/client/schedules.js'
-        import { COMPUTER_CSS } from './src/client/computer.js'
-        // Match ds-bot/src/client/index.js injection order: COMPUTER_CSS installs in apply(),
-        // followed by SHELL_SHEETS on surface mount.
         export const SHEETS = [
-          COMPUTER_CSS,
           SHELL_CSS,
           SECRET_CSS,
-          MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS,
+          MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + GROUP_SETTINGS_CSS,
           SCHEDULE_CSS,
         ]
       `,

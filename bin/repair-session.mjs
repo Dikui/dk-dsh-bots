@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { closeSync, constants as fsConstants, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as zlib from 'node:zlib'
 import { sessionFormatCatalog as format } from '@deepseek-ai/dsh-session-format-catalog'
 import {
@@ -292,4 +294,66 @@ export function repairSession(input, output) {
   const details = repairSessionDetailed(input, output)
   if (!details.repaired) return 0
   return details.movedBlocks > 0 ? details.movedBlocks : Math.max(1, details.droppedOrphanToolResults)
+}
+
+function printUsage() {
+  process.stderr.write('Usage: repair-session.mjs [--check] [--json] [--in-place] <input> [output]\n')
+}
+
+function main(argv) {
+  let check = false
+  let json = false
+  let inPlace = false
+  const positionals = []
+  for (const arg of argv) {
+    if (arg === '--check') check = true
+    else if (arg === '--json') json = true
+    else if (arg === '--in-place') inPlace = true
+    else if (arg === '--') continue
+    else if (arg.startsWith('-')) {
+      process.stderr.write(`Unknown option: ${arg}\n`)
+      printUsage()
+      process.exit(2)
+    } else positionals.push(arg)
+  }
+  const [input, output] = positionals
+  if (!input) {
+    printUsage()
+    process.exit(2)
+  }
+  try {
+    if (check) {
+      const report = checkSessionLog(input)
+      if (json) {
+        process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
+      } else {
+        const msg = report.valid
+          ? 'Session log loads cleanly.'
+          : `Session log has ${report.violations?.length ?? 0} violation(s)${report.repairable ? ` (repairable via ${report.strategy})` : ''}.`
+        process.stdout.write(`${msg}\n`)
+      }
+      process.exit(report.valid ? 0 : 1)
+    }
+    const details = repairSessionDetailed(input, output, { inPlace })
+    if (json) {
+      process.stdout.write(`${JSON.stringify(details, null, 2)}\n`)
+    } else if (!details.repaired) {
+      process.stdout.write('Session log already loads cleanly.\n')
+    } else {
+      const parts = []
+      if (details.movedBlocks > 0) parts.push(`Repaired ${details.movedBlocks} out-of-turn block(s)`)
+      if (details.droppedOrphanToolResults > 0) parts.push(`Dropped ${details.droppedOrphanToolResults} orphan tool/result row(s)`)
+      if (parts.length === 0) parts.push('Repaired session log')
+      const backupNote = details.backupPath ? ` (backup: ${details.backupPath})` : ''
+      process.stdout.write(`${parts.join('; ')} -> ${details.outputPath}${backupNote}\n`)
+    }
+    process.exit(0)
+  } catch (error) {
+    process.stderr.write(`${error?.message ?? String(error)}\n`)
+    process.exit(1)
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2))
 }

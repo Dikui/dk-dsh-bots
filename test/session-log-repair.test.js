@@ -20,7 +20,6 @@ import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
 import { createRuntime } from '../index.js'
-import { mountBrowserPlugin } from '../src/host/browser/mount.js'
 import {
   diagnoseV4Log,
   parseSessionLogBuffer,
@@ -376,67 +375,6 @@ test('fail-all diagnostics report multiple distinct violations in one pass and r
   assert.equal(plan.repaired, false)
 })
 
-test('host prevention: browser/mount pre-step aborts screenshot replacement when turn closes across async await', async () => {
-  const listeners = new Map()
-  let turnOpen = true
-  const appended = []
-  const ctx = {
-    on(event, fn) {
-      listeners.set(event, fn)
-      return () => listeners.delete(event)
-    },
-    get(name) {
-      if (name === 'agents') {
-        return { turnBoundaryOf: () => ({ openTurnStartSeq: turnOpen ? 0 : null }) }
-      }
-      return undefined
-    },
-    sessions: { flush: async () => {} },
-    tools: { register() { return () => {} } },
-    effect() {},
-  }
-  mountBrowserPlugin(ctx, {
-    toolDefs: [{ name: 'browser_screenshot' }],
-    defineTool: d => d,
-    keyOf: async () => {
-      // Simulate the turn closing while awaiting browser ownership resolution.
-      turnOpen = false
-      return 'bot-1'
-    },
-    profileRootOf: () => tmpdir(),
-    attachmentsOf: () => ({}),
-  })
-  const preStep = listeners.get('agent/pre-step')
-  assert.ok(typeof preStep === 'function')
-  const toolCallEv = { seq: 1, type: 'tool/call', data: { name: 'browser_screenshot' } }
-  const toolResEv = {
-    seq: 2,
-    type: 'tool/result',
-    sourceEventSeqs: [1],
-    data: {
-      turn: 1,
-      step: 1,
-      message: createToolResultMessage({
-        callId: 'tc-shot',
-        content: [{ type: 'image', mediaType: 'image/png', data: 'AAAA' }],
-      }),
-    },
-  }
-  const session = {
-    seq: 3,
-    surface: { nodes: [2], replaceGeneration: 0, contentGeneration: 0 },
-    eventAt: seq => (seq === 1 ? toolCallEv : toolResEv),
-    deriveEventMessage: ev => ev.data.message,
-    append(type, data, opts) {
-      appended.push({ type, data, opts })
-      return { seq: 3 }
-    },
-  }
-  let nextCalled = false
-  await preStep({ agent: { session }, signal: new AbortController().signal }, async () => { nextCalled = true })
-  assert.equal(nextCalled, true)
-  assert.equal(appended.length, 0, 'must not append replacement tool/result after turn closed')
-})
 
 test('host quarantine & guidance: corrupt session is quarantined read-only with fail-all summary and cleared after offline repair', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-2666-host-quarantine-'))

@@ -3,7 +3,7 @@
 // would hit the popup blocker. The Desktop makes no window. It hands an http(s)
 // address to the system browser, has no blocker, and returns null even then, so it
 // gets the address itself. `close()` drops a reserved window nothing needed.
-const isDesktopBridge = () => window.dshDesktop !== undefined || window.dsBotApp !== undefined
+const isDesktopBridge = () => window.dshDesktop !== undefined
 
 export function reserveWindow() {
   if (isDesktopBridge()) {

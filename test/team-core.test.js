@@ -3,12 +3,8 @@ import { test } from 'node:test'
 import {
   assembleTeamActions,
   clearFailedSends,
-  createBrowserController,
   createDraftFiles,
-  createFeedController,
   createNavigationActions,
-  createSessionStore,
-  createStoreActions,
   createTeamPull,
   createTeamStore,
   diffLiveRosterFields,
@@ -20,7 +16,6 @@ import {
   pruneRemovedChatDrafts,
   seenKeyOf,
   SETTINGS_PANEL_IDS,
-  startComputerBridge,
   teamActions,
 } from '../src/client/team-core/index.js'
 import { sectionFoldWrites } from '../src/client/team-actions.js'
@@ -149,92 +144,7 @@ test('team-core pull serializes out-of-order replies, short-circuits unchanged l
   })
 })
 
-test('team-core session store and feed controller deduplicate replays and manage reconnect state', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  store.roster.set(indexRoster({
-    revision: 1,
-    bots: [
-      { id: 'b1', sessionId: 'b1', parts: ['b1'] },
-      { id: 'b2', sessionId: 'b2', parts: ['b2'] },
-    ],
-    rooms: [{ id: 'r1', sessionId: 'r1', ownParts: ['r1'] }],
-  }))
-  const liveEvents = []
-  const sessionStore = createSessionStore({
-    store,
-    onNoteLive: (sid, kind, val) => liveEvents.push([sid, kind, val]),
-  })
-  let feedCb = null
-  let readCalls = 0
-  const feed = createFeedController({
-    store,
-    sessionStore,
-    openFeed: (cb) => { feedCb = cb; return () => {} },
-    read: () => { readCalls += 1 },
-    onNoteLive: (sid, kind, val) => liveEvents.push([sid, kind, val]),
-    reconnectNoticeMs: 20,
-  })
-  const stop = feed.start()
-  try {
-    sessionStore.show('b1')
-    feedCb('hello', { revision: 1, resumed: true })
-    assert.equal(readCalls, 0)
-    feedCb('hello', { revision: 1, resumed: false })
-    assert.equal(readCalls, 1)
 
-    // Background reply counts once even if replayed on resumed reconnect.
-    feedCb('message', { sessionId: 'b2', item: { kind: 'bot', text: 'hi', seq: 10, block: 0, turn: 0, time: 100 } })
-    feedCb('message', { sessionId: 'b2', item: { kind: 'bot', text: 'hi', seq: 10, block: 0, turn: 0, time: 100 } })
-    assert.equal(sessionStore.sessions.getSnapshot().byId.b2?.replyCount, 1)
-    assert.equal(sessionStore.closingReply('b2', 0), 'hi')
-
-    // Stream emits noteLive only on start/end transitions.
-    feedCb('stream', { sessionId: 'b1', text: 'a' })
-    feedCb('stream', { sessionId: 'b1', text: 'b' })
-    feedCb('stream', { sessionId: 'b1', phase: 'end' })
-    assert.deepEqual(liveEvents, [['b1', 'reply', { text: true }], ['b1', 'reply', null]])
-
-    // Disconnect notice appears after reconnectNoticeMs and clears on hello.
-    feedCb('lost', {})
-    assert.equal(sessionStore.connection.getSnapshot().status, 'connected')
-    await new Promise(resolve => setTimeout(resolve, 35))
-    assert.equal(sessionStore.connection.getSnapshot().status, 'reconnecting')
-    feedCb('hello', { revision: 1, resumed: true })
-    assert.equal(sessionStore.connection.getSnapshot().status, 'connected')
-  } finally {
-    stop()
-  }
-})
-
-test('feed messages and group notices advance activity only with valid event times', () => {
-  const store = createTeamStore({ storage: makeStorage() })
-  const sessionStore = createSessionStore({ store })
-  let onFeed
-  const feed = createFeedController({ store, sessionStore, openFeed: cb => { onFeed = cb; return () => {} } })
-  const stop = feed.start()
-  try {
-    const emit = {
-      bot: time => onFeed('message', { sessionId: 'bot', item: { kind: 'bot', text: 'Reply', time } }),
-      room: time => onFeed('notice', { roomId: 'room', kind: 'group', text: 'Reply', time }),
-    }
-    for (const [id, send] of Object.entries(emit)) {
-      const updatedAt = () => sessionStore.sessions.getSnapshot().byId[id]?.updatedAt
-      for (const time of [undefined, 0, -1, Number.NaN, Infinity]) {
-        send(time)
-        assert.equal(updatedAt(), undefined)
-      }
-      sessionStore.editRow(id, row => ({ ...row, updatedAt: Number.NaN }))
-      send(300)
-      assert.equal(updatedAt(), 300)
-      send(Number.NaN)
-      send(100)
-      assert.equal(updatedAt(), 300)
-    }
-  } finally {
-    stop()
-  }
-})
 
 test('team-core drafts manage draft files, failed-send reload guard, and removed chat pruning', () => {
   clearFailedSends()
@@ -316,89 +226,6 @@ test('team-core navigation actions serialize recoverOpening and landOn across as
   assert.deepEqual(landed, ['bot-a-p3'])
 })
 
-test('team-core browser and computer controllers manage tabs, retains, cursor abort, and store actions', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  store.roster.set({
-    ...indexRoster({
-      revision: 1,
-      browser: true,
-      computer: { enabled: true },
-      bots: [{ id: 'bot-a', name: 'Alpha', sessionId: 'bot-a', parts: ['bot-a'] }],
-      rooms: [],
-    }),
-    ready: true,
-  })
-  const storeActions = createStoreActions({ store, clearPanelYieldOnToggle: true })
-  store.setPanelYield(true)
-  storeActions.toggleLeftHidden()
-  assert.equal(store.ui.getSnapshot().panelYield, false)
-
-  const forgotten = []
-  const bridge = {
-    acquire: async key => ({ partition: `persist:${key}` }),
-    forget: async key => { forgotten.push(key) },
-    views: { hold: async () => {}, subscribe: () => () => {}, place: async () => {} },
-  }
-  const browser = createBrowserController({
-    call: (name, _body, signal) => {
-      if (name === 'browser-wait') {
-        return new Promise((_resolve, reject) => {
-          signal?.addEventListener('abort', () => reject(new Error('aborted')))
-        })
-      }
-      return Promise.resolve({})
-    },
-    store,
-    bridge,
-    onClosePanel: () => store.ui.set(s => ({ ...s, details: null })),
-  })
-  const stopBrowser = browser.start()
-  try {
-    browser.actions.openBrowser('bot-a')
-    assert.equal(store.ui.getSnapshot().view, 'browser')
-    assert.equal(store.ui.getSnapshot().details, 'bot-a')
-    assert.equal(browser.browserTabs.getSnapshot()['bot-a']?.ids?.length, 1)
-
-    // Removing bot-a reconciles browser panel back to details and forgets its partition.
-    store.roster.set({
-      ...indexRoster({ revision: 2, browser: true, computer: { enabled: true }, bots: [], rooms: [] }),
-      ready: true,
-    })
-    await new Promise(resolve => setTimeout(resolve, 10))
-    assert.equal(store.ui.getSnapshot().view, 'details')
-    assert.deepEqual(forgotten, ['bot:bot-a'])
-  } finally {
-    stopBrowser()
-  }
-
-  let cursorAborted = false
-  const computerRows = []
-  const stops = []
-  const stopComputer = startComputerBridge({
-    call: (name, _body, signal) => {
-      if (name === 'computer-cursor-wait') {
-        return new Promise((_resolve, reject) => {
-          signal?.addEventListener('abort', () => { cursorAborted = true; reject(new Error('aborted')) })
-        })
-      }
-      return Promise.resolve({})
-    },
-    store,
-    onStop: (botId, all) => stops.push([botId, all]),
-    appComputer: {
-      computer: payload => computerRows.push(payload),
-      computerCursor: () => {},
-      onComputerAction: (cb) => { cb({ kind: 'stop', botId: 'bot-a' }); return () => {} },
-    },
-  })
-  store.computer.set({ leases: [{ botId: 'bot-a', kind: 'foreground', appName: 'Safari' }], bots: {} })
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(computerRows.at(-1)?.rows?.length, 1)
-  assert.deepEqual(stops, [['bot-a', false]])
-  stopComputer()
-  assert.equal(cursorAborted, true)
-})
 
 test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openSession, and host hooks uniformly', async () => {
   const storage = makeStorage()
@@ -423,7 +250,6 @@ test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openS
     onRecovered: () => {},
     onLand: () => {},
   })
-  const browserCtrl = createBrowserController({ call: async () => ({}), store, bridge: null })
   const actions = assembleTeamActions({
     call: async (endpoint, body) => {
       if (endpoint === 'changes-check') return body.seq === 5
@@ -435,7 +261,6 @@ test('team-core assembleTeamActions orchestrates openChanges, steerQueued, openS
     foldWrites: sectionFoldWrites(),
     panelFolded: () => false,
     nav,
-    browserCtrl,
     host: {
       afterClosePanel: () => { closedPanelCount += 1 },
       openChanges: changes => openedChanges.push(changes),
@@ -680,204 +505,8 @@ test('team-core store uses injected storage for migration, sharedMap writes, sto
   assert.equal(listeners.size, 0)
 })
 
-test('team-core feed controller start/stop is idempotent across duplicate starts and respects chatCovered by default', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  store.roster.set(indexRoster({
-    revision: 1,
-    bots: [{ id: 'b1', sessionId: 'b1', parts: ['b1'] }],
-    rooms: [],
-  }))
-  const sessionStore = createSessionStore({ store })
-  const openCalls = []
-  const closedCalls = []
-  const feed = createFeedController({
-    store,
-    sessionStore,
-    openFeed: (cb) => {
-      const idx = openCalls.length
-      openCalls.push(cb)
-      return () => { closedCalls.push(idx) }
-    },
-    reconnectNoticeMs: 25,
-  })
 
-  const stop1 = feed.start()
-  // Arm lostTimer on run #1, then immediately start run #2 without calling stop1().
-  openCalls[0]('lost', {})
-  const stop2 = feed.start()
-  try {
-    // Run #1's feed must have been closed when run #2 started.
-    assert.deepEqual(closedCalls, [0])
-    // Calling stale stop1() must NOT stop run #2.
-    stop1()
-    assert.deepEqual(closedCalls, [0])
 
-    // Waiting past run #1's lostTimer must NOT flip run #2 to reconnecting.
-    await new Promise(resolve => setTimeout(resolve, 40))
-    assert.equal(sessionStore.connection.getSnapshot().status, 'connected')
-
-    // Default isCovered treats ui.chatCovered === true as covered so active replies stay unread.
-    sessionStore.show('b1')
-    store.ui.set(s => ({ ...s, chatCovered: true }))
-    openCalls[1]('message', { sessionId: 'b1', item: { kind: 'bot', text: 'covered reply', seq: 1, turn: 0, time: 100 } })
-    assert.equal(sessionStore.status.getSnapshot().get('b1')?.completionUnread, true)
-  } finally {
-    stop2()
-  }
-  assert.deepEqual(closedCalls, [0, 1])
-})
-
-test('team-core browser controller start/stop is idempotent and survives stop-then-restart cleanly', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  store.roster.set({
-    ...indexRoster({
-      revision: 1,
-      browser: true,
-      bots: [{ id: 'bot-a', name: 'Alpha', sessionId: 'bot-a', parts: ['bot-a'] }],
-      rooms: [],
-    }),
-    ready: true,
-  })
-  let activeWaits = 0
-  let totalWaits = 0
-  let openViewCalls = 0
-  const bridge = {
-    acquire: async key => ({ partition: `persist:${key}` }),
-    forget: async () => {},
-    views: {
-      create: async () => { openViewCalls += 1 },
-      sync: async () => [],
-      hold: async () => {},
-      subscribe: () => () => {},
-      place: async () => {},
-      close: async () => {},
-    },
-  }
-  const browser = createBrowserController({
-    call: (name, _body, signal) => {
-      if (name === 'browser-wait') {
-        activeWaits += 1
-        totalWaits += 1
-        return new Promise((_resolve, reject) => {
-          signal?.addEventListener('abort', () => {
-            activeWaits -= 1
-            reject(new Error('aborted'))
-          })
-        })
-      }
-      return Promise.resolve({})
-    },
-    store,
-    bridge,
-    onClosePanel: () => store.ui.set(s => ({ ...s, details: null })),
-  })
-
-  // Duplicate start must tear down run #1 (no duplicate browser-wait loops) and ignore stale stop1.
-  const stop1 = browser.start()
-  const stop2 = browser.start()
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(activeWaits, 1, 'duplicate start must not leave duplicate browser-wait polls')
-  stop1()
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(activeWaits, 1, 'stale stop1 must not stop active run #2')
-  stop2()
-  await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(activeWaits, 0)
-
-  // Stop-then-restart (e.g. StrictMode double effect) must keep browser tabs & views working.
-  const stop3 = browser.start()
-  try {
-    await new Promise(resolve => setTimeout(resolve, 10))
-    assert.equal(activeWaits, 1, 'restarted controller must resume browser-wait polling')
-    assert.equal(totalWaits >= 3, true)
-    browser.actions.openBrowser('bot-a')
-    const tabId = browser.browserTabs.getSnapshot()['bot-a']?.active
-    assert.ok(tabId, 'restarted controller must still open tabs')
-    await browser.actions.browserShow(tabId, { left: 0, top: 0, width: 400, height: 300 })
-    assert.equal(openViewCalls >= 1, true, 'restarted controller must not stay permanently disposed')
-  } finally {
-    stop3()
-  }
-})
-
-test('team-core computer bridge skips backoff on intentional abort, refreshes tray on Bot rename/avatar, and uses fallback name', async () => {
-  const storage = makeStorage()
-  const store = createTeamStore({ storage })
-  store.roster.set({
-    ...indexRoster({
-      revision: 1,
-      computer: { enabled: true },
-      bots: [{ id: 'bot-a', name: 'Alpha', color: '#4d6bfe', sessionId: 'bot-a', parts: ['bot-a'] }],
-      rooms: [],
-    }),
-    ready: true,
-  })
-  const computerPayloads = []
-  let pollCount = 0
-  let abortFirst = null
-  const stop = startComputerBridge({
-    call: (name, _body, signal) => {
-      if (name === 'computer-cursor-wait') {
-        pollCount += 1
-        if (pollCount === 1) {
-          return new Promise((_resolve, reject) => {
-            signal?.addEventListener('abort', () => {
-              abortFirst = true
-              reject(new Error('aborted'))
-            })
-          })
-        }
-        return new Promise((_resolve, reject) => {
-          signal?.addEventListener('abort', () => reject(new Error('aborted')))
-        })
-      }
-      return Promise.resolve({})
-    },
-    store,
-    appComputer: {
-      computer: payload => computerPayloads.push(payload),
-      computerCursor: () => {},
-    },
-  })
-  try {
-    // Active lease for known bot-a and unknown bot-ghost.
-    store.computer.set({
-      leases: [
-        { botId: 'bot-a', kind: 'foreground', appName: 'Safari' },
-        { botId: 'bot-ghost', kind: 'background', appName: 'Finder' },
-      ],
-      bots: {},
-    })
-    assert.equal(computerPayloads.at(-1)?.rows?.[0]?.name, 'Alpha')
-    assert.equal(computerPayloads.at(-1)?.rows?.[1]?.name, 'a Bot')
-
-    // Renaming bot-a and changing its avatar refreshes tray rows automatically.
-    store.roster.set({
-      ...indexRoster({
-        revision: 2,
-        computer: { enabled: true },
-        bots: [{ id: 'bot-a', name: 'Alpha Prime', avatar: { image: 'data:image/png;base64,abc' }, sessionId: 'bot-a', parts: ['bot-a'] }],
-        rooms: [],
-      }),
-      ready: true,
-    })
-    assert.equal(computerPayloads.at(-1)?.rows?.[0]?.name, 'Alpha Prime')
-    assert.equal(computerPayloads.at(-1)?.rows?.[0]?.avatar, 'data:image/png;base64,abc')
-
-    // Toggling enabled true -> false -> true aborts poll #1 and starts poll #2 without 2000ms backoff.
-    await new Promise(resolve => setTimeout(resolve, 10))
-    assert.equal(pollCount, 1)
-    store.roster.set({ ...store.roster.getSnapshot(), computer: { enabled: false } })
-    store.roster.set({ ...store.roster.getSnapshot(), computer: { enabled: true } })
-    await new Promise(resolve => setTimeout(resolve, 60))
-    assert.equal(abortFirst, true)
-    assert.equal(pollCount, 2, 're-enabling after intentional abort must not wait 2000ms backoff')
-  } finally {
-    stop()
-  }
-})
 
 test('team-core navigation landOn always returns a Promise even on early exit', async () => {
   const storage = makeStorage()
@@ -923,8 +552,7 @@ test('team-core assembleTeamActions rejects extra keys colliding with shared act
     onRecovered: () => {},
     onLand: () => {},
   })
-  const browserCtrl = createBrowserController({ call, store, bridge: null })
-  const baseArgs = { call, after, store, foldWrites: sectionFoldWrites(), panelFolded: () => false, nav, browserCtrl }
+  const baseArgs = { call, after, store, foldWrites: sectionFoldWrites(), panelFolded: () => false, nav }
 
   assert.throws(
     () => assembleTeamActions({ ...baseArgs, extra: { openSettings: () => {} } }),

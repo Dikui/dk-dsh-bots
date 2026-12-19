@@ -1066,7 +1066,6 @@ test('built client.js mounts cleanly on strict split-service DSH host (#2383/#23
   assert.deepEqual(host.calls.openedTabs.map(c => c.kind), ['terminal', 'files'])
   assert.equal(typeof actions.accountT(), 'function')
   assert.equal(actions.signInEntry(), null)
-  assert.equal(typeof actions.voiceSetup('deepseek')?.navigate, 'function', 'voice setup links to private Bot services')
   assert.deepEqual(actions.draftFiles([]), [])
   assert.deepEqual(actions.restoreDraftFiles('bot-main', []), [])
   actions.releaseDraftFiles([])
@@ -1144,7 +1143,7 @@ test('built client.js mounts cleanly on strict split-service DSH host (#2383/#23
     const cellHtml = renderInDom(document, entry.component, props)
     if (key === 'assistant-step') assert.match(cellHtml, /Hello from smoke test/, 'AssistantCell should render assistant text')
   }
-  for (const id of ['bot-turn-separators', 'bot-btw', 'bot-learning']) {
+  for (const id of ['bot-turn-separators']) {
     const entry = findEntry('conversation.chat.turnTail', e => e.options.id === id)
     renderInDom(document, entry.component, buildSlotProps(host, entry, {
       extra: { turn: { turn: 1, end: { time: 1000, seq: 1 } } },
@@ -1348,13 +1347,8 @@ test('createSessionStatusSource is a no-op after dispose', async () => {
   unsub()
 })
 
-test('cold start applies active locale synchronously before first state pull and desktop computer labels', async (t) => {
-  const computerCalls = []
-  const domEnv = installDomGlobals(t, {
-    dsBotApp: {
-      computer: payload => computerCalls.push(payload),
-    },
-  })
+test('cold start applies active locale synchronously before first state pull', async (t) => {
+  const domEnv = installDomGlobals(t)
   const host = await createStrictClientHost(t, { splitDotted: true, activeLocale: 'zh' })
   try {
     const built = loadBuiltClientBundle(domEnv.window)
@@ -1368,9 +1362,6 @@ test('cold start applies active locale synchronously before first state pull and
     const firstState = domEnv.apiCalls.find(entry => entry.endpoint === 'state')
     assert.ok(firstState, 'cold start must issue an initial state pull')
     assert.equal(firstState.payload?.locale, 'zh', 'first state pull must use active locale zh synchronously on cold start')
-
-    assert.ok(computerCalls.length > 0, 'ds-bot: computer indicator must push initial labels on cold start')
-    assert.equal(computerCalls[0].labels?.stop, '停止', 'initial desktop computer labels must use Chinese on cold start')
     assert.deepEqual(host.calls.fiberErrors, [], 'no fiber errors during zh cold start')
 
     await fiber.dispose()
@@ -1639,8 +1630,17 @@ test('#2278 / #559 guard: verifySidebar still remounts shell when sidebar.worksp
 
 test('plugin main host entry (plugin.js) mounts under strict sibling-fiber Cordis inject enforcement', async (t) => {
   const home = makeTempDir('ds-bot-plugin-host-smoke-')
+  const prevDshHome = process.env.DSH_HOME
+  process.env.DSH_HOME = join(home, 'dsh')
   const root = new Context()
-  t.after(async () => { await root.fiber.dispose() })
+  t.after(async () => {
+    try {
+      await root.fiber.dispose()
+    } finally {
+      if (prevDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prevDshHome
+    }
+  })
 
   const fake = fakeContext()
   const routes = {}

@@ -916,8 +916,8 @@ test('real DSH BasicCompactionEngine: mid-turn compactRegion keeps recent verbat
 test('freshMemoryView rebuilds current authorized memory snapshot and advances seen cursor cleanly', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-fresh-mem-view-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
-  mkdirSync(join(home, 'memory', 'bots', 'b2'), { recursive: true })
-  const memFile = join(home, 'memory', 'bots', 'b2', 'MEMORY.md')
+  mkdirSync(join(home, 'memory', 'bots', 'b2', 'engine'), { recursive: true })
+  const memFile = join(home, 'memory', 'bots', 'b2', 'engine', 'MEMORY.md')
   writeFileSync(memFile, '- Deploy to staging\n- Keep replies concise\n')
 
   const ctx = fakeContext()
@@ -933,11 +933,12 @@ test('freshMemoryView rebuilds current authorized memory snapshot and advances s
   Object.assign(rt.ctx.llm, ctx.llm)
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
   await rt.load()
+  await rt.memoryAdd({ botId: 'b2', scope: 'own', text: 'Deploy to staging' })
 
   const memSection = ctx.sections.get('bot-memory')
   assert.ok(memSection, 'bot-memory section must be registered')
   const staticBefore = memSection.text({ agent: { id: 'b2' } })
-  assert.match(staticBefore, /^# Your memory\n/)
+  assert.match(staticBefore, /^## Persistent Auto-Memory/)
   const preSteps = ctx.listeners.get('agent/pre-step') ?? []
   const runPreSteps = async (decision, history = []) => {
     let idx = 0
@@ -962,13 +963,12 @@ test('freshMemoryView rebuilds current authorized memory snapshot and advances s
   assert.doesNotMatch(view.own, /Deploy to staging/, 'freshMemoryView must not contain deleted entry')
   assert.match(view.own, /Always run lint/, 'freshMemoryView must include latest memory entry')
 
-  // Any memory edit AFTER freshMemoryView must still be delivered as a delta on the next turn.
-  await new Promise(r => setTimeout(r, 15))
+  // Subsequent edits are immediately reflected on the next freshMemoryView read.
   await rt.memoryAdd({ botId: 'b2', scope: 'own', text: 'Use pnpm workspaces' })
-  const decision = await runPreSteps({ kind: 'continue', messages: [createUserMessage({ content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } })] }, [ownSnap])
-  const delta = decision.messages.find(m => m.source?.kind === 'ds-bot-memory-update')
-  assert.ok(delta, 'memory edit after freshMemoryView must still emit a memory-update delta')
-  assert.match(delta.content[0].text, /Use pnpm workspaces/)
+  const refreshed = rt.freshMemoryView('b2')
+  assert.ok(refreshed, 'freshMemoryView must return refreshed snapshot')
+  assert.doesNotMatch(refreshed.own, /Deploy to staging/)
+  assert.match(refreshed.own, /Use pnpm workspaces/)
 })
 
 test('summaryThrough retries shorter on max-tokens, keeps substantial truncated summary, and rejects tiny fragments', async (t) => {

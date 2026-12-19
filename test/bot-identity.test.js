@@ -74,13 +74,13 @@ test('resolveBotType classifies private, local, external, and standard Bots with
   assert.equal(resolveBotType(rt, 'inactiveBindings'), 'standard')
   assert.equal(resolveBotType(rt, 'missing'), undefined)
 
-  // Falls back to imView() when state.im.connections is absent.
+  // imView() fallback was removed in Batch 3; only state.im.connections counts.
   const rtImView = {
     state: { bots: { viaView: { id: 'viaView', sessionId: 'viaView' } } },
     botOf: id => rtImView.state.bots[id],
     imView: () => ({ connections: [{ enabled: true, chats: { x: { target: { botId: 'viaView' } } } }] }),
   }
-  assert.equal(resolveBotType(rtImView, 'viaView'), 'external')
+  assert.equal(resolveBotType(rtImView, 'viaView'), 'standard')
 })
 
 test('store rt.resolveSession unifies all ownership maps, 4 profiles, 4 botTypes, and parity with selfOf/isBotSession/isTeamSession', async (t) => {
@@ -175,7 +175,7 @@ test('store rt.resolveSession unifies all ownership maps, 4 profiles, 4 botTypes
     kind: 'chat', botId: 'std', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('loc-chat'), {
-    kind: 'chat', botId: 'loc', roomId: undefined, isPrivate: false, botType: 'local', profile: 'standard',
+    kind: 'chat', botId: 'loc', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('ext-chat'), {
     kind: 'chat', botId: 'ext', roomId: undefined, isPrivate: false, botType: 'external', profile: 'standard',

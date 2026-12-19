@@ -231,10 +231,17 @@ test('feedEvents streams past the ring capacity when consumer keeps pace with pe
 
 test('plugin entry tracks late TypertGatewayService mount and disposal in hello', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-remote-entry-'))
+  const prevDshHome = process.env.DSH_HOME
+  process.env.DSH_HOME = join(home, 'dsh')
   const root = new Context()
   t.after(async () => {
-    await root.fiber.dispose()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+    try {
+      await root.fiber.dispose()
+    } finally {
+      if (prevDshHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = prevDshHome
+      rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+    }
   })
 
   const fake = fakeContext()

@@ -345,9 +345,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     openExternalUrl: (url) => {
       const target = typeof url === 'string' ? url.trim() : ''
       if (!/^https?:\/\//i.test(target)) return
-      if (typeof window !== 'undefined' && typeof window.dsBotApp?.openExternal === 'function') {
-        return window.dsBotApp.openExternal(target)
-      }
       if (typeof window !== 'undefined' && typeof window.open === 'function') {
         window.open(target, '_blank', 'noopener,noreferrer')
       }

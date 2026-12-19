@@ -24,8 +24,6 @@ import { decompressZstdFrames } from '../bin/repair-session.mjs'
 import { HANDOFF_ACK, REPLY_KIND, SOURCE_KIND } from '../src/host/constants.js'
 import { FORWARDED_UNKNOWN_SOURCE_KIND } from '../src/host/context-messages.js'
 import { isReplacementToolResult } from '../src/host/context-pack.js'
-import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
-import { CodexEngine } from '../src/host/local-agents/codex.js'
 import { install as installParts } from '../src/host/parts.js'
 import { output } from '../src/host/tools.js'
 import { fakeContext } from './fake-ctx.js'
@@ -195,19 +193,6 @@ async function bootRealDshBot(t, {
     questions: {},
   }))
 
-  if (localCodex) {
-    const fixture = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url))
-    // The private model service may register routes during createRuntime itself.
-    // Replace the engine factory before any model can be resolved or probed.
-    const specOf = LocalAgentAdapter.prototype.specOf
-    t.mock.method(LocalAgentAdapter.prototype, 'specOf', function (route) {
-      this.deps.spawnEngine = (kind, id, spec) => {
-        assert.equal(kind, 'codex')
-        return new CodexEngine(id, { ...spec, command: process.execPath, args: [fixture, '--folder-handoff', '--record', join(home, 'codex.jsonl')] }, { findExecutable: path => path })
-      }
-      return specOf.call(this, route)
-    })
-  }
   const rt = createRuntime(root, { home, checkRatio, scheduleAttachWaitMs: 0, ...config })
   Object.assign(agentOptions, rt.botModelServices.encodeSelection(agentOptions))
   rt.botModelServices.llm.registerAdapter(['mock'], new RealContractAdapter())
@@ -242,27 +227,6 @@ async function bootRealDshBot(t, {
   return { root, rt, agent, agents, calls, archived, runTurn, home, workspace }
 }
 
-test('Codex update_bot saves a handoff note after interrupting its own suspended turn', { timeout: 15_000 }, async (t) => {
-  const { rt, runTurn, home, workspace, agents, archived } = await bootRealDshBot(t, { localCodex: true, withPruner: false })
-  const folder = join(workspace, 'project-alpha')
-  mkdirSync(folder)
-  await runTurn(`move-work-dir ${folder}`)
-  assert.equal(rt.botOf('m1').workDir, folder)
-  assert.ok(await waitFor(() => archived.includes('m1')), 'old part was not archived')
-  const bot = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).bots.m1
-  const segment = bot.segments.find(part => part.sessionId === 'm1')
-  assert.equal(segment.fallback, undefined)
-  assert.equal(segment.hasNote, true)
-  assert.equal(agents.get(bot.sessionId).session.header.cwd, folder)
-  const requests = readFileSync(join(home, 'codex.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  const move = requests.findIndex(entry => entry.method === 'turn/start' && entry.params.input.some(item => item.text?.includes('move-work-dir')))
-  assert.ok(move >= 0, 'the folder-change prompt never reached Codex')
-  const { threadId } = requests[move].params
-  const interrupt = requests.findIndex(entry => entry.method === 'turn/interrupt' && entry.params.threadId === threadId)
-  const note = requests.findIndex(entry => entry.method === 'turn/start' && entry.params.threadId === threadId
-    && entry.params.input.some(item => item.text?.includes('You are now writing a handoff note to yourself.')))
-  assert.ok(move < interrupt && interrupt < note, 'the interrupted Codex thread writes its own note')
-})
 
 // -----------------------------------------------------------------------------
 // P0-1A: Async idle switch race must not kill an already-running turn mid-flight
@@ -464,7 +428,6 @@ test('P0-1: takeOverStep sets entry.switched=true on past/job takeovers so phant
   assert.equal(job.resume, true, 'step > 1 intercept must promote job.resume to true')
   assert.equal(job.info?.exchangeId, 'ex-1')
   assert.equal(job.joined?.length, 1)
-  assert.equal(job.resumeOrigin, 'im-origin:s-sw')
 })
 
 // -----------------------------------------------------------------------------

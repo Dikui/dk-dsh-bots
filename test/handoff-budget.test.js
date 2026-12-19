@@ -1,9 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import {
   DEFAULT_ATTACHMENT_ALLOWANCE_BYTES,
   DEFAULT_BYTES_PER_TOKEN,
@@ -14,12 +10,8 @@ import {
   truncateUtf8Bytes,
   utf8Bytes,
 } from '../src/host/handoff-budget.js'
-import { AcpEngine } from '../src/host/local-agents/acp.js'
-import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { install as partsInstall } from '../src/host/parts.js'
 import { fakeContext } from './fake-ctx.js'
-
-const FIXTURE = name => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))
 
 function hasBrokenSurrogates(str) {
   for (let i = 0; i < str.length; i += 1) {
@@ -416,104 +408,6 @@ test('parts.js moveOn accounts for session requestHeader/system prompt overhead 
   assert.ok(pkgHeavy.includes('NEWEST_TURN_VERBATIM'), 'newest turn still survives verbatim')
 })
 
-test('adapter.js renderReplay truncates multi-byte CJK/emoji history safely and counts rendered tool-call bytes', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'dsb-replay-utf8-'))
-  const spawnedEngines = []
-  const prompts = []
-  const origPrompt = AcpEngine.prototype.prompt
-  t.after(() => { AcpEngine.prototype.prompt = origPrompt })
-  AcpEngine.prototype.prompt = function (session, blocks, opts) {
-    prompts.push(blocks.map(block => block.text ?? '').join(''))
-    return origPrompt.call(this, session, blocks, opts)
-  }
-
-  const adapter = new LocalAgentAdapter({
-    rt: { warn: () => {} },
-    customAgents: () => [{ id: 'fake', name: 'Fake', command: 'x', args: [] }],
-    findExecutable: p => p,
-    spawnEngine: (_kind, route, spec) => {
-      const engine = new AcpEngine(route, { ...spec, command: process.execPath, args: [FIXTURE('fake-acp.mjs')] }, { findExecutable: p => p })
-      spawnedEngines.push(engine)
-      return engine
-    },
-    record: () => undefined,
-    saveRecord: () => {},
-    presetFor: () => 'workspace-write',
-    cwdFor: async () => root,
-    probeCwd: () => root,
-    toolsFor: () => [],
-  })
-  t.after(async () => {
-    const children = []
-    for (const engine of spawnedEngines) {
-      if (engine.child) children.push(engine.child)
-      for (const session of engine.sessions?.values?.() ?? []) {
-        if (session?.child) children.push(session.child)
-      }
-    }
-    const exits = children.map(child => (child.exitCode !== null || child.signalCode !== null
-      ? Promise.resolve()
-      : new Promise((resolve) => {
-        const done = () => { child.off('exit', done); child.off('close', done); resolve() }
-        child.once('exit', done)
-        child.once('close', done)
-      })))
-    try {
-      await adapter.dispose()
-      let timer
-      try {
-        await Promise.race([
-          Promise.all(exits),
-          new Promise((resolve) => {
-            timer = setTimeout(resolve, 3_000)
-            timer.unref?.()
-          }),
-        ])
-      } finally {
-        clearTimeout(timer)
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 })
-    }
-  })
-
-  const messages = [
-    { id: 'm1', role: 'user', content: [{ type: 'text', text: '🚀'.repeat(1_200) }], source: { kind: 'user' } },
-    { id: 'm2', role: 'assistant', content: [{ type: 'text', text: '中文'.repeat(1_200) }] },
-    { id: 'm3', role: 'user', content: [{ type: 'text', text: 'LATEST_CURRENT_INPUT_中文_🎉' }], source: { kind: 'user' } },
-  ]
-  const seen = []
-  for await (const chunk of adapter.stream({ provider: 'local-acp-fake', model: 'default', sessionId: 's1', messages, tools: [] })) seen.push(chunk.type)
-  assert.ok(seen.includes('finish'))
-  assert.equal(prompts.length, 1)
-  assert.ok(prompts[0].includes('LATEST_CURRENT_INPUT_中文_🎉'))
-  assert.equal(hasBrokenSurrogates(prompts[0]), false)
-  assert.equal(prompts[0].includes('\uFFFD'), false)
-
-  // Pure tool-call historical messages must count their rendered `[tool: ...]` bytes against REPLAY_BYTES (24 KiB)
-  const toolHeavyMessages = []
-  for (let i = 0; i < 20; i += 1) {
-    toolHeavyMessages.push({
-      id: `tc-${i}`,
-      role: 'assistant',
-      content: Array.from({ length: 18 }, (_, j) => ({
-        type: 'tool-call',
-        name: 'read_file',
-        arguments: { path: `/workspace/dir-${i}/segment-${j}/${'x'.repeat(80)}.js` },
-      })),
-    })
-  }
-  toolHeavyMessages.push({ id: 'latest-u', role: 'user', content: [{ type: 'text', text: 'CURRENT_AFTER_TOOLS' }], source: { kind: 'user' } })
-  const seen2 = []
-  for await (const chunk of adapter.stream({ provider: 'local-acp-fake', model: 'default', sessionId: 's2', messages: toolHeavyMessages, tools: [] })) seen2.push(chunk.type)
-  assert.ok(seen2.includes('finish'))
-  assert.equal(prompts.length, 2)
-  assert.ok(prompts[1].includes('CURRENT_AFTER_TOOLS'))
-  // 20 * ~2000 bytes would be ~40 KiB if pure tool-call messages were counted as 5 bytes each;
-  // with rendered entry byte accounting, historical replay stays strictly bounded near REPLAY_BYTES (24 KiB).
-  assert.ok(utf8Bytes(prompts[1]) < 26 * 1024, `expected bounded replay under 26 KiB, got ${utf8Bytes(prompts[1])} bytes`)
-  assert.equal(prompts[1].includes('/dir-0/'), false, 'oldest pure tool-call message must be evicted by REPLAY_BYTES')
-})
 
 test('parts.js overflow handoff preserves initiating user request and attachments verbatim after interim assistant output and tool calls', async () => {
   const runOverflow = async ({ targetWindowTokens }) => {

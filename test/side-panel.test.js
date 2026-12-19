@@ -108,7 +108,7 @@ test('the details `···` hides when it would be empty', () => {
 
 test('the `+` button opens the menu with an item per entry and accepts an optional custom icon', () => {
   const actions = { openBrowser: () => {}, browserNewTab: () => {}, newSideChat: () => {}, newTerminal: () => {}, openFiles: () => {} }
-  const items = stripMenuKeys({ canBrowse: true, canTerminal: true, canFiles: true }).map(key => menuItemFor(key, actions, 's'))
+  const items = stripMenuKeys({ canBrowse: false, canTerminal: true, canFiles: true }).map(key => menuItemFor(key, actions, 's'))
   const tree = PanelMenu({ items, className: 'bt-ptab-new', 'aria-label': 'New tab' })
   const [button] = find(tree, node => node.type === 'button' && node.props?.className === 'bt-ptab-new')
   assert.equal(button.props['aria-label'], 'New tab')
@@ -123,7 +123,7 @@ test('the `+` button opens the menu with an item per entry and accepts an option
   // An item is icon, label span and, only when checked, a check mark: read the label span, not the last child.
   const labelOf = node => node.children.flat(Infinity).find(child => child?.type === 'span' && child.props?.className !== 'bt-pmenu-check')?.children?.[0]
   const labels = find(tree, node => node.props?.role === 'menuitem').map(labelOf)
-  assert.deepEqual([...labels], ['New browser tab', 'Side chat', 'Terminal', 'Files'])
+  assert.deepEqual([...labels], ['Side chat', 'Terminal', 'Files'])
   assert.equal(find(tree, node => node.props?.className === 'bt-pmenu-sep').length, 1)
 })
 

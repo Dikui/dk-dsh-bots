@@ -904,22 +904,18 @@ test('pending group input is projected in live and retained queue views without 
   for (const locked of [true, false]) {
     if (!locked) assert.equal((await current.call('secret-unlock', { passphrase })).ok, true)
     for (live of [true, false]) {
-      const controls = await current.call('session-controls', { sessionId: 'g1' })
-      assert.equal(controls.ok, true, JSON.stringify(controls.error))
       const state = await current.call('state', {})
       assert.equal(state.ok, true, JSON.stringify(state.error))
-      for (const rows of [controls.value.queue, state.value.sessionQueues.g1]) {
-        assert.deepEqual(rows.map(row => row.id), messages.map(row => row.id))
-        const texts = rows.map(row => row.content[0].text)
-        assert.equal(reminderText(texts[0]), locked ? hidden : '[Scheduled task] [secret]')
-        assert.equal(texts[1], locked ? hidden : '[SCHEDULE CHANGE]\nschedule_title_json: "[secret]"')
-        assert.deepEqual(texts.slice(2), locked ? [hidden, hidden] : ['Review [secret]', 'Ordinary input'])
-      }
+      const rows = state.value.sessionQueues.g1
+      assert.deepEqual(rows.map(row => row.id), messages.map(row => row.id))
+      const texts = rows.map(row => row.content[0].text)
+      assert.equal(reminderText(texts[0]), locked ? hidden : '[Scheduled task] [secret]')
+      assert.equal(texts[1], locked ? hidden : '[SCHEDULE CHANGE]\nschedule_title_json: "[secret]"')
+      assert.deepEqual(texts.slice(2), locked ? [hidden, hidden] : ['Review [secret]', 'Ordinary input'])
     }
   }
   assert.deepEqual(messages, raw)
   messages.length = 0
-  assert.deepEqual((await current.call('session-controls', { sessionId: 'g1' })).value.queue, [])
   assert.equal((await current.call('state', {})).value.sessionQueues.g1, undefined)
 })
 

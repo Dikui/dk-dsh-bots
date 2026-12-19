@@ -7,10 +7,9 @@ import { format } from 'node:util'
 import { install as partsInstall } from '../src/host/parts.js'
 import { install as installCacheKey } from '../src/host/cache-key.js'
 import { install as installImages } from '../src/host/images.js'
-import { install as installUsage } from '../src/host/usage.js'
+import { install as installRequestTags } from '../src/host/request-tags.js'
 import { stableCacheKey } from '../src/host/cache-key.js'
 import { isPrefixReusableCompaction, markPrefixReusableCompaction } from '../src/host/cache-prefix.js'
-import { LocalAgentAdapter } from '../src/host/local-agents/adapter.js'
 import { fakeContext } from './fake-ctx.js'
 
 // #2884: a part-switch handoff note is no compaction checkpoint, and neither is the
@@ -207,8 +206,8 @@ async function switchPart(t, { decision = 'switch', noteReplies = [], tokens = 1
   const baseGet = ctx.get
   ctx.get = name => (name in services ? services[name] : baseGet(name))
   installCacheKey(rt)
+  installRequestTags(rt)
   partsInstall(rt)
-  installUsage(rt)
   ctx.emit('agent/created', { agent })
   ctx.emit('agent/status', { agent, status: 'idle' })
   const deadline = Date.now() + 10_000
@@ -220,23 +219,7 @@ async function switchPart(t, { decision = 'switch', noteReplies = [], tokens = 1
     await new Promise(done => setTimeout(done, 15))
   }
   const packageText = followed.map(message => message?.content?.map?.(block => block.text).join('') ?? '').join('\n')
-  const usageRows = async () => {
-    const { DatabaseSync } = await import('node:sqlite')
-    const rows = []
-    const until = Date.now() + 2_000
-    while (Date.now() < until) {
-      try {
-        const db = new DatabaseSync(join(home, 'usage.sqlite'))
-        try {
-          rows.splice(0, rows.length, ...db.prepare('SELECT session, kind, input, output FROM calls').all())
-        } finally { db.close() }
-        if (rows.length > 0) break
-      } catch { /* ledger is still opening */ }
-      await new Promise(resolve => setTimeout(resolve, 15))
-    }
-    return rows
-  }
-  return { bot, requests, wirePurposes, warnings, infos, packageText, usageRows, ctx, rt, agent }
+  return { bot, requests, wirePurposes, warnings, infos, packageText, ctx, rt, agent }
 }
 
 test('a steward compaction decision refused like billion-context still lets the handoff note through under its own purpose', async (t) => {
@@ -269,13 +252,6 @@ test('a steward compaction decision refused like billion-context still lets the 
   assert.equal(run.requests[3].sessionId, compactKey, 'the compacted retry is isolated in the compact namespace')
   assert.match(run.requests[3].prompt, /shorter/, 'the max-tokens retry is asked again shorter')
   for (const request of run.requests) assert.ok(!String(request.sessionId).includes('s1') || request.sessionId === 's1', 'cache keys stay one-way digests')
-
-  // Handoff note and steward usage lands in the "Compaction and handoff" bucket of
-  // the ledger even though their purpose is no longer 'compaction'.
-  const rows = await run.usageRows()
-  const bucketed = rows.filter(row => row.kind === 'compaction')
-  assert.ok(bucketed.length >= 3, `steward and both note attempts are metered under kind compaction: ${JSON.stringify(rows)}`)
-  assert.ok(bucketed.every(row => row.session === 's1'), 'usage stays attributed to the real session')
 })
 
 test('a steward switch decision never sends any purpose compaction request to the wire', async (t) => {
@@ -288,9 +264,6 @@ test('a steward switch decision never sends any purpose compaction request to th
   assert.equal(run.wirePurposes.includes('compaction'), false, 'nothing is ever refused by the gateway')
   assert.match(run.packageText, /clean-switch/)
   assert.doesNotMatch(run.packageText, /put this note together without the model/)
-
-  const rows = await run.usageRows()
-  assert.ok(rows.filter(row => row.kind === 'compaction').length >= 2, 'steward and note are metered under kind compaction')
 })
 
 test('a terminal 422 refusal of the handoff note itself is not retried as a shape failure and the part stays below its hard line', async (t) => {
@@ -375,65 +348,7 @@ test('cache affinity maps prefix-reusable handoff onto the session key and stewa
   assert.equal(rewritten.at(-1).sessionId, 'child', 'unrelated auxiliary purposes stay untouched')
 })
 
-async function collect(stream) {
-  const out = { text: '', finish: undefined }
-  for await (const chunk of stream) {
-    if (chunk.type === 'text-delta') out.text += chunk.text
-    else if (chunk.type === 'finish') out.finish = chunk.reason
-  }
-  return out
-}
-
-test('the local agents adapter digests handoff without opening a CLI session and rejects steward outright', async (t) => {
-  const dirs = []
-  t.after(() => {
-    for (const dir of dirs) rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
-  })
-  const makeTemp = prefix => {
-    const dir = mkdtempSync(join(tmpdir(), prefix))
-    dirs.push(dir)
-    return dir
-  }
-  const adapter = new LocalAgentAdapter({
-    rt: { warn: () => {} },
-    customAgents: () => [{ id: 'fake', name: 'Fake ACP', command: 'x', args: [] }],
-    findExecutable: path => path,
-    spawnEngine: () => assert.fail('a one-shot aux request must never spawn a CLI'),
-    record: () => undefined,
-    saveRecord: () => {},
-    presetFor: () => 'workspace-write',
-    reviewFor: () => false,
-    cwdFor: async () => makeTemp('dsb-cwd-'),
-    probeCwd: () => makeTemp('dsb-probe-'),
-    toolsFor: () => [],
-  })
-  try {
-    const base = () => ({
-      provider: 'local-acp-fake', model: 'default', sessionId: 's1',
-      messages: [{ id: 'm1', role: 'user', content: [{ type: 'text', text: 'finish the migration' }], source: { kind: 'user' } }],
-      signal: AbortSignal.timeout(10_000),
-    })
-    const handoff = await collect(adapter.stream({ ...base(), purpose: 'handoff' }))
-    assert.equal(handoff.finish.kind, 'stop')
-    assert.match(handoff.text, /finish the migration/, 'the handoff degrades to the deterministic digest instead of entering the live CLI session')
-
-    const compaction = await collect(adapter.stream({ ...base(), purpose: 'compaction' }))
-    assert.equal(compaction.finish.kind, 'stop')
-    assert.match(compaction.text, /finish the migration/)
-
-    await assert.rejects(
-      () => collect(adapter.stream({ ...base(), purpose: 'steward' })),
-      error => error?.code === 'INVALID_REQUEST',
-      'a steward decision on the live adapter is a routing bug and fails loudly',
-    )
-    assert.equal(adapter.engines.size, 0, 'no CLI session was ever started')
-    assert.equal(adapter.live.size, 0)
-  } finally {
-    await adapter.dispose()
-  }
-})
-
-test('handoff note with live image in history still passes through images.js for text-only models, keeps prefix cache affinity, and meters under compaction', async (t) => {
+test('handoff note with live image in history still passes through images.js for text-only models and keeps prefix cache affinity', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-handoff-image-'))
   const warnings = []
   const followed = []
@@ -588,7 +503,7 @@ test('handoff note with live image in history still passes through images.js for
   partsInstall(rt)
   installImages(rt)
   installCacheKey(rt)
-  installUsage(rt)
+  installRequestTags(rt)
   ctx.emit('agent/created', { agent })
   ctx.emit('agent/status', { agent, status: 'idle' })
 
@@ -604,22 +519,4 @@ test('handoff note with live image in history still passes through images.js for
   assert.ok(seenOwnFlags.length >= 1 && seenOwnFlags.every(flag => flag === false), 'handoff note messages are never tagged as ownRequest')
   const packageText = followed.map(message => message?.content?.map?.(block => block.text).join('') ?? '').join('\n')
   assert.match(packageText, /image-note-ok/)
-
-  const { DatabaseSync } = await import('node:sqlite')
-  const rows = []
-  const until = Date.now() + 2_000
-  while (Date.now() < until) {
-    try {
-      const db = new DatabaseSync(join(home, 'usage.sqlite'))
-      try {
-        rows.splice(0, rows.length, ...db.prepare('SELECT session, kind, input, output FROM calls').all())
-      } finally { db.close() }
-      if (rows.length >= 1) break
-    } catch { /* ledger opening */ }
-    await new Promise(resolve => setTimeout(resolve, 15))
-  }
-  const compactionRows = rows.filter(row => row.kind === 'compaction' && row.session === 's1')
-  assert.equal(compactionRows.length, 1, `untagged handoff note meters under kind compaction: ${JSON.stringify(rows)}`)
-  assert.equal(compactionRows[0].input, 650)
-  assert.equal(compactionRows[0].output, 250)
 })

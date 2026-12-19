@@ -81,7 +81,8 @@ export function apply(ctx, config = {}) {
   return createRuntime(ctx, config)
 }
 
-export function createRuntime(ctx, config = {}) {
+export function createRuntime(ctx, config = {}, ...legacyArgs) {
+  const scheduleOptions = legacyArgs[1]
   const dshHome = folders.dshHomeOf(process.env.DSH_HOME)
   // The public plugin entry strips overrides. Direct embedders may supply a
   // temporary home but cannot redirect it to the host's own data.
@@ -105,7 +106,7 @@ export function createRuntime(ctx, config = {}) {
   }
   installBotModelServices(rt, ctx)
   for (const module of MODULES) {
-    module.install(rt)
+    module.install(rt, module === schedules ? scheduleOptions : undefined)
   }
   workers.install(rt)
   rt.finishBotModelServices()

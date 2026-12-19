@@ -216,7 +216,7 @@ async function bootRealBotRuntime(t, {
     questions: {},
   }))
 
-  const rt = createRuntime(root, { home, scheduleAttachWaitMs: 0 })
+  const rt = createRuntime(root, { home, scheduleAttachWaitMs: 0, memory: false })
   rt.ctx.on('llm/stream', (options, next) => {
     if (options?.messages && typeof options.sessionId === 'string' && !originalSessionByRequest.has(options.messages)) {
       originalSessionByRequest.set(options.messages, options.sessionId)

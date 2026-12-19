@@ -68,7 +68,7 @@ const sandbox = {
   window: viewport,
 }
 runInNewContext(outputFiles[0].text, sandbox)
-const { SHELL_CSS, botOwnCss, DSH_SHELL_CSS, SIDEBAR_CSS, TeamSidebar, PluginsButton, dshCollapsed, installFrameWatch, sidebarTrackWidth, chatRoom, installDshAdapter } = module.exports
+const { SHELL_CSS, botOwnCss, DSH_SHELL_CSS, SIDEBAR_CSS, TeamSidebar, dshCollapsed, installFrameWatch, sidebarTrackWidth, chatRoom, installDshAdapter } = module.exports
 
 function navigationSidebar(wide, { leftDrawer = false, room = { id: 'room', name: 'Team', members: [], createdAt: 2 } } = {}) {
   const calls = []
@@ -1052,22 +1052,6 @@ test('the rail spaces its icons on the open column\'s rhythm', () => {
 })
 
 // The Plugins shortcut calls DSH's plugin page; a host without that navigation
-// face has no page to open, so the button stays out of the foot entirely.
-test('the Plugins shortcut stays out where the host has no plugin navigation', () => {
-  assert.equal(PluginsButton({ actions: {} }), null)
-  assert.equal(PluginsButton({ actions: { hasPlugins: () => false, openPlugins: () => { throw new Error('must not open') } } }), null)
-})
-
-test('the Plugins shortcut opens the plugin manager and names itself', () => {
-  const calls = []
-  const button = PluginsButton({ actions: { hasPlugins: () => true, openPlugins: () => calls.push('open') } })
-  assert.equal(button.type, 'button')
-  assert.equal(button.props['aria-label'], 'Plugins')
-  assert.equal(button.props.title, 'Plugins')
-  button.props.onClick()
-  assert.deepEqual(calls, ['open'])
-})
-
 for (const mode of ['bot', 'agent']) {
   test(`the ${mode} icon expands before committing the surface once and releasing the cover`, async t => {
     const dom = new JSDOM('<button><svg><defs><mask id="eyes"/></defs><g mask="url(#eyes)"/></svg></button>', { pretendToBeVisual: true })
