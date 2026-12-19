@@ -105,7 +105,7 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
     ui.workers != null && !ui.newChat && !ui.inbox ? h(OverlayBoundary, {
       name: 'workers', reset: `workers:${ui.workers.botId ?? ''}`,
       onDismiss: () => actions.closeWorkers?.(), actions,
-    }, createPortal(h(WorkerPane, { key: `workers:${ui.workers.botId ?? ''}`, paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
+    }, createPortal(h(WorkerPane, { key: `workers:${ui.workers.botId ?? ''}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
     ui.palette ? h(OverlayBoundary, {
       name: 'palette', reset: cmdKey,
       onDismiss: () => actions.closePalette?.(cmdKey), actions,

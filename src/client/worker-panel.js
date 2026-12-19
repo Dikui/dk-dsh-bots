@@ -7,7 +7,7 @@
 // disable every mutation, including on hosts without local control.
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
 import { BotAvatar } from './mark.js'
-import { CloseIcon, ListCheckIcon, PauseIcon, PlusIcon, RefreshIcon, ResumeIcon, StopIcon, TrashIcon } from './icons.js'
+import { ChevronRightIcon, CloseIcon, ListCheckIcon, PauseIcon, PlusIcon, RefreshIcon, ResumeIcon, SlidersIcon, StopIcon, TrashIcon } from './icons.js'
 import { Dialog } from './ui/dialog.js'
 import { Segmented, SelectMenu } from './ui/controls.js'
 import { dateLocale, hostText, t } from './i18n.js'
@@ -270,8 +270,9 @@ function WorkerRow({
         type: 'button', className: 'bt-wk-worker-toggle', 'aria-expanded': Boolean(expanded), disabled: !canToggle,
         title: expanded ? t('Hide details') : t('Show details'), onClick: () => canToggle && onToggle(worker.id),
       },
-      h('span', { className: 'bt-wk-chev', 'aria-hidden': true }, expanded ? '▾' : '▸'),
+      h(ChevronRightIcon),
       h('span', { className: 'bt-wk-worker-title' }, title),
+      runs.length > 1 ? h('span', { className: 'bt-wk-count', title: t('Runs') }, `${runs.filter(run => isFinalWorkerStatus(run.status)).length}/${runs.length}`) : null,
       worker.status ? h('span', { className: 'bt-wk-status', 'data-status': key || undefined }, statusLabel(worker.status)) : null),
       h('div', { className: 'bt-wk-worker-acts' },
         controls.pause ? h('button', {
@@ -297,12 +298,14 @@ function WorkerRow({
         h('button', { type: 'button', className: 'bt-wk-btn bt-wk-btn-sm', disabled: soloBusy, onClick: onCancelDelete }, t('Cancel')),
         h('button', { type: 'button', className: 'bt-wk-btn bt-wk-btn-sm', 'data-tone': 'danger', disabled: locked || runningRun, onClick: () => onDelete(worker.id) }, t('Delete')))) : null,
     expanded ? h('div', { className: 'bt-wk-details' },
-      h('dl', { className: 'bt-wk-dl' },
+      h('details', { className: 'bt-wk-config' },
+        h('summary', null, [modeLabel(mode), folder, model].filter(Boolean).join(' · ')),
+        h('dl', { className: 'bt-wk-dl' },
         details.map((row) => h('div', { key: row.label, className: 'bt-wk-dl-row' },
           h('dt', null, row.label),
-          h('dd', null, row.value)))),
+          h('dd', null, row.value))))),
       h('div', { className: 'bt-wk-runs' },
-        h('h3', { className: 'bt-wk-subhead' }, t('Runs')),
+        h('h3', { className: 'bt-wk-sr' }, t('Runs')),
         runs.length === 0
           ? h('p', { className: 'bt-wk-empty-line' }, t('No runs yet.'))
           : runs.map((run, index) => {
@@ -317,7 +320,7 @@ function WorkerRow({
               const memorySaved = Boolean(memoryEligible && memorySavedRuns && memorySavedRuns[runMemoryKey])
               return h('div', { key: run.id ?? `${worker.id ?? 'worker'}:${index}`, className: 'bt-wk-run', 'data-status': workerStatusKey(run.status) || undefined },
                 run.status ? h('div', { className: 'bt-wk-run-head' },
-                  h('span', { className: 'bt-wk-run-label' }, t('Run')),
+                  h('span', { className: 'bt-wk-run-label' }, formatWhen(run.createdAt ?? run.startedAt) || t('Run')),
                   h('span', { className: 'bt-wk-status', 'data-status': workerStatusKey(run.status) || undefined }, statusLabel(run.status))) : null,
                 hasText(run.prompt) ? h('div', { className: 'bt-wk-run-row' },
                   h('span', { className: 'bt-wk-run-label' }, t('Prompt')),
@@ -329,7 +332,9 @@ function WorkerRow({
                 memoryEligible ? (memorySaved
                   ? h('p', { className: 'bt-wk-memory-saved', role: 'status' }, t('Saved to project memory.'))
                   : editorOpen
-                    ? h('div', { className: 'bt-wk-memory', role: 'group', 'aria-label': t('Save as project memory') },
+                    ? h(Dialog, { label: t('Save as project memory'), size: 'sm', busy: soloBusy, onClose: onMemoryCancel },
+                      h('div', { className: 'bt-wk-memory', role: 'group', 'aria-label': t('Save as project memory') },
+                        h('strong', null, t('Save as project memory')),
                         h('p', { className: 'bt-wk-memory-note' }, t('Only Workers of this Bot in the same project can read this memory.')),
                         h('label', { className: 'bt-wk-field' },
                           h('span', null, t('Memory excerpt')),
@@ -346,7 +351,7 @@ function WorkerRow({
                             type: 'button', className: 'bt-wk-btn bt-wk-btn-sm', 'data-tone': 'primary',
                             disabled: locked || (memoryEditor.excerpt ?? '').trim() === '',
                             onClick: () => onMemoryConfirm(worker.id, run.id, run.result, memoryEditor.excerpt),
-                          }, t('Save memory'))))
+                          }, t('Save memory')))))
                     : h('button', {
                         type: 'button', className: 'bt-wk-btn bt-wk-btn-sm bt-wk-memory-open', disabled: locked,
                         onClick: () => onMemoryOpen(worker.id, run.id, run.result),
@@ -397,6 +402,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
   const [cmdError, setCmdError] = useState(null)
   const [busy, setBusy] = useState(null)
   const [expanded, setExpanded] = useState([])
+  const [selectedItem, setSelectedItem] = useState(undefined)
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [followDrafts, setFollowDrafts] = useState({})
   const [createOpen, setCreateOpen] = useState(false)
@@ -432,6 +438,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
     setCreateOpen(false)
     setDraft(d => (d === EMPTY_DRAFT ? d : { ...EMPTY_DRAFT }))
     setExpanded([])
+    setSelectedItem(undefined)
     setConfirmDelete(null)
     setFollowDrafts({})
     setLimitEdit(null)
@@ -613,6 +620,7 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
     if (payload.mode === 'write') payload.isolate = draft.isolate === true
     const ok = await runCommand(payload, 'create')
     if (ok) {
+      setSelectedItem(payload.itemId)
       setDraft(EMPTY_DRAFT)
       setCreateOpen(false)
       setFormError(null)
@@ -716,6 +724,22 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
   const channelMissing = typeof actions?.workerSnapshot !== 'function' || typeof actions?.workerCommand !== 'function'
   const openItems = groups.active.map(row => row.item).filter(item => item && !item.virtual && item.id !== undefined && item.id !== null)
   const hasAny = groups.active.length > 0 || groups.closed.length > 0
+  const rows = [...groups.active, ...groups.closed]
+  const current = rows.find(row => row.item.id === selectedItem) ?? rows[0]
+  const currentId = current?.item.id
+  // Pin the initial choice: polling can reorder items while reading a run.
+  useEffect(() => {
+    if (currentId !== undefined && currentId !== selectedItem) setSelectedItem(currentId)
+  }, [currentId, selectedItem])
+
+  const navigation = (list, label) => list.length ? h('details', { open: true, className: 'bt-wk-nav-group' },
+    h('summary', null, label, ' · ', list.length),
+    list.map(({ item, workers }) => h('button', {
+      key: item.id ?? '__other__', type: 'button', className: 'bt-wk-choice',
+      'aria-current': item === current?.item ? 'page' : undefined,
+      'data-closed': itemIsClosed(item) || undefined,
+      onClick: () => { setSelectedItem(item.id); setConfirmDelete(null) },
+    }, h('span', null, item.title || t('Untitled work item')), h('small', null, workers.length)))) : null
 
   const renderItem = ({ item, workers }) => {
     const virtual = item.virtual === true || item.id === undefined || item.id === null
@@ -726,12 +750,12 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
     }))
     return h('section', {
       key: item.id ?? '__other__', className: 'bt-wk-item', 'data-closed': closed || undefined, 'data-item-id': item.id ?? undefined,
-      'aria-label': item.title || t('Untitled work item'),
+      'aria-label': item.title || t('Untitled work item'), hidden: current?.item !== item,
     },
     h('div', { className: 'bt-wk-item-head' },
       h('div', { className: 'bt-wk-item-title-wrap' },
         h('h2', { className: 'bt-wk-item-title' }, item.title || t('Untitled work item')),
-        h('span', { className: 'bt-wk-meta' }, t('{count} Workers', { count: workers.length }))),
+        h('span', { className: 'bt-wk-meta' }, [t('{count} Workers', { count: workers.length }), closed && t('Closed'), formatWhen(item.updatedAt)].filter(Boolean).join(' · '))),
       h('div', { className: 'bt-wk-item-acts' },
         !virtual && !closed ? h('button', {
           type: 'button', className: 'bt-wk-btn bt-wk-btn-sm', disabled: locked,
@@ -780,8 +804,10 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
         h('div', { className: 'bt-wk-head-row' },
           h('div', { className: 'bt-wk-head-left' },
             h('h1', null, t('Work items')),
-            h('p', { className: 'bt-wk-sub' }, t('Private work items, Workers and run history for this Bot.'))),
+            h('p', { className: 'bt-wk-sr' }, t('Private work items, Workers and run history for this Bot.'))),
           h('div', { className: 'bt-wk-head-acts' },
+            snapshot ? h('button', { type: 'button', className: 'bt-wk-btn', 'data-tone': 'primary',
+              disabled: locked || !activeBotId, onClick: toggleCreate }, h(PlusIcon), t('New work item')) : null,
             h('button', {
               type: 'button', className: 'bt-icon-btn', 'aria-label': t('Refresh'), title: t('Refresh'),
               disabled: Boolean(busy) || !activeBotId || phase !== 'ready', onClick: () => { void refresh() },
@@ -789,14 +815,30 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
             h('button', {
               type: 'button', className: 'bt-icon-btn', 'aria-label': t('Close'), title: t('Close'),
               onClick: () => actionsRef.current?.closeWorkers?.(),
-            }, h(CloseIcon)))),
+            }, h(CloseIcon)))))),
+    h('div', { className: 'bt-wk-scroll' },
+      h('nav', { className: 'bt-wk-nav', 'aria-label': t('Work items') },
         bots.length > 0 ? h('div', { className: 'bt-wk-bots', role: 'group', 'aria-label': t('Bot') },
           bots.map(bot => h('button', {
             key: bot.id, type: 'button', className: 'bt-wk-pill', 'aria-pressed': bot.id === activeBotId,
             'aria-label': bot.name || bot.id, title: bot.name || bot.id,
             onClick: () => pickBot(bot.id),
-          }, h(BotAvatar, { bot, size: 18 }), h('span', { className: 'bt-wk-pill-name' }, bot.name || bot.id)))) : null)),
-    h('div', { className: 'bt-wk-scroll' },
+          }, h(BotAvatar, { bot, size: 26 }), h('span', { className: 'bt-wk-pill-name' }, bot.name || bot.id)))) : null,
+        navigation(groups.active, t('Active')),
+        navigation(groups.closed, t('Closed')),
+        snapshot ? h('details', { className: 'bt-wk-settings' },
+          h('summary', null, h(SlidersIcon), t('Concurrency limit')),
+          h('div', { className: 'bt-wk-limit' },
+            h('input', {
+              type: 'number', min: 1, step: 1, value: limitText, 'aria-label': t('Concurrency limit'),
+              className: 'bt-wk-num', disabled: locked,
+              onChange: (event) => setLimitEdit(event?.target?.value ?? ''),
+            }),
+            h('button', {
+              type: 'button', className: 'bt-wk-btn bt-wk-btn-sm',
+              disabled: locked || !limitValid || limitEdit === null || limitEdit === String(serverLimit ?? localLimit),
+              onClick: () => { void applyLimit() },
+            }, t('Apply')))) : null),
       h('div', { className: 'bt-wk-stage' },
         readOnly ? h('div', { className: 'bt-wk-banner', 'data-tone': 'info', role: 'status' }, t('Read-only: work items cannot be changed.')) : null,
         cmdError ? h(Banner, {
@@ -819,26 +861,10 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
                   h('p', null, hostText(loadError)),
                   h('button', { type: 'button', className: 'bt-wk-btn', disabled: Boolean(busy), onClick: () => { void refresh() } }, t('Retry')))
               : snapshot ? h('div', { className: 'bt-wk-body' },
-                  h('div', { className: 'bt-wk-bar' },
-                    h('button', {
-                      type: 'button', className: 'bt-wk-btn', 'data-tone': 'primary',
-                      disabled: locked || !activeBotId, onClick: toggleCreate,
-                    }, h(PlusIcon), t('New work item')),
-                    h('label', { className: 'bt-wk-limit' },
-                      h('span', { className: 'bt-wk-limit-label' }, t('Concurrency limit')),
-                      h('input', {
-                        type: 'number', min: 1, step: 1, value: limitText, 'aria-label': t('Concurrency limit'),
-                        className: 'bt-wk-num', disabled: locked,
-                        onChange: (event) => setLimitEdit(event?.target?.value ?? ''),
-                      }),
-                      h('button', {
-                        type: 'button', className: 'bt-wk-btn bt-wk-btn-sm',
-                        disabled: locked || !limitValid || limitEdit === null || limitEdit === String(serverLimit ?? localLimit),
-                        onClick: () => { void applyLimit() },
-                      }, t('Apply')))),
-                  createOpen ? h('form', { className: 'bt-wk-form', 'aria-label': t('New work item'), onSubmit: submitCreate },
+                  createOpen ? h(Dialog, { label: draft.itemId ? t('Add Worker') : t('New work item'), busy: Boolean(busy), onClose: closeCreate },
+                    h('form', { className: 'bt-wk-form', 'aria-label': t('New work item'), onSubmit: submitCreate },
                     h('div', { className: 'bt-wk-form-head' },
-                      h('strong', null, t('New work item')),
+                      h('strong', null, draft.itemId ? t('Add Worker') : t('New work item')),
                       h('button', {
                         type: 'button', className: 'bt-icon-btn', 'aria-label': t('Cancel'), title: t('Cancel'),
                         disabled: Boolean(busy), onClick: closeCreate,
@@ -900,9 +926,10 @@ export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBo
                         h('strong', null, t('Use a Git worktree')),
                         h('small', null, t('Run this Worker in its own Git worktree so changes stay isolated.')))) : null,
                     formError ? h('p', { className: 'bt-wk-err', role: 'alert' }, formError) : null,
+                    cmdError ? h('p', { className: 'bt-wk-err', role: 'alert' }, hostText(cmdError)) : null,
                     h('div', { className: 'bt-wk-form-foot' },
                       h('button', { type: 'button', className: 'bt-wk-btn', disabled: Boolean(busy), onClick: closeCreate }, t('Cancel')),
-                      h('button', { type: 'submit', className: 'bt-wk-btn', 'data-tone': 'primary', disabled: locked }, busy === 'create' ? t('Starting…') : t('Start Worker')))) : null,
+                      h('button', { type: 'submit', className: 'bt-wk-btn', 'data-tone': 'primary', disabled: locked }, busy === 'create' ? t('Starting…') : t('Start Worker'))))) : null,
                   !hasAny
                     ? h('div', { className: 'bt-wk-empty' },
                         h('strong', null, t('No work items yet')),
@@ -924,22 +951,33 @@ export const WORKER_CSS = `
 .bt-wk-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-wk-fade .14s ease-out}
 .bt-wk-page:focus{outline:none}
 @keyframes bt-wk-fade{from{opacity:0}to{opacity:1}}
-.bt-wk-top{flex:none;padding:14px 28px 12px;border-bottom:1px solid var(--bt-line);box-sizing:border-box;background:var(--bt-main)}
-.bt-wk-top-in{display:flex;flex-direction:column;gap:10px;max-width:760px;margin:0 auto}
-.bt-wk-head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.bt-wk-head-left{display:flex;flex-direction:column;gap:2px;min-width:0}
-.bt-wk-top h1{margin:0;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-.015em}
-.bt-wk-sub{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
-.bt-wk-head-acts{flex:none;display:flex;align-items:center;gap:2px;color:var(--bt-ink-2)}
-.bt-wk-bots{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;margin:0 -3px -3px}
-.bt-wk-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:26px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
-.bt-wk-pill:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-wk-pill[aria-pressed=true]{background:var(--bt-active);color:var(--bt-ink)}
-.bt-wk-pill-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.bt-wk-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:20px 28px 44px;box-sizing:border-box}
-.bt-wk-stage{width:100%;max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
-.bt-wk-body{display:flex;flex-direction:column;gap:14px;min-width:0}
-.bt-wk-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.bt-wk-top{flex:none;padding:14px 22px;border-bottom:1px solid var(--bt-line)}
+.bt-wk-head-row,.bt-wk-head-acts{display:flex;align-items:center;gap:6px}
+.bt-wk-head-row{justify-content:space-between;flex-wrap:wrap}
+.bt-wk-top h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}
+.bt-wk-head-acts{color:var(--bt-ink-2);app-region:no-drag;-webkit-app-region:no-drag}
+.bt-wk-scroll{display:grid;grid-template-columns:clamp(208px,22%,276px) minmax(0,1fr);min-height:0;flex:1}
+.bt-wk-nav,.bt-wk-stage{overflow:auto;min-width:0;box-sizing:border-box;overscroll-behavior:contain}
+.bt-wk-nav{padding:16px 12px;background:color-mix(in srgb,var(--bt-ink) 3%,var(--bt-main));border-right:1px solid var(--bt-line)}
+.bt-wk-bots{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--bt-line);padding-bottom:14px}
+.bt-wk-pill,.bt-wk-choice{display:flex;align-items:center;width:100%;min-height:40px;gap:10px;border:0;border-radius:8px;padding:7px 10px;text-align:left;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:13px;cursor:pointer}
+.bt-wk-pill-name,.bt-wk-choice span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bt-wk-pill:hover,.bt-wk-choice:hover,.bt-wk-nav summary:hover{background:var(--bt-hover)}
+.bt-wk-pill[aria-pressed=true]{color:var(--bt-ink);font-weight:600}
+.bt-wk-pill[aria-pressed=true]::after{content:'';width:7px;height:7px;background:var(--bt-green);border-radius:50%;margin-left:auto;flex:none}
+.bt-wk-nav details{margin-top:16px}
+.bt-wk-nav summary,.bt-wk-config summary{font-size:12px;line-height:20px;color:var(--bt-ink-2);padding:7px 10px;cursor:pointer;border-radius:7px;overflow-wrap:anywhere}
+.bt-wk-choice:before{content:'';width:10px;height:10px;border-radius:50%;border:1.5px solid currentColor;flex:none}
+.bt-wk-choice[data-closed]:before{background:var(--bt-green);border-color:var(--bt-green)}
+.bt-wk-choice small{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.bt-wk-choice[aria-current=page]{background:color-mix(in srgb,var(--bt-accent) 11%,transparent);color:var(--bt-ink);font-weight:600}
+.bt-wk-choice[aria-current=page]:before{border-color:var(--bt-accent);background:var(--bt-accent)}
+.bt-wk-settings{border-top:1px solid var(--bt-line);padding-top:12px}
+.bt-wk-settings summary{display:flex;gap:8px;align-items:center}
+.bt-wk-limit{margin:8px 10px}
+.bt-wk-stage{padding:clamp(22px,4vw,60px) clamp(22px,5vw,80px) 60px;overflow-anchor:none}
+.bt-wk-stage>*{max-width:860px;margin-inline:auto}
+.bt-wk-stage>*+*{margin-top:14px}
 .bt-wk-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:30px;padding:0 11px;border:1px solid var(--bt-line-2);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
 .bt-wk-btn:hover:not(:disabled){background:var(--bt-hover)}
 .bt-wk-btn:disabled{opacity:.45;cursor:default}
@@ -947,7 +985,7 @@ export const WORKER_CSS = `
 .bt-wk-btn[data-tone=primary]:hover:not(:disabled){background:var(--bt-accent);filter:brightness(1.04)}
 .bt-wk-btn[data-tone=danger]{color:var(--bt-danger);border-color:color-mix(in srgb,var(--bt-danger) 38%,var(--bt-line-2))}
 .bt-wk-btn-sm{height:26px;padding:0 9px;font-size:12px}
-.bt-wk-bar .bt-wk-btn svg{width:14px;height:14px}
+.bt-wk-head-acts .bt-wk-btn svg{width:14px;height:14px}
 .bt-wk-limit{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .bt-wk-limit-label{font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
 .bt-wk-num{width:52px;height:28px;box-sizing:border-box;border:1px solid var(--bt-line-2);border-radius:7px;background:var(--bt-main);color:var(--bt-ink);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;padding:0 6px;outline:none}
@@ -960,7 +998,7 @@ export const WORKER_CSS = `
 .bt-wk-empty{display:flex;flex-direction:column;gap:4px;padding:20px 16px;border:1px dashed var(--bt-line-2);border-radius:12px;text-align:center;color:var(--bt-ink-2)}
 .bt-wk-empty strong{font-size:13px;font-weight:600;color:var(--bt-ink)}
 .bt-wk-empty p{margin:0;font-size:12px;line-height:18px}
-.bt-wk-form{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);min-width:0}
+.bt-wk-form,.bt-wk-memory{display:flex;flex-direction:column;gap:14px;padding:22px;min-width:0;overflow:auto;font:14px/1.5 var(--bt-font)}
 .bt-wk-form-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;line-height:18px}
 .bt-wk-field{display:flex;flex-direction:column;gap:5px;min-width:0}
 .bt-wk-field>span{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
@@ -979,32 +1017,31 @@ export const WORKER_CSS = `
 .bt-wk-check small{font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
 .bt-wk-err{margin:0;font-size:12px;line-height:17px;color:var(--bt-danger);overflow-wrap:anywhere}
 .bt-wk-form-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.bt-wk-groups{display:flex;flex-direction:column;gap:20px;min-width:0}
-.bt-wk-group{display:flex;flex-direction:column;gap:8px;min-width:0}
-.bt-wk-group-title{margin:0;font-size:11px;line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--bt-ink-3)}
-.bt-wk-list{display:flex;flex-direction:column;gap:10px;min-width:0}
-.bt-wk-item{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);min-width:0}
-.bt-wk-item[data-closed]{opacity:.82}
+.bt-wk-group-title,.bt-wk-item[hidden]{display:none}
+.bt-wk-item-head{padding-bottom:22px;border-bottom:1px solid var(--bt-line)}
 .bt-wk-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.bt-wk-item-title-wrap{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 160px}
-.bt-wk-item-title{margin:0;font-size:14px;line-height:20px;font-weight:600;color:var(--bt-ink);overflow-wrap:anywhere}
-.bt-wk-meta{font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
-.bt-wk-item-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
-.bt-wk-workers{display:flex;flex-direction:column;gap:6px;min-width:0}
-.bt-wk-worker-slot{display:flex;flex-direction:column;min-width:0}
-.bt-wk-worker{border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-main);min-width:0;overflow:hidden}
-.bt-wk-worker[data-status=running],.bt-wk-worker[data-status=active]{border-color:color-mix(in srgb,var(--bt-accent) 38%,var(--bt-line))}
-.bt-wk-worker-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px 6px 4px;min-width:0}
-.bt-wk-worker-toggle{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:1;height:28px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;font-weight:500;text-align:left;cursor:pointer}
+.bt-wk-item-title-wrap{display:flex;flex-direction:column;gap:9px;min-width:0;flex:1 1 180px}
+.bt-wk-item-title{margin:0;font-size:25px;line-height:1.35;font-weight:600;letter-spacing:-.025em;overflow-wrap:anywhere}
+.bt-wk-meta,.bt-wk-count{font-size:12px;color:var(--bt-ink-2);font-variant-numeric:tabular-nums}
+.bt-wk-item-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bt-wk-item-acts .bt-wk-btn,.bt-wk-memory-open.bt-wk-btn{border:0;background:transparent;color:var(--bt-ink-2);height:32px}
+.bt-wk-item-acts .bt-wk-btn:first-child,.bt-wk-memory-open.bt-wk-btn{color:var(--bt-accent)}
+.bt-wk-worker{border-bottom:1px solid var(--bt-line);min-width:0}
+.bt-wk-worker-head{display:flex;align-items:center;gap:6px;padding:10px 0;min-width:0}
+.bt-wk-worker-toggle{display:flex;align-items:center;gap:10px;min-width:0;flex:1;min-height:38px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--bt-ink);font:inherit;font-size:14px;line-height:20px;font-weight:550;text-align:left;cursor:pointer}
+.bt-wk-worker-toggle svg{flex:none;color:var(--bt-ink-2)}
+.bt-wk-worker-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.bt-wk-worker-title{margin-right:auto}
+@media(hover:hover) and (pointer:fine){.bt-wk-worker-head:not(:hover):not(:focus-within) .bt-wk-worker-acts{opacity:0;pointer-events:none}}
 .bt-wk-worker-toggle:hover:not(:disabled){background:var(--bt-hover)}
 .bt-wk-worker-toggle:disabled{cursor:default;opacity:.7}
-.bt-wk-chev{flex:none;width:12px;font-size:11px;line-height:16px;color:var(--bt-ink-3);text-align:center}
 .bt-wk-worker-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-wk-status{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 7px;border-radius:999px;background:color-mix(in srgb,var(--bt-ink) 6%,transparent);color:var(--bt-ink-2);font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}
-.bt-wk-status[data-status=running],.bt-wk-status[data-status=active]{color:var(--bt-accent);background:color-mix(in srgb,var(--bt-accent) 12%,transparent)}
-.bt-wk-status[data-status=paused],.bt-wk-status[data-status=pausing]{color:var(--bt-warn);background:color-mix(in srgb,var(--bt-warn) 12%,transparent)}
-.bt-wk-status[data-status=done],.bt-wk-status[data-status=completed],.bt-wk-status[data-status=succeeded],.bt-wk-status[data-status=success]{color:var(--bt-green);background:color-mix(in srgb,var(--bt-green) 12%,transparent)}
-.bt-wk-status[data-status=failed],.bt-wk-status[data-status=error],.bt-wk-status[data-status=stopped],.bt-wk-status[data-status=stopping],.bt-wk-status[data-status=cancelled],.bt-wk-status[data-status=canceled]{color:var(--bt-danger);background:color-mix(in srgb,var(--bt-danger) 10%,transparent)}
+.bt-wk-status{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--bt-ink-2);font-size:12px;font-weight:500}
+.bt-wk-status:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+.bt-wk-status:is([data-status=running],[data-status=active],[data-status=queued]){color:var(--bt-accent)}
+.bt-wk-status:is([data-status=paused],[data-status=pausing]){color:var(--bt-warn)}
+.bt-wk-status:is([data-status=done],[data-status=completed],[data-status=succeeded],[data-status=success]){color:var(--bt-green)}
+.bt-wk-status:is([data-status=failed],[data-status=error],[data-status=stopped],[data-status=stopping],[data-status=cancelled],[data-status=canceled]){color:var(--bt-danger)}
 .bt-wk-worker-acts{display:flex;align-items:center;gap:1px;flex:none}
 .bt-wk-act{width:26px;height:26px;border-radius:7px;color:var(--bt-ink-2)}
 .bt-wk-act:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
@@ -1013,41 +1050,49 @@ export const WORKER_CSS = `
 .bt-wk-act svg{width:14px;height:14px}
 .bt-wk-confirm{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 8px 8px;padding:8px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--bt-danger) 35%,var(--bt-line));background:color-mix(in srgb,var(--bt-danger) 7%,var(--bt-main));font-size:12px;line-height:17px}
 .bt-wk-confirm-acts{display:flex;align-items:center;gap:6px;flex:none}
-.bt-wk-details{display:flex;flex-direction:column;gap:10px;padding:2px 10px 10px;border-top:1px solid var(--bt-line);min-width:0}
+.bt-wk-details{display:flex;flex-direction:column;gap:18px;padding:0 10px 24px 30px;min-width:0}
+.bt-wk-config summary{padding:0}
 .bt-wk-dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:8px 0 0}
 .bt-wk-dl-row{display:flex;flex-direction:column;gap:1px;min-width:0}
 .bt-wk-dl dt{font-size:11px;line-height:15px;font-weight:500;color:var(--bt-ink-3)}
 .bt-wk-dl dd{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.bt-wk-runs{display:flex;flex-direction:column;gap:6px;min-width:0}
-.bt-wk-subhead{margin:2px 0 0;font-size:12px;line-height:17px;font-weight:600;color:var(--bt-ink-2)}
-.bt-wk-empty-line{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3)}
-.bt-wk-run{display:flex;flex-direction:column;gap:5px;padding:8px 9px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);min-width:0}
-.bt-wk-run-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.bt-wk-run-row{display:flex;flex-direction:column;gap:2px;min-width:0}
-.bt-wk-run-label{font-size:11px;line-height:15px;font-weight:500;color:var(--bt-ink-3)}
-.bt-wk-run-text{font-size:12px;line-height:18px;color:var(--bt-ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto}
+.bt-wk-empty-line{margin:16px 0;font-size:13px;color:var(--bt-ink-2)}
+.bt-wk-run{margin-left:5px;padding:0 0 24px 22px;position:relative;border-left:1px solid var(--bt-line-2);overflow-wrap:anywhere}
+.bt-wk-run:last-child{padding-bottom:0}
+.bt-wk-run:before{content:'';position:absolute;left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--bt-accent);box-shadow:0 0 0 4px var(--bt-main)}
+.bt-wk-run-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bt-wk-run-row{margin-top:12px}
+.bt-wk-run-label{font-size:12px;line-height:18px;font-weight:500;color:var(--bt-ink-2)}
+.bt-wk-run-text{margin-top:3px;font-size:14px;line-height:1.75;color:var(--bt-ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow-y:auto}
 .bt-wk-run-text[data-empty]{color:var(--bt-ink-3);font-style:italic}
-.bt-wk-memory{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-main)}
-.bt-wk-memory-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
-.bt-wk-memory-input{font-size:12px;line-height:18px;min-height:84px;resize:vertical}
+.bt-wk-memory-note{margin:0;font-size:13px;color:var(--bt-ink-2)}
+.bt-wk-memory-input{min-height:110px}
 .bt-wk-memory-count{font-size:11px;line-height:15px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;text-align:right}
 .bt-wk-memory-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
 .bt-wk-memory-saved{margin:0;font-size:11px;line-height:16px;color:var(--bt-green)}
-.bt-wk-memory-open{align-self:flex-start}
-.bt-wk-follow{display:flex;align-items:flex-end;gap:6px;min-width:0}
-.bt-wk-follow-input{flex:1;min-width:0;min-height:46px;font-size:12px;line-height:18px;padding:6px 8px}
-.bt-wk-follow .bt-wk-btn{flex:none}
+.bt-wk-memory-open{margin:6px 0 0 -9px}
+.bt-wk-follow{display:flex;align-items:flex-end;gap:8px;min-width:0;border:1px solid var(--bt-line-2);padding:8px;border-radius:14px}
+.bt-wk-follow:focus-within{border-color:var(--bt-accent)}
+.bt-wk-follow-input,.bt-wk-follow-input:focus-visible{flex:1;min-width:0;min-height:36px;border:none;outline:none;padding:5px 6px}
+.bt-wk-follow .bt-wk-btn{height:32px;background:var(--bt-accent);color:var(--bt-accent-ink);border:none}
 .bt-wk-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-@media (max-width:620px){
-  .bt-wk-top{padding:12px 16px 10px}
-  .bt-wk-scroll{padding:16px 16px 36px}
-  .bt-wk-grid{grid-template-columns:1fr}
-  .bt-wk-dl{grid-template-columns:1fr}
-  .bt-wk-bar{align-items:stretch}
-  .bt-wk-limit{flex-wrap:wrap}
-  .bt-wk-item{padding:10px}
-  .bt-wk-item-head{align-items:stretch}
-  .bt-wk-item-acts{width:100%}
+@media (max-width:720px){
+  .bt-wk-top{padding:12px 14px}
+  .bt-wk-scroll{display:flex;flex-direction:column}
+  .bt-wk-nav{flex:none;max-height:32vh;border-right:none;border-bottom:1px solid var(--bt-line);padding:6px 12px}
+  .bt-wk-bots{flex-direction:row;overflow:auto;padding-bottom:4px}
+  .bt-wk-pill,.bt-wk-choice{width:auto;max-width:100%;flex:none;display:inline-flex;vertical-align:middle}
+  .bt-wk-nav details{margin-top:2px}
+  .bt-wk-nav summary{padding:4px 8px}
+  .bt-wk-settings{padding-top:4px}
+  .bt-wk-stage{flex:1;padding:20px 16px 48px}
+  .bt-wk-grid,.bt-wk-dl{grid-template-columns:1fr}
+  .bt-wk-item-title{font-size:21px}
+  .bt-wk-item-head{padding-bottom:10px}
+  .bt-wk-details{padding:0 0 18px 6px}
+  .bt-wk-worker-toggle{gap:5px;padding:0}
+  .bt-wk-worker-head{flex-wrap:wrap}
+  .bt-wk-worker-acts .bt-wk-act{width:32px;height:36px}
 }
 `
 

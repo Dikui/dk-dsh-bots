@@ -82342,8 +82342,9 @@ function WorkerRow({
           title: expanded ? t("Hide details") : t("Show details"),
           onClick: () => canToggle && onToggle(worker.id)
         },
-        (0, import_react66.createElement)("span", { className: "bt-wk-chev", "aria-hidden": true }, expanded ? "▾" : "▸"),
+        (0, import_react66.createElement)(ChevronRightIcon),
         (0, import_react66.createElement)("span", { className: "bt-wk-worker-title" }, title),
+        runs.length > 1 ? (0, import_react66.createElement)("span", { className: "bt-wk-count", title: t("Runs") }, `${runs.filter((run2) => isFinalWorkerStatus(run2.status)).length}/${runs.length}`) : null,
         worker.status ? (0, import_react66.createElement)("span", { className: "bt-wk-status", "data-status": key || void 0 }, statusLabel(worker.status)) : null
       ),
       (0, import_react66.createElement)(
@@ -82398,19 +82399,24 @@ function WorkerRow({
       "div",
       { className: "bt-wk-details" },
       (0, import_react66.createElement)(
-        "dl",
-        { className: "bt-wk-dl" },
-        details.map((row) => (0, import_react66.createElement)(
-          "div",
-          { key: row.label, className: "bt-wk-dl-row" },
-          (0, import_react66.createElement)("dt", null, row.label),
-          (0, import_react66.createElement)("dd", null, row.value)
-        ))
+        "details",
+        { className: "bt-wk-config" },
+        (0, import_react66.createElement)("summary", null, [modeLabel(mode), folder, model2].filter(Boolean).join(" · ")),
+        (0, import_react66.createElement)(
+          "dl",
+          { className: "bt-wk-dl" },
+          details.map((row) => (0, import_react66.createElement)(
+            "div",
+            { key: row.label, className: "bt-wk-dl-row" },
+            (0, import_react66.createElement)("dt", null, row.label),
+            (0, import_react66.createElement)("dd", null, row.value)
+          ))
+        )
       ),
       (0, import_react66.createElement)(
         "div",
         { className: "bt-wk-runs" },
-        (0, import_react66.createElement)("h3", { className: "bt-wk-subhead" }, t("Runs")),
+        (0, import_react66.createElement)("h3", { className: "bt-wk-sr" }, t("Runs")),
         runs.length === 0 ? (0, import_react66.createElement)("p", { className: "bt-wk-empty-line" }, t("No runs yet.")) : runs.map((run2, index) => {
           const result = run2.result;
           const hasResult = hasText(result);
@@ -82425,7 +82431,7 @@ function WorkerRow({
             run2.status ? (0, import_react66.createElement)(
               "div",
               { className: "bt-wk-run-head" },
-              (0, import_react66.createElement)("span", { className: "bt-wk-run-label" }, t("Run")),
+              (0, import_react66.createElement)("span", { className: "bt-wk-run-label" }, formatWhen(run2.createdAt ?? run2.startedAt) || t("Run")),
               (0, import_react66.createElement)("span", { className: "bt-wk-status", "data-status": workerStatusKey(run2.status) || void 0 }, statusLabel(run2.status))
             ) : null,
             hasText(run2.prompt) ? (0, import_react66.createElement)(
@@ -82445,36 +82451,41 @@ function WorkerRow({
               )
             ),
             memoryEligible ? memorySaved ? (0, import_react66.createElement)("p", { className: "bt-wk-memory-saved", role: "status" }, t("Saved to project memory.")) : editorOpen ? (0, import_react66.createElement)(
-              "div",
-              { className: "bt-wk-memory", role: "group", "aria-label": t("Save as project memory") },
-              (0, import_react66.createElement)("p", { className: "bt-wk-memory-note" }, t("Only Workers of this Bot in the same project can read this memory.")),
-              (0, import_react66.createElement)(
-                "label",
-                { className: "bt-wk-field" },
-                (0, import_react66.createElement)("span", null, t("Memory excerpt")),
-                (0, import_react66.createElement)("textarea", {
-                  className: "bt-wk-area bt-wk-memory-input",
-                  rows: 4,
-                  value: memoryEditor.excerpt,
-                  maxLength: MEMORY_EXCERPT_MAX,
-                  disabled: locked,
-                  "aria-label": t("Memory excerpt"),
-                  onChange: (event) => onMemoryDraft(worker.id, run2.id, event?.target?.value ?? "")
-                })
-              ),
-              (0, import_react66.createElement)("span", { className: "bt-wk-memory-count" }, `${excerptLength(memoryEditor.excerpt)}/${MEMORY_EXCERPT_MAX}`),
-              memoryError2 ? (0, import_react66.createElement)("p", { className: "bt-wk-err", role: "alert" }, memoryError2) : null,
+              Dialog,
+              { label: t("Save as project memory"), size: "sm", busy: soloBusy, onClose: onMemoryCancel },
               (0, import_react66.createElement)(
                 "div",
-                { className: "bt-wk-memory-acts" },
-                (0, import_react66.createElement)("button", { type: "button", className: "bt-wk-btn bt-wk-btn-sm", disabled: locked, onClick: onMemoryCancel }, t("Cancel")),
-                (0, import_react66.createElement)("button", {
-                  type: "button",
-                  className: "bt-wk-btn bt-wk-btn-sm",
-                  "data-tone": "primary",
-                  disabled: locked || (memoryEditor.excerpt ?? "").trim() === "",
-                  onClick: () => onMemoryConfirm(worker.id, run2.id, run2.result, memoryEditor.excerpt)
-                }, t("Save memory"))
+                { className: "bt-wk-memory", role: "group", "aria-label": t("Save as project memory") },
+                (0, import_react66.createElement)("strong", null, t("Save as project memory")),
+                (0, import_react66.createElement)("p", { className: "bt-wk-memory-note" }, t("Only Workers of this Bot in the same project can read this memory.")),
+                (0, import_react66.createElement)(
+                  "label",
+                  { className: "bt-wk-field" },
+                  (0, import_react66.createElement)("span", null, t("Memory excerpt")),
+                  (0, import_react66.createElement)("textarea", {
+                    className: "bt-wk-area bt-wk-memory-input",
+                    rows: 4,
+                    value: memoryEditor.excerpt,
+                    maxLength: MEMORY_EXCERPT_MAX,
+                    disabled: locked,
+                    "aria-label": t("Memory excerpt"),
+                    onChange: (event) => onMemoryDraft(worker.id, run2.id, event?.target?.value ?? "")
+                  })
+                ),
+                (0, import_react66.createElement)("span", { className: "bt-wk-memory-count" }, `${excerptLength(memoryEditor.excerpt)}/${MEMORY_EXCERPT_MAX}`),
+                memoryError2 ? (0, import_react66.createElement)("p", { className: "bt-wk-err", role: "alert" }, memoryError2) : null,
+                (0, import_react66.createElement)(
+                  "div",
+                  { className: "bt-wk-memory-acts" },
+                  (0, import_react66.createElement)("button", { type: "button", className: "bt-wk-btn bt-wk-btn-sm", disabled: locked, onClick: onMemoryCancel }, t("Cancel")),
+                  (0, import_react66.createElement)("button", {
+                    type: "button",
+                    className: "bt-wk-btn bt-wk-btn-sm",
+                    "data-tone": "primary",
+                    disabled: locked || (memoryEditor.excerpt ?? "").trim() === "",
+                    onClick: () => onMemoryConfirm(worker.id, run2.id, run2.result, memoryEditor.excerpt)
+                  }, t("Save memory"))
+                )
               )
             ) : (0, import_react66.createElement)("button", {
               type: "button",
@@ -82541,6 +82552,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
   const [cmdError, setCmdError] = (0, import_react66.useState)(null);
   const [busy, setBusy] = (0, import_react66.useState)(null);
   const [expanded, setExpanded] = (0, import_react66.useState)([]);
+  const [selectedItem, setSelectedItem] = (0, import_react66.useState)(void 0);
   const [confirmDelete, setConfirmDelete] = (0, import_react66.useState)(null);
   const [followDrafts, setFollowDrafts] = (0, import_react66.useState)({});
   const [createOpen, setCreateOpen] = (0, import_react66.useState)(false);
@@ -82574,6 +82586,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
     setCreateOpen(false);
     setDraft((d) => d === EMPTY_DRAFT ? d : { ...EMPTY_DRAFT });
     setExpanded([]);
+    setSelectedItem(void 0);
     setConfirmDelete(null);
     setFollowDrafts({});
     setLimitEdit(null);
@@ -82753,6 +82766,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
     if (payload.mode === "write") payload.isolate = draft.isolate === true;
     const ok = await runCommand(payload, "create");
     if (ok) {
+      setSelectedItem(payload.itemId);
       setDraft(EMPTY_DRAFT);
       setCreateOpen(false);
       setFormError(null);
@@ -82852,6 +82866,28 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
   const channelMissing = typeof actions?.workerSnapshot !== "function" || typeof actions?.workerCommand !== "function";
   const openItems = groups.active.map((row) => row.item).filter((item) => item && !item.virtual && item.id !== void 0 && item.id !== null);
   const hasAny = groups.active.length > 0 || groups.closed.length > 0;
+  const rows2 = [...groups.active, ...groups.closed];
+  const current2 = rows2.find((row) => row.item.id === selectedItem) ?? rows2[0];
+  const currentId = current2?.item.id;
+  (0, import_react66.useEffect)(() => {
+    if (currentId !== void 0 && currentId !== selectedItem) setSelectedItem(currentId);
+  }, [currentId, selectedItem]);
+  const navigation = (list, label) => list.length ? (0, import_react66.createElement)(
+    "details",
+    { open: true, className: "bt-wk-nav-group" },
+    (0, import_react66.createElement)("summary", null, label, " · ", list.length),
+    list.map(({ item, workers }) => (0, import_react66.createElement)("button", {
+      key: item.id ?? "__other__",
+      type: "button",
+      className: "bt-wk-choice",
+      "aria-current": item === current2?.item ? "page" : void 0,
+      "data-closed": itemIsClosed(item) || void 0,
+      onClick: () => {
+        setSelectedItem(item.id);
+        setConfirmDelete(null);
+      }
+    }, (0, import_react66.createElement)("span", null, item.title || t("Untitled work item")), (0, import_react66.createElement)("small", null, workers.length)))
+  ) : null;
   const renderItem = ({ item, workers }) => {
     const virtual = item.virtual === true || item.id === void 0 || item.id === null;
     const closed = itemIsClosed(item);
@@ -82866,7 +82902,8 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
         className: "bt-wk-item",
         "data-closed": closed || void 0,
         "data-item-id": item.id ?? void 0,
-        "aria-label": item.title || t("Untitled work item")
+        "aria-label": item.title || t("Untitled work item"),
+        hidden: current2?.item !== item
       },
       (0, import_react66.createElement)(
         "div",
@@ -82875,7 +82912,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
           "div",
           { className: "bt-wk-item-title-wrap" },
           (0, import_react66.createElement)("h2", { className: "bt-wk-item-title" }, item.title || t("Untitled work item")),
-          (0, import_react66.createElement)("span", { className: "bt-wk-meta" }, t("{count} Workers", { count: workers.length }))
+          (0, import_react66.createElement)("span", { className: "bt-wk-meta" }, [t("{count} Workers", { count: workers.length }), closed && t("Closed"), formatWhen(item.updatedAt)].filter(Boolean).join(" · "))
         ),
         (0, import_react66.createElement)(
           "div",
@@ -82959,11 +82996,18 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
               "div",
               { className: "bt-wk-head-left" },
               (0, import_react66.createElement)("h1", null, t("Work items")),
-              (0, import_react66.createElement)("p", { className: "bt-wk-sub" }, t("Private work items, Workers and run history for this Bot."))
+              (0, import_react66.createElement)("p", { className: "bt-wk-sr" }, t("Private work items, Workers and run history for this Bot."))
             ),
             (0, import_react66.createElement)(
               "div",
               { className: "bt-wk-head-acts" },
+              snapshot ? (0, import_react66.createElement)("button", {
+                type: "button",
+                className: "bt-wk-btn",
+                "data-tone": "primary",
+                disabled: locked || !activeBotId,
+                onClick: toggleCreate
+              }, (0, import_react66.createElement)(PlusIcon), t("New work item")) : null,
               (0, import_react66.createElement)("button", {
                 type: "button",
                 className: "bt-icon-btn",
@@ -82982,7 +83026,15 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
                 onClick: () => actionsRef.current?.closeWorkers?.()
               }, (0, import_react66.createElement)(CloseIcon))
             )
-          ),
+          )
+        )
+      ),
+      (0, import_react66.createElement)(
+        "div",
+        { className: "bt-wk-scroll" },
+        (0, import_react66.createElement)(
+          "nav",
+          { className: "bt-wk-nav", "aria-label": t("Work items") },
           bots.length > 0 ? (0, import_react66.createElement)(
             "div",
             { className: "bt-wk-bots", role: "group", "aria-label": t("Bot") },
@@ -82994,13 +83046,38 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
               "aria-label": bot.name || bot.id,
               title: bot.name || bot.id,
               onClick: () => pickBot(bot.id)
-            }, (0, import_react66.createElement)(BotAvatar, { bot, size: 18 }), (0, import_react66.createElement)("span", { className: "bt-wk-pill-name" }, bot.name || bot.id)))
+            }, (0, import_react66.createElement)(BotAvatar, { bot, size: 26 }), (0, import_react66.createElement)("span", { className: "bt-wk-pill-name" }, bot.name || bot.id)))
+          ) : null,
+          navigation(groups.active, t("Active")),
+          navigation(groups.closed, t("Closed")),
+          snapshot ? (0, import_react66.createElement)(
+            "details",
+            { className: "bt-wk-settings" },
+            (0, import_react66.createElement)("summary", null, (0, import_react66.createElement)(SlidersIcon), t("Concurrency limit")),
+            (0, import_react66.createElement)(
+              "div",
+              { className: "bt-wk-limit" },
+              (0, import_react66.createElement)("input", {
+                type: "number",
+                min: 1,
+                step: 1,
+                value: limitText,
+                "aria-label": t("Concurrency limit"),
+                className: "bt-wk-num",
+                disabled: locked,
+                onChange: (event) => setLimitEdit(event?.target?.value ?? "")
+              }),
+              (0, import_react66.createElement)("button", {
+                type: "button",
+                className: "bt-wk-btn bt-wk-btn-sm",
+                disabled: locked || !limitValid || limitEdit === null || limitEdit === String(serverLimit ?? localLimit),
+                onClick: () => {
+                  void applyLimit();
+                }
+              }, t("Apply"))
+            )
           ) : null
-        )
-      ),
-      (0, import_react66.createElement)(
-        "div",
-        { className: "bt-wk-scroll" },
+        ),
         (0, import_react66.createElement)(
           "div",
           { className: "bt-wk-stage" },
@@ -83026,175 +83103,146 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
           ) : snapshot ? (0, import_react66.createElement)(
             "div",
             { className: "bt-wk-body" },
-            (0, import_react66.createElement)(
-              "div",
-              { className: "bt-wk-bar" },
-              (0, import_react66.createElement)("button", {
-                type: "button",
-                className: "bt-wk-btn",
-                "data-tone": "primary",
-                disabled: locked || !activeBotId,
-                onClick: toggleCreate
-              }, (0, import_react66.createElement)(PlusIcon), t("New work item")),
-              (0, import_react66.createElement)(
-                "label",
-                { className: "bt-wk-limit" },
-                (0, import_react66.createElement)("span", { className: "bt-wk-limit-label" }, t("Concurrency limit")),
-                (0, import_react66.createElement)("input", {
-                  type: "number",
-                  min: 1,
-                  step: 1,
-                  value: limitText,
-                  "aria-label": t("Concurrency limit"),
-                  className: "bt-wk-num",
-                  disabled: locked,
-                  onChange: (event) => setLimitEdit(event?.target?.value ?? "")
-                }),
-                (0, import_react66.createElement)("button", {
-                  type: "button",
-                  className: "bt-wk-btn bt-wk-btn-sm",
-                  disabled: locked || !limitValid || limitEdit === null || limitEdit === String(serverLimit ?? localLimit),
-                  onClick: () => {
-                    void applyLimit();
-                  }
-                }, t("Apply"))
-              )
-            ),
             createOpen ? (0, import_react66.createElement)(
-              "form",
-              { className: "bt-wk-form", "aria-label": t("New work item"), onSubmit: submitCreate },
+              Dialog,
+              { label: draft.itemId ? t("Add Worker") : t("New work item"), busy: Boolean(busy), onClose: closeCreate },
               (0, import_react66.createElement)(
-                "div",
-                { className: "bt-wk-form-head" },
-                (0, import_react66.createElement)("strong", null, t("New work item")),
-                (0, import_react66.createElement)("button", {
-                  type: "button",
-                  className: "bt-icon-btn",
-                  "aria-label": t("Cancel"),
-                  title: t("Cancel"),
-                  disabled: Boolean(busy),
-                  onClick: closeCreate
-                }, (0, import_react66.createElement)(CloseIcon))
-              ),
-              (0, import_react66.createElement)(
-                "label",
-                { className: "bt-wk-field" },
-                (0, import_react66.createElement)("span", null, draft.itemId ? t("Worker title") : t("Work item title")),
-                (0, import_react66.createElement)("input", {
-                  type: "text",
-                  name: "title",
-                  className: "bt-wk-input",
-                  value: draft.title,
-                  placeholder: t("What should this Worker do?"),
-                  disabled: locked,
-                  onChange: patch("title")
-                })
-              ),
-              (0, import_react66.createElement)(
-                "label",
-                { className: "bt-wk-field" },
-                (0, import_react66.createElement)("span", null, t("Prompt")),
-                (0, import_react66.createElement)("textarea", {
-                  name: "prompt",
-                  className: "bt-wk-area",
-                  rows: 3,
-                  value: draft.prompt,
-                  placeholder: t("Describe the task for the Worker"),
-                  disabled: locked,
-                  onChange: patch("prompt")
-                })
-              ),
-              (0, import_react66.createElement)(
-                "div",
-                { className: "bt-wk-grid" },
+                "form",
+                { className: "bt-wk-form", "aria-label": t("New work item"), onSubmit: submitCreate },
+                (0, import_react66.createElement)(
+                  "div",
+                  { className: "bt-wk-form-head" },
+                  (0, import_react66.createElement)("strong", null, draft.itemId ? t("Add Worker") : t("New work item")),
+                  (0, import_react66.createElement)("button", {
+                    type: "button",
+                    className: "bt-icon-btn",
+                    "aria-label": t("Cancel"),
+                    title: t("Cancel"),
+                    disabled: Boolean(busy),
+                    onClick: closeCreate
+                  }, (0, import_react66.createElement)(CloseIcon))
+                ),
                 (0, import_react66.createElement)(
                   "label",
                   { className: "bt-wk-field" },
-                  (0, import_react66.createElement)("span", null, t("Working folder (optional)")),
+                  (0, import_react66.createElement)("span", null, draft.itemId ? t("Worker title") : t("Work item title")),
                   (0, import_react66.createElement)("input", {
                     type: "text",
-                    name: "cwd",
+                    name: "title",
                     className: "bt-wk-input",
-                    value: draft.cwd,
-                    placeholder: "~/project",
+                    value: draft.title,
+                    placeholder: t("What should this Worker do?"),
                     disabled: locked,
-                    onChange: patch("cwd")
+                    onChange: patch("title")
                   })
                 ),
                 (0, import_react66.createElement)(
                   "label",
                   { className: "bt-wk-field" },
-                  (0, import_react66.createElement)("span", null, t("Model (optional)")),
-                  (0, import_react66.createElement)("input", {
-                    type: "text",
-                    name: "model",
-                    className: "bt-wk-input",
-                    value: draft.model,
-                    placeholder: "",
+                  (0, import_react66.createElement)("span", null, t("Prompt")),
+                  (0, import_react66.createElement)("textarea", {
+                    name: "prompt",
+                    className: "bt-wk-area",
+                    rows: 3,
+                    value: draft.prompt,
+                    placeholder: t("Describe the task for the Worker"),
                     disabled: locked,
-                    onChange: patch("model")
+                    onChange: patch("prompt")
                   })
-                )
-              ),
-              (0, import_react66.createElement)(
-                "div",
-                { className: "bt-wk-field" },
-                (0, import_react66.createElement)("span", null, t("Work item")),
-                (0, import_react66.createElement)(SelectMenu, {
-                  "aria-label": t("Work item"),
-                  value: draft.itemId,
-                  disabled: locked,
-                  options: [
-                    { value: "", label: t("Create a new work item") },
-                    ...openItems.map((item) => ({ value: item.id, label: item.title || t("Untitled work item") }))
-                  ],
-                  onChange: (value) => setDraft((d) => ({ ...d, itemId: String(value ?? "") }))
-                })
-              ),
-              (0, import_react66.createElement)(
-                "div",
-                { className: "bt-wk-field" },
-                (0, import_react66.createElement)("span", null, t("Mode")),
+                ),
                 (0, import_react66.createElement)(
-                  Segmented,
-                  { label: t("Mode"), value: draft.mode, className: "bt-wk-seg" },
-                  (0, import_react66.createElement)("button", {
-                    type: "button",
-                    "aria-pressed": draft.mode === "read",
-                    disabled: locked,
-                    onClick: () => setDraft((d) => ({ ...d, mode: "read" }))
-                  }, t("Read only")),
-                  (0, import_react66.createElement)("button", {
-                    type: "button",
-                    "aria-pressed": draft.mode === "write",
-                    disabled: locked,
-                    onClick: () => setDraft((d) => ({ ...d, mode: "write" }))
-                  }, t("Read and write"))
-                )
-              ),
-              draft.mode === "write" ? (0, import_react66.createElement)(
-                "label",
-                { className: "bt-wk-check" },
-                (0, import_react66.createElement)("input", {
-                  type: "checkbox",
-                  name: "isolate",
-                  checked: draft.isolate === true,
-                  disabled: locked,
-                  onChange: (event) => setDraft((d) => ({ ...d, isolate: Boolean(event?.target?.checked) }))
-                }),
+                  "div",
+                  { className: "bt-wk-grid" },
+                  (0, import_react66.createElement)(
+                    "label",
+                    { className: "bt-wk-field" },
+                    (0, import_react66.createElement)("span", null, t("Working folder (optional)")),
+                    (0, import_react66.createElement)("input", {
+                      type: "text",
+                      name: "cwd",
+                      className: "bt-wk-input",
+                      value: draft.cwd,
+                      placeholder: "~/project",
+                      disabled: locked,
+                      onChange: patch("cwd")
+                    })
+                  ),
+                  (0, import_react66.createElement)(
+                    "label",
+                    { className: "bt-wk-field" },
+                    (0, import_react66.createElement)("span", null, t("Model (optional)")),
+                    (0, import_react66.createElement)("input", {
+                      type: "text",
+                      name: "model",
+                      className: "bt-wk-input",
+                      value: draft.model,
+                      placeholder: "",
+                      disabled: locked,
+                      onChange: patch("model")
+                    })
+                  )
+                ),
                 (0, import_react66.createElement)(
-                  "span",
-                  null,
-                  (0, import_react66.createElement)("strong", null, t("Use a Git worktree")),
-                  (0, import_react66.createElement)("small", null, t("Run this Worker in its own Git worktree so changes stay isolated."))
+                  "div",
+                  { className: "bt-wk-field" },
+                  (0, import_react66.createElement)("span", null, t("Work item")),
+                  (0, import_react66.createElement)(SelectMenu, {
+                    "aria-label": t("Work item"),
+                    value: draft.itemId,
+                    disabled: locked,
+                    options: [
+                      { value: "", label: t("Create a new work item") },
+                      ...openItems.map((item) => ({ value: item.id, label: item.title || t("Untitled work item") }))
+                    ],
+                    onChange: (value) => setDraft((d) => ({ ...d, itemId: String(value ?? "") }))
+                  })
+                ),
+                (0, import_react66.createElement)(
+                  "div",
+                  { className: "bt-wk-field" },
+                  (0, import_react66.createElement)("span", null, t("Mode")),
+                  (0, import_react66.createElement)(
+                    Segmented,
+                    { label: t("Mode"), value: draft.mode, className: "bt-wk-seg" },
+                    (0, import_react66.createElement)("button", {
+                      type: "button",
+                      "aria-pressed": draft.mode === "read",
+                      disabled: locked,
+                      onClick: () => setDraft((d) => ({ ...d, mode: "read" }))
+                    }, t("Read only")),
+                    (0, import_react66.createElement)("button", {
+                      type: "button",
+                      "aria-pressed": draft.mode === "write",
+                      disabled: locked,
+                      onClick: () => setDraft((d) => ({ ...d, mode: "write" }))
+                    }, t("Read and write"))
+                  )
+                ),
+                draft.mode === "write" ? (0, import_react66.createElement)(
+                  "label",
+                  { className: "bt-wk-check" },
+                  (0, import_react66.createElement)("input", {
+                    type: "checkbox",
+                    name: "isolate",
+                    checked: draft.isolate === true,
+                    disabled: locked,
+                    onChange: (event) => setDraft((d) => ({ ...d, isolate: Boolean(event?.target?.checked) }))
+                  }),
+                  (0, import_react66.createElement)(
+                    "span",
+                    null,
+                    (0, import_react66.createElement)("strong", null, t("Use a Git worktree")),
+                    (0, import_react66.createElement)("small", null, t("Run this Worker in its own Git worktree so changes stay isolated."))
+                  )
+                ) : null,
+                formError ? (0, import_react66.createElement)("p", { className: "bt-wk-err", role: "alert" }, formError) : null,
+                cmdError ? (0, import_react66.createElement)("p", { className: "bt-wk-err", role: "alert" }, hostText(cmdError)) : null,
+                (0, import_react66.createElement)(
+                  "div",
+                  { className: "bt-wk-form-foot" },
+                  (0, import_react66.createElement)("button", { type: "button", className: "bt-wk-btn", disabled: Boolean(busy), onClick: closeCreate }, t("Cancel")),
+                  (0, import_react66.createElement)("button", { type: "submit", className: "bt-wk-btn", "data-tone": "primary", disabled: locked }, busy === "create" ? t("Starting…") : t("Start Worker"))
                 )
-              ) : null,
-              formError ? (0, import_react66.createElement)("p", { className: "bt-wk-err", role: "alert" }, formError) : null,
-              (0, import_react66.createElement)(
-                "div",
-                { className: "bt-wk-form-foot" },
-                (0, import_react66.createElement)("button", { type: "button", className: "bt-wk-btn", disabled: Boolean(busy), onClick: closeCreate }, t("Cancel")),
-                (0, import_react66.createElement)("button", { type: "submit", className: "bt-wk-btn", "data-tone": "primary", disabled: locked }, busy === "create" ? t("Starting…") : t("Start Worker"))
               )
             ) : null,
             !hasAny ? (0, import_react66.createElement)(
@@ -83231,22 +83279,33 @@ var WORKER_CSS = `
 .bt-wk-page{flex:1;min-width:0;display:flex;flex-direction:column;--bt-flat-w:1;background:var(--bt-main);color:var(--bt-ink);font-family:var(--bt-font);animation:bt-wk-fade .14s ease-out}
 .bt-wk-page:focus{outline:none}
 @keyframes bt-wk-fade{from{opacity:0}to{opacity:1}}
-.bt-wk-top{flex:none;padding:14px 28px 12px;border-bottom:1px solid var(--bt-line);box-sizing:border-box;background:var(--bt-main)}
-.bt-wk-top-in{display:flex;flex-direction:column;gap:10px;max-width:760px;margin:0 auto}
-.bt-wk-head-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-.bt-wk-head-left{display:flex;flex-direction:column;gap:2px;min-width:0}
-.bt-wk-top h1{margin:0;font-size:18px;line-height:24px;font-weight:600;letter-spacing:-.015em}
-.bt-wk-sub{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
-.bt-wk-head-acts{flex:none;display:flex;align-items:center;gap:2px;color:var(--bt-ink-2)}
-.bt-wk-bots{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0;margin:0 -3px -3px}
-.bt-wk-pill{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:26px;padding:0 9px;border:0;border-radius:999px;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
-.bt-wk-pill:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-wk-pill[aria-pressed=true]{background:var(--bt-active);color:var(--bt-ink)}
-.bt-wk-pill-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.bt-wk-scroll{flex:1;min-height:0;overflow-y:auto;overflow-anchor:none;padding:20px 28px 44px;box-sizing:border-box}
-.bt-wk-stage{width:100%;max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
-.bt-wk-body{display:flex;flex-direction:column;gap:14px;min-width:0}
-.bt-wk-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.bt-wk-top{flex:none;padding:14px 22px;border-bottom:1px solid var(--bt-line)}
+.bt-wk-head-row,.bt-wk-head-acts{display:flex;align-items:center;gap:6px}
+.bt-wk-head-row{justify-content:space-between;flex-wrap:wrap}
+.bt-wk-top h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}
+.bt-wk-head-acts{color:var(--bt-ink-2);app-region:no-drag;-webkit-app-region:no-drag}
+.bt-wk-scroll{display:grid;grid-template-columns:clamp(208px,22%,276px) minmax(0,1fr);min-height:0;flex:1}
+.bt-wk-nav,.bt-wk-stage{overflow:auto;min-width:0;box-sizing:border-box;overscroll-behavior:contain}
+.bt-wk-nav{padding:16px 12px;background:color-mix(in srgb,var(--bt-ink) 3%,var(--bt-main));border-right:1px solid var(--bt-line)}
+.bt-wk-bots{display:flex;flex-direction:column;gap:4px;border-bottom:1px solid var(--bt-line);padding-bottom:14px}
+.bt-wk-pill,.bt-wk-choice{display:flex;align-items:center;width:100%;min-height:40px;gap:10px;border:0;border-radius:8px;padding:7px 10px;text-align:left;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:13px;cursor:pointer}
+.bt-wk-pill-name,.bt-wk-choice span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bt-wk-pill:hover,.bt-wk-choice:hover,.bt-wk-nav summary:hover{background:var(--bt-hover)}
+.bt-wk-pill[aria-pressed=true]{color:var(--bt-ink);font-weight:600}
+.bt-wk-pill[aria-pressed=true]::after{content:'';width:7px;height:7px;background:var(--bt-green);border-radius:50%;margin-left:auto;flex:none}
+.bt-wk-nav details{margin-top:16px}
+.bt-wk-nav summary,.bt-wk-config summary{font-size:12px;line-height:20px;color:var(--bt-ink-2);padding:7px 10px;cursor:pointer;border-radius:7px;overflow-wrap:anywhere}
+.bt-wk-choice:before{content:'';width:10px;height:10px;border-radius:50%;border:1.5px solid currentColor;flex:none}
+.bt-wk-choice[data-closed]:before{background:var(--bt-green);border-color:var(--bt-green)}
+.bt-wk-choice small{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.bt-wk-choice[aria-current=page]{background:color-mix(in srgb,var(--bt-accent) 11%,transparent);color:var(--bt-ink);font-weight:600}
+.bt-wk-choice[aria-current=page]:before{border-color:var(--bt-accent);background:var(--bt-accent)}
+.bt-wk-settings{border-top:1px solid var(--bt-line);padding-top:12px}
+.bt-wk-settings summary{display:flex;gap:8px;align-items:center}
+.bt-wk-limit{margin:8px 10px}
+.bt-wk-stage{padding:clamp(22px,4vw,60px) clamp(22px,5vw,80px) 60px;overflow-anchor:none}
+.bt-wk-stage>*{max-width:860px;margin-inline:auto}
+.bt-wk-stage>*+*{margin-top:14px}
 .bt-wk-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;height:30px;padding:0 11px;border:1px solid var(--bt-line-2);border-radius:8px;background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:12px;line-height:16px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .12s ease,border-color .12s ease,color .12s ease}
 .bt-wk-btn:hover:not(:disabled){background:var(--bt-hover)}
 .bt-wk-btn:disabled{opacity:.45;cursor:default}
@@ -83254,7 +83313,7 @@ var WORKER_CSS = `
 .bt-wk-btn[data-tone=primary]:hover:not(:disabled){background:var(--bt-accent);filter:brightness(1.04)}
 .bt-wk-btn[data-tone=danger]{color:var(--bt-danger);border-color:color-mix(in srgb,var(--bt-danger) 38%,var(--bt-line-2))}
 .bt-wk-btn-sm{height:26px;padding:0 9px;font-size:12px}
-.bt-wk-bar .bt-wk-btn svg{width:14px;height:14px}
+.bt-wk-head-acts .bt-wk-btn svg{width:14px;height:14px}
 .bt-wk-limit{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .bt-wk-limit-label{font-size:12px;line-height:16px;color:var(--bt-ink-2);white-space:nowrap}
 .bt-wk-num{width:52px;height:28px;box-sizing:border-box;border:1px solid var(--bt-line-2);border-radius:7px;background:var(--bt-main);color:var(--bt-ink);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;padding:0 6px;outline:none}
@@ -83267,7 +83326,7 @@ var WORKER_CSS = `
 .bt-wk-empty{display:flex;flex-direction:column;gap:4px;padding:20px 16px;border:1px dashed var(--bt-line-2);border-radius:12px;text-align:center;color:var(--bt-ink-2)}
 .bt-wk-empty strong{font-size:13px;font-weight:600;color:var(--bt-ink)}
 .bt-wk-empty p{margin:0;font-size:12px;line-height:18px}
-.bt-wk-form{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);min-width:0}
+.bt-wk-form,.bt-wk-memory{display:flex;flex-direction:column;gap:14px;padding:22px;min-width:0;overflow:auto;font:14px/1.5 var(--bt-font)}
 .bt-wk-form-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;line-height:18px}
 .bt-wk-field{display:flex;flex-direction:column;gap:5px;min-width:0}
 .bt-wk-field>span{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
@@ -83286,32 +83345,31 @@ var WORKER_CSS = `
 .bt-wk-check small{font-size:12px;line-height:17px;color:var(--bt-ink-3);overflow-wrap:anywhere}
 .bt-wk-err{margin:0;font-size:12px;line-height:17px;color:var(--bt-danger);overflow-wrap:anywhere}
 .bt-wk-form-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.bt-wk-groups{display:flex;flex-direction:column;gap:20px;min-width:0}
-.bt-wk-group{display:flex;flex-direction:column;gap:8px;min-width:0}
-.bt-wk-group-title{margin:0;font-size:11px;line-height:16px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--bt-ink-3)}
-.bt-wk-list{display:flex;flex-direction:column;gap:10px;min-width:0}
-.bt-wk-item{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--bt-line);border-radius:12px;background:var(--bt-card);min-width:0}
-.bt-wk-item[data-closed]{opacity:.82}
+.bt-wk-group-title,.bt-wk-item[hidden]{display:none}
+.bt-wk-item-head{padding-bottom:22px;border-bottom:1px solid var(--bt-line)}
 .bt-wk-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.bt-wk-item-title-wrap{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 160px}
-.bt-wk-item-title{margin:0;font-size:14px;line-height:20px;font-weight:600;color:var(--bt-ink);overflow-wrap:anywhere}
-.bt-wk-meta{font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
-.bt-wk-item-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
-.bt-wk-workers{display:flex;flex-direction:column;gap:6px;min-width:0}
-.bt-wk-worker-slot{display:flex;flex-direction:column;min-width:0}
-.bt-wk-worker{border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-main);min-width:0;overflow:hidden}
-.bt-wk-worker[data-status=running],.bt-wk-worker[data-status=active]{border-color:color-mix(in srgb,var(--bt-accent) 38%,var(--bt-line))}
-.bt-wk-worker-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px 6px 4px;min-width:0}
-.bt-wk-worker-toggle{display:inline-flex;align-items:center;gap:5px;min-width:0;flex:1;height:28px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;font-weight:500;text-align:left;cursor:pointer}
+.bt-wk-item-title-wrap{display:flex;flex-direction:column;gap:9px;min-width:0;flex:1 1 180px}
+.bt-wk-item-title{margin:0;font-size:25px;line-height:1.35;font-weight:600;letter-spacing:-.025em;overflow-wrap:anywhere}
+.bt-wk-meta,.bt-wk-count{font-size:12px;color:var(--bt-ink-2);font-variant-numeric:tabular-nums}
+.bt-wk-item-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bt-wk-item-acts .bt-wk-btn,.bt-wk-memory-open.bt-wk-btn{border:0;background:transparent;color:var(--bt-ink-2);height:32px}
+.bt-wk-item-acts .bt-wk-btn:first-child,.bt-wk-memory-open.bt-wk-btn{color:var(--bt-accent)}
+.bt-wk-worker{border-bottom:1px solid var(--bt-line);min-width:0}
+.bt-wk-worker-head{display:flex;align-items:center;gap:6px;padding:10px 0;min-width:0}
+.bt-wk-worker-toggle{display:flex;align-items:center;gap:10px;min-width:0;flex:1;min-height:38px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--bt-ink);font:inherit;font-size:14px;line-height:20px;font-weight:550;text-align:left;cursor:pointer}
+.bt-wk-worker-toggle svg{flex:none;color:var(--bt-ink-2)}
+.bt-wk-worker-toggle[aria-expanded=true] svg{transform:rotate(90deg)}
+.bt-wk-worker-title{margin-right:auto}
+@media(hover:hover) and (pointer:fine){.bt-wk-worker-head:not(:hover):not(:focus-within) .bt-wk-worker-acts{opacity:0;pointer-events:none}}
 .bt-wk-worker-toggle:hover:not(:disabled){background:var(--bt-hover)}
 .bt-wk-worker-toggle:disabled{cursor:default;opacity:.7}
-.bt-wk-chev{flex:none;width:12px;font-size:11px;line-height:16px;color:var(--bt-ink-3);text-align:center}
 .bt-wk-worker-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-wk-status{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 7px;border-radius:999px;background:color-mix(in srgb,var(--bt-ink) 6%,transparent);color:var(--bt-ink-2);font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}
-.bt-wk-status[data-status=running],.bt-wk-status[data-status=active]{color:var(--bt-accent);background:color-mix(in srgb,var(--bt-accent) 12%,transparent)}
-.bt-wk-status[data-status=paused],.bt-wk-status[data-status=pausing]{color:var(--bt-warn);background:color-mix(in srgb,var(--bt-warn) 12%,transparent)}
-.bt-wk-status[data-status=done],.bt-wk-status[data-status=completed],.bt-wk-status[data-status=succeeded],.bt-wk-status[data-status=success]{color:var(--bt-green);background:color-mix(in srgb,var(--bt-green) 12%,transparent)}
-.bt-wk-status[data-status=failed],.bt-wk-status[data-status=error],.bt-wk-status[data-status=stopped],.bt-wk-status[data-status=stopping],.bt-wk-status[data-status=cancelled],.bt-wk-status[data-status=canceled]{color:var(--bt-danger);background:color-mix(in srgb,var(--bt-danger) 10%,transparent)}
+.bt-wk-status{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--bt-ink-2);font-size:12px;font-weight:500}
+.bt-wk-status:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
+.bt-wk-status:is([data-status=running],[data-status=active],[data-status=queued]){color:var(--bt-accent)}
+.bt-wk-status:is([data-status=paused],[data-status=pausing]){color:var(--bt-warn)}
+.bt-wk-status:is([data-status=done],[data-status=completed],[data-status=succeeded],[data-status=success]){color:var(--bt-green)}
+.bt-wk-status:is([data-status=failed],[data-status=error],[data-status=stopped],[data-status=stopping],[data-status=cancelled],[data-status=canceled]){color:var(--bt-danger)}
 .bt-wk-worker-acts{display:flex;align-items:center;gap:1px;flex:none}
 .bt-wk-act{width:26px;height:26px;border-radius:7px;color:var(--bt-ink-2)}
 .bt-wk-act:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
@@ -83320,41 +83378,49 @@ var WORKER_CSS = `
 .bt-wk-act svg{width:14px;height:14px}
 .bt-wk-confirm{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 8px 8px;padding:8px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--bt-danger) 35%,var(--bt-line));background:color-mix(in srgb,var(--bt-danger) 7%,var(--bt-main));font-size:12px;line-height:17px}
 .bt-wk-confirm-acts{display:flex;align-items:center;gap:6px;flex:none}
-.bt-wk-details{display:flex;flex-direction:column;gap:10px;padding:2px 10px 10px;border-top:1px solid var(--bt-line);min-width:0}
+.bt-wk-details{display:flex;flex-direction:column;gap:18px;padding:0 10px 24px 30px;min-width:0}
+.bt-wk-config summary{padding:0}
 .bt-wk-dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px;margin:8px 0 0}
 .bt-wk-dl-row{display:flex;flex-direction:column;gap:1px;min-width:0}
 .bt-wk-dl dt{font-size:11px;line-height:15px;font-weight:500;color:var(--bt-ink-3)}
 .bt-wk-dl dd{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.bt-wk-runs{display:flex;flex-direction:column;gap:6px;min-width:0}
-.bt-wk-subhead{margin:2px 0 0;font-size:12px;line-height:17px;font-weight:600;color:var(--bt-ink-2)}
-.bt-wk-empty-line{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink-3)}
-.bt-wk-run{display:flex;flex-direction:column;gap:5px;padding:8px 9px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-card);min-width:0}
-.bt-wk-run-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.bt-wk-run-row{display:flex;flex-direction:column;gap:2px;min-width:0}
-.bt-wk-run-label{font-size:11px;line-height:15px;font-weight:500;color:var(--bt-ink-3)}
-.bt-wk-run-text{font-size:12px;line-height:18px;color:var(--bt-ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow-y:auto}
+.bt-wk-empty-line{margin:16px 0;font-size:13px;color:var(--bt-ink-2)}
+.bt-wk-run{margin-left:5px;padding:0 0 24px 22px;position:relative;border-left:1px solid var(--bt-line-2);overflow-wrap:anywhere}
+.bt-wk-run:last-child{padding-bottom:0}
+.bt-wk-run:before{content:'';position:absolute;left:-5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--bt-accent);box-shadow:0 0 0 4px var(--bt-main)}
+.bt-wk-run-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bt-wk-run-row{margin-top:12px}
+.bt-wk-run-label{font-size:12px;line-height:18px;font-weight:500;color:var(--bt-ink-2)}
+.bt-wk-run-text{margin-top:3px;font-size:14px;line-height:1.75;color:var(--bt-ink);white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow-y:auto}
 .bt-wk-run-text[data-empty]{color:var(--bt-ink-3);font-style:italic}
-.bt-wk-memory{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px 9px;border:1px solid var(--bt-line);border-radius:8px;background:var(--bt-main)}
-.bt-wk-memory-note{margin:0;font-size:11px;line-height:16px;color:var(--bt-ink-3)}
-.bt-wk-memory-input{font-size:12px;line-height:18px;min-height:84px;resize:vertical}
+.bt-wk-memory-note{margin:0;font-size:13px;color:var(--bt-ink-2)}
+.bt-wk-memory-input{min-height:110px}
 .bt-wk-memory-count{font-size:11px;line-height:15px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;text-align:right}
 .bt-wk-memory-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
 .bt-wk-memory-saved{margin:0;font-size:11px;line-height:16px;color:var(--bt-green)}
-.bt-wk-memory-open{align-self:flex-start}
-.bt-wk-follow{display:flex;align-items:flex-end;gap:6px;min-width:0}
-.bt-wk-follow-input{flex:1;min-width:0;min-height:46px;font-size:12px;line-height:18px;padding:6px 8px}
-.bt-wk-follow .bt-wk-btn{flex:none}
+.bt-wk-memory-open{margin:6px 0 0 -9px}
+.bt-wk-follow{display:flex;align-items:flex-end;gap:8px;min-width:0;border:1px solid var(--bt-line-2);padding:8px;border-radius:14px}
+.bt-wk-follow:focus-within{border-color:var(--bt-accent)}
+.bt-wk-follow-input,.bt-wk-follow-input:focus-visible{flex:1;min-width:0;min-height:36px;border:none;outline:none;padding:5px 6px}
+.bt-wk-follow .bt-wk-btn{height:32px;background:var(--bt-accent);color:var(--bt-accent-ink);border:none}
 .bt-wk-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-@media (max-width:620px){
-  .bt-wk-top{padding:12px 16px 10px}
-  .bt-wk-scroll{padding:16px 16px 36px}
-  .bt-wk-grid{grid-template-columns:1fr}
-  .bt-wk-dl{grid-template-columns:1fr}
-  .bt-wk-bar{align-items:stretch}
-  .bt-wk-limit{flex-wrap:wrap}
-  .bt-wk-item{padding:10px}
-  .bt-wk-item-head{align-items:stretch}
-  .bt-wk-item-acts{width:100%}
+@media (max-width:720px){
+  .bt-wk-top{padding:12px 14px}
+  .bt-wk-scroll{display:flex;flex-direction:column}
+  .bt-wk-nav{flex:none;max-height:32vh;border-right:none;border-bottom:1px solid var(--bt-line);padding:6px 12px}
+  .bt-wk-bots{flex-direction:row;overflow:auto;padding-bottom:4px}
+  .bt-wk-pill,.bt-wk-choice{width:auto;max-width:100%;flex:none;display:inline-flex;vertical-align:middle}
+  .bt-wk-nav details{margin-top:2px}
+  .bt-wk-nav summary{padding:4px 8px}
+  .bt-wk-settings{padding-top:4px}
+  .bt-wk-stage{flex:1;padding:20px 16px 48px}
+  .bt-wk-grid,.bt-wk-dl{grid-template-columns:1fr}
+  .bt-wk-item-title{font-size:21px}
+  .bt-wk-item-head{padding-bottom:10px}
+  .bt-wk-details{padding:0 0 18px 6px}
+  .bt-wk-worker-toggle{gap:5px;padding:0}
+  .bt-wk-worker-head{flex-wrap:wrap}
+  .bt-wk-worker-acts .bt-wk-act{width:32px;height:36px}
 }
 `;
 var worker_panel_default = WorkerPane;
@@ -115908,7 +115974,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: `workers:${ui.workers.botId ?? ""}`,
       onDismiss: () => actions.closeWorkers?.(),
       actions
-    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(WorkerPane, { key: `workers:${ui.workers.botId ?? ""}`, paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
+    }, (0, import_react_dom23.createPortal)((0, import_react133.createElement)(WorkerPane, { key: `workers:${ui.workers.botId ?? ""}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
     ui.palette ? (0, import_react133.createElement)(OverlayBoundary, {
       name: "palette",
       reset: cmdKey,

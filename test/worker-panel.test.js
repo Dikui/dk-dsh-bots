@@ -321,6 +321,20 @@ test('the panel loads the snapshot, groups items, and creates Workers with reque
   harness.unmount()
 })
 
+test('item navigation keeps one detail visible and retains the selection on refresh', async (t) => {
+  const { draw, settle } = await openPane(t, { backend: makeBackend(initial) })
+  const visible = tree => all(tree, n => hasClass(n, 'bt-wk-item') && !n.props.hidden).map(n => n.props['data-item-id'])
+  let tree = await settle()
+  assert.deepEqual(visible(tree), ['item-active'])
+  all(tree, n => hasClass(n, 'bt-wk-choice') && textOf(n).includes('Closed item'))[0].props.onClick()
+  tree = draw()
+  assert.deepEqual(visible(tree), ['item-closed'])
+  aria(tree, 'Refresh')[0].props.onClick()
+  tree = await settle()
+  assert.deepEqual(visible(tree), ['item-closed'])
+  assert.equal(all(tree, n => hasClass(n, 'bt-wk-choice') && n.props['aria-current'] === 'page').length, 1)
+})
+
 test('empty form shows a validation error and does not call the host', async (t) => {
   const backend = makeBackend(initial)
   const { draw, settle } = await openPane(t, { backend })
