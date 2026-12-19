@@ -11,7 +11,6 @@ import {
   interactionQuestionOf,
   isApprovalDrawnInSession,
 } from './approval-match.js'
-import { BtwTail } from './btw.js'
 import { AppAccessTail, ComputerHandoffTail } from './computer.js'
 import { ConnectorTail, MailTail } from './connectors.js'
 import { HandoffTail } from './handoff-card.js'
@@ -123,12 +122,6 @@ export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
     order: TAIL_ORDER.APP_ACCESS,
     scope: 'dm',
     render: ctx => h(AppAccessTail, { ctx }),
-  },
-  {
-    kind: 'btw',
-    order: TAIL_ORDER.BTW,
-    scope: 'dm',
-    render: ctx => h(BtwTail, { ctx }),
   },
   {
     kind: 'learning',

@@ -11,7 +11,6 @@ import { PNG } from 'pngjs'
 import { createRuntime } from '../index.js'
 import { install as installAgentCommands } from '../src/host/agent-commands.js'
 import { install as installApprovals } from '../src/host/approvals.js'
-import { install as installBtw } from '../src/host/btw.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
 import { install as installChannel } from '../src/host/channel.js'
 import { install as installChatIndex } from '../src/host/chat-index.js'
@@ -2227,68 +2226,6 @@ test('approvals.js removes abort listeners on normal settle and cleans up pendin
   assert.equal(listenerCalls, callsAfterDispose, 'approvalListeners cleared on dispose')
 })
 
-test('btw.js caps historical parts, prevents data loss when LRU evicts during async writePart, and never evicts in-memory mode', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-btw-')
-  const btwDir = join(home, 'btw', 'a')
-  mkdirSync(btwDir, { recursive: true })
-  const targetCards = [
-    { id: 'c1', status: 'done', question: 'q1', answer: 'a1' },
-    { id: 'c2', status: 'done', question: 'q2', answer: 'a2' },
-  ]
-  writeFileSync(join(btwDir, 'a-old-0.json'), JSON.stringify(targetCards))
-
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    home,
-    state: seedState({ bots: { a: { id: 'a', sessionId: 'a-current' } } }),
-    botOf: id => rt.state.bots[id],
-    roomOf: () => undefined,
-    chatOf: id => rt.state.bots[id]?.sessionId,
-    chatOwners: new Map([['a-current', 'a']]),
-    groupOwners: new Map(),
-    pastOwners: new Map([['a-old-0', { botId: 'a' }]]),
-    readOnly: () => undefined,
-    save: async () => {},
-    warn() {},
-  }
-  installBtw(rt)
-  t.after(() => rt.btwDispose())
-
-  // Load target part first, then kick off async btwDelete('c1') WHILE 65 other historical
-  // parts load concurrently to drive LRU eviction past MAX_HISTORICAL_PARTS (50)!
-  await rt.btwPartCards('a', 'a-current')
-  await rt.btwPartCards('a', 'a-old-0')
-  const delPromise = rt.btwDelete({ sessionId: 'a-old-0', cardId: 'c1' })
-  const flooding = []
-  for (let i = 1; i <= 65; i += 1) {
-    flooding.push(rt.btwPartCards('a', `a-old-${i}`))
-  }
-  const [delResult] = await Promise.all([delPromise, ...flooding])
-  assert.deepEqual(delResult, { deleted: true })
-
-  // Disk file MUST retain card c2 (NEVER overwritten with [] by evicted cache lookup!).
-  const onDisk = JSON.parse(readFileSync(join(btwDir, 'a-old-0.json'), 'utf8'))
-  assert.deepEqual(onDisk.map(c => c.id), ['c2'], 'remaining card c2 must be preserved on disk even under LRU pressure during writePart')
-  assert.equal(rt.btwCachedParts() <= 52, true, `expected bounded cached btw parts, got ${rt.btwCachedParts()}`)
-
-  // In-memory-only mode (cardsDir === undefined when rt.home is absent): MUST NOT evict!
-  const memRt = {
-    ctx: fakeContext(),
-    state: seedState({ bots: { a: { id: 'a', sessionId: 'a-current' } } }),
-    botOf: id => memRt.state.bots[id],
-    chatOf: id => memRt.state.bots[id]?.sessionId,
-    readOnly: () => undefined,
-    warn() {},
-  }
-  installBtw(memRt)
-  t.after(() => memRt.btwDispose())
-  for (let i = 0; i < 65; i += 1) {
-    await memRt.btwPartCards('a', `mem-part-${i}`)
-  }
-  assert.equal(memRt.btwCachedParts(), 65, 'in-memory mode (cardsDir === undefined) must not evict parts')
-})
-
 test('tasks.js caps task.notes to last 50 entries', async () => {
   const state = seedState({
     rooms: { r1: { id: 'r1', name: 'Ops', members: ['a', 'b'], admin: 'a', sessions: { a: 'ga', b: 'gb' }, tasks: {} } },
@@ -2660,125 +2597,6 @@ test('memory-review.js deleting a Bot while its review is queued does not reject
   }
   assert.equal(rt.memoryReviews(), 0, 'review queue drained cleanly')
   assert.deepEqual(reviewed, ['a', 'c'], 'deleted bot b is skipped cleanly and subsequent bot c review still runs')
-})
-
-test('btw.js readPart re-attaches byBot after concurrent LRU eviction and preserves answering->failed card on disk', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-btw-detach-')
-  const ctx = fakeContext()
-  const state = seedState({
-    bots: {
-      a: { id: 'a', name: 'A', role: 'Lead', sessionId: 'a-cur', createdAt: 1 },
-      b: { id: 'b', name: 'B', role: 'Other', sessionId: 'b-cur', createdAt: 2 },
-    },
-  })
-  const rt = {
-    ctx,
-    home,
-    state,
-    readOnly: () => undefined,
-    botOf: id => state.bots[id],
-    chatOf: id => state.bots[id]?.sessionId ?? id,
-    load: async () => {},
-    save: async () => {},
-    warn() {},
-  }
-  installBtw(rt)
-  t.after(() => ctx.dispose())
-
-  // Seed historical part a-old (the bot's ONLY cached part) and a-cur (containing an 'answering' card on disk),
-  // plus 55 historical parts on bot 'b' to force LRU eviction of a-old while readPart('a', 'a-cur') is awaiting readFile!
-  mkdirSync(join(home, 'btw', 'a'), { recursive: true })
-  mkdirSync(join(home, 'btw', 'b'), { recursive: true })
-  writeFileSync(join(home, 'btw', 'a', 'a-old.json'), JSON.stringify([{ id: 'old-1', status: 'done', question: 'q', answer: 'a' }]))
-  writeFileSync(join(home, 'btw', 'a', 'a-cur.json'), JSON.stringify([{ id: 'cur-1', status: 'answering', question: 'live?' }]))
-  for (let i = 0; i < 55; i += 1) {
-    writeFileSync(join(home, 'btw', 'b', `b-hist-${i}.json`), JSON.stringify([{ id: `bh-${i}`, status: 'done' }]))
-  }
-
-  // Load a-old first, then 49 historical parts on bot 'b' so historicalParts.size === 50 with a-old at the eviction head.
-  await rt.btwPartCards('a', 'a-old')
-  for (let i = 0; i < 49; i += 1) await rt.btwPartCards('b', `b-hist-${i}`)
-
-  // Fire overflow reads on bot 'b' alongside readPart('a', 'a-cur') so a-old is evicted -> cards.delete('a') mid-read.
-  const [curCards] = await Promise.all([
-    rt.btwPartCards('a', 'a-cur'),
-    ...Array.from({ length: 6 }, (_, i) => rt.btwPartCards('b', `b-hist-${49 + i}`)),
-  ])
-  assert.equal(curCards.length, 1)
-  assert.equal(curCards[0].status, 'failed', 'answering card recovered to failed')
-
-  // Disk file must hold the recovered card (NEVER overwritten with []), and btwView() must still see it!
-  const onDisk = JSON.parse(readFileSync(join(home, 'btw', 'a', 'a-cur.json'), 'utf8'))
-  assert.equal(onDisk.length, 1, 'detached byBot race must NOT overwrite a-cur.json with []')
-  assert.equal(onDisk[0].id, 'cur-1')
-  assert.equal(onDisk[0].status, 'failed')
-  assert.equal(rt.btwView().a?.length, 1, 'btwView() must still expose current part cards after a-old eviction')
-})
-
-test('btw.js btwDelete never self-evicts or writes [] under 51 pinned writingParts and respects dropBot', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-btw-delete-')
-  const ctx = fakeContext()
-  const state = seedState({
-    bots: {
-      a: { id: 'a', name: 'A', role: 'Lead', sessionId: 'a-cur', createdAt: 1 },
-      b: { id: 'b', name: 'B', role: 'Other', sessionId: 'b-cur', createdAt: 2 },
-    },
-  })
-  const onDeleteHooks = []
-  const rt = {
-    ctx,
-    home,
-    state,
-    readOnly: () => undefined,
-    botOf: id => state.bots[id],
-    roomOf: () => undefined,
-    chatOf: id => state.bots[id]?.sessionId ?? id,
-    chatOwners: new Map([['a-cur', 'a'], ['b-cur', 'b']]),
-    groupOwners: new Map(),
-    pastOwners: new Map([['a-target', { botId: 'a' }], ['b-target', { botId: 'b' }]]),
-    onBotDelete: fn => onDeleteHooks.push(fn),
-    load: async () => {},
-    save: async () => {},
-    warn() {},
-  }
-  installBtw(rt)
-  t.after(() => ctx.dispose())
-
-  mkdirSync(join(home, 'btw', 'a'), { recursive: true })
-  mkdirSync(join(home, 'btw', 'b'), { recursive: true })
-  writeFileSync(join(home, 'btw', 'a', 'a-cur.json'), '[]')
-  writeFileSync(join(home, 'btw', 'a', 'a-target.json'), JSON.stringify([
-    { id: 'c1', status: 'done', question: 'q1', answer: 'a1' },
-    { id: 'c2', status: 'done', question: 'q2', answer: 'a2' },
-  ]))
-  // 51 historical parts with 'answering' cards so concurrent readPart queues 51 serialized writePart jobs pinned in writingParts.
-  for (let i = 0; i < 51; i += 1) {
-    writeFileSync(join(home, 'btw', 'a', `a-pin-${i}.json`), JSON.stringify([{ id: `p-${i}`, status: 'answering', question: 'pending' }]))
-  }
-  const pinnedReads = Promise.all(Array.from({ length: 51 }, (_, i) => rt.btwPartCards('a', `a-pin-${i}`)))
-  await new Promise(resolve => setTimeout(resolve, 5))
-  // Touching current part sweeps all 51 in-flight a-pin-* entries into historicalParts while writingParts still pins them.
-  await rt.btwPartCards('a', 'a-cur')
-  const delResult = await rt.btwDelete({ sessionId: 'a-target', cardId: 'c1' })
-  await pinnedReads
-  assert.deepEqual(delResult, { deleted: true })
-
-  const targetOnDisk = JSON.parse(readFileSync(join(home, 'btw', 'a', 'a-target.json'), 'utf8'))
-  assert.equal(targetOnDisk.length, 1, 'surviving card c2 must NOT be wiped to [] by trackPart self-eviction')
-  assert.equal(targetOnDisk[0].id, 'c2')
-
-  // Verify dropBot prevents btwDelete / readPart from resurrecting cached parts for a deleted bot.
-  writeFileSync(join(home, 'btw', 'b', 'b-target.json'), JSON.stringify([
-    { id: 'bc1', status: 'answering', question: 'q' },
-    { id: 'bc2', status: 'done', question: 'q2', answer: 'a2' },
-  ]))
-  const dropPromise = Promise.all(onDeleteHooks.map(fn => fn('b')))
-  const readB = rt.btwPartCards('b', 'b-target')
-  await Promise.all([dropPromise, readB])
-  assert.equal(rt.btwView().b, undefined, 'dropped bot must not appear in btwView')
-  const cachedBefore = rt.btwCachedParts()
-  await rt.btwPartCards('b', 'b-target')
-  assert.equal(rt.btwCachedParts(), cachedBefore, 'dropped bot readPart must not re-populate cards cache')
 })
 
 test('api/index.js starts and stops cleanly when readOnly ownership flips', async (t) => {

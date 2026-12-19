@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ASIDE_LIMIT } from './constants.js'
-import { EMPTY_ERROR, RESTART_ERROR, TOOL_ERROR, callAside, locatePrivate, snapshotOf } from './aside.js'
+import { EMPTY_ERROR, RESTART_ERROR, TOOL_ERROR, callAside, locatePrivate, registerAnchor, snapshotOf } from './aside.js'
 import { replaceFile } from './files.js'
 
 // The mock model recognizes a side question by this first line.
@@ -43,6 +43,7 @@ const answering = chat => (chat?.entries ?? []).some(entry => entry?.status === 
 
 export function install(rt) {
   const { ctx, state } = rt
+  registerAnchor(ctx)
   /** @type {Map<string, {botId: string, controller: AbortController, done?: Promise<void>}>} */
   const flights = new Map()
   /** @type {Map<string, Set<string>>} */

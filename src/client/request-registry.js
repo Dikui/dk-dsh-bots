@@ -202,7 +202,6 @@ export const TAIL_ORDER = Object.freeze({
   APPROVAL: 80,
   CLASSIC_PLAN: 81,
   CLASSIC_QUESTION: 82,
-  BTW: 90,
   LEARNING: 91,
 })
 
@@ -280,12 +279,4 @@ export function probeLearning(roster, sessionId, includeSettled = true) {
   if ((roster.learning?.[bot.id]?.length ?? 0) > 0) return true
   if (includeSettled && (roster.learningSettled?.[bot.id]?.length ?? 0) > 0) return true
   return false
-}
-
-export function probeBtw(roster, sessionId) {
-  if (!roster?.ready || roster.roomsById?.[sessionId]) return false
-  const bot = roster.byId?.[sessionId]
-  if (!bot) return false
-  const list = roster.btwCards?.[bot.id]
-  return Array.isArray(list) && list.some(card => card?.partId === sessionId)
 }

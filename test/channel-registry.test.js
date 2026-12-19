@@ -293,20 +293,11 @@ test('prefix dispatchers handle registered families at runtime', async (t) => {
     hits.push(['job', name])
     return { handler: 'job', name }
   }
-  rt.sessionControlsEndpoint = async (name) => {
-    hits.push(['session-controls', name])
-    return { handler: 'session-controls', name }
-  }
-
   const jobRes = await call('job-list', {})
   assert.deepEqual(jobRes, { ok: true, value: { handler: 'job', name: 'list' } })
 
-  const ctrlRes = await call('session-controls', {})
-  assert.deepEqual(ctrlRes, { ok: true, value: { handler: 'session-controls', name: 'controls' } })
-
   assert.deepEqual(hits, [
     ['job', 'list'],
-    ['session-controls', 'controls'],
   ])
 })
 
@@ -315,11 +306,8 @@ test('PREFIX_CHANNEL_ROUTES and live runtime route enumeration match every prefi
 
   const expectedByDomain = {
     computer: switchStringCases(findFunctionBody(parseFile('src/host/computer/index.js'), 'computerEndpoint'), 'endpoint'),
-    workspace: comparedStringNames(findFunctionBody(parseFile('src/host/workspace-panel.js'), 'workspaceEndpoint'), 'name', ['===']),
-    terminal: comparedStringNames(findFunctionBody(parseFile('src/host/workspace-panel.js'), 'terminalEndpoint'), 'name', ['===']),
     plugins: switchStringCases(findFunctionBody(parseFile('src/host/plugins/index.js'), 'pluginEndpoint'), 'action'),
     'session-follow': comparedStringNames(findFunctionBody(parseFile('src/host/session-follow.js'), 'sessionEndpoint'), 'name', ['!==']),
-    'session-controls': switchStringCases(findFunctionBody(parseFile('src/host/session-controls.js'), 'sessionControlsEndpoint'), 'name'),
     jobs: comparedStringNames(findFunctionBody(parseFile('src/host/jobs.js'), 'jobEndpoint'), 'name', ['===']),
   }
 

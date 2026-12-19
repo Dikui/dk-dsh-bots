@@ -20,7 +20,6 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'api', mode: 'json', fallback: null },
   { key: 'learning', mode: 'json', fallback: {} },
   { key: 'learningSettled', mode: 'json', fallback: {} },
-  { key: 'btwCards', mode: 'json', fallback: {} },
   { key: 'sideChats', mode: 'json', fallback: {} },
   { key: 'sideAppOpens', mode: 'json', fallback: {} },
   { key: 'imStatus', mode: 'json', fallback: {} },

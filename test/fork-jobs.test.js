@@ -94,12 +94,6 @@ test('only Bot sessions are denied the native plugin manager', async t => {
   assert.deepEqual(await rt.pluginEndpoint('versions', { packageName: 'example' }), { versions: [] })
 })
 
-test('only an explicitly injected manager can answer Bot bundle queries', async t => {
-  const { rt } = fixture(t)
-  plugins(rt, { privateManager: { listVersions: async name => ({ versions: [name] }) } })
-  assert.deepEqual(await rt.pluginEndpoint('versions', { packageName: 'example' }), { versions: ['example'] })
-})
-
 test('local agents never install their approval tool globally', async t => {
   const { rt } = fixture(t)
   localAgents(rt, { refreshSearchDirs: async () => {}, findExecutable: () => undefined })

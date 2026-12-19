@@ -83,7 +83,7 @@ export const AGENT_SESSION_TITLE_MAX = 80
 // served to one session can be shorter.
 export const TEAM_TOOLS = [
   'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'list_bot_models',
-  'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view', 'prepare_ds_bot_issue',
+  'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view',
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
   'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall', 'read_browser', 'open_browser', 'read_document',
   'list_capabilities', 'save_capability', 'delete_capability',
@@ -109,7 +109,7 @@ export const isWorkTool = name => typeof name === 'string' && name !== '' && !NO
 export const INSTANT_WORK_TOOLS = new Set([
   'create_bot', 'update_bot', 'create_group', 'update_group', 'delete_group',
   'group_todo', 'group_goal', 'group_task', 'ask_user', 'show_view',
-  'prepare_ds_bot_issue', 'request_secret', 'request_connector',
+  'request_secret', 'request_connector',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
   'open_canvas', 'open_reader', 'open_browser',
@@ -189,7 +189,7 @@ export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 // Team tools unconditionally refused inside legacy background task sessions.
 export const TASK_HIDDEN_TEAM_TOOLS = [
   'browser_handoff',
-  'ask_user', 'show_view', 'request_secret', 'prepare_ds_bot_issue',
+  'ask_user', 'show_view', 'request_secret',
   'open_canvas', 'open_reader',
 ]
 // A member still at work this long after its first tool call lets the round go on; it

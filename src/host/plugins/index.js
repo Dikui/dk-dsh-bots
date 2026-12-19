@@ -201,7 +201,7 @@ function extractSecretRefs(map, prefix) {
   return refs
 }
 
-export function install(rt, { privateManager = null, mountPrivateBridge } = {}) {
+export function install(rt) {
   const { ctx, state } = rt
   // No eager login-shell probe here (review round 1): warming it at install() would
   // spawn two child shells on every startup even when no stdio MCP plugin exists.
@@ -292,7 +292,7 @@ export function install(rt, { privateManager = null, mountPrivateBridge } = {}) 
   // a slot switch or a background kill-list refresh must not disable native DSH.
   // Only an explicit, separate adapter may supply bundle operations. The
   // production entry point passes no adapter; runtime configuration is not one.
-  const pluginManager = () => privateManager
+  const pluginManager = () => null
   const isReadOnly = () => rt.readOnly?.() !== undefined
 
   const coreToolsSnapshot = () => {
@@ -3973,55 +3973,6 @@ function oversizedConsentMessage(hashError) {
       return { kind: 'deny', reason: 'Manage Bot plugins in Bots settings, not the native DSH profile.' }
     })
   }
-
-  if (mountPrivateBridge) mountPrivateBridge(rt, {
-    buildPluginsView,
-    installPlugin,
-    removePlugin: removePluginInternal,
-    togglePlugin: togglePluginInternal,
-    runtimeVersion: async () => (await loadAppBoot())?.getDshRuntimeVersion?.() ?? null,
-    canInstallBundles: () => typeof pluginManager()?.installBundle === 'function',
-    canRemoveBundles: () => typeof pluginManager()?.removeBundle === 'function',
-    canToggleBundles: () => typeof pluginManager()?.setBundleEnabled === 'function',
-    slotDefaultFor: slot => (slot ? (slotDefaults.get(slot) ?? null) : null),
-    pendingRestartFor: pkgName => (pkgName ? (pendingRestartPackages.get(pkgName) ?? null) : null),
-    isSystemPackage: (pkgOrBundle) => {
-      if (!pkgOrBundle) return false
-      const catalogEntries = peekCatalog().entries
-      if (typeof pkgOrBundle === 'object') return isSystemBundle(pkgOrBundle, catalogEntries)
-      const pkg = String(pkgOrBundle).trim()
-      if (!pkg) return false
-      if (SYSTEM_BUNDLES.has(pkg)) return true
-      const cached = cachedBundles.get(pkg)
-      return cached ? isSystemBundle(cached, catalogEntries) : false
-    },
-    resolveCatalogIdForPackage: pkg => findCatalogDshByPackage(String(pkg ?? '').trim(), peekCatalog().entries)?.id ?? null,
-    packageNameForSpec: spec => registrySpecPackageName(String(spec ?? '').trim()) ?? null,
-    inferredSlotForSpec: (spec) => {
-      const raw = String(spec ?? '').trim()
-      if (!raw) return null
-      const pkg = registrySpecPackageName(raw) ?? raw
-      const cat = findCatalogDshByPackage(pkg, peekCatalog().entries)
-      if (cat?.slot) return cat.slot
-      const retired = findRetiredSlotBundle(pkg)
-      return retired?.slot ?? null
-    },
-    assertInstallAllowed: async ({ id, spec, signal } = {}) => {
-      await loadCatalogFresh({ signal })
-      const existingEntry = id ? findKnownEntry(id, peekCatalog().entries) : null
-      const installSpec = String(spec ?? existingEntry?.install?.spec ?? existingEntry?.packageName ?? '').trim()
-      const specName = registrySpecPackageName(installSpec) ?? existingEntry?.install?.packageName ?? existingEntry?.packageName
-      const specPin = analyzePackageSpecPin(installSpec)
-      await assertNotKilled({
-        ids: [
-          ...(existingEntry?.id ? [existingEntry.id] : []),
-          ...(id && !existingEntry ? [id] : []),
-        ],
-        packageName: specName ?? null,
-        version: specPin.pinned,
-      })
-    },
-  })
 
   rt.plugins = {
     registerBuiltin: registerBuiltinPlugin,

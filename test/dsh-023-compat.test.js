@@ -14,7 +14,6 @@ import { createAutoSearchProvider } from '../web-search.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RETRY_FALLBACK } from '../src/host/provider-schema.js'
 import { assembleLlmStream, install as installModels } from '../src/host/models.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { install as installPrompt } from '../src/host/prompt.js'
@@ -231,9 +230,7 @@ test('web-search-auto uses authorizeAccount headers, calls reject() once on 401 
   assert.equal(recovered.sources[0]?.url, 'https://example.com/fresh')
 })
 
-test('INVALID_TOOL_ARGUMENTS is included in retry fallback, triggers single-tool retry hint, and retries in assembleLlmStream', async () => {
-  assert.ok(RETRY_FALLBACK.codes.includes('INVALID_TOOL_ARGUMENTS'))
-
+test('INVALID_TOOL_ARGUMENTS triggers single-tool retry hint and retries in assembleLlmStream', async () => {
   const contexts = new Map()
   let attempts = 0
   const fakeLlm = {

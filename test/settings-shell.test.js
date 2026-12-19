@@ -151,7 +151,7 @@ test('one Settings: DS Bot\'s grouped pages without Harness settings or removed 
   const labels = navLabels(dialog().tree)
   assert.ok(!labels.includes('Harness settings'))
   assert.ok(!labels.includes('Account'))
-  assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Connect', 'Tools', 'Plugins', 'Usage', 'About DS Bot'])
+  assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Connect', 'Tools', 'Plugins', 'Usage'])
 })
 
 test('legacy provider links land on the read-only DSH catalog', () => {

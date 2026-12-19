@@ -12,7 +12,6 @@ import { useScrollFade } from './ui/scroll-fade.js'
 import { useGlide } from './motion.js'
 import { pageMove, pageTransition } from './page-transition.js'
 import { KeyIcon } from './secret-card.js'
-import { FeedbackIcon } from './feedback.js'
 import { SettingsTour, canAutoStartTour, hasSectionTour, markTourSeen, measureSpotlightElement } from './settings-tour.js'
 import { FolderMenu } from './folder-menu.js'
 import { ModelMenu } from './model-menu.js'
@@ -37,7 +36,6 @@ import {
   ConnectorsPage,
   CreateBot,
   DeepSeekServicesPage,
-  FeedbackPage,
   GroupSettingsForm,
   ImPage,
   KeptPrivateSection,
@@ -94,13 +92,6 @@ const NAV_GROUPS = [
   },
   { id: 'plugins', label: 'Plugins', icon: 'plugins', pages: [['plugins', 'Plugins']], section: 'main' },
   { id: 'usage', label: 'Usage', icon: 'usage', pages: [['usage', 'Usage']], section: 'main' },
-  {
-    id: 'about',
-    label: 'About DS Bot',
-    icon: 'feedback',
-    pages: [['feedback', 'Feedback']],
-    section: 'last',
-  },
 ]
 
 // `guide` was the landing page before Overview.
@@ -113,7 +104,7 @@ const BASIC_ITEMS = ['language', 'composer-enter']
 const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => row.id === id)).map(id => dshItem(dsh, id))
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
-const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, 'deepseek-services': WaveIcon, browser: GlobeIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon, feedback: FeedbackIcon }
+const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, 'deepseek-services': WaveIcon, browser: GlobeIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon }
 
 // What each MEMORY.md holds by default, in characters of entry text.
 const MEMORY_SIZES = [
@@ -197,7 +188,6 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
         }),
         prefs.approvalModel ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => run(actions.setPrefs({ approvalModel: null })) }, t('Follow team default')) : null)),
     h(LocationsSection, { key: 'places', actions, run, readOnly }),
-    h(NetworkSection, { key: 'network' }),
     actions.setSurface && !inAgentMode ? h(SetSection, { key: 'classic-mode', title: t('Mode'), settingId: 'surface-mode' },
       h(SetRow, { label: t('Classic Agent mode') },
         h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.setSurface('agent') }, t('Switch')))) : null,
@@ -274,132 +264,6 @@ function LocationsSection({ actions, run, readOnly = false }) {
       team === null ? null : h(FolderMenu, { value: team, team: true, actions, run, onPick: pickTeam, disabled: moving || readOnly })),
     data === null ? null : h(SetRow, { label: t('Data location'), hint: data.path, settingId: 'data-location' },
       data.fixed ? null : h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: moving || readOnly, onClick: () => { if (!busy.current && !readOnly) void run(app.moveData(team ?? undefined)) } }, t('Change…'))))
-}
-
-const PROXY_OPTIONS = [
-  ['system', 'System'],
-  ['custom', 'Custom'],
-  ['direct', 'No proxy'],
-]
-
-function NetworkSection() {
-  const proxyApi = globalThis.dsBotApp?.proxy
-  const [saved, setSaved] = useState(null)
-  const [mode, setMode] = useState('system')
-  const [url, setUrl] = useState('')
-  const [bypass, setBypass] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const urlInputRef = useRef(null)
-  const epochRef = useRef(0)
-
-  useEffect(() => {
-    if (!proxyApi) return
-    let active = true
-    void Promise.resolve(proxyApi.get()).then((info) => {
-      if (!active || epochRef.current !== 0 || !info || typeof info !== 'object') return
-      const next = {
-        mode: info.mode === 'custom' || info.mode === 'direct' ? info.mode : 'system',
-        url: typeof info.url === 'string' ? info.url : '',
-        bypass: typeof info.bypass === 'string' ? info.bypass : '',
-      }
-      setSaved(next)
-      setMode(next.mode)
-      setUrl(next.url)
-      setBypass(next.bypass)
-    }).catch(() => {})
-    return () => { active = false }
-  }, [proxyApi])
-
-  if (!proxyApi) return null
-
-  const apply = (next) => {
-    const seq = ++epochRef.current
-    setBusy(true)
-    setError('')
-    void Promise.resolve(proxyApi.set(next)).then((result) => {
-      if (seq !== epochRef.current) return
-      const clean = {
-        mode: result?.mode === 'custom' || result?.mode === 'direct' ? result.mode : 'system',
-        url: typeof result?.url === 'string' ? result.url : next.url,
-        bypass: typeof result?.bypass === 'string' ? result.bypass : next.bypass,
-      }
-      setSaved(clean)
-      setMode(clean.mode)
-      setUrl(clean.url)
-      setBypass(clean.bypass)
-    }, (err) => {
-      if (seq !== epochRef.current) return
-      if (next.mode !== 'custom') setMode(saved?.mode ?? 'system')
-      const msg = String(err?.message ?? '')
-      if (/invalid|required|unsupported|port|host|protocol|character|path/iu.test(msg)) setError(t('Invalid proxy address'))
-      else setError(t('Could not save. Try again.'))
-    }).finally(() => {
-      if (seq === epochRef.current) setBusy(false)
-    })
-  }
-
-  const pickMode = (nextMode) => {
-    setMode(nextMode)
-    setError('')
-    if (nextMode === 'custom') {
-      if (url.trim() !== '') {
-        apply({ mode: 'custom', url: url.trim(), bypass: bypass.trim() })
-      } else {
-        setTimeout(() => urlInputRef.current?.focus({ preventScroll: true }), 0)
-      }
-      return
-    }
-    apply({ mode: nextMode, url: url.trim(), bypass: bypass.trim() })
-  }
-
-  const saveCustom = (event) => {
-    event?.preventDefault()
-    if (busy) return
-    if (url.trim() === '') {
-      setError(t('Invalid proxy address'))
-      urlInputRef.current?.focus({ preventScroll: true })
-      return
-    }
-    apply({ mode: 'custom', url: url.trim(), bypass: bypass.trim() })
-  }
-
-  const dirty = saved === null
-    || saved.mode !== 'custom'
-    || saved.url !== url.trim()
-    || saved.bypass !== bypass.trim()
-
-  return h(SetSection, { title: t('Network'), className: 'bt-set-network', settingId: 'network-proxy' },
-    h(SetRow, { label: t('Proxy') },
-      h(Choice, { label: t('Proxy'), value: mode, options: PROXY_OPTIONS, pick: pickMode })),
-    mode === 'custom' ? h('form', { className: 'bt-set-proxy-form', onSubmit: saveCustom },
-      h(SetRow, { label: t('Proxy address') },
-        h('input', {
-          ref: urlInputRef,
-          className: 'bt-input bt-set-proxy-input',
-          type: 'text',
-          spellCheck: false,
-          autoComplete: 'off',
-          placeholder: 'http://127.0.0.1:7890',
-          'aria-label': t('Proxy address'),
-          value: url,
-          onChange: (event) => { setUrl(event.target.value); if (error) setError('') },
-        })),
-      h(SetRow, { label: t('Bypass') },
-        h('input', {
-          className: 'bt-input bt-set-proxy-input',
-          type: 'text',
-          spellCheck: false,
-          autoComplete: 'off',
-          placeholder: 'localhost, 127.0.0.1, .local',
-          'aria-label': t('Bypass'),
-          value: bypass,
-          onChange: (event) => { setBypass(event.target.value); if (error) setError('') },
-        })),
-      h('div', { className: 'bt-set-proxy-foot' },
-        error ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert' }, error) : h('span'),
-        h('button', { type: 'submit', className: 'bt-send bt-soft-sm', disabled: busy || !dirty }, t('Save')))) : null,
-    mode !== 'custom' && error ? h('div', { className: 'bt-set-note bt-danger', role: 'alert' }, error) : null)
 }
 
 // Multiple Bots can hold the Main Bot role at once; clicking any Bot pill toggles it
@@ -539,7 +403,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 // Parts whose own top section heading already titles the part (promoted directly to
 // Level-2 typography so no duplicate outer heading ever stacks above it).
-const OWN_HEAD_PARTS = new Set(['groups', 'schedules', 'capabilities', 'feedback'])
+const OWN_HEAD_PARTS = new Set(['groups', 'schedules', 'capabilities'])
 
 // While `leaving`, the dialog plays its exit and takes no input.
 export function SettingsDialog({ page, id, roster, actions: hostActions, leaving = false, dsh }) {
@@ -1203,7 +1067,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       case 'browser': return h(BrowserPage, { roster, actions, run, Section: SetSection, Row: SetRow })
       case 'capabilities': return h(CapabilitiesPage, { roster, actions, run })
       case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
-      case 'feedback': return h(FeedbackPage, { actions, run, Section: SetSection, Row: SetRow })
       default: return null
     }
   }

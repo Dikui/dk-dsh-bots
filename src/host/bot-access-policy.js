@@ -548,7 +548,6 @@ function isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts = {}) {
   if (!preserveTask && resolved?.profile === 'task' && (TASK_HIDDEN_TEAM_SET.has(toolName) || TASK_HIDDEN_GLOBAL_SET.has(toolName))) {
     return true
   }
-  if (resolved?.kind === 'group' && toolName === 'prepare_ds_bot_issue') return true
   if (resolved?.kind !== 'group' && toolName === VAULT_SHELL_TOOL) return true
   return false
 }

@@ -4,7 +4,6 @@
 import { join } from 'node:path'
 import { installBotModelServices } from './src/host/bot-model-services.js'
 import * as diagnostics from './src/host/diagnostics.js'
-import * as branding from './src/host/branding.js'
 import * as cacheKey from './src/host/cache-key.js'
 import * as telemetryGuard from './src/host/telemetry-guard.js'
 import * as store from './src/host/store.js'
@@ -72,13 +71,9 @@ import * as deepViewAssets from './src/host/deep-view-assets.js'
 import * as sessionFollow from './src/host/session-follow.js'
 import * as sessionControls from './src/host/session-controls.js'
 import * as jobs from './src/host/jobs.js'
-import * as workspacePanel from './src/host/workspace-panel.js'
 import * as im from './src/host/im/index.js'
 import * as externalApi from './src/host/api/index.js'
 import * as goalSkills from './src/host/goal-skills.js'
-import * as maintenanceSkills from './src/host/maintenance-skills.js'
-import * as issueReport from './src/host/issue-report.js'
-import * as manualSkills from './src/host/manual-skills.js'
 import * as legacyRoutes from './src/host/legacy-routes.js'
 import * as localAgents from './src/host/local-agents/index.js'
 import { installBotCodeMode } from './src/host/bot-code-mode.js'
@@ -98,7 +93,7 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, branding, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, issueReport, deepseekServices, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, workspacePanel, phone, im, externalApi, channel, remote, goalSkills, maintenanceSkills, manualSkills, legacyRoutes, localAgents]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, deepseekServices, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, phone, im, externalApi, channel, remote, goalSkills, legacyRoutes, localAgents]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.

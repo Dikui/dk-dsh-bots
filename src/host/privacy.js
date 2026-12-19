@@ -4,10 +4,9 @@
 // a shell can still reach any file the account can (see docs/plans).
 import { accessSync, constants as fsConstants, lstatSync, opendirSync, readFileSync, readlinkSync, statSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VAULT_SHELL_TOOL } from './constants.js'
-import { manualDirectory } from './manual-skills.js'
 import { within } from './folders.js'
 import { unquote } from './text.js'
 import { openSessions, retiredTaskSessionIds } from './threads.js'
@@ -4928,7 +4927,8 @@ export function install(rt) {
   const openFoldersOf = async (self, ownBot, moving, memo) => {
     const ownRegions = ownBot === undefined ? [] : await regionsOf(ownBot, memo)
     const ownSecretFiles = typeof self === 'string' && self !== '' ? join(rt.home, 'secret-files', self) : undefined
-    const open = [rt.workDirOf({ botId: self }), teamFolder(), teamMemory, moving ? undefined : memoryArchive, dirname(manualDirectory()), ownSecretFiles].filter(Boolean)
+    const skillsDir = join(dirname(fileURLToPath(import.meta.url)), 'skills').replace(`${sep}app.asar${sep}`, `${sep}app.asar.unpacked${sep}`)
+    const open = [rt.workDirOf({ botId: self }), teamFolder(), teamMemory, moving ? undefined : memoryArchive, skillsDir, ownSecretFiles].filter(Boolean)
     return [...(await Promise.all(open.map(dir => spellings(dir, memo)))).flat(), ...ownRegions]
   }
 
@@ -6773,7 +6773,6 @@ export function install(rt) {
     'job_output',
     'request_permission',
     'request_connector',
-    'prepare_ds_bot_issue',
     'web_search',
     'web_fetch',
     'skill',

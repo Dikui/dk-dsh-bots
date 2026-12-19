@@ -220,7 +220,6 @@ test('searchHits finds real granular settings across pages in both Chinese and E
     ['语音识别', 'svc-asr', 'deepseek-services', 'svc-asr'],
     ['导入 Cookie', 'browser-cookies', 'browser', 'browser-cookies'],
     ['静态加密', 'secret-encrypt', 'secrets', 'secret-encrypt'],
-    ['错误日志', 'feedback-error-log', 'feedback', 'feedback-error-log'],
     ['打开终端', 'shortcut:terminal', 'shortcuts', 'shortcut:terminal'],
     ['对话视图', 'dsh-item:transcript-view', 'general', 'transcript-view'],
   ]
@@ -337,7 +336,7 @@ test('every settingId declared in SEARCH_ENTRIES has a matching anchor in client
     'src/client/secret-card.js',
     'src/client/phone-page.js',
     'src/client/api-page.js',
-    'src/client/feedback.js',
+    'src/client/error-toast.js',
     'src/client/capability-settings.js',
     'src/client/notifications.js',
   ]

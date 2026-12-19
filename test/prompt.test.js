@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
 import { test } from 'node:test'
-import { manualDirectory } from '../src/host/manual-skills.js'
 import { install } from '../src/host/prompt.js'
 import { fakeContext } from './fake-ctx.js'
 import { install as installBuiltinPacks, BUILTIN_PACKS } from '../src/host/builtin-packs.js'
@@ -73,36 +71,12 @@ test('Bots are told how to open a PDF the user attached, once, in the shared pre
   assert.equal(prompt('group-worker'), prompt('worker'))
 })
 
-test('every Bot can read the manual directly when no skill loader is available', (t) => {
-  const { ctx, prompt } = start()
-  t.after(() => ctx.dispose())
-  for (const id of ['main', 'worker', 'group-worker']) {
-    assert.ok(prompt(id).includes(JSON.stringify(join(manualDirectory(), 'SKILL.md'))))
-    assert.match(prompt(id), /if you have no skill loader, use your read tool/)
-    assert.match(prompt(id), /linked references directly/)
-  }
-})
-
 test('the group relay and non-Bot sessions do not get progress instructions', (t) => {
   const { ctx, prompt } = start()
   t.after(() => ctx.dispose())
   assert.match(prompt('room'), /end your turn with an empty reply/)
   assert.doesNotMatch(prompt('room'), /progress|milestone/)
   assert.equal(prompt('outside'), '')
-})
-
-test('only Main Bot gets the ds-bot-maintenance and ds-bot-plugin-dev rules while worker and group-worker stay unchanged', (t) => {
-  const { ctx, prompt } = start()
-  t.after(() => ctx.dispose())
-  const maintenanceRule = '- When the user asks to inspect, diagnose, update, back up, migrate, or repair DS Bot itself, load the ds-bot-maintenance skill before acting, and never edit live team state or DSH files behind a running host.'
-  const pluginDevRule = '- When the user asks to build, install, or attach a plugin, MCP server, reusable skill, capability pack, or extension for DS Bot, load the ds-bot-plugin-dev skill before acting.'
-  const main = prompt('main')
-  assert.equal(main.split(maintenanceRule).length - 1, 1)
-  assert.equal(main.split(pluginDevRule).length - 1, 1)
-  const worker = prompt('worker')
-  assert.doesNotMatch(worker, /ds-bot-maintenance/)
-  assert.doesNotMatch(worker, /ds-bot-plugin-dev/)
-  assert.equal(prompt('group-worker'), worker)
 })
 
 test('Main Bot is told to give a new Bot a short role label, not a two-to-four character one', (t) => {

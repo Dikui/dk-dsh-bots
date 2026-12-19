@@ -493,7 +493,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     dismissQuestion: sessionId => after(call('dismiss-question', { sessionId })),
     answerView: (sessionId, viewId, action, values) => after(call('view-reply', { sessionId: partFor(sessionId), viewId, action, values })),
     dismissView: sessionId => after(call('dismiss-view', { sessionId: partFor(sessionId) })),
-    deleteBtw: (sessionId, cardId) => after(call('btw-delete', { sessionId, cardId })),
     answerApproval: (id, choice) => after(call('approval-answer', { id, choice })),
     computerSetEnabled: enabled => after(call('computer-set-enabled', { enabled })),
     computerSetLevel: (botId, level) => after(call('computer-set-level', { botId, level })),
@@ -1242,7 +1241,7 @@ export const SETTINGS_PANEL_IDS = new Set([
   'bots', 'groups', 'schedules',
   'connectors', 'im', 'phone', 'api',
   'computer', 'browser', 'capabilities', 'secrets',
-  'plugins', 'usage', 'feedback',
+  'plugins', 'usage',
 ])
 
 // Shared action assembler: builds the complete shared-view action surface from

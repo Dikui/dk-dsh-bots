@@ -19,7 +19,7 @@ test('assets/deep-view-rich.js is fresh and instantiates FlowView, MathView, and
   sandbox.self = sandbox
   sandbox.window = sandbox
   runInNewContext(source, sandbox)
-  assert.equal(typeof sandbox.__dsBotDeepViewRich__, 'function')
+  assert.equal(typeof sandbox.__dkDshBotsDeepViewRich__, 'function')
 
   const react = {
     Component: class {},
@@ -41,7 +41,7 @@ test('assets/deep-view-rich.js is fresh and instantiates FlowView, MathView, and
   const jsx = (type, props, key) => react.createElement(type, key !== undefined ? { ...(props ?? {}), key } : props)
   const jsxRuntime = { Fragment: react.Fragment, jsx, jsxs: jsx, jsxDEV: jsx }
   const requested = []
-  const mod = sandbox.__dsBotDeepViewRich__((id) => {
+  const mod = sandbox.__dkDshBotsDeepViewRich__((id) => {
     requested.push(id)
     if (id === 'react') return react
     if (id === 'react-dom') return { createPortal: node => node, flushSync: fn => fn() }

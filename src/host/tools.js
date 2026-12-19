@@ -2089,7 +2089,6 @@ export function install(rt) {
     description: `${showViewDescription({ where: 'your own chat or an IM-origin group' })} IM forms and multi-select views show instructions for replying with !card <code> and typed values. Group replies must mention the Bot. Bare codes never answer cards.`,
     parameters: {
       ...showViewParameters,
-      report_issue: { type: 'string', description: 'Only for DS Bot issue approval: use the exact arguments from prepare_ds_bot_issue' },
     },
     output,
     async execute(args, exec) {
@@ -2118,11 +2117,8 @@ export function install(rt) {
       const checked = resolved.shown
       const title = checked.title
       const view = checked.view
-      if (owner !== undefined && args.report_issue !== undefined) return 'Issue reports only work in your own chat.'
       if (!checked.interactive && args.await_reply === true) return 'This view has nothing to submit; call show_view with await_reply: false.'
       if (checked.interactive && args.await_reply === false) return 'This view has controls to submit, so it waits for the user\'s answer; call show_view without await_reply: false.'
-      const issueDraft = args.report_issue === undefined ? undefined : rt.claimIssueDraft?.(id, args.report_issue, checked)
-      if (args.report_issue !== undefined && issueDraft === undefined) return 'This draft changed or expired. Call prepare_ds_bot_issue again and use its exact arguments.'
       const revision = viewId === undefined ? undefined : (existing?.revision ?? 0) + 1
       if (viewId !== undefined) {
         rememberViewSnapshot(id, viewId, {
@@ -2169,7 +2165,6 @@ export function install(rt) {
         ...(typeof callSeq === 'number' && Number.isInteger(callSeq) ? { callSeq } : {}),
         title,
         view,
-        ...(issueDraft === undefined ? {} : { issueDraft }),
         ...(imOrigin === undefined ? {} : { imOrigin }),
         askedAt: Date.now(),
       }
@@ -2249,9 +2244,6 @@ export function install(rt) {
     } else if (!mainGroupToolsAvailable(id, s)) {
       for (const name of GROUP_ONLY_TOOLS) hidden.add(name)
       hidden.add('delete_group')
-    }
-    if (s.isGroup || s.hasTaskRoom) {
-      hidden.add('prepare_ds_bot_issue')
     }
     if (s.isTask && !s.preserveTaskPrefix) {
       for (const name of TASK_HIDDEN_TEAM_TOOLS) hidden.add(name)

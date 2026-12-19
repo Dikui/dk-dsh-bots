@@ -27,9 +27,6 @@ export const SEARCH_ENTRIES = [
   { id: 'locations', label: 'Locations', group: 'General', page: 'general', icon: 'general', settingId: 'locations', keywords: 'team workspace data location folder path directory 目录 位置 文件夹 总工作区 数据位置 路径' },
   { id: 'team-workspace', label: 'Team workspace', group: 'General', section: 'Locations', page: 'general', icon: 'general', settingId: 'team-workspace', keywords: 'workspace folder directory default path working dir 总工作区 工作目录 默认文件夹 文件夹 路径' },
   { id: 'data-location', label: 'Data location', group: 'General', section: 'Locations', page: 'general', icon: 'general', settingId: 'data-location', keywords: 'data folder move storage directory path 数据位置 数据目录 存储路径 迁移' },
-  { id: 'network', label: 'Proxy', group: 'General', section: 'Network', page: 'general', icon: 'general', settingId: 'network-proxy', requiresDesktopProxy: true, keywords: 'network proxy http https socks socks5 pac system direct custom clash tun vpn 代理 网络代理 网络 系统代理 直连 自定义 科学上网' },
-  { id: 'network-proxy-address', label: 'Proxy address', group: 'General', section: 'Network', page: 'general', icon: 'general', settingId: 'network-proxy', requiresDesktopProxy: true, keywords: 'proxy url host port http socks5 clash 代理地址 代理端口 地址' },
-  { id: 'network-proxy-bypass', label: 'Bypass', group: 'General', section: 'Network', page: 'general', icon: 'general', settingId: 'network-proxy', requiresDesktopProxy: true, keywords: 'proxy bypass no proxy localhost direct exclude 绕过代理 代理排除 直连名单' },
   { id: 'mode', label: 'Classic Agent mode', group: 'General', section: 'Mode', page: 'general', icon: 'general', settingId: 'surface-mode', requiresSurface: true, keywords: 'bot mode agent mode surface classic switch 经典模式 经典 Agent 模式 切换模式' },
   { id: 'memory', label: 'Bring up related memory', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'memory-recall', expandAdvanced: true, keywords: 'memory bring up related memory group bot team memory size recall limits auto 记忆 自动召回 召回 相关记忆 上限' },
   { id: 'memory-review', label: 'Automatic memory review', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review', expandAdvanced: true, requiresMemoryReview: true, keywords: 'model memory review provider automatic 自动记忆审查 自动审查 记忆 审查 模型' },
@@ -121,11 +118,6 @@ export const SEARCH_ENTRIES = [
   // Plugins & Usage
   { id: 'plugins', label: 'Plugins', group: 'Plugins', page: 'plugins', icon: 'plugins', isPage: true, keywords: 'plugin extension browser ego playwright mcp registry catalog 插件 扩展 浏览器 市场 仓库' },
   { id: 'usage', label: 'Usage', group: 'Usage', page: 'usage', icon: 'usage', isPage: true, keywords: 'tokens cost stats chart spend 用量 统计 消耗 费用' },
-
-  // Feedback
-  { id: 'feedback', label: 'Feedback', group: 'About DS Bot', page: 'feedback', icon: 'feedback', isPage: true, keywords: 'bug error log diagnostics issue report 反馈 报错 日志 诊断 问题反馈' },
-  { id: 'feedback-diagnostics', label: 'Diagnostics', group: 'About DS Bot', section: 'Feedback', page: 'feedback', icon: 'feedback', settingId: 'feedback-diagnostics', keywords: 'diagnostics copy report system info 诊断信息 复制诊断' },
-  { id: 'feedback-error-log', label: 'Error log', group: 'About DS Bot', section: 'Feedback', page: 'feedback', icon: 'feedback', settingId: 'feedback-error-log', keywords: 'error log recent errors open log file 错误日志 最近错误 日志文件' },
 ]
 
 // DSH general items dynamically placed under General → Advanced (when registered by host/plugins).

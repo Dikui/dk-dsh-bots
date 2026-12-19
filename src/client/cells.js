@@ -34,8 +34,6 @@ import { consumeEarlierPages, peekEarlierPage, peekEarlierPages, primeEarlierPag
 import { noHover, useViewport, viewBottom } from './motion.js'
 import { HoverTip, createHoverGroup } from './ui/hover.js'
 import { measureScrollFade } from './ui/scroll-fade.js'
-import { BtwCardView } from './btw.js'
-import { partIndexOf, withBtwRows } from './btw-model.js'
 import { EarlierUserAttachments, PresentedFiles, ViaTag } from './user-message.js'
 import { botReactionIdentity, firstPendingLegacyKey, postReactionIdentity, readReactionsFor } from './reaction-key.js'
 import { layoutOf, thinkingShown } from './themes.js'
@@ -648,7 +646,7 @@ function SpeakerHead({ bot, time }) {
     Number.isFinite(time) ? h('span', { className: 'bt-group-time', title: clockLabel(time) }, messageClock(time)) : null)
 }
 
-const CHAIN_BREAK_SEL = '.bt-group-msg, .bt-umsg, .bt-urow, [data-bt-flow-kind=user], [data-bt-flow-kind=command-input], .bt-q-inline, .bt-event, .bt-time-sep, .bt-new-sep, .bt-part-line, .bt-btw-card, .bt-learn-card'
+const CHAIN_BREAK_SEL = '.bt-group-msg, .bt-umsg, .bt-urow, [data-bt-flow-kind=user], [data-bt-flow-kind=command-input], .bt-q-inline, .bt-event, .bt-time-sep, .bt-new-sep, .bt-part-line, .bt-learn-card'
 export function syncGroupChains(flow) {
   const items = [...flow.querySelectorAll(CHAIN_BREAK_SEL)]
   for (let i = 0; i < items.length; i += 1) {
@@ -956,17 +954,15 @@ export function mergeEarlierPage(pages, page, fallbackPartIndex) {
   const actualPartIndex = Number.isInteger(page.partIndex) ? page.partIndex : fallbackPartIndex
   const next = pages.slice()
   const at = next.findIndex(entry => entry.partIndex === actualPartIndex)
-  // The host sends a part's aside cards on every page of that part.
-  const btw = Array.isArray(page.btw) ? page.btw : (at >= 0 ? next[at].btw : [])
-  if (at >= 0) next[at] = { partIndex: actualPartIndex, items: [...incoming, ...next[at].items], btw }
-  else next.push({ partIndex: actualPartIndex, items: incoming, btw })
+  if (at >= 0) next[at] = { partIndex: actualPartIndex, items: [...incoming, ...next[at].items] }
+  else next.push({ partIndex: actualPartIndex, items: incoming })
   next.sort((a, b) => a.partIndex - b.partIndex)
   return next
 }
 
 export function earlierItems(pages, { cursor, loading } = {}) {
   const items = []
-  for (const page of pages) items.push(...withBtwRows(page.items, page.btw))
+  for (const page of pages) items.push(...(Array.isArray(page?.items) ? page.items : []))
   // Drop trailing dividers from empty earlier parts right above the current part's own
   // divider, and drop leading dividers once all earlier history is loaded with nothing above.
   while (items.at(-1)?.kind === 'divider') items.pop()
@@ -996,6 +992,16 @@ export function earlierJumpStep(view, { messageId, pages, retried }) {
 }
 
 export { peekEarlierPage, peekEarlierPages, primeEarlierPage, primeEarlierPages }
+
+function partChain(bot) {
+  return [...(bot?.parts ?? []), bot?.sessionId].filter(id => typeof id === 'string' && id !== '')
+}
+
+// Same index the host uses: an explicit cursor part, otherwise the part before this one.
+function partIndexOf(bot, sessionId, cursor) {
+  if (Number.isInteger(cursor?.part)) return cursor.part
+  return partChain(bot).indexOf(sessionId) - 1
+}
 
 function viewFromPrimed(sessionId, entries, partIndexFor) {
   let pages = []
@@ -1072,8 +1078,7 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scro
     actions.earlier(sessionId, cursor, typeof renderDeliverables === 'function').then((page) => {
       if (mine !== generation.current) return
       busy.current = false
-      const hasVisible = (Array.isArray(page?.items) && page.items.some(item => item?.kind !== 'divider'))
-        || (Array.isArray(page?.btw) && page.btw.length > 0)
+      const hasVisible = Array.isArray(page?.items) && page.items.some(item => item?.kind !== 'divider')
       if (auto) {
         if (hasVisible) autoScan.current.empty = 0
         else autoScan.current.empty += 1
@@ -1196,17 +1201,13 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scro
     observer.observe(node)
     return () => observer.disconnect()
   }, [view.cursor, view.loading, view.failed, scrollRoot])
-  const removeBtw = useCallback(cardId => setView(current => ({
-    ...current,
-    pages: current.pages.map(page => ({ ...page, btw: page.btw.filter(card => card?.id !== cardId) })),
-  })), [])
   const { items, hasContent } = earlierItems(view.pages, view)
   return h('div', { className: 'bt-earlier', role: 'feed', 'aria-label': t('Earlier messages'), 'aria-busy': view.loading },
     h('div', { ref: top, className: 'bt-earlier-top' },
       view.loading ? h(Shimmer, null, t('Loading earlier messages…'))
         : view.failed ? h('button', { type: 'button', className: 'bt-soft', onClick: () => load(view.cursor) }, t('Couldn’t load earlier messages · Retry'))
           : view.cursor ? h('button', { type: 'button', className: 'bt-soft', onClick: () => load(view.cursor) }, t('Load earlier')) : null),
-    h(ChatRows, { items, sessionId, roster, actions, useUi, openFile, onBtwDelete: removeBtw, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }),
+    h(ChatRows, { items, sessionId, roster, actions, useUi, openFile, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }),
     hasContent ? h(PartLine, { time: view.startedAt }) : null)
 }
 
@@ -1231,7 +1232,6 @@ function stableChatRowBaseKey(row) {
   switch (row.kind) {
     case 'post': return `${seg}post:${safeKeyPart(row.seq) || safeKeyPart(row.time)}:${safeKeyPart(row.botId)}`
     case 'view': return `${seg}view:${safeKeyPart(row.callId) || safeKeyPart(row.time)}`
-    case 'btw': return `${seg}btw:${safeKeyPart(row.card?.id) || safeKeyPart(row.time)}`
     case 'divider': return `${seg}divider:${safeKeyPart(row.time)}`
     case 'bot': return `${seg}bot:${safeKeyPart(row.seq) || safeKeyPart(row.time)}`
     case 'relay': return `${seg}relay:${safeKeyPart(row.reply?.botId)}:${safeKeyPart(row.reply?.kind)}:${safeKeyPart(row.time) || safeKeyPart(row.reply?.time)}`
@@ -1397,7 +1397,7 @@ const stableEventOpen = (row, selfId, otherId, actions) => {
 // `useUi` gives a block its reactions and its Reply tool.
 // Each row component is individually memoized with stable keys and stable props so
 // appending a new group message (or prepending an earlier page) skips unchanged rows.
-function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker = true, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale }) {
+function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker = true, openFile, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale }) {
   if (!row || typeof row !== 'object') return null
   const cardBoundary = (name, element) => wrapCellBoundary(element, {
     key,
@@ -1455,7 +1455,6 @@ function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, c
       const reply = speaker ? h(Fragment, { key }, h(SpeakerHead, { bot: speaker, time: row.time }), bubbles) : bubbles
       return wrapBotReply ? wrapBotReply(reply, partSessionId, key) : reply
     }
-    case 'btw': return cardBoundary('btw', h(BtwCardView, { key, card: row.card, sessionId, actions, onDeleted: onBtwDelete }))
     case 'post':
       // A member's message in a group's earlier part, as the live row shows it.
       // Preprocess and render inside the card boundary child so malformed fields
@@ -1497,7 +1496,7 @@ function chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, c
   }
 }
 
-export function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, clock = false, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
+export function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, clock = false, openFile, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }) {
   const selfId = roster?.byId?.[sessionId]?.id
   const hasUi = typeof useUi === 'function' && useUi !== NOOP_UI
   const visit = useUi(state => state?.visits?.[sessionId])
@@ -1629,7 +1628,7 @@ export function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, c
     if (row.kind === 'divider') {
       before = undefined
       prevBotRun = null
-      return [chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker: true, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale })]
+      return [chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys, showSpeaker: true, openFile, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale })]
     }
     const pause = clock && Number.isFinite(row.time) && (before === undefined || row.time - before >= SEPARATOR_GAP_MS)
     if (Number.isFinite(row.end ?? row.time)) before = row.end ?? row.time
@@ -1642,7 +1641,7 @@ export function ChatRows({ items, sessionId, roster, actions, useUi = NOOP_UI, c
     // `claimedPostKeys` is only consulted for earlier-part rows (see reaction-key.js);
     // omitting it on current-part rows preserves `MemoGroupPostRow` memoization on appends.
     const rowClaimedKeys = row.sessionId !== undefined && row.sessionId !== sessionId ? claimedPostKeys : undefined
-    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys: rowClaimedKeys, showSpeaker, openFile, onBtwDelete, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale })
+    const shown = chatRow(row, key, { sessionId, selfId, roster, actions, useUi, hasUi, claimedPostKeys: rowClaimedKeys, showSpeaker, openFile, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply, locale })
     const showNew = clock && !newShown && unseenSince(visit, row.time)
     if (showNew) newShown = true
     const out = []

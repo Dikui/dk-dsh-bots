@@ -52,7 +52,7 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
   'create_bot', 'update_bot', 'delete_bot', 'stop_bot', 'note_bot',
   'create_group', 'update_group', 'delete_group', 'group_relay',
   'delegate_work', 'cancel_work', 'ask_back', 'answer_work', 'post_to_group', 'send_message',
-  'ask_user', 'show_view', 'present', 'open_canvas', 'open_reader', 'prepare_ds_bot_issue',
+  'ask_user', 'show_view', 'present', 'open_canvas', 'open_reader',
   'request_secret', 'request_connector', 'retry_connector',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',

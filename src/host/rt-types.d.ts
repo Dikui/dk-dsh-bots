@@ -178,16 +178,6 @@ export interface HostRuntime {
   browserOpen: any
   /** @owner src/host/browser.js */
   browserOpenUrl: any
-  /** @owner src/host/btw.js */
-  btwCachedParts: any
-  /** @owner src/host/btw.js */
-  btwDelete: any
-  /** @owner src/host/btw.js */
-  btwDispose: any
-  /** @owner src/host/btw.js */
-  btwPartCards: any
-  /** @owner src/host/btw.js */
-  btwView: any
   /** @owner src/host/parts.js */
   buildWorkerPrompt: any
   /** @owner src/host/memory.js */
@@ -292,8 +282,6 @@ export interface HostRuntime {
   checkRunawayBeforeStep: any
   /** @owner src/host/privacy.js */
   checkWorkVisibility: any
-  /** @owner src/host/issue-report.js */
-  claimIssueDraft: any
   /** @owner src/host/im/index.js */
   classifyRoomUserSource: any
   /** @owner src/host/extra-folders.js */
@@ -698,8 +686,6 @@ export interface HostRuntime {
   hasRoomReportFor: any
   /** @owner src/host/bot-tasks.js */
   hasRoomTasks: any
-  /** @owner src/host/session-controls.js */
-  hasSessionControlEndpoint: any
   /** @owner src/host/turns.js */
   hasSubagents: any
   /** @owner src/host/parts.js */
@@ -822,8 +808,6 @@ export interface HostRuntime {
   isPrivate: any
   /** @owner src/host/privacy.js */
   isPrivatePathBlocked: any
-  /** @owner src/host/workspace-panel.js */
-  isProtectedData: any
   /** @owner src/host/store.js */
   isRetiring: any
   /** @owner src/host/groups.js */
@@ -900,7 +884,7 @@ export interface HostRuntime {
   liveOf: any
   /** @owner src/host/turns.js */
   liveRoomActivityJobTurn: any
-  /** @owner src/host/btw.js, src/host/side.js, src/host/store.js (legacy overwrite) */
+  /** @owner src/host/side.js, src/host/store.js (legacy overwrite) */
   load: any
   /** @owner src/host/capabilities.js */
   loadedPacksOf: any
@@ -1296,7 +1280,7 @@ export interface HostRuntime {
   redactSecrets: any
   /** @owner src/host/parts.js */
   redriveInbox: any
-  /** @owner src/host/btw.js, src/host/side.js, src/host/store.js (legacy overwrite) */
+  /** @owner src/host/side.js, src/host/store.js (legacy overwrite) */
   refresh: any
   /** @owner src/host/computer/index.js */
   refreshComputer: any
@@ -1366,12 +1350,6 @@ export interface HostRuntime {
   resolveWork: any
   /** @owner src/host/handoffs.js */
   resolveWorkForSession: any
-  /** @owner src/host/workspace-panel.js */
-  resolveWorkspaceRoot: any
-  /** @owner src/host/workspace-panel.js */
-  resolveWorkspaceRoots: any
-  /** @owner src/host/workspace-panel.js */
-  resolveWorkspaceTarget: any
   /** @owner src/host/parts.js */
   restoreStepInput: any
   /** @owner src/host/turns.js */
@@ -1520,8 +1498,6 @@ export interface HostRuntime {
   servicePrefs: any
   /** @owner src/host/deepseek-services.js */
   servicesStatus: any
-  /** @owner src/host/session-controls.js */
-  sessionControlsEndpoint: any
   /** @owner src/host/session-follow.js */
   sessionEndpoint: any
   /** @owner src/host/folders.js */
@@ -1558,8 +1534,6 @@ export interface HostRuntime {
   setTeamWorkspace: any
   /** @owner src/host/turns.js */
   settleEffortReplay: any
-  /** @owner src/host/issue-report.js */
-  settleIssueReport: any
   /** @owner src/host/groups.js */
   settleRoomBatches: any
   /** @owner src/host/room-reports.js */
@@ -1676,8 +1650,6 @@ export interface HostRuntime {
   syncScopedSession: any
   /** @owner src/host/tools.js */
   syncScopedTools: any
-  /** @owner src/host/workspace-panel.js */
-  syncTerminalOwners: any
   /** @owner src/host/request-tags.js */
   tagUsage: any
   /** @owner src/host/im/index.js */
@@ -1716,10 +1688,6 @@ export interface HostRuntime {
   teamWriteAccess: any
   /** @owner src/host/store.js */
   teamWriteLease: any
-  /** @owner src/host/workspace-panel.js */
-  terminalDispose: any
-  /** @owner src/host/workspace-panel.js */
-  terminalEndpoint: any
   /** @owner src/host/thinking.js */
   thinkingOf: any
   /** @owner src/host/memory.js */
@@ -1828,10 +1796,6 @@ export interface HostRuntime {
   workRefOf: any
   /** @owner src/host/groups.js */
   workRoomTurn: any
-  /** @owner src/host/workspace-panel.js */
-  workspaceEndpoint: any
-  /** @owner src/host/workspace-panel.js */
-  workspaceMediaRequest: any
   /** @owner src/host/models.js */
   workspaceModels: any
   /** @owner src/host/handoffs.js */
@@ -1848,8 +1812,6 @@ export interface HostRuntime {
   // Documented external / host / test injection seams
   /** @externalHook test timing override in capabilities.js */
   capabilityEnsureTimeoutMs?: any
-  /** @externalHook desktop/test PDF converter hook in workspace-panel.js */
-  convertOfficeToPdf?: any
   /** @externalHook test backoff override in dsh-adapter.js */
   coordinationTransientRetryBackoffMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
@@ -1860,16 +1822,12 @@ export interface HostRuntime {
   dispatchFlushTimeoutMs?: any
   /** @externalHook optional event-driven router hook in api/routes.js */
   eventsIngest?: any
-  /** @externalHook desktop Electron host IPC bridge in workspace-panel.js */
-  hostIpc?: any
   /** @externalHook test write-drain sync-point hook in im/index.js */
   imRemoveDrainProbe?: any
   /** @externalHook test write-barrier hook in im/index.js */
   imRuntimeWriteBarrier?: any
   /** @externalHook test/host memory snapshot size hook in parts.js */
   memorySnapshotBytes?: any
-  /** @externalHook desktop Electron host opener in workspace-panel.js */
-  openWorkspacePath?: any
   /** @externalHook test override allowing loopback push endpoints in phone.js */
   pushAllowLoopbackHttp?: any
   /** @externalHook test/host fetch override in phone.js */
@@ -1884,20 +1842,4 @@ export interface HostRuntime {
   schedulerRetryMaxMs?: any
   /** @externalHook test timing override in channel.js */
   sendConfirmWaitMs?: any
-  /** @externalHook test shell detection override in workspace-panel.js */
-  shellDetectOptions?: any
-  /** @externalHook test platform override in workspace-panel.js */
-  watchPlatform?: any
-  /** @externalHook test watcher override in workspace-panel.js */
-  watchWorkspaceDir?: any
-  /** @externalHook test timing override in workspace-panel.js */
-  workspaceWatchDebounceMs?: any
-  /** @externalHook test timing override in workspace-panel.js */
-  workspaceWatchMaxWaitMs?: any
-  /** @externalHook test timing override in workspace-panel.js */
-  workspaceWatchOrphanGraceMs?: any
-  /** @externalHook test polling cap override in workspace-panel.js */
-  workspaceWatchPollMaxEntries?: any
-  /** @externalHook test polling interval override in workspace-panel.js */
-  workspaceWatchPollMs?: any
 }

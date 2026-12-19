@@ -34,7 +34,6 @@ import { HeaderPill } from './header.js'
 import { watchAgentTerminals } from './agent-terminals.js'
 import { ComposerPlus, ComposerVoice, DraftKeeper, menuIcons } from './composer.js'
 import { CHATS_SOURCE, atSources } from './at-menu.js'
-import { BtwTurnTail } from './btw.js'
 import { SIDE_CSS, sideSource } from './side-chat.js'
 import { SIDE_APP_CSS } from './side-app-styles.js'
 import { botSpeech, closingReplyText } from './speech.js'
@@ -87,7 +86,7 @@ import { steerQueued } from './enter-steer.js'
 import { installCommandActions } from './command-actions.js'
 import { newPartSource } from './new-part-source.js'
 import { RIGHTBAR_ATTRIBUTES, columnOpened, createSwitchWindow, drawerOpened, rightColumnOpen } from './right-panel.js'
-import { ErrorToast, FEEDBACK_CSS } from './feedback.js'
+import { ErrorToast, ERROR_TOAST_CSS } from './error-toast.js'
 import { INBOX_CSS } from './inbox.js'
 import { WORKER_CSS } from './worker-panel.js'
 import { MEMBER_CSS } from './member-status.js'
@@ -1085,7 +1084,7 @@ export function apply(ctx) {
     [SCHEDULE_CSS, 'schedules'],
     [APPEARANCE_PAGE_CSS, 'appearance-page'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],
-    [FEEDBACK_CSS, 'feedback'],
+    [ERROR_TOAST_CSS, 'error-toast'],
     [MEMBER_CSS, 'members'],
     [APPROVAL_CARD_CSS, 'approvals'],
     [TASK_CSS, 'tasks'],
@@ -1149,9 +1148,6 @@ export function apply(ctx) {
     // DSH's own turn tail stays, so what other plugins add there shows, such as the
     // cards of the files a turn delivered; its copy and branch row is hidden.
     () => shadow('conversation.chat.turnTail', { id: 'bot-turn-separators', order: 1000, inject: face }, TurnTailCell),
-    // A side question is not a transcript row. After its snapshot turn closes it
-    // sits on that turn's tail, ahead of the time separator.
-    () => shadow('conversation.chat.turnTail', { id: 'bot-btw', order: 800, priority: BOT_PRIORITY, inject: face }, BtwTurnTail),
     () => shadow('conversation.chat.turnTail', { id: 'bot-learning', order: 850, priority: BOT_PRIORITY, inject: face }, LearningTurnTail),
     // The cards of the files a turn delivered get a Save action beside DSH's own
     // actions, so a phone browser can put the file on the device.

@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { referencesApiFile } from '../src/host/privacy.js'
-import { manualDirectory } from '../src/host/manual-skills.js'
 import { fakeApproval, fakeContext } from './fake-ctx.js'
 
 let rt
@@ -920,9 +919,10 @@ test('bundled skill references stay readable under a data root with a private Bo
   const { rt, run, home, stop } = await start()
   t.after(stop)
   const reader = (await rt.createBot({ name: 'Reader' })).id
-  rt.dshHome = dirname(dirname(manualDirectory()))
-  const reference = join(manualDirectory(), 'references', 'settings.md')
-  assert.ok(readFileSync(reference, 'utf8').includes('# Settings reference'))
+  const goalGrillDir = join(process.cwd(), 'src', 'host', 'skills', 'goal-grill')
+  rt.dshHome = dirname(dirname(goalGrillDir))
+  const reference = join(goalGrillDir, 'SKILL.md')
+  assert.ok(readFileSync(reference, 'utf8').length > 0)
   assert.deepEqual(await run('read', { file_path: reference }, reader), { ran: true })
   for (const file of [join(rt.dshHome, 'private-data.json'), join(home, 'state.json')]) {
     const result = await run('read', { file_path: file }, reader)

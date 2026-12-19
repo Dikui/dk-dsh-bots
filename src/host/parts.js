@@ -6705,8 +6705,8 @@ export function install(rt) {
     const more = !hitFloor && page.hasMore && events.length > 0
     if (steps === true) await applySteps(items, events, part.sessionId, options)
     // The line above a part's first message marks where it began. Skip a bare divider
-    // for a single-page part that has no visible items or aside cards of its own.
-    const hasPartRows = items.length > 0 || options.hasBtw === true || Number.isInteger(cursor?.beforeSeq)
+    // for a single-page part that has no visible items of its own.
+    const hasPartRows = items.length > 0 || Number.isInteger(cursor?.beforeSeq)
     if (!more && index > 0 && hasPartRows) items.unshift({ kind: 'divider', time: part.startedAt })
     return { items, cursor: more ? { part: index, beforeSeq: events[0].seq } : index > 0 ? { part: index - 1 } : null }
   }
@@ -6723,17 +6723,14 @@ export function install(rt) {
     if (at <= 0 || index < 0 || index >= at) return { items: [], cursor: null, startedAt: parts[at]?.startedAt ?? null }
     let nextCursor = cursor
     while (index >= 0) {
-      // Aside cards belong to the part that was current when they were asked, so
-      // they ride along with that part's history instead of the team view.
-      const btw = botId === undefined ? [] : (await rt.btwPartCards?.(botId, parts[index].sessionId)) ?? []
-      const page = await partPage(parts, index, nextCursor, false, { hasBtw: btw.length > 0, deliverables })
-      const hasContent = page.items.some(item => item.kind !== 'divider') || btw.length > 0
+      const page = await partPage(parts, index, nextCursor, false, { deliverables })
+      const hasContent = page.items.some(item => item.kind !== 'divider')
       const emptyWholePart = !hasContent && !Number.isInteger(nextCursor?.beforeSeq) && (page.cursor === null || page.cursor.part !== index)
-      if (!emptyWholePart || page.cursor === null) return { ...page, btw, partIndex: index, startedAt: parts[at].startedAt }
+      if (!emptyWholePart || page.cursor === null) return { ...page, partIndex: index, startedAt: parts[at].startedAt }
       index = page.cursor.part
       nextCursor = page.cursor
     }
-    return { items: [], cursor: null, btw: [], startedAt: parts[at].startedAt }
+    return { items: [], cursor: null, startedAt: parts[at].startedAt }
   }
 
   // A Bot's whole own chat, newest page first: the current part, then the earlier

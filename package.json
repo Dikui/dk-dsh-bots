@@ -25,7 +25,6 @@
   "main": "plugin.js",
   "exports": {
     ".": "./plugin.js",
-    "./socket-tos-guard": "./src/host/socket-tos-guard.js",
     "./client": "./client.js",
     "./deep-view/core": "./src/deep-view/core.js",
     "./deep-view/fence-languages": "./src/deep-view/fence-languages.js",
@@ -52,7 +51,6 @@
     "web-fetch.js",
     "code-mode.js",
     "cordis.patch.yml",
-    "assets/pwa/",
     "README.md",
     "LICENSE",
     "NOTICE"

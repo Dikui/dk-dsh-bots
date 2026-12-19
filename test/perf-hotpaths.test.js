@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
+import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
@@ -10,7 +10,6 @@ import { build } from 'esbuild'
 import { redactor } from '../src/host/secrets.js'
 import { homeLock } from '../src/host/home-lock.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
-import { createWorkspaceSearcher, isGitignored, parseGitignore } from '../src/host/workspace-search.js'
 import { mentionSpans } from '../src/shared/mentions.js'
 import { createSource } from '../src/client/sources.js'
 import { teamActions } from '../src/client/team-core/actions.js'
@@ -249,28 +248,3 @@ test('home-lock.js owns() stays accurate after external replacement and unlink',
   lock.release()
 })
 
-test('workspace-search.js fast gitignore rules match semantics and still block escaping symlinks', async () => {
-  const rules = parseGitignore('dist/\n*.log\n!keep.log\n/root-only.txt\n')
-  assert.equal(isGitignored(rules, 'dist', true), true)
-  assert.equal(isGitignored(rules, 'dist', false), false)
-  assert.equal(isGitignored(rules, 'a/b/debug.log', false), true)
-  assert.equal(isGitignored(rules, 'a/b/keep.log', false), false)
-  assert.equal(isGitignored(rules, 'root-only.txt', false), true)
-  assert.equal(isGitignored(rules, 'sub/root-only.txt', false), false)
-
-  const wsDir = makeTemp('dsb-ws-sec-')
-  const outside = makeTemp('dsb-ws-out-')
-  writeFileSync(join(outside, 'secret-target.txt'), 'secret')
-  writeFileSync(join(wsDir, 'normal-target.txt'), 'ok')
-  writeFileSync(join(wsDir, 'other.txt'), 'ok')
-  symlinkSync(join(outside, 'secret-target.txt'), join(wsDir, 'escape-target.txt'))
-
-  const realRoot = realpathSync.native(wsDir)
-  const searcher = createWorkspaceSearcher({
-    withinRoot: (p, r) => p === r || p.startsWith(`${r}${sep}`),
-    isProtectedData: async () => false,
-  })
-  const res = await searcher.search({ realRoot, query: 'target', batchMs: 2000 })
-  assert.deepEqual(res.entries.map(e => e.name), ['normal-target.txt'])
-  searcher.dispose()
-})

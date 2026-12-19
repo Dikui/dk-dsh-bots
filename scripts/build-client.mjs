@@ -87,7 +87,7 @@ export async function bundleDeepViewRich() {
   if (result.outputFiles.length !== 1) throw new Error(`bundleDeepViewRich expected 1 output file, got ${result.outputFiles.length}`)
   return [
     '// Generated from src/deep-view/react/rich-bundle.js by `npm run build` (scripts/build-client.mjs). Do not edit by hand.',
-    'globalThis.__dsBotDeepViewRich__ = (require) => {',
+    'globalThis.__dkDshBotsDeepViewRich__ = (require) => {',
     'const module = { exports: {} }',
     result.outputFiles[0].text.trimEnd(),
     'return module.exports',

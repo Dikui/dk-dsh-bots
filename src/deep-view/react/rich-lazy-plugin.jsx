@@ -7,7 +7,7 @@ import ReactDOM from 'react-dom'
 import { english } from './ui.jsx'
 
 export const DEEP_VIEW_RICH_ROUTE = 'api/bot/deep-view-rich.js'
-const GLOBAL_FACTORY_KEY = '__dsBotDeepViewRich__'
+const GLOBAL_FACTORY_KEY = '__dkDshBotsDeepViewRich__'
 const COMPONENT_KEYS = { math: 'MathView', flow: 'FlowView', map: 'MapView' }
 
 let loadedModule = null

@@ -593,7 +593,7 @@ test('rich-lazy-plugin createRichHostRequire provides react/jsx-runtime and inst
   sandbox.self = sandbox
   sandbox.window = sandbox
   runInNewContext(richSource, sandbox)
-  const richMod = sandbox.__dsBotDeepViewRich__(hostRequire)
+  const richMod = sandbox.__dkDshBotsDeepViewRich__(hostRequire)
   assert.equal(typeof richMod.FlowView, 'function')
   assert.equal(typeof richMod.MathView, 'function')
   assert.equal(typeof richMod.MapView, 'function')

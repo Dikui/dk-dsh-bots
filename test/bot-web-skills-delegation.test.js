@@ -206,7 +206,7 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
   const noskillNames = await namesOf(noskillAgent)
 
   // Global & native layers must NEVER contain Bot-owned skills.
-  for (const botSkill of ['goal-grill', 'ds-bot-maintenance', 'ds-bot-manual', 'team-playbook']) {
+  for (const botSkill of ['goal-grill', 'team-playbook']) {
     assert.equal(globalNames.includes(botSkill), false, `global skills must exclude ${botSkill}`)
     assert.equal(nativeNames.includes(botSkill), false, `native agent must exclude ${botSkill}`)
     assert.equal(stdNames.includes(botSkill), true, `std agent must see ${botSkill} on ctx.skills`)
@@ -294,9 +294,9 @@ test('host with global dsh-tool-skill lets standard Bot inherit native skill wit
 
   // Standard inherit Bot gets exact global native `skill` tool without shadowing and suppresses duplicate bot-skills prose.
   assert.equal(tools.get('skill', stdAgent), nativeSkillTool)
-  const stdRes = await runTool(stdAgent, 'skill', { name: 'ds-bot-manual' })
+  const stdRes = await runTool(stdAgent, 'skill', { name: 'office' })
   assert.equal(stdRes.isError, false)
-  assert.match(JSON.stringify(stdRes.content), /native-dsh-skill:ds-bot-manual/)
+  assert.match(JSON.stringify(stdRes.content), /native-dsh-skill:office/)
   assert.equal(nativeCalls, 1)
   assert.equal(hostCtx.sections.get('bot-skills').text({ agent: stdAgent }), '')
 

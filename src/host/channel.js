@@ -1,8 +1,6 @@
 // Client channel: the team view the browser renders, and the POST /api/bot endpoints.
 import { randomUUID } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { PUBLISH_ISSUE } from './issue-report.js'
-import { install as installBtw } from './btw.js'
 import { install as installSide } from './side.js'
 import { handoffReply, partsRoutes, questionReply, viewReply } from './parts.js'
 import { threadCurrentOfPart, threadOfPart } from './threads.js'
@@ -64,7 +62,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
   'learning-answer',
   'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'usage-summary', 'memory-edit', 'memory-add', 'markdown-image', 'image',
-  'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send', 'btw-delete',
+  'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send',
   'side-new', 'side-ask', 'side-cancel', 'side-close',
   'browser-frame', 'browser-wait', 'browser-result', 'browser-takeover', 'browser-give-back', 'browser-stop',
   'im-add', 'im-update', 'im-remove', 'im-pair', 'im-unpair', 'im-chat', 'im-retry', 'im-login-start', 'im-login-wait',
@@ -87,16 +85,6 @@ export const PREFIX_CHANNEL_ROUTES = Object.freeze([
     ]),
   }),
   Object.freeze({
-    domain: 'workspace',
-    prefix: 'workspace-',
-    names: Object.freeze(['changes', 'unwatch', 'search', 'read', 'open', 'list', 'watch']),
-  }),
-  Object.freeze({
-    domain: 'terminal',
-    prefix: 'terminal-',
-    names: Object.freeze(['shells', 'list', 'open', 'read', 'clear', 'rename', 'input', 'resize', 'close']),
-  }),
-  Object.freeze({
     domain: 'plugins',
     prefix: 'plugins-',
     names: Object.freeze([
@@ -109,14 +97,6 @@ export const PREFIX_CHANNEL_ROUTES = Object.freeze([
     domain: 'session-follow',
     prefix: 'session-',
     names: Object.freeze(['page']),
-  }),
-  Object.freeze({
-    domain: 'session-controls',
-    prefix: 'session-',
-    names: Object.freeze([
-      'controls', 'permission', 'commands', 'command-run', 'skills', 'files',
-      'question-answer', 'question-dismiss', 'question-hold', 'queue-update',
-    ]),
   }),
   Object.freeze({
     domain: 'jobs',
@@ -226,7 +206,6 @@ const MEMORY_LIMIT_MAX = 200_000
 export { errorCode }
 
 export function install(rt) {
-  installBtw(rt)
   installSide(rt)
   const { ctx, state } = rt
 
@@ -587,9 +566,6 @@ export function install(rt) {
     views: publicCards(state.views),
     resolvedViews: state.resolvedViews ?? {},
     closedCards: state.closedCards ?? {},
-    // Aside answers of each Bot's current part, newest first. Not part of the
-    // model-visible history; earlier parts send their cards on their own pages.
-    btwCards: rt.btwView?.() ?? {},
     // Each Bot's side chats, in creation order. The answers never join the
     // model-visible history; the side panel reads them here.
     sideChats: rt.sideView?.() ?? {},
@@ -745,7 +721,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'speech-catalog', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'session-controls', 'session-commands', 'session-skills', 'session-files', 'workspace-list', 'workspace-search', 'workspace-read', 'workspace-changes', 'workspace-watch', 'workspace-unwatch', 'workspace-open', 'terminal-shells', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'speech-catalog', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
   READS.add('local-agent-quota')
   READS.add('local-agent-quotas')
 
@@ -1722,12 +1698,6 @@ export function install(rt) {
           notifySendConfirmed(confirmed)
           return ok(true)
         }
-        case 'btw-delete': {
-          if (typeof rt.btwDelete !== 'function') return fail('Aside cards are off on this host', 'bot/not-found')
-          if (typeof body.sessionId !== 'string' || body.sessionId === '' || typeof body.cardId !== 'string' || body.cardId === '') return fail('Nothing to delete', 'bot/invalid')
-          await rt.load()
-          return ok(await rt.btwDelete({ sessionId: body.sessionId, cardId: body.cardId }))
-        }
         // Side chats in the Bot's panel: each question is an aside on a fresh
         // snapshot of this Bot's private chat; the earlier finished pairs of
         // that chat ride along. Nothing is written into the Session.
@@ -1918,134 +1888,8 @@ export function install(rt) {
           return ok(await speech.transcribe(req, signal ?? new AbortController().signal))
         }
         default:
-          if (endpoint.startsWith('session-')) {
-            const name = endpoint.slice('session-'.length)
-            if (name === 'command-run') {
-              const ids = Array.isArray(body.images) ? body.images.map(String) : []
-              const fileIds = Array.isArray(body.files) ? body.files.map(String) : []
-              if (new Set(ids).size !== ids.length || new Set(fileIds).size !== fileIds.length) return fail('Duplicate attachment reference', 'bot/invalid')
-              // Defer claiming staged attachments and uploading to DSH until `runCommand` validates
-              // write permission, Classic ownership, slash syntax, and command availability.
-              const ownerId = stagedUploads.resolveOwner(meta)
-              let claimedForDispose = []
-              let lastRestore = null
-              let restored = false
-              const claimAttachments = async (targetSessionId, sig) => {
-                if (ids.length === 0 && fileIds.length === 0) return { submittedAttachments: [], restore: () => {} }
-                stagedUploads.sweep(Date.now())
-                const images = ids.map(id => {
-                  const entry = staged.get(id)
-                  return entry !== undefined && stagedUploads.ownerMatches(entry, ownerId) ? entry : undefined
-                })
-                if (images.some(entry => entry === undefined)) {
-                  throw Object.assign(new Error('A photo did not arrive. Send it again.'), { code: 'bot/stale' })
-                }
-                const files = fileIds.map(id => {
-                  const entry = stagedFiles.get(id)
-                  return entry !== undefined && stagedUploads.ownerMatches(entry, ownerId) ? entry : undefined
-                })
-                if (files.some(entry => entry === undefined)) {
-                  throw Object.assign(new Error('A file did not arrive. Send it again.'), { code: 'bot/stale' })
-                }
-                const claimedImages = ids.map((id, i) => [id, images[i]])
-                const claimedFiles = fileIds.map((id, i) => [id, files[i]])
-                claimedForDispose = [...images, ...files]
-                restored = false
-                const restore = () => {
-                  restored = true
-                  const now = Date.now()
-                  for (const [id, entry] of claimedImages) {
-                    if (entry.at >= now - STAGED_MS && !staged.has(id)) {
-                      pruneStaged(staged, entry.path ? 0 : (entry.byteLength ?? entry.data?.length ?? 0), now)
-                      staged.set(id, entry)
-                    } else {
-                      entry.dispose?.()
-                    }
-                  }
-                  for (const [id, entry] of claimedFiles) {
-                    if (entry.at >= now - STAGED_MS && !stagedFiles.has(id)) {
-                      pruneStaged(stagedFiles, entry.path ? 0 : (entry.byteLength ?? entry.bytes?.length ?? 0), now)
-                      stagedFiles.set(id, entry)
-                    } else {
-                      entry.dispose?.()
-                    }
-                  }
-                }
-                for (const id of ids) staged.delete(id)
-                for (const id of fileIds) stagedFiles.delete(id)
-                try {
-                  const uploaded = []
-                  if (files.length > 0) {
-                    const uploads = ctx.get?.('fileUploads')
-                    if (typeof uploads?.uploadStream !== 'function') {
-                      throw Object.assign(new Error('File uploads are not available on this host'), { code: 'bot/refused' })
-                    }
-                    for (const file of files) {
-                      if (typeof file.receiptId === 'string' && file.receiptId !== '' && file.targetSessionId === targetSessionId) {
-                        uploaded.push({ type: 'file', receiptId: file.receiptId })
-                        continue
-                      }
-                      if (file.bytes === undefined && file.stream === undefined) {
-                        throw Object.assign(new Error('A file did not arrive. Send it again.'), { code: 'bot/stale' })
-                      }
-                      const sigUse = sig ?? AbortSignal.timeout(30_000)
-                      sigUse.throwIfAborted?.()
-                      const dataStream = file.stream !== undefined
-                        ? file.stream(sigUse)
-                        : (async function* () { yield file.bytes })()
-                      try {
-                        const receipt = await uploads.uploadStream({
-                          sessionId: targetSessionId,
-                          name: file.name,
-                          data: dataStream,
-                          signal: sigUse,
-                        })
-                        uploaded.push({ type: 'file', receiptId: receipt.receiptId })
-                      } catch (err) {
-                        dataStream?.destroy?.()
-                        throw err
-                      }
-                    }
-                  }
-                  const imageBlocks = await Promise.all(images.map(async (entry) => ({
-                    type: 'image',
-                    mediaType: entry.mediaType,
-                    data: await stagedUploads.loadStagedImage(entry),
-                    ...(entry.name ? { name: entry.name } : {}),
-                  })))
-                  return {
-                    submittedAttachments: [
-                      ...imageBlocks,
-                      ...uploaded,
-                    ],
-                    restore,
-                  }
-                } catch (error) {
-                  restore()
-                  throw error
-                }
-              }
-              const commandResult = await rt.sessionControlsEndpoint('command-run', {
-                ...body,
-                claimAttachments: async (targetSessionId, sig) => {
-                  const claimed = await claimAttachments(targetSessionId, sig)
-                  lastRestore = claimed.restore
-                  return claimed
-                },
-              }, signal)
-              if (commandResult?.matched === false && !restored) {
-                lastRestore?.()
-              } else if (!restored) {
-                for (const entry of claimedForDispose) entry.dispose?.()
-              }
-              return ok(commandResult)
-            }
-            if (rt.hasSessionControlEndpoint?.(name)) return ok(await rt.sessionControlsEndpoint(name, body, signal))
-            return ok(await rt.sessionEndpoint(name, body, signal))
-          }
+          if (endpoint.startsWith('session-')) return ok(await rt.sessionEndpoint(endpoint.slice('session-'.length), body, signal))
           if (endpoint.startsWith('job-')) return ok(await rt.jobEndpoint(endpoint.slice('job-'.length), body, signal))
-          if (endpoint.startsWith('workspace-')) return ok(await rt.workspaceEndpoint(endpoint.slice('workspace-'.length), body, signal))
-          if (endpoint.startsWith('terminal-')) return ok(await rt.terminalEndpoint(endpoint.slice('terminal-'.length), body, signal))
           if (endpoint.startsWith('computer-')) {
             if (typeof rt.computerEndpoint !== 'function') return fail('Computer use is off on this host', 'bot/not-found')
             if (remote && endpoint === 'computer-app-answer' && body?.answer === 'full') {
@@ -2999,21 +2843,9 @@ export function install(rt) {
     const coordinationSource = userQuestionReplySource({ sessionId, kind: 'view', cardId: viewId, callId: pending.callId })
     // Claim the view before queueing so a second answer is refused.
     delete state.views[sessionId]
-    let consumed = false
-    let issueReportResult
     try {
       await rt.ensureCapabilities(sessionId)
       const agent = await rt.resolveAgent(sessionId)
-      if (pending.issueDraft !== undefined && action === PUBLISH_ISSUE && checked.confirmed === true) {
-        if (typeof rt.settleIssueReport !== 'function') {
-          throw Object.assign(new Error('Issue reporting is unavailable on this host'), { code: 'bot/not-found' })
-        }
-        // Persist the claim before sending a write that cannot be safely retried.
-        await rt.save({ required: true })
-        consumed = true
-        issueReportResult = await rt.settleIssueReport(sessionId, pending.issueDraft)
-        reply.text = JSON.stringify({ ...JSON.parse(reply.text), issueReportResult })
-      }
       const content = [{ type: 'text', text: reply.text }]
       const source = { ...reply.source, ...coordinationSource, ...(requestId === undefined ? {} : { rpcId: requestId }) }
       if (coordinationSource.coordDirectContinuation === true && typeof rt.sendDirectContinuation === 'function') {
@@ -3030,7 +2862,7 @@ export function install(rt) {
         await ctx.sessions.flush(agent.session)
       }
     } catch (error) {
-      if (!consumed) state.views[sessionId] ??= pending
+      state.views[sessionId] ??= pending
       throw error
     }
     resolveUserQuestionWait({
@@ -3042,7 +2874,7 @@ export function install(rt) {
       resolution: { action, ...(values !== undefined ? { values } : {}) },
     })
     await rt.save()
-    return issueReportResult === undefined ? true : { issueReportResult }
+    return true
   }
 
   Object.assign(rt, { sendUser, answerQuestion, answerView, resolveUserQuestionWait })
@@ -3187,14 +3019,6 @@ export function install(rt) {
       requestBody: 'streaming',
       fetch: handleBinaryUpload,
     })
-    const stopMediaRoute = typeof rt.workspaceMediaRequest === 'function'
-      ? ctx.connection.fetch.register({
-        path: `${ROUTE}/workspace-media`,
-        methods: ['GET', 'HEAD'],
-        requestBody: 'buffered',
-        fetch: rt.workspaceMediaRequest,
-      })
-      : null
     const stopRoute = ctx.connection.fetch.register({
       path: ROUTE,
       methods: ['POST'],
@@ -3223,9 +3047,7 @@ export function install(rt) {
       staged.clear()
       stagedFiles.clear()
       stopRoute?.()
-      stopMediaRoute?.()
       stopUploadRoute?.()
-      return rt.terminalDispose?.()
     }
   }, 'ds-bot: api route')
 
@@ -3240,7 +3062,7 @@ export function install(rt) {
       stagedUploads.disposeSync()
       staged.clear()
       stagedFiles.clear()
-      return Promise.all([rt.btwDispose?.(), rt.sideDispose?.()])
+      return rt.sideDispose?.()
     }
   }, 'ds-bot: load state')
 }

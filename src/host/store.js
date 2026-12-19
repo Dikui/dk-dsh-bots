@@ -1802,7 +1802,6 @@ export function install(rt) {
     }
     rt.syncScopedTools?.()
     rt.syncJobOwners?.()
-    rt.syncTerminalOwners?.()
     restoreCurrent()
   }
   const ownershipSource = {
