@@ -11,13 +11,13 @@
 ## 必须提交的构建产物
 
 - `client.js`
-- `link.js`
+- `assets/deep-view-rich.js`
 - `src/host/rt-types.d.ts`
 - `packages/dk-dsh-deep-view/assets/deep-view-rich.js`
 - `packages/dk-dsh-deep-view/src/react/vendor-css.generated.js`
 - `packages/dk-dsh-deep-view/src/react/map-worker.generated.js`
 
-以上产物在仓库中随源码一并跟踪（`npm run build` 更新 `client.js` 与 `link.js`，`rt-contract.mjs --write-types` 更新 `src/host/rt-types.d.ts`，`packages/dk-dsh-deep-view` 内置前端富视图打包资产超过 1 MiB 且含打包后第三方 CSS/JS 变量）。
+以上产物在仓库中随源码一并跟踪（`npm run build` 更新 `client.js` 与 `assets/deep-view-rich.js`，`rt-contract.mjs --write-types` 更新 `src/host/rt-types.d.ts`，`packages/dk-dsh-deep-view` 内置前端富视图打包资产超过 1 MiB 且含打包后第三方 CSS/JS 变量）。
 
 ## 限定豁免
 
@@ -74,4 +74,8 @@ packages/dk-dsh-im-adapters/test/* (wx-secret|dt-secret|wc-secret|dc-secret|xoxb
 
 # B 类独立包 packages/dk-dsh-ocr：测试占位 API Key 与路径
 packages/dk-dsh-ocr/test/ocr.test.js (sk[-](ocr-1|host-leak|other|env-leak|isolated-[12]|super-secret-xyz)|https[:]//user[:]pass[@]api\.deepseek\.com|[/]Users[/]test[/]\.dsh)
+
+# Stage 2 单元测试秘密拦截占位串（非真实密钥）
+test/dream-learning.test.js (sk[-]abcdefghijklmnopqrstuvwxyz123456|ghp[_]1234567890abcdefghijklmnop)
+test/embedded-memory.test.js sk[-]1234567890abcdefghijklmnop
 ```
