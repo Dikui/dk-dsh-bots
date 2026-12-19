@@ -195,12 +195,9 @@ export const TAIL_ORDER = Object.freeze({
   SHOW_VIEW: 40,
   REQUEST_SECRET: 50,
   BROWSER_HANDOFF: 70,
-  COMPUTER_HANDOFF: 71,
-  APP_ACCESS: 72,
   APPROVAL: 80,
   CLASSIC_PLAN: 81,
   CLASSIC_QUESTION: 82,
-  LEARNING: 91,
 })
 
 export function probeModelChoiceState(roster, sessionId) {
@@ -234,17 +231,6 @@ export function probeBrowserHandoff(roster, holds, sessionId) {
   return Boolean(bot && hold?.callId !== undefined)
 }
 
-export function probeComputerHandoff(roster, computer, sessionId) {
-  const bot = roster?.byId?.[sessionId]
-  return Boolean(bot && computer?.holds?.[bot.id])
-}
-
-export function probeAppAccess(roster, computer, sessionId) {
-  const bot = roster?.byId?.[sessionId]
-  if (!bot) return false
-  return Object.values(computer?.asks ?? {}).some(item => item && item.botId === bot.id && item.roomId === undefined)
-}
-
 export function probeApproval(work, botId, sessionId, subagentSessionId = null) {
   return foregroundApprovalsOf(work?.approvals, botId, sessionId, subagentSessionId).length > 0
 }
@@ -255,12 +241,4 @@ export function probeClassicPlan(list, sessionId) {
 
 export function probeClassicQuestion(list, sessionId) {
   return Array.isArray(list) && list.some(q => q?.sessionId === sessionId && q?.kind !== 'plan-review')
-}
-
-export function probeLearning(roster, sessionId, includeSettled = true) {
-  const bot = roster?.byId?.[sessionId]
-  if (!bot || currentPart(bot) !== sessionId) return false
-  if ((roster.learning?.[bot.id]?.length ?? 0) > 0) return true
-  if (includeSettled && (roster.learningSettled?.[bot.id]?.length ?? 0) > 0) return true
-  return false
 }

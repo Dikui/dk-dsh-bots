@@ -78,13 +78,12 @@ export const SECTION_COLORS = ['blue', 'orange', 'green', 'violet', 'rose']
 export const AGENT_NAME = 'DSH Agent'
 export const AGENT_SESSION_TITLE_MAX = 80
 // Every tool this plugin defines for Bot Sessions; tools.js registers them in
-// each Bot session's own scope. `read_browser` only exists in the Desktop
-// profile, so the list served to one session can be shorter.
+// each Bot session's own scope.
 export const TEAM_TOOLS = [
   'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'list_bot_models',
   'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view',
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
-  'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall', 'read_browser', 'open_browser',
+  'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall',
   'list_capabilities', 'save_capability', 'delete_capability',
   'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task',
   'open_canvas', 'open_reader',
@@ -103,7 +102,7 @@ export const isWorkTool = name => typeof name === 'string' && name !== '' && !NO
 
 // Team-meta mutations that count as substantive work (clearing idle streaks and
 // waking batch callers) but finish instantaneously so they skip the 15s grace timer.
-// Slow team work tools such as read_browser/open_browser stay out
+// Slow team work tools stay out
 // of this set so they still yield to the 15s grace timer like any other work tool.
 export const INSTANT_WORK_TOOLS = new Set([
   'create_bot', 'update_bot', 'create_group', 'update_group', 'delete_group',
@@ -111,7 +110,7 @@ export const INSTANT_WORK_TOOLS = new Set([
   'request_secret',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
-  'open_canvas', 'open_reader', 'open_browser',
+  'open_canvas', 'open_reader',
 ])
 
 // Pure silent/pass/stage-direction text produced on a Bot-triggered own-chat turn when
@@ -139,8 +138,8 @@ export const shouldHideSilentText = (text, botTriggered) => isPassSentinelText(t
 // A turn that invokes any of these must never be auto-hidden as a silent turn.
 export const USER_UI_TOOLS = new Set([
   'show_view', 'ask_user', 'request_secret',
-  'browser_handoff', 'computer_handoff', 'present_file',
-  'open_canvas', 'open_reader', 'open_browser',
+  'present_file',
+  'open_canvas', 'open_reader',
 ])
 
 // Short wrap-up / acknowledgement / standby texts used to detect ACK-of-ACK ping-pong
@@ -187,7 +186,6 @@ export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 
 // Team tools unconditionally refused inside legacy background task sessions.
 export const TASK_HIDDEN_TEAM_TOOLS = [
-  'browser_handoff',
   'ask_user', 'show_view', 'request_secret',
   'open_canvas', 'open_reader',
 ]

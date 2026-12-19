@@ -181,7 +181,7 @@ const HIDDEN_TOOL_GROUPS = [
   [BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS],
   DELEGATION_TOOLS,
   DSH_IM_TOOLS,
-  ['session_search', 'dsh-cua', 'cua_run_code', 'plugin_manager'],
+  ['session_search', 'plugin_manager'],
 ]
 const HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()
 const HIDDEN_TOOL_SET = new Set(HIDDEN_TOOLS)
@@ -192,7 +192,7 @@ const HIDDEN_TOOL_SET = new Set(HIDDEN_TOOLS)
 const HIDDEN_CONTEXTS = new Set(['subagent:identity', 'team:identity'])
 const GOAL_REFUSAL = 'Bot chats do not run /goal. To give a group a goal, use Set a goal in its + menu.'
 const SCHEDULE_TARGET_TOOLS = ['schedule_create', 'schedule_edit']
-const TASK_HIDDEN_GLOBAL_TOOLS = ['browser_handoff', 'plugin_manager', ...SCHEDULE_TARGET_TOOLS]
+const TASK_HIDDEN_GLOBAL_TOOLS = ['cua', 'cua_run_code', 'dsh-cua', 'plugin_manager', ...SCHEDULE_TARGET_TOOLS]
 const MAIN_ONLY_TOOLS = BUILTIN_PACKS['team-admin'].tools
 const RELAY_ONLY_TOOL = 'group_relay'
 const SCHEDULE_TARGET_REFUSAL = 'A Bot’s scheduled tasks run in its own chat. Use target "this_session".'
@@ -2338,12 +2338,9 @@ export function install(rt) {
     }
   }
 
-  const burstPluginRules = new Map()
   let knownGlobalTools
 
-  const clearBurstRuleCaches = () => {
-    burstPluginRules.clear()
-  }
+  const clearBurstRuleCaches = () => {}
 
   const addIncrementalDenials = (agent, names, lifts, denied) => {
     if (names.length === 0) return
@@ -2464,21 +2461,6 @@ export function install(rt) {
               ))
               addIncrementalDenials(agent, toDenyAccess, (held.dshAccessLifts ??= []), deniedAccess)
             }
-          }
-          if (!burstPluginRules.has(botId)) {
-            const rules = rt.pluginDeniedRules?.(botId)
-            const rawPrefixes = rules?.prefixes ?? []
-            const pluginPrefixes = rawPrefixes.length === 0 ? rawPrefixes : rawPrefixes.filter(Boolean)
-            const exact = new Set(rules?.exact ?? [])
-            const protectedTools = rules?.protectedTools ?? new Set()
-            burstPluginRules.set(botId, { prefixes: pluginPrefixes, exact, protectedTools })
-          }
-          const { prefixes: pluginPrefixes, exact, protectedTools } = burstPluginRules.get(botId)
-          if ((pluginPrefixes.length > 0 || exact.size > 0) && !maskingPlugins.has(agent)) {
-            const denied = (held.pluginDenied ??= new Set())
-            const toDeny = fresh.filter(name => !denied.has(name) && (exact.has(name)
-              || (!protectedTools.has(name) && pluginPrefixes.some(prefix => name.startsWith(prefix)))))
-            addIncrementalDenials(agent, toDeny, (held.pluginLifts ??= []), denied)
           }
           if (isTaskGlobalMasked(id) && !maskingTaskGlobals.has(agent)) {
             const denied = (held.taskGlobalDenied ??= new Set())
@@ -2712,10 +2694,7 @@ export function install(rt) {
 
   const dshAccessEpochSigFor = (botId, bot) => {
     const access = dshAccessSigFor(bot) ?? ''
-    const plugin = botId ? rt.pluginDeniedRules?.(botId) : undefined
-    const pExact = plugin?.exact ? [...plugin.exact].sort().join(',') : ''
-    const pPrefix = plugin?.prefixes ? [...plugin.prefixes].sort().join(',') : ''
-    return `${access}||${pExact}|${pPrefix}`
+    return `${access}|||`
   }
 
   const supportsDirectGlobalLookup = () => (
@@ -2843,8 +2822,7 @@ export function install(rt) {
         }))
         held.guarded = true
       }
-      const botId = owns ? rt.selfOf(id) : undefined
-      const scopedDenied = botId ? (rt.pluginDeniedRules?.(botId)?.scopedDenied ?? new Set()) : new Set()
+      const scopedDenied = new Set()
       const connectorDenied = () => false
       const dshAccess = !relayOnly && self?.dshAccess !== undefined ? normalizeDshAccess(self.dshAccess) : undefined
       const dshAccessDenied = (name, def) => dshAccess !== undefined
@@ -2976,7 +2954,7 @@ export function install(rt) {
         if (held.relay || held.tools !== true || held.added?.has(def.name) || typeof held.agent?.ctx?.tools?.register !== 'function') continue
         if (hiddenTeamToolsFor(id).has(def.name)) continue
         const botId = rt.selfOf(id)
-        const deniedByPlugin = Boolean(botId && rt.pluginDeniedRules?.(botId)?.scopedDenied?.has(def.name))
+        const deniedByPlugin = false
         const deniedByConnector = Boolean(botId && isConnectorDeniedTool(botId, def.name))
         if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
@@ -3031,7 +3009,7 @@ export function install(rt) {
     maskingPlugins.add(agent)
     try {
       const botId = rt.selfOf(agent.session?.id)
-      const rules = rt.pluginDeniedRules?.(botId)
+      const rules = undefined
       const rawPrefixes = rules?.prefixes ?? []
       const prefixes = rawPrefixes.length === 0 ? rawPrefixes : rawPrefixes.filter(Boolean)
       const exact = rules?.exact ?? []

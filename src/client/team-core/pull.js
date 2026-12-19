@@ -15,12 +15,9 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'secrets', mode: 'json', fallback: [] },
   { key: 'capabilityStatuses', mode: 'json', fallback: {} },
   { key: 'memoryPackage', mode: 'json', fallback: null },
-  { key: 'learning', mode: 'json', fallback: {} },
-  { key: 'learningSettled', mode: 'json', fallback: {} },
   { key: 'sideChats', mode: 'json', fallback: {} },
   { key: 'sideAppOpens', mode: 'json', fallback: {} },
   { key: 'memoryReviews', mode: 'json', fallback: {} },
-  { key: 'plugins', mode: 'json', fallback: null },
   { key: 'inbox', mode: 'json', fallback: null },
   { key: 'botTails', mode: 'json', fallback: {} },
   { key: 'speech', mode: 'boolean', fallback: false },
@@ -101,7 +98,7 @@ export function createTeamPull({
       if (value.work !== undefined && !deepEqual(value.work, work.getSnapshot())) {
         work.set(value.work)
       }
-      if (value.computerLive !== undefined && !deepEqual(value.computerLive, computer.getSnapshot())) {
+      if (value.computerLive !== undefined && computer && !deepEqual(value.computerLive, computer.getSnapshot())) {
         computer.set(value.computerLive)
       }
       if (value.memoryNews !== undefined) store.noteMemoryNews(value.memoryNews)

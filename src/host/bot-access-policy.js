@@ -2,10 +2,9 @@
 // slash-command gating, and normalized `bot.dshAccess` configuration.
 //
 // Phase 2 keeps default `standard` tool visibility backward-compatible
-// (workspace + scoped Bot tools + capability/computer/code-mode + explicit dshAccess.allow)
+// (workspace + scoped Bot tools + capability + explicit dshAccess.allow)
 // while enforcing the hard-conflict blacklist across all 6 runtime seams and structuring
 // the 5-bucket x 4-profile policy matrix for Phase 3b's inheritance flip.
-import { isComputerTool } from './computer/catalog.js'
 import {
   TASK_HIDDEN_TEAM_TOOLS,
   VAULT_SHELL_TOOL,
@@ -57,12 +56,10 @@ export const HARD_CONFLICT_TOOLS = new Set([
   ...GOAL_TOOLS,
   ...DELEGATION_TOOLS,
   'session_search',
-  'dsh-cua',
   ...DSH_IM_TOOLS,
 ])
 
 export const TASK_HIDDEN_GLOBAL_TOOLS = Object.freeze([
-  'browser_handoff',
   'plugin_manager',
   'schedule_create',
   'schedule_edit',
@@ -344,16 +341,6 @@ function connectorPrefixesFor() {
   return []
 }
 
-function isComputerConflict(rt, sessionId, toolName, resolved) {
-  if (toolName === 'dsh-cua' || toolName === 'cua_run_code') return true
-  if (!isComputerTool(toolName)) return false
-  if (resolved?.profile === 'relay' || resolved?.profile === 'task') return true
-  if (rt?.computerStatus?.().state === 'occupied') return true
-  if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) return false
-  if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return false
-  return true
-}
-
 function conflictReasonFor(toolName) {
   if (toolName === BLOCKING_QUESTION_TOOL) return BLOCKING_QUESTION_REFUSAL
   if (DELEGATION_TOOL_SET.has(toolName)) return DELEGATION_REFUSAL
@@ -363,16 +350,10 @@ function conflictReasonFor(toolName) {
   if (toolName === 'session_search') {
     return 'Tool "session_search" is disabled in DS Bot sessions. Use read_own_chat instead.'
   }
-  if (toolName === 'dsh-cua' || isComputerTool(toolName)) {
-    return `Tool "${toolName}" is disabled in DS Bot sessions due to computer-use policy conflict.`
-  }
   return `Tool "${toolName}" is not available in this Bot session.`
 }
 
 function taskDenialReason(toolName) {
-  if (toolName === 'browser_handoff') {
-    return 'Background tasks cannot hand the browser to the user. Report back to your own chat so it can ask the user to take over.'
-  }
   if (toolName === 'plugin_manager') {
     return 'Background tasks cannot manage plugins. Report back to your own chat so it can ask the user.'
   }
@@ -399,6 +380,7 @@ function isTaskBlockedTool(rt, sessionId, resolved, toolName) {
     ? override.isTask === true
     : (resolved?.profile === 'task' || rt?.taskOwners?.has?.(sessionId) === true)
   if (!isTask) return false
+  if (toolName === 'cua' || toolName === 'cua_run_code' || toolName === 'dsh-cua') return true
   if (TASK_HIDDEN_GLOBAL_SET.has(toolName) || TASK_HIDDEN_TEAM_SET.has(toolName)) return true
   if (toolName === 'group_schedule_create' || toolName === 'schedule_script') return true
   if (toolName === 'delegate_work' && (resolved?.roomId !== undefined || rt?.taskOwners?.get?.(sessionId)?.roomId !== undefined)) {
@@ -411,7 +393,6 @@ function isBotOwnedToolName(rt, sessionId, toolName, held) {
   if (toolName === 'group_relay') return true
   if (held?.added?.has(toolName)) return true
   if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return true
-  if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) return true
   if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) return true
   if (Array.isArray(rt?.localAgentTools) && rt.localAgentTools.some(def => def?.name === toolName)) return true
   return false
@@ -423,11 +404,10 @@ function isSubagentConflict(toolName) {
   return typeof toolName === 'string' && toolName.startsWith('subagent')
 }
 
-export function isHardConflictTool(rt, sessionId, toolName, resolved = resolveSession(rt, sessionId)) {
+export function isHardConflictTool(rt, sessionId, toolName) {
   return (
     HARD_CONFLICT_TOOLS.has(toolName)
     || isSubagentConflict(toolName)
-    || isComputerConflict(rt, sessionId, toolName, resolved)
   )
 }
 
@@ -467,7 +447,7 @@ export function matchesDshDeny(rt, toolName, dshAccess, { isBotConnector = false
     }
     const pluginId = parsePluginExcludeId(pattern)
     if (pluginId) {
-      if (rt?.isPluginToolForId?.(pluginId, toolName) === true || isOptionalBPluginTool(pluginId, toolName)) return true
+      if (isOptionalBPluginTool(pluginId, toolName)) return true
       continue
     }
     const mcpServer = parseMcpExcludeServer(pattern)
@@ -492,7 +472,6 @@ export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolve
   if (
     (access.skills === false && toolName === 'skill')
     || matchesDshDeny(rt, toolName, access, { isBotConnector: isBotConn, isOwnedTool: owned })
-    || (botId && rt?.isPluginToolBlockedForBot?.(botId, toolName) === true)
     || (botId && isBotConnectorDisabled(rt, botId, toolName, { isOwnedTool: owned, toolDef }))
   ) {
     return 'dsh-restricted'
@@ -586,9 +565,6 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
       return denyResult(bucket, taskDenialReason(toolName))
     }
   }
-  if (botId && rt?.isPluginToolBlockedForBot?.(botId, toolName) === true) {
-    return denyResult(bucket, `Tool "${toolName}" is disabled for this Bot by the current plugin configuration.`)
-  }
   if (botId && isBotConnectorDisabled(rt, botId, toolName, { isOwnedTool: isOwned, toolDef: opts.toolDef })) {
     return denyResult(bucket, `Tool "${toolName}" is disabled for this Bot: its connector is switched off in DS Bot settings.`)
   }
@@ -629,9 +605,6 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
       return allowResult('bot-owned')
     }
-    if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) {
-      return allowResult('bot-owned')
-    }
     if (matchesPatternList(toolName, dshAccess.allow)) {
       return allowResult(bucket)
     }
@@ -665,7 +638,7 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     if (toolName === 'group_relay') {
       return denyResult('bot-owned', 'Tool "group_relay" is only available in group relay sessions.')
     }
-    if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true || rt?.hasBotComputerTool?.(sessionId, toolName) === true) {
+    if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
       return allowResult('bot-owned')
     }
     if (Array.isArray(rt?.localAgentTools) && rt.localAgentTools.some(def => def?.name === toolName)) {
@@ -738,7 +711,6 @@ export function allowedInheritedTools(entries, relay, { rt, sessionId, inheritSt
       const owned = isBotConn || isBotOwnedToolName(rt, sessionId, name)
       if (!owned && UNOWNED_CONFLICT_TOOLS.has(name)) continue
       if (isTaskBlockedTool(rt, sessionId, resolved, name)) continue
-      if (botId && rt?.isPluginToolBlockedForBot?.(botId, name) === true) continue
       if (botId && isBotConnectorDisabled(rt, botId, name, { isOwnedTool: owned, toolDef: tool })) continue
       if (matchesDshDeny(rt, name, dshAccess, { isBotConnector: isBotConn, isOwnedTool: owned })) continue
       if (dshAccess.skills === false && name === 'skill') continue
@@ -835,9 +807,6 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
 
   if (localCli) {
     if (LOCAL_CLI_SECTIONS.has(sectionName)) return true
-    if (typeof opts.hasBridgedTool === 'function' && rt?.isBridgedPluginPromptSection?.(sectionName, opts.hasBridgedTool)) {
-      return true
-    }
     return false
   }
 
@@ -898,7 +867,6 @@ export function describeBot(rt, botId) {
   const isPrivate = botType === 'private' || isPrivateBot(bot)
   const profile = isPrivate ? 'private' : 'standard'
   const dshAccess = normalizeDshAccess(bot.dshAccess)
-  const pluginRules = rt?.pluginDeniedRules?.(id)
   return {
     botId: id,
     botType,
@@ -908,9 +876,9 @@ export function describeBot(rt, botId) {
     dshAccess,
     connectorOff: connectorPrefixesFor(rt, id),
     pluginDenied: {
-      prefixes: [...(pluginRules?.prefixes ?? [])],
-      exact: [...(pluginRules?.exact ?? [])],
-      scopedDenied: [...(pluginRules?.scopedDenied ?? [])],
+      prefixes: [],
+      exact: [],
+      scopedDenied: [],
     },
     computerLevel: bot.computer?.level ?? 'off',
     inheritStandardDshTools: INHERIT_STANDARD_DSH_TOOLS,

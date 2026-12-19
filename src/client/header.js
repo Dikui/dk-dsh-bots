@@ -1,16 +1,13 @@
 import { createElement as h, Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { interactionApprovalOf, isApprovalDrawnInAny } from './approval-match.js'
-import { ComputerIslandPod, computerLeasesOf } from './computer.js'
 import { currentPart, latestMemoryChange } from './text.js'
 import { ArrowUpIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotAvatar, RoomAvatar } from './mark.js'
-import { AgentBadge } from './agent-badge.js'
 import { ActivityIndicator } from './activity-row.js'
 import { clockLabel, EarlierParts, newDividerIn, openingTurn, unseenSince } from './cells.js'
 import { syncHostAncestors } from './chat-room.js'
 import { GoalIsland, goalView } from './goal.js'
-import { LearningIslandPod, usePendingLearning } from './learning-card.js'
 import { ApprovalIslandPod, MemberWorkIslandPod, memberWorkCount, roomApprovals } from './member-status.js'
 import { hasActiveTodos, TodoIslandPod } from './todo-island.js'
 import { EarlierUserAttachments } from './user-message.js'
@@ -195,7 +192,7 @@ function followsCleanPart(owner, parts, sessionId) {
   return index > 0 && owner.cleanParts.includes(parts[index - 1])
 }
 
-export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive, useWork, useCards, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, PendingLearning, todos, dockOwnsForegroundApprovals = false, inlineCleanHistory = false }) {
+export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive, useWork, useCards, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, todos, dockOwnsForegroundApprovals = false, inlineCleanHistory = false }) {
   const roster = useRoster(value => value)
   const selectedView = useStore?.(state => state.view)
   const away = useConversationViews?.(views => views.some(view => view.id === selectedView && view.id !== 'chat')) === true
@@ -418,16 +415,12 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const useReadConn = useConnection ?? noConn
   const conn = useReadConn(state => state)
   const connStatus = conn && conn.status !== 'connected' ? conn.status : null
-  const learning = usePendingLearning(sessionId, useRoster)
-  const showLearning = !away && Boolean(PendingLearning) && learning.proposals.length > 0
   const sessionTodos = useSessions(list => list.projectionsBySession?.[sessionId]?.values?.todos ?? list.byId?.[sessionId]?.projectionValues?.todos)
   const resolvedTodos = todos !== undefined ? todos : sessionTodos
   const showTodos = !away && room === undefined && hasActiveTodos(resolvedTodos)
   const memberWorkItems = away ? 0 : memberWorkCount({ room, bot, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork, roster })
   const showMemberWork = memberWorkItems > 0
   const memberWorkExpandable = memberWorkItems > 1
-  const hasComputerLeases = useComputer?.(live => computerLeasesOf(live).total > 0) === true
-  const showComputer = !away && !globalThis.dsBotApp?.computer && hasComputerLeases
   const [openExtraPod, setOpenExtraPod] = useState(null)
   const externalPodOpen = goalOpen || goalCompose || approvalOpen
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null
@@ -435,11 +428,9 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     if (openExtraPod !== null && openExtraPod.sessionId !== sessionId) setOpenExtraPod(null)
   }, [openExtraPod, sessionId])
   useEffect(() => {
-    if (activeExtraPod === 'learning' && !showLearning) setOpenExtraPod(null)
-    else if (activeExtraPod === 'todo' && !showTodos) setOpenExtraPod(null)
-    else if (activeExtraPod === 'computer' && !showComputer) setOpenExtraPod(null)
+    if (activeExtraPod === 'todo' && !showTodos) setOpenExtraPod(null)
     else if (activeExtraPod === 'member-work' && !memberWorkExpandable) setOpenExtraPod(null)
-  }, [activeExtraPod, showLearning, showTodos, showComputer, memberWorkExpandable])
+  }, [activeExtraPod, showTodos, memberWorkExpandable])
   useEffect(() => {
     if (externalPodOpen) setOpenExtraPod(null)
   }, [externalPodOpen])
@@ -452,36 +443,10 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     }
     setOpenExtraPod(next === null ? null : { sessionId, id: next })
   }
-  const learningOpen = activeExtraPod === 'learning' && showLearning
   const todoOpen = activeExtraPod === 'todo' && showTodos
-  const computerOpen = activeExtraPod === 'computer' && showComputer
   const memberWorkOpen = activeExtraPod === 'member-work' && memberWorkExpandable
   const extraPods = [
     connStatus ? { id: 'connection', node: h(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
-    showComputer ? {
-      id: 'computer',
-      node: h(ComputerIslandPod, {
-        useComputer,
-        useRoster,
-        actions,
-        open: computerOpen,
-        onToggle: () => toggleExtraPod('computer'),
-      }),
-      open: computerOpen,
-    } : null,
-    showLearning ? {
-      id: 'learning',
-      node: h(LearningIslandPod, {
-        proposals: learning.proposals,
-        open: learningOpen,
-        onToggle: () => toggleExtraPod('learning'),
-        actions,
-        onFailure: learning.onFailure,
-        onResolved: learning.onResolved,
-      }),
-      open: learningOpen,
-      count: learning.proposals.length,
-    } : null,
     showTodos ? {
       id: 'todo',
       node: h(TodoIslandPod, {
@@ -510,7 +475,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       count: memberWorkItems,
     } : null,
   ].filter(Boolean)
-  const extraOpen = learningOpen || todoOpen || computerOpen || memberWorkOpen
+  const extraOpen = todoOpen || memberWorkOpen
   const showIsland = showGoal || showApprovals || extraPods.length > 0
   // Once the last approval is answered, reset approvalOpen so future approvals
   // appear as a compact bar rather than popping straight into a 560px panel.
@@ -536,7 +501,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       ? h('span', { className: 'bt-pill-swap' },
         h('span', { className: 'bt-pill-goal' }, h('span', { className: 'bt-pill-ico', 'aria-hidden': true }, h(GoalIcon)), h('span', { className: 'bt-pill-title' }, view.title)),
         h('span', { className: 'bt-pill-name' }, name))
-      : h('span', { className: 'bt-pill-name' }, away ? t('Back to chat') : bot?.name ?? room?.name ?? (title || t('New chat')), !away && bot?.engine ? h(AgentBadge, { engine: bot.engine }) : null),
+      : h('span', { className: 'bt-pill-name' }, away ? t('Back to chat') : bot?.name ?? room?.name ?? (title || t('New chat'))),
     goalShown && view?.number !== undefined ? h('span', { className: 'bt-pill-count' }, `${view.number}/${view.count}`) : null,
     h(MemoryNotice, { shown: memoryNotice }),
     h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))

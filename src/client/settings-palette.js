@@ -31,7 +31,6 @@ export const SEARCH_ENTRIES = [
   { id: 'memory', label: 'Bring up related memory', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'memory-recall', expandAdvanced: true, keywords: 'memory bring up related memory group bot team memory size recall limits auto 记忆 自动召回 召回 相关记忆 上限' },
   { id: 'memory-review', label: 'Automatic memory review', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review', expandAdvanced: true, requiresMemoryReview: true, keywords: 'model memory review provider automatic 自动记忆审查 自动审查 记忆 审查 模型' },
   { id: 'memory-review-model', label: 'Automatic memory review model', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review-model', expandAdvanced: true, requiresMemoryReview: true, keywords: 'memory review model provider 自动记忆审查模型 记忆审查模型 模型' },
-  { id: 'learning', label: 'Automatic skill & AGENTS.md suggestions', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'learning', expandAdvanced: true, requiresLearning: true, keywords: 'learning skill agents md suggestions 自动学习 技能 规则 建议' },
   { id: 'memory-limit-group', label: 'Group memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-group', expandAdvanced: true, keywords: 'group memory size limit characters 群记忆上限 群聊记忆 记忆大小 容量' },
   { id: 'memory-limit-bot', label: 'Bot memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-bot', expandAdvanced: true, keywords: 'bot memory size limit characters Bot 记忆上限 记忆大小 容量' },
   { id: 'memory-limit-team', label: 'Team memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-team', expandAdvanced: true, keywords: 'team memory size limit characters 团队记忆上限 团队记忆 记忆大小 容量' },
@@ -73,7 +72,6 @@ export const SEARCH_ENTRIES = [
 
   // Models
   { id: 'models', label: 'DSH Models', group: 'Models', page: 'models', icon: 'models', isPage: true, keywords: 'providers api key openai anthropic gemini deepseek openrouter ollama endpoint custom context window max output reasoning retry advanced settings 模型 服务商 模型提供方 密钥 接口 自定义 上下文 推理 重试 高级设置' },
-  { id: 'local-agents', label: 'Local agents', group: 'Models', page: 'local-agents', icon: 'local-agents', isPage: true, keywords: 'cli claude codex antigravity acp local agent custom 本地 Agent 本地代理 命令行' },
   { id: 'bot-models', label: 'Batch switch', group: 'Models', page: 'bot-models', icon: 'bot-models', isPage: true, keywords: 'batch switch models bot models bots 批量切换 模型 Bot 模型' },
 
   // Team
@@ -84,21 +82,11 @@ export const SEARCH_ENTRIES = [
   { id: 'schedules', label: 'Scheduled tasks', group: 'Team', page: 'schedules', icon: 'schedules', isPage: true, keywords: 'cron timer automation schedule task 定时任务 计划任务 周期 自动执行' },
 
   // Tools
-  { id: 'computer', label: 'Computer use', group: 'Tools', page: 'computer', icon: 'computer', isPage: true, keywords: 'screen accessibility mouse keyboard desktop 电脑操控 屏幕 辅助功能 键鼠' },
-  { id: 'computer-enabled', label: 'Let Bots use the computer', group: 'Tools', section: 'Computer use', page: 'computer', icon: 'computer', settingId: 'computer-enabled', keywords: 'enable computer use screen control mouse keyboard 允许 Bot 操控电脑 开启电脑操控' },
-  { id: 'browser', label: 'Browser', group: 'Tools', page: 'browser', icon: 'browser', isPage: true, keywords: 'grants site web interactive cookies import login 浏览器 权限 网站 导入 登录' },
-  { id: 'browser-plugin', label: 'Browser plugin', group: 'Tools', section: 'Browser', page: 'browser', icon: 'browser', settingId: 'browser-plugin', keywords: 'browser plugin ego playwright chrome extension 浏览器插件 浏览器引擎' },
-  { id: 'browser-cookies', label: 'Import cookies', group: 'Tools', section: 'Browser', page: 'browser', icon: 'browser', settingId: 'browser-cookies', keywords: 'import cookies chrome edge safari arc login session 导入 Cookie 登录态 同步登录' },
-  { id: 'browser-grants', label: 'Allowed actions', group: 'Tools', section: 'Browser', page: 'browser', icon: 'browser', settingId: 'browser-grants', keywords: 'allowed actions site grants permission web 已允许的操作 网站权限 授权' },
   { id: 'capabilities', label: 'Capabilities', group: 'Tools', page: 'capabilities', icon: 'capabilities', isPage: true, keywords: 'shared mcp skill pack 能力 技能 技能包' },
   { id: 'memory-engine', label: 'Bots memory engine', group: 'Tools', section: 'Capabilities', page: 'capabilities', icon: 'capabilities', settingId: 'memory-engine', requiresMemoryPackage: true, keywords: 'memory engine add memory plugin mem external github local install 记忆引擎 私有记忆引擎 添加记忆 记忆插件 安装记忆' },
   { id: 'secrets', label: 'Secrets', group: 'Tools', page: 'secrets', icon: 'secrets', isPage: true, keywords: 'encrypt passphrase password keys vault 密钥 加密 口令 密钥管理' },
   { id: 'secret-encrypt', label: 'Encryption at rest', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-encrypt', keywords: 'encrypt passphrase lock unlock vault password 静态加密 密钥加密 口令 密码保护' },
   { id: 'secret-providers', label: 'Shell & external providers', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-providers', keywords: '1password op cli env shell external secret provider 外部密钥源 环境变量' },
-
-  // Plugins & Usage
-  { id: 'plugins', label: 'Plugins', group: 'Plugins', page: 'plugins', icon: 'plugins', isPage: true, keywords: 'plugin extension browser ego playwright mcp registry catalog 插件 扩展 浏览器 市场 仓库' },
-  { id: 'usage', label: 'Usage', group: 'Usage', page: 'usage', icon: 'usage', isPage: true, keywords: 'tokens cost stats chart spend 用量 统计 消耗 费用' },
 ]
 
 // DSH general items dynamically placed under General → Advanced (when registered by host/plugins).
@@ -129,7 +117,7 @@ const SHORTCUT_KEYWORDS = {
   'stop-turn': 'stop generating cancel abort 停止生成 中断',
   settings: 'open settings preferences 打开设置',
 }
-const QUICK_IDS = ['general', 'appearance', 'models', 'bots', 'plugins', 'usage']
+const QUICK_IDS = ['general', 'appearance', 'models', 'bots']
 const PER_KIND = 6
 const MAX_SETTING_HITS = 16
 
@@ -342,7 +330,6 @@ export function searchHits(query, { roster, dsh = null, pageAvailable = () => tr
       && (!entry.requiresSurface || hasSurface)
       && (!entry.requiresDesktopProxy || hasDesktopProxy)
       && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true)
-      && (!entry.requiresLearning || roster.learningAvailable === true)
       && (!entry.requiresOwnWindow || ownWindow)
       && (!entry.requiresOwnWindowOrDshItem || ownWindow || (botOnly && entry.allowBotOnly === true) || hasDshItem(entry.requiresOwnWindowOrDshItem))
       && (!entry.requiresDshItem || (botOnly ? entry.allowBotOnly === true : (!hasDshItemList || hasDshItem(entry.requiresDshItem))))

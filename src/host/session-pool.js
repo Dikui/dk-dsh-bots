@@ -1114,8 +1114,6 @@ export function install(rt) {
         }
       }
     }
-    const botId = rt.selfOf?.(sessionId)
-    if (rt.isComputerBusy?.(botId, sessionId) === true) return true
     return false
   }
 

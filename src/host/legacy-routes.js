@@ -124,14 +124,48 @@ export const LOCAL_AGENT_STUBS = Object.freeze({
   localAgentCompact: async () => 'unsupported',
   localAgentNote: async () => '',
   localAgentAsk: async () => '',
+  localAgentTools: Object.freeze([]),
   notifyLocalAgentToolsChanged: () => undefined,
   localAgentsEndpoint: async () => {
     throw Object.assign(new Error('Local agents are not enabled'), { code: 'bot/invalid' })
   },
 })
 
-export function install() {
-  // Batch 0 seam: no static rt.* writes yet so rt-contract's overwrite ratchet stays clean
-  // while src/host/local-agents/index.js remains registered. Batch 4 promotes LOCAL_AGENT_STUBS
-  // to explicit Object.assign(rt, { ... }) here when removing src/host/local-agents/.
+export function install(rt) {
+  // P0-3: sole static owner of all local-agent rt.* members now that src/host/local-agents/ is removed.
+  Object.assign(rt, {
+    isLocalAgentRoute,
+    isLocalAgentRef: () => false,
+    isLocalAgentInstalled: () => false,
+    isLocalAgentAvailable: () => false,
+    isLocalAgentSession: () => false,
+    engineOf: () => undefined,
+    engineOfBot: () => undefined,
+    engineNameOf: ref => `the model ${ref}`,
+    localAgentOf: () => undefined,
+    localAgentBadge: () => undefined,
+    localAgentCapability: () => undefined,
+    localAgentRoutes: () => [],
+    localAgentModels: async () => [],
+    localAgentWorkspaceModels: async () => undefined,
+    localAgentSessionCwd: () => undefined,
+    withLocalAgentWorkspaceModels: (_provider, _scope, fn) => fn(),
+    localAgentSupportsFork: () => false,
+    ensureLocalAgentForkCapability: async () => false,
+    forkLocalAgentSession: async () => undefined,
+    forgetLocalAgentSession: () => undefined,
+    pruneLocalAgentSessions: () => undefined,
+    retainLocalAgentSession: () => () => {},
+    closeLocalAgentSession: async () => undefined,
+    localAgentLaunchPreset: () => undefined,
+    localAgentContext: () => undefined,
+    localAgentCompact: async () => 'unsupported',
+    localAgentNote: async () => '',
+    localAgentAsk: async () => '',
+    localAgentTools: Object.freeze([]),
+    notifyLocalAgentToolsChanged: () => undefined,
+    localAgentsEndpoint: async () => {
+      throw Object.assign(new Error('Local agents are not enabled'), { code: 'bot/invalid' })
+    },
+  })
 }

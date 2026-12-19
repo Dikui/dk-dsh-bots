@@ -18,8 +18,6 @@ import { PendingQuestion } from './questions.js'
 import { PendingView } from './widget-cell.js'
 import { SecretCard } from './secret-card.js'
 import { PendingHandoff } from './handoff-card.js'
-import { PendingComputerHandoff } from './computer.js'
-import { ProposalCard } from './learning-card.js'
 import { sendsOnEnter } from './enter-key.js'
 import { currentPart, previewOf } from './text.js'
 import { t } from './i18n.js'
@@ -84,16 +82,12 @@ function resolvePayload(item, bot, roster, hooks) {
     case 'secret': return bot ? (secretRequestOf(roster, item) ?? null) : null
     case 'handoff': {
       if (!bot) return null
-      if (item.surface === 'computer') {
-        const hold = hooks.computerHolds[item.botId]
-        return hold && String(hold.id ?? item.botId) === String(item.ref) ? hold : null
-      }
+      if (item.surface === 'computer') return null
       const hold = hooks.browserHolds[item.botId]
       return hold && hold.callId !== undefined && String(hold.callId) === String(item.ref) ? hold : null
     }
     case 'room-paused':
     case 'blocked': return true
-    case 'learning': return (roster.learning?.[item.botId] ?? NONE).find(entry => entry.id === item.ref) ?? null
     default: return null
   }
 }
@@ -198,10 +192,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case 'secret':
       return payload && bot ? h(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
     case 'handoff':
-      if (!bot || !payload) return openFallback()
-      if (item.surface === 'computer') {
-        return h(PendingComputerHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, actions: guardedActions, inline: true })
-      }
+      if (!bot || !payload || item.surface === 'computer') return openFallback()
       return h(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true })
     case 'room-paused':
       return compact('Continue', () => { if (!readOnly) void run(() => actions.resumeRoomPause(item.roomId)) }, { disabled: busy || readOnly, dotTone: 'warn' })
@@ -223,8 +214,6 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
             : null,
         },
       )
-    case 'learning':
-      return payload ? h(ProposalCard, { proposal: payload, actions, onFailure: () => {}, onResolved: () => {} }) : openFallback()
     default:
       return openFallback()
   }

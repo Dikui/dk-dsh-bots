@@ -770,13 +770,10 @@ test('a changed file is adopted when another host left its lock behind', async (
 
 test('a reading host takes over the team once the dsh that held it is gone', async (t) => {
   const { rt, home, statePath, warnings } = runtime(t, { version: 1, revision: 4, prefs: { marker: 'first write' } })
-  const notices = []
-  rt.publishLocalFeed = event => notices.push(event)
   fs.writeFileSync(join(home, 'state.lock'), JSON.stringify({ pid: process.ppid, host: hostname(), token: 'other-host', since: Date.now() }))
   await rt.load()
   assert.match(rt.readOnly(), /another dsh/)
   await rt.refresh()
-  assert.deepEqual(notices, [])
   // The other dsh wrote its last state and closed, releasing the lock.
   fs.writeFileSync(statePath, JSON.stringify({ version: 1, revision: 5, prefs: { marker: 'handed over' } }))
   fs.rmSync(join(home, 'state.lock'))
@@ -784,7 +781,6 @@ test('a reading host takes over the team once the dsh that held it is gone', asy
   assert.equal(rt.readOnly(), undefined)
   assert.equal(rt.state.prefs.marker, 'handed over')
   await rt.refresh()
-  assert.deepEqual(notices, ['team-lock-takeover'])
   // No recovery backup or diagnostic is needed for a normal hand-over.
   assert.deepEqual(fs.readdirSync(home).filter(name => name.startsWith('state.json.replaced-')), [])
   assert.ok(!warnings.some(args => /adopted/.test(String(args))))

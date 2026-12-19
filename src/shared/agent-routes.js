@@ -2,7 +2,6 @@
 // (the create-Bot payload, tests) can use them. An agent shows its own logo
 // (agent-logos.js); the monogram is for agents without one.
 import { INKS } from './inks.js'
-import { AGENT_LOGOS } from './agent-logos.js'
 
 // Local-agent routes carry this prefix ('local-codex-cli'); the maps below are
 // keyed by the CLI's own name. Custom agents ('local-acp-*') share the 'AC' mark.
@@ -59,10 +58,7 @@ export const AGENT_BADGES = {
 }
 const CUSTOM = ['AC', 'rose']
 
-export const logoOf = (engine) => {
-  const cli = cliOf(engine)
-  return cli !== undefined && Object.hasOwn(AGENT_LOGOS, cli) ? AGENT_LOGOS[cli] : undefined
-}
+export const logoOf = () => undefined
 
 export const badgeOf = (engine) => {
   if (typeof engine !== 'string') return undefined

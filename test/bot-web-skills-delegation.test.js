@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -10,8 +10,7 @@ import { SkillRegistry } from '@deepseek-ai/dsh-skill'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { createRuntime } from '../index.js'
-import { install as installAccessPolicy, evaluatePromptSection, evaluateTool } from '../src/host/bot-access-policy.js'
-import { install as installLocalAgents } from '../src/host/local-agents/index.js'
+import { evaluatePromptSection, evaluateTool } from '../src/host/bot-access-policy.js'
 import { fakeContext } from './fake-ctx.js'
 
 const FAKE_CODE_MODE = {
@@ -344,7 +343,7 @@ test('host with AgentToolRegistry dsh-tool-web + ctx.web lets Bots inherit web t
     createdAt: 7,
   }
 
-  const { home, root, tools, rt, runTool, emitCreated } = await setupRealDshRuntime(t, {
+  const { root, tools, rt, runTool, emitCreated } = await setupRealDshRuntime(t, {
     team,
     services: {
       credentials: { resolve: async () => { hostCredReads += 1; return { value: 'raw-host-secret' } } },
@@ -387,43 +386,4 @@ test('host with AgentToolRegistry dsh-tool-web + ctx.web lets Bots inherit web t
   assert.equal(evaluateTool(rt, 'r1-relay', 'web_search').allow, false)
 
   // Local Agents bridge keeps web_search/web_fetch/skill in teamTools and enforces dshAccess rules via toolsFor.
-  const locCtx = fakeContext({ services: {} })
-  t.after(() => locCtx.dispose())
-  const locRt = {
-    config: {},
-    home,
-    ctx: locCtx,
-    botModelServices: { llm: locCtx.llm },
-    state: rt.state,
-    teamTools: [
-      { name: 'ask_user' },
-      { name: 'delegate_work' },
-      { name: 'web_search' },
-      { name: 'web_fetch' },
-      { name: 'skill' },
-    ],
-    isBotSession: id => id === 'loc-s' || id === 'loc-noskill-s',
-    selfOf: id => (id === 'loc-s' ? 'loc' : 'locNoSkill'),
-    botOf: id => rt.state.bots[id],
-    save: async () => {},
-    warn: () => {},
-  }
-  installAccessPolicy(locRt)
-  installLocalAgents(locRt)
-  const adapter = locCtx.adapters?.[0]?.adapter
-  assert.ok(adapter && typeof adapter.deps?.toolsFor === 'function')
-  const toolOptions = { tools: [{ name: 'web_search' }, { name: 'web_fetch' }, { name: 'skill' }, { name: 'ask_user' }] }
-  assert.deepEqual(
-    adapter.deps.toolsFor(toolOptions, 'loc-s').map(tDef => tDef.name),
-    ['web_search', 'skill', 'ask_user'],
-  )
-  assert.deepEqual(
-    adapter.deps.toolsFor(toolOptions, 'loc-noskill-s').map(tDef => tDef.name),
-    ['web_search', 'web_fetch', 'ask_user'],
-  )
-
-  // Verify legacy bundled office plugin/CLI artifacts remain removed in favor of DSH dsh-skill-office.
-  assert.equal(existsSync(new URL('../office.js', import.meta.url)), false)
-  assert.equal(existsSync(new URL('../src/host/office-skills.js', import.meta.url)), false)
-  assert.equal(existsSync(new URL('../src/office', import.meta.url)), false)
 })

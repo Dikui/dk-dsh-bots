@@ -14,7 +14,6 @@ export const SOURCE_SHOW_MAX = 512 * 1024
 const builtin = (id, order, min, initial, max, extra) => [id, { id, order, width: { min, initial, max }, files: false, source: 'builtin', ...extra }]
 const registry = new Map([
   builtin('details', 0, 320, 320, 520),
-  builtin('browser', 1, 360, 520, null),
   builtin('side', 2, 320, 320, 520),
   builtin('workspace', 3, 360, 440, null),
   builtin('canvas', 4, 400, 520, null, { title: 'Canvas', files: true, extensions: ['.html', '.htm'] }),

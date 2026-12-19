@@ -47,18 +47,12 @@ import * as changes from './src/host/changes.js'
 import * as images from './src/host/images.js'
 import * as avatarLibrary from './src/host/avatar-library.js'
 import * as appearance from './src/host/appearance.js'
-import * as browser from './src/host/browser.js'
-import * as browserPlugins from './src/host/browser-plugins.js'
-import * as computer from './src/host/computer/index.js'
 import * as inbox from './src/host/inbox.js'
 import * as secrets from './src/host/secrets.js'
 import * as capabilities from './src/host/capabilities.js'
-import * as plugins from './src/host/plugins/index.js'
-import * as learning from './src/host/learning.js'
 import * as schedules from './src/host/schedules.js'
 import * as providerGate from './src/host/provider-gate.js'
 import * as requestTags from './src/host/request-tags.js'
-import * as usage from './src/host/usage.js'
 import * as thinking from './src/host/thinking.js'
 import * as channel from './src/host/channel.js'
 import * as remote from './src/host/remote.js'
@@ -70,12 +64,10 @@ import * as sessionControls from './src/host/session-controls.js'
 import * as jobs from './src/host/jobs.js'
 import * as goalSkills from './src/host/goal-skills.js'
 import * as legacyRoutes from './src/host/legacy-routes.js'
-import * as localAgents from './src/host/local-agents/index.js'
 import * as sideApp from './src/host/side-app.js'
 import * as mentions from './src/host/mentions.js'
 
 export { COLORS } from './src/host/constants.js'
-export { defineBotPlugin, defineBrowserProvider } from './src/host/plugins/sdk.js'
 
 export { name, inject } from './src/host/entry.js'
 
@@ -86,15 +78,14 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, fonts, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes, localAgents]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, fonts, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.
   return createRuntime(ctx, config)
 }
 
-export function createRuntime(ctx, config = {}, ...legacyArgs) {
-  const privatePlugins = legacyArgs[1]
+export function createRuntime(ctx, config = {}) {
   const dshHome = folders.dshHomeOf(process.env.DSH_HOME)
   // The public plugin entry strips overrides. Direct embedders may supply a
   // temporary home but cannot redirect it to the host's own data.
@@ -118,9 +109,7 @@ export function createRuntime(ctx, config = {}, ...legacyArgs) {
   }
   installBotModelServices(rt, ctx)
   for (const module of MODULES) {
-    const options = module === plugins || module === schedules ? privatePlugins
-      : module === computer ? privatePlugins?.privateComputer : undefined
-    module.install(rt, options)
+    module.install(rt)
   }
   workers.install(rt)
   rt.finishBotModelServices()

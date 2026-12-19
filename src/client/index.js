@@ -5,7 +5,6 @@ import { DEFAULT_MASK, SHAPES, markupCache, maskOf } from './characters.js'
 import {
   assembleTeamActions,
   SETTINGS_PANEL_IDS,
-  createBrowserController,
   createNavigationActions,
   createSource,
   createTeamPull,
@@ -14,7 +13,6 @@ import {
   ownerOfSession as resolveSessionOwner,
   pruneRemovedChatDrafts,
   sectionFoldWrites,
-  startComputerBridge,
 } from './team-core/index.js'
 import { botModeTheme, themeCss, shellTokens, surfaceColors, registry, registerShape, registerTheme, allThemes, themesOf, layoutOf, effectsOf, widthOf, flatWidthOf } from './themes.js'
 import { appearanceCss, backgroundShown, disposePictureCache, effectiveBackground, onSafeAppearance, pictureUrl, safeAppearance, setPinnedPicture, userCss, watchSafeAppearance } from './appearance.js'
@@ -42,7 +40,6 @@ import { MarkdownText } from './dsh-primitives.js'
 import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh, setWorkspaceImageReader, getWorkspaceImageReader } from '../deep-view/react.js'
 import { CHANGES_CSS } from './changes-card.js'
 import { HANDOFF_CSS } from './handoff-card.js'
-import { COMPUTER_CSS } from './computer.js'
 import { PluginTail } from './plugin-tail.js'
 import { installHeaderNavigation } from './header-navigation.js'
 import { AssistantCell, TriggerCell, ProfileUpdateCell, TurnProcessCell, Nothing, CellEmpty, TurnTailCell, ToolCell } from './cells.js'
@@ -53,16 +50,13 @@ import { coversConversation, Overlays } from './overlays.js'
 import { BROWSER_CSS } from './browser-pane.js'
 import { SECRET_CSS } from './secret-card.js'
 import { DSH_MODELS_CSS } from './dsh-models-page.js'
-import { LearningTurnTail, PendingLearning, LEARNING_CSS } from './learning-card.js'
 import { MODEL_CSS } from './model-menu.js'
 import { BOT_SETTINGS_CSS } from './bot-settings.js'
 import { BOT_MODELS_CSS } from './bot-models-page.js'
-import { AGENT_CARDS_CSS } from './agent-cards.js'
 import { AVATAR_LIBRARY_CSS } from './avatar-library.js'
 import { GROUP_SETTINGS_CSS } from './group-settings.js'
 import { FOLDER_CSS } from './folder-menu.js'
 import { PERMISSION_CSS } from './permission-picker.js'
-import { USAGE_CSS } from './usage-page.js'
 import { SCHEDULE_CSS } from './schedules.js'
 import { APPEARANCE_PAGE_CSS } from './appearance-page.js'
 import { SHORTCUTS_PAGE_CSS } from './shortcuts-page.js'
@@ -147,7 +141,6 @@ export function apply(ctx) {
     ui,
     activity,
     work,
-    computer,
     memoryNews,
     live,
     cards,
@@ -239,23 +232,6 @@ export function apply(ctx) {
     const f = frame.getSnapshot()
     return frameLayout({ viewport: f.viewport, sidebarWidth: f.sidebarWidth, pref: sidebarPref.getSnapshot(), drawer: state.leftDrawer, panel: { view: view ?? state.view, yielded: state.panelYield === true } }).panel === 'folded'
   }
-  const yieldBrowser = state => state.panelYield === true || panelFolded('browser')
-
-  // Bot browsers need a webview bridge: DSH Desktop's, or the desktop app's of the
-  // same shape. The host serves read_browser only in those two (`browser` in the state).
-  const browserBridge = (window.dshDesktop?.protocolVersion === 1 ? window.dshDesktop.browser : globalThis.dsBotApp?.browser) ?? null
-  const browserCtrl = createBrowserController({
-    call,
-    store,
-    bridge: browserBridge,
-    yieldBrowser,
-    onClosePanel: () => actions.closePanel(),
-  })
-  const { browserPages, browserTabs, browserHolds } = browserCtrl
-  if (browserCtrl.hasBrowser) {
-    ctx.effect(() => browserCtrl.start(), 'ds-bot: Bot browsers')
-  }
-
   ctx.effect(() => () => { markupCache.clear(); resetPull() }, 'ds-bot: character markup')
 
   // Mentions wear each Bot's color and character silhouette (or its photo). User text
@@ -638,7 +614,6 @@ export function apply(ctx) {
     foldWrites,
     panelFolded,
     nav,
-    browserCtrl,
     earlierMounted,
     clearPanelYieldOnToggle: true,
     host: {
@@ -829,15 +804,7 @@ export function apply(ctx) {
     }
   }, 'ds-bot: deep-view workspace image reader')
 
-  // The desktop app carries the floating indicator and the tray entries, and reads the
-  // OS idle time for the foreground gate; the entries and the pushes ride its bridge.
-  ctx.effect(() => startComputerBridge({
-    call,
-    store,
-    onStop: (botId, all) => actions.computerStop(botId, all),
-    onAllowForeground: botId => actions.computerAllowForeground(botId),
-  }), 'ds-bot: computer bridge')
-  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, computer, cards, heldCards, rescuedDrafts: questionDrafts.rescued, browserPages, browserTabs, browserHolds, botCompletions, surface, frame, sidebarPref } })
+  const face = () => ({ actions, hooks: { roster, ui, activity, work, memoryNews, registry, turnClock, live, cards, heldCards, rescuedDrafts: questionDrafts.rescued, botCompletions, surface, frame, sidebarPref } })
   // Since DSH 0.2.1-alpha.3 user text is drawn by rules and a content factory, not the
   // primitives' text projection; the user's bubble draws with either (user-message.js).
   const hostDrawsUserText = typeof ctx.uiConversation.userText?.register === 'function'
@@ -1009,7 +976,7 @@ export function apply(ctx) {
   const shadow = (name, options, component) => ctx.slots.inject(name, () => ctx.slots.register({
     name, ...options, ...(options.priority === undefined ? {} : { priority: freePriority(ctx.slots.entries(name), options) }),
   }, options.inject === undefined ? component : pinActions(component)))
-  const installHeader = () => ctx.slots.inject('conversation.session.header', () => installHeaderNavigation(ctx.slots, () => ({ ...face(), PendingLearning, inlineCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY))
+  const installHeader = () => ctx.slots.inject('conversation.session.header', () => installHeaderNavigation(ctx.slots, () => ({ ...face(), inlineCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY))
 
   // The "@" menu's Bot group and the chats "+" references. The composer's controller
   // for a Session is the shell's own, so the chats open at its caret.
@@ -1068,15 +1035,12 @@ export function apply(ctx) {
   // The shell group's sheets. Strip and panel styles also serve the side-chat tabs, which need no bridge.
   const SHELL_SHEETS = [
     [UI_CSS + SHELL_CSS, 'shell'],
-    [COMPUTER_CSS, 'computer'],
     [DSH_SHELL_CSS, 'dsh-shell'],
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
     [WORKER_CSS, 'workers'],
     [SECRET_CSS + DSH_MODELS_CSS, 'secrets'],
-    [LEARNING_CSS, 'learning'],
-    [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
-    [USAGE_CSS, 'usage'],
+    [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
     [SCHEDULE_CSS, 'schedules'],
     [APPEARANCE_PAGE_CSS, 'appearance-page'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],
@@ -1143,7 +1107,6 @@ export function apply(ctx) {
     // DSH's own turn tail stays, so what other plugins add there shows, such as the
     // cards of the files a turn delivered; its copy and branch row is hidden.
     () => shadow('conversation.chat.turnTail', { id: 'bot-turn-separators', order: 1000, inject: face }, TurnTailCell),
-    () => shadow('conversation.chat.turnTail', { id: 'bot-learning', order: 850, priority: BOT_PRIORITY, inject: face }, LearningTurnTail),
     // The cards of the files a turn delivered get a Save action beside DSH's own
     // actions, so a phone browser can put the file on the device.
     () => ctx.slots.inject('deliverables.file.actions', () => ctx.slots.register({ name: 'deliverables.file.actions', id: 'bot-file-save', locale: 'chat' }, SaveFileAction)),
@@ -1286,7 +1249,6 @@ export function apply(ctx) {
           modal: blocked ? 'dialog' : (uiSnap.inbox ? 'inbox' : null),
           capabilities: {
             hasSurface: typeof actions.setSurface === 'function',
-            hasBrowser: roster.getSnapshot().browser !== false,
             hasInbox: typeof actions.openInbox === 'function',
           },
         })

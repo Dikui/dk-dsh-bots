@@ -12,7 +12,7 @@ import {
   settleSentRequests,
 } from '../src/host/cache-prefix.js'
 import { install as installParts } from '../src/host/parts.js'
-import { install as installUsage } from '../src/host/usage.js'
+import { install as installUsage } from '../src/host/request-tags.js'
 import { fakeContext } from './fake-ctx.js'
 
 // Tracked byte costs, mirroring cache-prefix.js: one flat Uint8Array of packed

@@ -303,21 +303,15 @@ test('an approval waits in the inbox until it is answered; a DSH Agent one is no
   assert.equal(rt.inboxView().items.some(item => item.kind === 'approval'), false)
 })
 
-test('a learning proposal is a suggestion, and a source can add its own items', async (t) => {
+test('addInboxSource lets external sources contribute and withdraw inbox items', async (t) => {
   const { rt } = openHost(t)
   await rt.load()
-  const real = rt.learningView
-  rt.learningView = () => ({ writer: [{ id: 'p-1', kind: 'skill', botId: 'writer', name: 'release-notes', at: 90 }] })
-  t.after(() => { rt.learningView = real })
   const off = rt.addInboxSource(() => [
     { kind: 'stalled', ref: 'turn-7', group: 'fix', botId: 'writer', taskId: 'bg-9', at: 1, text: 'No progress for 20 minutes' },
     { kind: 'stalled', ref: 'turn-8', botId: 'gone' },
     { kind: '', ref: 'nothing' },
   ])
   const items = rt.inboxView().items
-  const learning = items.find(item => item.kind === 'learning')
-  assert.deepEqual([learning.group, learning.text, learning.proposal], ['suggest', 'skills/release-notes/SKILL.md', 'skill'])
-  assert.equal(items.at(-1).id, 'learning:p-1')
   const stalled = items.filter(item => item.kind === 'stalled')
   assert.deepEqual(stalled.map(item => [item.id, item.group, item.text, item.taskId]), [['stalled:turn-7', 'fix', 'No progress for 20 minutes', 'bg-9']])
   off()
@@ -337,34 +331,6 @@ test('the phone hears of a new inbox item, a group card under its group', async 
   assert.deepEqual(notices.map(notice => [notice.kind, notice.botId, notice.roomId ?? null, notice.text]), [
     ['question', 'writer', 'desk', 'Merge now?'],
   ])
-})
-
-test('browser handoff carries a real timestamp preserved across takeover and signals inbox changes', async (t) => {
-  const previous = process.env.DS_BOT_APP
-  process.env.DS_BOT_APP = '1'
-  t.after(() => { if (previous === undefined) delete process.env.DS_BOT_APP; else process.env.DS_BOT_APP = previous })
-  const { rt, call } = openHost(t, team(), { services: { profileContext: { name: 'ds-bot' } } })
-  await rt.load()
-  let changes = 0
-  const off = rt.onInboxChanged(() => { changes += 1 })
-  t.after(off)
-  const before = Date.now()
-  rt.browserChannel.setHold('writer', { by: 'bot', reason: 'login', note: 'Sign in', callId: 'call-bh-1', sessionId: 'writer' })
-  const item = rt.inboxView().items.find(entry => entry.id === 'handoff:call-bh-1')
-  assert.ok(item, 'browser handoff is listed')
-  assert.ok(item.at >= before, 'browser handoff records a positive timestamp')
-  assert.ok(changes >= 1, 'adding a browser handoff triggers onInboxChanged')
-
-  const originalAt = item.at
-  const takeover = await call('browser-takeover', { botId: 'writer' })
-  assert.equal(takeover.ok, true)
-  const afterTakeover = rt.inboxView().items.find(entry => entry.id === 'handoff:call-bh-1')
-  assert.equal(afterTakeover.at, originalAt, 'browser-takeover preserves original handoff timestamp')
-
-  const changesBeforeClear = changes
-  rt.browserChannel.setHold('writer', null)
-  assert.equal(rt.inboxView().items.some(entry => entry.id === 'handoff:call-bh-1'), false)
-  assert.ok(changes > changesBeforeClear, 'clearing a browser handoff triggers onInboxChanged')
 })
 
 test('archived-part and id-less secret, connector, and mail requests are excluded from the inbox', async (t) => {
@@ -388,40 +354,12 @@ test('archived-part and id-less secret, connector, and mail requests are exclude
   }
 })
 
-test('computer handoff stays in the inbox after Take over until settled, while a plain user takeover does not enter', async (t) => {
+test('saving state does not fire redundant live pings through onInboxChanged', async (t) => {
   const { rt } = openHost(t)
   await rt.load()
-  const realComputerLive = rt.computerLive
-  let holds = {
-    writer: { id: 'ch-1', by: 'bot', fromBot: true, surface: 'computer', reason: 'login', note: 'Sign in', at: 1234 },
-    chief: { id: 'ch-user', by: 'user', surface: 'computer', reason: 'takeover', note: 'User started', at: 1235 },
-  }
-  rt.computerLive = () => ({ asks: {}, holds })
-  t.after(() => { rt.computerLive = realComputerLive })
-
   let changes = 0
   const off = rt.onInboxChanged(() => { changes += 1 })
   t.after(off)
-
-  // Bot-initiated computer handoff is listed; plain user takeover is not.
-  assert.equal(rt.inboxView().items.some(item => item.id === 'handoff:ch-1'), true)
-  assert.equal(rt.inboxView().items.some(item => item.id === 'handoff:ch-user'), false)
-
-  // After user clicks Take over, `by` becomes 'user' while `fromBot: true` keeps it in the inbox.
-  holds = {
-    writer: { id: 'ch-1', by: 'user', fromBot: true, surface: 'computer', reason: 'login', note: 'Sign in', at: 1234 },
-  }
-  rt.inboxChanged()
-  const stillThere = rt.inboxView().items.find(item => item.id === 'handoff:ch-1')
-  assert.ok(stillThere, 'computer handoff remains listed after Take over until Skip / Done')
-  assert.equal(stillThere.at, 1234)
-
-  // Settling the hold removes it and fires onInboxChanged.
-  holds = {}
-  rt.inboxChanged()
-  assert.equal(rt.inboxView().items.some(item => item.id === 'handoff:ch-1'), false)
-  assert.ok(changes >= 1)
-
   // Saving state does not fire redundant live pings through onInboxChanged.
   const beforeSave = changes
   rt.state.connectorRequests.chief.push({ id: 'con-save-only', sessionId: 'chief', connectorId: 'linear', name: 'Linear', purpose: '', status: 'pending', askedAt: 200 })

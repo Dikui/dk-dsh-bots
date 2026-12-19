@@ -290,8 +290,6 @@ test('PREFIX_CHANNEL_ROUTES and live runtime route enumeration match every prefi
   const byDomain = new Map(PREFIX_CHANNEL_ROUTES.map(entry => [entry.domain, entry]))
 
   const expectedByDomain = {
-    computer: switchStringCases(findFunctionBody(parseFile('src/host/computer/index.js'), 'computerEndpoint'), 'endpoint'),
-    plugins: switchStringCases(findFunctionBody(parseFile('src/host/plugins/index.js'), 'pluginEndpoint'), 'action'),
     'session-follow': comparedStringNames(findFunctionBody(parseFile('src/host/session-follow.js'), 'sessionEndpoint'), 'name', ['!==']),
     jobs: comparedStringNames(findFunctionBody(parseFile('src/host/jobs.js'), 'jobEndpoint'), 'name', ['===']),
   }
@@ -352,37 +350,6 @@ test('pilot diagnostics routes dispatch through the registry with full read-only
   assert.equal((await call('diagnostics-clear', {})).ok, true)
 })
 
-test('local-agent account routes register outside the inline switch with accounts and login-status read-only', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'dsb-registry-la-accounts-'))
-  writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
-  const { ctx, rt } = openRuntime(home)
-  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
-
-  const byName = new Map(rt.channelRoutes().map(entry => [entry.endpoint, entry]))
-  assert.deepEqual(byName.get('local-agent-accounts'), {
-    endpoint: 'local-agent-accounts', domain: 'local-agent-accounts', kind: 'registered', readOnly: true,
-  })
-  assert.deepEqual(byName.get('local-agent-login-status'), {
-    endpoint: 'local-agent-login-status', domain: 'local-agent-accounts', kind: 'registered', readOnly: true,
-  })
-  for (const ep of ['local-agent-login-begin', 'local-agent-login-submit', 'local-agent-login-cancel', 'local-agent-logout']) {
-    assert.deepEqual(byName.get(ep), {
-      endpoint: ep, domain: 'local-agent-accounts', kind: 'registered', readOnly: false,
-    }, ep)
-  }
-
-  rt.readOnly = () => 'The team is open elsewhere'
-  const read = await rt.channelCall('local-agent-accounts', {})
-  assert.equal(read.ok, true)
-  const status = await rt.channelCall('local-agent-login-status', { route: 'local-codex-cli' })
-  assert.equal(status.ok, true)
-  const begin = await rt.channelCall('local-agent-login-begin', { route: 'local-codex-cli' })
-  assert.deepEqual(begin, {
-    ok: false,
-    error: { code: 'bot/read-only', message: 'The team is open elsewhere', details: {} },
-  })
-})
-
 test('runtime rt.registerChannelRoutes enforces collisions, read-only policy, and errorCode mapping', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'dsb-registry-rt-'))
   const { ctx, rt, call } = openRuntime(home)
@@ -391,7 +358,7 @@ test('runtime rt.registerChannelRoutes enforces collisions, read-only policy, an
   // Collisions against migrated, inline, and prefix routes all throw synchronously.
   assert.throws(() => rt.registerChannelRoutes('dup', { diagnostics: { handler: () => true } }), /already registered/)
   assert.throws(() => rt.registerChannelRoutes('dup', { state: { handler: () => true } }), /inline channel\.js switch case/)
-  assert.throws(() => rt.registerChannelRoutes('dup', { 'computer-stop': { handler: () => true } }), /prefix domain "computer"/)
+  assert.throws(() => rt.registerChannelRoutes('dup', { 'job-list': { handler: () => true } }), /prefix domain "jobs"/)
 
   rt.registerChannelRoutes('sample-domain', {
     'sample-read': { readOnly: true, handler: ({ body }) => ({ echoed: body.v ?? null }) },

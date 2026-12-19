@@ -60,7 +60,6 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
   'install_plugin', 'uninstall_plugin', 'plugin_manager',
   'bot_remember', 'bot_forget',
   'group_goal', 'group_task', 'group_todo',
-  'browser_handoff', 'computer_handoff',
 ])
 
 const GROUP_DISALLOWED_SCRIPT_TOOLS = new Set(['read_own_chat'])

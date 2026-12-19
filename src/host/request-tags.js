@@ -1,5 +1,5 @@
 // Shared request tagging, auxiliary usage helpers, and prompt-cache send-evidence
-// lifecycle extracted from usage.js so deleting the Usage ledger never drops
+// lifecycle extracted from usage.js so removing the Usage ledger never drops
 // request isolation (`ownRequest`), `usageChunk`/`hourKeys`, or `cache-prefix.js`
 // send tracking.
 import { clearPendingSentRequests, clearPendingSentRequestsByOwner, noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
@@ -8,7 +8,7 @@ import { serviceOf } from './services.js'
 // Calls are summed per quarter hour, which every time zone offset divides.
 const SLOT_MS = 15 * 60_000
 const TRACKED_SESSION_IDS_MAX = 512
-const installedByRt = new WeakMap()
+const installedByRt = new WeakSet()
 
 export function usageChunk(stream) {
   if (!Array.isArray(stream)) return undefined
@@ -41,8 +41,7 @@ export function hourKeys(timeZone) {
 }
 
 export function install(rt) {
-  const existing = installedByRt.get(rt)
-  if (existing !== undefined) return existing
+  if (installedByRt.has(rt)) return
   const { ctx } = rt
   let disposed = false
   const sendOwner = Symbol('ds-bot:usage-sends')
@@ -70,18 +69,12 @@ export function install(rt) {
   // `sessionId` alone does not make a request that Session's own round; the tag does.
   const ownRequest = options => tags.has(options?.messages)
 
-  const state = { hooks: {} }
-
   ctx.effect?.(() => () => {
     disposed = true
-    state.hooks = {}
     clearPendingSentRequestsByOwner(sendOwner)
     idleUnloadedSessions.clear()
   }, 'ds-bot: request tags')
 
-  // Single `llm/stream` listener shared by cache-prefix send tracking and (while
-  // present) usage metering so listener count and ordering stay unchanged whether
-  // requestTags is registered ahead of usage.js or lazily by standalone tests.
   // A Session's own requests are in its log; its prompt prefix is noted here after
   // every rewrite hook (only the adapter's own projection follows).
   ctx.on('llm/stream', (options, next) => {
@@ -89,7 +82,6 @@ export function install(rt) {
     const tag = tags.get(options.messages)
     const logicalSessionId = rt.originalSessionId?.(options) ?? options.sessionId
     if (tag === undefined && logicalSessionId !== undefined && options.purpose === undefined) {
-      state.hooks.noteSession?.(logicalSessionId)
       idleUnloadedSessions.delete(logicalSessionId)
       const liveSeq = serviceOf(ctx, 'sessions')?.get?.(logicalSessionId)?.seq
       noteSentRequest(
@@ -99,9 +91,7 @@ export function install(rt) {
       )
       return next()
     }
-    return typeof state.hooks.meterStream === 'function'
-      ? state.hooks.meterStream(options, next, { tag, logicalSessionId })
-      : next()
+    return next()
   })
 
   ctx.on?.('session/event', (session, event) => {
@@ -159,16 +149,5 @@ export function install(rt) {
   })
 
   Object.assign(rt, { tagUsage, carryUsageTag, ownRequest })
-  installedByRt.set(rt, state)
-  return state
-}
-
-// Temporary seam for usage.js until Batch 4 removes usage.js; ensures a single
-// `llm/stream` listener handles both send tracking and auxiliary metering.
-export function attachUsageMeter(rt, hooks) {
-  const state = install(rt)
-  state.hooks = hooks
-  return () => {
-    if (state.hooks === hooks) state.hooks = {}
-  }
+  installedByRt.add(rt)
 }

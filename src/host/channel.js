@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installSide } from './side.js'
-import { handoffReply, partsRoutes, questionReply, viewReply } from './parts.js'
+import { partsRoutes, questionReply, viewReply } from './parts.js'
 import { threadCurrentOfPart, threadOfPart } from './threads.js'
 import { validateViewAnswer } from '../deep-view/core.js'
 import { validateOnePasswordConfig } from './secret-providers/onepassword.js'
@@ -16,7 +16,6 @@ import { createStagedUploads } from './staged-uploads.js'
 import { createChannelRegistry } from './channel-registry.js'
 import { diagnosticsRoutes } from './diagnostics.js'
 import { sideAppRoutes } from './side-app.js'
-import { localAgentAccountRoutes } from './local-agents/index.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 import { botAccessRoutes } from './bot-access-policy.js'
@@ -41,7 +40,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'state', 'models', 'presets', 'efforts', 'thinking',
   'duplicate-bot', 'set-prefs', 'exchange', 'exchange-text', 'file-text', 'earlier',
   'session-mentions',
-  'chat', 'run-stats', 'usage', 'room-progress', 'group-search', 'changes-check', 'group-rows', 'group-relay-replies',
+  'chat', 'run-stats', 'room-progress', 'group-search', 'changes-check', 'group-rows', 'group-relay-replies',
   'create-bot', 'update-bot', 'abandon-work', 'resume-work', 'cancel-work', 'resume-room-pause',
   'resume', 'new-part', 'recover-session',
   'background-add', 'background-picture', 'set-chat-background',
@@ -56,36 +55,15 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'capability-save', 'capability-delete', 'capability-approve', 'bot-capability', 'memory-package',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
-  'learning-answer',
-  'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'usage-summary', 'memory-edit', 'memory-add', 'markdown-image', 'image',
+  'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'memory-edit', 'memory-add', 'markdown-image', 'image',
   'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send',
   'side-new', 'side-ask', 'side-cancel', 'side-close',
-  'browser-frame', 'browser-wait', 'browser-result', 'browser-takeover', 'browser-give-back', 'browser-stop',
-  'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-quotas', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove', 'local-agent-profile-add', 'local-agent-profile-update', 'local-agent-profile-remove',
   'bot-move-to-background', 'bot-steer-queue', 'bot-stop-task', 'bot-task-send', 'bot-task-read',
 ])
 
 // Prefix-dispatched route families handled by the `default:` fallback of `handle()`.
 // Verified 1-for-1 against every dispatcher's AST in `test/channel-registry.test.js`.
 export const PREFIX_CHANNEL_ROUTES = Object.freeze([
-  Object.freeze({
-    domain: 'computer',
-    prefix: 'computer-',
-    names: Object.freeze([
-      'set-enabled', 'cursor-wait', 'set-level', 'revoke-app', 'provider-retry', 'system-status',
-      'permission', 'open-settings', 'stop', 'takeover', 'handback', 'allow-foreground',
-      'user-active', 'shot', 'app-answer', 'hold-answer',
-    ]),
-  }),
-  Object.freeze({
-    domain: 'plugins',
-    prefix: 'plugins-',
-    names: Object.freeze([
-      'list', 'catalog-refresh', 'install', 'toggle', 'remove', 'update',
-      'slot-set', 'bot-toggle', 'consent', 'custom-save', 'custom-remove',
-      'source-save', 'source-remove', 'retry', 'versions', 'detail',
-    ]),
-  }),
   Object.freeze({
     domain: 'session-follow',
     prefix: 'session-',
@@ -606,18 +584,11 @@ export function install(rt) {
       }
     })(),
     approvalReviews: rt.approvalReviewsView?.() ?? [],
-    // Whether a Desktop window should serve Bot browser reads (see browser.js).
-    browser: Boolean(rt.browserEnabled),
     // False when config.memory turns memory off: no Memory row or panel.
     memory: Boolean(rt.memoryEnabled),
     memoryReview: rt.memoryReviewEnabled?.() === true,
     memoryReviewAvailable: Boolean(rt.memoryEnabled) && rt.config?.memoryReview !== false,
-    learningEnabled: rt.learningEnabled?.() === true,
-    learningAvailable: rt.learningAvailable?.() === true,
-    // Set while another dsh host holds the team (store.js): why this one cannot change it.
     readOnly: rt.readOnly() ?? null,
-    // The computer-use switch, the provider it mounts, and each Bot's level and app grants.
-    computer: rt.computerView?.() ?? { enabled: false },
   })
   // What changes without a new revision, sent with every state answer. `learning`:
   // each Bot's pending skill proposals; `learningSettled`: the answered ones of its
@@ -629,9 +600,6 @@ export function install(rt) {
   const live = () => {
     const approvals = rt.approvalsView()
     const paused = rt.pausedWorksView?.() ?? []
-    const learning = rt.learningView?.() ?? {}
-    const computerLive = rt.computerLive?.() ?? {}
-    const browserHolds = rt.browserChannel?.holdSnapshot?.() ?? {}
     return readOnlyLiveOverlay({
       secretStore: rt.secretStoreStatus(),
       secrets: rt.secretsView(),
@@ -639,28 +607,15 @@ export function install(rt) {
       work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
       memoryNews: rt.memoryNews?.() ?? {},
       memoryReviews: rt.memoryReviews?.() ?? 0,
-      learning,
-      learningSettled: rt.learningSettledView?.() ?? {},
       capabilityStatuses: rt.capabilityStatusesView(),
       memoryPackage: rt.memoryPackageView?.() ?? null,
       // Why this host cannot write the team, or null. It changes without a save — the
       // other dsh can quit while this window stays open and this host takes the lock
       // over — so a window learns that it may write again without a reload.
       readOnly: rt.readOnly() ?? null,
-      // Computer use live state: per-Bot control, leases, pending app cards and holds.
-      // Named apart from the state view's `computer`: the live answer merges into the
-      // same object and would wipe its `enabled` and `provider` fields.
-      computerLive,
-      // Browser holds (handoffs and takeovers) change without bumping state.revision,
-      // so they ride on live() to reconcile unchanged-revision polls.
-      browserHolds,
       // Everything across the team that waits on the user (inbox.js): one list for the
-      // sidebar, the inbox page, the phone and notifications. Share precomputed subviews
-      // so live() never evaluates approvals/learning/computer/browserHolds twice.
-      inbox: rt.inboxView?.({ approvals, computerLive, browserHolds, learning }) ?? null,
-      // Plugin runtime summary (active slots, restart status, installed count) updates
-      // asynchronously as slots reconcile, so it rides on live().
-      plugins: rt.pluginsSummary?.() ?? null,
+      // sidebar, the inbox page, the phone and notifications.
+      inbox: rt.inboxView?.({ approvals }) ?? null,
       // Whether DSH's speech-to-text controller (Voice Input plugin) is active on this host.
       speech: Boolean(ctx.get?.('speechController')),
       // Pending DSH user-questions & plan-review requests (Classic sessions & own-window fallback).
@@ -701,9 +656,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
-  READS.add('local-agent-quota')
-  READS.add('local-agent-quotas')
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'hello', 'notices', 'avatar', 'room-chat', 'image', 'markdown-image', 'file-download', 'changes-check', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read'])
 
   const registry = createChannelRegistry({
     inlineRoutes: INLINE_CHANNEL_ROUTES,
@@ -736,7 +689,6 @@ export function install(rt) {
     'stage-upload-finish': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.finish(body, meta)) },
     'stage-upload-abort': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.abort(body, meta)) },
   })
-  registerChannelRoutes('local-agent-accounts', localAgentAccountRoutes(rt))
   registerChannelRoutes('parts', partsRoutes(rt))
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
   registerChannelRoutes('inbox', inboxRoutes(rt))
@@ -779,7 +731,6 @@ export function install(rt) {
       throw error
     }
     if (before.memoryReview !== state.prefs.memoryReview) rt.memoryReviewChanged?.()
-    if (before.learning !== state.prefs.learning) rt.learningChanged?.()
     // The appearance and the user themes (appearance.js); a picture a change stops using is removed later.
     await rt.save()
     if (secretChanges.secretShellModeChanged || secretChanges.secretProvidersChanged) {
@@ -1113,9 +1064,6 @@ export function install(rt) {
           }
           return ok(values)
         }
-        case 'usage':
-          await rt.load()
-          return ok(await rt.usageView({ timeZone: typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined }))
         case 'room-progress': {
           // Any part id of the group's own Session means the group itself.
           const room = rt.roomOf(body.roomId) ?? rt.roomOf(rt.pastOwners.get(body.roomId)?.roomId)
@@ -1440,16 +1388,10 @@ export function install(rt) {
           if (typeof rt.memoryEndpoint !== 'function') return fail('Memory is turned off on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.memoryEndpoint(endpoint, body))
-        case 'learning-answer':
-          if (typeof rt.learningEndpoint !== 'function') return fail('Learning is turned off on this host', 'bot/not-found')
-          await rt.load()
-          return ok(await rt.learningEndpoint(endpoint, body))
-        // The mobile API (mobile.js).
         case 'hello':
         case 'notices':
         case 'avatar':
         case 'room-chat':
-        case 'usage-summary':
         case 'memory-edit':
         case 'memory-add':
           await rt.load()
@@ -1674,99 +1616,6 @@ export function install(rt) {
           await rt.load()
           return ok(await rt.sideClose({ chatId: body.chatId }))
         }
-        case 'browser-frame': {
-          if (rt.browserFrame === undefined && rt.browserChannel === undefined) return fail('Bot browsers are off on this host', 'bot/browser-off')
-          const frame = typeof rt.browserFrame === 'function' ? await rt.browserFrame(String(body.botId ?? '')) : undefined
-          if (frame === undefined) return fail('This Bot has no open browser', 'bot/not-found')
-          return ok(frame)
-        }
-        // The Desktop window's long poll for read_browser, and its answers.
-        case 'browser-wait': {
-          if (rt.browserChannel === undefined) return fail('Bot browsers are off on this host', 'bot/browser-off')
-          const clientId = typeof body.clientId === 'string' ? body.clientId.slice(0, 100) : ''
-          if (clientId === '') return fail('A browser poll needs a clientId', 'bot/invalid')
-          await rt.load()
-          const requests = await rt.browserChannel.wait(clientId, rt.browserOpen?.(body.open) ?? {}, signal)
-          return ok({ requests, holds: rt.browserChannel.holdSnapshot() })
-        }
-        case 'browser-result':
-          if (rt.browserChannel === undefined) return fail('Bot browsers are off on this host', 'bot/browser-off')
-          return ok(rt.browserChannel.result(body))
-        case 'browser-takeover': {
-          if (rt.browserChannel === undefined) return fail('Bot browsers are off on this host', 'bot/browser-off')
-          await rt.load()
-          const botId = String(body.botId ?? '')
-          if (!rt.botOf(botId)) return fail('Unknown Bot', 'bot/not-found')
-          // Taking over a handoff keeps its reason, note, and call, so its card stays up.
-          const asked = rt.browserChannel.holdOf(botId)
-          rt.browserChannel.setHold(botId, asked?.callId !== undefined
-            ? { by: 'user', reason: asked.reason, note: asked.note, callId: asked.callId, ...(Number.isFinite(asked.at) ? { at: asked.at } : {}), ...(asked.sessionId !== undefined ? { sessionId: asked.sessionId } : {}) }
-            : { by: 'user', reason: 'takeover', note: 'The user is controlling this browser.' })
-          return ok(true)
-        }
-        // A card's 'done' or 'skip' says how the handoff went. The panel's Give back
-        // sends no outcome, so its reply only says that control returned to the Bot.
-        case 'browser-give-back': {
-          if (rt.browserChannel === undefined) return fail('Bot browsers are off on this host', 'bot/browser-off')
-          await rt.load()
-          const botId = String(body.botId ?? '')
-          if (!rt.botOf(botId)) return fail('Unknown Bot', 'bot/not-found')
-          if (body.outcome !== undefined && !['done', 'skip', 'returned'].includes(body.outcome)) return fail('Nothing to send', 'bot/invalid')
-          const hold = rt.browserChannel.holdOf(botId)
-          if (hold === null) return fail('This browser is not held', 'bot/forbidden')
-          if (body.callId !== undefined && body.callId !== hold.callId) return fail('This handoff is no longer open', 'bot/stale')
-          // Claim the hold before queueing so a second answer is refused.
-          rt.browserChannel.setHold(botId, null)
-          if (hold.callId === undefined) return ok(true)
-          try {
-            // The answer goes back to the thread that raised the handoff: a background
-            // part the user was not reading must not be answered in the foreground chat.
-            const sessionId = threadCurrentOfPart(rt.botOf(botId), hold.sessionId) ?? rt.chatOf(botId)
-            const reply = handoffReply(hold, body.outcome)
-            await rt.ensureCapabilities(sessionId)
-            const agent = await rt.resolveAgent(sessionId)
-            agent.followup(createUserMessage({ content: [{ type: 'text', text: reply.text }], source: reply.source }))
-            await ctx.sessions.flush(agent.session)
-          } catch (error) {
-            if (rt.browserChannel.holdOf(botId) === null) rt.browserChannel.setHold(botId, hold)
-            throw error
-          }
-          return ok(true)
-        }
-        case 'browser-stop': {
-          await rt.load()
-          const botId = String(body.botId ?? '')
-          if (!rt.botOf(botId)) return fail('Unknown Bot', 'bot/not-found')
-          const sessionId = rt.chatOf(botId)
-          if (sessionId) {
-            const turn = rt.live.get(sessionId)?.turn
-            const running = turn !== undefined && turn !== rt.effortReplayTurn?.(sessionId)
-            const stoppedReplay = rt.cancelEffortReplay?.(sessionId)
-            if (running) {
-              const agent = await rt.resolveAgent(sessionId)
-              agent.cancel({ kind: 'user' })
-            }
-            await stoppedReplay
-          }
-          for (const room of Object.values(rt.state.rooms ?? {})) {
-            if (room.members?.includes(botId)) await rt.stopMemberWork?.(room.id, botId)
-          }
-          rt.browserChannel?.setHold(botId, { by: 'user', reason: 'stopped', note: 'The user is controlling this browser.' })
-          return ok(true)
-        }
-        case 'local-agents':
-        case 'local-agent-models':
-        case 'local-agent-quota':
-        case 'local-agent-quotas':
-        case 'local-agent-refresh':
-        case 'local-agent-add':
-        case 'local-agent-update':
-        case 'local-agent-remove':
-        case 'local-agent-profile-add':
-        case 'local-agent-profile-update':
-        case 'local-agent-profile-remove':
-          await rt.load()
-          return ok(await rt.localAgentsEndpoint(endpoint, body))
         case 'bot-move-to-background': {
           return fail('Moving a live turn to a background task has been retired. Queue your message or delegate to another Bot.', 'bot/unsupported')
         }
@@ -1794,17 +1643,6 @@ export function install(rt) {
         default:
           if (endpoint.startsWith('session-')) return ok(await rt.sessionEndpoint(endpoint.slice('session-'.length), body, signal))
           if (endpoint.startsWith('job-')) return ok(await rt.jobEndpoint(endpoint.slice('job-'.length), body, signal))
-          if (endpoint.startsWith('computer-')) {
-            if (typeof rt.computerEndpoint !== 'function') return fail('Computer use is off on this host', 'bot/not-found')
-            if (remote && endpoint === 'computer-app-answer' && body?.answer === 'full') {
-              return fail('Full access is available on the computer', 'bot/refused')
-            }
-            await rt.load()
-            return ok(await rt.computerEndpoint(endpoint.slice('computer-'.length), body, signal))
-          }
-          if (endpoint.startsWith('plugins-')) {
-            return ok(await rt.pluginEndpoint(endpoint.slice('plugins-'.length), body, signal))
-          }
           return fail(`Unknown endpoint ${endpoint}`, 'bot/not-found')
       }
     } catch (error) {

@@ -7,11 +7,10 @@ import { isMainOf, sectionCollapsed } from './sources.js'
 import { currentPart, previewOf } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
-import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, PlugIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
+import { PlusIcon, SearchIcon, SidebarIcon, ClockIcon, GearIcon, PinMarkIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
 import { lookOf, MAIN_LOOK } from './characters.js'
 import { botState, lastTurnFailed, latestTurnOf, BotMark, BotAvatar, RoomAvatar } from './mark.js'
 export { botPendingOf } from './mark.js'
-import { AgentBadge } from './agent-badge.js'
 import { reducedMotion } from './activity-row.js'
 import { Shimmer, workPhrase } from './cells.js'
 import { SPRING_GLIDE, SPRING_POP, SPRING_SLIDE, SPRING_TAP, liveSprings, stepMenuFocus, useAutoHideScrollbar, useViewport, viewBottom } from './motion.js'
@@ -202,7 +201,7 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useBotC
   h(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
-    h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, bot.name), bot.engine ? h(AgentBadge, { engine: bot.engine }) : null, pinned ? h(PinMark) : null),
+    h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, bot.name), pinned ? h(PinMark) : null),
     waitLine ? previewLine('bt-row-preview bt-row-preview-wait', waitLine, askTime)
       : runningLine ? h('span', { className: 'bt-row-preview' }, runningLine)
         : awayLine ? previewLine('bt-row-preview', h(Shimmer, null, awayLine), awayTime)
@@ -1404,14 +1403,13 @@ export function TeamSidebar(props) {
     : null
   const foot = wideContent
     ? h(Fragment, null, returnToAgent,
-        h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions }), h(PluginsButton, { actions }), props.renderFooterActions?.(wideContent)))
+        h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions }), props.renderFooterActions?.(wideContent)))
     : h('div', { className: 'bt-leftcol-foot bt-leftcol-foot-rail' },
         h(InboxEntry, { roster, open: inboxOpen, rail: true, actions: rowActions }),
         h(WorkerEntry, { open: workersOpen, rail: true, onClick: toggleWorkers }),
         h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
         returnToAgent,
         h(AccountLauncher, { seat: false, roster, actions }),
-        h(PluginsButton, { actions }),
         props.renderFooterActions?.(wideContent))
   const hasSections = sections.length > 0
   const ungroupedPinnedCount = useMemo(
@@ -1592,7 +1590,6 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
   const openModels = actions.openModels
   const groups = [
     [
-      [t('Usage'), GaugeIcon, () => actions.openSettings('usage')],
       openModels ? [t('Models and API keys'), SlidersIcon, () => openModels()] : null,
       [t('Scheduled tasks'), ClockIcon, () => actions.openSettings('schedules')],
       [t('Settings'), GearIcon, () => actions.openSettings('overview')],
@@ -1806,11 +1803,7 @@ function useLandOnMainBot(roster, useSessions, actions) {
 // The Plugins icon beside the foot's account gear: it opens the shell's plugin
 // manager panel. Wherever that panel's navigation face is absent — such as a
 // profile the peer may not list bundles in — nothing renders.
-export function PluginsButton({ actions }) {
-  if (!actions.hasPlugins?.()) return null
-  return h('button', { type: 'button', className: 'bt-account', 'aria-label': t('Plugins'), title: t('Plugins'), onClick: () => actions.openPlugins() },
-    h('span', { className: 'bt-you', 'aria-hidden': true }, h(PlugIcon)))
-}
+export function PluginsButton() { return null }
 
 export function FooterAccount(props) {
   const seated = props.useUi(value => value.accountSeated === true)

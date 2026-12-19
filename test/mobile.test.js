@@ -530,38 +530,6 @@ test('the user adds and edits memory entries directly, with the same checks as t
   assert.deepEqual(forgot.entries, [])
 })
 
-test('usage-summary adds up a Bot\'s tokens for the last day, week and month, and by model', async (t) => {
-  const { call, rt, stop } = start()
-  t.after(stop)
-  const { writer } = await team(call)
-  const hour = time => new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
-    .formatToParts(time).reduce((parts, { type, value }) => ({ ...parts, [type]: value }), {})
-  const key = (time) => {
-    const part = hour(time)
-    return `${part.year}-${part.month}-${part.day} ${part.hour}`
-  }
-  const now = Date.now()
-  rt.usageView = async () => ({
-    owners: [{ key: writer.id, kind: 'bot', id: writer.id, name: 'Writer' }, { key: 'other', kind: 'other' }],
-    models: [{ key: 'deepseek/v4', name: 'V4' }, { key: 'deepseek/v4-flash', name: 'V4 Flash' }],
-    kinds: ['chat'],
-    rows: [
-      [key(now - 40 * 86_400_000), 0, 0, 0, 1000, 0, 0, 1000, 1],
-      [key(now - 3 * 86_400_000), 0, 1, 0, 200, 50, 10, 20, 2],
-      [key(now - 3_600_000), 0, 0, 0, 100, 0, 0, 10, 1],
-      [key(now), 1, 0, 0, 7, 0, 0, 7, 1],
-    ],
-    now: key(now),
-    scanning: false,
-  })
-  const summary = (await call('usage-summary', { botId: writer.id, timeZone: 'UTC' })).value
-  assert.deepEqual(summary.day, { input: 100, cacheRead: 0, cacheWrite: 0, output: 10, calls: 1 })
-  assert.deepEqual(summary.week, { input: 300, cacheRead: 50, cacheWrite: 10, output: 30, calls: 3 })
-  assert.deepEqual(summary.month, summary.week)
-  assert.deepEqual(summary.models.map(model => [model.key, model.input]), [['deepseek/v4', 100], ['deepseek/v4-flash', 200]])
-  assert.equal((await call('usage-summary', { botId: 'nobody' })).error.code, 'bot/not-found')
-})
-
 test('a member\'s approval in a group is a notice that names the group', async (t) => {
   const { call, ctx, rt, stop } = start()
   t.after(stop)
@@ -1549,10 +1517,10 @@ test('markdown-image requires a saved reply to use a group member Session’s Bo
   assert.equal(trusted.bytes, Buffer.from('image').toString('base64'))
 })
 
-test('markdown-image expands home links but limits default artifacts to the Antigravity author (#2405)', async (t) => {
+test('markdown-image expands home links for extraDirs and blocks unrelated home files (#2405)', async (t) => {
   const { call, rt, stop } = start()
   t.after(stop)
-  const { chief, writer, room } = await team(call)
+  const { chief, writer } = await team(call)
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-md-home-'))
   const homeKey = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
   const previousHome = process.env[homeKey]
@@ -1563,28 +1531,10 @@ test('markdown-image expands home links but limits default artifacts to the Anti
     rmSync(home, { recursive: true, force: true })
   })
   const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
-  const cli = '.gemini/antigravity-cli/brain/turn/plot.png'
-  const desktop = '.gemini/antigravity/brain/turn/plot.png'
-  for (const path of [cli, desktop]) {
-    mkdirSync(join(home, path, '..'), { recursive: true })
-    writeFileSync(join(home, path), bytes)
-  }
   writeFileSync(join(home, 'unrelated.png'), bytes)
-  symlinkSync(join(home, 'unrelated.png'), join(home, cli, '..', 'escape.png'))
-  rt.state.bots[chief].model = 'local-antigravity/default'
   const chatId = rt.chatOf(chief)
-  const groupId = rt.sessionOfRoom(rt.state.rooms[room.id])
   const read = (sessionId, path, botId) => rt.mobileEndpoint('markdown-image', { sessionId, path, botId }, { allowAgentArtifacts: true })
-  const results = await Promise.all([
-    read(chatId, `~/${cli}`),
-    read(chatId, `~\\${desktop}`),
-    read(groupId, join(home, cli), chief),
-  ])
-  assert.deepEqual(results.map(result => result.bytes), Array(3).fill(bytes.toString('base64')))
-  await assert.rejects(read(groupId, join(home, cli), writer.id), { code: 'bot/forbidden' })
-  await assert.rejects(read(rt.chatOf(writer.id), join(home, cli), chief), { code: 'bot/forbidden' })
   await assert.rejects(read(chatId, '~/unrelated.png'), { code: 'bot/forbidden' })
-  await assert.rejects(read(chatId, '~/.gemini/antigravity-cli/brain/turn/escape.png'), { code: 'bot/forbidden' })
 
   const extra = join(home, 'extra')
   mkdirSync(extra)
@@ -1593,9 +1543,6 @@ test('markdown-image expands home links but limits default artifacts to the Anti
   for (const path of ['~/extra/plot.png', '~\\extra/plot.png']) {
     assert.equal((await call('markdown-image', { sessionId: rt.chatOf(writer.id), path })).value?.bytes, bytes.toString('base64'))
   }
-  // Local desktop calls allow Antigravity artifacts for the Antigravity author (while remote phone stays forbidden in phone.test.js).
-  assert.equal((await call('markdown-image', { sessionId: chatId, path: `~/${cli}` })).value?.bytes, bytes.toString('base64'))
-  assert.equal((await call('markdown-image', { sessionId: rt.chatOf(writer.id), path: join(home, cli) })).error?.code, 'bot/forbidden')
 })
 
 test('markdown-image matches percent-encoded group image paths against attributed replies', async (t) => {

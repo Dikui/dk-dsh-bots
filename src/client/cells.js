@@ -16,7 +16,6 @@ import { AskUserCell, SettledQuestion } from './questions.js'
 import { AnsweredReply, ClosedView, WidgetCell } from './widget-cell.js'
 import { SecretToolCell } from './secret-card.js'
 import { HandoffCall } from './handoff-card.js'
-import { AppAccessCall, ComputerCallRow, ComputerHandoffCall } from './computer.js'
 import { InlineToolApprovals } from './approval-card.js'
 import { matchCallApprovals } from './approval-match.js'
 import { localeKey, mdLabels, t } from './i18n.js'
@@ -52,7 +51,7 @@ const useNullUi = () => null
 const EMPTY_PICKED = []
 const ASSISTANT_ROSTER_FIELDS = ['bots', 'byId', 'roomsById', 'exchangeTurns', 'prefs']
 const TRIGGER_ROSTER_FIELDS = ['bots', 'byId', 'roomsById', 'exchangeTurns', 'prefs', 'closedCards']
-export const TOOL_ROSTER_FIELDS = ['bots', 'byId', 'rooms', 'roomsById', 'exchangeTurns', 'prefs', 'readOnly', 'closedCards', 'resolvedViews', 'questions', 'views', 'secrets', 'secretRequests', 'browser', 'computer']
+export const TOOL_ROSTER_FIELDS = ['bots', 'byId', 'rooms', 'roomsById', 'exchangeTurns', 'prefs', 'readOnly', 'closedCards', 'resolvedViews', 'questions', 'views', 'secrets', 'secretRequests']
 
 const sameStringList = (a, b) => a === b || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => item === b[i]))
 const sameLegacyEntry = (a, b) => {
@@ -2415,11 +2414,10 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
 
 // The calls ToolCell draws. A PTC program (`run_code`) dispatches the real tools as
 // its sub-calls, so a call draws by its own name wherever it sits in the tree.
-const isComputerCall = name => name === 'cua' || name?.startsWith('cua_driver_native__') === true
-const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'ask_user_question', 'show_view', 'browser_handoff', 'computer_handoff', 'read_group_chat', 'bot_remember', 'bot_forget', 'remember', 'forget', 'open_canvas', 'open_reader'])
+const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'ask_user_question', 'show_view', 'browser_handoff', 'read_group_chat', 'bot_remember', 'bot_forget', 'remember', 'forget', 'open_canvas', 'open_reader'])
 // Calls whose card a dock above the composer carries when the call is not drawn.
-const CARDS = new Set(['ask_user', 'request_secret', 'show_view', 'browser_handoff', 'computer_handoff'])
-export const isBotTool = name => DRAWN.has(name) || isComputerCall(name)
+const CARDS = new Set(['ask_user', 'request_secret', 'show_view', 'browser_handoff'])
+export const isBotTool = name => DRAWN.has(name)
 
 // The root and its sub-calls in dispatch order, each call once.
 export function callTree(root) {
@@ -2539,8 +2537,6 @@ function renderCall(call, { sessionId, roster, actions, useRoster, useUi, useWor
       return h(SideAppCard, { tool, done, isError: call.isError === true, content: call.content, arg, sessionId, actions })
     case 'browser_handoff':
       return h(HandoffCall, { sessionId, callId: call.callId, roster, actions, heldCards, hooks })
-    case 'computer_handoff':
-      return h(ComputerHandoffCall, { sessionId, callId: call.callId, roster, actions, heldCards, hooks })
     case 'ask_user_question': {
       if (!done) return h(CellEmpty)
       let parsed = null
@@ -2562,11 +2558,6 @@ function renderCall(call, { sessionId, roster, actions, useRoster, useUi, useWor
     case 'forget':
       return done ? h(MemoryEvent, { sessionId, scope: arg('scope'), tool, result: contentText(call.content), failed: call.isError === true, code: call.error?.code, roster, actions, findBot }) : h(CellEmpty)
     default:
-      if (isComputerCall(tool)) {
-        return h(Fragment, null,
-          h(ComputerCallRow, { sessionId, call, roster, actions, hooks }),
-          h(AppAccessCall, { sessionId, callId: call.callId, roster, actions, heldCards, hooks }))
-      }
       return h(CellEmpty)
   }
 }
@@ -2589,7 +2580,7 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
     : hidden
       ? callTree(safeRoot).filter(call => (toolName(call) === 'ask_user' || toolName(call) === 'show_view') && call.callId && closed?.[call.callId] !== undefined)
       : callTree(safeRoot)
-  const drawn = calls.filter(call => DRAWN.has(toolName(call)) || isComputerCall(toolName(call)))
+  const drawn = calls.filter(call => DRAWN.has(toolName(call)))
   const bot = roster?.byId?.[sessionId]
   const readOnly = Boolean(roster?.readOnly)
   const isSettledCall = call => call?.kind === 'tool-result' || call?.phase === 'result'
@@ -2611,17 +2602,17 @@ export function ToolCell({ node, sessionId, openFile, useRoster, useUi, useWork,
   const note = running ? toolActivity(toolName(running), toolArgs(running).text, findBot, bot) : null
   // A running tool shows only as the activity row's phrase.
   useLiveNote(actions, sessionId, `tool:${safeRoot?.callId ?? node?.key ?? ''}`, note)
-  useShownCards(actions, sessionId, drawn.filter(call => (CARDS.has(toolName(call)) || isComputerCall(toolName(call))) && call.callId).map(call => call.callId))
+  useShownCards(actions, sessionId, drawn.filter(call => CARDS.has(toolName(call)) && call.callId).map(call => call.callId))
   const visibleCalls = inlineApprovals.length === 0
     ? drawn
-    : calls.filter(call => DRAWN.has(toolName(call)) || isComputerCall(toolName(call))
+    : calls.filter(call => DRAWN.has(toolName(call))
       || (!isSettledCall(call) && matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call.callId, turn }).length > 0))
   if (visibleCalls.length === 0) return h(CellEmpty)
   const env = { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, openFile, hooks: { useBrowserHolds, useBrowserTabs, useBrowserPages, useComputer } }
   return h(Fragment, null, visibleCalls.map((call, index) => {
     const key = call.callId ?? index
     const name = toolName(call) || 'tool'
-    const isDrawn = DRAWN.has(name) || isComputerCall(name)
+    const isDrawn = DRAWN.has(name)
     const callApprovals = inlineApprovals.length > 0 && !isSettledCall(call)
       ? matchCallApprovals(inlineApprovals, { sessionId, botId: bot?.id, callId: call.callId, turn })
       : []

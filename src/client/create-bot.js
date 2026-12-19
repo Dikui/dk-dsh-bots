@@ -8,10 +8,12 @@ import { ChevronLeftIcon, CloseIcon } from './icons.js'
 import { Dialog } from './ui/dialog.js'
 import { createPayload, freshBotName, startModel } from './bot-draft.js'
 import { MODEL_SOURCES, ModelMenu, useAgentModels } from './model-menu.js'
-import { ReadingModels } from './agent-cards.js'
 import { agentAvatar, isLocalRoute, modelsFor, routeOf } from './agent-routes.js'
 import { hostText, t } from './i18n.js'
 import { nameProblem } from '../shared/mentions.js'
+
+const ReadingModels = () => h('span', { className: 'bt-loading' },
+  h('i', { className: 'bt-loading-spin', 'aria-hidden': true }), t('Reading models…'))
 
 const pick = list => list[Math.floor(Math.random() * list.length)]
 const randomLook = (avoid = {}) => {

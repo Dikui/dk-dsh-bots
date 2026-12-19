@@ -51,10 +51,6 @@ const SECTION_TOURS = {
     { target: 'bm-list', title: 'Select Bots', cue: 'Check the Bots whose model you want to switch together.' },
     { target: 'bm-bar', title: 'Choose a model', cue: 'Click "Select all" or pick a model here to apply it in one click.' },
   ],
-  'local-agents': [
-    { target: 'la-detected', title: 'Detected agents', cue: 'Click "Refresh" to scan local CLIs, or "Sign in" to log in through the official page.' },
-    { target: 'la-add', title: 'Custom agents', cue: 'Click "+ Add agent" to register an ACP-compatible command.' },
-  ],
   bots: [
     { target: 'main-bot', title: 'Main Bot', cue: 'Pick your primary Main Bot from this dropdown.' },
     { target: 'new-bot', title: 'New Bot', cue: 'Click "+ New Bot" to create a new team member.' },
@@ -76,22 +72,12 @@ const SECTION_TOURS = {
       },
     },
   ],
-  computer: [
-    { target: 'comp-switch', title: 'Computer use', cue: 'Turn on this switch and grant system permissions when prompted.' },
-    { target: 'comp-bots', title: 'Bots', cue: 'Pick how each Bot may control the computer from its dropdown.' },
-  ],
-  browser: [
-    { target: 'browser-allow', title: 'Allowed actions', cue: 'Click "+ Allow action" to pre-approve posting, uploads, downloads, or deletes.' },
-  ],
   capabilities: [
     { target: 'cap-add', title: 'Shared capabilities', cue: 'Click "+ Add capability" to add a shared MCP server, skill, or pack.' },
   ],
   secrets: [
     { target: 'secret-encrypt', title: 'Encryption at rest', cue: 'Click here to protect saved keys on disk with a passphrase.' },
     { target: 'secret-add', title: 'Secrets', cue: 'Click "+ Add a key" to save a key and choose which Bots can use it.' },
-  ],
-  usage: [
-    { target: 'usage-tabs', title: 'Time range', cue: 'Switch time ranges here or pick custom dates from the calendar.' },
   ],
 }
 

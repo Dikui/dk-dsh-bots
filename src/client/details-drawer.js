@@ -1,11 +1,10 @@
 import { createElement as h, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isMainOf } from './sources.js'
 import { currentPart, runStatsOf, usageOf } from './text.js'
-import { PlusIcon, CloseIcon, ChevronLeftIcon, GearIcon } from './icons.js'
+import { CloseIcon, ChevronLeftIcon, GearIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotMark, BotAvatar } from './mark.js'
-import { GlobeIcon, Favicon, PanelMenu, menuItemFor, sideAppMenuItems } from './browser-menu.js'
+import { PanelMenu, menuItemFor, sideAppMenuItems } from './browser-menu.js'
 import { sideAppsVersion, subscribeSideApps } from './side-apps.js'
-import { browserPaneMode } from './browser-plugin-mode.js'
 import { drawerMenuKeys } from './side-model.js'
 import { BotSettingsForm, InlineText } from './bot-settings.js'
 import { GroupSettingsForm, GroupTodos, ROOM_MODES, roomSubtitle, shownMode } from './group-settings.js'
@@ -19,15 +18,10 @@ import { canSetGoal, goalView, hasGoalAdmin } from './goal-model.js'
 import { PermissionPicker, presetDanger, presetName } from './permission-picker.js'
 import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
-import { ComputerView } from './computer.js'
 import { useEscape } from './overlay-hooks.js'
 import { t } from './i18n.js'
 
-const TAB_LABELS = { details: 'Details', tasks: 'Tasks', browser: 'Browser', computer: 'Computer' }
-
-const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
-const shortUrl = url => String(url ?? '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '')
-const EMPTY_TABS = { ids: [], active: null }
+const TAB_LABELS = { details: 'Details', tasks: 'Tasks' }
 
 // The Bot's permission preset, from the presets DeepSeek Harness offers.
 function PermissionRow({ bot, roster, actions, run }) {
@@ -59,52 +53,6 @@ export function RunStats({ bot, part, running, actions }) {
     shown.map((entry, index) => h(Fragment, { key: entry.key },
       index > 0 ? h('span', { className: 'bt-run-sep', 'aria-hidden': true }, '·') : null,
       h('span', { title: entry.title }, entry.text))))
-}
-
-// The Bot's browser inside the details page: its tabs as small window cards in the
-// desktop apps, a pointer there on web.
-function BrowserCards({ bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) {
-  const state = useBrowserTabs(map => map[bot.id] ?? EMPTY_TABS)
-  const pages = useBrowserPages(map => map)
-  useEffect(() => { actions.browserEnsure?.(bot.id) }, [bot.id])
-  if (roster.browser !== true || !actions.browserShow) {
-    return h('div', { className: 'bt-muted' }, t('The browser is in DSH Desktop and the DS Bot app.'))
-  }
-  if (state.ids.length === 0) {
-    const paneMode = browserPaneMode(roster.plugins?.slots?.browser)
-    return h('div', { className: 'bt-browser-empty-mark' },
-      h(BotMark, { bot, size: 40, state: 'idle', live: true }),
-      h('div', { className: 'bt-browser-empty-title' }, t("{name}'s browser", { name: bot.name })),
-      h('div', { className: 'bt-muted' }, paneMode.isExternal
-        ? t('{plugin} runs in an external window, so {name} does not use pages opened here. Switch to a built-in browser plugin to browse in this sidebar.', { plugin: paneMode.activeLabel, name: bot.name })
-        : t('Open a page here and {name} can read it with you. Logins and cookies stay with {name}; other Bots never see them.', { name: bot.name })),
-      paneMode.isExternal
-        ? (actions.openSettings
-            ? h('button', { type: 'button', className: 'bt-browser-retry', onClick: () => actions.openSettings('plugins', 'browser') }, t('Switch browser plugin'))
-            : null)
-        : h('button', { type: 'button', className: 'bt-browser-retry', onClick: () => actions.openBrowser(sessionId) }, t('Open browser')))
-  }
-  return h('div', { className: 'bt-bcards' },
-    state.ids.map((tabId, index) => {
-      const page = pages[tabId] ?? {}
-      const label = page.title || shortUrl(page.url) || t('New tab')
-      return h('div', { key: tabId, className: 'bt-bcard', 'data-active': state.active === tabId || undefined, style: { animationDelay: `${index * 30}ms` } },
-        h('button', { type: 'button', className: 'bt-bcard-shot', 'aria-label': t('Open {title}', { title: label }), title: page.url, onClick: () => actions.browserPick(sessionId, tabId) },
-          page.excerpt
-            ? h('span', { className: 'bt-bcard-preview' },
-                h('span', { className: 'bt-bcard-ptitle' }, label),
-                h('span', { className: 'bt-bcard-excerpt' }, page.excerpt))
-            : h('span', { className: 'bt-bcard-blank' }, h(GlobeIcon), h('span', null, label))),
-        h('button', {
-          type: 'button', className: 'bt-bcard-x', 'aria-label': t('Close tab'), title: t('Close tab'),
-          onClick: () => { void actions.browserCloseTab(bot.id, tabId) },
-        }, '×'),
-        h('div', { className: 'bt-bcard-row' },
-          h(Favicon, { src: page.favicon, className: 'bt-bcard-fav' }),
-          h('span', { className: 'bt-bcard-title' }, label),
-          page.url ? h('span', { className: 'bt-bcard-host' }, hostOf(page.url)) : null))
-    }),
-    h('button', { type: 'button', className: 'bt-bcard-new', style: { animationDelay: `${state.ids.length * 30}ms` }, onClick: () => actions.browserNewTab(sessionId) }, h(PlusIcon), t('New tab')))
 }
 
 // A saved value shows as soon as it is typed and until the host has answered, so the
@@ -232,16 +180,12 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
   ]
 }
 
-export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer }) {
+export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserHolds, useComputer }) {
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const owner = roster.byId[sessionId]
   const part = owner ? currentPart(owner) : sessionId
   const isMainBot = isMainOf(roster, owner?.id)
-  const [tab, setTab] = useState(
-    startTab === 'computer' && owner && roster.computer?.enabled === true ? 'computer'
-      : startTab === 'browser' && owner ? 'browser'
-      : 'details',
-  )
+  const [tab, setTab] = useState('details')
   const room = roster.roomsById[sessionId]
   // The info pane swaps its overview for the Bot or group settings view in place.
   const [view, setView] = useState(startTab === 'settings' && (owner || room) ? 'settings' : 'overview')
@@ -252,11 +196,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   useEscape(cancelRename, editing)
   const [error, setError] = useState('')
   const bot = owner
-  const tabs = [
-    'details',
-    ...(bot ? ['browser'] : []),
-    ...(bot && roster.computer?.enabled === true ? ['computer'] : []),
-  ]
+  const tabs = ['details']
   const activeTab = tabs.includes(tab) ? tab : 'details'
   const glide = useGlide(`${activeTab}:${tabs.join(',')}`, { axis: 'both', syncKey: tabs.map(key => t(TAB_LABELS[key])).join(',') })
   // The settings view comes in from the right and the overview back from the left; a
@@ -303,7 +243,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const baseMore = drawerMenuKeys({
     bot: bot !== undefined,
     room: room !== undefined,
-    canBrowse: bot !== undefined && roster.browser === true && actions.openBrowser !== undefined,
+    canBrowse: false,
     canTerminal: actions.canOpenTerminal?.() === true,
     canFiles: actions.canOpenFiles?.() === true,
   }).map(key => menuItemFor(key, actions, sessionId))
@@ -364,7 +304,6 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
     h('div', { key: `body:${activeTab}`, className: 'bt-drawer-body', 'data-move': move },
       errorLine,
       room && activeTab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, useComputer, openSettings: () => setView('settings') }) : null,
-      bot && activeTab === 'computer' ? h(ComputerView, { bot, actions, hooks: { useComputer } }) : null,
       bot && activeTab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),
         h('div', { key: 'model', className: 'bt-drawer-model' },
@@ -398,6 +337,5 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
         usage ? h('div', { key: 'usage' }, h('div', { className: 'bt-section-title' }, t('Usage')),
           h('div', { className: 'bt-kv' }, h('span', null, bot.name), h('span', null, usage))) : null,
         h(ScheduleSummary, { key: 'routines', bot, actions }),
-      ] : null,
-      bot && activeTab === 'browser' ? h(BrowserCards, { bot, sessionId, roster, actions, useBrowserTabs, useBrowserPages }) : null)]
+      ] : null)]
 }

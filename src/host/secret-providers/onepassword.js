@@ -5,10 +5,63 @@
 // calls sharing the same 45s deadline if `inject` fails.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { chmod, mkdir, unlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { findExecutable, launchOf } from '../local-agents/discover.js'
+import { homedir, tmpdir } from 'node:os'
+import { delimiter, join, win32 } from 'node:path'
+
+// Minimal inlined copy of deleted local-agents/discover.js helpers; Batch 5 deletes secret-providers/.
+const OP_ALLOWED_EXT = ['.cmd', '.exe', '.bat', '.com']
+const OP_SHIM_PROGRAM = /SET "_prog=(?:%dp0%\\)?([^"\\]+?)(?:\.exe)?"/iu
+const OP_CMD_SAFE = /^[\w\-.:/\\=@+,~ ]*$/u
+function opIsFile(path) {
+  try { return statSync(path).isFile() } catch { return false }
+}
+function findExecutable(name, { platform = process.platform, env = process.env, isFile = opIsFile } = {}) {
+  const windows = platform === 'win32'
+  const pathJoin = windows ? win32.join : join
+  const hasExt = OP_ALLOWED_EXT.includes(win32.extname(name).toLowerCase())
+  if (name.includes('/') || name.includes('\\')) {
+    if (windows && !hasExt) return undefined
+    const p = name.startsWith('~') ? join(homedir(), name.slice(1)) : name
+    return isFile(p) ? p : undefined
+  }
+  const pathExt = env.PATHEXT === undefined ? OP_ALLOWED_EXT : env.PATHEXT.split(';').map(ext => ext.toLowerCase()).filter(ext => OP_ALLOWED_EXT.includes(ext))
+  const exts = windows && !hasExt ? pathExt : ['']
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH'
+  const dirs = (env[pathKey] ?? '').split(windows ? ';' : delimiter).filter(Boolean)
+  for (const dir of dirs) {
+    for (const ext of exts) {
+      const candidate = pathJoin(dir, `${name}${ext}`)
+      if (isFile(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+function launchOf(executable, args, { platform = process.platform, readFile = readFileSync, exists = existsSync, find = findExecutable } = {}) {
+  if (platform !== 'win32' || !/\.(?:cmd|bat)$/iu.test(executable)) return { file: executable, args }
+  let shim = ''
+  try { shim = readFile(executable, 'utf8') } catch {}
+  const line = shim.split(/\r?\n/u).filter(text => text.includes('%*')).at(-1) ?? ''
+  const paths = [...line.matchAll(/"([^"]+)"/gu)].map(m => m[1])
+  if (paths.length > 0) {
+    const strip = p => p.replace(/^%~?dp0%?\\?/iu, '')
+    const script = strip(paths.at(-1))
+    if (!/%[^%\\/]+%/u.test(script)) {
+      const target = win32.resolve(win32.dirname(executable), script)
+      if (paths.length === 1 && /\.exe$/iu.test(target)) return { file: target, args }
+      const named = paths.length > 1 && paths[0] !== '%_prog%' ? win32.resolve(win32.dirname(executable), strip(paths[0])) : undefined
+      const program = OP_SHIM_PROGRAM.exec(shim)?.[1] ?? 'node'
+      const runner = named !== undefined && exists(named) ? named : exists(win32.join(win32.dirname(executable), `${program}.exe`)) ? win32.join(win32.dirname(executable), `${program}.exe`) : find(program)
+      if (runner !== undefined && /\.exe$/iu.test(runner)) return { file: runner, args: [target, ...args] }
+    }
+  }
+  if (![executable, ...args].every(arg => OP_CMD_SAFE.test(arg))) {
+    throw new Error(`${win32.basename(executable)} is a batch file that DS Bot cannot start with these arguments.`)
+  }
+  const cmdLine = [executable, ...args].map(arg => (arg === '' || arg.includes(' ') ? `"${arg}"` : arg)).join(' ')
+  return { file: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${cmdLine}"`], options: { windowsVerbatimArguments: true } }
+}
 
 export const ONEPASSWORD_KIND = 'onepassword'
 export const ONEPASSWORD_TIMEOUT_MS = 45_000

@@ -381,7 +381,7 @@ test('group settings distinguish user mentions from admin assignments', async ()
   })
 })
 
-test('SettingsDialog opens on Overview, lists 8 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
+test('SettingsDialog opens on Overview, lists 6 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -418,7 +418,7 @@ test('SettingsDialog opens on Overview, lists 8 nav groups, and switches discret
     assert.equal(textOf(findAll(home, n => n.type === 'h2')[0]), 'Overview')
     const nav = findAll(home, n => n.type === 'nav' && n.props?.className === 'bt-settings-nav')[0]
     const labels = findAll(nav, n => n.props?.className === 'bt-settings-label').map(textOf)
-    assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Tools', 'Plugins', 'Usage'])
+    assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Tools'])
     // Team shows its count.
     assert.equal(textOf(findAll(nav, n => n.props?.className === 'bt-settings-count')[0]), '2')
     assert.equal(findAll(home, n => n.type === 'section' && n.props?.className === 'bt-ov-tiles').length, 1)
@@ -441,24 +441,21 @@ test('SettingsDialog opens on Overview, lists 8 nav groups, and switches discret
     assert.doesNotMatch(textOf(section), /CLI default|Add a provider/)
     assert.equal(findAll(section, n => n.type === 'input').length, 0)
     const anchorsOf = tree => findAll(tree, n => n.type === 'nav' && n.props?.className === 'bt-settings-anchors')[0]
-    assert.deepEqual(findAll(anchorsOf(models), n => n.type === 'button').map(textOf), ['DSH Models', 'Local agents', 'Batch switch'])
-    assert.deepEqual(findAll(models, n => n.props?.className === 'bt-set-part').map(n => n.props['data-part']), ['models', 'local-agents', 'bot-models'])
+    assert.deepEqual(findAll(anchorsOf(models), n => n.type === 'button').map(textOf), ['DSH Models', 'Batch switch'])
+    assert.deepEqual(findAll(models, n => n.props?.className === 'bt-set-part').map(n => n.props['data-part']), ['models', 'bot-models'])
     // Keyboard navigation on the anchor bar jumps smoothly between parts.
     opened.length = 0
     anchorsOf(models).props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
-    assert.deepEqual(opened, [['local-agents', null]])
+    assert.deepEqual(opened, [['bot-models', null]])
     anchorsOf(models).props.onKeyDown({ key: 'End', preventDefault() {} })
     assert.deepEqual(opened.at(-1), ['bot-models', null])
 
     const routes = [
       ['models', 'Models', 'DSH Models'],
-      ['local-agents', 'Models', 'Local agents'],
       ['bot-models', 'Models', 'Batch switch'],
       ['bots', 'Team', 'Bots'],
       ['groups', 'Team', 'Group chats'],
       ['schedules', 'Team', 'Scheduled tasks'],
-      ['computer', 'Tools', 'Computer use'],
-      ['browser', 'Tools', 'Browser'],
       ['capabilities', 'Tools', 'Capabilities'],
       ['secrets', 'Tools', 'Secrets'],
     ]
@@ -747,7 +744,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     // Every data-tour target referenced by settings-tour.js exists in client source.
     const clientDir = join(repoRoot, 'src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
-    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'bots', 'groups', 'schedules', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
+    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'bots', 'groups', 'schedules', 'capabilities', 'secrets']
     for (const mode of modes) {
       for (const step of stepsForTour(mode, { hasProviders: true, hasAdvancedModels: true })) {
         const present = allClientSource.includes(`'${step.target}'`) || allClientSource.includes(`"${step.target}"`)
@@ -960,67 +957,6 @@ test('SettingsTour scrolls off-screen targets into view before clipping, tracks 
       globalThis.MutationObserver = prevMO
       globalThis.requestAnimationFrame = prevRaf
     }
-  })
-})
-
-test('BrowserPage collapses Allow an action form behind Allow action toggle and uses Segmented duration', async () => {
-  const code = await loadBundle("export { BrowserPage } from './src/client/browser-settings.js'")
-  await withGlobals(async () => {
-    const harness = makeStatefulReact()
-    const mod = { exports: {} }
-    new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (
-      id === '@deepseek-ai/dsh-client-ui-primitives' ? primitivesStub : id === 'react-dom' ? { createPortal: el => el } : harness.React
-    ))
-    const { BrowserPage } = mod.exports
-
-    const Section = ({ title, action, children }) => harness.React.createElement('section', null, harness.React.createElement('h3', null, title), action, children)
-    const Row = ({ label, hint, children }) => harness.React.createElement('div', null, harness.React.createElement('span', null, label), hint ? harness.React.createElement('span', null, hint) : null, children)
-
-    const draw = () => harness.render(harness.React.createElement(BrowserPage, {
-      roster: baseRoster, actions: { updateBot: () => Promise.resolve() }, run: p => p, Section, Row,
-    }))
-
-    let tree = draw()
-    assert.equal(findAll(tree, n => n.type === 'form').length, 0, 'form should be collapsed initially')
-    const toggleBtn = () => findAll(tree, n => n.type === 'button' && textOf(n).includes('Allow action'))[0]
-    assert.ok(toggleBtn())
-    toggleBtn().props.onClick()
-    tree = draw()
-    assert.equal(findAll(tree, n => n.type === 'form').length, 1)
-    assert.equal(findAll(tree, n => n.type === 'select').length, 0, 'BrowserPage must use custom SelectMenu, not raw <select>')
-    assert.ok(findAll(tree, n => n.props?.className?.includes('bt-seg')).length >= 1, 'Duration should use Segmented')
-
-    // Editing bot, site, actions, and duration then clicking Cancel must discard the draft on reopen.
-    const botPicker = () => findAll(tree, n => n.type === 'button' && n.props?.['aria-haspopup'] === 'listbox' && n.props?.['aria-label'] === 'Bot')[0]
-    assert.equal(botPicker().props['data-value'], 'chief')
-    botPicker().props.onClick({ detail: 1 })
-    tree = draw()
-    findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n) === 'Writer')[0].props.onClick()
-    findAll(tree, n => n.type === 'input' && n.props?.className?.includes('bt-browser-site'))[0].props.onChange({ target: { value: 'example.com' } })
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props?.type === 'checkbox').length, 0, 'BrowserPage must use custom aria-pressed action pills, not native checkboxes')
-    const actionPills = () => findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-browser-action-choice')
-    assert.equal(actionPills().length, 4)
-    actionPills()[1].props.onClick()
-    const permBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Permanent')[0]
-    permBtn.props.onClick()
-    tree = draw()
-    assert.equal(botPicker().props['data-value'], 'writer')
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props?.className?.includes('bt-browser-site'))[0].props.value, 'example.com')
-    assert.deepEqual(actionPills().map(b => b.props['aria-pressed']), [true, true, false, false])
-    assert.equal(findAll(tree, n => n.type === 'button' && textOf(n) === 'Permanent')[0].props['aria-pressed'], true)
-
-    findAll(tree, n => n.type === 'button' && textOf(n) === 'Cancel')[0].props.onClick()
-    tree = draw()
-    assert.equal(findAll(tree, n => n.type === 'form').length, 0)
-
-    toggleBtn().props.onClick()
-    tree = draw()
-    assert.equal(botPicker().props['data-value'], 'chief')
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props?.className?.includes('bt-browser-site'))[0].props.value, '')
-    assert.deepEqual(actionPills().map(b => b.props['aria-pressed']), [true, false, false, false])
-    assert.equal(findAll(tree, n => n.type === 'button' && textOf(n) === '1 hour')[0].props['aria-pressed'], true)
-    assert.equal(findAll(tree, n => n.type === 'button' && textOf(n) === 'Permanent')[0].props['aria-pressed'], false)
-    harness.unmount()
   })
 })
 

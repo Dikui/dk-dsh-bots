@@ -6,8 +6,7 @@ import { BotMark } from './mark.js'
 import { SPRING_POP, SPRING_SHAPE, SPRING_SLIDE, SPRING_TAP, spring, stepMenuFocus, useLinger } from './motion.js'
 import { t } from './i18n.js'
 import { engineSwitchPatch } from './bot-draft.js'
-import { isEngineSwitch, isLocalRoute, modelsFor, routeOf } from './agent-routes.js'
-import { AgentLogo, EngineSwitchConfirm, LocalAgentMenuList, filterLocalAgents, mergeLocalAgents, useLocalAgents } from './agent-cards.js'
+import { isEngineSwitch, isLocalRoute, modelsFor } from './agent-routes.js'
 import { lruGet, lruSet } from './memo.js'
 import { Slider } from './ui/slider.js'
 import { DeepView } from './ui/deep-view.js'
@@ -313,7 +312,7 @@ export function useAgentModels(actions) {
 // agents found on this machine sit under their headings, and a pick writes the model
 // it names. A Bot that moves between them sends the change as one edit, the same way
 // as any other model pick.
-function useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel, sources = DSH_MODELS_ONLY, isOpen = false }) {
+function useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel, sources = DSH_MODELS_ONLY }) {
   const [reading, readModels, readingRoute] = useAgentModels(actions)
   const inherited = !bot.model && !bot.appliedModel && (roster.models ?? []).some(model => model.ref === fallbackModel && !model.needsKey && !isLocalRoute(model.ref))
   const current = bot.model ?? bot.appliedModel ?? (inherited ? fallbackModel : undefined)
@@ -322,11 +321,6 @@ function useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withE
   const served = servedOf(roster, current)
   const [opening, setOpening] = useState(0)
   const [query, setQuery] = useState('')
-  // The CLIs on this machine are read once the menu opens, and only by a picker that lists
-  // them: a setting that takes a DSH model alone never starts a scan. Every later opening
-  // reads them again, since one may have been installed since the last time. The first
-  // read is the hook's own, so only openings after it refresh.
-  const localAgents = useLocalAgents(isOpen && sources.localAgents)
   const [groupState, setGroupState] = useState({ opening, manual: NO_MANUAL })
   const reasoning = useEfforts(served, withEfforts ? current : undefined, actions, opening)
   // The level the Bot runs on: its pick when the model serves it, else the model's own.
@@ -336,19 +330,14 @@ function useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withE
     ? (reasoning?.efforts?.length > 0 ? t('Default') : undefined)
     : reasoning.efforts.find(effort => effort.id === currentEffort)?.name ?? currentEffort
   const models = modelsFor(roster.models)
-  const agents = sources.localAgents
   return {
     bot, roster, actions, shown, current, inherited, local, reasoning, picked, effortLabel, models, opening, query, setQuery,
-    reading, readingRoute, readModels, withEfforts, localAgents, sources,
+    reading, readingRoute, readModels, withEfforts, sources,
     manual: manualFor(groupState, opening),
     onToggle: (id, open) => setGroupState(previous => ({ opening, manual: toggledGroup(manualFor(previous, opening), id, open) })),
     manage: manageModels(actions),
     hasEfforts: withEfforts && effortStops(reasoning).length > 0,
-    // DSH settings can change the list at any time, so every opening asks again even
-    // when the Bot runs on a CLI; and a CLI can be installed since the last opening, so
-    // that list is read again too, when the picker lists CLIs at all.
     opened: () => {
-      if (local && agents) readModels(routeOf(current))
       effortCache.clear()
       void actions?.refreshModels?.()
       setQuery('')
@@ -391,7 +380,6 @@ const modelTrigger = (picker, { wide, compact, disabled, button, isOpen, onClick
     'data-missing': shown !== undefined && !shown.served && hasCatalog ? '' : undefined, onClick,
     'data-empty': !shown || undefined,
   },
-  local ? h(AgentLogo, { route: routeOf(current), name: shown?.provider ?? '', size: 16, className: 'bt-model-cli-logo' }) : null,
   h('span', { className: 'bt-model-copy' },
     h(wide ? 'span' : Fragment, wide ? { className: 'bt-model-label' } : null,
     h('span', { className: 'bt-model-name' }, shown?.name ?? emptyLabel),
@@ -407,9 +395,9 @@ const modelTrigger = (picker, { wide, compact, disabled, button, isOpen, onClick
 // the input the step starts from before the first row and lands on the first (or, going
 // up, the last) menuitemradio, matching how the trigger behaves. Escape is left to
 // bubble so the menu's window handler closes it from the input too.
-const modelSearch = ({ models, localAgents, sources, query, setQuery }, menu) => {
-  const anyModels = models.length > 0 || (sources.localAgents && mergeLocalAgents(localAgents.agents, models).length > 0)
-  const label = sources.localAgents ? t('Search models and local agents') : t('Search models')
+const modelSearch = ({ models, query, setQuery }, menu) => {
+  const anyModels = models.length > 0
+  const label = t('Search models')
   return anyModels ? h('div', { className: 'bt-model-search', role: 'presentation' },
     h('input', {
       type: 'search', className: 'bt-input bt-model-search-input',
@@ -429,11 +417,10 @@ const modelSearch = ({ models, localAgents, sources, query, setQuery }, menu) =>
 const modelSection = label => h('div', { className: 'bt-model-section', role: 'presentation' }, label)
 const filteringQuery = query => typeof query === 'string' && query.trim() !== ''
 
-const modelScroll = (picker, pick, unsetLabel, close) => {
-  const { roster, models, current, opening, query, localAgents, actions, reading, readingRoute, readModels, sources } = picker
+const modelScroll = (picker, pick, unsetLabel) => {
+  const { roster, models, current, query, reading, readingRoute } = picker
   const groups = filterModelGroups(models, query)
-  const agents = sources.localAgents ? filterLocalAgents(mergeLocalAgents(localAgents.agents, roster.models), roster.models, query) : []
-  const empty = groups.length === 0 && agents.length === 0
+  const empty = groups.length === 0
   return h('div', { className: 'bt-model-scroll' },
     unsetLabel !== undefined ? h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': current === undefined, onClick: () => pick(null) },
       h('span', { className: 'bt-menu-label' }, unsetLabel),
@@ -444,21 +431,7 @@ const modelScroll = (picker, pick, unsetLabel, close) => {
       groups, current, currentId: currentGroupId(groups, current), defaultModel: roster.defaultModel, onPick: pick,
       filtering: filteringQuery(query), manual: picker.manual, onToggle: picker.onToggle,
     }) : null,
-    sources.localAgents && agents.length > 0 && !filteringQuery(query) ? modelSection(t('Local agents')) : null,
-    sources.localAgents ? h(LocalAgentMenuList, {
-      ...localAgents,
-      rosterModels: roster.models,
-      current,
-      query,
-      opening,
-      readingRoute,
-      onExpand: route => readModels(route),
-      onPick: pick,
-      actions,
-      onClose: close,
-    }) : null,
-    empty && sources.localAgents && !localAgents.known ? h('div', { className: 'bt-model-none', role: 'status' }, t('Looking for agent CLIs…')) : null,
-    empty && (!sources.localAgents || localAgents.known) ? h('div', { className: 'bt-model-none', role: 'status' }, t(sources.localAgents ? 'No matching models or local agents.' : 'No matching models.')) : null,
+    empty ? h('div', { className: 'bt-model-none', role: 'status' }, t('No matching models.')) : null,
     !empty && models.length === 0 ? h('div', { className: 'bt-model-none' }, t('No models are set up in DeepSeek Harness yet.')) : null,
     reading && readingRoute === '' ? h('div', { className: 'bt-model-none' }, t('Reading models…')) : null)
 }
@@ -521,7 +494,7 @@ function PopupModelMenu({ bot, roster, actions, run, wide = false, compact = fal
     modelTrigger(picker, { wide, compact, disabled, button, isOpen, onClick: toggle, unsetLabel }),
     shownPlace ? createPortal(h('div', { ref: menu, className: `bt-menu bt-model-menu${shownPlace.bottom !== undefined ? ' bt-menu-up' : ''}`, 'data-wide': wide || undefined, role: 'menu', 'aria-label': modelMenuLabel(bot), style: shownPlace, 'data-leaving': leaving || undefined },
       modelSearch(picker, menu),
-      modelScroll(picker, pick, unsetLabel, close),
+      modelScroll(picker, pick, unsetLabel),
       hasEfforts || manage ? h('div', { className: 'bt-model-foot' },
         hasEfforts ? h(EffortBar, { reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
         hasEfforts && manage ? h('div', { className: 'bt-menu-sep', role: 'separator' }) : null,
@@ -534,53 +507,25 @@ function InlineModelMenu({ bot, roster, actions, run, wide = false, disabled = f
   const { isOpen, root, button, menu, open, close } = useInlineMenu()
   const picker = useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel: undefined, sources, isOpen })
   const { manage, hasEfforts } = picker
-  const [pending, setPending] = useState(null)
-  const [confirming, setConfirming] = useState(false)
-  const confirmGenRef = useRef(0)
-  // Drop any staged engine switch if the drawer switches Bots or the Bot's engine changes elsewhere.
-  useEffect(() => {
-    confirmGenRef.current += 1
-    setPending(null)
-    setConfirming(false)
-    return () => { confirmGenRef.current += 1 }
-  }, [bot.id, picker.current])
   const toggle = () => {
-    if (disabled || confirming) return
+    if (disabled) return
     if (isOpen) { close(); return }
     picker.opened()
     open()
   }
-  const pick = (ref, meta) => {
+  const pick = (ref) => {
     close()
     button.current?.focus()
-    if (disabled || confirming) return
-    if (picker.sources.localAgents && !onPick && isEngineSwitch(bot, ref)) {
-      setPending({ target: ref, agent: meta?.agent })
-      return
-    }
-    setPending(null)
+    if (disabled) return
     picker.choose(ref)
   }
-  const confirmPending = () => {
-    if (!pending || confirming || disabled) return
-    const mine = ++confirmGenRef.current
-    setConfirming(true)
-    void Promise.resolve()
-      .then(() => run(actions.updateBot(bot.id, engineSwitchPatch(bot, pending.target))))
-      .catch(() => false)
-      .then((done) => { if (confirmGenRef.current === mine && done !== false) setPending(null) })
-      .finally(() => { if (confirmGenRef.current === mine) setConfirming(false) })
-  }
   return h('div', { ref: root, className: 'bt-model-inline' },
-    modelTrigger(picker, { wide, disabled: disabled || confirming, button, isOpen, onClick: toggle }),
+    modelTrigger(picker, { wide, disabled, button, isOpen, onClick: toggle }),
     h(Collapse, { open: isOpen },
       h('div', { ref: menu, className: 'bt-menu bt-model-menu bt-model-inline-menu', role: 'menu', 'aria-label': modelMenuLabel(bot) },
         modelSearch(picker, menu),
         modelScroll(picker, pick, undefined, close),
         manage ? h('div', { className: 'bt-model-foot' }, manageButton(manage, close)) : null)),
-    ...(pending ? [h(EngineSwitchConfirm, {
-      bot, roster, ...pending, busy: confirming, onConfirm: confirmPending, onCancel: () => setPending(null),
-    })] : []),
     h(Collapse, { open: hasEfforts },
       hasEfforts ? h('div', { className: 'bt-model-effort' }, h(EffortBar, { reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null))
 }

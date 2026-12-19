@@ -5,7 +5,6 @@ import { reducedMotion, useMorph } from './motion.js'
 import { AnsweredCell, clearJustAnswered, closedLabel, noteJustAnswered, sameCardContainer, useAnswerMorph, useFoldCard } from './questions.js'
 import { useDockHold } from './card-hold.js'
 import { SettledHandoff } from './handoff-card.js'
-import { SettledComputerHandoff } from './computer.js'
 import { heldCardKey } from './sources.js'
 import { DEEP_VIEW_CSS } from '../deep-view/styles.js'
 import { asText, choiceValue, inputDefault, resolve, resolveViewInput, viewInputs, viewScope } from '../deep-view/core.js'
@@ -326,7 +325,7 @@ export function AnsweredReply({ node }) {
     if (parsed?.kind === 'answer_to_pending_view') return h(AnsweredView, { node })
     if (parsed?.kind === 'answer_to_pending_handoff' && typeof parsed.reason === 'string') {
       const reply = { reason: parsed.reason, note: parsed.note ?? '', outcome: parsed.outcome }
-      return parsed.tool === 'computer_handoff' ? h(SettledComputerHandoff, { handoff: reply }) : h(SettledHandoff, { handoff: reply })
+      return h(SettledHandoff, { handoff: reply })
     }
   }
   return h(AnsweredCell, { node })

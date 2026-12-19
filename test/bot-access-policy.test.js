@@ -32,7 +32,6 @@ const HARD_CONFLICT_SAMPLE = [
   'ralph',
   'spawn_teammate',
   'session_search',
-  'dsh-cua',
   'ask_user_question',
   'create_goal',
   'update_goal',
@@ -191,7 +190,7 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
     ['loc-chat', heldStd],
     ['ext-chat', heldStd],
   ]) {
-    for (const conflict of [...HARD_CONFLICT_SAMPLE, 'cua', 'cua_driver_native__click']) {
+    for (const conflict of HARD_CONFLICT_SAMPLE) {
       const d1 = evaluateTool(rt, sid, conflict, { held, requireScoped: true })
       const d2 = evaluateTool(rt, sid, conflict, { held, requireScoped: true, inheritStandardDshTools: true })
       assert.equal(d1.allow, false, `${sid} must block conflict ${conflict}`)
@@ -200,10 +199,18 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
     }
   }
 
-  // Occupied computerStatus also conflicts even for computer_handoff / cap cua if isComputerTool.
-  assert.equal(evaluateTool(rt, 'std-chat', 'computer_handoff', { held: heldStd, requireScoped: true }).allow, true)
-  const occupiedRt = { ...rt, computerStatus: () => ({ state: 'occupied' }) }
-  assert.equal(evaluateTool(occupiedRt, 'std-chat', 'cua', { held: heldStd, requireScoped: true }).allow, false)
+  // P0-6: native DSH CUA tools are 'dsh-optional' (unlocked on standard+inherit or restrict+allow,
+  // denied on restrict without opt-in, inherit+deny, task, and relay).
+  for (const cuaTool of ['cua', 'cua_run_code', 'dsh-cua']) {
+    assert.equal(classifyToolBucket(rt, 'std-chat', cuaTool, { held: heldStd }), 'dsh-optional')
+    assert.equal(evaluateTool(rt, 'std-chat', cuaTool, { held: heldStd, requireScoped: true }).allow, true)
+    assert.equal(evaluateTool(rt, 'std-task', cuaTool, { held: heldTask, requireScoped: true }).allow, false)
+    assert.equal(evaluateTool(rt, 'r1-relay', cuaTool, { held: heldRelay, requireScoped: true }).allow, false)
+    assert.equal(evaluateTool(rt, 'priv-chat', cuaTool, { held: heldPriv, requireScoped: true }).allow, false)
+  }
+  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'dsh-cua', { held: heldRestrict, requireScoped: true }).allow, true)
+  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'cua', { held: heldRestrict, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-chat', 'cua_driver_native__click', { held: heldStd, requireScoped: true }).allow, true)
 
   // 2. Relay profile allows ONLY group_relay.
   assert.equal(evaluateTool(rt, 'r1-relay', 'group_relay', { held: heldRelay, requireScoped: true }).allow, true)
@@ -212,7 +219,7 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
 
   // 3. Task profile blocks task-forbidden tools while keeping workspace & allowed bot-owned tools.
   assert.equal(evaluateTool(rt, 'std-task', 'read', { held: heldTask, requireScoped: true }).allow, true)
-  assert.equal(evaluateTool(rt, 'std-task', 'browser_handoff', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-task', 'cua_run_code', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-task', 'schedule_create', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-task', 'plugin_manager', { held: heldTask, requireScoped: true }).allow, false)
 
@@ -229,8 +236,6 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
 
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'bash', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'skill', { held: heldRestrict, requireScoped: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plug_bad', { held: heldRestrict, requireScoped: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plug_off_op', { held: heldRestrict, requireScoped: true }).allow, false)
 
   // 5. Phase 3b inherit matrix: standard+inherit admits optional DSH/MCP/plugin tools,
   //    while restrict, private, external, task, and relay deny them; explicit inheritStandardDshTools=false overrides.
@@ -265,7 +270,7 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.equal(describeBot(rt, 'loc').botType, 'local')
   assert.equal(describeBot(rt, 'ext').botType, 'external')
   assert.deepEqual(describeBot(rt, 'stdRestrict').connectorOff, [])
-  assert.deepEqual(describeBot(rt, 'stdRestrict').pluginDenied.exact, ['plug_bad'])
+  assert.deepEqual(describeBot(rt, 'stdRestrict').pluginDenied.exact, [])
   assert.equal(describeBot(rt, 'missing'), undefined)
 
   // Prompt sections.
@@ -279,7 +284,6 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.equal(evaluatePromptSection(rt, 'std-restrict-chat', 'tool:skill'), false)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'bot-identity'), true)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'tool:delegate_work'), true)
-  assert.equal(evaluatePromptSection(rt, 'loc-chat', 'bridged-plugin-doc', { hasBridgedTool: () => true }), true)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'tool:read'), false)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'unrelated-dsh-section'), false)
   assert.equal(evaluatePromptSection(rt, 'user-main', 'team:policy'), true)
@@ -537,14 +541,17 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     'ralph',
     'spawn_teammate',
     'session_search',
-    'dsh-cua',
-    'cua',
     'mcp__blocked_tool',
     'delegate_work',
     'skill',
   ]) {
     const res = await runTool(stdAgent, blocked)
     assert.equal(res.isError, true, `std-s execution of ${blocked} must fail/be denied`)
+  }
+  // P0-6: native DSH CUA tools inherit on standard+inherit.
+  for (const cuaTool of ['dsh-cua', 'cua']) {
+    const res = await runTool(stdAgent, cuaTool)
+    assert.equal(res.isError, false, `std-s inherits optional ${cuaTool}`)
   }
   // Specifically prove agent-scoped tools (invisible to tools.restrict) are blocked by agent.ctx.tools.guard:
   // dshAccess.deny matches block on-demand registrations even on standard Bots, and restrict mode blocks agent_direct_secret too.
@@ -561,8 +568,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   rt.state.bots.std.dshAccess = { mode: 'inherit', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed_tool'] }
   rt.reapplyToolMasks()
   const directCuaRes = await runTool(stdAgent, 'cua_driver_native__click')
-  assert.equal(directCuaRes.isError, true)
-  assert.match(JSON.stringify(directCuaRes.content), /computer-use policy conflict/)
+  assert.equal(directCuaRes.isError, false, 'standard inherit allows native CUA driver tool')
   // Even though stdAgent also registered im_send directly on agent.ctx.tools, guard denies it with IM conflict!
   const directImRes = await runTool(stdAgent, 'im_send')
   assert.equal(directImRes.isError, true)
@@ -633,7 +639,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const streamAgentIter = rt.ctx.llm.stream(adapterStream)
   assert.ok(streamAgentIter)
   for await (const _chunk of streamAgentIter) void _chunk
-  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'foreign_dsh_tool'])
+  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'dsh-cua', 'foreign_dsh_tool'])
 
 })
 
@@ -653,10 +659,16 @@ test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, en
     assert.equal(evaluateTool(rt, 'std-restrict-chat', safeTool, { held: heldRestrict, requireScoped: true }).allow, false, `restrict blocks ${safeTool}`)
   }
 
-  // Hard conflicts (including subagent*, cua_run_code, all 8 im_*, and unowned job_*) never pass on any profile.
-  for (const conflict of [...DSH_IM_TOOLS, 'subagent', 'subagent_codex', 'subagent_custom', 'cua_run_code', 'dsh-cua', 'workflow', 'ralph', 'spawn_teammate', 'session_search', 'ask_user_question', 'job_list', 'job_kill', 'job_output']) {
+  // Hard conflicts (including subagent*, all 8 im_*, and unowned job_*) never pass on any profile.
+  for (const conflict of [...DSH_IM_TOOLS, 'subagent', 'subagent_codex', 'subagent_custom', 'workflow', 'ralph', 'spawn_teammate', 'session_search', 'ask_user_question', 'job_list', 'job_kill', 'job_output']) {
     assert.equal(evaluateTool(rt, 'std-chat', conflict, { held: heldStd, requireScoped: true }).allow, false, `std-chat blocks conflict ${conflict}`)
     assert.equal(evaluateTool(rt, 'ext-chat', conflict, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks conflict ${conflict}`)
+  }
+  // P0-6: cua_run_code / dsh-cua follow dshAccess (optional on standard+inherit, blocked on restrict/private/external/task).
+  for (const cuaTool of ['cua_run_code', 'dsh-cua']) {
+    assert.equal(evaluateTool(rt, 'std-chat', cuaTool, { held: heldStd, requireScoped: true }).allow, true, `std-chat inherits ${cuaTool}`)
+    assert.equal(evaluateTool(rt, 'ext-chat', cuaTool, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks ${cuaTool}`)
+    assert.equal(evaluateTool(rt, 'std-task', cuaTool, { held: heldTask, requireScoped: true }).allow, false, `std-task blocks ${cuaTool}`)
   }
   // Bot-owned job_list (in held.added / rt.teamTools) remains allowed!
   assert.equal(evaluateTool(rt, 'std-chat', 'job_list', { held: { isolated: true, added: new Set(['job_list']) }, requireScoped: true }).allow, true)

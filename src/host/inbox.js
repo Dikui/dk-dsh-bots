@@ -142,22 +142,6 @@ export function install(rt) {
       add('secret', request.id, request.askedAt, place, { text: clip(request.name), need: request.kind === 'fill' ? 'fill' : 'allow', ...extra })
     }, (botId, request) => request.roomId === undefined ? request.sessionId : rt.actionableGroupSecretSession(botId, request))
 
-    // A Bot waiting for the user to let it use an app, or to finish a step in its
-    // browser or on the computer that it handed over.
-    const computer = precomputed?.computerLive ?? rt.computerLive?.() ?? {}
-    for (const ask of Object.values(computer.asks ?? {})) {
-      add('computer', ask.id, ask.at, ask, { text: clip(ask.appName) })
-    }
-    for (const [botId, hold] of Object.entries(computer.holds ?? {})) {
-      const legacyBotReason = typeof hold?.reason === 'string' && hold.reason !== '' && hold.reason !== 'takeover'
-      if (hold?.by !== 'bot' && hold?.fromBot !== true && hold?.callId === undefined && !legacyBotReason) continue
-      add('handoff', hold.id ?? botId, hold.at, { botId, sessionId: rt.chatOf?.(botId) }, { surface: 'computer', text: clip(hold.note), reason: String(hold.reason ?? '') })
-    }
-    for (const [botId, hold] of Object.entries(precomputed?.browserHolds ?? rt.browserChannel?.holdSnapshot?.() ?? {})) {
-      if (hold?.callId === undefined) continue
-      add('handoff', hold.callId, hold.at, { botId, sessionId: hold.sessionId ?? rt.chatOf?.(botId) }, { surface: 'browser', text: clip(hold.note || hold.reason), reason: String(hold.reason ?? '') })
-    }
-
     for (const room of Object.values(state.rooms ?? {})) {
       // A group goal whose admin found nothing left to do without the user.
       const goal = room.goal
@@ -191,15 +175,7 @@ export function install(rt) {
       }
     }
 
-    // Skills and AGENTS.md rules a Bot proposes to keep.
-    for (const [botId, proposals] of Object.entries(precomputed?.learning ?? rt.learningView?.() ?? {})) {
-      for (const proposal of proposals) {
-        const label = proposal.kind === 'agents' ? `${proposal.folder}/AGENTS.md` : `skills/${proposal.name}/SKILL.md`
-        add('learning', proposal.id, proposal.at, { botId, sessionId: rt.chatOf?.(botId) }, { text: clip(label), proposal: proposal.kind === 'agents' ? 'agents' : 'skill' })
-      }
-    }
-
-    // Sources other modules add (event alerts, a stalled turn).
+    // Sources other modules add (event alerts, a stalled turn, future Auto-Dream proposals).
     for (const source of sources) {
       let extra
       try { extra = source() } catch (error) { rt.warn?.('ds-bot: an inbox source failed: %s', error?.message ?? error); continue }
@@ -286,11 +262,9 @@ export function install(rt) {
   // browser hold. Computer asks/holds and learning proposals call inboxChanged themselves.
   const offSaved = rt.onSaved?.(() => refresh({ live: false }))
   const offApproval = rt.onApproval?.(() => refresh())
-  const offHolds = rt.browserChannel?.subscribeHolds?.(() => refresh())
   rt.ctx.effect?.(() => () => {
     offSaved?.()
     offApproval?.()
-    offHolds?.()
     listeners.clear()
     changeListeners.clear()
     sources.clear()

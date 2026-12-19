@@ -11,9 +11,7 @@ import {
   interactionQuestionOf,
   isApprovalDrawnInSession,
 } from './approval-match.js'
-import { AppAccessTail, ComputerHandoffTail } from './computer.js'
 import { HandoffTail } from './handoff-card.js'
-import { LearningTail } from './learning-card.js'
 import { ModelChoiceTail } from './model-menu.js'
 import { blockingQuestionId } from './question-draft.js'
 import { QuestionCard, QuestionTail } from './questions.js'
@@ -97,24 +95,6 @@ export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
     order: TAIL_ORDER.BROWSER_HANDOFF,
     scope: 'dm',
     render: ctx => h(HandoffTail, { ctx }),
-  },
-  {
-    kind: 'computer_handoff',
-    order: TAIL_ORDER.COMPUTER_HANDOFF,
-    scope: 'dm',
-    render: ctx => h(ComputerHandoffTail, { ctx }),
-  },
-  {
-    kind: 'app-access',
-    order: TAIL_ORDER.APP_ACCESS,
-    scope: 'dm',
-    render: ctx => h(AppAccessTail, { ctx }),
-  },
-  {
-    kind: 'learning',
-    order: TAIL_ORDER.LEARNING,
-    scope: 'dm',
-    render: ctx => h(LearningTail, { ctx }),
   },
 ])
 

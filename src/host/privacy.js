@@ -6779,8 +6779,6 @@ export function install(rt) {
     'list_bot_models',
     'list_secrets',
     'approve_agent_action',
-    'computer_handoff',
-    'browser_handoff',
     'read_own_chat',
   ])
 

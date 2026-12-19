@@ -1,9 +1,8 @@
 import { createElement as h, useEffect, useState } from 'react'
 import { BotAvatar } from './mark.js'
-import { AgentBadge } from './agent-badge.js'
 import { CheckIcon } from './icons.js'
 import { ModelMenu, modelOf } from './model-menu.js'
-import { isLocalRoute, routeOf } from './agent-routes.js'
+import { isLocalRoute } from './agent-routes.js'
 import { SKIP_LOCAL_AGENT, modelRefOf, runModelChange, summarizeModelChange } from './bot-model-batch.js'
 import { t } from './i18n.js'
 
@@ -111,7 +110,7 @@ export function BotModelsPage({ roster, actions, run, Section, preset = null }) 
         h('span', { className: 'bt-set-copy bt-bm-copy' },
           h('span', { className: 'bt-bm-name' },
             h('span', null, bot.name),
-            local ? h('span', { className: 'bt-tag bt-bm-agent' }, h(AgentBadge, { engine: routeOf(modelRefOf(bot)), size: 13 }), t('Local agent')) : null,
+            local ? h('span', { className: 'bt-tag bt-bm-agent' }, t('Local agent')) : null,
             entry === undefined ? null : h('span', { className: 'bt-bm-out', 'data-state': entry.status }, resultLine(entry))),
           h('span', { className: 'bt-set-hint bt-bm-model' }, modelLine(bot, roster))))
     }))

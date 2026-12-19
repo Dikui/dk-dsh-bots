@@ -9,7 +9,7 @@ import { themesOf, themeVars } from '../src/client/themes.js'
 // The shared/ modules the phone imports must stay platform-pure: Metro and React
 // Native have no Node builtins, and Node tests have no DOM. A leak either way breaks
 // one side's bundle or test run.
-const SHARED = ['theme-palette.js', 'motion-springs.js', 'learning-card-model.js', 'inks.js', 'appearance.js']
+const SHARED = ['theme-palette.js', 'motion-springs.js', 'inks.js', 'appearance.js']
 for (const name of SHARED) {
   test(`shared/${name} stays free of Node, React and DOM`, () => {
     // Comments may name what a module avoids; the code itself may not use it.

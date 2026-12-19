@@ -19,7 +19,6 @@ import { addressOf } from './session-follow.js'
 import { serviceOf } from './services.js'
 import { presentedFileName, presentedFiles, relayRange, stripRelayPrefix } from '../shared/group-replies.js'
 import { textOf } from './text.js'
-import { hourKeys } from './request-tags.js'
 
 const PKG = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
 
@@ -49,7 +48,6 @@ export const CAPABILITIES = [
   'stop-member-work',
   'memory',
   'memory-edit',
-  'usage-summary',
   'stop-chat',
   'stop-agent',
   'row-meta',
@@ -502,11 +500,6 @@ export function roomItems(events, rowsOf = () => [], seedTurn, mentionRefsOf = (
   return { items: deduped, open }
 }
 
-// Totals of usage rows, [hour, owner, model, kind, input, cacheRead, cacheWrite, output, calls].
-const totals = rows => rows.reduce((sum, row) => ({
-  input: sum.input + row[4], cacheRead: sum.cacheRead + row[5], cacheWrite: sum.cacheWrite + row[6], output: sum.output + row[7], calls: sum.calls + row[8],
-}), { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0 })
-
 export function install(rt) {
   const { ctx, state } = rt
   const boot = randomUUID()
@@ -600,7 +593,6 @@ export function install(rt) {
     }, LIVE_SIGNAL_MS)
   }
   const offApproval = rt.onApproval?.(() => liveChanged())
-  const offHolds = rt.browserChannel?.subscribeHolds?.(() => liveChanged())
   const offInboxChange = rt.onInboxChanged?.(() => liveChanged())
 
   ctx.effect(() => () => {
@@ -609,7 +601,6 @@ export function install(rt) {
     clearTimeout(liveTimer)
     liveTimer = undefined
     offApproval?.()
-    offHolds?.()
     offInboxChange?.()
     offInbox?.()
     clearAvatarRefCache()
@@ -953,22 +944,6 @@ export function install(rt) {
 
   function memoryTarget(body) {
     return body.roomId !== undefined && body.roomId !== null ? { roomId: String(body.roomId) } : { botId: String(body.botId ?? '') }
-  }
-
-  async function usageSummary(body) {
-    const bot = rt.botOf(String(body.botId ?? ''))
-    if (bot === undefined) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
-    const timeZone = typeof body.timeZone === 'string' ? body.timeZone.slice(0, 64) : undefined
-    const view = await rt.usageView({ timeZone })
-    const owner = view.owners.findIndex(entry => entry.kind === 'bot' && entry.id === bot.id)
-    const rows = owner < 0 ? [] : view.rows.filter(row => row[1] === owner)
-    const hourOf = hourKeys(timeZone)
-    const since = hours => hourOf(Date.now() - (hours - 1) * 3_600_000)
-    const within = hours => rows.filter(row => row[0] >= since(hours))
-    const month = within(24 * 30)
-    const models = view.models.map((model, index) => ({ key: model.key, name: model.name, ...totals(month.filter(row => row[2] === index)) }))
-      .filter(model => model.calls > 0 || model.input > 0 || model.output > 0)
-    return { botId: bot.id, day: totals(within(24)), week: totals(within(24 * 7)), month: totals(month), models, scanning: view.scanning }
   }
 
   // Previews by attachment id, least recently used first; null for a photo sent whole.
@@ -1771,7 +1746,6 @@ export function install(rt) {
       case 'image': return image(body, options)
       case 'file-download': return fileDownload(body, options)
       case 'markdown-image': return markdownImage(body, options)
-      case 'usage-summary': return usageSummary(body)
       case 'memory-edit': return rt.memoryEdit({ ...memoryTarget(body), scope: body.scope, topic: body.topic, text: body.text, next: body.next })
       case 'memory-add': return rt.memoryAdd({ ...memoryTarget(body), scope: body.scope, topic: body.topic, text: body.text })
       default: throw Object.assign(new Error(`Unknown endpoint ${endpoint}`), { code: 'bot/not-found' })

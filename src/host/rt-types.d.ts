@@ -154,16 +154,6 @@ export interface HostRuntime {
   botToolAllowed: any
   /** @owner src/host/chat-index.js */
   browseOwnChat: any
-  /** @owner src/host/browser.js */
-  browserChannel: any
-  /** @owner src/host/browser.js */
-  browserEnabled: any
-  /** @owner src/host/browser-plugins.js */
-  browserFrame: any
-  /** @owner src/host/browser.js */
-  browserOpen: any
-  /** @owner src/host/browser.js */
-  browserOpenUrl: any
   /** @owner src/host/parts.js */
   buildWorkerPrompt: any
   /** @owner src/host/memory.js */
@@ -184,7 +174,7 @@ export interface HostRuntime {
   canBackgroundView: any
   /** @owner src/host/approvals.js */
   cancelApprovalReviews: any
-  /** @owner src/host/approvals.js, src/host/computer/index.js (legacy overwrite) */
+  /** @owner src/host/approvals.js */
   cancelApprovals: any
   /** @owner src/host/models.js */
   cancelEffortReplay: any
@@ -214,9 +204,9 @@ export interface HostRuntime {
   canUseSecret: any
   /** @owner src/host/capabilities.js */
   capabilitiesStateSaved: any
-  /** @owner src/host/capabilities.js, src/host/learning.js (legacy overwrite) */
+  /** @owner src/host/capabilities.js */
   capabilityDelete: any
-  /** @owner src/host/capabilities.js, src/host/learning.js (legacy overwrite) */
+  /** @owner src/host/capabilities.js */
   capabilityEndpoint: any
   /** @owner src/host/capabilities.js */
   capabilityLibraryView: any
@@ -254,8 +244,6 @@ export interface HostRuntime {
   checkPairLoop: any
   /** @owner src/host/chat-index.js */
   checkpointChatIndex: any
-  /** @owner src/host/usage.js */
-  checkpointUsageLedger: any
   /** @owner src/host/privacy.js */
   checkPrivacyChange: any
   /** @owner src/host/groups.js */
@@ -294,22 +282,12 @@ export interface HostRuntime {
   clock: any
   /** @owner src/host/store.js */
   closeCard: any
-  /** @owner src/host/computer/index.js */
-  closeComputerWaiters: any
   /** @owner src/host/handoffs.js */
   closedWorkOf: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   closeLocalAgentSession: any
   /** @owner src/host/handoffs.js */
   closeWork: any
-  /** @owner src/host/computer/index.js */
-  computerEndpoint: any
-  /** @owner src/host/computer/index.js */
-  computerLive: any
-  /** @owner src/host/computer/index.js */
-  computerStatus: any
-  /** @owner src/host/computer/index.js */
-  computerView: any
   /** @owner index.js */
   config: any
   /** @owner src/host/bot-tasks.js */
@@ -352,7 +330,7 @@ export interface HostRuntime {
   defaults: any
   /** @owner src/host/folders.js */
   defaultTeamFolder: any
-  /** @owner src/host/browser-plugins.js, src/host/roster.js (legacy overwrite) */
+  /** @owner src/host/roster.js */
   deleteBot: any
   /** @owner src/host/roster.js */
   deleteRoom: any
@@ -422,17 +400,17 @@ export interface HostRuntime {
   emitWorkSettled: any
   /** @owner src/host/room-reports.js */
   endWithdrawingRelay: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   engineNameOf: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   engineOf: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   engineOfBot: any
   /** @owner src/host/capabilities.js */
   ensureCapabilities: any
   /** @owner src/host/handoffs.js */
   ensureForegroundWorkForBot: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   ensureLocalAgentForkCapability: any
   /** @owner src/host/groups.js */
   ensureRoomLog: any
@@ -514,14 +492,12 @@ export interface HostRuntime {
   forgetDelivery: any
   /** @owner src/host/groups.js */
   forgetHeldSteps: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   forgetLocalAgentSession: any
   /** @owner src/host/room-reports.js */
   forgetRoomReports: any
   /** @owner src/host/changes.js */
   forgetSessionChanges: any
-  /** @owner src/host/computer/index.js */
-  forgetSessionComputer: any
   /** @owner src/host/models.js */
   forgetSessionModel: any
   /** @owner src/host/parts.js */
@@ -532,7 +508,7 @@ export interface HostRuntime {
   forgetWorkDeliveries: any
   /** @owner src/host/parts.js */
   forkForegroundPart: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   forkLocalAgentSession: any
   /** @owner src/host/session-pool.js */
   forkManagedSession: any
@@ -608,8 +584,6 @@ export interface HostRuntime {
   hasActiveWorkClaim: any
   /** @owner src/host/capabilities.js */
   hasBotCapabilityTool: any
-  /** @owner src/host/computer/index.js */
-  hasBotComputerTool: any
   /** @owner src/host/coordination-db.js */
   hasExistingCoordDb: any
   /** @owner src/host/store.js */
@@ -688,8 +662,6 @@ export interface HostRuntime {
   isAdoptingLiveWork: any
   /** @owner src/host/store.js */
   isBotSession: any
-  /** @owner src/host/plugins/index.js */
-  isBridgedPluginPromptSection: any
   /** @owner src/host/cache-key.js */
   isCacheAffinityRewritten: any
   /** @owner src/host/parts.js */
@@ -698,8 +670,6 @@ export interface HostRuntime {
   isCheckingIdleActivity: any
   /** @owner src/host/parts.js */
   isCompactingPart: any
-  /** @owner src/host/computer/index.js */
-  isComputerBusy: any
   /** @owner src/host/session-recovery.js */
   isCorruptSessionError: any
   /** @owner src/host/bot-tasks.js */
@@ -714,15 +684,15 @@ export interface HostRuntime {
   isHiddenBotWorkTurn: any
   /** @owner src/host/session-pool.js */
   isIdleUnloading: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   isLocalAgentAvailable: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   isLocalAgentInstalled: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   isLocalAgentRef: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   isLocalAgentRoute: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   isLocalAgentSession: any
   /** @owner src/host/bot-tasks.js */
   isLocalCliSession: any
@@ -736,10 +706,6 @@ export interface HostRuntime {
   isolatedHost: any
   /** @owner src/host/dsh-adapter.js */
   isPendingAttachWork: any
-  /** @owner src/host/plugins/index.js */
-  isPluginToolBlockedForBot: any
-  /** @owner src/host/plugins/index.js */
-  isPluginToolForId: any
   /** @owner src/host/approvals.js */
   isPrivacyApproval: any
   /** @owner src/host/privacy.js */
@@ -792,24 +758,8 @@ export interface HostRuntime {
   latestTurnOf: any
   /** @owner src/host/handoffs.js */
   lateWork: any
-  /** @owner src/host/learning.js */
-  learningAvailable: any
-  /** @owner src/host/learning.js */
-  learningChanged: any
-  /** @owner src/host/learning.js */
-  learningDue: any
-  /** @owner src/host/learning.js */
-  learningEnabled: any
-  /** @owner src/host/learning.js */
-  learningEndpoint: any
   /** @owner src/host/memory.js */
   learningMemoryLines: any
-  /** @owner src/host/learning.js */
-  learningRun: any
-  /** @owner src/host/learning.js */
-  learningSettledView: any
-  /** @owner src/host/learning.js */
-  learningView: any
   /** @owner src/host/ledger.js */
   ledger: any
   /** @owner src/host/groups.js */
@@ -830,35 +780,35 @@ export interface HostRuntime {
   loadedPacksOf: any
   /** @owner src/host/secrets.js */
   loadSecrets: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentAsk: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentBadge: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentCapability: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentCompact: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentContext: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentLaunchPreset: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentModels: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentNote: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentOf: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentRoutes: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentsEndpoint: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentSessionCwd: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentSupportsFork: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentTools: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   localAgentWorkspaceModels: any
   /** @owner src/host/threads.js */
   logicalAddressOf: any
@@ -954,7 +904,7 @@ export interface HostRuntime {
   noteWorkCompleted: any
   /** @owner src/host/mobile.js */
   noticeCursor: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   notifyLocalAgentToolsChanged: any
   /** @owner src/host/dsh-adapter.js */
   notifyTurnLifecycle: any
@@ -978,8 +928,6 @@ export interface HostRuntime {
   onInboxChanged: any
   /** @owner src/host/extra-folders.js */
   onLocalAgent: any
-  /** @owner src/host/plugins/index.js */
-  onPluginsStoreSync: any
   /** @owner src/host/roster.js */
   onRoomDelete: any
   /** @owner src/host/groups.js */
@@ -1044,14 +992,6 @@ export interface HostRuntime {
   permissionCatalog: any
   /** @owner src/host/tools.js */
   pickRoom: any
-  /** @owner src/host/plugins/index.js */
-  pluginDeniedRules: any
-  /** @owner src/host/plugins/index.js */
-  pluginEndpoint: any
-  /** @owner src/host/plugins/index.js */
-  plugins: any
-  /** @owner src/host/plugins/index.js */
-  pluginsSummary: any
   /** @owner src/host/groups.js */
   postRoomStep: any
   /** @owner src/host/groups.js */
@@ -1094,7 +1034,7 @@ export interface HostRuntime {
   providerGateSnapshot: any
   /** @owner src/host/groups.js */
   pruneCommittedRoomInbox: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   pruneLocalAgentSessions: any
   /** @owner src/host/memory.js */
   pruneMemorySnapshots: any
@@ -1142,16 +1082,12 @@ export interface HostRuntime {
   reconcileEndedTask: any
   /** @owner src/host/handoffs.js */
   reconcileLostWorks: any
-  /** @owner src/host/plugins/index.js */
-  reconcilePlugins: any
   /** @owner src/host/dsh-adapter.js */
   reconcileScheduler: any
   /** @owner src/host/groups.js */
   reconcileStoppedRoomTask: any
   /** @owner src/host/handoffs.js */
   recordPairExchange: any
-  /** @owner src/host/usage.js */
-  recordUsage: any
   /** @owner src/host/handoffs.js */
   recordWorkProgress: any
   /** @owner src/host/parts.js */
@@ -1178,8 +1114,6 @@ export interface HostRuntime {
   redriveInbox: any
   /** @owner src/host/side.js, src/host/store.js (legacy overwrite) */
   refresh: any
-  /** @owner src/host/computer/index.js */
-  refreshComputer: any
   /** @owner src/host/coordination-db.js */
   refreshCoordDb: any
   /** @owner src/host/steer.js */
@@ -1254,7 +1188,7 @@ export interface HostRuntime {
   resumeRoomPause: any
   /** @owner src/host/handoffs.js */
   resumeWork: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   retainLocalAgentSession: any
   /** @owner src/host/dsh-adapter.js */
   retireForegroundNotes: any
@@ -1364,7 +1298,7 @@ export interface HostRuntime {
   secretEnvForSession: any
   /** @owner src/host/secrets.js */
   secrets: any
-  /** @owner src/host/capabilities.js, src/host/local-agents/index.js (legacy overwrite) */
+  /** @owner src/host/capabilities.js */
   secretsChanged: any
   /** @owner src/host/secrets.js */
   secretStoreStatus: any
@@ -1600,10 +1534,6 @@ export interface HostRuntime {
   updateRoom: any
   /** @owner src/host/handoffs.js */
   upstreamOf: any
-  /** @owner src/host/usage.js */
-  usageDayRows: any
-  /** @owner src/host/usage.js */
-  usageView: any
   /** @owner src/host/capabilities.js */
   usePack: any
   /** @owner src/host/roster.js */
@@ -1622,7 +1552,7 @@ export interface HostRuntime {
   waitForResultPrunes: any
   /** @owner src/host/handoffs.js */
   waitingView: any
-  /** @owner src/host/approvals.js, src/host/computer/index.js (legacy overwrite) */
+  /** @owner src/host/approvals.js */
   waitsForApproval: any
   /** @owner src/host/handoffs.js */
   waitsWork: any
@@ -1636,7 +1566,7 @@ export interface HostRuntime {
   wasFallbackYielded: any
   /** @owner src/host/delivery.js */
   wasReplyDelivered: any
-  /** @owner src/host/local-agents/index.js */
+  /** @owner src/host/legacy-routes.js */
   withLocalAgentWorkspaceModels: any
   /** @owner src/host/groups.js */
   withoutLocalRoomRetryEchoes: any

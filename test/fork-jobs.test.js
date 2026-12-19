@@ -5,8 +5,6 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { install as schedules } from '../src/host/schedules.js'
-import { install as plugins } from '../src/host/plugins/index.js'
-import { install as localAgents } from '../src/host/local-agents/index.js'
 
 function fixture(t, home = mkdtempSync(join(tmpdir(), 'fork-jobs-'))) {
   const ctx = new Context()
@@ -82,21 +80,4 @@ test('a due private schedule activates only its Bot session', async t => {
   assert.equal(id, 'chat')
   assert.equal(message.source.kind, 'schedule')
   assert.match(message.content[0].text, /Draft/)
-})
-
-test('only Bot sessions are denied the native plugin manager', async t => {
-  const { rt, ctx } = fixture(t)
-  plugins(rt)
-  const request = id => ctx.waterfall('tools/pre-execute', { name: 'plugin_manager', agent: { session: { id } } }, () => ({ kind: 'allow' }))
-  assert.equal((await request('chat')).kind, 'deny')
-  assert.equal((await request('native')).kind, 'allow')
-  await assert.rejects(rt.pluginEndpoint('install', { spec: 'example' }), { code: 'bot/refused' })
-  assert.deepEqual(await rt.pluginEndpoint('versions', { packageName: 'example' }), { versions: [] })
-})
-
-test('local agents never install their approval tool globally', async t => {
-  const { rt } = fixture(t)
-  localAgents(rt, { refreshSearchDirs: async () => {}, findExecutable: () => undefined })
-  assert.equal(rt.localAgentTools[0].name, 'approve_agent_action')
-  assert.match(await rt.localAgentTools[0].execute({ action: 'test' }, { agent: { session: { id: 'native' } } }), /denied/)
 })

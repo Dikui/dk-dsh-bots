@@ -164,7 +164,7 @@ test('storage-manifest is a zero-dependency pure module with valid, unique entri
   assert.equal(manifestEntry('state.lock')?.moveWithData, false)
   assert.equal(manifestEntry('inflight.json')?.moveWithData, false)
   assert.equal(manifestEntry('workspace')?.moveWithData, false)
-  assert.equal(manifestEntry('browser-profiles/*/cookies.json')?.owner, 'src/host/browser/session.js')
+  assert.equal(manifestEntry('browser-profiles/*/cookies.json')?.owner, 'src/host/privacy.js')
   assert.equal(manifestEntry('plugin-catalog-cache.json')?.rebuildable, true)
   assert.equal(manifestEntry('plugin-kill-list.json')?.hideFromBots, true)
 })

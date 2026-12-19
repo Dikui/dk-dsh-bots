@@ -1,16 +1,12 @@
-// Shared team action orchestration, update polling, Bot browser bridge actions,
-// navigation helpers, and computer-use desktop bridge shared by both hosts.
-import { createBotBrowsers, serveBrowserReads } from '../bot-browsers.js'
+// Shared team action orchestration, update polling, and navigation helpers.
 import { noteClientError } from '../diagnostics.js'
 import { chatOfSession } from '../draft-keep.js'
 import { t } from '../i18n.js'
-import { lookOf } from '../mark.js'
-import { needsIdleSample } from '../polling.js'
 import { DELIVERY_PHASE, deliveryPhaseOf } from '../rpc-error.js'
 import { newSendRequestId, updateSendRequest } from '../send-request.js'
 import { FILE_TABS_MAX, closeFileTab, getSideApp, isFileApp, isSideApp, openFileTab, parseDescriptor, reopenBody, setTabMode, tabFromDescriptor } from '../side-apps.js'
 import { dropSession } from '../side-file-registry.js'
-import { countCards, createSource, heldCardKey } from '../sources.js'
+import { countCards, heldCardKey } from '../sources.js'
 import { currentPart } from '../text.js'
 
 export function sectionFoldWrites() {
@@ -203,11 +199,8 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     closeSettings: () => { ui.set(state => (state.settings ? { ...state, settings: null } : state)) },
     openMemory: (id) => { ui.set(state => ({ ...state, memory: id, menu: null, palette: null })) },
     closeMemory: () => { ui.set(state => (state.memory ? { ...state, memory: null } : state)) },
-    hasPlugins: () => true,
-    openPlugins: (focus = null) => openSettings('plugins', focus),
     signIn: () => ui.set(state => ({ ...state, signIn: (state.signIn ?? 0) + 1 })),
     closeSignIn: () => ui.set(state => ({ ...state, signIn: null })),
-    learningAnswer: (id, approve) => after(call('learning-answer', { id, approve })),
     setPanelView: (view) => {
       if (!isSideApp(view) && view !== 'workspace') return
       ui.set(state => (state.details && state.view !== view ? { ...state, view, ...(view === 'details' ? { tab: null } : {}), panelYield: yieldTo(state, view) } : state))
@@ -388,8 +381,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     refreshModels: () => after(call('models')).catch(() => {}),
     // The Agent presets of the profile: the directory the Agent preset picker shows.
     presets: () => call('presets'),
-    // One local agent's models: the first look starts its CLI, later ones read what it said.
-    agentModels: route => after(call('local-agent-models', { route })).catch(() => {}),
     efforts: ref => call('efforts', { ref }),
     // After a failed turn: the Bot answers the user's last unanswered message, which is never sent again.
     resume: (botId, target) => {
@@ -491,20 +482,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     answerView: (sessionId, viewId, action, values) => after(call('view-reply', { sessionId: partFor(sessionId), viewId, action, values })),
     dismissView: sessionId => after(call('dismiss-view', { sessionId: partFor(sessionId) })),
     answerApproval: (id, choice) => after(call('approval-answer', { id, choice })),
-    computerSetEnabled: enabled => after(call('computer-set-enabled', { enabled })),
-    computerSetLevel: (botId, level) => after(call('computer-set-level', { botId, level })),
-    computerRevokeApp: (botId, appKey) => after(call('computer-revoke-app', { botId, appKey })),
-    computerProviderRetry: () => after(call('computer-provider-retry', {})),
-    computerSystemStatus: () => call('computer-system-status', {}),
-    computerPermission: permission => call('computer-permission', { permission }),
-    computerStop: (botId, all = false) => after(call('computer-stop', all ? { all: true } : { botId })),
-    computerTakeover: botId => after(call('computer-takeover', { botId })),
-    computerHandback: botId => after(call('computer-handback', { botId })),
-    computerAllowForeground: botId => call('computer-allow-foreground', { botId }),
-    computerAppAnswer: (id, answer) => after(call('computer-app-answer', { id, answer })),
-    computerHoldAnswer: (botId, { callId, outcome } = {}) => after(call('computer-hold-answer', { botId, ...(callId !== undefined ? { callId } : {}), outcome })),
-    computerShot: attachmentId => call('computer-shot', { attachmentId }),
-    computerUserActive: idleSeconds => call('computer-user-active', { idleSeconds }),
     stopMemberWork: (roomId, botId) => after(call('stop-member-work', { roomId, botId })),
     stopRoomWork: roomId => after(call('stop-room-work', { roomId })),
     goalDraft: (roomId, text) => after(call('goal-draft', { roomId, text })),
@@ -550,19 +527,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     deleteCapability: name => after(call('capability-delete', { name })),
     approveCapability: name => after(call('capability-approve', { name })),
     setBotCapability: (botId, name, attached, mode = 'always') => after(call('bot-capability', { botId, name, attached, mode })),
-    pluginsList: (refresh = false) => call('plugins-list', { refresh }),
-    pluginsCatalogRefresh: () => call('plugins-catalog-refresh', {}),
-    pluginsInstall: body => after(call('plugins-install', body)),
-    pluginsToggle: (id, enabled) => after(call('plugins-toggle', { id, enabled })),
-    pluginsRemove: id => after(call('plugins-remove', { id })),
-    pluginsUpdate: (id, version) => after(call('plugins-update', { id, ...(version ? { version } : {}) })),
-    pluginsConsent: id => after(call('plugins-consent', { id })),
-    pluginsSlotSet: (slot, id) => after(call('plugins-slot-set', { slot, id })),
-    pluginsBotToggle: (id, botId, enabled) => after(call('plugins-bot-toggle', { id, botId, enabled })),
-    pluginsCustomSave: body => after(call('plugins-custom-save', body)),
-    pluginsSourceSave: body => after(call('plugins-source-save', body)),
-    pluginsSourceRemove: id => after(call('plugins-source-remove', { id })),
-    pluginsRetry: () => after(call('plugins-retry', {})),
     schedules: () => call('schedules'),
     scheduleEnable: () => call('schedule-enable'),
     scheduleCreate: task => call('schedule-create', task),
@@ -577,8 +541,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     groupRows: (roomId, from, to, anchor) => call('group-rows', { roomId, from, ...(to === undefined ? {} : { to }), ...(anchor === undefined ? {} : { anchor }) }).catch(() => null),
     groupRelayReplies: (sessionId, preview) => call('group-relay-replies', { sessionId, preview }).catch(() => null),
     earlier: (sessionId, cursor, deliverables = false) => call('earlier', { sessionId, cursor: cursor ?? null, ...(deliverables ? { deliverables: true } : {}) }),
-    // Hours come back in this browser's time zone, so days start at local midnight.
-    usage: () => call('usage', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     // The details panel's status line: turns, speed, cache hits and context for one Bot.
     runStats: botId => call('run-stats', { botId }),
     // `summarize` starts a summary when the entries changed; `regenerate` always does.
@@ -784,415 +746,12 @@ export function createNavigationActions({
   }
 }
 
-// Shared Bot Browser bridge controller (webview tabs, cookie import, host read-loop, retain).
-export function createBrowserController({
-  call,
-  store,
-  bridge = (globalThis.dshDesktop?.protocolVersion === 1 ? globalThis.dshDesktop.browser : globalThis.dsBotApp?.browser) ?? null,
-  resolveOwner = null,
-  extraRetainIds = () => [],
-  yieldBrowser = () => true,
-  onTabsEmptied = null,
-  reconcileUi = null,
-  onClosePanel = null,
-}) {
-  const { roster, ui } = store
-  const hasBrowser = Boolean(bridge)
-  const browserHolds = createSource({})
-  const browserPages = createSource({})
-  const browserTabs = createSource({})
-  let currentBrowsers = null
-  let detachMirrors = null
-  let activeRun = 0
-  let activeStop = null
-
-  const detachCurrent = () => {
-    detachMirrors?.()
-    detachMirrors = null
-  }
-  const ensureBrowsers = () => {
-    if (!bridge) return null
-    if (currentBrowsers) return currentBrowsers
-    const next = createBotBrowsers({ bridge, createSource })
-    currentBrowsers = next
-    browserTabs.set(next.tabs.getSnapshot())
-    browserPages.set(next.pages.getSnapshot())
-    const existingHolds = browserHolds.getSnapshot()
-    if (existingHolds && Object.keys(existingHolds).length > 0) next.setHolds(existingHolds)
-    else browserHolds.set(next.holds.getSnapshot())
-    const offTabs = next.tabs.subscribe(() => { if (currentBrowsers === next) browserTabs.set(next.tabs.getSnapshot()) })
-    const offPages = next.pages.subscribe(() => { if (currentBrowsers === next) browserPages.set(next.pages.getSnapshot()) })
-    const offHolds = next.holds.subscribe(() => { if (currentBrowsers === next) browserHolds.set(next.holds.getSnapshot()) })
-    detachMirrors = () => { offTabs(); offPages(); offHolds() }
-    return next
-  }
-  if (hasBrowser) ensureBrowsers()
-
-  const defaultResolveOwner = (id) => {
-    const bot = id ? roster.getSnapshot().byId?.[id] : undefined
-    return bot ? { ownerId: bot.id, detailsId: id, isClassic: false } : null
-  }
-  const ownerOf = resolveOwner ?? defaultResolveOwner
-
-  const actions = {}
-  if (hasBrowser) {
-    Object.assign(actions, {
-      openBrowser: (id) => {
-        const target = ownerOf(id)
-        const inst = ensureBrowsers()
-        if (!target || !inst) return
-        inst.ensureTabs(target.ownerId)
-        if (inst.tabs.getSnapshot()[target.ownerId]?.active == null) inst.openTab(target.ownerId)
-        ui.set(state => ({
-          ...state,
-          inbox: false,
-          workers: null,
-          details: target.detailsId,
-          view: 'browser',
-          renaming: false,
-          tab: null,
-          panelYield: yieldBrowser(state),
-        }))
-      },
-      toggleBrowser: (id) => {
-        const snap = roster.getSnapshot()
-        if (snap.browser === false) return
-        const target = ownerOf(id)
-        if (!target) return
-        const state = ui.getSnapshot()
-        const sameOwner = target.isClassic
-          ? (!snap.byId?.[state.details] && !snap.roomsById?.[state.details])
-          : ((snap.byId?.[state.details]?.id ?? state.details) === target.ownerId)
-        if (state.details && state.view === 'browser' && sameOwner) {
-          onClosePanel?.()
-          return
-        }
-        actions.openBrowser(target.toggleId ?? target.ownerId)
-      },
-      browserNewTab: (id) => {
-        const target = ownerOf(id)
-        const inst = ensureBrowsers()
-        if (!target || !inst) return null
-        inst.ensureTabs(target.ownerId)
-        const tabId = inst.openTab(target.ownerId)
-        ui.set(state => ({
-          ...state,
-          inbox: false,
-          workers: null,
-          details: target.detailsId,
-          view: 'browser',
-          renaming: false,
-          tab: null,
-          panelYield: yieldBrowser(state),
-        }))
-        return tabId
-      },
-      browserPick: (id, tabId) => {
-        const target = ownerOf(id)
-        const inst = ensureBrowsers()
-        if (!target || !inst) return
-        inst.activate(target.ownerId, tabId)
-        ui.set(state => ({
-          ...state,
-          inbox: false,
-          workers: null,
-          details: target.detailsId,
-          view: 'browser',
-          renaming: false,
-          tab: null,
-          panelYield: yieldBrowser(state),
-        }))
-      },
-      browserEnsure: botId => ensureBrowsers()?.ensureTabs(botId),
-      browserCloseTab: onTabsEmptied
-        ? async (botId, tabId) => {
-            const inst = ensureBrowsers()
-            if (!inst) return
-            await inst.closeTab(botId, tabId)
-            const remaining = inst.tabs.getSnapshot()[botId]
-            if (remaining && remaining.ids.length > 0) return
-            onTabsEmptied(botId)
-          }
-        : (botId, tabId) => ensureBrowsers()?.closeTab(botId, tabId),
-      browserActivate: (botId, tabId) => ensureBrowsers()?.activate(botId, tabId),
-      browserShow: (tabId, box) => ensureBrowsers()?.show(tabId, box),
-      browserNavigate: (tabId, input) => ensureBrowsers()?.navigate(tabId, input),
-      // `open_browser` (host) and a clicked local-preview link both land here: a fresh
-      // tab for that Bot, in its own strip, and the right panel switches to the browser.
-      browserOpenUrl: (botId, url) => {
-        const inst = ensureBrowsers()
-        if (!inst || typeof botId !== 'string' || botId === '') return false
-        // Callers may hold a Session id (a chat row) rather than the Bot id.
-        const target = ownerOf(botId) ?? ownerOf(chatOfSession(roster.getSnapshot(), botId)?.id)
-        if (!target) return false
-        inst.ensureTabs(target.ownerId)
-        const tabId = inst.openTab(target.ownerId, url)
-        if (!tabId) return false
-        ui.set(state => ({
-          ...state,
-          inbox: false,
-          workers: null,
-          details: target.detailsId,
-          view: 'browser',
-          renaming: false,
-          tab: null,
-          panelYield: yieldBrowser(state),
-        }))
-        return true
-      },
-      browserCommand: (tabId, name) => ensureBrowsers()?.command(tabId, name),
-      browserFocus: tabId => ensureBrowsers()?.focus(tabId),
-      browserExecute: (tabId, script, options) => ensureBrowsers()?.execute(tabId, script, options),
-      browserPreview: (tabId, options) => ensureBrowsers()?.setPreview(tabId, options),
-      browserClearErrors: tabId => ensureBrowsers()?.clearConsoleErrors(tabId),
-      browserTakeover: bridge.views ? async (botId) => {
-        const result = await call('browser-takeover', { botId })
-        await bridge.views.hold(botId, true)
-        return result
-      } : undefined,
-      browserStop: bridge.views ? async (botId) => {
-        const result = await call('browser-stop', { botId })
-        await bridge.views.hold(botId, true)
-        return result
-      } : undefined,
-      // `answer` is a handoff card's { callId, outcome }; the panel's Give back sends none.
-      browserGiveBack: bridge.views ? async (botId, answer = {}) => {
-        const result = await call('browser-give-back', { botId, ...answer })
-        await bridge.views.hold(botId, false)
-        return result
-      } : undefined,
-      // Cookie imports, only where the bridge offers them (the desktop app): an installed
-      // browser profile, a file, or pasted cookies/cURL is previewed, then applied into
-      // the Bot's storage key.
-      browserImport: typeof bridge.importSources === 'function' ? {
-        sources: () => bridge.importSources(),
-        probe: typeof bridge.importProbe === 'function' ? source => bridge.importProbe(source) : null,
-        pick: () => bridge.importPick(),
-        paste: typeof bridge.importPaste === 'function' ? (text, defaultUrl) => bridge.importPaste(text, defaultUrl) : null,
-        launch: typeof bridge.importLaunch === 'function' ? source => bridge.importLaunch(source) : null,
-        openPermission: typeof bridge.importOpenPermission === 'function' ? () => bridge.importOpenPermission() : null,
-        live: (source, close, requestId) => bridge.importLive(source, close, requestId),
-        apply: (botId, pending, options) => bridge.importApply(
-          Array.isArray(botId) ? botId.map(id => `bot:${id}`) : `bot:${botId}`,
-          pending,
-          options,
-        ),
-        cancel: pending => bridge.importCancel(pending),
-      } : null,
-    })
-  }
-
-  const start = () => {
-    if (!hasBrowser) return () => {}
-    activeStop?.()
-    const run = ++activeRun
-    const inst = ensureBrowsers()
-    let stopped = false
-    let stopReads = null
-    const sync = () => {
-      if (stopped) return
-      const snapshot = roster.getSnapshot()
-      if (!snapshot.ready) return
-      const on = snapshot.browser === true
-      if (on && !stopReads) stopReads = serveBrowserReads({ browsers: { ...inst, openUrl: (botId, url) => actions.browserOpenUrl(botId, url) }, post: call })
-      if (!on && stopReads) { stopReads(); stopReads = null }
-      const retainIds = [...snapshot.bots.map(bot => bot.id), ...extraRetainIds()]
-      void Promise.resolve(inst.retain(retainIds)).catch(() => {})
-      if (reconcileUi) {
-        reconcileUi(snapshot, on)
-      } else {
-        ui.set(state => (state.details && state.view === 'browser' && (!on || !snapshot.byId[state.details]) ? { ...state, view: 'details' } : state))
-      }
-    }
-    sync()
-    const offRoster = roster.subscribe(sync)
-    const stop = () => {
-      if (stopped) return
-      stopped = true
-      offRoster()
-      stopReads?.()
-      stopReads = null
-      if (activeRun === run) {
-        activeStop = null
-        if (currentBrowsers === inst) {
-          currentBrowsers = null
-          detachCurrent()
-        }
-        inst.dispose()
-      }
-    }
-    activeStop = stop
-    return stop
-  }
-
-  return {
-    get browsers() { return currentBrowsers },
-    hasBrowser,
-    browserHolds,
-    browserPages,
-    browserTabs,
-    actions,
-    start,
-  }
-}
-
-// Desktop computer-use bridge: floating indicator + tray rows, abortable cursor long-poll,
-// OS idle-time sampling for foreground gate, and tray/indicator stop actions.
-export function startComputerBridge({
-  call,
-  store,
-  onStop,
-  onAllowForeground,
-  appComputer = globalThis.dsBotApp,
-}) {
-  if (!appComputer) return () => {}
-  const { roster, computer } = store
-  let stopped = false
-  const cleanups = []
-
-  if (typeof appComputer.computer === 'function') {
-    const nameOf = id => roster.getSnapshot().byId[id]?.name ?? t('a Bot')
-    const syncComputer = () => {
-      if (stopped) return
-      const live = computer.getSnapshot()
-      const look = id => lookOf(roster.getSnapshot().byId[id])
-      const rows = (live.leases ?? []).map(entry => ({
-        botId: entry.botId,
-        name: nameOf(entry.botId),
-        app: entry.kind === 'foreground' ? t('In the foreground') : entry.appName,
-        label: entry.kind === 'foreground' ? t('{name} · foreground', { name: nameOf(entry.botId) }) : `${nameOf(entry.botId)} · ${entry.appName}`,
-        color: look(entry.botId).color,
-        avatar: look(entry.botId).image,
-      }))
-      for (const [botId, entry] of Object.entries(live.bots ?? {})) {
-        if (entry.waitingFor === 'user-idle') {
-          rows.push({
-            botId,
-            waiting: true,
-            name: nameOf(botId),
-            app: t('waits for the computer'),
-            label: t('{name} waits for the computer', { name: nameOf(botId) }),
-            color: look(botId).color,
-            avatar: look(botId).image,
-          })
-        }
-      }
-      appComputer.computer({
-        rows,
-        labels: { stop: t('Stop'), stopAll: t('Stop all'), letGo: t('Let it continue') },
-      })
-    }
-    syncComputer()
-    cleanups.push(computer.subscribe(syncComputer))
-    cleanups.push(roster.subscribe(() => {
-      const live = computer.getSnapshot()
-      if ((live.leases?.length ?? 0) > 0 || Object.values(live.bots ?? {}).some(entry => entry?.waitingFor === 'user-idle')) {
-        syncComputer()
-      }
-    }))
-  }
-
-  if (typeof appComputer.computerCursor === 'function') {
-    let pollAbort = null
-    let wakeEnabled = null
-    let cancelPause = null
-    const abortPoll = () => {
-      if (pollAbort) { const ctrl = pollAbort; pollAbort = null; ctrl.abort() }
-    }
-    const waitEnabled = () => new Promise((resolve) => {
-      if (stopped || roster.getSnapshot().computer?.enabled === true) { resolve(); return }
-      wakeEnabled = resolve
-    })
-    const pause = ms => new Promise((resolve) => {
-      if (stopped) { resolve(); return }
-      const delay = setTimeout(() => {
-        if (cancelPause === cancel) cancelPause = null
-        resolve()
-      }, ms)
-      const cancel = () => {
-        clearTimeout(delay)
-        if (cancelPause === cancel) cancelPause = null
-        resolve()
-      }
-      cancelPause = cancel
-    })
-    const notifyEnabled = () => {
-      if (wakeEnabled) { const fn = wakeEnabled; wakeEnabled = null; fn() }
-    }
-    const offCursorRoster = roster.subscribe(() => {
-      if (roster.getSnapshot().computer?.enabled === true) notifyEnabled()
-      else abortPoll()
-    })
-    const runCursor = async () => {
-      let after = 0
-      while (!stopped) {
-        if (roster.getSnapshot().computer?.enabled !== true) { await waitEnabled(); continue }
-        const ctrl = typeof AbortController === 'function' ? new AbortController() : null
-        pollAbort = ctrl
-        try {
-          const reply = await call('computer-cursor-wait', { after }, ctrl?.signal)
-          if (pollAbort === ctrl) pollAbort = null
-          if (stopped || ctrl?.signal?.aborted) continue
-          for (const event of reply?.events ?? []) {
-            if (Number.isFinite(event.seq) && event.seq > after) after = event.seq
-            if (Number.isFinite(event.t) && Number.isFinite(reply?.now) && reply.now - event.t > 3000) continue
-            const botLook = lookOf(roster.getSnapshot().byId[event.botId])
-            appComputer.computerCursor({ ...event, color: botLook.color, avatar: botLook.image })
-          }
-        } catch {
-          if (pollAbort === ctrl) pollAbort = null
-          if (stopped || ctrl?.signal?.aborted) continue
-          if (roster.getSnapshot().computer?.enabled === true) await pause(2000)
-        }
-      }
-    }
-    void runCursor()
-    cleanups.push(() => { abortPoll(); offCursorRoster(); notifyEnabled(); cancelPause?.() })
-  }
-
-  if (typeof appComputer.idleSeconds === 'function') {
-    let idleTimer = 0
-    const pushIdle = () => {
-      if (stopped) return
-      const current = roster.getSnapshot()
-      if (current.computer?.enabled !== true) return
-      if (!needsIdleSample(computer.getSnapshot(), current.computer)) return
-      void Promise.resolve(appComputer.idleSeconds()).then((idle) => {
-        if (!stopped && Number.isFinite(idle)) call('computer-user-active', { idleSeconds: idle }).catch(() => {})
-      }).catch(() => {})
-    }
-    const syncIdle = () => {
-      const enabled = roster.getSnapshot().computer?.enabled === true
-      if (enabled && !idleTimer) idleTimer = setInterval(pushIdle, 2000)
-      else if (!enabled && idleTimer) { clearInterval(idleTimer); idleTimer = 0 }
-    }
-    syncIdle()
-    const offIdleRoster = roster.subscribe(syncIdle)
-    cleanups.push(() => { offIdleRoster(); if (idleTimer) clearInterval(idleTimer) })
-  }
-
-  if (typeof appComputer.onComputerAction === 'function') {
-    const offAction = appComputer.onComputerAction(({ kind, botId }) => {
-      if (kind === 'stop') void onStop?.(botId, false)
-      else if (kind === 'stopall') void onStop?.(null, true)
-      else if (kind === 'letgo') void onAllowForeground?.(botId)
-    })
-    if (typeof offAction === 'function') cleanups.push(offAction)
-  }
-
-  return () => {
-    stopped = true
-    for (const cleanup of cleanups) cleanup()
-  }
-}
-
 // Canonical settings page ids recognized by `selectPanel` in standalone mode.
 export const SETTINGS_PANEL_IDS = new Set([
   'overview', 'general', 'shortcuts', 'appearance',
-  'models', 'local-agents', 'bot-models',
+  'models', 'bot-models',
   'bots', 'groups', 'schedules',
-  'computer', 'browser', 'capabilities', 'secrets',
-  'plugins', 'usage',
+  'capabilities', 'secrets',
 ])
 
 // Shared action assembler: builds the complete shared-view action surface from
@@ -1234,7 +793,7 @@ export function assembleTeamActions({
     ...baseActions,
     ...storeActions,
     ...nav.actions,
-    ...browserCtrl.actions,
+    ...(browserCtrl?.actions ?? {}),
 
     closePanel: () => {
       baseActions.closePanel()
@@ -1253,16 +812,6 @@ export function assembleTeamActions({
       baseActions.toggleDetails(id, force)
       host.afterToggleDetails?.()
     },
-    ...(typeof host.afterPluginsChange === 'function'
-      ? Object.fromEntries(
-        ['pluginsInstall', 'pluginsToggle', 'pluginsRemove', 'pluginsUpdate', 'pluginsConsent', 'pluginsRetry']
-          .map(key => [key, async (...args) => {
-            const res = await baseActions[key](...args)
-            try { await host.afterPluginsChange({ action: key }) } catch { /* host reports UI plugin sync errors */ }
-            return res
-          }]),
-      )
-      : {}),
 
     openChanges: async (changes) => {
       if (changes === null || typeof changes !== 'object'

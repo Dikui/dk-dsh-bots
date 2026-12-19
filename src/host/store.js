@@ -10,7 +10,7 @@ import { replaceFile, syncDir, syncDirRequired } from './files.js'
 import { homeLock } from './home-lock.js'
 import { currentColor, headOf, normalize, unquote } from './text.js'
 import { isActiveTask } from './threads.js'
-import { AMBIGUOUS_OLD_ROUTES, legacyRoute } from './legacy-routes.js'
+import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-routes.js'
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
 import { normalizeDshAccess } from './bot-access-policy.js'
@@ -813,6 +813,7 @@ export function install(rt) {
       foldedOpenParts = true
     }
     if (migrateLocalRoutes(state)) migrated = true
+    if (migrateRemovedLocalAgents(state)) migrated = true
     // A team from before several Main Bots were allowed names a single one.
     if (!Array.isArray(state.mainBotIds)) state.mainBotIds = []
     if ('mainBotId' in state) {
@@ -1064,7 +1065,6 @@ export function install(rt) {
   const notifyStoreSync = () => {
     rt.refreshCoordDb?.()
     rt.onStoreSync?.()
-    void rt.onPluginsStoreSync?.()
   }
   const syncReadOnly = () => {
     if (storeReady && adopting === undefined && (stuck !== undefined || holder !== undefined) && stamp() !== seen) {
@@ -1999,6 +1999,41 @@ export function migrateLocalRoutes(state) {
         || sessionsOf(bot).some(id => ranOn.get(ref.provider)?.has(id))
       if (!local) continue
       if (key === 'model' || bot.model === undefined) bot.model = `${next}/${ref.model}`
+      delete bot.appliedModel
+      changed = true
+    }
+  }
+  return changed
+}
+
+// Local agents were removed in Batch 4: drop persisted `state.localAgents` and
+// rebind any Bot `model` / `appliedModel` referencing a `local-*` route to the
+// team's default non-local model (or leave unset so the runtime picks the default).
+export function migrateRemovedLocalAgents(state) {
+  let changed = false
+  if (Object.hasOwn(state, 'localAgents')) {
+    delete state.localAgents
+    changed = true
+  }
+  const providerOf = (ref) => {
+    const at = typeof ref === 'string' ? ref.indexOf('/') : -1
+    return at <= 0 ? undefined : ref.slice(0, at)
+  }
+  if (isLocalAgentRoute(providerOf(state.prefs?.defaultBotModel))) {
+    delete state.prefs.defaultBotModel
+    changed = true
+  }
+  const fallbackModel = typeof state.prefs?.defaultBotModel === 'string' && state.prefs.defaultBotModel !== ''
+    ? state.prefs.defaultBotModel
+    : undefined
+  for (const bot of Object.values(state.bots ?? {})) {
+    if (!bot || typeof bot !== 'object') continue
+    if (isLocalAgentRoute(providerOf(bot.model))) {
+      if (fallbackModel !== undefined) bot.model = fallbackModel
+      else delete bot.model
+      delete bot.appliedModel
+      changed = true
+    } else if (isLocalAgentRoute(providerOf(bot.appliedModel))) {
       delete bot.appliedModel
       changed = true
     }
