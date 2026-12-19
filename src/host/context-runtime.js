@@ -9,7 +9,7 @@ import { decodeSelection } from './bot-model-routes.js'
 import { isContextWindowExceededError } from '@deepseek-ai/dsh-llm'
 import { DEFAULT_WINDOW, linesFor } from './steward.js'
 import { splitRef } from './text.js'
-import { engineOf, isLocalAgentRoute } from './local-agents/engines.js'
+import { engineOf, isLocalAgentRoute } from './legacy-routes.js'
 
 const PREFIX_WARN_RATIO = 0.4
 const DEFAULT_CACHE_MS = 0

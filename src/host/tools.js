@@ -38,7 +38,7 @@ import {
 import { within } from './folders.js'
 import { missingFileRefs } from './claims.js'
 import { absoluteLinks } from './links.js'
-import { splitProfileRoute } from './local-agents/engines.js'
+import { splitProfileRoute } from './legacy-routes.js'
 import { NAME_MAX } from './requests.js'
 import { roomNote, roomRequest, waitsOnMember } from './room-message.js'
 import { splitRef, unquote } from './text.js'

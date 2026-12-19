@@ -252,7 +252,7 @@ export interface HostRuntime {
   captureImOrigin: any
   /** @owner src/host/turns.js */
   carryRunawayGuard: any
-  /** @owner src/host/usage.js */
+  /** @owner src/host/request-tags.js */
   carryUsageTag: any
   /** @owner src/host/models.js */
   catalog: any
@@ -968,6 +968,8 @@ export interface HostRuntime {
   memoryEnabled: any
   /** @owner src/host/memory.js */
   memoryEndpoint: any
+  /** @owner src/host/memory-facade.js */
+  memoryFacade: any
   /** @owner src/host/memory.js */
   memoryNews: any
   /** @owner src/host/memory-engine-bridge.js */
@@ -1112,7 +1114,7 @@ export interface HostRuntime {
   own: any
   /** @owner src/host/chat-index.js */
   ownChatBrief: any
-  /** @owner src/host/usage.js */
+  /** @owner src/host/request-tags.js */
   ownRequest: any
   /** @owner src/host/handoffs.js */
   ownsWork: any
@@ -1676,7 +1678,7 @@ export interface HostRuntime {
   syncScopedTools: any
   /** @owner src/host/workspace-panel.js */
   syncTerminalOwners: any
-  /** @owner src/host/usage.js */
+  /** @owner src/host/request-tags.js */
   tagUsage: any
   /** @owner src/host/im/index.js */
   taintRoomImOrigin: any

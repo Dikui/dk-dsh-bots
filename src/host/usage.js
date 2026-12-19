@@ -17,9 +17,11 @@ import { mkdir, unlink } from 'node:fs/promises'
 import { availableParallelism, cpus } from 'node:os'
 import { join } from 'node:path'
 import { openSessions } from './threads.js'
-import { isLocalAgentRoute } from './local-agents/engines.js'
+import { isLocalAgentRoute } from './legacy-routes.js'
 import { serviceOf } from './services.js'
-import { clearPendingSentRequests, clearPendingSentRequestsByOwner, noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
+import { attachUsageMeter, hourKeys, usageChunk } from './request-tags.js'
+
+export { hourKeys, usageChunk }
 
 const LEDGER_VERSION = 5
 const PAGE_MESSAGES = 2_000
@@ -86,15 +88,6 @@ function checkpointWal(db, { truncate = false, closing = false, truncateAtPages 
 
 const count = value => (Number.isSafeInteger(value) && value > 0 ? value : 0)
 const callCount = value => (Number.isSafeInteger(value) && value > 0 ? value : 1)
-
-export function usageChunk(stream) {
-  if (!Array.isArray(stream)) return undefined
-  for (let index = stream.length - 1; index >= 0; index -= 1) {
-    const record = stream[index]
-    if (record?.type === 'chunk' && record.chunk?.type === 'usage') return record.chunk.usage
-  }
-  return undefined
-}
 
 // Local-agent logs recorded before `usage.calls` existed still carry one strictly
 // advancing cumulative usage chunk per internal model call (e.g. Codex) in `stream`.
@@ -455,27 +448,6 @@ export function sqliteLedger(DatabaseSync, path) {
   }
 }
 
-// Every hour bucket in one time zone, as `YYYY-MM-DD HH`.
-export function hourKeys(timeZone) {
-  let format
-  try {
-    format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
-  } catch {
-    format = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
-  }
-  const cache = new Map()
-  return (time) => {
-    const slot = Math.floor(time / SLOT_MS)
-    let key = cache.get(slot)
-    if (key === undefined) {
-      const part = Object.fromEntries(format.formatToParts(new Date(slot * SLOT_MS)).map(({ type, value }) => [type, value]))
-      key = `${part.year}-${part.month}-${part.day} ${part.hour}`
-      cache.set(slot, key)
-    }
-    return key
-  }
-}
-
 const yieldToEventLoop = () => new Promise((resolve) => {
   if (typeof setImmediate === 'function') setImmediate(resolve)
   else setTimeout(resolve, 0)
@@ -571,17 +543,7 @@ export function install(rt) {
     })
     return job
   }
-  const TRACKED_SESSION_IDS_MAX = 512
-  const sendOwner = Symbol('ds-bot:usage-sends')
-  const idleUnloadedSessions = new Set()
-  const trackBounded = (set, id) => {
-    if (set.has(id)) return
-    if (set.size >= TRACKED_SESSION_IDS_MAX) {
-      const oldest = set.values().next().value
-      if (oldest !== undefined) set.delete(oldest)
-    }
-    set.add(id)
-  }
+  let detachRequestUsage
 
   ctx.effect(() => {
     const timer = setInterval(() => {
@@ -612,8 +574,8 @@ export function install(rt) {
       journaled.clear()
       unreadable.clear()
       corruptRevisions.clear()
-      clearPendingSentRequestsByOwner(sendOwner)
-      idleUnloadedSessions.clear()
+      detachRequestUsage?.()
+      detachRequestUsage = undefined
       return pending?.then(() => {
         ledger?.close()
         ledger = undefined
@@ -1253,19 +1215,6 @@ export function install(rt) {
     }
   }
 
-  // DS Bot tags the requests it makes outside a Session with the Session they serve.
-  const tags = new WeakMap()
-  const tagUsage = (messages, tag) => {
-    if (messages !== null && typeof messages === 'object') tags.set(messages, tag)
-    return messages
-  }
-  const carryUsageTag = (from, to) => {
-    const tag = from !== null && typeof from === 'object' ? tags.get(from) : undefined
-    if (tag !== undefined) tagUsage(to, tag)
-  }
-  // DS Bot's own requests name the Session they serve, as some routes require, so
-  // `sessionId` alone does not make a request that Session's own round; the tag does.
-  const ownRequest = options => tags.has(options?.messages)
   // Owner and group use are journaled with the call itself: a Bot or room that
   // is deleted before the first scan still leaves its calls under its own name.
   const journaled = new Map()
@@ -1344,25 +1293,9 @@ export function install(rt) {
     tag?.kind ?? (purpose === 'handoff' || purpose === 'steward' ? 'compaction' : (purpose ?? 'other'))
   )
   // A Session's own requests are in its log; every other request is metered here.
-  // This is the last `llm/stream` listener, so a Session request seen here carries
-  // every hook's rewrite (only the adapter's own projection follows): its prompt
-  // prefix is noted for cache-retention evidence.
-  ctx.on('llm/stream', (options, next) => {
-    if (disposed) return next()
-    const tag = tags.get(options.messages)
-    const logicalSessionId = rt.originalSessionId?.(options) ?? options.sessionId
-    if (tag === undefined && logicalSessionId !== undefined && options.purpose === undefined) {
-      noteSession(logicalSessionId)
-      idleUnloadedSessions.delete(logicalSessionId)
-      const liveSeq = serviceOf(ctx, 'sessions')?.get?.(logicalSessionId)?.seq
-      noteSentRequest(
-        logicalSessionId,
-        options,
-        liveSeq !== undefined ? { atSeq: liveSeq, owner: sendOwner } : { owner: sendOwner },
-      )
-      return next()
-    }
-    return (async function* meter() {
+  // request-tags.js owns the single `llm/stream` listener and forwards non-Session
+  // or tagged requests to `meterStream`.
+  const meterStream = (options, next, { tag, logicalSessionId }) => (async function* meter() {
       let usage
       let flushed = false
       const entry = {
@@ -1398,7 +1331,7 @@ export function install(rt) {
         }
       }
     })()
-  })
+  detachRequestUsage = attachUsageMeter(rt, { noteSession, meterStream })
 
   // Incrementally sync each completed turn into usage.sqlite so live views and
   // diagnostics are not skewed by real-time `memory` rows waiting on a manual scan.
@@ -1444,57 +1377,9 @@ export function install(rt) {
   ctx.on?.('session/event', (session, event) => {
     if (rt.isolatedHost && !rt.isTeamSession?.(session?.id)) return
     if (typeof session?.id !== 'string' || session.id === '') return
-    // When a step or turn ends, every request it sent has either logged its answer
-    // (the answer consumed its noted send) or settled without one; reclaim the
-    // pending prefix digests of those failed requests at once instead of letting
-    // them sit in memory until some later answer happens to arrive. Settlement
-    // follows the causal step lifecycle, not the wall clock, so a stepped-back
-    // clock cannot strand a send stamped in the future.
-    if (event?.type === 'step/end' || event?.type === 'turn/end') {
-      settleSentRequests(session.id, event.time)
-    }
     if (event?.type !== 'turn/end') return
     if (session.origin === 'subagent' || session.header?.origin === 'subagent') return
     scheduleTurnSync(session.id)
-  })
-
-  // Pending request digests leave with a Session that no longer answers in memory.
-  // How much of the tiny evidence goes with it depends on why it left: only a
-  // recoverable idle unload (which fires `onSessionReleased('idle-unload')` before
-  // `handle.dispose()`) or an Agent restart under a still-live Session preserves the
-  // answered baseline across reload; ordinary `session/disposed`, archiving, deletion,
-  // retirement, and part replacement release the entire entry.
-  rt.onSessionReleased?.((sessionId, { reason } = {}) => {
-    if (reason === 'idle-unload') {
-      trackBounded(idleUnloadedSessions, sessionId)
-      clearPendingSentRequests(sessionId)
-    } else {
-      idleUnloadedSessions.delete(sessionId)
-      releaseSentRequests(sessionId)
-    }
-  })
-  ctx.on?.('session-manager/session-deleted', ({ sessionId } = {}) => {
-    idleUnloadedSessions.delete(sessionId)
-    releaseSentRequests(sessionId)
-  })
-  ctx.on?.('session/disposed', (session) => {
-    const id = session?.id
-    if (typeof id !== 'string' || id === '') return
-    if (idleUnloadedSessions.delete(id)) {
-      clearPendingSentRequests(id)
-    } else {
-      releaseSentRequests(id)
-    }
-  })
-  ctx.on?.('agent/disposed', ({ agent } = {}) => {
-    const id = agent?.id ?? agent?.session?.id
-    if (typeof id !== 'string' || id === '') return
-    const liveSession = serviceOf(ctx, 'sessions')?.get?.(id) !== undefined
-    if (idleUnloadedSessions.has(id) || liveSession) {
-      clearPendingSentRequests(id)
-    } else {
-      releaseSentRequests(id)
-    }
   })
 
   // Read-only per-session/provider totals for one UTC calendar day, omitting model
@@ -1535,5 +1420,5 @@ export function install(rt) {
   // A request DS Bot makes of a local agent CLI outside the model stream.
   const recordUsage = entry => record(entry)
   const checkpointUsageLedger = opts => (disposed ? undefined : ledger?.checkpoint?.(opts))
-  Object.assign(rt, { usageView, usageDayRows, tagUsage, carryUsageTag, ownRequest, recordUsage, checkpointUsageLedger })
+  Object.assign(rt, { usageView, usageDayRows, recordUsage, checkpointUsageLedger })
 }

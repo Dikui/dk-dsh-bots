@@ -2,20 +2,17 @@
 // delete a card when it is no longer wanted.
 import { createElement as h, useEffect, useMemo, useState } from 'react'
 import { MarkdownText } from './dsh-primitives.js'
-import { hostText, mdLabels, t } from './i18n.js'
+import { mdLabels, t } from './i18n.js'
 import { CloseIcon } from './icons.js'
 import { messageClock } from './text.js'
 import { dockCards, tailCards } from './btw-model.js'
+import { failureText } from './side-chat.js'
 import { DeepView } from './ui/deep-view.js'
+
+export { failureText }
 
 const EMPTY_TURN_FACTS = { turns: undefined, openTurn: undefined }
 const EMPTY_CARDS = []
-
-export function failureText(card) {
-  const raw = typeof card.error === 'string' ? card.error : card.error?.message
-  const text = typeof raw === 'string' ? raw.trim() : ''
-  return text !== '' ? hostText(text) : t('Could not answer.')
-}
 
 function stampOf(card) {
   const time = Number.isFinite(card.finishedAt) ? card.finishedAt : card.createdAt

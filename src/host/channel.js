@@ -643,11 +643,11 @@ export function install(rt) {
     })(),
     approvalReviews: rt.approvalReviewsView?.() ?? [],
     // Whether a Desktop window should serve Bot browser reads (see browser.js).
-    browser: rt.browserEnabled,
+    browser: Boolean(rt.browserEnabled),
     // False when config.memory turns memory off: no Memory row or panel.
-    memory: rt.memoryEnabled !== false,
+    memory: Boolean(rt.memoryEnabled),
     memoryReview: rt.memoryReviewEnabled?.() === true,
-    memoryReviewAvailable: rt.memoryEnabled === true && rt.config?.memoryReview !== false,
+    memoryReviewAvailable: Boolean(rt.memoryEnabled) && rt.config?.memoryReview !== false,
     learningEnabled: rt.learningEnabled?.() === true,
     learningAvailable: rt.learningAvailable?.() === true,
     // Set while another dsh host holds the team (store.js): why this one cannot change it.
@@ -667,7 +667,7 @@ export function install(rt) {
   const live = () => {
     const approvals = rt.approvalsView()
     const paused = rt.pausedWorksView?.() ?? []
-    const learning = rt.learningView()
+    const learning = rt.learningView?.() ?? {}
     const computerLive = rt.computerLive?.() ?? {}
     const browserHolds = rt.browserChannel?.holdSnapshot?.() ?? {}
     return readOnlyLiveOverlay({
@@ -675,14 +675,14 @@ export function install(rt) {
       secrets: rt.secretsView(),
       activity: rt.activityView(),
       work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
-      memoryNews: rt.memoryNews(),
-      memoryReviews: rt.memoryReviews(),
+      memoryNews: rt.memoryNews?.() ?? {},
+      memoryReviews: rt.memoryReviews?.() ?? 0,
       learning,
-      learningSettled: rt.learningSettledView(),
-      connectors: rt.connectorsView(),
+      learningSettled: rt.learningSettledView?.() ?? {},
+      connectors: rt.connectorsView?.() ?? { connectors: [], mail: { accounts: [], google: false, offFor: [] } },
       capabilityStatuses: rt.capabilityStatusesView(),
       memoryPackage: rt.memoryPackageView?.() ?? null,
-      phone: rt.phoneView(),
+      phone: rt.phoneView?.() ?? null,
       api: rt.apiView?.() ?? null,
       imStatus: rt.imStatusView?.() ?? {},
       imVia: rt.imViaView?.() ?? {},
@@ -833,7 +833,7 @@ export function install(rt) {
         providersChanged: secretChanges.secretProvidersChanged,
       })
     }
-    if (body.appearance !== undefined || body.themes !== undefined) void rt.backgroundSweep()
+    if (body.appearance !== undefined || body.themes !== undefined) void rt.backgroundSweep?.()
     if (body.defaultBotModel !== undefined) await rt.syncRoomSessions?.()
   }
 
@@ -1009,7 +1009,7 @@ export function install(rt) {
       if (approvalModel) state.prefs.approvalModel = approvalModel
       else delete state.prefs.approvalModel
     }
-    rt.appearancePrefs(body)
+    rt.appearancePrefs?.(body)
     return { secretShellModeChanged, secretProvidersChanged }
   }
 
@@ -1249,11 +1249,14 @@ export function install(rt) {
         }
         // Background pictures and a chat's own background (appearance.js).
         case 'background-add':
+          if (typeof rt.backgroundAdd !== 'function') return fail('Appearance backgrounds are unavailable on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.backgroundAdd(body.image))
         case 'background-picture':
+          if (typeof rt.backgroundPicture !== 'function') return fail('Appearance backgrounds are unavailable on this host', 'bot/not-found')
           return ok(await rt.backgroundPicture(body.id))
         case 'set-chat-background':
+          if (typeof rt.setChatBackground !== 'function') return fail('Appearance backgrounds are unavailable on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.setChatBackground(body))
         // The avatar library: photos the user imported once, kept beside the team.
@@ -1468,6 +1471,7 @@ export function install(rt) {
         case 'mail-rule-set':
         case 'mail-send-answer':
         case 'mail-sign-in-code':
+          if (typeof rt.connectorEndpoint !== 'function') return fail('Connectors are off on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.connectorEndpoint(endpoint, body))
         case 'api-set':
@@ -1506,9 +1510,11 @@ export function install(rt) {
         case 'memory-forget':
         case 'memory-history':
         case 'memory-restore':
+          if (typeof rt.memoryEndpoint !== 'function') return fail('Memory is turned off on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.memoryEndpoint(endpoint, body))
         case 'learning-answer':
+          if (typeof rt.learningEndpoint !== 'function') return fail('Learning is turned off on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.learningEndpoint(endpoint, body))
         // The mobile API (mobile.js).
@@ -1717,6 +1723,7 @@ export function install(rt) {
           return ok(true)
         }
         case 'btw-delete': {
+          if (typeof rt.btwDelete !== 'function') return fail('Aside cards are off on this host', 'bot/not-found')
           if (typeof body.sessionId !== 'string' || body.sessionId === '' || typeof body.cardId !== 'string' || body.cardId === '') return fail('Nothing to delete', 'bot/invalid')
           await rt.load()
           return ok(await rt.btwDelete({ sessionId: body.sessionId, cardId: body.cardId }))
@@ -1758,7 +1765,7 @@ export function install(rt) {
           const clientId = typeof body.clientId === 'string' ? body.clientId.slice(0, 100) : ''
           if (clientId === '') return fail('A browser poll needs a clientId', 'bot/invalid')
           await rt.load()
-          const requests = await rt.browserChannel.wait(clientId, rt.browserOpen(body.open), signal)
+          const requests = await rt.browserChannel.wait(clientId, rt.browserOpen?.(body.open) ?? {}, signal)
           return ok({ requests, holds: rt.browserChannel.holdSnapshot() })
         }
         case 'browser-result':
@@ -2040,6 +2047,7 @@ export function install(rt) {
           if (endpoint.startsWith('workspace-')) return ok(await rt.workspaceEndpoint(endpoint.slice('workspace-'.length), body, signal))
           if (endpoint.startsWith('terminal-')) return ok(await rt.terminalEndpoint(endpoint.slice('terminal-'.length), body, signal))
           if (endpoint.startsWith('computer-')) {
+            if (typeof rt.computerEndpoint !== 'function') return fail('Computer use is off on this host', 'bot/not-found')
             if (remote && endpoint === 'computer-app-answer' && body?.answer === 'full') {
               return fail('Full access is available on the computer', 'bot/refused')
             }
@@ -2071,7 +2079,7 @@ export function install(rt) {
   rt.channelCall = handle
   rt.registerChannelRoutes = registerChannelRoutes
   rt.channelRoutes = () => registry.list()
-  rt.phoneServe((endpoint, payload, signal, meta) => handle(endpoint, payload, signal, { remote: true, ownerComposer: true, ...meta }))
+  rt.phoneServe?.((endpoint, payload, signal, meta) => handle(endpoint, payload, signal, { remote: true, ownerComposer: true, ...meta }))
 
   const ownerPrompts = new Map()
   const forgetOwnerPrompt = (sid, requestId) => {
@@ -2997,6 +3005,9 @@ export function install(rt) {
       await rt.ensureCapabilities(sessionId)
       const agent = await rt.resolveAgent(sessionId)
       if (pending.issueDraft !== undefined && action === PUBLISH_ISSUE && checked.confirmed === true) {
+        if (typeof rt.settleIssueReport !== 'function') {
+          throw Object.assign(new Error('Issue reporting is unavailable on this host'), { code: 'bot/not-found' })
+        }
         // Persist the claim before sending a write that cannot be safely retried.
         await rt.save({ required: true })
         consumed = true

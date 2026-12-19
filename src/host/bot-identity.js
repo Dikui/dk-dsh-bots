@@ -2,7 +2,7 @@
 // Consolidates ownership indexes (chatOwners, groupOwners, taskOwners, roomOwners,
 // pastOwners, roomOf, selfOf, isBotSession, isTeamSession) into one canonical view:
 // { kind, botId, roomId, isPrivate, botType, profile }.
-import { isLocalAgentRoute } from './local-agents/engines.js'
+import { isLocalAgentRoute } from './legacy-routes.js'
 import { splitRef } from './text.js'
 
 export const SESSION_KINDS = Object.freeze(['chat', 'group', 'task', 'relay', 'past', 'alias', 'none'])

@@ -6,12 +6,17 @@ import { call } from './api.js'
 import { keepDraftText, readDraftText } from './draft-keep.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { hostText, mdLabels, t } from './i18n.js'
-import { failureText } from './btw.js'
 import { ArrowUpIcon } from './icons.js'
 import { isImeComposing, sendsOnEnter, submitModeForKey } from './enter-key.js'
 import {
   SIDE_SOURCE, SIDE_TOKEN, matchSideClaim, matchSideEnter, matchSideSpace, sideQueryMatches, sideSurface, submitSide,
 } from './side-model.js'
+
+export function failureText(card) {
+  const raw = typeof card.error === 'string' ? card.error : card.error?.message
+  const text = typeof raw === 'string' ? raw.trim() : ''
+  return text !== '' ? hostText(text) : t('Could not answer.')
+}
 
 function SideEntry({ chatId, sessionId, entry, actions }) {
   const [cancelling, setCancelling] = useState(false)

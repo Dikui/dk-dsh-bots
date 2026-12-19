@@ -10,10 +10,35 @@ import { bareToolName, metaToolName, metaToolTextName } from '../../shared/meta-
 import { probeAntigravityQuota, probeClaudeQuota, probeCodexQuota, probeGrokQuota } from './quota.js'
 import { isInjectedGitConfigEnvKey } from '../git-config-env.js'
 import { isBundledExecutable } from './discover.js'
+import {
+  AMBIGUOUS_OLD_ROUTES,
+  CUSTOM_PREFIX,
+  LOCAL_TEAM_TOOL,
+  PROFILE_SEPARATOR,
+  ROUTE_PREFIX,
+  isLocalAgentRoute,
+  isProfileRoute,
+  isValidProfileId,
+  legacyRoute,
+  localTeamCall,
+  splitProfileRoute,
+} from '../legacy-routes.js'
+
+export {
+  AMBIGUOUS_OLD_ROUTES,
+  CUSTOM_PREFIX,
+  LOCAL_TEAM_TOOL,
+  PROFILE_SEPARATOR,
+  ROUTE_PREFIX,
+  isLocalAgentRoute,
+  isProfileRoute,
+  isValidProfileId,
+  legacyRoute,
+  localTeamCall,
+  splitProfileRoute,
+}
 
 export const KINDS = ['acp', 'codex', 'claude']
-export const PROFILE_SEPARATOR = '@'
-const PROFILE_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
 const ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const BLOCKED_PROFILE_ENV = new Set([
   'PATH', 'NODE_OPTIONS', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
@@ -29,11 +54,10 @@ const BLOCKED_PROFILE_ENV_PREFIX = ['DS_BOT_', 'DSH_', 'ANTIGRAVITY_', 'AGY_', '
 // `args` run verbatim (no shell). `env` merges over the sanitized environment.
 // `signedIn` checks a CLI status command, a credential file (in the home
 // directory or the per-user app data folder), or a Keychain item (see probeSignIn).
-// Local-agent routes live under their own prefix. Before it they shared the
-// provider namespace, so a CLI named like a provider DSH or another plugin
-// ships (`opencode`) took that provider's name and the LLM service failed to
-// load with a duplicate adapter.
-export const ROUTE_PREFIX = 'local-'
+// Local-agent routes live under their own prefix (ROUTE_PREFIX from legacy-routes.js).
+// Before it they shared the provider namespace, so a CLI named like a provider DSH or
+// another plugin ships (`opencode`) took that provider's name and the LLM service failed
+// to load with a duplicate adapter.
 
 const QODER_CN_COMMANDS = ['qoderclicn', 'qodercn', 'qoder-cn']
 const QODER_CN_SIGN_IN = { file: ['.qoder-cn', '.auth', 'user'] }
@@ -236,27 +260,11 @@ export function signInFor(spec, path, { platform = process.platform } = {}) {
 
 export const signedInFor = (spec, path) => spec?.signedInBy?.[executableCommand(path)] ?? spec?.signedIn
 
-export const CUSTOM_PREFIX = `${ROUTE_PREFIX}acp-`
-
-export const isValidProfileId = id => typeof id === 'string' && PROFILE_ID_RE.test(id)
-
 export function profileRoute(baseRoute, profileId) {
   if (ENGINES[baseRoute] === undefined) throw new Error(`Unknown built-in local agent: ${baseRoute}`)
   if (!isValidProfileId(profileId)) throw new Error('Profile ID must use lowercase letters, digits, hyphens, or underscores')
   return `${baseRoute}${PROFILE_SEPARATOR}${profileId}`
 }
-
-export function splitProfileRoute(route) {
-  if (typeof route !== 'string') return null
-  const at = route.indexOf(PROFILE_SEPARATOR)
-  if (at <= 0 || route.indexOf(PROFILE_SEPARATOR, at + 1) !== -1) return null
-  const baseRoute = route.slice(0, at)
-  const profileId = route.slice(at + 1)
-  if (ENGINES[baseRoute] === undefined || !isValidProfileId(profileId)) return null
-  return { baseRoute, profileId }
-}
-
-export const isProfileRoute = route => splitProfileRoute(route) !== null
 
 export function profileEnvKeyFor(baseRoute, platform = process.platform) {
   const spec = ENGINES[baseRoute]
@@ -670,22 +678,6 @@ export function validateProfile({ id, baseRoute, name, configDir, env }, {
   }
 }
 
-// LEGACY: the route a ref saved before the prefix names, or undefined when its
-// provider was never a local-agent route. Only the CLIs that shipped before the
-// prefix (v0.3.2) were saved unprefixed: a later CLI's name, such as `qoder`,
-// `antigravity` or `mistral-vibe`, is always a provider of that name (#1890,
-// #2104). `opencode` is also DSH's own provider, so an old `opencode/...` ref is
-// ambiguous: the caller decides on evidence.
-const OLD_CUSTOM_PREFIX = 'acp-'
-export const AMBIGUOUS_OLD_ROUTES = new Set(['opencode'])
-const OLD_ROUTES = new Set(['devin-cli', 'claude-code', 'codex-cli', 'opencode', 'cursor-cli', 'gemini-cli', 'grok-cli', 'cline', 'qwen-code', 'goose'])
-export const legacyRoute = (provider) => {
-  if (typeof provider !== 'string') return undefined
-  if (OLD_ROUTES.has(provider) && CLIS[provider] !== undefined) return `${ROUTE_PREFIX}${provider}`
-  if (provider.startsWith(OLD_CUSTOM_PREFIX)) return `${ROUTE_PREFIX}${provider}`
-  return undefined
-}
-
 // A custom ACP agent's route id from its list position (stable across edits).
 export const customRoute = (id) => `${CUSTOM_PREFIX}${id}`
 
@@ -803,8 +795,6 @@ export function engineOf(route, custom = [], profiles = [], { home, platform = p
   return undefined
 }
 
-export const isLocalAgentRoute = route => typeof route === 'string' && (ENGINES[route] !== undefined || route.startsWith(CUSTOM_PREFIX) || isProfileRoute(route))
-
 // A custom agent the user typed: a bare command name, an absolute path or
 // ~/path; args without NUL or newlines (they would smuggle extra arguments).
 export function validateCustom({ name, command, args }) {
@@ -864,9 +854,3 @@ export const isMetaToolCall = (call) => {
   // ACP carries no standard tool-name field: some agents only title the call.
   return metaToolTextName(call?.title) !== undefined
 }
-
-// An activity line starts with the tool's name, so only that name may mark a
-// team call. Reading the whole line would treat a `dsbot/` path in a shell
-// argument as the team server and hide real work from the group.
-export const LOCAL_TEAM_TOOL = /^(?:mcp(?:__|_)dsbot(?=[_:]|$)|dsbot(?=[_:]|$))/i
-export const localTeamCall = text => LOCAL_TEAM_TOOL.test(String(text ?? '').trim().split(/\s+/)[0] ?? '')

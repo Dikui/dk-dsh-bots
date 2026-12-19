@@ -7,7 +7,7 @@
 // it once via `rt.kickScheduler()` — eliminating crash-before-delivery loss and double reports.
 import { randomUUID } from 'node:crypto'
 import { LATE_ANSWER, MESSAGE_INLINE_MAX } from './constants.js'
-import { normalizeImOrigin, sameImOrigin } from './im/origin.js'
+import { normalizeImOrigin, sameImOrigin } from '../shared/im-origin.js'
 import { threadCurrentOfPart } from './threads.js'
 import { failureLine } from './turns.js'
 
