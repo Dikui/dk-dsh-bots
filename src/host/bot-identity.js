@@ -72,20 +72,6 @@ function isBotBoundToIm(rt, botId) {
     }
     return false
   }
-  if (typeof rt?.imView === 'function') {
-    const viewConnections = rt.imView()?.connections
-    if (Array.isArray(viewConnections)) {
-      for (const conn of viewConnections) {
-        if (!conn || typeof conn !== 'object' || conn.enabled === false) continue
-        if (conn.botId === botId) return true
-        if (conn.chats && typeof conn.chats === 'object') {
-          for (const chat of Object.values(conn.chats)) {
-            if (chat?.target?.botId === botId) return true
-          }
-        }
-      }
-    }
-  }
   return false
 }
 

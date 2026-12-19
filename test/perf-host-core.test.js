@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createServer } from 'node:net'
 import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -16,14 +15,12 @@ import { install as installChannel } from '../src/host/channel.js'
 import { install as installChatIndex } from '../src/host/chat-index.js'
 import { install as installCoordDb } from '../src/host/coordination-db.js'
 import { install as installDelivery } from '../src/host/delivery.js'
-import { install as installFeed } from '../src/host/feed.js'
 import { install as installFolders } from '../src/host/folders.js'
 import { install as installGroups } from '../src/host/groups.js'
 import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installImages } from '../src/host/images.js'
 import { install as installLearning } from '../src/host/learning.js'
 import { install as installLedger } from '../src/host/ledger.js'
-import { install as installExternalApi } from '../src/host/api/index.js'
 import { install as installMemory } from '../src/host/memory.js'
 import { avatarRef, clearAvatarRefCache, install as installMobile } from '../src/host/mobile.js'
 import { install as installModels } from '../src/host/models.js'
@@ -1313,56 +1310,6 @@ test('chat-index.js configures WAL + busy_timeout, unlinks WAL/SHM on corruption
   }
 })
 
-test('api/index.js recovers after EADDRINUSE and awaits stop on ctx.dispose', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-api-')
-  const blocker = createServer()
-  await new Promise(resolve => blocker.listen(0, '127.0.0.1', resolve))
-  t.after(() => new Promise(resolve => blocker.close(() => resolve())))
-  const busyPort = blocker.address().port
-
-  writeFileSync(join(home, 'mcp.json'), JSON.stringify({
-    version: 1,
-    on: true,
-    port: busyPort,
-    clients: [{ id: 'c1', name: 'CLI', hash: '0'.repeat(64), bots: ['a'], rooms: [], createdAt: 1 }],
-  }))
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    home,
-    state: seedState(),
-    readOnly: () => undefined,
-    load: async () => {},
-    save: async () => {},
-    refresh: async () => {},
-    botOf: id => seedState().bots[id],
-    roomOf: () => undefined,
-    chatOwners: new Map(),
-    roomOwners: new Map(),
-    groupOwners: new Map(),
-    live: new Map(),
-    own: (obj, key) => (obj && Object.hasOwn(obj, key) ? obj[key] : undefined),
-    warn() {},
-  }
-  installExternalApi(rt)
-  t.after(() => ctx.dispose())
-
-  await rt.apiReconcile()
-  const first = rt.apiView()
-  assert.equal(first.status, 'error')
-  assert.match(first.error, new RegExp(`Port ${busyPort}.*in use`))
-
-  await new Promise(resolve => blocker.close(resolve))
-  await rt.apiReconcile()
-  assert.equal(rt.apiView().status, 'running')
-  assert.equal(rt.apiView().boundPort, busyPort)
-
-  await ctx.dispose()
-  const probe = createServer()
-  await new Promise((resolve, reject) => probe.once('error', reject).listen(busyPort, '127.0.0.1', resolve))
-  await new Promise(resolve => probe.close(resolve))
-})
-
 test('handoffs.js persists long results in coordDb, clears whole cache on adopt, and prunes orphan result files', async (t) => {
   const home = tempDir(t, 'ds-bot-perf-handoffs-')
   const ctx = fakeContext()
@@ -1963,230 +1910,6 @@ test('mobile.js bounds string-only avatarRef cache with dispose cleanup and cach
   await ctx.dispose()
 })
 
-test('feed.js refreshes updatedAt on non-text chunks, protects active rt.live turns, evicts orphans with an end frame, and clears taps on dispose', async (t) => {
-  const ctx = fakeContext()
-  const released = []
-  const rt = {
-    ctx,
-    state: seedState(),
-    live: new Map(),
-    chatOwners: new Map([['a', 'a'], ['b', 'b']]),
-    selfOf: id => id,
-    onSaved: () => () => {},
-    displayItems: () => [],
-    onSessionReleased: listener => { released.push(listener); return () => {} },
-  }
-  installFeed(rt)
-  t.after(() => ctx.dispose())
-
-  const [onStream] = ctx.listeners.get('agent/assistant-stream')
-  const [onStatus] = ctx.listeners.get('agent/status')
-  const [onDisposed] = ctx.listeners.get('agent/disposed')
-
-  // An attempt that goes away without its own `end` frame still tells a subscriber that has it.
-  const told = []
-  rt.feedTap((ev, data) => { if (ev === 'stream' && data.phase === 'end') told.push(data) })
-  const endsOf = attemptId => told.filter(item => item.attemptId === attemptId)
-
-  const replayedStreams = () => {
-    const out = []
-    const off = rt.subscribeFeed((ev, data) => { if (ev === 'stream') out.push(data) })
-    off()
-    return out
-  }
-
-  // 1. Evict on agent/status === 'idle'.
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'att-1', turn: 1 } })
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'text-delta', text: 'hi' } } })
-  onStatus({ agent: { id: 'a' }, status: 'idle' })
-  assert.deepEqual(endsOf('att-1'), [{ botId: 'a', sessionId: 'a', attemptId: 'att-1', phase: 'end' }])
-  assert.deepEqual(replayedStreams(), [])
-
-  // 2. Evict on agent/disposed.
-  onStream({ agent: { id: 'b' }, frame: { type: 'start', attemptId: 'att-2', turn: 1 } })
-  onDisposed({ agent: { id: 'b' } })
-  assert.deepEqual(endsOf('att-2'), [{ botId: 'b', sessionId: 'b', attemptId: 'att-2', phase: 'end' }])
-  assert.deepEqual(replayedStreams(), [])
-
-  // 3. Evict when the Session is released.
-  assert.equal(released.length, 1)
-  onStream({ agent: { id: 'b' }, frame: { type: 'start', attemptId: 'att-3', turn: 2 } })
-  released[0]('b')
-  assert.deepEqual(endsOf('att-3'), [{ botId: 'b', sessionId: 'b', attemptId: 'att-3', phase: 'end' }])
-  assert.deepEqual(replayedStreams(), [])
-
-  // 4. thinking-delta refreshes updatedAt so entry survives past original 5-min window.
-  t.mock.timers.enable({ apis: ['Date'] })
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'att-think', turn: 2 } })
-  t.mock.timers.tick(4 * 60_000)
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'att-think', chunk: { type: 'thinking-delta', text: 'deep thought' } } })
-  t.mock.timers.tick(2 * 60_000) // 6 min since start, only 2 min since thinking-delta!
-  assert.equal(replayedStreams().some(item => item.attemptId === 'att-think'), true, 'thinking-delta must refresh updatedAt')
-
-  // 5. Active rt.live turn is NOT evicted even after >5 min of total silence!
-  rt.live.set('a', { turn: 2 })
-  t.mock.timers.tick(6 * 60_000)
-  assert.equal(replayedStreams().some(item => item.attemptId === 'att-think'), true, 'active rt.live turn must not be evicted past WRITING_TTL_MS')
-  assert.deepEqual(endsOf('att-think'), [])
-
-  // 6. Once rt.live turn clears, truly orphaned entry past 5 min IS evicted: the subscriber
-  // that had it is told, and a new one has nothing to replay.
-  rt.live.delete('a')
-  assert.deepEqual(replayedStreams(), [])
-  assert.deepEqual(endsOf('att-think'), [{ botId: 'a', sessionId: 'a', attemptId: 'att-think', phase: 'end' }])
-
-  // 7. Taps cleared on dispose.
-  const tapEvents = []
-  rt.feedTap((ev, data) => tapEvents.push([ev, data]))
-  await ctx.dispose()
-  rt.publishFeed('live', {})
-  assert.equal(tapEvents.length, 0)
-})
-
-test('feed.js opens a subscriber at hello, with no eviction frame before it', async (t) => {
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    state: seedState(),
-    live: new Map(),
-    chatOwners: new Map([['a', 'a']]),
-    selfOf: id => id,
-    onSaved: () => () => {},
-    displayItems: () => [],
-  }
-  installFeed(rt)
-  t.after(() => ctx.dispose())
-  const [onStream] = ctx.listeners.get('agent/assistant-stream')
-  t.mock.timers.enable({ apis: ['Date'] })
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'stale', turn: 1 } })
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'stale', chunk: { type: 'text-delta', text: 'old' } } })
-  t.mock.timers.tick(6 * 60_000)
-  const told = []
-  rt.feedTap((ev, data) => { if (ev === 'stream') told.push(data) })
-  const seen = []
-  const off = rt.subscribeFeed((event, data) => { seen.push([event, data]) })
-  off()
-  // The eviction still reaches the subscriber that had the attempt; this one starts at hello.
-  assert.deepEqual(told, [{ botId: 'a', sessionId: 'a', attemptId: 'stale', phase: 'end' }])
-  assert.equal(seen[0][0], 'hello')
-  assert.equal(seen.some(([event]) => event === 'stream'), false)
-})
-
-test('feed.js holds live events that arrive while it replays a snapshot, so none is lost or precedes hello', async (t) => {
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    state: seedState(),
-    live: new Map(),
-    chatOwners: new Map([['a', 'a']]),
-    selfOf: id => id,
-    onSaved: () => () => {},
-    displayItems: () => [],
-  }
-  installFeed(rt)
-  t.after(() => ctx.dispose())
-  const [onStream] = ctx.listeners.get('agent/assistant-stream')
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'writing', turn: 1 } })
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'writing', chunk: { type: 'text-delta', text: 'half' } } })
-  const seen = []
-  const off = rt.subscribeFeed((event, data) => {
-    seen.push([event, data])
-    // An event of its own arrives while the snapshot is still being replayed.
-    if (event === 'hello') rt.publishFeed('live', {})
-  })
-  off()
-  assert.deepEqual(seen.map(([event]) => event), ['hello', 'stream', 'stream', 'live'])
-  assert.deepEqual(seen[1][1], { botId: 'a', sessionId: 'a', attemptId: 'writing', phase: 'start' })
-  assert.deepEqual(seen[2][1], { botId: 'a', sessionId: 'a', attemptId: 'writing', text: 'half' })
-})
-
-test('feed.js sends a chunk that arrives during hello once: it is a live event, not part of the snapshot', async (t) => {
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    state: seedState(),
-    live: new Map(),
-    chatOwners: new Map([['a', 'a']]),
-    selfOf: id => id,
-    onSaved: () => () => {},
-    displayItems: () => [],
-  }
-  installFeed(rt)
-  t.after(() => ctx.dispose())
-  const [onStream] = ctx.listeners.get('agent/assistant-stream')
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'writing', turn: 1 } })
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'writing', chunk: { type: 'text-delta', text: 'half' } } })
-  const seen = []
-  const off = rt.subscribeFeed((event, data) => {
-    seen.push([event, data])
-    if (event !== 'hello') return
-    // The reply keeps coming while the handshake is delivered.
-    onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'writing', chunk: { type: 'text-delta', text: ' and more' } } })
-  })
-  off()
-  const texts = seen.filter(([event]) => event === 'stream').map(([, data]) => data.text).filter(Boolean)
-  assert.deepEqual(texts, ['half', ' and more'])
-  assert.deepEqual(seen.map(([event]) => event), ['hello', 'stream', 'stream', 'stream'])
-})
-
-test('feed.js subscribeFeed drains held events in strict FIFO order even when draining publishes synchronously', async (t) => {
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    state: seedState(),
-    live: new Map(),
-    chatOwners: new Map([['a', 'a']]),
-    selfOf: id => id,
-    onSaved: () => () => {},
-    displayItems: () => [],
-  }
-  installFeed(rt)
-  t.after(() => ctx.dispose())
-  const seen = []
-  const off = rt.subscribeFeed((event, data) => {
-    seen.push(event === 'hello' ? 'hello' : data?.tag)
-    if (event === 'hello') {
-      rt.publishFeed('live', { tag: 'first' })
-      rt.publishFeed('live', { tag: 'second' })
-    } else if (data?.tag === 'first') {
-      // Must queue behind already-held `second` instead of overtaking it.
-      rt.publishFeed('live', { tag: 'third' })
-    }
-  })
-  off()
-  assert.deepEqual(seen, ['hello', 'first', 'second', 'third'])
-})
-
-test('feed.js replayFeed prunes stale attempts and replays live writing attempts', async (t) => {
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    state: seedState(),
-    live: new Map(),
-    chatOwners: new Map([['a', 'a']]),
-    selfOf: id => id,
-    onSaved: () => () => {},
-    displayItems: () => [],
-  }
-  installFeed(rt)
-  t.after(() => ctx.dispose())
-  const [onStream] = ctx.listeners.get('agent/assistant-stream')
-  t.mock.timers.enable({ apis: ['Date'] })
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'stale', turn: 1 } })
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'stale', chunk: { type: 'text-delta', text: 'old' } } })
-  t.mock.timers.tick(6 * 60_000)
-  onStream({ agent: { id: 'a' }, frame: { type: 'start', attemptId: 'fresh', turn: 2 } })
-  onStream({ agent: { id: 'a' }, frame: { type: 'chunk', attemptId: 'fresh', chunk: { type: 'text-delta', text: 'live' } } })
-
-  const replayed = []
-  rt.replayFeed((event, data) => replayed.push([event, data]))
-  assert.equal(replayed[0][0], 'hello')
-  assert.deepEqual(replayed.slice(1), [
-    ['stream', { botId: 'a', sessionId: 'a', attemptId: 'fresh', phase: 'start' }],
-    ['stream', { botId: 'a', sessionId: 'a', attemptId: 'fresh', text: 'live' }],
-  ])
-})
-
 test('approvals.js removes abort listeners on normal settle and cleans up pending/listeners on dispose', async () => {
   const ctx = fakeContext()
   const rt = {
@@ -2597,57 +2320,6 @@ test('memory-review.js deleting a Bot while its review is queued does not reject
   }
   assert.equal(rt.memoryReviews(), 0, 'review queue drained cleanly')
   assert.deepEqual(reviewed, ['a', 'c'], 'deleted bot b is skipped cleanly and subsequent bot c review still runs')
-})
-
-test('api/index.js starts and stops cleanly when readOnly ownership flips', async (t) => {
-  const home = tempDir(t, 'ds-bot-perf-api-flip-')
-  const probe = createServer()
-  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve))
-  const port = probe.address().port
-  await new Promise(resolve => probe.close(resolve))
-
-  writeFileSync(join(home, 'mcp.json'), JSON.stringify({
-    version: 1,
-    on: true,
-    port,
-    clients: [{ id: 'c1', name: 'CLI', hash: '0'.repeat(64), bots: ['a'], rooms: [], createdAt: 1 }],
-  }))
-  let readOnlyReason = 'another host'
-  const ctx = fakeContext()
-  const rt = {
-    ctx,
-    home,
-    state: seedState(),
-    readOnly: () => readOnlyReason,
-    load: async () => {},
-    save: async () => {},
-    refresh: async () => {},
-    botOf: id => seedState().bots[id],
-    roomOf: () => undefined,
-    chatOwners: new Map(),
-    roomOwners: new Map(),
-    groupOwners: new Map(),
-    live: new Map(),
-    own: (obj, key) => (obj && Object.hasOwn(obj, key) ? obj[key] : undefined),
-    warn() {},
-  }
-  installExternalApi(rt)
-  t.after(() => ctx.dispose())
-
-  await rt.apiReconcile()
-  assert.equal(rt.apiView().status, 'readonly')
-
-  readOnlyReason = undefined
-  await rt.apiReconcile()
-  assert.equal(rt.apiView().status, 'running', 'server started after writable flip')
-
-  readOnlyReason = 'another host'
-  await rt.apiReconcile()
-  assert.equal(rt.apiView().status, 'readonly', 'api server must report readonly after flipping back to readOnly')
-  assert.equal(rt.apiView().boundPort, null, 'api server must clear boundPort after flipping back to readOnly')
-  const checkClosed = createServer()
-  await new Promise((resolve, reject) => checkClosed.once('error', reject).listen(port, '127.0.0.1', resolve))
-  await new Promise(resolve => checkClosed.close(resolve))
 })
 
 test('ledger.js mergeRecords releases writing pin for LRU eviction and concurrent drop does not leak totalBytes', async (t) => {

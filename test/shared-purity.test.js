@@ -3,14 +3,13 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { accentInk, accentIn, BUILT_IN_THEMES, darkAccent, derivePaletteTokens, DARK_INK, resolveInkColor, resolveThemes, rgba } from '../src/shared/theme-palette.js'
 import { SPRINGS, springOf } from '../src/shared/motion-springs.js'
-import { canCallEndpoint } from '../src/shared/browser-endpoints.js'
 import { contrast } from '../src/shared/appearance.js'
 import { themesOf, themeVars } from '../src/client/themes.js'
 
 // The shared/ modules the phone imports must stay platform-pure: Metro and React
 // Native have no Node builtins, and Node tests have no DOM. A leak either way breaks
 // one side's bundle or test run.
-const SHARED = ['theme-palette.js', 'motion-springs.js', 'browser-endpoints.js', 'learning-card-model.js', 'inks.js', 'appearance.js']
+const SHARED = ['theme-palette.js', 'motion-springs.js', 'learning-card-model.js', 'inks.js', 'appearance.js']
 for (const name of SHARED) {
   test(`shared/${name} stays free of Node, React and DOM`, () => {
     // Comments may name what a module avoids; the code itself may not use it.
@@ -145,17 +144,3 @@ test('motion-springs numbers are the desktop springs, and motion.js consumes the
   assert.doesNotMatch(motion, /springEasing\(\d/, 'no hard-coded spring numbers left in motion.js')
 })
 
-test('canCallEndpoint allows everything natively and only allowlisted endpoints on the web', () => {
-  assert.equal(canCallEndpoint('computer-stop', 'ios'), true)
-  assert.equal(canCallEndpoint('computer-stop', 'android'), true)
-  assert.equal(canCallEndpoint('computer-stop', 'web'), false)
-  assert.equal(canCallEndpoint('computer-app-answer', 'web'), false)
-  assert.equal(canCallEndpoint('answer-question', 'web'), true)
-  assert.equal(canCallEndpoint('view-reply', 'web'), true)
-  assert.equal(canCallEndpoint('browser-give-back', 'web'), true)
-  assert.equal(canCallEndpoint('mail-send-answer', 'web'), false)
-  assert.equal(canCallEndpoint('secret-set', 'web'), false)
-  assert.equal(canCallEndpoint('secret-cancel', 'web'), true)
-  assert.equal(canCallEndpoint('learning-answer', 'web'), false)
-  assert.equal(canCallEndpoint('anything', undefined), true)
-})

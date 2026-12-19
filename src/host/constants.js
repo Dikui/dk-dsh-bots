@@ -86,7 +86,7 @@ export const TEAM_TOOLS = [
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
   'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall', 'read_browser', 'open_browser',
   'list_capabilities', 'save_capability', 'delete_capability',
-  'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task', 'list_connectors', 'request_connector', 'retry_connector',
+  'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task',
   'open_canvas', 'open_reader',
 ]
 // Team-meta, memory, and status-inspection tools do not count as external work progress
@@ -97,7 +97,7 @@ export const NON_WORK_TOOLS = new Set([
   'bot_remember', 'bot_forget', 'bot_recall', 'remember', 'forget', 'recall',
   'memory_list', 'memory_read', 'memory_write', 'memory_delete',
   'read_own_chat', 'read_group_chat',
-  'list_secrets', 'list_capabilities', 'list_connectors',
+  'list_secrets', 'list_capabilities',
 ])
 export const isWorkTool = name => typeof name === 'string' && name !== '' && !NON_WORK_TOOLS.has(name)
 
@@ -108,7 +108,7 @@ export const isWorkTool = name => typeof name === 'string' && name !== '' && !NO
 export const INSTANT_WORK_TOOLS = new Set([
   'create_bot', 'update_bot', 'create_group', 'update_group', 'delete_group',
   'group_todo', 'group_goal', 'group_task', 'ask_user', 'show_view',
-  'request_secret', 'request_connector',
+  'request_secret',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
   'open_canvas', 'open_reader', 'open_browser',
@@ -138,8 +138,8 @@ export const shouldHideSilentText = (text, botTriggered) => isPassSentinelText(t
 // Tools that render visible user-facing UI cards, interactive views, handoffs, or files.
 // A turn that invokes any of these must never be auto-hidden as a silent turn.
 export const USER_UI_TOOLS = new Set([
-  'show_view', 'ask_user', 'request_secret', 'request_connector',
-  'mail_send', 'browser_handoff', 'computer_handoff', 'present_file',
+  'show_view', 'ask_user', 'request_secret',
+  'browser_handoff', 'computer_handoff', 'present_file',
   'open_canvas', 'open_reader', 'open_browser',
 ])
 

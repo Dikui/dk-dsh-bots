@@ -26,8 +26,6 @@ import {
 } from '../src/deep-view/parser.js'
 import { readLegacyFence } from '../src/deep-view/legacy.js'
 import { DEEP_VIEW_CSS } from '../src/deep-view/styles.js'
-import { imViewChoices } from '../src/host/im/view-choices.js'
-import { imViewFormText, parseImViewForm } from '../src/host/im/view-form.js'
 
 test('upgraded formula engine supports aggregates, strings, math functions, powers, and constants', () => {
   const evalExpr = (expr, scopeObj = {}) => {
@@ -164,68 +162,6 @@ test('all 9 chart kinds plus tabs, input, badge, image, steps, flow, math, and m
     edges: [{ from: 'n1', to: 'n2' }],
   })
   assert.equal(liteFlow.error, undefined, liteFlow.error)
-})
-
-test('DS Bot backward compatibility: confirm, form, html, and IM helpers keep working', () => {
-  const formView = checkShownView('Report', {
-    type: 'stack',
-    children: [
-      { type: 'html', html: '<b>Preview</b>', summary: 'HTML preview' },
-      {
-        type: 'form',
-        id: 'send',
-        submitLabel: 'Send',
-        cancelLabel: 'Discard',
-        fields: [
-          { id: 'subject', label: 'Subject', value: 'Hello' },
-          { id: 'body', label: 'Body', value: 'Line 1', multiline: true },
-        ],
-      },
-    ],
-  })
-  assert.equal(formView.error, undefined, formView.error)
-  assert.equal(formView.interactive, true)
-  const formAns = validateViewAnswer(formView.view, 'send', { fields: { subject: 'Hi', body: 'World' } })
-  assert.equal(formAns.error, undefined)
-
-  const confirmView = checkShownView('Deploy', {
-    type: 'confirm',
-    id: 'go',
-    confirmLabel: 'Ship',
-    cancelLabel: 'Hold',
-  })
-  assert.equal(confirmView.error, undefined)
-  assert.equal(imViewChoices(confirmView.view).length, 2)
-
-  // New input & choice.multi nodes inside tabs are handled by IM form helpers.
-  const imInputView = checkShownView('Prefs', {
-    type: 'tabs',
-    children: [
-      {
-        type: 'stack',
-        label: 'Main',
-        children: [
-          { type: 'input', id: 'memo', label: 'Memo', value: 'hi' },
-          { type: 'choice', id: 'modes', label: 'Modes', multi: true, options: ['Fast', 'Safe'] },
-          { type: 'submit', id: 'ok', label: 'Apply' },
-        ],
-      },
-      {
-        type: 'stack',
-        label: 'Info',
-        children: [{ type: 'text', text: 'Extra details' }],
-      },
-    ],
-  })
-  assert.equal(imInputView.error, undefined, imInputView.error)
-  assert.deepEqual(imViewChoices(imInputView.view), [])
-  const promptText = imViewFormText(imInputView.view, 'AB12')
-  assert.match(promptText, /1: Memo/)
-  assert.match(promptText, /2: Modes/)
-  const parsed = parseImViewForm(imInputView.view, '\n1: updated memo\n2: 1, 2')
-  assert.equal(parsed.error, undefined, parsed.error)
-  assert.equal(parsed.values.inputs.memo, 'updated memo')
-  assert.deepEqual(parsed.values.inputs.modes, ['Fast', 'Safe'])
 })
 
 test('inline fences (deepui / deepui-html), legacy fallback, and pure-JS DEEP_VIEW_CSS work', () => {

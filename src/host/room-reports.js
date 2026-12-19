@@ -384,7 +384,6 @@ export function createRoomReports(rt, deps) {
     if (isRoomWorking(room)) return
     if (listActiveReports(room.id).length > 0) return
     if (roomOrigins.delete(room.id)) bumpOriginVersion(room.id)
-    rt.clearRoomWebRound?.(room.id)
   }
 
   // Records a new opening post or user message entering `room`, returning whether an
@@ -402,7 +401,7 @@ export function createRoomReports(rt, deps) {
     const priorState = roomOrigins.get(room.id)
     const sameAsPrior = origin !== undefined && (priorState !== undefined
       ? priorState.mixed !== true && sameImOrigin(priorState.origin, origin)
-      : sameImOrigin(rt.captureImOrigin?.(rt.sessionOfRoom(room)) ?? roomReportImOrigin(room.id), origin))
+      : sameImOrigin(roomReportImOrigin(room.id), origin))
     const tainted = origin !== undefined && (existingMixed || !sameAsPrior)
     if (origin !== undefined && !tainted) {
       roomOrigins.set(room.id, { origin, mixed: false })
@@ -930,7 +929,6 @@ export function createRoomReports(rt, deps) {
     inFlightLate.delete(room.id)
     roomOrigins.delete(room.id)
     originVersions.delete(room.id)
-    rt.clearRoomWebRound?.(room.id)
     const active = listActiveReports(room.id)
     if (active.length === 0) return
     for (const report of active) {
@@ -953,7 +951,6 @@ export function createRoomReports(rt, deps) {
     queuedRelays.delete(roomId)
     roomOrigins.delete(roomId)
     bumpOriginVersion(roomId)
-    rt.clearRoomWebRound?.(roomId)
     for (const report of listActiveReports(roomId)) {
       if (report.status === 'queued') {
         rememberStoppedRelay(report.id)

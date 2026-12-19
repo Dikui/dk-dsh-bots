@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { setTimeout as realDelay } from 'node:timers/promises'
-import { format } from 'node:util'
 import { Context } from '@deepseek-ai/cordis'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
@@ -14,7 +12,6 @@ import { createRuntime } from '../index.js'
 import { SOURCE_KIND } from '../src/host/constants.js'
 import { openCoordinationDb } from '../src/host/coordination-db.js'
 import { install as installLedger, bookFile, parseBook } from '../src/host/ledger.js'
-import weixin from '../src/host/im/platforms/weixin.js'
 import { fakeContext } from './fake-ctx.js'
 
 const tempHomes = []
@@ -825,112 +822,6 @@ test('F10 + State Hygiene + Weixin: deleteBot/startup prune requests & pair ledg
   assert.equal(host.rt.state.requests['c\u0000chat\u0000drop-on-delete'], undefined, 'deleteBot must clean deleted Bot requests')
   assert.equal(existsSync(join(host.home, 'ledger', 'pair-a-c.jsonl')), false, 'deleteBot must drop deleted Bot pair ledgers')
 
-  // 2) F10: displayItems/feed/tails suppress silent [PASS] on Bot-triggered own-chat turns!
-  const abort = new AbortController()
-  t.after(() => abort.abort())
-  const feedRes = await host.routes['/api/bot/feed'].fetch(new Request('http://localhost/api/bot/feed', { signal: abort.signal }))
-  const reader = feedRes.body.getReader()
-  const decoder = new TextDecoder()
-  const received = []
-  void (async () => {
-    let buf = ''
-    for (;;) {
-      const { value, done } = await reader.read().catch(() => ({ done: true }))
-      if (done) break
-      buf += decoder.decode(value, { stream: true })
-      for (let idx = buf.indexOf('\n\n'); idx >= 0; idx = buf.indexOf('\n\n')) {
-        const block = buf.slice(0, idx)
-        buf = buf.slice(idx + 2)
-        const ev = block.split('\n').find(l => l.startsWith('event: '))?.slice(7)
-        const dataLine = block.split('\n').find(l => l.startsWith('data: '))?.slice(6)
-        if (ev && dataLine) received.push({ event: ev, data: JSON.parse(dataLine) })
-      }
-    }
-  })()
-  await settle(() => received.some(e => e.event === 'hello'), 1000)
-
-  // Prime chatTail for dm-a.
-  host.rt.chatTail('dm-a')
-  await realDelay(20)
-
-  // Emit a Bot-triggered own-chat reply turn outputting [PASS] -> suppressed in feed AND chatTail BEFORE turn/end!
-  host.emit('dm-a', 'turn/start', { turn: 20 })
-  host.emit('dm-a', 'user/message', { content: textBlock('[Work completed by Writer · closed]\ndone'), source: { kind: SOURCE_KIND, role: 'reply', senderSessionId: 'b', exchangeId: 'rep-pass-1' } })
-  host.emit('dm-a', 'assistant/message', assistantText('[PASS]'))
-
-  // Emit a user-triggered turn outputting （收工。） -> MUST stay visible in feed and chatTail!
-  host.emit('dm-a', 'turn/start', { turn: 21 })
-  host.emit('dm-a', 'user/message', { content: textBlock('收工了吗'), source: { kind: 'user' } })
-  host.emit('dm-a', 'assistant/message', assistantText('（收工。）'))
-  host.emit('dm-a', 'turn/end', { turn: 21, reason: { kind: 'completed' } })
-
-  await settle(() => received.some(e => e.event === 'message' && e.data?.item?.text === '（收工。）'), 1500)
-  assert.equal(received.some(e => e.event === 'message' && e.data?.item?.text === '[PASS]'), false, 'feed.js must never flash silent [PASS] on Bot-triggered turn')
-  assert.equal(host.rt.chatTail('dm-a')?.preview, '（收工。）', 'sidebar tail must show real user turn, never [PASS]')
-
-  // P2-1: displayItems with seedTurn (historical mid-turn slice whose assistant/message omits event.data.turn)
-  // must NOT be misclassified as live Bot-triggered turn when live.turn !== seedTurn!
-  // The bracket `[PASS]` sentinel is the exception: it is internal protocol text
-  // stripped on every own-chat projection, historical slices included.
-  host.rt.live.set('dm-a', { turn: 30, info: { kind: SOURCE_KIND, role: 'reply', senderSessionId: 'b' } })
-  const histItems = host.rt.displayItems('dm-a', [{ type: 'assistant/message', seq: 5, time: 1, data: assistantText('[PASS]') }], undefined, 1)
-  assert.equal(histItems.filter(item => item.kind === 'bot').length, 0, 'historical [PASS] sentinel slice is stripped on every projection')
-  const histWord = host.rt.displayItems('dm-a', [{ type: 'assistant/message', seq: 6, time: 2, data: assistantText('（收工。）') }], undefined, 1)
-  assert.equal(histWord.length, 1, 'historical mid-turn slice with seedTurn !== live.turn must not be suppressed by live Bot turn')
-  host.rt.live.delete('dm-a')
-
-  // 3) weixin.js: repeated consecutive identical transient poll failures coalesce and log recovery count.
-  let pollCalls = 0
-  const srv = createServer((req, res) => {
-    let body = ''
-    req.on('data', chunk => { body += chunk })
-    req.on('end', () => {
-      if (req.url === '/ilink/bot/msg/notifystart') {
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ret: 0 }))
-        return
-      }
-      if (req.url === '/ilink/bot/getupdates') {
-        pollCalls += 1
-        if (pollCalls <= 5) {
-          res.writeHead(200, { 'content-type': 'application/json' })
-          res.end(JSON.stringify({ ret: 500 }))
-          return
-        }
-        if (pollCalls <= 7) {
-          res.writeHead(200, { 'content-type': 'text/html' })
-          res.end('<html>gateway error</html>')
-          return
-        }
-        res.writeHead(200, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ ret: 0, msgs: [], get_updates_buf: 'ok-1' }))
-      }
-    })
-  })
-  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve))
-  const warns = []
-  const base = `http://127.0.0.1:${srv.address().port}/`
-  const runtime = {}
-  const handle = weixin.connect(
-    { token: 'tok', baseUrl: '' },
-    {
-      fetch: globalThis.fetch,
-      WebSocket: globalThis.WebSocket,
-      config: { api: base, qr: base, cdn: `${base}cdn`, startRetryDelaysMs: [5], pollRetryMs: 5 },
-      runtime: { get: () => runtime, set: patch => Object.assign(runtime, patch) },
-      log: { warn: (...args) => warns.push(format(...args)) },
-    },
-    { onMessage: () => {}, onAction: () => {}, onStatus: () => {} },
-  )
-  t.after(() => { handle.stop(); srv.closeAllConnections?.(); srv.close() })
-  await settle(() => runtime.cursor === 'ok-1', 3000, 'weixin poll must recover after transient errors')
-  handle.stop()
-
-  // 5 identical ret=500 errors logged ONCE (plus 1 summary when error changed), 2 unreadable logged ONCE, then 1 recovery log!
-  assert.equal(warns.filter(w => w.includes('getupdates answered 500')).length, 1, `ret=500 must be coalesced: ${JSON.stringify(warns)}`)
-  assert.ok(warns.some(w => /previous error repeated 5 times/.test(w)), `error change must report prior repeat count: ${JSON.stringify(warns)}`)
-  assert.equal(warns.filter(w => w.includes('poll failed: WeChat answered an unreadable response')).length, 1, `unreadable repeats must be coalesced: ${JSON.stringify(warns)}`)
-  assert.ok(warns.some(w => /recovered after 2 consecutive failures/.test(w)), `recovery must report suppressed count: ${JSON.stringify(warns)}`)
 })
 
 test('P1 merge regression (turns.js): aborted turn settles live roomWaiter without falsely coalescing away waiterless room calls in same room/scope', async (t) => {

@@ -228,11 +228,11 @@ test('the inbox lists what waits on the user, by group, the longest wait first',
   await rt.load()
   const inbox = rt.inboxView()
   assert.deepEqual(inbox.items.map(item => item.id), [
-    'connector:con-1', 'secret:sec-1', 'question:q-own', 'question:q-group', 'goal:goal-1', 'mail:mail-1',
+    'secret:sec-1', 'question:q-own', 'question:q-group', 'goal:goal-1',
     'room-paused:desk', 'blocked:coder',
   ])
-  assert.deepEqual(inbox.counts, { decide: 6, fix: 2, suggest: 0 })
-  assert.equal(inbox.count, 8)
+  assert.deepEqual(inbox.counts, { decide: 4, fix: 2, suggest: 0 })
+  assert.equal(inbox.count, 6)
   const byId = Object.fromEntries(inbox.items.map(item => [item.id, item]))
   // A card asked in a group belongs to that group and the member who asked it.
   assert.deepEqual(
@@ -245,7 +245,6 @@ test('the inbox lists what waits on the user, by group, the longest wait first',
   assert.equal(byId['question:q-own'].text, 'Top or bottom?')
   assert.equal(byId['secret:sec-1'].need, 'fill')
   assert.equal(byId['secret:sec-1'].text, 'XHS_COOKIE')
-  assert.equal(byId['mail:mail-1'].to, 'team@example.com')
   assert.equal(byId['goal:goal-1'].text, 'Ship the release')
   assert.equal(byId['goal:goal-1'].botId, 'chief')
   assert.deepEqual([byId['room-paused:desk'].roomId, byId['room-paused:desk'].limit], ['desk', 40])
@@ -285,10 +284,6 @@ test('a settled item leaves the inbox; a new one is announced once, and not the 
   assert.equal(ids.includes('secret:sec-1'), false)
   assert.equal(ids.includes('blocked:coder'), false)
 
-  rt.state.connectorRequests.chief.push({ id: 'con-2', sessionId: 'chief', connectorId: 'github', name: 'GitHub', purpose: '', status: 'pending', askedAt: 80 })
-  await rt.save()
-  await rt.save()
-  assert.deepEqual(added, ['connector:con-2'])
 })
 
 test('an approval waits in the inbox until it is answered; a DSH Agent one is not a Bot\'s', async (t) => {
@@ -337,12 +332,10 @@ test('the phone hears of a new inbox item, a group card under its group', async 
   delete rt.state.questions['desk-writer']
   await rt.save()
   rt.state.questions['desk-writer'] = { id: 'q-new', question: 'Merge now?', options: [{ label: 'Yes' }], multiSelect: false, askedAt: 100 }
-  rt.state.mailRequests.chief.push({ id: 'mail-2', sessionId: 'chief', to: 'x@example.com', subject: 'Invoice', status: 'pending', askedAt: 101 })
   await rt.save()
   const notices = (await call('notices', { boot: 'other' })).value.notices.slice(before)
   assert.deepEqual(notices.map(notice => [notice.kind, notice.botId, notice.roomId ?? null, notice.text]), [
     ['question', 'writer', 'desk', 'Merge now?'],
-    ['mail', 'chief', null, 'Invoice'],
   ])
 })
 

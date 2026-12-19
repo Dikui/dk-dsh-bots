@@ -134,26 +134,6 @@ async function waitFor(check) {
 }
 const turnFor = (sent, ...earlier) => waitFor(() => sent.find(entry => !earlier.includes(entry) && entry.message?.source.role === 'room'))
 
-function reader(response) {
-  const source = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ''
-  return async function next() {
-    for (;;) {
-      const end = buffer.indexOf('\n\n')
-      if (end >= 0) {
-        const block = buffer.slice(0, end)
-        buffer = buffer.slice(end + 2)
-        if (block.startsWith(':')) continue
-        const field = name => block.split('\n').find(line => line.startsWith(`${name}: `))?.slice(name.length + 2)
-        return { event: field('event'), data: JSON.parse(field('data')) }
-      }
-      const { value, done } = await source.read()
-      if (done) return undefined
-      buffer += decoder.decode(value, { stream: true })
-    }
-  }
-}
 
 async function team(call) {
   const chief = (await call('state', {})).value.mainBotId
@@ -280,65 +260,6 @@ test('roomItems reads group_relay results prefixed with a §N§ handle', () => {
     { id: '4', kind: 'user', text: 'Legacy round', time: 4 },
     { id: 'r2:0', kind: 'bot', botId: 'm1', name: 'Chief', text: 'legacy reply', time: 30 },
   ])
-})
-
-test('a group round logs notices a returning client reads back, and the feed says the group changed', async (t) => {
-  const { call, emit, relay, answer, sent, history, routes, ctx, rt, stop } = start()
-  t.after(stop)
-  const { chief, writer, room } = await team(call)
-  const { boot } = (await call('hello', {})).value
-  const abort = new AbortController()
-  t.after(() => abort.abort())
-  const next = reader(await routes['/api/bot/feed'].fetch(new Request('http://localhost/api/bot/feed', { signal: abort.signal })))
-  const hello = await next()
-  assert.equal(hello.event, 'hello')
-  assert.equal(hello.data.api, API_VERSION)
-  assert.equal(hello.data.boot, boot)
-
-  sent.length = 0
-  for (const def of rt.teamTools) ctx.tools.register(def)
-  history[room.id] = [user(1, 'Start'), relayCall(2, 'call-1')]
-  await emit(room.id, history[room.id][0])
-  const running = relay(room.id, 'call-1')
-  const first = await turnFor(sent)
-  await answer(first.sessionId, first.message.source.exchangeId, 'Chief here.', 1)
-  const second = await turnFor(sent, first)
-
-  // While the round runs, the newest page carries what was said, live, where the call sits.
-  const live = (await call('room-chat', { roomId: room.id })).value
-  assert.deepEqual(live.items.map(item => [item.id, item.kind, item.name ?? null, item.live ?? false]), [['1', 'user', null, false], ['call-1:0', 'bot', 'Chief', true]])
-  assert.equal(live.running, true)
-  assert.equal(live.speaking, writer.id)
-
-  await answer(second.sessionId, second.message.source.exchangeId, 'Writer here.', 2)
-  const result = await running
-  history[room.id].push(relayResult(3, 'call-1', result))
-  const done = (await call('room-chat', { roomId: room.id })).value
-  assert.deepEqual(done.items.map(item => [item.id, item.text]), [['1', 'Start'], ['call-1:0', 'Chief here.'], ['call-1:1', 'Writer here.']])
-  assert.equal(done.running, false)
-  assert.equal(done.cursor, null)
-
-  // Each member's message is a notice, in order, named after the group.
-  const caught = (await call('notices', { boot, since: 0 })).value
-  assert.equal(caught.reset, false)
-  const groupNotices = caught.notices.filter(notice => notice.kind === 'group')
-  assert.deepEqual(groupNotices.map(notice => [notice.botId, notice.roomId, notice.title, notice.text]), [[chief, room.id, 'Launch', 'Chief here.'], [writer.id, room.id, 'Launch', 'Writer here.']])
-  assert.match(groupNotices[0].messageId, /^line:\d+$/)
-  assert.notEqual(groupNotices[0].messageId, groupNotices[1].messageId)
-  assert.deepEqual(done.items.filter(item => item.kind === 'bot').map(item => item.messageId), groupNotices.map(notice => notice.messageId))
-  assert.equal(live.items[1].messageId, groupNotices[0].messageId)
-  const latest = caught.seq
-  assert.deepEqual((await call('notices', { boot, since: latest })).value.notices, [])
-  // A client from before a restart starts over.
-  const other = (await call('notices', { boot: 'another-boot', since: latest })).value
-  assert.equal(other.reset, true)
-  assert.equal(other.notices.length, caught.notices.length)
-
-  // The feed carried the same notices and said the group changed.
-  const seen = []
-  for (let at = 0; at < 40 && !(seen.some(event => event.event === 'room') && seen.filter(event => event.event === 'notice' && event.data.kind === 'group').length === 2); at += 1) seen.push(await next())
-  assert.ok(seen.some(event => event.event === 'room' && event.data.roomId === room.id))
-  assert.deepEqual(seen.filter(event => event.event === 'notice' && event.data.kind === 'group').map(event => event.data.text), ['Chief here.', 'Writer here.'])
 })
 
 test('room-chat preserves source.rpcId on top-level user/message and live mid-round drained user rows', async (t) => {
@@ -1045,35 +966,6 @@ test('cold chatTail reads latestTurn from sessionController.projections when ava
   assert.equal(row.lastAt, 3000)
   assert.equal(row.latestTurn, 7)
   await stop()
-})
-
-test('room-chat reads the current part after a group chat moves to a fresh part, and pages back to earlier parts', async (t) => {
-  const { call, emit, history, routes, rt, stop } = start()
-  t.after(stop)
-  const { room } = await team(call)
-  history[room.id] = [user(1, 'First part message', 10)]
-  const saved = rt.state.rooms[room.id]
-  saved.parts = [{ sessionId: room.id, endedAt: 20 }]
-  saved.sessionId = 's-room-2'
-  await rt.save()
-  await rt.load()
-  history['s-room-2'] = [user(1, 'Second part message', 30)]
-
-  const current = (await call('room-chat', { roomId: room.id })).value
-  assert.deepEqual(current.items.map(item => [item.id, item.text]), [['1', 'Second part message']])
-  assert.deepEqual(current.cursor, { part: 0 })
-
-  const earlier = (await call('room-chat', { roomId: room.id, cursor: current.cursor })).value
-  assert.deepEqual(earlier.items.map(item => [item.id, item.text]), [['1', 'First part message']])
-  assert.equal(earlier.cursor, null)
-
-  const abort = new AbortController()
-  t.after(() => abort.abort())
-  const next = reader(await routes['/api/bot/feed'].fetch(new Request('http://localhost/api/bot/feed', { signal: abort.signal })))
-  assert.equal((await next()).event, 'hello')
-  await emit('s-room-2', user(2, 'Another message in part 2', 40))
-  const event = await next()
-  assert.deepEqual(event, { event: 'room', data: { roomId: room.id } })
 })
 
 test('room-chat keeps two group_relay calls that start at the same seq apart by their anchor', async (t) => {
@@ -1867,57 +1759,6 @@ test('chat with steps computes thinking time from the loaded page without re-rea
   assert.ok(stepRows.length >= 3)
   assert.ok(stepRows.every(row => row.ms === 250))
   assert.equal(pageCalls, 1)
-})
-
-test('desktop approval settlement emits a live feed event and clears pending approvals on unchanged state poll', async (t) => {
-  const { call, ctx, rt, stop } = start()
-  t.after(stop)
-  const { writer, room } = await team(call)
-  const sessionId = `g-${randomUUID()}`
-  rt.state.rooms[room.id].sessions = { [writer.id]: sessionId }
-  rt.groupOwners.set(sessionId, { botId: writer.id, roomId: room.id })
-  const events = []
-  const untap = rt.subscribeFeed((event, data) => events.push({ event, data }))
-  t.after(untap)
-
-  const [approve] = ctx.listeners.get('approval/request')
-  const controller = new AbortController()
-  const answer = approve({ agent: { id: sessionId }, toolName: 'bash', reason: 'run tests', signal: controller.signal }, () => 'allowed-once')
-  const openState = (await call('state', {})).value
-  assert.equal(openState.work.approvals.length, 1)
-
-  events.length = 0
-  controller.abort()
-  assert.equal(await answer, 'cancelled')
-  await waitFor(() => events.some(e => e.event === 'live'))
-
-  const nextState = (await call('state', { since: openState.revision, live: openState.liveKey })).value
-  assert.equal(nextState.unchanged, true)
-  assert.notEqual(nextState.liveKey, openState.liveKey)
-  assert.deepEqual(nextState.work.approvals, [])
-})
-
-test('browser handoff open and settle emit live feed events and clear browserHolds on unchanged-revision state poll', async (t) => {
-  const { call, rt, stop } = start({ browser: true })
-  t.after(stop)
-  const { chief } = await team(call)
-  const events = []
-  const untap = rt.subscribeFeed((event, data) => events.push({ event, data }))
-  t.after(untap)
-
-  rt.browserChannel.setHold(chief, { by: 'bot', reason: 'verification', note: 'Sign in', callId: 'call-1' })
-  await waitFor(() => events.some(e => e.event === 'live'))
-  const openState = (await call('state', {})).value
-  assert.equal(openState.browserHolds[chief]?.callId, 'call-1')
-
-  events.length = 0
-  rt.browserChannel.setHold(chief, null)
-  await waitFor(() => events.some(e => e.event === 'live'))
-
-  const nextState = (await call('state', { since: openState.revision, live: openState.liveKey })).value
-  assert.equal(nextState.unchanged, true)
-  assert.notEqual(nextState.liveKey, openState.liveKey)
-  assert.deepEqual(nextState.browserHolds, {})
 })
 
 test('stage-file and stage-image enforce canonical base64, size caps, 64MB eviction, and atomic concurrent claim', async (t) => {

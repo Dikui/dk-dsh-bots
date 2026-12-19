@@ -192,11 +192,6 @@ export function install(rt) {
     if (typeof sid === 'string' && sid !== '') {
       noteAdmittedRpc(sid, trimmed, { durable: true, userMessage: true })
     }
-    rt.publishFeed?.('send-confirmed', {
-      requestId: trimmed,
-      ...(typeof sid === 'string' && sid !== '' ? { sessionId: sid } : {}),
-      ...(typeof roomId === 'string' && roomId !== '' ? { chatId: roomId } : {}),
-    })
   }
 
   const isUserMessageDurable = (sessionId, rpcId, { liveFrame = false } = {}) => {

@@ -1362,9 +1362,7 @@ for (const layer of ['plugin', 'bundle', 'absent', 'broken']) {
 }
 
 test('schedule-enable stays local-only and is not exposed to remote browser or phone clients', async () => {
-  const { BROWSER_ALLOWED } = await import('../src/shared/browser-endpoints.js')
   const { TEAM_ENDPOINTS, COMPUTER_ONLY_ENDPOINTS } = await import('../src/shared/remote-endpoints.js')
-  assert.equal(BROWSER_ALLOWED.has('schedule-enable'), false)
   assert.equal(TEAM_ENDPOINTS.has('schedule-enable'), false)
   assert.equal(COMPUTER_ONLY_ENDPOINTS.has('schedule-enable'), true)
 })

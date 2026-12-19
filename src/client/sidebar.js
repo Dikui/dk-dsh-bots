@@ -7,7 +7,7 @@ import { isMainOf, sectionCollapsed } from './sources.js'
 import { currentPart, previewOf } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
-import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, ConnectorIcon, PlugIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
+import { PlusIcon, SearchIcon, SidebarIcon, GaugeIcon, ClockIcon, GearIcon, PinMarkIcon, PlugIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
 import { lookOf, MAIN_LOOK } from './characters.js'
 import { botState, lastTurnFailed, latestTurnOf, BotMark, BotAvatar, RoomAvatar } from './mark.js'
 export { botPendingOf } from './mark.js'
@@ -1594,7 +1594,6 @@ export function AccountLauncher({ seat = true, settingsOpen, openSettings: seatO
     [
       [t('Usage'), GaugeIcon, () => actions.openSettings('usage')],
       openModels ? [t('Models and API keys'), SlidersIcon, () => openModels()] : null,
-      [t('Connectors'), ConnectorIcon, () => actions.openConnectors()],
       [t('Scheduled tasks'), ClockIcon, () => actions.openSettings('schedules')],
       [t('Settings'), GearIcon, () => actions.openSettings('overview')],
     ].filter(Boolean),

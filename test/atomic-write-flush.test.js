@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { createApiAuth } from '../src/host/api/auth.js'
 import { createSession } from '../src/host/browser/session.js'
 import { syncDir, syncFile, writeFileFlushed, writeFileFlushedSync } from '../src/host/files.js'
 import { PENDING_FILE, record as pendingRecord } from '../src/host/memory-pending.js'
@@ -443,68 +442,6 @@ test('secrets.js completes FileHandle.sync before replacing secrets.json and sur
   cleanup.dispose(() => ctx2.dispose())
   await rt2.loadSecrets()
   assert.equal(rt2.secretValue('TEST_TOKEN'), value)
-})
-
-test('api/auth.js flushes api-tokens.json, api-config.json, and api-token-usage.json before rename', async (t) => {
-  const cleanup = createCleanup(t)
-  const home = cleanup.dir('ds-bot-flush-apiauth-')
-  const auth = createApiAuth({
-    home,
-    readOnly: () => undefined,
-    botOf: () => undefined,
-    roomOf: () => undefined,
-  })
-  cleanup.dispose(() => auth.dispose())
-
-  const spy = await spyFs(cleanup, home)
-  const created = auth.createToken({ name: 'ci-token', scopes: ['read'] })
-  auth.updateConfig({ enabled: true, port: 17831 })
-
-  const tokensPath = join(home, 'api-tokens.json')
-  const configPath = join(home, 'api-config.json')
-  const tokenWriteIdx = spy.events.findIndex(e => e.op === 'writeFileSync' && e.path.startsWith(`${tokensPath}.`) && e.path.endsWith('.tmp'))
-  const tokenFsyncIdx = findIndexAfter(spy.events, tokenWriteIdx, e => e.op === 'fsyncSync:done')
-  const tokenRenameIdx = spy.events.findIndex(e => e.op === 'renameSync' && e.dst === tokensPath)
-  assert.ok(tokenWriteIdx >= 0 && tokenFsyncIdx > tokenWriteIdx && tokenRenameIdx > tokenFsyncIdx, 'api-tokens.json must complete fsyncSync before renameSync')
-  assert.equal(spy.events[tokenWriteIdx].flush, true)
-  assert.equal(spy.events[tokenWriteIdx].isBuffer, true)
-
-  const configWriteIdx = spy.events.findIndex(e => e.op === 'writeFileSync' && e.path.startsWith(`${configPath}.`) && e.path.endsWith('.tmp'))
-  const configFsyncIdx = findIndexAfter(spy.events, configWriteIdx, e => e.op === 'fsyncSync:done')
-  const configRenameIdx = spy.events.findIndex(e => e.op === 'renameSync' && e.dst === configPath)
-  assert.ok(configWriteIdx >= 0 && configFsyncIdx > configWriteIdx && configRenameIdx > configFsyncIdx, 'api-config.json must complete fsyncSync before renameSync')
-  assert.equal(spy.events[configWriteIdx].flush, true)
-  assert.equal(spy.events[configWriteIdx].isBuffer, true)
-  assert.ok(spy.fsyncSyncCount() >= 2, 'real fsyncSync must run for api-tokens.json and api-config.json')
-
-  // Verify async usage sidecar write completes FileHandle.sync() before rename.
-  const req = {
-    headers: { authorization: `Bearer ${created.token}`, host: '127.0.0.1:17831' },
-    url: '/v1/bots',
-    socket: { remoteAddress: '127.0.0.1' },
-  }
-  const verified = await auth.authenticate(req)
-  assert.equal(verified.ok, true)
-  await auth.flushUsage()
-
-  const usagePath = join(home, 'api-token-usage.json')
-  const usageWriteIdx = spy.events.findIndex(e => e.op === 'writeFile' && e.path.startsWith(`${usagePath}.`) && e.path.endsWith('.tmp'))
-  const usageSyncDoneIdx = findIndexAfter(spy.events, usageWriteIdx, e => e.op === 'sync:done')
-  const usageRenameIdx = spy.events.findIndex(e => e.op === 'rename' && e.dst === usagePath)
-  assert.ok(usageWriteIdx >= 0 && usageSyncDoneIdx > usageWriteIdx && usageRenameIdx > usageSyncDoneIdx, 'api-token-usage.json must complete FileHandle.sync() before rename')
-  assert.equal(spy.events[usageWriteIdx].flush, true)
-
-  // Real reload round-trip from disk.
-  const reloaded = createApiAuth({
-    home,
-    readOnly: () => undefined,
-    botOf: () => undefined,
-    roomOf: () => undefined,
-  })
-  cleanup.dispose(() => reloaded.dispose())
-  assert.equal(reloaded.getConfig().port, 17831)
-  const check = await reloaded.authenticate(req)
-  assert.equal(check.ok, true)
 })
 
 test('memory.js completes file and dir sync barriers around pending.json, step writes, journal appends, and .seen cursor', async (t) => {

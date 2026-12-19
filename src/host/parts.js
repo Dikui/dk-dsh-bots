@@ -4382,7 +4382,7 @@ export function install(rt) {
         return false
       }
     }
-    const resumeOrigin = resume || place.botId === undefined ? rt.holdImOrigin?.(agent.id) : undefined
+    const resumeOrigin = undefined
     let blockedRoomSeq
     if (contentBlocked && place.roomId !== undefined) {
       blockedRoomSeq = Number.isSafeInteger(recoveryRoomSeq) ? recoveryRoomSeq : rt.roomOf(place.roomId)?.seq
@@ -4406,11 +4406,6 @@ export function install(rt) {
       .finally(async () => {
         switches.delete(agent.id)
         if (job.moved) {
-          const retainedOrigin = job.kept === true && job.resumeOrigin !== undefined && (
-            state.switching[agent.id]?.handoffMeta?.resumeOrigin === job.resumeOrigin
-            || state.switching[agent.id]?.runtimeLostContext?.resumeOrigin === job.resumeOrigin
-          )
-          if (!job.originSent && !retainedOrigin) rt.dropImOrigin?.(job.resumeOrigin)
           // A move that had to put input back keeps the part marked for the restart/retry pass.
           if (job.kept !== true) {
             delete state.switching[agent.id]
@@ -4568,7 +4563,6 @@ export function install(rt) {
             scheduleHeldBackRetry()
           })
         }
-        if (!job.originSent) rt.dropImOrigin?.(job.resumeOrigin)
         await rt.save()
         if (job.roomId !== undefined) void rt.settleRoomReports?.(job.roomId).catch(error => rt.warn('ds-bot: settling reports after part switch failed: %s', error))
       })
@@ -4645,37 +4639,6 @@ export function install(rt) {
           job.kept = true
           rt.warn('ds-bot: earlier part %s not archived: %s', agent.id, error)
         })
-      // #732: the part switch itself succeeded once the fresh part exists and carries
-      // the input — even when archiving the old part failed transiently (the kept-part
-      // retry archives it later), which is exactly the degraded path where external
-      // consumers most need to know where the conversation went: they still see the
-      // blocked turn but the old Session may never appear archived. Consumers of DSH's
-      // turn stream otherwise only see a blocked turn and an archived Session; one
-      // explicit handoff event on the external API's event stream tells them where
-      // the conversation went.
-      if (job.moved) {
-        const reason = job.overflow ? 'overflow'
-          : job.contentBlocked ? 'content-blocked'
-          : job.manualClean ? 'manual-clean'
-          : job.runtimeLost ? 'runtime-lost'
-          : job.toolHistoryRepair ? 'tool-history-repair'
-          : job.folder ? 'folder'
-          : job.engine ? 'engine'
-          : job.cutoff ? 'cutoff'
-          : job.preset ? 'preset'
-          : job.failed !== undefined ? 'failure'
-          : job.hard ? 'context-full' : 'switch'
-        try {
-          rt.apiEmitGlobal?.('bot.part-switched', {
-            ...(job.botId !== undefined ? { botId: job.botId } : {}),
-            ...(job.roomId !== undefined ? { roomId: job.roomId } : {}),
-            fromSessionId: agent.id,
-            toSessionId: job.next ?? currentOf(job),
-            ...(job.partNumber !== undefined ? { part: job.partNumber } : {}),
-            reason,
-          })
-        } catch { /* event emission never aborts a switch */ }
-      }
     }
   }
 
@@ -5210,13 +5173,6 @@ export function install(rt) {
         await abortStaleCommit()
         return
       }
-      if (bot === undefined && job.resumeOrigin !== undefined) {
-        try {
-          rt.peekImOrigin?.(freshId, job.resumeOrigin)
-        } catch (error) {
-          rt.warn('ds-bot: IM origin for %s was not carried: %s', name, error)
-        }
-      }
     }
     // A model the user picked until now went to the earlier part, which was still the
     // Bot's; from here on a change goes to the fresh one. A refresh failure must not
@@ -5250,7 +5206,6 @@ export function install(rt) {
       autoSwitchChains.delete(agent.id)
     }
     if (job.contentBlocked) {
-      rt.stopBlockedPartRuns?.([...agent.inbox.nextStep, ...agent.inbox.nextTurn, ...job.carry])
       ctx.logger.info('ds-bot: %s started a clean part after a provider content block', name)
       return
     }
@@ -5425,7 +5380,6 @@ export function install(rt) {
       job.resume = true
       if (job.info === undefined && entry?.info !== undefined) job.info = entry.info
       if ((job.joined === undefined || job.joined.length === 0) && entry?.joined?.length) job.joined = [...entry.joined]
-      if (job.resumeOrigin === undefined) job.resumeOrigin = rt.holdImOrigin?.(agent.id)
     }
     return takeOverStep(agent, payload)
   }
@@ -5745,7 +5699,6 @@ export function install(rt) {
         raced.resume = true
         if (raced.info === undefined && entry.info !== undefined) raced.info = entry.info
         if ((raced.joined === undefined || raced.joined.length === 0) && entry.joined?.length) raced.joined = [...entry.joined]
-        if (raced.resumeOrigin === undefined) raced.resumeOrigin = rt.holdImOrigin?.(agent.id)
       }
       return takeOverStep(agent, payload)
     }
@@ -5947,7 +5900,6 @@ export function install(rt) {
         if (state.switching[agent.id] !== undefined) state.switching[agent.id].toolHistoryRepair = true
         if (running.info === undefined && entry.info !== undefined) running.info = entry.info
         if ((running.joined === undefined || running.joined.length === 0) && entry.joined?.length) running.joined = [...entry.joined]
-        if (running.resumeOrigin === undefined) running.resumeOrigin = rt.holdImOrigin?.(agent.id)
         return undefined
       }
       if (toolHistoryRecovered.has(agent.id)) {
@@ -6895,7 +6847,6 @@ export function install(rt) {
         ...(mergedBotAt !== undefined ? { lastBotAt: mergedBotAt } : {}),
         ...(mergedTurn !== undefined ? { latestTurn: mergedTurn } : {}),
       })
-      if (base.lastAt > 0 || base.preview !== '' || mergedTurn !== undefined) rt.notifyLive?.()
     } catch {
       if (tails.get(sessionId) === null) tails.delete(sessionId)
     }
@@ -7752,7 +7703,6 @@ export function install(rt) {
       }
     }
 
-    if (switched.length > 0) rt.notifyLive?.()
     return { roomId: room.id, explicit, switched, alreadyClean, skipped }
   }
 

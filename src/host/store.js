@@ -1064,7 +1064,6 @@ export function install(rt) {
   const notifyStoreSync = () => {
     rt.refreshCoordDb?.()
     rt.onStoreSync?.()
-    rt.onApiStoreSync?.()
     void rt.onPluginsStoreSync?.()
   }
   const syncReadOnly = () => {
@@ -1270,7 +1269,6 @@ export function install(rt) {
         }
         if (teamWriteAccess() === 'locked') {
           warn('ds-bot: the other dsh has closed; this one now saves the Bot team')
-          rt.publishLocalFeed?.('team-lock-takeover', {})
         }
         if (!stopped && stuck === undefined) {
           void rt.adoptLiveWork?.({ lazy: true }).catch(error => warn('ds-bot: adopting work after lock takeover failed: %s', error))
@@ -1814,7 +1812,6 @@ export function install(rt) {
     roomOwners,
     pastOwners,
     get isLocalAgentRef() { return rt.isLocalAgentRef },
-    get imView() { return rt.imView },
   }
   const ownershipTarget = () => (rt.chatOwners !== undefined ? rt : ownershipSource)
   const resolveSession = id => resolveBotSession(ownershipTarget(), id)
@@ -1927,7 +1924,7 @@ export function install(rt) {
   // answered by a message) stays in the chat, read-only: by the Session where it
   // was asked, its call id and how it closed. A card answered on the card shows
   // on its reply message.
-  const closeCard = (sessionId, card, outcome, input) => {
+  const closeCard = (sessionId, card, outcome) => {
     rt.resolveUserQuestionWait?.({
       sessionId,
       kind: card?.view !== undefined ? 'view' : 'question',
@@ -1935,7 +1932,6 @@ export function install(rt) {
       status: outcome === 'replied' ? 'resolved' : 'cancelled',
       resolution: { outcome },
     })
-    rt.onApiCardClosed?.(sessionId, card, input)
     if (typeof card?.callId !== 'string') return
     const target = typeof card.callSessionId === 'string' ? card.callSessionId : sessionId
     state.closedCards[target] = { ...own(state.closedCards, target), [card.callId]: outcome }

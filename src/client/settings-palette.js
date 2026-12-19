@@ -83,20 +83,6 @@ export const SEARCH_ENTRIES = [
   { id: 'groups', label: 'Group chats', group: 'Team', page: 'groups', icon: 'groups', isPage: true, keywords: 'room members admin group create 群聊 群组 成员 管理员' },
   { id: 'schedules', label: 'Scheduled tasks', group: 'Team', page: 'schedules', icon: 'schedules', isPage: true, keywords: 'cron timer automation schedule task 定时任务 计划任务 周期 自动执行' },
 
-  // Connect
-  { id: 'connectors', label: 'Connectors', group: 'Connect', page: 'connectors', icon: 'connectors', isPage: true, keywords: 'github mail email mailbox notion figma linear slack mcp 连接器 邮箱 应用 集成' },
-  { id: 'im', label: 'IM', group: 'Connect', page: 'im', icon: 'im', isPage: true, keywords: 'wechat weixin feishu dingtalk wecom qq telegram discord slack 微信 飞书 钉钉 企微 企业微信 聊天软件 即时通讯' },
-  { id: 'phone', label: 'Phone', group: 'Connect', page: 'phone', icon: 'phone', isPage: true, keywords: 'mobile app qr relay tailscale ssh android ios remote 手机 二维码 远控 配对 移动端' },
-  { id: 'phone-access', label: 'Phone access', group: 'Connect', section: 'Phone', page: 'phone', icon: 'phone', settingId: 'phone-access', keywords: 'phone access remote enable mobile 手机访问 开启手机远控 远程访问' },
-  { id: 'phone-mode', label: 'Connection mode', group: 'Connect', section: 'Phone', page: 'phone', icon: 'phone', settingId: 'phone-mode', keywords: 'connection mode relay tailscale ssh reverse tunnel custom server 连接方式 中继 服务器 反向隧道 内网穿透' },
-  { id: 'phone-pair', label: 'Pair a phone', group: 'Connect', section: 'Phone', page: 'phone', icon: 'phone', settingId: 'phone-pair', keywords: 'pair phone qr code scan 配对手机 显示二维码 扫码配对' },
-  { id: 'phone-devices', label: 'Paired devices', group: 'Connect', section: 'Phone', page: 'phone', icon: 'phone', settingId: 'phone-devices', keywords: 'paired devices phones revoke disconnect 已配对设备 手机列表' },
-  { id: 'api', label: 'API', group: 'Connect', page: 'api', icon: 'api', isPage: true, keywords: 'token port client external agent mcp api local server 端口 令牌 本地接口' },
-  { id: 'api-enable', label: 'Enable local API server', group: 'Connect', section: 'API', page: 'api', icon: 'api', settingId: 'api-enable', keywords: 'local api server port bind host http enable 启用本地 API 服务 端口 本地服务' },
-  { id: 'api-openai-compat', label: 'OpenAI compatibility', group: 'Connect', section: 'API', page: 'api', icon: 'api', settingId: 'api-openai-compat', keywords: 'openai compat v1 chat completions endpoint OpenAI 兼容 兼容接口' },
-  { id: 'api-tokens', label: 'Access tokens', group: 'Connect', section: 'API', page: 'api', icon: 'api', settingId: 'api-tokens', keywords: 'access tokens bearer api key create revoke 访问令牌 令牌 Token' },
-  { id: 'api-audit', label: 'Recent API activity', group: 'Connect', section: 'API', page: 'api', icon: 'api', settingId: 'api-audit', keywords: 'audit log api requests activity API 活动 审计日志 请求记录' },
-
   // Tools
   { id: 'computer', label: 'Computer use', group: 'Tools', page: 'computer', icon: 'computer', isPage: true, keywords: 'screen accessibility mouse keyboard desktop 电脑操控 屏幕 辅助功能 键鼠' },
   { id: 'computer-enabled', label: 'Let Bots use the computer', group: 'Tools', section: 'Computer use', page: 'computer', icon: 'computer', settingId: 'computer-enabled', keywords: 'enable computer use screen control mouse keyboard 允许 Bot 操控电脑 开启电脑操控' },
@@ -143,7 +129,7 @@ const SHORTCUT_KEYWORDS = {
   'stop-turn': 'stop generating cancel abort 停止生成 中断',
   settings: 'open settings preferences 打开设置',
 }
-const QUICK_IDS = ['general', 'appearance', 'models', 'bots', 'plugins', 'connectors', 'usage']
+const QUICK_IDS = ['general', 'appearance', 'models', 'bots', 'plugins', 'usage']
 const PER_KIND = 6
 const MAX_SETTING_HITS = 16
 

@@ -40,8 +40,7 @@ export function install(rt) {
     if (decision.kind === 'reject' || signal.aborted) return decision
     await rt.load()
     if (!rt.isBotSession(agent.id) || signal.aborted) return decision
-    const appended = rt.appendImChannelContext?.(decision.messages)
-    const base = appended && appended !== decision.messages ? { ...decision, messages: appended } : decision
+    const base = decision
     // A loaded DSH clock covers every step itself. Its listener may run before or
     // after this one (a reload reorders them), so its presence is read from its
     // projection, not from the messages added so far.

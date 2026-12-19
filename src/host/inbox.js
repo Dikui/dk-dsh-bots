@@ -36,7 +36,7 @@ export function inboxRoutes(rt) {
 
 export const INBOX_GROUPS = ['decide', 'fix', 'suggest']
 const GROUP_OF = {
-  approval: 'decide', question: 'decide', view: 'decide', secret: 'decide', connector: 'decide', mail: 'decide',
+  approval: 'decide', question: 'decide', view: 'decide', secret: 'decide',
   computer: 'decide', handoff: 'decide', goal: 'decide',
   blocked: 'fix', model: 'fix', 'room-paused': 'fix',
   learning: 'suggest',
@@ -121,7 +121,7 @@ export function install(rt) {
       add('view', card.id, card.askedAt, { ...owner, sessionId }, { text: clip(card.title), ...task(owner) })
     }
 
-    // Requests a Bot made through a card: a secret, a connector, an email to send.
+    // Requests a Bot made through a card (secrets).
     const pending = (map, each, sessionOf = (_botId, request) => request.sessionId) => {
       for (const [botId, list] of Object.entries(map ?? {})) {
         for (const request of Array.isArray(list) ? list : []) {
@@ -141,14 +141,6 @@ export function install(rt) {
       const [place, extra] = request.roomId === undefined ? requestPlace(botId, request) : [{ botId }, {}]
       add('secret', request.id, request.askedAt, place, { text: clip(request.name), need: request.kind === 'fill' ? 'fill' : 'allow', ...extra })
     }, (botId, request) => request.roomId === undefined ? request.sessionId : rt.actionableGroupSecretSession(botId, request))
-    pending(state.connectorRequests, (botId, request) => {
-      const [place, extra] = requestPlace(botId, request)
-      add('connector', request.id, request.askedAt, place, { text: clip(request.name || request.connectorId), connectorId: String(request.connectorId ?? ''), ...extra })
-    })
-    pending(state.mailRequests, (botId, request) => {
-      const [place, extra] = requestPlace(botId, request)
-      add('mail', request.id, request.askedAt, place, { text: clip(request.subject), to: clip(request.to), ...extra })
-    })
 
     // A Bot waiting for the user to let it use an app, or to finish a step in its
     // browser or on the computer that it handed over.

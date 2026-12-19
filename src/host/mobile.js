@@ -519,7 +519,6 @@ export function install(rt) {
     const notice = { seq, time: Date.now(), ...entry, text: noticeText(entry.text) }
     kept.push(notice)
     if (kept.length > NOTICES_KEPT) kept.splice(0, kept.length - NOTICES_KEPT)
-    rt.publishFeed?.('notice', notice)
     return notice
   }
 
@@ -534,7 +533,6 @@ export function install(rt) {
     if (roomTimers.has(roomId)) return
     const timer = setTimeout(() => {
       roomTimers.delete(roomId)
-      rt.publishFeed?.('room', { roomId })
     }, ROOM_SIGNAL_MS)
     // Not unref'd: the signal is due shortly and dispose clears it; an unref'd timer left
     // a client waiting on it with nothing else to keep the loop alive (Node 22).
@@ -599,7 +597,6 @@ export function install(rt) {
     if (liveTimer !== undefined) return
     liveTimer = setTimeout(() => {
       liveTimer = undefined
-      rt.publishFeed?.('live', {})
     }, LIVE_SIGNAL_MS)
   }
   const offApproval = rt.onApproval?.(() => liveChanged())

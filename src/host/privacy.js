@@ -6772,7 +6772,6 @@ export function install(rt) {
     'job_kill',
     'job_output',
     'request_permission',
-    'request_connector',
     'web_search',
     'web_fetch',
     'skill',
@@ -6783,18 +6782,6 @@ export function install(rt) {
     'computer_handoff',
     'browser_handoff',
     'read_own_chat',
-    'mail_list',
-    'mail_read',
-    'mail_send',
-    'mail_reply',
-    'x_read_timeline',
-    'x_post_tweet',
-    'x_search',
-    'x_like',
-    'x_retweet',
-    'x_reply',
-    'x_follow',
-    'x_user',
   ])
 
   const NON_FILE_URL_RE = /^(?:https?|mailto|data|wss?|ftp|urn|about|chrome|edge):/i

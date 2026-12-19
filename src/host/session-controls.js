@@ -45,7 +45,7 @@ function serializeQueueRows(nextTurn, project = message => message) {
 
 export function install(rt) {
   const { ctx } = rt
-  const notify = () => { rt.notifyLive?.() }
+  const notify = () => {}
   const isOwnedSession = sessionId => ownsBotJournal(rt, sessionId)
     || rt.selfOf?.(sessionId) !== undefined
     || rt.chatOwners?.has?.(sessionId) === true
@@ -99,8 +99,5 @@ export function install(rt) {
   Object.assign(rt, {
     userQuestionsView: () => [],
     sessionQueuesView,
-    // Kept as no-ops until src/host/feed.js is removed in Batch 3.
-    onLocalFeedLost: () => {},
-    onLocalFeedConnected: () => {},
   })
 }

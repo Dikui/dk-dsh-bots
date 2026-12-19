@@ -1172,8 +1172,6 @@ export function install(rt) {
       await rt.settleRoomBatches?.()
       recovery.roomRelayRecovered = true
       if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) return
-      await rt.reconcileApiRuns?.()
-      if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) return
       // Recover any delegation interrupted mid-`spawnBotHandoffTask` before session binding finished:
       // the previous process is gone so its foreground turn is no longer active; bind to the callee's
       // current chat session atomically so the generic sweep does not fail it as unresolvable.

@@ -30,7 +30,6 @@
     ],
     "secretsChanged": [
       "src/host/capabilities.js",
-      "src/host/connectors/index.js",
       "src/host/local-agents/index.js"
     ],
     "waitsForApproval": [
@@ -44,13 +43,7 @@
     "dispatchActivationCancelTimeoutMs": "test timing override in dsh-adapter.js",
     "dispatchActivationTimeoutMs": "test timing override in dsh-adapter.js and resume.js",
     "dispatchFlushTimeoutMs": "test timing override in dsh-adapter.js",
-    "eventsIngest": "optional event-driven router hook in api/routes.js",
-    "imRemoveDrainProbe": "test write-drain sync-point hook in im/index.js",
-    "imRuntimeWriteBarrier": "test write-barrier hook in im/index.js",
     "memorySnapshotBytes": "test/host memory snapshot size hook in parts.js",
-    "pushAllowLoopbackHttp": "test override allowing loopback push endpoints in phone.js",
-    "pushFetch": "test/host fetch override in phone.js",
-    "pushLookup": "test/host DNS lookup override in phone.js",
     "schedulerReconcileIntervalMs": "test timing override in dsh-adapter.js",
     "schedulerRetryInitialMs": "test timing override in dsh-adapter.js",
     "schedulerRetryMaxMs": "test timing override in dsh-adapter.js",

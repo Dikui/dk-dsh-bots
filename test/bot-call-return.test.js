@@ -11,7 +11,6 @@ import { isAckLikeText, isPassSentinelText, isSilentTurnText, isWorkTool, should
 import { FORWARDED_UNKNOWN_SOURCE_KIND } from '../src/host/context-messages.js'
 import { restoreReleasedV4Artifact } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import { isRelayContext, stripHeader } from '../src/client/text.js'
-import { BROWSER_ALLOWED } from '../src/shared/browser-endpoints.js'
 import { roomItems } from '../src/host/mobile.js'
 import { extractGroupSessionLines } from '../src/host/groups.js'
 
@@ -983,9 +982,6 @@ test('P1 #2, P1 #3, P1 #5: hard-signal stagnation pause/resume, client HEADER/RE
   assert.equal(stripHeader('[Stopped by Chief · no reply needed]\n停止原因'), '停止原因')
   assert.equal(isRelayContext({ source: { kind: 'bot', role: 'ask_back', senderSessionId: 'b' } }), true)
   assert.equal(isRelayContext({ source: { kind: 'bot', role: 'answer', senderSessionId: 'a' } }), true)
-  assert.equal(BROWSER_ALLOWED.has('resume-work'), true)
-  assert.equal(BROWSER_ALLOWED.has('cancel-work'), true)
-  assert.equal(BROWSER_ALLOWED.has('resume-room-pause'), true)
 
   const silentItems = rt.displayItems('b', [
     { type: 'user/message', seq: 1, time: 1, data: { content: textBlock('[Note from Chief · FYI only, no reply needed]\nhi'), source: { kind: SOURCE_KIND, role: 'note', silent: true, senderSessionId: 'a', senderName: 'Chief' } } },

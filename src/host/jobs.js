@@ -3,14 +3,12 @@
 // inspecting live logs in the desktop window never advances the model's cursor or
 // suppresses completion notices. Human cancellation passes `'cancelled by the user'`,
 // matching `@deepseek-ai/dsh-api-job-controller`.
-import { liveSessionIds } from './bot-identity.js'
-import { serviceOf, unwrapService } from './services.js'
+import { serviceOf } from './services.js'
 import { ownedJob, ownedJobs, ownsRuntimeSession } from './job-owner.js'
 import { installJobTools } from './job-tools.js'
 
 const SESSION_ID = /^[\w-]{1,128}$/
 const MAX_JOB_ID = 256
-const FEED_COALESCE_MS = 200
 const TERMINAL_STATUSES = new Set(['completed', 'killed', 'failed'])
 const NO_CHANNEL = Symbol('no-channel')
 
@@ -84,68 +82,11 @@ function chunksText(chunks) {
 export function install(rt) {
   const { ctx } = rt
 
-  const emitLocal = (event, data) => {
-    if (typeof rt.publishLocalFeed === 'function') rt.publishLocalFeed(event, data)
-    else rt.publishFeed?.(event, data)
-  }
-
-  const pendingNotices = new Map()
-
-  const scheduleNotice = (sessionId, jobId) => {
-    const key = sessionId
-    let entry = pendingNotices.get(key)
-    if (!entry) {
-      entry = { jobIds: new Set(), timer: null }
-      pendingNotices.set(key, entry)
-    }
-    if (jobId) entry.jobIds.add(String(jobId))
-    if (entry.timer !== null) return
-    entry.timer = setTimeout(() => {
-      pendingNotices.delete(key)
-      if (!ownsRuntimeSession(rt, sessionId)) return
-      const singleJobId = entry.jobIds.size === 1 ? [...entry.jobIds][0] : undefined
-      emitLocal('jobs', {
-        ...(sessionId ? { sessionId } : {}),
-        ...(singleJobId ? { jobId: singleJobId } : {}),
-      })
-    }, FEED_COALESCE_MS)
-    entry.timer.unref?.()
-  }
-
-  const subscriptions = new Map()
-  let source
   let disposed = false
-  const attachEvents = () => {
-    const jobs = disposed ? undefined : serviceOf(ctx, 'jobs')
-    const current = unwrapService(jobs)
-    for (const [id, off] of subscriptions) {
-      if (current === source && !disposed && ownsRuntimeSession(rt, id)) continue
-      subscriptions.delete(id)
-      clearTimeout(pendingNotices.get(id)?.timer)
-      pendingNotices.delete(id)
-      try { off?.() } catch { /* service already disposed */ }
-    }
-    source = current
-    if (typeof jobs?.events?.subscribe !== 'function') return
-    for (const id of liveSessionIds(rt)) {
-      if (!ownsRuntimeSession(rt, id) || subscriptions.has(id)) continue
-      try {
-        const off = jobs.events.subscribe({ owner: id }, event => {
-          const job = event?.type === 'output' ? event : event?.job
-          if (!disposed && current === source && job?.owner === id && ownsRuntimeSession(rt, id)) scheduleNotice(id, job.id)
-        })
-        subscriptions.set(id, off)
-      } catch { /* optional event service; retry on next sync */ }
-    }
-  }
-  rt.syncJobOwners = attachEvents
-  attachEvents()
+  rt.syncJobOwners = () => {}
 
   ctx.effect?.(() => () => {
-    for (const entry of pendingNotices.values()) clearTimeout(entry.timer)
-    pendingNotices.clear()
     disposed = true
-    attachEvents()
   }, 'ds-bot: background jobs')
 
   async function jobEndpoint(name, body = {}) {
@@ -154,7 +95,6 @@ export function install(rt) {
     if (disposed || !ownsRuntimeSession(rt, sessionId)) throw notFound('Bot session not found')
     await rt.loadSecrets()
     if (disposed || !ownsRuntimeSession(rt, sessionId)) throw notFound('Bot session not found')
-    attachEvents()
     const jobs = serviceOf(ctx, 'jobs')
     const projectJob = (sessionId, job) => {
       const view = cleanJobView(job)

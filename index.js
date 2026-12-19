@@ -52,7 +52,6 @@ import * as browserPlugins from './src/host/browser-plugins.js'
 import * as computer from './src/host/computer/index.js'
 import * as inbox from './src/host/inbox.js'
 import * as secrets from './src/host/secrets.js'
-import * as connectors from './src/host/connectors/index.js'
 import * as capabilities from './src/host/capabilities.js'
 import * as plugins from './src/host/plugins/index.js'
 import * as learning from './src/host/learning.js'
@@ -61,18 +60,14 @@ import * as providerGate from './src/host/provider-gate.js'
 import * as requestTags from './src/host/request-tags.js'
 import * as usage from './src/host/usage.js'
 import * as thinking from './src/host/thinking.js'
-import * as phone from './src/host/phone.js'
 import * as channel from './src/host/channel.js'
 import * as remote from './src/host/remote.js'
 import * as mobile from './src/host/mobile.js'
-import * as feed from './src/host/feed.js'
 import * as fonts from './src/host/fonts.js'
 import * as deepViewAssets from './src/host/deep-view-assets.js'
 import * as sessionFollow from './src/host/session-follow.js'
 import * as sessionControls from './src/host/session-controls.js'
 import * as jobs from './src/host/jobs.js'
-import * as im from './src/host/im/index.js'
-import * as externalApi from './src/host/api/index.js'
 import * as goalSkills from './src/host/goal-skills.js'
 import * as legacyRoutes from './src/host/legacy-routes.js'
 import * as localAgents from './src/host/local-agents/index.js'
@@ -91,7 +86,7 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, phone, im, externalApi, channel, remote, goalSkills, legacyRoutes, localAgents]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, fonts, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes, localAgents]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.

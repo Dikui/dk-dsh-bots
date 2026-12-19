@@ -10,7 +10,7 @@ import {
   TASK_HIDDEN_TEAM_TOOLS,
   VAULT_SHELL_TOOL,
 } from './constants.js'
-import { CONNECTOR_OFF_TARGETS, isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
+import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { isPrivateBot, resolveBotType, resolveSession } from './bot-identity.js'
 import { serviceOf } from './services.js'
 
@@ -340,14 +340,8 @@ function botRecordOf(rt, botId) {
   return rt?.botOf?.(botId) ?? own(rt?.state?.bots, botId)
 }
 
-function connectorPrefixesFor(rt, botId) {
-  if (!botId) return []
-  const raw = rt?.connectorOffFor?.(botId) ?? []
-  return Array.isArray(raw) ? raw.filter(Boolean) : []
-}
-
-function matchesConnectorPrefix(toolName, prefixes) {
-  return typeof toolName === 'string' && prefixes.some(prefix => prefix && toolName.startsWith(prefix))
+function connectorPrefixesFor() {
+  return []
 }
 
 function isComputerConflict(rt, sessionId, toolName, resolved) {
@@ -424,7 +418,6 @@ function isBotOwnedToolName(rt, sessionId, toolName, held) {
 }
 
 const UNOWNED_CONFLICT_TOOLS = new Set(['job_list', 'job_kill', 'job_output'])
-const X_CONNECTOR_PREFIX = 'x_'
 
 function isSubagentConflict(toolName) {
   return typeof toolName === 'string' && toolName.startsWith('subagent')
@@ -453,27 +446,8 @@ export function isAllowlistIsolation(rt, sessionId, { resolved = resolveSession(
   return normalizeDshAccess(record?.dshAccess).mode !== 'inherit'
 }
 
-export function isBotConnectorDisabled(rt, botId, toolName, { isOwnedTool = false, toolDef } = {}) {
-  if (!botId || typeof toolName !== 'string') return false
-  const rawFn = rt?.connectorOffFor
-  if (typeof rawFn !== 'function') return false
-  const targetFn = rawFn[CONNECTOR_OFF_TARGETS]
-  if (typeof targetFn === 'function') {
-    const targets = targetFn(botId)
-    if (!targets) return false
-    const mcpServers = Array.isArray(targets.mcpServers) ? targets.mcpServers : []
-    for (const server of mcpServers) {
-      if (
-        isBotConnectorTool(rt, toolName, { server, toolDef })
-        || (isOwnedTool && toolName.startsWith(`mcp__${server}__`))
-      ) {
-        return true
-      }
-    }
-    const directPrefixes = Array.isArray(targets.directPrefixes) ? targets.directPrefixes : []
-    return directPrefixes.some(prefix => prefix && toolName.startsWith(prefix))
-  }
-  return matchesConnectorPrefix(toolName, connectorPrefixesFor(rt, botId))
+export function isBotConnectorDisabled() {
+  return false
 }
 
 export function matchesDshDeny(rt, toolName, dshAccess, { isBotConnector = false, isOwnedTool = false } = {}) {
@@ -484,7 +458,7 @@ export function matchesDshDeny(rt, toolName, dshAccess, { isBotConnector = false
       if (
         isBotConnectorTool(rt, toolName, { server: connId })
         || (connId === 'mail' && typeof toolName === 'string' && toolName.startsWith('mail_'))
-        || (connId === 'x' && typeof toolName === 'string' && (toolName.startsWith(X_CONNECTOR_PREFIX) || toolName === 'x_post'))
+        || (connId === 'x' && typeof toolName === 'string' && (toolName.startsWith('x_') || toolName === 'x_post'))
         || (isOwnedTool && typeof toolName === 'string' && toolName.startsWith(`mcp__${connId}__`))
       ) {
         return true

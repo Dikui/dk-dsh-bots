@@ -1,8 +1,7 @@
 // Official brand marks and clean domain metadata for DS Bot's Plugins panel.
 // - Playwright mark: official SVG paths from playwright.dev/img/playwright-logo.svg (Apache-2.0)
 // - Chrome mark: clean 4-color Chrome wheel for Chrome DevTools MCP
-// Marks render in calm grayscale when inactive and bloom into full color on
-// activation, matching Connectors (connectors-page.js).
+// Marks render in calm grayscale when inactive and bloom into full color on activation.
 import { createElement as h } from 'react'
 import { isExternalBrowserPlugin } from './browser-plugin-mode.js'
 

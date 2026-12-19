@@ -12,7 +12,6 @@ import {
   isApprovalDrawnInSession,
 } from './approval-match.js'
 import { AppAccessTail, ComputerHandoffTail } from './computer.js'
-import { ConnectorTail, MailTail } from './connectors.js'
 import { HandoffTail } from './handoff-card.js'
 import { LearningTail } from './learning-card.js'
 import { ModelChoiceTail } from './model-menu.js'
@@ -92,18 +91,6 @@ export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
     order: TAIL_ORDER.REQUEST_SECRET,
     scope: 'dm',
     render: ctx => h(SecretTail, { ctx }),
-  },
-  {
-    kind: 'request_connector',
-    order: TAIL_ORDER.REQUEST_CONNECTOR,
-    scope: 'dm',
-    render: ctx => h(ConnectorTail, { ctx }),
-  },
-  {
-    kind: 'mail_send',
-    order: TAIL_ORDER.MAIL_SEND,
-    scope: 'dm',
-    render: ctx => h(MailTail, { ctx }),
   },
   {
     kind: 'browser_handoff',

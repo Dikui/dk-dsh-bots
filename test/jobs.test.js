@@ -212,46 +212,6 @@ test('job-list, non-consuming job-read (preserving channel, gapBefore, spillPath
   }
 })
 
-test('jobs.events output notices forward event.owner and event.id into local SSE feed', async () => {
-  const jobs = makeFakeJobs()
-  const localEvents = []
-  const disposers = []
-  const ctx = {
-    get: name => (name === 'jobs' ? jobs.service : undefined),
-    effect: fn => { disposers.push(fn()) },
-  }
-  const rt = {
-    ctx,
-    chatOwners: new Map([['m1', 'm1']]),
-    readOnly: () => undefined,
-    publishLocalFeed: (event, data) => { localEvents.push({ event, data }) },
-  }
-  installJobs(rt)
-  try {
-    // Single-job DSH output event carries owner & id at top level (not under event.job).
-    jobs.emit({ type: 'output', id: 'job-1', owner: 'm1', total: 3 })
-    jobs.emit({ type: 'output', id: 'native', owner: 'native', total: 3 })
-    jobs.emit({ type: 'output', id: 'unowned', total: 3 })
-    await new Promise(resolve => setTimeout(resolve, 250))
-    assert.deepEqual(localEvents, [{ event: 'jobs', data: { sessionId: 'm1', jobId: 'job-1' } }])
-
-    // Multiple jobs changing for the same session within the coalesce window emit session-level notice.
-    localEvents.length = 0
-    jobs.emit({ type: 'output', id: 'job-1', owner: 'm1', total: 4 })
-    jobs.emit({ type: 'output', id: 'job-2', owner: 'm1', total: 1 })
-    await new Promise(resolve => setTimeout(resolve, 250))
-    assert.deepEqual(localEvents, [{ event: 'jobs', data: { sessionId: 'm1' } }])
-    localEvents.length = 0
-    jobs.emit({ type: 'output', id: 'job-2', owner: 'm1', total: 4 })
-    rt.chatOwners.clear()
-    rt.syncJobOwners()
-    await new Promise(resolve => setTimeout(resolve, 250))
-    assert.deepEqual(localEvents, [])
-  } finally {
-    for (const d of disposers) d?.()
-  }
-})
-
 test('Bot job tools reject foreign and shared jobs even when a registry returns them', async () => {
   const { service, store } = makeFakeJobs()
   const foreign = [{ id: 'global' }, { id: 'other', owner: 'm2' }, { id: 'native', owner: 'native' }]

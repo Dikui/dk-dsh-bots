@@ -52,8 +52,6 @@ import { FailureCell, TURN_ERROR_CSS } from './turn-error.js'
 import { coversConversation, Overlays } from './overlays.js'
 import { BROWSER_CSS } from './browser-pane.js'
 import { SECRET_CSS } from './secret-card.js'
-import { CONNECTOR_CSS } from './connectors.js'
-import { CONNECTORS_PAGE_CSS } from './connectors-page.js'
 import { DSH_MODELS_CSS } from './dsh-models-page.js'
 import { LearningTurnTail, PendingLearning, LEARNING_CSS } from './learning-card.js'
 import { MODEL_CSS } from './model-menu.js'
@@ -94,7 +92,6 @@ import { APPROVAL_CARD_CSS } from './approval-card.js'
 import { TASK_CSS } from './task-board.js'
 import { DELEGATIONS_CSS } from './group-delegations.js'
 import { GROUP_ACTIVITY_CSS } from './group-activity.js'
-import { IM_CSS } from './im-page.js'
 import { GOAL_CSS } from './goal.js'
 import { BotMention, USER_MESSAGE_CSS, UserMessageCell, canDrawUserMessages, installUserBubble } from './user-message.js'
 import { BOT_MENTION_ID, installBotMentionRule } from './user-text-rule.js'
@@ -1076,7 +1073,7 @@ export function apply(ctx) {
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
     [WORKER_CSS, 'workers'],
-    [SECRET_CSS + CONNECTOR_CSS + CONNECTORS_PAGE_CSS + DSH_MODELS_CSS, 'secrets'],
+    [SECRET_CSS + DSH_MODELS_CSS, 'secrets'],
     [LEARNING_CSS, 'learning'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
     [USAGE_CSS, 'usage'],
@@ -1091,7 +1088,6 @@ export function apply(ctx) {
     [GROUP_ACTIVITY_CSS, 'group-activity'],
     [PASTE_CSS + DSH_PASTE_CSS, 'paste'],
     [OPENING_CSS, 'opening'],
-    [IM_CSS, 'im'],
     [GOAL_CSS, 'goal'],
     [USER_MESSAGE_CSS, 'user-messages'],
     [WIDGET_CSS, 'widgets'],

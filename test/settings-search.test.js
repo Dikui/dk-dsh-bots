@@ -243,7 +243,6 @@ test('searchHits finds real granular settings across pages in both Chinese and E
   setLocale('en')
   assert.equal(searchHits('show thinking', { roster, dsh: dshDesktop })[0]?.id, 'show-thinking')
   assert.equal(searchHits('approval model', { roster, dsh: dshDesktop })[0]?.id, 'approval-model')
-  assert.equal(searchHits('openai compatibility', { roster, dsh: dshDesktop })[0]?.id, 'api-openai-compat')
   assert.equal(searchHits('toggle sidebar', { roster, dsh: dshDesktop })[0]?.id, 'shortcut:sidebar')
 
   // Desktop-only items stay hidden when ownWindow is false, unless hosted by a matching DSH item.
@@ -331,8 +330,6 @@ test('every settingId declared in SEARCH_ENTRIES has a matching anchor in client
     'src/client/computer.js',
     'src/client/browser-settings.js',
     'src/client/secret-card.js',
-    'src/client/phone-page.js',
-    'src/client/api-page.js',
     'src/client/error-toast.js',
     'src/client/capability-settings.js',
     'src/client/notifications.js',

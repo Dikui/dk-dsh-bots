@@ -53,14 +53,14 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
   'create_group', 'update_group', 'delete_group', 'group_relay',
   'delegate_work', 'cancel_work', 'ask_back', 'answer_work', 'post_to_group', 'send_message',
   'ask_user', 'show_view', 'present', 'open_canvas', 'open_reader',
-  'request_secret', 'request_connector', 'retry_connector',
+  'request_secret',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
   'subagent', 'subagent_fork',
   'install_plugin', 'uninstall_plugin', 'plugin_manager',
   'bot_remember', 'bot_forget',
   'group_goal', 'group_task', 'group_todo',
-  'mail_send', 'browser_handoff', 'computer_handoff',
+  'browser_handoff', 'computer_handoff',
 ])
 
 const GROUP_DISALLOWED_SCRIPT_TOOLS = new Set(['read_own_chat'])

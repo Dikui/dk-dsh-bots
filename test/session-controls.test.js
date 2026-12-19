@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { remoteState } from '../src/host/phone.js'
 import { createRemoteService } from '../src/host/remote.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -767,11 +766,6 @@ test('remote state strips userQuestions and sessionQueues across channel, phone,
   const channelRemote = (await h.rt.channelCall('state', {}, undefined, true)).value
   assert.equal('userQuestions' in channelRemote, false, 'channel remote state must omit userQuestions')
   assert.equal('sessionQueues' in channelRemote, false, 'channel remote state must omit sessionQueues')
-
-  // 2. phone.js remoteState():
-  const phoneView = remoteState(localState)
-  assert.equal('userQuestions' in phoneView, false, 'phone remoteState must omit userQuestions')
-  assert.equal('sessionQueues' in phoneView, false, 'phone remoteState must omit sessionQueues')
 
   // 3. remote.js DsBotRemote.call('state') used by remote browser:
   const RemoteClass = createRemoteService(h.rt)

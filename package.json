@@ -45,14 +45,13 @@
     "src/shared/",
     "src/deep-view/",
     "client.js",
-    "link.js",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
     "NOTICE"
   ],
   "scripts": {
-    "build": "node scripts/build-client.mjs && node scripts/build-link.mjs",
+    "build": "node scripts/build-client.mjs",
     "test": "node scripts/test-package.mjs",
     "test:windows": "node --import ./test/harness-resolve.mjs --test --test-concurrency=2 --test-timeout=120000 --test-force-exit \"test/*.test.js\"",
     "test:windows:shard": "node scripts/run-tests-shard.mjs",
@@ -181,10 +180,6 @@
     "semver": "^7.8.6",
     "undici": "8.11.2",
     "ws": "8.18.3"
-  },
-  "bin": {
-    "dk-bots": "./bin/ds-bot-cli.mjs",
-    "dk-bots-mcp": "./bin/ds-bot-mcp.mjs"
   },
   "private": true
 }

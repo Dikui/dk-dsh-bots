@@ -381,7 +381,7 @@ test('group settings distinguish user mentions from admin assignments', async ()
   })
 })
 
-test('SettingsDialog opens on Overview, lists 9 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
+test('SettingsDialog opens on Overview, lists 8 nav groups, and switches discrete domain tabs for every legacy deep link', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -418,7 +418,7 @@ test('SettingsDialog opens on Overview, lists 9 nav groups, and switches discret
     assert.equal(textOf(findAll(home, n => n.type === 'h2')[0]), 'Overview')
     const nav = findAll(home, n => n.type === 'nav' && n.props?.className === 'bt-settings-nav')[0]
     const labels = findAll(nav, n => n.props?.className === 'bt-settings-label').map(textOf)
-    assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Connect', 'Tools', 'Plugins', 'Usage'])
+    assert.deepEqual(labels, ['Overview', 'General', 'Appearance', 'Models', 'Team', 'Tools', 'Plugins', 'Usage'])
     // Team shows its count.
     assert.equal(textOf(findAll(nav, n => n.props?.className === 'bt-settings-count')[0]), '2')
     assert.equal(findAll(home, n => n.type === 'section' && n.props?.className === 'bt-ov-tiles').length, 1)
@@ -457,10 +457,6 @@ test('SettingsDialog opens on Overview, lists 9 nav groups, and switches discret
       ['bots', 'Team', 'Bots'],
       ['groups', 'Team', 'Group chats'],
       ['schedules', 'Team', 'Scheduled tasks'],
-      ['connectors', 'Connect', 'Connectors'],
-      ['im', 'Connect', 'IM'],
-      ['phone', 'Connect', 'Phone'],
-      ['api', 'Connect', 'API'],
       ['computer', 'Tools', 'Computer use'],
       ['browser', 'Tools', 'Browser'],
       ['capabilities', 'Tools', 'Capabilities'],
@@ -751,7 +747,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     // Every data-tour target referenced by settings-tour.js exists in client source.
     const clientDir = join(repoRoot, 'src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
-    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'bots', 'groups', 'schedules', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
+    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'bots', 'groups', 'schedules', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
     for (const mode of modes) {
       for (const step of stepsForTour(mode, { hasProviders: true, hasAdvancedModels: true })) {
         const present = allClientSource.includes(`'${step.target}'`) || allClientSource.includes(`"${step.target}"`)
@@ -964,163 +960,6 @@ test('SettingsTour scrolls off-screen targets into view before clipping, tracks 
       globalThis.MutationObserver = prevMO
       globalThis.requestAnimationFrame = prevRaf
     }
-  })
-})
-
-test('PhonePage supports 4 connection modes, one-click Turn on & pair, and relay/Tailscale/SSH controls', async () => {
-  const code = await loadBundle("export { PhonePage } from './src/client/phone-page.js'")
-  await withGlobals(async () => {
-    const harness = makeStatefulReact()
-    const mod = { exports: {} }
-    new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (
-      id === '@deepseek-ai/dsh-client-ui-primitives' ? primitivesStub : harness.React
-    ))
-    const { PhonePage } = mod.exports
-
-    const Section = ({ title, children }) => harness.React.createElement('section', null, harness.React.createElement('h3', null, title), children)
-    const Row = ({ label, hint, children }) => harness.React.createElement('div', null, harness.React.createElement('span', null, label), hint ? harness.React.createElement('span', null, hint) : null, children)
-
-    const calls = []
-    const actions = {
-      phoneSet: patch => { calls.push(['set', patch]); return Promise.resolve() },
-      phonePair: () => { calls.push(['pair']); return Promise.resolve() },
-      phonePairCancel: () => Promise.resolve(),
-      phoneRemove: () => Promise.resolve(),
-      phoneProbe: () => { calls.push(['probe']); return Promise.resolve() },
-      phoneTest: url => { calls.push(['test', url]); return Promise.resolve({ ok: true, latencyMs: 24, authMode: 'off' }) },
-    }
-
-    let phone = { mode: 'official', on: false, status: 'off', server: 'wss://relay.dsbot.app/v1/link', customServer: '', phones: [], pairing: null }
-    const draw = () => harness.render(harness.React.createElement(PhonePage, {
-      roster: { phone }, actions, Section, Row,
-    }))
-
-    let tree = draw()
-    assert.equal(findAll(tree, n => n.type === 'a' && textOf(n) === 'Download').length, 1)
-    // Official mode keeps custom relay input hidden.
-    assert.equal(findAll(tree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server').length, 0)
-
-    // Switch to Custom relay via Segmented mode picker.
-    const customBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Custom relay')[0]
-    assert.ok(customBtn)
-    customBtn.props.onClick()
-    assert.deepEqual(calls, [['set', { mode: 'custom-relay' }]])
-    calls.length = 0
-
-    phone = { ...phone, mode: 'custom-relay' }
-    tree = draw()
-    const serverInput = findAll(tree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server')[0]
-    assert.ok(serverInput)
-    serverInput.props.onChange({ target: { value: 'wss://my-relay.example/v1/link' } })
-    tree = draw()
-    const testBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Test')[0]
-    assert.ok(testBtn)
-    testBtn.props.onClick()
-    await new Promise(resolve => setImmediate(resolve))
-    tree = draw()
-    assert.deepEqual(calls, [['test', 'wss://my-relay.example/v1/link']])
-    assert.match(textOf(tree), /Reachable \(24 ms\)/)
-    calls.length = 0
-
-    // Click Turn on & pair while phone access is off.
-    const pairBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Turn on & pair')[0]
-    assert.ok(pairBtn)
-    assert.equal(pairBtn.props.disabled, false)
-    pairBtn.props.onClick()
-    assert.deepEqual(calls, [['set', { on: true }]])
-
-    // Once phone comes online, pairing starts automatically.
-    phone = { ...phone, on: true, status: 'online' }
-    tree = draw()
-    assert.deepEqual(calls, [['set', { on: true }], ['pair']])
-    // Relay online with 0 connected phones reads Ready, not Phone online.
-    assert.match(textOf(tree), /Ready/)
-    assert.doesNotMatch(textOf(tree), /Phone online/)
-    calls.length = 0
-
-    // Tailscale mode triggers probe automatically when probe is missing and renders HTTPS toggle.
-    phone = {
-      ...phone,
-      mode: 'tailscale',
-      tailscale: { useServe: true, servePort: 8443, localPort: 8789, publicUrl: '' },
-      server: 'wss://mac.tail123.ts.net:8443/v1/link',
-      webSupported: false,
-    }
-    tree = draw()
-    assert.deepEqual(calls, [['probe']])
-    assert.match(textOf(tree), /Tailscale HTTPS/)
-    assert.match(textOf(tree), /wss:\/\/mac\.tail123\.ts\.net:8443\/v1\/link/)
-
-    // SSH mode displays copyable ssh command and reverse tunnel toggle.
-    phone = {
-      ...phone,
-      mode: 'ssh',
-      ssh: {
-        managed: true,
-        target: 'alice@vps.example',
-        sshPort: 22,
-        identityFile: '',
-        remoteBind: '127.0.0.1',
-        remotePort: 8787,
-        localPort: 8789,
-        publicUrl: 'wss://bot.example/v1/link',
-        commands: {
-          localForward: 'ssh -N -L 8789:127.0.0.1:8789 desk',
-          reverseForward: 'ssh -N -R 127.0.0.1:8787:127.0.0.1:8789 alice@vps.example',
-        },
-      },
-      probe: { tailscale: { running: false }, ssh: { available: true } },
-    }
-    tree = draw()
-    assert.match(textOf(tree), /Reverse tunnel/)
-    assert.match(textOf(tree), /ssh -N -R 127\.0\.0\.1:8787:127\.0\.0\.1:8789 alice@vps\.example/)
-
-    // Failed phoneSet clears wantPair and keeps error visible.
-    harness.unmount()
-    const failingActions = {
-      phoneSet: () => Promise.reject(new Error('host locked')),
-      phonePair: () => Promise.resolve(),
-      phonePairCancel: () => Promise.resolve(),
-      phoneRemove: () => Promise.resolve(),
-    }
-    phone = { mode: 'custom-relay', on: false, status: 'off', server: '', customServer: '', phones: [], pairing: null }
-    const drawFail = () => harness.render(harness.React.createElement(PhonePage, {
-      roster: { phone }, actions: failingActions, Section, Row,
-    }))
-    let failTree = drawFail()
-    findAll(failTree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server')[0].props.onChange({ target: { value: 'wss://bad.example' } })
-    failTree = drawFail()
-    findAll(failTree, n => n.type === 'button' && textOf(n) === 'Save')[0].props.onClick()
-    await new Promise(resolve => setImmediate(resolve))
-    failTree = drawFail()
-    assert.equal(findAll(failTree, n => n.type === 'input' && n.props?.['aria-label'] === 'Server').length, 1, 'failed save must keep server input visible')
-    assert.match(textOf(failTree), /host locked/)
-
-    findAll(failTree, n => n.type === 'button' && textOf(n) === 'Turn on & pair')[0].props.onClick()
-    await new Promise(resolve => setImmediate(resolve))
-    failTree = drawFail()
-    assert.ok(findAll(failTree, n => n.type === 'button' && textOf(n) === 'Turn on & pair').length === 1, 'failed phoneSet must clear wantPair')
-
-    // Browser pairing retains relay trust warning in relay mode.
-    harness.unmount()
-    phone = {
-      mode: 'custom-relay',
-      on: true,
-      status: 'online',
-      server: 'wss://relay.example/v1/link',
-      customServer: 'wss://relay.example/v1/link',
-      webSupported: true,
-      phones: [{ id: 'p1', name: 'Pixel', connected: true, pairedAt: Date.now() }],
-      pairing: { uri: 'dsbot://pair?t=1', browserUri: '#pair=1', expiresAt: Date.now() + 60_000 },
-    }
-    const pairTree = draw()
-    assert.match(textOf(pairTree), /Phone online/)
-    assert.match(textOf(pairTree), /Only use a Server you trust/)
-    const download = findAll(pairTree, n => n.type === 'a' && textOf(n) === 'Download')
-    assert.equal(download.length, 1)
-    assert.equal(download[0].props.href, 'https://github.com/Fei-Craft/DS-Bot/releases/latest')
-    assert.equal(findAll(pairTree, n => n.props?.['aria-label'] === 'Pairing QR code').length, 1)
-    harness.unmount()
   })
 })
 

@@ -1,6 +1,6 @@
 import { Component, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
-import { ApiIcon, BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, ConnectorIcon, GlobeIcon, KeyboardIcon, LayersIcon, MonitorIcon, OverviewIcon, PaletteIcon, PhoneIcon, PlusIcon, PuzzleIcon, SearchIcon, SendIcon, SlidersIcon, TerminalIcon, SETTINGS_ICONS } from './icons.js'
+import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, GlobeIcon, KeyboardIcon, LayersIcon, MonitorIcon, OverviewIcon, PaletteIcon, PlusIcon, PuzzleIcon, SearchIcon, SlidersIcon, TerminalIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { AgentBadge } from './agent-badge.js'
 import { modelLine } from './bot-models-page.js'
@@ -26,22 +26,18 @@ import { isShortcutRecording } from './shortcuts-model.js'
 import { isImeComposing } from './enter-key.js'
 import { closeActiveQuotaPopover, warmClientQuotas } from './quota-strip.js'
 import {
-  ApiPage,
   AppearancePage,
   BotModelsPage,
   BotSettingsForm,
   BrowserPage,
   CapabilitiesPage,
   ComputerPage,
-  ConnectorsPage,
   CreateBot,
   GroupSettingsForm,
-  ImPage,
   KeptPrivateSection,
   LocalAgentsPage,
   NewGroupForm,
   OverviewPage,
-  PhonePage,
   PluginsPage,
   DshModelsPage,
   SchedulesPage,
@@ -76,13 +72,6 @@ const NAV_GROUPS = [
     section: 'main',
   },
   {
-    id: 'connect',
-    label: 'Connect',
-    icon: 'connectors',
-    pages: [['connectors', 'Connectors'], ['im', 'IM'], ['phone', 'Phone'], ['api', 'API']],
-    section: 'main',
-  },
-  {
     id: 'tools',
     label: 'Tools',
     icon: 'capabilities',
@@ -94,7 +83,7 @@ const NAV_GROUPS = [
 ]
 
 // `guide` was the landing page before Overview.
-const GROUP_ALIASES = { team: 'bots', connect: 'connectors', tools: 'computer', guide: 'overview' }
+const GROUP_ALIASES = { team: 'bots', tools: 'computer', guide: 'overview' }
 
 // DSH General rows placed in Appearance, New Bots, or Basics; the rest go under Advanced.
 const LOOK_ITEMS = ['appearance', 'font-size']
@@ -103,7 +92,7 @@ const BASIC_ITEMS = ['language', 'composer-enter']
 const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => row.id === id)).map(id => dshItem(dsh, id))
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
-const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, browser: GlobeIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon }
+const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, capabilities: BlocksIcon, browser: GlobeIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon }
 
 // What each MEMORY.md holds by default, in characters of entry text.
 const MEMORY_SIZES = [
@@ -579,7 +568,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
   const usableModels = (roster.models ?? []).filter(entry => entry.needsKey !== true && !isLocalRoute(entry.ref))
   const needsModel = usableModels.length === 0 && (roster.bots ?? []).some(bot => !isLocalRoute(bot.model ?? bot.appliedModel))
   const keyMissing = (roster.models ?? []).some(entry => entry.needsKey === true && (roster.bots ?? []).some(one => (one.model ?? one.appliedModel) === entry.ref))
-  const phoneConnected = Boolean(roster.phone?.on && roster.phone?.status === 'online' && (roster.phone?.phones ?? []).some(entry => entry.connected))
 
   const pickHit = (hit) => {
     if (!hit) return
@@ -1002,7 +990,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
 
   const groupStatus = (groupId) => {
     if (groupId === 'models' && (needsModel || keyMissing)) return h('span', { className: 'bt-settings-dot', 'data-tone': 'warn', role: 'img', 'aria-label': t('Needs your attention') })
-    if (groupId === 'connect' && phoneConnected) return h('span', { className: 'bt-settings-dot', 'data-tone': 'ok', role: 'img', 'aria-label': t('Phone online') })
     if (groupId === 'team' && (roster.bots?.length ?? 0) > 0) return h('span', { className: 'bt-settings-count' }, roster.bots.length)
     if (groupId === 'plugins' && roster.plugins?.pendingRestart) return h('span', { className: 'bt-settings-dot', 'data-tone': 'warn', role: 'img', 'aria-label': t('Restart required') })
     return null
@@ -1052,10 +1039,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       case 'bots': return h(BotsPage, { roster, actions, run })
       case 'groups': return h(GroupsPage, { roster, actions, run })
       case 'schedules': return h(SchedulesPage, { key: request('schedules')?.key ?? 'schedules', roster, actions, start: request('schedules')?.id })
-      case 'connectors': return h(ConnectorsPage, { roster, actions })
-      case 'im': return h(ImPage, { roster, actions })
-      case 'phone': return h(PhonePage, { roster, actions, Section: SetSection, Row: SetRow })
-      case 'api': return h(ApiPage, { roster, actions, Section: SetSection, Row: SetRow })
       case 'computer': return h(ComputerPage, { roster, actions, run, Section: SetSection, Row: SetRow, Switch })
       case 'browser': return h(BrowserPage, { roster, actions, run, Section: SetSection, Row: SetRow })
       case 'capabilities': return h(CapabilitiesPage, { roster, actions, run })
@@ -1063,7 +1046,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       default: return null
     }
   }
-  const beta = key => (key === 'phone' ? h('span', { className: 'bt-tag bt-tab-tag' }, t('Beta')) : null)
 
   const body = () => {
     if (shown === 'usage') return null
@@ -1091,7 +1073,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
           'aria-label': ownHead ? t(partLabel) : undefined,
           'aria-labelledby': ownHead ? undefined : `bt-part-${key}`,
         },
-        ownHead ? null : h('h3', { id: `bt-part-${key}`, className: 'bt-part-head' }, t(partLabel), beta(key)),
+        ownHead ? null : h('h3', { id: `bt-part-${key}`, className: 'bt-part-head' }, t(partLabel)),
         h(PageBoundary, { reset: `${pageKey}:${key}` }, partPage(key)))
       }))
     }
@@ -1190,7 +1172,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
               'aria-controls': tabbed && activePart === key ? `bt-tabpanel-${key}` : undefined,
               'aria-current': !tabbed && activePart === key ? 'location' : undefined,
               onClick: () => goPart(key),
-            }, t(partLabel), beta(key))))) : null,
+            }, t(partLabel))))) : null,
         body(),
         usageOpened ? h('div', { key: 'usage', className: 'bt-settings-scroll bt-settings-usage', 'data-off': shown === 'usage' ? undefined : '', 'aria-hidden': shown === 'usage' ? undefined : true, inert: shown !== 'usage' },
           shown === 'usage' ? errorLine : null,

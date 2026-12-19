@@ -76,21 +76,6 @@ const SECTION_TOURS = {
       },
     },
   ],
-  connectors: [
-    { target: 'conn-search', title: 'Search connectors', cue: 'Search an app here, or click "+ Custom" to add your own MCP server.' },
-    { target: 'conn-grid', title: 'Connectors', cue: 'Click "Connect" on any card to sign in or paste credentials.' },
-  ],
-  im: [
-    { target: 'im-platforms', title: 'Add an IM bot', cue: 'Click a platform below and follow its steps to bind a Bot.' },
-  ],
-  phone: [
-    { target: 'phone-pair', title: 'Pair a phone', cue: 'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.' },
-    { target: 'phone-server', title: 'Connection mode', cue: 'Choose official relay, a custom relay server, Tailscale mesh, or an SSH tunnel.' },
-  ],
-  api: [
-    { target: 'api-switch', title: 'Enable local API server', cue: 'Turn on this switch so other local agents can reach your Bots.' },
-    { target: 'api-add', title: 'Access tokens', cue: 'Click "New token", then choose the allowed targets and scopes before creating it.' },
-  ],
   computer: [
     { target: 'comp-switch', title: 'Computer use', cue: 'Turn on this switch and grant system permissions when prompted.' },
     { target: 'comp-bots', title: 'Bots', cue: 'Pick how each Bot may control the computer from its dropdown.' },
@@ -120,7 +105,6 @@ export function stepsForTour(mode, { hasProviders = true } = {}) {
         ? { page: 'models', target: 'provider-list', title: 'Models', cue: 'Manage models and API keys in DSH Settings.' }
         : { page: 'bot-models', target: 'bm-bar', title: 'Batch switch', cue: 'Select Bots below and pick a model here to switch them together.' },
       { page: 'bots', target: 'new-bot', title: 'Team', cue: 'Click "+ New Bot" to add a member, or click any Bot row to edit it.' },
-      { page: 'phone', target: 'phone-pair', title: 'Connect', cue: 'Click "Turn on & pair" to show a one-time QR code, then scan it on your phone.' },
       { page: 'appearance', target: 'theme-grid', title: 'Appearance', cue: 'Pick a theme, accent color, and layout here.' },
     ]
   }

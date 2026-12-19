@@ -17,7 +17,6 @@ import { ApprovalCard, ComputerAppApprovalCard } from './member-status.js'
 import { PendingQuestion } from './questions.js'
 import { PendingView } from './widget-cell.js'
 import { SecretCard } from './secret-card.js'
-import { ConnectorCard, MailSendCard } from './connectors.js'
 import { PendingHandoff } from './handoff-card.js'
 import { PendingComputerHandoff } from './computer.js'
 import { ProposalCard } from './learning-card.js'
@@ -83,8 +82,6 @@ function resolvePayload(item, bot, roster, hooks) {
       return card && (card.id === undefined || String(card.id) === String(item.ref)) ? card : null
     }
     case 'secret': return bot ? (secretRequestOf(roster, item) ?? null) : null
-    case 'connector': return bot ? ((roster.connectorRequests?.[item.botId] ?? NONE).find(entry => entry.id === item.ref) ?? null) : null
-    case 'mail': return bot ? ((roster.mailRequests?.[item.botId] ?? NONE).find(entry => entry.id === item.ref) ?? null) : null
     case 'handoff': {
       if (!bot) return null
       if (item.surface === 'computer') {
@@ -200,10 +197,6 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       return payload ? h(PendingView, { sessionId: item.sessionId, view: payload, actions, inline: true }) : openFallback()
     case 'secret':
       return payload && bot ? h(SecretCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
-    case 'connector':
-      return payload && bot ? h(ConnectorCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
-    case 'mail':
-      return payload && bot ? h(MailSendCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, request: payload, roster, actions, inline: true }) : openFallback()
     case 'handoff':
       if (!bot || !payload) return openFallback()
       if (item.surface === 'computer') {

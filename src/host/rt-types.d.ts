@@ -64,22 +64,10 @@ export interface HostRuntime {
   answerView: any
   /** @owner src/host/handoffs.js */
   answerWork: any
-  /** @owner src/host/api/routes.js */
-  apiEmitGlobal: any
-  /** @owner src/host/api/index.js */
-  apiEndpoint: any
-  /** @owner src/host/api/index.js */
-  apiReconcile: any
   /** @owner src/host/mobile.js */
   apiVersion: any
-  /** @owner src/host/api/index.js */
-  apiViaView: any
-  /** @owner src/host/api/index.js */
-  apiView: any
   /** @owner src/host/appearance.js */
   appearancePrefs: any
-  /** @owner src/host/im/index.js */
-  appendImChannelContext: any
   /** @owner src/host/parts.js */
   applyBotPreset: any
   /** @owner src/host/models.js */
@@ -236,8 +224,6 @@ export interface HostRuntime {
   capabilitySave: any
   /** @owner src/host/capabilities.js */
   capabilityStatusesView: any
-  /** @owner src/host/im/index.js */
-  captureImOrigin: any
   /** @owner src/host/turns.js */
   carryRunawayGuard: any
   /** @owner src/host/request-tags.js */
@@ -280,8 +266,6 @@ export interface HostRuntime {
   checkRunawayBeforeStep: any
   /** @owner src/host/privacy.js */
   checkWorkVisibility: any
-  /** @owner src/host/im/index.js */
-  classifyRoomUserSource: any
   /** @owner src/host/extra-folders.js */
   cleanExtraDirs: any
   /** @owner src/host/permissions.js */
@@ -298,12 +282,8 @@ export interface HostRuntime {
   clearDoneRoomTodos: any
   /** @owner src/host/groups.js */
   clearGroupPresented: any
-  /** @owner src/host/im/index.js */
-  clearImOrigin: any
   /** @owner src/host/groups.js */
   clearRoomIdleStreak: any
-  /** @owner src/host/im/index.js */
-  clearRoomWebRound: any
   /** @owner src/host/turns.js */
   clearRunawayGuard: any
   /** @owner src/host/roster.js */
@@ -334,16 +314,6 @@ export interface HostRuntime {
   config: any
   /** @owner src/host/bot-tasks.js */
   confirmSessionFlushed: any
-  /** @owner src/host/connectors/index.js */
-  connectorEndpoint: any
-  /** @owner src/host/connectors/index.js */
-  connectorOffFor: any
-  /** @owner src/host/connectors/index.js */
-  connectorSettleRequests: any
-  /** @owner src/host/connectors/index.js */
-  connectorsInternals: any
-  /** @owner src/host/connectors/index.js */
-  connectorsView: any
   /** @owner src/host/bot-tasks.js */
   consumeEmptyTaskWake: any
   /** @owner src/host/context-runtime.js */
@@ -352,8 +322,6 @@ export interface HostRuntime {
   coordDb: any
   /** @owner src/host/coordination-db.js */
   coordDbError: any
-  /** @owner src/host/im/index.js */
-  coordWorkImOrigin: any
   /** @owner src/host/session-recovery.js */
   corruptSessionOf: any
   /** @owner src/host/session-recovery.js */
@@ -430,8 +398,6 @@ export interface HostRuntime {
   dropGroupLines: any
   /** @owner src/host/store.js */
   dropGroupSession: any
-  /** @owner src/host/im/index.js */
-  dropImOrigin: any
   /** @owner src/host/capabilities.js */
   dropOrphanCapabilities: any
   /** @owner src/host/capabilities.js */
@@ -498,8 +464,6 @@ export interface HostRuntime {
   extraDirsOfSession: any
   /** @owner src/host/groups.js */
   failRoomTurn: any
-  /** @owner src/host/feed.js */
-  feedTap: any
   /** @owner src/host/delivery.js */
   fileText: any
   /** @owner src/host/groups.js */
@@ -662,8 +626,6 @@ export interface HostRuntime {
   hasLoaded: any
   /** @owner src/host/capabilities.js */
   hasLoadedPacks: any
-  /** @owner src/host/feed.js */
-  hasLocalFeedClient: any
   /** @owner src/host/approvals.js */
   hasPendingApproval: any
   /** @owner src/host/turns.js */
@@ -694,8 +656,6 @@ export interface HostRuntime {
   hideBotUnusedTools: any
   /** @owner src/host/parts.js */
   historyEntry: any
-  /** @owner src/host/im/index.js */
-  holdImOrigin: any
   /** @owner src/host/roster.js */
   holdKickoffAgain: any
   /** @owner src/host/handoffs.js */
@@ -706,18 +666,8 @@ export interface HostRuntime {
   hostClosing: any
   /** @owner src/host/images.js */
   imagesForGroup: any
-  /** @owner src/host/im/index.js */
-  imEndpoint: any
   /** @owner src/host/handoffs.js */
   imReplyOrigin: any
-  /** @owner src/host/im/index.js */
-  imStatusView: any
-  /** @owner src/host/im/index.js */
-  imViaView: any
-  /** @owner src/host/im/index.js */
-  imView: any
-  /** @owner src/host/im/index.js */
-  imWhenIdle: any
   /** @owner src/host/inbox.js */
   inboxChanged: any
   /** @owner src/host/inbox.js */
@@ -728,8 +678,6 @@ export interface HostRuntime {
   inspectSession: any
   /** @owner index.js */
   installed: any
-  /** @owner src/host/feed.js */
-  invalidateFeedReplay: any
   /** @owner src/host/store.js */
   isAdminOf: any
   /** @owner src/host/bot-tasks.js */
@@ -912,14 +860,10 @@ export interface HostRuntime {
   localAgentTools: any
   /** @owner src/host/local-agents/index.js */
   localAgentWorkspaceModels: any
-  /** @owner src/host/feed.js */
-  localFeedClientCount: any
   /** @owner src/host/threads.js */
   logicalAddressOf: any
   /** @owner src/host/groups.js */
   logRoom: any
-  /** @owner src/host/connectors/index.js */
-  mailView: any
   /** @owner src/host/memory-engine-bridge.js */
   manageMemoryPackage: any
   /** @owner src/host/groups.js */
@@ -1010,8 +954,6 @@ export interface HostRuntime {
   noteWorkCompleted: any
   /** @owner src/host/mobile.js */
   noticeCursor: any
-  /** @owner src/host/feed.js */
-  notifyLive: any
   /** @owner src/host/local-agents/index.js */
   notifyLocalAgentToolsChanged: any
   /** @owner src/host/dsh-adapter.js */
@@ -1024,10 +966,6 @@ export interface HostRuntime {
   offloadColdImages: any
   /** @owner src/host/store.js */
   onAdopted: any
-  /** @owner src/host/api/runs.js */
-  onApiCardClosed: any
-  /** @owner src/host/api/index.js */
-  onApiStoreSync: any
   /** @owner src/host/approvals.js */
   onApproval: any
   /** @owner src/host/roster.js */
@@ -1040,16 +978,6 @@ export interface HostRuntime {
   onInboxChanged: any
   /** @owner src/host/extra-folders.js */
   onLocalAgent: any
-  /** @owner src/host/feed.js */
-  onLocalFeedClients: any
-  /** @owner src/host/session-controls.js */
-  onLocalFeedConnected: any
-  /** @owner src/host/feed.js */
-  onLocalFeedDisconnected: any
-  /** @owner src/host/session-controls.js */
-  onLocalFeedLost: any
-  /** @owner src/host/feed.js */
-  onLocalFeedReconnected: any
   /** @owner src/host/plugins/index.js */
   onPluginsStoreSync: any
   /** @owner src/host/roster.js */
@@ -1112,18 +1040,8 @@ export interface HostRuntime {
   pausedWorksView: any
   /** @owner src/host/handoffs.js */
   pauseWork: any
-  /** @owner src/host/im/index.js */
-  peekImOrigin: any
   /** @owner src/host/permissions.js */
   permissionCatalog: any
-  /** @owner src/host/phone.js */
-  phoneEndpoint: any
-  /** @owner src/host/phone.js */
-  phoneOnCloudAuthChanged: any
-  /** @owner src/host/phone.js */
-  phoneServe: any
-  /** @owner src/host/phone.js */
-  phoneView: any
   /** @owner src/host/tools.js */
   pickRoom: any
   /** @owner src/host/plugins/index.js */
@@ -1140,8 +1058,6 @@ export interface HostRuntime {
   postToRoom: any
   /** @owner src/host/store.js */
   preloadSegmentNotes: any
-  /** @owner src/host/api/runs.js */
-  prepareApiGroupPrompt: any
   /** @owner src/host/permissions.js */
   prepareBotPermission: any
   /** @owner src/host/extra-folders.js */
@@ -1184,20 +1100,12 @@ export interface HostRuntime {
   pruneMemorySnapshots: any
   /** @owner src/host/requests.js */
   pruneOrphanRequests: any
-  /** @owner src/host/connectors/index.js */
-  publishDsBotIssue: any
-  /** @owner src/host/feed.js */
-  publishFeed: any
-  /** @owner src/host/feed.js */
-  publishLocalFeed: any
   /** @owner src/host/secrets.js */
   purgeGroupTombstones: any
   /** @owner src/host/secrets.js */
   purgeRemovedRoomTombstones: any
   /** @owner src/host/dsh-adapter.js */
   queryDeliveryStatus: any
-  /** @owner src/host/im/index.js */
-  questionImWithheld: any
   /** @owner src/host/store.js */
   readOnly: any
   /** @owner src/host/handoffs.js */
@@ -1228,8 +1136,6 @@ export interface HostRuntime {
   reasoningOf: any
   /** @owner src/host/chat-index.js */
   recallToolOutput: any
-  /** @owner src/host/api/runs.js */
-  reconcileApiRuns: any
   /** @owner src/host/capabilities.js */
   reconcileCapabilities: any
   /** @owner src/host/bot-tasks.js */
@@ -1306,8 +1212,6 @@ export interface HostRuntime {
   reorderPinned: any
   /** @owner src/host/roster.js */
   reorderSections: any
-  /** @owner src/host/feed.js */
-  replayFeed: any
   /** @owner src/host/approvals.js */
   requestActionApproval: any
   /** @owner src/host/requests.js */
@@ -1378,8 +1282,6 @@ export interface HostRuntime {
   roomFileTextMask: any
   /** @owner src/host/groups.js */
   roomFolderNotice: any
-  /** @owner src/host/im/index.js */
-  roomHasImOrigin: any
   /** @owner src/host/turns.js */
   roomInbox: any
   /** @owner src/host/groups.js */
@@ -1462,7 +1364,7 @@ export interface HostRuntime {
   secretEnvForSession: any
   /** @owner src/host/secrets.js */
   secrets: any
-  /** @owner src/host/capabilities.js, src/host/connectors/index.js, src/host/local-agents/index.js (legacy overwrite) */
+  /** @owner src/host/capabilities.js, src/host/local-agents/index.js (legacy overwrite) */
   secretsChanged: any
   /** @owner src/host/secrets.js */
   secretStoreStatus: any
@@ -1576,8 +1478,6 @@ export interface HostRuntime {
   steerQueued: any
   /** @owner src/host/bot-tasks.js */
   stopAllTasksOfBot: any
-  /** @owner src/host/api/runs.js */
-  stopBlockedPartRuns: any
   /** @owner src/host/turns.js */
   stopChat: any
   /** @owner src/host/bot-tasks.js */
@@ -1610,8 +1510,6 @@ export interface HostRuntime {
   subagentFailureNotice: any
   /** @owner src/host/turns.js */
   subagentsForWork: any
-  /** @owner src/host/feed.js */
-  subscribeFeed: any
   /** @owner src/host/handoffs.js */
   subWorkRun: any
   /** @owner src/host/turns.js */
@@ -1634,8 +1532,6 @@ export interface HostRuntime {
   syncScopedTools: any
   /** @owner src/host/request-tags.js */
   tagUsage: any
-  /** @owner src/host/im/index.js */
-  taintRoomImOrigin: any
   /** @owner src/host/handoffs.js */
   takenWork: any
   /** @owner src/host/channel.js */
@@ -1656,8 +1552,6 @@ export interface HostRuntime {
   taskOwners: any
   /** @owner src/host/parts.js */
   taskPage: any
-  /** @owner src/host/im/index.js */
-  taskReportHasImOrigin: any
   /** @owner src/host/bot-tasks.js */
   taskStatusOf: any
   /** @owner src/host/bot-tasks.js */
@@ -1746,8 +1640,6 @@ export interface HostRuntime {
   withLocalAgentWorkspaceModels: any
   /** @owner src/host/groups.js */
   withoutLocalRoomRetryEchoes: any
-  /** @owner src/host/im/index.js */
-  withRoomImText: any
   /** @owner src/host/groups.js */
   withRoomSteps: any
   /** @owner src/host/session-pool.js */
@@ -1802,20 +1694,8 @@ export interface HostRuntime {
   dispatchActivationTimeoutMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
   dispatchFlushTimeoutMs?: any
-  /** @externalHook optional event-driven router hook in api/routes.js */
-  eventsIngest?: any
-  /** @externalHook test write-drain sync-point hook in im/index.js */
-  imRemoveDrainProbe?: any
-  /** @externalHook test write-barrier hook in im/index.js */
-  imRuntimeWriteBarrier?: any
   /** @externalHook test/host memory snapshot size hook in parts.js */
   memorySnapshotBytes?: any
-  /** @externalHook test override allowing loopback push endpoints in phone.js */
-  pushAllowLoopbackHttp?: any
-  /** @externalHook test/host fetch override in phone.js */
-  pushFetch?: any
-  /** @externalHook test/host DNS lookup override in phone.js */
-  pushLookup?: any
   /** @externalHook test timing override in dsh-adapter.js */
   schedulerReconcileIntervalMs?: any
   /** @externalHook test timing override in dsh-adapter.js */

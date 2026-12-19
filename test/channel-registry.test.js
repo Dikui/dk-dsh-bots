@@ -131,21 +131,6 @@ function comparedStringNames(node, identName, operators = ['===']) {
   return [...out]
 }
 
-function connectorObjectEndpoints(ast) {
-  const out = []
-  walk.simple(ast, {
-    VariableDeclarator(node) {
-      if (node.id?.type !== 'Identifier' || node.id.name !== 'endpoints' || node.init?.type !== 'ObjectExpression') return
-      for (const prop of node.init.properties) {
-        if (prop.type !== 'Property') continue
-        if (prop.key?.type === 'Literal' && typeof prop.key.value === 'string') out.push(prop.key.value)
-        else if (!prop.computed && prop.key?.type === 'Identifier') out.push(prop.key.name)
-      }
-    },
-  })
-  return out
-}
-
 function openRuntime(home) {
   const ctx = fakeContext()
   ctx.workspaceRegistry = { get: () => undefined, list: () => [] }
@@ -330,11 +315,6 @@ test('PREFIX_CHANNEL_ROUTES and live runtime route enumeration match every prefi
   const liveRoutes = rt.channelRoutes()
   const liveNames = liveRoutes.map(entry => entry.endpoint)
   assert.equal(liveNames.length, new Set(liveNames).size, 'Live channelRoutes() must never contain duplicate endpoints')
-
-  const liveSet = new Set(liveNames)
-  for (const connectorRoute of connectorObjectEndpoints(parseFile('src/host/connectors/index.js'))) {
-    assert.equal(liveSet.has(connectorRoute), true, `Connector endpoint "${connectorRoute}" missing from live channelRoutes()`)
-  }
 })
 
 test('pilot diagnostics routes dispatch through the registry with full read-only and remote parity', async (t) => {

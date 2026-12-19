@@ -229,7 +229,6 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
 
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'bash', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'skill', { held: heldRestrict, requireScoped: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'mcp__off_ping', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plug_bad', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plug_off_op', { held: heldRestrict, requireScoped: true }).allow, false)
 
@@ -265,7 +264,7 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.deepEqual(describeBot(rt, 'priv').profile, 'private')
   assert.equal(describeBot(rt, 'loc').botType, 'local')
   assert.equal(describeBot(rt, 'ext').botType, 'external')
-  assert.equal(describeBot(rt, 'stdRestrict').connectorOff[0], 'mcp__off_')
+  assert.deepEqual(describeBot(rt, 'stdRestrict').connectorOff, [])
   assert.deepEqual(describeBot(rt, 'stdRestrict').pluginDenied.exact, ['plug_bad'])
   assert.equal(describeBot(rt, 'missing'), undefined)
 
@@ -682,162 +681,11 @@ test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, en
   assert.equal(evaluatePromptSection(rt, 'ext-chat', 'mcp:github'), false)
 })
 
-test('Phase 3b 4-way MCP exclusion, bumpEpoch pinner invalidation, and bot-mcp vs native MCP namespace isolation', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'dsb-3b-mcp-ns-'))
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
-
-  writeFileSync(join(home, 'state.json'), JSON.stringify({
-    version: 1,
-    mainBotIds: ['std'],
-    revision: 1,
-    bots: {
-      std: { id: 'std', sessionId: 'std-s', name: 'Standard', model: 'custom/chat', createdAt: 1 },
-    },
-    connectors: {
-      notion: { offFor: [] },
-    },
-    rooms: {},
-    exchanges: [],
-    exchangeTurns: {},
-    questions: {},
-  }))
-
-  const hostCtx = fakeContext()
-  t.after(() => hostCtx.dispose())
-  const root = new Context()
-  t.after(() => root.fiber.dispose())
-  await mountAgentLoopTestDependencies(root)
-
-  const makeTool = name => ({
-    name,
-    description: `Tool ${name}`,
-    parameters: { type: 'object', properties: {} },
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
-    execute: async () => `ran:${name}`,
-  })
-
-  // DSH native MCP server `notion` + unrelated safe server `github`.
-  root.tools.register(makeTool('mcp__notion__load_tools'))
-  root.tools.register(makeTool('mcp__notion__native_search'))
-  root.tools.register(makeTool('mcp__github__load_tools'))
-  root.tools.register(makeTool('mcp__github__list'))
-
-  class NsAdapter extends LlmAdapter {
-    async resolveModel(provider, id) {
-      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 100_000 } }
-    }
-    async *stream() { yield { type: 'finish', reason: { kind: 'stop' } } }
-  }
-  root.llm.registerAdapter(['ns-test'], new NsAdapter())
-  await mountAgentLoopTestHarness(root)
-  hostCtx.tools = root.tools
-  hostCtx.llm = root.llm
-  hostCtx.plugin = function (plugin, config) {
-    if (this && this !== hostCtx && this.tools && this.tools !== hostCtx.tools) {
-      let dispose
-      const ready = Promise.resolve().then(() => (typeof plugin?.apply === 'function' ? plugin.apply(this, config) : undefined)).then((res) => {
-        dispose = typeof res === 'function' ? res : res?.dispose
-      })
-      return {
-        await: () => ready,
-        dispose: async () => {
-          await ready.catch(() => {})
-          await dispose?.()
-        },
-      }
-    }
-    return root.plugin(plugin, config)
-  }
-
-  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
-  await rt.load()
-  for (const fn of hostCtx.listeners.get('system-prompt/assemble') ?? []) {
-    root.on('system-prompt/assemble', fn)
-  }
-
-  // Mount a Bots-own `bot-mcp.js` connector ALSO named `notion` (`mcp__notion__bot_notes`).
-  const connPlugin = {
-    inject: ['tools'],
-    apply(c) {
-      c.tools.register(makeTool('mcp__notion__bot_notes'))
-    },
-  }
-  const fiber = mountBotConnector(rt, connPlugin, { serverName: 'notion' })
-  await fiber.await()
-  t.after(() => fiber.dispose())
-
-  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'ns-test', model: 'test' })
-  for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
-    await fn({ agent: stdAgent })
-  }
-
-  const visibleNames = () => new Set(root.tools.getAll(stdAgent).map(d => d.name))
-  const runTool = async (name) => {
-    const batch = await stdAgent.ctx.tools.execute({
-      calls: [{ type: 'tool-call', id: 'c1', name, arguments: '{}' }],
-      agent: stdAgent,
-      signal: new AbortController().signal,
-    })
-    return batch.results[0].result
-  }
-  const assembleSections = async () => (await root.serial('system-prompt/assemble', {}, { agent: stdAgent }, async () => ({
-    tools: root.tools.getAll(stdAgent).map(d => ({ name: d.name })),
-    sections: [
-      { name: 'bot-identity', content: 'id' },
-      { name: 'mcp:notion', content: 'Native Notion MCP instructions' },
-      { name: 'mcp:notion:tools', content: 'Native Notion on-demand loader guidance' },
-      { name: 'mcp:github', content: 'GitHub MCP instructions' },
-      { name: 'mcp:github:tools', content: 'GitHub loader guidance' },
-    ],
-  }))).sections.map(s => s.name)
-
-  // Baseline: both native MCP `notion` and Bots-own connector `mcp__notion__bot_notes` work, and systemPromptPinner caches `mcp:notion`.
-  assert.equal(visibleNames().has('mcp__notion__native_search'), true)
-  assert.equal(visibleNames().has('mcp__notion__bot_notes'), true)
-  const initialSections = await assembleSections()
-  assert.deepEqual(initialSections, ['bot-identity', 'mcp:notion', 'mcp:notion:tools', 'mcp:github', 'mcp:github:tools'])
-  const epochBefore = rt.contextRuntime.epochOf('std-s')
-
-  // Direction A: Disable Bots-own connector `notion` via `connector-set` (`offFor`).
-  // Must hide `mcp__notion__bot_notes` WITHOUT knocking out same-named native DSH MCP `mcp__notion__native_search` or `mcp:notion`!
-  await rt.connectorEndpoint('connector-set', { id: 'notion', offFor: ['std'] })
-  assert.equal(visibleNames().has('mcp__notion__bot_notes'), false, 'disabled bot connector tool masked')
-  assert.equal((await runTool('mcp__notion__bot_notes')).isError, true, 'disabled bot connector execution blocked')
-  assert.equal(visibleNames().has('mcp__notion__native_search'), true, 'native DSH MCP remains visible when connector is off')
-  assert.equal(visibleNames().has('mcp__notion__load_tools'), true, 'native DSH MCP load_tools remains visible')
-  assert.equal((await runTool('mcp__notion__native_search')).isError, false, 'native DSH MCP remains callable')
-
-  // Re-enable connector `notion`, then test Direction B: Exclude DSH native MCP `notion` via `updateBot` `dshAccess.deny: ['mcp:notion']`.
-  await rt.connectorEndpoint('connector-set', { id: 'notion', offFor: [] })
-  assert.equal(visibleNames().has('mcp__notion__bot_notes'), true)
-
-  const epochBeforeDeny = rt.contextRuntime.epochOf('std-s')
-  await rt.updateBot('std', { dshAccess: { mode: 'inherit', deny: ['mcp:notion'] } })
-  // Layer 4: epoch bumped immediately!
-  assert.ok(rt.contextRuntime.epochOf('std-s') > Math.max(epochBefore, epochBeforeDeny), 'dshAccess MCP exclusion bumps session epoch')
-  // Layer 1: static native MCP tools + load_tools excluded while bot-mcp connector stays visible!
-  assert.equal(visibleNames().has('mcp__notion__load_tools'), false, 'Layer 1 denies mcp__notion__load_tools')
-  assert.equal(visibleNames().has('mcp__notion__native_search'), false, 'Layer 1 denies native mcp__notion__*')
-  assert.equal(visibleNames().has('mcp__notion__bot_notes'), true, 'bot-mcp connector notion survives mcp:notion DSH exclusion')
-  assert.equal((await runTool('mcp__notion__bot_notes')).isError, false, 'bot-mcp connector remains callable')
-  // Layer 2: dynamically loaded on-demand native tool is blocked by tools.guard!
-  stdAgent.ctx.tools.register(makeTool('mcp__notion__dynamically_loaded'))
-  const dynRes = await runTool('mcp__notion__dynamically_loaded')
-  assert.equal(dynRes.isError, true, 'Layer 2 guard blocks dynamically loaded on-demand tool for excluded MCP server')
-  // Layer 3 & 4: pinned `mcp:notion` and `mcp:notion:tools` dropped immediately after epoch bump!
-  const afterDenySections = await assembleSections()
-  assert.deepEqual(afterDenySections, ['bot-identity', 'mcp:github', 'mcp:github:tools'])
-})
-
 test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP servers, and read-only parity while rejecting pruned dead routes', async (t) => {
   const { INLINE_CHANNEL_ROUTES } = await import('../src/host/channel.js')
   const { TEAM_ENDPOINTS } = await import('../src/shared/remote-endpoints.js')
-  const { BROWSER_ALLOWED } = await import('../src/shared/browser-endpoints.js')
-
   assert.equal(TEAM_ENDPOINTS.has('describe-bot'), true)
-  assert.equal(BROWSER_ALLOWED.has('describe-bot'), true)
   assert.equal(TEAM_ENDPOINTS.has('stop-subagent'), false)
-  assert.equal(BROWSER_ALLOWED.has('stop-subagent'), false)
   assert.equal(INLINE_CHANNEL_ROUTES.includes('stop-subagent'), false)
 
   const home = mkdtempSync(join(tmpdir(), 'dsb-phase5-describe-'))

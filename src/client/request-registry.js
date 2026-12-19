@@ -194,8 +194,6 @@ export const TAIL_ORDER = Object.freeze({
   ASK_USER: 30,
   SHOW_VIEW: 40,
   REQUEST_SECRET: 50,
-  REQUEST_CONNECTOR: 60,
-  MAIL_SEND: 61,
   BROWSER_HANDOFF: 70,
   COMPUTER_HANDOFF: 71,
   APP_ACCESS: 72,
@@ -228,20 +226,6 @@ export function probeSecret(roster, sessionId) {
   if (!bot || currentPart(bot) !== sessionId) return false
   const list = roster.secretRequests?.[bot.id]
   return Array.isArray(list) && list.some(entry => entry.roomId === undefined && entry.status === 'pending')
-}
-
-export function probeConnector(roster, sessionId) {
-  const bot = roster?.byId?.[sessionId]
-  if (!bot || currentPart(bot) !== sessionId) return false
-  const list = roster.connectorRequests?.[bot.id]
-  return Array.isArray(list) && list.some(entry => entry.status === 'pending')
-}
-
-export function probeMail(roster, sessionId) {
-  const bot = roster?.byId?.[sessionId]
-  if (!bot || currentPart(bot) !== sessionId) return false
-  const list = roster.mailRequests?.[bot.id]
-  return Array.isArray(list) && list.some(entry => entry.status === 'pending')
 }
 
 export function probeBrowserHandoff(roster, holds, sessionId) {

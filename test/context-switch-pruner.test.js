@@ -765,9 +765,9 @@ test('cold-loading a v4 log retains turns after a legacy idle prune', async (t) 
   }, /tool\/result is outside an open turn/)
 
   const repairedPath = join(home, 'repaired.zstd')
-  const cli = fileURLToPath(new URL('../bin/ds-bot-cli.mjs', import.meta.url))
+  const cli = fileURLToPath(new URL('../bin/repair-session.mjs', import.meta.url))
   const loader = new URL('./harness-resolve.mjs', import.meta.url).href
-  const repair = (input, output) => spawnSync(process.execPath, ['--import', loader, cli, 'repair-session', input, output], { encoding: 'utf8' })
+  const repair = (input, output) => spawnSync(process.execPath, ['--import', loader, cli, input, output], { encoding: 'utf8' })
   const result = repair(location.path, repairedPath)
   assert.equal(result.status, 0, result.stderr)
   assert.match(result.stdout, /Repaired 2 out-of-turn block\(s\)/)

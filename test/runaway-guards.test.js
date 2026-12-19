@@ -20,7 +20,6 @@ import {
 import { resumeGoal, reworkGoal, startGoal } from '../src/host/goals.js'
 import { assembleLlmStream, install as installModels } from '../src/host/models.js'
 import { redactor } from '../src/host/secrets.js'
-import weixinPlatform from '../src/host/im/platforms/weixin.js'
 import { failureText } from '../src/client/turn-error.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -431,60 +430,6 @@ test('reworkGoal auto-pauses after GOAL_STAGE_REWORK_LIMIT reworks, refuses Bot 
   const afterResume = reworkGoal(room, { reason: 'Fresh rework after user resume' }, 'b1', memberOf, memberNames)
   assert.equal(afterResume.autoPaused, undefined)
   assert.equal(room.goal.status, 'active')
-})
-
-test('weixin adapter preserves non-empty sync_buf over empty get_updates_buf and distinguishes duplicate same-batch messages', async () => {
-  const received = []
-  let pollCount = 0
-  let runtime = {}
-  const adapter = weixinPlatform.connect(
-    { token: 'tok', base: 'https://ilinkai.weixin.qq.com/' },
-    {
-      runtime: {
-        get: () => runtime,
-        set: patch => { runtime = { ...runtime, ...patch } },
-      },
-      config: { pollRetryMs: 1, startRetryDelaysMs: [1] },
-      fetch: async (url) => {
-        if (String(url).includes('getupdates')) {
-          pollCount += 1
-          if (pollCount === 1) {
-            return new Response(JSON.stringify({
-              ret: 0,
-              get_updates_buf: '',
-              sync_buf: 'cursor-from-sync-buf',
-              msgs: [
-                { from_user_id: 'u-1', item_list: [{ type: 1, text_item: { text: '1' } }] },
-                { from_user_id: 'u-1', item_list: [{ type: 1, text_item: { text: '1' } }] },
-              ],
-            }), { status: 200, headers: { 'content-type': 'application/json' } })
-          }
-          if (pollCount === 2) {
-            // Empty get_updates_buf on an idle poll must NOT wipe the persisted cursor.
-            return new Response(JSON.stringify({ ret: 0, get_updates_buf: '', msgs: [] }), { status: 200 })
-          }
-          await new Promise(resolve => setTimeout(resolve, 200))
-          return new Response(JSON.stringify({ ret: 0, msgs: [] }), { status: 200 })
-        }
-        return new Response(JSON.stringify({ ret: 0 }), { status: 200 })
-      },
-      log: { warn() {} },
-    },
-    {
-      onMessage: async msg => { received.push(msg) },
-      onStatus() {},
-    },
-  )
-  await adapter.start?.()
-  for (let i = 0; i < 40 && pollCount < 2; i += 1) {
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
-  await adapter.stop?.()
-  assert.equal(received.length, 2)
-  assert.match(received[0].messageId, /^wx:[0-9a-f]{24}$/)
-  assert.match(received[1].messageId, /^wx:[0-9a-f]{24}$/)
-  assert.notEqual(received[0].messageId, received[1].messageId, 'two identical messages in the same batch must get distinct fallback IDs')
-  assert.equal(runtime.cursor, 'cursor-from-sync-buf', 'non-empty sync_buf wins over empty get_updates_buf and is not wiped by later empty responses')
 })
 
 test('turn-error renders dedicated copy for TURN_PAUSED_LOOP and TURN_PAUSED_SWITCH_LIMIT', () => {

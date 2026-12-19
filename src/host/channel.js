@@ -15,7 +15,6 @@ import { errorCode } from './errors.js'
 import { createStagedUploads } from './staged-uploads.js'
 import { createChannelRegistry } from './channel-registry.js'
 import { diagnosticsRoutes } from './diagnostics.js'
-import { phoneRoutes } from './phone.js'
 import { sideAppRoutes } from './side-app.js'
 import { localAgentAccountRoutes } from './local-agents/index.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
@@ -54,9 +53,6 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'goal-draft', 'goal-control', 'task-note', 'task-cancel',
   'stop-chat', 'dismiss-question', 'dismiss-view',
   'secret-set', 'secret-allow', 'secret-cancel', 'secret-update', 'secret-delete', 'secret-store', 'secret-unlock', 'secret-encrypt', 'secret-decrypt', 'secret-refresh-external',
-  'connector-connect', 'connector-disconnect', 'connector-retry', 'connector-sign-in-code', 'connector-cancel', 'connector-client', 'connector-set', 'connector-add', 'connector-remove', 'connector-import-scan', 'connector-import', 'connector-request-cancel',
-  'mail-account-add', 'mail-account-remove', 'mail-rule-set', 'mail-send-answer', 'mail-sign-in-code',
-  'api-set', 'api-token-create', 'api-token-update', 'api-token-revoke', 'api-audit', 'api-audit-clear',
   'capability-save', 'capability-delete', 'capability-approve', 'bot-capability', 'memory-package',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
@@ -65,7 +61,6 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send',
   'side-new', 'side-ask', 'side-cancel', 'side-close',
   'browser-frame', 'browser-wait', 'browser-result', 'browser-takeover', 'browser-give-back', 'browser-stop',
-  'im-add', 'im-update', 'im-remove', 'im-pair', 'im-unpair', 'im-chat', 'im-retry', 'im-login-start', 'im-login-wait',
   'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-quotas', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove', 'local-agent-profile-add', 'local-agent-profile-update', 'local-agent-profile-remove',
   'bot-move-to-background', 'bot-steer-queue', 'bot-stop-task', 'bot-task-send', 'bot-task-read',
 ])
@@ -557,10 +552,7 @@ export function install(rt) {
     // Deleted private Bots whose folder, memory and chats stay closed to the others.
     privateArchives: rt.archivesView(),
     exchangeTurns: state.exchangeTurns,
-    questions: publicCards(state.questions, (sessionId, card) => {
-      const imWithheld = rt.questionImWithheld?.(sessionId, card)
-      return imWithheld === undefined ? undefined : { imWithheld }
-    }),
+    questions: publicCards(state.questions),
     views: publicCards(state.views),
     resolvedViews: state.resolvedViews ?? {},
     closedCards: state.closedCards ?? {},
@@ -582,8 +574,6 @@ export function install(rt) {
         || rt.isLocalAgentSession?.(rt.groupSecretSession(botId, request)) !== true)
         .map(request => request.answerPending === true ? { ...request, status: 'pending' } : request),
     ])),
-    connectorRequests: state.connectorRequests ?? {},
-    mailRequests: state.mailRequests ?? {},
     colors: [...COLORS, ...EXTRA_COLORS],
     models: rt.cachedCatalog(),
     defaultModel: rt.cachedDefault() ?? null,
@@ -626,8 +616,6 @@ export function install(rt) {
     learningAvailable: rt.learningAvailable?.() === true,
     // Set while another dsh host holds the team (store.js): why this one cannot change it.
     readOnly: rt.readOnly() ?? null,
-    // IM connections (settings → IM): one per chat-app bot the user added.
-    im: rt.imView?.() ?? { connections: [], platforms: [] },
     // The computer-use switch, the provider it mounts, and each Bot's level and app grants.
     computer: rt.computerView?.() ?? { enabled: false },
   })
@@ -653,14 +641,8 @@ export function install(rt) {
       memoryReviews: rt.memoryReviews?.() ?? 0,
       learning,
       learningSettled: rt.learningSettledView?.() ?? {},
-      connectors: rt.connectorsView?.() ?? { connectors: [], mail: { accounts: [], google: false, offFor: [] } },
       capabilityStatuses: rt.capabilityStatusesView(),
       memoryPackage: rt.memoryPackageView?.() ?? null,
-      phone: rt.phoneView?.() ?? null,
-      api: rt.apiView?.() ?? null,
-      imStatus: rt.imStatusView?.() ?? {},
-      imVia: rt.imViaView?.() ?? {},
-      apiVia: rt.apiViaView?.() ?? {},
       // Why this host cannot write the team, or null. It changes without a save — the
       // other dsh can quit while this window stays open and this host takes the lock
       // over — so a window learns that it may write again without a reload.
@@ -719,7 +701,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
   READS.add('local-agent-quota')
   READS.add('local-agent-quotas')
 
@@ -754,7 +736,6 @@ export function install(rt) {
     'stage-upload-finish': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.finish(body, meta)) },
     'stage-upload-abort': { handler: async ({ body, meta }) => unwrapStagedResult(await stagedUploads.abort(body, meta)) },
   })
-  registerChannelRoutes('phone', phoneRoutes(rt))
   registerChannelRoutes('local-agent-accounts', localAgentAccountRoutes(rt))
   registerChannelRoutes('parts', partsRoutes(rt))
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
@@ -1428,34 +1409,6 @@ export function install(rt) {
         case 'secret-refresh-external':
           await rt.load()
           return ok(await rt.secretEndpoint(endpoint, body))
-        case 'connector-connect':
-        case 'connector-disconnect':
-        case 'connector-retry':
-        case 'connector-sign-in-code':
-        case 'connector-cancel':
-        case 'connector-client':
-        case 'connector-set':
-        case 'connector-add':
-        case 'connector-remove':
-        case 'connector-import-scan':
-        case 'connector-import':
-        case 'connector-request-cancel':
-        case 'mail-account-add':
-        case 'mail-account-remove':
-        case 'mail-rule-set':
-        case 'mail-send-answer':
-        case 'mail-sign-in-code':
-          if (typeof rt.connectorEndpoint !== 'function') return fail('Connectors are off on this host', 'bot/not-found')
-          await rt.load()
-          return ok(await rt.connectorEndpoint(endpoint, body))
-        case 'api-set':
-        case 'api-token-create':
-        case 'api-token-update':
-        case 'api-token-revoke':
-        case 'api-audit':
-        case 'api-audit-clear':
-          await rt.load()
-          return ok(await rt.apiEndpoint(endpoint, body))
         case 'memory-package':
           if (remote || !rt.manageMemoryPackage) return fail('Local Bots memory management unavailable.', 'bot/refused')
           await rt.load()
@@ -1801,17 +1754,6 @@ export function install(rt) {
           rt.browserChannel?.setHold(botId, { by: 'user', reason: 'stopped', note: 'The user is controlling this browser.' })
           return ok(true)
         }
-        case 'im-add':
-        case 'im-update':
-        case 'im-remove':
-        case 'im-pair':
-        case 'im-unpair':
-        case 'im-chat':
-        case 'im-retry':
-        case 'im-login-start':
-        case 'im-login-wait':
-          await rt.load()
-          return ok(await rt.imEndpoint(endpoint, body))
         case 'local-agents':
         case 'local-agent-models':
         case 'local-agent-quota':
@@ -1885,7 +1827,6 @@ export function install(rt) {
   rt.channelCall = handle
   rt.registerChannelRoutes = registerChannelRoutes
   rt.channelRoutes = () => registry.list()
-  rt.phoneServe?.((endpoint, payload, signal, meta) => handle(endpoint, payload, signal, { remote: true, ownerComposer: true, ...meta }))
 
   const ownerPrompts = new Map()
   const forgetOwnerPrompt = (sid, requestId) => {
@@ -2509,21 +2450,7 @@ export function install(rt) {
   }
 
   function notifySendConfirmed(confirmed) {
-    const reqId = typeof confirmed?.requestId === 'string' && confirmed.requestId.trim() !== ''
-      ? confirmed.requestId.trim()
-      : ''
-    if (reqId === '') return
-    const sid = typeof confirmed?.sessionId === 'string' && confirmed.sessionId !== ''
-      ? confirmed.sessionId
-      : undefined
-    const botId = sid ? (rt.chatOwners?.get?.(sid) ?? rt.pastOwners?.get?.(sid)?.botId) : undefined
-    const roomId = sid ? (rt.roomOwners?.get?.(sid) ?? rt.pastOwners?.get?.(sid)?.roomId) : undefined
-    const chatId = botId ?? roomId
-    rt.publishFeed?.('send-confirmed', {
-      requestId: reqId,
-      ...(sid ? { sessionId: sid } : {}),
-      ...(chatId ? { chatId } : {}),
-    })
+    void confirmed
   }
 
   // Synchronous zero-await check called right before returning HTTP `ok(true)` so a
@@ -2605,14 +2532,13 @@ export function install(rt) {
   async function sendUser(request) {
     const { sessionId: ref, content, files = [] } = request
     const requestId = request.requestId ?? randomUUID()
-    const beforeGroupPrompt = rt.prepareApiGroupPrompt?.(requestId)
     const resolveTarget = () => resolveSendTarget(ref)
     const sessionId = resolveTarget()
     if (rt.isolatedHost && !ownsBotJournal(rt, sessionId)) throw Object.assign(new Error('Unknown Bot session'), { code: 'bot/refused' })
     // A foreground switch can archive and dispose the selected Agent during
     // capability setup. Keep it alive through prompt admission so parts.js
     // can hand the text to this Bot's successor through the normal pre-step.
-    const admit = () => admitUser(request, sessionId, requestId, beforeGroupPrompt, resolveTarget)
+    const admit = () => admitUser(request, sessionId, requestId, undefined, resolveTarget)
     if (rt.withSessionLease && typeof ref === 'string' && rt.chatOwners?.get(sessionId) === ref && rt.botOf?.(ref)?.id === ref
       && Array.isArray(files) && files.length === 0 && Array.isArray(content) && content.every(block => block?.type === 'text')) {
       return rt.withSessionLease(sessionId, admit)

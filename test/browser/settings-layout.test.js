@@ -449,7 +449,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         import { AGENT_CARDS_CSS } from './src/client/agent-cards.js'
         import { GROUP_SETTINGS_CSS } from './src/client/group-settings.js'
         import { SCHEDULE_CSS } from './src/client/schedules.js'
-        import { IM_CSS } from './src/client/im-page.js'
         import { COMPUTER_CSS } from './src/client/computer.js'
         // Match ds-bot/src/client/index.js injection order: COMPUTER_CSS installs in apply(),
         // followed by SHELL_SHEETS on surface mount.
@@ -459,7 +458,6 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
           SECRET_CSS,
           MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + AGENT_CARDS_CSS + GROUP_SETTINGS_CSS,
           SCHEDULE_CSS,
-          IM_CSS,
         ]
       `,
       resolveDir: fileURLToPath(new URL('../..', import.meta.url)),

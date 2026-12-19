@@ -59,7 +59,7 @@ import { foregroundAddress, roomMemberAddress } from './threads.js'
 import { GROUP_REF, output } from './tools.js'
 import { failureLine } from './turns.js'
 import { REPLY_ELISION, parseReplies, presentedFiles, relayRange, stripRelayPrefix } from '../shared/group-replies.js'
-import { viaIsIm, viaOf } from '../shared/im-platforms.js'
+import { viaOf } from '../shared/im-platforms.js'
 import { captureMentionRefs, mentionSpans, referenceSpans, speakerOf } from '../shared/mentions.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 
@@ -7247,11 +7247,7 @@ export function install(rt) {
           round.userIdentities ??= new Set()
           for (const key of roomIdentityKeysOf({ inboxId, rpcId })) round.userIdentities.add(key)
           rt.goalUserMessage?.(room.id)
-          const classified = rt.classifyRoomUserSource?.(roomSid, line.source)
-          if (classified?.ignored !== true) {
-            const origin = classified !== undefined ? classified.origin : (viaIsIm(line.via) ? rt.captureImOrigin?.(roomSid) : undefined)
-            noteRoomUserOrigin(room, origin)
-          }
+          noteRoomUserOrigin(room, undefined)
           const mentions = mentionsIn(line.text, members)
           const invite = resolveUserInvite({ members, adminId: room.admin, mode: room.mode, mentions })
           const speakers = addressedMembers(invite, members)
@@ -7979,7 +7975,7 @@ export function install(rt) {
       const pendingNativeLedger = (rpcId !== undefined || inboxId !== undefined)
         ? findMatchingRoomLedgerDispatchRecord(room.id, { inboxId, rpcId })
         : undefined
-      noteRoomUserOrigin(room, viaIsIm(post.via) ? rt.captureImOrigin?.(rt.sessionOfRoom(room)) : undefined)
+      noteRoomUserOrigin(room, undefined)
       const text = [post.text, ...(post.files ?? []).map(fileLine)].filter(Boolean).join('\n')
       const record = say(room, { who: 'User', text, ...(post.files === undefined ? {} : { files: post.files }), ...(post.via === undefined ? {} : { via: post.via }), ...(rpcId === undefined ? {} : { rpcId }), session: true, ...(post.eventSeq !== undefined ? { eventSeq: post.eventSeq } : {}), ...(post.eventSession !== undefined ? { eventSession: post.eventSession } : {}), ...(post.messageId !== undefined ? { messageId: post.messageId } : {}) }, post.references)
       round.userMessage = true
@@ -8140,7 +8136,6 @@ export function install(rt) {
     holder.ready = new Promise((resolve) => { holder.settle = resolve })
     roomRoundSeq.set(room.id, (roomRoundSeq.get(room.id) ?? 0) + 1)
     rt.roomProgress.set(key, holder)
-    rt.publishFeed?.('live', {})
     const queuedRecoveredSeqs = batch
       .map(post => post?.ledgerDispatchSeq)
       .filter(Number.isInteger)
@@ -8159,7 +8154,6 @@ export function install(rt) {
         holder.settle(undefined)
         if (rt.roomProgress.get(key) === holder) {
           rt.roomProgress.delete(key)
-          rt.publishFeed?.('live', {})
         }
         if (!recoveredFinalized) {
           if (queuedRecoveredSeqs.length > 0) untrackRecoveredDispatches(room.id, queuedRecoveredSeqs)
@@ -8405,8 +8399,7 @@ export function install(rt) {
     const userPosts = posts.filter(userPost)
     const hasUserPost = userPosts.length > 0
     if (hasUserPost) {
-      const roomIm = rt.captureImOrigin?.(rt.sessionOfRoom(room))
-      for (const post of userPosts) noteRoomUserOrigin(room, viaIsIm(post.via) ? roomIm : undefined)
+      for (let i = 0; i < userPosts.length; i++) noteRoomUserOrigin(room, undefined)
       rt.goalUserMessage?.(room.id)
     }
 
@@ -8750,7 +8743,6 @@ export function install(rt) {
         // Keep `laterPosts` intact in FIFO order behind partially delivered recovered record(s)
         // whose remaining member(s) are still pending/unreadable, and retry them before draining.
         schedulePendingRoomLedgerRetry(room.id, { resetBackoff: true })
-        rt.publishFeed?.('live', {})
         void settleRoomReports(room.id).catch(error => rt.warn('ds-bot: settling reports in %s failed: %s', room.name, error))
       } else {
         const currentStopGen = roomStopGen.get(room.id) ?? 0
@@ -8775,7 +8767,6 @@ export function install(rt) {
           } else {
             clearPendingRoomLedgerRetry(room.id)
           }
-          rt.publishFeed?.('live', {})
           void settleRoomReports(room.id).catch(error => rt.warn('ds-bot: settling reports in %s failed: %s', room.name, error))
         }
       }
@@ -9325,7 +9316,6 @@ export function install(rt) {
       let loggedSeq
       let callOutcome
       try {
-        if (openingBotPost) rt.taintRoomImOrigin?.(room.id, postOrigin)
         const { tainted } = openingBotPost
           ? applyIncomingOrigin(room, postOrigin, { excludeReportId: postExtra.reportId, wasWorking: true })
           : { tainted: false }

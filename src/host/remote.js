@@ -202,10 +202,7 @@ export function createRemoteService(rt) {
     }
 
     feed(signal) {
-      return feedEvents((listener) => rt.subscribeFeed((event, data) => {
-        if (event === 'terminal' || event === 'terminal-exit' || event === 'jobs' || event === 'workspace-changed') return
-        listener(event, event === 'live' ? stripRemoteLive(data) : data)
-      }), signal, this[STOP])
+      return feedEvents(() => () => {}, signal, this[STOP])
     }
   }
   const initializers = [

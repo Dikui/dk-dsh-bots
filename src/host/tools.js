@@ -7,14 +7,13 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readAvatar } from './avatar.js'
 import { installBotSkills } from './bot-skills.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
-import { CONNECTOR_OFF_TARGETS, isBotConnectorTool } from './bot-mcp.js'
+import { isBotConnectorTool } from './bot-mcp.js'
 import {
   DSH_IM_TOOLS,
   evaluatePromptSection,
   evaluateTool,
   excludedMcpServersOf,
   isAllowlistIsolation,
-  isBotConnectorDisabled,
   matchesDshDeny,
   matchesToolPattern,
   normalizeDshAccess,
@@ -46,7 +45,6 @@ import { captureMentionRefs, mentionSpans } from '../shared/mentions.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
 import { resolveViewInput, showViewDescription, showViewParameters, viewCardText } from '../deep-view/core.js'
-import { viewCardImText } from '../deep-view/im-format.js'
 import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.js'
 import { serviceOf } from './services.js'
 
@@ -254,14 +252,7 @@ export function install(rt) {
   const callerImOrigin = (exec) => {
     const sessionId = exec.agent?.id
     if (sessionId === undefined) return undefined
-    const taskOrigin = rt.taskBySession?.(sessionId)?.task?.imOrigin
-    if (taskOrigin !== undefined) return taskOrigin
-    const owner = rt.groupOwners.get(sessionId)
-    if (owner !== undefined) {
-      const room = rt.roomOf(owner.roomId)
-      return room === undefined ? undefined : rt.captureImOrigin?.(rt.sessionOfRoom(room))
-    }
-    return rt.captureImOrigin?.(sessionId)
+    return rt.taskBySession?.(sessionId)?.task?.imOrigin
   }
 
   const sectionNameOf = id => (state.sections ?? []).find(sec => sec.id === id)?.name
@@ -2008,8 +1999,7 @@ export function install(rt) {
       const id = exec.agent?.id
       if (rt.taskOwners?.has(id)) return 'Background tasks cannot show question cards directly. Put the question in your reply so it goes back to your own chat, where you can ask the user and start a follow-up task if needed.'
       const owner = rt.groupOwners.get(id)
-      if (owner !== undefined && !rt.roomHasImOrigin?.(owner.roomId)) return 'Question cards only work in your own chat. In a group, ask in your message instead.'
-      if (owner !== undefined && args.allowCustom === true) return 'Group question cards accept listed choices only. Call ask_user with allowCustom: false, or ask for free text in your message instead.'
+      if (owner !== undefined) return 'Question cards only work in your own chat. In a group, ask in your message instead.'
       if (owner === undefined && !rt.chatOwners.has(id)) return `Only Bots on the team can use ask_user. Use ${BLOCKING_QUESTION_TOOL} if it is available in this session, or ask the user in your reply.`
       args = rt.redactGroupVault?.(id, args) ?? args
       const options = (Array.isArray(args.options) ? args.options : [])
@@ -2033,7 +2023,6 @@ export function install(rt) {
         options,
         multiSelect: args.multiSelect === true,
         ...(args.allowCustom === true ? { allowCustom: true } : {}),
-        ...(owner === undefined ? {} : { imOrigin: rt.captureImOrigin?.(rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId) }),
         askedAt: Date.now(),
       }
       state.questions[id] = card
@@ -2094,7 +2083,7 @@ export function install(rt) {
       const id = exec.agent?.id
       if (rt.taskOwners?.has(id)) return 'Background tasks cannot show view cards directly. Report the data or question back to your own chat, where you can show a view to the user.'
       const owner = rt.groupOwners.get(id)
-      if (owner !== undefined && !rt.roomHasImOrigin?.(owner.roomId)) return 'View cards only work in your own chat. In a group, ask in your message instead.'
+      if (owner !== undefined) return 'View cards only work in your own chat. In a group, ask in your message instead.'
       if (owner === undefined && !rt.chatOwners.has(id)) return `Only Bots on the team can use show_view. Use ${BLOCKING_QUESTION_TOOL} if it is available in this session, or ask the user in your reply.`
       args = rt.redactGroupVault?.(id, args) ?? args
       const viewId = typeof args.view_id === 'string' && args.view_id.trim() !== '' ? args.view_id.trim() : undefined
@@ -2141,17 +2130,13 @@ export function install(rt) {
       const awaitReply = args.await_reply ?? checked.interactive
       if (!awaitReply) {
         if (owner !== undefined) {
-          const imText = viewCardImText({ title, view }) || title
-          const log = () => rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, text: formatCardText({ title, view }) || title })
-          if (typeof rt.withRoomImText === 'function') rt.withRoomImText(owner.roomId, owner.botId, imText, log)
-          else log()
+          rt.logRoom(rt.roomOf(owner.roomId), { who: rt.botOf(owner.botId).name, botId: owner.botId, text: formatCardText({ title, view }) || title })
           await rt.save()
         } else if (recordedPatch) {
           await rt.save()
         }
         return `The view is on screen.${revisionNote}`
       }
-      const imOrigin = rt.captureImOrigin?.(owner === undefined ? id : rt.roomOf(owner.roomId)?.sessionId ?? owner.roomId)
       const prevView = rt.own(state.views, id)
       if (prevView !== undefined && ((prevView.callSessionId ?? id) !== id || prevView.callId !== exec.callId)) {
         rt.closeCard(id, prevView, 'dismissed')
@@ -2163,7 +2148,6 @@ export function install(rt) {
         ...(typeof callSeq === 'number' && Number.isInteger(callSeq) ? { callSeq } : {}),
         title,
         view,
-        ...(imOrigin === undefined ? {} : { imOrigin }),
         askedAt: Date.now(),
       }
       state.views[id] = card
@@ -2354,12 +2338,10 @@ export function install(rt) {
     }
   }
 
-  const burstConnectorOff = new Map()
   const burstPluginRules = new Map()
   let knownGlobalTools
 
   const clearBurstRuleCaches = () => {
-    burstConnectorOff.clear()
     burstPluginRules.clear()
   }
 
@@ -2449,7 +2431,6 @@ export function install(rt) {
     if (delegatableChanged) delegatableGlobalRevision += 1
     if (added.length === 0) return
     const teamNames = teamToolNameSet()
-    const hasNativeConnectorTargets = typeof rt.connectorOffFor?.[CONNECTOR_OFF_TARGETS] === 'function'
     withToolMutation(undefined, () => {
       for (const [id, held] of scoped.entries()) {
         const agent = held.agent
@@ -2482,25 +2463,6 @@ export function install(rt) {
                 })
               ))
               addIncrementalDenials(agent, toDenyAccess, (held.dshAccessLifts ??= []), deniedAccess)
-            }
-          }
-          if (hasNativeConnectorTargets) {
-            if (!maskingConnectors.has(agent)) {
-              const denied = (held.connectorDenied ??= new Set())
-              const toDeny = fresh.filter(name => !denied.has(name)
-                && isBotConnectorDisabled(rt, botId, name, { isOwnedTool: teamNames.has(name) }))
-              addIncrementalDenials(agent, toDeny, (held.connectorLifts ??= []), denied)
-            }
-          } else {
-            if (!burstConnectorOff.has(botId)) {
-              const raw = rt.connectorOffFor?.(botId) ?? []
-              burstConnectorOff.set(botId, raw.length === 0 ? raw : raw.filter(Boolean))
-            }
-            const prefixes = burstConnectorOff.get(botId)
-            if (prefixes.length > 0 && !maskingConnectors.has(agent)) {
-              const denied = (held.connectorDenied ??= new Set())
-              const toDeny = fresh.filter(name => !denied.has(name) && prefixes.some(prefix => name.startsWith(prefix)))
-              addIncrementalDenials(agent, toDeny, (held.connectorLifts ??= []), denied)
             }
           }
           if (!burstPluginRules.has(botId)) {
@@ -2750,11 +2712,10 @@ export function install(rt) {
 
   const dshAccessEpochSigFor = (botId, bot) => {
     const access = dshAccessSigFor(bot) ?? ''
-    const conn = botId ? [...(rt.connectorOffFor?.(botId) ?? [])].filter(Boolean).sort().join(',') : ''
     const plugin = botId ? rt.pluginDeniedRules?.(botId) : undefined
     const pExact = plugin?.exact ? [...plugin.exact].sort().join(',') : ''
     const pPrefix = plugin?.prefixes ? [...plugin.prefixes].sort().join(',') : ''
-    return `${access}|${conn}|${pExact}|${pPrefix}`
+    return `${access}||${pExact}|${pPrefix}`
   }
 
   const supportsDirectGlobalLookup = () => (
@@ -2884,7 +2845,7 @@ export function install(rt) {
       }
       const botId = owns ? rt.selfOf(id) : undefined
       const scopedDenied = botId ? (rt.pluginDeniedRules?.(botId)?.scopedDenied ?? new Set()) : new Set()
-      const connectorDenied = (name, def) => botId ? isBotConnectorDisabled(rt, botId, name, { isOwnedTool: true, toolDef: def }) : false
+      const connectorDenied = () => false
       const dshAccess = !relayOnly && self?.dshAccess !== undefined ? normalizeDshAccess(self.dshAccess) : undefined
       const dshAccessDenied = (name, def) => dshAccess !== undefined
         && ((dshAccess.skills === false && name === 'skill') || matchesDshDeny(rt, name, dshAccess, {
@@ -2996,10 +2957,9 @@ export function install(rt) {
     })
   }
 
-  const connectorPrefixesFor = botId => botId ? (rt.connectorOffFor?.(botId) ?? []) : []
-  const matchesConnectorPrefix = (name, prefixes) =>
-    typeof name === 'string' && prefixes.some(prefix => prefix && name.startsWith(prefix))
-  const isConnectorDeniedTool = (botId, name) => matchesConnectorPrefix(name, connectorPrefixesFor(botId))
+  const connectorPrefixesFor = () => []
+  const matchesConnectorPrefix = () => false
+  const isConnectorDeniedTool = () => false
 
   // Tools joined after the first scoping (mail tools appear when the first
   // account is added) register into every held Agent and are offered once.
@@ -3064,170 +3024,7 @@ export function install(rt) {
     return false
   }
 
-  // Per-Bot connector switches (state.connectors[id].offFor): unmount matching
-  // Agent-scoped team tools (e.g. `mail_*`, since DSH's `restrict()` masks
-  // inherited global tools only) and deny inherited global connector tools.
-  // Re-applied on tools/change with re-entrancy protection.
-  const maskingConnectors = new WeakSet()
-  const maskConnectorTools = (agent, held, servedReader) => {
-    if (maskingConnectors.has(agent)) return false
-    maskingConnectors.add(agent)
-    try {
-      const botId = rt.selfOf(agent.session?.id)
-      const targetFn = rt.connectorOffFor?.[CONNECTOR_OFF_TARGETS]
-      const nativeTargets = typeof targetFn === 'function'
-        ? (botId ? targetFn(botId) : { mcpServers: [], directPrefixes: [] })
-        : undefined
-      const rawPrefixes = nativeTargets ? [] : (rt.connectorOffFor?.(botId) ?? [])
-      const prefixes = rawPrefixes.length === 0 ? rawPrefixes : rawPrefixes.filter(Boolean)
-      const hasOffRules = nativeTargets
-        ? (nativeTargets.mcpServers.length > 0 || nativeTargets.directPrefixes.length > 0)
-        : prefixes.length > 0
-      const teamNames = teamToolNameSet()
-
-      // 1. Sync Agent-scoped team tools matching off connector switches.
-      if ((hasOffRules || (held.connectorHiddenScoped?.size ?? 0) > 0)
-        && held.tools === true && !held.relay && typeof agent.ctx?.tools?.register === 'function') {
-        const hiddenScoped = (held.connectorHiddenScoped ??= new Set())
-        let hiddenTeam
-        let pluginScopedDenied
-        let scopedChanged = false
-        for (const def of rt.teamTools) {
-          const shouldHide = botId
-            ? isBotConnectorDisabled(rt, botId, def.name, { isOwnedTool: true, toolDef: def })
-            : false
-          if (shouldHide) {
-            hiddenScoped.add(def.name)
-            if (held.toolLifts?.has(def.name) === true || held.added?.has(def.name) === true) {
-              disposeScopedTool(held, def.name)
-              scopedChanged = true
-            }
-          } else if (hiddenScoped.has(def.name)) {
-            hiddenScoped.delete(def.name)
-            hiddenTeam ??= hiddenTeamToolsFor(agent.session?.id)
-            pluginScopedDenied ??= botId ? (rt.pluginDeniedRules?.(botId)?.scopedDenied ?? new Set()) : new Set()
-            if (!hiddenTeam.has(def.name) && !pluginScopedDenied.has(def.name) && !held.added?.has(def.name)) {
-              try {
-                const dispose = runSelfToolOp(() => agent.ctx.tools.register(def))
-                if (typeof dispose === 'function') {
-                  held.disposers.push(dispose)
-                  ;(held.toolLifts ??= new Map()).set(def.name, dispose)
-                }
-                ;(held.added ??= new Set()).add(def.name)
-                held.unlisted?.add(def.name)
-                scopedChanged = true
-              } catch { /* ignore if unavailable */ }
-            }
-          }
-        }
-        if (scopedChanged) servedReader?.invalidate()
-      }
-
-      // 2. Mask inherited global connector tools via `agent.ctx.tools.restrict()`.
-      if (typeof agent.ctx?.tools?.restrict !== 'function') return false
-      // Fast path when no connector is off: lift any stale restrictions without
-      // enumerating served tool names (#3000).
-      if (!hasOffRules) {
-        if ((held.connectorLifts?.length ?? 0) === 0 && (held.connectorDenied?.size ?? 0) === 0) return false
-        const prevLifts = held.connectorLifts ?? []
-        const hadDenied = (held.connectorDenied?.size ?? 0) > 0
-        held.connectorLifts = []
-        held.connectorDenied = new Set()
-        for (const lift of prevLifts) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
-        servedReader?.invalidate()
-        return prevLifts.length > 0 || hadDenied
-      }
-      // Prefix matching enumerates what the Agent serves; a host whose tools service
-      // offers no enumeration (DSH 0.2.3 renamed schemas() to getAll(), and a PTC-rooted
-      // host may refuse the read) cannot be prefix-masked, but must never crash (#2553).
-      const rawServed = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
-      // The enumeration omits tools our current mask already hid. Keep those names
-      // while computing the next mask, or the next tools/change would lift it.
-      let served = rawServed
-      if (rawServed !== undefined && (held.connectorDenied?.size ?? 0) > 0) {
-        served = new Set(rawServed)
-        for (const name of held.connectorDenied) served.add(name)
-      }
-      const matchGlobalConnectorOff = (name, rule) => {
-        if (nativeTargets === undefined) return name.startsWith(rule)
-        if (rule.kind === 'direct') return name.startsWith(rule.prefix)
-        return (isBotConnectorTool(rt, name, { server: rule.server }) || teamNames.has(name))
-          && name.startsWith(`mcp__${rule.server}__`)
-      }
-      const rules = nativeTargets
-        ? [
-          ...nativeTargets.mcpServers.map(server => ({ kind: 'mcp', server })),
-          ...nativeTargets.directPrefixes.map(prefix => ({ kind: 'direct', prefix })),
-        ]
-        : prefixes.map(prefix => ({ kind: 'legacy', prefix }))
-      // One restrict() per connector: one per tool would take the scope once for each.
-      // A tool two rules match is denied once, by the first rule that names it.
-      const deny = new Set()
-      const groups = []
-      if (served !== undefined) {
-        for (const rule of rules) {
-          const names = []
-          for (const name of served) {
-            if (deny.has(name) || held.added?.has(name)) continue
-            const matches = nativeTargets ? matchGlobalConnectorOff(name, rule) : name.startsWith(rule.prefix)
-            if (matches) names.push(name)
-          }
-          if (names.length === 0) continue
-          groups.push(names)
-          for (const name of names) deny.add(name)
-        }
-      } else {
-        // A transient enumeration failure cannot expand a prefix, but it also must
-        // not lift the connector denials already in force: their names still match
-        // the off connectors, so keep them until enumeration recovers, fail closed.
-        const kept = []
-        for (const name of held.connectorDenied ?? []) {
-          if (held.added?.has(name)) continue
-          const matches = nativeTargets
-            ? rules.some(rule => matchGlobalConnectorOff(name, rule))
-            : prefixes.some(prefix => name.startsWith(prefix))
-          if (matches) kept.push(name)
-        }
-        if (kept.length > 0) groups.push(kept)
-        for (const name of kept) deny.add(name)
-      }
-      const before = held.connectorDenied ?? new Set()
-      if (deny.size === before.size && [...deny].every(name => before.has(name))) return false
-      // Clear state BEFORE invoking old lifts so synchronous `tools/change` cannot lose new lifts.
-      const prevLifts = held.connectorLifts ?? []
-      held.connectorLifts = []
-      held.connectorDenied = new Set()
-      for (const lift of prevLifts) { try { runSelfToolOp(() => lift()) } catch { /* already lifted */ } }
-      if (deny.size === 0) {
-        if (prevLifts.length > 0) servedReader?.invalidate()
-        return prevLifts.length > 0 || before.size > 0
-      }
-      const applied = new Set()
-      for (const names of groups) {
-        try {
-          const lift = runSelfToolOp(() => agent.ctx.tools.restrict({ deny: names }))
-          if (typeof lift === 'function') held.connectorLifts.push(lift)
-          for (const name of names) applied.add(name)
-        } catch {
-          // A name in the Agent's own scope fails the whole list (restrict() masks
-          // inherited tools only), so mask the rest one at a time.
-          for (const name of names) {
-            try {
-              const lift = runSelfToolOp(() => agent.ctx.tools.restrict({ deny: [name] }))
-              if (typeof lift === 'function') held.connectorLifts.push(lift)
-              applied.add(name)
-            } catch { /* a scoped name cannot be restricted via inherited deny */ }
-          }
-        }
-      }
-      held.connectorDenied = applied
-      if (prevLifts.length > 0) servedReader?.invalidate()
-      else if (applied.size > 0) servedReader?.removeDenied(applied)
-      return didLiftDenied(before, applied)
-    } finally {
-      maskingConnectors.delete(agent)
-    }
-  }
+  const maskConnectorTools = () => false
   const maskingPlugins = new WeakSet()
   const maskPluginTools = (agent, held, servedReader) => {
     if (maskingPlugins.has(agent)) return false

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { constants as zlibConstants, zstdCompressSync } from 'node:zlib'
@@ -29,88 +29,14 @@ import {
 import { checkSessionLog, repairSessionDetailed } from '../bin/repair-session.mjs'
 import { fakeContext } from './fake-ctx.js'
 
-const CLI_PATH = fileURLToPath(new URL('../bin/ds-bot-cli.mjs', import.meta.url))
+const CLI_PATH = fileURLToPath(new URL('../bin/repair-session.mjs', import.meta.url))
 const HARNESS_LOADER = new URL('./harness-resolve.mjs', import.meta.url).href
 
 function runCli(...args) {
   return spawnSync(process.execPath, ['--import', HARNESS_LOADER, CLI_PATH, ...args], { encoding: 'utf8' })
 }
 
-test('plugin CLI without the format catalog points to strict offline repair', (t) => {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'ds-bot-plugin-repair-')))
-  t.after(() => rmSync(cwd, { recursive: true, force: true }))
-  const plugin = join(cwd, 'node_modules', 'ds-bot')
-  for (const file of ['package.json', 'bin/ds-bot-cli.mjs', 'bin/repair-session.mjs', 'src/host/api/auth.js', 'src/host/files.js', 'src/host/session-log-repair.js']) {
-    const target = join(plugin, file)
-    mkdirSync(dirname(target), { recursive: true })
-    copyFileSync(new URL(`../${file}`, import.meta.url), target)
-  }
-  const env = { ...process.env, NODE_OPTIONS: '' }
-  const input = 'log $archive\'s copy.v4.jsonl.zstd'
-  const runPlugin = (...args) => spawnSync(
-    process.execPath, [join(plugin, 'bin', 'ds-bot-cli.mjs'), 'repair-session', ...args],
-    { encoding: 'utf8', cwd, env },
-  )
-  const text = runPlugin('--check', input)
-  const json = runPlugin('--check', input, '--json')
-  assert.equal(text.status, 1, text.stderr)
-  assert.equal(json.status, 1, json.stderr)
-  assert.match(text.stderr, /Quit DS Bot and .*DSH/)
-  assert.match(text.stderr, /empty (folder|directory)/)
-  assert.match(text.stderr, /docs\/known-issues\.md#/)
-  assert.match(text.stderr, /npm exec/)
-  const report = JSON.parse(json.stdout)
-  assert.equal(report.repaired, false)
-  assert.deepEqual(report.violations, [])
-  assert.match(report.error, /Cannot find package '@deepseek-ai\/dsh-session-format-catalog'/)
-  assert.match(report.guidance, /Quit DS Bot and .*DSH/)
-  assert.ok(text.stderr.includes(report.guidance.replace(' --json ', ' ')))
-  if (process.platform !== 'win32') {
-    assert.match(report.guidance, /--package=@deepseek-ai\/dsh-session-format-catalog@\S+ -- ds-bot repair-session --check /)
-    assert.ok(report.guidance.includes(`'${join(cwd, input).replaceAll("'", "'\\''")}'`))
-
-    mkdirSync(join(cwd, 'sessions', 'nested'), { recursive: true })
-    symlinkSync('sessions/nested', join(cwd, 'linked'), 'dir')
-    const relative = 'linked/../session.v4.jsonl.zstd'
-    const absolute = `${cwd}/${relative}`
-    writeFileSync(join(cwd, 'sessions', 'session.v4.jsonl.zstd'), 'intended session')
-    assert.equal(readFileSync(absolute, 'utf8'), 'intended session')
-    for (const path of [relative, absolute]) {
-      const repair = runPlugin('--in-place', path, '--json')
-      assert.equal(repair.status, 1, repair.stderr)
-      assert.ok(JSON.parse(repair.stdout).guidance.endsWith(`--in-place --json '${absolute}'`))
-    }
-
-    const removedCwd = join(cwd, 'removed-cwd')
-    for (const path of [relative, absolute]) {
-      mkdirSync(removedCwd)
-      const repair = spawnSync('/bin/sh', [
-        '-c', 'cd "$1" && rmdir "$1" && shift && exec "$@"', 'sh', removedCwd,
-        process.execPath, join(plugin, 'bin', 'ds-bot-cli.mjs'), 'repair-session', '--check', path, '--json',
-      ], { encoding: 'utf8', cwd, env })
-      assert.equal(repair.status, 1, repair.stderr)
-      assert.equal(repair.stderr, '')
-      const { guidance, ...failure } = JSON.parse(repair.stdout)
-      assert.deepEqual(failure, { repaired: false, error: report.error, violations: [] })
-      assert.match(guidance, /docs\/known-issues\.md#/)
-      if (path === relative) assert.doesNotMatch(guidance, /--package=/)
-      else assert.ok(guidance.endsWith(`--check --json '${absolute}'`))
-    }
-  }
-
-  rmSync(join(plugin, 'bin', 'repair-session.mjs'))
-  const missingModule = runPlugin('--check', input, '--json')
-  assert.equal(missingModule.status, 1, missingModule.stderr)
-  const missingModuleReport = JSON.parse(missingModule.stdout)
-  assert.match(missingModuleReport.error, /Cannot find module .*repair-session\.mjs/)
-  assert.equal(missingModuleReport.guidance, undefined)
-})
-
-function zstdFrame(text) {
-  return zstdCompressSync(Buffer.from(text, 'utf8'), {
-    params: { [zlibConstants.ZSTD_c_checksumFlag]: 1 },
-  })
-}
+const zstdFrame = (text) => zstdCompressSync(Buffer.from(text, 'utf8'), { params: { [zlibConstants.ZSTD_c_checksumFlag]: 1 } })
 
 function writeV4ZstdLog(filePath, header, rawRows) {
   const headerLine = `${JSON.stringify(releasedV4SessionFormatCodec.encodeHeader(header, 0))}\n`
@@ -293,7 +219,7 @@ test('#2666 exact shape: repair-session drops 7 post-turn/end orphan tool/result
   await root.fiber.dispose()
 
   // 1) Fail-all `--check --json` must list all 7 orphan violations at once (not fail-fast).
-  const checkRes = runCli('repair-session', '--check', '--json', location.path)
+  const checkRes = runCli('--check', '--json', location.path)
   assert.equal(checkRes.status, 1, 'corrupt log --check must exit 1')
   const checkReport = JSON.parse(checkRes.stdout)
   assert.equal(checkReport.valid, false)
@@ -305,7 +231,7 @@ test('#2666 exact shape: repair-session drops 7 post-turn/end orphan tool/result
 
   // 2) Offline 2-arg repair writes a validated copy without mutating the original file.
   const repairedPath = join(home, 'repaired.v4.jsonl.zstd')
-  const repairRes = runCli('repair-session', location.path, repairedPath)
+  const repairRes = runCli(location.path, repairedPath)
   assert.equal(repairRes.status, 0, repairRes.stderr)
   assert.match(repairRes.stdout, /Dropped 7 orphan tool\/result row\(s\)/)
   assert.deepEqual(readFileSync(location.path), originalCorruptBytes, '2-arg repair must never modify original')
@@ -339,7 +265,7 @@ test('#2666 exact shape: repair-session drops 7 post-turn/end orphan tool/result
   assert.ok(resumedAgent.session.deriveMessages().some(m => m.role === 'assistant' && m.content[0]?.text === 'Turn 2 finished.'))
 
   // Re-running repair-session on the valid log reports "already loads" and writes nothing.
-  const again = runCli('repair-session', location.path, join(home, 'should-not-exist.zstd'))
+  const again = runCli(location.path, join(home, 'should-not-exist.zstd'))
   assert.equal(again.status, 0, again.stderr)
   assert.match(again.stdout, /already loads/)
   assert.equal(existsSync(join(home, 'should-not-exist.zstd')), false)
