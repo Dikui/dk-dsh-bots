@@ -31,7 +31,6 @@
     "./deep-view/react": "./src/deep-view/react.js",
     "./plugin-sdk": "./src/host/plugins/sdk.js",
     "./browser-provider": "./src/host/plugins/sdk.js",
-    "./code-mode": "./code-mode.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -47,9 +46,6 @@
     "src/deep-view/",
     "client.js",
     "link.js",
-    "web-search.js",
-    "web-fetch.js",
-    "code-mode.js",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",

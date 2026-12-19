@@ -32,8 +32,6 @@ import { shrink } from '../src/host/preview-worker.js'
 import { previewImage } from '../src/host/preview.js'
 import { createCatalogManager, hasExecutable } from '../src/host/plugins/catalog.js'
 import { defaultRegistryUrl } from '../src/host/plugins/registry-url.js'
-import { install as installDeepseekServices } from '../src/host/deepseek-services.js'
-import { createAutoSearchProvider } from '../web-search.js'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { fakeWsServer } from './fake-ws.js'
@@ -1680,69 +1678,3 @@ test('switching browser slots never toggles a native DSH bundle', async (t) => {
   assert.deepEqual(toggles, [])
 })
 
-test('deepseek-services cancels and releases reader lock on oversized stream', async (t) => {
-  let cancelled = false
-  let released = false
-  const realFetch = globalThis.fetch
-  t.after(() => { globalThis.fetch = realFetch })
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    body: {
-      cancel: async () => {},
-      getReader: () => ({
-        read: async () => ({ done: false, value: new Uint8Array(10 * 1024 * 1024) }),
-        cancel: async () => { cancelled = true },
-        releaseLock: () => { released = true },
-      }),
-    },
-  })
-  const ctx = {
-    effect: fn => fn(),
-    get: name => (name === 'credentials' ? {
-      describe: async () => ({ configured: true }),
-      resolve: async () => ({ value: 'sk-test' }),
-    } : undefined),
-    llm: { listConfigurableProviders: () => [] },
-  }
-  const rt = {
-    ctx,
-    state: { prefs: { deepseekServices: { tts: 'deepseek', voice: 'stella' } } },
-    teamTools: [],
-    load: async () => {},
-    warn: () => {},
-  }
-  installDeepseekServices(rt)
-  await assert.rejects(() => rt.deepseekEndpoint('deepseek-synthesize', { text: 'hello' }), /more data than expected/i)
-  assert.equal(cancelled, true)
-  assert.equal(released, true)
-})
-
-test('web-search caps native response body size and cancels oversized stream', async () => {
-  let cancelled = false
-  let released = false
-  const provider = createAutoSearchProvider({
-    route: () => ({
-      provider: 'moonshotai-cn', model: 'kimi-k3', api: 'openai-completions',
-      baseURL: 'https://api.moonshot.cn/v1', apiKeyEnv: 'MOONSHOT_API_KEY',
-    }),
-    resolveKey: async () => 'sk-test',
-    fetch: async () => ({
-      ok: true,
-      status: 200,
-      headers: { get: () => null },
-      body: {
-        getReader: () => ({
-          read: async () => ({ done: false, value: new Uint8Array(4 * 1024 * 1024) }),
-          cancel: async () => { cancelled = true },
-          releaseLock: () => { released = true },
-        }),
-      },
-    }),
-    webFetch: async () => { throw new Error('fallback off') },
-  }, { fallback: false })
-
-  await assert.rejects(() => provider.search({ query: 'huge' }), /over 10 MB/i)
-  assert.equal(cancelled, true)
-  assert.equal(released, true)
-})

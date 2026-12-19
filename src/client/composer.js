@@ -1,6 +1,6 @@
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChatsIcon, CheckIcon, ClockIcon, CloseIcon, GoalIcon, MicIcon, PaperclipIcon, PeopleIcon, PlusIcon, WaveIcon } from './icons.js'
+import { ChatsIcon, CheckIcon, ClockIcon, CloseIcon, GoalIcon, MicIcon, PaperclipIcon, PeopleIcon, PlusIcon } from './icons.js'
 import { canSetGoal } from './goal-model.js'
 import { BotMark } from './mark.js'
 import { stepMenuFocus, useLinger, useViewport, viewBottom } from './motion.js'
@@ -18,9 +18,7 @@ import { mergeRescuedDraft, readRescuedForChat } from './question-draft.js'
 import { openCapture, speechCatalog, transcribeWave } from './speech.js'
 
 // -------------------------------------------------------------------------
-// Composer: dictation mic and the voice-chat button. The shell's send
-// button stays the submit path; CSS swaps it with the voice button while the draft is
-// empty (the send button is disabled then).
+// Composer: dictation mic. The shell's send button stays the submit path.
 
 export const speechApi = () => window.SpeechRecognition ?? window.webkitSpeechRecognition
 // A window that hosts DS Bot's own frontend: the desktop app's renderer sets
@@ -121,7 +119,7 @@ function formatDictationTime(seconds) {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, voiceChat = true, disabled = false }) {
+export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRoster, disabled = false }) {
   const enterToSend = useRoster(state => sendsOnEnter(state.prefs))
   const composerRoot = useRef(null)
   useEffect(() => {
@@ -275,16 +273,8 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
         if (mounted.current) setHostBusy(false)
       })
   }
-  const openVoiceSettings = () => {
-    actions.openSettings?.('deepseek-services')
-  }
   const notifyMissingSpeechModel = () => {
-    actions.notice?.(t('Voice input needs its speech model'), {
-      tone: 'warn',
-      ...(typeof actions?.openSettings === 'function'
-        ? { action: { label: t('Voice settings'), run: openVoiceSettings } }
-        : {}),
-    })
+    actions.notice?.(t('Voice input needs its speech model'), { tone: 'warn' })
   }
   const toggleMic = () => {
     if (hostBusy) return
@@ -340,11 +330,6 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
   const cancelDictation = () => {
     cancelDictationRef.current?.()
   }
-  const openVoiceChat = () => {
-    if (dictation.listening) dictation.stop()
-    if (hostListening || hostBusy || hostCapture.current || hostAbort.current) cancelHostDictation()
-    actions.openVoice(sessionId)
-  }
   const insertIntoComposer = (text) => {
     inputActions.insertText(text, inputActions.captureInsertion())
     syncHostAncestors(composerRoot.current)
@@ -390,10 +375,10 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
   // and routes dictation straight through the host speech controller.
   const pluginMic = typeof actions.hasPluginMic === 'function' ? actions.hasPluginMic() : actions.speech() !== undefined
   return h(Fragment, null,
-    pluginMic ? (voiceChat ? null : h('span', { ref: composerRoot, hidden: true })) : (
+    pluginMic ? h('span', { ref: composerRoot, hidden: true }) : (
       listening
         ? h('div', {
-          ref: voiceChat ? undefined : composerRoot,
+          ref: composerRoot,
           className: 'bt-rec-bar',
           role: 'status',
           'aria-live': 'polite',
@@ -420,19 +405,14 @@ export function ComposerVoice({ sessionId, inputActions, actions, useUi, useRost
           onClick: finishDictation,
         }, h(CheckIcon)))
         : h('button', {
-          ref: voiceChat ? undefined : composerRoot,
+          ref: composerRoot,
           type: 'button', className: 'bt-mic', 'aria-label': hostBusy ? t('Transcribing…') : t('Dictate'),
           'aria-pressed': false, title: hostBusy ? t('Transcribing…') : t('Dictate'),
           'aria-busy': hostBusy || undefined,
           disabled: disabled || hostBusy,
           onMouseDown: keepComposerFocus, onClick: toggleMic,
         }, h(MicIcon))
-    ),
-    voiceChat ? h('button', {
-      ref: composerRoot, type: 'button', className: 'bt-voice', 'aria-label': t('Start voice chat'), title: t('Voice chat'),
-      disabled: disabled || listening,
-      onMouseDown: keepComposerFocus, onClick: openVoiceChat,
-    }, h(WaveIcon, { size: 18 })) : null)
+    ))
 }
 
 // Character marks for the "@" menu rows. Each Bot keeps one component, so the menu

@@ -7,12 +7,11 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { constants as zlibConstants, zstdCompressSync } from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { ToolResultPruner } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import { LocalJobRegistry } from '@deepseek-ai/dsh-jobs-local'
 import { createToolResultMessage, createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
-import { createScope } from '@deepseek-ai/dsh-scope'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { releasedV4SessionFormatCodec } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import { SessionPersistenceCorruptionError } from '@deepseek-ai/dsh-session-persistence'
@@ -21,7 +20,6 @@ import { TokenMeter } from '@deepseek-ai/dsh-token-meter'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
 import { createRuntime } from '../index.js'
-import * as codeMode from '../src/host/code-mode.js'
 import { mountBrowserPlugin } from '../src/host/browser/mount.js'
 import {
   diagnoseV4Log,
@@ -450,50 +448,6 @@ test('fail-all diagnostics report multiple distinct violations in one pass and r
   const plan = planSessionLogRepair(header, events, { frameIssues })
   assert.equal(plan.status, 'unrepairable')
   assert.equal(plan.repaired, false)
-})
-
-test('host prevention: code-mode registry delegates logging to the DSH scheduler and propagates closed-writer rejection', async (t) => {
-  const ctx = new Context()
-  t.after(() => ctx.fiber.dispose())
-  await mountAgentLoopTestDependencies(ctx)
-  await provideWorkingDirectoryFixture(ctx)
-  const closedWriter = new Error('turn already closed')
-  const events = [
-    { seq: 0, type: 'turn/start', data: { turn: 1 } },
-    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
-    { seq: 2, type: 'step/end', data: { turn: 1, step: 1 } },
-    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'aborted' } } },
-  ]
-  const agent = {
-    ctx,
-    session: {
-      id: 's-closed',
-      get seq() { return events.length },
-      eventAt: seq => events[seq],
-      header: { cwd: process.cwd() },
-      append(type, data) {
-        if (events.at(-1).type === 'turn/end') throw closedWriter
-        const ev = { seq: events.length, type, data }
-        events.push(ev)
-        return ev
-      },
-    },
-  }
-  const scope = createScope(ctx, agent)
-  t.after(() => scope.dispose())
-  agent.ctx = scope.ctx
-  await scope.ctx.plugin(codeMode, { mode: 'hybrid' })
-  assert.ok(ctx.tools.get('run_code', agent))
-  await assert.rejects(
-    () => ctx.tools.execute({
-      calls: [{ type: 'tool-call', id: 'tc-code', name: 'run_code', arguments: JSON.stringify({ code: 'return 1', description: 'test' }) }],
-      agent,
-      log: { turn: 1, step: 1 },
-      signal: new AbortController().signal,
-    }),
-    err => err?.cause === closedWriter,
-  )
-  assert.equal(events.length, 4, 'must not append tool/call or tool/result after turn/end')
 })
 
 test('host prevention: browser/mount pre-step aborts screenshot replacement when turn closes across async await', async () => {

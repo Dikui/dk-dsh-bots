@@ -19,7 +19,6 @@ import {
 import { DEEP_VIEW_HTML_FRAME_ROUTE, DEEP_VIEW_RICH_ROUTE } from '../src/host/deep-view-assets.js'
 import { adapters } from '../src/host/im/platforms/index.js'
 import * as deepViewPlugin from '../packages/dk-dsh-deep-view/index.js'
-import * as ocrPlugin from '../packages/dk-dsh-ocr/index.js'
 import * as connectorsOAuthPlugin from '../packages/dk-dsh-connectors-oauth/index.js'
 import * as imAdaptersPlugin from '../packages/dk-dsh-im-adapters/index.js'
 import { fakeContext } from './fake-ctx.js'
@@ -328,92 +327,6 @@ test('dk-dsh-deep-view interop: reuses routes, prevents duplicate route/tool col
   assert.equal(execRes.results[0].result.isError, false)
   assert.equal(resolveDelegations, 1, 'Bot show_view must delegate view resolution to mounted deepView service')
   assert.ok(rt.state.views['std-s'], 'Bot card persistence in state.views must stay intact')
-})
-
-test('dk-dsh-ocr interop: delegates read_document execution while preserving Bot key isolation and private spill containment', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'dsb-b-ocr-'))
-  const privWork = mkdtempSync(join(tmpdir(), 'dsb-b-ocr-priv-'))
-  t.after(() => {
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
-    rmSync(privWork, { recursive: true, force: true, maxRetries: 5 })
-  })
-  const team = makeSeedTeam({ prefs: { deepseekServices: { ocr: true } } })
-  team.bots.priv.workDir = privWork
-  writeFileSync(join(home, 'state.json'), JSON.stringify(team))
-
-  const root = new Context()
-  t.after(() => root.fiber.dispose())
-  await mountAgentLoopTestDependencies(root)
-  root.llm.registerAdapter(['opt-test'], new MockAdapter())
-  await mountAgentLoopTestHarness(root)
-
-  // Host credentials hold a different key than Bot auxiliary credentials.
-  const hostCreds = {
-    describe: async () => ({ configured: true }),
-    describeRecord: async () => ({ kind: 'api-key', configured: true }),
-    resolve: async () => ({ value: 'sk-host-should-never-leak' }),
-    readRecord: async (recordKey) => {
-      if (recordKey.startsWith('dk-dsh-bots/key-')) return { kind: 'api-key', key: 'sk-bot-isolated-ocr' }
-      return undefined
-    },
-  }
-  root.provide('credentials', hostCreds)
-  root.provide('fs', {
-    resolve: async (path, { cwd }) => ({ targetKey: `${cwd}/${path}`, displayPath: `${cwd}/${path}` }),
-    stat: async () => ({ type: 'file', size: 4 }),
-    processPath: target => target.displayPath,
-    readBytes: async () => new Uint8Array([37, 80, 68, 70]),
-  })
-  root.provide('workingDirectory', { ensure: async () => privWork })
-
-  await root.plugin(ocrPlugin)
-  const ocrSvc = root.get('ocr')
-  assert.ok(ocrSvc, 'dk-dsh-ocr must provide ocr service on Cordis')
-
-  let delegatedCalls = 0
-  const origCreateOcrTool = ocrSvc.createOcrTool
-  ocrSvc.createOcrTool = (opts) => {
-    delegatedCalls += 1
-    return origCreateOcrTool(opts)
-  }
-
-  const origFetch = globalThis.fetch
-  const fetchCalls = []
-  globalThis.fetch = async (url, init) => {
-    fetchCalls.push({ url: String(url), auth: init?.headers?.authorization })
-    return new Response(JSON.stringify({
-      id: 'ocr-b-1',
-      page_count: 1,
-      pages: [{ index: 0, text: 'Secret diary '.repeat(800), finish_reason: 'stop' }],
-    }), { status: 200, headers: { 'content-type': 'application/json' } })
-  }
-  t.after(() => { globalThis.fetch = origFetch })
-
-  const hostCtx = makeCordisBridgeHost(root)
-  t.after(() => hostCtx.dispose())
-  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
-  await rt.load()
-  assert.equal(probeOptionalBPlugins(rt).ocr, true)
-
-  const privAgent = await root.agentLoop.create(SessionId('priv-s'), { provider: 'opt-test', model: 'test' })
-  for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
-    await fn({ agent: privAgent })
-  }
-
-  const readDocs = root.tools.getAll(privAgent).filter(d => d.name === 'read_document')
-  assert.equal(readDocs.length, 1, 'Bot read_document shadows global dk-dsh-ocr tool without collision')
-
-  const execRes = await privAgent.ctx.tools.execute({
-    calls: [{ type: 'tool-call', id: 'call-ocr-1', name: 'read_document', arguments: JSON.stringify({ path: 'note.pdf' }) }],
-    agent: privAgent,
-    signal: new AbortController().signal,
-  })
-  assert.equal(execRes.results[0].result.isError, false)
-  assert.equal(delegatedCalls, 1, 'must delegate OCR tool execution to mounted dk-dsh-ocr')
-  assert.equal(fetchCalls.length, 1)
-  assert.equal(fetchCalls[0].auth, 'Bearer sk-bot-isolated-ocr', 'must preserve Bot auxiliary key isolation')
-  const renderedText = execRes.results[0].result.content.map(c => c.text ?? '').join('')
-  assert.ok(renderedText.includes('.ocr/priv/priv-s/'), 'private Bot spill containment must remain under .ocr/<botId>/<sessionId>/')
 })
 
 test('dk-dsh-connectors-oauth interop: probes connectorsOAuth gateway/URL/catalog cleanly without breaking standalone MCP', async (t) => {

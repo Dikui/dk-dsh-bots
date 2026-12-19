@@ -6537,16 +6537,16 @@ test('instant work tools record worked without 15s grace yield, while read_docum
     await waitRound(first)
   }
 
-  // 2) read_document (substantive non-instant work tool): DOES arm 15s grace timer and yields with working row.
+  // 2) read (substantive non-instant work tool): DOES arm 15s grace timer and yields with working row.
   {
     const host = await start(t)
     const first = host.round('c-doc', host.say('@Writer read the spec'))
     await settle(() => host.agentOf('gb').calls.length === 1)
     host.begin('gb')
-    host.emit('gb', 'tool/call', { callId: 'tc-doc', name: 'read_document', arguments: '{}' })
+    host.emit('gb', 'tool/call', { callId: 'tc-doc', name: 'read', arguments: '{}' })
     t.mock.timers.tick(ROOM_WORK_GRACE_MS * 2)
     await waitRound(first)
-    assert.ok(kinds(first()).some(([kind, who]) => kind === 'working' && who === 'Writer'), 'read_document must yield after grace')
+    assert.ok(kinds(first()).some(([kind, who]) => kind === 'working' && who === 'Writer'), 'read must yield after grace')
   }
 
   // 3) bgRunning branch: member finishes with active DSH subagent and 0 direct tool events -> yields working.

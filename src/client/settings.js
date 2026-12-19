@@ -1,13 +1,13 @@
 import { Component, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
-import { ApiIcon, BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, ConnectorIcon, GlobeIcon, KeyboardIcon, LayersIcon, MonitorIcon, OverviewIcon, PaletteIcon, PhoneIcon, PlusIcon, PuzzleIcon, SearchIcon, SendIcon, SlidersIcon, TerminalIcon, WaveIcon, SETTINGS_ICONS } from './icons.js'
+import { ApiIcon, BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, ConnectorIcon, GlobeIcon, KeyboardIcon, LayersIcon, MonitorIcon, OverviewIcon, PaletteIcon, PhoneIcon, PlusIcon, PuzzleIcon, SearchIcon, SendIcon, SlidersIcon, TerminalIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { AgentBadge } from './agent-badge.js'
 import { modelLine } from './bot-models-page.js'
 import { settingsOwnsKeyboard } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 export { settingsOwnsKeyboard }
-import { Choice, Segmented, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, Switch } from './ui/controls.js'
+import { Choice, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, Switch } from './ui/controls.js'
 import { useScrollFade } from './ui/scroll-fade.js'
 import { useGlide } from './motion.js'
 import { pageMove, pageTransition } from './page-transition.js'
@@ -35,7 +35,6 @@ import {
   ComputerPage,
   ConnectorsPage,
   CreateBot,
-  DeepSeekServicesPage,
   GroupSettingsForm,
   ImPage,
   KeptPrivateSection,
@@ -66,7 +65,7 @@ const NAV_GROUPS = [
     id: 'models',
     label: 'Models',
     icon: 'models',
-    pages: [['models', 'DSH Models'], ['local-agents', 'Local agents'], ['bot-models', 'Batch switch'], ['deepseek-services', 'DeepSeek services']],
+    pages: [['models', 'DSH Models'], ['local-agents', 'Local agents'], ['bot-models', 'Batch switch']],
     section: 'main',
   },
   {
@@ -104,7 +103,7 @@ const BASIC_ITEMS = ['language', 'composer-enter']
 const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => row.id === id)).map(id => dshItem(dsh, id))
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
-const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, 'deepseek-services': WaveIcon, browser: GlobeIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon }
+const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, appearance: PaletteIcon, models: SlidersIcon, 'bot-models': LayersIcon, 'local-agents': TerminalIcon, connectors: ConnectorIcon, im: SendIcon, phone: PhoneIcon, api: ApiIcon, capabilities: BlocksIcon, browser: GlobeIcon, plugins: PuzzleIcon, computer: MonitorIcon, schedules: ClockIcon, secrets: KeyIcon }
 
 // What each MEMORY.md holds by default, in characters of entry text.
 const MEMORY_SIZES = [
@@ -542,15 +541,13 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
     .then(() => { setError(''); return true })
     .catch(failure => { setError(failure?.message ?? String(failure)); return false })
 
-  const hasServices = actions.deepseekServices !== undefined
   const hasSurface = typeof actions.setSurface === 'function'
   const ownWindow = dsh?.ownWindow ?? (dsh === undefined)
-  const pageAvailable = key => (key !== 'deepseek-services' || actions.deepseekServices !== undefined)
-    && (key !== 'shortcuts' || ownWindow)
+  const pageAvailable = key => (key !== 'shortcuts' || ownWindow)
   const groups = useMemo(() => NAV_GROUPS.map(group => ({
     ...group,
     pages: group.pages.filter(([key]) => pageAvailable(key)),
-  })).filter(group => group.pages.length > 0), [hasServices, ownWindow])
+  })).filter(group => group.pages.length > 0), [ownWindow])
 
   const resolvedPage = GROUP_ALIASES[page] ?? page
   const validPage = groups.some(group => group.pages.some(([key]) => key === resolvedPage))
@@ -1052,10 +1049,6 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       case 'local-agents': return h(LocalAgentsPage, { run, Section: SetSection, Row: SetRow, readOnly: Boolean(roster?.readOnly) })
       // A preset opens the page afresh each time search offers it.
       case 'bot-models': return h(BotModelsPage, { key: request('bot-models')?.key ?? 'bot-models', roster, actions, run, Section: SetSection, preset: request('bot-models')?.id ?? null })
-      // It reads the DeepSeek key once; a key saved in DSH changes the catalog's key.
-      case 'deepseek-services': return h(DeepSeekServicesPage, {
-        key: roster.modelsKey ?? '', actions, run, Section: SetSection, Row: SetRow, Switch, Segmented, readOnly: Boolean(roster?.readOnly),
-      })
       case 'bots': return h(BotsPage, { roster, actions, run })
       case 'groups': return h(GroupsPage, { roster, actions, run })
       case 'schedules': return h(SchedulesPage, { key: request('schedules')?.key ?? 'schedules', roster, actions, start: request('schedules')?.id })

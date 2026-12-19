@@ -75,11 +75,6 @@ export const SEARCH_ENTRIES = [
   { id: 'models', label: 'DSH Models', group: 'Models', page: 'models', icon: 'models', isPage: true, keywords: 'providers api key openai anthropic gemini deepseek openrouter ollama endpoint custom context window max output reasoning retry advanced settings 模型 服务商 模型提供方 密钥 接口 自定义 上下文 推理 重试 高级设置' },
   { id: 'local-agents', label: 'Local agents', group: 'Models', page: 'local-agents', icon: 'local-agents', isPage: true, keywords: 'cli claude codex antigravity acp local agent custom 本地 Agent 本地代理 命令行' },
   { id: 'bot-models', label: 'Batch switch', group: 'Models', page: 'bot-models', icon: 'bot-models', isPage: true, keywords: 'batch switch models bot models bots 批量切换 模型 Bot 模型' },
-  { id: 'deepseek-services', label: 'DeepSeek services', group: 'Models', page: 'deepseek-services', icon: 'deepseek-services', isPage: true, keywords: 'deepseek services ocr tts asr speech voice dictation document 识图 语音 朗读 听写 文档 官方服务' },
-  { id: 'svc-ocr', label: 'Image and document reading', group: 'Models', section: 'DeepSeek services', page: 'deepseek-services', icon: 'deepseek-services', settingId: 'svc-ocr', keywords: 'ocr pdf word ppt image document reading parse 识图 图片识别 文档阅读 PDF 解析' },
-  { id: 'svc-tts', label: 'Read replies aloud', group: 'Models', section: 'DeepSeek services', page: 'deepseek-services', icon: 'deepseek-services', settingId: 'svc-tts', keywords: 'tts text to speech read aloud audio speak voice 语音 朗读 朗读回复 语音朗读 语音播报 语音合成' },
-  { id: 'svc-voice', label: 'Voice', group: 'Models', section: 'DeepSeek services', page: 'deepseek-services', icon: 'deepseek-services', settingId: 'svc-voice', keywords: 'tts voice speaker timbre tone 音色 声音 朗读音色' },
-  { id: 'svc-asr', label: 'Speech recognition', group: 'Models', section: 'DeepSeek services', page: 'deepseek-services', icon: 'deepseek-services', settingId: 'svc-asr', keywords: 'asr speech recognition voice input dictation microphone stt 语音识别 语音输入 听写 麦克风 转文字' },
 
   // Team
   { id: 'bots', label: 'Bots', group: 'Team', page: 'bots', icon: 'bots', isPage: true, keywords: 'main bot create private list 机器人 主bot 新建 隐私' },

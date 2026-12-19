@@ -1,13 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
-import { createScope } from '@deepseek-ai/dsh-scope'
 import { install as installSessionLifecycle } from '../src/host/session-lifecycle.js'
 import { install as installTools } from '../src/host/tools.js'
 import { install as installAgentCommands } from '../src/host/agent-commands.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
 import { install as installComputer } from '../src/host/computer/index.js'
-import { installBotCodeMode } from '../src/host/bot-code-mode.js'
 import { install as installModels } from '../src/host/models.js'
 import { install as installDshAdapter } from '../src/host/dsh-adapter.js'
 import { fakeContext } from './fake-ctx.js'
@@ -404,123 +402,6 @@ test('computer/index.js does not rebuild applied restrictions on archived Agents
   assert.equal(restrictCalls, restrictsAfterRelease, 'refreshComputer must not re-restrict released archived Agent')
   assert.equal(assembleHooks, hooksAfterRelease, 'refreshComputer must not re-attach assemble hook on released archived Agent')
   await ctx.dispose()
-})
-
-test('bot-code-mode disposes native fallback fiber when an archived Agent is released without agent/disposed', async (t) => {
-  const root = new Context()
-  t.after(() => root.fiber.dispose())
-  const executors = new Map()
-  const toolsService = {
-    setRoot() {
-      return () => {}
-    },
-    getAll(key) {
-      if (!executors.has(key)) throw new Error('no executor')
-      return executors.get(key)
-    },
-  }
-  root.provide('tools', toolsService)
-  const fakeAgent = { id: 'cm-old', session: { id: 'cm-old' } }
-  const agentScope = createScope(root, fakeAgent)
-  t.after(() => agentScope.dispose())
-
-  let fallbackFiberDisposed = false
-  let fallbackExecutorDisposed = false
-  const fakeFallbackExec = { kind: 'native-fallback' }
-
-  const origPlugin = agentScope.ctx.plugin.bind(agentScope.ctx)
-  agentScope.ctx.plugin = (pluginObj) => {
-    if (pluginObj?.name === 'ds-bot-code-mode-fallback') {
-      const child = {
-        tools: {
-          setRoot(exec) {
-            executors.set(fakeAgent, exec)
-            return () => {
-              fallbackExecutorDisposed = true
-              if (executors.get(fakeAgent) === exec) executors.delete(fakeAgent)
-            }
-          },
-        },
-      }
-      const fiber = Promise.resolve().then(() => pluginObj.apply(child))
-      fiber.dispose = async () => { fallbackFiberDisposed = true }
-      return fiber
-    }
-    return origPlugin(pluginObj)
-  }
-  fakeAgent.ctx = agentScope.ctx
-
-  const savedListeners = new Set()
-  let isBot = true
-  const rt = {
-    ctx: root,
-    chatOwners: new Map([['cm-old', 'b1']]),
-    groupOwners: new Map(),
-    roomOwners: new Map(),
-    agentOf: () => undefined,
-    isBotSession: id => isBot && id === 'cm-old',
-    onSaved: fn => { savedListeners.add(fn); return () => savedListeners.delete(fn) },
-    warn: () => {},
-  }
-  installSessionLifecycle(rt)
-
-  const fakePlugin = {
-    apply: () => {},
-    createFallbackExecutor: () => fakeFallbackExec,
-  }
-  installBotCodeMode(rt, { ctx: root, plugin: fakePlugin, config: {} })
-
-  // Mount code-mode while Bot owns session.
-  rt.scopeCodeMode(fakeAgent)
-  // Lose Bot ownership -> triggers releaseEntry({ restore: true }) which mounts native fallback fiber.
-  isBot = false
-  rt.chatOwners.delete('cm-old')
-  await rt.scopeCodeMode(fakeAgent)
-  assert.equal(executors.get(fakeAgent), fakeFallbackExec, 'native fallback executor is mounted after losing Bot ownership')
-
-  // Now archive the session WITHOUT agent/disposed: fallback fiber & executor must be disposed!
-  root.emit('workspace/session-archived', { sessionId: 'cm-old' })
-  await rt.awaitSessionRelease('cm-old')
-  assert.equal(fallbackExecutorDisposed, true, 'fallback executor must be disposed on archive release')
-  assert.equal(fallbackFiberDisposed, true, 'fallback fiber must be disposed on archive release')
-  assert.equal(executors.has(fakeAgent), false)
-
-  // An unavailable native root is not permission to replace it. Only an Agent
-  // previously scoped by this fork may receive our fallback on unarchive.
-  const other = { id: 'native', session: { id: 'native' } }
-  const nativeRoot = new Context()
-  t.after(() => nativeRoot.fiber.dispose())
-  const otherScope = createScope(nativeRoot, other)
-  t.after(() => otherScope.dispose())
-  other.ctx = otherScope.ctx
-  let unrelatedMounts = 0
-  other.ctx.plugin = () => { unrelatedMounts++ }
-
-  // Restore the deleted Bot's chat in Classic mode (still the same live Agent, not a Bot session):
-  // `workspace/session-unarchiving` must restore a working native executor so tools can execute again,
-  // even after a fresh plugin re-install (hot-reload) that has no prior WeakSet state for `fakeAgent`.
-  root.provide('agents', {
-    get: id => (id === 'cm-old' ? fakeAgent : id === 'native' ? other : undefined),
-    list: () => [fakeAgent, other],
-  })
-  await root.parallel('workspace/session-unarchiving', { sessionId: 'native' })
-  assert.equal(unrelatedMounts, 0)
-  await root.parallel('workspace/session-unarchiving', { sessionId: 'cm-old' })
-  assert.equal(toolsService.getAll(fakeAgent), fakeFallbackExec, 'restored non-Bot live Agent must regain native executor on unarchive')
-
-  // Simulate archive -> hot-reload (new installBotCodeMode instance) -> unarchive.
-  root.emit('workspace/session-archived', { sessionId: 'cm-old' })
-  await rt.awaitSessionRelease('cm-old')
-  assert.equal(executors.has(fakeAgent), false)
-  const reloadedScope = root.plugin({
-    name: 'reloaded-code-mode-host',
-    apply(c) {
-      installBotCodeMode(rt, { ctx: c, plugin: fakePlugin, config: {} })
-    },
-  })
-  t.after(() => reloadedScope.dispose())
-  await root.parallel('workspace/session-unarchiving', { sessionId: 'cm-old' })
-  assert.equal(toolsService.getAll(fakeAgent), fakeFallbackExec, 'reloaded code-mode instance still restores native executor on unarchive')
 })
 
 test('session-lifecycle tracks async teardown barrier and drains it during workspace/session-unarchiving', async (t) => {

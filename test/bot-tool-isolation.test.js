@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { botToolAllowed, restrictBotTools } from '../src/host/bot-tool-policy.js'
-import { botWebTools } from '../src/host/bot-web.js'
 import { installBotSkills } from '../src/host/bot-skills.js'
-import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
 
 const exec = id => ({ agent: { id, session: { id } }, signal: new AbortController().signal })
 const rt = {
@@ -58,85 +56,6 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   const seenPriv = []
   restrictBotTools({ ctx: { tools: { restrict: rule => seenPriv.push(rule) } } }, entries, false, { rt: privDeniedRt, sessionId: 'job' })
   assert.deepEqual(seenPriv, [{ allow: ['web_fetch', 'read', 'edit'] }])
-})
-
-test('private web tools route a background task only via the Bot model; native calls rejected', async () => {
-  const services = {
-    llm: { listConfigurableProviders: () => [{ provider: 'custom', settingsNs: 'bots', settingsPath: ['providers', 'custom'] }] },
-    settings: { describe: () => [{ ns: 'bots', value: { providers: { custom: { baseURL: 'https://bot.example/', apiKeyEnv: 'bot-ref' } } } }] },
-    credentials: { resolve: async key => ({ value: key === 'bot-ref' ? 'bot-key' : null }) },
-  }
-  const provider = { fetch: async ({ url }) => ({ url, statusCode: 200, body: { kind: 'text', content: 'page' }, truncated: false }) }
-  const [fetch, search] = botWebTools({ ...rt, botModelServices: services }, provider, deps => ({
-    async search({ query }) {
-      const route = deps.route()
-      assert.equal(route.baseURL, 'https://bot.example/')
-      assert.equal(await deps.resolveKey(route.apiKeyEnv), 'bot-key')
-      return { content: query, sources: [{ url: 'https://example.org/', secret: 'hidden' }] }
-    },
-  }))
-  for (const [tool, input] of [[fetch, { url: 'https://example.org/' }], [search, { queries: ['one', 'two'] }]]) {
-    await assert.rejects(tool.execute(input, exec('native')), /Bot session/)
-    const output = await tool.execute(input, exec('job'))
-    assert.deepEqual(validateJsonSchemaValue(tool.output.schema, output), [])
-    assert.ok(tool.output.render(input, output)[0].text.length)
-    assert.ok(!JSON.stringify(output).includes('hidden'))
-  }
-})
-
-test('botWebTools delegates to ctx.web without exposing host credentials', async () => {
-  let hostCredReads = 0
-  const calls = { fetch: [], search: [] }
-  const webSvc = {
-    searchReady: () => true,
-    async fetch(req) {
-      calls.fetch.push(req)
-      return {
-        url: req.url,
-        statusCode: 200,
-        body: { kind: 'text', content: 'from ctx.web' },
-        truncated: false,
-        internalSecret: 'never-leak',
-      }
-    },
-    async search(req) {
-      calls.search.push(req)
-      return {
-        content: `ans:${req.query}`,
-        sources: [{ url: 'https://dsh.example/', title: 'DSH', internalHostKey: 'secret-token' }],
-        truncated: false,
-      }
-    },
-  }
-  const services = {
-    decodeSelection: ({ provider, model }) => ({ provider: provider === 'dk-bots:deepseek' ? 'deepseek' : provider, model }),
-  }
-  const runtime = {
-    ...rt,
-    ctx: {
-      web: webSvc,
-      credentials: { resolve: async () => { hostCredReads += 1; return { value: 'raw-host-key' } } },
-    },
-    botModelServices: services,
-  }
-  const [fetchTool, searchTool] = botWebTools(runtime)
-
-  await assert.rejects(fetchTool.execute({ url: 'https://example.org/' }, exec('native')), /Bot session/)
-  await assert.rejects(searchTool.execute({ queries: ['alpha'] }, exec('native')), /Bot session/)
-
-  const fetched = await fetchTool.execute({ url: 'https://example.org/doc' }, exec('job'))
-  assert.deepEqual(calls.fetch, [{ url: 'https://example.org/doc' }])
-  assert.equal(fetched.body.content, 'from ctx.web')
-  assert.ok(!JSON.stringify(fetched).includes('never-leak'))
-
-  const searched = await searchTool.execute({ queries: ['alpha'] }, exec('job'))
-  assert.equal(calls.search.length, 1)
-  assert.equal(calls.search[0].query, 'alpha')
-  assert.equal(calls.search[0].maxResults, 10)
-  assert.equal(calls.search[0].llmProvider, 'custom')
-  assert.equal(searched.content, 'ans:alpha')
-  assert.ok(!JSON.stringify(searched).includes('secret-token'))
-  assert.equal(hostCredReads, 0)
 })
 
 test('private skills never publish to native sessions, respect capabilities, and honor dshAccess.skills: false', async () => {

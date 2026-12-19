@@ -155,8 +155,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     },
     closeGroupActivity: () => ui.set(state => (state.groupActivity ? { ...state, groupActivity: null } : state)),
     openExchange: (a, b) => { if (a && b) ui.set(state => ({ ...state, exchange: [a, b] })) },
-    openVoice: (id) => { if (id) ui.set(state => ({ ...state, voice: id, menu: null })) },
-    closeVoice: () => { ui.set(state => (state.voice ? { ...state, voice: null } : state)) },
     toggleDetails: (id, force) => {
       ui.set((state) => {
         const snap = roster.getSnapshot()
@@ -565,13 +563,6 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     mailRuleSet: payload => after(call('mail-rule-set', payload)),
     mailSendAnswer: (requestId, choice, extra = {}) => after(call('mail-send-answer', { requestId, choice, ...extra })),
     mailSignInCode: payload => after(call('mail-sign-in-code', payload)),
-    // DeepSeek's own document and speech services (api.deepseek.com/v1/tools/*), each
-    // off until enabled. The status answer names the credential ref, never its value.
-    deepseekServices: () => call('deepseek-services'),
-    // absent keeps a field, null resets it; the full status comes back with the roster.
-    setDeepseekServices: patch => after(call('deepseek-services-config', patch)),
-    // One short piece of speech; the caller queues and plays the WAV it gets back.
-    synthesizeSpeech: (body, signal) => call('deepseek-synthesize', body, signal),
     phoneSet: settings => after(call('phone-set', settings)),
     phonePair: () => after(call('phone-pair')),
     phonePairCancel: () => after(call('phone-pair-cancel')),
@@ -1237,7 +1228,7 @@ export function startComputerBridge({
 // Canonical settings page ids recognized by `selectPanel` in standalone mode.
 export const SETTINGS_PANEL_IDS = new Set([
   'overview', 'general', 'shortcuts', 'appearance',
-  'models', 'local-agents', 'bot-models', 'deepseek-services',
+  'models', 'local-agents', 'bot-models',
   'bots', 'groups', 'schedules',
   'connectors', 'im', 'phone', 'api',
   'computer', 'browser', 'capabilities', 'secrets',

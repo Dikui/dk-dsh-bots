@@ -76,8 +76,6 @@ import * as externalApi from './src/host/api/index.js'
 import * as goalSkills from './src/host/goal-skills.js'
 import * as legacyRoutes from './src/host/legacy-routes.js'
 import * as localAgents from './src/host/local-agents/index.js'
-import { installBotCodeMode } from './src/host/bot-code-mode.js'
-import * as deepseekServices from './src/host/deepseek-services.js'
 import * as sideApp from './src/host/side-app.js'
 import * as mentions from './src/host/mentions.js'
 
@@ -93,14 +91,15 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, deepseekServices, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, phone, im, externalApi, channel, remote, goalSkills, legacyRoutes, localAgents]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, sideApp, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, appearance, secrets, connectors, capabilities, plugins, learning, schedules, browser, browserPlugins, computer, inbox, cacheKey, providerGate, requestTags, usage, telemetryGuard, thinking, mobile, sessionControls, feed, fonts, deepViewAssets, sessionFollow, jobs, phone, im, externalApi, channel, remote, goalSkills, legacyRoutes, localAgents]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.
   return createRuntime(ctx, config)
 }
 
-export function createRuntime(ctx, config = {}, codeMode, privatePlugins) {
+export function createRuntime(ctx, config = {}, ...legacyArgs) {
+  const privatePlugins = legacyArgs[1]
   const dshHome = folders.dshHomeOf(process.env.DSH_HOME)
   // The public plugin entry strips overrides. Direct embedders may supply a
   // temporary home but cannot redirect it to the host's own data.
@@ -129,7 +128,6 @@ export function createRuntime(ctx, config = {}, codeMode, privatePlugins) {
     module.install(rt, options)
   }
   workers.install(rt)
-  if (codeMode !== undefined) installBotCodeMode(rt, { ...codeMode, ctx: rt.ctx })
   rt.finishBotModelServices()
   rt.installed = true
   // A live Agent can be scoped before the last module has added its tools (the memory

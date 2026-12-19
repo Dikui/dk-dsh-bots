@@ -55,11 +55,6 @@ const SECTION_TOURS = {
     { target: 'la-detected', title: 'Detected agents', cue: 'Click "Refresh" to scan local CLIs, or "Sign in" to log in through the official page.' },
     { target: 'la-add', title: 'Custom agents', cue: 'Click "+ Add agent" to register an ACP-compatible command.' },
   ],
-  'deepseek-services': [
-    { target: 'svc-key', title: 'DeepSeek API', cue: 'Confirm the API key is ready, or click "Manage models" to set it up.' },
-    { target: 'svc-ocr', title: 'Image and document reading', cue: 'Turn on this switch to read images and documents with DeepSeek.' },
-    { target: 'svc-tts', title: 'Text to speech', cue: 'Switch to DeepSeek here for voice replies, or enable dictation below.' },
-  ],
   bots: [
     { target: 'main-bot', title: 'Main Bot', cue: 'Pick your primary Main Bot from this dropdown.' },
     { target: 'new-bot', title: 'New Bot', cue: 'Click "+ New Bot" to create a new team member.' },

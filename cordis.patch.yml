@@ -2,6 +2,3 @@
 - insert:
     - id: dk-dsh-bots
       name: dk-dsh-bots
-      config:
-        codeMode:
-          enabled: false

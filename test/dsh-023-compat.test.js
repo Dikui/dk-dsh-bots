@@ -8,9 +8,7 @@ import { install as installSteer } from '../src/host/steer.js'
 import { install as installSecrets } from '../src/host/secrets.js'
 import { install as installCoordDb } from '../src/host/coordination-db.js'
 import { install as installAdapter } from '../src/host/dsh-adapter.js'
-import { CodeModeExecutor } from '../src/host/code-mode.js'
 import { knownFailure } from '../src/client/diagnostics.js'
-import { createAutoSearchProvider } from '../web-search.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -138,98 +136,6 @@ test('resolveExecutionDefinition uses exec.definition on 0.2.3 without falling b
   ctx.dispose()
 })
 
-test('web-search-auto uses authorizeAccount headers, calls reject() once on 401 without blacklisting re-sign-in, and recovers after revocation', async () => {
-  const route = {
-    provider: 'deepseek-account',
-    model: 'deepseek-v4-pro',
-    api: 'anthropic-messages',
-    baseURL: 'https://api.deepseek.com/anthropic',
-    account: true,
-    headers: {},
-  }
-  const seenHeaders = []
-  let rejected = 0
-  let tokenState = 'expired'
-  const provider401 = createAutoSearchProvider({
-    route: () => route,
-    resolveKey: async () => undefined,
-    authorizeAccount: async () => {
-      if (tokenState === 'expired') {
-        return {
-          headers: { authorization: 'Bearer mock-expired' },
-          reject: async () => { rejected += 1; tokenState = 'signed-out' },
-        }
-      }
-      if (tokenState === 'fresh') {
-        return { headers: { authorization: 'Bearer mock-fresh' }, revoked: null }
-      }
-      return undefined
-    },
-    fetch: async (_url, init) => {
-      seenHeaders.push(init.headers)
-      if (init.headers.authorization === 'Bearer mock-fresh') {
-        return new Response(JSON.stringify({
-          results: [{ title: 'Re-signed', url: 'https://example.com/resigned', snippet: 'ok' }],
-        }), { status: 200, headers: { 'content-type': 'application/json' } })
-      }
-      return new Response(JSON.stringify({ error: { message: 'expired' } }), { status: 401 })
-    },
-    webFetch: async () => ({
-      url: 'https://www.bing.com/search',
-      statusCode: 200,
-      body: { kind: 'html', content: '<ol id="b_results"><li class="b_algo"><h2><a href="https://example.com/a">A</a></h2><p>alpha</p></li></ol>' },
-      truncated: false,
-    }),
-  })
-  const fallbackRes = await provider401.search({ query: 'hello', maxResults: 3 })
-  assert.equal(rejected, 1)
-  assert.equal(seenHeaders.length, 1)
-  assert.equal(seenHeaders[0]?.authorization, 'Bearer mock-expired')
-  assert.ok(fallbackRes.sources.length >= 1)
-
-  // After signing back in, the same native endpoint must work immediately without a 30-minute cooldown.
-  tokenState = 'fresh'
-  const afterResign = await provider401.search({ query: 'hello', maxResults: 3 })
-  assert.equal(seenHeaders.length, 2)
-  assert.equal(afterResign.sources[0]?.url, 'https://example.com/resigned')
-
-  // Revocation during sign-out must NOT cache a 30-minute denied cooldown on the endpoint:
-  // after signing back in, the next search must immediately succeed natively on the same endpoint.
-  const revoke = new AbortController()
-  let signedInAgain = false
-  const providerRevoked = createAutoSearchProvider({
-    route: () => route,
-    resolveKey: async () => undefined,
-    authorizeAccount: async () => (signedInAgain
-      ? { headers: { authorization: 'Bearer ds-account-fresh' } }
-      : { headers: { authorization: 'Bearer ds-account-revoked' }, revoked: revoke.signal }),
-    fetch: async (_url, init) => {
-      if (!signedInAgain) {
-        revoke.abort(new Error('signed out'))
-        assert.equal(init.signal.aborted, true)
-        throw init.signal.reason
-      }
-      assert.equal(init.headers.authorization, 'Bearer ds-account-fresh')
-      return new Response(JSON.stringify({
-        results: [{ title: 'Fresh', url: 'https://example.com/fresh', snippet: 'after sign-in' }],
-      }), { status: 200, headers: { 'content-type': 'application/json' } })
-    },
-    webFetch: async () => ({
-      url: 'https://www.bing.com/search',
-      statusCode: 200,
-      body: { kind: 'html', content: '<ol id="b_results"><li class="b_algo"><h2><a href="https://example.com/b">B</a></h2><p>beta</p></li></ol>' },
-      truncated: false,
-    }),
-  }, { fallback: false })
-  await assert.rejects(
-    providerRevoked.search({ query: 'hello', maxResults: 3 }),
-    /sign-in was revoked/,
-  )
-  signedInAgain = true
-  const recovered = await providerRevoked.search({ query: 'hello', maxResults: 3 })
-  assert.equal(recovered.sources[0]?.url, 'https://example.com/fresh')
-})
-
 test('INVALID_TOOL_ARGUMENTS triggers single-tool retry hint and retries in assembleLlmStream', async () => {
   const contexts = new Map()
   let attempts = 0
@@ -326,7 +232,7 @@ test('prompt names both document_* and office_* tools', async () => {
   ctx.dispose()
 })
 
-test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.2.3, and code-mode pins registry entries to its Agent', async (t) => {
+test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.2.3', async (t) => {
   const agent = { id: 'g-b1', session: { id: 'g-b1' } }
   const nativeName = process.platform === 'win32' ? 'pwsh' : 'bash'
   const shellDef = { name: nativeName, from: 'live-shell' }
@@ -361,19 +267,6 @@ test('lookupExecutableTool honors toolStep on DSH 0.2.3, vault_shell works on 0.
   const v023NoRegistered = { getAll: () => [{ name: 'run_code' }], get: () => undefined }
   assert.equal(lookupExecutableTool(v023NoRegistered, nativeName, { agent, callId: 'c4', rootCallId: 'rc1', parent: Symbol('ptc') }), undefined)
   assert.equal(lookupExecutableTool({ get: () => { throw new Error('UNAVAILABLE') } }, nativeName, { agent }), undefined)
-
-  // The Agent-local registry reads only its included entries, not the global PTC root.
-  const registry = Object.create(CodeModeExecutor.prototype)
-  Object.assign(registry, {
-    owner: agent, config: { mode: 'hybrid' }, stepBindings: new WeakMap(),
-    bindings: { resolveAll: () => [shellDef, readDef, nonProgramDef] },
-  })
-  const step = { agent }
-  assert.deepEqual([...registry.bindingsFor(step).keys()], [nativeName, 'read'])
-  assert.equal(registry.bindingsFor({ agent: { ...agent } }).size, 0)
-  registry.bindings.resolveAll = () => [replacedShellDef]
-  assert.equal(registry.bindingsFor(step).get(nativeName), shellDef)
-  assert.equal(registry.bindingsFor({ agent }).get(nativeName), replacedShellDef)
 
   // 3. End-to-end vault_shell execution on a 0.2.3 registry (no tools.executable), verifying toolStep enforcement.
   const home = mkdtempSync(join(tmpdir(), 'dsb-023-vault-shell-'))

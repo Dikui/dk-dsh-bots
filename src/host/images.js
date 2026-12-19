@@ -261,9 +261,6 @@ export function install(rt) {
   const liveImages = message => Array.isArray(message?.content)
     && message.content.some(block => block?.type === 'image' && !block.offloaded)
 
-  const liveFiles = message => Array.isArray(message?.content)
-    && message.content.some(block => block?.type === 'file')
-
   const eventHasLiveImage = (session, event) => {
     if (event?.type !== 'user/message' && event?.type !== 'tool/result') return false
     const direct = event.type === 'user/message' ? event.data?.content : event.data?.message?.content
@@ -392,63 +389,18 @@ export function install(rt) {
     }
   }
 
-  // When DeepSeek OCR is on, a model in a team session can call read_document
-  // on the upload itself; the note names it with the full attachment id, which
-  // the model otherwise never sees (the file handle only carries the digest's
-  // head). `team` false on plain DSH sessions, whose agent has no read_document.
-  const ocrHint = (attachment, team = true) => rt.servicePrefs?.().ocr === true && team
-    ? ` To read it with DeepSeek's document recognition, call read_document with attachment_id "${attachment.attachmentId}".`
-    : ''
-
-  // An uploaded file reaches every model only as handle text whose saved path is
-  // a private DSH address read_document must refuse. With OCR on, a note after
-  // each file block names the attachment_id that reads the upload itself; the
-  // file block stays for the route's own projection, and with OCR off nothing
-  // changes. The note is deterministic, so a request this listener already
-  // rewrote is recognised by its text and passed through instead of hinted
-  // again. Only team sessions get the note: read_document is a team tool, so a
-  // plain DSH session's model could never answer it.
-  const fileHintText = attachment => `[For document recognition of this upload, call read_document with attachment_id "${attachment.attachmentId}"; do not pass its storage path.]`
-
-  function fileHint(attachment) {
-    if (rt.servicePrefs?.().ocr !== true || attachment?.attachmentId === undefined) return undefined
-    return { type: 'text', text: fileHintText(attachment) }
-  }
-
-  function withFileHints(messages, team) {
-    if (team !== true || !messages.some(liveFiles)) return messages
-    let hinted = false
-    const rewritten = messages.map(message => (liveFiles(message)
-      ? {
-          ...message,
-          content: message.content.flatMap((block, index, blocks) => {
-            if (block?.type !== 'file') return [block]
-            const next = blocks[index + 1]
-            if (block.attachment?.attachmentId !== undefined && next?.type === 'text' && next.text === fileHintText(block.attachment)) return [block]
-            const hint = fileHint(block.attachment)
-            if (hint === undefined) return [block]
-            hinted = true
-            return [block, hint]
-          }),
-        }
-      : message))
-    return hinted ? rewritten : messages
-  }
-
-  // read_document is a team tool: a plain DSH session's model could never answer it,
-  // so only team sessions get the hints (an rt without isBotSession treats none as team).
+  // Only team sessions get offloaded-image rewrites (an rt without isBotSession treats none as team).
   const isTeamSession = sessionId => rt.isBotSession?.(sessionId) === true
 
-  function imageAsText(attachment, reading, team) {
+  function imageAsText(attachment, reading) {
     const label = imageLabel(attachment)
     const path = imagePath(attachment)
     const saved = path === undefined ? '' : ` Read-only copy saved at ${JSON.stringify(path)}.`
-    const ocr = ocrHint(attachment, team)
     return {
       type: 'text',
       text: reading === null
-        ? `[Image ${label}: you cannot see images and it could not be read right now.${saved}${ocr} Ask the user what it shows if it matters.]`
-        : `[Image ${label}.${saved} You cannot see images, so ${reading.model} read it for you:${ocr}]\n${reading.text}\n[End of image ${label}]`,
+        ? `[Image ${label}: you cannot see images and it could not be read right now.${saved} Ask the user what it shows if it matters.]`
+        : `[Image ${label}.${saved} You cannot see images, so ${reading.model} read it for you:]\n${reading.text}\n[End of image ${label}]`,
     }
   }
 
@@ -462,13 +414,12 @@ export function install(rt) {
       const label = imageLabel(attachment)
       const path = imagePath(attachment)
       const saved = path === undefined ? '' : ` (read-only copy saved at ${JSON.stringify(path)})`
-      // Keep the log line neutral when OCR is unavailable: vision-capable members still
+      // Keep the log line neutral when reading is unavailable: vision-capable members still
       // receive the raw image block alongside this line, and text-only members get their
       // own "you cannot see images" fallback from withImagesAsText().
-      const ocr = ocrHint(attachment)
       return reading === null
-        ? `[Image ${label}${saved} attached${ocr}]`
-        : `[Image ${label}${saved}, read by ${reading.model}:${ocr}]\n${reading.text}\n[End of image ${label}]`
+        ? `[Image ${label}${saved} attached]`
+        : `[Image ${label}${saved}, read by ${reading.model}:]\n${reading.text}\n[End of image ${label}]`
     }))
   }
 
@@ -482,12 +433,11 @@ export function install(rt) {
       }
     }
     const readings = new Map(await Promise.all([...images].map(async ([id, attachment]) => [id, await imageReading(attachment, sessionId)])))
-    const team = isTeamSession(sessionId)
     return messages.map(message => (liveImages(message)
       ? {
           ...message,
           content: message.content.map(block => (block?.type === 'image' && !block.offloaded
-            ? imageAsText(block.attachment, readings.get(String(block.attachment.attachmentId)), team)
+            ? imageAsText(block.attachment, readings.get(String(block.attachment.attachmentId)))
             : block)),
         }
       : message))
@@ -572,7 +522,7 @@ export function install(rt) {
     // here; the bot/team checks run after the load below.
     const notLocalAgent = rt.isLocalAgentRef?.(`${options.provider}/${options.model}`) !== true
     if (rt.isCacheAffinityRewritten?.(options) || options.sessionId === undefined || rt.ownRequest(options)
-      || !(incoming.some(liveImages) || incoming.some(liveFiles) || (notLocalAgent && incoming.some(hasOffloadedImage)))) return next()
+      || !(incoming.some(liveImages) || (notLocalAgent && incoming.some(hasOffloadedImage)))) return next()
     return (async function* imagesAsTextOrPass() {
       await rt.load()
       const bot = notLocalAgent && isTeamSession(options.sessionId)
@@ -580,15 +530,13 @@ export function install(rt) {
         ? (ctx.get?.('agents')?.get?.(options.sessionId)?.session ?? ctx.get?.('sessions')?.get?.(options.sessionId))
         : undefined
       const projected = bot ? withOffloadedImagesAsText(incoming, session) : incoming
-      const hinted = withFileHints(projected, isTeamSession(options.sessionId))
       // `next` cannot take new messages, so a rewritten request starts over. Its
-      // file blocks are already followed by their hints and its converted
-      // images are text, so this listener lets that request through untouched.
-      if (rt.roomOf(options.sessionId) !== undefined || await readsImages(options.provider, options.model) || !hinted.some(liveImages)) {
-        yield* hinted === incoming ? next() : ctx.llm.stream(carryPrefixReusableCompaction(options, { ...options, messages: hinted }))
+      // converted images are text, so this listener lets that request through untouched.
+      if (rt.roomOf(options.sessionId) !== undefined || await readsImages(options.provider, options.model) || !projected.some(liveImages)) {
+        yield* projected === incoming ? next() : ctx.llm.stream(carryPrefixReusableCompaction(options, { ...options, messages: projected }))
         return
       }
-      yield* ctx.llm.stream(carryPrefixReusableCompaction(options, { ...options, messages: await withImagesAsText(hinted, options.sessionId) }))
+      yield* ctx.llm.stream(carryPrefixReusableCompaction(options, { ...options, messages: await withImagesAsText(projected, options.sessionId) }))
     })()
   })
 

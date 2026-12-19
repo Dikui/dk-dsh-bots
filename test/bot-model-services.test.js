@@ -1,8 +1,5 @@
 // Bots run on DSH's own models: the host entry mounts no registry, no provider document
 // and no key, and nothing Bot-side writes the DSH profile.
-import { createHash } from 'node:crypto'
-import { install as installSpeech } from '../src/host/deepseek-services.js'
-import { botSpeech, speechCatalog, transcribeWave, waveBytes } from '../src/client/speech.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
@@ -183,37 +180,6 @@ test('a Local Agent Bot keeps a Bot-private registry: its CLI route is never on 
   assert.deepEqual(dispatched, ['local-mock-cli'])
   // registration(provider) resolves private local-agent registrations cleanly.
   assert.ok(rt.botModelServices.llm.registration('local-mock-cli').adapter instanceof CliMock)
-})
-
-test('voice recognition requires explicit Bot consent and never uses native speech or its key', async t => {
-  const { rt, records } = fixture(t)
-  Object.assign(rt, { load: async () => {}, teamTools: [] })
-  installSpeech(rt)
-  const speech = botSpeech((name, payload, signal) => {
-    const service = rt.botSpeechController
-    if (name === 'speech-catalog') return service.catalog()
-    if (name === 'speech-configure') return service.configure(payload)
-    if (name === 'speech-transcribe') return service.transcribe(payload, signal)
-    assert.fail(`unexpected call: ${name}`)
-  })
-  const fetches = t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(String(url), 'https://api.deepseek.com/v1/tools/asr')
-    assert.equal(new Headers(options.headers).get('authorization'), 'Bearer synthetic-private-key')
-    return Response.json({ text: 'hello' })
-  })
-  assert.equal(await rt.botModelServices.credentials.resolve('DEEPSEEK_API_KEY'), undefined)
-  const digest = createHash('sha256').update(rt.home + '\0DEEPSEEK_API_KEY').digest('hex')
-  records.set('dk-dsh-bots/key-' + digest, { kind: 'api-key', key: 'synthetic-private-key' })
-  const wave = waveBytes(new Float32Array(160))
-  assert.equal((await speechCatalog(speech)).usable, false)
-  await assert.rejects(speech.configure({ providerId: 'native' }), /recognizer/)
-  await speech.configure({ providerId: 'deepseek-asr' })
-  const { catalog, usable } = await speechCatalog(speech)
-  assert.equal(usable, true)
-  assert.equal(await transcribeWave(speech, catalog, wave), 'hello')
-  await rt.deepseekEndpoint('deepseek-services-config', { asr: false })
-  await assert.rejects(transcribeWave(speech, catalog, wave), /Enable dictation/)
-  assert.equal(fetches.mock.callCount(), 1)
 })
 
 test('cold-start turns fail closed: load runs before ownership checks on llm/stream and agent/request', async (t) => {

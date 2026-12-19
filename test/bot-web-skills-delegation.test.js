@@ -225,17 +225,6 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
   assert.equal(stdLoadedOffice.isError, false)
   assert.match(stdLoadedOffice.content[0].text, /Use DSH native office tools/)
 
-  // Fallback bot-web tools delegate through ctx.web without touching host ctx.credentials.
-  const webSearchRes = await runTool(stdAgent, 'web_search', { queries: ['phase 3a'] })
-  assert.equal(webSearchRes.isError, false)
-  assert.match(webSearchRes.content[0].text, /ctx-web:phase 3a/)
-  const webFetchRes = await runTool(stdAgent, 'web_fetch', { url: 'https://dsh.web/' })
-  assert.equal(webFetchRes.isError, false)
-  assert.match(webFetchRes.content[0].text, /ctx-web-page/)
-  assert.equal(hostCredReads, 0)
-  assert.equal(ctxWebCalls.search.length, 1)
-  assert.equal(ctxWebCalls.fetch.length, 1)
-
   const privLoadedGoal = await runTool(privAgent, 'skill', { name: 'goal-grill' })
   assert.equal(privLoadedGoal.isError, false)
   const privDeniedOffice = await runTool(privAgent, 'skill', { name: 'office' })

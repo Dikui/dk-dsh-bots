@@ -1118,7 +1118,7 @@ test('#3080: multi-block secret split across text parts and truncated long-tool-
 
   // 2. Under tight maxResultChars=256 using the real `capResultText` `[code-mode: ... characters omitted]`
   // marker, a long MCP tool name truncating the ToolCallError refusal/restart body must stay neutral.
-  const { capResultText } = await import('../src/host/code-mode.js')
+  const capResultText = (raw, max) => (raw.length <= max ? raw : `${raw.slice(0, Math.max(0, max - 38))}\n[code-mode: ${raw.length - Math.max(0, max - 38)} characters omitted]`)
   await emit(sid, turnEndEvent(1, 'completed'))
   await emit(sid, { type: 'turn/start', data: { turn: 2 } })
   const longTool = 'mcp__enterprise_workspace_connector__execute_protected_admin_workflow_action_v2'

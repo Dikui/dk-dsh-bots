@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readAvatar } from './avatar.js'
-import { botWebTools } from './bot-web.js'
 import { installBotSkills } from './bot-skills.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
 import { CONNECTOR_OFF_TARGETS, isBotConnectorTool } from './bot-mcp.js'
@@ -227,7 +226,6 @@ export function install(rt) {
   const { ctx, state } = rt
   installBuiltinPacks(rt)
   installBotSkills(rt)
-  rt.teamTools.push(...botWebTools(rt))
 
   const hasCoordDb = () => rt.coordDb != null && !rt.coordDb.isClosed?.()
   const writableCoordDb = () => hasCoordDb() && rt.coordDb.readonly !== true && rt.readOnly?.() === undefined
@@ -3756,11 +3754,6 @@ export function install(rt) {
       const servedReader = createServedReader(agent)
       shareBotTools(agent, servedReader)
       if (!rt.isBotSession(id)) return
-      try {
-        rt.scopeCodeMode?.(agent)
-      } catch (error) {
-        rt.warn?.('ds-bot: scoping code-mode for %s failed: %s', id, error)
-      }
       const shadows = rt.shadowShells?.(agent) ?? []
       if (shadows.length > 0) {
         const held = scoped.get(id) ?? { relay: false, tools: false, hiddenChecked: false, hiddenDenied: new Set(), hiddenPending: new Set(), disposers: [], unlisted: new Set() }

@@ -36,7 +36,7 @@ import { ComposerPlus, ComposerVoice, DraftKeeper, menuIcons } from './composer.
 import { CHATS_SOURCE, atSources } from './at-menu.js'
 import { SIDE_CSS, sideSource } from './side-chat.js'
 import { SIDE_APP_CSS } from './side-app-styles.js'
-import { botSpeech, closingReplyText } from './speech.js'
+import { closingReplyText } from './speech.js'
 import { AnsweredReply, WIDGET_CSS } from './widget-cell.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { DeepViewFence, DeepViewHtmlFence, DEEP_VIEW_FENCE_LANGUAGES, DEEP_VIEW_HTML_FENCE_LANGUAGES, english, uiEn, uiZh, setWorkspaceImageReader, getWorkspaceImageReader } from '../deep-view/react.js'
@@ -756,8 +756,7 @@ export function apply(ctx) {
         if (controller === undefined || span === undefined) return
         controller.toggleSource(CHATS_SOURCE, { trigger: '@', query: '', quoted: false, position: 'inline', span })
       },
-      speech: () => botSpeech(call),
-      voiceSetup: () => ({ navigate: () => actions.openSettings('deepseek-services') }),
+      speech: () => ctx.get('remote.speech'),
       closingReply: (sessionId, turn) => {
         try {
           const binding = ctx.sessions.binding(sessionId)

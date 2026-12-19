@@ -27,7 +27,7 @@ export const POLICY_PROFILES = Object.freeze(['relay', 'task', 'private', 'stand
 export const WORKSPACE_TOOLS = new Set([
   'read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'bash',
   'present', 'load_workspace_dependencies',
-  'web_search', 'web_fetch',
+  'web_search', 'web_fetch', 'run_code',
 ])
 
 export const DSH_IM_TOOLS = Object.freeze([
@@ -416,7 +416,6 @@ function isTaskBlockedTool(rt, sessionId, resolved, toolName) {
 function isBotOwnedToolName(rt, sessionId, toolName, held) {
   if (toolName === 'group_relay') return true
   if (held?.added?.has(toolName)) return true
-  if (toolName === 'run_code' || toolName === 'wait_for_script') return true
   if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return true
   if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) return true
   if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) return true
@@ -581,8 +580,17 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     return denyResult('conflict', conflictReasonFor(toolName))
   }
 
-  // 2. Relay profile admits ONLY `group_relay`.
+  // 2. Relay profile admits ONLY `group_relay` (plus native DSH PTC `run_code` for PTC-only relay sessions).
   if (isRelay) {
+    if (toolName === 'run_code') {
+      if (held !== undefined && (held.added?.has('group_relay') !== true || held.foreign?.has('run_code'))) {
+        return denyResult('workspace', 'Tool "run_code" is not available in this group relay session.')
+      }
+      if (held === undefined && opts.requireScoped === true) {
+        return denyResult('workspace', 'Tool "run_code" is not available in this group relay session.')
+      }
+      return allowResult('workspace')
+    }
     if (toolName !== 'group_relay') {
       return denyResult(bucket, `Tool "${toolName}" is not available in a group relay session.`)
     }
@@ -647,9 +655,6 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
     if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
       return allowResult('bot-owned')
     }
-    if ((toolName === 'run_code' || toolName === 'wait_for_script') && (rt?.codeModeFor?.(sessionId) ?? 'off') !== 'off') {
-      return allowResult('bot-owned')
-    }
     if (rt?.hasBotComputerTool?.(sessionId, toolName) === true) {
       return allowResult('bot-owned')
     }
@@ -685,11 +690,6 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   if (bucket === 'bot-owned') {
     if (toolName === 'group_relay') {
       return denyResult('bot-owned', 'Tool "group_relay" is only available in group relay sessions.')
-    }
-    if (toolName === 'run_code' || toolName === 'wait_for_script') {
-      return (rt?.codeModeFor?.(sessionId) ?? 'off') !== 'off'
-        ? allowResult('bot-owned')
-        : denyResult('bot-owned', `Tool "${toolName}" is disabled when code mode is off.`)
     }
     if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true || rt?.hasBotComputerTool?.(sessionId, toolName) === true) {
       return allowResult('bot-owned')
@@ -925,7 +925,6 @@ export function describeBot(rt, botId) {
   const profile = isPrivate ? 'private' : 'standard'
   const dshAccess = normalizeDshAccess(bot.dshAccess)
   const pluginRules = rt?.pluginDeniedRules?.(id)
-  const chatId = rt?.chatOf?.(id) ?? bot.sessionId ?? id
   return {
     botId: id,
     botType,
@@ -939,7 +938,6 @@ export function describeBot(rt, botId) {
       exact: [...(pluginRules?.exact ?? [])],
       scopedDenied: [...(pluginRules?.scopedDenied ?? [])],
     },
-    codeMode: rt?.codeModeFor?.(chatId) ?? bot.codeMode ?? 'off',
     computerLevel: bot.computer?.level ?? 'off',
     inheritStandardDshTools: INHERIT_STANDARD_DSH_TOOLS,
   }

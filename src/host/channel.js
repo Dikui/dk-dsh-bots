@@ -68,8 +68,6 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'im-add', 'im-update', 'im-remove', 'im-pair', 'im-unpair', 'im-chat', 'im-retry', 'im-login-start', 'im-login-wait',
   'local-agents', 'local-agent-models', 'local-agent-quota', 'local-agent-quotas', 'local-agent-refresh', 'local-agent-add', 'local-agent-update', 'local-agent-remove', 'local-agent-profile-add', 'local-agent-profile-update', 'local-agent-profile-remove',
   'bot-move-to-background', 'bot-steer-queue', 'bot-stop-task', 'bot-task-send', 'bot-task-read',
-  'deepseek-services', 'deepseek-services-config', 'deepseek-synthesize',
-  'speech-catalog', 'speech-configure', 'speech-prepare', 'speech-cancel', 'speech-transcribe',
 ])
 
 // Prefix-dispatched route families handled by the `default:` fallback of `handle()`.
@@ -721,7 +719,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'deepseek-services', 'deepseek-synthesize', 'speech-catalog', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'usage', 'schedules', 'memory-view', 'memory-history', 'browser-wait', 'browser-result', 'approval-answer', 'thinking', 'avatar-library', 'computer-system-status', 'computer-shot', 'local-agents', 'local-agent-models', 'browser-frame', 'hello', 'notices', 'avatar', 'room-chat', 'usage-summary', 'image', 'markdown-image', 'file-download', 'changes-check', 'api-audit', 'background-picture', 'session-page', 'session-mentions', 'job-list', 'job-read', 'plugins-list', 'plugins-catalog-refresh', 'plugins-versions', 'plugins-detail'])
   READS.add('local-agent-quota')
   READS.add('local-agent-quotas')
 
@@ -1850,42 +1848,6 @@ export function install(rt) {
           const bot = rt.botOf(String(body.botId ?? ''))
           if (bot === undefined) return fail('Unknown Bot', 'bot/not-found')
           return ok(await rt.taskPage(bot.id, String(body.taskId ?? ''), body.cursor, body.steps === true))
-        }
-        case 'deepseek-services':
-        case 'deepseek-services-config':
-        case 'deepseek-synthesize':
-          return ok(await rt.deepseekEndpoint(endpoint, body, signal))
-        case 'speech-catalog':
-        case 'speech-configure':
-        case 'speech-prepare':
-        case 'speech-cancel':
-        case 'speech-transcribe': {
-          const speech = rt.botSpeechController
-          if (!speech) return fail('Speech recognition service is not available on this host', 'bot/unavailable')
-          if (endpoint === 'speech-catalog') return ok(await speech.catalog())
-          if (endpoint === 'speech-configure') {
-            if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('Speech config patch is required', 'bot/invalid')
-            return ok(await speech.configure(body))
-          }
-          if (endpoint === 'speech-prepare') {
-            const providerId = String(body?.providerId ?? '').trim()
-            if (!providerId) return fail('Speech provider id is required', 'bot/invalid')
-            await speech.prepare(providerId, body?.options)
-            return ok(true)
-          }
-          if (endpoint === 'speech-cancel') {
-            const providerId = String(body?.providerId ?? '').trim()
-            if (!providerId) return fail('Speech provider id is required', 'bot/invalid')
-            return ok(await speech.cancelPreparation(providerId))
-          }
-          const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64 : ''
-          if (!audioBase64) return fail('Audio data is required', 'bot/invalid')
-          const req = {
-            audioBase64,
-            ...(body?.providerId === undefined ? {} : { providerId: String(body.providerId) }),
-            ...(body?.language === undefined ? {} : { language: String(body.language) }),
-          }
-          return ok(await speech.transcribe(req, signal ?? new AbortController().signal))
         }
         default:
           if (endpoint.startsWith('session-')) return ok(await rt.sessionEndpoint(endpoint.slice('session-'.length), body, signal))

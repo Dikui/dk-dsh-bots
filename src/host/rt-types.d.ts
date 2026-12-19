@@ -162,8 +162,6 @@ export interface HostRuntime {
   botScheduleReady: any
   /** @owner src/host/memory.js */
   botShot: any
-  /** @owner src/host/deepseek-services.js */
-  botSpeechController: any
   /** @owner src/host/tools.js */
   botToolAllowed: any
   /** @owner src/host/chat-index.js */
@@ -324,10 +322,6 @@ export interface HostRuntime {
   closeLocalAgentSession: any
   /** @owner src/host/handoffs.js */
   closeWork: any
-  /** @owner src/host/bot-code-mode.js */
-  codeModeDeltaFor: any
-  /** @owner src/host/bot-code-mode.js */
-  codeModeFor: any
   /** @owner src/host/computer/index.js */
   computerEndpoint: any
   /** @owner src/host/computer/index.js */
@@ -378,8 +372,6 @@ export interface HostRuntime {
   ctx: any
   /** @owner src/host/session-recovery.js */
   decorateCorruptSessionError: any
-  /** @owner src/host/deepseek-services.js */
-  deepseekEndpoint: any
   /** @owner src/host/models.js */
   defaultBotModel: any
   /** @owner src/host/models.js */
@@ -1164,8 +1156,6 @@ export interface HostRuntime {
   privateClash: any
   /** @owner src/host/privacy.js */
   privateOwnerOf: any
-  /** @owner src/host/bot-code-mode.js */
-  projectCodeModeHistory: any
   /** @owner src/host/secrets.js */
   projectGroupFile: any
   /** @owner src/host/memory.js */
@@ -1454,8 +1444,6 @@ export interface HostRuntime {
   scheduleEndpoint: any
   /** @owner src/host/schedules.js */
   schedulesPending: any
-  /** @owner src/host/bot-code-mode.js */
-  scopeCodeMode: any
   /** @owner src/host/tools.js */
   scopedToolsOf: any
   /** @owner src/host/schedules.js */
@@ -1494,10 +1482,6 @@ export interface HostRuntime {
   sendDirectContinuation: any
   /** @owner src/host/channel.js */
   sendUser: any
-  /** @owner src/host/deepseek-services.js */
-  servicePrefs: any
-  /** @owner src/host/deepseek-services.js */
-  servicesStatus: any
   /** @owner src/host/session-follow.js */
   sessionEndpoint: any
   /** @owner src/host/folders.js */
@@ -1636,8 +1620,6 @@ export interface HostRuntime {
   switchJobs: any
   /** @owner src/host/bot-skills.js */
   syncBotSkillsScope: any
-  /** @owner src/host/deepseek-services.js */
-  syncDeepseekTools: any
   /** @owner src/host/jobs.js */
   syncJobOwners: any
   /** @owner src/host/models.js */

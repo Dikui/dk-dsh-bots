@@ -5,18 +5,6 @@
 export const VOICE_BUNDLE = '@deepseek-ai/dsh-experimental-voice-input-bundle'
 const USABLE = new Set(['ready', 'standby', 'waking'])
 
-// Keep the familiar voice UI protocol, but never read or configure remote.speech.
-export function botSpeech(call) {
-  const send = async (endpoint, body, signal) => ({ ok: true, value: await call(endpoint, body, signal) })
-  return {
-    catalog: () => send('speech-catalog'),
-    configure: patch => send('speech-configure', patch),
-    prepare: providerId => send('speech-prepare', { providerId }),
-    cancelPreparation: providerId => send('speech-cancel', { providerId }),
-    transcribe: (body, signal) => send('speech-transcribe', body, signal),
-  }
-}
-
 export async function speechCatalog(speech) {
   const result = await speech.catalog()
   if (!result?.ok) throw new Error(result?.error?.message ?? 'Speech catalog failed')
@@ -36,26 +24,6 @@ export async function requestPreparation(speech, providerId) {
   } catch {
     return false
   }
-}
-
-// One catalog poll while the voice pane waits on preparation: 'usable' starts
-// listening; 'done' is a terminal state that left the provider unusable —
-// cancelled, failed, back at unprepared, or the provider gone — where the
-// setup step shows again and can be retried; anything else keeps waiting,
-// 'pct' carrying download progress when the provider reports byte totals.
-export function preparationStep(catalog) {
-  const provider = catalog.providers.find(item => item.id === catalog.selection.providerId)
-  if (provider === undefined) return { state: 'done', failed: false }
-  const { preparation } = provider
-  if (preparation === undefined) return { state: 'usable' }
-  if (USABLE.has(preparation.phase)) return { state: 'usable' }
-  if (preparation.phase === 'failed' || preparation.phase === 'cancelled' || preparation.phase === 'unprepared') {
-    return { state: 'done', failed: preparation.phase === 'failed' }
-  }
-  const pct = preparation.phase === 'downloading' && preparation.totalBytes
-    ? Math.floor((preparation.completedBytes / preparation.totalBytes) * 100)
-    : undefined
-  return { state: 'waiting', pct }
 }
 
 export function waveBytes(samples, rate = 16000) {
@@ -163,7 +131,7 @@ export async function transcribeWave(speech, catalog, wave, signal) {
   return String(result.value?.text ?? '').trim()
 }
 
-// The full closing Assistant text of a finished turn: what voice chat speaks.
+// The full closing Assistant text of a finished turn.
 // undefined while the chat view has not materialized the turn; '' when the turn
 // closed without assistant text.
 export function closingReplyText(chat, turn) {
@@ -173,17 +141,4 @@ export function closingReplyText(chat, turn) {
   if (closing === undefined) return undefined
   if (closing === null) return ''
   return (closing.blocks ?? []).filter(block => block.kind === 'text' && block.text.trim() !== '').map(block => block.text).join('\n\n')
-}
-
-// Voice activity on the loudness of each animation frame: speech starts above
-// `loud`, and the turn ends after `quietMs` below `quiet`.
-export function turnDetector({ loud = 0.12, quiet = 0.06, quietMs = 1200 } = {}) {
-  let spokeAt = 0
-  let quietSince = 0
-  return (level, now) => {
-    if (level >= loud) { spokeAt ||= now; quietSince = 0; return 'speech' }
-    if (!spokeAt) return 'waiting'
-    if (level < quiet) quietSince ||= now
-    return quietSince && now - quietSince >= quietMs ? 'done' : 'speech'
-  }
 }

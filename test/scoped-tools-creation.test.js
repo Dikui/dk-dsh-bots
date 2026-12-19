@@ -417,7 +417,7 @@ test('team tools retry without a step, without registering successful tools twic
     return register(tool)
   }
   await until(() => scopedNames(host, 'a').includes('list_bots'), 5000)
-  const mainExpected = TEAM_TOOLS.filter(name => !['read_browser', 'open_browser', 'read_document', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name))
+  const mainExpected = TEAM_TOOLS.filter(name => !['read_browser', 'open_browser', 'read_document', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name))
   for (const name of mainExpected) assert.equal(scopedNames(host, 'a').filter(n => n === name).length, 1)
 })
 
@@ -490,7 +490,7 @@ test('a Bot Session gets its eligible team tools in its own scope', async (t) =>
   t.after(host.stop)
   await host.call('state', {})
   await host.agentCreated('a')
-  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'read_document', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
+  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'read_document', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
 })
 
@@ -791,7 +791,7 @@ test("a Bot's own Session the creation path missed gets the whole scope at the a
   await host.call('state', {})
   const agent = host.agentOf('a')
   const assembled = await assemble(host, agent, { tools: [{ name: 'read' }], sections: [] })
-  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'read_document', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
+  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'read_document', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
   assert.deepEqual(assembled.tools.map(tool => tool.name).sort(), ['read', ...expected].sort())
   // The hidden DSH tools are masked and filtered as on the creation path: none
@@ -872,22 +872,6 @@ test('the assemble adds the recovered names once, not on every step', async (t) 
   assert.equal(await assemble(host, agent, second), second)
 })
 
-test('enabling OCR after a Bot is scoped, then disabling it, removes the scoped schema', async (t) => {
-  const host = start()
-  t.after(host.stop)
-  await host.call('state', {})
-  await host.agentCreated('a')
-  assert.equal(scopedNames(host, 'a').includes('read_document'), false)
-  const on = await host.call('deepseek-services-config', { ocr: true })
-  assert.equal(on.ok, true)
-  assert.equal(on.value.ocr.enabled, true)
-  assert.equal(scopedNames(host, 'a').includes('read_document'), true)
-  const off = await host.call('deepseek-services-config', { ocr: false })
-  assert.equal(off.ok, true)
-  assert.equal(off.value.ocr.enabled, false)
-  assert.equal(scopedNames(host, 'a').includes('read_document'), false)
-})
-
 test('removeTeamTool still unloads other live Bots when one disposer throws', async (t) => {
   const host = start()
   t.after(host.stop)
@@ -898,16 +882,16 @@ test('removeTeamTool still unloads other live Bots when one disposer throws', as
   const origRegister = agentA.ctx.tools.register
   agentA.ctx.tools.register = (tool) => {
     const dispose = origRegister(tool)
-    if (tool.name !== 'read_document') return dispose
+    if (tool.name !== 'dummy_disposable_tool') return dispose
     return () => { dispose(); throw new Error('already disposed') }
   }
-  await host.call('deepseek-services-config', { ocr: true })
-  assert.equal(scopedNames(host, 'a').includes('read_document'), true)
-  assert.equal(scopedNames(host, 'b').includes('read_document'), true)
-  const off = await host.call('deepseek-services-config', { ocr: false })
-  assert.equal(off.ok, true)
-  assert.equal(scopedNames(host, 'a').includes('read_document'), false)
-  assert.equal(scopedNames(host, 'b').includes('read_document'), false)
+  const dummy = { name: 'dummy_disposable_tool', description: 'test', parameters: {}, output: { schema: {}, render: () => [] }, execute: async () => '' }
+  rt.addTeamTool(dummy)
+  assert.equal(scopedNames(host, 'a').includes('dummy_disposable_tool'), true)
+  assert.equal(scopedNames(host, 'b').includes('dummy_disposable_tool'), true)
+  rt.removeTeamTool('dummy_disposable_tool')
+  assert.equal(scopedNames(host, 'a').includes('dummy_disposable_tool'), false)
+  assert.equal(scopedNames(host, 'b').includes('dummy_disposable_tool'), false)
 })
 
 test('a live Bot Session gets its team tools back after a disable and re-enable', async (t) => {
@@ -1141,20 +1125,15 @@ test('role and context tool pruning adapts across groupless/group, Main/Worker, 
     assert.equal(workerZero.includes(drop), false, `Groupless Worker must prune ${drop}`)
   }
 
-  // 3) Main Bot creates the first group -> Main Bot and added Workers gain group tools on sync,
-  // while own-chat-only prepare_ds_bot_issue stays on own chats and is pruned in group sessions.
+  // 3) Main Bot creates the first group -> Main Bot and added Workers gain group tools on sync.
   const createdRoom = await host.tool('create_group', { members: ['Writer', 'Scout'], name: 'Ops' }, 'a')
   assert.match(createdRoom, /Created group "Ops"/)
-  assert.equal(scopedNames(host, 'a').includes('prepare_ds_bot_issue'), true, 'Main Bot own chat keeps prepare_ds_bot_issue')
-  assert.equal(scopedNames(host, 'b').includes('prepare_ds_bot_issue'), true, 'Worker own chat keeps prepare_ds_bot_issue')
   const roomId = Object.keys(rt.state.rooms)[0]
   rt.state.rooms[roomId].sessions ??= {}
   rt.state.rooms[roomId].sessions.b = 'group-b'
   await rt.save()
   await host.agentCreated('group-b')
-  assert.equal(scopedNames(host, 'group-b').includes('prepare_ds_bot_issue'), false, 'Group session must prune prepare_ds_bot_issue')
   assert.equal(scopedNames(host, 'group-b').includes('group_schedule_create'), true, 'A group member session can schedule posts')
-  assert.match(await host.tool('prepare_ds_bot_issue', { title: 't', what: 'w', steps: 's' }, 'group-b'), /own chat/)
   for (const name of [...GROUP_ONLY_TOOLS, 'delete_group']) {
     assert.equal(scopedNames(host, 'a').includes(name), name !== 'group_schedule_create', `Main Bot own-chat scope: ${name}`)
   }

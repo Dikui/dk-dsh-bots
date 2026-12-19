@@ -15,12 +15,6 @@ const NEEDED_SYMBOLS = [
     first: '0.1.5-alpha.1',
     usedIn: 'src/host/parts.js',
   },
-  {
-    pkg: '@deepseek-ai/dsh-tools',
-    symbol: 'ToolBatchExecutionError',
-    first: '0.2.2-alpha.2',
-    usedIn: 'code-mode.js',
-  },
 ]
 
 const here = dirname(fileURLToPath(import.meta.url))

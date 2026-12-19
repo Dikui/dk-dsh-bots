@@ -2273,7 +2273,7 @@ test('secrets.json, state.json, chat-index.sqlite*, usage.sqlite*, and DSH crede
     ['read', { file_path: join(home, 'state.lock') }],
     ['edit', { file_path: join(home, 'state.json'), old_string: 'a', new_string: 'b' }],
     ['str_replace_editor', { command: 'view', path: join(home, 'secrets.json') }],
-    ['read_document', { path: join(home, 'state.json') }],
+    ['read', { file_path: join(home, 'state.json') }],
     ['read', { file_path: join(home, 'chat-index.sqlite') }],
     ['read', { file_path: join(home, 'chat-index.sqlite-wal') }],
     ['read', { file_path: join(home, 'chat-index.sqlite-shm') }],

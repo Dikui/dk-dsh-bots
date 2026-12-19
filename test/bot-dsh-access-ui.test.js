@@ -270,7 +270,7 @@ test('BotSettingsForm mounts BotDshAccessCard, calls actions.describeBot on moun
   for (const removed of ['account', 'web-search', 'about', 'privacy']) {
     assert.equal(SETTINGS_PANEL_IDS.has(removed), false, `${removed} should be pruned from SETTINGS_PANEL_IDS`)
   }
-  for (const kept of ['bots', 'plugins', 'models', 'deepseek-services', 'capabilities', 'feedback']) {
+  for (const kept of ['bots', 'plugins', 'models', 'capabilities']) {
     assert.equal(SETTINGS_PANEL_IDS.has(kept), true, `${kept} should stay in SETTINGS_PANEL_IDS`)
   }
 })

@@ -142,9 +142,6 @@ test('ComposerVoice routes missing-speech-model notice through island toast with
     assert.equal(all(tree, n => String(n.props?.className ?? '').includes('bt-mic-note')).length, 0, 'no floating .bt-mic-note banner above composer')
     assert.equal(notices.length, 1, 'dispatches actionable island toast notice')
     assert.equal(notices[0].opts?.tone, 'warn')
-    assert.equal(typeof notices[0].opts?.action?.run, 'function', 'notice includes actionable Voice settings callback')
-    notices[0].opts.action.run()
-    assert.deepEqual(openedSettings, ['deepseek-services'])
   } finally {
     inst.unmount()
   }
@@ -278,9 +275,6 @@ test('ComposerVoice keeps the browser recognizer off in the desktop app when the
     assert.equal(recCount, 0, 'the browser recognizer never runs in the desktop app')
     assert.equal(notices.length, 1, 'the microphone points at voice setup instead of pretending nothing was heard')
     assert.equal(notices[0].text, 'Voice input needs its speech model')
-    assert.equal(notices[0].opts?.action?.label, 'Voice settings')
-    notices[0].opts.action.run()
-    assert.deepEqual(openedSettings, ['deepseek-services'])
   } finally {
     inst.unmount()
     delete win.webkitSpeechRecognition
@@ -311,9 +305,6 @@ test('ComposerVoice keeps the browser recognizer off in the desktop app when the
     assert.equal(recCount, 0, 'no browser recognizer is started without a host speech Remote')
     assert.equal(notices.length, 1, 'the microphone points at voice setup')
     assert.equal(notices[0].text, 'Voice input needs its speech model')
-    assert.equal(notices[0].opts?.action?.label, 'Voice settings')
-    notices[0].opts.action.run()
-    assert.deepEqual(openedSettings, ['deepseek-services'])
   } finally {
     inst.unmount()
     delete win.webkitSpeechRecognition

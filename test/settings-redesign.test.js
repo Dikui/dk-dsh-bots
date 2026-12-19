@@ -441,20 +441,19 @@ test('SettingsDialog opens on Overview, lists 9 nav groups, and switches discret
     assert.doesNotMatch(textOf(section), /CLI default|Add a provider/)
     assert.equal(findAll(section, n => n.type === 'input').length, 0)
     const anchorsOf = tree => findAll(tree, n => n.type === 'nav' && n.props?.className === 'bt-settings-anchors')[0]
-    assert.deepEqual(findAll(anchorsOf(models), n => n.type === 'button').map(textOf), ['DSH Models', 'Local agents', 'Batch switch', 'DeepSeek services'])
-    assert.deepEqual(findAll(models, n => n.props?.className === 'bt-set-part').map(n => n.props['data-part']), ['models', 'local-agents', 'bot-models', 'deepseek-services'])
+    assert.deepEqual(findAll(anchorsOf(models), n => n.type === 'button').map(textOf), ['DSH Models', 'Local agents', 'Batch switch'])
+    assert.deepEqual(findAll(models, n => n.props?.className === 'bt-set-part').map(n => n.props['data-part']), ['models', 'local-agents', 'bot-models'])
     // Keyboard navigation on the anchor bar jumps smoothly between parts.
     opened.length = 0
     anchorsOf(models).props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
     assert.deepEqual(opened, [['local-agents', null]])
     anchorsOf(models).props.onKeyDown({ key: 'End', preventDefault() {} })
-    assert.deepEqual(opened.at(-1), ['deepseek-services', null])
+    assert.deepEqual(opened.at(-1), ['bot-models', null])
 
     const routes = [
       ['models', 'Models', 'DSH Models'],
       ['local-agents', 'Models', 'Local agents'],
       ['bot-models', 'Models', 'Batch switch'],
-      ['deepseek-services', 'Models', 'DeepSeek services'],
       ['bots', 'Team', 'Bots'],
       ['groups', 'Team', 'Group chats'],
       ['schedules', 'Team', 'Scheduled tasks'],
@@ -752,7 +751,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     // Every data-tour target referenced by settings-tour.js exists in client source.
     const clientDir = join(repoRoot, 'src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
-    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'deepseek-services', 'bots', 'groups', 'schedules', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
+    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'local-agents', 'bots', 'groups', 'schedules', 'connectors', 'im', 'phone', 'api', 'computer', 'browser', 'capabilities', 'secrets', 'usage']
     for (const mode of modes) {
       for (const step of stepsForTour(mode, { hasProviders: true, hasAdvancedModels: true })) {
         const present = allClientSource.includes(`'${step.target}'`) || allClientSource.includes(`"${step.target}"`)

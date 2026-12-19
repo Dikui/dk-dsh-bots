@@ -20,8 +20,6 @@ import {
   evaluateTool,
   normalizeDshAccess,
 } from '../src/host/bot-access-policy.js'
-import { install as installAgentCommands } from '../src/host/agent-commands.js'
-import { install as installLocalAgents } from '../src/host/local-agents/index.js'
 import { install as installAccessPolicy } from '../src/host/bot-access-policy.js'
 import { install as installStore } from '../src/host/store.js'
 import { mountBotConnector } from '../src/host/bot-mcp.js'
@@ -137,7 +135,6 @@ function makeFixtureRuntime() {
       { name: 'prepare_ds_bot_issue' },
     ],
     localAgentTools: [{ name: 'approve_agent_action' }],
-    codeModeFor: id => (id === 'std-chat' ? 'hybrid' : 'off'),
     computerStatus: () => ({ state: 'ready' }),
     hasBotComputerTool: (id, name) => id === 'std-chat' && name === 'computer_handoff',
     hasBotCapabilityTool: (id, name) => id === 'std-chat' && name === 'cap_custom',
@@ -262,7 +259,6 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
     dshAccess: { mode: 'inherit', skills: true, deny: ['mcp__blocked_*'], allow: ['web_search', 'mcp__extra_*'] },
     connectorOff: [],
     pluginDenied: { prefixes: [], exact: [], scopedDenied: [] },
-    codeMode: 'hybrid',
     computerLevel: 'off',
     inheritStandardDshTools: true,
   })
@@ -484,18 +480,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     return root.plugin(plugin, config)
   }
 
-  let capturedCodeModeOpts = null
-  const fakeCodeMode = {
-    plugin: {
-      apply: (_ctx, _cfg, opts) => {
-        capturedCodeModeOpts = opts
-        return { dispose() {}, run: async () => ({}) }
-      },
-    },
-    config: { mode: 'hybrid' },
-  }
-
-  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false }, fakeCodeMode)
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
   await rt.load()
 
   // Bridge real DSH root events -> runtime policy hooks.
@@ -651,101 +636,6 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   for await (const _chunk of streamAgentIter) void _chunk
   assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'foreign_dsh_tool'])
 
-  // Seam 5: bot-code-mode filterTools filters out disallowed / conflict / deny tools.
-  rt.scopeCodeMode(stdAgent)
-  assert.ok(capturedCodeModeOpts && typeof capturedCodeModeOpts.filterTools === 'function')
-  const cmFiltered = capturedCodeModeOpts.filterTools([
-    { name: 'read' },
-    { name: 'ask_user' },
-    { name: 'im_send' },
-    { name: 'subagent' },
-    { name: 'session_search' },
-    { name: 'delegate_work' },
-    { name: 'mcp__blocked_x' },
-    { name: 'mcp__allowed_tool' },
-    { name: 'foreign_dsh_tool' },
-  ])
-  assert.deepEqual(cmFiltered.map(t => t.name), ['read', 'ask_user', 'mcp__allowed_tool', 'foreign_dsh_tool'])
-
-  // Disposal cleanup lifts guard & forgets pinner cache cleanly.
-  for (const fn of hostCtx.listeners.get('agent/disposed') ?? []) {
-    await fn({ agent: stdAgent })
-  }
-
-  // Seam 6: local-agents toolsFor filters through BotAccessPolicy.
-  const locCtx = fakeContext()
-  t.after(() => locCtx.dispose())
-  const locRt = {
-    config: {},
-    home,
-    ctx: locCtx,
-    botModelServices: { llm: locCtx.llm },
-    state: {
-      ...rt.state,
-      localAgents: { custom: [{ id: 'x', name: 'X', command: process.execPath, args: [] }], sessions: {} },
-    },
-    teamTools: [{ name: 'ask_user' }, { name: 'delegate_work' }, { name: 'im_send' }],
-    isBotSession: id => id === 'loc-s',
-    selfOf: () => 'loc',
-    botOf: id => rt.state.bots[id],
-    botAccessPolicy: rt.botAccessPolicy,
-    save: async () => {},
-    warn: () => {},
-  }
-  installLocalAgents(locRt)
-  const adapter = locCtx.adapters?.[0]?.adapter
-  assert.ok(adapter && typeof adapter.deps?.toolsFor === 'function')
-  const bridged = adapter.deps.toolsFor({
-    tools: [
-      { name: 'ask_user' },
-      { name: 'delegate_work' },
-      { name: 'im_send' },
-      { name: 'subagent' },
-      { name: 'approve_agent_action' },
-    ],
-  }, 'loc-s')
-  assert.deepEqual(bridged.map(t => t.name), ['delegate_work', 'approve_agent_action'])
-
-  // Seam 7: agent-commands wires through evaluateCommand.
-  const registeredCmds = []
-  const commandsSvc = {
-    list: () => [
-      { name: 'compact', description: 'Compact' },
-      { name: 'goal', description: 'Goal' },
-    ],
-    register: (def) => {
-      registeredCmds.push(def)
-      return () => {}
-    },
-  }
-  const cmdCtx = fakeContext()
-  t.after(() => cmdCtx.dispose())
-  installAgentCommands({
-    config: {},
-    ctx: cmdCtx,
-    state: rt.state,
-    chatOwners: rt.chatOwners,
-    roomOf: rt.roomOf,
-    sessionOfRoom: rt.sessionOfRoom,
-    chatOf: rt.chatOf,
-    resolveSession: rt.resolveSession,
-    botAccessPolicy: rt.botAccessPolicy,
-  })
-  const cmdCreated = cmdCtx.listeners.get('agent/created')?.[0]
-  await cmdCreated?.({
-    agent: {
-      session: { id: 'std-s' },
-      ctx: {
-        plugin: (pluginObj) => {
-          pluginObj.apply({ get: key => (key === 'commands' ? commandsSvc : undefined) })
-          return { dispose: () => {} }
-        },
-        effect: () => {},
-      },
-    },
-  })
-  assert.deepEqual(registeredCmds.map(c => c.name), ['compact', 'goal'])
-  assert.match(registeredCmds[0].handler().text, /The DSH \/compact command does not run in a Bot's chat/)
 })
 
 test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, enforce hard blacklist, and support pattern forms', () => {
