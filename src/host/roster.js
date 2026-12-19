@@ -66,7 +66,7 @@ export function install(rt) {
   // Atomically stops all active coordination-db works/calls/waits for a deleted Bot,
   // deleted group, or removed group member, notifies/wakes upstream callers, and aborts
   // any live DSH execution BEFORE sessions are archived.
-  async function stopCoordWorks({ botId, botIds, roomId, reason, by } = {}) {
+  async function stopCoordWorks({ botId, botIds, roomId, reason, by, deletingBotId } = {}) {
     const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
     if (!db || db.readonly || db.isClosed?.()) return { stoppedWorkIds: [], wokenWorkIds: [] }
     const targetBots = botIds !== undefined ? new Set(botIds) : (botId !== undefined ? new Set([botId]) : undefined)
@@ -123,6 +123,7 @@ export function install(rt) {
             by,
             cascadeChildren: true,
             captureExecution: true,
+            ...(deletingBotId !== undefined ? { deletingBotId } : {}),
             summary: summaryText,
             resultMeta: {
               role: 'reply',
@@ -811,6 +812,7 @@ export function install(rt) {
       if (effortId === null) delete bot.effort
       else bot.effort = effortId
       modelChanged = true
+      if (effortRef !== undefined) rt.noteUserEffortEdit?.(effortRef)
     }
     if (browserGrants !== undefined) {
       if (browserGrants === null) delete bot.browserGrants
@@ -1842,7 +1844,7 @@ export function install(rt) {
       for (const entry of [...botDeleteHooks]) await entry.hook(id)
       // Atomically stop all coordination works/calls/waits for this Bot and notify upstream
       // BEFORE releasing turns, dropping state, or archiving Sessions.
-      await stopCoordWorks({ botId: id, reason: `${bot.name} was deleted from the team before it could finish.`, by: 'roster:deleteBot' })
+      await stopCoordWorks({ botId: id, reason: `${bot.name} was deleted from the team before it could finish.`, by: 'roster:deleteBot', deletingBotId: id })
       rt.forgetBotTasks?.(bot)
       rt.forgetBotPermissions?.(id)
       // Before the Bot and its group Sessions leave the state, which the archive reads.
@@ -2008,7 +2010,7 @@ export function install(rt) {
     ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setFlags,
     agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset,
     saveSection, reorderSections, reorderPinned, deleteSection,
-    roomBusy, autoRoomName, retitleRoom, createRoom, updateRoom, deleteRoom, deletingRooms,
+    roomBusy, autoRoomName, retitleRoom, createRoom, updateRoom, deleteRoom, deletingBots: deleting, deletingRooms,
     addRoomTodo, setRoomTodoDone, removeRoomTodo, clearDoneRoomTodos,
     setMain, deleteBot, bootstrap, releaseKickoff, greetingOut, holdKickoffAgain, clearSentKickoff, userWrote, userAnswered,
   })

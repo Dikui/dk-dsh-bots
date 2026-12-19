@@ -10,6 +10,22 @@
 // Callers bypassing `next()` must neither fall back to live lookups when `exec.definition`
 // is absent nor run a stale `exec.definition` after replacement/unload.
 
+// DSH 0.3.0 execution-host wrappers attach `.origin` pointing to the underlying
+// ToolDefinition. Follow `.origin` (bounded against cycles) when matching live vs captured.
+export function unwrapToolOrigin(def) {
+  let current = def
+  for (let depth = 0; depth < 8 && current && typeof current === 'object' && current.origin && typeof current.origin === 'object'; depth += 1) {
+    if (current.origin === current) break
+    current = current.origin
+  }
+  return current
+}
+
+export function sameToolDefinition(a, b) {
+  if (a === undefined || b === undefined) return false
+  return a === b || unwrapToolOrigin(a) === unwrapToolOrigin(b)
+}
+
 export function resolveExecutionDefinition(tools, exec) {
   const captured = exec?.definition
   if (captured === undefined) return undefined
@@ -28,7 +44,7 @@ export function resolveExecutionDefinition(tools, exec) {
       } catch {
         return undefined
       }
-      if (live !== captured) return undefined
+      if (!sameToolDefinition(live, captured)) return undefined
     }
   }
   return captured

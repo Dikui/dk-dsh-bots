@@ -8,7 +8,7 @@ import { serviceOf } from './services.js'
 import { isPrefixReusableCompaction, markPrefixReusableCompaction } from './cache-prefix.js'
 import { isMissingSessionError, ownChatSessions, taskOfSession } from './threads.js'
 import { isOverloadFailure } from './turns.js'
-import { INPUT_CONTENT_BLOCKED, normalizeFailureCode, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
+import { INPUT_CONTENT_BLOCKED, normalizeFailureCode, offEffortRefusalOf, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
 import { displayNameOf } from './provider-presets.js'
 
 const CATALOG_TTL_MS = 10_000
@@ -64,6 +64,39 @@ function failureCode(failure) {
   if (code === 'PI_AI_ERROR' && GEMINI_MALFORMED.has(failure?.message)) return 'MALFORMED_RESPONSE'
   if (code === 'PI_AI_ERROR' && isOverloadFailure(failure)) return 'SERVER'
   return normalizeFailureCode(failure)
+}
+
+function refusalFingerprint(ctx, provider, described) {
+  if (!Array.isArray(described) || ctx.llm === undefined) return undefined
+  if (typeof ctx.llm.listConfigurableProviders !== 'function') return null
+  let providers
+  try {
+    providers = ctx.llm.listConfigurableProviders()
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(providers)) return undefined
+  const entry = providers.find(item => item?.provider === provider)
+  if (entry === undefined || typeof entry.settingsNs !== 'string') return null
+  const section = described.find(item => item?.ns === entry.settingsNs)
+  if (section === undefined) return null
+  const path = Array.isArray(entry.settingsPath) ? entry.settingsPath : []
+  let value = section?.value
+  for (const key of path) value = value?.[key]
+  if (value === undefined) return null
+  const stripCompat = (input) => {
+    if (Array.isArray(input)) return input.map(stripCompat)
+    if (input !== null && typeof input === 'object') {
+      const out = {}
+      for (const key of Object.keys(input).sort()) {
+        if (key === 'compat') continue
+        out[key] = stripCompat(input[key])
+      }
+      return out
+    }
+    return input
+  }
+  return JSON.stringify({ ns: entry.settingsNs, value: stripCompat(value) })
 }
 
 function chunkHasOutput(chunk) {
@@ -186,6 +219,63 @@ export function install(rt) {
   const scheduledTurns = new WeakMap()
   const effortSteps = new Map()
   const effortReplays = new Map()
+  const effortReplayDiscards = new Map()
+  const holdEffortReplayDiscard = (messageId) => {
+    if (messageId === undefined) return () => {}
+    effortReplayDiscards.set(messageId, (effortReplayDiscards.get(messageId) ?? 0) + 1)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const remaining = (effortReplayDiscards.get(messageId) ?? 0) - 1
+      if (remaining > 0) effortReplayDiscards.set(messageId, remaining)
+      else effortReplayDiscards.delete(messageId)
+    }
+  }
+  rt.isEffortReplayDiscard = messageId => messageId !== undefined && effortReplayDiscards.has(messageId)
+
+  let selectionWrites = 0
+  const sessionWriteGenerations = new Map()
+  const advanceWriteGeneration = (sessionId) => {
+    const next = ++selectionWrites
+    sessionWriteGenerations.set(sessionId, next)
+    return next
+  }
+  const writeGenerationOf = sessionId => sessionWriteGenerations.get(sessionId) ?? 0
+
+  const describedSettings = () => {
+    try { return ctx.get?.('settings')?.describe?.({ redactSecrets: true }) } catch { return undefined }
+  }
+  const noteOffRefusal = (provider, model, { adaptive = false } = {}) => {
+    if (readOnly()) return
+    const ref = `${provider}/${model}`
+    state.effortRefusals ??= {}
+    const prior = state.effortRefusals[ref]
+    const fingerprint = refusalFingerprint(ctx, provider, describedSettings())
+    state.effortRefusals[ref] = {
+      at: Date.now(),
+      adaptive: adaptive === true || prior?.adaptive === true,
+      fingerprint: fingerprint === undefined ? (prior?.fingerprint ?? null) : fingerprint,
+    }
+  }
+  const offRefusalOf = (provider, model) => {
+    const ref = `${provider}/${model}`
+    const record = state.effortRefusals?.[ref]
+    if (record === undefined) return undefined
+    const fingerprint = refusalFingerprint(ctx, provider, describedSettings())
+    if (fingerprint === undefined) return record
+    if ((record.fingerprint ?? null) !== fingerprint) {
+      delete state.effortRefusals[ref]
+      return undefined
+    }
+    return record
+  }
+  rt.offRefusalOf = offRefusalOf
+  rt.noteUserEffortEdit = (ref) => {
+    const route = splitRef(ref)
+    if (route === undefined || state.effortRefusals === undefined) return
+    delete state.effortRefusals[`${route.provider}/${route.model}`]
+  }
 
   function releaseEffortReplay(replay) {
     if (effortReplays.get(replay.agent.id) === replay) effortReplays.delete(replay.agent.id)
@@ -202,8 +292,11 @@ export function install(rt) {
     if (replay.pending.size === 0) releaseEffortReplay(replay)
     let removed = false
     for (const { message } of messages) {
+      const releaseDiscard = holdEffortReplayDiscard(message?.id)
       try { removed = agent.inbox.remove(message.id) || removed } catch (error) {
         if (!lifetime.signal.aborted) rt.warn('ds-bot: removing cancelled recovery input in %s failed: %s', agent.id, error)
+      } finally {
+        releaseDiscard()
       }
     }
     const settle = error => {
@@ -272,7 +365,12 @@ export function install(rt) {
       for (const message of messages) {
         if (claimed.has(message.id)) continue
         replay.removing = message.id
-        if (agent.inbox.remove(message.id)) stopped.add(message.id)
+        const releaseDiscard = holdEffortReplayDiscard(message?.id)
+        try {
+          if (agent.inbox.remove(message.id)) stopped.add(message.id)
+        } finally {
+          releaseDiscard()
+        }
       }
     } finally {
       replay.removing = undefined
@@ -361,6 +459,9 @@ export function install(rt) {
     }
   })
   ctx.on?.('session/event', (session, event) => {
+    if (event?.type === 'model/selection' && session?.id !== undefined) {
+      advanceWriteGeneration(session.id)
+    }
     const replay = effortReplays.get(session?.id)
     if (event?.type === 'turn/start' && replay !== undefined && event.data.turn !== replay.turn) {
       // DSH opens the turn before claiming the inbox. Record bucket identity here;
@@ -395,18 +496,32 @@ export function install(rt) {
   ctx.on?.('agent/inbox/discarded', ({ agent, message }) => {
     const replay = effortReplays.get(agent.id)
     if (replay?.pending.has(message.id) && replay.removing !== message.id && !rt.isMovingInboxMessage?.(message.id)) {
+      const releaseDiscard = holdEffortReplayDiscard(message.id)
+      queueMicrotask(releaseDiscard)
       finishEffortReplay(replay, { messageId: message.id })
     }
   })
   ctx.on?.('agent/error', ({ agent, turn, step, error }) => {
-    if (failureCode(error?.failure ?? error) !== 'UNSUPPORTED_REASONING_EFFORT' || readOnly()) return
-    const id = agent.id
+    if (readOnly()) return
+    const id = agent?.id
+    if (id === undefined) return
     const attempt = effortSteps.get(id)
-    if (attempt === undefined || attempt.turn !== turn || attempt.step !== step || attempt.signal?.aborted || !rt.isBotSession?.(id)) return
+    if (attempt === undefined) return
+    const failure = error?.failure ?? error
+    const code = failureCode(failure)
+    const evidence = offEffortRefusalOf(failure)
+    const effortRejected = code === 'UNSUPPORTED_REASONING_EFFORT'
+      || (code === 'INVALID_REQUEST' && attempt.selection?.reasoningEffort === 'off' && evidence.refusal)
+    if (!effortRejected) return
+    if (attempt.turn !== turn || attempt.step !== step || attempt.signal?.aborted || !rt.isBotSession?.(id)) return
     effortSteps.delete(id)
     const current = agent.model.current()
     if (current === undefined || !sameSelection(current, attempt.selection)) return
     const route = { provider: current.provider, model: current.model }
+    const offWireRefusal = code === 'INVALID_REQUEST' && attempt.selection?.reasoningEffort === 'off'
+    if (attempt.selection?.reasoningEffort === 'off') {
+      noteOffRefusal(route.provider, route.model, { adaptive: evidence.adaptive })
+    }
     const entry = rt.live?.get(id)
     const unadmitted = attempt.admitted ? [] : attempt.messages
     const replay = step === 1 && entry?.turn === turn && unadmitted.length > 0 && !effortReplays.has(id)
@@ -431,7 +546,25 @@ export function install(rt) {
       rt.warn('ds-bot: could not clear the reasoning effort for %s: %s', id, error)
       return
     }
+    const generationAfterClear = writeGenerationOf(id)
     void (async () => {
+      if (offWireRefusal && !readOnly()) {
+        try {
+          const reasoning = await reasoningOf(`${route.provider}/${route.model}`)
+          const positive = reasoning?.efforts?.find(effort => effort.id !== 'off')?.id
+          const live = agent.model.current()
+          const writeGeneration = writeGenerationOf(id)
+          if (positive !== undefined && live !== undefined && sameSelection(live, route) && writeGeneration === generationAfterClear) {
+            const stepped = { ...route, reasoningEffort: positive }
+            agent.model.select(rt.botModelServices?.encodeSelection(stepped) ?? stepped)
+            const decoded = rt.botModelServices?.decodeSelection(stepped) ?? stepped
+            recordSelection(id, decoded)
+            sessionSelections.set(id, decoded)
+          }
+        } catch (error) {
+          rt.warn('ds-bot: could not step %s up from the refused off thinking level: %s', id, error)
+        }
+      }
       try {
         await serviceOf(ctx, 'sessions')?.flush?.(agent.session)
         await rt.save()
@@ -978,7 +1111,11 @@ export function install(rt) {
   async function desiredEffort(bot, ref, scope = { cwd: bot.workDir }) {
     if (bot.effort === undefined || ref === undefined) return undefined
     const reasoning = await reasoningOf(ref, scope)
-    return reasoning?.efforts?.some(effort => effort.id === bot.effort) ? bot.effort : undefined
+    if (!reasoning?.efforts?.some(effort => effort.id === bot.effort)) return undefined
+    if (bot.effort !== 'off') return bot.effort
+    const route = splitRef(ref)
+    if (route === undefined || offRefusalOf(route.provider, route.model) === undefined) return bot.effort
+    return reasoning.efforts.find(effort => effort.id !== 'off')?.id
   }
 
   // A thinking level id, or a name only one level of the model has, like resolveModel.
@@ -1133,6 +1270,7 @@ export function install(rt) {
   async function selectOnAgent(sessionId, route) {
     const service = llm()
     if (typeof service?.resolveCallConfig !== 'function') return undefined
+    advanceWriteGeneration(sessionId)
     const run = async () => {
       const agent = typeof rt.resolveAgent === 'function'
         ? await rt.resolveAgent(sessionId)
@@ -1162,6 +1300,7 @@ export function install(rt) {
         throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: 'session/model-unavailable', provider: route.provider, model: route.model })
       }
       if (llm() === undefined || readOnly()) return { selected: { ...selected } }
+      advanceWriteGeneration(sessionId)
       agent.model.select(rt.botModelServices?.encodeSelection(selected) ?? selected)
       const sessions = serviceOf(ctx, 'sessions')
       if (agent.session !== undefined && typeof sessions?.flush === 'function') {
@@ -1186,6 +1325,7 @@ export function install(rt) {
           const actual = rt.botModelServices?.decodeSelection(recorded) ?? recorded
           if (actual !== undefined && (sameSelection(actual, resolved) || sameSelection(actual, route))) {
             sessionSelections.set(sessionId, route)
+            advanceWriteGeneration(sessionId)
             return { selected: route }
           }
         } else if (!witnessesPruned && Object.keys(state.sessionModelSelections ?? {}).length > 0) {
@@ -1200,6 +1340,7 @@ export function install(rt) {
       let direct = false
       const select = async () => {
         try {
+          advanceWriteGeneration(sessionId)
           const applied = await selectOnAgent(sessionId, route)
           if (applied !== undefined) {
             direct = true
@@ -1240,6 +1381,7 @@ export function install(rt) {
   function recordSelection(sessionId, requested, resolved = requested) {
     state.sessionModelSelections ??= {}
     state.sessionModelSelections[sessionId] = { requested: { ...requested }, resolved: { ...resolved } }
+    advanceWriteGeneration(sessionId)
   }
 
   // The Sessions that still owe their model selection, and whether the next try must
@@ -1737,6 +1879,7 @@ export function install(rt) {
     stepOutput.delete(sessionId)
     stepAttemptActivity.delete(sessionId)
     effortSteps.delete(sessionId)
+    sessionWriteGenerations.delete(sessionId)
     sessionSelections.delete(sessionId)
     selectedSessions.delete(sessionId)
     sessionRetry.delete(sessionId)
@@ -1765,6 +1908,7 @@ export function install(rt) {
     closing = true
     lifetime.abort()
     for (const replay of effortReplays.values()) finishEffortReplay(replay)
+    effortReplayDiscards.clear()
     if (adaptersSyncTimer !== undefined) {
       clearTimeout(adaptersSyncTimer)
       adaptersSyncTimer = undefined

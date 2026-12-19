@@ -1204,6 +1204,7 @@ var init_zh = __esm({
       "{provider} failed ({status}).": "{provider} 出错了（{status}）。",
       "The model service refused the request.": "模型服务拒绝了请求。",
       "{provider} refused this request ({status}).": "{provider} 拒绝了这次请求（{status}）。",
+      "Image too large for {provider}. Send a smaller image or switch models.": "图片超出 {provider} 限制。请发送更小的图片或切换模型。",
       "This request is too large for {provider}. Start a new part or send less content.": "这次请求体积过大，超出了 {provider} 的限制。换到新的一段或减少发送内容再试。",
       "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "{provider} 因请求体积过大拒绝了这次请求（{status}）。换到新的一段或减少发送内容再试。",
       "This conversation has an incomplete tool call in its history. Start a new part to continue.": "这段对话的历史里留有不完整的工具调用记录。换到新的一段即可继续。",
@@ -3198,6 +3199,7 @@ var init_ja = __esm({
       "{provider} failed ({status}).": "{provider} でエラーが発生しました（{status}）。",
       "The model service refused the request.": "モデルサービスがリクエストを拒否しました。",
       "{provider} refused this request ({status}).": "{provider} がこのリクエストを拒否しました（{status}）。",
+      "Image too large for {provider}. Send a smaller image or switch models.": "画像が {provider} の上限を超えています。小さい画像を送信するかモデルを切り替えてください。",
       "This request is too large for {provider}. Start a new part or send less content.": "このリクエストは {provider} に対して大きすぎます。新しいパートを始めるか、送信する内容を減らしてください。",
       "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "リクエストが大きすぎるため {provider} に拒否されました（{status}）。新しいパートを始めるか、送信する内容を減らしてください。",
       "This conversation has an incomplete tool call in its history. Start a new part to continue.": "この会話履歴に未完了のツール呼び出しがあります。続行するには新しいパートを始めてください。",
@@ -5735,6 +5737,7 @@ var init_ko = __esm({
       "{provider} failed ({status}).": "{provider} 오류가 발생했습니다({status}).",
       "The model service refused the request.": "모델 서비스가 요청을 거부했습니다.",
       "{provider} refused this request ({status}).": "{provider}에서 이 요청을 거부했습니다({status}).",
+      "Image too large for {provider}. Send a smaller image or switch models.": "이미지가 {provider} 제한을 초과했습니다. 더 작은 이미지를 보내거나 모델을 변경하세요.",
       "This request is too large for {provider}. Start a new part or send less content.": "이 요청은 {provider}에 비해 너무 큽니다. 새 파트를 시작하거나 보내는 내용을 줄이세요.",
       "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "요청이 너무 커서 {provider}에서 거부했습니다({status}). 새 파트를 시작하거나 보내는 내용을 줄이세요.",
       "This conversation has an incomplete tool call in its history. Start a new part to continue.": "대화 기록에 완료되지 않은 도구 호출이 있습니다. 계속하려면 새 파트를 시작하세요.",
@@ -8278,6 +8281,7 @@ var init_es = __esm({
       "{provider} failed ({status}).": "{provider} falló ({status}).",
       "The model service refused the request.": "El servicio de modelos rechazó la solicitud.",
       "{provider} refused this request ({status}).": "{provider} rechazó esta solicitud ({status}).",
+      "Image too large for {provider}. Send a smaller image or switch models.": "La imagen es demasiado grande para {provider}. Envía una más pequeña o cambia de modelo.",
       "This request is too large for {provider}. Start a new part or send less content.": "Esta solicitud es demasiado grande para {provider}. Empieza una nueva parte o envía menos contenido.",
       "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "{provider} rechazó esta solicitud por ser demasiado grande ({status}). Empieza una nueva parte o envía menos contenido.",
       "This conversation has an incomplete tool call in its history. Start a new part to continue.": "Esta conversación tiene una llamada de herramienta incompleta en su historial. Empieza una nueva parte para continuar.",
@@ -10782,6 +10786,7 @@ var init_fr = __esm({
       "{provider} failed ({status}).": "{provider} a échoué ({status}).",
       "The model service refused the request.": "Le service de modèles a refusé la requête.",
       "{provider} refused this request ({status}).": "{provider} a refusé cette requête ({status}).",
+      "Image too large for {provider}. Send a smaller image or switch models.": "Image trop volumineuse pour {provider}. Envoyez une image plus petite ou changez de modèle.",
       "This request is too large for {provider}. Start a new part or send less content.": "Cette requête est trop volumineuse pour {provider}. Commencez une nouvelle partie ou envoyez moins de contenu.",
       "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "{provider} a rejeté cette requête car elle est trop volumineuse ({status}). Commencez une nouvelle partie ou envoyez moins de contenu.",
       "This conversation has an incomplete tool call in its history. Start a new part to continue.": "Cette conversation contient un appel d’outil incomplet dans son historique. Commencez une nouvelle partie pour continuer.",
@@ -13319,6 +13324,7 @@ var init_de = __esm({
       "{provider} failed ({status}).": "{provider} ist fehlgeschlagen ({status}).",
       "The model service refused the request.": "Der Modelldienst hat die Anfrage abgelehnt.",
       "{provider} refused this request ({status}).": "{provider} hat diese Anfrage abgelehnt ({status}).",
+      "Image too large for {provider}. Send a smaller image or switch models.": "Bild ist zu groß für {provider}. Sende ein kleineres Bild oder wechsle das Modell.",
       "This request is too large for {provider}. Start a new part or send less content.": "Diese Anfrage ist zu groß für {provider}. Starte einen neuen Abschnitt oder sende weniger Inhalt.",
       "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "{provider} hat diese Anfrage abgelehnt, weil sie zu groß ist ({status}). Starte einen neuen Abschnitt oder sende weniger Inhalt.",
       "This conversation has an incomplete tool call in its history. Start a new part to continue.": "Dieses Gespräch enthält einen unvollständigen Tool-Aufruf im Verlauf. Starte einen neuen Abschnitt, um fortzufahren.",
@@ -25228,21 +25234,24 @@ function reconcileFailedSends(chatKey, freshUsers) {
   const next = Array.isArray(list) ? list.slice() : [];
   const removed = [];
   const confirmedIds = /* @__PURE__ */ new Set();
+  const recoveredIds = /* @__PURE__ */ new Set();
   for (const item of freshUsers) {
     if (!item || typeof item !== "object") continue;
     if (item.fromQueue === true || item.durable !== true) continue;
     const itemRequestId = extractItemRequestId(item);
     if (itemRequestId === "") continue;
+    const isRecovered = item.recovered === true;
     confirmedIds.add(itemRequestId);
+    if (isRecovered) recoveredIds.add(itemRequestId);
     recordConfirmedSend(chatKey, itemRequestId);
-    const at3 = next.findIndex((entry) => entry?.phase === DELIVERY_PHASE.DELIVERED_UNKNOWN && nonEmptyId(entry.requestId) === itemRequestId);
+    const at3 = next.findIndex((entry) => (entry?.phase === DELIVERY_PHASE.DELIVERED_UNKNOWN || isRecovered && entry?.phase === DELIVERY_PHASE.NOT_DELIVERED) && nonEmptyId(entry.requestId) === itemRequestId);
     if (at3 >= 0) removed.push(...next.splice(at3, 1));
   }
   let reconciledDraft = false;
   if (confirmedIds.size > 0) {
     for (const reconciler of Array.from(draftConfirmReconcilers)) {
       try {
-        if (reconciler(chatKey, confirmedIds) === true) reconciledDraft = true;
+        if (reconciler(chatKey, confirmedIds, { recoveredIds }) === true) reconciledDraft = true;
       } catch {
       }
     }
@@ -25520,7 +25529,11 @@ function createFeedController({
         const owner = r?.byId?.[data.sessionId]?.id ?? r?.roomsById?.[data.sessionId]?.id;
         if (owner) keys.add(owner);
       }
-      const receipt = [{ requestId: reqId, durable: true }];
+      const receipt = [{
+        requestId: reqId,
+        durable: true,
+        ...data.recovered === true ? { recovered: true } : {}
+      }];
       for (const key of keys) reconcileFailedSends(key, receipt);
     }
     chat.emit(event, data);
@@ -26000,7 +26013,9 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     roomTodoClear: (roomId) => after(call2("room-todo", { roomId, action: "clear" })),
     send: (sessionId, text, options = {}) => {
       const explicitRequestId = typeof options.requestId === "string" && options.requestId.trim() !== "" ? options.requestId.trim() : void 0;
+      const generatedFresh = options.request === void 0 && explicitRequestId === void 0;
       const request2 = options.request ?? { requestId: explicitRequestId ?? newSendRequestId() };
+      const freshFirstAttempt = options.fresh === true || generatedFresh;
       const payload = {
         sessionId: partFor(sessionId),
         text,
@@ -26016,7 +26031,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
       };
       const send = async () => {
         try {
-          return await dispatch(payload);
+          return await dispatch(freshFirstAttempt ? { ...payload, fresh: true } : payload);
         } catch (error) {
           if (deliveryPhaseOf(error) === DELIVERY_PHASE.DELIVERED_UNKNOWN) {
             request2.phase = DELIVERY_PHASE.DELIVERED_UNKNOWN;
@@ -52780,6 +52795,8 @@ function failureText(code, { name, provider, status }) {
       return t("DeepSeek Harness stopped before this turn finished.");
     case "CONTEXT_WINDOW_EXCEEDED":
       return t("This conversation no longer fits in the context window. Start a new part to continue.");
+    case "IMAGE_REQUEST_TOO_LARGE":
+      return t("Image too large for {provider}. Send a smaller image or switch models.", { provider });
     case REQUEST_TOO_LARGE:
       return status === void 0 ? t("This request is too large for {provider}. Start a new part or send less content.", { provider }) : t("{provider} rejected this request because it is too large ({status}). Start a new part or send less content.", { provider, status });
     case TOOL_HISTORY_INVALID:
@@ -52864,6 +52881,7 @@ function fixesFor(code, { canSignIn, official, topUp, onAccount = false }) {
     case "INVALID_REPLAY_STATE":
       return ["new-part"];
     case "CONTEXT_WINDOW_EXCEEDED":
+    case "IMAGE_REQUEST_TOO_LARGE":
     case REQUEST_TOO_LARGE:
       return ["new-part", "model"];
     case "INVALID_CONFIG":

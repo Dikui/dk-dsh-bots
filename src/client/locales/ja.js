@@ -1101,6 +1101,7 @@ export const JA = {
   "{provider} failed ({status}).": "{provider} でエラーが発生しました（{status}）。",
   "The model service refused the request.": "モデルサービスがリクエストを拒否しました。",
   "{provider} refused this request ({status}).": "{provider} がこのリクエストを拒否しました（{status}）。",
+  "Image too large for {provider}. Send a smaller image or switch models.": "画像が {provider} の上限を超えています。小さい画像を送信するかモデルを切り替えてください。",
   "This request is too large for {provider}. Start a new part or send less content.": "このリクエストは {provider} に対して大きすぎます。新しいパートを始めるか、送信する内容を減らしてください。",
   "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "リクエストが大きすぎるため {provider} に拒否されました（{status}）。新しいパートを始めるか、送信する内容を減らしてください。",
   "This conversation has an incomplete tool call in its history. Start a new part to continue.": "この会話履歴に未完了のツール呼び出しがあります。続行するには新しいパートを始めてください。",

@@ -338,6 +338,7 @@ export function install(rt, { mountPrivateSchedule } = {}) {
   }
 
   const scripts = createScriptSchedules(rt)
+  rt.inScheduledCheck = scripts.inScheduledCheck
   rt.canScriptSchedule = (sessionId) => {
     if (!scripts.isAvailable() || rt.readOnly?.() !== undefined) return false
     const info = sessionIdentity(sessionId)

@@ -122,6 +122,8 @@ export interface HostRuntime {
   backgroundWaitMs: any
   /** @owner src/host/room-reports.js */
   beginWithdrawingRelay: any
+  /** @owner src/host/turns.js */
+  blockBot: any
   /** @owner src/host/schedules.js */
   blockedScheduleSessionIds: any
   /** @owner src/host/tasks.js */
@@ -172,6 +174,8 @@ export interface HostRuntime {
   cancelEffortReplay: any
   /** @owner src/host/secrets.js */
   cancelGroupSecretRequests: any
+  /** @owner src/host/parts.js */
+  cancelIdleCompaction: any
   /** @owner src/host/tasks.js */
   cancelMemberTasks: any
   /** @owner src/host/secrets.js */
@@ -262,6 +266,10 @@ export interface HostRuntime {
   clearDoneRoomTodos: any
   /** @owner src/host/groups.js */
   clearGroupPresented: any
+  /** @owner src/host/turns.js */
+  clearLostUserPrompt: any
+  /** @owner src/host/parts.js */
+  clearPartSwitchBackoff: any
   /** @owner src/host/groups.js */
   clearRoomIdleStreak: any
   /** @owner src/host/turns.js */
@@ -280,6 +288,8 @@ export interface HostRuntime {
   closeLocalAgentSession: any
   /** @owner src/host/handoffs.js */
   closeWork: any
+  /** @owner src/host/bot-tasks.js */
+  collectReissuedSourceIds: any
   /** @owner index.js */
   config: any
   /** @owner src/host/bot-tasks.js */
@@ -330,6 +340,8 @@ export interface HostRuntime {
   deleteSection: any
   /** @owner src/host/store.js */
   deleteSegmentNotes: any
+  /** @owner src/host/roster.js */
+  deletingBots: any
   /** @owner src/host/roster.js */
   deletingRooms: any
   /** @owner src/host/delivery.js */
@@ -402,6 +414,8 @@ export interface HostRuntime {
   ensureCapabilities: any
   /** @owner src/host/handoffs.js */
   ensureForegroundWorkForBot: any
+  /** @owner src/host/groups.js */
+  ensureGroupMemberSession: any
   /** @owner src/host/legacy-routes.js */
   ensureLocalAgentForkCapability: any
   /** @owner src/host/groups.js */
@@ -533,6 +547,8 @@ export interface HostRuntime {
   /** @owner src/host/goals.js */
   goalUserStopped: any
   /** @owner src/host/extra-folders.js */
+  grantContextOf: any
+  /** @owner src/host/extra-folders.js */
   grantExtraDirs: any
   /** @owner src/host/roster.js */
   greetingOut: any
@@ -586,6 +602,8 @@ export interface HostRuntime {
   hasGroupVaultHistory: any
   /** @owner src/host/parts.js */
   hasHeldPartDelivery: any
+  /** @owner src/host/parts.js */
+  hasHeldPartSwitchingSource: any
   /** @owner src/host/handoffs.js */
   hasHeldWork: any
   /** @owner src/host/store.js */
@@ -596,8 +614,12 @@ export interface HostRuntime {
   hasPendingApproval: any
   /** @owner src/host/turns.js */
   hasPendingHandback: any
+  /** @owner src/host/parts.js */
+  hasPendingPartSwitch: any
   /** @owner src/host/resume.js */
   hasPendingRecovery: any
+  /** @owner src/host/groups.js */
+  hasPendingRoomChildWork: any
   /** @owner src/host/resume.js */
   hasPendingTaskReport: any
   /** @owner src/host/turns.js */
@@ -640,6 +662,10 @@ export interface HostRuntime {
   inboxView: any
   /** @owner src/host/folders.js */
   inData: any
+  /** @owner src/host/schedules.js */
+  inScheduledCheck: any
+  /** @owner src/host/bot-tasks.js */
+  inspectBurnedPrompt: any
   /** @owner src/host/session-pool.js */
   inspectSession: any
   /** @owner index.js */
@@ -666,8 +692,12 @@ export interface HostRuntime {
   isCorruptSessionError: any
   /** @owner src/host/bot-tasks.js */
   isDurableProofStillValid: any
+  /** @owner src/host/models.js */
+  isEffortReplayDiscard: any
   /** @owner src/host/folders.js */
   isFolder: any
+  /** @owner src/host/permissions.js */
+  isFullAccessSession: any
   /** @owner src/host/parts.js */
   isGroupNewPartActive: any
   /** @owner src/host/bot-tasks.js */
@@ -688,6 +718,8 @@ export interface HostRuntime {
   isLocalAgentSession: any
   /** @owner src/host/bot-tasks.js */
   isLocalCliSession: any
+  /** @owner src/host/approvals.js */
+  isLocalOnlyApproval: any
   /** @owner src/host/store.js */
   isMain: any
   /** @owner src/host/builtin-packs.js */
@@ -712,6 +744,8 @@ export interface HostRuntime {
   isRoomIdentityCancelled: any
   /** @owner src/host/groups.js */
   isRoomMemberActive: any
+  /** @owner src/host/parts.js */
+  isSamePartStalledSwitch: any
   /** @owner src/host/session-pool.js */
   isSessionDisposing: any
   /** @owner src/host/bot-tasks.js */
@@ -880,6 +914,8 @@ export interface HostRuntime {
   noteCutOffTurn: any
   /** @owner src/host/diagnostics.js */
   noteFailure: any
+  /** @owner src/host/groups.js */
+  noteGroupFailure: any
   /** @owner src/host/dsh-adapter.js */
   noteHeldPartDeliveryRecovery: any
   /** @owner src/host/turns.js */
@@ -889,6 +925,8 @@ export interface HostRuntime {
   /** @owner src/host/models.js */
   noteProviderStreamDispatch: any
   /** @owner src/host/bot-tasks.js */
+  noteReissuedPrompt: any
+  /** @owner src/host/bot-tasks.js */
   noteRoomLedgerRpcDurable: any
   /** @owner src/host/room-reports.js */
   noteRoomRelayQueued: any
@@ -896,6 +934,8 @@ export interface HostRuntime {
   noteSendPrompted: any
   /** @owner src/host/parts.js */
   noteText: any
+  /** @owner src/host/models.js */
+  noteUserEffortEdit: any
   /** @owner src/host/handoffs.js */
   noteWorkCompleted: any
   /** @owner src/host/mobile.js */
@@ -910,6 +950,8 @@ export interface HostRuntime {
   observeSession: any
   /** @owner src/host/images.js */
   offloadColdImages: any
+  /** @owner src/host/models.js */
+  offRefusalOf: any
   /** @owner src/host/store.js */
   onAdopted: any
   /** @owner src/host/approvals.js */
@@ -1082,6 +1124,8 @@ export interface HostRuntime {
   reconcileScheduler: any
   /** @owner src/host/groups.js */
   reconcileStoppedRoomTask: any
+  /** @owner src/host/groups.js */
+  reconcileWedgedRoomWorks: any
   /** @owner src/host/handoffs.js */
   recordPairExchange: any
   /** @owner src/host/handoffs.js */
@@ -1104,6 +1148,8 @@ export interface HostRuntime {
   redactGroupVault: any
   /** @owner src/host/secrets.js */
   redactGroupVaultArgument: any
+  /** @owner src/host/secrets.js */
+  redactGroupVaultScope: any
   /** @owner src/host/secrets.js */
   redactSecrets: any
   /** @owner src/host/parts.js */
@@ -1132,6 +1178,8 @@ export interface HostRuntime {
   rememberImReplyOrigin: any
   /** @owner src/host/remote.js */
   remoteRpc: any
+  /** @owner src/host/parts.js */
+  removeInboxMessageForMove: any
   /** @owner src/host/roster.js */
   removeRoomTodo: any
   /** @owner src/host/tools.js */
@@ -1198,6 +1246,8 @@ export interface HostRuntime {
   retryModel: any
   /** @owner src/host/groups.js */
   retryRoomMember: any
+  /** @owner src/host/parts.js */
+  retryStalledPartSwitches: any
   /** @owner src/host/threads.js */
   returnAddress: any
   /** @owner src/host/groups.js */
@@ -1258,6 +1308,8 @@ export interface HostRuntime {
   routeRefused: any
   /** @owner src/host/steer.js */
   runningJobs: any
+  /** @owner src/host/extra-folders.js */
+  sameGrantContext: any
   /** @owner src/host/handoffs.js */
   sameWork: any
   /** @owner src/host/store.js */
@@ -1534,6 +1586,8 @@ export interface HostRuntime {
   waitForRestore: any
   /** @owner src/host/handoffs.js */
   waitForResultPrunes: any
+  /** @owner src/host/bot-tasks.js */
+  waitForUserMessagePersisted: any
   /** @owner src/host/handoffs.js */
   waitingView: any
   /** @owner src/host/approvals.js */
@@ -1552,6 +1606,8 @@ export interface HostRuntime {
   wasReplyDelivered: any
   /** @owner src/host/legacy-routes.js */
   withLocalAgentWorkspaceModels: any
+  /** @owner src/host/turns.js */
+  withLostPromptRecovery: any
   /** @owner src/host/groups.js */
   withoutLocalRoomRetryEchoes: any
   /** @owner src/host/groups.js */

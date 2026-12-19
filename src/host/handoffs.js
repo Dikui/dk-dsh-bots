@@ -1741,6 +1741,7 @@ export function install(rt) {
         },
       },
       error: { code: 'work/abandoned', message: reason, abandoned: true },
+      ...(reason === 'gone' && (work.roomId == null || rt.botOf?.(work.botId) === undefined) && typeof work.botId === 'string' && work.botId !== '' ? { deletingBotId: work.botId } : {}),
     })
     if (res.settled) void rt.abortWorkExecution?.(work, { reason: `abandoned:${reason}`, by: reason }).catch(() => {})
     const woke = res.wokenParents?.length > 0 || res.wokenAskers?.length > 0
@@ -2067,7 +2068,7 @@ export function install(rt) {
     for (const work of active) {
       if (work.originKind === 'request_dedup') continue
       if (work.kind !== 'foreground') waiting.push(askedBy(work.workId))
-      rt.coordDb.stopWork(work.workId, { reason: 'Bot was deleted', by: botId, cascadeChildren: false })
+      rt.coordDb.stopWork(work.workId, { reason: 'Bot was deleted', by: botId, cascadeChildren: false, deletingBotId: botId })
     }
     const outgoingCalls = rt.coordDb.listCalls({ status: 'open', limit: 500 })
       .filter(call => call.callerBotId === botId && call.calleeBotId !== botId)

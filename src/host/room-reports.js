@@ -756,6 +756,7 @@ export function createRoomReports(rt, deps) {
           ...(work ? { work } : {}),
         },
       }
+      const revalidatedBot = rt.botOf(report.botId)
       const settled = handle.settleWork({
         workId: report.workId,
         outcome,
@@ -763,6 +764,14 @@ export function createRoomReports(rt, deps) {
         summary: body,
         resultRef: long?.files?.[0]?.attachmentId,
         resultMeta,
+        reparentReportToForeground: revalidatedBot !== undefined,
+        reparentForegroundMeta: revalidatedBot === undefined ? undefined : {
+          sessionId: rt.chatOf?.(report.botId) ?? report.botId,
+          workspaceDir: revalidatedBot.workDir ?? rt.teamFolder?.(),
+          executionKind: rt.localAgentCapability?.(report.botId)?.executionKind
+            ?? ((rt.localAgentBadge?.(revalidatedBot.model ?? revalidatedBot.appliedModel ?? rt.cachedDefault?.()) !== undefined || rt.isLocalAgentRef?.(revalidatedBot.model ?? revalidatedBot.appliedModel ?? rt.cachedDefault?.()) === true) ? 'local_cli' : 'dsh'),
+          privacyScoped: isPrivateBot(revalidatedBot),
+        },
       })
       if (settled.alreadyTerminal) return
       const kickIds = new Set(settled.wokenParents ?? [])

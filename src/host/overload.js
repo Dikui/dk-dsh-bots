@@ -255,6 +255,114 @@ const OUTPUT_LIMIT_TERM = /\b(?:max[_\s-]?tokens|max[_\s-]?output[_\s-]?tokens|m
 const CONTEXT_LIMIT_TERM = /\b(?:context\s+(?:length|window|limit)|exceed(?:s|ed)?\s+(?:the\s+)?(?:model(?:'s)?\s+)?(?:maximum\s+)?context|too\s+many\s+(?:input|prompt|context)\s+tokens?)\b/i
 const OUTPUT_CONFIG_LIMIT = /\b(?:max[_\s-]?tokens|max[_\s-]?output[_\s-]?tokens|max[_\s-]?completion[_\s-]?tokens)\b[^.\n;]{0,60}\b(?:too\s+(?:large|high|big)|exceed(?:s|ed)?|must\s+be\s+(?:at\s+most|less|<=)|invalid|out\s+of\s+range|greater\s+than|limit|>\s*\d)|\b(?:invalid|unsupported)\s+(?:value\s+for\s+)?[`'"]?(?:max_tokens|max_output_tokens|max_completion_tokens)[`'"]?|\b(?:output|completion)\s+tokens?\s+(?:limit|exceed(?:s|ed)?|too\s+large)\b/i
 const BYTE_PAYLOAD_LIMIT = /(?:^|\b)(?:413(?:\s|:|$|\))|http\s*413\b|status(?:\s+code)?\s*413\b)|(?<![a-z0-9_])request_too_large(?![a-z0-9_])|\b(?:payload|request\s+entity|entity|request\s+body|content|upload)\s+(?:is\s+)?too\s+large\b|\bfailed\s+to\s+buffer\s+the\s+request\s+body\b|\blength\s+limit\s+exceeded\b|\b(?:body|payload|request|content)\s+size\b[^.\n;]{0,40}\b(?:exceed(?:s|ed)?|limit|too\s+large)\b/i
+
+// A structured 400 whose `param` (or an equivalent path field) points into the
+// request's tool list or the conversation history is evidence about that tool or that
+// message, never about the request-level thinking/reasoning switch (#4057 review).
+const OFF_REFUSAL_PATH_EXCLUSION = /\btools\s*(?:\[\s*\d+\s*\]|\.\s*[\w\d])|\bmessages\s*(?:\[\s*\d+\s*\]|\.\s*[\w\d]|\s*:)|(?:^|[\s"'`(])\/(?:tools|messages)\/\s*[\w\d]/i
+const OFF_REFUSAL_TOOL_WORDING = /\btool_use\b|\btool_calls?\b|\btool\s+(?:schema|definition)s?\b/i
+const OFF_REFUSAL_PARAM_PREFIX = /^\/?(?:tools|messages)(?:\b|[.[\]/]|$)/i
+const OFF_REFUSAL_PARAM = /^\/?(?:(?:thinking|reasoning|reasoning_effort)(?:\s*(?:[[./]|$))|output_config(?:\s*\.\s*effort|\s*\[\s*['"]?effort['"]?\s*\]|\/effort)(?:\s*(?:[[./]|$)))/i
+function offRefusalParamOf(value) {
+  if (typeof value !== 'string' || value.trim() === '') return false
+  const param = value.trim()
+  if (OFF_REFUSAL_PARAM_PREFIX.test(param)) return false
+  return OFF_REFUSAL_PARAM.test(param)
+}
+function structuredRefusalParams(detail, seen = new Set(), depth = 0) {
+  if (detail === null || typeof detail !== 'object' || depth >= 4 || seen.has(detail)) return []
+  seen.add(detail)
+  const params = []
+  for (const field of [detail.param, detail.parameter, detail.path, detail.pointer, detail.field]) {
+    if (typeof field === 'string' && field.trim() !== '') params.push(field.trim())
+  }
+  for (const nested of [detail.error, detail.details]) {
+    if (nested !== null && typeof nested === 'object') params.push(...structuredRefusalParams(nested, seen, depth + 1))
+  }
+  return params
+}
+function hasOffRefusalExclusion(text) {
+  if (OFF_REFUSAL_PATH_EXCLUSION.test(text)) return true
+  if (OFF_REFUSAL_TOOL_WORDING.test(text)) return true
+  return false
+}
+const OFF_REFUSAL_ADAPTIVE = /\badaptive[\s_-]+(?:thinking|reasoning)\b|\badaptive\b(?=[^.\n]{0,20}\bthinking\b)|\bthinking[\s_.=-]+(?:type[\s_.:=/ -]*?)?adaptive\b|\buse\s+thinking\b[^.\n]{0,30}\badaptive\b/i
+const OFF_REFUSAL_SWITCH = /(?:\bthinking\b|\breasoning\b|\breasoning_effort\b|\bbudget_tokens\b|\boutput_config\s*[._[\]-]*\s*effort\b)/i
+const OFF_REFUSAL_NEGATED = new RegExp(
+  `${OFF_REFUSAL_SWITCH.source}[^.\\n]{0,70}\\b(?:not\\s+supported|unsupported|not\\s+allowed|must\\s+not\\s+be\\s+(?:set|present|used)|invalid|unknown|unrecognized|forbidden|disabled\\s+here)\\b`
+    + `|\\b(?:not\\s+supported|unsupported|not\\s+allowed|invalid|unknown|unrecognized|forbidden)\\b[^.\\n]{0,70}${OFF_REFUSAL_SWITCH.source}`,
+  'i',
+)
+const OFF_REFUSAL_REQUIRED = new RegExp(
+  `\\b(?:requires?|only\\s+(?:accepts?|supports?)|must\\s+(?:use|be|have|enable))\\b[^.\\n]{0,80}${OFF_REFUSAL_SWITCH.source}`,
+  'i',
+)
+const ADAPTIVE_REQUIRED = /\b(?:requires?|required|only\s+(?:accepts?|supports?)|must\s+(?:use|be|have|enable)|only\b[^.\n]{0,30}\b(?:accepted|supported))\b/i
+function isAdaptiveOnlyRefusal(text) {
+  if (!OFF_REFUSAL_ADAPTIVE.test(text) || !ADAPTIVE_REQUIRED.test(text)) return false
+  return !/\b(?:does?\s+not|don't|no\s+longer|not)\s+(?:require|need)[sd]?\b[^.\n]{0,40}\badaptive\b/i.test(text)
+}
+function offRefusalTextEvidence(message) {
+  const text = String(message ?? '')
+  if (text === '' || hasOffRefusalExclusion(text)) return { refusal: false, adaptive: false }
+  const refusal = OFF_REFUSAL_ADAPTIVE.test(text) || OFF_REFUSAL_NEGATED.test(text) || OFF_REFUSAL_REQUIRED.test(text)
+  return { refusal, adaptive: isAdaptiveOnlyRefusal(text) }
+}
+function offRefusalEvidenceOf(error, message) {
+  const texts = []
+  if (typeof message === 'string' && message !== '') texts.push(message)
+  const body = typeof message === 'string' ? parseEmbeddedJsonObject(message) : undefined
+  const details = []
+  if (error !== null && typeof error === 'object') {
+    details.push(error)
+    if (error.error !== null && typeof error.error === 'object') details.push(error.error)
+    if (error.details !== null && typeof error.details === 'object') details.push(error.details)
+    if (error.failure !== null && typeof error.failure === 'object') details.push(error.failure)
+  }
+  if (body !== undefined) details.push(body, body.error)
+  let refusal = false
+  let adaptive = false
+  for (const detail of details) {
+    if (detail === null || typeof detail !== 'object') continue
+    if (typeof detail.message === 'string' && detail.message !== message) texts.push(detail.message)
+    for (const param of structuredRefusalParams(detail)) {
+      if (OFF_REFUSAL_PARAM_PREFIX.test(param)) return { refusal: false, adaptive: false, excluded: true }
+      if (offRefusalParamOf(param)) refusal = true
+    }
+  }
+  for (const text of texts) {
+    const evidence = offRefusalTextEvidence(text)
+    if (evidence.refusal) refusal = true
+    if (evidence.adaptive) adaptive = true
+  }
+  return { refusal, adaptive }
+}
+export function offEffortRefusalOf(failure) {
+  const seen = new Set()
+  let current = failure
+  let refusal = false
+  let adaptive = false
+  for (let depth = 0; current !== undefined && current !== null && depth < 8; depth += 1) {
+    if (typeof current === 'object') {
+      if (seen.has(current)) break
+      seen.add(current)
+    }
+    if (isContentModerationFailure(current)) return { refusal: false, adaptive: false }
+    const message = typeof current?.message === 'string' ? current.message : ''
+    if (isImageUrlRejection(current, message)) return { refusal: false, adaptive: false }
+    if (isOutputConfigLimitMessage(message)) return { refusal: false, adaptive: false }
+    const evidence = offRefusalEvidenceOf(current, message)
+    if (evidence.excluded) return { refusal: false, adaptive: false }
+    if (evidence.refusal) refusal = true
+    if (evidence.adaptive) adaptive = true
+    current = typeof current === 'object' ? (current.cause ?? current.failure?.cause) : undefined
+  }
+  return { refusal, adaptive: refusal && adaptive }
+}
+export function isOffEffortRefusal(failure) {
+  return offEffortRefusalOf(failure).refusal
+}
+
 const CONTEXT_OVERFLOW_PATTERNS = [
   /(?:^|[^a-z0-9])context[\s_-](?:length|window|limit)[\s_-](?:exceed(?:ed|s)?|overflow(?:ed)?|limit[\s_-]exceeded)(?:$|[^a-z0-9])/i,
   /\b(?:maximum|max)(?:\s+(?:allowed|supported))?\s+context\s+(?:length|window)\b/i,
@@ -311,7 +419,7 @@ const NON_OVERLOAD_CODES = new Set([
   'ACCOUNT_SIGN_IN_REQUIRED', 'ACCOUNT_SIGNED_OUT', 'ACCOUNT_TOKEN_INVALID',
   'LOCAL_AGENT_QUOTA', 'LOCAL_AGENT_SIGNIN', 'LOCAL_AGENT_MISSING',
   'CONTENT_POLICY', 'CONTENT_REFUSED', INPUT_CONTENT_BLOCKED, 'INVALID_REQUEST', 'INVALID_CONFIG',
-  'CONTEXT_WINDOW_EXCEEDED', REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID,
+  'CONTEXT_WINDOW_EXCEEDED', 'IMAGE_REQUEST_TOO_LARGE', REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID,
   'UNKNOWN_MODEL', 'MODEL_UNSUPPORTED', 'UNSUPPORTED_CONTENT',
 ])
 const OVERLOAD_STATUSES = new Set([503, 529])
@@ -361,6 +469,9 @@ export function normalizeFailureCode(error) {
   }
   if ((rawCode === 'CONTEXT_WINDOW_EXCEEDED' || GENERIC_REQUEST_CODES.has(rawCode) || rawCode === 'HTTP_400')
     && isImageUrlRejection(error, raw)) return 'INVALID_REQUEST'
+  // pi-ai 1.8+ classifies HTTP 413 payload-too-large responses as CONTEXT_WINDOW_EXCEEDED;
+  // map byte-size / 413 rejections back to REQUEST_TOO_LARGE so overflow compaction does not spin.
+  if (rawCode === 'CONTEXT_WINDOW_EXCEEDED' && isRequestTooLargeMessage(error, raw)) return REQUEST_TOO_LARGE
   if (rawCode === 'PI_AI_ERROR' && isOverloadFailure(error)) return 'SERVER'
   if (rawCode === 'LOCAL_AGENT_ERROR') {
     if (isOverloadFailure(error)) return 'LOCAL_AGENT_BUSY'

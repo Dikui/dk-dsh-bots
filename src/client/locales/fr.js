@@ -1101,6 +1101,7 @@ export const FR = {
   "{provider} failed ({status}).": "{provider} a échoué ({status}).",
   "The model service refused the request.": "Le service de modèles a refusé la requête.",
   "{provider} refused this request ({status}).": "{provider} a refusé cette requête ({status}).",
+  "Image too large for {provider}. Send a smaller image or switch models.": "Image trop volumineuse pour {provider}. Envoyez une image plus petite ou changez de modèle.",
   "This request is too large for {provider}. Start a new part or send less content.": "Cette requête est trop volumineuse pour {provider}. Commencez une nouvelle partie ou envoyez moins de contenu.",
   "{provider} rejected this request because it is too large ({status}). Start a new part or send less content.": "{provider} a rejeté cette requête car elle est trop volumineuse ({status}). Commencez une nouvelle partie ou envoyez moins de contenu.",
   "This conversation has an incomplete tool call in its history. Start a new part to continue.": "Cette conversation contient un appel d’outil incomplet dans son historique. Commencez une nouvelle partie pour continuer.",

@@ -1147,6 +1147,7 @@ export const KO = {
   '{provider} failed ({status}).': '{provider} 오류가 발생했습니다({status}).',
   'The model service refused the request.': '모델 서비스가 요청을 거부했습니다.',
   '{provider} refused this request ({status}).': '{provider}에서 이 요청을 거부했습니다({status}).',
+  'Image too large for {provider}. Send a smaller image or switch models.': '이미지가 {provider} 제한을 초과했습니다. 더 작은 이미지를 보내거나 모델을 변경하세요.',
   'This request is too large for {provider}. Start a new part or send less content.': '이 요청은 {provider}에 비해 너무 큽니다. 새 파트를 시작하거나 보내는 내용을 줄이세요.',
   '{provider} rejected this request because it is too large ({status}). Start a new part or send less content.': '요청이 너무 커서 {provider}에서 거부했습니다({status}). 새 파트를 시작하거나 보내는 내용을 줄이세요.',
   'This conversation has an incomplete tool call in its history. Start a new part to continue.': '대화 기록에 완료되지 않은 도구 호출이 있습니다. 계속하려면 새 파트를 시작하세요.',

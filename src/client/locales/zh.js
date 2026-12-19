@@ -1166,6 +1166,7 @@ export const ZH = {
   '{provider} failed ({status}).': '{provider} 出错了（{status}）。',
   'The model service refused the request.': '模型服务拒绝了请求。',
   '{provider} refused this request ({status}).': '{provider} 拒绝了这次请求（{status}）。',
+  'Image too large for {provider}. Send a smaller image or switch models.': '图片超出 {provider} 限制。请发送更小的图片或切换模型。',
   'This request is too large for {provider}. Start a new part or send less content.': '这次请求体积过大，超出了 {provider} 的限制。换到新的一段或减少发送内容再试。',
   '{provider} rejected this request because it is too large ({status}). Start a new part or send less content.': '{provider} 因请求体积过大拒绝了这次请求（{status}）。换到新的一段或减少发送内容再试。',
   'This conversation has an incomplete tool call in its history. Start a new part to continue.': '这段对话的历史里留有不完整的工具调用记录。换到新的一段即可继续。',

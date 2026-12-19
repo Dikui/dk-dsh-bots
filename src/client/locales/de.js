@@ -1147,6 +1147,7 @@ export const DE = {
   '{provider} failed ({status}).': '{provider} ist fehlgeschlagen ({status}).',
   'The model service refused the request.': 'Der Modelldienst hat die Anfrage abgelehnt.',
   '{provider} refused this request ({status}).': '{provider} hat diese Anfrage abgelehnt ({status}).',
+  'Image too large for {provider}. Send a smaller image or switch models.': 'Bild ist zu groß für {provider}. Sende ein kleineres Bild oder wechsle das Modell.',
   'This request is too large for {provider}. Start a new part or send less content.': 'Diese Anfrage ist zu groß für {provider}. Starte einen neuen Abschnitt oder sende weniger Inhalt.',
   '{provider} rejected this request because it is too large ({status}). Start a new part or send less content.': '{provider} hat diese Anfrage abgelehnt, weil sie zu groß ist ({status}). Starte einen neuen Abschnitt oder sende weniger Inhalt.',
   'This conversation has an incomplete tool call in its history. Start a new part to continue.': 'Dieses Gespräch enthält einen unvollständigen Tool-Aufruf im Verlauf. Starte einen neuen Abschnitt, um fortzufahren.',
