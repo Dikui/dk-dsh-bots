@@ -12,7 +12,6 @@ import { createRuntime } from '../index.js'
 import { install as ensureContextRuntime } from '../src/host/context-runtime.js'
 import { fileURLToPath } from 'node:url'
 import * as dkDshMemPlugin from '../../dk-dsh-mem/index.js'
-import { createMemoryEngine } from '../../dk-dsh-mem/bots.js'
 import { fakeContext } from './fake-ctx.js'
 
 const TEAM = {
@@ -167,133 +166,16 @@ test('1. private memoryEngine takes over tools and prompt guidance while preserv
   assert.equal(rt.externalMemoryBridge?.engineId, 'dk-dsh-mem')
 
   const names = rt.teamTools.map(d => d.name)
-  for (const expected of ['memory_list', 'memory_read', 'memory_write', 'memory_delete', 'read_own_chat']) {
+  for (const expected of ['memory_list', 'memory_read', 'memory_write', 'memory_delete', 'read_own_chat', 'bot_remember', 'bot_forget', 'bot_recall']) {
     assert.ok(names.includes(expected), `expected tool ${expected}`)
   }
-  for (const absent of ['bot_remember', 'bot_forget', 'bot_recall', 'history_search']) {
-    assert.ok(!names.includes(absent), `did not expect tool ${absent}`)
-  }
+  assert.ok(!names.includes('history_search'), 'did not expect tool history_search')
   assert.equal(typeof rt.botShot, 'function')
 
   const prompt = section('b2')
   assert.match(prompt, /memory_write/)
   assert.match(prompt, /read_own_chat/)
   assert.doesNotMatch(prompt, /bot_remember/)
-})
-
-test('2. config.memoryEngine = "builtin" ignores external engine and keeps built-in bot_* memory', async (t) => {
-  const { home, rt, tool, section, stop } = await startBridge({
-    config: { memoryEngine: 'builtin' },
-  })
-  t.after(() => stop())
-
-  assert.equal(rt.externalMemoryEngineActive(), false)
-  assert.equal(rt.externalMemoryBridge ?? null, null)
-
-  const names = rt.teamTools.map(d => d.name)
-  for (const expected of ['bot_remember', 'bot_forget', 'bot_recall', 'read_own_chat']) {
-    assert.ok(names.includes(expected), `expected built-in tool ${expected}`)
-  }
-  assert.ok(!names.includes('memory_list'))
-  assert.ok(!names.includes('memory_write'))
-
-  assert.match(section('b2'), /bot_remember/)
-  const out = await tool('bot_remember', { text: 'Builtin fallback rule' }, 'b2')
-  assert.match(out, /^Saved to your memory/)
-  assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'MEMORY.md')))
-})
-
-test('3. private installation and removal independent of real Cordis provider cleanly swap and restore built-in tools', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-cordis-bridge-'))
-  writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
-  const cordis = new Context()
-  const { llm, sessionController } = makeLlmAndSessionMocks()
-  const registeredTools = new Map()
-  const registeredSections = new Map()
-  const cleanup = []
-
-  cordis.provide('tools', {
-    register(def) {
-      registeredTools.set(def.name, def)
-      const off = () => registeredTools.delete(def.name)
-      cleanup.push(off)
-      return off
-    },
-    guard: () => () => {},
-    setRoot: () => () => {},
-    list: () => [...registeredTools.values()],
-    getAll: () => [],
-    get: name => registeredTools.get(name),
-  })
-  cordis.provide('systemPrompt', {
-    section(def) {
-      registeredSections.set(def.id, def)
-      const off = () => registeredSections.delete(def.id)
-      cleanup.push(off)
-      return off
-    },
-    getSectionOrder: () => 10,
-  })
-  cordis.provide('connection', { fetch: { register: () => () => {} } })
-  cordis.provide('sessions', { messageProjections: [] })
-  cordis.provide('sessionController', sessionController)
-  cordis.provide('workspaceRegistry', { archiveSession: async () => {} })
-  cordis.provide('llm', llm)
-
-  t.after(async () => {
-    for (const off of cleanup) off()
-    await cordis.stop?.()
-    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
-  })
-
-  const rt = createRuntime(cordis, { home })
-  assert.equal(rt.externalMemoryEngineActive(), false)
-  assert.ok(rt.teamTools.some(d => d.name === 'bot_remember'))
-  assert.ok(!rt.teamTools.some(d => d.name === 'memory_write'))
-
-  const fork = cordis.plugin({
-    name: 'test-memory-provider',
-    apply(sub) {
-      sub.provide('memoryEngine', createMemoryEngine())
-    },
-  })
-  await settle(20)
-  assert.equal(rt.externalMemoryEngineActive(), false)
-  await installMem(rt)
-  assert.equal(rt.externalMemoryEngineActive(), false)
-  await rt.manageMemoryPackage({ action: 'enable', id })
-  assert.equal(rt.externalMemoryEngineActive(), true)
-  assert.ok(rt.teamTools.some(d => d.name === 'memory_list'))
-  assert.ok(rt.teamTools.some(d => d.name === 'memory_write'))
-  assert.ok(!rt.teamTools.some(d => d.name === 'bot_remember'))
-
-  const memWrite = rt.teamTools.find(d => d.name === 'memory_write')
-  const writeOut = await memWrite.execute(
-    { file: 'cordis_rule.md', name: 'Cordis Rule', type: 'project', description: 'Hot attached rule', content: 'Always verify hot detach.' },
-    { agent: { id: 'b2', session: { id: 'b2' } } },
-  )
-  assert.match(writeOut, /cordis_rule\.md/)
-
-  await fork.dispose()
-  await settle(20)
-  assert.equal(rt.externalMemoryEngineActive(), true)
-  await rt.manageMemoryPackage({ action: 'disable', id })
-  await rt.manageMemoryPackage({ action: 'uninstall', id })
-  assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'cordis_rule.md')))
-
-  assert.equal(rt.externalMemoryEngineActive(), false)
-  assert.equal(rt.externalMemoryBridge, null)
-  assert.ok(!rt.teamTools.some(d => d.name === 'memory_write'))
-  assert.ok(rt.teamTools.some(d => d.name === 'bot_remember'))
-  assert.ok(rt.teamTools.some(d => d.name === 'bot_forget'))
-  assert.ok(rt.teamTools.some(d => d.name === 'bot_recall'))
-
-  const botRemember = rt.teamTools.find(d => d.name === 'bot_remember')
-  const fallbackOut = await botRemember.execute(
-    { text: 'Restored built-in works' },
-    { agent: { id: 'b2', session: { id: 'b2' } } },
-  )
-  assert.match(fallbackOut, /^Saved to your memory/)
 })
 
 test('4. ordinary DSH receives zero hooks/tools/commands from dk-dsh-mem and zero injections from bridge', async (t) => {
@@ -780,29 +662,4 @@ test('9. legacy memory importer migrates non-destructively, filters expired/secr
   assert.equal(imp2.ok, true)
   assert.equal(imp2.value.imported, 0)
   assert.equal(imp2.value.skipped, 3)
-})
-
-test('local package endpoint persists selection, rejects invalid transitions and preserves memory on reinstall', async (t) => {
-  const first = await startBridge({ install: false, services: { memoryEngine: createMemoryEngine() } })
-  const { home, call } = first
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
-  assert.equal(first.rt.externalMemoryEngineActive(), false)
-  const initial = (await call('state', {})).value
-  assert.equal(initial.memoryPackage.engines.length, 0)
-  assert.equal((await call('memory-package', { action: 'enable', id })).ok, false)
-  const { reviewId } = (await call('memory-package', { action: 'inspect', source })).value
-  assert.equal((await call('memory-package', { action: 'install', reviewId })).value.active, null)
-  const updated = (await call('state', { revision: initial.revision, live: initial.liveKey })).value
-  assert.equal(updated.memoryPackage.engines.length, 1)
-  assert.equal((await call('memory-package', { action: 'enable', id })).value.active, id)
-  assert.equal((await call('memory-package', { action: 'uninstall', id })).ok, false)
-  await first.stop({ keep: true })
-  const second = await startBridge({ home, install: false })
-  t.after(() => second.stop())
-  assert.equal(second.rt.externalMemoryEngineActive(), true)
-  for (const action of ['disable', 'uninstall', 'install', 'enable']) {
-    const next = action === 'install' ? (await second.call('memory-package', { action: 'inspect', source })).value.reviewId : undefined
-    assert.equal((await second.call('memory-package', { action, id, reviewId: next })).ok, true)
-  }
-  assert.equal(second.rt.teamTools.filter(d => d.name === 'memory_write').length, 1)
 })

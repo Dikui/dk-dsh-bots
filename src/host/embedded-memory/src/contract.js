@@ -24,6 +24,8 @@ const OPTIONAL_GUARD_FUNCTIONS = Object.freeze([
   'containsSecret',
   'isRecentlyDeleted',
   'onMemoryChanged',
+  'onDreamComplete',
+  'onProposal',
 ])
 
 function invalidAdapter(message) {

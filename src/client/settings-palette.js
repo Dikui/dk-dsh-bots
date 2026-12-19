@@ -54,7 +54,6 @@ export const SEARCH_ENTRIES = [
 
   // Tools
   { id: 'capabilities', label: 'Capabilities', group: 'Tools', page: 'capabilities', icon: 'capabilities', isPage: true, keywords: 'shared mcp skill pack 能力 技能 技能包' },
-  { id: 'memory-engine', label: 'Bots memory engine', group: 'Tools', section: 'Capabilities', page: 'capabilities', icon: 'capabilities', settingId: 'memory-engine', requiresMemoryPackage: true, keywords: 'memory engine add memory plugin mem external github local install 记忆引擎 私有记忆引擎 添加记忆 记忆插件 安装记忆' },
   { id: 'secrets', label: 'Secrets', group: 'Tools', page: 'secrets', icon: 'secrets', isPage: true, keywords: 'encrypt passphrase password keys vault 密钥 加密 口令 密钥管理' },
   { id: 'secret-encrypt', label: 'Encryption at rest', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-encrypt', keywords: 'encrypt passphrase lock unlock vault password 静态加密 密钥加密 口令 密码保护' },
   { id: 'secret-providers', label: 'Shell exposure', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-providers', keywords: 'shell env temp file exposure secret 环境变量 临时文件 密钥暴露' },
@@ -296,7 +295,6 @@ export function searchHits(query, { roster, dsh = null, pageAvailable = () => tr
   const hasDesktopProxy = Boolean(globalThis.dsBotApp?.proxy)
   const baseSettings = SEARCH_ENTRIES
     .filter(entry => pageAvailable(entry.page)
-      && (!entry.requiresMemoryPackage || Boolean(roster?.memoryPackage))
       && (!entry.requiresSurface || hasSurface)
       && (!entry.requiresDesktopProxy || hasDesktopProxy)
       && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true)

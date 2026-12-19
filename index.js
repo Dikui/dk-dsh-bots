@@ -37,9 +37,8 @@ import * as tasks from './src/host/tasks.js'
 import * as approvals from './src/host/approvals.js'
 import * as extraFolders from './src/host/extra-folders.js'
 import * as resume from './src/host/resume.js'
-import * as memory from './src/host/memory.js'
-import * as memoryEngineBridge from './src/host/memory-engine-bridge.js'
 import * as memoryFacade from './src/host/memory-facade.js'
+import * as memoryEngineBridge from './src/host/memory-engine-bridge.js'
 import * as workers from './src/host/workers.js'
 import * as parts from './src/host/parts.js'
 import * as botTasks from './src/host/bot-tasks.js'
@@ -75,7 +74,7 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memory, memoryEngineBridge, memoryFacade, parts, botTasks, changes, images, avatarLibrary, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memoryFacade, memoryEngineBridge, parts, botTasks, changes, images, avatarLibrary, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.

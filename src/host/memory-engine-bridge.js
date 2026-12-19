@@ -5,9 +5,8 @@
 // Unloading or disabling the external engine cleanly restores built-in memory.
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { memoryPackages } from './memory-packages.js'
 import { createMemoryEngine as createEmbeddedMemoryEngine } from './embedded-memory/bots.js'
-import { access, appendFile, mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -60,41 +59,13 @@ const isWorkerSession = sessionId =>
   typeof sessionId === 'string' && sessionId.startsWith(WORKER_SESSION_PREFIX)
 const EMBEDDED_ENGINE_ID = 'dk-dsh-mem'
 const EMBEDDED_MARKER = '.embedded-engine.json'
+const REGISTRY_FILE = 'registry.json'
 const embeddedCandidate = Object.freeze({
   engineId: EMBEDDED_ENGINE_ID,
   version: '0.0.2',
   embedded: true,
   createHost: adapter => createEmbeddedMemoryEngine().createHost(adapter),
 })
-
-async function pathExists(path) {
-  try {
-    await access(path)
-    return true
-  } catch (error) {
-    if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return false
-    throw error
-  }
-}
-
-// The bundled engine is the default only for a genuinely new Bots home, then
-// remembered by its own marker. A home with an engine registry, the previous
-// dk-dsh-mem marker, state, or any older memory data keeps its existing choice.
-// This probe is asynchronous: startup must never block on synchronous memory IO.
-async function defaultEmbeddedEligible(home, selected) {
-  if (selected && selected !== 'auto' && selected !== EMBEDDED_ENGINE_ID) return false
-  if (await pathExists(join(home, 'plugins', 'memory', 'registry.json'))) return false
-  if (await pathExists(join(home, 'capabilities', 'dk-dsh-mem.json'))) return false
-  if (await pathExists(join(home, 'memory', EMBEDDED_MARKER))) return true
-  if (await pathExists(join(home, 'state.json'))) return false
-  const memoryRoot = join(home, 'memory')
-  if (!await pathExists(memoryRoot)) return true
-  try {
-    return (await readdir(memoryRoot)).length === 0
-  } catch {
-    return false
-  }
-}
 
 function toAuthorParamSpec(jsonSchema) {
   const props = jsonSchema?.properties ?? {}
@@ -195,94 +166,85 @@ function atomicWriteJsonSync(filePath, data) {
 export function install(rt) {
   const { ctx, config, home } = rt
   rt.externalMemoryEngineActive = () => Boolean(rt.externalMemoryBridge)
-  if (config.memory === false || config.memoryEngine === 'builtin') return
+  if (config.memory === false) return
 
-  const eligible = defaultEmbeddedEligible(home, config.memoryEngine)
   let embeddedDetach = null
-  let generation = 0
-  let starting = null
+  let migrating = null
+  let migrated = false
   let closed = false
-  const stopEmbedded = () => {
-    generation += 1
+
+  try {
+    embeddedDetach = mountEngine(rt, embeddedCandidate)
+  } catch (error) {
+    rt.warn?.('ds-bot: embedded memory unavailable: %s', error?.message ?? error)
+    return
+  }
+
+  const migrateAndMark = async () => {
+    if (closed || rt.readOnly?.() !== undefined) return
+    const memoryDir = join(home, 'memory')
+    const markerPath = join(memoryDir, EMBEDDED_MARKER)
+    const temporary = `${markerPath}.${randomUUID()}.tmp`
+    try {
+      await mkdir(memoryDir, { recursive: true, mode: 0o700 })
+      await writeFile(
+        temporary,
+        JSON.stringify({ engineId: EMBEDDED_ENGINE_ID, version: embeddedCandidate.version }) + '\n',
+        { encoding: 'utf8', mode: 0o600 },
+      )
+      if (closed) {
+        await unlink(temporary).catch(() => {})
+        return
+      }
+      await rename(temporary, markerPath)
+    } catch (error) {
+      await unlink(temporary).catch(() => {})
+      throw error
+    }
+    const registryPath = join(home, 'plugins', 'memory', REGISTRY_FILE)
+    let rawRegistry
+    try {
+      rawRegistry = await readFile(registryPath, 'utf8')
+    } catch (error) {
+      if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw error
+    }
+    if (rawRegistry !== undefined) {
+      try {
+        const parsed = JSON.parse(rawRegistry)
+        if (parsed?.active && parsed.active !== EMBEDDED_ENGINE_ID) {
+          rt.warn?.('ds-bot: migrating memory registry from "%s" to embedded %s', parsed.active, EMBEDDED_ENGINE_ID)
+        }
+      } catch {
+        rt.warn?.('ds-bot: migrating unreadable memory registry to embedded %s', EMBEDDED_ENGINE_ID)
+      }
+      try {
+        await rename(registryPath, `${registryPath}.migrated`)
+      } catch (error) {
+        if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') throw error
+      }
+    }
+    migrated = true
+  }
+
+  const ensureMigrated = () => {
+    if (migrated || closed) return Promise.resolve()
+    if (migrating) return migrating
+    migrating = migrateAndMark().catch((error) => {
+      rt.warn?.('ds-bot: embedded memory migration failed: %s', error?.message ?? error)
+    }).finally(() => {
+      migrating = null
+    })
+    return migrating
+  }
+
+  void ensureMigrated()
+  rt.externalMemoryEngineActive.ready = ensureMigrated
+  ctx.effect(() => () => {
+    closed = true
     const detach = embeddedDetach
     embeddedDetach = null
     try { detach?.() } catch (error) { rt.warn?.('ds-bot: embedded memory dispose failed: %s', error.message) }
-  }
-  const startEmbedded = async () => {
-    const atGeneration = generation
-    if (embeddedDetach || !await eligible || closed || rt.readOnly?.() !== undefined) return
-    const packagesView = packages.view()
-    if (packagesView.active || packagesView.failed) return
-    try {
-      const detach = mountEngine(rt, embeddedCandidate)
-      const memoryDir = join(home, 'memory')
-      const markerPath = join(memoryDir, EMBEDDED_MARKER)
-      const temporary = `${markerPath}.${randomUUID()}.tmp`
-      try {
-        await mkdir(memoryDir, { recursive: true, mode: 0o700 })
-        await writeFile(temporary,
-          JSON.stringify({ engineId: EMBEDDED_ENGINE_ID, version: embeddedCandidate.version }) + '\n',
-          { encoding: 'utf8', mode: 0o600 })
-        if (closed || generation !== atGeneration) {
-          await unlink(temporary).catch(() => {})
-          detach()
-          return
-        }
-        await rename(temporary, markerPath)
-      } catch (error) {
-        await unlink(temporary).catch(() => {})
-        detach()
-        throw error
-      }
-      if (closed || generation !== atGeneration) {
-        detach()
-        return
-      }
-      embeddedDetach = detach
-    } catch (error) {
-      rt.warn?.('ds-bot: embedded memory unavailable, using built-in memory: %s', error.message)
-    }
-  }
-  const ensureEmbedded = () => {
-    if (starting) return starting
-    starting = startEmbedded().catch((error) => {
-      rt.warn?.('ds-bot: embedded memory unavailable, using built-in memory: %s', error?.message ?? error)
-    }).finally(() => {
-      starting = null
-    })
-    return starting
-  }
-  const packageView = () => {
-    const view = packages.view()
-    return embeddedDetach ? { ...view, embedded: true } : view
-  }
-  const packages = memoryPackages({
-    home, selected: config.memoryEngine,
-    mount: candidate => {
-      // Installing/enabling an external engine supersedes the bundled one.
-      stopEmbedded()
-      return mountEngine(rt, candidate)
-    },
-    readOnly: () => rt.readOnly?.() !== undefined,
-    warn: (message, error) => rt.warn?.('ds-bot: %s: %s', message, error.message),
-  })
-  // Install stays synchronous and IO-free. Begin the asynchronous probe now;
-  // startup/tests that need the selected engine before continuing can await
-  // `rt.externalMemoryEngineActive.ready()`.
-  void ensureEmbedded()
-  rt.externalMemoryEngineActive.ready = ensureEmbedded
-  ctx.effect(() => () => {
-    closed = true
-    stopEmbedded()
-    packages.close()
   }, 'ds-bot: private memory engine')
-  rt.memoryPackageView = packageView
-  rt.manageMemoryPackage = async body => {
-    const result = await packages.manage(body)
-    // Inspection returns the review candidate; mutations return the view.
-    if (body?.action === 'inspect') return result
-    return embeddedDetach ? { ...result, embedded: true } : result
-  }
 }
 
 // A fresh closure per mount prevents a late result from one engine from
@@ -1774,6 +1736,9 @@ function mountEngine(rt, candidate) {
             news.set(scopeKey.slice(6), { text: `Memory updated (${source ?? 'engine'})`, at: Date.now() })
           }
         },
+        // Reserved optional Auto-Dream adapter guard hooks (Section 五).
+        onDreamComplete() {},
+        onProposal() {},
       },
     })
 
@@ -2188,6 +2153,11 @@ function mountEngine(rt, candidate) {
         })
       },
       invalidateSession(sessionId) {
+        lastPrepared.delete(sessionId)
+        handle.invalidateSession(sessionId)
+      },
+      renewMemory(sessionId) {
+        if (!sessionId || isWorkerSession(sessionId)) return
         lastPrepared.delete(sessionId)
         handle.invalidateSession(sessionId)
       },

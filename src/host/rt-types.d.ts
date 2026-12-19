@@ -86,9 +86,9 @@ export interface HostRuntime {
   approveExtraDirs: any
   /** @owner src/host/folders.js */
   approveFolder: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   archiveBotMemory: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   archiveGroupMemory: any
   /** @owner src/host/privacy.js */
   archivesView: any
@@ -140,7 +140,7 @@ export interface HostRuntime {
   botPresetOf: any
   /** @owner src/host/schedules.js */
   botScheduleReady: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   botShot: any
   /** @owner src/host/tools.js */
   botToolAllowed: any
@@ -148,7 +148,7 @@ export interface HostRuntime {
   browseOwnChat: any
   /** @owner src/host/parts.js */
   buildWorkerPrompt: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   builtinMemoryTools: any
   /** @owner src/host/store.js */
   cacheAffinityOf: any
@@ -450,7 +450,7 @@ export interface HostRuntime {
   finishBotModelServices: any
   /** @owner src/host/groups.js */
   finishLateRoomExchange: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   flushMemoryBeforeCompaction: any
   /** @owner src/host/tools.js */
   flushPendingToolMasks: any
@@ -504,7 +504,7 @@ export interface HostRuntime {
   forkLocalAgentSession: any
   /** @owner src/host/session-pool.js */
   forkManagedSession: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   freshMemoryView: any
   /** @owner src/host/goals.js */
   goalAdminCleared: any
@@ -580,7 +580,7 @@ export interface HostRuntime {
   hasExistingCoordDb: any
   /** @owner src/host/store.js */
   hasExistingTeamData: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   hasGroupMemory: any
   /** @owner src/host/store.js */
   hasGroupVaultHistory: any
@@ -750,7 +750,7 @@ export interface HostRuntime {
   latestTurnOf: any
   /** @owner src/host/handoffs.js */
   lateWork: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   learningMemoryLines: any
   /** @owner src/host/ledger.js */
   ledger: any
@@ -806,8 +806,6 @@ export interface HostRuntime {
   logicalAddressOf: any
   /** @owner src/host/groups.js */
   logRoom: any
-  /** @owner src/host/memory-engine-bridge.js */
-  manageMemoryPackage: any
   /** @owner src/host/groups.js */
   markExplicitRoomCall: any
   /** @owner src/host/handoffs.js */
@@ -822,25 +820,23 @@ export interface HostRuntime {
   markWorkDeliveredPairs: any
   /** @owner src/host/handoffs.js */
   markWorkWorked: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryAdd: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryEdit: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryEnabled: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryEndpoint: any
   /** @owner src/host/memory-facade.js */
   memoryFacade: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryNews: any
-  /** @owner src/host/memory-engine-bridge.js */
-  memoryPackageView: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryReviewChanged: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryReviewEnabled: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   memoryReviews: any
   /** @owner src/host/handoffs.js */
   mergeDuplicateRevision: any
@@ -1006,11 +1002,11 @@ export interface HostRuntime {
   privateOwnerOf: any
   /** @owner src/host/secrets.js */
   projectGroupFile: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   projectGroupMemoryMessage: any
   /** @owner src/host/session-follow.js */
   projectGroupSessionEvent: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   projectMemoryForGroup: any
   /** @owner src/host/session-follow.js */
   projectPendingMessage: any
@@ -1028,8 +1024,6 @@ export interface HostRuntime {
   pruneCommittedRoomInbox: any
   /** @owner src/host/legacy-routes.js */
   pruneLocalAgentSessions: any
-  /** @owner src/host/memory.js */
-  pruneMemorySnapshots: any
   /** @owner src/host/requests.js */
   pruneOrphanRequests: any
   /** @owner src/host/secrets.js */
@@ -1132,7 +1126,7 @@ export interface HostRuntime {
   removeRoomTodo: any
   /** @owner src/host/tools.js */
   removeTeamTool: any
-  /** @owner src/host/memory.js */
+  /** @owner src/host/memory-facade.js */
   renewMemory: any
   /** @owner src/host/roster.js */
   reorderPinned: any
@@ -1484,10 +1478,6 @@ export interface HostRuntime {
   teamWriteLease: any
   /** @owner src/host/thinking.js */
   thinkingOf: any
-  /** @owner src/host/memory.js */
-  tidyMemoryNow: any
-  /** @owner src/host/memory.js */
-  tidyMemoryTick: any
   /** @owner src/host/builtin-packs.js */
   toolScopeForTurn: any
   /** @owner src/host/groups.js */

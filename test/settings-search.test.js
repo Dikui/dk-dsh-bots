@@ -278,13 +278,6 @@ test('searchHits finds real granular settings across pages in both Chinese and E
   assert.equal(botOnlyNotif.expandAdvanced, false, 'botOnly notifications renders in Basics without expanding Advanced')
   assert.equal(searchHits('language', { roster, dsh: botOnlyDsh }).some(h => h.id === 'language'), false)
   assert.equal(searchHits('permission', { roster, dsh: botOnlyDsh }).some(h => h.id === 'permission'), false)
-
-  assert.equal(searchHits('memory engine', { roster, dsh: botOnlyDsh }).some(h => h.id === 'memory-engine'), false)
-  const rosterWithMem = { ...roster, memoryPackage: { active: null, engines: [] } }
-  assert.equal(searchHits('Bots memory engine', { roster: rosterWithMem, dsh: botOnlyDsh }).find(h => h.id === 'memory-engine')?.settingId, 'memory-engine')
-  setLocale('zh')
-  assert.equal(searchHits('记忆引擎', { roster: rosterWithMem, dsh: botOnlyDsh }).find(h => h.id === 'memory-engine')?.settingId, 'memory-engine')
-  assert.equal(searchHits('添加记忆', { roster: rosterWithMem, dsh: botOnlyDsh }).find(h => h.id === 'memory-engine')?.settingId, 'memory-engine')
   } finally {
     uninstall()
   }

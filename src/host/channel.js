@@ -48,7 +48,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'goal-draft', 'goal-control', 'task-note', 'task-cancel',
   'stop-chat', 'dismiss-question', 'dismiss-view',
   'secret-set', 'secret-allow', 'secret-cancel', 'secret-update', 'secret-delete', 'secret-store', 'secret-unlock', 'secret-encrypt', 'secret-decrypt', 'secret-refresh-external',
-  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability', 'memory-package',
+  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
   'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'memory-edit', 'memory-add', 'markdown-image', 'image',
@@ -604,7 +604,6 @@ export function install(rt) {
       memoryNews: rt.memoryNews?.() ?? {},
       memoryReviews: rt.memoryReviews?.() ?? 0,
       capabilityStatuses: rt.capabilityStatusesView(),
-      memoryPackage: rt.memoryPackageView?.() ?? null,
       // Why this host cannot write the team, or null. It changes without a save — the
       // other dsh can quit while this window stays open and this host takes the lock
       // over — so a window learns that it may write again without a reload.
@@ -900,7 +899,7 @@ export function install(rt) {
           await rt.prepareStateCatalog()
           await rt.loadSecrets()
           const answer = liveAnswer()
-          const { api: _, memoryPackage: _memoryPackage, userQuestions: _uq, sessionQueues: _sq, ...remoteLive } = answer.value
+          const { api: _, userQuestions: _uq, sessionQueues: _sq, ...remoteLive } = answer.value
           const liveValue = remote
             ? {
               ...remoteLive,
@@ -1297,10 +1296,6 @@ export function install(rt) {
         case 'secret-refresh-external':
           await rt.load()
           return ok(await rt.secretEndpoint(endpoint, body))
-        case 'memory-package':
-          if (remote || !rt.manageMemoryPackage) return fail('Local Bots memory management unavailable.', 'bot/refused')
-          await rt.load()
-          return ok(await rt.manageMemoryPackage(body))
         case 'capability-save':
         case 'capability-delete':
         case 'capability-approve':
@@ -2695,11 +2690,11 @@ export function install(rt) {
         let requestOrigin
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
-        if (endpoint === 'memory-package' || endpoint === 'workerSnapshot' || endpoint === 'workerCommand') {
+        if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') {
           const origin = request.headers?.get('origin')
           const site = request.headers?.get('sec-fetch-site')
-          if ((!origin && endpoint !== 'memory-package') || (origin != null && !matchesMemoryOrigin(origin, requestOrigin, request.headers.get('host'))) || (site && site !== 'same-origin' && site !== 'none')) {
-            return Response.json(fail(endpoint === 'memory-package' ? 'Local Bots memory management unavailable.' : 'Local worker access required.', 'bot/refused'), { status: 403 })
+          if (!origin || !matchesMemoryOrigin(origin, requestOrigin, request.headers.get('host')) || (site && site !== 'same-origin' && site !== 'none')) {
+            return Response.json(fail('Local worker access required.', 'bot/refused'), { status: 403 })
           }
         }
         const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin })

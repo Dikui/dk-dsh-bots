@@ -14,7 +14,6 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'secretStore', mode: 'json', fallback: {} },
   { key: 'secrets', mode: 'json', fallback: [] },
   { key: 'capabilityStatuses', mode: 'json', fallback: {} },
-  { key: 'memoryPackage', mode: 'json', fallback: null },
   { key: 'sideChats', mode: 'json', fallback: {} },
   { key: 'memoryReviews', mode: 'json', fallback: {} },
   { key: 'inbox', mode: 'json', fallback: null },

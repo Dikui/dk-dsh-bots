@@ -33188,7 +33188,6 @@ var LIVE_ROSTER_FIELDS = [
   { key: "secretStore", mode: "json", fallback: {} },
   { key: "secrets", mode: "json", fallback: [] },
   { key: "capabilityStatuses", mode: "json", fallback: {} },
-  { key: "memoryPackage", mode: "json", fallback: null },
   { key: "sideChats", mode: "json", fallback: {} },
   { key: "memoryReviews", mode: "json", fallback: {} },
   { key: "inbox", mode: "json", fallback: null },
@@ -39465,7 +39464,6 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     secretEncrypt: (passphrase) => after(call2("secret-encrypt", { passphrase })),
     secretDecrypt: (passphrase) => after(call2("secret-decrypt", { passphrase })),
     secretRefreshExternal: (providerId, resolve2 = false) => after(call2("secret-refresh-external", { ...providerId ? { providerId } : {}, ...resolve2 ? { resolve: true } : {} })),
-    manageMemoryPackage: (payload) => after(call2("memory-package", payload)),
     saveCapability: (capability) => after(call2("capability-save", capability)),
     deleteCapability: (name) => after(call2("capability-delete", { name })),
     approveCapability: (name) => after(call2("capability-approve", { name })),
@@ -42272,18 +42270,6 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-copy{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:break-word}
 .bt-set-hint{font-size:12px;line-height:17px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
 .bt-set-hint.bt-capability-hint{color:var(--bt-ink-2)}
-.bt-memory-engine[data-active=false]{background:color-mix(in srgb,var(--bt-ink) 3%,var(--bt-card))}
-.bt-memory-engine[data-active=true]{background:color-mix(in srgb,var(--bt-accent) 6%,var(--bt-card));box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--bt-accent) 58%,var(--bt-line))}
-.bt-engine-main{display:flex;align-items:center;gap:12px;min-width:0;flex:1;overflow-wrap:anywhere}
-.bt-engine-main .bt-connector-title{flex-wrap:wrap;overflow-wrap:anywhere}
-.bt-memory-engine[data-active=false] .bt-engine-main{color:var(--bt-ink-2)}
-.bt-memory-engine .bt-connector-actions{align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.bt-engine-active{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--bt-accent-soft);color:var(--bt-accent);font-size:12px;font-weight:600}
-.bt-engine-active:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
-.bt-soft.bt-engine-more{background:transparent;padding:0;width:30px}
-.bt-soft.bt-engine-more[aria-expanded=true],.bt-soft.bt-engine-more:hover{background:var(--bt-hover)}
-.bt-engine-install[aria-expanded=true] svg{transform:rotate(45deg)}
-.bt-memory-engine>.bt-engine-detail{padding:12px 0 0;min-height:0;border-top:.5px solid var(--bt-line)}
 .bt-set-control{flex:0 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:8px}
 .bt-set-row:has(>.bt-set-control>.bt-switch:only-child)>.bt-set-control{flex:none}
 .bt-set-row:where(:not(.bt-bs-stack))>.bt-set-control:where(:has(>.bt-seg)){max-width:72%}
@@ -71212,7 +71198,7 @@ function WorkerRow({
   readOnly,
   followDraft,
   memoryEditor,
-  memoryError: memoryError2,
+  memoryError,
   memorySavedRuns,
   onToggle,
   onCommand,
@@ -71402,7 +71388,7 @@ function WorkerRow({
                   })
                 ),
                 (0, import_react47.createElement)("span", { className: "bt-wk-memory-count" }, `${excerptLength(memoryEditor.excerpt)}/${MEMORY_EXCERPT_MAX}`),
-                memoryError2 ? (0, import_react47.createElement)("p", { className: "bt-wk-err", role: "alert" }, memoryError2) : null,
+                memoryError ? (0, import_react47.createElement)("p", { className: "bt-wk-err", role: "alert" }, memoryError) : null,
                 (0, import_react47.createElement)(
                   "div",
                   { className: "bt-wk-memory-acts" },
@@ -71490,7 +71476,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
   const [limitEdit, setLimitEdit] = (0, import_react47.useState)(null);
   const [localLimit, setLocalLimit] = (0, import_react47.useState)(3);
   const [memoryEditor, setMemoryEditor] = (0, import_react47.useState)(null);
-  const [memoryError2, setMemoryError] = (0, import_react47.useState)(null);
+  const [memoryError, setMemoryError] = (0, import_react47.useState)(null);
   const [memorySaved, setMemorySaved] = (0, import_react47.useState)({});
   const actionsRef = (0, import_react47.useRef)(actions);
   actionsRef.current = actions;
@@ -71887,7 +71873,7 @@ function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = n
             onFollow: sendFollow,
             onExpand: expandWorker,
             memoryEditor,
-            memoryError: memoryError2,
+            memoryError,
             memorySavedRuns: memorySaved,
             onMemoryOpen: openMemory,
             onMemoryDraft: updateMemory,
@@ -79896,300 +79882,6 @@ function CapabilityRow({ item, onEdit, onDelete, onApprove, confirming, disabled
     )
   );
 }
-var memoryError = (failure) => failure?.message ?? String(failure);
-function MemoryPackage({ entry, actions, run: run2, readOnly = false }) {
-  const engines = [...entry.engines ?? []];
-  const notify2 = typeof run2 === "function" ? run2 : (promise) => promise;
-  const [source, setSource] = (0, import_react63.useState)("");
-  const [installOpen, setInstallOpen] = (0, import_react63.useState)(false);
-  const [expanded, setExpanded] = (0, import_react63.useState)(null);
-  const [review, setReview] = (0, import_react63.useState)(null);
-  const [busy, setBusy] = (0, import_react63.useState)(null);
-  const [error, setError] = (0, import_react63.useState)("");
-  const [confirming, setConfirming] = (0, import_react63.useState)("");
-  const locked = (0, import_react63.useRef)(false);
-  (0, import_react63.useEffect)(() => {
-    if (!confirming) return void 0;
-    const timer3 = setTimeout(() => setConfirming(""), 4e3);
-    return () => clearTimeout(timer3);
-  }, [confirming]);
-  const disabled = readOnly || Boolean(busy);
-  const act = async (key, payload) => {
-    if (readOnly || locked.current) return { ok: false, skipped: true };
-    locked.current = true;
-    setExpanded(null);
-    setBusy(key);
-    setError("");
-    let failure = null;
-    try {
-      const task = Promise.resolve().then(() => actions.manageMemoryPackage(payload));
-      task.catch((caught) => {
-        failure = caught;
-      });
-      let accepted;
-      try {
-        accepted = await notify2(task);
-      } catch (caught) {
-        throw caught ?? failure;
-      }
-      let result;
-      try {
-        result = await task;
-      } catch (caught) {
-        throw caught ?? failure;
-      }
-      if (accepted === false) throw failure ?? new Error(t("Operation failed."));
-      return { ok: true, result };
-    } catch (caught) {
-      const reason = caught ?? failure;
-      setError(memoryError(reason));
-      return { ok: false, error: reason };
-    } finally {
-      locked.current = false;
-      setBusy(null);
-    }
-  };
-  const acceptReview = (result, mode) => {
-    if (!result?.reviewId || !result.id) {
-      setError(t("Inspection did not return an install review."));
-      return;
-    }
-    setReview({ ...result, mode });
-  };
-  const inspectSource = async (event) => {
-    event?.preventDefault?.();
-    if (disabled || locked.current) return;
-    const value = source.trim();
-    if (!value) {
-      setError(t("Enter a GitHub repository URL or an absolute local folder."));
-      return;
-    }
-    setConfirming("");
-    setReview(null);
-    const outcome = await act("inspect", { action: "inspect", source: value });
-    if (outcome.ok) acceptReview(outcome.result, "install");
-  };
-  const inspectUpdate = async (id) => {
-    if (disabled || locked.current) return;
-    setConfirming("");
-    setReview(null);
-    const outcome = await act(`inspect:${id}`, { action: "inspect", id });
-    if (outcome.ok) acceptReview(outcome.result, "update");
-  };
-  const installReview = async () => {
-    if (!review?.reviewId || disabled || locked.current) return;
-    const { mode, id } = review;
-    const outcome = await act(`install:${id}`, { action: "install", reviewId: review.reviewId });
-    if (outcome.skipped) return;
-    setReview(null);
-    if (outcome.ok && mode === "install") {
-      setSource("");
-      setInstallOpen(false);
-    }
-  };
-  const enable = async (id) => {
-    if (disabled || locked.current) return;
-    setConfirming("");
-    const outcome = await act(`enable:${id}`, { action: "enable", id });
-    if (outcome.ok) setReview(null);
-  };
-  const disable = async (id) => {
-    if (disabled || locked.current) return;
-    setConfirming("");
-    const outcome = await act(`disable:${id}`, { action: "disable", id });
-    if (outcome.ok) setReview(null);
-  };
-  const uninstall = async (id) => {
-    if (disabled || locked.current) return;
-    if (confirming !== id) {
-      setConfirming(id);
-      return;
-    }
-    setConfirming("");
-    const outcome = await act(`uninstall:${id}`, { action: "uninstall", id });
-    if (outcome.ok) setReview(null);
-  };
-  const button = (action, label, onClick, className = "bt-soft bt-soft-sm") => (0, import_react63.createElement)("button", {
-    type: "button",
-    className,
-    "data-action": action,
-    disabled,
-    onClick
-  }, label);
-  const meta = (engine) => {
-    const parts = [engine.source];
-    if (engine.revision) parts.push(t("Revision {revision}", { revision: engine.revision.slice(0, 12) }));
-    return parts.filter(Boolean).join(" · ");
-  };
-  const infoRow = (label, value, code = false) => (0, import_react63.createElement)(
-    "div",
-    { className: "bt-set-row bt-bs-row" },
-    (0, import_react63.createElement)("span", { className: "bt-set-copy" }, (0, import_react63.createElement)("span", { className: "bt-bs-label" }, t(label))),
-    code ? (0, import_react63.createElement)("code", { className: "bt-plg-code" }, String(value ?? "")) : (0, import_react63.createElement)("span", { className: "bt-set-hint" }, String(value ?? ""))
-  );
-  const reviewCard = review ? (0, import_react63.createElement)(
-    "div",
-    { className: "bt-set-card", "data-review": review.mode },
-    (0, import_react63.createElement)("div", { className: "bt-set-row" }, (0, import_react63.createElement)("strong", null, review.mode === "update" ? t("Review update: {id}", { id: review.id }) : t("Review installation: {id}", { id: review.id }))),
-    infoRow("Engine ID", review.id),
-    infoRow("Version", review.version),
-    infoRow("Source", review.source),
-    infoRow("Revision", review.revision || t("Local folder")),
-    infoRow("Digest", review.digest, true),
-    (0, import_react63.createElement)("div", { className: "bt-set-row" }, (0, import_react63.createElement)(
-      "div",
-      { className: "bt-plg-banner", "data-tone": "warn", role: "alert" },
-      (0, import_react63.createElement)("span", null, t("Memory engines are native code and can run arbitrary code with Bots' host permissions. Only install packages you trust. Inspection does not run the package; installing saves this reviewed package, which runs when you enable it."))
-    )),
-    (0, import_react63.createElement)(
-      "div",
-      { className: "bt-set-row bt-task-foot" },
-      (0, import_react63.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled, onClick: () => {
-        if (!disabled) setReview(null);
-      } }, t("Cancel")),
-      (0, import_react63.createElement)(
-        "button",
-        { type: "button", className: "bt-send bt-soft-sm", "data-action": "confirm-install", disabled, onClick: () => installReview() },
-        busy === `install:${review.id}` ? t("Installing…") : review.mode === "update" ? t("Install update") : t("Install engine")
-      )
-    )
-  ) : null;
-  const engineCard = (engine) => {
-    const builtin2 = !engine;
-    const active = builtin2 ? !entry.active : entry.active === engine.id;
-    const open = !builtin2 && expanded === engine.id;
-    const name = builtin2 ? entry.embedded ? `${t("Built-in Memory")} · dk-dsh-mem` : t("Built-in Memory") : engine.id;
-    return (0, import_react63.createElement)(
-      "div",
-      {
-        key: builtin2 ? "builtin" : `package:${engine.id}`,
-        className: "bt-connector bt-memory-engine",
-        "data-engine": engine?.id,
-        "data-builtin": builtin2,
-        "data-active": active
-      },
-      (0, import_react63.createElement)(
-        "div",
-        { className: "bt-connector-head bt-engine-main" },
-        (0, import_react63.createElement)(
-          "span",
-          { className: "bt-connector-text" },
-          (0, import_react63.createElement)(
-            "span",
-            { className: "bt-connector-title" },
-            (0, import_react63.createElement)("span", { className: "bt-connector-name" }, name),
-            (0, import_react63.createElement)("span", { className: "bt-tag" }, "Mem")
-          ),
-          (0, import_react63.createElement)("span", { className: "bt-connector-status" }, builtin2 ? t("Included with Bots") : meta(engine))
-        ),
-        (0, import_react63.createElement)(
-          "div",
-          { className: "bt-connector-actions" },
-          active ? (0, import_react63.createElement)("span", { className: "bt-engine-active" }, t("Active")) : button(builtin2 ? "restore" : "enable", t("Enable"), () => builtin2 ? disable(entry.active) : enable(engine.id)),
-          builtin2 ? null : (0, import_react63.createElement)("button", {
-            type: "button",
-            className: "bt-soft bt-soft-sm bt-engine-more",
-            disabled,
-            "data-action": "more",
-            "aria-label": `${t("More")} · ${name}`,
-            "aria-expanded": open,
-            onClick: () => {
-              setConfirming("");
-              setExpanded(open ? null : engine.id);
-            }
-          }, (0, import_react63.createElement)(DotsIcon))
-        )
-      ),
-      builtin2 ? null : (0, import_react63.createElement)(
-        "div",
-        { hidden: !open },
-        (0, import_react63.createElement)(
-          "div",
-          { className: "bt-set-row bt-engine-detail" },
-          (0, import_react63.createElement)("span", { className: "bt-set-copy bt-set-hint" }, active ? t("Active for all Bots. Disable it before updating or uninstalling; disabling switches back to built-in memory.") : t("Uninstalling removes the engine package only; memories are kept.")),
-          active ? button("disable", t("Disable"), () => disable(engine.id)) : (0, import_react63.createElement)(
-            "div",
-            { className: "bt-connector-actions" },
-            button("update", busy === `inspect:${engine.id}` ? t("Inspecting…") : t("Check for update"), () => inspectUpdate(engine.id)),
-            button("uninstall", confirming === engine.id ? t("Click again to uninstall.") : t("Uninstall"), () => uninstall(engine.id))
-          )
-        )
-      )
-    );
-  };
-  return (0, import_react63.createElement)(
-    import_react63.Fragment,
-    null,
-    (0, import_react63.createElement)(
-      "div",
-      { className: "bt-la-sec-head" },
-      (0, import_react63.createElement)("h3", null, t("Memory")),
-      (0, import_react63.createElement)("button", {
-        type: "button",
-        className: "bt-soft bt-soft-sm bt-with-icon bt-engine-install",
-        disabled,
-        "data-action": "toggle-install",
-        "aria-expanded": installOpen,
-        onClick: () => {
-          if (disabled) return;
-          setInstallOpen(!installOpen);
-          if (review?.mode === "install") setReview(null);
-        }
-      }, (0, import_react63.createElement)(PlusIcon), t("Add memory"))
-    ),
-    readOnly ? (0, import_react63.createElement)("div", { className: "bt-set-row" }, (0, import_react63.createElement)("span", { className: "bt-set-hint", role: "status" }, t("Bots is read-only. Memory engines cannot be changed."))) : null,
-    entry.failed ? (0, import_react63.createElement)("div", { className: "bt-plg-banner", "data-tone": "error", role: "alert" }, (0, import_react63.createElement)("span", null, t("Engine failed to load. Using built-in memory."))) : null,
-    entry.legacy ? (0, import_react63.createElement)("div", { className: "bt-plg-banner", "data-tone": "warn", role: "status" }, (0, import_react63.createElement)("span", null, t("A previous Bots memory engine was found. Install an engine again to keep using it; your memories are kept."))) : null,
-    error ? (0, import_react63.createElement)("div", { className: "bt-set-row" }, (0, import_react63.createElement)("span", { className: "bt-danger bt-set-hint", role: "alert" }, error)) : null,
-    (0, import_react63.createElement)(
-      "div",
-      { className: "bt-set-card bt-connectors-card bt-memory-engines", "data-setting": "memory-engine" },
-      engineCard(null),
-      engines.map(engineCard)
-    ),
-    reviewCard,
-    (0, import_react63.createElement)(
-      "div",
-      { className: "bt-set-card", hidden: !installOpen, style: installOpen ? void 0 : { display: "none" } },
-      (0, import_react63.createElement)(
-        "form",
-        { onSubmit: (event) => inspectSource(event) },
-        (0, import_react63.createElement)(
-          "label",
-          { className: "bt-set-row bt-bs-row bt-bs-stack" },
-          (0, import_react63.createElement)(
-            "span",
-            { className: "bt-set-copy" },
-            (0, import_react63.createElement)("span", { className: "bt-bs-label" }, t("Add memory")),
-            (0, import_react63.createElement)("span", { className: "bt-set-hint" }, t("Enter an explicit GitHub repository URL or an absolute local folder. Inspection reads the package without running it."))
-          ),
-          (0, import_react63.createElement)("input", {
-            className: "bt-input",
-            type: "text",
-            value: source,
-            disabled,
-            spellCheck: false,
-            placeholder: t("https://github.com/owner/repository or /absolute/local/folder"),
-            "aria-label": t("Install source"),
-            onChange: (event) => {
-              setSource(event.target.value);
-              if (review?.mode === "install") setReview(null);
-            }
-          })
-        ),
-        (0, import_react63.createElement)(
-          "div",
-          { className: "bt-set-row bt-task-foot" },
-          (0, import_react63.createElement)(
-            "button",
-            { type: "button", className: "bt-send bt-soft-sm", "data-action": "inspect", disabled, onClick: () => inspectSource() },
-            busy === "inspect" ? t("Inspecting…") : t("Inspect package")
-          )
-        )
-      )
-    )
-  );
-}
 function CapabilitiesPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
   const items = [...roster.capabilities ?? []].sort((a, b2) => a.name.localeCompare(b2.name));
@@ -80227,7 +79919,6 @@ function CapabilitiesPage({ roster, actions, run: run2 }) {
   return (0, import_react63.createElement)(
     "section",
     { className: "bt-set-section" },
-    roster.memoryPackage && actions.manageMemoryPackage ? (0, import_react63.createElement)(MemoryPackage, { entry: roster.memoryPackage, actions, run: run2, readOnly }) : null,
     (0, import_react63.createElement)(
       "div",
       { className: "bt-la-sec-head" },
@@ -88040,7 +87731,6 @@ var SEARCH_ENTRIES = [
   { id: "schedules", label: "Scheduled tasks", group: "Team", page: "schedules", icon: "schedules", isPage: true, keywords: "cron timer automation schedule task 定时任务 计划任务 周期 自动执行" },
   // Tools
   { id: "capabilities", label: "Capabilities", group: "Tools", page: "capabilities", icon: "capabilities", isPage: true, keywords: "shared mcp skill pack 能力 技能 技能包" },
-  { id: "memory-engine", label: "Bots memory engine", group: "Tools", section: "Capabilities", page: "capabilities", icon: "capabilities", settingId: "memory-engine", requiresMemoryPackage: true, keywords: "memory engine add memory plugin mem external github local install 记忆引擎 私有记忆引擎 添加记忆 记忆插件 安装记忆" },
   { id: "secrets", label: "Secrets", group: "Tools", page: "secrets", icon: "secrets", isPage: true, keywords: "encrypt passphrase password keys vault 密钥 加密 口令 密钥管理" },
   { id: "secret-encrypt", label: "Encryption at rest", group: "Tools", section: "Secrets", page: "secrets", icon: "secrets", settingId: "secret-encrypt", keywords: "encrypt passphrase lock unlock vault password 静态加密 密钥加密 口令 密码保护" },
   { id: "secret-providers", label: "Shell exposure", group: "Tools", section: "Secrets", page: "secrets", icon: "secrets", settingId: "secret-providers", keywords: "shell env temp file exposure secret 环境变量 临时文件 密钥暴露" }
@@ -88249,7 +87939,7 @@ function searchHits(query, { roster, dsh = null, pageAvailable = () => true, has
   const botOnly = Boolean(dsh?.botOnly);
   const surfaceMode = dsh?.surfaceMode ?? "bot";
   const hasDesktopProxy = Boolean(globalThis.dsBotApp?.proxy);
-  const baseSettings = SEARCH_ENTRIES.filter((entry) => pageAvailable(entry.page) && (!entry.requiresMemoryPackage || Boolean(roster?.memoryPackage)) && (!entry.requiresSurface || hasSurface) && (!entry.requiresDesktopProxy || hasDesktopProxy) && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true) && (!entry.requiresOwnWindow || ownWindow) && (!entry.requiresOwnWindowOrDshItem || ownWindow || botOnly && entry.allowBotOnly === true || hasDshItem(entry.requiresOwnWindowOrDshItem)) && (!entry.requiresDshItem || (botOnly ? entry.allowBotOnly === true : !hasDshItemList || hasDshItem(entry.requiresDshItem)))).map((entry) => {
+  const baseSettings = SEARCH_ENTRIES.filter((entry) => pageAvailable(entry.page) && (!entry.requiresSurface || hasSurface) && (!entry.requiresDesktopProxy || hasDesktopProxy) && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true) && (!entry.requiresOwnWindow || ownWindow) && (!entry.requiresOwnWindowOrDshItem || ownWindow || botOnly && entry.allowBotOnly === true || hasDshItem(entry.requiresOwnWindowOrDshItem)) && (!entry.requiresDshItem || (botOnly ? entry.allowBotOnly === true : !hasDshItemList || hasDshItem(entry.requiresDshItem)))).map((entry) => {
     const normalized2 = botOnly && entry.id === "notifications" ? { ...entry, section: "Basics", expandAdvanced: false } : entry;
     const title = t(normalized2.label);
     const meta = settingMeta(normalized2);

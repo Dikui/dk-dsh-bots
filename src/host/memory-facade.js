@@ -1,37 +1,70 @@
-// Memory facade skeleton (Batch 0 seam; see docs/plans/2026-12-19-dk-dsh-bots-slimming-plan.md).
+// Memory facade (Batch 6 unification; P0-5 + Section 五 Auto-Dream seams).
 //
-// In Batch 0 this module performs ZERO behavior change and MUST NOT overwrite `rt.*`
-// members currently owned by `src/host/memory.js` (guarded by `scripts/rt-contract.mjs`
-// overwrite ratchet). Register `memoryFacade` in `index.js` (`MODULES`) right after
-// `memory` and `memoryEngineBridge`.
+// Sole host owner of the `rt.*` memory contract after retiring legacy `src/host/memory.js`,
+// `memory-review.js`, `memory-tidy.js`, `memory-pending.js`, and `memory-search.js`.
+// Runtime operations delegate to `rt.externalMemoryBridge` (mounted by `memory-engine-bridge.js`
+// from bundled `src/host/embedded-memory/`).
 //
-// Batch 6 takeover seam (P0-5):
-// - Promote all 16 contract members below directly onto `rt` once `src/host/memory.js`,
-//   `memory-review.js`, `memory-tidy.js`, `memory-pending.js`, `memory-search.js`, and
-//   `memory-packages.js` are deleted, keeping `src/host/memory-entries.js`,
-//   `src/host/memory-copy.js`, and `src/host/memory-legacy-import.js`.
-// - Register the `bot-memory` system prompt section with exact name `'bot-memory'`,
-//   `order: 10320`, and `interpolate: false` to preserve prompt-prefix caching.
-// - Keep the `config.memory === false` disabled-host stub branch (matching `memory.js`).
-// - Move real group-vault masking (`projectMemoryForGroup` / `projectGroupMemoryMessage`)
-//   into this facade before removing `memory.js` so `secrets.js` never silently skips
-//   redaction.
-// - Mount `embedded-memory` unconditionally when `config.memory !== false` and migrate
-//   `plugins/memory/registry.json` (`active === 'dk-dsh-mem'`) to `.migrated`.
+// Register `memoryFacade` in `index.js` (`MODULES`) immediately BEFORE `memoryEngineBridge`.
+// Preserved companion files: `memory-entries.js`, `memory-copy.js`, `memory-legacy-import.js`.
 //
 // Section 五 Auto-Dream reserved hooks (next phase, built on `embedded-memory`):
-// 1. Keep `rt.botShot(bot, system, text, tag, { reviewRoute, signal })` (cacheKey + request tag).
-// 2. Keep `rt.learningMemoryLines(botId, budget)` (implemented in `memory-engine-bridge.js`).
-// 3. Keep `Capabilities` write entry points (`capabilitySave(..., { ui: false })`,
-//    `bot-capability`, `canBotEditCapability` / `validateCapabilityName`).
-// 4. Reserve optional adapter guard hooks (`guards.onDreamComplete`, `guards.onProposal`),
-//    matching `onMemoryChanged` and `OPTIONAL_GUARD_FUNCTIONS` in `embedded-memory`.
-// 5. Preserve `state.prefs.learning` and the Inbox proposal card data shape.
-// 6. Preserve `prefs.memoryReviewModel` and `memoryEnabled: true` (`memoryReviewAvailable`).
-// 7. Route Dream outputs through `secretGuard` (`looksSecret`), private Bot isolation,
-//    group vault masking (`projectMemory*`), and Worker session exclusion (`session-dk-worker-*`).
+// 1. `rt.botShot(bot, system, text, tag, { reviewRoute, signal })` (cacheKey + request tag).
+// 2. `rt.learningMemoryLines(botId, budget)` (delegated to `memory-engine-bridge.js`).
+// 3. `Capabilities` write entry points (`capabilitySave(..., { ui: false })`, `bot-capability`,
+//    `canBotEditCapability` / `validateCapabilityName`).
+// 4. Optional adapter guard hooks (`guards.onDreamComplete`, `guards.onProposal`).
+// 5. `state.prefs.learning` key & Inbox proposal card data shape.
+// 6. `prefs.memoryReviewModel` & `memoryEnabled: true` (`memoryReviewAvailable`).
+// 7. Dream outputs pass through `secretGuard` (`looksSecret`), private Bot isolation,
+//    fail-closed group vault masking (`projectMemory*`), and Worker session exclusion.
+
+import { stableCacheKey } from './cache-key.js'
+import {
+  GROUP_HEADING,
+  GROUP_MEMORY_SOURCE,
+  MEMORY_RECALL_SOURCE,
+  MEMORY_UPDATE_SOURCE,
+  OWN_HEADING,
+  OWN_MEMORY_SOURCE,
+} from './memory-copy.js'
+import { assembleLlmStream } from './models.js'
+import { splitRef, stripReasoning } from './text.js'
+
+export {
+  MEMORY_LIMITS,
+  addLink,
+  cleanEntry,
+  cleanTopic,
+  formatEntry,
+  insertEntry,
+  looksLikeKey,
+  looksSecret,
+  matchEntries,
+  parseAsk,
+  parseMemory,
+  parseReview,
+  removeLink,
+  reviewEntries,
+  splitMeta,
+} from './memory-entries.js'
+export { writtenIn } from './memory-copy.js'
 
 const MEMORY_OFF_MESSAGE = 'Memory is turned off on this host'
+const MODEL_TIMEOUT_MS = 120_000
+const SUMMARY_MAX_TOKENS = 16_384
+const SUMMARY_RETRY_MAX_TOKENS = 32_768
+const MEMORY_MESSAGE_KINDS = new Set([
+  OWN_MEMORY_SOURCE,
+  GROUP_MEMORY_SOURCE,
+  MEMORY_RECALL_SOURCE,
+  MEMORY_UPDATE_SOURCE,
+])
+
+function providerFailure(failure) {
+  const label = [failure?.code, failure?.status].filter(part => part !== undefined && part !== '').join(' ')
+  return new Error(`The provider returned an error${label === '' ? '' : ` (${label})`}: ${failure?.message ?? 'no message'}`)
+}
 
 export const MEMORY_CONTRACT_NAMES = Object.freeze([
   'memoryEnabled',
@@ -90,13 +123,11 @@ export function createMemoryFacade(rt) {
       if (typeof rt.botShot !== 'function') throw new Error(MEMORY_OFF_MESSAGE)
       return rt.botShot(bot, system, text, tag, options)
     },
-    // Batch 6 MUST enforce fail-closed group vault redaction directly here (P0-5).
     projectMemoryForGroup(roomId, value) {
       return typeof rt.projectMemoryForGroup === 'function'
         ? rt.projectMemoryForGroup(roomId, value)
         : value
     },
-    // Batch 6 MUST enforce fail-closed group vault redaction directly here (P0-5).
     projectGroupMemoryMessage(sessionId, message) {
       return typeof rt.projectGroupMemoryMessage === 'function'
         ? rt.projectGroupMemoryMessage(sessionId, message)
@@ -120,7 +151,235 @@ export function createMemoryFacade(rt) {
 }
 
 export function install(rt) {
-  // Expose the facade on its own unique key in Batch 0 so `memory.js` remains sole owner
-  // of legacy `rt.*` memory members until Batch 6 deletes `memory.js`.
-  rt.memoryFacade = createMemoryFacade(rt)
+  const { ctx, config } = rt
+
+  const roomIdOf = sessionId => rt.groupOwners?.get(sessionId)?.roomId
+    ?? rt.taskOwners?.get(sessionId)?.roomId
+    ?? rt.pastOwners?.get(sessionId)?.roomId
+
+  // Fail-closed group vault masking (P0-5): every group-facing memory view, prompt section,
+  // snapshot message, and error string passes through `rt.redactGroupVault`.
+  const projectMemory = (roomId, value) => {
+    if (roomId === undefined) return value
+    const room = rt.roomOf?.(roomId)
+    if (room === undefined) return value
+    return rt.redactGroupVault?.(rt.sessionOfRoom(room), value) ?? value
+  }
+  const projectMemoryMessage = (roomId, message) => {
+    if (!MEMORY_MESSAGE_KINDS.has(message?.source?.kind)) return message
+    const content = Array.isArray(message.content) ? message.content.map(block => {
+      if (block?.type !== 'text') return block
+      const text = projectMemory(roomId, block.text)
+      return text === block.text ? block : { ...block, text }
+    }) : undefined
+    const sections = Array.isArray(message.source.sections) ? message.source.sections.map(section => {
+      if (section === null || typeof section !== 'object') return section
+      const text = projectMemory(roomId, section.text)
+      return text === section.text ? section : { ...section, text }
+    }) : undefined
+    if (!content?.some((block, index) => block !== message.content[index])
+      && !sections?.some((section, index) => section !== message.source.sections[index])) return message
+    return {
+      ...message,
+      ...(content === undefined ? {} : { content }),
+      source: { ...message.source, ...(sections === undefined ? {} : { sections }) },
+    }
+  }
+  const projectMemorySection = (sessionId, text) => {
+    const roomId = roomIdOf(sessionId)
+    if (roomId === undefined || typeof text !== 'string' || text === '') return text
+    const at = [OWN_HEADING, GROUP_HEADING].map(mark => text.indexOf(mark)).filter(index => index >= 0)
+    if (at.length === 0) return text
+    const start = Math.min(...at)
+    return text.slice(0, start) + projectMemory(roomId, text.slice(start))
+  }
+  async function withMemoryProjection(body, run) {
+    const roomId = body?.roomId == null ? undefined : String(body.roomId)
+    if (roomId === undefined || rt.roomOf?.(roomId) === undefined) return run()
+    try {
+      return await run()
+    } catch (error) {
+      await rt.loadSecrets?.()
+      const message = projectMemory(roomId, error?.message)
+      if (message === error?.message) throw error
+      throw Object.assign(new Error(message), { code: error.code })
+    }
+  }
+
+  // A Bot's auxiliary memory calls (panel summaries, Q&A, future Auto-Dream) run with
+  // stable cache keys, request usage tags, optional `reviewRoute`, and abort signals.
+  async function modelFor(bot, reviewRoute) {
+    const own = splitRef(await rt.desiredModel(bot))
+    if (reviewRoute !== undefined && !rt.isLocalAgentRoute?.(own?.provider)) return reviewRoute
+    const route = own ?? splitRef(await rt.defaultModel())
+    if (route === undefined) throw new Error('No model is available. Add one in Settings > Models.')
+    return route
+  }
+  const modelTimeoutMs = config?.memoryModelTimeoutMs ?? MODEL_TIMEOUT_MS
+  const shotSignal = (signal) => {
+    const timeout = AbortSignal.timeout(modelTimeoutMs)
+    return signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+  }
+  async function oneShot(route, system, text, tag, signal) {
+    signal?.throwIfAborted()
+    const info = await ctx.llm.resolveModelInfo(route.provider, route.model).catch(() => undefined)
+    const efforts = info?.reasoning?.efforts ?? []
+    const effort = efforts.some(entry => entry.id === 'off') ? 'off' : efforts.at(0)?.id
+    const first = Math.min(info?.defaultMaxTokens ?? SUMMARY_MAX_TOKENS, SUMMARY_MAX_TOKENS)
+    const retry = first < SUMMARY_MAX_TOKENS ? SUMMARY_MAX_TOKENS : SUMMARY_RETRY_MAX_TOKENS
+    const budgets = [first, retry]
+    const messages = [{ role: 'user', content: [{ type: 'text', text }] }]
+    if (tag !== undefined) rt.tagUsage?.(messages, tag)
+    const cacheSessionId = stableCacheKey(tag?.cacheKey) ?? tag?.sessionId
+    let lastKind = 'stop'
+    for (let attempt = 0; attempt < budgets.length; attempt += 1) {
+      signal?.throwIfAborted()
+      const maxTokens = budgets[attempt]
+      const callOptions = {
+        provider: route.provider,
+        model: route.model,
+        ...(cacheSessionId === undefined ? {} : { sessionId: cacheSessionId }),
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
+        system,
+        messages,
+        maxTokens,
+        signal: shotSignal(signal),
+      }
+      const assembler = await (rt.assembleLlm ? rt.assembleLlm(callOptions) : assembleLlmStream(ctx, callOptions, { backoff: rt.config?.llmRetryBackoff }))
+      signal?.throwIfAborted()
+      const finish = assembler.finish
+      if (finish.kind === 'aborted' && callOptions.signal.aborted) throw new Error(`${route.provider}/${route.model} did not answer within ${modelTimeoutMs / 1000} s`)
+      if (finish.kind === 'aborted') throw new Error(finish.failure?.message ?? 'aborted')
+      if (finish.kind === 'error') {
+        const failure = finish.failure
+        const mayBeEmpty = failure?.code === 'EMPTY_RESPONSE' || failure?.status === 502
+          || (failure?.code === 'SERVER' && failure.status === undefined)
+        if (attempt !== 0 || !mayBeEmpty) throw providerFailure(failure)
+        continue
+      }
+      const rawReply = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
+      let reply = rawReply
+      if (rawReply !== '') {
+        let validJson = false
+        let probe = rawReply
+        if (probe.startsWith('```') && probe.endsWith('```')) {
+          const fenced = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```$/i.exec(probe)
+          if (fenced) probe = fenced[1].trim()
+        }
+        if (probe.startsWith('{') && probe.endsWith('}')) {
+          try { JSON.parse(probe); validJson = true } catch {}
+        }
+        if (!validJson) reply = stripReasoning(rawReply).trim()
+      }
+      if (finish.kind !== 'max-tokens' && reply !== '') return reply
+      lastKind = finish.kind
+    }
+    const where = `${budgets.join(' and ')} output tokens`
+    throw new Error(lastKind === 'max-tokens'
+      ? `The model's answer was cut off at ${where}; no complete answer was written`
+      : `The model wrote nothing within ${where}; no complete answer was written`)
+  }
+  async function botShot(bot, system, text, tag, { reviewRoute, signal } = {}) {
+    const route = await modelFor(bot, reviewRoute)
+    signal?.throwIfAborted()
+    if (rt.isLocalAgentRoute?.(route.provider) === true) {
+      const reply = String(await rt.localAgentAsk(tag?.sessionId ?? rt.chatOf?.(bot.id) ?? bot.id, { route: route.provider, model: route.model, system, prompt: text, kind: tag?.kind ?? 'memory', signal: shotSignal(signal) }) ?? '').trim()
+      if (reply === '') throw new Error(`${route.provider}/${route.model} wrote nothing; no answer was written`)
+      return reply
+    }
+    if (reviewRoute !== undefined) return oneShot(route, system, text, tag, signal)
+    try {
+      return await oneShot(route, system, text, tag, signal)
+    } catch (error) {
+      signal?.throwIfAborted()
+      const fallback = splitRef(await rt.defaultModel())
+      if (fallback === undefined || (fallback.provider === route.provider && fallback.model === route.model)) throw error
+      try {
+        return await oneShot(fallback, system, text, tag, signal)
+      } catch (again) {
+        signal?.throwIfAborted()
+        const said = failure => failure?.message ?? String(failure)
+        throw new Error(`${route.provider}/${route.model}: ${said(error)}; ${fallback.provider}/${fallback.model}: ${said(again)}`)
+      }
+    }
+  }
+
+  const projectGroupMemoryMessage = (sessionId, message) => {
+    const roomId = roomIdOf(sessionId) ?? rt.roomOwners?.get(sessionId)
+    return roomId === undefined ? message : projectMemoryMessage(roomId, message)
+  }
+
+  if (config?.memory === false) {
+    Object.assign(rt, {
+      memoryEnabled: false,
+      memoryReviewEnabled: () => false,
+      memoryReviewChanged: () => {},
+      renewMemory: () => {},
+      freshMemoryView: () => undefined,
+      archiveBotMemory: async () => {},
+      archiveGroupMemory: async () => {},
+      memoryEndpoint: async () => { throw new Error(MEMORY_OFF_MESSAGE) },
+      memoryEdit: async () => { throw new Error(MEMORY_OFF_MESSAGE) },
+      memoryAdd: async () => { throw new Error(MEMORY_OFF_MESSAGE) },
+      memoryNews: () => ({}),
+      memoryReviews: () => 0,
+      hasGroupMemory: () => false,
+      flushMemoryBeforeCompaction: async () => null,
+      learningMemoryLines: async () => [],
+      builtinMemoryTools: Object.freeze([]),
+      projectMemoryForGroup: (roomId, value) => projectMemory(roomId, value),
+      projectGroupMemoryMessage,
+      botShot,
+      memoryFacade: createMemoryFacade(rt),
+    })
+    return
+  }
+
+  // Keep the exact section name and order (`10320`) to preserve prompt-prefix caching.
+  ctx.effect(() => ctx.systemPrompt.section({
+    name: 'bot-memory',
+    order: 10320,
+    interpolate: false,
+    text: context => projectMemorySection(context?.agent?.id, rt.externalMemoryBridge?.systemPromptText?.(context) ?? ''),
+  }), 'ds-bot: memory section')
+
+  const requireBridge = (method) => {
+    const fn = rt.externalMemoryBridge?.[method]
+    if (typeof fn !== 'function') throw new Error(MEMORY_OFF_MESSAGE)
+    return fn
+  }
+
+  const renewMemory = (sessionId) => {
+    if (typeof rt.externalMemoryBridge?.renewMemory === 'function') {
+      return rt.externalMemoryBridge.renewMemory(sessionId)
+    }
+    return rt.externalMemoryBridge?.invalidateSession?.(sessionId)
+  }
+
+  Object.assign(rt, {
+    memoryEnabled: true,
+    memoryReviewEnabled: () => false,
+    memoryReviewChanged: () => {},
+    memoryReviews: () => 0,
+    builtinMemoryTools: Object.freeze([]),
+    botShot,
+    projectMemoryForGroup: (roomId, value) => projectMemory(roomId, value),
+    projectGroupMemoryMessage,
+    memoryEndpoint: (endpoint, body) => withMemoryProjection(body, () => requireBridge('memoryEndpoint')(endpoint, body)),
+    memoryEdit: body => withMemoryProjection(body, () => requireBridge('memoryEdit')(body)),
+    memoryAdd: body => withMemoryProjection(body, () => requireBridge('memoryAdd')(body)),
+    renewMemory,
+    freshMemoryView: sessionId => rt.externalMemoryBridge?.freshMemoryView?.(sessionId),
+    archiveBotMemory: async botId => rt.externalMemoryBridge?.archiveBotMemory?.(botId),
+    archiveGroupMemory: async room => rt.externalMemoryBridge?.archiveGroupMemory?.(room),
+    memoryNews: () => rt.externalMemoryBridge?.memoryNews?.() ?? {},
+    hasGroupMemory: roomId => rt.externalMemoryBridge?.hasGroupMemory?.(roomId) === true,
+    flushMemoryBeforeCompaction: async (sessionId, opts) => rt.externalMemoryBridge?.flushBeforeCompaction?.(sessionId, opts) ?? null,
+    learningMemoryLines: async (botId, budget = 3_000) => (
+      typeof rt.externalMemoryBridge?.learningMemoryLines === 'function'
+        ? rt.externalMemoryBridge.learningMemoryLines(botId, budget)
+        : []
+    ),
+    memoryFacade: createMemoryFacade(rt),
+  })
 }

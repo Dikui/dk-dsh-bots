@@ -5,7 +5,7 @@
   "entry": "bots.js",
   "files": {
     "bots.js": "8b4e429d8aeac24fb7e3f1ab190d21bb64802a135edcd381f5e4cd38601b4e5c",
-    "src/contract.js": "5afa264d43a3992afb23010ffaa617f5a4b4fdb6eddc4d33d3b5764f986ad2fd",
+    "src/contract.js": "b88706ca0ed66849f62934a5b46f10cfe2c9dd30e4f1ed24b006dd763f0c19bb",
     "src/engine-factory.js": "1b33532094c555d3bd1555fc733a115530cc08b4a2adf9b9c9ed7d732a19dc1d",
     "src/history-store.js": "a1bcb8fa29ed91bf2029ce9032e810bf72409be4d372e6d0935a097ee3553619",
     "src/memory-engine.js": "ad3a9b1651abbb68ddf07484aaf410433686938c58124a56e1e2f69dd8fe7188",
