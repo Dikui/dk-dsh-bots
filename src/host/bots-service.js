@@ -2,6 +2,10 @@
 // primitives on top of `rt`. Carries zero HTTP server, auth, push, or UI code so
 // optional consumers stay decoupled.
 import { randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
@@ -1121,11 +1125,109 @@ const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraD
   }
 }
 
+export function loadOptionalEdgeGatewayAddon(rt, backend) {
+  const warn = (fmt, ...args) => {
+    if (typeof rt.warn === 'function') rt.warn(fmt, ...args)
+    else rt.ctx?.logger?.warn?.(fmt, ...args)
+  }
+  const dshHome = (typeof rt.dshHome === 'string' && rt.dshHome.trim() !== '')
+    ? rt.dshHome.trim()
+    : (process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'))
+  const gatewayDir = join(dshHome, 'dk-dsh-gateway')
+  const addonDir = join(gatewayDir, 'addon')
+  const entryPath = join(addonDir, 'index.js')
+  if (!existsSync(entryPath)) return null
+
+  let entryStat
+  try {
+    if (
+      lstatSync(gatewayDir).isSymbolicLink()
+      || lstatSync(addonDir).isSymbolicLink()
+      || lstatSync(entryPath).isSymbolicLink()
+    ) {
+      warn('ds-bot: refusing symlinked edge-gateway addon at %s', entryPath)
+      return null
+    }
+    const realAddonDir = realpathSync(addonDir)
+    const realEntryPath = realpathSync(entryPath)
+    if (!realEntryPath.startsWith(realAddonDir + sep)) {
+      warn('ds-bot: refusing edge-gateway addon outside %s', realAddonDir)
+      return null
+    }
+    entryStat = lstatSync(entryPath)
+  } catch (error) {
+    warn('ds-bot: failed to validate edge-gateway addon: %s', error?.message ?? error)
+    return null
+  }
+
+  let disposed = false
+  let addonHandle = null
+  const addonCleanups = []
+  const runCleanups = async () => {
+    const handle = addonHandle
+    addonHandle = null
+    if (typeof handle?.dispose === 'function') {
+      try { await handle.dispose() } catch (error) {
+        warn('ds-bot: edge-gateway addon dispose failed: %s', error?.message ?? error)
+      }
+    }
+    const pending = addonCleanups.splice(0)
+    for (const cleanup of pending) {
+      try { await cleanup() } catch (error) {
+        warn('ds-bot: edge-gateway addon cleanup failed: %s', error?.message ?? error)
+      }
+    }
+  }
+  const addonCtx = {
+    dkBots: backend,
+    get: key => (key === 'dkBots' ? backend : rt.ctx?.get?.(key)),
+    logger: rt.ctx?.logger,
+    effect: (fn) => {
+      const cleanup = fn?.()
+      if (typeof cleanup === 'function') {
+        if (disposed) void Promise.resolve(cleanup()).catch(() => {})
+        else addonCleanups.push(cleanup)
+      }
+    },
+  }
+
+  const loadPromise = (async () => {
+    try {
+      const modUrl = `${pathToFileURL(entryPath).href}?m=${Math.trunc(entryStat.mtimeMs)}`
+      const mod = await import(modUrl)
+      if (disposed) return
+      if (typeof mod?.apply !== 'function') {
+        warn('ds-bot: edge-gateway addon at %s does not export apply()', entryPath)
+        return
+      }
+      addonHandle = await mod.apply(addonCtx, { dshHome })
+      if (disposed) await runCleanups()
+    } catch (error) {
+      warn('ds-bot: edge-gateway addon failed: %s', error?.message ?? error)
+    }
+  })()
+
+  return {
+    ready: loadPromise,
+    dispose: async () => {
+      if (disposed) {
+        await loadPromise.catch(() => {})
+        return
+      }
+      disposed = true
+      await loadPromise.catch(() => {})
+      await runCleanups()
+    },
+  }
+}
+
 export function install(rt) {
   const { ctx } = rt
   const backend = createRtBackend(rt)
   const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
-  ctx.effect?.(() => () => {
+  const edgeAddon = loadOptionalEdgeGatewayAddon(rt, backend)
+  ctx.effect?.(() => async () => {
+    await edgeAddon?.dispose?.()
     backend.dispose()
     if (!ctx.fiber && typeof disposeProvide === 'function') {
       disposeProvide()

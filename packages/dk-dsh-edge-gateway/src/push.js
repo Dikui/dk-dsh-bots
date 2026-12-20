@@ -89,6 +89,33 @@ function buildBarkDeepLink(target, run, { allowInsecureLoopbackPush }) {
   return `shortcuts://run-shortcut?name=${encodeURIComponent(shortcutName)}&input=${encodeURIComponent(run.runId)}`
 }
 
+function normalizeBotIdList(raw) {
+  const parts = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'string'
+      ? raw.split(',')
+      : []
+  const seen = new Set()
+  const out = []
+  for (const item of parts) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (trimmed === '' || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    out.push(trimmed)
+  }
+  return out
+}
+
+function normalizeNonNegativeQuota(raw, fallback = 0) {
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0) return raw
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) {
+    const parsed = Number(raw.trim())
+    if (Number.isSafeInteger(parsed) && parsed >= 0) return parsed
+  }
+  return fallback
+}
+
 export function normalizeFeishuConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const appId = typeof raw.appId === 'string' ? raw.appId.trim() : ''
@@ -112,7 +139,27 @@ export function normalizeFeishuConfig(raw) {
     ? raw.webBaseUrl.trim().replace(/\/+$/, '')
     : null
   const authOnly = raw.authOnly === true
-  return { appId, appSecret, apiBaseUrl, authorizeBaseUrl, linkMode, webBaseUrl, authOnly }
+  const autoProvision = raw.autoProvision === true
+  const defaultBotIds = normalizeBotIdList(raw.defaultBotIds)
+  const defaultRateLimitPerMin = normalizeNonNegativeQuota(raw.defaultRateLimitPerMin, 0)
+  const defaultDailyQuota = normalizeNonNegativeQuota(raw.defaultDailyQuota, 0)
+  const defaultMaxConcurrentRuns = normalizeNonNegativeQuota(raw.defaultMaxConcurrentRuns, 0)
+  const defaultPushPrivacy = raw.defaultPushPrivacy === 'preview' ? 'preview' : 'minimal'
+  return {
+    appId,
+    appSecret,
+    apiBaseUrl,
+    authorizeBaseUrl,
+    linkMode,
+    webBaseUrl,
+    authOnly,
+    autoProvision,
+    defaultBotIds,
+    defaultRateLimitPerMin,
+    defaultDailyQuota,
+    defaultMaxConcurrentRuns,
+    defaultPushPrivacy,
+  }
 }
 
 export async function exchangeFeishuOAuthUser({
@@ -182,7 +229,9 @@ export async function exchangeFeishuOAuthUser({
       ok: true,
       openId,
       unionId: typeof userParsed.data?.union_id === 'string' ? userParsed.data.union_id : null,
-      name: typeof userParsed.data?.name === 'string' ? userParsed.data.name : '',
+      name: (typeof userParsed.data?.name === 'string' && userParsed.data.name.trim())
+        || (typeof userParsed.data?.en_name === 'string' && userParsed.data.en_name.trim())
+        || '',
     }
   } catch (error) {
     return { ok: false, error }

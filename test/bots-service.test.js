@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import {
   buildUiKit,
@@ -364,4 +367,120 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
     (err) => err.status === 404,
   )
   backend.dispose()
+})
+
+function makeMinimalFakeRt(dshHome, { warn = () => {} } = {}) {
+  const provided = new Map()
+  const cleanups = []
+  const rt = {
+    dshHome,
+    config: {},
+    state: { revision: 1, bots: {} },
+    warn,
+    readOnly: () => undefined,
+    load: async () => {},
+    onSaved: () => () => {},
+    onAdopted: () => () => {},
+    botOf: () => undefined,
+    chatOf: () => undefined,
+    partsOf: () => [],
+    workView: () => ({}),
+    live: new Map(),
+    chatOwners: new Map(),
+    taskOwners: new Map(),
+    groupOwners: new Map(),
+    sendUser: async () => ({}),
+    stopChat: async () => true,
+    ctx: {
+      provide: (key, value) => {
+        provided.set(key, value)
+        return () => provided.delete(key)
+      },
+      on: () => () => {},
+      effect: (fn) => { cleanups.push(fn()) },
+      logger: { info: () => {}, warn },
+    },
+  }
+  return { rt, provided, cleanups }
+}
+
+test('install(rt) stays inert without edge-gateway addon, refuses symlinked addon, and boots/disposes installed addon in rt.dshHome', async (t) => {
+  // 1. No addon installed: stays completely inert
+  const emptyHome = mkdtempSync(join(tmpdir(), 'dke-bots-empty-'))
+  t.after(() => rmSync(emptyHome, { recursive: true, force: true }))
+  const emptyEnv = makeMinimalFakeRt(emptyHome)
+  installBotsService(emptyEnv.rt)
+  assert.equal(existsSync(join(emptyHome, 'dk-dsh-gateway')), false)
+  for (const cleanup of emptyEnv.cleanups) await cleanup()
+  assert.equal(emptyEnv.provided.has('dkBots'), false)
+
+  // 2. Symlinked addon entry is refused and warned without executing
+  const symHome = mkdtempSync(join(tmpdir(), 'dke-bots-sym-'))
+  const symTargetDir = mkdtempSync(join(tmpdir(), 'dke-bots-sym-target-'))
+  t.after(() => {
+    rmSync(symHome, { recursive: true, force: true })
+    rmSync(symTargetDir, { recursive: true, force: true })
+  })
+  const symMarker = join(symTargetDir, 'ran.txt')
+  const symTargetEntry = join(symTargetDir, 'index.js')
+  writeFileSync(symTargetEntry, `import { writeFileSync } from 'node:fs'\nexport function apply() { writeFileSync(${JSON.stringify(symMarker)}, 'ran') }\n`)
+  const symAddonDir = join(symHome, 'dk-dsh-gateway', 'addon')
+  mkdirSync(symAddonDir, { recursive: true })
+  symlinkSync(symTargetEntry, join(symAddonDir, 'index.js'))
+  const warnings = []
+  const symEnv = makeMinimalFakeRt(symHome, { warn: (fmt, ...args) => warnings.push([fmt, ...args]) })
+  installBotsService(symEnv.rt)
+  await new Promise(r => setTimeout(r, 40))
+  assert.equal(existsSync(symMarker), false)
+  assert.ok(warnings.some(([fmt]) => String(fmt).includes('symlinked')))
+  for (const cleanup of symEnv.cleanups) await cleanup()
+
+  // 3. Minimal real addon receives dkBots + config.dshHome and disposes cleanly
+  const hookHome = mkdtempSync(join(tmpdir(), 'dke-bots-hook-'))
+  t.after(() => rmSync(hookHome, { recursive: true, force: true }))
+  const hookMarker = join(hookHome, 'lifecycle.json')
+  const hookAddonDir = join(hookHome, 'dk-dsh-gateway', 'addon')
+  mkdirSync(hookAddonDir, { recursive: true })
+  writeFileSync(join(hookAddonDir, 'index.js'), `
+    import { writeFileSync } from 'node:fs'
+    export function apply(ctx, config) {
+      const state = { applied: true, disposed: false, hasDkBots: Boolean(ctx.get('dkBots')), dshHome: config.dshHome }
+      writeFileSync(${JSON.stringify(hookMarker)}, JSON.stringify(state))
+      return {
+        dispose() {
+          state.disposed = true
+          writeFileSync(${JSON.stringify(hookMarker)}, JSON.stringify(state))
+        },
+      }
+    }
+  `)
+  const hookEnv = makeMinimalFakeRt(hookHome)
+  installBotsService(hookEnv.rt)
+  for (let i = 0; i < 100 && !existsSync(hookMarker); i += 1) {
+    await new Promise(r => setTimeout(r, 20))
+  }
+  assert.equal(existsSync(hookMarker), true)
+  const appliedState = JSON.parse(readFileSync(hookMarker, 'utf8'))
+  assert.deepEqual(appliedState, { applied: true, disposed: false, hasDkBots: true, dshHome: hookHome })
+  for (const cleanup of hookEnv.cleanups) await cleanup()
+  const disposedState = JSON.parse(readFileSync(hookMarker, 'utf8'))
+  assert.equal(disposedState.disposed, true)
+
+  // 4. End-to-end: CLI install copies real edge-gateway addon into dshHome and install(rt) boots + disposes it
+  const realHome = mkdtempSync(join(tmpdir(), 'dke-bots-real-'))
+  t.after(() => rmSync(realHome, { recursive: true, force: true }))
+  const cli = resolve(import.meta.dirname, '..', 'packages', 'dk-dsh-edge-gateway', 'bin', 'edge-cli.mjs')
+  const configPath = join(realHome, 'dk-dsh-gateway', 'config.json')
+  execFileSync(process.execPath, [cli, 'install', '--config', configPath, '--no-enable'], { encoding: 'utf8' })
+  writeFileSync(configPath, JSON.stringify({ enabled: true, host: '127.0.0.1', port: 0 }, null, 2))
+  const realEnv = makeMinimalFakeRt(realHome)
+  installBotsService(realEnv.rt)
+  const dbPath = join(realHome, 'dk-dsh-gateway', 'gateway.sqlite')
+  for (let i = 0; i < 100 && !existsSync(dbPath); i += 1) {
+    await new Promise(r => setTimeout(r, 20))
+  }
+  assert.equal(existsSync(dbPath), true)
+  await new Promise(r => setTimeout(r, 60))
+  for (const cleanup of realEnv.cleanups) await cleanup()
+  assert.equal(realEnv.provided.has('dkBots'), false)
 })

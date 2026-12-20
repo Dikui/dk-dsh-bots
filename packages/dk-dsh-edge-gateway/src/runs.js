@@ -47,7 +47,8 @@ function formatRunResponse(run) {
   return { ...base, message: '正在后台继续处理，完成后会推送通知' }
 }
 
-export function createRunCoordinator({ store, backend, pushDispatcher }) {
+export function createRunCoordinator({ store, backend, pushDispatcher, sharedBotIds = new Set() }) {
+  const sharedBotSet = sharedBotIds instanceof Set ? sharedBotIds : new Set(Array.isArray(sharedBotIds) ? sharedBotIds : [])
   const waiters = new Map() // runId -> { resolve, timer }
   const returnedSync = new Set() // runId set where the client already received the terminal response
 
@@ -150,13 +151,19 @@ export function createRunCoordinator({ store, backend, pushDispatcher }) {
       }
     }
 
-    const activeCount = store.countActiveRunsByUser(user.id)
-    if (activeCount >= user.maxConcurrentRuns) {
-      throw gatewayError(429, 'edge/concurrency-limit', 'Too many concurrent runs in progress.')
+    if (user.maxConcurrentRuns !== 0) {
+      const maxConcurrent = Number.isInteger(user.maxConcurrentRuns) && user.maxConcurrentRuns > 0 ? user.maxConcurrentRuns : 4
+      const activeCount = store.countActiveRunsByUser(user.id)
+      if (activeCount >= maxConcurrent) {
+        throw gatewayError(429, 'edge/concurrency-limit', 'Too many concurrent runs in progress.')
+      }
     }
-    const dayCount = store.countRunsByUserSince(user.id, Date.now() - DAY_MS)
-    if (dayCount >= user.dailyQuota) {
-      throw gatewayError(429, 'edge/daily-quota', 'Daily quota exceeded.')
+    if (user.dailyQuota !== 0) {
+      const dailyQuota = Number.isInteger(user.dailyQuota) && user.dailyQuota > 0 ? user.dailyQuota : 200
+      const dayCount = store.countRunsByUserSince(user.id, Date.now() - DAY_MS)
+      if (dayCount >= dailyQuota) {
+        throw gatewayError(429, 'edge/daily-quota', 'Daily quota exceeded.')
+      }
     }
 
     const cleanText = typeof text === 'string' ? text.trim() : ''
@@ -175,7 +182,7 @@ export function createRunCoordinator({ store, backend, pushDispatcher }) {
       throw gatewayError(400, 'edge/empty-message', 'Provide text or imageBase64.')
     }
 
-    const shared = store.isBotShared(botId)
+    const shared = sharedBotSet.has(botId) || store.isBotShared(botId)
     const outboundText = cleanText === '' ? '' : (shared ? `[${user.name}] ${cleanText}` : cleanText)
     const runId = newRunId()
     const requestId = `edge:${randomUUID()}`

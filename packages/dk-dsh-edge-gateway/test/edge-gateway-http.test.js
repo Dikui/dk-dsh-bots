@@ -663,6 +663,176 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(afterLogout.status, 401)
 })
 
+test('Feishu auto-provision: team member direct OAuth login, shared public Bot with sender prefix, full settings access, unlimited quotas, and disable kill-switch', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-feishu-auto-'))
+  const fake = createFakeBackend()
+  let nextUser = { open_id: 'ou_teammate01', name: '张三' }
+  const gw = createEdgeGatewayServer({
+    dbPath: join(dir, 'gateway.sqlite'),
+    backend: fake.backend,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackPush: true,
+    feishu: {
+      appId: 'cli_auth_only',
+      appSecret: 'sec_auth_only',
+      apiBaseUrl: 'https://open.feishu.cn',
+      authorizeBaseUrl: 'https://accounts.feishu.cn',
+      webBaseUrl: 'https://bot.example.com',
+      authOnly: true,
+      autoProvision: true,
+      defaultBotIds: ['b2'],
+    },
+    fetchFn: async (url) => {
+      if (url.endsWith('/open-apis/authen/v2/oauth/token')) {
+        return { ok: true, status: 200, json: async () => ({ code: 0, access_token: 'u_tok_mock' }) }
+      }
+      if (url.endsWith('/open-apis/authen/v1/user_info')) {
+        return { ok: true, status: 200, json: async () => ({ code: 0, data: nextUser }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ code: 0 }) }
+    },
+  })
+  const port = await gw.start()
+  const base = `http://127.0.0.1:${port}`
+  t.after(async () => {
+    await gw.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  // Pre-existing whitelisted user with manual grant to b1
+  gw.store.createUser({ id: 'u1', name: 'Alice' })
+  gw.store.setUserFeishuOpenId('u1', 'ou_alice01')
+  gw.store.grantBot({ userId: 'u1', botId: 'b1' })
+
+  const loginViaOAuth = async (userInfo) => {
+    nextUser = userInfo
+    const startRes = await fetch(`${base}/v1/auth/feishu/start`, { redirect: 'manual' })
+    const state = new URL(startRes.headers.get('location')).searchParams.get('state')
+    const stateCookie = startRes.headers.getSetCookie()[0].split(';')[0]
+    return fetch(
+      `${base}/v1/auth/feishu/callback?code=c_auto&state=${encodeURIComponent(state)}`,
+      { redirect: 'manual', headers: { cookie: stateCookie } },
+    )
+  }
+
+  // 1. Auth discovery exposes feishuAutoProvision: true
+  const authCfg = await fetch(`${base}/v1/auth/config`).then(r => r.json())
+  assert.deepEqual(authCfg, { authMode: 'feishu', feishuEnabled: true, feishuAutoProvision: true })
+
+  // 2. Brand-new teammate logs in directly via Feishu OAuth
+  const mateCb = await loginViaOAuth({ open_id: 'ou_teammate01', name: '张三' })
+  assert.equal(mateCb.status, 302)
+  assert.equal(mateCb.headers.get('location'), '/')
+  const mateCookie = mateCb.headers.getSetCookie().find(c => c.startsWith('dke_session=')).split(';')[0]
+
+  const created = gw.store.getUserByFeishuOpenId('ou_teammate01')
+  assert.equal(created.id, 'feishu_ou_teammate01')
+  assert.equal(created.name, '张三')
+  assert.equal(created.rateLimitPerMin, 0)
+  assert.equal(created.dailyQuota, 0)
+  assert.equal(created.maxConcurrentRuns, 0)
+  const matePush = gw.store.getPushTarget(created.id)
+  assert.equal(matePush.driver, 'feishu')
+  assert.equal(matePush.endpointUrl, 'feishu://open_id/ou_teammate01')
+  assert.equal(matePush.privacyMode, 'minimal')
+
+  // 3. Teammate sees only shared public bot b2 (not b1 or b3)
+  const mateSync = await fetch(`${base}/v1/sync`, { headers: { cookie: mateCookie } }).then(r => r.json())
+  assert.deepEqual(mateSync.bots.map(b => b.id), ['b2'])
+
+  // 4. Unlimited concurrency/rate/daily quotas allow 3 concurrent turns with [张三] prefix even as first user
+  for (let i = 1; i <= 3; i += 1) {
+    const turnRes = await fetch(`${base}/v1/bots/b2/turns`, {
+      method: 'POST',
+      headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+      body: JSON.stringify({ text: `msg ${i}`, waitMs: 0 }),
+    })
+    assert.equal(turnRes.status, 202)
+  }
+  assert.deepEqual(
+    fake.sentMessages.map(m => ({ botId: m.botId, text: m.text })),
+    [
+      { botId: 'b2', text: '[张三] msg 1' },
+      { botId: 'b2', text: '[张三] msg 2' },
+      { botId: 'b2', text: '[张三] msg 3' },
+    ],
+  )
+
+  // 5. Full settings page endpoints succeed on b2; b1/b3 are 404; restricted keys are 403
+  assert.equal((await fetch(`${base}/v1/bots/b2/settings`, { headers: { cookie: mateCookie } })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/settings`, {
+    method: 'PATCH',
+    headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ role: '团队助手' }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/capabilities`, {
+    method: 'POST',
+    headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'search', attached: true, mode: 'always' }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/memory`, { headers: { cookie: mateCookie } })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/memory`, {
+    method: 'POST',
+    headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'add', scope: 'own', text: 'team note' }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/schedules`, { headers: { cookie: mateCookie } })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/schedules`, {
+    method: 'POST',
+    headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'create', title: 'Standup', prompt: 'hi', when: { kind: 'daily', time: '09:30' } }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b2/new-part`, {
+    method: 'POST',
+    headers: { cookie: mateCookie, 'x-dke-csrf': '1' },
+  })).status, 200)
+
+  for (const deniedBot of ['b1', 'b3']) {
+    assert.equal((await fetch(`${base}/v1/bots/${deniedBot}/settings`, { headers: { cookie: mateCookie } })).status, 404)
+  }
+  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/other' }, { extraDirs: ['/etc'] }, { isMain: true }]) {
+    const blocked = await fetch(`${base}/v1/bots/b2/settings`, {
+      method: 'PATCH',
+      headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+      body: JSON.stringify(restricted),
+    })
+    assert.equal(blocked.status, 403)
+  }
+
+  // 6. Existing user Alice sees both b1 and b2; b1 has no sender prefix, b2 carries [Alice]
+  const aliceCb = await loginViaOAuth({ open_id: 'ou_alice01', name: 'Alice' })
+  assert.equal(aliceCb.status, 302)
+  const aliceCookie = aliceCb.headers.getSetCookie().find(c => c.startsWith('dke_session=')).split(';')[0]
+  const aliceSync = await fetch(`${base}/v1/sync`, { headers: { cookie: aliceCookie } }).then(r => r.json())
+  assert.deepEqual(aliceSync.bots.map(b => b.id), ['b1', 'b2'])
+  fake.sentMessages.length = 0
+  assert.equal((await fetch(`${base}/v1/bots/b1/turns`, {
+    method: 'POST',
+    headers: { cookie: aliceCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'private msg', waitMs: 0 }),
+  })).status, 202)
+  assert.equal((await fetch(`${base}/v1/bots/b2/turns`, {
+    method: 'POST',
+    headers: { cookie: aliceCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'shared msg', waitMs: 0 }),
+  })).status, 202)
+  assert.deepEqual(fake.sentMessages.map(m => ({ botId: m.botId, text: m.text })), [
+    { botId: 'b1', text: 'private msg' },
+    { botId: 'b2', text: '[Alice] shared msg' },
+  ])
+
+  // 7. Disable kill-switch invalidates cookie immediately and blocks re-login with user_disabled
+  assert.equal(gw.store.setUserEnabled('feishu_ou_teammate01', false), true)
+  const disabledSync = await fetch(`${base}/v1/sync`, { headers: { cookie: mateCookie } })
+  assert.equal(disabledSync.status, 401)
+  assert.equal((await disabledSync.json()).errorCode, 'edge/user-disabled')
+  const reloginRes = await loginViaOAuth({ open_id: 'ou_teammate01', name: '张三' })
+  assert.equal(reloginRes.status, 302)
+  assert.equal(reloginRes.headers.get('location'), '/?auth_error=user_disabled')
+  assert.equal(reloginRes.headers.getSetCookie().some(c => c.startsWith('dke_session=') && !c.includes('Max-Age=0')), false)
+})
+
 test('dk-dsh-edge-gateway plugin stays inert when disabled, consumes ctx.dkBots when enabled, and serves backend.getUiKit()', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'dke-plugin-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

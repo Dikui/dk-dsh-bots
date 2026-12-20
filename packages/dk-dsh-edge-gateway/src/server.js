@@ -27,7 +27,8 @@ export function createEdgeGatewayServer({
   const store = createGatewayStore(dbPath ?? defaultGatewayDbPath())
   const auth = createGatewayAuth(store, { ...authOptions, authOnlyFeishu: Boolean(feishuCfg?.authOnly) })
   const pushDispatcher = createPushDispatcher({ store, fetchFn, allowInsecureLoopbackPush, feishu, warn })
-  const runs = createRunCoordinator({ store, backend, pushDispatcher })
+  const sharedBotIds = new Set(feishuCfg?.autoProvision ? feishuCfg.defaultBotIds : [])
+  const runs = createRunCoordinator({ store, backend, pushDispatcher, sharedBotIds })
   const handler = createEdgeRequestHandler({
     store,
     auth,

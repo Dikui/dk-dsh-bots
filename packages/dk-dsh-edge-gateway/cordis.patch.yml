@@ -1,6 +1,0 @@
-# Optional Edge mobile gateway, PWA, and Feishu / Bark / Webhook push notifications.
-# Consumes the `dkBots` Cordis service provided by `dk-dsh-bots`; disabled by default.
-- insert:
-    - id: dk-dsh-edge-gateway
-      name: dk-dsh-edge-gateway
-      config: {}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -198,4 +198,133 @@ test('edge-cli manages Feishu credentials and targets without echoing secrets', 
   assert.equal(cleared.configured, false)
   assert.equal(run('feishu', 'status').configured, false)
   assert.equal(run('status').feishuConfigured, false)
+})
+
+test('edge-cli manages feishu auto-provision and unlimited (0) user quotas without echoing secrets', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-cli-auto-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const configPath = join(dir, 'config.json')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const runRaw = (...args) => execFileSync(
+    process.execPath,
+    [CLI, '--db', dbPath, '--config', configPath, ...args],
+    { encoding: 'utf8' },
+  )
+  const run = (...args) => JSON.parse(runRaw(...args))
+
+  const secret = 'fs_super_secret_value_123'
+  const setRaw = runRaw(
+    'feishu', 'set',
+    '--app-id', 'cli_demo_app',
+    '--app-secret', secret,
+    '--web-url', 'https://bot.example.com',
+  )
+  assert.equal(setRaw.includes(secret), false)
+
+  // Enabling auto-provision without bots fails cleanly
+  assert.throws(() => runRaw('feishu', 'auto-provision', '--enable'))
+
+  const enabledRaw = runRaw(
+    'feishu', 'auto-provision',
+    '--enable',
+    '--bots', 'b1, b2, b1',
+    '--rate', '0',
+    '--daily', '0',
+    '--concurrent', '0',
+    '--push-privacy', 'minimal',
+  )
+  assert.equal(enabledRaw.includes(secret), false)
+  const enabled = JSON.parse(enabledRaw)
+  assert.equal(enabled.ok, true)
+  assert.equal(enabled.feishu.autoProvision, true)
+  assert.deepEqual(enabled.feishu.defaultBotIds, ['b1', 'b2'])
+  assert.equal(enabled.feishu.defaultRateLimitPerMin, 0)
+  assert.equal(enabled.feishu.defaultDailyQuota, 0)
+  assert.equal(enabled.feishu.defaultMaxConcurrentRuns, 0)
+  assert.equal(enabled.feishu.defaultPushPrivacy, 'minimal')
+
+  const statusRaw = runRaw('feishu', 'status')
+  assert.equal(statusRaw.includes(secret), false)
+  const status = JSON.parse(statusRaw)
+  assert.equal(status.autoProvision, true)
+  assert.deepEqual(status.defaultBotIds, ['b1', 'b2'])
+
+  const disabledRaw = runRaw('feishu', 'auto-provision', '--disable')
+  assert.equal(disabledRaw.includes(secret), false)
+  const disabled = JSON.parse(disabledRaw)
+  assert.equal(disabled.feishu.autoProvision, false)
+  assert.deepEqual(disabled.feishu.defaultBotIds, ['b1', 'b2'])
+  assert.equal(disabled.feishu.hasSecret, true)
+
+  const added = run('user', 'add', '--id', 'alice', '--name', 'Alice', '--rate', '0', '--daily', '0', '--concurrent', '0')
+  assert.equal(added.rateLimitPerMin, 0)
+  assert.equal(added.dailyQuota, 0)
+  assert.equal(added.maxConcurrentRuns, 0)
+
+  const tightened = run('user', 'quota', '--id', 'alice', '--rate', '15', '--daily', '50', '--concurrent', '2')
+  assert.equal(tightened.rateLimitPerMin, 15)
+  assert.equal(tightened.dailyQuota, 50)
+  assert.equal(tightened.maxConcurrentRuns, 2)
+
+  const reset = run('user', 'quota', '--id', 'alice', '--rate', '0', '--daily', '0', '--concurrent', '0')
+  assert.equal(reset.rateLimitPerMin, 0)
+  assert.equal(reset.dailyQuota, 0)
+  assert.equal(reset.maxConcurrentRuns, 0)
+})
+
+test('edge-cli install/uninstall copies pure addon files, strips DSH bundle metadata, preserves Feishu secret safely, and updates status', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-cli-install-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const configPath = join(dir, 'config.json')
+  const addonDir = join(dir, 'addon')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const runRaw = (...args) => execFileSync(
+    process.execPath,
+    [CLI, '--db', dbPath, '--config', configPath, ...args],
+    { encoding: 'utf8' },
+  )
+  const run = (...args) => JSON.parse(runRaw(...args))
+
+  const secret = 'fs_super_secret_value_123'
+  runRaw('feishu', 'set', '--app-id', 'cli_demo_app', '--app-secret', secret, '--web-url', 'https://bot.example.com')
+
+  const statusBefore = run('status')
+  assert.equal(statusBefore.installed, false)
+  assert.equal(statusBefore.addonDir, addonDir)
+
+  const installRaw = runRaw('install', '--port', '17955')
+  assert.equal(installRaw.includes(secret), false)
+  const installed = JSON.parse(installRaw)
+  assert.equal(installed.ok, true)
+  assert.equal(installed.installed, true)
+  assert.equal(installed.enabled, true)
+  assert.equal(installed.port, 17955)
+  assert.equal(installed.addonDir, addonDir)
+  assert.equal(installed.feishu.hasSecret, true)
+
+  assert.equal(existsSync(join(addonDir, 'index.js')), true)
+  assert.equal(existsSync(join(addonDir, 'src', 'server.js')), true)
+  assert.equal(existsSync(join(addonDir, 'bin', 'edge-cli.mjs')), true)
+  assert.equal(existsSync(join(addonDir, 'cordis.patch.yml')), false)
+  assert.equal(lstatSync(addonDir).isSymbolicLink(), false)
+  assert.equal(lstatSync(join(addonDir, 'index.js')).isSymbolicLink(), false)
+  const addonPkg = JSON.parse(readFileSync(join(addonDir, 'package.json'), 'utf8'))
+  assert.equal('dsh' in addonPkg, false)
+
+  const statusAfterInstall = run('status')
+  assert.equal(statusAfterInstall.installed, true)
+  assert.equal(statusAfterInstall.enabled, true)
+  assert.equal(statusAfterInstall.feishuConfigured, true)
+
+  const uninstalled = run('uninstall')
+  assert.equal(uninstalled.ok, true)
+  assert.equal(uninstalled.installed, false)
+  assert.equal(uninstalled.removed, true)
+  assert.equal(existsSync(addonDir), false)
+
+  const statusAfterUninstall = run('status')
+  assert.equal(statusAfterUninstall.installed, false)
+  assert.equal(statusAfterUninstall.enabled, false)
 })

@@ -1,19 +1,23 @@
 # `dk-dsh-edge-gateway` 移动 Web（PWA）与极简公网接入指南
 
-本文档对应可选独立 DSH 插件 `packages/dk-dsh-edge-gateway/`（通过 `ctx.inject(['dkBots'])` 消费 `dk-dsh-bots` 暴露的 `dkBots` 服务门面，**不随 `dk-dsh-bots` 默认安装**）：
-- 按需将 `packages/dk-dsh-edge-gateway` 安装到现有桌面版 DSH profile；
+本文档对应 `dk-dsh-bots` 的选配扩展模块 `packages/dk-dsh-edge-gateway/`（**不是独立的 DSH 插件**，DSH profile 里永远只需要装 `dk-dsh-bots` 一个插件；本模块不随 `dk-dsh-bots-*.tgz` 默认安装）：
+- 通过 `edge-cli.mjs install` 将本模块安装到 `$DSH_HOME/dk-dsh-gateway/addon/`，由 `dk-dsh-bots` 启动时自动动态加载并注入 `dkBots` 门面；
+- 升级或重装 `dk-dsh-bots-*.tgz` 后，数据目录中的选配网关仍会保留并自动拉起；
 - 通过 `$DSH_HOME/dk-dsh-gateway/config.json` 开关按需启停；
 - 公网反向代理（如 Caddy）与加密隧道（如 `frps` / `frpc`）仅回源本机 `127.0.0.1:17900`。
 
-## 1. 在现有桌面版 DSH 中开启可选网关
+## 1. 在现有桌面版 DSH 中选配安装并开启网关
 
-网关默认**关闭**（零 SQLite、零监听端口、零事件监听器）。安装 `packages/dk-dsh-edge-gateway` 后，需要对外开放时执行：
+网关默认**未安装且关闭**（零 SQLite、零监听端口、零事件监听器）。需要对外开放时执行：
 
 ```bash
 EDGE_CLI="node <repo-path>/packages/dk-dsh-edge-gateway/bin/edge-cli.mjs"
 
-# 1. 开启内置网关开关（写入 ~/.dsh/dk-dsh-gateway/config.json，重启桌面版 DSH 后生效）
-$EDGE_CLI enable --port 17900
+# 1. 选配安装到 ~/.dsh/dk-dsh-gateway/addon/ 并写入启用开关（重启桌面版 DSH 后由 dk-dsh-bots 自动拉起）
+$EDGE_CLI install --port 17900
+
+# 仅切换开关（不重新复制文件）
+# $EDGE_CLI enable --port 17900
 
 # 2. 新增成员、签发 Token、授权白名单 Bot（未授权 Bot 一律 404）
 $EDGE_CLI user add --id alice --name Alice --rate 30 --daily 200 --concurrent 4
@@ -27,9 +31,10 @@ $EDGE_CLI push set --user alice \
   --web-url "https://bot.example.com"
 $EDGE_CLI push test --user alice
 
-# 4. 状态与关闭
+# 4. 状态、关闭与卸载
 $EDGE_CLI status
 $EDGE_CLI disable
+$EDGE_CLI uninstall
 ```
 
 > 安全提醒：开放给外网成员的 Bot 请在桌面版 DSH 中关闭宿主机写盘与 Shell 权限，并为该 Bot 指定独立工作目录。DSH 桌面/管理面 `3180` 绝不接入公网隧道。
@@ -66,7 +71,37 @@ $EDGE_CLI push test --user alice
 > - **白名单与会话吊销**：使用 `user bind-feishu --id <userId> --open-id <ou_...>` / `user unbind-feishu --id <userId>` 管理成员绑定（`push set --driver feishu` 会在未绑定时自动同步 `open_id`）；使用 `session revoke --user <userId>` 一键吊销该成员全部网页会话。
 > - **`linkMode`**：默认 `web_app` 生成 `https://applink.feishu.cn/client/web_app/open?appId=...&mode=appCenter&path=...`（飞书内全屏直达对应 Bot 会话）；若个别移动端版本对 `path` query 兼容不佳，可改用 `--link-mode web_url`（需配合 `--web-url`）降级为 `web_url/open?url=...`。
 > - **隐私与安全**：卡片正文一律使用 `plain_text`（防 `@all` / 链接注入），`minimal` 档位下 `replyText` 与失败 `error.message` 均不会发往飞书；配置飞书凭证后，网关会自动把首页 CSP 的 `frame-ancestors` 从 `'none'` 放宽为 `'self' https://*.feishu.cn https://*.larksuite.com` 以兼容飞书桌面端嵌入打开，未配置飞书时保持 `'none'`。
-> - **环境变量覆盖**：除 `config.json` 外，也支持 `DK_EDGE_FEISHU_APP_ID`、`DK_EDGE_FEISHU_APP_SECRET`、`DK_EDGE_FEISHU_API_BASE`、`DK_EDGE_FEISHU_AUTHORIZE_BASE`、`DK_EDGE_FEISHU_LINK_MODE`、`DK_EDGE_FEISHU_WEB_URL`、`DK_EDGE_FEISHU_AUTH_ONLY`。
+> - **环境变量覆盖**：除 `config.json` 外，也支持 `DK_EDGE_FEISHU_APP_ID`、`DK_EDGE_FEISHU_APP_SECRET`、`DK_EDGE_FEISHU_API_BASE`、`DK_EDGE_FEISHU_AUTHORIZE_BASE`、`DK_EDGE_FEISHU_LINK_MODE`、`DK_EDGE_FEISHU_WEB_URL`、`DK_EDGE_FEISHU_AUTH_ONLY`、`DK_EDGE_FEISHU_AUTO_PROVISION`、`DK_EDGE_FEISHU_DEFAULT_BOTS`、`DK_EDGE_FEISHU_DEFAULT_RATE`、`DK_EDGE_FEISHU_DEFAULT_DAILY`、`DK_EDGE_FEISHU_DEFAULT_CONCURRENT`、`DK_EDGE_FEISHU_DEFAULT_PUSH_PRIVACY`。
+> - **选配托管说明**：`dk-dsh-edge-gateway` 属于 `dk-dsh-bots` 的选配安装（不随 `dk-dsh-bots-*.tgz` 默认安装，也**不要**作为独立插件装进 DSH profile）。执行 `$EDGE_CLI install` 会把纯文件副本装到 `~/.dsh/dk-dsh-gateway/addon/`，之后由 `dk-dsh-bots` 启动时自动加载并随主包升级保留；执行 `$EDGE_CLI uninstall` 可卸载并关闭。
+
+#### 团队直接免登模式（共享公共 Bot，无需逐个绑 `open_id`）
+
+如果希望飞书开放平台「应用可用范围」内的同事点开应用就能直接使用，无需管理员逐个查询 `open_id` 和敲 CLI，可以开启自动准入模式：
+
+```bash
+EDGE_CLI="node <repo-path>/packages/dk-dsh-edge-gateway/bin/edge-cli.mjs"
+
+# 开启团队免登并指定对全员开放的共享公共 Bot（默认配额 0 = 不限制；重启 DSH 后生效）
+$EDGE_CLI feishu auto-provision --enable --bots "<botId1>,<botId2>" --rate 0 --daily 0 --concurrent 0 --push-privacy minimal
+
+# 查看当前配置
+$EDGE_CLI feishu status
+
+# 随时关闭免登（退回严格白名单）
+$EDGE_CLI feishu auto-provision --disable
+
+# 单独调整某个成员的限流/配额（0 = 不限制）
+$EDGE_CLI user quota --id "feishu_ou_xxxxxxxxxxxx" --rate 20 --daily 100 --concurrent 2
+
+# 停用并立即踢掉某个成员的登录态（停用后即使再走 OAuth 回调也会被拦截）
+$EDGE_CLI user disable --id "feishu_ou_xxxxxxxxxxxx"
+$EDGE_CLI session revoke --user "feishu_ou_xxxxxxxxxxxx"
+```
+
+> 行为说明：
+> - 同事首次从飞书登录通过后，会自动创建 `feishu_<open_id>` 账号、同步飞书昵称并绑定飞书任务完成卡片推送；每次访问自动获得 `defaultBotIds` 中共享公共 Bot 的完整使用与设置权限（仍禁止改权限/工作目录/主 Bot 身份与删除 Bot）。
+> - 所有发往配置为公共共享 Bot 的消息都会自动带 `[姓名] ` 前缀（即使当前只有一人登录）。
+> - 三个配额字段（`rateLimitPerMin`、`dailyQuota`、`maxConcurrentRuns`）设为 `0` 时显式表示**不限制**。
 
 ## 2. 移动 Web（PWA）与 iOS「添加到主屏幕」
 

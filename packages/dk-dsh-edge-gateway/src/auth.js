@@ -157,6 +157,9 @@ export function createGatewayAuth(store, {
       if (cookieRes.present || hasAuthHeader) {
         recordAuthFailure(ip, ts)
       }
+      if (cookieRes.present && cookieRes.code === 'edge/user-disabled') {
+        return cookieRes
+      }
       return {
         ok: false,
         status: 401,
@@ -195,6 +198,7 @@ export function createGatewayAuth(store, {
   }
 
   function checkRateLimit(user) {
+    if (user.rateLimitPerMin === 0) return { ok: true }
     const ts = now()
     const limit = Number.isInteger(user.rateLimitPerMin) && user.rateLimitPerMin > 0 ? user.rateLimitPerMin : 30
     let timestamps = rateByUser.get(user.id) ?? []

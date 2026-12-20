@@ -175,6 +175,13 @@ export function createEdgeRequestHandler({
   const assetCache = new Map()
   const feishuCfg = normalizeFeishuConfig(feishu)
   const feishuAuthOnly = Boolean(feishuCfg?.authOnly)
+  const publicBotIds = new Set(feishuCfg?.autoProvision ? feishuCfg.defaultBotIds : [])
+  const hasPublicBotAccess = authResult => publicBotIds.size > 0 && Boolean(authResult?.user?.feishuOpenId || authResult?.authType === 'cookie')
+  const canAccessBot = (authResult, botId) => store.hasGrant(authResult.user.id, botId) || (hasPublicBotAccess(authResult) && publicBotIds.has(botId))
+  const listAccessibleBotIds = authResult => new Set([
+    ...store.listGrantedBotIds(authResult.user.id),
+    ...(hasPublicBotAccess(authResult) ? publicBotIds : []),
+  ])
   const pwaCsp = buildPwaCsp(Boolean(feishuCfg))
   const oauthStates = new Map()
   const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
@@ -320,6 +327,7 @@ export function createEdgeRequestHandler({
         return sendJson(res, 200, {
           authMode: feishuAuthOnly ? 'feishu' : 'token',
           feishuEnabled: Boolean(feishuCfg),
+          ...(feishuCfg?.autoProvision ? { feishuAutoProvision: true } : {}),
         })
       }
 
@@ -406,9 +414,33 @@ export function createEdgeRequestHandler({
         if (!exchanged.ok) {
           return sendRedirect(res, '/?auth_error=oauth_failed', { 'set-cookie': clearStateCookie })
         }
-        const matchedUser = store.getUserByFeishuOpenId?.(exchanged.openId)
-        if (!matchedUser || !matchedUser.enabled) {
+        let matchedUser = store.getUserByFeishuOpenId?.(exchanged.openId)
+        if (!matchedUser && feishuCfg.autoProvision) {
+          const provisioned = store.ensureFeishuUser?.({
+            openId: exchanged.openId,
+            name: exchanged.name,
+            rateLimitPerMin: feishuCfg.defaultRateLimitPerMin,
+            dailyQuota: feishuCfg.defaultDailyQuota,
+            maxConcurrentRuns: feishuCfg.defaultMaxConcurrentRuns,
+            defaultPushPrivacy: feishuCfg.defaultPushPrivacy,
+            webBaseUrl: feishuCfg.webBaseUrl,
+          })
+          matchedUser = provisioned?.user ?? null
+        } else if (
+          matchedUser
+          && matchedUser.enabled
+          && feishuCfg.autoProvision
+          && matchedUser.id.startsWith('feishu_')
+          && exchanged.name
+          && exchanged.name !== matchedUser.name
+        ) {
+          store.updateUserName?.(matchedUser.id, exchanged.name)
+        }
+        if (!matchedUser) {
           return sendRedirect(res, '/?auth_error=not_authorized', { 'set-cookie': clearStateCookie })
+        }
+        if (!matchedUser.enabled) {
+          return sendRedirect(res, '/?auth_error=user_disabled', { 'set-cookie': clearStateCookie })
         }
         store.pruneExpiredWebSessions?.()
         const { raw: sessionRaw, tokenHash: sessionHash } = generateWebSessionToken()
@@ -477,7 +509,7 @@ export function createEdgeRequestHandler({
       if (pathname === '/v1/sync') {
         if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
         const hostState = backend.getHostState()
-        const granted = new Set(store.listGrantedBotIds(userId))
+        const granted = listAccessibleBotIds(authResult)
         const allBots = await backend.listBots()
         const bots = allBots
           .filter(bot => granted.has(bot.id))
@@ -527,7 +559,7 @@ export function createEdgeRequestHandler({
           return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
         }
         const botId = decodeURIComponent(turnMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         const bot = await backend.getBot(botId)
         if (!bot) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         const body = await readJsonBody(req)
@@ -577,7 +609,7 @@ export function createEdgeRequestHandler({
       if (msgMatch) {
         if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
         const botId = decodeURIComponent(msgMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         const after = url.searchParams.get('after') ?? undefined
         const before = url.searchParams.get('before') ?? undefined
         if (after && before) {
@@ -593,7 +625,7 @@ export function createEdgeRequestHandler({
       const settingsMatch = /^\/v1\/bots\/([^/]+)\/settings$/.exec(pathname)
       if (settingsMatch) {
         const botId = decodeURIComponent(settingsMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         if (method === 'GET') {
           if (typeof backend.getBotSettings !== 'function') {
             return sendError(res, 501, 'edge/not-supported', 'Bot settings are not available on this backend.')
@@ -628,7 +660,7 @@ export function createEdgeRequestHandler({
           return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
         }
         const botId = decodeURIComponent(capMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         if (typeof backend.setBotCapability !== 'function') {
           return sendError(res, 501, 'edge/not-supported', 'Bot capability management is not available on this backend.')
         }
@@ -640,7 +672,7 @@ export function createEdgeRequestHandler({
       const memMatch = /^\/v1\/bots\/([^/]+)\/memory$/.exec(pathname)
       if (memMatch) {
         const botId = decodeURIComponent(memMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         if (method === 'GET') {
           if (typeof backend.listBotMemory !== 'function') {
             return sendError(res, 501, 'edge/not-supported', 'Bot memory is not available on this backend.')
@@ -665,7 +697,7 @@ export function createEdgeRequestHandler({
       const schedMatch = /^\/v1\/bots\/([^/]+)\/schedules$/.exec(pathname)
       if (schedMatch) {
         const botId = decodeURIComponent(schedMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         if (method === 'GET') {
           if (typeof backend.listBotSchedules !== 'function') {
             return sendError(res, 501, 'edge/not-supported', 'Bot schedules are not available on this backend.')
@@ -694,7 +726,7 @@ export function createEdgeRequestHandler({
           return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
         }
         const botId = decodeURIComponent(newPartMatch[1])
-        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         if (typeof backend.startNewPart !== 'function') {
           return sendError(res, 501, 'edge/not-supported', 'Starting a new conversation part is not available on this backend.')
         }

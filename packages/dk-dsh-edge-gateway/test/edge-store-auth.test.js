@@ -208,3 +208,54 @@ test('Feishu open_id binding, web_sessions lifecycle, and authOnlyFeishu cookie-
   assert.equal(store.setUserFeishuOpenId('u1', null), true)
   assert.equal(store.getUserByFeishuOpenId('ou_alice'), null)
 })
+
+test('unlimited (0) rate limit, ensureFeishuUser lifecycle, and updateUserQuotas', (t) => {
+  const { store } = withTempStore(t)
+  const provisioned = store.ensureFeishuUser({
+    openId: 'ou_team_1',
+    name: '张三',
+    rateLimitPerMin: 0,
+    dailyQuota: 0,
+    maxConcurrentRuns: 0,
+    defaultPushPrivacy: 'minimal',
+    webBaseUrl: 'https://bot.example.com',
+  })
+  assert.equal(provisioned.created, true)
+  assert.equal(provisioned.user.id, 'feishu_ou_team_1')
+  assert.equal(provisioned.user.name, '张三')
+  assert.equal(provisioned.user.feishuOpenId, 'ou_team_1')
+  assert.equal(provisioned.user.rateLimitPerMin, 0)
+  assert.equal(provisioned.user.dailyQuota, 0)
+  assert.equal(provisioned.user.maxConcurrentRuns, 0)
+
+  const pushTarget = store.getPushTarget('feishu_ou_team_1')
+  assert.equal(pushTarget.driver, 'feishu')
+  assert.equal(pushTarget.endpointUrl, 'feishu://open_id/ou_team_1')
+  assert.equal(pushTarget.privacyMode, 'minimal')
+  assert.equal(pushTarget.webBaseUrl, 'https://bot.example.com')
+
+  // Unlimited rateLimitPerMin (0) never triggers 429
+  const auth = createGatewayAuth(store, { now: () => 1_000_000 })
+  for (let i = 0; i < 50; i += 1) {
+    assert.equal(auth.checkRateLimit(provisioned.user).ok, true)
+  }
+
+  // Subsequent login refreshes display name for auto-provisioned user
+  const refreshed = store.ensureFeishuUser({ openId: 'ou_team_1', name: '张三丰' })
+  assert.equal(refreshed.created, false)
+  assert.equal(refreshed.user.name, '张三丰')
+
+  // updateUserQuotas updates only specified fields and returns null for missing user
+  const updated = store.updateUserQuotas('feishu_ou_team_1', { rateLimitPerMin: 20, dailyQuota: 100 })
+  assert.equal(updated.rateLimitPerMin, 20)
+  assert.equal(updated.dailyQuota, 100)
+  assert.equal(updated.maxConcurrentRuns, 0)
+  assert.equal(store.updateUserQuotas('missing', { rateLimitPerMin: 1 }), null)
+
+  // Disabled user stays disabled on subsequent ensureFeishuUser call
+  assert.equal(store.setUserEnabled('feishu_ou_team_1', false), true)
+  const stillDisabled = store.ensureFeishuUser({ openId: 'ou_team_1', name: 'Renamed While Disabled' })
+  assert.equal(stillDisabled.created, false)
+  assert.equal(stillDisabled.user.enabled, false)
+  assert.equal(stillDisabled.user.name, '张三丰')
+})

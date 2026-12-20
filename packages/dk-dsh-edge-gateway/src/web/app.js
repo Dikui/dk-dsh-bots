@@ -106,6 +106,7 @@ const FEISHU_AUTH_ERRORS = new Map([
   ['invalid_state', '登录请求已过期或校验失败，请重新点击飞书登录。'],
   ['oauth_failed', '飞书身份校验失败，请稍后重试。'],
   ['not_authorized', '当前飞书账号不在白名单中，请联系管理员绑定 open_id。'],
+  ['user_disabled', '该飞书账号已被管理员停用，请联系管理员恢复。'],
   ['not_configured', '当前中台尚未配置飞书应用凭证。'],
 ])
 
@@ -382,6 +383,7 @@ const state = {
   uiKit: FALLBACK_KIT,
   authMode: 'token',
   feishuEnabled: false,
+  feishuAutoProvision: false,
   token: localStorage.getItem(TOKEN_KEY) || '',
   user: null,
   writable: true,
@@ -428,6 +430,7 @@ const els = {
   loginBrandMark: document.getElementById('login-brand-mark'),
   feishuLoginPanel: document.getElementById('feishu-login-panel'),
   feishuLoginError: document.getElementById('feishu-login-error'),
+  feishuLoginHint: document.getElementById('feishu-login-hint'),
   btnFeishuLogin: document.getElementById('btn-feishu-login'),
   loginForm: document.getElementById('login-form'),
   tokenInput: document.getElementById('token-input'),
@@ -836,7 +839,9 @@ function renderStatusMeta() {
   els.gwStatusText.textContent = readOnly ? '只读' : '在线'
   els.settingsWritable.textContent = readOnly ? '只读' : '正常可写'
   els.settingsUser.textContent = state.user ? `${state.user.name} (${state.user.id})` : '—'
-  els.settingsAuthMode.textContent = state.authMode === 'feishu' ? '飞书企业白名单' : '个人访问 Token'
+  els.settingsAuthMode.textContent = state.authMode === 'feishu'
+    ? (state.feishuAutoProvision ? '飞书企业应用免登' : '飞书企业白名单')
+    : '个人访问 Token'
   els.settingsRevision.textContent = `r${state.revision}`
 }
 
@@ -3060,6 +3065,7 @@ async function bootstrap() {
   if (authRes.status === 'fulfilled' && authRes.value) {
     state.authMode = authRes.value.authMode === 'feishu' ? 'feishu' : 'token'
     state.feishuEnabled = Boolean(authRes.value.feishuEnabled)
+    state.feishuAutoProvision = Boolean(authRes.value.feishuAutoProvision)
   }
 
   if (state.authMode === 'feishu') {
@@ -3067,6 +3073,11 @@ async function bootstrap() {
     localStorage.removeItem(TOKEN_KEY)
     els.loginForm.hidden = true
     els.feishuLoginPanel.hidden = false
+    if (els.feishuLoginHint) {
+      els.feishuLoginHint.textContent = state.feishuAutoProvision
+        ? '飞书应用可见范围内成员可直接登录；点击后将跳转飞书完成身份校验。'
+        : '仅限企业白名单飞书成员访问；点击后将跳转飞书完成身份校验。'
+    }
     els.pushForm.hidden = true
     els.feishuPushCard.hidden = false
 

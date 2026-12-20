@@ -1,8 +1,9 @@
-// Standalone optional DSH plugin for the dk-dsh-bots Edge mobile gateway,
-// mobile Web PWA, and Feishu / Bark / Webhook push dispatcher.
-// Disabled by default: creates no SQLite file, binds no port, and registers no listeners
-// unless enabled via `config.enabled`, `DK_EDGE_GATEWAY=1`, or
-// `$DSH_HOME/dk-dsh-gateway/config.json` (`{ "enabled": true }`).
+// Optional dk-dsh-bots addon for the Edge mobile gateway, mobile Web PWA, and
+// Feishu / Bark / Webhook push dispatcher. Not installed as a standalone DSH plugin:
+// install into `$DSH_HOME/dk-dsh-gateway/addon/` via `bin/edge-cli.mjs install` and
+// `dk-dsh-bots` auto-loads it on startup. Disabled by default: creates no SQLite file,
+// binds no port, and registers no listeners unless enabled via `config.enabled`,
+// `DK_EDGE_GATEWAY=1`, or `$DSH_HOME/dk-dsh-gateway/config.json` (`{ "enabled": true }`).
 import { normalizeFeishuConfig } from './src/push.js'
 import { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT } from './src/server.js'
 import { defaultGatewayConfigPath, defaultGatewayDbPath, readGatewayConfig } from './src/store.js'
@@ -12,7 +13,7 @@ export const inject = ['dkBots']
 
 export { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT }
 
-export function resolveEdgeSettings(config = {}, dshHome = process.env.DSH_HOME) {
+export function resolveEdgeSettings(config = {}, dshHome = config?.dshHome ?? process.env.DSH_HOME) {
   const cfg = config && typeof config === 'object' ? config : {}
   const fileCfg = readGatewayConfig(cfg.configPath ?? defaultGatewayConfigPath(dshHome))
   let enabled = false
@@ -35,6 +36,12 @@ export function resolveEdgeSettings(config = {}, dshHome = process.env.DSH_HOME)
   } else if (process.env.DK_EDGE_FEISHU_AUTH_ONLY === '0' || process.env.DK_EDGE_FEISHU_AUTH_ONLY === 'false') {
     envAuthOnly = false
   }
+  let envAutoProvision
+  if (process.env.DK_EDGE_FEISHU_AUTO_PROVISION === '1' || process.env.DK_EDGE_FEISHU_AUTO_PROVISION === 'true') {
+    envAutoProvision = true
+  } else if (process.env.DK_EDGE_FEISHU_AUTO_PROVISION === '0' || process.env.DK_EDGE_FEISHU_AUTO_PROVISION === 'false') {
+    envAutoProvision = false
+  }
   const feishu = normalizeFeishuConfig({
     ...fileFeishu,
     ...(process.env.DK_EDGE_FEISHU_APP_ID ? { appId: process.env.DK_EDGE_FEISHU_APP_ID } : {}),
@@ -44,6 +51,12 @@ export function resolveEdgeSettings(config = {}, dshHome = process.env.DSH_HOME)
     ...(process.env.DK_EDGE_FEISHU_LINK_MODE ? { linkMode: process.env.DK_EDGE_FEISHU_LINK_MODE } : {}),
     ...(process.env.DK_EDGE_FEISHU_WEB_URL ? { webBaseUrl: process.env.DK_EDGE_FEISHU_WEB_URL } : {}),
     ...(envAuthOnly !== undefined ? { authOnly: envAuthOnly } : {}),
+    ...(envAutoProvision !== undefined ? { autoProvision: envAutoProvision } : {}),
+    ...(process.env.DK_EDGE_FEISHU_DEFAULT_BOTS ? { defaultBotIds: process.env.DK_EDGE_FEISHU_DEFAULT_BOTS } : {}),
+    ...(process.env.DK_EDGE_FEISHU_DEFAULT_RATE !== undefined && process.env.DK_EDGE_FEISHU_DEFAULT_RATE !== '' ? { defaultRateLimitPerMin: process.env.DK_EDGE_FEISHU_DEFAULT_RATE } : {}),
+    ...(process.env.DK_EDGE_FEISHU_DEFAULT_DAILY !== undefined && process.env.DK_EDGE_FEISHU_DEFAULT_DAILY !== '' ? { defaultDailyQuota: process.env.DK_EDGE_FEISHU_DEFAULT_DAILY } : {}),
+    ...(process.env.DK_EDGE_FEISHU_DEFAULT_CONCURRENT !== undefined && process.env.DK_EDGE_FEISHU_DEFAULT_CONCURRENT !== '' ? { defaultMaxConcurrentRuns: process.env.DK_EDGE_FEISHU_DEFAULT_CONCURRENT } : {}),
+    ...(process.env.DK_EDGE_FEISHU_DEFAULT_PUSH_PRIVACY ? { defaultPushPrivacy: process.env.DK_EDGE_FEISHU_DEFAULT_PUSH_PRIVACY } : {}),
     ...cfgFeishu,
   })
   return {
@@ -58,7 +71,7 @@ export function resolveEdgeSettings(config = {}, dshHome = process.env.DSH_HOME)
 }
 
 export function apply(ctx, config = {}) {
-  const settings = resolveEdgeSettings(config)
+  const settings = resolveEdgeSettings(config, config?.dshHome ?? process.env.DSH_HOME)
   if (!settings.enabled) return { enabled: false, dispose() {} }
 
   const backend = typeof ctx?.get === 'function' ? (ctx.get('dkBots') ?? ctx.dkBots) : ctx?.dkBots

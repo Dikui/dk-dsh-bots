@@ -17,6 +17,10 @@ export function defaultGatewayDir(dshHome) {
   return join(resolveDshHome(dshHome), 'dk-dsh-gateway')
 }
 
+export function defaultGatewayAddonDir(dshHome) {
+  return join(defaultGatewayDir(dshHome), 'addon')
+}
+
 export function defaultGatewayDbPath(dshHome) {
   return join(defaultGatewayDir(dshHome), 'gateway.sqlite')
 }
@@ -161,6 +165,12 @@ export function createGatewayStore(dbPath) {
       INSERT INTO users (id, name, enabled, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `),
+    insertFeishuUser: db.prepare(`
+      INSERT INTO users (id, name, enabled, feishu_open_id, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
+      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)
+    `),
+    updateUserName: db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?'),
+    updateUserQuotas: db.prepare('UPDATE users SET rate_limit_per_min = ?, daily_quota = ?, max_concurrent_runs = ?, updated_at = ? WHERE id = ?'),
     getUser: db.prepare('SELECT * FROM users WHERE id = ?'),
     getUserByFeishuOpenId: db.prepare('SELECT * FROM users WHERE feishu_open_id = ?'),
     getUserByFeishuPushTarget: db.prepare(`
@@ -318,6 +328,86 @@ export function createGatewayStore(dbPath) {
     setUserEnabled(id, enabled) {
       const res = stmts.setUserEnabled.run(enabled ? 1 : 0, Date.now(), id)
       return res.changes > 0
+    },
+    updateUserName(id, name) {
+      const cleanName = typeof name === 'string' ? name.trim() : ''
+      if (cleanName === '') return false
+      return stmts.updateUserName.run(cleanName, Date.now(), id).changes > 0
+    },
+    updateUserQuotas(id, { rateLimitPerMin, dailyQuota, maxConcurrentRuns } = {}) {
+      const current = stmts.getUser.get(id)
+      if (!current) return null
+      const nextRate = Number.isInteger(rateLimitPerMin) && rateLimitPerMin >= 0 ? rateLimitPerMin : current.rate_limit_per_min
+      const nextDaily = Number.isInteger(dailyQuota) && dailyQuota >= 0 ? dailyQuota : current.daily_quota
+      const nextConcurrent = Number.isInteger(maxConcurrentRuns) && maxConcurrentRuns >= 0 ? maxConcurrentRuns : current.max_concurrent_runs
+      stmts.updateUserQuotas.run(nextRate, nextDaily, nextConcurrent, Date.now(), id)
+      return mapUser(stmts.getUser.get(id))
+    },
+    ensureFeishuUser({
+      openId,
+      name = '',
+      rateLimitPerMin = 0,
+      dailyQuota = 0,
+      maxConcurrentRuns = 0,
+      defaultPushPrivacy = 'minimal',
+      webBaseUrl = null,
+    } = {}) {
+      const cleanOpenId = typeof openId === 'string' ? openId.trim() : ''
+      if (cleanOpenId === '') return { user: null, created: false }
+      const cleanName = typeof name === 'string' ? name.trim() : ''
+      const ensurePushTarget = (targetUserId) => {
+        if (stmts.getPushTarget.get(targetUserId)) return
+        stmts.upsertPushTarget.run(
+          targetUserId,
+          'feishu',
+          `feishu://open_id/${cleanOpenId}`,
+          defaultPushPrivacy === 'preview' ? 'preview' : 'minimal',
+          null,
+          '看Bot结果',
+          webBaseUrl || null,
+          1,
+          Date.now(),
+        )
+      }
+      const lookupByOpenId = () => {
+        const direct = stmts.getUserByFeishuOpenId.get(cleanOpenId)
+        if (direct) return mapUser(direct)
+        return mapUser(stmts.getUserByFeishuPushTarget.get(`feishu://open_id/${cleanOpenId}`))
+      }
+
+      const existing = lookupByOpenId()
+      if (existing) {
+        if (!existing.enabled) return { user: existing, created: false }
+        if (existing.id.startsWith('feishu_') && cleanName && cleanName !== existing.name) {
+          stmts.updateUserName.run(cleanName, Date.now(), existing.id)
+        }
+        return { user: mapUser(stmts.getUser.get(existing.id)), created: false }
+      }
+
+      const userId = `feishu_${cleanOpenId}`
+      const displayName = cleanName || cleanOpenId.slice(0, 12)
+      const byId = mapUser(stmts.getUser.get(userId))
+      if (byId) {
+        if (!byId.enabled) return { user: byId, created: false }
+        const now = Date.now()
+        stmts.setUserFeishuOpenId.run(cleanOpenId, now, userId)
+        if (cleanName && cleanName !== byId.name) {
+          stmts.updateUserName.run(cleanName, now, userId)
+        }
+        ensurePushTarget(userId)
+        return { user: mapUser(stmts.getUser.get(userId)), created: false }
+      }
+
+      const now = Date.now()
+      try {
+        stmts.insertFeishuUser.run(userId, displayName, cleanOpenId, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
+      } catch (err) {
+        const raced = lookupByOpenId() ?? mapUser(stmts.getUser.get(userId))
+        if (raced) return { user: raced, created: false }
+        throw err
+      }
+      ensurePushTarget(userId)
+      return { user: mapUser(stmts.getUser.get(userId)), created: true }
     },
     setUserFeishuOpenId(userId, openId) {
       const value = typeof openId === 'string' && openId.trim() !== '' ? openId.trim() : null
