@@ -151,12 +151,28 @@ export function install(rt) {
           if (ready.get(id)?.group !== group) await prepare(id, group)
         }
       }
+      let appliedDone = false
+      let rolledBack = false
+      let appliedEntries = []
+      let currentIds = []
+      let savedPolicies = []
+      let appliedFallback
+      let prevApplied
+      let hadPrevApplied = false
+      let prevSeq
+      let prevBotPerm = { present: false }
       const apply = () => {
         checkRequest()
         const current = sessionKinds()
         if ([...current].some(([id, group]) => ready.get(id)?.group !== group)) return undefined
         const applied = []
         const fallback = request.applied ?? botDefault()
+        prevApplied = request.applied
+        hadPrevApplied = Object.hasOwn(request, 'applied')
+        prevSeq = request.seq
+        prevBotPerm = Object.hasOwn(bot, 'permission')
+          ? { present: true, value: bot.permission }
+          : { present: false }
         try {
           for (const id of current.keys()) {
             const entry = ready.get(id)
@@ -180,12 +196,26 @@ export function install(rt) {
           }
           throw error
         }
-        for (const { id } of applied) if (rt.state?.approvalPolicies) delete rt.state.approvalPolicies[id]
+        savedPolicies = []
+        for (const { id } of applied) {
+          if (rt.state?.approvalPolicies) {
+            savedPolicies.push([id, Object.hasOwn(rt.state.approvalPolicies, id), rt.state.approvalPolicies[id]])
+            delete rt.state.approvalPolicies[id]
+          }
+        }
+        appliedEntries = applied
+        currentIds = [...current.keys()]
+        appliedFallback = fallback
         cancelReviews()
         bot.permission = wanted
         request.applied = wanted
         request.seq = mine
-        return Promise.all([...current.keys()].map(async id => {
+        appliedDone = true
+        return true
+      }
+      const finish = () => {
+        if (!appliedDone || rolledBack) return Promise.resolve()
+        return Promise.all(currentIds.map(async id => {
           try {
             await rt.closeLocalAgentSession?.(id, 'the permission mode changed')
           } catch (error) {
@@ -193,10 +223,33 @@ export function install(rt) {
           }
         }))
       }
+      const rollback = () => {
+        if (!appliedDone || rolledBack) return
+        rolledBack = true
+        if (request.seq !== mine) return
+        for (const { id, write } of appliedEntries) {
+          try {
+            write(roomOfSession(id)?.permission ?? appliedFallback, false)
+          } catch (restoreError) {
+            rt.warn('ds-bot: permission for %s not restored: %s', bot.name, restoreError)
+          }
+        }
+        if (rt.state?.approvalPolicies) {
+          for (const [id, hadOwn, value] of savedPolicies) {
+            if (hadOwn) rt.state.approvalPolicies[id] = value
+            else delete rt.state.approvalPolicies[id]
+          }
+        }
+        request.seq = prevSeq
+        if (hadPrevApplied) request.applied = prevApplied
+        else delete request.applied
+        if (prevBotPerm.present) bot.permission = prevBotPerm.value
+        else delete bot.permission
+      }
       const dispose = () => {
         if (--starting.edits === 0) stagedSessions.delete(bot)
       }
-      return { refresh, apply, dispose }
+      return { refresh, apply, finish, rollback, dispose }
     }
     // Only the non-staged edit can write after yielding; preserve newer room requests there.
     const groupRequests = new Map(groupSessions().map(id => [id, roomRequests.get(roomOfSession(id))]))
@@ -253,6 +306,9 @@ export function install(rt) {
     }
     await groups(error => rt.warn('ds-bot: permission for %s in a group not applied: %s', bot.name, error))
   }
+
+  // A Bot's preset, or null when cleared to the team/host default.
+  const cleanBotPermission = name => (name === null || name === '' ? null : checkPreset(name, 'a Bot\'s'))
 
   // A group's preset, or null when each member uses its own.
   const cleanRoomPermission = name => (name === null || name === '' ? null : checkPreset(name, 'a group\'s'))
@@ -509,5 +565,5 @@ export function install(rt) {
   const forgetBotPermissions = botId => requests.delete(botId)
 
   const prepareBotPermission = (bot, name) => setPermission(bot, name, true)
-  Object.assign(rt, { permissionCatalog, applyPermission, setPermission, prepareBotPermission, cleanRoomPermission, setRoomPermission, forgetBotPermissions, applyReviewPolicy, isFullAccessSession })
+  Object.assign(rt, { permissionCatalog, applyPermission, setPermission, prepareBotPermission, cleanBotPermission, cleanRoomPermission, setRoomPermission, forgetBotPermissions, applyReviewPolicy, isFullAccessSession })
 }

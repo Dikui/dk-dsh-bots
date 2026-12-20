@@ -1319,7 +1319,7 @@ test('markdown-image still opens workspace images from a nonmember Main Bot in a
   }
 })
 
-test('markdown-image blocks images nested in a private Bot folder inside a shared workspace', async (t) => {
+test('markdown-image serves images inside a shared workspace even with a legacy private Bot flag', async (t) => {
   const { call, rt, stop } = start()
   t.after(stop)
   const { chief, writer, room } = await team(call)
@@ -1330,18 +1330,16 @@ test('markdown-image blocks images nested in a private Bot folder inside a share
   const nestedImage = join(nestedPrivate, 'charts', 'plot.png')
   writeFileSync(nestedImage, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
   writeFileSync(join(shared, 'open.png'), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 7]))
-  // The writer is a private Bot whose work folder sits *inside* the group's
-  // shared workspace: containment in the workspace must not make its images
-  // readable for the group.
+  // Legacy `private: true` no longer isolates Bot folders inside a shared workspace.
   rt.state.bots[writer.id].private = true
   rt.state.bots[writer.id].workDir = nestedPrivate
   rt.state.rooms[room.id].workDir = shared
   const groupId = rt.sessionOfRoom(rt.state.rooms[room.id])
 
   const relative = await call('markdown-image', { sessionId: groupId, botId: writer.id, path: './writer-notes/charts/plot.png' })
-  assert.deepEqual([relative.ok, relative.error?.code], [false, 'bot/forbidden'])
+  assert.equal(relative.ok, true)
   const absolute = await call('markdown-image', { sessionId: groupId, botId: writer.id, path: nestedImage })
-  assert.deepEqual([absolute.ok, absolute.error?.code], [false, 'bot/forbidden'])
+  assert.equal(absolute.ok, true)
 
   // Ordinary images in the same shared workspace are still served to the group.
   const open = await call('markdown-image', { sessionId: groupId, botId: chief, path: './open.png' })
@@ -1965,7 +1963,7 @@ test('room-chat emits FileRef-compliant files with name and locator for group pr
   assert.equal(Buffer.from(dl.value.bytes, 'base64').toString('utf8'), '# Summary\nAll good.')
 })
 
-test('file-download rejects presented files in private Bot folders, protected data roots, and unowned sessions', async (t) => {
+test('file-download allows legacy private Bot folders while rejecting protected data roots and unowned sessions', async (t) => {
   const { call, ctx, history, rt, stop } = start()
   t.after(stop)
   const { chief, writer, room } = await team(call)
@@ -1991,9 +1989,8 @@ test('file-download rejects presented files in private Bot folders, protected da
   ctx.sessions.get = id => (id === memberSession ? { seq: 4 } : { seq: 2 })
 
   const privDl = await call('file-download', { sessionId: memberSession, seq: 3, index: 0, offset: 0 })
-  assert.equal(privDl.ok, false)
-  assert.equal(privDl.error.code, 'bot/not-found')
-  assert.match(privDl.error.message, /no longer available/)
+  assert.equal(privDl.ok, true)
+  assert.equal(Buffer.from(privDl.value.bytes, 'base64').toString('utf8'), 'top secret')
 
   const dataDl = await call('file-download', { sessionId: memberSession, seq: 3, index: 1, offset: 0 })
   assert.equal(dataDl.ok, false)

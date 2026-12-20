@@ -127,7 +127,7 @@ test('roomDelegationsView projects only room-visible active and recent settled c
     meta: { kind: 'room_report' },
   })
 
-  // Private target Bot work — must be excluded.
+  // Work for a Bot with legacy `private: true` — Bot-to-Bot privacy isolation was removed, so room-visible works remain visible.
   db.createWork({
     workId: 'priv-target',
     kind: 'room_work',
@@ -139,7 +139,7 @@ test('roomDelegationsView projects only room-visible active and recent settled c
     meta: { kind: 'room_call', callerBotId: 'a' },
   })
 
-  // Private caller Bot work — must be excluded.
+  // Work called by a Bot with legacy `private: true` — remains visible now.
   db.createWork({
     workId: 'priv-caller',
     kind: 'room_work',
@@ -176,7 +176,7 @@ test('roomDelegationsView projects only room-visible active and recent settled c
     meta: { kind: 'room_call', callerBotId: 'a' },
   })
 
-  // A private Bot's own work — must be excluded.
+  // Room-visible work owned by a Bot with legacy `private: true` — remains visible now.
   db.createWork({
     workId: 'priv-bot-own',
     kind: 'room_work',
@@ -272,19 +272,21 @@ test('roomDelegationsView projects only room-visible active and recent settled c
   const view = rt.roomDelegationsView()
   const rows = view.r1
   assert.ok(Array.isArray(rows))
-  assert.equal(rows.length, 4)
+  assert.equal(rows.length, 7)
 
-  // Active row comes first.
-  assert.equal(rows[0].id, 'call-active')
-  assert.equal(rows[0].botId, 'b')
-  assert.equal(rows[0].status, 'running')
-  assert.equal('title' in rows[0], false)
-  assert.equal('resultSummary' in rows[0], false)
-  assert.equal('meta' in rows[0], false)
-  assert.equal('finishedAt' in rows[0], false)
-  assert.equal('resultSeq' in rows[0], false)
-
+  // Active rows come first.
   const byId = Object.fromEntries(rows.map(row => [row.id, row]))
+  assert.ok(rows.slice(0, 4).every(row => row.status === 'running'))
+  assert.ok(rows.slice(4).every(row => row.status !== 'running'))
+  const callActive = byId['call-active']
+  assert.equal(callActive.botId, 'b')
+  assert.equal(callActive.status, 'running')
+  assert.equal('title' in callActive, false)
+  assert.equal('resultSummary' in callActive, false)
+  assert.equal('meta' in callActive, false)
+  assert.equal('finishedAt' in callActive, false)
+  assert.equal('resultSeq' in callActive, false)
+
   assert.equal(byId['call-done-valid'].status, 'done')
   assert.equal(byId['call-done-valid'].resultSeq, 10)
   assert.equal(typeof byId['call-done-valid'].finishedAt, 'number')
@@ -297,11 +299,12 @@ test('roomDelegationsView projects only room-visible active and recent settled c
   assert.equal(byId['call-done-wrong-bot'].status, 'done')
   assert.equal('resultSeq' in byId['call-done-wrong-bot'], false)
 
-  // The private cases are hidden by the visibility and private-Bot checks alone; the removed
-  // `rt.privacy?.isPrivacyScopedWork` branch never decided anything here.
+  // Explicit work visibility/privacyScoped still hide works, while legacy `bot.private` is ignored.
   assert.equal(byId['priv-scope'], undefined, 'a private, privacy-scoped work stays out')
   assert.equal(byId['priv-visibility-only'], undefined, 'visibility private alone keeps it out')
-  assert.equal(byId['priv-bot-own'], undefined, "a private Bot's own work stays out")
+  assert.equal(byId['priv-target'].status, 'running', 'legacy bot.private target stays visible')
+  assert.equal(byId['priv-caller'].status, 'running', 'legacy bot.private caller stays visible')
+  assert.equal(byId['priv-bot-own'].status, 'running', 'legacy bot.private own work stays visible')
 })
 
 test('roomDelegationsView caps recent settled rows at 12 per room', async (t) => {

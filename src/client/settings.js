@@ -28,7 +28,6 @@ import {
   CapabilitiesPage,
   CreateBot,
   GroupSettingsForm,
-  KeptPrivateSection,
   NewGroupForm,
   OverviewPage,
   DshModelsPage,
@@ -81,24 +80,6 @@ const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => r
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
 const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, 'bot-models': LayersIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon }
-
-// What each MEMORY.md holds by default, in characters of entry text.
-const MEMORY_SIZES = [
-  { scope: 'group', label: 'Group memory size', size: 12_000 },
-  { scope: 'bot', label: 'Bot memory size', size: 8_000 },
-  { scope: 'team', label: 'Team memory size', size: 4_000 },
-]
-function MemorySize({ label, value, save, disabled = false }) {
-  const [text, setText] = useState(String(value))
-  useEffect(() => setText(String(value)), [value])
-  const commit = () => {
-    if (disabled) return
-    const number = Number(text)
-    if (Number.isInteger(number) && number >= 1_000 && number <= 200_000 && number !== value) save(number)
-    else setText(String(value))
-  }
-  return h('input', { className: 'bt-input bt-set-number', type: 'number', min: 1_000, max: 200_000, step: 1_000, disabled, 'aria-label': label, value: text, onChange: event => setText(event.target.value), onBlur: commit, onKeyDown: event => { if (event.key === 'Enter') event.target.blur() } })
-}
 
 // Seconds a Bot's own chat waits for a command before it goes on in the background
 // (host default 5; the host checks the range again).
@@ -198,8 +179,6 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
         })) : null,
         h(SetRow, { key: 'learning-proposals', label: t('Automatic learning proposals'), settingId: 'learning-proposals' },
           h(Switch, { label: t('Automatic learning proposals'), on: prefs.learning !== false, disabled: readOnly, onChange: learning => run(actions.setPrefs({ learning })) })),
-        ...MEMORY_SIZES.map(({ scope, label, size }) => h(SetRow, { key: scope, label: t(label), settingId: `memory-limit-${scope}` },
-          h(MemorySize, { label: t(label), value: prefs.memoryLimits?.[scope] ?? size, disabled: readOnly, save: value => run(actions.setPrefs({ memoryLimits: { [scope]: value } })) }))),
         h(SetRow, { key: 'bg', label: t('Background commands after (seconds)'), settingId: 'background-after' },
           h(SecondsField, { label: t('Background commands after (seconds)'), value: prefs.backgroundAfterSec ?? BACKGROUND_AFTER_SEC, disabled: readOnly, save: backgroundAfterSec => run(actions.setPrefs({ backgroundAfterSec })) })),
         ...more.map(id => dshItem(dsh, id)),
@@ -299,11 +278,9 @@ function BotsPage({ roster, actions, run }) {
           bot.role ? h('span', { className: 'bt-tag' }, bot.role) : null,
           isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag' }, t('Main Bot')) : null,
           bot.hidden && !isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag' }, t('Hidden')) : null,
-          bot.private === true ? h('span', { className: 'bt-tag' }, t('Private')) : null,
           bot.blocked !== undefined ? h('span', { className: 'bt-tag', 'data-tone': 'warn' }, t('Needs fix')) : null),
         h('span', { className: 'bt-set-hint bt-set-bot-model' }, modelLine(bot, roster)),
         h('span', { className: 'bt-chevron' }, h(ChevronRightIcon))))),
-    h(KeptPrivateSection, { key: 'kept', roster, actions, run, Section: SetSection, Row: SetRow }),
   ]
 }
 

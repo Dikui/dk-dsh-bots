@@ -1,6 +1,6 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { BUNDLED_SKILL_RANK, isSkillName, renderSkillContent } from '@deepseek-ai/dsh-skill'
-import { evaluateTool } from './bot-access-policy.js'
+import { evaluateTool, normalizeDshAccess } from './bot-access-policy.js'
 import { serviceOf } from './services.js'
 
 const RUNTIME_SKILL_RANK = 250
@@ -78,11 +78,18 @@ export function installBotSkills(rt) {
       ? rt.botAccessPolicy.evaluateTool(id, name, opts)
       : evaluateTool(rt, id, name, opts)
   )
+  const isGlobalSkillsDisabled = id => {
+    const botId = rt.selfOf?.(id)
+    const bot = botId ? rt.botOf?.(botId) : undefined
+    return normalizeDshAccess(bot?.dshAccess).skills === false
+  }
   const isSkillsEnabled = id => Boolean(
     rt.isBotSession?.(id) && policyEvaluate(id, 'skill', { skipAllowlistCheck: true }).allow === true,
   )
   const inheritsGlobalSkills = id => Boolean(
-    rt.isBotSession?.(id) && policyEvaluate(id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true,
+    rt.isBotSession?.(id)
+    && !isGlobalSkillsDisabled(id)
+    && policyEvaluate(id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true,
   )
 
   const mountProviderIntoScope = (scope, skillsSvc, entry) => {

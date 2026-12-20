@@ -195,9 +195,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
   const isMainBot = isMainOf(roster, bot.id)
   const onlyMain = isMainBot && (roster.mainBotIds ?? []).length === 1
   const isTile = roster.mainBotId === bot.id
-  const inGroup = (roster.rooms ?? []).some(room => room.members?.includes(bot.id))
-  const privateHint = t('Other Bots cannot read its folder, memory or chats, and you approve what it shares with them.')
-  const privacyHint = bot.private === true ? privateHint : isMainBot ? t('A Main Bot cannot be private.') : inGroup ? t('Leave its group chats before making it private.') : !bot.workDir ? t('Choose a working folder of its own first.') : bot.extraDirs?.length ? t('Remove its extra folders first.') : privateHint
   const save = patch => (readOnly ? undefined : run(actions.updateBot(bot.id, patch)))
   const duplicate = () => (readOnly ? undefined : run(actions.duplicateBot(bot.id).then(copy => actions.openSession(copy.id))))
   const remove = () => { if (readOnly) return; if (confirming) void run(actions.deleteBot(bot.id)); else setConfirming(true) }
@@ -228,21 +225,13 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
       h(WorkingFolders, {
         workDir: bot.workDir,
         extraDirs: bot.extraDirs,
-        multiple: bot.private !== true,
+        multiple: true,
         actions,
         run,
         disabled: readOnly,
         onChange: patch => save(patch),
       })),
     h(ApprovalSettings, { target: bot, roster, Card }),
-    h(Card, { title: t('Privacy') },
-      h(SwitchRow, {
-        label: t('Private'),
-        hint: privacyHint,
-        on: bot.private === true,
-        disabled: readOnly || (bot.private !== true && (isMainBot || inGroup || !bot.workDir || bot.extraDirs?.length > 0)),
-        onChange: value => save({ private: value }),
-      })),
     h(BotCapabilitiesCard, { bot, roster, actions, run, Card, disabled: readOnly }),
     h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly }),
     roster.memory === false ? null : h(MemoryCard, { bot, actions }),
@@ -256,9 +245,9 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
             h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.openSettings('bots') }, t('Change')))
         : h(SwitchRow, {
           label: t('Main Bot'),
-          hint: bot.private === true ? t('A private Bot cannot be a Main Bot.') : t('Can create and change Bots, and runs every group chat.'),
+          hint: t('Can create and change Bots, and runs every group chat.'),
           on: isMainBot,
-          disabled: readOnly || bot.private === true,
+          disabled: readOnly,
           onChange: on => run(actions.setMain(bot.id, on)),
         })),
     // The Main Bot tile is always first and always shown, like in the context menu.
@@ -266,7 +255,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
       h(SwitchRow, { label: t('Pin'), on: bot.pinned === true, disabled: readOnly, onChange: pinned => run(actions.setFlags(bot.id, { pinned })) }),
       isMainBot ? null : h(SwitchRow, { label: t('Hide from sidebar'), hint: t('Search still finds it.'), on: bot.hidden === true, disabled: readOnly, onChange: hidden => run(actions.setFlags(bot.id, { hidden })) })),
     h(Card, { title: t('Manage') },
-      bot.private === true ? null : h('button', { type: 'button', className: 'bt-set-row bt-bs-row', disabled: readOnly, onClick: duplicate },
+      h('button', { type: 'button', className: 'bt-set-row bt-bs-row', disabled: readOnly, onClick: duplicate },
         h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Duplicate')), h('span', { className: 'bt-set-hint' }, t('A copy with the same job and model, and fresh memory.'))),
         h('span', { className: 'bt-chevron' }, h(ChevronRightIcon))),
       isMainBot ? null : h('button', { type: 'button', className: 'bt-set-row bt-bs-row bt-bs-danger', disabled: readOnly, 'data-confirm': confirming || undefined, onClick: remove },

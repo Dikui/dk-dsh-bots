@@ -34,10 +34,12 @@ const rerender = () => { idx = 0; concrete = expand(module.exports.CreateBot(pro
 // picks the way its list rows do: through onPick with the model ref they carry.
 let modelMenuProps = null
 let folderMenuProps = null
+let permissionPickerProps = null
 const react = {
   createElement: (type, p, ...children) => {
     if (typeof type === 'function' && type.name === 'ModelMenu') modelMenuProps = p
     if (typeof type === 'function' && type.name === 'FolderMenu') folderMenuProps = p
+    if (typeof type === 'function' && type.name === 'PermissionPicker') permissionPickerProps = p
     return { type, props: { ...p, children } }
   },
   Fragment: 'fragment',
@@ -305,4 +307,128 @@ test('leaving Working folder empty omits workDir and extraDirs, and folder picke
   assert.equal(created.length, 1)
   assert.equal('workDir' in created[0], false)
   assert.equal('extraDirs' in created[0], false)
+})
+
+const PERMISSIONS = {
+  defaultPreset: 'workspace-write',
+  options: [
+    { value: 'read-only', name: 'Read only', description: 'Read files only.' },
+    { value: 'workspace-write', name: 'Workspace', description: 'Edit inside workspace.' },
+    { value: 'danger-full-access', name: 'Full access', description: 'No approval required.' },
+  ],
+}
+
+const CAPABILITIES = [
+  { name: 'blast-radius', kind: 'skill', builtin: true, description: 'Built-in impact analysis.' },
+  { name: 'sharpen-ask', kind: 'skill', builtin: true, description: 'Built-in question sharpening.' },
+  { name: 'custom-lint', kind: 'skill', builtin: false, description: 'Custom lint guide.' },
+  { name: 'docs-mcp', kind: 'mcp', transport: 'streamable-http', builtin: false, description: 'Docs server.' },
+]
+
+test('blueprint selector pre-fills draft, resets on blank, and detaches completely on Create', async () => {
+  const bpBundle = await build({
+    stdin: { contents: "export { BOT_BLUEPRINTS, RoleChoices } from './src/client/role-mode.js'", resolveDir: PLUGIN },
+    bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const bpMod = { exports: {} }
+  runInNewContext(bpBundle.outputFiles[0].text, { module: bpMod, exports: bpMod.exports, require: () => ({}) })
+  assert.equal(typeof bpMod.exports.RoleChoices, 'function')
+  assert.deepEqual(Array.from(bpMod.exports.BOT_BLUEPRINTS, bp => bp.id), ['blank', 'reviewer', 'architect', 'researcher', 'copy'])
+
+  const created = []
+  render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
+  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
+  rerender()
+
+  const bpBtn = id => collect(n => n.type === 'button' && n.props['data-blueprint'] === id)[0]
+  assert.equal(bpBtn('blank').props['aria-pressed'], true)
+  bpBtn('reviewer').props.onClick()
+  assert.equal(bpBtn('reviewer').props['aria-pressed'], true)
+  const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
+  assert.equal(field('Job title').props.value, 'Code reviewer')
+  assert.match(field('Instructions').props.value, /Review diffs/)
+
+  button('Create').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(created.length, 1)
+  assert.equal(created[0].role, 'Code reviewer')
+  assert.equal(created[0].permission, 'read-only')
+  assert.deepEqual({ ...created[0].dshAccess, deny: [...created[0].dshAccess.deny], allow: [...created[0].dshAccess.allow] }, { mode: 'restrict', skills: true, deny: [], allow: [] })
+  assert.deepEqual([...created[0].packs], ['blast-radius', 'sharpen-ask'])
+  assert.equal('blueprint' in created[0], false)
+  assert.equal('blueprintId' in created[0], false)
+  assert.equal('template' in created[0], false)
+
+  // Resetting to Blank clears pre-filled fields cleanly.
+  render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
+  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new2' } } }
+  rerender()
+  bpBtn('reviewer').props.onClick()
+  bpBtn('blank').props.onClick()
+  assert.equal(field('Job title').props.value, '')
+  assert.equal(field('Instructions').props.value, '')
+  button('Create').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(created.length, 2)
+  assert.equal('permission' in created[1], false)
+  assert.equal('dshAccess' in created[1], false)
+  assert.equal('packs' in created[1], false)
+})
+
+test('Main Bot switch and expandable Capabilities & Permissions section forward initial config without <details>', async () => {
+  const created = []
+  permissionPickerProps = null
+  render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
+  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
+  rerender()
+
+  const mainSwitch = collect(n => n.type === 'button' && n.props.role === 'switch' && n.props['aria-label'] === 'Main Bot')[0]
+  assert.ok(mainSwitch)
+  assert.equal(mainSwitch.props['aria-checked'], false)
+  mainSwitch.props.onClick()
+
+  const expandBtn = collect(n => n.type === 'button' && n.props.className === 'bt-create-expand')[0]
+  assert.ok(expandBtn)
+  assert.equal(expandBtn.props['aria-expanded'], false)
+  expandBtn.props.onClick()
+  assert.equal(collect(n => n.type === 'details').length, 0)
+  assert.ok(permissionPickerProps)
+
+  permissionPickerProps.onPick('read-only')
+  const modeGroup = collect(n => n.props?.role === 'group' && n.props['aria-label'] === 'DSH tools & plugins')[0]
+  assert.ok(modeGroup)
+  collect(n => n.type === 'button' && flatten(n).join('') === 'Restrict')[0].props.onClick()
+
+  const skillsSwitch = collect(n => n.type === 'button' && n.props.role === 'switch' && n.props['aria-label'] === 'Inherit DSH skills')[0]
+  assert.ok(skillsSwitch)
+  skillsSwitch.props.onClick()
+
+  // Built-in skill offers only Off / In catalog; custom skill and MCP offer Off / In catalog / Always on.
+  const capRow = name => collect(n => n.props?.['data-cap'] === name)[0]
+  const capBtn = (name, label) => {
+    const row = capRow(name)
+    const found = []
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return
+      if (Array.isArray(node)) { node.forEach(walk); return }
+      if (node.type === 'button' && flatten(node).join('') === label) found.push(node)
+      walk(node.props?.children)
+    }
+    walk(row)
+    return found[0]
+  }
+  assert.equal(capBtn('blast-radius', 'Always on'), undefined)
+  capBtn('blast-radius', 'In catalog').props.onClick()
+  capBtn('custom-lint', 'Always on').props.onClick()
+  capBtn('docs-mcp', 'Always on').props.onClick()
+
+  button('Create').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(created.length, 1)
+  assert.equal(created[0].main, true)
+  assert.equal(created[0].permission, 'read-only')
+  assert.deepEqual({ ...created[0].dshAccess, deny: [...created[0].dshAccess.deny], allow: [...created[0].dshAccess.allow] }, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual([...created[0].capabilities], ['custom-lint', 'docs-mcp'])
+  assert.deepEqual([...created[0].packs], ['blast-radius'])
 })

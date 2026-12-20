@@ -491,7 +491,7 @@ export function UserMessageCell({ node, sessionId, useRoster, actions, renderMes
   useEffect(() => {
     setRevealedSecrets(prev => (prev.size === 0 ? prev : EMPTY_REVEALED_SECRETS))
   }, [text])
-  const toggleSecret = (key) => {
+  const onToggleSecret = (key) => {
     setRevealedSecrets((prev) => {
       const next = new Set(prev)
       if (next.has(key)) next.delete(key)
@@ -521,7 +521,7 @@ export function UserMessageCell({ node, sessionId, useRoster, actions, renderMes
   return h('div', { ref: row, className: 'bt-umsg', 'data-steering': steering || undefined, ...messageAnchor(sessionId, node.location?.turn?.turn ?? data.turn, 'prompt', sessionEventMessageId(data.seq)) },
     h('div', { className: 'bt-ustack' },
       prepared === undefined
-        ? h(ProjectedContent, { ...fold, fullSecrets, revealedSecrets, onToggleSecret: toggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, mentionRefs: shownMentionRefs })
+        ? h(ProjectedContent, { ...fold, fullSecrets, revealedSecrets, onToggleSecret, roster, sessionId, actions, renderMessageImages, openFile, openSkill, mentionRefs: shownMentionRefs })
         : h(HostContent, { ...fold, prepared, loadImage, renderFactorySlot, mentionRefs: shownMentionRefs }),
       (sentAt || via) ? h('div', { className: 'bt-utime', title: clockLabel(data.time) }, ...(via ? [h(ViaTag, { key: 'via', via })] : []), sentAt) : null),
     text === '' ? null : h('div', { className: 'bt-utools', 'data-open': toolsOpen || undefined }, h(CopyButton, { text: copyText })))

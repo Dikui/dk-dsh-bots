@@ -74,6 +74,8 @@ export interface HostRuntime {
   applyPermission: any
   /** @owner src/host/permissions.js */
   applyReviewPolicy: any
+  /** @owner src/host/secrets.js */
+  applySecretScopeChanges: any
   /** @owner src/host/parts.js */
   applySteps: any
   /** @owner src/host/approvals.js */
@@ -90,8 +92,6 @@ export interface HostRuntime {
   archiveBotMemory: any
   /** @owner src/host/memory-facade.js */
   archiveGroupMemory: any
-  /** @owner src/host/privacy.js */
-  archivesView: any
   /** @owner src/host/chat-index.js */
   aroundOwnChat: any
   /** @owner src/host/handoffs.js */
@@ -232,24 +232,18 @@ export interface HostRuntime {
   chatPage: any
   /** @owner src/host/parts.js */
   chatTail: any
-  /** @owner src/host/privacy.js */
-  checkBotSettingsAccess: any
-  /** @owner src/host/privacy.js */
-  checkNoPrivate: any
   /** @owner src/host/handoffs.js */
   checkPairLoop: any
   /** @owner src/host/chat-index.js */
   checkpointChatIndex: any
-  /** @owner src/host/privacy.js */
-  checkPrivacyChange: any
   /** @owner src/host/groups.js */
   checkRoomCallCycle: any
   /** @owner src/host/groups.js */
   checkRoomProgressStagnation: any
   /** @owner src/host/turns.js */
   checkRunawayBeforeStep: any
-  /** @owner src/host/privacy.js */
-  checkWorkVisibility: any
+  /** @owner src/host/permissions.js */
+  cleanBotPermission: any
   /** @owner src/host/extra-folders.js */
   cleanExtraDirs: any
   /** @owner src/host/permissions.js */
@@ -732,12 +726,6 @@ export interface HostRuntime {
   isPendingAttachWork: any
   /** @owner src/host/approvals.js */
   isPrivacyApproval: any
-  /** @owner src/host/privacy.js */
-  isPrivacyScopedWork: any
-  /** @owner src/host/privacy.js */
-  isPrivate: any
-  /** @owner src/host/privacy.js */
-  isPrivatePathBlocked: any
   /** @owner src/host/store.js */
   isRetiring: any
   /** @owner src/host/groups.js */
@@ -1042,16 +1030,10 @@ export interface HostRuntime {
   prepareBotPermission: any
   /** @owner src/host/extra-folders.js */
   prepareGrantExtraDirs: any
-  /** @owner src/host/privacy.js */
-  prepareRoomFolderCheck: any
   /** @owner src/host/secrets.js */
   prepareSecretEnvForSession: any
   /** @owner src/host/models.js */
   prepareStateCatalog: any
-  /** @owner src/host/privacy.js */
-  privateClash: any
-  /** @owner src/host/privacy.js */
-  privateOwnerOf: any
   /** @owner src/host/secrets.js */
   projectGroupFile: any
   /** @owner src/host/memory-facade.js */
@@ -1166,8 +1148,6 @@ export interface HostRuntime {
   registerChannelRoutes: any
   /** @owner src/host/dsh-adapter.js */
   registerPromptGate: any
-  /** @owner src/host/privacy.js */
-  releaseArchive: any
   /** @owner src/host/turns.js */
   releaseBot: any
   /** @owner src/host/roster.js */
@@ -1222,6 +1202,8 @@ export interface HostRuntime {
   resolveWork: any
   /** @owner src/host/handoffs.js */
   resolveWorkForSession: any
+  /** @owner src/host/secrets.js */
+  restoreSecretScopes: any
   /** @owner src/host/parts.js */
   restoreStepInput: any
   /** @owner src/host/turns.js */
@@ -1250,6 +1232,8 @@ export interface HostRuntime {
   retryStalledPartSwitches: any
   /** @owner src/host/threads.js */
   returnAddress: any
+  /** @owner src/host/secrets.js */
+  revertSecretScopeChanges: any
   /** @owner src/host/groups.js */
   roomActive: any
   /** @owner src/host/groups.js */

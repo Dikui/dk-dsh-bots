@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installSide } from './side.js'
 import { partsRoutes, questionReply, viewReply } from './parts.js'
-import { threadCurrentOfPart, threadOfPart } from './threads.js'
+import { threadCurrentOfPart, threadOfPart, foregroundAddress } from './threads.js'
 import { validateViewAnswer } from '../deep-view/core.js'
 import { splitRef } from './text.js'
 import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, MAX_USAGE_MODEL_COLORS, ROUTE, SEND_CONFIRM_CLAIM_WAIT_MS, SEND_CONFIRM_REMOTE_WAIT_MS, SEND_CONFIRM_WAIT_MS, safeSendConfirmErrorCode } from './constants.js'
@@ -16,6 +16,7 @@ import { diagnosticsRoutes } from './diagnostics.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 import { botAccessRoutes } from './bot-access-policy.js'
+import { publicConfigProposal } from './tools.js'
 
 function matchesMemoryOrigin(origin, requestOrigin, host) {
   if (requestOrigin !== 'http://dsh.internal') return origin === requestOrigin
@@ -41,7 +42,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'create-bot', 'update-bot', 'abandon-work', 'resume-work', 'cancel-work', 'resume-room-pause',
   'resume', 'new-part', 'recover-session',
   'avatar-library', 'avatar-import', 'avatar-delete',
-  'delete-bot', 'private-release', 'set-main', 'create-room', 'update-room', 'room-todo',
+  'delete-bot', 'set-main', 'create-room', 'update-room', 'room-todo',
   'folders', 'folder-pick', 'folder-list', 'folder-mkdir', 'team-workspace',
   'set-flags', 'section-save', 'section-order', 'section-delete', 'delete-room',
   'approval-answer', 'stop-member-work', 'stop-room-work',
@@ -166,9 +167,6 @@ export function runStatsValues(values, localContext) {
 }
 
 const invalid = message => Object.assign(new Error(message), { code: 'bot/invalid' })
-const MEMORY_LIMIT_SCOPES = new Set(['group', 'bot', 'team'])
-const MEMORY_LIMIT_MIN = 1_000
-const MEMORY_LIMIT_MAX = 200_000
 
 export { errorCode }
 
@@ -523,8 +521,6 @@ export function install(rt) {
       const lastBody = last ? (last.text || (Array.isArray(last.presented) ? last.presented.map(file => presentedFileName(file.path)).join(', ') : '')) : ''
       return { ...room, sessionId: rt.sessionOfRoom(room), ownParts: (ownParts ?? []).map(segment => segment.sessionId), parts, memberSessions, ...cleanPartsView(archived), ...(last ? { lastAt: last.time, preview: last.who === 'User' ? lastBody : `${last.who}：${lastBody}` } : {}) }
     }),
-    // Deleted private Bots whose folder, memory and chats stay closed to the others.
-    privateArchives: rt.archivesView(),
     exchangeTurns: state.exchangeTurns,
     questions: publicCards(state.questions),
     views: publicCards(state.views),
@@ -547,6 +543,9 @@ export function install(rt) {
         || (request.status !== 'pending' && request.answerPending !== true)
         || rt.isLocalAgentSession?.(rt.groupSecretSession(botId, request)) !== true)
         .map(request => request.answerPending === true ? { ...request, status: 'pending' } : request),
+    ])),
+    configProposals: Object.fromEntries(Object.entries(state.configProposals ?? {}).map(([botId, list]) => [
+      botId, Array.isArray(list) ? list.map(publicConfigProposal).filter(Boolean) : [],
     ])),
     colors: [...COLORS, ...EXTRA_COLORS],
     models: rt.cachedCatalog(),
@@ -696,6 +695,208 @@ export function install(rt) {
       },
     },
   })
+  let configProposalAnswerQueue = Promise.resolve()
+  const findConfigProposal = (proposalId) => {
+    const map = state.configProposals
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return undefined
+    for (const [ownerBotId, list] of Object.entries(map)) {
+      if (!Array.isArray(list)) continue
+      const proposal = list.find(entry => entry?.id === proposalId)
+      if (proposal) return { ownerBotId, proposal }
+    }
+    return undefined
+  }
+  const applyConfigProposalAnswer = async (proposalId, approve) => {
+    const found = findConfigProposal(proposalId)
+    if (!found) throw Object.assign(new Error('Config proposal not found'), { code: 'bot/not-found' })
+    const { ownerBotId, proposal } = found
+    if (proposal.status !== 'pending') {
+      return { proposal: publicConfigProposal(proposal), alreadySettled: true, applied: false }
+    }
+    const readOnlyReason = rt.readOnly?.()
+    if (readOnlyReason !== undefined) throw Object.assign(new Error(readOnlyReason), { code: 'bot/read-only' })
+    const notifyBotId = proposal.requestedBy ?? ownerBotId ?? proposal.botId
+    const targetName = rt.botOf(proposal.botId)?.name ?? proposal.botId
+    const changedKeys = (Array.isArray(proposal.changes) ? proposal.changes : []).map(item => item.key).join(', ')
+    const prevStatus = proposal.status
+    const hasPrevSettledAt = Object.hasOwn(proposal, 'settledAt')
+    const prevSettledAt = proposal.settledAt
+    if (!approve) {
+      proposal.status = 'rejected'
+      proposal.settledAt = Date.now()
+      try {
+        await rt.save()
+      } catch (error) {
+        proposal.status = prevStatus
+        if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
+        else delete proposal.settledAt
+        throw error
+      }
+      if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
+        void rt.deliver({
+          toId: notifyBotId,
+          text: `The user rejected your proposed config changes (${changedKeys}) for ${targetName}. No settings were changed.`,
+          role: 'update',
+          wake: true,
+          logicalAddress: foregroundAddress(notifyBotId),
+        }).catch(error => rt.warn?.('ds-bot: config proposal rejection note not delivered: %s', error?.message ?? error))
+      }
+      return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: false }
+    }
+    const target = rt.botOf(proposal.botId)
+    if (target === undefined) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
+    const updatePatch = {}
+    let secretEntry
+    for (const item of Array.isArray(proposal.changes) ? proposal.changes : []) {
+      if (item.key === 'permission') updatePatch.permission = item.after
+      else if (item.key === 'workDir') updatePatch.workDir = item.after ?? ''
+      else if (item.key === 'extraDirs') updatePatch.extraDirs = Array.isArray(item.after) ? [...item.after] : []
+      else if (item.key === 'dshAccess') updatePatch.dshAccess = item.after
+      else if (item.key === 'secrets') secretEntry = item
+    }
+    let secretChange
+    if (secretEntry !== undefined) {
+      if (typeof rt.applySecretScopeChanges !== 'function') {
+        throw Object.assign(new Error('Secrets are not available in this DeepSeek Harness'), { code: 'bot/refused' })
+      }
+      if (rt.secretStoreStatus?.()?.locked === true) {
+        throw Object.assign(new Error('The secrets store is locked. Unlock it in Settings → Secrets before approving secret access changes.'), { code: 'bot/refused' })
+      }
+      const grant = []
+      const revoke = []
+      for (const [name, desired] of Object.entries(secretEntry?.after ?? {})) {
+        if (desired === 'allowed') grant.push(name)
+        else if (desired === 'denied') revoke.push(name)
+        else throw Object.assign(new Error(`Invalid secret access state for ${name}: ${String(desired)}.`), { code: 'bot/invalid' })
+      }
+      secretChange = { grant, revoke }
+    }
+    const hasUpdatePatch = Object.keys(updatePatch).length > 0
+    const hadPermission = Object.hasOwn(target, 'permission')
+    const prevPermission = target.permission
+    const hadWorkDir = Object.hasOwn(target, 'workDir')
+    const prevWorkDir = target.workDir
+    const hadExtraDirs = Object.hasOwn(target, 'extraDirs')
+    const prevExtraDirs = Array.isArray(target.extraDirs) ? [...target.extraDirs] : target.extraDirs
+    const hadDshAccess = Object.hasOwn(target, 'dshAccess')
+    const prevDshAccess = target.dshAccess === undefined ? undefined : structuredClone(target.dshAccess)
+    const rollbackPatch = {}
+    if (Object.hasOwn(updatePatch, 'permission')) {
+      const rollbackPermission = hadPermission ? prevPermission : rt.permissionCatalog?.()?.defaultPreset
+      if (rollbackPermission !== undefined) rollbackPatch.permission = rollbackPermission
+    }
+    if (Object.hasOwn(updatePatch, 'workDir')) rollbackPatch.workDir = prevWorkDir ?? ''
+    if (Object.hasOwn(updatePatch, 'extraDirs')) rollbackPatch.extraDirs = Array.isArray(prevExtraDirs) ? [...prevExtraDirs] : []
+    if (Object.hasOwn(updatePatch, 'dshAccess')) rollbackPatch.dshAccess = prevDshAccess === undefined ? null : structuredClone(prevDshAccess)
+    const restoreTargetInMemory = () => {
+      if (Object.hasOwn(updatePatch, 'permission')) {
+        if (hadPermission) target.permission = prevPermission
+        else delete target.permission
+      }
+      if (Object.hasOwn(updatePatch, 'workDir')) {
+        if (hadWorkDir) target.workDir = prevWorkDir
+        else delete target.workDir
+      }
+      if (Object.hasOwn(updatePatch, 'extraDirs')) {
+        if (hadExtraDirs) target.extraDirs = Array.isArray(prevExtraDirs) ? [...prevExtraDirs] : prevExtraDirs
+        else delete target.extraDirs
+      }
+      if (Object.hasOwn(updatePatch, 'dshAccess')) {
+        if (hadDshAccess) target.dshAccess = prevDshAccess === undefined ? undefined : structuredClone(prevDshAccess)
+        else delete target.dshAccess
+      }
+    }
+    let attemptedUpdateBot = false
+    let botUpdated = false
+    let appliedSecretDeltas = []
+    let appliedTombstones = []
+    let proposalSettled = false
+    try {
+      if (hasUpdatePatch) {
+        attemptedUpdateBot = true
+        await rt.updateBot(target.id, updatePatch)
+        botUpdated = true
+      }
+      if (secretChange !== undefined) {
+        const appliedSecrets = await rt.applySecretScopeChanges(target.id, secretChange)
+        appliedSecretDeltas = Array.isArray(appliedSecrets?.appliedChanges) ? appliedSecrets.appliedChanges : []
+        appliedTombstones = Array.isArray(appliedSecrets?.tombstoneAdditions) ? appliedSecrets.tombstoneAdditions : []
+      }
+      proposal.status = 'approved'
+      proposal.settledAt = Date.now()
+      proposalSettled = true
+      await rt.save()
+    } catch (error) {
+      if (proposalSettled) {
+        proposal.status = prevStatus
+        if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
+        else delete proposal.settledAt
+      }
+      if ((appliedSecretDeltas.length > 0 || appliedTombstones.length > 0) && typeof rt.revertSecretScopeChanges === 'function') {
+        await rt.revertSecretScopeChanges(target.id, appliedSecretDeltas, appliedTombstones).catch(restoreError => {
+          rt.warn?.('ds-bot: secret scope rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
+        })
+      }
+      if (attemptedUpdateBot) {
+        if (botUpdated) {
+          if (Object.keys(rollbackPatch).length > 0) {
+            await rt.updateBot(target.id, rollbackPatch).catch(restoreError => {
+              rt.warn?.('ds-bot: config rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
+            })
+          }
+          let needsClearSave = false
+          if (!hadPermission && Object.hasOwn(updatePatch, 'permission') && Object.hasOwn(target, 'permission')) {
+            delete target.permission
+            needsClearSave = true
+          }
+          if (!hadWorkDir && Object.hasOwn(updatePatch, 'workDir') && Object.hasOwn(target, 'workDir')) {
+            delete target.workDir
+            needsClearSave = true
+          }
+          if (!hadExtraDirs && Object.hasOwn(updatePatch, 'extraDirs') && Object.hasOwn(target, 'extraDirs')) {
+            delete target.extraDirs
+            needsClearSave = true
+          }
+          if (!hadDshAccess && Object.hasOwn(updatePatch, 'dshAccess') && Object.hasOwn(target, 'dshAccess')) {
+            delete target.dshAccess
+            needsClearSave = true
+          }
+          if (needsClearSave) {
+            await rt.save().catch(restoreError => {
+              rt.warn?.('ds-bot: field clear rollback save failed for %s: %s', target.id, restoreError?.message ?? restoreError)
+            })
+          }
+        } else {
+          restoreTargetInMemory()
+        }
+      }
+      throw error
+    }
+    if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
+      void rt.deliver({
+        toId: notifyBotId,
+        text: `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}.`,
+        role: 'update',
+        wake: true,
+        logicalAddress: foregroundAddress(notifyBotId),
+      }).catch(error => rt.warn?.('ds-bot: config proposal approval note not delivered: %s', error?.message ?? error))
+    }
+    return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: true }
+  }
+  registerChannelRoutes('config-proposal', {
+    'bot-config-proposal-answer': {
+      readOnly: false,
+      handler: async ({ body }) => {
+        await rt.load()
+        const proposalId = typeof body?.id === 'string' ? body.id.trim() : ''
+        if (!proposalId) throw invalid('Proposal id is required')
+        if (typeof body?.approve !== 'boolean') throw invalid('approve must be a boolean')
+        const run = configProposalAnswerQueue.then(() => applyConfigProposalAnswer(proposalId, body.approve))
+        configProposalAnswerQueue = run.catch(() => {})
+        return run
+      },
+    },
+  })
 
   const modelRequests = { approvalModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
 
@@ -824,11 +1025,6 @@ export function install(rt) {
     if (body.memoryReviewModel !== undefined && requests.memoryReviewModel === modelRequests.memoryReviewModel) {
       if (memoryReviewModel === undefined) delete state.prefs.memoryReviewModel
       else state.prefs.memoryReviewModel = memoryReviewModel
-    }
-    if (body.memoryLimits !== undefined) {
-      const sizes = Object.entries(body.memoryLimits ?? {}).filter(([scope, size]) => MEMORY_LIMIT_SCOPES.has(scope) && Number.isInteger(size) && size >= MEMORY_LIMIT_MIN && size <= MEMORY_LIMIT_MAX)
-      if (sizes.length === 0) delete state.prefs.memoryLimits
-      else state.prefs.memoryLimits = { ...state.prefs.memoryLimits, ...Object.fromEntries(sizes) }
     }
     if (body.usageModelColors !== undefined) {
       if (body.usageModelColors === null) {
@@ -1062,7 +1258,26 @@ export function install(rt) {
           return ok(rt.groupRelayReplies(body.sessionId, body.preview))
         case 'create-bot': {
           await rt.bootstrap()
-          const bot = await rt.createBot({ name: body.name, role: body.role, color: body.color, instructions: body.instructions, brief: body.brief, avatar: body.avatar, model: body.model, effort: body.effort, workDir: body.workDir, extraDirs: body.extraDirs, section: body.section, sectionId: body.sectionId })
+          const bot = await rt.createBot({
+            name: body.name,
+            role: body.role,
+            color: body.color,
+            instructions: body.instructions,
+            brief: body.brief,
+            avatar: body.avatar,
+            model: body.model,
+            effort: body.effort,
+            workDir: body.workDir,
+            extraDirs: body.extraDirs,
+            section: body.section,
+            sectionId: body.sectionId,
+            main: body.main,
+            isMain: body.isMain,
+            permission: body.permission,
+            capabilities: body.capabilities,
+            packs: body.packs,
+            dshAccess: body.dshAccess,
+          })
           return ok(bot)
         }
         case 'update-bot':
@@ -1127,10 +1342,6 @@ export function install(rt) {
         case 'delete-bot':
           await rt.load()
           await rt.deleteBot(body.id)
-          return ok(view())
-        case 'private-release':
-          await rt.load()
-          await rt.releaseArchive(String(body.id ?? ''))
           return ok(view())
         case 'set-main':
           await rt.load()

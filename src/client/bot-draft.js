@@ -17,8 +17,21 @@ export function startModel(roster) {
   return (usable.find(model => model.ref === roster.prefs?.defaultBotModel) ?? usable.find(model => model.ref === roster.defaultModel) ?? usable[0])?.ref ?? ''
 }
 
+function uniqueStrings(list) {
+  const seen = new Set()
+  const out = []
+  for (const item of list ?? []) {
+    const clean = String(item ?? '').trim()
+    if (!clean || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out
+}
+
 // A chosen model is always sent: the host fixes it on the Bot at creation.
-export function createPayload({ name, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId }) {
+// Blueprint/template references are never forwarded — drafts detach completely on creation.
+export function createPayload({ name, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, main, permission, dshAccess, capabilities, packs }) {
   // An abot with no character of its own starts with its engine's badge.
   const badge = !image && !ownLook && isLocalRoute(model) ? agentAvatar(String(model).split('/')[0]) : undefined
   const payload = { name, color: look.color, avatar: image ? { shape: look.shape, image } : badge !== undefined ? { shape: look.shape, image: badge.image } : { shape: look.shape } }
@@ -41,6 +54,24 @@ export function createPayload({ name, look, image, model, effort, brief, role, i
   }
   if (cleanExtraDirs.length > 0) payload.extraDirs = cleanExtraDirs
   if (sectionId) payload.sectionId = sectionId
+  if (main === true) payload.main = true
+  const cleanPermission = typeof permission === 'string' ? permission.trim() : ''
+  if (cleanPermission) payload.permission = cleanPermission
+  if (dshAccess && typeof dshAccess === 'object' && !Array.isArray(dshAccess)) {
+    const normalized = {
+      mode: dshAccess.mode === 'restrict' ? 'restrict' : 'inherit',
+      skills: dshAccess.skills !== false,
+      deny: uniqueStrings(dshAccess.deny),
+      allow: uniqueStrings(dshAccess.allow),
+    }
+    if (normalized.mode === 'restrict' || normalized.skills === false || normalized.deny.length > 0 || normalized.allow.length > 0) {
+      payload.dshAccess = normalized
+    }
+  }
+  const cleanCapabilities = uniqueStrings(capabilities)
+  const cleanPacks = uniqueStrings(packs).filter(entry => !cleanCapabilities.includes(entry))
+  if (cleanCapabilities.length > 0) payload.capabilities = cleanCapabilities
+  if (cleanPacks.length > 0) payload.packs = cleanPacks
   return payload
 }
 
@@ -73,6 +104,5 @@ export function runModeNotes({ bot, roster, target, agent }) {
   if (!isLocalRoute(target)) return notes
   if ((bot.capabilities ?? []).length > 0) notes.push(t('Its shared MCP servers and skills do not reach a local agent.'))
   if (agent?.signedIn === false) notes.push(t('{agent} is not signed in. Sign in first, or its turns fail.', { agent: agent.name }))
-  if (bot.private === true) notes.push(t('The privacy rules of a private Bot do not cover the tools of a local agent.'))
   return notes
 }

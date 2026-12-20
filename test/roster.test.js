@@ -10,7 +10,6 @@ import { afterRound } from './relay-rows.js'
 import { format } from 'node:util'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
-import { API_ACTOR } from '../src/host/roster.js'
 import { privateSchedule } from './fork-schedule-context.js'
 
 // DSH's settings and credentials for a DeepSeek route that takes an API key. A key set
@@ -192,25 +191,25 @@ test('Bot sessions use private folders without registering or joining native wor
   assert.equal(JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).teamWorkDir, moved)
 })
 
-test('API-created Bots retain a non-user creator across persistence and receive no Main rights', async t => {
-  const { stop, home, sent } = start(undefined, { models: ['deepseek-v4-flash'] })
+test('updateBot and set-prefs silently ignore removed legacy fields (browserGrants, codeMode, memoryLimits)', async t => {
+  const { call, stop, home } = start(undefined, { models: ['deepseek-v4-flash'] })
   t.after(stop)
   await rt.load()
   await rt.bootstrap()
-  const bot = await rt.createBot({ name: 'API worker', main: true, createdBy: null }, API_ACTOR)
-  assert.equal(bot.createdBy, 'api:external')
-  assert.equal(rt.isMain(bot.id), false)
-  assert.equal(rt.isMain(bot.createdBy), false)
-  await rt.save()
-  const saved = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8')).bots[bot.id]
-  assert.equal(saved.createdBy, 'api:external')
-  await until(() => sent.some(entry => entry.sessionId === bot.id))
-  const kickoff = sent.find(entry => entry.sessionId === bot.id).message
-  assert.equal(kickoff.source.senderName, 'External API')
-  assert.equal(kickoff.source.senderSessionId, 'api:external')
-  assert.match(JSON.stringify(kickoff.content), /external API.*created you/)
-  await assert.rejects(rt.updateBot(bot.id, { private: true }, API_ACTOR), /Only the user/)
-  await assert.rejects(rt.updateBot(bot.id, { browserGrants: [] }, API_ACTOR), /Only the user/)
+  const bot = await rt.createBot({ name: 'Worker', createdBy: null })
+  await rt.updateBot(bot.id, {
+    browserGrants: [{ site: 'example.com', kinds: ['post'] }],
+    codeMode: 'hybrid',
+  })
+  const prefsRes = await call('set-prefs', { memoryLimits: { group: 20_000, bot: 10_000 } })
+  assert.equal(prefsRes.ok, true)
+  const saved = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.equal(saved.bots[bot.id].browserGrants, undefined)
+  assert.equal(saved.bots[bot.id].codeMode, undefined)
+  assert.equal(saved.prefs.memoryLimits, undefined)
+  assert.equal(rt.state.bots[bot.id].browserGrants, undefined)
+  assert.equal(rt.state.bots[bot.id].codeMode, undefined)
+  assert.equal(rt.state.prefs.memoryLimits, undefined)
 })
 
 test('the first Main Bot waits for the user to pick a model, then greets', async (t) => {

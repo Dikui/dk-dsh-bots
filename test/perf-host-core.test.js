@@ -23,7 +23,7 @@ import { avatarRef, clearAvatarRefCache, install as installMobile } from '../src
 import { install as installModels } from '../src/host/models.js'
 import { install as installParts } from '../src/host/parts.js'
 import { install as installPermissions } from '../src/host/permissions.js'
-import { install as installPrivacy } from '../src/host/privacy.js'
+import { install as installPrivacy } from '../src/host/host-guard.js'
 import { install as installRequests } from '../src/host/requests.js'
 import { install as installSecrets, redactDeep, redactor } from '../src/host/secrets.js'
 import { install as installStore } from '../src/host/store.js'
@@ -785,18 +785,18 @@ test('images.js skips repeated idle offload scans, handles tool/result message.c
   assert.equal(surfaceWalks, walksAfterDispose + 1, 'new agent.session instance after agent/disposed must not be skipped by WeakSet')
 })
 
-test('privacy.js catches newly created/redirected symlinks without bumping state.revision and deduplicates per-call realBeyond', async (t) => {
-  const base = tempDir(t, 'ds-bot-perf-privacy-')
+test('host-guard.js catches newly created/redirected symlinks without bumping state.revision and deduplicates per-call realBeyond', async (t) => {
+  const base = tempDir(t, 'ds-bot-perf-host-guard-')
   const home = join(base, 'data')
-  const privDir = join(base, 'private-work')
+  const guardedDir = join(home, 'connectors')
   const openDir = join(base, 'open-work')
   const realSecretTarget = join(base, 'vault-target')
   const symlinkAlias = join(openDir, 'innocent-link')
   mkdirSync(home, { recursive: true })
-  mkdirSync(privDir, { recursive: true })
+  mkdirSync(guardedDir, { recursive: true })
   mkdirSync(openDir, { recursive: true })
   mkdirSync(realSecretTarget, { recursive: true })
-  writeFileSync(join(privDir, 'diary.txt'), 'top secret')
+  writeFileSync(join(guardedDir, 'token.json'), '{"secret":true}')
   writeFileSync(join(realSecretTarget, 'vault.txt'), 'vault secret')
 
   const { ctx } = minimalCtx()
@@ -811,7 +811,7 @@ test('privacy.js catches newly created/redirected symlinks without bumping state
       revision: 1,
       bots: {
         a: { id: 'a', name: 'Chief', sessionId: 'a', workDir: openDir },
-        'bot-secret-1': { id: 'bot-secret-1', name: 'Secret', sessionId: 'bot-secret-1', private: true, workDir: privDir },
+        'bot-secret-1': { id: 'bot-secret-1', name: 'Secret', sessionId: 'bot-secret-1', workDir: openDir },
       },
     }),
     onAdopted: fn => { adoptListeners.add(fn); return () => adoptListeners.delete(fn) },
@@ -843,21 +843,21 @@ test('privacy.js catches newly created/redirected symlinks without bumping state
   writeFileSync(join(openDir, 'notes.txt'), 'public')
   assert.equal(await callRead(join(openDir, 'notes.txt')), 'allowed')
 
-  // 2. Externally create a symlink from openDir -> privDir WITHOUT bumping state.revision!
-  // Privacy fence MUST catch it immediately via live realpath resolution.
-  symlinkSync(privDir, symlinkAlias)
-  const blockedViaSymlink = await callRead(join(symlinkAlias, 'diary.txt'))
-  assert.match(String(blockedViaSymlink), /private/, 'symlink into private dir must be blocked without revision bump')
+  // 2. Externally create a symlink from openDir -> guardedDir WITHOUT bumping state.revision!
+  // Host guard MUST catch it immediately via live realpath resolution.
+  symlinkSync(guardedDir, symlinkAlias)
+  const blockedViaSymlink = await callRead(join(symlinkAlias, 'token.json'))
+  assert.match(String(blockedViaSymlink), /DS Bot host state|secret store|credential/, 'symlink into host-protected dir must be blocked without revision bump')
 
-  // 3. Replace privDir itself with a symlink pointing to realSecretTarget WITHOUT bumping state.revision!
-  // Reading realSecretTarget directly MUST be blocked because regionsOf resolves live realpath!
-  rmSync(privDir, { recursive: true, force: true })
-  symlinkSync(realSecretTarget, privDir)
+  // 3. Replace guardedDir itself with a symlink pointing to realSecretTarget WITHOUT bumping state.revision!
+  // Reading realSecretTarget directly MUST be blocked because hostProtectedSet resolves live realpath!
+  rmSync(guardedDir, { recursive: true, force: true })
+  symlinkSync(realSecretTarget, guardedDir)
   const blockedTarget = await callRead(join(realSecretTarget, 'vault.txt'))
-  assert.match(String(blockedTarget), /private/, 'redirected private workDir symlink target must be blocked without revision bump')
+  assert.match(String(blockedTarget), /DS Bot host state|secret store|credential/, 'redirected host-protected dir symlink target must be blocked without revision bump')
 
   // 4. Per-call memo deduplication: a `glob` call checking both `path` and `pattern` resolves
-  // private regions/shared files ONCE per call instead of twice!
+  // protected host sets ONCE per call instead of twice!
   const beforeSingle = realCalls
   await toolGuard({ name: 'glob', arguments: { path: openDir }, agent: { id: 'a', session: { id: 'a' } } }, async () => 'ok')
   const singleCalls = realCalls - beforeSingle

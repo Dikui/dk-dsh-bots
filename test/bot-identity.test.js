@@ -16,10 +16,10 @@ import {
 } from '../src/host/bot-identity.js'
 import { fakeContext } from './fake-ctx.js'
 
-test('resolveBotType classifies private, local, external, and standard Bots with strict precedence', () => {
-  assert.deepEqual(BOT_TYPES, ['private', 'local', 'external', 'standard'])
+test('resolveBotType classifies local, external, and standard Bots with strict precedence', () => {
+  assert.deepEqual(BOT_TYPES, ['local', 'external', 'standard'])
   assert.deepEqual(SESSION_KINDS, ['chat', 'group', 'task', 'relay', 'past', 'alias', 'none'])
-  assert.deepEqual(SESSION_PROFILES, ['relay', 'task', 'private', 'standard'])
+  assert.deepEqual(SESSION_PROFILES, ['relay', 'task', 'standard'])
 
   const rt = {
     state: {
@@ -59,9 +59,9 @@ test('resolveBotType classifies private, local, external, and standard Bots with
   }
 
   assert.equal(resolveBotType(rt, 'std'), 'standard')
-  assert.equal(resolveBotType(rt, 'privFlag'), 'private')
-  assert.equal(resolveBotType(rt, 'privPrivacy'), 'private')
-  assert.equal(resolveBotType(rt, 'privExplicit'), 'private')
+  assert.equal(resolveBotType(rt, 'privFlag'), 'standard')
+  assert.equal(resolveBotType(rt, 'privPrivacy'), 'standard')
+  assert.equal(resolveBotType(rt, 'privExplicit'), 'standard')
   assert.equal(resolveBotType(rt, 'locModel'), 'local')
   assert.equal(resolveBotType(rt, 'locApplied'), 'local')
   assert.equal(resolveBotType(rt, 'locExplicit'), 'local')
@@ -172,73 +172,73 @@ test('store rt.resolveSession unifies all ownership maps, 4 profiles, 4 botTypes
   await rt.load()
 
   assert.deepEqual(rt.resolveSession('std-chat'), {
-    kind: 'chat', botId: 'std', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'standard',
+    kind: 'chat', botId: 'std', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('loc-chat'), {
-    kind: 'chat', botId: 'loc', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'standard',
+    kind: 'chat', botId: 'loc', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('ext-chat'), {
-    kind: 'chat', botId: 'ext', roomId: undefined, isPrivate: false, botType: 'external', profile: 'standard',
+    kind: 'chat', botId: 'ext', roomId: undefined, botType: 'external', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('priv-chat'), {
-    kind: 'chat', botId: 'priv', roomId: undefined, isPrivate: true, botType: 'private', profile: 'private',
+    kind: 'chat', botId: 'priv', roomId: undefined, botType: 'standard', profile: 'standard',
   })
 
-  // Task profile overrides private/standard (strictest wins).
+  // Task profile overrides standard (strictest wins).
   assert.deepEqual(rt.resolveSession('std-task'), {
-    kind: 'task', botId: 'std', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'task',
+    kind: 'task', botId: 'std', roomId: undefined, botType: 'standard', profile: 'task',
   })
   assert.deepEqual(rt.resolveSession('priv-task'), {
-    kind: 'task', botId: 'priv', roomId: undefined, isPrivate: true, botType: 'private', profile: 'task',
+    kind: 'task', botId: 'priv', roomId: undefined, botType: 'standard', profile: 'task',
   })
 
-  // Group member sessions inherit room privacy (direct room.private or any private member Bot).
+  // Group member sessions resolve to standard profile regardless of legacy privacy flags.
   assert.deepEqual(rt.resolveSession('pub-grp-std'), {
-    kind: 'group', botId: 'std', roomId: 'pub-room', isPrivate: false, botType: 'standard', profile: 'standard',
+    kind: 'group', botId: 'std', roomId: 'pub-room', botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('priv-grp-std'), {
-    kind: 'group', botId: 'std', roomId: 'priv-room', isPrivate: true, botType: 'standard', profile: 'private',
+    kind: 'group', botId: 'std', roomId: 'priv-room', botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('mem-grp-std'), {
-    kind: 'group', botId: 'std', roomId: 'mem-room', isPrivate: true, botType: 'standard', profile: 'private',
+    kind: 'group', botId: 'std', roomId: 'mem-room', botType: 'standard', profile: 'standard',
   })
 
   // Relay sessions (current + rotated room parts) always resolve to 'relay'.
   assert.deepEqual(rt.resolveSession('pub-relay-cur'), {
-    kind: 'relay', botId: undefined, roomId: 'pub-room', isPrivate: false, botType: undefined, profile: 'relay',
+    kind: 'relay', botId: undefined, roomId: 'pub-room', botType: undefined, profile: 'relay',
   })
   assert.deepEqual(rt.resolveSession('pub-relay-past'), {
-    kind: 'past', botId: undefined, roomId: 'pub-room', isPrivate: false, botType: undefined, profile: 'relay',
+    kind: 'past', botId: undefined, roomId: 'pub-room', botType: undefined, profile: 'relay',
   })
   assert.deepEqual(rt.resolveSession('priv-relay-cur'), {
-    kind: 'relay', botId: undefined, roomId: 'priv-room', isPrivate: true, botType: undefined, profile: 'relay',
+    kind: 'relay', botId: undefined, roomId: 'priv-room', botType: undefined, profile: 'relay',
   })
 
-  // Past Bot / group member segments preserve botId + roomId + privacy.
+  // Past Bot / group member segments preserve botId + roomId.
   assert.deepEqual(rt.resolveSession('std-past'), {
-    kind: 'past', botId: 'std', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'standard',
+    kind: 'past', botId: 'std', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('priv-past'), {
-    kind: 'past', botId: 'priv', roomId: undefined, isPrivate: true, botType: 'private', profile: 'private',
+    kind: 'past', botId: 'priv', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('pub-grp-past'), {
-    kind: 'past', botId: 'std', roomId: 'pub-room', isPrivate: false, botType: 'standard', profile: 'standard',
+    kind: 'past', botId: 'std', roomId: 'pub-room', botType: 'standard', profile: 'standard',
   })
 
   // Alias IDs (bot.id when sessionId differs, room.id when sessionOfRoom differs).
   assert.deepEqual(rt.resolveSession('std'), {
-    kind: 'alias', botId: 'std', roomId: undefined, isPrivate: false, botType: 'standard', profile: 'standard',
+    kind: 'alias', botId: 'std', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('pub-room'), {
-    kind: 'alias', botId: undefined, roomId: 'pub-room', isPrivate: false, botType: undefined, profile: 'standard',
+    kind: 'alias', botId: undefined, roomId: 'pub-room', botType: undefined, profile: 'standard',
   })
 
   // Unknown/user session.
   assert.deepEqual(rt.resolveSession('user-main'), {
-    kind: 'none', botId: undefined, roomId: undefined, isPrivate: false, botType: undefined, profile: undefined,
+    kind: 'none', botId: undefined, roomId: undefined, botType: undefined, profile: undefined,
   })
   assert.deepEqual(rt.resolveSession(''), {
-    kind: 'none', botId: undefined, roomId: undefined, isPrivate: false, botType: undefined, profile: undefined,
+    kind: 'none', botId: undefined, roomId: undefined, botType: undefined, profile: undefined,
   })
 
   // Consolidated ownership helper parity.
@@ -273,10 +273,10 @@ test('resolveSessionOwnership and resolveSession fall back cleanly for minimal t
     sessionOfRoom: room => room.sessionId,
   }
   assert.equal(resolveSessionOwnership(mockRt, 'b1-s').kind, 'chat')
-  assert.equal(resolveSession(mockRt, 'b1-s').profile, 'private')
+  assert.equal(resolveSession(mockRt, 'b1-s').profile, 'standard')
   assert.equal(resolveSession(mockRt, 'b1-t').profile, 'task')
   assert.equal(resolveSession(mockRt, 'r1-s').profile, 'relay')
-  assert.equal(resolveSession(mockRt, 'r1-b1').profile, 'private')
+  assert.equal(resolveSession(mockRt, 'r1-b1').profile, 'standard')
   assert.equal(resolveSession(mockRt, 'other').kind, 'none')
 })
 

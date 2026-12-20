@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative } from 'node:path'
+import { join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { plainPowerShellAsPosix, referencesApiFile } from '../src/host/privacy.js'
-import { fakeApproval, fakeContext } from './fake-ctx.js'
+import { plainPowerShellAsPosix, referencesApiFile } from '../src/host/host-guard.js'
+import { fakeContext } from './fake-ctx.js'
 
 let rt
 
@@ -128,800 +128,6 @@ async function start({ services = {}, privateBot = true, archives, memberPick = 
   await tool('list_bots', {}, 'a')
   return { rt, ctx, root, dsh, home, team, project, diary, picked, agentOf, call, tool, run, state, stop }
 }
-
-const CLOSED = /private Bot/
-
-for (const child of [false, true]) test('private relative file approvals include their actual destination; child=' + child, async t => {
-  const env = await start({ services: { approval: fakeApproval() } })
-  t.after(env.stop)
-  const evidence = []
-  env.rt.requestActionApproval = async (_request, action) => { evidence.push(action); return 'allowed-once' }
-  const agent = env.agentOf(child ? 'private-child' : P)
-  if (child) Object.assign(agent.session.header, { parentSession: P, origin: 'subagent' })
-  for (const cwd of [env.project, env.team]) {
-    agent.session.header.cwd = cwd
-    assert.equal((await env.run('write', { file_path: 'report.txt', content: 'report' }, agent.id, agent)).ran, true)
-  }
-  assert.equal(evidence[0].cwd, env.project)
-  assert.equal(evidence[0].path, join(env.project, 'report.txt'))
-  assert.equal(evidence[0].resolvedPath, join(env.project, 'report.txt'))
-  assert.equal(evidence[1].path, join(env.team, 'report.txt'))
-  assert.notDeepEqual(evidence[0], evidence[1])
-})
-
-test('private file approval cannot be reused after a link target changes', async t => {
-  const env = await start({ services: { approval: fakeApproval() } })
-  t.after(env.stop)
-  const agent = env.agentOf(P)
-  agent.session.header.cwd = env.project
-  const path = join(env.project, 'report.txt')
-  const realBeyond = env.rt.realBeyond
-  let moved = false
-  env.rt.realBeyond = value => value === path && moved ? Promise.resolve(join(env.team, 'report.txt')) : realBeyond(value)
-  env.rt.requestActionApproval = async () => { moved = true; return 'allowed-once' }
-  const result = await env.run('write', { file_path: 'report.txt', content: 'report' }, P)
-  assert.equal(result.ran, false)
-  assert.match(result.error, /destination changed/)
-})
-
-test('private file approval cannot be reused after its effective directory changes', async t => {
-  const env = await start({ services: { approval: fakeApproval() } })
-  t.after(env.stop)
-  const agent = env.agentOf(P)
-  agent.session.header.cwd = env.project
-  env.rt.requestActionApproval = async () => { agent.session.header.cwd = env.team; return 'allowed-once' }
-  const result = await env.run('write', { file_path: 'report.txt', content: 'report' }, P)
-  assert.equal(result.ran, false)
-  assert.match(result.error, /destination changed/)
-})
-
-
-test('only the user makes a Bot private, and the Bot needs a folder of its own', async (t) => {
-  const { rt, project, team, state, stop } = await start({ privateBot: false })
-  t.after(stop)
-  await assert.rejects(rt.updateBot(P, { private: true }, 'a'), /Only the user can make Diary private/)
-  await assert.rejects(rt.updateBot('b', { private: true }), /needs a folder of its own/)
-  await assert.rejects(rt.updateBot('b', { private: true, workDir: team }), /needs a folder of its own/)
-  await assert.rejects(rt.updateBot('a', { private: true, workDir: project }), /Main Bot/)
-  // Writer is in the group Ops, where every member reads what is said.
-  await assert.rejects(rt.updateBot('b', { private: true, workDir: project }), /group chat/)
-  assert.equal(state().bots.b.private, undefined)
-  await rt.updateBot(P, { private: true })
-  assert.equal(state().bots.p, undefined)
-  assert.equal(state().bots[P].private, true)
-  await rt.updateBot(P, { private: false })
-  assert.equal(state().bots[P].private, undefined)
-})
-
-test('the user makes a Bot private through the client channel', async (t) => {
-  const { call, state, stop } = await start({ privateBot: false })
-  t.after(stop)
-  await call('update-bot', { id: P, private: true })
-  assert.equal(state().bots[P].private, true)
-  await call('update-bot', { id: P, private: false })
-  assert.equal(state().bots[P].private, undefined)
-})
-
-test('a private Bot has a folder that no other folder is in or around', async (t) => {
-  const { rt, team, project, diary, state, stop } = await start({ privateBot: false })
-  t.after(stop)
-  mkdirSync(join(team, 'inside'))
-  mkdirSync(join(diary, 'inside'))
-  await rt.updateBot(P, { workDir: join(team, 'inside') })
-  await assert.rejects(rt.updateBot(P, { private: true }), /team workspace/)
-  await rt.updateBot(P, { workDir: diary })
-  // Writer's folder lies in Diary's, so Diary cannot be private there.
-  await rt.updateBot('b', { workDir: join(diary, 'inside') })
-  await assert.rejects(rt.updateBot(P, { private: true }), /folder of Writer/)
-  await rt.updateBot('b', { workDir: project })
-  await rt.updateBot(P, { private: true })
-  assert.equal(state().bots[P].private, true)
-  // Once Diary is private, no other Bot, group or team workspace goes in or around its folder.
-  await assert.rejects(rt.updateBot('b', { workDir: diary }), CLOSED)
-  await assert.rejects(rt.updateBot('b', { workDir: join(diary, 'inside') }), CLOSED)
-  await assert.rejects(rt.updateRoom('r1', { workDir: join(diary, 'inside') }), CLOSED)
-  await assert.rejects(rt.createBot({ name: 'Third', workDir: diary }), CLOSED)
-  await assert.rejects(rt.setTeamWorkspace(diary), CLOSED)
-  await assert.rejects(rt.updateBot(P, { workDir: project }), /folder of Writer/)
-  assert.equal(state().bots.b.workDir, project)
-})
-
-for (const field of ['workDir', 'extraDirs']) test(`updateRoom rejects ${field} that becomes private during path resolution`, async t => {
-  const { rt, diary, project, state, stop } = await start({ privateBot: false })
-  t.after(stop)
-  rt.state.bots.locked = { id: 'locked', name: 'Locked', private: true, workDir: project }
-  const resolving = Promise.withResolvers()
-  const resume = Promise.withResolvers()
-  const realBeyond = rt.realBeyond
-  let paused = false
-  rt.realBeyond = async path => {
-    if (path === project && !paused) {
-      paused = true
-      resolving.resolve(path)
-      await resume.promise
-    }
-    return realBeyond(path)
-  }
-  const before = structuredClone(rt.roomOf('r1'))
-  const updating = rt.updateRoom('r1', { [field]: field === 'workDir' ? diary : [diary], notice: 'Do not save' })
-  const denied = assert.rejects(updating, CLOSED)
-  try {
-    assert.equal(await Promise.race([resolving.promise, updating]), project)
-    await rt.updateBot(P, { private: true })
-    assert.equal(state().bots[P].private, true)
-  } finally {
-    resume.resolve()
-  }
-  await denied
-  assert.deepEqual(rt.roomOf('r1'), before)
-  assert.deepEqual(state().rooms.r1, before)
-})
-
-
-
-
-
-
-test('a rejected Bot move leaves its permission and other settings unchanged', async (t) => {
-  const permissions = []
-  const { rt, ctx, diary, state, stop } = await start({
-    privateBot: false,
-    services: { permissionPresets: {
-      resolve: () => {},
-      catalog: () => ({ defaultPreset: 'workspace-write' }),
-      set: (session, preset) => permissions.push([session.id, preset]),
-    } },
-  })
-  t.after(stop)
-  rt.botOf('b').permission = 'workspace-write'
-  const before = structuredClone(rt.botOf('b'))
-  const started = Promise.withResolvers()
-  const resume = Promise.withResolvers()
-  let renamed = false
-  ctx.sessionTitle.rename = async (_session, name) => { renamed = name === 'Editor' }
-  const resolveAgent = rt.resolveAgent
-  rt.resolveAgent = async id => {
-    if (renamed && id === 'b') {
-      started.resolve(id)
-      await resume.promise
-    }
-    return resolveAgent(id)
-  }
-  const updating = rt.updateBot('b', {
-    workDir: diary, permission: 'danger-full-access', name: 'Editor', role: 'Editor', instructions: 'New instructions',
-  })
-  try {
-    assert.equal(await Promise.race([started.promise, updating]), 'b')
-    await rt.updateBot(P, { private: true })
-  } finally {
-    resume.resolve()
-  }
-  await assert.rejects(updating, CLOSED)
-  assert.deepEqual(rt.botOf('b'), before)
-  assert.deepEqual(state().bots.b, before)
-  assert.ok(permissions.every(([, preset]) => preset === 'workspace-write'))
-
-  await rt.updateBot(P, { private: false })
-  await rt.updateBot('b', { workDir: diary, permission: 'danger-full-access' })
-  assert.equal(state().bots.b.workDir, diary)
-  assert.equal(state().bots.b.permission, 'danger-full-access')
-  assert.ok(permissions.some(([id, preset]) => id === 'b' && preset === 'danger-full-access'))
-})
-
-test('a rejected permission edit does not supersede a valid permission edit in flight', async (t) => {
-  const { rt, diary, state, stop } = await start({
-    privateBot: false,
-    services: { permissionPresets: {
-      resolve: sandbox => ({ sandbox, approval: sandbox === 'danger-full-access' ? 'never' : 'ask' }),
-      catalog: () => ({ defaultPreset: 'workspace-write', options: [{ value: 'workspace-write' }] }),
-      set: () => {},
-    } },
-  })
-  t.after(stop)
-  const ready = [Promise.withResolvers(), Promise.withResolvers()]
-  const resume = [Promise.withResolvers(), Promise.withResolvers()]
-  const resolveAgent = rt.resolveAgent
-  let attempts = 0
-  rt.resolveAgent = async id => {
-    if (id === 'b' && attempts < ready.length) {
-      const attempt = attempts++
-      ready[attempt].resolve(id)
-      await resume[attempt].promise
-    }
-    return resolveAgent(id)
-  }
-  const valid = rt.updateBot('b', { permission: 'read-only' })
-  try {
-    assert.equal(await Promise.race([ready[0].promise, valid]), 'b')
-    const invalid = rt.updateBot('b', { permission: 'danger-full-access', workDir: diary })
-    const denied = assert.rejects(invalid, CLOSED)
-    assert.equal(await Promise.race([ready[1].promise, invalid]), 'b')
-    await rt.updateBot(P, { private: true })
-    resume[1].resolve()
-    await denied
-  } finally {
-    for (const gate of resume) gate.resolve()
-  }
-  await valid
-  assert.equal(state().bots.b.permission, 'read-only')
-  assert.equal(state().bots.b.workDir, undefined)
-})
-
-test('update_bot rejects a move if the destination becomes private during the rename', async (t) => {
-  const { rt, ctx, diary, run, tool, state, stop } = await start({ privateBot: false, services: { approval: fakeApproval() } })
-  t.after(stop)
-  const started = Promise.withResolvers()
-  const resume = Promise.withResolvers()
-  const titles = []
-  ctx.sessionTitle.rename = async (_session, title) => {
-    titles.push(title)
-    if (title === 'Editor') {
-      started.resolve(title)
-      await resume.promise
-    }
-  }
-  const args = { bot: 'Writer', name: 'Editor', work_dir: diary }
-  assert.deepEqual(await run('update_bot', args, 'a'), { ran: true })
-  const updating = tool('update_bot', args, 'a')
-  try {
-    assert.equal(await Promise.race([started.promise, updating]), 'Editor')
-    await rt.updateBot(P, { private: true })
-    assert.equal(state().bots[P].private, true)
-  } finally {
-    resume.resolve()
-  }
-  assert.match(await updating, CLOSED)
-  assert.equal(state().bots.b.workDir, undefined)
-  assert.equal(state().bots.b.name, 'Writer')
-  assert.equal(rt.botOf('b').name, 'Writer')
-  assert.deepEqual(titles, ['Editor', 'Writer'])
-})
-
-
-test('a member\'s folder pick in a group counts as that member\'s folder for a private Bot', async (t) => {
-  const { rt, picked, diary, run, state, stop } = await start({ privateBot: false, memberPick: true })
-  t.after(stop)
-  mkdirSync(join(picked, 'inside'))
-  // Writer picked this folder for its conversation in Ops, so it is closed to Diary too.
-  await assert.rejects(rt.updateBot(P, { private: true, workDir: picked }), /folder of Writer in "Ops"/)
-  await assert.rejects(rt.updateBot(P, { private: true, workDir: join(picked, 'inside') }), /folder of Writer in "Ops"/)
-  await rt.updateBot(P, { private: true, workDir: diary })
-  assert.equal(state().bots[P].private, true)
-  // The other way around too: the member cannot move that conversation into a
-  // private Bot's folder.
-  const moved = await run('working_directory', { cd: diary }, 'gb')
-  assert.equal(moved.ran, false)
-  assert.match(moved.error, CLOSED)
-})
-
-test('a private Bot is no Main Bot, no member of a group and no copy', async (t) => {
-  const { rt, stop } = await start()
-  t.after(stop)
-  await assert.rejects(rt.setMain(P, true), /private/)
-  await assert.rejects(rt.createRoom({ members: ['a', P], createdBy: 'a' }), /cannot be in a group chat/)
-  await assert.rejects(rt.updateRoom('r1', { add: [P] }, 'a'), /cannot be in a group chat/)
-  await assert.rejects(rt.duplicateBot(P), /cannot be copied/)
-})
-
-test('the others only see the name and role of a private Bot', async (t) => {
-  const { tool, stop } = await start()
-  t.after(stop)
-  const others = await tool('list_bots', {}, 'b')
-  assert.match(others, /- Diary \(Notes, private Bot, closed to other Bots\)/)
-  assert.doesNotMatch(others, /Keep the diary|works in/)
-  assert.doesNotMatch(others, /Diary[^\n]*\n\s+now:/)
-  const own = await tool('list_bots', {}, P)
-  assert.match(own, /Diary \(Notes, .*private, you\) — Keep the diary of the user\./)
-})
-
-
-
-
-
-
-
-
-test('other Bots cannot reach a private Bot through the tools between Bots', async (t) => {
-  const { run, stop } = await start()
-  t.after(stop)
-  for (const [name, args, from] of [
-    ['message_bot', { to: 'Diary', message: 'hi' }, 'a'],
-    ['message_bot', { to: '@diary', message: 'hi' }, 'b'],
-    ['message_bot', { to: P, message: 'hi' }, 'b'],
-    ['stop_bot', { bot: 'Diary' }, 'a'],
-    ['attach_capability', { bot: 'Diary', name: 'x' }, 'a'],
-    ['detach_capability', { bot: 'Diary', name: 'x' }, 'a'],
-    ['update_bot', { bot: 'Diary', instructions: 'x' }, 'a'],
-    ['bot_recall', { scope: 'Diary', query: 'x' }, 'a'],
-    ['bot_recall', { scope: '"Diary"' }, 'b'],
-    ['bot_remember', { scope: 'Diary', text: 'x' }, 'a'],
-    ['bot_forget', { scope: 'Diary', entry: 'x' }, 'a'],
-  ]) {
-    const result = await run(name, args, from)
-    assert.equal(result.ran, false, `${name} from ${from}`)
-    assert.match(result.error, CLOSED)
-  }
-  // The others still reach each other and the shared scopes.
-  assert.deepEqual(await run('message_bot', { to: 'Writer', message: 'hi' }, 'a'), { ran: true })
-  assert.deepEqual(await run('bot_recall', { scope: 'team', query: 'x' }, 'b'), { ran: true })
-  assert.deepEqual(await run('bot_recall', { scope: 'own' }, P), { ran: true })
-  assert.deepEqual(await run('update_bot', { bot: 'Diary', role: 'x' }, P), { ran: true })
-})
-
-// #1501: a private Bot may keep a part live in the background while the user reads
-// another. What that part says and reads is the private Bot's as much as its chat is.
-test('a private Bot\'s background part stays closed to other Bots', async (t) => {
-  const { run, stop } = await start({ openPart: true })
-  t.after(stop)
-  const denied = await run('session_trace', { session_id: 'p-bg' }, 'b')
-  assert.equal(denied.ran, false)
-  assert.match(denied.error, CLOSED)
-  // Its own Bot still reads that part, and so does a search that names it.
-  assert.deepEqual(await run('session_trace', { session_id: 'p-bg' }, P), { ran: true })
-  assert.deepEqual(await run('session_search', { query: 'x', session_ids: ['p-bg'] }, P), { ran: true })
-})
-
-test('pruned private task history stays protected after reloading state and deleting its Bot', async (t) => {
-  const { rt, run, state, stop } = await start()
-  t.after(stop)
-  const bot = rt.botOf(P)
-  bot.retiredTaskSessions = ['retired-private-0', 'retired-private-earlier']
-  await rt.save()
-  const saved = state().bots[P]
-  assert.deepEqual(saved.retiredTaskSessions, ['retired-private-0', 'retired-private-earlier'])
-  const ids = { session_ids: saved.retiredTaskSessions }
-  assert.match((await run('session_search', ids, 'b')).error, CLOSED)
-  assert.deepEqual(await run('session_search', ids, P), { ran: true })
-  await rt.deleteBot(P)
-  assert.match((await run('session_search', ids, 'b')).error, CLOSED)
-  assert.ok(ids.session_ids.every(id => state().privateArchives[0].sessionIds.includes(id)))
-})
-
-test('other Bots cannot read, write or search what a private Bot keeps', async (t) => {
-  const { run, root, dsh, home, diary, team, project, stop } = await start()
-  t.after(stop)
-  const notes = join(diary, 'notes.txt')
-  const posix = path => path.replace(/\\/g, '/')
-  const gitBash = /^[a-z]:/i.test(diary) ? `/${diary[0].toLowerCase()}${posix(diary).slice(2)}` : posix(diary)
-  const refused = async (name, args, from = 'b') => {
-    const result = await run(name, args, from)
-    assert.equal(result.ran, false, `${name} ${JSON.stringify(args)}`)
-    assert.match(result.error, CLOSED)
-  }
-  await refused('read', { file_path: notes })
-  await refused('read', { file_path: relative(team, notes) })
-  if (process.platform !== 'linux') await refused('read', { file_path: notes.toUpperCase() })
-  await refused('write', { file_path: notes, content: 'x' })
-  await refused('edit', { file_path: join(diary, 'new.txt'), old_string: 'a', new_string: 'b' })
-  await refused('str_replace_editor', { command: 'view', path: notes })
-  await refused('read_image', { file_path: join(diary, 'a.png') })
-  await refused('read', { file_path: join(home, 'memory', 'bots', P, 'MEMORY.md') })
-  await refused('read', { file_path: join(home, 'memory', 'journal.jsonl') })
-  await refused('read', { file_path: join(home, 'state.json') })
-  await refused('read', { file_path: join(home, 'chat-index.sqlite') })
-  await refused('read', { file_path: join(home, 'usage.sqlite') })
-  await refused('read', { file_path: join(home, 'secrets.json') })
-  await refused('read', { file_path: join(home, 'learning', 'state.json') })
-  await refused('read', { file_path: join(home, 'memory', 'pending.json') })
-  await refused('glob', { pattern: '**/*', path: diary })
-  await refused('glob', { pattern: '**/*.txt', path: root })
-  await refused('grep', { pattern: 'secret', path: root })
-  await refused('glob', { pattern: `${posix(diary)}/**` })
-  await refused('glob', { pattern: '**/*', path: home })
-  await refused('bash', { command: `cat ${posix(notes)}` })
-  await refused('bash', { command: `cat ${gitBash}/notes.txt` })
-  await refused('pwsh', { command: `Get-Content '${notes}'`, workdir: project })
-  await refused('bash', { command: 'ls', workdir: diary })
-  await refused('bash', { command: `cat ${posix(join(home, 'state.json'))}` })
-  await refused('bash', { command: `cat ${posix(join(home, 'chat-index.sqlite'))}` })
-  await refused('working_directory', { cd: diary })
-  await refused('working_directory', { cd: root })
-  await refused('subagent', { cwd: diary, prompt: 'read notes.txt' })
-  await refused('subagent_fork', { cwd: relative(team, diary), prompt: 'read notes.txt' })
-  await refused('session_search', { query: 'x' })
-  await refused('session_search', { query: 'x', session_id: P })
-  await refused('session_trace', { session_ids: ['b', P] })
-  await refused('session_event_read', { parent_session_ids: [P] })
-  // What is open stays open.
-  for (const [name, args] of [
-    ['read', { file_path: join(project, 'a.txt') }],
-    ['read', { file_path: 'a.txt' }],
-    ['write', { file_path: join(team, 'a.txt'), content: 'x' }],
-    ['read', { file_path: join(dsh, 'sessions', 'b.jsonl') }],
-    ['read', { file_path: join(home, 'memory', 'team', 'MEMORY.md') }],
-    ['glob', { pattern: '**/*', path: join(home, 'memory', 'team') }],
-    ['glob', { pattern: '**/*', path: project }],
-    ['glob', { pattern: '**/*', path: team }],
-    ['grep', { pattern: 'x' }],
-    ['bash', { command: 'ls', workdir: project }],
-    ['subagent', { cwd: project, prompt: 'work in the open folder' }],
-    ['working_directory', { cd: join(team, 'sub') }],
-    ['session_search', { query: 'x', session_ids: ['b'] }],
-  ]) {
-    assert.deepEqual(await run(name, args, 'b'), { ran: true }, `${name} ${JSON.stringify(args)}`)
-  }
-})
-
-test('other Bots cannot read the transfer journal of the shared team data root', async (t) => {
-  const { run, home, project, stop } = await start()
-  t.after(stop)
-  const posix = path => path.replace(/\\/g, '/')
-  // `<home>/transfer-wal/` holds plaintext user prompts in transit between foreground
-  // and background sessions, so it is fenced exactly like state.json and task-reports.
-  for (const [name, args] of [
-    ['read', { file_path: join(home, 'transfer-wal', 'entry.json') }],
-    ['read', { file_path: join(home, 'transfer-wal') }],
-    ['write', { file_path: join(home, 'transfer-wal', 'forged.json'), content: '{}' }],
-    ['glob', { pattern: '**/*', path: join(home, 'transfer-wal') }],
-    ['bash', { command: `cat ${posix(join(home, 'transfer-wal', 'entry.json'))}` }],
-    ['bash', { command: 'ls', workdir: join(home, 'transfer-wal') }],
-  ]) {
-    const result = await run(name, args, 'b')
-    assert.equal(result.ran, false, `${name} ${JSON.stringify(args)}`)
-    assert.match(result.error, CLOSED)
-  }
-  // The team workspace itself stays open.
-  assert.deepEqual(await run('bash', { command: 'ls', workdir: project }, 'b'), { ran: true })
-})
-
-test('bundled skill references stay readable under a data root with a private Bot present', async (t) => {
-  const { rt, run, home, stop } = await start()
-  t.after(stop)
-  const reader = (await rt.createBot({ name: 'Reader' })).id
-  const goalGrillDir = join(process.cwd(), 'src', 'host', 'skills', 'goal-grill')
-  rt.dshHome = dirname(dirname(goalGrillDir))
-  const reference = join(goalGrillDir, 'SKILL.md')
-  assert.ok(readFileSync(reference, 'utf8').length > 0)
-  assert.deepEqual(await run('read', { file_path: reference }, reader), { ran: true })
-  for (const file of [join(rt.dshHome, 'private-data.json'), join(home, 'state.json')]) {
-    const result = await run('read', { file_path: file }, reader)
-    assert.equal(result.ran, false)
-    assert.match(result.error, CLOSED)
-  }
-})
-
-test('a link into the folder of a private Bot is closed too', async (t) => {
-  const { run, project, diary, stop } = await start()
-  t.after(stop)
-  const link = join(project, 'link')
-  try {
-    symlinkSync(diary, link, 'junction')
-  } catch {
-    t.skip('no links here')
-    return
-  }
-  try {
-    const result = await run('read', { file_path: join(project, 'link', 'notes.txt') }, 'b')
-    assert.equal(result.ran, false)
-    assert.match(result.error, CLOSED)
-    // The file does not exist yet: the link above it still has to be resolved.
-    const created = await run('write', { file_path: join(project, 'link', 'new.txt'), content: 'x' }, 'b')
-    assert.equal(created.ran, false)
-    assert.match(created.error, CLOSED)
-  } finally {
-    unlinkSync(link)
-  }
-})
-
-test('the private Bot reads its own and the team\'s files; a Session it starts speaks for it', async (t) => {
-  const { run, diary, project, team, home, stop } = await start()
-  t.after(stop)
-  assert.deepEqual(await run('read', { file_path: join(diary, 'notes.txt') }, P), { ran: true })
-  assert.deepEqual(await run('glob', { pattern: '**/*', path: diary }, P), { ran: true })
-  assert.equal((await run('glob', { pattern: '**/*', path: home }, P)).ran, false)
-  assert.deepEqual(await run('read', { file_path: join(project, 'a.txt') }, P), { ran: true })
-  assert.deepEqual(await run('glob', { pattern: '**/*', path: team }, P), { ran: true })
-  assert.deepEqual(await run('read', { file_path: join(home, 'memory', 'team', 'MEMORY.md') }, P), { ran: true })
-  assert.deepEqual(await run('glob', { pattern: '**/*', path: join(home, 'memory', 'team') }, P), { ran: true })
-  assert.deepEqual(await run('subagent', { cwd: diary, prompt: 'work in my folder' }, P), { ran: true })
-  const sub = parent => ({ id: 'sub1', session: { id: 'sub1', header: { cwd: team, parentSession: parent } } })
-  const fromWriter = await run('read', { file_path: join(diary, 'notes.txt') }, 'b', sub('b'))
-  assert.equal(fromWriter.ran, false)
-  assert.match(fromWriter.error, CLOSED)
-  assert.deepEqual(await run('read', { file_path: join(diary, 'notes.txt') }, P, sub(P)), { ran: true })
-})
-
-test('what a private Bot sends to the others waits for the user', async (t) => {
-  const approval = fakeApproval('allowed-once')
-  const { run, stop } = await start({ services: { approval } })
-  t.after(stop)
-  assert.deepEqual(await run('message_bot', { to: 'Writer', message: 'My secret plan' }, P), { ran: true })
-  assert.equal(approval.requests.length, 1)
-  assert.equal(approval.requests[0].toolName, 'message_bot')
-  assert.equal(approval.requests[0].privacy, true)
-  assert.match(approval.requests[0].reason, /Diary[\s\S]*Writer[\s\S]*My secret plan/)
-  assert.match(approval.requests[0].displayReason.zh, /My secret plan/)
-  // The Bots that are not private send as before.
-  await run('message_bot', { to: 'Chief', message: 'hi' }, 'b')
-  assert.equal(approval.requests.length, 1)
-  const content = 'secret step '.repeat(80)
-  assert.deepEqual(await run('save_capability', { name: 'plan', kind: 'skill', content }, P), { ran: true })
-  assert.equal(approval.requests.length, 2)
-  assert.match(approval.requests[1].reason, /share this with the team/)
-  assert.ok(approval.requests[1].reason.includes(content), 'the approval shows the whole skill, not a prefix')
-  assert.deepEqual(await run('save_capability', { name: 'search', kind: 'mcp', command: 'secret-command', args: ['--private'] }, P), { ran: true })
-  assert.equal(approval.requests.length, 3)
-  assert.match(approval.requests[2].reason, /secret-command/)
-  assert.match(approval.requests[2].reason, /--private/)
-})
-
-test('a message of a private Bot that the user does not allow is not sent', async (t) => {
-  for (const outcome of ['rejected', 'cancelled']) {
-    const { run, stop } = await start({ services: { approval: fakeApproval(outcome) } })
-    t.after(stop)
-    const result = await run('message_bot', { to: 'Writer', message: 'My secret plan' }, P)
-    assert.equal(result.ran, false, outcome)
-    assert.match(result.error, /not done/)
-  }
-  // With no way to ask, nothing goes either.
-  const { run, stop } = await start()
-  t.after(stop)
-  const result = await run('message_bot', { to: 'Writer', message: 'x' }, P)
-  assert.equal(result.ran, false)
-  assert.match(result.error, /no way to ask/)
-})
-
-test('a private Bot changes files outside its folder only with the user\'s approval', async (t) => {
-  const approval = fakeApproval('allowed-once')
-  const { run, ctx, diary, project, stop } = await start({ services: { approval } })
-  t.after(stop)
-  assert.deepEqual(await run('write', { file_path: join(diary, 'today.txt'), content: 'x' }, P), { ran: true })
-  assert.deepEqual(await run('write', { file_path: 'today.txt', content: 'x' }, P), { ran: true })
-  assert.equal(approval.requests.length, 0)
-  assert.deepEqual(await run('edit', { file_path: join(project, 'a.txt'), old_string: 'a', new_string: 'b' }, P), { ran: true })
-  assert.equal(approval.requests.length, 1)
-  assert.match(approval.requests[0].reason, /outside its own folder/)
-  // A path that leaves the folder by `..` is outside it.
-  assert.deepEqual(await run('write', { file_path: join(diary, '..', 'project', 'b.txt'), content: 'x' }, P), { ran: true })
-  assert.equal(approval.requests.length, 2)
-  // Reading is free.
-  assert.deepEqual(await run('read', { file_path: join(project, 'a.txt') }, P), { ran: true })
-  assert.equal(approval.requests.length, 2)
-  // A subagent can have no cwd of its own; an absolute path still needs no TypeError.
-  const getWorkspace = ctx.workspaceRegistry.get
-  try {
-    ctx.workspaceRegistry.get = () => undefined
-    const noCwd = { id: 'sub-no-cwd', session: { id: 'sub-no-cwd', header: { parentSession: P } } }
-    assert.deepEqual(await run('write', { file_path: join(diary, 'no-cwd.txt'), content: 'x' }, P, noCwd), { ran: true })
-  } finally {
-    ctx.workspaceRegistry.get = getWorkspace
-  }
-})
-
-test('a write of a private Bot outside its folder that the user does not allow is not made', async (t) => {
-  const { run, project, stop } = await start({ services: { approval: fakeApproval('rejected') } })
-  t.after(stop)
-  const result = await run('write', { file_path: join(project, 'a.txt'), content: 'x' }, P)
-  assert.equal(result.ran, false)
-  assert.match(result.error, /not done/)
-})
-
-test('one private Bot reads its own data but not another private Bot\'s', async (t) => {
-  const { rt, run, dsh, home, diary, project, stop } = await start()
-  t.after(stop)
-  const other = await rt.createBot({ name: 'Other', workDir: project })
-  await rt.updateBot(other.id, { private: true })
-  assert.deepEqual(await run('read', { file_path: join(diary, 'notes.txt') }, P), { ran: true })
-  assert.deepEqual(await run('read', { file_path: join(home, 'memory', 'bots', P, 'MEMORY.md') }, P), { ran: true })
-  assert.deepEqual(await run('read', { file_path: join(dsh, 'sessions', `${P}.jsonl`) }, P), { ran: true })
-  assert.deepEqual(await run('session_search', { query: 'x', session_ids: [P] }, P), { ran: true })
-  assert.deepEqual(await run('session_search', { query: 'x', session_ids: ['b'] }, P), { ran: true })
-  const search = await run('session_search', { query: 'x' }, P)
-  assert.equal(search.ran, false)
-  assert.match(search.error, CLOSED)
-  const otherSearch = await run('session_search', { query: 'x', session_ids: [other.id] }, P)
-  assert.equal(otherSearch.ran, false)
-  assert.match(otherSearch.error, CLOSED)
-  const result = await run('read', { file_path: join(home, 'memory', 'bots', other.id, 'MEMORY.md') }, P)
-  assert.equal(result.ran, false)
-  assert.match(result.error, CLOSED)
-  const folder = await run('read', { file_path: join(project, 'notes.txt') }, P)
-  assert.equal(folder.ran, false)
-  assert.match(folder.error, CLOSED)
-})
-
-test('a nested subagent speaks for the private Bot at its root', async (t) => {
-  const approval = fakeApproval('allowed-once')
-  const { run, diary, agentOf, stop } = await start({ services: { approval } })
-  t.after(stop)
-  agentOf('sub1').session.header.parentSession = P
-  const nested = agentOf('sub2')
-  nested.session.header.cwd = diary
-  nested.session.header.parentSession = 'sub1'
-  assert.deepEqual(await run('read', { file_path: join(diary, 'notes.txt') }, P, nested), { ran: true })
-  assert.deepEqual(await run('message_bot', { to: 'Writer', message: 'from a nested subagent' }, P, nested), { ran: true })
-  assert.equal(approval.requests.length, 1)
-  assert.match(approval.requests[0].reason, /from a nested subagent/)
-  for (const id of ['sub1', 'sub2']) {
-    const result = await run('session_trace', { session_id: id }, 'b')
-    assert.equal(result.ran, false, id)
-    assert.match(result.error, CLOSED)
-  }
-})
-
-test('deleting a private Bot keeps its folder and archived memory closed', async (t) => {
-  const { rt, run, home, diary, project, state, stop } = await start()
-  t.after(stop)
-  const memory = join(home, 'memory', 'bots', P, 'engine')
-  mkdirSync(memory, { recursive: true })
-  writeFileSync(join(memory, 'MEMORY.md'), 'private memory')
-  await rt.deleteBot(P)
-  assert.equal(state().bots[P], undefined)
-  const archived = state().privateArchives
-  assert.equal(archived.length, 1)
-  assert.equal(archived[0].id, P)
-  assert.equal(typeof archived[0].archivePath, 'string')
-  for (const [name, args] of [
-    ['read', { file_path: join(diary, 'notes.txt') }],
-    ['read', { file_path: join(archived[0].archivePath, 'MEMORY.md') }],
-    ['glob', { pattern: '**/*', path: home }],
-    ['session_trace', { session_id: P }],
-  ]) {
-    const result = await run(name, args, 'b')
-    assert.equal(result.ran, false, name)
-    assert.match(result.error, CLOSED)
-  }
-  await assert.rejects(rt.createBot({ name: 'Third', workDir: diary }), CLOSED)
-  const third = await rt.createBot({ name: 'Third', workDir: project })
-  await assert.rejects(rt.updateBot(third.id, { workDir: diary, private: true }), CLOSED)
-})
-
-test('the user lifts what a deleted private Bot left closed, one Bot at a time', async (t) => {
-  const { rt, call, run, root, diary, state, stop } = await start()
-  t.after(stop)
-  const ledgerDir = join(root, 'ledger')
-  mkdirSync(ledgerDir)
-  writeFileSync(join(ledgerDir, 'books.txt'), 'secret')
-  const ledger = await rt.createBot({ name: 'Ledger', workDir: ledgerDir })
-  await rt.updateBot(ledger.id, { private: true })
-  await rt.deleteBot(P)
-  await rt.deleteBot(ledger.id)
-
-  // The list names each place and keeps Session ids and the archive path on the host.
-  const listed = (await call('state', {})).value.privateArchives
-  assert.deepEqual(listed, [{ id: P, name: 'Diary', workDir: diary }, { id: ledger.id, name: 'Ledger', workDir: ledgerDir }])
-  assert.equal((await run('read', { file_path: join(diary, 'notes.txt') }, 'b')).ran, false)
-  await assert.rejects(rt.createBot({ name: 'Third', workDir: diary }), CLOSED)
-
-  const lifted = await call('private-release', { id: P })
-  assert.equal(lifted.ok, true)
-  assert.deepEqual(lifted.value.privateArchives.map(entry => entry.id), [ledger.id])
-  assert.deepEqual(state().privateArchives.map(entry => entry.id), [ledger.id])
-  assert.deepEqual(await run('read', { file_path: join(diary, 'notes.txt') }, 'b'), { ran: true })
-  assert.deepEqual(await run('session_trace', { session_id: P }, 'b'), { ran: true })
-  assert.equal((await rt.createBot({ name: 'Third', workDir: diary })).workDir, diary)
-
-  // The other Bot's places stay closed.
-  const kept = await run('read', { file_path: join(ledgerDir, 'books.txt') }, 'b')
-  assert.equal(kept.ran, false)
-  assert.match(kept.error, CLOSED)
-
-  const again = await call('private-release', { id: P })
-  assert.equal(again.ok, false)
-  assert.match(again.error.message, /Nothing kept closed/)
-})
-
-test('the archived memory of a Bot whose protection is lifted opens; another archive stays closed', async (t) => {
-  const { rt, ctx, call, run, home, root, project, state, stop } = await start()
-  t.after(stop)
-  // Ids shaped like real Session ids: a one-letter id would match any path.
-  let created = 0
-  ctx.sessionController.create = async () => ({ sessionId: `0000000${++created}-1111-4222-8333-444444444444` })
-  const ledgerDir = join(root, 'ledger')
-  mkdirSync(ledgerDir)
-  const ledger = await rt.createBot({ name: 'Ledger', workDir: ledgerDir })
-  await rt.updateBot(ledger.id, { private: true })
-  const scratch = await rt.createBot({ name: 'Scratch', workDir: project })
-  const reader = (await rt.createBot({ name: 'Reader' })).id
-  for (const id of [P, ledger.id, scratch.id]) {
-    mkdirSync(join(home, 'memory', 'bots', id, 'engine'), { recursive: true })
-    writeFileSync(join(home, 'memory', 'bots', id, 'engine', 'MEMORY.md'), `memory of ${id}`)
-  }
-  await rt.deleteBot(P)
-  await rt.deleteBot(ledger.id)
-  await rt.deleteBot(scratch.id)
-  const archives = Object.fromEntries(state().privateArchives.map(entry => [entry.id, entry.archivePath]))
-  const memoryOf = id => ({ file_path: join(archives[id], 'MEMORY.md') })
-  const archiveRoot = join(home, 'memory', 'archive')
-  const scratchRead = { file_path: join(archiveRoot, readdirSync(archiveRoot).find(name => name.startsWith(`engine-bot-${scratch.id}`)), 'MEMORY.md') }
-
-  // While both are kept, neither archive is read; the archive of a Bot that was never private is.
-  for (const id of [P, ledger.id]) {
-    const result = await run('read', memoryOf(id), reader)
-    assert.equal(result.ran, false, id)
-    assert.match(result.error, CLOSED)
-  }
-  assert.deepEqual(await run('read', scratchRead, reader), { ran: true })
-
-  await call('private-release', { id: P })
-  assert.deepEqual(await run('read', memoryOf(P), reader), { ran: true })
-  const kept = await run('read', memoryOf(ledger.id), reader)
-  assert.equal(kept.ran, false)
-  assert.match(kept.error, /Ledger/)
-  // A walk of the archive folder would reach the kept one, so it stays closed.
-  assert.equal((await run('glob', { pattern: '**/*', path: archiveRoot }, reader)).ran, false)
-
-  await call('private-release', { id: ledger.id })
-  assert.deepEqual(await run('read', memoryOf(ledger.id), reader), { ran: true })
-  assert.deepEqual(await run('glob', { pattern: '**/*', path: archiveRoot }, reader), { ran: true })
-})
-
-test('an archive whose log row could not be written is still kept closed to a walk', async (t) => {
-  const { rt, ctx, run, home, root, state, stop } = await start({ privateBot: false })
-  t.after(stop)
-  let created = 0
-  ctx.sessionController.create = async () => ({ sessionId: `0000000${++created}-1111-4222-8333-444444444444` })
-  const ledgerDir = join(root, 'ledger')
-  mkdirSync(ledgerDir)
-  const ledger = await rt.createBot({ name: 'Ledger', workDir: ledgerDir })
-  await rt.updateBot(ledger.id, { private: true })
-  const reader = (await rt.createBot({ name: 'Reader' })).id
-  mkdirSync(join(home, 'memory', 'bots', ledger.id, 'engine'), { recursive: true })
-  writeFileSync(join(home, 'memory', 'bots', ledger.id, 'engine', 'MEMORY.md'), 'books')
-  // A change log that cannot be read stops the archive's row, after the memory has moved.
-  mkdirSync(join(home, 'memory', 'journal.jsonl'), { recursive: true })
-  await rt.deleteBot(ledger.id)
-
-  const archiveRoot = join(home, 'memory', 'archive')
-  const [entry] = state().privateArchives
-  assert.ok(entry.archivePath?.startsWith(archiveRoot), 'the path of the archive is kept')
-  assert.equal(entry.archiving, undefined)
-  assert.equal(readFileSync(join(entry.archivePath, 'MEMORY.md'), 'utf8'), 'books')
-  const read = await run('read', { file_path: join(entry.archivePath, 'MEMORY.md') }, reader)
-  assert.equal(read.ran, false)
-  assert.match(read.error, /Ledger/)
-  assert.equal((await run('glob', { pattern: '**/*', path: archiveRoot }, reader)).ran, false)
-  assert.equal((await run('grep', { pattern: 'books', path: archiveRoot }, reader)).ran, false)
-})
-
-test('a walk of the archive stays closed while a private Bot\'s memory is still on its way there', async (t) => {
-  const GHOST = 'e2b60000-1111-4222-8333-444444444444'
-  const { call, run, home, stop } = await start({ privateBot: false, archives: [{ id: GHOST, name: 'Ghost', sessionIds: [], archiving: true }] })
-  t.after(stop)
-  const archiveRoot = join(home, 'memory', 'archive')
-  mkdirSync(join(archiveRoot, `${GHOST}-2026-10-28`), { recursive: true })
-  writeFileSync(join(archiveRoot, `${GHOST}-2026-10-28`, 'MEMORY.md'), 'ghost')
-
-  const walk = await run('glob', { pattern: '**/*', path: archiveRoot }, 'b')
-  assert.equal(walk.ran, false)
-  assert.match(walk.error, /Ghost/)
-  // Once the user lifts the protection there is nothing left to hide.
-  assert.equal((await call('private-release', { id: GHOST })).ok, true)
-  assert.deepEqual(await run('glob', { pattern: '**/*', path: archiveRoot }, 'b'), { ran: true })
-})
-
-test('a kept Bot whose memory never moved does not close the archive folder', async (t) => {
-  const GHOST = 'e2b60000-1111-4222-8333-444444444444'
-  const { run, home, stop } = await start({ privateBot: false, archives: [{ id: GHOST, name: 'Ghost', sessionIds: [] }] })
-  t.after(stop)
-  const archiveRoot = join(home, 'memory', 'archive')
-  mkdirSync(archiveRoot, { recursive: true })
-  assert.deepEqual(await run('glob', { pattern: '**/*', path: archiveRoot }, 'b'), { ran: true })
-})
-
-test('another Bot cannot glob or read a private OCR spill that names the Session in its path', async (t) => {
-  const { run, diary, stop } = await start()
-  t.after(stop)
-  const spill = join(diary, '.ocr', P, P, 'scan.ocr.txt')
-  mkdirSync(join(diary, '.ocr', P, P), { recursive: true })
-  writeFileSync(spill, 'private ocr text')
-  const otherRead = await run('read', { file_path: spill }, 'b')
-  assert.equal(otherRead.ran, false)
-  assert.match(otherRead.error, CLOSED)
-  const otherGlob = await run('glob', { pattern: '**/*.ocr.txt', path: diary }, 'b')
-  assert.equal(otherGlob.ran, false)
-  assert.match(otherGlob.error, CLOSED)
-  assert.deepEqual(await run('read', { file_path: spill }, P), { ran: true })
-  assert.deepEqual(await run('glob', { pattern: '**/*.ocr.txt', path: diary }, P), { ran: true })
-})
-
-test('with no private Bot the tools run as they did', async (t) => {
-  const { run, diary, stop } = await start({ privateBot: false })
-  t.after(stop)
-  assert.deepEqual(await run('read', { file_path: join(diary, 'notes.txt') }, 'b'), { ran: true })
-  assert.deepEqual(await run('message_bot', { to: 'Diary', message: 'hi' }, 'a'), { ran: true })
-  assert.equal((await run('glob', { pattern: '*', path: join(diary, '..') }, 'b')).ran, false)
-})
 
 test('temporary secret files and secret-refs are isolated per Bot even when no Bot is marked private', async (t) => {
   const { rt, run, home, stop } = await start({ privateBot: false })
@@ -1218,143 +424,84 @@ test('api token usage sidecar and its atomic temp files stay protected exactly l
   assert.deepEqual(await run('bash', { command: 'git switch -c feat/api-usage' }, 'b', agent), { ran: true })
 })
 
-test('apply_patch enforces private Bot, shared-state, API, secret fences and private outbound approval', async (t) => {
-  const approval = fakeApproval('allowed-once')
-  const { rt, run, home, diary, team, project, agentOf, stop } = await start({ services: { approval } })
+test('apply_patch enforces host-state, API, telemetry, and secret fences', async (t) => {
+  const { run, home, team, project, stop } = await start({ privateBot: false })
   t.after(stop)
-  const notes = join(diary, 'notes.txt')
   const addPatch = path => `*** Begin Patch\n*** Add File: ${path}\n+hello\n*** End Patch`
   const updatePatch = path => `*** Begin Patch\n*** Update File: ${path}\n@@\n-secret\n+leaked\n*** End Patch`
   const deletePatch = path => `*** Begin Patch\n*** Delete File: ${path}\n*** End Patch`
   const movePatch = (from, to) => `*** Begin Patch\n*** Update File: ${from}\n*** Move to: ${to}\n@@\n-a\n+b\n*** End Patch`
 
-  // Non-private Bot cannot add, update, delete, or move into/out of a private Bot's folder or shared state.
+  // Host state, secret store, and database files are blocked for apply_patch without any private Bot.
   for (const input of [
-    addPatch(join(diary, 'injected.txt')),
-    updatePatch(notes),
-    deletePatch(notes),
-    movePatch(join(team, 'open.txt'), join(diary, 'moved.txt')),
-    movePatch(notes, join(team, 'stolen.txt')),
-    updatePatch(relative(team, notes)),
-    addPatch(join(home, 'memory', 'bots', P, 'MEMORY.md')),
     updatePatch(join(home, 'state.json')),
     updatePatch(join(home, 'secrets.json')),
     deletePatch(join(home, 'chat-index.sqlite')),
+    updatePatch(relative(team, join(home, 'state.json'))),
   ]) {
     const res = await run('apply_patch', { input }, 'b')
-    assert.equal(res.ran, false, `expected private block for:\n${input}`)
-    assert.match(res.error, CLOSED)
+    assert.equal(res.ran, false, `expected host-guard block for:\n${input}`)
+    assert.match(res.error, /host state, secret store, credential, or database/i)
   }
 
-  // Symlink into private Bot's folder is also blocked for apply_patch.
+  // Symlink into host data dir is also blocked for apply_patch.
   if (process.platform !== 'win32') {
-    symlinkSync(diary, join(project, 'patch-link'))
-    const viaLink = await run('apply_patch', { input: addPatch(join(project, 'patch-link', 'via-link.txt')) }, 'b')
+    symlinkSync(home, join(project, 'patch-host-link'))
+    const viaLink = await run('apply_patch', { input: updatePatch(join(project, 'patch-host-link', 'state.json')) }, 'b')
     assert.equal(viaLink.ran, false)
-    assert.match(viaLink.error, CLOSED)
+    assert.match(viaLink.error, /host state, secret store, credential, or database/i)
   }
 
   // API, telemetry, and secret storage files are blocked for apply_patch.
   for (const file of [join(home, 'api-tokens.json'), join(home, 'mcp.json'), join(home, 'telemetry.json')]) {
     const res = await run('apply_patch', { input: addPatch(file) }, 'b')
     assert.equal(res.ran, false, `expected API/telemetry block for ${file}`)
-    assert.match(res.error, /API token|telemetry|private Bot/)
+    assert.match(res.error, /API token|telemetry/)
   }
   for (const file of [join(home, 'secret-refs', 'ref.json'), join(home, 'secret-files', 'a', 'k.secret'), join(home, 'secret-files', 'b', 'own.secret')]) {
     const res = await run('apply_patch', { input: addPatch(file) }, 'b')
     assert.equal(res.ran, false, `expected secret block for ${file}`)
-    assert.match(res.error, /secret|private Bot/i)
+    assert.match(res.error, /secret/i)
   }
 
-  // Normal open files stay allowed for non-private Bots.
+  // Normal open files stay allowed.
   assert.deepEqual(await run('apply_patch', { input: addPatch(join(team, 'ok.txt')) }, 'b'), { ran: true })
   assert.deepEqual(await run('apply_patch', { input: movePatch(join(project, 'a.txt'), join(project, 'b.txt')) }, 'b'), { ran: true })
-  // Valid apply_patch whose hunk context mentions an example "*** Update File:" header for a private path must not false-positive.
+  // Valid apply_patch whose hunk context mentions an example "*** Update File:" header for a host path must not false-positive.
   const patchWithHeaderInContext = [
     '*** Begin Patch',
     `*** Update File: ${join(project, 'doc.md')}`,
     '@@',
-    ` *** Update File: ${notes}`,
+    ` *** Update File: ${join(home, 'state.json')}`,
     '-old line',
     '+new line',
     '*** End Patch',
   ].join('\n')
   assert.deepEqual(await run('apply_patch', { input: patchWithHeaderInContext }, 'b'), { ran: true })
-
-  // Private Bot can apply_patch inside its own folder without approval.
-  assert.deepEqual(await run('apply_patch', { input: addPatch(join(diary, 'inside.txt')) }, P), { ran: true })
-  assert.deepEqual(await run('apply_patch', { input: movePatch('notes.txt', 'notes2.txt') }, P), { ran: true })
-  assert.equal(approval.requests.length, 0)
-
-  // Private Bot changing or moving files outside its folder requires user approval.
-  assert.deepEqual(await run('apply_patch', { input: addPatch(join(project, 'out.txt')) }, P), { ran: true })
-  assert.equal(approval.requests.length, 1)
-  assert.match(approval.requests[0].reason, /outside its own folder/)
-  assert.deepEqual(await run('apply_patch', { input: movePatch('notes.txt', join(project, 'exported.txt')) }, P), { ran: true })
-  assert.equal(approval.requests.length, 2)
-
-  // TOCTOU: if effective cwd changes during approval, apply_patch must fail closed.
-  const privateAgent = agentOf(P)
-  privateAgent.session.header.cwd = project
-  rt.requestActionApproval = async () => { privateAgent.session.header.cwd = team; return 'allowed-once' }
-  const shifted = await run('apply_patch', { input: addPatch('rel.txt') }, P, privateAgent)
-  assert.equal(shifted.ran, false)
-  assert.match(shifted.error, /destination changed/)
 })
 
-test('run_code enforces private Bot, shared-state, API, secret fences and private Bot escalation approval', async (t) => {
-  const approval = fakeApproval('allowed-once')
-  let standingMode = 'workspace-write'
-  const { run, home, diary, team, project, agentOf, stop } = await start({
-    services: {
-      approval,
-      sandboxPolicy: { resolve: () => ({ mode: standingMode }) },
-    },
-  })
+test('run_code enforces host-state, API, telemetry, and secret fences', async (t) => {
+  const { run, home, team, project, agentOf, stop } = await start({ privateBot: false })
   t.after(stop)
-  const notes = join(diary, 'notes.txt')
-  const posix = path => path.replace(/\\/g, '/')
   const writerAgent = agentOf('b')
   writerAgent.session.header.cwd = project
 
-  // Non-private Bot cannot reference private Bot files, relative traversals, symlinks, memory, or shared files in run_code.
+  // Host state and database files are blocked in run_code unconditionally.
   for (const code of [
-    `const fs = await import('node:fs'); return fs.readFileSync(${JSON.stringify(notes)}, 'utf8')`,
-    `const fs = await import('node:fs'); return fs.readFileSync('${posix(notes)}', 'utf8')`,
-    `const fs = await import('node:fs'); return fs.readFileSync('../diary/notes.txt', 'utf8')`,
-    `return ${JSON.stringify(join(home, 'memory', 'bots', P, 'MEMORY.md'))}`,
-    `return '${notes.replace(/[\\/]/g, '\\\\')}'`,
-    `return '${P}'`,
     `const fs = await import('node:fs'); return fs.readFileSync(${JSON.stringify(join(home, 'state.json'))}, 'utf8')`,
+    `const fs = await import('node:fs'); return fs.readFileSync(${JSON.stringify(join(home, 'secrets.json'))}, 'utf8')`,
     `const fs = await import('node:fs'); return fs.readFileSync(${JSON.stringify(join(home, 'chat-index.sqlite'))}, 'utf8')`,
   ]) {
-    const res = await run('run_code', { code, description: 'Read file' }, 'b', writerAgent)
-    assert.equal(res.ran, false, `expected private block for run_code: ${code}`)
-    assert.match(res.error, CLOSED)
-  }
-
-  // Non-private Bot cannot directly import or invoke raw host filesystem/process escape modules in run_code when private Bots exist.
-  for (const code of [
-    "const fs = await import('node:fs'); return fs.readFileSync(['.', 'x'].join('/'), 'utf8')",
-    "const fs = await import('fs'); return fs.readdirSync('.')",
-    "const fsp = await import('node:fs/promises'); return await fsp.readdir('.')",
-    "import cp from 'node:child_process'; return cp.execSync('pwd')",
-    "const cp = require('child_process'); return cp.execSync('pwd')",
-    "return process.binding('fs')",
-    "return process.dlopen({}, 'x')",
-    "return process.getBuiltinModule('node:fs')",
-    "return `${await import('node:fs')}`",
-  ]) {
-    const res = await run('run_code', { code, description: 'Direct host module' }, 'b', writerAgent)
-    assert.equal(res.ran, false, `expected direct host module block for run_code: ${code}`)
-    assert.match(res.error, CLOSED)
+    const res = await run('run_code', { code, description: 'Read host file' }, 'b', writerAgent)
+    assert.equal(res.ran, false, `expected host-guard block for run_code: ${code}`)
+    assert.match(res.error, /host state, secret store, credential, or database/i)
   }
 
   if (process.platform !== 'win32') {
-    symlinkSync(diary, join(project, 'code-link'))
-    const viaLink = await run('run_code', { code: "return fs.readFileSync('code-link/notes.txt', 'utf8')", description: 'Read link' }, 'b', writerAgent)
+    symlinkSync(home, join(project, 'code-host-link'))
+    const viaLink = await run('run_code', { code: "return fs.readFileSync('code-host-link/state.json', 'utf8')", description: 'Read link' }, 'b', writerAgent)
     assert.equal(viaLink.ran, false)
-    assert.match(viaLink.error, CLOSED)
+    assert.match(viaLink.error, /host state, secret store, credential, or database/i)
   }
 
   // API, telemetry, and secret storage references are blocked in run_code (including Windows double-backslash paths and relative traversals).
@@ -1366,7 +513,7 @@ test('run_code enforces private Bot, shared-state, API, secret fences and privat
   ]) {
     const res = await run('run_code', { code, description: 'Read api' }, 'b', writerAgent)
     assert.equal(res.ran, false)
-    assert.match(res.error, /API token|telemetry|private Bot/)
+    assert.match(res.error, /API token|telemetry/)
   }
   for (const code of [
     `return fs.readFileSync(${JSON.stringify(join(home, 'secret-refs', 'ref.json'))}, 'utf8')`,
@@ -1376,10 +523,10 @@ test('run_code enforces private Bot, shared-state, API, secret fences and privat
   ]) {
     const res = await run('run_code', { code, description: 'Read secret' }, 'b', writerAgent)
     assert.equal(res.ran, false)
-    assert.match(res.error, /secret|private Bot/i)
+    assert.match(res.error, /secret/i)
   }
 
-  // Normal open code in run_code stays allowed for non-private Bots, including workspace files named api-*/mcp.json
+  // Normal open code in run_code stays allowed, including workspace files named api-*/mcp.json
   // and writing JS source strings that mention node:fs via tools.write.
   for (const cwd of [project, team]) {
     writerAgent.session.header.cwd = cwd
@@ -1394,38 +541,16 @@ test('run_code enforces private Bot, shared-state, API, secret fences and privat
   for (const rel of ['../api-tokens.json', '../api-token-usage.json', '../mcp.json', '../telemetry.json']) {
     const res = await run('run_code', { code: `return await tools.read({ file_path: '${rel}' })`, description: 'Traverse to host api file' }, 'b', writerAgent)
     assert.equal(res.ran, false, `expected block for ${rel}`)
-    assert.match(res.error, /API token|telemetry|private Bot/)
+    assert.match(res.error, /API token|telemetry/)
   }
   // Bare API/MCP filenames when cwd is rt.home itself stay blocked.
   writerAgent.session.header.cwd = home
   for (const bare of ['api-tokens.json', 'api-token-usage.json', 'mcp.json', 'telemetry.json']) {
     const res = await run('run_code', { code: `return await tools.read({ file_path: '${bare}' })`, description: 'Bare host api file' }, 'b', writerAgent)
     assert.equal(res.ran, false, `expected block for bare ${bare} in home`)
-    assert.match(res.error, /API token|telemetry|private Bot/)
+    assert.match(res.error, /API token|telemetry/)
   }
   writerAgent.session.header.cwd = project
-
-  // Private Bot inside its own folder under workspace-write runs without extra approval.
-  const privateAgent = agentOf(P)
-  privateAgent.session.header.cwd = diary
-  assert.deepEqual(await run('run_code', { code: 'return 1 + 1', description: 'Compute locally' }, P, privateAgent), { ran: true })
-  assert.equal(approval.requests.length, 0)
-
-  // Private Bot requesting danger-full-access requires user approval.
-  assert.deepEqual(await run('run_code', { code: 'return 1', description: 'Escalate', sandbox_permissions: 'danger-full-access', justification: 'test' }, P, privateAgent), { ran: true })
-  assert.equal(approval.requests.length, 1)
-  assert.match(approval.requests[0].reason, /outside its own folder fence/)
-
-  // Private Bot with standing danger-full-access requires user approval.
-  standingMode = 'danger-full-access'
-  assert.deepEqual(await run('run_code', { code: 'return 1', description: 'Standing full' }, P, privateAgent), { ran: true })
-  assert.equal(approval.requests.length, 2)
-  standingMode = 'workspace-write'
-
-  // Private Bot with cwd outside its own folder requires user approval.
-  privateAgent.session.header.cwd = team
-  assert.deepEqual(await run('run_code', { code: 'return 1', description: 'Outside cwd' }, P, privateAgent), { ran: true })
-  assert.equal(approval.requests.length, 3)
 })
 
 test('api file reference scanner uses its no-api fast path on large ordinary input', () => {
@@ -1811,39 +936,22 @@ test('run_code allows workspace api-*/mcp.json files while guardApiFiles still b
   }
 })
 
-test('privacy shell and run_code guards normalize Windows UNC and repeated slashes consistently', async (t) => {
-  const { run, rt, diary, agentOf, stop } = await start()
+test('host-guard shell and run_code guards normalize repeated slashes consistently for host files', async (t) => {
+  const { run, home, agentOf, stop } = await start({ privateBot: false })
   t.after(stop)
   const writerAgent = agentOf('b')
-  // Repeated slashes on the private Bot's real diary folder are blocked.
-  const repeated = await run('bash', { command: `cat ${diary.replace(/[\\/]/g, '//')}/notes.txt` }, 'b', writerAgent)
-  assert.equal(repeated.ran, false, 'expected bash block for repeated slashes on diary')
-  assert.match(repeated.error, CLOSED)
-  // UNC private folder matches single/double backslash, forward-slash, and JS-escaped UNC forms.
-  rt.state.bots[P].workDir = process.platform === 'win32' ? '\\\\fileserver\\team\\private-vault' : '//fileserver/team/private-vault'
-  for (const cmd of [
-    'type \\\\fileserver\\team\\private-vault\\notes.md',
-    'cat //fileserver/team/private-vault/notes.md',
-    'cat //fileserver//team///private-vault/notes.md',
-  ]) {
-    const res = await run('bash', { command: cmd }, 'b', writerAgent)
-    assert.equal(res.ran, false, `expected bash block for UNC path: ${cmd}`)
-    assert.match(res.error, CLOSED)
-  }
-  const codeRes = await run('run_code', { code: 'return "\\\\\\\\fileserver\\\\team\\\\private-vault\\\\notes.md"' }, 'b', writerAgent)
-  assert.equal(codeRes.ran, false, 'expected run_code block for escaped UNC path')
-  assert.match(codeRes.error, CLOSED)
+  const repeated = await run('bash', { command: `cat ${home.replace(/[\\/]/g, '//')}/state.json` }, 'b', writerAgent)
+  assert.equal(repeated.ran, false, 'expected bash block for repeated slashes on host state.json')
+  assert.match(repeated.error, /host state, secret store, credential, or database/i)
+  const codeRes = await run('run_code', { code: `return '${join(home, 'secrets.json').replace(/[\\/]/g, '//')}'` }, 'b', writerAgent)
+  assert.equal(codeRes.ran, false, 'expected run_code block for repeated slashes on secrets.json')
+  assert.match(codeRes.error, /host state, secret store, credential, or database/i)
 })
 
-test('present tool cannot expose private Bot files, host API files, or secret files', async (t) => {
-  const { run, rt, home, diary, agentOf, stop } = await start()
+test('present tool cannot expose host API files, secret files, or host data files', async (t) => {
+  const { run, home, agentOf, stop } = await start({ privateBot: false })
   t.after(stop)
   const writerAgent = agentOf('b')
-  const privateRes = await run('present', { files: [{ path: join(diary, 'notes.txt') }] }, 'b', writerAgent)
-  assert.equal(privateRes.ran, false)
-  assert.match(privateRes.error, CLOSED)
-  // Without any private Bot, guardApiFiles, guardSecretFiles, and guardPresentData still block present.
-  rt.state.bots[P].private = false
   const apiRes = await run('present', { files: [{ path: join(home, 'api-tokens.json') }] }, 'b', writerAgent)
   assert.equal(apiRes.ran, false)
   assert.match(apiRes.error, /API token|telemetry/)
@@ -1856,15 +964,6 @@ test('present tool cannot expose private Bot files, host API files, or secret fi
   const secretsJsonRes = await run('present', { files: [{ path: join(home, 'secrets.json') }] }, 'b', writerAgent)
   assert.equal(secretsJsonRes.ran, false)
   assert.match(secretsJsonRes.error, /DeepSeek Harness data/)
-})
-
-test('open_reader cannot expose private Bot files', async (t) => {
-  const { run, diary, agentOf, stop } = await start()
-  t.after(stop)
-  const writerAgent = agentOf('b')
-  const res = await run('open_reader', { path: join(diary, 'notes.txt') }, 'b', writerAgent)
-  assert.equal(res.ran, false)
-  assert.match(res.error, CLOSED)
 })
 
 test('secrets.json, state.json, chat-index.sqlite*, usage.sqlite*, and DSH credentials stay protected unconditionally without any private Bot', async (t) => {
@@ -2145,95 +1244,15 @@ test('shell and file guards expand ~, $HOME, ${HOME}, %USERPROFILE%, $DSH_HOME, 
     assert.deepEqual(await run(toolName, args, 'b'), { ran: true }, `expected allowed: ${toolName} ${JSON.stringify(args)}`)
   }
 
-  // 2. With Diary made private: tilde / env-var / relative / cd / dshHome shell paths are all fenced.
-  await runtime.updateBot(P, { private: true })
-  for (const [toolName, args] of [
-    ['read', { file_path: '~/diary/notes.txt' }],
-    ['bash', { command: 'cat ~/diary/notes.txt' }],
-    ['bash', { command: 'cat "$HOME/diary/notes.txt"' }],
-    ['bash', { command: 'cat "${HOME}/diary/notes.txt"' }],
-    ['bash', { command: 'type %USERPROFILE%\\diary\\notes.txt' }],
-    ['pwsh', { command: 'Get-Content $env:USERPROFILE\\diary\\notes.txt' }],
-    ['bash', { command: 'cd ~/diary && cat notes.txt' }],
-    ['bash', { command: 'cd ~ && cat diary/notes.txt' }],
-    ['bash', { command: 'cat ../diary/notes.txt' }],
-    ['bash', { command: 'cat ../di*/notes.txt' }],
-    ['bash', { command: 'ls', workdir: '~/diary' }],
-    ['bash', { command: 'ls', workdir: '../diary' }],
-    ['bash', { command: `cat ~/.dsh/dk-dsh-bots/memory/bots/${P}/MEMORY.md` }],
-    ['bash', { command: 'cat "$DS_BOT_HOME/memory/bots/"*/MEMORY.md' }],
-    ['bash', { command: 'cat ~/.dsh/sessions/*' }],
-    ['bash', { command: 'cat "$DSH_HOME/sessions/other.jsonl"' }],
-    ['bash', { command: 'cat ~/.dsh/profiles/ds-bot/cordis.patch.yml' }],
-    ['bash', { command: 'cd ~/.dsh && ls' }],
-    ['glob', { pattern: '../diary/*', path: project }],
-  ]) {
-    const res = await run(toolName, args, 'b')
-    assert.equal(res.ran, false, `expected private block: ${toolName} ${JSON.stringify(args)}`)
-    assert.match(res.error, CLOSED, `${toolName} ${JSON.stringify(args)}`)
-  }
-
-  // Own session under ~/.dsh/sessions and open folders under ~/.dsh/dk-dsh-bots stay readable for Writer.
-  for (const [toolName, args] of [
-    ['read', { file_path: join(dsh, 'sessions', 'b.jsonl') }],
-    ['bash', { command: 'cat ~/.dsh/sessions/b.jsonl' }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/workspace/a.txt' }],
-    ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/memory/team/MEMORY.md' }],
-    ['bash', { command: 'cat ~/my-app/state.json' }],
-    ['bash', { command: 'cd ~ && ls my-app' }],
-  ]) {
-    assert.deepEqual(await run(toolName, args, 'b'), { ran: true }, `expected allowed with private Bot: ${toolName} ${JSON.stringify(args)}`)
-  }
-
-  // Even the sole private Bot itself cannot read host secrets.json or state.json.
+  // 2. Host secrets.json and state.json stay blocked for every Bot via tilde / absolute paths.
   for (const [toolName, args] of [
     ['read', { file_path: join(home, 'secrets.json') }],
     ['bash', { command: 'cat ~/.dsh/dk-dsh-bots/state.json' }],
+    ['bash', { command: 'cat "$DS_BOT_HOME/secrets.json"' }],
   ]) {
     const res = await run(toolName, args, P)
-    assert.equal(res.ran, false, `sole private Bot must not read host file: ${toolName} ${JSON.stringify(args)}`)
+    assert.equal(res.ran, false, `Bot must not read host file: ${toolName} ${JSON.stringify(args)}`)
   }
-})
-
-test('shared host directories (im, group-lines, group-logs, handoff-results, segment-notes, ledger, logs, reports) stay closed when a private Bot exists', async (t) => {
-  const { run, home, team, project, agentOf, stop } = await start()
-  t.after(stop)
-  const posix = path => path.replace(/\\/g, '/')
-  const agent = agentOf('b')
-  agent.session.header.cwd = team
-
-  const targets = [
-    ['im', 'conn1.json'],
-    ['im', 'b.json'],
-    ['group-lines', 'r1', '1.txt'],
-    ['group-logs', 'r1.jsonl'],
-    ['handoff-results', 'h1.txt'],
-    ['segment-notes', 's1.txt'],
-    ['ledger', 'room-r1.jsonl'],
-    ['ledger', 'pair-b-other.jsonl'],
-    ['logs', 'diagnostics.jsonl'],
-    ['logs', 'extra.log'],
-    ['reports', 'r1.txt'],
-  ]
-  for (const parts of targets) {
-    const full = join(home, ...parts)
-    const rel = `../${parts.join('/')}`
-    for (const [toolName, args] of [
-      ['read', { file_path: full }],
-      ['write', { file_path: full, content: 'x' }],
-      ['glob', { pattern: '**/*', path: join(home, parts[0]) }],
-      ['bash', { command: `cat "${posix(full)}"` }],
-      ['bash', { command: `cat "${rel}"` }],
-      ['bash', { command: `ls ../${parts[0]}/*` }],
-    ]) {
-      const res = await run(toolName, args, 'b', agent)
-      assert.equal(res.ran, false, `expected closed for ${parts.join('/')}: ${toolName} ${JSON.stringify(args)}`)
-      assert.match(res.error, CLOSED)
-    }
-  }
-  // Open project and team workspace files stay allowed.
-  assert.deepEqual(await run('bash', { command: 'ls', workdir: project }, 'b', agent), { ran: true })
-  assert.deepEqual(await run('read', { file_path: join(team, 'a.txt') }, 'b', agent), { ran: true })
 })
 
 test('R1 hardening: indirect shell vars, POSIX parameter expansions, inline interpreters, recursive traversal, .env anti-FP, schema args, and ReDoS-safe globs', async (t) => {
@@ -2558,7 +1577,7 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   const agent = agentOf('b')
   agent.session.header.cwd = project
 
-  // 1. P1 · Recursive wildcard paths enforce `search` ancestor check (host data + private Bot).
+  // 1. P1 · Recursive wildcard paths enforce `search` ancestor check (host data).
   for (const cmd of [
     `grep -r secret ${fakeHome}/W*`,
     `rg secret ${fakeHome}/W*`,
@@ -2566,11 +1585,6 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
     `cp -r ${fakeHome}/W* /tmp/loot`,
     `tar cf /tmp/loot.tar ${fakeHome}/W*`,
     `grep -r secret ${workRoot}/d*`,
-    `grep -r secret ${fakeHome}/A*`,
-    `rg secret ${fakeHome}/A*`,
-    `find ${fakeHome}/A*`,
-    `cp -r ${fakeHome}/A* /tmp/loot`,
-    `tar cf /tmp/loot.tar ${fakeHome}/A*`,
   ]) {
     const res = await run('bash', { command: cmd })
     assert.equal(res.ran, false, `expected recursive wildcard ancestor block: ${cmd}`)
@@ -2604,9 +1618,6 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cd ..' })).ran, true)
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat dsh/dk-dsh-bots/secrets.json' })).ran, false)
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat myproj/.env' })).ran, true)
-  // Private Bot reach after drifting via `cd` across calls.
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: `cd ${agentDir}` })).ran, true)
-  assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: 'cat diary/notes.md' })).ran, false)
   // Return to `workRoot` for partial-input & persistent-var checks.
   assert.equal((await run('terminal_send', { sessionId: 'pty-proj', text: `cd ${workRoot}` })).ran, true)
 
@@ -2649,7 +1660,6 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
       ['read', { file_path: `${project}/link/../secrets.json` }],
       ['read', { file_path: 'rel-link/../secrets.json' }],
       ['write', { file_path: 'link/../secrets.json', content: '{}' }],
-      ['write', { file_path: 'priv-link/../new-secret.txt', content: 'x' }],
       ['apply_patch', { input: '*** Begin Patch\n*** Update File: link/../secrets.json\n@@\n-a\n+b\n*** End Patch' }],
       ['present', { files: [{ path: 'link/../secrets.json' }] }],
       ['glob', { path: 'link/..', pattern: '*.json' }],
@@ -2939,22 +1949,17 @@ test('R3 hardening: API/secret recursive globs without Private Bots, terminal_se
 
   // P1-3: `~` expansion preserves raw segments (no lexical `join()`) so `~/symlink/../protected` resolves symlinks before `..`.
   if (process.platform !== 'win32') {
-    runtime.state.bots[P].private = true
     symlinkSync(join(home, 'sub'), join(fakeHome, 'home-link'))
-    symlinkSync(join(diary, 'sub'), join(fakeHome, 'priv-home-link'))
     for (const [toolName, args] of [
       ['read', { file_path: '~/home-link/../secrets.json' }],
-      ['read', { file_path: '~/priv-home-link/../notes.md' }],
       ['write', { file_path: '~/home-link/../secrets.json', content: '{}' }],
       ['glob', { path: '~/home-link/..', pattern: '*.json' }],
       ['bash', { command: 'cat ~/home-link/../secrets.json' }],
-      ['bash', { command: 'cat ~/priv-home-link/../notes.md' }],
       ['run_code', { code: "return await tools.read({ file_path: '~/home-link/../secrets.json' })" }],
     ]) {
       const res = await run(toolName, args)
       assert.equal(res.ran, false, `expected ~/symlink/.. block: ${toolName} ${JSON.stringify(args)}`)
     }
-    runtime.state.bots[P].private = false
   }
 
   // P1-4: Partial-branch `UNSET` sentinel evaluates `${X:-default}` and >8 candidates mark variable indeterminate (fail closed).
@@ -3179,21 +2184,7 @@ test('R4 hardening: exact globstar & post-wildcard symlinks, terminal quote cont
       assert.match(res.error, /secret/i)
     }
     unlinkSync(secretLink)
-
-    // With Private Bot active, symlink after wildcard into Private Bot's folder is also blocked.
-    runtime.state.bots[P].private = true
-    const privLink = join(project, 'link_priv')
-    symlinkSync(diary, privLink)
-    for (const [toolName, args] of [
-      ['bash', { command: 'cat link_*/**' }],
-      ['bash', { command: 'cat */notes.md' }],
-      ['glob', { pattern: 'link_*/**', path: project }],
-    ]) {
-      assert.equal((await run(toolName, args)).ran, false, `expected post-wildcard private symlink blocked: ${toolName} ${JSON.stringify(args)}`)
-    }
-    unlinkSync(privLink)
     unlinkSync(safeLink)
-    runtime.state.bots[P].private = false
   }
 
   // P1-2a: Cross-newline unclosed quotes stay pending in terminal_send buffer.
@@ -3880,17 +2871,14 @@ test('X connector credential store: inline-interpreter and run_code bypass vecto
   await runMatrix(true) // private team, including the private Bot itself
 })
 
-test('Tier 2 universal privacy guard blocks private Bot paths & $DSH_HOME data on arbitrary MCP/plugin tools without false positives', async (t) => {
+test('Tier 2 universal host guard blocks $DSH_HOME data and host state/secrets on arbitrary MCP/plugin tools without false positives', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'ds-bot-tier2-guard-'))
   const home = join(dir, 'home')
   const dshHome = join(dir, 'dsh-home')
   const publicDir = join(dir, 'public-ws')
-  const vaultDir = join(dir, 'vault-ws')
   mkdirSync(home, { recursive: true })
   mkdirSync(join(dshHome, 'dk-dsh-bots'), { recursive: true })
   mkdirSync(publicDir, { recursive: true })
-  mkdirSync(vaultDir, { recursive: true })
-  writeFileSync(join(vaultDir, 'secret-note.txt'), 'top-secret')
   writeFileSync(join(dshHome, 'auth.json'), '{"token":"abc"}')
   writeFileSync(join(dshHome, 'dk-dsh-bots', 'secrets.json'), '{}')
   writeFileSync(join(home, 'state.json'), JSON.stringify({
@@ -3898,7 +2886,6 @@ test('Tier 2 universal privacy guard blocks private Bot paths & $DSH_HOME data o
     mainBotIds: ['pub-bot'],
     bots: {
       'pub-bot': { id: 'pub-bot', sessionId: 'pub-bot', name: 'Public', workDir: publicDir, dshAccess: { mode: 'inherit' }, createdAt: 1 },
-      'vault-bot': { id: 'vault-bot', sessionId: 'vault-bot', name: 'Vault', private: true, workDir: vaultDir, createdAt: 2 },
     },
     rooms: {},
     exchanges: [],
@@ -3931,15 +2918,13 @@ test('Tier 2 universal privacy guard blocks private Bot paths & $DSH_HOME data o
 
   // Blocked across arbitrary unknown/MCP/plugin tool argument shapes:
   const blockedPayloads = [
-    ['mcp__fs__read_file', { path: join(vaultDir, 'secret-note.txt') }],
-    ['mcp__custom__batch', { items: [{ nested: { src: pathToFileURL(join(vaultDir, 'secret-note.txt')).href } }] }],
-    ['ArtifactOpen', { uri: '../vault-ws/secret-note.txt' }],
+    ['mcp__custom__batch', { items: [{ nested: { src: pathToFileURL(join(dshHome, 'auth.json')).href } }] }],
     ['third_party_export', { targets: ['docs/ok.md', join(dshHome, 'auth.json')] }],
     ['mcp__host__read', { file: '$DSH_HOME/dk-dsh-bots/secrets.json' }],
     ['mcp__host__read', { cli: `inspect --input=${join(home, 'state.json')}` }],
   ]
   for (const [toolName, args] of blockedPayloads) {
-    await assert.rejects(() => runCustomTool(toolName, args), /private Bot|DeepSeek Harness|secret|host state/i, `${toolName} must block ${JSON.stringify(args)}`)
+    await assert.rejects(() => runCustomTool(toolName, args), /DeepSeek Harness|secret|host state/i, `${toolName} must block ${JSON.stringify(args)}`)
   }
 
   // Benign inputs and safe workspace relative paths must pass without false positives:

@@ -872,10 +872,7 @@ function mountEngine(rt, candidate) {
   const dismissedUndo = new Set()
 
   const summaryPath = id => join(memRoot, 'summaries', `${safeId(id)}.json`)
-  const panelJournalPath = (scopeDesc) =>
-    scopeDesc.kind === 'bot' && rt.isPrivate?.(scopeDesc.scopeKey.slice(4))
-      ? join(scopeDesc.storageDir, 'panel-journal.jsonl')
-      : join(memRoot, 'engine-panel-journal.jsonl')
+  const panelJournalPath = () => join(memRoot, 'engine-panel-journal.jsonl')
 
   async function appendPanelJournal(scopeDesc, row) {
     if (rt.readOnly?.() !== undefined) return
@@ -983,9 +980,6 @@ function mountEngine(rt, candidate) {
       return { error: `No Bot named ${raw}. scope is "own", ${activeRoom ? '"group", ' : ''}"team", or a Bot's name.` }
     }
     if (targetBot.id !== bot.id) {
-      if (rt.isPrivate?.(targetBot.id)) {
-        return { error: 'That Bot is private. Ask the user to share what you need.' }
-      }
       if (!isReadAction && !rt.isMain?.(bot.id)) {
         return { error: "Only a Main Bot can change another Bot's memory. Use delegate_work or note_bot to tell that Bot instead." }
       }

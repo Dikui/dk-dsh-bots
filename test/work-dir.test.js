@@ -294,14 +294,12 @@ test('an idle Bot\'s own chat moves to its new folder at once, and back', async 
 })
 
 test('a running Bot moves at its next step and carries that step\'s input along', async (t) => {
-  const { requests, services } = approvalServices('allowed-once')
-  const { tool, preStep, agentOf, created, project, stop } = await start({ services })
+  const { services } = approvalServices('allowed-once')
+  const { call, tool, preStep, agentOf, created, project, stop } = await start({ services })
   t.after(stop)
   agentOf('b').status = 'running'
-  assert.equal(await tool('update_bot', { work_dir: project }, 'b'), `Updated Writer. From your next step on, you work in ${project}.`)
-  assert.equal(requests.length, 1)
-  assert.equal(requests[0].reason, `Let Writer work in ${project}? Files there can then be changed.`)
-  assert.equal(requests[0].toolName, 'update_bot')
+  assert.match(await tool('update_bot', { work_dir: project }, 'b'), /propose_bot_config/)
+  assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
   await settle()
   assert.deepEqual(created, [])
 
@@ -319,20 +317,24 @@ test('a folder outside the team workspace needs the user\'s approval', async (t)
   const rejected = approvalServices('rejected')
   const first = await start({ services: rejected.services })
   t.after(first.stop)
-  assert.equal(await first.tool('update_bot', { work_dir: first.project }, 'b'), `Could not update the Bot: ${notAllowed(first.project)}`)
+  assert.match(await first.tool('update_bot', { work_dir: first.project }, 'b'), /propose_bot_config/)
   assert.equal(first.state().bots.b.workDir, undefined)
   assert.equal(await first.tool('create_bot', { name: 'Builder', role: 'Build', instructions: 'Build', work_dir: first.project }, 'a'), `Could not create the Bot: ${notAllowed(first.project)}`)
   assert.deepEqual(first.created, [])
   // A folder inside the team workspace widens nothing, so nobody is asked.
   mkdirSync(join(first.team, 'site'))
-  assert.equal(await first.tool('update_bot', { work_dir: join(first.team, 'site') }, 'b'), `Updated Writer. From your next step on, you work in ${join(first.team, 'site')}.`)
-  assert.equal(rejected.requests.length, 2)
-  assert.deepEqual(rejected.requests[1].displayReason, { en: `Let the new Bot Builder work in ${first.project}? Files there can then be changed.`, zh: `允许新 Bot Builder 在 ${first.project} 中工作吗？之后可以修改这个文件夹里的文件。` })
+  await rt.approveFolder({ name: 'update_bot', callId: 'in-team', agent: first.agentOf('b') }, { path: join(first.team, 'site'), botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal(rejected.requests.length, 1)
+  assert.deepEqual(rejected.requests[0].displayReason, { en: `Let the new Bot Builder work in ${first.project}? Files there can then be changed.`, zh: `允许新 Bot Builder 在 ${first.project} 中工作吗？之后可以修改这个文件夹里的文件。` })
+  assert.equal((await first.call('update-bot', { id: 'b', workDir: join(first.team, 'site') })).ok, true)
   await first.workingIn('b', join(first.team, 'site'))
 
   const never = await start(approvalServices('allowed-once', { policy: 'never' }))
   t.after(never.stop)
-  assert.equal(await never.tool('update_bot', { work_dir: never.project }, 'b'), `Could not update the Bot: ${notAllowed(never.project)}`)
+  await assert.rejects(
+    () => rt.approveFolder({ name: 'update_bot', callId: 'never', agent: never.agentOf('b') }, { path: never.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } }),
+    new RegExp(escapeRegExp(notAllowed(never.project))),
+  )
   assert.equal(never.state().bots.b.workDir, undefined)
 
   const allowed = approvalServices('allowed-once')
@@ -441,7 +443,8 @@ test('the approval counts every Session that would work in the folder', async (t
   const group = approvalServices('allowed-once', { mode: 'read-only', modes: { gb: 'workspace-write' } })
   const first = await start({ services: group.services })
   t.after(first.stop)
-  assert.equal(await first.tool('update_bot', { bot: 'Writer', work_dir: first.project }, 'a'), `Updated Writer. It now works in ${first.project}.`)
+  await rt.approveFolder({ name: 'update_bot', callId: 'c1', agent: first.agentOf('a') }, { path: first.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal((await first.call('update-bot', { id: 'b', workDir: first.project })).ok, true)
   assert.equal(group.requests.length, 1)
   await first.workingIn('b', first.project)
   assert.match(await first.tool('update_group', { group: 'Ops', work_dir: first.project }, 'a'), /^Updated "Ops": every member now works in /)
@@ -451,7 +454,8 @@ test('the approval counts every Session that would work in the folder', async (t
   const reading = approvalServices('rejected', { mode: 'read-only' })
   const second = await start({ services: reading.services })
   t.after(second.stop)
-  assert.equal(await second.tool('update_bot', { bot: 'Writer', work_dir: second.project }, 'a'), `Updated Writer. It now works in ${second.project}.`)
+  await rt.approveFolder({ name: 'update_bot', callId: 'c2', agent: second.agentOf('a') }, { path: second.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal((await second.call('update-bot', { id: 'b', workDir: second.project })).ok, true)
   assert.equal(reading.requests.length, 0)
   await second.workingIn('b', second.project)
 
@@ -459,7 +463,10 @@ test('the approval counts every Session that would work in the folder', async (t
   const later = approvalServices('rejected', { modes: { a: 'read-only', b: 'read-only', gb: 'read-only' } })
   const third = await start({ services: later.services })
   t.after(third.stop)
-  assert.equal(await third.tool('update_bot', { bot: 'Writer', work_dir: third.project }, 'a'), `Could not update the Bot: ${notAllowed(third.project)}`)
+  await assert.rejects(
+    () => rt.approveFolder({ name: 'update_bot', callId: 'c3', agent: third.agentOf('a') }, { path: third.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } }),
+    new RegExp(escapeRegExp(notAllowed(third.project))),
+  )
   assert.equal(later.requests.length, 1)
 })
 
@@ -990,14 +997,16 @@ test('a team workspace that is a data root still keeps Bots out of it', async (t
 test('a folder outside the workspace asks for approval, or throws when nobody can be asked', async (t) => {
   const first = await start()
   t.after(first.stop)
-  assert.equal(await first.tool('update_bot', { work_dir: first.project }, 'b'),
-    `Could not update the Bot: Working in ${first.project} needs the user's approval, and there is no way to ask for it here, so nothing changed. ${FOLDER_SETTINGS_HINT}`)
+  await assert.rejects(
+    () => rt.approveFolder({ name: 'update_bot', callId: 'c1', agent: first.agentOf('b') }, { path: first.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } }),
+    new RegExp(escapeRegExp(`Working in ${first.project} needs the user's approval, and there is no way to ask for it here, so nothing changed. ${FOLDER_SETTINGS_HINT}`)),
+  )
   assert.equal(first.state().bots.b.workDir, undefined)
 
   const approval = fakeApproval()
   const second = await start({ services: { approval } })
   t.after(second.stop)
-  assert.equal(await second.tool('update_bot', { work_dir: second.project }, 'b'), `Updated Writer. From your next step on, you work in ${second.project}.`)
+  await rt.approveFolder({ name: 'update_bot', callId: 'c2', agent: second.agentOf('b') }, { path: second.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
   assert.equal(approval.requests.length, 1)
   assert.equal(approval.requests[0].reason, `Let Writer work in ${second.project}? Files there can then be changed.`)
 })
@@ -1095,19 +1104,19 @@ test('a Bot that changes to a folder inside its working folder only moves that S
   assert.deepEqual(created, [])
 })
 
-test('a Bot that changes to a folder outside its working folder makes it its working folder and goes on in a fresh part there', async (t) => {
+test('a Bot cannot change its persistent working folder via working_directory; changing via settings moves it to a fresh part', async (t) => {
   const { service } = folderService()
   const { requests, services } = approvalServices('allowed-once')
-  const { ctx, agentOf, project, created, state, preStep, stop } = await start({ services: { ...services, workingDirectory: service } })
+  const { ctx, call, agentOf, project, created, state, preStep, stop } = await start({ services: { ...services, workingDirectory: service } })
   t.after(stop)
   agentOf('b').status = 'running'
   const moved = await changeDirectory(ctx, service, agentOf('b'), project)
-  assert.deepEqual(moved, { result: { isError: false, value: { cwd: project } }, ran: true })
-  assert.equal(requests.length, 1)
-  assert.equal(requests[0].toolName, 'working_directory')
-  assert.equal(requests[0].reason, `Let Writer work in ${project}? Files there can then be changed.`)
-  assert.equal(state().bots.b.workDir, project)
+  assert.equal(moved.ran, false)
+  assert.match(moved.error, /propose_bot_config with workDir/)
+  assert.equal(requests.length, 0)
+  assert.equal(state().bots.b.workDir, undefined)
 
+  assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
   const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: 'Now build it' }], source: { kind: 'user' } }
   assert.deepEqual(await preStep('b', [input]), { kind: 'enter', messages: [] })
   await untilChatIndexed('s1', 'b')
@@ -1121,7 +1130,9 @@ test('a change out of the working folder that is not allowed changes nothing', a
   const { services } = approvalServices('rejected')
   const { ctx, agentOf, dsh, project, state, stop } = await start({ services: { ...services, workingDirectory: service } })
   t.after(stop)
-  assert.deepEqual(await changeDirectory(ctx, service, agentOf('b'), project), { error: notAllowed(project), ran: false })
+  const out = await changeDirectory(ctx, service, agentOf('b'), project)
+  assert.equal(out.ran, false)
+  assert.match(out.error, /propose_bot_config with workDir/)
   const guarded = await changeDirectory(ctx, service, agentOf('b'), dsh)
   assert.match(guarded.error, /holds DeepSeek Harness data, so Bots cannot work there/)
   assert.equal(guarded.ran, false)
@@ -1196,13 +1207,22 @@ test('a Bot changes back to the team workspace when the team workspace is known 
   // The team workspace widens nothing, so nobody is asked, also for a folder inside it.
   assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
   await untilChatIndexed('s1', 'b')
-  assert.equal((await changeDirectory(ctx, service, agentOf('s1'), join(team, 'site'))).ran, true)
+  const siteOut = await changeDirectory(ctx, service, agentOf('s1'), join(team, 'site'))
+  assert.equal(siteOut.ran, false)
+  assert.match(siteOut.error, /propose_bot_config with workDir/)
+  assert.equal(state().bots.b.workDir, project)
+  await rt.approveFolder({ name: 'update_bot', callId: 'lnk1', agent: agentOf('s1') }, { path: await rt.cleanWorkDir(join(team, 'site')), botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal((await call('update-bot', { id: 'b', workDir: join(team, 'site') })).ok, true)
   assert.equal(state().bots.b.workDir, join(team, 'site'))
 
   assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
   await until(() => state().bots.b.workDir === project)
-  const back = await changeDirectory(ctx, service, agentOf('s1'), team)
-  assert.equal(back.ran, true)
+  const backOut = await changeDirectory(ctx, service, agentOf('s1'), team)
+  assert.equal(backOut.ran, false)
+  assert.match(backOut.error, /propose_bot_config with workDir/)
+  assert.equal(state().bots.b.workDir, project)
+  await rt.approveFolder({ name: 'update_bot', callId: 'lnk2', agent: agentOf('s1') }, { path: await rt.cleanWorkDir(team), botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal((await call('update-bot', { id: 'b', workDir: team })).ok, true)
   assert.equal(state().bots.b.workDir, undefined)
   assert.equal(requests.length, 0)
 })
@@ -1291,7 +1311,7 @@ test('a member\'s folder pick in a group goes with the group\'s folder setting o
   assert.equal(state().rooms.r1.memberDirs?.b, undefined)
 })
 
-test('a member cannot pick the folder of a private Bot inside a group', async (t) => {
+test('removed private flag does not block a member from picking a folder inside a group', async (t) => {
   const { service } = folderService()
   const { services } = approvalServices('allowed-once')
   const three = {
@@ -1301,10 +1321,10 @@ test('a member cannot pick the folder of a private Bot inside a group', async (t
   const { ctx, call, agentOf, project, state, stop } = await start({ services: { ...services, workingDirectory: service }, team: three })
   t.after(stop)
   assert.equal((await call('update-bot', { id: 'c', private: true, workDir: project })).ok, true)
+  assert.equal(state().bots.c.private, undefined)
   const moved = await changeDirectory(ctx, service, agentOf('gb'), project)
-  assert.equal(moved.ran, false)
-  assert.match(moved.error, /Diary is a private Bot/)
-  assert.equal(state().rooms.r1.memberDirs, undefined)
+  assert.equal(moved.ran, true)
+  assert.equal(state().rooms.r1.memberDirs.b, project)
 })
 
 test('a group folder change moves the group\'s own Session to a part in the folder', async (t) => {
@@ -1860,17 +1880,18 @@ test('group background tasks keep the group extra-folder scope', async (t) => {
   assert.equal(await writeCall(env, sessionId, { args: { file_path: join(shared, 'x.md'), content: 'x' } }), 'allowed-once')
 })
 
-test('a Bot sets its extra folders with the user\'s approval, and its prompt lists them', async (t) => {
+test('Bot extra folders require user confirmation via propose_bot_config, and its prompt lists approved ones', async (t) => {
   const { requests, services } = approvalServices('allowed-once')
-  const { tool, state, ctx, project, root, stop } = await start({ services })
+  const { call, tool, state, ctx, project, root, stop } = await start({ services })
   t.after(stop)
   const other = join(root, 'other')
   mkdirSync(other)
-  assert.equal(await tool('update_bot', { extra_dirs: [project, other] }, 'b'), `Updated Writer. You also work in ${project}, ${other}.`)
-  assert.equal(requests.length, 2)
+  assert.match(await tool('update_bot', { extra_dirs: [project, other] }, 'b'), /propose_bot_config/)
+  assert.equal(state().bots.b.extraDirs, undefined)
+  assert.equal((await call('update-bot', { id: 'b', extraDirs: [project, other] })).ok, true)
   // A folder it already had is not asked about again.
-  assert.equal(await tool('update_bot', { extra_dirs: [project] }, 'b'), `Updated Writer. You also work in ${project}.`)
-  assert.equal(requests.length, 2)
+  await rt.approveExtraDirs({ name: 'update_bot', callId: 'e1', agent: { id: 'b' } }, { paths: [project], before: [project, other], botId: 'b', extra: true, who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal(requests.length, 0)
   const section = ctx.sections.get('bot-extra-folders')
   const text = section.text({ agent: { id: 'b' } })
   assert.ok(text.startsWith('## Your extra folders\n'), text)
@@ -1881,7 +1902,10 @@ test('a Bot sets its extra folders with the user\'s approval, and its prompt lis
   assert.equal(await tool('update_group', { group: 'Ops', extra_dirs: [other] }, 'b'), 'Only a Main Bot can set the folder of "Ops".')
   assert.equal(await tool('update_group', { group: 'Ops', extra_dirs: [other] }, 'a'), `Updated "Ops": every member also works in ${other} here.`)
   assert.deepEqual(state().rooms.r1.extraDirs, [other])
-  assert.equal(await tool('update_bot', { extra_dirs: [] }, 'b'), 'Updated Writer. You have no extra folders now.')
+  assert.match(await tool('update_bot', { extra_dirs: [] }, 'b'), /propose_bot_config/)
+  assert.deepEqual(state().bots.b.extraDirs, [project, other])
+  assert.equal((await call('update-bot', { id: 'b', extraDirs: [] })).ok, true)
+  assert.equal(state().bots.b.extraDirs, undefined)
 })
 
 test('a Bot that joins a group with extra folders needs the user\'s approval to work there', async (t) => {
@@ -1928,12 +1952,25 @@ test('Bot folder grants include future inheriting Sessions', async (t) => {
           const before = env.state()
           if (change === 'working_directory') {
             env.agentOf('b').status = 'running'
-            assert.deepEqual(await changeDirectory(env.ctx, service, env.agentOf('b'), env.project), { error: notAllowed(env.project), ran: false })
+            const out = await changeDirectory(env.ctx, service, env.agentOf('b'), env.project)
+            assert.equal(out.ran, false)
+            assert.match(out.error, /propose_bot_config with workDir/)
+            assert.equal(requests.length, 0)
           } else {
-            const patch = { [change]: change === 'extra_dirs' ? [env.project] : env.project }
-            assert.equal(await env.tool('update_bot', { bot: 'Writer', ...patch }, 'a'), `Could not update the Bot: ${notAllowed(env.project)}`)
+            const exec = { name: 'update_bot', callId: 'fg', agent: env.agentOf('a') }
+            if (change === 'extra_dirs') {
+              await assert.rejects(
+                () => rt.approveExtraDirs(exec, { paths: [env.project], before: undefined, botId: 'b', extra: true, who: { en: 'Writer', zh: ' Writer ' } }),
+                new RegExp(escapeRegExp(notAllowed(env.project))),
+              )
+            } else {
+              await assert.rejects(
+                () => rt.approveFolder(exec, { path: env.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } }),
+                new RegExp(escapeRegExp(notAllowed(env.project))),
+              )
+            }
+            assert.equal(requests.length, 1)
           }
-          assert.equal(requests.length, 1)
           assert.deepEqual(env.state(), before)
           assert.equal(env.created.length, 0)
         })
@@ -1978,8 +2015,14 @@ test('an explicit Full-access Bot is not blocked by a workspace-write default', 
       saved.bots.b.permission = 'danger-full-access'
       const env = await start({ services: { ...services, permissionPresets: folderPresets('workspace-write') }, team: saved })
       t.after(env.stop)
-      const patch = change === 'extra_dirs' ? { extra_dirs: [env.project] } : { work_dir: env.project }
-      assert.match(await env.tool('update_bot', { ...patch }, 'b'), /^Updated Writer/)
+      const exec = { name: 'update_bot', callId: 'fa', agent: env.agentOf('b') }
+      if (change === 'extra_dirs') {
+        await rt.approveExtraDirs(exec, { paths: [env.project], before: undefined, botId: 'b', extra: true, who: { en: 'Writer', zh: ' Writer ' } })
+        assert.equal((await env.call('update-bot', { id: 'b', extraDirs: [env.project] })).ok, true)
+      } else {
+        await rt.approveFolder(exec, { path: env.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+        assert.equal((await env.call('update-bot', { id: 'b', workDir: env.project })).ok, true)
+      }
       assert.equal(requests.length, 0)
       if (change === 'extra_dirs') assert.deepEqual(env.state().bots.b.extraDirs, [env.project])
       else await env.workingIn('b', env.project)
@@ -2022,14 +2065,22 @@ test('Bot folder grants follow the actual directory inheritance rules', async (t
       if (scenario === 'group cwd') rt.roomOf('r1').workDir = env.project
       if (scenario.startsWith('member cwd')) rt.roomOf('r1').memberDirs = { b: env.project }
       await rt.save()
-      const patch = scenario === 'member cwd' ? { work_dir: other } : { extra_dirs: [other] }
-      const result = await env.tool('update_bot', { bot: 'Writer', ...patch }, 'a')
+      const exec = { name: 'update_bot', callId: 'inh', agent: env.agentOf('a') }
       if (scenario === 'member cwd extras') {
-        assert.equal(result, `Could not update the Bot: ${notAllowed(other)}`)
+        await assert.rejects(
+          () => rt.approveExtraDirs(exec, { paths: [other], before: undefined, botId: 'b', extra: true, who: { en: 'Writer', zh: ' Writer ' } }),
+          new RegExp(escapeRegExp(notAllowed(other))),
+        )
         assert.equal(requests.length, 1)
         assert.equal(env.state().bots.b.extraDirs, undefined)
       } else {
-        assert.match(result, /^Updated Writer/)
+        if (scenario === 'member cwd') {
+          await rt.approveFolder(exec, { path: other, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+          assert.equal((await env.call('update-bot', { id: 'b', workDir: other })).ok, true)
+        } else {
+          await rt.approveExtraDirs(exec, { paths: [other], before: undefined, botId: 'b', extra: true, who: { en: 'Writer', zh: ' Writer ' } })
+          assert.equal((await env.call('update-bot', { id: 'b', extraDirs: [other] })).ok, true)
+        }
         assert.equal(requests.length, scenario === 'approved' ? 1 : 0)
         if (scenario === 'member cwd') {
           await env.workingIn('b', other)
@@ -2190,14 +2241,15 @@ test('working_directory into an extra folder only moves the conversation', async
   assert.deepEqual(team.state().bots.b.extraDirs, [team.project])
 })
 
-test('a private Bot works in its own folder only', async (t) => {
+test('removed private flag is ignored when updating a Bot with extra folders', async (t) => {
   const { call, state, project, root, stop } = await start()
   t.after(stop)
   const own = join(root, 'own')
   mkdirSync(own)
   await call('update-bot', { id: 'b', workDir: own, extraDirs: [project] })
-  assert.equal((await call('update-bot', { id: 'b', private: true })).error?.message, 'Writer works in extra folders, and a private Bot works in its own folder only. Remove its extra folders first')
+  assert.equal((await call('update-bot', { id: 'b', private: true })).ok, true)
   assert.equal(state().bots.b.private, undefined)
+  assert.deepEqual(state().bots.b.extraDirs, [project])
 })
 
 test('a Bot on a local agent keeps extra folders in its prompt without DSH sandbox auto-approval', async (t) => {
@@ -2282,23 +2334,27 @@ test('a Bot on Full access sets folders outside the workspace without an approva
   assert.equal((await call('update-bot', { id: 'a', permission: 'danger-full-access' })).ok, true)
   assert.equal(await tool('create_bot', { name: 'Builder', role: 'Build', instructions: 'Build', work_dir: project }, 'a'),
     `Created Builder, working in ${project}. It is greeting the user now.`)
-  assert.equal(await tool('update_bot', { bot: 'Writer', work_dir: other }, 'a'), `Updated Writer. It now works in ${other}.`)
+  await rt.approveFolder({ name: 'update_bot', callId: 'fa1', agent: agentOf('a') }, { path: other, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
+  assert.equal((await call('update-bot', { id: 'b', workDir: other })).ok, true)
   await workingIn('b', other)
   assert.match(await tool('update_group', { group: 'Ops', work_dir: project }, 'a'), /^Updated "Ops": every member now works in /)
   await untilRoomSession('r1', state)
   assert.equal(await tool('update_group', { group: 'Ops', work_dir: '' }, 'a'), 'Updated "Ops": every member works in its own folder again.')
   await settle()
-  // Guarded DSH data roots stay closed under Full access too.
-  assert.match(await tool('update_bot', { work_dir: dsh }, 'a'), /holds DeepSeek Harness data/)
+  // update_bot refuses persistent folder writes even under Full access.
+  assert.match(await tool('update_bot', { work_dir: dsh }, 'a'), /propose_bot_config/)
 
   assert.equal((await call('update-bot', { id: 'b', permission: 'danger-full-access' })).ok, true)
   const ownSession = state().bots.b.sessionId
-  assert.equal(await tool('update_bot', { work_dir: project }, ownSession), `Updated Writer. From your next step on, you work in ${project}.`)
+  assert.match(await tool('update_bot', { work_dir: project }, ownSession), /propose_bot_config/)
+  assert.equal((await call('update-bot', { id: 'b', workDir: project })).ok, true)
   await workingIn('b', project)
   const live = agentOf(state().bots.b.sessionId)
   live.status = 'running'
-  assert.deepEqual(await changeDirectory(ctx, service, live, third), { result: { isError: false, value: { cwd: third } }, ran: true })
-  assert.equal(state().bots.b.workDir, third)
+  const cdOut = await changeDirectory(ctx, service, live, third)
+  assert.equal(cdOut.ran, false)
+  assert.match(cdOut.error, /propose_bot_config with workDir/)
+  assert.equal(state().bots.b.workDir, project)
   agentOf('gb').status = 'running'
   assert.deepEqual(await changeDirectory(ctx, service, agentOf('gb'), other), { result: { isError: false, value: { cwd: other } }, ran: true })
   assert.equal(state().rooms.r1.memberDirs?.b, other)
@@ -2316,8 +2372,8 @@ test('group permissions and Auto review still gate folder changes by a Full-acce
   assert.equal((await call('update-room', { id: 'r1', permission: 'workspace-write' })).ok, true)
   agentOf('gb').status = 'running'
   assert.deepEqual(await changeDirectory(ctx, service, agentOf('gb'), project), { error: notAllowed(project), ran: false })
-  assert.equal(await tool('update_bot', { work_dir: project }, 'gb'), `Could not update the Bot: ${notAllowed(project)}`)
-  assert.equal(requests.length, 2)
+  assert.match(await tool('update_bot', { work_dir: project }, 'gb'), /propose_bot_config/)
+  assert.equal(requests.length, 1)
 
   // Auto review and custom review run on danger-full-access with 'ask', so setting a bounded Bot's folder still asks.
   current.set('a', 'auto')
@@ -2326,12 +2382,12 @@ test('group permissions and Auto review still gate folder changes by a Full-acce
   current.set('a', 'custom')
   assert.equal(await tool('create_bot', { name: 'Builder', role: 'Build', instructions: 'Build', work_dir: project }, 'a'),
     `Could not create the Bot: ${notAllowed(project)}`)
-  assert.equal(requests.length, 4)
+  assert.equal(requests.length, 3)
 })
 
 test('a bounded Main Bot skips approval for unbounded Bots unless a group bounds them', async (t) => {
   const { requests, services } = fullAccessServices('rejected')
-  const { call, tool, root, project, state, stop } = await start({ services })
+  const { call, tool, agentOf, root, project, state, stop } = await start({ services })
   t.after(stop)
   const other = join(root, 'other')
   mkdirSync(other)
@@ -2339,7 +2395,8 @@ test('a bounded Main Bot skips approval for unbounded Bots unless a group bounds
   const made = (await call('create-bot', { name: 'Coder' })).value
   assert.equal((await call('update-bot', { id: made.id, permission: 'danger-full-access' })).ok, true)
   // Coder is in no group, and both its chat and its future parts run on Full access.
-  assert.equal(await tool('update_bot', { bot: 'Coder', work_dir: project }, 'a'), `Updated Coder. It now works in ${project}.`)
+  await rt.approveFolder({ name: 'update_bot', callId: 'b1', agent: agentOf('a') }, { path: project, botId: made.id, who: { en: 'Coder', zh: ' Coder ' } })
+  assert.equal((await call('update-bot', { id: made.id, workDir: project })).ok, true)
   assert.equal((await call('update-room', { id: 'r1', workDir: other })).ok, true)
   assert.equal(await tool('update_group', { group: 'Ops', add_members: ['Coder'] }, 'a'), 'Updated "Ops": added Coder.')
   assert.equal(requests.length, 0)
@@ -2347,14 +2404,18 @@ test('a bounded Main Bot skips approval for unbounded Bots unless a group bounds
   // Once Ops clears its own folder and sets workspace-write, Coder's future group Session
   // there inherits Coder's folder under workspace-write, so moving Coder asks.
   assert.equal((await call('update-room', { id: 'r1', workDir: '', permission: 'workspace-write' })).ok, true)
-  assert.equal(await tool('update_bot', { bot: 'Coder', work_dir: other }, 'a'), `Could not update the Bot: ${notAllowed(other)}`)
+  await assert.rejects(
+    () => rt.approveFolder({ name: 'update_bot', callId: 'b2', agent: agentOf('a') }, { path: other, botId: made.id, who: { en: 'Coder', zh: ' Coder ' } }),
+    new RegExp(escapeRegExp(notAllowed(other))),
+  )
   assert.equal(requests.length, 1)
 
   // A read-only Bot gets an outside folder without approval, then asks before joining or
   // uncovering that folder in a workspace-write group.
   const reader = (await call('create-bot', { name: 'Reader' })).value
   assert.equal((await call('update-bot', { id: reader.id, permission: 'read-only' })).ok, true)
-  assert.equal(await tool('update_bot', { bot: 'Reader', work_dir: project }, 'a'), `Updated Reader. It now works in ${project}.`)
+  await rt.approveFolder({ name: 'update_bot', callId: 'b3', agent: agentOf('a') }, { path: project, botId: reader.id, who: { en: 'Reader', zh: ' Reader ' } })
+  assert.equal((await call('update-bot', { id: reader.id, workDir: project })).ok, true)
   assert.equal(requests.length, 1)
   assert.equal(await tool('update_group', { group: 'Ops', add_members: ['Reader'] }, 'a'), `Could not update "Ops": ${notAllowed(project)}`)
   assert.equal(state().rooms.r1.members.includes(reader.id), false)
@@ -2403,8 +2464,8 @@ test('the Full-access shortcut fails closed on preset lookup errors and unknown 
   t.after(bare.stop)
   assert.equal(await bare.tool('create_bot', { name: 'Builder', role: 'Build', instructions: 'Build', work_dir: bare.project }, 'a'),
     `Created Builder, working in ${bare.project}. It is greeting the user now.`)
-  assert.equal(await bare.tool('update_bot', { bot: 'Writer', work_dir: bare.project }, 'a'),
-    `Updated Writer. It now works in ${bare.project}.`)
+  assert.match(await bare.tool('update_bot', { bot: 'Writer', work_dir: bare.project }, 'a'), /propose_bot_config/)
+  await rt.approveFolder({ name: 'update_bot', callId: 'bare1', agent: bare.agentOf('a') }, { path: bare.project, botId: 'b', who: { en: 'Writer', zh: ' Writer ' } })
   assert.equal(noPresets.requests.length, 0)
 })
 

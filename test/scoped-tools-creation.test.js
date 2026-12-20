@@ -563,8 +563,7 @@ test('a fresh part Session has the scoped tools before its first step', async (t
   })
   await host.call('state', {})
   host.agentOf('b').status = 'running'
-  const moved = await host.tool('update_bot', { work_dir: project }, 'b')
-  assert.equal(String(moved).includes('From your next step on'), true)
+  assert.equal((await host.call('update-bot', { id: 'b', workDir: project })).ok, true)
   // The next step sees the folder change and switches to a fresh part.
   const preStep = host.ctx.listeners.get('agent/pre-step').at(-1)
   const answer = await preStep(

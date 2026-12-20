@@ -3,6 +3,68 @@ import { createPortal } from 'react-dom'
 import { Caret, useAnchoredMenu } from './model-menu.js'
 import { t } from './i18n.js'
 
+const freezeAccess = (mode, skills = true, deny = [], allow = []) => Object.freeze({
+  mode,
+  skills,
+  deny: Object.freeze([...deny]),
+  allow: Object.freeze([...allow]),
+})
+
+// Built-in starting templates for Create Bot. Selecting a blueprint only pre-fills
+// the form draft; no template reference is persisted on the created Bot.
+export const BOT_BLUEPRINTS = Object.freeze([
+  Object.freeze({
+    id: 'blank',
+    label: 'Blank',
+    role: '',
+    instructions: '',
+    permission: undefined,
+    dshAccess: freezeAccess('inherit'),
+    capabilities: Object.freeze([]),
+    packs: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'reviewer',
+    label: 'Code reviewer',
+    role: 'Code reviewer',
+    instructions: 'Review diffs and code for bugs, edge cases, security risks, and missing tests. Explain findings concisely with file paths and line numbers before proposing fixes.',
+    permission: 'read-only',
+    dshAccess: freezeAccess('restrict'),
+    capabilities: Object.freeze([]),
+    packs: Object.freeze(['blast-radius', 'sharpen-ask']),
+  }),
+  Object.freeze({
+    id: 'architect',
+    label: 'Architect',
+    role: 'Architect',
+    instructions: 'Design clean, modular architectures with clear interfaces and minimal coupling. Trade off options explicitly, document invariants, and identify migration risks before implementation.',
+    permission: 'read-only',
+    dshAccess: freezeAccess('inherit'),
+    capabilities: Object.freeze([]),
+    packs: Object.freeze(['blast-radius', 'sharpen-ask']),
+  }),
+  Object.freeze({
+    id: 'researcher',
+    label: 'Researcher',
+    role: 'Researcher',
+    instructions: 'Gather primary-source evidence, verify claims directly against files or authoritative references, and deliver concise structured summaries with citations.',
+    permission: 'read-only',
+    dshAccess: freezeAccess('restrict'),
+    capabilities: Object.freeze([]),
+    packs: Object.freeze(['sharpen-ask']),
+  }),
+  Object.freeze({
+    id: 'copy',
+    label: 'Copywriter',
+    role: 'Copywriter',
+    instructions: 'Write clear, natural, audience-appropriate copy. Keep phrasing concise, preserve technical accuracy, and adapt tone cleanly across UI labels, docs, and announcements.',
+    permission: 'workspace-write',
+    dshAccess: freezeAccess('restrict'),
+    capabilities: Object.freeze([]),
+    packs: Object.freeze([]),
+  }),
+])
+
 // Suggestions write the same free-form role used by the Bot identity prompt.
 // Never replace the user's instructions or derive permissions from a title.
 export function RoleChoices({ value, disabled, onPick, portalRef }) {

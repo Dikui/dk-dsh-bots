@@ -177,7 +177,6 @@ function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
     avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
     isMain,
     pinned: bot.pinned === true,
-    private: bot.private === true,
     capabilities,
     model,
     running: Boolean(work) || rt.live?.get?.(sessionId)?.turn !== undefined,
@@ -886,10 +885,8 @@ export function createRtBackend(rt) {
         appliedModel: typeof bot.appliedModel === 'string' ? bot.appliedModel : null,
         effort: typeof bot.effort === 'string' ? bot.effort : null,
         permission: typeof bot.permission === 'string' ? bot.permission : null,
-        codeMode: typeof bot.codeMode === 'string' ? bot.codeMode : null,
         workDir: typeof bot.workDir === 'string' ? bot.workDir : '',
         extraDirs: Array.isArray(bot.extraDirs) ? bot.extraDirs.filter(d => typeof d === 'string') : [],
-        private: bot.private === true,
         isMain,
         onlyMain,
         pinned: bot.pinned === true,
@@ -910,7 +907,7 @@ export function createRtBackend(rt) {
     const { id, bot } = await requireWritableBot(botId)
     const allowedKeys = [
       'name', 'role', 'instructions', 'color', 'model', 'changeEngine',
-      'effort', 'permission', 'codeMode', 'workDir', 'extraDirs', 'private',
+      'effort', 'permission', 'workDir', 'extraDirs',
     ]
     const botPatch = {}
     for (const key of allowedKeys) {

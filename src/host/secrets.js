@@ -2,7 +2,7 @@
 // secrets.json (mode 600) and in this process; Bots use it as $DSH_SECRET_<NAME> in
 // their shell, tool results lose it before they are saved, and every model request
 // has it replaced by [secret:<NAME>] before it leaves.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, readFileSync, statSync } from 'node:fs'
 import { chmod, mkdir, unlink } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -354,6 +354,96 @@ export function install(rt) {
 
   /** @type {Map<string, {name:string, value:string, purpose:string, scope:'all'|string[], requestedBy:string|null, groupPrivate?:boolean, approvedRequesters?:string[], createdAt:number, updatedAt:number, lastUsedAt?:number}>} */
   const secrets = new Map()
+  const keyValueGen = new Map()
+  const keyRevision = new Map()
+  const keyValueDigest = new Map()
+  const botScopeGen = new Map()
+  const digestOf = value => (typeof value === 'string' ? createHash('sha256').update(value).digest('hex') : null)
+  const currentValueGen = name => keyValueGen.get(name) ?? 0
+  const currentRevision = name => keyRevision.get(name) ?? 0
+  const botScopeKey = (name, botId) => `${name}\0${botId}`
+  const currentBotScopeGen = (name, botId) => botScopeGen.get(botScopeKey(name, botId)) ?? 0
+  const bumpValueGen = (name) => {
+    const next = currentValueGen(name) + 1
+    keyValueGen.set(name, next)
+    return next
+  }
+  const bumpRevision = (name) => {
+    const next = currentRevision(name) + 1
+    keyRevision.set(name, next)
+    return next
+  }
+  const bumpBotScopeGen = (name, botId) => {
+    const key = botScopeKey(name, botId)
+    const next = (botScopeGen.get(key) ?? 0) + 1
+    botScopeGen.set(key, next)
+    return next
+  }
+  const bumpBotScopeGens = (name, prev, next) => {
+    if (prev === undefined && next === undefined) return
+    const candidates = new Set(Object.keys(state.bots ?? {}))
+    if (Array.isArray(prev?.scope)) {
+      for (const id of prev.scope) candidates.add(id)
+    }
+    if (Array.isArray(next?.scope)) {
+      for (const id of next.scope) candidates.add(id)
+    }
+    if (prev?.scope === 'all' || next?.scope === 'all') {
+      const prefix = `${name}\0`
+      for (const key of botScopeGen.keys()) {
+        if (key.startsWith(prefix)) candidates.add(key.slice(prefix.length))
+      }
+    }
+    for (const id of candidates) {
+      if (canUse(prev, id) !== canUse(next, id)) bumpBotScopeGen(name, id)
+    }
+  }
+  const sameStringList = (a, b) => {
+    if (a === b) return true
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false
+    }
+    return true
+  }
+  const sameScope = (a, b) => (a === 'all' || b === 'all' ? a === b : sameStringList(a, b))
+  const sameRecordExceptUsage = (a, b) => (
+    a !== undefined && b !== undefined
+    && sameScope(a.scope, b.scope)
+    && a.purpose === b.purpose
+    && a.requestedBy === b.requestedBy
+    && Boolean(a.groupPrivate) === Boolean(b.groupPrivate)
+    && sameStringList(a.approvedRequesters, b.approvedRequesters)
+    && a.createdAt === b.createdAt
+    && a.updatedAt === b.updatedAt
+  )
+  const setSecretRecord = (name, record, { valueChanged = false } = {}) => {
+    const prev = secrets.get(name)
+    secrets.set(name, record)
+    keyValueDigest.set(name, digestOf(record?.value))
+    bumpBotScopeGens(name, prev, record)
+    if (valueChanged) bumpValueGen(name)
+    return bumpRevision(name)
+  }
+  const deleteSecretRecord = (name, { valueChanged = true } = {}) => {
+    const prev = secrets.get(name)
+    secrets.delete(name)
+    keyValueDigest.delete(name)
+    bumpBotScopeGens(name, prev, undefined)
+    if (valueChanged) bumpValueGen(name)
+    return bumpRevision(name)
+  }
+  const clearSecretsMap = () => {
+    const previous = new Map(secrets)
+    const names = new Set([...secrets.keys(), ...keyValueDigest.keys()])
+    secrets.clear()
+    keyValueDigest.clear()
+    for (const name of names) {
+      bumpBotScopeGens(name, previous.get(name), undefined)
+      bumpValueGen(name)
+      bumpRevision(name)
+    }
+  }
   let groupTombstones = []
   // Legacy external-secret entries (e.g. 1Password `op://`) are excluded on load with a one-time warning.
   const skippedExternalSecrets = new Set()
@@ -576,7 +666,10 @@ export function install(rt) {
   }
   // The parsed body becomes the map. Only entries that name a key are kept.
   const fillSecrets = (parsed) => {
+    const previous = new Map(secrets)
+    const previousDigests = new Map(keyValueDigest)
     secrets.clear()
+    keyValueDigest.clear()
     groupTombstones = (Array.isArray(parsed.groupTombstones) ? parsed.groupTombstones : [])
       .filter(entry => SECRET_NAME.test(entry?.name ?? '') && typeof entry.purpose === 'string'
         && (entry.value === undefined || typeof entry.value === 'string') && Array.isArray(entry.bots)
@@ -606,10 +699,29 @@ export function install(rt) {
         continue
       }
       if (typeof entry.value === 'string') {
-        secrets.set(entry.name, {
+        const record = {
           ...common,
           value: entry.value,
-        })
+        }
+        secrets.set(entry.name, record)
+        const nextDigest = digestOf(record.value)
+        keyValueDigest.set(entry.name, nextDigest)
+        const prev = previous.get(entry.name)
+        const prevDigest = previousDigests.get(entry.name)
+        bumpBotScopeGens(entry.name, prev, record)
+        if (prev === undefined || prevDigest !== nextDigest) {
+          bumpValueGen(entry.name)
+          bumpRevision(entry.name)
+        } else if (!sameRecordExceptUsage(prev, record)) {
+          bumpRevision(entry.name)
+        }
+      }
+    }
+    for (const name of new Set([...previous.keys(), ...previousDigests.keys()])) {
+      if (!secrets.has(name)) {
+        bumpBotScopeGens(name, previous.get(name), undefined)
+        bumpValueGen(name)
+        bumpRevision(name)
       }
     }
   }
@@ -644,7 +756,7 @@ export function install(rt) {
         } else {
           setPlaintext()
         }
-        secrets.clear()
+        clearSecretsMap()
       } else {
         blocked = reason(error)
         rt.warn('ds-bot: unreadable secrets file %s (%s)', path, blocked)
@@ -672,7 +784,7 @@ export function install(rt) {
         } else if (fromEnv?.error !== undefined) {
           store.locked = true
           store.reason = 'passphrase-source'
-          secrets.clear()
+          clearSecretsMap()
           notify({ declare })
           rt.warn('ds-bot: %s Secrets stay locked until it is fixed.', fromEnv.error)
           return
@@ -681,7 +793,7 @@ export function install(rt) {
       if (passphrase === null) {
         store.locked = true
         store.reason = 'missing-passphrase'
-        secrets.clear()
+        clearSecretsMap()
         notify({ declare })
         rt.warn('ds-bot: secrets are encrypted and locked. Unlock them in Settings → Secrets, or set DS_BOT_SECRETS_PASSPHRASE_FILE.')
         return
@@ -693,7 +805,7 @@ export function install(rt) {
         store.locked = true
         store.reason = 'wrong-passphrase'
         store.passphrase = null
-        secrets.clear()
+        clearSecretsMap()
         notify({ declare })
         rt.warn('ds-bot: the secrets file could not be unlocked (%s). Unlock it in Settings → Secrets or fix the passphrase source.', error?.message ?? error)
         return
@@ -712,7 +824,7 @@ export function install(rt) {
       store.mode = 'encrypted'
       store.locked = true
       store.reason = 'format'
-      secrets.clear()
+      clearSecretsMap()
       notify({ declare })
       return
     }
@@ -720,7 +832,7 @@ export function install(rt) {
       if (loadedReadOnly) {
         blocked = 'secrets/format'
         setPlaintext()
-        secrets.clear()
+        clearSecretsMap()
         rt.warn('ds-bot: unreadable secrets file %s (read-only mode)', path)
         notify({ declare })
         return
@@ -732,7 +844,7 @@ export function install(rt) {
         copyFileSync(path, backup)
         blocked = undefined
         setPlaintext()
-        secrets.clear()
+        clearSecretsMap()
         rt.warn('ds-bot: unreadable secrets file %s; backed up as %s', path, backup)
       } catch (error) {
         blocked = reason(error)
@@ -1326,8 +1438,8 @@ export function install(rt) {
       // otherwise rollback would resurrect a key another host already revoked.
       if (reloadGeneration === genBefore) {
         groupTombstones = priorTombstones
-        if (previous === undefined) secrets.delete(name)
-        else secrets.set(name, previous)
+        if (previous === undefined) deleteSecretRecord(name, { valueChanged: true })
+        else setSecretRecord(name, previous, { valueChanged: previous.value !== attempted?.value })
       }
       throw error
     } finally {
@@ -1527,8 +1639,8 @@ export function install(rt) {
           }
           Object.assign(store, previous)
           groupTombstones = priorTombstones
-          secrets.clear()
-          for (const secret of before) secrets.set(secret.name, secret)
+          clearSecretsMap()
+          for (const secret of before) setSecretRecord(secret.name, secret, { valueChanged: true })
           if (persisted) await persist().catch(() => {})
         }
         changed()
@@ -1586,7 +1698,7 @@ export function install(rt) {
           throw new Error('External secret providers (1Password) are no longer supported; save a local secret value instead.')
         }
         const value = cleanValue(body.value)
-        secrets.set(request.name, {
+        setSecretRecord(request.name, {
           name: request.name,
           value,
           purpose,
@@ -1596,7 +1708,7 @@ export function install(rt) {
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
           ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
-        })
+        }, { valueChanged: true })
         await commit(request.name, existing, request, (notes) => {
           settle(botId, request, 'saved')
           if (request.roomId !== undefined) request.answerPending = true
@@ -1611,7 +1723,7 @@ export function install(rt) {
         throw new Error('External secret providers (1Password) are no longer supported; save a local secret value instead.')
       }
       const value = cleanValue(body.value)
-      secrets.set(name, {
+      setSecretRecord(name, {
         name,
         value,
         purpose: typeof body.purpose === 'string' && body.purpose.trim() !== '' ? body.purpose.trim().slice(0, 300) : existing?.purpose ?? '',
@@ -1621,7 +1733,7 @@ export function install(rt) {
         createdAt: existing?.createdAt ?? now,
         updatedAt: now,
         ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
-      })
+      }, { valueChanged: true })
       await commit(name, existing, undefined, undefined, { durable: body.durable === true })
       return secretView(secrets.get(name))
     },
@@ -1640,7 +1752,7 @@ export function install(rt) {
         scope,
         updatedAt: Date.now(),
       }
-      secrets.set(request.name, secret)
+      setSecretRecord(request.name, secret)
       await commit(request.name, existing, request, (notes) => {
         settle(botId, request, 'allowed')
         if (request.roomId !== undefined) request.answerPending = true
@@ -1663,7 +1775,7 @@ export function install(rt) {
       const secret = { ...existing, updatedAt: Date.now() }
       if (body.scope !== undefined) secret.scope = cleanScope(body.scope)
       if (typeof body.purpose === 'string') secret.purpose = body.purpose.trim().slice(0, 300)
-      secrets.set(name, secret)
+      setSecretRecord(name, secret)
       await commit(name, existing)
       return secretView(secret)
     },
@@ -1692,7 +1804,7 @@ export function install(rt) {
         }
         throw new Error('No such key')
       }
-      secrets.delete(name)
+      deleteSecretRecord(name, { valueChanged: true })
       await commit(name, existing, undefined, undefined, { durable: body.durable === true })
       return true
     },
@@ -1718,6 +1830,262 @@ export function install(rt) {
     })
   }
 
+  function applySecretScopeChanges(botId, { grant = [], revoke = [] } = {}) {
+    return mutate(async () => {
+      await loadSecrets()
+      if (store.locked) throw new Error(LOCKED)
+      if (typeof botId !== 'string' || botId === '') throw new Error('Bot id is required')
+      if (rt.botOf(botId) === undefined) throw new Error('Unknown Bot')
+      const cleanNames = (raw, field) => {
+        if (raw === undefined) return []
+        if (!Array.isArray(raw)) throw new Error(`secrets.${field} must be an array of key names.`)
+        const out = []
+        const seen = new Set()
+        for (const item of raw) {
+          if (typeof item !== 'string') throw new Error(`secrets.${field} entries must be strings.`)
+          const name = normalizeName(item)
+          if (!SECRET_NAME.test(name)) {
+            throw new Error(`Invalid secret key name: ${item}. Use capitals, digits, and underscores.`)
+          }
+          if (!seen.has(name)) {
+            seen.add(name)
+            out.push(name)
+          }
+        }
+        return out
+      }
+      const grantNames = cleanNames(grant, 'grant')
+      const revokeNames = cleanNames(revoke, 'revoke')
+      const overlap = grantNames.filter(name => revokeNames.includes(name))
+      if (overlap.length > 0) {
+        throw new Error(`Secret keys cannot appear in both grant and revoke: ${overlap.join(', ')}.`)
+      }
+      const allBotIds = Object.keys(state.bots ?? {})
+      const planned = []
+      for (const name of [...grantNames, ...revokeNames]) {
+        const existing = secrets.get(name)
+        if (existing === undefined) throw new Error(`Secret key ${name} is no longer available.`)
+        const isGrant = grantNames.includes(name)
+        const prevScope = existing.scope === 'all' ? 'all' : (Array.isArray(existing.scope) ? [...existing.scope] : [])
+        let nextScope
+        if (isGrant) {
+          if (existing.scope === 'all') continue
+          const current = Array.isArray(existing.scope) ? existing.scope : []
+          if (current.includes(botId)) continue
+          nextScope = cleanScope([...current, botId])
+        } else {
+          if (existing.scope === 'all') {
+            nextScope = cleanScope(allBotIds.filter(id => id !== botId))
+          } else {
+            const current = Array.isArray(existing.scope) ? existing.scope : []
+            if (!current.includes(botId)) continue
+            nextScope = cleanScope(current.filter(id => id !== botId))
+          }
+        }
+        planned.push({ name, existing, prevScope, nextScope, isRevoke: !isGrant })
+      }
+      if (planned.length === 0) return { previousScopes: {}, appliedChanges: [], tombstoneAdditions: [] }
+      const priorTombstones = groupTombstones
+      const previousRecords = new Map()
+      const previousScopes = {}
+      const appliedChanges = []
+      const tombstoneAdditions = []
+      const now = Date.now()
+      for (const { name, existing, prevScope, nextScope, isRevoke } of planned) {
+        previousRecords.set(name, existing)
+        previousScopes[name] = prevScope
+        const updated = { ...existing, scope: nextScope, updatedAt: now }
+        const appliedRevision = setSecretRecord(name, updated)
+        appliedChanges.push({
+          name,
+          action: isRevoke ? 'revoke' : 'grant',
+          prevScope: prevScope === 'all' ? 'all' : [...prevScope],
+          appliedScope: nextScope === 'all' ? 'all' : [...nextScope],
+          keyValueGen: currentValueGen(name),
+          appliedRevision,
+          appliedBotScopeGen: currentBotScopeGen(name, botId),
+          valueDigest: digestOf(existing.value),
+        })
+        if (isRevoke && canUse(existing, botId) && !canUse(updated, botId) && rt.hasGroupVaultHistory?.(botId)) {
+          tombstoneAdditions.push({
+            name,
+            purpose: existing.purpose,
+            ...(existing.value === undefined ? {} : { value: existing.value }),
+            bots: [botId],
+          })
+        }
+      }
+      if (tombstoneAdditions.length > 0) {
+        groupTombstones = [...groupTombstones, ...tombstoneAdditions]
+      }
+      const genBefore = reloadGeneration
+      try {
+        rebuildRedactor()
+        await persist()
+      } catch (error) {
+        if (reloadGeneration === genBefore) {
+          groupTombstones = priorTombstones
+          for (const [name, prev] of previousRecords) setSecretRecord(name, prev)
+        }
+        throw error
+      } finally {
+        changed()
+      }
+      return { previousScopes, appliedChanges, tombstoneAdditions: [...tombstoneAdditions] }
+    })
+  }
+
+  function revertSecretScopeChanges(botId, appliedChanges, tombstoneAdditions = []) {
+    return mutate(async () => {
+      await loadSecrets()
+      if (store.locked) throw new Error(LOCKED)
+      if (typeof botId !== 'string' || botId === '') return false
+      const changes = Array.isArray(appliedChanges) ? appliedChanges : []
+      const tombstonesToRemove = Array.isArray(tombstoneAdditions) ? tombstoneAdditions : []
+      if (changes.length === 0 && tombstonesToRemove.length === 0) return false
+      const previousRecords = new Map()
+      const now = Date.now()
+      for (const change of changes) {
+        const name = change?.name
+        const action = change?.action
+        if (typeof name !== 'string' || !SECRET_NAME.test(name)) continue
+        if (action !== 'grant' && action !== 'revoke') continue
+        const existing = secrets.get(name)
+        if (existing === undefined) continue
+        // P0: if the key was replaced (via secret-set or delete+recreate) or its value
+        // changed after our apply, never mutate the replacement key's scope.
+        if (
+          !Number.isInteger(change.keyValueGen)
+          || currentValueGen(name) !== change.keyValueGen
+          || digestOf(existing.value) !== change.valueDigest
+        ) continue
+        // P0: if this Bot's own membership on the key changed after our apply (including
+        // an A->B->A write sequence with an unchanged value), leave the newer write intact.
+        if (
+          change.appliedBotScopeGen !== undefined
+          && currentBotScopeGen(name, botId) !== change.appliedBotScopeGen
+        ) continue
+        let nextScope
+        if (
+          Number.isInteger(change.appliedRevision)
+          && currentRevision(name) === change.appliedRevision
+          && sameScope(existing.scope, change.appliedScope)
+        ) {
+          // P1: record is untouched since our apply — restore exact prevScope (including 'all').
+          nextScope = change.prevScope === 'all'
+            ? 'all'
+            : (Array.isArray(change.prevScope) ? [...change.prevScope] : cleanScope(change.prevScope))
+        } else {
+          // Leave concurrent 'all' scope untouched: expanding it would override a newer
+          // explicit 'all' grant or freeze the bot list, and leaving it never resurrects
+          // a concurrently revoked Bot.
+          if (existing.scope === 'all') continue
+          if (!Array.isArray(existing.scope)) continue
+          if (action === 'grant') {
+            if (!existing.scope.includes(botId)) continue
+            nextScope = cleanScope(existing.scope.filter(id => id !== botId))
+          } else {
+            if (existing.scope.includes(botId)) continue
+            nextScope = cleanScope([...existing.scope, botId])
+            if (nextScope.length === existing.scope.length) continue
+          }
+        }
+        if (!previousRecords.has(name)) previousRecords.set(name, existing)
+        setSecretRecord(name, { ...existing, scope: nextScope, updatedAt: now })
+      }
+      const priorTombstones = groupTombstones
+      let nextTombstones = groupTombstones
+      if (tombstonesToRemove.length > 0 && nextTombstones.length > 0) {
+        const sameTombstone = (a, b) => (
+          a !== null && typeof a === 'object'
+          && b !== null && typeof b === 'object'
+          && a.name === b.name
+          && a.purpose === b.purpose
+          && a.value === b.value
+          && a.rooms === undefined && b.rooms === undefined
+          && Array.isArray(a.bots) && Array.isArray(b.bots)
+          && a.bots.length === 1 && b.bots.length === 1
+          && a.bots[0] === botId && b.bots[0] === botId
+        )
+        const copy = [...nextTombstones]
+        let removed = false
+        for (const target of tombstonesToRemove) {
+          if (!target || typeof target !== 'object') continue
+          let idx = copy.indexOf(target)
+          if (idx === -1) {
+            for (let i = copy.length - 1; i >= 0; i -= 1) {
+              if (sameTombstone(copy[i], target)) {
+                idx = i
+                break
+              }
+            }
+          }
+          if (idx !== -1) {
+            copy.splice(idx, 1)
+            removed = true
+          }
+        }
+        if (removed) nextTombstones = copy
+      }
+      const tombstonesChanged = nextTombstones !== priorTombstones
+      if (previousRecords.size === 0 && !tombstonesChanged) return false
+      if (tombstonesChanged) groupTombstones = nextTombstones
+      const genBefore = reloadGeneration
+      try {
+        rebuildRedactor()
+        await persist()
+      } catch (error) {
+        if (reloadGeneration === genBefore) {
+          groupTombstones = priorTombstones
+          for (const [name, prev] of previousRecords) setSecretRecord(name, prev)
+        }
+        throw error
+      } finally {
+        changed()
+      }
+      return true
+    })
+  }
+
+  function restoreSecretScopes(previousScopes) {
+    return mutate(async () => {
+      await loadSecrets()
+      if (store.locked) throw new Error(LOCKED)
+      if (!previousScopes || typeof previousScopes !== 'object' || Array.isArray(previousScopes)) return false
+      const entries = Object.entries(previousScopes)
+      if (entries.length === 0) return false
+      const previousRecords = new Map()
+      const now = Date.now()
+      for (const [name, prevScope] of entries) {
+        if (!SECRET_NAME.test(name)) continue
+        const existing = secrets.get(name)
+        if (existing === undefined) continue
+        const restoredScope = prevScope === 'all'
+          ? 'all'
+          : Array.isArray(prevScope)
+            ? [...new Set(prevScope.filter(id => typeof id === 'string'))]
+            : undefined
+        if (restoredScope === undefined) continue
+        previousRecords.set(name, existing)
+        setSecretRecord(name, { ...existing, scope: restoredScope, updatedAt: now })
+      }
+      if (previousRecords.size === 0) return false
+      const genBefore = reloadGeneration
+      try {
+        rebuildRedactor()
+        await persist()
+      } catch (error) {
+        if (reloadGeneration === genBefore) {
+          for (const [name, prev] of previousRecords) setSecretRecord(name, prev)
+        }
+        throw error
+      } finally {
+        changed()
+      }
+      return true
+    })
+  }
+
   // A deleted Bot leaves every list it was on, and its cards go with it.
   function forgetBotSecrets(botId) {
     return mutate(async () => {
@@ -1738,13 +2106,14 @@ export function install(rt) {
         } catch { /* best-effort */ }
       }
       if (state.secretRequests !== undefined) delete state.secretRequests[botId]
-      let touched = false
+      const updatedForForget = []
       for (const secret of secrets.values()) {
         if (Array.isArray(secret.scope) && secret.scope.includes(botId)) {
-          secret.scope = secret.scope.filter(id => id !== botId)
-          touched = true
+          updatedForForget.push({ ...secret, scope: secret.scope.filter(id => id !== botId) })
         }
       }
+      const touched = updatedForForget.length > 0
+      for (const secret of updatedForForget) setSecretRecord(secret.name, secret)
       pruneShellFiles(botId)
       await secretRefs.removeBotFiles(botId).catch(() => {})
       if (touched) {
@@ -2376,6 +2745,9 @@ export function install(rt) {
     prepareSecretEnvForSession,
     secretEnvForSession: sessionId => resolveEnv(() => isGroupSession(sessionId) ? undefined : botForSecretSession(sessionId)),
     secretEndpoint,
+    applySecretScopeChanges,
+    revertSecretScopeChanges,
+    restoreSecretScopes,
     groupSecretSession,
     actionableGroupSecretSession,
     cancelStoppedGroupSecretRequests,

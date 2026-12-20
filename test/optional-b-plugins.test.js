@@ -373,7 +373,7 @@ test('bot-access-policy treats optional B-plugin tools cleanly, enforces plugin:
   for (const bTool of ['show_view', 'read_document', 'mail_list', 'x_search_posts']) {
     assert.equal(HARD_CONFLICT_TOOLS.has(bTool), false, `${bTool} must never be in HARD_CONFLICT_TOOLS`)
     assert.equal(evaluateTool(rt, 'std-s', bTool, { held: heldStd, requireScoped: true }).allow, true)
-    assert.equal(evaluateTool(rt, 'priv-s', bTool, { held: { isolated: true, added: new Set() }, requireScoped: true }).allow, false)
+    assert.equal(evaluateTool(rt, 'priv-s', bTool, { held: heldStd, requireScoped: true }).allow, true)
   }
   for (const imTool of DSH_IM_TOOLS) {
     assert.equal(HARD_CONFLICT_TOOLS.has(imTool), true)

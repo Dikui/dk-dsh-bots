@@ -103,7 +103,7 @@ test('warnings are kept, cleaned, written to the log, and read back after a rest
   quiet.mock.restore()
 })
 
-test('reports hide private Bot and group names, custom provider ids, and workspace paths', async (t) => {
+test('reports hide custom provider ids, workspace paths, and credentials while keeping Bot and group names visible', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-private-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -127,11 +127,12 @@ test('reports hide private Bot and group names, custom provider ids, and workspa
     where: 'group "Secret Council"',
   })
   const report = await rt.diagnostics.report()
-  for (const hidden of ['PrivateDiary', 'Secret Council', 'my-corp-gateway', 'internal-model', '/private/diary-work', '/team/confidential-workspace', 'user:pass', 'abc123']) {
+  for (const hidden of ['my-corp-gateway', 'internal-model', '/private/diary-work', '/team/confidential-workspace', 'user:pass', 'abc123']) {
     assert.equal(report.markdown.includes(hidden), false, hidden)
   }
-  assert.match(report.markdown, /\[private Bot\]/)
-  assert.match(report.markdown, /\[private group\]/)
+  assert.match(report.markdown, /PrivateDiary/)
+  assert.match(report.markdown, /Secret Council/)
+  assert.doesNotMatch(report.markdown, /\[private Bot\]|\[private group\]/)
   assert.match(report.markdown, /\| Models \| deepseek\/deepseek-chat, custom\/\[hidden\] \|/)
   await rt.stop()
 })
@@ -166,7 +167,7 @@ test('path scrubbing handles Windows case, trailing line colons, encoded file UR
   assert.equal(cleanText('copy \\\\server\\share\\secret\\x', { home: '' }), 'copy [path]')
 })
 
-test('entries re-clean private names structurally, drop private ids, and never nest labels', async (t) => {
+test('entries still hide custom providers and preserve metadata when legacy private flags are present', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-re-clean-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -195,15 +196,13 @@ test('entries re-clean private names structurally, drop private ids, and never n
     botId: 'priv',
   })
   const [entry] = await rt.diagnostics.entries()
-  assert.equal(entry.bot, '[private Bot]')
-  assert.equal(entry.where, 'group "[private group]"')
-  assert.equal(entry.sessionId, undefined)
-  assert.equal(entry.botId, undefined)
+  assert.equal(entry.bot, 'a')
+  assert.equal(entry.where, 'group "g"')
+  assert.equal(entry.sessionId, 'session-private')
+  assert.equal(entry.botId, 'priv')
   assert.equal(entry.code, 'a')
   assert.equal(entry.requestId, 'a')
-  assert.doesNotMatch(entry.text, /\bpriv\b/)
-  assert.equal(entry.text.includes('room-private'), false)
-  assert.equal(entry.text.includes('archive-private'), false)
+  assert.match(entry.text, /\bpriv\b/)
 
   const report = await rt.diagnostics.report()
   assert.match(report.markdown, /custom\/\[hidden\]/)
@@ -213,7 +212,7 @@ test('entries re-clean private names structurally, drop private ids, and never n
   await rt.stop()
 })
 
-test('a private Bot named Bot or a does not recursively nest labels or corrupt prose', async (t) => {
+test('legacy private flag on a Bot named Bot does not redact its name or corrupt prose', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-nesting-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -229,10 +228,9 @@ test('a private Bot named Bot or a does not recursively nest labels or corrupt p
   })
   rt.noteFailure({ text: 'Bot failed. Botnet and aBot stay public words.', bot: 'Bot', sessionId: 'private-session' })
   const [entry] = await rt.diagnostics.entries()
-  assert.equal(entry.text, '[private Bot] failed. Botnet and aBot stay public words.')
-  assert.equal(entry.bot, '[private Bot]')
-  assert.doesNotMatch(entry.text, /\[private \[private/)
-  assert.equal(entry.sessionId, undefined)
+  assert.equal(entry.text, 'Bot failed. Botnet and aBot stay public words.')
+  assert.equal(entry.bot, 'Bot')
+  assert.equal(entry.sessionId, 'private-session')
   await rt.stop()
 })
 
@@ -333,7 +331,7 @@ test('cleanText handles file URIs, quoted paths, encoded query keys, atomic rout
   )
 })
 
-test('private-source entries scrub archived, group, and short identifiers before export', async (t) => {
+test('legacy private flags and privateArchives no longer scrub Bot, group, or session identifiers', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-private-ids-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -368,19 +366,15 @@ test('private-source entries scrub archived, group, and short identifiers before
     botId: 'p',
   })
   rt.noteFailure({ source: 'host', text: 'background mention as qs pt', bot: 'Chief' })
-  const [privateEntry, publicEntry] = await rt.diagnostics.entries()
-  for (const leaked of [' a ', ' p ', ' ps ', ' as ', ' gs ', ' sp ', ' qs ', ' os ', ' pt ']) {
-    assert.equal(` ${privateEntry.text} `.includes(leaked), false, leaked)
-  }
-  assert.equal(privateEntry.sessionId, undefined)
-  assert.equal(privateEntry.botId, undefined)
-  assert.equal(privateEntry.bot, '[private Bot]')
-  assert.equal(privateEntry.where, 'group "[private group]"')
-  for (const leaked of ['as', 'qs', 'pt']) assert.equal(publicEntry.text.includes(leaked), false, leaked)
+  const [firstEntry, publicEntry] = await rt.diagnostics.entries()
+  assert.equal(firstEntry.text, 'a p ps as gs sp qs os pt failed')
+  assert.equal(firstEntry.sessionId, 'ps')
+  assert.equal(firstEntry.botId, 'p')
+  assert.equal(firstEntry.bot, 'a')
+  assert.equal(firstEntry.where, 'group "g"')
+  assert.equal(publicEntry.text, 'background mention as qs pt')
   const report = await rt.diagnostics.report()
-  for (const leaked of ['ps', 'archived session as', ' sp ', ' qs ', ' os ', ' pt ']) {
-    assert.equal(report.markdown.includes(leaked), false, leaked)
-  }
+  assert.doesNotMatch(report.markdown, /\[private Bot\]|\[private group\]/)
   await rt.stop()
 })
 
@@ -429,7 +423,7 @@ test('a plain POSIX path keeps ? and # as filename characters inside the redacte
   assert.equal(versioned.includes('report'), false)
 })
 
-test('a one or two character private Bot name is scrubbed in a route segment of any entry', async (t) => {
+test('legacy private flag no longer scrubs short Bot names in route segments or mentions', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-short-route-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -444,31 +438,22 @@ test('a one or two character private Bot name is scrubbed in a route segment of 
       rooms: {},
     },
   })
-  // A NON-private entry (owned by the public Bot) still leaks the private Bot's
-  // short display name when it appears as a route segment or mention.
   rt.noteFailure({
     source: 'api',
     text: 'GET /bots/Al/messages failed for @Al; plain prose about Al stays, Alone stays, almost stays',
     bot: 'Chief',
   })
   const [entry] = await rt.diagnostics.entries()
-  assert.equal(entry.bot, 'Chief', 'the public owner is not redacted')
-  assert.match(entry.text, /GET \/bots\/\[private Bot\]\/messages/)
-  assert.match(entry.text, /@\[private Bot\]/)
-  assert.match(entry.text, /prose about Al stays/, 'the short name in plain prose is not scrubbed in a non-private entry')
-  assert.match(entry.text, /Alone stays/)
-  assert.match(entry.text, /almost stays/)
+  assert.equal(entry.bot, 'Chief')
+  assert.equal(entry.text, 'GET /bots/Al/messages failed for @Al; plain prose about Al stays, Alone stays, almost stays')
 
-  // One non-ASCII character names follow the same rule.
   rt.noteFailure({
     source: 'api',
     text: 'POST /rooms/秘/chat failed for @秘, but 秘 in prose stays',
     bot: 'Chief',
   })
   const [, second] = await rt.diagnostics.entries()
-  assert.match(second.text, /POST \/rooms\/\[private Bot\]\/chat/)
-  assert.match(second.text, /@\[private Bot\]/)
-  assert.match(second.text, /but 秘 in prose stays/)
+  assert.equal(second.text, 'POST /rooms/秘/chat failed for @秘, but 秘 in prose stays')
   await rt.stop()
 })
 
@@ -1070,7 +1055,7 @@ test('cleanText redacts query authorization, Bearer/Basic decoded & encoded form
   )
 })
 
-test('cleanText scrubs URL-encoded private names in query values and avoids prose over-redaction for short/generic custom model parts', async (t) => {
+test('cleanText hides custom model parts without over-redacting prose and ignores legacy private flags in query values', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-query-model-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -1098,18 +1083,15 @@ test('cleanText scrubs URL-encoded private names in query values and avoids pros
   assert.equal(entry.where, 'own chat', 'generic custom model part `chat` must not corrupt `own chat`')
   assert.equal(entry.provider, 'custom/[hidden]')
   assert.equal(entry.model, 'custom/[hidden]')
-  assert.equal(entry.text.includes('Secret%20Council'), false)
-  assert.equal(entry.text.includes('Secret+Council'), false)
-  assert.equal(entry.text.includes('%e7%a7%98'), false)
   assert.equal(entry.text.includes('gw/chat'), false)
   assert.equal(entry.text.includes('ai/in'), false)
-  assert.match(entry.text, /\?room=\[private group\]&alt=\[private group\]&bot=\[private Bot\]&ok=1/)
+  assert.match(entry.text, /\?room=Secret%20Council&alt=Secret\+Council&bot=%e7%a7%98&ok=1/)
   assert.match(entry.text, /failed in own chat for custom\/\[hidden\] and custom\/\[hidden\]/)
   assert.match(entry.text, /\(provider=custom\/\[hidden\] model=custom\/\[hidden\] provider=custom\/\[hidden\] model=custom\/\[hidden\]\)/)
   await rt.stop()
 })
 
-test('noteFailure deep-sanitizes arbitrary extended fields for private sources without sessionId', async (t) => {
+test('noteFailure deep-sanitizes arbitrary extended fields for credentials, paths, URLs, and cycles', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-diag-extra-fields-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   t.mock.method(console, 'error', () => {})
@@ -1141,7 +1123,7 @@ test('noteFailure deep-sanitizes arbitrary extended fields for private sources w
     detail: 'token Bearer secretToken123 at /private/diary/note.md',
     nested: { list: ['PrivateDiary', nullProto], err: new Error('fail at /Users/Shared/key.pem'), cyclic },
   })
-  // 2. Private archive failure is also sanitized.
+  // 2. Archive-like path/secret failure is also sanitized for paths and credentials.
   rt.noteFailure({
     source: 'host',
     text: 'archive load failed',
@@ -1165,7 +1147,7 @@ test('noteFailure deep-sanitizes arbitrary extended fields for private sources w
   await rt.stop()
 
   const rawLog = readFileSync(join(home, 'logs', 'diagnostics.jsonl'), 'utf8')
-  for (const leaked of ['PrivateDiary', 'Secret Council', 'OldDiary', 'arch-1', 'secretToken123', 'OpaqueSecret123', 'PublicLeak123', 'sk-abcdef123456', 'sk-9876543210ab', '/private/diary', '/private/archives', '/Users/Shared', 'u:p']) {
+  for (const leaked of ['secretToken123', 'OpaqueSecret123', 'PublicLeak123', 'sk-abcdef123456', 'sk-9876543210ab', '/private/diary', '/private/archives', '/Users/Shared', 'u:p']) {
     assert.equal(rawLog.includes(leaked), false, `diagnostics.jsonl leaked: ${leaked}`)
   }
   const [first, , , fourth] = await host(home, { state: rt.state }).diagnostics.entries()
@@ -1265,18 +1247,14 @@ test('cleanText redacts percent-encoded private names in JSON/prose and encoded 
     where: 'own chat',
   })
 
-  const [privateEntry, publicEntry] = await rt.diagnostics.entries()
-  for (const leaked of ['Secret%20Council', '%E7%A7%98', '%e7%a7%98']) {
-    assert.equal(privateEntry.text.includes(leaked), false, `private entry leaked: ${leaked}`)
-  }
-  assert.match(privateEntry.text, /"team": "\[private group\]"/)
-  assert.match(privateEntry.text, /"bot": "\[private Bot\]"/)
-  assert.match(privateEntry.text, /"lower": "\[private Bot\]"/)
+  const [firstEntry, publicEntry] = await rt.diagnostics.entries()
+  assert.match(firstEntry.text, /"team": "Secret%20Council"/)
+  assert.match(firstEntry.text, /"bot": "%E7%A7%98"/)
+  assert.match(firstEntry.text, /"lower": "%e7%a7%98"/)
 
   assert.equal(publicEntry.where, 'own chat')
   assert.match(publicEntry.text, /^failed in own chat:/)
   for (const leaked of [
-    'Secret%20Council',
     'internal%20model',
     'internal+model',
     'corp-gw%2Finternal%20model',

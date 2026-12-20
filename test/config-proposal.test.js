@@ -1,0 +1,1420 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
+import { build } from 'esbuild'
+import { ROUTE, TEAM_TOOLS, INSTANT_WORK_TOOLS, USER_UI_TOOLS, TASK_HIDDEN_TEAM_TOOLS } from '../src/host/constants.js'
+import { install as installStore } from '../src/host/store.js'
+import { install as installTools, buildConfigRiskNote, computeSecretScopeUpdates, validateConfigProposalDshAccess, validateConfigProposalSecrets } from '../src/host/tools.js'
+import { install as installChannel } from '../src/host/channel.js'
+import { install as installRoster } from '../src/host/roster.js'
+import { install as installFolders } from '../src/host/folders.js'
+import { install as installExtraFolders } from '../src/host/extra-folders.js'
+import { install as installSecrets } from '../src/host/secrets.js'
+import { install as installPermissions } from '../src/host/permissions.js'
+import { fakeContext } from './fake-ctx.js'
+
+function makeHarness(t, opts = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'dk-config-proposal-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const home = join(root, 'home')
+  const teamDir = join(root, 'team')
+  const altDir = join(root, 'alt')
+  const extraDir = join(root, 'extra')
+  for (const dir of [home, teamDir, altDir, extraDir]) mkdirSync(dir, { recursive: true })
+  const realAlt = realpathSync(altDir)
+  const realExtra = realpathSync(extraDir)
+
+  const initialState = {
+    version: 1,
+    mainBotIds: ['m1'],
+    revision: 1,
+    bots: {
+      m1: {
+        id: 'm1',
+        sessionId: 'm1',
+        name: 'Chief',
+        role: 'Chief of Staff',
+        instructions: 'Run the team',
+        permission: 'workspace-write',
+        dshAccess: { mode: 'restrict', skills: false, deny: ['bash'], allow: [] },
+        createdAt: 1,
+      },
+      b1: {
+        id: 'b1',
+        sessionId: 'b1',
+        name: 'Worker',
+        role: 'Engineer',
+        instructions: 'Build things',
+        permission: 'read-only',
+        dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [] },
+        createdAt: 2,
+      },
+    },
+    rooms: {},
+    agents: {},
+    sections: [],
+    capabilities: { items: {} },
+    exchanges: [],
+    exchangeTurns: {},
+    works: {},
+    closedWorks: {},
+    pairLoops: {},
+    workSeq: 0,
+    requests: {},
+    questions: {},
+    views: {},
+    resolvedViews: {},
+    closedCards: {},
+    closedCardSeqs: {},
+    configProposals: opts.configProposals ?? {},
+    prefs: {},
+    switching: {},
+    contextParts: {},
+  }
+  writeFileSync(join(home, 'state.json'), JSON.stringify(initialState), 'utf8')
+
+  const calls = {
+    permissionPrepared: [],
+    permissionApplied: [],
+    reapplyToolMasks: 0,
+    epochsBumped: [],
+    followFolder: [],
+    secretUpdates: [],
+    deliveries: [],
+    yields: [],
+    routes: {},
+  }
+
+  const secrets = new Map([
+    ['GITHUB_TOKEN', { name: 'GITHUB_TOKEN', purpose: 'CI', scope: ['m1'], createdAt: 1, updatedAt: 1 }],
+    ['SHARED_KEY', { name: 'SHARED_KEY', purpose: 'Shared', scope: 'all', createdAt: 1, updatedAt: 1 }],
+  ])
+
+  const sessions = new Map([
+    ['m1', { id: 'm1', header: { cwd: teamDir } }],
+    ['b1', { id: 'b1', header: { cwd: teamDir } }],
+  ])
+
+  const presets = {
+    'read-only': { sandbox: 'read-only', approval: 'ask' },
+    'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
+    'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
+  }
+
+  const ctx = fakeContext({
+    services: {
+      channel: {
+        register: () => () => {},
+      },
+      permissionPresets: {
+        catalog: () => ({
+          options: Object.keys(presets).map(value => ({ value, name: value })),
+          defaultPreset: 'workspace-write',
+        }),
+        resolve: name => {
+          if (!presets[name]) throw new Error(`Unknown preset ${name}`)
+          return presets[name]
+        },
+        set: (session, name) => {
+          calls.permissionApplied.push({ sessionId: session.id, name })
+        },
+      },
+    },
+  })
+  ctx.connection = {
+    fetch: {
+      register(def) {
+        calls.routes[def.path] = def
+        return () => {}
+      },
+    },
+  }
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.systemPrompt = { section: () => () => {} }
+
+  const rt = {
+    ctx,
+    home,
+    dshHome: join(root, 'dsh-home'),
+    statePath: join(home, 'state.json'),
+    teamTools: [],
+    defaults: { mainName: 'Chief', mainRole: 'Chief of Staff' },
+    warn: () => {},
+    info: () => {},
+    readOnly: () => opts.readOnly ?? undefined,
+    teamFolder: () => teamDir,
+    defaultTeamFolder: () => teamDir,
+    resolveAgent: async id => ({ id, session: sessions.get(id) ?? { id, header: { cwd: teamDir } } }),
+    contextRuntime: {
+      bumpEpoch: (sessionId, reason) => calls.epochsBumped.push({ sessionId, reason }),
+    },
+    reapplyToolMasks: () => { calls.reapplyToolMasks += 1 },
+    followFolder: payload => { calls.followFolder.push(payload) },
+    prepareBotPermission: async (bot, wanted) => {
+      if (!presets[wanted]) throw new Error(`Unknown preset ${wanted}`)
+      calls.permissionPrepared.push({ botId: bot.id, wanted })
+      return {
+        refresh: async () => {},
+        apply: () => {
+          bot.permission = wanted
+          calls.permissionApplied.push({ botId: bot.id, wanted })
+          return Promise.resolve()
+        },
+        dispose: () => {},
+      }
+    },
+    permissionCatalog: () => ({
+      options: Object.keys(presets).map(value => ({ value, name: value })),
+      defaultPreset: 'workspace-write',
+    }),
+    secretsView: () => [...secrets.values()].map(s => ({ ...s })),
+    secretStoreStatus: () => ({ mode: 'plain', locked: opts.secretsLocked === true, source: 'file' }),
+    secretEndpoint: async (endpoint, body) => {
+      if (endpoint === 'secret-update') {
+        calls.secretUpdates.push(structuredClone(body))
+        const existing = secrets.get(body.name)
+        if (!existing) throw new Error('No such key')
+        existing.scope = body.scope
+        return { ...existing }
+      }
+      throw new Error(`Unexpected secret endpoint: ${endpoint}`)
+    },
+    applySecretScopeChanges: async (botId, { grant = [], revoke = [] } = {}) => {
+      if (opts.onApplySecrets) await opts.onApplySecrets({ botId, grant, revoke, secrets })
+      const allBotIds = Object.keys(rt.state.bots ?? {})
+      const previousScopes = {}
+      const appliedChanges = []
+      const updates = []
+      for (const name of [...grant, ...revoke]) {
+        const existing = secrets.get(name)
+        if (!existing) throw new Error(`Secret key ${name} is no longer available.`)
+        const prevScope = existing.scope === 'all' ? 'all' : [...existing.scope]
+        const isGrant = grant.includes(name)
+        let nextScope
+        if (isGrant) {
+          if (existing.scope === 'all') continue
+          if (existing.scope.includes(botId)) continue
+          nextScope = [...new Set([...existing.scope, botId])]
+        } else {
+          if (existing.scope === 'all') nextScope = allBotIds.filter(id => id !== botId)
+          else {
+            if (!existing.scope.includes(botId)) continue
+            nextScope = existing.scope.filter(id => id !== botId)
+          }
+        }
+        previousScopes[name] = prevScope
+        appliedChanges.push({ name, action: isGrant ? 'grant' : 'revoke' })
+        updates.push({ name, scope: nextScope })
+      }
+      for (const { name, scope } of updates) {
+        calls.secretUpdates.push({ name, scope: Array.isArray(scope) ? [...scope] : scope })
+        secrets.get(name).scope = scope
+      }
+      return { previousScopes, appliedChanges, tombstoneAdditions: [] }
+    },
+    revertSecretScopeChanges: async (botId, appliedChanges = []) => {
+      for (const { name, action } of appliedChanges) {
+        const existing = secrets.get(name)
+        if (!existing || existing.scope === 'all' || !Array.isArray(existing.scope)) continue
+        if (action === 'grant') {
+          existing.scope = existing.scope.filter(id => id !== botId)
+        } else if (action === 'revoke' && !existing.scope.includes(botId)) {
+          existing.scope = [...existing.scope, botId]
+        }
+      }
+      return true
+    },
+    restoreSecretScopes: async (previousScopes) => {
+      for (const [name, prevScope] of Object.entries(previousScopes ?? {})) {
+        const existing = secrets.get(name)
+        if (!existing) continue
+        existing.scope = prevScope === 'all' ? 'all' : [...prevScope]
+      }
+      return true
+    },
+    deliver: async payload => { calls.deliveries.push(payload) },
+    yieldToolTurn: (exec, reason) => { calls.yields.push({ callId: exec.callId, reason }) },
+    cachedCatalog: () => [],
+    cachedDefault: () => null,
+    defaultRef: () => null,
+    capabilityLibraryView: () => [],
+    capabilityStatusesView: () => ({}),
+    activityView: () => ({}),
+    workView: () => ({}),
+    roomWorkView: () => ({}),
+    approvalsView: () => [],
+    hiddenBuiltinTools: () => new Set(),
+    hiddenSessionTools: undefined,
+    isBotSession: id => id === 'm1' || id === 'b1',
+    isFolder: async () => true,
+    real: async p => realpathSync(p),
+    realBeyond: async p => p,
+    guarded: async () => false,
+    inData: async () => false,
+    resolveModel: async ref => ref,
+    resolveEffort: async (_m, e) => e,
+    applyModel: async () => {},
+    followEngine: async () => {},
+    sessionModelScope: async (_s, scope) => scope,
+    hasBotCapabilityTool: () => false,
+    chatOwners: new Map([['m1', 'm1'], ['b1', 'b1']]),
+    groupOwners: new Map(),
+    pastOwners: new Map(),
+    taskOwners: new Map(),
+    memoryEnabled: false,
+    isolatedHost: true,
+    config: {},
+  }
+  mkdirSync(rt.dshHome, { recursive: true })
+
+  installStore(rt)
+  installFolders(rt)
+  installExtraFolders(rt)
+  installRoster(rt)
+  installTools(rt)
+  const origReapplyToolMasks = rt.reapplyToolMasks
+  rt.reapplyToolMasks = (...args) => {
+    calls.reapplyToolMasks += 1
+    return origReapplyToolMasks?.(...args)
+  }
+  installChannel(rt)
+
+  const proposeTool = rt.teamTools.find(tool => tool.name === 'propose_bot_config')
+  assert.ok(proposeTool, 'propose_bot_config must be registered on rt.teamTools')
+
+  const execTool = async (args, { sessionId = 'b1', callId = 'call-1' } = {}) => {
+    const res = await proposeTool.execute(args, { agent: { id: sessionId }, callId })
+    return String(res)
+  }
+
+  const callChannel = async (endpoint, payload = {}) => {
+    const route = calls.routes[ROUTE]
+    assert.ok(route, `channel route ${ROUTE} must be registered`)
+    const req = {
+      method: 'POST',
+      url: `http://127.0.0.1${ROUTE}`,
+      headers: new Map([['origin', 'http://127.0.0.1']]),
+      text: async () => JSON.stringify({ endpoint, payload }),
+      json: async () => ({ endpoint, payload }),
+    }
+    const res = await route.fetch(req)
+    return typeof res?.json === 'function' ? res.json() : res
+  }
+
+  return { rt, root, home, teamDir, altDir: realAlt, extraDir: realExtra, secrets, calls, execTool, callChannel }
+}
+
+test('propose_bot_config is exposed to both Normal and Main Bots and hidden only in tasks/scripts', async (t) => {
+  const { rt } = makeHarness(t)
+  await rt.load()
+  assert.ok(TEAM_TOOLS.includes('propose_bot_config'))
+  assert.ok(INSTANT_WORK_TOOLS.has('propose_bot_config'))
+  assert.ok(USER_UI_TOOLS.has('propose_bot_config'))
+  assert.ok(TASK_HIDDEN_TEAM_TOOLS.includes('propose_bot_config'))
+  assert.equal(rt.hiddenTeamToolsFor('b1').has('propose_bot_config'), false)
+  assert.equal(rt.hiddenTeamToolsFor('m1').has('propose_bot_config'), false)
+})
+
+test('both Normal and Main Bots create pending proposals with structured diffs and NEVER mutate config silently', async (t) => {
+  const { rt, altDir, extraDir, secrets, calls, execTool } = makeHarness(t)
+  await rt.load()
+
+  // Normal Bot proposes self config change.
+  const normalReply = await execTool({
+    reason: 'Need workspace write and GitHub token for CI fixes',
+    changes: {
+      permission: 'workspace-write',
+      workDir: altDir,
+      extraDirs: [extraDir],
+      dshAccess: { mode: 'inherit', skills: true, deny: ['bash'], allow: ['mcp:github'] },
+      secrets: { grant: ['GITHUB_TOKEN'], revoke: ['SHARED_KEY'] },
+    },
+  }, { sessionId: 'b1', callId: 'c-normal' })
+  assert.match(normalReply, /awaiting user approval/i)
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(rt.botOf('b1').workDir, undefined)
+  assert.equal(rt.botOf('b1').extraDirs, undefined)
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
+  assert.equal(secrets.get('SHARED_KEY').scope, 'all')
+
+  const normalProposal = rt.state.configProposals.b1[0]
+  assert.equal(normalProposal.status, 'pending')
+  assert.equal(normalProposal.botId, 'b1')
+  assert.equal(normalProposal.requestedBy, 'b1')
+  assert.equal(normalProposal.sessionId, 'b1')
+  assert.equal(normalProposal.callId, 'c-normal')
+  assert.ok(normalProposal.createdAt > 0)
+  assert.ok(normalProposal.riskNote.length > 0)
+  assert.deepEqual(normalProposal.changes.map(c => c.key), ['permission', 'workDir', 'extraDirs', 'dshAccess', 'secrets'])
+  assert.equal(normalProposal.changes[0].before, 'read-only')
+  assert.equal(normalProposal.changes[0].after, 'workspace-write')
+  assert.equal(normalProposal.changes[1].before, null)
+  assert.equal(normalProposal.changes[1].after, altDir)
+  assert.deepEqual(normalProposal.changes[2].before, [])
+  assert.deepEqual(normalProposal.changes[2].after, [extraDir])
+  assert.deepEqual(normalProposal.changes[4].before, { GITHUB_TOKEN: 'denied', SHARED_KEY: 'allowed' })
+  assert.deepEqual(normalProposal.changes[4].after, { GITHUB_TOKEN: 'allowed', SHARED_KEY: 'denied' })
+  assert.equal(calls.yields.at(-1)?.reason, 'waiting_config_approval')
+
+  // Main Bot ALSO cannot bypass confirmation — even for itself or another Bot.
+  const mainReply = await execTool({
+    bot: 'b1',
+    reason: 'Upgrade worker to full access',
+    changes: { permission: 'danger-full-access' },
+  }, { sessionId: 'm1', callId: 'c-main' })
+  assert.match(mainReply, /awaiting user approval/i)
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(rt.state.configProposals.m1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.m1[0].botId, 'b1')
+  assert.equal(rt.state.configProposals.m1[0].requestedBy, 'm1')
+  assert.match(rt.state.configProposals.m1[0].riskNote, /broader sandbox|automatic approval/i)
+
+  const mainSelfReply = await execTool({
+    reason: 'Enable skills on Main Bot',
+    changes: { dshAccess: { mode: 'inherit', skills: true } },
+  }, { sessionId: 'm1', callId: 'c-main-self' })
+  assert.match(mainSelfReply, /awaiting user approval/i)
+  assert.deepEqual(rt.botOf('m1').dshAccess, { mode: 'restrict', skills: false, deny: ['bash'], allow: [] })
+  assert.equal(rt.state.configProposals.m1[1].status, 'pending')
+
+  // Normal Bot cannot propose changes for another Bot.
+  const crossBot = await execTool({
+    bot: 'm1',
+    reason: 'Try to edit Main Bot',
+    changes: { permission: 'read-only' },
+  }, { sessionId: 'b1', callId: 'c-cross' })
+  assert.match(crossBot, /Only a Main Bot/)
+  assert.equal(rt.state.configProposals.b1.length, 1)
+})
+
+test('invalid keys, empty changes, bad values, and unknown secrets are rejected cleanly', async (t) => {
+  const { rt, execTool } = makeHarness(t)
+  await rt.load()
+
+  for (const [args, pattern] of [
+    [{ reason: 'x', approved: true, changes: { permission: 'workspace-write' } }, /unexpected arguments|not a declared property/i],
+    [{ reason: 'x', autoApprove: true, changes: { permission: 'workspace-write' } }, /unexpected arguments|not a declared property/i],
+    [{ reason: 'x', changes: { main: true } }, /not a declared property|unsupported config keys/i],
+    [{ reason: 'x', changes: { isMain: true, name: 'Hacked' } }, /not a declared property|unsupported config keys/i],
+    [{ reason: 'x', changes: { autoApprove: true } }, /not a declared property|unsupported config keys/i],
+    [{ reason: 'x', changes: {} }, /at least one/i],
+    [{ reason: '   ', changes: { permission: 'workspace-write' } }, /reason/i],
+    [{ reason: 'x', changes: { permission: 'auto' } }, /Auto review/i],
+    [{ reason: 'x', changes: { permission: 'bogus-preset' } }, /Unknown permission preset/i],
+    [{ reason: 'x', changes: { extraDirs: '/not/an/array' } }, /array|expected.*array/i],
+    [{ reason: 'x', changes: { dshAccess: { mode: 'yolo' } } }, /inherit|restrict|enum/i],
+    [{ reason: 'x', changes: { dshAccess: { mode: 'inherit', extra: 1 } } }, /not a declared property|Unsupported dshAccess keys/i],
+    [{ reason: 'x', changes: { dshAccess: { skills: 'false' } } }, /boolean/i],
+    [{ reason: 'x', changes: { dshAccess: { deny: 'bash' } } }, /array/i],
+    [{ reason: 'x', changes: { dshAccess: { deny: [123] } } }, /string/i],
+    [{ reason: 'x', changes: { dshAccess: { allow: [null] } } }, /string/i],
+    [{ reason: 'x', changes: { secrets: { grant: ['DOES_NOT_EXIST'] } } }, /Unknown secret key/i],
+    [{ reason: 'x', changes: { secrets: { grant: ['GITHUB_TOKEN'], revoke: ['GITHUB_TOKEN'] } } }, /both grant and revoke/i],
+  ]) {
+    let out
+    try {
+      out = await execTool(args, { sessionId: 'b1', callId: 'bad' })
+    } catch (error) {
+      out = String(error?.message ?? error)
+    }
+    assert.match(out, pattern, `expected ${JSON.stringify(args)} to match ${pattern}, got: ${out}`)
+  }
+  assert.deepEqual(rt.state.configProposals, {})
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+})
+
+test('approving persists changes, refreshes masks/epochs/folder/secrets, and repeated answers are idempotent', async (t) => {
+  const { rt, home, altDir, extraDir, secrets, calls, execTool, callChannel } = makeHarness(t)
+  await rt.load()
+
+  await execTool({
+    reason: 'Grant workspace and secrets',
+    changes: {
+      permission: 'workspace-write',
+      workDir: altDir,
+      extraDirs: [extraDir],
+      dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] },
+      secrets: { grant: ['GITHUB_TOKEN'], revoke: ['SHARED_KEY'] },
+    },
+  }, { sessionId: 'b1', callId: 'c-approve' })
+
+  const proposal = rt.state.configProposals.b1[0]
+  const res1 = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  assert.equal(res1.ok, true)
+  assert.equal(res1.value.alreadySettled, false)
+  assert.equal(res1.value.applied, true)
+  assert.equal(res1.value.proposal.status, 'approved')
+
+  // Bot state mutated and persisted to disk.
+  const b1 = rt.botOf('b1')
+  assert.equal(b1.permission, 'workspace-write')
+  assert.equal(b1.workDir, altDir)
+  assert.deepEqual(b1.extraDirs, [extraDir])
+  assert.deepEqual(b1.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] })
+  assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1', 'b1'])
+  assert.deepEqual(secrets.get('SHARED_KEY').scope, ['m1'])
+
+  const persisted = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  assert.equal(persisted.bots.b1.permission, 'workspace-write')
+  assert.equal(persisted.bots.b1.workDir, altDir)
+  assert.equal(persisted.configProposals.b1[0].status, 'approved')
+
+  // Masks, prompt epochs, folder follow, and secret updates fired.
+  assert.equal(calls.reapplyToolMasks, 1)
+  assert.deepEqual(calls.epochsBumped, [{ sessionId: 'b1', reason: 'dsh-access-changed' }])
+  assert.deepEqual(calls.followFolder, [{ botId: 'b1' }])
+  assert.equal(calls.secretUpdates.length, 2)
+  assert.equal(calls.permissionApplied.some(e => e.botId === 'b1' && e.wanted === 'workspace-write'), true)
+
+  // Repeated approve or reject is a safe idempotent no-op.
+  const res2 = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  assert.equal(res2.ok, true)
+  assert.equal(res2.value.alreadySettled, true)
+  assert.equal(res2.value.applied, false)
+  assert.equal(res2.value.proposal.status, 'approved')
+  assert.equal(calls.reapplyToolMasks, 1)
+  assert.equal(calls.secretUpdates.length, 2)
+
+  const res3 = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: false })
+  assert.equal(res3.ok, true)
+  assert.equal(res3.value.alreadySettled, true)
+  assert.equal(res3.value.applied, false)
+  assert.equal(res3.value.proposal.status, 'approved')
+})
+
+test('rejecting settles proposal as rejected and leaves config/secrets untouched', async (t) => {
+  const { rt, altDir, secrets, calls, execTool, callChannel } = makeHarness(t)
+  await rt.load()
+
+  await execTool({
+    reason: 'Ask for broader access',
+    changes: {
+      permission: 'danger-full-access',
+      workDir: altDir,
+      secrets: { grant: ['GITHUB_TOKEN'] },
+    },
+  }, { sessionId: 'b1', callId: 'c-reject' })
+
+  const proposal = rt.state.configProposals.b1[0]
+  const res = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: false })
+  assert.equal(res.ok, true)
+  assert.equal(res.value.alreadySettled, false)
+  assert.equal(res.value.applied, false)
+  assert.equal(res.value.proposal.status, 'rejected')
+
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(rt.botOf('b1').workDir, undefined)
+  assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
+  assert.equal(calls.reapplyToolMasks, 0)
+  assert.equal(calls.followFolder.length, 0)
+  assert.equal(calls.secretUpdates.length, 0)
+
+  // Repeat approve after reject is also an idempotent no-op.
+  const repeat = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  assert.equal(repeat.ok, true)
+  assert.equal(repeat.value.alreadySettled, true)
+  assert.equal(repeat.value.applied, false)
+  assert.equal(repeat.value.proposal.status, 'rejected')
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+})
+
+test('pure helpers validate dshAccess, secrets, scopes, and risk notes accurately', () => {
+  assert.equal(validateConfigProposalDshAccess(null), null)
+  assert.deepEqual(validateConfigProposalDshAccess({ mode: 'restrict', skills: false, deny: ['bash', 'bash'] }), {
+    mode: 'restrict',
+    skills: false,
+    deny: ['bash'],
+    allow: [],
+  })
+  assert.throws(() => validateConfigProposalDshAccess([]), /object or null/)
+  assert.throws(() => validateConfigProposalDshAccess(new Date()), /object or null/)
+  assert.throws(() => validateConfigProposalDshAccess({ skills: 'false' }), /boolean/)
+  assert.throws(() => validateConfigProposalDshAccess({ deny: 'bash' }), /array of strings/)
+  assert.throws(() => validateConfigProposalDshAccess({ deny: [1] }), /array of strings/)
+  assert.throws(() => validateConfigProposalDshAccess({ allow: [false] }), /array of strings/)
+  assert.throws(() => validateConfigProposalDshAccess({ extra: true }), /Unsupported dshAccess keys/)
+  const secretsView = [
+    { name: 'A_KEY', scope: ['b1'] },
+    { name: 'B_KEY', scope: 'all' },
+  ]
+  const validated = validateConfigProposalSecrets({ grant: ['A_KEY'], revoke: ['B_KEY'] }, secretsView, 'b2')
+  assert.deepEqual(validated.before, { A_KEY: 'denied', B_KEY: 'allowed' })
+  assert.deepEqual(validated.after, { A_KEY: 'allowed', B_KEY: 'denied' })
+  assert.deepEqual(computeSecretScopeUpdates({ after: validated.after }, secretsView, 'b2', ['b1', 'b2', 'b3']), [
+    { name: 'A_KEY', scope: ['b1', 'b2'] },
+    { name: 'B_KEY', scope: ['b1', 'b3'] },
+  ])
+  assert.match(buildConfigRiskNote([{ key: 'permission', after: 'danger-full-access' }]), /broader sandbox/i)
+})
+
+test('client ConfigProposalCard renders diff, risk note, Approve & Apply / Reject, settled state, and isBotTool registration', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      contents: [
+        "export * from './src/client/config-proposal-card.js'",
+        "export { isBotTool } from './src/client/cells.js'",
+      ].join('\n'),
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.flat(Infinity) } }),
+    createContext: value => ({ Provider: ({ children }) => children, Consumer: () => null, _currentValue: value }),
+    forwardRef: fn => fn,
+    memo: fn => fn,
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect() {}, useLayoutEffect() {}, useMemo: make => make(), useCallback: fn => fn,
+    useRef: current => ({ current }), useId: () => 'id', useContext: ctx => ctx?._currentValue,
+    useSyncExternalStore: (_s, get) => get(),
+    Fragment: Symbol('Fragment'),
+  }
+  react.default = react
+  const mod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: mod, exports: mod.exports, setTimeout, clearTimeout,
+    require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
+  })
+  const { ConfigProposalCard, formatConfigValue, isBotTool } = mod.exports
+  assert.equal(isBotTool('propose_bot_config'), true)
+  assert.equal(formatConfigValue('workDir', null), 'Team workspace')
+  assert.equal(formatConfigValue('secrets', { GITHUB_TOKEN: 'allowed' }), 'GITHUB_TOKEN: Allowed')
+
+  const calls = []
+  const bot = { id: 'b1', name: 'Worker', color: 'blue' }
+  const roster = { byId: { b1: bot }, readOnly: false }
+  const actions = { configProposalAnswer: (id, approve) => { calls.push([id, approve]); return Promise.resolve({}) } }
+  const proposal = {
+    id: 'p1',
+    botId: 'b1',
+    sessionId: 'b1',
+    callId: 'c1',
+    status: 'pending',
+    reason: 'Need write access',
+    riskNote: 'Changes approval and sandbox restrictions for this Bot.',
+    changes: [{ key: 'permission', before: 'read-only', after: 'workspace-write' }],
+    createdAt: 1,
+  }
+  const walk = (node, out = []) => {
+    if (Array.isArray(node)) { for (const c of node) walk(c, out); return out }
+    if (!node || typeof node !== 'object') return out
+    if (typeof node.type === 'function') return walk(node.type(node.props), out)
+    out.push(node)
+    walk(node.props?.children, out)
+    if (node.props?.footer) walk(node.props.footer, out)
+    if (node.props?.badge) walk(node.props.badge, out)
+    return out
+  }
+  const pendingTree = walk(ConfigProposalCard({ sessionId: 'b1', bot, proposal, roster, actions, inline: true }))
+  const pendingJson = JSON.stringify(pendingTree)
+  assert.match(pendingJson, /Approve & Apply/)
+  assert.match(pendingJson, /Reject/)
+  assert.match(pendingJson, /read-only/)
+  assert.match(pendingJson, /workspace-write/)
+  assert.match(pendingJson, /Changes approval and sandbox restrictions/)
+
+  const approveBtn = pendingTree.find(n => n.type === 'button' && JSON.stringify(n.props?.children).includes('Approve & Apply'))
+  assert.ok(approveBtn, 'Approve & Apply button must render')
+  approveBtn.props.onClick()
+  assert.deepEqual(calls, [['p1', true]])
+  await Promise.resolve()
+  const rejectTree = walk(ConfigProposalCard({ sessionId: 'b1', bot, proposal, roster, actions, inline: true }))
+  const rejectBtn = rejectTree.find(n => n.type === 'button' && JSON.stringify(n.props?.children).includes('Reject'))
+  assert.ok(rejectBtn, 'Reject button must render')
+  rejectBtn.props.onClick()
+  assert.deepEqual(calls, [['p1', true], ['p1', false]])
+
+  const settledTree = walk(ConfigProposalCard({
+    sessionId: 'b1',
+    bot,
+    proposal: { ...proposal, status: 'approved', settledAt: 2 },
+    roster,
+    actions,
+    inline: true,
+  }))
+  assert.match(JSON.stringify(settledTree), /Approved/)
+  assert.match(JSON.stringify(settledTree), /Config change approved/)
+})
+
+test('P0: update_bot and working_directory cannot silently change or clear persistent Bot folders', async (t) => {
+  const { rt, altDir, extraDir } = makeHarness(t)
+  await rt.load()
+  await rt.updateBot('b1', { workDir: altDir, extraDirs: [extraDir] })
+  const updateTool = rt.teamTools.find(tool => tool.name === 'update_bot')
+  assert.ok(updateTool, 'update_bot must be registered')
+  assert.match(updateTool.description, /propose_bot_config/)
+  assert.match(updateTool.parameters.properties.work_dir.description, /propose_bot_config/)
+  assert.match(updateTool.parameters.properties.extra_dirs.description, /propose_bot_config/)
+
+  const expectedMsg = 'Persistent working folder and extra folder changes require user confirmation. Call propose_bot_config with workDir or extraDirs instead.'
+  assert.equal(await updateTool.execute({ work_dir: '' }, { agent: { id: 'b1' }, callId: 'u1' }), expectedMsg)
+  assert.equal(await updateTool.execute({ extra_dirs: [] }, { agent: { id: 'b1' }, callId: 'u2' }), expectedMsg)
+  assert.equal(await updateTool.execute({ bot: 'Worker', work_dir: '' }, { agent: { id: 'm1' }, callId: 'u3' }), expectedMsg)
+  assert.equal(await updateTool.execute({ bot: 'Worker', extra_dirs: [] }, { agent: { id: 'm1' }, callId: 'u4' }), expectedMsg)
+  assert.equal(rt.botOf('b1').workDir, altDir)
+  assert.deepEqual(rt.botOf('b1').extraDirs, [extraDir])
+
+  const cdListeners = rt.ctx.listeners.get('tools/execute') ?? []
+  let nextCalled = false
+  const runCd = cdListeners.reduceRight(
+    (next, listener) => exec => listener(exec, () => next(exec)),
+    async () => { nextCalled = true; return { isError: false, value: { cwd: extraDir } } },
+  )
+  await rt.updateBot('b1', { extraDirs: [] })
+  await assert.rejects(
+    () => runCd({ name: 'working_directory', arguments: { cd: extraDir }, agent: { id: 'b1', session: { id: 'b1', header: { cwd: altDir } } }, callId: 'cd1' }),
+    /propose_bot_config with workDir/,
+  )
+  assert.equal(nextCalled, false)
+  assert.equal(rt.botOf('b1').workDir, altDir)
+})
+
+test('P1: concurrent secret-grant proposals serialize via mutate() and preserve all Bots in scope', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dk-config-secrets-race-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const home = join(root, 'home')
+  const teamDir = join(root, 'team')
+  mkdirSync(home, { recursive: true })
+  mkdirSync(teamDir, { recursive: true })
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['m1'],
+    revision: 1,
+    bots: {
+      m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Lead', instructions: '', createdAt: 1 },
+      b1: { id: 'b1', sessionId: 'b1', name: 'Worker1', role: 'Eng', instructions: '', createdAt: 2 },
+      b2: { id: 'b2', sessionId: 'b2', name: 'Worker2', role: 'Eng', instructions: '', createdAt: 3 },
+    },
+    rooms: {}, agents: {}, sections: [], capabilities: { items: {} },
+    exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0,
+    requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {},
+    configProposals: {}, prefs: {}, switching: {}, contextParts: {},
+  }), 'utf8')
+  const routes = {}
+  const ctx = fakeContext({ services: { channel: { register: () => () => {} } } })
+  ctx.connection = { fetch: { register(def) { routes[def.path] = def; return () => {} } } }
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.systemPrompt = { section: () => () => {} }
+  const rt = {
+    ctx, home, dshHome: join(root, 'dsh'), statePath: join(home, 'state.json'),
+    teamTools: [], defaults: { mainName: 'Chief', mainRole: 'Lead' },
+    warn: () => {}, info: () => {}, readOnly: () => undefined,
+    teamFolder: () => teamDir, defaultTeamFolder: () => teamDir,
+    resolveAgent: async id => ({ id, session: { id, header: { cwd: teamDir } } }),
+    deliver: async () => {}, yieldToolTurn: () => {},
+    cachedCatalog: () => [], cachedDefault: () => null, defaultRef: () => null,
+    capabilityLibraryView: () => [], capabilityStatusesView: () => ({}),
+    activityView: () => ({}), workView: () => ({}), roomWorkView: () => ({}), approvalsView: () => [],
+    hiddenBuiltinTools: () => new Set(), isBotSession: id => ['m1', 'b1', 'b2'].includes(id),
+    isFolder: async () => true, real: async p => realpathSync(p), realBeyond: async p => p,
+    guarded: async () => false, inData: async () => false,
+    resolveModel: async ref => ref, resolveEffort: async (_m, e) => e,
+    applyModel: async () => {}, followEngine: async () => {},
+    sessionModelScope: async (_s, scope) => scope, hasBotCapabilityTool: () => false,
+    chatOwners: new Map([['m1', 'm1'], ['b1', 'b1'], ['b2', 'b2']]),
+    groupOwners: new Map(), pastOwners: new Map(), taskOwners: new Map(),
+    memoryEnabled: false, isolatedHost: true, config: {},
+  }
+  mkdirSync(rt.dshHome, { recursive: true })
+  installStore(rt)
+  installFolders(rt)
+  installExtraFolders(rt)
+  installRoster(rt)
+  installSecrets(rt)
+  installTools(rt)
+  installChannel(rt)
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'super-secret-value-1234', scope: ['m1'] })
+
+  const proposeTool = rt.teamTools.find(tool => tool.name === 'propose_bot_config')
+  await proposeTool.execute({ reason: 'Grant b1', changes: { secrets: { grant: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c1' })
+  await proposeTool.execute({ reason: 'Grant b2', changes: { secrets: { grant: ['DEPLOY_KEY'] } } }, { agent: { id: 'b2' }, callId: 'c2' })
+  const p1 = rt.state.configProposals.b1[0]
+  const p2 = rt.state.configProposals.b2[0]
+  const callAnswer = async id => {
+    const res = await routes[ROUTE].fetch({
+      method: 'POST', url: `http://127.0.0.1${ROUTE}`,
+      headers: new Map([['origin', 'http://127.0.0.1']]),
+      text: async () => JSON.stringify({ endpoint: 'bot-config-proposal-answer', payload: { id, approve: true } }),
+      json: async () => ({ endpoint: 'bot-config-proposal-answer', payload: { id, approve: true } }),
+    })
+    return typeof res?.json === 'function' ? res.json() : res
+  }
+  const [r1, r2] = await Promise.all([callAnswer(p1.id), callAnswer(p2.id)])
+  assert.equal(r1.ok, true)
+  assert.equal(r2.ok, true)
+  const deployKey = rt.secretsView().find(s => s.name === 'DEPLOY_KEY')
+  assert.deepEqual(deployKey.scope.sort(), ['b1', 'b2', 'm1'])
+  assert.equal('value' in deployKey, false)
+})
+
+test('P1: secret failure and save failure roll back prior Bot config and keep proposal pending', async (t) => {
+  let failSecret = true
+  const { rt, altDir, extraDir, secrets, execTool, callChannel } = makeHarness(t, {
+    onApplySecrets: async () => {
+      if (failSecret) throw new Error('Secrets disk write failed')
+    },
+  })
+  await rt.load()
+  await execTool({
+    reason: 'Change multiple fields plus secret',
+    changes: {
+      permission: 'workspace-write',
+      workDir: altDir,
+      extraDirs: [extraDir],
+      dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] },
+      secrets: { grant: ['GITHUB_TOKEN'] },
+    },
+  }, { sessionId: 'b1', callId: 'c-rollback-secret' })
+  const proposal = rt.state.configProposals.b1[0]
+  const failed = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  assert.equal(failed.ok, false)
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(rt.botOf('b1').workDir, undefined)
+  assert.equal(rt.botOf('b1').extraDirs, undefined)
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+
+  // Now let secret update succeed, but fail the final rt.save() that settles the proposal.
+  failSecret = false
+  const origSave = rt.save
+  let saveCalls = 0
+  rt.save = async (...args) => {
+    saveCalls += 1
+    // First save is inside rt.updateBot forward apply; second save is proposal settlement.
+    if (saveCalls === 2) throw new Error('Proposal state save failed')
+    return origSave(...args)
+  }
+  const failedSave = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  rt.save = origSave
+  assert.equal(failedSave.ok, false)
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(rt.botOf('b1').workDir, undefined)
+  assert.equal(rt.botOf('b1').extraDirs, undefined)
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+})
+
+test('P2: ConfigProposalCard localizes riskNote (via riskKeys and legacy strings) and dshAccess labels across all 6 locales', async () => {
+  const expectedKeys = [
+    'restrict',
+    'inherit',
+    'skills: off',
+    'deny',
+    'allow',
+    'Grants broader sandbox or automatic approval access. Review carefully before approving.',
+    'Changes approval and sandbox restrictions for this Bot.',
+    'Changes the Bot\'s primary working folder and filesystem scope.',
+    'Changes additional folders this Bot is allowed to edit without escalation prompts.',
+    'Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).',
+    'Updates DSH tool, skill, and plugin access restrictions.',
+    'Grants or updates access to saved secrets (values are never shown to the Bot).',
+    'Revokes access to saved secrets for this Bot.',
+  ]
+  for (const loc of ['zh', 'ja', 'ko', 'es', 'fr', 'de']) {
+    const mod = await import(`../src/client/locales/${loc}.js`)
+    const dict = mod.default ?? Object.values(mod).find(v => v && typeof v === 'object' && 'Permission' in v)
+    assert.ok(dict, `locale ${loc} must export dictionary`)
+    for (const key of expectedKeys) {
+      assert.ok(Object.hasOwn(dict, key) && dict[key] !== '', `locale ${loc} missing key: ${key}`)
+    }
+  }
+  const { outputFiles } = await build({
+    stdin: {
+      contents: [
+        "import { loadAllLocales, installLocale } from './src/client/i18n.js'",
+        "export { loadAllLocales, installLocale }",
+        "export * from './src/client/config-proposal-card.js'",
+      ].join('\n'),
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+    },
+    bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const react = {
+    createElement: (type, props, ...children) => ({ type, props: { ...props, children: children.flat(Infinity) } }),
+    createContext: value => ({ Provider: ({ children }) => children, Consumer: () => null, _currentValue: value }),
+    forwardRef: fn => fn, memo: fn => fn, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+    useEffect() {}, useLayoutEffect() {}, useMemo: make => make(), useCallback: fn => fn,
+    useRef: current => ({ current }), useId: () => 'id', useContext: ctx => ctx?._currentValue,
+    useSyncExternalStore: (_s, get) => get(), Fragment: Symbol('Fragment'),
+  }
+  react.default = react
+  const mod = { exports: {} }
+  runInNewContext(outputFiles[0].text, {
+    module: mod, exports: mod.exports, setTimeout, clearTimeout,
+    require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
+  })
+  const { loadAllLocales, installLocale, formatConfigValue, formatRiskNote } = mod.exports
+  await loadAllLocales()
+  const dicts = new Map()
+  const off = installLocale({
+    register: (ns, loc, dict) => { dicts.set(`${ns}:${loc}`, dict); return () => dicts.delete(`${ns}:${loc}`) },
+    bind: ns => key => dicts.get(`${ns}:zh`)?.[key] ?? key,
+    getLocale: () => ({ active: 'zh', locales: [{ id: 'zh', label: '中文' }] }),
+    subscribe: () => () => {},
+    addLanguage: () => () => {},
+  })
+  try {
+    assert.equal(
+      formatConfigValue('dshAccess', { mode: 'restrict', skills: false, deny: ['bash'], allow: ['mcp:docs'] }),
+      '限制 · 技能：关闭 · 禁用: bash · 允许: mcp:docs',
+    )
+    assert.equal(
+      formatRiskNote({ riskKeys: ['Changes approval and sandbox restrictions for this Bot.'] }),
+      '更改此 Bot 的审批和沙盒限制。',
+    )
+    assert.equal(
+      formatRiskNote({ riskNote: 'Changes approval and sandbox restrictions for this Bot. Revokes access to saved secrets for this Bot.' }),
+      '更改此 Bot 的审批和沙盒限制。 撤销此 Bot 对已保存密钥的访问权限。',
+    )
+  } finally {
+    off()
+  }
+})
+
+function makeRealStackHarness(t, opts = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'dk-config-fault-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const home = join(root, 'home')
+  const teamDir = join(root, 'team')
+  const initialDir = join(root, 'initial')
+  const altDir = join(root, 'alt')
+  for (const dir of [home, teamDir, initialDir, altDir]) mkdirSync(dir, { recursive: true })
+  const realInitialDir = realpathSync(initialDir)
+  const realAltDir = realpathSync(altDir)
+  const deliveries = []
+  const presetModes = new Map([
+    ['m1', opts.m1Permission ?? 'workspace-write'],
+    ['b1', opts.b1Permission ?? 'read-only'],
+    ['b2', 'read-only'],
+  ])
+  const presetHistory = []
+  const closedLocalSessions = []
+  const permissionPresets = {
+    'read-only': { sandbox: 'read-only', approval: 'ask' },
+    'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
+    'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
+  }
+  const permissionService = {
+    catalog: () => ({
+      options: Object.keys(permissionPresets).map(value => ({ value, name: value })),
+      defaultPreset: 'workspace-write',
+    }),
+    resolve: name => {
+      if (!permissionPresets[name]) throw new Error(`Unknown preset ${name}`)
+      return permissionPresets[name]
+    },
+    set: (session, name) => {
+      if (opts.onPresetSet) opts.onPresetSet(session.id, name)
+      presetModes.set(session.id, name)
+      presetHistory.push({ sessionId: session.id, name })
+    },
+  }
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['m1'],
+    revision: 1,
+    bots: {
+      m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Lead', instructions: '', ...(opts.withPermissions ? { permission: presetModes.get('m1') } : {}), createdAt: 1 },
+      b1: { id: 'b1', sessionId: 'b1', name: 'Worker1', role: 'Eng', instructions: '', ...(opts.b1WorkDir ? { workDir: realInitialDir } : {}), ...(opts.withPermissions ? { permission: presetModes.get('b1') } : {}), createdAt: 2 },
+      b2: { id: 'b2', sessionId: 'b2', name: 'Worker2', role: 'Eng', instructions: '', ...(opts.withPermissions ? { permission: presetModes.get('b2') } : {}), createdAt: 3 },
+    },
+    rooms: opts.rooms ?? {},
+    agents: {}, sections: [], capabilities: { items: {} },
+    exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0,
+    requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {},
+    configProposals: {}, prefs: {}, switching: {}, contextParts: {},
+    ...(opts.approvalPolicies ? { approvalPolicies: opts.approvalPolicies } : {}),
+  }), 'utf8')
+  const routes = {}
+  const ctx = fakeContext({
+    services: {
+      channel: { register: () => () => {} },
+      ...(opts.withPermissions ? { permissionPresets: permissionService } : {}),
+    },
+  })
+  ctx.connection = { fetch: { register(def) { routes[def.path] = def; return () => {} } } }
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.systemPrompt = { section: () => () => {} }
+  const rt = {
+    ctx, home, dshHome: join(root, 'dsh'), statePath: join(home, 'state.json'),
+    teamTools: [], defaults: { mainName: 'Chief', mainRole: 'Lead' },
+    warn: () => {}, info: () => {}, readOnly: () => undefined,
+    teamFolder: () => teamDir, defaultTeamFolder: () => teamDir,
+    resolveAgent: async id => ({ id, session: { id, header: { cwd: teamDir } } }),
+    deliver: async payload => { deliveries.push(payload) },
+    yieldToolTurn: () => {},
+    cachedCatalog: () => [], cachedDefault: () => null, defaultRef: () => null,
+    capabilityLibraryView: () => [], capabilityStatusesView: () => ({}),
+    activityView: () => ({}), workView: () => ({}), roomWorkView: () => ({}), approvalsView: () => [],
+    hiddenBuiltinTools: () => new Set(), isBotSession: id => ['m1', 'b1', 'b2'].includes(id),
+    isFolder: async () => true, real: async p => realpathSync(p), realBeyond: async p => p,
+    guarded: async () => false, inData: async () => false,
+    resolveModel: async ref => ref, resolveEffort: async (_m, e) => e,
+    applyModel: async () => {}, followEngine: async () => {},
+    sessionModelScope: async (_s, scope) => scope, hasBotCapabilityTool: () => false,
+    closeLocalAgentSession: async (sessionId, reason) => { closedLocalSessions.push({ sessionId, reason }) },
+    chatOwners: new Map([['m1', 'm1'], ['b1', 'b1'], ['b2', 'b2']]),
+    groupOwners: new Map(), pastOwners: new Map(), taskOwners: new Map(),
+    memoryEnabled: false, isolatedHost: true, config: {},
+  }
+  mkdirSync(rt.dshHome, { recursive: true })
+  installStore(rt)
+  if (opts.hasGroupVaultHistory) rt.hasGroupVaultHistory = opts.hasGroupVaultHistory
+  installFolders(rt)
+  installExtraFolders(rt)
+  installRoster(rt)
+  if (opts.withPermissions) installPermissions(rt)
+  installSecrets(rt)
+  installTools(rt)
+  installChannel(rt)
+  const proposeTool = rt.teamTools.find(tool => tool.name === 'propose_bot_config')
+  const callAnswer = async (id, approve) => {
+    const res = await routes[ROUTE].fetch({
+      method: 'POST', url: `http://127.0.0.1${ROUTE}`,
+      headers: new Map([['origin', 'http://127.0.0.1']]),
+      text: async () => JSON.stringify({ endpoint: 'bot-config-proposal-answer', payload: { id, approve } }),
+      json: async () => ({ endpoint: 'bot-config-proposal-answer', payload: { id, approve } }),
+    })
+    return typeof res?.json === 'function' ? res.json() : res
+  }
+  return { rt, home, initialDir: realInitialDir, altDir: realAltDir, deliveries, proposeTool, callAnswer, presetModes, presetHistory, closedLocalSessions }
+}
+
+test('P0 fault probe 1: conflict-safe secret rollback does not resurrect concurrently revoked Bot and proposal answers serialize end-to-end', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t)
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'super-secret-value-1234', scope: ['m1', 'b2'] })
+  await proposeTool.execute({ reason: 'Grant b1', changes: { secrets: { grant: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-p1-a' })
+  await proposeTool.execute({ reason: 'Grant b2 later', changes: { secrets: { grant: ['DEPLOY_KEY'] } } }, { agent: { id: 'b2' }, callId: 'c-p1-b' })
+  const proposalA = rt.state.configProposals.b1[0]
+  const proposalB = rt.state.configProposals.b2[0]
+
+  const origSave = rt.save
+  const origApplySecrets = rt.applySecretScopeChanges
+  let pauseEntered
+  const reachedSave = new Promise(resolve => { pauseEntered = resolve })
+  let releaseSave
+  const saveGate = new Promise(resolve => { releaseSave = resolve })
+  const events = []
+  let failProposalA = true
+  let pausedProposalA = false
+
+  rt.applySecretScopeChanges = async (...args) => {
+    events.push(`apply:${args[0]}`)
+    return origApplySecrets(...args)
+  }
+  rt.save = async (...args) => {
+    if (failProposalA && !pausedProposalA && proposalA.status === 'approved') {
+      pausedProposalA = true
+      events.push('save:b1:paused')
+      pauseEntered()
+      await saveGate
+      failProposalA = false
+      throw new Error('Injected proposal A settlement save failure')
+    }
+    if (proposalB.status === 'approved') events.push('save:b2')
+    return origSave(...args)
+  }
+
+  const answerAPromise = callAnswer(proposalA.id, true)
+  const answerBPromise = callAnswer(proposalB.id, true)
+  await reachedSave
+  // While Proposal A is paused right before settlement rt.save(), Proposal B must NOT have entered.
+  assert.deepEqual(events, ['apply:b1', 'save:b1:paused'])
+
+  // Concurrently revoke b2 via external secret-update (scope moves ['m1', 'b2', 'b1'] -> ['m1', 'b1']).
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1', 'b1'] })
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+
+  releaseSave()
+  const [resA, resB] = await Promise.all([answerAPromise, answerBPromise])
+  rt.save = origSave
+  rt.applySecretScopeChanges = origApplySecrets
+
+  assert.equal(resA.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.equal(resB.ok, true)
+  // After A rolls back only b1, scope became ['m1'] (b2 stayed revoked); then serialized B grants b2 -> ['b2', 'm1'].
+  assert.deepEqual(events, ['apply:b1', 'save:b1:paused', 'apply:b2', 'save:b2'])
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b2', 'm1'])
+
+  // Repeat Probe 1 in isolation (single proposal A, no proposal B) to assert exact ['m1'] result on disk too.
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1', 'b2'] })
+  let paused2
+  const reached2 = new Promise(resolve => { paused2 = resolve })
+  let release2
+  const gate2 = new Promise(resolve => { release2 = resolve })
+  let paused2Once = false
+  rt.save = async (...args) => {
+    if (!paused2Once && proposalA.status === 'approved') {
+      paused2Once = true
+      paused2()
+      await gate2
+      throw new Error('Injected proposal A settlement save failure 2')
+    }
+    return origSave(...args)
+  }
+  const isolatedA = callAnswer(proposalA.id, true)
+  await reached2
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1', 'b1'] })
+  release2()
+  const isolatedRes = await isolatedA
+  rt.save = origSave
+
+  assert.equal(isolatedRes.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope, ['m1'])
+  const persistedSecrets = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.deepEqual(persistedSecrets.secrets.find(s => s.name === 'DEPLOY_KEY').scope, ['m1'])
+})
+
+test('P1 fault probe 2: first save failure inside rt.updateBot restores in-memory Bot and room fields without leaking', async (t) => {
+  const { rt, initialDir, altDir, proposeTool, callAnswer } = makeRealStackHarness(t, {
+    b1WorkDir: true,
+    rooms: {
+      r1: { id: 'r1', name: 'You, Chief, Worker1', named: false, members: ['m1', 'b1'], createdAt: 1 },
+    },
+  })
+  await rt.load()
+  await proposeTool.execute({ reason: 'Move workspace', changes: { workDir: altDir } }, { agent: { id: 'b1' }, callId: 'c-p2' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let saveAttempts = 0
+  rt.save = async () => {
+    saveAttempts += 1
+    throw new Error('Injected first save failure in updateBot')
+  }
+  const res = await callAnswer(proposal.id, true)
+  assert.equal(res.ok, false)
+  assert.equal(saveAttempts, 1)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.equal(rt.botOf('b1').workDir, initialDir)
+
+  // Direct updateBot failure also restores name and unnamed room member names in memory.
+  await assert.rejects(
+    () => rt.updateBot('b1', { name: 'RenamedWorker', workDir: altDir }),
+    /Injected first save failure/,
+  )
+  rt.save = origSave
+  assert.equal(rt.botOf('b1').name, 'Worker1')
+  assert.equal(rt.botOf('b1').workDir, initialDir)
+  assert.equal(rt.state.rooms.r1.name, 'You, Chief, Worker1')
+})
+
+test('P1 fault probe 3: failed rejection save keeps proposal pending so retry rejects and wakes caller', async (t) => {
+  const { rt, altDir, deliveries, proposeTool, callAnswer } = makeRealStackHarness(t)
+  await rt.load()
+  await proposeTool.execute({ reason: 'Request alt dir', changes: { workDir: altDir } }, { agent: { id: 'b1' }, callId: 'c-p3' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  rt.save = async () => { throw new Error('Injected rejection save failure') }
+  const failed = await callAnswer(proposal.id, false)
+  rt.save = origSave
+
+  assert.equal(failed.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.equal(deliveries.length, 0)
+
+  const retried = await callAnswer(proposal.id, false)
+  assert.equal(retried.ok, true)
+  assert.equal(retried.value.alreadySettled, false)
+  assert.equal(retried.value.applied, false)
+  assert.equal(retried.value.proposal.status, 'rejected')
+  assert.equal(rt.state.configProposals.b1[0].status, 'rejected')
+  assert.equal(typeof rt.state.configProposals.b1[0].settledAt, 'number')
+  assert.equal(deliveries.length, 1)
+  assert.equal(deliveries[0].toId, 'b1')
+  assert.equal(deliveries[0].wake, true)
+  assert.match(deliveries[0].text, /rejected/i)
+})
+
+test('P2: rolling back a secret revoke removes only the tombstone added by that revoke', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t, {
+    hasGroupVaultHistory: botId => botId === 'b1',
+  })
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'OLD_KEY', value: 'old-secret-value-9999', scope: ['m1', 'b1'] })
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'super-secret-value-1234', scope: ['m1', 'b1'] })
+  // Pre-existing tombstone for OLD_KEY must survive rollback of DEPLOY_KEY.
+  await rt.secretEndpoint('secret-update', { name: 'OLD_KEY', scope: ['m1'] })
+  const beforeRollback = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.equal(beforeRollback.groupTombstones.length, 1)
+  assert.equal(beforeRollback.groupTombstones[0].name, 'OLD_KEY')
+
+  await proposeTool.execute({ reason: 'Revoke DEPLOY_KEY', changes: { secrets: { revoke: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-tombstone' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let failedOnce = false
+  rt.save = async (...args) => {
+    if (!failedOnce && proposal.status === 'approved') {
+      failedOnce = true
+      throw new Error('Injected settlement failure after revoke')
+    }
+    return origSave(...args)
+  }
+  const failed = await callAnswer(proposal.id, true)
+  rt.save = origSave
+
+  assert.equal(failed.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+  const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.deepEqual(persisted.secrets.find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+  assert.equal(persisted.groupTombstones.length, 1)
+  assert.equal(persisted.groupTombstones[0].name, 'OLD_KEY')
+})
+
+test('P0 Astra probe A: failed revoke rollback does not grant a replacement key set via secret-set', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t, {
+    hasGroupVaultHistory: botId => botId === 'b1',
+  })
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'v1-secret-value', scope: ['m1', 'b1'] })
+  await proposeTool.execute({ reason: 'Revoke DEPLOY_KEY', changes: { secrets: { revoke: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-astra-a' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let pauseEntered
+  const reachedSave = new Promise(resolve => { pauseEntered = resolve })
+  let releaseSave
+  const saveGate = new Promise(resolve => { releaseSave = resolve })
+  let pausedOnce = false
+  rt.save = async (...args) => {
+    if (!pausedOnce && proposal.status === 'approved') {
+      pausedOnce = true
+      pauseEntered()
+      await saveGate
+      throw new Error('Injected settlement save failure after key replacement')
+    }
+    return origSave(...args)
+  }
+
+  const answerPromise = callAnswer(proposal.id, true)
+  await reachedSave
+  const duringPause = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.equal((duringPause.groupTombstones ?? []).some(tomb => tomb.name === 'DEPLOY_KEY' && tomb.value === 'v1-secret-value'), true)
+  // Replace the same key name with a new secret value and scope excluding b1.
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'v2-replacement', scope: ['m1'] })
+  releaseSave()
+  const res = await answerPromise
+  rt.save = origSave
+
+  assert.equal(res.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope, ['m1'])
+  const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  const entry = persisted.secrets.find(s => s.name === 'DEPLOY_KEY')
+  assert.equal(entry.value, 'v2-replacement')
+  assert.deepEqual(entry.scope, ['m1'])
+  assert.equal((persisted.groupTombstones ?? []).some(tomb => tomb.name === 'DEPLOY_KEY' && tomb.value === 'v1-secret-value'), false)
+})
+
+test('P0 Astra probe B: failed first save restores real installPermissions live session preset, approvalPolicies, and request.applied', async (t) => {
+  let failTaskPreset = false
+  const { rt, proposeTool, callAnswer, presetModes, presetHistory, closedLocalSessions } = makeRealStackHarness(t, {
+    withPermissions: true,
+    b1Permission: 'read-only',
+    approvalPolicies: { b1: 'ask' },
+    onPresetSet: (sessionId, name) => {
+      if (failTaskPreset && sessionId === 'b1-task' && name === 'danger-full-access') {
+        throw new Error('permission: task rejected')
+      }
+    },
+  })
+  await rt.load()
+  await proposeTool.execute({ reason: 'Allow workspace writes', changes: { permission: 'workspace-write' } }, { agent: { id: 'b1' }, callId: 'c-astra-b' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  rt.save = async () => { throw new Error('Injected first save failure on permission update') }
+  const res = await callAnswer(proposal.id, true)
+  rt.save = origSave
+
+  assert.equal(res.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(presetModes.get('b1'), 'read-only')
+  assert.equal(rt.state.approvalPolicies.b1, 'ask')
+  assert.deepEqual(closedLocalSessions, [])
+  assert.deepEqual(presetHistory.map(e => `${e.sessionId}=${e.name}`), [
+    'b1=workspace-write',
+    'b1=read-only',
+  ])
+
+  // A subsequent permission edit that fails on an active task must roll back to request.applied === 'read-only'.
+  rt.botOf('b1').tasks = [{ id: 't1', sessionId: 'b1-task', status: 'running', segments: [] }]
+  failTaskPreset = true
+  await assert.rejects(rt.setPermission(rt.botOf('b1'), 'danger-full-access'), /task rejected/)
+  failTaskPreset = false
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.equal(presetModes.get('b1'), 'read-only')
+})
+
+test('P1 Astra probe C: failed revoke rollback restores exact all scope when record is untouched', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t)
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'SHARED_DEPLOY_KEY', value: 'shared-secret-value-1', scope: 'all' })
+  await proposeTool.execute({ reason: 'Revoke SHARED_DEPLOY_KEY', changes: { secrets: { revoke: ['SHARED_DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-astra-c' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let failedOnce = false
+  rt.save = async (...args) => {
+    if (!failedOnce && proposal.status === 'approved') {
+      failedOnce = true
+      throw new Error('Injected settlement save failure on all-scope revoke')
+    }
+    return origSave(...args)
+  }
+  const res = await callAnswer(proposal.id, true)
+  rt.save = origSave
+
+  assert.equal(res.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.equal(rt.secretsView().find(s => s.name === 'SHARED_DEPLOY_KEY').scope, 'all')
+  const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.equal(persisted.secrets.find(s => s.name === 'SHARED_DEPLOY_KEY').scope, 'all')
+})
+
+test('P0 Astra probe D: failed revoke rollback does not resurrect b1 after A->B->A revoke-ABA writes', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t, {
+    hasGroupVaultHistory: botId => botId === 'b1',
+  })
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'stable-secret-value-1234', scope: ['m1', 'b1'] })
+  await proposeTool.execute({ reason: 'Revoke DEPLOY_KEY', changes: { secrets: { revoke: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-astra-d' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let pauseEntered
+  const reachedSave = new Promise(resolve => { pauseEntered = resolve })
+  let releaseSave
+  const saveGate = new Promise(resolve => { releaseSave = resolve })
+  let pausedOnce = false
+  rt.save = async (...args) => {
+    if (!pausedOnce && proposal.status === 'approved') {
+      pausedOnce = true
+      pauseEntered()
+      await saveGate
+      throw new Error('Injected settlement save failure after revoke-ABA')
+    }
+    return origSave(...args)
+  }
+
+  const answerPromise = callAnswer(proposal.id, true)
+  await reachedSave
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1', 'b1'] })
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1'] })
+  const beforeFail = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.equal((beforeFail.groupTombstones ?? []).filter(tomb => tomb.name === 'DEPLOY_KEY').length, 2)
+  releaseSave()
+  const res = await answerPromise
+  rt.save = origSave
+
+  assert.equal(res.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope, ['m1'])
+  const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.deepEqual(persisted.secrets.find(s => s.name === 'DEPLOY_KEY').scope, ['m1'])
+  // Rollback removes only the tombstone added by our revoke, keeping the newer external revoke's tombstone.
+  assert.equal((persisted.groupTombstones ?? []).filter(tomb => tomb.name === 'DEPLOY_KEY').length, 1)
+})
+
+test('P0 grant-ABA: failed grant rollback preserves newer explicit re-grant of b1', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t)
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'stable-secret-value-5678', scope: ['m1'] })
+  await proposeTool.execute({ reason: 'Grant DEPLOY_KEY', changes: { secrets: { grant: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-grant-aba' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let pauseEntered
+  const reachedSave = new Promise(resolve => { pauseEntered = resolve })
+  let releaseSave
+  const saveGate = new Promise(resolve => { releaseSave = resolve })
+  let pausedOnce = false
+  rt.save = async (...args) => {
+    if (!pausedOnce && proposal.status === 'approved') {
+      pausedOnce = true
+      pauseEntered()
+      await saveGate
+      throw new Error('Injected settlement save failure after grant-ABA')
+    }
+    return origSave(...args)
+  }
+
+  const answerPromise = callAnswer(proposal.id, true)
+  await reachedSave
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1'] })
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1', 'b1'] })
+  releaseSave()
+  const res = await answerPromise
+  rt.save = origSave
+
+  assert.equal(res.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+  const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.deepEqual(persisted.secrets.find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+})
+
+test('P1 failed revoke rollback restores b1 while keeping concurrent unrelated Bot b2 revoked', async (t) => {
+  const { rt, home, proposeTool, callAnswer } = makeRealStackHarness(t)
+  await rt.load()
+  await rt.secretEndpoint('secret-set', { name: 'DEPLOY_KEY', value: 'stable-secret-value-9012', scope: ['m1', 'b1', 'b2'] })
+  await proposeTool.execute({ reason: 'Revoke DEPLOY_KEY', changes: { secrets: { revoke: ['DEPLOY_KEY'] } } }, { agent: { id: 'b1' }, callId: 'c-revoke-unrelated' })
+  const proposal = rt.state.configProposals.b1[0]
+
+  const origSave = rt.save
+  let pauseEntered
+  const reachedSave = new Promise(resolve => { pauseEntered = resolve })
+  let releaseSave
+  const saveGate = new Promise(resolve => { releaseSave = resolve })
+  let pausedOnce = false
+  rt.save = async (...args) => {
+    if (!pausedOnce && proposal.status === 'approved') {
+      pausedOnce = true
+      pauseEntered()
+      await saveGate
+      throw new Error('Injected settlement save failure after unrelated revoke')
+    }
+    return origSave(...args)
+  }
+
+  const answerPromise = callAnswer(proposal.id, true)
+  await reachedSave
+  await rt.secretEndpoint('secret-update', { name: 'DEPLOY_KEY', scope: ['m1'] })
+  releaseSave()
+  const res = await answerPromise
+  rt.save = origSave
+
+  assert.equal(res.ok, false)
+  assert.equal(rt.state.configProposals.b1[0].status, 'pending')
+  assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
+  assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+  const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
+  assert.deepEqual(persisted.secrets.find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+})

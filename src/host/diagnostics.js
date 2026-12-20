@@ -730,101 +730,6 @@ export function install(rt) {
     return writing
   }, 'ds-bot: diagnostics log')
 
-  const privateInfo = () => {
-    const bots = Object.values(rt.state?.bots ?? {})
-    const botIds = new Set()
-    const botNames = new Set()
-    const rooms = new Map()
-    const sessionIds = new Set()
-    const sessionLabels = new Map()
-    const addSession = (value, label) => {
-      if (typeof value !== 'string' || value === '') return
-      sessionIds.add(value)
-      if (!sessionLabels.has(value)) sessionLabels.set(value, label)
-    }
-    const addObjectSessions = (value, label, seen = new Set()) => {
-      if (typeof value === 'string') {
-        addSession(value, label)
-        return
-      }
-      if (Array.isArray(value)) {
-        for (const item of value) addObjectSessions(item, label, seen)
-        return
-      }
-      if (value === null || typeof value !== 'object' || seen.has(value)) return
-      seen.add(value)
-      addSession(value.sessionId, label)
-      for (const key of ['segments', 'openParts', 'parts', 'tasks', 'retiredTasks']) {
-        addObjectSessions(value[key], label, seen)
-      }
-    }
-    const addOwnedSessions = (owner) => {
-      addSession(owner?.id, '[private Bot]')
-      addSession(owner?.sessionId, '[private Bot]')
-      try { addSession(rt.chatOf?.(owner?.id), '[private Bot]') } catch {}
-      for (const key of ['segments', 'openParts', 'tasks', 'retiredTasks']) addObjectSessions(owner?.[key], '[private Bot]')
-      try {
-        for (const sessionId of rt.groupSessionsOf?.(owner?.id) ?? []) addSession(sessionId, '[private Bot]')
-      } catch {}
-    }
-    for (const bot of bots) {
-      if (bot?.private !== true && !(typeof bot?.id === 'string' && rt.isPrivate?.(bot.id) === true)) continue
-      if (typeof bot.id === 'string') botIds.add(bot.id)
-      if (typeof bot.name === 'string') botNames.add(bot.name)
-      addOwnedSessions(bot)
-    }
-    for (const archive of rt.state?.privateArchives ?? []) {
-      if (typeof archive?.id === 'string') {
-        botIds.add(archive.id)
-        addSession(archive.id, '[private archive]')
-      }
-      if (typeof archive?.name === 'string') botNames.add(archive.name)
-      addObjectSessions(archive?.sessionIds, '[private archive]')
-    }
-    for (const [key, room] of Object.entries(rt.state?.rooms ?? {})) {
-      const members = Array.isArray(room?.members) ? room.members : []
-      const roomId = typeof room?.id === 'string' && room.id !== '' ? room.id : key
-      const privateRoom = members.some(id => botIds.has(id) || rt.isPrivate?.(id) === true)
-        || (typeof roomId === 'string' && rt.isPrivate?.(roomId) === true)
-      if (!privateRoom || room === null || typeof room !== 'object') continue
-      rooms.set(roomId, room)
-      // A group with any private member is private as a whole: its relay Session,
-      // earlier parts, and every member Session can identify the private member.
-      addSession(roomId, '[private group]')
-      addSession(room.sessionId, '[private group]')
-      addObjectSessions(room.parts, '[private group]')
-      for (const sessionId of Object.values(room.sessions ?? {})) addSession(sessionId, '[private group]')
-      for (const segments of Object.values(room.segments ?? {})) addObjectSessions(segments, '[private group]')
-    }
-    return { botIds, botNames, rooms, sessionIds, sessionLabels }
-  }
-
-  const privateReplacements = () => {
-    const info = privateInfo()
-    const pairs = []
-    const seen = new Set()
-    const add = (value, label, kind = 'name') => {
-      if (typeof value !== 'string' || value === '' || seen.has(value)) return
-      seen.add(value)
-      pairs.push([value, label, kind])
-    }
-    for (const bot of Object.values(rt.state?.bots ?? {})) {
-      if (!info.botIds.has(bot?.id)) continue
-      add(bot.name, '[private Bot]', 'name')
-      add(bot.id, '[private Bot]', 'id')
-    }
-    for (const archive of rt.state?.privateArchives ?? []) {
-      add(archive?.name, '[private Bot]', 'name')
-      add(archive?.id, '[private archive]', 'id')
-    }
-    for (const [key, room] of info.rooms) {
-      add(room.name, '[private group]', 'name')
-      add(room.id ?? key, '[private group]', 'id')
-    }
-    for (const [sessionId, label] of info.sessionLabels) add(sessionId, label, 'id')
-    return pairs.sort((a, b) => b[0].length - a[0].length)
-  }
-
   const customModelFacts = () => {
     const refs = new Set()
     const providers = new Set()
@@ -896,13 +801,12 @@ export function install(rt) {
       add(room?.workDir, '[group workspace]')
       for (const dir of Object.values(room?.memberDirs ?? {})) add(dir, '[bot workspace]')
     }
-    for (const archive of rt.state?.privateArchives ?? []) add(archive?.archivePath, '[private archive]')
     return paths
   }
 
   const cleanStrict = (text, strictNames = false) => cleanText(text, {
     redact: rt.redactSecrets,
-    replacements: [...privateReplacements(), ...customModelReplacements()],
+    replacements: customModelReplacements(),
     paths: sensitivePaths(),
     strictNames,
   })
@@ -913,18 +817,6 @@ export function install(rt) {
     paths: sensitivePaths(),
   })
 
-  const privateBotRef = (info, value) => typeof value === 'string' && value !== ''
-    && (info.botIds.has(value) || info.botNames.has(value) || rt.isPrivate?.(value) === true)
-  const privateSession = (info, value) => {
-    if (typeof value !== 'string' || value === '') return false
-    if (info.sessionIds.has(value)) return true
-    try {
-      if (privateBotRef(info, rt.selfOf?.(value))) return true
-      const room = rt.roomOf?.(value)
-      if (room !== undefined && [...info.rooms.values()].includes(room)) return true
-    } catch {}
-    return false
-  }
   const KNOWN_ENTRY_KEYS = new Set([
     'time', 'level', 'source', 'text', 'stack',
     'code', 'status', 'requestId',
@@ -954,53 +846,8 @@ export function install(rt) {
       stack.delete(value)
     }
   }
-  const privateWhere = (info, value) => {
-    if (typeof value !== 'string' || value === '') return false
-    for (const [key, room] of info.rooms) {
-      for (const term of [key, room.id, room.name]) {
-        if (typeof term !== 'string' || term === '') continue
-        if (value === term || value.includes(`"${term}"`)) return true
-      }
-    }
-    for (const archive of rt.state?.privateArchives ?? []) {
-      for (const term of [archive?.id, archive?.name]) {
-        if (typeof term !== 'string' || term === '') continue
-        if (value === term || value.includes(`"${term}"`)) return true
-      }
-      if (typeof archive?.archivePath === 'string' && archive.archivePath !== '' && value.includes(archive.archivePath)) {
-        return true
-      }
-    }
-    for (const term of [...info.botIds, ...info.botNames]) {
-      if (typeof term !== 'string' || term === '') continue
-      if (value === term || value.includes(`"${term}"`)) return true
-    }
-    return false
-  }
-  const cleanWhere = (value, info, strictNames) => {
-    let out = cleanStrict(value, strictNames)
-    for (const [key, room] of info.rooms) {
-      for (const term of [key, room.id, room.name]) {
-        if (typeof term !== 'string' || term === '') continue
-        if (out === term) return '[private group]'
-        out = out.replaceAll(`"${term}"`, '"[private group]"')
-      }
-    }
-    return out
-  }
   const sanitizeEntryWithMeta = (entry) => {
-    const info = privateInfo()
-    // Ownership is decided from the raw structured identifiers before any cleaning.
-    // Only then is free text scrubbed, with short private names included for a
-    // private-source entry where missing them would disclose the owner.
-    const sessionIsPrivate = privateSession(info, entry.sessionId)
-    const botIdIsPrivate = privateBotRef(info, entry.botId)
-    const botIsPrivate = privateBotRef(info, entry.bot) || botIdIsPrivate || sessionIsPrivate
-    const whereIsPrivate = privateWhere(info, entry.where)
-    const roomIdIsPrivate = typeof entry.roomId === 'string' && info.rooms.has(entry.roomId)
-    const archiveIdIsPrivate = typeof entry.archiveId === 'string' && info.botIds.has(entry.archiveId)
-    const privateSource = botIsPrivate || sessionIsPrivate || whereIsPrivate || roomIdIsPrivate || archiveIdIsPrivate
-    const cleanBody = value => cleanStrict(value, privateSource)
+    const cleanBody = value => cleanStrict(value, false)
     const out = {
       ...entry,
       text: isAuthLikeTurnEntry(entry) ? 'the model call failed' : cleanBody(entry.text),
@@ -1030,16 +877,14 @@ export function install(rt) {
       }
       out[key] = model.includes('/') ? diagnosticModel(model) : (modelFacts.models.has(model) ? 'custom/[hidden]' : model)
     }
-    if (typeof out.bot === 'string') out.bot = botIsPrivate ? '[private Bot]' : cleanBody(out.bot)
-    if (typeof out.where === 'string') out.where = cleanWhere(out.where, info, privateSource)
-    if (botIsPrivate || sessionIsPrivate) delete out.sessionId
-    else if (typeof out.sessionId === 'string') out.sessionId = cleanTechnical(out.sessionId)
-    if (botIsPrivate || botIdIsPrivate) delete out.botId
-    else if (typeof out.botId === 'string') out.botId = cleanTechnical(out.botId)
+    if (typeof out.bot === 'string') out.bot = cleanBody(out.bot)
+    if (typeof out.where === 'string') out.where = cleanStrict(out.where, false)
+    if (typeof out.sessionId === 'string') out.sessionId = cleanTechnical(out.sessionId)
+    if (typeof out.botId === 'string') out.botId = cleanTechnical(out.botId)
     for (const key of Object.keys(out)) {
       if (!KNOWN_ENTRY_KEYS.has(key)) out[key] = sanitizeExtraValue(out[key], cleanBody)
     }
-    return { entry: out, privateSource }
+    return { entry: out, privateSource: false }
   }
   const sanitizeEntry = entry => sanitizeEntryWithMeta(entry).entry
 

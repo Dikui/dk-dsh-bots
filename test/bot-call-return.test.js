@@ -876,7 +876,7 @@ test('P0 #5 & P1 #1: group fan-out completes without pause, alreadyPaused holds 
   assert.deepEqual(displayed, [], 'resumedPause must NOT emit a visible post in displayItems')
 })
 
-test('P0 #6, P0 #7, P0 #8: privacy guards, show_view non-hiding, and prototype key safety', async (t) => {
+test('P0 #6, P0 #7, P0 #8: legacy private flag no longer gates work tools, show_view non-hiding, and prototype key safety', async (t) => {
   const seed = team()
   seed.bots.c.private = true
   const { rt, ctx, emit, call, stop } = await start(seed)
@@ -898,30 +898,26 @@ test('P0 #6, P0 #7, P0 #8: privacy guards, show_view non-hiding, and prototype k
     return rt.teamTools.find(d => d.name === name).execute(args, { agent: { id: sessionId } })
   }
 
-  // P0 #6: cancel_work by work ref targeting a private Bot is blocked;
-  // private Bot cancelling work on another Bot with reason requests user approval;
-  // answer_work checks turn.info.askWork first so approval names the exact worker.
+  // P0 #6: legacy `private: true` no longer blocks cancel_work or requests approval for cancel_work / answer_work.
   rt.openWork('priv-w', { from: 'a', to: 'c', goal: 'secret work' })
   const privRef = rt.workRefOf('priv-w')
-  await assert.rejects(() => invokeGuarded('cancel_work', { target: privRef, reason: 'stop' }, 'a'), /private Bot/)
+  await invokeGuarded('cancel_work', { target: privRef, reason: 'stop' }, 'a')
+  assert.equal(approvalPrompts.length, 0)
 
   rt.openWork('priv-out', { from: 'c', to: 'b', goal: 'private out' })
   const privOutRef = rt.workRefOf('priv-out')
-  await assert.rejects(() => invokeGuarded('cancel_work', { target: privOutRef, reason: 'private detail' }, 'c'), /did not allow|denied|approval/i)
-  assert.equal(approvalPrompts.length, 1)
-  assert.match(approvalPrompts[0].reason, /Writer/)
-  assert.match(approvalPrompts[0].reason, /private detail/)
+  await invokeGuarded('cancel_work', { target: privOutRef, reason: 'private detail' }, 'c')
+  assert.equal(approvalPrompts.length, 0)
 
-  // Two need_input works for private Bot c (to 'a' and to 'b'): during a turn whose askWork is 'w-ask-b',
-  // privacy.js must ask approval to send to Writer ('b'), NOT Chief ('a').
-  rt.openWork('w-ask-a', { from: 'c', to: 'a', goal: 'ask a', state: 'need_input' })
-  rt.openWork('w-ask-b', { from: 'c', to: 'b', goal: 'ask b', state: 'need_input' })
+  rt.openWork('w-ask-a', { from: 'c', to: 'a', goal: 'ask a' })
+  rt.openWork('w-ask-b', { from: 'c', to: 'b', goal: 'ask b' })
+  rt.askBackWork('w-ask-a', 'q')
+  rt.askBackWork('w-ask-b', 'q')
   emit('c', 'turn/start', { turn: 30 })
   emit('c', 'user/message', { content: textBlock('[Work · Writer asks before continuing]\nq'), source: { kind: SOURCE_KIND, role: 'ask_back', askWork: 'w-ask-b', senderSessionId: 'b', exchangeId: 'ex-ask-b' } })
   approvalPrompts.length = 0
-  await assert.rejects(() => invokeGuarded('answer_work', { answer: 'secret answer for B' }, 'c'), /did not allow|denied|approval/i)
-  assert.equal(approvalPrompts.length, 1)
-  assert.match(approvalPrompts[0].reason, /Writer/, 'answer_work approval must align with turn.info.askWork (Writer), not first need_input work (Chief)')
+  await invokeGuarded('answer_work', { answer: 'secret answer for B' }, 'c')
+  assert.equal(approvalPrompts.length, 0)
   emit('c', 'turn/end', { turn: 30, reason: { kind: 'completed' } })
 
   // P0 #7: show_view turn with empty text is NOT auto-hidden in exchangeTurns.

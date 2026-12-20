@@ -17,7 +17,6 @@ const REPORT_CALL_PREFIX = 'call:report:'
 
 const reportWorkId = id => (String(id).startsWith(REPORT_WORK_PREFIX) ? String(id) : `${REPORT_WORK_PREFIX}${id}`)
 const reportCallId = id => `${REPORT_CALL_PREFIX}${id}`
-const isPrivateBot = bot => bot?.private === true || bot?.privacy === true
 
 export function createRoomReports(rt, deps) {
   const {
@@ -187,7 +186,7 @@ export function createRoomReports(rt, deps) {
       botId: senderId,
       sessionId: rt.chatOf?.(senderId),
       workspaceDir: bot?.workDir,
-      privacyScoped: isPrivateBot(bot),
+      privacyScoped: false,
     }).work
   }
 
@@ -269,8 +268,8 @@ export function createRoomReports(rt, deps) {
         title: `Group report from "${room.name}"`,
         originKind: 'group_report',
         imOrigin: effectiveOrigin,
-        visibility: isPrivateBot(bot) ? 'private' : 'direct',
-        privacyScoped: isPrivateBot(bot),
+        visibility: 'direct',
+        privacyScoped: false,
         meta,
       })
       if (created.created) {
@@ -282,7 +281,7 @@ export function createRoomReports(rt, deps) {
             callerBotId: botId,
             calleeBotId: botId,
             returnAddress: lockedReturn,
-            visibleScope: isPrivateBot(bot) ? 'private' : 'direct',
+            visibleScope: 'direct',
             roomId: room.id,
             required: true,
             meta: { kind: 'room_report', reportId, roomId: room.id, role: 'report' },
@@ -770,7 +769,7 @@ export function createRoomReports(rt, deps) {
           workspaceDir: revalidatedBot.workDir ?? rt.teamFolder?.(),
           executionKind: rt.localAgentCapability?.(report.botId)?.executionKind
             ?? ((rt.localAgentBadge?.(revalidatedBot.model ?? revalidatedBot.appliedModel ?? rt.cachedDefault?.()) !== undefined || rt.isLocalAgentRef?.(revalidatedBot.model ?? revalidatedBot.appliedModel ?? rt.cachedDefault?.()) === true) ? 'local_cli' : 'dsh'),
-          privacyScoped: isPrivateBot(revalidatedBot),
+          privacyScoped: false,
         },
       })
       if (settled.alreadyTerminal) return

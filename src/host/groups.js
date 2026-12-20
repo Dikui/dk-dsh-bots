@@ -76,7 +76,6 @@ const CALL_WORK_KIND = 'room_call'
 const CHAIN_WORK_KIND = 'room_chain'
 const REPORT_WORK_KIND = 'room_report'
 const TERMINAL_STATUSES = new Set(['done', 'failed', 'stopped'])
-const isPrivateBot = bot => bot?.private === true || bot?.privacy === true
 const roomChainWorkId = roomId => `rw_chain:${roomId}`
 
 const SHOWN_ONLY = new Set(['working', 'approval'])
@@ -4491,8 +4490,6 @@ export function install(rt) {
     if (!isDelegationWork(work) || !isCallWork(work)) return false
     if (work.originKind === 'request_dedup') return false
     if (work.visibility !== 'room' || work.privacyScoped === true) return false
-    if (isPrivateBot(rt.botOf(work.botId))) return false
-    if (isPrivateBot(rt.botOf(work.meta?.callerBotId))) return false
     return true
   }
 
@@ -4683,8 +4680,8 @@ export function install(rt) {
           rootWorkId: chainWork.workId,
           roomId: room.id,
           originKind: 'group',
-          visibility: isPrivateBot(callerBot) ? 'private' : 'room',
-          privacyScoped: isPrivateBot(callerBot),
+          visibility: 'room',
+          privacyScoped: false,
           sessionId: room.sessions?.[callerBotId],
           meta: {
             kind: CALLER_WORK_KIND,
@@ -4710,8 +4707,8 @@ export function install(rt) {
           parentWorkId: parentWork.workId,
           roomId: room.id,
           originKind: 'group',
-          visibility: isPrivateBot(peer) ? 'private' : 'room',
-          privacyScoped: isPrivateBot(peer),
+          visibility: 'room',
+          privacyScoped: false,
           sessionId: room.sessions?.[peer.id],
           meta: {
             kind: CALL_WORK_KIND,
@@ -4731,7 +4728,7 @@ export function install(rt) {
           callerBotId,
           calleeBotId: peer.id,
           returnAddress: returnAddress ?? parentWork.logicalAddress,
-          visibleScope: isPrivateBot(peer) ? 'private' : 'room',
+          visibleScope: 'room',
           roomId: room.id,
           required: true,
           meta: {
@@ -8723,7 +8720,6 @@ export function install(rt) {
     for (const file of raw) {
       const resolved = await (rt.realBeyond?.(file.path) ?? rt.real?.(file.path) ?? Promise.resolve(file.path))
       if (resolved && await rt.inData?.(resolved)) continue
-      if (await rt.isPrivatePathBlocked?.(resolved ?? file.path, botId)) continue
       safe.push(file)
     }
     return safe

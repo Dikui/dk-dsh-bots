@@ -3,9 +3,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 // Sizes, in characters of entry text: metadata does not count. Each MEMORY.md rides in
-// every request of a conversation, so its size is what a scope may always have in view;
-// the user can change these three (prefs.memoryLimits). A topic is read whole in one
-// bot_recall. An entry holds one fact.
+// every request of a conversation, so its size is what a scope may always have in view.
+// A topic is read whole in one bot_recall. An entry holds one fact.
 export const MEMORY_LIMITS = { entry: 300, group: 12_000, bot: 8_000, team: 4_000, topic: 16_000, topics: 40 }
 // What one MEMORY.md may take of the model's window, however large the size is set.
 export const WINDOW_SHARE = 0.02

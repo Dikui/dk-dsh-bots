@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { install as installPrivacy } from '../src/host/privacy.js'
+import { install as installPrivacy } from '../src/host/host-guard.js'
 import {
   TYPES_PATH,
   evaluateRtContract,
@@ -214,16 +214,14 @@ test('rt-contract evaluator detects dangling reads, new overwrites, stale hooks,
   assert.deepEqual({ ...tightened.externalHooks }, { validExt: 'test hook' })
 })
 
-test('privacy.install exports rt.isPrivacyScopedWork for groups visibility filtering', () => {
+test('host-guard.install no longer exports Bot-to-Bot privacy isolation hooks', () => {
   const rt = {
     ctx: { on: () => () => {} },
     state: {
       bots: {
-        priv: { id: 'priv', name: 'Priv', private: true },
-        pub: { id: 'pub', name: 'Pub', private: false },
+        pub: { id: 'pub', name: 'Pub' },
       },
       rooms: {},
-      privateArchives: [],
     },
     home: '/tmp/dsb-rt-contract-test-home',
     dshHome: '/tmp/dsb-rt-contract-test-dsh',
@@ -231,10 +229,11 @@ test('privacy.install exports rt.isPrivacyScopedWork for groups visibility filte
     isMain: () => false,
   }
   installPrivacy(rt)
-  assert.equal(typeof rt.isPrivacyScopedWork, 'function')
-  assert.equal(rt.isPrivacyScopedWork(undefined), false)
-  assert.equal(rt.isPrivacyScopedWork({ botId: 'pub', visibility: 'room' }), false)
-  assert.equal(rt.isPrivacyScopedWork({ botId: 'pub', visibility: 'room', privacyScoped: true }), true)
-  assert.equal(rt.isPrivacyScopedWork({ botId: 'pub', visibility: 'private' }), true)
-  assert.equal(rt.isPrivacyScopedWork({ botId: 'priv', visibility: 'room' }), true)
+  for (const removed of [
+    'isPrivate', 'isPrivacyScopedWork', 'isPrivatePathBlocked', 'privateClash',
+    'prepareRoomFolderCheck', 'checkPrivacyChange', 'checkBotSettingsAccess',
+    'checkNoPrivate', 'checkWorkVisibility', 'releaseArchive', 'archivesView', 'privateOwnerOf',
+  ]) {
+    assert.equal(rt[removed], undefined, `expected ${removed} to be removed from rt`)
+  }
 })

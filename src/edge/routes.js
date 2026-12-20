@@ -491,7 +491,6 @@ export function createEdgeRequestHandler({
             avatarShape: typeof bot.avatarShape === 'string' ? bot.avatarShape : null,
             isMain: Boolean(bot.isMain),
             pinned: bot.pinned === true,
-            private: bot.private === true,
             capabilities: Array.isArray(bot.capabilities) ? bot.capabilities : [],
             model: typeof bot.model === 'string' ? bot.model : '',
             running: Boolean(bot.running),

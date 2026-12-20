@@ -211,7 +211,7 @@ test('searchHits finds real granular settings across pages in both Chinese and E
     ['审批模型', 'approval-model', 'general', 'approval-model'],
     ['总工作区', 'team-workspace', 'general', 'team-workspace'],
     ['数据位置', 'data-location', 'general', 'data-location'],
-    ['群记忆上限', 'memory-limit-group', 'general', 'memory-limit-group'],
+    ['后台命令', 'background', 'general', 'background-after'],
     ['静态加密', 'secret-encrypt', 'secrets', 'secret-encrypt'],
     ['打开终端', 'shortcut:terminal', 'shortcuts', 'shortcut:terminal'],
     ['对话视图', 'dsh-item:transcript-view', 'general', 'transcript-view'],
@@ -308,7 +308,6 @@ test('every settingId declared in SEARCH_ENTRIES has a matching anchor in client
     'language', 'permission', 'notifications', 'color-mode', 'font-size',
   ])
   const templatedIds = new Set([
-    'memory-limit-group', 'memory-limit-bot', 'memory-limit-team',
     'color-bg', 'color-text', 'color-sidebar', 'color-bubble', 'color-card', 'color-user', 'color-userText',
   ])
 
@@ -390,7 +389,7 @@ test('SettingsDialog scrolls to exact data-setting anchor, expands collapsed sec
   const targets = {
     '[data-setting="show-thinking"]': makeTarget(920),
     '[data-setting="color-sidebar"]': makeTarget(540),
-    '[data-setting="memory-limit-group"]': makeTarget(780),
+    '[data-setting="background-after"]': makeTarget(780),
     '[data-setting="shortcut:terminal"]': makeTarget(460),
     '[data-setting="shortcut\\:terminal"]': makeTarget(460),
   }
@@ -421,24 +420,24 @@ test('SettingsDialog scrolls to exact data-setting anchor, expands collapsed sec
   }
 
   let tree = draw()
-  // Pick a folded General → Advanced setting ("群记忆上限") -> verify highlight mark, expand Advanced, and scroll.
+  // Pick a folded General → Advanced setting ("后台命令") -> verify highlight mark, expand Advanced, and scroll.
   scrollCalls.length = 0
   findAll(tree, n => n.type === 'button' && n.props?.className === 'bt-set-search')[0].props.onClick()
   tree = draw()
   const input = () => findAll(tree, n => n.type === 'input' && n.props?.className === 'bt-set-search-input')[0]
-  input().props.onChange({ target: { value: '群记忆上限' } })
+  input().props.onChange({ target: { value: '后台命令' } })
   tree = draw()
   const marks = findAll(tree, n => n.type === 'mark' && n.props?.className === 'bt-set-search-mark')
   assert.ok(marks.some(m => textOf(m).length > 0), 'matched query text is highlighted with <mark>')
-  const memLimitHit = findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n).includes('群记忆容量'))[0]
-  assert.ok(memLimitHit, 'Group memory size hit rendered')
-  memLimitHit.props.onClick()
+  const bgHit = findAll(tree, n => n.type === 'button' && n.props?.role === 'option' && textOf(n).includes('命令转后台'))[0]
+  assert.ok(bgHit, 'Background commands hit rendered')
+  bgHit.props.onClick()
   tree = draw()
   tree = draw()
   assert.equal(currentPage, 'general')
   const advBtn = findAll(tree, n => n.type === 'button' && n.props?.['data-tour'] === 'advanced')[0]
-  assert.equal(advBtn?.props?.['aria-expanded'], true, 'General Advanced auto-expanded when picking Group memory size')
-  assert.ok(focusedAttrs.some(entry => entry.top === 780), 'memory-limit-group anchor received data-search-focus highlight')
+  assert.equal(advBtn?.props?.['aria-expanded'], true, 'General Advanced auto-expanded when picking Background commands')
+  assert.ok(focusedAttrs.some(entry => entry.top === 780), 'background-after anchor received data-search-focus highlight')
   flushRaf()
   tree = draw()
   const spotEl = findAll(tree, n => typeof n.props?.className === 'string' && n.props.className.includes('bt-tour-spot') && n.props.className.includes('bt-search-spot'))[0]

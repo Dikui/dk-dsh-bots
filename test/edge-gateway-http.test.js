@@ -61,7 +61,6 @@ function createFakeBackend() {
           instructions: bot.instructions ?? '',
           workDir: bot.workDir ?? '',
           extraDirs: [],
-          private: Boolean(bot.private),
           onlyMain: Boolean(bot.isMain),
           pinned: Boolean(bot.pinned),
           hidden: Boolean(bot.hidden),
@@ -798,7 +797,6 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   const stateSetCookie = startRes.headers.getSetCookie()[0]
   assert.match(stateSetCookie, /dke_oauth_state=/)
   assert.match(stateSetCookie, /HttpOnly/i)
-  const stateCookiePair = stateSetCookie.split(';')[0]
 
   // 3. Missing state cookie rejected
   const badStateRes = await fetch(`${base}/v1/auth/feishu/callback?code=c1&state=${encodeURIComponent(stateParam)}`, { redirect: 'manual' })
@@ -844,7 +842,9 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(authedHtmlRes.status, 200)
   const syncRes = await fetch(`${base}/v1/sync`, { headers: { cookie: sessionCookiePair } })
   assert.equal(syncRes.status, 200)
-  assert.deepEqual((await syncRes.json()).bots.map(b => b.id), ['b1'])
+  const syncBody = await syncRes.json()
+  assert.deepEqual(syncBody.bots.map(b => b.id), ['b1'])
+  assert.equal(Object.hasOwn(syncBody.bots[0], 'private'), false)
 
   // 7. Cookie write without x-dke-csrf rejected with 403; allowed with x-dke-csrf: 1
   const noCsrfRes = await fetch(`${base}/v1/bots/b1/turns`, {
@@ -899,6 +899,8 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(patched.bot.name, 'RenamedBot')
   assert.equal(patched.bot.role, '架构师')
   assert.equal(patched.bot.pinned, true)
+  assert.equal(Object.hasOwn(patched.bot, 'private'), false)
+  assert.equal(Object.hasOwn(patched.bot, 'codeMode'), false)
   assert.equal((await fetch(`${base}/v1/bots/b1`, { method: 'DELETE', headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1' } })).status, 404)
 
   assert.equal((await fetch(`${base}/v1/bots/b1/capabilities`, {
@@ -949,9 +951,10 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(afterLogout.status, 401)
 })
 
-test('createRtBackend redacts capability secrets and scopes schedule mutations to owning Bot', async () => {
-  const b1 = { id: 'b1', name: 'Chief', role: 'Lead', capabilities: ['mcp-a'], packs: [] }
+test('createRtBackend redacts capability secrets, drops obsolete private/codeMode settings, and scopes schedule mutations to owning Bot', async () => {
+  const b1 = { id: 'b1', name: 'Chief', role: 'Lead', capabilities: ['mcp-a'], packs: [], private: true, codeMode: 'script' }
   const b2 = { id: 'b2', name: 'Other', role: 'Helper', capabilities: [], packs: [] }
+  const updateCalls = []
   const rt = {
     ctx: { on: () => () => {} },
     state: { revision: 1, mainBotIds: ['b1'], bots: { b1, b2 } },
@@ -959,6 +962,7 @@ test('createRtBackend redacts capability secrets and scopes schedule mutations t
     readOnly: () => undefined,
     botOf: id => rt.state.bots[id],
     chatOf: id => `sess-${id}`,
+    updateBot: async (id, patch) => { updateCalls.push({ id, patch }) },
     cachedCatalog: () => [{ ref: 'p/m1', provider: 'p', providerName: 'P', id: 'm1', name: 'M1' }],
     cachedDefault: () => 'p/m1',
     permissionCatalog: () => ({ defaultPreset: 'workspace', options: [] }),
@@ -997,6 +1001,14 @@ test('createRtBackend redacts capability secrets and scopes schedule mutations t
   assert.equal(rawSettings.includes('secret.example'), false)
   assert.equal(rawSettings.includes('ownedSecrets'), false)
   assert.deepEqual(settings.capabilities, [{ name: 'mcp-a', kind: 'mcp', description: 'Safe desc', builtin: false }])
+  assert.equal(Object.hasOwn(settings.bot, 'private'), false)
+  assert.equal(Object.hasOwn(settings.bot, 'codeMode'), false)
+  const listed = await backend.listBots()
+  assert.equal(Object.hasOwn(listed[0], 'private'), false)
+  const updated = await backend.updateBotSettings('b1', { role: 'Architect', private: true, codeMode: 'script' })
+  assert.deepEqual(updateCalls, [{ id: 'b1', patch: { role: 'Architect' } }])
+  assert.equal(Object.hasOwn(updated.bot, 'private'), false)
+  assert.equal(Object.hasOwn(updated.bot, 'codeMode'), false)
 
   const list = await backend.listBotSchedules('b1')
   assert.deepEqual(list.tasks.map(t => t.id), ['t1'])

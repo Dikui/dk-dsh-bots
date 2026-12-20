@@ -110,7 +110,7 @@ const mergeFolderEntries = (base, additions, skipPath = '') => {
 // picks and closes); when `multiple: true`, a compact `Multiple` switch in the menu
 // header toggles staged multi-select on demand without shifting menu geometry or firing
 // per-click saves. Closing via Done or clicking outside commits once atomically; Escape
-// discards uncommitted changes. `team` and private Bots stay strictly single-select.
+// discards uncommitted changes. `team` stays strictly single-select.
 export function FolderMenu({
   value,
   extraDirs = [],

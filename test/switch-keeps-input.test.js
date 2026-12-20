@@ -208,7 +208,7 @@ const services = {
 // the switch and carries that step's input along.
 const moveWriter = async (host, input, step = 2) => {
   host.agentOf('b').status = 'running'
-  assert.equal((await host.tool('update_bot', { work_dir: host.project }, 'b')).includes('From your next step on'), true)
+  assert.equal((await host.call('update-bot', { id: 'b', workDir: host.project })).ok, true)
   assert.deepEqual(await host.preStep('b', input, step), { kind: 'reject' })
 }
 
@@ -305,7 +305,7 @@ test('a foreground chat receives a later result after retrying a rejected transf
 test('a foreground chat receives a later result after its Bot folder changes', t =>
   checkLaterResult(t, { prepare: async host => {
     host.agentOf('b').status = 'running'
-    await host.tool('update_bot', { work_dir: host.project }, 'b')
+    await host.call('update-bot', { id: 'b', workDir: host.project })
     host.agentOf('b').status = 'idle'
   } }))
 test('a foreground chat receives a later result after its context fills', t =>

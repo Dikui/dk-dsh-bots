@@ -1042,7 +1042,7 @@ test('Overview directs missing keys to DSH, marks the Bots it stops, and sums th
   })
 })
 
-test('Overview lists a Bot the model stopped once, and the Bots list shows engine, privacy, fix and model from the roster', async () => {
+test('Overview lists a Bot the model stopped once, and the Bots list shows engine, fix and model from the roster', async () => {
   const code = await loadBundle("export { SettingsDialog } from './src/client/settings.js'")
   await withGlobals(async () => {
     const harness = makeStatefulReact()
@@ -1131,7 +1131,7 @@ test('Overview lists a Bot the model stopped once, and the Bots list shows engin
     const tagsOf = row => findAll(row, n => n.props?.className === 'bt-tag').map(textOf)
     const coder = rowOf('Coder')
     assert.equal(findAll(coder, n => n.props?.className === 'bt-agent-badge').length, 1)
-    assert.deepEqual(tagsOf(coder), ['Private', 'Needs fix'])
+    assert.deepEqual(tagsOf(coder), ['Needs fix'])
     assert.equal(findAll(coder, n => n.props?.['data-tone'] === 'warn').length, 1)
     assert.equal(textOf(findAll(coder, n => n.props?.className === 'bt-set-hint bt-set-bot-model')[0]), 'DeepSeek Chat')
     const chief = rowOf('Chief')
@@ -1426,7 +1426,6 @@ test('readOnly roster disables mutating controls across all Settings pages while
       rooms: [{ id: 'r1', name: 'Design', named: true, notice: 'Be kind', members: ['chief', 'writer'], admin: 'chief', mode: 'admin', permission: 'workspace-write', extraDirs: ['/extra'] }],
       roomsById: { r1: { id: 'r1', name: 'Design', named: true, notice: 'Be kind', members: ['chief', 'writer'], admin: 'chief', mode: 'admin', permission: 'workspace-write', extraDirs: ['/extra'] } },
       permissions: { defaultPreset: 'workspace-write', options: [{ value: 'read-only', name: 'Read only' }, { value: 'workspace-write', name: 'Workspace' }] },
-      privateArchives: [{ id: 'priv-1', name: 'Vault', workDir: '/work/vault' }],
       capabilities: [{ name: 'docs', kind: 'mcp', transport: 'stdio', approved: false, description: 'Docs server' }],
       computer: { enabled: true, macos: true, provider: { state: 'ready' } },
       connectors: { connectors: [{ id: 'github', name: 'GitHub', category: 'dev', state: 'off', auth: { kind: 'oauth' } }], mail: { accounts: [] } },
@@ -1464,7 +1463,6 @@ test('readOnly roster disables mutating controls across all Settings pages while
         duplicateBot: () => Promise.resolve({ id: 'copy' }),
         setFlags: () => Promise.resolve(),
         setChatBackground: () => Promise.resolve(),
-        releasePrivate: () => Promise.resolve(),
         folders: () => Promise.resolve({ team: '/work', data: '/data' }),
         presets: () => Promise.resolve({ presets: [] }),
         providers: () => Promise.resolve({
@@ -1531,14 +1529,13 @@ test('readOnly roster disables mutating controls across all Settings pages while
       assert.equal(findAll(appPage, n => n.type === 'button' && textOf(n) === 'Export')[0]?.props?.disabled, undefined, 'Export theme stays enabled in readOnly')
       assert.equal(findAll(appPage, n => n.type === 'button' && n.props?.className === 'bt-set-row bt-look-more')[0]?.props?.disabled, undefined, 'More settings toggle stays enabled in readOnly')
 
-      // Team (Bots, Groups, Schedules, KeptPrivateSection): New Bot, Create group, New task, Pause/Delete task, Remove protection disabled.
+      // Team (Bots, Groups, Schedules): New Bot, Create group, New task, Pause/Delete task disabled.
       const team = await open('bots')
       assert.equal(findAll(team.tree, n => n.type === 'button' && n.props?.['data-tour'] === 'new-bot')[0]?.props?.disabled, true)
       assert.equal(findAll(team.tree, n => n.type === 'button' && n.props?.['data-tour'] === 'new-group')[0]?.props?.disabled, true)
       assert.equal(findAll(team.tree, n => n.type === 'button' && n.props?.['data-tour'] === 'new-task')[0]?.props?.disabled, true)
       assert.equal(findAll(team.tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Pause task')[0]?.props?.disabled, true)
       assert.equal(findAll(team.tree, n => n.type === 'button' && n.props?.['aria-label'] === 'Delete task')[0]?.props?.disabled, true)
-      assert.equal(findAll(team.tree, n => n.type === 'button' && textOf(n) === 'Remove protection')[0]?.props?.disabled, true)
 
       // Bot detail form: avatar, inputs, textarea, switches, menus, capabilities, computer level/revoke, new task, duplicate/delete disabled; Memory stays enabled.
       const botDetail = await open('bots', 'chief')

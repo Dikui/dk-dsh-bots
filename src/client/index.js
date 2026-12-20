@@ -46,6 +46,7 @@ import { FailureCell, TURN_ERROR_CSS } from './turn-error.js'
 import { coversConversation, Overlays } from './overlays.js'
 import { BROWSER_CSS } from './browser-pane.js'
 import { SECRET_CSS } from './secret-card.js'
+import { CONFIG_PROPOSAL_CSS } from './config-proposal-card.js'
 import { DSH_MODELS_CSS } from './dsh-models-page.js'
 import { MODEL_CSS } from './model-menu.js'
 import { BOT_SETTINGS_CSS } from './bot-settings.js'
@@ -1003,7 +1004,7 @@ export function apply(ctx) {
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
     [WORKER_CSS, 'workers'],
-    [SECRET_CSS + DSH_MODELS_CSS, 'secrets'],
+    [SECRET_CSS + CONFIG_PROPOSAL_CSS + DSH_MODELS_CSS, 'secrets'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
     [SCHEDULE_CSS, 'schedules'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],

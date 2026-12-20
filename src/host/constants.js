@@ -83,6 +83,7 @@ export const TEAM_TOOLS = [
   'list_bots', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'list_bot_models',
   'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view',
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
+  'propose_bot_config',
   'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall',
   'list_capabilities', 'save_capability', 'delete_capability',
   'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task',
@@ -106,7 +107,7 @@ export const isWorkTool = name => typeof name === 'string' && name !== '' && !NO
 export const INSTANT_WORK_TOOLS = new Set([
   'create_bot', 'update_bot', 'create_group', 'update_group', 'delete_group',
   'group_todo', 'group_goal', 'group_task', 'ask_user', 'show_view',
-  'request_secret',
+  'request_secret', 'propose_bot_config',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
 ])
@@ -135,7 +136,7 @@ export const shouldHideSilentText = (text, botTriggered) => isPassSentinelText(t
 // Tools that render visible user-facing UI cards, interactive views, handoffs, or files.
 // A turn that invokes any of these must never be auto-hidden as a silent turn.
 export const USER_UI_TOOLS = new Set([
-  'show_view', 'ask_user', 'request_secret',
+  'show_view', 'ask_user', 'request_secret', 'propose_bot_config',
   'present_file',
 ])
 
@@ -183,7 +184,7 @@ export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 
 // Team tools unconditionally refused inside legacy background task sessions.
 export const TASK_HIDDEN_TEAM_TOOLS = [
-  'ask_user', 'show_view', 'request_secret',
+  'ask_user', 'show_view', 'request_secret', 'propose_bot_config',
 ]
 // A member still at work this long after its first tool call lets the round go on; it
 // posts its reply when the work is done.

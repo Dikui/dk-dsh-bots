@@ -294,3 +294,10 @@ test('the preference schema is rehydrated through useMemo keyed on the described
   assert.match(source, /useMemo\(\(\) => wire === undefined \? undefined : preferences\.schema\.rehydrate\(wire\), \[preferences\.schema, wire\]\)/)
   assert.doesNotMatch(source, /return entry \? preferences\.schema\.rehydrate/)
 })
+
+test('General settings and settings search omit removed prefs.memoryLimits controls', () => {
+  const settingsSource = readFileSync(new URL('../src/client/settings.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(settingsSource, /\bMEMORY_SIZES\b|\bMemorySize\b|memoryLimits|memory-limit-/)
+  const paletteSource = readFileSync(new URL('../src/client/settings-palette.js', import.meta.url), 'utf8')
+  assert.doesNotMatch(paletteSource, /memory-limit-(?:group|bot|team)/)
+})

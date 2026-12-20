@@ -53,7 +53,7 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
   'create_group', 'update_group', 'delete_group', 'group_relay',
   'delegate_work', 'cancel_work', 'ask_back', 'answer_work', 'post_to_group', 'send_message',
   'ask_user', 'show_view', 'present',
-  'request_secret',
+  'request_secret', 'propose_bot_config',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
   'use_pack', 'drop_pack',
   'subagent', 'subagent_fork',
@@ -118,7 +118,7 @@ function stripCommentsAndStrings(code) {
 }
 
 // Static defense-in-depth on code outside strings/comments, paired with runtime
-// global lockdown (`wrapHardenedProgram`), `privacy.js` (`tools/execute`), and
+// global lockdown (`wrapHardenedProgram`), `host-guard.js` (`tools/execute`), and
 // read-only `sandboxPolicy`.
 const HOST_ESCAPE_CODE_RE = /(?:\bimport\s*(?:\(|[\w*{])|\brequire\s*\(|(?:^|[^\w.$])eval\s*\(|\bnew\s+Function\b|\bgetBuiltinModule\b|\b(?:binding|dlopen)\s*\()/
 const HOST_ESCAPE_RAW_RE = /\bgetBuiltinModule\b/
@@ -661,8 +661,8 @@ export function createScriptSchedules(rt) {
     return run()
   }
 
-  // Enforce both `tools/pre-execute` and `tools/execute` (`privacy.js` mounts its
-  // `run_code` private-Bot/host-file/escape scanner on `tools/execute`).
+  // Enforce both `tools/pre-execute` and `tools/execute` (`host-guard.js` mounts its
+  // `run_code` host-file/API/secret scanner on `tools/execute`).
   async function checkScriptPolicy(script, title, agent, signal) {
     if (typeof ctx.waterfall !== 'function') return
     const toolsSvc = ctx.get?.('tools') ?? ctx.tools
@@ -1483,7 +1483,7 @@ export function createScriptSchedules(rt) {
     return task.target?.kind === 'bot' && task.target.botId === scope.owner.botId
   }
 
-  // Mirrors `privacy.js` approval contract: always requires explicit user approval
+  // Mirrors `host-guard.js` approval contract: always requires explicit user approval
   // (including under Full access via DS Bot's local pending card path), fail-closed
   // when approval/session is unavailable, route via `rt.requestActionApproval`, and
   // require `'allowed-once'`.

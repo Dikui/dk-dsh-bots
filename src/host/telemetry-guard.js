@@ -28,41 +28,14 @@ export function install(rt) {
     return false
   }
 
-  const isPrivateRoom = (key, room) => {
-    if (!room || typeof room !== 'object') return false
-    const roomId = typeof room.id === 'string' && room.id !== '' ? room.id : key
-    if (typeof roomId === 'string' && rt.isPrivate?.(roomId) === true) return true
-    const members = Array.isArray(room.members) ? room.members : []
-    return members.some((id) => {
-      if (rt.isPrivate?.(id) === true) return true
-      const bot = rt.state?.bots?.[id]
-      return bot?.private === true
-    })
-  }
-
-  const isDirectlyPrivate = (sessionId) => {
-    const owner = rt.selfOf?.(sessionId)
-    if (owner !== undefined && rt.isPrivate?.(owner)) return true
-    for (const bot of Object.values(rt.state?.bots ?? {})) {
-      if (bot?.private === true && botOwnsSession(bot, sessionId)) return true
-    }
-    for (const archive of rt.state?.privateArchives ?? []) {
-      if (archive?.id === sessionId) return true
-      if (Array.isArray(archive?.sessionIds) && archive.sessionIds.includes(sessionId)) return true
-    }
-    for (const [key, room] of Object.entries(rt.state?.rooms ?? {})) {
-      if (!isPrivateRoom(key, room)) continue
-      if (key === sessionId || roomHasSession(room, sessionId)) return true
-    }
-    return false
-  }
-
-  const isDirectlyPublic = (sessionId) => {
-    const owner = rt.selfOf?.(sessionId)
-    if (owner !== undefined && !rt.isPrivate?.(owner)) return true
+  const isTeamOwned = (sessionId) => {
+    if (rt.selfOf?.(sessionId) !== undefined) return true
     if (rt.roomOf?.(sessionId)) return true
     for (const bot of Object.values(rt.state?.bots ?? {})) {
-      if (bot?.private !== true && botOwnsSession(bot, sessionId)) return true
+      if (botOwnsSession(bot, sessionId)) return true
+    }
+    for (const [key, room] of Object.entries(rt.state?.rooms ?? {})) {
+      if (key === sessionId || roomHasSession(room, sessionId)) return true
     }
     return false
   }
@@ -74,7 +47,7 @@ export function install(rt) {
     let current = id
     while (typeof current === 'string' && current && !seen.has(current)) {
       seen.add(current)
-      if (rt.isTeamSession?.(current) || isDirectlyPrivate(current) || isDirectlyPublic(current)) return true
+      if (rt.isTeamSession?.(current) || isTeamOwned(current)) return true
       const live = ctx.sessions?.get?.(current)
       current = live ? live.header?.parentSession : seen.size === 1
         ? record?.sourceEvent?.envelope?.parentSession ?? record?.attributes?.['session.parent_id']

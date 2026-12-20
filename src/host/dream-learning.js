@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { replaceFile, writeFileFlushed } from './files.js'
 import { looksLikeKey, looksSecret } from './memory-entries.js'
 import { splitRef } from './text.js'
-import { canBotEditCapability, capabilityUsedByOthers, mergeCapabilityLibrary, validateCapabilityName } from './capabilities.js'
+import { canBotEditCapability, validateCapabilityName } from './capabilities.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 import { fenceQuotedText } from '../shared/quoted-text-fence.js'
 
@@ -313,9 +313,6 @@ export function install(rt) {
       savedItems,
     }, name, bot.id)
     if (!allowed) return false
-    if (bot.private === true && capabilityUsedByOthers({ bots: rt.state?.bots, library: mergeCapabilityLibrary(savedItems) }, name, bot.id)) {
-      return false
-    }
     return true
   }
 
@@ -332,18 +329,6 @@ export function install(rt) {
       folder = await realOrRaw(bot.workDir)
       if (typeof folder !== 'string' || folder.trim() === '') return undefined
       await rt.workFolder?.(folder)
-      if (bot.private === true) {
-        const rawTeam = rt.teamFolder?.()
-        const realTeam = rawTeam ? await realOrRaw(rawTeam).catch(() => rawTeam) : undefined
-        if (realTeam !== undefined && folder === realTeam) {
-          return undefined
-        }
-        for (const other of Object.values(rt.state?.bots ?? {})) {
-          if (!other || other.id === bot.id || typeof other.workDir !== 'string' || other.workDir.trim() === '') continue
-          const otherReal = await realOrRaw(other.workDir).catch(() => other.workDir)
-          if (otherReal !== undefined && otherReal === folder) return undefined
-        }
-      }
       return folder
     } catch {
       return undefined
@@ -697,12 +682,6 @@ export function install(rt) {
       if (typeof folder !== 'string' || folder.trim() === '') throw new Error('AGENTS.md folder is invalid')
       await rt.workFolder?.(folder)
       if (join(folder, 'AGENTS.md') !== path) throw new Error('AGENTS.md changed since this was proposed')
-      if (bot.private === true) {
-        const allowed = await resolveAllowedAgentsFolder(bot)
-        if (allowed === undefined || allowed !== folder) {
-          throw new Error('Private Bot cannot modify a shared AGENTS.md')
-        }
-      }
       const readCurrent = async () => {
         try {
           return await readFile(path, 'utf8')

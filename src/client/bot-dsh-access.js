@@ -245,7 +245,6 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
   if (!bot) return null
 
   const access = normalizeClientDshAccess(optimistic ?? bot.dshAccess ?? described?.dshAccess)
-  const isPrivate = described?.isPrivate ?? bot.private === true
   const locked = disabled || busy || typeof actions?.updateBot !== 'function'
   const targets = deriveTargetEntries(described)
   const inventoryItems = summarizeInventory(described)
@@ -280,11 +279,9 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
     void commitAccess(addAccessRule(access, ruleBucket, clean))
   }
 
-  const modeHint = isPrivate
-    ? t('Private Bots stay isolated from DSH tools and plugins.')
-    : access.mode === 'restrict'
-      ? t('Restricted to explicit allow rules and Bot tools.')
-      : t('Inherits DSH tools, skills, and plugins unless blocked below.')
+  const modeHint = access.mode === 'restrict'
+    ? t('Restricted to explicit allow rules and Bot tools.')
+    : t('Inherits DSH tools, skills, and plugins unless blocked below.')
 
   const renderRuleChips = (rules, kind) => rules.map(rule => h('span', {
     key: `${kind}:${rule}`,

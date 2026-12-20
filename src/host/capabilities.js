@@ -362,12 +362,44 @@ export function install(rt) {
     }
     return { body: next, createdSecrets }
   }
+  const resolveAttachTarget = (input, { botId, ui }) => {
+    const hasMode = input.mode !== undefined
+    if (hasMode && !['always', 'catalog'].includes(input.mode)) {
+      throw new Error('Capability mode must be always or catalog.')
+    }
+    const attachMode = hasMode ? input.mode : 'always'
+    const rawAttach = input.attachToBotId
+    if (rawAttach === undefined || rawAttach === null || rawAttach === '') {
+      return { targetBot: undefined, attachMode }
+    }
+    if (typeof rawAttach !== 'string' || rawAttach.trim() === '') {
+      throw new Error('Unknown Bot')
+    }
+    const targetId = rawAttach.trim()
+    const targetBot = rt.botOf(targetId)
+    if (!targetBot) throw new Error(`Unknown Bot: ${targetId}`)
+    if (!ui) {
+      const caller = rt.botOf(botId)
+      if (!caller) throw new Error('Only Bots on the team can change capabilities.')
+      if (targetBot.id !== caller.id && !rt.isMain(botId)) throw new Error('Only a Main Bot can change another Bot’s capabilities.')
+    }
+    return { targetBot, attachMode }
+  }
+  const validateAttachModeForItem = (item, targetBot, attachMode) => {
+    if (!targetBot || attachMode === 'catalog' || item.kind !== 'pack') return
+    const builtins = catalogOnlyIn(expandCapabilityNames(item.items, library()))
+    if (builtins.length > 0) {
+      throw new Error(`${item.name} includes the built-in Catalog skill ${builtins.join(', ')}: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
+    }
+  }
   const capabilitySave = async (body, options = {}) => serializeMutation(async () => {
     await rt.load()
     writeCheck()
     const input = body ?? {}
-    // Validate the full capability payload BEFORE consuming any one-time secret-ref handles.
-    buildItemInput(input, options)
+    // Validate the full capability payload & attach target BEFORE consuming any one-time secret-ref handles.
+    const { item: dryRunItem } = buildItemInput(input, options)
+    const { targetBot: dryRunTarget, attachMode: dryRunMode } = resolveAttachTarget(input, options)
+    validateAttachModeForItem(dryRunItem, dryRunTarget, dryRunMode)
     const { body: resolvedBody, createdSecrets } = await consumeSecretRefsInBody(input, options)
     let item
     let nextOwned = []
@@ -375,22 +407,53 @@ export function install(rt) {
     // secret-ref consumption awaited: the snapshot the dry-run validation took
     // before that await is not the state this write commits against.
     let previous
+    let targetBot
+    let wasEmpty = false
     try {
       writeCheck()
       ;({ item, previous } = buildItemInput(resolvedBody, options))
+      let attachMode
+      ;({ targetBot, attachMode } = resolveAttachTarget(input, options))
+      validateAttachModeForItem(item, targetBot, attachMode)
       const referenced = referencedSecretNames(item)
       const keptOwned = (previous?.ownedSecrets ?? []).filter(secretName => referenced.has(secretName))
       nextOwned = [...new Set([...keptOwned, ...createdSecrets])]
       if (nextOwned.length > 0) item.ownedSecrets = nextOwned
+      const hadCapabilities = targetBot ? Object.hasOwn(targetBot, 'capabilities') : false
+      const hadPacks = targetBot ? Object.hasOwn(targetBot, 'packs') : false
+      const prevCapabilities = targetBot?.capabilities
+      const prevPacks = targetBot?.packs
+      const beforeCapabilities = prevCapabilities ?? []
+      const beforePacks = prevPacks ?? []
+      wasEmpty = beforeCapabilities.length === 0
+      const nextCapabilities = targetBot ? beforeCapabilities.filter(entry => entry !== item.name) : undefined
+      const nextPacks = targetBot ? beforePacks.filter(entry => entry !== item.name) : undefined
+      if (targetBot) (attachMode === 'catalog' ? nextPacks : nextCapabilities).push(item.name)
       // A save the store skips (read-only mid-flight) or fails must surface here
       // without exposing uncommitted edits to concurrent `rt.save()` callers (#2576).
       await commitMutation({
-        apply: () => { ensureLibrary()[item.name] = item },
+        apply: () => {
+          ensureLibrary()[item.name] = item
+          if (targetBot) {
+            targetBot.capabilities = nextCapabilities
+            targetBot.packs = nextPacks
+          }
+        },
         rollback: () => {
           const lib = ensureLibrary()
           if (lib[item.name] === item) {
             if (previous !== undefined) lib[item.name] = previous
             else delete lib[item.name]
+          }
+          if (targetBot) {
+            if (targetBot.capabilities === nextCapabilities) {
+              if (hadCapabilities) targetBot.capabilities = prevCapabilities
+              else delete targetBot.capabilities
+            }
+            if (targetBot.packs === nextPacks) {
+              if (hadPacks) targetBot.packs = prevPacks
+              else delete targetBot.packs
+            }
           }
         },
       })
@@ -404,6 +467,10 @@ export function install(rt) {
       if (!nextOwned.includes(stale)) {
         await rt.secretEndpoint('secret-delete', { name: stale }).catch(() => {})
       }
+    }
+    if (targetBot && wasEmpty && (targetBot.capabilities ?? []).length > 0) {
+      await trackBotAgents(targetBot)
+      void scheduleReconcile()
     }
     return item
   })
@@ -557,7 +624,6 @@ export function install(rt) {
     if (!caller) throw new Error('Only Bots on the team can change capabilities.')
     const target = targetRef ? rt.findBot(targetRef) : caller
     if (!target) throw new Error(`No Bot named ${targetRef}.`)
-    if (target.id !== caller.id && target.private === true) throw new Error('Other Bots cannot change a private Bot’s capabilities.')
     if (target.id !== caller.id && !rt.isMain(callerId)) throw new Error('Only a Main Bot can change another Bot’s capabilities.')
     const item = own(library(), String(name ?? ''))
     if (!item) throw new Error(`No capability named ${name}.`)

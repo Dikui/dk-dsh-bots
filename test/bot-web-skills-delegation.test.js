@@ -226,8 +226,10 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
 
   const privLoadedGoal = await runTool(privAgent, 'skill', { name: 'goal-grill' })
   assert.equal(privLoadedGoal.isError, false)
-  const privDeniedOffice = await runTool(privAgent, 'skill', { name: 'office' })
-  assert.equal(privDeniedOffice.isError, true)
+  // Legacy `private: true` no longer isolates a Bot from DSH global skills.
+  const privLoadedOffice = await runTool(privAgent, 'skill', { name: 'office' })
+  assert.equal(privLoadedOffice.isError, false)
+  assert.match(privLoadedOffice.content[0].text, /Use DSH native office tools/)
 
   assert.equal(tools.get('skill', noskillAgent), undefined)
   assert.equal((await runTool(noskillAgent, 'skill', { name: 'goal-grill' })).isError, true)
@@ -253,7 +255,7 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
   assert.equal((await namesOf(stdAgent)).includes('team-playbook'), false)
 })
 
-test('host with global dsh-tool-skill lets standard Bot inherit native skill without shadowing while gating restrict/private/skills:false', async (t) => {
+test('host with global dsh-tool-skill lets standard and legacy-private Bots inherit native skill while gating restrict/skills:false', async (t) => {
   let nativeCalls = 0
   const nativeSkillTool = defineTool({
     name: 'skill',
@@ -288,12 +290,12 @@ test('host with global dsh-tool-skill lets standard Bot inherit native skill wit
   assert.equal(nativeCalls, 1)
   assert.equal(hostCtx.sections.get('bot-skills').text({ agent: stdAgent }), '')
 
-  // Private & restrict Bots do NOT inherit native global `skill`; they use bot-skills's isolated fallback.
-  assert.notEqual(tools.get('skill', privAgent), nativeSkillTool)
+  // Legacy `private: true` inherits native global `skill`; `mode: 'restrict'` uses bot-skills's isolated fallback.
+  assert.equal(tools.get('skill', privAgent), nativeSkillTool)
   assert.notEqual(tools.get('skill', restrictedAgent), nativeSkillTool)
-  const privRes = await runTool(privAgent, 'skill', { name: 'goal-grill' })
-  assert.equal(privRes.isError, false)
-  assert.match(JSON.stringify(privRes.content), /Goal/i)
+  const restRes = await runTool(restrictedAgent, 'skill', { name: 'goal-grill' })
+  assert.equal(restRes.isError, false)
+  assert.match(JSON.stringify(restRes.content), /Goal/i)
   assert.equal(nativeCalls, 1)
 
   // dshAccess.skills: false sees neither native nor fallback `skill`.
@@ -386,4 +388,78 @@ test('host with AgentToolRegistry dsh-tool-web + ctx.web lets Bots inherit web t
   assert.equal(evaluateTool(rt, 'r1-relay', 'web_search').allow, false)
 
   // Local Agents bridge keeps web_search/web_fetch/skill in teamTools and enforces dshAccess rules via toolsFor.
+})
+
+test('dshAccess.skills=false skips DSH global skill inheritance while keeping custom and catalog Bot skills working', async (t) => {
+  let nativeCalls = 0
+  const nativeSkillTool = defineTool({
+    name: 'skill',
+    description: 'DSH native skill loader',
+    parameters: { name: { type: 'string', required: true } },
+    output: { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] },
+    async execute({ name }) {
+      nativeCalls += 1
+      return `native-dsh-skill:${name}`
+    },
+  })
+
+  const team = makeDshTeam()
+  team.bots.ownNoGlobal = {
+    id: 'ownNoGlobal',
+    sessionId: 'own-no-global-s',
+    name: 'OwnNoGlobal',
+    model: 'custom/chat',
+    capabilities: ['team-playbook'],
+    packs: ['verified-work'],
+    dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] },
+    createdAt: 8,
+  }
+
+  const { root, tools, hostCtx, rt, runTool, emitCreated } = await setupRealDshRuntime(t, {
+    team,
+    registerTools: async ({ skills: skillsSvc, tools: toolsSvc }) => {
+      skillsSvc.register({
+        name: 'office',
+        description: 'DSH native Office skill',
+        source: 'bundled',
+        content: 'Use DSH native office tools.',
+      })
+      toolsSvc.register(nativeSkillTool)
+      return {}
+    },
+  })
+
+  const ownAgent = await root.agentLoop.create(SessionId('own-no-global-s'), { provider: 'p', model: 'm' })
+  await emitCreated(ownAgent)
+
+  // Must mount Bot's own fallback `skill` tool instead of inheriting the global native `skill` tool.
+  assert.ok(tools.get('skill', ownAgent))
+  assert.notEqual(tools.get('skill', ownAgent), nativeSkillTool)
+
+  // Bot-owned custom skill loads cleanly while DSH global `office` skill is blocked.
+  const playbookRes = await runTool(ownAgent, 'skill', { name: 'team-playbook' })
+  assert.equal(playbookRes.isError, false)
+  assert.match(JSON.stringify(playbookRes.content), /Follow the team playbook/)
+
+  const officeRes = await runTool(ownAgent, 'skill', { name: 'office' })
+  assert.equal(officeRes.isError, true)
+  assert.equal(nativeCalls, 0)
+
+  // `bot-skills` lists own skills without global `office`; global `skill-catalog` stays hidden.
+  const sectionText = hostCtx.sections.get('bot-skills').text({ agent: ownAgent })
+  assert.match(sectionText, /team-playbook/)
+  assert.doesNotMatch(sectionText, /office/)
+  assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'bot-skills'), true)
+  assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'tool:skill'), true)
+  assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'skill-catalog'), false)
+  assert.equal((await rt.listBotSkills('own-no-global-s')).some(s => s.name === 'office'), false)
+  assert.equal((await rt.listBotSkills('own-no-global-s')).some(s => s.name === 'team-playbook'), true)
+
+  // Built-in catalog pack loads via use_pack and its skills work even when dshAccess.skills=false.
+  rt.resolveAgent = async id => (id === 'own-no-global-s' ? ownAgent : undefined)
+  const packSummary = await rt.usePack('own-no-global-s', 'verified-work')
+  assert.match(packSummary, /test-first: ready/)
+  const catalogRes = await runTool(ownAgent, 'skill', { name: 'test-first' })
+  assert.equal(catalogRes.isError, false)
+  assert.match(JSON.stringify(catalogRes.content), /test/i)
 })

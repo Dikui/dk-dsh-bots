@@ -593,7 +593,7 @@ export function install(rt) {
       sessionId: rt.chatOf?.(botId) ?? botId,
       workspaceDir: bot?.workDir ?? rt.teamFolder?.(),
       executionKind: executionKindOf(botId),
-      privacyScoped: bot?.private === true,
+      privacyScoped: false,
     }).work
   }
 
@@ -935,7 +935,6 @@ export function install(rt) {
     const fgRow = db.getForegroundWork?.(calleeBotId)
     const activeFg = fgRow !== undefined && !TERMINAL_STATUSES.has(fgRow.status) && fgRow.status !== 'stopping' ? fgRow : undefined
     const fgPrivate = activeFg?.privacyScoped === true
-      || (activeFg === undefined && rt.botOf(calleeBotId)?.private === true)
     const fgOrigCaller = activeFg?.meta?.callerBotId
       ?? (activeFg !== undefined ? db.listCalls({ childWorkId: activeFg.workId, limit: 1 })[0]?.callerBotId : undefined)
     const fgInvisibleToCaller = fgPrivate === true && (callerBotId === undefined || fgOrigCaller !== callerBotId)
@@ -1015,7 +1014,6 @@ export function install(rt) {
     for (const invite of rt.scanGroupInvites?.(calleeBotId, { excludeExchangeId }) ?? []) {
       const room = rt.roomOf?.(invite.roomId)
       if (room === undefined) continue
-      if (rt.botOf(calleeBotId)?.private === true && (callerBotId === undefined || invite.posterId !== callerBotId)) continue
       const hit = scanText(invite.text)
       if (hit !== undefined) {
         const callerSees = rt.isMain?.(callerBotId) === true || room.members.includes(callerBotId)
@@ -1116,8 +1114,8 @@ export function install(rt) {
     const callerBot = rt.botOf(callerBotId)
     const calleeBot = rt.botOf(calleeBotId)
     const cleanOrigin = normalizeImOrigin(imOrigin)
-    const privacyScoped = Boolean(callerBot?.private === true || calleeBot?.private === true)
-    const effectiveScope = visibleScope ?? (privacyScoped ? 'private' : (roomId ? 'room' : 'direct'))
+    const privacyScoped = false
+    const effectiveScope = visibleScope ?? (roomId ? 'room' : 'direct')
     const roster = Object.values(state.bots ?? {})
     const goalKey = normalizeGoalKey(stripLeadingMentions(String(title ?? ''), roster))
     const claimKeys = extractClaimKeys(String(title ?? ''))
@@ -1350,7 +1348,7 @@ export function install(rt) {
       ...(typeof (goal ?? name) === 'string' && (goal ?? name).trim() !== '' ? { title: headOf(String(goal ?? name).trim().replace(/\s+/g, ' '), 80) } : {}),
       originKind: child ? 'task' : room ? 'group' : 'bot',
       ...(cleanOrigin ? { imOrigin: cleanOrigin } : {}),
-      privacyScoped: bot?.private === true,
+      privacyScoped: false,
       ...(toSession ? { sessionId: toSession } : {}),
       executionKind: executionKindOf(ownerBot),
       workspaceDir: bot?.workDir ?? rt.teamFolder?.(),
@@ -1369,7 +1367,7 @@ export function install(rt) {
         callerBotId: from,
         calleeBotId: ownerBot,
         returnAddress: returnAddress(rt, { fromRoom, fromPart, botId: from, workId: parentWork.workId }) ?? parentWork.logicalAddress,
-        visibleScope: bot?.private === true ? 'private' : (room ? 'room' : 'direct'),
+        visibleScope: room ? 'room' : 'direct',
         ...(room ? { roomId: room } : {}),
       })
     }

@@ -1,7 +1,7 @@
 import { createElement as h, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isMainOf } from './sources.js'
 import { currentPart, runStatsOf, usageOf } from './text.js'
-import { CloseIcon, ChevronLeftIcon, GearIcon } from './icons.js'
+import { CloseIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, PlusIcon, ShieldIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotMark, BotAvatar } from './mark.js'
 import { PanelMenu, menuItemFor, sideAppMenuItems } from './browser-menu.js'
 import { sideAppsVersion, subscribeSideApps } from './side-apps.js'
@@ -12,13 +12,16 @@ import { MODEL_SOURCES, ModelMenu, modelOf } from './model-menu.js'
 import { WorkingFolders } from './folder-menu.js'
 import { MemoryRow } from './memory-panel.js'
 import { ScheduleSummary } from './schedules.js'
-import { useGlide, useMorph } from './motion.js'
+import { useGlide, useMorph, Segmented } from './motion.js'
 import { MemberApprovals, MemberState, StopMemberWork, StopRoomWork, useMemberWork, workState } from './member-status.js'
 import { canSetGoal, goalView, hasGoalAdmin } from './goal-model.js'
 import { PermissionPicker, presetDanger, presetName } from './permission-picker.js'
 import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
 import { useEscape } from './overlay-hooks.js'
+import { isTargetAllowed, normalizeClientDshAccess, toggleTargetAccess } from './bot-dsh-access.js'
+import { blankCapability, CapabilityForm } from './capability-settings.js'
+import { Choice, Switch } from './ui/controls.js'
 import { t } from './i18n.js'
 
 const TAB_LABELS = { details: 'Details', tasks: 'Tasks' }
@@ -97,7 +100,421 @@ function About({ text, title = 'About', label, placeholder, onSave }) {
           ref: body, className: 'bt-about', 'data-open': open || undefined,
           ...(onSave ? { role: 'button', tabIndex: 0, title: t('Edit'), 'data-editable': '', onClick: edit, onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setEditing(true) } } } : {}),
         }, shown),
+    field ? h('div', { className: 'bt-equip-prompt-foot' },
+      h('button', {
+        type: 'button',
+        className: 'bt-send bt-soft-sm',
+        onClick: () => {
+          const el = typeof document !== 'undefined' ? document.activeElement : null
+          if (el?.tagName === 'TEXTAREA') el.blur()
+        },
+      }, t('Save'))) : null,
     long && !field ? h('button', { type: 'button', className: 'bt-more', onClick: () => setOpen(value => !value) }, open ? t('Show less') : t('Show more')) : null)
+}
+
+function unwrapEquipmentRpc(res) {
+  if (res && typeof res === 'object' && Object.hasOwn(res, 'ok')) {
+    if (!res.ok) throw new Error(res.error?.message || t('Could not load DSH access summary.'))
+    return res.value
+  }
+  return res
+}
+
+function fallbackSkillsFromRoster(bot, roster) {
+  const attached = new Set(bot?.capabilities ?? [])
+  const catalog = new Set(bot?.packs ?? [])
+  return [...(roster?.capabilities ?? [])]
+    .filter(item => item?.kind === 'skill')
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(item => ({
+      id: item.name,
+      name: item.name,
+      source: item.builtin ? 'builtin' : 'custom',
+      mode: attached.has(item.name) ? 'always' : catalog.has(item.name) ? 'catalog' : 'off',
+      effective: attached.has(item.name) || catalog.has(item.name),
+    }))
+}
+
+function fallbackToolsFromRoster(bot, roster) {
+  const attached = new Set(bot?.capabilities ?? [])
+  const catalog = new Set(bot?.packs ?? [])
+  return [...(roster?.capabilities ?? [])]
+    .filter(item => item?.kind === 'mcp')
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((item) => {
+      const transport = item.transport === 'streamable-http' ? 'streamable-http' : 'stdio'
+      return {
+        id: item.name,
+        name: item.name,
+        kind: 'mcp',
+        source: 'custom',
+        enabled: attached.has(item.name) || catalog.has(item.name),
+        approved: transport === 'streamable-http' ? true : item.approved === true,
+        transport,
+      }
+    })
+}
+
+// Unified Equipment Panel for the first-level Bot view: Skills, Tools & MCP/Plugins,
+// Runtime Summary, and collapsible Security & External details.
+export function BotEquipmentPanel({ bot, roster, actions, run, describeData = null }) {
+  const botId = bot?.id
+  const readOnly = Boolean(roster?.readOnly)
+  const isMainBot = isMainOf(roster, botId)
+  const dshAccessJson = JSON.stringify(bot?.dshAccess ?? null)
+  const [described, setDescribed] = useState(describeData)
+  const [optimisticAccess, setOptimisticAccess] = useState(null)
+  const [accessBusy, setAccessBusy] = useState(false)
+  const [accessError, setAccessError] = useState('')
+  const [newCapDraft, setNewCapDraft] = useState(null)
+  const [securityOpen, setSecurityOpen] = useState(false)
+  const pendingCaps = useRef(new Map())
+  const [, redraw] = useState(0)
+  const refresh = () => redraw(value => value + 1)
+  const exec = promise => (run ? run(promise) : Promise.resolve(promise))
+
+  useEffect(() => {
+    setOptimisticAccess(null)
+  }, [botId, dshAccessJson])
+
+  useEffect(() => {
+    setNewCapDraft(null)
+  }, [botId])
+
+  useEffect(() => {
+    if (describeData !== null) {
+      setDescribed(describeData)
+      return undefined
+    }
+    if (!botId || typeof actions?.describeBot !== 'function') return undefined
+    let cancelled = false
+    Promise.resolve(actions.describeBot(botId))
+      .then((res) => {
+        if (cancelled) return
+        setDescribed(unwrapEquipmentRpc(res) ?? null)
+        setAccessError('')
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setAccessError(err?.message || t('Could not load DSH access summary.'))
+      })
+    return () => { cancelled = true }
+  }, [actions, botId, roster?.revision, dshAccessJson, describeData])
+
+  if (!bot) return null
+
+  const equipment = described?.equipment ?? null
+  const baseAccess = optimisticAccess
+    ?? bot.dshAccess
+    ?? described?.dshAccess
+    ?? (equipment?.dshSkillsInherited === false ? { skills: false } : undefined)
+  const access = normalizeClientDshAccess(baseAccess)
+  const dshSkillsInherited = access.skills !== false
+  const accessLocked = readOnly || accessBusy || typeof actions?.updateBot !== 'function'
+  const capLocked = readOnly || typeof actions?.setBotCapability !== 'function'
+  const canCreateCap = !readOnly && typeof actions?.saveCapability === 'function'
+
+  const refreshDescribe = () => {
+    if (describeData !== null || !botId || typeof actions?.describeBot !== 'function') return
+    void Promise.resolve(actions.describeBot(botId))
+      .then(res => setDescribed(unwrapEquipmentRpc(res) ?? null))
+      .catch(() => {})
+  }
+
+  const commitAccess = async (nextAccess) => {
+    const normalized = normalizeClientDshAccess(nextAccess)
+    setOptimisticAccess(normalized)
+    setAccessError('')
+    if (typeof actions?.updateBot !== 'function') return
+    setAccessBusy(true)
+    try {
+      const ok = await exec(actions.updateBot(bot.id, { dshAccess: normalized }))
+      if (ok === false) throw new Error(t('Could not update DSH access settings.'))
+      refreshDescribe()
+    } catch (err) {
+      setOptimisticAccess(null)
+      setAccessError(err?.message || t('Could not update DSH access settings.'))
+    } finally {
+      setAccessBusy(false)
+    }
+  }
+
+  const setCapMode = (name, savedMode, nextMode) => {
+    if (capLocked) return
+    let entry = pendingCaps.current.get(name)
+    if ((entry?.desired ?? savedMode) === nextMode) return
+    if (entry) {
+      entry.desired = nextMode
+      refresh()
+      return
+    }
+    entry = { desired: nextMode, saved: savedMode }
+    pendingCaps.current.set(name, entry)
+    refresh()
+    const save = async () => {
+      try {
+        while (entry.desired !== entry.saved) {
+          const next = entry.desired
+          await actions.setBotCapability(bot.id, name, next !== 'off', next === 'catalog' ? 'catalog' : 'always')
+          entry.saved = next
+        }
+        refreshDescribe()
+      } finally {
+        pendingCaps.current.delete(name)
+        refresh()
+      }
+    }
+    void exec(save())
+  }
+
+  const approveMcp = (name) => {
+    if (readOnly || typeof actions?.approveCapability !== 'function') return
+    void exec(actions.approveCapability(name)).then((ok) => {
+      if (ok !== false) refreshDescribe()
+    })
+  }
+
+  const skills = Array.isArray(equipment?.skills) ? equipment.skills : fallbackSkillsFromRoster(bot, roster)
+  const tools = Array.isArray(equipment?.tools) ? equipment.tools : fallbackToolsFromRoster(bot, roster)
+  const governanceTools = Array.isArray(equipment?.governanceTools) ? equipment.governanceTools : []
+  const hardConflictTools = Array.isArray(equipment?.hardConflictTools) ? equipment.hardConflictTools : []
+  const libraryItems = roster?.capabilities ?? []
+  const secretsInScope = (roster?.secrets ?? [])
+    .filter(entry => entry?.name && (entry.scope === 'all' || (Array.isArray(entry.scope) && entry.scope.includes(bot.id))))
+    .map(entry => entry.name)
+  const edgeGrants = Array.isArray(described?.edgeGrants)
+    ? described.edgeGrants
+    : Array.isArray(bot.edgeGrants)
+      ? bot.edgeGrants
+      : []
+
+  const toggleNewCap = (kind) => {
+    if (!canCreateCap) return
+    setNewCapDraft(prev => prev?.kind === kind ? null : blankCapability({ kind, attachToBotId: bot.id, mode: 'always' }))
+  }
+
+  const sourceBadge = (source) => source === 'dsh' ? 'DSH' : source === 'builtin' ? t('Built-in') : t('Custom')
+
+  return h('div', { className: 'bt-equip' },
+    accessError ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, accessError) : null,
+
+    // 2A. Unified Skills
+    h('section', { className: 'bt-equip-section', 'data-equip-section': 'skills' },
+      h('div', { className: 'bt-equip-head' },
+        h('span', { className: 'bt-section-title' }, t('Skills')),
+        h('div', { className: 'bt-equip-head-actions' },
+          h('label', { className: 'bt-equip-inline-toggle' },
+            h('span', { className: 'bt-equip-inline-label' }, t('Inherit DSH skills')),
+            h(Switch, {
+              label: t('Inherit DSH skills'),
+              on: dshSkillsInherited,
+              disabled: accessLocked,
+              onChange: skillsOn => void commitAccess({ ...access, skills: skillsOn }),
+            })),
+          h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm bt-with-icon',
+            disabled: !canCreateCap,
+            onClick: () => toggleNewCap('skill'),
+          }, h(PlusIcon), t('New Skill')))),
+      newCapDraft?.kind === 'skill' && canCreateCap
+        ? h(CapabilityForm, {
+            draft: newCapDraft,
+            setDraft: setNewCapDraft,
+            items: libraryItems,
+            actions,
+            attachToBotId: bot.id,
+            mode: newCapDraft.mode ?? 'always',
+            onSaved: refreshDescribe,
+            onClose: () => setNewCapDraft(null),
+          })
+        : null,
+      skills.length === 0
+        ? h('div', { className: 'bt-set-hint' }, t('No skills reported.'))
+        : h('div', { className: 'bt-equip-list', role: 'list' },
+            skills.map((skill) => {
+              const isDsh = skill.source === 'dsh'
+              const dimmed = isDsh && !dshSkillsInherited
+              const savedMode = skill.mode === 'always' || skill.mode === 'catalog' ? skill.mode : 'off'
+              const currentMode = isDsh
+                ? (dimmed ? 'off' : savedMode)
+                : (pendingCaps.current.get(skill.name)?.desired ?? savedMode)
+              const options = skill.source === 'builtin'
+                ? [['catalog', 'In catalog'], ['off', 'Off']]
+                : [['always', 'Always on'], ['catalog', 'In catalog'], ['off', 'Off']]
+              const rowDisabled = isDsh ? true : capLocked
+              const blockedNote = isDsh && dimmed
+                ? t('Blocked by DSH skills toggle.')
+                : (skill.blockedReason === 'dshAccess.skills is disabled'
+                    ? t('Blocked by DSH skills toggle.')
+                    : skill.blockedReason)
+              return h('div', {
+                key: `${skill.source}:${skill.id}`,
+                role: 'listitem',
+                className: 'bt-equip-row',
+                'data-skill-source': skill.source,
+                'data-dimmed': dimmed ? 'true' : undefined,
+              },
+              h('div', { className: 'bt-equip-row-top' },
+                h('span', { className: 'bt-equip-name' }, skill.name),
+                h('span', { className: 'bt-tag bt-equip-badge', 'data-source': skill.source }, sourceBadge(skill.source))),
+              blockedNote ? h('span', { className: 'bt-set-hint' }, blockedNote) : null,
+              h(Segmented, { label: skill.name, value: currentMode },
+                options.map(([value, label]) => h('button', {
+                  key: value,
+                  type: 'button',
+                  'aria-pressed': currentMode === value,
+                  disabled: rowDisabled,
+                  onClick: isDsh ? undefined : () => setCapMode(skill.name, savedMode, value),
+                }, t(label)))))
+            }))),
+
+    // 2B. Unified Tools & MCP / Plugins
+    h('section', { className: 'bt-equip-section', 'data-equip-section': 'tools' },
+      h('div', { className: 'bt-equip-head' },
+        h('span', { className: 'bt-section-title' }, t('Tools & MCP')),
+        h('div', { className: 'bt-equip-head-actions' },
+          h(Choice, {
+            label: t('Access mode'),
+            value: access.mode,
+            options: [['inherit', t('Inherit')], ['restrict', t('Restrict')]],
+            translate: false,
+            disabled: accessLocked,
+            pick: mode => void commitAccess({ ...access, mode }),
+          }),
+          h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm bt-with-icon',
+            disabled: !canCreateCap,
+            onClick: () => toggleNewCap('mcp'),
+          }, h(PlusIcon), t('New MCP')))),
+      newCapDraft?.kind === 'mcp' && canCreateCap
+        ? h(CapabilityForm, {
+            draft: newCapDraft,
+            setDraft: setNewCapDraft,
+            items: libraryItems,
+            actions,
+            attachToBotId: bot.id,
+            mode: newCapDraft.mode ?? 'always',
+            onSaved: refreshDescribe,
+            onClose: () => setNewCapDraft(null),
+          })
+        : null,
+      h('div', { className: 'bt-equip-block', 'data-equip-block': 'governance' },
+        h('div', { className: 'bt-equip-subhead' },
+          h('span', null, t('Role governance tools')),
+          h('span', { className: 'bt-tag' }, isMainBot ? t('Main Bot') : t('Normal Bot'))),
+        governanceTools.length > 0
+          ? h('div', { className: 'bt-access-inv' },
+              governanceTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip' }, tool)))
+          : h('span', { className: 'bt-set-hint' }, equipment ? t('No governance tools reported.') : t('Loading…'))),
+      tools.length === 0
+        ? h('div', { className: 'bt-set-hint' }, t('No tools or MCP servers reported.'))
+        : h('div', { className: 'bt-equip-list', 'data-equip-block': 'tools', role: 'list' },
+            tools.map((tool) => {
+              const isCustom = tool.source === 'custom'
+              const isUnapprovedStdio = isCustom && tool.kind === 'mcp' && tool.transport === 'stdio' && tool.approved === false
+              const savedMode = tool.enabled ? 'always' : 'off'
+              const checked = isCustom
+                ? (pendingCaps.current.get(tool.id)?.desired ?? savedMode) !== 'off'
+                : (optimisticAccess ? isTargetAllowed(access, tool.id) : tool.enabled === true)
+              return h('div', {
+                key: `${tool.source}:${tool.id}`,
+                role: 'listitem',
+                className: 'bt-equip-row bt-equip-tool-row',
+                'data-tool-source': tool.source,
+                'data-tool-kind': tool.kind,
+              },
+              h('div', { className: 'bt-equip-tool-info' },
+                h('div', { className: 'bt-equip-row-top' },
+                  h('span', { className: 'bt-equip-name' }, tool.name),
+                  h('span', { className: 'bt-tag' }, tool.kind === 'mcp' ? t('MCP') : t('Plugin')),
+                  h('span', { className: 'bt-tag bt-equip-badge', 'data-source': tool.source }, sourceBadge(tool.source))),
+                isUnapprovedStdio
+                  ? h('span', { className: 'bt-set-hint bt-capability-hint' }, t('Needs approval'))
+                  : null),
+              h('div', { className: 'bt-equip-tool-controls' },
+                isUnapprovedStdio
+                  ? h('button', {
+                      type: 'button',
+                      className: 'bt-soft bt-soft-sm',
+                      disabled: readOnly || typeof actions?.approveCapability !== 'function',
+                      onClick: () => approveMcp(tool.id),
+                    }, t('Allow'))
+                  : null,
+                h(Switch, {
+                  label: tool.name,
+                  on: checked,
+                  disabled: isCustom ? capLocked : accessLocked,
+                  onChange: next => isCustom
+                    ? setCapMode(tool.id, savedMode, next ? 'always' : 'off')
+                    : void commitAccess(toggleTargetAccess(access, tool.id, next)),
+                })))
+            })),
+      hardConflictTools.length > 0
+        ? h('div', { className: 'bt-equip-block', 'data-equip-block': 'hard-conflict' },
+            h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Blocked hard-conflict tools'))),
+            h('div', { className: 'bt-access-inv' },
+              hardConflictTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip bt-equip-chip-deny' }, tool))))
+        : null),
+
+    // 3. Runtime Summary + Collapsible Security & External
+    h('section', { className: 'bt-equip-section', 'data-equip-section': 'runtime' },
+      h('div', { className: 'bt-section-title' }, t('Runtime')),
+      h('div', { className: 'bt-drawer-model' },
+        h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Model'))),
+        h(ModelMenu, {
+          bot, roster, actions, run: exec, wide: true, inline: true, disabled: readOnly, sources: MODEL_SOURCES,
+        }),
+        modelOf(bot, roster) ? null : h('div', { className: 'bt-note' }, t('Pick a model and {name} can start.', { name: bot.name }))),
+      h(PermissionRow, { bot, roster, actions, run: exec }),
+      h('div', { className: 'bt-drawer-model' },
+        h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Working folder'))),
+        h(WorkingFolders, {
+          workDir: bot.workDir,
+          extraDirs: bot.extraDirs ?? [],
+          multiple: true,
+          compact: true,
+          wide: true,
+          actions,
+          run: exec,
+          disabled: readOnly,
+          onChange: patch => exec(actions.updateBot(bot.id, patch)),
+        })),
+      h('div', { className: 'bt-equip-sec-wrap' },
+        h('button', {
+          type: 'button',
+          className: 'bt-equip-toggle',
+          'aria-expanded': securityOpen,
+          onClick: () => setSecurityOpen(value => !value),
+        },
+        h('span', { className: 'bt-equip-toggle-label' },
+          h(ShieldIcon),
+          t('Security & External')),
+        securityOpen ? h(ChevronDownIcon) : h(ChevronRightIcon)),
+        securityOpen
+          ? h('div', { className: 'bt-equip-security', 'data-equip-block': 'security' },
+              h('div', { className: 'bt-equip-kv' },
+                h('span', { className: 'bt-equip-kv-k' }, t('Role identity')),
+                h('span', { className: 'bt-tag' }, isMainBot ? t('Main Bot') : t('Normal Bot'))),
+              h('div', { className: 'bt-equip-sec-item' },
+                h('div', { className: 'bt-equip-kv' },
+                  h('span', { className: 'bt-equip-kv-k' }, t('Host Self-Protection')),
+                  h('span', { className: 'bt-tag bt-equip-badge', 'data-source': 'builtin' }, t('Always on'))),
+                h('span', { className: 'bt-set-hint' }, t('Blocks access to DSH home, state, secrets, and host databases (host-guard.js).'))),
+              h('div', { className: 'bt-equip-sec-item' },
+                h('span', { className: 'bt-equip-kv-k' }, t('Secrets scope')),
+                secretsInScope.length > 0
+                  ? h('div', { className: 'bt-access-inv' },
+                      secretsInScope.map(name => h('code', { key: name, className: 'bt-equip-chip' }, name)))
+                  : h('span', { className: 'bt-set-hint' }, t('No secrets granted'))),
+              h('div', { className: 'bt-equip-sec-item' },
+                h('span', { className: 'bt-equip-kv-k' }, t('Edge grants')),
+                edgeGrants.length > 0
+                  ? h('div', { className: 'bt-access-inv' },
+                      edgeGrants.map(grant => h('code', { key: String(grant), className: 'bt-equip-chip' }, String(grant))))
+                  : h('span', { className: 'bt-set-hint' }, t('No Edge grants configured.'))))
+          : null)))
 }
 
 // A group's face in its details: its first members side by side, each on a disc that
@@ -180,7 +597,7 @@ function GroupOverview({ room, roster, actions, usage, useWork, useComputer, ope
   ]
 }
 
-export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserHolds, useComputer }) {
+export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, describeData = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserHolds, useComputer }) {
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
   const owner = roster.byId[sessionId]
   const part = owner ? currentPart(owner) : sessionId
@@ -306,33 +723,13 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
       room && activeTab === 'details' ? h(GroupOverview, { room, roster, actions, usage, useWork, useComputer, openSettings: () => setView('settings') }) : null,
       bot && activeTab === 'details' ? [
         h(RunStats, { key: 'stats', bot, part, running, actions }),
-        h('div', { key: 'model', className: 'bt-drawer-model' },
-          h('div', { className: 'bt-section-title' }, t('Model')),
-          h(ModelMenu, {
-            bot, roster, actions, run, wide: true, inline: true, disabled: Boolean(roster.readOnly), sources: MODEL_SOURCES,
-          }),
-          modelOf(bot, roster) ? null : h('div', { className: 'bt-note' }, t('Pick a model and {name} can start.', { name: bot.name })),
-        ),
-        h(PermissionRow, { key: 'permission', bot, roster, actions, run }),
-        h('div', { key: 'folder', className: 'bt-drawer-model' },
-          h('div', { className: 'bt-section-title' }, t('Working folder')),
-          h(WorkingFolders, {
-            workDir: bot.workDir,
-            extraDirs: bot.extraDirs ?? [],
-            multiple: bot.private !== true,
-            compact: true,
-            wide: true,
-            actions,
-            run,
-            disabled: roster.readOnly === true,
-            onChange: patch => run(actions.updateBot(bot.id, patch)),
-          })),
         roster.readOnly
-          ? (bot.instructions ? h(About, { key: `about:${bot.id}`, text: bot.instructions }) : null)
+          ? (bot.instructions ? h(About, { key: `about:${bot.id}`, title: 'Identity & Prompt', text: bot.instructions }) : null)
           : h(About, {
-              key: `about:${bot.id}`, text: bot.instructions ?? '', label: t('Instructions'), placeholder: t('What this Bot is responsible for…'),
+              key: `about:${bot.id}`, title: 'Identity & Prompt', text: bot.instructions ?? '', label: t('Instructions'), placeholder: t('What this Bot is responsible for…'),
               onSave: instructions => run(actions.updateBot(bot.id, { instructions })),
             }),
+        h(BotEquipmentPanel, { key: `equip:${bot.id}`, bot, roster, actions, run, describeData }),
         roster.memory === false ? null : h(MemoryRow, { key: 'memory', owner: { id: bot.id, name: bot.name }, actions }),
         usage ? h('div', { key: 'usage' }, h('div', { className: 'bt-section-title' }, t('Usage')),
           h('div', { className: 'bt-kv' }, h('span', null, bot.name), h('span', null, usage))) : null,

@@ -104,12 +104,12 @@ test('a new group Session inherits the committed Bot preset after its room overr
   const edit = (async () => {
     const staged = await rt.prepareBotPermission(bot, 'read-only')
     try {
-      let restarts
+      let applied
       do {
         await staged.refresh()
-        restarts = staged.apply()
-      } while (restarts === undefined)
-      await restarts
+        applied = staged.apply()
+      } while (applied === undefined)
+      await staged.finish()
     } finally {
       staged.dispose()
     }
@@ -139,7 +139,8 @@ test('a fresh part gets the committed preset even before it replaces the current
     assert.equal(modes.get('fresh-part'), 'danger-full-access')
     assert.equal(staged.apply(), undefined)
     await staged.refresh()
-    await staged.apply()
+    assert.equal(staged.apply(), true)
+    await staged.finish()
   } finally {
     staged.dispose()
   }

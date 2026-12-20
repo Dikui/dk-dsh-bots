@@ -73,31 +73,12 @@ test('the group library selection writes an image without Bot-only fields', () =
   } finally { react.useState = real }
 })
 
-test('the Private switch is enabled only for a state the host accepts', () => {
-  const noFolder = settings(bot).find(node => node.props?.label === 'Private')
-  assert.equal(noFolder.props.disabled, true)
-  assert.equal(noFolder.props.hint, 'Choose a working folder of its own first.')
-
-  const grouped = settings({ ...bot, workDir: '/work' }, { rooms: [{ id: 'r', members: ['b'] }] }).find(node => node.props?.label === 'Private')
-  assert.equal(grouped.props.disabled, true)
-  assert.equal(grouped.props.hint, 'Leave its group chats before making it private.')
-
-  const main = settings({ ...bot, workDir: '/work' }, { main: true }).find(node => node.props?.label === 'Private')
-  assert.equal(main.props.disabled, true)
-  assert.equal(main.props.hint, 'A Main Bot cannot be private.')
-
-  const allowed = settings({ ...bot, workDir: '/work' }).find(node => node.props?.label === 'Private')
-  assert.equal(allowed.props.disabled, false)
-  assert.equal(allowed.props.on, false)
-})
-
-test('a private Bot can always turn privacy off, and cannot become Main or be duplicated', () => {
+test('a Bot keeps multi-select WorkingFolders and can be duplicated or made Main even with legacy private flag', () => {
   const tree = settings({ ...bot, workDir: '/work', private: true })
-  const privacy = tree.find(node => node.props?.label === 'Private')
-  assert.equal(privacy.props.on, true)
-  assert.equal(privacy.props.disabled, false)
-  assert.equal(tree.find(node => node.props?.label === 'Main Bot').props.disabled, true)
-  assert.equal(tree.some(node => node.props?.onClick && node.props.className === 'bt-set-row bt-bs-row' && JSON.stringify(node).includes('Duplicate')), false)
+  assert.equal(tree.find(node => node.props?.label === 'Private'), undefined)
+  assert.equal(tree.find(node => node.props?.label === 'Main Bot').props.disabled, false)
+  assert.equal(tree.some(node => node.props?.onClick && node.props.className === 'bt-set-row bt-bs-row' && JSON.stringify(node).includes('Duplicate')), true)
+  assert.equal(tree.some(node => node.props?.workDir === '/work' && node.props?.multiple === true), true)
 })
 
 test('RunModeCard keeps Built-in engine row in global Settings while omitting redundant engine label in the right drawer', () => {
@@ -245,16 +226,12 @@ test('working folder uses a fixed-height staged multi-select picker without layo
     Object.assign(react, realHooks)
   }
 
-  // A Bot with extra folders clears them before it becomes private.
-  const privacy = tree.find(node => node.props?.label === 'Private')
-  assert.equal(privacy.props.disabled, true)
-  assert.equal(privacy.props.hint, 'Remove its extra folders first.')
   // A local agent Bot also uses multi-select WorkingFolders.
   const local = settings({ ...bot, workDir: '/work', engine: 'local-codex', extraDirs: ['/site'] })
   assert.equal(local.some(node => node.props?.workDir === '/work' && node.props?.multiple === true), true)
-  // A private Bot stays single-select.
-  const closed = settings({ ...bot, workDir: '/work', private: true })
-  assert.equal(closed.some(node => node.props?.workDir === '/work' && node.props?.multiple === false), true)
+  // A Bot with a legacy private flag also keeps multi-select WorkingFolders.
+  const legacyPrivate = settings({ ...bot, workDir: '/work', private: true })
+  assert.equal(legacyPrivate.some(node => node.props?.workDir === '/work' && node.props?.multiple === true), true)
 })
 
 // One InlineText with working state, so a test can type into it, press keys and blur it.

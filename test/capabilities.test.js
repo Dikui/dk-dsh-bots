@@ -485,7 +485,7 @@ test('idle catalog removals reconcile before the next turn can assemble tools', 
   }
 })
 
-test('catalog holders protect library entries and private Bots refuse attachment changes', async t => {
+test('catalog holders protect library entries and non-Main Bots cannot change another Bot attachments', async t => {
   const env = await setup()
   t.after(() => env.dispose())
   const { rt } = env
@@ -497,7 +497,9 @@ test('catalog holders protect library entries and private Bots refuse attachment
   assert.ok(rt.state.capabilities.items.shared)
   rt.state.bots.worker.packs = []
   rt.state.bots.helper.private = true
-  await assert.rejects(rt.changeCapabilityAttachment('attach', { name: 'shared', bot: 'Helper', mode: 'catalog' }, 'chief'), /private Bot/)
+  // Legacy `private: true` no longer blocks a Main Bot from changing attachment.
+  const res = await rt.changeCapabilityAttachment('attach', { name: 'shared', bot: 'Helper', mode: 'catalog' }, 'chief')
+  assert.equal(res.attached, true)
   await assert.rejects(rt.changeCapabilityAttachment('attach', { name: 'shared', bot: 'Chief', mode: 'catalog' }, 'worker'), /Only a Main Bot/)
   await assert.rejects(rt.usePack('worker', 'shared'), /not in your/)
   await assert.rejects(rt.usePack('outside', 'shared'), /Only Bots/)
@@ -1278,4 +1280,93 @@ test('a throwing unregistration during detach warns and never leaks a rejection'
   for (let index = 0; index < 4; index += 1) await new Promise(resolve => setImmediate(resolve))
   assert.equal(registeredTools.has('guide'), false)
   assert.deepEqual(rejections, [])
+})
+
+test('capabilitySave supports atomic attachToBotId + mode while validating inputs and keeping stdio approval gate', async t => {
+  const env = await setup({ beforeLoad({ rt, mounts, skills }) {
+    const agents = new Map()
+    rt.resolveAgent = async id => {
+      if (!agents.has(id)) agents.set(id, testAgent(id, mounts, skills))
+      return agents.get(id)
+    }
+  } })
+  t.after(() => env.dispose())
+  const { rt } = env
+
+  // Invalid attachToBotId and mode fail BEFORE mutating state.capabilities.
+  await assert.rejects(
+    rt.capabilitySave({ name: 'bad-target', kind: 'skill', content: 'x', attachToBotId: 'missing' }, { ui: true }),
+    /Unknown Bot/,
+  )
+  assert.equal(rt.state.capabilities?.items?.['bad-target'], undefined)
+
+  await assert.rejects(
+    rt.capabilitySave({ name: 'bad-mode', kind: 'skill', content: 'x', attachToBotId: 'chief', mode: 'invalid' }, { ui: true }),
+    /mode must be always or catalog/,
+  )
+  assert.equal(rt.state.capabilities?.items?.['bad-mode'], undefined)
+
+  await assert.rejects(
+    rt.capabilitySave({ name: 'bad-pack', kind: 'pack', items: ['test-first'], attachToBotId: 'chief', mode: 'always' }, { ui: true }),
+    /mode catalog/,
+  )
+  assert.equal(rt.state.capabilities?.items?.['bad-pack'], undefined)
+
+  // Non-Main Bot cannot attach to another Bot during save.
+  await assert.rejects(
+    rt.capabilitySave({ name: 'other-bot', kind: 'skill', content: 'x', attachToBotId: 'chief' }, { botId: 'worker' }),
+    /Only a Main Bot/,
+  )
+  assert.equal(rt.state.capabilities?.items?.['other-bot'], undefined)
+
+  // Valid one-step save + attach defaults to 'always'.
+  await rt.capabilityEndpoint('capability-save', {
+    name: 'quick-always',
+    kind: 'skill',
+    description: 'Always attached',
+    content: 'Use directly.',
+    attachToBotId: 'chief',
+  })
+  assert.ok(rt.state.capabilities.items['quick-always'])
+  assert.deepEqual(rt.state.bots.chief.capabilities, ['quick-always'])
+  assert.deepEqual(rt.state.bots.chief.packs, [])
+
+  // Explicit mode: 'catalog' saves and attaches to packs.
+  await rt.capabilityEndpoint('capability-save', {
+    name: 'quick-catalog',
+    kind: 'skill',
+    description: 'Catalog attached',
+    content: 'Load on demand.',
+    attachToBotId: 'chief',
+    mode: 'catalog',
+  })
+  assert.ok(rt.state.capabilities.items['quick-catalog'])
+  assert.deepEqual(rt.state.bots.chief.capabilities, ['quick-always'])
+  assert.deepEqual(rt.state.bots.chief.packs, ['quick-catalog'])
+
+  // Bot-initiated stdio MCP save + attach keeps approved=false until approved by user.
+  const savedMcp = await rt.capabilitySave({
+    ...mcp('bot-stdio'),
+    attachToBotId: 'worker',
+  }, { botId: 'worker' })
+  assert.equal(savedMcp.approved, false)
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['bot-stdio'])
+  await rt.reconcileCapabilities()
+  assert.equal(rt.capabilityStatusesView().worker['bot-stdio'].state, 'needs-approval')
+
+  // Save failure rolls back both state.capabilities and bot attachment atomically.
+  const origSave = rt.save
+  rt.save = async ({ stage }) => {
+    const undo = stage?.()
+    undo?.()
+    throw new Error('disk full')
+  }
+  await assert.rejects(
+    rt.capabilitySave({ name: 'rolled-back', kind: 'skill', content: 'nope', attachToBotId: 'helper' }, { ui: true }),
+    /disk full/,
+  )
+  rt.save = origSave
+  assert.equal(rt.state.capabilities.items['rolled-back'], undefined)
+  assert.deepEqual(rt.state.bots.helper.capabilities, [])
+  assert.deepEqual(rt.state.bots.helper.packs, [])
 })

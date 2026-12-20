@@ -102,7 +102,7 @@ test('apply registers listeners and effects in a fixed order', (t) => {
     'on agent/disposed',
     'on workspace/session-archived',
     'effect ds-bot: session pool',
-    'effect ds-bot: privacy cache',
+    'effect ds-bot: host-guard cache',
     'on tools/execute',
     'effect ds-bot: identity section',
     'prompt bot-team-rules 640',

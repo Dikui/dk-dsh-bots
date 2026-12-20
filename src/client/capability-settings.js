@@ -5,6 +5,7 @@ import { Segmented } from './motion.js'
 import { SelectMenu } from './select-menu.js'
 
 const blank = () => ({ name: '', kind: 'mcp', description: '', transport: 'stdio', command: '', argsText: '', envText: '{}', url: '', headersText: '{}', content: '', items: [] })
+export const blankCapability = (overrides = {}) => ({ ...blank(), ...overrides })
 const parseMap = (text, label) => {
   let value
   try { value = JSON.parse(text || '{}') } catch { throw new Error(t('{label} must be valid JSON.', { label })) }
@@ -30,8 +31,10 @@ function Field({ label, value, onChange, multiline = false, disabled = false, pl
     }))
 }
 
-function CapabilityForm({ draft, setDraft, items, actions, onClose }) {
+export function CapabilityForm({ draft, setDraft, items = [], actions, onClose, attachToBotId, mode = 'always', onSaved }) {
   const [error, setError] = useState('')
+  const targetBotId = draft.originalName === undefined ? (draft.attachToBotId ?? attachToBotId) : undefined
+  const resolvedMode = draft.mode ?? mode ?? 'always'
   const set = (key, value) => setDraft(previous => ({ ...previous, [key]: value }))
   const submit = async event => {
     event.preventDefault()
@@ -50,12 +53,17 @@ function CapabilityForm({ draft, setDraft, items, actions, onClose }) {
         payload.headers = parseMap(draft.headersText, t('Headers'))
       } else if (draft.kind === 'skill') payload.content = draft.content
       else payload.items = draft.items
+      if (targetBotId) {
+        payload.attachToBotId = targetBotId
+        payload.mode = resolvedMode
+      }
     } catch (failure) {
       setError(failure?.message ?? String(failure))
       return
     }
     try {
       await actions.saveCapability(payload)
+      void onSaved?.(payload)
       onClose()
     } catch (failure) {
       setError(failure?.message ?? String(failure))
@@ -74,6 +82,18 @@ function CapabilityForm({ draft, setDraft, items, actions, onClose }) {
         options: ['mcp', 'skill', 'pack'].map(kind => ({ value: kind, label: t(kind === 'mcp' ? 'MCP server' : kind === 'skill' ? 'Skill' : 'Pack') })),
         onChange: value => set('kind', value),
       })),
+    targetBotId ? h('div', { className: 'bt-set-row bt-bs-row' },
+      h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Attachment'))),
+      h(SelectMenu, {
+        className: 'bt-task-bot',
+        'aria-label': t('Attachment'),
+        value: resolvedMode,
+        options: [
+          { value: 'always', label: t('Always on') },
+          { value: 'catalog', label: t('In catalog') },
+        ],
+        onChange: value => set('mode', value),
+      })) : null,
     h(Field, { label: 'Description', value: draft.description, onChange: value => set('description', value) }),
     draft.kind === 'mcp' ? h('div', { className: 'bt-set-row bt-bs-row' },
       h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Connection'))),

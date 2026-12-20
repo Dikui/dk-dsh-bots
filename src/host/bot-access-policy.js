@@ -10,7 +10,8 @@ import {
   VAULT_SHELL_TOOL,
 } from './constants.js'
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
-import { isPrivateBot, resolveBotType, resolveSession } from './bot-identity.js'
+import { resolveBotType, resolveSession } from './bot-identity.js'
+import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 import { serviceOf } from './services.js'
 
 export const POLICY_BUCKETS = Object.freeze([
@@ -21,7 +22,7 @@ export const POLICY_BUCKETS = Object.freeze([
   'dsh-optional',
 ])
 
-export const POLICY_PROFILES = Object.freeze(['relay', 'task', 'private', 'standard'])
+export const POLICY_PROFILES = Object.freeze(['relay', 'task', 'standard'])
 
 export const WORKSPACE_TOOLS = new Set([
   'read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'bash',
@@ -112,7 +113,72 @@ export const DEFAULT_DSH_ACCESS = Object.freeze({
   allow: Object.freeze([]),
 })
 
+export const MAIN_GOVERNANCE_TOOLS = Object.freeze([
+  'create_bot',
+  'stop_bot',
+  'update_bot (all)',
+  'create_group',
+  'delete_group',
+  'goals',
+  'team_memory (write)',
+])
+
+export const NORMAL_GOVERNANCE_TOOLS = Object.freeze([
+  'delegate_work',
+  'update_bot (self)',
+  'team_memory (read)',
+])
+
 const own = (table, key) => (table != null && typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined)
+
+function capabilityEntryOf(savedItems, name) {
+  if (typeof name !== 'string' || name === '') return undefined
+  const saved = own(savedItems, name)
+  if (saved !== undefined) return saved
+  return own(BUILTIN_CAPABILITIES, name)
+}
+
+function isBuiltinOnlySkill(savedItems, name) {
+  return Object.hasOwn(BUILTIN_CAPABILITIES, name)
+    && !Object.hasOwn(savedItems ?? {}, name)
+    && BUILTIN_CAPABILITIES[name]?.kind === 'skill'
+}
+
+function libraryHasSkillEntry(savedItems, name, seen = new Set()) {
+  if (typeof name !== 'string' || name === '' || seen.has(name)) return false
+  seen.add(name)
+  const item = capabilityEntryOf(savedItems, name)
+  if (!item) return false
+  if (item.kind === 'skill') return true
+  if (item.kind === 'pack' && Array.isArray(item.items)) {
+    const savedHasPack = own(savedItems, name) !== undefined
+    return item.items.some(child => (
+      (savedHasPack || own(savedItems, child) === undefined)
+      && libraryHasSkillEntry(savedItems, child, seen)
+    ))
+  }
+  return false
+}
+
+/**
+ * Whether `sessionId`'s Bot owns any skill via live mounted capability skills
+ * or attached capabilities/packs/built-in catalog skills.
+ */
+export function hasBotOwnSkills(rt, sessionId, opts = {}) {
+  if (!rt || typeof sessionId !== 'string' || sessionId === '') return false
+  const resolved = opts.resolved ?? resolveSession(rt, sessionId)
+  if (resolved.kind === 'none' || resolved.profile === 'relay' || !resolved.botId) return false
+  const liveSkills = rt?.botCapabilitySkills?.(sessionId)
+  if (Array.isArray(liveSkills) && liveSkills.length > 0) return true
+  const bot = botRecordOf(rt, resolved.botId)
+  if (!bot) return false
+  const savedItems = rt?.state?.capabilities?.items
+  const attached = [
+    ...(Array.isArray(bot.capabilities) ? bot.capabilities : []),
+    ...(Array.isArray(bot.packs) ? bot.packs : []),
+  ]
+  return attached.some(name => libraryHasSkillEntry(savedItems, name))
+}
 
 function cleanToolPatternList(list) {
   if (!Array.isArray(list)) return []
@@ -126,6 +192,41 @@ function cleanToolPatternList(list) {
     out.push(clean)
   }
   return out
+}
+
+const DSH_ACCESS_KEYS = new Set(['mode', 'skills', 'deny', 'allow'])
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+/**
+ * Strictly validate user/Bot-supplied `dshAccess` input before normalizing it.
+ * Rejects non-plain objects, arrays, unknown keys, invalid modes, non-boolean
+ * `skills`, and non-array or non-string entries in `deny`/`allow`.
+ */
+export function validateDshAccessInput(raw) {
+  if (!isPlainObject(raw)) {
+    throw new Error('dshAccess must be a plain object.')
+  }
+  const unknown = Object.keys(raw).filter(key => !DSH_ACCESS_KEYS.has(key))
+  if (unknown.length > 0) {
+    throw new Error(`Unsupported dshAccess keys: ${unknown.join(', ')}. Allowed keys: mode, skills, deny, allow.`)
+  }
+  if (raw.mode !== undefined && raw.mode !== 'inherit' && raw.mode !== 'restrict') {
+    throw new Error('dshAccess.mode must be "inherit" or "restrict".')
+  }
+  if (raw.skills !== undefined && typeof raw.skills !== 'boolean') {
+    throw new Error('dshAccess.skills must be a boolean.')
+  }
+  for (const field of ['deny', 'allow']) {
+    if (raw[field] !== undefined && (!Array.isArray(raw[field]) || raw[field].some(item => typeof item !== 'string'))) {
+      throw new Error(`dshAccess.${field} must be an array of strings.`)
+    }
+  }
+  return normalizeDshAccess(raw)
 }
 
 export function normalizeDshAccess(raw) {
@@ -469,14 +570,16 @@ export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolve
 
   const botId = resolved?.botId
   const access = dshAccess ?? normalizeDshAccess(botRecordOf(rt, botId)?.dshAccess)
+  const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved })
+  const skillsBlocked = access.skills === false && toolName === 'skill' && !ownSkills
   if (
-    (access.skills === false && toolName === 'skill')
+    skillsBlocked
     || matchesDshDeny(rt, toolName, access, { isBotConnector: isBotConn, isOwnedTool: owned })
     || (botId && isBotConnectorDisabled(rt, botId, toolName, { isOwnedTool: owned, toolDef }))
   ) {
     return 'dsh-restricted'
   }
-  if (owned) return 'bot-owned'
+  if (owned || ownSkills) return 'bot-owned'
   if (UNOWNED_CONFLICT_TOOLS.has(toolName)) return 'conflict'
   if (TASK_HIDDEN_GLOBAL_SET.has(toolName)) {
     return 'dsh-restricted'
@@ -525,6 +628,7 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   const dshAccess = normalizeDshAccess(bot?.dshAccess)
   const isBotConn = isBotConnectorTool(rt, toolName, { toolDef: opts.toolDef })
   const isOwned = isBotConn || isBotOwnedToolName(rt, sessionId, toolName, held)
+  const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved })
   const bucket = classifyToolBucket(rt, sessionId, toolName, { resolved, held, dshAccess, toolDef: opts.toolDef })
   const isStandardNonExternal = resolved.profile === 'standard' && resolved.botType !== 'external'
 
@@ -568,7 +672,7 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   if (botId && isBotConnectorDisabled(rt, botId, toolName, { isOwnedTool: isOwned, toolDef: opts.toolDef })) {
     return denyResult(bucket, `Tool "${toolName}" is disabled for this Bot: its connector is switched off in DS Bot settings.`)
   }
-  if (dshAccess.skills === false && toolName === 'skill') {
+  if (dshAccess.skills === false && toolName === 'skill' && !ownSkills) {
     return denyResult(bucket, 'Skills are disabled for this Bot by dshAccess settings.')
   }
   if (matchesDshDeny(rt, toolName, dshAccess, { isBotConnector: isBotConn, isOwnedTool: isOwned })) {
@@ -637,6 +741,12 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   if (bucket === 'bot-owned') {
     if (toolName === 'group_relay') {
       return denyResult('bot-owned', 'Tool "group_relay" is only available in group relay sessions.')
+    }
+    if (ownSkills) {
+      if (opts.checkRoleHidden !== false && isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
+        return denyResult('bot-owned', `Tool "${toolName}" is not available in this Bot session.`)
+      }
+      return allowResult('bot-owned')
     }
     if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
       return allowResult('bot-owned')
@@ -743,8 +853,14 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
 
   if (HIDDEN_SECTIONS.has(sectionName)) return false
 
-  if (dshAccess.skills === false && (sectionName === 'bot-skills' || sectionName === 'tool:skill' || sectionName === 'skills' || sectionName === 'skill-catalog')) {
-    return false
+  if (dshAccess.skills === false) {
+    if (sectionName === 'skills' || sectionName === 'skill-catalog') return false
+    if (
+      (sectionName === 'bot-skills' || sectionName === 'tool:skill')
+      && !hasBotOwnSkills(rt, sessionId, { resolved })
+    ) {
+      return false
+    }
   }
   if (
     resolved.profile === 'relay'
@@ -856,23 +972,244 @@ export function evaluateCommand(rt, sessionId, commandName, opts = {}) {
   }
 }
 
+function attachmentModeMap(bot, savedItems) {
+  const modes = new Map()
+  const setMode = (name, mode) => {
+    if (typeof name !== 'string' || name === '') return
+    if (modes.get(name) === 'always') return
+    modes.set(name, mode)
+  }
+  const visit = (name, tier, seen = new Set()) => {
+    if (typeof name !== 'string' || name === '' || seen.has(name)) return
+    seen.add(name)
+    const item = capabilityEntryOf(savedItems, name)
+    if (!item) return
+    setMode(name, tier)
+    if (item.kind === 'pack' && Array.isArray(item.items)) {
+      const savedHasPack = own(savedItems, name) !== undefined
+      for (const child of item.items) {
+        if (!savedHasPack && own(savedItems, child) !== undefined) continue
+        const childTier = tier === 'always' && isBuiltinOnlySkill(savedItems, child) ? 'catalog' : tier
+        visit(child, childTier, seen)
+      }
+    }
+  }
+  for (const name of Array.isArray(bot?.capabilities) ? bot.capabilities : []) visit(name, 'always')
+  for (const name of Array.isArray(bot?.packs) ? bot.packs : []) visit(name, 'catalog')
+  return modes
+}
+
+function buildEquipment(rt, bot, { botType, isMain, dshAccess, dshMcpServers, pluginInventory, dshSkills }) {
+  const savedItems = rt?.state?.capabilities?.items ?? {}
+  const modeByName = attachmentModeMap(bot, savedItems)
+  const dshSkillsInherited = dshAccess.skills !== false
+  const explicitSkillDeny = matchesDshDeny(rt, 'skill', dshAccess, { isBotConnector: false, isOwnedTool: true })
+  const globalSkillDeny = matchesDshDeny(rt, 'skill', dshAccess, { isBotConnector: false, isOwnedTool: false })
+
+  const ownedSkillNames = new Set()
+  const skills = []
+
+  const builtinSkillItems = Object.values(BUILTIN_CAPABILITIES)
+    .filter(item => item?.kind === 'skill' && !Object.hasOwn(savedItems, item.name))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  for (const item of builtinSkillItems) {
+    ownedSkillNames.add(item.name)
+    const mode = modeByName.get(item.name) ?? 'off'
+    if (mode === 'off') {
+      skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'off', effective: false })
+    } else if (explicitSkillDeny) {
+      skills.push({ id: item.name, name: item.name, source: 'builtin', mode, effective: false, blockedReason: 'skill tool is denied by dshAccess.deny' })
+    } else if (mode === 'always') {
+      skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'always', effective: false, blockedReason: 'Built-in catalog skills require catalog mode' })
+    } else {
+      skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'catalog', effective: true })
+    }
+  }
+
+  const customSkillItems = Object.values(savedItems)
+    .filter(item => item?.kind === 'skill' && typeof item.name === 'string' && item.name !== '')
+    .sort((a, b) => a.name.localeCompare(b.name))
+  for (const item of customSkillItems) {
+    ownedSkillNames.add(item.name)
+    const mode = modeByName.get(item.name) ?? 'off'
+    if (mode === 'off') {
+      skills.push({ id: item.name, name: item.name, source: 'custom', mode: 'off', effective: false })
+    } else if (explicitSkillDeny) {
+      skills.push({ id: item.name, name: item.name, source: 'custom', mode, effective: false, blockedReason: 'skill tool is denied by dshAccess.deny' })
+    } else {
+      skills.push({ id: item.name, name: item.name, source: 'custom', mode, effective: true })
+    }
+  }
+
+  let dshSkillBlockedReason
+  if (!dshSkillsInherited) {
+    dshSkillBlockedReason = 'dshAccess.skills is disabled'
+  } else if (globalSkillDeny) {
+    dshSkillBlockedReason = 'skill tool is denied by dshAccess.deny'
+  } else if (botType === 'external') {
+    dshSkillBlockedReason = 'External Bots do not inherit DSH global skills'
+  } else if (dshAccess.mode !== 'inherit') {
+    dshSkillBlockedReason = 'dshAccess.mode is restrict'
+  }
+
+  const seenDshSkills = new Set()
+  const globalSkills = Array.isArray(dshSkills) ? dshSkills : []
+  const sortedGlobalSkills = globalSkills
+    .filter(entry => typeof entry?.name === 'string' && entry.name.trim() !== '')
+    .map(entry => entry.name.trim())
+    .sort((a, b) => a.localeCompare(b))
+  for (const name of sortedGlobalSkills) {
+    if (seenDshSkills.has(name)) continue
+    seenDshSkills.add(name)
+    skills.push({
+      id: ownedSkillNames.has(name) ? `dsh:${name}` : name,
+      name,
+      source: 'dsh',
+      mode: dshSkillBlockedReason ? 'off' : 'always',
+      effective: dshSkillBlockedReason === undefined,
+      ...(dshSkillBlockedReason ? { blockedReason: dshSkillBlockedReason } : {}),
+    })
+  }
+
+  const excludedServers = excludedMcpServersOf(dshAccess)
+  const allowList = Array.isArray(dshAccess.allow) ? dshAccess.allow : []
+  const deniedPluginIds = new Set(
+    (Array.isArray(dshAccess.deny) ? dshAccess.deny : [])
+      .map(parsePluginExcludeId)
+      .filter(Boolean)
+      .map(normalizeOptionalPluginId),
+  )
+
+  const tools = []
+  const mcpServers = Array.isArray(dshMcpServers) ? dshMcpServers : listDshMcpServers(rt)
+  for (const server of mcpServers) {
+    if (typeof server !== 'string' || server === '') continue
+    const explicitAllow = allowList.some(pattern => (
+      pattern === `mcp:${server}`
+      || parseMcpExcludeServer(pattern) === server
+      || (typeof pattern === 'string' && pattern.startsWith(`mcp__${server}__`))
+    ))
+    const denied = excludedServers.has(server)
+      || matchesDshDeny(rt, `mcp__${server}__load_tools`, dshAccess, { isBotConnector: false })
+    const enabled = !denied && botType !== 'external' && (dshAccess.mode === 'inherit' || explicitAllow)
+    tools.push({ id: `mcp:${server}`, name: server, kind: 'mcp', source: 'dsh', enabled })
+  }
+
+  const resolvedInventory = pluginInventory !== undefined
+    ? sanitizePluginInventory(pluginInventory)
+    : syncPluginInventory(rt)
+  const seenPluginKeys = new Set()
+  const isPluginEnabledForBot = (entry, normEntry, normMod) => {
+    if (entry.enabled === false) return false
+    if (deniedPluginIds.has(normEntry) || deniedPluginIds.has(normMod)) return false
+    const pluginRule = own(OPTIONAL_B_PLUGIN_TOOLS, normMod) ?? own(OPTIONAL_B_PLUGIN_TOOLS, normEntry)
+    if (!pluginRule) return true
+    if (botType === 'external') return false
+    if (dshAccess.mode === 'inherit') return true
+    return allowList.some(pattern => (
+      pluginRule.exact.some(exact => matchesToolPattern(exact, pattern))
+      || pluginRule.prefixes.some(prefix => matchesToolPattern(`${prefix}x`, pattern))
+    ))
+  }
+  for (const entry of resolvedInventory.entries) {
+    const pluginId = entry.entryId ?? entry.moduleName ?? entry.name
+    if (!pluginId) continue
+    const label = entry.label ?? entry.name ?? entry.entryId ?? entry.moduleName
+    const normEntry = normalizeOptionalPluginId(entry.entryId ?? '')
+    const normMod = normalizeOptionalPluginId(entry.moduleName ?? '')
+    if (normEntry) seenPluginKeys.add(normEntry)
+    if (normMod) seenPluginKeys.add(normMod)
+    tools.push({
+      id: `plugin:${pluginId}`,
+      name: label,
+      kind: 'plugin',
+      source: 'dsh',
+      enabled: isPluginEnabledForBot(entry, normEntry, normMod),
+    })
+  }
+  for (const [pluginId, mounted] of Object.entries(resolvedInventory.optionalPlugins ?? {})) {
+    if (mounted !== true) continue
+    const canonical = normalizeOptionalPluginId(pluginId)
+    if (seenPluginKeys.has(canonical)) continue
+    seenPluginKeys.add(canonical)
+    tools.push({
+      id: `plugin:${pluginId}`,
+      name: pluginId,
+      kind: 'plugin',
+      source: 'dsh',
+      enabled: isPluginEnabledForBot({ enabled: true }, canonical, canonical),
+    })
+  }
+
+  const customMcpItems = Object.values(savedItems)
+    .filter(item => item?.kind === 'mcp' && typeof item.name === 'string' && item.name !== '')
+    .sort((a, b) => a.name.localeCompare(b.name))
+  for (const item of customMcpItems) {
+    const transport = item.transport === 'streamable-http' ? 'streamable-http' : 'stdio'
+    const approved = transport === 'streamable-http' ? true : item.approved === true
+    const enabled = modeByName.has(item.name)
+    tools.push({
+      id: item.name,
+      name: item.name,
+      kind: 'mcp',
+      source: 'custom',
+      enabled,
+      approved,
+      transport,
+    })
+  }
+
+  return {
+    governanceTools: isMain ? [...MAIN_GOVERNANCE_TOOLS] : [...NORMAL_GOVERNANCE_TOOLS],
+    hardConflictTools: [...HARD_CONFLICT_TOOLS].sort(),
+    dshSkillsInherited,
+    skills,
+    tools,
+  }
+}
+
+function syncPluginInventory(rt) {
+  const ctx = rt?.ctx
+  const inventory = serviceOf(ctx, 'pluginInventory')
+  const entries = inventoryEntriesFromSync(inventory)
+  const optionalPlugins = {}
+  for (const [pluginId, serviceName] of Object.entries(OPTIONAL_B_PLUGIN_SERVICES)) {
+    optionalPlugins[pluginId] = serviceOf(ctx, serviceName) !== undefined || inventoryHasPlugin(entries, pluginId)
+  }
+  return sanitizePluginInventory({
+    available: inventory !== undefined && inventory !== null,
+    entries,
+    optionalPlugins,
+  })
+}
+
+async function readDshGlobalSkills(rt) {
+  const skillsSvc = serviceOf(rt?.ctx, 'skills')
+  if (typeof skillsSvc?.list !== 'function') return []
+  try {
+    const list = await skillsSvc.list()
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
 /**
  * Describe a Bot's identity and effective access policy configuration.
  */
-export function describeBot(rt, botId) {
+export function describeBot(rt, botId, opts = {}) {
   const bot = botRecordOf(rt, botId)
   if (!bot) return undefined
   const id = typeof bot.id === 'string' && bot.id !== '' ? bot.id : botId
   const botType = resolveBotType(rt, bot)
-  const isPrivate = botType === 'private' || isPrivateBot(bot)
-  const profile = isPrivate ? 'private' : 'standard'
+  const profile = 'standard'
+  const isMain = rt?.isMain?.(id) === true
   const dshAccess = normalizeDshAccess(bot.dshAccess)
   return {
     botId: id,
     botType,
     profile,
-    isPrivate,
-    isMain: rt?.isMain?.(id) === true,
+    isMain,
     dshAccess,
     connectorOff: connectorPrefixesFor(rt, id),
     pluginDenied: {
@@ -882,6 +1219,14 @@ export function describeBot(rt, botId) {
     },
     computerLevel: bot.computer?.level ?? 'off',
     inheritStandardDshTools: INHERIT_STANDARD_DSH_TOOLS,
+    equipment: buildEquipment(rt, bot, {
+      botType,
+      isMain,
+      dshAccess,
+      dshMcpServers: opts.dshMcpServers,
+      pluginInventory: opts.pluginInventory,
+      dshSkills: opts.dshSkills,
+    }),
   }
 }
 
@@ -960,13 +1305,22 @@ export function botAccessRoutes(rt) {
             ? body.id.trim()
             : ''
         if (!rawId) throw Object.assign(new Error('Bot id is required'), { code: 'bot/invalid' })
-        const described = describeBot(rt, rawId)
-        if (!described) throw Object.assign(new Error(`Bot not found: ${rawId}`), { code: 'bot/not-found' })
-        const inventory = await readPluginInventory(rt)
+        if (!botRecordOf(rt, rawId)) throw Object.assign(new Error(`Bot not found: ${rawId}`), { code: 'bot/not-found' })
+        const [inventory, dshSkills] = await Promise.all([
+          readPluginInventory(rt),
+          readDshGlobalSkills(rt),
+        ])
+        const sanitizedInventory = sanitizePluginInventory(inventory)
+        const dshMcpServers = listDshMcpServers(rt)
+        const described = describeBot(rt, rawId, {
+          dshMcpServers,
+          pluginInventory: sanitizedInventory,
+          dshSkills,
+        })
         return {
           ...described,
-          dshMcpServers: listDshMcpServers(rt),
-          pluginInventory: sanitizePluginInventory(inventory),
+          dshMcpServers,
+          pluginInventory: sanitizedInventory,
         }
       },
     },

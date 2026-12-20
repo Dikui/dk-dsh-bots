@@ -21,6 +21,7 @@ import {
   makeTailContext,
 } from './request-registry.js'
 import { SecretTail } from './secret-card.js'
+import { ConfigProposalTail } from './config-proposal-card.js'
 import { IntoTranscript, RequestTail } from './transcript-tail.js'
 import { ViewTail } from './widget-cell.js'
 
@@ -89,6 +90,12 @@ export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
     order: TAIL_ORDER.REQUEST_SECRET,
     scope: 'dm',
     render: ctx => h(SecretTail, { ctx }),
+  },
+  {
+    kind: 'propose_bot_config',
+    order: TAIL_ORDER.CONFIG_PROPOSAL,
+    scope: 'dm',
+    render: ctx => h(ConfigProposalTail, { ctx }),
   },
   {
     kind: 'browser_handoff',

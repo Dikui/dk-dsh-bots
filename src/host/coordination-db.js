@@ -4599,7 +4599,7 @@ export function openCoordinationDb({
           logicalAddress: `foreground:${botId}`,
           sessionId: fgSession,
           workspaceDir: bot.workDir,
-          privacyScoped: bot.private === true || bot.privacy === true,
+          privacyScoped: false,
           meta: { migratedFrom: 'state.bots' },
         })
         trackWork(fgRes)
@@ -4646,7 +4646,7 @@ export function openCoordinationDb({
             title: task.title,
             originKind: task.origin ?? 'task',
             imOrigin: task.imOrigin,
-            privacyScoped: bot.private === true || bot.privacy === true,
+            privacyScoped: false,
             sessionId: task.sessionId,
             workspaceDir: task.workDir ?? bot.workDir,
             meta: { migratedFrom: 'bot.tasks', legacyTaskId: task.id, legacyStatus: task.status },
@@ -4724,7 +4724,7 @@ export function openCoordinationDb({
           title: lw.goal,
           originKind: 'bot',
           imOrigin: lw.imOrigin,
-          privacyScoped: bot?.private === true || bot?.privacy === true,
+          privacyScoped: false,
           sessionId: resolvedSessionId,
           // A v1 work that handed part of itself on (`open` child ids) was mid-delegation,
           // never bare exchange bookkeeping: the marker survives the migration so restart
@@ -4940,7 +4940,7 @@ export function openCoordinationDb({
               childWorkId: mWorkId,
               callerBotId,
               calleeBotId: memberBotId,
-              visibleScope: bots[memberBotId]?.privacy === true ? 'private' : 'room',
+              visibleScope: 'room',
               roomId,
               waitId: batchWaitId,
               meta: { migratedFrom: 'state.roomBatches' },

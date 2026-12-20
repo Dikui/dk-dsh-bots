@@ -686,7 +686,7 @@ export function install(rt) {
       if (!db || db.readonly || db.isClosed()) return
       if (!ended && !db.getForegroundWork(botId)) {
         const bot = rt.state?.bots?.[botId]
-        db.ensureForegroundWork({ botId, sessionId, workspaceDir: bot?.workDir, privacyScoped: bot?.private === true || bot?.privacy === true })
+        db.ensureForegroundWork({ botId, sessionId, workspaceDir: bot?.workDir, privacyScoped: false })
       }
       db.noteForegroundTurn(botId, sessionId, turn, { ended })
     } catch (error) {
@@ -865,7 +865,7 @@ export function install(rt) {
           botId,
           sessionId: fgSession,
           workspaceDir: bot.workDir,
-          privacyScoped: bot.private === true || bot.privacy === true,
+          privacyScoped: false,
         })
         if (fgSession && work.sessionId !== fgSession) {
           coordDb.rebindSession(work.workId, fgSession)

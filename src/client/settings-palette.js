@@ -33,9 +33,6 @@ export const SEARCH_ENTRIES = [
   { id: 'memory-review', label: 'Automatic memory review', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review', expandAdvanced: true, requiresMemoryReview: true, keywords: 'model memory review provider automatic 自动记忆审查 自动审查 记忆 审查 模型' },
   { id: 'memory-review-model', label: 'Automatic memory review model', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review-model', expandAdvanced: true, requiresMemoryReview: true, keywords: 'memory review model provider 自动记忆审查模型 记忆审查模型 模型' },
   { id: 'learning-proposals', label: 'Automatic learning proposals', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'learning-proposals', expandAdvanced: true, keywords: 'learning proposals auto dream skill agents 自动学习 学习 提案 建议 技能' },
-  { id: 'memory-limit-group', label: 'Group memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-group', expandAdvanced: true, keywords: 'group memory size limit characters 群记忆上限 群聊记忆 记忆大小 容量' },
-  { id: 'memory-limit-bot', label: 'Bot memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-bot', expandAdvanced: true, keywords: 'bot memory size limit characters Bot 记忆上限 记忆大小 容量' },
-  { id: 'memory-limit-team', label: 'Team memory size', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-limit-team', expandAdvanced: true, keywords: 'team memory size limit characters 团队记忆上限 团队记忆 记忆大小 容量' },
   { id: 'background', label: 'Background commands after (seconds)', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'background-after', expandAdvanced: true, keywords: 'background work commands after seconds timeout 后台任务 后台命令 后台 运行 超时 秒' },
   { id: 'notifications', label: 'Notifications', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'notifications', expandAdvanced: true, requiresDshItem: 'notifications', keywords: 'notify alert desktop badge mute sound system notifications 通知 提醒 桌面通知 角标 静音 提示音' },
 
@@ -47,7 +44,7 @@ export const SEARCH_ENTRIES = [
   { id: 'bot-models', label: 'Batch switch', group: 'Models', page: 'bot-models', icon: 'bot-models', isPage: true, keywords: 'batch switch models bot models bots 批量切换 模型 Bot 模型' },
 
   // Team
-  { id: 'bots', label: 'Bots', group: 'Team', page: 'bots', icon: 'bots', isPage: true, keywords: 'main bot create private list 机器人 主bot 新建 隐私' },
+  { id: 'bots', label: 'Bots', group: 'Team', page: 'bots', icon: 'bots', isPage: true, keywords: 'main bot create list 机器人 主bot 新建' },
   { id: 'main-bots', label: 'Main Bots', group: 'Team', section: 'Bots', page: 'bots', icon: 'bots', settingId: 'main-bots', keywords: 'main bot primary tile default bot 主 Bot 主磁贴 默认机器人' },
   { id: 'new-bot', label: 'New Bot', group: 'Team', section: 'Bots', page: 'bots', target: 'new', icon: 'bots', keywords: 'create add new bot 新建 Bot 创建机器人' },
   { id: 'groups', label: 'Group chats', group: 'Team', page: 'groups', icon: 'groups', isPage: true, keywords: 'room members admin group create 群聊 群组 成员 管理员' },

@@ -1097,8 +1097,8 @@ export function install(rt) {
               work = coordDb.ensureForegroundWork({
                 botId: fgBot.id,
                 sessionId: sessionId ?? rt.chatOf?.(fgBot.id) ?? fgBot.sessionId ?? null,
-                privacyScoped: fgBot.private === true,
-                visibility: fgBot.private === true ? 'private' : 'private',
+                privacyScoped: false,
+                visibility: 'private',
               }).work
               workId = work.workId
             } catch (error) {

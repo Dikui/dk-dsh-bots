@@ -396,7 +396,7 @@ export function install(rt) {
     const room = rt.roomOf(roomId)
     const bot = rt.botOf(botId)
     if (selection === undefined || selection.roomId !== roomId || selection.botId !== botId
-      || !room?.members.includes(botId) || bot === undefined || bot.private === true || bot.privacy === true
+      || !room?.members.includes(botId) || bot === undefined
       || room.sessions?.[botId] !== selection.sessionId) throw missing('The group activity is no longer available')
     return selection
   }
@@ -470,7 +470,7 @@ export function install(rt) {
     await rt.load()
     const room = rt.roomOf(roomId)
     const bot = rt.botOf(botId)
-    if (!room?.members.includes(botId) || bot === undefined || bot.private === true || bot.privacy === true) throw missing('Group member not found')
+    if (!room?.members.includes(botId) || bot === undefined) throw missing('Group member not found')
     const sessionId = room.sessions?.[botId]
     const owner = rt.groupOwners.get(sessionId)
     const pinnedTurn = handle === undefined ? undefined : resolveActivity({ roomId, botId, handle }).turn

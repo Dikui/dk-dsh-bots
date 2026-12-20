@@ -1608,8 +1608,7 @@ export function install(rt) {
 
   const forgetBotTasks = (bot) => {
     // Do NOT delete `bot.tasks` here: `roster.js:deleteBot` reads `openSessions(bot)`
-    // immediately after to archive memory, preserve `privateArchives[].sessionIds`,
-    // release sessions, and await `deleteSegmentNotes`.
+    // immediately after to archive memory, release sessions, and await `deleteSegmentNotes`.
     forgetTaskSession(bot?.id)
     if (typeof bot?.id === 'string' && bot.id !== '') reissuedRpcIds.delete(`bot:${bot.id}`)
     forgetTaskSession(rt.chatOf?.(bot?.id))

@@ -9,6 +9,13 @@ const { outputFiles } = await build({
     contents: [
       "export * from './src/client/bot-dsh-access.js'",
       "export { BotSettingsForm } from './src/client/bot-settings.js'",
+      "export { BotEquipmentPanel } from './src/client/details-drawer.js'",
+      "export { CapabilityForm } from './src/client/capability-settings.js'",
+      "export { ModelMenu } from './src/client/model-menu.js'",
+      "export { WorkingFolders } from './src/client/folder-menu.js'",
+      "export { PermissionPicker } from './src/client/permission-picker.js'",
+      "export { Segmented } from './src/client/motion.js'",
+      "export { SelectMenu } from './src/client/select-menu.js'",
       "export { Choice, SettingCard, SettingRow, Switch } from './src/client/ui/controls.js'",
       "export { SETTINGS_PANEL_IDS } from './src/client/team-core/actions.js'",
     ].join('; '),
@@ -46,6 +53,11 @@ const react = {
   useCallback: fn => fn,
   useRef: current => ({ current }),
   useId: () => 'id',
+  useSyncExternalStore: (_sub, get) => get(),
+  createContext: defaultValue => ({ Provider: Symbol('Provider'), Consumer: Symbol('Consumer'), _currentValue: defaultValue }),
+  useContext: ctx => ctx?._currentValue,
+  forwardRef: fn => fn,
+  memo: fn => fn,
 }
 
 const mod = { exports: {} }
@@ -60,7 +72,14 @@ runInNewContext(outputFiles[0].text, {
 
 const {
   BotDshAccessCard,
+  BotEquipmentPanel,
   BotSettingsForm,
+  CapabilityForm,
+  ModelMenu,
+  WorkingFolders,
+  PermissionPicker,
+  Segmented,
+  SelectMenu,
   Choice,
   Switch,
   SETTINGS_PANEL_IDS,
@@ -73,7 +92,7 @@ const {
 } = mod.exports
 
 const plain = value => JSON.parse(JSON.stringify(value))
-const OPAQUE = new Set([Choice, Switch])
+const OPAQUE = new Set([Choice, Switch, ModelMenu, WorkingFolders, PermissionPicker, Segmented, SelectMenu])
 function walk(node, found = []) {
   if (Array.isArray(node)) {
     for (const child of node) walk(child, found)
@@ -235,15 +254,16 @@ test('BotDshAccessCard renders mode, skills, per-Bot toggles, rule chips, read-o
   assert.deepEqual(patches.at(-1), ['b1', { dshAccess: { mode: 'inherit', skills: true, deny: ['mcp:github'], allow: ['custom_tool'] } }])
 })
 
-test('BotDshAccessCard respects read-only mode and explains private Bot isolation', () => {
+test('BotDshAccessCard respects read-only mode even if legacy private flags are present', () => {
   const tree = render(BotDshAccessCard, {
-    bot: { id: 'priv', name: 'Private', private: true, dshAccess: { mode: 'inherit', skills: true, deny: ['x'], allow: [] } },
+    bot: { id: 'priv', name: 'Legacy', private: true, dshAccess: { mode: 'inherit', skills: true, deny: ['x'], allow: [] } },
     roster: { revision: 1, readOnly: true },
     actions: { updateBot: () => true },
     disabled: true,
     describeData: { botId: 'priv', isPrivate: true, dshMcpServers: ['notion'], pluginInventory: { available: false, entries: [], optionalPlugins: {} } },
   })
-  assert.ok(textOf(tree).includes('Private Bots stay isolated from DSH tools and plugins.'))
+  assert.equal(textOf(tree).includes('Private Bots stay isolated from DSH tools and plugins.'), false)
+  assert.ok(textOf(tree).includes('Inherits DSH tools, skills, and plugins unless blocked below.'))
   assert.equal(tree.find(n => n.type === Choice && n.props.label === 'Access mode').props.disabled, true)
   assert.equal(tree.find(n => n.type === Switch && n.props.label === 'DSH skills').props.disabled, true)
   assert.equal(tree.find(n => n.type === 'button' && n.props['aria-label'] === 'Remove rule x').props.disabled, true)
@@ -273,4 +293,202 @@ test('BotSettingsForm mounts BotDshAccessCard, calls actions.describeBot on moun
   for (const kept of ['bots', 'models', 'capabilities']) {
     assert.equal(SETTINGS_PANEL_IDS.has(kept), true, `${kept} should stay in SETTINGS_PANEL_IDS`)
   }
+})
+
+test('BotEquipmentPanel renders unified skills badges, dims only DSH rows when inheritance is off, and differentiates Normal vs Main governance tools', async () => {
+  const patches = []
+  const capCalls = []
+  const actions = {
+    updateBot: async (id, patch) => { patches.push([id, plain(patch)]); return true },
+    setBotCapability: async (...args) => { capCalls.push(args); return true },
+    saveCapability: async () => true,
+    approveCapability: async () => true,
+  }
+  const makeDescribe = ({ isMain, dshSkillsInherited }) => ({
+    botId: isMain ? 'main' : 'norm',
+    isMain,
+    dshAccess: { mode: 'inherit', skills: dshSkillsInherited, deny: [], allow: [] },
+    equipment: {
+      governanceTools: isMain
+        ? ['create_bot', 'stop_bot', 'update_bot (all)', 'create_group', 'delete_group', 'goals', 'team_memory (write)']
+        : ['delegate_work', 'update_bot (self)', 'team_memory (read)'],
+      hardConflictTools: ['dsh_global_only_tool'],
+      dshSkillsInherited,
+      skills: [
+        { id: 'builtin-skill', name: 'builtin-skill', source: 'builtin', mode: 'catalog', effective: true },
+        { id: 'custom-skill', name: 'custom-skill', source: 'custom', mode: 'always', effective: true },
+        { id: 'global-skill', name: 'global-skill', source: 'dsh', mode: dshSkillsInherited ? 'always' : 'off', effective: dshSkillsInherited, ...(dshSkillsInherited ? {} : { blockedReason: 'dshAccess.skills is disabled' }) },
+      ],
+      tools: [
+        { id: 'mcp:notion', name: 'notion', kind: 'mcp', source: 'dsh', enabled: true },
+      ],
+    },
+  })
+
+  const normTree = render(BotEquipmentPanel, {
+    bot: { id: 'norm', name: 'Worker', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] } },
+    roster: { mainBotId: 'main', mainBotIds: ['main'], revision: 1, capabilities: [], secrets: [{ name: 'API_KEY', scope: ['norm'] }, { name: 'OTHER_KEY', scope: ['main'] }] },
+    actions,
+    run: p => p,
+    describeData: makeDescribe({ isMain: false, dshSkillsInherited: true }),
+  })
+  const normText = textOf(normTree)
+  assert.ok(normText.includes('DSH'))
+  assert.ok(normText.includes('Built-in'))
+  assert.ok(normText.includes('Custom'))
+  assert.ok(normText.includes('Normal Bot'))
+  assert.ok(normText.includes('delegate_work'))
+  assert.ok(!normText.includes('create_bot'))
+  assert.ok(normText.includes('dsh_global_only_tool'))
+
+  // Toggle DSH skills off -> only DSH skill row is dimmed/disabled; Built-in and Custom remain active.
+  const skillsSwitch = normTree.find(n => n.type === Switch && n.props.label === 'Inherit DSH skills')
+  await skillsSwitch.props.onChange(false)
+  assert.deepEqual(patches.at(-1), ['norm', { dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] } }])
+
+  reactState.cursor = 0
+  reactState.effects = []
+  const offTree = walk(BotEquipmentPanel({
+    bot: { id: 'norm', name: 'Worker', dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] } },
+    roster: { mainBotId: 'main', mainBotIds: ['main'], revision: 2, capabilities: [] },
+    actions,
+    run: p => p,
+    describeData: makeDescribe({ isMain: false, dshSkillsInherited: false }),
+  }))
+  const dshRow = offTree.find(n => n.props?.['data-skill-source'] === 'dsh')
+  const builtinRow = offTree.find(n => n.props?.['data-skill-source'] === 'builtin')
+  const customRow = offTree.find(n => n.props?.['data-skill-source'] === 'custom')
+  assert.equal(dshRow.props['data-dimmed'], 'true')
+  assert.equal(builtinRow.props['data-dimmed'], undefined)
+  assert.equal(customRow.props['data-dimmed'], undefined)
+  assert.ok(walk(dshRow.props.children).filter(n => n.type === 'button').every(b => b.props.disabled === true))
+  assert.ok(walk(builtinRow.props.children).filter(n => n.type === 'button').every(b => b.props.disabled === false))
+  assert.ok(walk(customRow.props.children).filter(n => n.type === 'button').every(b => b.props.disabled === false))
+  const builtinSeg = walk(builtinRow.props.children).find(n => n.type === Segmented)
+  assert.deepEqual(builtinSeg.props.children.map(textOf), ['In catalog', 'Off'])
+  const customSeg = walk(customRow.props.children).find(n => n.type === Segmented)
+  customSeg.props.children.find(b => textOf(b) === 'In catalog').props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(capCalls.at(-1), ['norm', 'custom-skill', true, 'catalog'])
+
+  // Main Bot renders Main governance tools instead of Normal governance tools.
+  const mainTree = render(BotEquipmentPanel, {
+    bot: { id: 'main', name: 'Chief', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] } },
+    roster: { mainBotId: 'main', mainBotIds: ['main'], revision: 1, capabilities: [] },
+    actions,
+    run: p => p,
+    describeData: makeDescribe({ isMain: true, dshSkillsInherited: true }),
+  })
+  assert.ok(textOf(mainTree).includes('Main Bot'))
+  assert.ok(textOf(mainTree).includes('create_bot'))
+  assert.ok(textOf(mainTree).includes('team_memory (write)'))
+  assert.ok(!textOf(mainTree).includes('delegate_work'))
+})
+
+test('BotEquipmentPanel supports + New Skill / + New MCP with attachToBotId, inline stdio Allow button, and collapsible security without <details>', async () => {
+  const saved = []
+  const approved = []
+  const patches = []
+  const actions = {
+    updateBot: async (id, patch) => { patches.push([id, plain(patch)]); return true },
+    setBotCapability: async () => true,
+    saveCapability: async (payload) => { saved.push(plain(payload)); return true },
+    approveCapability: async (name) => { approved.push(name); return true },
+  }
+  const describeData = {
+    botId: 'b1',
+    isMain: false,
+    dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] },
+    equipment: {
+      governanceTools: ['delegate_work', 'update_bot (self)', 'team_memory (read)'],
+      hardConflictTools: [],
+      dshSkillsInherited: true,
+      skills: [],
+      tools: [
+        { id: 'local-stdio', name: 'local-stdio', kind: 'mcp', source: 'custom', enabled: true, approved: false, transport: 'stdio' },
+        { id: 'ok-stdio', name: 'ok-stdio', kind: 'mcp', source: 'custom', enabled: true, approved: true, transport: 'stdio' },
+        { id: 'http-mcp', name: 'http-mcp', kind: 'mcp', source: 'custom', enabled: false, approved: true, transport: 'streamable-http' },
+        { id: 'mcp:github', name: 'github', kind: 'mcp', source: 'dsh', enabled: true },
+      ],
+    },
+  }
+  const bot = { id: 'b1', name: 'Builder', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] } }
+  const roster = { mainBotId: 'm1', mainBotIds: ['m1'], revision: 1, capabilities: [], secrets: [{ name: 'TOK', scope: 'all' }] }
+
+  const tree = render(BotEquipmentPanel, { bot, roster, actions, run: p => p, describeData })
+  // Only unapproved stdio MCP surfaces inline Allow button.
+  const allowButtons = tree.filter(n => n.type === 'button' && textOf(n) === 'Allow')
+  assert.equal(allowButtons.length, 1)
+  allowButtons[0].props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(approved, ['local-stdio'])
+
+  // DSH MCP switch toggles via dshAccess.
+  const githubSwitch = tree.find(n => n.type === Switch && n.props.label === 'github')
+  await githubSwitch.props.onChange(false)
+  assert.deepEqual(patches.at(-1), ['b1', { dshAccess: { mode: 'inherit', skills: true, deny: ['mcp:github'], allow: [] } }])
+
+  // Collapsible Security & External uses <button aria-expanded>, never <details>.
+  assert.equal(tree.some(n => n.type === 'details'), false)
+  const secToggle = tree.find(n => n.type === 'button' && typeof n.props?.['aria-expanded'] === 'boolean')
+  assert.equal(secToggle.props['aria-expanded'], false)
+  secToggle.props.onClick()
+  reactState.cursor = 0
+  reactState.effects = []
+  const openSecTree = walk(BotEquipmentPanel({ bot, roster, actions, run: p => p, describeData }))
+  assert.equal(openSecTree.find(n => n.type === 'button' && typeof n.props?.['aria-expanded'] === 'boolean').props['aria-expanded'], true)
+  const secText = textOf(openSecTree.find(n => n.props?.['data-equip-block'] === 'security'))
+  assert.ok(secText.includes('Normal Bot'))
+  assert.ok(secText.includes('Host Self-Protection'))
+  assert.ok(secText.includes('host-guard.js'))
+  assert.ok(secText.includes('TOK'))
+  assert.ok(secText.includes('No Edge grants configured.'))
+
+  // + New Skill opens CapabilityForm preset to skill and submits attachToBotId + mode.
+  const rerender = () => {
+    reactState.cursor = 0
+    reactState.effects = []
+    return walk(BotEquipmentPanel({ bot, roster, actions, run: p => p, describeData }))
+  }
+  const newSkillBtn = rerender().find(n => n.type === 'button' && textOf(n).includes('New Skill'))
+  newSkillBtn.props.onClick()
+  const skillTree = rerender()
+  const skillForm = skillTree.find(n => n.type === CapabilityForm)
+  assert.equal(skillForm.props.attachToBotId, 'b1')
+  assert.equal(skillForm.props.draft.kind, 'skill')
+  const nameInput = skillTree.find(n => n.type === 'input' && n.props.placeholder === 'my-tool')
+  nameInput.props.onChange({ target: { value: 'research-skill' } })
+  const attachSel = skillTree.find(n => n.type === SelectMenu && n.props['aria-label'] === 'Attachment')
+  attachSel.props.onChange('catalog')
+  const skillFormSubmit = rerender().find(n => n.type === 'form')
+  await skillFormSubmit.props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(saved.at(-1), {
+    name: 'research-skill',
+    kind: 'skill',
+    description: '',
+    content: '',
+    attachToBotId: 'b1',
+    mode: 'catalog',
+  })
+
+  // + New MCP opens CapabilityForm preset to mcp and submits attachToBotId + mode.
+  const newMcpBtn = rerender().find(n => n.type === 'button' && textOf(n).includes('New MCP'))
+  newMcpBtn.props.onClick()
+  const mcpTree = rerender()
+  const mcpForm = mcpTree.find(n => n.type === CapabilityForm)
+  assert.equal(mcpForm.props.attachToBotId, 'b1')
+  assert.equal(mcpForm.props.draft.kind, 'mcp')
+  mcpTree.find(n => n.type === 'input' && n.props.placeholder === 'my-tool').props.onChange({ target: { value: 'my-mcp' } })
+  await rerender().find(n => n.type === 'form').props.onSubmit({ preventDefault() {} })
+  assert.deepEqual(saved.at(-1), {
+    name: 'my-mcp',
+    kind: 'mcp',
+    description: '',
+    transport: 'stdio',
+    command: '',
+    args: [],
+    env: {},
+    attachToBotId: 'b1',
+    mode: 'always',
+  })
 })

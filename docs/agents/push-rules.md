@@ -28,7 +28,8 @@
 src/client/settings.js resetFilterToken:[[:space:]]*shortcutsResetToken
 src/host/dsh-adapter.js (expectedClaimToken(:|[[:space:]]*=[[:space:]]*)(snapshot|owner)\.claimToken|claimToken:[[:space:]]*active\.claimToken)
 src/host/parts.js (activeToken[[:space:]]*=[[:space:]]*fillingTails\.get\(sessionId\)|runToken:[[:space:]]*activeToken|liveOverlay\.runToken[[:space:]]*=[[:space:]]*runToken)
-src/host/privacy.js token[[:space:]]*=[[:space:]]*stripTokenQuotes
+src/host/host-guard.js token[[:space:]]*=[[:space:]]*(stripTokenQuotes|afterOwn\.match)
+src/host/tools.js secret[[:space:]]*=[[:space:]]*byName\.get\(name\)
 
 # 测试兼容选项名 allowUnscopedMock（warn 10 误报，非 debug/mock 全局开关）
 src/host/bot-code-mode.js allowUnscopedMock:[[:space:]]*true

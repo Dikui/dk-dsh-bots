@@ -1121,4 +1121,83 @@ test('migrates legacy connectors.offFor and non-slot plugins.offFor into bot.dsh
   const clean = runtime(t, { version: 1, bots: { clean: { id: 'clean', name: 'Clean' } }, rooms: {} })
   await clean.rt.load()
   assert.equal(fs.existsSync(`${clean.statePath}.pre-restructure.bak`), false)
+  assert.equal(Object.hasOwn(clean.rt.state, 'computer'), false)
+  assert.equal(Object.hasOwn(clean.rt.state, 'plugins'), false)
+})
+
+test('silently strips removed legacy fields on read while preserving bot.computer.level and valid plugins migration', async (t) => {
+  const legacy = {
+    version: 1,
+    mainBotIds: ['b1'],
+    prefs: { memoryLimits: { group: 20_000, bot: 10_000 }, enterToSend: false },
+    computer: { enabled: true },
+    plugins: 'corrupt',
+    bots: {
+      b1: {
+        id: 'b1',
+        name: 'Alpha',
+        codeMode: 'hybrid',
+        browserGrants: [{ site: 'example.com', kinds: ['post'] }],
+        computer: { level: 'background', apps: ['Safari'] },
+      },
+      b2: {
+        id: 'b2',
+        name: 'Beta',
+        computer: 'corrupt',
+      },
+    },
+    rooms: {},
+  }
+  const { rt, statePath } = runtime(t, legacy)
+  await rt.load()
+  assert.equal(Object.hasOwn(rt.state.prefs, 'memoryLimits'), false)
+  assert.equal(rt.state.prefs.enterToSend, false)
+  assert.equal(Object.hasOwn(rt.state, 'computer'), false)
+  assert.equal(Object.hasOwn(rt.state, 'plugins'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.b1, 'codeMode'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.b1, 'browserGrants'), false)
+  assert.deepEqual(rt.state.bots.b1.computer, { level: 'background' })
+  assert.equal(rt.state.bots.b2.computer, undefined)
+  const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+  assert.equal(Object.hasOwn(saved.prefs, 'memoryLimits'), false)
+  assert.equal(Object.hasOwn(saved, 'computer'), false)
+  assert.equal(Object.hasOwn(saved, 'plugins'), false)
+  assert.equal(Object.hasOwn(saved.bots.b1, 'codeMode'), false)
+  assert.equal(Object.hasOwn(saved.bots.b1, 'browserGrants'), false)
+  assert.deepEqual(saved.bots.b1.computer, { level: 'background' })
+})
+
+test('read-time migration silently strips legacy bot/room privacy flags and state.privateArchives', async (t) => {
+  const { rt, statePath } = runtime(t, {
+    version: 1,
+    mainBotIds: ['chief'],
+    privateArchives: [{ id: 'old-priv', name: 'Vault', workDir: '/tmp/vault', sessionIds: ['s-old'] }],
+    bots: {
+      chief: { id: 'chief', name: 'Chief', botType: 'private', private: true, privacy: true },
+      worker: { id: 'worker', name: 'Worker', botType: 'local', private: false, privacy: false },
+    },
+    rooms: {
+      r1: { id: 'r1', name: 'Room', members: ['chief', 'worker'], private: true, privacy: true },
+    },
+  })
+  await rt.load()
+
+  assert.equal(Object.hasOwn(rt.state, 'privateArchives'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.chief, 'private'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.chief, 'privacy'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.chief, 'botType'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.worker, 'private'), false)
+  assert.equal(Object.hasOwn(rt.state.bots.worker, 'privacy'), false)
+  assert.equal(rt.state.bots.worker.botType, 'local', 'non-private botType must be preserved')
+  assert.equal(Object.hasOwn(rt.state.rooms.r1, 'private'), false)
+  assert.equal(Object.hasOwn(rt.state.rooms.r1, 'privacy'), false)
+
+  const persisted = JSON.parse(fs.readFileSync(statePath, 'utf8'))
+  assert.equal(Object.hasOwn(persisted, 'privateArchives'), false)
+  assert.equal(Object.hasOwn(persisted.bots.chief, 'private'), false)
+  assert.equal(Object.hasOwn(persisted.bots.chief, 'privacy'), false)
+  assert.equal(Object.hasOwn(persisted.bots.chief, 'botType'), false)
+  assert.equal(persisted.bots.worker.botType, 'local')
+  assert.equal(Object.hasOwn(persisted.rooms.r1, 'private'), false)
+  assert.equal(Object.hasOwn(persisted.rooms.r1, 'privacy'), false)
 })

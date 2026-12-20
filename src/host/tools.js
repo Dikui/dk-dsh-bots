@@ -13,10 +13,12 @@ import {
   evaluatePromptSection,
   evaluateTool,
   excludedMcpServersOf,
+  hasBotOwnSkills,
   isAllowlistIsolation,
   matchesDshDeny,
   matchesToolPattern,
   normalizeDshAccess,
+  validateDshAccessInput,
   WORKSPACE_TOOLS,
 } from './bot-access-policy.js'
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
@@ -50,6 +52,150 @@ import { serviceOf } from './services.js'
 
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 export const GROUP_REF = { type: 'string', required: true, description: 'Exact group chat name from list_bots' }
+
+export const CONFIG_PROPOSAL_KEYS = new Set(['permission', 'workDir', 'extraDirs', 'dshAccess', 'secrets'])
+const CONFIG_PROPOSAL_TOP_KEYS = new Set(['bot', 'reason', 'changes'])
+const CONFIG_PROPOSAL_SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
+const CONFIG_PROPOSAL_SETTLED_KEEP = 50
+const CONFIG_PROPOSAL_REASON_MAX = 500
+
+const isPlainObject = (value) => {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+export function validateConfigProposalDshAccess(raw) {
+  if (raw === null) return null
+  if (!isPlainObject(raw)) throw new Error('dshAccess must be an object or null.')
+  return validateDshAccessInput(raw)
+}
+
+export function validateConfigProposalSecrets(raw, secretsView, targetBotId) {
+  if (!isPlainObject(raw)) throw new Error('secrets must be an object with grant and/or revoke arrays.')
+  const unknown = Object.keys(raw).filter(key => key !== 'grant' && key !== 'revoke')
+  if (unknown.length > 0) {
+    throw new Error(`Unsupported secrets keys: ${unknown.join(', ')}. Allowed keys: grant, revoke.`)
+  }
+  const cleanNames = (field) => {
+    const list = raw[field]
+    if (list === undefined) return []
+    if (!Array.isArray(list)) throw new Error(`secrets.${field} must be an array of key names.`)
+    const out = []
+    const seen = new Set()
+    for (const item of list) {
+      if (typeof item !== 'string') throw new Error(`secrets.${field} entries must be strings.`)
+      const name = item.trim().toUpperCase()
+      if (!CONFIG_PROPOSAL_SECRET_NAME.test(name)) {
+        throw new Error(`Invalid secret key name: ${item}. Use capitals, digits, and underscores.`)
+      }
+      if (!seen.has(name)) {
+        seen.add(name)
+        out.push(name)
+      }
+    }
+    return out
+  }
+  const grant = cleanNames('grant')
+  const revoke = cleanNames('revoke')
+  if (grant.length === 0 && revoke.length === 0) {
+    throw new Error('secrets must name at least one key in grant or revoke.')
+  }
+  const overlap = grant.filter(name => revoke.includes(name))
+  if (overlap.length > 0) {
+    throw new Error(`Secret keys cannot appear in both grant and revoke: ${overlap.join(', ')}.`)
+  }
+  const byName = new Map((Array.isArray(secretsView) ? secretsView : []).map(secret => [secret.name, secret]))
+  const before = {}
+  const after = {}
+  for (const name of [...grant, ...revoke]) {
+    const secret = byName.get(name)
+    if (!secret) throw new Error(`Unknown secret key: ${name}.`)
+    const allowed = secret.scope === 'all' || (Array.isArray(secret.scope) && secret.scope.includes(targetBotId))
+    before[name] = allowed ? 'allowed' : 'denied'
+    after[name] = grant.includes(name) ? 'allowed' : 'denied'
+  }
+  return { grant, revoke, before, after }
+}
+
+export function computeSecretScopeUpdates(entry, secretsView, targetBotId, allBotIds = []) {
+  const byName = new Map((Array.isArray(secretsView) ? secretsView : []).map(secret => [secret.name, secret]))
+  const updates = []
+  for (const [name, desired] of Object.entries(entry?.after ?? {})) {
+    const secret = byName.get(name)
+    if (!secret) throw new Error(`Secret key ${name} is no longer available.`)
+    if (desired !== 'allowed' && desired !== 'denied') {
+      throw new Error(`Invalid secret access state for ${name}: ${String(desired)}.`)
+    }
+    if (desired === 'allowed') {
+      if (secret.scope === 'all') continue
+      const current = Array.isArray(secret.scope) ? secret.scope : []
+      if (current.includes(targetBotId)) continue
+      updates.push({ name, scope: [...new Set([...current, targetBotId])] })
+    } else {
+      if (secret.scope === 'all') {
+        updates.push({ name, scope: allBotIds.filter(id => id !== targetBotId) })
+      } else {
+        const current = Array.isArray(secret.scope) ? secret.scope : []
+        if (!current.includes(targetBotId)) continue
+        updates.push({ name, scope: current.filter(id => id !== targetBotId) })
+      }
+    }
+  }
+  return updates
+}
+
+export function buildConfigRiskKeys(changes) {
+  const notes = []
+  for (const item of Array.isArray(changes) ? changes : []) {
+    if (item.key === 'permission') {
+      const target = String(item.after ?? '')
+      if (/full|danger|never/i.test(target)) {
+        notes.push('Grants broader sandbox or automatic approval access. Review carefully before approving.')
+      } else {
+        notes.push('Changes approval and sandbox restrictions for this Bot.')
+      }
+    } else if (item.key === 'workDir') {
+      notes.push('Changes the Bot\'s primary working folder and filesystem scope.')
+    } else if (item.key === 'extraDirs') {
+      notes.push('Changes additional folders this Bot is allowed to edit without escalation prompts.')
+    } else if (item.key === 'dshAccess') {
+      if (item.after === null || item.after?.mode === 'inherit') {
+        notes.push('Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).')
+      } else {
+        notes.push('Updates DSH tool, skill, and plugin access restrictions.')
+      }
+    } else if (item.key === 'secrets') {
+      const granting = Object.values(item.after ?? {}).some(state => state === 'allowed')
+      notes.push(granting
+        ? 'Grants or updates access to saved secrets (values are never shown to the Bot).'
+        : 'Revokes access to saved secrets for this Bot.')
+    }
+  }
+  return notes
+}
+
+export function buildConfigRiskNote(changes) {
+  return buildConfigRiskKeys(changes).join(' ')
+}
+
+export function publicConfigProposal(proposal) {
+  if (!proposal || typeof proposal !== 'object') return null
+  return {
+    id: proposal.id,
+    botId: proposal.botId,
+    requestedBy: proposal.requestedBy,
+    sessionId: proposal.sessionId,
+    ...(proposal.callId ? { callId: proposal.callId } : {}),
+    changes: Array.isArray(proposal.changes) ? proposal.changes.map(entry => ({ ...entry })) : [],
+    ...(Array.isArray(proposal.riskKeys) ? { riskKeys: [...proposal.riskKeys] } : {}),
+    riskNote: proposal.riskNote ?? '',
+    reason: proposal.reason ?? '',
+    status: proposal.status,
+    createdAt: proposal.createdAt,
+    ...(proposal.settledAt !== undefined ? { settledAt: proposal.settledAt } : {}),
+  }
+}
 
 function clonePlainJson(value, seen = new WeakSet()) {
   if (value === null || typeof value !== 'object') return value
@@ -234,12 +380,10 @@ export function install(rt) {
   }
 
   const callerBot = exec => rt.botOf(rt.selfOf(exec.agent?.id))
-  // A photo the user names for a Bot or a group: the same input and checks either way, and
-  // never a file out of a private Bot's folder, which no other Bot reads from.
+  // A photo the user names for a Bot or a group: the same input and checks either way.
   const readPhoto = (input, exec) => readAvatar(String(input), {
     baseDir: rt.sessionFolder?.(exec.agent?.session ?? exec.agent),
     isData: rt.inData,
-    isClosed: path => rt.privateOwnerOf?.(path, { self: rt.selfOf(exec.agent?.id) }),
   })
   const callerRoom = (exec) => {
     const roomId = (rt.groupOwners.get(exec.agent?.id) ?? rt.pastOwners?.get(exec.agent?.id))?.roomId
@@ -283,12 +427,10 @@ export function install(rt) {
     return { error: `No group chat called "${unquote(ref)}" that you can see. Groups: ${groupNames(self)}.` }
   }
 
-  const canSeeBotDetails = (bot, self) => bot.private !== true || bot.id === self
   const botLine = (bot, self) => {
-    if (!canSeeBotDetails(bot, self)) return `- ${bot.name} (${[bot.role, 'private Bot, closed to other Bots'].filter(Boolean).join(', ')})`
     const model = bot.appliedModel ?? bot.model
     const section = sectionNameOf(bot.sectionId)
-    const tags = [bot.role, section ? `section "${section}"` : '', model ? `model ${model}` : '', bot.workDir ? `works in ${bot.workDir}` : '', bot.extraDirs?.length ? `also works in ${bot.extraDirs.join(', ')}` : '', rt.isMain(bot.id) ? 'Main Bot' : '', bot.private === true ? 'private' : '', bot.id === self ? 'you' : ''].filter(Boolean).join(', ')
+    const tags = [bot.role, section ? `section "${section}"` : '', model ? `model ${model}` : '', bot.workDir ? `works in ${bot.workDir}` : '', bot.extraDirs?.length ? `also works in ${bot.extraDirs.join(', ')}` : '', rt.isMain(bot.id) ? 'Main Bot' : '', bot.id === self ? 'you' : ''].filter(Boolean).join(', ')
     const job = bot.instructions ? ` — ${bot.instructions.split('\n')[0].slice(0, 120)}` : ''
     const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id)}`
     return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${now}`
@@ -1448,7 +1590,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'update_bot',
-    description: 'Change a Bot\'s name, role, color, profile picture, model, thinking level, working folder, extra folders, or instructions. Every Bot may change itself; only a Main Bot may change another Bot.',
+    description: 'Change a Bot\'s name, role, color, profile picture, model, thinking level, or instructions. Every Bot may change itself; only a Main Bot may change another Bot. Persistent working folder and extra folder changes require user confirmation: call propose_bot_config instead.',
     parameters: {
       bot: { type: 'string', description: 'Current name of the Bot to change; leave out to change yourself' },
       name: { type: 'string', description: 'New name' },
@@ -1458,8 +1600,8 @@ export function install(rt) {
       avatar: { ...AVATAR_PARAM, description: `${AVATAR_PARAM.description} An empty string removes the photo and shows the Bot's character again.` },
       model: { type: 'string', description: 'Move the Bot to another model, as provider/model or a model id. It stays on what it runs on: only the user moves a Bot between DS Bot models and a local agent CLI, or between two CLIs, in its settings.' },
       effort: { type: 'string', description: 'Thinking level for the Bot\'s model, as list_bot_models shows; an empty string returns to the model\'s default' },
-      work_dir: { ...WORK_DIR_PARAM, description: `${WORK_DIR_PARAM.description}; an empty string returns it to the team workspace` },
-      extra_dirs: EXTRA_DIRS_PARAM,
+      work_dir: { type: 'string', description: 'Deprecated here: persistent working folder changes require user confirmation. Call propose_bot_config with changes.workDir instead.' },
+      extra_dirs: { type: 'array', items: { type: 'string' }, description: 'Deprecated here: persistent extra folder changes require user confirmation. Call propose_bot_config with changes.extraDirs instead.' },
       section: { ...SECTION_PARAM, description: `${SECTION_PARAM.description}; an empty string removes the Bot from its section (Main Bot only)` },
     },
     output,
@@ -1471,6 +1613,9 @@ export function install(rt) {
       const bot = args.bot ? rt.findBot(args.bot) : caller
       if (bot === undefined) return `No Bot named ${args.bot}.`
       if (bot.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot. Leave out bot to change yourself, or ask a Main Bot with delegate_work.'
+      if (args.work_dir !== undefined || args.extra_dirs !== undefined) {
+        return 'Persistent working folder and extra folder changes require user confirmation. Call propose_bot_config with workDir or extraDirs instead.'
+      }
       const badRole = roleProblem(args.role)
       if (badRole) return `Could not update the Bot: ${badRole} Nothing was changed.`
       try {
@@ -1480,17 +1625,9 @@ export function install(rt) {
           const input = typeof args.avatar === 'string' ? args.avatar.trim() : args.avatar
           image = input === null || input === '' ? null : await readPhoto(input, exec)
         }
-        const moving = typeof args.work_dir === 'string'
-        const workDir = moving ? await rt.cleanWorkDir(args.work_dir) : undefined
-        if (moving && workDir !== bot.workDir) await rt.approveFolder(exec, { path: workDir, botId: bot.id, who: { en: bot.name, zh: ` ${bot.name} ` } })
-        const extraDirs = args.extra_dirs === undefined ? undefined : await rt.cleanExtraDirs(args.extra_dirs)
-        if (extraDirs !== undefined) await rt.approveExtraDirs(exec, { paths: extraDirs, before: bot.extraDirs, botId: bot.id, extra: true, who: { en: bot.name, zh: ` ${bot.name} ` } })
         const avatar = image === undefined ? undefined : { ...rt.botOf(bot.id)?.avatar, image }
-        const next = await rt.updateBot(bot.id, { name: newName, role, instructions, color, ...(avatar !== undefined ? { avatar } : {}), ...(model ? { model } : {}), ...(effort === undefined ? {} : { effort }), ...(section === undefined ? {} : { section }), ...(moving ? { workDir: workDir ?? '' } : {}), ...(extraDirs === undefined ? {} : { extraDirs }) }, self, exec.agent?.id)
-        const extras = extraDirs === undefined ? '' : extraDirs.length === 0 ? (bot.id === caller.id ? ' You have no extra folders now.' : ' It has no extra folders now.') : ` ${bot.id === caller.id ? 'You' : 'It'} also work${bot.id === caller.id ? '' : 's'} in ${extraDirs.join(', ')}.`
-        if (!moving) return `Updated ${next.name}.${extras}`
-        const folder = workDir ?? 'the team workspace'
-        return bot.id === caller.id ? `Updated ${next.name}. From your next step on, you work in ${folder}.${extras}` : `Updated ${next.name}. It now works in ${folder}.${extras}`
+        const next = await rt.updateBot(bot.id, { name: newName, role, instructions, color, ...(avatar !== undefined ? { avatar } : {}), ...(model ? { model } : {}), ...(effort === undefined ? {} : { effort }), ...(section === undefined ? {} : { section }) }, self, exec.agent?.id)
+        return `Updated ${next.name}.`
       } catch (error) {
         return `Could not update the Bot: ${error.message}`
       }
@@ -1519,10 +1656,6 @@ export function install(rt) {
     if (unquote(target) !== target) throw new Error(`${JSON.stringify(target)} cannot be a working folder: its name starts or ends with a space or a quote mark.`)
     const workDir = await rt.workFolder(target)
     if (taskEntry !== undefined) {
-      if (bot.private === true && bot.workDir !== undefined && !within(target, await rt.real(bot.workDir))) {
-        throw new Error(`${bot.name} is a private Bot and its background tasks must stay inside ${bot.workDir}.`)
-      }
-      await rt.checkPrivacyChange(bot, { moving: true, workDir })
       await rt.approveFolder(exec, { path: workDir, sessions: [exec.agent.id], who: { en: `${bot.name}'s background task`, zh: `${bot.name} 的后台任务` } })
       const result = await next()
       if (result?.isError !== true) {
@@ -1532,7 +1665,6 @@ export function install(rt) {
       return result
     }
     if (room !== undefined) {
-      await rt.checkPrivacyChange(bot, { moving: true, workDir })
       await rt.approveFolder(exec, { path: workDir, places: [{ sessionId: exec.agent.id, preset: room.permission ?? bot.permission }], who: { en: bot.name, zh: ` ${bot.name} ` } })
       const result = await next()
       if (result?.isError !== true) {
@@ -1541,10 +1673,7 @@ export function install(rt) {
       }
       return result
     }
-    await rt.approveFolder(exec, { path: workDir, botId: bot.id, who: { en: bot.name, zh: ` ${bot.name} ` } })
-    const result = await next()
-    if (result?.isError !== true) await rt.updateBot(bot.id, { workDir: workDir ?? '' }, rt.selfOf(exec.agent?.id))
-    return result
+    throw new Error('Changing your persistent working folder requires user confirmation. Call propose_bot_config with workDir instead.')
   })
 
   rt.teamTools.push(defineTool({
@@ -1556,7 +1685,7 @@ export function install(rt) {
       await rt.load()
       const catalog = await rt.catalog({ fresh: true, localReasoning: false })
       let self = rt.selfOf(exec.agent?.id)
-      const canSee = bot => canSeeBotDetails(bot, self)
+      const canSee = () => true
       const refsOf = bot => [bot.model, bot.appliedModel].filter(Boolean)
       const cwdOf = bot => rt.workDirOf({ botId: bot.id }) ?? rt.teamFolder()
       // If the same model has different thinking levels in two folders, use the caller's first.
@@ -1571,7 +1700,7 @@ export function install(rt) {
       const unscopedRoutes = new Set()
       const scopedModels = new Map()
       for (const [index, { bot, ref, cwd, provider }] of scopes.entries()) {
-        // A probe can outlive a folder move or the user making its Bot private.
+        // A probe can outlive a folder move.
         if (rt.botOf(bot.id) !== bot || !canSee(bot) || cwdOf(bot) !== cwd || !refsOf(bot).includes(ref)) continue
         const entries = probes[index]
         if (entries === undefined) {
@@ -1969,6 +2098,185 @@ export function install(rt) {
       const asker = parentResolved !== undefined && rt.ownsWork?.(self, parentWorkId) ? rt.botOf(parentResolved.work.from)?.name : undefined
       const waits = asker ? ` End your turn when you have handed on everything: the replies bring you back to this work, and your answer goes to ${asker} once all of it is back.` : ''
       return `Posted in "${room.name}". Members reply there, where the user reads them${reportBack ? '; their final outcome also comes back to you as a new message once the group finishes' : ', and nothing comes back to you'}.${waits}`
+    },
+  }))
+
+  rt.teamTools.push(defineTool({
+    name: 'propose_bot_config',
+    description: 'Propose high-risk configuration changes (permission, workDir, extraDirs, dshAccess, or secrets access) for user approval on an inline confirmation card. Never modifies settings directly: BOTH Normal and Main Bots must wait for the user to approve the card.',
+    parameters: {
+      bot: { type: 'string', description: 'Current name or id of the target Bot; leave out to propose changes for yourself (Main Bot only for other Bots)' },
+      reason: { type: 'string', required: true, description: 'Short explanation of why these configuration changes are needed' },
+      changes: {
+        type: 'object',
+        required: true,
+        additionalProperties: false,
+        properties: {
+          permission: { type: 'string', description: 'Permission preset name (cannot be "auto")' },
+          workDir: { type: 'string', description: 'Absolute working folder path, or empty string to reset to the team workspace' },
+          extraDirs: { type: 'array', items: { type: 'string' }, description: 'Full replacement list of additional folder paths' },
+          dshAccess: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              mode: { type: 'string', enum: ['inherit', 'restrict'] },
+              skills: { type: 'boolean' },
+              deny: { type: 'array', items: { type: 'string' } },
+              allow: { type: 'array', items: { type: 'string' } },
+            },
+            description: 'DSH tool/skill/plugin access policy (mode, skills, deny, allow)',
+          },
+          secrets: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              grant: { type: 'array', items: { type: 'string' }, description: 'Existing secret key names to grant this Bot access to' },
+              revoke: { type: 'array', items: { type: 'string' }, description: 'Existing secret key names to revoke from this Bot' },
+            },
+            description: 'Saved secret scope changes for this Bot (values are never exposed)',
+          },
+        },
+      },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const sessionId = exec.agent?.id
+      if (rt.taskOwners?.has(sessionId)) {
+        return 'Background tasks cannot show config approval cards directly. Report back to your own chat so it can call propose_bot_config for the user.'
+      }
+      if (rt.groupOwners.get(sessionId) !== undefined) {
+        return 'Config approval cards only work in your own chat.'
+      }
+      if (!rt.chatOwners.has(sessionId)) {
+        return 'Only Bots on the team can use propose_bot_config.'
+      }
+      const self = rt.selfOf(sessionId)
+      const caller = rt.botOf(self)
+      if (caller === undefined) return 'Only Bots on the team can use propose_bot_config.'
+      const target = args?.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
+      if (target === undefined) return `No Bot named ${args.bot}.`
+      if (target.id !== caller.id && !rt.isMain(self)) {
+        return 'Only a Main Bot can propose config changes for another Bot. Leave out bot to propose changes for yourself.'
+      }
+      const readOnly = rt.readOnly?.()
+      if (readOnly !== undefined) return `No card can be shown now. ${readOnly}`
+      if (!isPlainObject(args)) {
+        return 'Could not propose config change: arguments must be an object.'
+      }
+      const unknownTopKeys = Object.keys(args).filter(key => args[key] !== undefined && !CONFIG_PROPOSAL_TOP_KEYS.has(key))
+      if (unknownTopKeys.length > 0) {
+        return `Could not propose config change: unexpected arguments (${unknownTopKeys.join(', ')}). Allowed arguments: bot, reason, changes.`
+      }
+      const reason = String(args?.reason ?? '').trim().slice(0, CONFIG_PROPOSAL_REASON_MAX)
+      if (reason === '') return 'Could not propose config change: provide a short reason for the user.'
+      const rawChanges = args?.changes
+      if (!isPlainObject(rawChanges)) {
+        return 'Could not propose config change: changes must be an object containing at least one allowed key (permission, workDir, extraDirs, dshAccess, secrets).'
+      }
+      const changeKeys = Object.keys(rawChanges).filter(key => rawChanges[key] !== undefined)
+      const unknownKeys = changeKeys.filter(key => !CONFIG_PROPOSAL_KEYS.has(key))
+      if (unknownKeys.length > 0) {
+        return `Could not propose config change: unsupported config keys (${unknownKeys.join(', ')}). Allowed keys: permission, workDir, extraDirs, dshAccess, secrets.`
+      }
+      if (changeKeys.length === 0) {
+        return 'Could not propose config change: specify at least one of permission, workDir, extraDirs, dshAccess, or secrets.'
+      }
+      try {
+        const diff = []
+        if (Object.hasOwn(rawChanges, 'permission') && rawChanges.permission !== undefined) {
+          if (typeof rawChanges.permission !== 'string' || rawChanges.permission.trim() === '') {
+            throw new Error('permission must be a non-empty preset string.')
+          }
+          const wanted = rawChanges.permission.trim()
+          if (wanted === 'auto') {
+            throw new Error("Auto review applies to one Session only and cannot be a Bot's permission.")
+          }
+          const catalog = rt.permissionCatalog?.()
+          if (!catalog || !Array.isArray(catalog.options)) {
+            throw new Error('Permissions are not available in this DeepSeek Harness.')
+          }
+          if (!catalog.options.some(option => option.value === wanted)) {
+            throw new Error(`Unknown permission preset: ${wanted}.`)
+          }
+          diff.push({
+            key: 'permission',
+            before: target.permission ?? catalog.defaultPreset ?? null,
+            after: wanted,
+          })
+        }
+        if (Object.hasOwn(rawChanges, 'workDir') && rawChanges.workDir !== undefined) {
+          if (rawChanges.workDir !== null && typeof rawChanges.workDir !== 'string') {
+            throw new Error('workDir must be a folder path string or null.')
+          }
+          const cleaned = await rt.cleanWorkDir(rawChanges.workDir ?? '')
+          diff.push({
+            key: 'workDir',
+            before: target.workDir ?? null,
+            after: cleaned ?? null,
+          })
+        }
+        if (Object.hasOwn(rawChanges, 'extraDirs') && rawChanges.extraDirs !== undefined) {
+          if (!Array.isArray(rawChanges.extraDirs) || rawChanges.extraDirs.some(item => typeof item !== 'string')) {
+            throw new Error('extraDirs must be an array of folder path strings.')
+          }
+          const cleaned = await rt.cleanExtraDirs(rawChanges.extraDirs)
+          diff.push({
+            key: 'extraDirs',
+            before: Array.isArray(target.extraDirs) ? [...target.extraDirs] : [],
+            after: cleaned,
+          })
+        }
+        if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined) {
+          const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess)
+          diff.push({
+            key: 'dshAccess',
+            before: target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess),
+            after: nextAccess,
+          })
+        }
+        if (Object.hasOwn(rawChanges, 'secrets') && rawChanges.secrets !== undefined) {
+          if (typeof rt.secretsView !== 'function') {
+            throw new Error('Secrets are not available in this DeepSeek Harness.')
+          }
+          if (rt.secretStoreStatus?.()?.locked === true) {
+            throw new Error('The secrets store is locked. Unlock it in Settings → Secrets before proposing secret access changes.')
+          }
+          const validated = validateConfigProposalSecrets(rawChanges.secrets, rt.secretsView(), target.id)
+          diff.push({
+            key: 'secrets',
+            before: validated.before,
+            after: validated.after,
+          })
+        }
+        const riskKeys = buildConfigRiskKeys(diff)
+        const proposal = {
+          id: randomUUID(),
+          botId: target.id,
+          requestedBy: caller.id,
+          sessionId,
+          ...(exec.callId ? { callId: exec.callId } : {}),
+          changes: diff,
+          riskKeys,
+          riskNote: riskKeys.join(' '),
+          reason,
+          status: 'pending',
+          createdAt: Date.now(),
+        }
+        const storeMap = (state.configProposals && typeof state.configProposals === 'object' && !Array.isArray(state.configProposals))
+          ? state.configProposals
+          : (state.configProposals = {})
+        const existingList = Object.hasOwn(storeMap, caller.id) && Array.isArray(storeMap[caller.id]) ? storeMap[caller.id] : []
+        const list = [...existingList, proposal]
+        const pending = list.filter(entry => entry.status === 'pending')
+        const settled = list.filter(entry => entry.status !== 'pending').slice(-CONFIG_PROPOSAL_SETTLED_KEEP)
+        storeMap[caller.id] = [...pending, ...settled].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+        await rt.save()
+        yieldTurn(exec, 'waiting_config_approval')
+        return `The config change proposal for ${target.name} is on screen awaiting user approval. No settings have been changed yet.`
+      } catch (error) {
+        return `Could not propose config change: ${error.message}`
+      }
     },
   }))
 
@@ -2454,7 +2762,7 @@ export function install(rt) {
             if (dshAccess.deny.length > 0 || dshAccess.skills === false) {
               const deniedAccess = (held.dshAccessDenied ??= new Set())
               const toDenyAccess = fresh.filter(name => !deniedAccess.has(name) && (
-                (dshAccess.skills === false && name === 'skill')
+                (dshAccess.skills === false && name === 'skill' && !held.added?.has('skill'))
                 || matchesDshDeny(rt, name, dshAccess, {
                   isBotConnector: isBotConnectorTool(rt, name),
                   isOwnedTool: teamNames.has(name),
@@ -2726,6 +3034,8 @@ export function install(rt) {
     const hasGlobal = held?.nativeGlobals?.has(name) === true || (supportsDirectGlobalLookup() && isDirectGlobalTool(name))
     if (!hasGlobal) return false
     if (name !== 'skill') return true
+    const self = rt.botOf?.(rt.selfOf?.(id))
+    if (normalizeDshAccess(self?.dshAccess).skills === false) return false
     return evaluateTool(rt, id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true
   }
   const inheritedEntriesFor = (agent, servedReader) => {
@@ -2827,7 +3137,7 @@ export function install(rt) {
       const connectorDenied = () => false
       const dshAccess = !relayOnly && self?.dshAccess !== undefined ? normalizeDshAccess(self.dshAccess) : undefined
       const dshAccessDenied = (name, def) => dshAccess !== undefined
-        && ((dshAccess.skills === false && name === 'skill') || matchesDshDeny(rt, name, dshAccess, {
+        && ((dshAccess.skills === false && name === 'skill' && !hasBotOwnSkills(rt, id)) || matchesDshDeny(rt, name, dshAccess, {
           isBotConnector: isBotConnectorTool(rt, name, { toolDef: def }),
           isOwnedTool: true,
         }))

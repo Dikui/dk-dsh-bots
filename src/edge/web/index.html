@@ -466,15 +466,6 @@
                 <select id="bot-set-effort" class="text-input"></select>
               </div>
 
-              <label class="field-label" for="bot-set-codemode">代码模式</label>
-              <select id="bot-set-codemode" class="text-input">
-                <option value="">默认（跟随全局）</option>
-                <option value="off">关闭（off）</option>
-                <option value="hybrid">混合（hybrid）</option>
-                <option value="script">脚本（script）</option>
-                <option value="code-only">纯代码（code-only）</option>
-              </select>
-
               <label class="field-label" for="bot-set-workdir">工作目录（留空使用团队默认目录）</label>
               <input id="bot-set-workdir" class="text-input mono-input" type="text" spellcheck="false" placeholder="留空默认使用团队工作区">
 
@@ -499,16 +490,6 @@
                 </div>
                 <label class="toggle-switch" aria-label="侧栏置顶">
                   <input id="bot-toggle-pinned" type="checkbox">
-                  <span class="toggle-track"></span>
-                </label>
-              </div>
-              <div class="set-row">
-                <div>
-                  <div>私密 Bot</div>
-                  <div id="bot-private-hint" class="set-row-desc">其他 Bot 无法读取其目录、记忆与对话。</div>
-                </div>
-                <label class="toggle-switch" aria-label="私密 Bot">
-                  <input id="bot-toggle-private" type="checkbox">
                   <span class="toggle-track"></span>
                 </label>
               </div>

@@ -1,7 +1,9 @@
 import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
-import { RoleChoices } from './role-mode.js'
+import { BOT_BLUEPRINTS, RoleChoices } from './role-mode.js'
+import { PermissionPicker, presetName } from './permission-picker.js'
+import { Choice, SwitchRow } from './ui/controls.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
 import { DEFAULT_SHAPES, DEFAULT_COLORS } from './characters.js'
 import { ChevronLeftIcon, CloseIcon } from './icons.js'
@@ -12,6 +14,14 @@ import { MODEL_SOURCES, ModelMenu, useAgentModels } from './model-menu.js'
 import { agentAvatar, isLocalRoute, modelsFor, routeOf } from './agent-routes.js'
 import { hostText, t } from './i18n.js'
 import { nameProblem } from '../shared/mentions.js'
+
+const DEFAULT_DSH_ACCESS = () => ({ mode: 'inherit', skills: true, deny: [], allow: [] })
+const cloneDshAccess = raw => ({
+  mode: raw?.mode === 'restrict' ? 'restrict' : 'inherit',
+  skills: raw?.skills !== false,
+  deny: [...(raw?.deny ?? [])],
+  allow: [...(raw?.allow ?? [])],
+})
 
 const ReadingModels = () => h('span', { className: 'bt-loading' },
   h('i', { className: 'bt-loading-spin', 'aria-hidden': true }), t('Reading models…'))
@@ -45,7 +55,42 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [instructions, setInstructions] = useState('')
   const [workDir, setWorkDir] = useState('')
   const [extraDirs, setExtraDirs] = useState([])
+  const [blueprintId, setBlueprintId] = useState('blank')
+  const [isMain, setIsMain] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [permission, setPermission] = useState(undefined)
+  const [dshAccess, setDshAccess] = useState(DEFAULT_DSH_ACCESS)
+  const [capabilities, setCapabilities] = useState([])
+  const [packs, setPacks] = useState([])
   const local = isLocalRoute(model)
+  const permCatalog = roster.permissions
+  const availableCaps = [...(roster.capabilities ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+  const skillPackItems = availableCaps.filter(item => item.kind === 'skill' || item.kind === 'pack')
+  const mcpItems = availableCaps.filter(item => item.kind === 'mcp')
+  const capabilityModeOf = (capName) => (capabilities.includes(capName) ? 'always' : packs.includes(capName) ? 'catalog' : 'off')
+  const setCapabilityMode = (capName, mode) => {
+    setCapabilities(prev => (mode === 'always' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
+    setPacks(prev => (mode === 'catalog' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
+  }
+  const applyBlueprint = (bp) => {
+    setBlueprintId(bp.id)
+    setRole(bp.role ? t(bp.role) : '')
+    setInstructions(bp.instructions ?? '')
+    setPermission(bp.permission)
+    setDshAccess(cloneDshAccess(bp.dshAccess))
+    const present = availableCaps.length > 0 ? new Set(availableCaps.map(item => item.name)) : null
+    const filterPresent = list => (present ? list.filter(entry => present.has(entry)) : [...list])
+    setCapabilities(filterPresent(bp.capabilities ?? []))
+    setPacks(filterPresent(bp.packs ?? []))
+  }
+  const selectedCapCount = capabilities.length + packs.length
+  const effectivePermission = permCatalog === null ? undefined : permission
+  const configSummary = [
+    effectivePermission ? presetName(effectivePermission, permCatalog) : '',
+    dshAccess.mode === 'restrict' ? t('Restrict') : '',
+    dshAccess.skills === false ? t('DSH skills off') : '',
+    selectedCapCount > 0 ? t('{count} capabilities', { count: selectedCapCount }) : '',
+  ].filter(Boolean).join(' · ')
   const fallbackName = freshBotName(roster, t('New Bot'))
   const finalName = name.trim() || fallbackName
   const clash = roster.bots.some(bot => bot.name.toLowerCase() === finalName.toLowerCase())
@@ -60,7 +105,25 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setError('')
     setBusy(true)
     try {
-      const bot = await actions.createBot(createPayload({ name: finalName, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook, sectionId: start?.sectionId }))
+      const bot = await actions.createBot(createPayload({
+        name: finalName,
+        look,
+        image,
+        model,
+        effort,
+        brief,
+        role,
+        instructions,
+        workDir,
+        extraDirs,
+        ownLook,
+        sectionId: start?.sectionId,
+        main: isMain,
+        permission: effectivePermission,
+        dshAccess,
+        capabilities,
+        packs,
+      }))
       onCreated(bot)
     } catch (failure) {
       setError(failure?.message ?? String(failure))
@@ -97,6 +160,19 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     // The library is a block of its own under the look, not a part of the button row.
     library ? h(AvatarLibraryPanel, { actions, onPick: entry => { setImage(entry.image); setLibrary(false) } }) : null,
     h('div', { className: 'bt-create-section' },
+      h('div', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, t('Blueprint')),
+        h('div', { className: 'bt-bp-row', role: 'group', 'aria-label': t('Blueprint') },
+          BOT_BLUEPRINTS.map(bp => h('button', {
+            key: bp.id,
+            type: 'button',
+            className: 'bt-bp-chip',
+            'data-blueprint': bp.id,
+            'aria-pressed': blueprintId === bp.id,
+            disabled: busy,
+            onClick: () => applyBlueprint(bp),
+          }, t(bp.label)))),
+        h('span', { className: 'bt-note' }, t('Template settings are copied at creation and not linked afterward.'))),
       h('label', { className: 'bt-field' },
         h('span', { className: 'bt-field-label' }, t('Name')),
         h('input', {
@@ -143,7 +219,79 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         }),
         !model ? h('span', { className: 'bt-note' }, modelsFor(roster.models).length > 0
           ? t('Pick a model here, or the Bot asks for one in its chat.')
-          : t('Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot\'s chat later.')) : null)),
+          : t('Add a provider and a model in DeepSeek Harness first, or pick a local agent, or choose one in the Bot\'s chat later.')) : null),
+      h(SwitchRow, {
+        className: 'bt-create-switch',
+        label: t('Main Bot'),
+        hint: t('Can create and manage Bots, groups, goals, and team memory.'),
+        on: isMain,
+        disabled: busy,
+        onChange: setIsMain,
+      })),
+    h('div', { className: 'bt-create-section bt-create-advanced' },
+      h('button', {
+        type: 'button',
+        className: 'bt-create-expand',
+        'aria-expanded': advancedOpen,
+        onClick: () => setAdvancedOpen(open => !open),
+      },
+      h('span', { className: 'bt-field-label' }, t('Capabilities & Permissions')),
+      configSummary ? h('span', { className: 'bt-create-summary' }, configSummary) : null),
+      advancedOpen ? h('div', { className: 'bt-create-advanced-body' },
+        permCatalog?.options?.length > 0 ? h('div', { className: 'bt-field' },
+          h('span', { className: 'bt-field-label' }, t('Permissions')),
+          h(PermissionPicker, {
+            catalog: permCatalog,
+            saved: effectivePermission ?? permCatalog.defaultPreset,
+            wide: true,
+            disabled: busy,
+            onPick: (value) => { setPermission(value); return true },
+          })) : null,
+        h('div', { className: 'bt-field' },
+          h('span', { className: 'bt-field-label' }, t('DSH tools & plugins')),
+          h(Choice, {
+            label: t('DSH tools & plugins'),
+            value: dshAccess.mode,
+            disabled: busy,
+            options: [['inherit', 'Inherit'], ['restrict', 'Restrict']],
+            pick: mode => setDshAccess(prev => ({ ...prev, mode })),
+          })),
+        h(SwitchRow, {
+          className: 'bt-create-switch',
+          label: t('Inherit DSH skills'),
+          on: dshAccess.skills !== false,
+          disabled: busy,
+          onChange: skills => setDshAccess(prev => ({ ...prev, skills })),
+        }),
+        skillPackItems.length > 0 ? h('div', { className: 'bt-field' },
+          h('span', { className: 'bt-field-label' }, t('Skills & packs')),
+          h('div', { className: 'bt-create-caps' },
+            skillPackItems.map(item => h('div', { key: item.name, className: 'bt-create-cap-row', 'data-cap': item.name },
+              h('span', { className: 'bt-create-cap-name' }, item.name),
+              h(Choice, {
+                label: item.name,
+                value: capabilityModeOf(item.name),
+                disabled: busy,
+                options: item.builtin
+                  ? [['off', 'Off'], ['catalog', 'In catalog']]
+                  : [['off', 'Off'], ['catalog', 'In catalog'], ['always', 'Always on']],
+                pick: mode => setCapabilityMode(item.name, mode),
+              }))))) : null,
+        mcpItems.length > 0 ? h('div', { className: 'bt-field' },
+          h('span', { className: 'bt-field-label' }, t('MCP servers')),
+          h('div', { className: 'bt-create-caps' },
+            mcpItems.map(item => h('div', { key: item.name, className: 'bt-create-cap-row', 'data-cap': item.name },
+              h('span', { className: 'bt-create-cap-name' }, item.name),
+              h(Choice, {
+                label: item.name,
+                value: capabilityModeOf(item.name),
+                disabled: busy,
+                options: [['off', 'Off'], ['catalog', 'In catalog'], ['always', 'Always on']],
+                pick: mode => setCapabilityMode(item.name, mode),
+              }))))) : null,
+        skillPackItems.length === 0 && mcpItems.length === 0
+          ? h('span', { className: 'bt-note' }, t('No shared capabilities available yet.'))
+          : null) : null),
     error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null,
     h('div', { className: 'bt-create-foot' },
       h('button', { type: 'button', className: 'bt-soft', onClick: onBack }, canGoBack ? t('Back') : t('Cancel')),

@@ -561,14 +561,11 @@ const els = {
   botSetModel: document.getElementById('bot-set-model'),
   botSetEffortRow: document.getElementById('bot-set-effort-row'),
   botSetEffort: document.getElementById('bot-set-effort'),
-  botSetCodemode: document.getElementById('bot-set-codemode'),
   botSetWorkdir: document.getElementById('bot-set-workdir'),
   btnSaveBotGeneral: document.getElementById('btn-save-bot-general'),
   botToggleMain: document.getElementById('bot-toggle-main'),
   botMainHint: document.getElementById('bot-main-hint'),
   botTogglePinned: document.getElementById('bot-toggle-pinned'),
-  botTogglePrivate: document.getElementById('bot-toggle-private'),
-  botPrivateHint: document.getElementById('bot-private-hint'),
   botPermissionList: document.getElementById('bot-permission-list'),
   botCapLibrary: document.getElementById('bot-cap-library'),
   botMemorySection: document.getElementById('bot-memory-section'),
@@ -1395,7 +1392,6 @@ function syncBotSummaryFromSettings(settings) {
       avatarShape: b.avatarShape,
       isMain: Boolean(b.isMain),
       pinned: b.pinned === true,
-      private: b.private === true,
       capabilities: Array.isArray(b.capabilities) ? [...b.capabilities] : [],
       model: typeof b.model === 'string' && b.model ? b.model.split('/').pop() : '',
     }
@@ -1428,12 +1424,6 @@ function renderDetailHero() {
     modelChip.className = 'bt-chip'
     modelChip.textContent = modelLabel
     els.detailMetaChips.append(modelChip)
-  }
-  if (bot.private) {
-    const privChip = document.createElement('span')
-    privChip.className = 'bt-chip'
-    privChip.textContent = '私密'
-    els.detailMetaChips.append(privChip)
   }
 }
 
@@ -1537,8 +1527,6 @@ function renderDetailGeneral() {
   renderRolePresets(b.role || '')
   els.botSetInstructions.value = b.instructions || ''
   els.botSetInstructions.disabled = readOnly
-  els.botSetCodemode.value = b.codeMode || ''
-  els.botSetCodemode.disabled = readOnly
   els.botSetWorkdir.value = b.workDir || ''
   els.botSetWorkdir.disabled = readOnly
 
@@ -1572,26 +1560,13 @@ function renderDetailGeneral() {
   els.btnSaveBotGeneral.disabled = readOnly
 
   els.botToggleMain.checked = Boolean(b.isMain)
-  els.botToggleMain.disabled = readOnly || Boolean(b.onlyMain) || b.private === true
+  els.botToggleMain.disabled = readOnly || Boolean(b.onlyMain)
   els.botMainHint.textContent = b.onlyMain
     ? '当前是唯一的主 Bot，如需移交请先将其他 Bot 设为主 Bot。'
-    : b.private === true
-      ? '私密 Bot 不能设为主 Bot。'
-      : '可创建和协调团队，置顶在列表首位。'
+    : '可创建和协调团队，置顶在列表首位。'
 
   els.botTogglePinned.checked = b.pinned === true
   els.botTogglePinned.disabled = readOnly
-
-  const canEnablePrivate = b.private === true || (!b.isMain && Boolean(b.workDir) && (!Array.isArray(b.extraDirs) || b.extraDirs.length === 0))
-  els.botTogglePrivate.checked = b.private === true
-  els.botTogglePrivate.disabled = readOnly || !canEnablePrivate
-  els.botPrivateHint.textContent = b.isMain
-    ? '主 Bot 不能设为私密。'
-    : (!b.workDir && !b.private)
-      ? '请先为该 Bot 指定独立工作目录后再开启私密。'
-      : (Array.isArray(b.extraDirs) && b.extraDirs.length > 0 && !b.private)
-        ? '请先在桌面端移除额外目录后再开启私密。'
-        : '其他 Bot 无法读取其目录、记忆与对话。'
 }
 
 function renderDetailCaps() {
@@ -1943,7 +1918,6 @@ async function saveBotGeneralSettings() {
   const nextInstructions = els.botSetInstructions.value.trim()
   const nextModel = els.botSetModel.value || null
   const nextEffort = els.botSetEffortRow.hidden ? undefined : (els.botSetEffort.value || null)
-  const nextCodeMode = els.botSetCodemode.value || null
   const nextWorkDir = els.botSetWorkdir.value.trim()
 
   if (nextName !== (b.name || '')) patch.name = nextName
@@ -1951,7 +1925,6 @@ async function saveBotGeneralSettings() {
   if (nextInstructions !== (b.instructions || '')) patch.instructions = nextInstructions
   if ((nextModel || null) !== (b.model || null)) patch.model = nextModel
   if (nextEffort !== undefined && (nextEffort || null) !== (b.effort || null)) patch.effort = nextEffort
-  if ((nextCodeMode || null) !== (b.codeMode || null)) patch.codeMode = nextCodeMode
   if (nextWorkDir !== (b.workDir || '')) patch.workDir = nextWorkDir
 
   if (Object.keys(patch).length === 0) {
@@ -2890,10 +2863,6 @@ function bindEvents() {
   els.botTogglePinned.addEventListener('change', () => {
     const next = els.botTogglePinned.checked
     void patchBotSettings({ pinned: next }, { rollback: () => { els.botTogglePinned.checked = !next } })
-  })
-  els.botTogglePrivate.addEventListener('change', () => {
-    const next = els.botTogglePrivate.checked
-    void patchBotSettings({ private: next }, { rollback: () => { els.botTogglePrivate.checked = !next } })
   })
   els.btnBotMemAdd.addEventListener('click', () => {
     const text = els.botMemInput.value.trim()

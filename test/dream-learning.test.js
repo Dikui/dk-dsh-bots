@@ -508,7 +508,7 @@ test('secret rejection blocks keys, password wording, and saved secrets in skill
   assert.deepEqual(h.rt.learningView(), {})
 })
 
-test('private Bot isolation blocks shared folders and shared or foreign skills', async (t) => {
+test('legacy private flag allows shared folders while shared, foreign, and built-in skills remain blocked', async (t) => {
   const sharedDir = mkdtempSync(join(tmpdir(), 'dk-dream-shared-'))
   const privateDir = mkdtempSync(join(tmpdir(), 'dk-dream-priv-'))
   t.after(() => {
@@ -531,24 +531,27 @@ test('private Bot isolation blocks shared folders and shared or foreign skills',
     botShot: () => JSON.stringify(nextReply),
   })
 
-  // Private Bot on team folder -> blocked
+  // Legacy private flag on team folder -> allowed
+  writeFileSync(join(h.teamDir, 'AGENTS.md'), '# Team\n', 'utf8')
   h.state.bots.priv.workDir = h.teamDir
+  nextReply = { edits: [{ op: 'add', after: '# Team', text: '- Team rule.', why: 'ok' }], why: 'ok' }
   assert.equal(await h.rt.onAutoDreamComplete({
     scopeKey: 'bot:priv',
     summary: 's',
     proposalHints: [{ kind: 'agents', topic: 'team-rule', rationale: 'r' }],
-  }), 0)
+  }), 1)
 
-  // Private Bot sharing another Bot's workDir -> blocked
+  // Legacy private flag sharing another Bot's workDir -> allowed
   h.state.bots.priv.workDir = sharedDir
+  nextReply = { edits: [{ op: 'add', after: '# Shared', text: '- Shared rule.', why: 'ok' }], why: 'ok' }
   assert.equal(await h.rt.onAutoDreamComplete({
     scopeKey: 'bot:priv',
     summary: 's',
     proposalHints: [{ kind: 'agents', topic: 'shared-rule', rationale: 'r' }],
-  }), 0)
-  assert.equal(h.shotCalls.length, 0)
+  }), 1)
+  assert.equal(h.shotCalls.length, 2)
 
-  // Private Bot updating shared skill or foreign skill -> blocked
+  // Updating shared skill or foreign skill -> still blocked by capability ownership rules
   nextReply = { action: 'update', name: 'shared-skill', description: 'new', content: 'new', why: 'ok' }
   assert.equal(await h.rt.onAutoDreamComplete({
     scopeKey: 'bot:priv',
@@ -570,7 +573,7 @@ test('private Bot isolation blocks shared folders and shared or foreign skills',
     proposalHints: [{ kind: 'skill', topic: 'builtin', rationale: 'r' }],
   }), 0)
 
-  // Private Bot on unique folder -> allowed, then blocked on approval if another Bot adopts the folder
+  // Unique folder -> allowed, and still approved after another Bot adopts the folder
   h.state.bots.priv.workDir = privateDir
   nextReply = { edits: [{ op: 'add', after: '# Private', text: '- Private rule.', why: 'ok' }], why: 'ok' }
   assert.equal(await h.rt.onAutoDreamComplete({
@@ -578,11 +581,12 @@ test('private Bot isolation blocks shared folders and shared or foreign skills',
     summary: 's',
     proposalHints: [{ kind: 'agents', topic: 'priv-rule', rationale: 'r' }],
   }), 1)
-  const proposal = h.rt.learningView().priv[0]
+  const proposal = h.rt.learningView().priv.find(item => item.topic === 'priv-rule')
+  assert.ok(proposal)
   h.state.bots.other.workDir = privateDir
-  await assert.rejects(
-    () => h.rt.learningEndpoint('learning-answer', { id: proposal.id, approve: true }),
-    /Private Bot cannot modify a shared AGENTS\.md/,
+  assert.deepEqual(
+    await h.rt.learningEndpoint('learning-answer', { id: proposal.id, approve: true }),
+    { applied: true },
   )
 })
 

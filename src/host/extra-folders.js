@@ -188,11 +188,11 @@ export function install(rt) {
   // Resolves the minimal existing parent directories named by the request that would need to be
   // added to extraDirs so future calls of this file tool on the same target(s) proceed without
   // re-asking. Never walks upward past a non-existent directory, and rejects roots, homedir and
-  // its ancestors, guarded data folders, private clashes, stale saved entries, private Bots,
+  // its ancestors, guarded data folders, stale saved entries,
   // local agents, and > MAX_EXTRA_DIRS.
   async function resolvableExtraDirs({ session, botId, roomId, name, args }) {
     const bot = rt.botOf(botId)
-    if (bot === undefined || bot.private === true || onLocalAgent(bot)) return []
+    if (bot === undefined || onLocalAgent(bot)) return []
     const room = rt.roomOf(roomId)
     if (roomId !== undefined && room === undefined) return []
     const targets = targetsOf(name, args)
@@ -203,7 +203,6 @@ export function install(rt) {
     if (policy?.mode !== 'workspace-write' || base === undefined) return []
     if (typeof fs?.resolve !== 'function' || typeof fs.processPath !== 'function' || typeof fs.processPathFromHostPath !== 'function') return []
     const holderIsRoom = room?.workDir !== undefined
-    const clashOpts = holderIsRoom ? {} : { except: botId }
     const holder = holderIsRoom ? room : bot
     const baseList = Array.isArray(holder.extraDirs) ? holder.extraDirs : []
     for (const dir of baseList) {
@@ -221,7 +220,6 @@ export function install(rt) {
       if (parentDir === resolved || !(await rt.isFolder(parentDir))) return []
       const realDir = await rt.real(parentDir)
       if (await isRootOrHome(realDir) || await rt.guarded(realDir)) return []
-      if (await rt.privateClash?.(realDir, clashOpts)) return []
       if (!needed.includes(realDir)) needed.push(realDir)
     }
     if (needed.length === 0) return []
@@ -286,39 +284,34 @@ export function install(rt) {
   // Phase 1 of "Always allow": validates bot/room eligibility, active session ownership,
   // scope match (preventing TOCTOU if `room.workDir` was toggled or the segment rotated while
   // the approval was open), incoming & existing folders, MAX_EXTRA_DIRS, root/home/ancestor
-  // guards, and privacy clashes without mutating `holder.extraDirs` or saving state. Call
+  // guards without mutating `holder.extraDirs` or saving state. Call
   // `verifySync()` + `commit()` only after settling.
   async function prepareGrantExtraDirs({ botId, roomId, dirs, scope, sessionId, taskId, session, context } = {}) {
     await rt.load()
     if (!isSessionActiveForGrant({ sessionId, botId, roomId, taskId })) throw refused()
     if (!sameGrantContext(context, session, botId)) throw refused()
     const bot = rt.botOf(botId)
-    if (bot === undefined || bot.private === true || onLocalAgent(bot)) throw refused()
+    if (bot === undefined || onLocalAgent(bot)) throw refused()
     const room = rt.roomOf(roomId)
     if (roomId !== undefined && room === undefined) throw refused()
     const holderIsRoom = room?.workDir !== undefined
     if (scope !== undefined && holderIsRoom !== (scope === 'group')) throw refused()
     const holder = holderIsRoom ? room : bot
-    const clashOpts = holderIsRoom ? {} : { except: botId }
     const incoming = Array.isArray(dirs) ? dirs : []
     if (incoming.length === 0) throw refused()
     for (const raw of incoming) {
       if (!(await rt.isFolder(raw))) throw refused()
       const realDir = await rt.real(raw)
       if (await isRootOrHome(realDir) || await rt.guarded(realDir)) throw refused()
-      if (await rt.privateClash?.(realDir, clashOpts)) throw refused()
     }
     const current = Array.isArray(holder.extraDirs) ? [...holder.extraDirs] : []
     const cleaned = await cleanExtraDirs([...current, ...incoming])
-    for (const dir of cleaned) {
-      if (await rt.privateClash?.(dir, clashOpts)) throw refused()
-    }
     const snapshot = JSON.stringify(current)
     const verifySync = () => {
       if (!isSessionActiveForGrant({ sessionId, botId, roomId, taskId })) return false
       if (!sameGrantContext(context, session, botId)) return false
       const latestBot = rt.botOf(botId)
-      if (latestBot === undefined || latestBot.private === true || onLocalAgent(latestBot)) return false
+      if (latestBot === undefined || onLocalAgent(latestBot)) return false
       const latestRoom = rt.roomOf(roomId)
       if (roomId !== undefined && latestRoom === undefined) return false
       const latestIsRoom = latestRoom?.workDir !== undefined
@@ -343,7 +336,7 @@ export function install(rt) {
   }
 
   // Persists extra directories granted via "Always allow" onto the owning room (when the room
-  // pins its own working folder) or Bot, enforcing the exact same root/home, folder, and privacy guards.
+  // pins its own working folder) or Bot, enforcing the exact same root/home and folder guards.
   async function grantExtraDirs(options) {
     const prepared = await prepareGrantExtraDirs(options)
     return prepared.commit()

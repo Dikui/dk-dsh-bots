@@ -117,10 +117,10 @@ const labelsFor = (entry) => {
   return menuitems(ContextMenu({ menu: { kind: 'bot', id: 'b', x: 10, y: 10 }, roster: privateRoster, actions, useWork })).map(labelOf)
 }
 
-test('a private Bot cannot be duplicated or made Main from its menu', () => {
+test('a Bot can be duplicated and made Main from its menu even with a legacy private flag', () => {
   const labels = labelsFor({ ...bot, private: true })
-  assert.equal(labels.includes('Duplicate'), false)
-  assert.equal(labels.includes('Make Main Bot'), false)
+  assert.ok(labels.includes('Duplicate'))
+  assert.ok(labels.includes('Make Main Bot'))
   assert.ok(labels.includes('Rename Bot'))
   assert.ok(labels.includes('Edit Bot'))
 })

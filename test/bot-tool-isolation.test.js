@@ -26,9 +26,15 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   assert.equal(botToolAllowed(rt, held, 'job', 'web_search'), true)
   assert.equal(botToolAllowed(rt, held, 'job', 'web_fetch'), true)
   assert.equal(botToolAllowed(rt, held, 'job', 'skill'), true)
-  const restrictedRt = {
+  const legacyPrivateRt = {
     ...rt,
     botOf: id => (id === 'bot' ? { model: 'custom/chat', private: true } : undefined),
+  }
+  assert.equal(botToolAllowed(legacyPrivateRt, held, 'job', 'private_mcp'), true)
+  assert.equal(botToolAllowed(legacyPrivateRt, held, 'job', 'terminal_send'), true)
+  const restrictedRt = {
+    ...rt,
+    botOf: id => (id === 'bot' ? { model: 'custom/chat', dshAccess: { mode: 'restrict' } } : undefined),
   }
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), false)
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'terminal_send'), false)
@@ -49,13 +55,13 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_search'), false)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_fetch'), true)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'skill'), false)
-  const privDeniedRt = {
+  const restrictDeniedRt = {
     ...rt,
-    botOf: id => (id === 'bot' ? { model: 'custom/chat', private: true, dshAccess: { deny: ['web_search'], skills: false } } : undefined),
+    botOf: id => (id === 'bot' ? { model: 'custom/chat', dshAccess: { mode: 'restrict', deny: ['web_search'], skills: false } } : undefined),
   }
-  const seenPriv = []
-  restrictBotTools({ ctx: { tools: { restrict: rule => seenPriv.push(rule) } } }, entries, false, { rt: privDeniedRt, sessionId: 'job' })
-  assert.deepEqual(seenPriv, [{ allow: ['web_fetch', 'read', 'edit'] }])
+  const seenRestrict = []
+  restrictBotTools({ ctx: { tools: { restrict: rule => seenRestrict.push(rule) } } }, entries, false, { rt: restrictDeniedRt, sessionId: 'job' })
+  assert.deepEqual(seenRestrict, [{ allow: ['web_fetch', 'read', 'edit'] }])
 })
 
 test('private skills never publish to native sessions, respect capabilities, and honor dshAccess.skills: false', async () => {

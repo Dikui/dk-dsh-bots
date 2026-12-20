@@ -71,7 +71,7 @@ describe('Retire per-Bot background task sub-sessions and fg-handoff (#2808)', (
     )
   })
 
-  it('preserves legacy bot.tasks session IDs in state.privateArchives when deleting a private Bot (P0 regression)', async () => {
+  it('deletes a Bot with legacy private flag and legacy bot.tasks without creating state.privateArchives', async () => {
     const home = makeHome('private-delete')
     writeFileSync(join(home, 'state.json'), JSON.stringify({
       version: 1,
@@ -107,13 +107,12 @@ describe('Retire per-Bot background task sub-sessions and fg-handoff (#2808)', (
     const rt = createRuntime(ctx, { home })
     disposers.push(() => ctx.dispose?.())
     await rt.load()
+    assert.equal(Object.hasOwn(rt.state.bots.priv, 'private'), false)
 
     await rt.deleteBot('priv')
 
-    const archive = (rt.state.privateArchives ?? []).find(entry => entry.id === 'priv')
-    assert.ok(archive, 'deleted private Bot must keep a privateArchives entry')
-    assert.ok(archive.sessionIds.includes('sess-priv-task-cur'), 'legacy task sessionId must remain protected in privateArchives')
-    assert.ok(archive.sessionIds.includes('sess-priv-task-seg0'), 'legacy task segment sessionId must remain protected in privateArchives')
+    assert.equal(rt.state.bots.priv, undefined)
+    assert.equal(Object.hasOwn(rt.state, 'privateArchives'), false)
   })
 
   it('degrades user steer to queue during a hidden peer delegation turn and prevents steerWaiters wake (P1 regression)', async () => {

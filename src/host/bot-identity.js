@@ -1,13 +1,13 @@
 // Unified session and Bot identity resolution for DS Bot.
 // Consolidates ownership indexes (chatOwners, groupOwners, taskOwners, roomOwners,
 // pastOwners, roomOf, selfOf, isBotSession, isTeamSession) into one canonical view:
-// { kind, botId, roomId, isPrivate, botType, profile }.
+// { kind, botId, roomId, botType, profile }.
 import { isLocalAgentRoute } from './legacy-routes.js'
 import { splitRef } from './text.js'
 
 export const SESSION_KINDS = Object.freeze(['chat', 'group', 'task', 'relay', 'past', 'alias', 'none'])
-export const BOT_TYPES = Object.freeze(['private', 'local', 'external', 'standard'])
-export const SESSION_PROFILES = Object.freeze(['relay', 'task', 'private', 'standard'])
+export const BOT_TYPES = Object.freeze(['local', 'external', 'standard'])
+export const SESSION_PROFILES = Object.freeze(['relay', 'task', 'standard'])
 
 const own = (table, key) => (table != null && typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined)
 const nonEmpty = value => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -17,7 +17,6 @@ const NONE_SESSION = Object.freeze({
   kind: 'none',
   botId: undefined,
   roomId: undefined,
-  isPrivate: false,
   botType: undefined,
   profile: undefined,
 })
@@ -89,30 +88,14 @@ function isBotBoundToExternalApi(rt, botId) {
   return false
 }
 
-export function isPrivateBot(bot) {
-  return bot?.private === true || bot?.privacy === true || bot?.botType === 'private'
-}
-
-function isRoomPrivateRecord(rt, room) {
-  if (!room || typeof room !== 'object') return false
-  if (room.private === true || room.privacy === true) return true
-  if (Array.isArray(room.members)) {
-    for (const memberId of room.members) {
-      if (isPrivateBot(botRecordOf(rt, memberId))) return true
-    }
-  }
-  return false
-}
-
 /**
  * Resolve a Bot's architectural type:
- * 'private' (bot.private) | 'local' (local-* route) | 'external' (IM / API bound or explicit) | 'standard'.
+ * 'local' (local-* route) | 'external' (IM / API bound or explicit) | 'standard'.
  */
 export function resolveBotType(rt, botOrId) {
   const bot = typeof botOrId === 'string' ? botRecordOf(rt, botOrId) : botOrId
   if (!bot || typeof bot !== 'object') return undefined
   const botId = nonEmpty(bot.id) ?? (typeof botOrId === 'string' ? nonEmpty(botOrId) : undefined)
-  if (isPrivateBot(bot)) return 'private'
   if (isLocalRef(rt, nonEmpty(bot.model) ?? nonEmpty(bot.appliedModel)) || bot.botType === 'local') return 'local'
   if (
     bot.botType === 'external'
@@ -281,7 +264,7 @@ export function ownershipSignature(rt) {
 
 /**
  * Resolve unified session identity:
- * `{ kind, botId, roomId, isPrivate, botType, profile }`.
+ * `{ kind, botId, roomId, botType, profile }`.
  */
 export function resolveSession(rt, sessionId) {
   const ownership = resolveSessionOwnership(rt, sessionId)
@@ -289,25 +272,16 @@ export function resolveSession(rt, sessionId) {
 
   const { kind, botId, roomId } = ownership
   const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
-  const room = roomId !== undefined ? roomRecordOf(rt, roomId) : undefined
 
   const botType = bot !== undefined
     ? resolveBotType(rt, bot)
     : (botId !== undefined ? 'standard' : undefined)
-
-  const isPrivate = Boolean(
-    botType === 'private'
-    || isPrivateBot(bot)
-    || isRoomPrivateRecord(rt, room),
-  )
 
   let profile
   if (kind === 'relay' || (kind === 'past' && botId === undefined && roomId !== undefined)) {
     profile = 'relay'
   } else if (kind === 'task') {
     profile = 'task'
-  } else if (isPrivate) {
-    profile = 'private'
   } else {
     profile = 'standard'
   }
@@ -316,7 +290,6 @@ export function resolveSession(rt, sessionId) {
     kind,
     botId,
     roomId,
-    isPrivate,
     botType,
     profile,
   }

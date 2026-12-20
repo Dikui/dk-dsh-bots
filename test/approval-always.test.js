@@ -258,20 +258,8 @@ test('file-tool sandbox escalation offers Always allow for direct Bot sessions, 
   assert.equal(await subPromise, 'rejected')
 })
 
-test('extra-folder Always allow never walks up missing ancestors, refuses root/home, passes options object to privateClash, and scopes group grants', async (t) => {
-  const privateDir = join(realpathSync.native(mkdtempSync(join(tmpdir(), 'ds-bot-priv-'))), 'secret-bot')
-  mkdirSync(privateDir, { recursive: true })
-  t.after(() => rmSync(join(privateDir, '..'), { recursive: true, force: true, maxRetries: 5 }))
-
-  const env = setup(t, {
-    withRoom: true,
-    privateClashFn: (dir, opts) => {
-      assert.equal(typeof opts, 'object', 'privateClash must receive an options object, not a string')
-      assert.notEqual(opts, null)
-      if (dir === privateDir) return 'Another private Bot owns that folder'
-      return undefined
-    },
-  })
+test('extra-folder Always allow never walks up missing ancestors, refuses root/home, and scopes group grants', async (t) => {
+  const env = setup(t, { withRoom: true })
   const agent = { id: 'b1', session: { id: 'b1', header: { id: 'b1', cwd: env.ws } } }
 
   // 1. Missing parent folder: NEVER walks up to an existing ancestor (root); must withhold Always allow.
@@ -299,12 +287,7 @@ test('extra-folder Always allow never walks up missing ancestors, refuses root/h
     await assert.rejects(() => env.rt.grantExtraDirs({ botId: 'b1', dirs: [homeAncestor] }), { code: 'bot/refused' })
   }
 
-  // 3. Private folder clash receives `{ except: 'b1' }` and blocks Always allow.
-  assert.deepEqual(await env.rt.resolvableExtraDirs({ session: agent.session, botId: 'b1', name: 'write', args: { file_path: join(privateDir, 'doc.md') } }), [])
-  assert.deepEqual(env.clashCalls.at(-1)?.opts, { except: 'b1' })
-  await assert.rejects(() => env.rt.grantExtraDirs({ botId: 'b1', dirs: [privateDir] }), { code: 'bot/refused' })
-
-  // 4. Group-scoped approval passes `{}` (no `except`) to privateClash and marks `scope: 'group'` with `scopeName`.
+  // 3. Group-scoped approval marks `scope: 'group'` with `scopeName` and saves on the room.
   const groupAgent = { id: 'g-b1', session: { id: 'g-b1', header: { id: 'g-b1', cwd: env.ws } } }
   env.rt.resolveAgent = async id => (id === 'g-b1' ? groupAgent : agent)
   await env.firePreExecute({
@@ -321,7 +304,6 @@ test('extra-folder Always allow never walks up missing ancestors, refuses root/h
   })
   const groupAlways = await waitFor(() => env.rt.approvalsView()[0]?.alwaysAllow)
   assert.deepEqual(groupAlways, { kind: 'extra-dir', dirs: [env.extraDir], scope: 'group', scopeName: 'Design' })
-  assert.deepEqual(env.clashCalls.at(-1)?.opts, {})
   await env.rt.answerApproval(env.rt.approvalsView()[0].id, 'always')
   assert.equal(await groupPromise, 'allowed-once')
   assert.deepEqual(env.rooms.r1.extraDirs, [env.extraDir])

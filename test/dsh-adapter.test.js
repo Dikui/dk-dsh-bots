@@ -1077,7 +1077,7 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
   })
 
-  it('W2-A cross-module guards: bot.private privacyScoped, universal session mutex, runningJobs yield, and rich resultMeta', async () => {
+  it('W2-A cross-module guards: legacy bot.private ignored, universal session mutex, runningJobs yield, and rich resultMeta', async () => {
     const home = makeHome()
     const sharedAgent = makeFakeAgent('sess-shared')
     const parentAgent = makeFakeAgent('sess-parent')
@@ -1111,11 +1111,11 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     installAdapter(rt)
     installResume(rt)
 
-    // 1. `bot.private === true` sets `privacyScoped: true` on resume + legacy import!
+    // 1. Legacy `bot.private === true` no longer sets `privacyScoped: true` on resume + legacy import.
     await rt.adoptLiveWork()
     const fgP = rt.coordDb.getForegroundWork('botP')
-    assert.equal(fgP.privacyScoped, true)
-    assert.equal(fgP.visibility, 'private')
+    assert.equal(fgP.privacyScoped, false)
+    assert.equal(fgP.visibility, 'direct')
 
     // 2. Two works sharing one normal DSH session: second is deferred (universal activeClaims mutex), NOT overwritten!
     const { work: w1 } = rt.coordDb.createWork({ workId: 'w_shared_1', workRef: 'W-7', botId: 'botW', kind: 'task', parentWorkId: fgP.workId, sessionId: 'sess-shared' })

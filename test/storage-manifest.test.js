@@ -164,13 +164,13 @@ test('storage-manifest is a zero-dependency pure module with valid, unique entri
   assert.equal(manifestEntry('state.lock')?.moveWithData, false)
   assert.equal(manifestEntry('inflight.json')?.moveWithData, false)
   assert.equal(manifestEntry('workspace')?.moveWithData, false)
-  assert.equal(manifestEntry('browser-profiles/*/cookies.json')?.owner, 'src/host/privacy.js')
+  assert.equal(manifestEntry('browser-profiles/*/cookies.json')?.owner, 'src/host/host-guard.js')
   assert.equal(manifestEntry('plugin-catalog-cache.json')?.rebuildable, true)
   assert.equal(manifestEntry('plugin-kill-list.json')?.hideFromBots, true)
 })
 
-test('privacy.js derives host protection lists from storage-manifest.js and protects all critical artifacts', async (t) => {
-  const privacySrc = readFileSync(join(DS_BOT_ROOT, 'src/host/privacy.js'), 'utf8')
+test('host-guard.js derives host protection lists from storage-manifest.js and protects all critical artifacts', async (t) => {
+  const privacySrc = readFileSync(join(DS_BOT_ROOT, 'src/host/host-guard.js'), 'utf8')
   assert.match(privacySrc, /import\s*\{\s*derivePrivacyLists\s*\}\s*from\s*'\.\/storage-manifest\.js'/)
   assert.match(privacySrc, /const API_FILE_NAMES = PRIVACY_LISTS\.apiFileNames/)
   assert.match(privacySrc, /const HOST_UNAMBIGUOUS_FILES = PRIVACY_LISTS\.hostUnambiguousFiles/)

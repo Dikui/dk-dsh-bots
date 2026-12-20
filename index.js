@@ -24,7 +24,7 @@ import * as sessionPool from './src/host/session-pool.js'
 import * as delivery from './src/host/delivery.js'
 import * as roster from './src/host/roster.js'
 import * as folders from './src/host/folders.js'
-import * as privacy from './src/host/privacy.js'
+import * as hostGuard from './src/host/host-guard.js'
 import * as prompt from './src/host/prompt.js'
 import * as timeContext from './src/host/time-context.js'
 import * as tools from './src/host/tools.js'
@@ -74,9 +74,9 @@ export { name, inject } from './src/host/entry.js'
 // install. Listeners run and tools are listed in registration order, so this order holds:
 // store → contextRuntime → coordinationDb → ledger → dshAdapter come first so every
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
-// after every listener that rewrites them; privacy checks a call before tools do;
+// after every listener that rewrites them; hostGuard checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memoryFacade, memoryEngineBridge, dreamLearning, parts, botTasks, changes, images, avatarLibrary, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes, edgeGateway]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, hostGuard, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memoryFacade, memoryEngineBridge, dreamLearning, parts, botTasks, changes, images, avatarLibrary, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes, edgeGateway]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.
@@ -99,7 +99,7 @@ export function createRuntime(ctx, config = {}, ...legacyArgs) {
     // Bot Session's own scope, never globally (see shareBotTools).
     teamTools: [],
     // False while MODULES are still installing so per-agent `tools/execute` hooks
-    // (steer.js) defer until host-level privacy/secrets wrappers have registered.
+    // (steer.js) defer until host-level host-guard/secrets wrappers have registered.
     installed: false,
     defaults: {
       mainName: config.mainName ?? 'Chief',

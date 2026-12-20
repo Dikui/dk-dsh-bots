@@ -83,7 +83,7 @@ test('without a filter list_bots lists the whole team and every group the caller
     '- Chief (Boss, Main Bot)\n  now: idle',
     '- Writer (Write)\n  now: idle',
     '- Editor (Edit, you)',
-    '- Diary (Notes, private Bot, closed to other Bots)',
+    '- Diary (Notes) — Keep the diary of the user.\n  now: idle',
     '',
     'Group chats:',
     '- "Desk" — members: Writer, Editor (you); every member replies in turn',
@@ -140,12 +140,12 @@ test('an unknown name, or a group the caller cannot see, gets a plain answer wit
   assert.equal(await list({ group: 'Ops' }, 'c'), 'No group chat called "Ops" that you can see. Groups: "Desk".')
 })
 
-test('a private Bot stays closed to other Bots when it is asked for by name', async (t) => {
+test('a legacy private flag no longer hides a Bot from other Bots when asked for by name', async (t) => {
   const { list, stop } = await start({ questions: { d: card(Date.now() - DAY) } })
   t.after(stop)
   const others = await list({ bot: 'Diary' }, 'b')
-  assert.equal(others, 'Bots:\n- Diary (Notes, private Bot, closed to other Bots)\n\nGroup chats: Diary is in none you can see.')
+  assert.equal(others, "Bots:\n- Diary (Notes) — Keep the diary of the user.\n  now: idle; a question card in its own chat has waited for the user's answer for 1 day\n\nGroup chats: Diary is in none you can see.")
   const own = await list({ bot: 'Diary' }, 'd')
-  assert.match(own, /- Diary \(Notes, private, you\) — Keep the diary of the user\./)
+  assert.match(own, /- Diary \(Notes, you\) — Keep the diary of the user\./)
   assert.doesNotMatch(await list({ group: 'Desk' }, 'b'), /Diary/)
 })

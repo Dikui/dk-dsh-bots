@@ -24,7 +24,7 @@ export const TEAM_ENDPOINTS = new Set([
   'memory-ask', 'memory-edit', 'memory-forget', 'memory-history',
   'memory-layer', 'memory-move', 'memory-pin', 'memory-restore',
   'memory-tidy-undo', 'memory-view', 'models', 'new-part',
-  'notices', 'presets', 'private-release',
+  'notices', 'presets',
   'pin-order',
   'push-register', 'push-unregister',
   'recover-session', 'resume', 'resume-room-pause', 'resume-work',

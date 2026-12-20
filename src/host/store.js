@@ -76,8 +76,8 @@ async function eachLimited(items, limit, work) {
 export function install(rt) {
   const { ctx, home, statePath } = rt
 
-  /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, teamWorkDir?:string, mainBotIds:string[], bots:Record<string,any>, privateArchives:any[], rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, contextParts:Record<string,any>, revision:number}} */
-  const state = { version: 1, mainBotIds: [], bots: {}, privateArchives: [], rooms: {}, agents: {}, sections: [], capabilities: { items: {} }, plugins: { slots: {}, enabled: {}, offFor: {}, custom: {}, snapshots: {}, sources: [], knownPrefixes: {} }, exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
+  /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, teamWorkDir?:string, mainBotIds:string[], bots:Record<string,any>, rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, contextParts:Record<string,any>, revision:number}} */
+  const state = { version: 1, mainBotIds: [], bots: {}, rooms: {}, agents: {}, sections: [], capabilities: { items: {} }, exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, configProposals: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
   let loaded = null
   let storeReady = false
   let hadPersistedTeam = false
@@ -624,26 +624,28 @@ export function install(rt) {
     if (state.contextParts === null || typeof state.contextParts !== 'object' || Array.isArray(state.contextParts)) state.contextParts = {}
     // Teams saved before the DSH Agent existed carry no `agents`; corrupt values reset.
     if (state.agents === null || typeof state.agents !== 'object' || Array.isArray(state.agents)) state.agents = {}
-    // `computer` is the computer-use switch; absent or corrupt means off.
-    if (state.computer === null || typeof state.computer !== 'object' || Array.isArray(state.computer)) state.computer = {}
-    // `plugins` stores slot selections, per-Bot plugin toggles, custom entries, and registry sources.
-    if (state.plugins === null || typeof state.plugins !== 'object' || Array.isArray(state.plugins)) {
-      state.plugins = { slots: {}, enabled: {}, offFor: {}, custom: {}, snapshots: {}, sources: [], knownPrefixes: {} }
-    } else {
-      if (state.plugins.slots === null || typeof state.plugins.slots !== 'object' || Array.isArray(state.plugins.slots)) state.plugins.slots = {}
-      if (state.plugins.enabled === null || typeof state.plugins.enabled !== 'object' || Array.isArray(state.plugins.enabled)) state.plugins.enabled = {}
-      if (state.plugins.offFor === null || typeof state.plugins.offFor !== 'object' || Array.isArray(state.plugins.offFor)) state.plugins.offFor = {}
-      if (state.plugins.custom === null || typeof state.plugins.custom !== 'object' || Array.isArray(state.plugins.custom)) state.plugins.custom = {}
-      if (state.plugins.snapshots === null || typeof state.plugins.snapshots !== 'object' || Array.isArray(state.plugins.snapshots)) state.plugins.snapshots = {}
-      if (!Array.isArray(state.plugins.sources)) state.plugins.sources = []
-      if (state.plugins.knownPrefixes === null || typeof state.plugins.knownPrefixes !== 'object' || Array.isArray(state.plugins.knownPrefixes)) state.plugins.knownPrefixes = {}
-    }
-    // Migrate legacy `state.browser.active` if present and no slot value is saved yet.
-    if (!state.plugins.slots.browser && typeof state.browser?.active === 'string' && state.browser.active.trim()) {
-      const legacyActive = state.browser.active.trim()
-      state.plugins.slots.browser = ['readonly', 'refs', 'script', 'task'].includes(legacyActive)
-        ? `builtin:${legacyActive}`
-        : legacyActive
+    // Preserve legacy `state.plugins` only when already present as an object so
+    // `migrateLegacyOffFor` can still migrate old `plugins.offFor` rules on read.
+    if (state.plugins !== undefined) {
+      if (state.plugins === null || typeof state.plugins !== 'object' || Array.isArray(state.plugins)) {
+        delete state.plugins
+        migrated = true
+      } else {
+        if (state.plugins.slots === null || typeof state.plugins.slots !== 'object' || Array.isArray(state.plugins.slots)) state.plugins.slots = {}
+        if (state.plugins.enabled === null || typeof state.plugins.enabled !== 'object' || Array.isArray(state.plugins.enabled)) state.plugins.enabled = {}
+        if (state.plugins.offFor === null || typeof state.plugins.offFor !== 'object' || Array.isArray(state.plugins.offFor)) state.plugins.offFor = {}
+        if (state.plugins.custom === null || typeof state.plugins.custom !== 'object' || Array.isArray(state.plugins.custom)) state.plugins.custom = {}
+        if (state.plugins.snapshots === null || typeof state.plugins.snapshots !== 'object' || Array.isArray(state.plugins.snapshots)) state.plugins.snapshots = {}
+        if (!Array.isArray(state.plugins.sources)) state.plugins.sources = []
+        if (state.plugins.knownPrefixes === null || typeof state.plugins.knownPrefixes !== 'object' || Array.isArray(state.plugins.knownPrefixes)) state.plugins.knownPrefixes = {}
+        // Migrate legacy `state.browser.active` if present and no slot value is saved yet.
+        if (!state.plugins.slots.browser && typeof state.browser?.active === 'string' && state.browser.active.trim()) {
+          const legacyActive = state.browser.active.trim()
+          state.plugins.slots.browser = ['readonly', 'refs', 'script', 'task'].includes(legacyActive)
+            ? `builtin:${legacyActive}`
+            : legacyActive
+        }
+      }
     }
     if (state.capabilities === null || typeof state.capabilities !== 'object' || Array.isArray(state.capabilities)) {
       state.capabilities = { items: {} }
@@ -688,22 +690,8 @@ export function install(rt) {
       bot.agentPreset = BOT_AGENT_PRESET
       delete bot.agentPresetDefault
       delete bot.agentPresetDefaultPending
-      // `bot.computer` holds the computer-use level and Always-grant apps; corrupt values reset.
+      // Keep `bot.computer` non-object guard for legacy `bot.computer.level` reads in describeBot().
       if (bot.computer !== undefined && (bot.computer === null || typeof bot.computer !== 'object' || Array.isArray(bot.computer))) delete bot.computer
-      else if (bot.computer !== undefined && (bot.computer.apps === null || typeof bot.computer.apps !== 'object' || Array.isArray(bot.computer.apps))) delete bot.computer.apps
-      else if (bot.computer?.apps !== undefined) {
-        for (const [key, entry] of Object.entries(bot.computer.apps)) {
-          if (key.trim() === '' || entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-            delete bot.computer.apps[key]
-            migrated = true
-          }
-        }
-        if (Object.keys(bot.computer.apps).length === 0) delete bot.computer.apps
-      }
-      if (bot.codeMode !== undefined && !['off', 'hybrid', 'script', 'code-only'].includes(bot.codeMode)) {
-        delete bot.codeMode
-        migrated = true
-      }
       if (bot.dshAccess !== undefined) {
         if (bot.dshAccess === null || typeof bot.dshAccess !== 'object' || Array.isArray(bot.dshAccess)) {
           delete bot.dshAccess
@@ -837,6 +825,7 @@ export function install(rt) {
     if (migrateLocalRoutes(state)) migrated = true
     if (migrateRemovedLocalAgents(state)) migrated = true
     if (migrateRemovedAppearanceAndProviders(state)) migrated = true
+    if (migrateLegacyDeadFields(state)) migrated = true
     // A team from before several Main Bots were allowed names a single one.
     if (!Array.isArray(state.mainBotIds)) state.mainBotIds = []
     if ('mainBotId' in state) {
@@ -845,7 +834,22 @@ export function install(rt) {
       migrated = true
     }
     state.mainBotIds = state.mainBotIds.filter(id => state.bots[id])
-    if (!Array.isArray(state.privateArchives)) state.privateArchives = []
+    // LEGACY: Bot-to-Bot privacy isolation was removed; silently strip legacy flags and archives on read.
+    if (Object.hasOwn(state, 'privateArchives')) {
+      delete state.privateArchives
+      migrated = true
+    }
+    for (const bot of Object.values(state.bots)) {
+      if (bot === null || typeof bot !== 'object') continue
+      if (Object.hasOwn(bot, 'private')) { delete bot.private; migrated = true }
+      if (Object.hasOwn(bot, 'privacy')) { delete bot.privacy; migrated = true }
+      if (bot.botType === 'private') { delete bot.botType; migrated = true }
+    }
+    for (const room of Object.values(state.rooms)) {
+      if (room === null || typeof room !== 'object') continue
+      if (Object.hasOwn(room, 'private')) { delete room.private; migrated = true }
+      if (Object.hasOwn(room, 'privacy')) { delete room.privacy; migrated = true }
+    }
     if (!Array.isArray(state.sections)) state.sections = []
     else {
       const seen = new Set()
@@ -915,6 +919,7 @@ export function install(rt) {
     if (state.resolvedViews === null || typeof state.resolvedViews !== 'object' || Array.isArray(state.resolvedViews)) state.resolvedViews = {}
     if (state.closedCards === null || typeof state.closedCards !== 'object' || Array.isArray(state.closedCards)) state.closedCards = {}
     if (state.closedCardSeqs === null || typeof state.closedCardSeqs !== 'object' || Array.isArray(state.closedCardSeqs)) state.closedCardSeqs = {}
+    if (state.configProposals === null || typeof state.configProposals !== 'object' || Array.isArray(state.configProposals)) state.configProposals = {}
     // LEGACY: v0.3.2 kept closed dock views here, pinning them above the composer.
     if ('closedViews' in state) {
       delete state.closedViews
@@ -2085,6 +2090,34 @@ export function migrateRemovedAppearanceAndProviders(state) {
   for (const room of Object.values(state.rooms ?? {})) {
     if (room && typeof room === 'object' && Object.hasOwn(room, 'background')) {
       delete room.background
+      changed = true
+    }
+  }
+  return changed
+}
+
+// Legacy fields removed from the live config surface: strip silently on read so old
+// state.json files load cleanly and drop dead keys on next save.
+export function migrateLegacyDeadFields(state) {
+  let changed = false
+  if (state.prefs && typeof state.prefs === 'object' && Object.hasOwn(state.prefs, 'memoryLimits')) {
+    delete state.prefs.memoryLimits
+    changed = true
+  }
+  if (Object.hasOwn(state, 'computer')) {
+    delete state.computer
+    changed = true
+  }
+  for (const bot of Object.values(state.bots ?? {})) {
+    if (!bot || typeof bot !== 'object') continue
+    for (const key of ['codeMode', 'browserGrants']) {
+      if (Object.hasOwn(bot, key)) {
+        delete bot[key]
+        changed = true
+      }
+    }
+    if (bot.computer && typeof bot.computer === 'object' && !Array.isArray(bot.computer) && Object.hasOwn(bot.computer, 'apps')) {
+      delete bot.computer.apps
       changed = true
     }
   }

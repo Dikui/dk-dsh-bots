@@ -208,11 +208,11 @@ test('#2553 system-prompt assembly never throws when schemas is absent', async t
   const assembled = await listener({}, { agent }, async () => ({
     tools: [{ name: 'unrelated' }, { name: 'ask_user_question' }, { name: 'im_send' }],
   }))
-  // Never throws; standard Bot inherits safe native tools while dropping hard conflicts; private Bot drops unrelated.
+  // Never throws; standard and legacy-private Bots inherit safe native tools while dropping hard conflicts.
   assert.deepEqual(assembled, { tools: [{ name: 'unrelated' }] })
   env.rt.state.bots.chief.private = true
-  const privateAssembled = await listener({}, { agent }, async () => ({ tools: [{ name: 'unrelated' }] }))
-  assert.deepEqual(privateAssembled, { tools: [] })
+  const privateAssembled = await listener({}, { agent }, async () => ({ tools: [{ name: 'unrelated' }, { name: 'im_send' }] }))
+  assert.deepEqual(privateAssembled, { tools: [{ name: 'unrelated' }] })
 })
 
 // ---------------------------------------------------------------------------
