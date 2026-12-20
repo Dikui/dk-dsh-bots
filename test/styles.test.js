@@ -491,6 +491,7 @@ test('plugin mode reserves the Windows DSH caption-menu band above the sidebar t
   // Standalone desktop app keeps the unified 52px caption band in shared SHELL_CSS.
   assert.match(sharedCss, /html\[data-windows-titlebar\] \.bt-leftcol:not\(\[data-left=rail\]\)\{padding-top:0\}/)
   assert.match(sharedCss, /html\[data-windows-titlebar\] \.bt-leftcol:not\(\[data-left=rail\]\) \.bt-side-top\{height:var\(--bt-titlebar-h,52px\);padding:0 2px 0 calc\(var\(--bt-caption-start,0px\) \+ 34px\);-webkit-app-region:drag;app-region:drag\}/)
+  assert.ok(sharedCss.includes('html[data-windows-titlebar] .bt-leftcol[data-sliding]:not([data-left=rail]) .bt-side-top,.bt-leftcol[data-sliding] .bt-side-top{-webkit-app-region:no-drag;app-region:no-drag}'))
 
   // Plugin-only DSH_SHELL_CSS restores top clearance and clears drag on .bt-side-top so
   // DSH Desktop's Windows caption menubar and the sidebar toggle stay uncovered and clickable.

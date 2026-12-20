@@ -1238,3 +1238,490 @@ test('wide-mode section toggle does not run stale useListGlide WAAPI jumps, whil
   assert.equal(secB._animations[0].frames[0].transform, 'translateY(90px)')
   assert.equal(botA._animations.length, 0, 'child row inside a gliding section must not double-translate')
 })
+
+test('useListGlide skips intermediate ResizeObserver measures during grid-template-rows transition and syncs once on transitionend', () => {
+  let layoutEffects = []
+  let refs = []
+  let refCursor = 0
+  let resizeCallback = null
+  const statefulReact = {
+    ...react,
+    useRef: (initial) => {
+      const idx = refCursor++
+      if (idx >= refs.length) refs.push({ current: initial })
+      return refs[idx]
+    },
+    useLayoutEffect: (fn, deps) => { layoutEffects.push({ fn, deps }) },
+  }
+  const mod2 = { exports: {} }
+  let offsetTopReads = 0
+  const makeNode = (dataset, initialTop, parent = null) => {
+    let top = initialTop
+    const node = {
+      dataset,
+      offsetParent: parent,
+      isConnected: true,
+      closest: sel => (sel === '[data-sec-id]' && parent?.dataset?.secId ? parent : null),
+      getAnimations: () => [],
+      animate: () => ({ id: 'bt-list-glide', cancel() {} }),
+    }
+    Object.defineProperty(node, 'offsetTop', {
+      get: () => { offsetTopReads += 1; return top },
+      set: (value) => { top = value },
+    })
+    return node
+  }
+  const listeners = new Map()
+  const listNode = {
+    children: [],
+    _rows: [],
+    querySelectorAll: () => listNode._rows,
+    addEventListener: (type, fn) => {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type).add(fn)
+    },
+    removeEventListener: (type, fn) => { listeners.get(type)?.delete(fn) },
+  }
+  const secA = makeNode({ secId: 'sec-a' }, 400, listNode)
+  const bodyEl = { isConnected: true }
+  listNode._rows = [secA]
+  listNode.children = [secA]
+
+  const fakeStyle = () => ({ id: '', dataset: {}, textContent: '', sheet: { cssRules: [{ style: { setProperty() {}, removeProperty() {} } }] }, setAttribute() {}, remove() {} })
+  runInNewContext(outputFiles[0].text, {
+    module: mod2,
+    exports: mod2.exports,
+    require: name => (name === 'react' ? statefulReact : name === 'react-dom' ? { createPortal: node => node } : {}),
+    window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+    document: {
+      body: {},
+      head: { appendChild() {}, querySelector: () => null },
+      documentElement: { hasAttribute: () => false, setAttribute() {}, removeAttribute() {} },
+      createElement: () => fakeStyle(),
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    ResizeObserver: class {
+      constructor(cb) { resizeCallback = cb }
+      observe() {}
+      disconnect() {}
+    },
+  })
+  const chief = { id: 'chief', name: 'Chief', createdAt: 1 }
+  const b1 = { id: 'b1', name: 'Bot 1', sectionId: 'sec-a', createdAt: 2 }
+  const roster = {
+    mainBotId: 'chief', mainBotIds: ['chief'],
+    bots: [chief, b1], rooms: [], agents: [],
+    sections: [{ id: 'sec-a', name: 'A', collapsed: true }],
+    byId: { chief, b1 }, roomsById: {}, agentsById: {}, exchangeTurns: {}, ready: true,
+  }
+  const tree = mod2.exports.TeamSidebar({
+    wide: true,
+    actions: { openSession: id => id, openMenu() {}, reportError() {} },
+    useRoster: pick => pick(roster),
+    useUi: pick => pick({ unread: {} }),
+    useRegistry: pick => pick({}),
+    useSessions: pick => pick({ ids: [], byId: {} }),
+    useSessionStatus: pick => pick(new Map()),
+    useSessionRetainInfo: (_id, pick) => pick({}),
+    useActivity: pick => pick({}),
+    useWork: pick => pick({}),
+    useUpdate: () => ({}),
+  })
+  const bindList = (node) => {
+    if (Array.isArray(node)) { node.forEach(bindList); return }
+    if (!node || typeof node !== 'object') return
+    if (typeof node.type === 'function' && node.type !== react.Fragment) { bindList(node.type(node.props ?? {})); return }
+    if (node.props?.className === 'bt-list' && node.props.ref) node.props.ref.current = listNode
+    bindList(node.props?.children)
+  }
+  bindList(tree)
+  for (const eff of layoutEffects) eff.fn()
+
+  offsetTopReads = 0
+  for (const fn of listeners.get('transitionrun') ?? []) fn({ propertyName: 'grid-template-rows', target: bodyEl })
+  resizeCallback?.()
+  resizeCallback?.()
+  assert.equal(offsetTopReads, 0, 'intermediate ResizeObserver ticks during fold transition must not measure offsetTop')
+
+  for (const fn of listeners.get('transitionend') ?? []) fn({ propertyName: 'grid-template-rows', target: bodyEl })
+  assert.equal(offsetTopReads, 1, 'transitionend must perform one baseline measure pass')
+})
+
+test('SectionBlock expand mounts rows immediately without scheduling a post-commit setBodyMounted(true) state update', () => {
+  const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  try {
+    const stateful = makeStatefulReact()
+    let effectSetCalls = 0
+    let inEffect = false
+    const trackedReact = {
+      ...stateful.React,
+      useState: (initial) => {
+        const [val, set] = stateful.React.useState(initial)
+        return [val, (next) => { if (inEffect) effectSetCalls += 1; return set(next) }]
+      },
+      useEffect: (fn, deps) => stateful.React.useEffect(() => {
+        inEffect = true
+        try { return fn() } finally { inEffect = false }
+      }, deps),
+      useLayoutEffect: (fn, deps) => stateful.React.useLayoutEffect(() => {
+        inEffect = true
+        try { return fn() } finally { inEffect = false }
+      }, deps),
+    }
+    const mod2 = { exports: {} }
+    const fakeStyle = () => ({ id: '', dataset: {}, textContent: '', sheet: { cssRules: [{ style: { setProperty() {}, removeProperty() {} } }] }, setAttribute() {}, remove() {} })
+    runInNewContext(outputFiles[0].text, {
+      module: mod2,
+      exports: mod2.exports,
+      require: name => (name === 'react' ? trackedReact : name === 'react-dom' ? { createPortal: n => n } : {}),
+      window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+      document: {
+        body: {},
+        head: { appendChild() {}, querySelector: () => null },
+        documentElement: { hasAttribute: () => false, setAttribute() {}, removeAttribute() {} },
+        createElement: () => fakeStyle(),
+        getElementById: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame: () => {},
+      setTimeout,
+      clearTimeout,
+    })
+    const chief = { id: 'chief', name: 'Chief', createdAt: 1 }
+    const b1 = { id: 'b1', name: 'Bot 1', sectionId: 'sec-a', createdAt: 2 }
+    const actions = { openSession: id => id, openMenu() {}, reportError() {} }
+    const render = (collapsed) => {
+      const roster = {
+        mainBotId: 'chief', mainBotIds: ['chief'],
+        bots: [chief, b1], rooms: [], agents: [],
+        sections: [{ id: 'sec-a', name: 'A', collapsed }],
+        byId: { chief, b1 }, roomsById: {}, agentsById: {}, exchangeTurns: {}, ready: true,
+      }
+      return stateful.render(trackedReact.createElement(mod2.exports.TeamSidebar, {
+        wide: true, actions,
+        useRoster: pick => pick(roster),
+        useUi: pick => pick({ unread: {} }),
+        useRegistry: pick => pick({}),
+        useSessions: pick => pick({ ids: [], byId: {} }),
+        useSessionStatus: pick => pick(new Map()),
+        useSessionRetainInfo: (_id, pick) => pick({}),
+        useActivity: pick => pick({}),
+        useWork: pick => pick({}),
+        useUpdate: () => ({}),
+      }))
+    }
+    const countBot = (node) => {
+      if (!node || typeof node !== 'object') return 0
+      if (Array.isArray(node)) return node.reduce((sum, child) => sum + countBot(child), 0)
+      if (node.props?.['data-bot-id'] === 'b1') return 1
+      const kids = node.children ?? node.props?.children
+      return countBot(kids)
+    }
+    assert.equal(countBot(render(true)), 0, 'collapsed section initially unmounts body rows when canLazyUnmount is true')
+    effectSetCalls = 0
+    assert.equal(countBot(render(false)), 1, 'expanding renders body rows immediately on the same commit')
+    assert.equal(effectSetCalls, 0, 'expanding must not schedule a post-commit setBodyMounted(true) state update')
+    stateful.unmount()
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
+  }
+})
+
+test('useListGlide binds on hidden -> open, cleans up on open -> hidden, and rebinds on reopen with unchanged key', () => {
+  const sameDeps = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Object.is(v, b[i]))
+  const refs = []
+  const states = []
+  const layoutSlots = []
+  let refIdx = 0
+  let stateIdx = 0
+  let layoutIdx = 0
+  let pendingLayout = []
+  const statefulReact = {
+    ...react,
+    useRef: (initial) => {
+      const i = refIdx++
+      if (i >= refs.length) refs.push({ current: initial })
+      return refs[i]
+    },
+    useState: (initial) => {
+      const i = stateIdx++
+      if (i >= states.length) states.push(typeof initial === 'function' ? initial() : initial)
+      const set = (next) => {
+        states[i] = typeof next === 'function' ? next(states[i]) : next
+      }
+      return [states[i], set]
+    },
+    useLayoutEffect: (fn, deps) => {
+      const i = layoutIdx++
+      const prev = layoutSlots[i]
+      if (!prev || deps === undefined || !sameDeps(prev.deps, deps)) {
+        pendingLayout.push({ i, fn, deps })
+      }
+    },
+  }
+  const observers = []
+  let rafId = 1
+  const rafs = new Map()
+  let now = 1000
+  const listeners = new Map()
+  let addedCount = 0
+  let removedCount = 0
+  let offsetTopReads = 0
+  const secA = {
+    dataset: { secId: 'sec-a' },
+    offsetParent: null,
+    isConnected: true,
+    closest: () => null,
+    getAnimations: () => [],
+    animate: () => ({ id: 'bt-list-glide', cancel() {} }),
+  }
+  Object.defineProperty(secA, 'offsetTop', { get: () => { offsetTopReads += 1; return 40 } })
+  const listNode = {
+    children: [secA],
+    querySelectorAll: () => [secA],
+    addEventListener: (type, fn) => {
+      addedCount += 1
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type).add(fn)
+    },
+    removeEventListener: (type, fn) => {
+      removedCount += 1
+      listeners.get(type)?.delete(fn)
+    },
+  }
+  secA.offsetParent = listNode
+  const panelNode = {
+    dataset: {},
+    isConnected: true,
+    style: { transform: '', setProperty() {}, removeProperty() {} },
+    getBoundingClientRect: () => ({ left: 0, right: 280, width: 280, height: 800 }),
+  }
+  const mod2 = { exports: {} }
+  const fakeStyle = () => ({ id: '', dataset: {}, textContent: '', sheet: { cssRules: [{ style: { setProperty() {}, removeProperty() {} } }] }, setAttribute() {}, remove() {} })
+  runInNewContext(outputFiles[0].text, {
+    module: mod2,
+    exports: mod2.exports,
+    require: name => (name === 'react' ? statefulReact : name === 'react-dom' ? { createPortal: n => n } : {}),
+    window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+    document: {
+      body: {},
+      head: { appendChild() {}, querySelector: () => null },
+      documentElement: { hasAttribute: () => false, setAttribute() {}, removeAttribute() {} },
+      createElement: () => fakeStyle(),
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    performance: { now: () => now },
+    requestAnimationFrame: (fn) => { const id = rafId++; rafs.set(id, fn); return id },
+    cancelAnimationFrame: (id) => { rafs.delete(id) },
+    setTimeout,
+    clearTimeout,
+    ResizeObserver: class {
+      constructor(cb) { this.cb = cb; this.disconnected = false; this.observed = []; observers.push(this) }
+      observe(el) { this.observed.push(el) }
+      disconnect() { this.disconnected = true }
+    },
+  })
+  const chief = { id: 'chief', name: 'Chief', createdAt: 1 }
+  const b1 = { id: 'b1', name: 'Bot 1', sectionId: 'sec-a', createdAt: 2 }
+  const roster = {
+    mainBotId: 'chief', mainBotIds: ['chief'],
+    bots: [chief, b1], rooms: [], agents: [],
+    sections: [{ id: 'sec-a', name: 'A', collapsed: true }],
+    byId: { chief, b1 }, roomsById: {}, agentsById: {}, exchangeTurns: {}, ready: true,
+  }
+  const frame = { viewport: 1280, sidebarWidth: 280, collapsedWidth: 0, collapsed: true }
+  const actions = { openSession: id => id, openMenu() {}, reportError() {}, setPanelYield() {}, setLeftDrawer() {}, toggleSidebar() {}, toggleLeftHidden() {} }
+  const render = (pref) => {
+    refIdx = 0
+    stateIdx = 0
+    layoutIdx = 0
+    pendingLayout = []
+    const tree = mod2.exports.TeamSidebar({
+      wide: pref === 'open',
+      actions,
+      useRoster: pick => pick(roster),
+      useUi: pick => pick({ unread: {} }),
+      useRegistry: pick => pick({}),
+      useSessions: pick => pick({ ids: [], byId: {} }),
+      useSessionStatus: pick => pick(new Map()),
+      useSessionRetainInfo: (_id, pick) => pick({}),
+      useActivity: pick => pick({}),
+      useWork: pick => pick({}),
+      useUpdate: () => ({}),
+      useFrame: pick => pick(frame),
+      useSidebarPref: pick => pick(pref),
+    })
+    const bind = (node) => {
+      if (Array.isArray(node)) { node.forEach(bind); return }
+      if (!node || typeof node !== 'object') return
+      if (typeof node.type === 'function' && node.type !== react.Fragment) { bind(node.type(node.props ?? {})); return }
+      if (node.props?.columnRef) node.props.columnRef.current = panelNode
+      if (node.props?.className === 'bt-list' && node.props.ref) node.props.ref.current = listNode
+      bind(node.props?.children)
+    }
+    bind(tree)
+    const batch = pendingLayout
+    pendingLayout = []
+    for (const item of batch) {
+      layoutSlots[item.i]?.cleanup?.()
+      const cleanup = item.fn()
+      layoutSlots[item.i] = { deps: item.deps, cleanup }
+    }
+    return tree
+  }
+  const drainRafs = () => {
+    for (let step = 0; step < 80 && rafs.size > 0; step += 1) {
+      now += 32
+      const batch = [...rafs.entries()]
+      rafs.clear()
+      for (const [, fn] of batch) fn(now)
+    }
+  }
+
+  // 1. Mount hidden: list is absent, no RO or transition listeners attached.
+  render('hidden')
+  assert.equal(observers.length, 0)
+  assert.equal(addedCount, 0)
+
+  // 2. hidden -> open (wideContent stays true, glideKey unchanged): attaches RO & transition listeners.
+  render('open')
+  drainRafs()
+  assert.equal(observers.length, 1, 'hidden -> open must create ResizeObserver for .bt-list')
+  assert.equal(observers[0].disconnected, false)
+  assert.equal(addedCount, 3, 'hidden -> open must attach transitionrun/end/cancel listeners')
+  assert.equal(offsetTopReads, 1)
+
+  // 3. open -> hidden settled: disconnects RO and removes transition listeners.
+  render('hidden')
+  drainRafs()
+  render('hidden')
+  assert.equal(observers[0].disconnected, true, 'settled hide must disconnect ResizeObserver')
+  assert.equal(removedCount, 3, 'settled hide must remove transitionrun/end/cancel listeners')
+
+  // 4. hidden -> open again with unchanged order: rebinds fresh RO and transition listeners.
+  render('open')
+  drainRafs()
+  assert.equal(observers.length, 2, 'reopen must create a fresh ResizeObserver')
+  assert.equal(observers[1].disconnected, false)
+  assert.equal(addedCount, 6, 'reopen must reattach transitionrun/end/cancel listeners')
+})
+
+test('SectionBlock keeps LiveMark hold across stale collapse transitioncancel until expand transitionend', async () => {
+  const prevAct = globalThis.IS_REACT_ACT_ENVIRONMENT
+  globalThis.IS_REACT_ACT_ENVIRONMENT = false
+  try {
+    const bundle = await build({
+      stdin: {
+        contents: "export { TeamSidebar } from './src/client/sidebar.js'\nexport { LiveMark } from './src/client/avatar/live.js'",
+        resolveDir: PLUGIN,
+      },
+      bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
+      external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+    })
+    const stateful = makeStatefulReact()
+    const rafs = []
+    let cancelledRafs = 0
+    const mod2 = { exports: {} }
+    const fakeStyle = () => ({ id: '', dataset: {}, textContent: '', sheet: { cssRules: [{ style: { setProperty() {}, removeProperty() {} } }] }, setAttribute() {}, remove() {} })
+    const fakeHost = {
+      dataset: {},
+      style: {},
+      firstElementChild: null,
+      appendChild() {},
+      remove() {},
+      contains: () => false,
+    }
+    runInNewContext(bundle.outputFiles[0].text, {
+      module: mod2,
+      exports: mod2.exports,
+      require: name => (name === 'react' ? stateful.React : name === 'react-dom' ? { createPortal: n => n } : {}),
+      window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) },
+      document: {
+        hidden: false,
+        body: { dataset: { btMotion: 'lively' }, hasAttribute: () => false },
+        head: { appendChild() {}, querySelector: () => null },
+        documentElement: { hasAttribute: () => false, setAttribute() {}, removeAttribute() {}, addEventListener() {}, removeEventListener() {} },
+        createElement: () => fakeStyle(),
+        getElementById: () => null,
+        querySelectorAll: () => [],
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      performance: { now: () => 1000 },
+      requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length },
+      cancelAnimationFrame: () => { cancelledRafs += 1 },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval() {},
+    })
+    const mark = new mod2.exports.LiveMark(fakeHost, {
+      look: { shape: 'whale', color: 'blue' },
+      size: 36, seed: 1, live: true, state: 'working', canvas: false,
+    })
+    const chief = { id: 'chief', name: 'Chief', createdAt: 1 }
+    const b1 = { id: 'b1', name: 'Bot 1', sectionId: 'sec-a', createdAt: 2 }
+    const actions = { openSession: id => id, openMenu() {}, reportError() {} }
+    const render = (collapsed) => {
+      const roster = {
+        mainBotId: 'chief', mainBotIds: ['chief'],
+        bots: [chief, b1], rooms: [], agents: [],
+        sections: [{ id: 'sec-a', name: 'A', collapsed }],
+        byId: { chief, b1 }, roomsById: {}, agentsById: {}, exchangeTurns: {}, ready: true,
+      }
+      return stateful.render(stateful.React.createElement(mod2.exports.TeamSidebar, {
+        wide: true, actions,
+        useRoster: pick => pick(roster),
+        useUi: pick => pick({ unread: {} }),
+        useRegistry: pick => pick({}),
+        useSessions: pick => pick({ ids: [], byId: {} }),
+        useSessionStatus: pick => pick(new Map()),
+        useSessionRetainInfo: (_id, pick) => pick({}),
+        useActivity: pick => pick({}),
+        useWork: pick => pick({}),
+        useUpdate: () => ({}),
+      }))
+    }
+    const findBody = (node) => {
+      if (!node || typeof node !== 'object') return null
+      if (Array.isArray(node)) { for (const c of node) { const hit = findBody(c); if (hit) return hit } return null }
+      if (node.props?.className === 'bt-sec-body') return node
+      return findBody(node.children ?? node.props?.children)
+    }
+
+    render(false)
+    render(true)
+    const rafsBeforeExpand = rafs.length
+    const treeExpanded = render(false)
+    const body = findBody(treeExpanded)
+    assert.ok(body, 'expanded section must render .bt-sec-body')
+    assert.ok(cancelledRafs >= 1, 're-expanding mid-collapse must suspend LiveMark')
+
+    // Stale transitioncancel from the interrupted collapse arrives before expand's transitionrun.
+    const fakeTarget = {}
+    body.props.onTransitionCancel({ target: fakeTarget, currentTarget: fakeTarget, propertyName: 'grid-template-rows' })
+    mark.act(engine => engine.poke())
+    assert.equal(rafs.length, rafsBeforeExpand, 'stale collapse transitioncancel must not release expand LiveMark hold')
+
+    // Expand transition runs and ends -> hold releases cleanly.
+    body.props.onTransitionRun({ target: fakeTarget, currentTarget: fakeTarget, propertyName: 'grid-template-rows' })
+    body.props.onTransitionEnd({ target: fakeTarget, currentTarget: fakeTarget, propertyName: 'grid-template-rows' })
+    assert.ok(rafs.length > rafsBeforeExpand, 'expand transitionend must resume LiveMark')
+
+    mark.destroy()
+    stateful.unmount()
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevAct
+  }
+})

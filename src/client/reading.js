@@ -113,6 +113,7 @@ let sizes = null
 const sized = new WeakMap()
 const sizeRefs = new WeakMap()
 const watchedScrollerOf = new WeakMap()
+const lastBlockSizes = new WeakMap()
 
 // One IntersectionObserver per scroller gates ResizeObserver/getBoundingClientRect to
 // replies near the viewport so off-screen history keeps `content-visibility: auto` intact.
@@ -162,7 +163,14 @@ function ensureSizeObserver() {
     const dirtyScrollers = new Set()
     for (const entry of entries) {
       const target = entry.target
-      sized.get(target)?.forEach(listener => listener(bandOf))
+      const blockSize = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height
+      const prevBlock = lastBlockSizes.get(target)
+      const isScroller = Boolean(target?.hasAttribute?.('data-bt-scroll') || followers.has(target))
+      const heightUnchanged = isScroller && Number.isFinite(blockSize) && prevBlock !== undefined && Math.abs(blockSize - prevBlock) < 0.5
+      if (Number.isFinite(blockSize)) lastBlockSizes.set(target, blockSize)
+      if (!heightUnchanged) {
+        sized.get(target)?.forEach(listener => listener(bandOf))
+      }
       if (followers.has(target)) dirtyScrollers.add(target)
       const scroller = watchedScrollerOf.get(target)
       if (scroller && followers.has(scroller)) dirtyScrollers.add(scroller)
@@ -197,6 +205,7 @@ function retainObserved(node) {
     const count = (sizeRefs.get(node) ?? 0) - 1
     if (count > 0) { sizeRefs.set(node, count); return }
     sizeRefs.delete(node)
+    lastBlockSizes.delete(node)
     observer.unobserve(node)
   }
 }
@@ -300,6 +309,9 @@ export function ReplyGuide({ box, active }) {
   const pop = useRef(null)
   const trigger = useRef(null)
   const headingsRef = useRef([])
+  const outlineRef = useRef([])
+  const activePillRef = useRef(false)
+  const headingsDirtyRef = useRef(true)
   useEffect(() => {
     const node = box.current
     if (active && node) syncHostAncestors(node)
@@ -308,6 +320,8 @@ export function ReplyGuide({ box, active }) {
     if (!own) {
       setLong(false)
       headingsRef.current = []
+      outlineRef.current = []
+      headingsDirtyRef.current = true
       return undefined
     }
     const check = (bandOf) => setLong(fillsBand(node.getBoundingClientRect().height, bandOf ? bandOf(own) : readingBand(own)))
@@ -336,18 +350,35 @@ export function ReplyGuide({ box, active }) {
     }
   }, [active])
   useEffect(() => {
-    if (!long || !scroller) { setView(null); headingsRef.current = []; return undefined }
+    if (!long || !scroller) {
+      setView(null)
+      headingsRef.current = []
+      outlineRef.current = []
+      headingsDirtyRef.current = true
+      return undefined
+    }
     return followScroll(scroller, (band, news) => {
       const node = box.current
       if (!node) return undefined
       const place = pillPlace(node.getBoundingClientRect(), band, news)
-      const headings = place ? headingsIn(node) : []
-      const outline = place ? outlineOf(headings) : []
+      const canReuse = activePillRef.current
+        && !headingsDirtyRef.current
+        && headingsRef.current.length > 0
+        && headingsRef.current.every(heading => heading.isConnected)
+      const headings = place ? (canReuse ? headingsRef.current : headingsIn(node)) : []
+      const outline = place ? (canReuse ? outlineRef.current : outlineOf(headings)) : []
       const current = sectionAt(headings.map(heading => heading.getBoundingClientRect().top), place ? place.top + PILL + SLACK : 0)
       const nextPlace = place ? { top: place.top, left: place.left, maxWidth: maxWidthFor(place, band) } : null
       const nextView = place ? { current, outline } : null
       return () => {
         headingsRef.current = headings
+        if (place) {
+          outlineRef.current = outline
+          headingsDirtyRef.current = false
+        } else {
+          outlineRef.current = []
+          headingsDirtyRef.current = true
+        }
         if (nextPlace) {
           placeRef.current = nextPlace
           applyPlace(pill.current, nextPlace)
@@ -357,13 +388,18 @@ export function ReplyGuide({ box, active }) {
     })
   }, [long, scroller])
   const activePill = view !== null
+  activePillRef.current = activePill
   useEffect(() => {
+    headingsDirtyRef.current = true
     const node = box.current
     if (!long || !scroller || !activePill || !node || typeof MutationObserver !== 'function') return undefined
     const syncOutline = () => {
+      headingsDirtyRef.current = true
       const headings = headingsIn(node)
       headingsRef.current = headings
       const nextOutline = outlineOf(headings)
+      outlineRef.current = nextOutline
+      headingsDirtyRef.current = false
       const top = placeRef.current?.top ?? readingBand(scroller).top
       const nextCurrent = sectionAt(headings.map(heading => heading.getBoundingClientRect().top), top + PILL + SLACK)
       setView(prev => (prev && (prev.current !== nextCurrent || !sameOutline(prev.outline, nextOutline))

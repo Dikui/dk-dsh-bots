@@ -23161,6 +23161,7 @@ var marks = /* @__PURE__ */ new Set();
 var frame = 0;
 var timer = 0;
 var looping = false;
+var suspended = 0;
 var lastInput = typeof performance === "undefined" ? 0 : performance.now();
 var resting = false;
 var dozing = false;
@@ -23205,14 +23206,41 @@ function pauseLoop() {
   }
 }
 function kick() {
-  if (frame || looping || marks.size === 0 || document.hidden === true || !hasVisibleMark()) return;
+  if (suspended > 0 || frame || looping || marks.size === 0 || document.hidden === true || !hasVisibleMark()) return;
   if (timer) {
     clearTimeout(timer);
     timer = 0;
   }
   frame = requestAnimationFrame(loop);
 }
+function suspendLiveMarks() {
+  suspended += 1;
+  if (suspended === 1) {
+    pauseLoop();
+    idleAsk?.cancel();
+    idleAsk = null;
+    building = false;
+  }
+}
+function resumeLiveMarks() {
+  if (suspended <= 0) return;
+  suspended -= 1;
+  if (suspended > 0) return;
+  if (queue.length > 0) buildSoon(queue[0]);
+  let woke = false;
+  for (const mark of marks) {
+    if (mark.visible) {
+      mark.sync();
+      woke = true;
+    }
+  }
+  if (woke) kick();
+}
 function loop(time) {
+  if (suspended > 0) {
+    pauseLoop();
+    return;
+  }
   frame = 0;
   looping = true;
   let soonest = Infinity;
@@ -23432,7 +23460,7 @@ function stopBuilding() {
 }
 function buildSoon(mark) {
   if (!queue.includes(mark)) queue.push(mark);
-  if (building) return;
+  if (building || suspended > 0) return;
   building = true;
   const work = (deadline) => {
     idleAsk = null;
@@ -28444,7 +28472,7 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
    Mica the app styles DSH's sidebar the same way, via --bt-leftcol-fill there);
    it stays under the shell's title-bar switch (z 30) and the popovers (z 60),
    and the floating drawer keeps the opaque fill over the conversation. */
-.bt-leftcol{position:fixed;left:0;top:0;bottom:0;z-index:25;display:flex;--bt-lc-clear:var(--bt-top-clearance,var(--bt-titlebar-h,0px));background:var(--bt-leftcol-fill,var(--bt-sidebar));border-right:.5px solid var(--bt-line);box-sizing:border-box;padding:var(--bt-top-clearance,0px) 12px 6px;color:var(--bt-ink);font-family:var(--bt-font)}
+.bt-leftcol{position:fixed;left:0;top:0;bottom:0;z-index:25;display:flex;contain:layout style;--bt-lc-clear:var(--bt-top-clearance,var(--bt-titlebar-h,0px));background:var(--bt-leftcol-fill,var(--bt-sidebar));border-right:.5px solid var(--bt-line);box-sizing:border-box;padding:var(--bt-top-clearance,0px) 12px 6px;color:var(--bt-ink);font-family:var(--bt-font)}
 html[data-windows-titlebar] .bt-leftcol,html[data-platform=darwin] .bt-leftcol{border-right:none}
 html[data-windows-titlebar] .bt-leftcol:not([data-left=rail]){padding-top:0}
 html[data-windows-titlebar] .bt-leftcol:not([data-left=rail]) .bt-side-top{height:var(--bt-titlebar-h,52px);padding:0 2px 0 calc(var(--bt-caption-start,0px) + 34px);-webkit-app-region:drag;app-region:drag}
@@ -28452,6 +28480,7 @@ html[data-windows-titlebar] .bt-leftcol:not([data-left=rail]) .bt-side-top :is(a
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-leftcol:not([data-left=rail]) .bt-side-top{justify-content:flex-end}
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-leftcol:not([data-left=rail]) .bt-side-top .bt-brand{display:none}
 .bt-leftcol[data-sliding]{will-change:transform}
+html[data-windows-titlebar] .bt-leftcol[data-sliding]:not([data-left=rail]) .bt-side-top,.bt-leftcol[data-sliding] .bt-side-top{-webkit-app-region:no-drag;app-region:no-drag}
 .bt-leftcol[data-leaving]{pointer-events:none}
 @media (prefers-reduced-motion:reduce){.bt-leftcol[data-folding],[data-bt-center]{transition:none}}
 .bt-leftcol-grip{position:absolute;right:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:3;touch-action:none}
@@ -34573,7 +34602,7 @@ body[data-bt-effects=off] [class*="_centerCol"]{transition:none!important}
 `;
 var DSH_CONVERSATION_CSS = `
 [data-trigger-menu] [role=option]>span{text-align:left}
-[data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px);scrollbar-width:none!important;scrollbar-gutter:auto!important}
+[data-conversation-scroll]{--bt-chat-left:0px;--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px);scrollbar-width:none!important;scrollbar-gutter:auto!important}
 [data-conversation-scroll]::-webkit-scrollbar{display:none!important}
 [class*="_scroll"]>[class*="_column"]::before{content:var(--bt-first-sep,none);display:block;flex:none;height:28px;margin:17px 0 12px;font-size:12px;line-height:28px;text-align:center;color:var(--bt-ink-2);white-space:nowrap}
 [data-step-process]>div:first-child{display:none!important}
@@ -34596,6 +34625,7 @@ html.dsh-native-mobile-active header[class*="_header"]:has(.bt-head)::before,hea
 html.dsh-native-mobile-active header[class*="_header"]:has(.bt-head)>[class*="_headerLeading"],header[class*="_header"][data-dsh-mobile-header]:has(.bt-head)>[class*="_headerLeading"]{top:calc(10px + env(safe-area-inset-top,0px))}
 html[data-platform=darwin] header[class*="_header"]:has(.bt-head) .bt-head{pointer-events:auto;-webkit-app-region:drag}
 html[data-platform=darwin] header[class*="_header"]:has(.bt-head) :is(a,button,input,textarea,select,[role=button],[role=menuitem],[role=menu],[contenteditable=true]){-webkit-app-region:no-drag}
+html[data-platform=darwin] [data-bt-center][data-bt-sliding] header[class*="_header"]:has(.bt-head) .bt-head{-webkit-app-region:no-drag}
 [data-slot="main.conversation"]>[class*="_root"]>[class*="_body"]{--dsh-chat-content-width:min(960px,100%);--bt-chat-w:min(960px,100%)}
 @property --dsh-conversation-column-width{syntax:"*";inherits:false}
 @property --dsh-chat-user-width{syntax:"*";inherits:false}
@@ -34712,22 +34742,28 @@ function registerHostNodeSync(sync2) {
 function syncHostAncestors(node) {
   if (hostNodeSync && node) hostNodeSync(node);
 }
-var room = { rule: null };
-var roomRule = () => {
+var room = { rule: null, insetRule: null };
+var ensureSheet = () => {
   const live2 = room.rule?.parentStyleSheet?.ownerNode?.isConnected;
-  if (live2) return room.rule;
+  if (live2) return room;
   const declarations2 = room.rule?.style.cssText ?? "";
+  const insetDeclarations = room.insetRule?.style.cssText ?? "";
   room.rule?.parentStyleSheet?.ownerNode?.remove();
-  const style = installStyles(`[data-bt-center]{${declarations2}}`, "chat-room");
+  const style = installStyles(`[data-bt-center]{${declarations2}}
+[data-shell-bottom]{${insetDeclarations}}`, "chat-room");
   room.rule = style.sheet.cssRules[0];
-  return room.rule;
+  room.insetRule = style.sheet.cssRules[1] ?? null;
+  return room;
 };
-var writeMargin = (side2, width, style) => {
+var roomRule = () => ensureSheet().rule;
+var insetRule = () => ensureSheet().insetRule;
+var writeMargin = (side2, width, style, mirrorLeftVar = true) => {
   if (width === null) style.removeProperty(`margin-${side2}`);
   else style.setProperty(`margin-${side2}`, `${width}px`, "important");
   if (side2 === "left") {
     if (width === null) style.removeProperty("--bt-chat-left");
-    else style.setProperty("--bt-chat-left", `${width}px`);
+    else if (mirrorLeftVar) style.setProperty("--bt-chat-left", `${width}px`);
+    else if (style.getPropertyValue?.("--bt-chat-left")) style.removeProperty("--bt-chat-left");
   }
 };
 var margin = (side2, width, style) => {
@@ -34747,11 +34783,16 @@ var chatRoom = {
   },
   /** The width full-width host rows must leave clear for our docked left column. */
   setLeftInset(width) {
-    if (typeof document === "undefined") return;
-    document.documentElement?.style?.setProperty("--bt-left-inset", `${Math.max(0, Math.round(width))}px`);
+    if (typeof document === "undefined" || !document.head) return;
+    const rule = insetRule();
+    if (!rule?.style) return;
+    const value = `${Math.max(0, Math.round(width))}px`;
+    if (rule.style.getPropertyValue?.("--bt-left-inset") !== value) {
+      rule.style.setProperty("--bt-left-inset", value);
+    }
   },
-  setColumnLeft(column, width) {
-    writeMargin("left", width, column.style);
+  setColumnLeft(column, width, { mirrorVar = true } = {}) {
+    writeMargin("left", width, column.style, mirrorVar);
   },
   /** While on, a margin change lands at once instead of gliding. */
   hold(on2) {
@@ -34798,6 +34839,7 @@ var ALL_SOURCE_SELECTOR = [
 ].join(",");
 var TAIL_NODE_SELECTOR = '[data-chat-following-tail],[class*="_toBottomSlot"],[class*="_toBottomSlot"] > button';
 var TAIL_DESCENDANT_SELECTOR = '[data-chat-following-tail],[class*="_toBottomSlot"] > button';
+var IGNORED_NODES = ".bt-leftcol,.bt-title-toggle,.bt-mark-live,.bt-reading,.bt-news";
 var isElement = (node) => node != null && node.nodeType === 1;
 function setAttrIfChanged(el, name, value) {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
@@ -34905,7 +34947,7 @@ function installDshAdapter(doc = document, subscribeCovered) {
     for (const record of records) {
       if (record.type === "attributes") {
         const target2 = record.target;
-        if (!isElement(target2)) continue;
+        if (!isElement(target2) || target2.closest?.(".bt-leftcol")) continue;
         const name = record.attributeName;
         if (name === "class") {
           const cls = typeof target2.className === "string" ? target2.className : "";
@@ -34957,8 +34999,9 @@ function installDshAdapter(doc = document, subscribeCovered) {
       }
       if (record.type !== "childList") continue;
       const target = isElement(record.target) ? record.target : null;
+      if (target?.closest?.(".bt-leftcol")) continue;
       for (const added of record.addedNodes) {
-        if (!isElement(added)) continue;
+        if (!isElement(added) || added.matches?.(IGNORED_NODES)) continue;
         syncDshNode(added);
         if (touchesTailNode(added)) {
           const scroller = added.closest?.("[data-conversation-scroll]") ?? target?.closest?.("[data-conversation-scroll]");
@@ -34966,7 +35009,7 @@ function installDshAdapter(doc = document, subscribeCovered) {
         }
       }
       for (const removed of record.removedNodes) {
-        if (!isElement(removed)) continue;
+        if (!isElement(removed) || removed.matches?.(IGNORED_NODES)) continue;
         if (touchesTailNode(removed)) {
           const scroller = target?.closest?.("[data-conversation-scroll]");
           if (scroller) dirtyScrollers.add(scroller);
@@ -54463,6 +54506,7 @@ var sizes = null;
 var sized = /* @__PURE__ */ new WeakMap();
 var sizeRefs = /* @__PURE__ */ new WeakMap();
 var watchedScrollerOf = /* @__PURE__ */ new WeakMap();
+var lastBlockSizes = /* @__PURE__ */ new WeakMap();
 var nearObservers = /* @__PURE__ */ new WeakMap();
 function watchNearViewport(scroller, node, onChange) {
   if (typeof IntersectionObserver !== "function") {
@@ -54509,7 +54553,14 @@ function ensureSizeObserver() {
     const dirtyScrollers = /* @__PURE__ */ new Set();
     for (const entry of entries3) {
       const target = entry.target;
-      sized.get(target)?.forEach((listener) => listener(bandOf));
+      const blockSize = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height;
+      const prevBlock = lastBlockSizes.get(target);
+      const isScroller = Boolean(target?.hasAttribute?.("data-bt-scroll") || followers2.has(target));
+      const heightUnchanged = isScroller && Number.isFinite(blockSize) && prevBlock !== void 0 && Math.abs(blockSize - prevBlock) < 0.5;
+      if (Number.isFinite(blockSize)) lastBlockSizes.set(target, blockSize);
+      if (!heightUnchanged) {
+        sized.get(target)?.forEach((listener) => listener(bandOf));
+      }
       if (followers2.has(target)) dirtyScrollers.add(target);
       const scroller = watchedScrollerOf.get(target);
       if (scroller && followers2.has(scroller)) dirtyScrollers.add(scroller);
@@ -54550,6 +54601,7 @@ function retainObserved(node) {
       return;
     }
     sizeRefs.delete(node);
+    lastBlockSizes.delete(node);
     observer2.unobserve(node);
   };
 }
@@ -54648,6 +54700,9 @@ function ReplyGuide({ box, active }) {
   const pop = (0, import_react43.useRef)(null);
   const trigger = (0, import_react43.useRef)(null);
   const headingsRef = (0, import_react43.useRef)([]);
+  const outlineRef = (0, import_react43.useRef)([]);
+  const activePillRef = (0, import_react43.useRef)(false);
+  const headingsDirtyRef = (0, import_react43.useRef)(true);
   (0, import_react43.useEffect)(() => {
     const node = box.current;
     if (active && node) syncHostAncestors(node);
@@ -54656,6 +54711,8 @@ function ReplyGuide({ box, active }) {
     if (!own) {
       setLong(false);
       headingsRef.current = [];
+      outlineRef.current = [];
+      headingsDirtyRef.current = true;
       return void 0;
     }
     const check = (bandOf) => setLong(fillsBand(node.getBoundingClientRect().height, bandOf ? bandOf(own) : readingBand(own)));
@@ -54687,19 +54744,29 @@ function ReplyGuide({ box, active }) {
     if (!long || !scroller) {
       setView(null);
       headingsRef.current = [];
+      outlineRef.current = [];
+      headingsDirtyRef.current = true;
       return void 0;
     }
     return followScroll(scroller, (band, news) => {
       const node = box.current;
       if (!node) return void 0;
       const place = pillPlace(node.getBoundingClientRect(), band, news);
-      const headings = place ? headingsIn(node) : [];
-      const outline3 = place ? outlineOf(headings) : [];
+      const canReuse = activePillRef.current && !headingsDirtyRef.current && headingsRef.current.length > 0 && headingsRef.current.every((heading) => heading.isConnected);
+      const headings = place ? canReuse ? headingsRef.current : headingsIn(node) : [];
+      const outline3 = place ? canReuse ? outlineRef.current : outlineOf(headings) : [];
       const current = sectionAt(headings.map((heading) => heading.getBoundingClientRect().top), place ? place.top + PILL + SLACK : 0);
       const nextPlace = place ? { top: place.top, left: place.left, maxWidth: maxWidthFor(place, band) } : null;
       const nextView = place ? { current, outline: outline3 } : null;
       return () => {
         headingsRef.current = headings;
+        if (place) {
+          outlineRef.current = outline3;
+          headingsDirtyRef.current = false;
+        } else {
+          outlineRef.current = [];
+          headingsDirtyRef.current = true;
+        }
         if (nextPlace) {
           placeRef.current = nextPlace;
           applyPlace(pill.current, nextPlace);
@@ -54709,13 +54776,18 @@ function ReplyGuide({ box, active }) {
     });
   }, [long, scroller]);
   const activePill = view !== null;
+  activePillRef.current = activePill;
   (0, import_react43.useEffect)(() => {
+    headingsDirtyRef.current = true;
     const node = box.current;
     if (!long || !scroller || !activePill || !node || typeof MutationObserver !== "function") return void 0;
     const syncOutline = () => {
+      headingsDirtyRef.current = true;
       const headings = headingsIn(node);
       headingsRef.current = headings;
       const nextOutline = outlineOf(headings);
+      outlineRef.current = nextOutline;
+      headingsDirtyRef.current = false;
       const top = placeRef.current?.top ?? readingBand(scroller).top;
       const nextCurrent = sectionAt(headings.map((heading) => heading.getBoundingClientRect().top), top + PILL + SLACK);
       setView((prev) => prev && (prev.current !== nextCurrent || !sameOutline(prev.outline, nextOutline)) ? { current: nextCurrent, outline: nextOutline } : prev);
@@ -59819,10 +59891,18 @@ ${status}` : name.textContent;
 var useFalse2 = () => false;
 var useEmptyArrayJson = () => "[]";
 var useNullJson = () => "null";
+var EMPTY_LIST = Object.freeze([]);
+var hasOwnKeys = (obj) => {
+  if (!obj) return false;
+  for (const key in obj) {
+    if (Object.hasOwn(obj, key)) return true;
+  }
+  return false;
+};
 var useGroupWork = (useWork, pick2) => {
   const useReadWork = useWork ?? useEmptyArrayJson;
-  const raw = useReadWork((work) => JSON.stringify(pick2(work.rooms ?? {})));
-  return (0, import_react50.useMemo)(() => JSON.parse(raw), [raw]);
+  const raw = useReadWork((work) => hasOwnKeys(work?.rooms) ? JSON.stringify(pick2(work.rooms)) : "[]");
+  return (0, import_react50.useMemo)(() => raw === "[]" ? EMPTY_LIST : JSON.parse(raw), [raw]);
 };
 var doingOf = ({ tool, said, note, target, switching, since }) => ({ tool, said, note, target, switching, since });
 var workLine = (lead, doing, more) => (0, import_react50.createElement)(Shimmer, null, `${lead} · ${workPhrase(doing)}…${more > 0 ? ` +${more}` : ""}`);
@@ -59867,8 +59947,11 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useBotCo
   const runningLine = running && !asks.blocking ? doingLine(dmDoing ?? "working") : null;
   const awayLine = away ? awayText(roster, groups[0], groups.length - 1) : "";
   const useReadWaits = useWork ?? useNullJson;
-  const waitsRaw = useReadWaits((work) => JSON.stringify(work.waiting?.[id] ?? null));
-  const waits = (0, import_react50.useMemo)(() => JSON.parse(waitsRaw), [waitsRaw]);
+  const waitsRaw = useReadWaits((work) => {
+    const entry = work?.waiting?.[id];
+    return entry === void 0 ? "null" : JSON.stringify(entry);
+  });
+  const waits = (0, import_react50.useMemo)(() => waitsRaw === "null" ? null : JSON.parse(waitsRaw), [waitsRaw]);
   const waitFacts = statusFacts(bot, { rooms: groups, waiting: waits }, roster, { running }).filter((fact) => fact.kind === "wait");
   const waitsFor = waitText(waitFacts.map((fact) => fact.name));
   const waitsAt = Math.min(...waitFacts.map((fact) => fact.at ?? Infinity));
@@ -60029,19 +60112,60 @@ var SectionBlock = memo(function SectionBlock2({ section, entries: entries3, row
   const renameDone = (0, import_react50.useRef)(false);
   const restoreHeadFocus = (0, import_react50.useRef)(false);
   const canLazyUnmount = typeof document !== "undefined" && typeof requestAnimationFrame === "function" && globalThis.IS_REACT_ACT_ENVIRONMENT !== true;
-  const [bodyMounted, setBodyMounted] = (0, import_react50.useState)(!section.collapsed || !canLazyUnmount);
-  (0, import_react50.useEffect)(() => {
-    if (!canLazyUnmount) return void 0;
-    if (!section.collapsed) {
-      setBodyMounted(true);
+  const settledCollapsedRef = (0, import_react50.useRef)(section.collapsed && canLazyUnmount);
+  if (!section.collapsed) settledCollapsedRef.current = false;
+  const [, setFoldTick] = (0, import_react50.useState)(0);
+  const prevCollapsedRef = (0, import_react50.useRef)(section.collapsed);
+  const holdingMarksRef = (0, import_react50.useRef)(false);
+  const foldReleaseTimerRef = (0, import_react50.useRef)(0);
+  const expandRunSeenRef = (0, import_react50.useRef)(false);
+  const setHoldingSectionMarks = (on2) => {
+    if (on2 === holdingMarksRef.current) return;
+    holdingMarksRef.current = on2;
+    if (on2) suspendLiveMarks();
+    else resumeLiveMarks();
+  };
+  const releaseSectionMarks = () => {
+    if (foldReleaseTimerRef.current) {
+      clearTimeout(foldReleaseTimerRef.current);
+      foldReleaseTimerRef.current = 0;
+    }
+    setHoldingSectionMarks(false);
+  };
+  (0, import_react50.useLayoutEffect)(() => {
+    const wasCollapsed = prevCollapsedRef.current;
+    prevCollapsedRef.current = section.collapsed;
+    if (!canLazyUnmount || !wide) {
+      expandRunSeenRef.current = false;
+      releaseSectionMarks();
       return void 0;
     }
-    if (!bodyMounted) return void 0;
+    if (wasCollapsed && !section.collapsed) {
+      expandRunSeenRef.current = false;
+      setHoldingSectionMarks(true);
+      if (foldReleaseTimerRef.current) clearTimeout(foldReleaseTimerRef.current);
+      foldReleaseTimerRef.current = setTimeout(() => {
+        foldReleaseTimerRef.current = 0;
+        expandRunSeenRef.current = false;
+        setHoldingSectionMarks(false);
+      }, reducedMotion() ? 0 : SPRING_SLIDE.duration + 80);
+    } else if (section.collapsed) {
+      expandRunSeenRef.current = false;
+      releaseSectionMarks();
+    }
+    return void 0;
+  }, [canLazyUnmount, wide, section.collapsed]);
+  (0, import_react50.useEffect)(() => () => releaseSectionMarks(), []);
+  (0, import_react50.useEffect)(() => {
+    if (!canLazyUnmount || !section.collapsed || settledCollapsedRef.current) return void 0;
     const delay = reducedMotion() ? 0 : SPRING_SLIDE.duration + 40;
-    const id = setTimeout(() => setBodyMounted(false), delay);
+    const id = setTimeout(() => {
+      settledCollapsedRef.current = true;
+      setFoldTick((value) => value + 1);
+    }, delay);
     return () => clearTimeout(id);
-  }, [canLazyUnmount, section.collapsed, bodyMounted]);
-  const shouldRenderBody = !canLazyUnmount || !section.collapsed || bodyMounted;
+  }, [canLazyUnmount, section.collapsed]);
+  const shouldRenderBody = !canLazyUnmount || !section.collapsed || !settledCollapsedRef.current;
   (0, import_react50.useLayoutEffect)(() => {
     renameDone.current = false;
     if (renaming) {
@@ -60054,7 +60178,10 @@ var SectionBlock = memo(function SectionBlock2({ section, entries: entries3, row
       head.current?.focus();
     }
   }, [renaming]);
-  const visibleEntries = entries3.filter((entry) => !entry.item.hidden || entry.kind === "bot" && isMainOf(roster, entry.item.id));
+  const visibleEntries = (0, import_react50.useMemo)(
+    () => entries3.filter((entry) => !entry.item.hidden || entry.kind === "bot" && isMainOf(roster, entry.item.id)),
+    [entries3, roster]
+  );
   const botsInSec = (0, import_react50.useMemo)(() => {
     const seen = /* @__PURE__ */ new Set();
     const list = [];
@@ -60099,7 +60226,7 @@ var SectionBlock = memo(function SectionBlock2({ section, entries: entries3, row
     const roomIds = new Set(shownEntries.filter((e) => e.kind === "room").map((e) => e.item.id));
     return Object.entries(work.rooms ?? {}).some(([rId, list]) => roomIds.has(rId) && list.some((e) => e.botId !== void 0) || list.some((e) => botIds.has(e.botId)));
   });
-  const parsedStatuses = JSON.parse(statusBits);
+  const parsedStatuses = (0, import_react50.useMemo)(() => JSON.parse(statusBits), [statusBits]);
   const hasAlert = shownEntries.some((entry) => (entry.kind === "bot" || entry.kind === "room") && waitsOf(roster, entry.kind === "bot" ? { botId: entry.item.id } : { roomId: entry.item.id }).any);
   const hasWorking = hasRoomWork || parsedStatuses.some(([, run2]) => run2 === 1);
   const useReadSectionBotCompletions = useBotCompletions ?? useFalse2;
@@ -60273,10 +60400,26 @@ var SectionBlock = memo(function SectionBlock2({ section, entries: entries3, row
         className: "bt-sec-body",
         inert: section.collapsed ? true : void 0,
         "aria-hidden": section.collapsed ? true : void 0,
-        onTransitionEnd: (event) => {
-          if (section.collapsed && event.target === event.currentTarget && event.propertyName === "grid-template-rows") {
-            setBodyMounted(false);
+        onTransitionRun: (event) => {
+          if (event.target === event.currentTarget && event.propertyName === "grid-template-rows" && !section.collapsed) {
+            expandRunSeenRef.current = true;
           }
+        },
+        onTransitionEnd: (event) => {
+          if (event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
+          if (!section.collapsed) {
+            expandRunSeenRef.current = false;
+            releaseSectionMarks();
+          } else if (!settledCollapsedRef.current) {
+            settledCollapsedRef.current = true;
+            setFoldTick((value) => value + 1);
+          }
+        },
+        onTransitionCancel: (event) => {
+          if (event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
+          if (!section.collapsed && !expandRunSeenRef.current) return;
+          expandRunSeenRef.current = false;
+          releaseSectionMarks();
         }
       },
       (0, import_react50.createElement)(
@@ -60296,11 +60439,14 @@ function topInList(row, list) {
   }
   return node === list ? top : row.offsetTop;
 }
-function useListGlide(listRef, layout, key) {
+function useListGlide(listRef, layout, key, mounted = true) {
   const tops = (0, import_react50.useRef)({ layout, map: /* @__PURE__ */ new Map() });
   (0, import_react50.useLayoutEffect)(() => {
-    const list = listRef.current;
-    if (!list) return void 0;
+    const list = mounted ? listRef.current : null;
+    if (!list) {
+      tops.current = { layout, map: /* @__PURE__ */ new Map() };
+      return void 0;
+    }
     const measure = (animate) => {
       const next = /* @__PURE__ */ new Map();
       const secDeltas = animate ? /* @__PURE__ */ new Map() : null;
@@ -60337,11 +60483,19 @@ function useListGlide(listRef, layout, key) {
       return void 0;
     }
     const still = tops.current.layout !== layout || tops.current.map.size === 0;
+    const foldingBodies = /* @__PURE__ */ new Set();
+    const isFolding = () => {
+      for (const node of foldingBodies) {
+        if (node.isConnected === false) foldingBodies.delete(node);
+      }
+      return foldingBodies.size > 0;
+    };
     let observer2 = null;
     const observe = () => {
       if (typeof ResizeObserver !== "function") return;
       observer2?.disconnect();
       observer2 = new ResizeObserver(() => {
+        if (isFolding()) return;
         if (tops.current.layout === layout && tops.current.map.size > 0 && !reducedMotion()) {
           measure(false);
         }
@@ -60349,12 +60503,21 @@ function useListGlide(listRef, layout, key) {
       observer2.observe(list);
       for (const child of list.children ?? []) observer2.observe(child);
     };
-    const onTransitionEnd = (event) => {
-      if (event.propertyName === "grid-template-rows" && tops.current.layout === layout && tops.current.map.size > 0 && !reducedMotion()) {
+    const onTransitionRun = (event) => {
+      if (event.propertyName === "grid-template-rows" && event.target) {
+        foldingBodies.add(event.target);
+      }
+    };
+    const finishFold = (event) => {
+      if (event.propertyName !== "grid-template-rows") return;
+      foldingBodies.delete(event.target);
+      if (!isFolding() && tops.current.layout === layout && tops.current.map.size > 0 && !reducedMotion()) {
         measure(false);
       }
     };
-    list.addEventListener?.("transitionend", onTransitionEnd);
+    list.addEventListener?.("transitionrun", onTransitionRun);
+    list.addEventListener?.("transitionend", finishFold);
+    list.addEventListener?.("transitioncancel", finishFold);
     let frame3 = 0;
     if (!still) {
       measure(true);
@@ -60371,10 +60534,13 @@ function useListGlide(listRef, layout, key) {
     }
     return () => {
       if (frame3 && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame3);
+      foldingBodies.clear();
       observer2?.disconnect();
-      list.removeEventListener?.("transitionend", onTransitionEnd);
+      list.removeEventListener?.("transitionrun", onTransitionRun);
+      list.removeEventListener?.("transitionend", finishFold);
+      list.removeEventListener?.("transitioncancel", finishFold);
     };
-  }, [layout, key]);
+  }, [layout, key, mounted]);
 }
 function LeftColumn({ columnRef, mode, width, onGrip, leaving, children }) {
   return (0, import_react_dom11.createPortal)((0, import_react50.createElement)(
@@ -60439,9 +60605,11 @@ function TeamSidebar(props) {
   const [drag, setDrag] = (0, import_react50.useState)(null);
   const mode = layout.left === "hidden" ? "hidden" : drag?.left ?? layout.left;
   const leftColRef = (0, import_react50.useRef)(null);
-  const [heldMode, setHeldMode] = (0, import_react50.useState)(mode === "hidden" ? null : mode);
-  const shown = mode !== "hidden" ? mode : heldMode ?? "hidden";
-  const leaving = mode === "hidden" && heldMode !== null;
+  const lastShownRef = (0, import_react50.useRef)(mode === "hidden" ? null : mode);
+  if (mode !== "hidden") lastShownRef.current = mode;
+  const [, setHiddenTick] = (0, import_react50.useState)(0);
+  const shown = mode !== "hidden" ? mode : lastShownRef.current ?? "hidden";
+  const leaving = mode === "hidden" && lastShownRef.current !== null;
   const wideContent = shown !== "rail";
   const updated = useSessions((list) => {
     const stamps = {};
@@ -60486,7 +60654,7 @@ function TeamSidebar(props) {
     () => `${sections.map((s) => wideContent ? s.id : `${s.id}:${s.collapsed ? 1 : 0}`).join(",")}|${order.map((entry) => `${entry.item.id}:${entry.item.sectionId ?? ""}`).join(",")}`,
     [sections, order, wideContent]
   );
-  useListGlide(listRef, wideContent, glideKey);
+  useListGlide(listRef, wideContent, glideKey, shown !== "hidden");
   useLandOnMainBot(roster, useSessions, actions);
   const dragItemRef = (0, import_react50.useRef)(null);
   const [dragItem, setDragItem] = (0, import_react50.useState)(null);
@@ -60700,17 +60868,35 @@ function TeamSidebar(props) {
       finalPushed: pushed,
       activeCols: [],
       activePanes: [],
+      drawerLayout: false,
+      holdingMarks: false,
+      lastTx: null,
+      lastMargin: null,
+      lastPaneLeft: null,
       snapPx: snapPx2,
+      setHoldingMarks(on2) {
+        if (on2 === state.holdingMarks) return;
+        state.holdingMarks = on2;
+        if (on2) suspendLiveMarks();
+        else resumeLiveMarks();
+      },
       clearInline(restorePanes) {
-        for (const col of state.activeCols) chatRoom.setColumnLeft(col, null);
+        for (const col of state.activeCols) {
+          if (col.dataset) delete col.dataset.btSliding;
+          chatRoom.setColumnLeft(col, null);
+        }
         state.activeCols = [];
         for (const pane of state.activePanes) {
           if (restorePanes && pane.isConnected) pane.style.left = `${state.finalPushed}px`;
         }
         state.activePanes = [];
+        state.lastTx = null;
+        state.lastMargin = null;
+        state.lastPaneLeft = null;
       },
       settle() {
         state.springs.stop();
+        state.setHoldingMarks(false);
         if (typeof document !== "undefined") chatRoom.setLeft(state.finalMargin);
         state.clearInline(true);
         const col = leftColRef.current;
@@ -60726,6 +60912,7 @@ function TeamSidebar(props) {
       },
       stop(clearDom) {
         state.springs.stop();
+        state.setHoldingMarks(false);
         if (!clearDom) return;
         state.clearInline(false);
         const col = leftColRef.current;
@@ -60741,18 +60928,28 @@ function TeamSidebar(props) {
       const width = state.width;
       if (moving) {
         const slide = Math.max(0, Math.min(width, snapPx2(values.slide)));
+        const tx = Math.min(0, slide - width);
         const margin2 = state.docked ? Math.max(0, snapPx2(slide - state.collapsedWidth)) : Math.max(0, snapPx2(values.margin));
         const paneLeft = state.docked ? slide : Math.max(0, snapPx2(values.pane));
-        if (col) {
+        if (col && tx !== state.lastTx) {
+          state.lastTx = tx;
           col.dataset.sliding = "";
-          col.style.transform = `translate3d(${Math.min(0, slide - width)}px,0,0)`;
+          col.style.transform = `translate3d(${tx}px,0,0)`;
         }
-        if (state.activeCols.length > 0) {
-          for (const center of state.activeCols) chatRoom.setColumnLeft(center, margin2);
-        } else if (typeof document !== "undefined") {
-          chatRoom.setLeft(margin2);
+        if (margin2 !== state.lastMargin) {
+          state.lastMargin = margin2;
+          if (state.activeCols.length > 0) {
+            for (const center of state.activeCols) {
+              chatRoom.setColumnLeft(center, margin2, { mirrorVar: state.drawerLayout });
+            }
+          } else if (typeof document !== "undefined") {
+            chatRoom.setLeft(margin2);
+          }
         }
-        for (const pane of state.activePanes) pane.style.left = `${paneLeft}px`;
+        if (paneLeft !== state.lastPaneLeft) {
+          state.lastPaneLeft = paneLeft;
+          for (const pane of state.activePanes) pane.style.left = `${paneLeft}px`;
+        }
         return;
       }
       if (typeof document !== "undefined") chatRoom.setLeft(state.finalMargin);
@@ -60761,8 +60958,12 @@ function TeamSidebar(props) {
         delete col.dataset.sliding;
         col.style.transform = modeRef.current === "hidden" ? `translate3d(${-width}px,0,0)` : "";
       }
+      state.setHoldingMarks(false);
       correctRoom();
-      if (modeRef.current === "hidden") setHeldMode(null);
+      if (modeRef.current === "hidden" && lastShownRef.current !== null) {
+        lastShownRef.current = null;
+        setHiddenTick((value) => value + 1);
+      }
     });
     slideRef.current = state;
   }
@@ -60775,7 +60976,6 @@ function TeamSidebar(props) {
       current.cancel(false);
       abortedDrag = true;
     }
-    if (mode !== "hidden") setHeldMode(mode);
     const docked = shown !== "drawer";
     chatRoom.setLeftInset(mode === "hidden" ? 0 : pushed);
     if (activeDrag.current !== null) {
@@ -60829,7 +61029,22 @@ function TeamSidebar(props) {
       state.springs.seed({ slide: ourWidth, margin: startMargin, pane: startPushed });
       chatRoom.setLeft(startMargin);
     }
-    state.activeCols = chatRoom.columns();
+    const nextCols = chatRoom.columns();
+    for (const prevCol of state.activeCols) {
+      if (!nextCols.includes(prevCol)) {
+        if (prevCol.dataset) delete prevCol.dataset.btSliding;
+        chatRoom.setColumnLeft(prevCol, null);
+      }
+    }
+    state.activeCols = nextCols;
+    for (const center of state.activeCols) {
+      if (center.dataset) center.dataset.btSliding = "";
+    }
+    state.drawerLayout = document.documentElement?.getAttribute?.("data-dsh-app-layout") === "drawer";
+    state.lastTx = null;
+    state.lastMargin = null;
+    state.lastPaneLeft = null;
+    state.setHoldingMarks(true);
     state.activePanes = [...document.querySelectorAll(".bt-pane")];
     const liveNow = state.springs.current();
     if (liveNow !== null && state.activePanes.length > 0) {
@@ -60874,6 +61089,14 @@ function TeamSidebar(props) {
     const columns2 = chatRoom.columns();
     for (const col of columns2) col.style.setProperty("transition", "none", "important");
     const panes = [...document.querySelectorAll(".bt-pane")];
+    const drawerLayout = document.documentElement?.getAttribute?.("data-dsh-app-layout") === "drawer";
+    let holdingDragMarks = false;
+    const holdDragMarks = (on2) => {
+      if (on2 === holdingDragMarks) return;
+      holdingDragMarks = on2;
+      if (on2) suspendLiveMarks();
+      else resumeLiveMarks();
+    };
     let last = null;
     let liveLeft = mode;
     let done = false;
@@ -60883,7 +61106,7 @@ function TeamSidebar(props) {
       column.style.setProperty("--bt-lc-w", `${width}px`);
       const occupied = at3.left === "open" ? width : RAIL_WIDTH;
       const push = Math.max(0, occupied - collapsedWidthRef.current);
-      for (const col of columns2) chatRoom.setColumnLeft(col, push);
+      for (const col of columns2) chatRoom.setColumnLeft(col, push, { mirrorVar: drawerLayout });
       for (const pane of panes) pane.style.left = `${occupied}px`;
     };
     let springUntil = 0;
@@ -60894,11 +61117,19 @@ function TeamSidebar(props) {
       }
       springUntil = 0;
       delete column.dataset.folding;
-      for (const col of columns2) col.style.setProperty("transition", "none", "important");
+      holdDragMarks(false);
+      for (const col of columns2) {
+        if (col.dataset) delete col.dataset.btSliding;
+        col.style.setProperty("transition", "none", "important");
+      }
     };
     const springOn = () => {
       column.dataset.folding = "";
-      for (const col of columns2) col.style.setProperty("transition", `margin-left ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}`, "important");
+      holdDragMarks(true);
+      for (const col of columns2) {
+        if (col.dataset) col.dataset.btSliding = "";
+        col.style.setProperty("transition", `margin-left ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}`, "important");
+      }
       springUntil = performance.now() + SPRING_SLIDE.duration;
       if (springTimer.current) clearTimeout(springTimer.current);
       springTimer.current = setTimeout(springOff, SPRING_SLIDE.duration);
@@ -60940,7 +61171,9 @@ function TeamSidebar(props) {
         if (commitLanded && column.isConnected && !column.hasAttribute("data-leaving") && modeRef.current !== "hidden" && dragState.landedPushed !== null) {
           chatRoom.setLeft(Math.max(0, dragState.landedPushed - collapsedWidthRef.current));
         }
+        holdDragMarks(false);
         for (const col of columns2) {
+          if (col.dataset) delete col.dataset.btSliding;
           chatRoom.setColumnLeft(col, null);
           col.style.removeProperty("transition");
         }
@@ -61588,6 +61821,14 @@ var dshCollapsed2 = (column = typeof document === "undefined" ? null : document.
 };
 var collapsedTrackWidth = () => document.documentElement.hasAttribute("data-windows-titlebar") || document.documentElement.dataset.platform === "darwin" ? 0 : 56;
 var COLUMNS = `[class*="_sidebarCol"],[class*="_centerCol"],${DESKTOP_SIDEBAR_SURFACE}`;
+var IGNORED_MUTATION_NODES = ".bt-leftcol,.bt-title-toggle,.bt-panel,.bt-pane,.bt-reading,.bt-news,.bt-menu,.bt-mark-live";
+var isCenterOnly = (entry) => Boolean(
+  entry?.target?.matches?.('[class*="_centerCol"]') && !entry.target.matches?.('[class*="_sidebarCol"],.dshDesktopSidebarSurface')
+);
+var onlyIgnoredNodes = (record) => {
+  const nodes = [...record.addedNodes, ...record.removedNodes];
+  return nodes.length > 0 && nodes.every((node) => node?.nodeType === 1 && Boolean(node.matches?.(IGNORED_MUTATION_NODES)));
+};
 function installFrameWatch(frame3) {
   const offCollapsed = registerHostCollapsed(() => dshCollapsed2());
   let collapsedWidth = collapsedTrackWidth();
@@ -61596,7 +61837,10 @@ function installFrameWatch(frame3) {
   let sidebarColumn = null;
   let scanned = false;
   let added = false;
-  const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule()) : null;
+  const observer2 = typeof ResizeObserver === "function" ? new ResizeObserver((entries3) => {
+    if (Array.isArray(entries3) && entries3.length > 0 && entries3.every(isCenterOnly)) return;
+    schedule();
+  }) : null;
   const read = () => {
     const column = sidebarColumn?.isConnected ? sidebarColumn : sidebarColumn = document.querySelector('[class*="_sidebarCol"]');
     const animating = column?.closest("[data-animating]") != null;
@@ -61649,7 +61893,8 @@ function installFrameWatch(frame3) {
         continue;
       }
       const target = record.target;
-      if (target?.nodeType === 1 && target.closest?.("[data-chat-flow],[data-composer-card]")) continue;
+      if (target?.nodeType === 1 && target.closest?.("[data-chat-flow],[data-composer-card],.bt-leftcol")) continue;
+      if (onlyIgnoredNodes(record)) continue;
       hit = true;
       if (!added && addsColumn(record)) added = true;
     }
@@ -63443,11 +63688,29 @@ function pinWatch() {
     return button !== null;
   };
 }
-function useTranscriptView(headRef) {
+function useTranscriptView(headRef, { activeRef, pillRefs, centerRef } = {}) {
   const [view, setView] = (0, import_react56.useState)(null);
   (0, import_react56.useEffect)(() => {
     let frame3 = 0;
+    let horizontalTimer = 0;
     let watched = null;
+    let lastBlockSize = null;
+    let lastView = null;
+    const clearHorizontalTimer = () => {
+      if (horizontalTimer) {
+        if (typeof clearTimeout === "function") clearTimeout(horizontalTimer);
+        horizontalTimer = 0;
+      }
+    };
+    const scheduleHorizontalSettle = () => {
+      clearHorizontalTimer();
+      if (typeof setTimeout === "function") {
+        horizontalTimer = setTimeout(() => {
+          horizontalTimer = 0;
+          schedule();
+        }, 150);
+      }
+    };
     const unpinned = pinWatch();
     const inComposer = (record) => {
       const target = record.target;
@@ -63458,21 +63721,47 @@ function useTranscriptView(headRef) {
       if (records.length > 0 && records.every(inComposer)) return;
       schedule();
     });
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => schedule()) : null;
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver((entries3) => {
+      const entry = Array.isArray(entries3) ? entries3.find((item) => item?.target === watched) ?? entries3[0] : null;
+      const blockSize = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height;
+      const heightUnchanged = Number.isFinite(blockSize) && lastBlockSize !== null && Math.abs(blockSize - lastBlockSize) < 0.5;
+      if (Number.isFinite(blockSize)) lastBlockSize = blockSize;
+      if (activeRef && heightUnchanged) {
+        scheduleHorizontalSettle();
+        if (!activeRef.current) return;
+        if (watched?.isConnected) {
+          const box = watched.getBoundingClientRect();
+          const center = Math.round(box.left + box.width / 2);
+          if (centerRef) centerRef.current = center;
+          const left = `${center}px`;
+          const up = pillRefs?.up?.current;
+          const down = pillRefs?.down?.current;
+          if (up && up.style.left !== left) up.style.left = left;
+          if (down && down.style.left !== left) down.style.left = left;
+          return;
+        }
+      }
+      schedule();
+    }) : null;
     const measure = () => {
       frame3 = 0;
+      clearHorizontalTimer();
       const scroller = watched?.isConnected ? watched : document.querySelector("[data-bt-scroll]");
       if (scroller !== watched) {
         observer2.disconnect();
         ro?.disconnect();
         watched = scroller;
+        lastBlockSize = null;
         if (scroller) {
           observer2.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-bt-following-tail"] });
           ro?.observe(scroller);
         }
       }
       if (!scroller) {
-        setView(null);
+        if (lastView !== null) {
+          lastView = null;
+          setView(null);
+        }
         return;
       }
       const box = scroller.getBoundingClientRect();
@@ -63492,7 +63781,18 @@ function useTranscriptView(headRef) {
         top: Math.round(headerBottom + 8),
         bottom: Math.round(viewBottom() - box.bottom + composerInset + 8)
       };
-      setView((prev) => prev && Object.keys(next).every((key) => prev[key] === next[key]) ? prev : next);
+      if (centerRef) {
+        centerRef.current = next.center;
+        const left = `${next.center}px`;
+        const up = pillRefs?.up?.current;
+        const down = pillRefs?.down?.current;
+        if (up && up.style.left !== left) up.style.left = left;
+        if (down && down.style.left !== left) down.style.left = left;
+      }
+      const keys = centerRef ? ["unpinned", "divider", "top", "bottom"] : Object.keys(next);
+      if (lastView && keys.every((key) => lastView[key] === next[key])) return;
+      lastView = next;
+      setView((prev) => prev && keys.every((key) => prev[key] === next[key]) ? prev : next);
     };
     const schedule = () => {
       if (!frame3) frame3 = requestAnimationFrame(measure);
@@ -63507,6 +63807,7 @@ function useTranscriptView(headRef) {
     window.visualViewport?.addEventListener("scroll", schedule);
     schedule();
     return () => {
+      clearHorizontalTimer();
       cancelAnimationFrame(frame3);
       observer2.disconnect();
       ro?.disconnect();
@@ -63534,7 +63835,12 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     }
     return count;
   });
-  const view = useTranscriptView(headRef);
+  const activeRef = (0, import_react56.useRef)(false);
+  const centerRef = (0, import_react56.useRef)(null);
+  const upRef = (0, import_react56.useRef)(null);
+  const downRef = (0, import_react56.useRef)(null);
+  const pillRefs = (0, import_react56.useRef)({ up: upRef, down: downRef });
+  const view = useTranscriptView(headRef, { activeRef, pillRefs: pillRefs.current, centerRef });
   const unpinned = view?.unpinned === true;
   const [release2, setRelease] = (0, import_react56.useState)({ base: null, dismissed: false });
   const [above, setAbove] = (0, import_react56.useState)({ seen: false, dismissed: false });
@@ -63547,6 +63853,18 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
   const fresh = release2.base === null ? 0 : replies - release2.base;
   const showDown = unpinned && fresh > 0 && !release2.dismissed;
   const showUp = view?.divider === "above" && !above.seen && !above.dismissed;
+  activeRef.current = showDown || showUp;
+  (0, import_react56.useLayoutEffect)(() => {
+    if (!showUp && !showDown) return;
+    const scroller = document.querySelector("[data-bt-scroll]");
+    if (!scroller) return;
+    const box = scroller.getBoundingClientRect();
+    const center = Math.round(box.left + box.width / 2);
+    centerRef.current = center;
+    const left = `${center}px`;
+    if (upRef.current && upRef.current.style.left !== left) upRef.current.style.left = left;
+    if (downRef.current && downRef.current.style.left !== left) downRef.current.style.left = left;
+  }, [showUp, showDown]);
   (0, import_react56.useEffect)(() => {
     const scroller = document.querySelector("[data-bt-scroll]");
     if (!scroller) return void 0;
@@ -63555,9 +63873,9 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
   }, [showDown]);
   if (!view || !showDown && !showUp) return null;
   const label = (count) => count === 1 ? t("1 new message") : count > 0 ? t("{count} new messages", { count }) : t("New messages");
-  const pill = (direction, count, style, onJump, onDismiss) => (0, import_react56.createElement)(
+  const pill = (direction, count, style, onJump, onDismiss, ref) => (0, import_react56.createElement)(
     "div",
-    { className: "bt-news", "data-direction": direction, style },
+    { ref, className: "bt-news", "data-direction": direction, style },
     (0, import_react56.createElement)(
       "button",
       { type: "button", className: "bt-news-jump", onClick: onJump },
@@ -63585,12 +63903,13 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     const scroller = document.querySelector("[data-bt-scroll]");
     if (scroller) newDividerIn(scroller)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
+  const pillLeft = centerRef.current ?? view.center;
   return (0, import_react_dom12.createPortal)(
     (0, import_react56.createElement)(
       import_react56.Fragment,
       null,
-      showUp ? pill("up", unread, { left: view.center, top: view.top }, toDivider, () => setAbove((state) => ({ ...state, dismissed: true }))) : null,
-      showDown ? pill("down", fresh, { left: view.center, bottom: view.bottom }, toLatest, () => setRelease((state) => ({ ...state, dismissed: true }))) : null
+      showUp ? pill("up", unread, { left: pillLeft, top: view.top }, toDivider, () => setAbove((state) => ({ ...state, dismissed: true })), upRef) : null,
+      showDown ? pill("down", fresh, { left: pillLeft, bottom: view.bottom }, toLatest, () => setRelease((state) => ({ ...state, dismissed: true })), downRef) : null
     ),
     document.body
   );
@@ -65084,13 +65403,13 @@ var SIDE_CSS = `
 init_text();
 var VALID_SCOPES = /* @__PURE__ */ new Set(["any", "dm", "room"]);
 var EMPTY_OBJ = Object.freeze({});
-var EMPTY_LIST = Object.freeze([]);
-var EMPTY_WORK = Object.freeze({ bots: EMPTY_OBJ, rooms: EMPTY_OBJ, approvals: EMPTY_LIST });
-var EMPTY_SESSIONS = Object.freeze({ ids: EMPTY_LIST, byId: EMPTY_OBJ });
+var EMPTY_LIST2 = Object.freeze([]);
+var EMPTY_WORK = Object.freeze({ bots: EMPTY_OBJ, rooms: EMPTY_OBJ, approvals: EMPTY_LIST2 });
+var EMPTY_SESSIONS = Object.freeze({ ids: EMPTY_LIST2, byId: EMPTY_OBJ });
 var EMPTY_MAP = /* @__PURE__ */ new Map();
 var CONNECTED_STATE = Object.freeze({ status: "connected" });
 var NO_OBJ_HOOK = (selector) => selector(EMPTY_OBJ);
-var NO_LIST_HOOK = (selector) => selector(EMPTY_LIST);
+var NO_LIST_HOOK = (selector) => selector(EMPTY_LIST2);
 var NO_WORK_HOOK = (selector) => selector(EMPTY_WORK);
 var NO_SESSIONS_HOOK = (selector) => selector(EMPTY_SESSIONS);
 var NO_MAP_HOOK = (selector) => selector(EMPTY_MAP);

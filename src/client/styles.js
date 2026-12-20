@@ -110,7 +110,7 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
    Mica the app styles DSH's sidebar the same way, via --bt-leftcol-fill there);
    it stays under the shell's title-bar switch (z 30) and the popovers (z 60),
    and the floating drawer keeps the opaque fill over the conversation. */
-.bt-leftcol{position:fixed;left:0;top:0;bottom:0;z-index:25;display:flex;--bt-lc-clear:var(--bt-top-clearance,var(--bt-titlebar-h,0px));background:var(--bt-leftcol-fill,var(--bt-sidebar));border-right:.5px solid var(--bt-line);box-sizing:border-box;padding:var(--bt-top-clearance,0px) 12px 6px;color:var(--bt-ink);font-family:var(--bt-font)}
+.bt-leftcol{position:fixed;left:0;top:0;bottom:0;z-index:25;display:flex;contain:layout style;--bt-lc-clear:var(--bt-top-clearance,var(--bt-titlebar-h,0px));background:var(--bt-leftcol-fill,var(--bt-sidebar));border-right:.5px solid var(--bt-line);box-sizing:border-box;padding:var(--bt-top-clearance,0px) 12px 6px;color:var(--bt-ink);font-family:var(--bt-font)}
 html[data-windows-titlebar] .bt-leftcol,html[data-platform=darwin] .bt-leftcol{border-right:none}
 html[data-windows-titlebar] .bt-leftcol:not([data-left=rail]){padding-top:0}
 html[data-windows-titlebar] .bt-leftcol:not([data-left=rail]) .bt-side-top{height:var(--bt-titlebar-h,52px);padding:0 2px 0 calc(var(--bt-caption-start,0px) + 34px);-webkit-app-region:drag;app-region:drag}
@@ -118,6 +118,7 @@ html[data-windows-titlebar] .bt-leftcol:not([data-left=rail]) .bt-side-top :is(a
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-leftcol:not([data-left=rail]) .bt-side-top{justify-content:flex-end}
 html[data-windows-titlebar]:not([data-fullscreen]) body[data-bt-os=macos] .bt-leftcol:not([data-left=rail]) .bt-side-top .bt-brand{display:none}
 .bt-leftcol[data-sliding]{will-change:transform}
+html[data-windows-titlebar] .bt-leftcol[data-sliding]:not([data-left=rail]) .bt-side-top,.bt-leftcol[data-sliding] .bt-side-top{-webkit-app-region:no-drag;app-region:no-drag}
 .bt-leftcol[data-leaving]{pointer-events:none}
 @media (prefers-reduced-motion:reduce){.bt-leftcol[data-folding],[data-bt-center]{transition:none}}
 .bt-leftcol-grip{position:absolute;right:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:3;touch-action:none}

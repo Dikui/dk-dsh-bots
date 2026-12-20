@@ -31,23 +31,28 @@ export function syncHostAncestors(node) {
   if (hostNodeSync && node) hostNodeSync(node)
 }
 
-const room = { rule: null }
-const roomRule = () => {
+const room = { rule: null, insetRule: null }
+const ensureSheet = () => {
   const live = room.rule?.parentStyleSheet?.ownerNode?.isConnected
-  if (live) return room.rule
+  if (live) return room
   const declarations = room.rule?.style.cssText ?? ''
+  const insetDeclarations = room.insetRule?.style.cssText ?? ''
   room.rule?.parentStyleSheet?.ownerNode?.remove()
-  const style = installStyles(`[data-bt-center]{${declarations}}`, 'chat-room')
+  const style = installStyles(`[data-bt-center]{${declarations}}\n[data-shell-bottom]{${insetDeclarations}}`, 'chat-room')
   room.rule = style.sheet.cssRules[0]
-  return room.rule
+  room.insetRule = style.sheet.cssRules[1] ?? null
+  return room
 }
+const roomRule = () => ensureSheet().rule
+const insetRule = () => ensureSheet().insetRule
 
-const writeMargin = (side, width, style) => {
+const writeMargin = (side, width, style, mirrorLeftVar = true) => {
   if (width === null) style.removeProperty(`margin-${side}`)
   else style.setProperty(`margin-${side}`, `${width}px`, 'important')
   if (side === 'left') {
     if (width === null) style.removeProperty('--bt-chat-left')
-    else style.setProperty('--bt-chat-left', `${width}px`)
+    else if (mirrorLeftVar) style.setProperty('--bt-chat-left', `${width}px`)
+    else if (style.getPropertyValue?.('--bt-chat-left')) style.removeProperty('--bt-chat-left')
   }
 }
 
@@ -68,10 +73,15 @@ export const chatRoom = {
   setLeft(width) { margin('left', width, roomRule().style) },
   /** The width full-width host rows must leave clear for our docked left column. */
   setLeftInset(width) {
-    if (typeof document === 'undefined') return
-    document.documentElement?.style?.setProperty('--bt-left-inset', `${Math.max(0, Math.round(width))}px`)
+    if (typeof document === 'undefined' || !document.head) return
+    const rule = insetRule()
+    if (!rule?.style) return
+    const value = `${Math.max(0, Math.round(width))}px`
+    if (rule.style.getPropertyValue?.('--bt-left-inset') !== value) {
+      rule.style.setProperty('--bt-left-inset', value)
+    }
   },
-  setColumnLeft(column, width) { writeMargin('left', width, column.style) },
+  setColumnLeft(column, width, { mirrorVar = true } = {}) { writeMargin('left', width, column.style, mirrorVar) },
   /** While on, a margin change lands at once instead of gliding. */
   hold(on) {
     cancelAnimationFrame(roomHold)

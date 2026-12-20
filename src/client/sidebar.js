@@ -11,6 +11,7 @@ import { PlusIcon, SearchIcon, SidebarIcon, ClockIcon, GearIcon, PinMarkIcon, Sw
 import { MAIN_LOOK } from './characters.js'
 import { botState, lastTurnFailed, latestTurnOf, BotMark, BotAvatar, RoomAvatar } from './mark.js'
 export { botPendingOf } from './mark.js'
+import { resumeLiveMarks, suspendLiveMarks } from './avatar/live.js'
 import { reducedMotion } from './activity-row.js'
 import { Shimmer, workPhrase } from './cells.js'
 import { SPRING_GLIDE, SPRING_POP, SPRING_SLIDE, SPRING_TAP, liveSprings, stepMenuFocus, useAutoHideScrollbar, useViewport, viewBottom } from './motion.js'
@@ -54,6 +55,14 @@ const nameIfCut = (event) => {
 const useFalse = () => false
 const useEmptyArrayJson = () => '[]'
 const useNullJson = () => 'null'
+const EMPTY_LIST = Object.freeze([])
+const hasOwnKeys = (obj) => {
+  if (!obj) return false
+  for (const key in obj) {
+    if (Object.hasOwn(obj, key)) return true
+  }
+  return false
+}
 
 // What waits for the user in a Bot's own chat or a group chat comes from the host's
 // one list (inbox.js), the same one the inbox page, the phone and the notifications
@@ -64,8 +73,8 @@ const useNullJson = () => 'null'
 // Picked as text, so a row redraws only when what it shows changes.
 const useGroupWork = (useWork, pick) => {
   const useReadWork = useWork ?? useEmptyArrayJson
-  const raw = useReadWork(work => JSON.stringify(pick(work.rooms ?? {})))
-  return useMemo(() => JSON.parse(raw), [raw])
+  const raw = useReadWork(work => (hasOwnKeys(work?.rooms) ? JSON.stringify(pick(work.rooms)) : '[]'))
+  return useMemo(() => (raw === '[]' ? EMPTY_LIST : JSON.parse(raw)), [raw])
 }
 const doingOf = ({ tool, said, note, target, switching, since }) => ({ tool, said, note, target, switching, since })
 const workLine = (lead, doing, more) => h(Shimmer, null, `${lead} · ${workPhrase(doing)}…${more > 0 ? ` +${more}` : ''}`)
@@ -148,8 +157,11 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useBotC
   const runningLine = running && !asks.blocking ? doingLine(dmDoing ?? 'working') : null
   const awayLine = away ? awayText(roster, groups[0], groups.length - 1) : ''
   const useReadWaits = useWork ?? useNullJson
-  const waitsRaw = useReadWaits(work => JSON.stringify(work.waiting?.[id] ?? null))
-  const waits = useMemo(() => JSON.parse(waitsRaw), [waitsRaw])
+  const waitsRaw = useReadWaits((work) => {
+    const entry = work?.waiting?.[id]
+    return entry === undefined ? 'null' : JSON.stringify(entry)
+  })
+  const waits = useMemo(() => (waitsRaw === 'null' ? null : JSON.parse(waitsRaw)), [waitsRaw])
   // The hand-off waits show whenever the Bot is idle here and in its groups, whatever
   // its avatar says: an approval or a reply can mark it while it still waits.
   const waitFacts = statusFacts(bot, { rooms: groups, waiting: waits }, roster, { running }).filter(fact => fact.kind === 'wait')
@@ -321,19 +333,60 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
   // In live browser UI, lazily unmount collapsed section rows after the CSS grid-template-rows
   // collapse finishes so collapsed sections hold zero mounted BotRows or LiveMark canvases.
   const canLazyUnmount = typeof document !== 'undefined' && typeof requestAnimationFrame === 'function' && globalThis.IS_REACT_ACT_ENVIRONMENT !== true
-  const [bodyMounted, setBodyMounted] = useState(!section.collapsed || !canLazyUnmount)
-  useEffect(() => {
-    if (!canLazyUnmount) return undefined
-    if (!section.collapsed) {
-      setBodyMounted(true)
+  const settledCollapsedRef = useRef(section.collapsed && canLazyUnmount)
+  if (!section.collapsed) settledCollapsedRef.current = false
+  const [, setFoldTick] = useState(0)
+  const prevCollapsedRef = useRef(section.collapsed)
+  const holdingMarksRef = useRef(false)
+  const foldReleaseTimerRef = useRef(0)
+  const expandRunSeenRef = useRef(false)
+  const setHoldingSectionMarks = (on) => {
+    if (on === holdingMarksRef.current) return
+    holdingMarksRef.current = on
+    if (on) suspendLiveMarks()
+    else resumeLiveMarks()
+  }
+  const releaseSectionMarks = () => {
+    if (foldReleaseTimerRef.current) {
+      clearTimeout(foldReleaseTimerRef.current)
+      foldReleaseTimerRef.current = 0
+    }
+    setHoldingSectionMarks(false)
+  }
+  useLayoutEffect(() => {
+    const wasCollapsed = prevCollapsedRef.current
+    prevCollapsedRef.current = section.collapsed
+    if (!canLazyUnmount || !wide) {
+      expandRunSeenRef.current = false
+      releaseSectionMarks()
       return undefined
     }
-    if (!bodyMounted) return undefined
+    if (wasCollapsed && !section.collapsed) {
+      expandRunSeenRef.current = false
+      setHoldingSectionMarks(true)
+      if (foldReleaseTimerRef.current) clearTimeout(foldReleaseTimerRef.current)
+      foldReleaseTimerRef.current = setTimeout(() => {
+        foldReleaseTimerRef.current = 0
+        expandRunSeenRef.current = false
+        setHoldingSectionMarks(false)
+      }, reducedMotion() ? 0 : (SPRING_SLIDE.duration + 80))
+    } else if (section.collapsed) {
+      expandRunSeenRef.current = false
+      releaseSectionMarks()
+    }
+    return undefined
+  }, [canLazyUnmount, wide, section.collapsed])
+  useEffect(() => () => releaseSectionMarks(), [])
+  useEffect(() => {
+    if (!canLazyUnmount || !section.collapsed || settledCollapsedRef.current) return undefined
     const delay = reducedMotion() ? 0 : (SPRING_SLIDE.duration + 40)
-    const id = setTimeout(() => setBodyMounted(false), delay)
+    const id = setTimeout(() => {
+      settledCollapsedRef.current = true
+      setFoldTick(value => value + 1)
+    }, delay)
     return () => clearTimeout(id)
-  }, [canLazyUnmount, section.collapsed, bodyMounted])
-  const shouldRenderBody = !canLazyUnmount || !section.collapsed || bodyMounted
+  }, [canLazyUnmount, section.collapsed])
+  const shouldRenderBody = !canLazyUnmount || !section.collapsed || !settledCollapsedRef.current
   useLayoutEffect(() => {
     renameDone.current = false
     if (renaming) {
@@ -346,7 +399,10 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
       head.current?.focus()
     }
   }, [renaming])
-  const visibleEntries = entries.filter(entry => !entry.item.hidden || (entry.kind === 'bot' && isMainOf(roster, entry.item.id)))
+  const visibleEntries = useMemo(
+    () => entries.filter(entry => !entry.item.hidden || (entry.kind === 'bot' && isMainOf(roster, entry.item.id))),
+    [entries, roster],
+  )
   const botsInSec = useMemo(() => {
     const seen = new Set()
     const list = []
@@ -393,7 +449,7 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
       (roomIds.has(rId) && list.some(e => e.botId !== undefined)) || list.some(e => botIds.has(e.botId))
     ))
   })
-  const parsedStatuses = JSON.parse(statusBits)
+  const parsedStatuses = useMemo(() => JSON.parse(statusBits), [statusBits])
   const hasAlert = shownEntries.some(entry => (entry.kind === 'bot' || entry.kind === 'room')
     && waitsOf(roster, entry.kind === 'bot' ? { botId: entry.item.id } : { roomId: entry.item.id }).any)
   const hasWorking = hasRoomWork || parsedStatuses.some(([, run]) => run === 1)
@@ -511,10 +567,26 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
     className: 'bt-sec-body',
     inert: section.collapsed ? true : undefined,
     'aria-hidden': section.collapsed ? true : undefined,
-    onTransitionEnd: (event) => {
-      if (section.collapsed && event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
-        setBodyMounted(false)
+    onTransitionRun: (event) => {
+      if (event.target === event.currentTarget && event.propertyName === 'grid-template-rows' && !section.collapsed) {
+        expandRunSeenRef.current = true
       }
+    },
+    onTransitionEnd: (event) => {
+      if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return
+      if (!section.collapsed) {
+        expandRunSeenRef.current = false
+        releaseSectionMarks()
+      } else if (!settledCollapsedRef.current) {
+        settledCollapsedRef.current = true
+        setFoldTick(value => value + 1)
+      }
+    },
+    onTransitionCancel: (event) => {
+      if (event.target !== event.currentTarget || event.propertyName !== 'grid-template-rows') return
+      if (!section.collapsed && !expandRunSeenRef.current) return
+      expandRunSeenRef.current = false
+      releaseSectionMarks()
     },
   },
     h('div', { className: 'bt-sec-body-in' },
@@ -533,11 +605,14 @@ function topInList(row, list) {
   return node === list ? top : row.offsetTop
 }
 
-function useListGlide(listRef, layout, key) {
+function useListGlide(listRef, layout, key, mounted = true) {
   const tops = useRef({ layout, map: new Map() })
   useLayoutEffect(() => {
-    const list = listRef.current
-    if (!list) return undefined
+    const list = mounted ? listRef.current : null
+    if (!list) {
+      tops.current = { layout, map: new Map() }
+      return undefined
+    }
     const measure = (animate) => {
       const next = new Map()
       const secDeltas = animate ? new Map() : null
@@ -576,11 +651,19 @@ function useListGlide(listRef, layout, key) {
     const still = tops.current.layout !== layout || tops.current.map.size === 0
     // Keep baseline coordinates synced whenever height transitions (section fold,
     // DSH Agent drawer, preview wrap) shift rows without changing `key`.
+    const foldingBodies = new Set()
+    const isFolding = () => {
+      for (const node of foldingBodies) {
+        if (node.isConnected === false) foldingBodies.delete(node)
+      }
+      return foldingBodies.size > 0
+    }
     let observer = null
     const observe = () => {
       if (typeof ResizeObserver !== 'function') return
       observer?.disconnect()
       observer = new ResizeObserver(() => {
+        if (isFolding()) return
         if (tops.current.layout === layout && tops.current.map.size > 0 && !reducedMotion()) {
           measure(false)
         }
@@ -588,12 +671,21 @@ function useListGlide(listRef, layout, key) {
       observer.observe(list)
       for (const child of list.children ?? []) observer.observe(child)
     }
-    const onTransitionEnd = (event) => {
-      if (event.propertyName === 'grid-template-rows' && tops.current.layout === layout && tops.current.map.size > 0 && !reducedMotion()) {
+    const onTransitionRun = (event) => {
+      if (event.propertyName === 'grid-template-rows' && event.target) {
+        foldingBodies.add(event.target)
+      }
+    }
+    const finishFold = (event) => {
+      if (event.propertyName !== 'grid-template-rows') return
+      foldingBodies.delete(event.target)
+      if (!isFolding() && tops.current.layout === layout && tops.current.map.size > 0 && !reducedMotion()) {
         measure(false)
       }
     }
-    list.addEventListener?.('transitionend', onTransitionEnd)
+    list.addEventListener?.('transitionrun', onTransitionRun)
+    list.addEventListener?.('transitionend', finishFold)
+    list.addEventListener?.('transitioncancel', finishFold)
     let frame = 0
     if (!still) {
       measure(true)
@@ -612,10 +704,13 @@ function useListGlide(listRef, layout, key) {
     }
     return () => {
       if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+      foldingBodies.clear()
       observer?.disconnect()
-      list.removeEventListener?.('transitionend', onTransitionEnd)
+      list.removeEventListener?.('transitionrun', onTransitionRun)
+      list.removeEventListener?.('transitionend', finishFold)
+      list.removeEventListener?.('transitioncancel', finishFold)
     }
-  }, [layout, key])
+  }, [layout, key, mounted])
 }
 
 // In the Bot view the left column is ours, drawn on <body> over the shell's
@@ -693,9 +788,11 @@ export function TeamSidebar(props) {
   // A hidden column stays mounted until the slide spring reaches rest; `shown` is
   // the last visible mode it slides out from.
   const leftColRef = useRef(null)
-  const [heldMode, setHeldMode] = useState(mode === 'hidden' ? null : mode)
-  const shown = mode !== 'hidden' ? mode : (heldMode ?? 'hidden')
-  const leaving = mode === 'hidden' && heldMode !== null
+  const lastShownRef = useRef(mode === 'hidden' ? null : mode)
+  if (mode !== 'hidden') lastShownRef.current = mode
+  const [, setHiddenTick] = useState(0)
+  const shown = mode !== 'hidden' ? mode : (lastShownRef.current ?? 'hidden')
+  const leaving = mode === 'hidden' && lastShownRef.current !== null
   const wideContent = shown !== 'rail'
   const updated = useSessions(list => {
     const stamps = {}
@@ -739,7 +836,7 @@ export function TeamSidebar(props) {
     () => `${sections.map(s => (wideContent ? s.id : `${s.id}:${s.collapsed ? 1 : 0}`)).join(',')}|${order.map(entry => `${entry.item.id}:${entry.item.sectionId ?? ''}`).join(',')}`,
     [sections, order, wideContent],
   )
-  useListGlide(listRef, wideContent, glideKey)
+  useListGlide(listRef, wideContent, glideKey, shown !== 'hidden')
   useLandOnMainBot(roster, useSessions, actions)
   const dragItemRef = useRef(null)
   const [dragItem, setDragItem] = useState(null)
@@ -954,17 +1051,35 @@ export function TeamSidebar(props) {
       finalPushed: pushed,
       activeCols: [],
       activePanes: [],
+      drawerLayout: false,
+      holdingMarks: false,
+      lastTx: null,
+      lastMargin: null,
+      lastPaneLeft: null,
       snapPx,
+      setHoldingMarks(on) {
+        if (on === state.holdingMarks) return
+        state.holdingMarks = on
+        if (on) suspendLiveMarks()
+        else resumeLiveMarks()
+      },
       clearInline(restorePanes) {
-        for (const col of state.activeCols) chatRoom.setColumnLeft(col, null)
+        for (const col of state.activeCols) {
+          if (col.dataset) delete col.dataset.btSliding
+          chatRoom.setColumnLeft(col, null)
+        }
         state.activeCols = []
         for (const pane of state.activePanes) {
           if (restorePanes && pane.isConnected) pane.style.left = `${state.finalPushed}px`
         }
         state.activePanes = []
+        state.lastTx = null
+        state.lastMargin = null
+        state.lastPaneLeft = null
       },
       settle() {
         state.springs.stop()
+        state.setHoldingMarks(false)
         if (typeof document !== 'undefined') chatRoom.setLeft(state.finalMargin)
         state.clearInline(true)
         const col = leftColRef.current
@@ -980,6 +1095,7 @@ export function TeamSidebar(props) {
       },
       stop(clearDom) {
         state.springs.stop()
+        state.setHoldingMarks(false)
         if (!clearDom) return
         state.clearInline(false)
         const col = leftColRef.current
@@ -995,22 +1111,32 @@ export function TeamSidebar(props) {
       const width = state.width
       if (moving) {
         const slide = Math.max(0, Math.min(width, snapPx(values.slide)))
+        const tx = Math.min(0, slide - width)
         // When docked, derive margin directly from slide so a host with a non-zero
         // collapsed track (e.g. 56px) stays flush with the column's right edge.
         const margin = state.docked
           ? Math.max(0, snapPx(slide - state.collapsedWidth))
           : Math.max(0, snapPx(values.margin))
         const paneLeft = state.docked ? slide : Math.max(0, snapPx(values.pane))
-        if (col) {
+        if (col && tx !== state.lastTx) {
+          state.lastTx = tx
           col.dataset.sliding = ''
-          col.style.transform = `translate3d(${Math.min(0, slide - width)}px,0,0)`
+          col.style.transform = `translate3d(${tx}px,0,0)`
         }
-        if (state.activeCols.length > 0) {
-          for (const center of state.activeCols) chatRoom.setColumnLeft(center, margin)
-        } else if (typeof document !== 'undefined') {
-          chatRoom.setLeft(margin)
+        if (margin !== state.lastMargin) {
+          state.lastMargin = margin
+          if (state.activeCols.length > 0) {
+            for (const center of state.activeCols) {
+              chatRoom.setColumnLeft(center, margin, { mirrorVar: state.drawerLayout })
+            }
+          } else if (typeof document !== 'undefined') {
+            chatRoom.setLeft(margin)
+          }
         }
-        for (const pane of state.activePanes) pane.style.left = `${paneLeft}px`
+        if (paneLeft !== state.lastPaneLeft) {
+          state.lastPaneLeft = paneLeft
+          for (const pane of state.activePanes) pane.style.left = `${paneLeft}px`
+        }
         return
       }
       if (typeof document !== 'undefined') chatRoom.setLeft(state.finalMargin)
@@ -1020,8 +1146,12 @@ export function TeamSidebar(props) {
         // Keep the column parked off-screen until React unmounts it on hide.
         col.style.transform = modeRef.current === 'hidden' ? `translate3d(${-width}px,0,0)` : ''
       }
+      state.setHoldingMarks(false)
       correctRoom()
-      if (modeRef.current === 'hidden') setHeldMode(null)
+      if (modeRef.current === 'hidden' && lastShownRef.current !== null) {
+        lastShownRef.current = null
+        setHiddenTick(value => value + 1)
+      }
     })
     slideRef.current = state
   }
@@ -1034,7 +1164,6 @@ export function TeamSidebar(props) {
       current.cancel(false)
       abortedDrag = true
     }
-    if (mode !== 'hidden') setHeldMode(mode)
     const docked = shown !== 'drawer'
     chatRoom.setLeftInset(mode === 'hidden' ? 0 : pushed)
     if (activeDrag.current !== null) {
@@ -1091,7 +1220,22 @@ export function TeamSidebar(props) {
       state.springs.seed({ slide: ourWidth, margin: startMargin, pane: startPushed })
       chatRoom.setLeft(startMargin)
     }
-    state.activeCols = chatRoom.columns()
+    const nextCols = chatRoom.columns()
+    for (const prevCol of state.activeCols) {
+      if (!nextCols.includes(prevCol)) {
+        if (prevCol.dataset) delete prevCol.dataset.btSliding
+        chatRoom.setColumnLeft(prevCol, null)
+      }
+    }
+    state.activeCols = nextCols
+    for (const center of state.activeCols) {
+      if (center.dataset) center.dataset.btSliding = ''
+    }
+    state.drawerLayout = document.documentElement?.getAttribute?.('data-dsh-app-layout') === 'drawer'
+    state.lastTx = null
+    state.lastMargin = null
+    state.lastPaneLeft = null
+    state.setHoldingMarks(true)
     state.activePanes = [...document.querySelectorAll('.bt-pane')]
     // Keep open panes pinned at the spring's current edge before first paint, since
     // Overlays already updated their React `left` prop to the final target in this commit.
@@ -1155,6 +1299,14 @@ export function TeamSidebar(props) {
     const columns = chatRoom.columns()
     for (const col of columns) col.style.setProperty('transition', 'none', 'important')
     const panes = [...document.querySelectorAll('.bt-pane')]
+    const drawerLayout = document.documentElement?.getAttribute?.('data-dsh-app-layout') === 'drawer'
+    let holdingDragMarks = false
+    const holdDragMarks = (on) => {
+      if (on === holdingDragMarks) return
+      holdingDragMarks = on
+      if (on) suspendLiveMarks()
+      else resumeLiveMarks()
+    }
     let last = null
     let liveLeft = mode
     let done = false
@@ -1164,7 +1316,7 @@ export function TeamSidebar(props) {
       column.style.setProperty('--bt-lc-w', `${width}px`)
       const occupied = at.left === 'open' ? width : RAIL_WIDTH
       const push = Math.max(0, occupied - collapsedWidthRef.current)
-      for (const col of columns) chatRoom.setColumnLeft(col, push)
+      for (const col of columns) chatRoom.setColumnLeft(col, push, { mirrorVar: drawerLayout })
       for (const pane of panes) pane.style.left = `${occupied}px`
     }
     // A snap crossing arms the spring for the switch's glide; the timer takes it
@@ -1175,11 +1327,19 @@ export function TeamSidebar(props) {
       if (springTimer.current) { clearTimeout(springTimer.current); springTimer.current = 0 }
       springUntil = 0
       delete column.dataset.folding
-      for (const col of columns) col.style.setProperty('transition', 'none', 'important')
+      holdDragMarks(false)
+      for (const col of columns) {
+        if (col.dataset) delete col.dataset.btSliding
+        col.style.setProperty('transition', 'none', 'important')
+      }
     }
     const springOn = () => {
       column.dataset.folding = ''
-      for (const col of columns) col.style.setProperty('transition', `margin-left ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}`, 'important')
+      holdDragMarks(true)
+      for (const col of columns) {
+        if (col.dataset) col.dataset.btSliding = ''
+        col.style.setProperty('transition', `margin-left ${SPRING_SLIDE.duration}ms ${SPRING_SLIDE.easing}`, 'important')
+      }
       springUntil = performance.now() + SPRING_SLIDE.duration
       if (springTimer.current) clearTimeout(springTimer.current)
       springTimer.current = setTimeout(springOff, SPRING_SLIDE.duration)
@@ -1220,7 +1380,12 @@ export function TeamSidebar(props) {
         if (commitLanded && column.isConnected && !column.hasAttribute('data-leaving') && modeRef.current !== 'hidden' && dragState.landedPushed !== null) {
           chatRoom.setLeft(Math.max(0, dragState.landedPushed - collapsedWidthRef.current))
         }
-        for (const col of columns) { chatRoom.setColumnLeft(col, null); col.style.removeProperty('transition') }
+        holdDragMarks(false)
+        for (const col of columns) {
+          if (col.dataset) delete col.dataset.btSliding
+          chatRoom.setColumnLeft(col, null)
+          col.style.removeProperty('transition')
+        }
         column.style.removeProperty('--bt-lc-w')
         delete column.dataset.folding
         chatRoom.hold(false)

@@ -2050,3 +2050,166 @@ test('spring settle clears inline margin-left and col.style.transform before cor
     for (const name of Object.keys(globals)) delete sandbox[name]
   }
 })
+
+test('expanding from hidden avoids synchronous double-render, stamps data-bt-sliding, avoids --bt-chat-left, writes --bt-left-inset via CSSOM, and skips redundant tail writes', () => {
+  const dom = new JSDOM('<!doctype html><body><div class="x_centerCol" data-bt-center></div><div class="bt-leftcol"></div></body>')
+  const { document } = dom.window
+  const col = document.querySelector('.bt-leftcol')
+  const center = document.querySelector('[data-bt-center]')
+  let transformWrites = 0
+  let marginWrites = 0
+  let lastTransform = ''
+  const origSetProp = center.style.setProperty.bind(center.style)
+  center.style.setProperty = (name, value, priority) => {
+    if (name === 'margin-left') marginWrites += 1
+    return origSetProp(name, value, priority)
+  }
+  const colStyle = col.style
+  Object.defineProperty(colStyle, 'transform', {
+    configurable: true,
+    get: () => lastTransform,
+    set: (value) => {
+      transformWrites += 1
+      lastTransform = value
+    },
+  })
+  let now = 1000
+  let nextRaf = 1
+  const rafQueue = new Map()
+  const globals = {
+    document,
+    performance: { now: () => now },
+    requestAnimationFrame: (fn) => { const id = nextRaf++; rafQueue.set(id, fn); return id },
+    cancelAnimationFrame: (id) => { rafQueue.delete(id) },
+    setTimeout,
+    clearTimeout,
+    CSS: { escape: value => value },
+  }
+  const refs = []
+  const states = []
+  let stateUpdates = 0
+  const render = (pref) => {
+    renderRefs = refs
+    refIndex = 0
+    renderStates = states
+    stateIndex = 0
+    scheduleStateRender = () => { stateUpdates += 1 }
+    layoutEffects = []
+    try {
+      const tree = TeamSidebar({
+        wide: pref === 'open',
+        useRoster: pick => pick({ bots: [], rooms: [], agents: [], byId: {}, ready: true }),
+        useUi: pick => pick({ unread: {} }),
+        useRegistry: pick => pick({}),
+        useSessions: pick => pick({ ids: [], byId: {} }),
+        useUpdate: () => ({}),
+        useFrame: pick => pick({ viewport: 1280, sidebarWidth: 280, collapsedWidth: 0, collapsed: true }),
+        useSidebarPref: pick => pick(pref),
+        actions: { toggleSidebar() {}, setPanelYield() {}, setLeftDrawer() {}, setSidebarWidth() {}, setSidebarPref() {} },
+      })
+      const findLeft = (node) => {
+        if (Array.isArray(node)) return node.map(findLeft).find(Boolean)
+        if (!node || typeof node !== 'object') return undefined
+        return node.type?.name === 'LeftColumn' ? node : findLeft(node.props?.children)
+      }
+      const left = findLeft(tree)
+      if (left?.props?.columnRef) left.props.columnRef.current = col
+      const effects = layoutEffects
+      layoutEffects = undefined
+      effects.forEach(effect => effect())
+      return left
+    } finally {
+      renderRefs = undefined
+      renderStates = undefined
+      scheduleStateRender = undefined
+      layoutEffects = undefined
+    }
+  }
+  Object.assign(sandbox, globals)
+  viewport.innerWidth = 1280
+  try {
+    render('hidden')
+    const sheet = document.querySelector('style[data-dsh-bot="chat-room"]')?.sheet
+    assert.equal(document.documentElement.style.getPropertyValue('--bt-left-inset'), '')
+    assert.equal(sheet?.cssRules?.[1]?.style?.getPropertyValue('--bt-left-inset'), '0px')
+
+    stateUpdates = 0
+    transformWrites = 0
+    marginWrites = 0
+    const expanded = render('open')
+    assert.ok(expanded)
+    assert.equal(stateUpdates, 0, 'hidden -> open must not trigger synchronous setHeldMode re-render')
+    assert.equal(center.hasAttribute('data-bt-sliding'), true, 'data-bt-sliding must be stamped during slide')
+    assert.equal(document.documentElement.style.getPropertyValue('--bt-left-inset'), '', 'setLeftInset must not mutate documentElement.style')
+    assert.equal(sheet?.cssRules?.[1]?.style?.getPropertyValue('--bt-left-inset'), '280px')
+
+    // Step through the full spring and ensure tail frames skip redundant writes once snapped.
+    let midSawNoChatLeftVar = false
+    let prevMarginWrites = marginWrites
+    let prevTransformWrites = transformWrites
+    let idleFramesWithZeroWrites = 0
+    for (let i = 0; i < 60 && rafQueue.size > 0; i += 1) {
+      now += 16
+      const batch = [...rafQueue.entries()]
+      rafQueue.clear()
+      for (const [, fn] of batch) fn(now)
+      if (rafQueue.size > 0) {
+        if (center.style.getPropertyValue('--bt-chat-left') === '') midSawNoChatLeftVar = true
+        if (marginWrites === prevMarginWrites && transformWrites === prevTransformWrites) idleFramesWithZeroWrites += 1
+        prevMarginWrites = marginWrites
+        prevTransformWrites = transformWrites
+      }
+    }
+    assert.equal(rafQueue.size, 0, 'spring must settle')
+    assert.equal(midSawNoChatLeftVar, true, 'non-drawer desktop slide must not write --bt-chat-left inline')
+    assert.ok(idleFramesWithZeroWrites > 0, 'tail frames with unchanged snapped px must skip redundant DOM writes')
+    assert.equal(center.hasAttribute('data-bt-sliding'), false, 'data-bt-sliding must clear on settle')
+    assert.equal(center.style.getPropertyValue('--bt-chat-left'), '')
+  } finally {
+    document.head.replaceChildren()
+    for (const name of Object.keys(globals)) delete sandbox[name]
+  }
+})
+
+test('installFrameWatch ignores _centerCol-only ResizeObserver entries and .bt-leftcol DOM mutations', async () => {
+  await withDom('<!doctype html><body><div class="frame"><div class="x_sidebarCol"></div><div class="x_centerCol"></div></div></body>', async ({ document }) => {
+    const center = document.querySelector('.x_centerCol')
+    const sidebar = document.querySelector('.x_sidebarCol')
+    let resizeCb = null
+    let rafCount = 0
+    const prevRaf = sandbox.requestAnimationFrame
+    const prevCaf = sandbox.cancelAnimationFrame
+    sandbox.requestAnimationFrame = (fn) => { rafCount += 1; return prevRaf(fn) }
+    sandbox.cancelAnimationFrame = prevCaf
+    sandbox.ResizeObserver = class {
+      constructor(cb) { resizeCb = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    const frame = createSource({ viewport: 1280, sidebarWidth: 280, collapsedWidth: 0, collapsed: false })
+    const stop = installFrameWatch(frame)
+    try {
+      const baseRaf = rafCount
+      resizeCb([{ target: center }])
+      assert.equal(rafCount, baseRaf, '_centerCol-only resize must not schedule frame-watch read')
+
+      const leftcol = document.createElement('div')
+      leftcol.className = 'bt-leftcol'
+      document.body.append(leftcol)
+      await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(rafCount, baseRaf, 'mounting .bt-leftcol must not schedule frame-watch read')
+
+      leftcol.append(document.createElement('span'))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      assert.equal(rafCount, baseRaf, 'mutating inside .bt-leftcol must not schedule frame-watch read')
+
+      resizeCb([{ target: sidebar }])
+      assert.equal(rafCount, baseRaf + 1, 'sidebar resize must still schedule frame-watch read')
+    } finally {
+      stop()
+      sandbox.requestAnimationFrame = prevRaf
+      delete sandbox.ResizeObserver
+    }
+  })
+})

@@ -36,6 +36,7 @@ const ALL_SOURCE_SELECTOR = [
 
 const TAIL_NODE_SELECTOR = '[data-chat-following-tail],[class*="_toBottomSlot"],[class*="_toBottomSlot"] > button'
 const TAIL_DESCENDANT_SELECTOR = '[data-chat-following-tail],[class*="_toBottomSlot"] > button'
+const IGNORED_NODES = '.bt-leftcol,.bt-title-toggle,.bt-mark-live,.bt-reading,.bt-news'
 
 const isElement = node => node != null && node.nodeType === 1
 
@@ -153,7 +154,7 @@ export function installDshAdapter(doc = document, subscribeCovered) {
     for (const record of records) {
       if (record.type === 'attributes') {
         const target = record.target
-        if (!isElement(target)) continue
+        if (!isElement(target) || target.closest?.('.bt-leftcol')) continue
         const name = record.attributeName
 
         if (name === 'class') {
@@ -211,8 +212,9 @@ export function installDshAdapter(doc = document, subscribeCovered) {
       }
       if (record.type !== 'childList') continue
       const target = isElement(record.target) ? record.target : null
+      if (target?.closest?.('.bt-leftcol')) continue
       for (const added of record.addedNodes) {
-        if (!isElement(added)) continue
+        if (!isElement(added) || added.matches?.(IGNORED_NODES)) continue
         syncDshNode(added)
         if (touchesTailNode(added)) {
           const scroller = added.closest?.('[data-conversation-scroll]') ?? target?.closest?.('[data-conversation-scroll]')
@@ -220,7 +222,7 @@ export function installDshAdapter(doc = document, subscribeCovered) {
         }
       }
       for (const removed of record.removedNodes) {
-        if (!isElement(removed)) continue
+        if (!isElement(removed) || removed.matches?.(IGNORED_NODES)) continue
         if (touchesTailNode(removed)) {
           const scroller = target?.closest?.('[data-conversation-scroll]')
           if (scroller) dirtyScrollers.add(scroller)

@@ -33,6 +33,15 @@ export const collapsedTrackWidth = () =>
 // sidebar slide does not always come with a window event, so the track width
 // comes off a ResizeObserver and the flag off a MutationObserver.
 const COLUMNS = `[class*="_sidebarCol"],[class*="_centerCol"],${DESKTOP_SIDEBAR_SURFACE}`
+const IGNORED_MUTATION_NODES = '.bt-leftcol,.bt-title-toggle,.bt-panel,.bt-pane,.bt-reading,.bt-news,.bt-menu,.bt-mark-live'
+const isCenterOnly = entry => Boolean(
+  entry?.target?.matches?.('[class*="_centerCol"]')
+  && !entry.target.matches?.('[class*="_sidebarCol"],.dshDesktopSidebarSurface'),
+)
+const onlyIgnoredNodes = (record) => {
+  const nodes = [...record.addedNodes, ...record.removedNodes]
+  return nodes.length > 0 && nodes.every(node => node?.nodeType === 1 && Boolean(node.matches?.(IGNORED_MUTATION_NODES)))
+}
 
 export function installFrameWatch(frame) {
   const offCollapsed = registerHostCollapsed(() => dshCollapsed())
@@ -42,7 +51,10 @@ export function installFrameWatch(frame) {
   let sidebarColumn = null
   let scanned = false
   let added = false
-  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => schedule()) : null
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+    if (Array.isArray(entries) && entries.length > 0 && entries.every(isCenterOnly)) return
+    schedule()
+  }) : null
   const read = () => {
     // While the shell slides its sidebar (data-animating on the frame) the
     // track reports in-between widths: keep the last settled ones. The viewport
@@ -93,7 +105,8 @@ export function installFrameWatch(frame) {
     for (const record of records) {
       if (record.type === 'attributes') { hit = true; continue }
       const target = record.target
-      if (target?.nodeType === 1 && target.closest?.('[data-chat-flow],[data-composer-card]')) continue
+      if (target?.nodeType === 1 && target.closest?.('[data-chat-flow],[data-composer-card],.bt-leftcol')) continue
+      if (onlyIgnoredNodes(record)) continue
       hit = true
       if (!added && addsColumn(record)) added = true
     }

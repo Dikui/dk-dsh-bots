@@ -28,6 +28,7 @@ const marks = new Set()
 let frame = 0
 let timer = 0
 let looping = false
+let suspended = 0
 let lastInput = typeof performance === 'undefined' ? 0 : performance.now()
 let resting = false
 let dozing = false
@@ -75,12 +76,35 @@ function pauseLoop() {
 
 function kick() {
   // Inside the loop the loop itself asks for the next frame.
-  if (frame || looping || marks.size === 0 || document.hidden === true || !hasVisibleMark()) return
+  if (suspended > 0 || frame || looping || marks.size === 0 || document.hidden === true || !hasVisibleMark()) return
   if (timer) { clearTimeout(timer); timer = 0 }
   frame = requestAnimationFrame(loop)
 }
 
+export function suspendLiveMarks() {
+  suspended += 1
+  if (suspended === 1) {
+    pauseLoop()
+    idleAsk?.cancel()
+    idleAsk = null
+    building = false
+  }
+}
+
+export function resumeLiveMarks() {
+  if (suspended <= 0) return
+  suspended -= 1
+  if (suspended > 0) return
+  if (queue.length > 0) buildSoon(queue[0])
+  let woke = false
+  for (const mark of marks) {
+    if (mark.visible) { mark.sync(); woke = true }
+  }
+  if (woke) kick()
+}
+
 function loop(time) {
+  if (suspended > 0) { pauseLoop(); return }
   frame = 0
   looping = true
   let soonest = Infinity
@@ -293,7 +317,7 @@ function stopBuilding() {
 }
 function buildSoon(mark) {
   if (!queue.includes(mark)) queue.push(mark)
-  if (building) return
+  if (building || suspended > 0) return
   building = true
   const work = (deadline) => {
     idleAsk = null

@@ -1,4 +1,4 @@
-import { createElement as h, Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { interactionApprovalOf, isApprovalDrawnInAny } from './approval-match.js'
 import { currentPart, latestMemoryChange } from './text.js'
@@ -561,11 +561,29 @@ export function pinWatch() {
 // New-message pills. "N new messages ↓" takes Back to bottom's place when
 // replies land while the user is scrolled up; "N new messages ↑" points at an unread
 // divider above the viewport until it has been seen.
-export function useTranscriptView(headRef) {
+export function useTranscriptView(headRef, { activeRef, pillRefs, centerRef } = {}) {
   const [view, setView] = useState(null)
   useEffect(() => {
     let frame = 0
+    let horizontalTimer = 0
     let watched = null
+    let lastBlockSize = null
+    let lastView = null
+    const clearHorizontalTimer = () => {
+      if (horizontalTimer) {
+        if (typeof clearTimeout === 'function') clearTimeout(horizontalTimer)
+        horizontalTimer = 0
+      }
+    }
+    const scheduleHorizontalSettle = () => {
+      clearHorizontalTimer()
+      if (typeof setTimeout === 'function') {
+        horizontalTimer = setTimeout(() => {
+          horizontalTimer = 0
+          schedule()
+        }, 150)
+      }
+    }
     const unpinned = pinWatch()
     const inComposer = (record) => {
       const target = record.target
@@ -576,20 +594,49 @@ export function useTranscriptView(headRef) {
       if (records.length > 0 && records.every(inComposer)) return
       schedule()
     })
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => schedule()) : null
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+      const entry = Array.isArray(entries) ? (entries.find(item => item?.target === watched) ?? entries[0]) : null
+      const blockSize = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentBoxSize?.[0]?.blockSize ?? entry?.contentRect?.height
+      const heightUnchanged = Number.isFinite(blockSize) && lastBlockSize !== null && Math.abs(blockSize - lastBlockSize) < 0.5
+      if (Number.isFinite(blockSize)) lastBlockSize = blockSize
+      if (activeRef && heightUnchanged) {
+        scheduleHorizontalSettle()
+        if (!activeRef.current) return
+        if (watched?.isConnected) {
+          const box = watched.getBoundingClientRect()
+          const center = Math.round(box.left + box.width / 2)
+          if (centerRef) centerRef.current = center
+          const left = `${center}px`
+          const up = pillRefs?.up?.current
+          const down = pillRefs?.down?.current
+          if (up && up.style.left !== left) up.style.left = left
+          if (down && down.style.left !== left) down.style.left = left
+          return
+        }
+      }
+      schedule()
+    }) : null
     const measure = () => {
       frame = 0
+      clearHorizontalTimer()
       const scroller = watched?.isConnected ? watched : document.querySelector('[data-bt-scroll]')
       if (scroller !== watched) {
         observer.disconnect()
         ro?.disconnect()
         watched = scroller
+        lastBlockSize = null
         if (scroller) {
           observer.observe(scroller, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bt-following-tail'] })
           ro?.observe(scroller)
         }
       }
-      if (!scroller) { setView(null); return }
+      if (!scroller) {
+        if (lastView !== null) {
+          lastView = null
+          setView(null)
+        }
+        return
+      }
       const box = scroller.getBoundingClientRect()
       const headNode = headRef?.current?.isConnected ? headRef.current : null
       const headerBottom = headNode?.getBoundingClientRect?.().bottom ?? box.top + 50
@@ -607,7 +654,18 @@ export function useTranscriptView(headRef) {
         top: Math.round(headerBottom + 8),
         bottom: Math.round(viewBottom() - box.bottom + composerInset + 8),
       }
-      setView(prev => (prev && Object.keys(next).every(key => prev[key] === next[key]) ? prev : next))
+      if (centerRef) {
+        centerRef.current = next.center
+        const left = `${next.center}px`
+        const up = pillRefs?.up?.current
+        const down = pillRefs?.down?.current
+        if (up && up.style.left !== left) up.style.left = left
+        if (down && down.style.left !== left) down.style.left = left
+      }
+      const keys = centerRef ? ['unpinned', 'divider', 'top', 'bottom'] : Object.keys(next)
+      if (lastView && keys.every(key => lastView[key] === next[key])) return
+      lastView = next
+      setView(prev => (prev && keys.every(key => prev[key] === next[key]) ? prev : next))
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
     const onScroll = (event) => {
@@ -620,6 +678,7 @@ export function useTranscriptView(headRef) {
     window.visualViewport?.addEventListener('scroll', schedule)
     schedule()
     return () => {
+      clearHorizontalTimer()
       cancelAnimationFrame(frame)
       observer.disconnect()
       ro?.disconnect()
@@ -648,7 +707,12 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     }
     return count
   })
-  const view = useTranscriptView(headRef)
+  const activeRef = useRef(false)
+  const centerRef = useRef(null)
+  const upRef = useRef(null)
+  const downRef = useRef(null)
+  const pillRefs = useRef({ up: upRef, down: downRef })
+  const view = useTranscriptView(headRef, { activeRef, pillRefs: pillRefs.current, centerRef })
   const unpinned = view?.unpinned === true
   const [release, setRelease] = useState({ base: null, dismissed: false })
   const [above, setAbove] = useState({ seen: false, dismissed: false })
@@ -657,6 +721,18 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
   const fresh = release.base === null ? 0 : replies - release.base
   const showDown = unpinned && fresh > 0 && !release.dismissed
   const showUp = view?.divider === 'above' && !above.seen && !above.dismissed
+  activeRef.current = showDown || showUp
+  useLayoutEffect(() => {
+    if (!showUp && !showDown) return
+    const scroller = document.querySelector('[data-bt-scroll]')
+    if (!scroller) return
+    const box = scroller.getBoundingClientRect()
+    const center = Math.round(box.left + box.width / 2)
+    centerRef.current = center
+    const left = `${center}px`
+    if (upRef.current && upRef.current.style.left !== left) upRef.current.style.left = left
+    if (downRef.current && downRef.current.style.left !== left) downRef.current.style.left = left
+  }, [showUp, showDown])
   useEffect(() => {
     const scroller = document.querySelector('[data-bt-scroll]')
     if (!scroller) return undefined
@@ -665,7 +741,7 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
   }, [showDown])
   if (!view || (!showDown && !showUp)) return null
   const label = count => (count === 1 ? t('1 new message') : count > 0 ? t('{count} new messages', { count }) : t('New messages'))
-  const pill = (direction, count, style, onJump, onDismiss) => h('div', { className: 'bt-news', 'data-direction': direction, style },
+  const pill = (direction, count, style, onJump, onDismiss, ref) => h('div', { ref, className: 'bt-news', 'data-direction': direction, style },
     h('button', { type: 'button', className: 'bt-news-jump', onClick: onJump },
       h('span', { className: 'bt-news-ico' }, h(direction === 'up' ? ArrowUpIcon : ArrowDownIcon)), label(count)),
     h('button', {
@@ -683,8 +759,9 @@ function NewMessagePills({ sessionId, headRef, useSessions, useUi, useTurnClock 
     const scroller = document.querySelector('[data-bt-scroll]')
     if (scroller) newDividerIn(scroller)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }
+  const pillLeft = centerRef.current ?? view.center
   return createPortal(h(Fragment, null,
-    showUp ? pill('up', unread, { left: view.center, top: view.top }, toDivider, () => setAbove(state => ({ ...state, dismissed: true }))) : null,
-    showDown ? pill('down', fresh, { left: view.center, bottom: view.bottom }, toLatest, () => setRelease(state => ({ ...state, dismissed: true }))) : null),
+    showUp ? pill('up', unread, { left: pillLeft, top: view.top }, toDivider, () => setAbove(state => ({ ...state, dismissed: true })), upRef) : null,
+    showDown ? pill('down', fresh, { left: pillLeft, bottom: view.bottom }, toLatest, () => setRelease(state => ({ ...state, dismissed: true })), downRef) : null),
   document.body)
 }

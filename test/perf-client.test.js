@@ -1553,3 +1553,510 @@ test('GPU animations avoid box-shadow and background-position infinite loops', a
     assert.equal(kf.includes('background-position'), false, `${label} ${name} must not animate background-position`)
   }
 })
+
+test('avatar/live.js suspendLiveMarks and resumeLiveMarks are ref-counted and pause rAF and idle rig builds', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>')
+  Object.defineProperty(dom.window.document, 'hidden', { configurable: true, value: false })
+  const rafs = []
+  let cancelledRafs = 0
+  const idleCbs = []
+  let cancelledIdles = 0
+  const fakeWin = Object.assign(Object.create(dom.window), {
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestIdleCallback: (cb) => { idleCbs.push(cb); return idleCbs.length },
+    cancelIdleCallback: () => { cancelledIdles += 1 },
+  })
+  const { exports } = await loadClientModule('avatar/live.js', {
+    window: fakeWin,
+    document: dom.window.document,
+    performance,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length },
+    cancelAnimationFrame: () => { cancelledRafs += 1 },
+  })
+  const host = dom.window.document.createElement('span')
+  const mark = new exports.LiveMark(host, {
+    look: { shape: 'whale', color: 'blue' },
+    def: undefined,
+    size: 36,
+    seed: 1,
+    live: true,
+    state: 'working',
+    canvas: true,
+  })
+  assert.equal(rafs.length, 1, 'initial working mark schedules rAF')
+  // Suspending while an rAF is still queued cancels that pending frame.
+  exports.suspendLiveMarks()
+  assert.equal(cancelledRafs, 1, 'suspend cancels queued rAF')
+  exports.resumeLiveMarks()
+  assert.equal(rafs.length, 2, 'resume schedules a fresh rAF for visible working mark')
+  // Step once to enqueue idle rig build while still active.
+  rafs.shift()
+  rafs.shift()(performance.now())
+  assert.equal(idleCbs.length, 1, 'unbuilt rig schedules idle callback')
+
+  exports.suspendLiveMarks()
+  const rafsWhenSuspended = rafs.length
+  const idlesWhenSuspended = idleCbs.length
+  const cancelledAfterSuspend = cancelledRafs
+  assert.ok(cancelledIdles >= 1, 'suspend cancels pending idle rig build')
+  exports.suspendLiveMarks()
+  mark.act(engine => engine.poke())
+  assert.equal(rafs.length, rafsWhenSuspended, 'kick must not schedule rAF while suspended')
+  assert.equal(idleCbs.length, idlesWhenSuspended, 'buildSoon must not schedule idle work while suspended')
+
+  // First resume decrements 2 -> 1: still suspended.
+  exports.resumeLiveMarks()
+  assert.equal(rafs.length, rafsWhenSuspended, 'nested suspend must stay paused until count hits 0')
+  assert.equal(idleCbs.length, idlesWhenSuspended)
+  assert.equal(cancelledRafs, cancelledAfterSuspend)
+
+  // Second resume decrements 1 -> 0: restores rAF and queued idle rig build.
+  exports.resumeLiveMarks()
+  assert.ok(rafs.length > rafsWhenSuspended, 'resume must kick visible marks')
+  assert.ok(idleCbs.length > idlesWhenSuspended, 'resume must restart queued idle rig build')
+  // Run the restarted idle callback(s) to verify the rig build actually finishes.
+  let steps = 0
+  let nextIdleIdx = idlesWhenSuspended
+  while (nextIdleIdx < idleCbs.length && steps < 200) {
+    const cb = idleCbs[nextIdleIdx++]
+    cb({ didTimeout: false, timeRemaining: () => 50 })
+    steps += 1
+  }
+  assert.equal(nextIdleIdx, idleCbs.length, 'restarted idle rig build must drain cleanly')
+  assert.notEqual(mark.rig, undefined, 'restarted idle rig build must complete rig attachment')
+  mark.destroy()
+})
+
+test('header.js useTranscriptView skips horizontal resize rAF when hidden and updates pillRefs directly when visible', async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="s1" data-bt-scroll data-bt-following-tail="false"></div></body>', { url: 'http://localhost/' })
+  const { window } = dom
+  const { document } = window
+  const s1 = document.getElementById('s1')
+  let rectReads = 0
+  let left = 0
+  let width = 800
+  let height = 650
+  s1.getBoundingClientRect = () => {
+    rectReads += 1
+    return { left, top: 50, right: left + width, bottom: 50 + height, width, height }
+  }
+  const rafs = []
+  let roCb = null
+  let setStateCalls = 0
+  const baseLoad = await loadClientModule('header.js', {
+    window,
+    document,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: class {
+      constructor(cb) { roCb = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '152' }),
+    requestAnimationFrame: (cb) => { rafs.push(cb); return rafs.length },
+    cancelAnimationFrame: () => {},
+  }, {
+    useState: (initial) => {
+      const val = typeof initial === 'function' ? initial() : initial
+      return [val, () => { setStateCalls += 1 }]
+    },
+  })
+
+  const activeRef = { current: false }
+  const centerRef = { current: null }
+  const upEl = { style: { left: '' } }
+  const downEl = { style: { left: '' } }
+  const pillRefs = { up: { current: upEl }, down: { current: downEl } }
+  baseLoad.resetRender()
+  baseLoad.exports.useTranscriptView({ current: null }, { activeRef, pillRefs, centerRef })
+  baseLoad.flushEffects()
+  while (rafs.length > 0) rafs.shift()()
+
+  // First ResizeObserver delivery establishes lastBlockSize.
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 650, inlineSize: 800 }] }])
+  while (rafs.length > 0) rafs.shift()()
+
+  // Hidden pills + horizontal-only resize: 0 rAF, 0 rect reads, 0 state updates.
+  const readsBeforeHidden = rectReads
+  const setsBeforeHidden = setStateCalls
+  left = 200
+  width = 600
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 650, inlineSize: 600 }] }])
+  assert.equal(rafs.length, 0, 'hidden pills must skip rAF on horizontal-only resize')
+  assert.equal(rectReads, readsBeforeHidden, 'hidden pills must not measure layout')
+  assert.equal(setStateCalls, setsBeforeHidden, 'hidden pills must not update state')
+
+  // Visible pills + horizontal-only resize: direct style.left update with 0 rAF and 0 state updates.
+  activeRef.current = true
+  left = 280
+  width = 500
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 650, inlineSize: 500 }] }])
+  assert.equal(rafs.length, 0, 'visible pills update synchronously without rAF')
+  assert.equal(setStateCalls, setsBeforeHidden, 'visible pills must not trigger React state updates on horizontal resize')
+  assert.equal(centerRef.current, 530)
+  assert.equal(upEl.style.left, '530px')
+  assert.equal(downEl.style.left, '530px')
+
+  // Height change (blockSize differs): schedules rAF normally.
+  height = 550
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 550, inlineSize: 500 }] }])
+  assert.equal(rafs.length, 1, 'blockSize change must schedule rAF to recompute bottom')
+  baseLoad.unmount()
+})
+
+test('header.js useTranscriptView trailing horizontal settle updates divider without re-rendering center-only changes', async () => {
+  const bundled = await build({
+    stdin: {
+      contents: "export { useTranscriptView } from './src/client/header.js'\nexport { NewDivider } from './src/client/cells.js'",
+      resolveDir: PLUGIN,
+    },
+    bundle: true,
+    format: 'cjs',
+    platform: 'node',
+    write: false,
+    logLevel: 'silent',
+    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+  })
+  const dom = new JSDOM('<!doctype html><body><div id="s1" data-bt-scroll data-bt-following-tail="false"><div id="sep"></div></div></body>', { url: 'http://localhost/' })
+  const { window } = dom
+  const { document } = window
+  const s1 = document.getElementById('s1')
+  const sep = document.getElementById('sep')
+  let left = 0
+  let width = 800
+  let sepTop = 10
+  let sepBottom = 30
+  s1.getBoundingClientRect = () => ({ left, top: 50, right: left + width, bottom: 700, width, height: 650 })
+  sep.getBoundingClientRect = () => ({ left, top: sepTop, right: left + width, bottom: sepBottom, width, height: sepBottom - sepTop })
+  sep.compareDocumentPosition = () => 0
+
+  const rafs = []
+  const timers = new Map()
+  let nextTimer = 1
+  let roCb = null
+  let lastView = null
+  let viewChanges = 0
+  const states = []
+  const refs = []
+  const effects = []
+  let stateIdx = 0
+  let refIdx = 0
+  let effIdx = 0
+  const fakeReact = {
+    Component: class {},
+    Fragment: 'fragment',
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
+    createContext: (initial) => ({ value: initial, Provider: ({ children }) => children }),
+    useContext: ctx => ctx.value,
+    useState: (initial) => {
+      const i = stateIdx++
+      if (i >= states.length) states.push(typeof initial === 'function' ? initial() : initial)
+      const set = (next) => {
+        const prev = states[i]
+        const resolved = typeof next === 'function' ? next(prev) : next
+        if (resolved !== prev) {
+          states[i] = resolved
+          if (i === 0) { lastView = resolved; viewChanges += 1 }
+        }
+      }
+      return [states[i], set]
+    },
+    useRef: (initial) => {
+      const i = refIdx++
+      if (i >= refs.length) refs.push({ current: initial })
+      return refs[i]
+    },
+    useEffect: (fn) => {
+      const i = effIdx++
+      if (!effects[i]) effects[i] = { fn, cleanup: null }
+    },
+    useLayoutEffect: (fn) => {
+      const i = effIdx++
+      if (!effects[i]) effects[i] = { fn, cleanup: null }
+    },
+    useMemo: make => make(),
+    useCallback: fn => fn,
+  }
+  const mod = { exports: {} }
+  runInNewContext(bundled.outputFiles[0].text, {
+    module: mod,
+    exports: mod.exports,
+    require: (name) => (name === 'react' ? fakeReact : name === 'react-dom' ? { createPortal: n => n } : {}),
+    window,
+    document,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: class {
+      constructor(cb) { roCb = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '152' }),
+    requestAnimationFrame: (cb) => { rafs.push(cb); return rafs.length },
+    cancelAnimationFrame: () => {},
+    setTimeout: (cb, ms) => { const id = nextTimer++; timers.set(id, { cb, ms }); return id },
+    clearTimeout: (id) => { timers.delete(id) },
+  })
+  const flushTimers = () => {
+    const entries = [...timers.values()]
+    timers.clear()
+    for (const t of entries) t.cb()
+  }
+  const flushRafs = () => {
+    while (rafs.length > 0) rafs.shift()()
+  }
+
+  const activeRef = { current: false }
+  const centerRef = { current: null }
+  const upEl = { style: { left: '' } }
+  const downEl = { style: { left: '' } }
+  const pillRefs = { up: { current: upEl }, down: { current: downEl } }
+  const dividerTree = mod.exports.NewDivider()
+  dividerTree.props.ref.current = sep
+  mod.exports.useTranscriptView({ current: null }, { activeRef, pillRefs, centerRef })
+  for (const eff of effects) eff.cleanup = eff.fn()
+  flushRafs()
+  assert.equal(lastView.divider, 'above', 'initial divider above headerBottom')
+
+  // Seed lastBlockSize.
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 650, inlineSize: 800 }] }])
+  flushRafs()
+
+  // Center-only horizontal resize: 0 immediate rAFs, trailing settle updates centerRef/pills with 0 view state updates.
+  const changesBefore = viewChanges
+  activeRef.current = true
+  left = 200
+  width = 600
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 650, inlineSize: 600 }] }])
+  assert.equal(rafs.length, 0, 'horizontal resize must not enqueue immediate rAF')
+  assert.equal(timers.size, 1, 'horizontal resize must arm one trailing settle timer')
+  assert.equal(centerRef.current, 500)
+  assert.equal(upEl.style.left, '500px')
+  flushTimers()
+  flushRafs()
+  assert.equal(viewChanges, changesBefore, 'trailing settle with only center changed must not trigger setView update')
+
+  // Horizontal rewrap moves divider from above into view without scrolling or scroller height change.
+  left = 280
+  width = 520
+  sepTop = 180
+  sepBottom = 200
+  roCb([{ target: s1, borderBoxSize: [{ blockSize: 650, inlineSize: 520 }] }])
+  assert.equal(rafs.length, 0)
+  flushTimers()
+  flushRafs()
+  assert.equal(lastView.divider, 'in-view', 'trailing settle must refresh divider when rewrap brings it into view')
+  assert.equal(centerRef.current, 540)
+  assert.equal(upEl.style.left, '540px')
+  for (const eff of effects) eff.cleanup?.()
+})
+
+test('reading.js skips per-reply fillsBand checks on horizontal-only scroller resize while syncing active followers', async () => {
+  const dom = new JSDOM(
+    '<!doctype html><body><div class="bt-head"></div><div data-bt-scroll id="sc"><div id="long-box"><h2>Intro</h2><p>Body</p><h2>More</h2></div><div id="short-box"><p>Short</p></div></div></body>',
+    { url: 'http://localhost/' },
+  )
+  const { window } = dom
+  const { document } = window
+  const head = document.querySelector('.bt-head')
+  const scroller = document.getElementById('sc')
+  const longBox = document.getElementById('long-box')
+  const shortBox = document.getElementById('short-box')
+  let scrollerLeft = 280
+  let scrollerWidth = 1000
+  let shortReads = 0
+  head.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: scrollerLeft, right: scrollerLeft + scrollerWidth, height: 40 })
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: 800, left: scrollerLeft, right: scrollerLeft + scrollerWidth, width: scrollerWidth, height: 800 })
+  longBox.getBoundingClientRect = () => ({ top: -200, bottom: 1800, left: scrollerLeft + 40, right: scrollerLeft + scrollerWidth - 40, width: scrollerWidth - 80, height: 2000 })
+  shortBox.getBoundingClientRect = () => {
+    shortReads += 1
+    return { top: 200, bottom: 260, left: scrollerLeft + 40, right: scrollerLeft + 400, width: 360, height: 60 }
+  }
+  const [h1, h2] = longBox.querySelectorAll('h2')
+  h1.getBoundingClientRect = () => ({ top: 20, bottom: 44 })
+  h2.getBoundingClientRect = () => ({ top: 400, bottom: 424 })
+
+  let roCb = null
+  const rafs = []
+  const { exports, resetRender, flushEffects, unmount } = await loadClientModule('reading.js', {
+    window,
+    document,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: class {
+      constructor(cb) { roCb = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '0' }),
+    requestAnimationFrame: (cb) => { rafs.push(cb); return rafs.length },
+    cancelAnimationFrame: () => {},
+  })
+  const pillNode = document.createElement('div')
+  const render = () => {
+    resetRender()
+    const tree = exports.ReplyGuide({ box: { current: longBox }, active: true })
+    if (tree?.props?.ref) tree.props.ref.current = pillNode
+    flushEffects()
+  }
+  render()
+  // Mount short reply observer on the same scroller via a second ReplyGuide instance.
+  const shortMod = await loadClientModule('reading.js', {
+    window,
+    document,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: class {
+      constructor(cb) { this.cb = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '0' }),
+    requestAnimationFrame: (cb) => { rafs.push(cb); return rafs.length },
+    cancelAnimationFrame: () => {},
+  })
+  const shortCheck = shortMod.exports.ReplyGuide({ box: { current: shortBox }, active: true })
+  assert.equal(shortCheck, null)
+  shortMod.flushEffects()
+  // Register shortBox via same instance so both share `sized` and `lastBlockSizes`.
+  const mod2 = { exports: {} }
+  const states2 = new Map()
+  const refs2 = new Map()
+  let activeId = 'long'
+  const sharedRo = { cb: null }
+  const sharedRafs = []
+  const mkReact = () => ({
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat(Infinity) }),
+    useRef: (init) => {
+      const key = `${activeId}:ref`
+      if (!refs2.has(key)) refs2.set(key, [])
+      const list = refs2.get(key)
+      const i = list.cursor++
+      if (!(i in list)) list[i] = { current: init }
+      return list[i]
+    },
+    useState: (init) => {
+      const key = `${activeId}:state`
+      if (!states2.has(key)) states2.set(key, [])
+      const list = states2.get(key)
+      const i = list.cursor++
+      if (!(i in list)) list[i] = typeof init === 'function' ? init() : init
+      return [list[i], (next) => { list[i] = typeof next === 'function' ? next(list[i]) : next }]
+    },
+    useEffect: (fn) => { fn() },
+    useLayoutEffect: (fn) => { fn() },
+  })
+  const bundled = await build({
+    entryPoints: [fileURLToPath(new URL('../src/client/reading.js', import.meta.url))],
+    bundle: true, format: 'cjs', platform: 'node', write: false, logLevel: 'silent',
+    external: ['react', 'react-dom'],
+  })
+  runInNewContext(bundled.outputFiles[0].text, {
+    module: mod2,
+    exports: mod2.exports,
+    window,
+    document,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    MutationObserver: window.MutationObserver,
+    ResizeObserver: class {
+      constructor(cb) { sharedRo.cb = cb }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '0' }),
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (cb) => { sharedRafs.push(cb); return sharedRafs.length },
+    cancelAnimationFrame: () => {},
+    reportError: (e) => { throw e },
+    require: name => (name === 'react' ? mkReact() : name === 'react-dom' ? { createPortal: n => n } : {}),
+  })
+  const renderShared = (id, boxEl) => {
+    activeId = id
+    for (const [k, list] of [...refs2.entries(), ...states2.entries()]) if (k.startsWith(`${id}:`)) list.cursor = 0
+    if (!refs2.has(`${id}:ref`)) { const a = []; a.cursor = 0; refs2.set(`${id}:ref`, a) }
+    if (!states2.has(`${id}:state`)) { const a = []; a.cursor = 0; states2.set(`${id}:state`, a) }
+    const tree = mod2.exports.ReplyGuide({ box: { current: boxEl }, active: true })
+    if (id === 'long' && tree?.props?.ref) tree.props.ref.current = pillNode
+  }
+  renderShared('long', longBox)
+  renderShared('short', shortBox)
+  // Initial RO fires with height 800 to seed lastBlockSizes and trigger fillsBand.
+  sharedRo.cb([{ target: scroller, borderBoxSize: [{ blockSize: 800, inlineSize: 1000 }] }])
+  renderShared('long', longBox)
+  while (sharedRafs.length > 0) sharedRafs.shift()()
+  renderShared('long', longBox)
+  const readsAfterSeed = shortReads
+  assert.ok(readsAfterSeed >= 1, 'initial scroller RO must measure short reply')
+
+  // Horizontal-only scroller resize (width 1000 -> 720, height stays 800):
+  // short reply fillsBand is skipped, while active long reply pill left updates synchronously.
+  scrollerLeft = 360
+  scrollerWidth = 720
+  sharedRo.cb([{ target: scroller, borderBoxSize: [{ blockSize: 800, inlineSize: 720 }] }])
+  assert.equal(shortReads, readsAfterSeed, 'horizontal-only scroller resize must skip short reply fillsBand check')
+  assert.equal(pillNode.style.left, '400px', 'active long-reply follower must still track horizontal resize')
+
+  // Height change on scroller still re-runs fillsBand.
+  sharedRo.cb([{ target: scroller, borderBoxSize: [{ blockSize: 600, inlineSize: 720 }] }])
+  assert.equal(shortReads, readsAfterSeed + 1, 'vertical scroller resize must still re-run fillsBand')
+
+  unmount()
+  shortMod.unmount()
+})
+
+test('adapter-dsh.js ignores .bt-leftcol mount and child mutations', async () => {
+  const dom = new JSDOM('<!doctype html><body><div id="root"></div></body>')
+  const { document } = dom.window
+  const { exports } = await loadClientModule('adapter-dsh.js', {
+    window: dom.window,
+    document,
+    Element: dom.window.Element,
+    HTMLElement: dom.window.HTMLElement,
+    MutationObserver: dom.window.MutationObserver,
+  })
+  const stop = exports.installDshAdapter(document)
+  try {
+    const leftcol = document.createElement('div')
+    leftcol.className = 'bt-leftcol'
+    const inner = document.createElement('div')
+    inner.setAttribute('data-slot', 'ignored-mount')
+    leftcol.append(inner)
+    document.body.append(leftcol)
+    await Promise.resolve()
+    assert.equal(inner.hasAttribute('data-bt-slot'), false, 'mounted .bt-leftcol subtree must be ignored')
+
+    const child = document.createElement('div')
+    child.setAttribute('data-slot', 'ignored-child')
+    leftcol.append(child)
+    await Promise.resolve()
+    assert.equal(child.hasAttribute('data-bt-slot'), false, 'child added inside .bt-leftcol must be ignored')
+
+    const outside = document.createElement('div')
+    outside.setAttribute('data-slot', 'real-slot')
+    document.getElementById('root').append(outside)
+    await Promise.resolve()
+    assert.equal(outside.getAttribute('data-bt-slot'), 'real-slot', 'host mutations outside .bt-leftcol still mirror normally')
+  } finally {
+    stop()
+  }
+})

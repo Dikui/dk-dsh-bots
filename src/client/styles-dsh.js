@@ -89,7 +89,7 @@ body[data-bt-effects=off] [class*="_centerCol"]{transition:none!important}
 // user bubble, toBottomSlot, composer dock) when DS Bot runs inside DSH.
 export const DSH_CONVERSATION_CSS = `
 [data-trigger-menu] [role=option]>span{text-align:left}
-[data-conversation-scroll]{--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px);scrollbar-width:none!important;scrollbar-gutter:auto!important}
+[data-conversation-scroll]{--bt-chat-left:0px;--bt-composer-h:var(--dsh-composer-height,152px);--bt-composer-inset:var(--dsh-composer-height,152px);scrollbar-width:none!important;scrollbar-gutter:auto!important}
 [data-conversation-scroll]::-webkit-scrollbar{display:none!important}
 [class*="_scroll"]>[class*="_column"]::before{content:var(--bt-first-sep,none);display:block;flex:none;height:28px;margin:17px 0 12px;font-size:12px;line-height:28px;text-align:center;color:var(--bt-ink-2);white-space:nowrap}
 [data-step-process]>div:first-child{display:none!important}
@@ -112,6 +112,7 @@ html.dsh-native-mobile-active header[class*="_header"]:has(.bt-head)::before,hea
 html.dsh-native-mobile-active header[class*="_header"]:has(.bt-head)>[class*="_headerLeading"],header[class*="_header"][data-dsh-mobile-header]:has(.bt-head)>[class*="_headerLeading"]{top:calc(10px + env(safe-area-inset-top,0px))}
 html[data-platform=darwin] header[class*="_header"]:has(.bt-head) .bt-head{pointer-events:auto;-webkit-app-region:drag}
 html[data-platform=darwin] header[class*="_header"]:has(.bt-head) :is(a,button,input,textarea,select,[role=button],[role=menuitem],[role=menu],[contenteditable=true]){-webkit-app-region:no-drag}
+html[data-platform=darwin] [data-bt-center][data-bt-sliding] header[class*="_header"]:has(.bt-head) .bt-head{-webkit-app-region:no-drag}
 [data-slot="main.conversation"]>[class*="_root"]>[class*="_body"]{--dsh-chat-content-width:min(960px,100%);--bt-chat-w:min(960px,100%)}
 @property --dsh-conversation-column-width{syntax:"*";inherits:false}
 @property --dsh-chat-user-width{syntax:"*";inherits:false}
