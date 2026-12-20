@@ -229,7 +229,7 @@ test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_b
   await mountAgentLoopTestDependencies(root)
 
   // Register initial global tools on the real DSH ToolsService.
-  for (const name of ['ask_user_question', 'subagent', 'browser_handoff', 'schedule_create', 'schedule_edit']) {
+  for (const name of ['ask_user_question', 'subagent', 'cua_run_code', 'plugin_manager', 'schedule_create', 'schedule_edit']) {
     root.tools.register(makeDummyTool(name))
   }
   for (let i = 0; i < 15; i++) root.tools.register(makeDummyTool(`global_tool_${i}`))
@@ -359,11 +359,13 @@ test('#3000 real DSH ToolsService 50-bot startup & 50-tool burst eliminate O(N_b
   assert.equal(b5After.has('danger_op'), false, 'plugin-denied bot masks exact denied tool')
   assert.equal(b5After.has('mcp__notion__t0'), true, 'standard plugin-denied bot still inherits non-denied MCP tools')
 
-  assert.equal(b10After.has('browser_handoff'), false, 'task bot masks task-hidden global tools')
+  assert.equal(b10After.has('cua_run_code'), false, 'task bot masks task-hidden global tools')
+  assert.equal(b10After.has('plugin_manager'), false, 'task bot masks plugin_manager')
   assert.equal(b10After.has('schedule_create'), false)
-  assert.equal(b10After.has('mcp__notion__t0'), false)
+  assert.equal(b10After.has('mcp__notion__t0'), true, 'task bot follows owning Bot inherit policy for newly registered DSH MCP tools')
 
   assert.equal(b49After.has('mcp__notion__t0'), true, 'standard clean bot inherits non-conflicting DSH MCP tools')
+  assert.equal(b49After.has('plugin_manager'), true, 'standard clean bot inherits plugin_manager')
   assert.equal(b49After.has('acme_t0'), true)
   assert.equal(b49After.has('danger_op'), true)
   assert.equal(b49After.has('other_t8'), true)

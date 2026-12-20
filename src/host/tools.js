@@ -14,10 +14,12 @@ import {
   evaluateTool,
   excludedMcpServersOf,
   hasBotOwnSkills,
+  inspectBotDshCapabilities,
   isAllowlistIsolation,
   matchesDshDeny,
   matchesToolPattern,
   normalizeDshAccess,
+  sanitizeInlineText,
   validateDshAccessInput,
   WORKSPACE_TOOLS,
 } from './bot-access-policy.js'
@@ -327,10 +329,11 @@ const HIDDEN_TOOL_GROUPS = [
   [BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS],
   DELEGATION_TOOLS,
   DSH_IM_TOOLS,
-  ['session_search', 'plugin_manager'],
+  ['session_search'],
 ]
 const HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()
 const HIDDEN_TOOL_SET = new Set(HIDDEN_TOOLS)
+const PLUGIN_MANAGER_READ_ACTIONS = new Set(['list_plugins', 'list_bundles', 'list_version_exemptions'])
 // DSH's subagent control plugin registers a required `subagent:identity` runtime context
 // telling every root Session `Your name is "lead".` after the user message, which overrides
 // `bot-identity`. Shadowing it on each Bot Session's scope suppresses it in both `assemble()`
@@ -2675,6 +2678,7 @@ export function install(rt) {
   // schema reads or pre-queued SystemPrompt.assemble() calls (#3000).
   const DELEGATABLE_GLOBAL_TOOLS = ['web_search', 'web_fetch', 'skill']
   const UNOWNED_CONFLICT_TOOLS_SET = new Set(['job_list', 'job_kill', 'job_output'])
+  const UNOWNED_RESTRICTED_GLOBAL_TOOLS_SET = new Set(['schedule_create', 'schedule_edit'])
   const teamToolNameSet = () => new Set((rt.teamTools ?? []).map(def => def?.name).filter(Boolean))
   const isDelegatedOrAllowedGlobal = (name) => {
     const teamNames = teamToolNameSet()
@@ -2752,7 +2756,7 @@ export function install(rt) {
               if (deniedHidden.has(name)) return false
               if (HIDDEN_TOOL_SET.has(name) || name.startsWith('subagent')) return true
               if (teamNames.has(name)) return false
-              if (UNOWNED_CONFLICT_TOOLS_SET.has(name)) return true
+              if (UNOWNED_CONFLICT_TOOLS_SET.has(name) || UNOWNED_RESTRICTED_GLOBAL_TOOLS_SET.has(name)) return true
               return false
             })
             addIncrementalDenials(agent, toDenyHidden, held.disposers, deniedHidden)
@@ -3064,8 +3068,7 @@ export function install(rt) {
       const wanted = owns || relayOnly
       let held = scoped.get(id)
       const self = owns ? rt.botOf(rt.selfOf(id)) : undefined
-      const localBot = rt.isLocalAgentRef?.(self?.model ?? self?.appliedModel) === true
-      if (held !== undefined && (!wanted || held.agent !== agent || held.relay !== relayOnly || (held.tools === true && held.local !== localBot))) {
+      if (held !== undefined && (!wanted || held.agent !== agent || held.relay !== relayOnly)) {
         unscope(id)
         held = undefined
       }
@@ -3155,7 +3158,7 @@ export function install(rt) {
             if (dshAccessDenied(name, teamDefByName.get(name)) || shouldSkipTeamToolForNative(id, name, relayOnly, held)) disposeScopedTool(held, name)
           }
         }
-        for (const def of [...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])]) {
+        for (const def of rt.teamTools) {
           if (relayOnly && def.name !== 'group_relay') continue
           if (!relayOnly && hiddenScoped.has(def.name)) continue
           if (shouldSkipTeamToolForNative(id, def.name, relayOnly, held)) continue
@@ -3187,7 +3190,7 @@ export function install(rt) {
             rt.warn('ds-bot: team tool %s not added to %s: %s', def.name, id, error)
           }
         }
-        if ([...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])].some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !shouldSkipTeamToolForNative(id, def.name, relayOnly, held) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name, def)) && !dshAccessDenied(def.name, def) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
+        if (rt.teamTools.some(def => (!relayOnly || def.name === 'group_relay') && (relayOnly || !hiddenScoped.has(def.name)) && !shouldSkipTeamToolForNative(id, def.name, relayOnly, held) && !scopedDenied.has(def.name) && (relayOnly || !connectorDenied(def.name, def)) && !dshAccessDenied(def.name, def) && !held.added?.has(def.name) && !held.foreign?.has(def.name))) {
           retryBotTools(agent, held)
         } else {
           clearTimeout(held.retryTimer)
@@ -3206,7 +3209,7 @@ export function install(rt) {
       const disposers = []
       const failed = []
       const registered = []
-      for (const def of [...rt.teamTools, ...(localBot ? (rt.localAgentTools ?? []) : [])]) {
+      for (const def of rt.teamTools) {
         if (relayOnly && def.name !== 'group_relay') continue
         if (!relayOnly && hiddenScoped.has(def.name)) continue
         if (shouldSkipTeamToolForNative(id, def.name, relayOnly, held)) continue
@@ -3231,7 +3234,6 @@ export function install(rt) {
       held.agent = agent
       held.relay = relayOnly
       held.tools = true
-      held.local = localBot
       held.scopeKey = scopeKey
       held.disposers.push(...disposers)
       held.added = new Set(registered)
@@ -3638,7 +3640,7 @@ export function install(rt) {
         if (HIDDEN_TOOL_SET.has(name)) continue
         if (
           name.startsWith('subagent')
-          || (!teamNames.has(name) && UNOWNED_CONFLICT_TOOLS_SET.has(name))
+          || (!teamNames.has(name) && (UNOWNED_CONFLICT_TOOLS_SET.has(name) || UNOWNED_RESTRICTED_GLOBAL_TOOLS_SET.has(name)))
         ) {
           dynamicHidden.push(name)
         }
@@ -3928,6 +3930,57 @@ export function install(rt) {
     if (argRefusal !== undefined) return { kind: 'deny', reason: argRefusal }
     return next()
   })
+  // Host `dsh-plugin-manager` relies on `approveEscalation`, which returns early without
+  // emitting `approval/request` when the session is already `danger-full-access`. Enforce
+  // a direct local human-approval gate on non-read-only Bot calls in that path.
+  ctx.on('tools/execute', async (exec, next) => {
+    if (exec.name !== 'plugin_manager') return next()
+    const id = exec.agent?.session?.id ?? exec.agent?.id
+    if (!rt.isBotSession(id)) return next()
+    const action = typeof exec.arguments?.action === 'string' ? exec.arguments.action : ''
+    if (PLUGIN_MANAGER_READ_ACTIONS.has(action)) return next()
+    let resolvedMode
+    try {
+      const policySvc = serviceOf(ctx, 'sandboxPolicy')
+      resolvedMode = policySvc?.resolve?.(exec.agent === undefined ? {} : { session: exec.agent.session })?.mode
+    } catch { /* let host tool handle sandbox policy failure */ }
+    const hostSkipsApproval = resolvedMode === 'danger-full-access'
+      || rt.isFullAccessSession?.(exec.agent) === true
+    if (!hostSkipsApproval) return next()
+    if (typeof rt.requestActionApproval !== 'function') {
+      throw new Error('Plugin management writes require explicit human approval, which is unavailable in this session.')
+    }
+    const safeAction = sanitizeInlineText(action) ?? 'unknown'
+    const safeTarget = sanitizeInlineText(exec.arguments?.target)
+    const targetClauseEn = safeTarget ? ` on "${safeTarget}"` : ''
+    const targetClauseZh = safeTarget ? `（目标：${safeTarget}）` : ''
+    const en = `Approve plugin_manager action "${safeAction}"${targetClauseEn}? Profile plugin changes persist across sessions and run outside the workspace sandbox.`
+    const zh = `是否允许执行 plugin_manager 操作“${safeAction}”${targetClauseZh}？插件变更会持久化影响整个配置，并在工作区沙箱外运行。`
+    const outcome = await rt.requestActionApproval({
+      agent: exec.agent,
+      toolName: 'plugin_manager',
+      ...(exec.callId !== undefined ? { callId: exec.callId } : {}),
+      reason: en,
+      displayReason: { en, zh },
+      localHumanOnly: true,
+      ...(exec.signal ? { signal: exec.signal } : {}),
+    }, {
+      kind: 'plugin-manager',
+      localHumanOnly: true,
+      tool: 'plugin_manager',
+      arguments: clonePlainJson(exec.arguments ?? {}),
+    }, { forceLocal: true })
+    if (outcome !== 'allowed-once') {
+      if (outcome === 'cancelled') exec.signal?.throwIfAborted?.()
+      throw new Error(outcome === 'rejected'
+        ? 'The plugin management operation was rejected by the user.'
+        : outcome === 'cancelled'
+          ? 'Approval for the plugin management operation was cancelled.'
+          : 'Explicit human approval for this plugin management operation is unavailable in this session.')
+    }
+    exec.signal?.throwIfAborted?.()
+    return next()
+  })
   ctx.on('agent/created', async ({ agent, signal }) => {
     try {
       flushPendingToolMasks()
@@ -3975,12 +4028,8 @@ export function install(rt) {
   const filterAssembled = (agent, id, assembled) => {
     if (!rt.isBotSession(id) || assembled === undefined || assembled === null) return assembled
     const hidden = new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])
-    const localCli = rt.contextRuntime?.isLocal?.(agent?.session ?? id) === true
-    const bridged = localCli ? new Set([...rt.teamTools.map(def => def.name), 'approve_agent_action']) : undefined
     const held = scoped.get(id)
-    const scopedTools = held?.added
     const isRelay = isRoomRelaySession(id)
-    const hasBridgedTool = name => bridged?.has(name) && !hidden.has(name) && scopedTools?.has(name) === true
     const dropTool = tool => hidden.has(tool?.name) || !evaluateTool(rt, id, tool?.name, {
       toolDef: tool,
       held,
@@ -3991,9 +4040,6 @@ export function install(rt) {
     }).allow
     const dropSection = section => !evaluatePromptSection(rt, id, section?.name, {
       agent,
-      isLocalCli: localCli,
-      bridgedTools: bridged,
-      hasBridgedTool,
       held,
       isRelay,
       requireScoped: true,
@@ -4166,7 +4212,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'list_capabilities',
-    description: 'List shared MCP servers, skills, and packs, plus the capabilities attached to you.',
+    description: 'List shared MCP servers, skills, and packs attached to Bots, plus read-only DSH host metadata (installed plugins, global MCP servers, global skills, and their effective status for you).',
     parameters: {},
     output,
     isConcurrencySafe: () => true,
@@ -4176,18 +4222,75 @@ export function install(rt) {
       const bot = rt.botOf(self)
       if (!bot) return 'Only Bots on the team can use list_capabilities.'
       const items = rt.capabilityLibraryView()
-      if (items.length === 0) return 'No shared capabilities are saved yet.'
-      const statuses = rt.capabilityStatusesView()[bot.id] ?? {}
-      const lines = items.map((item) => {
-        const extra = item.kind === 'pack' ? `; includes ${(item.items ?? []).join(', ') || 'nothing'}`
-          : item.kind === 'mcp' && item.transport === 'stdio' ? `; ${item.approved ? 'allowed' : 'needs user approval'}` : ''
-        const itemStatus = statuses[item.name]
-        const st = itemStatus ? ` (${itemStatus.state}${itemStatus.error ? `: ${itemStatus.error}` : ''})` : ''
-        const status = bot.capabilities?.includes(item.name) ? `; attached to you${st}` : bot.packs?.includes(item.name) ? '; in your catalog' : ''
-        const builtin = item.builtin ? '; built in, catalog only' : ''
-        return `- ${item.name} (${item.kind})${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${status}`
-      })
-      return ['Shared capabilities:', ...lines].join('\n')
+      let sharedSection
+      if (items.length === 0) {
+        sharedSection = 'No shared capabilities are saved yet.'
+      } else {
+        const statuses = rt.capabilityStatusesView()[bot.id] ?? {}
+        const lines = items.map((item) => {
+          const extra = item.kind === 'pack' ? `; includes ${(item.items ?? []).join(', ') || 'nothing'}`
+            : item.kind === 'mcp' && item.transport === 'stdio' ? `; ${item.approved ? 'allowed' : 'needs user approval'}` : ''
+          const itemStatus = statuses[item.name]
+          const st = itemStatus ? ` (${itemStatus.state}${itemStatus.error ? `: ${itemStatus.error}` : ''})` : ''
+          const status = bot.capabilities?.includes(item.name) ? `; attached to you${st}` : bot.packs?.includes(item.name) ? '; in your catalog' : ''
+          const builtin = item.builtin ? '; built in, catalog only' : ''
+          return `- ${item.name} (${item.kind})${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${status}`
+        })
+        sharedSection = ['Shared capabilities:', ...lines].join('\n')
+      }
+      const dsh = await inspectBotDshCapabilities(rt, bot.id).catch(() => undefined)
+      if (!dsh) return sharedSection
+      const accessParts = [
+        `mode=${dsh.dshAccess.mode}`,
+        `global skills=${dsh.dshAccess.skills ? 'on' : 'off'}`,
+      ]
+      const sanitizeList = list => list.map(item => sanitizeInlineText(item) ?? '').filter(Boolean)
+      const denyList = sanitizeList(dsh.dshAccess.deny)
+      const allowList = sanitizeList(dsh.dshAccess.allow)
+      const policyExtras = []
+      if (denyList.length > 0) policyExtras.push(`deny=${denyList.join(', ')}`)
+      if (allowList.length > 0) policyExtras.push(`allow=${allowList.join(', ')}`)
+      const accessLine = `Access policy: ${accessParts.join(', ')}${policyExtras.length > 0 ? `; ${policyExtras.join('; ')}` : ''}`
+
+      const pluginEntries = dsh.pluginInventory?.entries ?? []
+      const pluginLines = pluginEntries.length > 0
+        ? pluginEntries.map((entry) => {
+          const rawLabel = entry.label ?? entry.name ?? entry.entryId ?? entry.moduleName
+          const rawId = entry.entryId ?? entry.moduleName
+          const label = sanitizeInlineText(rawLabel) ?? 'unknown'
+          const id = sanitizeInlineText(rawId)
+          const status = sanitizeInlineText(entry.status)
+          const idSuffix = id && id !== label ? ` (${id})` : ''
+          const statusSuffix = status ? ` (${status})` : ''
+          return `- ${label}${idSuffix} — ${entry.enabled ? 'enabled' : 'disabled'}${statusSuffix}`
+        })
+        : [dsh.pluginInventory?.available ? '- (none)' : '- (unavailable)']
+
+      const mcpTools = (dsh.equipment?.tools ?? []).filter(t => t.source === 'dsh' && t.kind === 'mcp')
+      const mcpLines = mcpTools.length > 0
+        ? mcpTools.map(tool => `- ${sanitizeInlineText(tool.name) ?? 'unknown'} — ${tool.enabled ? 'enabled' : 'disabled'}`)
+        : ['- (none)']
+
+      const dshSkillEntries = (dsh.equipment?.skills ?? []).filter(s => s.source === 'dsh')
+      const skillLines = dshSkillEntries.length > 0
+        ? dshSkillEntries.map((skill) => {
+          const name = sanitizeInlineText(skill.name) ?? 'unknown'
+          const blockedReason = sanitizeInlineText(skill.blockedReason)
+          return `- ${name} — ${skill.effective ? 'active' : `disabled${blockedReason ? ` (${blockedReason})` : ''}`}`
+        })
+        : ['- (none)']
+
+      const dshSection = [
+        'DSH host:',
+        accessLine,
+        'DSH plugins:',
+        ...pluginLines,
+        'DSH MCP servers:',
+        ...mcpLines,
+        'DSH global skills:',
+        ...skillLines,
+      ].join('\n')
+      return `${sharedSection}\n\n${dshSection}`
     },
   }))
   rt.teamTools.push(defineTool({
@@ -4312,7 +4415,7 @@ export function install(rt) {
     const held = scoped.get(id)
     if (held?.added === undefined || held.added.size === 0) return []
     const hidden = hiddenToolsFor(id)
-    const catalog = new Map([...rt.teamTools, ...(rt.localAgentTools ?? [])].map(def => [def.name, def]))
+    const catalog = new Map(rt.teamTools.map(def => [def.name, def]))
     const projected = []
     for (const name of held.added) {
       if (hidden.has(name)) continue

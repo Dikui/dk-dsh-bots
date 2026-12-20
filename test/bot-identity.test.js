@@ -16,8 +16,8 @@ import {
 } from '../src/host/bot-identity.js'
 import { fakeContext } from './fake-ctx.js'
 
-test('resolveBotType classifies local, external, and standard Bots with strict precedence', () => {
-  assert.deepEqual(BOT_TYPES, ['local', 'external', 'standard'])
+test('resolveBotType classifies every Bot record as standard after removing legacy external/local isolation', () => {
+  assert.deepEqual(BOT_TYPES, ['standard'])
   assert.deepEqual(SESSION_KINDS, ['chat', 'group', 'task', 'relay', 'past', 'alias', 'none'])
   assert.deepEqual(SESSION_PROFILES, ['relay', 'task', 'standard'])
 
@@ -62,15 +62,15 @@ test('resolveBotType classifies local, external, and standard Bots with strict p
   assert.equal(resolveBotType(rt, 'privFlag'), 'standard')
   assert.equal(resolveBotType(rt, 'privPrivacy'), 'standard')
   assert.equal(resolveBotType(rt, 'privExplicit'), 'standard')
-  assert.equal(resolveBotType(rt, 'locModel'), 'local')
-  assert.equal(resolveBotType(rt, 'locApplied'), 'local')
-  assert.equal(resolveBotType(rt, 'locExplicit'), 'local')
-  assert.equal(resolveBotType(rt, 'extFlag'), 'external')
-  assert.equal(resolveBotType(rt, 'extApi'), 'external')
-  assert.equal(resolveBotType(rt, 'extImDirect'), 'external')
-  assert.equal(resolveBotType(rt, 'extImChat'), 'external')
-  assert.equal(resolveBotType(rt, 'extApiToken'), 'external')
-  assert.equal(resolveBotType(rt, 'extApiBinding'), 'external')
+  assert.equal(resolveBotType(rt, 'locModel'), 'standard')
+  assert.equal(resolveBotType(rt, 'locApplied'), 'standard')
+  assert.equal(resolveBotType(rt, 'locExplicit'), 'standard')
+  assert.equal(resolveBotType(rt, 'extFlag'), 'standard')
+  assert.equal(resolveBotType(rt, 'extApi'), 'standard')
+  assert.equal(resolveBotType(rt, 'extImDirect'), 'standard')
+  assert.equal(resolveBotType(rt, 'extImChat'), 'standard')
+  assert.equal(resolveBotType(rt, 'extApiToken'), 'standard')
+  assert.equal(resolveBotType(rt, 'extApiBinding'), 'standard')
   assert.equal(resolveBotType(rt, 'inactiveBindings'), 'standard')
   assert.equal(resolveBotType(rt, 'missing'), undefined)
 
@@ -178,7 +178,7 @@ test('store rt.resolveSession unifies all ownership maps, 4 profiles, 4 botTypes
     kind: 'chat', botId: 'loc', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('ext-chat'), {
-    kind: 'chat', botId: 'ext', roomId: undefined, botType: 'external', profile: 'standard',
+    kind: 'chat', botId: 'ext', roomId: undefined, botType: 'standard', profile: 'standard',
   })
   assert.deepEqual(rt.resolveSession('priv-chat'), {
     kind: 'chat', botId: 'priv', roomId: undefined, botType: 'standard', profile: 'standard',

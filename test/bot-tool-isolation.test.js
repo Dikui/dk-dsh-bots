@@ -11,8 +11,8 @@ const rt = {
 }
 
 test('allow dsh-core workspace operations including web_search and web_fetch from parent registry while isolating relay and optional/denied tools', () => {
-  const alwaysDenied = ['schedule_create', 'job_list', 'session_search', 'plugin_manager', 'im_send', 'subagent']
-  const optionalGlobal = ['cua_run_code', 'terminal_send', 'private_mcp']
+  const alwaysDenied = ['schedule_create', 'job_list', 'session_search', 'im_send', 'subagent']
+  const optionalGlobal = ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp']
   const seen = []
   const agent = { ctx: { tools: { restrict: rule => seen.push(rule) } } }
   const entries = [...alwaysDenied, ...optionalGlobal, 'skill', 'web_search', 'web_fetch', 'read', 'edit'].map(name => ({ name }))
@@ -38,6 +38,12 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   }
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), false)
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'terminal_send'), false)
+  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'plugin_manager'), false)
+  const deniedPluginRt = {
+    ...rt,
+    botOf: id => (id === 'bot' ? { model: 'custom/chat', dshAccess: { deny: ['plugin_manager'] } } : undefined),
+  }
+  assert.equal(botToolAllowed(deniedPluginRt, held, 'job', 'plugin_manager'), false)
   held.added.add('private_mcp')
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), true)
   held.added.delete('private_mcp')
@@ -51,7 +57,7 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   const seenDenied = []
   const deniedAgent = { ctx: { tools: { restrict: rule => seenDenied.push(rule) } } }
   restrictBotTools(deniedAgent, entries, false, { rt: deniedWebRt, sessionId: 'job' })
-  assert.deepEqual(seenDenied, [{ allow: ['cua_run_code', 'terminal_send', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
+  assert.deepEqual(seenDenied, [{ allow: ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_search'), false)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_fetch'), true)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'skill'), false)

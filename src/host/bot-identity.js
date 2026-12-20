@@ -2,11 +2,9 @@
 // Consolidates ownership indexes (chatOwners, groupOwners, taskOwners, roomOwners,
 // pastOwners, roomOf, selfOf, isBotSession, isTeamSession) into one canonical view:
 // { kind, botId, roomId, botType, profile }.
-import { isLocalAgentRoute } from './legacy-routes.js'
-import { splitRef } from './text.js'
 
 export const SESSION_KINDS = Object.freeze(['chat', 'group', 'task', 'relay', 'past', 'alias', 'none'])
-export const BOT_TYPES = Object.freeze(['local', 'external', 'standard'])
+export const BOT_TYPES = Object.freeze(['standard'])
 export const SESSION_PROFILES = Object.freeze(['relay', 'task', 'standard'])
 
 const own = (table, key) => (table != null && typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined)
@@ -49,63 +47,14 @@ function sessionOfRoom(rt, room) {
   return nonEmpty(room.sessionId) ?? nonEmpty(room.id)
 }
 
-function isLocalRef(rt, ref) {
-  if (typeof ref !== 'string' || ref === '') return false
-  if (rt?.isLocalAgentRef?.(ref) === true) return true
-  const parsed = splitRef(ref)
-  if (parsed === undefined) return false
-  return parsed.provider.startsWith('local-') || isLocalAgentRoute(parsed.provider)
-}
-
-function isBotBoundToIm(rt, botId) {
-  const stateConnections = rt?.state?.im?.connections
-  if (stateConnections && typeof stateConnections === 'object') {
-    for (const conn of Object.values(stateConnections)) {
-      if (!conn || typeof conn !== 'object' || conn.enabled === false) continue
-      if (conn.botId === botId) return true
-      if (conn.chats && typeof conn.chats === 'object') {
-        for (const chat of Object.values(conn.chats)) {
-          if (chat?.target?.botId === botId) return true
-        }
-      }
-    }
-    return false
-  }
-  return false
-}
-
-function isBotBoundToExternalApi(rt, botId) {
-  const api = rt?.state?.api
-  if (!api || typeof api !== 'object') return false
-  if (api.bindings && Object.hasOwn(api.bindings, botId) && Boolean(api.bindings[botId])) return true
-  if (api.tokens && typeof api.tokens === 'object') {
-    for (const token of Object.values(api.tokens)) {
-      if (!token || typeof token !== 'object' || token.revoked === true || token.paused === true) continue
-      if (Array.isArray(token.botIds) && token.botIds.includes(botId)) return true
-      if (Array.isArray(token.privateBotIds) && token.privateBotIds.includes(botId)) return true
-    }
-  }
-  return false
-}
-
 /**
- * Resolve a Bot's architectural type:
- * 'local' (local-* route) | 'external' (IM / API bound or explicit) | 'standard'.
+ * Resolve a Bot's architectural type.
+ * Legacy `external` / `local` isolation classifications have been removed;
+ * every Bot record resolves to `'standard'`.
  */
 export function resolveBotType(rt, botOrId) {
   const bot = typeof botOrId === 'string' ? botRecordOf(rt, botOrId) : botOrId
   if (!bot || typeof bot !== 'object') return undefined
-  const botId = nonEmpty(bot.id) ?? (typeof botOrId === 'string' ? nonEmpty(botOrId) : undefined)
-  if (isLocalRef(rt, nonEmpty(bot.model) ?? nonEmpty(bot.appliedModel)) || bot.botType === 'local') return 'local'
-  if (
-    bot.botType === 'external'
-    || bot.type === 'external'
-    || bot.external === true
-    || bot.apiBound === true
-    || (botId !== undefined && (isBotBoundToIm(rt, botId) || isBotBoundToExternalApi(rt, botId)))
-  ) {
-    return 'external'
-  }
   return 'standard'
 }
 

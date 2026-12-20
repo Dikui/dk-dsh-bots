@@ -463,3 +463,44 @@ test('dshAccess.skills=false skips DSH global skill inheritance while keeping cu
   assert.equal(catalogRes.isError, false)
   assert.match(JSON.stringify(catalogRes.content), /test/i)
 })
+
+test('background task sessions follow owning Bot dshAccess for DSH global skills', async (t) => {
+  const team = makeDshTeam()
+  team.bots.std.tasks = [
+    { id: 't-std', sessionId: 'std-task', status: 'running', segments: [], startedAt: 1, updatedAt: 1 },
+  ]
+  team.bots.restricted.tasks = [
+    { id: 't-rest', sessionId: 'rest-task', status: 'running', segments: [], startedAt: 1, updatedAt: 1 },
+  ]
+  team.bots.noskill.tasks = [
+    { id: 't-noskill', sessionId: 'noskill-task', status: 'running', segments: [], startedAt: 1, updatedAt: 1 },
+  ]
+
+  const { root, runTool, emitCreated } = await setupRealDshRuntime(t, {
+    team,
+    registerTools: async ({ skills: skillsSvc }) => {
+      skillsSvc.register({
+        name: 'office',
+        description: 'DSH native Office skill',
+        source: 'bundled',
+        content: 'Use DSH native office tools.',
+      })
+      return {}
+    },
+  })
+
+  const stdTaskAgent = await root.agentLoop.create(SessionId('std-task'), { provider: 'p', model: 'm' })
+  const restTaskAgent = await root.agentLoop.create(SessionId('rest-task'), { provider: 'p', model: 'm' })
+  const noskillTaskAgent = await root.agentLoop.create(SessionId('noskill-task'), { provider: 'p', model: 'm' })
+  await Promise.all([stdTaskAgent, restTaskAgent, noskillTaskAgent].map(emitCreated))
+
+  const stdRes = await runTool(stdTaskAgent, 'skill', { name: 'office' })
+  assert.equal(stdRes.isError, false, 'inherit task loads DSH global skill office')
+  assert.match(JSON.stringify(stdRes.content), /Use DSH native office tools/)
+
+  const restRes = await runTool(restTaskAgent, 'skill', { name: 'office' })
+  assert.equal(restRes.isError, true, 'restrict task must not inherit DSH global skill office')
+
+  const noskillRes = await runTool(noskillTaskAgent, 'skill', { name: 'office' })
+  assert.equal(noskillRes.isError, true, 'skills:false task must not inherit DSH global skill office')
+})

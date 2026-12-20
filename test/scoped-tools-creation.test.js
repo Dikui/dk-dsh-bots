@@ -1105,9 +1105,12 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   // Forked and foreground-handoff tasks preserve the parent's tool prefix (no tool-removal KV reset)
   // while still blocking execution of foreground-only tools via defense-in-depth guards.
   // A forked group task keeps prepare_ds_bot_issue hidden to match its parent group session prefix.
-  for (const isolated of ['schedule_create', 'schedule_edit', 'browser_handoff']) {
+  // Unowned global schedule_create/schedule_edit remain masked even on prefix-preserving tasks,
+  // while non-conflicting optional global tools follow the owning Bot's inherit policy.
+  for (const isolated of ['schedule_create', 'schedule_edit']) {
     for (const list of [forkedTaskTools, handoffTaskTools, forkedGrpTaskTools]) assert.equal(list.includes(isolated), false, `no inherited ${isolated}`)
   }
+  for (const list of [forkedTaskTools, handoffTaskTools, forkedGrpTaskTools]) assert.equal(list.includes('browser_handoff'), true, 'non-conflicting global tool follows owning Bot inherit policy')
   for (const kept of TASK_HIDDEN_TEAM_TOOLS) {
     if (kept === 'browser_handoff') continue // No private browser provider in this fixture.
     assert.equal(forkedTaskTools.includes(kept), true, `forked task must preserve ${kept} for KV cache prefix`)

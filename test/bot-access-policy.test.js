@@ -106,9 +106,11 @@ function makeFixtureRuntime() {
     ['loc-chat', 'loc'],
     ['ext-chat', 'ext'],
     ['std-task', 'std'],
+    ['std-restrict-task', 'stdRestrict'],
   ])
   const taskOwners = new Map([
     ['std-task', { botId: 'std', taskId: 't1' }],
+    ['std-restrict-task', { botId: 'stdRestrict', taskId: 't2' }],
   ])
   const groupOwners = new Map([
     ['r1-std', { botId: 'std', roomId: 'r1' }],
@@ -220,15 +222,26 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
   assert.equal(evaluateTool(rt, 'r1-relay', 'read', { held: heldRelay, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'r1-relay', 'ask_user', { held: heldRelay, requireScoped: true }).allow, false)
 
-  // 3. Task profile blocks task-forbidden tools while keeping workspace & allowed bot-owned tools.
+  // 3. Task profile blocks task-forbidden tools while following its owning Bot's dshAccess for optional DSH tools.
   assert.equal(evaluateTool(rt, 'std-task', 'read', { held: heldTask, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-task', 'cua_run_code', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-task', 'schedule_create', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-task', 'schedule_edit', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-task', 'group_schedule_create', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-task', 'schedule_script', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-task', 'plugin_manager', { held: heldTask, requireScoped: true }).allow, false)
 
-  // 4. Phase 3b standard inherit admits non-conflicting dsh-optional tools on standard+inherit,
-  //    while external, private, task, and restrict bots stay allowlisted; offFor + pluginDenied + dshAccess.deny
-  //    + skills:false cannot be bypassed by dshAccess.allow.
+  // plugin_manager is dsh-optional on standard+inherit chats, blocked on restrict, deny, task, and relay.
+  assert.equal(classifyToolBucket(rt, 'std-chat', 'plugin_manager', { held: heldStd }), 'dsh-optional')
+  assert.equal(evaluateTool(rt, 'std-chat', 'plugin_manager', { held: heldStd, requireScoped: true }).allow, true)
+  assert.equal(evaluateTool(rt, 'std-restrict-chat', 'plugin_manager', { held: heldRestrict, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'r1-relay', 'plugin_manager', { held: heldRelay, requireScoped: true }).allow, false)
+  rt.state.bots.std.dshAccess.deny = ['mcp__blocked_*', 'plugin_manager']
+  assert.equal(evaluateTool(rt, 'std-chat', 'plugin_manager', { held: heldStd, requireScoped: true }).allow, false)
+  rt.state.bots.std.dshAccess.deny = ['mcp__blocked_*']
+
+  // 4. standard+inherit and task under inherit admit non-conflicting dsh-optional tools,
+  //    while restrict and relay stay allowlisted; legacy external/local markers behave as standard.
   assert.equal(evaluateTool(rt, 'std-chat', 'read', { held: heldStd, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-chat', 'web_search', { held: heldStd, requireScoped: true }).allow, true)
@@ -240,14 +253,17 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'bash', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'skill', { held: heldRestrict, requireScoped: true }).allow, false)
 
-  // 5. Phase 3b inherit matrix: standard+inherit admits optional DSH/MCP/plugin tools,
-  //    while restrict, private, external, task, and relay deny them; explicit inheritStandardDshTools=false overrides.
+  // 5. Inherit matrix: standard+inherit, task under inherit, and legacy external/local follow dshAccess;
+  //    restrict and relay deny optional tools; explicit inheritStandardDshTools=false overrides.
   assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, true)
   assert.equal(evaluateTool(rt, 'std-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true, inheritStandardDshTools: false }).allow, false)
   assert.equal(evaluateTool(rt, 'std-restrict-chat', 'other_dsh_tool', { held: heldRestrict, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'priv-chat', 'other_dsh_tool', { held: heldPriv, requireScoped: true }).allow, true)
-  assert.equal(evaluateTool(rt, 'ext-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, false)
-  assert.equal(evaluateTool(rt, 'std-task', 'other_dsh_tool', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'ext-chat', 'other_dsh_tool', { held: heldStd, requireScoped: true }).allow, true)
+  assert.equal(evaluateTool(rt, 'std-task', 'other_dsh_tool', { held: heldTask, requireScoped: true }).allow, true)
+  assert.equal(evaluateTool(rt, 'std-task', 'skill', { held: heldTask, requireScoped: true }).allow, true)
+  assert.equal(evaluateTool(rt, 'std-restrict-task', 'other_dsh_tool', { held: heldTask, requireScoped: true }).allow, false)
+  assert.equal(evaluateTool(rt, 'std-restrict-task', 'skill', { held: heldTask, requireScoped: true }).allow, false)
   assert.equal(evaluateTool(rt, 'r1-relay', 'other_dsh_tool', { held: heldRelay, requireScoped: true }).allow, false)
 
   // Non-Bot session passes untouched.
@@ -276,8 +292,8 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.ok(stdDesc.equipment.skills.some(s => s.id === 'prove-it-works' && s.source === 'builtin' && s.mode === 'off' && s.effective === false))
   assert.deepEqual(describeBot(rt, 'priv').equipment.governanceTools, [...NORMAL_GOVERNANCE_TOOLS])
   assert.deepEqual(describeBot(rt, 'priv').profile, 'standard')
-  assert.equal(describeBot(rt, 'loc').botType, 'local')
-  assert.equal(describeBot(rt, 'ext').botType, 'external')
+  assert.equal(describeBot(rt, 'loc').botType, 'standard')
+  assert.equal(describeBot(rt, 'ext').botType, 'standard')
   assert.deepEqual(describeBot(rt, 'stdRestrict').connectorOff, [])
   assert.deepEqual(describeBot(rt, 'stdRestrict').pluginDenied.exact, [])
   assert.equal(describeBot(rt, 'missing'), undefined)
@@ -288,13 +304,17 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.equal(evaluatePromptSection(rt, 'std-chat', 'team:policy'), false)
   assert.equal(evaluatePromptSection(rt, 'std-chat', 'tool:goal'), false)
   assert.equal(evaluatePromptSection(rt, 'std-chat', 'tool:read'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'tool:plugin_manager'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-task', 'tool:plugin_manager'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-task', 'skill-catalog'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-restrict-task', 'skill-catalog'), false)
   assert.equal(evaluatePromptSection(rt, 'std-chat', 'bot-skills'), true)
   assert.equal(evaluatePromptSection(rt, 'std-restrict-chat', 'bot-skills'), false)
   assert.equal(evaluatePromptSection(rt, 'std-restrict-chat', 'tool:skill'), false)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'bot-identity'), true)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'tool:delegate_work'), true)
-  assert.equal(evaluatePromptSection(rt, 'loc-chat', 'tool:read'), false)
-  assert.equal(evaluatePromptSection(rt, 'loc-chat', 'unrelated-dsh-section'), false)
+  assert.equal(evaluatePromptSection(rt, 'loc-chat', 'tool:read'), true)
+  assert.equal(evaluatePromptSection(rt, 'loc-chat', 'unrelated-dsh-section'), true)
   assert.equal(evaluatePromptSection(rt, 'user-main', 'team:policy'), true)
 
   // Commands: Phase 3b conflict-only default blocks conflict commands in Bot chats & all commands in relay,
@@ -401,6 +421,9 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
           deny: ['delegate_work', 'mcp__blocked_*'],
           allow: ['mcp__allowed_tool'],
         },
+        tasks: [
+          { id: 't1', sessionId: 'std-task', status: 'running', segments: [], startedAt: 1, updatedAt: 1 },
+        ],
         createdAt: 1,
       },
       loc: {
@@ -447,6 +470,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   for (const name of [
     'read',
     'foreign_dsh_tool',
+    'plugin_manager',
     'mcp__allowed_tool',
     'mcp__blocked_tool',
     'subagent',
@@ -509,6 +533,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   }
 
   const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'policy-test', model: 'test' })
+  const taskAgent = await root.agentLoop.create(SessionId('std-task'), { provider: 'policy-test', model: 'test' })
   const relayAgent = await root.agentLoop.create(SessionId('r1-relay'), { provider: 'policy-test', model: 'test' })
 
   // Register agent-scoped disallowed tools directly on agent.ctx.tools (bypassing tools.restrict).
@@ -519,6 +544,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
 
   for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
     await fn({ agent: stdAgent })
+    await fn({ agent: taskAgent })
     await fn({ agent: relayAgent })
   }
 
@@ -557,11 +583,15 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     const res = await runTool(stdAgent, blocked)
     assert.equal(res.isError, true, `std-s execution of ${blocked} must fail/be denied`)
   }
-  // P0-6: native DSH CUA tools inherit on standard+inherit.
-  for (const cuaTool of ['dsh-cua', 'cua']) {
-    const res = await runTool(stdAgent, cuaTool)
-    assert.equal(res.isError, false, `std-s inherits optional ${cuaTool}`)
+  // Standard inherit Bot allows optional DSH tools including plugin_manager and cua.
+  for (const allowedOpt of ['dsh-cua', 'cua', 'plugin_manager']) {
+    const res = await runTool(stdAgent, allowedOpt)
+    assert.equal(res.isError, false, `std-s inherits optional ${allowedOpt}`)
   }
+  // Background task follows owning Bot inherit for foreign_dsh_tool, while still blocking plugin_manager & cua.
+  assert.equal((await runTool(taskAgent, 'foreign_dsh_tool')).isError, false, 'std-task inherits optional foreign_dsh_tool')
+  assert.equal((await runTool(taskAgent, 'plugin_manager')).isError, true, 'std-task blocks plugin_manager')
+  assert.equal((await runTool(taskAgent, 'cua')).isError, true, 'std-task blocks cua')
   // Specifically prove agent-scoped tools (invisible to tools.restrict) are blocked by agent.ctx.tools.guard:
   // dshAccess.deny matches block on-demand registrations even on standard Bots, and restrict mode blocks agent_direct_secret too.
   const directBlockedMcp = await runTool(stdAgent, 'mcp__blocked_on_demand')
@@ -606,6 +636,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
       { name: 'mcp__allowed_tool' },
       { name: 'im_send' },
       { name: 'subagent' },
+      { name: 'plugin_manager' },
       { name: 'foreign_dsh_tool' },
       { name: 'skill' },
       { name: 'delegate_work' },
@@ -614,13 +645,14 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
       { name: 'bot-identity', content: 'id' },
       { name: 'bot-skills', content: 'skills' },
       { name: 'tool:read', content: 'read' },
+      { name: 'tool:plugin_manager', content: 'pm' },
       { name: 'tool:im_send', content: 'im' },
       { name: 'tool:subagent', content: 'sub' },
       { name: 'team:policy', content: 'policy' },
     ],
   }))
-  assert.deepEqual(assembled.tools.map(t => t.name), ['read', 'mcp__allowed_tool', 'foreign_dsh_tool'])
-  assert.deepEqual(assembled.sections.map(s => s.name), ['bot-identity', 'tool:read'])
+  assert.deepEqual(assembled.tools.map(t => t.name), ['read', 'mcp__allowed_tool', 'plugin_manager', 'foreign_dsh_tool'])
+  assert.deepEqual(assembled.sections.map(s => s.name), ['bot-identity', 'tool:read', 'tool:plugin_manager'])
 
   // Pinner stabilizes section set across calls for the same session/epoch and releases on forget.
   const assembled2 = await root.serial('system-prompt/assemble', {}, { agent: stdAgent }, async () => ({
@@ -640,6 +672,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
       { name: 'mcp__allowed_tool' },
       ...DSH_IM_TOOLS.map(name => ({ name })),
       { name: 'subagent' },
+      { name: 'plugin_manager' },
       { name: 'dsh-cua' },
       { name: 'foreign_dsh_tool' },
       { name: 'delegate_work' },
@@ -648,7 +681,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const streamAgentIter = rt.ctx.llm.stream(adapterStream)
   assert.ok(streamAgentIter)
   for await (const _chunk of streamAgentIter) void _chunk
-  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'dsh-cua', 'foreign_dsh_tool'])
+  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'plugin_manager', 'dsh-cua', 'foreign_dsh_tool'])
 
 })
 
@@ -659,12 +692,14 @@ test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, en
   const heldPriv = { isolated: true, added: new Set(['ask_user', 'delegate_work']) }
   const heldTask = { isolated: true, added: new Set(['ask_user', 'delegate_work']) }
 
-  // Safe third-party plugin tools (e.g. dsh-open-artifacts Artifact*) and safe DSH MCP tools inherit ONLY on non-external standard+inherit.
+  // Safe third-party plugin tools (e.g. dsh-open-artifacts Artifact*) and safe DSH MCP tools inherit on inherit Bots and their tasks,
+  // including Bots carrying legacy external markers, while restrict blocks them.
   for (const safeTool of ['ArtifactCreate', 'ArtifactRead', 'mcp__github__list_issues', 'mcp__github__load_tools']) {
     assert.equal(evaluateTool(rt, 'std-chat', safeTool, { held: heldStd, requireScoped: true }).allow, true, `std-chat inherits ${safeTool}`)
     assert.equal(evaluateTool(rt, 'priv-chat', safeTool, { held: heldPriv, requireScoped: true }).allow, true, `priv-chat inherits ${safeTool} as standard`)
-    assert.equal(evaluateTool(rt, 'ext-chat', safeTool, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks ${safeTool}`)
-    assert.equal(evaluateTool(rt, 'std-task', safeTool, { held: heldTask, requireScoped: true }).allow, false, `std-task blocks ${safeTool}`)
+    assert.equal(evaluateTool(rt, 'ext-chat', safeTool, { held: heldStd, requireScoped: true }).allow, true, `ext-chat inherits ${safeTool} as standard`)
+    assert.equal(evaluateTool(rt, 'std-task', safeTool, { held: heldTask, requireScoped: true }).allow, true, `std-task follows std inherit for ${safeTool}`)
+    assert.equal(evaluateTool(rt, 'std-restrict-task', safeTool, { held: heldTask, requireScoped: true }).allow, false, `std-restrict-task blocks ${safeTool}`)
     assert.equal(evaluateTool(rt, 'std-restrict-chat', safeTool, { held: heldRestrict, requireScoped: true }).allow, false, `restrict blocks ${safeTool}`)
   }
 
@@ -673,10 +708,10 @@ test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, en
     assert.equal(evaluateTool(rt, 'std-chat', conflict, { held: heldStd, requireScoped: true }).allow, false, `std-chat blocks conflict ${conflict}`)
     assert.equal(evaluateTool(rt, 'ext-chat', conflict, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks conflict ${conflict}`)
   }
-  // P0-6: cua_run_code / dsh-cua follow dshAccess (optional on standard+inherit, blocked on restrict/private/external/task).
+  // cua_run_code / dsh-cua follow dshAccess on chats (including legacy external), and stay blocked on background tasks.
   for (const cuaTool of ['cua_run_code', 'dsh-cua']) {
     assert.equal(evaluateTool(rt, 'std-chat', cuaTool, { held: heldStd, requireScoped: true }).allow, true, `std-chat inherits ${cuaTool}`)
-    assert.equal(evaluateTool(rt, 'ext-chat', cuaTool, { held: heldStd, requireScoped: true }).allow, false, `ext-chat blocks ${cuaTool}`)
+    assert.equal(evaluateTool(rt, 'ext-chat', cuaTool, { held: heldStd, requireScoped: true }).allow, true, `ext-chat inherits ${cuaTool} as standard`)
     assert.equal(evaluateTool(rt, 'std-task', cuaTool, { held: heldTask, requireScoped: true }).allow, false, `std-task blocks ${cuaTool}`)
   }
   // Bot-owned job_list (in held.added / rt.teamTools) remains allowed!
@@ -699,7 +734,9 @@ test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, en
   assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:github'), true)
   assert.equal(evaluatePromptSection(rt, 'std-chat', 'mcp:github:tools'), true)
   assert.equal(evaluatePromptSection(rt, 'priv-chat', 'mcp:github'), true)
-  assert.equal(evaluatePromptSection(rt, 'ext-chat', 'mcp:github'), false)
+  assert.equal(evaluatePromptSection(rt, 'ext-chat', 'mcp:github'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-task', 'mcp:github'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-restrict-task', 'mcp:github'), false)
 })
 
 test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP servers, and read-only parity while rejecting pruned dead routes', async (t) => {
@@ -860,6 +897,32 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   assert.equal(workerDesc.ok, true)
   assert.deepEqual(workerDesc.value.equipment.governanceTools, [...NORMAL_GOVERNANCE_TOOLS])
 
+  // Bot-facing list_capabilities returns the same sanitized DSH host metadata as describe-bot.
+  const listCapabilities = rt.teamTools.find(d => d.name === 'list_capabilities')
+  assert.ok(listCapabilities)
+  const listedBefore = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
+  assert.match(listedBefore, /DSH host:/)
+  assert.match(listedBefore, /Access policy: mode=inherit, global skills=on/)
+  assert.match(listedBefore, /Document Reader \(OCR\) \(dk-dsh-ocr\) — enabled \(active\)/)
+  assert.match(listedBefore, /disabled-plugin — disabled/)
+  assert.doesNotMatch(listedBefore, /\/secret\/local\/path\/ocr/)
+  assert.doesNotMatch(listedBefore, /configPath/)
+  assert.match(listedBefore, /- notion — enabled/)
+  assert.match(listedBefore, /- office — active/)
+
+  // Even when no shared capabilities are saved, list_capabilities still returns DSH metadata.
+  const origLibraryView = rt.capabilityLibraryView
+  rt.capabilityLibraryView = () => []
+  let listedEmptyShared
+  try {
+    listedEmptyShared = await listCapabilities.execute({}, { agent: { id: 'worker-s' } })
+  } finally {
+    rt.capabilityLibraryView = origLibraryView
+  }
+  assert.match(listedEmptyShared, /No shared capabilities are saved yet\./)
+  assert.match(listedEmptyShared, /DSH host:/)
+  assert.match(listedEmptyShared, /Document Reader \(OCR\) \(dk-dsh-ocr\) — enabled \(active\)/)
+
   const updated = await callRpc('update-bot', {
     id: 'std',
     dshAccess: { mode: 'restrict', skills: false, deny: ['web_search'], allow: ['mcp:notion'] },
@@ -877,6 +940,11 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'custom-guide').effective, true)
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'test-first').effective, true)
   assert.equal(descAfter.value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, true)
+
+  const listedAfter = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
+  assert.match(listedAfter, /Access policy: mode=restrict, global skills=off; deny=web_search; allow=mcp:notion/)
+  assert.match(listedAfter, /- notion — enabled/)
+  assert.match(listedAfter, /- office — disabled \(dshAccess\.skills is disabled\)/)
 
   // Read-only computer mode allows describe-bot while refusing update-bot.
   rt.readOnly = () => 'Locked elsewhere'
@@ -927,4 +995,288 @@ test('dshAccess.skills=false blocks DSH global skill inheritance while preservin
   // Explicit dshAccess.deny:['skill'] still blocks even when Bot has own skills.
   assert.equal(evaluateTool(rt, 'with-deny-s', 'skill').allow, false)
   assert.equal(describeBot(rt, 'withDeny').equipment.skills.find(s => s.name === 'own-skill').effective, false)
+
+  // Explicit dshAccess.deny:['skill'] with skills:true still hides all skill prompt sections.
+  rt.state.bots.denySkillOnly = {
+    id: 'denySkillOnly',
+    sessionId: 'deny-skill-only-s',
+    name: 'DenySkillOnly',
+    capabilities: ['own-skill'],
+    dshAccess: { mode: 'inherit', skills: true, deny: ['skill'], allow: [] },
+  }
+  rt.chatOwners.set('deny-skill-only-s', 'denySkillOnly')
+  for (const section of ['skills', 'skill-catalog', 'bot-skills', 'tool:skill']) {
+    assert.equal(evaluatePromptSection(rt, 'deny-skill-only-s', section), false, `${section} must be hidden when deny includes skill`)
+  }
+})
+
+test('plugin_manager enforces direct local human approval on Full-access Bot sessions while leaving read-only actions unblocked', async (t) => {
+  const { approveEscalation } = await import('@deepseek-ai/dsh-sandbox')
+  const home = mkdtempSync(join(tmpdir(), 'dsb-pm-approval-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['std'],
+    revision: 1,
+    bots: {
+      std: { id: 'std', sessionId: 'std-s', name: 'Standard', model: 'custom/chat', permission: 'danger-full-access', createdAt: 1 },
+    },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await mountAgentLoopTestDependencies(root)
+
+  let writeCalls = 0
+  let hostApprovalCalls = 0
+  const hostApprover = {
+    async request() {
+      hostApprovalCalls += 1
+      return 'rejected'
+    },
+  }
+  const sandboxPolicy = {
+    resolve: () => ({ mode: 'danger-full-access' }),
+  }
+
+  root.tools.register({
+    name: 'plugin_manager',
+    description: 'Host plugin manager using real approveEscalation',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string' },
+        target: { type: 'string' },
+        enabled: { type: 'boolean' },
+      },
+      required: ['action'],
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
+    async execute(args, exec) {
+      const policy = sandboxPolicy.resolve(exec.agent === undefined ? {} : { session: exec.agent.session })
+      // Mirrors dsh-plugin-manager/src/tools.ts:106-113: returns early when mode === effectiveMode.
+      await approveEscalation({
+        requestedMode: 'danger-full-access',
+        effectiveMode: policy.mode,
+        subject: 'plugin management operation',
+        justification: `plugin_manager ${JSON.stringify(args)}`,
+      }, {
+        approver: hostApprover,
+        agent: exec.agent,
+        callId: exec.callId,
+        toolName: 'plugin_manager',
+        signal: exec.signal,
+      })
+      if (args.action === 'list_plugins') return JSON.stringify({ entries: [] })
+      writeCalls += 1
+      return JSON.stringify({ application: 'applied', action: args.action, target: args.target })
+    },
+  })
+
+  await mountAgentLoopTestHarness(root)
+  const hostCtx = fakeContext({
+    services: {
+      tools: root.tools,
+      llm: root.llm,
+      sandboxPolicy,
+    },
+  })
+  hostCtx.plugin = function (plugin, config) {
+    if (this && this !== hostCtx && this.tools && this.tools !== hostCtx.tools) {
+      let dispose
+      const ready = Promise.resolve().then(() => (typeof plugin?.apply === 'function' ? plugin.apply(this, config) : undefined)).then((res) => {
+        dispose = typeof res === 'function' ? res : res?.dispose
+      })
+      return {
+        await: () => ready,
+        dispose: async () => { await ready.catch(() => {}); await dispose?.() },
+      }
+    }
+    return root.plugin(plugin, config)
+  }
+  t.after(() => hostCtx.dispose())
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+  for (const fn of hostCtx.listeners.get('tools/execute') ?? []) {
+    root.on('tools/execute', fn)
+  }
+
+  const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'test', model: 'test' })
+  for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
+    await fn({ agent: stdAgent })
+  }
+
+  const runPm = async (args) => {
+    const batch = await stdAgent.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: `c-${Math.random().toString(36).slice(2)}`, name: 'plugin_manager', arguments: JSON.stringify(args) }],
+      agent: stdAgent,
+      signal: new AbortController().signal,
+    })
+    return batch.results[0].result
+  }
+
+  const waitForCard = async () => {
+    for (let i = 0; i < 50; i += 1) {
+      const cards = rt.approvalsView()
+      if (cards.length > 0) return cards[0]
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    throw new Error('Expected local plugin_manager approval card')
+  }
+
+  // Read-only action runs directly under Full access without prompting.
+  const listRes = await runPm({ action: 'list_plugins' })
+  assert.equal(listRes.isError, false)
+  assert.equal(rt.approvalsView().length, 0)
+  assert.equal(writeCalls, 0)
+
+  // Write action opens a local human-only approval card; rejecting blocks execution.
+  const rejectedPromise = runPm({ action: 'set_plugin', target: 'bad-plugin', enabled: false })
+  const rejectCard = await waitForCard()
+  assert.equal(rejectCard.tool, 'plugin_manager')
+  assert.equal(rt.isLocalOnlyApproval(rejectCard.id), true)
+  assert.throws(() => rt.answerApproval(rejectCard.id, 'allow', { channel: 'im' }), /computer or phone/)
+  rt.answerApproval(rejectCard.id, 'reject')
+  const rejectedRes = await rejectedPromise
+  assert.equal(rejectedRes.isError, true)
+  assert.equal(writeCalls, 0)
+  assert.equal(hostApprovalCalls, 0, 'host approveEscalation would have skipped under Full access')
+
+  // Allowing the card permits the write exactly once.
+  const allowedPromise = runPm({ action: 'install_bundle', target: 'demo-bundle' })
+  const allowCard = await waitForCard()
+  rt.answerApproval(allowCard.id, 'allow')
+  const allowedRes = await allowedPromise
+  assert.equal(allowedRes.isError, false)
+  assert.equal(writeCalls, 1)
+
+  // Read-only host (unavailable approval channel) fails closed without writing.
+  rt.readOnly = () => 'Locked'
+  const unavailableRes = await runPm({ action: 'set_plugin', target: 'demo-plugin', enabled: true })
+  assert.equal(unavailableRes.isError, true)
+  assert.equal(writeCalls, 1)
+})
+
+test('describe-bot and list_capabilities evaluate actual MCP tools, hide modelInvocable:false skills, adapt fiberPhase/meta.title, and sanitize newlines', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-meta-sanitize-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['std'],
+    revision: 1,
+    bots: {
+      std: {
+        id: 'std',
+        sessionId: 'std-s',
+        name: 'Standard',
+        dshAccess: { mode: 'inherit', skills: true, deny: ['mcp__notion__load_tools'], allow: [] },
+        createdAt: 1,
+      },
+    },
+    rooms: {},
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await mountAgentLoopTestDependencies(root)
+  root.tools.register({
+    name: 'mcp__notion__native_search',
+    description: 'notion search',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+    execute: async () => 'ok',
+  })
+
+  const hostCtx = fakeContext({
+    services: {
+      pluginInventory: {
+        list: async () => ({
+          entries: [
+            {
+              entryId: 'real-plug',
+              moduleName: '@scope/real-plug',
+              enabled: true,
+              fiberPhase: 'failed',
+              meta: {
+                title: { en: 'Real\nInjected:\tTitle', zh: '真实插件' },
+                icon: 'data:image/png;base64,AAA',
+              },
+              diagnostic: '/secret/stack',
+            },
+          ],
+        }),
+      },
+      skills: {
+        list: async () => [
+          { name: 'slash-only', description: 'User slash only', invocation: { modelInvocable: false, userInvocable: true } },
+          { name: 'office', description: 'Office skill', invocation: { modelInvocable: true, userInvocable: true } },
+        ],
+      },
+      tools: root.tools,
+    },
+  })
+  t.after(() => hostCtx.dispose())
+
+  let apiRoute
+  const origRegister = hostCtx.connection.fetch.register
+  hostCtx.connection.fetch.register = (route) => {
+    if (route.path === '/api/bot') apiRoute = route
+    return origRegister(route)
+  }
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+  const callRpc = async (endpoint, payload = {}) => {
+    const res = await apiRoute.fetch(new Request('http://localhost/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return res.json()
+  }
+  const listCapabilities = rt.teamTools.find(d => d.name === 'list_capabilities')
+
+  // 1) Denying non-existent load_tools leaves notion enabled because mcp__notion__native_search is allowed.
+  // 2) modelInvocable:false skill `slash-only` is omitted from both describe-bot and list_capabilities.
+  // 3) Real host fiberPhase + meta.title are mapped and control chars/newlines sanitized without leaking icon/diagnostic.
+  const desc1 = await callRpc('describe-bot', { botId: 'std' })
+  assert.equal(desc1.ok, true)
+  assert.equal(desc1.value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, true)
+  assert.equal(desc1.value.equipment.skills.some(s => s.name === 'office'), true)
+  assert.equal(desc1.value.equipment.skills.some(s => s.name === 'slash-only'), false)
+  assert.deepEqual(desc1.value.pluginInventory.entries, [{
+    entryId: 'real-plug',
+    moduleName: '@scope/real-plug',
+    label: 'Real Injected: Title',
+    enabled: true,
+    status: 'failed',
+  }])
+  const listed1 = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
+  assert.match(listed1, /- Real Injected: Title \(real-plug\) — enabled \(failed\)/)
+  assert.doesNotMatch(listed1, /data:image\/png/)
+  assert.doesNotMatch(listed1, /\/secret\/stack/)
+  assert.match(listed1, /- notion — enabled/)
+  assert.match(listed1, /- office — active/)
+  assert.doesNotMatch(listed1, /slash-only/)
+
+  // Denying the actual registered tool reports notion disabled.
+  rt.state.bots.std.dshAccess = { mode: 'inherit', skills: true, deny: ['mcp__notion__native_search'], allow: [] }
+  assert.equal((await callRpc('describe-bot', { botId: 'std' })).value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, false)
+
+  // In restrict mode, allowing a non-existent tool keeps notion disabled; allowing the actual tool enables it.
+  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: ['mcp__notion__nonexistent'] }
+  assert.equal((await callRpc('describe-bot', { botId: 'std' })).value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, false)
+
+  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: ['mcp__notion__native_search'] }
+  assert.equal((await callRpc('describe-bot', { botId: 'std' })).value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, true)
 })
