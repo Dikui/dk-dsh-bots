@@ -7,6 +7,7 @@ import { openTurnAt } from './aside.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './mobile.js'
 import { textOf } from './text.js'
+import { normalizeFeishuConfig } from '../edge/push.js'
 import { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT } from '../edge/server.js'
 import { defaultGatewayConfigPath, defaultGatewayDbPath, readGatewayConfig } from '../edge/store.js'
 
@@ -190,6 +191,17 @@ function resolveEdgeSettings(rt) {
   }
   const rawPort = cfg.port ?? fileCfg.port ?? DEFAULT_EDGE_PORT
   const port = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : DEFAULT_EDGE_PORT
+  const fileFeishu = fileCfg.feishu && typeof fileCfg.feishu === 'object' && !Array.isArray(fileCfg.feishu) ? fileCfg.feishu : {}
+  const cfgFeishu = cfg.feishu && typeof cfg.feishu === 'object' && !Array.isArray(cfg.feishu) ? cfg.feishu : {}
+  const feishu = normalizeFeishuConfig({
+    ...fileFeishu,
+    ...(process.env.DK_EDGE_FEISHU_APP_ID ? { appId: process.env.DK_EDGE_FEISHU_APP_ID } : {}),
+    ...(process.env.DK_EDGE_FEISHU_APP_SECRET ? { appSecret: process.env.DK_EDGE_FEISHU_APP_SECRET } : {}),
+    ...(process.env.DK_EDGE_FEISHU_API_BASE ? { apiBaseUrl: process.env.DK_EDGE_FEISHU_API_BASE } : {}),
+    ...(process.env.DK_EDGE_FEISHU_LINK_MODE ? { linkMode: process.env.DK_EDGE_FEISHU_LINK_MODE } : {}),
+    ...(process.env.DK_EDGE_FEISHU_WEB_URL ? { webBaseUrl: process.env.DK_EDGE_FEISHU_WEB_URL } : {}),
+    ...cfgFeishu,
+  })
   return {
     enabled,
     host: cfg.host ?? fileCfg.host ?? DEFAULT_EDGE_HOST,
@@ -197,6 +209,7 @@ function resolveEdgeSettings(rt) {
     dbPath: cfg.dbPath ?? fileCfg.dbPath ?? defaultGatewayDbPath(rt.dshHome),
     onlyWhenWritable: cfg.onlyWhenWritable !== false,
     allowInsecureLoopbackPush: cfg.allowInsecureLoopbackPush === true,
+    feishu,
   }
 }
 
@@ -834,6 +847,7 @@ export function install(rt) {
     host: settings.host,
     port: settings.port,
     allowInsecureLoopbackPush: settings.allowInsecureLoopbackPush,
+    feishu: settings.feishu,
     info,
     warn,
   })

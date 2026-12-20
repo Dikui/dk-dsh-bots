@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
+import { promisify } from 'node:util'
+
+const execFileAsync = promisify(execFile)
 
 const CLI = resolve(import.meta.dirname, '..', 'bin', 'edge-cli.mjs')
 
@@ -62,3 +66,118 @@ test('edge-cli manages enable/disable, users, tokens, grants, push web-url, and 
   assert.equal(run('status').tokens, 0)
 })
 
+test('edge-cli manages Feishu credentials and targets without echoing secrets', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-cli-feishu-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const configPath = join(dir, 'config.json')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const runRaw = (...args) => execFileSync(
+    process.execPath,
+    [CLI, '--db', dbPath, '--config', configPath, ...args],
+    { encoding: 'utf8' },
+  )
+  const runAsync = async (...args) => {
+    const { stdout } = await execFileAsync(
+      process.execPath,
+      [CLI, '--db', dbPath, '--config', configPath, ...args],
+      { encoding: 'utf8' },
+    )
+    return stdout
+  }
+  const run = (...args) => JSON.parse(runRaw(...args))
+
+  const secret = 'fs_super_secret_value_123'
+  const setRaw = runRaw(
+    'feishu', 'set',
+    '--app-id', 'cli_demo_app',
+    '--app-secret', secret,
+    '--web-url', 'https://bot.example.com/',
+  )
+  assert.equal(setRaw.includes(secret), false)
+  const setJson = JSON.parse(setRaw)
+  assert.equal(setJson.ok, true)
+  assert.equal(setJson.feishu.appId, 'cli_demo_app')
+  assert.equal(setJson.feishu.linkMode, 'web_app')
+  assert.equal(setJson.feishu.webBaseUrl, 'https://bot.example.com')
+  assert.equal(setJson.feishu.hasSecret, true)
+
+  const enableAfterSetRaw = runRaw('enable', '--port', '17988')
+  assert.equal(enableAfterSetRaw.includes(secret), false)
+  assert.equal(JSON.parse(enableAfterSetRaw).feishu.hasSecret, true)
+  const disableAfterSetRaw = runRaw('disable')
+  assert.equal(disableAfterSetRaw.includes(secret), false)
+  assert.equal(JSON.parse(disableAfterSetRaw).feishu.hasSecret, true)
+
+  const feishuStatusRaw = runRaw('feishu', 'status')
+  assert.equal(feishuStatusRaw.includes(secret), false)
+  const feishuStatus = JSON.parse(feishuStatusRaw)
+  assert.equal(feishuStatus.configured, true)
+  assert.equal(feishuStatus.hasSecret, true)
+
+  run('user', 'add', '--id', 'alice', '--name', 'Alice')
+  const pushSet = run('push', 'set', '--user', 'alice', '--driver', 'feishu', '--open-id', 'ou_alice123')
+  assert.equal(pushSet.driver, 'feishu')
+  assert.equal(pushSet.receiveId, 'ou_alice123')
+  assert.equal(pushSet.receiveIdType, 'open_id')
+  assert.equal(pushSet.privacyMode, 'minimal')
+  assert.equal(pushSet.feishuConfigured, true)
+
+  const statusRaw = runRaw('status')
+  assert.equal(statusRaw.includes(secret), false)
+  assert.equal(JSON.parse(statusRaw).feishuConfigured, true)
+
+  assert.throws(() => runRaw(
+    'feishu', 'set',
+    '--app-id', 'cli_demo_app',
+    '--app-secret', secret,
+    '--api-base', 'http://127.0.0.1:9999',
+  ))
+
+  // End-to-end CLI push test against a loopback mock Feishu server (async execFile avoids blocking event loop)
+  const seenRequests = []
+  const server = createServer((req, res) => {
+    const chunks = []
+    req.on('data', c => chunks.push(c))
+    req.on('end', () => {
+      const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null
+      seenRequests.push({ url: req.url, auth: req.headers.authorization, body })
+      res.writeHead(200, { 'content-type': 'application/json' })
+      if (req.url === '/open-apis/auth/v3/tenant_access_token/internal') {
+        res.end(JSON.stringify({ code: 0, tenant_access_token: 'tok_cli_test', expire: 7200 }))
+      } else {
+        res.end(JSON.stringify({ code: 0, msg: 'ok' }))
+      }
+    })
+  })
+  await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen))
+  t.after(() => new Promise(resolveClose => server.close(resolveClose)))
+  const { port } = server.address()
+
+  const setLoopbackRaw = runRaw(
+    'feishu', 'set',
+    '--app-id', 'cli_demo_app',
+    '--app-secret', secret,
+    '--api-base', `http://127.0.0.1:${port}`,
+    '--web-url', 'https://bot.example.com',
+    '--allow-loopback',
+  )
+  assert.equal(setLoopbackRaw.includes(secret), false)
+
+  const testRaw = await runAsync('push', 'test', '--user', 'alice', '--allow-loopback')
+  assert.equal(testRaw.includes(secret), false)
+  assert.deepEqual(JSON.parse(testRaw), { ok: true, status: 200 })
+  assert.equal(seenRequests.length, 2)
+  assert.equal(seenRequests[0].url, '/open-apis/auth/v3/tenant_access_token/internal')
+  assert.equal(seenRequests[0].body.app_id, 'cli_demo_app')
+  assert.equal(seenRequests[0].body.app_secret, secret)
+  assert.equal(seenRequests[1].url, '/open-apis/im/v1/messages?receive_id_type=open_id')
+  assert.equal(seenRequests[1].auth, 'Bearer tok_cli_test')
+  assert.equal(seenRequests[1].body.receive_id, 'ou_alice123')
+  assert.equal(seenRequests[1].body.msg_type, 'interactive')
+
+  const cleared = run('feishu', 'clear')
+  assert.equal(cleared.configured, false)
+  assert.equal(run('feishu', 'status').configured, false)
+  assert.equal(run('status').feishuConfigured, false)
+})

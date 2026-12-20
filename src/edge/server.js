@@ -16,6 +16,7 @@ export function createEdgeGatewayServer({
   port = DEFAULT_EDGE_PORT,
   fetchFn = globalThis.fetch,
   allowInsecureLoopbackPush = false,
+  feishu = null,
   authOptions = {},
   webDir,
   info = () => {},
@@ -24,7 +25,7 @@ export function createEdgeGatewayServer({
   const bindHost = assertLoopbackHost(host)
   const store = createGatewayStore(dbPath ?? defaultGatewayDbPath())
   const auth = createGatewayAuth(store, authOptions)
-  const pushDispatcher = createPushDispatcher({ store, fetchFn, allowInsecureLoopbackPush, warn })
+  const pushDispatcher = createPushDispatcher({ store, fetchFn, allowInsecureLoopbackPush, feishu, warn })
   const runs = createRunCoordinator({ store, backend, pushDispatcher })
   const handler = createEdgeRequestHandler({
     store,
@@ -33,6 +34,7 @@ export function createEdgeGatewayServer({
     runs,
     pushDispatcher,
     allowInsecureLoopbackPush,
+    feishu,
     ...(webDir ? { webDir } : {}),
   })
   const server = createServer((req, res) => {

@@ -3,21 +3,26 @@
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { isAllowedPushUrl } from './push.js'
+import { isAllowedPushUrl, normalizeFeishuConfig, parseFeishuRecipient } from './push.js'
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 const DEFAULT_WEB_DIR = fileURLToPath(new URL('./web', import.meta.url))
+const ALLOWED_PUSH_DRIVERS = new Set(['bark', 'webhook', 'feishu'])
 
-const PWA_CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data: blob: https:",
-  "connect-src 'self'",
-  "object-src 'none'",
-  "frame-ancestors 'none'",
-  "base-uri 'self'",
-].join('; ')
+function buildPwaCsp(allowFeishuFrames = false) {
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self'",
+    "img-src 'self' data: blob: https:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    allowFeishuFrames
+      ? "frame-ancestors 'self' https://*.feishu.cn https://*.larksuite.com"
+      : "frame-ancestors 'none'",
+    "base-uri 'self'",
+  ].join('; ')
+}
 
 const STATIC_FILES = new Map([
   ['/', { file: 'index.html', contentType: 'text/html; charset=utf-8', cacheControl: 'no-cache', isHtml: true }],
@@ -84,9 +89,12 @@ export function createEdgeRequestHandler({
   runs,
   pushDispatcher,
   allowInsecureLoopbackPush = false,
+  feishu = null,
   webDir = DEFAULT_WEB_DIR,
 }) {
   const assetCache = new Map()
+  const feishuCfg = normalizeFeishuConfig(feishu)
+  const pwaCsp = buildPwaCsp(Boolean(feishuCfg))
 
   async function serveStatic(res, method, entry) {
     if (method !== 'GET' && method !== 'HEAD') {
@@ -109,7 +117,7 @@ export function createEdgeRequestHandler({
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'content-length': body.byteLength,
-      ...(entry.isHtml ? { 'content-security-policy': PWA_CSP } : {}),
+      ...(entry.isHtml ? { 'content-security-policy': pwaCsp } : {}),
     }
     res.writeHead(200, headers)
     if (method === 'HEAD') res.end()
@@ -292,11 +300,13 @@ export function createEdgeRequestHandler({
       if (pathname === '/v1/push/target') {
         if (method !== 'PUT') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
         const body = await readJsonBody(req)
-        const driver = body.driver === 'webhook' ? 'webhook' : 'bark'
-        const endpointUrl = String(body.endpointUrl ?? body.url ?? '').trim()
-        if (!isAllowedPushUrl(endpointUrl, { allowInsecureLoopback: allowInsecureLoopbackPush })) {
-          return sendError(res, 400, 'edge/invalid-push-url', 'Push endpoint URL must use HTTPS.')
+        const rawDriver = body.driver === undefined || body.driver === null || body.driver === ''
+          ? 'bark'
+          : String(body.driver).trim().toLowerCase()
+        if (!ALLOWED_PUSH_DRIVERS.has(rawDriver)) {
+          return sendError(res, 400, 'edge/invalid-push-driver', 'Unsupported push driver.')
         }
+        const driver = rawDriver
         let webBaseUrl = null
         if (typeof body.webBaseUrl === 'string' && body.webBaseUrl.trim() !== '') {
           const candidate = body.webBaseUrl.trim().replace(/\/+$/, '')
@@ -304,6 +314,49 @@ export function createEdgeRequestHandler({
             return sendError(res, 400, 'edge/invalid-push-url', 'webBaseUrl must use HTTPS.')
           }
           webBaseUrl = candidate
+        }
+        const enabled = body.enabled !== false
+
+        if (driver === 'feishu') {
+          if (!feishuCfg) {
+            return sendError(res, 400, 'edge/feishu-not-configured', 'Feishu push is not configured on this gateway.')
+          }
+          const rawRecipient = body.openId ?? body.receiveId ?? body.endpointUrl ?? body.url ?? ''
+          const recipient = parseFeishuRecipient(String(rawRecipient), body.receiveIdType)
+          if (!recipient) {
+            return sendError(res, 400, 'edge/invalid-feishu-recipient', 'Invalid Feishu recipient (expected open_id/chat_id/union_id/user_id or feishu:// URI).')
+          }
+          const privacyMode = body.privacyMode === 'preview' ? 'preview' : 'minimal'
+          store.setPushTarget({
+            userId,
+            driver: 'feishu',
+            endpointUrl: recipient.endpointUrl,
+            privacyMode,
+            secret: null,
+            shortcutName: '看Bot结果',
+            webBaseUrl,
+            enabled,
+          })
+          let testSent = null
+          if (body.test === true) {
+            const testRes = await pushDispatcher.sendTestPush(userId)
+            testSent = testRes.ok === true
+          }
+          return sendJson(res, 200, {
+            ok: true,
+            driver: 'feishu',
+            receiveId: recipient.receiveId,
+            receiveIdType: recipient.receiveIdType,
+            privacyMode,
+            webBaseUrl,
+            enabled,
+            ...(testSent !== null ? { testSent } : {}),
+          })
+        }
+
+        const endpointUrl = String(body.endpointUrl ?? body.url ?? '').trim()
+        if (!isAllowedPushUrl(endpointUrl, { allowInsecureLoopback: allowInsecureLoopbackPush })) {
+          return sendError(res, 400, 'edge/invalid-push-url', 'Push endpoint URL must use HTTPS.')
         }
         const privacyMode = body.privacyMode === 'minimal' ? 'minimal' : 'preview'
         const secret = typeof body.secret === 'string' && body.secret !== '' ? body.secret : null
@@ -324,7 +377,7 @@ export function createEdgeRequestHandler({
           secret,
           shortcutName,
           webBaseUrl,
-          enabled: body.enabled !== false,
+          enabled,
         })
         let testSent = null
         if (body.test === true) {
@@ -336,7 +389,7 @@ export function createEdgeRequestHandler({
           driver,
           privacyMode,
           webBaseUrl,
-          enabled: body.enabled !== false,
+          enabled,
           ...(testSent !== null ? { testSent } : {}),
         })
       }

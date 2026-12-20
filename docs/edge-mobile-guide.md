@@ -34,6 +34,38 @@ $EDGE_CLI disable
 
 > 安全提醒：开放给外网成员的 Bot 请在桌面版 DSH 中关闭宿主机写盘与 Shell 权限，并为该 Bot 指定独立工作目录。DSH 桌面/管理面 `3180` 绝不接入公网隧道。
 
+### 方式 C：飞书网页应用 + 单向提醒卡片推送（无需 Bark）
+
+1. 在飞书开放平台创建 **1 个**企业自建应用，同时开启：
+   - **网页应用**：移动端与桌面端主页均填 `https://bot.example.com/`（可在飞书管理后台固定到底部导航栏，日常 1 下直达）；
+   - **机器人**：仅申请 `im:message:send_as_bot` 权限，**无需**配置事件订阅、卡片回调 URL 或 WebSocket 长连接。
+2. 在本机通过 CLI 配置应用凭证与成员 `open_id`（`appSecret` 仅写入 `0600` 权限的 `~/.dsh/dk-dsh-gateway/config.json`，不会回显或下发前端）：
+
+```bash
+EDGE_CLI="node <repo-path>/bin/edge-cli.mjs"
+
+# 配置飞书自建应用凭证（重启桌面版 DSH 后网关生效）
+$EDGE_CLI feishu set \
+  --app-id "cli_xxxxxxxxxxxx" \
+  --app-secret "<appSecret>" \
+  --link-mode web_app \
+  --web-url "https://bot.example.com"
+
+# 绑定成员飞书 open_id（默认 minimal：零正文不落飞书，仅发提醒卡片 + AppLink 按钮）
+$EDGE_CLI push set --user alice --driver feishu --open-id "ou_xxxxxxxxxxxx" --privacy minimal
+
+# 如需在卡片里附带最多 80 字纯文本摘要，可改用 --privacy preview
+# $EDGE_CLI push set --user alice --driver feishu --open-id "ou_xxxxxxxxxxxx" --privacy preview
+
+$EDGE_CLI feishu status
+$EDGE_CLI push test --user alice
+```
+
+> 说明：
+> - **`linkMode`**：默认 `web_app` 生成 `https://applink.feishu.cn/client/web_app/open?appId=...&mode=appCenter&path=...`（飞书内全屏直达对应 Bot 会话）；若个别移动端版本对 `path` query 兼容不佳，可改用 `--link-mode web_url`（需配合 `--web-url`）降级为 `web_url/open?url=...`。
+> - **隐私与安全**：卡片正文一律使用 `plain_text`（防 `@all` / 链接注入），`minimal` 档位下 `replyText` 与失败 `error.message` 均不会发往飞书；配置飞书凭证后，网关会自动把首页 CSP 的 `frame-ancestors` 从 `'none'` 放宽为 `'self' https://*.feishu.cn https://*.larksuite.com` 以兼容飞书桌面端嵌入打开，未配置飞书时保持 `'none'`。
+> - **环境变量覆盖**：除 `config.json` 外，也支持 `DK_EDGE_FEISHU_APP_ID`、`DK_EDGE_FEISHU_APP_SECRET`、`DK_EDGE_FEISHU_API_BASE`、`DK_EDGE_FEISHU_LINK_MODE`、`DK_EDGE_FEISHU_WEB_URL`。
+
 ## 2. 移动 Web（PWA）与 iOS「添加到主屏幕」
 
 访问 `https://bot.example.com/`（或本地预览 `http://127.0.0.1:17910/`）：

@@ -135,6 +135,13 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   assert.equal((await fetch(`${base}/v1/bots`, { method: 'POST', headers, body: '{"name":"x"}' })).status, 404)
   assert.equal((await fetch(`${base}/v1/bots/b1`, { method: 'PATCH', headers, body: '{"name":"y"}' })).status, 404)
   assert.equal((await fetch(`${base}/v1/bots/b1`, { method: 'DELETE', headers })).status, 404)
+  const unconfFeishu = await fetch(`${base}/v1/push/target`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ driver: 'feishu', openId: 'ou_alice01' }),
+  })
+  assert.equal(unconfFeishu.status, 400)
+  assert.equal((await unconfFeishu.json()).errorCode, 'edge/feishu-not-configured')
 
   // 4. Bind Bark push target with webBaseUrl + test flag
   const pushRes = await fetch(`${base}/v1/push/target`, {
@@ -248,6 +255,99 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   fake.setWritable(false)
   assert.equal((await fetch(`${base}/v1/health`).then(r => r.json())).writable, false)
   assert.equal((await fetch(`${base}/v1/bots/b1/turns`, { method: 'POST', headers, body: '{"text":"blocked"}' })).status, 503)
+})
+
+test('Feishu Mode C HTTP integration: CSP frame-ancestors, target binding, test card, and minimal async push', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-http-feishu-'))
+  const fake = createFakeBackend()
+  const feishuCalls = []
+  const gw = createEdgeGatewayServer({
+    dbPath: join(dir, 'gateway.sqlite'),
+    backend: fake.backend,
+    host: '127.0.0.1',
+    port: 0,
+    feishu: {
+      appId: 'cli_mode_c',
+      appSecret: 'secret_mode_c',
+      linkMode: 'web_app',
+      webBaseUrl: 'https://bot.example.com',
+    },
+    fetchFn: async (url, init) => {
+      feishuCalls.push({ url, headers: init.headers, body: JSON.parse(init.body) })
+      if (url.endsWith('/tenant_access_token/internal')) {
+        return { ok: true, status: 200, json: async () => ({ code: 0, tenant_access_token: 'tok_mc', expire: 7200 }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ code: 0, msg: 'ok' }) }
+    },
+  })
+  const port = await gw.start()
+  const base = `http://127.0.0.1:${port}`
+  t.after(async () => {
+    await gw.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const indexRes = await fetch(`${base}/`)
+  assert.equal(indexRes.status, 200)
+  assert.match(
+    indexRes.headers.get('content-security-policy') || '',
+    /frame-ancestors 'self' https:\/\/\*\.feishu\.cn https:\/\/\*\.larksuite\.com/,
+  )
+
+  gw.store.createUser({ id: 'u1', name: 'Alice' })
+  const aliceTok = generateToken()
+  gw.store.createToken({ id: 'ta', userId: 'u1', label: 'feishu', tokenHash: aliceTok.tokenHash, tokenPrefix: aliceTok.tokenPrefix })
+  gw.store.grantBot({ userId: 'u1', botId: 'b1' })
+  const headers = { authorization: `Bearer ${aliceTok.raw}`, 'content-type': 'application/json' }
+
+  const badTarget = await fetch(`${base}/v1/push/target`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ driver: 'feishu', openId: 'not_valid_id' }),
+  })
+  assert.equal(badTarget.status, 400)
+  assert.equal((await badTarget.json()).errorCode, 'edge/invalid-feishu-recipient')
+
+  const bindRes = await fetch(`${base}/v1/push/target`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ driver: 'feishu', openId: 'ou_alice01', test: true }),
+  }).then(r => r.json())
+  assert.equal(bindRes.ok, true)
+  assert.equal(bindRes.driver, 'feishu')
+  assert.equal(bindRes.receiveId, 'ou_alice01')
+  assert.equal(bindRes.receiveIdType, 'open_id')
+  assert.equal(bindRes.privacyMode, 'minimal')
+  assert.equal(bindRes.testSent, true)
+  assert.equal(feishuCalls.length, 2)
+
+  const slowRes = await fetch(`${base}/v1/bots/b1/turns`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ text: 'async research', waitMs: 40 }),
+  })
+  assert.equal(slowRes.status, 202)
+  const slowBody = await slowRes.json()
+  const slowMsg = fake.sentMessages.at(-1)
+  fake.emit({
+    type: 'turn.completed',
+    botId: 'b1',
+    sessionId: 'sess-b1',
+    turn: 1,
+    requestIds: [slowMsg.requestId],
+    reply: 'TOP_SECRET_REPORT_BODY',
+    seq: 11,
+  })
+  await new Promise(r => setTimeout(r, 40))
+  assert.equal(feishuCalls.length, 3)
+  const pushed = feishuCalls.at(-1)
+  assert.equal(pushed.url, 'https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id')
+  assert.equal(pushed.body.content.includes('TOP_SECRET_REPORT_BODY'), false)
+  const card = JSON.parse(pushed.body.content)
+  assert.equal(
+    card.elements[1].actions[0].url,
+    `https://applink.feishu.cn/client/web_app/open?appId=cli_mode_c&mode=appCenter&path=${encodeURIComponent(`/?bot=b1&run=${slowBody.runId}`)}`,
+  )
 })
 
 test('host edge-gateway stays completely inert when disabled and binds cleanly when enabled', async (t) => {

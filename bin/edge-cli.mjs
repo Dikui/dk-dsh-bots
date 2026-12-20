@@ -3,7 +3,12 @@
 // Manages enable/disable toggle, users, Bearer tokens, Bot grants, push targets, and status.
 import { randomUUID } from 'node:crypto'
 import { generateToken } from '../src/edge/auth.js'
-import { createPushDispatcher } from '../src/edge/push.js'
+import {
+  createPushDispatcher,
+  isAllowedPushUrl,
+  normalizeFeishuConfig,
+  parseFeishuRecipient,
+} from '../src/edge/push.js'
 import {
   createGatewayStore,
   defaultGatewayConfigPath,
@@ -41,6 +46,18 @@ function required(flags, key) {
   return value.trim()
 }
 
+function redactFeishuForOutput(rawFeishu) {
+  const cfg = normalizeFeishuConfig(rawFeishu)
+  if (!cfg) return null
+  return {
+    appId: cfg.appId,
+    apiBaseUrl: cfg.apiBaseUrl,
+    linkMode: cfg.linkMode,
+    webBaseUrl: cfg.webBaseUrl,
+    hasSecret: true,
+  }
+}
+
 const print = text => process.stdout.write(`${text}\n`)
 
 function printUsage() {
@@ -48,6 +65,9 @@ function printUsage() {
 Commands:
   enable [--port <17900>] [--host <127.0.0.1>]
   disable
+  feishu set --app-id <cli_xxx> --app-secret <secret> [--api-base <https://...>] [--link-mode web_app|web_url] [--web-url <https://...>] [--allow-loopback]
+  feishu status
+  feishu clear
   user add --id <id> --name <name> [--rate <n>] [--daily <n>] [--concurrent <n>]
   user list
   user enable --id <id>
@@ -59,7 +79,8 @@ Commands:
   grant list [--user <userId>]
   grant revoke --user <userId> --bot <botId>
   push set --user <userId> --url <https://...> [--driver bark|webhook] [--privacy preview|minimal] [--secret <key>] [--shortcut <name>] [--web-url <https://...>]
-  push test --user <userId>
+  push set --user <userId> --driver feishu --open-id <ou_...> [--receive-id-type open_id|chat_id|union_id|user_id] [--privacy minimal|preview] [--web-url <https://...>]
+  push test --user <userId> [--allow-loopback]
   status`)
 }
 
@@ -88,7 +109,76 @@ async function main() {
       patch.host = flags.host.trim()
     }
     const next = writeGatewayConfig(configPath, patch)
-    print(JSON.stringify({ ok: true, configPath, ...next }, null, 2))
+    const { feishu: rawFeishu, ...safeNext } = next
+    const redactedFeishu = redactFeishuForOutput(rawFeishu)
+    print(JSON.stringify({
+      ok: true,
+      configPath,
+      ...safeNext,
+      ...(redactedFeishu ? { feishu: redactedFeishu } : {}),
+    }, null, 2))
+    return
+  }
+
+  if (group === 'feishu') {
+    const allowLoopback = flags['allow-loopback'] === true
+    if (action === 'set') {
+      const appId = required(flags, 'app-id')
+      const appSecret = required(flags, 'app-secret')
+      const rawLinkMode = flags['link-mode']
+      if (rawLinkMode !== undefined && rawLinkMode !== 'web_app' && rawLinkMode !== 'web_url') {
+        throw new Error(`Invalid --link-mode "${rawLinkMode}" (expected web_app or web_url)`)
+      }
+      const rawApiBase = typeof flags['api-base'] === 'string' && flags['api-base'].trim() !== ''
+        ? flags['api-base'].trim().replace(/\/+$/, '')
+        : undefined
+      if (rawApiBase !== undefined && !isAllowedPushUrl(rawApiBase, { allowInsecureLoopback: allowLoopback })) {
+        throw new Error('Feishu --api-base must use HTTPS')
+      }
+      const rawWebUrl = typeof flags['web-url'] === 'string' && flags['web-url'].trim() !== ''
+        ? flags['web-url'].trim().replace(/\/+$/, '')
+        : undefined
+      if (rawWebUrl !== undefined && !isAllowedPushUrl(rawWebUrl, { allowInsecureLoopback: allowLoopback })) {
+        throw new Error('Feishu --web-url must use HTTPS')
+      }
+      const normalized = normalizeFeishuConfig({
+        appId,
+        appSecret,
+        ...(rawApiBase !== undefined ? { apiBaseUrl: rawApiBase } : {}),
+        ...(rawLinkMode !== undefined ? { linkMode: rawLinkMode } : {}),
+        ...(rawWebUrl !== undefined ? { webBaseUrl: rawWebUrl } : {}),
+      })
+      if (!normalized) throw new Error('Invalid Feishu configuration')
+      writeGatewayConfig(configPath, { feishu: normalized })
+      print(JSON.stringify({
+        ok: true,
+        configPath,
+        feishu: redactFeishuForOutput(normalized),
+      }, null, 2))
+      return
+    }
+    if (action === 'status') {
+      const redacted = redactFeishuForOutput(readGatewayConfig(configPath).feishu)
+      print(JSON.stringify(redacted ? {
+        configured: true,
+        ...redacted,
+      } : {
+        configured: false,
+        appId: null,
+        apiBaseUrl: null,
+        linkMode: null,
+        webBaseUrl: null,
+        hasSecret: false,
+      }, null, 2))
+      return
+    }
+    if (action === 'clear') {
+      writeGatewayConfig(configPath, { feishu: null })
+      print(JSON.stringify({ ok: true, configPath, configured: false }, null, 2))
+      return
+    }
+    printUsage()
+    process.exitCode = 1
     return
   }
 
@@ -101,6 +191,7 @@ async function main() {
         dbPath,
         configPath,
         enabled: config.enabled === true,
+        feishuConfigured: Boolean(normalizeFeishuConfig(config.feishu)),
         ...store.stats(),
       }, null, 2))
       return
@@ -185,12 +276,54 @@ async function main() {
       if (action === 'set') {
         const userId = required(flags, 'user')
         if (!store.getUser(userId)) throw new Error(`Unknown user: ${userId}`)
+        const rawDriver = flags.driver === undefined ? 'bark' : String(flags.driver).trim().toLowerCase()
+        if (rawDriver !== 'bark' && rawDriver !== 'webhook' && rawDriver !== 'feishu') {
+          throw new Error(`Unsupported --driver "${rawDriver}" (expected bark, webhook, or feishu)`)
+        }
+        const allowLoopback = flags['allow-loopback'] === true
         const webBaseUrl = typeof flags['web-url'] === 'string' && flags['web-url'].trim() !== ''
           ? flags['web-url'].trim().replace(/\/+$/, '')
           : null
+        if (webBaseUrl !== null && !isAllowedPushUrl(webBaseUrl, { allowInsecureLoopback: allowLoopback })) {
+          throw new Error('--web-url must use HTTPS')
+        }
+        if (rawDriver === 'feishu') {
+          const rawRecipient = flags['open-id'] ?? flags['receive-id'] ?? flags.url
+          const recipient = parseFeishuRecipient(
+            typeof rawRecipient === 'string' ? rawRecipient : '',
+            typeof flags['receive-id-type'] === 'string' ? flags['receive-id-type'] : undefined,
+          )
+          if (!recipient) {
+            throw new Error('Missing or invalid Feishu recipient (--open-id ou_... or feishu://open_id/...)')
+          }
+          const privacyMode = flags.privacy === 'preview' ? 'preview' : 'minimal'
+          const target = store.setPushTarget({
+            userId,
+            driver: 'feishu',
+            endpointUrl: recipient.endpointUrl,
+            privacyMode,
+            secret: null,
+            shortcutName: '看Bot结果',
+            webBaseUrl,
+            enabled: true,
+          })
+          const feishuConfigured = Boolean(normalizeFeishuConfig(readGatewayConfig(configPath).feishu))
+          print(JSON.stringify({
+            ok: true,
+            userId: target.userId,
+            driver: target.driver,
+            receiveId: recipient.receiveId,
+            receiveIdType: recipient.receiveIdType,
+            privacyMode: target.privacyMode,
+            webBaseUrl: target.webBaseUrl,
+            enabled: target.enabled,
+            feishuConfigured,
+          }))
+          return
+        }
         const target = store.setPushTarget({
           userId,
-          driver: flags.driver === 'webhook' ? 'webhook' : 'bark',
+          driver: rawDriver,
           endpointUrl: required(flags, 'url'),
           privacyMode: flags.privacy === 'minimal' ? 'minimal' : 'preview',
           secret: typeof flags.secret === 'string' ? flags.secret : null,
@@ -210,7 +343,12 @@ async function main() {
       }
       if (action === 'test') {
         const userId = required(flags, 'user')
-        const dispatcher = createPushDispatcher({ store })
+        const config = readGatewayConfig(configPath)
+        const dispatcher = createPushDispatcher({
+          store,
+          feishu: config.feishu,
+          allowInsecureLoopbackPush: flags['allow-loopback'] === true,
+        })
         const res = await dispatcher.sendTestPush(userId)
         if (!res.ok) throw res.error ?? new Error('Push test failed')
         print(JSON.stringify({ ok: true, status: res.status }))

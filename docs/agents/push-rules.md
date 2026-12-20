@@ -89,4 +89,11 @@ test/group-long-history-hotpath-4083.test.js console\.log\('GC_RESULT
 src/edge/store.js ((insert|revoke|touch)Token:[[:space:]]*db\.prepare\(|secret[[:space:]]*=[[:space:]]*excluded\.secret|secret:[[:space:]]*row\.secret)
 src/edge/web/app.js (token:[[:space:]]*localStorage\.getItem\(TOKEN_KEY\)|pushSecret:[[:space:]]*document\.getElementById\('push-secret'\)|secret[[:space:]]*=[[:space:]]*els\.pushSecret\.value\.trim\(\))
 test/edge-push.test.js (secret:[[:space:]]*secret16|secret:[[:space:]]*'whsec_test')
+
+# 飞书方式 C 单向推送驱动：协议字段表达式与单测假凭据误报（非真实密钥）
+bin/edge-cli.mjs appSecret[[:space:]]*=[[:space:]]*required\(flags,[[:space:]]*'app-secret'\)
+src/edge/push.js app_secret:[[:space:]]*feishuCfg\.appSecret
+test/edge-cli.test.js (secret[[:space:]]*=[[:space:]]*'fs_super_secret_value_123'|tenant_access_token:[[:space:]]*'tok_cli_test')
+test/edge-gateway-http.test.js appSecret:[[:space:]]*'secret_mode_c'
+test/edge-push.test.js appSecret:[[:space:]]*'sec_very_secret'
 ```
