@@ -58,7 +58,7 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
   'use_pack', 'drop_pack',
   'subagent', 'subagent_fork',
   'install_plugin', 'uninstall_plugin', 'plugin_manager',
-  'bot_remember', 'bot_forget',
+  'memory_write', 'memory_delete',
   'group_goal', 'group_task', 'group_todo',
 ])
 

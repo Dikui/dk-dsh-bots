@@ -370,7 +370,7 @@ test('a plugin loaded again gives a live Bot Session its tools before its next r
     },
     on: () => () => {},
   }
-  const served = ['read', 'subagent', 'workflow', 'delegate_work', 'bot_remember', 'bot_recall', 'request_secret']
+  const served = ['read', 'subagent', 'workflow', 'delegate_work', 'memory_write', 'memory_list', 'request_secret']
   const first = await loadPlugin(dsh, home, { served })
   await settle(() => registered.includes('delegate_work'))
   await first.ctx.dispose()
@@ -381,7 +381,7 @@ test('a plugin loaded again gives a live Bot Session its tools before its next r
   const second = await loadPlugin(dsh, home, { served })
   cleanup(t, home, second.ctx)
   await settle(() => registered.includes('delegate_work'))
-  for (const name of ['bot_remember', 'bot_recall', 'request_secret']) assert.equal(registered.includes(name), true, name)
+  for (const name of ['memory_write', 'memory_list', 'request_secret']) assert.equal(registered.includes(name), true, name)
   // The delegation tools a Bot Session must not use stay masked.
   assert.equal(denied.includes('subagent'), true)
   assert.equal(denied.includes('workflow'), true)
@@ -411,8 +411,11 @@ test('Bot memory tools coexist with another plugin memory tools in a Bot Session
   cleanup(t, home, ctx)
   await settle(() => registered.has('delegate_work'))
   rt.syncScopedTools()
-  for (const name of ['bot_remember', 'bot_forget', 'bot_recall']) {
+  for (const name of ['memory_list', 'memory_read', 'memory_write', 'memory_delete']) {
     assert.equal(typeof registered.get(name)?.execute, 'function', name)
+  }
+  for (const name of ['bot_remember', 'bot_forget', 'bot_recall']) {
+    assert.equal(registered.has(name), false, name)
   }
   // No Bot memory tool may collide with the foreign registrations.
   assert.deepEqual(collisions, [])

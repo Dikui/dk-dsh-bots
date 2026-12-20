@@ -20,10 +20,22 @@ async function call(url, messages, names = ['list_bots']) {
     .map(chunk => /^data: (.+)$/m.exec(chunk)?.[1]).filter(Boolean).map(line => JSON.parse(line))
   let text = ''
   const tools = []
+  const rawInputs = new Map()
   for (const event of events) {
-    if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') tools.push({ id: event.content_block.id, name: event.content_block.name })
+    if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+      tools.push({ id: event.content_block.id, name: event.content_block.name, input: {} })
+      rawInputs.set(event.index, '')
+    }
+    if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
+      rawInputs.set(event.index, (rawInputs.get(event.index) ?? '') + event.delta.partial_json)
+    }
     if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') text += event.delta.text
   }
+  const toolIndexes = events.filter(event => event.type === 'content_block_start' && event.content_block.type === 'tool_use').map(event => event.index)
+  tools.forEach((tool, i) => {
+    const raw = rawInputs.get(toolIndexes[i])
+    if (raw) tool.input = JSON.parse(raw)
+  })
   return { text, tools }
 }
 
@@ -147,6 +159,35 @@ test('mock-llm strips conversation-layer memory blocks and reads latest group Me
     { role: 'user', content: '[Group chat "Dev"]\nMembers: the user, Writer, Coder and you (admin).\n\nThis round so far:\nUser: 大家好' },
     { role: 'assistant', content: '大家好！' },
     { role: 'user', content: '[Group chat "Dev"]\n\nThis round so far:\nUser: 记住 产物放 out 目录' },
-  ], ['bot_remember', 'list_bots'])
-  assert.deepEqual(groupAdmin.tools.map(used => used.name), ['bot_remember'])
+  ], ['memory_write', 'list_bots'])
+  assert.deepEqual(groupAdmin.tools.map(used => used.name), ['memory_write'])
+})
+
+test('mock-llm aligns memory_write/memory_delete filenames and filters 回忆 queries', async t => {
+  const url = await startMock(t)
+  const memTools = ['memory_write', 'memory_delete', 'memory_list']
+
+  const saveCoffee = await call(url, [{ role: 'user', content: '记住 coffee' }], memTools)
+  const delCoffee = await call(url, [{ role: 'user', content: '忘掉 coffee' }], memTools)
+  assert.equal(saveCoffee.tools[0].input.file, 'project_coffee.md')
+  assert.equal(delCoffee.tools[0].input.file, 'project_coffee.md')
+
+  const saveTea = await call(url, [{ role: 'user', content: '记住 喝茶' }], memTools)
+  const delTea = await call(url, [{ role: 'user', content: '忘掉 喝茶' }], memTools)
+  assert.equal(saveTea.tools[0].input.file, 'project_05a9240f.md')
+  assert.equal(delTea.tools[0].input.file, 'project_05a9240f.md')
+
+  const recallReq = [
+    { role: 'user', content: '回忆 coffee' },
+    { role: 'assistant', content: [{ type: 'tool_use', id: 'ml1', name: 'memory_list', input: {} }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ml1', content: JSON.stringify({
+      memories: [
+        { file: 'project_coffee.md', name: 'coffee', description: 'Likes pour-over coffee' },
+        { file: 'project_05a9240f.md', name: '喝茶', description: 'Prefers green tea' },
+      ],
+    }) }] },
+  ]
+  const recalled = await call(url, recallReq, memTools)
+  assert.match(recalled.text, /project_coffee\.md/)
+  assert.doesNotMatch(recalled.text, /project_05a9240f\.md/)
 })

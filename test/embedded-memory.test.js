@@ -87,6 +87,27 @@ test('fresh install mounts embedded engine at order 10320, persists memory tools
   await assert.rejects(async () => tool(rt, 'memory_list', 'worker-s')({}), /not found|Bot|denied|worker/i)
 })
 
+test('direct memory_list and memory_read on a group session load state and secrets without pre-step', async t => {
+  const { home } = tempHome(t)
+  const { rt } = await openRuntime(t, home)
+  const room = { id: 'room-1', name: 'Ops', members: ['m1'], sessions: { m1: 'group-s1' }, createdAt: 1 }
+  setTeam(rt)
+  rt.state.rooms = { 'room-1': room }
+  rt.groupOwners.set('group-s1', { roomId: 'room-1', botId: 'm1' })
+  let loads = 0
+  let secretLoads = 0
+  const origLoad = rt.load
+  const origLoadSecrets = rt.loadSecrets
+  rt.load = async (...args) => { loads += 1; return origLoad?.(...args) }
+  rt.loadSecrets = async (...args) => { secretLoads += 1; return origLoadSecrets?.(...args) }
+  await tool(rt, 'memory_list', 'group-s1')({})
+  assert.equal(loads >= 1, true)
+  assert.equal(secretLoads, 1)
+  await tool(rt, 'memory_read', 'group-s1')({ file: 'missing.md' })
+  assert.equal(loads >= 2, true)
+  assert.equal(secretLoads, 2)
+})
+
 test('existing homes with state.json or plugins/memory/registry.json unconditionally mount embedded and migrate registry', async t => {
   const { home } = tempHome(t)
   writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))

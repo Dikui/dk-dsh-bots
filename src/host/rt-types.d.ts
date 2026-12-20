@@ -146,8 +146,6 @@ export interface HostRuntime {
   browseOwnChat: any
   /** @owner src/host/parts.js */
   buildWorkerPrompt: any
-  /** @owner src/host/memory-facade.js */
-  builtinMemoryTools: any
   /** @owner src/host/store.js */
   cacheAffinityOf: any
   /** @owner src/host/models.js */

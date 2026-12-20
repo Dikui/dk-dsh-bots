@@ -56201,6 +56201,17 @@ var MEMORY_ALREADY = /^Already in /;
 var MEMORY_TEAM = /^(team|团队|共享)$/i;
 var MEMORY_OWN = /^(own|me|mine|self|yours?|自己|我)$/i;
 var MEMORY_GROUP = /^(group|this group|群|本群|群聊)$/i;
+function parseMemoryEngineResult(tool, result) {
+  if (tool !== "memory_write" && tool !== "memory_delete" || typeof result !== "string") return null;
+  const text = result.trim();
+  if (!text.startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(text);
+    return parsed !== null && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 function memoryFailure(code) {
   if (!code) return void 0;
   switch (code) {
@@ -56210,6 +56221,8 @@ function memoryFailure(code) {
       return t("No saved entry matched");
     case "memory/refused":
     case "memory/denied":
+    case "MEMORY_SCOPE_ERROR":
+    case "SECRET_DETECTED":
       return t("The memory refused this change");
     // A write that broke, and any failure this interface does not know.
     default:
@@ -56220,10 +56233,23 @@ function MemoryEvent({ sessionId, scope, tool, result, failed, code, roster, act
   const self = roster.byId[sessionId];
   const room2 = roster.roomsById[sessionId];
   const named = String(scope ?? "").trim();
-  const team = MEMORY_TEAM.test(named);
-  const other = team || named === "" ? void 0 : findBot(named);
-  const target = other && other.id !== self?.id ? other : self;
-  const panel = team ? self?.id : MEMORY_OWN.test(named) ? self?.id : MEMORY_GROUP.test(named) ? room2?.id : named === "" ? room2?.id ?? self?.id : other?.id;
+  const parsed = parseMemoryEngineResult(tool, result);
+  const resultKey = typeof parsed?.scopeKey === "string" ? parsed.scopeKey.trim() : "";
+  const botRef = (raw) => {
+    if (!raw) return void 0;
+    if (raw.startsWith("bot:")) {
+      const id = raw.slice(4);
+      return roster.byId[id] ?? findBot(id);
+    }
+    return findBot(raw);
+  };
+  const roomRef = (raw) => raw.startsWith("group:") ? roster.roomsById[raw.slice(6)] : void 0;
+  const team = resultKey === "team" || resultKey === "" && MEMORY_TEAM.test(named);
+  const resultRoom = roomRef(resultKey) ?? (resultKey === "" ? roomRef(named) ?? (MEMORY_GROUP.test(named) ? room2 : named === "" && !self ? room2 : void 0) : void 0);
+  const resultBot = resultKey.startsWith("bot:") ? botRef(resultKey) : void 0;
+  const other = team || resultKey !== "" || named === "" || MEMORY_OWN.test(named) || MEMORY_GROUP.test(named) || named.startsWith("group:") ? void 0 : botRef(named);
+  const targetBot = resultBot ?? (other && other.id !== self?.id ? other : self);
+  const panel = resultKey === "team" ? self?.id ?? room2?.id : resultKey.startsWith("group:") ? resultRoom?.id : resultKey.startsWith("bot:") ? resultBot?.id : team ? self?.id ?? room2?.id : MEMORY_OWN.test(named) ? self?.id : MEMORY_GROUP.test(named) ? room2?.id : named.startsWith("group:") ? roomRef(named)?.id : named === "" ? room2?.id ?? self?.id : botRef(named)?.id;
   if (!failed && MEMORY_ALREADY.test(result)) {
     return (0, import_react45.createElement)(
       "div",
@@ -56231,17 +56257,19 @@ function MemoryEvent({ sessionId, scope, tool, result, failed, code, roster, act
       panel === void 0 ? (0, import_react45.createElement)("span", null, (0, import_react45.createElement)(MemoryIcon), t("Already saved")) : (0, import_react45.createElement)("button", { type: "button", onClick: () => actions.openMemory(panel) }, (0, import_react45.createElement)(MemoryIcon), t("Already saved"))
     );
   }
-  if (!failed && MEMORY_SAVED.test(result)) {
-    if (!target) return (0, import_react45.createElement)(CellEmpty);
-    const label2 = team ? t("Team memory updated") : target === self ? t("Memory updated") : t("Updated {name}'s memory", { name: target.name });
+  const engineChanged = tool === "memory_write" ? parsed?.saved === true : tool === "memory_delete" ? parsed?.deleted === true : false;
+  if (!failed && (MEMORY_SAVED.test(result) || engineChanged)) {
+    if (panel === void 0) return (0, import_react45.createElement)(CellEmpty);
+    const changedBot = resultKey.startsWith("bot:") ? resultBot : resultKey === "" && !resultRoom ? targetBot : void 0;
+    const label2 = team ? t("Team memory updated") : changedBot && changedBot.id !== self?.id ? t("Updated {name}'s memory", { name: changedBot.name }) : t("Memory updated");
     return (0, import_react45.createElement)(
       "div",
       { className: "bt-event" },
-      (0, import_react45.createElement)("button", { type: "button", title: result, onClick: () => actions.openMemory(target.id) }, (0, import_react45.createElement)(MemoryIcon), label2)
+      (0, import_react45.createElement)("button", { type: "button", title: result, onClick: () => actions.openMemory(panel) }, (0, import_react45.createElement)(MemoryIcon), label2)
     );
   }
   const reason = memoryFailure(code);
-  const label = failed ? tool === "forget" || tool === "bot_forget" ? t("Couldn't remove from memory") : t("Couldn't save to memory") : t("Memory not changed");
+  const label = failed ? tool === "forget" || tool === "bot_forget" || tool === "memory_delete" ? t("Couldn't remove from memory") : t("Couldn't save to memory") : t("Memory not changed");
   return (0, import_react45.createElement)(
     "div",
     { className: "bt-event bt-event-error", role: "status", title: code },
@@ -57310,12 +57338,16 @@ function toolActivity(name, arg, findBot, self) {
       return { label: t("Reading {name}", { name: arg("group") ?? t("a group chat") }), state: "searching" };
     case "read_own_chat":
       return { label: t("Looking back through the chat"), state: "searching" };
+    case "memory_write":
     case "bot_remember":
     case "remember":
       return { label: t("Saving to memory"), state: "working" };
+    case "memory_delete":
     case "bot_forget":
     case "forget":
       return { label: t("Updating memory"), state: "working" };
+    case "memory_list":
+    case "memory_read":
     case "bot_recall":
     case "recall":
       return { label: t("Checking memory"), state: "searching" };
@@ -57773,7 +57805,7 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
     })
   );
 }
-var DRAWN = /* @__PURE__ */ new Set(["message_bot", "delegate_work", "ask_back", "answer_work", "cancel_work", "note_bot", "stop_bot", "create_bot", "update_bot", "group_relay", "create_group", "update_group", "delete_group", "post_to_group", "ask_user", "request_secret", "propose_bot_config", "ask_user_question", "show_view", "browser_handoff", "read_group_chat", "bot_remember", "bot_forget", "remember", "forget"]);
+var DRAWN = /* @__PURE__ */ new Set(["message_bot", "delegate_work", "ask_back", "answer_work", "cancel_work", "note_bot", "stop_bot", "create_bot", "update_bot", "group_relay", "create_group", "update_group", "delete_group", "post_to_group", "ask_user", "request_secret", "propose_bot_config", "ask_user_question", "show_view", "browser_handoff", "read_group_chat", "memory_write", "memory_delete", "bot_remember", "bot_forget", "remember", "forget"]);
 var CARDS = /* @__PURE__ */ new Set(["ask_user", "request_secret", "propose_bot_config", "show_view", "browser_handoff"]);
 var isBotTool = (name) => DRAWN.has(name);
 function callTree(root) {
@@ -57906,11 +57938,13 @@ function renderCall(call2, { sessionId, roster, actions, useRoster, useUi, useWo
       const room2 = (Array.isArray(roster?.rooms) ? roster.rooms : []).find((entry) => entry?.name === arg("group"));
       return room2 ? (0, import_react45.createElement)(GroupEvent, { prefix: t("Read"), room: room2, roster, actions }) : (0, import_react45.createElement)(CellEmpty);
     }
+    case "memory_write":
+    case "memory_delete":
     case "bot_remember":
     case "remember":
     case "bot_forget":
     case "forget":
-      return done ? (0, import_react45.createElement)(MemoryEvent, { sessionId, scope: arg("scope"), tool, result: contentText(call2.content), failed: call2.isError === true, code: call2.error?.code, roster, actions, findBot }) : (0, import_react45.createElement)(CellEmpty);
+      return done ? (0, import_react45.createElement)(MemoryEvent, { sessionId, scope: arg("scope") ?? arg("scope_id"), tool, result: contentText(call2.content), failed: call2.isError === true, code: call2.error?.code, roster, actions, findBot }) : (0, import_react45.createElement)(CellEmpty);
     default:
       return (0, import_react45.createElement)(CellEmpty);
   }

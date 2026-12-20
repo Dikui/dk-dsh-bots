@@ -240,7 +240,7 @@ test('group activity never shares private archive, memory or tool exception text
         { type: 'turn/start' },
         { type: 'tool/call', data: { name: 'read_own_chat', callId: 'archive' } },
         { type: 'tool/result', data: { message: { toolCallId: 'archive', content: 'private archive fixture' } } },
-        { type: 'tool/ptc-dispatch-start', data: { name: 'bot_recall', subCallId: 'memory' } },
+        { type: 'tool/ptc-dispatch-start', data: { name: 'memory_read', subCallId: 'memory' } },
         { type: 'tool/ptc-dispatch', data: { subCallId: 'memory', error: 'personal memory fixture' } },
         { type: 'turn/end', data: { reason: { kind: 'error', message: 'private exception fixture' } } },
       ].map(({ type, data }, seq) => ({ event: { type, seq, data: { turn: 1, ...data } } })),
@@ -248,7 +248,7 @@ test('group activity never shares private archive, memory or tool exception text
   })
   t.after(stop)
   const { value } = await call('session-page', { groupActivity: { roomId: 'room', botId: 'm1' } })
-  assert.deepEqual(value.rows.map(({ name, status }) => [name, status]), [['read_own_chat', 'done'], ['bot_recall', 'failed']])
+  assert.deepEqual(value.rows.map(({ name, status }) => [name, status]), [['read_own_chat', 'done'], ['memory_read', 'failed']])
   assert.equal(value.recentError, 'A tool call failed.')
   assert.doesNotMatch(JSON.stringify(value), /private archive fixture|personal memory fixture|private exception fixture/)
 })

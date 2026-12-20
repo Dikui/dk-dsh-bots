@@ -60,6 +60,13 @@ import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { slugifyMemoryFile } from '../src/host/embedded-memory/src/memory-store.js'
+
+const mockMemoryFile = (raw) => {
+  const text = String(raw ?? '').trim()
+  if (/^[a-zA-Z0-9_-]{1,96}\.md$/i.test(text)) return text.toLowerCase()
+  return slugifyMemoryFile(text.slice(0, 32), 'project')
+}
 
 const PORT = Number(process.env.MOCK_PORT ?? 8765)
 const LOG = process.env.MOCK_LOG ?? fileURLToPath(new URL('../../.dsh-test/mock.jsonl', import.meta.url))
@@ -299,6 +306,27 @@ function decide(body) {
         const content = resultText.replace(/<[^>]+>/g, '').replace(/^\s*\d+[\t→|:]/gm, '').trim()
         return [text(result.is_error ? `附件没读成：${resultText.slice(0, 200)}` : `读了附件（${content.length} 字），结尾是「${content.slice(-24)}」。`)]
       }
+      case 'memory_write':
+      case 'memory_delete': {
+        let parsed = null
+        try { parsed = JSON.parse(resultText) } catch { parsed = null }
+        const ok = used.name === 'memory_write' ? parsed?.saved === true : parsed?.deleted === true
+        return [text(ok ? (used.name === 'memory_write' ? '记下了。' : '已经忘掉了。') : `没记成：${resultText}`)]
+      }
+      case 'memory_list': {
+        const query = /(?:^|\n)(?:User:\s*)?回忆\s+([^\n]+)/.exec(asked)?.[1]?.trim().toLowerCase() ?? ''
+        if (query) {
+          let parsed = null
+          try { parsed = JSON.parse(resultText) } catch { parsed = null }
+          if (Array.isArray(parsed?.memories)) {
+            const hits = parsed.memories.filter(item =>
+              `${item?.file ?? ''}\n${item?.name ?? ''}\n${item?.description ?? ''}`.toLowerCase().includes(query))
+            return [text(hits.length > 0 ? `记忆里有：\n${JSON.stringify(hits)}` : '记忆里没有找到相关内容。')]
+          }
+        }
+        return [text(`记忆里有：\n${resultText}`)]
+      }
+      case 'memory_read': return [text(`记忆里有：\n${resultText}`)]
       case 'bot_remember':
       case 'bot_forget':
         return [text(/^(Saved to|Updated in|Removed from) /.test(resultText) ? (used.name === 'bot_remember' ? '记下了。' : '已经忘掉了。') : `没记成：${resultText}`)]
@@ -407,12 +435,14 @@ function decide(body) {
       return [text(earlier.includes(ask[1]) ? `上下文里有「${ask[1]}」。` : `上下文里没有「${ask[1]}」。`)]
     }
     // Group memory: the admin saves, so a round of members does not save it twice.
-    if ((ask = /^User: (团队|自己)?记住(?:@(\S+))?\s*[:：]?\s*(.+)$/.exec(userLine)) && tools.has('bot_remember')) {
+    if ((ask = /^User: (团队|自己)?记住(?:@(\S+))?\s*[:：]?\s*(.+)$/.exec(userLine)) && tools.has('memory_write')) {
       if (!leads) return [text('[PASS]')]
-      return [tool('bot_remember', { text: ask[3].trim(), ...(ask[2] ? { topic: ask[2] } : {}), ...(ask[1] ? { scope: ask[1] === '团队' ? 'team' : 'own' } : {}) })]
+      const fact = ask[3].trim()
+      const key = ask[2] || fact.slice(0, 32)
+      return [tool('memory_write', { file: mockMemoryFile(key), name: key, type: 'project', description: fact.slice(0, 80), content: fact, ...(ask[1] ? { scope: ask[1] === '团队' ? 'team' : 'own' } : {}) })]
     }
-    if ((ask = /^User: 忘掉\s*[:：]?\s*(.+)$/.exec(userLine)) && tools.has('bot_forget')) return leads ? [tool('bot_forget', { entry: ask[1].trim() })] : [text('[PASS]')]
-    if ((ask = /^User: 回忆(?:\s+(.+))?$/.exec(userLine)) && tools.has('bot_recall')) return [tool('bot_recall', ask[1] ? { query: ask[1].trim() } : {})]
+    if ((ask = /^User: 忘掉\s*[:：]?\s*(.+)$/.exec(userLine)) && tools.has('memory_delete')) return leads ? [tool('memory_delete', { file: mockMemoryFile(ask[1].trim()) })] : [text('[PASS]')]
+    if ((ask = /^User: 回忆(?:\s+(.+))?$/.exec(userLine)) && tools.has('memory_list')) return [tool('memory_list', {})]
     // Group Sessions: the frozen brief is in the Session's first message, the lookup a tool.
     if ((ask = /查能力\s*(\S*)/.exec(userLine))) return [text(capabilityReport(me, tools, messages, ask[1]))]
     if ((ask = /查私聊\s*(\S*)/.exec(userLine))) return [tool('read_own_chat', ask[1] ? { query: ask[1] } : {})]
@@ -526,11 +556,13 @@ function decide(body) {
   }
   if ((order = /^看群\s*(.+)$/.exec(userText))) return [tool('read_group_chat', { group: order[1].trim() })]
   // Memory: 记住[@话题] 事实 · 团队记住 事实 · 忘掉 事实 · 回忆 [词]
-  if ((order = /^(团队)?记住(?:@(\S+))?\s*[:：]?\s*(.+)$/.exec(userText)) && tools.has('bot_remember')) {
-    return [tool('bot_remember', { text: order[3].trim(), ...(order[2] ? { topic: order[2] } : {}), ...(order[1] ? { scope: 'team' } : {}) })]
+  if ((order = /^(团队)?记住(?:@(\S+))?\s*[:：]?\s*(.+)$/.exec(userText)) && tools.has('memory_write')) {
+    const fact = order[3].trim()
+    const key = order[2] || fact.slice(0, 32)
+    return [tool('memory_write', { file: mockMemoryFile(key), name: key, type: 'project', description: fact.slice(0, 80), content: fact, ...(order[1] ? { scope: 'team' } : {}) })]
   }
-  if ((order = /^忘掉\s*[:：]?\s*(.+)$/.exec(userText)) && tools.has('bot_forget')) return [tool('bot_forget', { entry: order[1].trim() })]
-  if ((order = /^回忆(?:\s+(.+))?$/.exec(userText)) && tools.has('bot_recall')) return [tool('bot_recall', order[1] ? { query: order[1].trim() } : {})]
+  if ((order = /^忘掉\s*[:：]?\s*(.+)$/.exec(userText)) && tools.has('memory_delete')) return [tool('memory_delete', { file: mockMemoryFile(order[1].trim()) })]
+  if ((order = /^回忆(?:\s+(.+))?$/.exec(userText)) && tools.has('memory_list')) return [tool('memory_list', {})]
   if ((order = /^搜索\s*[:：]\s*([^\n]+)/.exec(userText)) && tools.has('web_search')) return [tool('web_search', { queries: order[1].trim().split(/\s*[|｜]\s*/) })]
   if ((order = /^进目录\s+(.+)$/.exec(userText)) && tools.has('working_directory')) return [tool('working_directory', { cd: order[1].trim() })]
   if (/^看(?:网页|页面)/.test(userText) && tools.has('read_browser')) return [tool('read_browser', {})]

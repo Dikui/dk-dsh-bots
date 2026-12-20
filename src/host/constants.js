@@ -84,7 +84,7 @@ export const TEAM_TOOLS = [
   'create_group', 'update_group', 'delete_group', 'group_todo', 'post_to_group', 'group_schedule_create', 'schedule_script', 'ask_user', 'show_view',
   'request_secret', 'list_secrets', VAULT_SHELL_TOOL, 'group_relay', 'read_own_chat',
   'propose_bot_config',
-  'read_group_chat', 'bot_remember', 'bot_forget', 'bot_recall',
+  'read_group_chat', 'memory_list', 'memory_read', 'memory_write', 'memory_delete',
   'list_capabilities', 'save_capability', 'delete_capability',
   'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task',
 ]

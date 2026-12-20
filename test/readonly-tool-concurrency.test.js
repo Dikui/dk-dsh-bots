@@ -402,9 +402,6 @@ test('only the four verified core tools plus Embedded Memory tools carry a class
     'memory_write',
     'memory_delete',
     'history_search',
-    'bot_remember',
-    'bot_forget',
-    'bot_recall',
   ])
   for (const tool of env.rt.teamTools) {
     if (classified.has(tool.name) || embeddedMemoryClassified.has(tool.name)) {
@@ -416,7 +413,8 @@ test('only the four verified core tools plus Embedded Memory tools carry a class
   const excluded = [
     ['list_bots', {}],
     ['list_bot_models', {}],
-    ['bot_remember', { text: 'x' }],
+    ['memory_write', { name: 'x', type: 'project', description: 'x', content: 'x' }],
+    ['memory_delete', { file: 'x.md' }],
     ['read_own_chat', {}],
     ['read_group_chat', {}],
     ['list_secrets', {}],

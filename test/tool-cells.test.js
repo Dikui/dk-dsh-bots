@@ -301,11 +301,13 @@ const BRANCHES = [
   ['forget', { args: { scope: 'Chief' }, content: 'Removed from Chief memory.' }, /Memory updated/],
   ['bot_remember', { args: { scope: 'Chief' }, content: 'Saved to Chief memory.' }, /Memory updated/],
   ['bot_forget', { args: { scope: 'Chief' }, content: 'Removed from Chief memory.' }, /Memory updated/],
+  ['memory_write', { args: { scope: 'Chief' }, content: JSON.stringify({ saved: true, scopeKey: 'bot:chief', file: 'note.md', type: 'project', name: 'Note' }) }, /Memory updated/],
+  ['memory_delete', { args: { scope: 'Chief' }, content: JSON.stringify({ deleted: true, scopeKey: 'bot:chief', file: 'note.md' }) }, /Memory updated/],
 ]
 const rosterFor = callId => team({ questions: { chief: question(callId) }, secretRequests: { chief: [request(callId)] } })
 
 test('every call ToolCell draws shows the same nested in a PTC program as on its own', () => {
-  assert.equal(BRANCHES.length, 17)
+  assert.equal(BRANCHES.length, 19)
   for (const [name, options, expected] of BRANCHES) {
     const native = shown(call(name, 'direct', options), { roster: rosterFor('direct') })
     assert.match(native, expected, `${name} on its own`)
@@ -517,7 +519,7 @@ test('a memory write that failed says so, and opens the memory it meant to chang
 })
 
 test('a removal that failed says it could not remove the entry, and why', () => {
-  for (const name of ['bot_forget', 'forget']) {
+  for (const name of ['memory_delete', 'bot_forget', 'forget']) {
     const line = memoryLine(failedWrite(name, {}, 'memory/no-match', 'No entry in your memory matches "tea".'), {})
     assert.match(text(line), /Couldn't remove from memory/)
     assert.match(text(line), /No saved entry matched/)
@@ -532,9 +534,43 @@ test('the reason follows the kind of failure, not the words of the host', () => 
   assert.match(reason('memory/no-match'), /No saved entry matched/)
   assert.match(reason('memory/refused'), /The memory refused this change/)
   assert.match(reason('memory/denied'), /The memory refused this change/)
+  assert.match(reason('MEMORY_SCOPE_ERROR'), /The memory refused this change/)
+  assert.match(reason('SECRET_DETECTED'), /The memory refused this change/)
   assert.match(reason('memory/failed'), /The memory could not be changed/)
   // A failure this interface does not know still says what happened, in short.
   assert.match(reason('memory/bot-gone'), /The memory could not be changed/)
+})
+
+test('a memory_delete that removed nothing says the memory did not change', () => {
+  const line = memoryLine(call('memory_delete', 'memory_delete:1', { content: JSON.stringify({ deleted: false, scopeKey: 'bot:chief', file: 'missing.md' }) }), {})
+  assert.match(text(line), /Memory not changed/)
+})
+
+test('memory_write resolves bot: and group: scopeKey for label and panel click', () => {
+  const opened = []
+  const actions = { openMemory: id => opened.push(id) }
+  const cross = show(call('memory_write', 'memory_write:1', {
+    args: { scope_id: 'bot:writer' },
+    content: JSON.stringify({ saved: true, scopeKey: 'bot:writer', file: 'a.md' }),
+  }), { sessionId: 'chief', actions })
+  assert.match(text(cross), /Updated Writer's memory/)
+  lineButtons(cross)[0].props.onClick()
+  assert.deepEqual(opened, ['writer'])
+
+  for (const args of [{ scope: 'group' }, {}]) {
+    const groupOut = show(call('memory_write', 'memory_write:2', {
+      args,
+      content: JSON.stringify({ saved: true, scopeKey: 'group:room', file: 'a.md' }),
+    }), { sessionId: 'room', actions })
+    assert.match(text(groupOut), /Memory updated/)
+    lineButtons(groupOut)[0].props.onClick()
+  }
+  assert.deepEqual(opened, ['writer', 'room', 'room'])
+
+  const failed = memoryLine(failedWrite('memory_write', { scope_id: 'bot:writer' }, 'MEMORY_SCOPE_ERROR', 'Denied'), { sessionId: 'chief', actions })
+  assert.match(text(failed), /Couldn't save to memory · The memory refused this change/)
+  lineButtons(failed)[0].props.onClick()
+  assert.deepEqual(opened, ['writer', 'room', 'room', 'writer'])
 })
 
 test('a write with nothing in it says what is missing', () => {

@@ -81,7 +81,7 @@ function toAuthorParamSpec(jsonSchema) {
   return spec
 }
 
-function adaptEngineTool(rawDef) {
+function adaptEngineTool(rawDef, beforeExecute) {
   return defineTool({
     name: rawDef.name,
     description: rawDef.description,
@@ -94,6 +94,7 @@ function adaptEngineTool(rawDef) {
       if (isWorkerSession(sessionId)) {
         throw Object.assign(new Error('Workers have no memory authorization.'), { code: 'MEMORY_SCOPE_ERROR' })
       }
+      await beforeExecute?.(rawDef, args, exec)
       const result = await rawDef.execute(args, exec)
       return typeof result === 'string' ? result : JSON.stringify(result)
     },
@@ -1756,194 +1757,23 @@ function mountEngine(rt, candidate) {
       if (rawTools.length !== names.length || names.some(name => !rawTools.some(t => t.name === name && typeof t.execute === 'function'))) {
         throw new Error('Invalid memory tool definitions')
       }
-      adaptedTools = rawTools.map(adaptEngineTool)
+      const beforeToolExecute = async (rawDef, args, exec) => {
+        await rt.load?.()
+        const action = rawDef.name === 'memory_list' ? 'list'
+          : rawDef.name === 'memory_read' ? 'read'
+            : rawDef.name === 'memory_delete' ? 'delete'
+              : 'write'
+        const resolved = resolveScopeForTool(args, exec, action)
+        const scopes = resolved?.scopes ?? (resolved?.scope ? [resolved.scope] : [])
+        if (scopes.some(scope => scope?.kind === 'group')) await rt.loadSecrets?.()
+      }
+      adaptedTools = rawTools.map(rawDef => adaptEngineTool(rawDef, beforeToolExecute))
     } catch (error) {
       handle?.dispose?.()
       throw error
     }
     hostHandle = handle
-    const botMemoryTools = candidate.embedded ? createBotMemoryAdapters() : []
-    const exposedTools = [...adaptedTools, ...botMemoryTools]
-
-    // Keep the public Bot memory tool names and their user-facing authorization
-    // rules while storing entries through the bundled engine. The raw entry
-    // tools above remain available for the engine's own file-oriented workflow.
-    function createBotMemoryAdapters() {
-      const toolError = (message, code = 'memory/refused') => Object.assign(new Error(message), { code })
-      const sessionOf = exec => exec?.agent?.session?.id ?? exec?.agent?.id
-      const targetFor = async (args, exec, action) => {
-        const sessionId = sessionOf(exec)
-        if (isWorkerSession(sessionId)) throw toolError('Workers have no memory authorization.', 'MEMORY_SCOPE_ERROR')
-        if (!hostHandle) throw toolError('Memory engine is unavailable.', 'memory/failed')
-        await rt.load?.()
-        const resolved = resolveScopeForTool(args, exec, action)
-        if (resolved?.error) throw toolError(resolved.error, 'MEMORY_SCOPE_ERROR')
-        return { sessionId, ...resolved }
-      }
-      const checkedText = raw => {
-        const text = cleanEntry(raw ?? '')
-        if (text === '') throw toolError('Write the entry to save.', 'memory/empty')
-        if (text.length > MEMORY_LIMITS.entry) throw toolError(`An entry holds at most ${MEMORY_LIMITS.entry} characters; this one has ${text.length}.`, 'memory/refused')
-        if (secretGuard(text)) throw toolError('This looks like a key, token, password, or ID number, which memory never keeps.', 'memory/refused')
-        return text
-      }
-      const writeEntry = async (scope, input, opts) => {
-        try {
-          return await hostHandle.write(scope, input, opts)
-        } catch (errorValue) {
-          if (errorValue?.code === 'SECRET_DETECTED') {
-            throw toolError('This looks like a key, token, password, or ID number, which memory never keeps.', 'memory/refused')
-          }
-          throw errorValue
-        }
-      }
-      const findEntry = (memories, needle) => {
-        const raw = String(needle ?? '').trim()
-        if (!raw) return undefined
-        return memories.find(m => m.content.trim() === raw) ??
-          memories.find(m => m.name.trim() === raw) ??
-          memories.find(m => m.content.includes(raw)) ??
-          memories.find(m => m.name.includes(raw))
-      }
-      const topicStem = topic => slugFileFromTopic(String(topic ?? '').trim()).replace(/\.md$/i, '')
-      const inTopic = (memory, topic) => {
-        const stem = topicStem(topic)
-        return !stem || memory.file === `${stem}.md` || memory.file.startsWith(`${stem}-`)
-      }
-      const freeFile = (topic, text, listed) => {
-        const base = slugFileFromTopic(String(topic ?? '').trim() || text)
-        if (!listed.some(m => m.file === base)) return base
-        const stem = base.replace(/\.md$/i, '')
-        for (let n = 2; ; n += 1) {
-          const candidate = `${stem}-${n}.md`
-          if (!listed.some(m => m.file === candidate)) return candidate
-        }
-      }
-      const turnOf = sessionId => rt.live?.get(sessionId)?.turn
-
-      return [
-        defineTool({
-          name: 'bot_remember',
-          description: 'Save one durable entry to memory, or replace an existing entry with a corrected fact.',
-          parameters: {
-            text: { type: 'string', required: true, description: 'One self-contained fact or preference to remember.' },
-            replace: { type: 'string', description: 'Text of an existing entry this one replaces.' },
-            topic: { type: 'string', description: 'Optional subject used to group related entries.' },
-            until: { type: 'string', description: 'Optional YYYY-MM-DD day when a temporary arrangement stops holding.' },
-            pin: { type: 'boolean', description: 'Keep this entry permanently unless the user explicitly changes it.' },
-            always: { type: 'boolean', description: 'Keep a team entry in what every Bot sees.' },
-            scope: { type: 'string', description: 'Optional own, group, team, or another Bot scope.' },
-          },
-          output,
-          isConcurrencySafe: () => false,
-          async execute(args, exec) {
-            const resolved = await targetFor(args, exec, 'write')
-            const text = checkedText(args?.text)
-            const scope = resolved.scope
-            const listed = await hostHandle.list(scope)
-            const replacement = String(args?.replace ?? '').trim()
-            if (replacement) {
-              const existing = findEntry(listed.memories, replacement)
-              if (!existing) throw toolError(`No memory entry matches "${replacement}". Save it without replace to add it.`, 'memory/no-match')
-              const written = await writeEntry(scope, {
-                file: existing.file,
-                name: existing.name,
-                type: existing.type || 'project',
-                description: text.replace(/\s+/g, ' ').slice(0, 110),
-                content: text,
-                pinned: args?.pin === true ? true : Boolean(existing.pinned),
-              }, { source: 'bot_remember', sessionId: resolved.sessionId, turn: turnOf(resolved.sessionId) })
-              return `Updated in ${scope.label}: ${written.content}. Other conversations see it at their next step; bot_recall finds it now.`
-            }
-            const written = await writeEntry(scope, {
-              file: freeFile(args?.topic, text, listed.memories),
-              name: String(args?.topic ?? '').trim() || text.slice(0, 48),
-              type: 'project',
-              description: text.replace(/\s+/g, ' ').slice(0, 110),
-              content: text,
-              ...(args?.pin === true ? { pinned: true } : {}),
-            }, { source: 'bot_remember', sessionId: resolved.sessionId, turn: turnOf(resolved.sessionId) })
-            return `Saved in ${scope.label}: ${written.content}. Other conversations see it at their next step; bot_recall finds it now.`
-          },
-        }),
-        defineTool({
-          name: 'bot_forget',
-          description: 'Remove one saved memory entry when it is wrong or no longer true.',
-          parameters: {
-            entry: { type: 'string', required: true, description: 'The entry text, or a part only it contains.' },
-            topic: { type: 'string', description: 'Optional subject that limits which entries are searched.' },
-            always: { type: 'boolean', description: 'Target a team entry that every Bot sees.' },
-            scope: { type: 'string', description: 'Optional own, group, team, or another Bot scope.' },
-          },
-          output,
-          isConcurrencySafe: () => false,
-          async execute(args, exec) {
-            const resolved = await targetFor(args, exec, 'write')
-            const scope = resolved.scope
-            const listed = await hostHandle.list(scope)
-            const candidates = args?.topic ? listed.memories.filter(m => inTopic(m, args.topic)) : listed.memories
-            const existing = findEntry(candidates, args?.entry)
-            if (!existing) throw toolError(`Nothing in ${scope.label} matches "${String(args?.entry ?? '').trim()}".`, 'memory/no-match')
-            const removed = await hostHandle.delete(scope, existing.file, {
-              archive: true,
-              source: 'bot_forget',
-              sessionId: resolved.sessionId,
-              turn: turnOf(resolved.sessionId),
-            })
-            if (!removed) throw toolError('That entry changed or was already removed.', 'memory/no-match')
-            return `Removed from ${scope.label}: ${existing.content.trim()}. The change log keeps a copy.`
-          },
-        }),
-        defineTool({
-          name: 'bot_recall',
-          description: 'Search saved memory or read a topic, including entries saved after this conversation began.',
-          parameters: {
-            query: { type: 'string', description: 'Words to look for, separated by spaces.' },
-            topic: { type: 'string', description: 'Optional subject to read.' },
-            scope: { type: 'string', description: 'Optional own, group, team, or another Bot scope.' },
-          },
-          output,
-          isConcurrencySafe: () => true,
-          async execute(args, exec) {
-            const resolved = await targetFor(args, exec, 'read')
-            const scopes = resolved.scopes ?? [resolved.scope]
-            if (scopes.some(scope => scope.kind === 'group')) await rt.loadSecrets?.()
-            const query = String(args?.query ?? '').trim()
-            const topic = String(args?.topic ?? '').trim()
-            const terms = [...new Set(query.toLowerCase().split(/\s+/).filter(Boolean))]
-            const loaded = []
-            for (const scope of scopes) {
-              const listed = await hostHandle.list(scope)
-              loaded.push({ scope, listed })
-            }
-            const labels = loaded.map(item => item.listed.label).join(', ')
-            if (topic) {
-              const found = loaded.flatMap(({ scope, listed }) =>
-                listed.memories.filter(m => inTopic(m, topic)).map(m => ({ scope, memory: m })),
-              )
-              if (found.length === 0) return `No topic [[${topic}]] in ${labels}.`
-              return `Topic [[${topic}]] in ${labels}:\n${found.map(({ scope, memory }) => `[${scope.label}] ${memory.content.trim()}`).join('\n\n')}`
-            }
-            if (query) {
-              const hits = []
-              for (const { scope, listed } of loaded) {
-                for (const memory of listed.memories) {
-                  const haystack = `${memory.name}\n${memory.description}\n${memory.content}`.toLowerCase()
-                  const count = terms.filter(term => haystack.includes(term)).length
-                  if (count > 0) hits.push({ scope, memory, count })
-                }
-              }
-              if (hits.length === 0) return `Nothing in ${labels} mentions "${query}".`
-              hits.sort((a, b) => b.count - a.count || (Date.parse(b.memory.modified) || 0) - (Date.parse(a.memory.modified) || 0))
-              return `Entries matching "${query}" in ${labels}:\n${hits.map(({ scope, memory }) => `[${scope.label}] ${memory.content.trim()}`).join('\n\n')}`
-            }
-            const entries = loaded.flatMap(({ scope, listed }) => listed.memories.map(memory => ({ scope, memory })))
-            if (entries.length === 0) return `No memory entries saved in ${labels}.`
-            return entries.map(({ scope, memory }) => `[${scope.label}] ${memory.content.trim()}`).join('\n\n')
-          },
-        }),
-      ]
-    }
+    const exposedTools = adaptedTools
     // Narrow project-scoped facade for approved Worker knowledge. Workers get
     // no raw engine handle or arbitrary scope selector, and only the bundled
     // engine exposes this surface. Grant/approval checks belong to the caller.
@@ -1994,10 +1824,6 @@ function mountEngine(rt, candidate) {
       for (const off of subscriptions) off?.()
       try { handle.dispose() } catch (error) { rt.warn?.('Memory engine dispose failed: %s', error.message) }
       for (const def of exposedTools) rt.removeTeamTool?.(def.name)
-      for (const def of rt.builtinMemoryTools ?? []) rt.addTeamTool?.(def)
-    }
-    for (const name of ['bot_remember', 'bot_forget', 'bot_recall']) {
-      rt.removeTeamTool?.(name)
     }
     for (const def of exposedTools) {
       rt.addTeamTool?.(def)

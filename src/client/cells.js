@@ -759,6 +759,18 @@ const MEMORY_TEAM = /^(team|团队|共享)$/i
 const MEMORY_OWN = /^(own|me|mine|self|yours?|自己|我)$/i
 const MEMORY_GROUP = /^(group|this group|群|本群|群聊)$/i
 
+function parseMemoryEngineResult(tool, result) {
+  if ((tool !== 'memory_write' && tool !== 'memory_delete') || typeof result !== 'string') return null
+  const text = result.trim()
+  if (!text.startsWith('{')) return null
+  try {
+    const parsed = JSON.parse(text)
+    return parsed !== null && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 // Why a memory write changed nothing, in the interface language. The host's own
 // words stay in the tool record: they can name the entries that were asked
 // about, and the notice does not repeat them.
@@ -768,7 +780,9 @@ function memoryFailure(code) {
     case 'memory/empty': return t('Write something to save')
     case 'memory/no-match': return t('No saved entry matched')
     case 'memory/refused':
-    case 'memory/denied': return t('The memory refused this change')
+    case 'memory/denied':
+    case 'MEMORY_SCOPE_ERROR':
+    case 'SECRET_DETECTED': return t('The memory refused this change')
     // A write that broke, and any failure this interface does not know.
     default: return t('The memory could not be changed')
   }
@@ -781,32 +795,57 @@ function MemoryEvent({ sessionId, scope, tool, result, failed, code, roster, act
   const self = roster.byId[sessionId]
   const room = roster.roomsById[sessionId]
   const named = String(scope ?? '').trim()
-  const team = MEMORY_TEAM.test(named)
-  const other = team || named === '' ? undefined : findBot(named)
-  const target = other && other.id !== self?.id ? other : self
-  // The panel that shows the memory: the Bot's own, the group's in a group chat,
-  // or none when the scope names a Bot that is not there.
-  const panel = team ? self?.id
-    : MEMORY_OWN.test(named) ? self?.id
-      : MEMORY_GROUP.test(named) ? room?.id
-        : named === '' ? (room?.id ?? self?.id)
-          : other?.id
+  const parsed = parseMemoryEngineResult(tool, result)
+  const resultKey = typeof parsed?.scopeKey === 'string' ? parsed.scopeKey.trim() : ''
+  const botRef = (raw) => {
+    if (!raw) return undefined
+    if (raw.startsWith('bot:')) {
+      const id = raw.slice(4)
+      return roster.byId[id] ?? findBot(id)
+    }
+    return findBot(raw)
+  }
+  const roomRef = raw => raw.startsWith('group:') ? roster.roomsById[raw.slice(6)] : undefined
+  const team = resultKey === 'team' || (resultKey === '' && MEMORY_TEAM.test(named))
+  const resultRoom = roomRef(resultKey) ?? (resultKey === '' ? (roomRef(named) ?? (MEMORY_GROUP.test(named) ? room : (named === '' && !self ? room : undefined))) : undefined)
+  const resultBot = resultKey.startsWith('bot:') ? botRef(resultKey) : undefined
+  const other = team || resultKey !== '' || named === '' || MEMORY_OWN.test(named) || MEMORY_GROUP.test(named) || named.startsWith('group:') ? undefined : botRef(named)
+  const targetBot = resultBot ?? (other && other.id !== self?.id ? other : self)
+  // The panel that shows the memory: authoritative engine scopeKey when present,
+  // otherwise the requested scope or current conversation.
+  const panel = resultKey === 'team' ? (self?.id ?? room?.id)
+    : resultKey.startsWith('group:') ? resultRoom?.id
+      : resultKey.startsWith('bot:') ? resultBot?.id
+        : team ? (self?.id ?? room?.id)
+          : MEMORY_OWN.test(named) ? self?.id
+            : MEMORY_GROUP.test(named) ? room?.id
+              : named.startsWith('group:') ? roomRef(named)?.id
+                : named === '' ? (room?.id ?? self?.id)
+                  : botRef(named)?.id
   if (!failed && MEMORY_ALREADY.test(result)) {
     // The entry was there already: a quiet line, and the panel shows it.
     return h('div', { className: 'bt-event' },
       panel === undefined ? h('span', null, h(MemoryIcon), t('Already saved')) : h('button', { type: 'button', onClick: () => actions.openMemory(panel) }, h(MemoryIcon), t('Already saved')))
   }
-  if (!failed && MEMORY_SAVED.test(result)) {
-    if (!target) return h(CellEmpty)
-    const label = team ? t('Team memory updated') : target === self ? t('Memory updated') : t("Updated {name}'s memory", { name: target.name })
+  const engineChanged = tool === 'memory_write' ? parsed?.saved === true : tool === 'memory_delete' ? parsed?.deleted === true : false
+  if (!failed && (MEMORY_SAVED.test(result) || engineChanged)) {
+    if (panel === undefined) return h(CellEmpty)
+    const changedBot = resultKey.startsWith('bot:')
+      ? resultBot
+      : (resultKey === '' && !resultRoom ? targetBot : undefined)
+    const label = team
+      ? t('Team memory updated')
+      : changedBot && changedBot.id !== self?.id
+        ? t("Updated {name}'s memory", { name: changedBot.name })
+        : t('Memory updated')
     return h('div', { className: 'bt-event' },
-      h('button', { type: 'button', title: result, onClick: () => actions.openMemory(target.id) }, h(MemoryIcon), label))
+      h('button', { type: 'button', title: result, onClick: () => actions.openMemory(panel) }, h(MemoryIcon), label))
   }
   // Nothing was saved. The reason is a short line of our own; what the host
   // said stays in the tool record.
   const reason = memoryFailure(code)
   const label = failed
-    ? ((tool === 'forget' || tool === 'bot_forget') ? t("Couldn't remove from memory") : t("Couldn't save to memory"))
+    ? ((tool === 'forget' || tool === 'bot_forget' || tool === 'memory_delete') ? t("Couldn't remove from memory") : t("Couldn't save to memory"))
     : t('Memory not changed')
   return h('div', { className: 'bt-event bt-event-error', role: 'status', title: code },
     h('span', null, h(MemoryIcon), label),
@@ -1998,10 +2037,14 @@ function toolActivity(name, arg, findBot, self) {
     case 'list_bots': return { label: t('Checking the team'), state: 'searching' }
     case 'read_group_chat': return { label: t('Reading {name}', { name: arg('group') ?? t('a group chat') }), state: 'searching' }
     case 'read_own_chat': return { label: t('Looking back through the chat'), state: 'searching' }
+    case 'memory_write':
     case 'bot_remember':
     case 'remember': return { label: t('Saving to memory'), state: 'working' }
+    case 'memory_delete':
     case 'bot_forget':
     case 'forget': return { label: t('Updating memory'), state: 'working' }
+    case 'memory_list':
+    case 'memory_read':
     case 'bot_recall':
     case 'recall': return { label: t('Checking memory'), state: 'searching' }
     default:
@@ -2415,7 +2458,7 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
 
 // The calls ToolCell draws. A PTC program (`run_code`) dispatches the real tools as
 // its sub-calls, so a call draws by its own name wherever it sits in the tree.
-const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'propose_bot_config', 'ask_user_question', 'show_view', 'browser_handoff', 'read_group_chat', 'bot_remember', 'bot_forget', 'remember', 'forget'])
+const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'propose_bot_config', 'ask_user_question', 'show_view', 'browser_handoff', 'read_group_chat', 'memory_write', 'memory_delete', 'bot_remember', 'bot_forget', 'remember', 'forget'])
 // Calls whose card a dock above the composer carries when the call is not drawn.
 const CARDS = new Set(['ask_user', 'request_secret', 'propose_bot_config', 'show_view', 'browser_handoff'])
 export const isBotTool = name => DRAWN.has(name)
@@ -2552,11 +2595,13 @@ function renderCall(call, { sessionId, roster, actions, useRoster, useUi, useWor
       const room = (Array.isArray(roster?.rooms) ? roster.rooms : []).find(entry => entry?.name === arg('group'))
       return room ? h(GroupEvent, { prefix: t('Read'), room, roster, actions }) : h(CellEmpty)
     }
+    case 'memory_write':
+    case 'memory_delete':
     case 'bot_remember':
     case 'remember':
     case 'bot_forget':
     case 'forget':
-      return done ? h(MemoryEvent, { sessionId, scope: arg('scope'), tool, result: contentText(call.content), failed: call.isError === true, code: call.error?.code, roster, actions, findBot }) : h(CellEmpty)
+      return done ? h(MemoryEvent, { sessionId, scope: arg('scope') ?? arg('scope_id'), tool, result: contentText(call.content), failed: call.isError === true, code: call.error?.code, roster, actions, findBot }) : h(CellEmpty)
     default:
       return h(CellEmpty)
   }

@@ -166,10 +166,12 @@ test('1. private memoryEngine takes over tools and prompt guidance while preserv
   assert.equal(rt.externalMemoryBridge?.engineId, 'dk-dsh-mem')
 
   const names = rt.teamTools.map(d => d.name)
-  for (const expected of ['memory_list', 'memory_read', 'memory_write', 'memory_delete', 'read_own_chat', 'bot_remember', 'bot_forget', 'bot_recall']) {
+  for (const expected of ['memory_list', 'memory_read', 'memory_write', 'memory_delete', 'read_own_chat']) {
     assert.ok(names.includes(expected), `expected tool ${expected}`)
   }
-  assert.ok(!names.includes('history_search'), 'did not expect tool history_search')
+  for (const removed of ['history_search', 'bot_remember', 'bot_forget', 'bot_recall']) {
+    assert.ok(!names.includes(removed), `did not expect tool ${removed}`)
+  }
   assert.equal(typeof rt.botShot, 'function')
 
   const prompt = section('b2')
