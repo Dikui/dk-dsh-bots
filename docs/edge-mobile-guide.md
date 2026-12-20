@@ -1,0 +1,102 @@
+# `dk-dsh-bots` 内置移动 Web（PWA）与极简公网接入指南
+
+本文档对应内置 Edge 网关（`src/edge/` + `src/host/edge-gateway.js` + `bin/edge-cli.mjs`）：
+- 不再拆分独立插件包或独立常驻中台目录；
+- 直接复用现有桌面版 DeepSeek Harness，通过 `$DSH_HOME/dk-dsh-gateway/config.json` 开关按需启停；
+- 公网反向代理（如 Caddy）与加密隧道（如 `frps` / `frpc`）仅回源本机 `127.0.0.1:17900`。
+
+## 1. 在现有桌面版 DSH 中开启内置网关
+
+网关默认**关闭**（零 SQLite、零监听端口、零事件监听器）。需要对外开放时执行：
+
+```bash
+EDGE_CLI="node <repo-path>/bin/edge-cli.mjs"
+
+# 1. 开启内置网关开关（写入 ~/.dsh/dk-dsh-gateway/config.json，重启桌面版 DSH 后生效）
+$EDGE_CLI enable --port 17900
+
+# 2. 新增成员、签发 Token、授权白名单 Bot（未授权 Bot 一律 404）
+$EDGE_CLI user add --id alice --name Alice --rate 30 --daily 200 --concurrent 4
+$EDGE_CLI token create --user alice --label iphone
+$EDGE_CLI grant add --user alice --bot <botId>
+
+# 3. 可选：绑定私有 Bark 推送（--web-url 指向移动 Web，点击通知直达对应 Bot 对话）
+$EDGE_CLI push set --user alice \
+  --url "https://push.example.com/<deviceKey>" \
+  --privacy preview \
+  --web-url "https://bot.example.com"
+$EDGE_CLI push test --user alice
+
+# 4. 状态与关闭
+$EDGE_CLI status
+$EDGE_CLI disable
+```
+
+> 安全提醒：开放给外网成员的 Bot 请在桌面版 DSH 中关闭宿主机写盘与 Shell 权限，并为该 Bot 指定独立工作目录。DSH 桌面/管理面 `3180` 绝不接入公网隧道。
+
+## 2. 移动 Web（PWA）与 iOS「添加到主屏幕」
+
+访问 `https://bot.example.com/`（或本地预览 `http://127.0.0.1:17910/`）：
+1. 在 Safari 打开页面 → 粘贴个人 `dke_live_...` Token 登录（Token 仅存当前设备 `localStorage`）。
+2. 点 Safari 底部「分享」→「添加到主屏幕」，获得全屏安全区原生体验（无地址栏、明暗自适应）。
+3. **支持能力**：
+   - Bot 列表卡片（`GET /v1/sync`）：运行态绿点、角色徽标、最新消息预览；
+   - 对话流（`GET /v1/bots/:botId/messages`）：安全 Markdown（标题/粗体/列表/代码块复制/表格）与图片灯箱；
+   - 双向无限历史分页：首屏默认加载最新 30 条，上滑或点击「加载更早消息」按 `before` 游标无限回翻（支持跨 `/new` 对话段分隔与零跳动锚定），切回前台时按 `after` + `hasMore` 自动正向追齐；
+   - 发文字 + 相册选图/拍照（前端缩放压缩 JPEG 转 `imageBase64` 直发）；
+   - `12s` 同步短等 + `202` 异步 `runId` 轮询，执行中支持「排队 / 插话打断（`steer`）」与「停止（`cancel`）」；
+   - 切回前台自动按正向游标增量拉取（积压多页时按 `hasMore` 连续追齐），兼容 `sessionChanged: true` 换段分隔提示；
+   - 支持 URL 深链 `?bot=<botId>&run=<runId>`，方便 Bark 点击直接跳回；
+   - 内置「设置与推送」抽屉可直接绑定并测试 Bark（支持跳回移动 Web 或拉起 iPhone 快捷指令）。
+
+## 3. 公网反向代理与隧道参考（Caddy + `frps` + Bark）
+
+将 `bot.example.com` 与 `push.example.com` 解析到公网入口机，使用 Caddy 自动签发 HTTPS 证书并仅放行 `/v1/*` 与静态 PWA 白名单：
+
+| 服务 | 监听地址 | 职责 |
+| :--- | :--- | :--- |
+| `caddy` | `*:80`、`*:443` | 自动 TLS / HTTP→HTTPS 跳转；仅放行 `/v1/*` 与静态 PWA 白名单 |
+| `frps` | `0.0.0.0:7000`（回环映射 `127.0.0.1:17900`） | 加密隧道回源本机 Mac 网关 |
+| `bark-server` | `127.0.0.1:8080` | 私有 Bark 推送中继 |
+
+`/etc/caddy/Caddyfile` 核心配置示例：
+
+```caddyfile
+bot.example.com {
+	request_body {
+		max_size 5MB
+	}
+	@api path /v1/*
+	handle @api {
+		header Cache-Control "no-store"
+		reverse_proxy 127.0.0.1:17900 {
+			flush_interval -1
+			transport http {
+				read_timeout 40s
+			}
+		}
+	}
+	@pwa path / /index.html /manifest.webmanifest /icon.svg /styles.css /markdown.js /app.js
+	handle @pwa {
+		reverse_proxy 127.0.0.1:17900
+	}
+	handle {
+		respond "Not Found" 404
+	}
+}
+
+push.example.com {
+	request_body {
+		max_size 256KB
+	}
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+## 4. 本地交互演示（不占 `17900`、不碰 `~/.dsh`）
+
+```bash
+node <repo-path>/src/edge/demo-server.mjs
+```
+
+打开 `http://127.0.0.1:17910/`，使用启动日志打印的临时演示 Token（也可通过环境变量 `DEMO_TOKEN=...` 指定）即可体验全部交互（普通回复、深度研究慢任务转 `202`、插话/停止、发图压缩、`/new` 换段、Bark 测试）。

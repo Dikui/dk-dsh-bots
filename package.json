@@ -37,6 +37,7 @@
     "plugin.js",
     "index.js",
     "src/host/",
+    "src/edge/",
     "src/client/agent-routes.js",
     "src/client/inks.js",
     "src/shared/",

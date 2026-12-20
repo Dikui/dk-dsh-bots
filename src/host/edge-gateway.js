@@ -1,0 +1,861 @@
+// Optional built-in edge gateway bridge directly on top of `rt`.
+// Disabled by default: creates no SQLite file, binds no port, and registers no listeners
+// unless enabled via `config.edgeGateway.enabled`, `DK_EDGE_GATEWAY=1`, or
+// `$DSH_HOME/dk-dsh-gateway/config.json` (`{ "enabled": true }`).
+import { randomUUID } from 'node:crypto'
+import { openTurnAt } from './aside.js'
+import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
+import { isUnreadableHistoryPartError } from './mobile.js'
+import { textOf } from './text.js'
+import { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT } from '../edge/server.js'
+import { defaultGatewayConfigPath, defaultGatewayDbPath, readGatewayConfig } from '../edge/store.js'
+
+const MAX_MESSAGE_LIMIT = 100
+const DEFAULT_MESSAGE_LIMIT = 30
+const SCAN_PAGE_SIZE = 100
+const BACKWARD_SCAN_MAX_PAGES = 20
+const FORWARD_SCAN_MAX_PAGES = 30
+const PREVIEW_MAX_LEN = 120
+const COMPLETED_TURN_KINDS = new Set(['completed', 'yielded', 'max-tokens'])
+const STOPPED_TURN_KINDS = new Set(['aborted', 'cancelled', 'stopped'])
+const BOT_TRIGGER_ROLES = new Set(['reply', 'report', 'task-report', 'ask_back', 'answer', 'request', 'kickoff'])
+
+function backendError(message, code = 'bot/invalid', status) {
+  return Object.assign(new Error(message), { code, ...(Number.isInteger(status) ? { status } : {}) })
+}
+
+function clipPreview(text) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (flat.length <= PREVIEW_MAX_LEN) return flat
+  return `${flat.slice(0, PREVIEW_MAX_LEN)}…`
+}
+
+export function encodeMessageCursor(sessionId, seq) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  const normalizedSeq = Number.isInteger(seq) && seq >= -1 ? seq : -1
+  return Buffer.from(JSON.stringify({ s: sessionId, q: normalizedSeq }), 'utf8').toString('base64url')
+}
+
+export function decodeMessageCursor(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null
+  try {
+    const parsed = JSON.parse(Buffer.from(raw.trim(), 'base64url').toString('utf8'))
+    if (
+      parsed === null
+      || typeof parsed !== 'object'
+      || typeof parsed.s !== 'string'
+      || parsed.s === ''
+      || !Number.isInteger(parsed.q)
+      || parsed.q < -1
+    ) {
+      return null
+    }
+    return { sessionId: parsed.s, afterSeq: parsed.q }
+  } catch {
+    return null
+  }
+}
+
+export function encodeOlderCursor(sessionId, beforeSeq = null) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  if (beforeSeq === null || beforeSeq === undefined) {
+    return Buffer.from(JSON.stringify({ d: 'b', s: sessionId }), 'utf8').toString('base64url')
+  }
+  if (!Number.isInteger(beforeSeq) || beforeSeq < 0) return null
+  return Buffer.from(JSON.stringify({ d: 'b', s: sessionId, b: beforeSeq }), 'utf8').toString('base64url')
+}
+
+export function decodeOlderCursor(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null
+  try {
+    const parsed = JSON.parse(Buffer.from(raw.trim(), 'base64url').toString('utf8'))
+    if (
+      parsed === null
+      || typeof parsed !== 'object'
+      || parsed.d !== 'b'
+      || typeof parsed.s !== 'string'
+      || parsed.s === ''
+    ) {
+      return null
+    }
+    if (parsed.b !== undefined && (!Number.isInteger(parsed.b) || parsed.b < 0)) {
+      return null
+    }
+    return { sessionId: parsed.s, beforeSeq: parsed.b ?? null }
+  } catch {
+    return null
+  }
+}
+
+function extractVisibleText(content, botTriggered) {
+  const blocks = Array.isArray(content) ? content : []
+  const text = blocks
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .filter(part => part.trim() !== '' && !shouldHideSilentText(part, botTriggered))
+    .join('\n')
+    .trim()
+  return text === HANDOFF_ACK ? '' : text
+}
+
+function isBotChatSession(rt, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return undefined
+  if (rt.taskOwners?.has?.(sessionId) || rt.groupOwners?.has?.(sessionId)) return undefined
+  return rt.chatOwners?.get?.(sessionId)
+}
+
+function normalizePartItems(partSessionId, rawItems) {
+  const list = Array.isArray(rawItems) ? rawItems : []
+  const counts = new Map()
+  const out = []
+  for (const item of list) {
+    if (!item || (item.kind !== 'user' && item.kind !== 'bot')) continue
+    const text = typeof item.text === 'string' ? item.text : ''
+    const seq = Number.isInteger(item.seq) ? item.seq : null
+    const turn = Number.isInteger(item.turn) ? item.turn : null
+    const time = Number.isFinite(item.time) ? item.time : null
+    let id
+    if (item.id !== undefined && item.id !== null && String(item.id) !== '') {
+      id = String(item.id)
+    } else if (seq !== null) {
+      const key = `${item.kind}:${seq}`
+      const occ = counts.get(key) ?? 0
+      counts.set(key, occ + 1)
+      id = occ === 0 ? `${partSessionId}:${item.kind}:${seq}` : `${partSessionId}:${item.kind}:${seq}:${occ}`
+    }
+    const imageCount = Number.isInteger(item.images) && item.images > 0
+      ? item.images
+      : Array.isArray(item.imageRefs) && item.imageRefs.length > 0
+        ? item.imageRefs.length
+        : 0
+    out.push({
+      ...(id !== undefined ? { id } : {}),
+      sessionId: partSessionId,
+      kind: item.kind,
+      seq,
+      turn,
+      text,
+      time,
+      ...(imageCount > 0 ? { imageCount } : {}),
+      ...(typeof item.requestId === 'string' && item.requestId !== '' ? { requestId: item.requestId } : {}),
+    })
+  }
+  return out
+}
+
+function makePartDivider(part) {
+  return {
+    id: `divider:${part.sessionId}`,
+    kind: 'divider',
+    sessionId: part.sessionId,
+    seq: null,
+    turn: null,
+    text: '已开启新对话段',
+    time: Number.isFinite(part.startedAt) ? part.startedAt : null,
+  }
+}
+
+function sanitizeBotView(rt, bot, previewCache, lastSeqCache) {
+  const sessionId = rt.chatOf?.(bot.id) ?? null
+  const work = rt.workView?.()?.[bot.id]
+  const liveAgent = sessionId ? rt.ctx?.get?.('agents')?.get?.(sessionId) ?? rt.ctx?.sessions?.get?.(sessionId) : undefined
+  const rawSeq = liveAgent?.session?.seq ?? liveAgent?.seq
+  const liveLastSeq = Number.isInteger(rawSeq) && rawSeq >= 0 ? rawSeq - 1 : undefined
+  const cachedSeq = lastSeqCache.get(bot.id)
+  const seq = liveLastSeq ?? cachedSeq ?? -1
+  return {
+    id: bot.id,
+    name: bot.name,
+    role: typeof bot.role === 'string' ? bot.role : '',
+    color: typeof bot.color === 'string' ? bot.color : null,
+    avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
+    running: Boolean(work) || rt.live?.get?.(sessionId)?.turn !== undefined,
+    lastPreview: previewCache.get(bot.id) ?? '',
+    cursor: sessionId ? encodeMessageCursor(sessionId, seq) : null,
+  }
+}
+
+function resolveEdgeSettings(rt) {
+  const cfg = rt.config?.edgeGateway && typeof rt.config.edgeGateway === 'object' ? rt.config.edgeGateway : {}
+  const fileCfg = readGatewayConfig(cfg.configPath ?? defaultGatewayConfigPath(rt.dshHome))
+  let enabled = false
+  if (typeof cfg.enabled === 'boolean') {
+    enabled = cfg.enabled
+  } else if (process.env.DK_EDGE_GATEWAY === '1' || process.env.DK_EDGE_GATEWAY === 'true') {
+    enabled = true
+  } else if (process.env.DK_EDGE_GATEWAY === '0' || process.env.DK_EDGE_GATEWAY === 'false') {
+    enabled = false
+  } else if (fileCfg.enabled === true) {
+    enabled = true
+  }
+  const rawPort = cfg.port ?? fileCfg.port ?? DEFAULT_EDGE_PORT
+  const port = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : DEFAULT_EDGE_PORT
+  return {
+    enabled,
+    host: cfg.host ?? fileCfg.host ?? DEFAULT_EDGE_HOST,
+    port,
+    dbPath: cfg.dbPath ?? fileCfg.dbPath ?? defaultGatewayDbPath(rt.dshHome),
+    onlyWhenWritable: cfg.onlyWhenWritable !== false,
+    allowInsecureLoopbackPush: cfg.allowInsecureLoopbackPush === true,
+  }
+}
+
+export function createRtBackend(rt) {
+  const { ctx } = rt
+  const listeners = new Set()
+  const leaseListeners = new Set()
+  const activeTurns = new Map()
+  const previewCache = new Map()
+  const lastSeqCache = new Map()
+
+  const emit = (event) => {
+    for (const listener of listeners) {
+      try { listener(event) } catch (error) { rt.warn?.('ds-bot: edge listener failed: %s', error?.message ?? error) }
+    }
+  }
+
+  const getHostState = () => {
+    const reason = rt.readOnly?.()
+    return {
+      writable: reason === undefined,
+      readOnlyReason: reason ?? null,
+      revision: Number.isInteger(rt.state?.revision) ? rt.state.revision : 0,
+    }
+  }
+
+  let lastWritable = getHostState().writable
+  let lastReason = getHostState().readOnlyReason
+  const notifyLeaseIfChanged = () => {
+    const next = getHostState()
+    if (next.writable === lastWritable && next.readOnlyReason === lastReason) return
+    lastWritable = next.writable
+    lastReason = next.readOnlyReason
+    for (const listener of leaseListeners) {
+      try { listener(next) } catch (error) { rt.warn?.('ds-bot: edge lease listener failed: %s', error?.message ?? error) }
+    }
+  }
+
+  const trackRequestId = (tracker, source) => {
+    if (!tracker || !source || typeof source !== 'object') return
+    if (typeof source.rpcId === 'string' && source.rpcId.trim() !== '') tracker.requestIds.add(source.rpcId.trim())
+    if (typeof source.idempotencyKey === 'string' && source.idempotencyKey.trim() !== '') tracker.requestIds.add(source.idempotencyKey.trim())
+  }
+
+  const offSessionEvent = ctx.on?.('session/event', (session, event) => {
+    const sessionId = session?.id
+    const botId = isBotChatSession(rt, sessionId)
+    if (botId === undefined || !event || typeof event !== 'object') return
+
+    if (Number.isInteger(event.seq)) {
+      const prev = lastSeqCache.get(botId)
+      if (prev === undefined || event.seq > prev) lastSeqCache.set(botId, event.seq)
+    }
+
+    const type = event.type
+    if (type === 'turn/start') {
+      const liveInfo = rt.live?.get?.(sessionId)?.info
+      const botTriggered = liveInfo?.kind === SOURCE_KIND
+        && liveInfo.audience !== 'user'
+        && rt.live?.get?.(sessionId)?.userInput !== true
+        && BOT_TRIGGER_ROLES.has(liveInfo.role)
+      const tracker = {
+        turn: Number.isInteger(event.data?.turn) ? event.data.turn : null,
+        requestIds: new Set(),
+        texts: [],
+        botTriggered,
+      }
+      activeTurns.set(sessionId, tracker)
+      emit({
+        type: 'turn.started',
+        botId,
+        sessionId,
+        turn: tracker.turn,
+        requestIds: [],
+        seq: Number.isInteger(event.seq) ? event.seq : null,
+        at: Date.now(),
+      })
+      return
+    }
+
+    if (type === 'user/message') {
+      let tracker = activeTurns.get(sessionId)
+      if (!tracker) {
+        tracker = {
+          turn: Number.isInteger(event.data?.turn) ? event.data.turn : null,
+          requestIds: new Set(),
+          texts: [],
+          botTriggered: false,
+        }
+        activeTurns.set(sessionId, tracker)
+      }
+      trackRequestId(tracker, event.data?.source)
+      const userText = textOf(event.data?.content)
+      if (userText.trim() !== '' && event.data?.source?.kind === 'user') {
+        previewCache.set(botId, clipPreview(userText))
+      }
+      return
+    }
+
+    if (type === 'assistant/message') {
+      const tracker = activeTurns.get(sessionId)
+      const text = extractVisibleText(event.data?.message?.content, tracker?.botTriggered === true)
+      if (text !== '') {
+        if (tracker) tracker.texts.push(text)
+        previewCache.set(botId, clipPreview(text))
+      }
+      return
+    }
+
+    if (type === 'turn/end') {
+      const tracker = activeTurns.get(sessionId)
+      activeTurns.delete(sessionId)
+      const reason = event.data?.reason
+      const kind = typeof reason?.kind === 'string' ? reason.kind : 'completed'
+      const eventType = COMPLETED_TURN_KINDS.has(kind)
+        ? 'turn.completed'
+        : STOPPED_TURN_KINDS.has(kind)
+          ? 'turn.stopped'
+          : 'turn.failed'
+      const reply = (tracker?.texts ?? []).join('\n\n').trim()
+      emit({
+        type: eventType,
+        botId,
+        sessionId,
+        turn: Number.isInteger(event.data?.turn) ? event.data.turn : (tracker?.turn ?? null),
+        requestIds: tracker ? [...tracker.requestIds] : [],
+        reply,
+        seq: Number.isInteger(event.seq) ? event.seq : null,
+        at: Date.now(),
+        ...(eventType === 'turn.failed'
+          ? {
+            error: {
+              code: typeof reason?.code === 'string' ? reason.code : kind,
+              message: typeof reason?.message === 'string' ? reason.message : 'Turn failed',
+            },
+          }
+          : {}),
+      })
+    }
+  })
+
+  const offSaved = rt.onSaved?.(() => { notifyLeaseIfChanged() })
+  const offAdopted = rt.onAdopted?.(() => { notifyLeaseIfChanged() })
+
+  const ensureLoaded = async () => {
+    await rt.load()
+    notifyLeaseIfChanged()
+  }
+
+  async function listBots() {
+    await ensureLoaded()
+    return Object.values(rt.state?.bots ?? {}).map(bot => sanitizeBotView(rt, bot, previewCache, lastSeqCache))
+  }
+
+  async function getBot(botId) {
+    await ensureLoaded()
+    const bot = rt.botOf?.(String(botId ?? ''))
+    if (!bot) return null
+    return sanitizeBotView(rt, bot, previewCache, lastSeqCache)
+  }
+
+  async function sendMessage({ botId, text = '', images = [], requestId, mode = 'queue' } = {}) {
+    await ensureLoaded()
+    const readOnly = rt.readOnly?.()
+    if (readOnly !== undefined) throw backendError(readOnly, 'bot/read-only')
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found')
+    const cleanText = typeof text === 'string' ? text.trim() : ''
+    const imageBlocks = Array.isArray(images)
+      ? images.map(img => ({
+        type: 'image',
+        mediaType: String(img.mediaType ?? ''),
+        data: String(img.data ?? ''),
+        ...(typeof img.name === 'string' && img.name !== '' ? { name: img.name } : {}),
+      }))
+      : []
+    if (cleanText === '' && imageBlocks.length === 0) {
+      throw backendError('Nothing to send', 'bot/invalid')
+    }
+    const reqId = typeof requestId === 'string' && requestId.trim() !== '' ? requestId.trim() : randomUUID()
+    const normalizedMode = mode === 'steer' ? 'steer' : 'queue'
+    const delivered = await rt.sendUser({
+      sessionId: id,
+      requestId: reqId,
+      callerSupplied: requestId !== undefined,
+      mode: normalizedMode,
+      content: [
+        ...(cleanText === '' ? [] : [{ type: 'text', text: cleanText }]),
+        ...imageBlocks,
+      ],
+    })
+    return {
+      botId: id,
+      sessionId: delivered?.sessionId ?? rt.chatOf?.(id) ?? null,
+      requestId: delivered?.requestId ?? reqId,
+      alreadyAdmitted: delivered?.alreadyAdmitted === true,
+      durable: delivered?.durable === true,
+    }
+  }
+
+  async function resolvePartBounds(part) {
+    const agent = await (rt.resolveLiveAgent ?? rt.resolveAgent)?.(part.sessionId)?.catch?.(() => undefined)
+    const liveSeq = agent?.session?.seq
+    const liveThroughSeq = Number.isInteger(liveSeq) && liveSeq >= 0 ? liveSeq - 1 : undefined
+    const boundThroughSeq = Number.isInteger(part.throughSeq) ? part.throughSeq : undefined
+    const throughSeq = liveThroughSeq !== undefined && boundThroughSeq !== undefined
+      ? Math.min(liveThroughSeq, boundThroughSeq)
+      : (boundThroughSeq ?? liveThroughSeq)
+    return { agent, liveThroughSeq, boundThroughSeq, throughSeq }
+  }
+
+  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal }) {
+    const resultItems = []
+    let collectedMsgCount = 0
+    let pagesScanned = 0
+    let curIndex = startPartIndex
+    let curBeforeSeq = startBeforeSeq
+    let olderCursor = null
+    let headTipSeq = null
+    let newestPartWithItems = null
+
+    const prependPartItems = (items, part) => {
+      if (items.length === 0) return
+      if (newestPartWithItems !== null) {
+        resultItems.unshift(makePartDivider(newestPartWithItems))
+      }
+      resultItems.unshift(...items)
+      collectedMsgCount += items.length
+      newestPartWithItems = part
+    }
+
+    while (curIndex >= 0 && collectedMsgCount < limit && pagesScanned < BACKWARD_SCAN_MAX_PAGES) {
+      const curPart = parts[curIndex]
+      const bounds = await resolvePartBounds(curPart)
+      if (bounds.boundThroughSeq !== undefined && bounds.boundThroughSeq < 0) {
+        curIndex -= 1
+        curBeforeSeq = undefined
+        continue
+      }
+      if (curIndex === parts.length - 1 && startBeforeSeq === undefined && headTipSeq === null) {
+        headTipSeq = bounds.throughSeq ?? -1
+      }
+      if (curBeforeSeq === 0) {
+        curIndex -= 1
+        curBeforeSeq = undefined
+        continue
+      }
+
+      const partEvents = []
+      let partHasMore = false
+      let committedPart = false
+      let skippedUnreadable = false
+      let done = false
+
+      while (pagesScanned < BACKWARD_SCAN_MAX_PAGES) {
+        let page
+        try {
+          page = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: curPart.sessionId },
+            ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
+            ...(curBeforeSeq !== undefined ? { beforeSeq: curBeforeSeq } : {}),
+            maxMessages: SCAN_PAGE_SIZE,
+          }, signal)
+        } catch (error) {
+          if (curIndex < parts.length - 1 && isUnreadableHistoryPartError(error, signal, curPart.sessionId)) {
+            rt.warn?.('ds-bot: skipping unreadable edge history part %s of %s: %s', curPart.sessionId, botId, error?.message ?? error)
+            skippedUnreadable = true
+            break
+          }
+          throw error
+        }
+        pagesScanned += 1
+        const rawEvents = (page.records ?? [])
+          .map(record => record.event)
+          .filter(ev => ev && (bounds.boundThroughSeq === undefined || !Number.isInteger(ev.seq) || ev.seq <= bounds.boundThroughSeq))
+        if (curIndex === parts.length - 1 && startBeforeSeq === undefined) {
+          const lastRawSeq = rawEvents.at(-1)?.seq
+          if (Number.isInteger(lastRawSeq) && lastRawSeq > (headTipSeq ?? -1)) headTipSeq = lastRawSeq
+        }
+        if (rawEvents.length === 0) {
+          partHasMore = false
+          break
+        }
+        partEvents.unshift(...rawEvents)
+        const firstSeq = rawEvents[0]?.seq
+        const canAdvance = page.hasMore === true
+          && Number.isInteger(firstSeq)
+          && firstSeq > 0
+          && (curBeforeSeq === undefined || firstSeq < curBeforeSeq)
+        partHasMore = canAdvance
+        if (canAdvance) curBeforeSeq = firstSeq
+
+        const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
+        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn) ?? [])
+        const remainingNeeded = limit - collectedMsgCount
+
+        if (partItems.length >= remainingNeeded) {
+          let sliceStart = partItems.length - remainingNeeded
+          while (
+            sliceStart > 0
+            && Number.isInteger(partItems[sliceStart].seq)
+            && partItems[sliceStart - 1].seq === partItems[sliceStart].seq
+          ) {
+            sliceStart -= 1
+          }
+          const chosen = partItems.slice(sliceStart)
+          prependPartItems(chosen, curPart)
+          if (sliceStart > 0) {
+            const oldestSeq = chosen[0]?.seq
+            if (Number.isInteger(oldestSeq) && oldestSeq > 0) {
+              olderCursor = encodeOlderCursor(curPart.sessionId, oldestSeq)
+            } else {
+              olderCursor = curIndex > 0 ? encodeOlderCursor(parts[curIndex - 1].sessionId, null) : null
+            }
+          } else if (partHasMore && Number.isInteger(curBeforeSeq) && curBeforeSeq > 0) {
+            olderCursor = encodeOlderCursor(curPart.sessionId, curBeforeSeq)
+          } else {
+            olderCursor = curIndex > 0 ? encodeOlderCursor(parts[curIndex - 1].sessionId, null) : null
+          }
+          committedPart = true
+          done = true
+          break
+        }
+
+        if (!partHasMore || pagesScanned >= BACKWARD_SCAN_MAX_PAGES) {
+          prependPartItems(partItems, curPart)
+          committedPart = true
+          break
+        }
+      }
+
+      if (!skippedUnreadable && !committedPart && partEvents.length > 0) {
+        const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
+        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn) ?? [])
+        prependPartItems(partItems, curPart)
+      }
+
+      if (done) break
+
+      if (skippedUnreadable) {
+        curIndex -= 1
+        curBeforeSeq = undefined
+        if (pagesScanned >= BACKWARD_SCAN_MAX_PAGES && curIndex >= 0) {
+          olderCursor = encodeOlderCursor(parts[curIndex].sessionId, null)
+          break
+        }
+        continue
+      }
+
+      if (partHasMore) {
+        olderCursor = Number.isInteger(curBeforeSeq) && curBeforeSeq > 0
+          ? encodeOlderCursor(curPart.sessionId, curBeforeSeq)
+          : (curIndex > 0 ? encodeOlderCursor(parts[curIndex - 1].sessionId, null) : null)
+        break
+      }
+
+      curIndex -= 1
+      curBeforeSeq = undefined
+      if (pagesScanned >= BACKWARD_SCAN_MAX_PAGES && curIndex >= 0) {
+        olderCursor = encodeOlderCursor(parts[curIndex].sessionId, null)
+        break
+      }
+    }
+
+    return { items: resultItems, olderCursor, headTipSeq }
+  }
+
+  async function listMessagesAfter(botId, options = {}) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
+
+    const forwardRaw = typeof options.cursor === 'string' && options.cursor.trim() !== ''
+      ? options.cursor
+      : (typeof options.after === 'string' && options.after.trim() !== '' ? options.after : undefined)
+    const beforeRaw = typeof options.before === 'string' && options.before.trim() !== ''
+      ? options.before
+      : undefined
+
+    if (forwardRaw !== undefined && beforeRaw !== undefined) {
+      throw backendError('Cannot combine after and before cursors', 'bot/invalid', 400)
+    }
+
+    const parts = rt.partsOf?.(id) ?? []
+    const headPart = parts.at(-1)
+    if (!headPart) {
+      return {
+        botId: id,
+        sessionId: null,
+        sessionChanged: false,
+        items: [],
+        cursor: null,
+        hasMore: false,
+        olderCursor: null,
+        hasOlder: false,
+        running: false,
+      }
+    }
+
+    const limit = Number.isInteger(options.limit)
+      ? Math.max(1, Math.min(MAX_MESSAGE_LIMIT, options.limit))
+      : DEFAULT_MESSAGE_LIMIT
+    const running = rt.live?.get?.(headPart.sessionId)?.turn !== undefined || Boolean(rt.workView?.()?.[id])
+    const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+
+    // Mode B: Backward pagination (`before=<olderCursor>`)
+    if (beforeRaw !== undefined) {
+      const decodedBefore = decodeOlderCursor(beforeRaw)
+      if (!decodedBefore) throw backendError('Invalid cursor', 'bot/invalid', 400)
+      const headBounds = await resolvePartBounds(headPart)
+      const headTip = headBounds.throughSeq !== undefined && headBounds.throughSeq >= 0
+        ? headBounds.throughSeq
+        : (lastSeqCache.get(id) ?? -1)
+      const headCursor = encodeMessageCursor(headPart.sessionId, headTip)
+      const startPartIndex = parts.findIndex(part => part.sessionId === decodedBefore.sessionId)
+      if (startPartIndex === -1) {
+        return {
+          botId: id,
+          sessionId: headPart.sessionId,
+          sessionChanged: false,
+          items: [],
+          cursor: headCursor,
+          hasMore: false,
+          olderCursor: null,
+          hasOlder: false,
+          running,
+        }
+      }
+      const scanned = await scanBackward({
+        botId: id,
+        parts,
+        startPartIndex,
+        startBeforeSeq: decodedBefore.beforeSeq ?? undefined,
+        limit,
+        signal,
+      })
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged: false,
+        items: scanned.items,
+        cursor: headCursor,
+        hasMore: false,
+        olderCursor: scanned.olderCursor,
+        hasOlder: scanned.olderCursor !== null,
+        running,
+      }
+    }
+
+    // Mode A: Initial load (latest `limit` messages across parts)
+    if (forwardRaw === undefined && !Number.isInteger(options.afterSeq) && !(typeof options.sessionId === 'string' && options.sessionId !== '')) {
+      const scanned = await scanBackward({
+        botId: id,
+        parts,
+        startPartIndex: parts.length - 1,
+        startBeforeSeq: undefined,
+        limit,
+        signal,
+      })
+      let tipSeq = scanned.headTipSeq ?? -1
+      for (let i = scanned.items.length - 1; i >= 0; i -= 1) {
+        const item = scanned.items[i]
+        if (item.sessionId === headPart.sessionId && Number.isInteger(item.seq) && item.seq > tipSeq) {
+          tipSeq = item.seq
+          break
+        }
+      }
+      if (tipSeq < -1) tipSeq = -1
+      const lastTextItem = scanned.items.findLast(item => item.kind !== 'divider' && item.text.trim() !== '')
+      if (lastTextItem) previewCache.set(id, clipPreview(lastTextItem.text))
+      if (tipSeq >= 0) lastSeqCache.set(id, tipSeq)
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged: false,
+        items: scanned.items,
+        cursor: encodeMessageCursor(headPart.sessionId, tipSeq),
+        hasMore: false,
+        olderCursor: scanned.olderCursor,
+        hasOlder: scanned.olderCursor !== null,
+        running,
+      }
+    }
+
+    // Mode C: Forward incremental catch-up (`after=<cursor>`)
+    let reqSessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : undefined
+    let afterSeq = Number.isInteger(options.afterSeq) && options.afterSeq >= -1 ? options.afterSeq : -1
+    if (forwardRaw !== undefined) {
+      const decoded = decodeMessageCursor(forwardRaw)
+      if (!decoded) throw backendError('Invalid cursor', 'bot/invalid', 400)
+      reqSessionId = decoded.sessionId
+      afterSeq = decoded.afterSeq
+    }
+
+    const headBounds = await resolvePartBounds(headPart)
+    const sessionChanged = Boolean(reqSessionId && reqSessionId !== headPart.sessionId)
+    const minAfterSeq = sessionChanged ? -1 : afterSeq
+
+    if (!sessionChanged && headBounds.throughSeq !== undefined && minAfterSeq >= headBounds.throughSeq) {
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged: false,
+        items: [],
+        cursor: encodeMessageCursor(headPart.sessionId, minAfterSeq),
+        hasMore: false,
+        olderCursor: null,
+        hasOlder: false,
+        running,
+      }
+    }
+
+    if (headBounds.boundThroughSeq !== undefined && headBounds.boundThroughSeq < 0) {
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged,
+        items: [],
+        cursor: encodeMessageCursor(headPart.sessionId, -1),
+        hasMore: false,
+        olderCursor: null,
+        hasOlder: false,
+        running,
+      }
+    }
+
+    const collected = []
+    let beforeSeq
+    for (let pageIndex = 0; pageIndex < FORWARD_SCAN_MAX_PAGES; pageIndex += 1) {
+      const page = await ctx.sessionController.page({
+        address: { kind: 'session', sessionId: headPart.sessionId },
+        ...(headBounds.throughSeq !== undefined ? { throughSeq: headBounds.throughSeq } : {}),
+        ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+        maxMessages: SCAN_PAGE_SIZE,
+      }, signal)
+      const rawEvents = (page.records ?? [])
+        .map(record => record.event)
+        .filter(ev => ev && (headBounds.boundThroughSeq === undefined || !Number.isInteger(ev.seq) || ev.seq <= headBounds.boundThroughSeq))
+      if (rawEvents.length === 0) break
+      collected.unshift(...rawEvents)
+      const firstSeq = rawEvents[0]?.seq
+      if (!page.hasMore || (Number.isInteger(firstSeq) && firstSeq <= minAfterSeq + 1)) break
+      if (!Number.isInteger(firstSeq) || (beforeSeq !== undefined && firstSeq >= beforeSeq)) break
+      beforeSeq = firstSeq
+    }
+
+    const events = collected
+      .filter(ev => Number.isInteger(ev.seq) && ev.seq > minAfterSeq)
+      .sort((a, b) => a.seq - b.seq)
+    const seedTurn = events.length > 0 ? openTurnAt(ctx.get?.('sessionProjections'), headBounds.agent?.session, events[0]?.seq) : undefined
+    const rawItems = events.length > 0
+      ? (rt.displayItems?.(headPart.sessionId, events, headBounds.agent?.session, seedTurn) ?? [])
+      : []
+    const normalized = normalizePartItems(headPart.sessionId, rawItems)
+    let cut = Math.min(limit, normalized.length)
+    while (
+      cut < normalized.length
+      && Number.isInteger(normalized[cut].seq)
+      && normalized[cut].seq === normalized[cut - 1].seq
+    ) {
+      cut += 1
+    }
+    const hasMore = cut < normalized.length
+    const items = hasMore ? normalized.slice(0, cut) : normalized
+
+    let nextSeq = minAfterSeq
+    if (items.length > 0) {
+      const lastItemSeq = items.at(-1)?.seq
+      if (Number.isInteger(lastItemSeq) && lastItemSeq > nextSeq) nextSeq = lastItemSeq
+    } else if (events.length > 0) {
+      const lastEventSeq = events.at(-1)?.seq
+      if (Number.isInteger(lastEventSeq) && lastEventSeq > nextSeq) nextSeq = lastEventSeq
+    } else if (headBounds.throughSeq !== undefined && headBounds.throughSeq > nextSeq) {
+      nextSeq = headBounds.throughSeq
+    }
+
+    const lastBotOrUser = items.findLast(item => item.text.trim() !== '')
+    if (lastBotOrUser) previewCache.set(id, clipPreview(lastBotOrUser.text))
+    if (nextSeq >= 0) lastSeqCache.set(id, nextSeq)
+
+    return {
+      botId: id,
+      sessionId: headPart.sessionId,
+      sessionChanged,
+      items,
+      cursor: encodeMessageCursor(headPart.sessionId, nextSeq),
+      hasMore,
+      olderCursor: null,
+      hasOlder: false,
+      running,
+    }
+  }
+
+  return {
+    getHostState,
+    onWriteLeaseChanged: (listener) => {
+      leaseListeners.add(listener)
+      return () => leaseListeners.delete(listener)
+    },
+    listBots,
+    getBot,
+    sendMessage,
+    stopBot: async botId => rt.stopChat(String(botId ?? '')),
+    listMessagesAfter,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    dispose: () => {
+      offSessionEvent?.()
+      offSaved?.()
+      offAdopted?.()
+      listeners.clear()
+      leaseListeners.clear()
+      activeTurns.clear()
+      previewCache.clear()
+      lastSeqCache.clear()
+    },
+  }
+}
+
+export function install(rt) {
+  const settings = resolveEdgeSettings(rt)
+  if (!settings.enabled) return
+
+  const { ctx } = rt
+  const backend = createRtBackend(rt)
+  const info = (...args) => ctx.logger?.info?.(...args)
+  const warn = (...args) => (rt.warn ?? ctx.logger?.warn)?.(...args)
+  const gateway = createEdgeGatewayServer({
+    dbPath: settings.dbPath,
+    backend,
+    host: settings.host,
+    port: settings.port,
+    allowInsecureLoopbackPush: settings.allowInsecureLoopbackPush,
+    info,
+    warn,
+  })
+
+  const reconcile = () => {
+    const writable = backend.getHostState()?.writable === true
+    if (writable) {
+      void gateway.start().catch(err => warn('edge-gateway: listen failed: %s', err?.message ?? err))
+    } else if (settings.onlyWhenWritable) {
+      void gateway.stop()
+    }
+  }
+
+  reconcile()
+  const offLease = backend.onWriteLeaseChanged(() => reconcile())
+  void backend.listBots()
+    .then(() => reconcile())
+    .catch(err => warn('edge-gateway: warmup failed: %s', err?.message ?? err))
+
+  ctx.effect?.(() => async () => {
+    offLease?.()
+    await gateway.close()
+    backend.dispose()
+  }, 'ds-bot: edge gateway')
+}

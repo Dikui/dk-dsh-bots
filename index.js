@@ -63,6 +63,7 @@ import * as jobs from './src/host/jobs.js'
 import * as goalSkills from './src/host/goal-skills.js'
 import * as legacyRoutes from './src/host/legacy-routes.js'
 import * as mentions from './src/host/mentions.js'
+import * as edgeGateway from './src/host/edge-gateway.js'
 
 export { COLORS } from './src/host/constants.js'
 
@@ -75,7 +76,7 @@ export { name, inject } from './src/host/entry.js'
 // module sees `rt.coordDb` and the unified D1–D4 adapter; usage meters model requests
 // after every listener that rewrites them; privacy checks a call before tools do;
 // extraFolders answers an approval ahead of approvals, which would show it to the user.
-const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memoryFacade, memoryEngineBridge, dreamLearning, parts, botTasks, changes, images, avatarLibrary, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes]
+const MODULES = [diagnostics, store, botAccessPolicy, sessionRecovery, sessionLifecycle, contextRuntime, coordinationDb, ledger, mentions, dshAdapter, models, providers, permissions, turns, steer, handoffs, requests, sessionPool, delivery, roster, folders, privacy, prompt, timeContext, tools, chatIndex, groups, goals, agentCommands, tasks, approvals, extraFolders, resume, memoryFacade, memoryEngineBridge, dreamLearning, parts, botTasks, changes, images, avatarLibrary, secrets, capabilities, schedules, inbox, cacheKey, providerGate, requestTags, telemetryGuard, thinking, mobile, sessionControls, deepViewAssets, sessionFollow, jobs, channel, remote, goalSkills, legacyRoutes, edgeGateway]
 
 export function apply(ctx, config = {}) {
   // Never patch socket prototypes in a process shared with native DSH.

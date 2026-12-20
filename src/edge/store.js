@@ -1,0 +1,422 @@
+// Independent SQLite storage and config.json helpers for the built-in edge gateway
+// using Node 24's `node:sqlite`. Decoupled from `coordination.sqlite`.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+const MAX_AUDIT_ROWS = 10_000
+const AUDIT_PRUNE_CHECK_EVERY = 200
+
+function resolveDshHome(dshHome = process.env.DSH_HOME) {
+  return typeof dshHome === 'string' && dshHome.trim() !== ''
+    ? dshHome.trim()
+    : join(process.env.HOME || '.', '.dsh')
+}
+
+export function defaultGatewayDir(dshHome) {
+  return join(resolveDshHome(dshHome), 'dk-dsh-gateway')
+}
+
+export function defaultGatewayDbPath(dshHome) {
+  return join(defaultGatewayDir(dshHome), 'gateway.sqlite')
+}
+
+export function defaultGatewayConfigPath(dshHome) {
+  return join(defaultGatewayDir(dshHome), 'config.json')
+}
+
+export function readGatewayConfig(configPath = defaultGatewayConfigPath()) {
+  if (!existsSync(configPath)) return {}
+  try {
+    const parsed = JSON.parse(readFileSync(configPath, 'utf8'))
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+export function writeGatewayConfig(configPath = defaultGatewayConfigPath(), patch = {}) {
+  const dir = dirname(configPath)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const next = { ...readGatewayConfig(configPath), ...patch }
+  writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+  try { chmodSync(configPath, 0o600) } catch { /* ignore on non-POSIX */ }
+  return next
+}
+
+export function createGatewayStore(dbPath) {
+  const dir = dirname(dbPath)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(dbPath)
+  try { chmodSync(dbPath, 0o600) } catch { /* ignore on non-POSIX */ }
+
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
+    PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
+      daily_quota INTEGER NOT NULL DEFAULT 200,
+      max_concurrent_runs INTEGER NOT NULL DEFAULT 4,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      label TEXT NOT NULL DEFAULT '',
+      token_hash TEXT NOT NULL UNIQUE,
+      token_prefix TEXT NOT NULL,
+      revoked_at INTEGER,
+      last_used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
+
+    CREATE TABLE IF NOT EXISTS bot_grants (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bot_id TEXT NOT NULL,
+      shared INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, bot_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_bot_grants_bot ON bot_grants(bot_id);
+
+    CREATE TABLE IF NOT EXISTS runs (
+      run_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bot_id TEXT NOT NULL,
+      bot_name TEXT NOT NULL DEFAULT '',
+      idempotency_key TEXT,
+      request_id TEXT NOT NULL,
+      session_id TEXT,
+      turn INTEGER,
+      status TEXT NOT NULL,
+      reply_text TEXT NOT NULL DEFAULT '',
+      cursor TEXT,
+      error_json TEXT,
+      push_sent_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (user_id, idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_runs_user_created ON runs(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_runs_bot_status ON runs(bot_id, status);
+    CREATE INDEX IF NOT EXISTS idx_runs_request ON runs(request_id);
+
+    CREATE TABLE IF NOT EXISTS push_targets (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      driver TEXT NOT NULL DEFAULT 'bark',
+      endpoint_url TEXT NOT NULL,
+      privacy_mode TEXT NOT NULL DEFAULT 'preview',
+      secret TEXT,
+      shortcut_name TEXT NOT NULL DEFAULT '看Bot结果',
+      web_base_url TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts INTEGER NOT NULL,
+      user_id TEXT,
+      token_id TEXT,
+      ip TEXT,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      duration_ms INTEGER NOT NULL
+    );
+  `)
+
+  // Schema upgrade for pre-existing databases created before web_base_url was added.
+  try {
+    db.exec('ALTER TABLE push_targets ADD COLUMN web_base_url TEXT')
+  } catch { /* column already exists */ }
+
+  const stmts = {
+    insertUser: db.prepare(`
+      INSERT INTO users (id, name, enabled, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    getUser: db.prepare('SELECT * FROM users WHERE id = ?'),
+    listUsers: db.prepare('SELECT * FROM users ORDER BY created_at ASC, id ASC'),
+    setUserEnabled: db.prepare('UPDATE users SET enabled = ?, updated_at = ? WHERE id = ?'),
+
+    insertToken: db.prepare(`
+      INSERT INTO tokens (id, user_id, label, token_hash, token_prefix, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `),
+    getTokenByHash: db.prepare('SELECT * FROM tokens WHERE token_hash = ?'),
+    listTokens: db.prepare('SELECT id, user_id, label, token_prefix, revoked_at, last_used_at, created_at FROM tokens ORDER BY created_at DESC'),
+    listTokensByUser: db.prepare('SELECT id, user_id, label, token_prefix, revoked_at, last_used_at, created_at FROM tokens WHERE user_id = ? ORDER BY created_at DESC'),
+    revokeToken: db.prepare('UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL'),
+    touchToken: db.prepare('UPDATE tokens SET last_used_at = ? WHERE id = ?'),
+
+    upsertGrant: db.prepare(`
+      INSERT INTO bot_grants (user_id, bot_id, shared, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id, bot_id) DO UPDATE SET shared = excluded.shared
+    `),
+    deleteGrant: db.prepare('DELETE FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
+    getGrant: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
+    listGrantsByUser: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? ORDER BY created_at ASC'),
+    listAllGrants: db.prepare('SELECT * FROM bot_grants ORDER BY user_id ASC, bot_id ASC'),
+    countGrantsForBot: db.prepare('SELECT COUNT(*) AS cnt, MAX(shared) AS shared_flag FROM bot_grants WHERE bot_id = ?'),
+
+    insertRun: db.prepare(`
+      INSERT INTO runs (
+        run_id, user_id, bot_id, bot_name, idempotency_key, request_id, session_id,
+        turn, status, reply_text, cursor, error_json, push_sent_at, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    getRunById: db.prepare('SELECT * FROM runs WHERE run_id = ?'),
+    getRunByIdempotency: db.prepare('SELECT * FROM runs WHERE user_id = ? AND idempotency_key = ?'),
+    getRunByRequestId: db.prepare('SELECT * FROM runs WHERE request_id = ?'),
+    listActiveRunsByBot: db.prepare(`
+      SELECT * FROM runs WHERE bot_id = ? AND status IN ('queued', 'running', 'waiting_human')
+      ORDER BY created_at ASC
+    `),
+    countActiveRunsByUser: db.prepare(`
+      SELECT COUNT(*) AS cnt FROM runs WHERE user_id = ? AND status IN ('queued', 'running', 'waiting_human')
+    `),
+    countRunsByUserSince: db.prepare('SELECT COUNT(*) AS cnt FROM runs WHERE user_id = ? AND created_at >= ?'),
+    updateRun: db.prepare(`
+      UPDATE runs
+      SET session_id = COALESCE(?, session_id),
+          turn = COALESCE(?, turn),
+          status = ?,
+          reply_text = ?,
+          cursor = COALESCE(?, cursor),
+          error_json = ?,
+          updated_at = ?
+      WHERE run_id = ?
+    `),
+    markRunPushSent: db.prepare('UPDATE runs SET push_sent_at = ?, updated_at = ? WHERE run_id = ? AND push_sent_at IS NULL'),
+
+    upsertPushTarget: db.prepare(`
+      INSERT INTO push_targets (user_id, driver, endpoint_url, privacy_mode, secret, shortcut_name, web_base_url, enabled, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET
+        driver = excluded.driver,
+        endpoint_url = excluded.endpoint_url,
+        privacy_mode = excluded.privacy_mode,
+        secret = excluded.secret,
+        shortcut_name = excluded.shortcut_name,
+        web_base_url = excluded.web_base_url,
+        enabled = excluded.enabled,
+        updated_at = excluded.updated_at
+    `),
+    getPushTarget: db.prepare('SELECT * FROM push_targets WHERE user_id = ?'),
+    deletePushTarget: db.prepare('DELETE FROM push_targets WHERE user_id = ?'),
+
+    insertAudit: db.prepare(`
+      INSERT INTO audit_logs (ts, user_id, token_id, ip, method, path, status, duration_ms)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    pruneAudit: db.prepare(`
+      DELETE FROM audit_logs WHERE id <= (
+        SELECT id FROM audit_logs ORDER BY id DESC LIMIT 1 OFFSET ?
+      )
+    `),
+  }
+
+  let auditCounter = 0
+
+  const mapUser = row => row ? {
+    id: row.id,
+    name: row.name,
+    enabled: row.enabled === 1,
+    rateLimitPerMin: row.rate_limit_per_min,
+    dailyQuota: row.daily_quota,
+    maxConcurrentRuns: row.max_concurrent_runs,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  } : null
+
+  const mapRun = row => row ? {
+    runId: row.run_id,
+    userId: row.user_id,
+    botId: row.bot_id,
+    botName: row.bot_name,
+    idempotencyKey: row.idempotency_key,
+    requestId: row.request_id,
+    sessionId: row.session_id,
+    turn: row.turn,
+    status: row.status,
+    replyText: row.reply_text ?? '',
+    cursor: row.cursor ?? null,
+    error: row.error_json ? JSON.parse(row.error_json) : null,
+    pushSentAt: row.push_sent_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  } : null
+
+  const mapPushTarget = row => row ? {
+    userId: row.user_id,
+    driver: row.driver,
+    endpointUrl: row.endpoint_url,
+    privacyMode: row.privacy_mode,
+    secret: row.secret ?? null,
+    shortcutName: row.shortcut_name,
+    webBaseUrl: row.web_base_url ?? null,
+    enabled: row.enabled === 1,
+    updatedAt: row.updated_at,
+  } : null
+
+  return {
+    dbPath,
+    close: () => db.close(),
+
+    createUser({ id, name, rateLimitPerMin = 30, dailyQuota = 200, maxConcurrentRuns = 4 }) {
+      const now = Date.now()
+      stmts.insertUser.run(id, name, 1, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
+      return mapUser(stmts.getUser.get(id))
+    },
+    getUser: id => mapUser(stmts.getUser.get(id)),
+    listUsers: () => stmts.listUsers.all().map(mapUser),
+    setUserEnabled(id, enabled) {
+      const res = stmts.setUserEnabled.run(enabled ? 1 : 0, Date.now(), id)
+      return res.changes > 0
+    },
+
+    createToken({ id, userId, label = '', tokenHash, tokenPrefix }) {
+      const now = Date.now()
+      stmts.insertToken.run(id, userId, label, tokenHash, tokenPrefix, now)
+      return { id, userId, label, tokenPrefix, revokedAt: null, lastUsedAt: null, createdAt: now }
+    },
+    getTokenByHash: hash => {
+      const row = stmts.getTokenByHash.get(hash)
+      return row ? {
+        id: row.id,
+        userId: row.user_id,
+        label: row.label,
+        tokenHash: row.token_hash,
+        tokenPrefix: row.token_prefix,
+        revokedAt: row.revoked_at,
+        lastUsedAt: row.last_used_at,
+        createdAt: row.created_at,
+      } : null
+    },
+    listTokens: (userId) => (userId ? stmts.listTokensByUser.all(userId) : stmts.listTokens.all()).map(row => ({
+      id: row.id,
+      userId: row.user_id,
+      label: row.label,
+      tokenPrefix: row.token_prefix,
+      revokedAt: row.revoked_at,
+      lastUsedAt: row.last_used_at,
+      createdAt: row.created_at,
+    })),
+    revokeToken: tokenId => stmts.revokeToken.run(Date.now(), tokenId).changes > 0,
+    touchToken: tokenId => stmts.touchToken.run(Date.now(), tokenId),
+
+    grantBot({ userId, botId, shared = false }) {
+      stmts.upsertGrant.run(userId, botId, shared ? 1 : 0, Date.now())
+    },
+    revokeGrant: (userId, botId) => stmts.deleteGrant.run(userId, botId).changes > 0,
+    hasGrant: (userId, botId) => Boolean(stmts.getGrant.get(userId, botId)),
+    listGrantedBotIds: userId => stmts.listGrantsByUser.all(userId).map(row => row.bot_id),
+    listAllGrants: () => stmts.listAllGrants.all().map(row => ({
+      userId: row.user_id,
+      botId: row.bot_id,
+      shared: row.shared === 1,
+      createdAt: row.created_at,
+    })),
+    isBotShared(botId) {
+      const row = stmts.countGrantsForBot.get(botId)
+      return Boolean(row && (row.shared_flag === 1 || row.cnt > 1))
+    },
+
+    createRun(run) {
+      const now = Date.now()
+      stmts.insertRun.run(
+        run.runId,
+        run.userId,
+        run.botId,
+        run.botName ?? '',
+        run.idempotencyKey ?? null,
+        run.requestId,
+        run.sessionId ?? null,
+        Number.isInteger(run.turn) ? run.turn : null,
+        run.status,
+        run.replyText ?? '',
+        run.cursor ?? null,
+        run.error ? JSON.stringify(run.error) : null,
+        run.pushSentAt ?? null,
+        now,
+        now,
+      )
+      return mapRun(stmts.getRunById.get(run.runId))
+    },
+    getRun: runId => mapRun(stmts.getRunById.get(runId)),
+    getRunByIdempotency: (userId, key) => mapRun(stmts.getRunByIdempotency.get(userId, key)),
+    getRunByRequestId: requestId => mapRun(stmts.getRunByRequestId.get(requestId)),
+    listActiveRunsByBot: botId => stmts.listActiveRunsByBot.all(botId).map(mapRun),
+    countActiveRunsByUser: userId => stmts.countActiveRunsByUser.get(userId)?.cnt ?? 0,
+    countRunsByUserSince: (userId, sinceMs) => stmts.countRunsByUserSince.get(userId, sinceMs)?.cnt ?? 0,
+    updateRun(runId, patch) {
+      const current = stmts.getRunById.get(runId)
+      if (!current) return null
+      stmts.updateRun.run(
+        patch.sessionId ?? null,
+        Number.isInteger(patch.turn) ? patch.turn : null,
+        patch.status ?? current.status,
+        patch.replyText !== undefined ? patch.replyText : current.reply_text,
+        patch.cursor ?? null,
+        patch.error !== undefined ? (patch.error ? JSON.stringify(patch.error) : null) : current.error_json,
+        Date.now(),
+        runId,
+      )
+      return mapRun(stmts.getRunById.get(runId))
+    },
+    markRunPushSent: runId => stmts.markRunPushSent.run(Date.now(), Date.now(), runId).changes > 0,
+
+    setPushTarget({
+      userId,
+      driver = 'bark',
+      endpointUrl,
+      privacyMode = 'preview',
+      secret = null,
+      shortcutName = '看Bot结果',
+      webBaseUrl = null,
+      enabled = true,
+    }) {
+      stmts.upsertPushTarget.run(
+        userId,
+        driver,
+        endpointUrl,
+        privacyMode,
+        secret,
+        shortcutName,
+        webBaseUrl || null,
+        enabled ? 1 : 0,
+        Date.now(),
+      )
+      return mapPushTarget(stmts.getPushTarget.get(userId))
+    },
+    getPushTarget: userId => mapPushTarget(stmts.getPushTarget.get(userId)),
+    deletePushTarget: userId => stmts.deletePushTarget.run(userId).changes > 0,
+
+    recordAudit({ userId = null, tokenId = null, ip = null, method, path, status, durationMs }) {
+      stmts.insertAudit.run(Date.now(), userId, tokenId, ip, method, path, status, Math.max(0, Math.round(durationMs)))
+      auditCounter += 1
+      if (auditCounter >= AUDIT_PRUNE_CHECK_EVERY) {
+        auditCounter = 0
+        stmts.pruneAudit.run(MAX_AUDIT_ROWS)
+      }
+    },
+    stats() {
+      const users = db.prepare('SELECT COUNT(*) AS cnt FROM users WHERE enabled = 1').get().cnt
+      const tokens = db.prepare('SELECT COUNT(*) AS cnt FROM tokens WHERE revoked_at IS NULL').get().cnt
+      const grants = db.prepare('SELECT COUNT(*) AS cnt FROM bot_grants').get().cnt
+      const activeRuns = db.prepare("SELECT COUNT(*) AS cnt FROM runs WHERE status IN ('queued', 'running', 'waiting_human')").get().cnt
+      const pushTargets = db.prepare('SELECT COUNT(*) AS cnt FROM push_targets WHERE enabled = 1').get().cnt
+      return { users, tokens, grants, activeRuns, pushTargets }
+    },
+  }
+}

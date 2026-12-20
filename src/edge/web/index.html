@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="DK Bot">
+  <meta name="format-detection" content="telephone=no">
+  <title>DK Bot</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Login View -->
+    <section id="view-login" class="view view-login" aria-label="登录">
+      <div class="login-card">
+        <div class="brand-mark-wrap">
+          <img class="brand-icon" src="/icon.svg" alt="DK Bot">
+        </div>
+        <h1 class="login-title">DK Bot</h1>
+        <p class="login-subtitle">轻量移动对话端 · 无状态短连接</p>
+        <form id="login-form" class="login-form" autocomplete="off">
+          <label class="field-label" for="token-input">个人访问 Token</label>
+          <input
+            id="token-input"
+            class="text-input"
+            type="password"
+            inputmode="text"
+            placeholder="dke_live_..."
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+            required
+          >
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+          <button id="login-submit" class="btn btn-primary btn-block" type="submit">连接中台</button>
+        </form>
+        <p class="login-hint">
+          Token 仅保存在当前设备浏览器中；未登录前不会请求或展示任何 Bot 数据。
+        </p>
+      </div>
+    </section>
+
+    <!-- Bot List View -->
+    <section id="view-list" class="view view-list" aria-label="Bot 列表" hidden>
+      <header class="topbar topbar-list">
+        <div class="topbar-brand">
+          <img class="topbar-icon" src="/icon.svg" alt="">
+          <div class="topbar-brand-text">
+            <span class="topbar-title">DK Bot</span>
+            <span id="list-user-label" class="topbar-subtitle"></span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-refresh-list" class="icon-btn" type="button" aria-label="刷新列表" title="刷新列表"></button>
+          <button id="btn-theme-list" class="icon-btn" type="button" aria-label="切换明暗主题" title="切换主题"></button>
+          <button id="btn-open-settings" class="icon-btn" type="button" aria-label="设置与推送" title="设置与推送"></button>
+        </div>
+      </header>
+
+      <div id="readonly-banner-list" class="status-banner banner-warn" hidden>
+        当前中台处于只读状态，暂不可发送新消息。
+      </div>
+
+      <main class="list-scroll" id="bot-list-scroll">
+        <div id="bot-list" class="bot-list" role="list"></div>
+        <div id="bot-list-empty" class="empty-state" hidden>
+          <p class="empty-title">暂无已授权的 Bot</p>
+          <p class="empty-desc">请在 Mac 端使用 <code>bin/edge-cli.mjs grant add</code> 为当前成员授权 Bot。</p>
+        </div>
+      </main>
+    </section>
+
+    <!-- Bot Chat View -->
+    <section id="view-chat" class="view view-chat" aria-label="Bot 对话" hidden>
+      <header class="topbar topbar-chat">
+        <button id="btn-back" class="icon-btn icon-btn-glass" type="button" aria-label="返回列表"></button>
+        <div class="chat-pill" id="chat-pill">
+          <span id="chat-avatar" class="avatar avatar-sm av-0" aria-hidden="true"></span>
+          <div class="chat-pill-text">
+            <span id="chat-bot-name" class="chat-pill-name">Bot</span>
+            <span id="chat-bot-status" class="chat-pill-status">就绪</span>
+          </div>
+          <span id="chat-running-dot" class="pulse-dot" hidden aria-hidden="true"></span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-sync-chat" class="icon-btn icon-btn-glass" type="button" aria-label="同步最新消息" title="同步"></button>
+          <button id="btn-theme-chat" class="icon-btn icon-btn-glass" type="button" aria-label="切换主题" title="主题"></button>
+        </div>
+      </header>
+
+      <div id="readonly-banner-chat" class="status-banner banner-warn banner-floating" hidden>
+        当前中台处于只读状态，暂不可发送新消息。
+      </div>
+
+      <main id="chat-scroll" class="chat-scroll" aria-live="polite">
+        <div id="history-bar" class="history-bar" hidden>
+          <button id="btn-load-older" class="history-btn" type="button">加载更早消息</button>
+          <span id="history-status" class="history-status" hidden></span>
+        </div>
+        <div id="chat-messages" class="chat-messages"></div>
+        <div id="chat-empty" class="chat-empty" hidden>
+          <div id="chat-empty-avatar" class="avatar avatar-lg av-0" aria-hidden="true"></div>
+          <p id="chat-empty-title" class="empty-title">开始对话</p>
+          <p id="chat-empty-role" class="empty-desc"></p>
+        </div>
+      </main>
+
+      <!-- Active background run bar -->
+      <div id="run-bar" class="run-bar" hidden>
+        <div class="run-bar-info">
+          <span class="pulse-dot"></span>
+          <span id="run-bar-text" class="run-bar-text">后台执行中，可切走等待推送提醒</span>
+        </div>
+        <button id="btn-cancel-run" class="btn-chip btn-chip-danger" type="button">停止</button>
+      </div>
+
+      <!-- Composer dock -->
+      <footer class="composer-dock">
+        <div id="composer-image-strip" class="image-strip" hidden>
+          <div class="image-thumb-wrap">
+            <img id="composer-image-preview" class="image-thumb" alt="待发送图片">
+            <button id="btn-remove-image" class="image-remove-btn" type="button" aria-label="移除图片">×</button>
+          </div>
+          <span id="composer-image-meta" class="image-meta"></span>
+        </div>
+
+        <div id="composer-mode-bar" class="mode-bar" hidden>
+          <span class="mode-label">执行中发送方式：</span>
+          <button id="mode-queue" class="mode-chip is-active" type="button" data-mode="queue">排队</button>
+          <button id="mode-steer" class="mode-chip" type="button" data-mode="steer">插话打断</button>
+        </div>
+
+        <div class="composer-bar">
+          <input id="image-input" type="file" accept="image/*" hidden>
+          <button id="btn-pick-image" class="composer-icon-btn" type="button" aria-label="选择图片或拍照" title="图片 / 拍照"></button>
+          <textarea
+            id="composer-input"
+            class="composer-input"
+            rows="1"
+            placeholder="发消息..."
+            enterkeyhint="send"
+          ></textarea>
+          <button id="btn-send" class="send-btn" type="button" aria-label="发送" disabled></button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- Settings & Bark Push Drawer -->
+    <div id="sheet-settings" class="sheet-backdrop" hidden>
+      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+        <div class="sheet-head">
+          <h2 id="sheet-title" class="sheet-title">设置与推送</h2>
+          <button id="btn-close-settings" class="icon-btn" type="button" aria-label="关闭"></button>
+        </div>
+
+        <div class="sheet-body">
+          <div class="sheet-card">
+            <div class="kv-row">
+              <span class="kv-label">当前成员</span>
+              <span id="settings-user" class="kv-value">—</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-label">中台状态</span>
+              <span id="settings-writable" class="kv-value">—</span>
+            </div>
+          </div>
+
+          <form id="push-form" class="sheet-section" autocomplete="off">
+            <h3 class="sheet-section-title">Bark 推送提醒（可选）</h3>
+            <label class="field-label" for="push-url">Bark 推送地址</label>
+            <input
+              id="push-url"
+              class="text-input"
+              type="url"
+              placeholder="https://push.example.com/<deviceKey>"
+              spellcheck="false"
+            >
+
+            <label class="field-label" for="push-privacy">通知正文档位</label>
+            <select id="push-privacy" class="text-input">
+              <option value="preview">显示前 80 字摘要（preview）</option>
+              <option value="minimal">仅提醒不带正文（minimal）</option>
+            </select>
+
+            <label class="field-label" for="push-target-kind">点击通知打开方式</label>
+            <select id="push-target-kind" class="text-input">
+              <option value="web">直接跳回本移动 Web 对话页</option>
+              <option value="shortcut">拉起 iPhone 快捷指令（看Bot结果）</option>
+            </select>
+
+            <label class="field-label" for="push-secret">AES 加密密钥（可选，16 或 32 字节）</label>
+            <input
+              id="push-secret"
+              class="text-input"
+              type="password"
+              placeholder="留空则不加密"
+              autocomplete="off"
+            >
+
+            <div class="sheet-btn-row">
+              <button id="btn-save-push" class="btn btn-primary" type="submit">保存并测试</button>
+              <button id="btn-save-push-only" class="btn btn-ghost" type="button">仅保存</button>
+            </div>
+          </form>
+
+          <div class="sheet-section">
+            <h3 class="sheet-section-title">连接管理</h3>
+            <button id="btn-logout" class="btn btn-danger btn-block" type="button">退出并清除本地 Token</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Image Lightbox -->
+    <div id="lightbox" class="lightbox" hidden>
+      <img id="lightbox-img" class="lightbox-img" alt="预览大图">
+      <button id="btn-close-lightbox" class="lightbox-close" type="button" aria-label="关闭预览">×</button>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

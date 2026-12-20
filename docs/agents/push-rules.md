@@ -84,4 +84,9 @@ test/embedded-memory.test.js sk[-]1234567890abcdefghijklmnop
 test/coordination-db.test.js claimToken:[[:space:]]*claim\.claimToken
 test/group-part-rollover-deadlock-3770.test.js (claimToken:[[:space:]]*((claimed|claim[123]|preClaim)\.claimToken|'clm-old-unverified')|coordClaimToken:[[:space:]]*(claimed|claim[123])\.claimToken|token:[[:space:]]*'test-lock-[12]'|originalToken[[:space:]]*=[[:space:]]*pendingBefore\[0\]\.continuationToken|(continuationToken|coordContinuationToken):[[:space:]]*admittedTok)
 test/group-long-history-hotpath-4083.test.js console\.log\('GC_RESULT
+
+# 内置 Edge 移动网关与 PWA：SQLite/DOM 字段表达式与单测假凭据误报（非真实密钥）
+src/edge/store.js ((insert|revoke|touch)Token:[[:space:]]*db\.prepare\(|secret[[:space:]]*=[[:space:]]*excluded\.secret|secret:[[:space:]]*row\.secret)
+src/edge/web/app.js (token:[[:space:]]*localStorage\.getItem\(TOKEN_KEY\)|pushSecret:[[:space:]]*document\.getElementById\('push-secret'\)|secret[[:space:]]*=[[:space:]]*els\.pushSecret\.value\.trim\(\))
+test/edge-push.test.js (secret:[[:space:]]*secret16|secret:[[:space:]]*'whsec_test')
 ```
