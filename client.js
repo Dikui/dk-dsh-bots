@@ -78296,6 +78296,8 @@ var DETAILS_WIDTH = 320;
 var READ_FLASH_MS = 2400;
 var EMPTY_PAGE = { url: "", title: "", favicon: null, loading: false, canGoBack: false, canGoForward: false, error: null, excerpt: "" };
 var EMPTY_TABS = { ids: [], active: null };
+var EMPTY_MAP2 = Object.freeze({});
+var useEmptyMap = (selector) => selector(EMPTY_MAP2);
 var CloseIcon3 = function CloseIcon4() {
   return (0, import_react93.createElement)(
     "svg",
@@ -78335,7 +78337,7 @@ var measureTabSpot = (box, node, isStickyBot) => {
 function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
   (0, import_react93.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
-  const pages = useBrowserPages((map) => map);
+  const pages = (useBrowserPages ?? useEmptyMap)((map) => map);
   const wsTabs = workspace?.tabs ?? [];
   const wsActive = workspace?.active ?? null;
   const [tabMenu, setTabMenu] = (0, import_react93.useState)(null);
@@ -78514,13 +78516,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
               className: "bt-ptab bt-ptab-btn",
               title: visibleUrl(page.url) || t("New tab"),
               onClick: () => {
-                actions.browserActivate(browserId, tabId);
+                actions.browserActivate?.(browserId, tabId);
                 onView("browser");
               },
               onAuxClick: (event) => {
                 if (event.button === 1) {
                   event.preventDefault();
-                  void actions.browserCloseTab(browserId, tabId);
+                  void actions.browserCloseTab?.(browserId, tabId);
                 }
               }
             },
@@ -78533,7 +78535,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "aria-label": t("Close tab"),
             title: t("Close tab"),
             onClick: () => {
-              void actions.browserCloseTab(browserId, tabId);
+              void actions.browserCloseTab?.(browserId, tabId);
             }
           }, "×")
         );
@@ -78800,9 +78802,9 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
   };
   const view = pane.view === "browser" && canBrowse ? "browser" : pane.view === "side" && sideChat !== void 0 ? "side" : customSideApp !== void 0 ? customSideApp.id : pane.view === "workspace" && (hasWs || leaving) ? "workspace" : hasSubjectDetails ? "details" : hasWs ? "workspace" : "details";
-  const tabState = useBrowserTabs((map) => browserOwner ? map[browserOwner] ?? EMPTY_TABS : EMPTY_TABS);
+  const tabState = (useBrowserTabs ?? useEmptyMap)((map) => browserOwner ? map[browserOwner] ?? EMPTY_TABS : EMPTY_TABS);
   const active = tabState.active;
-  const page = useBrowserPages((pages) => (active ? pages[active] : null) ?? EMPTY_PAGE);
+  const page = (useBrowserPages ?? useEmptyMap)((pages) => (active ? pages[active] : null) ?? EMPTY_PAGE);
   const root = (0, import_react93.useRef)(null);
   useInert(root, covered);
   const [flight] = (0, import_react93.useState)(() => createFlight({ shape: SPRING_SHAPE }));
@@ -78872,7 +78874,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     return () => clearTimeout(timer3);
   }, []);
   (0, import_react93.useEffect)(() => {
-    if (canBrowse && browserOwner) actions.browserEnsure(browserOwner);
+    if (canBrowse && browserOwner) actions.browserEnsure?.(browserOwner);
   }, [browserOwner, canBrowse]);
   (0, import_react93.useEffect)(() => {
     if (view === "browser" && (active === null || !tabState.ids.includes(active))) {

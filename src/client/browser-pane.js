@@ -30,6 +30,8 @@ const DETAILS_WIDTH = 320
 const READ_FLASH_MS = 2400
 const EMPTY_PAGE = { url: '', title: '', favicon: null, loading: false, canGoBack: false, canGoForward: false, error: null, excerpt: '' }
 const EMPTY_TABS = { ids: [], active: null }
+const EMPTY_MAP = Object.freeze({})
+const useEmptyMap = selector => selector(EMPTY_MAP)
 
 const CloseIcon = function CloseIcon() {
   return h('svg', { width: 16, height: 16, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
@@ -80,7 +82,7 @@ const measureTabSpot = (box, node, isStickyBot) => {
 export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side, workspace, customApp = undefined, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject
   useSyncExternalStore(subscribeSideApps, sideAppsVersion, sideAppsVersion)
-  const pages = useBrowserPages(map => map)
+  const pages = (useBrowserPages ?? useEmptyMap)(map => map)
   const wsTabs = workspace?.tabs ?? []
   const wsActive = workspace?.active ?? null
   const [tabMenu, setTabMenu] = useState(null)
@@ -254,14 +256,14 @@ export function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids,
           h('button', {
             type: 'button', role: 'tab', 'aria-selected': on, className: 'bt-ptab bt-ptab-btn',
             title: visibleUrl(page.url) || t('New tab'),
-            onClick: () => { actions.browserActivate(browserId, tabId); onView('browser') },
-            onAuxClick: (event) => { if (event.button === 1) { event.preventDefault(); void actions.browserCloseTab(browserId, tabId) } },
+            onClick: () => { actions.browserActivate?.(browserId, tabId); onView('browser') },
+            onAuxClick: (event) => { if (event.button === 1) { event.preventDefault(); void actions.browserCloseTab?.(browserId, tabId) } },
           },
             h(Favicon, { src: page.favicon, className: 'bt-ptab-fav' }),
             h('span', { className: 'bt-ptab-title' }, tabLabel(page))),
           h('button', {
             type: 'button', className: 'bt-ptab-x', 'aria-label': t('Close tab'), title: t('Close tab'),
-            onClick: () => { void actions.browserCloseTab(browserId, tabId) },
+            onClick: () => { void actions.browserCloseTab?.(browserId, tabId) },
           }, '×'))
       }),
       sides.map((chat) => {
@@ -478,9 +480,9 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
           : hasSubjectDetails ? 'details'
             : hasWs ? 'workspace'
               : 'details'
-  const tabState = useBrowserTabs(map => (browserOwner ? (map[browserOwner] ?? EMPTY_TABS) : EMPTY_TABS))
+  const tabState = (useBrowserTabs ?? useEmptyMap)(map => (browserOwner ? (map[browserOwner] ?? EMPTY_TABS) : EMPTY_TABS))
   const active = tabState.active
-  const page = useBrowserPages(pages => (active ? pages[active] : null) ?? EMPTY_PAGE)
+  const page = (useBrowserPages ?? useEmptyMap)(pages => (active ? pages[active] : null) ?? EMPTY_PAGE)
   const root = useRef(null)
   useInert(root, covered)
   // The Bot's mark flying between the drawer and the strip, and the note a switch leaves
@@ -560,7 +562,7 @@ export function BotPanel({ pane, leaving, covered, room, overlay, roster, action
   }, [])
 
   // A Bot's (or Classic session's) browser strip restores as soon as the panel opens for it.
-  useEffect(() => { if (canBrowse && browserOwner) actions.browserEnsure(browserOwner) }, [browserOwner, canBrowse])
+  useEffect(() => { if (canBrowse && browserOwner) actions.browserEnsure?.(browserOwner) }, [browserOwner, canBrowse])
   // With the last tab closed the browser view folds back into workspace (if open), details, or closes.
   useEffect(() => {
     if (view === 'browser' && (active === null || !tabState.ids.includes(active))) {

@@ -50,6 +50,7 @@ function createRuntime() {
     useMemo: fn => fn(),
     memo: component => component,
     useId: () => 'id',
+    useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
     useState(initial) {
       const key = `${activeKey}:s:${hookIndex++}`
       if (!stateSlots.has(key)) stateSlots.set(key, typeof initial === 'function' ? initial() : initial)
@@ -581,4 +582,64 @@ test('teamActions.closeNewChat and closeExchange only dismiss their own overlay'
   actions.closeExchange()
   assert.equal(ui.getSnapshot().exchange, null)
   assert.equal(ui.getSnapshot().details, 'bot-1')
+})
+
+test('Overlays renders BotPanel and PanelStrip without removed browser or computer hooks', () => {
+  const { react, render } = createRuntime()
+  const { Overlays, clientErrors, clearClientErrors } = loadModule(react)
+  clearClientErrors()
+
+  const notices = []
+  let closedPanel = 0
+  const roster = {
+    bots: [{ id: 'bot-1', name: 'Chief' }],
+    rooms: [],
+    byId: { 'bot-1': { id: 'bot-1', name: 'Chief', parts: [] } },
+    roomsById: {},
+    mainBotIds: ['bot-1'],
+    exchangeTurns: {},
+    prefs: {},
+    models: [],
+    capabilities: [],
+    secrets: [],
+    sideChats: {},
+  }
+  const actions = {
+    notice: text => notices.push(text),
+    closePanel: () => { closedPanel += 1 },
+    closeOverlay() {},
+    setPanelView() {},
+    followPanel() {},
+  }
+  const renderPanel = (workspace) => render(react.createElement(Overlays, {
+    useRoster: select => select(roster),
+    useUi: select => select({ details: 'bot-1', view: 'details', renaming: false, tab: null, side: null, task: null, leftDrawer: false, panelYield: false }),
+    useSessions: select => select({ ids: [], byId: {}, projectionsBySession: {} }),
+    useSessionStatus: select => select(new Map()),
+    useActivity: select => select({}),
+    useWork: select => select({ bots: {}, rooms: {}, approvals: [], waiting: {} }),
+    useRegistry: select => select(0),
+    useBotCompletions: select => select({}),
+    useFrame: select => select({ viewport: 1400, sidebarWidth: 280, collapsedWidth: 0 }),
+    useSidebarPref: select => select('open'),
+    actions,
+    ...(workspace ? { workspace } : {}),
+  }))
+
+  const detailsTree = renderPanel()
+  assert.equal(collect(detailsTree, node => node.type === 'aside' && node.props?.className === 'bt-panel').length, 1)
+
+  const stripTree = renderPanel({
+    tabs: [{ id: 'terminal', label: 'Terminal' }],
+    active: 'terminal',
+    onSelect() {},
+    onCloseTab() {},
+    render: () => null,
+  })
+  assert.equal(collect(stripTree, node => node.type === 'aside' && node.props?.className === 'bt-panel').length, 1)
+  assert.equal(collect(stripTree, node => node.props?.className === 'bt-ptabs').length, 1)
+
+  assert.deepEqual(notices, [])
+  assert.equal(closedPanel, 0)
+  assert.ok(!clientErrors().some(entry => entry.text.includes('overlay:panel')))
 })
