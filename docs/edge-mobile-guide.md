@@ -62,9 +62,11 @@ $EDGE_CLI push test --user alice
 ```
 
 > 说明：
+> - **纯飞书登录（默认 `authOnly: true`）**：执行 `feishu set` 后默认开启纯飞书白名单登录——隐藏页面上的 Token 输入框，未登录访问 `/` 会自动 `302` 跳转到飞书 OAuth 授权，仅本机绑定了 `open_id` 的白名单成员放行并签发 30 天 `HttpOnly; SameSite=Lax; Secure` 会话 Cookie（服务端拒绝 Bearer Token，Cookie 写操作强制校验 `x-dke-csrf: 1`）。请在飞书开放平台「安全设置 → 重定向 URL」中登记：`https://bot.example.com/v1/auth/feishu/callback`。如需临时同时允许 Bearer Token（给快捷指令/脚本），可在 `feishu set` 时追加 `--allow-token`。
+> - **白名单与会话吊销**：使用 `user bind-feishu --id <userId> --open-id <ou_...>` / `user unbind-feishu --id <userId>` 管理成员绑定（`push set --driver feishu` 会在未绑定时自动同步 `open_id`）；使用 `session revoke --user <userId>` 一键吊销该成员全部网页会话。
 > - **`linkMode`**：默认 `web_app` 生成 `https://applink.feishu.cn/client/web_app/open?appId=...&mode=appCenter&path=...`（飞书内全屏直达对应 Bot 会话）；若个别移动端版本对 `path` query 兼容不佳，可改用 `--link-mode web_url`（需配合 `--web-url`）降级为 `web_url/open?url=...`。
 > - **隐私与安全**：卡片正文一律使用 `plain_text`（防 `@all` / 链接注入），`minimal` 档位下 `replyText` 与失败 `error.message` 均不会发往飞书；配置飞书凭证后，网关会自动把首页 CSP 的 `frame-ancestors` 从 `'none'` 放宽为 `'self' https://*.feishu.cn https://*.larksuite.com` 以兼容飞书桌面端嵌入打开，未配置飞书时保持 `'none'`。
-> - **环境变量覆盖**：除 `config.json` 外，也支持 `DK_EDGE_FEISHU_APP_ID`、`DK_EDGE_FEISHU_APP_SECRET`、`DK_EDGE_FEISHU_API_BASE`、`DK_EDGE_FEISHU_LINK_MODE`、`DK_EDGE_FEISHU_WEB_URL`。
+> - **环境变量覆盖**：除 `config.json` 外，也支持 `DK_EDGE_FEISHU_APP_ID`、`DK_EDGE_FEISHU_APP_SECRET`、`DK_EDGE_FEISHU_API_BASE`、`DK_EDGE_FEISHU_AUTHORIZE_BASE`、`DK_EDGE_FEISHU_LINK_MODE`、`DK_EDGE_FEISHU_WEB_URL`、`DK_EDGE_FEISHU_AUTH_ONLY`。
 
 ## 2. 移动 Web（PWA）与 iOS「添加到主屏幕」
 

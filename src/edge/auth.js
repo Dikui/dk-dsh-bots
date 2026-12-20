@@ -3,6 +3,9 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const TOKEN_PREFIX = 'dke_live_'
+export const SESSION_COOKIE_NAME = 'dke_session'
+export const OAUTH_STATE_COOKIE_NAME = 'dke_oauth_state'
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost'])
 const QUERY_SECRET_KEYS = new Set(['token', 'api_key', 'apikey', 'access_token', 'auth', 'bearer', 'key'])
 const AUTH_WINDOW_MS = 60_000
@@ -24,6 +27,29 @@ export function generateToken() {
   const tokenHash = hashToken(raw)
   const tokenPrefix = raw.slice(0, TOKEN_PREFIX.length + 8)
   return { raw, tokenHash, tokenPrefix }
+}
+
+export function generateWebSessionToken() {
+  const raw = randomBytes(32).toString('base64url')
+  return { raw, tokenHash: hashToken(raw) }
+}
+
+export function parseCookies(cookieHeader) {
+  const map = new Map()
+  if (typeof cookieHeader !== 'string' || cookieHeader === '') return map
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq <= 0) continue
+    const key = part.slice(0, eq).trim()
+    const rawVal = part.slice(eq + 1).trim()
+    if (!key) continue
+    try {
+      map.set(key, decodeURIComponent(rawVal))
+    } catch {
+      map.set(key, rawVal)
+    }
+  }
+  return map
 }
 
 export function hashToken(raw) {
@@ -59,10 +85,12 @@ export function createGatewayAuth(store, {
   now = Date.now,
   authFailureLimit = AUTH_FAILURE_LIMIT,
   authLockoutMs = AUTH_LOCKOUT_MS,
+  authOnlyFeishu = false,
 } = {}) {
   const failuresByIp = new Map() // ip -> { timestamps: number[], lockedUntil: number }
   const rateByUser = new Map() // userId -> number[]
   const lastTouchByToken = new Map() // tokenId -> number
+  const lastTouchBySession = new Map() // sessionId -> number
 
   function checkIpLocked(ip, ts) {
     const entry = failuresByIp.get(ip)
@@ -88,6 +116,27 @@ export function createGatewayAuth(store, {
     }
   }
 
+  function authenticateCookie(req) {
+    const ts = now()
+    const ip = clientIpOf(req)
+    const raw = parseCookies(req.headers.cookie).get(SESSION_COOKIE_NAME)
+    if (!raw) return { ok: false, present: false }
+    const record = store.getWebSessionByHash?.(hashToken(raw))
+    if (!record || record.revokedAt !== null || record.expiresAt <= ts || !verifyTokenHash(raw, record.sessionHash)) {
+      return { ok: false, present: true, status: 401, code: 'edge/unauthorized', message: '登录会话已失效，请重新登录。' }
+    }
+    const user = store.getUser(record.userId)
+    if (!user || !user.enabled) {
+      return { ok: false, present: true, status: 401, code: 'edge/user-disabled', message: 'User account is disabled.' }
+    }
+    const lastTouch = lastTouchBySession.get(record.id) ?? 0
+    if (ts - lastTouch >= LAST_USED_THROTTLE_MS) {
+      lastTouchBySession.set(record.id, ts)
+      store.touchWebSession?.(record.id)
+    }
+    return { ok: true, user, session: record, token: null, authType: 'cookie', ip }
+  }
+
   function authenticate(req, url) {
     const ts = now()
     if (hasSecretQueryParam(url)) {
@@ -97,6 +146,23 @@ export function createGatewayAuth(store, {
     const retryAfter = checkIpLocked(ip, ts)
     if (retryAfter > 0) {
       return { ok: false, status: 429, code: 'edge/auth-locked', message: 'Too many failed authentication attempts.', retryAfter }
+    }
+    const cookieRes = authenticateCookie(req)
+    if (cookieRes.ok) {
+      failuresByIp.delete(ip)
+      return cookieRes
+    }
+    if (authOnlyFeishu) {
+      const hasAuthHeader = typeof req.headers.authorization === 'string' && req.headers.authorization.trim() !== ''
+      if (cookieRes.present || hasAuthHeader) {
+        recordAuthFailure(ip, ts)
+      }
+      return {
+        ok: false,
+        status: 401,
+        code: 'edge/feishu-auth-required',
+        message: '请使用企业白名单飞书账号登录。',
+      }
     }
     const header = String(req.headers.authorization ?? '')
     const match = /^Bearer\s+(\S+)$/i.exec(header)
@@ -125,7 +191,7 @@ export function createGatewayAuth(store, {
       lastTouchByToken.set(record.id, ts)
       store.touchToken(record.id)
     }
-    return { ok: true, user, token: record, ip }
+    return { ok: true, user, token: record, authType: 'bearer', ip }
   }
 
   function checkRateLimit(user) {
@@ -144,5 +210,5 @@ export function createGatewayAuth(store, {
     return { ok: true }
   }
 
-  return { authenticate, checkRateLimit }
+  return { authenticate, authenticateCookie, checkRateLimit }
 }

@@ -156,7 +156,7 @@ function makePartDivider(part) {
   }
 }
 
-function sanitizeBotView(rt, bot, previewCache, lastSeqCache) {
+function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
   const sessionId = rt.chatOf?.(bot.id) ?? null
   const work = rt.workView?.()?.[bot.id]
   const liveAgent = sessionId ? rt.ctx?.get?.('agents')?.get?.(sessionId) ?? rt.ctx?.sessions?.get?.(sessionId) : undefined
@@ -164,14 +164,25 @@ function sanitizeBotView(rt, bot, previewCache, lastSeqCache) {
   const liveLastSeq = Number.isInteger(rawSeq) && rawSeq >= 0 ? rawSeq - 1 : undefined
   const cachedSeq = lastSeqCache.get(bot.id)
   const seq = liveLastSeq ?? cachedSeq ?? -1
+  const isMain = Boolean(Array.isArray(rt.state?.mainBotIds) && rt.state.mainBotIds.includes(bot.id))
+  const capabilities = Array.isArray(bot.capabilities)
+    ? bot.capabilities.filter(c => typeof c === 'string' && c.trim() !== '').map(c => c.trim().slice(0, 64)).slice(0, 12)
+    : []
+  const model = typeof bot.model === 'string' ? bot.model.split('/').pop().slice(0, 64) : ''
   return {
     id: bot.id,
     name: bot.name,
     role: typeof bot.role === 'string' ? bot.role : '',
     color: typeof bot.color === 'string' ? bot.color : null,
     avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
+    isMain,
+    pinned: bot.pinned === true,
+    private: bot.private === true,
+    capabilities,
+    model,
     running: Boolean(work) || rt.live?.get?.(sessionId)?.turn !== undefined,
     lastPreview: previewCache.get(bot.id) ?? '',
+    lastTime: lastTimeCache?.get?.(bot.id) ?? null,
     cursor: sessionId ? encodeMessageCursor(sessionId, seq) : null,
   }
 }
@@ -193,13 +204,21 @@ function resolveEdgeSettings(rt) {
   const port = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : DEFAULT_EDGE_PORT
   const fileFeishu = fileCfg.feishu && typeof fileCfg.feishu === 'object' && !Array.isArray(fileCfg.feishu) ? fileCfg.feishu : {}
   const cfgFeishu = cfg.feishu && typeof cfg.feishu === 'object' && !Array.isArray(cfg.feishu) ? cfg.feishu : {}
+  let envAuthOnly
+  if (process.env.DK_EDGE_FEISHU_AUTH_ONLY === '1' || process.env.DK_EDGE_FEISHU_AUTH_ONLY === 'true') {
+    envAuthOnly = true
+  } else if (process.env.DK_EDGE_FEISHU_AUTH_ONLY === '0' || process.env.DK_EDGE_FEISHU_AUTH_ONLY === 'false') {
+    envAuthOnly = false
+  }
   const feishu = normalizeFeishuConfig({
     ...fileFeishu,
     ...(process.env.DK_EDGE_FEISHU_APP_ID ? { appId: process.env.DK_EDGE_FEISHU_APP_ID } : {}),
     ...(process.env.DK_EDGE_FEISHU_APP_SECRET ? { appSecret: process.env.DK_EDGE_FEISHU_APP_SECRET } : {}),
     ...(process.env.DK_EDGE_FEISHU_API_BASE ? { apiBaseUrl: process.env.DK_EDGE_FEISHU_API_BASE } : {}),
+    ...(process.env.DK_EDGE_FEISHU_AUTHORIZE_BASE ? { authorizeBaseUrl: process.env.DK_EDGE_FEISHU_AUTHORIZE_BASE } : {}),
     ...(process.env.DK_EDGE_FEISHU_LINK_MODE ? { linkMode: process.env.DK_EDGE_FEISHU_LINK_MODE } : {}),
     ...(process.env.DK_EDGE_FEISHU_WEB_URL ? { webBaseUrl: process.env.DK_EDGE_FEISHU_WEB_URL } : {}),
+    ...(envAuthOnly !== undefined ? { authOnly: envAuthOnly } : {}),
     ...cfgFeishu,
   })
   return {
@@ -220,6 +239,7 @@ export function createRtBackend(rt) {
   const activeTurns = new Map()
   const previewCache = new Map()
   const lastSeqCache = new Map()
+  const lastTimeCache = new Map()
 
   const emit = (event) => {
     for (const listener of listeners) {
@@ -305,6 +325,7 @@ export function createRtBackend(rt) {
       const userText = textOf(event.data?.content)
       if (userText.trim() !== '' && event.data?.source?.kind === 'user') {
         previewCache.set(botId, clipPreview(userText))
+        lastTimeCache.set(botId, Date.now())
       }
       return
     }
@@ -315,6 +336,7 @@ export function createRtBackend(rt) {
       if (text !== '') {
         if (tracker) tracker.texts.push(text)
         previewCache.set(botId, clipPreview(text))
+        lastTimeCache.set(botId, Date.now())
       }
       return
     }
@@ -361,14 +383,14 @@ export function createRtBackend(rt) {
 
   async function listBots() {
     await ensureLoaded()
-    return Object.values(rt.state?.bots ?? {}).map(bot => sanitizeBotView(rt, bot, previewCache, lastSeqCache))
+    return Object.values(rt.state?.bots ?? {}).map(bot => sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache))
   }
 
   async function getBot(botId) {
     await ensureLoaded()
     const bot = rt.botOf?.(String(botId ?? ''))
     if (!bot) return null
-    return sanitizeBotView(rt, bot, previewCache, lastSeqCache)
+    return sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache)
   }
 
   async function sendMessage({ botId, text = '', images = [], requestId, mode = 'queue' } = {}) {
@@ -805,6 +827,275 @@ export function createRtBackend(rt) {
     }
   }
 
+  function wrapBackendActionError(error) {
+    if (Number.isInteger(error?.status)) return error
+    if (error?.code === 'bot/not-found') return backendError(error.message || 'Not found', 'bot/not-found', 404)
+    if (error?.code === 'bot/read-only') return backendError(error.message || 'Read-only', 'bot/read-only', 503)
+    if (error?.code === 'bot/refused') return backendError(error.message || 'Refused', 'bot/refused', 403)
+    return backendError(error?.message || 'Invalid request', typeof error?.code === 'string' ? error.code : 'bot/invalid', 400)
+  }
+
+  async function requireWritableBot(botId) {
+    await ensureLoaded()
+    const readOnly = rt.readOnly?.()
+    if (readOnly !== undefined) throw backendError(readOnly, 'bot/read-only', 503)
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    return { id, bot }
+  }
+
+  async function getBotSettings(botId) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) return null
+    let rawModels = Array.isArray(rt.cachedCatalog?.()) ? rt.cachedCatalog() : []
+    if (rawModels.length === 0 && typeof rt.catalog === 'function') {
+      try { await rt.catalog() } catch { /* fall back to cached catalog */ }
+      rawModels = Array.isArray(rt.cachedCatalog?.()) ? rt.cachedCatalog() : []
+    }
+    const models = rawModels.map(m => ({
+      ref: m.ref,
+      provider: m.provider,
+      providerName: m.providerName ?? m.provider,
+      id: m.id,
+      name: m.name ?? m.id,
+      needsKey: Boolean(m.needsKey),
+      reasoning: m.reasoning ?? null,
+    }))
+    const rawCaps = Array.isArray(rt.capabilityLibraryView?.()) ? rt.capabilityLibraryView() : []
+    const capabilities = rawCaps.map(item => ({
+      name: item.name,
+      kind: item.kind,
+      description: typeof item.description === 'string' ? item.description : '',
+      builtin: Boolean(item.builtin),
+    }))
+    const mainBotIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : []
+    const isMain = mainBotIds.includes(bot.id)
+    const onlyMain = isMain && mainBotIds.length <= 1
+    return {
+      bot: {
+        id: bot.id,
+        name: bot.name,
+        role: typeof bot.role === 'string' ? bot.role : '',
+        instructions: typeof bot.instructions === 'string' ? bot.instructions : '',
+        color: typeof bot.color === 'string' ? bot.color : null,
+        avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
+        model: typeof bot.model === 'string' ? bot.model : null,
+        appliedModel: typeof bot.appliedModel === 'string' ? bot.appliedModel : null,
+        effort: typeof bot.effort === 'string' ? bot.effort : null,
+        permission: typeof bot.permission === 'string' ? bot.permission : null,
+        codeMode: typeof bot.codeMode === 'string' ? bot.codeMode : null,
+        workDir: typeof bot.workDir === 'string' ? bot.workDir : '',
+        extraDirs: Array.isArray(bot.extraDirs) ? bot.extraDirs.filter(d => typeof d === 'string') : [],
+        private: bot.private === true,
+        isMain,
+        onlyMain,
+        pinned: bot.pinned === true,
+        hidden: bot.hidden === true,
+        capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
+        packs: Array.isArray(bot.packs) ? [...bot.packs] : [],
+      },
+      models,
+      defaultModel: rt.cachedDefault?.() ?? rt.defaultRef?.() ?? null,
+      permissions: rt.permissionCatalog?.() ?? null,
+      capabilities,
+      memoryEnabled: Boolean(rt.memoryEnabled && typeof rt.memoryEndpoint === 'function'),
+      schedulesAvailable: typeof rt.scheduleEndpoint === 'function',
+    }
+  }
+
+  async function updateBotSettings(botId, patch = {}) {
+    const { id, bot } = await requireWritableBot(botId)
+    const allowedKeys = [
+      'name', 'role', 'instructions', 'color', 'model', 'changeEngine',
+      'effort', 'permission', 'codeMode', 'workDir', 'extraDirs', 'private',
+    ]
+    const botPatch = {}
+    for (const key of allowedKeys) {
+      if (Object.hasOwn(patch, key) && patch[key] !== undefined) {
+        botPatch[key] = patch[key]
+      }
+    }
+    if (Object.hasOwn(patch, 'avatar')) {
+      if (patch.avatar === null) {
+        botPatch.avatar = null
+      } else if (patch.avatar && typeof patch.avatar === 'object' && typeof patch.avatar.shape === 'string') {
+        botPatch.avatar = {
+          shape: patch.avatar.shape,
+          ...(typeof bot.avatar?.image === 'string' && bot.avatar.image !== '' ? { image: bot.avatar.image } : {}),
+        }
+      }
+    }
+    try {
+      if (Object.keys(botPatch).length > 0) {
+        await rt.updateBot(id, botPatch)
+      }
+      if (typeof patch.isMain === 'boolean') {
+        await rt.setMain(id, patch.isMain)
+      }
+      if (typeof patch.pinned === 'boolean' || typeof patch.hidden === 'boolean') {
+        await rt.setFlags(id, {
+          ...(typeof patch.pinned === 'boolean' ? { pinned: patch.pinned } : {}),
+          ...(typeof patch.hidden === 'boolean' ? { hidden: patch.hidden } : {}),
+        })
+      }
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return getBotSettings(id)
+  }
+
+  async function setBotCapability(botId, body = {}) {
+    const { id } = await requireWritableBot(botId)
+    if (typeof rt.capabilityEndpoint !== 'function') {
+      throw backendError('Capabilities are unavailable on this host.', 'bot/not-found', 501)
+    }
+    const mode = body.mode === 'catalog' ? 'catalog' : body.mode === 'always' ? 'always' : undefined
+    try {
+      await rt.capabilityEndpoint('bot-capability', {
+        botId: id,
+        name: String(body.name ?? ''),
+        attached: body.attached === true,
+        ...(mode ? { mode } : {}),
+      })
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return getBotSettings(id)
+  }
+
+  async function listBotMemory(botId) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    if (!rt.botOf?.(id)) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    if (!rt.memoryEnabled || typeof rt.memoryEndpoint !== 'function') {
+      return { enabled: false, entries: [] }
+    }
+    const view = await rt.memoryEndpoint('memory-view', { botId: id })
+    return { enabled: true, entries: Array.isArray(view?.entries) ? view.entries : [] }
+  }
+
+  async function mutateBotMemory(botId, body = {}) {
+    const { id } = await requireWritableBot(botId)
+    if (!rt.memoryEnabled || typeof rt.memoryEndpoint !== 'function') {
+      throw backendError('Memory is turned off on this host.', 'bot/not-found', 400)
+    }
+    const scope = body.scope === 'team' ? 'team' : 'own'
+    const action = String(body.action ?? '')
+    let view
+    try {
+      if (action === 'add') {
+        if (typeof rt.memoryAdd !== 'function') {
+          throw backendError('Adding memory is unavailable on this host.', 'bot/invalid', 400)
+        }
+        view = await rt.memoryAdd({
+          botId: id,
+          scope,
+          text: String(body.text ?? ''),
+          type: body.type,
+          name: body.name,
+          pin: body.pin === true,
+        })
+      } else if (action === 'pin') {
+        view = await rt.memoryEndpoint('memory-pin', {
+          botId: id,
+          scope,
+          file: body.file,
+          topic: body.topic,
+          pin: body.pin === true,
+        })
+      } else if (action === 'forget') {
+        view = await rt.memoryEndpoint('memory-forget', {
+          botId: id,
+          scope,
+          file: body.file,
+          topic: body.topic,
+        })
+      } else {
+        throw backendError('Unsupported memory action.', 'bot/invalid', 400)
+      }
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return { enabled: true, entries: Array.isArray(view?.entries) ? view.entries : [] }
+  }
+
+  async function listBotSchedules(botId) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    if (!rt.botOf?.(id)) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    if (typeof rt.scheduleEndpoint !== 'function') {
+      return { available: false, canPause: false, tasks: [] }
+    }
+    const view = await rt.scheduleEndpoint('schedules', {}, { remote: true })
+    const rawTasks = Array.isArray(view?.tasks) ? view.tasks : []
+    const tasks = rawTasks.filter(task => task?.botId === id && task?.roomId === undefined)
+    return {
+      available: Boolean(view?.available),
+      canPause: Boolean(view?.canPause),
+      tasks,
+    }
+  }
+
+  async function mutateBotSchedule(botId, body = {}) {
+    const { id } = await requireWritableBot(botId)
+    if (typeof rt.scheduleEndpoint !== 'function') {
+      throw backendError('Schedules are unavailable on this host.', 'bot/not-found', 400)
+    }
+    const action = String(body.action ?? '')
+    try {
+      if (action === 'create') {
+        if (body.mode === 'script') {
+          throw backendError('Check-script tasks can only be created on this computer.', 'bot/invalid', 400)
+        }
+        await rt.scheduleEndpoint('schedule-create', {
+          target: id,
+          title: body.title,
+          prompt: body.prompt,
+          when: body.when,
+        }, { remote: true })
+      } else if (action === 'pause' || action === 'delete') {
+        const current = await listBotSchedules(id)
+        const task = current.tasks.find(t => t.id === body.id)
+        if (!task) {
+          throw backendError('No such task for this Bot.', 'bot/not-found', 404)
+        }
+        if (action === 'pause') {
+          await rt.scheduleEndpoint('schedule-pause', {
+            id: task.id,
+            sessionId: task.sessionId,
+            active: body.active === true,
+          }, { remote: true })
+        } else {
+          await rt.scheduleEndpoint('schedule-delete', {
+            id: task.id,
+            sessionId: task.sessionId,
+          }, { remote: true })
+        }
+      } else {
+        throw backendError('Unsupported schedule action.', 'bot/invalid', 400)
+      }
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return listBotSchedules(id)
+  }
+
+  async function startNewPart(botId) {
+    const { id } = await requireWritableBot(botId)
+    if (typeof rt.recoverNewPart !== 'function') {
+      throw backendError('Starting a new conversation part is unavailable.', 'bot/invalid', 400)
+    }
+    try {
+      await rt.recoverNewPart(id, undefined, { manual: true })
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return { ok: true, botId: id }
+  }
+
   return {
     getHostState,
     onWriteLeaseChanged: (listener) => {
@@ -813,6 +1104,14 @@ export function createRtBackend(rt) {
     },
     listBots,
     getBot,
+    getBotSettings,
+    updateBotSettings,
+    setBotCapability,
+    listBotMemory,
+    mutateBotMemory,
+    listBotSchedules,
+    mutateBotSchedule,
+    startNewPart,
     sendMessage,
     stopBot: async botId => rt.stopChat(String(botId ?? '')),
     listMessagesAfter,

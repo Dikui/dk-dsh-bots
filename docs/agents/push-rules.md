@@ -92,8 +92,8 @@ test/edge-push.test.js (secret:[[:space:]]*secret16|secret:[[:space:]]*'whsec_te
 
 # 飞书方式 C 单向推送驱动：协议字段表达式与单测假凭据误报（非真实密钥）
 bin/edge-cli.mjs appSecret[[:space:]]*=[[:space:]]*required\(flags,[[:space:]]*'app-secret'\)
-src/edge/push.js app_secret:[[:space:]]*feishuCfg\.appSecret
+src/edge/push.js (app_secret|client_secret):[[:space:]]*feishuCfg\.appSecret
 test/edge-cli.test.js (secret[[:space:]]*=[[:space:]]*'fs_super_secret_value_123'|tenant_access_token:[[:space:]]*'tok_cli_test')
-test/edge-gateway-http.test.js appSecret:[[:space:]]*'secret_mode_c'
+test/edge-gateway-http.test.js (appSecret:[[:space:]]*'(secret_mode_c|sec_auth_only)'|secret:[[:space:]]*'16-byte-secret!!'|access_token:[[:space:]]*'u_tok_mock'|SECRET_KEY:[[:space:]]*'SUPER_SECRET')
 test/edge-push.test.js appSecret:[[:space:]]*'sec_very_secret'
 ```

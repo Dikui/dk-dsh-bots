@@ -1,7 +1,7 @@
 // Loopback-only HTTP server assembly for the built-in dk-dsh-bots edge gateway.
 import { createServer } from 'node:http'
 import { assertLoopbackHost, createGatewayAuth } from './auth.js'
-import { createPushDispatcher } from './push.js'
+import { createPushDispatcher, normalizeFeishuConfig } from './push.js'
 import { createEdgeRequestHandler } from './routes.js'
 import { createRunCoordinator } from './runs.js'
 import { createGatewayStore, defaultGatewayDbPath } from './store.js'
@@ -23,8 +23,9 @@ export function createEdgeGatewayServer({
   warn = () => {},
 } = {}) {
   const bindHost = assertLoopbackHost(host)
+  const feishuCfg = normalizeFeishuConfig(feishu)
   const store = createGatewayStore(dbPath ?? defaultGatewayDbPath())
-  const auth = createGatewayAuth(store, authOptions)
+  const auth = createGatewayAuth(store, { ...authOptions, authOnlyFeishu: Boolean(feishuCfg?.authOnly) })
   const pushDispatcher = createPushDispatcher({ store, fetchFn, allowInsecureLoopbackPush, feishu, warn })
   const runs = createRunCoordinator({ store, backend, pushDispatcher })
   const handler = createEdgeRequestHandler({
@@ -35,6 +36,7 @@ export function createEdgeGatewayServer({
     pushDispatcher,
     allowInsecureLoopbackPush,
     feishu,
+    fetchFn,
     ...(webDir ? { webDir } : {}),
   })
   const server = createServer((req, res) => {

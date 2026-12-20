@@ -52,8 +52,10 @@ function redactFeishuForOutput(rawFeishu) {
   return {
     appId: cfg.appId,
     apiBaseUrl: cfg.apiBaseUrl,
+    authorizeBaseUrl: cfg.authorizeBaseUrl,
     linkMode: cfg.linkMode,
     webBaseUrl: cfg.webBaseUrl,
+    authOnly: cfg.authOnly,
     hasSecret: true,
   }
 }
@@ -65,13 +67,16 @@ function printUsage() {
 Commands:
   enable [--port <17900>] [--host <127.0.0.1>]
   disable
-  feishu set --app-id <cli_xxx> --app-secret <secret> [--api-base <https://...>] [--link-mode web_app|web_url] [--web-url <https://...>] [--allow-loopback]
+  feishu set --app-id <cli_xxx> --app-secret <secret> [--api-base <https://...>] [--authorize-base <https://...>] [--link-mode web_app|web_url] [--web-url <https://...>] [--auth-only|--allow-token] [--allow-loopback]
   feishu status
   feishu clear
   user add --id <id> --name <name> [--rate <n>] [--daily <n>] [--concurrent <n>]
   user list
   user enable --id <id>
   user disable --id <id>
+  user bind-feishu --id <id> --open-id <ou_...>
+  user unbind-feishu --id <id>
+  session revoke --user <userId>
   token create --user <userId> [--label <label>]
   token list [--user <userId>]
   token revoke --id <tokenId>
@@ -135,18 +140,27 @@ async function main() {
       if (rawApiBase !== undefined && !isAllowedPushUrl(rawApiBase, { allowInsecureLoopback: allowLoopback })) {
         throw new Error('Feishu --api-base must use HTTPS')
       }
+      const rawAuthorizeBase = typeof flags['authorize-base'] === 'string' && flags['authorize-base'].trim() !== ''
+        ? flags['authorize-base'].trim().replace(/\/+$/, '')
+        : undefined
+      if (rawAuthorizeBase !== undefined && !isAllowedPushUrl(rawAuthorizeBase, { allowInsecureLoopback: allowLoopback })) {
+        throw new Error('Feishu --authorize-base must use HTTPS')
+      }
       const rawWebUrl = typeof flags['web-url'] === 'string' && flags['web-url'].trim() !== ''
         ? flags['web-url'].trim().replace(/\/+$/, '')
         : undefined
       if (rawWebUrl !== undefined && !isAllowedPushUrl(rawWebUrl, { allowInsecureLoopback: allowLoopback })) {
         throw new Error('Feishu --web-url must use HTTPS')
       }
+      const authOnly = flags['allow-token'] !== true
       const normalized = normalizeFeishuConfig({
         appId,
         appSecret,
         ...(rawApiBase !== undefined ? { apiBaseUrl: rawApiBase } : {}),
+        ...(rawAuthorizeBase !== undefined ? { authorizeBaseUrl: rawAuthorizeBase } : {}),
         ...(rawLinkMode !== undefined ? { linkMode: rawLinkMode } : {}),
         ...(rawWebUrl !== undefined ? { webBaseUrl: rawWebUrl } : {}),
+        authOnly,
       })
       if (!normalized) throw new Error('Invalid Feishu configuration')
       writeGatewayConfig(configPath, { feishu: normalized })
@@ -166,8 +180,10 @@ async function main() {
         configured: false,
         appId: null,
         apiBaseUrl: null,
+        authorizeBaseUrl: null,
         linkMode: null,
         webBaseUrl: null,
+        authOnly: false,
         hasSecret: false,
       }, null, 2))
       return
@@ -219,6 +235,32 @@ async function main() {
         print(JSON.stringify({ ok: true, id: flags.id, enabled: action === 'enable' }))
         return
       }
+      if (action === 'bind-feishu') {
+        const userId = required(flags, 'id')
+        const rawOpenId = required(flags, 'open-id')
+        const recipient = parseFeishuRecipient(rawOpenId, 'open_id')
+        if (!recipient || !recipient.receiveId.startsWith('ou_')) {
+          throw new Error('Invalid Feishu open_id (expected ou_...)')
+        }
+        const ok = store.setUserFeishuOpenId(userId, recipient.receiveId)
+        if (!ok) throw new Error('User not found')
+        print(JSON.stringify({ ok: true, id: userId, feishuOpenId: recipient.receiveId }))
+        return
+      }
+      if (action === 'unbind-feishu') {
+        const userId = required(flags, 'id')
+        const ok = store.setUserFeishuOpenId(userId, null)
+        if (!ok) throw new Error('User not found')
+        print(JSON.stringify({ ok: true, id: userId, feishuOpenId: null }))
+        return
+      }
+    }
+
+    if (group === 'session' && action === 'revoke') {
+      const userId = required(flags, 'user')
+      const count = store.revokeWebSessionsByUser(userId)
+      print(JSON.stringify({ ok: true, userId, revoked: count }))
+      return
     }
 
     if (group === 'token') {
@@ -297,6 +339,10 @@ async function main() {
             throw new Error('Missing or invalid Feishu recipient (--open-id ou_... or feishu://open_id/...)')
           }
           const privacyMode = flags.privacy === 'preview' ? 'preview' : 'minimal'
+          const existingUser = store.getUser(userId)
+          if (recipient.receiveIdType === 'open_id' && !existingUser.feishuOpenId) {
+            store.setUserFeishuOpenId(userId, recipient.receiveId)
+          }
           const target = store.setPushTarget({
             userId,
             driver: 'feishu',

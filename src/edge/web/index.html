@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-palette="deepseek">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#fcfcfc" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -14,7 +14,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=3">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -22,11 +22,20 @@
     <section id="view-login" class="view view-login" aria-label="登录">
       <div class="login-card">
         <div class="brand-mark-wrap">
-          <img class="brand-icon" src="/icon.svg" alt="DK Bot">
+          <div id="login-brand-mark" class="login-mark-tile" aria-hidden="true"></div>
         </div>
         <h1 class="login-title">DK Bot</h1>
-        <p class="login-subtitle">轻量移动对话端 · 无状态短连接</p>
-        <form id="login-form" class="login-form" autocomplete="off">
+        <p class="login-subtitle">DS-Bot 移动与飞书工作台 · 无状态短连接</p>
+
+        <div id="feishu-login-panel" class="login-form" hidden>
+          <p id="feishu-login-error" class="form-error" role="alert" hidden></p>
+          <button id="btn-feishu-login" class="btn btn-primary btn-block" type="button">使用飞书账号登录</button>
+          <p class="login-hint">
+            仅限企业白名单飞书成员访问；点击后将跳转飞书完成身份校验。
+          </p>
+        </div>
+
+        <form id="login-form" class="login-form" autocomplete="off" hidden>
           <label class="field-label" for="token-input">个人访问 Token</label>
           <input
             id="token-input"
@@ -41,179 +50,525 @@
           >
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button id="login-submit" class="btn btn-primary btn-block" type="submit">连接中台</button>
+          <p class="login-hint">
+            Token 仅保存在当前设备浏览器中；未登录前不会请求或展示任何 Bot 数据。
+          </p>
         </form>
-        <p class="login-hint">
-          Token 仅保存在当前设备浏览器中；未登录前不会请求或展示任何 Bot 数据。
-        </p>
       </div>
     </section>
 
-    <!-- Bot List View -->
-    <section id="view-list" class="view view-list" aria-label="Bot 列表" hidden>
-      <header class="topbar topbar-list">
-        <div class="topbar-brand">
-          <img class="topbar-icon" src="/icon.svg" alt="">
-          <div class="topbar-brand-text">
-            <span class="topbar-title">DK Bot</span>
-            <span id="list-user-label" class="topbar-subtitle"></span>
+    <!-- Authenticated Responsive Workspace -->
+    <div id="workspace" class="workspace" hidden>
+      <!-- Left Sidebar (Desktop) / Primary Tab Shell (Mobile) -->
+      <aside class="nav-pane" aria-label="导航与列表">
+        <header class="pane-head">
+          <div class="brand-row">
+            <span id="brand-mark" class="brand-mini-mark" aria-hidden="true"></span>
+            <span class="brand-name">DK Bot</span>
+            <span id="gw-status-pill" class="gw-pill" title="中台连接状态">
+              <span id="gw-status-dot" class="gw-dot" aria-hidden="true"></span>
+              <span id="gw-status-text">在线</span>
+            </span>
           </div>
-        </div>
-        <div class="topbar-actions">
-          <button id="btn-refresh-list" class="icon-btn" type="button" aria-label="刷新列表" title="刷新列表"></button>
-          <button id="btn-theme-list" class="icon-btn" type="button" aria-label="切换明暗主题" title="切换主题"></button>
-          <button id="btn-open-settings" class="icon-btn" type="button" aria-label="设置与推送" title="设置与推送"></button>
-        </div>
-      </header>
+          <div class="topbar-actions">
+            <button id="btn-refresh-list" class="icon-btn" type="button" aria-label="同步刷新" title="同步刷新"></button>
+            <button id="btn-theme-quick" class="icon-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题"></button>
+          </div>
+        </header>
 
-      <div id="readonly-banner-list" class="status-banner banner-warn" hidden>
-        当前中台处于只读状态，暂不可发送新消息。
-      </div>
+        <!-- Desktop Segmented Navigation -->
+        <nav class="side-tabs" aria-label="主导航">
+          <button class="side-tab active" type="button" data-nav-tab="bots">
+            <span>Bots</span>
+            <span id="desk-badge-bots" class="tab-pill-count" hidden>0</span>
+          </button>
+          <button class="side-tab" type="button" data-nav-tab="inbox">
+            <span>待处理</span>
+            <span id="desk-badge-inbox" class="tab-pill-count" hidden>0</span>
+          </button>
+          <button class="side-tab" type="button" data-nav-tab="settings">
+            <span>设置</span>
+          </button>
+        </nav>
 
-      <main class="list-scroll" id="bot-list-scroll">
-        <div id="bot-list" class="bot-list" role="list"></div>
-        <div id="bot-list-empty" class="empty-state" hidden>
-          <p class="empty-title">暂无已授权的 Bot</p>
-          <p class="empty-desc">请在 Mac 端使用 <code>bin/edge-cli.mjs grant add</code> 为当前成员授权 Bot。</p>
+        <div id="readonly-banner-list" class="status-banner banner-warn" hidden>
+          当前中台处于只读状态，暂不可发送新消息。
         </div>
+
+        <!-- Tab 1: Bots List -->
+        <section id="panel-bots" class="nav-panel scroll-area" aria-label="Bot 列表">
+          <div class="list-content">
+            <div id="main-bot-slot" class="main-bot-slot" hidden></div>
+
+            <div id="bot-filter-pills" class="filter-pills" role="tablist" aria-label="筛选 Bot">
+              <button class="filter-pill active" type="button" data-bot-filter="all">全部</button>
+              <button class="filter-pill" type="button" data-bot-filter="running">运行中</button>
+              <button class="filter-pill" type="button" data-bot-filter="unread">未读</button>
+            </div>
+
+            <div class="sec-label">
+              <span id="bot-section-title">全部 Bots</span>
+              <span id="list-user-label"></span>
+            </div>
+
+            <div id="bot-list" class="bot-list" role="list"></div>
+
+            <div id="bot-list-empty" class="empty-state" hidden>
+              <div id="bot-list-empty-mark" aria-hidden="true"></div>
+              <p id="bot-list-empty-title" class="empty-title">暂无已授权的 Bot</p>
+              <p id="bot-list-empty-desc" class="empty-desc">请在 Mac 端使用 <code>bin/edge-cli.mjs grant add</code> 为当前成员授权 Bot。</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 2: Inbox -->
+        <section id="panel-inbox" class="nav-panel scroll-area" aria-label="待处理" hidden>
+          <div class="ib-content">
+            <div class="seg-bar" id="inbox-seg" role="tablist" aria-label="待处理分类">
+              <button class="active" type="button" data-inbox-filter="all">
+                <span>全部</span>
+                <span id="inbox-count-all" class="tab-n">0</span>
+              </button>
+              <button type="button" data-inbox-filter="running">
+                <span>运行中</span>
+                <span id="inbox-count-running" class="tab-n">0</span>
+              </button>
+              <button type="button" data-inbox-filter="unread">
+                <span>未读回复</span>
+                <span id="inbox-count-unread" class="tab-n">0</span>
+              </button>
+            </div>
+
+            <div id="inbox-list" class="inbox-list"></div>
+
+            <div id="inbox-empty" class="empty-state" hidden>
+              <div id="inbox-empty-mark" aria-hidden="true"></div>
+              <p class="empty-title">当前没有待处理事项</p>
+              <p class="empty-desc">后台运行中任务与新的未读回复会汇总在这里。</p>
+              <button id="btn-inbox-refresh" class="btn btn-ghost btn-sm" type="button">刷新状态</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Tab 3: Settings & Push -->
+        <section id="panel-settings" class="nav-panel scroll-area" aria-label="设置与推送" hidden>
+          <div class="set-content">
+            <div>
+              <div class="set-group-title">成员与中台</div>
+              <div class="set-card">
+                <div class="set-row">
+                  <span>当前成员</span>
+                  <span id="settings-user" class="kv-value">—</span>
+                </div>
+                <div class="set-row">
+                  <span>登录方式</span>
+                  <span id="settings-auth-mode" class="kv-value">—</span>
+                </div>
+                <div class="set-row">
+                  <span>中台状态</span>
+                  <span id="settings-writable" class="kv-value">—</span>
+                </div>
+                <div class="set-row">
+                  <span>状态修订号</span>
+                  <span id="settings-revision" class="kv-value mono-num">—</span>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="set-group-title">外观与主题（DS-Bot）</div>
+              <div class="set-card">
+                <div class="set-row set-row-col">
+                  <span>明暗模式</span>
+                  <div class="seg-bar seg-compact" id="theme-mode-seg" role="tablist" aria-label="明暗模式">
+                    <button type="button" data-theme-choice="light">浅色</button>
+                    <button type="button" data-theme-choice="dark">深色</button>
+                    <button type="button" data-theme-choice="system">跟随系统</button>
+                  </div>
+                </div>
+                <div class="theme-swatches" data-palette-picker="settings" aria-label="选择主题配色"></div>
+              </div>
+            </div>
+
+            <div id="feishu-push-card" hidden>
+              <div class="set-group-title">飞书机器人通知</div>
+              <div class="set-card">
+                <div class="set-row">
+                  <div>
+                    <div>开启异步完成提醒</div>
+                    <div id="feishu-push-target-desc" class="set-row-desc">通过企业自建应用发送单向提醒卡片</div>
+                  </div>
+                  <label class="toggle-switch" aria-label="开启飞书推送">
+                    <input id="feishu-push-enabled" type="checkbox" checked>
+                    <span class="toggle-track"></span>
+                  </label>
+                </div>
+
+                <div class="set-row set-row-col">
+                  <span>通知正文隐私档位</span>
+                  <div class="seg-bar seg-compact" id="feishu-privacy-seg" role="tablist" aria-label="通知隐私档位">
+                    <button type="button" data-privacy-choice="minimal" class="active">仅提醒不带正文</button>
+                    <button type="button" data-privacy-choice="preview">前 80 字摘要</button>
+                  </div>
+                </div>
+
+                <div id="feishu-push-preview" class="push-mini-preview" aria-live="polite">
+                  <div class="bmp-top">
+                    <span id="feishu-preview-title">DK Bot · 任务已完成</span>
+                    <span id="feishu-preview-pill" class="bmp-pill">minimal</span>
+                  </div>
+                  <div id="feishu-preview-body" class="bmp-body">异步任务已完成，正文未写入飞书，点击「在 DK Bot 中查看」。</div>
+                </div>
+
+                <div class="set-card-actions">
+                  <button id="btn-feishu-push-test" class="btn btn-primary btn-sm" type="button">保存并发送测试卡片</button>
+                  <button id="btn-feishu-push-save" class="btn btn-ghost btn-sm" type="button">仅保存</button>
+                </div>
+              </div>
+            </div>
+
+            <form id="push-form" class="set-group" autocomplete="off">
+              <div class="set-group-title">Bark 推送提醒（Token 模式可选）</div>
+              <div class="set-card set-card-pad">
+                <label class="field-label" for="push-url">Bark 推送地址</label>
+                <input
+                  id="push-url"
+                  class="text-input"
+                  type="url"
+                  placeholder="https://push.example.com/&lt;deviceKey&gt;"
+                  spellcheck="false"
+                >
+
+                <label class="field-label" for="push-privacy">通知正文档位</label>
+                <select id="push-privacy" class="text-input">
+                  <option value="preview">显示前 80 字摘要（preview）</option>
+                  <option value="minimal">仅提醒不带正文（minimal）</option>
+                </select>
+
+                <label class="field-label" for="push-target-kind">点击通知打开方式</label>
+                <select id="push-target-kind" class="text-input">
+                  <option value="web">直接跳回本移动 Web 对话页</option>
+                  <option value="shortcut">拉起 iPhone 快捷指令（看Bot结果）</option>
+                </select>
+
+                <label class="field-label" for="push-secret">AES 加密密钥（可选，16 或 32 字节）</label>
+                <input
+                  id="push-secret"
+                  class="text-input"
+                  type="password"
+                  placeholder="留空则不加密"
+                  autocomplete="off"
+                >
+
+                <div class="sheet-btn-row">
+                  <button id="btn-save-push" class="btn btn-primary btn-sm" type="submit">保存并测试</button>
+                  <button id="btn-save-push-only" class="btn btn-ghost btn-sm" type="button">仅保存</button>
+                </div>
+              </div>
+            </form>
+
+            <div>
+              <div class="set-group-title">连接管理</div>
+              <button id="btn-logout" class="btn btn-danger btn-block" type="button">退出登录</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Mobile Bottom Tab Bar -->
+        <nav id="mobile-tab-bar" class="tab-bar" aria-label="底部导航">
+          <button class="tab-item active" type="button" data-nav-tab="bots">
+            <span class="tab-icon-wrap">
+              <span id="tab-icon-bots" class="tab-svg" aria-hidden="true"></span>
+              <span id="mob-badge-bots" class="tab-badge" hidden>0</span>
+            </span>
+            <span>Bots</span>
+          </button>
+          <button class="tab-item" type="button" data-nav-tab="inbox">
+            <span class="tab-icon-wrap">
+              <span id="tab-icon-inbox" class="tab-svg" aria-hidden="true"></span>
+              <span id="mob-badge-inbox" class="tab-badge" hidden>0</span>
+            </span>
+            <span>待处理</span>
+          </button>
+          <button class="tab-item" type="button" data-nav-tab="settings">
+            <span class="tab-icon-wrap">
+              <span id="tab-icon-settings" class="tab-svg" aria-hidden="true"></span>
+              <span id="mob-settings-dot" class="tab-green-dot" aria-hidden="true"></span>
+            </span>
+            <span>设置</span>
+          </button>
+        </nav>
+      </aside>
+
+      <!-- Right Chat Stage (Desktop) / Full-screen Chat (Mobile) -->
+      <main class="chat-stage">
+        <!-- Desktop Welcome Empty State -->
+        <div id="chat-welcome" class="chat-welcome">
+          <div id="chat-welcome-mark" class="welcome-poke-wrap" aria-hidden="true"></div>
+          <h2 class="welcome-title">欢迎使用 DK Bot</h2>
+          <p class="welcome-desc">在左侧选择一位 Bot 开始对话；所有消息直连你的网关，异步任务完成后通过飞书发送提醒卡片。</p>
+        </div>
+
+        <!-- Active Chat View -->
+        <section id="view-chat" class="view view-chat" aria-label="Bot 对话" hidden>
+          <header class="topbar topbar-chat">
+            <button id="btn-back" class="icon-btn icon-btn-glass btn-mobile-back" type="button" aria-label="返回列表"></button>
+
+            <button id="chat-pill" class="chat-pill" type="button" aria-label="查看 Bot 详情与边界">
+              <span id="chat-avatar" class="bt-mark-slot" aria-hidden="true"></span>
+              <span class="chat-pill-text">
+                <span id="chat-bot-name" class="chat-pill-name">Bot</span>
+                <span id="chat-bot-status" class="chat-pill-status">就绪 · 点此看详情</span>
+              </span>
+              <span id="chat-running-dot" class="pulse-dot" hidden aria-hidden="true"></span>
+            </button>
+
+            <div class="topbar-actions">
+              <button id="btn-sync-chat" class="icon-btn icon-btn-glass" type="button" aria-label="同步最新消息" title="切回前台同步增量消息"></button>
+              <button id="btn-open-detail" class="icon-btn icon-btn-glass" type="button" aria-label="Bot 详情与安全边界" title="详情与安全边界"></button>
+            </div>
+          </header>
+
+          <div id="readonly-banner-chat" class="status-banner banner-warn banner-floating" hidden>
+            当前中台处于只读状态，暂不可发送新消息。
+          </div>
+
+          <div id="chat-scroll" class="chat-scroll" aria-live="polite">
+            <div class="chat-inner">
+              <div id="history-bar" class="history-bar" hidden>
+                <button id="btn-load-older" class="history-btn" type="button">加载更早消息</button>
+                <span id="history-status" class="history-status" hidden></span>
+              </div>
+
+              <div id="chat-messages" class="chat-messages"></div>
+
+              <div id="chat-empty" class="chat-empty" hidden>
+                <button id="chat-empty-poke" class="empty-poke-btn" type="button" aria-label="戳一戳角色">
+                  <span id="chat-empty-avatar" class="bt-mark-slot" aria-hidden="true"></span>
+                </button>
+                <p id="chat-empty-title" class="empty-title">开始对话</p>
+                <p id="chat-empty-role" class="empty-desc"></p>
+                <div id="chat-starter-chips" class="starter-chips"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active background run bar -->
+          <div id="run-bar-wrap" class="run-bar-wrap" hidden>
+            <div class="run-bar">
+              <div class="run-bar-info">
+                <span class="run-spinner" aria-hidden="true"></span>
+                <span id="run-bar-text" class="run-bar-text">思考中 · 00:00 · 可切走等待推送提醒</span>
+              </div>
+              <button id="btn-cancel-run" class="btn-chip btn-chip-danger" type="button">停止</button>
+            </div>
+          </div>
+
+          <!-- Composer dock -->
+          <footer class="composer-dock">
+            <div class="composer-inner">
+              <div id="composer-image-strip" class="image-strip" hidden>
+                <div class="image-thumb-wrap">
+                  <img id="composer-image-preview" class="image-thumb" alt="待发送图片">
+                  <button id="btn-remove-image" class="image-remove-btn" type="button" aria-label="移除图片">×</button>
+                </div>
+                <span id="composer-image-meta" class="image-meta"></span>
+              </div>
+
+              <div class="composer-bar">
+                <input id="image-input" type="file" accept="image/*" hidden>
+                <button id="btn-pick-image" class="composer-icon-btn" type="button" aria-label="选择图片或截屏" title="选择图片或粘贴截屏"></button>
+                <textarea
+                  id="composer-input"
+                  class="composer-input"
+                  rows="1"
+                  placeholder="发消息（支持粘贴截屏）..."
+                  enterkeyhint="send"
+                ></textarea>
+                <div class="composer-send-group">
+                  <button id="btn-send-queue" class="send-action-btn send-btn-queue" type="button" hidden disabled>排队</button>
+                  <button id="btn-send-steer" class="send-action-btn send-btn-steer" type="button" hidden disabled>插话</button>
+                  <button id="btn-send" class="send-btn" type="button" aria-label="发送" disabled></button>
+                </div>
+              </div>
+            </div>
+          </footer>
+        </section>
       </main>
-    </section>
+    </div>
 
-    <!-- Bot Chat View -->
-    <section id="view-chat" class="view view-chat" aria-label="Bot 对话" hidden>
-      <header class="topbar topbar-chat">
-        <button id="btn-back" class="icon-btn icon-btn-glass" type="button" aria-label="返回列表"></button>
-        <div class="chat-pill" id="chat-pill">
-          <span id="chat-avatar" class="avatar avatar-sm av-0" aria-hidden="true"></span>
-          <div class="chat-pill-text">
-            <span id="chat-bot-name" class="chat-pill-name">Bot</span>
-            <span id="chat-bot-status" class="chat-pill-status">就绪</span>
-          </div>
-          <span id="chat-running-dot" class="pulse-dot" hidden aria-hidden="true"></span>
-        </div>
-        <div class="topbar-actions">
-          <button id="btn-sync-chat" class="icon-btn icon-btn-glass" type="button" aria-label="同步最新消息" title="同步"></button>
-          <button id="btn-theme-chat" class="icon-btn icon-btn-glass" type="button" aria-label="切换主题" title="主题"></button>
-        </div>
-      </header>
-
-      <div id="readonly-banner-chat" class="status-banner banner-warn banner-floating" hidden>
-        当前中台处于只读状态，暂不可发送新消息。
-      </div>
-
-      <main id="chat-scroll" class="chat-scroll" aria-live="polite">
-        <div id="history-bar" class="history-bar" hidden>
-          <button id="btn-load-older" class="history-btn" type="button">加载更早消息</button>
-          <span id="history-status" class="history-status" hidden></span>
-        </div>
-        <div id="chat-messages" class="chat-messages"></div>
-        <div id="chat-empty" class="chat-empty" hidden>
-          <div id="chat-empty-avatar" class="avatar avatar-lg av-0" aria-hidden="true"></div>
-          <p id="chat-empty-title" class="empty-title">开始对话</p>
-          <p id="chat-empty-role" class="empty-desc"></p>
-        </div>
-      </main>
-
-      <!-- Active background run bar -->
-      <div id="run-bar" class="run-bar" hidden>
-        <div class="run-bar-info">
-          <span class="pulse-dot"></span>
-          <span id="run-bar-text" class="run-bar-text">后台执行中，可切走等待推送提醒</span>
-        </div>
-        <button id="btn-cancel-run" class="btn-chip btn-chip-danger" type="button">停止</button>
-      </div>
-
-      <!-- Composer dock -->
-      <footer class="composer-dock">
-        <div id="composer-image-strip" class="image-strip" hidden>
-          <div class="image-thumb-wrap">
-            <img id="composer-image-preview" class="image-thumb" alt="待发送图片">
-            <button id="btn-remove-image" class="image-remove-btn" type="button" aria-label="移除图片">×</button>
-          </div>
-          <span id="composer-image-meta" class="image-meta"></span>
+    <!-- Bot Settings Drawer (Right Slide-over on Desktop / Bottom Sheet on Mobile) -->
+    <div id="drawer-detail" class="drawer-backdrop" hidden>
+      <div class="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+        <div class="sheet-handle" aria-hidden="true"></div>
+        <div class="drawer-head">
+          <span class="drawer-head-title">Bot 设置</span>
+          <button id="btn-close-detail" class="icon-btn" type="button" aria-label="关闭"></button>
         </div>
 
-        <div id="composer-mode-bar" class="mode-bar" hidden>
-          <span class="mode-label">执行中发送方式：</span>
-          <button id="mode-queue" class="mode-chip is-active" type="button" data-mode="queue">排队</button>
-          <button id="mode-steer" class="mode-chip" type="button" data-mode="steer">插话打断</button>
-        </div>
-
-        <div class="composer-bar">
-          <input id="image-input" type="file" accept="image/*" hidden>
-          <button id="btn-pick-image" class="composer-icon-btn" type="button" aria-label="选择图片或拍照" title="图片 / 拍照"></button>
-          <textarea
-            id="composer-input"
-            class="composer-input"
-            rows="1"
-            placeholder="发消息..."
-            enterkeyhint="send"
-          ></textarea>
-          <button id="btn-send" class="send-btn" type="button" aria-label="发送" disabled></button>
-        </div>
-      </footer>
-    </section>
-
-    <!-- Settings & Bark Push Drawer -->
-    <div id="sheet-settings" class="sheet-backdrop" hidden>
-      <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-        <div class="sheet-head">
-          <h2 id="sheet-title" class="sheet-title">设置与推送</h2>
-          <button id="btn-close-settings" class="icon-btn" type="button" aria-label="关闭"></button>
-        </div>
-
-        <div class="sheet-body">
-          <div class="sheet-card">
-            <div class="kv-row">
-              <span class="kv-label">当前成员</span>
-              <span id="settings-user" class="kv-value">—</span>
+        <div class="drawer-body">
+          <div class="sheet-hero">
+            <div class="hero-avatar-wrap">
+              <button id="detail-poke-btn" class="sheet-poke-btn" type="button" aria-label="戳一戳角色">
+                <span id="detail-avatar" class="bt-mark-slot" aria-hidden="true"></span>
+              </button>
+              <button id="btn-toggle-avatar-editor" class="avatar-edit-pill" type="button" aria-expanded="false">更换头像</button>
             </div>
-            <div class="kv-row">
-              <span class="kv-label">中台状态</span>
-              <span id="settings-writable" class="kv-value">—</span>
+
+            <div id="avatar-editor-panel" class="avatar-editor-panel" hidden>
+              <div class="avatar-editor-head">
+                <span>造型</span>
+                <button id="btn-avatar-reset" class="btn btn-ghost btn-xs" type="button">恢复默认</button>
+              </div>
+              <div id="avatar-shape-grid" class="avatar-shape-grid" role="group" aria-label="角色造型"></div>
+              <div class="avatar-editor-sub">配色</div>
+              <div id="avatar-color-grid" class="avatar-color-grid" role="group" aria-label="角色配色"></div>
+            </div>
+
+            <div class="sheet-name-row">
+              <h2 id="detail-name" class="sheet-name">Bot</h2>
+              <span id="detail-main-chip" class="bt-chip accent" hidden>主 Bot</span>
+            </div>
+            <p id="detail-role" class="sheet-role"></p>
+            <div id="detail-meta-chips" class="detail-meta-chips"></div>
+            <div class="hero-actions">
+              <button id="btn-bot-new-part" class="btn btn-ghost btn-xs" type="button">开启新对话段 (/new)</button>
             </div>
           </div>
 
-          <form id="push-form" class="sheet-section" autocomplete="off">
-            <h3 class="sheet-section-title">Bark 推送提醒（可选）</h3>
-            <label class="field-label" for="push-url">Bark 推送地址</label>
-            <input
-              id="push-url"
-              class="text-input"
-              type="url"
-              placeholder="https://push.example.com/<deviceKey>"
-              spellcheck="false"
-            >
+          <div id="detail-tabs" class="seg-bar detail-tabs" role="tablist" aria-label="Bot 设置分类">
+            <button type="button" class="active" data-detail-tab="general">基本与模型</button>
+            <button type="button" data-detail-tab="caps">能力与权限</button>
+            <button type="button" data-detail-tab="memory">记忆与定时</button>
+          </div>
 
-            <label class="field-label" for="push-privacy">通知正文档位</label>
-            <select id="push-privacy" class="text-input">
-              <option value="preview">显示前 80 字摘要（preview）</option>
-              <option value="minimal">仅提醒不带正文（minimal）</option>
-            </select>
+          <p id="detail-loading" class="detail-hint-line" hidden>正在读取 Bot 设置…</p>
+          <p id="detail-error" class="form-error" role="alert" hidden></p>
 
-            <label class="field-label" for="push-target-kind">点击通知打开方式</label>
-            <select id="push-target-kind" class="text-input">
-              <option value="web">直接跳回本移动 Web 对话页</option>
-              <option value="shortcut">拉起 iPhone 快捷指令（看Bot结果）</option>
-            </select>
+          <!-- Tab 1: General & Model -->
+          <div id="detail-pane-general" class="detail-pane">
+            <div class="set-card set-card-pad">
+              <label class="field-label" for="bot-set-name">名称</label>
+              <input id="bot-set-name" class="text-input" type="text" maxlength="40" placeholder="Bot 名称">
 
-            <label class="field-label" for="push-secret">AES 加密密钥（可选，16 或 32 字节）</label>
-            <input
-              id="push-secret"
-              class="text-input"
-              type="password"
-              placeholder="留空则不加密"
-              autocomplete="off"
-            >
+              <label class="field-label" for="bot-set-role">角色标签</label>
+              <input id="bot-set-role" class="text-input" type="text" maxlength="24" placeholder="如：Chief of Staff / 研究助理">
+              <div id="bot-role-presets" class="role-presets" aria-label="快捷角色建议"></div>
 
-            <div class="sheet-btn-row">
-              <button id="btn-save-push" class="btn btn-primary" type="submit">保存并测试</button>
-              <button id="btn-save-push-only" class="btn btn-ghost" type="button">仅保存</button>
+              <label class="field-label" for="bot-set-instructions">职责说明 / 提示词</label>
+              <textarea id="bot-set-instructions" class="text-area" rows="4" placeholder="描述这个 Bot 负责做什么、工作风格与边界…"></textarea>
+
+              <label class="field-label" for="bot-set-model">模型</label>
+              <select id="bot-set-model" class="text-input"></select>
+
+              <div id="bot-set-effort-row" class="field-stack" hidden>
+                <label class="field-label" for="bot-set-effort">思考强度</label>
+                <select id="bot-set-effort" class="text-input"></select>
+              </div>
+
+              <label class="field-label" for="bot-set-codemode">代码模式</label>
+              <select id="bot-set-codemode" class="text-input">
+                <option value="">默认（跟随全局）</option>
+                <option value="off">关闭（off）</option>
+                <option value="hybrid">混合（hybrid）</option>
+                <option value="script">脚本（script）</option>
+                <option value="code-only">纯代码（code-only）</option>
+              </select>
+
+              <label class="field-label" for="bot-set-workdir">工作目录（留空使用团队默认目录）</label>
+              <input id="bot-set-workdir" class="text-input mono-input" type="text" spellcheck="false" placeholder="留空默认使用团队工作区">
+
+              <button id="btn-save-bot-general" class="btn btn-primary btn-block btn-sm" type="button">保存基本与模型设置</button>
             </div>
-          </form>
 
-          <div class="sheet-section">
-            <h3 class="sheet-section-title">连接管理</h3>
-            <button id="btn-logout" class="btn btn-danger btn-block" type="button">退出并清除本地 Token</button>
+            <div class="set-card">
+              <div class="set-row">
+                <div>
+                  <div>主 Bot</div>
+                  <div id="bot-main-hint" class="set-row-desc">可创建和协调团队，置顶在列表首位。</div>
+                </div>
+                <label class="toggle-switch" aria-label="设为主 Bot">
+                  <input id="bot-toggle-main" type="checkbox">
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+              <div class="set-row">
+                <div>
+                  <div>侧栏置顶</div>
+                  <div class="set-row-desc">在桌面侧栏列表中优先靠前展示。</div>
+                </div>
+                <label class="toggle-switch" aria-label="侧栏置顶">
+                  <input id="bot-toggle-pinned" type="checkbox">
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+              <div class="set-row">
+                <div>
+                  <div>私密 Bot</div>
+                  <div id="bot-private-hint" class="set-row-desc">其他 Bot 无法读取其目录、记忆与对话。</div>
+                </div>
+                <label class="toggle-switch" aria-label="私密 Bot">
+                  <input id="bot-toggle-private" type="checkbox">
+                  <span class="toggle-track"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: Capabilities & Permissions -->
+          <div id="detail-pane-caps" class="detail-pane" hidden>
+            <div class="drawer-section">
+              <div class="set-group-title">权限与审批预设</div>
+              <div id="bot-permission-list" class="perm-list"></div>
+            </div>
+
+            <div class="drawer-section">
+              <div class="set-group-title">能力与工具包</div>
+              <div id="bot-cap-library" class="cap-list"></div>
+            </div>
+
+            <div class="detail-safe-note">
+              为防止远程误操作，本页面不提供「删除 Bot」功能；删除 Bot 仅限在 Mac 桌面端执行。
+            </div>
+          </div>
+
+          <!-- Tab 3: Memory & Schedules -->
+          <div id="detail-pane-memory" class="detail-pane" hidden>
+            <div id="bot-memory-section" class="drawer-section">
+              <div class="set-group-title">长期记忆</div>
+              <div class="set-card set-card-pad">
+                <select id="bot-mem-scope" class="text-input">
+                  <option value="own">Bot 专属记忆</option>
+                  <option value="team">团队共享记忆</option>
+                </select>
+                <textarea id="bot-mem-input" class="text-area" rows="2" placeholder="输入需要记住的偏好、事实或约定…"></textarea>
+                <button id="btn-bot-mem-add" class="btn btn-primary btn-sm" type="button">添加记忆</button>
+              </div>
+              <div id="bot-mem-list" class="mem-list"></div>
+            </div>
+
+            <div id="bot-schedule-section" class="drawer-section">
+              <div class="section-head-row">
+                <div class="set-group-title">定时任务</div>
+                <button id="btn-toggle-sched-form" class="btn btn-ghost btn-xs" type="button">+ 新建</button>
+              </div>
+              <div id="bot-sched-form" class="set-card set-card-pad" hidden>
+                <label class="field-label" for="sched-title">任务名称</label>
+                <input id="sched-title" class="text-input" type="text" maxlength="80" placeholder="如：每日晨报">
+                <label class="field-label" for="sched-prompt">执行指令</label>
+                <textarea id="sched-prompt" class="text-area" rows="2" placeholder="到时间后发送给该 Bot 的指令…"></textarea>
+                <label class="field-label" for="sched-kind">触发周期</label>
+                <select id="sched-kind" class="text-input">
+                  <option value="daily">每天固定时间</option>
+                  <option value="every">每隔 N 分钟</option>
+                  <option value="at">指定日期时间</option>
+                </select>
+                <label id="sched-value-label" class="field-label" for="sched-value">时间（HH:MM）</label>
+                <input id="sched-value" class="text-input" type="text" placeholder="09:00">
+                <button id="btn-sched-create" class="btn btn-primary btn-sm" type="button">创建定时任务</button>
+              </div>
+              <div id="bot-sched-list" class="sched-list"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -229,6 +584,6 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=3"></script>
 </body>
 </html>

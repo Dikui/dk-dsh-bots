@@ -100,6 +100,7 @@ test('edge-cli manages Feishu credentials and targets without echoing secrets', 
   assert.equal(setJson.feishu.appId, 'cli_demo_app')
   assert.equal(setJson.feishu.linkMode, 'web_app')
   assert.equal(setJson.feishu.webBaseUrl, 'https://bot.example.com')
+  assert.equal(setJson.feishu.authOnly, true)
   assert.equal(setJson.feishu.hasSecret, true)
 
   const enableAfterSetRaw = runRaw('enable', '--port', '17988')
@@ -122,6 +123,23 @@ test('edge-cli manages Feishu credentials and targets without echoing secrets', 
   assert.equal(pushSet.receiveIdType, 'open_id')
   assert.equal(pushSet.privacyMode, 'minimal')
   assert.equal(pushSet.feishuConfigured, true)
+
+  const bound = run('user', 'bind-feishu', '--id', 'alice', '--open-id', 'ou_alice_bound')
+  assert.equal(bound.feishuOpenId, 'ou_alice_bound')
+  assert.equal(run('user', 'list')[0].feishuOpenId, 'ou_alice_bound')
+  const unbound = run('user', 'unbind-feishu', '--id', 'alice')
+  assert.equal(unbound.feishuOpenId, null)
+  const revokedSess = run('session', 'revoke', '--user', 'alice')
+  assert.deepEqual(revokedSess, { ok: true, userId: 'alice', revoked: 0 })
+
+  const allowTokJson = run(
+    'feishu', 'set',
+    '--app-id', 'cli_demo_app',
+    '--app-secret', secret,
+    '--web-url', 'https://bot.example.com',
+    '--allow-token',
+  )
+  assert.equal(allowTokJson.feishu.authOnly, false)
 
   const statusRaw = runRaw('status')
   assert.equal(statusRaw.includes(secret), false)

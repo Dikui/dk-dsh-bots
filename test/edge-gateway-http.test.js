@@ -20,7 +20,7 @@ function createFakeBackend() {
   const stoppedBots = []
   let writable = true
   const bots = [
-    { id: 'b1', name: 'PrivateBot', role: '助理', color: 'blue', avatarShape: 'whale', running: false, lastPreview: 'hi', cursor: 'cur-1' },
+    { id: 'b1', name: 'PrivateBot', role: '助理', color: 'blue', avatarShape: 'whale', isMain: true, capabilities: ['search'], model: 'deepseek-v4', running: false, lastPreview: 'hi', cursor: 'cur-1' },
     { id: 'b2', name: 'SharedBot', role: '团队', color: 'emerald', avatarShape: 'leaf', running: false, lastPreview: '', cursor: 'cur-2' },
     { id: 'b3', name: 'SecretOtherBot', role: '机密', color: 'red', running: false, lastPreview: 'nope', cursor: 'cur-3' },
   ]
@@ -52,6 +52,57 @@ function createFakeBackend() {
         running: false,
       }
     },
+    getBotSettings: async (botId) => {
+      const bot = bots.find(b => b.id === botId)
+      if (!bot) return null
+      return {
+        bot: {
+          ...bot,
+          instructions: bot.instructions ?? '',
+          workDir: bot.workDir ?? '',
+          extraDirs: [],
+          private: Boolean(bot.private),
+          onlyMain: Boolean(bot.isMain),
+          pinned: Boolean(bot.pinned),
+          hidden: Boolean(bot.hidden),
+          packs: bot.packs ?? [],
+        },
+        models: [{ ref: 'deepseek/deepseek-v4', provider: 'deepseek', providerName: 'DeepSeek', id: 'deepseek-v4', name: 'DeepSeek V4', needsKey: false, reasoning: null }],
+        defaultModel: 'deepseek/deepseek-v4',
+        permissions: { defaultPreset: 'workspace', options: [{ value: 'workspace', name: 'Workspace', description: 'Safe workspace write' }] },
+        capabilities: [{ name: 'search', kind: 'skill', description: 'Web search', builtin: false }],
+        memoryEnabled: true,
+        schedulesAvailable: true,
+      }
+    },
+    updateBotSettings: async (botId, patch) => {
+      const bot = bots.find(b => b.id === botId)
+      if (!bot) return null
+      if (patch.name !== undefined) bot.name = patch.name
+      if (patch.role !== undefined) bot.role = patch.role
+      if (patch.instructions !== undefined) bot.instructions = patch.instructions
+      if (patch.color !== undefined) bot.color = patch.color
+      if (patch.avatar?.shape) bot.avatarShape = patch.avatar.shape
+      if (patch.model !== undefined) bot.model = patch.model
+      if (patch.permission !== undefined) bot.permission = patch.permission
+      if (patch.pinned !== undefined) bot.pinned = patch.pinned
+      if (patch.isMain !== undefined) bot.isMain = patch.isMain
+      return backend.getBotSettings(botId)
+    },
+    setBotCapability: async (botId, body) => {
+      const bot = bots.find(b => b.id === botId)
+      if (!bot) return null
+      const caps = new Set(bot.capabilities ?? [])
+      if (body.attached && body.mode !== 'catalog') caps.add(body.name)
+      else caps.delete(body.name)
+      bot.capabilities = [...caps]
+      return backend.getBotSettings(botId)
+    },
+    listBotMemory: async () => ({ enabled: true, entries: [{ scope: 'own', file: 'm1.md', name: 'Pref', text: 'Chinese', pinned: false }] }),
+    mutateBotMemory: async (_botId, body) => ({ enabled: true, entries: body.action === 'forget' ? [] : [{ scope: body.scope ?? 'own', file: 'm1.md', name: 'Pref', text: body.text || 'Chinese', pinned: body.pin === true }] }),
+    listBotSchedules: async botId => ({ available: true, canPause: true, tasks: [{ id: `t-${botId}`, botId, sessionId: `sess-${botId}`, title: 'Daily', prompt: 'hi', kind: 'daily', status: 'active' }] }),
+    mutateBotSchedule: async (botId, body) => ({ available: true, canPause: true, tasks: body.action === 'delete' ? [] : [{ id: `t-${botId}`, botId, sessionId: `sess-${botId}`, title: body.title || 'Daily', status: body.active === false ? 'paused' : 'active' }] }),
+    startNewPart: async botId => ({ ok: true, botId }),
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn) },
   }
   return {
@@ -88,6 +139,7 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   // 0. Static PWA shell served unauthenticated with strict CSP and no data leakage
   const indexRes = await fetch(`${base}/`)
   assert.equal(indexRes.status, 200)
+  assert.equal(indexRes.headers.get('cache-control'), 'no-store')
   assert.match(indexRes.headers.get('content-type') || '', /text\/html/)
   assert.equal(indexRes.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(indexRes.headers.get('referrer-policy'), 'no-referrer')
@@ -97,11 +149,27 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   assert.equal(indexHtml.includes('SecretOtherBot'), false)
   assert.equal(indexHtml.includes('PrivateBot'), false)
   assert.equal(indexHtml.includes('id="login-form"'), true)
+  assert.equal(/\sstyle=/i.test(indexHtml), false)
+  assert.equal(/<style[\s>]/i.test(indexHtml), false)
+  assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml), false)
 
-  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/markdown.js', '/app.js']) {
+  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/styles.css?v=3', '/markdown.js', '/app.js', '/app.js?v=3']) {
     const res = await fetch(`${base}${asset}`)
     assert.equal(res.status, 200, `expected 200 for ${asset}`)
   }
+
+  // 0b. /v1/ui-kit unauthenticated shared DS-Bot visual catalog without business leakage
+  const kitRes = await fetch(`${base}/v1/ui-kit`)
+  assert.equal(kitRes.status, 200)
+  const kitRaw = await kitRes.text()
+  assert.equal(kitRaw.includes('PrivateBot'), false)
+  assert.equal(kitRaw.includes('SecretOtherBot'), false)
+  const kit = JSON.parse(kitRaw)
+  assert.ok(kit.themes?.deepseek && kit.themes?.paper)
+  assert.ok(kit.inks?.deepseek)
+  assert.ok(kit.shapes?.['dk-pebble'] && kit.shapes?.whale)
+  assert.ok(Array.isArray(kit.pickerShapes) && kit.pickerShapes.length > 0)
+  assert.ok(Array.isArray(kit.characterColors) && kit.characterColors.includes('aurora'))
   assert.equal((await fetch(`${base}/`, { method: 'POST' })).status, 405)
   const webRedirect = await fetch(`${base}/web/?bot=b1&run=r1`, { redirect: 'manual' })
   assert.equal(webRedirect.status, 302)
@@ -128,6 +196,9 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   assert.deepEqual(sync.bots.map(b => b.id), ['b1', 'b2'])
   assert.equal(sync.bots[0].color, 'blue')
   assert.equal(sync.bots[0].role, '助理')
+  assert.equal(sync.bots[0].isMain, true)
+  assert.deepEqual(sync.bots[0].capabilities, ['search'])
+  assert.deepEqual(sync.activeRuns, [])
   assert.equal('workDir' in sync.bots[0], false)
 
   // 3. Unauthorized Bot and config routes return 404
@@ -223,6 +294,28 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   assert.equal(pushes[1].body.url, `http://127.0.0.1:17910/?bot=b2&run=${slowBody.runId}`)
   const plainText = await fetch(`${base}/v1/runs/${slowBody.runId}?format=text`, { headers }).then(r => r.text())
   assert.equal(plainText, 'done in background')
+
+  // 6b. Bind Bark push target with AES secret and verify GET /v1/push/target redacts secret and deviceKey
+  const encRes = await fetch(`${base}/v1/push/target`, {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({
+      url: 'http://127.0.0.1:9999/key1',
+      webBaseUrl: 'http://127.0.0.1:17910',
+      privacyMode: 'preview',
+      secret: '16-byte-secret!!',
+      test: false,
+    }),
+  }).then(r => r.json())
+  assert.equal(encRes.ok, true)
+  const pushGetRaw = await fetch(`${base}/v1/push/target`, { headers }).then(r => r.text())
+  assert.equal(pushGetRaw.includes('16-byte-secret!!'), false)
+  assert.equal(pushGetRaw.includes('key1'), false)
+  const pushGet = JSON.parse(pushGetRaw)
+  assert.equal(pushGet.configured, true)
+  assert.equal(pushGet.driver, 'bark')
+  assert.equal(pushGet.hasSecret, true)
+  assert.equal(pushGet.endpointConfigured, true)
 
   // 7. Cancel running turn
   const cancelTarget = await fetch(`${base}/v1/bots/b1/turns`, {
@@ -641,4 +734,280 @@ test('bidirectional history pagination: cursors, latest-first single part, multi
   assert.equal(skipped.items.some(i => i.kind === 'divider' && i.id === 'divider:p2-head'), true)
   assert.equal(skipped.hasOlder, false)
   skipBackend.dispose()
+})
+
+test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whitelist enforcement, HttpOnly cookie, CSRF guard, and logout', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-http-fsauth-'))
+  const fake = createFakeBackend()
+  let nextOpenId = 'ou_stranger'
+  const gw = createEdgeGatewayServer({
+    dbPath: join(dir, 'gateway.sqlite'),
+    backend: fake.backend,
+    host: '127.0.0.1',
+    port: 0,
+    allowInsecureLoopbackPush: true,
+    feishu: {
+      appId: 'cli_auth_only',
+      appSecret: 'sec_auth_only',
+      apiBaseUrl: 'https://open.feishu.cn',
+      authorizeBaseUrl: 'https://accounts.feishu.cn',
+      webBaseUrl: 'https://bot.example.com',
+      authOnly: true,
+    },
+    fetchFn: async (url) => {
+      if (url.endsWith('/open-apis/authen/v2/oauth/token')) {
+        return { ok: true, status: 200, json: async () => ({ code: 0, access_token: 'u_tok_mock' }) }
+      }
+      if (url.endsWith('/open-apis/authen/v1/user_info')) {
+        return { ok: true, status: 200, json: async () => ({ code: 0, data: { open_id: nextOpenId, name: 'Test User' } }) }
+      }
+      return { ok: true, status: 200, json: async () => ({ code: 0 }) }
+    },
+  })
+  const port = await gw.start()
+  const base = `http://127.0.0.1:${port}`
+  t.after(async () => {
+    await gw.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  gw.store.createUser({ id: 'u1', name: 'Alice' })
+  gw.store.setUserFeishuOpenId('u1', 'ou_alice01')
+  gw.store.grantBot({ userId: 'u1', botId: 'b1' })
+  const legacyTok = generateToken()
+  gw.store.createToken({ id: 'tl', userId: 'u1', label: 'old', tokenHash: legacyTok.tokenHash, tokenPrefix: legacyTok.tokenPrefix })
+
+  // 0. Auth discovery reports feishu mode
+  const authCfg = await fetch(`${base}/v1/auth/config`).then(r => r.json())
+  assert.deepEqual(authCfg, { authMode: 'feishu', feishuEnabled: true })
+
+  // 1. Unauthenticated GET / redirects straight to Feishu start preserving bot/run
+  const rootRedir = await fetch(`${base}/?bot=b1&run=r9`, { redirect: 'manual' })
+  assert.equal(rootRedir.status, 302)
+  assert.equal(rootRedir.headers.get('location'), '/v1/auth/feishu/start?bot=b1&run=r9')
+
+  // 2. Start endpoint sets HttpOnly state cookie and redirects to Feishu authorize
+  const startRes = await fetch(`${base}/v1/auth/feishu/start?bot=b1&run=r9`, { redirect: 'manual' })
+  assert.equal(startRes.status, 302)
+  const authorizeUrl = new URL(startRes.headers.get('location'))
+  assert.equal(authorizeUrl.origin, 'https://accounts.feishu.cn')
+  assert.equal(authorizeUrl.pathname, '/open-apis/authen/v1/authorize')
+  assert.equal(authorizeUrl.searchParams.get('client_id'), 'cli_auth_only')
+  assert.equal(authorizeUrl.searchParams.get('redirect_uri'), 'https://bot.example.com/v1/auth/feishu/callback')
+  const stateParam = authorizeUrl.searchParams.get('state')
+  const stateSetCookie = startRes.headers.getSetCookie()[0]
+  assert.match(stateSetCookie, /dke_oauth_state=/)
+  assert.match(stateSetCookie, /HttpOnly/i)
+  const stateCookiePair = stateSetCookie.split(';')[0]
+
+  // 3. Missing state cookie rejected
+  const badStateRes = await fetch(`${base}/v1/auth/feishu/callback?code=c1&state=${encodeURIComponent(stateParam)}`, { redirect: 'manual' })
+  assert.equal(badStateRes.status, 302)
+  assert.equal(badStateRes.headers.get('location'), '/?auth_error=invalid_state')
+
+  // 4. Non-whitelisted open_id rejected without setting dke_session
+  const start2 = await fetch(`${base}/v1/auth/feishu/start?bot=b1&run=r9`, { redirect: 'manual' })
+  const state2 = new URL(start2.headers.get('location')).searchParams.get('state')
+  const stateCookie2 = start2.headers.getSetCookie()[0].split(';')[0]
+  nextOpenId = 'ou_stranger'
+  const deniedRes = await fetch(
+    `${base}/v1/auth/feishu/callback?code=c2&state=${encodeURIComponent(state2)}`,
+    { redirect: 'manual', headers: { cookie: stateCookie2 } },
+  )
+  assert.equal(deniedRes.status, 302)
+  assert.equal(deniedRes.headers.get('location'), '/?auth_error=not_authorized')
+  assert.equal(deniedRes.headers.getSetCookie().some(c => c.startsWith('dke_session=') && !c.includes('Max-Age=0')), false)
+
+  // 5. Whitelisted open_id succeeds, sets HttpOnly SameSite=Lax cookie, returns to deep link
+  const start3 = await fetch(`${base}/v1/auth/feishu/start?bot=b1&run=r9`, { redirect: 'manual' })
+  const state3 = new URL(start3.headers.get('location')).searchParams.get('state')
+  const stateCookie3 = start3.headers.getSetCookie()[0].split(';')[0]
+  nextOpenId = 'ou_alice01'
+  const okRes = await fetch(
+    `${base}/v1/auth/feishu/callback?code=c3&state=${encodeURIComponent(state3)}`,
+    { redirect: 'manual', headers: { cookie: stateCookie3 } },
+  )
+  assert.equal(okRes.status, 302)
+  assert.equal(okRes.headers.get('location'), '/?bot=b1&run=r9')
+  const sessionSetCookie = okRes.headers.getSetCookie().find(c => c.startsWith('dke_session='))
+  assert.ok(sessionSetCookie)
+  assert.match(sessionSetCookie, /HttpOnly/i)
+  assert.match(sessionSetCookie, /SameSite=Lax/i)
+  const sessionCookiePair = sessionSetCookie.split(';')[0]
+
+  // 6. Bearer token rejected; Cookie grants access to / and /v1/sync
+  const legacyRes = await fetch(`${base}/v1/sync`, { headers: { authorization: `Bearer ${legacyTok.raw}` } })
+  assert.equal(legacyRes.status, 401)
+  assert.equal((await legacyRes.json()).errorCode, 'edge/feishu-auth-required')
+
+  const authedHtmlRes = await fetch(`${base}/`, { redirect: 'manual', headers: { cookie: sessionCookiePair } })
+  assert.equal(authedHtmlRes.status, 200)
+  const syncRes = await fetch(`${base}/v1/sync`, { headers: { cookie: sessionCookiePair } })
+  assert.equal(syncRes.status, 200)
+  assert.deepEqual((await syncRes.json()).bots.map(b => b.id), ['b1'])
+
+  // 7. Cookie write without x-dke-csrf rejected with 403; allowed with x-dke-csrf: 1
+  const noCsrfRes = await fetch(`${base}/v1/bots/b1/turns`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'blocked' }),
+  })
+  assert.equal(noCsrfRes.status, 403)
+  assert.equal((await noCsrfRes.json()).errorCode, 'edge/csrf-required')
+
+  const csrfTurnRes = await fetch(`${base}/v1/bots/b1/turns`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'hello via cookie', waitMs: 0 }),
+  })
+  assert.equal(csrfTurnRes.status, 202)
+  const csrfTurnBody = await csrfTurnRes.json()
+
+  // 7b. /v1/sync exposes only current user's activeRuns
+  const syncWithRun = await fetch(`${base}/v1/sync`, { headers: { cookie: sessionCookiePair } }).then(r => r.json())
+  assert.equal(syncWithRun.activeRuns.length, 1)
+  assert.equal(syncWithRun.activeRuns[0].runId, csrfTurnBody.runId)
+
+  // 7c. Feishu push PUT without openId falls back to bound feishuOpenId, GET returns redacted target
+  const pushPutRes = await fetch(`${base}/v1/push/target`, {
+    method: 'PUT',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ driver: 'feishu', privacyMode: 'preview', enabled: true }),
+  }).then(r => r.json())
+  assert.equal(pushPutRes.ok, true)
+  assert.equal(pushPutRes.receiveId, 'ou_alice01')
+  assert.equal(pushPutRes.privacyMode, 'preview')
+  const pushGetAfter = await fetch(`${base}/v1/push/target`, { headers: { cookie: sessionCookiePair } }).then(r => r.json())
+  assert.equal(pushGetAfter.driver, 'feishu')
+  assert.equal(pushGetAfter.privacyMode, 'preview')
+  assert.equal(pushGetAfter.receiveId, 'ou_alice01')
+  assert.equal(pushGetAfter.enabled, true)
+
+  // 7d. Bot settings endpoints enforce grants, CSRF, read-only, and keep DELETE /v1/bots/:id 404
+  assert.equal((await fetch(`${base}/v1/bots/b1/settings`, { headers: { cookie: sessionCookiePair } })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b3/settings`, { headers: { cookie: sessionCookiePair } })).status, 404)
+  assert.equal((await fetch(`${base}/v1/bots/b1/settings`, {
+    method: 'PATCH',
+    headers: { cookie: sessionCookiePair, 'content-type': 'application/json' },
+    body: JSON.stringify({ role: 'NoCsrf' }),
+  })).status, 403)
+  const patched = await fetch(`${base}/v1/bots/b1/settings`, {
+    method: 'PATCH',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'RenamedBot', role: '架构师', instructions: 'Be crisp', color: 'violet', avatar: { shape: 'whale' }, model: 'deepseek/deepseek-v4', permission: 'workspace', pinned: true, isMain: true }),
+  }).then(r => r.json())
+  assert.equal(patched.bot.name, 'RenamedBot')
+  assert.equal(patched.bot.role, '架构师')
+  assert.equal(patched.bot.pinned, true)
+  assert.equal((await fetch(`${base}/v1/bots/b1`, { method: 'DELETE', headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1' } })).status, 404)
+
+  assert.equal((await fetch(`${base}/v1/bots/b1/capabilities`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'search', attached: true, mode: 'always' }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b3/capabilities`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'search', attached: true, mode: 'always' }),
+  })).status, 404)
+
+  assert.equal((await fetch(`${base}/v1/bots/b1/memory`, { headers: { cookie: sessionCookiePair } })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b1/memory`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'add', scope: 'own', text: 'remember me' }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b1/schedules`, { headers: { cookie: sessionCookiePair } })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b1/schedules`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'create', title: 'Morning', prompt: 'hi', when: { kind: 'daily', time: '09:00' } }),
+  })).status, 200)
+  assert.equal((await fetch(`${base}/v1/bots/b1/new-part`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1' },
+  })).status, 200)
+
+  fake.setWritable(false)
+  assert.equal((await fetch(`${base}/v1/bots/b1/settings`, {
+    method: 'PATCH',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
+    body: JSON.stringify({ role: 'Blocked' }),
+  })).status, 503)
+  fake.setWritable(true)
+
+  // 8. Logout revokes session and invalidates cookie
+  const logoutNoCsrf = await fetch(`${base}/v1/auth/logout`, { method: 'POST', headers: { cookie: sessionCookiePair } })
+  assert.equal(logoutNoCsrf.status, 403)
+  const logoutOk = await fetch(`${base}/v1/auth/logout`, {
+    method: 'POST',
+    headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1' },
+  })
+  assert.equal(logoutOk.status, 200)
+  const afterLogout = await fetch(`${base}/v1/sync`, { headers: { cookie: sessionCookiePair } })
+  assert.equal(afterLogout.status, 401)
+})
+
+test('createRtBackend redacts capability secrets and scopes schedule mutations to owning Bot', async () => {
+  const b1 = { id: 'b1', name: 'Chief', role: 'Lead', capabilities: ['mcp-a'], packs: [] }
+  const b2 = { id: 'b2', name: 'Other', role: 'Helper', capabilities: [], packs: [] }
+  const rt = {
+    ctx: { on: () => () => {} },
+    state: { revision: 1, mainBotIds: ['b1'], bots: { b1, b2 } },
+    load: async () => {},
+    readOnly: () => undefined,
+    botOf: id => rt.state.bots[id],
+    chatOf: id => `sess-${id}`,
+    cachedCatalog: () => [{ ref: 'p/m1', provider: 'p', providerName: 'P', id: 'm1', name: 'M1' }],
+    cachedDefault: () => 'p/m1',
+    permissionCatalog: () => ({ defaultPreset: 'workspace', options: [] }),
+    capabilityLibraryView: () => [{
+      name: 'mcp-a',
+      kind: 'mcp',
+      description: 'Safe desc',
+      builtin: false,
+      env: { SECRET_KEY: 'SUPER_SECRET' },
+      headers: { Authorization: 'Bearer SECRET_HDR' },
+      command: '/bin/sh',
+      args: ['-c', 'echo'],
+      url: 'https://secret.example/mcp',
+      ownedSecrets: ['SECRET_KEY'],
+    }],
+    scheduleEndpoint: async (endpoint) => {
+      if (endpoint === 'schedules') {
+        return {
+          available: true,
+          canPause: true,
+          tasks: [
+            { id: 't1', botId: 'b1', sessionId: 'sess-b1', title: 'Mine', status: 'active' },
+            { id: 't2', botId: 'b2', sessionId: 'sess-b2', title: 'Others', status: 'active' },
+          ],
+        }
+      }
+      throw new Error(`Unexpected schedule endpoint: ${endpoint}`)
+    },
+  }
+  const backend = createRtBackend(rt)
+  const settings = await backend.getBotSettings('b1')
+  const rawSettings = JSON.stringify(settings)
+  assert.equal(rawSettings.includes('SUPER_SECRET'), false)
+  assert.equal(rawSettings.includes('SECRET_HDR'), false)
+  assert.equal(rawSettings.includes('/bin/sh'), false)
+  assert.equal(rawSettings.includes('secret.example'), false)
+  assert.equal(rawSettings.includes('ownedSecrets'), false)
+  assert.deepEqual(settings.capabilities, [{ name: 'mcp-a', kind: 'mcp', description: 'Safe desc', builtin: false }])
+
+  const list = await backend.listBotSchedules('b1')
+  assert.deepEqual(list.tasks.map(t => t.id), ['t1'])
+
+  await assert.rejects(
+    () => backend.mutateBotSchedule('b1', { action: 'create', mode: 'script', title: 'x', prompt: 'y' }),
+    (err) => err.status === 400,
+  )
+  await assert.rejects(
+    () => backend.mutateBotSchedule('b1', { action: 'delete', id: 't2' }),
+    (err) => err.status === 404,
+  )
+  backend.dispose()
 })

@@ -5,10 +5,13 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import {
+  SESSION_COOKIE_NAME,
   assertLoopbackHost,
   createGatewayAuth,
   generateToken,
+  generateWebSessionToken,
   hashToken,
+  parseCookies,
   verifyTokenHash,
 } from '../src/edge/auth.js'
 import { createGatewayStore, readGatewayConfig, writeGatewayConfig } from '../src/edge/store.js'
@@ -139,4 +142,69 @@ test('config.json helper and push_targets web_base_url migration work cleanly', 
   } finally {
     store.close()
   }
+})
+
+test('Feishu open_id binding, web_sessions lifecycle, and authOnlyFeishu cookie-only enforcement', (t) => {
+  const { store } = withTempStore(t)
+  store.createUser({ id: 'u1', name: 'Alice' })
+  store.createUser({ id: 'u2', name: 'Bob' })
+  assert.equal(store.getUserByFeishuOpenId('ou_alice'), null)
+  assert.equal(store.setUserFeishuOpenId('u1', 'ou_alice'), true)
+  assert.equal(store.getUserByFeishuOpenId('ou_alice')?.id, 'u1')
+  assert.equal(store.getUser('u1')?.feishuOpenId, 'ou_alice')
+
+  // Fallback lookup via push_targets when feishu_open_id column is unset
+  store.setPushTarget({
+    userId: 'u2',
+    driver: 'feishu',
+    endpointUrl: 'feishu://open_id/ou_bob_push',
+    privacyMode: 'minimal',
+  })
+  assert.equal(store.getUserByFeishuOpenId('ou_bob_push')?.id, 'u2')
+
+  const tok = generateToken()
+  store.createToken({ id: 't1', userId: 'u1', label: 'legacy', tokenHash: tok.tokenHash, tokenPrefix: tok.tokenPrefix })
+
+  const sess = generateWebSessionToken()
+  const nowMs = 2_000_000
+  store.createWebSession({
+    id: 'ws_1',
+    userId: 'u1',
+    sessionHash: sess.tokenHash,
+    feishuOpenId: 'ou_alice',
+    expiresAt: nowMs + 60_000,
+  })
+  assert.deepEqual(parseCookies(`foo=bar; ${SESSION_COOKIE_NAME}=${sess.raw}`).get(SESSION_COOKIE_NAME), sess.raw)
+
+  const auth = createGatewayAuth(store, { now: () => nowMs, authOnlyFeishu: true })
+  // Bearer token rejected in Feishu-only mode
+  const bearerRes = auth.authenticate(
+    { headers: { authorization: `Bearer ${tok.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
+    new URL('http://127.0.0.1/v1/sync'),
+  )
+  assert.equal(bearerRes.ok, false)
+  assert.equal(bearerRes.status, 401)
+  assert.equal(bearerRes.code, 'edge/feishu-auth-required')
+
+  // Valid cookie accepted
+  const cookieRes = auth.authenticate(
+    { headers: { cookie: `${SESSION_COOKIE_NAME}=${sess.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
+    new URL('http://127.0.0.1/v1/sync'),
+  )
+  assert.equal(cookieRes.ok, true)
+  assert.equal(cookieRes.authType, 'cookie')
+  assert.equal(cookieRes.user.id, 'u1')
+
+  // Revoke session invalidates cookie immediately
+  assert.equal(store.revokeWebSessionsByUser('u1'), 1)
+  const revokedRes = auth.authenticate(
+    { headers: { cookie: `${SESSION_COOKIE_NAME}=${sess.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
+    new URL('http://127.0.0.1/v1/sync'),
+  )
+  assert.equal(revokedRes.ok, false)
+  assert.equal(revokedRes.status, 401)
+
+  // Unbind open_id removes direct binding
+  assert.equal(store.setUserFeishuOpenId('u1', null), true)
+  assert.equal(store.getUserByFeishuOpenId('ou_alice'), null)
 })

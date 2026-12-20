@@ -4,6 +4,8 @@
 import { createCipheriv, createHmac, randomBytes } from 'node:crypto'
 
 export const DEFAULT_FEISHU_API_BASE = 'https://open.feishu.cn'
+export const DEFAULT_FEISHU_AUTHORIZE_BASE = 'https://accounts.feishu.cn'
+const FEISHU_OPEN_ID_RE = /^ou_[A-Za-z0-9_-]{3,128}$/
 
 const PUSH_TIMEOUT_MS = 5_000
 const PREVIEW_MAX_CHARS = 80
@@ -95,11 +97,96 @@ export function normalizeFeishuConfig(raw) {
   const apiBaseUrl = typeof raw.apiBaseUrl === 'string' && raw.apiBaseUrl.trim() !== ''
     ? raw.apiBaseUrl.trim().replace(/\/+$/, '')
     : DEFAULT_FEISHU_API_BASE
+  let authorizeBaseUrl
+  if (typeof raw.authorizeBaseUrl === 'string' && raw.authorizeBaseUrl.trim() !== '') {
+    authorizeBaseUrl = raw.authorizeBaseUrl.trim().replace(/\/+$/, '')
+  } else if (apiBaseUrl === 'https://open.feishu.cn') {
+    authorizeBaseUrl = DEFAULT_FEISHU_AUTHORIZE_BASE
+  } else if (apiBaseUrl === 'https://open.larksuite.com') {
+    authorizeBaseUrl = 'https://accounts.larksuite.com'
+  } else {
+    authorizeBaseUrl = apiBaseUrl
+  }
   const linkMode = raw.linkMode === 'web_url' ? 'web_url' : 'web_app'
   const webBaseUrl = typeof raw.webBaseUrl === 'string' && raw.webBaseUrl.trim() !== ''
     ? raw.webBaseUrl.trim().replace(/\/+$/, '')
     : null
-  return { appId, appSecret, apiBaseUrl, linkMode, webBaseUrl }
+  const authOnly = raw.authOnly === true
+  return { appId, appSecret, apiBaseUrl, authorizeBaseUrl, linkMode, webBaseUrl, authOnly }
+}
+
+export async function exchangeFeishuOAuthUser({
+  feishu,
+  code,
+  redirectUri,
+  fetchFn = globalThis.fetch,
+  allowInsecureLoopbackPush = false,
+} = {}) {
+  const feishuCfg = normalizeFeishuConfig(feishu)
+  if (!feishuCfg) {
+    return { ok: false, error: new Error('Feishu app credentials (appId/appSecret) are not configured.') }
+  }
+  if (!isAllowedPushUrl(feishuCfg.apiBaseUrl, { allowInsecureLoopback: allowInsecureLoopbackPush })) {
+    return { ok: false, error: new Error('Feishu API base URL must use HTTPS') }
+  }
+  const cleanCode = typeof code === 'string' ? code.trim() : ''
+  if (cleanCode === '') {
+    return { ok: false, error: new Error('Missing OAuth authorization code') }
+  }
+  try {
+    const tokenRes = await fetchFn(`${feishuCfg.apiBaseUrl}/open-apis/authen/v2/oauth/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({
+        grant_type: 'authorization_code',
+        client_id: feishuCfg.appId,
+        client_secret: feishuCfg.appSecret,
+        code: cleanCode,
+        ...(typeof redirectUri === 'string' && redirectUri.trim() !== '' ? { redirect_uri: redirectUri.trim() } : {}),
+      }),
+      signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+    })
+    const tokenParsed = await readJsonSafe(tokenRes)
+    if (!tokenRes.ok) {
+      return { ok: false, error: new Error(`Feishu OAuth token HTTP ${tokenRes.status}`) }
+    }
+    if (tokenParsed && tokenParsed.code !== undefined && tokenParsed.code !== 0) {
+      return { ok: false, error: new Error(`Feishu OAuth token error ${tokenParsed.code}: ${tokenParsed.msg || tokenParsed.error_description || 'exchange failed'}`) }
+    }
+    const accessToken = typeof tokenParsed?.access_token === 'string'
+      ? tokenParsed.access_token.trim()
+      : typeof tokenParsed?.data?.access_token === 'string'
+        ? tokenParsed.data.access_token.trim()
+        : ''
+    if (accessToken === '') {
+      return { ok: false, error: new Error('Feishu OAuth response missing access_token') }
+    }
+
+    const userRes = await fetchFn(`${feishuCfg.apiBaseUrl}/open-apis/authen/v1/user_info`, {
+      method: 'GET',
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(PUSH_TIMEOUT_MS),
+    })
+    const userParsed = await readJsonSafe(userRes)
+    if (!userRes.ok) {
+      return { ok: false, error: new Error(`Feishu user_info HTTP ${userRes.status}`) }
+    }
+    if (userParsed && userParsed.code !== undefined && userParsed.code !== 0) {
+      return { ok: false, error: new Error(`Feishu user_info error ${userParsed.code}: ${userParsed.msg || 'failed'}`) }
+    }
+    const openId = typeof userParsed?.data?.open_id === 'string' ? userParsed.data.open_id.trim() : ''
+    if (!FEISHU_OPEN_ID_RE.test(openId)) {
+      return { ok: false, error: new Error('Feishu user_info response missing valid open_id') }
+    }
+    return {
+      ok: true,
+      openId,
+      unionId: typeof userParsed.data?.union_id === 'string' ? userParsed.data.union_id : null,
+      name: typeof userParsed.data?.name === 'string' ? userParsed.data.name : '',
+    }
+  } catch (error) {
+    return { ok: false, error }
+  }
 }
 
 export function parseFeishuRecipient(raw, explicitType) {

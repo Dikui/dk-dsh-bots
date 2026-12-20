@@ -1,9 +1,57 @@
 // Stateless REST router for Phase 1 pure interaction (7 `/v1/*` endpoints) plus
 // read-only static mobile Web (PWA) shell routes served from a strict allowlist.
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { isAllowedPushUrl, normalizeFeishuConfig, parseFeishuRecipient } from './push.js'
+import {
+  OAUTH_STATE_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  generateWebSessionToken,
+  hashToken,
+  parseCookies,
+} from './auth.js'
+import {
+  exchangeFeishuOAuthUser,
+  isAllowedPushUrl,
+  normalizeFeishuConfig,
+  parseFeishuRecipient,
+} from './push.js'
+import {
+  CHARACTERS,
+  CHARACTER_COLORS,
+  DEFAULT_COLORS,
+  DEFAULT_SHAPES,
+  FALLBACK_SHAPE,
+  PICKER_SHAPES,
+  SHAPE_ALIASES,
+} from '../shared/characters.js'
+import { GRADIENTS, INKS } from '../shared/inks.js'
+import { BUILT_IN_THEMES } from '../shared/theme-palette.js'
+
+const UI_KIT_SHAPES = Object.fromEntries(
+  Object.entries(CHARACTERS).map(([id, def]) => [
+    id,
+    {
+      label: def.label ?? id,
+      body: def.body,
+      paints: Array.isArray(def.paints) ? def.paints : [],
+      eyes: def.eyes,
+      nonzero: id.startsWith('dk-'),
+    },
+  ]),
+)
+const UI_KIT_JSON = JSON.stringify({
+  themes: BUILT_IN_THEMES,
+  inks: INKS,
+  gradients: GRADIENTS,
+  shapes: UI_KIT_SHAPES,
+  aliases: SHAPE_ALIASES,
+  pickerShapes: PICKER_SHAPES,
+  characterColors: CHARACTER_COLORS,
+  defaults: { shapes: DEFAULT_SHAPES, colors: DEFAULT_COLORS, fallbackShape: FALLBACK_SHAPE },
+})
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024
 const DEFAULT_WEB_DIR = fileURLToPath(new URL('./web', import.meta.url))
@@ -25,8 +73,8 @@ function buildPwaCsp(allowFeishuFrames = false) {
 }
 
 const STATIC_FILES = new Map([
-  ['/', { file: 'index.html', contentType: 'text/html; charset=utf-8', cacheControl: 'no-cache', isHtml: true }],
-  ['/index.html', { file: 'index.html', contentType: 'text/html; charset=utf-8', cacheControl: 'no-cache', isHtml: true }],
+  ['/', { file: 'index.html', contentType: 'text/html; charset=utf-8', cacheControl: 'no-store', isHtml: true }],
+  ['/index.html', { file: 'index.html', contentType: 'text/html; charset=utf-8', cacheControl: 'no-store', isHtml: true }],
   ['/manifest.webmanifest', { file: 'manifest.webmanifest', contentType: 'application/manifest+json; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
   ['/icon.svg', { file: 'icon.svg', contentType: 'image/svg+xml; charset=utf-8', cacheControl: 'public, max-age=3600', isHtml: false }],
   ['/styles.css', { file: 'styles.css', contentType: 'text/css; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
@@ -63,6 +111,40 @@ function sendError(res, status, code, message, extraHeaders = {}) {
   sendJson(res, status, { error: message, errorCode: code }, extraHeaders)
 }
 
+function sendRedirect(res, location, extraHeaders = {}) {
+  res.writeHead(302, {
+    location,
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    ...extraHeaders,
+  })
+  res.end()
+}
+
+function formatCookie(name, value, { path = '/', maxAge = 0, secure = false, httpOnly = true, sameSite = 'Lax' } = {}) {
+  const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${path}`, `Max-Age=${Math.max(0, Math.trunc(maxAge))}`, `SameSite=${sameSite}`]
+  if (httpOnly) parts.push('HttpOnly')
+  if (secure) parts.push('Secure')
+  return parts.join('; ')
+}
+
+function buildSafeReturnPath(bot, run) {
+  const params = new URLSearchParams()
+  if (typeof bot === 'string' && bot.trim() !== '') params.set('bot', bot.trim().slice(0, 128))
+  if (typeof run === 'string' && run.trim() !== '') params.set('run', run.trim().slice(0, 128))
+  const qs = params.toString()
+  return qs ? `/?${qs}` : '/'
+}
+
+function safeEqualStrings(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false
+  const bufA = Buffer.from(a, 'utf8')
+  const bufB = Buffer.from(b, 'utf8')
+  if (bufA.length !== bufB.length) return false
+  return timingSafeEqual(bufA, bufB)
+}
+
 async function readJsonBody(req) {
   const chunks = []
   let total = 0
@@ -90,11 +172,47 @@ export function createEdgeRequestHandler({
   pushDispatcher,
   allowInsecureLoopbackPush = false,
   feishu = null,
+  fetchFn = globalThis.fetch,
   webDir = DEFAULT_WEB_DIR,
 }) {
   const assetCache = new Map()
   const feishuCfg = normalizeFeishuConfig(feishu)
+  const feishuAuthOnly = Boolean(feishuCfg?.authOnly)
   const pwaCsp = buildPwaCsp(Boolean(feishuCfg))
+  const oauthStates = new Map()
+  const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
+  const MAX_OAUTH_STATES = 200
+
+  function pruneOAuthStates(nowMs = Date.now()) {
+    for (const [key, entry] of oauthStates) {
+      if (entry.expiresAt <= nowMs) oauthStates.delete(key)
+    }
+    while (oauthStates.size >= MAX_OAUTH_STATES) {
+      const oldestKey = oauthStates.keys().next().value
+      if (oldestKey === undefined) break
+      oauthStates.delete(oldestKey)
+    }
+  }
+
+  function isSecureRequest(req) {
+    const xfProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase()
+    if (xfProto === 'https') return true
+    const hostHeader = String(req.headers.host || '').split(':')[0].trim().toLowerCase()
+    if (allowInsecureLoopbackPush && (hostHeader === '127.0.0.1' || hostHeader === 'localhost' || hostHeader === '::1')) {
+      return false
+    }
+    if (feishuCfg?.webBaseUrl?.startsWith('https://')) return true
+    return false
+  }
+
+  function resolveCallbackUrl(req) {
+    if (feishuCfg?.webBaseUrl) {
+      return `${feishuCfg.webBaseUrl.replace(/\/+$/, '')}/v1/auth/feishu/callback`
+    }
+    const proto = isSecureRequest(req) ? 'https' : 'http'
+    const host = String(req.headers.host || '127.0.0.1')
+    return `${proto}://${host}/v1/auth/feishu/callback`
+  }
 
   async function serveStatic(res, method, entry) {
     if (method !== 'GET' && method !== 'HEAD') {
@@ -171,6 +289,24 @@ export function createEdgeRequestHandler({
       }
       const staticEntry = STATIC_FILES.get(pathname)
       if (staticEntry) {
+        if (
+          feishuAuthOnly
+          && method === 'GET'
+          && (pathname === '/' || pathname === '/index.html')
+          && !url.searchParams.has('auth_error')
+          && url.searchParams.get('logged_out') !== '1'
+        ) {
+          const cookieCheck = auth.authenticateCookie?.(req)
+          if (!cookieCheck?.ok) {
+            const retParams = new URLSearchParams()
+            const bot = url.searchParams.get('bot')
+            const run = url.searchParams.get('run')
+            if (bot) retParams.set('bot', bot)
+            if (run) retParams.set('run', run)
+            const qs = retParams.toString()
+            return sendRedirect(res, qs ? `/v1/auth/feishu/start?${qs}` : '/v1/auth/feishu/start')
+          }
+        }
         return serveStatic(res, method, staticEntry)
       }
 
@@ -179,6 +315,142 @@ export function createEdgeRequestHandler({
         if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
         const hostState = backend.getHostState()
         return sendJson(res, 200, { ok: true, writable: Boolean(hostState?.writable) })
+      }
+
+      // 1b. Auth discovery, shared UI kit, & Feishu OAuth endpoints
+      if (pathname === '/v1/auth/config') {
+        if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        return sendJson(res, 200, {
+          authMode: feishuAuthOnly ? 'feishu' : 'token',
+          feishuEnabled: Boolean(feishuCfg),
+        })
+      }
+
+      if (pathname === '/v1/ui-kit') {
+        if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'public, max-age=3600',
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'content-length': Buffer.byteLength(UI_KIT_JSON),
+        })
+        res.end(UI_KIT_JSON)
+        return
+      }
+
+      if (pathname === '/v1/auth/feishu/start') {
+        if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        if (!feishuCfg) {
+          return sendError(res, 400, 'edge/feishu-not-configured', 'Feishu OAuth is not configured on this gateway.')
+        }
+        pruneOAuthStates()
+        const rawState = randomBytes(24).toString('base64url')
+        oauthStates.set(hashToken(rawState), {
+          bot: url.searchParams.get('bot') || '',
+          run: url.searchParams.get('run') || '',
+          expiresAt: Date.now() + OAUTH_STATE_TTL_MS,
+        })
+        const authorizeUrl = new URL(`${feishuCfg.authorizeBaseUrl}/open-apis/authen/v1/authorize`)
+        authorizeUrl.searchParams.set('client_id', feishuCfg.appId)
+        authorizeUrl.searchParams.set('response_type', 'code')
+        authorizeUrl.searchParams.set('redirect_uri', resolveCallbackUrl(req))
+        authorizeUrl.searchParams.set('state', rawState)
+        const stateCookie = formatCookie(OAUTH_STATE_COOKIE_NAME, rawState, {
+          path: '/v1/auth/feishu',
+          maxAge: 600,
+          secure: isSecureRequest(req),
+          httpOnly: true,
+          sameSite: 'Lax',
+        })
+        return sendRedirect(res, authorizeUrl.toString(), { 'set-cookie': stateCookie })
+      }
+
+      if (pathname === '/v1/auth/feishu/callback') {
+        if (method !== 'GET') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        const secure = isSecureRequest(req)
+        const clearStateCookie = formatCookie(OAUTH_STATE_COOKIE_NAME, '', {
+          path: '/v1/auth/feishu',
+          maxAge: 0,
+          secure,
+          httpOnly: true,
+          sameSite: 'Lax',
+        })
+        if (!feishuCfg) {
+          return sendRedirect(res, '/?auth_error=not_configured', { 'set-cookie': clearStateCookie })
+        }
+        if (url.searchParams.has('error')) {
+          return sendRedirect(res, '/?auth_error=denied', { 'set-cookie': clearStateCookie })
+        }
+        const code = url.searchParams.get('code') || ''
+        const stateParam = url.searchParams.get('state') || ''
+        const cookieState = parseCookies(req.headers.cookie).get(OAUTH_STATE_COOKIE_NAME) || ''
+        const stateHash = stateParam ? hashToken(stateParam) : ''
+        const saved = stateHash ? oauthStates.get(stateHash) : undefined
+        if (saved) oauthStates.delete(stateHash)
+        if (
+          !code
+          || !stateParam
+          || !cookieState
+          || !safeEqualStrings(stateParam, cookieState)
+          || !saved
+          || saved.expiresAt <= Date.now()
+        ) {
+          return sendRedirect(res, '/?auth_error=invalid_state', { 'set-cookie': clearStateCookie })
+        }
+        const exchanged = await exchangeFeishuOAuthUser({
+          feishu: feishuCfg,
+          code,
+          redirectUri: resolveCallbackUrl(req),
+          fetchFn,
+          allowInsecureLoopbackPush,
+        })
+        if (!exchanged.ok) {
+          return sendRedirect(res, '/?auth_error=oauth_failed', { 'set-cookie': clearStateCookie })
+        }
+        const matchedUser = store.getUserByFeishuOpenId?.(exchanged.openId)
+        if (!matchedUser || !matchedUser.enabled) {
+          return sendRedirect(res, '/?auth_error=not_authorized', { 'set-cookie': clearStateCookie })
+        }
+        store.pruneExpiredWebSessions?.()
+        const { raw: sessionRaw, tokenHash: sessionHash } = generateWebSessionToken()
+        store.createWebSession({
+          id: `ws_${randomBytes(8).toString('hex')}`,
+          userId: matchedUser.id,
+          sessionHash,
+          feishuOpenId: exchanged.openId,
+          expiresAt: Date.now() + SESSION_TTL_MS,
+        })
+        const sessionCookie = formatCookie(SESSION_COOKIE_NAME, sessionRaw, {
+          path: '/',
+          maxAge: Math.floor(SESSION_TTL_MS / 1000),
+          secure,
+          httpOnly: true,
+          sameSite: 'Lax',
+        })
+        return sendRedirect(res, buildSafeReturnPath(saved.bot, saved.run), {
+          'set-cookie': [clearStateCookie, sessionCookie],
+        })
+      }
+
+      if (pathname === '/v1/auth/logout') {
+        if (method !== 'POST') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        const cookieRaw = parseCookies(req.headers.cookie).get(SESSION_COOKIE_NAME)
+        if (cookieRaw && req.headers['x-dke-csrf'] !== '1') {
+          return sendError(res, 403, 'edge/csrf-required', 'Missing CSRF header.')
+        }
+        if (cookieRaw) {
+          const rec = store.getWebSessionByHash?.(hashToken(cookieRaw))
+          if (rec) store.revokeWebSession?.(rec.id)
+        }
+        const clearSessionCookie = formatCookie(SESSION_COOKIE_NAME, '', {
+          path: '/',
+          maxAge: 0,
+          secure: isSecureRequest(req),
+          httpOnly: true,
+          sameSite: 'Lax',
+        })
+        return sendJson(res, 200, { ok: true }, { 'set-cookie': clearSessionCookie })
       }
 
       // Authenticate everything else under /v1/* so attackers cannot probe route existence.
@@ -191,8 +463,11 @@ export function createEdgeRequestHandler({
         const headers = authResult.retryAfter ? { 'retry-after': String(authResult.retryAfter) } : {}
         return sendError(res, authResult.status, authResult.code, authResult.message, headers)
       }
+      if (authResult.authType === 'cookie' && method !== 'GET' && method !== 'HEAD' && req.headers['x-dke-csrf'] !== '1') {
+        return sendError(res, 403, 'edge/csrf-required', 'Missing CSRF header.')
+      }
       userId = authResult.user.id
-      tokenId = authResult.token.id
+      tokenId = authResult.token?.id ?? null
       ip = authResult.ip
 
       const rateResult = auth.checkRateLimit(authResult.user)
@@ -214,15 +489,36 @@ export function createEdgeRequestHandler({
             role: typeof bot.role === 'string' ? bot.role : '',
             color: typeof bot.color === 'string' ? bot.color : null,
             avatarShape: typeof bot.avatarShape === 'string' ? bot.avatarShape : null,
+            isMain: Boolean(bot.isMain),
+            pinned: bot.pinned === true,
+            private: bot.private === true,
+            capabilities: Array.isArray(bot.capabilities) ? bot.capabilities : [],
+            model: typeof bot.model === 'string' ? bot.model : '',
             running: Boolean(bot.running),
             lastPreview: bot.lastPreview ?? '',
+            lastTime: Number.isFinite(bot.lastTime) ? bot.lastTime : null,
             cursor: bot.cursor ?? null,
           }))
+        const activeRuns = []
+        for (const bot of bots) {
+          const runsForBot = store.listActiveRunsByBot?.(bot.id) ?? []
+          for (const run of runsForBot) {
+            if (run.userId !== userId) continue
+            activeRuns.push({
+              runId: run.runId,
+              botId: run.botId,
+              botName: run.botName || bot.name,
+              status: run.status,
+              createdAt: run.createdAt,
+            })
+          }
+        }
         return sendJson(res, 200, {
           user: { id: authResult.user.id, name: authResult.user.name },
           writable: Boolean(hostState?.writable),
           revision: hostState?.revision ?? 0,
           bots,
+          activeRuns,
         })
       }
 
@@ -296,10 +592,138 @@ export function createEdgeRequestHandler({
         return sendJson(res, 200, data)
       }
 
-      // 7. PUT /v1/push/target
+      // 6b. Bot settings (delete Bot remains strictly forbidden -> 404)
+      const settingsMatch = /^\/v1\/bots\/([^/]+)\/settings$/.exec(pathname)
+      if (settingsMatch) {
+        const botId = decodeURIComponent(settingsMatch[1])
+        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (method === 'GET') {
+          if (typeof backend.getBotSettings !== 'function') {
+            return sendError(res, 501, 'edge/not-supported', 'Bot settings are not available on this backend.')
+          }
+          const data = await backend.getBotSettings(botId)
+          if (!data) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+          return sendJson(res, 200, data)
+        }
+        if (method === 'PATCH') {
+          if (!backend.getHostState()?.writable) {
+            return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
+          }
+          if (typeof backend.updateBotSettings !== 'function') {
+            return sendError(res, 501, 'edge/not-supported', 'Updating Bot settings is not available on this backend.')
+          }
+          const body = await readJsonBody(req)
+          const data = await backend.updateBotSettings(botId, body)
+          if (!data) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+          return sendJson(res, 200, data)
+        }
+        return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+      }
+
+      const capMatch = /^\/v1\/bots\/([^/]+)\/capabilities$/.exec(pathname)
+      if (capMatch) {
+        if (method !== 'POST') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        if (!backend.getHostState()?.writable) {
+          return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
+        }
+        const botId = decodeURIComponent(capMatch[1])
+        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (typeof backend.setBotCapability !== 'function') {
+          return sendError(res, 501, 'edge/not-supported', 'Bot capability management is not available on this backend.')
+        }
+        const body = await readJsonBody(req)
+        const data = await backend.setBotCapability(botId, body)
+        return sendJson(res, 200, data)
+      }
+
+      const memMatch = /^\/v1\/bots\/([^/]+)\/memory$/.exec(pathname)
+      if (memMatch) {
+        const botId = decodeURIComponent(memMatch[1])
+        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (method === 'GET') {
+          if (typeof backend.listBotMemory !== 'function') {
+            return sendError(res, 501, 'edge/not-supported', 'Bot memory is not available on this backend.')
+          }
+          const data = await backend.listBotMemory(botId)
+          return sendJson(res, 200, data)
+        }
+        if (method === 'POST') {
+          if (!backend.getHostState()?.writable) {
+            return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
+          }
+          if (typeof backend.mutateBotMemory !== 'function') {
+            return sendError(res, 501, 'edge/not-supported', 'Bot memory editing is not available on this backend.')
+          }
+          const body = await readJsonBody(req)
+          const data = await backend.mutateBotMemory(botId, body)
+          return sendJson(res, 200, data)
+        }
+        return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+      }
+
+      const schedMatch = /^\/v1\/bots\/([^/]+)\/schedules$/.exec(pathname)
+      if (schedMatch) {
+        const botId = decodeURIComponent(schedMatch[1])
+        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (method === 'GET') {
+          if (typeof backend.listBotSchedules !== 'function') {
+            return sendError(res, 501, 'edge/not-supported', 'Bot schedules are not available on this backend.')
+          }
+          const data = await backend.listBotSchedules(botId)
+          return sendJson(res, 200, data)
+        }
+        if (method === 'POST') {
+          if (!backend.getHostState()?.writable) {
+            return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
+          }
+          if (typeof backend.mutateBotSchedule !== 'function') {
+            return sendError(res, 501, 'edge/not-supported', 'Bot schedule management is not available on this backend.')
+          }
+          const body = await readJsonBody(req)
+          const data = await backend.mutateBotSchedule(botId, body)
+          return sendJson(res, 200, data)
+        }
+        return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+      }
+
+      const newPartMatch = /^\/v1\/bots\/([^/]+)\/new-part$/.exec(pathname)
+      if (newPartMatch) {
+        if (method !== 'POST') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
+        if (!backend.getHostState()?.writable) {
+          return sendError(res, 503, 'edge/host-read-only', 'Host is currently read-only.')
+        }
+        const botId = decodeURIComponent(newPartMatch[1])
+        if (!store.hasGrant(userId, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (typeof backend.startNewPart !== 'function') {
+          return sendError(res, 501, 'edge/not-supported', 'Starting a new conversation part is not available on this backend.')
+        }
+        const data = await backend.startNewPart(botId)
+        return sendJson(res, 200, data)
+      }
+
+      // 7. GET/PUT /v1/push/target
       if (pathname === '/v1/push/target') {
+        if (method === 'GET') {
+          const target = store.getPushTarget(userId)
+          const parsedFeishu = target?.driver === 'feishu' ? parseFeishuRecipient(target.endpointUrl) : null
+          return sendJson(res, 200, {
+            configured: Boolean(target),
+            feishuConfigured: Boolean(feishuCfg),
+            feishuOpenId: authResult.user.feishuOpenId ?? null,
+            driver: target?.driver ?? null,
+            receiveId: parsedFeishu?.receiveId ?? null,
+            receiveIdType: parsedFeishu?.receiveIdType ?? null,
+            endpointConfigured: Boolean(target?.endpointUrl),
+            privacyMode: target?.privacyMode ?? (feishuCfg ? 'minimal' : 'preview'),
+            shortcutName: target?.shortcutName ?? '看Bot结果',
+            webBaseUrl: target?.webBaseUrl ?? null,
+            hasSecret: Boolean(target?.secret),
+            enabled: target ? Boolean(target.enabled) : false,
+          })
+        }
         if (method !== 'PUT') return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
         const body = await readJsonBody(req)
+        const existingTarget = store.getPushTarget(userId)
         const rawDriver = body.driver === undefined || body.driver === null || body.driver === ''
           ? 'bark'
           : String(body.driver).trim().toLowerCase()
@@ -321,11 +745,18 @@ export function createEdgeRequestHandler({
           if (!feishuCfg) {
             return sendError(res, 400, 'edge/feishu-not-configured', 'Feishu push is not configured on this gateway.')
           }
-          const rawRecipient = body.openId ?? body.receiveId ?? body.endpointUrl ?? body.url ?? ''
+          const rawRecipient = body.openId
+            ?? body.receiveId
+            ?? body.endpointUrl
+            ?? body.url
+            ?? (existingTarget?.driver === 'feishu' ? existingTarget.endpointUrl : null)
+            ?? authResult.user.feishuOpenId
+            ?? ''
           const recipient = parseFeishuRecipient(String(rawRecipient), body.receiveIdType)
           if (!recipient) {
             return sendError(res, 400, 'edge/invalid-feishu-recipient', 'Invalid Feishu recipient (expected open_id/chat_id/union_id/user_id or feishu:// URI).')
           }
+          const resolvedWebBaseUrl = webBaseUrl ?? existingTarget?.webBaseUrl ?? feishuCfg.webBaseUrl ?? null
           const privacyMode = body.privacyMode === 'preview' ? 'preview' : 'minimal'
           store.setPushTarget({
             userId,
@@ -334,7 +765,7 @@ export function createEdgeRequestHandler({
             privacyMode,
             secret: null,
             shortcutName: '看Bot结果',
-            webBaseUrl,
+            webBaseUrl: resolvedWebBaseUrl,
             enabled,
           })
           let testSent = null
@@ -348,7 +779,7 @@ export function createEdgeRequestHandler({
             receiveId: recipient.receiveId,
             receiveIdType: recipient.receiveIdType,
             privacyMode,
-            webBaseUrl,
+            webBaseUrl: resolvedWebBaseUrl,
             enabled,
             ...(testSent !== null ? { testSent } : {}),
           })
@@ -401,6 +832,7 @@ export function createEdgeRequestHandler({
       if (!status) {
         if (code === 'bot/invalid') status = 400
         else if (code === 'bot/not-found') status = 404
+        else if (code === 'bot/refused') status = 403
         else if (code === 'bot/read-only') status = 503
         else status = 500
       }

@@ -121,6 +121,18 @@ export function createGatewayStore(dbPath) {
       updated_at INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS web_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_hash TEXT NOT NULL UNIQUE,
+      feishu_open_id TEXT,
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER,
+      last_used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_web_sessions_user ON web_sessions(user_id);
+
     CREATE TABLE IF NOT EXISTS audit_logs (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ts INTEGER NOT NULL,
@@ -138,6 +150,11 @@ export function createGatewayStore(dbPath) {
   try {
     db.exec('ALTER TABLE push_targets ADD COLUMN web_base_url TEXT')
   } catch { /* column already exists */ }
+  // Schema upgrade for pre-existing databases created before users.feishu_open_id was added.
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN feishu_open_id TEXT')
+  } catch { /* column already exists */ }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_feishu_open_id ON users(feishu_open_id) WHERE feishu_open_id IS NOT NULL')
 
   const stmts = {
     insertUser: db.prepare(`
@@ -145,6 +162,23 @@ export function createGatewayStore(dbPath) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `),
     getUser: db.prepare('SELECT * FROM users WHERE id = ?'),
+    getUserByFeishuOpenId: db.prepare('SELECT * FROM users WHERE feishu_open_id = ?'),
+    getUserByFeishuPushTarget: db.prepare(`
+      SELECT u.* FROM users u
+      JOIN push_targets p ON p.user_id = u.id
+      WHERE p.driver = 'feishu' AND p.endpoint_url = ?
+      LIMIT 1
+    `),
+    setUserFeishuOpenId: db.prepare('UPDATE users SET feishu_open_id = ?, updated_at = ? WHERE id = ?'),
+    insertWebSession: db.prepare(`
+      INSERT INTO web_sessions (id, user_id, session_hash, feishu_open_id, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `),
+    getWebSessionByHash: db.prepare('SELECT * FROM web_sessions WHERE session_hash = ?'),
+    touchWebSession: db.prepare('UPDATE web_sessions SET last_used_at = ? WHERE id = ?'),
+    revokeWebSession: db.prepare('UPDATE web_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL'),
+    revokeWebSessionsByUser: db.prepare('UPDATE web_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL'),
+    pruneExpiredWebSessions: db.prepare('DELETE FROM web_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL'),
     listUsers: db.prepare('SELECT * FROM users ORDER BY created_at ASC, id ASC'),
     setUserEnabled: db.prepare('UPDATE users SET enabled = ?, updated_at = ? WHERE id = ?'),
 
@@ -232,6 +266,7 @@ export function createGatewayStore(dbPath) {
     id: row.id,
     name: row.name,
     enabled: row.enabled === 1,
+    feishuOpenId: row.feishu_open_id ?? null,
     rateLimitPerMin: row.rate_limit_per_min,
     dailyQuota: row.daily_quota,
     maxConcurrentRuns: row.max_concurrent_runs,
@@ -284,6 +319,40 @@ export function createGatewayStore(dbPath) {
       const res = stmts.setUserEnabled.run(enabled ? 1 : 0, Date.now(), id)
       return res.changes > 0
     },
+    setUserFeishuOpenId(userId, openId) {
+      const value = typeof openId === 'string' && openId.trim() !== '' ? openId.trim() : null
+      return stmts.setUserFeishuOpenId.run(value, Date.now(), userId).changes > 0
+    },
+    getUserByFeishuOpenId(openId) {
+      const value = typeof openId === 'string' ? openId.trim() : ''
+      if (value === '') return null
+      const direct = stmts.getUserByFeishuOpenId.get(value)
+      if (direct) return mapUser(direct)
+      return mapUser(stmts.getUserByFeishuPushTarget.get(`feishu://open_id/${value}`))
+    },
+
+    createWebSession({ id, userId, sessionHash, feishuOpenId = null, expiresAt }) {
+      const now = Date.now()
+      stmts.insertWebSession.run(id, userId, sessionHash, feishuOpenId, expiresAt, now)
+      return { id, userId, feishuOpenId, expiresAt, revokedAt: null, lastUsedAt: null, createdAt: now }
+    },
+    getWebSessionByHash: sessionHash => {
+      const row = stmts.getWebSessionByHash.get(sessionHash)
+      return row ? {
+        id: row.id,
+        userId: row.user_id,
+        sessionHash: row.session_hash,
+        feishuOpenId: row.feishu_open_id ?? null,
+        expiresAt: row.expires_at,
+        revokedAt: row.revoked_at ?? null,
+        lastUsedAt: row.last_used_at ?? null,
+        createdAt: row.created_at,
+      } : null
+    },
+    touchWebSession: sessionId => stmts.touchWebSession.run(Date.now(), sessionId),
+    revokeWebSession: sessionId => stmts.revokeWebSession.run(Date.now(), sessionId).changes > 0,
+    revokeWebSessionsByUser: userId => stmts.revokeWebSessionsByUser.run(Date.now(), userId).changes,
+    pruneExpiredWebSessions: (nowMs = Date.now()) => stmts.pruneExpiredWebSessions.run(nowMs).changes,
 
     createToken({ id, userId, label = '', tokenHash, tokenPrefix }) {
       const now = Date.now()
@@ -416,7 +485,8 @@ export function createGatewayStore(dbPath) {
       const grants = db.prepare('SELECT COUNT(*) AS cnt FROM bot_grants').get().cnt
       const activeRuns = db.prepare("SELECT COUNT(*) AS cnt FROM runs WHERE status IN ('queued', 'running', 'waiting_human')").get().cnt
       const pushTargets = db.prepare('SELECT COUNT(*) AS cnt FROM push_targets WHERE enabled = 1').get().cnt
-      return { users, tokens, grants, activeRuns, pushTargets }
+      const webSessions = db.prepare('SELECT COUNT(*) AS cnt FROM web_sessions WHERE revoked_at IS NULL AND expires_at > ?').get(Date.now()).cnt
+      return { users, tokens, grants, activeRuns, pushTargets, webSessions }
     },
   }
 }
