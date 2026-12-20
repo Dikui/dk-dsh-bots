@@ -34,6 +34,7 @@ import * as toolJobs from '@deepseek-ai/dsh-tool-jobs'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
 import { createRuntime } from '../index.js'
+import { relayRange } from '../src/shared/group-replies.js'
 
 const SessionPersistence = typeof Jsonl.apply === 'function' ? Jsonl : Jsonl.default
 
@@ -189,6 +190,7 @@ export async function createRealDshWebHost(t, {
   baseDir: existingBaseDir,
   holdStreamFor,
   onStream,
+  onRuntime,
   withSessionReferences = false,
   withJobs = false,
 } = {}) {
@@ -340,6 +342,7 @@ export async function createRealDshWebHost(t, {
       rt = createRuntime(ctx, { home, memory: false })
       // Bot turns use the isolated model registry, not root.llm.
       rt.botModelServices.llm.registerAdapter(['durability-test'], new DurabilityTestAdapter())
+      onRuntime?.(rt)
     },
   }
   const fiber = root.plugin(plugin)
@@ -711,4 +714,63 @@ export function replayDiskInboxMessages(events) {
     }
   }
   return [...lanes['next-step'], ...lanes['next-turn']]
+}
+
+export async function readRoomDisplayItems(host, roomId) {
+  await host.rt.load()
+  const room = host.rt.roomOf(roomId)
+  const roomSid = host.rt.sessionOfRoom(room)
+  const events = []
+  let beforeSeq
+  for (;;) {
+    const pageRes = await host.postBot('session-page', {
+      sessionId: roomSid,
+      ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+      maxMessages: 50,
+    })
+    assert.equal(pageRes.body.ok, true)
+    const page = pageRes.body.value
+    const batch = (page.records ?? []).map(r => r.event)
+    events.unshift(...batch)
+    if (!page.hasMore || batch.length === 0) break
+    beforeSeq = batch[0].seq
+  }
+  const items = []
+  for (const ev of events) {
+    if (ev?.type === 'user/message' && ev.data?.source?.kind === 'user') {
+      const rawRid = ev.data.source.rpcId
+      const requestId = typeof rawRid === 'string' && rawRid.trim() !== '' ? rawRid.trim() : undefined
+      items.push({
+        id: String(ev.seq),
+        kind: 'user',
+        text: textOf(ev.data),
+        ...(requestId !== undefined ? { requestId } : {}),
+        ...(requestId !== undefined && ev.durable === true ? { durable: true } : {}),
+      })
+      continue
+    }
+    if (ev?.type === 'tool/result') {
+      const range = relayRange(textOf(ev.data?.message))
+      if (range === undefined) continue
+      const rowsRes = await host.postBot('group-rows', {
+        roomId,
+        from: range.from,
+        ...(range.to === undefined ? {} : { to: range.to }),
+        ...(range.anchor === undefined ? {} : { anchor: range.anchor }),
+      })
+      assert.equal(rowsRes.body.ok, true)
+      const rows = rowsRes.body.value?.rows ?? []
+      rows.forEach((row, index) => {
+        if (row?.kind !== 'user') return
+        items.push({
+          id: `${ev.data?.message?.toolCallId ?? ev.seq}:${index}`,
+          kind: 'user',
+          text: row.text ?? '',
+          ...(row.requestId !== undefined ? { requestId: row.requestId } : {}),
+          ...(row.durable === true ? { durable: true } : {}),
+        })
+      })
+    }
+  }
+  return items
 }

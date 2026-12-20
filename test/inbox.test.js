@@ -318,21 +318,6 @@ test('addInboxSource lets external sources contribute and withdraw inbox items',
   assert.equal(rt.inboxView().items.some(item => item.kind === 'stalled'), false)
 })
 
-test('the phone hears of a new inbox item, a group card under its group', async (t) => {
-  const { rt, call } = openHost(t)
-  await rt.load()
-  const before = (await call('notices', { boot: 'other' })).value.notices.length
-  rt.state.questions['desk-writer'] = undefined
-  delete rt.state.questions['desk-writer']
-  await rt.save()
-  rt.state.questions['desk-writer'] = { id: 'q-new', question: 'Merge now?', options: [{ label: 'Yes' }], multiSelect: false, askedAt: 100 }
-  await rt.save()
-  const notices = (await call('notices', { boot: 'other' })).value.notices.slice(before)
-  assert.deepEqual(notices.map(notice => [notice.kind, notice.botId, notice.roomId ?? null, notice.text]), [
-    ['question', 'writer', 'desk', 'Merge now?'],
-  ])
-})
-
 test('archived-part and id-less secret, connector, and mail requests are excluded from the inbox', async (t) => {
   const state = team()
   state.secretRequests.coder = [

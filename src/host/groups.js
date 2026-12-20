@@ -720,8 +720,7 @@ export function install(rt) {
 
   const roomLineListeners = new Set()
   // Invariant: every visible group row written to `bookOf(room.id)` MUST go through `say()`
-  // so `room.seq` advances monotonically. `host/mobile.js` relies on `room.seq` to invalidate
-  // `room-chat` incremental fast-path tips whenever a visible row lands (including zero-wake
+  // so `room.seq` advances monotonically for every visible row (including zero-wake
   // posts, notices, and `rt.logRoom` cards).
   // Invariant: room.seq only ever moves here, once per line; drawLine never numbers.
   // The write each drawn seq queued, so a caller can name it instead of guessing from the
@@ -796,7 +795,6 @@ export function install(rt) {
   }
   const drawLine = (room, record) => {
     const projected = projectRoomLine(room, record)
-    rt.roomLineAdded?.(room, projected)
     if (!memberLine(record)) return record
     // Insert in seq order, not plain append: a ledger-gated line draws after its write
     // resolves while an ungated line with a higher seq may already be in the window — the

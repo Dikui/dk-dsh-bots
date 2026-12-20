@@ -22,6 +22,7 @@ import {
   interceptRoomLedgerWrite,
   openSseReader,
   readAllHistoryEvents,
+  readRoomDisplayItems,
   reconstructedDiskInbox,
   replayDiskInboxMessages,
   settle,
@@ -265,10 +266,9 @@ test('PR #3128 R4 P1: group drainRoomInbox persists ledger before removing inbox
     .some(msg => msg?.source?.rpcId === reqId)
   assert.equal(stillInInbox, true, 'drainRoomInbox must not remove inbox entry before ledger write lands')
 
-  // 2) While ledger write is pending: room-chat may project the in-memory ledger row, but MUST NOT stamp durable:true.
-  const pendingChat = await host.postBot('room-chat', { roomId: room.id })
-  assert.equal(pendingChat.body.ok, true)
-  const pendingRow = pendingChat.body.value.items.find(it => it.kind === 'user' && it.requestId === reqId)
+  // 2) While ledger write is pending: room display may project the in-memory ledger row, but MUST NOT stamp durable:true.
+  const pendingItems = await readRoomDisplayItems(host, room.id)
+  const pendingRow = pendingItems.find(it => it.kind === 'user' && it.requestId === reqId)
   assert.ok(pendingRow, 'in-memory ledger row should be projected during pending write')
   assert.ok(pendingRow.id.includes(':'), 'projected row must come from group_relay ledger range, not user/message')
   assert.notEqual(pendingRow.durable, true, 'unpersisted ledger row must never inherit durable:true from prior inbox ack')
@@ -282,7 +282,7 @@ test('PR #3128 R4 P1: group drainRoomInbox persists ledger before removing inbox
     phase: DELIVERY_PHASE.DELIVERED_UNKNOWN,
     time: Date.now(),
   }])
-  assert.equal(reconcileFailedSends(room.id, pendingChat.body.value.items), false)
+  assert.equal(reconcileFailedSends(room.id, pendingItems), false)
   assert.equal(pendingFailedByChat.get(room.id)?.length, 1)
 
   // 3) Snapshot disk RIGHT NOW (ledger write still pending!) and restart an isolated host:
@@ -315,12 +315,11 @@ test('PR #3128 R4 P1: group drainRoomInbox persists ledger before removing inbox
   )
   ledgerGate.restore()
 
-  const incrementalChat = await host.postBot('room-chat', { roomId: room.id, after: pendingChat.body.value.tip })
-  assert.equal(incrementalChat.body.ok, true)
-  const durableRow = incrementalChat.body.value.items.find(it => it.kind === 'user' && it.requestId === reqId)
-  assert.ok(durableRow, 'room-chat with prior tip must refresh when ledger persistence completes')
+  const refreshedItems = await readRoomDisplayItems(host, room.id)
+  const durableRow = refreshedItems.find(it => it.kind === 'user' && it.requestId === reqId)
+  assert.ok(durableRow, 'room display must refresh when ledger persistence completes')
   assert.equal(durableRow.durable, true, 'persisted ledger row must now carry durable:true')
-  assert.equal(reconcileFailedSends(room.id, incrementalChat.body.value.items), true)
+  assert.equal(reconcileFailedSends(room.id, refreshedItems), true)
   assert.equal(pendingFailedByChat.has(room.id), false)
 
   // 5) Ledger write failure leaves inbox untouched and never deadlocks the round.
@@ -421,8 +420,8 @@ test('PR #3128 R4 P2: group ledger persistence shares durable evidence between r
   await delay(30)
 
   // Before ledger write lands: projection has NO durable:true and retry still returns bot/unavailable (never hangs).
-  const preWriteChat = await host.postBot('room-chat', { roomId: room.id })
-  const preRow = preWriteChat.body.value.items.find(it => it.kind === 'user' && it.requestId === reqId)
+  const preWriteItems = await readRoomDisplayItems(host, room.id)
+  const preRow = preWriteItems.find(it => it.kind === 'user' && it.requestId === reqId)
   assert.ok(preRow)
   assert.notEqual(preRow.durable, true, 'pre-write ledger row must not carry durable:true')
   const preRetry = await host.postBot('send', { sessionId: room.id, requestId: reqId, text: followText })
@@ -442,8 +441,8 @@ test('PR #3128 R4 P2: group ledger persistence shares durable evidence between r
   // Same host (even while DSH flush STILL fails!):
   // 1) room-chat projects durable:true;
   // 2) retrying with the same requestId succeeds idempotently with only 1 ledger row!
-  const postWriteChat = await host.postBot('room-chat', { roomId: room.id })
-  const postRows = postWriteChat.body.value.items.filter(it => it.kind === 'user' && it.requestId === reqId)
+  const postWriteItems = await readRoomDisplayItems(host, room.id)
+  const postRows = postWriteItems.filter(it => it.kind === 'user' && it.requestId === reqId)
   assert.equal(postRows.length, 1)
   assert.ok(postRows[0].id.includes(':'), 'post-write row must be projected from group_relay ledger range')
   assert.equal(postRows[0].durable, true, 'persisted ledger row must project durable:true after earlier DSH flush failure')
@@ -463,8 +462,8 @@ test('PR #3128 R4 P2: group ledger persistence shares durable evidence between r
   await host.root.sessions.flush(roomAgent.session)
   await host.rt.save()
 
-  const settledChat = await host.postBot('room-chat', { roomId: room.id })
-  const settledRows = settledChat.body.value.items.filter(it => it.kind === 'user' && it.requestId === reqId)
+  const settledItems = await readRoomDisplayItems(host, room.id)
+  const settledRows = settledItems.filter(it => it.kind === 'user' && it.requestId === reqId)
   assert.equal(settledRows.length, 1)
   assert.equal(settledRows[0].durable, true, 'settled room-chat projection must carry durable:true')
 
@@ -478,9 +477,8 @@ test('PR #3128 R4 P2: group ledger persistence shares durable evidence between r
   }
   t.after(() => { restarted.root.sessions.flush = restartedOrigFlush })
 
-  const restartedChat = await restarted.postBot('room-chat', { roomId: room.id })
-  assert.equal(restartedChat.body.ok, true)
-  const restartedRows = restartedChat.body.value.items.filter(it => it.kind === 'user' && it.requestId === reqId)
+  const restartedItems = await readRoomDisplayItems(restarted, room.id)
+  const restartedRows = restartedItems.filter(it => it.kind === 'user' && it.requestId === reqId)
   assert.equal(restartedRows.length, 1)
   assert.ok(restartedRows[0].id.includes(':'), 'restarted row must come from persisted group_relay ledger')
   assert.equal(restartedRows[0].durable, true, 'restarted room-chat projection must carry durable:true from disk ledger')
@@ -488,9 +486,9 @@ test('PR #3128 R4 P2: group ledger persistence shares durable evidence between r
   const restartedRetry = await restarted.postBot('send', { sessionId: room.id, requestId: reqId, text: followText })
   assert.deepEqual(restartedRetry.body, { ok: true, value: true }, 'same-requestId retry after restart must succeed idempotently from persisted ledger')
 
-  const afterRetryChat = await restarted.postBot('room-chat', { roomId: room.id })
+  const afterRetryItems = await readRoomDisplayItems(restarted, room.id)
   assert.equal(
-    afterRetryChat.body.value.items.filter(it => it.kind === 'user' && it.requestId === reqId).length,
+    afterRetryItems.filter(it => it.kind === 'user' && it.requestId === reqId).length,
     1,
     'idempotent retry after restart must not write a second copy to group history',
   )
@@ -563,7 +561,7 @@ test('PR #3128 R5 P1: same-host handover yields to DSH turn when DSH claims inbo
   )
 
   // Even before the losing ledger write finishes, room-chat must show only 1 row for `rid`.
-  const before = (await host.postBot('room-chat', { roomId: room.id })).body.value.items
+  const before = (await readRoomDisplayItems(host, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(before.length, 1, 'in-flight losing ledger row must not duplicate DSH user/message in room-chat')
 
@@ -579,7 +577,7 @@ test('PR #3128 R5 P1: same-host handover yields to DSH turn when DSH claims inbo
   await host.rt.ledger.flush()
   await host.rt.save()
 
-  const after = (await host.postBot('room-chat', { roomId: room.id })).body.value.items
+  const after = (await readRoomDisplayItems(host, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(after.length, 1, 'one send must produce exactly 1 visible user row after overlap settles')
   assert.equal(after[0].durable, true, 'settled native user/message row must carry durable:true')
@@ -592,7 +590,7 @@ test('PR #3128 R5 P1: same-host handover yields to DSH turn when DSH claims inbo
   // Restart from persisted disk snapshot: superseded ledger record must stay suppressed after restart too.
   const crashDir = host.snapshotCrashDisk()
   const restarted = await createRealDshWebHost(t, { baseDir: crashDir })
-  const restartedRows = (await restarted.postBot('room-chat', { roomId: room.id })).body.value.items
+  const restartedRows = (await readRoomDisplayItems(restarted, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(restartedRows.length, 1, 'restarted room-chat must still contain exactly 1 row for rid')
   assert.equal(restartedRows[0].durable, true)
@@ -602,7 +600,7 @@ test('PR #3128 R5 P1: same-host handover yields to DSH turn when DSH claims inbo
     'same-requestId retry after overlap restart must stay idempotent',
   )
   assert.equal(
-    (await restarted.postBot('room-chat', { roomId: room.id })).body.value.items
+    (await readRoomDisplayItems(restarted, room.id))
       .filter(it => it.kind === 'user' && it.requestId === rid).length,
     1,
   )
@@ -728,7 +726,7 @@ test('PR #3128 R5 P1: disk snapshot with both persisted ledger and unremoved inb
   assert.equal(ridLedger.persisted, true, 'persisted ledger must be present on restart')
   const ridSeq = ridLedger.record?.seq
   assert.ok(Number.isInteger(ridSeq), 'persisted ledger record for rid must carry an integer seq')
-  const beforeRows = (await restarted.postBot('room-chat', { roomId: room.id })).body.value.items
+  const beforeRows = (await readRoomDisplayItems(restarted, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(beforeRows.length, 1)
   assert.equal(beforeRows[0].durable, true)
@@ -815,7 +813,7 @@ test('PR #3128 R5 P1: disk snapshot with both persisted ledger and unremoved inb
     .filter(msg => msg?.id === message.id || msg?.source?.rpcId === rid)
   assert.equal(leftoverInbox.length, 0, 'stale inbox copy must be pruned from restored room agent inbox')
 
-  const afterItems = (await restarted.postBot('room-chat', { roomId: room.id })).body.value.items
+  const afterItems = (await readRoomDisplayItems(restarted, room.id))
   const afterRid = afterItems.filter(it => it.kind === 'user' && it.requestId === rid)
   const afterNew = afterItems.filter(it => it.kind === 'user' && it.requestId === newRid)
   assert.equal(afterRid.length, 1, 'persisted ledger + stale inbox after crash must produce exactly 1 row')
@@ -864,7 +862,7 @@ test('PR #3128 R5 P1: disk snapshot with both persisted ledger and unremoved inb
     0,
     'direct DSH wake after crash must never replay committed ledger inbox entry',
   )
-  const directRows = (await directHost.postBot('room-chat', { roomId: room.id })).body.value.items
+  const directRows = (await readRoomDisplayItems(directHost, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(directRows.length, 1)
   assert.equal(directRows[0].durable, true)
@@ -951,7 +949,7 @@ test('PR #3128 R6 P1-1: slow DSH native step (>2s) never flips ownership to ledg
   const originalLedgerRow = rawBook.find(rec => rec.rpcId === rid && rec.event === undefined)
   assert.ok(originalLedgerRow, 'write-ahead ledger row should exist in raw book before supersede')
   const supersedeCount = rawBook.filter(rec => rec.event === 'supersede' && rec.targetSeq === originalLedgerRow.seq).length
-  const published = (await resumed.postBot('room-chat', { roomId: room.id })).body.value.items
+  const published = (await readRoomDisplayItems(resumed, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
 
   assert.equal(nativeCount, 1, 'DSH native session must have exactly 1 user/message on disk')
@@ -1055,7 +1053,7 @@ test('PR #3128 R6 P1-2: crash after ledger write before callIn preserves targete
   }
 
   const writerSid = restarted.rt.roomOf(room.id).sessions?.[writer.id]
-  const recoveredRows = (await restarted.postBot('room-chat', { roomId: room.id })).body.value.items
+  const recoveredRows = (await readRoomDisplayItems(restarted, room.id))
     .filter(item => item.kind === 'user' && item.requestId === rid)
   assert.equal(recoveredRows.length, 1)
   assert.equal(recoveredRows[0].durable, true)
@@ -1105,7 +1103,7 @@ test('PR #3128 R6 P1-2: crash after ledger write before callIn preserves targete
 
   assert.equal(countNativeUser(directAgent, rid), 0)
   assert.equal(countNativeUser(directAgent, directRid), 1)
-  const directItems = (await direct.postBot('room-chat', { roomId: room.id })).body.value.items
+  const directItems = (await readRoomDisplayItems(direct, room.id))
     .filter(it => it.kind === 'user' && it.requestId === rid)
   assert.equal(directItems.length, 1)
   assert.equal(directItems[0].durable, true)
@@ -2041,11 +2039,11 @@ test('PR #3128 R9 P1-2: transient EIO schedules single-flight per-room backoff s
     assert.equal(Boolean(restarted.rt.roomActive(room.id)), false)
 
     // Verify real UI reconciliation clears failed-send bar on the durable accepted row.
-    const display = (await restarted.postBot('room-chat', { roomId: room.id })).body
-    const row = display.value.items.find(item => item.requestId === rid)
+    const displayItems = await readRoomDisplayItems(restarted, room.id)
+    const row = displayItems.find(item => item.requestId === rid)
     assert.equal(row?.durable, true)
     pendingFailedByChat.set(room.id, [{ id: 'r9-p1-2-failure', requestId: rid, text, phase: DELIVERY_PHASE.DELIVERED_UNKNOWN, items: [] }])
-    assert.equal(reconcileFailedSends(room.id, display.value.items), true)
+    assert.equal(reconcileFailedSends(room.id, displayItems), true)
     assert.equal(pendingFailedByChat.has(room.id), false)
 
     // Clear EIO without calling any additional `send` or opening any session.
@@ -2642,8 +2640,8 @@ test('PR #3128 R12 P1-1: room-side native handover never writes durable supersed
   assert.equal(roomEvB.persisted, true)
   assert.equal(countRoomUser(roomEvB.events), 1, 'Branch B cold room session must have strictly 1 persisted native user/message')
   assert.equal(supersedesOf(coldB).length, 1, 'Branch B cold ledger must have persisted supersede')
-  const displayB = (await coldB.postBot('room-chat', { roomId: room.id })).body
-  assert.equal(displayB.value.items.filter(it => it.requestId === rid).length, 1, 'Branch B room-chat must display strictly 1 row (no duplicate)')
+  const displayB = await readRoomDisplayItems(coldB, room.id)
+  assert.equal(displayB.filter(it => it.requestId === rid).length, 1, 'Branch B room display must display strictly 1 row (no duplicate)')
   assert.equal(await coldB.rt.recoverPendingRoomLedgerDispatches(coldB.rt.roomOf(room.id)), 0, 'Branch B must not re-dispatch superseded ledger row')
 
   // Branch A (crash snapshot taken while room session was EACCES):
@@ -2656,9 +2654,9 @@ test('PR #3128 R12 P1-1: room-side native handover never writes durable supersed
   assert.equal(replayDiskInboxMessages(roomEvA.events).filter(e => e?.source?.rpcId === rid).length, 0)
   assert.equal(supersedesOf(coldA).length, 0)
   assert.equal(coldA.rt.findRoomLedgerRpc(room.id, rid).persisted, true)
-  const displayA = (await coldA.postBot('room-chat', { roomId: room.id })).body
-  assert.equal(displayA.value.items.filter(it => it.requestId === rid).length, 1, 'Branch A room-chat must show strictly 1 row')
-  assert.equal(displayA.value.items.find(it => it.requestId === rid)?.durable, true)
+  const displayA = await readRoomDisplayItems(coldA, room.id)
+  assert.equal(displayA.filter(it => it.requestId === rid).length, 1, 'Branch A room display must show strictly 1 row')
+  assert.equal(displayA.find(it => it.requestId === rid)?.durable, true)
 
   const writerSidA = coldA.rt.roomOf(room.id).sessions[writer.id]
   assert.deepEqual((await coldA.postBot('send', { sessionId: room.id, requestId: rid, text })).body, { ok: true, value: true })
@@ -2965,7 +2963,7 @@ test('PR #3128 R13 P1-1: unpersisted room-native handover shares ledgerDispatchS
     const after1 = await verify1.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(roomReceivesOf(after1.events).length, 1, 'Cut 1 cold disk must have strictly 1 member input')
     assert.equal(repliesOf(after1.events).length, 1, 'Cut 1 cold disk must have strictly 1 member reply')
-    assert.equal((await verify1.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(verify1, room.id)).filter(it => it.requestId === rid).length, 1)
   }
 
   // Verify Cut 2: received user/message on disk, unreplied -> cold same-ID retry must NOT re-deliver!
@@ -2988,7 +2986,7 @@ test('PR #3128 R13 P1-1: unpersisted room-native handover shares ledgerDispatchS
     const verify2 = await createRealDshWebHost(t, { baseDir: cold2.snapshotCrashDisk() })
     const after2 = await verify2.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(roomReceivesOf(after2.events).length, 1, 'Cut 2 cold disk must remain strictly 1 member input')
-    assert.equal((await verify2.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(verify2, room.id)).filter(it => it.requestId === rid).length, 1)
   }
 
   // Verify Cut 3: completed & replied while room session still EACCES -> cold same-ID retry must stay 1 input & 1 reply!
@@ -3014,7 +3012,7 @@ test('PR #3128 R13 P1-1: unpersisted room-native handover shares ledgerDispatchS
     const after3 = await verify3.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(roomReceivesOf(after3.events).length, 1, 'Cut 3 cold disk must remain strictly 1 member input')
     assert.equal(repliesOf(after3.events).length, 1, 'Cut 3 cold disk must remain strictly 1 member reply')
-    assert.equal((await verify3.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(verify3, room.id)).filter(it => it.requestId === rid).length, 1)
   }
 })
 
@@ -3103,7 +3101,7 @@ test('PR #3128 R13 P1-2: stop-room-work during unpersisted room-native handover 
   await settle(() => !host.rt.roomActive(room.id), 5000)
   await delay(600)
   assert.equal(liveTargetDeliveries, 0, 'releasing pause and restoring permissions must never deliver cancelled invite')
-  assert.equal((await host.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1, 'user original message stays visible on original host')
+  assert.equal((await readRoomDisplayItems(host, room.id)).filter(it => it.requestId === rid).length, 1, 'user original message stays visible on original host')
 
   // Path 3: cold restart from stopped crash snapshot + same-ID send -> 0 deliveries, user row stays visible.
   const cold = await createRealDshWebHost(t, { baseDir: cutStopped })
@@ -3120,7 +3118,7 @@ test('PR #3128 R13 P1-2: stop-room-work during unpersisted room-native handover 
   assert.equal(coldDeliveries, 0, 'cold retry must never revive stopped provisional native handover')
   const coldEv = await cold.rt.readSessionEvidence(chiefSid, AbortSignal.timeout(5000), { preferPersisted: true })
   assert.equal(coldEv.events.filter(e => e.type === 'user/message' && textOf(e.data).includes(marker)).length, 0)
-  assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1, 'user original message stays visible after cold restart')
+  assert.equal((await readRoomDisplayItems(cold, room.id)).filter(it => it.requestId === rid).length, 1, 'user original message stays visible after cold restart')
 })
 
 test('PR #3128 R14 P1-1: native joinRound arms before delayed real appendFile commits; three cold cuts never duplicate completed member work', { timeout: 35000 }, async (t) => {
@@ -3306,7 +3304,7 @@ test('PR #3128 R14 P1-1: native joinRound arms before delayed real appendFile co
     const after = await witness.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.deepEqual([roomReceivesOf(after.events).length, repliesOf(after.events).length], expected.after, label)
     assert.equal(witness.rt.ledger.records(book).filter(e => e.event === 'dispatched' && e.targetSeq === record.seq && e.botId === writer.id && e.proof === 'native').length, 1, label)
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1, label)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(it => it.requestId === rid).length, 1, label)
   }
 
   await verifyColdCut(cutUnreceived, 'late-ledger unreceived', { before: [0, 0], calls: 1, after: [1, 1] })
@@ -3435,7 +3433,7 @@ test('PR #3128 R14 P1-2: durable supersede before member receipt preserves membe
     const verifyCut = async (snap, label, expected) => {
       const cold = await createRealDshWebHost(t, { baseDir: snap })
       assert.equal(s.supersedesOf(cold).length, 1, `${label}: supersede must be durable on disk`)
-      assert.equal((await cold.postBot('room-chat', { roomId: s.room.id })).body.value.items.filter(it => it.requestId === s.rid).length, 1, label)
+      assert.equal((await readRoomDisplayItems(cold, s.room.id)).filter(it => it.requestId === s.rid).length, 1, label)
       const before = await cold.rt.readSessionEvidence(s.writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
       assert.deepEqual([roomReceivesOf(before.events).length, repliesOf(before.events).length], expected.before, label)
       let calls = 0
@@ -3459,7 +3457,7 @@ test('PR #3128 R14 P1-2: durable supersede before member receipt preserves membe
       const after = await witness.rt.readSessionEvidence(s.writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
       assert.deepEqual([roomReceivesOf(after.events).length, repliesOf(after.events).length], expected.after, label)
       assert.equal(witness.rt.ledger.records(s.book).filter(e => e.event === 'dispatched' && e.targetSeq === s.record.seq && e.botId === s.writer.id && e.proof === 'native').length, 1, label)
-      assert.equal((await witness.postBot('room-chat', { roomId: s.room.id })).body.value.items.filter(it => it.requestId === s.rid).length, 1, label)
+      assert.equal((await readRoomDisplayItems(witness, s.room.id)).filter(it => it.requestId === s.rid).length, 1, label)
     }
 
     await verifyCut(cut1Unreceived, 'post-supersede unreceived', { before: [0, 0], calls: 1, after: [1, 1] })
@@ -3497,7 +3495,7 @@ test('PR #3128 R14 P1-2: durable supersede before member receipt preserves membe
     await delay(600)
     assert.equal(cold.rt.roomActive(s.room.id), false)
     assert.equal(coldCalls, 0, 'cold retry must never revive post-supersede stopped invite')
-    assert.equal((await cold.postBot('room-chat', { roomId: s.room.id })).body.value.items.filter(it => it.requestId === s.rid).length, 1)
+    assert.equal((await readRoomDisplayItems(cold, s.room.id)).filter(it => it.requestId === s.rid).length, 1)
   }
 })
 
@@ -3621,7 +3619,7 @@ test('PR #3128 R15 P1: native room turn failing before group_relay hands orphane
     const disk = await witness.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.deepEqual([roomReceivesOf(disk.events).length, repliesOf(disk.events).length], [1, 1])
     assert.equal(witness.rt.ledger.records(s.book).filter(e => e.event === 'dispatched' && e.targetSeq === s.record.seq && e.botId === s.writer.id && e.proof === 'native').length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: s.room.id })).body.value.items.filter(it => it.requestId === s.rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, s.room.id)).filter(it => it.requestId === s.rid).length, 1)
     assert.equal((await s.host.postBot('group-search', { roomId: s.room.id, query: s.marker })).body.value.results.length, 1, 'live group-search must find lone recovered message once')
     assert.equal((await witness.postBot('group-search', { roomId: s.room.id, query: s.marker })).body.value.results.length, 1, 'cold group-search must find lone recovered message once')
   }
@@ -3652,7 +3650,7 @@ test('PR #3128 R15 P1: native room turn failing before group_relay hands orphane
     assert.deepEqual((await cold.postBot('send', { sessionId: s.room.id, requestId: s.rid, text: s.text })).body, { ok: true, value: true })
     await delay(500)
     assert.equal(coldCalls, 0, 'cold retry must not revive stopped failed-relay invite')
-    assert.equal((await cold.postBot('room-chat', { roomId: s.room.id })).body.value.items.filter(it => it.requestId === s.rid).length, 1)
+    assert.equal((await readRoomDisplayItems(cold, s.room.id)).filter(it => it.requestId === s.rid).length, 1)
   }
 })
 
@@ -3779,7 +3777,7 @@ test('PR #3128 R15 P2: native startRound opening save failure recovers once with
   const logCopies = host.rt.roomOf(room.id).log.filter(line => line.text?.includes(marker) && line.botId === undefined && line.event === undefined)
   assert.equal(logCopies.length, 1, 'room.log must contain strictly one copy of the user message')
   assert.equal(logCopies[0].session === true && (logCopies[0].rpcId === rid || typeof logCopies[0].messageId === 'string'), true)
-  assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(it => it.requestId === rid).length, 1)
+  assert.equal((await readRoomDisplayItems(cold, room.id)).filter(it => it.requestId === rid).length, 1)
   assert.equal((await host.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1, 'live group-search must hit once after opening save recovery')
   assert.equal((await cold.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1, 'cold group-search must hit once after opening save recovery')
 })

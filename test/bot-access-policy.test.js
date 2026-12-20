@@ -704,9 +704,6 @@ test('Phase 3b profiles inherit safe DSH MCP & plugin tools on standard only, en
 
 test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP servers, and read-only parity while rejecting pruned dead routes', async (t) => {
   const { INLINE_CHANNEL_ROUTES } = await import('../src/host/channel.js')
-  const { TEAM_ENDPOINTS } = await import('../src/shared/remote-endpoints.js')
-  assert.equal(TEAM_ENDPOINTS.has('describe-bot'), true)
-  assert.equal(TEAM_ENDPOINTS.has('stop-subagent'), false)
   assert.equal(INLINE_CHANNEL_ROUTES.includes('stop-subagent'), false)
 
   const home = mkdtempSync(join(tmpdir(), 'dsb-phase5-describe-'))
@@ -825,7 +822,7 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   assert.deepEqual(desc.value.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: [] })
   assert.deepEqual(desc.value.dshMcpServers, ['notion'])
   assert.equal(desc.value.pluginInventory.available, true)
-  assert.equal(desc.value.pluginInventory.optionalPlugins['dk-dsh-ocr'], true)
+  assert.deepEqual(desc.value.pluginInventory.optionalPlugins, {})
   assert.equal(desc.value.pluginInventory.entries.length, 2)
   assert.equal(Object.hasOwn(desc.value.pluginInventory.entries[0], 'path'), false)
   assert.equal(Object.hasOwn(desc.value.pluginInventory.entries[0], 'configPath'), false)

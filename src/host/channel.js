@@ -52,7 +52,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
-  'hello', 'notices', 'avatar', 'room-chat', 'file-download', 'memory-edit', 'memory-add', 'markdown-image', 'image',
+  'avatar', 'file-download', 'image',
   'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send',
   'side-new', 'side-ask', 'side-cancel', 'side-close',
   'bot-move-to-background', 'bot-steer-queue', 'bot-stop-task', 'bot-task-send', 'bot-task-read',
@@ -649,7 +649,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'hello', 'notices', 'avatar', 'room-chat', 'image', 'markdown-image', 'file-download', 'changes-check', 'session-page', 'session-mentions', 'job-list', 'job-read'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'avatar', 'image', 'file-download', 'changes-check', 'session-page', 'session-mentions', 'job-list', 'job-read'])
 
   const registry = createChannelRegistry({
     inlineRoutes: INLINE_CHANNEL_ROUTES,
@@ -1547,26 +1547,18 @@ export function install(rt) {
           if (typeof rt.memoryEndpoint !== 'function') return fail('Memory is turned off on this host', 'bot/not-found')
           await rt.load()
           return ok(await rt.memoryEndpoint(endpoint, body))
-        case 'hello':
-        case 'notices':
         case 'avatar':
-        case 'room-chat':
-        case 'memory-edit':
-        case 'memory-add':
           await rt.load()
-          return ok(await rt.mobileEndpoint(endpoint, body))
+          return ok(await rt.mediaEndpoint(endpoint, body))
         case 'file-download':
           await rt.load()
-          return ok(await rt.mobileEndpoint(endpoint, body, { supportsBinary: meta?.supportsBinary === true }))
-        case 'markdown-image':
-          await rt.load()
-          return ok(await rt.mobileEndpoint(endpoint, body, { allowAgentArtifacts: !remote, supportsBinary: meta?.supportsBinary === true, remote }))
+          return ok(await rt.mediaEndpoint(endpoint, body, { supportsBinary: meta?.supportsBinary === true }))
         case 'image':
           if (remote && body?.parent != null && String(body.parent).trim() !== '') {
             return fail('Session logs are read on the computer', 'bot/refused')
           }
           await rt.load()
-          return ok(await rt.mobileEndpoint(endpoint, body, { supportsBinary: meta?.supportsBinary === true, remote }))
+          return ok(await rt.mediaEndpoint(endpoint, body, { supportsBinary: meta?.supportsBinary === true, remote }))
         case 'answer-question': {
           if (typeof body.sessionId !== 'string') return fail('Nothing to send', 'bot/invalid')
           await rt.load()

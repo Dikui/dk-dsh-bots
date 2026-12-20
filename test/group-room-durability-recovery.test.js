@@ -12,6 +12,7 @@ import { clearFailedSends } from '../src/client/team-core/drafts.js'
 import {
   createRealDshWebHost,
   installLedgerAppendHook,
+  readRoomDisplayItems,
   settle,
   setupActiveGroupForR6,
   tempDirs,
@@ -146,8 +147,8 @@ test('PR #3128 R16 P1-1 & P2: two consecutive native turns (with/without idle an
     const received = memberDisk.events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
     assert.deepEqual([allCopies(received, markerA), allCopies(received, markerB)], [1, 1], `${mode}: member must actually receive both A and B text strictly once`)
     assert.equal(proofOf(cold).length, 1, `${mode}: durable native proof for A must be 1`)
-    assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === ridA).length, 1, mode)
-    assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === ridB).length, 1, mode)
+    assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === ridA).length, 1, mode)
+    assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === ridB).length, 1, mode)
     assert.equal((await cold.postBot('group-search', { roomId: room.id, query: markerA })).body.value.results.length, 1, `${mode}: cold group-search A`)
     assert.equal((await cold.postBot('group-search', { roomId: room.id, query: markerB })).body.value.results.length, 1, `${mode}: cold group-search B`)
   }
@@ -258,8 +259,8 @@ test('PR #3128 R16 P1-2: failed pre-relay turn followed by pending ledger append
   const memberDisk = await cold.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
   const received = memberDisk.events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
   assert.deepEqual([allCopies(received, markerA), allCopies(received, markerB)], [1, 1], 'EIO rollback must never drop A or duplicate A/B')
-  assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === ridA).length, 1)
-  assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === ridB).length, 1)
+  assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === ridA).length, 1)
+  assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === ridB).length, 1)
 })
 
 test('PR #3128 R17 P1-1: solitary pre-relay failure with ledger EIO before or after turn exit reconstructs durable dispatch for live, cold, and group-search', { timeout: 40000 }, async (t) => {
@@ -356,7 +357,7 @@ test('PR #3128 R17 P1-1: solitary pre-relay failure with ledger EIO before or af
       assert.equal(await host.root.sessions.flush(agent.session), true)
       await host.rt.ledger.flush()
       const cold = await createRealDshWebHost(t, { baseDir: host.snapshotCrashDisk() })
-      assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+      assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === rid).length, 1)
       await cold.root.sessionController.resolveAgent(sid)
       assert.deepEqual((await cold.postBot('send', { sessionId: room.id, requestId: rid, text })).body, { ok: true, value: true })
       assert.deepEqual((await cold.postBot('send', { sessionId: room.id, requestId: rid, text })).body, { ok: true, value: true })
@@ -391,8 +392,8 @@ test('PR #3128 R17 P1-1: solitary pre-relay failure with ledger EIO before or af
     const memberDisk = await witness.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     const received = memberDisk.events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
     assert.equal(allCopies(received, marker), 1, `failWriteFirst=${failWriteFirst}: member must receive strictly 1 copy`)
-    assert.equal((await host.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(host, room.id)).filter(e => e.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, 1)
     assert.equal((await host.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
     assert.equal((await witness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
   }
@@ -506,7 +507,7 @@ test('PR #3128 R17 P1-2: stop-room-work after EIO rollback while native owner ru
     const beforeEv = await cold.rt.readSessionEvidence(writerSidBefore, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(allCopies(beforeEv.events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room'), marker), 0)
   }
-  assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+  assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === rid).length, 1)
 
   // A brand-new message after stop must still be received and delivered normally.
   const freshRid = randomUUID()
@@ -624,7 +625,7 @@ test('PR #3128 R18 P1-1: cold restart after EIO rollback and native turn exit BE
   // Deliberately snapshot crash disk WITHOUT flushing the paused reconstructed ledger append!
   const cold = await createRealDshWebHost(t, { baseDir: host.snapshotCrashDisk() })
   assert.equal(cold.rt.ledger.records(book).filter(r => r.rpcId === rid && r.dispatch === 'pending').length, 0)
-  assert.equal((await cold.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+  assert.equal((await readRoomDisplayItems(cold, room.id)).filter(e => e.requestId === rid).length, 1)
 
   await cold.root.sessionController.resolveAgent(sid)
   assert.deepEqual((await cold.postBot('send', { sessionId: room.id, requestId: rid, text })).body, { ok: true, value: true })
@@ -640,7 +641,7 @@ test('PR #3128 R18 P1-1: cold restart after EIO rollback and native turn exit BE
   const coldInputs = coldDisk.events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room')
   assert.equal(allCopies(coldInputs, marker), 1, 'cold crash before reconstructed append commits must still recover strictly 1 member input')
   assert.equal((await coldWitness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1, 'cold recovered message must be searchable')
-  assert.equal((await coldWitness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+  assert.equal((await readRoomDisplayItems(coldWitness, room.id)).filter(e => e.requestId === rid).length, 1)
 
   // Release original host's paused reconstruction as control -> must also recover strictly once.
   releaseReconstructAppend.resolve()
@@ -747,7 +748,7 @@ test('PR #3128 R18 P1-2: stop-room-work while native claim is paused carries sel
       const disk = await witness.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
       assert.equal(allCopies(disk.events.filter(e => e.type === 'user/message' && e.data?.source?.role === 'room'), marker), 0, `rollBack=${rollBack}: member must not receive cancelled message`)
     }
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, rollBack ? 0 : 1)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, rollBack ? 0 : 1)
 
     // Cold same-ID retry must also stay 0, while a brand-new message works normally.
     await witness.root.sessionController.resolveAgent(sid)
@@ -866,7 +867,7 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
     const diskEv = await witness.rt.readSessionEvidence(coldWriterSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(allCopies(roomInputs(diskEv.events), marker), 1, 'TOOL_NOT_STARTED crash must recover strictly 1 member input')
     assert.equal((await witness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, 1)
 
     releaseExecute.resolve()
     await agent.whenIdle()
@@ -967,7 +968,7 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
     const diskEv = await witness.rt.readSessionEvidence(coldWriterSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(allCopies(roomInputs(diskEv.events), marker), 1, 'TOOL_OUTCOME_UNKNOWN before member receipt must recover strictly 1 input')
     assert.equal((await witness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, 1)
 
     releaseRelayLoad.resolve()
     await agent.whenIdle()
@@ -1104,7 +1105,7 @@ test('PR #3128 R19 P1-1: cold crash after assistant relay request (TOOL_NOT_STAR
     const diskEv = await witness.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(allCopies(roomInputs(diskEv.events), marker), 1, 'TOOL_OUTCOME_UNKNOWN after member receipt must NOT duplicate delivery')
     assert.equal((await witness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, 1)
   }
 })
 
@@ -1232,7 +1233,7 @@ test('PR #3128 R19 P1-2: transient EIO during cold orphan reconstruction retains
   const diskEv = await witness.rt.readSessionEvidence(coldWriterSid, AbortSignal.timeout(5000), { preferPersisted: true })
   assert.equal(allCopies(roomInputs(diskEv.events), marker), 1, 'spontaneous cold recovery must deliver strictly once')
   assert.equal((await witness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
-  assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+  assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, 1)
 
   releaseWarmReconstruct.resolve()
 })
@@ -1354,7 +1355,7 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
     const diskEv = await witness.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
     assert.equal(allCopies(roomInputs(diskEv.events), d.marker), 1, 'after-success single member must recover strictly 1 input')
     assert.equal((await witness.postBot('group-search', { roomId: d.room.id, query: d.marker })).body.value.results.length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: d.room.id })).body.value.items.filter(e => e.requestId === d.rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, d.room.id)).filter(e => e.requestId === d.rid).length, 1)
     // Prior completed opener round must NOT be reconstructed as a synthetic dispatch:pending row.
     assert.equal(witness.rt.ledger.records(d.book).filter(r => r.dispatch === 'pending' && r.rpcId !== d.rid).length, 0)
 
@@ -1383,7 +1384,7 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
     assert.equal(allCopies(roomInputs(chiefEv.events), d.marker), 1, 'already-received member must stay at 1 input')
     assert.equal(allCopies(roomInputs(writerEv.events), d.marker), 1, 'missing member must recover strictly 1 input')
     assert.equal((await witness.postBot('group-search', { roomId: d.room.id, query: d.marker })).body.value.results.length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: d.room.id })).body.value.items.filter(e => e.requestId === d.rid).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, d.room.id)).filter(e => e.requestId === d.rid).length, 1)
 
     d.releaseWriterDeliver.resolve()
     await settle(() => !d.host.rt.roomActive(d.room.id), 6000)
@@ -1401,7 +1402,7 @@ test('PR #3128 R20 P1: cold restart after async group_relay succeeded with rolle
       const ev = await cold.rt.readSessionEvidence(writerSid, AbortSignal.timeout(5000), { preferPersisted: true })
       assert.equal(allCopies(roomInputs(ev.events), d.marker), 0, 'stopped async relay must not revive on cold restart or retry')
     }
-    assert.equal((await cold.postBot('room-chat', { roomId: d.room.id })).body.value.items.filter(e => e.requestId === d.rid).length, 1)
+    assert.equal((await readRoomDisplayItems(cold, d.room.id)).filter(e => e.requestId === d.rid).length, 1)
   }
 })
 
@@ -1548,7 +1549,7 @@ test('PR #3128 R21 P1-1: sibling pending ledger dispatch never suppresses orphan
     assert.equal(allCopies(roomInputs(chiefEv.events), markerC), 1, `cBeforeB=${cBeforeB}: Chief must receive C once`)
     assert.equal(allCopies(roomInputs(writerEv.events), markerB), 1, `cBeforeB=${cBeforeB}: Writer must receive B once without manual retry`)
     assert.equal((await witness.postBot('group-search', { roomId: room.id, query: markerB })).body.value.results.length, 1)
-    assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === ridB).length, 1)
+    assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === ridB).length, 1)
 
     // For cBeforeB, also verify directly that an already-completed unrelated recovery round for C whose
     // numeric [from, to] spans B's sessionSeq STILL does not suppress B on a subsequent cold restart!
@@ -1738,7 +1739,7 @@ test('PR #3128 R21 P1-2: IM-prefixed room messages preserve cold recovery across
       const wEv = await witness.rt.readSessionEvidence(wSid, AbortSignal.timeout(5000), { preferPersisted: true })
       assert.equal(allCopies(roomInputs(wEv.events), marker), 1, `IM ${mode}: must recover strictly 1 member input`)
       assert.equal((await witness.postBot('group-search', { roomId: room.id, query: marker })).body.value.results.length, 1)
-      assert.equal((await witness.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === rid).length, 1)
+      assert.equal((await readRoomDisplayItems(witness, room.id)).filter(e => e.requestId === rid).length, 1)
     }
 
     releaseToolLoad.resolve()
@@ -1929,7 +1930,7 @@ test('PR #3128 R22/R23 P1: shared group_relay anchor never masks laterPosts mess
       assert.equal(allCopies(roomInputs(cEv1.events), markerA), 1, 'Chief must receive A')
       assert.equal(allCopies(roomInputs(cEv1.events), refMarker), 0, 'Round 1 A must NEVER receive B exclusive reference')
       assert.equal((await witness1.postBot('group-search', { roomId: room.id, query: markerB })).body.value.results.length, 1)
-      assert.equal((await witness1.postBot('room-chat', { roomId: room.id })).body.value.items.filter(e => e.requestId === ridB).length, 1)
+      assert.equal((await readRoomDisplayItems(witness1, room.id)).filter(e => e.requestId === ridB).length, 1)
 
       // Same-ID retry + second cold boot must stay idempotent (still 1 copy with refMarker).
       assert.deepEqual((await cold1.postBot('send', { sessionId: room.id, requestId: ridB, text: textB })).body, { ok: true, value: true })
@@ -2196,17 +2197,24 @@ test('PR #3128 R24 P1: reference-bearing recovery round never admits plain C dur
     // Cold boot 2: fail reads of oldRoomSid transiently (2 attempts) while newRoomSid is readable;
     // verify fail-closed deferral (0 dispatches, 0 Writer inputs), then heal and verify automatic recovery
     // delivers B once with original `refMarker` and 0 `mutatedMarker`.
-    const cold2 = await createRealDshWebHost(t, { baseDir: rotatedCut, withSessionReferences: true })
-    const realReadEvidence = cold2.rt.readSessionEvidence
     let oldSidFailCount = 0
-    // Background handoff recovery also opens the journal. Keep it cold while
-    // EIO is active or its live snapshot would bypass the injected disk error.
-    const realResolve = cold2.rt.resolveAgent
-    cold2.rt.resolveAgent = async function (sid, ...args) {
-      if (sid === oldRoomSid && oldSidFailCount < 2) throw Object.assign(new Error('R24 transient old segment EIO'), { code: 'EIO' })
-      return realResolve.call(this, sid, ...args)
-    }
-    t.after(() => { cold2.rt.resolveAgent = realResolve })
+    let realResolve
+    const cold2 = await createRealDshWebHost(t, {
+      baseDir: rotatedCut,
+      withSessionReferences: true,
+      onRuntime(rt) {
+        // Background handoff recovery also opens the journal during boot load.
+        // Wrap resolveAgent synchronously before rt.load() finishes so oldRoomSid
+        // stays cold while EIO is active instead of bypassing readSessionEvidence.
+        realResolve = rt.resolveAgent
+        rt.resolveAgent = async function (sid, ...args) {
+          if (sid === oldRoomSid && oldSidFailCount < 2) throw Object.assign(new Error('R24 transient old segment EIO'), { code: 'EIO' })
+          return realResolve.call(this, sid, ...args)
+        }
+      },
+    })
+    t.after(() => { if (realResolve) cold2.rt.resolveAgent = realResolve })
+    const realReadEvidence = cold2.rt.readSessionEvidence
     cold2.rt.readSessionEvidence = async function (targetSid, signal, opts) {
       if (targetSid === oldRoomSid && oldSidFailCount < 2) {
         oldSidFailCount += 1

@@ -3,13 +3,6 @@ import { t } from './i18n.js'
 import { CloseIcon } from './icons.js'
 import { Choice, SettingCard, SettingRow, StatusAlert, Switch } from './ui/controls.js'
 
-const OPTIONAL_PLUGIN_LABELS = Object.freeze({
-  'dk-dsh-deep-view': 'Deep View',
-  'dk-dsh-ocr': 'Document Reader (OCR)',
-  'dk-dsh-connectors-oauth': 'Connectors OAuth',
-  'dk-dsh-im-adapters': 'IM Adapters',
-})
-
 function uniqueStrings(list) {
   if (!Array.isArray(list)) return []
   const seen = new Set()
@@ -143,7 +136,7 @@ export function deriveTargetEntries(described) {
     out.push({
       key: pattern,
       pattern,
-      label: entry?.label || entry?.name || OPTIONAL_PLUGIN_LABELS[id] || id,
+      label: entry?.label || entry?.name || id,
       kind: 'plugin',
       enabled: entry ? entry.enabled !== false : true,
     })
@@ -158,7 +151,7 @@ export function deriveTargetEntries(described) {
     out.push({
       key: pattern,
       pattern,
-      label: entry.label || entry.name || OPTIONAL_PLUGIN_LABELS[id] || id,
+      label: entry.label || entry.name || id,
       kind: 'plugin',
       enabled: true,
     })
@@ -177,10 +170,10 @@ function summarizeInventory(described) {
   const inv = described?.pluginInventory
   for (const entry of Array.isArray(inv?.entries) ? inv.entries : []) {
     const id = canonicalPluginId(entry?.moduleName || entry?.entryId || entry?.name || '') || entry?.label
-    addItem(id, entry?.label || entry?.name || OPTIONAL_PLUGIN_LABELS[id] || id, entry?.enabled !== false)
+    addItem(id, entry?.label || entry?.name || id, entry?.enabled !== false)
   }
   for (const [id, active] of Object.entries(inv?.optionalPlugins ?? {})) {
-    if (active) addItem(id, OPTIONAL_PLUGIN_LABELS[id] || id, true)
+    if (active) addItem(id, id, true)
   }
   for (const server of described?.dshMcpServers ?? []) {
     if (typeof server === 'string' && server.trim()) addItem(`mcp:${server.trim()}`, `mcp:${server.trim()}`, true)

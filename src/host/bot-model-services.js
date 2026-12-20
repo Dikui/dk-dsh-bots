@@ -138,6 +138,36 @@ function createPluginInventoryAccessor(host) {
   }
 }
 
+// Narrowly scoped credential bridge for Bots-only OCR (`read_document`).
+// Keeps `rt.ctx.credentials` isolated while permitting fallback to the host
+// store strictly for `DEEPSEEK_API_KEY` (or explicit `config.ocr.keyRef`).
+function ocrCredentials(rt, host, auxCreds) {
+  const allowedRefs = new Set(['DEEPSEEK_API_KEY'])
+  const customRef = rt.config?.ocr?.keyRef
+  if (typeof customRef === 'string' && /^[A-Za-z_][A-Za-z0-9_]*$/.test(customRef)) {
+    allowedRefs.add(customRef)
+  }
+  return {
+    async describe(ref) {
+      if (!allowedRefs.has(ref)) return { configured: false, writable: false }
+      const botInfo = await auxCreds.describe(ref).catch(() => undefined)
+      if (botInfo?.configured === true) return { configured: true, writable: false }
+      const hostInfo = await serviceOf(host, 'credentials')?.describe?.(ref).catch(() => undefined)
+      return {
+        configured: hostInfo?.configured === true,
+        writable: false,
+        ...(typeof hostInfo?.reason === 'string' && hostInfo.reason !== '' ? { reason: hostInfo.reason } : {}),
+      }
+    },
+    async resolve(ref) {
+      if (!allowedRefs.has(ref)) return undefined
+      const botKey = await auxCreds.resolve(ref).catch(() => undefined)
+      if (botKey !== undefined) return botKey
+      return serviceOf(host, 'credentials')?.resolve?.(ref)
+    },
+  }
+}
+
 export function installBotModelServices(rt, host = rt.ctx) {
   const scope = new Context()
   host.effect(() => () => scope.fiber.dispose(), 'Bots: local agent registry')
@@ -186,8 +216,9 @@ export function installBotModelServices(rt, host = rt.ctx) {
       return off
     },
   }
+  const auxCreds = auxiliaryKeys(rt, host)
   rt.ctx = new Proxy(host, { get: (target, key) => Object.hasOwn(overrides, key) ? overrides[key] : Reflect.get(target, key, target) })
-  rt.botModelServices = { native: true, llm, cliLlm, credentials: auxiliaryKeys(rt, host), agentDefaultModel, encodeSelection, decodeSelection, listeners }
+  rt.botModelServices = { native: true, llm, cliLlm, credentials: auxCreds, ocrCredentials: ocrCredentials(rt, host, auxCreds), agentDefaultModel, encodeSelection, decodeSelection, listeners }
   rt.finishBotModelServices = () => {
     const workerSession = id => typeof id === 'string' && id.startsWith('session-dk-worker-')
     // Preserve prompt-prefix identity for immutable Session snapshots only.

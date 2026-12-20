@@ -15,7 +15,7 @@ import { createSource } from '../src/client/sources.js'
 import { characterMarkup, markupCache, maskCache, maskOf } from '../src/client/characters.js'
 import { readSkinSurfaceVars, writeSkinSurfaceVars } from '../src/client/skin.js'
 import { STORAGE } from '../src/client/storage.js'
-import { install as installMobile } from '../src/host/mobile.js'
+import { install as installMedia } from '../src/host/media.js'
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, 'dev', 'harness'), 'package.json'))('jsdom')
@@ -311,7 +311,7 @@ test('#1967 avatar-refs works against real host mobile.js slimAvatars/avatar, ha
     botOf: id => bots.get(id),
     roomOf: id => rooms.get(id),
   }
-  installMobile(rt)
+  installMedia(rt)
 
   const calls = []
   let failRefs = new Set()
@@ -320,7 +320,7 @@ test('#1967 avatar-refs works against real host mobile.js slimAvatars/avatar, ha
     calls.push([endpoint, payload])
     if (gates.has(payload.ref)) await gates.get(payload.ref)
     if (failRefs.has(payload.ref)) throw Object.assign(new Error('network blip'), { code: 'NETWORK' })
-    return rt.mobileEndpoint(endpoint, payload)
+    return rt.mediaEndpoint(endpoint, payload)
   })
 
   // 1) Initial hydration using real rt.slimAvatars (keeping b3 inline to test mixed payloads).
@@ -375,7 +375,7 @@ test('#1967 avatar-refs works against real host mobile.js slimAvatars/avatar, ha
   // 3) Authoritative empty: host removes b1's photo before client fetches a stale ref.
   //    mobile.js returns { botId: 'b1', ref: null, image: null } -> NOT incomplete, clears photo!
   bots.set('b1', { id: 'b1', name: 'A', avatar: { shape: 'whale' } })
-  const emptyReply = await rt.mobileEndpoint('avatar', { botId: 'b1', ref: 'stale-ref' })
+  const emptyReply = await rt.mediaEndpoint('avatar', { botId: 'b1', ref: 'stale-ref' })
   assert.deepEqual(emptyReply, { botId: 'b1', ref: null, image: null })
   const authEmpty = await cache.hydrate({ bots: [{ id: 'b1', avatar: { shape: 'whale', imageRef: 'stale-ref' } }], rooms: [] })
   assert.equal(authEmpty.incomplete, false, 'authoritative { ref: null, image: null } must NOT set incomplete')
@@ -928,7 +928,7 @@ test('index.js pull loop keeps retrying avatar on transient failure without adva
     botOf: id => (id === 'b1' ? { id: 'b1', name: 'Ava', color: 'blue', avatar: { shape: 'whale', image: currentImg } } : undefined),
     roomOf: () => undefined,
   }
-  installMobile(rt)
+  installMedia(rt)
 
   const stateSinceCalls = []
   let failFirstAvatar = true
@@ -953,7 +953,7 @@ test('index.js pull loop keeps retrying avatar on transient failure without adva
           failFirstAvatar = false
           throw Object.assign(new Error('temporary avatar failure'), { code: 'NETWORK' })
         }
-        return rt.mobileEndpoint('avatar', payload)
+        return rt.mediaEndpoint('avatar', payload)
       }
       return {}
     },
@@ -1040,7 +1040,7 @@ test('index.js pull loop keeps retrying avatar on transient failure without adva
           throw new Error('transient')
         }
         return new Promise((resolve) => {
-          releaseAvatar1 = () => resolve(rt.mobileEndpoint('avatar', payload))
+          releaseAvatar1 = () => resolve(rt.mediaEndpoint('avatar', payload))
         })
       }
       if (endpoint === 'agent-adopt') return { ok: true }

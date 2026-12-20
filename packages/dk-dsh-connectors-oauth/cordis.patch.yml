@@ -1,5 +1,0 @@
-# Standalone DSH connector plugin: OAuth PKCE/CIMD/DCR flows, non-extracting
-# bearer gateway, connector catalog, Mailbox (IMAP/SMTP/Gmail), and X connector.
-- insert:
-    - id: dk-dsh-connectors-oauth
-      name: dk-dsh-connectors-oauth

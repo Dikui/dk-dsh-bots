@@ -26,8 +26,6 @@ export interface HostRuntime {
   addBotSkillProvider: any
   /** @owner src/host/inbox.js */
   addInboxSource: any
-  /** @owner src/host/mobile.js */
-  addNotice: any
   /** @owner src/host/roster.js */
   addRoomTodo: any
   /** @owner src/host/tools.js */
@@ -64,8 +62,6 @@ export interface HostRuntime {
   answerView: any
   /** @owner src/host/handoffs.js */
   answerWork: any
-  /** @owner src/host/mobile.js */
-  apiVersion: any
   /** @owner src/host/parts.js */
   applyBotPreset: any
   /** @owner src/host/models.js */
@@ -850,6 +846,8 @@ export interface HostRuntime {
   markWorkDeliveredPairs: any
   /** @owner src/host/handoffs.js */
   markWorkWorked: any
+  /** @owner src/host/media.js */
+  mediaEndpoint: any
   /** @owner src/host/memory-facade.js */
   memoryAdd: any
   /** @owner src/host/memory-facade.js */
@@ -878,8 +876,6 @@ export interface HostRuntime {
   migrateLegacyToCoordDb: any
   /** @owner src/host/providers.js */
   missingKeys: any
-  /** @owner src/host/mobile.js */
-  mobileEndpoint: any
   /** @owner src/host/bot-tasks.js */
   moveForegroundToBackground: any
   /** @owner src/host/dsh-adapter.js */
@@ -926,8 +922,6 @@ export interface HostRuntime {
   noteUserEffortEdit: any
   /** @owner src/host/handoffs.js */
   noteWorkCompleted: any
-  /** @owner src/host/mobile.js */
-  noticeCursor: any
   /** @owner src/host/legacy-routes.js */
   notifyLocalAgentToolsChanged: any
   /** @owner src/host/dsh-adapter.js */
@@ -1156,8 +1150,6 @@ export interface HostRuntime {
   releaseSession: any
   /** @owner src/host/handoffs.js */
   rememberImReplyOrigin: any
-  /** @owner src/host/remote.js */
-  remoteRpc: any
   /** @owner src/host/parts.js */
   removeInboxMessageForMove: any
   /** @owner src/host/roster.js */
@@ -1250,8 +1242,6 @@ export interface HostRuntime {
   roomInbox: any
   /** @owner src/host/groups.js */
   roomLedgerGen: any
-  /** @owner src/host/mobile.js */
-  roomLineAdded: any
   /** @owner src/host/threads.js */
   roomMemberAddress: any
   /** @owner src/host/store.js */
@@ -1416,7 +1406,7 @@ export interface HostRuntime {
   sideNew: any
   /** @owner src/host/side.js */
   sideView: any
-  /** @owner src/host/mobile.js */
+  /** @owner src/host/media.js */
   slimAvatars: any
   /** @owner src/host/bot-tasks.js */
   spawnBotHandoffTask: any

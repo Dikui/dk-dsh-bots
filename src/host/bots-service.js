@@ -1,0 +1,1135 @@
+// Thin versioned Cordis service facade (`dkBots`) exposing pure Bot interaction
+// primitives on top of `rt`. Carries zero HTTP server, auth, push, or UI code so
+// optional consumers stay decoupled.
+import { randomUUID } from 'node:crypto'
+import { openTurnAt } from './aside.js'
+import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
+import { isUnreadableHistoryPartError } from './media.js'
+import { textOf } from './text.js'
+import {
+  CHARACTERS,
+  CHARACTER_COLORS,
+  DEFAULT_COLORS,
+  DEFAULT_SHAPES,
+  FALLBACK_SHAPE,
+  PICKER_SHAPES,
+  SHAPE_ALIASES,
+} from '../shared/characters.js'
+import { GRADIENTS, INKS } from '../shared/inks.js'
+import { BUILT_IN_THEMES } from '../shared/theme-palette.js'
+
+const MAX_MESSAGE_LIMIT = 100
+const DEFAULT_MESSAGE_LIMIT = 30
+const SCAN_PAGE_SIZE = 100
+const BACKWARD_SCAN_MAX_PAGES = 20
+const FORWARD_SCAN_MAX_PAGES = 30
+const PREVIEW_MAX_LEN = 120
+const COMPLETED_TURN_KINDS = new Set(['completed', 'yielded', 'max-tokens'])
+const STOPPED_TURN_KINDS = new Set(['aborted', 'cancelled', 'stopped'])
+const BOT_TRIGGER_ROLES = new Set(['reply', 'report', 'task-report', 'ask_back', 'answer', 'request', 'kickoff'])
+
+export const UI_KIT = Object.freeze({
+  themes: BUILT_IN_THEMES,
+  inks: INKS,
+  gradients: GRADIENTS,
+  shapes: Object.fromEntries(
+    Object.entries(CHARACTERS).map(([id, def]) => [
+      id,
+      {
+        label: def.label ?? id,
+        body: def.body,
+        paints: Array.isArray(def.paints) ? def.paints : [],
+        eyes: def.eyes,
+        nonzero: id.startsWith('dk-'),
+      },
+    ]),
+  ),
+  aliases: SHAPE_ALIASES,
+  pickerShapes: PICKER_SHAPES,
+  characterColors: CHARACTER_COLORS,
+  defaults: { shapes: DEFAULT_SHAPES, colors: DEFAULT_COLORS, fallbackShape: FALLBACK_SHAPE },
+})
+
+export function buildUiKit() {
+  return UI_KIT
+}
+
+function backendError(message, code = 'bot/invalid', status) {
+  return Object.assign(new Error(message), { code, ...(Number.isInteger(status) ? { status } : {}) })
+}
+
+function clipPreview(text) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (flat.length <= PREVIEW_MAX_LEN) return flat
+  return `${flat.slice(0, PREVIEW_MAX_LEN)}…`
+}
+
+export function encodeMessageCursor(sessionId, seq) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  const normalizedSeq = Number.isInteger(seq) && seq >= -1 ? seq : -1
+  return Buffer.from(JSON.stringify({ s: sessionId, q: normalizedSeq }), 'utf8').toString('base64url')
+}
+
+export function decodeMessageCursor(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null
+  try {
+    const parsed = JSON.parse(Buffer.from(raw.trim(), 'base64url').toString('utf8'))
+    if (
+      parsed === null
+      || typeof parsed !== 'object'
+      || typeof parsed.s !== 'string'
+      || parsed.s === ''
+      || !Number.isInteger(parsed.q)
+      || parsed.q < -1
+    ) {
+      return null
+    }
+    return { sessionId: parsed.s, afterSeq: parsed.q }
+  } catch {
+    return null
+  }
+}
+
+export function encodeOlderCursor(sessionId, beforeSeq = null) {
+  if (typeof sessionId !== 'string' || sessionId === '') return null
+  if (beforeSeq === null || beforeSeq === undefined) {
+    return Buffer.from(JSON.stringify({ d: 'b', s: sessionId }), 'utf8').toString('base64url')
+  }
+  if (!Number.isInteger(beforeSeq) || beforeSeq < 0) return null
+  return Buffer.from(JSON.stringify({ d: 'b', s: sessionId, b: beforeSeq }), 'utf8').toString('base64url')
+}
+
+export function decodeOlderCursor(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return null
+  try {
+    const parsed = JSON.parse(Buffer.from(raw.trim(), 'base64url').toString('utf8'))
+    if (
+      parsed === null
+      || typeof parsed !== 'object'
+      || parsed.d !== 'b'
+      || typeof parsed.s !== 'string'
+      || parsed.s === ''
+    ) {
+      return null
+    }
+    if (parsed.b !== undefined && (!Number.isInteger(parsed.b) || parsed.b < 0)) {
+      return null
+    }
+    return { sessionId: parsed.s, beforeSeq: parsed.b ?? null }
+  } catch {
+    return null
+  }
+}
+
+function extractVisibleText(content, botTriggered) {
+  const blocks = Array.isArray(content) ? content : []
+  const text = blocks
+    .filter(block => block?.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .filter(part => part.trim() !== '' && !shouldHideSilentText(part, botTriggered))
+    .join('\n')
+    .trim()
+  return text === HANDOFF_ACK ? '' : text
+}
+
+function isBotChatSession(rt, sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return undefined
+  if (rt.taskOwners?.has?.(sessionId) || rt.groupOwners?.has?.(sessionId)) return undefined
+  return rt.chatOwners?.get?.(sessionId)
+}
+
+function normalizePartItems(partSessionId, rawItems) {
+  const list = Array.isArray(rawItems) ? rawItems : []
+  const counts = new Map()
+  const out = []
+  for (const item of list) {
+    if (!item || (item.kind !== 'user' && item.kind !== 'bot')) continue
+    const text = typeof item.text === 'string' ? item.text : ''
+    const seq = Number.isInteger(item.seq) ? item.seq : null
+    const turn = Number.isInteger(item.turn) ? item.turn : null
+    const time = Number.isFinite(item.time) ? item.time : null
+    let id
+    if (item.id !== undefined && item.id !== null && String(item.id) !== '') {
+      id = String(item.id)
+    } else if (seq !== null) {
+      const key = `${item.kind}:${seq}`
+      const occ = counts.get(key) ?? 0
+      counts.set(key, occ + 1)
+      id = occ === 0 ? `${partSessionId}:${item.kind}:${seq}` : `${partSessionId}:${item.kind}:${seq}:${occ}`
+    }
+    const imageCount = Number.isInteger(item.images) && item.images > 0
+      ? item.images
+      : Array.isArray(item.imageRefs) && item.imageRefs.length > 0
+        ? item.imageRefs.length
+        : 0
+    out.push({
+      ...(id !== undefined ? { id } : {}),
+      sessionId: partSessionId,
+      kind: item.kind,
+      seq,
+      turn,
+      text,
+      time,
+      ...(imageCount > 0 ? { imageCount } : {}),
+      ...(typeof item.requestId === 'string' && item.requestId !== '' ? { requestId: item.requestId } : {}),
+    })
+  }
+  return out
+}
+
+function makePartDivider(part) {
+  return {
+    id: `divider:${part.sessionId}`,
+    kind: 'divider',
+    sessionId: part.sessionId,
+    seq: null,
+    turn: null,
+    text: '已开启新对话段',
+    time: Number.isFinite(part.startedAt) ? part.startedAt : null,
+  }
+}
+
+function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
+  const sessionId = rt.chatOf?.(bot.id) ?? null
+  const work = rt.workView?.()?.[bot.id]
+  const liveAgent = sessionId ? rt.ctx?.get?.('agents')?.get?.(sessionId) ?? rt.ctx?.sessions?.get?.(sessionId) : undefined
+  const rawSeq = liveAgent?.session?.seq ?? liveAgent?.seq
+  const liveLastSeq = Number.isInteger(rawSeq) && rawSeq >= 0 ? rawSeq - 1 : undefined
+  const cachedSeq = lastSeqCache.get(bot.id)
+  const seq = liveLastSeq ?? cachedSeq ?? -1
+  const isMain = Boolean(Array.isArray(rt.state?.mainBotIds) && rt.state.mainBotIds.includes(bot.id))
+  const capabilities = Array.isArray(bot.capabilities)
+    ? bot.capabilities.filter(c => typeof c === 'string' && c.trim() !== '').map(c => c.trim().slice(0, 64)).slice(0, 12)
+    : []
+  const model = typeof bot.model === 'string' ? bot.model.split('/').pop().slice(0, 64) : ''
+  return {
+    id: bot.id,
+    name: bot.name,
+    role: typeof bot.role === 'string' ? bot.role : '',
+    color: typeof bot.color === 'string' ? bot.color : null,
+    avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
+    isMain,
+    pinned: bot.pinned === true,
+    capabilities,
+    model,
+    running: Boolean(work) || rt.live?.get?.(sessionId)?.turn !== undefined,
+    lastPreview: previewCache.get(bot.id) ?? '',
+    lastTime: lastTimeCache?.get?.(bot.id) ?? null,
+    cursor: sessionId ? encodeMessageCursor(sessionId, seq) : null,
+  }
+}
+
+export function createRtBackend(rt) {
+  const { ctx } = rt
+  const listeners = new Set()
+  const leaseListeners = new Set()
+  const activeTurns = new Map()
+  const previewCache = new Map()
+  const lastSeqCache = new Map()
+  const lastTimeCache = new Map()
+
+  const emit = (event) => {
+    for (const listener of listeners) {
+      try { listener(event) } catch (error) { rt.warn?.('ds-bot: bots-service listener failed: %s', error?.message ?? error) }
+    }
+  }
+
+  const getHostState = () => {
+    const reason = rt.readOnly?.()
+    return {
+      writable: reason === undefined,
+      readOnlyReason: reason ?? null,
+      revision: Number.isInteger(rt.state?.revision) ? rt.state.revision : 0,
+    }
+  }
+
+  let lastWritable = getHostState().writable
+  let lastReason = getHostState().readOnlyReason
+  const notifyLeaseIfChanged = () => {
+    const next = getHostState()
+    if (next.writable === lastWritable && next.readOnlyReason === lastReason) return
+    lastWritable = next.writable
+    lastReason = next.readOnlyReason
+    for (const listener of leaseListeners) {
+      try { listener(next) } catch (error) { rt.warn?.('ds-bot: bots-service lease listener failed: %s', error?.message ?? error) }
+    }
+  }
+
+  const trackRequestId = (tracker, source) => {
+    if (!tracker || !source || typeof source !== 'object') return
+    if (typeof source.rpcId === 'string' && source.rpcId.trim() !== '') tracker.requestIds.add(source.rpcId.trim())
+    if (typeof source.idempotencyKey === 'string' && source.idempotencyKey.trim() !== '') tracker.requestIds.add(source.idempotencyKey.trim())
+  }
+
+  const offSessionEvent = ctx.on?.('session/event', (session, event) => {
+    const sessionId = session?.id
+    const botId = isBotChatSession(rt, sessionId)
+    if (botId === undefined || !event || typeof event !== 'object') return
+
+    if (Number.isInteger(event.seq)) {
+      const prev = lastSeqCache.get(botId)
+      if (prev === undefined || event.seq > prev) lastSeqCache.set(botId, event.seq)
+    }
+
+    const type = event.type
+    if (type === 'turn/start') {
+      const liveInfo = rt.live?.get?.(sessionId)?.info
+      const botTriggered = liveInfo?.kind === SOURCE_KIND
+        && liveInfo.audience !== 'user'
+        && rt.live?.get?.(sessionId)?.userInput !== true
+        && BOT_TRIGGER_ROLES.has(liveInfo.role)
+      const tracker = {
+        turn: Number.isInteger(event.data?.turn) ? event.data.turn : null,
+        requestIds: new Set(),
+        texts: [],
+        botTriggered,
+      }
+      activeTurns.set(sessionId, tracker)
+      emit({
+        type: 'turn.started',
+        botId,
+        sessionId,
+        turn: tracker.turn,
+        requestIds: [],
+        seq: Number.isInteger(event.seq) ? event.seq : null,
+        at: Date.now(),
+      })
+      return
+    }
+
+    if (type === 'user/message') {
+      let tracker = activeTurns.get(sessionId)
+      if (!tracker) {
+        tracker = {
+          turn: Number.isInteger(event.data?.turn) ? event.data.turn : null,
+          requestIds: new Set(),
+          texts: [],
+          botTriggered: false,
+        }
+        activeTurns.set(sessionId, tracker)
+      }
+      trackRequestId(tracker, event.data?.source)
+      const userText = textOf(event.data?.content)
+      if (userText.trim() !== '' && event.data?.source?.kind === 'user') {
+        previewCache.set(botId, clipPreview(userText))
+        lastTimeCache.set(botId, Date.now())
+      }
+      return
+    }
+
+    if (type === 'assistant/message') {
+      const tracker = activeTurns.get(sessionId)
+      const text = extractVisibleText(event.data?.message?.content, tracker?.botTriggered === true)
+      if (text !== '') {
+        if (tracker) tracker.texts.push(text)
+        previewCache.set(botId, clipPreview(text))
+        lastTimeCache.set(botId, Date.now())
+      }
+      return
+    }
+
+    if (type === 'turn/end') {
+      const tracker = activeTurns.get(sessionId)
+      activeTurns.delete(sessionId)
+      const reason = event.data?.reason
+      const kind = typeof reason?.kind === 'string' ? reason.kind : 'completed'
+      const eventType = COMPLETED_TURN_KINDS.has(kind)
+        ? 'turn.completed'
+        : STOPPED_TURN_KINDS.has(kind)
+          ? 'turn.stopped'
+          : 'turn.failed'
+      const reply = (tracker?.texts ?? []).join('\n\n').trim()
+      emit({
+        type: eventType,
+        botId,
+        sessionId,
+        turn: Number.isInteger(event.data?.turn) ? event.data.turn : (tracker?.turn ?? null),
+        requestIds: tracker ? [...tracker.requestIds] : [],
+        reply,
+        seq: Number.isInteger(event.seq) ? event.seq : null,
+        at: Date.now(),
+        ...(eventType === 'turn.failed'
+          ? {
+            error: {
+              code: typeof reason?.code === 'string' ? reason.code : kind,
+              message: typeof reason?.message === 'string' ? reason.message : 'Turn failed',
+            },
+          }
+          : {}),
+      })
+    }
+  })
+
+  const offSaved = rt.onSaved?.(() => { notifyLeaseIfChanged() })
+  const offAdopted = rt.onAdopted?.(() => { notifyLeaseIfChanged() })
+
+  const ensureLoaded = async () => {
+    await rt.load()
+    notifyLeaseIfChanged()
+  }
+
+  async function listBots() {
+    await ensureLoaded()
+    return Object.values(rt.state?.bots ?? {}).map(bot => sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache))
+  }
+
+  async function getBot(botId) {
+    await ensureLoaded()
+    const bot = rt.botOf?.(String(botId ?? ''))
+    if (!bot) return null
+    return sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache)
+  }
+
+  async function sendMessage({ botId, text = '', images = [], requestId, mode = 'queue' } = {}) {
+    await ensureLoaded()
+    const readOnly = rt.readOnly?.()
+    if (readOnly !== undefined) throw backendError(readOnly, 'bot/read-only')
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found')
+    const cleanText = typeof text === 'string' ? text.trim() : ''
+    const imageBlocks = Array.isArray(images)
+      ? images.map(img => ({
+        type: 'image',
+        mediaType: String(img.mediaType ?? ''),
+        data: String(img.data ?? ''),
+        ...(typeof img.name === 'string' && img.name !== '' ? { name: img.name } : {}),
+      }))
+      : []
+    if (cleanText === '' && imageBlocks.length === 0) {
+      throw backendError('Nothing to send', 'bot/invalid')
+    }
+    const reqId = typeof requestId === 'string' && requestId.trim() !== '' ? requestId.trim() : randomUUID()
+    const normalizedMode = mode === 'steer' ? 'steer' : 'queue'
+    const delivered = await rt.sendUser({
+      sessionId: id,
+      requestId: reqId,
+      callerSupplied: requestId !== undefined,
+      mode: normalizedMode,
+      content: [
+        ...(cleanText === '' ? [] : [{ type: 'text', text: cleanText }]),
+        ...imageBlocks,
+      ],
+    })
+    return {
+      botId: id,
+      sessionId: delivered?.sessionId ?? rt.chatOf?.(id) ?? null,
+      requestId: delivered?.requestId ?? reqId,
+      alreadyAdmitted: delivered?.alreadyAdmitted === true,
+      durable: delivered?.durable === true,
+    }
+  }
+
+  async function resolvePartBounds(part) {
+    const agent = await (rt.resolveLiveAgent ?? rt.resolveAgent)?.(part.sessionId)?.catch?.(() => undefined)
+    const liveSeq = agent?.session?.seq
+    const liveThroughSeq = Number.isInteger(liveSeq) && liveSeq >= 0 ? liveSeq - 1 : undefined
+    const boundThroughSeq = Number.isInteger(part.throughSeq) ? part.throughSeq : undefined
+    const throughSeq = liveThroughSeq !== undefined && boundThroughSeq !== undefined
+      ? Math.min(liveThroughSeq, boundThroughSeq)
+      : (boundThroughSeq ?? liveThroughSeq)
+    return { agent, liveThroughSeq, boundThroughSeq, throughSeq }
+  }
+
+  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal }) {
+    const resultItems = []
+    let collectedMsgCount = 0
+    let pagesScanned = 0
+    let curIndex = startPartIndex
+    let curBeforeSeq = startBeforeSeq
+    let olderCursor = null
+    let headTipSeq = null
+    let newestPartWithItems = null
+
+    const prependPartItems = (items, part) => {
+      if (items.length === 0) return
+      if (newestPartWithItems !== null) {
+        resultItems.unshift(makePartDivider(newestPartWithItems))
+      }
+      resultItems.unshift(...items)
+      collectedMsgCount += items.length
+      newestPartWithItems = part
+    }
+
+    while (curIndex >= 0 && collectedMsgCount < limit && pagesScanned < BACKWARD_SCAN_MAX_PAGES) {
+      const curPart = parts[curIndex]
+      const bounds = await resolvePartBounds(curPart)
+      if (bounds.boundThroughSeq !== undefined && bounds.boundThroughSeq < 0) {
+        curIndex -= 1
+        curBeforeSeq = undefined
+        continue
+      }
+      if (curIndex === parts.length - 1 && startBeforeSeq === undefined && headTipSeq === null) {
+        headTipSeq = bounds.throughSeq ?? -1
+      }
+      if (curBeforeSeq === 0) {
+        curIndex -= 1
+        curBeforeSeq = undefined
+        continue
+      }
+
+      const partEvents = []
+      let partHasMore = false
+      let committedPart = false
+      let skippedUnreadable = false
+      let done = false
+
+      while (pagesScanned < BACKWARD_SCAN_MAX_PAGES) {
+        let page
+        try {
+          page = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: curPart.sessionId },
+            ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
+            ...(curBeforeSeq !== undefined ? { beforeSeq: curBeforeSeq } : {}),
+            maxMessages: SCAN_PAGE_SIZE,
+          }, signal)
+        } catch (error) {
+          if (curIndex < parts.length - 1 && isUnreadableHistoryPartError(error, signal, curPart.sessionId)) {
+            rt.warn?.('ds-bot: skipping unreadable history part %s of %s: %s', curPart.sessionId, botId, error?.message ?? error)
+            skippedUnreadable = true
+            break
+          }
+          throw error
+        }
+        pagesScanned += 1
+        const rawEvents = (page.records ?? [])
+          .map(record => record.event)
+          .filter(ev => ev && (bounds.boundThroughSeq === undefined || !Number.isInteger(ev.seq) || ev.seq <= bounds.boundThroughSeq))
+        if (curIndex === parts.length - 1 && startBeforeSeq === undefined) {
+          const lastRawSeq = rawEvents.at(-1)?.seq
+          if (Number.isInteger(lastRawSeq) && lastRawSeq > (headTipSeq ?? -1)) headTipSeq = lastRawSeq
+        }
+        if (rawEvents.length === 0) {
+          partHasMore = false
+          break
+        }
+        partEvents.unshift(...rawEvents)
+        const firstSeq = rawEvents[0]?.seq
+        const canAdvance = page.hasMore === true
+          && Number.isInteger(firstSeq)
+          && firstSeq > 0
+          && (curBeforeSeq === undefined || firstSeq < curBeforeSeq)
+        partHasMore = canAdvance
+        if (canAdvance) curBeforeSeq = firstSeq
+
+        const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
+        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn) ?? [])
+        const remainingNeeded = limit - collectedMsgCount
+
+        if (partItems.length >= remainingNeeded) {
+          let sliceStart = partItems.length - remainingNeeded
+          while (
+            sliceStart > 0
+            && Number.isInteger(partItems[sliceStart].seq)
+            && partItems[sliceStart - 1].seq === partItems[sliceStart].seq
+          ) {
+            sliceStart -= 1
+          }
+          const chosen = partItems.slice(sliceStart)
+          prependPartItems(chosen, curPart)
+          if (sliceStart > 0) {
+            const oldestSeq = chosen[0]?.seq
+            if (Number.isInteger(oldestSeq) && oldestSeq > 0) {
+              olderCursor = encodeOlderCursor(curPart.sessionId, oldestSeq)
+            } else {
+              olderCursor = curIndex > 0 ? encodeOlderCursor(parts[curIndex - 1].sessionId, null) : null
+            }
+          } else if (partHasMore && Number.isInteger(curBeforeSeq) && curBeforeSeq > 0) {
+            olderCursor = encodeOlderCursor(curPart.sessionId, curBeforeSeq)
+          } else {
+            olderCursor = curIndex > 0 ? encodeOlderCursor(parts[curIndex - 1].sessionId, null) : null
+          }
+          committedPart = true
+          done = true
+          break
+        }
+
+        if (!partHasMore || pagesScanned >= BACKWARD_SCAN_MAX_PAGES) {
+          prependPartItems(partItems, curPart)
+          committedPart = true
+          break
+        }
+      }
+
+      if (!skippedUnreadable && !committedPart && partEvents.length > 0) {
+        const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
+        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn) ?? [])
+        prependPartItems(partItems, curPart)
+      }
+
+      if (done) break
+
+      if (skippedUnreadable) {
+        curIndex -= 1
+        curBeforeSeq = undefined
+        if (pagesScanned >= BACKWARD_SCAN_MAX_PAGES && curIndex >= 0) {
+          olderCursor = encodeOlderCursor(parts[curIndex].sessionId, null)
+          break
+        }
+        continue
+      }
+
+      if (partHasMore) {
+        olderCursor = Number.isInteger(curBeforeSeq) && curBeforeSeq > 0
+          ? encodeOlderCursor(curPart.sessionId, curBeforeSeq)
+          : (curIndex > 0 ? encodeOlderCursor(parts[curIndex - 1].sessionId, null) : null)
+        break
+      }
+
+      curIndex -= 1
+      curBeforeSeq = undefined
+      if (pagesScanned >= BACKWARD_SCAN_MAX_PAGES && curIndex >= 0) {
+        olderCursor = encodeOlderCursor(parts[curIndex].sessionId, null)
+        break
+      }
+    }
+
+    return { items: resultItems, olderCursor, headTipSeq }
+  }
+
+  async function listMessagesAfter(botId, options = {}) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
+
+    const forwardRaw = typeof options.cursor === 'string' && options.cursor.trim() !== ''
+      ? options.cursor
+      : (typeof options.after === 'string' && options.after.trim() !== '' ? options.after : undefined)
+    const beforeRaw = typeof options.before === 'string' && options.before.trim() !== ''
+      ? options.before
+      : undefined
+
+    if (forwardRaw !== undefined && beforeRaw !== undefined) {
+      throw backendError('Cannot combine after and before cursors', 'bot/invalid', 400)
+    }
+
+    const parts = rt.partsOf?.(id) ?? []
+    const headPart = parts.at(-1)
+    if (!headPart) {
+      return {
+        botId: id,
+        sessionId: null,
+        sessionChanged: false,
+        items: [],
+        cursor: null,
+        hasMore: false,
+        olderCursor: null,
+        hasOlder: false,
+        running: false,
+      }
+    }
+
+    const limit = Number.isInteger(options.limit)
+      ? Math.max(1, Math.min(MAX_MESSAGE_LIMIT, options.limit))
+      : DEFAULT_MESSAGE_LIMIT
+    const running = rt.live?.get?.(headPart.sessionId)?.turn !== undefined || Boolean(rt.workView?.()?.[id])
+    const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+
+    // Mode B: Backward pagination (`before=<olderCursor>`)
+    if (beforeRaw !== undefined) {
+      const decodedBefore = decodeOlderCursor(beforeRaw)
+      if (!decodedBefore) throw backendError('Invalid cursor', 'bot/invalid', 400)
+      const headBounds = await resolvePartBounds(headPart)
+      const headTip = headBounds.throughSeq !== undefined && headBounds.throughSeq >= 0
+        ? headBounds.throughSeq
+        : (lastSeqCache.get(id) ?? -1)
+      const headCursor = encodeMessageCursor(headPart.sessionId, headTip)
+      const startPartIndex = parts.findIndex(part => part.sessionId === decodedBefore.sessionId)
+      if (startPartIndex === -1) {
+        return {
+          botId: id,
+          sessionId: headPart.sessionId,
+          sessionChanged: false,
+          items: [],
+          cursor: headCursor,
+          hasMore: false,
+          olderCursor: null,
+          hasOlder: false,
+          running,
+        }
+      }
+      const scanned = await scanBackward({
+        botId: id,
+        parts,
+        startPartIndex,
+        startBeforeSeq: decodedBefore.beforeSeq ?? undefined,
+        limit,
+        signal,
+      })
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged: false,
+        items: scanned.items,
+        cursor: headCursor,
+        hasMore: false,
+        olderCursor: scanned.olderCursor,
+        hasOlder: scanned.olderCursor !== null,
+        running,
+      }
+    }
+
+    // Mode A: Initial load (latest `limit` messages across parts)
+    if (forwardRaw === undefined && !Number.isInteger(options.afterSeq) && !(typeof options.sessionId === 'string' && options.sessionId !== '')) {
+      const scanned = await scanBackward({
+        botId: id,
+        parts,
+        startPartIndex: parts.length - 1,
+        startBeforeSeq: undefined,
+        limit,
+        signal,
+      })
+      let tipSeq = scanned.headTipSeq ?? -1
+      for (let i = scanned.items.length - 1; i >= 0; i -= 1) {
+        const item = scanned.items[i]
+        if (item.sessionId === headPart.sessionId && Number.isInteger(item.seq) && item.seq > tipSeq) {
+          tipSeq = item.seq
+          break
+        }
+      }
+      if (tipSeq < -1) tipSeq = -1
+      const lastTextItem = scanned.items.findLast(item => item.kind !== 'divider' && item.text.trim() !== '')
+      if (lastTextItem) previewCache.set(id, clipPreview(lastTextItem.text))
+      if (tipSeq >= 0) lastSeqCache.set(id, tipSeq)
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged: false,
+        items: scanned.items,
+        cursor: encodeMessageCursor(headPart.sessionId, tipSeq),
+        hasMore: false,
+        olderCursor: scanned.olderCursor,
+        hasOlder: scanned.olderCursor !== null,
+        running,
+      }
+    }
+
+    // Mode C: Forward incremental catch-up (`after=<cursor>`)
+    let reqSessionId = typeof options.sessionId === 'string' && options.sessionId !== '' ? options.sessionId : undefined
+    let afterSeq = Number.isInteger(options.afterSeq) && options.afterSeq >= -1 ? options.afterSeq : -1
+    if (forwardRaw !== undefined) {
+      const decoded = decodeMessageCursor(forwardRaw)
+      if (!decoded) throw backendError('Invalid cursor', 'bot/invalid', 400)
+      reqSessionId = decoded.sessionId
+      afterSeq = decoded.afterSeq
+    }
+
+    const headBounds = await resolvePartBounds(headPart)
+    const sessionChanged = Boolean(reqSessionId && reqSessionId !== headPart.sessionId)
+    const minAfterSeq = sessionChanged ? -1 : afterSeq
+
+    if (!sessionChanged && headBounds.throughSeq !== undefined && minAfterSeq >= headBounds.throughSeq) {
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged: false,
+        items: [],
+        cursor: encodeMessageCursor(headPart.sessionId, minAfterSeq),
+        hasMore: false,
+        olderCursor: null,
+        hasOlder: false,
+        running,
+      }
+    }
+
+    if (headBounds.boundThroughSeq !== undefined && headBounds.boundThroughSeq < 0) {
+      return {
+        botId: id,
+        sessionId: headPart.sessionId,
+        sessionChanged,
+        items: [],
+        cursor: encodeMessageCursor(headPart.sessionId, -1),
+        hasMore: false,
+        olderCursor: null,
+        hasOlder: false,
+        running,
+      }
+    }
+
+    const collected = []
+    let beforeSeq
+    for (let pageIndex = 0; pageIndex < FORWARD_SCAN_MAX_PAGES; pageIndex += 1) {
+      const page = await ctx.sessionController.page({
+        address: { kind: 'session', sessionId: headPart.sessionId },
+        ...(headBounds.throughSeq !== undefined ? { throughSeq: headBounds.throughSeq } : {}),
+        ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+        maxMessages: SCAN_PAGE_SIZE,
+      }, signal)
+      const rawEvents = (page.records ?? [])
+        .map(record => record.event)
+        .filter(ev => ev && (headBounds.boundThroughSeq === undefined || !Number.isInteger(ev.seq) || ev.seq <= headBounds.boundThroughSeq))
+      if (rawEvents.length === 0) break
+      collected.unshift(...rawEvents)
+      const firstSeq = rawEvents[0]?.seq
+      if (!page.hasMore || (Number.isInteger(firstSeq) && firstSeq <= minAfterSeq + 1)) break
+      if (!Number.isInteger(firstSeq) || (beforeSeq !== undefined && firstSeq >= beforeSeq)) break
+      beforeSeq = firstSeq
+    }
+
+    const events = collected
+      .filter(ev => Number.isInteger(ev.seq) && ev.seq > minAfterSeq)
+      .sort((a, b) => a.seq - b.seq)
+    const seedTurn = events.length > 0 ? openTurnAt(ctx.get?.('sessionProjections'), headBounds.agent?.session, events[0]?.seq) : undefined
+    const rawItems = events.length > 0
+      ? (rt.displayItems?.(headPart.sessionId, events, headBounds.agent?.session, seedTurn) ?? [])
+      : []
+    const normalized = normalizePartItems(headPart.sessionId, rawItems)
+    let cut = Math.min(limit, normalized.length)
+    while (
+      cut < normalized.length
+      && Number.isInteger(normalized[cut].seq)
+      && normalized[cut].seq === normalized[cut - 1].seq
+    ) {
+      cut += 1
+    }
+    const hasMore = cut < normalized.length
+    const items = hasMore ? normalized.slice(0, cut) : normalized
+
+    let nextSeq = minAfterSeq
+    if (items.length > 0) {
+      const lastItemSeq = items.at(-1)?.seq
+      if (Number.isInteger(lastItemSeq) && lastItemSeq > nextSeq) nextSeq = lastItemSeq
+    } else if (events.length > 0) {
+      const lastEventSeq = events.at(-1)?.seq
+      if (Number.isInteger(lastEventSeq) && lastEventSeq > nextSeq) nextSeq = lastEventSeq
+    } else if (headBounds.throughSeq !== undefined && headBounds.throughSeq > nextSeq) {
+      nextSeq = headBounds.throughSeq
+    }
+
+    const lastBotOrUser = items.findLast(item => item.text.trim() !== '')
+    if (lastBotOrUser) previewCache.set(id, clipPreview(lastBotOrUser.text))
+    if (nextSeq >= 0) lastSeqCache.set(id, nextSeq)
+
+    return {
+      botId: id,
+      sessionId: headPart.sessionId,
+      sessionChanged,
+      items,
+      cursor: encodeMessageCursor(headPart.sessionId, nextSeq),
+      hasMore,
+      olderCursor: null,
+      hasOlder: false,
+      running,
+    }
+  }
+
+  function wrapBackendActionError(error) {
+    if (Number.isInteger(error?.status)) return error
+    if (error?.code === 'bot/not-found') return backendError(error.message || 'Not found', 'bot/not-found', 404)
+    if (error?.code === 'bot/read-only') return backendError(error.message || 'Read-only', 'bot/read-only', 503)
+    if (error?.code === 'bot/refused') return backendError(error.message || 'Refused', 'bot/refused', 403)
+    return backendError(error?.message || 'Invalid request', typeof error?.code === 'string' ? error.code : 'bot/invalid', 400)
+  }
+
+  async function requireWritableBot(botId) {
+    await ensureLoaded()
+    const readOnly = rt.readOnly?.()
+    if (readOnly !== undefined) throw backendError(readOnly, 'bot/read-only', 503)
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    return { id, bot }
+  }
+
+  async function getBotSettings(botId) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) return null
+    let rawModels = Array.isArray(rt.cachedCatalog?.()) ? rt.cachedCatalog() : []
+    if (rawModels.length === 0 && typeof rt.catalog === 'function') {
+      try { await rt.catalog() } catch { /* fall back to cached catalog */ }
+      rawModels = Array.isArray(rt.cachedCatalog?.()) ? rt.cachedCatalog() : []
+    }
+    const models = rawModels.map(m => ({
+      ref: m.ref,
+      provider: m.provider,
+      providerName: m.providerName ?? m.provider,
+      id: m.id,
+      name: m.name ?? m.id,
+      needsKey: Boolean(m.needsKey),
+      reasoning: m.reasoning ?? null,
+    }))
+    const rawCaps = Array.isArray(rt.capabilityLibraryView?.()) ? rt.capabilityLibraryView() : []
+    const capabilities = rawCaps.map(item => ({
+      name: item.name,
+      kind: item.kind,
+      description: typeof item.description === 'string' ? item.description : '',
+      builtin: Boolean(item.builtin),
+    }))
+    const mainBotIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : []
+    const isMain = mainBotIds.includes(bot.id)
+    const onlyMain = isMain && mainBotIds.length <= 1
+    return {
+      bot: {
+        id: bot.id,
+        name: bot.name,
+        role: typeof bot.role === 'string' ? bot.role : '',
+        instructions: typeof bot.instructions === 'string' ? bot.instructions : '',
+        color: typeof bot.color === 'string' ? bot.color : null,
+        avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
+        model: typeof bot.model === 'string' ? bot.model : null,
+        appliedModel: typeof bot.appliedModel === 'string' ? bot.appliedModel : null,
+        effort: typeof bot.effort === 'string' ? bot.effort : null,
+        permission: typeof bot.permission === 'string' ? bot.permission : null,
+        workDir: typeof bot.workDir === 'string' ? bot.workDir : '',
+        extraDirs: Array.isArray(bot.extraDirs) ? bot.extraDirs.filter(d => typeof d === 'string') : [],
+        isMain,
+        onlyMain,
+        pinned: bot.pinned === true,
+        hidden: bot.hidden === true,
+        capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
+        packs: Array.isArray(bot.packs) ? [...bot.packs] : [],
+      },
+      models,
+      defaultModel: rt.cachedDefault?.() ?? rt.defaultRef?.() ?? null,
+      permissions: rt.permissionCatalog?.() ?? null,
+      capabilities,
+      memoryEnabled: Boolean(rt.memoryEnabled && typeof rt.memoryEndpoint === 'function'),
+      schedulesAvailable: typeof rt.scheduleEndpoint === 'function',
+    }
+  }
+
+const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraDirs', 'isMain'])
+
+  async function updateBotSettings(botId, patch = {}) {
+    const { id, bot } = await requireWritableBot(botId)
+    if (patch && typeof patch === 'object' && RESTRICTED_SETTINGS_KEYS.some(key => Object.hasOwn(patch, key) && patch[key] !== undefined)) {
+      throw backendError('Permission, workspace directories, and Main Bot role can only be changed on the desktop host.', 'bot/refused', 403)
+    }
+    const allowedKeys = [
+      'name', 'role', 'instructions', 'color', 'model', 'changeEngine',
+      'effort',
+    ]
+    const botPatch = {}
+    for (const key of allowedKeys) {
+      if (Object.hasOwn(patch, key) && patch[key] !== undefined) {
+        botPatch[key] = patch[key]
+      }
+    }
+    if (Object.hasOwn(patch, 'avatar')) {
+      if (patch.avatar === null) {
+        botPatch.avatar = null
+      } else if (patch.avatar && typeof patch.avatar === 'object' && typeof patch.avatar.shape === 'string') {
+        botPatch.avatar = {
+          shape: patch.avatar.shape,
+          ...(typeof bot.avatar?.image === 'string' && bot.avatar.image !== '' ? { image: bot.avatar.image } : {}),
+        }
+      }
+    }
+    try {
+      if (Object.keys(botPatch).length > 0) {
+        await rt.updateBot(id, botPatch)
+      }
+      if (typeof patch.pinned === 'boolean' || typeof patch.hidden === 'boolean') {
+        await rt.setFlags(id, {
+          ...(typeof patch.pinned === 'boolean' ? { pinned: patch.pinned } : {}),
+          ...(typeof patch.hidden === 'boolean' ? { hidden: patch.hidden } : {}),
+        })
+      }
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return getBotSettings(id)
+  }
+
+  async function setBotCapability(botId, body = {}) {
+    const { id } = await requireWritableBot(botId)
+    if (typeof rt.capabilityEndpoint !== 'function') {
+      throw backendError('Capabilities are unavailable on this host.', 'bot/not-found', 501)
+    }
+    const mode = body.mode === 'catalog' ? 'catalog' : body.mode === 'always' ? 'always' : undefined
+    try {
+      await rt.capabilityEndpoint('bot-capability', {
+        botId: id,
+        name: String(body.name ?? ''),
+        attached: body.attached === true,
+        ...(mode ? { mode } : {}),
+      })
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return getBotSettings(id)
+  }
+
+  async function listBotMemory(botId) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    if (!rt.botOf?.(id)) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    if (!rt.memoryEnabled || typeof rt.memoryEndpoint !== 'function') {
+      return { enabled: false, entries: [] }
+    }
+    const view = await rt.memoryEndpoint('memory-view', { botId: id })
+    return { enabled: true, entries: Array.isArray(view?.entries) ? view.entries : [] }
+  }
+
+  async function mutateBotMemory(botId, body = {}) {
+    const { id } = await requireWritableBot(botId)
+    if (!rt.memoryEnabled || typeof rt.memoryEndpoint !== 'function') {
+      throw backendError('Memory is turned off on this host.', 'bot/not-found', 400)
+    }
+    const scope = body.scope === 'team' ? 'team' : 'own'
+    const action = String(body.action ?? '')
+    let view
+    try {
+      if (action === 'add') {
+        if (typeof rt.memoryAdd !== 'function') {
+          throw backendError('Adding memory is unavailable on this host.', 'bot/invalid', 400)
+        }
+        view = await rt.memoryAdd({
+          botId: id,
+          scope,
+          text: String(body.text ?? ''),
+          type: body.type,
+          name: body.name,
+          pin: body.pin === true,
+        })
+      } else if (action === 'pin') {
+        view = await rt.memoryEndpoint('memory-pin', {
+          botId: id,
+          scope,
+          file: body.file,
+          topic: body.topic,
+          pin: body.pin === true,
+        })
+      } else if (action === 'forget') {
+        view = await rt.memoryEndpoint('memory-forget', {
+          botId: id,
+          scope,
+          file: body.file,
+          topic: body.topic,
+        })
+      } else {
+        throw backendError('Unsupported memory action.', 'bot/invalid', 400)
+      }
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return { enabled: true, entries: Array.isArray(view?.entries) ? view.entries : [] }
+  }
+
+  async function listBotSchedules(botId) {
+    await ensureLoaded()
+    const id = String(botId ?? '')
+    if (!rt.botOf?.(id)) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    if (typeof rt.scheduleEndpoint !== 'function') {
+      return { available: false, canPause: false, tasks: [] }
+    }
+    const view = await rt.scheduleEndpoint('schedules', {}, { remote: true })
+    const rawTasks = Array.isArray(view?.tasks) ? view.tasks : []
+    const tasks = rawTasks.filter(task => task?.botId === id && task?.roomId === undefined)
+    return {
+      available: Boolean(view?.available),
+      canPause: Boolean(view?.canPause),
+      tasks,
+    }
+  }
+
+  async function mutateBotSchedule(botId, body = {}) {
+    const { id } = await requireWritableBot(botId)
+    if (typeof rt.scheduleEndpoint !== 'function') {
+      throw backendError('Schedules are unavailable on this host.', 'bot/not-found', 400)
+    }
+    const action = String(body.action ?? '')
+    try {
+      if (action === 'create') {
+        if (body.mode === 'script') {
+          throw backendError('Check-script tasks can only be created on this computer.', 'bot/invalid', 400)
+        }
+        await rt.scheduleEndpoint('schedule-create', {
+          target: id,
+          title: body.title,
+          prompt: body.prompt,
+          when: body.when,
+        }, { remote: true })
+      } else if (action === 'pause' || action === 'delete') {
+        const current = await listBotSchedules(id)
+        const task = current.tasks.find(t => t.id === body.id)
+        if (!task) {
+          throw backendError('No such task for this Bot.', 'bot/not-found', 404)
+        }
+        if (action === 'pause') {
+          await rt.scheduleEndpoint('schedule-pause', {
+            id: task.id,
+            sessionId: task.sessionId,
+            active: body.active === true,
+          }, { remote: true })
+        } else {
+          await rt.scheduleEndpoint('schedule-delete', {
+            id: task.id,
+            sessionId: task.sessionId,
+          }, { remote: true })
+        }
+      } else {
+        throw backendError('Unsupported schedule action.', 'bot/invalid', 400)
+      }
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return listBotSchedules(id)
+  }
+
+  async function startNewPart(botId) {
+    const { id } = await requireWritableBot(botId)
+    if (typeof rt.recoverNewPart !== 'function') {
+      throw backendError('Starting a new conversation part is unavailable.', 'bot/invalid', 400)
+    }
+    try {
+      await rt.recoverNewPart(id, undefined, { manual: true })
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return { ok: true, botId: id }
+  }
+
+  return {
+    apiVersion: 1,
+    getHostState,
+    onWriteLeaseChanged: (listener) => {
+      leaseListeners.add(listener)
+      return () => leaseListeners.delete(listener)
+    },
+    getUiKit: () => UI_KIT,
+    listBots,
+    getBot,
+    getBotSettings,
+    updateBotSettings,
+    setBotCapability,
+    listBotMemory,
+    mutateBotMemory,
+    listBotSchedules,
+    mutateBotSchedule,
+    startNewPart,
+    sendMessage,
+    stopBot: async botId => rt.stopChat(String(botId ?? '')),
+    listMessagesAfter,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    dispose: () => {
+      offSessionEvent?.()
+      offSaved?.()
+      offAdopted?.()
+      listeners.clear()
+      leaseListeners.clear()
+      activeTurns.clear()
+      previewCache.clear()
+      lastSeqCache.clear()
+    },
+  }
+}
+
+export function install(rt) {
+  const { ctx } = rt
+  const backend = createRtBackend(rt)
+  const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
+  ctx.effect?.(() => () => {
+    backend.dispose()
+    if (!ctx.fiber && typeof disposeProvide === 'function') {
+      disposeProvide()
+    }
+  }, 'ds-bot: dkBots service')
+  return backend
+}

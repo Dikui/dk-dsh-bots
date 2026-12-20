@@ -1357,12 +1357,6 @@ for (const layer of ['plugin', 'bundle', 'absent', 'broken']) {
   })
 }
 
-test('schedule-enable stays local-only and is not exposed to remote browser or phone clients', async () => {
-  const { TEAM_ENDPOINTS, COMPUTER_ONLY_ENDPOINTS } = await import('../src/shared/remote-endpoints.js')
-  assert.equal(TEAM_ENDPOINTS.has('schedule-enable'), false)
-  assert.equal(COMPUTER_ONLY_ENDPOINTS.has('schedule-enable'), true)
-})
-
 test('on DSH 0.2.2 a move skips tasks already targeting the destination instead of re-announcing them', async (t) => {
   const schedule = hostSchedule()
   const { ctx, home, rt } = setup({ schedule })

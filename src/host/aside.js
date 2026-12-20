@@ -1,5 +1,5 @@
 // Shared aside snapshot, turn-anchor projection, and model-call helpers used by
-// side chats (side.js), parts.js, mobile.js, and legacy btw cards (btw.js).
+// side chats (side.js), parts.js, and bots-service.js.
 import { botHeader } from './bot-model-routes.js'
 import { assembleLlmStream } from './models.js'
 import { clip, textOf } from './text.js'

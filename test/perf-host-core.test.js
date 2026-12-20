@@ -19,7 +19,7 @@ import { install as installGroups } from '../src/host/groups.js'
 import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installImages } from '../src/host/images.js'
 import { install as installLedger } from '../src/host/ledger.js'
-import { avatarRef, clearAvatarRefCache, install as installMobile } from '../src/host/mobile.js'
+import { avatarRef, clearAvatarRefCache, install as installMedia } from '../src/host/media.js'
 import { install as installModels } from '../src/host/models.js'
 import { install as installParts } from '../src/host/parts.js'
 import { install as installPermissions } from '../src/host/permissions.js'
@@ -1611,13 +1611,13 @@ test('mobile.js bounds string-only avatarRef cache with dispose cleanup and cach
     onApproval: () => () => {},
     warn() {},
   }
-  installMobile(rt)
+  installMedia(rt)
 
-  const res1 = await rt.mobileEndpoint('image', { sessionId: 'a', attachmentId: 'att-null-cache', preview: true })
+  const res1 = await rt.mediaEndpoint('image', { sessionId: 'a', attachmentId: 'att-null-cache', preview: true })
   assert.equal(res1.mime, 'image/png')
   assert.equal(res1.preview, undefined)
 
-  const res2 = await rt.mobileEndpoint('image', { sessionId: 'a', attachmentId: 'att-null-cache', preview: true })
+  const res2 = await rt.mediaEndpoint('image', { sessionId: 'a', attachmentId: 'att-null-cache', preview: true })
   assert.equal(res2.mime, 'image/png', 'cached null preview must skip previewImage instead of converting to image/jpeg')
   assert.equal(res2.preview, undefined)
 

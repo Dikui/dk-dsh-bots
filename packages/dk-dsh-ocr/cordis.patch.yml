@@ -1,5 +1,0 @@
-# Standalone DeepSeek OCR tool plugin (read_document via api.deepseek.com/v1/tools/ocr).
-- insert:
-    - id: dk-dsh-ocr
-      name: dk-dsh-ocr
-      config: {}

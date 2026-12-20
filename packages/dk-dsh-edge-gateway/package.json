@@ -1,0 +1,57 @@
+{
+  "name": "dk-dsh-edge-gateway",
+  "version": "0.1.0",
+  "description": "Optional standalone DSH plugin for the dk-dsh-bots Edge mobile gateway, mobile Web PWA, and Feishu / Bark / Webhook push notifications.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "index.js",
+  "bin": {
+    "dk-dsh-edge-cli": "./bin/edge-cli.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./server": "./src/server.js",
+    "./store": "./src/store.js",
+    "./auth": "./src/auth.js",
+    "./push": "./src/push.js",
+    "./routes": "./src/routes.js",
+    "./runs": "./src/runs.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "src/",
+    "bin/",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "edge-gateway",
+    "pwa",
+    "feishu",
+    "bark"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,16 +1,16 @@
-# `dk-dsh-bots` 内置移动 Web（PWA）与极简公网接入指南
+# `dk-dsh-edge-gateway` 移动 Web（PWA）与极简公网接入指南
 
-本文档对应内置 Edge 网关（`src/edge/` + `src/host/edge-gateway.js` + `bin/edge-cli.mjs`）：
-- 不再拆分独立插件包或独立常驻中台目录；
-- 直接复用现有桌面版 DeepSeek Harness，通过 `$DSH_HOME/dk-dsh-gateway/config.json` 开关按需启停；
+本文档对应可选独立 DSH 插件 `packages/dk-dsh-edge-gateway/`（通过 `ctx.inject(['dkBots'])` 消费 `dk-dsh-bots` 暴露的 `dkBots` 服务门面，**不随 `dk-dsh-bots` 默认安装**）：
+- 按需将 `packages/dk-dsh-edge-gateway` 安装到现有桌面版 DSH profile；
+- 通过 `$DSH_HOME/dk-dsh-gateway/config.json` 开关按需启停；
 - 公网反向代理（如 Caddy）与加密隧道（如 `frps` / `frpc`）仅回源本机 `127.0.0.1:17900`。
 
-## 1. 在现有桌面版 DSH 中开启内置网关
+## 1. 在现有桌面版 DSH 中开启可选网关
 
-网关默认**关闭**（零 SQLite、零监听端口、零事件监听器）。需要对外开放时执行：
+网关默认**关闭**（零 SQLite、零监听端口、零事件监听器）。安装 `packages/dk-dsh-edge-gateway` 后，需要对外开放时执行：
 
 ```bash
-EDGE_CLI="node <repo-path>/bin/edge-cli.mjs"
+EDGE_CLI="node <repo-path>/packages/dk-dsh-edge-gateway/bin/edge-cli.mjs"
 
 # 1. 开启内置网关开关（写入 ~/.dsh/dk-dsh-gateway/config.json，重启桌面版 DSH 后生效）
 $EDGE_CLI enable --port 17900
@@ -42,7 +42,7 @@ $EDGE_CLI disable
 2. 在本机通过 CLI 配置应用凭证与成员 `open_id`（`appSecret` 仅写入 `0600` 权限的 `~/.dsh/dk-dsh-gateway/config.json`，不会回显或下发前端）：
 
 ```bash
-EDGE_CLI="node <repo-path>/bin/edge-cli.mjs"
+EDGE_CLI="node <repo-path>/packages/dk-dsh-edge-gateway/bin/edge-cli.mjs"
 
 # 配置飞书自建应用凭证（重启桌面版 DSH 后网关生效）
 $EDGE_CLI feishu set \
@@ -130,7 +130,7 @@ push.example.com {
 ## 4. 本地交互演示（不占 `17900`、不碰 `~/.dsh`）
 
 ```bash
-node <repo-path>/src/edge/demo-server.mjs
+node <repo-path>/packages/dk-dsh-edge-gateway/src/demo-server.mjs
 ```
 
 打开 `http://127.0.0.1:17910/`，使用启动日志打印的临时演示 Token（也可通过环境变量 `DEMO_TOKEN=...` 指定）即可体验全部交互（普通回复、深度研究慢任务转 `202`、插话/停止、发图压缩、`/new` 换段、Bark 测试）。

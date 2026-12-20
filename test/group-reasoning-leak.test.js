@@ -262,7 +262,7 @@ test('a final reply with a mention publishes the mention verbatim and nothing el
 
 // R1/P1-1: on a late turn the held-step flush serializes strictly ahead of the final
 // reply. While the step's ledger write is held open, NOTHING of the reply may reach
-// `onRoomLine` / `roomLineAdded` (IM relay, mobile push), and once it lands the step
+// `onRoomLine` (IM relay), and once it lands the step
 // precedes the answer in both emission order and seq.
 test('a late turn emits the held step strictly before the final reply', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -271,10 +271,6 @@ test('a late turn emits the held step strictly before the final reply', async (t
   rt.onRoomLine((room, line) => {
     if (line.botId === 'b' && line.kind === undefined) emitted.push({ seq: line.seq, text: line.text })
   })
-  const added = []
-  rt.roomLineAdded = (room, line) => {
-    if (line.botId === 'b' && line.kind === undefined) added.push({ seq: line.seq, text: line.text })
-  }
   const first = host.round('leak-order', host.say('@Chief 安排一下文档'))
   await settle(() => host.agentOf('ga').calls.length === 1)
   host.begin('ga')
@@ -310,7 +306,6 @@ test('a late turn emits the held step strictly before the final reply', async (t
   }
   const texts = emitted.map(line => line.text)
   assert.deepEqual(texts, ['收到，开始整理。', '索引也改完了。', '整理好了，在 docs/ 下。'], 'IM relay sees the steps strictly before the final reply')
-  assert.deepEqual(added.map(line => line.text), texts, 'mobile push sees the same order')
   assert.ok(emitted[1].seq < emitted[2].seq, 'the step seq precedes the reply seq')
 })
 

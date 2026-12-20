@@ -398,7 +398,7 @@ test('real DSH SessionController: idle Bots, groups, and forked tasks automatica
   await settle(() => root.agents.list().length === 0, SETTLE_MS, 'resumed Bot unloaded again after idle')
 })
 
-test('real DSH SessionController: cold reads (boot catchUp, capabilities, chatPage, roomChat, readSessionHeader/Seq/Folder/Inbox, stopChat) wake 0 Agents', async (t) => {
+test('real DSH SessionController: cold reads (boot catchUp, capabilities, chatPage, groupRows, readSessionHeader/Seq/Folder/Inbox, stopChat) wake 0 Agents', async (t) => {
   const { root, rt, baseDir, home, seenPrompts } = await createRealDshHost(t, {
     idleUnloadMs: 60_000,
     sessionIdleSweepMs: 60_000,
@@ -453,8 +453,8 @@ test('real DSH SessionController: cold reads (boot catchUp, capabilities, chatPa
   const page = await rt.chatPage(bot.id)
   assert.ok(page.items.length > 0, 'chatPage returned persisted items cold')
 
-  const roomPage = await rt.channelCall('room-chat', { roomId: room.id })
-  assert.equal(roomPage.ok, true)
+  const roomRows = await rt.channelCall('group-rows', { roomId: room.id, from: 0 })
+  assert.equal(roomRows.ok, true)
 
   const stopped = await rt.stopChat(bot.id)
   assert.equal(stopped, false)

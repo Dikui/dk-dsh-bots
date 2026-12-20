@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { call } from '../src/client/api.js'
 import { DELIVERY_PHASE, classifyRpcFailure, deliveryPhaseOf, isAbortError, isTransportFailure } from '../src/client/rpc-error.js'
-import { roomItems } from '../src/host/mobile.js'
 import {
   beginFailedSendRetry,
   clearFailedSends,
@@ -451,66 +450,6 @@ test('call("send") requires {"ok":true,"value":true} and treats missing or non-t
   }, async () => {
     assert.equal(await call('send', { sessionId: 'bot-1', text: 'hello' }), true)
   })
-})
-
-test('P1-1: roomItems preserves source.rpcId and durable flag so only durable matching requestId clears failed A', () => {
-  clearFailedSends()
-  try {
-    pendingFailedByChat.set('room-1', [
-      { id: 'f-room-a', requestId: 'req-room-a', text: 'same room msg', items: [], phase: DELIVERY_PHASE.DELIVERED_UNKNOWN, time: 10_000 },
-    ])
-
-    const otherClientHistory = roomItems([
-      {
-        seq: 5,
-        type: 'user/message',
-        time: 10_200,
-        durable: true,
-        data: { source: { kind: 'user', rpcId: 'req-room-b' }, content: [{ type: 'text', text: 'same room msg' }] },
-      },
-      { seq: 6, type: 'tool/call', data: { name: 'group_relay', callId: 'c1' } },
-      { seq: 7, type: 'tool/result', data: { message: { toolCallId: 'c1', content: [{ type: 'text', text: '§1§ {"from":1,"anchor":"a1"}' }] } } },
-    ], () => [{ kind: 'user', text: 'same room msg', time: 10_300, requestId: 'req-room-c', durable: true }])
-
-    assert.equal(otherClientHistory.items[0].requestId, 'req-room-b')
-    assert.equal(otherClientHistory.items[0].durable, true)
-    assert.equal(otherClientHistory.items[1].requestId, 'req-room-c')
-    assert.equal(otherClientHistory.items[1].durable, true)
-
-    assert.equal(reconcileFailedSends('room-1', otherClientHistory.items), false)
-    assert.deepEqual(pendingFailedByChat.get('room-1').map(e => e.id), ['f-room-a'])
-
-    // Unflushed (non-durable) own receipt must NOT clear A.
-    const unflushedOwn = roomItems([
-      {
-        seq: 8,
-        type: 'user/message',
-        time: 10_400,
-        data: { source: { kind: 'user', rpcId: 'req-room-a' }, content: [{ type: 'text', text: 'same room msg' }] },
-      },
-    ])
-    assert.equal(unflushedOwn.items[0].requestId, 'req-room-a')
-    assert.equal(unflushedOwn.items[0].durable, undefined)
-    assert.equal(reconcileFailedSends('room-1', unflushedOwn.items), false)
-    assert.deepEqual(pendingFailedByChat.get('room-1').map(e => e.id), ['f-room-a'])
-
-    // Durable own receipt clears A cleanly.
-    const ownReceipt = roomItems([
-      {
-        seq: 8,
-        type: 'user/message',
-        time: 10_400,
-        durable: true,
-        data: { source: { kind: 'user', rpcId: 'req-room-a' }, content: [{ type: 'text', text: 'same room msg' }] },
-      },
-    ])
-    assert.equal(ownReceipt.items[0].requestId, 'req-room-a')
-    assert.equal(ownReceipt.items[0].durable, true)
-    assert.equal(reconcileFailedSends('room-1', ownReceipt.items), true)
-    assert.equal(pendingFailedByChat.has('room-1'), false)
-  } finally {
-    clearFailedSends()
-  }
 })
 
 test('P1-3: finishInFlightSend with unconfirm rejects premature confirmation when host explicitly reports bot/unavailable', () => {

@@ -11,7 +11,6 @@ import { isAckLikeText, isPassSentinelText, isSilentTurnText, isWorkTool, should
 import { FORWARDED_UNKNOWN_SOURCE_KIND } from '../src/host/context-messages.js'
 import { restoreReleasedV4Artifact } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import { isRelayContext, stripHeader } from '../src/client/text.js'
-import { roomItems } from '../src/host/mobile.js'
 import { extractGroupSessionLines } from '../src/host/groups.js'
 
 const textOf = content => (Array.isArray(content) ? content.map(block => block.text ?? '').join('\n') : String(content ?? ''))
@@ -1113,7 +1112,7 @@ test('re-review fixes: linear-time isAckLikeText, no duplicate deferred ask_back
   const dupDeferredAns = agentOf('b').calls.slice(bCallsBeforeEnd).filter(([, m]) => m.source?.role === 'answer' && m.source?.deferred === true)
   assert.equal(dupDeferredAns.length, 0, 'same-work answer already consumed in turn must NOT re-deliver as deferred')
 
-  // 3) Mobile roomItems & group log backfill both skip source.resumedPause === true.
+  // 3) Group log backfill skips source.resumedPause === true.
   const resumedEvt = {
     type: 'user/message',
     seq: 42,
@@ -1123,7 +1122,6 @@ test('re-review fixes: linear-time isAckLikeText, no duplicate deferred ask_back
       source: { kind: SOURCE_KIND, form: 'relay', role: 'post', exchangeId: 'ex-rp', roomId: 'r1', quiet: true, resumedPause: true },
     },
   }
-  assert.deepEqual(roomItems([resumedEvt], {}, () => undefined).items, [], 'mobile roomItems must skip resumedPause')
   assert.deepEqual(extractGroupSessionLines([resumedEvt], () => undefined), [], 'extractGroupSessionLines must skip resumedPause')
 
   // 4) isRelayContext excludes silent stop/note/cancel notices so they never render inside an unrelated turn.

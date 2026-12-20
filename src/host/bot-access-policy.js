@@ -302,33 +302,12 @@ export function parsePluginExcludeId(pattern) {
   return id !== '' ? id : undefined
 }
 
-export const OPTIONAL_B_PLUGIN_SERVICES = Object.freeze({
-  'dk-dsh-deep-view': 'deepView',
-  'dk-dsh-ocr': 'ocr',
-  'dk-dsh-connectors-oauth': 'connectorsOAuth',
-  'dk-dsh-im-adapters': 'imAdapters',
-})
-
-const OPTIONAL_B_PLUGIN_TOOLS = Object.freeze({
-  'dk-dsh-deep-view': Object.freeze({ exact: Object.freeze(['show_view']), prefixes: Object.freeze([]) }),
-  'dk-dsh-ocr': Object.freeze({ exact: Object.freeze(['read_document']), prefixes: Object.freeze([]) }),
-  'dk-dsh-connectors-oauth': Object.freeze({ exact: Object.freeze(['x_post']), prefixes: Object.freeze(['mail_', 'x_']) }),
-  'dk-dsh-im-adapters': Object.freeze({ exact: Object.freeze([]), prefixes: Object.freeze([]) }),
-})
-
 function normalizeOptionalPluginId(pluginId) {
   if (typeof pluginId !== 'string') return ''
   let clean = pluginId.trim()
   if (clean.startsWith('dsh:')) clean = clean.slice(4)
   if (clean.startsWith('@deepseek-ai/')) clean = clean.slice('@deepseek-ai/'.length)
   return clean
-}
-
-export function isOptionalBPluginTool(pluginId, toolName) {
-  if (typeof toolName !== 'string' || toolName === '') return false
-  const rule = own(OPTIONAL_B_PLUGIN_TOOLS, normalizeOptionalPluginId(pluginId))
-  if (!rule) return false
-  return rule.exact.includes(toolName) || rule.prefixes.some(prefix => toolName.startsWith(prefix))
 }
 
 function inventoryEntriesFromSync(inventory) {
@@ -347,33 +326,15 @@ function inventoryEntriesFromSync(inventory) {
   return []
 }
 
-function inventoryHasPlugin(entries, pluginId) {
-  const canonical = normalizeOptionalPluginId(pluginId)
-  return entries.some((entry) => {
-    if (!entry || entry.enabled === false) return false
-    const mod = normalizeOptionalPluginId(entry.moduleName)
-    const entryId = normalizeOptionalPluginId(entry.entryId)
-    return mod === canonical || entryId === canonical
-  })
-}
-
-/** Synchronously probe mounted optional B-class services and any sync `ctx.pluginInventory` state. */
+/** Synchronously probe `ctx.pluginInventory` availability. */
 export function probeOptionalBPlugins(rt) {
-  const ctx = rt?.ctx
-  const inventory = serviceOf(ctx, 'pluginInventory')
-  const entries = inventoryEntriesFromSync(inventory)
-  const mounted = {}
-  for (const [pluginId, serviceName] of Object.entries(OPTIONAL_B_PLUGIN_SERVICES)) {
-    const service = serviceOf(ctx, serviceName)
-    mounted[serviceName] = service !== undefined || inventoryHasPlugin(entries, pluginId)
-  }
+  const inventory = serviceOf(rt?.ctx, 'pluginInventory')
   return {
-    ...mounted,
     hasPluginInventory: inventory !== undefined && inventory !== null,
   }
 }
 
-/** Safely read read-only `ctx.pluginInventory` entries alongside optional B-class plugin states. */
+/** Safely read read-only `ctx.pluginInventory` entries. */
 export async function readPluginInventory(rt) {
   const ctx = rt?.ctx
   const inventory = serviceOf(ctx, 'pluginInventory')
@@ -384,14 +345,10 @@ export async function readPluginInventory(rt) {
       if (Array.isArray(snap?.entries)) entries = snap.entries
     } catch { /* inventory unavailable */ }
   }
-  const optionalPlugins = {}
-  for (const [pluginId, serviceName] of Object.entries(OPTIONAL_B_PLUGIN_SERVICES)) {
-    optionalPlugins[pluginId] = serviceOf(ctx, serviceName) !== undefined || inventoryHasPlugin(entries, pluginId)
-  }
   return {
     available: inventory !== undefined && inventory !== null,
     entries,
-    optionalPlugins,
+    optionalPlugins: {},
   }
 }
 
@@ -548,7 +505,6 @@ export function matchesDshDeny(rt, toolName, dshAccess, { isBotConnector = false
     }
     const pluginId = parsePluginExcludeId(pattern)
     if (pluginId) {
-      if (isOptionalBPluginTool(pluginId, toolName)) return true
       continue
     }
     const mcpServer = parseMcpExcludeServer(pattern)
@@ -1102,14 +1058,7 @@ function buildEquipment(rt, bot, { botType, isMain, dshAccess, dshMcpServers, pl
   const isPluginEnabledForBot = (entry, normEntry, normMod) => {
     if (entry.enabled === false) return false
     if (deniedPluginIds.has(normEntry) || deniedPluginIds.has(normMod)) return false
-    const pluginRule = own(OPTIONAL_B_PLUGIN_TOOLS, normMod) ?? own(OPTIONAL_B_PLUGIN_TOOLS, normEntry)
-    if (!pluginRule) return true
-    if (botType === 'external') return false
-    if (dshAccess.mode === 'inherit') return true
-    return allowList.some(pattern => (
-      pluginRule.exact.some(exact => matchesToolPattern(exact, pattern))
-      || pluginRule.prefixes.some(prefix => matchesToolPattern(`${prefix}x`, pattern))
-    ))
+    return true
   }
   for (const entry of resolvedInventory.entries) {
     const pluginId = entry.entryId ?? entry.moduleName ?? entry.name
@@ -1172,14 +1121,10 @@ function syncPluginInventory(rt) {
   const ctx = rt?.ctx
   const inventory = serviceOf(ctx, 'pluginInventory')
   const entries = inventoryEntriesFromSync(inventory)
-  const optionalPlugins = {}
-  for (const [pluginId, serviceName] of Object.entries(OPTIONAL_B_PLUGIN_SERVICES)) {
-    optionalPlugins[pluginId] = serviceOf(ctx, serviceName) !== undefined || inventoryHasPlugin(entries, pluginId)
-  }
   return sanitizePluginInventory({
     available: inventory !== undefined && inventory !== null,
     entries,
-    optionalPlugins,
+    optionalPlugins: {},
   })
 }
 

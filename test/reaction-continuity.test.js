@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { claimsFor } from '../src/host/claims.js'
-import { roomItems } from '../src/host/mobile.js'
 import { install as installParts } from '../src/host/parts.js'
 
 // Recorded real DSH 0.2.2-rc.1 session stream (same fixture used by `app/test/session-chat.test.mjs`).
@@ -636,22 +635,14 @@ test('P1-1: legacy reactions from 2+ rollovers ago recover via bot.parts chain a
   assert.equal(migrateReactionKeys(migrated, id.key, id.legacy), migrated, 'migration must be idempotent')
 })
 
-test('P1-1: group_relay & standalone post reaction keys align across plugin live (GroupReplies/TriggerCell), plugin earlier (parts.js), and desktop (roomItems) without cross-part seq collision', async () => {
+test('P1-1: group_relay & standalone post reaction keys align across plugin live (GroupReplies/TriggerCell) and plugin earlier (parts.js) without cross-part seq collision', async () => {
   const room = { id: 'r1', name: 'Launch', members: ['b1', 'b2'], sessionId: 'r1-part2', ownParts: ['r1-part1'] }
   const b2 = { id: 'b2', name: 'Writer', sessionId: 'b2' }
   const roster = { bots: [b2], byId: { b2 }, rooms: [room], roomsById: { r1: room, 'r1-part1': room, 'r1-part2': room }, exchangeTurns: {}, prefs: {} }
 
-  // 1) Ledger-backed group_relay reply has identical canonical key in plugin live, plugin earlier, and desktop.
-  const relayReply = { botId: 'b2', name: 'Writer', text: 'Status update', time: 5000, roomSeq: 42 }
+  // 1) Ledger-backed group_relay reply keeps canonical key in plugin live.
   const liveId = postReactionIdentity({ partSessionId: 'r1-part1', sessionId: 'r1-part1', roster, callId: 'c-1', index: 0, messageId: 'line:42', time: 5000 })
-  const desktopItems = roomItems([
-    { type: 'turn/start', seq: 1, time: 4990, data: { turn: 1 } },
-    { type: 'tool/call', seq: 2, time: 4995, data: { callId: 'c-1', name: 'group_relay' } },
-    { type: 'tool/result', seq: 3, time: 5000, data: { message: { toolCallId: 'c-1', content: [{ type: 'text', text: JSON.stringify({ replies: [relayReply] }) }] } } },
-  ]).items
-  const desktopId = postReactionIdentity({ partSessionId: 'r1-part1', sessionId: 'r1-part2', roster, seq: desktopItems[0].id, messageId: desktopItems[0].messageId, time: desktopItems[0].time })
   assert.equal(liveId.key, 'r1-part1:post:line:42')
-  assert.equal(desktopId.key, liveId.key)
   assert.ok(liveId.legacy.includes('r1-part1:c-1:0'), 'old plugin GroupReplies key must be recognized for migration')
 
   // 2) Collision protection: r1-part1 seq=1 with NO reaction must NOT steal r1-part2 seq=1's reaction.
