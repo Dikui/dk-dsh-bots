@@ -9,6 +9,7 @@ import {
   createRtBackend,
   decodeMessageCursor,
   decodeOlderCursor,
+  edgeSkillProvider,
   encodeMessageCursor,
   encodeOlderCursor,
   install as installBotsService,
@@ -483,4 +484,72 @@ test('install(rt) stays inert without edge-gateway addon, refuses symlinked addo
   await new Promise(r => setTimeout(r, 60))
   for (const cleanup of realEnv.cleanups) await cleanup()
   assert.equal(realEnv.provided.has('dkBots'), false)
+})
+
+test('bots-service registers bundled setup-edge-feishu skill provider and hot-loads, hot-reloads on config change, and hot-unloads addon', async (t) => {
+  // 1. Bundled setup-edge-feishu skill provider
+  const provider = edgeSkillProvider()
+  assert.equal(provider.name, 'ds-bot-edge-addon')
+  const items = await provider.list()
+  const setupSkill = items.find(item => item.name === 'setup-edge-feishu')
+  assert.ok(setupSkill)
+  assert.match(setupSkill.description, /edge|feishu/i)
+  const loaded = await provider.get(setupSkill)
+  assert.match(loaded.content, /edge-addon\.mjs/)
+  assert.match(loaded.content, /--app-secret-stdin/)
+
+  // 2. Hot-load, hot-reload on config.json change, and hot-uninstall without restarting host
+  const hotHome = mkdtempSync(join(tmpdir(), 'dke-bots-hot-'))
+  t.after(() => rmSync(hotHome, { recursive: true, force: true }))
+  const providers = []
+  const env = makeMinimalFakeRt(hotHome)
+  env.rt.config = { edgeAddonPollMs: 30 }
+  env.rt.addBotSkillProvider = (fn) => { providers.push(fn) }
+  installBotsService(env.rt)
+  assert.equal(providers.includes(edgeSkillProvider), true)
+
+  const gwDir = join(hotHome, 'dk-dsh-gateway')
+  const addonDir = join(gwDir, 'addon')
+  const cfgPath = join(gwDir, 'config.json')
+  const logPath = join(hotHome, 'events.jsonl')
+  mkdirSync(addonDir, { recursive: true })
+  writeFileSync(cfgPath, JSON.stringify({ enabled: true }))
+  writeFileSync(join(addonDir, 'index.js'), `
+    import { appendFileSync } from 'node:fs'
+    export function apply(_ctx, config) {
+      appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ type: 'apply', dshHome: config.dshHome }) + '\\n')
+      return {
+        dispose() {
+          appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ type: 'dispose' }) + '\\n')
+        },
+      }
+    }
+  `)
+
+  const readEvents = () => existsSync(logPath)
+    ? readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+    : []
+
+  for (let i = 0; i < 100 && readEvents().filter(e => e.type === 'apply').length < 1; i += 1) {
+    await new Promise(r => setTimeout(r, 25))
+  }
+  assert.equal(readEvents().filter(e => e.type === 'apply').length, 1)
+
+  // Trigger config change (different byte size + fresh mtime) -> dispose old + apply new
+  writeFileSync(cfgPath, JSON.stringify({ enabled: true, port: 17911 }, null, 2))
+  for (let i = 0; i < 100 && readEvents().filter(e => e.type === 'apply').length < 2; i += 1) {
+    await new Promise(r => setTimeout(r, 25))
+  }
+  const afterReload = readEvents()
+  assert.equal(afterReload.filter(e => e.type === 'apply').length, 2)
+  assert.equal(afterReload.filter(e => e.type === 'dispose').length, 1)
+
+  // Remove addon directory -> hot-unload disposes active handle
+  rmSync(addonDir, { recursive: true, force: true })
+  for (let i = 0; i < 100 && readEvents().filter(e => e.type === 'dispose').length < 2; i += 1) {
+    await new Promise(r => setTimeout(r, 25))
+  }
+  assert.equal(readEvents().filter(e => e.type === 'dispose').length, 2)
+
+  for (const cleanup of env.cleanups) await cleanup()
 })

@@ -1,9 +1,10 @@
 # `dk-dsh-edge-gateway` 移动 Web（PWA）与极简公网接入指南
 
 本文档对应 `dk-dsh-bots` 的选配扩展模块 `packages/dk-dsh-edge-gateway/`（**不是独立的 DSH 插件**，DSH profile 里永远只需要装 `dk-dsh-bots` 一个插件；本模块不随 `dk-dsh-bots-*.tgz` 默认安装）：
-- 通过 `edge-cli.mjs install` 将本模块安装到 `$DSH_HOME/dk-dsh-gateway/addon/`，由 `dk-dsh-bots` 启动时自动动态加载并注入 `dkBots` 门面；
+- 通过 `dk-dsh-bots` 内置的轻量脚本 `bin/edge-addon.mjs install` 安装到 `$DSH_HOME/dk-dsh-gateway/addon/`（在开发仓库内直接本地复制，脱离仓库的普通用户自动从公开 GitHub `Dikui/dk-dsh-bots` 下载，也支持 `--source <本地目录|.tgz|URL>` 与 `DK_EDGE_ADDON_URL` 镜像）；
+- `dk-dsh-bots` 会自动热加载、热重载（`config.json` 或选配更新后 ~2 秒内生效，无需重启桌面版 DSH）与热卸载，并注入 `dkBots` 门面；
 - 升级或重装 `dk-dsh-bots-*.tgz` 后，数据目录中的选配网关仍会保留并自动拉起；
-- 通过 `$DSH_HOME/dk-dsh-gateway/config.json` 开关按需启停；
+- 内置 `setup-edge-feishu` 技能，可直接在桌面版对 `Chief` 或对外部 Agent 说一句“帮我安装 Edge 网关并配好飞书团队应用”自动走完全流程；
 - 公网反向代理（如 Caddy）与加密隧道（如 `frps` / `frpc`）仅回源本机 `127.0.0.1:17900`。
 
 ## 1. 在现有桌面版 DSH 中选配安装并开启网关
@@ -11,30 +12,30 @@
 网关默认**未安装且关闭**（零 SQLite、零监听端口、零事件监听器）。需要对外开放时执行：
 
 ```bash
-EDGE_CLI="node <repo-path>/packages/dk-dsh-edge-gateway/bin/edge-cli.mjs"
+EDGE_ADDON="node <dk-dsh-bots-path>/bin/edge-addon.mjs"
 
-# 1. 选配安装到 ~/.dsh/dk-dsh-gateway/addon/ 并写入启用开关（重启桌面版 DSH 后由 dk-dsh-bots 自动拉起）
-$EDGE_CLI install --port 17900
+# 1. 选配安装到 ~/.dsh/dk-dsh-gateway/addon/ 并启用（支持免重启热加载，~2s 自动监听 17900）
+$EDGE_ADDON install --port 17900
+# 离线或镜像安装示例：
+# $EDGE_ADDON install --source /path/to/dk-dsh-edge-gateway.tgz --port 17900
+# $EDGE_ADDON install --ref main --port 17900
 
-# 仅切换开关（不重新复制文件）
-# $EDGE_CLI enable --port 17900
-
-# 2. 新增成员、签发 Token、授权白名单 Bot（未授权 Bot 一律 404）
-$EDGE_CLI user add --id alice --name Alice --rate 30 --daily 200 --concurrent 4
-$EDGE_CLI token create --user alice --label iphone
-$EDGE_CLI grant add --user alice --bot <botId>
+# 2. 通过内置转发调用 edge-cli（新增成员、签发 Token、授权白名单 Bot；未授权 Bot 一律 404）
+$EDGE_ADDON cli user add --id alice --name Alice --rate 30 --daily 200 --concurrent 4
+$EDGE_ADDON cli token create --user alice --label iphone
+$EDGE_ADDON cli grant add --user alice --bot <botId>
 
 # 3. 可选：绑定私有 Bark 推送（--web-url 指向移动 Web，点击通知直达对应 Bot 对话）
-$EDGE_CLI push set --user alice \
+$EDGE_ADDON cli push set --user alice \
   --url "https://push.example.com/<deviceKey>" \
   --privacy preview \
   --web-url "https://bot.example.com"
-$EDGE_CLI push test --user alice
+$EDGE_ADDON cli push test --user alice
 
 # 4. 状态、关闭与卸载
-$EDGE_CLI status
-$EDGE_CLI disable
-$EDGE_CLI uninstall
+$EDGE_ADDON status
+$EDGE_ADDON cli disable
+$EDGE_ADDON uninstall
 ```
 
 > 安全提醒：开放给外网成员的 Bot 请在桌面版 DSH 中关闭宿主机写盘与 Shell 权限，并为该 Bot 指定独立工作目录。DSH 桌面/管理面 `3180` 绝不接入公网隧道。
@@ -49,10 +50,10 @@ $EDGE_CLI uninstall
 ```bash
 EDGE_CLI="node <repo-path>/packages/dk-dsh-edge-gateway/bin/edge-cli.mjs"
 
-# 配置飞书自建应用凭证（重启桌面版 DSH 后网关生效）
-$EDGE_CLI feishu set \
+# 配置飞书自建应用凭证（推荐通过 --app-secret-stdin 或环境变量 DK_EDGE_FEISHU_APP_SECRET 传入，不落明文命令历史）
+printf '%s' "<appSecret>" | $EDGE_CLI feishu set \
   --app-id "cli_xxxxxxxxxxxx" \
-  --app-secret "<appSecret>" \
+  --app-secret-stdin \
   --link-mode web_app \
   --web-url "https://bot.example.com"
 

@@ -312,6 +312,9 @@ test('edge-cli install/uninstall copies pure addon files, strips DSH bundle meta
   assert.equal(lstatSync(join(addonDir, 'index.js')).isSymbolicLink(), false)
   const addonPkg = JSON.parse(readFileSync(join(addonDir, 'package.json'), 'utf8'))
   assert.equal('dsh' in addonPkg, false)
+  const installedMeta = JSON.parse(readFileSync(join(addonDir, '.installed.json'), 'utf8'))
+  assert.equal(installedMeta.name, 'dk-dsh-edge-gateway')
+  assert.equal(installedMeta.source, 'local')
 
   const statusAfterInstall = run('status')
   assert.equal(statusAfterInstall.installed, true)
@@ -327,4 +330,33 @@ test('edge-cli install/uninstall copies pure addon files, strips DSH bundle meta
   const statusAfterUninstall = run('status')
   assert.equal(statusAfterUninstall.installed, false)
   assert.equal(statusAfterUninstall.enabled, false)
+})
+
+test('edge-cli feishu set accepts --app-secret-stdin and DK_EDGE_FEISHU_APP_SECRET without echoing secret', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-cli-stdin-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const configPath = join(dir, 'config.json')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const secret = 'fs_super_secret_value_123'
+  const stdinOut = execFileSync(
+    process.execPath,
+    [CLI, '--db', dbPath, '--config', configPath, 'feishu', 'set', '--app-id', 'cli_stdin_app', '--app-secret-stdin', '--web-url', 'https://bot.example.com'],
+    { input: `${secret}\n`, encoding: 'utf8' },
+  )
+  assert.equal(stdinOut.includes(secret), false)
+  const stdinJson = JSON.parse(stdinOut)
+  assert.equal(stdinJson.ok, true)
+  assert.equal(stdinJson.feishu.appId, 'cli_stdin_app')
+  assert.equal(stdinJson.feishu.hasSecret, true)
+
+  const envOut = execFileSync(
+    process.execPath,
+    [CLI, '--db', dbPath, '--config', configPath, 'feishu', 'set', '--app-id', 'cli_env_app', '--web-url', 'https://bot.example.com'],
+    { env: { ...process.env, DK_EDGE_FEISHU_APP_SECRET: secret }, encoding: 'utf8' },
+  )
+  assert.equal(envOut.includes(secret), false)
+  const envJson = JSON.parse(envOut)
+  assert.equal(envJson.feishu.appId, 'cli_env_app')
+  assert.equal(envJson.feishu.hasSecret, true)
 })

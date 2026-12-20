@@ -2,10 +2,10 @@
 // primitives on top of `rt`. Carries zero HTTP server, auth, push, or UI code so
 // optional consumers stay decoupled.
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
@@ -1125,6 +1125,84 @@ const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraD
   }
 }
 
+const EDGE_SKILL_PROVIDER = 'ds-bot-edge-addon'
+const EDGE_SKILLS = ['setup-edge-feishu']
+const EDGE_SKILLS_ROOT = join(dirname(fileURLToPath(import.meta.url)), 'skills')
+const DEFAULT_EDGE_ADDON_POLL_MS = 2000
+
+const unpackedSkillPath = path => path.replace(`${sep}app.asar${sep}`, `${sep}app.asar.unpacked${sep}`)
+
+function parseBundledSkill(raw, path) {
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(raw)
+  const metadata = frontmatter?.[1] ? Object.fromEntries(
+    frontmatter[1].split('\n').map(line => /^(\w[\w-]*):\s*(.+)$/.exec(line.trim())?.slice(1) ?? []).filter(p => p.length === 2),
+  ) : {}
+  if (typeof metadata.description !== 'string' || metadata.description.length === 0) {
+    throw new Error(`${EDGE_SKILL_PROVIDER}: ${path} has no description`)
+  }
+  return { description: metadata.description, content: raw.slice(frontmatter[0].length).trim() }
+}
+
+export function edgeSkillProvider(root = EDGE_SKILLS_ROOT) {
+  const all = EDGE_SKILLS.map((name) => {
+    const directory = unpackedSkillPath(join(root, name))
+    const locator = join(directory, 'SKILL.md')
+    const { description } = parseBundledSkill(readFileSync(locator, 'utf8'), locator)
+    return {
+      name,
+      description,
+      invocation: { modelInvocable: true, userInvocable: true },
+      provider: EDGE_SKILL_PROVIDER,
+      source: 'bundled',
+      rank: 550,
+      resourceBase: { kind: 'directory', path: directory.split(sep).join('/') },
+      locator,
+    }
+  })
+  return {
+    name: EDGE_SKILL_PROVIDER,
+    list: () => Promise.resolve(all),
+    async get(item) {
+      const locator = unpackedSkillPath(item.locator)
+      const { description, content } = parseBundledSkill(readFileSync(locator, 'utf8'), locator)
+      return { ...item, locator, description, content }
+    },
+  }
+}
+
+function readStatSafe(path) {
+  try { return lstatSync(path) } catch { return null }
+}
+
+function readEdgeAddonState(dshHome) {
+  const gatewayDir = join(dshHome, 'dk-dsh-gateway')
+  const addonDir = join(gatewayDir, 'addon')
+  const entryPath = join(addonDir, 'index.js')
+  if (!existsSync(entryPath)) return null
+  try {
+    if (
+      lstatSync(gatewayDir).isSymbolicLink()
+      || lstatSync(addonDir).isSymbolicLink()
+      || lstatSync(entryPath).isSymbolicLink()
+    ) {
+      return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway addon at %s', arg: entryPath }
+    }
+    const realAddonDir = realpathSync(addonDir)
+    const realEntryPath = realpathSync(entryPath)
+    if (!realEntryPath.startsWith(realAddonDir + sep)) {
+      return { invalid: true, fmt: 'ds-bot: refusing edge-gateway addon outside %s', arg: realAddonDir }
+    }
+    const entryStat = lstatSync(entryPath)
+    const metaStat = readStatSafe(join(addonDir, '.installed.json'))
+    const cfgStat = readStatSafe(join(gatewayDir, 'config.json'))
+    const addonSig = `${Math.trunc(entryStat.mtimeMs)}:${Math.trunc(metaStat?.mtimeMs ?? 0)}`
+    const fullSig = `${addonSig}|${Math.trunc(cfgStat?.mtimeMs ?? 0)}:${cfgStat?.size ?? 0}`
+    return { entryPath, dshHome, addonSig, fullSig }
+  } catch (error) {
+    return { invalid: true, fmt: 'ds-bot: failed to validate edge-gateway addon: %s', arg: error?.message ?? error }
+  }
+}
+
 export function loadOptionalEdgeGatewayAddon(rt, backend) {
   const warn = (fmt, ...args) => {
     if (typeof rt.warn === 'function') rt.warn(fmt, ...args)
@@ -1133,37 +1211,17 @@ export function loadOptionalEdgeGatewayAddon(rt, backend) {
   const dshHome = (typeof rt.dshHome === 'string' && rt.dshHome.trim() !== '')
     ? rt.dshHome.trim()
     : (process.env.DSH_HOME?.trim() || join(homedir(), '.dsh'))
-  const gatewayDir = join(dshHome, 'dk-dsh-gateway')
-  const addonDir = join(gatewayDir, 'addon')
-  const entryPath = join(addonDir, 'index.js')
-  if (!existsSync(entryPath)) return null
-
-  let entryStat
-  try {
-    if (
-      lstatSync(gatewayDir).isSymbolicLink()
-      || lstatSync(addonDir).isSymbolicLink()
-      || lstatSync(entryPath).isSymbolicLink()
-    ) {
-      warn('ds-bot: refusing symlinked edge-gateway addon at %s', entryPath)
-      return null
-    }
-    const realAddonDir = realpathSync(addonDir)
-    const realEntryPath = realpathSync(entryPath)
-    if (!realEntryPath.startsWith(realAddonDir + sep)) {
-      warn('ds-bot: refusing edge-gateway addon outside %s', realAddonDir)
-      return null
-    }
-    entryStat = lstatSync(entryPath)
-  } catch (error) {
-    warn('ds-bot: failed to validate edge-gateway addon: %s', error?.message ?? error)
-    return null
-  }
 
   let disposed = false
+  let activeSig = null
+  let loadedAddonSig = null
+  let loadedMod = null
   let addonHandle = null
+  let lastWarnReason = null
+  let reconcileQueue = Promise.resolve()
   const addonCleanups = []
-  const runCleanups = async () => {
+
+  const stopCurrentAddon = async () => {
     const handle = addonHandle
     addonHandle = null
     if (typeof handle?.dispose === 'function') {
@@ -1178,6 +1236,7 @@ export function loadOptionalEdgeGatewayAddon(rt, backend) {
       }
     }
   }
+
   const addonCtx = {
     dkBots: backend,
     get: key => (key === 'dkBots' ? backend : rt.ctx?.get?.(key)),
@@ -1191,32 +1250,78 @@ export function loadOptionalEdgeGatewayAddon(rt, backend) {
     },
   }
 
-  const loadPromise = (async () => {
+  const runReconcile = async () => {
+    if (disposed) return
+    const next = readEdgeAddonState(dshHome)
+    if (next?.invalid) {
+      const reasonKey = `${next.fmt}:${next.arg}`
+      if (reasonKey !== lastWarnReason) {
+        lastWarnReason = reasonKey
+        warn(next.fmt, next.arg)
+      }
+      activeSig = null
+      loadedAddonSig = null
+      loadedMod = null
+      await stopCurrentAddon()
+      return
+    }
+    lastWarnReason = null
+    const nextSig = next ? next.fullSig : null
+    if (nextSig === activeSig) return
+    activeSig = nextSig
+    await stopCurrentAddon()
+    if (disposed || !next) {
+      if (!next) {
+        loadedAddonSig = null
+        loadedMod = null
+      }
+      return
+    }
     try {
-      const modUrl = `${pathToFileURL(entryPath).href}?m=${Math.trunc(entryStat.mtimeMs)}`
-      const mod = await import(modUrl)
+      if (loadedAddonSig !== next.addonSig || !loadedMod) {
+        const modUrl = `${pathToFileURL(next.entryPath).href}?m=${encodeURIComponent(next.addonSig)}`
+        loadedMod = await import(modUrl)
+        loadedAddonSig = next.addonSig
+      }
       if (disposed) return
-      if (typeof mod?.apply !== 'function') {
-        warn('ds-bot: edge-gateway addon at %s does not export apply()', entryPath)
+      if (typeof loadedMod?.apply !== 'function') {
+        warn('ds-bot: edge-gateway addon at %s does not export apply()', next.entryPath)
         return
       }
-      addonHandle = await mod.apply(addonCtx, { dshHome })
-      if (disposed) await runCleanups()
+      addonHandle = await loadedMod.apply(addonCtx, { dshHome })
+      if (disposed) await stopCurrentAddon()
     } catch (error) {
       warn('ds-bot: edge-gateway addon failed: %s', error?.message ?? error)
     }
-  })()
+  }
+
+  const reconcile = () => {
+    reconcileQueue = reconcileQueue.then(runReconcile, runReconcile)
+    return reconcileQueue
+  }
+
+  const ready = reconcile()
+  const pollMs = Number.isInteger(rt.config?.edgeAddonPollMs) && rt.config.edgeAddonPollMs >= 0
+    ? rt.config.edgeAddonPollMs
+    : DEFAULT_EDGE_ADDON_POLL_MS
+  const watchTimer = pollMs > 0
+    ? setInterval(() => {
+        if (!disposed) void reconcile()
+      }, pollMs)
+    : null
+  watchTimer?.unref?.()
 
   return {
-    ready: loadPromise,
+    ready,
     dispose: async () => {
       if (disposed) {
-        await loadPromise.catch(() => {})
+        await reconcileQueue.catch(() => {})
         return
       }
       disposed = true
-      await loadPromise.catch(() => {})
-      await runCleanups()
+      if (watchTimer) clearInterval(watchTimer)
+      await reconcileQueue.catch(() => {})
+      await stopCurrentAddon()
     },
   }
 }
@@ -1225,6 +1330,7 @@ export function install(rt) {
   const { ctx } = rt
   const backend = createRtBackend(rt)
   const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
+  rt.addBotSkillProvider?.(edgeSkillProvider)
   const edgeAddon = loadOptionalEdgeGatewayAddon(rt, backend)
   ctx.effect?.(() => async () => {
     await edgeAddon?.dispose?.()

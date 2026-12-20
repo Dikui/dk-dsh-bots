@@ -3,7 +3,7 @@
 // Manages addon install/uninstall, enable/disable toggle, users, Bearer tokens,
 // Bot grants, push targets, and status.
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { generateToken } from '../src/auth.js'
 import {
@@ -83,6 +83,30 @@ function parsePushPrivacyFlag(raw, flagName = 'push-privacy') {
   return value
 }
 
+async function readStdinTrimmed() {
+  const chunks = []
+  for await (const chunk of process.stdin) {
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8').trim()
+}
+
+async function resolveFeishuSecretInput(flags) {
+  if (flags['app-secret-stdin'] === true) {
+    const val = await readStdinTrimmed()
+    if (val === '') throw new Error('Empty value received on stdin for --app-secret-stdin')
+    return val
+  }
+  if (typeof flags['app-secret'] === 'string' && flags['app-secret'].trim() !== '') {
+    return flags['app-secret'].trim()
+  }
+  const fromEnv = process.env.DK_EDGE_FEISHU_APP_SECRET
+  if (typeof fromEnv === 'string' && fromEnv.trim() !== '') {
+    return fromEnv.trim()
+  }
+  throw new Error('Missing required option --app-secret (or pass --app-secret-stdin / DK_EDGE_FEISHU_APP_SECRET)')
+}
+
 function redactFeishuForOutput(rawFeishu) {
   const cfg = normalizeFeishuConfig(rawFeishu)
   if (!cfg) return null
@@ -112,7 +136,7 @@ Commands:
   uninstall [--addon-dir <path>] [--keep-config]
   enable [--port <17900>] [--host <127.0.0.1>]
   disable
-  feishu set --app-id <cli_xxx> --app-secret <secret> [--api-base <https://...>] [--authorize-base <https://...>] [--link-mode web_app|web_url] [--web-url <https://...>] [--auth-only|--allow-token] [--auto-provision|--no-auto-provision] [--default-bots <id1,id2>] [--default-rate <n>] [--default-daily <n>] [--default-concurrent <n>] [--default-push-privacy minimal|preview] [--allow-loopback]
+  feishu set --app-id <cli_xxx> (--app-secret <secret>|--app-secret-stdin) [--api-base <https://...>] [--authorize-base <https://...>] [--link-mode web_app|web_url] [--web-url <https://...>] [--auth-only|--allow-token] [--auto-provision|--no-auto-provision] [--default-bots <id1,id2>] [--default-rate <n>] [--default-daily <n>] [--default-concurrent <n>] [--default-push-privacy minimal|preview] [--allow-loopback]
   feishu auto-provision [--enable|--disable] [--bots <id1,id2>] [--rate <n>] [--daily <n>] [--concurrent <n>] [--push-privacy minimal|preview]
   feishu status
   feishu clear
@@ -166,6 +190,19 @@ async function main() {
           if (!existsSync(from)) continue
           cpSync(from, join(stagingDir, entry), { recursive: true, dereference: true })
         }
+        let addonVersion = 'unknown'
+        let addonName = 'dk-dsh-edge-gateway'
+        try {
+          const pkg = JSON.parse(readFileSync(join(stagingDir, 'package.json'), 'utf8'))
+          if (typeof pkg?.version === 'string') addonVersion = pkg.version
+          if (typeof pkg?.name === 'string') addonName = pkg.name
+        } catch { /* ignore unreadable package.json */ }
+        writeFileSync(join(stagingDir, '.installed.json'), `${JSON.stringify({
+          name: addonName,
+          version: addonVersion,
+          source: 'local',
+          installedAt: Date.now(),
+        }, null, 2)}\n`, { mode: 0o600 })
         rmSync(addonDir, { recursive: true, force: true })
         renameSync(stagingDir, addonDir)
       } catch (err) {
@@ -245,7 +282,7 @@ async function main() {
     const allowLoopback = flags['allow-loopback'] === true
     if (action === 'set') {
       const appId = required(flags, 'app-id')
-      const appSecret = required(flags, 'app-secret')
+      const appSecret = await resolveFeishuSecretInput(flags)
       const rawLinkMode = flags['link-mode']
       if (rawLinkMode !== undefined && rawLinkMode !== 'web_app' && rawLinkMode !== 'web_url') {
         throw new Error(`Invalid --link-mode "${rawLinkMode}" (expected web_app or web_url)`)
