@@ -26,7 +26,8 @@
 ```safe-push-allow
 # React props 与内部运行时字段名误报（非真实密钥）
 src/client/settings.js resetFilterToken:[[:space:]]*shortcutsResetToken
-src/host/dsh-adapter.js expectedClaimToken:[[:space:]]*snapshot\.claimToken
+src/host/dsh-adapter.js (expectedClaimToken(:|[[:space:]]*=[[:space:]]*)(snapshot|owner)\.claimToken|claimToken:[[:space:]]*active\.claimToken)
+src/host/parts.js (activeToken[[:space:]]*=[[:space:]]*fillingTails\.get\(sessionId\)|runToken:[[:space:]]*activeToken|liveOverlay\.runToken[[:space:]]*=[[:space:]]*runToken)
 src/host/privacy.js token[[:space:]]*=[[:space:]]*stripTokenQuotes
 
 # 测试兼容选项名 allowUnscopedMock（warn 10 误报，非 debug/mock 全局开关）
@@ -78,4 +79,9 @@ packages/dk-dsh-ocr/test/ocr.test.js (sk[-](ocr-1|host-leak|other|env-leak|isola
 # Stage 2 单元测试秘密拦截占位串（非真实密钥）
 test/dream-learning.test.js (sk[-]abcdefghijklmnopqrstuvwxyz123456|ghp[_]1234567890abcdefghijklmnop)
 test/embedded-memory.test.js sk[-]1234567890abcdefghijklmnop
+
+# DS-Bot v0.4.14 回溯引入：内部协调锁字段、测试占位串与 GC 子进程输出误报
+test/coordination-db.test.js claimToken:[[:space:]]*claim\.claimToken
+test/group-part-rollover-deadlock-3770.test.js (claimToken:[[:space:]]*((claimed|claim[123]|preClaim)\.claimToken|'clm-old-unverified')|coordClaimToken:[[:space:]]*(claimed|claim[123])\.claimToken|token:[[:space:]]*'test-lock-[12]'|originalToken[[:space:]]*=[[:space:]]*pendingBefore\[0\]\.continuationToken|(continuationToken|coordContinuationToken):[[:space:]]*admittedTok)
+test/group-long-history-hotpath-4083.test.js console\.log\('GC_RESULT
 ```
