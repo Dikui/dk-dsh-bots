@@ -517,13 +517,13 @@ button, input, textarea, select {
 .bt-mark-box.sz-60 { width: 60px; height: 60px; }
 .bt-mark-box.sz-68 { width: 68px; height: 68px; }
 
-.bt-mark-box > svg {
+.bt-mark-box > :is(svg, img) {
   width: 100%;
   height: 100%;
   overflow: visible;
   transform-origin: 50% 82%;
 }
-.bt-mark-box[data-state="idle"] > svg {
+.bt-mark-box[data-state="idle"] > :is(svg, img) {
   animation: bt-breathe 4.4s ease-in-out infinite;
 }
 .bt-mark-box[data-state="working"] > svg {
@@ -532,7 +532,7 @@ button, input, textarea, select {
 .bt-mark-box[data-state="alert"] > svg {
   animation: bt-alert-hop 1.9s ease-in-out infinite;
 }
-.bt-mark-box.poking > svg {
+.bt-mark-box.poking > :is(svg, img) {
   animation: bt-poke-squash 0.48s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 .bt-mark-box[data-state="idle"] .bt-eye {

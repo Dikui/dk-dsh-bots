@@ -744,10 +744,23 @@ function hydrateIcons() {
 }
 
 function hydrateStaticMarks() {
-  const brandBot = { id: 'main', avatarShape: 'dk-pebble', color: 'deepseek' }
-  els.loginBrandMark.replaceChildren(createBotMarkElement(brandBot, { sizeClass: 'sz-60', markState: 'idle', pokeable: true }))
-  els.brandMark.replaceChildren(createBotMarkElement(brandBot, { sizeClass: 'sz-22', markState: 'idle' }))
-  els.chatWelcomeMark.replaceChildren(createBotMarkElement(brandBot, { sizeClass: 'sz-68', markState: 'idle', pokeable: true }))
+  const logo = document.querySelector('link[rel="icon"]').href
+  for (const [host, size] of [[els.loginBrandMark, 60], [els.brandMark, 22], [els.chatWelcomeMark, 68]]) {
+    const wrap = document.createElement('span')
+    wrap.className = `bt-mark-box sz-${size}`
+    wrap.dataset.state = 'idle'
+    const image = document.createElement('img')
+    image.src = logo
+    image.alt = ''
+    if (host !== els.brandMark) {
+      wrap.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        playPokeAnimation(wrap)
+      })
+    }
+    wrap.append(image)
+    host.replaceChildren(wrap)
+  }
   els.botListEmptyMark.replaceChildren(createBotMarkElement({ id: 'empty-b', avatarShape: 'dk-cloud', color: 'gray' }, { sizeClass: 'sz-44', markState: 'idle' }))
   els.inboxEmptyMark.replaceChildren(createBotMarkElement({ id: 'empty-i', avatarShape: 'dk-sprout', color: 'green' }, { sizeClass: 'sz-44', markState: 'idle' }))
 }

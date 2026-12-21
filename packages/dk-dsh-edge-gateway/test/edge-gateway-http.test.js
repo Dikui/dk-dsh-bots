@@ -176,8 +176,9 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
     'id="btn-equip-skills-more"',
     'id="btn-equip-tools-more"',
     'id="btn-conflict-toggle"',
-    '/styles.css?v=6',
-    '/app.js?v=6',
+    '/styles.css?v=7',
+    '/app.js?v=8',
+    '/icon.svg?v=4',
   ]) {
     assert.equal(indexHtml.includes(required), true, `expected ${required} in index.html`)
   }
@@ -185,7 +186,7 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   assert.equal(indexHtml.includes('id="detail-view-schedules"'), false)
   assert.equal(indexHtml.includes('id="detail-pane-caps"'), false)
 
-  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/styles.css?v=3', '/styles.css?v=4', '/styles.css?v=5', '/styles.css?v=6', '/markdown.js', '/app.js', '/app.js?v=3', '/app.js?v=4', '/app.js?v=5', '/app.js?v=6']) {
+  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/icon.svg?v=4', '/styles.css', '/styles.css?v=3', '/styles.css?v=4', '/styles.css?v=5', '/styles.css?v=6', '/styles.css?v=7', '/markdown.js', '/app.js', '/app.js?v=3', '/app.js?v=4', '/app.js?v=5', '/app.js?v=6', '/app.js?v=8']) {
     const res = await fetch(`${base}${asset}`)
     assert.equal(res.status, 200, `expected 200 for ${asset}`)
   }
