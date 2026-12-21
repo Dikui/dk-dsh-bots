@@ -1,6 +1,6 @@
 // Stateless REST router for Phase 1 pure interaction (7 `/v1/*` endpoints) plus
 // read-only static mobile Web (PWA) shell routes served from a strict allowlist.
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -75,6 +75,8 @@ const STATIC_FILES = new Map([
   ['/manifest.webmanifest', { file: 'manifest.webmanifest', contentType: 'application/manifest+json; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
   ['/icon.svg', { file: 'icon.svg', contentType: 'image/svg+xml; charset=utf-8', cacheControl: 'public, max-age=3600', isHtml: false }],
   ['/styles.css', { file: 'styles.css', contentType: 'text/css; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
+  ['/admin.css', { file: 'admin.css', contentType: 'text/css; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
+  ['/admin.js', { file: 'admin.js', contentType: 'application/javascript; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
   ['/markdown.js', { file: 'markdown.js', contentType: 'application/javascript; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
   ['/app.js', { file: 'app.js', contentType: 'application/javascript; charset=utf-8', cacheControl: 'no-cache', isHtml: false }],
 ])
@@ -173,11 +175,19 @@ export function createEdgeRequestHandler({
   webDir = DEFAULT_WEB_DIR,
 }) {
   const assetCache = new Map()
+  // Auto-provisioned user IDs embed Feishu open_id. Never send the directory's
+  // raw identifiers to Bot owners. Handles expire on gateway restart.
+  const memberKey = randomBytes(32)
+  const memberHandle = (botId, userId) => createHmac('sha256', memberKey).update(JSON.stringify([botId, userId])).digest('base64url')
   const feishuCfg = normalizeFeishuConfig(feishu)
   const feishuAuthOnly = Boolean(feishuCfg?.authOnly)
   const publicBotIds = new Set(feishuCfg?.autoProvision ? feishuCfg.defaultBotIds : [])
   const hasPublicBotAccess = authResult => publicBotIds.size > 0 && Boolean(authResult?.user?.feishuOpenId || authResult?.authType === 'cookie')
   const canAccessBot = (authResult, botId) => store.hasGrant(authResult.user.id, botId) || (hasPublicBotAccess(authResult) && publicBotIds.has(botId))
+  // A token is never an admin credential, even when issued to an administrator.
+  const isAdmin = auth => auth.authType === 'cookie' && store.isAdmin(auth.user.id)
+  const manages = (auth, id) => auth.authType === 'cookie' && !publicBotIds.has(id) &&
+    store.hasGrant(auth.user.id, id) && (isAdmin(auth) || store.ownerOf(id) === auth.user.id)
   const listAccessibleBotIds = authResult => new Set([
     ...store.listGrantedBotIds(authResult.user.id),
     ...(hasPublicBotAccess(authResult) ? publicBotIds : []),
@@ -507,6 +517,7 @@ export function createEdgeRequestHandler({
         return sendError(res, 403, 'edge/csrf-required', 'Missing CSRF header.')
       }
       userId = authResult.user.id
+      const canCreateBot = authResult.authType === 'cookie' && typeof backend.createEdgeBot === 'function'
       tokenId = authResult.token?.id ?? null
       ip = authResult.ip
 
@@ -531,6 +542,10 @@ export function createEdgeRequestHandler({
             avatarShape: typeof bot.avatarShape === 'string' ? bot.avatarShape : null,
             isMain: Boolean(bot.isMain),
             pinned: bot.pinned === true,
+            hidden: bot.hidden === true,
+            canCopy: authResult.authType === 'cookie' && typeof backend.copyEdgeBot === 'function',
+            canManage: manages(authResult, bot.id),
+            canShare: manages(authResult, bot.id) && (!bot.isMain || isAdmin(authResult)),
             capabilities: Array.isArray(bot.capabilities) ? bot.capabilities : [],
             model: typeof bot.model === 'string' ? bot.model : '',
             running: Boolean(bot.running),
@@ -554,11 +569,78 @@ export function createEdgeRequestHandler({
         }
         return sendJson(res, 200, {
           user: { id: authResult.user.id, name: authResult.user.name },
+          canCreateBot,
+          isAdmin: isAdmin(authResult) && typeof backend.updateEdgeAdminSettings === 'function',
           writable: Boolean(hostState?.writable),
           revision: hostState?.revision ?? 0,
           bots,
           activeRuns,
         })
+      }
+
+      if (pathname === '/v1/bots' && method === 'POST' && canCreateBot) {
+        if (!backend.getHostState()?.writable) return sendError(res, 503, 'edge/host-read-only', '当前为只读模式。')
+        const body = await readJsonBody(req)
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return sendError(res, 400, 'edge/invalid-body', '请填写 Bot 信息。')
+        if (Object.keys(body).some(key => !['name', 'role', 'instructions'].includes(key))) {
+          return sendError(res, 403, 'edge/forbidden', '仅支持设置名称、角色和指令。')
+        }
+        const { name, role = '', instructions = '' } = body
+        if (typeof name !== 'string' || !name.trim() || name.length > 40 || typeof role !== 'string' || role.length > 24 || typeof instructions !== 'string' || instructions.length > 8000) {
+          return sendError(res, 400, 'edge/invalid-body', '名称须为 1–40 个字符，角色最多 24 个字符，指令最多 8000 个字符。')
+        }
+        const { id } = await backend.createEdgeBot({ name: name.trim(), role: role.trim(), instructions: instructions.trim() })
+        if (!store.claimBot(userId, id)) return sendError(res, 409, 'edge/claim-failed', 'Bot 已创建但授权失败，请联系管理员。')
+        return sendJson(res, 201, { id })
+      }
+
+      const management = /^\/v1\/bots\/([^/]+)(?:\/(copy|members|admin))?$/.exec(pathname)
+      if (management && authResult.authType === 'cookie') {
+        const botId = decodeURIComponent(management[1])
+        const action = management[2]
+        const missing = () => sendError(res, 404, 'edge/not-found', 'Bot not found.')
+        if (!canAccessBot(authResult, botId)) return missing()
+        const body = ['POST', 'PATCH', 'PUT'].includes(method) ? await readJsonBody(req) : {}
+        const bot = await backend.getBot(botId)
+        if (!bot || !canAccessBot(authResult, botId)) return missing()
+        if (action === 'admin' ? !isAdmin(authResult) : action !== 'copy' && !manages(authResult, botId)) return missing()
+        if (method !== 'GET' && !backend.getHostState()?.writable) return sendError(res, 503, 'edge/host-read-only', '当前为只读模式。')
+        if (action === 'copy' && method === 'POST' && typeof backend.copyEdgeBot === 'function') {
+          if (Object.keys(body).length !== 1 || typeof body.name !== 'string' || !body.name.trim() || body.name.length > 40) {
+            return sendError(res, 400, 'edge/invalid-body', '请只填写副本名称，最多 40 个字符。')
+          }
+          const { id } = await backend.copyEdgeBot(botId, body.name.trim())
+          if (!store.claimBot(userId, id)) return sendError(res, 409, 'edge/claim-failed', '副本已创建但授权失败，请联系管理员。')
+          return sendJson(res, 201, { id })
+        }
+        if (action === 'members' && (method === 'GET' || method === 'PUT')) {
+          if (bot.isMain && !isAdmin(authResult)) return missing()
+          if (method === 'PUT') {
+            const target = store.listBotMembers(botId).find(m => memberHandle(botId, m.id) === body.userId)
+            if (!target || typeof body.granted !== 'boolean' || (body.granted && !store.getUser(target.id)?.enabled)) {
+              return sendError(res, 400, 'edge/invalid-member', '请选择有效成员。')
+            }
+            if (target.id === userId || store.ownerOf(botId) === target.id) return sendError(res, 403, 'edge/forbidden', '不可更改自己或创建者的授权。')
+            store.setBotMember(botId, target.id, body.granted)
+          }
+          const members = store.listBotMembers(botId).map(({ id, name, granted, owner }) => ({
+            id: memberHandle(botId, id), name, granted, owner, self: id === userId,
+          }))
+          return sendJson(res, 200, { members })
+        }
+        if (action === 'admin' && method === 'PATCH' && typeof backend.updateEdgeAdminSettings === 'function') {
+          const data = await backend.updateEdgeAdminSettings(botId, body)
+          return sendJson(res, 200, attachEdgeGrants(data, authResult, botId))
+        }
+        if (!action && method === 'DELETE' && typeof backend.deleteEdgeBot === 'function') {
+          if (bot.isMain || bot.running || store.listActiveRunsByBot(botId).length) {
+            return sendError(res, 409, 'edge/bot-protected', '不能删除主 Bot 或正在运行的 Bot。')
+          }
+          await backend.deleteEdgeBot(botId)
+          store.clearBot(botId)
+          return sendJson(res, 200, { ok: true })
+        }
+        return missing()
       }
 
       // 3. POST /v1/bots/:botId/turns
@@ -631,7 +713,7 @@ export function createEdgeRequestHandler({
         return sendJson(res, 200, data)
       }
 
-      // 6b. Bot settings (delete Bot remains strictly forbidden -> 404)
+      // 6b. Ordinary settings never accept privileged fields, even from admins.
       const settingsMatch = /^\/v1\/bots\/([^/]+)\/settings$/.exec(pathname)
       if (settingsMatch) {
         const botId = decodeURIComponent(settingsMatch[1])
@@ -653,8 +735,11 @@ export function createEdgeRequestHandler({
           }
           const body = await readJsonBody(req)
           const restrictedKeys = ['permission', 'workDir', 'extraDirs', 'isMain', 'dshAccess']
+          if (Object.hasOwn(body, 'hidden') && (!manages(authResult, botId) || typeof body.hidden !== 'boolean' || (body.hidden && (await backend.getBot(botId))?.isMain))) {
+            return sendError(res, 403, 'edge/forbidden', '仅创建者或管理员可以隐藏非主 Bot。')
+          }
           if (body && typeof body === 'object' && restrictedKeys.some(key => Object.hasOwn(body, key) && body[key] !== undefined)) {
-            return sendError(res, 403, 'edge/forbidden', 'Permission, workspace directories, DSH access, and Main Bot role can only be changed in Desktop DSH.')
+            return sendError(res, 403, 'edge/forbidden', '请由管理员在管理设置中修改权限、工作目录与主 Bot 身份。')
           }
           const data = await backend.updateBotSettings(botId, body)
           if (!data) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
@@ -675,6 +760,15 @@ export function createEdgeRequestHandler({
           return sendError(res, 501, 'edge/not-supported', 'Bot capability management is not available on this backend.')
         }
         const body = await readJsonBody(req)
+        if (!isAdmin(authResult)) {
+          // Packs can include MCP servers. Only a known standalone skill is safe
+          // to mount through the ordinary member endpoint.
+          const settings = await backend.getBotSettings?.(botId)
+          if (!settings?.capabilities?.some(cap => cap.name === body.name && cap.kind === 'skill')) {
+            return sendError(res, 403, 'edge/forbidden', 'MCP 和能力包仅可由管理员配置。')
+          }
+        }
+        if (!canAccessBot(authResult, botId)) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
         const data = await backend.setBotCapability(botId, body)
         return sendJson(res, 200, attachEdgeGrants(data, authResult, botId))
       }

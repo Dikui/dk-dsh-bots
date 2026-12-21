@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
-import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess } from './bot-access-policy.js'
+import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
 import { textOf } from './text.js'
@@ -67,6 +67,33 @@ function clipPreview(text) {
   const flat = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (flat.length <= PREVIEW_MAX_LEN) return flat
   return `${flat.slice(0, PREVIEW_MAX_LEN)}…`
+}
+
+function botDeniesAllTools(bot) {
+  return normalizeDshAccess(bot?.dshAccess).deny.includes('*')
+}
+
+// A local-agent model runs its own CLI tools outside the DSH tool policy that
+// enforces dshAccess. Refuse to put such a model on a Bot whose access is
+// restricted that way: it would bypass deny: ['*'].
+function isLocalAgentModel(rt, ref) {
+  if (typeof ref !== 'string' || ref === '') return false
+  try {
+    if (rt.isLocalAgentRef?.(ref) === true) return true
+  } catch { /* fall through to the other local-agent checks */ }
+  try {
+    if (rt.localAgentBadge?.(ref) !== undefined) return true
+  } catch { /* fall through */ }
+  // Local-agent routes live under `local-`; the API uses this prefix even when
+  // the host exposes only the inert legacy local-agent stubs.
+  const direct = ref.startsWith('dk-bots:') ? ref.slice('dk-bots:'.length) : ref
+  const provider = direct.split('/')[0]
+  if (provider.startsWith('local-')) return true
+  try {
+    return rt.isLocalAgentRoute?.(provider) === true
+  } catch {
+    return false
+  }
 }
 
 export function encodeMessageCursor(sessionId, seq) {
@@ -215,6 +242,7 @@ function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
     avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
     isMain,
     pinned: bot.pinned === true,
+    hidden: bot.hidden === true,
     capabilities,
     model,
     running: Boolean(work) || rt.live?.get?.(sessionId)?.turn !== undefined,
@@ -827,14 +855,83 @@ export function createRtBackend(rt) {
     return backendError(error?.message || 'Invalid request', typeof error?.code === 'string' ? error.code : 'bot/invalid', 400)
   }
 
-  async function requireWritableBot(botId) {
+  async function requireWritableHost() {
     await ensureLoaded()
     const readOnly = rt.readOnly?.()
     if (readOnly !== undefined) throw backendError(readOnly, 'bot/read-only', 503)
+  }
+
+  async function createEdgeBot({ name, role, instructions }) {
+    await requireWritableHost()
+    // Remote creators cannot opt into host tools or choose a workspace.
+    let bot
+    try {
+      bot = await rt.createBot({
+        name, role, instructions,
+        dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+      })
+    } catch (error) {
+      if (error?.message?.includes('already exists')) throw backendError('名称已被使用，请换一个名称。', 'bot/name-taken', 409)
+      rt.warn?.('ds-bot: edge creation failed: %s', error?.message)
+      throw backendError('创建失败，请检查 Bot 名称和默认模型配置。', 'bot/invalid', 400)
+    }
+    // The default model must not be a local agent: it would run CLI tools
+    // outside the dshAccess policy that the Edge restriction relies on.
+    if (isLocalAgentModel(rt, bot?.model) || isLocalAgentModel(rt, bot?.appliedModel)) {
+      try { await rt.deleteBot?.(bot.id) } catch { /* best effort; creation is refused below */ }
+      throw backendError('Edge Bots cannot use a local-agent model.', 'bot/refused', 403)
+    }
+    return { id: bot.id }
+  }
+
+  async function requireWritableBot(botId) {
+    await requireWritableHost()
     const id = String(botId ?? '')
     const bot = rt.botOf?.(id)
     if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
     return { id, bot }
+  }
+
+  function botIsActive(id, bot) {
+    if (bot?.running === true) return true
+    if (rt.workView?.()?.[id]) return true
+    const sessions = [rt.chatOf?.(id), ...(typeof rt.groupSessionsOf === 'function' ? rt.groupSessionsOf(id) ?? [] : [])]
+      .filter(sessionId => typeof sessionId === 'string' && sessionId !== '')
+    return sessions.some(sessionId => activeTurns.has(sessionId) || rt.live?.get?.(sessionId)?.turn !== undefined)
+  }
+
+  async function copyEdgeBot(botId, name) {
+    const { bot } = await requireWritableBot(botId)
+    const copyName = typeof name === 'string' ? name.trim() : ''
+    if (copyName === '') throw backendError('请填写副本名称。', 'bot/invalid', 400)
+    if (copyName.length > 40) throw backendError('副本名称最多 40 个字符。', 'bot/invalid', 400)
+    // A copy keeps only the profile text; secrets, tools, permissions and the
+    // workspace stay with the source Bot.
+    return createEdgeBot({
+      name: copyName,
+      role: typeof bot.role === 'string' ? bot.role : '',
+      instructions: typeof bot.instructions === 'string' ? bot.instructions : '',
+    })
+  }
+
+  async function deleteEdgeBot(botId) {
+    const { id, bot } = await requireWritableBot(botId)
+    const mainIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : []
+    const isMain = typeof rt.isMain === 'function' ? rt.isMain(id) === true : mainIds.includes(id)
+    if (isMain) throw backendError('主 Bot 不能删除，请先取消其主 Bot 身份。', 'bot/refused', 403)
+    if (botIsActive(id, bot)) throw backendError('正在运行的 Bot 不能删除。', 'bot/busy', 409)
+    if (typeof rt.deleteBot !== 'function') {
+      throw backendError('Deleting a Bot is unavailable on this host.', 'bot/not-found', 501)
+    }
+    try {
+      await rt.deleteBot(id)
+    } catch (error) {
+      if (/Main Bot cannot be deleted/i.test(String(error?.message ?? ''))) {
+        throw backendError(error.message, 'bot/refused', 403)
+      }
+      throw wrapBackendActionError(error)
+    }
+    return { ok: true }
   }
 
   async function getBotSettings(botId) {
@@ -918,7 +1015,7 @@ export function createRtBackend(rt) {
     }
   }
 
-const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraDirs', 'isMain', 'dshAccess'])
+  const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraDirs', 'isMain', 'dshAccess'])
 
   async function updateBotSettings(botId, patch = {}) {
     const { id, bot } = await requireWritableBot(botId)
@@ -934,6 +1031,9 @@ const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraD
       if (Object.hasOwn(patch, key) && patch[key] !== undefined) {
         botPatch[key] = patch[key]
       }
+    }
+    if (isLocalAgentModel(rt, botPatch.model) && botDeniesAllTools(bot)) {
+      throw backendError('此 Bot 禁止了全部工具，不能改用本地代理模型。', 'bot/refused', 403)
     }
     if (Object.hasOwn(patch, 'avatar')) {
       if (patch.avatar === null) {
@@ -961,17 +1061,77 @@ const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraD
     return getBotSettings(id)
   }
 
+  async function updateEdgeAdminSettings(botId, patch = {}) {
+    const { id, bot } = await requireWritableBot(botId)
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+      throw backendError('Invalid admin settings.', 'bot/invalid', 400)
+    }
+    if (Object.keys(patch).some(key => !RESTRICTED_SETTINGS_KEYS.includes(key))) {
+      throw backendError('管理设置只能修改权限、工作目录、附加目录、主 Bot 身份和 DSH 访问策略。', 'bot/refused', 403)
+    }
+    const botPatch = {}
+    for (const key of ['permission', 'workDir', 'extraDirs', 'dshAccess']) {
+      if (Object.hasOwn(patch, key) && patch[key] !== undefined) {
+        if (key === 'dshAccess' && patch[key] !== null) {
+          try {
+            validateDshAccessInput(patch[key])
+          } catch (error) {
+            throw backendError(error.message, 'bot/invalid', 400)
+          }
+        }
+        botPatch[key] = patch[key]
+      }
+    }
+    const hasMain = Object.hasOwn(patch, 'isMain') && patch.isMain !== undefined
+    if (hasMain && typeof patch.isMain !== 'boolean') {
+      throw backendError('isMain must be a boolean.', 'bot/invalid', 400)
+    }
+    const nextDshAccess = Object.hasOwn(botPatch, 'dshAccess') ? botPatch.dshAccess : bot.dshAccess
+    if (botDeniesAllTools({ dshAccess: nextDshAccess })
+      && (isLocalAgentModel(rt, bot.model) || isLocalAgentModel(rt, bot.appliedModel))) {
+      throw backendError('本地代理模型会绕过 DSH 工具禁令，不能为该 Bot 启用此策略。', 'bot/refused', 403)
+    }
+    if (hasMain && patch.isMain === false) {
+      const mainIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : undefined
+      const isMain = typeof rt.isMain === 'function' ? rt.isMain(id) === true : mainIds?.includes(id) === true
+      if (isMain && mainIds !== undefined && mainIds.length <= 1) {
+        throw backendError('团队至少需要一个主 Bot。', 'bot/refused', 403)
+      }
+    }
+    try {
+      if (Object.keys(botPatch).length > 0) await rt.updateBot(id, botPatch)
+      if (hasMain && typeof rt.setMain === 'function') await rt.setMain(id, patch.isMain)
+      else if (hasMain) throw new Error('Changing the Main Bot role is unavailable on this host.')
+    } catch (error) {
+      throw wrapBackendActionError(error)
+    }
+    return getBotSettings(id)
+  }
+
   async function setBotCapability(botId, body = {}) {
-    const { id } = await requireWritableBot(botId)
+    const { id, bot } = await requireWritableBot(botId)
     if (typeof rt.capabilityEndpoint !== 'function') {
       throw backendError('Capabilities are unavailable on this host.', 'bot/not-found', 501)
     }
-    const mode = body.mode === 'catalog' ? 'catalog' : body.mode === 'always' ? 'always' : undefined
+    if (typeof body.attached !== 'boolean') {
+      throw backendError('attached must be a boolean.', 'bot/invalid', 400)
+    }
+    if (body.mode !== undefined && body.mode !== 'always' && body.mode !== 'catalog') {
+      throw backendError('Capability mode must be always or catalog.', 'bot/invalid', 400)
+    }
+    const name = String(body.name ?? '')
+    if (name.trim() === '') throw backendError('请选择要变更的能力。', 'bot/invalid', 400)
+    // A fully denied Bot has no use for a capability; mounting one would still
+    // launch MCP processes and grow the attack surface behind deny: ['*'].
+    if (body.attached && botDeniesAllTools(bot)) {
+      throw backendError('此 Bot 禁止了全部工具，不能附加能力。', 'bot/refused', 403)
+    }
+    const mode = body.mode
     try {
       await rt.capabilityEndpoint('bot-capability', {
         botId: id,
-        name: String(body.name ?? ''),
-        attached: body.attached === true,
+        name,
+        attached: body.attached,
         ...(mode ? { mode } : {}),
       })
     } catch (error) {
@@ -1118,10 +1278,14 @@ const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraD
       return () => leaseListeners.delete(listener)
     },
     getUiKit: () => UI_KIT,
+    createEdgeBot,
+    copyEdgeBot,
+    deleteEdgeBot,
     listBots,
     getBot,
     getBotSettings,
     updateBotSettings,
+    updateEdgeAdminSettings,
     setBotCapability,
     listBotMemory,
     mutateBotMemory,

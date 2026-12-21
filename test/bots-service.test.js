@@ -15,6 +15,21 @@ import {
   install as installBotsService,
 } from '../src/host/bots-service.js'
 
+test('Edge creation restricts host tools and ignores caller-supplied privileges', async () => {
+  let options
+  const rt = {
+    ctx: { on: () => () => {} }, state: {}, load: async () => {},
+    createBot: async input => { options = input; return { id: 'b1', workDir: '/private' } },
+  }
+  const backend = createRtBackend(rt)
+  const fields = { name: 'Helper', role: '研究', instructions: '简洁回答' }
+  assert.deepEqual(await backend.createEdgeBot({ ...fields, main: true, workDir: '/', permission: 'full' }), { id: 'b1' })
+  assert.deepEqual(options, { ...fields, dshAccess: { mode: 'restrict', skills: false, deny: ['*'] } })
+  rt.readOnly = () => 'read-only'
+  await assert.rejects(backend.createEdgeBot(fields), { status: 503 })
+  backend.dispose()
+})
+
 test('bots-service provides dkBots Cordis service, strips sensitive fields, and exposes UI kit', async () => {
   const cur = encodeMessageCursor('sess-1', 12)
   assert.deepEqual(decodeMessageCursor(cur), { sessionId: 'sess-1', afterSeq: 12 })
@@ -390,6 +405,293 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
     () => backend.mutateBotSchedule('b1', { action: 'delete', id: 't2' }),
     (err) => err.status === 404,
   )
+  backend.dispose()
+})
+
+test('Edge copy, delete, admin settings, and hidden flags stay on safe roster APIs', async () => {
+  const createCalls = []
+  const updateCalls = []
+  const mainCalls = []
+  const flagCalls = []
+  const deleteCalls = []
+  const state = {
+    revision: 1,
+    mainBotIds: ['b1'],
+    bots: {
+      b1: {
+        id: 'b1', name: 'Chief', role: 'Lead', instructions: 'Lead the team',
+        permission: 'workspace', workDir: '/srv/work', extraDirs: ['/srv/extra'],
+        model: 'p/m1', dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+      },
+      b2: {
+        id: 'b2', name: 'Helper', role: 'Writer', instructions: 'Be clear',
+        permission: 'full', workDir: '/srv/private', extraDirs: ['/etc'],
+        capabilities: ['mcp-a'], secret: 'MUST_NOT_COPY', model: 'p/m1',
+      },
+    },
+  }
+  const rt = {
+    ctx: { on: () => () => {} },
+    state,
+    load: async () => {},
+    readOnly: () => undefined,
+    botOf: id => state.bots[id],
+    chatOf: id => `sess-${id}`,
+    workView: () => ({}),
+    live: new Map(),
+    isMain: id => state.mainBotIds.includes(id),
+    createBot: async (input) => {
+      createCalls.push(input)
+      const bot = {
+        id: `b${createCalls.length + 2}`,
+        name: input.name,
+        role: input.role,
+        instructions: input.instructions,
+        dshAccess: input.dshAccess,
+      }
+      state.bots[bot.id] = bot
+      return bot
+    },
+    updateBot: async (id, patch) => {
+      updateCalls.push({ id, patch })
+      Object.assign(state.bots[id], patch)
+    },
+    setMain: async (id, main) => {
+      mainCalls.push([id, main])
+      const others = state.mainBotIds.filter(other => other !== id)
+      state.mainBotIds = main ? [...others, id] : others
+    },
+    setFlags: async (id, flags) => {
+      flagCalls.push({ id, flags })
+      Object.assign(state.bots[id], flags)
+    },
+    deleteBot: async (id) => {
+      deleteCalls.push(id)
+      delete state.bots[id]
+    },
+    cachedCatalog: () => [{ ref: 'p/m1', provider: 'p', providerName: 'P', id: 'm1', name: 'M1' }],
+    cachedDefault: () => 'p/m1',
+    permissionCatalog: () => ({ defaultPreset: 'workspace', options: [] }),
+    capabilityLibraryView: () => [],
+    secretsView: () => [],
+  }
+  const backend = createRtBackend(rt)
+
+  assert.deepEqual(await backend.copyEdgeBot('b2', 'Copy'), { id: 'b3' })
+  assert.deepEqual(createCalls, [{
+    name: 'Copy', role: 'Writer', instructions: 'Be clear',
+    dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+  }])
+  assert.equal(JSON.stringify(createCalls).includes('MUST_NOT_COPY'), false)
+  assert.equal(Object.hasOwn(state.bots.b3, 'permission'), false)
+  assert.equal(Object.hasOwn(state.bots.b3, 'workDir'), false)
+  assert.equal(Object.hasOwn(state.bots.b3, 'capabilities'), false)
+
+  await backend.updateBotSettings('b3', { hidden: true })
+  assert.deepEqual(flagCalls, [{ id: 'b3', flags: { hidden: true } }])
+  assert.equal((await backend.getBot('b3')).hidden, true)
+  assert.equal((await backend.listBots()).find(bot => bot.id === 'b3').hidden, true)
+  assert.equal((await backend.getBotSettings('b3')).bot.hidden, true)
+
+  await assert.rejects(
+    () => backend.deleteEdgeBot('b1'),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.deepEqual(deleteCalls, [])
+  rt.workView = () => ({ b2: { since: 1 } })
+  await assert.rejects(
+    () => backend.deleteEdgeBot('b2'),
+    err => err.code === 'bot/busy' && err.status === 409,
+  )
+  assert.deepEqual(deleteCalls, [])
+  rt.workView = () => ({})
+  assert.deepEqual(await backend.deleteEdgeBot('b2'), { ok: true })
+  assert.deepEqual(deleteCalls, ['b2'])
+
+  const adminPatch = {
+    permission: 'ask',
+    workDir: '/srv/new-work',
+    extraDirs: ['/srv/new-extra'],
+    dshAccess: { mode: 'restrict', skills: true, deny: ['mcp:x'] },
+    isMain: true,
+  }
+  const adminSettings = await backend.updateEdgeAdminSettings('b1', adminPatch)
+  assert.deepEqual(updateCalls.at(-1), {
+    id: 'b1',
+    patch: {
+      permission: 'ask',
+      workDir: '/srv/new-work',
+      extraDirs: ['/srv/new-extra'],
+      dshAccess: adminPatch.dshAccess,
+    },
+  })
+  assert.deepEqual(mainCalls, [['b1', true]])
+  assert.equal(adminSettings.bot.permission, 'ask')
+  assert.equal(adminSettings.bot.workDir, '/srv/new-work')
+  assert.deepEqual(adminSettings.bot.extraDirs, ['/srv/new-extra'])
+  assert.deepEqual(adminSettings.bot.dshAccess, { mode: 'restrict', skills: true, deny: ['mcp:x'], allow: [] })
+  assert.equal(adminSettings.bot.isMain, true)
+
+  const updatesBefore = updateCalls.length
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('b1', { model: 'local/agent' }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('b1', { dshAccess: { mode: 'nope' } }),
+    err => err.code === 'bot/invalid' && err.status === 400,
+  )
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('b1', { isMain: 'yes' }),
+    err => err.code === 'bot/invalid' && err.status === 400,
+  )
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('b1', { isMain: false }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.equal(updateCalls.length, updatesBefore)
+  assert.deepEqual(mainCalls, [['b1', true]])
+  backend.dispose()
+})
+
+test('Edge local-agent models cannot bypass deny-all access and capability attach is guarded', async () => {
+  const state = {
+    revision: 1,
+    mainBotIds: [],
+    bots: {
+      restricted: {
+        id: 'restricted', name: 'Edge', role: '', instructions: '', model: 'p/m1',
+        dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+      },
+      open: { id: 'open', name: 'Open', role: '', instructions: '', model: 'p/m1' },
+      local: {
+        id: 'local', name: 'Local', role: '', instructions: '',
+        model: 'local/agent', appliedModel: 'local/agent',
+      },
+    },
+  }
+  const updateCalls = []
+  const endpointCalls = []
+  const rt = {
+    ctx: { on: () => () => {} },
+    state,
+    load: async () => {},
+    readOnly: () => undefined,
+    botOf: id => state.bots[id],
+    chatOf: id => `sess-${id}`,
+    workView: () => ({}),
+    live: new Map(),
+    isLocalAgentRef: ref => typeof ref === 'string' && ref.startsWith('local/'),
+    isMain: () => false,
+    updateBot: async (id, patch) => {
+      updateCalls.push({ id, patch })
+      Object.assign(state.bots[id], patch)
+    },
+    setMain: async () => {},
+    setFlags: async () => {},
+    capabilityEndpoint: async (endpoint, body) => { endpointCalls.push({ endpoint, body }) },
+    cachedCatalog: () => [],
+    cachedDefault: () => null,
+    permissionCatalog: () => ({ defaultPreset: 'workspace', options: [] }),
+    capabilityLibraryView: () => [],
+    secretsView: () => [],
+  }
+  const backend = createRtBackend(rt)
+
+  await assert.rejects(
+    () => backend.updateBotSettings('restricted', { model: 'local/agent', changeEngine: true }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.equal(updateCalls.length, 0)
+  await backend.updateBotSettings('open', { model: 'local/agent', changeEngine: true })
+  assert.deepEqual(updateCalls, [{ id: 'open', patch: { model: 'local/agent', changeEngine: true } }])
+
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('local', { dshAccess: { mode: 'restrict', skills: false, deny: ['*'] } }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.equal(updateCalls.length, 1)
+  state.bots.local.dshAccess = { mode: 'restrict', skills: false, deny: ['*'] }
+  await assert.rejects(
+    () => backend.updateEdgeAdminSettings('local', { permission: 'ask' }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.equal(updateCalls.length, 1)
+
+  await assert.rejects(
+    () => backend.setBotCapability('restricted', { name: 'mcp-a', attached: true }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.deepEqual(endpointCalls, [])
+  await backend.setBotCapability('open', { name: 'mcp-a', attached: true })
+  assert.deepEqual(endpointCalls, [{
+    endpoint: 'bot-capability',
+    body: { botId: 'open', name: 'mcp-a', attached: true },
+  }])
+  await assert.rejects(
+    () => backend.setBotCapability('open', { name: 'mcp-a', attached: 'yes' }),
+    err => err.code === 'bot/invalid' && err.status === 400,
+  )
+  await assert.rejects(
+    () => backend.setBotCapability('open', { name: 'mcp-a', attached: true, mode: 'sometimes' }),
+    err => err.code === 'bot/invalid' && err.status === 400,
+  )
+
+  const createDeleteCalls = []
+  const localDefaultRt = {
+    ctx: { on: () => () => {} },
+    state: { revision: 1, mainBotIds: [], bots: {} },
+    load: async () => {},
+    readOnly: () => undefined,
+    isLocalAgentRef: ref => typeof ref === 'string' && ref.startsWith('local/'),
+    createBot: async (input) => {
+      const bot = { id: 'local-edge', model: 'local/agent', ...input }
+      localDefaultRt.state.bots[bot.id] = bot
+      return bot
+    },
+    deleteBot: async (id) => {
+      createDeleteCalls.push(id)
+      delete localDefaultRt.state.bots[id]
+    },
+    warn: () => {},
+  }
+  const localDefaultBackend = createRtBackend(localDefaultRt)
+  await assert.rejects(
+    () => localDefaultBackend.createEdgeBot({ name: 'Local Edge', role: '', instructions: '' }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.deepEqual(createDeleteCalls, ['local-edge'])
+  assert.equal(localDefaultRt.state.bots['local-edge'], undefined)
+  localDefaultBackend.dispose()
+
+  const legacyStubCalls = []
+  const legacyStubRt = {
+    ctx: { on: () => () => {} },
+    state: { revision: 1, mainBotIds: [], bots: {} },
+    load: async () => {},
+    readOnly: () => undefined,
+    isLocalAgentRef: () => false,
+    isLocalAgentRoute: () => false,
+    localAgentBadge: () => undefined,
+    createBot: async () => {
+      const bot = { id: 'legacy-local-edge', model: 'local-codex-cli/default' }
+      legacyStubRt.state.bots[bot.id] = bot
+      return bot
+    },
+    deleteBot: async (id) => {
+      legacyStubCalls.push(id)
+      delete legacyStubRt.state.bots[id]
+    },
+    warn: () => {},
+  }
+  const legacyStubBackend = createRtBackend(legacyStubRt)
+  await assert.rejects(
+    () => legacyStubBackend.createEdgeBot({ name: 'Legacy Local', role: '', instructions: '' }),
+    err => err.code === 'bot/refused' && err.status === 403,
+  )
+  assert.deepEqual(legacyStubCalls, ['legacy-local-edge'])
+  assert.equal(legacyStubRt.state.bots['legacy-local-edge'], undefined)
+  legacyStubBackend.dispose()
   backend.dispose()
 })
 

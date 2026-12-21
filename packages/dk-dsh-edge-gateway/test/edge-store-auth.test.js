@@ -259,3 +259,103 @@ test('unlimited (0) rate limit, ensureFeishuUser lifecycle, and updateUserQuotas
   assert.equal(stillDisabled.user.enabled, false)
   assert.equal(stillDisabled.user.name, '张三丰')
 })
+
+test('admin flag defaults to none, persists across store restarts, and supports setAdmin', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-admin-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const first = createGatewayStore(dbPath)
+  try {
+    const user = first.createUser({ id: 'alice', name: 'Alice' })
+    assert.equal(user.admin, false)
+    assert.equal(first.isAdmin('alice'), false)
+    assert.equal(first.isAdmin('missing'), false)
+    assert.equal(first.setAdmin('missing', true), false)
+    assert.equal(first.setAdmin('alice', true), true)
+    assert.equal(first.isAdmin('alice'), true)
+    assert.equal(first.getUser('alice').admin, true)
+  } finally {
+    first.close()
+  }
+
+  const reopened = createGatewayStore(dbPath)
+  try {
+    assert.equal(reopened.isAdmin('alice'), true)
+    assert.equal(reopened.setAdmin('alice', false), true)
+    assert.equal(reopened.isAdmin('alice'), false)
+  } finally {
+    reopened.close()
+  }
+})
+
+test('bot ownership: atomic private claim, member grants, disabled grantees, and clearBot', (t) => {
+  const { store } = withTempStore(t)
+  store.createUser({ id: 'u1', name: 'Alice' })
+  store.createUser({ id: 'u2', name: 'Bob' })
+  store.createUser({ id: 'u3', name: 'Carol' })
+  assert.equal(store.setUserEnabled('u3', false), true)
+
+  assert.equal(store.claimBot('u1', 'b1'), true)
+  assert.equal(store.ownerOf('b1'), 'u1')
+  assert.equal(store.ownerOf('missing'), null)
+  assert.equal(store.hasGrant('u1', 'b1'), true)
+  // A freshly claimed bot is private and has no sender-name prefix implication.
+  assert.equal(store.isBotShared('b1'), false)
+
+  // Reject nonexistent/disabled claim targets and foreign claims without partial writes.
+  assert.equal(store.claimBot('ghost', 'b2'), false)
+  assert.equal(store.ownerOf('b2'), null)
+  assert.equal(store.hasGrant('ghost', 'b2'), false)
+  assert.equal(store.claimBot('u3', 'b2'), false)
+  assert.equal(store.ownerOf('b2'), null)
+  assert.equal(store.hasGrant('u3', 'b2'), false)
+  assert.equal(store.claimBot('u2', 'b1'), false)
+  assert.equal(store.ownerOf('b1'), 'u1')
+  assert.equal(store.hasGrant('u2', 'b1'), false)
+
+  assert.deepEqual(store.listBotMembers('b1'), [
+    { id: 'u1', name: 'Alice', granted: true, owner: true },
+    { id: 'u2', name: 'Bob', granted: false, owner: false },
+  ])
+
+  // Nonexistent/disabled grant targets are rejected; enabled members can be granted.
+  assert.equal(store.setBotMember('b1', 'ghost', true), false)
+  assert.equal(store.hasGrant('ghost', 'b1'), false)
+  assert.equal(store.setBotMember('b1', 'u3', true), false)
+  assert.equal(store.hasGrant('u3', 'b1'), false)
+  assert.equal(store.grantBot({ userId: 'u3', botId: 'b1' }), false)
+  assert.equal(store.hasGrant('u3', 'b1'), false)
+  assert.equal(store.setBotMember('b1', 'u2', true), true)
+  assert.equal(store.hasGrant('u2', 'b1'), true)
+  // Multiple members on a bot that started private keep shared-sender formatting/privacy behavior.
+  assert.equal(store.isBotShared('b1'), true)
+
+  // Owner membership cannot be revoked through either API.
+  assert.equal(store.setBotMember('b1', 'u1', false), false)
+  assert.equal(store.revokeGrant('u1', 'b1'), false)
+  assert.equal(store.hasGrant('u1', 'b1'), true)
+  assert.equal(store.ownerOf('b1'), 'u1')
+
+  // Disabled grantees remain listed so admins can see/revoke them; disabled non-grantees do not.
+  assert.equal(store.setUserEnabled('u2', false), true)
+  assert.deepEqual(store.listBotMembers('b1'), [
+    { id: 'u1', name: 'Alice', granted: true, owner: true },
+    { id: 'u2', name: 'Bob', granted: true, owner: false },
+  ])
+  assert.equal(store.setBotMember('b1', 'u2', false), true)
+  assert.equal(store.hasGrant('u2', 'b1'), false)
+  assert.deepEqual(store.listBotMembers('b1'), [
+    { id: 'u1', name: 'Alice', granted: true, owner: true },
+  ])
+  assert.equal(store.isBotShared('b1'), false)
+
+  assert.equal(store.clearBot('b1'), true)
+  assert.equal(store.ownerOf('b1'), null)
+  assert.equal(store.hasGrant('u1', 'b1'), false)
+  assert.equal(store.isBotShared('b1'), false)
+  assert.deepEqual(store.listBotMembers('b1'), [
+    { id: 'u1', name: 'Alice', granted: false, owner: false },
+  ])
+  assert.equal(store.clearBot('b1'), false)
+})

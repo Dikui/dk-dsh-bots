@@ -145,6 +145,7 @@ Commands:
   user list
   user enable --id <id>
   user disable --id <id>
+  user admin --id <id> [--enable|--disable]
   user bind-feishu --id <id> --open-id <ou_...>
   user unbind-feishu --id <id>
   session revoke --user <userId>
@@ -489,6 +490,23 @@ async function main() {
         print(JSON.stringify({ ok: true, id: flags.id, enabled: action === 'enable' }))
         return
       }
+      if (action === 'admin') {
+        const userId = required(flags, 'id')
+        if (flags.enable === true && flags.disable === true) {
+          throw new Error('Cannot specify both --enable and --disable')
+        }
+        const current = store.getUser(userId)
+        if (!current) throw new Error('User not found')
+        const admin = flags.enable === true
+          ? true
+          : flags.disable === true
+            ? false
+            : current.admin === true
+        const ok = store.setAdmin(userId, admin)
+        if (!ok) throw new Error('User not found')
+        print(JSON.stringify({ ok: true, id: userId, admin }))
+        return
+      }
       if (action === 'bind-feishu') {
         const userId = required(flags, 'id')
         const rawOpenId = required(flags, 'open-id')
@@ -548,9 +566,12 @@ async function main() {
     if (group === 'grant') {
       if (action === 'add') {
         const userId = required(flags, 'user')
-        if (!store.getUser(userId)) throw new Error(`Unknown user: ${userId}`)
+        const user = store.getUser(userId)
+        if (!user) throw new Error(`Unknown user: ${userId}`)
+        if (!user.enabled) throw new Error(`User is disabled: ${userId}`)
         const botId = required(flags, 'bot')
-        store.grantBot({ userId, botId, shared: flags.shared === true })
+        const ok = store.grantBot({ userId, botId, shared: flags.shared === true })
+        if (!ok) throw new Error(`Cannot grant bot to user: ${userId}`)
         print(JSON.stringify({ ok: true, userId, botId, shared: flags.shared === true }))
         return
       }
@@ -561,9 +582,12 @@ async function main() {
         return
       }
       if (action === 'revoke') {
-        const ok = store.revokeGrant(required(flags, 'user'), required(flags, 'bot'))
+        const userId = required(flags, 'user')
+        const botId = required(flags, 'bot')
+        if (store.ownerOf(botId) === userId) throw new Error('Cannot revoke bot owner')
+        const ok = store.revokeGrant(userId, botId)
         if (!ok) throw new Error('Grant not found')
-        print(JSON.stringify({ ok: true, userId: flags.user, botId: flags.bot }))
+        print(JSON.stringify({ ok: true, userId, botId }))
         return
       }
     }

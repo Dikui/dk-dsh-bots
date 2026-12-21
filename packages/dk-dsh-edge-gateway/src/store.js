@@ -63,6 +63,7 @@ export function createGatewayStore(dbPath) {
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       enabled INTEGER NOT NULL DEFAULT 1,
+      is_admin INTEGER NOT NULL DEFAULT 0,
       rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
       daily_quota INTEGER NOT NULL DEFAULT 200,
       max_concurrent_runs INTEGER NOT NULL DEFAULT 4,
@@ -90,6 +91,13 @@ export function createGatewayStore(dbPath) {
       PRIMARY KEY (user_id, bot_id)
     );
     CREATE INDEX IF NOT EXISTS idx_bot_grants_bot ON bot_grants(bot_id);
+
+    CREATE TABLE IF NOT EXISTS bot_owners (
+      bot_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bot_owners_user ON bot_owners(user_id);
 
     CREATE TABLE IF NOT EXISTS runs (
       run_id TEXT PRIMARY KEY,
@@ -158,12 +166,16 @@ export function createGatewayStore(dbPath) {
   try {
     db.exec('ALTER TABLE users ADD COLUMN feishu_open_id TEXT')
   } catch { /* column already exists */ }
+  // Schema upgrade for pre-existing databases created before users.is_admin was added.
+  try {
+    db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0')
+  } catch { /* column already exists */ }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_feishu_open_id ON users(feishu_open_id) WHERE feishu_open_id IS NOT NULL')
 
   const stmts = {
     insertUser: db.prepare(`
-      INSERT INTO users (id, name, enabled, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, name, enabled, is_admin, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     insertFeishuUser: db.prepare(`
       INSERT INTO users (id, name, enabled, feishu_open_id, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
@@ -191,6 +203,8 @@ export function createGatewayStore(dbPath) {
     pruneExpiredWebSessions: db.prepare('DELETE FROM web_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL'),
     listUsers: db.prepare('SELECT * FROM users ORDER BY created_at ASC, id ASC'),
     setUserEnabled: db.prepare('UPDATE users SET enabled = ?, updated_at = ? WHERE id = ?'),
+    getIsAdmin: db.prepare('SELECT is_admin FROM users WHERE id = ?'),
+    setUserAdmin: db.prepare('UPDATE users SET is_admin = ?, updated_at = ? WHERE id = ?'),
 
     insertToken: db.prepare(`
       INSERT INTO tokens (id, user_id, label, token_hash, token_prefix, created_at)
@@ -207,11 +221,31 @@ export function createGatewayStore(dbPath) {
       VALUES (?, ?, ?, ?)
       ON CONFLICT (user_id, bot_id) DO UPDATE SET shared = excluded.shared
     `),
+    insertGrantIfAbsent: db.prepare(`
+      INSERT INTO bot_grants (user_id, bot_id, shared, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id, bot_id) DO NOTHING
+    `),
     deleteGrant: db.prepare('DELETE FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
+    deleteGrantsForBot: db.prepare('DELETE FROM bot_grants WHERE bot_id = ?'),
     getGrant: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
     listGrantsByUser: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? ORDER BY created_at ASC'),
     listAllGrants: db.prepare('SELECT * FROM bot_grants ORDER BY user_id ASC, bot_id ASC'),
     countGrantsForBot: db.prepare('SELECT COUNT(*) AS cnt, MAX(shared) AS shared_flag FROM bot_grants WHERE bot_id = ?'),
+    getBotOwner: db.prepare('SELECT user_id FROM bot_owners WHERE bot_id = ?'),
+    insertBotOwnerIfAbsent: db.prepare(`
+      INSERT INTO bot_owners (bot_id, user_id, created_at)
+      VALUES (?, ?, ?)
+      ON CONFLICT (bot_id) DO NOTHING
+    `),
+    deleteBotOwner: db.prepare('DELETE FROM bot_owners WHERE bot_id = ?'),
+    listBotMembers: db.prepare(`
+      SELECT u.id, u.name, (g.user_id IS NOT NULL) AS granted
+      FROM users u
+      LEFT JOIN bot_grants g ON g.user_id = u.id AND g.bot_id = ?
+      WHERE u.enabled = 1 OR g.user_id IS NOT NULL
+      ORDER BY u.created_at ASC, u.id ASC
+    `),
 
     insertRun: db.prepare(`
       INSERT INTO runs (
@@ -276,6 +310,7 @@ export function createGatewayStore(dbPath) {
     id: row.id,
     name: row.name,
     enabled: row.enabled === 1,
+    admin: row.is_admin === 1,
     feishuOpenId: row.feishu_open_id ?? null,
     rateLimitPerMin: row.rate_limit_per_min,
     dailyQuota: row.daily_quota,
@@ -318,9 +353,9 @@ export function createGatewayStore(dbPath) {
     dbPath,
     close: () => db.close(),
 
-    createUser({ id, name, rateLimitPerMin = 30, dailyQuota = 200, maxConcurrentRuns = 4 }) {
+    createUser({ id, name, admin = false, rateLimitPerMin = 30, dailyQuota = 200, maxConcurrentRuns = 4 }) {
       const now = Date.now()
-      stmts.insertUser.run(id, name, 1, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
+      stmts.insertUser.run(id, name, 1, admin ? 1 : 0, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
       return mapUser(stmts.getUser.get(id))
     },
     getUser: id => mapUser(stmts.getUser.get(id)),
@@ -328,6 +363,13 @@ export function createGatewayStore(dbPath) {
     setUserEnabled(id, enabled) {
       const res = stmts.setUserEnabled.run(enabled ? 1 : 0, Date.now(), id)
       return res.changes > 0
+    },
+    isAdmin(userId) {
+      const row = stmts.getIsAdmin.get(userId)
+      return Boolean(row && row.is_admin === 1)
+    },
+    setAdmin(userId, admin) {
+      return stmts.setUserAdmin.run(admin ? 1 : 0, Date.now(), userId).changes > 0
     },
     updateUserName(id, name) {
       const cleanName = typeof name === 'string' ? name.trim() : ''
@@ -475,9 +517,16 @@ export function createGatewayStore(dbPath) {
     touchToken: tokenId => stmts.touchToken.run(Date.now(), tokenId),
 
     grantBot({ userId, botId, shared = false }) {
+      const user = stmts.getUser.get(userId)
+      if (!user || user.enabled !== 1) return false
       stmts.upsertGrant.run(userId, botId, shared ? 1 : 0, Date.now())
+      return true
     },
-    revokeGrant: (userId, botId) => stmts.deleteGrant.run(userId, botId).changes > 0,
+    revokeGrant: (userId, botId) => {
+      const owner = stmts.getBotOwner.get(botId)
+      if (owner && owner.user_id === userId) return false
+      return stmts.deleteGrant.run(userId, botId).changes > 0
+    },
     hasGrant: (userId, botId) => Boolean(stmts.getGrant.get(userId, botId)),
     listGrantedBotIds: userId => stmts.listGrantsByUser.all(userId).map(row => row.bot_id),
     listAllGrants: () => stmts.listAllGrants.all().map(row => ({
@@ -489,6 +538,61 @@ export function createGatewayStore(dbPath) {
     isBotShared(botId) {
       const row = stmts.countGrantsForBot.get(botId)
       return Boolean(row && (row.shared_flag === 1 || row.cnt > 1))
+    },
+    ownerOf(botId) {
+      const row = stmts.getBotOwner.get(botId)
+      return row ? row.user_id : null
+    },
+    claimBot(userId, botId) {
+      if (typeof userId !== 'string' || userId.trim() === '' || typeof botId !== 'string' || botId.trim() === '') return false
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const user = stmts.getUser.get(userId)
+        if (!user || user.enabled !== 1) { db.exec('ROLLBACK'); return false }
+        const existing = stmts.getBotOwner.get(botId)
+        if (existing && existing.user_id !== userId) { db.exec('ROLLBACK'); return false }
+        const now = Date.now()
+        stmts.insertGrantIfAbsent.run(userId, botId, 0, now)
+        stmts.insertBotOwnerIfAbsent.run(botId, userId, now)
+        db.exec('COMMIT')
+        return true
+      } catch (err) {
+        try { db.exec('ROLLBACK') } catch { /* ignore rollback failure */ }
+        throw err
+      }
+    },
+    clearBot(botId) {
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        const grants = stmts.deleteGrantsForBot.run(botId).changes
+        const owner = stmts.deleteBotOwner.run(botId).changes
+        db.exec('COMMIT')
+        return grants > 0 || owner > 0
+      } catch (err) {
+        try { db.exec('ROLLBACK') } catch { /* ignore rollback failure */ }
+        throw err
+      }
+    },
+    setBotMember(botId, userId, granted) {
+      if (granted) {
+        const user = stmts.getUser.get(userId)
+        if (!user || user.enabled !== 1) return false
+        stmts.insertGrantIfAbsent.run(userId, botId, 0, Date.now())
+        return true
+      }
+      const owner = stmts.getBotOwner.get(botId)
+      if (owner && owner.user_id === userId) return false
+      return stmts.deleteGrant.run(userId, botId).changes > 0
+    },
+    listBotMembers(botId) {
+      const owner = stmts.getBotOwner.get(botId)
+      const ownerId = owner ? owner.user_id : null
+      return stmts.listBotMembers.all(botId).map(row => ({
+        id: row.id,
+        name: row.name,
+        granted: row.granted === 1,
+        owner: row.id === ownerId,
+      }))
     },
 
     createRun(run) {

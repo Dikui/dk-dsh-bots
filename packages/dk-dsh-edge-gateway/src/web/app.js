@@ -1,6 +1,7 @@
 // DS-Bot-inspired responsive mobile PWA & Feishu desktop Web client for the edge gateway.
 // Zero third-party dependencies, strict CSP safe (zero inline styles/scripts), REST + forward cursor delta.
 import { renderMarkdown } from '/markdown.js?v=3'
+import { renderAdminSettings } from '/admin.js'
 
 const TOKEN_KEY = 'dke_token_v1'
 const THEME_KEY = 'dke_theme_v1'
@@ -120,6 +121,11 @@ const ICONS = {
     ['circle', { cx: '11', cy: '11', r: '6.5', stroke: 'currentColor', 'stroke-width': '1.9', fill: 'none' }],
     ['path', { d: 'M20 20l-4.2-4.2', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', fill: 'none' }],
   ],
+  more: [
+    ['circle', { cx: '5', cy: '12', r: '1.7', fill: 'currentColor' }],
+    ['circle', { cx: '12', cy: '12', r: '1.7', fill: 'currentColor' }],
+    ['circle', { cx: '19', cy: '12', r: '1.7', fill: 'currentColor' }],
+  ],
 }
 
 const FEISHU_AUTH_ERRORS = new Map([
@@ -155,6 +161,10 @@ const CONFLICT_COLLAPSE_THRESHOLD = 4
 const DEFAULT_CHARACTER_COLORS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora']
 
 let markSerial = 0
+let longPressSuppressUntil = 0
+let botMenuTrigger = null
+let activeBotDialog = null
+let botDialogSerial = 0
 
 function makeIcon(name) {
   const svg = document.createElementNS(SVG_NS, 'svg')
@@ -432,6 +442,9 @@ const state = {
   themeChoice: localStorage.getItem(THEME_KEY) || 'system',
   palette: localStorage.getItem(PALETTE_KEY) || 'deepseek',
   pushStatus: null,
+  canCreateBot: false,
+  creatingBot: false,
+  isAdmin: false,
   activeBotId: null,
   activeSessionId: null,
   cursor: null,
@@ -498,7 +511,11 @@ const els = {
   panelSettings: document.getElementById('panel-settings'),
   mainBotSlot: document.getElementById('main-bot-slot'),
   botFilterPills: document.getElementById('bot-filter-pills'),
+  botFilterHidden: document.getElementById('bot-filter-hidden'),
+  botHiddenCount: document.getElementById('bot-hidden-count'),
   botSectionTitle: document.getElementById('bot-section-title'),
+  createBotButton: document.getElementById('btn-create-bot'),
+  createBotForm: document.getElementById('create-bot-form'),
   listUserLabel: document.getElementById('list-user-label'),
   botList: document.getElementById('bot-list'),
   botListEmpty: document.getElementById('bot-list-empty'),
@@ -714,6 +731,13 @@ const els = {
   lightbox: document.getElementById('lightbox'),
   lightboxImg: document.getElementById('lightbox-img'),
   btnCloseLightbox: document.getElementById('btn-close-lightbox'),
+  contextMenu: document.getElementById('bot-context-menu'),
+  dialogBackdrop: document.getElementById('bot-dialog-backdrop'),
+  dialog: document.getElementById('bot-dialog'),
+  dialogTitle: document.getElementById('bot-dialog-title'),
+  dialogBody: document.getElementById('bot-dialog-body'),
+  dialogActions: document.getElementById('bot-dialog-actions'),
+  btnCloseBotDialog: document.getElementById('btn-close-bot-dialog'),
   toast: document.getElementById('toast'),
 }
 
@@ -725,6 +749,7 @@ function hydrateIcons() {
   els.btnSyncChat.replaceChildren(makeIcon('refresh'))
   els.btnOpenDetail.replaceChildren(makeIcon('info'))
   els.btnCloseDetail.replaceChildren(makeIcon('close'))
+  els.btnCloseBotDialog.replaceChildren(makeIcon('close'))
   els.btnPickImage.replaceChildren(makeIcon('image'))
   els.btnSend.replaceChildren(makeIcon('send'))
   els.tabIconBots.replaceChildren(makeIcon('bots'))
@@ -889,6 +914,11 @@ function handleUnauthorized(message = '登录已失效，请重新登录。') {
   state.chatEpoch += 1
   state.token = ''
   state.user = null
+  state.canCreateBot = false
+  state.isAdmin = false
+  closeBotMenu({ restoreFocus: false })
+  closeBotDialog({ restoreFocus: false })
+  els.createBotForm.reset()
   state.bots = []
   state.activeRuns = []
   state.activeBotId = null
@@ -980,6 +1010,505 @@ function isBotRunningNow(bot) {
   return state.activeRuns.some(r => r.botId === bot.id)
 }
 
+function reportBotActionError(error, fallback) {
+  if (error?.status === 401) {
+    handleUnauthorized(error.message)
+    return
+  }
+  showToast(error?.message || fallback)
+}
+
+function makeDialogButton(label, className = 'btn btn-ghost btn-sm') {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = className
+  btn.textContent = label
+  return btn
+}
+
+function setDialogError(el, message = '') {
+  el.textContent = message
+  el.hidden = !message
+}
+
+function closeBotMenu({ restoreFocus = true } = {}) {
+  if (els.contextMenu.hidden && !botMenuTrigger) return
+  const trigger = botMenuTrigger
+  const activeInside = els.contextMenu.contains(document.activeElement)
+  botMenuTrigger = null
+  els.contextMenu.hidden = true
+  els.contextMenu.replaceChildren()
+  if (trigger?.getAttribute?.('aria-haspopup') === 'menu') trigger.setAttribute('aria-expanded', 'false')
+  if (restoreFocus && activeInside && trigger?.isConnected) trigger.focus()
+}
+
+function positionBotMenu(x, y) {
+  const menu = els.contextMenu
+  const margin = 8
+  const rect = menu.getBoundingClientRect()
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  let left = Number.isFinite(x) ? x : margin
+  let top = Number.isFinite(y) ? y : margin
+  if (left + rect.width > vw - margin) left = Math.max(margin, vw - margin - rect.width)
+  if (left < margin) left = margin
+  if (top + rect.height > vh - margin) top = Math.max(margin, vh - margin - rect.height)
+  if (top < margin) top = margin
+  menu.style.left = `${Math.round(left)}px`
+  menu.style.top = `${Math.round(top)}px`
+}
+
+function buildBotMenuItems(bot) {
+  const writable = state.writable
+  const running = isBotRunningNow(bot)
+  const items = [
+    { label: '打开设置', run: () => { void openBotSettingsFromMenu(bot) } },
+    {
+      label: bot.pinned ? '取消置顶' : '置顶',
+      disabled: !writable,
+      run: () => { void setBotPinnedFromMenu(bot, bot.pinned !== true) },
+    },
+  ]
+  if (bot.canManage) {
+    if (bot.hidden) {
+      items.push({ label: '恢复显示', disabled: !writable, run: () => { void setBotHiddenFromMenu(bot, false) } })
+    } else if (!bot.isMain) {
+      items.push({ label: '隐藏', disabled: !writable, run: () => { void setBotHiddenFromMenu(bot, true) } })
+    }
+  }
+  if (bot.canCopy) {
+    items.push({ label: '复制 Bot…', disabled: !writable, run: (opener) => openCopyBotDialog(bot, opener) })
+  }
+  if (bot.canShare) {
+    items.push({ label: '共享…', run: (opener) => { void openShareBotDialog(bot, opener) } })
+  }
+  if (bot.canManage && !bot.isMain && !running) {
+    items.push({ label: '删除 Bot…', danger: true, disabled: !writable, run: (opener) => openDeleteBotDialog(bot, opener) })
+  }
+  return items
+}
+
+function openBotMenu(bot, { anchor = null, x = null, y = null, trigger = null } = {}) {
+  const items = buildBotMenuItems(bot)
+  if (items.length === 0) return
+  closeBotMenu({ restoreFocus: false })
+  const menu = els.contextMenu
+  menu.replaceChildren()
+  for (const item of items) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = `context-menu-item${item.danger ? ' danger' : ''}`
+    btn.setAttribute('role', 'menuitem')
+    btn.tabIndex = -1
+    btn.textContent = item.label
+    btn.disabled = Boolean(item.disabled)
+    if (item.disabled) btn.setAttribute('aria-disabled', 'true')
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault()
+      ev.stopPropagation()
+      if (btn.disabled) return
+      const opener = botMenuTrigger
+      closeBotMenu({ restoreFocus: false })
+      item.run(opener)
+    })
+    menu.append(btn)
+  }
+  menu.hidden = false
+  botMenuTrigger = trigger
+  if (trigger?.getAttribute?.('aria-haspopup') === 'menu') trigger.setAttribute('aria-expanded', 'true')
+  if (anchor) {
+    const rect = anchor.getBoundingClientRect()
+    positionBotMenu(rect.right, rect.bottom + 4)
+  } else {
+    positionBotMenu(x, y)
+  }
+  const first = menu.querySelector('.context-menu-item:not(:disabled)')
+  ;(first ?? menu).focus?.()
+}
+
+function consumeLongPressClick() {
+  if (Date.now() < longPressSuppressUntil) {
+    longPressSuppressUntil = 0
+    return true
+  }
+  return false
+}
+
+function createBotMoreButton(bot, menuOptions = {}) {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = 'bot-more-btn'
+  btn.setAttribute('aria-label', `更多操作：${bot.name}`)
+  btn.setAttribute('aria-haspopup', 'menu')
+  btn.setAttribute('aria-expanded', 'false')
+  btn.title = '更多操作'
+  btn.append(makeIcon('more'))
+  btn.addEventListener('click', (ev) => {
+    ev.preventDefault()
+    ev.stopPropagation()
+    openBotMenu(bot, { anchor: btn, trigger: btn, ...menuOptions })
+  })
+  return btn
+}
+
+function bindBotCardMenu(root, bot, { focusTrigger } = {}) {
+  const resolveTrigger = (target) => target?.closest?.('.bot-more-btn') || focusTrigger
+  root.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault()
+    if (pressTimer) {
+      cancelPress()
+      longPressSuppressUntil = Date.now() + 900
+      openBotMenu(bot, { x: ev.clientX, y: ev.clientY, trigger: resolveTrigger(ev.target) })
+      return
+    }
+    if (Date.now() < longPressSuppressUntil) return
+    openBotMenu(bot, { x: ev.clientX, y: ev.clientY, trigger: resolveTrigger(ev.target) })
+  })
+  let pressTimer = null
+  let pressX = 0
+  let pressY = 0
+  const cancelPress = () => {
+    if (pressTimer) {
+      clearTimeout(pressTimer)
+      pressTimer = null
+    }
+  }
+  root.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return
+    if (ev.pointerType === 'mouse') return
+    if (ev.target?.closest?.('.bot-more-btn')) return
+    pressX = ev.clientX
+    pressY = ev.clientY
+    cancelPress()
+    pressTimer = setTimeout(() => {
+      pressTimer = null
+      longPressSuppressUntil = Date.now() + 900
+      openBotMenu(bot, { x: pressX, y: pressY, trigger: focusTrigger })
+    }, 520)
+  })
+  root.addEventListener('pointermove', (ev) => {
+    if (!pressTimer) return
+    if (Math.hypot(ev.clientX - pressX, ev.clientY - pressY) > 10) cancelPress()
+  })
+  root.addEventListener('pointerup', cancelPress)
+  root.addEventListener('pointercancel', cancelPress)
+  root.addEventListener('pointerleave', cancelPress)
+  root.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ContextMenu' && !(ev.shiftKey && ev.key === 'F10')) return
+    ev.preventDefault()
+    const trigger = resolveTrigger(ev.target)
+    const rect = trigger?.getBoundingClientRect?.()
+    openBotMenu(bot, {
+      x: rect ? rect.left + 12 : null,
+      y: rect ? rect.bottom + 4 : null,
+      trigger,
+    })
+  })
+}
+
+async function openBotSettingsFromMenu(bot) {
+  if (bot.hidden) {
+    showToast('该 Bot 已隐藏，请先恢复显示。')
+    return
+  }
+  const opened = await openChat(bot.id)
+  if (!opened) return
+  await openDetailDrawer()
+  if (state.activeBotId === bot.id && state.botSettings?.bot?.id === bot.id && !els.drawerDetail.hidden) setDetailView('settings')
+}
+
+async function setBotPinnedFromMenu(bot, pinned) {
+  try {
+    const data = await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}/settings`, {
+      method: 'PATCH',
+      body: { pinned },
+    })
+    if (state.botSettings?.bot?.id === bot.id) state.botSettings = data
+    await loadSync({ silent: true })
+    if (state.activeBotId === bot.id && !els.drawerDetail.hidden) renderAllDetailPanels()
+    showToast(pinned ? '已置顶 Bot' : '已取消置顶')
+  } catch (error) {
+    reportBotActionError(error, '保存置顶状态失败')
+  }
+}
+
+async function setBotHiddenFromMenu(bot, hidden) {
+  try {
+    await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}/settings`, {
+      method: 'PATCH',
+      body: { hidden },
+    })
+    if (hidden && state.activeBotId === bot.id) resetActiveChatState()
+    if (hidden && state.botSettings?.bot?.id === bot.id) state.botSettings = null
+    await loadSync({ silent: true })
+    showToast(hidden ? '已隐藏 Bot' : '已恢复显示')
+  } catch (error) {
+    reportBotActionError(error, '保存隐藏状态失败')
+  }
+}
+
+function openBotDialog(title, { opener = null, kind = '' } = {}) {
+  closeBotMenu({ restoreFocus: false })
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  activeBotDialog = { opener: opener || prevFocus, kind, serial: ++botDialogSerial }
+  els.dialogTitle.textContent = title
+  els.dialogBody.replaceChildren()
+  els.dialogActions.replaceChildren()
+  els.dialogBackdrop.hidden = false
+  return { body: els.dialogBody, actions: els.dialogActions, serial: activeBotDialog.serial }
+}
+
+function closeBotDialog({ restoreFocus = true } = {}) {
+  if (!activeBotDialog && els.dialogBackdrop.hidden) return
+  const opener = activeBotDialog?.opener ?? null
+  activeBotDialog = null
+  els.dialogBackdrop.hidden = true
+  els.dialogTitle.textContent = ''
+  els.dialogBody.replaceChildren()
+  els.dialogActions.replaceChildren()
+  if (restoreFocus && opener?.isConnected) opener.focus?.()
+}
+
+function focusBotDialog() {
+  const target = els.dialogBody.querySelector('input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])')
+    || els.dialogActions.querySelector('button:not([disabled])')
+    || els.dialog.querySelector('button:not([disabled])')
+  target?.focus()
+}
+
+async function openCopyBotDialog(bot, opener = null) {
+  const { body, actions, serial } = openBotDialog(`复制「${bot.name}」`, { opener, kind: 'copy' })
+  const form = document.createElement('form')
+  form.className = 'dialog-form'
+  const label = document.createElement('label')
+  label.className = 'field-label'
+  label.textContent = '新 Bot 名称'
+  const input = document.createElement('input')
+  input.className = 'text-input'
+  input.type = 'text'
+  input.name = 'name'
+  input.maxLength = 40
+  input.required = true
+  input.placeholder = '如：研究助理 副本'
+  input.value = `${bot.name || 'Bot'} 副本`.slice(0, 40)
+  label.append(input)
+  const hint = document.createElement('div')
+  hint.className = 'set-row-desc'
+  hint.textContent = '将基于这个 Bot 创建一份只属于你的新副本。'
+  const errorEl = document.createElement('p')
+  errorEl.className = 'form-error'
+  errorEl.setAttribute('role', 'alert')
+  errorEl.hidden = true
+  form.append(label, hint, errorEl)
+  body.append(form)
+  const cancel = makeDialogButton('取消')
+  const submit = makeDialogButton('复制', 'btn btn-primary btn-sm')
+  actions.append(cancel, submit)
+  let busy = false
+  cancel.addEventListener('click', () => closeBotDialog())
+  const runCopy = async () => {
+    if (busy) return
+    const name = input.value.trim()
+    if (!name) {
+      setDialogError(errorEl, '请填写新 Bot 名称')
+      input.focus()
+      return
+    }
+    busy = true
+    submit.disabled = true
+    cancel.disabled = true
+    input.disabled = true
+    setDialogError(errorEl, '')
+    try {
+      const res = await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}/copy`, {
+        method: 'POST',
+        body: { name },
+      })
+      const newId = res?.id
+      if (activeBotDialog?.serial === serial) closeBotDialog({ restoreFocus: false })
+      state.botFilter = 'all'
+      await loadSync({ silent: true })
+      showToast('已复制 Bot')
+      if (newId && state.bots.some(b => b.id === newId && b.hidden !== true)) await openChat(newId)
+    } catch (error) {
+      if (error.status === 401) {
+        handleUnauthorized(error.message)
+        return
+      }
+      busy = false
+      submit.disabled = false
+      cancel.disabled = false
+      input.disabled = false
+      setDialogError(errorEl, error.message || '复制失败')
+      showToast(error.message || '复制失败')
+    }
+  }
+  submit.addEventListener('click', () => { void runCopy() })
+  form.addEventListener('submit', (ev) => {
+    ev.preventDefault()
+    void runCopy()
+  })
+  focusBotDialog()
+}
+
+async function openShareBotDialog(bot, opener = null) {
+  const { body, actions, serial } = openBotDialog(`共享「${bot.name}」`, { opener, kind: 'share' })
+  const warning = document.createElement('p')
+  warning.className = 'dialog-warning'
+  warning.textContent = '共享后，对方可查看该 Bot 的聊天记录和设置。'
+  const list = document.createElement('div')
+  list.className = 'share-list'
+  const errorEl = document.createElement('p')
+  errorEl.className = 'form-error'
+  errorEl.setAttribute('role', 'alert')
+  errorEl.hidden = true
+  body.append(warning, list, errorEl)
+  const done = makeDialogButton('完成')
+  actions.append(done)
+  done.addEventListener('click', () => closeBotDialog())
+  const loading = document.createElement('div')
+  loading.className = 'dialog-empty'
+  loading.textContent = '正在读取成员…'
+  list.append(loading)
+  const isCurrent = () => activeBotDialog?.serial === serial
+
+  const renderMembers = (members) => {
+    list.replaceChildren()
+    if (!Array.isArray(members) || members.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'dialog-empty'
+      empty.textContent = '暂无可共享的成员'
+      list.append(empty)
+      return
+    }
+    for (const member of members) {
+      const row = document.createElement('label')
+      row.className = 'share-row'
+      const who = document.createElement('span')
+      who.className = 'share-who'
+      const nameEl = document.createElement('span')
+      nameEl.className = 'share-name'
+      nameEl.textContent = member.name || member.id
+      const idEl = document.createElement('span')
+      idEl.className = 'share-id'
+      idEl.textContent = String(member.id ?? '').slice(-6)
+      who.append(nameEl, idEl)
+      const toggle = document.createElement('span')
+      toggle.className = 'share-toggle'
+      const checkbox = document.createElement('input')
+      checkbox.type = 'checkbox'
+      checkbox.checked = member.granted === true
+      checkbox.disabled = !state.writable || member.owner === true || member.self === true
+      checkbox.setAttribute('aria-label', `授权 ${member.name || String(member.id ?? '').slice(-6)}`)
+      const label = document.createElement('span')
+      const applyLabel = () => {
+        const status = member.owner ? '所有者' : (checkbox.checked ? '已授权' : '未授权')
+        label.textContent = member.self ? `${status} · 本人` : status
+      }
+      applyLabel()
+      checkbox.addEventListener('change', async () => {
+        const desired = checkbox.checked
+        applyLabel()
+        if (member.owner || member.self) {
+          checkbox.checked = member.granted === true
+          applyLabel()
+          return
+        }
+        checkbox.disabled = true
+        setDialogError(errorEl, '')
+        try {
+          const res = await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}/members`, {
+            method: 'PUT',
+            body: { userId: member.id, granted: desired },
+          })
+          if (!isCurrent()) return
+          if (Array.isArray(res?.members)) renderMembers(res.members)
+          else await loadMembers()
+          showToast(desired ? '已授权访问' : '已撤销授权')
+        } catch (error) {
+          if (!isCurrent()) return
+          checkbox.disabled = false
+          checkbox.checked = !desired
+          applyLabel()
+          if (error.status === 401) handleUnauthorized(error.message)
+          else {
+            setDialogError(errorEl, error.message || '更新授权失败')
+            showToast(error.message || '更新授权失败')
+          }
+        }
+      })
+      toggle.append(checkbox, label)
+      row.append(who, toggle)
+      list.append(row)
+    }
+  }
+
+  const loadMembers = async () => {
+    try {
+      const res = await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}/members`)
+      if (!isCurrent()) return
+      setDialogError(errorEl, '')
+      renderMembers(res?.members)
+    } catch (error) {
+      if (!isCurrent()) return
+      if (error.status === 401) {
+        handleUnauthorized(error.message)
+        return
+      }
+      list.replaceChildren()
+      const fail = document.createElement('div')
+      fail.className = 'dialog-empty'
+      fail.textContent = error.message || '读取共享成员失败'
+      list.append(fail)
+      setDialogError(errorEl, error.message || '读取共享成员失败')
+    }
+  }
+  focusBotDialog()
+  await loadMembers()
+}
+
+function openDeleteBotDialog(bot, opener = null) {
+  const { body, actions, serial } = openBotDialog(`删除「${bot.name}」？`, { opener, kind: 'delete' })
+  const warning = document.createElement('p')
+  warning.className = 'dialog-warning danger'
+  warning.textContent = '删除后无法恢复，该 Bot 的聊天记录、设置与授权都将被移除。'
+  const errorEl = document.createElement('p')
+  errorEl.className = 'form-error'
+  errorEl.setAttribute('role', 'alert')
+  errorEl.hidden = true
+  body.append(warning, errorEl)
+  const cancel = makeDialogButton('取消')
+  const confirm = makeDialogButton('删除 Bot', 'btn btn-danger btn-sm')
+  actions.append(cancel, confirm)
+  let busy = false
+  cancel.addEventListener('click', () => closeBotDialog())
+  confirm.addEventListener('click', async () => {
+    if (busy) return
+    busy = true
+    confirm.disabled = true
+    cancel.disabled = true
+    setDialogError(errorEl, '')
+    try {
+      await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}`, { method: 'DELETE' })
+      if (state.activeBotId === bot.id) resetActiveChatState()
+      if (activeBotDialog?.serial === serial) closeBotDialog({ restoreFocus: false })
+      await loadSync({ silent: true })
+      showToast('已删除 Bot')
+    } catch (error) {
+      if (error.status === 401) {
+        handleUnauthorized(error.message)
+        return
+      }
+      busy = false
+      confirm.disabled = false
+      cancel.disabled = false
+      setDialogError(errorEl, error.message || '删除失败')
+      showToast(error.message || '删除失败')
+    }
+  })
+  focusBotDialog()
+}
+
 function renderStatusMeta() {
   const readOnly = !state.writable
   els.readonlyList.hidden = !readOnly
@@ -995,9 +1524,10 @@ function renderStatusMeta() {
 }
 
 function updateBadges() {
-  const unreadCount = state.bots.filter(isBotUnread).length
+  const visibleBots = state.bots.filter(b => b.hidden !== true)
+  const unreadCount = visibleBots.filter(isBotUnread).length
   const runningIds = new Set(state.activeRuns.map(r => r.botId))
-  for (const bot of state.bots) {
+  for (const bot of visibleBots) {
     if (isBotRunningNow(bot)) runningIds.add(bot.id)
   }
   const inboxTotal = runningIds.size + unreadCount
@@ -1013,15 +1543,24 @@ function updateBadges() {
 }
 
 function renderBotsPanel() {
+  if (!els.contextMenu.hidden) closeBotMenu({ restoreFocus: false })
   renderStatusMeta()
   updateBadges()
 
-  const mainBot = state.bots.find(b => b.isMain) ?? null
+  const hiddenCount = state.bots.filter(b => b.hidden === true).length
+  if (state.botFilter === 'hidden' && hiddenCount === 0) state.botFilter = 'all'
+  if (els.botFilterHidden) els.botFilterHidden.hidden = hiddenCount === 0
+  if (els.botHiddenCount) els.botHiddenCount.textContent = String(hiddenCount)
+
+  const visibleBots = state.bots.filter(b => b.hidden !== true)
+  const mainBot = visibleBots.find(b => b.isMain) ?? null
   els.mainBotSlot.replaceChildren()
   if (mainBot && state.botFilter === 'all') {
     els.mainBotSlot.hidden = false
     const running = isBotRunningNow(mainBot)
     const unread = isBotUnread(mainBot)
+    const item = document.createElement('div')
+    item.className = 'main-bot-tile-item'
     const tile = document.createElement('button')
     tile.type = 'button'
     tile.className = `main-bot-tile${state.activeBotId === mainBot.id ? ' is-selected' : ''}`
@@ -1075,8 +1614,14 @@ function renderBotsPanel() {
     }
     body.append(top, preview, meta)
     tile.append(body)
-    tile.addEventListener('click', () => { void openChat(mainBot.id) })
-    els.mainBotSlot.append(tile)
+    tile.addEventListener('click', () => {
+      if (consumeLongPressClick()) return
+      void openChat(mainBot.id)
+    })
+    const more = createBotMoreButton(mainBot)
+    bindBotCardMenu(item, mainBot, { focusTrigger: tile })
+    item.append(tile, more)
+    els.mainBotSlot.append(item)
   } else {
     els.mainBotSlot.hidden = true
   }
@@ -1085,23 +1630,29 @@ function renderBotsPanel() {
     pill.classList.toggle('active', pill.dataset.botFilter === state.botFilter)
   }
 
-  let list = state.bots.slice()
-  if (state.botFilter === 'running') {
-    list = list.filter(isBotRunningNow)
+  let list = []
+  if (state.botFilter === 'hidden') {
+    list = state.bots.filter(b => b.hidden === true)
+    els.botSectionTitle.textContent = '已隐藏 Bots'
+  } else if (state.botFilter === 'running') {
+    list = visibleBots.filter(isBotRunningNow)
     els.botSectionTitle.textContent = '运行中 Bots'
   } else if (state.botFilter === 'unread') {
-    list = list.filter(isBotUnread)
+    list = visibleBots.filter(isBotUnread)
     els.botSectionTitle.textContent = '未读 Bots'
   } else {
-    list = mainBot ? list.filter(b => b.id !== mainBot.id) : list
+    list = mainBot ? visibleBots.filter(b => b.id !== mainBot.id) : visibleBots.slice()
     els.botSectionTitle.textContent = mainBot ? '其他 Bots' : '全部 Bots'
   }
   els.listUserLabel.textContent = state.user ? `${state.user.name} · ${state.bots.length} 位` : ''
+  els.createBotButton.hidden = !state.canCreateBot
+  els.createBotButton.disabled = !state.writable
+  els.createBotForm.querySelector('[type=submit]').disabled = !state.writable || Boolean(state.creatingBot)
 
   els.botList.replaceChildren()
   if (state.bots.length === 0) {
     els.botListEmptyTitle.textContent = '暂无已授权的 Bot'
-    els.botListEmptyDesc.textContent = '请在 Mac 端使用 bin/edge-cli.mjs grant add 为当前成员授权 Bot。'
+    els.botListEmptyDesc.textContent = state.canCreateBot ? '点击「新建 Bot」创建你的第一个 Bot。' : '请联系管理员授权 Bot。'
     els.botListEmpty.hidden = false
     return
   }
@@ -1110,20 +1661,31 @@ function renderBotsPanel() {
       els.botListEmpty.hidden = true
       return
     }
-    els.botListEmptyTitle.textContent = state.botFilter === 'running' ? '当前没有运行中的 Bot' : '没有未读消息'
-    els.botListEmptyDesc.textContent = '点击「全部」查看已授权的 Bot 列表。'
+    if (state.botFilter === 'all' && hiddenCount > 0 && visibleBots.length === 0) {
+      els.botListEmptyTitle.textContent = '所有 Bot 已隐藏'
+      els.botListEmptyDesc.textContent = '点击「已隐藏」查看并恢复 Bot。'
+    } else if (state.botFilter === 'hidden') {
+      els.botListEmptyTitle.textContent = '暂无已隐藏的 Bot'
+      els.botListEmptyDesc.textContent = '在 Bot 菜单中可将不常用的 Bot 隐藏。'
+    } else {
+      els.botListEmptyTitle.textContent = state.botFilter === 'running' ? '当前没有运行中的 Bot' : '没有未读消息'
+      els.botListEmptyDesc.textContent = '点击「全部」查看已授权的 Bot 列表。'
+    }
     els.botListEmpty.hidden = false
     return
   }
   els.botListEmpty.hidden = true
 
+  list.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
   for (const bot of list) {
     const running = isBotRunningNow(bot)
     const unread = isBotUnread(bot)
+    const item = document.createElement('div')
+    item.className = 'bot-row-item'
+    item.setAttribute('role', 'listitem')
     const row = document.createElement('button')
     row.type = 'button'
-    row.className = `bot-row${state.activeBotId === bot.id ? ' is-selected' : ''}`
-    row.setAttribute('role', 'listitem')
+    row.className = `bot-row${state.activeBotId === bot.id ? ' is-selected' : ''}${bot.hidden ? ' is-hidden' : ''}`
     row.append(createBotMarkElement(bot, {
       sizeClass: 'sz-38',
       markState: running ? 'working' : 'idle',
@@ -1140,11 +1702,23 @@ function renderBotsPanel() {
     nameEl.className = 'bot-row-name'
     nameEl.textContent = bot.name
     titleWrap.append(nameEl)
+    if (bot.pinned || bot.isMain) {
+      const badge = document.createElement('span')
+      badge.className = 'bt-chip'
+      badge.textContent = bot.isMain ? '主 Bot' : '置顶'
+      titleWrap.append(badge)
+    }
     if (bot.role) {
       const roleChip = document.createElement('span')
       roleChip.className = 'bt-chip'
       roleChip.textContent = bot.role
       titleWrap.append(roleChip)
+    }
+    if (bot.hidden) {
+      const hiddenChip = document.createElement('span')
+      hiddenChip.className = 'bt-chip'
+      hiddenChip.textContent = '已隐藏'
+      titleWrap.append(hiddenChip)
     }
     const timeEl = document.createElement('span')
     timeEl.className = 'bot-row-time'
@@ -1165,8 +1739,18 @@ function renderBotsPanel() {
 
     body.append(head, sub)
     row.append(body)
-    row.addEventListener('click', () => { void openChat(bot.id) })
-    els.botList.append(row)
+    row.addEventListener('click', () => {
+      if (consumeLongPressClick()) return
+      if (bot.hidden) {
+        showToast('该 Bot 已隐藏，恢复显示后可打开')
+        return
+      }
+      void openChat(bot.id)
+    })
+    const more = createBotMoreButton(bot)
+    bindBotCardMenu(item, bot, { focusTrigger: row })
+    item.append(row, more)
+    els.botList.append(item)
   }
 }
 
@@ -1175,11 +1759,12 @@ function buildInboxItems() {
   const seenRunBots = new Set()
   for (const run of state.activeRuns) {
     const bot = state.bots.find(b => b.id === run.botId)
-    if (!bot) continue
+    if (!bot || bot.hidden) continue
     seenRunBots.add(bot.id)
     items.push({ kind: 'running', id: `run:${run.runId}`, bot, run })
   }
   for (const bot of state.bots) {
+    if (bot.hidden) continue
     if (isBotRunningNow(bot) && !seenRunBots.has(bot.id)) {
       items.push({ kind: 'running', id: `bot-run:${bot.id}`, bot, run: null })
     }
@@ -1298,11 +1883,18 @@ function renderInbox() {
 async function loadSync({ silent = false } = {}) {
   try {
     const data = await apiFetch('/v1/sync')
+    const accessChanged = state.isAdmin !== (data.isAdmin === true) || state.writable !== (data.writable !== false)
+    state.canCreateBot = data.canCreateBot === true
+    state.isAdmin = data.isAdmin === true
     state.user = data.user
     state.writable = data.writable !== false
     state.revision = Number.isInteger(data.revision) ? data.revision : 0
     state.bots = Array.isArray(data.bots) ? data.bots : []
     state.activeRuns = Array.isArray(data.activeRuns) ? data.activeRuns : []
+    const activeGone = Boolean(state.activeBotId)
+      && !state.bots.some(b => b.id === state.activeBotId && b.hidden !== true)
+    if (activeGone) resetActiveChatState()
+    if (accessChanged && state.botSettings && !els.drawerDetail.hidden) renderAllDetailPanels()
     seedBaselineCursors()
     renderBotsPanel()
     if (state.navTab === 'inbox') renderInbox()
@@ -1320,6 +1912,8 @@ async function loadSync({ silent = false } = {}) {
         }
       }
       updateChatHeader()
+    } else if (activeGone) {
+      showToast('当前 Bot 已隐藏或被移除，已关闭对话')
     }
     return data
   } catch (error) {
@@ -1713,6 +2307,7 @@ function syncBotSummaryFromSettings(settings) {
       avatarShape: b.avatarShape,
       isMain: Boolean(b.isMain),
       pinned: b.pinned === true,
+      hidden: b.hidden === true,
       capabilities: Array.isArray(b.capabilities) ? [...b.capabilities] : [],
       model: typeof b.model === 'string' && b.model ? b.model.split('/').pop() : '',
     }
@@ -1901,7 +2496,7 @@ function renderOverviewEquipment() {
         btn.setAttribute('aria-pressed', String(currentMode === opt.id))
         btn.textContent = opt.label
         btn.disabled = isDsh || readOnly
-        if (isDsh) btn.title = 'DSH 技能继承状态仅可在桌面端 DSH 修改'
+        if (isDsh) btn.title = '请由管理员在 Bot 设置中调整技能继承'
         btn.addEventListener('click', () => {
           if (isDsh || readOnly || currentMode === opt.id) return
           void updateBotCapability(skill.name, opt.id !== 'off', opt.id === 'catalog' ? 'catalog' : 'always')
@@ -1998,11 +2593,11 @@ function renderOverviewEquipment() {
       const label = document.createElement('label')
       label.className = 'toggle-switch toggle-switch-sm'
       label.setAttribute('aria-label', tool.name)
-      if (!isCustom) label.title = 'DSH 访问权限仅可在桌面端 DSH 修改'
+      if (!isCustom || !state.isAdmin) label.title = '请由管理员在 Bot 设置中调整工具权限'
       const input = document.createElement('input')
       input.type = 'checkbox'
       input.checked = tool.enabled === true
-      input.disabled = !isCustom || readOnly
+      input.disabled = !isCustom || readOnly || !state.isAdmin
       input.addEventListener('change', () => {
         if (!isCustom || readOnly) {
           input.checked = tool.enabled === true
@@ -2251,7 +2846,7 @@ function renderDshAccessSummaryCard(settings) {
 
   const hint = document.createElement('div')
   hint.className = 'set-row-desc'
-  hint.textContent = 'DSH 访问权限仅可在桌面端 DSH 修改。'
+  hint.textContent = 'DSH 访问权限由管理员设置。'
   els.botDshAccessCard.append(hint)
 }
 
@@ -2295,7 +2890,7 @@ function renderDetailSettings() {
   if (lib.length === 0) {
     const empty = document.createElement('div')
     empty.className = 'detail-hint-line'
-    empty.textContent = '能力库为空，可在 Mac 桌面端添加技能或 MCP 后在此挂载。'
+    empty.textContent = '能力库为空，请先在 DSH 添加技能或 MCP。'
     els.botCapLibrary.append(empty)
   } else {
     for (const cap of lib) {
@@ -2328,7 +2923,7 @@ function renderDetailSettings() {
         btn.type = 'button'
         btn.className = mode === ch.id ? 'active' : ''
         btn.textContent = ch.label
-        btn.disabled = readOnly
+        btn.disabled = readOnly || (!state.isAdmin && cap.kind !== 'skill')
         btn.addEventListener('click', () => {
           if (mode === ch.id) return
           void updateBotCapability(cap.name, ch.id !== 'off', ch.id === 'catalog' ? 'catalog' : 'always')
@@ -2343,7 +2938,23 @@ function renderDetailSettings() {
   renderDshAccessSummaryCard(s)
   els.botToggleMain.checked = Boolean(b.isMain)
   els.botToggleMain.disabled = true
-  els.botMainHint.textContent = '主 Bot 身份、工作目录与权限预设仅可在桌面端 DSH 修改。'
+  const admin = document.getElementById('bot-admin-settings')
+  const editable = state.isAdmin && !readOnly
+  admin.replaceChildren()
+  admin.hidden = !editable
+  for (const el of [els.botMainHint, els.botSetWorkdir, els.botDshAccessCard]) el.closest('.settings-group').hidden = editable
+  if (editable) {
+    const epoch = state.detailEpoch
+    renderAdminSettings(admin, s, async patch => {
+      if (epoch !== state.detailEpoch || b.id !== state.activeBotId || !state.isAdmin || !state.writable) throw new Error('请刷新后重试。')
+      const data = await apiFetch(`/v1/bots/${encodeURIComponent(b.id)}/admin`, { method: 'PATCH', body: patch })
+      if (epoch !== state.detailEpoch || b.id !== state.activeBotId) return
+      state.botSettings = data
+      syncBotSummaryFromSettings(data)
+      renderAllDetailPanels()
+      showToast('已保存管理设置')
+    })
+  }
   els.botTogglePinned.checked = b.pinned === true
   els.botTogglePinned.disabled = readOnly
   els.btnSettingsNewPart.disabled = readOnly
@@ -2534,6 +3145,7 @@ async function openDetailDrawer() {
   if (!bot) return
   state.detailEpoch += 1
   const epoch = state.detailEpoch
+  document.getElementById('bot-admin-settings').replaceChildren()
   state.botSettings = null
   state.botMemory = null
   state.botSchedules = null
@@ -2594,6 +3206,12 @@ async function patchBotSettings(patch, { rollback } = {}) {
     })
     if (state.activeBotId !== botId) return
     state.botSettings = data
+    if (data?.bot?.hidden === true) {
+      resetActiveChatState()
+      await loadSync({ silent: true })
+      showToast('已隐藏 Bot')
+      return
+    }
     syncBotSummaryFromSettings(data)
     renderAllDetailPanels()
     showToast('已保存 Bot 设置')
@@ -3156,6 +3774,10 @@ async function openChat(botId, { runId = null } = {}) {
     showToast('未找到或无权访问该 Bot')
     return false
   }
+  if (bot.hidden) {
+    showToast('该 Bot 已隐藏，恢复显示后可打开')
+    return false
+  }
   stopPolling()
   stopRunTick()
   state.chatEpoch += 1
@@ -3200,7 +3822,7 @@ async function openChat(botId, { runId = null } = {}) {
   return true
 }
 
-function backToList() {
+function resetActiveChatState() {
   stopPolling()
   stopRunTick()
   state.chatEpoch += 1
@@ -3213,8 +3835,20 @@ function backToList() {
   state.loadedOlderOnce = false
   state.chatReadyForAutoOlder = false
   state.activeRun = null
+  state.messages = []
+  state.seenIds.clear()
+  clearPendingImage()
+  state.botSettings = null
+  state.botMemory = null
+  state.botSchedules = null
+  state.detailEpoch += 1
+  els.drawerDetail.hidden = true
   updateUrlParams(null, null)
   syncWorkspaceLayout()
+}
+
+function backToList() {
+  resetActiveChatState()
   renderBotsPanel()
   void loadSync({ silent: true })
 }
@@ -3496,6 +4130,8 @@ function bindEvents() {
     try {
       const data = await apiFetch('/v1/sync')
       localStorage.setItem(TOKEN_KEY, raw)
+      state.canCreateBot = data.canCreateBot === true
+      state.isAdmin = data.isAdmin === true
       els.tokenInput.value = ''
       state.user = data.user
       state.writable = data.writable !== false
@@ -3511,6 +4147,41 @@ function bindEvents() {
       els.loginError.hidden = false
     } finally {
       els.loginSubmit.disabled = false
+    }
+  })
+
+  const form = els.createBotForm
+  form.addEventListener('reset', () => {
+    form.hidden = true
+    els.createBotButton.setAttribute('aria-expanded', 'false')
+  })
+  els.createBotButton.addEventListener('click', () => {
+    if (state.creatingBot) return
+    if (!form.hidden) return form.reset()
+    form.hidden = false
+    els.createBotButton.setAttribute('aria-expanded', 'true')
+    form.elements.namedItem('name').focus()
+  })
+  form.addEventListener('submit', async event => {
+    event.preventDefault()
+    if (state.creatingBot || !state.writable || !state.canCreateBot) return
+    const body = Object.fromEntries(new FormData(form))
+    if (!body.name.trim()) return showToast('请填写 Bot 名称')
+    state.creatingBot = true
+    for (const field of form.elements) field.disabled = true
+    let created
+    try {
+      created = await apiFetch('/v1/bots', { method: 'POST', body })
+      form.reset()
+      state.botFilter = 'all'
+      if (await loadSync({ silent: true })) await openChat(created.id)
+    } catch (error) {
+      if (error.status === 401) handleUnauthorized(error.message)
+      else showToast(created ? 'Bot 已创建，请刷新列表查看。' : error.message || '创建失败')
+    } finally {
+      state.creatingBot = false
+      for (const field of form.elements) field.disabled = false
+      form.querySelector('[type=submit]').disabled = !state.writable
     }
   })
 
@@ -3530,6 +4201,61 @@ function bindEvents() {
       renderBotsPanel()
     })
   }
+
+  els.btnCloseBotDialog.addEventListener('click', () => closeBotDialog())
+  els.dialogBackdrop.addEventListener('click', (ev) => {
+    if (ev.target === els.dialogBackdrop) closeBotDialog()
+  })
+  els.dialog.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Tab') return
+    const focusables = Array.from(els.dialog.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    )).filter(el => !el.hidden)
+    if (focusables.length === 0) return
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    if (ev.shiftKey && (document.activeElement === first || !els.dialog.contains(document.activeElement))) {
+      ev.preventDefault()
+      last.focus()
+    } else if (!ev.shiftKey && (document.activeElement === last || !els.dialog.contains(document.activeElement))) {
+      ev.preventDefault()
+      first.focus()
+    }
+  })
+  els.contextMenu.addEventListener('contextmenu', (ev) => ev.preventDefault())
+  els.contextMenu.addEventListener('keydown', (ev) => {
+    const items = Array.from(els.contextMenu.querySelectorAll('.context-menu-item:not(:disabled)'))
+    if (items.length === 0) return
+    const index = items.indexOf(document.activeElement)
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      items[(index + 1 + items.length) % items.length].focus()
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      items[(index - 1 + items.length) % items.length].focus()
+    } else if (ev.key === 'Home') {
+      ev.preventDefault()
+      items[0].focus()
+    } else if (ev.key === 'End') {
+      ev.preventDefault()
+      items[items.length - 1].focus()
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      closeBotMenu()
+    } else if (ev.key === 'Tab') {
+      ev.preventDefault()
+      closeBotMenu()
+    }
+  })
+  document.addEventListener('pointerdown', (ev) => {
+    if (els.contextMenu.hidden) return
+    if (els.contextMenu.contains(ev.target)) return
+    if (botMenuTrigger?.classList?.contains('bot-more-btn') && botMenuTrigger.contains(ev.target)) return
+    closeBotMenu({ restoreFocus: false })
+  }, true)
+  window.addEventListener('resize', () => closeBotMenu({ restoreFocus: false }))
+  window.addEventListener('scroll', () => closeBotMenu({ restoreFocus: false }), true)
 
   for (const btn of els.inboxSeg.querySelectorAll('button[data-inbox-filter]')) {
     btn.addEventListener('click', () => {
@@ -3890,6 +4616,16 @@ function bindEvents() {
 
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape' || ev.isComposing) return
+    if (!els.dialogBackdrop.hidden) {
+      ev.preventDefault()
+      closeBotDialog()
+      return
+    }
+    if (!els.contextMenu.hidden) {
+      ev.preventDefault()
+      closeBotMenu()
+      return
+    }
     if (!els.lightbox.hidden) {
       els.lightbox.hidden = true
       els.lightboxImg.removeAttribute('src')
@@ -3938,12 +4674,13 @@ async function routeAfterAuth() {
   const params = new URLSearchParams(window.location.search)
   const targetBot = params.get('bot')
   const targetRun = params.get('run')
-  if (targetBot && state.bots.some(b => b.id === targetBot)) {
+  if (targetBot && state.bots.some(b => b.id === targetBot && b.hidden !== true)) {
     await openChat(targetBot, { runId: targetRun })
     return
   }
-  if (isDesktopViewport() && state.bots.length > 0) {
-    const mainOrFirst = state.bots.find(b => b.isMain) ?? state.bots[0]
+  const visibleBots = state.bots.filter(b => b.hidden !== true)
+  if (isDesktopViewport() && visibleBots.length > 0) {
+    const mainOrFirst = visibleBots.find(b => b.isMain) ?? visibleBots[0]
     await openChat(mainOrFirst.id)
     return
   }

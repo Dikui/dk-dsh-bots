@@ -15,6 +15,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg?v=4">
   <link rel="apple-touch-icon" href="/icon.svg?v=4">
   <link rel="stylesheet" href="/styles.css?v=7">
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -104,12 +105,24 @@
               <button class="filter-pill active" type="button" data-bot-filter="all">全部</button>
               <button class="filter-pill" type="button" data-bot-filter="running">运行中</button>
               <button class="filter-pill" type="button" data-bot-filter="unread">未读</button>
+              <button id="bot-filter-hidden" class="filter-pill" type="button" data-bot-filter="hidden" hidden>已隐藏 <span id="bot-hidden-count" class="filter-count">0</span></button>
             </div>
 
             <div class="sec-label">
               <span id="bot-section-title">全部 Bots</span>
               <span id="list-user-label"></span>
+              <button id="btn-create-bot" class="btn btn-primary btn-xs" type="button" aria-controls="create-bot-form" aria-expanded="false" hidden>＋ 新建 Bot</button>
             </div>
+            <form id="create-bot-form" hidden>
+              <label class="field-label">名称<input name="name" class="text-input" required maxlength="40" placeholder="如：研究助理"></label>
+              <label class="field-label">角色（选填）<input name="role" class="text-input" maxlength="24" placeholder="如：资料分析"></label>
+              <label class="field-label">指令（选填）<textarea name="instructions" class="text-area" rows="3" maxlength="8000" placeholder="描述工作内容和回答风格"></textarea></label>
+              <small>使用默认模型，初始不开放工具。不会自动共享给其他飞书成员。</small>
+              <div class="section-head-row">
+                <button class="btn btn-ghost btn-xs" type="reset">取消</button>
+                <button class="btn btn-primary btn-xs" type="submit">创建并打开</button>
+              </div>
+            </form>
 
             <div id="bot-list" class="bot-list" role="list"></div>
 
@@ -477,7 +490,7 @@
                 <div class="equip-field">
                   <div class="equip-subhead">
                     <span>权限</span>
-                    <span class="equip-lock-tag">桌面端修改</span>
+                    <span class="equip-lock-tag">管理员修改</span>
                   </div>
                   <div id="equip-permission-card" class="equip-perm-row"></div>
                 </div>
@@ -485,7 +498,7 @@
                 <div class="equip-field">
                   <div class="equip-subhead">
                     <span>工作文件夹</span>
-                    <span class="equip-lock-tag">桌面端修改</span>
+                    <span class="equip-lock-tag">管理员修改</span>
                   </div>
                   <div id="equip-workdir-box" class="equip-workdir-row"></div>
                 </div>
@@ -533,7 +546,7 @@
                     <span id="equip-skills-count" class="bt-chip" hidden>0/0</span>
                   </span>
                   <div class="equip-head-actions">
-                    <label class="equip-inline-toggle" title="DSH 访问权限仅可在桌面端 DSH 修改">
+                    <label class="equip-inline-toggle" title="请由管理员在 Bot 设置中修改">
                       <span class="equip-inline-label">继承 DSH 技能</span>
                       <span class="toggle-switch toggle-switch-sm">
                         <input id="equip-inherit-dsh-skills" type="checkbox" disabled>
@@ -572,7 +585,7 @@
               <section class="equip-section" data-equip-section="tools">
                 <div class="equip-head">
                   <span class="equip-section-title">工具与 MCP</span>
-                  <span id="equip-access-mode" class="bt-chip" title="DSH 访问权限仅可在桌面端 DSH 修改">继承</span>
+                  <span id="equip-access-mode" class="bt-chip" title="请由管理员在 Bot 设置中修改">继承</span>
                 </div>
 
                 <div class="equip-block" data-equip-block="governance">
@@ -709,14 +722,14 @@
               <div class="set-group-title">工作文件夹</div>
               <div class="set-card set-card-pad">
                 <input id="bot-set-workdir" class="text-input mono-input" type="text" spellcheck="false" placeholder="留空默认使用团队工作区" disabled>
-                <div class="set-row-desc">工作目录仅可在桌面端 DSH 修改。</div>
+                <div class="set-row-desc">工作目录由管理员设置。</div>
               </div>
             </div>
 
             <div class="settings-group">
               <div class="set-group-title">能力</div>
               <div class="set-card set-card-pad">
-                <div class="set-row-desc">清单：Bot 仅在需要时加载此项目。</div>
+                <div class="set-row-desc">清单：Bot 仅在需要时加载此项目。MCP 和能力包由管理员配置。</div>
                 <div id="bot-cap-library" class="cap-list"></div>
               </div>
             </div>
@@ -726,6 +739,7 @@
               <div id="bot-dsh-access-card" class="set-card set-card-pad"></div>
             </div>
 
+            <div id="bot-admin-settings" class="settings-group" hidden></div>
             <div id="settings-memory-card" class="settings-group">
               <div class="set-group-title">记忆</div>
               <div class="set-card">
@@ -757,7 +771,7 @@
                 <div class="set-row">
                   <div>
                     <div>主 Bot</div>
-                    <div id="bot-main-hint" class="set-row-desc">主 Bot 身份、工作目录与权限预设仅可在桌面端 DSH 修改。</div>
+                    <div id="bot-main-hint" class="set-row-desc">主 Bot 身份、工作目录与权限预设由管理员设置。</div>
                   </div>
                   <label class="toggle-switch" aria-label="设为主 Bot">
                     <input id="bot-toggle-main" type="checkbox" disabled>
@@ -796,9 +810,6 @@
                   </span>
                 </button>
               </div>
-              <div class="detail-safe-note">
-                为防止远程误操作，本页面不提供「删除 Bot」功能；删除 Bot 仅限在 Mac 桌面端执行。
-              </div>
             </div>
           </div>
         </div>
@@ -809,6 +820,21 @@
     <div id="lightbox" class="lightbox" hidden>
       <img id="lightbox-img" class="lightbox-img" alt="预览大图">
       <button id="btn-close-lightbox" class="lightbox-close" type="button" aria-label="关闭预览">×</button>
+    </div>
+
+    <!-- Bot context menu -->
+    <div id="bot-context-menu" class="context-menu" role="menu" aria-label="Bot 操作" hidden></div>
+
+    <!-- Bot action dialog -->
+    <div id="bot-dialog-backdrop" class="dialog-backdrop" hidden>
+      <div id="bot-dialog" class="dialog-card" role="dialog" aria-modal="true" aria-labelledby="bot-dialog-title">
+        <div class="dialog-head">
+          <h2 id="bot-dialog-title" class="dialog-title"></h2>
+          <button id="btn-close-bot-dialog" class="icon-btn" type="button" aria-label="关闭"></button>
+        </div>
+        <div id="bot-dialog-body" class="dialog-body"></div>
+        <div id="bot-dialog-actions" class="dialog-actions"></div>
+      </div>
     </div>
 
     <!-- Toast -->

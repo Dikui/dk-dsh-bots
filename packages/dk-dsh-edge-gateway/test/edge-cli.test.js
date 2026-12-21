@@ -360,3 +360,37 @@ test('edge-cli feishu set accepts --app-secret-stdin and DK_EDGE_FEISHU_APP_SECR
   assert.equal(envJson.feishu.appId, 'cli_env_app')
   assert.equal(envJson.feishu.hasSecret, true)
 })
+
+test('edge-cli persists user admin toggles and rejects disabled grant targets', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-cli-admin-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const configPath = join(dir, 'config.json')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  const runRaw = (...args) => execFileSync(
+    process.execPath,
+    [CLI, '--db', dbPath, '--config', configPath, ...args],
+    { encoding: 'utf8' },
+  )
+  const run = (...args) => JSON.parse(runRaw(...args))
+
+  run('user', 'add', '--id', 'alice', '--name', 'Alice')
+  run('user', 'add', '--id', 'bob', '--name', 'Bob')
+  assert.equal(run('user', 'list').find(user => user.id === 'alice').admin, false)
+
+  const enabled = run('user', 'admin', '--id', 'alice', '--enable')
+  assert.deepEqual(enabled, { ok: true, id: 'alice', admin: true })
+  assert.equal(run('user', 'list').find(user => user.id === 'alice').admin, true)
+  assert.equal(run('user', 'list').find(user => user.id === 'bob').admin, false)
+
+  assert.throws(() => runRaw('user', 'admin', '--id', 'alice', '--enable', '--disable'))
+  assert.throws(() => runRaw('user', 'admin', '--id', 'ghost', '--enable'))
+
+  const disabled = run('user', 'admin', '--id', 'alice', '--disable')
+  assert.deepEqual(disabled, { ok: true, id: 'alice', admin: false })
+  assert.equal(run('user', 'list').find(user => user.id === 'alice').admin, false)
+
+  run('user', 'disable', '--id', 'bob')
+  assert.throws(() => runRaw('grant', 'add', '--user', 'bob', '--bot', 'b1'))
+  assert.throws(() => runRaw('grant', 'add', '--user', 'ghost', '--bot', 'b1'))
+})

@@ -24,7 +24,15 @@ function createFakeBackend() {
     getHostState: () => ({ writable, readOnlyReason: writable ? null : 'readonly', revision: 7 }),
     onWriteLeaseChanged: () => () => {},
     listBots: async () => bots,
+    createEdgeBot: async fields => {
+      const bot = { ...fields, id: `b${bots.length + 1}` }
+      bots.push(bot)
+      return bot
+    },
     getBot: async id => bots.find(b => b.id === id) ?? null,
+    copyEdgeBot: async (id, name) => backend.createEdgeBot({ name, role: (await backend.getBot(id)).role }),
+    deleteEdgeBot: async id => { bots.splice(bots.findIndex(bot => bot.id === id), 1); return { ok: true } },
+    updateEdgeAdminSettings: async (id, patch) => backend.updateBotSettings(id, patch),
     sendMessage: async (req) => {
       sentMessages.push(req)
       return { botId: req.botId, sessionId: `sess-${req.botId}`, requestId: req.requestId, alreadyAdmitted: false, durable: true }
@@ -64,7 +72,7 @@ function createFakeBackend() {
         models: [{ ref: 'deepseek/deepseek-v4', provider: 'deepseek', providerName: 'DeepSeek', id: 'deepseek-v4', name: 'DeepSeek V4', needsKey: false, reasoning: null }],
         defaultModel: 'deepseek/deepseek-v4',
         permissions: { defaultPreset: 'workspace', options: [{ value: 'workspace', name: 'Workspace', description: 'Safe workspace write' }] },
-        capabilities: [{ name: 'search', kind: 'skill', description: 'Web search', builtin: false }],
+        capabilities: [{ name: 'search', kind: 'skill', description: 'Web search', builtin: false }, { name: 'notion', kind: 'mcp' }],
         equipment: {
           governanceTools: bot.isMain ? ['create_bot', 'stop_bot'] : ['delegate_work'],
           hardConflictTools: ['ask_user_question'],
@@ -88,6 +96,7 @@ function createFakeBackend() {
       if (patch.model !== undefined) bot.model = patch.model
       if (patch.permission !== undefined) bot.permission = patch.permission
       if (patch.pinned !== undefined) bot.pinned = patch.pinned
+      if (patch.hidden !== undefined) bot.hidden = patch.hidden
       if (patch.isMain !== undefined) bot.isMain = patch.isMain
       return backend.getBotSettings(botId)
     },
@@ -176,6 +185,10 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
     'id="btn-equip-skills-more"',
     'id="btn-equip-tools-more"',
     'id="btn-conflict-toggle"',
+    'id="bot-context-menu"',
+    'id="bot-filter-hidden"',
+    'id="bot-admin-settings"',
+    '/admin.css',
     '/styles.css?v=7',
     '/app.js?v=8',
     '/icon.svg?v=4',
@@ -191,6 +204,8 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
     assert.equal(res.status, 200, `expected 200 for ${asset}`)
   }
   const appJs = await (await fetch(`${base}/app.js`)).text()
+  assert.ok(appJs.includes("from '/admin.js'"))
+  for (const path of ['/admin.js', '/admin.css']) assert.equal((await fetch(`${base}${path}`)).status, 200)
   assert.equal(appJs.includes('M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'), true)
   assert.equal(appJs.includes('M21 3v5h-5'), true)
   assert.equal(appJs.includes('M20 11a8 8 0 1 0 2.3 5.7'), false)
@@ -628,7 +643,7 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(pushGetAfter.receiveId, 'ou_alice01')
   assert.equal(pushGetAfter.enabled, true)
 
-  // 7d. Bot settings endpoints enforce grants, CSRF, read-only, and keep DELETE /v1/bots/:id 404
+  // 7d. A grant alone never authorizes deletion.
   const getSettingsRes = await fetch(`${base}/v1/bots/b1/settings`, { headers: { cookie: sessionCookiePair } })
   assert.equal(getSettingsRes.status, 200)
   const getSettingsBody = await getSettingsRes.json()
@@ -853,6 +868,23 @@ test('Feishu auto-provision: team member direct OAuth login, shared public Bot w
     assert.equal(blocked.status, 403)
   }
 
+  assert.equal(mateSync.canCreateBot, true)
+  const create = (body, csrf = true) => fetch(`${base}/v1/bots`, {
+    method: 'POST', body: JSON.stringify(body),
+    headers: { cookie: mateCookie, 'content-type': 'application/json', ...(csrf ? { 'x-dke-csrf': '1' } : {}) },
+  })
+  assert.equal((await create({ name: 'Helper' }, false)).status, 403)
+  assert.equal((await create({ name: '  ' })).status, 400)
+  assert.equal((await create({ name: 'Helper', main: true })).status, 403)
+  fake.setWritable(false)
+  assert.equal((await create({ name: 'Helper' })).status, 503)
+  fake.setWritable(true)
+  const createRes = await create({ name: ' Helper ', role: '研究', instructions: '简洁回答' })
+  assert.equal(createRes.status, 201)
+  assert.deepEqual(await createRes.json(), { id: 'b4' })
+  const refreshed = await fetch(`${base}/v1/sync`, { headers: { cookie: mateCookie } }).then(r => r.json())
+  assert.equal(refreshed.bots.find(bot => bot.id === 'b4').name, 'Helper')
+
   // 6. Existing user Alice sees both b1 and b2; b1 has no sender prefix, b2 carries [Alice]
   const aliceCb = await loginViaOAuth({ open_id: 'ou_alice01', name: 'Alice' })
   assert.equal(aliceCb.status, 302)
@@ -874,6 +906,51 @@ test('Feishu auto-provision: team member direct OAuth login, shared public Bot w
     { botId: 'b1', text: 'private msg' },
     { botId: 'b2', text: '[Alice] shared msg' },
   ])
+
+  const manage = (cookie, path, method = 'GET', body) => fetch(`${base}/v1/bots/${path}`, {
+    method, headers: { cookie, 'x-dke-csrf': '1', 'content-type': 'application/json' }, body: JSON.stringify(body),
+  })
+  assert.equal(refreshed.isAdmin, false)
+  assert.equal(refreshed.bots.find(bot => bot.id === 'b4').canManage, true)
+  assert.equal((await manage(mateCookie, 'b2/members')).status, 404)
+  assert.equal((await manage(mateCookie, 'b4/admin', 'PATCH', { isMain: true })).status, 404)
+  const directory = (await (await manage(mateCookie, 'b4/members')).json()).members
+  assert.equal(JSON.stringify(directory).includes('ou_teammate01'), false)
+  const self = directory.find(m => m.self)
+  assert.equal((await manage(mateCookie, 'b4/members', 'PUT', { userId: self.id, granted: false })).status, 403)
+  const alice = directory.find(m => m.name === 'Alice')
+  const share = granted => manage(mateCookie, 'b4/members', 'PUT', { userId: alice.id, granted })
+  const members = (await (await share(true)).json()).members
+  assert.equal(members.find(m => m.id === alice.id).granted, true)
+  assert.equal((await manage(aliceCookie, 'b4/settings')).status, 200)
+  assert.equal((await manage(aliceCookie, 'b4/members')).status, 404)
+  assert.equal((await manage(aliceCookie, 'b4', 'DELETE')).status, 404)
+  assert.equal((await manage(aliceCookie, 'b4/settings', 'PATCH', { hidden: true })).status, 403)
+  assert.equal((await share(false)).status, 200)
+  assert.equal((await manage(aliceCookie, 'b4/settings')).status, 404)
+  for (const hidden of [true, false]) {
+    const result = await manage(mateCookie, 'b4/settings', 'PATCH', { hidden })
+    assert.equal((await result.json()).bot.hidden, hidden)
+  }
+  const attachMcp = () => manage(aliceCookie, 'b1/capabilities', 'POST', { name: 'notion', attached: true, mode: 'always' })
+  assert.equal((await attachMcp()).status, 403)
+  gw.store.setAdmin('u1', true)
+  assert.equal((await attachMcp()).status, 200)
+  assert.equal((await manage(aliceCookie, 'b4/admin', 'PATCH', { isMain: true })).status, 404)
+  assert.equal((await manage(aliceCookie, 'b1/admin', 'PATCH', { permission: 'workspace' })).status, 200)
+  assert.equal((await manage(aliceCookie, 'b1', 'DELETE')).status, 409)
+  gw.store.setAdmin('u1', false)
+  assert.equal((await manage(aliceCookie, 'b1/admin', 'PATCH', { permission: 'workspace' })).status, 404)
+  assert.equal((await manage(mateCookie, 'b2/copy', 'POST', { name: 'Copy', workDir: '/' })).status, 400)
+  const copy = await manage(mateCookie, 'b2/copy', 'POST', { name: 'Copy' })
+  assert.deepEqual(await copy.json(), { id: 'b5' })
+  assert.equal(gw.store.ownerOf('b5'), created.id)
+  fake.setWritable(false)
+  assert.equal((await manage(mateCookie, 'b5', 'DELETE')).status, 503)
+  fake.setWritable(true)
+  assert.equal((await manage(mateCookie, 'b5', 'DELETE')).status, 200)
+  assert.equal(gw.store.ownerOf('b5'), null)
+  assert.equal(gw.store.hasGrant(created.id, 'b5'), false)
 
   // 7. Disable kill-switch invalidates cookie immediately and blocks re-login with user_disabled
   assert.equal(gw.store.setUserEnabled('feishu_ou_teammate01', false), true)
