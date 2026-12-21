@@ -432,6 +432,131 @@ test('createHost isolates synchronous and asynchronous errors from onDreamComple
   await new Promise(resolve => setImmediate(resolve))
 })
 
+test('memory-clear permanently clears own, team, and group scopes without touching siblings or resurrecting history', async t => {
+  const { home } = tempHome(t)
+  const { rt } = await openRuntime(t, home)
+  const team = {
+    version: 1,
+    mainBotIds: ['m1'],
+    revision: 1,
+    bots: {
+      m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Chief', model: 'deepseek/v4', instructions: '', createdAt: 1 },
+      b2: { id: 'b2', sessionId: 'b2', name: 'Writer', role: 'Writer', model: 'deepseek/v4', instructions: '', createdAt: 2 },
+    },
+    rooms: {
+      r1: { id: 'r1', name: 'Ops', members: ['m1', 'b2'], sessions: { m1: 'g1', b2: 'g2' }, createdAt: 1 },
+    },
+    exchanges: [],
+    questions: {},
+  }
+  setTeam(rt, team)
+  rt.state.rooms = structuredClone(team.rooms)
+  rt.groupOwners.set('g1', { roomId: 'r1', botId: 'm1' })
+  rt.groupOwners.set('g2', { roomId: 'r1', botId: 'b2' })
+
+  await rt.memoryAdd({ botId: 'm1', scope: 'own', text: 'Own regular fact', name: 'Own Fact' })
+  await rt.memoryAdd({ botId: 'm1', scope: 'own', text: 'Own pinned rule', name: 'Own Rule', pin: true })
+  await rt.memoryAdd({ botId: 'm1', scope: 'own', text: 'Own archived fact', name: 'Own Temp' })
+  await rt.memoryAdd({ botId: 'b2', scope: 'own', text: 'Writer private fact', name: 'Writer Fact' })
+  await rt.memoryAdd({ botId: 'm1', scope: 'team', text: 'Team standing rule', name: 'Team Rule', pin: true })
+  await rt.memoryAdd({ roomId: 'r1', scope: 'group', text: 'Group shared note', name: 'Group Note', pin: true })
+
+  // Soft-delete one own entry so `.archive/` exists; seed `.dream-backup/`, `.memory-meta.json`, and summary caches.
+  const beforeOwn = await rt.memoryEndpoint('memory-view', { botId: 'm1' })
+  const tempEntry = beforeOwn.entries.find(e => e.scope === 'own' && e.name === 'Own Temp')
+  assert.ok(tempEntry)
+  await rt.memoryEndpoint('memory-forget', { botId: 'm1', scope: 'own', topic: tempEntry.topic, text: tempEntry.text })
+
+  const ownDir = join(home, 'memory', 'bots', 'm1', 'engine')
+  const backupDir = join(ownDir, '.dream-backup', 'bk-1')
+  mkdirSync(backupDir, { recursive: true })
+  writeFileSync(join(backupDir, 'old.md'), 'old backup')
+  writeFileSync(join(ownDir, '.memory-meta.json'), JSON.stringify({
+    extractedBySession: { m1: 3 },
+    lastConsolidatedAt: 1000,
+    lastConsolidatedEventId: 2,
+    lastDreamSummary: 'Old dream summary',
+    lastDreamBackupId: 'bk-1',
+  }))
+  const summariesDir = join(home, 'memory', 'summaries')
+  mkdirSync(summariesDir, { recursive: true })
+  writeFileSync(join(summariesDir, 'm1.json'), JSON.stringify({ hash: 'h1', text: 'Chief summary', at: 1 }))
+  writeFileSync(join(summariesDir, 'b2.json'), JSON.stringify({ hash: 'h2', text: 'Writer summary', at: 1 }))
+  writeFileSync(join(summariesDir, 'r1.json'), JSON.stringify({ hash: 'h3', text: 'Group summary', at: 1 }))
+  assert.equal(existsSync(join(ownDir, '.archive')), true)
+  assert.equal(existsSync(join(ownDir, '.dream-backup')), true)
+  assert.equal(rt.hasGroupMemory('r1'), true)
+
+  // Validation: Bot clear requires explicit 'own' | 'team'; group rejects unknown scopes.
+  await assert.rejects(() => rt.memoryEndpoint('memory-clear', { botId: 'm1' }), /Unknown memory/)
+  await assert.rejects(() => rt.memoryEndpoint('memory-clear', { botId: 'm1', scope: 'group' }), /Unknown memory/)
+  await assert.rejects(() => rt.memoryEndpoint('memory-clear', { roomId: 'r1', scope: 'own' }), /Unknown memory/)
+
+  const ownHistoryBefore = await rt.memoryEndpoint('memory-history', { botId: 'm1' })
+  const removedOwnRow = ownHistoryBefore.rows.find(r => r.scope === 'own' && r.op === 'add' && r.text.includes('Own regular fact'))
+  assert.ok(removedOwnRow)
+
+  // 1. Clear own memory for m1 (includes pinned entries, archives, backups, summary, journal).
+  const clearedOwn = await rt.memoryEndpoint('memory-clear', { botId: 'm1', scope: 'own' })
+  assert.equal(clearedOwn.scope, 'own')
+  assert.equal(clearedOwn.cleared, 2)
+  assert.equal(existsSync(join(ownDir, 'MEMORY.md')), false)
+  assert.equal(existsSync(join(ownDir, '.archive')), false)
+  assert.equal(existsSync(join(ownDir, '.dream-backup')), false)
+  assert.equal(existsSync(join(summariesDir, 'm1.json')), false)
+  assert.equal(existsSync(join(summariesDir, 'b2.json')), true)
+
+  const ownMeta = JSON.parse(readFileSync(join(ownDir, '.memory-meta.json'), 'utf8'))
+  assert.equal(ownMeta.lastDreamSummary, '')
+  assert.equal(ownMeta.lastDreamBackupId, null)
+  assert.equal(typeof ownMeta.lastConsolidatedAt, 'number')
+  assert.equal(ownMeta.extractedBySession.m1 >= 3, true)
+
+  const afterOwnView = clearedOwn.view
+  assert.deepEqual(afterOwnView.entries.filter(e => e.scope === 'own'), [])
+  assert.equal(afterOwnView.entries.filter(e => e.scope === 'team').length, 1)
+
+  const afterOwnHistory = await rt.memoryEndpoint('memory-history', { botId: 'm1' })
+  assert.equal(afterOwnHistory.rows.some(r => r.scope === 'own'), false)
+  assert.equal(afterOwnHistory.rows.some(r => r.scope === 'team'), true)
+  await assert.rejects(() => rt.memoryEndpoint('memory-restore', { botId: 'm1', id: removedOwnRow.id }), /could not be found/)
+  assert.doesNotMatch(rt.externalMemoryBridge.freshMemoryView('m1').own, /Own regular fact|Own pinned rule/)
+
+  // 2. Clear team memory (invalidates bot summaries, leaves b2 own & r1 group untouched).
+  const teamDir = join(home, 'memory', 'team', 'engine')
+  const clearedTeam = await rt.memoryEndpoint('memory-clear', { botId: 'm1', scope: 'team' })
+  assert.equal(clearedTeam.scope, 'team')
+  assert.equal(clearedTeam.cleared, 1)
+  assert.equal(existsSync(join(teamDir, 'MEMORY.md')), false)
+  assert.equal(existsSync(join(summariesDir, 'b2.json')), false)
+  assert.equal(existsSync(join(summariesDir, 'r1.json')), true)
+  const b2After = await rt.memoryEndpoint('memory-view', { botId: 'b2' })
+  assert.equal(b2After.entries.filter(e => e.scope === 'own').length, 1)
+  assert.equal(b2After.entries.filter(e => e.scope === 'team').length, 0)
+
+  // 3. Clear group memory (hasGroupMemory becomes false, b2 own untouched).
+  const clearedGroup = await rt.memoryEndpoint('memory-clear', { roomId: 'r1', scope: 'group' })
+  assert.equal(clearedGroup.scope, 'group')
+  assert.equal(clearedGroup.cleared, 1)
+  assert.equal(rt.hasGroupMemory('r1'), false)
+  assert.equal(existsSync(join(summariesDir, 'r1.json')), false)
+  assert.equal(existsSync(join(home, 'memory', 'groups', 'r1', 'engine', 'MEMORY.md')), false)
+  const b2StillThere = await rt.memoryEndpoint('memory-view', { botId: 'b2' })
+  assert.equal(b2StillThere.entries.filter(e => e.scope === 'own').length, 1)
+
+  // 4. Read-only runtime rejects memory-clear with bot/read-only.
+  const origReadOnly = rt.readOnly
+  rt.readOnly = () => 'Read-only window'
+  try {
+    await assert.rejects(
+      () => rt.memoryEndpoint('memory-clear', { botId: 'b2', scope: 'own' }),
+      err => err?.code === 'bot/read-only',
+    )
+  } finally {
+    rt.readOnly = origReadOnly
+  }
+})
+
 test('bots-memory.json SHA-256 digests match every file in src/host/embedded-memory/', () => {
   const baseDir = join(process.cwd(), 'src', 'host', 'embedded-memory')
   const manifest = JSON.parse(readFileSync(join(baseDir, 'bots-memory.json'), 'utf8'))

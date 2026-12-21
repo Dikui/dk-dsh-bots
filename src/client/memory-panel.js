@@ -322,7 +322,18 @@ function TidyNote({ tidy, undo }) {
     h('ul', null, tidy.items.map((item, at) => h('li', { key: at }, item.text))))
 }
 
-export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, now = Date.now() }) {
+export function ClearConfirm({ scopeLabel, count, busy = false, onCancel, onConfirm }) {
+  const prompt = count === 1
+    ? t('Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.', { scope: scopeLabel })
+    : t('Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.', { count, scope: scopeLabel })
+  return h('div', { className: 'bt-mem-clear-confirm', role: 'alertdialog', 'aria-label': prompt },
+    h('div', { className: 'bt-mem-clear-confirm-text' }, prompt),
+    h('div', { className: 'bt-mem-clear-confirm-actions' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onCancel }, t('Cancel')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-danger-btn', disabled: busy, onClick: onConfirm }, busy ? t('Clearing…') : t('Clear permanently'))))
+}
+
+export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, onRequestClear, pendingClear = null, onConfirmClear, onCancelClear, clearing = false, readOnly = false, now = Date.now() }) {
   const groups = groupEntries(view.entries)
   const sections = owner.group
     ? [{ scope: 'group', title: t('Group memory'), hint: t('Only its members read it'), size: view.sizes?.group ?? 0 }]
@@ -346,16 +357,26 @@ export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, r
       restore: (scope, batch) => undoTidy(scope, batch),
       now,
     }) : null,
-    sections.map(section => h('section', { key: section.scope, className: 'bt-mem-section' },
-      h('div', { className: 'bt-mem-section-head' },
-        h('h3', null, section.title),
-        section.hint ? h('span', null, section.hint) : null,
-        h('span', { className: 'bt-mem-size', title: t('MEMORY.md, which every conversation reads') }, t('{used} of {limit} characters', { used: (section.size ?? 0).toLocaleString(dateLocale()), limit: (view.limits?.[section.scope] ?? 0).toLocaleString(dateLocale()) }))),
-      groups.some(group => group.scope === section.scope)
-        ? groups.filter(group => group.scope === section.scope).map(group => h(Fragment, { key: group.key },
-            group.topic ? h('div', { className: 'bt-mem-topic' }, group.topic) : null,
-            h('ul', { className: 'bt-mem-list' }, group.entries.map(entry => h(EntryRow, { key: entry.id ?? `${entry.topic ?? ''}:${entry.text}`, entry, remove, pin, layer, openMove })))))
-        : h('div', { className: 'bt-mem-none' }, t('Nothing saved yet')))))
+    sections.map((section) => {
+      const sectionCount = view.entries.filter(entry => entry.scope === section.scope).length
+      const clearLabel = section.scope === 'team' ? t('Clear team memory') : section.scope === 'group' ? t('Clear group memory') : t("Clear {name}'s memory", { name: owner.name })
+      return h('section', { key: section.scope, className: 'bt-mem-section' },
+        h('div', { className: 'bt-mem-section-head' },
+          h('h3', null, section.title),
+          section.hint ? h('span', null, section.hint) : null,
+          h('span', { className: 'bt-mem-size', title: t('MEMORY.md, which every conversation reads') }, t('{used} of {limit} characters', { used: (section.size ?? 0).toLocaleString(dateLocale()), limit: (view.limits?.[section.scope] ?? 0).toLocaleString(dateLocale()) })),
+          !readOnly && typeof onRequestClear === 'function' && sectionCount > 0
+            ? h('button', { type: 'button', className: 'bt-mem-clear-btn', disabled: clearing, 'aria-label': clearLabel, onClick: () => onRequestClear(section.scope) }, t('Clear'))
+            : null),
+        pendingClear === section.scope && sectionCount > 0
+          ? h(ClearConfirm, { scopeLabel: section.title, count: sectionCount, busy: clearing, onCancel: onCancelClear, onConfirm: () => void onConfirmClear?.(section.scope) })
+          : null,
+        groups.some(group => group.scope === section.scope)
+          ? groups.filter(group => group.scope === section.scope).map(group => h(Fragment, { key: group.key },
+              group.topic ? h('div', { className: 'bt-mem-topic' }, group.topic) : null,
+              h('ul', { className: 'bt-mem-list' }, group.entries.map(entry => h(EntryRow, { key: entry.id ?? `${entry.topic ?? ''}:${entry.text}`, entry, remove, pin, layer, openMove })))))
+          : h('div', { className: 'bt-mem-none' }, t('Nothing saved yet')))
+    }))
 }
 
 function changeLine(change) {
@@ -407,7 +428,7 @@ export function HistoryRow({ row, undo, now }) {
       }, t('Undo')))
 }
 
-export function History({ owner, actions, undo, now }) {
+export function History({ owner, actions, undo, now, revision = 0 }) {
   const [rows, setRows] = useState(null)
   const [more, setMore] = useState(null)
   const [paging, setPaging] = useState(false)
@@ -423,7 +444,7 @@ export function History({ owner, actions, undo, now }) {
       setRows(prev => prev ?? [])
     }
   }, [owner.id])
-  useEffect(() => { void load() }, [owner.id])
+  useEffect(() => { void load() }, [owner.id, revision])
   const reload = async () => { setRows(null); setMore(null); await load() }
   const undoRow = async row => (await undo(row) ? reload() : false)
   const moreClick = async () => {
@@ -495,7 +516,7 @@ function useNow(every) {
   return now
 }
 
-export function MemoryDialog({ owner, actions, leaving = false }) {
+export function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
   const { view, error, load, show } = useMemoryView(owner.id, actions)
   const [page, setPage] = useState('summary')
   const [menu, setMenu] = useState(false)
@@ -509,6 +530,9 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
   const [answer, setAnswer] = useState(null)
   const [dreaming, setDreaming] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [pendingClear, setPendingClear] = useState(null)
+  const [clearing, setClearing] = useState(false)
+  const [historyRevision, setHistoryRevision] = useState(0)
   const menuRef = useRef(null)
   const dotsRef = useRef(null)
   const inputRef = useRef(null)
@@ -516,6 +540,8 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
   const close = useCallback(() => actions.closeMemory(), [])
   useMenuDismiss(menu, menuRef, dotsRef, () => setMenu(false))
   useMenuDismiss(moveOpen, moveRef, moveAnchor, () => setMoveOpen(false))
+  useEscape(() => setPendingClear(null), pendingClear !== null && !clearing, { priority: ESCAPE_PRIORITY.MENU })
+  useEffect(() => { setPendingClear(null) }, [owner.id, page])
   useEffect(() => {
     if (!moveOpen) return undefined
     const onScroll = (event) => { if (!moveRef.current?.contains(event.target)) setMoveOpen(false) }
@@ -548,6 +574,32 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
     } catch (failure) {
       setAnswer({ asked: entry.text, error: failure?.message ?? String(failure) })
       return false
+    }
+  }
+  const scopeLabelOf = scope => (scope === 'team' ? t('Team memory') : scope === 'group' ? t('Group memory') : t("{name}'s memory", { name: owner.name }))
+  const clearLabelOf = scope => (scope === 'team' ? t('Clear team memory') : scope === 'group' ? t('Clear group memory') : t("Clear {name}'s memory", { name: owner.name }))
+  const confirmClear = async (scope) => {
+    if (clearing || answer?.pending || readOnly || typeof actions.memoryClear !== 'function') return
+    const label = clearLabelOf(scope)
+    setClearing(true)
+    try {
+      const result = await actions.memoryClear(owner.id, scope)
+      if (result?.view) show(result.view)
+      setPendingClear(null)
+      setHistoryRevision(value => value + 1)
+      const cleared = result?.cleared ?? 0
+      setAnswer({
+        asked: label,
+        reply: cleared === 1 ? t('Cleared 1 entry') : t('Cleared {count} entries', { count: cleared }),
+        changes: [],
+      })
+      if ((result?.view?.entries?.length ?? 0) > 0 && page === 'summary') {
+        void load({ summarize: true })
+      }
+    } catch (failure) {
+      setAnswer({ asked: label, error: failure?.message ?? String(failure) })
+    } finally {
+      setClearing(false)
     }
   }
   const undoTidy = async (tidyOrScope, maybeBatch) => {
@@ -648,6 +700,9 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
         : view.summary && view.fresh ? (when ? t('Updated {time}', { time: when }) : t('Updated just now'))
           : ''
   const busy = answer?.pending === true
+  const primaryScope = owner.group ? 'group' : 'own'
+  const primaryCount = view ? view.entries.filter(entry => entry.scope === primaryScope).length : 0
+  const pendingCount = view && pendingClear ? view.entries.filter(entry => entry.scope === pendingClear).length : 0
   return h(Fragment, null,
     h(Dialog, {
       variant: 'console',
@@ -673,12 +728,26 @@ export function MemoryDialog({ owner, actions, leaving = false }) {
           h('button', { type: 'button', role: 'menuitem', disabled: count === 0 || view?.summarizing, onClick: regenerate },
             h('span', { className: 'bt-menu-label' }, t('Regenerate summary'))),
           view?.engineId ? h('button', { type: 'button', role: 'menuitem', disabled: dreaming || count === 0, onClick: () => { setMenu(false); void runDream() } },
-            h('span', { className: 'bt-menu-label' }, dreaming ? t('Consolidating…') : t('Consolidate memory (Dream)'))) : null) : null),
+            h('span', { className: 'bt-menu-label' }, dreaming ? t('Consolidating…') : t('Consolidate memory (Dream)'))) : null,
+          h('div', { className: 'bt-menu-sep', role: 'separator' }),
+          h('button', {
+            type: 'button', role: 'menuitem', 'data-danger': '',
+            disabled: readOnly || clearing || primaryCount === 0,
+            onClick: () => { setMenu(false); setPendingClear(primaryScope) },
+          }, h('span', { className: 'bt-menu-label' }, clearLabelOf(primaryScope)))) : null),
       h('div', { className: 'bt-mem-body' },
         error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, hostText(error)) : null,
+        page !== 'entries' && pendingClear !== null && view !== null && pendingCount > 0
+          ? h(ClearConfirm, { scopeLabel: scopeLabelOf(pendingClear), count: pendingCount, busy: clearing, onCancel: () => setPendingClear(null), onConfirm: () => void confirmClear(pendingClear) })
+          : null,
         view === null ? (error ? null : h(Skeleton))
-          : page === 'entries' ? h(Entries, { owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming, importLegacy: runLegacyImport, importing, now })
-            : page === 'history' ? h(History, { owner, actions, undo, now })
+          : page === 'entries' ? h(Entries, {
+            owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming,
+            importLegacy: runLegacyImport, importing,
+            onRequestClear: scope => setPendingClear(scope), pendingClear,
+            onConfirmClear: confirmClear, onCancelClear: () => setPendingClear(null), clearing, readOnly, now,
+          })
+            : page === 'history' ? h(History, { owner, actions, undo, now, revision: historyRevision })
               : h(Summary, { owner, view, regenerate, importing, importLegacy: runLegacyImport })),
       h('div', { className: 'bt-mem-foot' },
         answer ? h(Reply, { answer, dismiss: () => setAnswer(null) }) : null,

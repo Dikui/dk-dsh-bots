@@ -1039,6 +1039,15 @@ var init_zh = __esm({
       "{days}d old": "{days} 天前",
       "Saved {days} days ago — verify before relying on it": "保存于 {days} 天前 — 使用前请核实是否仍然有效",
       "Consolidate memory (Dream)": "整理长期记忆（Dream）",
+      "Clear {name}'s memory": "清空 {name} 的记忆",
+      "Clear group memory": "清空群记忆",
+      "Clear team memory": "清空团队记忆",
+      "Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.": "确定彻底删除{scope}中的 1 条记忆吗？置顶记忆和更改记录也会一并清除，且无法撤销。",
+      "Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.": "确定彻底删除{scope}中的全部 {count} 条记忆吗？置顶记忆和更改记录也会一并清除，且无法撤销。",
+      "Clear permanently": "彻底清空",
+      "Clearing…": "正在清空…",
+      "Cleared 1 entry": "已清空 1 条记忆",
+      "Cleared {count} entries": "已清空 {count} 条记忆",
       "Dream now": "立即整理",
       "Consolidating…": "正在整理…",
       "Memory consolidation finished": "记忆整理完成",
@@ -3075,6 +3084,15 @@ var init_ja = __esm({
       "{days}d old": "{days} 日前",
       "Saved {days} days ago — verify before relying on it": "{days} 日前に保存 — 参照前に現在も有効か確認してください",
       "Consolidate memory (Dream)": "メモリを整理（Dream）",
+      "Clear {name}'s memory": "{name} のメモリを消去",
+      "Clear group memory": "グループメモリを消去",
+      "Clear team memory": "チームメモリを消去",
+      "Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.": "{scope} の 1 件のメモリを完全に削除しますか？固定されたメモリと変更履歴も削除され、元に戻せません。",
+      "Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.": "{scope} の全 {count} 件のメモリを完全に削除しますか？固定されたメモリと変更履歴も削除され、元に戻せません。",
+      "Clear permanently": "完全に消去",
+      "Clearing…": "消去中…",
+      "Cleared 1 entry": "1 件のメモリを消去しました",
+      "Cleared {count} entries": "{count} 件のメモリを消去しました",
       "Dream now": "今すぐ整理",
       "Consolidating…": "整理中…",
       "Memory consolidation finished": "メモリ整理が完了しました",
@@ -5643,6 +5661,15 @@ var init_ko = __esm({
       "{days}d old": "{days}일 전",
       "Saved {days} days ago — verify before relying on it": "{days}일 전에 저장됨 — 참고하기 전에 유효성을 확인하세요",
       "Consolidate memory (Dream)": "메모리 정리(Dream)",
+      "Clear {name}'s memory": "{name}의 메모리 비우기",
+      "Clear group memory": "그룹 메모리 비우기",
+      "Clear team memory": "팀 메모리 비우기",
+      "Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.": "{scope}의 메모리 1개를 영구적으로 삭제하시겠습니까? 고정된 메모리와 변경 기록도 함께 삭제되며 되돌릴 수 없습니다.",
+      "Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.": "{scope}의 메모리 {count}개를 모두 영구적으로 삭제하시겠습니까? 고정된 메모리와 변경 기록도 함께 삭제되며 되돌릴 수 없습니다.",
+      "Clear permanently": "영구적으로 비우기",
+      "Clearing…": "비우는 중…",
+      "Cleared 1 entry": "메모리 1개를 비웠습니다",
+      "Cleared {count} entries": "메모리 {count}개를 비웠습니다",
       "Dream now": "지금 정리",
       "Consolidating…": "정리 중…",
       "Memory consolidation finished": "메모리 정리가 완료되었습니다",
@@ -8222,6 +8249,15 @@ var init_es = __esm({
       "{days}d old": "hace {days} d",
       "Saved {days} days ago — verify before relying on it": "Guardado hace {days} días: verifica que siga vigente antes de usarlo",
       "Consolidate memory (Dream)": "Consolidar memoria (Dream)",
+      "Clear {name}'s memory": "Borrar la memoria de {name}",
+      "Clear group memory": "Borrar la memoria del grupo",
+      "Clear team memory": "Borrar la memoria del equipo",
+      "Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.": "¿Eliminar permanentemente la única entrada de {scope}? Las memorias fijadas y el historial también se eliminarán y no se podrá deshacer.",
+      "Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.": "¿Eliminar permanentemente las {count} entradas de {scope}? Las memorias fijadas y el historial también se eliminarán y no se podrá deshacer.",
+      "Clear permanently": "Borrar permanentemente",
+      "Clearing…": "Borrando…",
+      "Cleared 1 entry": "Se borró 1 entrada",
+      "Cleared {count} entries": "Se borraron {count} entradas",
       "Dream now": "Consolidar ahora",
       "Consolidating…": "Consolidando…",
       "Memory consolidation finished": "Consolidación de memoria finalizada",
@@ -10767,6 +10803,15 @@ var init_fr = __esm({
       "{days}d old": "il y a {days} j",
       "Saved {days} days ago — verify before relying on it": "Enregistré il y a {days} jours — vérifiez son actualité avant de vous y fier",
       "Consolidate memory (Dream)": "Consolider la mémoire (Dream)",
+      "Clear {name}'s memory": "Effacer la mémoire de {name}",
+      "Clear group memory": "Effacer la mémoire du groupe",
+      "Clear team memory": "Effacer la mémoire d’équipe",
+      "Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.": "Supprimer définitivement l’entrée de {scope} ? Les mémoires épinglées et l’historique seront également supprimés sans possibilité d’annulation.",
+      "Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.": "Supprimer définitivement les {count} entrées de {scope} ? Les mémoires épinglées et l’historique seront également supprimés sans possibilité d’annulation.",
+      "Clear permanently": "Effacer définitivement",
+      "Clearing…": "Effacement…",
+      "Cleared 1 entry": "1 entrée effacée",
+      "Cleared {count} entries": "{count} entrées effacées",
       "Dream now": "Consolider maintenant",
       "Consolidating…": "Consolidation…",
       "Memory consolidation finished": "Consolidation de la mémoire terminée",
@@ -13335,6 +13380,15 @@ var init_de = __esm({
       "{days}d old": "vor {days} T.",
       "Saved {days} days ago — verify before relying on it": "Vor {days} Tagen gespeichert — vor Verwendung Aktualität prüfen",
       "Consolidate memory (Dream)": "Erinnerung konsolidieren (Dream)",
+      "Clear {name}'s memory": "Erinnerung von {name} leeren",
+      "Clear group memory": "Gruppenerinnerung leeren",
+      "Clear team memory": "Teamerinnerung leeren",
+      "Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.": "Den 1 Eintrag in {scope} dauerhaft löschen? Angeheftete Erinnerungen und der Verlauf werden ebenfalls entfernt und können nicht wiederhergestellt werden.",
+      "Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.": "Alle {count} Einträge in {scope} dauerhaft löschen? Angeheftete Erinnerungen und der Verlauf werden ebenfalls entfernt und können nicht wiederhergestellt werden.",
+      "Clear permanently": "Dauerhaft leeren",
+      "Clearing…": "Wird geleert…",
+      "Cleared 1 entry": "1 Eintrag geleert",
+      "Cleared {count} entries": "{count} Einträge geleert",
       "Dream now": "Jetzt konsolidieren",
       "Consolidating…": "Konsolidiere…",
       "Memory consolidation finished": "Erinnerungskonsolidierung abgeschlossen",
@@ -26371,6 +26425,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     memoryImportLegacy: (id, scope) => call2("memory-import-legacy", { ...memoryOf(id), ...scope ? { scope } : {} }),
     memoryPin: (id, entry, pin) => call2("memory-pin", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, pin }),
     memoryForget: (id, entry) => call2("memory-forget", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text }),
+    memoryClear: (id, scope) => call2("memory-clear", { ...memoryOf(id), scope }),
     memoryHistory: (id, before) => call2("memory-history", { ...memoryOf(id), ...before === void 0 ? {} : { before } }),
     memoryRestore: (id, rowId) => call2("memory-restore", { ...memoryOf(id), id: rowId }),
     diagnostics: (payload) => call2("diagnostics", payload),
@@ -29902,10 +29957,16 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-failed{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--bt-hover);font-size:13px;line-height:18px;color:var(--bt-ink-2)}
 .bt-mem-failed>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .bt-mem-entries{display:flex;flex-direction:column;gap:28px;animation:bt-page-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .22s ease-out}
-.bt-mem-section-head{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.bt-mem-section-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .bt-mem-section-head h3{margin:0;font-size:15px;line-height:22px;font-weight:600}
 .bt-mem-section-head span{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 .bt-mem-section-head .bt-mem-size{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-mem-clear-btn{flex:none;height:24px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--bt-ink-3);font:inherit;font-size:12px;line-height:16px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-mem-clear-btn:hover:not(:disabled),.bt-mem-clear-btn:focus-visible{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-mem-clear-btn:disabled{opacity:.4;cursor:default}
+.bt-mem-clear-confirm{padding:10px 12px;border-radius:12px;border:.5px solid color-mix(in srgb,var(--bt-danger) 35%,transparent);background:color-mix(in srgb,var(--bt-danger) 7%,var(--bt-card));display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.bt-mem-clear-confirm-text{font-size:13px;line-height:18px;color:var(--bt-ink)}
+.bt-mem-clear-confirm-actions{display:flex;justify-content:flex-end;gap:8px}
 .bt-mem-topic{font-size:12px;line-height:16px;color:var(--bt-ink-2);margin:14px 0 2px 4px;font-weight:500}
 .bt-mem-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .bt-mem-entry{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:.5px solid var(--bt-line);transition:opacity .2s ease}
@@ -70554,7 +70615,21 @@ function TidyNote({ tidy, undo }) {
     (0, import_react72.createElement)("ul", null, tidy.items.map((item, at3) => (0, import_react72.createElement)("li", { key: at3 }, item.text)))
   );
 }
-function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, now: now3 = Date.now() }) {
+function ClearConfirm({ scopeLabel: scopeLabel2, count, busy = false, onCancel, onConfirm }) {
+  const prompt = count === 1 ? t("Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.", { scope: scopeLabel2 }) : t("Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.", { count, scope: scopeLabel2 });
+  return (0, import_react72.createElement)(
+    "div",
+    { className: "bt-mem-clear-confirm", role: "alertdialog", "aria-label": prompt },
+    (0, import_react72.createElement)("div", { className: "bt-mem-clear-confirm-text" }, prompt),
+    (0, import_react72.createElement)(
+      "div",
+      { className: "bt-mem-clear-confirm-actions" },
+      (0, import_react72.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: onCancel }, t("Cancel")),
+      (0, import_react72.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-danger-btn", disabled: busy, onClick: onConfirm }, busy ? t("Clearing…") : t("Clear permanently"))
+    )
+  );
+}
+function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, onRequestClear, pendingClear = null, onConfirmClear, onCancelClear, clearing = false, readOnly = false, now: now3 = Date.now() }) {
   const groups = groupEntries(view.entries);
   const sections = owner.group ? [{ scope: "group", title: t("Group memory"), hint: t("Only its members read it"), size: view.sizes?.group ?? 0 }] : [
     { scope: "own", title: t("{name}'s memory", { name: owner.name }), size: view.sizes?.own ?? 0 },
@@ -70581,23 +70656,29 @@ function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream
       restore: (scope, batch) => undoTidy(scope, batch),
       now: now3
     }) : null,
-    sections.map((section) => (0, import_react72.createElement)(
-      "section",
-      { key: section.scope, className: "bt-mem-section" },
-      (0, import_react72.createElement)(
-        "div",
-        { className: "bt-mem-section-head" },
-        (0, import_react72.createElement)("h3", null, section.title),
-        section.hint ? (0, import_react72.createElement)("span", null, section.hint) : null,
-        (0, import_react72.createElement)("span", { className: "bt-mem-size", title: t("MEMORY.md, which every conversation reads") }, t("{used} of {limit} characters", { used: (section.size ?? 0).toLocaleString(dateLocale()), limit: (view.limits?.[section.scope] ?? 0).toLocaleString(dateLocale()) }))
-      ),
-      groups.some((group) => group.scope === section.scope) ? groups.filter((group) => group.scope === section.scope).map((group) => (0, import_react72.createElement)(
-        import_react72.Fragment,
-        { key: group.key },
-        group.topic ? (0, import_react72.createElement)("div", { className: "bt-mem-topic" }, group.topic) : null,
-        (0, import_react72.createElement)("ul", { className: "bt-mem-list" }, group.entries.map((entry) => (0, import_react72.createElement)(EntryRow, { key: entry.id ?? `${entry.topic ?? ""}:${entry.text}`, entry, remove, pin, layer, openMove })))
-      )) : (0, import_react72.createElement)("div", { className: "bt-mem-none" }, t("Nothing saved yet"))
-    ))
+    sections.map((section) => {
+      const sectionCount = view.entries.filter((entry) => entry.scope === section.scope).length;
+      const clearLabel = section.scope === "team" ? t("Clear team memory") : section.scope === "group" ? t("Clear group memory") : t("Clear {name}'s memory", { name: owner.name });
+      return (0, import_react72.createElement)(
+        "section",
+        { key: section.scope, className: "bt-mem-section" },
+        (0, import_react72.createElement)(
+          "div",
+          { className: "bt-mem-section-head" },
+          (0, import_react72.createElement)("h3", null, section.title),
+          section.hint ? (0, import_react72.createElement)("span", null, section.hint) : null,
+          (0, import_react72.createElement)("span", { className: "bt-mem-size", title: t("MEMORY.md, which every conversation reads") }, t("{used} of {limit} characters", { used: (section.size ?? 0).toLocaleString(dateLocale()), limit: (view.limits?.[section.scope] ?? 0).toLocaleString(dateLocale()) })),
+          !readOnly && typeof onRequestClear === "function" && sectionCount > 0 ? (0, import_react72.createElement)("button", { type: "button", className: "bt-mem-clear-btn", disabled: clearing, "aria-label": clearLabel, onClick: () => onRequestClear(section.scope) }, t("Clear")) : null
+        ),
+        pendingClear === section.scope && sectionCount > 0 ? (0, import_react72.createElement)(ClearConfirm, { scopeLabel: section.title, count: sectionCount, busy: clearing, onCancel: onCancelClear, onConfirm: () => void onConfirmClear?.(section.scope) }) : null,
+        groups.some((group) => group.scope === section.scope) ? groups.filter((group) => group.scope === section.scope).map((group) => (0, import_react72.createElement)(
+          import_react72.Fragment,
+          { key: group.key },
+          group.topic ? (0, import_react72.createElement)("div", { className: "bt-mem-topic" }, group.topic) : null,
+          (0, import_react72.createElement)("ul", { className: "bt-mem-list" }, group.entries.map((entry) => (0, import_react72.createElement)(EntryRow, { key: entry.id ?? `${entry.topic ?? ""}:${entry.text}`, entry, remove, pin, layer, openMove })))
+        )) : (0, import_react72.createElement)("div", { className: "bt-mem-none" }, t("Nothing saved yet"))
+      );
+    })
   );
 }
 function changeLine(change) {
@@ -70652,7 +70733,7 @@ function HistoryRow({ row, undo, now: now3 }) {
     }, t("Undo"))
   );
 }
-function History({ owner, actions, undo, now: now3 }) {
+function History({ owner, actions, undo, now: now3, revision = 0 }) {
   const [rows2, setRows] = (0, import_react72.useState)(null);
   const [more, setMore] = (0, import_react72.useState)(null);
   const [paging, setPaging] = (0, import_react72.useState)(false);
@@ -70670,7 +70751,7 @@ function History({ owner, actions, undo, now: now3 }) {
   }, [owner.id]);
   (0, import_react72.useEffect)(() => {
     void load();
-  }, [owner.id]);
+  }, [owner.id, revision]);
   const reload = async () => {
     setRows(null);
     setMore(null);
@@ -70759,7 +70840,7 @@ function useNow(every) {
   }, [every]);
   return now3;
 }
-function MemoryDialog({ owner, actions, leaving = false }) {
+function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
   const { view, error, load, show: show2 } = useMemoryView(owner.id, actions);
   const [page, setPage] = (0, import_react72.useState)("summary");
   const [menu, setMenu] = (0, import_react72.useState)(false);
@@ -70773,6 +70854,9 @@ function MemoryDialog({ owner, actions, leaving = false }) {
   const [answer, setAnswer] = (0, import_react72.useState)(null);
   const [dreaming, setDreaming] = (0, import_react72.useState)(false);
   const [importing, setImporting] = (0, import_react72.useState)(false);
+  const [pendingClear, setPendingClear] = (0, import_react72.useState)(null);
+  const [clearing, setClearing] = (0, import_react72.useState)(false);
+  const [historyRevision, setHistoryRevision] = (0, import_react72.useState)(0);
   const menuRef = (0, import_react72.useRef)(null);
   const dotsRef = (0, import_react72.useRef)(null);
   const inputRef = (0, import_react72.useRef)(null);
@@ -70780,6 +70864,10 @@ function MemoryDialog({ owner, actions, leaving = false }) {
   const close = (0, import_react72.useCallback)(() => actions.closeMemory(), []);
   useMenuDismiss(menu, menuRef, dotsRef, () => setMenu(false));
   useMenuDismiss(moveOpen, moveRef, moveAnchor, () => setMoveOpen(false));
+  useEscape(() => setPendingClear(null), pendingClear !== null && !clearing, { priority: ESCAPE_PRIORITY.MENU });
+  (0, import_react72.useEffect)(() => {
+    setPendingClear(null);
+  }, [owner.id, page]);
   (0, import_react72.useEffect)(() => {
     if (!moveOpen) return void 0;
     const onScroll = (event) => {
@@ -70828,6 +70916,32 @@ function MemoryDialog({ owner, actions, leaving = false }) {
     } catch (failure) {
       setAnswer({ asked: entry.text, error: failure?.message ?? String(failure) });
       return false;
+    }
+  };
+  const scopeLabelOf = (scope) => scope === "team" ? t("Team memory") : scope === "group" ? t("Group memory") : t("{name}'s memory", { name: owner.name });
+  const clearLabelOf = (scope) => scope === "team" ? t("Clear team memory") : scope === "group" ? t("Clear group memory") : t("Clear {name}'s memory", { name: owner.name });
+  const confirmClear = async (scope) => {
+    if (clearing || answer?.pending || readOnly || typeof actions.memoryClear !== "function") return;
+    const label = clearLabelOf(scope);
+    setClearing(true);
+    try {
+      const result = await actions.memoryClear(owner.id, scope);
+      if (result?.view) show2(result.view);
+      setPendingClear(null);
+      setHistoryRevision((value) => value + 1);
+      const cleared = result?.cleared ?? 0;
+      setAnswer({
+        asked: label,
+        reply: cleared === 1 ? t("Cleared 1 entry") : t("Cleared {count} entries", { count: cleared }),
+        changes: []
+      });
+      if ((result?.view?.entries?.length ?? 0) > 0 && page === "summary") {
+        void load({ summarize: true });
+      }
+    } catch (failure) {
+      setAnswer({ asked: label, error: failure?.message ?? String(failure) });
+    } finally {
+      setClearing(false);
     }
   };
   const undoTidy = async (tidyOrScope, maybeBatch) => {
@@ -70923,6 +71037,9 @@ function MemoryDialog({ owner, actions, leaving = false }) {
   const when3 = view?.summary ? ago(view.summary.at, now3) : null;
   const status = view === null ? "" : page === "entries" ? count === 1 ? t("1 entry") : t("{count} entries", { count }) : view.summarizing && view.summary ? t("Updating…") : view.summary && view.fresh ? when3 ? t("Updated {time}", { time: when3 }) : t("Updated just now") : "";
   const busy = answer?.pending === true;
+  const primaryScope = owner.group ? "group" : "own";
+  const primaryCount = view ? view.entries.filter((entry) => entry.scope === primaryScope).length : 0;
+  const pendingCount = view && pendingClear ? view.entries.filter((entry) => entry.scope === pendingClear).length : 0;
   return (0, import_react72.createElement)(
     import_react72.Fragment,
     null,
@@ -70972,14 +71089,45 @@ function MemoryDialog({ owner, actions, leaving = false }) {
               void runDream();
             } },
             (0, import_react72.createElement)("span", { className: "bt-menu-label" }, dreaming ? t("Consolidating…") : t("Consolidate memory (Dream)"))
-          ) : null
+          ) : null,
+          (0, import_react72.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+          (0, import_react72.createElement)("button", {
+            type: "button",
+            role: "menuitem",
+            "data-danger": "",
+            disabled: readOnly || clearing || primaryCount === 0,
+            onClick: () => {
+              setMenu(false);
+              setPendingClear(primaryScope);
+            }
+          }, (0, import_react72.createElement)("span", { className: "bt-menu-label" }, clearLabelOf(primaryScope)))
         ) : null
       ),
       (0, import_react72.createElement)(
         "div",
         { className: "bt-mem-body" },
         error ? (0, import_react72.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, hostText(error)) : null,
-        view === null ? error ? null : (0, import_react72.createElement)(Skeleton) : page === "entries" ? (0, import_react72.createElement)(Entries, { owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming, importLegacy: runLegacyImport, importing, now: now3 }) : page === "history" ? (0, import_react72.createElement)(History, { owner, actions, undo, now: now3 }) : (0, import_react72.createElement)(Summary, { owner, view, regenerate, importing, importLegacy: runLegacyImport })
+        page !== "entries" && pendingClear !== null && view !== null && pendingCount > 0 ? (0, import_react72.createElement)(ClearConfirm, { scopeLabel: scopeLabelOf(pendingClear), count: pendingCount, busy: clearing, onCancel: () => setPendingClear(null), onConfirm: () => void confirmClear(pendingClear) }) : null,
+        view === null ? error ? null : (0, import_react72.createElement)(Skeleton) : page === "entries" ? (0, import_react72.createElement)(Entries, {
+          owner,
+          view,
+          remove,
+          pin,
+          layer,
+          openMove,
+          undoTidy,
+          runDream,
+          dreaming,
+          importLegacy: runLegacyImport,
+          importing,
+          onRequestClear: (scope) => setPendingClear(scope),
+          pendingClear,
+          onConfirmClear: confirmClear,
+          onCancelClear: () => setPendingClear(null),
+          clearing,
+          readOnly,
+          now: now3
+        }) : page === "history" ? (0, import_react72.createElement)(History, { owner, actions, undo, now: now3, revision: historyRevision }) : (0, import_react72.createElement)(Summary, { owner, view, regenerate, importing, importLegacy: runLegacyImport })
       ),
       (0, import_react72.createElement)(
         "div",
@@ -80050,7 +80198,7 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom19.createPortal)((0, import_react96.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null
+    }, (0, import_react_dom19.createPortal)((0, import_react96.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving, readOnly: Boolean(roster.readOnly) }), document.body)) : null
   );
 }
 

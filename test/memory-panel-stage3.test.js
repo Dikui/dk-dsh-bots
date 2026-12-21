@@ -11,7 +11,7 @@ const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..
 
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { EntryRow, Entries, DreamBackups, LegacyImportBanner } from './src/client/memory-panel.js'",
+    contents: "export { EntryRow, Entries, DreamBackups, LegacyImportBanner, ClearConfirm } from './src/client/memory-panel.js'",
     resolveDir: PLUGIN,
   },
   bundle: true,
@@ -63,7 +63,7 @@ runInNewContext(outputFiles[0].text, {
   cancelAnimationFrame: id => clearTimeout(id),
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
-const { EntryRow, Entries, DreamBackups, LegacyImportBanner } = module.exports
+const { EntryRow, Entries, DreamBackups, LegacyImportBanner, ClearConfirm } = module.exports
 
 function* walk(node) {
   if (node === null || node === undefined || node === false) return
@@ -287,4 +287,66 @@ test('EntryRow formats multi-line Markdown headings and lists cleanly without ra
   const listItems = elements(tree, n => n.type === 'li' && n.props?.className !== 'bt-mem-entry')
   assert.deepEqual(listItems.map(li => texts(li)), ['Concise Chinese bullet points', 'Skip filler'])
   assert.doesNotMatch(texts(tree), /(?:^|\s)[#-]\s/)
+})
+
+test('Entries renders per-section Clear buttons only when non-empty and writable, and toggles inline ClearConfirm', async () => {
+  const requested = []
+  const confirmed = []
+  let cancelled = 0
+  const baseView = {
+    entries: [
+      { id: 'own:a.md', scope: 'own', topic: 'a.md', memoryType: 'feedback', text: 'Own rule', pinned: true },
+    ],
+    sizes: { own: 40, team: 0 },
+    limits: { own: 25_000, team: 25_000 },
+  }
+  const shared = {
+    owner: OWNER,
+    view: baseView,
+    remove: async () => true,
+    pin: async () => {},
+    layer: async () => {},
+    openMove: () => {},
+    undoTidy: async () => {},
+    onRequestClear: scope => requested.push(scope),
+    onConfirmClear: scope => confirmed.push(scope),
+    onCancelClear: () => { cancelled += 1 },
+    now: NOW,
+  }
+
+  // Only non-empty `own` section shows Clear button; empty `team` section does not.
+  const tree = render(Entries, shared)
+  const clearBtns = elements(tree, n => n.type === 'button' && n.props?.className === 'bt-mem-clear-btn')
+  assert.equal(clearBtns.length, 1)
+  assert.equal(clearBtns[0].props['aria-label'], "Clear Writer's memory")
+  clearBtns[0].props.onClick()
+  assert.deepEqual(requested, ['own'])
+
+  // Read-only hides Clear buttons completely.
+  const roTree = render(Entries, { ...shared, readOnly: true })
+  assert.equal(elements(roTree, n => n.type === 'button' && n.props?.className === 'bt-mem-clear-btn').length, 0)
+
+  // Inline ClearConfirm renders directly under targeted section and invokes cancel/confirm.
+  const confirmTree = render(Entries, { ...shared, pendingClear: 'own' })
+  const dialog = elements(confirmTree, n => n.props?.role === 'alertdialog')[0]
+  assert.ok(dialog)
+  assert.match(texts(dialog), /Permanently delete the 1 entry in Writer's memory\?/)
+  const buttonsInDialog = elements(dialog, n => n.type === 'button')
+  assert.equal(buttonsInDialog.length, 2)
+  buttonsInDialog[0].props.onClick()
+  buttonsInDialog[1].props.onClick()
+  assert.equal(cancelled, 1)
+  assert.deepEqual(confirmed, ['own'])
+})
+
+test('ClearConfirm formats singular and plural warnings and disables buttons while busy', () => {
+  const single = render(ClearConfirm, { scopeLabel: 'Team memory', count: 1, busy: false, onCancel: () => {}, onConfirm: () => {} })
+  assert.match(texts(single), /Permanently delete the 1 entry in Team memory\? Pinned memories and history will also be removed and cannot be undone\./)
+
+  const multi = render(ClearConfirm, { scopeLabel: 'Group memory', count: 4, busy: true, onCancel: () => {}, onConfirm: () => {} })
+  assert.match(texts(multi), /Permanently delete all 4 entries in Group memory\? Pinned memories and history will also be removed and cannot be undone\./)
+  const btns = elements(multi, n => n.type === 'button')
+  assert.equal(btns[0].props.disabled, true)
+  assert.equal(btns[1].props.disabled, true)
+  assert.equal(texts(btns[1]), 'Clearing…')
 })

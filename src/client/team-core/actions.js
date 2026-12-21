@@ -484,6 +484,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     memoryImportLegacy: (id, scope) => call('memory-import-legacy', { ...memoryOf(id), ...(scope ? { scope } : {}) }),
     memoryPin: (id, entry, pin) => call('memory-pin', { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, pin }),
     memoryForget: (id, entry) => call('memory-forget', { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text }),
+    memoryClear: (id, scope) => call('memory-clear', { ...memoryOf(id), scope }),
     memoryHistory: (id, before) => call('memory-history', { ...memoryOf(id), ...(before === undefined ? {} : { before }) }),
     memoryRestore: (id, rowId) => call('memory-restore', { ...memoryOf(id), id: rowId }),
     diagnostics: payload => call('diagnostics', payload),

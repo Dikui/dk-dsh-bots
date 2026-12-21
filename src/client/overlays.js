@@ -129,5 +129,5 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       name: 'memory', active: !memoryLeaving, notify: !memoryLeaving,
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(), actions,
-    }, createPortal(h(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving }), document.body)) : null)
+    }, createPortal(h(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving, readOnly: Boolean(roster.readOnly) }), document.body)) : null)
 }

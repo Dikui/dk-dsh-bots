@@ -788,6 +788,72 @@ export function deleteScopeMemoryDir(dataDir, scopeKey, { storageDir } = {}) {
   rmSync(dir, { recursive: true, force: true })
 }
 
+export function clearScopeMemory(
+  dataDir,
+  scopeKey,
+  { nowMs = Date.now(), storageDir, maxEventId = null } = {},
+) {
+  const dir = resolveScopeMemoryDir(dataDir, scopeKey, storageDir)
+  const prevMeta = readMeta(dataDir, scopeKey, { storageDir })
+  let cleared = 0
+  let removedArchives = false
+  let removedBackups = false
+  const dirExisted = existsSync(dir)
+
+  if (dirExisted) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue
+      const name = entry.name
+      if (name.startsWith('.') || !name.toLowerCase().endsWith('.md')) continue
+      try {
+        unlinkSync(join(dir, name))
+        const lower = name.toLowerCase()
+        if (lower !== 'memory.md' && lower !== 'index.md') cleared += 1
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err
+      }
+    }
+
+    const archiveDir = join(dir, ARCHIVE_DIR)
+    if (existsSync(archiveDir)) {
+      rmSync(archiveDir, { recursive: true, force: true })
+      removedArchives = true
+    }
+
+    const backupDir = join(dir, BACKUP_DIR)
+    if (existsSync(backupDir)) {
+      rmSync(backupDir, { recursive: true, force: true })
+      removedBackups = true
+    }
+  }
+
+  const nextEventId = Math.max(
+    Number(prevMeta.lastConsolidatedEventId ?? 0),
+    typeof maxEventId === 'number' && Number.isFinite(maxEventId) && maxEventId > 0 ? maxEventId : 0,
+  )
+  const nextExtractedBySession = {}
+  for (const [sid, cursor] of Object.entries(prevMeta.extractedBySession ?? {})) {
+    nextExtractedBySession[sid] = Math.max(Number(cursor ?? 0), nextEventId)
+  }
+  const nextMeta = {
+    extractedBySession: nextExtractedBySession,
+    lastConsolidatedAt: nowMs,
+    lastConsolidatedEventId: nextEventId,
+    lastDreamSummary: '',
+    lastDreamBackupId: null,
+  }
+  if (dirExisted || nextEventId > 0) {
+    writeMeta(dataDir, scopeKey, nextMeta, { storageDir })
+  }
+
+  return {
+    cleared,
+    removedArchives,
+    removedBackups,
+    lastConsolidatedEventId: nextEventId,
+  }
+}
+
 function defaultMeta() {
   return {
     extractedBySession: {},

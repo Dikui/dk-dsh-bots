@@ -1540,10 +1540,16 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-failed{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--bt-hover);font-size:13px;line-height:18px;color:var(--bt-ink-2)}
 .bt-mem-failed>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .bt-mem-entries{display:flex;flex-direction:column;gap:28px;animation:bt-page-in ${SPRING_SHAPE.duration}ms ${SPRING_SHAPE.easing},bt-veil-in .22s ease-out}
-.bt-mem-section-head{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.bt-mem-section-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .bt-mem-section-head h3{margin:0;font-size:15px;line-height:22px;font-weight:600}
 .bt-mem-section-head span{font-size:12px;line-height:16px;color:var(--bt-ink-3)}
 .bt-mem-section-head .bt-mem-size{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bt-mem-clear-btn{flex:none;height:24px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--bt-ink-3);font:inherit;font-size:12px;line-height:16px;cursor:pointer;transition:background-color .12s ease,color .12s ease}
+.bt-mem-clear-btn:hover:not(:disabled),.bt-mem-clear-btn:focus-visible{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
+.bt-mem-clear-btn:disabled{opacity:.4;cursor:default}
+.bt-mem-clear-confirm{padding:10px 12px;border-radius:12px;border:.5px solid color-mix(in srgb,var(--bt-danger) 35%,transparent);background:color-mix(in srgb,var(--bt-danger) 7%,var(--bt-card));display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.bt-mem-clear-confirm-text{font-size:13px;line-height:18px;color:var(--bt-ink)}
+.bt-mem-clear-confirm-actions{display:flex;justify-content:flex-end;gap:8px}
 .bt-mem-topic{font-size:12px;line-height:16px;color:var(--bt-ink-2);margin:14px 0 2px 4px;font-weight:500}
 .bt-mem-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .bt-mem-entry{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:.5px solid var(--bt-line);transition:opacity .2s ease}

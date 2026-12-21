@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createMemoryEngine as createEmbeddedMemoryEngine } from './embedded-memory/bots.js'
+import { clearScopeMemory } from './embedded-memory/src/memory-store.js'
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -868,6 +869,7 @@ function mountEngine(rt, candidate) {
   const summaries = new Map()
   const summarizing = new Map()
   const summaryFailures = new Map()
+  const summaryEpochs = new Map()
   const activeTurns = new Map()
   const lastPrepared = new Map()
   const dismissedUndo = new Set()
@@ -875,11 +877,69 @@ function mountEngine(rt, candidate) {
   const summaryPath = id => join(memRoot, 'summaries', `${safeId(id)}.json`)
   const panelJournalPath = () => join(memRoot, 'engine-panel-journal.jsonl')
 
+  const invalidateSummary = (id) => {
+    summaryEpochs.set(id, (summaryEpochs.get(id) ?? 0) + 1)
+    summaries.delete(id)
+    summaryFailures.delete(id)
+    if (rt.readOnly?.() === undefined) {
+      return unlink(summaryPath(id)).catch(() => {})
+    }
+    return Promise.resolve()
+  }
+
+  let journalQueue = Promise.resolve()
+  const enqueueJournal = (fn) => {
+    const run = journalQueue.then(fn, fn)
+    journalQueue = run.then(() => {}, () => {})
+    return run
+  }
+
   async function appendPanelJournal(scopeDesc, row) {
     if (rt.readOnly?.() !== undefined) return
-    const path = panelJournalPath(scopeDesc)
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-    await appendFile(path, JSON.stringify(row) + '\n', { encoding: 'utf8', mode: 0o600 }).catch(() => {})
+    await enqueueJournal(async () => {
+      if (rt.readOnly?.() !== undefined) return
+      const path = panelJournalPath(scopeDesc)
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+      await appendFile(path, JSON.stringify(row) + '\n', { encoding: 'utf8', mode: 0o600 }).catch(() => {})
+    })
+  }
+
+  async function purgePanelJournalScope(scopeDesc) {
+    if (rt.readOnly?.() !== undefined) return
+    await enqueueJournal(async () => {
+      if (rt.readOnly?.() !== undefined) return
+      const path = panelJournalPath(scopeDesc)
+      let raw
+      try {
+        raw = await readFile(path, 'utf8')
+      } catch (err) {
+        if (err?.code === 'ENOENT') return
+        throw err
+      }
+      const kept = []
+      for (const line of raw.split('\n')) {
+        if (!line.trim()) continue
+        try {
+          const row = JSON.parse(line)
+          if (row?.scope === scopeDesc.scopeKey) continue
+        } catch {
+          // Keep malformed lines untouched
+        }
+        kept.push(line)
+      }
+      if (kept.length === 0) {
+        await unlink(path).catch((err) => { if (err?.code !== 'ENOENT') throw err })
+        return
+      }
+      const tmpPath = `${path}.tmp-${randomUUID()}`
+      try {
+        await writeFile(tmpPath, kept.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 })
+        await rename(tmpPath, path)
+      } catch (err) {
+        await unlink(tmpPath).catch(() => {})
+        throw err
+      }
+    })
   }
 
   function pickBotForCall(scopeKey, sessionId) {
@@ -1019,6 +1079,7 @@ function mountEngine(rt, candidate) {
     const { keeper } = panel
     if (!keeper) return
     const model = keeper.model
+    const epoch = summaryEpochs.get(panel.id) ?? 0
     const job = (async () => {
       if (panel.group && rt.groupVaultUnavailable?.()) return
       const formatLines = list => list.map(m => `- [[${m.file}]] ${m.content.trim()}`)
@@ -1032,6 +1093,7 @@ function mountEngine(rt, candidate) {
           })
       const promptText = panel.group ? rt.projectMemoryForGroup?.(panel.id, request) ?? request : request
       const raw = await rt.botShot(keeper, SUMMARY_SYSTEM, promptText, panel.tag)
+      if ((summaryEpochs.get(panel.id) ?? 0) !== epoch) return
       if (panel.group && rt.groupVaultUnavailable?.()) return
       const text = panel.group ? rt.redactGroupVault?.(panel.tag.sessionId, raw) ?? raw : raw
       const value = { hash, text: String(text ?? '').slice(0, SUMMARY_TEXT_MAX), at: Date.now() }
@@ -1046,6 +1108,7 @@ function mountEngine(rt, candidate) {
       }
     })()
       .catch((error) => {
+        if ((summaryEpochs.get(panel.id) ?? 0) !== epoch) return
         summaryFailures.set(panel.id, { hash, model, message: error?.message ?? String(error) })
         rt.warn?.('ds-bot: external memory summary for %s failed: %s', panel.name, error)
       })
@@ -1359,6 +1422,56 @@ function mountEngine(rt, candidate) {
     return memoryView(panelBody(panel))
   }
 
+  async function memoryClear(body) {
+    if (rt.readOnly?.() !== undefined) {
+      throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+    }
+    const panel = panelOf(body)
+    let tag
+    if (panel.group) {
+      if (body.scope !== undefined && body.scope !== 'group') throw new Error('Unknown memory')
+      tag = 'group'
+    } else {
+      if (body.scope !== 'own' && body.scope !== 'team') throw new Error('Unknown memory')
+      tag = body.scope
+    }
+    if (panel.group && rt.groupVaultUnavailable?.()) {
+      throw Object.assign(new Error('Unlock the vault before changing group memory.'), { code: 'memory/refused' })
+    }
+    const scopeDesc = panel.scopes[tag]
+    if (!scopeDesc) throw new Error('Unknown memory')
+    let res
+    if (typeof hostHandle.clearScope === 'function') {
+      res = await hostHandle.clearScope(scopeDesc, { source: 'memory panel' })
+    } else {
+      const listed = await hostHandle.list(scopeDesc)
+      for (const m of listed.memories ?? []) {
+        await hostHandle.delete(scopeDesc, m.file, { archive: false, source: 'memory panel' })
+      }
+      res = clearScopeMemory(engineDataDir, scopeDesc.scopeKey, { storageDir: scopeDesc.storageDir })
+      for (const sid of sessionsForScope(scopeDesc.scopeKey)) {
+        hostHandle.invalidateSession?.(sid)
+      }
+    }
+    await purgePanelJournalScope(scopeDesc)
+    if (tag === 'team') {
+      const ids = new Set(Object.keys(state.bots ?? {}))
+      for (const key of summaries.keys()) {
+        if (!rt.roomOf?.(key)) ids.add(key)
+      }
+      await Promise.all([...ids].map(id => invalidateSummary(id)))
+      news.delete(panel.id)
+    } else {
+      await invalidateSummary(panel.id)
+      news.delete(panel.id)
+    }
+    return {
+      cleared: res?.cleared ?? 0,
+      scope: tag,
+      view: await memoryView(panelBody(panel)),
+    }
+  }
+
   async function memoryPin(body) {
     const panel = panelOf(body)
     const scopeDesc = panel.scopes[body.scope] ?? panel.scopes[panel.group ? 'group' : 'own']
@@ -1647,6 +1760,7 @@ function mountEngine(rt, candidate) {
       case 'memory-view': return memoryView(body)
       case 'memory-ask': return memoryAsk(body)
       case 'memory-forget': return memoryForget(body)
+      case 'memory-clear': return memoryClear(body)
       case 'memory-pin': return memoryPin(body)
       case 'memory-tidy-undo': return memoryTidyUndo(body)
       case 'memory-dream': return memoryDream(body)
@@ -1724,7 +1838,15 @@ function mountEngine(rt, candidate) {
         containsSecret(text) {
           return secretGuard(text)
         },
-        onMemoryChanged({ scopeKey, source }) {
+        onMemoryChanged({ scopeKey, source, op }) {
+          if (op === 'clear') {
+            if (typeof scopeKey === 'string' && scopeKey.startsWith('bot:')) {
+              news.delete(scopeKey.slice(4))
+            } else if (typeof scopeKey === 'string' && scopeKey.startsWith('group:')) {
+              news.delete(scopeKey.slice(6))
+            }
+            return
+          }
           if (typeof scopeKey === 'string' && scopeKey.startsWith('bot:')) {
             news.set(scopeKey.slice(4), { text: `Memory updated (${source ?? 'engine'})`, at: Date.now() })
           } else if (typeof scopeKey === 'string' && scopeKey.startsWith('group:')) {

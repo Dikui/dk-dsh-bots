@@ -9,8 +9,8 @@
     "src/engine-factory.js": "1b33532094c555d3bd1555fc733a115530cc08b4a2adf9b9c9ed7d732a19dc1d",
     "src/history-store.js": "a1bcb8fa29ed91bf2029ce9032e810bf72409be4d372e6d0935a097ee3553619",
     "src/memory-engine.js": "8766eb899ddff01041761f27f806d2bc7745706238daeecd3d10ad94d109b5dc",
-    "src/memory-store.js": "3872c67b8dbf5254c0b8b12e0bf69500dce42235a8ed6b4478652654d6d692fc",
+    "src/memory-store.js": "f30f33d6d67ee658ecc15bcc39dea2b04378a72d5a868a120de533422196ad91",
     "src/scope.js": "665f82f4a1ec60f93c47f467ae6e09d49278bc10bf4d5ff6d24c2d17de94fbb0",
-    "src/service.js": "29767dee5378145d233e08b06e65b23c3553a1bb8b87985e31c33d78f0ad6b65"
+    "src/service.js": "2c2585e15f170db4a4a1cb6927e9d1cfaab2efa09b86227af7ef53d1bf504c39"
   }
 }

@@ -25,6 +25,7 @@ import {
   DREAM_MIN_TURNS,
   MEMORY_TYPES,
   archiveScopeMemory,
+  clearScopeMemory,
   deleteMemoryFile,
   evaluateDreamGates,
   listDreamBackups,
@@ -1755,6 +1756,39 @@ export function createHost(adapter) {
     )
   }
 
+  async function clearScope(scope, opts = {}) {
+    const s = normalizeScope(scope)
+    assertWritable(s)
+    clearDebouncesForScope(s.scopeKey)
+    return enqueueScope(s.scopeKey, async () => {
+      clearDebouncesForScope(s.scopeKey)
+      let maxEventId = 0
+      if (historyStore && typeof historyStore.getActivitySince === 'function') {
+        try {
+          const activity = await historyStore.getActivitySince(s.scopeKey, 0)
+          if (typeof activity?.maxEventId === 'number' && Number.isFinite(activity.maxEventId) && activity.maxEventId > 0) {
+            maxEventId = activity.maxEventId
+          }
+        } catch {
+          // Best-effort watermark advancement
+        }
+      }
+      const res = clearScopeMemory(dataDir, s.scopeKey, {
+        nowMs: now(),
+        storageDir: s.storageDir,
+        maxEventId,
+      })
+      invalidateSessionsForScope(s.scopeKey)
+      notifyChanged({
+        scopeKey: s.scopeKey,
+        source: opts.source ?? 'clear',
+        op: 'clear',
+        deleted: res.cleared,
+      })
+      return res
+    })
+  }
+
   function getPromptGuidance({
     toolNames = ['memory_list', 'memory_read', 'memory_write', 'memory_delete'],
     historyToolName = 'read_own_chat',
@@ -2213,6 +2247,7 @@ export function createHost(adapter) {
     listBackups,
     rollback,
     archiveScope,
+    clearScope,
     getPromptGuidance,
     getToolDefinitions,
     dispose,

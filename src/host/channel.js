@@ -51,7 +51,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'secret-set', 'secret-allow', 'secret-cancel', 'secret-update', 'secret-delete', 'secret-store', 'secret-unlock', 'secret-encrypt', 'secret-decrypt', 'secret-refresh-external',
   'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
-  'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-history', 'memory-restore',
+  'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-clear', 'memory-history', 'memory-restore',
   'avatar', 'file-download', 'image',
   'answer-question', 'view-reply', 'stage-image', 'stage-file', 'send',
   'side-new', 'side-ask', 'side-cancel', 'side-close',
@@ -1542,6 +1542,7 @@ export function install(rt) {
         case 'memory-layer':
         case 'memory-move':
         case 'memory-forget':
+        case 'memory-clear':
         case 'memory-history':
         case 'memory-restore':
           if (typeof rt.memoryEndpoint !== 'function') return fail('Memory is turned off on this host', 'bot/not-found')
