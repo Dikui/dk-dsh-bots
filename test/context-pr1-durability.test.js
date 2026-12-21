@@ -2620,6 +2620,9 @@ test('real DSH JSONL persistence flushes buffered handoff out of drainPaused on 
     meta: { cwd: home },
   })
 
+  // Finish bootstrap model writes before injecting the handoff failure: a late
+  // model flush would otherwise retry the same buffered batch before heldBack.
+  await rt.syncModels()
   // Run one idle turn above check line so DS Bot switches m1 -> part-1 with zero held input.
   const turnDone = new Promise((resolve) => {
     const off = root.on('agent/status', ({ agent: a, status }) => {

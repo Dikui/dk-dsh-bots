@@ -24,7 +24,7 @@ try {
   if (!targets.includes(admission)) throw new Error(`Missing required suite: ${admission}`)
   // The real-loop compaction and recovery fixtures also use short deadlines.
   // Run them away from the bulk filesystem suites; do not relax their timers.
-  const sensitive = new Set(['test/auto-room-partbase.test.js', 'test/context-amnesia.test.js', 'test/roster.test.js', 'test/schedules.test.js'])
+  const sensitive = new Set(['test/auto-room-partbase.test.js', 'test/context-amnesia.test.js', 'test/group-room-durability-recovery.test.js', 'test/roster.test.js', 'test/schedules.test.js'])
   const batches = [[admission], targets.filter(file => sensitive.has(file)), targets.filter(file => file !== admission && !sensitive.has(file))]
   for (const batch of batches) {
     if (!batch.length) continue

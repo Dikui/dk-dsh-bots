@@ -4915,10 +4915,12 @@ export function openCoordinationDb({
         for (const memberBotId of batch.pending) {
           if (typeof memberBotId !== 'string' || memberBotId === '') continue
           const mWorkId = `room-batch:${key}:member:${memberBotId}`
+          const privateMember = bots[memberBotId]?.privacy === true
           const mRes = createWork({
             workId: mWorkId,
             botId: memberBotId,
             kind: 'room_work',
+            privacyScoped: privateMember,
             logicalAddress: `room:${roomId}:${memberBotId}`,
             status: 'queued',
             priority: 'background',
@@ -4940,7 +4942,7 @@ export function openCoordinationDb({
               childWorkId: mWorkId,
               callerBotId,
               calleeBotId: memberBotId,
-              visibleScope: 'room',
+              visibleScope: privateMember || mRes.work.privacyScoped || mRes.work.visibility === 'private' ? 'private' : 'room',
               roomId,
               waitId: batchWaitId,
               meta: { migratedFrom: 'state.roomBatches' },

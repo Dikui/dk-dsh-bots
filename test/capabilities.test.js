@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -1369,4 +1369,202 @@ test('capabilitySave supports atomic attachToBotId + mode while validating input
   assert.equal(rt.state.capabilities.items['rolled-back'], undefined)
   assert.deepEqual(rt.state.bots.helper.capabilities, [])
   assert.deepEqual(rt.state.bots.helper.packs, [])
+})
+
+test('Bot deny lists override direct and pack grants across modes, survive un-deny, and persist', async t => {
+  const env = await setup()
+  t.after(() => env.dispose())
+  const { rt, mounts, skills } = env
+  const chief = testAgent('chief', mounts, skills)
+  const worker = testAgent('worker', mounts, skills)
+  rt.resolveAgent = async id => id === 'worker' ? worker : chief
+  await created(env)({ agent: chief })
+  await created(env)({ agent: worker })
+  // Both sessions are mid-turn: revocation must not wait for a turn boundary.
+  chief.status = 'running'
+  worker.status = 'running'
+  const names = id => [...new Set([
+    ...(skills.get(id)?.keys() ?? []),
+    ...mounts
+      .filter(record => record.sessionId === id && !record.disposed)
+      .map(record => record.config?.serverName ?? record.config?.name),
+  ])].sort()
+  const set = async (botId, body) => rt.capabilityEndpoint('bot-capability', { botId, ...body })
+
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', description: 'Guide', content: 'Guide body' }, { ui: true })
+  await rt.capabilitySave(mcp('echo'), { ui: true })
+  await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide', 'echo'] }, { ui: true })
+  await set('worker', { name: 'bundle', attached: true })
+  await set('worker', { name: 'guide', attached: true })
+  await set('chief', { name: 'guide', attached: true })
+  await set('chief', { name: 'bundle', attached: true, mode: 'catalog' })
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('worker'), ['echo', 'guide'])
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.match(await rt.usePack('chief', 'bundle'), /guide: ready[\s\S]*echo: ready/)
+  assert.deepEqual(names('chief'), ['echo', 'guide'])
+
+  // Denying a direct member wins over a pack that still contains it.
+  const workerDenied = await set('worker', { name: 'guide', denied: true })
+  assert.equal(workerDenied.denied, true)
+  assert.deepEqual(workerDenied.capabilities, ['bundle', 'guide'])
+  assert.deepEqual(workerDenied.packs, [])
+  assert.deepEqual(workerDenied.capabilityDeny, ['guide'])
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('worker'), ['echo'])
+  await assert.rejects(rt.usePack('worker', 'guide'), /disabled/)
+
+  // Denying a pack root drops its loaded expansion, including members already mounted.
+  const workerPackDenied = await set('worker', { name: 'bundle', denied: true })
+  assert.deepEqual(workerPackDenied.capabilities, ['bundle', 'guide'])
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('worker'), [])
+  await assert.rejects(rt.usePack('worker', 'bundle'), /disabled/)
+
+  // Un-denying a pack restores its still-allowed members immediately when always-on.
+  assert.equal((await set('worker', { name: 'bundle', denied: false })).denied, false)
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('worker'), ['echo'])
+  assert.deepEqual((await set('worker', { name: 'bundle', denied: true })).capabilityDeny, ['guide', 'bundle'])
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('worker'), [])
+  await set('worker', { name: 'bundle', denied: false })
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('worker'), ['echo'])
+
+  // A catalog-loaded pack honors deny for both always-on and on-demand members.
+  await set('chief', { name: 'guide', denied: true })
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('chief'), ['echo'])
+  assert.equal(rt.loadedPacksOf('chief').has('bundle'), true)
+  await set('chief', { name: 'guide', denied: false })
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('chief'), ['echo', 'guide'])
+  await set('chief', { name: 'bundle', denied: true })
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.equal(rt.loadedPacksOf('chief').has('bundle'), false)
+  await assert.rejects(rt.usePack('chief', 'bundle'), /disabled/)
+  await set('chief', { name: 'bundle', denied: false })
+  await rt.reconcileCapabilities()
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.equal(rt.loadedPacksOf('chief').has('bundle'), false)
+  assert.match(await rt.usePack('chief', 'bundle'), /guide: ready[\s\S]*echo: ready/)
+  assert.deepEqual(names('chief'), ['echo', 'guide'])
+
+  const saved = JSON.parse(readFileSync(join(env.home, 'state.json'), 'utf8'))
+  assert.deepEqual(saved.bots.worker.capabilities, ['bundle', 'guide'])
+  assert.deepEqual(saved.bots.worker.capabilityDeny, ['guide'])
+  assert.deepEqual(saved.bots.chief.capabilities, ['guide'])
+  assert.deepEqual(saved.bots.chief.capabilityDeny, [])
+  assert.equal(Object.hasOwn(saved.bots.helper, 'capabilityDeny'), false)
+  assert.equal(Object.hasOwn(saved.capabilities, 'disabledNames'), false)
+})
+
+test('team capability pause hides and blocks roots while leaving members granted elsewhere usable', async t => {
+  const state = team()
+  state.capabilities = {
+    items: {
+      guide: { name: 'guide', kind: 'skill', description: 'Guide', content: 'Guide body', createdBy: null, createdAt: 1, updatedAt: 1 },
+      echo: { ...mcp('echo'), approved: true, createdBy: null, createdAt: 1, updatedAt: 1 },
+      bundle: { name: 'bundle', kind: 'pack', description: 'Bundle', items: ['guide', 'echo'], createdBy: null, createdAt: 1, updatedAt: 1 },
+      'only-echo': { name: 'only-echo', kind: 'pack', description: 'Echo only', items: ['echo'], createdBy: null, createdAt: 1, updatedAt: 1 },
+      empty: { name: 'empty', kind: 'pack', description: 'Empty', items: [], createdBy: null, createdAt: 1, updatedAt: 1 },
+    },
+  }
+  state.bots.worker.capabilities = ['bundle', 'only-echo']
+  state.bots.chief.capabilities = ['guide']
+  state.bots.chief.packs = ['bundle', 'only-echo', 'empty']
+  state.bots.helper.capabilities = ['bundle']
+  const env = await setup({ state })
+  t.after(() => env.dispose())
+  const { rt, ctx } = env
+  const agents = new Map(['chief', 'worker', 'helper'].map(id => [id, testAgent(id, env.mounts, env.skills)]))
+  rt.resolveAgent = async id => agents.get(id) ?? { session: { id } }
+  for (const agent of agents.values()) await created(env)({ agent })
+  const names = id => [...new Set([
+    ...(env.skills.get(id)?.keys() ?? []),
+    ...env.mounts
+      .filter(record => record.sessionId === id && !record.disposed)
+      .map(record => record.config?.serverName ?? record.config?.name),
+  ])].sort()
+  const library = () => Object.fromEntries(rt.capabilityLibraryView().map(item => [item.name, item]))
+  const render = id => ctx.sections.get('feature-packs').text({ agent: { id } })
+  const finish = ctx.listeners.get('session/event').find(listener => listener.name === 'finishFeaturePacks')
+  const setDisabled = async next => {
+    await rt.commitTeamAvailability(async commit => {
+      const previous = rt.state.capabilities.disabledNames
+      await commit({
+        apply: () => { rt.state.capabilities.disabledNames = [...next] },
+        rollback: () => {
+          if (previous === undefined) delete rt.state.capabilities.disabledNames
+          else rt.state.capabilities.disabledNames = previous
+        },
+      })
+    })
+    await rt.reconcileCapabilities()
+    await finish({ id: 'chief' }, { type: 'turn/end' })
+  }
+
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.deepEqual(names('worker'), ['echo', 'guide'])
+  assert.deepEqual(names('helper'), ['echo', 'guide'])
+  assert.deepEqual(Object.keys(library()).filter(name => library()[name].disabled), [])
+  assert.match(render('chief'), /- bundle:/)
+
+  // Pausing a pack root hides it in the catalog and blocks loading it, without
+  // blocking guide granted directly to chief or echo supplied by another pack.
+  await setDisabled(['bundle'])
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.deepEqual(names('worker'), ['echo'])
+  assert.deepEqual(names('helper'), [])
+  assert.equal(library().bundle.disabled, true)
+  assert.equal(library().guide.disabled, undefined)
+  assert.equal(library().echo.disabled, undefined)
+  assert.equal(rt.capabilityStatusesView().worker['only-echo'].state, 'ready')
+  assert.equal(Object.hasOwn(rt.capabilityStatusesView().worker, 'bundle'), false)
+  assert.doesNotMatch(render('chief'), /- bundle:/)
+  assert.match(render('chief'), /- only-echo:/)
+  assert.match(render('chief'), /- empty:/)
+  await assert.rejects(rt.usePack('chief', 'bundle'), /disabled/)
+
+  // Pausing members blocks every grant path and hides packs whose members are all blocked.
+  await setDisabled(['bundle', 'guide'])
+  assert.deepEqual(names('chief'), [])
+  assert.deepEqual(names('worker'), ['echo'])
+  assert.equal(library().guide.disabled, true)
+  assert.match(render('chief'), /- only-echo:/)
+  assert.match(render('chief'), /- empty:/)
+  await setDisabled(['bundle', 'guide', 'echo'])
+  assert.deepEqual(names('chief'), [])
+  assert.deepEqual(names('worker'), [])
+  assert.deepEqual(names('helper'), [])
+  assert.deepEqual(rt.capabilityStatusesView().worker, {})
+  assert.equal(library().echo.disabled, true)
+  assert.doesNotMatch(render('chief'), /- only-echo:/)
+  assert.match(render('chief'), /- empty:/)
+  await assert.rejects(rt.usePack('chief', 'only-echo'), /no available capabilities/)
+
+  // Pausing is stored separately: re-enabling a pack with blocked members mounts nothing,
+  // and each member becomes usable again only once its own pause is cleared.
+  await setDisabled(['guide', 'echo'])
+  assert.deepEqual(names('helper'), [])
+  assert.doesNotMatch(render('chief'), /- bundle:/)
+  assert.match(render('chief'), /- empty:/)
+  await setDisabled(['echo'])
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.deepEqual(names('worker'), ['guide'])
+  assert.deepEqual(names('helper'), ['guide'])
+  assert.match(render('chief'), /- bundle:/)
+  assert.doesNotMatch(render('chief'), /- only-echo:/)
+  await setDisabled([])
+  assert.deepEqual(names('chief'), ['guide'])
+  assert.deepEqual(names('worker'), ['echo', 'guide'])
+  assert.deepEqual(names('helper'), ['echo', 'guide'])
+  assert.deepEqual(Object.keys(library()).filter(name => library()[name].disabled), [])
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['bundle', 'only-echo'])
+  assert.deepEqual(rt.state.bots.chief.capabilities, ['guide'])
+  assert.deepEqual(rt.state.bots.chief.packs, ['bundle', 'only-echo', 'empty'])
+  assert.deepEqual(rt.state.bots.helper.capabilities, ['bundle'])
+  assert.match(await rt.usePack('chief', 'bundle'), /guide: ready[\s\S]*echo: ready/)
 })

@@ -80,6 +80,10 @@ const pluginUrl = `${pathToFileURL(plugin).href}/`
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    // Schema fixtures use the same Zod instance as the standalone DSH harness.
+    if (specifier === 'zod' && context.parentURL?.startsWith(`${pluginUrl}test/`) && existsSync(join(harness, 'node_modules/zod'))) {
+      return nextResolve(specifier, { ...context, parentURL: anchor })
+    }
     if (specifier.startsWith('@deepseek-ai/')) {
       const pkg = packageNameOf(specifier)
       if (context.parentURL?.startsWith(pluginUrl)) {

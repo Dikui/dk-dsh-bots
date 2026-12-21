@@ -19,6 +19,7 @@ import {
   inspectBotDshCapabilities,
   isAllowlistIsolation,
   matchesDshDeny,
+  matchesDshSelection,
   matchesToolPattern,
   normalizeDshAccess,
   sanitizeInlineText,
@@ -2681,21 +2682,24 @@ export function install(rt) {
       if (WORKSPACE_TOOLS.has(name) || name === 'skill') return true
       const sid = held.agent?.session?.id
       const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
-      if (bot?.dshAccess?.allow?.length) {
-        if (normalizeDshAccess(bot.dshAccess).allow.some(pattern => matchesToolPattern(name, pattern))) return true
-      }
+      if (delegatedByAccess(name, bot?.dshAccess)) return true
     }
     return teamNames.has('__never__')
+  }
+  const delegatedByAccess = (name, access) => {
+    if (access?.selected !== undefined) return matchesDshSelection(name, access)
+    return access?.allow?.length && normalizeDshAccess(access).allow.some(pattern => matchesToolPattern(name, pattern))
   }
   const anyBotHasAllow = () => {
     for (const held of scoped.values()) {
       if (held.isolationMode === 'allow') return true
       const sid = held.agent?.session?.id
       const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
-      if (bot?.dshAccess?.allow?.length) return true
+      if (bot?.dshAccess?.selected?.length || bot?.dshAccess?.allow?.length) return true
     }
     return false
   }
+  const teamToolsPaused = () => Boolean(state.capabilities?.disabledTools?.length || state.capabilities?.disabledMcpServers?.length)
   const syncMaskAddedGlobalTools = () => {
     const current = toolNamesOf(ctx, undefined)
     if (current === undefined) {
@@ -2722,12 +2726,9 @@ export function install(rt) {
           }
           const sid = held.agent?.session?.id
           const bot = rt.isBotSession(sid) ? rt.botOf(rt.selfOf(sid)) : undefined
-          if (bot?.dshAccess?.allow?.length) {
-            const allow = normalizeDshAccess(bot.dshAccess).allow
-            if (added.some(name => allow.some(pattern => matchesToolPattern(name, pattern)))) {
-              delegatableChanged = true
-              break
-            }
+          if (added.some(name => delegatedByAccess(name, bot?.dshAccess))) {
+            delegatableChanged = true
+            break
           }
         }
       }
@@ -2755,9 +2756,9 @@ export function install(rt) {
             })
             addIncrementalDenials(agent, toDenyHidden, held.disposers, deniedHidden)
           }
-          if (bot?.dshAccess !== undefined && !held.relay && !maskingDshAccess.has(agent)) {
-            const dshAccess = normalizeDshAccess(bot.dshAccess)
-            if (dshAccess.deny.length > 0 || dshAccess.skills === false) {
+          if ((bot?.dshAccess !== undefined || teamToolsPaused()) && !held.relay && !maskingDshAccess.has(agent)) {
+            const dshAccess = normalizeDshAccess(bot?.dshAccess)
+            if (dshAccess.deny.length > 0 || dshAccess.skills === false || teamToolsPaused()) {
               const deniedAccess = (held.dshAccessDenied ??= new Set())
               const toDenyAccess = fresh.filter(name => !deniedAccess.has(name) && (
                 (dshAccess.skills === false && name === 'skill' && !held.added?.has('skill'))
@@ -2994,9 +2995,10 @@ export function install(rt) {
   }
 
   const dshAccessSigFor = (bot) => {
-    if (bot?.dshAccess === undefined) return undefined
-    const norm = normalizeDshAccess(bot.dshAccess)
-    return `${norm.mode}:${norm.skills ? 1 : 0}:${norm.deny.join(',')}:${norm.allow.join(',')}`
+    const { disabledTools, disabledSkills, disabledMcpServers } = state.capabilities ?? {}
+    if (bot?.dshAccess === undefined && !teamToolsPaused() && !disabledSkills?.length) return undefined
+    // A team change must invalidate held scopes even when the Bot itself wasn't edited.
+    return JSON.stringify([normalizeDshAccess(bot?.dshAccess), disabledTools, disabledSkills, disabledMcpServers])
   }
 
   const dshAccessEpochSigFor = (botId, bot) => {
@@ -3033,7 +3035,9 @@ export function install(rt) {
     if (!hasGlobal) return false
     if (name !== 'skill') return true
     const self = rt.botOf?.(rt.selfOf?.(id))
-    if (normalizeDshAccess(self?.dshAccess).skills === false) return false
+    const access = normalizeDshAccess(self?.dshAccess)
+    // The native skill loader cannot enforce per-name Bot filters.
+    if (access.mode !== 'inherit' || access.skills === false || access.selected || state.capabilities?.disabledSkills?.length) return false
     return evaluateTool(rt, id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true
   }
   const inheritedEntriesFor = (agent, servedReader) => {
@@ -3524,8 +3528,9 @@ export function install(rt) {
     const id = agent.session?.id
     const botId = rt.isBotSession(id) ? rt.selfOf(id) : undefined
     const bot = botId ? rt.botOf(botId) : undefined
-    const dshAccess = !held.relay && bot?.dshAccess !== undefined ? normalizeDshAccess(bot.dshAccess) : undefined
-    const hasRules = dshAccess !== undefined && (dshAccess.deny.length > 0 || dshAccess.skills === false)
+    const teamPaused = !held.relay && teamToolsPaused()
+    const dshAccess = !held.relay && (bot?.dshAccess !== undefined || teamPaused) ? normalizeDshAccess(bot?.dshAccess) : undefined
+    const hasRules = dshAccess !== undefined && (teamPaused || dshAccess.deny.length > 0 || dshAccess.skills === false)
     if (!hasRules) {
       if ((held.dshAccessLifts?.length ?? 0) === 0 && (held.dshAccessDenied?.size ?? 0) === 0) return false
       maskingDshAccess.add(agent)
@@ -3554,7 +3559,7 @@ export function install(rt) {
       }
       if (dshAccess.skills === false && !held.added?.has('skill')) deny.add('skill')
 
-      if (dshAccess.deny.length > 0) {
+      if (teamPaused || dshAccess.deny.length > 0) {
         const rawServed = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
         let served = rawServed
         if (rawServed !== undefined && (held.dshAccessDenied?.size ?? 0) > 0) {

@@ -1,6 +1,7 @@
 import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
+import { TeamCapabilityDraftPicker } from './team-capabilities.js'
 import { BOT_BLUEPRINTS, RoleChoices } from './role-mode.js'
 import { PermissionPicker, presetName } from './permission-picker.js'
 import { Choice, SwitchRow } from './ui/controls.js'
@@ -15,12 +16,13 @@ import { agentAvatar, isLocalRoute, modelsFor, routeOf } from './agent-routes.js
 import { hostText, t } from './i18n.js'
 import { nameProblem } from '../shared/mentions.js'
 
-const DEFAULT_DSH_ACCESS = () => ({ mode: 'inherit', skills: true, deny: [], allow: [] })
+const DEFAULT_DSH_ACCESS = () => ({ mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
 const cloneDshAccess = raw => ({
   mode: raw?.mode === 'restrict' ? 'restrict' : 'inherit',
   skills: raw?.skills !== false,
   deny: [...(raw?.deny ?? [])],
   allow: [...(raw?.allow ?? [])],
+  ...(Array.isArray(raw?.selected) ? { selected: [...raw.selected] } : {}),
 })
 
 const ReadingModels = () => h('span', { className: 'bt-loading' },
@@ -59,7 +61,8 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [isMain, setIsMain] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
-  const [dshAccess, setDshAccess] = useState(DEFAULT_DSH_ACCESS)
+  const unified = typeof actions.listTeamCapabilities === 'function'
+  const [dshAccess, setDshAccess] = useState(() => unified ? DEFAULT_DSH_ACCESS() : cloneDshAccess())
   const [capabilities, setCapabilities] = useState([])
   const [packs, setPacks] = useState([])
   const local = isLocalRoute(model)
@@ -77,19 +80,29 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setRole(bp.role ? t(bp.role) : '')
     setInstructions(bp.instructions ?? '')
     setPermission(bp.permission)
-    setDshAccess(cloneDshAccess(bp.dshAccess))
+    setDshAccess(unified ? DEFAULT_DSH_ACCESS() : cloneDshAccess(bp.dshAccess))
     const present = availableCaps.length > 0 ? new Set(availableCaps.map(item => item.name)) : null
     const filterPresent = list => (present ? list.filter(entry => present.has(entry)) : [...list])
     setCapabilities(filterPresent(bp.capabilities ?? []))
     setPacks(filterPresent(bp.packs ?? []))
   }
-  const selectedCapCount = capabilities.length + packs.length
+  const sharedId = item => `${item.builtin ? 'builtin' : 'custom'}:${item.name}`
+  const draftIds = [...(dshAccess.selected ?? []), ...availableCaps.filter(item => capabilityModeOf(item.name) !== 'off').map(sharedId)]
+  const changeDraft = ids => {
+    const chosen = new Set(ids)
+    const shared = availableCaps.filter(item => chosen.has(sharedId(item)))
+    const onDemand = item => item.builtin || item.kind === 'pack' || packs.includes(item.name)
+    setPacks(shared.filter(onDemand).map(item => item.name))
+    setCapabilities(shared.filter(item => !onDemand(item)).map(item => item.name))
+    setDshAccess({ ...DEFAULT_DSH_ACCESS(), selected: ids.filter(id => id.startsWith('dsh:')) })
+  }
+  const selectedCapCount = capabilities.length + packs.length + (dshAccess.selected?.length ?? 0)
   const effectivePermission = permCatalog === null ? undefined : permission
   const configSummary = [
     effectivePermission ? presetName(effectivePermission, permCatalog) : '',
-    dshAccess.mode === 'restrict' ? t('Restrict') : '',
+    !unified && dshAccess.mode === 'restrict' ? t('Restrict') : '',
     dshAccess.skills === false ? t('DSH skills off') : '',
-    selectedCapCount > 0 ? t('{count} capabilities', { count: selectedCapCount }) : '',
+    unified || selectedCapCount > 0 ? t('{count} capabilities', { count: selectedCapCount }) : '',
   ].filter(Boolean).join(' · ')
   const fallbackName = freshBotName(roster, t('New Bot'))
   const finalName = name.trim() || fallbackName
@@ -247,6 +260,8 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
             disabled: busy,
             onPick: (value) => { setPermission(value); return true },
           })) : null,
+        unified ? h(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, actions, disabled: busy })
+          : h('div', { className: 'bt-create-advanced-body' },
         h('div', { className: 'bt-field' },
           h('span', { className: 'bt-field-label' }, t('DSH tools & plugins')),
           h(Choice, {
@@ -291,7 +306,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
               }))))) : null,
         skillPackItems.length === 0 && mcpItems.length === 0
           ? h('span', { className: 'bt-note' }, t('No shared capabilities available yet.'))
-          : null) : null),
+          : null)) : null),
     error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null,
     h('div', { className: 'bt-create-foot' },
       h('button', { type: 'button', className: 'bt-soft', onClick: onBack }, canGoBack ? t('Back') : t('Cancel')),

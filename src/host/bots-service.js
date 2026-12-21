@@ -960,6 +960,7 @@ export function createRtBackend(rt) {
       kind: item.kind,
       description: typeof item.description === 'string' ? item.description : '',
       builtin: Boolean(item.builtin),
+      ...(item.disabled === true ? { disabled: true } : {}),
     }))
     const mainBotIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : []
     const isMain = mainBotIds.includes(bot.id)
@@ -1003,6 +1004,7 @@ export function createRtBackend(rt) {
         hidden: bot.hidden === true,
         capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
         packs: Array.isArray(bot.packs) ? [...bot.packs] : [],
+        capabilityDeny: Array.isArray(bot.capabilityDeny) ? [...bot.capabilityDeny] : [],
         dshAccess,
       },
       models,
@@ -1114,7 +1116,11 @@ export function createRtBackend(rt) {
     if (typeof rt.capabilityEndpoint !== 'function') {
       throw backendError('Capabilities are unavailable on this host.', 'bot/not-found', 501)
     }
-    if (typeof body.attached !== 'boolean') {
+    const hasDenied = body.denied !== undefined
+    if (hasDenied && typeof body.denied !== 'boolean') {
+      throw backendError('denied must be true or false.', 'bot/invalid', 400)
+    }
+    if ((!hasDenied || body.attached !== undefined) && typeof body.attached !== 'boolean') {
       throw backendError('attached must be a boolean.', 'bot/invalid', 400)
     }
     if (body.mode !== undefined && body.mode !== 'always' && body.mode !== 'catalog') {
@@ -1124,7 +1130,7 @@ export function createRtBackend(rt) {
     if (name.trim() === '') throw backendError('请选择要变更的能力。', 'bot/invalid', 400)
     // A fully denied Bot has no use for a capability; mounting one would still
     // launch MCP processes and grow the attack surface behind deny: ['*'].
-    if (body.attached && botDeniesAllTools(bot)) {
+    if ((body.attached || body.denied === false) && botDeniesAllTools(bot)) {
       throw backendError('此 Bot 禁止了全部工具，不能附加能力。', 'bot/refused', 403)
     }
     const mode = body.mode
@@ -1132,7 +1138,8 @@ export function createRtBackend(rt) {
       await rt.capabilityEndpoint('bot-capability', {
         botId: id,
         name,
-        attached: body.attached,
+        ...(body.attached === undefined ? {} : { attached: body.attached }),
+        ...(hasDenied ? { denied: body.denied } : {}),
         ...(mode ? { mode } : {}),
       })
     } catch (error) {

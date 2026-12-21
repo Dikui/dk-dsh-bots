@@ -90,6 +90,7 @@ import { SessionQueueDock, QUEUE_CSS } from './queue-dock.js'
 import { PASTE_CSS } from './paste-card.js'
 import { DSH_PASTE_CSS, PasteGuard } from './paste-card-dsh.js'
 import { OPENING_CSS, bindOpeningWait } from './opening.js'
+import { TEAM_CAPABILITIES_CSS } from './team-capabilities.js'
 import { noticeApprovals } from './approval-notices.js'
 import { listedOpener } from './open-listed.js'
 import { pollDelay } from './polling.js'
@@ -1006,6 +1007,7 @@ export function apply(ctx) {
     [WORKER_CSS, 'workers'],
     [SECRET_CSS + CONFIG_PROPOSAL_CSS + DSH_MODELS_CSS, 'secrets'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
+    [TEAM_CAPABILITIES_CSS, 'team-capabilities'],
     [SCHEDULE_CSS, 'schedules'],
     [SHORTCUTS_PAGE_CSS, 'shortcuts-page'],
     [ERROR_TOAST_CSS, 'error-toast'],

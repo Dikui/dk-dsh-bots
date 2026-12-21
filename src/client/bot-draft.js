@@ -64,7 +64,8 @@ export function createPayload({ name, look, image, model, effort, brief, role, i
       deny: uniqueStrings(dshAccess.deny),
       allow: uniqueStrings(dshAccess.allow),
     }
-    if (normalized.mode === 'restrict' || normalized.skills === false || normalized.deny.length > 0 || normalized.allow.length > 0) {
+    if (Array.isArray(dshAccess.selected)) normalized.selected = uniqueStrings(dshAccess.selected)
+    if (normalized.selected || normalized.mode === 'restrict' || normalized.skills === false || normalized.deny.length > 0 || normalized.allow.length > 0) {
       payload.dshAccess = normalized
     }
   }

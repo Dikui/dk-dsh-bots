@@ -878,3 +878,61 @@ test('bots-service registers bundled setup-edge-feishu skill provider and hot-lo
 
   for (const cleanup of env.cleanups) await cleanup()
 })
+
+test('createRtBackend exposes Bot deny lists and forwards explicit capability deny or legacy attachment calls', async () => {
+  const bot = { id: 'b1', name: 'Chief', role: 'Lead', capabilities: ['guide', 'echo'], packs: [], capabilityDeny: ['echo'] }
+  const calls = []
+  const rt = {
+    ctx: { on: () => () => {} },
+    state: {
+      revision: 1,
+      mainBotIds: ['b1'],
+      bots: { b1: bot },
+      capabilities: { items: {} },
+    },
+    load: async () => {},
+    readOnly: () => undefined,
+    botOf: id => rt.state.bots[id],
+    chatOf: id => `sess-${id}`,
+    cachedCatalog: () => [],
+    cachedDefault: () => '',
+    permissionCatalog: () => null,
+    capabilityLibraryView: () => [
+      { name: 'guide', kind: 'skill', description: 'Guide', builtin: false },
+      { name: 'echo', kind: 'mcp', description: 'Echo', builtin: false, disabled: true },
+    ],
+    capabilityEndpoint: async (endpoint, body) => {
+      calls.push({ endpoint, body })
+      return {}
+    },
+  }
+  const backend = createRtBackend(rt)
+  try {
+    const settings = await backend.getBotSettings('b1')
+    assert.deepEqual(settings.bot.capabilityDeny, ['echo'])
+    assert.deepEqual(settings.capabilities, [
+      { name: 'guide', kind: 'skill', description: 'Guide', builtin: false },
+      { name: 'echo', kind: 'mcp', description: 'Echo', builtin: false, disabled: true },
+    ])
+
+    await backend.setBotCapability('b1', { name: 'guide', denied: true })
+    await backend.setBotCapability('b1', { name: 'guide', denied: false })
+    await backend.setBotCapability('b1', { name: 'guide', attached: true, mode: 'catalog' })
+    await backend.setBotCapability('b1', { name: 'guide', attached: false })
+    await backend.setBotCapability('b1', { name: 'guide', attached: true, denied: false })
+    assert.deepEqual(calls, [
+      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', denied: true } },
+      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', denied: false } },
+      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: true, mode: 'catalog' } },
+      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: false } },
+      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: true, denied: false } },
+    ])
+    await assert.rejects(
+      () => backend.setBotCapability('b1', { name: 'guide', denied: 'yes' }),
+      err => err.code === 'bot/invalid' && err.status === 400,
+    )
+    assert.equal(calls.length, 5)
+  } finally {
+    backend.dispose()
+  }
+})

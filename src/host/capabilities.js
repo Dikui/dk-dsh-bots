@@ -149,6 +149,19 @@ export function install(rt) {
   const library = () => mergeCapabilityLibrary(state.capabilities?.items)
   const builtinOnly = name => Object.hasOwn(BUILTIN_CAPABILITIES, name) && !Object.hasOwn(state.capabilities?.items ?? {}, name)
   const catalogOnlyIn = names => [...names].filter(builtinOnly)
+  const teamDisabledNames = () => new Set(
+    Array.isArray(state.capabilities?.disabledNames)
+      ? state.capabilities.disabledNames.filter(name => typeof name === 'string' && name !== '')
+      : [],
+  )
+  const deniedNamesOf = bot => new Set(
+    Array.isArray(bot?.capabilityDeny)
+      ? bot.capabilityDeny.filter(name => typeof name === 'string' && name !== '')
+      : [],
+  )
+  // Explicit "never use this Bot" wins over every grant path: direct and pack
+  // attachment, always-on and on-demand, in the runtime as well as the catalog.
+  const blockedNamesFor = bot => new Set([...teamDisabledNames(), ...deniedNamesOf(bot)])
   // One mutation at a time: every writer snapshots state, awaits a save and
   // rolls back on failure, so two mutations racing unserialized would let the
   // later one snapshot the first one's speculative (uncommitted, possibly
@@ -561,39 +574,60 @@ export function install(rt) {
   // Validation, existence/permission checks, mutation, and persistence all run inside
   // the same serialized critical section so concurrent delete + attach can never leave
   // a dangling attachment in state.json (#2576).
-  const applyAttachment = async (bot, name, attached, mode = 'always') => {
-    if (!['always', 'catalog'].includes(mode)) throw new Error('Capability mode must be always or catalog.')
-    if (attached && mode !== 'catalog' && builtinOnly(name)) throw new Error(`${name} is a built-in Catalog capability: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
-    const builtins = attached && mode !== 'catalog' ? catalogOnlyIn(expandCapabilityNames([name], library())) : []
-    if (builtins.length > 0) throw new Error(`${name} includes the built-in Catalog skill ${builtins.join(', ')}: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
+  const applyAttachment = async (bot, name, attached, mode = 'always', denied) => {
+    if (denied !== undefined && typeof denied !== 'boolean') throw new Error('denied must be true or false.')
+    if (attached !== undefined) {
+      if (!['always', 'catalog'].includes(mode)) throw new Error('Capability mode must be always or catalog.')
+      if (attached && mode !== 'catalog' && builtinOnly(name)) throw new Error(`${name} is a built-in Catalog capability: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
+      const builtins = attached && mode !== 'catalog' ? catalogOnlyIn(expandCapabilityNames([name], library())) : []
+      if (builtins.length > 0) throw new Error(`${name} includes the built-in Catalog skill ${builtins.join(', ')}: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
+    }
     const hadCapabilities = Object.hasOwn(bot, 'capabilities')
     const hadPacks = Object.hasOwn(bot, 'packs')
     const prevCapabilities = bot.capabilities
     const prevPacks = bot.packs
+    const hadDeny = Object.hasOwn(bot, 'capabilityDeny')
+    const prevDeny = bot.capabilityDeny
     const beforeCapabilities = prevCapabilities ?? []
     const beforePacks = prevPacks ?? []
+    const beforeDeny = Array.isArray(prevDeny) ? prevDeny : []
     const wasEmpty = beforeCapabilities.length === 0
-    const nextCapabilities = beforeCapabilities.filter(entry => entry !== name)
-    const nextPacks = beforePacks.filter(entry => entry !== name)
-    if (attached) (mode === 'catalog' ? nextPacks : nextCapabilities).push(name)
+    let nextCapabilities = beforeCapabilities
+    let nextPacks = beforePacks
+    if (attached !== undefined) {
+      nextCapabilities = beforeCapabilities.filter(entry => entry !== name)
+      nextPacks = beforePacks.filter(entry => entry !== name)
+      if (attached) (mode === 'catalog' ? nextPacks : nextCapabilities).push(name)
+    }
+    let nextDeny = [...new Set(beforeDeny)]
+    if (denied === true && !nextDeny.includes(name)) nextDeny.push(name)
+    if (denied === false) nextDeny = nextDeny.filter(entry => entry !== name)
+    const capsChanged = attached !== undefined && JSON.stringify(beforeCapabilities) !== JSON.stringify(nextCapabilities)
+    const packsChanged = attached !== undefined && JSON.stringify(beforePacks) !== JSON.stringify(nextPacks)
+    const denyChanged = denied !== undefined && JSON.stringify(beforeDeny) !== JSON.stringify(nextDeny)
     // Nothing changed: identical tier contents in the same order. No save either —
     // a no-op detach must not claim success, and a no-op save must not freeze the
     // caller into thinking a write it needed has landed.
-    const changed = JSON.stringify(beforeCapabilities) !== JSON.stringify(nextCapabilities) || JSON.stringify(beforePacks) !== JSON.stringify(nextPacks)
+    const changed = capsChanged || packsChanged || denyChanged
     if (changed) {
       await commitMutation({
         apply: () => {
-          bot.capabilities = nextCapabilities
-          bot.packs = nextPacks
+          if (capsChanged) bot.capabilities = nextCapabilities
+          if (packsChanged) bot.packs = nextPacks
+          if (denyChanged) bot.capabilityDeny = nextDeny
         },
         rollback: () => {
-          if (bot.capabilities === nextCapabilities) {
+          if (capsChanged && bot.capabilities === nextCapabilities) {
             if (hadCapabilities) bot.capabilities = prevCapabilities
             else delete bot.capabilities
           }
-          if (bot.packs === nextPacks) {
+          if (packsChanged && bot.packs === nextPacks) {
             if (hadPacks) bot.packs = prevPacks
             else delete bot.packs
+          }
+          if (denyChanged && bot.capabilityDeny === nextDeny) {
+            if (hadDeny) bot.capabilityDeny = prevDeny
+            else delete bot.capabilityDeny
           }
         },
       })
@@ -609,13 +643,21 @@ export function install(rt) {
       const pack = own(library(), entry)
       return pack?.kind === 'pack' && (pack.items ?? []).includes(name)
     }
-    const inheritedVia = attached ? [] : [...new Set(capabilities)].filter(inherited)
-    const inheritedViaCatalog = attached ? [] : [...new Set(packs)].filter(inherited)
-    if (wasEmpty && capabilities.length > 0) {
+    const inheritedVia = attached === false ? [...new Set(capabilities)].filter(inherited) : []
+    const inheritedViaCatalog = attached === false ? [...new Set(packs)].filter(inherited) : []
+    if (capsChanged && wasEmpty && capabilities.length > 0) {
       await trackBotAgents(bot)
       void scheduleReconcile()
     }
-    return { capabilities, packs, changed, inheritedVia, inheritedViaCatalog }
+    return {
+      capabilities,
+      packs,
+      changed,
+      inheritedVia,
+      inheritedViaCatalog,
+      denied: (Array.isArray(bot.capabilityDeny) ? bot.capabilityDeny : []).includes(name),
+      capabilityDeny: [...(Array.isArray(bot.capabilityDeny) ? bot.capabilityDeny : [])],
+    }
   }
   const changeAttachment = async (endpoint, { name, bot: targetRef, mode }, callerId) => serializeMutation(async () => {
     await rt.load()
@@ -669,11 +711,12 @@ export function install(rt) {
     // Store adoption and in-place attachment/pack edits need no separate notification.
     const lib = library()
     const bots = Object.values(state.bots)
-    let key = `${bots.length}`
+    const teamDisabled = [...teamDisabledNames()].sort()
+    let key = `${bots.length}\0${teamDisabled.join(',')}`
     for (let i = 0; i < bots.length; i += 1) {
       const bot = bots[i]
       const caps = bot.capabilities
-      key += `\0${bot.id}`
+      key += `\0${bot.id}\0${[...deniedNamesOf(bot)].sort().join(',')}`
       if (Array.isArray(caps) && caps.length > 0) {
         key += `:${caps.length}`
         for (let j = 0; j < caps.length; j += 1) {
@@ -691,18 +734,22 @@ export function install(rt) {
     for (let i = 0; i < bots.length; i += 1) {
       const bot = bots[i]
       const statuses = {}
+      const blocked = blockedNamesFor(bot)
       const caps = bot.capabilities
       if (Array.isArray(caps)) {
         for (let j = 0; j < caps.length; j += 1) {
           const name = caps[j]
           const item = own(lib, name)
-          if (!item) continue
+          if (!item || blocked.has(name)) continue
           if (item.kind !== 'pack') {
             const status = statusFor(bot.id, name)
             if (status) statuses[name] = status
             continue
           }
-          const children = (item.items ?? []).map(child => statusFor(bot.id, child)).filter(Boolean)
+          const children = (item.items ?? [])
+            .filter(child => !blocked.has(child))
+            .map(child => statusFor(bot.id, child))
+            .filter(Boolean)
           const status = children.find(status => status.state === 'error')
             ?? children.find(status => status.state === 'needs-approval')
             ?? children.find(status => status.state === 'connecting')
@@ -716,13 +763,17 @@ export function install(rt) {
     statusesCache = result
     return result
   }
-  const libraryView = () => Object.values(library()).map(item => ({
-    ...item,
-    ...(item.env ? { env: { ...item.env } } : {}),
-    ...(item.headers ? { headers: { ...item.headers } } : {}),
-    ...(item.items ? { items: [...item.items] } : {}),
-    ...(item.ownedSecrets ? { ownedSecrets: [...item.ownedSecrets] } : {}),
-  }))
+  const libraryView = () => {
+    const disabled = teamDisabledNames()
+    return Object.values(library()).map(item => ({
+      ...item,
+      ...(disabled.has(item.name) ? { disabled: true } : {}),
+      ...(item.env ? { env: { ...item.env } } : {}),
+      ...(item.headers ? { headers: { ...item.headers } } : {}),
+      ...(item.items ? { items: [...item.items] } : {}),
+      ...(item.ownedSecrets ? { ownedSecrets: [...item.ownedSecrets] } : {}),
+    }))
+  }
 
   const loadMcpPlugin = createMcpClientLoader(ctx, { unavailableError: 'This DSH cannot load MCP servers.' })
   function secretFor(name, botId, item) {
@@ -843,21 +894,35 @@ export function install(rt) {
   }
   const desiredFor = (agent, bot) => {
     const sessionId = agent.session.id
-    const desired = bot ? expandCapabilityNames(bot.capabilities, library()) : new Set()
+    const blocked = blockedNamesFor(bot)
+    const desired = bot
+      ? expandCapabilityNames((bot.capabilities ?? []).filter(name => !blocked.has(name)), library())
+      : new Set()
     for (const name of catalogOnlyIn(desired)) desired.delete(name)
+    for (const name of blocked) desired.delete(name)
     const entries = loaded.get(sessionId)
-    if (agent.status !== 'running') {
-      for (const root of entries?.keys() ?? []) {
-        if (!bot?.packs?.includes(root) || !own(library(), root)) entries.delete(root)
-        else entries.set(root, expandCapabilityNames([root], library()))
+    if (entries) {
+      for (const root of [...entries.keys()]) {
+        // A deny or team pause is a security boundary, so drop that pack even while
+        // the Agent is running. Ordinary detach/delete keeps the existing turn-end
+        // freeze behavior instead.
+        if (blocked.has(root)) entries.delete(root)
+        else if (agent.status !== 'running') {
+          if (!bot?.packs?.includes(root) || !own(library(), root)) entries.delete(root)
+          else entries.set(root, expandCapabilityNames([root], library()))
+        }
       }
-      if (entries?.size === 0) loaded.delete(sessionId)
+      if (entries.size === 0) loaded.delete(sessionId)
     }
     for (const [root, leaves] of entries ?? []) {
-      if (bot?.packs?.includes(root) && own(library(), root)) {
-        for (const name of expandCapabilityNames([root], library())) leaves.add(name)
+      if (bot?.packs?.includes(root) && own(library(), root) && !blocked.has(root)) {
+        for (const name of expandCapabilityNames([root], library())) {
+          if (!blocked.has(name)) leaves.add(name)
+        }
       }
-      for (const name of leaves) desired.add(name)
+      for (const name of leaves) {
+        if (!blocked.has(name)) desired.add(name)
+      }
     }
     return desired
   }
@@ -1098,7 +1163,18 @@ export function install(rt) {
       if (!bot) throw new Error('Unknown Bot')
       const name = String(body.name ?? '')
       if (!own(library(), name)) throw new Error(`No capability named ${name}.`)
-      return applyAttachment(bot, name, body.attached === true, body.mode)
+      const hasDenied = body.denied !== undefined
+      if (hasDenied && typeof body.denied !== 'boolean') throw new Error('denied must be true or false.')
+      // A deny-only request keeps the Bot's attachment tiers untouched. Older
+      // callers that send neither `denied` nor `attached` still mean detach.
+      const hasAttachment = !hasDenied || body.attached !== undefined
+      return applyAttachment(
+        bot,
+        name,
+        hasAttachment ? body.attached === true : undefined,
+        body.mode,
+        hasDenied ? body.denied : undefined,
+      )
     })
     throw new Error('Unknown capability operation.')
   }
@@ -1107,11 +1183,13 @@ export function install(rt) {
   const capabilityFingerprint = () => JSON.stringify([
     secretsRev,
     state.capabilities?.items,
+    state.capabilities?.disabledNames,
     Object.values(state.bots ?? {}).map(bot => [
       bot.id,
       bot.sessionId,
       bot.capabilities,
       bot.packs,
+      bot.capabilityDeny,
       activeTasksOf(bot).map(task => task.sessionId),
     ]),
     Object.values(state.rooms ?? {}).map(room => [room.id, room.sessions]),
@@ -1130,10 +1208,14 @@ export function install(rt) {
   const renderCatalog = sessionId => {
     const bot = botOfSession(sessionId)
     if (!bot) return ''
+    const blocked = blockedNamesFor(bot)
     const lines = [...(bot.packs ?? [])].sort().flatMap(name => {
+      if (blocked.has(name)) return []
       const item = own(library(), name)
       if (!item) return []
-      const summary = String(item.description || (item.kind === 'mcp' ? 'MCP server' : item.kind === 'skill' ? 'Skill instructions' : `Includes ${(item.items ?? []).join(', ') || 'no items'}`)).replace(/\s+/g, ' ').trim().slice(0, 120)
+      const visibleItems = (item.items ?? []).filter(child => !blocked.has(child))
+      if (item.kind === 'pack' && (item.items ?? []).length > 0 && visibleItems.length === 0) return []
+      const summary = String(item.description || (item.kind === 'mcp' ? 'MCP server' : item.kind === 'skill' ? 'Skill instructions' : `Includes ${visibleItems.join(', ') || 'no items'}`)).replace(/\s+/g, ' ').trim().slice(0, 120)
       return [`- ${name}: ${summary}`]
     })
     return lines.length ? ['# Feature packs', ...lines, 'Call use_pack when a task needs one of these packs.'].join('\n') : ''
@@ -1154,14 +1236,20 @@ export function install(rt) {
     const bot = botOfSession(sessionId)
     if (!bot) throw new Error('Only Bots on the team can use feature packs.')
     writeCheck()
+    const blocked = blockedNamesFor(bot)
+    if (blocked.has(name)) throw new Error(`${name} is disabled for this Bot.`)
     if (bot.capabilities?.includes(name)) return `${name} is already always on.`
     if (!bot.packs?.includes(name)) throw new Error(`${name} is not in your feature pack catalog.`)
-    const leaves = expandCapabilityNames([name], library())
+    const rawLeaves = expandCapabilityNames([name], library())
+    const leaves = new Set([...rawLeaves].filter(child => !blocked.has(child)))
+    if (rawLeaves.size > 0 && leaves.size === 0) throw new Error(`${name} has no available capabilities.`)
     const agent = await rt.resolveAgent(sessionId)
     trackAgent(agent)
     let entries = loaded.get(sessionId)
     if (!entries) loaded.set(sessionId, entries = new Map())
-    for (const child of entries.get(name) ?? []) leaves.add(child)
+    for (const child of entries.get(name) ?? []) {
+      if (!blocked.has(child)) leaves.add(child)
+    }
     entries.set(name, leaves)
     pendingDrops.get(sessionId)?.delete(name)
     let timer
@@ -1194,9 +1282,10 @@ export function install(rt) {
     const entries = loaded.get(sessionId)
     if (!entries) return
     const bot = botOfSession(sessionId)
+    const blocked = blockedNamesFor(bot)
     for (const name of entries.keys()) {
-      if (pendingDrops.get(sessionId)?.has(name) || !bot?.packs?.includes(name) || !own(library(), name)) entries.delete(name)
-      else entries.set(name, expandCapabilityNames([name], library()))
+      if (pendingDrops.get(sessionId)?.has(name) || !bot?.packs?.includes(name) || !own(library(), name) || blocked.has(name)) entries.delete(name)
+      else entries.set(name, new Set([...expandCapabilityNames([name], library())].filter(child => !blocked.has(child))))
     }
     pendingDrops.delete(sessionId)
     if (!entries.size) {
@@ -1247,6 +1336,12 @@ export function install(rt) {
     }
   }, 'ds-bot: capabilities')
   Object.assign(rt, {
+    commitTeamAvailability: fn => serializeMutation(async () => {
+      await rt.load()
+      writeCheck()
+      if (typeof fn !== 'function') throw new Error('commitTeamAvailability requires a mutation callback.')
+      return fn(commitMutation)
+    }),
     capabilitySave,
     capabilityDelete,
     dropOrphanCapabilities,

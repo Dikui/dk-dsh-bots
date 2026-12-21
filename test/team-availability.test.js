@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { createRuntime } from '../index.js'
+import { fakeContext } from './fake-ctx.js'
+import { evaluateTool } from '../src/host/bot-access-policy.js'
+
+test('team availability RPC applies a persistent overlay, leaves selections intact and rolls back failed writes', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'bots-team-rpc-'))
+  const file = join(home, 'state.json')
+  const selected = ['dsh:tool:sample_lookup', 'dsh:skill:guide', 'dsh:mcp:docs:mcp__docs__read']
+  writeFileSync(file, JSON.stringify({ version: 1, mainBotIds: ['a'], revision: 1,
+    bots: { a: { id: 'a', sessionId: 'a-s', name: 'A', createdAt: 1, capabilities: ['custom-guide'], dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected } } },
+    capabilities: { items: { 'custom-guide': { name: 'custom-guide', kind: 'skill', description: 'custom', content: 'Hello', createdBy: 'a', createdAt: 1, updatedAt: 1 } } },
+  }))
+  const ctx = fakeContext({ services: { skills: { list: async () => [{ name: 'guide', description: 'guide', source: 'bundled' }] } } })
+  t.after(async () => {
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  ctx.tools.getAll = () => ['sample_lookup', 'mcp__docs__read', 'mcp__docs__write'].map(name => ({ name, description: 'Lookup', execute: async () => 'ok' }))
+  let api
+  const register = ctx.connection.fetch.register
+  ctx.connection.fetch.register = route => {
+    if (route.path === '/api/bot') api = route
+    return register(route)
+  }
+  const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  rt.resolveAgent = async () => undefined
+  await rt.load()
+  const rpc = async (endpoint, payload) => (await api.fetch(new Request('http://localhost/api/bot', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, payload }),
+  }))).json()
+  const toggle = (kind, name, enabled) => rpc('team-capability-availability', { kind, name, enabled })
+  const list = async () => {
+    const reply = await rpc('list-team-capabilities', {})
+    assert.equal(reply.ok, true, JSON.stringify(reply.error))
+    return reply.value.items
+  }
+  assert.equal(rt.channelRoutes().find(r => r.endpoint === 'team-capability-availability').readOnly, false)
+  for (const args of [['plugin', 'a', false], ['tool', 'missing', false], ['tool', 'sample_lookup', 'false']]) {
+    assert.equal((await toggle(...args)).error.code, 'bot/invalid')
+  }
+  const save = rt.save
+  rt.save = async ({ stage }) => { stage(); throw new Error('simulated write failure') }
+  assert.match((await toggle('shared', 'custom-guide', false)).error.message, /simulated write failure/)
+  rt.save = save
+  assert.equal(rt.state.capabilities.disabledNames?.includes('custom-guide') ?? false, false)
+  const entries = [['shared', 'custom-guide', 'disabledNames'], ['tool', 'sample_lookup', 'disabledTools'], ['skill', 'guide', 'disabledSkills'], ['mcp', 'docs', 'disabledMcpServers']]
+  for (const enabled of [false, true]) {
+    const results = await Promise.all(entries.map(([kind, name]) => toggle(kind, name, enabled)))
+    for (const reply of results) assert.equal(reply.ok, true, JSON.stringify(reply.error))
+    const items = await list()
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    for (const [kind, name, key] of entries) {
+      assert.equal(items.find(row => row.teamKind === kind && row.teamName === name)?.teamDisabled, !enabled, name)
+      assert.deepEqual(saved.capabilities[key], enabled ? [] : [name])
+    }
+    assert.equal(evaluateTool(rt, 'a-s', 'sample_lookup').allow, enabled)
+    assert.equal(evaluateTool(rt, 'a-s', 'mcp__docs__read').allow, enabled)
+    assert.equal(evaluateTool(rt, 'a-s', 'mcp__docs__write').allow, false)
+    assert.deepEqual(saved.bots.a.capabilities, ['custom-guide'])
+    assert.deepEqual(new Set(saved.bots.a.dshAccess.selected), new Set(selected))
+  }
+})

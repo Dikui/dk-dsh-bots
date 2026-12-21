@@ -19,8 +19,9 @@ import { PermissionPicker, presetDanger, presetName } from './permission-picker.
 import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
 import { useEscape } from './overlay-hooks.js'
-import { isTargetAllowed, normalizeClientDshAccess, toggleTargetAccess } from './bot-dsh-access.js'
+import { BotDshAccessCard, isTargetAllowed, normalizeClientDshAccess, toggleTargetAccess } from './bot-dsh-access.js'
 import { blankCapability, CapabilityForm } from './capability-settings.js'
+import { TeamCapabilityPicker } from './team-capabilities.js'
 import { Choice, Switch } from './ui/controls.js'
 import { t } from './i18n.js'
 
@@ -352,12 +353,27 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
     : tools.slice(0, TOOL_PREVIEW_LIMIT)
   const scrollTools = toolsExpanded && visibleTools.length > TOOL_PREVIEW_LIMIT
   const collapseConflicts = hardConflictTools.length > CONFLICT_COLLAPSE_THRESHOLD
+  const unifiedCapabilities = typeof actions?.listTeamCapabilities === 'function'
 
   return h('div', { className: 'bt-equip', 'data-sections': sections },
     accessError ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, accessError) : null,
 
+    // Unified team capability collection for this Bot (replaces the legacy Skills and Tools
+    // sections when the host exposes the team catalogue). Keeps DSH governance visible.
+    showCapabilities && unifiedCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'team-capabilities' },
+      h(TeamCapabilityPicker, { bot, roster, actions, run, disabled: readOnly, drawer: true }),
+      Array.isArray(equipment?.hardConflictTools) && equipment.hardConflictTools.length > 0
+        ? h('div', { className: 'bt-equip-block', 'data-equip-block': 'hard-conflict' },
+            h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Blocked hard-conflict tools'))),
+            h('div', { className: 'bt-access-inv' }, equipment.hardConflictTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip bt-equip-chip-deny' }, tool))))
+        : null,
+      typeof actions?.updateBot === 'function' ? h('details', { className: 'bt-tc-advanced', 'data-advanced': 'dsh-compat' },
+        h('summary', { className: 'bt-tc-advanced-summary' }, t('Advanced DSH compatibility')),
+        h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection.'))),
+        h(BotDshAccessCard, { bot, roster, actions, run, disabled: readOnly, describeData: described ?? null })) : null) : null,
+
     // 2A. Unified Skills
-    showCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'skills' },
+    showCapabilities && !unifiedCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'skills' },
       h('div', { className: 'bt-equip-head' },
         h('span', { className: 'bt-equip-title-wrap' },
           h('span', { className: 'bt-section-title' }, t('Skills')),
@@ -487,7 +503,7 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
                   : null)) : null,
 
     // 2B. Unified Tools & MCP / Plugins
-    showCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'tools' },
+    showCapabilities && !unifiedCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'tools' },
       h('div', { className: 'bt-equip-head' },
         h('span', { className: 'bt-section-title' }, t('Tools & MCP')),
         h('div', { className: 'bt-equip-head-actions' },

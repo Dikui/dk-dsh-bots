@@ -6,6 +6,13 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 > For LLM/automated operations, diagnostics, upgrade playbooks, and recovery, see [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) and the bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill. For capabilities, connectors, standalone DSH plugins, local ACP CLIs, and `ds-bot` extension development, see [Plugin & Extension Development Reference](../docs/plugin-development.md) and the bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill.
 
+## 团队能力集
+
+在 **Bots → 设置 → 工具 → 能力** 中按名称或来源查找 DSH 提供、Bots 内置和团队自定义的能力。展开可分配项即可选择 Bot，也可在单个 Bot 的设置中选择。DSH 插件信息仅供查看；这里的分配与暂停只影响 Bots，不会安装、卸载或停用宿主插件。
+
+- 新建 Bot 默认不选可选的 DSH 能力，基础工作区工具仍受会话策略控制。旧 Bot 保留原有继承或限制规则；首次切换到逐项选择时，先核对当前可见的能力再确认。切换后新增的独立能力不会自动加入，按 MCP 服务授权则覆盖该服务的成员工具。
+- 团队暂停保留原分配，恢复后仍受单个 Bot 的限制。禁止共享能力后，能力包也不能把它重新授予该 Bot。授权不会绕过 DSH 的审批或会话限制。
+
 ## 私有工作事项
 
 在本机侧栏打开「工作事项」，选择 Bot，创建事项并交给独立 Worker。每个 Bot 默认最多并发 3 个 Worker；同一个 Worker 按顺序处理追问。相同目标可以继续追问，需要独立复核时可在同一事项下再建 Worker。Bot 私聊也可调用 `private_worker`，跨 Bot 仍使用 `delegate_work`。主 Bot 不能直接操控其他 Bot 的 Worker。

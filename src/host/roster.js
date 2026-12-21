@@ -9,7 +9,7 @@ import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOT
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
-import { bumpBotSessionEpochs, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
+import { DEFAULT_NEW_BOT_DSH_ACCESS, bumpBotSessionEpochs, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 
@@ -407,7 +407,9 @@ export function install(rt) {
     if (isMain !== undefined && typeof isMain !== 'boolean') throw new Error('isMain must be a boolean')
     if (main !== undefined && isMain !== undefined && main !== isMain) throw new Error('main and isMain must match when both are provided')
     const asMain = main ?? isMain ?? false
-    const normalizedDshAccess = dshAccess === undefined || dshAccess === null ? undefined : validateDshAccessInput(dshAccess)
+    const normalizedDshAccess = dshAccess === undefined || dshAccess === null
+      ? normalizeDshAccess(DEFAULT_NEW_BOT_DSH_ACCESS)
+      : validateDshAccessInput(dshAccess, { rt })
     let validatedPermission
     if (permission !== undefined && permission !== null && permission !== '') {
       if (typeof permission !== 'string') throw new Error('permission must be a string preset name')
@@ -681,7 +683,7 @@ export function install(rt) {
     }
     const dshAccessPick = patch.dshAccess === undefined ? undefined
       : patch.dshAccess === null ? null
-        : normalizeDshAccess(patch.dshAccess)
+        : normalizeDshAccess(patch.dshAccess, { rt })
     // Guard tool calls from older clients; user-supplied legacy picks are ignored.
     if (patch.agentPreset !== undefined && actorId !== undefined) {
       throw new Error(`Only the user can choose the agent preset of ${bot.name}`)

@@ -17,15 +17,21 @@ function uniqueStrings(list) {
   return out
 }
 
-/** Normalize a `bot.dshAccess` configuration into canonical `{ mode, skills, deny, allow }`. */
+/**
+ * Normalize a `bot.dshAccess` configuration into canonical `{ mode, skills, deny, allow }`.
+ * An explicit `selected` list is kept when present; legacy configurations omit it entirely
+ * so the host keeps applying the old allow/deny rules.
+ */
 export function normalizeClientDshAccess(raw) {
   const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  return {
+  const normalized = {
     mode: src.mode === 'restrict' ? 'restrict' : 'inherit',
     skills: src.skills !== false,
     deny: uniqueStrings(src.deny),
     allow: uniqueStrings(src.allow),
   }
+  if (Array.isArray(src.selected)) normalized.selected = uniqueStrings(src.selected)
+  return normalized
 }
 
 function canonicalPluginId(raw) {
@@ -301,7 +307,16 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
         options: [['inherit', t('Inherit')], ['restrict', t('Restrict')]],
         translate: false,
         disabled: locked,
-        pick: mode => commitAccess({ ...access, mode }),
+        pick: mode => {
+          if (mode === 'inherit') {
+            // Switching back to inheritance must drop an explicit selection list; keeping
+            // `selected` would leave the Bot on the whitelist despite showing "inherit".
+            const { selected: _selected, ...legacy } = access
+            commitAccess({ ...legacy, mode })
+            return
+          }
+          commitAccess({ ...access, mode })
+        },
       })),
     h(SettingRow, { label: t('DSH skills'), hint: t('Allow this Bot to use DSH user skills.') },
       h(Switch, {

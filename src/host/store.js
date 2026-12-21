@@ -654,6 +654,17 @@ export function install(rt) {
       state.capabilities.items = {}
       migrated = true
     }
+    for (const key of ['disabledNames', 'disabledTools', 'disabledSkills', 'disabledMcpServers']) {
+      const prev = state.capabilities[key]
+      if (prev === undefined) continue
+      const next = Array.isArray(prev)
+        ? [...new Set(prev.filter(name => typeof name === 'string' && name !== ''))]
+        : []
+      if (JSON.stringify(prev) !== JSON.stringify(next)) {
+        state.capabilities[key] = next
+        migrated = true
+      }
+    }
     if (state.bots === null || typeof state.bots !== 'object' || Array.isArray(state.bots)) state.bots = {}
     if (state.rooms === null || typeof state.rooms !== 'object' || Array.isArray(state.rooms)) state.rooms = {}
     for (const [id, bot] of Object.entries(state.bots)) {
@@ -678,6 +689,16 @@ export function install(rt) {
         bot.packs = packs
         migrated = true
       }
+      if (bot.capabilityDeny !== undefined) {
+        const prev = bot.capabilityDeny
+        const next = Array.isArray(prev)
+          ? [...new Set(prev.filter(name => typeof name === 'string' && name !== ''))]
+          : []
+        if (JSON.stringify(prev) !== JSON.stringify(next)) {
+          bot.capabilityDeny = next
+          migrated = true
+        }
+      }
       if (bot.color !== currentColor(bot.color)) {
         bot.color = currentColor(bot.color)
         migrated = true
@@ -699,11 +720,10 @@ export function install(rt) {
         } else {
           const prev = bot.dshAccess
           const next = normalizeDshAccess(prev)
-          const same = Object.keys(prev).length === 4
-            && prev.mode === next.mode
-            && prev.skills === next.skills
-            && Array.isArray(prev.deny) && prev.deny.length === next.deny.length && prev.deny.every((v, i) => v === next.deny[i])
-            && Array.isArray(prev.allow) && prev.allow.length === next.allow.length && prev.allow.every((v, i) => v === next.allow[i])
+          const same = Object.keys(prev).length === Object.keys(next).length
+            && Object.entries(next).every(([key, value]) => Array.isArray(value)
+              ? Array.isArray(prev[key]) && prev[key].length === value.length && value.every((v, i) => v === prev[key][i])
+              : prev[key] === value)
           if (!same) {
             bot.dshAccess = next
             migrated = true

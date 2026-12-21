@@ -1,6 +1,11 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { BUNDLED_SKILL_RANK, isSkillName, renderSkillContent } from '@deepseek-ai/dsh-skill'
-import { evaluateTool, normalizeDshAccess } from './bot-access-policy.js'
+import {
+  evaluateTool,
+  normalizeDshAccess,
+  selectedSkillNamesOf,
+  teamDisabledSkillsOf,
+} from './bot-access-policy.js'
 import { serviceOf } from './services.js'
 
 const RUNTIME_SKILL_RANK = 250
@@ -83,6 +88,37 @@ export function installBotSkills(rt) {
     const bot = botId ? rt.botOf?.(botId) : undefined
     return normalizeDshAccess(bot?.dshAccess).skills === false
   }
+  const dshAccessOf = id => {
+    const botId = rt.selfOf?.(id)
+    const bot = botId ? rt.botOf?.(botId) : undefined
+    return normalizeDshAccess(bot?.dshAccess)
+  }
+  const isOwnCapabilitySkill = (id, name) => {
+    const items = rt.botCapabilitySkills?.(id)
+    return Array.isArray(items) && items.some(skill => skill?.name === name)
+  }
+  // Host skills (DSH global/bundled skills) are gated by team disable lists
+  // and, when `dshAccess.selected` exists, only by the explicit selection.
+  // Bot-owned capability skills never go through this gate.
+  const isHostSkillAllowed = (id, name) => {
+    if (typeof name !== 'string' || name === '') return false
+    if (teamDisabledSkillsOf(rt).has(name)) return false
+    const access = dshAccessOf(id)
+    if (access.skills === false) return false
+    if (Array.isArray(access.selected)) return selectedSkillNamesOf(access).has(name)
+    return true
+  }
+  // Skills from Bot-layer providers (shared Bot plugins, goal helpers) are not
+  // DSH host skills: selection and team-disabled host skills never hide them.
+  const isBotLayerProvider = provider => typeof provider === 'string'
+    && providers.some(entry => entry.providerName === provider)
+  const isBotLayerSkill = name => providers.some(entry => entry.entries?.has(name))
+  const isAllowedScopedSkill = (id, item) => {
+    if (!item || typeof item.name !== 'string') return false
+    if (item.provider === 'ds-bot-capabilities' || isOwnCapabilitySkill(id, item.name)) return true
+    if (isBotLayerProvider(item.provider) || isBotLayerSkill(item.name)) return true
+    return isHostSkillAllowed(id, item.name)
+  }
   const isSkillsEnabled = id => Boolean(
     rt.isBotSession?.(id) && policyEvaluate(id, 'skill', { skipAllowlistCheck: true }).allow === true,
   )
@@ -91,6 +127,17 @@ export function installBotSkills(rt) {
     && !isGlobalSkillsDisabled(id)
     && policyEvaluate(id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true,
   )
+  // The unfiltered native global `skill` tool/listing may only serve a Bot
+  // under legacy inheritance with no team-disabled skills. Explicit selection
+  // and team disables always route through the filtered Bot-owned skill tool.
+  const usesNativeSkillTool = id => {
+    if (!hasGlobalSkillTool(rt)) return false
+    const access = dshAccessOf(id)
+    if (Array.isArray(access.selected)) return false
+    if (access.mode !== 'inherit' || access.skills === false) return false
+    if (teamDisabledSkillsOf(rt).size > 0) return false
+    return true
+  }
 
   const mountProviderIntoScope = (scope, skillsSvc, entry) => {
     if (entry.disposed) return
@@ -220,7 +267,7 @@ export function installBotSkills(rt) {
       const list = await skillsSvc.list({ scope: agent })
       if (!Array.isArray(list)) return
       const mapped = list
-        .filter(item => item?.invocation?.modelInvocable !== false)
+        .filter(item => item?.invocation?.modelInvocable !== false && isAllowedScopedSkill(id, item))
         .map(item => ({ name: item.name, description: item.description, source: item.source ?? 'runtime' }))
       if (scopes.has(id) && isSkillsEnabled(id)) scopedSkillCache.set(id, mapped)
     } catch { /* keep fallback catalog on transient listing errors */ }
@@ -235,7 +282,7 @@ export function installBotSkills(rt) {
         cleanupScope(id, existing)
       } else {
         if (awaitReady) await existing.ready
-        if (!hasGlobalSkillTool(rt) && existing.childSkills) {
+        if (!usesNativeSkillTool(id) && existing.childSkills) {
           await refreshScopedCatalog(id, agent, existing.childSkills)
         }
         return
@@ -289,7 +336,7 @@ export function installBotSkills(rt) {
         new Promise((resolve) => { timer = setTimeout(resolve, 2_000); timer.unref?.() }),
       ])
       clearTimeout(timer)
-      if (!hasGlobalSkillTool(rt) && scope.childSkills) {
+      if (!usesNativeSkillTool(id) && scope.childSkills) {
         await refreshScopedCatalog(id, agent, scope.childSkills)
       }
     }
@@ -360,11 +407,9 @@ export function installBotSkills(rt) {
       entry.scopeDisposers.clear()
       entry.entries.clear()
       entry.invalidators.clear()
-      if (!hasGlobalSkillTool(rt)) {
-        for (const [scopeId, scope] of scopes.entries()) {
-          if (!scope.disposed && scope.childSkills) {
-            void refreshScopedCatalog(scopeId, scope.agent, scope.childSkills)
-          }
+      for (const [scopeId, scope] of scopes.entries()) {
+        if (!scope.disposed && scope.childSkills && !usesNativeSkillTool(scopeId)) {
+          void refreshScopedCatalog(scopeId, scope.agent, scope.childSkills)
         }
       }
     }
@@ -373,7 +418,16 @@ export function installBotSkills(rt) {
   const catalog = id => {
     const entries = new Map()
     if (!isSkillsEnabled(id)) return entries
-    for (const provider of providers) for (const [key, entry] of provider.entries) entries.set(key, entry)
+    const access = dshAccessOf(id)
+    // Every provider registered through addBotSkillProvider belongs to the Bot
+    // layer (shared Bot plugins, goal helpers); host selection and team-disabled
+    // host skills never filter them.
+    for (const provider of providers) {
+      if (access.skills === false) break
+      for (const [key, entry] of provider.entries) {
+        entries.set(key, entry)
+      }
+    }
     for (const skill of rt.botCapabilitySkills?.(id) ?? []) {
       if (!entries.has(skill.name)) entries.set(skill.name, { candidate: skill, get: () => skill })
     }
@@ -387,7 +441,7 @@ export function installBotSkills(rt) {
     if (!isSkillsEnabled(id)) return []
     await wait()
     const scope = scopes.get(id)
-    if (inheritsGlobalSkills(id) && scope?.childSkills && !hasGlobalSkillTool(rt)) {
+    if (inheritsGlobalSkills(id) && scope?.childSkills && !usesNativeSkillTool(id)) {
       await refreshScopedCatalog(id, scope.agent, scope.childSkills)
       if (scopedSkillCache.has(id)) return scopedSkillCache.get(id)
     }
@@ -400,7 +454,7 @@ export function installBotSkills(rt) {
     const scope = scopes.get(id)
     if (!scope || scope.disposed) return
     scope.invalidateCaps?.()
-    if (!hasGlobalSkillTool(rt) && scope.childSkills) {
+    if (!usesNativeSkillTool(id) && scope.childSkills) {
       void refreshScopedCatalog(id, scope.agent, scope.childSkills)
     }
   }
@@ -410,7 +464,7 @@ export function installBotSkills(rt) {
     text({ agent }) {
       const id = agent?.session?.id ?? agent?.id
       if (!isSkillsEnabled(id)) return ''
-      if (inheritsGlobalSkills(id) && hasGlobalSkillTool(rt) && hasSkillsRegistry(rt.ctx)) return ''
+      if (inheritsGlobalSkills(id) && usesNativeSkillTool(id) && hasSkillsRegistry(rt.ctx)) return ''
       const skills = inheritsGlobalSkills(id) && scopedSkillCache.has(id)
         ? scopedSkillCache.get(id)
         : listOwn(id)
@@ -426,6 +480,16 @@ export function installBotSkills(rt) {
       if (!rt.isBotSession?.(id)) throw new Error('Skill is not available to this Bot.')
       if (!isSkillsEnabled(id)) throw new Error('Skills are disabled for this Bot by dshAccess settings.')
       await wait()
+      // A Bot-owned capability skill always wins over a host skill with the
+      // same name, and is rendered from the Bot's own record without touching
+      // the host skills service.
+      const ownSkill = (rt.botCapabilitySkills?.(id) ?? []).find(skill => skill?.name === name)
+      if (ownSkill) {
+        const base = ownSkill.resourceBase?.path
+        return base ? `Skill directory: ${base}\n\n${ownSkill.content}` : ownSkill.content
+      }
+      // Unauthorized host skills are rejected before any provider lookup.
+      if (!isHostSkillAllowed(id, name) && !isBotLayerSkill(name)) throw new Error('Skill is not available to this Bot.')
       const scope = scopes.get(id)
       const skillsSvc = inheritsGlobalSkills(id)
         ? (scope?.childSkills ?? serviceOf(rt.ctx, 'skills'))

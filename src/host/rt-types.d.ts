@@ -282,6 +282,8 @@ export interface HostRuntime {
   closeWork: any
   /** @owner src/host/bot-tasks.js */
   collectReissuedSourceIds: any
+  /** @owner src/host/capabilities.js */
+  commitTeamAvailability: any
   /** @owner index.js */
   config: any
   /** @owner src/host/bot-tasks.js */

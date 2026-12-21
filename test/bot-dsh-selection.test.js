@@ -1,0 +1,431 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  DEFAULT_NEW_BOT_DSH_ACCESS,
+  allowedInheritedTools,
+  evaluatePromptSection,
+  evaluateTool,
+  hasExplicitDshSelection,
+  isAllowlistIsolation,
+  isDshItemSelected,
+  matchesDshSelection,
+  matchesDshDeny,
+  normalizeDshAccess,
+  selectedMcpToolNamesOf,
+  selectedSkillNamesOf,
+  selectedToolNamesOf,
+  teamDisabledSkillsOf,
+  teamDisabledToolsOf,
+  teamDisabledMcpServersOf,
+  validateDshAccessInput,
+} from '../src/host/bot-access-policy.js'
+import { installBotSkills } from '../src/host/bot-skills.js'
+
+function makeRt(bots, { disabledTools = [], disabledSkills = [], disabledMcpServers = [] } = {}) {
+  const chatOwners = new Map(Object.values(bots).map(bot => [bot.sessionId, bot.id]))
+  const taskOwners = new Map()
+  const rt = {
+    state: {
+      bots: Object.fromEntries(Object.values(bots).map(bot => [bot.id, bot])),
+      rooms: {},
+      mainBotIds: [],
+      capabilities: { disabledTools, disabledSkills, disabledMcpServers },
+    },
+    chatOwners,
+    taskOwners,
+    groupOwners: new Map(),
+    roomOwners: new Map(),
+    pastOwners: new Map(),
+    botOf: id => bots[id],
+    isBotSession: id => chatOwners.has(id) || taskOwners.has(id),
+    selfOf: id => chatOwners.get(id),
+    isMain: () => false,
+    chatOf: id => bots[id]?.sessionId,
+    teamTools: [
+      { name: 'ask_user' },
+      { name: 'delegate_work' },
+      { name: 'skill' },
+      { name: 'prepare_ds_bot_issue' },
+    ],
+    localAgentTools: [],
+    computerStatus: () => ({ state: 'none' }),
+    hasBotComputerTool: () => false,
+    hasBotCapabilityTool: (sessionId, name) => rt.botCapabilitySkills?.(sessionId)?.some(skill => name === `cap:${skill.name}`) === true,
+    connectorOffFor: () => [],
+    pluginDeniedRules: () => ({ prefixes: [], exact: [], scopedDenied: new Set(), protectedTools: new Set() }),
+    isPluginToolBlockedForBot: () => false,
+    contextRuntime: { isLocal: () => false },
+    isBridgedPluginPromptSection: () => false,
+  }
+  return rt
+}
+
+const legacyBot = {
+  id: 'legacy',
+  sessionId: 'legacy-s',
+  name: 'Legacy',
+  model: 'custom/chat',
+  dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['*', 'mcp__extra_*'] },
+}
+const emptyBot = {
+  id: 'empty',
+  sessionId: 'empty-s',
+  name: 'Empty',
+  model: 'custom/chat',
+  dshAccess: { mode: 'restrict', skills: true, deny: [], allow: ['*'], selected: [] },
+}
+const selectedBot = {
+  id: 'selected',
+  sessionId: 'selected-s',
+  name: 'Selected',
+  model: 'custom/chat',
+  dshAccess: {
+    mode: 'restrict',
+    skills: true,
+    deny: [],
+    allow: ['*'],
+    selected: ['dsh:tool:terminal_send', 'dsh:skill:alpha', 'dsh:mcp:docs:mcp__docs__search'],
+  },
+}
+const deniedSelectedBot = {
+  id: 'denied',
+  sessionId: 'denied-s',
+  name: 'Denied',
+  model: 'custom/chat',
+  dshAccess: {
+    mode: 'restrict',
+    skills: true,
+    deny: ['terminal_send'],
+    allow: [],
+    selected: ['dsh:tool:terminal_send'],
+  },
+}
+const ownBot = {
+  id: 'own',
+  sessionId: 'own-s',
+  name: 'Own',
+  model: 'custom/chat',
+  dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
+}
+
+test('normalize/validate: selected is explicit, legacy Bots stay four-field, invalid ids are rejected', () => {
+  assert.deepEqual(normalizeDshAccess(legacyBot.dshAccess), { mode: 'inherit', skills: true, deny: [], allow: ['*', 'mcp__extra_*'] })
+  assert.equal('selected' in normalizeDshAccess(legacyBot.dshAccess), false)
+  assert.equal(hasExplicitDshSelection(legacyBot.dshAccess), false)
+  assert.equal(hasExplicitDshSelection(selectedBot.dshAccess), true)
+
+  const normalized = validateDshAccessInput({
+    mode: 'restrict',
+    skills: false,
+    deny: ['x'],
+    allow: ['*'],
+    selected: [
+      ' dsh:tool:terminal_send ',
+      'dsh:tool:terminal_send',
+      'dsh:skill:alpha',
+      'dsh:mcp:docs:mcp__docs__search',
+      'dsh:mcp:docs:mcp__docs__fetch',
+    ],
+  })
+  assert.deepEqual(normalized.selected, [
+    'dsh:tool:terminal_send',
+    'dsh:skill:alpha',
+    'dsh:mcp:docs:mcp__docs__search',
+    'dsh:mcp:docs:mcp__docs__fetch',
+  ])
+  assert.deepEqual(selectedToolNamesOf(normalized), new Set(['terminal_send']))
+  assert.deepEqual(selectedSkillNamesOf(normalized), new Set(['alpha']))
+  assert.deepEqual(selectedMcpToolNamesOf(normalized), new Set(['mcp__docs__search', 'mcp__docs__fetch']))
+  assert.equal(isDshItemSelected(normalized, 'dsh:tool:terminal_send'), true)
+  assert.equal(isDshItemSelected(normalized, 'dsh:tool:bash'), false)
+  assert.equal(isDshItemSelected(normalized, 'dsh:skill:alpha'), true)
+  assert.equal(isDshItemSelected(normalized, 'dsh:skill:beta'), false)
+  assert.equal(isDshItemSelected(normalized, 'dsh:mcp:docs'), true)
+  assert.equal(isDshItemSelected(normalized, 'dsh:mcp:other'), false)
+  assert.equal(isDshItemSelected(normalized, 'dsh:plugin:foo'), false)
+
+  for (const bad of [
+    { selected: 'dsh:tool:x' },
+    { selected: [42] },
+    { selected: ['terminal_send'] },
+    { selected: ['dsh:tool:'] },
+    { selected: ['dsh:tool:has space'] },
+    { selected: ['dsh:skill:'] },
+    { selected: ['dsh:mcp:'] },
+    { selected: ['dsh:mcp:docs:mcp__other__search'] },
+    { selected: ['dsh:mcp:docs:mcp__docs__'] },
+    { selected: ['dsh:plugin:foo'] },
+    { extra: true },
+  ]) {
+    assert.throws(() => validateDshAccessInput(bad), /dshAccess|Unsupported/, JSON.stringify(bad))
+  }
+  assert.deepEqual(DEFAULT_NEW_BOT_DSH_ACCESS, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
+})
+
+test('normalize with a live runtime snapshots only currently registered MCP tools; snapshots are stable', () => {
+  const docsTools = new Map([['docs', ['mcp__docs__search', 'mcp__docs__fetch']]])
+  const rt = { ctx: { tools: { getAll: () => docsTools.get('docs').map(name => ({ name })) } } }
+  const bare = validateDshAccessInput({ selected: ['dsh:mcp:docs'] }, { rt })
+  assert.deepEqual(bare.selected, ['dsh:mcp:docs:mcp__docs__search', 'dsh:mcp:docs:mcp__docs__fetch'])
+  // Saving an already snapshotted list again never grants tools added later.
+  docsTools.get('docs').push('mcp__docs__new_tool')
+  assert.deepEqual(validateDshAccessInput(bare, { rt }).selected, bare.selected)
+  // Unknown server at save time grants nothing (no shorthand is persisted).
+  assert.deepEqual(validateDshAccessInput({ selected: ['dsh:mcp:missing'] }, { rt }).selected, [])
+  // Pure validation without a runtime keeps the shorthand, which grants nothing.
+  assert.deepEqual(normalizeDshAccess({ selected: ['dsh:mcp:docs'] }).selected, ['dsh:mcp:docs'])
+  assert.equal(matchesDshSelection('mcp__docs__search', normalizeDshAccess({ selected: ['dsh:mcp:docs'] })), false)
+})
+
+test('matchesDshSelection: selected grants host optionals, legacy allow never adds grants in explicit mode', () => {
+  const rt = makeRt({ legacy: legacyBot, empty: emptyBot, selected: selectedBot, denied: deniedSelectedBot })
+  // Legacy Bot: original inheritance/allow rules unchanged.
+  assert.equal(matchesDshSelection('terminal_send', legacyBot.dshAccess), false)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'terminal_send').allow, true)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'mcp__extra_foo').allow, true)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'plugin_manager').allow, true)
+
+  // New/explicit Bot: selected is the sole grant source; allow:['*'] is inert.
+  assert.equal(evaluateTool(rt, 'empty-s', 'terminal_send').allow, false)
+  assert.equal(evaluateTool(rt, 'empty-s', 'plugin_manager').allow, false)
+  assert.equal(matchesDshSelection('terminal_send', emptyBot.dshAccess), false)
+  assert.equal(matchesDshSelection('terminal_send', selectedBot.dshAccess), true)
+  assert.equal(matchesDshSelection('plugin_manager', selectedBot.dshAccess), false)
+  assert.equal(matchesDshSelection('skill', selectedBot.dshAccess), true)
+  assert.equal(matchesDshSelection('skill', emptyBot.dshAccess), false)
+  assert.equal(matchesDshSelection('mcp__docs__search', selectedBot.dshAccess), true)
+  assert.equal(matchesDshSelection('mcp__docs__new_tool', selectedBot.dshAccess), false)
+  assert.equal(matchesDshSelection('mcp__extra_foo', selectedBot.dshAccess), false)
+
+  const held = { isolated: true, added: new Set() }
+  assert.equal(evaluateTool(rt, 'selected-s', 'terminal_send', { held }).allow, true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'plugin_manager', { held }).allow, false)
+  assert.equal(evaluateTool(rt, 'selected-s', 'mcp__docs__search', { held }).allow, true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'mcp__docs__new_tool', { held }).allow, false)
+  assert.equal(evaluateTool(rt, 'selected-s', 'skill', { held }).allow, true)
+  assert.equal(evaluateTool(rt, 'empty-s', 'skill', { held }).allow, false)
+
+  // Required workspace tools, hard conflicts and explicit deny keep their precedence.
+  assert.equal(evaluateTool(rt, 'selected-s', 'read', { held }).allow, true)
+  assert.equal(evaluateTool(rt, 'empty-s', 'bash').allow, true)
+  assert.equal(evaluateTool(rt, 'empty-s', 'present').allow, true)
+  assert.equal(evaluateTool(rt, 'denied-s', 'terminal_send').allow, false)
+  assert.equal(evaluateTool(rt, 'denied-s', 'terminal_send', { held }).allow, false)
+  assert.equal(evaluateTool(rt, 'selected-s', 'subagent').allow, false)
+  assert.equal(evaluateTool(rt, 'selected-s', 'ask_user').allow, true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'ask_user_question').allow, false)
+
+  // Explicit selection with skills:false never grants the skill tool.
+  const noSkills = { ...selectedBot, id: 'noskills', sessionId: 'noskills-s', dshAccess: { ...selectedBot.dshAccess, skills: false } }
+  const rt2 = makeRt({ noskills: noSkills })
+  assert.equal(evaluateTool(rt2, 'noskills-s', 'skill').allow, false)
+  assert.equal(matchesDshSelection('skill', noSkills.dshAccess), false)
+  assert.equal(evaluateTool(rt2, 'noskills-s', 'terminal_send').allow, true)
+})
+
+test('isAllowlistIsolation treats explicit selection as isolation even with legacy mode inherit', () => {
+  const converted = { ...legacyBot, id: 'converted', sessionId: 'converted-s', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['*'], selected: ['dsh:tool:terminal_send'] } }
+  const rt = makeRt({ converted, legacy: legacyBot, empty: emptyBot })
+  assert.equal(isAllowlistIsolation(rt, 'converted-s'), true)
+  assert.equal(isAllowlistIsolation(rt, 'legacy-s'), false)
+  assert.equal(isAllowlistIsolation(rt, 'empty-s'), true)
+  assert.equal(evaluateTool(rt, 'converted-s', 'terminal_send').allow, true)
+  assert.equal(evaluateTool(rt, 'converted-s', 'plugin_manager').allow, false)
+  assert.equal(evaluateTool(rt, 'converted-s', 'mcp__extra_foo').allow, false)
+})
+
+test('team disabledTools/disabledSkills take precedence but never remove required, owned, governance, or hard-conflict blocks', () => {
+  const rt = makeRt({ legacy: legacyBot, selected: selectedBot, empty: emptyBot }, {
+    disabledTools: ['terminal_send', 'read', 'present', 'subagent', 'skill'],
+    disabledSkills: ['beta'],
+  })
+  assert.deepEqual(teamDisabledToolsOf(rt), new Set(['terminal_send', 'read', 'present', 'subagent', 'skill']))
+  assert.deepEqual(teamDisabledSkillsOf(rt), new Set(['beta']))
+  // Host optional tool disabled by team, even when selected or inherited.
+  assert.equal(evaluateTool(rt, 'selected-s', 'terminal_send').allow, false)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'terminal_send').allow, false)
+  // Required workspace tool unaffected.
+  assert.equal(evaluateTool(rt, 'selected-s', 'read').allow, true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'present').allow, true)
+  // Owned/governance tools unaffected even if listed.
+  assert.equal(evaluateTool(rt, 'selected-s', 'ask_user').allow, true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'prepare_ds_bot_issue').allow, true)
+  // Hard conflicts remain conflicts.
+  assert.equal(evaluateTool(rt, 'selected-s', 'subagent').allow, false)
+  // The skill tool is not itself disabled by disabledSkills; only listed skills are.
+  assert.equal(evaluateTool(rt, 'selected-s', 'skill').allow, true)
+
+  const rtMissing = makeRt({ legacy: legacyBot })
+  delete rtMissing.state.capabilities
+  assert.deepEqual(teamDisabledToolsOf(rtMissing), new Set())
+  assert.deepEqual(teamDisabledSkillsOf(rtMissing), new Set())
+  assert.equal(evaluateTool(rtMissing, 'legacy-s', 'terminal_send').allow, true)
+})
+
+test('team disabledMcpServers denies every tool of the host server, including future tools, but not Bot-owned connectors', () => {
+  const rt = makeRt({ legacy: legacyBot, selected: selectedBot }, { disabledMcpServers: ['docs'] })
+  assert.deepEqual(teamDisabledMcpServersOf(rt), new Set(['docs']))
+  // Existing snapshot tool and a tool registered later both match by server prefix.
+  assert.equal(matchesDshDeny(rt, 'mcp__docs__search', selectedBot.dshAccess), true)
+  assert.equal(matchesDshDeny(rt, 'mcp__docs__brand_new', legacyBot.dshAccess), true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'mcp__docs__search').allow, false)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'mcp__docs__brand_new').allow, false)
+  // Other servers and Bot-owned/connector tools keep their own rules.
+  assert.equal(matchesDshDeny(rt, 'mcp__other__search', legacyBot.dshAccess), false)
+  assert.equal(matchesDshDeny(rt, 'mcp__docs__search', legacyBot.dshAccess, { isOwnedTool: true }), false)
+  assert.equal(matchesDshDeny(rt, 'mcp__docs__search', legacyBot.dshAccess, { isBotConnector: true }), false)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'mcp__other__search').allow, true)
+  // Prompt hints for the disabled server are filtered; other servers remain.
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'mcp:docs'), false)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'mcp:docs:tools'), false)
+  assert.equal(evaluatePromptSection(rt, 'legacy-s', 'mcp:docs', { inheritStandardDshTools: true }), false)
+  assert.equal(evaluatePromptSection(rt, 'legacy-s', 'mcp:other', { inheritStandardDshTools: true }), true)
+  // Missing capabilities stays empty.
+  const rtMissing = makeRt({ legacy: legacyBot })
+  delete rtMissing.state.capabilities
+  assert.deepEqual(teamDisabledMcpServersOf(rtMissing), new Set())
+})
+
+test('prompt sections: explicit selection hides unfiltered native skill listings, required/optional sections follow policy', () => {
+  const rt = makeRt({ legacy: legacyBot, empty: emptyBot, selected: selectedBot }, { disabledTools: [], disabledSkills: [] })
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'skills'), false)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'skill-catalog'), false)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'bot-skills'), true)
+  assert.equal(evaluatePromptSection(rt, 'empty-s', 'bot-skills'), false)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:terminal_send'), true)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:plugin_manager'), false)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:skill'), true)
+  assert.equal(evaluatePromptSection(rt, 'empty-s', 'tool:skill'), false)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'mcp:docs'), true)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'mcp:other'), false)
+  // Legacy Bot keeps original inherit prompt behavior when the team disabled nothing.
+  assert.equal(evaluatePromptSection(rt, 'legacy-s', 'skills'), true)
+  assert.equal(evaluatePromptSection(rt, 'legacy-s', 'skill-catalog'), true)
+  assert.equal(evaluatePromptSection(rt, 'legacy-s', 'tool:skill'), true)
+
+  // Legacy inherit + team disabledSkills: raw native listings are hidden.
+  const rtDisabled = makeRt({ legacy: legacyBot, empty: emptyBot }, { disabledTools: ['terminal_send'], disabledSkills: ['beta'] })
+  assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'skills'), false)
+  assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'skill-catalog'), false)
+  assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'bot-skills'), true)
+  assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'tool:skill'), true)
+  assert.equal(isAllowlistIsolation(rtDisabled, 'legacy-s'), true)
+  const inherited = allowedInheritedTools(
+    [{ name: 'skill' }, { name: 'terminal_send' }, { name: 'plugin_manager' }, { name: 'read' }, { name: 'subagent' }],
+    false,
+    { rt: rtDisabled, sessionId: 'legacy-s' },
+  )
+  assert.deepEqual(inherited.sort(), ['plugin_manager', 'read'])
+})
+
+function makeSkillsService(inherited) {
+  const own = new Map()
+  const allProviders = () => new Map([...(inherited?.providers?.() ?? []), ...own])
+  return {
+    providers: () => [...allProviders().entries()],
+    registerProvider(factory) {
+      const provider = factory({ invalidate() {} })
+      own.set(provider.name, provider)
+      return () => own.delete(provider.name)
+    },
+    async list() {
+      const out = []
+      for (const [name, provider] of allProviders()) {
+        const raw = await provider.list({})
+        const items = Array.isArray(raw) ? raw : (raw?.candidates ?? [])
+        for (const item of items) out.push({ ...item, provider: name, invocation: item.invocation ?? { modelInvocable: true, userInvocable: true } })
+      }
+      return out
+    },
+    async get(name) {
+      for (const [providerName, provider] of allProviders()) {
+        const raw = await provider.list({})
+        const items = Array.isArray(raw) ? raw : (raw?.candidates ?? [])
+        const cand = items.find(item => item.name === name)
+        if (!cand) continue
+        const loaded = await provider.get(cand, {})
+        return loaded ? { ...cand, ...loaded, provider: providerName } : undefined
+      }
+      return undefined
+    },
+  }
+}
+
+function makeScopedAgent(rt, id) {
+  const agent = { id, session: { id } }
+  agent.ctx = {
+    plugin(fiber) {
+      const childSkills = makeSkillsService(rt.ctx.skills)
+      const child = { skills: childSkills, get: name => (name === 'skills' ? childSkills : undefined), effect: fn => fn?.() }
+      fiber.apply(child)
+      return { await: async () => {}, dispose() {} }
+    },
+  }
+  return agent
+}
+
+test('bot-skills gates host skills by selection/team disables while preserving Bot-layer provider and capability skills', async () => {
+  const rt = makeRt({ legacy: legacyBot, empty: emptyBot, selected: selectedBot, own: ownBot }, {
+    disabledTools: ['terminal_send'],
+    disabledSkills: ['beta'],
+  })
+  const sections = new Map()
+  const globalSkills = makeSkillsService()
+  globalSkills.registerProvider(() => ({
+    name: 'host',
+    list: () => [
+      { name: 'alpha', description: 'alpha skill' },
+      { name: 'beta', description: 'beta skill' },
+      { name: 'gamma', description: 'gamma skill' },
+    ],
+    get: candidate => ({ content: `host-${candidate.name}` }),
+  }))
+  rt.ctx = { systemPrompt: { section: section => sections.set(section.name, section) }, skills: globalSkills }
+  rt.botCapabilitySkills = id => (id === 'own-s' ? [{ name: 'alpha', description: 'own alpha skill', content: 'own-alpha' }] : [])
+  installBotSkills(rt)
+  rt.addBotSkillProvider(() => ({
+    name: 'plugin-skills',
+    list: () => [{ name: 'delta', description: 'shared plugin skill' }],
+    get: candidate => ({ content: `plugin-${candidate.name}` }),
+  }))
+  const agents = Object.fromEntries(['legacy-s', 'selected-s', 'empty-s', 'own-s'].map(id => [id, makeScopedAgent(rt, id)]))
+  for (const agent of Object.values(agents)) await rt.syncBotSkillsScope(agent, { awaitReady: true })
+  const skill = rt.teamTools.find(tool => tool.name === 'skill' && typeof tool.execute === 'function')
+  const section = sections.get('bot-skills')
+  const run = (id, name) => skill.execute({ name }, { agent: agents[id], signal: new AbortController().signal })
+  const names = async id => (await rt.listBotSkills(id)).map(s => s.name).sort()
+
+  // Legacy Bot inherits host skills except the team-disabled beta; Bot-layer plugin skill stays.
+  assert.deepEqual(await names('legacy-s'), ['alpha', 'delta', 'gamma'])
+  const legacyText = section.text({ agent: agents['legacy-s'] })
+  assert.match(legacyText, /- alpha:/)
+  assert.match(legacyText, /- delta:/)
+  assert.doesNotMatch(legacyText, /- beta:/)
+
+  // Explicit selection grants only host alpha (beta is both unselected and disabled); plugin delta stays.
+  assert.deepEqual(await names('selected-s'), ['alpha', 'delta'])
+  const selectedText = section.text({ agent: agents['selected-s'] })
+  assert.match(selectedText, /- alpha:/)
+  assert.match(selectedText, /- delta:/)
+  assert.doesNotMatch(selectedText, /- beta:|- gamma:/)
+  assert.match(await run('selected-s', 'alpha'), /host-alpha/)
+  assert.match(await run('selected-s', 'delta'), /plugin-delta/)
+  await assert.rejects(run('selected-s', 'gamma'), /not available/)
+  await assert.rejects(run('selected-s', 'beta'), /not available/)
+  assert.match(await run('legacy-s', 'alpha'), /host-alpha/)
+  assert.match(await run('legacy-s', 'delta'), /plugin-delta/)
+  await assert.rejects(run('legacy-s', 'beta'), /not available/)
+
+  // New Bot with empty selection has no host skills and the skill tool is denied.
+  assert.deepEqual(await rt.listBotSkills('empty-s'), [])
+  assert.equal(section.text({ agent: agents['empty-s'] }), '')
+  await assert.rejects(run('empty-s', 'alpha'), /dshAccess/)
+  assert.equal(evaluateTool(rt, 'empty-s', 'skill', { held: { isolated: true, added: new Set(['skill']) } }).allow, false)
+
+  // Own capability skill wins over a host skill of the same name; plugin skills stay usable.
+  assert.deepEqual(await names('own-s'), ['alpha', 'delta'])
+  assert.equal(await run('own-s', 'alpha'), 'own-alpha')
+  assert.match(await run('own-s', 'delta'), /plugin-delta/)
+  assert.equal(evaluateTool(rt, 'own-s', 'skill').allow, true)
+  await assert.rejects(run('own-s', 'gamma'), /not available/)
+})

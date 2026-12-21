@@ -16,6 +16,7 @@ import { diagnosticsRoutes } from './diagnostics.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 import { botAccessRoutes } from './bot-access-policy.js'
+import { teamAvailabilityRoutes } from './team-availability.js'
 import { publicConfigProposal } from './tools.js'
 
 function isLocalWorkerRequest(headers, requestOrigin) {
@@ -702,6 +703,7 @@ export function install(rt) {
   registerChannelRoutes('script-schedules', scheduleScriptRoutes(rt))
   registerChannelRoutes('inbox', inboxRoutes(rt))
   registerChannelRoutes('bot-access', botAccessRoutes(rt))
+  registerChannelRoutes('team-availability', teamAvailabilityRoutes(rt))
   registerChannelRoutes('dream-learning', {
     'learning-answer': {
       readOnly: false,

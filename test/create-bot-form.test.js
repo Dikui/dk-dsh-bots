@@ -35,11 +35,13 @@ const rerender = () => { idx = 0; concrete = expand(module.exports.CreateBot(pro
 let modelMenuProps = null
 let folderMenuProps = null
 let permissionPickerProps = null
+let teamPickerProps = null
 const react = {
   createElement: (type, p, ...children) => {
     if (typeof type === 'function' && type.name === 'ModelMenu') modelMenuProps = p
     if (typeof type === 'function' && type.name === 'FolderMenu') folderMenuProps = p
     if (typeof type === 'function' && type.name === 'PermissionPicker') permissionPickerProps = p
+    if (typeof type === 'function' && type.name === 'TeamCapabilityDraftPicker') teamPickerProps = p
     return { type, props: { ...p, children } }
   },
   Fragment: 'fragment',
@@ -431,4 +433,23 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   assert.deepEqual({ ...created[0].dshAccess, deny: [...created[0].dshAccess.deny], allow: [...created[0].dshAccess.allow] }, { mode: 'restrict', skills: false, deny: [], allow: [] })
   assert.deepEqual([...created[0].capabilities], ['custom-lint', 'docs-mcp'])
   assert.deepEqual([...created[0].packs], ['blast-radius'])
+})
+
+test('team picker creates an explicit subset, including the empty selection', async () => {
+  for (const selected of [[], ['builtin:blast-radius', 'custom:custom-lint', 'dsh:skill:guide', 'dsh:tool:web_search']]) {
+    let payload
+    teamPickerProps = null
+    render({ models: MODELS, capabilities: CAPABILITIES }, { actions: {
+      listTeamCapabilities: async () => ({ items: [] }),
+      createBot: async data => { payload = data; return { id: 'new' } },
+    } })
+    collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
+    assert.deepEqual([...teamPickerProps.value], [])
+    if (selected.length) teamPickerProps.onChange(selected)
+    await button('Create').props.onClick()
+    assert.equal(payload.dshAccess.mode, 'restrict')
+    assert.deepEqual([...payload.dshAccess.selected], selected.slice(2))
+    assert.deepEqual([...(payload.capabilities ?? [])], selected.length ? ['custom-lint'] : [])
+    assert.deepEqual([...(payload.packs ?? [])], selected.length ? ['blast-radius'] : [])
+  }
 })
