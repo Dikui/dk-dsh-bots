@@ -134,6 +134,8 @@ export interface HostRuntime {
   botModelServices: any
   /** @owner src/host/store.js */
   botOf: any
+  /** @owner src/host/bots-service.js */
+  botPlugins: any
   /** @owner src/host/roster.js */
   botPresetOf: any
   /** @owner src/host/schedules.js */

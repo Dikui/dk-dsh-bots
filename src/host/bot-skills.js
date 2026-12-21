@@ -93,6 +93,7 @@ export function installBotSkills(rt) {
   )
 
   const mountProviderIntoScope = (scope, skillsSvc, entry) => {
+    if (entry.disposed) return
     const wrappedName = entry.providerName
     const rawByKey = new Map()
     let invalidateFn
@@ -103,8 +104,9 @@ export function installBotSkills(rt) {
         name: wrappedName,
         async list(options) {
           await entry.ready
-          if (!entry.provider) return []
+          if (entry.disposed || !entry.provider) return []
           const raw = await entry.provider.list(options)
+          if (entry.disposed) return []
           const listItems = Array.isArray(raw) ? raw : (raw?.candidates ?? [])
           const complete = Array.isArray(raw) ? true : raw?.complete !== false
           rawByKey.clear()
@@ -119,10 +121,10 @@ export function installBotSkills(rt) {
         },
         async get(candidate, options) {
           await entry.ready
-          if (!entry.provider) return undefined
+          if (entry.disposed || !entry.provider) return undefined
           const orig = rawByKey.get(candidate?.name) ?? candidate
           const loaded = await entry.provider.get(orig, options)
-          if (!loaded || typeof loaded.content !== 'string') return undefined
+          if (entry.disposed || !loaded || typeof loaded.content !== 'string') return undefined
           const base = normalizeCandidate({ ...candidate, ...loaded }, wrappedName) ?? candidate
           return {
             ...base,
@@ -132,10 +134,18 @@ export function installBotSkills(rt) {
         },
       }
     })
-    scope.disposers.push(() => {
+    let unmounted = false
+    const unmount = () => {
+      if (unmounted) return
+      unmounted = true
       if (invalidateFn) entry.invalidators.delete(invalidateFn)
+      entry.scopeDisposers.delete(scope)
+      const at = scope.disposers.indexOf(unmount)
+      if (at !== -1) scope.disposers.splice(at, 1)
       dispose()
-    })
+    }
+    entry.scopeDisposers.set(scope, unmount)
+    scope.disposers.push(unmount)
   }
 
   const mountCapabilitiesIntoScope = (scope, skillsSvc, id) => {
@@ -285,20 +295,48 @@ export function installBotSkills(rt) {
     }
   }
 
-  rt.addBotSkillProvider = factory => {
+  rt.addBotSkillProvider = (factory, options = {}) => {
+    const withControl = options?.withControl === true
     const entries = new Map()
     const invalidators = new Set()
+    const scopeDisposers = new Map()
     const fallbackName = `ds-bot-provider-${nextFallbackId++}`
-    const entry = { entries, invalidators, provider: undefined, providerName: fallbackName, ready: undefined }
-    entry.ready = (async () => {
+    const entry = {
+      entries,
+      invalidators,
+      scopeDisposers,
+      disposed: false,
+      provider: undefined,
+      providerName: fallbackName,
+      ready: undefined,
+    }
+    const refreshEntries = async () => {
+      if (entry.disposed || !entry.provider) return
       try {
-        const provider = factory()
-        entry.provider = provider
-        if (typeof provider?.name === 'string' && provider.name.length > 0) entry.providerName = provider.name
-        for (const candidate of await provider.list()) {
-          entries.set(candidate.name, { candidate, get: () => provider.get(candidate) })
+        const raw = await entry.provider.list()
+        if (entry.disposed) return
+        const listItems = Array.isArray(raw) ? raw : (raw?.candidates ?? [])
+        entries.clear()
+        for (const candidate of listItems) {
+          entries.set(candidate.name, { candidate, get: () => entry.provider.get(candidate) })
         }
         for (const invalidate of invalidators) invalidate()
+      } catch (error) {
+        rt.warn?.('ds-bot: bundled skill catalog unavailable: %s', error)
+      }
+    }
+    entry.ready = (async () => {
+      try {
+        const control = {
+          invalidate: () => {
+            if (!entry.disposed) void refreshEntries()
+          },
+        }
+        const provider = withControl ? await factory(control) : await factory()
+        if (entry.disposed) return
+        entry.provider = provider
+        if (typeof provider?.name === 'string' && provider.name.length > 0) entry.providerName = provider.name
+        await refreshEntries()
       } catch (error) {
         rt.warn?.('ds-bot: bundled skill catalog unavailable: %s', error)
       }
@@ -307,6 +345,27 @@ export function installBotSkills(rt) {
     for (const scope of scopes.values()) {
       if (!scope.disposed && typeof scope.childSkills?.registerProvider === 'function') {
         try { mountProviderIntoScope(scope, scope.childSkills, entry) } catch { /* ignore late mount failure */ }
+      }
+    }
+    let disposed = false
+    return () => {
+      if (disposed) return
+      disposed = true
+      entry.disposed = true
+      const at = providers.indexOf(entry)
+      if (at !== -1) providers.splice(at, 1)
+      for (const unmount of Array.from(entry.scopeDisposers.values())) {
+        try { unmount() } catch { /* already disposed */ }
+      }
+      entry.scopeDisposers.clear()
+      entry.entries.clear()
+      entry.invalidators.clear()
+      if (!hasGlobalSkillTool(rt)) {
+        for (const [scopeId, scope] of scopes.entries()) {
+          if (!scope.disposed && scope.childSkills) {
+            void refreshScopedCatalog(scopeId, scope.agent, scope.childSkills)
+          }
+        }
       }
     }
   }

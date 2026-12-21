@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
+import { createBotPluginLayer } from './bot-plugins.js'
 import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
@@ -1270,6 +1271,9 @@ export function createRtBackend(rt) {
     return { ok: true, botId: id }
   }
 
+  const botPlugins = createBotPluginLayer(rt)
+  rt.botPlugins = botPlugins
+
   return {
     apiVersion: 1,
     getHostState,
@@ -1295,11 +1299,18 @@ export function createRtBackend(rt) {
     sendMessage,
     stopBot: async botId => rt.stopChat(String(botId ?? '')),
     listMessagesAfter,
+    registerTool: botPlugins.registerTool,
+    registerSkillProvider: botPlugins.registerSkillProvider,
+    registerPromptSection: botPlugins.registerPromptSection,
+    registerPromptContext: botPlugins.registerPromptContext,
+    mountPlugin: botPlugins.mountPlugin,
+    listBotPlugins: botPlugins.listBotPlugins,
     subscribe: (listener) => {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
     dispose: () => {
+      const done = botPlugins.dispose()
       offSessionEvent?.()
       offSaved?.()
       offAdopted?.()
@@ -1308,6 +1319,7 @@ export function createRtBackend(rt) {
       activeTurns.clear()
       previewCache.clear()
       lastSeqCache.clear()
+      return done
     },
   }
 }
@@ -1519,9 +1531,13 @@ export function install(rt) {
   const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
   rt.addBotSkillProvider?.(edgeSkillProvider)
   const edgeAddon = loadOptionalEdgeGatewayAddon(rt, backend)
+  if (Array.isArray(rt.config?.botPlugins) && rt.config.botPlugins.length > 0) {
+    void rt.botPlugins?.loadConfiguredPlugins?.(rt.config.botPlugins)
+  }
   ctx.effect?.(() => async () => {
     await edgeAddon?.dispose?.()
-    backend.dispose()
+    await rt.botPlugins?.dispose?.()
+    await backend.dispose()
     if (!ctx.fiber && typeof disposeProvide === 'function') {
       disposeProvide()
     }

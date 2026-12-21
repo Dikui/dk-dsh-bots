@@ -3267,11 +3267,18 @@ export function install(rt) {
         if (held.relay || held.tools !== true || held.added?.has(def.name) || typeof held.agent?.ctx?.tools?.register !== 'function') continue
         if (hiddenTeamToolsFor(id).has(def.name)) continue
         const botId = rt.selfOf(id)
+        const self = botId ? rt.botOf?.(botId) : undefined
+        const dshAccess = self?.dshAccess !== undefined ? normalizeDshAccess(self.dshAccess) : undefined
+        const deniedByAccess = dshAccess !== undefined
+          && ((dshAccess.skills === false && def.name === 'skill' && !hasBotOwnSkills(rt, id)) || matchesDshDeny(rt, def.name, dshAccess, {
+            isBotConnector: isBotConnectorTool(rt, def.name, { toolDef: def }),
+            isOwnedTool: true,
+          }))
         const deniedByPlugin = false
         const deniedByConnector = Boolean(botId && isConnectorDeniedTool(botId, def.name))
         if (deniedByPlugin) (held.pluginHiddenScoped ??= new Set()).add(def.name)
         if (deniedByConnector) (held.connectorHiddenScoped ??= new Set()).add(def.name)
-        if (deniedByPlugin || deniedByConnector) continue
+        if (deniedByPlugin || deniedByConnector || deniedByAccess) continue
         try {
           const dispose = runSelfToolOp(() => held.agent.ctx.tools.register(def))
           if (typeof dispose === 'function') {
