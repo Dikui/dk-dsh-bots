@@ -577,8 +577,10 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       <section class="bt-set-section">
         <div class="bt-set-card" data-card="runmode-global-confirm">
           <div class="bt-set-row bt-bs-row" id="row-runmode-global">
-            <span class="bt-set-copy"><span class="bt-bs-label">内置引擎</span></span>
-            <button type="button" class="bt-model-trigger"><span class="bt-model-copy"><span class="bt-model-name">Muse Ember 1.1</span><span class="bt-model-provider">keepai · Xhigh</span></span><span class="bt-model-caret">▾</span></button>
+            <span class="bt-set-copy"><span class="bt-bs-label">内置引擎</span><span class="bt-set-hint">This model is not available now. Pick another one.</span></span>
+            <div class="bt-model-inline">
+              <button type="button" class="bt-model-trigger"><span class="bt-model-copy"><span class="bt-model-name">Muse Ember 1.1</span><span class="bt-model-provider">keepai · Xhigh</span></span><span class="bt-model-caret">▾</span></button>
+            </div>
           </div>
           <div class="bt-collapse" data-open="">
             <div class="bt-collapse-in">
@@ -649,6 +651,8 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
       const glConfirm = glCard.querySelector('.bt-runmode:not(.bt-runmode-drawer) > .bt-runmode-confirm')
       const glCs = getComputedStyle(glConfirm)
       const runModeConfirm = {
+        globalTriggerW: glCard.querySelector('#row-runmode-global .bt-model-trigger').getBoundingClientRect().width,
+        globalInnerW: glCard.querySelector('#row-runmode-global').getBoundingClientRect().width - 32,
         triggerW: Math.round(rmTrigger.getBoundingClientRect().width),
         rowInnerW: Math.round(rmCard.querySelector('#row-runmode-drawer').getBoundingClientRect().width - 32),
         borderTopW: parseFloat(rmCs.borderTopWidth),
@@ -689,6 +693,8 @@ test('narrow Bot/group/task/IM settings cards stack inputs and pickers instead o
         assert.equal(area.stacked, true, `${scopeName} instructions should stack: ${JSON.stringify(area)}`)
         assert.ok(area.ctrlW >= area.innerW - 2, `${scopeName} instructions textarea capped: ${JSON.stringify(area)}`)
         const rm = report[scopeName].runModeConfirm
+        const expectedWidth = ['narrow', 'edge440'].includes(scopeName) ? rm.globalInnerW : Math.min(340, rm.globalInnerW * 0.58)
+        assert.ok(Math.abs(rm.globalTriggerW - expectedWidth) <= 2, `${scopeName} inline model trigger squeezed by hint: ${JSON.stringify(rm)}`)
         assert.ok(rm.triggerW >= rm.rowInnerW - 2, `${scopeName} drawer runmode trigger should span row inner width: ${JSON.stringify(rm)}`)
         assert.equal(rm.borderTopW, 0, `${scopeName} drawer integrated confirm must not draw nested border: ${JSON.stringify(rm)}`)
         assert.equal(rm.radius, 0, `${scopeName} drawer integrated confirm must not draw nested inner radius: ${JSON.stringify(rm)}`)
