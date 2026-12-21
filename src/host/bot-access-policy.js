@@ -43,6 +43,7 @@ export const DSH_IM_TOOLS = Object.freeze([
 const DSH_IM_TOOL_SET = new Set(DSH_IM_TOOLS)
 
 export const BLOCKING_QUESTION_TOOL = 'ask_user_question'
+export const PLAN_MODE_TOOL = 'exit_plan_mode'
 export const GOAL_TOOLS = Object.freeze(['create_goal', 'update_goal', 'get_goal'])
 export const DELEGATION_TOOLS = Object.freeze([
   'subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code',
@@ -52,13 +53,14 @@ export const DELEGATION_TOOLS = Object.freeze([
 ])
 const DELEGATION_TOOL_SET = new Set(DELEGATION_TOOLS)
 
-export const HARD_CONFLICT_TOOLS = new Set([
-  BLOCKING_QUESTION_TOOL,
-  ...GOAL_TOOLS,
-  ...DELEGATION_TOOLS,
-  'session_search',
-  ...DSH_IM_TOOLS,
+export const HARD_CONFLICT_TOOL_GROUPS = Object.freeze([
+  Object.freeze([BLOCKING_QUESTION_TOOL, PLAN_MODE_TOOL, ...GOAL_TOOLS]),
+  DELEGATION_TOOLS,
+  DSH_IM_TOOLS,
+  Object.freeze(['session_search']),
 ])
+
+export const HARD_CONFLICT_TOOLS = new Set(HARD_CONFLICT_TOOL_GROUPS.flat())
 
 export const TASK_HIDDEN_GLOBAL_TOOLS = Object.freeze([
   'plugin_manager',
@@ -72,7 +74,7 @@ const TASK_HIDDEN_TEAM_SET = new Set(TASK_HIDDEN_TEAM_TOOLS)
 export const HIDDEN_SECTIONS = new Set([
   ...HARD_CONFLICT_TOOLS,
   'goal',
-].map(name => `tool:${name}`).concat(['team:policy']))
+].map(name => `tool:${name}`).concat(['team:policy', 'plan:policy', 'plan:status']))
 
 export const DELEGATION_REFUSAL = 'Bots do not start subagents, teammates or workflows. Do the work yourself, or delegate it to another Bot with delegate_work.'
 export const BLOCKING_QUESTION_REFUSAL = `Bots cannot use ${BLOCKING_QUESTION_TOOL}. Ask with ask_user in your own chat, or ask in your reply.`
@@ -84,6 +86,7 @@ export const COMMAND_CONFLICT_ONLY = true
 export const CONFLICT_COMMANDS = new Set([
   'goal',
   'compact',
+  'plan',
   'subagent',
   'workflow',
   'ralph',
@@ -394,6 +397,9 @@ function connectorPrefixesFor() {
 
 function conflictReasonFor(toolName) {
   if (toolName === BLOCKING_QUESTION_TOOL) return BLOCKING_QUESTION_REFUSAL
+  if (toolName === PLAN_MODE_TOOL) {
+    return `Bots cannot use ${PLAN_MODE_TOOL}: DSH plan mode is unavailable in Bot chats. Write your plan directly in your reply or ask the user with ask_user.`
+  }
   if (DELEGATION_TOOL_SET.has(toolName)) return DELEGATION_REFUSAL
   if (DSH_IM_TOOL_SET.has(toolName)) {
     return `Tool "${toolName}" is disabled in DS Bot sessions: DSH native IM tools conflict with DS Bot IM routing.`

@@ -36,6 +36,7 @@ const HARD_CONFLICT_SAMPLE = [
   'spawn_teammate',
   'session_search',
   'ask_user_question',
+  'exit_plan_mode',
   'create_goal',
   'update_goal',
   'get_goal',
@@ -316,11 +317,16 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'tool:read'), true)
   assert.equal(evaluatePromptSection(rt, 'loc-chat', 'unrelated-dsh-section'), true)
   assert.equal(evaluatePromptSection(rt, 'user-main', 'team:policy'), true)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'plan:policy'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'plan:status'), false)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'tool:exit_plan_mode'), false)
+  assert.equal(evaluatePromptSection(rt, 'user-main', 'plan:policy'), true)
+  assert.match(evaluateTool(rt, 'std-chat', 'exit_plan_mode').reason, /plan mode/i)
 
   // Commands: Phase 3b conflict-only default blocks conflict commands in Bot chats & all commands in relay,
   // while passing safe DSH / third-party plugin commands through.
   assert.equal(evaluateCommand(rt, 'std-chat', '/compact').allow, false)
-  assert.equal(evaluateCommand(rt, 'std-chat', '/plan').allow, true)
+  assert.equal(evaluateCommand(rt, 'std-chat', '/plan').allow, false)
   assert.equal(evaluateCommand(rt, 'std-chat', '/feedback').allow, true)
   assert.equal(evaluateCommand(rt, 'std-chat', '/custom-plugin:run').allow, true)
   assert.match(evaluateCommand(rt, 'std-chat', '/goal').reason, /a Bot's chat/)
@@ -329,10 +335,11 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
   assert.equal(evaluateCommand(rt, 'r1-std', '/compact').allow, true)
   assert.equal(evaluateCommand(rt, 'user-main', '/goal').allow, true)
 
-  for (const cmd of ['/goal', '/compact', '/subagent', '/subagent_fork', '/workflow', '/ralph', '/spawn_teammate', '/session_search', '/teammate', '/agents', '/im', '/目标', '/压缩']) {
+  for (const cmd of ['/goal', '/compact', '/plan', '/subagent', '/subagent_fork', '/workflow', '/ralph', '/spawn_teammate', '/session_search', '/teammate', '/agents', '/im', '/目标', '/压缩']) {
     assert.equal(evaluateCommand(rt, 'std-chat', cmd).allow, false, `${cmd} must remain blocked in Bot chat`)
   }
   assert.equal(evaluateCommand(rt, 'r1-relay', '/plan').allow, false)
+  assert.equal(evaluateCommand(rt, 'r1-relay', '/feedback').allow, false)
 })
 
 test('store adopt() normalizes bot.dshAccess, drops corrupt shapes, and leaves untouched Bots without dshAccess clean', async (t) => {

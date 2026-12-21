@@ -286,6 +286,7 @@ test('direct dkBots primitives share across live & future Bots, respect dshAcces
   assert.throws(() => env.dkBots.registerTool(makeToolDef('run_code')), /reserved|conflict/)
   assert.throws(() => env.dkBots.registerTool(makeToolDef('subagent')), /reserved|conflict/)
   assert.throws(() => env.dkBots.registerTool(makeToolDef('ask_user_question')), /reserved|conflict/)
+  assert.throws(() => env.dkBots.registerTool(makeToolDef('exit_plan_mode')), /reserved|conflict/)
 
   // Idempotent individual disposal leaves sibling tools untouched
   undoTool()

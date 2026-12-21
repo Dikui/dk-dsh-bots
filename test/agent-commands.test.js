@@ -104,6 +104,7 @@ test('the shield shadows conflicting DSH commands a Bot sees and passes safe plu
   const w = world()
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
+  w.registerGlobal('feedback')
   w.registerGlobal('plan')
   w.registerGlobal('compact')
   w.registerGlobal('goal')
@@ -112,11 +113,17 @@ test('the shield shadows conflicting DSH commands a Bot sees and passes safe plu
 
   assert.equal(w.service.find(a, 'compact').description, 'Not available in a Bot chat — use the Bot’s own controls')
   assert.equal(w.service.find(a, 'goal').description, 'Not available in a Bot chat — use the Bot’s own controls')
-  assert.equal(w.service.find(a, 'plan').description, 'global plan', 'safe non-conflicting command passes through')
-  assert.equal(w.service.list(a).length, 3)
-  const planRes = await w.service.execute(a, '/plan 明天上线')
-  assert.equal(planRes.result.kind, 'success')
+  assert.equal(w.service.find(a, 'plan').description, 'Not available in a Bot chat — use the Bot’s own controls')
+  assert.equal(w.service.find(a, 'feedback').description, 'global feedback', 'safe non-conflicting command passes through')
+  assert.equal(w.service.list(a).length, 4)
+  const feedbackRes = await w.service.execute(a, '/feedback report')
+  assert.equal(feedbackRes.result.kind, 'success')
   assert.equal(w.runs(), 1, 'safe DSH/plugin handler still runs')
+
+  const planRes = await w.service.execute(a, '/plan 明天上线')
+  assert.equal(planRes.result.kind, 'error')
+  assert.match(planRes.result.text, /DSH \/plan command does not run in a Bot's chat/)
+  assert.equal(w.runs(), 1, 'conflicting DSH /plan handler never ran')
 
   const compactRes = await w.service.execute(a, '/compact now')
   assert.equal(compactRes.result.kind, 'error')
@@ -145,6 +152,7 @@ test('two mounted agents are both shielded, each with its own Session\u2019s ref
   install(w.rt)
   w.rt.chatOwners.set('a', 'a')
   w.rt.rooms.set('r1', { id: 'r1' })
+  w.registerGlobal('feedback')
   w.registerGlobal('plan')
   w.registerGlobal('goal')
   // Both agents arrive after install, like the second and later Bots in a running team:
@@ -155,19 +163,29 @@ test('two mounted agents are both shielded, each with its own Session\u2019s ref
   w.emit('agent/created', { agent: room })
 
   assert.match(w.service.find(a, 'goal').description, /Bot chat/)
-  assert.equal(w.service.find(a, 'plan').description, 'global plan')
+  assert.match(w.service.find(a, 'plan').description, /Bot chat/)
+  assert.equal(w.service.find(a, 'feedback').description, 'global feedback')
+  assert.match(w.service.find(room, 'feedback').description, /group chat/)
   assert.match(w.service.find(room, 'plan').description, /group chat/)
 
   const fromBot = await w.service.execute(a, '/goal 明天上线')
   const fromGroup = await w.service.execute(room, '/goal 明天上线')
+  const planFromBot = await w.service.execute(a, '/plan 明天上线')
+  const planFromGroup = await w.service.execute(room, '/plan 明天上线')
   assert.equal(fromBot.result.kind, 'error')
   assert.equal(fromGroup.result.kind, 'error')
+  assert.equal(planFromBot.result.kind, 'error')
+  assert.equal(planFromGroup.result.kind, 'error')
   // Each shadow answers for its own Session: neither refusal leaks into the other's
   // surface, and no DSH handler ran for either agent.
   assert.match(fromBot.result.text, /Bot's chat/)
   assert.doesNotMatch(fromBot.result.text, /group chat/)
   assert.match(fromGroup.result.text, /group chat/)
   assert.doesNotMatch(fromGroup.result.text, /Bot's chat/)
+  assert.match(planFromBot.result.text, /Bot's chat/)
+  assert.doesNotMatch(planFromBot.result.text, /group chat/)
+  assert.match(planFromGroup.result.text, /group chat/)
+  assert.doesNotMatch(planFromGroup.result.text, /Bot's chat/)
   assert.equal(w.runs(), 0)
 })
 
@@ -339,12 +357,18 @@ test('real DSH CommandRuntime contract: agent-scoped command keeps its handler w
   install(rt)
 
   let globalRuns = 0
+  let feedbackRuns = 0
   let computerUseRuns = 0
   let commandsService
   await ctx.plugin({
     inject: ['commands'],
     apply(inner) {
       commandsService = inner.commands
+      inner.commands.register({
+        name: 'feedback',
+        description: 'Global feedback command',
+        handler: () => { feedbackRuns += 1; return { kind: 'success', text: 'global feedback ran' } },
+      })
       inner.commands.register({
         name: 'plan',
         description: 'Global plan command',
@@ -427,10 +451,15 @@ test('real DSH CommandRuntime contract: agent-scoped command keeps its handler w
   assert.deepEqual(warnings, [], 'no rt.warn should be emitted for real DSH same-scope command collisions')
 
   const signal = new AbortController().signal
+  const botFeedback = await commandsService.execute(botAgent, '/feedback report', [], signal)
+  assert.equal(botFeedback.result.kind, 'success', 'safe /feedback command passes through in Bot chat')
+  assert.equal(botFeedback.result.text, 'global feedback ran')
+  assert.equal(feedbackRuns, 1)
+
   const botPlan = await commandsService.execute(botAgent, '/plan now', [], signal)
-  assert.equal(botPlan.result.kind, 'success', 'safe /plan command passes through in Bot chat')
-  assert.equal(botPlan.result.text, 'global plan ran')
-  assert.equal(globalRuns, 1)
+  assert.equal(botPlan.result.kind, 'error')
+  assert.match(botPlan.result.text, /DSH \/plan command does not run in a Bot's chat/)
+  assert.equal(globalRuns, 0)
 
   const botCompact = await commandsService.execute(botAgent, '/compact', [], signal)
   assert.equal(botCompact.result.kind, 'error')
@@ -444,5 +473,5 @@ test('real DSH CommandRuntime contract: agent-scoped command keeps its handler w
   const plainPlan = await commandsService.execute(plainAgent, '/plan now', [], signal)
   assert.equal(plainPlan.result.kind, 'success')
   assert.equal(plainPlan.result.text, 'global plan ran')
-  assert.equal(globalRuns, 2)
+  assert.equal(globalRuns, 1)
 })

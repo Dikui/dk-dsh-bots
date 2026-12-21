@@ -9,7 +9,9 @@ import { installBotSkills } from './bot-skills.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
 import { isBotConnectorTool } from './bot-mcp.js'
 import {
-  DSH_IM_TOOLS,
+  BLOCKING_QUESTION_TOOL,
+  HARD_CONFLICT_TOOL_GROUPS,
+  HARD_CONFLICT_TOOLS,
   evaluatePromptSection,
   evaluateTool,
   excludedMcpServersOf,
@@ -322,17 +324,9 @@ export function toolSchemasByName(ctx, agent, names) {
   }
   return projected
 }
-const BLOCKING_QUESTION_TOOL = 'ask_user_question'
-const GOAL_TOOLS = ['create_goal', 'update_goal', 'get_goal']
-const DELEGATION_TOOLS = ['subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'workflow', 'ralph', 'spawn_teammate', 'wait_agent', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update']
-const HIDDEN_TOOL_GROUPS = [
-  [BLOCKING_QUESTION_TOOL, ...GOAL_TOOLS],
-  DELEGATION_TOOLS,
-  DSH_IM_TOOLS,
-  ['session_search'],
-]
-const HIDDEN_TOOLS = HIDDEN_TOOL_GROUPS.flat()
-const HIDDEN_TOOL_SET = new Set(HIDDEN_TOOLS)
+const HIDDEN_TOOL_GROUPS = HARD_CONFLICT_TOOL_GROUPS
+const HIDDEN_TOOLS = [...HARD_CONFLICT_TOOLS]
+const HIDDEN_TOOL_SET = HARD_CONFLICT_TOOLS
 const PLUGIN_MANAGER_READ_ACTIONS = new Set(['list_plugins', 'list_bundles', 'list_version_exemptions'])
 // DSH's subagent control plugin registers a required `subagent:identity` runtime context
 // telling every root Session `Your name is "lead".` after the user message, which overrides
