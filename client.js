@@ -52742,7 +52742,6 @@ function EffortBar({ reasoning, current, onPick }) {
   const stops = effortStops(reasoning);
   const [picked, setPicked] = (0, import_react39.useState)(current);
   const queue2 = (0, import_react39.useRef)({ busy: false, hasPending: false, pending: void 0 });
-  const dragging = (0, import_react39.useRef)(false);
   const chosen = (0, import_react39.useRef)(void 0);
   const latest = (0, import_react39.useRef)(current);
   const pick2 = (0, import_react39.useRef)(onPick);
@@ -52750,7 +52749,7 @@ function EffortBar({ reasoning, current, onPick }) {
   pick2.current = onPick;
   const same = (a, b2) => (a ?? null) === (b2 ?? null);
   (0, import_react39.useEffect)(() => {
-    if (dragging.current || queue2.current.busy || queue2.current.hasPending) return;
+    if (queue2.current.busy || queue2.current.hasPending) return;
     if (chosen.current !== void 0 && !same(current, chosen.current)) return;
     chosen.current = void 0;
     setPicked(current);
@@ -52759,7 +52758,6 @@ function EffortBar({ reasoning, current, onPick }) {
   const hasDefault = (reasoning?.efforts ?? []).some((effort) => effort.id === reasoning?.defaultEffort);
   const activeEffort = picked ?? (hasDefault ? reasoning.defaultEffort : void 0);
   const activeIndex = Math.max(0, stops.findIndex((stop) => (stop.effort ?? null) === (activeEffort ?? null)));
-  const active = stops[activeIndex];
   const drain = async () => {
     const state = queue2.current;
     if (state.busy) return;
@@ -52801,7 +52799,7 @@ function EffortBar({ reasoning, current, onPick }) {
     if (failed) {
       state.hasPending = false;
       chosen.current = void 0;
-      if (!dragging.current) setPicked(latest.current);
+      setPicked(latest.current);
       return;
     }
     if (didWrite) chosen.current = written;
@@ -52817,24 +52815,50 @@ function EffortBar({ reasoning, current, onPick }) {
     state.hasPending = true;
     if (!state.busy) void drain();
   };
-  return (0, import_react39.createElement)(Slider, {
-    label: t("Thinking level"),
-    headerLabel: t("Thinking level"),
-    stops: stops.map((stop) => ({ key: stop.effort ?? "default", value: stop.effort, label: stop.label })),
-    activeIndex,
-    defaultTag: picked === void 0 && hasDefault ? t("Default") : "",
-    valueLabel: active.label,
-    showDots: true,
-    onDragChange: (activeDrag) => {
-      dragging.current = activeDrag;
-    },
-    onChange: (effort) => setPicked(effort),
-    onCommit: (effort) => commit(effort),
-    onReset: picked !== void 0 || !hasDefault ? () => commit(void 0) : null,
-    resetLabel: t("Default"),
-    resetDisabled: picked === void 0,
-    resetClassName: "bt-effort-reset"
-  });
+  const label = t("Thinking level");
+  const navigate = (event) => {
+    const next = {
+      ArrowLeft: activeIndex - 1,
+      ArrowRight: activeIndex + 1,
+      ArrowUp: activeIndex - 1,
+      ArrowDown: activeIndex + 1,
+      Home: 0,
+      End: stops.length - 1
+    }[event.key];
+    if (next === void 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!stops[next]) return;
+    event.currentTarget.children[next].focus();
+    commit(stops[next].effort);
+  };
+  return (0, import_react39.createElement)(
+    "div",
+    { className: "bt-effort-bar" },
+    (0, import_react39.createElement)(
+      "div",
+      { className: "bt-effort-head" },
+      (0, import_react39.createElement)("span", { className: "bt-effort-label" }, label),
+      hasDefault ? (0, import_react39.createElement)("button", {
+        type: "button",
+        className: "bt-effort-reset",
+        disabled: picked === void 0,
+        onClick: () => commit(void 0)
+      }, picked === void 0 ? t("Default") : t("Reset")) : null
+    ),
+    (0, import_react39.createElement)(
+      "div",
+      { className: "bt-levels", role: "radiogroup", "aria-label": label, onKeyDown: navigate },
+      stops.map((stop, index) => (0, import_react39.createElement)("button", {
+        key: stop.effort ?? "",
+        type: "button",
+        role: "radio",
+        "aria-checked": index === activeIndex,
+        tabIndex: index === activeIndex ? 0 : -1,
+        onClick: () => commit(stop.effort)
+      }, stop.label))
+    )
+  );
 }
 var groupIdOf = (list) => list[0]?.provider ?? (typeof list[0]?.ref === "string" ? list[0].ref.split("/")[0] : "");
 function currentGroupId(groups, current) {
@@ -52842,53 +52866,58 @@ function currentGroupId(groups, current) {
   const found = groups.find(([, list]) => list.some((model2) => model2.ref === current));
   return found === void 0 ? void 0 : groupIdOf(found[1]);
 }
-function groupOpen({ id, index, currentId, filtering, manual }) {
-  if (filtering) return true;
-  const chosen = manual[id];
-  if (chosen !== void 0) return chosen;
-  return currentId === void 0 ? index === 0 : id === currentId;
+function ModelGroupList({ groups, current, defaultModel, onPick, providerId, onProvider, filtering = false }) {
+  const rows2 = (list) => list.map((model2) => (0, import_react39.createElement)(
+    "button",
+    {
+      key: model2.ref,
+      type: "button",
+      role: "menuitemradio",
+      "aria-checked": model2.ref === current,
+      "aria-description": model2.ref,
+      onClick: () => onPick(model2.ref)
+    },
+    (0, import_react39.createElement)("span", { className: "bt-menu-label" }, nameOf(model2)),
+    model2.needsKey ? (0, import_react39.createElement)("span", { className: "bt-menu-hint" }, t("Needs an API key")) : null,
+    model2.ref === defaultModel ? (0, import_react39.createElement)("span", { className: "bt-menu-hint" }, t("Default")) : null,
+    (0, import_react39.createElement)("span", { className: "bt-model-tick", "aria-hidden": true }, model2.ref === current ? (0, import_react39.createElement)(CheckIcon) : null)
+  ));
+  if (filtering) return groups.map(([provider, list]) => (0, import_react39.createElement)(
+    import_react39.Fragment,
+    { key: groupIdOf(list) },
+    (0, import_react39.createElement)("div", { className: "bt-model-group", role: "presentation" }, provider),
+    rows2(list)
+  ));
+  const byId = (id) => groups.find(([, list]) => groupIdOf(list) === id);
+  const currentId = currentGroupId(groups, current);
+  const [label, models2] = byId(providerId) ?? byId(currentId) ?? groups[0];
+  const active = groupIdOf(models2);
+  return (0, import_react39.createElement)(
+    "div",
+    { className: "bt-model-split" },
+    (0, import_react39.createElement)(
+      "div",
+      { className: "bt-providers", role: "group", "aria-label": t("DSH Models") },
+      groups.map(([provider, list]) => {
+        const id = groupIdOf(list);
+        return (0, import_react39.createElement)(
+          "button",
+          {
+            key: id,
+            type: "button",
+            role: "menuitemradio",
+            "aria-checked": id === active,
+            "aria-current": id === currentId || void 0,
+            onClick: () => onProvider(id)
+          },
+          (0, import_react39.createElement)("span", { className: "bt-menu-label" }, provider),
+          id === currentId ? (0, import_react39.createElement)("span", { className: "bt-current-dot", "aria-hidden": true }) : null
+        );
+      })
+    ),
+    (0, import_react39.createElement)("div", { key: active, className: "bt-provider-models", role: "group", "aria-label": label }, rows2(models2))
+  );
 }
-var toggledGroup = (manual, id, open) => ({ ...manual, [id]: !open });
-function ModelGroupList({ groups, current, currentId, defaultModel, onPick, manual, onToggle, filtering = false }) {
-  return groups.map(([provider, list], index) => {
-    const id = groupIdOf(list);
-    const open = groupOpen({ id, index, currentId, filtering, manual });
-    return (0, import_react39.createElement)(
-      import_react39.Fragment,
-      { key: `group:${id || provider}` },
-      filtering ? (0, import_react39.createElement)("div", { className: "bt-model-group", role: "presentation" }, provider) : (0, import_react39.createElement)(
-        "button",
-        {
-          type: "button",
-          role: "menuitem",
-          className: "bt-model-group bt-model-group-toggle",
-          "aria-expanded": open,
-          "data-open": open ? "" : void 0,
-          onClick: () => onToggle(id, open)
-        },
-        (0, import_react39.createElement)(Caret),
-        (0, import_react39.createElement)("span", { className: "bt-menu-label" }, provider)
-      ),
-      open ? list.map((model2) => (0, import_react39.createElement)(
-        "button",
-        {
-          key: model2.ref,
-          type: "button",
-          role: "menuitemradio",
-          "aria-checked": model2.ref === current,
-          "aria-description": model2.ref,
-          onClick: () => onPick(model2.ref)
-        },
-        (0, import_react39.createElement)("span", { className: "bt-menu-label" }, nameOf(model2)),
-        model2.needsKey ? (0, import_react39.createElement)("span", { className: "bt-menu-hint" }, t("Needs an API key")) : null,
-        model2.ref === defaultModel ? (0, import_react39.createElement)("span", { className: "bt-menu-hint" }, t("Default")) : null,
-        (0, import_react39.createElement)("span", { className: "bt-model-tick", "aria-hidden": true }, model2.ref === current ? (0, import_react39.createElement)(CheckIcon) : null)
-      )) : null
-    );
-  });
-}
-var NO_MANUAL = {};
-var manualFor = (state, opening) => state.opening === opening ? state.manual : NO_MANUAL;
 function filterModelGroups(models2, query) {
   const tokens = typeof query === "string" ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
   const groups = groupModels(models2);
@@ -52901,18 +52930,20 @@ function filterModelGroups(models2, query) {
 function ModelRows({ roster, current, onPick, query = "", filtering = false, opening = 0 }) {
   const trimmed = typeof query === "string" ? query.trim() : "";
   const groups = filterModelGroups(roster.models, trimmed);
-  const [state, setState] = (0, import_react39.useState)({ opening, manual: NO_MANUAL });
-  if (groups.length === 0) return (0, import_react39.createElement)("div", { className: "bt-model-none", role: "status" }, t("No matching models."));
-  const manual = manualFor(state, opening);
+  const [selection, setSelection] = (0, import_react39.useState)({});
+  if (groups.length === 0) return (0, import_react39.createElement)(
+    "div",
+    { className: "bt-model-none", role: "status" },
+    trimmed || filtering ? t("No matching models.") : t("No models are set up in DeepSeek Harness yet.")
+  );
   return (0, import_react39.createElement)(ModelGroupList, {
     groups,
     current,
-    currentId: currentGroupId(groups, current),
     defaultModel: roster.defaultModel,
     onPick,
     filtering: filtering || trimmed.length > 0,
-    manual,
-    onToggle: (id, open) => setState((previous) => ({ opening, manual: toggledGroup(manualFor(previous, opening), id, open) }))
+    providerId: selection.opening === opening ? selection.id : void 0,
+    onProvider: (id) => setSelection({ opening, id })
   });
 }
 var Caret = () => (0, import_react39.createElement)("svg", { className: "bt-model-caret", width: 12, height: 12, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }, (0, import_react39.createElement)("path", { d: "M5.5 8l4.5 4.5L14.5 8" }));
@@ -52937,7 +52968,6 @@ function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort,
   const served = servedOf(roster, current);
   const [opening, setOpening] = (0, import_react39.useState)(0);
   const [query, setQuery] = (0, import_react39.useState)("");
-  const [groupState, setGroupState] = (0, import_react39.useState)({ opening, manual: NO_MANUAL });
   const reasoning = useEfforts(served, withEfforts ? current : void 0, actions, opening);
   const picked = reasoning?.efforts?.some((effort) => effort.id === bot.effort) ? bot.effort : void 0;
   const currentEffort = picked ?? reasoning?.defaultEffort;
@@ -52963,8 +52993,6 @@ function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort,
     readModels,
     withEfforts,
     sources,
-    manual: manualFor(groupState, opening),
-    onToggle: (id, open) => setGroupState((previous) => ({ opening, manual: toggledGroup(manualFor(previous, opening), id, open) })),
     manage: manageModels(actions),
     hasEfforts: withEfforts && effortStops(reasoning).length > 0,
     opened: () => {
@@ -52977,7 +53005,7 @@ function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort,
       if (onPick) onPick(ref);
       else if (ref !== current || !bot.model) void run2(actions.updateBot(bot.id, isEngineSwitch(bot, ref) ? engineSwitchPatch(bot, ref) : { model: ref }));
     },
-    // Hands the save back, so the slider can tell when the Bot has caught up with its pick.
+    // Hands the save back, so the selector can tell when the Bot has caught up with its pick.
     chooseEffort: (effort) => onPickEffort ? onPickEffort(effort) : run2(actions.updateBot(bot.id, { effort: effort ?? null }))
   };
 }
@@ -53030,10 +53058,11 @@ var modelTrigger = (picker, { wide, compact, disabled, button, isOpen, onClick, 
         wide ? "span" : import_react39.Fragment,
         wide ? { className: "bt-model-label" } : null,
         (0, import_react39.createElement)("span", { className: "bt-model-name" }, shown?.name ?? emptyLabel),
-        shown ? (0, import_react39.createElement)("span", { className: "bt-model-provider" }, shown.served || !hasCatalog ? !withEfforts || effortLabel === void 0 ? shown.provider : `${shown.provider} · ${effortLabel}` : t("{provider} · not available", { provider: shown.provider })) : null
+        shown ? (0, import_react39.createElement)("span", { className: "bt-model-provider" }, shown.served || !hasCatalog ? shown.provider : t("{provider} · not available", { provider: shown.provider })) : null
       ),
       inherited ? (0, import_react39.createElement)("span", { className: "bt-model-default" }, t("Default")) : null
     ),
+    shown && withEfforts && effortLabel !== void 0 ? (0, import_react39.createElement)("span", { className: "bt-level-badge" }, effortLabel) : null,
     (0, import_react39.createElement)(Caret)
   );
 };
@@ -53043,6 +53072,7 @@ var modelSearch = ({ models: models2, query, setQuery }, menu) => {
   return anyModels ? (0, import_react39.createElement)(
     "div",
     { className: "bt-model-search", role: "presentation" },
+    (0, import_react39.createElement)(SearchIcon),
     (0, import_react39.createElement)("input", {
       type: "search",
       className: "bt-input bt-model-search-input",
@@ -53059,36 +53089,18 @@ var modelSearch = ({ models: models2, query, setQuery }, menu) => {
     })
   ) : null;
 };
-var modelSection = (label) => (0, import_react39.createElement)("div", { className: "bt-model-section", role: "presentation" }, label);
-var filteringQuery = (query) => typeof query === "string" && query.trim() !== "";
 var modelScroll = (picker, pick2, unsetLabel) => {
-  const { roster, models: models2, current, query, reading, readingRoute } = picker;
-  const groups = filterModelGroups(models2, query);
-  const empty = groups.length === 0;
+  const { roster, models: models2, current, query, opening } = picker;
   return (0, import_react39.createElement)(
     "div",
-    { className: "bt-model-scroll" },
+    { className: "bt-model-scroll bt-model-browser" },
     unsetLabel !== void 0 ? (0, import_react39.createElement)(
       "button",
       { type: "button", role: "menuitemradio", "aria-checked": current === void 0, onClick: () => pick2(null) },
       (0, import_react39.createElement)("span", { className: "bt-menu-label" }, unsetLabel),
       (0, import_react39.createElement)("span", { className: "bt-model-tick", "aria-hidden": true }, current === void 0 ? (0, import_react39.createElement)(CheckIcon) : null)
     ) : null,
-    // A search already heads every group it matched, so the source headings step aside.
-    groups.length > 0 && !filteringQuery(query) ? modelSection(t("DSH Models")) : null,
-    groups.length > 0 ? (0, import_react39.createElement)(ModelGroupList, {
-      groups,
-      current,
-      currentId: currentGroupId(groups, current),
-      defaultModel: roster.defaultModel,
-      onPick: pick2,
-      filtering: filteringQuery(query),
-      manual: picker.manual,
-      onToggle: picker.onToggle
-    }) : null,
-    empty ? (0, import_react39.createElement)("div", { className: "bt-model-none", role: "status" }, t("No matching models.")) : null,
-    !empty && models2.length === 0 ? (0, import_react39.createElement)("div", { className: "bt-model-none" }, t("No models are set up in DeepSeek Harness yet.")) : null,
-    reading && readingRoute === "" ? (0, import_react39.createElement)("div", { className: "bt-model-none" }, t("Reading models…")) : null
+    (0, import_react39.createElement)(ModelRows, { roster: { models: models2, defaultModel: roster.defaultModel }, current, query, opening, onPick: pick2 })
   );
 };
 var manageButton = (manage, close) => (0, import_react39.createElement)(
@@ -53105,7 +53117,7 @@ function ModelMenu(props) {
   return props.inline ? (0, import_react39.createElement)(InlineModelMenu, props) : (0, import_react39.createElement)(PopupModelMenu, props);
 }
 function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, sources, fallbackModel, unsetLabel, portalRef, openRef }) {
-  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(wide ? 260 : 240, align);
+  const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(460, align);
   const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, sources, isOpen });
   const { manage, hasEfforts } = picker;
   const hasModels = picker.models.length > 0;
@@ -53159,7 +53171,7 @@ function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact
       hasEfforts || manage ? (0, import_react39.createElement)(
         "div",
         { className: "bt-model-foot" },
-        hasEfforts ? (0, import_react39.createElement)(EffortBar, { reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
+        hasEfforts ? (0, import_react39.createElement)(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
         hasEfforts && manage ? (0, import_react39.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
         manage ? manageButton(manage, close) : null
       ) : null
@@ -53196,14 +53208,14 @@ function InlineModelMenu({ bot, roster, actions, run: run2, wide = false, disabl
         "div",
         { ref: menu, className: "bt-menu bt-model-menu bt-model-inline-menu", role: "menu", "aria-label": modelMenuLabel(bot) },
         modelSearch(picker, menu),
-        modelScroll(picker, pick2, void 0, close),
+        modelScroll(picker, pick2),
         manage ? (0, import_react39.createElement)("div", { className: "bt-model-foot" }, manageButton(manage, close)) : null
       )
     ),
     (0, import_react39.createElement)(
       Collapse,
       { open: hasEfforts },
-      hasEfforts ? (0, import_react39.createElement)("div", { className: "bt-model-effort" }, (0, import_react39.createElement)(EffortBar, { reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null
+      hasEfforts ? (0, import_react39.createElement)("div", { className: "bt-model-effort" }, (0, import_react39.createElement)(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null
     )
   );
 }
@@ -53323,16 +53335,17 @@ var MODEL_CSS = `
 .bt-model-trigger:hover,.bt-model-trigger[aria-expanded=true]{background:var(--bt-active)}
 .bt-model-trigger:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-model-trigger[data-missing] .bt-model-provider{color:var(--bt-danger)}
-.bt-model-trigger[data-wide]{display:flex;flex:0 1 auto;width:auto;min-width:min(200px,100%);max-width:min(340px,100%);height:34px;min-height:34px;box-sizing:border-box;padding:0 10px 0 12px;justify-content:space-between;border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-hover);font-size:13px;font-weight:450;outline:none}
+.bt-model-trigger[data-wide]{display:flex;flex:0 1 auto;width:auto;min-width:min(200px,100%);max-width:min(340px,100%);height:auto;min-height:46px;box-sizing:border-box;padding:0 10px 0 12px;justify-content:space-between;border-radius:8px;border:.5px solid var(--bt-line-2);background:var(--bt-hover);font-size:13px;font-weight:450;outline:none}
 :is(.bt-drawer-model,.bt-field) .bt-model-trigger[data-wide]{width:100%;max-width:100%}
 .bt-model-trigger[data-wide]:hover,.bt-model-trigger[data-wide][aria-expanded=true]{background:var(--bt-active)}
 .bt-model-trigger[data-wide]:focus-visible{outline:none;border-color:var(--bt-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 22%,transparent)}
 .bt-model-trigger[data-wide] .bt-model-copy{flex-direction:row;align-items:center;gap:6px;flex:1}
-.bt-model-trigger[data-wide] .bt-model-name{font-weight:450}
+.bt-model-trigger[data-wide] .bt-model-name{font-weight:600}
 .bt-model-trigger[data-wide] .bt-model-provider{flex-shrink:2}
-.bt-model-label{display:contents}
+.bt-model-label{display:flex;flex-direction:column;flex:1;min-width:0}
+.bt-level-badge{flex:0 1 auto;max-width:32%;background:var(--bt-card);padding:3px 7px;border-radius:6px;font-size:11px;color:var(--bt-ink-2);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bt-create-section .bt-model-trigger[data-wide]:not([data-empty]){height:auto;min-height:48px}
 @media (min-width:641px){
-  .bt-model-trigger[data-wide] .bt-model-label{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
   .bt-model-trigger[data-wide] .bt-model-name{flex-shrink:0;max-width:100%}
   .bt-model-trigger[data-wide] .bt-model-provider[data-squeezed]{visibility:hidden}
 }
@@ -53349,12 +53362,36 @@ var MODEL_CSS = `
 .bt-model-menu{overflow-y:auto;scrollbar-width:thin}
 .bt-model-menu:not(.bt-folder-menu){padding:0;overflow:hidden;display:flex;flex-direction:column;gap:0}
 .bt-model-cli-logo{flex:none;width:16px;height:16px;border-radius:4px;box-shadow:0 0 0 .5px var(--bt-line-2);object-fit:cover;font-size:8px}
-.bt-model-search{flex:none;display:flex;padding:6px 6px 6px;border-bottom:.5px solid var(--bt-line-2)}
-.bt-model-search-input{flex:1 1 auto;width:100%;box-sizing:border-box;height:28px;padding:4px 8px;border:0;border-radius:6px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;font-size:12px;line-height:18px;outline:0}
-.bt-model-search-input:focus-visible{box-shadow:inset 0 0 0 1px var(--bt-accent)}
+.bt-model-menu:has(.bt-model-browser){overflow-y:auto;border-radius:14px}
+.bt-model-search{flex:none;display:flex;align-items:center;position:relative;padding:10px 10px 4px;color:var(--bt-ink-3)}
+.bt-model-search>svg{position:absolute;left:21px;width:16px;height:16px;pointer-events:none}
+.bt-model-search .bt-model-search-input{flex:1;min-width:0;width:100%;box-sizing:border-box;height:36px;padding:4px 9px 4px 34px;border:0;border-radius:9px;background:var(--bt-hover);color:var(--bt-ink);font:inherit;font-size:13px;line-height:18px;outline:0}
+.bt-model-menu .bt-model-search-input:focus-visible{outline:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bt-accent) 40%,transparent)}
 .bt-model-search-input::placeholder{color:var(--bt-ink-3)}
 .bt-model-search-input::-webkit-search-cancel-button{cursor:pointer}
 .bt-model-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:6px;display:flex;flex-direction:column;gap:2px}
+.bt-model-scroll.bt-model-browser{min-height:92px;max-height:min(320px,45dvh);padding:8px;box-sizing:border-box}
+.bt-model-browser>button{flex:none}
+.bt-model-split{display:grid;grid-template-columns:32% minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:clamp(154px,30dvh,270px);min-height:72px;flex-shrink:1}
+.bt-providers,.bt-provider-models{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.bt-providers{border-right:1px solid var(--bt-line);padding-right:7px}
+.bt-provider-models{padding-left:7px}
+.bt-model-browser button{min-height:36px;border-radius:8px;flex-wrap:wrap;gap:5px;padding:8px}
+.bt-model-browser .bt-menu-label{white-space:normal;overflow-wrap:anywhere;min-width:min(80%,68px)}
+.bt-model-browser .bt-menu-hint{max-width:100%;white-space:normal;overflow-wrap:anywhere;box-sizing:border-box}
+.bt-current-dot{flex:none;width:5px;height:5px;background:var(--bt-accent);border-radius:50%}
+.bt-model-browser button[aria-checked=true]{background:color-mix(in srgb,var(--bt-accent) 10%,transparent);color:var(--bt-accent);font-weight:600}
+.bt-model-browser .bt-model-tick{color:inherit;margin-left:auto}
+.bt-model-browser .bt-model-tick:empty{display:none}
+.bt-model-foot .bt-levels,.bt-model-effort .bt-levels{display:flex;flex-wrap:wrap;background:var(--bt-hover);padding:3px;border-radius:10px;gap:2px}
+.bt-effort-bar .bt-levels button,.bt-effort-head button.bt-effort-reset{display:flex;justify-content:center;align-items:center;min-width:0;min-height:30px;width:auto;flex:1 0 auto;border:0;padding:5px 8px;border-radius:7px;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;cursor:pointer;background:none;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
+.bt-effort-bar .bt-levels button:hover{background:var(--bt-hover)}
+.bt-effort-bar .bt-levels button[aria-checked=true]{background:var(--bt-card);color:var(--bt-accent);font-weight:600;box-shadow:0 1px 3px var(--bt-line-2)}
+.bt-effort-bar button:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
+.bt-effort-head button.bt-effort-reset{flex:none;color:var(--bt-accent);font-size:11px;min-height:24px;padding:2px 4px}
+.bt-effort-head button.bt-effort-reset:disabled{color:var(--bt-ink-3);cursor:default;background:none}
+.bt-effort-bar:has(.bt-levels) .bt-effort-label{color:var(--bt-ink-2);font-size:12px}
+.bt-effort-bar:has(.bt-levels) .bt-effort-head{height:auto}
 .bt-model-foot{flex:none;display:flex;flex-direction:column;gap:2px;padding:4px 6px 6px;border-top:.5px solid var(--bt-line-2)}
 .bt-model-inline{display:flex;flex-direction:column;min-width:0}
 /* The inline list is a menu in the flow: the popup's float, glass and entrance give way to a card the width of its trigger. */
@@ -53364,7 +53401,7 @@ var MODEL_CSS = `
 .bt-collapse[data-open]{grid-template-rows:1fr}
 .bt-collapse:not([data-open]){pointer-events:none}
 .bt-collapse-in{min-height:0;overflow:hidden}
-/* The collapse clips at its box: the extra 3px keeps the slider's focus ring inside it. */
+/* The collapse clips at its box: the extra 3px keeps the selector's focus ring inside it. */
 .bt-model-effort{padding:2px 0 3px}
 .bt-model-effort .bt-effort-bar{padding:4px 12px 5px}
 .bt-effort-bar{display:flex;flex-direction:column;gap:6px;padding:4px 6px 5px}
@@ -53373,14 +53410,6 @@ var MODEL_CSS = `
 .bt-effort-meta{display:inline-flex;align-items:center;gap:5px;min-width:0}
 .bt-effort-tag{font-size:11px;line-height:14px;color:var(--bt-ink-3)}
 .bt-effort-val{font-size:12px;line-height:16px;font-weight:600;color:var(--bt-accent);white-space:nowrap}
-.bt-effort-bar button.bt-effort-reset{flex:none;position:relative;width:28px;height:28px;min-height:0;margin:-5px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing};transition:color .12s ease}
-.bt-effort-bar button.bt-effort-reset::before{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--bt-hover);transition:background-color .12s ease}
-.bt-effort-bar button.bt-effort-reset svg{position:relative;width:11px;height:11px;margin:0}
-.bt-effort-bar button.bt-effort-reset:hover:not(:disabled){color:var(--bt-ink)}
-.bt-effort-bar button.bt-effort-reset:hover:not(:disabled)::before{background:var(--bt-active)}
-.bt-effort-bar button.bt-effort-reset:disabled{opacity:.35;cursor:default}
-.bt-effort-bar button.bt-effort-reset:disabled::before{background:none}
-.bt-effort-bar button.bt-effort-reset:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-effort-track{position:relative;height:28px;margin:-3px 0;border-radius:999px;cursor:pointer;user-select:none;touch-action:none}
 .bt-effort-track::before{content:"";position:absolute;left:0;right:0;top:3px;bottom:3px;border-radius:999px;background:var(--bt-hover);box-shadow:inset 0 0 0 .5px var(--bt-line)}
 .bt-effort-track:focus-visible{outline:2px solid var(--bt-accent);outline-offset:2px}
@@ -53392,13 +53421,6 @@ var MODEL_CSS = `
 .bt-effort-track:hover .bt-effort-knob,.bt-effort-track[data-dragging] .bt-effort-knob{scale:1.08}
 .bt-model-group{flex:none;padding:8px 8px 2px;font-size:11px;line-height:14px;font-weight:500;color:var(--bt-ink-3);text-transform:none}
 .bt-model-group:first-child{padding-top:2px}
-/* A heading that opens and closes its group: the same type as the plain headings other
-menus use, with the menu item's hover, focus ring and a caret that points at the state. */
-.bt-model-group-toggle{display:flex;align-items:center;gap:6px;width:100%;box-sizing:border-box;margin:0;padding:6px 8px;border:0;border-radius:6px;background:transparent;color:var(--bt-ink-3);font:inherit;font-size:11px;line-height:14px;font-weight:500;text-align:left;cursor:pointer;transition:background-color .12s ease,color .12s ease}
-.bt-model-group-toggle:hover{background:var(--bt-hover);color:var(--bt-ink-2)}
-.bt-model-group-toggle:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
-.bt-model-group-toggle .bt-model-caret{color:inherit}
-.bt-model-group-toggle[aria-expanded=false] .bt-model-caret{transform:rotate(-90deg)}
 .bt-model-tick{flex:none;width:16px;height:16px;display:inline-flex;color:var(--bt-ink-2)}
 .bt-model-tick svg{animation:bt-check-pop ${SPRING_POP.duration}ms ${SPRING_POP.easing} 60ms backwards}
 .bt-model-none{padding:8px;font-size:13px;line-height:18px;color:var(--bt-ink-2)}

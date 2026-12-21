@@ -102,15 +102,10 @@ runInNewContext(bundle.outputFiles[0].text, {
   module, exports: module.exports,
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: tree => tree } : {}),
 })
-const { ModelMenu, ModelGroupList, EffortBar, MODEL_CSS, effortCache } = module.exports
+const { ModelMenu, ModelRows, ModelGroupList, EffortBar, MODEL_CSS, effortCache } = module.exports
 
 const nodes = (tree, match) => {
   if (!tree || typeof tree !== 'object') return []
-  if (typeof tree.type === 'function' && tree.type.name === 'Slider') {
-    const prev = instance
-    instance = { slots: [], cursor: 0, effects: [], update() {} }
-    try { return nodes(tree.type(tree.props), match) } finally { instance = prev }
-  }
   return [...(match(tree) ? [tree] : []), ...(tree.children ?? []).flatMap(child => nodes(child, match))]
 }
 const settle = () => new Promise(done => setImmediate(done))
@@ -159,15 +154,15 @@ test('an API model picker keeps the unset choice separate and marks keys that ne
   assert.equal(fallback.children[0].children[0], 'Use Bot model')
   assert.equal(fallback.props['aria-checked'], false)
   // Automatic memory review only accepts a DSH model.
-  const [rows] = nodes(view.tree, n => n.type.name === 'ModelGroupList')
-  assert.deepEqual(Array.from(rows.props.groups.flatMap(([, list]) => list), model => model.ref), [api.ref])
+  const [rows] = nodes(view.tree, n => n.type.name === 'ModelRows')
+  assert.deepEqual(Array.from(rows.props.roster.models, model => model.ref), [api.ref])
   assert.equal(nodes(view.tree, n => n.type.name === 'LocalAgentMenuList').length, 0)
   const groups = ModelGroupList({
-    groups: [['API', [api]]], current: api.ref, currentId: 'api', onPick: rows.props.onPick, manual: {},
+    groups: [['API', [api]]], current: api.ref, onPick: rows.props.onPick,
   })
-  const [hint] = nodes(groups[0], n => n.props.className === 'bt-menu-hint')
+  const [hint] = nodes(groups, n => n.props.className === 'bt-menu-hint')
   assert.equal(hint.children[0], 'Needs an API key')
-  nodes(groups[0], n => n.props.role === 'menuitemradio')[0].props.onClick()
+  nodes(groups, n => n.props['aria-description'] === api.ref)[0].props.onClick()
   fallback.props.onClick()
   assert.deepEqual(picks, [api.ref, null])
 
@@ -228,23 +223,45 @@ test('a wide picker hides a squeezed provider rather than showing a stub', () =>
   }
 })
 
-test('a save still under way keeps the slider on the newest pick', async () => {
+test('search restores the browsed provider until the menu reopens', () => {
+  const props = { roster: { models: ['a','b'].map(provider => ({ provider, ref: `${provider}/chat`, name: 'Chat' })) }, opening: 1 }
+  const view = mount(ModelRows, props)
+  view.tree.props.onProvider('b')
+  view.rerender({ ...props, query: 'chat' })
+  assert.equal(view.tree.props.filtering, true)
+  assert.equal(view.tree.props.groups.length, 2)
+  view.rerender(props)
+  assert.equal(view.tree.props.providerId, 'b')
+  view.rerender({ ...props, opening: 2 })
+  assert.equal(view.tree.props.providerId, undefined)
+  view.unmount()
+})
+
+const activeLevel = bar => nodes(bar.tree, node => node.props.role === 'radio' && node.props['aria-checked'])[0].children[0]
+function stepLevel(bar, key) {
+  const group = nodes(bar.tree, node => node.props.role === 'radiogroup')[0]
+  const focused = []
+  const children = group.children.map(child => ({ focus: () => focused.push(child.children[0]) }))
+  group.props.onKeyDown({ ...keydown(key), currentTarget: { children } })
+  if (focused.length) assert.equal(focused[0], activeLevel(bar))
+}
+
+test('a save still under way keeps the selector on the newest pick', async () => {
   const saves = []
   const picked = []
   const onPick = (effort) => { picked.push(effort); return new Promise(resolve => saves.push(resolve)) }
   const bar = mount(EffortBar, { reasoning: thinking, current: 'high', onPick })
-  const slider = () => nodes(bar.tree, node => node.props.role === 'slider')[0]
-  const shown = () => slider().props['aria-valuetext']
+  const shown = () => activeLevel(bar)
 
-  slider().props.onKeyDown(keydown('ArrowLeft'))
+  stepLevel(bar, 'ArrowLeft')
   assert.equal(shown(), 'Low')
   // The Bot still holds High. Low is already on its way, so High has to follow it —
   // once Low settles, not beside it — or the older write would land last and win.
-  slider().props.onKeyDown(keydown('ArrowRight'))
+  stepLevel(bar, 'ArrowRight')
   assert.equal(shown(), 'High')
   assert.deepEqual(picked, ['low'])
 
-  // The Bot reports the first save while High is still the pick: the knob stays.
+  // The Bot reports the first save while High is still the pick: the selection stays.
   bar.rerender({ reasoning: thinking, current: 'low', onPick })
   assert.equal(shown(), 'High')
   saves[0](true)
@@ -257,20 +274,19 @@ test('a save still under way keeps the slider on the newest pick', async () => {
   assert.equal(shown(), 'High')
 })
 
-test('the slider returns to the Bot\'s level when its save fails, and a pick that changes nothing sends nothing', async () => {
+test('the selector returns to the Bot\'s level when its save fails, and a pick that changes nothing sends nothing', async () => {
   const saves = []
   const picked = []
   const onPick = (effort) => { picked.push(effort); return new Promise(resolve => saves.push(resolve)) }
   const bar = mount(EffortBar, { reasoning: thinking, current: 'high', onPick })
-  const slider = () => nodes(bar.tree, node => node.props.role === 'slider')[0]
 
-  slider().props.onKeyDown(keydown('ArrowRight'))
+  stepLevel(bar, 'ArrowRight')
   assert.deepEqual(picked, [])
-  slider().props.onKeyDown(keydown('ArrowLeft'))
-  assert.equal(slider().props['aria-valuetext'], 'Low')
+  stepLevel(bar, 'ArrowLeft')
+  assert.equal(activeLevel(bar), 'Low')
   saves[0](false)
   await settle()
-  assert.equal(slider().props['aria-valuetext'], 'High')
+  assert.equal(activeLevel(bar), 'High')
 })
 
 test('rapid effort picks collapse onto the latest level and save in order', async () => {
@@ -289,15 +305,14 @@ test('rapid effort picks collapse onto the latest level and save in order', asyn
     return new Promise((resolve) => { saves.push((ok) => { active -= 1; resolve(ok) }) })
   }
   const bar = mount(EffortBar, { reasoning, current: 'low', onPick })
-  const slider = () => nodes(bar.tree, node => node.props.role === 'slider')[0]
-  const shown = () => slider().props['aria-valuetext']
+  const shown = () => activeLevel(bar)
 
   // Low -> Medium -> High -> Medium -> High before the first save returns.
   // Medium is the write in flight; the rest collapse into one pending High.
-  slider().props.onKeyDown(keydown('ArrowRight'))
-  slider().props.onKeyDown(keydown('ArrowRight'))
-  slider().props.onKeyDown(keydown('ArrowLeft'))
-  slider().props.onKeyDown(keydown('ArrowRight'))
+  stepLevel(bar, 'ArrowRight')
+  stepLevel(bar, 'ArrowRight')
+  stepLevel(bar, 'ArrowLeft')
+  stepLevel(bar, 'ArrowRight')
   assert.equal(shown(), 'High')
   assert.deepEqual(picked, ['medium'])
   assert.equal(active, 1)
@@ -359,52 +374,52 @@ function inline({ model = 'official/flash', effort, actions = {}, withEfforts } 
   }
   attach()
   const view = () => {
-    const [trigger, list, slider] = menu.tree.children
-    return { trigger, list, slider, root: menu.tree }
+    const [trigger, list, selector] = menu.tree.children
+    return { trigger, list, selector, root: menu.tree }
   }
   return { menu, calls, view, attach }
 }
 
-test('the slider sits under the model trigger and under the list once it opens', () => {
+test('the selector sits under the model trigger and under the list once it opens', () => {
   const { menu, view, calls, attach } = inline()
   try {
-    let { root, trigger, list, slider } = view()
+    let { root, trigger, list, selector } = view()
     assert.equal(root.props.className, 'bt-model-inline')
     assert.equal(trigger.props.className, 'bt-model-trigger')
     assert.equal(trigger.props['aria-expanded'], false)
     assert.equal(list.props.open, false)
-    assert.equal(slider.props.open, true)
-    assert.equal(nodes(slider, node => node.type === EffortBar).length, 1)
-    // Trigger first, list next, slider last: the order they stack in.
-    assert.deepEqual(root.children.map(child => child.type === 'button' ? 'trigger' : child === list ? 'list' : 'slider'), ['trigger', 'list', 'slider'])
+    assert.equal(selector.props.open, true)
+    assert.equal(nodes(selector, node => node.type === EffortBar).length, 1)
+    // Trigger first, list next, selector last: the order they stack in.
+    assert.deepEqual(root.children.map(child => child.type === 'button' ? 'trigger' : child === list ? 'list' : 'selector'), ['trigger', 'list', 'selector'])
 
     trigger.props.onClick()
     attach()
-    ;({ root, trigger, list, slider } = view())
+    ;({ root, trigger, list, selector } = view())
     assert.equal(trigger.props['aria-expanded'], true)
     assert.equal(list.props.open, true)
     assert.equal(nodes(list, node => node.props.role === 'menu').length, 1)
-    assert.equal(slider.props.open, true)
-    assert.equal(nodes(slider, node => node.type === EffortBar).length, 1)
-    assert.deepEqual(root.children.map(child => child.type === 'button' ? 'trigger' : child === list ? 'list' : 'slider'), ['trigger', 'list', 'slider'])
+    assert.equal(selector.props.open, true)
+    assert.equal(nodes(selector, node => node.type === EffortBar).length, 1)
+    assert.deepEqual(root.children.map(child => child.type === 'button' ? 'trigger' : child === list ? 'list' : 'selector'), ['trigger', 'list', 'selector'])
     assert.equal(calls.refreshed, 1)
   } finally {
     menu.unmount()
   }
 })
 
-test('a model without thinking levels shows no slider, and neither does a pick that takes none', () => {
+test('a model without thinking levels shows no selector, and neither does a pick that takes none', () => {
   const plain = inline({ model: 'plain/chat' }).view()
-  assert.equal(plain.slider.props.open, false)
-  assert.equal(nodes(plain.slider, node => node.type === EffortBar).length, 0)
+  assert.equal(plain.selector.props.open, false)
+  assert.equal(nodes(plain.selector, node => node.type === EffortBar).length, 0)
   const without = inline({ withEfforts: false }).view()
-  assert.equal(without.slider.props.open, false)
-  assert.equal(nodes(without.slider, node => node.type === EffortBar).length, 0)
+  assert.equal(without.selector.props.open, false)
+  assert.equal(nodes(without.selector, node => node.type === EffortBar).length, 0)
 })
 
-test('dragging or keying the slider saves the level at once, and Default clears it', async () => {
+test('choosing a segment saves the level at once, and Default clears it', async () => {
   const { view, calls } = inline({ effort: 'low' })
-  const bar = () => nodes(view().slider, node => node.type === EffortBar)[0]
+  const bar = () => nodes(view().selector, node => node.type === EffortBar)[0]
   assert.equal(bar().props.current, 'low')
   const saved = bar().props.onPick('high')
   assert.equal(await saved, true)
@@ -423,8 +438,8 @@ test('picking a model closes the list, saves it, and returns focus to the trigge
   assert.equal(view().trigger.props['aria-expanded'], false)
   assert.equal(calls.focused, 1)
   assert.equal(JSON.stringify(calls.updates), JSON.stringify([['writer', { model: 'official/pro' }]]))
-  // The slider stays where it was.
-  assert.equal(view().slider.props.open, true)
+  // The selector stays where it was.
+  assert.equal(view().selector.props.open, true)
 })
 
 test('Escape and a click outside close the list; a click inside leaves it open', () => {
@@ -448,7 +463,7 @@ test('Escape and a click outside close the list; a click inside leaves it open',
   assert.equal(listener('mousedown'), undefined)
 })
 
-test('a menu that is not inline stays a popup with no slider under its trigger', () => {
+test('a menu that is not inline stays a popup with no selector under its trigger', () => {
   const element = ModelMenu({
     bot: { id: 'writer', name: 'Writer', model: 'official/flash' },
     roster: { models: [{ ref: 'official/flash', provider: 'official', name: 'DeepSeek Flash', reasoning: thinking }] },
@@ -536,7 +551,7 @@ test('wide select triggers fill stacked drawer and form fields while keeping set
   assert.match(MODEL_CSS, /:is\(\.bt-drawer-model,\.bt-field\)\s+\.bt-model-trigger\[data-wide\]\{width:100%;max-width:100%\}/)
   assert.match(MODEL_CSS, /\.bt-model-effort\{padding:2px 0 3px\}/)
   assert.match(MODEL_CSS, /\.bt-model-effort \.bt-effort-bar\{padding:4px 12px 5px\}/)
-  assert.match(MODEL_CSS, /\.bt-effort-track:focus-visible\{outline:2px solid var\(--bt-accent\);outline-offset:2px\}/)
+  assert.match(MODEL_CSS, /\.bt-effort-bar button:focus-visible\{outline:2px solid var\(--bt-accent\);outline-offset:-2px\}/)
 })
 
 test('reopening the model picker clears stale effortCache entries (empty and non-empty) and requeries efforts', async () => {
