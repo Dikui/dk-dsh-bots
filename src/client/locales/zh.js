@@ -1989,5 +1989,12 @@ const HOST_ZH = {
   'No governance tools reported.': '暂无治理工具。',
   'Blocks access to DSH home, state, secrets, and host databases (host-guard.js).': '阻止访问 DSH 目录、状态文件、密钥和宿主数据库（host-guard.js）。',
   'Blocked by DSH skills toggle.': '已由“继承 DSH 技能”开关停用。',
+  'Memory & schedules': '记忆与定时',
+  'Search skills…': '搜索技能…',
+  'Enabled ({count})': '已启用（{count}）',
+  'DSH inherited skills': 'DSH 继承技能',
+  'No matching skills.': '没有匹配的技能。',
+  'Enabled': '已启用',
+  'Disabled': '已停用',
 }
 Object.assign(ZH, HOST_ZH)

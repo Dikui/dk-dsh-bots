@@ -1801,6 +1801,13 @@ export const JA = {
   "No governance tools reported.": "管理ツールはありません。",
   "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "DSH ホーム、状態ファイル、シークレット、ホスト DB へのアクセスをブロックします（host-guard.js）。",
   "Blocked by DSH skills toggle.": "「DSH スキルを継承」トグルにより無効です。",
+  "Memory & schedules": "メモリと予定",
+  "Search skills…": "スキルを検索…",
+  "Enabled ({count})": "有効（{count}）",
+  "DSH inherited skills": "継承された DSH スキル",
+  "No matching skills.": "一致するスキルはありません。",
+  "Enabled": "有効",
+  "Disabled": "無効",
 }
 
 export const HOST_ERRORS_JA = [

@@ -158,21 +158,34 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   for (const required of [
     'id="detail-view-overview"',
     'id="detail-view-settings"',
-    'id="detail-view-memory"',
-    'id="detail-view-schedules"',
+    'id="detail-tabs"',
+    'data-detail-tab="details"',
+    'data-detail-tab="capabilities"',
+    'data-detail-tab="memory"',
+    'id="detail-tab-details"',
+    'id="detail-tab-capabilities"',
+    'id="detail-tab-memory"',
     'data-equip-section="skills"',
     'data-equip-section="tools"',
     'data-equip-section="runtime"',
     'id="btn-security-toggle"',
-    'id="btn-overview-memory"',
-    'id="overview-schedules-section"',
+    'id="equip-skills-toolbar"',
+    'id="equip-skill-search"',
+    'id="btn-equip-skills-active"',
+    'id="btn-dsh-skills-toggle"',
+    'id="btn-equip-skills-more"',
+    'id="btn-equip-tools-more"',
+    'id="btn-conflict-toggle"',
+    '/styles.css?v=6',
+    '/app.js?v=6',
   ]) {
     assert.equal(indexHtml.includes(required), true, `expected ${required} in index.html`)
   }
-  assert.equal(indexHtml.includes('id="detail-tabs"'), false)
+  assert.equal(indexHtml.includes('id="detail-view-memory"'), false)
+  assert.equal(indexHtml.includes('id="detail-view-schedules"'), false)
   assert.equal(indexHtml.includes('id="detail-pane-caps"'), false)
 
-  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/styles.css?v=3', '/styles.css?v=4', '/markdown.js', '/app.js', '/app.js?v=3', '/app.js?v=4']) {
+  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/styles.css?v=3', '/styles.css?v=4', '/styles.css?v=5', '/styles.css?v=6', '/markdown.js', '/app.js', '/app.js?v=3', '/app.js?v=4', '/app.js?v=5', '/app.js?v=6']) {
     const res = await fetch(`${base}${asset}`)
     assert.equal(res.status, 200, `expected 200 for ${asset}`)
   }

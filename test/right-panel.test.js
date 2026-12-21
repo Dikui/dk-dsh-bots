@@ -370,3 +370,20 @@ test('the Bot status line needs the runStats action and then draws turns, speed,
   // Moving to another part clears the previous part's figures until the new read finishes.
   assert.equal(RunStats({ bot, part: 'a-2', running: false, actions: { runStats: () => ({ then() {} }) } }), null)
 })
+
+test('DetailsDrawer shows three compact tabs for a Bot and omits the tab bar for a group', () => {
+  const tabsOf = (node, out = []) => {
+    if (Array.isArray(node)) { for (const child of node) tabsOf(child, out); return out }
+    if (node === null || typeof node !== 'object') return out
+    if (typeof node.type === 'function') return out
+    if (node.props?.role === 'tab') out.push(node)
+    for (const child of node.children ?? []) tabsOf(child, out)
+    return out
+  }
+  const botTabs = tabsOf(drawer('a', {}))
+  assert.deepEqual(botTabs.map(tab => textOf(tab)), ['Details', 'Capabilities', 'Memory & schedules'])
+  assert.deepEqual(botTabs.map(tab => tab.props['aria-selected']), [true, false, false])
+
+  const roomTabs = tabsOf(drawer('g', {}))
+  assert.equal(roomTabs.length, 0)
+})

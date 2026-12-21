@@ -195,7 +195,7 @@ export function CapabilitiesPage({ roster, actions, run }) {
         }))))
 }
 
-export function BotCapabilitiesCard({ bot, roster, actions, run, Card, disabled = false }) {
+export function BotCapabilitiesCard({ bot, roster, actions, run, Card, disabled = false, drawer = false }) {
   const pending = useRef(new Map())
   const [, redraw] = useState(0)
   const refresh = () => redraw(value => value + 1)
@@ -233,28 +233,29 @@ export function BotCapabilitiesCard({ bot, roster, actions, run, Card, disabled 
   const modeOf = name => pending.current.get(name)?.desired ?? savedMode(name)
   const statuses = roster.capabilityStatuses?.[bot.id] ?? {}
   if (items.length === 0) return null
+  const rows = items.map(item => {
+    const saved = savedMode(item.name)
+    const mode = modeOf(item.name)
+    const sources = mode !== 'always' ? items.filter(pack => pack.kind === 'pack' && pack.items?.includes(item.name)
+      && (modeOf(pack.name) === 'always' || (mode === 'off' && modeOf(pack.name) === 'catalog'))) : []
+    const needsApproval = (mode !== 'off' || sources.length > 0) && item.kind === 'mcp' && item.transport === 'stdio' && !item.approved
+    const hint = mode === 'always' && !needsApproval ? statusText(statuses[item.name]) : undefined
+    const catalogOnly = item.builtin || (item.kind === 'pack' && item.items?.some(name => builtinNames.has(name)))
+    const options = [['catalog', 'In catalog'], ['off', 'Off']]
+    if (!catalogOnly) options.unshift(['always', 'Always on'])
+    return h('div', { key: item.name, className: 'bt-set-row bt-bs-row bt-bs-stack' },
+      h('span', { className: 'bt-set-copy' },
+        h('span', { className: 'bt-bs-label' }, item.name),
+        sources.map(pack => h('span', { key: pack.name, className: 'bt-set-hint bt-capability-hint' }, mode === 'off' ? `${t('Off')} · ` : null,
+          modeOf(pack.name) === 'always' ? t('Always on via {name}', { name: pack.name }) : t('In catalog via {name}', { name: pack.name }))),
+        needsApproval ? h('span', { className: 'bt-set-hint bt-capability-hint' }, t('Needs approval'), ' · ', t('Allow it in Shared capabilities.')) : null,
+        hint ? h('span', { className: 'bt-set-hint' }, hint) : null),
+      h(Segmented, { label: item.name, value: mode }, options.map(([value, label]) => h('button', {
+        key: value, type: 'button', 'aria-pressed': mode === value, disabled,
+        onClick: () => choose(item.name, saved, value),
+      }, t(label)))))
+  })
   return h(Card, { title: t('Capabilities') },
     h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint bt-capability-hint' }, t('In catalog: the Bot loads this only when it needs it.'))),
-    items.map(item => {
-      const saved = savedMode(item.name)
-      const mode = modeOf(item.name)
-      const sources = mode !== 'always' ? items.filter(pack => pack.kind === 'pack' && pack.items?.includes(item.name)
-        && (modeOf(pack.name) === 'always' || (mode === 'off' && modeOf(pack.name) === 'catalog'))) : []
-      const needsApproval = (mode !== 'off' || sources.length > 0) && item.kind === 'mcp' && item.transport === 'stdio' && !item.approved
-      const hint = mode === 'always' && !needsApproval ? statusText(statuses[item.name]) : undefined
-      const catalogOnly = item.builtin || (item.kind === 'pack' && item.items?.some(name => builtinNames.has(name)))
-      const options = [['catalog', 'In catalog'], ['off', 'Off']]
-      if (!catalogOnly) options.unshift(['always', 'Always on'])
-      return h('div', { key: item.name, className: 'bt-set-row bt-bs-row bt-bs-stack' },
-        h('span', { className: 'bt-set-copy' },
-          h('span', { className: 'bt-bs-label' }, item.name),
-          sources.map(pack => h('span', { key: pack.name, className: 'bt-set-hint bt-capability-hint' }, mode === 'off' ? `${t('Off')} · ` : null,
-            modeOf(pack.name) === 'always' ? t('Always on via {name}', { name: pack.name }) : t('In catalog via {name}', { name: pack.name }))),
-          needsApproval ? h('span', { className: 'bt-set-hint bt-capability-hint' }, t('Needs approval'), ' · ', t('Allow it in Shared capabilities.')) : null,
-          hint ? h('span', { className: 'bt-set-hint' }, hint) : null),
-        h(Segmented, { label: item.name, value: mode }, options.map(([value, label]) => h('button', {
-          key: value, type: 'button', 'aria-pressed': mode === value, disabled,
-          onClick: () => choose(item.name, saved, value),
-        }, t(label)))))
-    }))
+    drawer && items.length > 4 ? h('div', { className: 'bt-cap-scroll' }, rows) : rows)
 }

@@ -492,3 +492,155 @@ test('BotEquipmentPanel supports + New Skill / + New MCP with attachToBotId, inl
     mode: 'always',
   })
 })
+
+test('BotEquipmentPanel folds skills > 4, tools > 4, hardConflictTools > 4 without <details>, and splits sections', () => {
+  const actions = {
+    updateBot: async () => true,
+    setBotCapability: async () => true,
+  }
+  const describeData = {
+    botId: 'b2',
+    isMain: false,
+    dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] },
+    equipment: {
+      governanceTools: ['delegate_work'],
+      hardConflictTools: ['hc-1', 'hc-2', 'hc-3', 'hc-4', 'hc-5'],
+      dshSkillsInherited: true,
+      skills: Array.from({ length: 8 }, (_, i) => ({
+        id: `skill-${i + 1}`,
+        name: `skill-${i + 1}`,
+        source: 'builtin',
+        mode: 'catalog',
+        effective: true,
+      })),
+      tools: Array.from({ length: 8 }, (_, i) => ({
+        id: `mcp:tool-${i + 1}`,
+        name: `tool-${i + 1}`,
+        kind: 'mcp',
+        source: 'dsh',
+        enabled: true,
+      })),
+    },
+  }
+  const bot = { id: 'b2', name: 'Scout', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] } }
+  const roster = { mainBotId: 'm1', mainBotIds: ['m1'], revision: 1, capabilities: [], secrets: [] }
+
+  const rerender = (extraProps = {}) => {
+    reactState.cursor = 0
+    reactState.effects = []
+    return walk(BotEquipmentPanel({ bot, roster, actions, run: p => p, describeData, ...extraProps }))
+  }
+
+  // Capabilities-only view excludes runtime and folds long lists.
+  const capTree = render(BotEquipmentPanel, { bot, roster, actions, run: p => p, describeData, sections: 'capabilities' })
+  assert.ok(capTree.some(n => n.props?.['data-equip-section'] === 'skills'))
+  assert.ok(capTree.some(n => n.props?.['data-equip-section'] === 'tools'))
+  assert.equal(capTree.some(n => n.props?.['data-equip-section'] === 'runtime'), false)
+  assert.equal(capTree.some(n => n.type === 'details'), false)
+
+  assert.equal(capTree.filter(n => n.props?.['data-skill-source'] === 'builtin').length, 4)
+  assert.equal(capTree.filter(n => n.props?.['data-tool-source'] === 'dsh').length, 4)
+  assert.equal(textOf(capTree).includes('hc-1'), false)
+
+  const expandBtns = capTree.filter(n => n.type === 'button' && textOf(n) === 'Show all (8)')
+  assert.equal(expandBtns.length, 2)
+  expandBtns[0].props.onClick()
+  expandBtns[1].props.onClick()
+  const conflictBtn = capTree.find(n => n.type === 'button' && textOf(n).includes('Blocked hard-conflict tools'))
+  assert.equal(conflictBtn.props['aria-expanded'], false)
+  conflictBtn.props.onClick()
+
+  const expandedTree = rerender({ sections: 'capabilities' })
+  assert.equal(expandedTree.filter(n => n.props?.['data-skill-source'] === 'builtin').length, 8)
+  assert.equal(expandedTree.filter(n => n.props?.['data-tool-source'] === 'dsh').length, 8)
+  assert.equal(expandedTree.filter(n => n.type === 'button' && textOf(n) === 'Show less').length, 2)
+  assert.equal(expandedTree.filter(n => typeof n.props?.className === 'string' && n.props.className.includes('bt-equip-list-scroll')).length, 2)
+  assert.ok(textOf(expandedTree).includes('hc-5'))
+
+  // Runtime-only view excludes skills/tools and keeps runtime.
+  const rtTree = render(BotEquipmentPanel, { bot, roster, actions, run: p => p, describeData, sections: 'runtime' })
+  assert.equal(rtTree.some(n => n.props?.['data-equip-section'] === 'skills'), false)
+  assert.equal(rtTree.some(n => n.props?.['data-equip-section'] === 'tools'), false)
+  assert.ok(rtTree.some(n => n.props?.['data-equip-section'] === 'runtime'))
+})
+
+test('BotEquipmentPanel collapses bulk DSH inherited skills (> 3) into a chip drawer with search and enabled filter', () => {
+  const actions = {
+    updateBot: async () => true,
+    setBotCapability: async () => true,
+  }
+  const describeData = {
+    botId: 'b3',
+    isMain: false,
+    dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] },
+    equipment: {
+      governanceTools: ['delegate_work'],
+      hardConflictTools: [],
+      dshSkillsInherited: true,
+      skills: [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: `builtin-${i + 1}`,
+          name: `builtin-${i + 1}`,
+          source: 'builtin',
+          mode: i < 2 ? 'catalog' : 'off',
+          effective: i < 2,
+        })),
+        ...Array.from({ length: 8 }, (_, i) => ({
+          id: `dsh-skill-${i + 1}`,
+          name: `dsh-skill-${i + 1}`,
+          source: 'dsh',
+          mode: 'always',
+          effective: true,
+        })),
+      ],
+      tools: [],
+    },
+  }
+  const bot = { id: 'b3', name: 'Helper', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] } }
+  const roster = { mainBotId: 'm1', mainBotIds: ['m1'], revision: 1, capabilities: [], secrets: [] }
+
+  const rerender = () => {
+    reactState.cursor = 0
+    reactState.effects = []
+    return walk(BotEquipmentPanel({ bot, roster, actions, run: p => p, describeData, sections: 'capabilities' }))
+  }
+
+  const initial = render(BotEquipmentPanel, { bot, roster, actions, run: p => p, describeData, sections: 'capabilities' })
+  assert.equal(initial.some(n => n.type === 'details'), false)
+  // Editable skills fold to 4; bulk DSH skills (> 3) collapse behind a toggle button instead of 8 rows.
+  assert.equal(initial.filter(n => n.props?.['data-skill-source'] === 'builtin').length, 4)
+  assert.equal(initial.filter(n => n.props?.['data-skill-source'] === 'dsh').length, 0)
+  const dshToggle = initial.find(n => n.type === 'button' && textOf(n).includes('DSH inherited skills'))
+  assert.ok(dshToggle)
+  assert.equal(dshToggle.props['aria-expanded'], false)
+  assert.ok(textOf(dshToggle).includes('8'))
+
+  // Expanding the DSH toggle reveals compact chips.
+  dshToggle.props.onClick()
+  const dshOpen = rerender()
+  assert.equal(dshOpen.filter(n => n.type === 'code' && n.props?.['data-skill-source'] === 'dsh').length, 8)
+
+  // Search filters both editable skills and DSH skills.
+  const searchInput = dshOpen.find(n => n.type === 'input' && n.props.type === 'search')
+  assert.ok(searchInput)
+  searchInput.props.onChange({ target: { value: 'dsh-skill-7' } })
+  const searched = rerender()
+  assert.equal(searched.filter(n => n.props?.['data-skill-source'] === 'builtin').length, 0)
+  assert.deepEqual(
+    searched.filter(n => n.type === 'code' && n.props?.['data-skill-source'] === 'dsh').map(textOf),
+    ['dsh-skill-7'],
+  )
+
+  // Clear search, then enable the "Enabled (10)" filter (2 builtin + 8 DSH).
+  searched.find(n => n.type === 'button' && n.props?.['aria-label'] === 'Clear search').props.onClick()
+  const afterClear = rerender()
+  const activeBtn = afterClear.find(n => n.type === 'button' && textOf(n) === 'Enabled (10)')
+  assert.ok(activeBtn)
+  assert.equal(activeBtn.props['aria-pressed'], false)
+  activeBtn.props.onClick()
+  const activeOnly = rerender()
+  assert.deepEqual(
+    activeOnly.filter(n => n.props?.['data-skill-source'] === 'builtin').map(n => walk(n).find(c => c.props?.className === 'bt-equip-name')?.props?.title),
+    ['builtin-1', 'builtin-2'],
+  )
+})

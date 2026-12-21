@@ -2021,7 +2021,14 @@ var init_zh = __esm({
       "No tools or MCP servers reported.": "暂无工具或 MCP 服务。",
       "No governance tools reported.": "暂无治理工具。",
       "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "阻止访问 DSH 目录、状态文件、密钥和宿主数据库（host-guard.js）。",
-      "Blocked by DSH skills toggle.": "已由“继承 DSH 技能”开关停用。"
+      "Blocked by DSH skills toggle.": "已由“继承 DSH 技能”开关停用。",
+      "Memory & schedules": "记忆与定时",
+      "Search skills…": "搜索技能…",
+      "Enabled ({count})": "已启用（{count}）",
+      "DSH inherited skills": "DSH 继承技能",
+      "No matching skills.": "没有匹配的技能。",
+      "Enabled": "已启用",
+      "Disabled": "已停用"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -3939,7 +3946,14 @@ var init_ja = __esm({
       "No tools or MCP servers reported.": "ツールまたは MCP サーバーはありません。",
       "No governance tools reported.": "管理ツールはありません。",
       "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "DSH ホーム、状態ファイル、シークレット、ホスト DB へのアクセスをブロックします（host-guard.js）。",
-      "Blocked by DSH skills toggle.": "「DSH スキルを継承」トグルにより無効です。"
+      "Blocked by DSH skills toggle.": "「DSH スキルを継承」トグルにより無効です。",
+      "Memory & schedules": "メモリと予定",
+      "Search skills…": "スキルを検索…",
+      "Enabled ({count})": "有効（{count}）",
+      "DSH inherited skills": "継承された DSH スキル",
+      "No matching skills.": "一致するスキルはありません。",
+      "Enabled": "有効",
+      "Disabled": "無効"
     };
     HOST_ERRORS_JA = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "作業ディレクトリがこの Bot の許可範囲外です：$1"],
@@ -6526,7 +6540,14 @@ var init_ko = __esm({
       "No tools or MCP servers reported.": "표시할 도구나 MCP 서버가 없습니다.",
       "No governance tools reported.": "표시할 관리 도구가 없습니다.",
       "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "DSH 홈, 상태 파일, 시크릿 및 호스트 데이터베이스 접근을 차단합니다(host-guard.js).",
-      "Blocked by DSH skills toggle.": "DSH 스킬 상속 토글로 비활성화되었습니다."
+      "Blocked by DSH skills toggle.": "DSH 스킬 상속 토글로 비활성화되었습니다.",
+      "Memory & schedules": "메모리 및 일정",
+      "Search skills…": "스킬 검색…",
+      "Enabled ({count})": "활성 ({count})",
+      "DSH inherited skills": "상속된 DSH 스킬",
+      "No matching skills.": "일치하는 스킬이 없습니다.",
+      "Enabled": "활성",
+      "Disabled": "비활성"
     };
     HOST_ERRORS_KO = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "작업 폴더가 이 Bot에 허용된 범위를 벗어납니다: $1"],
@@ -9114,7 +9135,14 @@ var init_es = __esm({
       "No tools or MCP servers reported.": "No hay herramientas ni servidores MCP disponibles.",
       "No governance tools reported.": "No hay herramientas de gobernanza disponibles.",
       "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "Bloquea el acceso al directorio DSH, estado, secretos y bases de datos del host (host-guard.js).",
-      "Blocked by DSH skills toggle.": "Desactivado por el interruptor de habilidades de DSH."
+      "Blocked by DSH skills toggle.": "Desactivado por el interruptor de habilidades de DSH.",
+      "Memory & schedules": "Memoria y tareas",
+      "Search skills…": "Buscar habilidades…",
+      "Enabled ({count})": "Activas ({count})",
+      "DSH inherited skills": "Habilidades heredadas de DSH",
+      "No matching skills.": "No hay habilidades coincidentes.",
+      "Enabled": "Activado",
+      "Disabled": "Desactivado"
     };
     HOST_ERRORS_ES = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "El directorio de trabajo está fuera de las carpetas permitidas para este Bot: $1"],
@@ -11658,7 +11686,14 @@ var init_fr = __esm({
       "No tools or MCP servers reported.": "Aucun outil ni serveur MCP signalé.",
       "No governance tools reported.": "Aucun outil de gouvernance signalé.",
       "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "Bloque l’accès au dossier DSH, à l’état, aux secrets et aux bases de l’hôte (host-guard.js).",
-      "Blocked by DSH skills toggle.": "Désactivé par l’interrupteur des compétences DSH."
+      "Blocked by DSH skills toggle.": "Désactivé par l’interrupteur des compétences DSH.",
+      "Memory & schedules": "Mémoire et tâches",
+      "Search skills…": "Rechercher des compétences…",
+      "Enabled ({count})": "Actives ({count})",
+      "DSH inherited skills": "Compétences DSH héritées",
+      "No matching skills.": "Aucune compétence correspondante.",
+      "Enabled": "Activé",
+      "Disabled": "Désactivé"
     };
     HOST_ERRORS_FR = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Le répertoire de travail est hors des dossiers autorisés pour ce Bot : $1"],
@@ -14245,7 +14280,14 @@ var init_de = __esm({
       "No tools or MCP servers reported.": "Keine Tools oder MCP-Server gemeldet.",
       "No governance tools reported.": "Keine Governance-Tools gemeldet.",
       "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "Blockiert den Zugriff auf DSH-Verzeichnis, Status, Secrets und Host-Datenbanken (host-guard.js).",
-      "Blocked by DSH skills toggle.": "Durch den DSH-Skills-Schalter deaktiviert."
+      "Blocked by DSH skills toggle.": "Durch den DSH-Skills-Schalter deaktiviert.",
+      "Memory & schedules": "Speicher & Aufgaben",
+      "Search skills…": "Skills suchen…",
+      "Enabled ({count})": "Aktiv ({count})",
+      "DSH inherited skills": "Geerbte DSH-Skills",
+      "No matching skills.": "Keine passenden Skills.",
+      "Enabled": "Aktiv",
+      "Disabled": "Deaktiviert"
     };
     HOST_ERRORS_DE = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Das Arbeitsverzeichnis liegt außerhalb der für diesen Bot zugelassenen Ordner: $1"],
@@ -28824,12 +28866,12 @@ html[data-windows-titlebar] body[data-bt-os=macos] .bt-panel [data-window-drag] 
 .bt-drawer-role-input:focus{background:var(--bt-card);border-color:var(--bt-line-2);border-radius:8px;color:var(--bt-ink)}
 .bt-drawer-role-input:focus-visible{outline:2px solid var(--bt-accent);outline-offset:1px}
 .bt-drawer-role-input::placeholder{color:var(--bt-ink-3);opacity:.72}
-.bt-tabs{position:relative;display:flex;justify-content:center;gap:2px;margin:16px 16px 0}
-.bt-tab{position:relative;z-index:1;border:0;background:none;border-radius:999px;padding:4px 8px;font-size:13px;line-height:20px;color:var(--bt-ink-2);cursor:pointer;white-space:nowrap}
+.bt-tabs{position:relative;display:flex;gap:2px;margin:12px 16px 0;padding:3px;border-radius:10px;background:var(--bt-seg-track);box-shadow:inset 0 0 0 .5px var(--bt-line)}
+.bt-tab{position:relative;z-index:1;flex:1 1 0;min-width:0;border:0;background:none;border-radius:8px;padding:5px 8px;font-size:12.5px;font-weight:500;line-height:18px;color:var(--bt-ink-2);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
 .bt-tab:hover{color:var(--bt-ink)}
-.bt-tab[aria-selected=true]{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-tabs>.bt-thumb{border-radius:999px;background:var(--bt-hover)}
-.bt-tabs[data-glide] .bt-tab[aria-selected=true]{background:transparent}
+.bt-tab[aria-selected=true]{background:var(--bt-seg-thumb);color:var(--bt-ink);box-shadow:var(--bt-seg-shadow)}
+.bt-tabs>.bt-thumb{border-radius:8px;background:var(--bt-seg-thumb);box-shadow:var(--bt-seg-shadow)}
+.bt-tabs[data-glide] .bt-tab[aria-selected=true]{background:transparent;box-shadow:none}
 .bt-drawer-body{flex:1;overflow-y:auto;overflow-anchor:none;padding:20px 16px 16px;font-size:13px;line-height:18px;display:flex;flex-direction:column;gap:16px}
 .bt-empty{text-align:center;color:var(--bt-ink-3);font-size:13px;line-height:18px;padding:8px 12px}
 .bt-section-title{font-size:12px;color:var(--bt-ink-2);margin-bottom:6px}
@@ -29273,19 +29315,44 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-access-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
 .bt-access-input{flex:1 1 180px;min-width:140px;font-family:var(--bt-mono);font-size:12px}
 .bt-access-inv .bt-tag[data-disabled=true]{opacity:.55}
-.bt-equip{display:flex;flex-direction:column;gap:16px}
+.bt-about-input{min-height:56px}
+.bt-equip{display:flex;flex-direction:column;gap:14px}
 .bt-equip-section{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:.5px solid var(--bt-line)}
+.bt-equip[data-sections=capabilities]>.bt-equip-section:first-child{padding-top:0;border-top:0}
 .bt-equip-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
 .bt-equip-head .bt-section-title{margin-bottom:0}
 .bt-equip-head-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.bt-equip-title-wrap{display:inline-flex;align-items:center;gap:6px}
+.bt-equip-toolbar{display:flex;align-items:center;gap:6px}
+.bt-equip-search{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:5px;height:28px;padding:0 6px 0 8px;border:.5px solid var(--bt-line-2);border-radius:8px;background:var(--bt-card);color:var(--bt-ink-3)}
+.bt-equip-search:focus-within{border-color:var(--bt-accent);box-shadow:0 0 0 2px var(--bt-accent-soft)}
+.bt-equip-search svg{width:13px;height:13px;flex:none}
+.bt-equip-search input{flex:1 1 auto;min-width:0;border:0;outline:none;background:none;color:var(--bt-ink);font:inherit;font-size:12px;line-height:16px}
+.bt-equip-search input::-webkit-search-cancel-button{display:none}
+.bt-equip-search-clear{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:none;color:var(--bt-ink-3);cursor:pointer}
+.bt-equip-search-clear:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-equip-filter{flex:none;height:28px;padding:0 9px;border:.5px solid var(--bt-line-2);border-radius:8px;background:var(--bt-card);color:var(--bt-ink-2);font:inherit;font-size:11.5px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color .14s ease,color .14s ease,border-color .14s ease}
+.bt-equip-filter:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-equip-filter[aria-pressed=true]{background:var(--bt-accent-soft);border-color:color-mix(in srgb,var(--bt-accent) 42%,transparent);color:var(--bt-accent)}
+.bt-equip-list-scroll{max-height:220px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+.bt-equip-dsh-box{max-height:176px;overflow-y:auto;overscroll-behavior:contain}
+.bt-equip-skill-chips .bt-equip-chip[data-dimmed=true]{opacity:.5}
+.bt-cap-scroll{max-height:240px;overflow-y:auto;overscroll-behavior:contain}
 .bt-equip-inline-toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .bt-equip-inline-label{font-size:12px;color:var(--bt-ink-2)}
-.bt-equip-prompt-foot{display:flex;justify-content:flex-end;margin-top:6px}
-.bt-equip-list{display:flex;flex-direction:column;gap:8px}
-.bt-equip-row{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:.5px solid var(--bt-line);border-radius:10px;background:var(--bt-card);transition:opacity .15s ease}
+.bt-equip-prompt-foot{display:flex;justify-content:flex-end;margin-top:4px}
+.bt-equip-list{display:flex;flex-direction:column;gap:6px}
+.bt-equip-row{display:flex;flex-direction:column;gap:5px;padding:7px 10px;border:.5px solid var(--bt-line);border-radius:10px;background:var(--bt-card);transition:opacity .15s ease}
 .bt-equip-row[data-dimmed=true]{opacity:.48}
-.bt-equip-tool-row{flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
-.bt-equip-tool-info{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto}
+.bt-equip-skill-row,.bt-equip-tool-row{flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px}
+.bt-equip-skill-info,.bt-equip-tool-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
+.bt-equip-skill-info .bt-equip-row-top{flex-wrap:nowrap}
+.bt-equip-skill-info .bt-equip-name{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-equip-badge{flex:none}
+.bt-seg.bt-seg-compact{flex:none;border-radius:8px;padding:2px}
+.bt-seg.bt-seg-compact button{min-height:24px;line-height:24px;padding:0 8px;font-size:11.5px;border-radius:6px}
+.bt-seg.bt-seg-compact>.bt-thumb{border-radius:6px}
+.bt-equip-more{align-self:flex-start;margin-top:2px}
 .bt-equip-tool-controls{display:inline-flex;align-items:center;gap:6px;flex:none}
 .bt-equip-row-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
 .bt-equip-name{font-size:13px;font-weight:500;color:var(--bt-ink);overflow-wrap:anywhere}
@@ -69593,7 +69660,7 @@ function CapabilitiesPage({ roster, actions, run: run2 }) {
     )
   );
 }
-function BotCapabilitiesCard({ bot, roster, actions, run: run2, Card, disabled = false }) {
+function BotCapabilitiesCard({ bot, roster, actions, run: run2, Card, disabled = false, drawer = false }) {
   const pending = (0, import_react69.useRef)(/* @__PURE__ */ new Map());
   const [, redraw] = (0, import_react69.useState)(0);
   const refresh = () => redraw((value) => value + 1);
@@ -69631,44 +69698,45 @@ function BotCapabilitiesCard({ bot, roster, actions, run: run2, Card, disabled =
   const modeOf = (name) => pending.current.get(name)?.desired ?? savedMode(name);
   const statuses = roster.capabilityStatuses?.[bot.id] ?? {};
   if (items.length === 0) return null;
+  const rows2 = items.map((item) => {
+    const saved = savedMode(item.name);
+    const mode = modeOf(item.name);
+    const sources = mode !== "always" ? items.filter((pack) => pack.kind === "pack" && pack.items?.includes(item.name) && (modeOf(pack.name) === "always" || mode === "off" && modeOf(pack.name) === "catalog")) : [];
+    const needsApproval = (mode !== "off" || sources.length > 0) && item.kind === "mcp" && item.transport === "stdio" && !item.approved;
+    const hint = mode === "always" && !needsApproval ? statusText(statuses[item.name]) : void 0;
+    const catalogOnly = item.builtin || item.kind === "pack" && item.items?.some((name) => builtinNames.has(name));
+    const options = [["catalog", "In catalog"], ["off", "Off"]];
+    if (!catalogOnly) options.unshift(["always", "Always on"]);
+    return (0, import_react69.createElement)(
+      "div",
+      { key: item.name, className: "bt-set-row bt-bs-row bt-bs-stack" },
+      (0, import_react69.createElement)(
+        "span",
+        { className: "bt-set-copy" },
+        (0, import_react69.createElement)("span", { className: "bt-bs-label" }, item.name),
+        sources.map((pack) => (0, import_react69.createElement)(
+          "span",
+          { key: pack.name, className: "bt-set-hint bt-capability-hint" },
+          mode === "off" ? `${t("Off")} · ` : null,
+          modeOf(pack.name) === "always" ? t("Always on via {name}", { name: pack.name }) : t("In catalog via {name}", { name: pack.name })
+        )),
+        needsApproval ? (0, import_react69.createElement)("span", { className: "bt-set-hint bt-capability-hint" }, t("Needs approval"), " · ", t("Allow it in Shared capabilities.")) : null,
+        hint ? (0, import_react69.createElement)("span", { className: "bt-set-hint" }, hint) : null
+      ),
+      (0, import_react69.createElement)(Segmented, { label: item.name, value: mode }, options.map(([value, label]) => (0, import_react69.createElement)("button", {
+        key: value,
+        type: "button",
+        "aria-pressed": mode === value,
+        disabled,
+        onClick: () => choose(item.name, saved, value)
+      }, t(label))))
+    );
+  });
   return (0, import_react69.createElement)(
     Card,
     { title: t("Capabilities") },
     (0, import_react69.createElement)("div", { className: "bt-set-row" }, (0, import_react69.createElement)("span", { className: "bt-set-hint bt-capability-hint" }, t("In catalog: the Bot loads this only when it needs it."))),
-    items.map((item) => {
-      const saved = savedMode(item.name);
-      const mode = modeOf(item.name);
-      const sources = mode !== "always" ? items.filter((pack) => pack.kind === "pack" && pack.items?.includes(item.name) && (modeOf(pack.name) === "always" || mode === "off" && modeOf(pack.name) === "catalog")) : [];
-      const needsApproval = (mode !== "off" || sources.length > 0) && item.kind === "mcp" && item.transport === "stdio" && !item.approved;
-      const hint = mode === "always" && !needsApproval ? statusText(statuses[item.name]) : void 0;
-      const catalogOnly = item.builtin || item.kind === "pack" && item.items?.some((name) => builtinNames.has(name));
-      const options = [["catalog", "In catalog"], ["off", "Off"]];
-      if (!catalogOnly) options.unshift(["always", "Always on"]);
-      return (0, import_react69.createElement)(
-        "div",
-        { key: item.name, className: "bt-set-row bt-bs-row bt-bs-stack" },
-        (0, import_react69.createElement)(
-          "span",
-          { className: "bt-set-copy" },
-          (0, import_react69.createElement)("span", { className: "bt-bs-label" }, item.name),
-          sources.map((pack) => (0, import_react69.createElement)(
-            "span",
-            { key: pack.name, className: "bt-set-hint bt-capability-hint" },
-            mode === "off" ? `${t("Off")} · ` : null,
-            modeOf(pack.name) === "always" ? t("Always on via {name}", { name: pack.name }) : t("In catalog via {name}", { name: pack.name })
-          )),
-          needsApproval ? (0, import_react69.createElement)("span", { className: "bt-set-hint bt-capability-hint" }, t("Needs approval"), " · ", t("Allow it in Shared capabilities.")) : null,
-          hint ? (0, import_react69.createElement)("span", { className: "bt-set-hint" }, hint) : null
-        ),
-        (0, import_react69.createElement)(Segmented, { label: item.name, value: mode }, options.map(([value, label]) => (0, import_react69.createElement)("button", {
-          key: value,
-          type: "button",
-          "aria-pressed": mode === value,
-          disabled,
-          onClick: () => choose(item.name, saved, value)
-        }, t(label))))
-      );
-    })
+    drawer && items.length > 4 ? (0, import_react69.createElement)("div", { className: "bt-cap-scroll" }, rows2) : rows2
   );
 }
 
@@ -71473,7 +71541,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
       })
     ),
     (0, import_react74.createElement)(ApprovalSettings, { target: bot, roster, Card: SettingCard }),
-    (0, import_react74.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly }),
+    (0, import_react74.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, drawer }),
     (0, import_react74.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly }),
     roster.memory === false ? null : (0, import_react74.createElement)(MemoryCard, { bot, actions }),
     (0, import_react74.createElement)(BotSchedules, { bot, roster, actions }),
@@ -77891,7 +77959,7 @@ var DELEGATIONS_CSS = `
 var import_react92 = require("react");
 init_text();
 init_i18n();
-var TAB_LABELS = { details: "Details", tasks: "Tasks" };
+var TAB_LABELS = { details: "Details", capabilities: "Capabilities", memory: "Memory & schedules", tasks: "Tasks" };
 function PermissionRow({ bot, roster, actions, run: run2 }) {
   const catalog = roster.permissions;
   if (!catalog?.options?.length) return null;
@@ -77970,7 +78038,7 @@ function About({ text, title = "About", label, placeholder, onSave }) {
     "div",
     null,
     (0, import_react92.createElement)("div", { className: "bt-section-title" }, t(title)),
-    field ? (0, import_react92.createElement)(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: "bt-input bt-input-area", onSave: save, onDone: () => setEditing(false) }) : (0, import_react92.createElement)("div", {
+    field ? (0, import_react92.createElement)(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: "bt-input bt-input-area bt-about-input", onSave: save, onDone: () => setEditing(false) }) : (0, import_react92.createElement)("div", {
       ref: body,
       className: "bt-about",
       "data-open": open || void 0,
@@ -78030,7 +78098,11 @@ function fallbackToolsFromRoster(bot, roster) {
     };
   });
 }
-function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = null }) {
+var SKILL_PREVIEW_LIMIT = 4;
+var TOOL_PREVIEW_LIMIT = 4;
+var DSH_GROUP_THRESHOLD = 3;
+var CONFLICT_COLLAPSE_THRESHOLD = 4;
+function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = null, sections = "all" }) {
   const botId = bot?.id;
   const readOnly = Boolean(roster?.readOnly);
   const isMainBot = isMainOf(roster, botId);
@@ -78040,6 +78112,12 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   const [accessBusy, setAccessBusy] = (0, import_react92.useState)(false);
   const [accessError, setAccessError] = (0, import_react92.useState)("");
   const [newCapDraft, setNewCapDraft] = (0, import_react92.useState)(null);
+  const [skillQuery, setSkillQuery] = (0, import_react92.useState)("");
+  const [skillsActiveOnly, setSkillsActiveOnly] = (0, import_react92.useState)(false);
+  const [dshSkillsOpen, setDshSkillsOpen] = (0, import_react92.useState)(false);
+  const [skillsExpanded, setSkillsExpanded] = (0, import_react92.useState)(false);
+  const [toolsExpanded, setToolsExpanded] = (0, import_react92.useState)(false);
+  const [conflictOpen, setConflictOpen] = (0, import_react92.useState)(false);
   const [securityOpen, setSecurityOpen] = (0, import_react92.useState)(false);
   const pendingCaps = (0, import_react92.useRef)(/* @__PURE__ */ new Map());
   const [, redraw] = (0, import_react92.useState)(0);
@@ -78050,6 +78128,13 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   }, [botId, dshAccessJson]);
   (0, import_react92.useEffect)(() => {
     setNewCapDraft(null);
+    setSkillQuery("");
+    setSkillsActiveOnly(false);
+    setDshSkillsOpen(false);
+    setSkillsExpanded(false);
+    setToolsExpanded(false);
+    setConflictOpen(false);
+    setSecurityOpen(false);
   }, [botId]);
   (0, import_react92.useEffect)(() => {
     if (describeData !== null) {
@@ -78145,18 +78230,48 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
     setNewCapDraft((prev) => prev?.kind === kind ? null : blankCapability({ kind, attachToBotId: bot.id, mode: "always" }));
   };
   const sourceBadge = (source) => source === "dsh" ? "DSH" : source === "builtin" ? t("Built-in") : t("Custom");
+  const describeSkill = (skill) => {
+    const isDsh = skill.source === "dsh";
+    const dimmed = isDsh && !dshSkillsInherited;
+    const savedMode = skill.mode === "always" || skill.mode === "catalog" ? skill.mode : "off";
+    const currentMode = isDsh ? dimmed ? "off" : savedMode : pendingCaps.current.get(skill.name)?.desired ?? savedMode;
+    const blockedNote = isDsh && dimmed ? t("Blocked by DSH skills toggle.") : skill.blockedReason === "dshAccess.skills is disabled" ? t("Blocked by DSH skills toggle.") : skill.blockedReason;
+    return { isDsh, dimmed, savedMode, currentMode, blockedNote };
+  };
+  const showCapabilities = sections === "all" || sections === "capabilities";
+  const showRuntime = sections === "all" || sections === "runtime";
+  const activeSkillCount = skills.filter((s) => describeSkill(s).currentMode !== "off").length;
+  const dshSkills = skills.filter((s) => s.source === "dsh");
+  const groupDshSeparately = dshSkills.length > DSH_GROUP_THRESHOLD;
+  const editableSkills = groupDshSeparately ? skills.filter((s) => s.source !== "dsh") : skills;
+  const normalizedSkillQuery = skillQuery.trim().toLowerCase();
+  const matchesSkill = (skill) => (!normalizedSkillQuery || skill.name.toLowerCase().includes(normalizedSkillQuery)) && (!skillsActiveOnly || describeSkill(skill).currentMode !== "off");
+  const filteredEditable = editableSkills.filter(matchesSkill);
+  const filteredDsh = groupDshSeparately ? dshSkills.filter(matchesSkill) : [];
+  const filteringSkills = normalizedSkillQuery !== "" || skillsActiveOnly;
+  const visibleSkills = skillsExpanded || filteringSkills || filteredEditable.length <= SKILL_PREVIEW_LIMIT ? filteredEditable : filteredEditable.slice(0, SKILL_PREVIEW_LIMIT);
+  const scrollSkills = (skillsExpanded || filteringSkills) && visibleSkills.length > SKILL_PREVIEW_LIMIT;
+  const dshExpanded = dshSkillsOpen || normalizedSkillQuery !== "";
+  const visibleTools = toolsExpanded || tools.length <= TOOL_PREVIEW_LIMIT ? tools : tools.slice(0, TOOL_PREVIEW_LIMIT);
+  const scrollTools = toolsExpanded && visibleTools.length > TOOL_PREVIEW_LIMIT;
+  const collapseConflicts = hardConflictTools.length > CONFLICT_COLLAPSE_THRESHOLD;
   return (0, import_react92.createElement)(
     "div",
-    { className: "bt-equip" },
+    { className: "bt-equip", "data-sections": sections },
     accessError ? (0, import_react92.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, accessError) : null,
     // 2A. Unified Skills
-    (0, import_react92.createElement)(
+    showCapabilities ? (0, import_react92.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "skills" },
       (0, import_react92.createElement)(
         "div",
         { className: "bt-equip-head" },
-        (0, import_react92.createElement)("span", { className: "bt-section-title" }, t("Skills")),
+        (0, import_react92.createElement)(
+          "span",
+          { className: "bt-equip-title-wrap" },
+          (0, import_react92.createElement)("span", { className: "bt-section-title" }, t("Skills")),
+          skills.length > 0 ? (0, import_react92.createElement)("span", { className: "bt-tag" }, `${activeSkillCount}/${skills.length}`) : null
+        ),
         (0, import_react92.createElement)(
           "div",
           { className: "bt-equip-head-actions" },
@@ -78179,6 +78294,34 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           }, (0, import_react92.createElement)(PlusIcon), t("New Skill"))
         )
       ),
+      skills.length > SKILL_PREVIEW_LIMIT ? (0, import_react92.createElement)(
+        "div",
+        { className: "bt-equip-toolbar" },
+        (0, import_react92.createElement)(
+          "div",
+          { className: "bt-equip-search" },
+          (0, import_react92.createElement)(SearchIcon),
+          (0, import_react92.createElement)("input", {
+            type: "search",
+            value: skillQuery,
+            placeholder: t("Search skills…"),
+            "aria-label": t("Search skills…"),
+            onChange: (event) => setSkillQuery(event.target.value)
+          }),
+          skillQuery !== "" ? (0, import_react92.createElement)("button", {
+            type: "button",
+            className: "bt-equip-search-clear",
+            "aria-label": t("Clear search"),
+            onClick: () => setSkillQuery("")
+          }, (0, import_react92.createElement)(CloseIcon)) : null
+        ),
+        (0, import_react92.createElement)("button", {
+          type: "button",
+          className: "bt-equip-filter",
+          "aria-pressed": skillsActiveOnly,
+          onClick: () => setSkillsActiveOnly((value) => !value)
+        }, t("Enabled ({count})", { count: activeSkillCount }))
+      ) : null,
       newCapDraft?.kind === "skill" && canCreateCap ? (0, import_react92.createElement)(CapabilityForm, {
         draft: newCapDraft,
         setDraft: setNewCapDraft,
@@ -78189,50 +78332,98 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
         onSaved: refreshDescribe,
         onClose: () => setNewCapDraft(null)
       }) : null,
-      skills.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No skills reported.")) : (0, import_react92.createElement)(
-        "div",
-        { className: "bt-equip-list", role: "list" },
-        skills.map((skill) => {
-          const isDsh = skill.source === "dsh";
-          const dimmed = isDsh && !dshSkillsInherited;
-          const savedMode = skill.mode === "always" || skill.mode === "catalog" ? skill.mode : "off";
-          const currentMode = isDsh ? dimmed ? "off" : savedMode : pendingCaps.current.get(skill.name)?.desired ?? savedMode;
-          const options = skill.source === "builtin" ? [["catalog", "In catalog"], ["off", "Off"]] : [["always", "Always on"], ["catalog", "In catalog"], ["off", "Off"]];
-          const rowDisabled = isDsh ? true : capLocked;
-          const blockedNote = isDsh && dimmed ? t("Blocked by DSH skills toggle.") : skill.blockedReason === "dshAccess.skills is disabled" ? t("Blocked by DSH skills toggle.") : skill.blockedReason;
-          return (0, import_react92.createElement)(
-            "div",
+      skills.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No skills reported.")) : filteredEditable.length === 0 && filteredDsh.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No matching skills.")) : (0, import_react92.createElement)(
+        import_react92.Fragment,
+        null,
+        filteredEditable.length > 0 ? (0, import_react92.createElement)(
+          "div",
+          { className: scrollSkills ? "bt-equip-list bt-equip-list-scroll" : "bt-equip-list", role: "list" },
+          visibleSkills.map((skill) => {
+            const { isDsh, dimmed, savedMode, currentMode, blockedNote } = describeSkill(skill);
+            const options = skill.source === "builtin" ? [["catalog", "In catalog"], ["off", "Off"]] : [["always", "Always on"], ["catalog", "In catalog"], ["off", "Off"]];
+            const rowDisabled = isDsh ? true : capLocked;
+            return (0, import_react92.createElement)(
+              "div",
+              {
+                key: `${skill.source}:${skill.id}`,
+                role: "listitem",
+                className: "bt-equip-row bt-equip-skill-row",
+                "data-skill-source": skill.source,
+                "data-dimmed": dimmed ? "true" : void 0
+              },
+              (0, import_react92.createElement)(
+                "div",
+                { className: "bt-equip-skill-info" },
+                (0, import_react92.createElement)(
+                  "div",
+                  { className: "bt-equip-row-top" },
+                  (0, import_react92.createElement)("span", { className: "bt-equip-name", title: skill.name }, skill.name),
+                  (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": skill.source }, sourceBadge(skill.source))
+                ),
+                blockedNote ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, blockedNote) : null
+              ),
+              (0, import_react92.createElement)(
+                Segmented,
+                { label: skill.name, value: currentMode, className: "bt-seg-compact" },
+                options.map(([value, label]) => (0, import_react92.createElement)("button", {
+                  key: value,
+                  type: "button",
+                  "aria-pressed": currentMode === value,
+                  disabled: rowDisabled,
+                  onClick: isDsh ? void 0 : () => setCapMode(skill.name, savedMode, value)
+                }, t(label)))
+              )
+            );
+          })
+        ) : null,
+        !filteringSkills && filteredEditable.length > SKILL_PREVIEW_LIMIT ? (0, import_react92.createElement)("button", {
+          type: "button",
+          className: "bt-more bt-equip-more",
+          "aria-expanded": skillsExpanded,
+          onClick: () => setSkillsExpanded((value) => !value)
+        }, skillsExpanded ? t("Show less") : t("Show all ({count})", { count: filteredEditable.length })) : null,
+        groupDshSeparately && (!filteringSkills || filteredDsh.length > 0) ? (0, import_react92.createElement)(
+          "div",
+          { className: "bt-equip-sec-wrap", "data-equip-block": "dsh-skills" },
+          (0, import_react92.createElement)(
+            "button",
             {
-              key: `${skill.source}:${skill.id}`,
-              role: "listitem",
-              className: "bt-equip-row",
-              "data-skill-source": skill.source,
-              "data-dimmed": dimmed ? "true" : void 0
+              type: "button",
+              className: "bt-equip-toggle",
+              "aria-expanded": dshExpanded,
+              onClick: () => setDshSkillsOpen((value) => !value)
             },
             (0, import_react92.createElement)(
-              "div",
-              { className: "bt-equip-row-top" },
-              (0, import_react92.createElement)("span", { className: "bt-equip-name" }, skill.name),
-              (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": skill.source }, sourceBadge(skill.source))
+              "span",
+              { className: "bt-equip-toggle-label" },
+              t("DSH inherited skills"),
+              (0, import_react92.createElement)("span", { className: "bt-tag" }, filteringSkills ? `${filteredDsh.length}/${dshSkills.length}` : String(dshSkills.length)),
+              (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": dshSkillsInherited ? "dsh" : "builtin" }, dshSkillsInherited ? t("Enabled") : t("Disabled"))
             ),
-            blockedNote ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, blockedNote) : null,
+            dshExpanded ? (0, import_react92.createElement)(ChevronDownIcon) : (0, import_react92.createElement)(ChevronRightIcon)
+          ),
+          dshExpanded ? (0, import_react92.createElement)(
+            "div",
+            { className: "bt-equip-block bt-equip-dsh-box" },
+            !dshSkillsInherited ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("Blocked by DSH skills toggle.")) : null,
             (0, import_react92.createElement)(
-              Segmented,
-              { label: skill.name, value: currentMode },
-              options.map(([value, label]) => (0, import_react92.createElement)("button", {
-                key: value,
-                type: "button",
-                "aria-pressed": currentMode === value,
-                disabled: rowDisabled,
-                onClick: isDsh ? void 0 : () => setCapMode(skill.name, savedMode, value)
-              }, t(label)))
+              "div",
+              { className: "bt-access-inv bt-equip-skill-chips", role: "list" },
+              filteredDsh.map((skill) => (0, import_react92.createElement)("code", {
+                key: `dsh:${skill.id}`,
+                role: "listitem",
+                className: "bt-equip-chip",
+                "data-skill-source": "dsh",
+                "data-dimmed": !dshSkillsInherited ? "true" : void 0,
+                title: skill.name
+              }, skill.name))
             )
-          );
-        })
+          ) : null
+        ) : null
       )
-    ),
+    ) : null,
     // 2B. Unified Tools & MCP / Plugins
-    (0, import_react92.createElement)(
+    showCapabilities ? (0, import_react92.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "tools" },
       (0, import_react92.createElement)(
@@ -78285,8 +78476,8 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
       ),
       tools.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No tools or MCP servers reported.")) : (0, import_react92.createElement)(
         "div",
-        { className: "bt-equip-list", "data-equip-block": "tools", role: "list" },
-        tools.map((tool) => {
+        { className: scrollTools ? "bt-equip-list bt-equip-list-scroll" : "bt-equip-list", "data-equip-block": "tools", role: "list" },
+        visibleTools.map((tool) => {
           const isCustom = tool.source === "custom";
           const isUnapprovedStdio = isCustom && tool.kind === "mcp" && tool.transport === "stdio" && tool.approved === false;
           const savedMode = tool.enabled ? "always" : "off";
@@ -78331,7 +78522,41 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           );
         })
       ),
-      hardConflictTools.length > 0 ? (0, import_react92.createElement)(
+      tools.length > TOOL_PREVIEW_LIMIT ? (0, import_react92.createElement)("button", {
+        type: "button",
+        className: "bt-more bt-equip-more",
+        "aria-expanded": toolsExpanded,
+        onClick: () => setToolsExpanded((value) => !value)
+      }, toolsExpanded ? t("Show less") : t("Show all ({count})", { count: tools.length })) : null,
+      hardConflictTools.length > 0 ? collapseConflicts ? (0, import_react92.createElement)(
+        "div",
+        { className: "bt-equip-sec-wrap", "data-equip-block": "hard-conflict" },
+        (0, import_react92.createElement)(
+          "button",
+          {
+            type: "button",
+            className: "bt-equip-toggle",
+            "aria-expanded": conflictOpen,
+            onClick: () => setConflictOpen((value) => !value)
+          },
+          (0, import_react92.createElement)(
+            "span",
+            { className: "bt-equip-toggle-label" },
+            t("Blocked hard-conflict tools"),
+            (0, import_react92.createElement)("span", { className: "bt-tag" }, String(hardConflictTools.length))
+          ),
+          conflictOpen ? (0, import_react92.createElement)(ChevronDownIcon) : (0, import_react92.createElement)(ChevronRightIcon)
+        ),
+        conflictOpen ? (0, import_react92.createElement)(
+          "div",
+          { className: "bt-equip-block" },
+          (0, import_react92.createElement)(
+            "div",
+            { className: "bt-access-inv" },
+            hardConflictTools.map((tool) => (0, import_react92.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool))
+          )
+        ) : null
+      ) : (0, import_react92.createElement)(
         "div",
         { className: "bt-equip-block", "data-equip-block": "hard-conflict" },
         (0, import_react92.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react92.createElement)("span", null, t("Blocked hard-conflict tools"))),
@@ -78341,9 +78566,9 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           hardConflictTools.map((tool) => (0, import_react92.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool))
         )
       ) : null
-    ),
+    ) : null,
     // 3. Runtime Summary + Collapsible Security & External
-    (0, import_react92.createElement)(
+    showRuntime ? (0, import_react92.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "runtime" },
       (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Runtime")),
@@ -78441,7 +78666,7 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           )
         ) : null
       )
-    )
+    ) : null
   );
 }
 var PILE_MAX = 4;
@@ -78582,8 +78807,11 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   };
   useEscape(cancelRename, editing);
   const [error, setError] = (0, import_react92.useState)("");
+  (0, import_react92.useEffect)(() => {
+    setTab("details");
+  }, [sessionId]);
   const bot = owner;
-  const tabs = ["details"];
+  const tabs = bot ? ["details", "capabilities", "memory"] : ["details"];
   const activeTab = tabs.includes(tab) ? tab : "details";
   const glide2 = useGlide(`${activeTab}:${tabs.join(",")}`, { axis: "both", syncKey: tabs.map((key) => t(TAB_LABELS[key])).join(",") });
   const last = (0, import_react92.useRef)({ view, tab: activeTab, move: void 0 });
@@ -78724,15 +78952,20 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
           placeholder: t("What this Bot is responsible for…"),
           onSave: (instructions) => run2(actions.updateBot(bot.id, { instructions }))
         }),
-        (0, import_react92.createElement)(BotEquipmentPanel, { key: `equip:${bot.id}`, bot, roster, actions, run: run2, describeData }),
+        (0, import_react92.createElement)(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "runtime" })
+      ] : null,
+      bot && activeTab === "capabilities" ? [
+        (0, import_react92.createElement)(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "capabilities" })
+      ] : null,
+      bot && activeTab === "memory" ? [
         roster.memory === false ? null : (0, import_react92.createElement)(MemoryRow, { key: "memory", owner: { id: bot.id, name: bot.name }, actions }),
+        (0, import_react92.createElement)(ScheduleSummary, { key: "routines", bot, actions }),
         usage ? (0, import_react92.createElement)(
           "div",
           { key: "usage" },
           (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Usage")),
           (0, import_react92.createElement)("div", { className: "bt-kv" }, (0, import_react92.createElement)("span", null, bot.name), (0, import_react92.createElement)("span", null, usage))
-        ) : null,
-        (0, import_react92.createElement)(ScheduleSummary, { key: "routines", bot, actions })
+        ) : null
       ] : null
     )
   ];

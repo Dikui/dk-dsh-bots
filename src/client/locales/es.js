@@ -1852,6 +1852,13 @@ export const ES = {
   "No governance tools reported.": "No hay herramientas de gobernanza disponibles.",
   "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "Bloquea el acceso al directorio DSH, estado, secretos y bases de datos del host (host-guard.js).",
   "Blocked by DSH skills toggle.": "Desactivado por el interruptor de habilidades de DSH.",
+  "Memory & schedules": "Memoria y tareas",
+  "Search skills…": "Buscar habilidades…",
+  "Enabled ({count})": "Activas ({count})",
+  "DSH inherited skills": "Habilidades heredadas de DSH",
+  "No matching skills.": "No hay habilidades coincidentes.",
+  "Enabled": "Activado",
+  "Disabled": "Desactivado",
 }
 
 export const HOST_ERRORS_ES = [

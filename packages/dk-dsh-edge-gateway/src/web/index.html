@@ -14,7 +14,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" href="/icon.svg">
-  <link rel="stylesheet" href="/styles.css?v=4">
+  <link rel="stylesheet" href="/styles.css?v=6">
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -416,7 +416,7 @@
           <p id="detail-loading" class="detail-hint-line" hidden>正在读取 Bot 详情…</p>
           <p id="detail-error" class="form-error" role="alert" hidden></p>
 
-          <!-- View 1: Overview (continuous scroll matching DetailsDrawer + BotEquipmentPanel) -->
+          <!-- View 1: Overview (compact 3-tab drawer matching Desktop DSH) -->
           <div id="detail-view-overview" class="detail-view">
             <div class="sheet-hero">
               <button id="detail-poke-btn" class="sheet-poke-btn" type="button" aria-label="戳一戳角色">
@@ -438,142 +438,210 @@
               </div>
             </div>
 
-            <!-- 1. Identity & Prompt -->
-            <section class="equip-section equip-section-first" data-equip-section="prompt">
-              <div class="equip-section-title">身份与提示词</div>
-              <div id="detail-about-text" class="equip-about" role="button" tabindex="0" title="编辑"></div>
-              <button id="btn-detail-about-more" class="equip-more-btn" type="button" hidden>展开</button>
-              <div id="detail-about-editor" class="equip-about-editor" hidden>
-                <textarea id="detail-about-input" class="text-area" rows="4" placeholder="描述这个 Bot 负责做什么、工作风格与边界…" aria-label="职责说明"></textarea>
-                <div class="equip-about-actions">
-                  <button id="btn-detail-about-cancel" class="btn btn-ghost btn-xs" type="button">取消</button>
-                  <button id="btn-detail-about-save" class="btn btn-primary btn-xs" type="button">保存</button>
-                </div>
-              </div>
-            </section>
+            <div id="detail-tabs" class="seg-bar detail-tabs" role="tablist" aria-label="Bot 详情分页">
+              <button class="active" type="button" role="tab" aria-selected="true" data-detail-tab="details">详情</button>
+              <button type="button" role="tab" aria-selected="false" data-detail-tab="capabilities">能力</button>
+              <button type="button" role="tab" aria-selected="false" data-detail-tab="memory">记忆与定时</button>
+            </div>
 
-            <!-- 2A. Unified Skills -->
-            <section class="equip-section" data-equip-section="skills">
-              <div class="equip-head">
-                <span class="equip-section-title">技能</span>
-                <div class="equip-head-actions">
-                  <label class="equip-inline-toggle" title="DSH 访问权限仅可在桌面端 DSH 修改">
-                    <span class="equip-inline-label">继承 DSH 技能</span>
-                    <span class="toggle-switch toggle-switch-sm">
-                      <input id="equip-inherit-dsh-skills" type="checkbox" disabled>
-                      <span class="toggle-track"></span>
+            <!-- Tab 1: Details (Identity & Prompt + Runtime) -->
+            <div id="detail-tab-details" class="detail-tab-pane">
+              <!-- 1. Identity & Prompt -->
+              <section class="equip-section equip-section-first" data-equip-section="prompt">
+                <div class="equip-section-title">身份与提示词</div>
+                <div id="detail-about-text" class="equip-about" role="button" tabindex="0" title="编辑"></div>
+                <button id="btn-detail-about-more" class="equip-more-btn" type="button" hidden>展开</button>
+                <div id="detail-about-editor" class="equip-about-editor" hidden>
+                  <textarea id="detail-about-input" class="text-area equip-about-input" rows="2" placeholder="描述这个 Bot 负责做什么、工作风格与边界…" aria-label="职责说明"></textarea>
+                  <div class="equip-about-actions">
+                    <button id="btn-detail-about-cancel" class="btn btn-ghost btn-xs" type="button">取消</button>
+                    <button id="btn-detail-about-save" class="btn btn-primary btn-xs" type="button">保存</button>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 3. Runtime Summary & Collapsible Security & External -->
+              <section class="equip-section" data-equip-section="runtime">
+                <div class="equip-section-title">运行时</div>
+
+                <div class="equip-field">
+                  <div class="equip-subhead"><span>模型</span></div>
+                  <select id="equip-model-select" class="text-input" aria-label="模型"></select>
+                </div>
+
+                <div id="equip-effort-row" class="equip-field" hidden>
+                  <div class="equip-subhead"><span>思考强度</span></div>
+                  <select id="equip-effort-select" class="text-input" aria-label="思考强度"></select>
+                </div>
+
+                <div class="equip-field">
+                  <div class="equip-subhead">
+                    <span>权限</span>
+                    <span class="equip-lock-tag">桌面端修改</span>
+                  </div>
+                  <div id="equip-permission-card" class="equip-perm-row"></div>
+                </div>
+
+                <div class="equip-field">
+                  <div class="equip-subhead">
+                    <span>工作文件夹</span>
+                    <span class="equip-lock-tag">桌面端修改</span>
+                  </div>
+                  <div id="equip-workdir-box" class="equip-workdir-row"></div>
+                </div>
+
+                <div class="equip-sec-wrap">
+                  <button id="btn-security-toggle" class="equip-sec-toggle" type="button" aria-expanded="false">
+                    <span class="equip-sec-toggle-label">
+                      <span id="equip-security-icon" class="equip-inline-icon" aria-hidden="true"></span>
+                      <span>安全与外部</span>
                     </span>
-                  </label>
-                </div>
-              </div>
-              <div id="equip-skills-list" class="equip-list" role="list"></div>
-            </section>
-
-            <!-- 2B. Unified Tools & MCP / Plugins -->
-            <section class="equip-section" data-equip-section="tools">
-              <div class="equip-head">
-                <span class="equip-section-title">工具与 MCP</span>
-                <span id="equip-access-mode" class="bt-chip" title="DSH 访问权限仅可在桌面端 DSH 修改">继承</span>
-              </div>
-
-              <div class="equip-block" data-equip-block="governance">
-                <div class="equip-subhead">
-                  <span>角色治理工具</span>
-                  <span id="equip-role-badge" class="bt-chip">普通 Bot</span>
-                </div>
-                <div id="equip-governance-chips" class="equip-chips"></div>
-              </div>
-
-              <div id="equip-tools-list" class="equip-list" data-equip-block="tools" role="list"></div>
-
-              <div id="equip-conflict-block" class="equip-block" data-equip-block="hard-conflict" hidden>
-                <div class="equip-subhead">
-                  <span>已屏蔽的硬冲突工具</span>
-                </div>
-                <div id="equip-conflict-chips" class="equip-chips"></div>
-              </div>
-            </section>
-
-            <!-- 3. Runtime Summary & Collapsible Security & External -->
-            <section class="equip-section" data-equip-section="runtime">
-              <div class="equip-section-title">运行时</div>
-
-              <div class="equip-field">
-                <div class="equip-subhead"><span>模型</span></div>
-                <select id="equip-model-select" class="text-input" aria-label="模型"></select>
-              </div>
-
-              <div id="equip-effort-row" class="equip-field" hidden>
-                <div class="equip-subhead"><span>思考强度</span></div>
-                <select id="equip-effort-select" class="text-input" aria-label="思考强度"></select>
-              </div>
-
-              <div class="equip-field">
-                <div class="equip-subhead">
-                  <span>权限</span>
-                  <span class="equip-lock-tag">桌面端修改</span>
-                </div>
-                <div id="equip-permission-card" class="equip-perm-row"></div>
-              </div>
-
-              <div class="equip-field">
-                <div class="equip-subhead">
-                  <span>工作文件夹</span>
-                  <span class="equip-lock-tag">桌面端修改</span>
-                </div>
-                <div id="equip-workdir-box" class="equip-workdir-row"></div>
-              </div>
-
-              <div class="equip-sec-wrap">
-                <button id="btn-security-toggle" class="equip-sec-toggle" type="button" aria-expanded="false">
-                  <span class="equip-sec-toggle-label">
-                    <span id="equip-security-icon" class="equip-inline-icon" aria-hidden="true"></span>
-                    <span>安全与外部</span>
-                  </span>
-                  <span id="equip-security-chevron" class="equip-inline-icon" aria-hidden="true"></span>
-                </button>
-                <div id="equip-security-body" class="equip-sec-body" data-equip-block="security" hidden>
-                  <div class="equip-kv">
-                    <span class="equip-kv-k">角色身份</span>
-                    <span id="sec-role-identity" class="bt-chip">普通 Bot</span>
-                  </div>
-                  <div class="equip-sec-item">
+                    <span id="equip-security-chevron" class="equip-inline-icon" aria-hidden="true"></span>
+                  </button>
+                  <div id="equip-security-body" class="equip-sec-body" data-equip-block="security" hidden>
                     <div class="equip-kv">
-                      <span class="equip-kv-k">宿主自我保护</span>
-                      <span class="bt-chip equip-badge" data-source="builtin">常驻</span>
+                      <span class="equip-kv-k">角色身份</span>
+                      <span id="sec-role-identity" class="bt-chip">普通 Bot</span>
                     </div>
-                    <span class="set-row-desc">阻止访问 DSH 目录、状态文件、密钥和宿主数据库（host-guard.js）。</span>
-                  </div>
-                  <div class="equip-sec-item">
-                    <span class="equip-kv-k">密钥范围</span>
-                    <div id="sec-secrets-scope" class="equip-chips"></div>
-                  </div>
-                  <div class="equip-sec-item">
-                    <span class="equip-kv-k">Edge 授权</span>
-                    <div id="sec-edge-grants" class="equip-chips"></div>
+                    <div class="equip-sec-item">
+                      <div class="equip-kv">
+                        <span class="equip-kv-k">宿主自我保护</span>
+                        <span class="bt-chip equip-badge" data-source="builtin">常驻</span>
+                      </div>
+                      <span class="set-row-desc">阻止访问 DSH 目录、状态文件、密钥和宿主数据库（host-guard.js）。</span>
+                    </div>
+                    <div class="equip-sec-item">
+                      <span class="equip-kv-k">密钥范围</span>
+                      <div id="sec-secrets-scope" class="equip-chips"></div>
+                    </div>
+                    <div class="equip-sec-item">
+                      <span class="equip-kv-k">Edge 授权</span>
+                      <div id="sec-edge-grants" class="equip-chips"></div>
+                    </div>
                   </div>
                 </div>
+              </section>
+            </div>
+
+            <!-- Tab 2: Capabilities (Skills + Tools & MCP) -->
+            <div id="detail-tab-capabilities" class="detail-tab-pane" hidden>
+              <!-- 2A. Unified Skills -->
+              <section class="equip-section" data-equip-section="skills">
+                <div class="equip-head">
+                  <span class="equip-title-wrap">
+                    <span class="equip-section-title">技能</span>
+                    <span id="equip-skills-count" class="bt-chip" hidden>0/0</span>
+                  </span>
+                  <div class="equip-head-actions">
+                    <label class="equip-inline-toggle" title="DSH 访问权限仅可在桌面端 DSH 修改">
+                      <span class="equip-inline-label">继承 DSH 技能</span>
+                      <span class="toggle-switch toggle-switch-sm">
+                        <input id="equip-inherit-dsh-skills" type="checkbox" disabled>
+                        <span class="toggle-track"></span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+                <div id="equip-skills-toolbar" class="equip-toolbar" hidden>
+                  <div class="equip-search">
+                    <span id="equip-skill-search-icon" class="equip-inline-icon" aria-hidden="true"></span>
+                    <input id="equip-skill-search" type="search" placeholder="搜索技能…" aria-label="搜索技能…">
+                    <button id="btn-equip-skill-clear" class="equip-search-clear" type="button" aria-label="清除搜索" hidden></button>
+                  </div>
+                  <button id="btn-equip-skills-active" class="equip-filter" type="button" aria-pressed="false">已启用（0）</button>
+                </div>
+                <div id="equip-skills-list" class="equip-list" role="list"></div>
+                <button id="btn-equip-skills-more" class="equip-more-btn" type="button" aria-expanded="false" hidden>显示全部</button>
+                <div id="equip-dsh-skills-wrap" class="equip-sec-wrap" data-equip-block="dsh-skills" hidden>
+                  <button id="btn-dsh-skills-toggle" class="equip-sec-toggle" type="button" aria-expanded="false">
+                    <span class="equip-sec-toggle-label">
+                      <span>DSH 继承技能</span>
+                      <span id="equip-dsh-skills-count" class="bt-chip">0</span>
+                      <span id="equip-dsh-skills-status" class="bt-chip equip-badge" data-source="dsh">已启用</span>
+                    </span>
+                    <span id="equip-dsh-skills-chevron" class="equip-inline-icon" aria-hidden="true"></span>
+                  </button>
+                  <div id="equip-dsh-skills-box" class="equip-block equip-dsh-box" hidden>
+                    <span id="equip-dsh-skills-note" class="set-row-desc" hidden>已由“继承 DSH 技能”开关停用。</span>
+                    <div id="equip-dsh-skills-chips" class="equip-chips" role="list"></div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 2B. Unified Tools & MCP / Plugins -->
+              <section class="equip-section" data-equip-section="tools">
+                <div class="equip-head">
+                  <span class="equip-section-title">工具与 MCP</span>
+                  <span id="equip-access-mode" class="bt-chip" title="DSH 访问权限仅可在桌面端 DSH 修改">继承</span>
+                </div>
+
+                <div class="equip-block" data-equip-block="governance">
+                  <div class="equip-subhead">
+                    <span>角色治理工具</span>
+                    <span id="equip-role-badge" class="bt-chip">普通 Bot</span>
+                  </div>
+                  <div id="equip-governance-chips" class="equip-chips"></div>
+                </div>
+
+                <div id="equip-tools-list" class="equip-list" data-equip-block="tools" role="list"></div>
+                <button id="btn-equip-tools-more" class="equip-more-btn" type="button" aria-expanded="false" hidden>显示全部</button>
+
+                <div id="equip-conflict-wrap" class="equip-sec-wrap" data-equip-block="hard-conflict" hidden>
+                  <button id="btn-conflict-toggle" class="equip-sec-toggle" type="button" aria-expanded="false" hidden>
+                    <span class="equip-sec-toggle-label">
+                      <span>已屏蔽的硬冲突工具</span>
+                      <span id="equip-conflict-count" class="bt-chip">0</span>
+                    </span>
+                    <span id="equip-conflict-chevron" class="equip-inline-icon" aria-hidden="true"></span>
+                  </button>
+                  <div id="equip-conflict-block" class="equip-block">
+                    <div id="equip-conflict-subhead" class="equip-subhead">
+                      <span>已屏蔽的硬冲突工具</span>
+                    </div>
+                    <div id="equip-conflict-chips" class="equip-chips"></div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- Tab 3: Memory & Schedules -->
+            <div id="detail-tab-memory" class="detail-tab-pane" hidden>
+              <div id="bot-memory-section" class="drawer-section equip-section">
+                <div class="set-group-title">长期记忆</div>
+                <div class="set-card set-card-pad">
+                  <select id="bot-mem-scope" class="text-input">
+                    <option value="own">Bot 专属记忆</option>
+                    <option value="team">团队共享记忆</option>
+                  </select>
+                  <textarea id="bot-mem-input" class="text-area" rows="2" placeholder="输入需要记住的偏好、事实或约定…"></textarea>
+                  <button id="btn-bot-mem-add" class="btn btn-primary btn-sm" type="button">添加记忆</button>
+                </div>
+                <div id="bot-mem-list" class="mem-list"></div>
               </div>
-            </section>
 
-            <!-- 4. Memory Summary -->
-            <section id="overview-memory-section" class="equip-section">
-              <div class="equip-section-title">记忆</div>
-              <button id="btn-overview-memory" class="equip-nav-row" type="button">
-                <span id="overview-memory-icon" class="equip-inline-icon" aria-hidden="true"></span>
-                <span id="overview-memory-count" class="equip-nav-copy">加载中…</span>
-                <span class="equip-nav-go">
-                  <span>管理</span>
-                  <span id="overview-memory-chevron" class="equip-inline-icon" aria-hidden="true"></span>
-                </span>
-              </button>
-            </section>
-
-            <!-- 5. Scheduled Tasks Summary -->
-            <section id="overview-schedules-section" class="equip-section">
-              <div id="overview-schedules-title" class="equip-section-title">定时任务</div>
-              <div id="overview-schedules-body" class="equip-task-list"></div>
-            </section>
+              <div id="bot-schedule-section" class="drawer-section equip-section">
+                <div class="section-head-row">
+                  <div class="set-group-title">定时任务</div>
+                  <button id="btn-toggle-sched-form" class="btn btn-ghost btn-xs" type="button">+ 新建</button>
+                </div>
+                <div id="bot-sched-form" class="set-card set-card-pad" hidden>
+                  <label class="field-label" for="sched-title">任务名称</label>
+                  <input id="sched-title" class="text-input" type="text" maxlength="80" placeholder="如：每日晨报">
+                  <label class="field-label" for="sched-prompt">执行指令</label>
+                  <textarea id="sched-prompt" class="text-area" rows="2" placeholder="到时间后发送给该 Bot 的指令…"></textarea>
+                  <label class="field-label" for="sched-kind">触发周期</label>
+                  <select id="sched-kind" class="text-input">
+                    <option value="daily">每天固定时间</option>
+                    <option value="every">每隔 N 分钟</option>
+                    <option value="at">指定日期时间</option>
+                  </select>
+                  <label id="sched-value-label" class="field-label" for="sched-value">时间（HH:MM）</label>
+                  <input id="sched-value" class="text-input" type="text" placeholder="09:00">
+                  <button id="btn-sched-create" class="btn btn-primary btn-sm" type="button">创建定时任务</button>
+                </div>
+                <div id="bot-sched-list" class="sched-list"></div>
+              </div>
+            </div>
           </div>
 
           <!-- View 2: Settings (mirrors BotSettingsForm) -->
@@ -733,48 +801,6 @@
               </div>
             </div>
           </div>
-
-          <!-- View 3: Memory Subview -->
-          <div id="detail-view-memory" class="detail-view" hidden>
-            <div id="bot-memory-section" class="drawer-section">
-              <div class="set-group-title">长期记忆</div>
-              <div class="set-card set-card-pad">
-                <select id="bot-mem-scope" class="text-input">
-                  <option value="own">Bot 专属记忆</option>
-                  <option value="team">团队共享记忆</option>
-                </select>
-                <textarea id="bot-mem-input" class="text-area" rows="2" placeholder="输入需要记住的偏好、事实或约定…"></textarea>
-                <button id="btn-bot-mem-add" class="btn btn-primary btn-sm" type="button">添加记忆</button>
-              </div>
-              <div id="bot-mem-list" class="mem-list"></div>
-            </div>
-          </div>
-
-          <!-- View 4: Schedules Subview -->
-          <div id="detail-view-schedules" class="detail-view" hidden>
-            <div id="bot-schedule-section" class="drawer-section">
-              <div class="section-head-row">
-                <div class="set-group-title">定时任务</div>
-                <button id="btn-toggle-sched-form" class="btn btn-ghost btn-xs" type="button">+ 新建</button>
-              </div>
-              <div id="bot-sched-form" class="set-card set-card-pad" hidden>
-                <label class="field-label" for="sched-title">任务名称</label>
-                <input id="sched-title" class="text-input" type="text" maxlength="80" placeholder="如：每日晨报">
-                <label class="field-label" for="sched-prompt">执行指令</label>
-                <textarea id="sched-prompt" class="text-area" rows="2" placeholder="到时间后发送给该 Bot 的指令…"></textarea>
-                <label class="field-label" for="sched-kind">触发周期</label>
-                <select id="sched-kind" class="text-input">
-                  <option value="daily">每天固定时间</option>
-                  <option value="every">每隔 N 分钟</option>
-                  <option value="at">指定日期时间</option>
-                </select>
-                <label id="sched-value-label" class="field-label" for="sched-value">时间（HH:MM）</label>
-                <input id="sched-value" class="text-input" type="text" placeholder="09:00">
-                <button id="btn-sched-create" class="btn btn-primary btn-sm" type="button">创建定时任务</button>
-              </div>
-              <div id="bot-sched-list" class="sched-list"></div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -789,6 +815,6 @@
     <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
 
-  <script type="module" src="/app.js?v=4"></script>
+  <script type="module" src="/app.js?v=6"></script>
 </body>
 </html>

@@ -116,6 +116,10 @@ const ICONS = {
   pencil: [
     ['path', { d: 'M15.5 4.5l4 4L9 19H5v-4L15.5 4.5Z', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linejoin': 'round', fill: 'none' }],
   ],
+  search: [
+    ['circle', { cx: '11', cy: '11', r: '6.5', stroke: 'currentColor', 'stroke-width': '1.9', fill: 'none' }],
+    ['path', { d: 'M20 20l-4.2-4.2', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', fill: 'none' }],
+  ],
 }
 
 const FEISHU_AUTH_ERRORS = new Map([
@@ -143,9 +147,11 @@ const PERMISSION_META = {
 const DETAIL_VIEW_TITLES = {
   overview: 'Bot 详情',
   settings: '设置',
-  memory: '记忆',
-  schedules: '定时任务',
 }
+const SKILL_PREVIEW_LIMIT = 4
+const TOOL_PREVIEW_LIMIT = 4
+const DSH_GROUP_THRESHOLD = 3
+const CONFLICT_COLLAPSE_THRESHOLD = 4
 const DEFAULT_CHARACTER_COLORS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora']
 
 let markSerial = 0
@@ -446,9 +452,15 @@ const state = {
   toastTimer: null,
   syncingChat: false,
   detailView: 'overview',
-  detailReturnView: 'overview',
+  detailTab: 'details',
   detailAboutOpen: false,
   detailAboutEditing: false,
+  skillQuery: '',
+  skillsActiveOnly: false,
+  dshSkillsOpen: false,
+  skillsExpanded: false,
+  toolsExpanded: false,
+  conflictOpen: false,
   detailSecurityOpen: false,
   detailRenaming: false,
   cancellingRename: false,
@@ -583,8 +595,10 @@ const els = {
 
   detailViewOverview: document.getElementById('detail-view-overview'),
   detailViewSettings: document.getElementById('detail-view-settings'),
-  detailViewMemory: document.getElementById('detail-view-memory'),
-  detailViewSchedules: document.getElementById('detail-view-schedules'),
+  detailTabs: document.getElementById('detail-tabs'),
+  detailTabDetails: document.getElementById('detail-tab-details'),
+  detailTabCapabilities: document.getElementById('detail-tab-capabilities'),
+  detailTabMemory: document.getElementById('detail-tab-memory'),
 
   detailPokeBtn: document.getElementById('detail-poke-btn'),
   detailAvatar: document.getElementById('detail-avatar'),
@@ -604,11 +618,32 @@ const els = {
   btnDetailAboutSave: document.getElementById('btn-detail-about-save'),
 
   equipInheritDshSkills: document.getElementById('equip-inherit-dsh-skills'),
+  equipSkillsCount: document.getElementById('equip-skills-count'),
+  equipSkillsToolbar: document.getElementById('equip-skills-toolbar'),
+  equipSkillSearchIcon: document.getElementById('equip-skill-search-icon'),
+  equipSkillSearch: document.getElementById('equip-skill-search'),
+  btnEquipSkillClear: document.getElementById('btn-equip-skill-clear'),
+  btnEquipSkillsActive: document.getElementById('btn-equip-skills-active'),
   equipSkillsList: document.getElementById('equip-skills-list'),
+  btnEquipSkillsMore: document.getElementById('btn-equip-skills-more'),
+  equipDshSkillsWrap: document.getElementById('equip-dsh-skills-wrap'),
+  btnDshSkillsToggle: document.getElementById('btn-dsh-skills-toggle'),
+  equipDshSkillsCount: document.getElementById('equip-dsh-skills-count'),
+  equipDshSkillsStatus: document.getElementById('equip-dsh-skills-status'),
+  equipDshSkillsChevron: document.getElementById('equip-dsh-skills-chevron'),
+  equipDshSkillsBox: document.getElementById('equip-dsh-skills-box'),
+  equipDshSkillsNote: document.getElementById('equip-dsh-skills-note'),
+  equipDshSkillsChips: document.getElementById('equip-dsh-skills-chips'),
   equipAccessMode: document.getElementById('equip-access-mode'),
   equipRoleBadge: document.getElementById('equip-role-badge'),
   equipGovernanceChips: document.getElementById('equip-governance-chips'),
   equipToolsList: document.getElementById('equip-tools-list'),
+  btnEquipToolsMore: document.getElementById('btn-equip-tools-more'),
+  equipConflictWrap: document.getElementById('equip-conflict-wrap'),
+  btnConflictToggle: document.getElementById('btn-conflict-toggle'),
+  equipConflictCount: document.getElementById('equip-conflict-count'),
+  equipConflictChevron: document.getElementById('equip-conflict-chevron'),
+  equipConflictSubhead: document.getElementById('equip-conflict-subhead'),
   equipConflictBlock: document.getElementById('equip-conflict-block'),
   equipConflictChips: document.getElementById('equip-conflict-chips'),
 
@@ -624,15 +659,6 @@ const els = {
   secRoleIdentity: document.getElementById('sec-role-identity'),
   secSecretsScope: document.getElementById('sec-secrets-scope'),
   secEdgeGrants: document.getElementById('sec-edge-grants'),
-
-  overviewMemorySection: document.getElementById('overview-memory-section'),
-  btnOverviewMemory: document.getElementById('btn-overview-memory'),
-  overviewMemoryIcon: document.getElementById('overview-memory-icon'),
-  overviewMemoryCount: document.getElementById('overview-memory-count'),
-  overviewMemoryChevron: document.getElementById('overview-memory-chevron'),
-  overviewSchedulesSection: document.getElementById('overview-schedules-section'),
-  overviewSchedulesTitle: document.getElementById('overview-schedules-title'),
-  overviewSchedulesBody: document.getElementById('overview-schedules-body'),
 
   btnToggleAvatarEditor: document.getElementById('btn-toggle-avatar-editor'),
   settingsAvatar: document.getElementById('settings-avatar'),
@@ -704,10 +730,12 @@ function hydrateIcons() {
   els.tabIconBots.replaceChildren(makeIcon('bots'))
   els.tabIconInbox.replaceChildren(makeIcon('inbox'))
   els.tabIconSettings.replaceChildren(makeIcon('settings'))
+  els.equipSkillSearchIcon.replaceChildren(makeIcon('search'))
+  els.btnEquipSkillClear.replaceChildren(makeIcon('close'))
+  els.equipDshSkillsChevron.replaceChildren(makeIcon('chevronRight'))
+  els.equipConflictChevron.replaceChildren(makeIcon('chevronRight'))
   els.equipSecurityIcon.replaceChildren(makeIcon('shield'))
   els.equipSecurityChevron.replaceChildren(makeIcon('chevronRight'))
-  els.overviewMemoryIcon.replaceChildren(makeIcon('memory'))
-  els.overviewMemoryChevron.replaceChildren(makeIcon('chevronRight'))
   els.settingsAvatarPencil.replaceChildren(makeIcon('pencil'))
   els.settingsMemoryChevron.replaceChildren(makeIcon('chevronRight'))
   els.settingsSchedulesChevron.replaceChildren(makeIcon('chevronRight'))
@@ -1478,24 +1506,34 @@ function setDetailError(message = '') {
   els.detailError.hidden = !message
 }
 
-function setDetailView(view, { returnTo } = {}) {
+function setDetailTab(tab) {
+  const next = tab === 'capabilities' || tab === 'memory' ? tab : 'details'
+  state.detailTab = next
+  els.detailTabDetails.hidden = next !== 'details'
+  els.detailTabCapabilities.hidden = next !== 'capabilities'
+  els.detailTabMemory.hidden = next !== 'memory'
+  for (const btn of els.detailTabs.querySelectorAll('button[data-detail-tab]')) {
+    const active = btn.dataset.detailTab === next
+    btn.classList.toggle('active', active)
+    btn.setAttribute('aria-selected', String(active))
+  }
+  if (els.drawerBody) els.drawerBody.scrollTop = 0
+
+  const botId = state.activeBotId
+  if (next === 'memory' && botId && (state.memoryLoadedFor !== botId || state.schedulesLoadedFor !== botId)) {
+    void loadBotMemoryAndSchedules(botId)
+  }
+}
+
+function setDetailView(view) {
   const next = Object.hasOwn(DETAIL_VIEW_TITLES, view) ? view : 'overview'
-  if (returnTo !== undefined) state.detailReturnView = returnTo
-  else if (next === 'overview') state.detailReturnView = 'overview'
   state.detailView = next
   els.detailViewOverview.hidden = next !== 'overview'
   els.detailViewSettings.hidden = next !== 'settings'
-  els.detailViewMemory.hidden = next !== 'memory'
-  els.detailViewSchedules.hidden = next !== 'schedules'
   els.btnDetailBack.hidden = next === 'overview'
   els.btnDetailSettings.hidden = next !== 'overview'
   els.detailHeadTitle.textContent = DETAIL_VIEW_TITLES[next]
   if (els.drawerBody) els.drawerBody.scrollTop = 0
-
-  const botId = state.activeBotId
-  if ((next === 'memory' || next === 'schedules') && botId && (state.memoryLoadedFor !== botId || state.schedulesLoadedFor !== botId)) {
-    void loadBotMemoryAndSchedules(botId)
-  }
 }
 
 function normalizeClientDshAccess(raw) {
@@ -1757,42 +1795,86 @@ function renderOverviewEquipment() {
   els.equipInheritDshSkills.disabled = true
   els.equipSkillsList.replaceChildren()
   const skills = Array.isArray(eq.skills) ? eq.skills : []
+  const describeSkill = (skill) => {
+    const isDsh = skill.source === 'dsh'
+    const dimmed = isDsh && !dshSkillsInherited
+    const savedMode = skill.mode === 'always' || skill.mode === 'catalog' ? skill.mode : 'off'
+    const currentMode = isDsh ? (dimmed ? 'off' : savedMode) : savedMode
+    const blockedNote = formatBlockedSkillReason(skill.blockedReason, dimmed)
+    return { isDsh, dimmed, savedMode, currentMode, blockedNote }
+  }
+  const activeSkillCount = skills.filter(s => describeSkill(s).currentMode !== 'off').length
+  const dshSkills = skills.filter(s => s.source === 'dsh')
+  const groupDshSeparately = dshSkills.length > DSH_GROUP_THRESHOLD
+  const editableSkills = groupDshSeparately ? skills.filter(s => s.source !== 'dsh') : skills
+  const normalizedSkillQuery = state.skillQuery.trim().toLowerCase()
+  const matchesSkill = skill => (
+    (!normalizedSkillQuery || String(skill.name || '').toLowerCase().includes(normalizedSkillQuery))
+    && (!state.skillsActiveOnly || describeSkill(skill).currentMode !== 'off')
+  )
+  const filteredEditable = editableSkills.filter(matchesSkill)
+  const filteredDsh = groupDshSeparately ? dshSkills.filter(matchesSkill) : []
+  const filteringSkills = normalizedSkillQuery !== '' || state.skillsActiveOnly
+  const visibleSkills = state.skillsExpanded || filteringSkills || filteredEditable.length <= SKILL_PREVIEW_LIMIT
+    ? filteredEditable
+    : filteredEditable.slice(0, SKILL_PREVIEW_LIMIT)
+  const scrollSkills = (state.skillsExpanded || filteringSkills) && visibleSkills.length > SKILL_PREVIEW_LIMIT
+  const dshExpanded = state.dshSkillsOpen || normalizedSkillQuery !== ''
+
+  els.equipSkillsCount.hidden = skills.length === 0
+  els.equipSkillsCount.textContent = `${activeSkillCount}/${skills.length}`
+  els.equipSkillsToolbar.hidden = skills.length <= SKILL_PREVIEW_LIMIT
+  els.btnEquipSkillClear.hidden = state.skillQuery === ''
+  els.btnEquipSkillsActive.setAttribute('aria-pressed', String(state.skillsActiveOnly))
+  els.btnEquipSkillsActive.textContent = `已启用（${activeSkillCount}）`
+
+  els.equipSkillsList.className = scrollSkills ? 'equip-list equip-list-scroll' : 'equip-list'
   if (skills.length === 0) {
+    els.equipSkillsList.hidden = false
     const empty = document.createElement('div')
     empty.className = 'set-row-desc'
     empty.textContent = '暂无技能。'
     els.equipSkillsList.append(empty)
+  } else if (filteredEditable.length === 0 && filteredDsh.length === 0) {
+    els.equipSkillsList.hidden = false
+    const empty = document.createElement('div')
+    empty.className = 'set-row-desc'
+    empty.textContent = '没有匹配的技能。'
+    els.equipSkillsList.append(empty)
+  } else if (filteredEditable.length === 0) {
+    els.equipSkillsList.hidden = true
   } else {
-    for (const skill of skills) {
-      const isDsh = skill.source === 'dsh'
-      const dimmed = isDsh && !dshSkillsInherited
-      const savedMode = skill.mode === 'always' || skill.mode === 'catalog' ? skill.mode : 'off'
-      const currentMode = isDsh ? (dimmed ? 'off' : savedMode) : savedMode
+    els.equipSkillsList.hidden = false
+    for (const skill of visibleSkills) {
+      const { isDsh, dimmed, currentMode, blockedNote } = describeSkill(skill)
       const row = document.createElement('div')
       row.setAttribute('role', 'listitem')
-      row.className = 'equip-row'
+      row.className = 'equip-row equip-skill-row'
       row.dataset.skillSource = skill.source
       if (dimmed) row.dataset.dimmed = 'true'
 
+      const info = document.createElement('div')
+      info.className = 'equip-skill-info'
       const top = document.createElement('div')
       top.className = 'equip-row-top'
       const nameEl = document.createElement('span')
       nameEl.className = 'equip-name'
+      nameEl.title = skill.name
       nameEl.textContent = skill.name
       const badge = document.createElement('span')
       badge.className = 'bt-chip equip-badge'
       badge.dataset.source = skill.source
       badge.textContent = sourceBadgeLabel(skill.source)
       top.append(nameEl, badge)
-      row.append(top)
+      info.append(top)
 
-      const blockedNote = formatBlockedSkillReason(skill.blockedReason, dimmed)
       if (blockedNote) {
         const hint = document.createElement('span')
         hint.className = 'set-row-desc'
         hint.textContent = blockedNote
-        row.append(hint)
+        info.append(hint)
       }
+      row.append(info)
 
       const seg = document.createElement('div')
       seg.className = 'cap-mode-seg'
@@ -1817,6 +1899,35 @@ function renderOverviewEquipment() {
       els.equipSkillsList.append(row)
     }
   }
+  const hasMoreSkills = !filteringSkills && filteredEditable.length > SKILL_PREVIEW_LIMIT
+  els.btnEquipSkillsMore.hidden = !hasMoreSkills
+  if (hasMoreSkills) {
+    els.btnEquipSkillsMore.setAttribute('aria-expanded', String(state.skillsExpanded))
+    els.btnEquipSkillsMore.textContent = state.skillsExpanded ? '收起' : `显示全部（${filteredEditable.length}）`
+  }
+
+  const showDshGroup = groupDshSeparately && (!filteringSkills || filteredDsh.length > 0)
+  els.equipDshSkillsWrap.hidden = !showDshGroup
+  if (showDshGroup) {
+    els.btnDshSkillsToggle.setAttribute('aria-expanded', String(dshExpanded))
+    els.equipDshSkillsCount.textContent = filteringSkills ? `${filteredDsh.length}/${dshSkills.length}` : String(dshSkills.length)
+    els.equipDshSkillsStatus.textContent = dshSkillsInherited ? '已启用' : '已停用'
+    els.equipDshSkillsStatus.dataset.source = dshSkillsInherited ? 'dsh' : 'builtin'
+    els.equipDshSkillsChevron.replaceChildren(makeIcon(dshExpanded ? 'chevronDown' : 'chevronRight'))
+    els.equipDshSkillsBox.hidden = !dshExpanded
+    els.equipDshSkillsNote.hidden = dshSkillsInherited
+    els.equipDshSkillsChips.replaceChildren()
+    for (const skill of filteredDsh) {
+      const chip = document.createElement('code')
+      chip.setAttribute('role', 'listitem')
+      chip.className = 'equip-chip'
+      chip.dataset.skillSource = 'dsh'
+      if (!dshSkillsInherited) chip.dataset.dimmed = 'true'
+      chip.title = skill.name
+      chip.textContent = skill.name
+      els.equipDshSkillsChips.append(chip)
+    }
+  }
 
   // 2B. Unified Tools & MCP / Plugins
   els.equipAccessMode.textContent = access.mode === 'restrict' ? '限制' : '继承'
@@ -1826,13 +1937,18 @@ function renderOverviewEquipment() {
 
   els.equipToolsList.replaceChildren()
   const tools = Array.isArray(eq.tools) ? eq.tools : []
+  const visibleTools = state.toolsExpanded || tools.length <= TOOL_PREVIEW_LIMIT
+    ? tools
+    : tools.slice(0, TOOL_PREVIEW_LIMIT)
+  const scrollTools = state.toolsExpanded && visibleTools.length > TOOL_PREVIEW_LIMIT
+  els.equipToolsList.className = scrollTools ? 'equip-list equip-list-scroll' : 'equip-list'
   if (tools.length === 0) {
     const empty = document.createElement('div')
     empty.className = 'set-row-desc'
     empty.textContent = '暂无工具或 MCP 服务。'
     els.equipToolsList.append(empty)
   } else {
-    for (const tool of tools) {
+    for (const tool of visibleTools) {
       const isCustom = tool.source === 'custom'
       const isUnapprovedStdio = isCustom && tool.kind === 'mcp' && tool.transport === 'stdio' && tool.approved === false
       const row = document.createElement('div')
@@ -1892,8 +2008,26 @@ function renderOverviewEquipment() {
     }
   }
 
+  const hasMoreTools = tools.length > TOOL_PREVIEW_LIMIT
+  els.btnEquipToolsMore.hidden = !hasMoreTools
+  if (hasMoreTools) {
+    els.btnEquipToolsMore.setAttribute('aria-expanded', String(state.toolsExpanded))
+    els.btnEquipToolsMore.textContent = state.toolsExpanded ? '收起' : `显示全部（${tools.length}）`
+  }
+
   const hardConflictTools = Array.isArray(eq.hardConflictTools) ? eq.hardConflictTools : []
-  els.equipConflictBlock.hidden = hardConflictTools.length === 0
+  const collapseConflicts = hardConflictTools.length > CONFLICT_COLLAPSE_THRESHOLD
+  els.equipConflictWrap.hidden = hardConflictTools.length === 0
+  els.btnConflictToggle.hidden = !collapseConflicts
+  els.equipConflictSubhead.hidden = collapseConflicts
+  if (collapseConflicts) {
+    els.btnConflictToggle.setAttribute('aria-expanded', String(state.conflictOpen))
+    els.equipConflictCount.textContent = String(hardConflictTools.length)
+    els.equipConflictChevron.replaceChildren(makeIcon(state.conflictOpen ? 'chevronDown' : 'chevronRight'))
+    els.equipConflictBlock.hidden = !state.conflictOpen
+  } else {
+    els.equipConflictBlock.hidden = false
+  }
   appendCodeChips(els.equipConflictChips, hardConflictTools, { danger: true })
 
   // 3. Runtime Summary & Collapsible Security
@@ -1947,7 +2081,7 @@ function renderOverviewEquipment() {
 function renderOverviewMemoryAndSchedules() {
   const s = state.botSettings
   const memHidden = s?.memoryEnabled === false
-  els.overviewMemorySection.hidden = memHidden
+  els.botMemorySection.hidden = memHidden
   els.settingsMemoryCard.hidden = memHidden
   if (!memHidden) {
     let memText = '加载中…'
@@ -1958,7 +2092,6 @@ function renderOverviewMemoryAndSchedules() {
         memText = count === 0 ? '尚未保存任何内容' : `${count} 条`
       }
     }
-    els.overviewMemoryCount.textContent = memText
     els.settingsMemoryCount.textContent = memText
   }
 
@@ -1966,7 +2099,6 @@ function renderOverviewMemoryAndSchedules() {
   const activeTasks = sched?.available && Array.isArray(sched.tasks)
     ? sched.tasks.filter(task => task.status === 'active' || task.status === 'enabled' || (!task.status && task.state !== 'paused' && task.state !== 'ended'))
     : []
-  els.overviewSchedulesTitle.textContent = activeTasks.length > 0 ? `定时任务 · ${activeTasks.length}` : '定时任务'
   els.settingsSchedulesCount.textContent = !sched
     ? '加载中…'
     : !sched.available
@@ -1974,41 +2106,6 @@ function renderOverviewMemoryAndSchedules() {
       : activeTasks.length === 0
         ? '暂无活跃定时任务'
         : `${activeTasks.length} 个活跃任务`
-
-  els.overviewSchedulesBody.replaceChildren()
-  if (sched && !sched.available) {
-    const line = document.createElement('span')
-    line.className = 'set-row-desc'
-    line.textContent = '当前中台调度器暂不可用。'
-    els.overviewSchedulesBody.append(line)
-    return
-  }
-  if (activeTasks.length === 0) {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'equip-empty-link'
-    btn.textContent = !sched ? '加载定时任务…' : '还没有定时任务，添加一个'
-    btn.addEventListener('click', () => setDetailView('schedules', { returnTo: 'overview' }))
-    els.overviewSchedulesBody.append(btn)
-    return
-  }
-  for (const task of activeTasks.slice(0, 3)) {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.className = 'equip-task-line'
-    const icon = document.createElement('span')
-    icon.className = 'equip-inline-icon'
-    icon.append(makeIcon('clock'))
-    const title = document.createElement('span')
-    title.className = 'equip-task-title'
-    title.textContent = task.title || '未命名任务'
-    const when = document.createElement('span')
-    when.className = 'equip-task-when'
-    when.textContent = formatScheduleTiming(task)
-    btn.append(icon, title, when)
-    btn.addEventListener('click', () => setDetailView('schedules', { returnTo: 'overview' }))
-    els.overviewSchedulesBody.append(btn)
-  }
 }
 
 function renderAvatarEditor() {
@@ -2429,8 +2526,16 @@ async function openDetailDrawer() {
   state.botSchedules = null
   state.memoryLoadedFor = null
   state.schedulesLoadedFor = null
+  state.detailTab = 'details'
   state.detailAboutOpen = false
   state.detailAboutEditing = false
+  state.skillQuery = ''
+  state.skillsActiveOnly = false
+  state.dshSkillsOpen = false
+  state.skillsExpanded = false
+  state.toolsExpanded = false
+  if (els.equipSkillSearch) els.equipSkillSearch.value = ''
+  state.conflictOpen = false
   state.detailSecurityOpen = false
   state.detailRenaming = false
   state.cancellingRename = false
@@ -2441,7 +2546,8 @@ async function openDetailDrawer() {
   renderOverviewHero()
   renderOverviewAbout()
   renderOverviewMemoryAndSchedules()
-  setDetailView('overview', { returnTo: 'overview' })
+  setDetailView('overview')
+  setDetailTab('details')
   els.detailLoading.hidden = false
   els.drawerDetail.hidden = false
 
@@ -3431,13 +3537,45 @@ function bindEvents() {
   els.btnThemeQuick.addEventListener('click', toggleLightDark)
 
   els.btnDetailBack.addEventListener('click', () => {
-    const target = (state.detailView === 'memory' || state.detailView === 'schedules')
-      ? (state.detailReturnView || 'overview')
-      : 'overview'
-    setDetailView(target)
+    setDetailView('overview')
   })
   els.btnDetailSettings.addEventListener('click', () => {
-    setDetailView('settings', { returnTo: 'overview' })
+    setDetailView('settings')
+  })
+  els.detailTabs.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('button[data-detail-tab]')
+    if (!btn) return
+    setDetailTab(btn.dataset.detailTab)
+  })
+  els.equipSkillSearch.addEventListener('input', () => {
+    state.skillQuery = els.equipSkillSearch.value
+    renderOverviewEquipment()
+  })
+  els.btnEquipSkillClear.addEventListener('click', () => {
+    state.skillQuery = ''
+    els.equipSkillSearch.value = ''
+    renderOverviewEquipment()
+    els.equipSkillSearch.focus()
+  })
+  els.btnEquipSkillsActive.addEventListener('click', () => {
+    state.skillsActiveOnly = !state.skillsActiveOnly
+    renderOverviewEquipment()
+  })
+  els.btnDshSkillsToggle.addEventListener('click', () => {
+    state.dshSkillsOpen = !state.dshSkillsOpen
+    renderOverviewEquipment()
+  })
+  els.btnEquipSkillsMore.addEventListener('click', () => {
+    state.skillsExpanded = !state.skillsExpanded
+    renderOverviewEquipment()
+  })
+  els.btnEquipToolsMore.addEventListener('click', () => {
+    state.toolsExpanded = !state.toolsExpanded
+    renderOverviewEquipment()
+  })
+  els.btnConflictToggle.addEventListener('click', () => {
+    state.conflictOpen = !state.conflictOpen
+    renderOverviewEquipment()
   })
   els.detailNameBtn.addEventListener('click', () => {
     if (!state.writable) return
@@ -3552,14 +3690,13 @@ function bindEvents() {
     state.detailSecurityOpen = !state.detailSecurityOpen
     renderOverviewEquipment()
   })
-  els.btnOverviewMemory.addEventListener('click', () => {
-    setDetailView('memory', { returnTo: 'overview' })
-  })
   els.btnSettingsMemory.addEventListener('click', () => {
-    setDetailView('memory', { returnTo: 'settings' })
+    setDetailView('overview')
+    setDetailTab('memory')
   })
   els.btnSettingsSchedules.addEventListener('click', () => {
-    setDetailView('schedules', { returnTo: 'settings' })
+    setDetailView('overview')
+    setDetailTab('memory')
   })
   els.btnSettingsNewPart.addEventListener('click', () => { void startBotNewPart() })
 
@@ -3758,10 +3895,7 @@ function bindEvents() {
       return
     }
     if (state.detailView !== 'overview') {
-      const target = (state.detailView === 'memory' || state.detailView === 'schedules')
-        ? (state.detailReturnView || 'overview')
-        : 'overview'
-      setDetailView(target)
+      setDetailView('overview')
       return
     }
     els.drawerDetail.hidden = true

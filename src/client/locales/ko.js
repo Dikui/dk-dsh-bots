@@ -1852,6 +1852,13 @@ export const KO = {
   "No governance tools reported.": "표시할 관리 도구가 없습니다.",
   "Blocks access to DSH home, state, secrets, and host databases (host-guard.js).": "DSH 홈, 상태 파일, 시크릿 및 호스트 데이터베이스 접근을 차단합니다(host-guard.js).",
   "Blocked by DSH skills toggle.": "DSH 스킬 상속 토글로 비활성화되었습니다.",
+  "Memory & schedules": "메모리 및 일정",
+  "Search skills…": "스킬 검색…",
+  "Enabled ({count})": "활성 ({count})",
+  "DSH inherited skills": "상속된 DSH 스킬",
+  "No matching skills.": "일치하는 스킬이 없습니다.",
+  "Enabled": "활성",
+  "Disabled": "비활성",
 }
 
 export const HOST_ERRORS_KO = [

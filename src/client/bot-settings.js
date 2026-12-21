@@ -232,7 +232,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false }) {
         onChange: patch => save(patch),
       })),
     h(ApprovalSettings, { target: bot, roster, Card }),
-    h(BotCapabilitiesCard, { bot, roster, actions, run, Card, disabled: readOnly }),
+    h(BotCapabilitiesCard, { bot, roster, actions, run, Card, disabled: readOnly, drawer }),
     h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly }),
     roster.memory === false ? null : h(MemoryCard, { bot, actions }),
     h(BotSchedules, { bot, roster, actions }),

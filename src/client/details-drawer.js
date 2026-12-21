@@ -1,7 +1,7 @@
 import { createElement as h, Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { isMainOf } from './sources.js'
 import { currentPart, runStatsOf, usageOf } from './text.js'
-import { CloseIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, PlusIcon, ShieldIcon } from './icons.js'
+import { CloseIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, PlusIcon, SearchIcon, ShieldIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotMark, BotAvatar } from './mark.js'
 import { PanelMenu, menuItemFor, sideAppMenuItems } from './browser-menu.js'
 import { sideAppsVersion, subscribeSideApps } from './side-apps.js'
@@ -24,7 +24,7 @@ import { blankCapability, CapabilityForm } from './capability-settings.js'
 import { Choice, Switch } from './ui/controls.js'
 import { t } from './i18n.js'
 
-const TAB_LABELS = { details: 'Details', tasks: 'Tasks' }
+const TAB_LABELS = { details: 'Details', capabilities: 'Capabilities', memory: 'Memory & schedules', tasks: 'Tasks' }
 
 // The Bot's permission preset, from the presets DeepSeek Harness offers.
 function PermissionRow({ bot, roster, actions, run }) {
@@ -95,7 +95,7 @@ function About({ text, title = 'About', label, placeholder, onSave }) {
   return h('div', null,
     h('div', { className: 'bt-section-title' }, t(title)),
     field
-      ? h(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: 'bt-input bt-input-area', onSave: save, onDone: () => setEditing(false) })
+      ? h(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: 'bt-input bt-input-area bt-about-input', onSave: save, onDone: () => setEditing(false) })
       : h('div', {
           ref: body, className: 'bt-about', 'data-open': open || undefined,
           ...(onSave ? { role: 'button', tabIndex: 0, title: t('Edit'), 'data-editable': '', onClick: edit, onKeyDown: (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setEditing(true) } } } : {}),
@@ -155,9 +155,14 @@ function fallbackToolsFromRoster(bot, roster) {
     })
 }
 
-// Unified Equipment Panel for the first-level Bot view: Skills, Tools & MCP/Plugins,
+const SKILL_PREVIEW_LIMIT = 4
+const TOOL_PREVIEW_LIMIT = 4
+const DSH_GROUP_THRESHOLD = 3
+const CONFLICT_COLLAPSE_THRESHOLD = 4
+
+// Unified Equipment Panel for the Bot drawer: Skills, Tools & MCP/Plugins,
 // Runtime Summary, and collapsible Security & External details.
-export function BotEquipmentPanel({ bot, roster, actions, run, describeData = null }) {
+export function BotEquipmentPanel({ bot, roster, actions, run, describeData = null, sections = 'all' }) {
   const botId = bot?.id
   const readOnly = Boolean(roster?.readOnly)
   const isMainBot = isMainOf(roster, botId)
@@ -167,6 +172,12 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
   const [accessBusy, setAccessBusy] = useState(false)
   const [accessError, setAccessError] = useState('')
   const [newCapDraft, setNewCapDraft] = useState(null)
+  const [skillQuery, setSkillQuery] = useState('')
+  const [skillsActiveOnly, setSkillsActiveOnly] = useState(false)
+  const [dshSkillsOpen, setDshSkillsOpen] = useState(false)
+  const [skillsExpanded, setSkillsExpanded] = useState(false)
+  const [toolsExpanded, setToolsExpanded] = useState(false)
+  const [conflictOpen, setConflictOpen] = useState(false)
   const [securityOpen, setSecurityOpen] = useState(false)
   const pendingCaps = useRef(new Map())
   const [, redraw] = useState(0)
@@ -179,6 +190,13 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
 
   useEffect(() => {
     setNewCapDraft(null)
+    setSkillQuery('')
+    setSkillsActiveOnly(false)
+    setDshSkillsOpen(false)
+    setSkillsExpanded(false)
+    setToolsExpanded(false)
+    setConflictOpen(false)
+    setSecurityOpen(false)
   }, [botId])
 
   useEffect(() => {
@@ -295,13 +313,55 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
 
   const sourceBadge = (source) => source === 'dsh' ? 'DSH' : source === 'builtin' ? t('Built-in') : t('Custom')
 
-  return h('div', { className: 'bt-equip' },
+  const describeSkill = (skill) => {
+    const isDsh = skill.source === 'dsh'
+    const dimmed = isDsh && !dshSkillsInherited
+    const savedMode = skill.mode === 'always' || skill.mode === 'catalog' ? skill.mode : 'off'
+    const currentMode = isDsh
+      ? (dimmed ? 'off' : savedMode)
+      : (pendingCaps.current.get(skill.name)?.desired ?? savedMode)
+    const blockedNote = isDsh && dimmed
+      ? t('Blocked by DSH skills toggle.')
+      : (skill.blockedReason === 'dshAccess.skills is disabled'
+          ? t('Blocked by DSH skills toggle.')
+          : skill.blockedReason)
+    return { isDsh, dimmed, savedMode, currentMode, blockedNote }
+  }
+
+  const showCapabilities = sections === 'all' || sections === 'capabilities'
+  const showRuntime = sections === 'all' || sections === 'runtime'
+  const activeSkillCount = skills.filter(s => describeSkill(s).currentMode !== 'off').length
+  const dshSkills = skills.filter(s => s.source === 'dsh')
+  const groupDshSeparately = dshSkills.length > DSH_GROUP_THRESHOLD
+  const editableSkills = groupDshSeparately ? skills.filter(s => s.source !== 'dsh') : skills
+  const normalizedSkillQuery = skillQuery.trim().toLowerCase()
+  const matchesSkill = skill => (
+    (!normalizedSkillQuery || skill.name.toLowerCase().includes(normalizedSkillQuery))
+    && (!skillsActiveOnly || describeSkill(skill).currentMode !== 'off')
+  )
+  const filteredEditable = editableSkills.filter(matchesSkill)
+  const filteredDsh = groupDshSeparately ? dshSkills.filter(matchesSkill) : []
+  const filteringSkills = normalizedSkillQuery !== '' || skillsActiveOnly
+  const visibleSkills = skillsExpanded || filteringSkills || filteredEditable.length <= SKILL_PREVIEW_LIMIT
+    ? filteredEditable
+    : filteredEditable.slice(0, SKILL_PREVIEW_LIMIT)
+  const scrollSkills = (skillsExpanded || filteringSkills) && visibleSkills.length > SKILL_PREVIEW_LIMIT
+  const dshExpanded = dshSkillsOpen || normalizedSkillQuery !== ''
+  const visibleTools = toolsExpanded || tools.length <= TOOL_PREVIEW_LIMIT
+    ? tools
+    : tools.slice(0, TOOL_PREVIEW_LIMIT)
+  const scrollTools = toolsExpanded && visibleTools.length > TOOL_PREVIEW_LIMIT
+  const collapseConflicts = hardConflictTools.length > CONFLICT_COLLAPSE_THRESHOLD
+
+  return h('div', { className: 'bt-equip', 'data-sections': sections },
     accessError ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, accessError) : null,
 
     // 2A. Unified Skills
-    h('section', { className: 'bt-equip-section', 'data-equip-section': 'skills' },
+    showCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'skills' },
       h('div', { className: 'bt-equip-head' },
-        h('span', { className: 'bt-section-title' }, t('Skills')),
+        h('span', { className: 'bt-equip-title-wrap' },
+          h('span', { className: 'bt-section-title' }, t('Skills')),
+          skills.length > 0 ? h('span', { className: 'bt-tag' }, `${activeSkillCount}/${skills.length}`) : null),
         h('div', { className: 'bt-equip-head-actions' },
           h('label', { className: 'bt-equip-inline-toggle' },
             h('span', { className: 'bt-equip-inline-label' }, t('Inherit DSH skills')),
@@ -317,6 +377,32 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
             disabled: !canCreateCap,
             onClick: () => toggleNewCap('skill'),
           }, h(PlusIcon), t('New Skill')))),
+      skills.length > SKILL_PREVIEW_LIMIT
+        ? h('div', { className: 'bt-equip-toolbar' },
+            h('div', { className: 'bt-equip-search' },
+              h(SearchIcon),
+              h('input', {
+                type: 'search',
+                value: skillQuery,
+                placeholder: t('Search skills…'),
+                'aria-label': t('Search skills…'),
+                onChange: event => setSkillQuery(event.target.value),
+              }),
+              skillQuery !== ''
+                ? h('button', {
+                    type: 'button',
+                    className: 'bt-equip-search-clear',
+                    'aria-label': t('Clear search'),
+                    onClick: () => setSkillQuery(''),
+                  }, h(CloseIcon))
+                : null),
+            h('button', {
+              type: 'button',
+              className: 'bt-equip-filter',
+              'aria-pressed': skillsActiveOnly,
+              onClick: () => setSkillsActiveOnly(value => !value),
+            }, t('Enabled ({count})', { count: activeSkillCount })))
+        : null,
       newCapDraft?.kind === 'skill' && canCreateCap
         ? h(CapabilityForm, {
             draft: newCapDraft,
@@ -331,46 +417,77 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
         : null,
       skills.length === 0
         ? h('div', { className: 'bt-set-hint' }, t('No skills reported.'))
-        : h('div', { className: 'bt-equip-list', role: 'list' },
-            skills.map((skill) => {
-              const isDsh = skill.source === 'dsh'
-              const dimmed = isDsh && !dshSkillsInherited
-              const savedMode = skill.mode === 'always' || skill.mode === 'catalog' ? skill.mode : 'off'
-              const currentMode = isDsh
-                ? (dimmed ? 'off' : savedMode)
-                : (pendingCaps.current.get(skill.name)?.desired ?? savedMode)
-              const options = skill.source === 'builtin'
-                ? [['catalog', 'In catalog'], ['off', 'Off']]
-                : [['always', 'Always on'], ['catalog', 'In catalog'], ['off', 'Off']]
-              const rowDisabled = isDsh ? true : capLocked
-              const blockedNote = isDsh && dimmed
-                ? t('Blocked by DSH skills toggle.')
-                : (skill.blockedReason === 'dshAccess.skills is disabled'
-                    ? t('Blocked by DSH skills toggle.')
-                    : skill.blockedReason)
-              return h('div', {
-                key: `${skill.source}:${skill.id}`,
-                role: 'listitem',
-                className: 'bt-equip-row',
-                'data-skill-source': skill.source,
-                'data-dimmed': dimmed ? 'true' : undefined,
-              },
-              h('div', { className: 'bt-equip-row-top' },
-                h('span', { className: 'bt-equip-name' }, skill.name),
-                h('span', { className: 'bt-tag bt-equip-badge', 'data-source': skill.source }, sourceBadge(skill.source))),
-              blockedNote ? h('span', { className: 'bt-set-hint' }, blockedNote) : null,
-              h(Segmented, { label: skill.name, value: currentMode },
-                options.map(([value, label]) => h('button', {
-                  key: value,
-                  type: 'button',
-                  'aria-pressed': currentMode === value,
-                  disabled: rowDisabled,
-                  onClick: isDsh ? undefined : () => setCapMode(skill.name, savedMode, value),
-                }, t(label)))))
-            }))),
+        : (filteredEditable.length === 0 && filteredDsh.length === 0)
+            ? h('div', { className: 'bt-set-hint' }, t('No matching skills.'))
+            : h(Fragment, null,
+                filteredEditable.length > 0
+                  ? h('div', { className: scrollSkills ? 'bt-equip-list bt-equip-list-scroll' : 'bt-equip-list', role: 'list' },
+                      visibleSkills.map((skill) => {
+                        const { isDsh, dimmed, savedMode, currentMode, blockedNote } = describeSkill(skill)
+                        const options = skill.source === 'builtin'
+                          ? [['catalog', 'In catalog'], ['off', 'Off']]
+                          : [['always', 'Always on'], ['catalog', 'In catalog'], ['off', 'Off']]
+                        const rowDisabled = isDsh ? true : capLocked
+                        return h('div', {
+                          key: `${skill.source}:${skill.id}`,
+                          role: 'listitem',
+                          className: 'bt-equip-row bt-equip-skill-row',
+                          'data-skill-source': skill.source,
+                          'data-dimmed': dimmed ? 'true' : undefined,
+                        },
+                        h('div', { className: 'bt-equip-skill-info' },
+                          h('div', { className: 'bt-equip-row-top' },
+                            h('span', { className: 'bt-equip-name', title: skill.name }, skill.name),
+                            h('span', { className: 'bt-tag bt-equip-badge', 'data-source': skill.source }, sourceBadge(skill.source))),
+                          blockedNote ? h('span', { className: 'bt-set-hint' }, blockedNote) : null),
+                        h(Segmented, { label: skill.name, value: currentMode, className: 'bt-seg-compact' },
+                          options.map(([value, label]) => h('button', {
+                            key: value,
+                            type: 'button',
+                            'aria-pressed': currentMode === value,
+                            disabled: rowDisabled,
+                            onClick: isDsh ? undefined : () => setCapMode(skill.name, savedMode, value),
+                          }, t(label)))))
+                      }))
+                  : null,
+                !filteringSkills && filteredEditable.length > SKILL_PREVIEW_LIMIT
+                  ? h('button', {
+                      type: 'button',
+                      className: 'bt-more bt-equip-more',
+                      'aria-expanded': skillsExpanded,
+                      onClick: () => setSkillsExpanded(value => !value),
+                    }, skillsExpanded ? t('Show less') : t('Show all ({count})', { count: filteredEditable.length }))
+                  : null,
+                groupDshSeparately && (!filteringSkills || filteredDsh.length > 0)
+                  ? h('div', { className: 'bt-equip-sec-wrap', 'data-equip-block': 'dsh-skills' },
+                      h('button', {
+                        type: 'button',
+                        className: 'bt-equip-toggle',
+                        'aria-expanded': dshExpanded,
+                        onClick: () => setDshSkillsOpen(value => !value),
+                      },
+                      h('span', { className: 'bt-equip-toggle-label' },
+                        t('DSH inherited skills'),
+                        h('span', { className: 'bt-tag' }, filteringSkills ? `${filteredDsh.length}/${dshSkills.length}` : String(dshSkills.length)),
+                        h('span', { className: 'bt-tag bt-equip-badge', 'data-source': dshSkillsInherited ? 'dsh' : 'builtin' }, dshSkillsInherited ? t('Enabled') : t('Disabled'))),
+                      dshExpanded ? h(ChevronDownIcon) : h(ChevronRightIcon)),
+                      dshExpanded
+                        ? h('div', { className: 'bt-equip-block bt-equip-dsh-box' },
+                            !dshSkillsInherited ? h('span', { className: 'bt-set-hint' }, t('Blocked by DSH skills toggle.')) : null,
+                            h('div', { className: 'bt-access-inv bt-equip-skill-chips', role: 'list' },
+                              filteredDsh.map(skill => h('code', {
+                                key: `dsh:${skill.id}`,
+                                role: 'listitem',
+                                className: 'bt-equip-chip',
+                                'data-skill-source': 'dsh',
+                                'data-dimmed': !dshSkillsInherited ? 'true' : undefined,
+                                title: skill.name,
+                              }, skill.name))))
+                        : null)
+                  : null)) : null,
 
     // 2B. Unified Tools & MCP / Plugins
-    h('section', { className: 'bt-equip-section', 'data-equip-section': 'tools' },
+    showCapabilities ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'tools' },
       h('div', { className: 'bt-equip-head' },
         h('span', { className: 'bt-section-title' }, t('Tools & MCP')),
         h('div', { className: 'bt-equip-head-actions' },
@@ -410,8 +527,8 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
           : h('span', { className: 'bt-set-hint' }, equipment ? t('No governance tools reported.') : t('Loading…'))),
       tools.length === 0
         ? h('div', { className: 'bt-set-hint' }, t('No tools or MCP servers reported.'))
-        : h('div', { className: 'bt-equip-list', 'data-equip-block': 'tools', role: 'list' },
-            tools.map((tool) => {
+        : h('div', { className: scrollTools ? 'bt-equip-list bt-equip-list-scroll' : 'bt-equip-list', 'data-equip-block': 'tools', role: 'list' },
+            visibleTools.map((tool) => {
               const isCustom = tool.source === 'custom'
               const isUnapprovedStdio = isCustom && tool.kind === 'mcp' && tool.transport === 'stdio' && tool.approved === false
               const savedMode = tool.enabled ? 'always' : 'off'
@@ -451,15 +568,40 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
                     : void commitAccess(toggleTargetAccess(access, tool.id, next)),
                 })))
             })),
+      tools.length > TOOL_PREVIEW_LIMIT
+        ? h('button', {
+            type: 'button',
+            className: 'bt-more bt-equip-more',
+            'aria-expanded': toolsExpanded,
+            onClick: () => setToolsExpanded(value => !value),
+          }, toolsExpanded ? t('Show less') : t('Show all ({count})', { count: tools.length }))
+        : null,
       hardConflictTools.length > 0
-        ? h('div', { className: 'bt-equip-block', 'data-equip-block': 'hard-conflict' },
-            h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Blocked hard-conflict tools'))),
-            h('div', { className: 'bt-access-inv' },
-              hardConflictTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip bt-equip-chip-deny' }, tool))))
-        : null),
+        ? (collapseConflicts
+            ? h('div', { className: 'bt-equip-sec-wrap', 'data-equip-block': 'hard-conflict' },
+                h('button', {
+                  type: 'button',
+                  className: 'bt-equip-toggle',
+                  'aria-expanded': conflictOpen,
+                  onClick: () => setConflictOpen(value => !value),
+                },
+                h('span', { className: 'bt-equip-toggle-label' },
+                  t('Blocked hard-conflict tools'),
+                  h('span', { className: 'bt-tag' }, String(hardConflictTools.length))),
+                conflictOpen ? h(ChevronDownIcon) : h(ChevronRightIcon)),
+                conflictOpen
+                  ? h('div', { className: 'bt-equip-block' },
+                      h('div', { className: 'bt-access-inv' },
+                        hardConflictTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip bt-equip-chip-deny' }, tool))))
+                  : null)
+            : h('div', { className: 'bt-equip-block', 'data-equip-block': 'hard-conflict' },
+                h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Blocked hard-conflict tools'))),
+                h('div', { className: 'bt-access-inv' },
+                  hardConflictTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip bt-equip-chip-deny' }, tool)))))
+        : null) : null,
 
     // 3. Runtime Summary + Collapsible Security & External
-    h('section', { className: 'bt-equip-section', 'data-equip-section': 'runtime' },
+    showRuntime ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'runtime' },
       h('div', { className: 'bt-section-title' }, t('Runtime')),
       h('div', { className: 'bt-drawer-model' },
         h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Model'))),
@@ -514,7 +656,7 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
                   ? h('div', { className: 'bt-access-inv' },
                       edgeGrants.map(grant => h('code', { key: String(grant), className: 'bt-equip-chip' }, String(grant))))
                   : h('span', { className: 'bt-set-hint' }, t('No Edge grants configured.'))))
-          : null)))
+          : null)) : null)
 }
 
 // A group's face in its details: its first members side by side, each on a disc that
@@ -612,8 +754,9 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
   const cancelRename = () => { cancellingRename.current = true; setEditing(false) }
   useEscape(cancelRename, editing)
   const [error, setError] = useState('')
+  useEffect(() => { setTab('details') }, [sessionId])
   const bot = owner
-  const tabs = ['details']
+  const tabs = bot ? ['details', 'capabilities', 'memory'] : ['details']
   const activeTab = tabs.includes(tab) ? tab : 'details'
   const glide = useGlide(`${activeTab}:${tabs.join(',')}`, { axis: 'both', syncKey: tabs.map(key => t(TAB_LABELS[key])).join(',') })
   // The settings view comes in from the right and the overview back from the left; a
@@ -729,10 +872,15 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
               key: `about:${bot.id}`, title: 'Identity & Prompt', text: bot.instructions ?? '', label: t('Instructions'), placeholder: t('What this Bot is responsible for…'),
               onSave: instructions => run(actions.updateBot(bot.id, { instructions })),
             }),
-        h(BotEquipmentPanel, { key: `equip:${bot.id}`, bot, roster, actions, run, describeData }),
+        h(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run, describeData, sections: 'runtime' }),
+      ] : null,
+      bot && activeTab === 'capabilities' ? [
+        h(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run, describeData, sections: 'capabilities' }),
+      ] : null,
+      bot && activeTab === 'memory' ? [
         roster.memory === false ? null : h(MemoryRow, { key: 'memory', owner: { id: bot.id, name: bot.name }, actions }),
+        h(ScheduleSummary, { key: 'routines', bot, actions }),
         usage ? h('div', { key: 'usage' }, h('div', { className: 'bt-section-title' }, t('Usage')),
           h('div', { className: 'bt-kv' }, h('span', null, bot.name), h('span', null, usage))) : null,
-        h(ScheduleSummary, { key: 'routines', bot, actions }),
       ] : null)]
 }
