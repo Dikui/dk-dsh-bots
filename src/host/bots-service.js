@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
+import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess } from './bot-access-policy.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
 import { textOf } from './text.js'
@@ -865,6 +866,25 @@ export function createRtBackend(rt) {
     const mainBotIds = Array.isArray(rt.state?.mainBotIds) ? rt.state.mainBotIds : []
     const isMain = mainBotIds.includes(bot.id)
     const onlyMain = isMain && mainBotIds.length <= 1
+    let inspected = null
+    try {
+      inspected = await inspectBotDshCapabilities(rt, id)
+    } catch { /* fall back to roster-level view when live inspection is unavailable */ }
+    const equipment = inspected?.equipment
+      ? {
+          ...inspected.equipment,
+          ...(typeof rt.isMain !== 'function'
+            ? { governanceTools: isMain ? [...MAIN_GOVERNANCE_TOOLS] : [...NORMAL_GOVERNANCE_TOOLS] }
+            : {}),
+        }
+      : null
+    const dshAccess = inspected?.dshAccess ?? normalizeDshAccess(bot.dshAccess)
+    const rawSecrets = typeof rt.secretsView === 'function' ? rt.secretsView() : []
+    const secretsInScope = Array.isArray(rawSecrets)
+      ? rawSecrets
+          .filter(entry => typeof entry?.name === 'string' && entry.name !== '' && (entry.scope === 'all' || (Array.isArray(entry.scope) && entry.scope.includes(bot.id))))
+          .map(entry => entry.name)
+      : []
     return {
       bot: {
         id: bot.id,
@@ -885,22 +905,25 @@ export function createRtBackend(rt) {
         hidden: bot.hidden === true,
         capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
         packs: Array.isArray(bot.packs) ? [...bot.packs] : [],
+        dshAccess,
       },
       models,
       defaultModel: rt.cachedDefault?.() ?? rt.defaultRef?.() ?? null,
       permissions: rt.permissionCatalog?.() ?? null,
       capabilities,
+      equipment,
+      secretsInScope,
       memoryEnabled: Boolean(rt.memoryEnabled && typeof rt.memoryEndpoint === 'function'),
       schedulesAvailable: typeof rt.scheduleEndpoint === 'function',
     }
   }
 
-const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraDirs', 'isMain'])
+const RESTRICTED_SETTINGS_KEYS = Object.freeze(['permission', 'workDir', 'extraDirs', 'isMain', 'dshAccess'])
 
   async function updateBotSettings(botId, patch = {}) {
     const { id, bot } = await requireWritableBot(botId)
     if (patch && typeof patch === 'object' && RESTRICTED_SETTINGS_KEYS.some(key => Object.hasOwn(patch, key) && patch[key] !== undefined)) {
-      throw backendError('Permission, workspace directories, and Main Bot role can only be changed on the desktop host.', 'bot/refused', 403)
+      throw backendError('Permission, workspace directories, DSH access, and Main Bot role can only be changed on the desktop host.', 'bot/refused', 403)
     }
     const allowedKeys = [
       'name', 'role', 'instructions', 'color', 'model', 'changeEngine',

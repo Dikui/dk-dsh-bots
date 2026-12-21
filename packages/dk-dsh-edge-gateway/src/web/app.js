@@ -66,8 +66,8 @@ const FALLBACK_KIT = {
 const ICONS = {
   back: [['path', { d: 'M15 18l-6-6 6-6', stroke: 'currentColor', 'stroke-width': '2.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }]],
   refresh: [
-    ['path', { d: 'M20 11a8 8 0 1 0 2.3 5.7', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' }],
-    ['path', { d: 'M20 4v7h-7', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }],
+    ['path', { d: 'M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }],
+    ['path', { d: 'M21 3v5h-5', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }],
   ],
   sun: [
     ['circle', { cx: '12', cy: '12', r: '4.2', stroke: 'currentColor', 'stroke-width': '2', fill: 'none' }],
@@ -99,6 +99,23 @@ const ICONS = {
     ['circle', { cx: '12', cy: '12', r: '3.2', stroke: 'currentColor', 'stroke-width': '1.9', fill: 'none' }],
     ['path', { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z', stroke: 'currentColor', 'stroke-width': '1.6', fill: 'none' }],
   ],
+  chevronRight: [['path', { d: 'M9 6l6 6-6 6', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }]],
+  chevronDown: [['path', { d: 'M6 9l6 6 6-6', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }]],
+  shield: [['path', { d: 'M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6l7-3Z', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linejoin': 'round', fill: 'none' }]],
+  lock: [
+    ['rect', { x: '5', y: '11', width: '14', height: '9', rx: '2', stroke: 'currentColor', 'stroke-width': '1.9', fill: 'none' }],
+    ['path', { d: 'M8 11V8a4 4 0 0 1 8 0v3', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', fill: 'none' }],
+  ],
+  memory: [
+    ['path', { d: 'M6 4h9a3 3 0 0 1 3 3v13l-6-3-6 3V7a3 3 0 0 1 3-3Z', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linejoin': 'round', fill: 'none' }],
+  ],
+  clock: [
+    ['circle', { cx: '12', cy: '12', r: '9', stroke: 'currentColor', 'stroke-width': '1.9', fill: 'none' }],
+    ['path', { d: 'M12 7v5l3.5 2', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', fill: 'none' }],
+  ],
+  pencil: [
+    ['path', { d: 'M15.5 4.5l4 4L9 19H5v-4L15.5 4.5Z', stroke: 'currentColor', 'stroke-width': '1.9', 'stroke-linejoin': 'round', fill: 'none' }],
+  ],
 }
 
 const FEISHU_AUTH_ERRORS = new Map([
@@ -116,7 +133,19 @@ const STARTER_PROMPTS = [
   '分析我接下来发送的截图',
 ]
 
-const ROLE_PRESETS = ['产品经理', '架构师', '开发工程师', '代码审查', '测试工程师']
+const ROLE_PRESETS = ['产品经理', '架构师', '开发工程师', '代码审查员', '测试工程师']
+const PERMISSION_META = {
+  'read-only': { name: '只读', desc: '只读文件；任何修改都需审批。' },
+  'workspace-write': { name: '工作区', desc: '可修改工作区内文件；超出范围需你审批。' },
+  review: { name: '替我审批', desc: '工作区内可修改，超出范围由模型先审；不确定时问你。' },
+  'danger-full-access': { name: '完全访问', desc: '直接修改文件并运行命令，不再询问。' },
+}
+const DETAIL_VIEW_TITLES = {
+  overview: 'Bot 详情',
+  settings: '设置',
+  memory: '记忆',
+  schedules: '定时任务',
+}
 const DEFAULT_CHARACTER_COLORS = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'violet', 'magenta', 'gray', 'aurora']
 
 let markSerial = 0
@@ -416,7 +445,13 @@ const state = {
   pollTimer: null,
   toastTimer: null,
   syncingChat: false,
-  detailTab: 'general',
+  detailView: 'overview',
+  detailReturnView: 'overview',
+  detailAboutOpen: false,
+  detailAboutEditing: false,
+  detailSecurityOpen: false,
+  detailRenaming: false,
+  cancellingRename: false,
   detailEpoch: 0,
   botSettings: null,
   botMemory: null,
@@ -538,25 +573,77 @@ const els = {
   btnSendSteer: document.getElementById('btn-send-steer'),
 
   drawerDetail: document.getElementById('drawer-detail'),
+  drawerBody: document.getElementById('drawer-body'),
+  btnDetailBack: document.getElementById('btn-detail-back'),
+  detailHeadTitle: document.getElementById('detail-head-title'),
+  btnDetailSettings: document.getElementById('btn-detail-settings'),
   btnCloseDetail: document.getElementById('btn-close-detail'),
+  detailLoading: document.getElementById('detail-loading'),
+  detailError: document.getElementById('detail-error'),
+
+  detailViewOverview: document.getElementById('detail-view-overview'),
+  detailViewSettings: document.getElementById('detail-view-settings'),
+  detailViewMemory: document.getElementById('detail-view-memory'),
+  detailViewSchedules: document.getElementById('detail-view-schedules'),
+
   detailPokeBtn: document.getElementById('detail-poke-btn'),
   detailAvatar: document.getElementById('detail-avatar'),
+  detailNameBtn: document.getElementById('detail-name-btn'),
+  detailName: document.getElementById('detail-name'),
+  detailNameInput: document.getElementById('detail-name-input'),
+  detailMainChip: document.getElementById('detail-main-chip'),
+  detailRoleInput: document.getElementById('detail-role-input'),
+  detailMetaChips: document.getElementById('detail-meta-chips'),
+  btnBotNewPart: document.getElementById('btn-bot-new-part'),
+
+  detailAboutText: document.getElementById('detail-about-text'),
+  btnDetailAboutMore: document.getElementById('btn-detail-about-more'),
+  detailAboutEditor: document.getElementById('detail-about-editor'),
+  detailAboutInput: document.getElementById('detail-about-input'),
+  btnDetailAboutCancel: document.getElementById('btn-detail-about-cancel'),
+  btnDetailAboutSave: document.getElementById('btn-detail-about-save'),
+
+  equipInheritDshSkills: document.getElementById('equip-inherit-dsh-skills'),
+  equipSkillsList: document.getElementById('equip-skills-list'),
+  equipAccessMode: document.getElementById('equip-access-mode'),
+  equipRoleBadge: document.getElementById('equip-role-badge'),
+  equipGovernanceChips: document.getElementById('equip-governance-chips'),
+  equipToolsList: document.getElementById('equip-tools-list'),
+  equipConflictBlock: document.getElementById('equip-conflict-block'),
+  equipConflictChips: document.getElementById('equip-conflict-chips'),
+
+  equipModelSelect: document.getElementById('equip-model-select'),
+  equipEffortRow: document.getElementById('equip-effort-row'),
+  equipEffortSelect: document.getElementById('equip-effort-select'),
+  equipPermissionCard: document.getElementById('equip-permission-card'),
+  equipWorkdirBox: document.getElementById('equip-workdir-box'),
+  btnSecurityToggle: document.getElementById('btn-security-toggle'),
+  equipSecurityIcon: document.getElementById('equip-security-icon'),
+  equipSecurityChevron: document.getElementById('equip-security-chevron'),
+  equipSecurityBody: document.getElementById('equip-security-body'),
+  secRoleIdentity: document.getElementById('sec-role-identity'),
+  secSecretsScope: document.getElementById('sec-secrets-scope'),
+  secEdgeGrants: document.getElementById('sec-edge-grants'),
+
+  overviewMemorySection: document.getElementById('overview-memory-section'),
+  btnOverviewMemory: document.getElementById('btn-overview-memory'),
+  overviewMemoryIcon: document.getElementById('overview-memory-icon'),
+  overviewMemoryCount: document.getElementById('overview-memory-count'),
+  overviewMemoryChevron: document.getElementById('overview-memory-chevron'),
+  overviewSchedulesSection: document.getElementById('overview-schedules-section'),
+  overviewSchedulesTitle: document.getElementById('overview-schedules-title'),
+  overviewSchedulesBody: document.getElementById('overview-schedules-body'),
+
   btnToggleAvatarEditor: document.getElementById('btn-toggle-avatar-editor'),
+  settingsAvatar: document.getElementById('settings-avatar'),
+  settingsAvatarPencil: document.getElementById('settings-avatar-pencil'),
+  settingsHeroName: document.getElementById('settings-hero-name'),
+  settingsHeroSub: document.getElementById('settings-hero-sub'),
   avatarEditorPanel: document.getElementById('avatar-editor-panel'),
   btnAvatarReset: document.getElementById('btn-avatar-reset'),
   avatarShapeGrid: document.getElementById('avatar-shape-grid'),
   avatarColorGrid: document.getElementById('avatar-color-grid'),
-  detailName: document.getElementById('detail-name'),
-  detailMainChip: document.getElementById('detail-main-chip'),
-  detailRole: document.getElementById('detail-role'),
-  detailMetaChips: document.getElementById('detail-meta-chips'),
-  btnBotNewPart: document.getElementById('btn-bot-new-part'),
-  detailTabs: document.getElementById('detail-tabs'),
-  detailLoading: document.getElementById('detail-loading'),
-  detailError: document.getElementById('detail-error'),
-  detailPaneGeneral: document.getElementById('detail-pane-general'),
-  detailPaneCaps: document.getElementById('detail-pane-caps'),
-  detailPaneMemory: document.getElementById('detail-pane-memory'),
+
   botSetName: document.getElementById('bot-set-name'),
   botSetRole: document.getElementById('bot-set-role'),
   botRolePresets: document.getElementById('bot-role-presets'),
@@ -566,11 +653,22 @@ const els = {
   botSetEffort: document.getElementById('bot-set-effort'),
   botSetWorkdir: document.getElementById('bot-set-workdir'),
   btnSaveBotGeneral: document.getElementById('btn-save-bot-general'),
+  botCapLibrary: document.getElementById('bot-cap-library'),
+  botDshAccessCard: document.getElementById('bot-dsh-access-card'),
+  settingsMemoryCard: document.getElementById('settings-memory-card'),
+  btnSettingsMemory: document.getElementById('btn-settings-memory'),
+  settingsMemoryCount: document.getElementById('settings-memory-count'),
+  settingsMemoryChevron: document.getElementById('settings-memory-chevron'),
+  settingsSchedulesCard: document.getElementById('settings-schedules-card'),
+  btnSettingsSchedules: document.getElementById('btn-settings-schedules'),
+  settingsSchedulesCount: document.getElementById('settings-schedules-count'),
+  settingsSchedulesChevron: document.getElementById('settings-schedules-chevron'),
   botToggleMain: document.getElementById('bot-toggle-main'),
   botMainHint: document.getElementById('bot-main-hint'),
   botTogglePinned: document.getElementById('bot-toggle-pinned'),
-  botPermissionList: document.getElementById('bot-permission-list'),
-  botCapLibrary: document.getElementById('bot-cap-library'),
+  btnSettingsNewPart: document.getElementById('btn-settings-new-part'),
+  settingsNewPartChevron: document.getElementById('settings-newpart-chevron'),
+
   botMemorySection: document.getElementById('bot-memory-section'),
   botMemScope: document.getElementById('bot-mem-scope'),
   botMemInput: document.getElementById('bot-mem-input'),
@@ -595,6 +693,8 @@ const els = {
 
 function hydrateIcons() {
   els.btnBack.replaceChildren(makeIcon('back'))
+  els.btnDetailBack.replaceChildren(makeIcon('back'))
+  els.btnDetailSettings.replaceChildren(makeIcon('settings'))
   els.btnRefreshList.replaceChildren(makeIcon('refresh'))
   els.btnSyncChat.replaceChildren(makeIcon('refresh'))
   els.btnOpenDetail.replaceChildren(makeIcon('info'))
@@ -604,6 +704,14 @@ function hydrateIcons() {
   els.tabIconBots.replaceChildren(makeIcon('bots'))
   els.tabIconInbox.replaceChildren(makeIcon('inbox'))
   els.tabIconSettings.replaceChildren(makeIcon('settings'))
+  els.equipSecurityIcon.replaceChildren(makeIcon('shield'))
+  els.equipSecurityChevron.replaceChildren(makeIcon('chevronRight'))
+  els.overviewMemoryIcon.replaceChildren(makeIcon('memory'))
+  els.overviewMemoryChevron.replaceChildren(makeIcon('chevronRight'))
+  els.settingsAvatarPencil.replaceChildren(makeIcon('pencil'))
+  els.settingsMemoryChevron.replaceChildren(makeIcon('chevronRight'))
+  els.settingsSchedulesChevron.replaceChildren(makeIcon('chevronRight'))
+  els.settingsNewPartChevron.replaceChildren(makeIcon('chevronRight'))
   updateThemeUI()
 }
 
@@ -1370,18 +1478,175 @@ function setDetailError(message = '') {
   els.detailError.hidden = !message
 }
 
-function setDetailTab(tab) {
-  state.detailTab = tab
-  els.detailPaneGeneral.hidden = tab !== 'general'
-  els.detailPaneCaps.hidden = tab !== 'caps'
-  els.detailPaneMemory.hidden = tab !== 'memory'
-  for (const btn of els.detailTabs.querySelectorAll('button[data-detail-tab]')) {
-    btn.classList.toggle('active', btn.dataset.detailTab === tab)
-  }
+function setDetailView(view, { returnTo } = {}) {
+  const next = Object.hasOwn(DETAIL_VIEW_TITLES, view) ? view : 'overview'
+  if (returnTo !== undefined) state.detailReturnView = returnTo
+  else if (next === 'overview') state.detailReturnView = 'overview'
+  state.detailView = next
+  els.detailViewOverview.hidden = next !== 'overview'
+  els.detailViewSettings.hidden = next !== 'settings'
+  els.detailViewMemory.hidden = next !== 'memory'
+  els.detailViewSchedules.hidden = next !== 'schedules'
+  els.btnDetailBack.hidden = next === 'overview'
+  els.btnDetailSettings.hidden = next !== 'overview'
+  els.detailHeadTitle.textContent = DETAIL_VIEW_TITLES[next]
+  if (els.drawerBody) els.drawerBody.scrollTop = 0
+
   const botId = state.activeBotId
-  if (tab === 'memory' && botId && (state.memoryLoadedFor !== botId || state.schedulesLoadedFor !== botId)) {
+  if ((next === 'memory' || next === 'schedules') && botId && (state.memoryLoadedFor !== botId || state.schedulesLoadedFor !== botId)) {
     void loadBotMemoryAndSchedules(botId)
   }
+}
+
+function normalizeClientDshAccess(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const cleanList = list => Array.isArray(list)
+    ? [...new Set(list.filter(item => typeof item === 'string').map(item => item.trim()).filter(Boolean))]
+    : []
+  return {
+    mode: src.mode === 'restrict' ? 'restrict' : 'inherit',
+    skills: src.skills !== false,
+    deny: cleanList(src.deny),
+    allow: cleanList(src.allow),
+  }
+}
+
+function resolveEquipment(settings) {
+  if (settings?.equipment && typeof settings.equipment === 'object') {
+    return settings.equipment
+  }
+  const b = settings?.bot ?? activeBot() ?? {}
+  const lib = Array.isArray(settings?.capabilities) ? settings.capabilities : []
+  const attached = new Set(Array.isArray(b.capabilities) ? b.capabilities : [])
+  const catalog = new Set(Array.isArray(b.packs) ? b.packs : [])
+  const access = normalizeClientDshAccess(b.dshAccess)
+  const skills = lib
+    .filter(item => item?.kind === 'skill')
+    .sort((a, z) => String(a.name).localeCompare(String(z.name)))
+    .map(item => ({
+      id: item.name,
+      name: item.name,
+      source: item.builtin ? 'builtin' : 'custom',
+      mode: attached.has(item.name) ? 'always' : catalog.has(item.name) ? 'catalog' : 'off',
+      effective: attached.has(item.name) || catalog.has(item.name),
+    }))
+  const tools = lib
+    .filter(item => item?.kind === 'mcp')
+    .sort((a, z) => String(a.name).localeCompare(String(z.name)))
+    .map(item => ({
+      id: item.name,
+      name: item.name,
+      kind: 'mcp',
+      source: 'custom',
+      enabled: attached.has(item.name) || catalog.has(item.name),
+      approved: item.transport === 'streamable-http' ? true : item.approved !== false,
+      transport: item.transport === 'streamable-http' ? 'streamable-http' : 'stdio',
+    }))
+  return {
+    governanceTools: [],
+    hardConflictTools: [],
+    dshSkillsInherited: access.skills !== false,
+    skills,
+    tools,
+  }
+}
+
+function localizePermission(value, catalog) {
+  const known = value ? PERMISSION_META[value] : null
+  const option = Array.isArray(catalog?.options)
+    ? catalog.options.find(item => item?.value === value)
+    : null
+  return {
+    name: known?.name || option?.name || value || '默认',
+    desc: known?.desc || option?.description || '',
+    danger: value === 'danger-full-access',
+  }
+}
+
+function sourceBadgeLabel(source) {
+  if (source === 'dsh') return 'DSH'
+  if (source === 'builtin') return '内置'
+  return '自定义'
+}
+
+function formatBlockedSkillReason(reason, dimmed) {
+  if (dimmed || reason === 'dshAccess.skills is disabled') return '已由“继承 DSH 技能”开关停用。'
+  if (reason === 'dshAccess.mode is restrict') return '当前为限制模式，已停用 DSH 技能。'
+  if (reason === 'skill tool is denied by dshAccess.deny') return '已被 dshAccess.deny 规则禁用。'
+  if (reason === 'Built-in catalog skills require catalog mode') return '内置技能仅支持清单模式。'
+  return typeof reason === 'string' ? reason : ''
+}
+
+function appendCodeChips(container, items, { emptyText = '暂无', danger = false } = {}) {
+  container.replaceChildren()
+  if (!Array.isArray(items) || items.length === 0) {
+    const empty = document.createElement('span')
+    empty.className = 'set-row-desc'
+    empty.textContent = emptyText
+    container.append(empty)
+    return
+  }
+  for (const item of items) {
+    const code = document.createElement('code')
+    code.className = danger ? 'equip-chip equip-chip-deny' : 'equip-chip'
+    code.textContent = String(item)
+    container.append(code)
+  }
+}
+
+function populateModelSelect(selectEl, settings, currentModel) {
+  selectEl.replaceChildren()
+  const defOpt = document.createElement('option')
+  defOpt.value = ''
+  defOpt.textContent = settings?.defaultModel ? `跟随默认 (${settings.defaultModel})` : '跟随默认模型'
+  selectEl.append(defOpt)
+
+  const models = Array.isArray(settings?.models) ? settings.models : []
+  const seenRefs = new Set()
+  for (const m of models) {
+    if (!m?.ref || seenRefs.has(m.ref)) continue
+    seenRefs.add(m.ref)
+    const opt = document.createElement('option')
+    opt.value = m.ref
+    const prov = m.providerName ? `${m.providerName} · ` : ''
+    opt.textContent = `${prov}${m.name || m.id}${m.needsKey ? '（未配 Key）' : ''}`
+    selectEl.append(opt)
+  }
+  if (currentModel && !seenRefs.has(currentModel)) {
+    const customOpt = document.createElement('option')
+    customOpt.value = currentModel
+    customOpt.textContent = `${currentModel}（当前）`
+    selectEl.append(customOpt)
+  }
+  selectEl.value = currentModel || ''
+}
+
+function populateEffortSelect(rowEl, selectEl, settings, modelRef, currentEffort) {
+  const models = Array.isArray(settings?.models) ? settings.models : []
+  const targetRef = modelRef || settings?.bot?.appliedModel || settings?.defaultModel || ''
+  const entry = models.find(m => m.ref === targetRef)
+  const efforts = Array.isArray(entry?.reasoning?.efforts) ? entry.reasoning.efforts : []
+  if (efforts.length === 0) {
+    rowEl.hidden = true
+    selectEl.replaceChildren()
+    return
+  }
+  rowEl.hidden = false
+  selectEl.replaceChildren()
+  const defOpt = document.createElement('option')
+  defOpt.value = ''
+  defOpt.textContent = '默认'
+  selectEl.append(defOpt)
+  for (const eff of efforts) {
+    const id = typeof eff === 'string' ? eff : eff?.id
+    const label = typeof eff === 'string' ? eff : (eff?.label || eff?.name || id)
+    if (!id) continue
+    const opt = document.createElement('option')
+    opt.value = id
+    opt.textContent = label
+    selectEl.append(opt)
+  }
+  selectEl.value = currentEffort || ''
 }
 
 function syncBotSummaryFromSettings(settings) {
@@ -1405,18 +1670,28 @@ function syncBotSummaryFromSettings(settings) {
   if (state.activeBotId === b.id) updateChatHeader()
 }
 
-function renderDetailHero() {
+function renderOverviewHero() {
   const bot = state.botSettings?.bot ?? activeBot()
   if (!bot) return
+  const readOnly = !state.writable
   const running = isBotRunningNow(activeBot() ?? bot)
   els.detailAvatar.replaceChildren(createBotMarkElement(bot, {
     sizeClass: 'sz-68',
     markState: running ? 'working' : 'idle',
     isMain: Boolean(bot.isMain),
   }))
+
   els.detailName.textContent = bot.name
+  els.detailNameBtn.disabled = readOnly
+  els.detailNameBtn.hidden = state.detailRenaming
+  els.detailNameInput.hidden = !state.detailRenaming
+  if (!state.detailRenaming) els.detailNameInput.value = bot.name || ''
   els.detailMainChip.hidden = !bot.isMain
-  els.detailRole.textContent = bot.role || '已授权给当前成员的 DS-Bot 对话助理'
+
+  if (document.activeElement !== els.detailRoleInput) {
+    els.detailRoleInput.value = bot.role || ''
+  }
+  els.detailRoleInput.disabled = readOnly
 
   els.detailMetaChips.replaceChildren()
   const statusChip = document.createElement('span')
@@ -1429,6 +1704,310 @@ function renderDetailHero() {
     modelChip.className = 'bt-chip'
     modelChip.textContent = modelLabel
     els.detailMetaChips.append(modelChip)
+  }
+  els.btnBotNewPart.disabled = readOnly
+}
+
+function renderOverviewAbout() {
+  if (!state.botSettings?.bot) {
+    els.detailAboutEditor.hidden = true
+    els.btnDetailAboutMore.hidden = true
+    els.detailAboutText.hidden = false
+    els.detailAboutText.dataset.open = 'false'
+    els.detailAboutText.dataset.editable = 'false'
+    els.detailAboutText.textContent = '正在读取…'
+    return
+  }
+  const bot = state.botSettings.bot
+  const readOnly = !state.writable
+  const text = typeof bot.instructions === 'string' ? bot.instructions : ''
+  const showEditor = !readOnly && (state.detailAboutEditing || text === '')
+  els.detailAboutText.hidden = showEditor
+  els.detailAboutEditor.hidden = !showEditor
+  if (showEditor) {
+    els.btnDetailAboutMore.hidden = true
+    if (document.activeElement !== els.detailAboutInput) {
+      els.detailAboutInput.value = text
+    }
+    els.detailAboutInput.disabled = readOnly
+    els.btnDetailAboutSave.disabled = readOnly
+    els.btnDetailAboutCancel.hidden = text === ''
+    return
+  }
+  els.detailAboutText.textContent = text || '暂未填写职责说明。'
+  els.detailAboutText.dataset.open = state.detailAboutOpen ? 'true' : 'false'
+  els.detailAboutText.dataset.editable = readOnly ? 'false' : 'true'
+  const isLong = text.split('\n').length > 5 || text.length > 240
+  els.btnDetailAboutMore.hidden = !isLong
+  els.btnDetailAboutMore.textContent = state.detailAboutOpen ? '收起' : '展开'
+}
+
+function renderOverviewEquipment() {
+  const s = state.botSettings
+  if (!s?.bot) return
+  const b = s.bot
+  const readOnly = !state.writable
+  const isMain = Boolean(b.isMain)
+  const access = normalizeClientDshAccess(b.dshAccess)
+  const eq = resolveEquipment(s)
+  const dshSkillsInherited = eq.dshSkillsInherited !== false && access.skills !== false
+
+  // 2A. Unified Skills
+  els.equipInheritDshSkills.checked = dshSkillsInherited
+  els.equipInheritDshSkills.disabled = true
+  els.equipSkillsList.replaceChildren()
+  const skills = Array.isArray(eq.skills) ? eq.skills : []
+  if (skills.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'set-row-desc'
+    empty.textContent = '暂无技能。'
+    els.equipSkillsList.append(empty)
+  } else {
+    for (const skill of skills) {
+      const isDsh = skill.source === 'dsh'
+      const dimmed = isDsh && !dshSkillsInherited
+      const savedMode = skill.mode === 'always' || skill.mode === 'catalog' ? skill.mode : 'off'
+      const currentMode = isDsh ? (dimmed ? 'off' : savedMode) : savedMode
+      const row = document.createElement('div')
+      row.setAttribute('role', 'listitem')
+      row.className = 'equip-row'
+      row.dataset.skillSource = skill.source
+      if (dimmed) row.dataset.dimmed = 'true'
+
+      const top = document.createElement('div')
+      top.className = 'equip-row-top'
+      const nameEl = document.createElement('span')
+      nameEl.className = 'equip-name'
+      nameEl.textContent = skill.name
+      const badge = document.createElement('span')
+      badge.className = 'bt-chip equip-badge'
+      badge.dataset.source = skill.source
+      badge.textContent = sourceBadgeLabel(skill.source)
+      top.append(nameEl, badge)
+      row.append(top)
+
+      const blockedNote = formatBlockedSkillReason(skill.blockedReason, dimmed)
+      if (blockedNote) {
+        const hint = document.createElement('span')
+        hint.className = 'set-row-desc'
+        hint.textContent = blockedNote
+        row.append(hint)
+      }
+
+      const seg = document.createElement('div')
+      seg.className = 'cap-mode-seg'
+      const options = skill.source === 'builtin'
+        ? [{ id: 'catalog', label: '清单' }, { id: 'off', label: '关' }]
+        : [{ id: 'always', label: '常驻' }, { id: 'catalog', label: '清单' }, { id: 'off', label: '关' }]
+      for (const opt of options) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = currentMode === opt.id ? 'active' : ''
+        btn.setAttribute('aria-pressed', String(currentMode === opt.id))
+        btn.textContent = opt.label
+        btn.disabled = isDsh || readOnly
+        if (isDsh) btn.title = 'DSH 技能继承状态仅可在桌面端 DSH 修改'
+        btn.addEventListener('click', () => {
+          if (isDsh || readOnly || currentMode === opt.id) return
+          void updateBotCapability(skill.name, opt.id !== 'off', opt.id === 'catalog' ? 'catalog' : 'always')
+        })
+        seg.append(btn)
+      }
+      row.append(seg)
+      els.equipSkillsList.append(row)
+    }
+  }
+
+  // 2B. Unified Tools & MCP / Plugins
+  els.equipAccessMode.textContent = access.mode === 'restrict' ? '限制' : '继承'
+  els.equipRoleBadge.textContent = isMain ? '主 Bot' : '普通 Bot'
+  const governanceTools = Array.isArray(eq.governanceTools) ? eq.governanceTools : []
+  appendCodeChips(els.equipGovernanceChips, governanceTools, { emptyText: '暂无治理工具。' })
+
+  els.equipToolsList.replaceChildren()
+  const tools = Array.isArray(eq.tools) ? eq.tools : []
+  if (tools.length === 0) {
+    const empty = document.createElement('div')
+    empty.className = 'set-row-desc'
+    empty.textContent = '暂无工具或 MCP 服务。'
+    els.equipToolsList.append(empty)
+  } else {
+    for (const tool of tools) {
+      const isCustom = tool.source === 'custom'
+      const isUnapprovedStdio = isCustom && tool.kind === 'mcp' && tool.transport === 'stdio' && tool.approved === false
+      const row = document.createElement('div')
+      row.setAttribute('role', 'listitem')
+      row.className = 'equip-row equip-tool-row'
+      row.dataset.toolSource = tool.source
+      row.dataset.toolKind = tool.kind
+
+      const info = document.createElement('div')
+      info.className = 'equip-tool-info'
+      const top = document.createElement('div')
+      top.className = 'equip-row-top'
+      const nameEl = document.createElement('span')
+      nameEl.className = 'equip-name'
+      nameEl.textContent = tool.name
+      const kindBadge = document.createElement('span')
+      kindBadge.className = 'bt-chip'
+      kindBadge.textContent = tool.kind === 'mcp' ? 'MCP' : '插件'
+      const srcBadge = document.createElement('span')
+      srcBadge.className = 'bt-chip equip-badge'
+      srcBadge.dataset.source = tool.source
+      srcBadge.textContent = sourceBadgeLabel(tool.source)
+      top.append(nameEl, kindBadge, srcBadge)
+      info.append(top)
+      if (isUnapprovedStdio) {
+        const hint = document.createElement('span')
+        hint.className = 'set-row-desc'
+        hint.textContent = '需要批准（请前往桌面端允许）'
+        info.append(hint)
+      }
+
+      const controls = document.createElement('div')
+      controls.className = 'equip-tool-controls'
+      const label = document.createElement('label')
+      label.className = 'toggle-switch toggle-switch-sm'
+      label.setAttribute('aria-label', tool.name)
+      if (!isCustom) label.title = 'DSH 访问权限仅可在桌面端 DSH 修改'
+      const input = document.createElement('input')
+      input.type = 'checkbox'
+      input.checked = tool.enabled === true
+      input.disabled = !isCustom || readOnly
+      input.addEventListener('change', () => {
+        if (!isCustom || readOnly) {
+          input.checked = tool.enabled === true
+          return
+        }
+        const nextChecked = input.checked
+        void updateBotCapability(tool.id, nextChecked, nextChecked ? 'always' : undefined)
+      })
+      const track = document.createElement('span')
+      track.className = 'toggle-track'
+      label.append(input, track)
+      controls.append(label)
+
+      row.append(info, controls)
+      els.equipToolsList.append(row)
+    }
+  }
+
+  const hardConflictTools = Array.isArray(eq.hardConflictTools) ? eq.hardConflictTools : []
+  els.equipConflictBlock.hidden = hardConflictTools.length === 0
+  appendCodeChips(els.equipConflictChips, hardConflictTools, { danger: true })
+
+  // 3. Runtime Summary & Collapsible Security
+  populateModelSelect(els.equipModelSelect, s, b.model || '')
+  els.equipModelSelect.disabled = readOnly
+  populateEffortSelect(els.equipEffortRow, els.equipEffortSelect, s, b.model || '', b.effort || '')
+  els.equipEffortSelect.disabled = readOnly
+
+  const currentPerm = b.permission || s.permissions?.defaultPreset || ''
+  const perm = localizePermission(currentPerm, s.permissions)
+  els.equipPermissionCard.replaceChildren()
+  const permIcon = document.createElement('span')
+  permIcon.className = 'equip-inline-icon equip-perm-icon'
+  permIcon.append(makeIcon(currentPerm === 'read-only' ? 'lock' : 'shield'))
+  const permCopy = document.createElement('div')
+  permCopy.className = 'equip-perm-copy'
+  const permName = document.createElement('div')
+  permName.className = perm.danger ? 'equip-perm-name is-danger' : 'equip-perm-name'
+  permName.textContent = perm.name
+  permCopy.append(permName)
+  if (perm.desc) {
+    const permDesc = document.createElement('div')
+    permDesc.className = 'equip-perm-desc'
+    permDesc.textContent = perm.desc
+    permCopy.append(permDesc)
+  }
+  els.equipPermissionCard.append(permIcon, permCopy)
+
+  els.equipWorkdirBox.replaceChildren()
+  const workDir = typeof b.workDir === 'string' && b.workDir.trim() ? b.workDir.trim() : ''
+  const mainDir = document.createElement('div')
+  mainDir.className = workDir ? 'equip-workdir-path' : 'set-row-desc'
+  mainDir.textContent = workDir || '默认团队工作区'
+  els.equipWorkdirBox.append(mainDir)
+  const extras = Array.isArray(b.extraDirs) ? b.extraDirs.filter(d => typeof d === 'string' && d.trim()) : []
+  if (extras.length > 0) {
+    const extraChips = document.createElement('div')
+    extraChips.className = 'equip-chips'
+    appendCodeChips(extraChips, extras)
+    els.equipWorkdirBox.append(extraChips)
+  }
+
+  els.btnSecurityToggle.setAttribute('aria-expanded', String(state.detailSecurityOpen))
+  els.equipSecurityBody.hidden = !state.detailSecurityOpen
+  els.equipSecurityChevron.replaceChildren(makeIcon(state.detailSecurityOpen ? 'chevronDown' : 'chevronRight'))
+  els.secRoleIdentity.textContent = isMain ? '主 Bot' : '普通 Bot'
+  appendCodeChips(els.secSecretsScope, s.secretsInScope, { emptyText: '未授权密钥' })
+  appendCodeChips(els.secEdgeGrants, s.edgeGrants, { emptyText: '未配置 Edge 授权。' })
+}
+
+function renderOverviewMemoryAndSchedules() {
+  const s = state.botSettings
+  const memHidden = s?.memoryEnabled === false
+  els.overviewMemorySection.hidden = memHidden
+  els.settingsMemoryCard.hidden = memHidden
+  if (!memHidden) {
+    let memText = '加载中…'
+    if (state.botMemory) {
+      if (!state.botMemory.enabled) memText = '未开启记忆功能'
+      else {
+        const count = Array.isArray(state.botMemory.entries) ? state.botMemory.entries.length : 0
+        memText = count === 0 ? '尚未保存任何内容' : `${count} 条`
+      }
+    }
+    els.overviewMemoryCount.textContent = memText
+    els.settingsMemoryCount.textContent = memText
+  }
+
+  const sched = state.botSchedules
+  const activeTasks = sched?.available && Array.isArray(sched.tasks)
+    ? sched.tasks.filter(task => task.status === 'active' || task.status === 'enabled' || (!task.status && task.state !== 'paused' && task.state !== 'ended'))
+    : []
+  els.overviewSchedulesTitle.textContent = activeTasks.length > 0 ? `定时任务 · ${activeTasks.length}` : '定时任务'
+  els.settingsSchedulesCount.textContent = !sched
+    ? '加载中…'
+    : !sched.available
+      ? '调度器暂不可用'
+      : activeTasks.length === 0
+        ? '暂无活跃定时任务'
+        : `${activeTasks.length} 个活跃任务`
+
+  els.overviewSchedulesBody.replaceChildren()
+  if (sched && !sched.available) {
+    const line = document.createElement('span')
+    line.className = 'set-row-desc'
+    line.textContent = '当前中台调度器暂不可用。'
+    els.overviewSchedulesBody.append(line)
+    return
+  }
+  if (activeTasks.length === 0) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'equip-empty-link'
+    btn.textContent = !sched ? '加载定时任务…' : '还没有定时任务，添加一个'
+    btn.addEventListener('click', () => setDetailView('schedules', { returnTo: 'overview' }))
+    els.overviewSchedulesBody.append(btn)
+    return
+  }
+  for (const task of activeTasks.slice(0, 3)) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'equip-task-line'
+    const icon = document.createElement('span')
+    icon.className = 'equip-inline-icon'
+    icon.append(makeIcon('clock'))
+    const title = document.createElement('span')
+    title.className = 'equip-task-title'
+    title.textContent = task.title || '未命名任务'
+    const when = document.createElement('span')
+    when.className = 'equip-task-when'
+    when.textContent = formatScheduleTiming(task)
+    btn.append(icon, title, when)
+    btn.addEventListener('click', () => setDetailView('schedules', { returnTo: 'overview' }))
+    els.overviewSchedulesBody.append(btn)
   }
 }
 
@@ -1491,39 +2070,95 @@ function renderRolePresets(currentRole) {
   }
 }
 
-function renderEffortSelect(modelRef, currentEffort) {
-  const models = Array.isArray(state.botSettings?.models) ? state.botSettings.models : []
-  const targetRef = modelRef || state.botSettings?.bot?.appliedModel || state.botSettings?.defaultModel || ''
-  const entry = models.find(m => m.ref === targetRef)
-  const efforts = Array.isArray(entry?.reasoning?.efforts) ? entry.reasoning.efforts : []
-  if (efforts.length === 0) {
-    els.botSetEffortRow.hidden = true
-    els.botSetEffort.replaceChildren()
-    return
+function renderDshAccessSummaryCard(settings) {
+  els.botDshAccessCard.replaceChildren()
+  const b = settings?.bot ?? {}
+  const access = normalizeClientDshAccess(b.dshAccess)
+  const eq = resolveEquipment(settings)
+
+  const addRow = (label, valueEl) => {
+    const row = document.createElement('div')
+    row.className = 'dsh-access-row'
+    const left = document.createElement('span')
+    left.textContent = label
+    row.append(left, valueEl)
+    els.botDshAccessCard.append(row)
   }
-  els.botSetEffortRow.hidden = false
-  els.botSetEffort.replaceChildren()
-  const defOpt = document.createElement('option')
-  defOpt.value = ''
-  defOpt.textContent = '默认'
-  els.botSetEffort.append(defOpt)
-  for (const eff of efforts) {
-    const id = typeof eff === 'string' ? eff : eff?.id
-    const label = typeof eff === 'string' ? eff : (eff?.label || eff?.name || id)
-    if (!id) continue
-    const opt = document.createElement('option')
-    opt.value = id
-    opt.textContent = label
-    els.botSetEffort.append(opt)
+
+  const modeChip = document.createElement('span')
+  modeChip.className = 'bt-chip'
+  modeChip.textContent = access.mode === 'restrict' ? '限制' : '继承'
+  addRow('访问模式', modeChip)
+
+  const skillsChip = document.createElement('span')
+  skillsChip.className = `bt-chip ${access.skills ? 'green' : ''}`
+  skillsChip.textContent = access.skills ? '已开启' : '已关闭'
+  addRow('DSH 技能', skillsChip)
+
+  const dshTools = (Array.isArray(eq.tools) ? eq.tools : []).filter(item => item.source === 'dsh')
+  for (const tool of dshTools) {
+    const labelWrap = document.createElement('span')
+    labelWrap.textContent = `${tool.name} · ${tool.kind === 'mcp' ? 'MCP' : '插件'}`
+    const stateChip = document.createElement('span')
+    stateChip.className = `bt-chip ${tool.enabled ? 'green' : ''}`
+    stateChip.textContent = tool.enabled ? '开' : '关'
+    const row = document.createElement('div')
+    row.className = 'dsh-access-row'
+    row.append(labelWrap, stateChip)
+    els.botDshAccessCard.append(row)
   }
-  els.botSetEffort.value = currentEffort || ''
+
+  if (access.deny.length > 0 || access.allow.length > 0) {
+    const rulesWrap = document.createElement('div')
+    rulesWrap.className = 'dsh-access-rules'
+    const chips = document.createElement('div')
+    chips.className = 'equip-chips'
+    for (const rule of access.deny) {
+      const chip = document.createElement('span')
+      chip.className = 'dsh-rule-chip'
+      chip.dataset.kind = 'deny'
+      const tag = document.createElement('span')
+      tag.textContent = '禁用'
+      const code = document.createElement('code')
+      code.textContent = rule
+      chip.append(tag, code)
+      chips.append(chip)
+    }
+    for (const rule of access.allow) {
+      const chip = document.createElement('span')
+      chip.className = 'dsh-rule-chip'
+      chip.dataset.kind = 'allow'
+      const tag = document.createElement('span')
+      tag.textContent = '允许'
+      const code = document.createElement('code')
+      code.textContent = rule
+      chip.append(tag, code)
+      chips.append(chip)
+    }
+    rulesWrap.append(chips)
+    els.botDshAccessCard.append(rulesWrap)
+  }
+
+  const hint = document.createElement('div')
+  hint.className = 'set-row-desc'
+  hint.textContent = 'DSH 访问权限仅可在桌面端 DSH 修改。'
+  els.botDshAccessCard.append(hint)
 }
 
-function renderDetailGeneral() {
+function renderDetailSettings() {
   const s = state.botSettings
   if (!s?.bot) return
   const b = s.bot
   const readOnly = !state.writable
+
+  els.settingsAvatar.replaceChildren(createBotMarkElement(b, {
+    sizeClass: 'sz-60',
+    markState: isBotRunningNow(activeBot() ?? b) ? 'working' : 'idle',
+    isMain: Boolean(b.isMain),
+  }))
+  els.btnToggleAvatarEditor.disabled = readOnly
+  els.settingsHeroName.textContent = b.name
+  els.settingsHeroSub.textContent = [b.role, b.isMain ? '主 Bot' : ''].filter(Boolean).join(' · ') || 'Bot'
 
   els.botSetName.value = b.name || ''
   els.botSetName.disabled = readOnly
@@ -1532,87 +2167,19 @@ function renderDetailGeneral() {
   renderRolePresets(b.role || '')
   els.botSetInstructions.value = b.instructions || ''
   els.botSetInstructions.disabled = readOnly
-  els.botSetWorkdir.value = b.workDir || ''
-  els.botSetWorkdir.disabled = true
-  els.botSetWorkdir.title = '工作目录仅可在桌面端 DSH 修改'
-
-  els.botSetModel.replaceChildren()
-  const defOpt = document.createElement('option')
-  defOpt.value = ''
-  defOpt.textContent = s.defaultModel ? `跟随默认 (${s.defaultModel})` : '跟随默认模型'
-  els.botSetModel.append(defOpt)
-
-  const models = Array.isArray(s.models) ? s.models : []
-  const seenRefs = new Set()
-  for (const m of models) {
-    if (!m?.ref || seenRefs.has(m.ref)) continue
-    seenRefs.add(m.ref)
-    const opt = document.createElement('option')
-    opt.value = m.ref
-    const prov = m.providerName ? `${m.providerName} · ` : ''
-    opt.textContent = `${prov}${m.name || m.id}${m.needsKey ? '（未配 Key）' : ''}`
-    els.botSetModel.append(opt)
-  }
-  if (b.model && !seenRefs.has(b.model)) {
-    const customOpt = document.createElement('option')
-    customOpt.value = b.model
-    customOpt.textContent = `${b.model}（当前）`
-    els.botSetModel.append(customOpt)
-  }
-  els.botSetModel.value = b.model || ''
-  els.botSetModel.disabled = readOnly
-  renderEffortSelect(b.model || '', b.effort || '')
-  els.botSetEffort.disabled = readOnly
   els.btnSaveBotGeneral.disabled = readOnly
 
-  els.botToggleMain.checked = Boolean(b.isMain)
-  els.botToggleMain.disabled = true
-  els.botMainHint.textContent = '主 Bot 身份、工作目录与权限预设仅可在桌面端 DSH 修改。'
+  populateModelSelect(els.botSetModel, s, b.model || '')
+  els.botSetModel.disabled = readOnly
+  populateEffortSelect(els.botSetEffortRow, els.botSetEffort, s, b.model || '', b.effort || '')
+  els.botSetEffort.disabled = readOnly
 
-  els.botTogglePinned.checked = b.pinned === true
-  els.botTogglePinned.disabled = readOnly
-}
-
-function renderDetailCaps() {
-  const s = state.botSettings
-  if (!s?.bot) return
-  const b = s.bot
-  const readOnly = !state.writable
-
-  els.botPermissionList.replaceChildren()
-  const options = Array.isArray(s.permissions?.options) ? s.permissions.options : []
-  const currentPerm = b.permission || s.permissions?.defaultPreset || ''
-  if (options.length === 0) {
-    const empty = document.createElement('div')
-    empty.className = 'detail-hint-line'
-    empty.textContent = '当前宿主未提供可切换的权限预设。'
-    els.botPermissionList.append(empty)
-  } else {
-    for (const opt of options) {
-      const card = document.createElement('button')
-      card.type = 'button'
-      const active = currentPerm === opt.value
-      card.className = `perm-card${active ? ' active' : ''}`
-      card.disabled = true
-      card.title = '权限预设仅可在桌面端 DSH 修改'
-      const row = document.createElement('div')
-      row.className = 'perm-title-row'
-      const name = document.createElement('span')
-      name.textContent = opt.name || opt.value
-      const tag = document.createElement('span')
-      tag.className = `bt-chip ${active ? 'accent' : ''}`
-      tag.textContent = active ? '当前生效' : opt.value
-      row.append(name, tag)
-      const desc = document.createElement('div')
-      desc.className = 'perm-desc'
-      desc.textContent = opt.description || ''
-      card.append(row, desc)
-      els.botPermissionList.append(card)
-    }
-  }
+  els.botSetWorkdir.value = b.workDir || ''
+  els.botSetWorkdir.disabled = true
 
   els.botCapLibrary.replaceChildren()
-  const lib = Array.isArray(s.capabilities) ? s.capabilities : []
+  const lib = [...(Array.isArray(s.capabilities) ? s.capabilities : [])]
+    .sort((a, z) => Number(z.kind === 'pack') - Number(a.kind === 'pack') || String(a.name).localeCompare(String(z.name)))
   const alwaysSet = new Set(Array.isArray(b.capabilities) ? b.capabilities : [])
   const packSet = new Set(Array.isArray(b.packs) ? b.packs : [])
   if (lib.length === 0) {
@@ -1620,48 +2187,56 @@ function renderDetailCaps() {
     empty.className = 'detail-hint-line'
     empty.textContent = '能力库为空，可在 Mac 桌面端添加技能或 MCP 后在此挂载。'
     els.botCapLibrary.append(empty)
-    return
-  }
-  for (const cap of lib) {
-    const mode = alwaysSet.has(cap.name) ? 'always' : packSet.has(cap.name) ? 'catalog' : 'off'
-    const row = document.createElement('div')
-    row.className = 'cap-config-row'
-    const head = document.createElement('div')
-    head.className = 'cap-config-head'
-    const nameEl = document.createElement('span')
-    nameEl.className = 'cap-config-name'
-    nameEl.textContent = cap.name
-    const kindChip = document.createElement('span')
-    kindChip.className = 'bt-chip'
-    kindChip.textContent = cap.builtin ? '内置' : (cap.kind || '能力')
-    head.append(nameEl, kindChip)
-    row.append(head)
-    if (cap.description) {
-      const descEl = document.createElement('div')
-      descEl.className = 'cap-config-desc'
-      descEl.textContent = cap.description
-      row.append(descEl)
+  } else {
+    for (const cap of lib) {
+      const mode = alwaysSet.has(cap.name) ? 'always' : packSet.has(cap.name) ? 'catalog' : 'off'
+      const row = document.createElement('div')
+      row.className = 'cap-config-row'
+      const head = document.createElement('div')
+      head.className = 'cap-config-head'
+      const nameEl = document.createElement('span')
+      nameEl.className = 'cap-config-name'
+      nameEl.textContent = cap.name
+      const kindChip = document.createElement('span')
+      kindChip.className = 'bt-chip'
+      kindChip.textContent = cap.builtin ? '内置' : (cap.kind || '能力')
+      head.append(nameEl, kindChip)
+      row.append(head)
+      if (cap.description) {
+        const descEl = document.createElement('div')
+        descEl.className = 'cap-config-desc'
+        descEl.textContent = cap.description
+        row.append(descEl)
+      }
+      const seg = document.createElement('div')
+      seg.className = 'cap-mode-seg'
+      const choices = cap.builtin
+        ? [{ id: 'catalog', label: '清单' }, { id: 'off', label: '关' }]
+        : [{ id: 'always', label: '常驻' }, { id: 'catalog', label: '清单' }, { id: 'off', label: '关' }]
+      for (const ch of choices) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = mode === ch.id ? 'active' : ''
+        btn.textContent = ch.label
+        btn.disabled = readOnly
+        btn.addEventListener('click', () => {
+          if (mode === ch.id) return
+          void updateBotCapability(cap.name, ch.id !== 'off', ch.id === 'catalog' ? 'catalog' : 'always')
+        })
+        seg.append(btn)
+      }
+      row.append(seg)
+      els.botCapLibrary.append(row)
     }
-    const seg = document.createElement('div')
-    seg.className = 'cap-mode-seg'
-    const choices = cap.builtin
-      ? [{ id: 'off', label: '关闭' }, { id: 'catalog', label: '按需加载' }]
-      : [{ id: 'off', label: '关闭' }, { id: 'catalog', label: '按需' }, { id: 'always', label: '常驻' }]
-    for (const ch of choices) {
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = mode === ch.id ? 'active' : ''
-      btn.textContent = ch.label
-      btn.disabled = readOnly
-      btn.addEventListener('click', () => {
-        if (mode === ch.id) return
-        void updateBotCapability(cap.name, ch.id !== 'off', ch.id === 'catalog' ? 'catalog' : 'always')
-      })
-      seg.append(btn)
-    }
-    row.append(seg)
-    els.botCapLibrary.append(row)
   }
+
+  renderDshAccessSummaryCard(s)
+  els.botToggleMain.checked = Boolean(b.isMain)
+  els.botToggleMain.disabled = true
+  els.botMainHint.textContent = '主 Bot 身份、工作目录与权限预设仅可在桌面端 DSH 修改。'
+  els.botTogglePinned.checked = b.pinned === true
+  els.botTogglePinned.disabled = readOnly
+  els.btnSettingsNewPart.disabled = readOnly
 }
 
 function renderDetailMemory() {
@@ -1836,10 +2411,12 @@ function renderDetailSchedules() {
 }
 
 function renderAllDetailPanels() {
-  renderDetailHero()
+  renderOverviewHero()
+  renderOverviewAbout()
+  renderOverviewEquipment()
+  renderOverviewMemoryAndSchedules()
+  renderDetailSettings()
   renderAvatarEditor()
-  renderDetailGeneral()
-  renderDetailCaps()
 }
 
 async function openDetailDrawer() {
@@ -1852,31 +2429,39 @@ async function openDetailDrawer() {
   state.botSchedules = null
   state.memoryLoadedFor = null
   state.schedulesLoadedFor = null
+  state.detailAboutOpen = false
+  state.detailAboutEditing = false
+  state.detailSecurityOpen = false
+  state.detailRenaming = false
+  state.cancellingRename = false
   els.avatarEditorPanel.hidden = true
   els.btnToggleAvatarEditor.setAttribute('aria-expanded', 'false')
   els.botSchedForm.hidden = true
   setDetailError('')
-  renderDetailHero()
-  setDetailTab(state.detailTab || 'general')
+  renderOverviewHero()
+  renderOverviewAbout()
+  renderOverviewMemoryAndSchedules()
+  setDetailView('overview', { returnTo: 'overview' })
   els.detailLoading.hidden = false
   els.drawerDetail.hidden = false
 
+  const memSchedPromise = loadBotMemoryAndSchedules(bot.id)
   try {
     const data = await apiFetch(`/v1/bots/${encodeURIComponent(bot.id)}/settings`)
     if (state.detailEpoch !== epoch || state.activeBotId !== bot.id) return
     state.botSettings = data
     syncBotSummaryFromSettings(data)
     renderAllDetailPanels()
-    if (state.detailTab === 'memory') void loadBotMemoryAndSchedules(bot.id)
   } catch (error) {
     if (error.status === 401) {
       handleUnauthorized(error.message)
       return
     }
-    if (state.detailEpoch === epoch) setDetailError(error.message || '读取 Bot 设置失败')
+    if (state.detailEpoch === epoch) setDetailError(error.message || '读取 Bot 详情失败')
   } finally {
     if (state.detailEpoch === epoch) els.detailLoading.hidden = true
   }
+  await memSchedPromise
 }
 
 async function patchBotSettings(patch, { rollback } = {}) {
@@ -1917,14 +2502,10 @@ async function saveBotGeneralSettings() {
   const nextName = els.botSetName.value.trim()
   const nextRole = els.botSetRole.value.trim()
   const nextInstructions = els.botSetInstructions.value.trim()
-  const nextModel = els.botSetModel.value || null
-  const nextEffort = els.botSetEffortRow.hidden ? undefined : (els.botSetEffort.value || null)
 
-  if (nextName !== (b.name || '')) patch.name = nextName
+  if (nextName && nextName !== (b.name || '')) patch.name = nextName
   if (nextRole !== (b.role || '')) patch.role = nextRole
   if (nextInstructions !== (b.instructions || '')) patch.instructions = nextInstructions
-  if ((nextModel || null) !== (b.model || null)) patch.model = nextModel
-  if (nextEffort !== undefined && (nextEffort || null) !== (b.effort || null)) patch.effort = nextEffort
 
   if (Object.keys(patch).length === 0) {
     showToast('没有需要保存的改动')
@@ -1938,6 +2519,19 @@ async function saveBotGeneralSettings() {
   }
 }
 
+async function commitInlineRename() {
+  if (state.cancellingRename) {
+    state.cancellingRename = false
+    return
+  }
+  const b = state.botSettings?.bot ?? activeBot()
+  const next = els.detailNameInput.value.trim()
+  state.detailRenaming = false
+  renderOverviewHero()
+  if (!b || !next || next === b.name) return
+  await patchBotSettings({ name: next })
+}
+
 async function updateBotCapability(name, attached, mode) {
   const botId = state.activeBotId
   if (!botId) return
@@ -1945,12 +2539,12 @@ async function updateBotCapability(name, attached, mode) {
   try {
     const data = await apiFetch(`/v1/bots/${encodeURIComponent(botId)}/capabilities`, {
       method: 'POST',
-      body: { name, attached, mode },
+      body: { name, attached, ...(mode ? { mode } : {}) },
     })
     if (state.activeBotId !== botId) return
     state.botSettings = data
     syncBotSummaryFromSettings(data)
-    renderDetailCaps()
+    renderAllDetailPanels()
     showToast('能力配置已更新')
   } catch (error) {
     if (error.status === 401) handleUnauthorized(error.message)
@@ -1982,6 +2576,7 @@ async function loadBotMemoryAndSchedules(botId) {
   }
   renderDetailMemory()
   renderDetailSchedules()
+  renderOverviewMemoryAndSchedules()
 }
 
 async function mutateMemory(payload) {
@@ -1996,6 +2591,7 @@ async function mutateMemory(payload) {
     if (state.activeBotId !== botId) return
     state.botMemory = data
     renderDetailMemory()
+    renderOverviewMemoryAndSchedules()
     if (payload.action === 'add') els.botMemInput.value = ''
     showToast('记忆已更新')
   } catch (error) {
@@ -2033,6 +2629,7 @@ async function mutateSchedule(payload) {
     if (state.activeBotId !== botId) return
     state.botSchedules = data
     renderDetailSchedules()
+    renderOverviewMemoryAndSchedules()
     if (payload.action === 'create') {
       els.schedTitle.value = ''
       els.schedPrompt.value = ''
@@ -2833,11 +3430,139 @@ function bindEvents() {
   })
   els.btnThemeQuick.addEventListener('click', toggleLightDark)
 
-  for (const btn of els.detailTabs.querySelectorAll('button[data-detail-tab]')) {
-    btn.addEventListener('click', () => {
-      setDetailTab(btn.dataset.detailTab)
-    })
+  els.btnDetailBack.addEventListener('click', () => {
+    const target = (state.detailView === 'memory' || state.detailView === 'schedules')
+      ? (state.detailReturnView || 'overview')
+      : 'overview'
+    setDetailView(target)
+  })
+  els.btnDetailSettings.addEventListener('click', () => {
+    setDetailView('settings', { returnTo: 'overview' })
+  })
+  els.detailNameBtn.addEventListener('click', () => {
+    if (!state.writable) return
+    const b = state.botSettings?.bot ?? activeBot()
+    if (!b) return
+    state.cancellingRename = false
+    state.detailRenaming = true
+    els.detailNameInput.value = b.name || ''
+    renderOverviewHero()
+    els.detailNameInput.focus()
+    els.detailNameInput.select()
+  })
+  els.detailNameInput.addEventListener('blur', () => { void commitInlineRename() })
+  els.detailNameInput.addEventListener('keydown', (ev) => {
+    if (ev.isComposing || ev.keyCode === 229) return
+    if (ev.key === 'Enter') {
+      ev.preventDefault()
+      els.detailNameInput.blur()
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      state.cancellingRename = true
+      state.detailRenaming = false
+      renderOverviewHero()
+    }
+  })
+  els.detailRoleInput.addEventListener('keydown', (ev) => {
+    if (ev.isComposing || ev.keyCode === 229) return
+    if (ev.key === 'Enter') {
+      ev.preventDefault()
+      els.detailRoleInput.blur()
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault()
+      ev.stopPropagation()
+      els.detailRoleInput.value = state.botSettings?.bot?.role || ''
+      els.detailRoleInput.blur()
+    }
+  })
+  els.detailRoleInput.addEventListener('blur', () => {
+    if (!state.writable) return
+    const b = state.botSettings?.bot
+    if (!b) return
+    const nextRole = els.detailRoleInput.value.trim()
+    if (nextRole !== (b.role || '')) void patchBotSettings({ role: nextRole })
+  })
+
+  const openAboutEditor = () => {
+    if (!state.writable) return
+    if (window.getSelection?.()?.toString()) return
+    state.detailAboutEditing = true
+    els.detailAboutInput.value = state.botSettings?.bot?.instructions || ''
+    renderOverviewAbout()
+    els.detailAboutInput.focus()
   }
+  els.detailAboutText.addEventListener('click', openAboutEditor)
+  els.detailAboutText.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault()
+      openAboutEditor()
+    }
+  })
+  els.btnDetailAboutMore.addEventListener('click', () => {
+    state.detailAboutOpen = !state.detailAboutOpen
+    renderOverviewAbout()
+  })
+  els.btnDetailAboutCancel.addEventListener('click', () => {
+    state.detailAboutEditing = false
+    renderOverviewAbout()
+  })
+  els.btnDetailAboutSave.addEventListener('click', async () => {
+    const b = state.botSettings?.bot
+    if (!b || !state.writable) return
+    const nextInstructions = els.detailAboutInput.value.trim()
+    state.detailAboutEditing = false
+    if (nextInstructions === (b.instructions || '')) {
+      renderOverviewAbout()
+      return
+    }
+    await patchBotSettings({ instructions: nextInstructions })
+  })
+
+  const handleModelChange = async (selectEl, effortRowEl, effortSelectEl) => {
+    const b = state.botSettings?.bot
+    if (!b || !state.writable) return
+    const prevModel = b.model || ''
+    const nextModel = selectEl.value || null
+    populateEffortSelect(effortRowEl, effortSelectEl, state.botSettings, nextModel || '', '')
+    if ((nextModel || null) === (b.model || null)) return
+    await patchBotSettings(
+      { model: nextModel, effort: null },
+      { rollback: () => { selectEl.value = prevModel; renderAllDetailPanels() } },
+    )
+  }
+  const handleEffortChange = async (selectEl) => {
+    const b = state.botSettings?.bot
+    if (!b || !state.writable) return
+    const prevEffort = b.effort || ''
+    const nextEffort = selectEl.value || null
+    if ((nextEffort || null) === (b.effort || null)) return
+    await patchBotSettings(
+      { effort: nextEffort },
+      { rollback: () => { selectEl.value = prevEffort } },
+    )
+  }
+  els.equipModelSelect.addEventListener('change', () => {
+    void handleModelChange(els.equipModelSelect, els.equipEffortRow, els.equipEffortSelect)
+  })
+  els.equipEffortSelect.addEventListener('change', () => {
+    void handleEffortChange(els.equipEffortSelect)
+  })
+  els.btnSecurityToggle.addEventListener('click', () => {
+    state.detailSecurityOpen = !state.detailSecurityOpen
+    renderOverviewEquipment()
+  })
+  els.btnOverviewMemory.addEventListener('click', () => {
+    setDetailView('memory', { returnTo: 'overview' })
+  })
+  els.btnSettingsMemory.addEventListener('click', () => {
+    setDetailView('memory', { returnTo: 'settings' })
+  })
+  els.btnSettingsSchedules.addEventListener('click', () => {
+    setDetailView('schedules', { returnTo: 'settings' })
+  })
+  els.btnSettingsNewPart.addEventListener('click', () => { void startBotNewPart() })
+
   els.btnToggleAvatarEditor.addEventListener('click', () => {
     const willOpen = els.avatarEditorPanel.hidden
     els.avatarEditorPanel.hidden = !willOpen
@@ -2852,7 +3577,10 @@ function bindEvents() {
     renderRolePresets(els.botSetRole.value.trim())
   })
   els.botSetModel.addEventListener('change', () => {
-    renderEffortSelect(els.botSetModel.value, '')
+    void handleModelChange(els.botSetModel, els.botSetEffortRow, els.botSetEffort)
+  })
+  els.botSetEffort.addEventListener('change', () => {
+    void handleEffortChange(els.botSetEffort)
   })
   els.btnSaveBotGeneral.addEventListener('click', () => { void saveBotGeneralSettings() })
   els.botTogglePinned.addEventListener('change', () => {
@@ -3008,6 +3736,35 @@ function bindEvents() {
       els.lightbox.hidden = true
       els.lightboxImg.removeAttribute('src')
     }
+  })
+
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape' || ev.isComposing) return
+    if (!els.lightbox.hidden) {
+      els.lightbox.hidden = true
+      els.lightboxImg.removeAttribute('src')
+      return
+    }
+    if (els.drawerDetail.hidden) return
+    if (state.detailRenaming) {
+      state.cancellingRename = true
+      state.detailRenaming = false
+      renderOverviewHero()
+      return
+    }
+    if (state.detailAboutEditing) {
+      state.detailAboutEditing = false
+      renderOverviewAbout()
+      return
+    }
+    if (state.detailView !== 'overview') {
+      const target = (state.detailView === 'memory' || state.detailView === 'schedules')
+        ? (state.detailReturnView || 'overview')
+        : 'overview'
+      setDetailView(target)
+      return
+    }
+    els.drawerDetail.hidden = true
   })
 
   document.addEventListener('visibilitychange', () => {

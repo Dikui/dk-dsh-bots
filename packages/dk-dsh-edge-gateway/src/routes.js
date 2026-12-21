@@ -182,6 +182,16 @@ export function createEdgeRequestHandler({
     ...store.listGrantedBotIds(authResult.user.id),
     ...(hasPublicBotAccess(authResult) ? publicBotIds : []),
   ])
+  const attachEdgeGrants = (data, authResult, botId) => {
+    if (!data || typeof data !== 'object') return data
+    if (Array.isArray(data.edgeGrants)) return data
+    const edgeGrants = []
+    if (publicBotIds.has(botId)) edgeGrants.push('飞书团队公开共享')
+    if (store.hasGrant(authResult.user.id, botId)) {
+      edgeGrants.push(store.isBotShared?.(botId) ? '已授权（共享）' : '已授权（专属）')
+    }
+    return { ...data, edgeGrants }
+  }
   const pwaCsp = buildPwaCsp(Boolean(feishuCfg))
   const oauthStates = new Map()
   const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
@@ -632,7 +642,7 @@ export function createEdgeRequestHandler({
           }
           const data = await backend.getBotSettings(botId)
           if (!data) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
-          return sendJson(res, 200, data)
+          return sendJson(res, 200, attachEdgeGrants(data, authResult, botId))
         }
         if (method === 'PATCH') {
           if (!backend.getHostState()?.writable) {
@@ -642,13 +652,13 @@ export function createEdgeRequestHandler({
             return sendError(res, 501, 'edge/not-supported', 'Updating Bot settings is not available on this backend.')
           }
           const body = await readJsonBody(req)
-          const restrictedKeys = ['permission', 'workDir', 'extraDirs', 'isMain']
+          const restrictedKeys = ['permission', 'workDir', 'extraDirs', 'isMain', 'dshAccess']
           if (body && typeof body === 'object' && restrictedKeys.some(key => Object.hasOwn(body, key) && body[key] !== undefined)) {
-            return sendError(res, 403, 'edge/forbidden', 'Permission, workspace directories, and Main Bot role can only be changed in Desktop DSH.')
+            return sendError(res, 403, 'edge/forbidden', 'Permission, workspace directories, DSH access, and Main Bot role can only be changed in Desktop DSH.')
           }
           const data = await backend.updateBotSettings(botId, body)
           if (!data) return sendError(res, 404, 'edge/not-found', 'Bot not found.')
-          return sendJson(res, 200, data)
+          return sendJson(res, 200, attachEdgeGrants(data, authResult, botId))
         }
         return sendError(res, 405, 'edge/method-not-allowed', 'Method not allowed.')
       }
@@ -666,7 +676,7 @@ export function createEdgeRequestHandler({
         }
         const body = await readJsonBody(req)
         const data = await backend.setBotCapability(botId, body)
-        return sendJson(res, 200, data)
+        return sendJson(res, 200, attachEdgeGrants(data, authResult, botId))
       }
 
       const memMatch = /^\/v1\/bots\/([^/]+)\/memory$/.exec(pathname)

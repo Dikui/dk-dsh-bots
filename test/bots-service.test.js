@@ -297,7 +297,16 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
   const updateCalls = []
   const rt = {
     ctx: { on: () => () => {} },
-    state: { revision: 1, mainBotIds: ['b1'], bots: { b1, b2 } },
+    state: {
+      revision: 1,
+      mainBotIds: ['b1'],
+      bots: { b1, b2 },
+      capabilities: {
+        items: {
+          'mcp-a': { name: 'mcp-a', kind: 'mcp', description: 'Safe desc', transport: 'streamable-http', approved: true },
+        },
+      },
+    },
     load: async () => {},
     readOnly: () => undefined,
     botOf: id => rt.state.bots[id],
@@ -306,6 +315,11 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
     cachedCatalog: () => [{ ref: 'p/m1', provider: 'p', providerName: 'P', id: 'm1', name: 'M1' }],
     cachedDefault: () => 'p/m1',
     permissionCatalog: () => ({ defaultPreset: 'workspace', options: [] }),
+    secretsView: () => [
+      { name: 'TEAM_KEY', scope: 'all', value: 'MUST_NOT_LEAK_SECRET' },
+      { name: 'B1_KEY', scope: ['b1'], value: 'MUST_NOT_LEAK_B1' },
+      { name: 'OTHER_KEY', scope: ['b2'], value: 'MUST_NOT_LEAK_OTHER' },
+    ],
     capabilityLibraryView: () => [{
       name: 'mcp-a',
       kind: 'mcp',
@@ -340,7 +354,16 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
   assert.equal(rawSettings.includes('/bin/sh'), false)
   assert.equal(rawSettings.includes('secret.example'), false)
   assert.equal(rawSettings.includes('ownedSecrets'), false)
+  assert.equal(rawSettings.includes('MUST_NOT_LEAK_'), false)
   assert.deepEqual(settings.capabilities, [{ name: 'mcp-a', kind: 'mcp', description: 'Safe desc', builtin: false }])
+  assert.deepEqual(settings.bot.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: [] })
+  assert.ok(settings.equipment && typeof settings.equipment === 'object')
+  assert.ok(settings.equipment.governanceTools.includes('create_bot'))
+  assert.ok(Array.isArray(settings.equipment.hardConflictTools))
+  assert.equal(settings.equipment.dshSkillsInherited, true)
+  assert.ok(Array.isArray(settings.equipment.skills))
+  assert.ok(settings.equipment.tools.some(item => item.id === 'mcp-a' && item.source === 'custom' && item.kind === 'mcp'))
+  assert.deepEqual(settings.secretsInScope, ['TEAM_KEY', 'B1_KEY'])
   assert.equal(Object.hasOwn(settings.bot, 'private'), false)
   assert.equal(Object.hasOwn(settings.bot, 'codeMode'), false)
   const listed = await backend.listBots()
@@ -349,7 +372,7 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
   assert.deepEqual(updateCalls, [{ id: 'b1', patch: { role: 'Architect' } }])
   assert.equal(Object.hasOwn(updated.bot, 'private'), false)
   assert.equal(Object.hasOwn(updated.bot, 'codeMode'), false)
-  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/x' }, { extraDirs: ['/etc'] }, { isMain: false }]) {
+  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/x' }, { extraDirs: ['/etc'] }, { isMain: false }, { dshAccess: { mode: 'inherit' } }]) {
     await assert.rejects(
       () => backend.updateBotSettings('b1', restricted),
       (err) => err.code === 'bot/refused' && err.status === 403,

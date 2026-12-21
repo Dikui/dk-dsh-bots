@@ -59,11 +59,20 @@ function createFakeBackend() {
           pinned: Boolean(bot.pinned),
           hidden: Boolean(bot.hidden),
           packs: bot.packs ?? [],
+          dshAccess: bot.dshAccess ?? { mode: 'inherit', skills: true, deny: [], allow: [] },
         },
         models: [{ ref: 'deepseek/deepseek-v4', provider: 'deepseek', providerName: 'DeepSeek', id: 'deepseek-v4', name: 'DeepSeek V4', needsKey: false, reasoning: null }],
         defaultModel: 'deepseek/deepseek-v4',
         permissions: { defaultPreset: 'workspace', options: [{ value: 'workspace', name: 'Workspace', description: 'Safe workspace write' }] },
         capabilities: [{ name: 'search', kind: 'skill', description: 'Web search', builtin: false }],
+        equipment: {
+          governanceTools: bot.isMain ? ['create_bot', 'stop_bot'] : ['delegate_work'],
+          hardConflictTools: ['ask_user_question'],
+          dshSkillsInherited: true,
+          skills: [{ id: 'search', name: 'search', source: 'custom', mode: (bot.capabilities ?? []).includes('search') ? 'always' : 'off', effective: (bot.capabilities ?? []).includes('search') }],
+          tools: [{ id: 'mcp:notion', name: 'notion', kind: 'mcp', source: 'dsh', enabled: true }],
+        },
+        secretsInScope: ['TEAM_API_KEY'],
         memoryEnabled: true,
         schedulesAvailable: true,
       }
@@ -146,11 +155,31 @@ test('full HTTP contract: 7 /v1/* endpoints, safe static PWA routes, CSP headers
   assert.equal(/\sstyle=/i.test(indexHtml), false)
   assert.equal(/<style[\s>]/i.test(indexHtml), false)
   assert.equal(/<script(?![^>]*\bsrc=)[^>]*>/i.test(indexHtml), false)
+  for (const required of [
+    'id="detail-view-overview"',
+    'id="detail-view-settings"',
+    'id="detail-view-memory"',
+    'id="detail-view-schedules"',
+    'data-equip-section="skills"',
+    'data-equip-section="tools"',
+    'data-equip-section="runtime"',
+    'id="btn-security-toggle"',
+    'id="btn-overview-memory"',
+    'id="overview-schedules-section"',
+  ]) {
+    assert.equal(indexHtml.includes(required), true, `expected ${required} in index.html`)
+  }
+  assert.equal(indexHtml.includes('id="detail-tabs"'), false)
+  assert.equal(indexHtml.includes('id="detail-pane-caps"'), false)
 
-  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/styles.css?v=3', '/markdown.js', '/app.js', '/app.js?v=3']) {
+  for (const asset of ['/manifest.webmanifest', '/icon.svg', '/styles.css', '/styles.css?v=3', '/styles.css?v=4', '/markdown.js', '/app.js', '/app.js?v=3', '/app.js?v=4']) {
     const res = await fetch(`${base}${asset}`)
     assert.equal(res.status, 200, `expected 200 for ${asset}`)
   }
+  const appJs = await (await fetch(`${base}/app.js`)).text()
+  assert.equal(appJs.includes('M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'), true)
+  assert.equal(appJs.includes('M21 3v5h-5'), true)
+  assert.equal(appJs.includes('M20 11a8 8 0 1 0 2.3 5.7'), false)
 
   // 0b. /v1/ui-kit unauthenticated shared DS-Bot visual catalog without business leakage
   const kitRes = await fetch(`${base}/v1/ui-kit`)
@@ -586,7 +615,13 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(pushGetAfter.enabled, true)
 
   // 7d. Bot settings endpoints enforce grants, CSRF, read-only, and keep DELETE /v1/bots/:id 404
-  assert.equal((await fetch(`${base}/v1/bots/b1/settings`, { headers: { cookie: sessionCookiePair } })).status, 200)
+  const getSettingsRes = await fetch(`${base}/v1/bots/b1/settings`, { headers: { cookie: sessionCookiePair } })
+  assert.equal(getSettingsRes.status, 200)
+  const getSettingsBody = await getSettingsRes.json()
+  assert.deepEqual(getSettingsBody.bot.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: [] })
+  assert.ok(getSettingsBody.equipment?.governanceTools?.includes('create_bot'))
+  assert.deepEqual(getSettingsBody.secretsInScope, ['TEAM_API_KEY'])
+  assert.deepEqual(getSettingsBody.edgeGrants, ['已授权（专属）'])
   assert.equal((await fetch(`${base}/v1/bots/b3/settings`, { headers: { cookie: sessionCookiePair } })).status, 404)
   assert.equal((await fetch(`${base}/v1/bots/b1/settings`, {
     method: 'PATCH',
@@ -603,7 +638,7 @@ test('Feishu-only auth flow: redirect unauthenticated /, OAuth state check, whit
   assert.equal(patched.bot.pinned, true)
   assert.equal(Object.hasOwn(patched.bot, 'private'), false)
   assert.equal(Object.hasOwn(patched.bot, 'codeMode'), false)
-  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/other' }, { extraDirs: ['/etc'] }, { isMain: false }]) {
+  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/other' }, { extraDirs: ['/etc'] }, { isMain: false }, { dshAccess: { mode: 'inherit', skills: true } }]) {
     const blocked = await fetch(`${base}/v1/bots/b1/settings`, {
       method: 'PATCH',
       headers: { cookie: sessionCookiePair, 'x-dke-csrf': '1', 'content-type': 'application/json' },
@@ -760,7 +795,11 @@ test('Feishu auto-provision: team member direct OAuth login, shared public Bot w
   )
 
   // 5. Full settings page endpoints succeed on b2; b1/b3 are 404; restricted keys are 403
-  assert.equal((await fetch(`${base}/v1/bots/b2/settings`, { headers: { cookie: mateCookie } })).status, 200)
+  const mateSettingsRes = await fetch(`${base}/v1/bots/b2/settings`, { headers: { cookie: mateCookie } })
+  assert.equal(mateSettingsRes.status, 200)
+  const mateSettings = await mateSettingsRes.json()
+  assert.deepEqual(mateSettings.edgeGrants, ['飞书团队公开共享'])
+  assert.equal(JSON.stringify(mateSettings.edgeGrants).includes('ou_alice01'), false)
   assert.equal((await fetch(`${base}/v1/bots/b2/settings`, {
     method: 'PATCH',
     headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
@@ -791,7 +830,7 @@ test('Feishu auto-provision: team member direct OAuth login, shared public Bot w
   for (const deniedBot of ['b1', 'b3']) {
     assert.equal((await fetch(`${base}/v1/bots/${deniedBot}/settings`, { headers: { cookie: mateCookie } })).status, 404)
   }
-  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/other' }, { extraDirs: ['/etc'] }, { isMain: true }]) {
+  for (const restricted of [{ permission: 'full' }, { workDir: '/tmp/other' }, { extraDirs: ['/etc'] }, { isMain: true }, { dshAccess: { mode: 'inherit', skills: true } }]) {
     const blocked = await fetch(`${base}/v1/bots/b2/settings`, {
       method: 'PATCH',
       headers: { cookie: mateCookie, 'x-dke-csrf': '1', 'content-type': 'application/json' },
