@@ -20,6 +20,12 @@ async function load() {
   return { harness, ...mod.exports }
 }
 
+test('windowed macOS reserves the traffic-light inset before the Work items title', async () => {
+  const { WORKER_CSS } = await load()
+  const rule = WORKER_CSS.match(/html\[data-platform=darwin\]:not\(\[data-fullscreen\]\) \.bt-wk-top\{([^}]+)\}/)
+  assert.match(rule?.[1] ?? '', /padding-left:.*var\(--bt-caption-start,76px\).*\+ 12px/)
+})
+
 function withDom(t) {
   const names = ['window', 'document', 'requestAnimationFrame', 'cancelAnimationFrame']
   const before = Object.fromEntries(names.map(name => [name, globalThis[name]]))

@@ -952,6 +952,7 @@ export const WORKER_CSS = `
 .bt-wk-page:focus{outline:none}
 @keyframes bt-wk-fade{from{opacity:0}to{opacity:1}}
 .bt-wk-top{flex:none;padding:14px 22px;border-bottom:1px solid var(--bt-line)}
+html[data-platform=darwin]:not([data-fullscreen]) .bt-wk-top{padding-left:calc(max(76px,var(--bt-caption-start,76px)) + 12px)}
 .bt-wk-head-row,.bt-wk-head-acts{display:flex;align-items:center;gap:6px}
 .bt-wk-head-row{justify-content:space-between;flex-wrap:wrap}
 .bt-wk-top h1{margin:0;font-size:17px;font-weight:600;letter-spacing:-.02em}

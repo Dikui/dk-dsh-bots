@@ -1889,7 +1889,6 @@ test('reading.js skips per-reply fillsBand checks on horizontal-only scroller re
   h1.getBoundingClientRect = () => ({ top: 20, bottom: 44 })
   h2.getBoundingClientRect = () => ({ top: 400, bottom: 424 })
 
-  let roCb = null
   const rafs = []
   const { exports, resetRender, flushEffects, unmount } = await loadClientModule('reading.js', {
     window,
@@ -1898,7 +1897,6 @@ test('reading.js skips per-reply fillsBand checks on horizontal-only scroller re
     HTMLElement: window.HTMLElement,
     MutationObserver: window.MutationObserver,
     ResizeObserver: class {
-      constructor(cb) { roCb = cb }
       observe() {}
       unobserve() {}
       disconnect() {}

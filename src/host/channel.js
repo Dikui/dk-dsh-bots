@@ -18,6 +18,21 @@ import { inboxRoutes } from './inbox.js'
 import { botAccessRoutes } from './bot-access-policy.js'
 import { publicConfigProposal } from './tools.js'
 
+function isLocalWorkerRequest(headers, requestOrigin) {
+  const origin = headers.get('origin')
+  const site = headers.get('sec-fetch-site')
+  const host = headers.get('host')
+  if (origin !== null) {
+    return (!site || site === 'same-origin' || site === 'none') && matchesMemoryOrigin(origin, requestOrigin, host)
+  }
+  // DSH admits only authenticated owners to exact routes. Desktop verifies
+  // dsh-app://app, strips browser metadata and supplies its private session.
+  // Identify that transport only; credential verification belongs to DSH.
+  return requestOrigin === 'http://dsh.internal' && site === null
+    && /^127\.0\.0\.1:\d+$/.test(host ?? '')
+    && /^dsh-desktop-session=[A-Za-z0-9_-]{43}$/.test(headers.get('cookie') ?? '')
+}
+
 function matchesMemoryOrigin(origin, requestOrigin, host) {
   if (requestOrigin !== 'http://dsh.internal') return origin === requestOrigin
   // DSH replaces the URL authority but preserves the validated Host. Use the
@@ -3001,9 +3016,7 @@ export function install(rt) {
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
         if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') {
-          const origin = request.headers?.get('origin')
-          const site = request.headers?.get('sec-fetch-site')
-          if (!origin || !matchesMemoryOrigin(origin, requestOrigin, request.headers.get('host')) || (site && site !== 'same-origin' && site !== 'none')) {
+          if (!isLocalWorkerRequest(request.headers, requestOrigin)) {
             return Response.json(fail('Local worker access required.', 'bot/refused'), { status: 403 })
           }
         }

@@ -29,6 +29,14 @@ test('HTTP Worker routes require same-origin browser requests and cannot be rela
     const response = await fetch(endpoint, { origin: 'http://localhost:7000', 'sec-fetch-site': 'same-origin' })
     const result = await response.json()
     assert.equal(result.value?.limit, 2, JSON.stringify(result.error))
+    // Desktop checks dsh-app://app, then replaces browser metadata with its Host cookie.
+    const desktop = { host: '127.0.0.1:7000', cookie: `dsh-desktop-session=${'a'.repeat(43)}`, 'content-type': 'application/json' }
+    for (const override of [{ cookie: '' }, { cookie: 'session=fixture' }, { cookie: 'dsh-desktop-session=' }, { host: 'example.org' }, { origin: 'null' }, { origin: 'https://other.test' }, { 'sec-fetch-site': 'cross-site' }]) {
+      assert.equal((await fetch(endpoint, { ...desktop, ...override })).status, 403)
+    }
+    const forwarded = await fetch(endpoint, desktop)
+    assert.equal(forwarded.status, 200)
+    assert.equal((await forwarded.json()).value.limit, 2)
   }
 })
 test('worker channel rejects remote, originless and indirect commands before opening the store', async () => {
