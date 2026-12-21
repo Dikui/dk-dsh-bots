@@ -1105,16 +1105,20 @@ export function install(rt) {
     return usableOf(entries).some(entry => entry.ref === bot.appliedModel) ? bot.appliedModel : pickDefault(entries)
   }
 
-  // The thinking level a Bot asked for, when the model it runs on serves it; else the
-  // model's own default applies. A level the model does not have is ignored, never
-  // sent: an explicit effort a provider does not know is a hard refusal there.
+  // The thinking level a Bot asked for, or the team default when it has no pick of
+  // its own, when the model it runs on serves it; else the model's own default
+  // applies. A level the model does not have is ignored, never sent: an explicit
+  // effort a provider does not know is a hard refusal there. An own pick, even an
+  // unsupported one, never falls back to the team default.
   async function desiredEffort(bot, ref, scope = { cwd: bot.workDir }) {
-    if (bot.effort === undefined || ref === undefined) return undefined
+    if (ref === undefined) return undefined
+    const wanted = bot.effort || state.prefs?.defaultBotEffort
+    if (wanted === undefined || wanted === '') return undefined
     const reasoning = await reasoningOf(ref, scope)
-    if (!reasoning?.efforts?.some(effort => effort.id === bot.effort)) return undefined
-    if (bot.effort !== 'off') return bot.effort
+    if (!reasoning?.efforts?.some(effort => effort.id === wanted)) return undefined
+    if (wanted !== 'off') return wanted
     const route = splitRef(ref)
-    if (route === undefined || offRefusalOf(route.provider, route.model) === undefined) return bot.effort
+    if (route === undefined || offRefusalOf(route.provider, route.model) === undefined) return wanted
     return reasoning.efforts.find(effort => effort.id !== 'off')?.id
   }
 

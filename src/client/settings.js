@@ -1,4 +1,4 @@
-import { Component, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Component, Fragment, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
 import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
@@ -17,7 +17,7 @@ import { ModelMenu } from './model-menu.js'
 import { isLocalRoute } from './agent-routes.js'
 import { noteClientError } from './diagnostics.js'
 import { requestWindowReload } from './reload-action.js'
-import { t } from './i18n.js'
+import { dateLocale, t } from './i18n.js'
 import { runningEnterMode } from './enter-key.js'
 import { PREFERENCE_ITEMS, SettingsPreferences } from './settings-preferences.js'
 import { isShortcutRecording } from './shortcuts-model.js'
@@ -96,6 +96,62 @@ function SecondsField({ label, value, save, disabled = false }) {
   return h('input', { className: 'bt-input bt-set-number', type: 'number', min: 0, max: 600, step: 1, disabled, 'aria-label': label, value: text, onChange: event => setText(event.target.value), onBlur: commit, onKeyDown: event => { if (event.key === 'Enter') event.target.blur() } })
 }
 
+const activityStatusLabel = (status) => ({
+  ok: t('OK'),
+  failed: t('Failed'),
+  timeout: t('Timed out'),
+  cancelled: t('Cancelled'),
+}[status] ?? (status || '—'))
+
+const activityPurposeLabel = (purpose) => ({
+  bot: t('Bot replies'),
+  approval: t('Approval review'),
+  memory: t('Memory engine'),
+  extract: t('Memory extraction'),
+  dream: t('Memory consolidation'),
+  summary: t('Memory summary'),
+  ask: t('Question answering'),
+  select: t('Memory selection'),
+  expand: t('Memory expansion'),
+  learning: t('Learning proposals'),
+}[purpose] ?? (purpose || '—'))
+
+const activityTime = (at) => {
+  if (!Number.isFinite(at)) return '—'
+  const date = new Date(at)
+  try {
+    return h('time', { dateTime: date.toISOString() }, new Intl.DateTimeFormat(dateLocale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(date))
+  } catch {
+    return String(at)
+  }
+}
+
+function ModelActivity({ activity, role }) {
+  if (!activity || typeof activity !== 'object' || Object.keys(activity).length === 0) return null
+  const value = field => (activity[field] === undefined || activity[field] === null ? '—' : String(activity[field]))
+  const rows = [
+    ['Model', value('model')],
+    ['Thinking level', value('effort')],
+    ['Purpose', activityPurposeLabel(activity.purpose)],
+    ['Last call', activityTime(activity.at)],
+    ['Last call duration', activity.elapsedMs === undefined || activity.elapsedMs === null ? '—' : `${activity.elapsedMs} ms`],
+    ['Calls', value('count')],
+    ['Tokens', value('tokens')],
+    ['Failures', value('failures')],
+    ['Timeouts', value('timeouts')],
+    ['Fallbacks', value('fallbacks')],
+    ['Status', activity.status ? activityStatusLabel(activity.status) : '—'],
+  ]
+  return h('details', { className: 'bt-model-activity', 'data-model-activity': role },
+    h('summary', { className: 'bt-model-activity-summary' },
+      h('span', { className: 'bt-model-activity-title' }, t('Model activity')),
+      h('span', { className: 'bt-model-activity-window' }, t('Totals since this run'))),
+    h('dl', { className: 'bt-model-activity-grid' },
+      rows.map(([label, text]) => h('div', { key: label, className: 'bt-model-activity-item' },
+        h('dt', null, t(label)),
+        h('dd', null, text)))))
+}
+
 export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
   const items = (dsh?.items ?? []).map(row => row.id).filter(id => id !== '')
   const lookDsh = lookRows(dsh)
@@ -107,20 +163,37 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
   const inAgentMode = Boolean(actions.setSurface && actions.surfaceMode?.() === 'agent')
   const [advancedOpen, setAdvancedOpen] = useState(() => Boolean(openAdvanced))
   useEffect(() => { if (openAdvanced) setAdvancedOpen(true) }, [openAdvanced])
-  const advancedSummary = [t('Memory'), t('Background work')].join(' · ')
+  const advancedSummary = t('Background work')
+  const remoteModels = (roster.models ?? []).filter(model => !isLocalRoute(model.ref))
+  const effortModels = remoteModels.filter(model => model.needsKey !== true)
+  const serves = ref => typeof ref === 'string' && remoteModels.some(model => model.ref === ref)
+  const usable = ref => typeof ref === 'string' && effortModels.some(model => model.ref === ref)
+  // Mirror the host's default Bot model, including its fallback to the roster default.
+  const defaultEffortModel = serves(prefs.defaultBotModel)
+    ? prefs.defaultBotModel
+    : (usable(roster.defaultModel) ? roster.defaultModel : effortModels[0]?.ref)
+  const approvalEffortModel = serves(prefs.approvalModel) ? prefs.approvalModel : defaultEffortModel
+  const memoryEffortModel = serves(prefs.memoryReviewModel) ? prefs.memoryReviewModel : defaultEffortModel
+  const memoryReviewAvailable = roster.memoryReviewAvailable === true
+  const autoDreamAvailable = roster.autoDreamAvailable !== false
+  const learningAvailable = roster.learningAvailable !== false
+  const autoDreamOn = typeof prefs.autoDreamEnabled === 'boolean' ? prefs.autoDreamEnabled : roster.memoryReview === true
   return [
     // In Agent mode, keep the way back to Bot mode visible at the top.
     inAgentMode ? h(SetSection, { key: 'mode', title: t('Mode'), settingId: 'surface-mode' },
       h(SetRow, { label: t('Bot mode') }, h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: () => actions.setSurface('bot') }, t('Switch')))) : null,
     h(SetSection, { key: 'new-bots', title: t('New Bots') },
-      h(SetRow, { label: t('Default model'), className: 'bt-set-model', tour: 'default-model', settingId: 'default-model' },
-        h(ModelMenu, {
-          bot: { id: 'new-bots', name: t('New Bots'), model: isLocalRoute(prefs.defaultBotModel) ? undefined : prefs.defaultBotModel },
-          roster, actions, run, wide: true, withEfforts: false, disabled: readOnly,
-          fallbackModel: roster.defaultModel,
-          onPick: ref => run(actions.setPrefs({ defaultBotModel: ref })),
-        }),
-        prefs.defaultBotModel ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => run(actions.setPrefs({ defaultBotModel: null })) }, t('Reset')) : null),
+      h(Fragment, null,
+        h(SetRow, { label: t('Default model'), className: 'bt-set-model', tour: 'default-model', settingId: 'default-model' },
+          h(ModelMenu, {
+            bot: { id: 'new-bots', name: t('New Bots'), model: isLocalRoute(prefs.defaultBotModel) ? undefined : prefs.defaultBotModel, effort: prefs.defaultBotEffort ?? undefined },
+            roster, actions, run, wide: true, withEfforts: true, disabled: readOnly,
+            fallbackModel: roster.defaultModel, effortModel: defaultEffortModel,
+            onPick: ref => run(actions.setPrefs({ defaultBotModel: ref })),
+            onPickEffort: effort => run(actions.setPrefs({ defaultBotEffort: effort ?? null })),
+          }),
+          prefs.defaultBotModel ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => run(actions.setPrefs({ defaultBotModel: null })) }, t('Reset')) : null),
+        h(ModelActivity, { activity: roster.modelActivity?.bot, role: 'bot' })),
       ...newBotDsh.map(id => dshItem(dsh, id))),
     h(SetSection, { key: 'basics', title: t('Basics') },
       basicDsh.includes('language') ? dshItem(dsh, 'language') : null,
@@ -138,13 +211,45 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
           }))
         : dshItem(dsh, 'composer-enter')),
     h(SetSection, { key: 'approvals', title: t('Approvals') },
-      h(SetRow, { label: t('Approval model'), className: 'bt-set-model', settingId: 'approval-model' },
-        h(ModelMenu, {
-          bot: { id: 'approval-model', name: t('Approval model'), model: prefs.approvalModel || prefs.defaultBotModel || roster.defaultModel },
-          roster: { ...roster, models: (roster.models ?? []).filter(model => !isLocalRoute(model.ref)) }, actions, run, wide: true, withEfforts: false, disabled: readOnly,
-          onPick: ref => run(actions.setPrefs({ approvalModel: ref })),
-        }),
-        prefs.approvalModel ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => run(actions.setPrefs({ approvalModel: null })) }, t('Follow team default')) : null)),
+      h(Fragment, null,
+        h(SetRow, { label: t('Approval model'), className: 'bt-set-model', settingId: 'approval-model', hint: t('Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.') },
+          h(ModelMenu, {
+            bot: { id: 'approval-model', name: t('Approval model'), model: prefs.approvalModel || defaultEffortModel, effort: prefs.approvalEffort ?? undefined },
+            roster: { ...roster, models: remoteModels }, actions, run, wide: true, withEfforts: true, autoEffort: true, disabled: readOnly,
+            effortModel: approvalEffortModel,
+            onPick: ref => run(actions.setPrefs({ approvalModel: ref })),
+            onPickEffort: effort => run(actions.setPrefs({ approvalEffort: effort ?? null })),
+          }),
+          prefs.approvalModel ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: readOnly, onClick: () => run(actions.setPrefs({ approvalModel: null })) }, t('Follow team default')) : null),
+        h(ModelActivity, { activity: roster.modelActivity?.approval, role: 'approval' }))),
+    h(SetSection, { key: 'memory', title: t('Memory') },
+      ...(memoryReviewAvailable ? [
+        h(SetRow, { key: 'memory-review', label: t('Automatic memory extraction'), settingId: 'memory-review', hint: t('Automatically extracts useful memories from recent conversations.') },
+          h(Switch, { label: t('Automatic memory extraction'), on: roster.memoryReview === true, disabled: readOnly, onChange: memoryReview => run(actions.setPrefs({ memoryReview })) })),
+        h(Fragment, { key: 'memory-review-model' },
+          h(SetRow, {
+            label: t('Memory engine model'), className: 'bt-set-model', settingId: 'memory-review-model',
+            hint: t('Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.'),
+          },
+          h(ModelMenu, {
+            bot: { id: 'memory-review-model', name: t('Memory engine model'), model: prefs.memoryReviewModel, effort: prefs.memoryReviewEffort ?? undefined },
+            roster: { ...roster, models: remoteModels }, actions, run, wide: true, withEfforts: true, autoEffort: true, disabled: readOnly,
+            effortModel: memoryEffortModel, unsetLabel: t('Use Bot model'),
+            onPick: ref => run(actions.setPrefs({ memoryReviewModel: ref })),
+            onPickEffort: effort => run(actions.setPrefs({ memoryReviewEffort: effort ?? null })),
+          })),
+          h(ModelActivity, { activity: roster.modelActivity?.memory, role: 'memory' })),
+      ] : []),
+      h(SetRow, { key: 'recall', label: t('Bring up related memory'), settingId: 'memory-recall', hint: t('Automatically recalls relevant saved memories when Bots reply.') },
+        h(Switch, { label: t('Bring up related memory'), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: memoryAutoRecall => run(actions.setPrefs({ memoryAutoRecall })) })),
+      ...(autoDreamAvailable ? [
+        h(SetRow, { key: 'auto-dream', label: t('Automatic memory consolidation'), settingId: 'auto-dream', hint: t('Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.') },
+          h(Switch, { label: t('Automatic memory consolidation'), on: autoDreamOn, disabled: readOnly, onChange: autoDreamEnabled => run(actions.setPrefs({ autoDreamEnabled })) })),
+      ] : []),
+      ...(learningAvailable ? [
+        h(SetRow, { key: 'learning-proposals', label: t('Automatic learning proposals'), settingId: 'learning-proposals', hint: t('Automatically proposes reusable skills and AGENTS.md updates from finished conversations.') },
+          h(Switch, { label: t('Automatic learning proposals'), on: prefs.learning !== false, disabled: readOnly, onChange: learning => run(actions.setPrefs({ learning })) })),
+      ] : [])),
     h(LocationsSection, { key: 'places', actions, run, readOnly }),
     actions.setSurface && !inAgentMode ? h(SetSection, { key: 'classic-mode', title: t('Mode'), settingId: 'surface-mode' },
       h(SetRow, { label: t('Classic Agent mode') },
@@ -162,23 +267,6 @@ export function GeneralPage({ roster, actions, run, dsh, openAdvanced = 0 }) {
         !advancedOpen ? h('span', { className: 'bt-set-hint' }, advancedSummary) : null),
       h('span', { className: 'bt-chevron bt-collapse-chevron', 'data-open': advancedOpen || undefined }, h(ChevronDownIcon))),
       advancedOpen ? [
-        h(SetRow, { key: 'recall', label: t('Bring up related memory'), settingId: 'memory-recall' },
-          h(Switch, { label: t('Bring up related memory'), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: memoryAutoRecall => run(actions.setPrefs({ memoryAutoRecall })) })),
-        roster.memoryReviewAvailable === true ? h(SetRow, { key: 'memory-review', label: t('Automatic memory review'), settingId: 'memory-review' },
-          h(Switch, { label: t('Automatic memory review'), on: roster.memoryReview === true, disabled: readOnly, onChange: memoryReview => run(actions.setPrefs({ memoryReview })) })) : null,
-        roster.memoryReviewAvailable === true ? h(SetRow, {
-          key: 'memory-review-model', label: t('Automatic memory review model'), className: 'bt-set-model', settingId: 'memory-review-model',
-          hint: t('Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.'),
-        },
-        h(ModelMenu, {
-          bot: { id: 'memory-review-model', name: t('Automatic memory review model'), model: prefs.memoryReviewModel },
-          roster: { models: (roster.models ?? []).filter(model => !isLocalRoute(model.ref)) },
-          actions, run, wide: true, withEfforts: false, disabled: readOnly,
-          unsetLabel: t('Use Bot model'),
-          onPick: ref => run(actions.setPrefs({ memoryReviewModel: ref })),
-        })) : null,
-        h(SetRow, { key: 'learning-proposals', label: t('Automatic learning proposals'), settingId: 'learning-proposals' },
-          h(Switch, { label: t('Automatic learning proposals'), on: prefs.learning !== false, disabled: readOnly, onChange: learning => run(actions.setPrefs({ learning })) })),
         h(SetRow, { key: 'bg', label: t('Background commands after (seconds)'), settingId: 'background-after' },
           h(SecondsField, { label: t('Background commands after (seconds)'), value: prefs.backgroundAfterSec ?? BACKGROUND_AFTER_SEC, disabled: readOnly, save: backgroundAfterSec => run(actions.setPrefs({ backgroundAfterSec })) })),
         ...more.map(id => dshItem(dsh, id)),

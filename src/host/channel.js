@@ -598,6 +598,7 @@ export function install(rt) {
     memory: Boolean(rt.memoryEnabled),
     memoryReview: rt.memoryReviewEnabled?.() === true,
     memoryReviewAvailable: Boolean(rt.memoryEnabled) && rt.config?.memoryReview !== false,
+    autoDreamAvailable: Boolean(rt.memoryEnabled) && rt.config?.memoryReview !== false && rt.config?.autoDreamEnabled !== false,
     readOnly: rt.readOnly() ?? null,
   })
   // What changes without a new revision, sent with every state answer. `learning`:
@@ -617,6 +618,7 @@ export function install(rt) {
       work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
       memoryNews: rt.memoryNews?.() ?? {},
       memoryReviews: rt.memoryReviews?.() ?? 0,
+      modelActivity: rt.modelActivity ?? {},
       learning: rt.learningView?.() ?? {},
       learningSettled: rt.learningSettledView?.() ?? {},
       capabilityStatuses: rt.capabilityStatusesView(),
@@ -913,13 +915,28 @@ export function install(rt) {
     },
   })
 
-  const modelRequests = { approvalModel: 0, defaultBotModel: 0, memoryReviewModel: 0 }
+  const modelRequests = {
+    approvalModel: 0,
+    defaultBotModel: 0,
+    memoryReviewModel: 0,
+    approvalEffort: 0,
+    defaultBotEffort: 0,
+    memoryReviewEffort: 0,
+  }
 
   // A change is all or nothing: one field the host refuses leaves every other field of it
   // unsaved too, so a refused change never shows up later with the next save.
   // Model catalog checks run before anything changes; the rest applies in one step so a
   // refused change cannot roll back another request's save.
-  async function setPrefs(body, requests = {}) {
+  const observedModelRequests = (requests = {}) => Object.fromEntries(
+    Object.keys(modelRequests).map(key => [key, requests[key] ?? modelRequests[key]]),
+  )
+
+  async function setPrefs(body, requests = {}, observedAtStart) {
+    // What this request has seen: its own token for fields it supplies, the
+    // current token for the others. A level is only saved while the model it
+    // was checked against is still the current one.
+    const observed = observedAtStart ?? observedModelRequests(requests)
     const model = await defaultModelOf(body)
     const reviewRef = body.memoryReviewModel
     let memoryReviewModel
@@ -934,10 +951,115 @@ export function install(rt) {
       if (rt.isLocalAgentRef?.(ref)) throw invalid('Choose a model API for approval review')
       approvalModel = ref ? await rt.resolveModel(ref) : undefined
     }
+    // Role thinking levels are checked against the model the role will run on
+    // after this request: a model picked for it, else the default Bot model as
+    // it will be after this request. Null or an empty level clears the pick.
+    const effortScope = { cwd: rt.teamFolder?.() }
+    const nextModels = {
+      defaultBot: model === null || model === '' || model === undefined ? undefined : model,
+      approval: approvalModel,
+      memoryReview: memoryReviewModel,
+    }
+    const effortPlans = {}
+    let fallbackModel
+    const defaultAfterSave = async () => {
+      if (fallbackModel !== undefined) return fallbackModel
+      if (body.defaultBotModel === undefined) {
+        fallbackModel = await rt.defaultBotModel()
+      } else if (nextModels.defaultBot !== undefined) {
+        fallbackModel = nextModels.defaultBot
+      } else {
+        // Clearing the team pick falls back to the catalog's default model.
+        fallbackModel = await rt.defaultModel()
+      }
+      return fallbackModel
+    }
+    for (const { role, label, modelKey, effortKey } of [
+      { role: 'defaultBot', label: 'the default Bot', modelKey: 'defaultBotModel', effortKey: 'defaultBotEffort' },
+      { role: 'approval', label: 'approval review', modelKey: 'approvalModel', effortKey: 'approvalEffort' },
+      { role: 'memoryReview', label: 'automatic memory review', modelKey: 'memoryReviewModel', effortKey: 'memoryReviewEffort' },
+    ]) {
+      const supplied = body[effortKey] !== undefined
+      const modelSupplied = body[modelKey] !== undefined
+      const nextModel = nextModels[role]
+      const plan = { supplied, modelSupplied, value: undefined, replace: modelSupplied, explicitModel: false, inheritsDefaultModel: false }
+      if (modelSupplied) {
+        // A saved level is kept only while the new model serves it, even if
+        // another request saved it while this model was being checked.
+        if (nextModel !== undefined) plan.reasoning = await rt.reasoningOf(nextModel, effortScope)
+      }
+      if (supplied) {
+        const raw = body[effortKey]
+        if (raw !== null && typeof raw !== 'string') throw invalid(`Thinking level for ${label} must be a string or null`)
+        const wanted = typeof raw === 'string' ? raw.trim() : ''
+        if (wanted !== '') {
+          const ownModel = modelSupplied ? nextModel : state.prefs[modelKey]
+          plan.explicitModel = ownModel !== undefined && ownModel !== null && ownModel !== ''
+          plan.inheritsDefaultModel = !plan.explicitModel
+          const target = plan.explicitModel ? ownModel : await defaultAfterSave()
+          if (!target) throw invalid('Pick a model before choosing a thinking level')
+          plan.targetModel = target
+          plan.value = await rt.resolveEffort(target, wanted, effortScope)
+        }
+      }
+      effortPlans[role] = plan
+    }
+    // Approval and memory review follow the default model when they have no
+    // model of their own. A default model change keeps only a level the new
+    // model serves; a clear of their own model still drops its saved level.
+    const inheritedAfterDefaultChange = {}
+    if (body.defaultBotModel !== undefined) {
+      let defaultReasoningChecked = false
+      let defaultReasoning
+      const reasoningForNewDefault = async () => {
+        if (defaultReasoningChecked) return defaultReasoning
+        defaultReasoningChecked = true
+        const target = nextModels.defaultBot ?? await rt.defaultModel()
+        if (target) defaultReasoning = await rt.reasoningOf(target, effortScope)
+        return defaultReasoning
+      }
+      for (const { role, modelKey } of [
+        { role: 'approval', modelKey: 'approvalModel' },
+        { role: 'memoryReview', modelKey: 'memoryReviewModel' },
+      ]) {
+        if (body[modelKey] !== undefined || state.prefs[modelKey]) continue
+        inheritedAfterDefaultChange[role] = await reasoningForNewDefault()
+      }
+    }
+    // A level checked while a model was in flight is only still aimed at the
+    // model the role would use now. Re-check immediately before saving, after
+    // the last await, so a newer model choice that landed meanwhile wins.
+    for (const { role, modelKey } of [
+      { role: 'defaultBot', modelKey: 'defaultBotModel' },
+      { role: 'approval', modelKey: 'approvalModel' },
+      { role: 'memoryReview', modelKey: 'memoryReviewModel' },
+    ]) {
+      const plan = effortPlans[role]
+      if (!plan.supplied || plan.value === undefined) continue
+      if (role === 'defaultBot') {
+        const current = body.defaultBotModel !== undefined
+          ? await defaultAfterSave()
+          : await rt.defaultBotModel()
+        plan.targetStillCurrent = current === plan.targetModel
+        continue
+      }
+      if (plan.explicitModel) {
+        plan.targetStillCurrent = plan.modelSupplied || state.prefs[modelKey] === plan.targetModel
+        continue
+      }
+      if (!plan.modelSupplied && state.prefs[modelKey]) {
+        plan.targetStillCurrent = false
+        continue
+      }
+      const current = body.defaultBotModel !== undefined
+        ? await defaultAfterSave()
+        : await rt.defaultBotModel()
+      plan.targetStillCurrent = current === plan.targetModel
+    }
     const before = structuredClone(state.prefs)
     let secretChanges
     try {
-      secretChanges = applyPrefs(body, model, approvalModel, memoryReviewModel, requests)
+      secretChanges = applyPrefs(body, nextModels, effortPlans, observed, inheritedAfterDefaultChange)
     } catch (error) {
       for (const key of Object.keys(state.prefs)) delete state.prefs[key]
       Object.assign(state.prefs, before)
@@ -945,6 +1067,14 @@ export function install(rt) {
     }
     if (before.memoryReview !== state.prefs.memoryReview) rt.memoryReviewChanged?.()
     await rt.save()
+    if (before.defaultBotEffort !== state.prefs.defaultBotEffort && typeof rt.applyModel === 'function') {
+      // Bots without a pick of their own follow the team default, including
+      // those already running. A Bot with its own level is independent of it.
+      for (const bot of Object.values(state.bots ?? {})) {
+        if (bot.effort) continue
+        await rt.applyModel(bot).catch(error => rt.warn?.('ds-bot: model for %s not applied: %s', bot.name, error))
+      }
+    }
     if (secretChanges.secretShellModeChanged) {
       rt.onSecretPrefsChanged?.({ shellModeChanged: true, providersChanged: false })
     }
@@ -960,7 +1090,11 @@ export function install(rt) {
     return rt.resolveModel(ref)
   }
 
-  function applyPrefs(body, model, approvalModel, memoryReviewModel, requests) {
+  function applyPrefs(body, nextModels, effortPlans, observed, inheritedAfterDefaultChange = {}) {
+    const fresh = key => observed[key] === modelRequests[key]
+    if (body.autoDreamEnabled !== undefined && typeof body.autoDreamEnabled !== 'boolean') {
+      throw invalid('Automatic dreaming must be on or off')
+    }
     if (body.theme !== undefined) {
       if (typeof body.theme !== 'string' || !/^[a-z][\w-]{0,31}$/.test(body.theme)) throw invalid('Unknown theme')
       state.prefs.theme = body.theme
@@ -996,12 +1130,36 @@ export function install(rt) {
       else throw invalid('Flat text width must be a whole percent from 50 to 100')
     }
     if (body.defaultBotModel !== undefined) {
-      if (requests.defaultBotModel === undefined || requests.defaultBotModel === modelRequests.defaultBotModel) {
+      if (fresh('defaultBotModel')) {
         // Resolution may yield while new reviews start on the old default.
         if (!state.prefs.approvalModel) rt.cancelApprovalReviews?.({})
-        if (model === null || model === '' || model === undefined) delete state.prefs.defaultBotModel
-        else state.prefs.defaultBotModel = model
+        if (nextModels.defaultBot === undefined) delete state.prefs.defaultBotModel
+        else state.prefs.defaultBotModel = nextModels.defaultBot
+        if (effortPlans.defaultBot.replace) {
+          // Re-check the level saved now, which another request may have changed
+          // while this model was being resolved.
+          const saved = state.prefs.defaultBotEffort
+          if (saved !== undefined && !effortPlans.defaultBot.reasoning?.efforts?.some(effort => effort.id === saved)) {
+            delete state.prefs.defaultBotEffort
+          }
+        }
+        for (const { role, modelKey, effortKey } of [
+          { role: 'approval', modelKey: 'approvalModel', effortKey: 'approvalEffort' },
+          { role: 'memoryReview', modelKey: 'memoryReviewModel', effortKey: 'memoryReviewEffort' },
+        ]) {
+          if (!Object.hasOwn(inheritedAfterDefaultChange, role) || state.prefs[modelKey]) continue
+          const saved = state.prefs[effortKey]
+          if (saved !== undefined && !inheritedAfterDefaultChange[role]?.efforts?.some(effort => effort.id === saved)) {
+            delete state.prefs[effortKey]
+          }
+        }
       }
+    }
+    if (body.defaultBotEffort !== undefined && effortPlans.defaultBot.supplied
+      && fresh('defaultBotEffort') && (!effortPlans.defaultBot.modelSupplied || fresh('defaultBotModel'))
+      && (effortPlans.defaultBot.value === undefined || effortPlans.defaultBot.targetStillCurrent)) {
+      if (effortPlans.defaultBot.value === undefined) delete state.prefs.defaultBotEffort
+      else state.prefs.defaultBotEffort = effortPlans.defaultBot.value
     }
     if (body.thinking !== undefined) {
       // A value this version does not know is ignored, not refused: the toggle
@@ -1037,9 +1195,23 @@ export function install(rt) {
       else if (body.learning === true) delete state.prefs.learning
       else throw invalid('Automatic learning must be on or off')
     }
-    if (body.memoryReviewModel !== undefined && requests.memoryReviewModel === modelRequests.memoryReviewModel) {
-      if (memoryReviewModel === undefined) delete state.prefs.memoryReviewModel
-      else state.prefs.memoryReviewModel = memoryReviewModel
+    if (body.autoDreamEnabled !== undefined) state.prefs.autoDreamEnabled = body.autoDreamEnabled
+    if (body.memoryReviewModel !== undefined && fresh('memoryReviewModel')) {
+      if (nextModels.memoryReview === undefined) delete state.prefs.memoryReviewModel
+      else state.prefs.memoryReviewModel = nextModels.memoryReview
+      if (effortPlans.memoryReview.replace) {
+        const saved = state.prefs.memoryReviewEffort
+        if (saved !== undefined && !effortPlans.memoryReview.reasoning?.efforts?.some(effort => effort.id === saved)) {
+          delete state.prefs.memoryReviewEffort
+        }
+      }
+    }
+    if (body.memoryReviewEffort !== undefined && effortPlans.memoryReview.supplied
+      && fresh('memoryReviewEffort') && (!effortPlans.memoryReview.modelSupplied || fresh('memoryReviewModel'))
+      && (!effortPlans.memoryReview.inheritsDefaultModel || body.defaultBotModel === undefined || fresh('defaultBotModel'))
+      && (effortPlans.memoryReview.value === undefined || effortPlans.memoryReview.targetStillCurrent)) {
+      if (effortPlans.memoryReview.value === undefined) delete state.prefs.memoryReviewEffort
+      else state.prefs.memoryReviewEffort = effortPlans.memoryReview.value
     }
     if (body.usageModelColors !== undefined) {
       if (body.usageModelColors === null) {
@@ -1085,10 +1257,25 @@ export function install(rt) {
       else throw invalid('Secret shell exposure must be env or file')
       secretShellModeChanged = (state.prefs.secretShellMode ?? 'env') !== prevMode
     }
-    if (body.approvalModel !== undefined && (requests.approvalModel === undefined || requests.approvalModel === modelRequests.approvalModel)) {
-      rt.cancelApprovalReviews?.({})
-      if (approvalModel) state.prefs.approvalModel = approvalModel
-      else delete state.prefs.approvalModel
+    const applyApprovalModel = body.approvalModel !== undefined && fresh('approvalModel')
+    const applyApprovalEffort = body.approvalEffort !== undefined && effortPlans.approval.supplied
+      && fresh('approvalEffort') && (!effortPlans.approval.modelSupplied || fresh('approvalModel'))
+      && (!effortPlans.approval.inheritsDefaultModel || body.defaultBotModel === undefined || fresh('defaultBotModel'))
+      && (effortPlans.approval.value === undefined || effortPlans.approval.targetStillCurrent)
+    if (applyApprovalModel || applyApprovalEffort) rt.cancelApprovalReviews?.({})
+    if (applyApprovalModel) {
+      if (nextModels.approval === undefined) delete state.prefs.approvalModel
+      else state.prefs.approvalModel = nextModels.approval
+      if (effortPlans.approval.replace) {
+        const saved = state.prefs.approvalEffort
+        if (saved !== undefined && !effortPlans.approval.reasoning?.efforts?.some(effort => effort.id === saved)) {
+          delete state.prefs.approvalEffort
+        }
+      }
+    }
+    if (applyApprovalEffort) {
+      if (effortPlans.approval.value === undefined) delete state.prefs.approvalEffort
+      else state.prefs.approvalEffort = effortPlans.approval.value
     }
     return { secretShellModeChanged }
   }
@@ -1102,6 +1289,9 @@ export function install(rt) {
       if (endpoint === 'set-prefs') {
         for (const key of Object.keys(modelRequests)) if (body[key] !== undefined) requests[key] = ++modelRequests[key]
       }
+      // Taken before any await: later saves of an inherited model are newer than
+      // this request's plans even if those plans have not started yet.
+      const observed = observedModelRequests(requests)
       await rt.refresh()
       const registered = registry.get(endpoint)
       const readOnly = rt.readOnly()
@@ -1169,7 +1359,7 @@ export function install(rt) {
           return ok(await rt.duplicateBot(body.id))
         case 'set-prefs':
           await rt.load()
-          await setPrefs(body, requests, { remote })
+          await setPrefs(body, requests, observed)
           return ok(state.prefs)
         case 'exchange': {
           await rt.load()

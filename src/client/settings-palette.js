@@ -17,22 +17,23 @@ export const SEARCH_ENTRIES = [
 
   // General
   { id: 'general', label: 'General', group: 'General', page: 'general', icon: 'general', isPage: true, keywords: 'basics language workspace 通用 基础 语言 工作区' },
-  { id: 'default-model', label: 'Default model', group: 'General', section: 'New Bots', page: 'general', icon: 'general', settingId: 'default-model', keywords: 'new bots model default 默认模型 新建 机器人 模型' },
+  { id: 'default-model', label: 'Default model', group: 'General', section: 'New Bots', page: 'general', icon: 'general', settingId: 'default-model', keywords: 'new bots model default effort thinking level auto 默认模型 新建 机器人 模型 强度 思考档位 自动' },
   { id: 'permission', label: 'Default permissions', group: 'General', section: 'New Bots', page: 'general', icon: 'general', settingId: 'permission', requiresDshItem: 'permission', keywords: 'permission permissions default preset sandbox approval full access workspace read only 权限 默认权限 预设 沙箱 审批 只读 完全访问' },
   { id: 'language', label: 'Language', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'language', requiresDshItem: 'language', keywords: 'language locale english chinese japanese korean french german spanish ui 语言 界面语言 中文 英文 简体 繁体 日语 韩语 切换语言' },
   { id: 'color-mode', label: 'Color mode', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'color-mode', requiresDshItem: 'appearance', keywords: 'dark light system mode night theme appearance 深色 浅色 暗黑 亮色 黑色 白色 黑夜 白天 深色模式 浅色模式 暗黑模式 亮色模式 夜间模式 黑色主题 跟随系统 颜色模式 明暗' },
   { id: 'font-size', label: 'Font size', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'font-size', requiresDshItem: 'font-size', keywords: 'font size text size zoom scale larger smaller 字体 字号 字体大小 文字大小 字体缩放 字太小 字太大 调大 调小' },
   { id: 'enter-send', label: 'Enter sends message', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'enter-send', keywords: 'input keyboard enter send newline 回车 发送 换行 输入' },
   { id: 'enter-while-running', label: 'Enter while running', group: 'General', section: 'Basics', page: 'general', icon: 'general', settingId: 'enter-while-running', keywords: 'enter running busy queue steer interrupt send 运行中 回车 排队 插话 引导 发送' },
-  { id: 'approval-model', label: 'Approval model', group: 'General', section: 'Approvals', page: 'general', icon: 'general', settingId: 'approval-model', keywords: 'approval model auto approve review safety risk 审批模型 审批 模型 自动审批 审查' },
+  { id: 'approval-model', label: 'Approval model', group: 'General', section: 'Approvals', page: 'general', icon: 'general', settingId: 'approval-model', keywords: 'approval model effort thinking level auto high effort slower tokens cost purpose approve review safety risk 审批模型 审批 模型 强度 思考档位 自动审批 审查 审批用途 高强度 较慢 消耗 费用' },
   { id: 'locations', label: 'Locations', group: 'General', page: 'general', icon: 'general', settingId: 'locations', keywords: 'team workspace data location folder path directory 目录 位置 文件夹 总工作区 数据位置 路径' },
   { id: 'team-workspace', label: 'Team workspace', group: 'General', section: 'Locations', page: 'general', icon: 'general', settingId: 'team-workspace', keywords: 'workspace folder directory default path working dir 总工作区 工作目录 默认文件夹 文件夹 路径' },
   { id: 'data-location', label: 'Data location', group: 'General', section: 'Locations', page: 'general', icon: 'general', settingId: 'data-location', keywords: 'data folder move storage directory path 数据位置 数据目录 存储路径 迁移' },
   { id: 'mode', label: 'Classic Agent mode', group: 'General', section: 'Mode', page: 'general', icon: 'general', settingId: 'surface-mode', requiresSurface: true, keywords: 'bot mode agent mode surface classic switch 经典模式 经典 Agent 模式 切换模式' },
-  { id: 'memory', label: 'Bring up related memory', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'memory-recall', expandAdvanced: true, keywords: 'memory bring up related memory group bot team memory size recall limits auto 记忆 自动召回 召回 相关记忆 上限' },
-  { id: 'memory-review', label: 'Automatic memory review', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review', expandAdvanced: true, requiresMemoryReview: true, keywords: 'model memory review provider automatic 自动记忆审查 自动审查 记忆 审查 模型' },
-  { id: 'memory-review-model', label: 'Automatic memory review model', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'memory-review-model', expandAdvanced: true, requiresMemoryReview: true, keywords: 'memory review model provider 自动记忆审查模型 记忆审查模型 模型' },
-  { id: 'learning-proposals', label: 'Automatic learning proposals', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'learning-proposals', expandAdvanced: true, keywords: 'learning proposals auto dream skill agents 自动学习 学习 提案 建议 技能' },
+  { id: 'memory', label: 'Bring up related memory', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'memory-recall', keywords: 'memory bring up related memory group bot team memory size recall limits auto 记忆 自动召回 召回 相关记忆 上限' },
+  { id: 'memory-review', label: 'Automatic memory extraction', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'memory-review', requiresMemoryReview: true, keywords: 'extract extraction model memory review provider automatic effort thinking level 自动提取记忆 自动记忆提取 自动提取 记忆提取 自动记忆审查 自动审查 提取 记忆 审查 模型 强度 思考档位' },
+  { id: 'memory-review-model', label: 'Memory engine model', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'memory-review-model', requiresMemoryReview: true, keywords: 'memory engine model extraction review provider effort thinking level auto 记忆引擎模型 记忆引擎 记忆模型 自动提取记忆模型 自动记忆审查模型 记忆审查模型 模型 强度 思考档位 自动' },
+  { id: 'auto-dream', label: 'Automatic memory consolidation', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'auto-dream', requiresAutoDream: true, keywords: 'dream auto dream organize organize memory consolidation tidy background recent conversations 自动整理 记忆整理 做梦 整合 归纳 后台 空闲 近期对话' },
+  { id: 'learning-proposals', label: 'Automatic learning proposals', group: 'General', section: 'Memory', page: 'general', icon: 'general', settingId: 'learning-proposals', requiresLearning: true, keywords: 'learning proposals auto dream skill agents 自动学习 学习 提案 建议 技能' },
   { id: 'background', label: 'Background commands after (seconds)', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'background-after', expandAdvanced: true, keywords: 'background work commands after seconds timeout 后台任务 后台命令 后台 运行 超时 秒' },
   { id: 'notifications', label: 'Notifications', group: 'General', section: 'Advanced', page: 'general', icon: 'general', settingId: 'notifications', expandAdvanced: true, requiresDshItem: 'notifications', keywords: 'notify alert desktop badge mute sound system notifications 通知 提醒 桌面通知 角标 静音 提示音' },
 
@@ -293,6 +294,8 @@ export function searchHits(query, { roster, dsh = null, pageAvailable = () => tr
     .filter(entry => pageAvailable(entry.page)
       && (!entry.requiresSurface || hasSurface)
       && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true)
+      && (!entry.requiresAutoDream || roster.autoDreamAvailable !== false)
+      && (!entry.requiresLearning || roster.learningAvailable !== false)
       && (!entry.requiresOwnWindow || ownWindow)
       && (!entry.requiresOwnWindowOrDshItem || ownWindow || hasDshItem(entry.requiresOwnWindowOrDshItem))
       && (!entry.requiresDshItem || (!hasDshItemList || hasDshItem(entry.requiresDshItem))))

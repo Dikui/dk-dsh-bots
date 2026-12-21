@@ -820,7 +820,7 @@ export function install(rt) {
         // Once the model wins the race, a stalled save no longer rejects it.
         // Open the card from the timer itself so persistence cannot block it.
         timer = setTimeout(() => {
-          reviewer.abort()
+          reviewer.abort(new DOMException('Approval review timed out', 'TimeoutError'))
           if (pending.has(id) && !manualStarted) {
             manual('timeout')
             auditFinal({ decision: 'manual', reasonCode: 'timeout' })

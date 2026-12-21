@@ -281,7 +281,14 @@ export function createMemoryService(ctx, config = {}) {
     typeof config?.expandTimeoutMs === 'number' && Number.isFinite(config.expandTimeoutMs)
       ? Math.max(10, config.expandTimeoutMs)
       : 4_000
-  const autoDreamEnabled = config?.autoDreamEnabled !== false
+  // A function lets a host follow preference changes without recreating the
+  // service. An explicit config false still wins over any live preference.
+  const autoDreamEnabled = () => {
+    const value = typeof config?.autoDreamEnabled === 'function'
+      ? config.autoDreamEnabled()
+      : config?.autoDreamEnabled
+    return value !== false
+  }
   const dreamMinHours = config?.dreamMinHours ?? DREAM_MIN_HOURS
   const dreamMinSessions = config?.dreamMinSessions ?? DREAM_MIN_SESSIONS
   const dreamMinTurns = config?.dreamMinTurns ?? DREAM_MIN_TURNS
@@ -653,7 +660,7 @@ export function createMemoryService(ctx, config = {}) {
           summary,
           createdAt,
         })
-        if (autoDreamEnabled) {
+        if (autoDreamEnabled()) {
           void dreamNow(scope.scopeKey, { modelSelection: state.latestModelSelection }).catch(() => {})
         }
         return { recorded: true, ...res, kind: 'compaction' }
@@ -783,7 +790,7 @@ export function createMemoryService(ctx, config = {}) {
             latestMeta.extractedBySession[session.id] = maxId
             writeMeta(dataDir, scope.scopeKey, latestMeta)
           }
-          if (autoDreamEnabled) {
+          if (autoDreamEnabled()) {
             await runDreamUnsynchronized(scope.scopeKey, {
               force: false,
               modelSelection: state.latestModelSelection,
@@ -807,7 +814,7 @@ export function createMemoryService(ctx, config = {}) {
           rootPath: scope.rootPath,
         })
         let dream = null
-        if (autoDreamEnabled) {
+        if (autoDreamEnabled()) {
           dream = await runDreamUnsynchronized(scope.scopeKey, {
             force: false,
             modelSelection: state.latestModelSelection,
@@ -851,7 +858,7 @@ export function createMemoryService(ctx, config = {}) {
       dataDir,
       capabilities: { ...capabilities },
       scopes: listScopes(dataDir),
-      autoDreamEnabled,
+      autoDreamEnabled: autoDreamEnabled(),
       thresholds: {
         minHours: dreamMinHours,
         minSessions: dreamMinSessions,
@@ -939,7 +946,17 @@ export function createHost(adapter) {
     typeof adapter.expandTimeoutMs === 'number' && Number.isFinite(adapter.expandTimeoutMs)
       ? Math.max(10, adapter.expandTimeoutMs)
       : 4_000
-  const autoDreamEnabled = adapter.autoDreamEnabled !== false
+  const autoDreamEnabled = () => {
+    const legacy = typeof adapter.autoDreamEnabled === 'function'
+      ? adapter.autoDreamEnabled()
+      : adapter.autoDreamEnabled
+    if (legacy === false) return false
+    if (typeof adapter.isAutoDreamEnabled === 'function') {
+      const live = adapter.isAutoDreamEnabled()
+      if (live !== undefined) return live !== false
+    }
+    return legacy !== false
+  }
   const dreamMinHours = adapter.dreamMinHours ?? DREAM_MIN_HOURS
   const dreamMinSessions = adapter.dreamMinSessions ?? DREAM_MIN_SESSIONS
   const dreamMinTurns = adapter.dreamMinTurns ?? DREAM_MIN_TURNS
@@ -1456,9 +1473,10 @@ export function createHost(adapter) {
       return { skipped: true, reason: 'ignored' }
     }
     const resolved = await adapter.resolveContext({ sessionId, session })
-    if (!resolved?.writeScope || resolved.writeScope.readonly === true || resolved.allowExtract === false) {
+    if (!resolved?.writeScope || resolved.writeScope.readonly === true) {
       return { skipped: true, reason: 'readonly_or_disabled' }
     }
+    const allowExtract = resolved.allowExtract !== false
     const writeScope = normalizeScope(resolved.writeScope)
     const state = getOrCreateSessionState(sessionId)
     state.writeScopeKey = writeScope.scopeKey
@@ -1482,7 +1500,7 @@ export function createHost(adapter) {
             latestMeta.extractedBySession[sessionId] = maxId
             writeMeta(dataDir, writeScope.scopeKey, latestMeta, { storageDir: writeScope.storageDir })
           }
-          if (autoDreamEnabled) {
+          if (autoDreamEnabled() && (allowExtract || resolved.allowDream === true)) {
             const d = await runDreamUnsynchronized(writeScope, {
               force: false,
               modelSelection: state.latestModelSelection,
@@ -1499,30 +1517,33 @@ export function createHost(adapter) {
       }
 
       return enqueueScope(writeScope.scopeKey, async () => {
-        const extraction = await extractMemories({
-          complete: completeAdapter,
-          historyStore,
-          dataDir,
-          scopeKey: writeScope.scopeKey,
-          sessionId,
-          modelSelection: state.latestModelSelection,
-          now,
-          label: writeScope.label,
-          storageDir: writeScope.storageDir,
-          extraSecretCheck: guards.containsSecret,
-          isRecentlyDeleted: guards.isRecentlyDeleted,
-          trustedOnly: true,
-        })
-        if (extraction.ran && (extraction.written > 0 || extraction.deleted > 0)) {
-          notifyChanged({
+        let extraction = { ran: false, reason: 'extract_disabled', written: 0, deleted: 0 }
+        if (allowExtract) {
+          extraction = await extractMemories({
+            complete: completeAdapter,
+            historyStore,
+            dataDir,
             scopeKey: writeScope.scopeKey,
-            source: 'extract',
-            written: extraction.written,
-            deleted: extraction.deleted,
+            sessionId,
+            modelSelection: state.latestModelSelection,
+            now,
+            label: writeScope.label,
+            storageDir: writeScope.storageDir,
+            extraSecretCheck: guards.containsSecret,
+            isRecentlyDeleted: guards.isRecentlyDeleted,
+            trustedOnly: true,
           })
+          if (extraction.ran && (extraction.written > 0 || extraction.deleted > 0)) {
+            notifyChanged({
+              scopeKey: writeScope.scopeKey,
+              source: 'extract',
+              written: extraction.written,
+              deleted: extraction.deleted,
+            })
+          }
         }
         let dreamRes = null
-        if (autoDreamEnabled) {
+        if (autoDreamEnabled() && (allowExtract || resolved.allowDream === true)) {
           dreamRes = await runDreamUnsynchronized(writeScope, {
             force: false,
             modelSelection: state.latestModelSelection,
@@ -1538,6 +1559,9 @@ export function createHost(adapter) {
           if (dreamRes.ran) {
             emitDreamNotifications(writeScope.scopeKey, 'auto', dreamRes)
           }
+        }
+        if (!allowExtract && dreamRes === null) {
+          return { skipped: true, reason: 'readonly_or_disabled' }
         }
         return { skipped: false, extraction, dream: dreamRes }
       })

@@ -109,12 +109,45 @@ var init_zh = __esm({
       "Approval model": "审批模型",
       "Automatic memory review": "自动审查记忆",
       "Automatic memory review model": "自动审查记忆的模型",
+      "Memory engine model": "记忆引擎模型",
+      "Automatic memory extraction": "自动提取记忆",
+      "Automatically extracts useful memories from recent conversations.": "自动从近期对话中提取有用的记忆。",
+      "Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.": "自动提取记忆会把对话片段和相关的已保存记忆条目发送给所选模型的服务商。",
+      "Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.": "仅用于审查工具使用的审批请求，不影响普通回复。较高的强度档位会让审批更慢，并消耗更多 Token。",
       "Use Bot model": "使用 Bot 的模型",
       "Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.": "自动审查记忆会把对话片段和相关的已保存记忆条目发送给所选模型的服务商。",
       "Choose a model API for automatic memory review": "请选择一个 API 模型来自动审查记忆",
       "Automatic memory review must be on or off": "请开启或关闭自动记忆审查",
       "Automatic learning must be on or off": "请开启或关闭自动学习建议",
       "Automatic learning proposals": "自动学习提案",
+      "Bot replies": "Bot 回复",
+      "Approval review": "审批审查",
+      "Memory engine": "记忆引擎",
+      "Memory extraction": "记忆提取",
+      "Memory consolidation": "记忆整理",
+      "Question answering": "问答",
+      "Memory selection": "记忆筛选",
+      "Memory expansion": "记忆扩展",
+      "Learning proposals": "学习提案",
+      "Automatic memory consolidation": "自动整理记忆",
+      "Automatically extracts and reviews useful memories from recent conversations.": "自动从近期对话中提取并审查有用的记忆。",
+      "Automatically recalls relevant saved memories when Bots reply.": "Bot 回复时自动召回相关的已保存记忆。",
+      "Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.": "定期在后台归纳并整理已保存的记忆。整理也会读取近期对话。",
+      "Automatically proposes reusable skills and AGENTS.md updates from finished conversations.": "自动从已完成的对话中提出可复用的技能和 AGENTS.md 更新建议。",
+      "Auto": "自动",
+      "OK": "正常",
+      "Timed out": "已超时",
+      "Model activity": "模型调用统计",
+      "Totals since this run": "本次运行累计",
+      "Purpose": "用途",
+      "Last call": "最近一次调用",
+      "Last call duration": "最近一次耗时",
+      "Calls": "调用次数",
+      "Tokens": "Token 数",
+      "Failures": "失败",
+      "Timeouts": "超时",
+      "Fallbacks": "回退",
+      "Status": "状态",
       "Awaiting approval": "待审批",
       "New skill": "新建技能",
       "Skill update": "技能更新",
@@ -2215,12 +2248,45 @@ var init_ja = __esm({
       "Approval model": "承認モデル",
       "Automatic memory review": "メモリの自動レビュー",
       "Automatic memory review model": "メモリの自動レビュー用モデル",
+      "Memory engine model": "メモリエンジンモデル",
+      "Automatic memory extraction": "メモリの自動抽出",
+      "Automatically extracts useful memories from recent conversations.": "最近の会話から有用なメモリを自動的に抽出します。",
+      "Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.": "メモリの自動抽出では、会話の抜粋と関連する保存済みメモリ項目が、選択したモデルのプロバイダーに送信されます。",
+      "Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.": "ツール使用の承認リクエストを確認するためだけに使用され、通常の返信には影響しません。高い努力レベルにすると承認が遅くなり、より多くのトークンを消費します。",
       "Use Bot model": "Bot のモデルを使う",
       "Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.": "メモリの自動レビューでは、会話の抜粋と関連する保存済みメモリ項目が、選択したモデルのプロバイダーに送信されます。",
       "Choose a model API for automatic memory review": "メモリの自動レビューには API モデルを選択してください",
       "Automatic memory review must be on or off": "メモリの自動レビューをオンまたはオフにしてください",
       "Automatic learning must be on or off": "自動学習提案をオンまたはオフにしてください",
       "Automatic learning proposals": "自動学習の提案",
+      "Bot replies": "Bot の返信",
+      "Approval review": "承認レビュー",
+      "Memory engine": "メモリエンジン",
+      "Memory extraction": "メモリ抽出",
+      "Memory consolidation": "メモリの整理",
+      "Question answering": "質問応答",
+      "Memory selection": "メモリの選択",
+      "Memory expansion": "メモリの展開",
+      "Learning proposals": "学習提案",
+      "Automatic memory consolidation": "メモリの自動整理",
+      "Automatically extracts and reviews useful memories from recent conversations.": "最近の会話から役立つメモリを自動で抽出してレビューします。",
+      "Automatically recalls relevant saved memories when Bots reply.": "Bot が返信するとき、関連する保存済みメモリを自動で呼び戻します。",
+      "Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.": "保存済みメモリをバックグラウンドで定期的に統合・整理します。整理では最近の会話も読み取ります。",
+      "Automatically proposes reusable skills and AGENTS.md updates from finished conversations.": "完了した会話から、再利用できるスキルや AGENTS.md の更新を自動で提案します。",
+      "Auto": "自動",
+      "OK": "正常",
+      "Timed out": "タイムアウト",
+      "Model activity": "モデルの呼び出し統計",
+      "Totals since this run": "今回の起動からの累計",
+      "Purpose": "用途",
+      "Last call": "最後の呼び出し",
+      "Last call duration": "最後の呼び出し時間",
+      "Calls": "呼び出し回数",
+      "Tokens": "トークン数",
+      "Failures": "失敗",
+      "Timeouts": "タイムアウト",
+      "Fallbacks": "フォールバック",
+      "Status": "状態",
       "Awaiting approval": "承認待ち",
       "New skill": "新規スキル",
       "Skill update": "スキルの更新",
@@ -4765,12 +4831,45 @@ var init_ko = __esm({
       "Approval model": "승인 모델",
       "Automatic memory review": "자동 메모리 검토",
       "Automatic memory review model": "자동 메모리 검토 모델",
+      "Memory engine model": "메모리 엔진 모델",
+      "Automatic memory extraction": "자동 메모리 추출",
+      "Automatically extracts useful memories from recent conversations.": "최근 대화에서 유용한 메모리를 자동으로 추출합니다.",
+      "Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.": "자동 메모리 추출은 대화 발췌문과 관련된 저장 메모리 항목을 선택한 모델 제공업체에 전송합니다.",
+      "Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.": "도구 사용 승인 요청을 검토하는 용도로만 사용되며 일반 답장에는 영향을 주지 않습니다. 높은 추론 강도를 선택하면 승인이 느려지고 더 많은 토큰을 소비할 수 있습니다.",
       "Use Bot model": "Bot 모델 사용",
       "Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.": "자동 메모리 검토는 대화 발췌문과 관련된 저장 메모리 항목을 선택한 모델 제공업체에 전송합니다.",
       "Choose a model API for automatic memory review": "자동 메모리 검토에 사용할 API 모델을 선택하세요",
       "Automatic memory review must be on or off": "자동 메모리 검토를 켜거나 끄세요",
       "Automatic learning must be on or off": "자동 학습 제안을 켜거나 끄세요",
       "Automatic learning proposals": "자동 학습 제안",
+      "Bot replies": "봇 응답",
+      "Approval review": "승인 검토",
+      "Memory engine": "메모리 엔진",
+      "Memory extraction": "메모리 추출",
+      "Memory consolidation": "메모리 정리",
+      "Question answering": "질의응답",
+      "Memory selection": "메모리 선택",
+      "Memory expansion": "메모리 확장",
+      "Learning proposals": "학습 제안",
+      "Automatic memory consolidation": "자동 메모리 정리",
+      "Automatically extracts and reviews useful memories from recent conversations.": "최근 대화에서 유용한 메모리를 자동으로 추출하고 검토합니다.",
+      "Automatically recalls relevant saved memories when Bots reply.": "Bot이 답장할 때 관련 저장된 메모리를 자동으로 불러옵니다.",
+      "Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.": "저장된 메모리를 백그라운드에서 주기적으로 통합하고 정리합니다. 정리 작업은 최근 대화도 읽습니다.",
+      "Automatically proposes reusable skills and AGENTS.md updates from finished conversations.": "완료된 대화에서 재사용 가능한 스킬과 AGENTS.md 업데이트를 자동으로 제안합니다.",
+      "Auto": "자동",
+      "OK": "정상",
+      "Timed out": "시간 초과",
+      "Model activity": "모델 호출 통계",
+      "Totals since this run": "이번 실행 누적",
+      "Purpose": "용도",
+      "Last call": "마지막 호출",
+      "Last call duration": "마지막 호출 시간",
+      "Calls": "호출 횟수",
+      "Tokens": "토큰 수",
+      "Failures": "실패",
+      "Timeouts": "시간 초과",
+      "Fallbacks": "폴백",
+      "Status": "상태",
       "Awaiting approval": "승인 대기 중",
       "New skill": "새 스킬",
       "Skill update": "스킬 업데이트",
@@ -7360,12 +7459,45 @@ var init_es = __esm({
       "Approval model": "Modelo de aprobación",
       "Automatic memory review": "Revisión automática de la memoria",
       "Automatic memory review model": "Modelo para la revisión automática de la memoria",
+      "Memory engine model": "Modelo del motor de memoria",
+      "Automatic memory extraction": "Extracción automática de memoria",
+      "Automatically extracts useful memories from recent conversations.": "Extrae automáticamente recuerdos útiles de las conversaciones recientes.",
+      "Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.": "La extracción automática de memoria envía fragmentos de conversaciones y entradas de memoria guardadas pertinentes al proveedor del modelo seleccionado.",
+      "Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.": "Se usa solo para revisar solicitudes de aprobación de uso de herramientas. No afecta a las respuestas normales. Los niveles de esfuerzo más altos pueden hacer más lentas las aprobaciones y consumir más tokens.",
       "Use Bot model": "Usar el modelo del Bot",
       "Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.": "La revisión automática de la memoria envía fragmentos de conversaciones y entradas de memoria guardadas que sean pertinentes al proveedor del modelo seleccionado.",
       "Choose a model API for automatic memory review": "Elige un modelo de API para la revisión automática de la memoria",
       "Automatic memory review must be on or off": "Activa o desactiva la revisión automática de la memoria",
       "Automatic learning must be on or off": "Activa o desactiva las sugerencias automáticas de aprendizaje",
       "Automatic learning proposals": "Propuestas de aprendizaje automático",
+      "Bot replies": "Respuestas del Bot",
+      "Approval review": "Revisión de aprobaciones",
+      "Memory engine": "Motor de memoria",
+      "Memory extraction": "Extracción de memoria",
+      "Memory consolidation": "Consolidación de memoria",
+      "Question answering": "Preguntas y respuestas",
+      "Memory selection": "Selección de memoria",
+      "Memory expansion": "Ampliación de memoria",
+      "Learning proposals": "Propuestas de aprendizaje",
+      "Automatic memory consolidation": "Consolidación automática de la memoria",
+      "Automatically extracts and reviews useful memories from recent conversations.": "Extrae y revisa automáticamente recuerdos útiles de las conversaciones recientes.",
+      "Automatically recalls relevant saved memories when Bots reply.": "Recuerda automáticamente recuerdos guardados relevantes cuando los Bots responden.",
+      "Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.": "Consolida y ordena periódicamente los recuerdos guardados en segundo plano. La consolidación también lee conversaciones recientes.",
+      "Automatically proposes reusable skills and AGENTS.md updates from finished conversations.": "Propone automáticamente habilidades reutilizables y actualizaciones de AGENTS.md a partir de conversaciones terminadas.",
+      "Auto": "Automático",
+      "OK": "Correcto",
+      "Timed out": "Agotado el tiempo",
+      "Model activity": "Actividad del modelo",
+      "Totals since this run": "Totales desde esta ejecución",
+      "Purpose": "Propósito",
+      "Last call": "Última llamada",
+      "Last call duration": "Duración de la última llamada",
+      "Calls": "Llamadas",
+      "Tokens": "Tokens",
+      "Failures": "Fallos",
+      "Timeouts": "Tiempos agotados",
+      "Fallbacks": "Respaldo",
+      "Status": "Estado",
       "Awaiting approval": "Pendiente de aprobación",
       "New skill": "Nueva habilidad",
       "Skill update": "Actualización de habilidad",
@@ -9955,12 +10087,45 @@ var init_fr = __esm({
       "Approval model": "Modèle d’approbation",
       "Automatic memory review": "Révision automatique de la mémoire",
       "Automatic memory review model": "Modèle de révision automatique de la mémoire",
+      "Memory engine model": "Modèle du moteur de mémoire",
+      "Automatic memory extraction": "Extraction automatique de la mémoire",
+      "Automatically extracts useful memories from recent conversations.": "Extrait automatiquement les souvenirs utiles des conversations récentes.",
+      "Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.": "L’extraction automatique de la mémoire envoie des extraits de conversation et les entrées de mémoire enregistrées pertinentes au fournisseur du modèle sélectionné.",
+      "Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.": "Sert uniquement à examiner les demandes d’approbation d’utilisation d’outils. N’affecte pas les réponses normales. Un niveau d’effort élevé peut ralentir les approbations et consommer davantage de tokens.",
       "Use Bot model": "Utiliser le modèle du Bot",
       "Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.": "La révision automatique de la mémoire envoie des extraits de conversation et les entrées de mémoire enregistrées pertinentes au fournisseur du modèle sélectionné.",
       "Choose a model API for automatic memory review": "Choisissez un modèle accessible par API pour la révision automatique de la mémoire",
       "Automatic memory review must be on or off": "Activez ou désactivez la révision automatique de la mémoire",
       "Automatic learning must be on or off": "Activez ou désactivez les suggestions d’apprentissage automatiques",
       "Automatic learning proposals": "Propositions d’apprentissage automatique",
+      "Bot replies": "Réponses du Bot",
+      "Approval review": "Vérification des approbations",
+      "Memory engine": "Moteur de mémoire",
+      "Memory extraction": "Extraction de mémoire",
+      "Memory consolidation": "Consolidation de mémoire",
+      "Question answering": "Questions-réponses",
+      "Memory selection": "Sélection de mémoire",
+      "Memory expansion": "Extension de mémoire",
+      "Learning proposals": "Propositions d’apprentissage",
+      "Automatic memory consolidation": "Consolidation automatique de la mémoire",
+      "Automatically extracts and reviews useful memories from recent conversations.": "Extrait et révise automatiquement les souvenirs utiles des conversations récentes.",
+      "Automatically recalls relevant saved memories when Bots reply.": "Rappelle automatiquement les souvenirs enregistrés pertinents lorsque les Bots répondent.",
+      "Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.": "Consolide et range périodiquement les souvenirs enregistrés en arrière-plan. La consolidation lit aussi les conversations récentes.",
+      "Automatically proposes reusable skills and AGENTS.md updates from finished conversations.": "Propose automatiquement des compétences réutilisables et des mises à jour d’AGENTS.md à partir des conversations terminées.",
+      "Auto": "Automatique",
+      "OK": "OK",
+      "Timed out": "Délai dépassé",
+      "Model activity": "Activité du modèle",
+      "Totals since this run": "Cumul depuis ce lancement",
+      "Purpose": "Finalité",
+      "Last call": "Dernier appel",
+      "Last call duration": "Durée du dernier appel",
+      "Calls": "Appels",
+      "Tokens": "Jetons",
+      "Failures": "Échecs",
+      "Timeouts": "Délais dépassés",
+      "Fallbacks": "Replis",
+      "Status": "Statut",
       "Awaiting approval": "En attente d’approbation",
       "New skill": "Nouvelle compétence",
       "Skill update": "Mise à jour de compétence",
@@ -12505,12 +12670,45 @@ var init_de = __esm({
       "Approval model": "Genehmigungsmodell",
       "Automatic memory review": "Automatische Speicherprüfung",
       "Automatic memory review model": "Modell für die automatische Speicherprüfung",
+      "Memory engine model": "Speicher-Engine-Modell",
+      "Automatic memory extraction": "Automatische Speicherextraktion",
+      "Automatically extracts useful memories from recent conversations.": "Extrahiert automatisch nützliche Erinnerungen aus aktuellen Gesprächen.",
+      "Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.": "Die automatische Speicherextraktion sendet Gesprächsausschnitte und relevante gespeicherte Erinnerungseinträge an den Anbieter des ausgewählten Modells.",
+      "Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.": "Wird ausschließlich zur Prüfung von Genehmigungsanfragen für die Werkzeugnutzung verwendet und beeinflusst normale Antworten nicht. Höhere Aufwandsstufen können Genehmigungen verlangsamen und mehr Tokens kosten.",
       "Use Bot model": "Bot-Modell verwenden",
       "Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.": "Die automatische Speicherprüfung sendet Gesprächsausschnitte und relevante gespeicherte Speichereinträge an den Anbieter des ausgewählten Modells.",
       "Choose a model API for automatic memory review": "Wähle für die automatische Speicherprüfung ein API-Modell",
       "Automatic memory review must be on or off": "Schalte die automatische Speicherprüfung ein oder aus",
       "Automatic learning must be on or off": "Schalte automatische Lernvorschläge ein oder aus",
       "Automatic learning proposals": "Automatische Lernvorschläge",
+      "Bot replies": "Bot-Antworten",
+      "Approval review": "Genehmigungsprüfung",
+      "Memory engine": "Speicher-Engine",
+      "Memory extraction": "Speicherextraktion",
+      "Memory consolidation": "Speicherkonsolidierung",
+      "Question answering": "Fragebeantwortung",
+      "Memory selection": "Speicherauswahl",
+      "Memory expansion": "Speichererweiterung",
+      "Learning proposals": "Lernvorschläge",
+      "Automatic memory consolidation": "Automatische Speicherkonsolidierung",
+      "Automatically extracts and reviews useful memories from recent conversations.": "Extrahiert und prüft automatisch nützliche Erinnerungen aus aktuellen Gesprächen.",
+      "Automatically recalls relevant saved memories when Bots reply.": "Ruft automatisch relevante gespeicherte Erinnerungen ab, wenn Bots antworten.",
+      "Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.": "Konsolidiert und ordnet gespeicherte Erinnerungen regelmäßig im Hintergrund. Die Konsolidierung liest auch aktuelle Gespräche.",
+      "Automatically proposes reusable skills and AGENTS.md updates from finished conversations.": "Schlägt automatisch wiederverwendbare Skills und AGENTS.md-Aktualisierungen aus abgeschlossenen Gesprächen vor.",
+      "Auto": "Automatisch",
+      "OK": "OK",
+      "Timed out": "Zeitüberschreitung",
+      "Model activity": "Modellaktivität",
+      "Totals since this run": "Summe seit diesem Lauf",
+      "Purpose": "Zweck",
+      "Last call": "Letzter Aufruf",
+      "Last call duration": "Dauer des letzten Aufrufs",
+      "Calls": "Aufrufe",
+      "Tokens": "Tokens",
+      "Failures": "Fehlschläge",
+      "Timeouts": "Zeitüberschreitungen",
+      "Fallbacks": "Rückfälle",
+      "Status": "Status",
       "Awaiting approval": "Wartet auf Genehmigung",
       "New skill": "Neuer Skill",
       "Skill update": "Skill-Aktualisierung",
@@ -17062,6 +17260,7 @@ var SHARED_ROSTER_FIELDS = [
   "memoryReviews",
   "inbox",
   "botTails",
+  "modelActivity",
   "closedCards",
   "resolvedViews",
   "imageLimits"
@@ -20130,6 +20329,7 @@ var LIVE_ROSTER_FIELDS = [
   { key: "memoryReviews", mode: "json", fallback: {} },
   { key: "inbox", mode: "json", fallback: null },
   { key: "botTails", mode: "json", fallback: {} },
+  { key: "modelActivity", mode: "json", fallback: {} },
   { key: "speech", mode: "boolean", fallback: false }
 ];
 function diffLiveRosterFields(value, base) {
@@ -29266,6 +29466,14 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-copy{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:break-word}
 .bt-set-hint{font-size:12px;line-height:17px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
 .bt-set-hint.bt-capability-hint{color:var(--bt-ink-2)}
+.bt-model-activity{box-sizing:border-box;padding:10px 16px 13px;font-size:12px;line-height:17px;color:var(--bt-ink-2);background:color-mix(in srgb,var(--bt-hover) 45%,transparent)}
+.bt-model-activity-summary{display:flex;align-items:baseline;justify-content:space-between;gap:12px;cursor:pointer;touch-action:manipulation;color:var(--bt-ink-2)}
+.bt-model-activity-title{font-weight:600}
+.bt-model-activity-window{font-size:11px;line-height:15px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
+.bt-model-activity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px 18px;margin:12px 0 0;padding:0}
+.bt-model-activity-item{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bt-model-activity-item dt{font-size:11px;line-height:15px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
+.bt-model-activity-item dd{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .bt-set-control{flex:0 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:8px}
 .bt-set-row:has(>.bt-set-control>.bt-switch:only-child)>.bt-set-control{flex:none}
 .bt-set-row:where(:not(.bt-bs-stack))>.bt-set-control:where(:has(>.bt-seg)){max-width:72%}
@@ -52732,14 +52940,14 @@ function orderedEfforts(efforts) {
     return a.index - b2.index;
   }).map((entry) => entry.effort);
 }
-function effortStops(reasoning) {
+function effortStops(reasoning, defaultLabel = t("Default")) {
   const efforts = orderedEfforts(reasoning?.efforts ?? []);
   if (efforts.length === 0) return [];
   const hasDefault = efforts.some((effort) => effort.id === reasoning.defaultEffort);
-  return hasDefault ? efforts.map((effort) => ({ effort: effort.id, label: effort.name })) : [{ effort: void 0, label: t("Default") }, ...efforts.map((effort) => ({ effort: effort.id, label: effort.name }))];
+  return hasDefault ? efforts.map((effort) => ({ effort: effort.id, label: effort.name })) : [{ effort: void 0, label: defaultLabel }, ...efforts.map((effort) => ({ effort: effort.id, label: effort.name }))];
 }
-function EffortBar({ reasoning, current, onPick }) {
-  const stops = effortStops(reasoning);
+function EffortBar({ reasoning, current, onPick, defaultLabel = t("Default") }) {
+  const stops = effortStops(reasoning, defaultLabel);
   const [picked, setPicked] = (0, import_react39.useState)(current);
   const queue2 = (0, import_react39.useRef)({ busy: false, hasPending: false, pending: void 0 });
   const chosen = (0, import_react39.useRef)(void 0);
@@ -52959,19 +53167,22 @@ function useAgentModels(actions) {
   };
   return [reading, read, readingRoute];
 }
-function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, sources = DSH_MODELS_ONLY }) {
+function useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, effortModel, autoEffort = false, sources = DSH_MODELS_ONLY }) {
   const [reading, readModels, readingRoute] = useAgentModels(actions);
   const inherited = !bot.model && !bot.appliedModel && (roster.models ?? []).some((model2) => model2.ref === fallbackModel && !model2.needsKey && !isLocalRoute(model2.ref));
   const current = bot.model ?? bot.appliedModel ?? (inherited ? fallbackModel : void 0);
   const shown = modelOf({ ...bot, model: current }, roster);
   const local = isLocalRoute(current);
   const served = servedOf(roster, current);
+  const effortRef = effortModel ?? current;
+  const effortServed = effortRef === current ? served : servedOf(roster, effortRef);
   const [opening, setOpening] = (0, import_react39.useState)(0);
   const [query, setQuery] = (0, import_react39.useState)("");
-  const reasoning = useEfforts(served, withEfforts ? current : void 0, actions, opening);
+  const effortsInfo = useEfforts(effortServed, withEfforts ? effortRef : void 0, actions, opening);
+  const reasoning = autoEffort && effortsInfo?.defaultEffort !== void 0 ? { ...effortsInfo, defaultEffort: void 0 } : effortsInfo;
   const picked = reasoning?.efforts?.some((effort) => effort.id === bot.effort) ? bot.effort : void 0;
   const currentEffort = picked ?? reasoning?.defaultEffort;
-  const effortLabel = currentEffort === void 0 ? reasoning?.efforts?.length > 0 ? t("Default") : void 0 : reasoning.efforts.find((effort) => effort.id === currentEffort)?.name ?? currentEffort;
+  const effortLabel = currentEffort === void 0 ? reasoning?.efforts?.length > 0 ? autoEffort ? t("Auto") : t("Default") : void 0 : reasoning.efforts.find((effort) => effort.id === currentEffort)?.name ?? currentEffort;
   const models2 = modelsFor(roster.models);
   return {
     bot,
@@ -53116,9 +53327,9 @@ var modelMenuLabel = (bot) => t("Model for {name}", { name: bot.name });
 function ModelMenu(props) {
   return props.inline ? (0, import_react39.createElement)(InlineModelMenu, props) : (0, import_react39.createElement)(PopupModelMenu, props);
 }
-function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, sources, fallbackModel, unsetLabel, portalRef, openRef }) {
+function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact = false, disabled = false, align = "right", onPick, onPickEffort, withEfforts = true, sources, fallbackModel, effortModel, autoEffort = false, unsetLabel, portalRef, openRef }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(460, align);
-  const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, sources, isOpen });
+  const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel, effortModel, autoEffort, sources, isOpen });
   const { manage, hasEfforts } = picker;
   const hasModels = picker.models.length > 0;
   (0, import_react39.useEffect)(() => {
@@ -53171,16 +53382,16 @@ function PopupModelMenu({ bot, roster, actions, run: run2, wide = false, compact
       hasEfforts || manage ? (0, import_react39.createElement)(
         "div",
         { className: "bt-model-foot" },
-        hasEfforts ? (0, import_react39.createElement)(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
+        hasEfforts ? (0, import_react39.createElement)(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort, defaultLabel: autoEffort ? t("Auto") : t("Default") }) : null,
         hasEfforts && manage ? (0, import_react39.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
         manage ? manageButton(manage, close) : null
       ) : null
     ), portalRef?.current ?? document.body) : null
   );
 }
-function InlineModelMenu({ bot, roster, actions, run: run2, wide = false, disabled = false, onPick, onPickEffort, withEfforts = true, sources }) {
+function InlineModelMenu({ bot, roster, actions, run: run2, wide = false, disabled = false, onPick, onPickEffort, withEfforts = true, sources, effortModel, autoEffort = false }) {
   const { isOpen, root, button, menu, open, close } = useInlineMenu();
-  const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel: void 0, sources, isOpen });
+  const picker = useModelPicker({ bot, roster, actions, run: run2, onPick, onPickEffort, withEfforts, fallbackModel: void 0, effortModel, autoEffort, sources, isOpen });
   const { manage, hasEfforts } = picker;
   const toggle = () => {
     if (disabled) return;
@@ -53215,7 +53426,7 @@ function InlineModelMenu({ bot, roster, actions, run: run2, wide = false, disabl
     (0, import_react39.createElement)(
       Collapse,
       { open: hasEfforts },
-      hasEfforts ? (0, import_react39.createElement)("div", { className: "bt-model-effort" }, (0, import_react39.createElement)(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null
+      hasEfforts ? (0, import_react39.createElement)("div", { className: "bt-model-effort" }, (0, import_react39.createElement)(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort, defaultLabel: autoEffort ? t("Auto") : t("Default") })) : null
     )
   );
 }
@@ -75446,22 +75657,23 @@ var SEARCH_ENTRIES = [
   { id: "overview", label: "Overview", group: "Overview", page: "overview", icon: "overview", isPage: true, keywords: "home status summary 概览 首页 状态 总览" },
   // General
   { id: "general", label: "General", group: "General", page: "general", icon: "general", isPage: true, keywords: "basics language workspace 通用 基础 语言 工作区" },
-  { id: "default-model", label: "Default model", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "default-model", keywords: "new bots model default 默认模型 新建 机器人 模型" },
+  { id: "default-model", label: "Default model", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "default-model", keywords: "new bots model default effort thinking level auto 默认模型 新建 机器人 模型 强度 思考档位 自动" },
   { id: "permission", label: "Default permissions", group: "General", section: "New Bots", page: "general", icon: "general", settingId: "permission", requiresDshItem: "permission", keywords: "permission permissions default preset sandbox approval full access workspace read only 权限 默认权限 预设 沙箱 审批 只读 完全访问" },
   { id: "language", label: "Language", group: "General", section: "Basics", page: "general", icon: "general", settingId: "language", requiresDshItem: "language", keywords: "language locale english chinese japanese korean french german spanish ui 语言 界面语言 中文 英文 简体 繁体 日语 韩语 切换语言" },
   { id: "color-mode", label: "Color mode", group: "General", section: "Basics", page: "general", icon: "general", settingId: "color-mode", requiresDshItem: "appearance", keywords: "dark light system mode night theme appearance 深色 浅色 暗黑 亮色 黑色 白色 黑夜 白天 深色模式 浅色模式 暗黑模式 亮色模式 夜间模式 黑色主题 跟随系统 颜色模式 明暗" },
   { id: "font-size", label: "Font size", group: "General", section: "Basics", page: "general", icon: "general", settingId: "font-size", requiresDshItem: "font-size", keywords: "font size text size zoom scale larger smaller 字体 字号 字体大小 文字大小 字体缩放 字太小 字太大 调大 调小" },
   { id: "enter-send", label: "Enter sends message", group: "General", section: "Basics", page: "general", icon: "general", settingId: "enter-send", keywords: "input keyboard enter send newline 回车 发送 换行 输入" },
   { id: "enter-while-running", label: "Enter while running", group: "General", section: "Basics", page: "general", icon: "general", settingId: "enter-while-running", keywords: "enter running busy queue steer interrupt send 运行中 回车 排队 插话 引导 发送" },
-  { id: "approval-model", label: "Approval model", group: "General", section: "Approvals", page: "general", icon: "general", settingId: "approval-model", keywords: "approval model auto approve review safety risk 审批模型 审批 模型 自动审批 审查" },
+  { id: "approval-model", label: "Approval model", group: "General", section: "Approvals", page: "general", icon: "general", settingId: "approval-model", keywords: "approval model effort thinking level auto high effort slower tokens cost purpose approve review safety risk 审批模型 审批 模型 强度 思考档位 自动审批 审查 审批用途 高强度 较慢 消耗 费用" },
   { id: "locations", label: "Locations", group: "General", page: "general", icon: "general", settingId: "locations", keywords: "team workspace data location folder path directory 目录 位置 文件夹 总工作区 数据位置 路径" },
   { id: "team-workspace", label: "Team workspace", group: "General", section: "Locations", page: "general", icon: "general", settingId: "team-workspace", keywords: "workspace folder directory default path working dir 总工作区 工作目录 默认文件夹 文件夹 路径" },
   { id: "data-location", label: "Data location", group: "General", section: "Locations", page: "general", icon: "general", settingId: "data-location", keywords: "data folder move storage directory path 数据位置 数据目录 存储路径 迁移" },
   { id: "mode", label: "Classic Agent mode", group: "General", section: "Mode", page: "general", icon: "general", settingId: "surface-mode", requiresSurface: true, keywords: "bot mode agent mode surface classic switch 经典模式 经典 Agent 模式 切换模式" },
-  { id: "memory", label: "Bring up related memory", group: "General", section: "Memory", page: "general", icon: "general", settingId: "memory-recall", expandAdvanced: true, keywords: "memory bring up related memory group bot team memory size recall limits auto 记忆 自动召回 召回 相关记忆 上限" },
-  { id: "memory-review", label: "Automatic memory review", group: "General", section: "Advanced", page: "general", icon: "general", settingId: "memory-review", expandAdvanced: true, requiresMemoryReview: true, keywords: "model memory review provider automatic 自动记忆审查 自动审查 记忆 审查 模型" },
-  { id: "memory-review-model", label: "Automatic memory review model", group: "General", section: "Advanced", page: "general", icon: "general", settingId: "memory-review-model", expandAdvanced: true, requiresMemoryReview: true, keywords: "memory review model provider 自动记忆审查模型 记忆审查模型 模型" },
-  { id: "learning-proposals", label: "Automatic learning proposals", group: "General", section: "Advanced", page: "general", icon: "general", settingId: "learning-proposals", expandAdvanced: true, keywords: "learning proposals auto dream skill agents 自动学习 学习 提案 建议 技能" },
+  { id: "memory", label: "Bring up related memory", group: "General", section: "Memory", page: "general", icon: "general", settingId: "memory-recall", keywords: "memory bring up related memory group bot team memory size recall limits auto 记忆 自动召回 召回 相关记忆 上限" },
+  { id: "memory-review", label: "Automatic memory extraction", group: "General", section: "Memory", page: "general", icon: "general", settingId: "memory-review", requiresMemoryReview: true, keywords: "extract extraction model memory review provider automatic effort thinking level 自动提取记忆 自动记忆提取 自动提取 记忆提取 自动记忆审查 自动审查 提取 记忆 审查 模型 强度 思考档位" },
+  { id: "memory-review-model", label: "Memory engine model", group: "General", section: "Memory", page: "general", icon: "general", settingId: "memory-review-model", requiresMemoryReview: true, keywords: "memory engine model extraction review provider effort thinking level auto 记忆引擎模型 记忆引擎 记忆模型 自动提取记忆模型 自动记忆审查模型 记忆审查模型 模型 强度 思考档位 自动" },
+  { id: "auto-dream", label: "Automatic memory consolidation", group: "General", section: "Memory", page: "general", icon: "general", settingId: "auto-dream", requiresAutoDream: true, keywords: "dream auto dream organize organize memory consolidation tidy background recent conversations 自动整理 记忆整理 做梦 整合 归纳 后台 空闲 近期对话" },
+  { id: "learning-proposals", label: "Automatic learning proposals", group: "General", section: "Memory", page: "general", icon: "general", settingId: "learning-proposals", requiresLearning: true, keywords: "learning proposals auto dream skill agents 自动学习 学习 提案 建议 技能" },
   { id: "background", label: "Background commands after (seconds)", group: "General", section: "Advanced", page: "general", icon: "general", settingId: "background-after", expandAdvanced: true, keywords: "background work commands after seconds timeout 后台任务 后台命令 后台 运行 超时 秒" },
   { id: "notifications", label: "Notifications", group: "General", section: "Advanced", page: "general", icon: "general", settingId: "notifications", expandAdvanced: true, requiresDshItem: "notifications", keywords: "notify alert desktop badge mute sound system notifications 通知 提醒 桌面通知 角标 静音 提示音" },
   // Shortcuts
@@ -75683,7 +75895,7 @@ function searchHits(query, { roster, dsh = null, pageAvailable = () => true, has
   const hasDshItem = (id) => dshItems.some((row) => row?.id === id);
   const ownWindow = dsh?.ownWindow ?? (dsh === null || dsh === void 0);
   const surfaceMode = dsh?.surfaceMode ?? "bot";
-  const baseSettings = SEARCH_ENTRIES.filter((entry) => pageAvailable(entry.page) && (!entry.requiresSurface || hasSurface) && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true) && (!entry.requiresOwnWindow || ownWindow) && (!entry.requiresOwnWindowOrDshItem || ownWindow || hasDshItem(entry.requiresOwnWindowOrDshItem)) && (!entry.requiresDshItem || (!hasDshItemList || hasDshItem(entry.requiresDshItem)))).map((entry) => {
+  const baseSettings = SEARCH_ENTRIES.filter((entry) => pageAvailable(entry.page) && (!entry.requiresSurface || hasSurface) && (!entry.requiresMemoryReview || roster.memoryReviewAvailable === true) && (!entry.requiresAutoDream || roster.autoDreamAvailable !== false) && (!entry.requiresLearning || roster.learningAvailable !== false) && (!entry.requiresOwnWindow || ownWindow) && (!entry.requiresOwnWindowOrDshItem || ownWindow || hasDshItem(entry.requiresOwnWindowOrDshItem)) && (!entry.requiresDshItem || (!hasDshItemList || hasDshItem(entry.requiresDshItem)))).map((entry) => {
     const title = t(entry.label);
     const meta = settingMeta(entry);
     return {
@@ -75947,6 +76159,70 @@ function SecondsField({ label, value, save, disabled = false }) {
     if (event.key === "Enter") event.target.blur();
   } });
 }
+var activityStatusLabel = (status) => ({
+  ok: t("OK"),
+  failed: t("Failed"),
+  timeout: t("Timed out"),
+  cancelled: t("Cancelled")
+})[status] ?? (status || "—");
+var activityPurposeLabel = (purpose) => ({
+  bot: t("Bot replies"),
+  approval: t("Approval review"),
+  memory: t("Memory engine"),
+  extract: t("Memory extraction"),
+  dream: t("Memory consolidation"),
+  summary: t("Memory summary"),
+  ask: t("Question answering"),
+  select: t("Memory selection"),
+  expand: t("Memory expansion"),
+  learning: t("Learning proposals")
+})[purpose] ?? (purpose || "—");
+var activityTime2 = (at3) => {
+  if (!Number.isFinite(at3)) return "—";
+  const date = new Date(at3);
+  try {
+    return (0, import_react88.createElement)("time", { dateTime: date.toISOString() }, new Intl.DateTimeFormat(dateLocale(), { dateStyle: "medium", timeStyle: "medium" }).format(date));
+  } catch {
+    return String(at3);
+  }
+};
+function ModelActivity({ activity, role }) {
+  if (!activity || typeof activity !== "object" || Object.keys(activity).length === 0) return null;
+  const value = (field) => activity[field] === void 0 || activity[field] === null ? "—" : String(activity[field]);
+  const rows2 = [
+    ["Model", value("model")],
+    ["Thinking level", value("effort")],
+    ["Purpose", activityPurposeLabel(activity.purpose)],
+    ["Last call", activityTime2(activity.at)],
+    ["Last call duration", activity.elapsedMs === void 0 || activity.elapsedMs === null ? "—" : `${activity.elapsedMs} ms`],
+    ["Calls", value("count")],
+    ["Tokens", value("tokens")],
+    ["Failures", value("failures")],
+    ["Timeouts", value("timeouts")],
+    ["Fallbacks", value("fallbacks")],
+    ["Status", activity.status ? activityStatusLabel(activity.status) : "—"]
+  ];
+  return (0, import_react88.createElement)(
+    "details",
+    { className: "bt-model-activity", "data-model-activity": role },
+    (0, import_react88.createElement)(
+      "summary",
+      { className: "bt-model-activity-summary" },
+      (0, import_react88.createElement)("span", { className: "bt-model-activity-title" }, t("Model activity")),
+      (0, import_react88.createElement)("span", { className: "bt-model-activity-window" }, t("Totals since this run"))
+    ),
+    (0, import_react88.createElement)(
+      "dl",
+      { className: "bt-model-activity-grid" },
+      rows2.map(([label, text]) => (0, import_react88.createElement)(
+        "div",
+        { key: label, className: "bt-model-activity-item" },
+        (0, import_react88.createElement)("dt", null, t(label)),
+        (0, import_react88.createElement)("dd", null, text)
+      ))
+    )
+  );
+}
 function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   const items = (dsh?.items ?? []).map((row) => row.id).filter((id) => id !== "");
   const lookDsh = lookRows(dsh);
@@ -75960,7 +76236,18 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   (0, import_react88.useEffect)(() => {
     if (openAdvanced) setAdvancedOpen(true);
   }, [openAdvanced]);
-  const advancedSummary = [t("Memory"), t("Background work")].join(" · ");
+  const advancedSummary = t("Background work");
+  const remoteModels = (roster.models ?? []).filter((model2) => !isLocalRoute(model2.ref));
+  const effortModels = remoteModels.filter((model2) => model2.needsKey !== true);
+  const serves = (ref) => typeof ref === "string" && remoteModels.some((model2) => model2.ref === ref);
+  const usable = (ref) => typeof ref === "string" && effortModels.some((model2) => model2.ref === ref);
+  const defaultEffortModel = serves(prefs.defaultBotModel) ? prefs.defaultBotModel : usable(roster.defaultModel) ? roster.defaultModel : effortModels[0]?.ref;
+  const approvalEffortModel = serves(prefs.approvalModel) ? prefs.approvalModel : defaultEffortModel;
+  const memoryEffortModel = serves(prefs.memoryReviewModel) ? prefs.memoryReviewModel : defaultEffortModel;
+  const memoryReviewAvailable = roster.memoryReviewAvailable === true;
+  const autoDreamAvailable = roster.autoDreamAvailable !== false;
+  const learningAvailable = roster.learningAvailable !== false;
+  const autoDreamOn = typeof prefs.autoDreamEnabled === "boolean" ? prefs.autoDreamEnabled : roster.memoryReview === true;
   return [
     // In Agent mode, keep the way back to Bot mode visible at the top.
     inAgentMode ? (0, import_react88.createElement)(
@@ -75972,20 +76259,27 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
       SettingSection,
       { key: "new-bots", title: t("New Bots") },
       (0, import_react88.createElement)(
-        SettingRow,
-        { label: t("Default model"), className: "bt-set-model", tour: "default-model", settingId: "default-model" },
-        (0, import_react88.createElement)(ModelMenu, {
-          bot: { id: "new-bots", name: t("New Bots"), model: isLocalRoute(prefs.defaultBotModel) ? void 0 : prefs.defaultBotModel },
-          roster,
-          actions,
-          run: run2,
-          wide: true,
-          withEfforts: false,
-          disabled: readOnly,
-          fallbackModel: roster.defaultModel,
-          onPick: (ref) => run2(actions.setPrefs({ defaultBotModel: ref }))
-        }),
-        prefs.defaultBotModel ? (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ defaultBotModel: null })) }, t("Reset")) : null
+        import_react88.Fragment,
+        null,
+        (0, import_react88.createElement)(
+          SettingRow,
+          { label: t("Default model"), className: "bt-set-model", tour: "default-model", settingId: "default-model" },
+          (0, import_react88.createElement)(ModelMenu, {
+            bot: { id: "new-bots", name: t("New Bots"), model: isLocalRoute(prefs.defaultBotModel) ? void 0 : prefs.defaultBotModel, effort: prefs.defaultBotEffort ?? void 0 },
+            roster,
+            actions,
+            run: run2,
+            wide: true,
+            withEfforts: true,
+            disabled: readOnly,
+            fallbackModel: roster.defaultModel,
+            effortModel: defaultEffortModel,
+            onPick: (ref) => run2(actions.setPrefs({ defaultBotModel: ref })),
+            onPickEffort: (effort) => run2(actions.setPrefs({ defaultBotEffort: effort ?? null }))
+          }),
+          prefs.defaultBotModel ? (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ defaultBotModel: null })) }, t("Reset")) : null
+        ),
+        (0, import_react88.createElement)(ModelActivity, { activity: roster.modelActivity?.bot, role: "bot" })
       ),
       ...newBotDsh.map((id) => dshItem(dsh, id))
     ),
@@ -76015,20 +76309,86 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
       SettingSection,
       { key: "approvals", title: t("Approvals") },
       (0, import_react88.createElement)(
-        SettingRow,
-        { label: t("Approval model"), className: "bt-set-model", settingId: "approval-model" },
-        (0, import_react88.createElement)(ModelMenu, {
-          bot: { id: "approval-model", name: t("Approval model"), model: prefs.approvalModel || prefs.defaultBotModel || roster.defaultModel },
-          roster: { ...roster, models: (roster.models ?? []).filter((model2) => !isLocalRoute(model2.ref)) },
-          actions,
-          run: run2,
-          wide: true,
-          withEfforts: false,
-          disabled: readOnly,
-          onPick: (ref) => run2(actions.setPrefs({ approvalModel: ref }))
-        }),
-        prefs.approvalModel ? (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ approvalModel: null })) }, t("Follow team default")) : null
+        import_react88.Fragment,
+        null,
+        (0, import_react88.createElement)(
+          SettingRow,
+          { label: t("Approval model"), className: "bt-set-model", settingId: "approval-model", hint: t("Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.") },
+          (0, import_react88.createElement)(ModelMenu, {
+            bot: { id: "approval-model", name: t("Approval model"), model: prefs.approvalModel || defaultEffortModel, effort: prefs.approvalEffort ?? void 0 },
+            roster: { ...roster, models: remoteModels },
+            actions,
+            run: run2,
+            wide: true,
+            withEfforts: true,
+            autoEffort: true,
+            disabled: readOnly,
+            effortModel: approvalEffortModel,
+            onPick: (ref) => run2(actions.setPrefs({ approvalModel: ref })),
+            onPickEffort: (effort) => run2(actions.setPrefs({ approvalEffort: effort ?? null }))
+          }),
+          prefs.approvalModel ? (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ approvalModel: null })) }, t("Follow team default")) : null
+        ),
+        (0, import_react88.createElement)(ModelActivity, { activity: roster.modelActivity?.approval, role: "approval" })
       )
+    ),
+    (0, import_react88.createElement)(
+      SettingSection,
+      { key: "memory", title: t("Memory") },
+      ...memoryReviewAvailable ? [
+        (0, import_react88.createElement)(
+          SettingRow,
+          { key: "memory-review", label: t("Automatic memory extraction"), settingId: "memory-review", hint: t("Automatically extracts useful memories from recent conversations.") },
+          (0, import_react88.createElement)(Switch, { label: t("Automatic memory extraction"), on: roster.memoryReview === true, disabled: readOnly, onChange: (memoryReview) => run2(actions.setPrefs({ memoryReview })) })
+        ),
+        (0, import_react88.createElement)(
+          import_react88.Fragment,
+          { key: "memory-review-model" },
+          (0, import_react88.createElement)(
+            SettingRow,
+            {
+              label: t("Memory engine model"),
+              className: "bt-set-model",
+              settingId: "memory-review-model",
+              hint: t("Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.")
+            },
+            (0, import_react88.createElement)(ModelMenu, {
+              bot: { id: "memory-review-model", name: t("Memory engine model"), model: prefs.memoryReviewModel, effort: prefs.memoryReviewEffort ?? void 0 },
+              roster: { ...roster, models: remoteModels },
+              actions,
+              run: run2,
+              wide: true,
+              withEfforts: true,
+              autoEffort: true,
+              disabled: readOnly,
+              effortModel: memoryEffortModel,
+              unsetLabel: t("Use Bot model"),
+              onPick: (ref) => run2(actions.setPrefs({ memoryReviewModel: ref })),
+              onPickEffort: (effort) => run2(actions.setPrefs({ memoryReviewEffort: effort ?? null }))
+            })
+          ),
+          (0, import_react88.createElement)(ModelActivity, { activity: roster.modelActivity?.memory, role: "memory" })
+        )
+      ] : [],
+      (0, import_react88.createElement)(
+        SettingRow,
+        { key: "recall", label: t("Bring up related memory"), settingId: "memory-recall", hint: t("Automatically recalls relevant saved memories when Bots reply.") },
+        (0, import_react88.createElement)(Switch, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
+      ),
+      ...autoDreamAvailable ? [
+        (0, import_react88.createElement)(
+          SettingRow,
+          { key: "auto-dream", label: t("Automatic memory consolidation"), settingId: "auto-dream", hint: t("Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.") },
+          (0, import_react88.createElement)(Switch, { label: t("Automatic memory consolidation"), on: autoDreamOn, disabled: readOnly, onChange: (autoDreamEnabled) => run2(actions.setPrefs({ autoDreamEnabled })) })
+        )
+      ] : [],
+      ...learningAvailable ? [
+        (0, import_react88.createElement)(
+          SettingRow,
+          { key: "learning-proposals", label: t("Automatic learning proposals"), settingId: "learning-proposals", hint: t("Automatically proposes reusable skills and AGENTS.md updates from finished conversations.") },
+          (0, import_react88.createElement)(Switch, { label: t("Automatic learning proposals"), on: prefs.learning !== false, disabled: readOnly, onChange: (learning) => run2(actions.setPrefs({ learning })) })
+        )
+      ] : []
     ),
     (0, import_react88.createElement)(LocationsSection, { key: "places", actions, run: run2, readOnly }),
     actions.setSurface && !inAgentMode ? (0, import_react88.createElement)(
@@ -76061,42 +76421,6 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
         (0, import_react88.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": advancedOpen || void 0 }, (0, import_react88.createElement)(ChevronDownIcon))
       ),
       advancedOpen ? [
-        (0, import_react88.createElement)(
-          SettingRow,
-          { key: "recall", label: t("Bring up related memory"), settingId: "memory-recall" },
-          (0, import_react88.createElement)(Switch, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
-        ),
-        roster.memoryReviewAvailable === true ? (0, import_react88.createElement)(
-          SettingRow,
-          { key: "memory-review", label: t("Automatic memory review"), settingId: "memory-review" },
-          (0, import_react88.createElement)(Switch, { label: t("Automatic memory review"), on: roster.memoryReview === true, disabled: readOnly, onChange: (memoryReview) => run2(actions.setPrefs({ memoryReview })) })
-        ) : null,
-        roster.memoryReviewAvailable === true ? (0, import_react88.createElement)(
-          SettingRow,
-          {
-            key: "memory-review-model",
-            label: t("Automatic memory review model"),
-            className: "bt-set-model",
-            settingId: "memory-review-model",
-            hint: t("Automatic memory review sends conversation excerpts and relevant saved memory entries to the selected model provider.")
-          },
-          (0, import_react88.createElement)(ModelMenu, {
-            bot: { id: "memory-review-model", name: t("Automatic memory review model"), model: prefs.memoryReviewModel },
-            roster: { models: (roster.models ?? []).filter((model2) => !isLocalRoute(model2.ref)) },
-            actions,
-            run: run2,
-            wide: true,
-            withEfforts: false,
-            disabled: readOnly,
-            unsetLabel: t("Use Bot model"),
-            onPick: (ref) => run2(actions.setPrefs({ memoryReviewModel: ref }))
-          })
-        ) : null,
-        (0, import_react88.createElement)(
-          SettingRow,
-          { key: "learning-proposals", label: t("Automatic learning proposals"), settingId: "learning-proposals" },
-          (0, import_react88.createElement)(Switch, { label: t("Automatic learning proposals"), on: prefs.learning !== false, disabled: readOnly, onChange: (learning) => run2(actions.setPrefs({ learning })) })
-        ),
         (0, import_react88.createElement)(
           SettingRow,
           { key: "bg", label: t("Background commands after (seconds)"), settingId: "background-after" },

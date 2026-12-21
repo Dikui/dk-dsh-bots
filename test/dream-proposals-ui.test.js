@@ -359,17 +359,17 @@ test('LearningIslandPod hides when empty and toggles panel with ProposalCard ent
   assert.equal(findAll(opened, n => hasClass(n, 'bt-learning-card')).length, 2)
 })
 
-test('settings-palette indexes Automatic learning proposals under General > Advanced', () => {
+test('settings-palette indexes Automatic learning proposals directly under General > Memory', () => {
   const { React } = makeStatefulReact()
   const { SEARCH_ENTRIES } = loadCjs(proposalsBundle, React)
   const entry = SEARCH_ENTRIES.find(item => item.id === 'learning-proposals')
   assert.ok(entry)
   assert.equal(entry.label, 'Automatic learning proposals')
   assert.equal(entry.group, 'General')
-  assert.equal(entry.section, 'Advanced')
+  assert.equal(entry.section, 'Memory')
   assert.equal(entry.page, 'general')
   assert.equal(entry.settingId, 'learning-proposals')
-  assert.equal(entry.expandAdvanced, true)
+  assert.equal(entry.expandAdvanced, undefined)
   for (const kw of ['learning', 'proposals', 'dream', '自动学习', '提案', '技能']) {
     assert.ok(entry.keywords.includes(kw), `missing keyword: ${kw}`)
   }

@@ -807,6 +807,14 @@ button.bt-set-row:hover .bt-chevron{transform:translateX(2px);color:var(--bt-ink
 .bt-set-copy{flex:1;display:flex;flex-direction:column;gap:3px;min-width:0;overflow-wrap:break-word}
 .bt-set-hint{font-size:12px;line-height:17px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
 .bt-set-hint.bt-capability-hint{color:var(--bt-ink-2)}
+.bt-model-activity{box-sizing:border-box;padding:10px 16px 13px;font-size:12px;line-height:17px;color:var(--bt-ink-2);background:color-mix(in srgb,var(--bt-hover) 45%,transparent)}
+.bt-model-activity-summary{display:flex;align-items:baseline;justify-content:space-between;gap:12px;cursor:pointer;touch-action:manipulation;color:var(--bt-ink-2)}
+.bt-model-activity-title{font-weight:600}
+.bt-model-activity-window{font-size:11px;line-height:15px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
+.bt-model-activity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px 18px;margin:12px 0 0;padding:0}
+.bt-model-activity-item{display:flex;flex-direction:column;gap:2px;min-width:0}
+.bt-model-activity-item dt{font-size:11px;line-height:15px;color:color-mix(in srgb,var(--bt-ink-2) 55%,var(--bt-ink-3))}
+.bt-model-activity-item dd{margin:0;font-size:12px;line-height:17px;color:var(--bt-ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .bt-set-control{flex:0 1 auto;min-width:0;max-width:100%;display:flex;align-items:center;gap:8px}
 .bt-set-row:has(>.bt-set-control>.bt-switch:only-child)>.bt-set-control{flex:none}
 .bt-set-row:where(:not(.bt-bs-stack))>.bt-set-control:where(:has(>.bt-seg)){max-width:72%}

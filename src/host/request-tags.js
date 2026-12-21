@@ -4,6 +4,7 @@
 // send tracking.
 import { clearPendingSentRequests, clearPendingSentRequestsByOwner, noteSentRequest, releaseSentRequests, settleSentRequests } from './cache-prefix.js'
 import { serviceOf } from './services.js'
+import { startActivity } from './model-activity.js'
 
 // Calls are summed per quarter hour, which every time zone offset divides.
 const SLOT_MS = 15 * 60_000
@@ -89,7 +90,30 @@ export function install(rt) {
         options,
         liveSeq !== undefined ? { atSeq: liveSeq, owner: sendOwner } : { owner: sendOwner },
       )
-      return next()
+      const stream = next()
+      if (!options.provider || !options.model || !rt.isBotSession?.(logicalSessionId) || !stream?.[Symbol.asyncIterator]) return stream
+      return (async function* trackBotRequest() {
+        const finish = startActivity(rt, 'bot', {
+          model: `${options.provider}/${options.model}`, effort: options.reasoningEffort, purpose: 'bot',
+        })
+        let status = 'failed'
+        let usage
+        try {
+          for await (const chunk of stream) {
+            if (chunk.type === 'usage') usage = chunk.usage
+            if (chunk.type === 'finish') {
+              const kind = chunk.reason?.kind
+              if (kind === 'stop' || kind === 'tool-calls' || kind === 'max-tokens') status = 'ok'
+              else if (chunk.reason?.failure?.code === 'TIMEOUT') status = 'timeout'
+              else if (kind === 'aborted') status = 'cancelled'
+            }
+            yield chunk
+          }
+        } finally {
+          if (options.signal?.aborted) status = options.signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled'
+          finish({ status, usage })
+        }
+      })()
     }
     return next()
   })

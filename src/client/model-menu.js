@@ -99,18 +99,18 @@ function orderedEfforts(efforts) {
 
 // The stops along the thinking-level selector: when the model names its default level,
 // the stops are the levels themselves and the reset action clears back to Default;
-// otherwise Default sits at the first stop.
-export function effortStops(reasoning) {
+// otherwise the default label sits at the first stop.
+export function effortStops(reasoning, defaultLabel = t('Default')) {
   const efforts = orderedEfforts(reasoning?.efforts ?? [])
   if (efforts.length === 0) return []
   const hasDefault = efforts.some(effort => effort.id === reasoning.defaultEffort)
   return hasDefault
     ? efforts.map(effort => ({ effort: effort.id, label: effort.name }))
-    : [{ effort: undefined, label: t('Default') }, ...efforts.map(effort => ({ effort: effort.id, label: effort.name }))]
+    : [{ effort: undefined, label: defaultLabel }, ...efforts.map(effort => ({ effort: effort.id, label: effort.name }))]
 }
 
-export function EffortBar({ reasoning, current, onPick }) {
-  const stops = effortStops(reasoning)
+export function EffortBar({ reasoning, current, onPick, defaultLabel = t('Default') }) {
+  const stops = effortStops(reasoning, defaultLabel)
   const [picked, setPicked] = useState(current)
   // One write at a time. A pick that lands while a write is out replaces the single
   // pending target and follows it, so an older save cannot land last and pull the selection
@@ -299,21 +299,29 @@ export function useAgentModels(actions) {
 // agents found on this machine sit under their headings, and a pick writes the model
 // it names. A Bot that moves between them sends the change as one edit, the same way
 // as any other model pick.
-function useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel, sources = DSH_MODELS_ONLY }) {
+function useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel, effortModel, autoEffort = false, sources = DSH_MODELS_ONLY }) {
   const [reading, readModels, readingRoute] = useAgentModels(actions)
   const inherited = !bot.model && !bot.appliedModel && (roster.models ?? []).some(model => model.ref === fallbackModel && !model.needsKey && !isLocalRoute(model.ref))
   const current = bot.model ?? bot.appliedModel ?? (inherited ? fallbackModel : undefined)
   const shown = modelOf({ ...bot, model: current }, roster)
   const local = isLocalRoute(current)
   const served = servedOf(roster, current)
+  // The slider may describe an inherited setting whose model is chosen by the host.
+  const effortRef = effortModel ?? current
+  const effortServed = effortRef === current ? served : servedOf(roster, effortRef)
   const [opening, setOpening] = useState(0)
   const [query, setQuery] = useState('')
-  const reasoning = useEfforts(served, withEfforts ? current : undefined, actions, opening)
+  const effortsInfo = useEfforts(effortServed, withEfforts ? effortRef : undefined, actions, opening)
+  // Settings that follow the Bot's model offer an Automatic level chosen by the
+  // host for the actual request, never the provider's own default level.
+  const reasoning = autoEffort && effortsInfo?.defaultEffort !== undefined
+    ? { ...effortsInfo, defaultEffort: undefined }
+    : effortsInfo
   // The level the Bot runs on: its pick when the model serves it, else the model's own.
   const picked = reasoning?.efforts?.some(effort => effort.id === bot.effort) ? bot.effort : undefined
   const currentEffort = picked ?? reasoning?.defaultEffort
   const effortLabel = currentEffort === undefined
-    ? (reasoning?.efforts?.length > 0 ? t('Default') : undefined)
+    ? (reasoning?.efforts?.length > 0 ? (autoEffort ? t('Auto') : t('Default')) : undefined)
     : reasoning.efforts.find(effort => effort.id === currentEffort)?.name ?? currentEffort
   const models = modelsFor(roster.models)
   return {
@@ -422,9 +430,9 @@ export function ModelMenu(props) {
 }
 
 // A Thinking section at the foot of the menu lists the levels of the shown model when it has them.
-function PopupModelMenu({ bot, roster, actions, run, wide = false, compact = false, disabled = false, align = 'right', onPick, onPickEffort, withEfforts = true, sources, fallbackModel, unsetLabel, portalRef, openRef }) {
+function PopupModelMenu({ bot, roster, actions, run, wide = false, compact = false, disabled = false, align = 'right', onPick, onPickEffort, withEfforts = true, sources, fallbackModel, effortModel, autoEffort = false, unsetLabel, portalRef, openRef }) {
   const { isOpen, shownPlace, leaving, button, menu, open, close } = useAnchoredMenu(460, align)
-  const picker = useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel, sources, isOpen })
+  const picker = useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel, effortModel, autoEffort, sources, isOpen })
   const { manage, hasEfforts } = picker
   const hasModels = picker.models.length > 0
   useEffect(() => {
@@ -466,16 +474,16 @@ function PopupModelMenu({ bot, roster, actions, run, wide = false, compact = fal
       modelSearch(picker, menu),
       modelScroll(picker, pick, unsetLabel),
       hasEfforts || manage ? h('div', { className: 'bt-model-foot' },
-        hasEfforts ? h(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort }) : null,
+        hasEfforts ? h(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort, defaultLabel: autoEffort ? t('Auto') : t('Default') }) : null,
         hasEfforts && manage ? h('div', { className: 'bt-menu-sep', role: 'separator' }) : null,
         manage ? manageButton(manage, close) : null) : null), portalRef?.current ?? document.body) : null)
 }
 
 // The list opens under the trigger and pushes what follows it down; the Thinking selector
 // stays under the trigger, or under the list while it is open.
-function InlineModelMenu({ bot, roster, actions, run, wide = false, disabled = false, onPick, onPickEffort, withEfforts = true, sources }) {
+function InlineModelMenu({ bot, roster, actions, run, wide = false, disabled = false, onPick, onPickEffort, withEfforts = true, sources, effortModel, autoEffort = false }) {
   const { isOpen, root, button, menu, open, close } = useInlineMenu()
-  const picker = useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel: undefined, sources, isOpen })
+  const picker = useModelPicker({ bot, roster, actions, run, onPick, onPickEffort, withEfforts, fallbackModel: undefined, effortModel, autoEffort, sources, isOpen })
   const { manage, hasEfforts } = picker
   const toggle = () => {
     if (disabled) return
@@ -497,7 +505,7 @@ function InlineModelMenu({ bot, roster, actions, run, wide = false, disabled = f
         modelScroll(picker, pick),
         manage ? h('div', { className: 'bt-model-foot' }, manageButton(manage, close)) : null)),
     h(Collapse, { open: hasEfforts },
-      hasEfforts ? h('div', { className: 'bt-model-effort' }, h(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort })) : null))
+      hasEfforts ? h('div', { className: 'bt-model-effort' }, h(EffortBar, { key: picker.current, reasoning: picker.reasoning, current: picker.picked, onPick: picker.chooseEffort, defaultLabel: autoEffort ? t('Auto') : t('Default') })) : null))
 }
 
 // The card a Bot's chat opens on while the Bot has no model, or has one that is no

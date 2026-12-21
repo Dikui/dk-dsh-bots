@@ -100,6 +100,8 @@ export interface HostRuntime {
   assistantMentionRefs: any
   /** @owner src/host/delivery.js */
   attachLong: any
+  /** @owner src/host/memory-facade.js */
+  autoDreamEnabled: any
   /** @owner src/host/roster.js */
   autoRoomName: any
   /** @owner src/host/avatar-library.js */
@@ -866,6 +868,8 @@ export interface HostRuntime {
   memoryReviewEnabled: any
   /** @owner src/host/memory-facade.js */
   memoryReviews: any
+  /** @owner src/host/memory-facade.js */
+  memoryReviewSelection: any
   /** @owner src/host/handoffs.js */
   mergeDuplicateRevision: any
   /** @owner src/host/handoffs.js */
@@ -876,6 +880,8 @@ export interface HostRuntime {
   migrateLegacyToCoordDb: any
   /** @owner src/host/providers.js */
   missingKeys: any
+  /** @owner src/host/model-activity.js */
+  modelActivity: any
   /** @owner src/host/bot-tasks.js */
   moveForegroundToBackground: any
   /** @owner src/host/dsh-adapter.js */

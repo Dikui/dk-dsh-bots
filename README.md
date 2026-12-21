@@ -14,6 +14,14 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 使用随包的 `dk-dsh-mem` 时，可从已完成的结果选取不超过 1000 字的原文，确认后才写入项目记忆。仅同一 Bot 在该项目中的 Worker 可获得这些参考笔记，不自动继承私聊记忆。
 
+## 模型与推理强度
+
+在 **Bots → 设置 → 通用** 中分别配置默认模型、审批模型和记忆引擎模型。Bot 自己指定的强度优先。审批默认跟随团队模型，记忆默认跟随负责该任务的 Bot；两者的推理强度独立，不照搬对话强度。选模型不会自动开启审批或记忆功能。
+
+自动策略优先为筛选和检索扩展关闭思考，为审批、提取、摘要和问答选低强度，为后台整理和学习提案选高强度。实际请求以模型支持的档位为准；没有合适档位时使用服务默认值。手动高强度可能拖慢召回。记忆模型提供商可能接收对话片段、问题和已有记忆；本地 Agent 不会因为指定记忆模型而切换到外部 API。
+
+调用统计按角色汇总本次运行的请求，重启后重置。多轮审批可对应多次模型请求。最近一次的模型和强度指请求参数，不代表供应商内部执行的推理量；Token 仅累计可获得的用量，不作为账单。
+
 ## Bots 私有记忆引擎
 
 全新 Bots 数据目录默认使用随包的 `dk-dsh-mem`；已有数据或引擎选择不会被静默替换。无需安装独立插件，也不自动连接普通 DSH 的 `memoryEngine` 服务。
@@ -142,7 +150,7 @@ Calls go to the official `https://api.deepseek.com` only and are billed to the u
 
 A Bot remembers what should last beyond one conversation: your preferences, decisions, corrections and facts it should not ask again. Memory is plain Markdown in the [Agent Memory Repo](https://github.com/AgentMemoryRepo/agentmemoryrepo) format: one entry per line, ending in `[source: …; added: …]`.
 
-After each turn, a memory review reads what is new in the conversation and keeps, updates or removes entries itself, so memory does not depend on the Bot deciding to call `bot_remember`. A Bot's own chat is reviewed by its model into its own memory; a group chat is reviewed once for the whole group, by the admin's model (or the first member's), into the group memory only. It keeps only what you say, writes entries in your language, and refuses keys, passwords and ID numbers.
+When automatic extraction is enabled, the memory engine can extract new information from a conversation without the Bot calling `bot_remember`. The responsible Bot determines the memory scope; the memory model override changes the provider, not who can read or write the memory. A group has one designated keeper. Disabling extraction does not delete existing notes or turn off recall.
 
 - **Three scopes**: each Bot has its own memory; each group chat has a group memory, which its members read in that group only (not in their own chats, and not in other groups); and the team memory is read by every Bot. A Bot writes its own, and any member writes its group's memory from the group. Main Bots and group admins (of any group) also write the team memory; a Main Bot can read and change another Bot's memory when you ask.
 - **Tools**: `bot_remember` saves an entry or replaces one (`replace`), `bot_forget` removes one, and `bot_recall` searches every entry, reads a topic whole, or lists what is saved. In a Bot's own chat they use its own memory by default; in a group chat, the group memory (`scope: "own"` for the Bot's own). The Bot adds the source (a part anchor such as `part 2 #1234`, which `read_own_chat` opens, or the group and the time) and the date; a Bot that writes for others is named with `by:`.
@@ -158,7 +166,7 @@ After each turn, a memory review reads what is new in the conversation and keeps
 
 **The memory panel**: the details panel of a Bot, and of a group chat, has a Memory row with the entry count; Manage opens the memory panel. A Bot's panel shows its own memory and the team memory; a group's shows the group memory. Each entry can be moved to the team memory, another Bot, or a group chat; it keeps its end date and pin, and in the team memory it starts as "Only when needed".
 
-- **Memory summary**: a model writes a short summary in prose from every entry, in the interface language: the Bot's, or for a group its admin's. It is written again when the entries change, and the ⋯ menu can regenerate it.
+- **Memory summary**: summaries and memory questions use the memory engine model. The summary is refreshed when entries change, and the ⋯ menu can regenerate it.
 - **All entries**: the ⋯ menu lists every entry by scope and topic, with its date and author, and the size of each `MEMORY.md`. Remove takes two clicks.
 - **Change history**: the ⋯ menu lists the changes recorded in `journal.jsonl` (newest first) and lets you undo an add, update or removal in two clicks while the entry still matches what that change left.
 - **Ask or update**: ask what the Bot remembers, or tell it what to add, correct or remove. One model call answers from the entries only, and its changes go through the same checks as the tools.

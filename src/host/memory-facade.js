@@ -29,6 +29,7 @@ import {
   OWN_MEMORY_SOURCE,
 } from './memory-copy.js'
 import { assembleLlmStream } from './models.js'
+import { chooseEffort, startActivity } from './model-activity.js'
 import { splitRef, stripReasoning } from './text.js'
 
 export {
@@ -206,35 +207,67 @@ export function install(rt) {
     }
   }
 
-  // A Bot's auxiliary memory calls (panel summaries, Q&A, future Auto-Dream) run with
-  // stable cache keys, request usage tags, optional `reviewRoute`, and abort signals.
+  // A Bot's auxiliary memory calls (panel summaries, Q&A, Auto-Dream, learning) run
+  // with stable cache keys, request usage tags, optional `reviewRoute`, and abort signals.
+  // An explicit `reviewRoute` wins unless the Bot itself is local; otherwise the shared
+  // `prefs.memoryReviewModel` applies. Local-agent routes never get a forced effort.
   async function modelFor(bot, reviewRoute) {
     const own = splitRef(await rt.desiredModel(bot))
-    if (reviewRoute !== undefined && !rt.isLocalAgentRoute?.(own?.provider)) return reviewRoute
+    const ownIsLocal = rt.isLocalAgentRoute?.(own?.provider) === true
+    const configured = reviewRoute !== undefined ? reviewRoute : splitRef(rt.state?.prefs?.memoryReviewModel)
+    if (configured !== undefined && !ownIsLocal && rt.isLocalAgentRoute?.(configured.provider) !== true) {
+      return { route: configured, pinned: true }
+    }
     const route = own ?? splitRef(await rt.defaultModel())
     if (route === undefined) throw new Error('No model is available. Add one in Settings > Models.')
-    return route
+    return { route, pinned: false }
+  }
+  const purposeOf = (tag, options) => options?.purpose ?? tag?.purpose
+    ?? (tag?.kind === 'learning' ? 'learning' : 'summary')
+  function activityStatus(error, signal, transport, timedOut) {
+    if (signal?.aborted) return signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled'
+    if (timedOut || error?.name === 'TimeoutError') return 'timeout'
+    if (transport?.aborted && transport.reason?.name === 'TimeoutError') return 'timeout'
+    return 'failed'
+  }
+  async function reviewSelection(bot, purpose, reviewRoute) {
+    const { route, pinned } = await modelFor(bot, reviewRoute)
+    if (rt.isLocalAgentRoute?.(route.provider) === true) {
+      return { route, pinned, effort: undefined, requested: undefined }
+    }
+    const info = await ctx.llm.resolveModelInfo(route.provider, route.model).catch(() => undefined)
+    const requested = rt.state?.prefs?.memoryReviewEffort
+    return {
+      route,
+      pinned,
+      effort: chooseEffort(info, requested, purpose),
+      requested,
+    }
   }
   const modelTimeoutMs = config?.memoryModelTimeoutMs ?? MODEL_TIMEOUT_MS
   const shotSignal = (signal) => {
     const timeout = AbortSignal.timeout(modelTimeoutMs)
     return signal === undefined ? timeout : AbortSignal.any([signal, timeout])
   }
-  async function oneShot(route, system, text, tag, signal) {
+  async function oneShot(route, system, text, tag, signal, purpose, routeFallback = false) {
     signal?.throwIfAborted()
     const info = await ctx.llm.resolveModelInfo(route.provider, route.model).catch(() => undefined)
-    const efforts = info?.reasoning?.efforts ?? []
-    const effort = efforts.some(entry => entry.id === 'off') ? 'off' : efforts.at(0)?.id
+    const requested = rt.state?.prefs?.memoryReviewEffort
+    const effort = chooseEffort(info, requested, purpose)
+    const fallbackEffort = Boolean(requested && requested !== effort)
     const first = Math.min(info?.defaultMaxTokens ?? SUMMARY_MAX_TOKENS, SUMMARY_MAX_TOKENS)
     const retry = first < SUMMARY_MAX_TOKENS ? SUMMARY_MAX_TOKENS : SUMMARY_RETRY_MAX_TOKENS
     const budgets = [first, retry]
     const messages = [{ role: 'user', content: [{ type: 'text', text }] }]
     if (tag !== undefined) rt.tagUsage?.(messages, tag)
-    const cacheSessionId = stableCacheKey(tag?.cacheKey) ?? tag?.sessionId
+    const cacheSessionId = typeof tag?.cacheKey === 'string' && tag.cacheKey !== ''
+      ? stableCacheKey(tag.cacheKey, route.provider, route.model, effort ?? '', purpose ?? '')
+      : tag?.sessionId
     let lastKind = 'stop'
     for (let attempt = 0; attempt < budgets.length; attempt += 1) {
       signal?.throwIfAborted()
       const maxTokens = budgets[attempt]
+      const transport = shotSignal(signal)
       const callOptions = {
         provider: route.provider,
         model: route.model,
@@ -243,14 +276,36 @@ export function install(rt) {
         system,
         messages,
         maxTokens,
-        signal: shotSignal(signal),
+        signal: transport,
       }
-      const assembler = await (rt.assembleLlm ? rt.assembleLlm(callOptions) : assembleLlmStream(ctx, callOptions, { backoff: rt.config?.llmRetryBackoff }))
-      signal?.throwIfAborted()
+      const finishActivity = startActivity(rt, 'memory', {
+        model: `${route.provider}/${route.model}`,
+        effort,
+        purpose,
+        fallback: routeFallback || fallbackEffort,
+      })
+      let assembler
+      try {
+        assembler = await (rt.assembleLlm ? rt.assembleLlm(callOptions) : assembleLlmStream(ctx, callOptions, { backoff: rt.config?.llmRetryBackoff }))
+      } catch (error) {
+        finishActivity({ status: activityStatus(error, signal, transport), usage: error?.usage })
+        throw error
+      }
+      if (signal?.aborted) {
+        finishActivity({ status: activityStatus(undefined, signal, transport), usage: assembler.usage })
+        signal.throwIfAborted()
+      }
       const finish = assembler.finish
-      if (finish.kind === 'aborted' && callOptions.signal.aborted) throw new Error(`${route.provider}/${route.model} did not answer within ${modelTimeoutMs / 1000} s`)
-      if (finish.kind === 'aborted') throw new Error(finish.failure?.message ?? 'aborted')
+      if (finish.kind === 'aborted' && callOptions.signal.aborted) {
+        finishActivity({ status: activityStatus(undefined, signal, transport), usage: assembler.usage })
+        throw new Error(`${route.provider}/${route.model} did not answer within ${modelTimeoutMs / 1000} s`)
+      }
+      if (finish.kind === 'aborted') {
+        finishActivity({ status: 'failed', usage: assembler.usage })
+        throw new Error(finish.failure?.message ?? 'aborted')
+      }
       if (finish.kind === 'error') {
+        finishActivity({ status: 'failed', usage: assembler.usage })
         const failure = finish.failure
         const mayBeEmpty = failure?.code === 'EMPTY_RESPONSE' || failure?.status === 502
           || (failure?.code === 'SERVER' && failure.status === undefined)
@@ -271,7 +326,11 @@ export function install(rt) {
         }
         if (!validJson) reply = stripReasoning(rawReply).trim()
       }
-      if (finish.kind !== 'max-tokens' && reply !== '') return reply
+      if (finish.kind !== 'max-tokens' && reply !== '') {
+        finishActivity({ status: 'ok', usage: assembler.usage })
+        return reply
+      }
+      finishActivity({ status: 'failed', usage: assembler.usage })
       lastKind = finish.kind
     }
     const where = `${budgets.join(' and ')} output tokens`
@@ -279,23 +338,42 @@ export function install(rt) {
       ? `The model's answer was cut off at ${where}; no complete answer was written`
       : `The model wrote nothing within ${where}; no complete answer was written`)
   }
-  async function botShot(bot, system, text, tag, { reviewRoute, signal } = {}) {
-    const route = await modelFor(bot, reviewRoute)
+  async function botShot(bot, system, text, tag, { reviewRoute, signal, purpose: purposeOption } = {}) {
+    const purpose = purposeOf(tag, { purpose: purposeOption })
+    const { route, pinned } = await modelFor(bot, reviewRoute)
     signal?.throwIfAborted()
     if (rt.isLocalAgentRoute?.(route.provider) === true) {
-      const reply = String(await rt.localAgentAsk(tag?.sessionId ?? rt.chatOf?.(bot.id) ?? bot.id, { route: route.provider, model: route.model, system, prompt: text, kind: tag?.kind ?? 'memory', signal: shotSignal(signal) }) ?? '').trim()
-      if (reply === '') throw new Error(`${route.provider}/${route.model} wrote nothing; no answer was written`)
+      const transport = shotSignal(signal)
+      const finishActivity = startActivity(rt, 'memory', {
+        model: `${route.provider}/${route.model}`,
+        effort: undefined,
+        purpose,
+        fallback: false,
+      })
+      let raw
+      try {
+        raw = await rt.localAgentAsk(tag?.sessionId ?? rt.chatOf?.(bot.id) ?? bot.id, { route: route.provider, model: route.model, system, prompt: text, kind: tag?.kind ?? 'memory', signal: transport })
+      } catch (error) {
+        finishActivity({ status: activityStatus(error, signal, transport), usage: error?.usage })
+        throw error
+      }
+      const reply = String(raw ?? '').trim()
+      if (reply === '') {
+        finishActivity({ status: 'failed' })
+        throw new Error(`${route.provider}/${route.model} wrote nothing; no answer was written`)
+      }
+      finishActivity({ status: 'ok' })
       return reply
     }
-    if (reviewRoute !== undefined) return oneShot(route, system, text, tag, signal)
+    if (pinned) return oneShot(route, system, text, tag, signal, purpose)
     try {
-      return await oneShot(route, system, text, tag, signal)
+      return await oneShot(route, system, text, tag, signal, purpose)
     } catch (error) {
       signal?.throwIfAborted()
       const fallback = splitRef(await rt.defaultModel())
       if (fallback === undefined || (fallback.provider === route.provider && fallback.model === route.model)) throw error
       try {
-        return await oneShot(fallback, system, text, tag, signal)
+        return await oneShot(fallback, system, text, tag, signal, purpose, true)
       } catch (again) {
         signal?.throwIfAborted()
         const said = failure => failure?.message ?? String(failure)
@@ -303,6 +381,7 @@ export function install(rt) {
       }
     }
   }
+  rt.memoryReviewSelection = (bot, purpose) => reviewSelection(bot, purpose)
 
   const projectGroupMemoryMessage = (sessionId, message) => {
     const roomId = roomIdOf(sessionId) ?? rt.roomOwners?.get(sessionId)
@@ -313,6 +392,7 @@ export function install(rt) {
     Object.assign(rt, {
       memoryEnabled: false,
       memoryReviewEnabled: () => false,
+      autoDreamEnabled: () => false,
       memoryReviewChanged: () => {},
       renewMemory: () => {},
       freshMemoryView: () => undefined,
@@ -361,9 +441,21 @@ export function install(rt) {
       : (result?.archived === true && typeof result.path === 'string' ? result.path : undefined)
   )
 
+  // Auto-Dream reads recent conversation, so its effective gate is separate
+  // from automatic extraction without widening the processing scope of old
+  // installs: with neither toggle set explicitly, a disabled review keeps it off.
+  const autoDreamEffective = () => {
+    if (rt.config?.autoDreamEnabled === false || rt.config?.memoryReview === false) return false
+    const prefs = rt.state?.prefs
+    if (prefs?.autoDreamEnabled === false) return false
+    if (prefs?.autoDreamEnabled === true) return true
+    return prefs?.memoryReview !== false
+  }
+  rt.autoDreamEnabled = autoDreamEffective
+
   Object.assign(rt, {
     memoryEnabled: true,
-    memoryReviewEnabled: () => false,
+    memoryReviewEnabled: () => rt.config?.memoryReview !== false && rt.state?.prefs?.memoryReview !== false,
     memoryReviewChanged: () => {},
     memoryReviews: () => 0,
     botShot,

@@ -37,7 +37,7 @@ test('approval-review parses standalone fenced JSON while still rejecting prefix
   ]
   let idx = 0
   const rt = {
-    state: { prefs: {} },
+    state: { prefs: { approvalEffort: 'high' } },
     botOf: () => ({ id: 'b', permission: 'review' }),
     roomOf: () => undefined,
     resolveAgent: async id => ({ id, session: { id, header: {} } }),
@@ -46,12 +46,14 @@ test('approval-review parses standalone fenced JSON while still rejecting prefix
     ctx: {
       get: name => (name === 'fs' ? realfs : undefined),
       llm: {
-        resolveModelInfo: async () => ({ defaultMaxTokens: 4096 }),
+        resolveModelInfo: async () => ({ defaultMaxTokens: 4096, reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } }),
         listConfigurableProviders: () => [{ provider: 'mock', defaultBaseURL: 'http://127.0.0.1/v1' }],
         async *stream(opts) {
+          assert.equal(opts.reasoningEffort, 'high')
           const last = opts.messages?.at(-1)?.content?.[0]?.text ?? ''
           if (last.includes('"evidence"')) seenEvidence.push(JSON.parse(last).evidence[0])
           yield { type: 'text-delta', index: 0, text: script[idx++] }
+          yield { type: 'usage', usage: { totalTokens: 19 } }
           yield { type: 'finish', reason: { kind: 'stop' } }
         },
       },
@@ -66,6 +68,8 @@ test('approval-review parses standalone fenced JSON while still rejecting prefix
     onModel: () => {},
   })
   assert.equal(verdict.decision, 'allow')
+  assert.equal(rt.modelActivity.approval.tokens, 19 * script.length)
+  assert.equal(rt.modelActivity.approval.model, 'mock/v4')
   assert.equal(seenEvidence[0]?.result?.exists, true, 'in-cwd absolute path should normalize and read cleanly')
   assert.equal(seenEvidence[1]?.result?.error, 'target outside the action scope', 'outside-cwd absolute path must still be refused')
   assert.equal(seenEvidence[2]?.result?.error, 'target outside the action scope', 'absolute path with .. must be refused before relative()')

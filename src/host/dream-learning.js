@@ -529,7 +529,7 @@ export function install(rt) {
       bot,
       skillSystem(),
       prompt,
-      { sessionId: rt.chatOf?.(bot.id) ?? bot.id, kind: 'learning', cacheKey: `dream-learn-skill:${bot.id}` },
+      { sessionId: rt.chatOf?.(bot.id) ?? bot.id, kind: 'learning', purpose: 'learning', cacheKey: `dream-learn-skill:${bot.id}` },
       { reviewRoute },
     )
     const parsed = parseJson(reply)
@@ -575,7 +575,7 @@ export function install(rt) {
       bot,
       agentsSystem(),
       prompt,
-      { sessionId: rt.chatOf?.(bot.id) ?? bot.id, kind: 'learning', cacheKey: `dream-learn-agents:${bot.id}` },
+      { sessionId: rt.chatOf?.(bot.id) ?? bot.id, kind: 'learning', purpose: 'learning', cacheKey: `dream-learn-agents:${bot.id}` },
       { reviewRoute },
     )
     const parsed = parseJson(reply)

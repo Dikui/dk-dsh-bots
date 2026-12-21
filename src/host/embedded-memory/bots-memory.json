@@ -11,6 +11,6 @@
     "src/memory-engine.js": "8766eb899ddff01041761f27f806d2bc7745706238daeecd3d10ad94d109b5dc",
     "src/memory-store.js": "f30f33d6d67ee658ecc15bcc39dea2b04378a72d5a868a120de533422196ad91",
     "src/scope.js": "665f82f4a1ec60f93c47f467ae6e09d49278bc10bf4d5ff6d24c2d17de94fbb0",
-    "src/service.js": "2c2585e15f170db4a4a1cb6927e9d1cfaab2efa09b86227af7ef53d1bf504c39"
+    "src/service.js": "4dc16b52bf2d568cf468694e5d29cd51726061ad68273e02a6e8e4c87a3a7bbd"
   }
 }

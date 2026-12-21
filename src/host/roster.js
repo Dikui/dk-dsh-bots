@@ -443,11 +443,12 @@ export function install(rt) {
       // A thinking level needs a model to resolve against; with none it would be dropped
       // silently, so the create fails before a Session is made.
       if (effort && modelRef === undefined) throw new Error('Pick a model before choosing a thinking level')
-      // An explicit level wins; an explicit Default (null) picks the model's own
-      // level; an untouched pick inherits the profile default's level.
+      // An explicit level is stored as the Bot's own pick; an explicit Default
+      // (null) stores no pick. An untouched pick also stores no pick, so it keeps
+      // following the team default while the model serves that level.
       const effortId = modelRef === undefined ? undefined
         : effort === null || effort === '' ? undefined
-        : (await rt.resolveEffort(modelRef, effort, modelScope)) ?? await rt.defaultEffort(modelRef, modelScope)
+        : await rt.resolveEffort(modelRef, effort, modelScope)
       id = await createSession(cleanName, { dir })
       ;(await prepareFolderRecheck())()
       // The record enters the state only after the folder recheck: a

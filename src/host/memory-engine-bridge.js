@@ -986,6 +986,7 @@ function mountEngine(rt, candidate) {
           teamScopeDesc({ readonly: !teamWritable }),
         ],
         allowExtract: keeper?.id === bot.id && reviewAllowed,
+        allowDream: keeper?.id === bot.id,
         allowAutoRecall: autoRecallAllowed,
       }
     }
@@ -995,6 +996,7 @@ function mountEngine(rt, candidate) {
       writeScope: own,
       readScopes: [own, teamScopeDesc({ readonly: !teamWritable })],
       allowExtract: reviewAllowed,
+      allowDream: true,
       allowAutoRecall: autoRecallAllowed,
     }
   }
@@ -1092,7 +1094,7 @@ function mountEngine(rt, candidate) {
             language,
           })
       const promptText = panel.group ? rt.projectMemoryForGroup?.(panel.id, request) ?? request : request
-      const raw = await rt.botShot(keeper, SUMMARY_SYSTEM, promptText, panel.tag)
+      const raw = await rt.botShot(keeper, SUMMARY_SYSTEM, promptText, { ...panel.tag, purpose: 'summary' })
       if ((summaryEpochs.get(panel.id) ?? 0) !== epoch) return
       if (panel.group && rt.groupVaultUnavailable?.()) return
       const text = panel.group ? rt.redactGroupVault?.(panel.tag.sessionId, raw) ?? raw : raw
@@ -1204,6 +1206,22 @@ function mountEngine(rt, candidate) {
     return undefined
   }
 
+  async function summaryReviewFingerprint(panel) {
+    const keeper = panel.keeper
+    if (!keeper) return ''
+    try {
+      const selection = await rt.memoryReviewSelection?.(keeper, 'summary')
+      if (selection !== undefined) {
+        const route = selection.route
+        if (route === undefined) return ''
+        return `${route.provider}/${route.model}\u0000${selection.effort ?? ''}`
+      }
+    } catch {
+      // Fall through to the configured preference; a missing model leaves the key stable.
+    }
+    return `${splitRef(rt.state?.prefs?.memoryReviewModel)?.provider ?? ''}/${splitRef(rt.state?.prefs?.memoryReviewModel)?.model ?? keeper.model ?? ''}\u0000${rt.state?.prefs?.memoryReviewEffort ?? ''}`
+  }
+
   async function memoryView(body) {
     const panel = panelOf(body)
     if (panel.group) await rt.loadSecrets?.()
@@ -1271,11 +1289,12 @@ function mountEngine(rt, candidate) {
 
     const activeCount = entries.length
     const language = languageNow()
+    const review = await summaryReviewFingerprint(panel)
     const entriesByTag = Object.fromEntries(
       Object.entries(listedByTag).map(([tag, listed]) => [tag, listed.memories]),
     )
     const hash = createHash('sha256')
-      .update(JSON.stringify([language, entries.map(e => [e.scope, e.file, e.text])]))
+      .update(JSON.stringify([language, review, entries.map(e => [e.scope, e.file, e.text])]))
       .digest('hex')
     const saved = await savedSummaryAsync(panel.id)
     const prior = summaryFailures.get(panel.id)
@@ -1521,7 +1540,7 @@ function mountEngine(rt, candidate) {
     }
     const request = askRequest({ name: panel.name, group: panel.group, numbered, left: 0, language: languageNow(), text })
     const rawPrompt = panel.group ? rt.projectMemoryForGroup?.(panel.id, request) ?? request : request
-    const answer = parseAsk(await rt.botShot(panel.keeper, askSystem(panel.group), rawPrompt, panel.tag))
+    const answer = parseAsk(await rt.botShot(panel.keeper, askSystem(panel.group), rawPrompt, { ...panel.tag, purpose: 'ask' }))
     const homeTag = panel.group ? 'group' : 'own'
     const changes = []
     for (const change of answer.changes.slice(0, ASK_CHANGES_MAX)) {
@@ -1809,7 +1828,10 @@ function mountEngine(rt, candidate) {
       history: historyAdapter,
       ...(typeof config.extractDebounceMs === 'number' ? { extractDebounceMs: config.extractDebounceMs } : {}),
       ...(typeof config.selectorTimeoutMs === 'number' ? { selectorTimeoutMs: config.selectorTimeoutMs } : {}),
-      ...(typeof config.autoDreamEnabled === 'boolean' ? { autoDreamEnabled: config.autoDreamEnabled } : {}),
+      // Boolean keeps the adapter contract; the callback follows live preference
+      // and effective-scope changes without recreating the engine host.
+      autoDreamEnabled: candidate.embedded ? config.autoDreamEnabled !== false && config.memoryReview !== false : rt.autoDreamEnabled?.() === true,
+      isAutoDreamEnabled: () => rt.autoDreamEnabled?.() === true,
       ...(typeof config.dreamMinHours === 'number' ? { dreamMinHours: config.dreamMinHours } : {}),
       ...(typeof config.dreamMinSessions === 'number' ? { dreamMinSessions: config.dreamMinSessions } : {}),
       ...(typeof config.dreamMinTurns === 'number' ? { dreamMinTurns: config.dreamMinTurns } : {}),
@@ -1827,6 +1849,7 @@ function mountEngine(rt, candidate) {
           {
             sessionId: sessionId ?? rt.chatOf?.(bot.id) ?? bot.id,
             kind: 'memory',
+            purpose,
             cacheKey: `mem-engine:${purpose}:${scopeKey ?? bot.id}`,
           },
           { reviewRoute, signal },

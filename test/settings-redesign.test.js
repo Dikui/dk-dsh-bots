@@ -231,27 +231,28 @@ test('General settings use the effective review state and protect unavailable or
     const saves = []
     const actions = { folders: async () => null, setPrefs: patch => saves.push(patch) }
     const render = roster => harness.render(harness.React.createElement(GeneralPage, { roster, actions, run: result => result, openAdvanced: 1 }))
-    const switchOf = tree => findAll(tree, n => n.props.role === 'switch' && n.props['aria-label'] === 'Automatic memory review')[0]
-    const learningSwitchOf = tree => findAll(tree, n => n.props.role === 'switch' && n.props['aria-label'] === 'Automatic skill & AGENTS.md suggestions')[0]
-    const modelOf = tree => findAll(tree, n => n.type === 'button' && n.props['aria-label']?.startsWith('Automatic memory review model:'))[0]
-    const roster = { ...baseRoster, defaultModel: baseRoster.models[0].ref, memoryReviewAvailable: true, memoryReview: true, learningAvailable: true, learningEnabled: true }
+    const switchOf = tree => findAll(tree, n => n.props.role === 'switch' && n.props['aria-label'] === 'Automatic memory extraction')[0]
+    const learningSwitchOf = tree => findAll(tree, n => n.props.role === 'switch' && n.props['aria-label'] === 'Automatic learning proposals')[0]
+    const modelOf = tree => findAll(tree, n => n.type === 'button' && n.props['aria-label']?.startsWith('Memory engine model:'))[0]
+    const roster = { ...baseRoster, defaultModel: baseRoster.models[0].ref, memoryReviewAvailable: true, memoryReview: true, learningAvailable: true }
 
     let tree = render(roster)
     assert.equal(switchOf(tree).props['aria-checked'], true)
     assert.equal(learningSwitchOf(tree).props['aria-checked'], true)
-    assert.equal(modelOf(tree).props['aria-label'], 'Automatic memory review model: Use Bot model')
+    assert.equal(modelOf(tree).props['aria-label'], 'Memory engine model: Use Bot model')
     assert.match(textOf(tree), /sends conversation excerpts and relevant saved memory entries/)
     switchOf(tree).props.onClick()
     learningSwitchOf(tree).props.onClick()
-    tree = render({ ...roster, memoryReview: false, learningEnabled: false, prefs: { ...roster.prefs, memoryReviewModel: roster.defaultModel } })
+    tree = render({ ...roster, memoryReview: false, prefs: { ...roster.prefs, memoryReviewModel: roster.defaultModel, learning: false } })
     assert.equal(switchOf(tree).props['aria-checked'], false)
     assert.equal(learningSwitchOf(tree).props['aria-checked'], false)
-    assert.equal(modelOf(tree).props['aria-label'], 'Automatic memory review model: DeepSeek Chat')
+    assert.equal(modelOf(tree).props['aria-label'], 'Memory engine model: DeepSeek Chat')
     switchOf(tree).props.onClick()
     learningSwitchOf(tree).props.onClick()
     assert.deepEqual(saves, [{ memoryReview: false }, { learning: false }, { memoryReview: true }, { learning: true }])
-    assert.ok(searchHits('automatic memory review model', { roster }).some(hit => hit.id === 'memory-review' && hit.expandAdvanced))
-    assert.ok(searchHits('AGENTS.md suggestions', { roster }).some(hit => hit.id === 'learning' && hit.expandAdvanced))
+    assert.ok(searchHits('automatic memory extraction', { roster }).some(hit => hit.id === 'memory-review' && !hit.expandAdvanced && hit.section === 'Memory'))
+    assert.ok(searchHits('记忆引擎模型', { roster }).some(hit => hit.id === 'memory-review-model' && !hit.expandAdvanced && hit.settingId === 'memory-review-model'))
+    assert.ok(searchHits('learning proposals', { roster }).some(hit => hit.id === 'learning-proposals' && !hit.expandAdvanced && hit.section === 'Memory' && hit.settingId === 'learning-proposals'))
 
     tree = render({ ...roster, readOnly: 'Profile is read-only' })
     assert.equal(switchOf(tree).props.disabled, true)
@@ -262,14 +263,15 @@ test('General settings use the effective review state and protect unavailable or
       tree = render(unavailable)
       assert.equal(switchOf(tree), undefined)
       assert.equal(modelOf(tree), undefined)
-      assert.ok(!searchHits('automatic memory review model', { roster: unavailable }).some(hit => hit.id === 'memory-review'))
+      assert.ok(!searchHits('automatic memory extraction', { roster: unavailable }).some(hit => hit.id === 'memory-review'))
     }
-    for (const learningAvailable of [false, undefined]) {
-      const unavailable = { ...roster, learningAvailable }
-      tree = render(unavailable)
-      assert.equal(learningSwitchOf(tree), undefined)
-      assert.ok(!searchHits('AGENTS.md suggestions', { roster: unavailable }).some(hit => hit.id === 'learning'))
-    }
+    const noLearning = { ...roster, learningAvailable: false }
+    tree = render(noLearning)
+    assert.equal(learningSwitchOf(tree), undefined)
+    assert.ok(!searchHits('learning proposals', { roster: noLearning }).some(hit => hit.id === 'learning-proposals'))
+    // An older roster without the optional flag keeps the switch on (prefs.learning decides).
+    tree = render({ ...roster, learningAvailable: undefined })
+    assert.equal(learningSwitchOf(tree).props['aria-checked'], true)
     harness.unmount()
   })
 })

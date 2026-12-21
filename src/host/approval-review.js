@@ -5,6 +5,7 @@ import { stableCacheKey } from './cache-key.js'
 import { splitRef, textOf } from './text.js'
 import { REFERENCE_KIND, REPLY_KIND, VAULT_SHELL_TOOL } from './constants.js'
 import { isFileTool } from './native-targets.js'
+import { chooseEffort, startActivity } from './model-activity.js'
 
 export const REVIEW_TIMEOUT_MS = 30_000
 const INPUT_MAX = 96_000
@@ -1126,7 +1127,9 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   // redaction could hide the match.
   if (rt.redactSecrets && rt.redactSecrets(firstInput.raw) !== firstInput.raw) throw reviewError('protected-evidence', 'The action contains protected information; review it manually')
   onModel(ref)
+  const requested = rt.state.prefs.approvalEffort
   const info = await rt.ctx.llm.resolveModelInfo(route.provider, route.model)
+  const effort = chooseEffort(info, requested, 'approval')
 
   // The review loop: initial judgment plus bounded read-only inspection rounds.
   // The 30s budget covers the whole chain and never resets for new tool calls.
@@ -1145,29 +1148,34 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
     if (rounds > INSPECT_MAX_CALLS + 1) throw reviewError('input-limit', 'The review used up its inspection budget')
     rt.tagUsage?.(messages, { sessionId: owner.sessionId, kind: 'approval' })
     const assembler = new BlockAssembler()
+    if (signal.aborted) throw reviewError('cancelled', 'Approval review was cancelled')
+    const finish = startActivity(rt, 'approval', { model: ref, effort, purpose: 'approval', fallback: requested && requested !== effort })
+    const abort = () => finish({ status: signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled', usage: assembler.usage })
+    signal.addEventListener('abort', abort, { once: true })
+    let inspection
     try {
       for await (const chunk of rt.ctx.llm.stream({
         ...route, system: REVIEW_SYSTEM, messages, tools: [], sessionId: reviewSessionId,
+        ...(effort === undefined ? {} : { reasoningEffort: effort }),
         maxTokens: Math.min(info?.defaultMaxTokens ?? 8000, 8000), signal,
       })) assembler.push(chunk)
-    } catch (error) {
       if (signal.aborted) throw reviewError('cancelled', 'Approval review was cancelled')
+      if (assembler.finish?.kind !== 'stop') throw reviewError('model-failed', 'The approval model did not finish its review')
+      const output = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('')
+      inspection = parseInspection(output)
+      if (inspection === undefined) verdict = parseReview(output)
+      else inputLength += output.length
+      finish({ status: 'ok', usage: assembler.usage })
+    } catch (error) {
+      const timeout = error?.name === 'TimeoutError' || error?.code === 'TIMEOUT' || assembler.finish?.failure?.code === 'TIMEOUT'
+      finish({ status: timeout ? 'timeout' : 'failed', usage: assembler.usage })
+      if (signal.aborted) throw reviewError('cancelled', 'Approval review was cancelled')
+      if (error instanceof ReviewError) throw error
       throw reviewError('model-failed', error?.message ?? 'The approval model failed')
+    } finally {
+      signal.removeEventListener('abort', abort)
     }
-    if (signal.aborted) throw reviewError('cancelled', 'Approval review was cancelled')
-    if (assembler.finish?.kind !== 'stop') throw reviewError('model-failed', 'The approval model did not finish its review')
-    const output = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('')
-    const inspection = parseInspection(output)
-    if (inspection === undefined) {
-      try {
-        const parsed = parseReview(output)
-        verdict = parsed
-        break
-      } catch (error) {
-        if (error instanceof ReviewError) throw error
-        throw error
-      }
-    }
+    if (inspection === undefined) break
     inspectionsUsed += 1
     if (inspectionsUsed > INSPECT_MAX_CALLS) throw reviewError('input-limit', 'The review used up its inspection budget')
     // The inspection runs under the action's own readable scope — the working
@@ -1183,7 +1191,7 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
       evidenceItems.push({ kind: inspection.kind, target: inspection.target, result })
     }
     const nextInput = buildEvidenceInput(evidenceItems.at(-1))
-    inputLength += output.length + nextInput.text.length
+    inputLength += nextInput.text.length
     if (inputLength > INPUT_MAX) throw reviewError('input-limit', 'The action and context are too large for automatic review')
     if (rt.redactSecrets && rt.redactSecrets(nextInput.raw) !== nextInput.raw) throw reviewError('protected-evidence', 'The action contains protected information; review it manually')
     const replayInspection = JSON.stringify(redactValue({
@@ -1219,7 +1227,7 @@ export async function reviewApproval(rt, { request, owner, evidence, validateEvi
   // a model configuration change mid-review invalidates it like any other
   // context drift.
   const currentRef = rt.state.prefs.approvalModel || await rt.defaultBotModel()
-  if (currentRef !== ref) throw reviewError('stale-context', 'The approval model configuration changed during review')
+  if (currentRef !== ref || requested !== rt.state.prefs.approvalEffort) throw reviewError('stale-context', 'The approval model configuration changed during review')
   if (JSON.stringify(await reviewContext(rt, owner, signal)) !== JSON.stringify(fullContext)) {
     throw reviewError('stale-context', 'The conversation changed during review')
   }

@@ -127,6 +127,22 @@ test('a cancelled original request records exactly one cancelled audit entry', a
   assert.equal(entries.length, 1, 'the cancellation is recorded exactly once')
   assert.equal(entries[0].outcome, 'cancelled')
   assert.equal(entries[0].reasonCode, 'cancelled')
+  assert.equal(rt.modelActivity.approval.status, 'cancelled')
+  assert.equal(rt.modelActivity.approval.timeouts, 0)
+})
+
+test('a verdict generated under an obsolete effort cannot authorize the request', async t => {
+  let release
+  const hold = new Promise(resolve => { release = resolve })
+  const { rt, ask, waitForCalls, waitManual } = setupV2(t, { script: [{ text: review(), hold }] })
+  const result = ask()
+  await waitForCalls()
+  rt.state.prefs.approvalEffort = 'high'
+  release()
+  const entry = await waitManual()
+  assert.equal(entry.review.reasonCode, 'stale-context')
+  rt.answerApproval(entry.id, 'reject')
+  assert.equal(await result, 'rejected')
 })
 
 test('a late model reply after cancellation never settles nor rewrites the audit', async t => {
