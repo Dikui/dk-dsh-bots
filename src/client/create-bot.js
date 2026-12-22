@@ -1,7 +1,7 @@
 import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
-import { TeamCapabilityDraftPicker } from './team-capabilities.js'
+import { CapabilityNotice, TeamCapabilityDraftPicker, useCapabilityMode } from './team-capabilities.js'
 import { BOT_BLUEPRINTS, RoleChoices } from './role-mode.js'
 import { PermissionPicker, presetName } from './permission-picker.js'
 import { Choice, SwitchRow } from './ui/controls.js'
@@ -61,8 +61,16 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [isMain, setIsMain] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
-  const unified = typeof actions.listTeamCapabilities === 'function'
-  const [dshAccess, setDshAccess] = useState(() => unified ? DEFAULT_DSH_ACCESS() : cloneDshAccess())
+  const [selection, setSelection] = useState(DEFAULT_DSH_ACCESS)
+  const [rules, setRules] = useState(() => cloneDshAccess())
+  const mode = useCapabilityMode(actions, roster.revision, null, selection.selected.length > 0)
+  const unified = Boolean(mode.catalog.data)
+  const dshAccess = mode.legacy ? rules : selection
+  const useLegacy = () => {
+    setRules({ mode: 'restrict', skills: false, deny: [], allow: [] })
+    setAdvancedOpen(true)
+    void mode.accept()
+  }
   const [capabilities, setCapabilities] = useState([])
   const [packs, setPacks] = useState([])
   const local = isLocalRoute(model)
@@ -80,7 +88,8 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setRole(bp.role ? t(bp.role) : '')
     setInstructions(bp.instructions ?? '')
     setPermission(bp.permission)
-    setDshAccess(unified ? DEFAULT_DSH_ACCESS() : cloneDshAccess(bp.dshAccess))
+    setSelection(DEFAULT_DSH_ACCESS())
+    if (mode.catalog.standalone) setRules(cloneDshAccess(bp.dshAccess))
     const present = availableCaps.length > 0 ? new Set(availableCaps.map(item => item.name)) : null
     const filterPresent = list => (present ? list.filter(entry => present.has(entry)) : [...list])
     setCapabilities(filterPresent(bp.capabilities ?? []))
@@ -94,7 +103,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     const onDemand = item => item.builtin || item.kind === 'pack' || packs.includes(item.name)
     setPacks(shared.filter(onDemand).map(item => item.name))
     setCapabilities(shared.filter(item => !onDemand(item)).map(item => item.name))
-    setDshAccess({ ...DEFAULT_DSH_ACCESS(), selected: ids.filter(id => id.startsWith('dsh:')) })
+    setSelection({ ...DEFAULT_DSH_ACCESS(), selected: ids.filter(id => id.startsWith('dsh:')) })
   }
   const selectedCapCount = capabilities.length + packs.length + (dshAccess.selected?.length ?? 0)
   const effectivePermission = permCatalog === null ? undefined : permission
@@ -108,7 +117,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const finalName = name.trim() || fallbackName
   const clash = roster.bots.some(bot => bot.name.toLowerCase() === finalName.toLowerCase())
   const problem = nameProblem(finalName)
-  const blocked = busy || clash || Boolean(problem)
+  const blocked = busy || clash || Boolean(problem) || (!mode.ready && !mode.legacy)
   const runFolder = task => Promise.resolve(task).catch((failure) => {
     setError(failure?.message ?? String(failure))
     return false
@@ -118,7 +127,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setError('')
     setBusy(true)
     try {
-      const bot = await actions.createBot(createPayload({
+      const payload = createPayload({
         name: finalName,
         look,
         image,
@@ -136,7 +145,10 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         dshAccess,
         capabilities,
         packs,
-      }))
+      })
+      // createPayload omits default inheritance; keep the user's explicit legacy choice.
+      if (mode.legacy && !mode.catalog.standalone) payload.dshAccess = rules
+      const bot = await actions.createBot(payload)
       onCreated(bot)
     } catch (failure) {
       setError(failure?.message ?? String(failure))
@@ -260,8 +272,8 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
             disabled: busy,
             onPick: (value) => { setPermission(value); return true },
           })) : null,
-        unified ? h(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, actions, disabled: busy })
-          : h('div', { className: 'bt-create-advanced-body' },
+        unified ? h(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, catalog: mode.catalog, disabled: busy || !mode.ready })
+          : !mode.legacy ? null : h('div', { className: 'bt-create-advanced-body' },
         h('div', { className: 'bt-field' },
           h('span', { className: 'bt-field-label' }, t('DSH tools & plugins')),
           h(Choice, {
@@ -269,14 +281,14 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
             value: dshAccess.mode,
             disabled: busy,
             options: [['inherit', 'Inherit'], ['restrict', 'Restrict']],
-            pick: mode => setDshAccess(prev => ({ ...prev, mode })),
+            pick: mode => setRules(prev => ({ ...prev, mode })),
           })),
         h(SwitchRow, {
           className: 'bt-create-switch',
           label: t('Inherit DSH skills'),
           on: dshAccess.skills !== false,
           disabled: busy,
-          onChange: skills => setDshAccess(prev => ({ ...prev, skills })),
+          onChange: skills => setRules(prev => ({ ...prev, skills })),
         }),
         skillPackItems.length > 0 ? h('div', { className: 'bt-field' },
           h('span', { className: 'bt-field-label' }, t('Skills & packs')),
@@ -307,6 +319,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         skillPackItems.length === 0 && mcpItems.length === 0
           ? h('span', { className: 'bt-note' }, t('No shared capabilities available yet.'))
           : null)) : null),
+    h(CapabilityNotice, { mode, onAccept: useLegacy, disabled: busy }),
     error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null,
     h('div', { className: 'bt-create-foot' },
       h('button', { type: 'button', className: 'bt-soft', onClick: onBack }, canGoBack ? t('Back') : t('Cancel')),

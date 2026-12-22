@@ -2,7 +2,7 @@ import { createElement as h, Fragment, useEffect, useRef, useState } from 'react
 import { t } from './i18n.js'
 import { PlusIcon, SearchIcon } from './icons.js'
 import { Switch } from './ui/controls.js'
-import { blankCapability, CapabilityForm } from './capability-settings.js'
+import { blankCapability, CapabilityForm, CapabilitiesPage } from './capability-settings.js'
 import { normalizeClientDshAccess } from './bot-dsh-access.js'
 
 // One team-wide capability catalogue, shared by the team settings page and every Bot.
@@ -194,20 +194,21 @@ function sharedRosterItem(roster, row) {
 /** Load the read-only team catalogue from the host; search and filters stay client-side. */
 export function useTeamCatalog(actions, revision) {
   const loader = actions?.listTeamCapabilities
-  const [state, setState] = useState({ loading: typeof loader === 'function', error: '', data: null })
+  const [state, setState] = useState({ error: '', data: null })
   const [tick, setTick] = useState(0)
-  useEffect(() => {
+  useEffect(function loadTeamCatalog() {
     if (typeof loader !== 'function') return undefined
     let cancelled = false
-    setState(previous => ({ ...previous, loading: true, error: '' }))
+    const request = { loader, revision, tick }
     Promise.resolve()
       .then(() => loader())
       .then(value => {
         if (cancelled) return
-        const items = Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.items) ? value.items : Array.isArray(value) ? value : []
+        const items = Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.items) ? value.items : Array.isArray(value) ? value : null
+        if (!items) throw new Error(t('Invalid team capability response.'))
         const bots = Array.isArray(value?.bots) ? value.bots.filter(bot => bot && typeof bot === 'object') : []
         setState({
-          loading: false,
+          ...request,
           error: '',
           data: {
             ...(value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
@@ -217,14 +218,64 @@ export function useTeamCatalog(actions, revision) {
             bots,
           },
         })
-      }, error => {
-        if (!cancelled) setState({ loading: false, error: error?.message || String(error), data: null })
+      }).catch(error => {
+        if (cancelled) return
+        const message = error?.message || String(error)
+        const unsupported = message === 'Unknown endpoint list-team-capabilities' && (!error?.code || error.code === 'bot/not-found')
+        setState({ ...request, unsupported, error: unsupported ? t('The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.') : message, data: null })
       })
     return () => { cancelled = true }
   }, [loader, revision, tick])
   const reload = () => setTick(value => value + 1)
-  const rows = (state.data?.items ?? []).map(normalizeCapabilityRow)
-  return { loading: state.loading, error: state.error, data: state.data, rows, bots: state.data?.bots ?? [], reload }
+  const standalone = typeof loader !== 'function'
+  const loading = !standalone && (loader !== state.loader || !Object.is(revision, state.revision) || tick !== state.tick)
+  // Keep rows mounted during a background refresh of the same working host.
+  const data = standalone || loader !== state.loader ? null : state.data
+  const rows = (data?.items ?? []).map(normalizeCapabilityRow)
+  return { loading, standalone, unsupported: !loading && !standalone && state.unsupported, error: loading || standalone ? '' : state.error, data, rows, bots: data?.bots ?? [], reload }
+}
+
+// A missing action identifies an embedded legacy form. The bundled client always
+// supplies the action, so only its actual RPC response can enable a downgrade.
+export function useCapabilityMode(actions, revision, bot, protectSelection = false) {
+  const catalog = useTeamCatalog(actions, revision)
+  const [consent, setConsent] = useState(null)
+  const [failure, setFailure] = useState('')
+  const [checking, setChecking] = useState(false)
+  const protectedAccess = protectSelection || Array.isArray(bot?.dshAccess?.selected)
+  const legacy = !protectedAccess && (catalog.standalone || Boolean(catalog.unsupported && consent?.id === bot?.id && consent?.loader === actions?.listTeamCapabilities && consent?.revision === revision))
+  const reload = () => { setConsent(null); setFailure(''); catalog.reload() }
+  const accept = async () => {
+    if (!catalog.unsupported || protectedAccess || checking) return
+    setFailure('')
+    if (bot) {
+      setChecking(true)
+      try {
+        const current = unwrapDescribe(await actions.describeBot?.(bot.id))?.dshAccess
+        if (!current || !['inherit', 'restrict'].includes(current.mode) || current.selected !== undefined) {
+          setFailure(t('Cannot safely convert this access policy. Upgrade the Bot host first.'))
+          return
+        }
+      } catch (error) {
+        setFailure(error?.message || String(error))
+        return
+      } finally { setChecking(false) }
+    }
+    setConsent({ id: bot?.id, loader: actions.listTeamCapabilities, revision })
+  }
+  return { catalog, legacy, ready: Boolean(catalog.data) && !catalog.loading, protectedAccess, accept, reload, failure, checking }
+}
+
+export function CapabilityNotice({ mode, onAccept, disabled = false }) {
+  const { catalog, legacy, protectedAccess, accept, reload, failure, checking } = mode
+  if (catalog.loading) return h('span', { className: 'bt-set-hint', role: 'status' }, t('Loading…'))
+  if (!catalog.error) return null
+  return h('div', { className: 'bt-tc' },
+    h(CatalogError, { error: catalog.error, onRetry: reload, disabled: checking || disabled }),
+    catalog.unsupported && !legacy && !protectedAccess ? h('button', {
+      type: 'button', className: 'bt-soft', disabled: checking || disabled, onClick: onAccept ?? accept,
+    }, t('Use legacy rules instead of individual grants')) : null,
+    h(ErrorLine, { error: protectedAccess && catalog.unsupported ? t('Cannot safely convert this access policy. Upgrade the Bot host first.') : failure }))
 }
 
 function RosterBots(catalogBots, roster) {
@@ -238,11 +289,11 @@ function ErrorLine({ error }) {
   return error ? h('div', { className: 'bt-tc-error', role: 'alert' }, error) : null
 }
 
-function CatalogError({ error, onRetry }) {
+function CatalogError({ error, onRetry, disabled = false }) {
   return error
     ? h('div', { className: 'bt-tc-error bt-tc-catalog-error', role: 'alert' },
         h('span', null, error),
-        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onRetry }, t('Retry')))
+        h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled, onClick: onRetry }, t('Retry')))
     : null
 }
 
@@ -327,7 +378,8 @@ const PICKER_STATUS_OPTIONS = [['all', 'All'], ['assigned', 'Assigned'], ['unass
  */
 export function TeamCapabilitiesPage({ roster, actions, run }) {
   const readOnly = Boolean(roster?.readOnly)
-  const catalog = useTeamCatalog(actions, roster?.revision)
+  const mode = useCapabilityMode(actions, roster?.revision)
+  const { catalog } = mode
   const [q, setQ] = useState('')
   const [source, setSource] = useState('all')
   const [status, setStatus] = useState('all')
@@ -538,6 +590,8 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     return isRowAssignedToBot(row, bot.id)
   }
 
+  if (catalog.error) return h(Fragment, null, h(CapabilityNotice, { mode }),
+    mode.legacy ? h(CapabilitiesPage, { roster, actions, run }) : null)
   return h('section', { className: 'bt-set-section bt-tc bt-tc-page', 'data-team-capabilities': '' },
     h('div', { className: 'bt-la-sec-head' },
       h('h3', null, t('Team capabilities')),
@@ -689,9 +743,13 @@ export function LegacyDshConfirm({ botName = '', busy = false, onConfirm, onCanc
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-tc-confirm-save', disabled: busy, onClick: onConfirm, 'data-legacy-confirm-save': '' }, t('Convert and save'))))
 }
 
-export function TeamCapabilityPicker({ bot, roster, actions, run, disabled = false, drawer = false, heading = null }) {
+export function TeamCapabilityPicker(props) {
+  const catalog = useTeamCatalog(props.catalog ? null : props.actions, props.roster?.revision)
+  return h(CapabilityPickerBody, { ...props, catalog: props.catalog ?? catalog })
+}
+
+function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, drawer = false, heading = null, catalog }) {
   const readOnly = disabled || Boolean(roster?.readOnly)
-  const catalog = useTeamCatalog(actions, roster?.revision)
   const botId = bot?.id
   const [q, setQ] = useState('')
   const [source, setSource] = useState('all')
@@ -1037,9 +1095,8 @@ export const TEAM_CAPABILITIES_CSS = `
  * `value` / `onChange` are arrays of canonical row ids (shared rows: `${source}:${kind}:${name}`,
  * DSH rows: `dsh:tool:<name>` / `dsh:skill:<name>` / `dsh:mcp:<server>`). It performs no writes.
  */
-export function TeamCapabilityDraftPicker({ value = [], onChange, roster, actions, disabled = false }) {
+export function TeamCapabilityDraftPicker({ value = [], onChange, roster, catalog, disabled = false }) {
   const readOnly = disabled || Boolean(roster?.readOnly)
-  const catalog = useTeamCatalog(actions, roster?.revision)
   const [q, setQ] = useState('')
   const [source, setSource] = useState('all')
   const [view, setView] = useState('all')

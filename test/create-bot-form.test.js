@@ -8,7 +8,7 @@ import { build } from 'esbuild'
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 
 // The Create Bot form, bundled once and rendered with the minimal React stand-in of
-// connectors-page.test.js: hooks are numbered by expansion order, effects never run.
+// connectors-page.test.js: drive the catalogue effect without mounting browser effects.
 const { outputFiles } = await build({
   stdin: { contents: "export { CreateBot } from './src/client/create-bot.js'", resolveDir: PLUGIN },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
@@ -36,6 +36,11 @@ let modelMenuProps = null
 let folderMenuProps = null
 let permissionPickerProps = null
 let teamPickerProps = null
+let catalogEffect
+const settleCatalog = async () => {
+  catalogEffect()
+  await new Promise(resolve => setImmediate(resolve))
+}
 const react = {
   createElement: (type, p, ...children) => {
     if (typeof type === 'function' && type.name === 'ModelMenu') modelMenuProps = p
@@ -47,7 +52,7 @@ const react = {
   Fragment: 'fragment',
   useCallback: fn => fn,
   useMemo: make => make(),
-  useEffect() {}, useLayoutEffect() {},
+  useEffect(effect) { if (effect.name === 'loadTeamCatalog') catalogEffect = effect }, useLayoutEffect() {},
   useState: (init) => {
     const i = idx++
     if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init
@@ -443,6 +448,8 @@ test('team picker creates an explicit subset, including the empty selection', as
       listTeamCapabilities: async () => ({ items: [] }),
       createBot: async data => { payload = data; return { id: 'new' } },
     } })
+    assert.equal(button('Create').props.disabled, true)
+    await settleCatalog()
     collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
     assert.deepEqual([...teamPickerProps.value], [])
     if (selected.length) teamPickerProps.onChange(selected)
@@ -452,4 +459,47 @@ test('team picker creates an explicit subset, including the empty selection', as
     assert.deepEqual([...(payload.capabilities ?? [])], selected.length ? ['custom-lint'] : [])
     assert.deepEqual([...(payload.packs ?? [])], selected.length ? ['blast-radius'] : [])
   }
+})
+
+const legacyLabel = 'Use legacy rules instead of individual grants'
+const unknownEndpoint = () => { throw Object.assign(new Error('Unknown endpoint list-team-capabilities'), { code: 'bot/not-found' }) }
+
+test('unsupported catalogue requires consent even when collapsed and starts with restricted legacy rules', async () => {
+  let payload
+  render({ models: MODELS }, { actions: { listTeamCapabilities: unknownEndpoint, createBot: async data => { payload = data } } })
+  await settleCatalog()
+  button('Create').props.onClick()
+  assert.equal(payload, undefined)
+  button(legacyLabel).props.onClick()
+  assert.equal(button('Create').props.disabled, false)
+  button('Create').props.onClick()
+  assert.deepEqual(JSON.parse(JSON.stringify(payload.dshAccess)), { mode: 'restrict', skills: false, allow: [], deny: [] })
+})
+
+test('network, malformed and unrelated failures never permit legacy creation', async () => {
+  for (const listTeamCapabilities of [() => { throw new Error('offline') }, () => ({}),
+    () => { throw Object.assign(new Error('Unknown endpoint list-team-capabilities'), { code: 'bot/forbidden' }) }]) {
+    render({ models: MODELS }, { actions: { listTeamCapabilities } })
+    await settleCatalog()
+    assert.equal(button('Create').props.disabled, true)
+    assert.equal(button(legacyLabel), undefined)
+    assert.ok(button('Retry'))
+  }
+})
+
+test('retry after a host upgrade restores explicit empty grants instead of submitting legacy rules', async () => {
+  let upgraded = false
+  let payload
+  render({ models: MODELS }, { actions: {
+    listTeamCapabilities: () => upgraded ? { items: [] } : unknownEndpoint(),
+    createBot: async data => { payload = data },
+  } })
+  await settleCatalog()
+  button(legacyLabel).props.onClick()
+  upgraded = true
+  button('Retry').props.onClick()
+  assert.equal(button('Create').props.disabled, true)
+  await settleCatalog()
+  button('Create').props.onClick()
+  assert.deepEqual([...payload.dshAccess.selected], [])
 })

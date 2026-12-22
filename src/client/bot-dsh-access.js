@@ -207,7 +207,7 @@ function unwrapRpc(res) {
 }
 
 /** Per-Bot DSH access mode, skills, MCP/tool allow/deny rules, and read-only DSH plugin inventory. */
-export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard, disabled = false, describeData = null }) {
+export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard, disabled = false, describeData = null, legacyOnly = false }) {
   const botId = bot?.id
   const propKey = JSON.stringify(bot?.dshAccess ?? null)
   const [described, setDescribed] = useState(describeData)
@@ -245,11 +245,13 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
 
   const access = normalizeClientDshAccess(optimistic ?? bot.dshAccess ?? described?.dshAccess)
   const locked = disabled || busy || typeof actions?.updateBot !== 'function'
+    || (legacyOnly && (!described?.dshAccess || described.dshAccess.selected !== undefined || access.selected !== undefined))
   const targets = deriveTargetEntries(described)
   const inventoryItems = summarizeInventory(described)
   const restrictedByPlugin = pluginRestrictionSummary(described)
 
   const commitAccess = async (nextAccess) => {
+    if (locked) return
     const normalized = normalizeClientDshAccess(nextAccess)
     setOptimistic(normalized)
     setError('')

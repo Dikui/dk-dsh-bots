@@ -246,6 +246,10 @@ var init_zh = __esm({
       and: "和",
       "{count} members": "{count} 位成员",
       "Loading…": "加载中…",
+      "Invalid team capability response.": "团队能力列表返回格式异常。",
+      "The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.": "Bot 后端不支持逐项授权。请重新加载插件或重启 DSH 后重试。",
+      "Use legacy rules instead of individual grants": "确认使用旧版规则，不使用逐项授权",
+      "Cannot safely convert this access policy. Upgrade the Bot host first.": "无法安全转换当前授权，请先升级 Bot 后端。",
       "Edit Bot": "编辑 Bot",
       "Give up waiting for {name}": "不再等 {name}",
       "Make Main Bot": "设为主 Bot",
@@ -2466,6 +2470,10 @@ var init_ja = __esm({
       "and": "と",
       "{count} members": "メンバー {count} 名",
       "Loading…": "読み込み中…",
+      "Invalid team capability response.": "チーム機能の応答が不正です。",
+      "The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.": "Bot ホストが個別の権限付与に対応していません。プラグインを再読み込みするか DSH を再起動してから再試行してください。",
+      "Use legacy rules instead of individual grants": "個別の権限付与の代わりに旧ルールを使用する",
+      "Cannot safely convert this access policy. Upgrade the Bot host first.": "この権限設定は安全に変換できません。先に Bot ホストを更新してください。",
       "Edit Bot": "Bot を編集",
       "Give up waiting for {name}": "{name} を待たない",
       "Make Main Bot": "メイン Bot に設定",
@@ -5103,6 +5111,10 @@ var init_ko = __esm({
       and: "및",
       "{count} members": "멤버 {count}명",
       "Loading…": "불러오는 중…",
+      "Invalid team capability response.": "팀 기능 응답 형식이 올바르지 않습니다.",
+      "The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.": "봇 호스트가 개별 권한 부여를 지원하지 않습니다. 플러그인을 다시 로드하거나 DSH를 재시작한 후 다시 시도하세요.",
+      "Use legacy rules instead of individual grants": "개별 권한 대신 이전 규칙 사용",
+      "Cannot safely convert this access policy. Upgrade the Bot host first.": "이 권한 정책을 안전하게 변환할 수 없습니다. 먼저 봇 호스트를 업데이트하세요.",
       "Edit Bot": "Bot 편집",
       "Give up waiting for {name}": "{name} 대기 중단",
       "Make Main Bot": "메인 Bot으로 지정",
@@ -7784,6 +7796,10 @@ var init_es = __esm({
       and: "y",
       "{count} members": "{count} miembros",
       "Loading…": "Cargando…",
+      "Invalid team capability response.": "Respuesta de capacidades del equipo no válida.",
+      "The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.": "El servidor de bots no admite permisos individuales. Recarga el complemento o reinicia DSH y vuelve a intentarlo.",
+      "Use legacy rules instead of individual grants": "Usar reglas anteriores en vez de permisos individuales",
+      "Cannot safely convert this access policy. Upgrade the Bot host first.": "No se puede convertir esta política de forma segura. Actualiza primero el servidor de bots.",
       "Edit Bot": "Editar Bot",
       "Give up waiting for {name}": "Dejar de esperar a {name}",
       "Make Main Bot": "Hacer Bot principal",
@@ -10464,6 +10480,10 @@ var init_fr = __esm({
       "and": "et",
       "{count} members": "{count} membres",
       "Loading…": "Chargement…",
+      "Invalid team capability response.": "Réponse non valide pour les capacités de l’équipe.",
+      "The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.": "Le serveur de bots ne prend pas en charge les autorisations individuelles. Rechargez le plugin ou redémarrez DSH, puis réessayez.",
+      "Use legacy rules instead of individual grants": "Utiliser les anciennes règles plutôt que les autorisations individuelles",
+      "Cannot safely convert this access policy. Upgrade the Bot host first.": "Conversion sûre impossible. Mettez d’abord à jour le serveur de bots.",
       "Edit Bot": "Modifier le Bot",
       "Give up waiting for {name}": "Ne plus attendre {name}",
       "Make Main Bot": "Définir comme Bot principal",
@@ -13101,6 +13121,10 @@ var init_de = __esm({
       and: "und",
       "{count} members": "{count} Mitglieder",
       "Loading…": "Wird geladen…",
+      "Invalid team capability response.": "Ungültige Antwort für Teamfähigkeiten.",
+      "The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.": "Der Bot-Host unterstützt keine Einzelberechtigungen. Plugin neu laden oder DSH neu starten und erneut versuchen.",
+      "Use legacy rules instead of individual grants": "Alte Regeln statt Einzelberechtigungen verwenden",
+      "Cannot safely convert this access policy. Upgrade the Bot host first.": "Diese Zugriffsregeln lassen sich nicht sicher umstellen. Aktualisiere zuerst den Bot-Host.",
       "Edit Bot": "Bot bearbeiten",
       "Give up waiting for {name}": "Nicht mehr auf {name} warten",
       "Make Main Bot": "Zum Haupt-Bot machen",
@@ -70486,7 +70510,7 @@ function unwrapRpc(res) {
   }
   return res;
 }
-function BotDshAccessCard({ bot, roster, actions, run: run2, Card = SettingCard, disabled = false, describeData = null }) {
+function BotDshAccessCard({ bot, roster, actions, run: run2, Card = SettingCard, disabled = false, describeData = null, legacyOnly = false }) {
   const botId = bot?.id;
   const propKey = JSON.stringify(bot?.dshAccess ?? null);
   const [described, setDescribed] = (0, import_react70.useState)(describeData);
@@ -70519,11 +70543,12 @@ function BotDshAccessCard({ bot, roster, actions, run: run2, Card = SettingCard,
   }, [actions, botId, roster?.revision, propKey, describeData]);
   if (!bot) return null;
   const access = normalizeClientDshAccess(optimistic ?? bot.dshAccess ?? described?.dshAccess);
-  const locked = disabled || busy || typeof actions?.updateBot !== "function";
+  const locked = disabled || busy || typeof actions?.updateBot !== "function" || legacyOnly && (!described?.dshAccess || described.dshAccess.selected !== void 0 || access.selected !== void 0);
   const targets = deriveTargetEntries(described);
   const inventoryItems = summarizeInventory(described);
   const restrictedByPlugin = pluginRestrictionSummary(described);
   const commitAccess = async (nextAccess) => {
+    if (locked) return;
     const normalized2 = normalizeClientDshAccess(nextAccess);
     setOptimistic(normalized2);
     setError("");
@@ -70856,18 +70881,19 @@ function sharedRosterItem(roster, row) {
 }
 function useTeamCatalog(actions, revision) {
   const loader = actions?.listTeamCapabilities;
-  const [state, setState] = (0, import_react71.useState)({ loading: typeof loader === "function", error: "", data: null });
+  const [state, setState] = (0, import_react71.useState)({ error: "", data: null });
   const [tick, setTick] = (0, import_react71.useState)(0);
-  (0, import_react71.useEffect)(() => {
+  (0, import_react71.useEffect)(function loadTeamCatalog() {
     if (typeof loader !== "function") return void 0;
     let cancelled = false;
-    setState((previous) => ({ ...previous, loading: true, error: "" }));
+    const request2 = { loader, revision, tick };
     Promise.resolve().then(() => loader()).then((value) => {
       if (cancelled) return;
-      const items = Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.items) ? value.items : Array.isArray(value) ? value : [];
+      const items = Array.isArray(value?.rows) ? value.rows : Array.isArray(value?.items) ? value.items : Array.isArray(value) ? value : null;
+      if (!items) throw new Error(t("Invalid team capability response."));
       const bots = Array.isArray(value?.bots) ? value.bots.filter((bot) => bot && typeof bot === "object") : [];
       setState({
-        loading: false,
+        ...request2,
         error: "",
         data: {
           ...value && typeof value === "object" && !Array.isArray(value) ? value : {},
@@ -70877,16 +70903,73 @@ function useTeamCatalog(actions, revision) {
           bots
         }
       });
-    }, (error) => {
-      if (!cancelled) setState({ loading: false, error: error?.message || String(error), data: null });
+    }).catch((error) => {
+      if (cancelled) return;
+      const message = error?.message || String(error);
+      const unsupported = message === "Unknown endpoint list-team-capabilities" && (!error?.code || error.code === "bot/not-found");
+      setState({ ...request2, unsupported, error: unsupported ? t("The Bot host does not support individual grants. Reload the plugin or restart DSH, then retry.") : message, data: null });
     });
     return () => {
       cancelled = true;
     };
   }, [loader, revision, tick]);
   const reload = () => setTick((value) => value + 1);
-  const rows2 = (state.data?.items ?? []).map(normalizeCapabilityRow);
-  return { loading: state.loading, error: state.error, data: state.data, rows: rows2, bots: state.data?.bots ?? [], reload };
+  const standalone = typeof loader !== "function";
+  const loading = !standalone && (loader !== state.loader || !Object.is(revision, state.revision) || tick !== state.tick);
+  const data = standalone || loader !== state.loader ? null : state.data;
+  const rows2 = (data?.items ?? []).map(normalizeCapabilityRow);
+  return { loading, standalone, unsupported: !loading && !standalone && state.unsupported, error: loading || standalone ? "" : state.error, data, rows: rows2, bots: data?.bots ?? [], reload };
+}
+function useCapabilityMode(actions, revision, bot, protectSelection = false) {
+  const catalog = useTeamCatalog(actions, revision);
+  const [consent, setConsent] = (0, import_react71.useState)(null);
+  const [failure, setFailure] = (0, import_react71.useState)("");
+  const [checking, setChecking] = (0, import_react71.useState)(false);
+  const protectedAccess = protectSelection || Array.isArray(bot?.dshAccess?.selected);
+  const legacy = !protectedAccess && (catalog.standalone || Boolean(catalog.unsupported && consent?.id === bot?.id && consent?.loader === actions?.listTeamCapabilities && consent?.revision === revision));
+  const reload = () => {
+    setConsent(null);
+    setFailure("");
+    catalog.reload();
+  };
+  const accept = async () => {
+    if (!catalog.unsupported || protectedAccess || checking) return;
+    setFailure("");
+    if (bot) {
+      setChecking(true);
+      try {
+        const current = unwrapDescribe(await actions.describeBot?.(bot.id))?.dshAccess;
+        if (!current || !["inherit", "restrict"].includes(current.mode) || current.selected !== void 0) {
+          setFailure(t("Cannot safely convert this access policy. Upgrade the Bot host first."));
+          return;
+        }
+      } catch (error) {
+        setFailure(error?.message || String(error));
+        return;
+      } finally {
+        setChecking(false);
+      }
+    }
+    setConsent({ id: bot?.id, loader: actions.listTeamCapabilities, revision });
+  };
+  return { catalog, legacy, ready: Boolean(catalog.data) && !catalog.loading, protectedAccess, accept, reload, failure, checking };
+}
+function CapabilityNotice({ mode, onAccept, disabled = false }) {
+  const { catalog, legacy, protectedAccess, accept, reload, failure, checking } = mode;
+  if (catalog.loading) return (0, import_react71.createElement)("span", { className: "bt-set-hint", role: "status" }, t("Loading…"));
+  if (!catalog.error) return null;
+  return (0, import_react71.createElement)(
+    "div",
+    { className: "bt-tc" },
+    (0, import_react71.createElement)(CatalogError, { error: catalog.error, onRetry: reload, disabled: checking || disabled }),
+    catalog.unsupported && !legacy && !protectedAccess ? (0, import_react71.createElement)("button", {
+      type: "button",
+      className: "bt-soft",
+      disabled: checking || disabled,
+      onClick: onAccept ?? accept
+    }, t("Use legacy rules instead of individual grants")) : null,
+    (0, import_react71.createElement)(ErrorLine, { error: protectedAccess && catalog.unsupported ? t("Cannot safely convert this access policy. Upgrade the Bot host first.") : failure })
+  );
 }
 function RosterBots(catalogBots, roster) {
   if (catalogBots.length > 0) return catalogBots;
@@ -70897,12 +70980,12 @@ function RosterBots(catalogBots, roster) {
 function ErrorLine({ error }) {
   return error ? (0, import_react71.createElement)("div", { className: "bt-tc-error", role: "alert" }, error) : null;
 }
-function CatalogError({ error, onRetry }) {
+function CatalogError({ error, onRetry, disabled = false }) {
   return error ? (0, import_react71.createElement)(
     "div",
     { className: "bt-tc-error bt-tc-catalog-error", role: "alert" },
     (0, import_react71.createElement)("span", null, error),
-    (0, import_react71.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onRetry }, t("Retry"))
+    (0, import_react71.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled, onClick: onRetry }, t("Retry"))
   ) : null;
 }
 function Badges({ row }) {
@@ -71000,7 +71083,8 @@ var PAGE_STATUS_OPTIONS = [["all", "All statuses"], ["active", "Active"], ["bloc
 var PICKER_STATUS_OPTIONS = [["all", "All"], ["assigned", "Assigned"], ["unassigned", "Not assigned"], ["blocked", "Blocked"]];
 function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
-  const catalog = useTeamCatalog(actions, roster?.revision);
+  const mode = useCapabilityMode(actions, roster?.revision);
+  const { catalog } = mode;
   const [q2, setQ] = (0, import_react71.useState)("");
   const [source, setSource] = (0, import_react71.useState)("all");
   const [status, setStatus] = (0, import_react71.useState)("all");
@@ -71211,6 +71295,12 @@ function TeamCapabilitiesPage({ roster, actions, run: run2 }) {
     if (Array.isArray(access?.selected)) return isDshSelected(access.selected, row.id);
     return isRowAssignedToBot(row, bot.id);
   };
+  if (catalog.error) return (0, import_react71.createElement)(
+    import_react71.Fragment,
+    null,
+    (0, import_react71.createElement)(CapabilityNotice, { mode }),
+    mode.legacy ? (0, import_react71.createElement)(CapabilitiesPage, { roster, actions, run: run2 }) : null
+  );
   return (0, import_react71.createElement)(
     "section",
     { className: "bt-set-section bt-tc bt-tc-page", "data-team-capabilities": "" },
@@ -71397,9 +71487,12 @@ function LegacyDshConfirm({ botName = "", busy = false, onConfirm, onCancel }) {
     )
   );
 }
-function TeamCapabilityPicker({ bot, roster, actions, run: run2, disabled = false, drawer = false, heading = null }) {
+function TeamCapabilityPicker(props) {
+  const catalog = useTeamCatalog(props.catalog ? null : props.actions, props.roster?.revision);
+  return (0, import_react71.createElement)(CapabilityPickerBody, { ...props, catalog: props.catalog ?? catalog });
+}
+function CapabilityPickerBody({ bot, roster, actions, run: run2, disabled = false, drawer = false, heading = null, catalog }) {
   const readOnly = disabled || Boolean(roster?.readOnly);
-  const catalog = useTeamCatalog(actions, roster?.revision);
   const botId = bot?.id;
   const [q2, setQ] = (0, import_react71.useState)("");
   const [source, setSource] = (0, import_react71.useState)("all");
@@ -71761,9 +71854,8 @@ var TEAM_CAPABILITIES_CSS = `
   .bt-tc-select { max-width: none; flex: 1 1 130px; }
 }
 `;
-function TeamCapabilityDraftPicker({ value = [], onChange, roster, actions, disabled = false }) {
+function TeamCapabilityDraftPicker({ value = [], onChange, roster, catalog, disabled = false }) {
   const readOnly = disabled || Boolean(roster?.readOnly);
-  const catalog = useTeamCatalog(actions, roster?.revision);
   const [q2, setQ] = (0, import_react71.useState)("");
   const [source, setSource] = (0, import_react71.useState)("all");
   const [view, setView] = (0, import_react71.useState)("all");
@@ -73205,7 +73297,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
     else setConfirming(true);
   };
   const modelNote = modelHint(bot, roster);
-  const unifiedCapabilities = typeof actions?.listTeamCapabilities === "function";
+  const mode = useCapabilityMode(actions, roster.revision, bot);
   (0, import_react75.useEffect)(() => {
     void actions.refreshModels?.();
   }, [bot.id]);
@@ -73271,14 +73363,15 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
       })
     ),
     (0, import_react75.createElement)(ApprovalSettings, { target: bot, roster, Card: SettingCard }),
-    unifiedCapabilities ? (0, import_react75.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly, drawer }) : (0, import_react75.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, drawer }),
-    unifiedCapabilities ? (0, import_react75.createElement)(
+    (0, import_react75.createElement)(CapabilityNotice, { mode }),
+    mode.catalog.data ? (0, import_react75.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, drawer, catalog: mode.catalog }) : mode.legacy ? (0, import_react75.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, drawer }) : null,
+    mode.catalog.data ? (0, import_react75.createElement)(
       "details",
       { className: "bt-tc-advanced", "data-advanced": "dsh-compat" },
       (0, import_react75.createElement)("summary", { className: "bt-tc-advanced-summary" }, t("Advanced DSH compatibility")),
       (0, import_react75.createElement)("div", { className: "bt-set-row" }, (0, import_react75.createElement)("span", { className: "bt-set-hint" }, t("Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection."))),
-      (0, import_react75.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly })
-    ) : (0, import_react75.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly }),
+      (0, import_react75.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly || !mode.ready })
+    ) : mode.legacy ? (0, import_react75.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, legacyOnly: !mode.catalog.standalone }) : null,
     roster.memory === false ? null : (0, import_react75.createElement)(MemoryCard, { bot, actions }),
     (0, import_react75.createElement)(BotSchedules, { bot, roster, actions }),
     (0, import_react75.createElement)(
@@ -73641,8 +73734,16 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const [isMain, setIsMain] = (0, import_react77.useState)(false);
   const [advancedOpen, setAdvancedOpen] = (0, import_react77.useState)(false);
   const [permission, setPermission] = (0, import_react77.useState)(void 0);
-  const unified = typeof actions.listTeamCapabilities === "function";
-  const [dshAccess, setDshAccess] = (0, import_react77.useState)(() => unified ? DEFAULT_DSH_ACCESS() : cloneDshAccess());
+  const [selection, setSelection] = (0, import_react77.useState)(DEFAULT_DSH_ACCESS);
+  const [rules, setRules] = (0, import_react77.useState)(() => cloneDshAccess());
+  const mode = useCapabilityMode(actions, roster.revision, null, selection.selected.length > 0);
+  const unified = Boolean(mode.catalog.data);
+  const dshAccess = mode.legacy ? rules : selection;
+  const useLegacy = () => {
+    setRules({ mode: "restrict", skills: false, deny: [], allow: [] });
+    setAdvancedOpen(true);
+    void mode.accept();
+  };
   const [capabilities, setCapabilities] = (0, import_react77.useState)([]);
   const [packs, setPacks] = (0, import_react77.useState)([]);
   const local = isLocalRoute(model2);
@@ -73651,16 +73752,17 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const skillPackItems = availableCaps.filter((item) => item.kind === "skill" || item.kind === "pack");
   const mcpItems = availableCaps.filter((item) => item.kind === "mcp");
   const capabilityModeOf = (capName) => capabilities.includes(capName) ? "always" : packs.includes(capName) ? "catalog" : "off";
-  const setCapabilityMode = (capName, mode) => {
-    setCapabilities((prev) => mode === "always" ? prev.includes(capName) ? prev : [...prev, capName] : prev.filter((entry) => entry !== capName));
-    setPacks((prev) => mode === "catalog" ? prev.includes(capName) ? prev : [...prev, capName] : prev.filter((entry) => entry !== capName));
+  const setCapabilityMode = (capName, mode2) => {
+    setCapabilities((prev) => mode2 === "always" ? prev.includes(capName) ? prev : [...prev, capName] : prev.filter((entry) => entry !== capName));
+    setPacks((prev) => mode2 === "catalog" ? prev.includes(capName) ? prev : [...prev, capName] : prev.filter((entry) => entry !== capName));
   };
   const applyBlueprint = (bp) => {
     setBlueprintId(bp.id);
     setRole(bp.role ? t(bp.role) : "");
     setInstructions(bp.instructions ?? "");
     setPermission(bp.permission);
-    setDshAccess(unified ? DEFAULT_DSH_ACCESS() : cloneDshAccess(bp.dshAccess));
+    setSelection(DEFAULT_DSH_ACCESS());
+    if (mode.catalog.standalone) setRules(cloneDshAccess(bp.dshAccess));
     const present = availableCaps.length > 0 ? new Set(availableCaps.map((item) => item.name)) : null;
     const filterPresent = (list) => present ? list.filter((entry) => present.has(entry)) : [...list];
     setCapabilities(filterPresent(bp.capabilities ?? []));
@@ -73674,7 +73776,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
     const onDemand = (item) => item.builtin || item.kind === "pack" || packs.includes(item.name);
     setPacks(shared2.filter(onDemand).map((item) => item.name));
     setCapabilities(shared2.filter((item) => !onDemand(item)).map((item) => item.name));
-    setDshAccess({ ...DEFAULT_DSH_ACCESS(), selected: ids.filter((id) => id.startsWith("dsh:")) });
+    setSelection({ ...DEFAULT_DSH_ACCESS(), selected: ids.filter((id) => id.startsWith("dsh:")) });
   };
   const selectedCapCount = capabilities.length + packs.length + (dshAccess.selected?.length ?? 0);
   const effectivePermission = permCatalog === null ? void 0 : permission;
@@ -73688,7 +73790,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const finalName = name.trim() || fallbackName;
   const clash = roster.bots.some((bot) => bot.name.toLowerCase() === finalName.toLowerCase());
   const problem2 = nameProblem(finalName);
-  const blocked = busy || clash || Boolean(problem2);
+  const blocked = busy || clash || Boolean(problem2) || !mode.ready && !mode.legacy;
   const runFolder = (task) => Promise.resolve(task).catch((failure) => {
     setError(failure?.message ?? String(failure));
     return false;
@@ -73698,7 +73800,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
     setError("");
     setBusy(true);
     try {
-      const bot = await actions.createBot(createPayload({
+      const payload = createPayload({
         name: finalName,
         look,
         image,
@@ -73716,7 +73818,9 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
         dshAccess,
         capabilities,
         packs
-      }));
+      });
+      if (mode.legacy && !mode.catalog.standalone) payload.dshAccess = rules;
+      const bot = await actions.createBot(payload);
       onCreated(bot);
     } catch (failure) {
       setError(failure?.message ?? String(failure));
@@ -73928,7 +74032,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
             }
           })
         ) : null,
-        unified ? (0, import_react77.createElement)(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, actions, disabled: busy }) : (0, import_react77.createElement)(
+        unified ? (0, import_react77.createElement)(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, catalog: mode.catalog, disabled: busy || !mode.ready }) : !mode.legacy ? null : (0, import_react77.createElement)(
           "div",
           { className: "bt-create-advanced-body" },
           (0, import_react77.createElement)(
@@ -73940,7 +74044,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
               value: dshAccess.mode,
               disabled: busy,
               options: [["inherit", "Inherit"], ["restrict", "Restrict"]],
-              pick: (mode) => setDshAccess((prev) => ({ ...prev, mode }))
+              pick: (mode2) => setRules((prev) => ({ ...prev, mode: mode2 }))
             })
           ),
           (0, import_react77.createElement)(SwitchRow, {
@@ -73948,7 +74052,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
             label: t("Inherit DSH skills"),
             on: dshAccess.skills !== false,
             disabled: busy,
-            onChange: (skills) => setDshAccess((prev) => ({ ...prev, skills }))
+            onChange: (skills) => setRules((prev) => ({ ...prev, skills }))
           }),
           skillPackItems.length > 0 ? (0, import_react77.createElement)(
             "div",
@@ -73966,7 +74070,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
                   value: capabilityModeOf(item.name),
                   disabled: busy,
                   options: item.builtin ? [["off", "Off"], ["catalog", "In catalog"]] : [["off", "Off"], ["catalog", "In catalog"], ["always", "Always on"]],
-                  pick: (mode) => setCapabilityMode(item.name, mode)
+                  pick: (mode2) => setCapabilityMode(item.name, mode2)
                 })
               ))
             )
@@ -73987,7 +74091,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
                   value: capabilityModeOf(item.name),
                   disabled: busy,
                   options: [["off", "Off"], ["catalog", "In catalog"], ["always", "Always on"]],
-                  pick: (mode) => setCapabilityMode(item.name, mode)
+                  pick: (mode2) => setCapabilityMode(item.name, mode2)
                 })
               ))
             )
@@ -73996,6 +74100,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
         )
       ) : null
     ),
+    (0, import_react77.createElement)(CapabilityNotice, { mode, onAccept: useLegacy, disabled: busy }),
     error ? (0, import_react77.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null,
     (0, import_react77.createElement)(
       "div",
@@ -80022,12 +80127,14 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
       cancelled = true;
     };
   }, [actions, botId, roster?.revision, dshAccessJson, describeData]);
+  const showCapabilities = sections === "all" || sections === "capabilities";
+  const mode = useCapabilityMode(showCapabilities ? actions : null, roster?.revision, bot, Array.isArray(described?.dshAccess?.selected));
   if (!bot) return null;
   const equipment = described?.equipment ?? null;
   const baseAccess = optimisticAccess ?? bot.dshAccess ?? described?.dshAccess ?? (equipment?.dshSkillsInherited === false ? { skills: false } : void 0);
   const access = normalizeClientDshAccess(baseAccess);
   const dshSkillsInherited = access.skills !== false;
-  const accessLocked = readOnly || accessBusy || typeof actions?.updateBot !== "function";
+  const accessLocked = readOnly || accessBusy || typeof actions?.updateBot !== "function" || !mode.catalog.standalone && (!mode.legacy || !described?.dshAccess || access.selected !== void 0);
   const capLocked = readOnly || typeof actions?.setBotCapability !== "function";
   const canCreateCap = !readOnly && typeof actions?.saveCapability === "function";
   const refreshDescribe = () => {
@@ -80036,6 +80143,7 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
     });
   };
   const commitAccess = async (nextAccess) => {
+    if (accessLocked) return;
     const normalized2 = normalizeClientDshAccess(nextAccess);
     setOptimisticAccess(normalized2);
     setAccessError("");
@@ -80105,7 +80213,6 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
     const blockedNote = isDsh && dimmed ? t("Blocked by DSH skills toggle.") : skill.blockedReason === "dshAccess.skills is disabled" ? t("Blocked by DSH skills toggle.") : skill.blockedReason;
     return { isDsh, dimmed, savedMode, currentMode, blockedNote };
   };
-  const showCapabilities = sections === "all" || sections === "capabilities";
   const showRuntime = sections === "all" || sections === "runtime";
   const activeSkillCount = skills.filter((s) => describeSkill(s).currentMode !== "off").length;
   const dshSkills = skills.filter((s) => s.source === "dsh");
@@ -80122,17 +80229,17 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   const visibleTools = toolsExpanded || tools.length <= TOOL_PREVIEW_LIMIT ? tools : tools.slice(0, TOOL_PREVIEW_LIMIT);
   const scrollTools = toolsExpanded && visibleTools.length > TOOL_PREVIEW_LIMIT;
   const collapseConflicts = hardConflictTools.length > CONFLICT_COLLAPSE_THRESHOLD;
-  const unifiedCapabilities = typeof actions?.listTeamCapabilities === "function";
   return (0, import_react93.createElement)(
     "div",
     { className: "bt-equip", "data-sections": sections },
     accessError ? (0, import_react93.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, accessError) : null,
     // Unified team capability collection for this Bot (replaces the legacy Skills and Tools
     // sections when the host exposes the team catalogue). Keeps DSH governance visible.
-    showCapabilities && unifiedCapabilities ? (0, import_react93.createElement)(
+    showCapabilities ? (0, import_react93.createElement)(CapabilityNotice, { mode }) : null,
+    showCapabilities && mode.catalog.data ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "team-capabilities" },
-      (0, import_react93.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly, drawer: true }),
+      (0, import_react93.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, drawer: true, catalog: mode.catalog }),
       Array.isArray(equipment?.hardConflictTools) && equipment.hardConflictTools.length > 0 ? (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-block", "data-equip-block": "hard-conflict" },
@@ -80144,11 +80251,11 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
         { className: "bt-tc-advanced", "data-advanced": "dsh-compat" },
         (0, import_react93.createElement)("summary", { className: "bt-tc-advanced-summary" }, t("Advanced DSH compatibility")),
         (0, import_react93.createElement)("div", { className: "bt-set-row" }, (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection."))),
-        (0, import_react93.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, disabled: readOnly, describeData: described ?? null })
+        (0, import_react93.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, describeData: described ?? null })
       ) : null
     ) : null,
     // 2A. Unified Skills
-    showCapabilities && !unifiedCapabilities ? (0, import_react93.createElement)(
+    showCapabilities && mode.legacy ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "skills" },
       (0, import_react93.createElement)(
@@ -80311,7 +80418,7 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
       )
     ) : null,
     // 2B. Unified Tools & MCP / Plugins
-    showCapabilities && !unifiedCapabilities ? (0, import_react93.createElement)(
+    showCapabilities && mode.legacy ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "tools" },
       (0, import_react93.createElement)(
@@ -80327,7 +80434,7 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
             options: [["inherit", t("Inherit")], ["restrict", t("Restrict")]],
             translate: false,
             disabled: accessLocked,
-            pick: (mode) => void commitAccess({ ...access, mode })
+            pick: (mode2) => void commitAccess({ ...access, mode: mode2 })
           }),
           (0, import_react93.createElement)("button", {
             type: "button",

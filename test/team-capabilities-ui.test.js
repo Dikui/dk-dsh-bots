@@ -110,6 +110,45 @@ const sharedRow = (name, source, kind, extra = {}) => ({
 })
 const explicitAccess = selected => ({ mode: 'restrict', skills: false, deny: [], allow: [], selected })
 
+const legacyLabel = 'Use legacy rules instead of individual grants'
+const unsupported = async () => { throw Object.assign(new Error('Unknown endpoint list-team-capabilities'), { code: 'bot/not-found' }) }
+
+test('legacy editing checks current Bot access and refuses even an empty explicit selection', async () => {
+  const { harness, React, useCapabilityMode, CapabilityNotice } = api()
+  const bot = { id: 'a' }
+  const actions = { listTeamCapabilities: unsupported, describeBot: async () => ({ dshAccess: explicitAccess([]) }) }
+  function Editor() {
+    const mode = useCapabilityMode(actions, 1, bot)
+    return React.createElement('div', null, React.createElement(CapabilityNotice, { mode }), mode.legacy ? 'Legacy editor' : null)
+  }
+  const render = () => harness.render(React.createElement(Editor))
+  render()
+  await flush()
+  await buttonByText(render(), legacyLabel).props.onClick()
+  assert.match(textOf(render()), /Cannot safely convert/)
+  assert.doesNotMatch(textOf(render()), /Legacy editor/)
+  bot.dshAccess = explicitAccess(['dsh:skill:guide'])
+  assert.equal(buttonByText(render(), legacyLabel), undefined)
+  delete bot.dshAccess
+  actions.describeBot = async () => ({ dshAccess: { mode: 'restrict', skills: false } })
+  await buttonByText(render(), legacyLabel).props.onClick()
+  assert.match(textOf(render()), /Legacy editor/)
+  bot.id = 'b'
+  assert.doesNotMatch(textOf(render()), /Legacy editor/)
+})
+
+test('team settings offer the old shared library only after confirmation', async () => {
+  const { harness, React, TeamCapabilitiesPage } = api()
+  const actions = { listTeamCapabilities: unsupported }
+  const roster = { bots: [], capabilities: [{ name: 'demo-skill', kind: 'skill' }] }
+  const render = () => harness.render(React.createElement(TeamCapabilitiesPage, { actions, roster }))
+  render()
+  await flush()
+  assert.doesNotMatch(textOf(render()), /demo-skill/)
+  await buttonByText(render(), legacyLabel).props.onClick()
+  assert.match(textOf(render()), /demo-skill/)
+})
+
 test('legacy DSH snapshot uses catalogue exact selectedIds and never turns a partial MCP grant into the whole server', () => {
   const { legacyDshSelectedFromRows, toggleDshSelection, sharedAssignmentMode } = api()
   const rows = [
