@@ -67,7 +67,7 @@ const react = {
 const confirmations = []
 const module = { exports: {} }
 runInNewContext(outputFiles[0].text, {
-  module, exports: module.exports, btoa, atob,
+  module, exports: module.exports, btoa, atob, setTimeout, clearTimeout,
   // Portals render into this synthetic tree; no browser DOM is mounted.
   document: { body: {} },
   window: { confirm: () => { assert.ok(confirmations.length, 'unexpected overwrite prompt'); return confirmations.shift() }, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
@@ -346,13 +346,13 @@ test('one template group fills distinct roles and instructions without changing 
   editField('Name', 'Bug Bot')
   folderMenuProps.onCommit({ workDir: '/repo' })
   modelMenuProps.onPick(MODELS[1].ref)
-  const choices = ['Product manager', 'Architect', 'Software engineer', 'Code review', 'Test engineer', 'Researcher', 'Copywriting']
+  const choices = ['Asset manager', 'Researcher', 'Task dispatcher']
   assert.equal(collect(n => n.props['data-template']).length, choices.length + 1)
   const instructions = new Set()
   for (const choice of choices) {
     button(choice).props.onClick()
     assert.equal(button(choice).props['aria-pressed'], true)
-    assert.equal(draftField('Label').props.value, ({ 'Code review': 'Code reviewer', Copywriting: 'Copywriter' })[choice] ?? choice)
+    assert.equal(draftField('Label').props.value, choice)
     const text = draftField('Instructions').props.value
     assert.ok(text.trim())
     instructions.add(text)
@@ -361,30 +361,81 @@ test('one template group fills distinct roles and instructions without changing 
   button('Blank').props.onClick()
   assert.equal(draftField('Label').props.value, '')
   assert.equal(draftField('Instructions').props.value, '')
-  button('Code review').props.onClick()
+  button('Asset manager').props.onClick()
   await button('Create').props.onClick()
   assert.equal(payload.name, 'Bug Bot')
   assert.equal(payload.model, MODELS[1].ref)
   assert.equal(payload.workDir, '/repo')
-  assert.equal(payload.role, 'Code reviewer')
-  assert.match(payload.instructions, /security risks/)
+  assert.equal(payload.role, 'Asset manager')
+  assert.match(payload.instructions, /reusable assets/)
   for (const key of ['permission', 'dshAccess', 'packs', 'capabilities', 'blueprint', 'blueprintId', 'template', 'templateId']) {
     assert.equal(key in payload, false, key)
   }
+})
+
+test('custom roster templates, empty template list, Save as template, and Manage link', async () => {
+  const opened = []
+  const savedCalls = []
+  render({
+    models: MODELS,
+    templates: [],
+  }, {
+    actions: {
+      openSettings: (...args) => opened.push(args),
+      saveTemplate: async data => {
+        savedCalls.push(data)
+        return { id: 'tpl-1', ...data }
+      },
+    },
+  })
+  assert.deepEqual(collect(n => n.props['data-template']).map(n => n.props['data-template']), ['blank'])
+  assert.equal(button('Save as template').props.disabled, true)
+  button('Manage').props.onClick()
+  assert.deepEqual(opened, [['templates']])
+
+  editField('Label', 'Curator')
+  editField('Instructions', 'Keep docs indexed.')
+  assert.equal(button('Save as template').props.disabled, false)
+  button('Save as template').props.onClick()
+  assert.equal(draftField('Template name').props.value, 'Curator')
+  button('Save').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(JSON.parse(JSON.stringify(savedCalls)), [{ name: 'Curator', role: 'Curator', instructions: 'Keep docs indexed.' }])
+  assert.equal(collect(n => n.props.role === 'status').length, 1)
+
+  // Now render with custom template list and verify failure path keeps inline error visible.
+  render({
+    models: MODELS,
+    templates: [{ id: 'tpl-1', name: 'Curator', role: 'Curator', instructions: 'Keep docs indexed.' }],
+  }, {
+    actions: {
+      saveTemplate: async () => { throw new Error('Another template is already called "Curator"') },
+    },
+  })
+  assert.deepEqual(collect(n => n.props['data-template']).map(n => n.props['data-template']), ['blank', 'tpl-1'])
+  button('Curator').props.onClick()
+  assert.equal(draftField('Label').props.value, 'Curator')
+  button('Save as template').props.onClick()
+  assert.equal(draftField('Template name').props.value, 'Curator 2')
+  button('Save').props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  const alert = collect(n => n.props?.role === 'alert')[0]
+  assert.ok(alert)
+  assert.match(flatten(alert).join(''), /Another template is already called "Curator"/)
 })
 
 test('switching templates protects edits to either field, including when switching to Blank', () => {
   render({ models: MODELS })
   editField('Label', 'Custom')
   confirmations.push(false, true, false, true)
-  button('Architect').props.onClick()
+  button('Researcher').props.onClick()
   assert.equal(button('Blank').props['aria-pressed'], true)
   assert.equal(draftField('Label').props.value, 'Custom')
-  button('Architect').props.onClick()
-  assert.equal(draftField('Label').props.value, 'Architect')
+  button('Researcher').props.onClick()
+  assert.equal(draftField('Label').props.value, 'Researcher')
   editField('Instructions', 'My plan')
   button('Blank').props.onClick()
-  assert.equal(button('Architect').props['aria-pressed'], true)
+  assert.equal(button('Researcher').props['aria-pressed'], true)
   assert.equal(draftField('Instructions').props.value, 'My plan')
   button('Blank').props.onClick()
   assert.equal(draftField('Instructions').props.value, '')
@@ -438,7 +489,7 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   capBtn('blast-radius', 'In catalog').props.onClick()
   capBtn('custom-lint', 'Always on').props.onClick()
   capBtn('docs-mcp', 'Always on').props.onClick()
-  button('Copywriting').props.onClick()
+  button('Researcher').props.onClick()
   button('Blank').props.onClick()
 
   button('Create').props.onClick()
@@ -464,7 +515,7 @@ test('team picker creates an explicit subset, including the empty selection', as
     collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
     assert.deepEqual([...teamPickerProps.value], [])
     if (selected.length) teamPickerProps.onChange(selected)
-    button('Code review').props.onClick()
+    button('Asset manager').props.onClick()
     await button('Create').props.onClick()
     assert.equal(payload.dshAccess.mode, 'restrict')
     assert.deepEqual([...payload.dshAccess.selected], selected.slice(2))

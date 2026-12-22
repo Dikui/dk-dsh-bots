@@ -456,6 +456,7 @@ test('SettingsDialog opens on Overview, lists 5 nav groups, and switches discret
       ['models', 'Models', 'DSH Models'],
       ['bot-models', 'Models', 'Batch switch'],
       ['bots', 'Team', 'Bots'],
+      ['templates', 'Team', 'Templates'],
       ['groups', 'Team', 'Group chats'],
       ['schedules', 'Team', 'Scheduled tasks'],
       ['capabilities', 'Tools', 'Capabilities'],
@@ -476,9 +477,9 @@ test('SettingsDialog opens on Overview, lists 5 nav groups, and switches discret
     assert.equal(textOf(findAll(renderPage('feedback'), n => n.type === 'h2')[0]), 'Overview')
     assert.equal(anchorsOf(renderPage('feedback')), undefined)
 
-    // Team renders Bots, Group chats, and Scheduled tasks stacked without duplicate outer headings on Groups/Schedules.
+    // Team renders Bots, Templates, Group chats, and Scheduled tasks stacked without duplicate outer headings.
     const teamParts = findAll(renderPage('bots'), n => n.props?.className === 'bt-set-part')
-    assert.deepEqual(teamParts.map(n => n.props['data-part']), ['bots', 'groups', 'schedules'])
+    assert.deepEqual(teamParts.map(n => n.props['data-part']), ['bots', 'templates', 'groups', 'schedules'])
     for (const part of teamParts) {
       assert.equal(findAll(part, n => n.props?.className === 'bt-part-head').length, 0, `part "${part.props['data-part']}" uses its own heading without duplicate outer title`)
     }
@@ -746,7 +747,7 @@ test('SettingsTour auto-runs once on first open, catches Escape before Settings,
     // Every data-tour target referenced by settings-tour.js exists in client source.
     const clientDir = join(repoRoot, 'src/client')
     const allClientSource = readdirSync(clientDir).filter(f => f.endsWith('.js') && f !== 'settings-tour.js').map(f => readFileSync(join(clientDir, f), 'utf8')).join('\n')
-    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'bots', 'groups', 'schedules', 'capabilities', 'secrets']
+    const modes = ['full', 'general', 'appearance', 'models', 'bot-models', 'bots', 'templates', 'groups', 'schedules', 'capabilities', 'secrets']
     for (const mode of modes) {
       for (const step of stepsForTour(mode, { hasProviders: true, hasAdvancedModels: true })) {
         const present = allClientSource.includes(`'${step.target}'`) || allClientSource.includes(`"${step.target}"`)

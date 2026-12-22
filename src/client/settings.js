@@ -1,6 +1,6 @@
 import { Component, Fragment, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
-import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, SETTINGS_ICONS } from './icons.js'
+import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, TemplateIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { modelLine } from './bot-models-page.js'
 import { settingsOwnsKeyboard } from './overlay-hooks.js'
@@ -36,6 +36,7 @@ import {
   SecretsPage,
   SettingsPalette,
   ShortcutsPage,
+  TemplatesPage,
 } from './settings-pages.js'
 
 const isMac = () => typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? '')
@@ -58,7 +59,7 @@ const NAV_GROUPS = [
     id: 'team',
     label: 'Team',
     icon: 'bots',
-    pages: [['bots', 'Bots'], ['groups', 'Group chats'], ['schedules', 'Scheduled tasks']],
+    pages: [['bots', 'Bots'], ['templates', 'Templates'], ['groups', 'Group chats'], ['schedules', 'Scheduled tasks']],
     section: 'main',
   },
   {
@@ -80,7 +81,7 @@ const BASIC_ITEMS = ['language', 'composer-enter']
 const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => row.id === id)).map(id => dshItem(dsh, id))
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
-const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, 'bot-models': LayersIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon }
+const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, 'bot-models': LayersIcon, templates: TemplateIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon }
 
 // Seconds a Bot's own chat waits for a command before it goes on in the background
 // (host default 5; the host checks the range again).
@@ -439,7 +440,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 // Parts whose own top section heading already titles the part (promoted directly to
 // Level-2 typography so no duplicate outer heading ever stacks above it).
-const OWN_HEAD_PARTS = new Set(['groups', 'schedules', 'capabilities'])
+const OWN_HEAD_PARTS = new Set(['templates', 'groups', 'schedules', 'capabilities'])
 
 // While `leaving`, the dialog plays its exit and takes no input.
 export function SettingsDialog({ page, id, roster, actions: hostActions, leaving = false, dsh }) {
@@ -1059,6 +1060,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       // A preset opens the page afresh each time search offers it.
       case 'bot-models': return h(BotModelsPage, { key: request('bot-models')?.key ?? 'bot-models', roster, actions, run, Section: SetSection, preset: request('bot-models')?.id ?? null })
       case 'bots': return h(BotsPage, { roster, actions, run })
+      case 'templates': return h(TemplatesPage, { roster, actions, run })
       case 'groups': return h(GroupsPage, { roster, actions, run })
       case 'schedules': return h(SchedulesPage, { key: request('schedules')?.key ?? 'schedules', roster, actions, start: request('schedules')?.id })
       case 'capabilities': return typeof actions?.listTeamCapabilities === 'function'

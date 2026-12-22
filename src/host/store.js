@@ -14,6 +14,7 @@ import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-r
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
 import { normalizeDshAccess } from './bot-access-policy.js'
+import { defaultBotTemplates, sanitizeBotTemplates } from '../shared/bot-templates.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
 // outside (a request body, a tool argument, a name a model gives) go through this, so
@@ -77,7 +78,7 @@ export function install(rt) {
   const { ctx, home, statePath } = rt
 
   /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, teamWorkDir?:string, mainBotIds:string[], bots:Record<string,any>, rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, contextParts:Record<string,any>, revision:number}} */
-  const state = { version: 1, mainBotIds: [], bots: {}, rooms: {}, agents: {}, sections: [], capabilities: { items: {} }, exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, configProposals: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
+  const state = { version: 1, mainBotIds: [], bots: {}, rooms: {}, agents: {}, sections: [], templates: defaultBotTemplates(), capabilities: { items: {} }, exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, configProposals: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
   let loaded = null
   let storeReady = false
   let hadPersistedTeam = false
@@ -881,6 +882,16 @@ export function install(rt) {
           ...(sec.collapsed === true ? { collapsed: true } : {}),
           ...(SECTION_COLORS.includes(sec.color) ? { color: sec.color } : {}),
         }))
+    }
+    if (!Array.isArray(state.templates)) {
+      state.templates = defaultBotTemplates()
+      migrated = true
+    } else if (parsed !== null && parsed !== undefined && Object.hasOwn(parsed, 'templates')) {
+      const sanitized = sanitizeBotTemplates(state.templates)
+      if (JSON.stringify(state.templates) !== JSON.stringify(sanitized)) {
+        state.templates = sanitized
+        migrated = true
+      }
     }
     const sectionIds = new Set(state.sections.map(sec => sec.id))
     for (const entry of [...Object.values(state.bots), ...Object.values(state.rooms), ...Object.values(state.agents)]) {

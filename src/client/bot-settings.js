@@ -19,6 +19,9 @@ import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
 import { ApprovalSettings } from './approval-settings.js'
 import { InlineText, SettingCard as Card, SettingRow, Switch, SwitchRow } from './ui/controls.js'
+import { savedTemplatesForRoster, suggestTemplateName } from './bot-templates.js'
+import { TEMPLATE_NAME_MAX } from '../shared/bot-templates.js'
+import { isImeComposing } from './enter-key.js'
 
 export { Card, InlineText, Switch, SwitchRow }
 
@@ -186,7 +189,22 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
   const [editing, setEditing] = useState(false)
   const [editorShown, editorLeaving] = useLinger(editing && !readOnly, 120)
   const [confirming, setConfirming] = useState(false)
+  const [tplOpen, setTplOpen] = useState(false)
+  const [tplName, setTplName] = useState('')
+  const [tplBusy, setTplBusy] = useState(false)
+  const [tplError, setTplError] = useState('')
+  const [tplSaved, setTplSaved] = useState(false)
+  const tplSavedTimer = useRef(0)
   const closeEditor = useCallback(() => setEditing(false), [])
+  useEffect(() => {
+    setTplOpen(false)
+    setTplName('')
+    setTplBusy(false)
+    setTplError('')
+    setTplSaved(false)
+    if (tplSavedTimer.current) { clearTimeout(tplSavedTimer.current); tplSavedTimer.current = 0 }
+  }, [bot.id])
+  useEffect(() => () => { if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current) }, [])
   useEffect(() => {
     if (!confirming) return undefined
     const timer = setTimeout(() => setConfirming(false), 4000)
@@ -197,6 +215,38 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
   const isTile = roster.mainBotId === bot.id
   const save = patch => (readOnly ? undefined : run(actions.updateBot(bot.id, patch)))
   const duplicate = () => (readOnly ? undefined : run(actions.duplicateBot(bot.id).then(copy => actions.openSession(copy.id))))
+  const hasTemplateContent = Boolean((bot.role ?? '').trim() || (bot.instructions ?? '').trim())
+  const toggleSaveTemplate = () => {
+    if (readOnly || !hasTemplateContent) return
+    if (tplOpen) { setTplOpen(false); setTplError(''); return }
+    const existing = savedTemplatesForRoster(roster).map(item => item.name)
+    setTplName(suggestTemplateName((bot.role ?? '').trim() || (bot.name ?? '').trim(), existing))
+    setTplError('')
+    setTplSaved(false)
+    setTplOpen(true)
+  }
+  const commitSaveTemplate = async () => {
+    if (readOnly || tplBusy) return
+    const cleanName = tplName.trim()
+    const cleanRole = (bot.role ?? '').trim()
+    const cleanInstructions = (bot.instructions ?? '').trim()
+    if (!cleanName) { setTplError(t('Enter a template name')); return }
+    if (!cleanRole && !cleanInstructions) { setTplError(t('Enter a label or instructions for the template')); return }
+    setTplError('')
+    setTplBusy(true)
+    try {
+      await actions.saveTemplate({ name: cleanName, role: cleanRole, instructions: cleanInstructions })
+      setTplOpen(false)
+      setTplName('')
+      setTplSaved(true)
+      if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current)
+      tplSavedTimer.current = setTimeout(() => setTplSaved(false), 3000)
+    } catch (failure) {
+      setTplError(failure?.message ?? String(failure))
+    } finally {
+      setTplBusy(false)
+    }
+  }
   const remove = () => { if (readOnly) return; if (confirming) void run(actions.deleteBot(bot.id)); else setConfirming(true) }
   const modelNote = modelHint(bot, roster)
   const mode = useCapabilityMode(actions, roster.revision, bot)
@@ -271,6 +321,41 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
       h('button', { type: 'button', className: 'bt-set-row bt-bs-row', disabled: readOnly, onClick: duplicate },
         h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Duplicate')), h('span', { className: 'bt-set-hint' }, t('A copy with the same job and model, and fresh memory.'))),
         h('span', { className: 'bt-chevron' }, h(ChevronRightIcon))),
+      h('button', { type: 'button', className: 'bt-set-row bt-bs-row', disabled: readOnly || !hasTemplateContent, 'aria-expanded': tplOpen && !readOnly, onClick: toggleSaveTemplate },
+        h('span', { className: 'bt-set-copy' },
+          h('span', { className: 'bt-bs-label' }, t('Save as template')),
+          h('span', { className: 'bt-set-hint' }, tplSaved ? t('Template saved') : !hasTemplateContent ? t('Add a label or instructions first.') : t('Save this Bot’s label and instructions as a reusable template.'))),
+        h('span', { className: 'bt-chevron' }, h(ChevronRightIcon))),
+      tplOpen && !readOnly ? h('div', { className: 'bt-bs-tpl-form' },
+        h('div', { className: 'bt-bs-tpl-row' },
+          h('input', {
+            className: 'bt-input',
+            value: tplName,
+            maxLength: TEMPLATE_NAME_MAX,
+            disabled: tplBusy,
+            placeholder: t('Template name'),
+            'aria-label': t('Template name'),
+            onChange: event => setTplName(event.target.value),
+            onKeyDown: (event) => {
+              if (isImeComposing(event)) return
+              if (event.key === 'Enter') {
+                event.preventDefault?.()
+                event.stopPropagation?.()
+                event.nativeEvent?.stopPropagation?.()
+                void commitSaveTemplate()
+              } else if (event.key === 'Escape') {
+                event.preventDefault?.()
+                event.stopPropagation?.()
+                event.nativeEvent?.stopPropagation?.()
+                setTplOpen(false)
+                setTplError('')
+              }
+            },
+          }),
+          h('div', { className: 'bt-bs-tpl-actions' },
+            h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: tplBusy, onClick: () => { setTplOpen(false); setTplError('') } }, t('Cancel')),
+            h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: !tplName.trim() || tplBusy, onClick: () => void commitSaveTemplate() }, t('Save template')))),
+        tplError ? h('span', { className: 'bt-danger bt-set-hint', role: 'alert' }, tplError) : null) : null,
       isMainBot ? null : h('button', { type: 'button', className: 'bt-set-row bt-bs-row bt-bs-danger', disabled: readOnly, 'data-confirm': confirming || undefined, onClick: remove },
         h('span', { className: 'bt-set-copy' },
           h('span', { className: 'bt-bs-label' }, confirming ? t('Delete {name}?', { name: bot.name }) : t('Delete Bot')),
@@ -326,6 +411,10 @@ label.bt-bs-row{cursor:text}
 .bt-bs-danger .bt-bs-label{color:var(--bt-danger)}
 .bt-bs-danger[data-confirm]{background:color-mix(in srgb,var(--bt-danger) 8%,transparent)}
 .bt-bs-danger[data-confirm]:hover{background:color-mix(in srgb,var(--bt-danger) 12%,transparent)}
+.bt-bs-tpl-form{display:flex;flex-direction:column;gap:8px;padding:10px 16px 12px;border-top:.5px solid var(--bt-line);background:var(--bt-hover)}
+.bt-bs-tpl-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bt-bs-tpl-row>.bt-input{flex:1 1 160px;min-width:0;height:30px}
+.bt-bs-tpl-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .bt-switch{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--bt-line-2);cursor:pointer;transition:background-color .2s ease}
 .bt-switch[aria-checked=true]{background:var(--bt-accent)}
 .bt-switch:disabled{opacity:.45;cursor:default}

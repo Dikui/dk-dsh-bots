@@ -48,6 +48,7 @@ export const SEARCH_ENTRIES = [
   { id: 'bots', label: 'Bots', group: 'Team', page: 'bots', icon: 'bots', isPage: true, keywords: 'main bot create list 机器人 主bot 新建' },
   { id: 'main-bots', label: 'Main Bots', group: 'Team', section: 'Bots', page: 'bots', icon: 'bots', settingId: 'main-bots', keywords: 'main bot primary tile default bot 主 Bot 主磁贴 默认机器人' },
   { id: 'new-bot', label: 'New Bot', group: 'Team', section: 'Bots', page: 'bots', target: 'new', icon: 'bots', keywords: 'create add new bot 新建 Bot 创建机器人' },
+  { id: 'templates', label: 'Templates', group: 'Team', page: 'templates', icon: 'templates', isPage: true, keywords: 'bot template role instructions preset 模板 角色模板 提示词 职责指令' },
   { id: 'groups', label: 'Group chats', group: 'Team', page: 'groups', icon: 'groups', isPage: true, keywords: 'room members admin group create 群聊 群组 成员 管理员' },
   { id: 'schedules', label: 'Scheduled tasks', group: 'Team', page: 'schedules', icon: 'schedules', isPage: true, keywords: 'cron timer automation schedule task 定时任务 计划任务 周期 自动执行' },
 

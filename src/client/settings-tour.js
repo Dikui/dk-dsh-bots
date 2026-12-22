@@ -50,6 +50,9 @@ const SECTION_TOURS = {
     { target: 'new-bot', title: 'New Bot', cue: 'Click "+ New Bot" to create a new team member.' },
     { target: 'bot-list', title: 'Bots', cue: 'Click any Bot row to edit its role, model, folder, and permissions.' },
   ],
+  templates: [
+    { target: 'template-add', title: 'Templates', cue: 'Click "+ New template" to save reusable role labels and instructions.' },
+  ],
   groups: [
     { target: 'new-group', title: 'Create group chat', cue: 'Click "+ Create group chat" to put multiple Bots in one room.' },
     { target: 'group-list', title: 'Group chats', cue: 'Click a group row to change its members, admin, or shared folder.' },

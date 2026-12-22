@@ -50,6 +50,26 @@ var init_zh = __esm({
   "src/client/locales/zh.js"() {
     ZH = {
       "Template": "角色模板",
+      "Asset manager": "资产管理员",
+      "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.": "沉淀、分类和整理各类可复用资产、知识资料、参考素材与产出物。保持命名规范、目录清晰、索引完整，方便团队快速查找和复用。",
+      "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.": "围绕问题调研一手资料，深入分析并整合多方内容。清晰比较不同方案与观点，为结论提供依据和来源。",
+      "Task dispatcher": "任务派发员",
+      "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.": "拆解需求为清晰的任务，结合团队成员专长将任务派发给最合适的 Bot。跟进执行进度、协调依赖关系，并整合各方结果统一反馈。",
+      "Templates": "模板",
+      "Templates · {count}": "模板 · {count}",
+      "New template": "新建模板",
+      "Template name": "模板名称",
+      "e.g. Asset manager": "例如：资产管理员",
+      "Save template": "保存模板",
+      "Save as template": "另存为模板",
+      "Template saved": "模板已保存",
+      "No templates saved yet.": "还没有保存任何模板。",
+      "Save this Bot’s label and instructions as a reusable template.": "将此 Bot 的角色标签和职责指令保存为可复用模板。",
+      "Add a label or instructions first.": "请先填写角色标签或职责指令。",
+      'Click "+ New template" to save reusable role labels and instructions.': "点击「+ 新建模板」保存可复用的角色标签和职责指令。",
+      "Enter a template name": "请输入模板名称",
+      "Enter a label or instructions for the template": "请填写角色标签或职责指令",
+      "Template not found": "找不到这个模板",
       "Templates fill only the label and instructions. You can edit both before or after creation.": "模板只填充角色标签和职责指令，创建前后都可以单独修改。",
       "Replace your edited label and instructions with the selected template?": "要用所选模板替换当前的角色标签和职责指令吗？手动修改的内容将丢失。",
       "Code review": "代码审查",
@@ -1701,6 +1721,8 @@ var init_zh = __esm({
       [/^Another group chat is already called "(.+)"$/, "已经有叫「$1」的群聊了"],
       [/^Another section is already called "(.+)"$/, "已经有叫「$1」的分组了"],
       [/^Enter a section name$/, "请输入分组名称"],
+      [/^Another template is already called "(.+)"$/, "已经有叫「$1」的模板了"],
+      [/^At most (\d+) templates can be saved$/, "最多只能保存 $1 个模板"],
       [/^A group chat holds at most (\d+) Bots$/, "一个群聊最多 $1 个 Bot"],
       [/^Reply mode must be one of (.+)$/, "回复模式只能是 $1"],
       [/^Only the user, a Main Bot, or the admin of "(.+)" can change it$/, "只有你、主 Bot 或「$1」的管理员可以修改"],
@@ -2248,6 +2270,26 @@ var init_ja = __esm({
   "src/client/locales/ja.js"() {
     JA = {
       "Template": "テンプレート",
+      "Asset manager": "資産マネージャー",
+      "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.": "再利用可能な資産、知識、参照資料、成果物を整理・分類・管理します。命名や構造、索引を整え、チームがすぐに見つけて再利用できる状態を保ちます。",
+      "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.": "一次資料を調査し、内容を分析して複数の情報源を統合します。選択肢を明確に比較し、結論の根拠と出典を示します。",
+      "Task dispatcher": "タスク配分担当",
+      "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.": "要件を明確なタスクに分解し、チームメンバーの専門性に応じて最適な Bot に割り当てます。進捗と依存関係を調整し、結果を統合して報告します。",
+      "Templates": "テンプレート",
+      "Templates · {count}": "テンプレート · {count}",
+      "New template": "新規テンプレート",
+      "Template name": "テンプレート名",
+      "e.g. Asset manager": "例：資産マネージャー",
+      "Save template": "テンプレートを保存",
+      "Save as template": "テンプレートとして保存",
+      "Template saved": "テンプレートを保存しました",
+      "No templates saved yet.": "保存されたテンプレートはまだありません。",
+      "Save this Bot’s label and instructions as a reusable template.": "この Bot のラベルと指示を再利用可能なテンプレートとして保存します。",
+      "Add a label or instructions first.": "先にラベルまたは指示を入力してください。",
+      'Click "+ New template" to save reusable role labels and instructions.': "「+ 新規テンプレート」をクリックして、再利用可能なラベルと指示を保存します。",
+      "Enter a template name": "テンプレート名を入力してください",
+      "Enter a label or instructions for the template": "ラベルまたは指示を入力してください",
+      "Template not found": "テンプレートが見つかりません",
       "Templates fill only the label and instructions. You can edit both before or after creation.": "ラベルと指示だけを入力します。作成前も作成後も編集できます。",
       "Replace your edited label and instructions with the selected template?": "編集したラベルと指示をテンプレートで置き換えますか？",
       "Code review": "コードレビュー",
@@ -4188,6 +4230,8 @@ var init_ja = __esm({
       [/^Another group chat is already called "(.+)"$/, "「$1」という名前のグループチャットがすでに存在します"],
       [/^Another section is already called "(.+)"$/, "「$1」という名前のセクションがすでに存在します"],
       [/^Enter a section name$/, "セクション名を入力してください"],
+      [/^Another template is already called "(.+)"$/, "「$1」という名前のテンプレートがすでに存在します"],
+      [/^At most (\d+) templates can be saved$/, "テンプレートは最大 $1 件まで保存できます"],
       [/^A group chat holds at most (\d+) Bots$/, "1 つのグループチャットには最大 $1 つの Bot まで参加できます"],
       [/^Reply mode must be one of (.+)$/, "返信モードは $1 のいずれかである必要があります"],
       [/^Only the user, a Main Bot, or the admin of "(.+)" can change it$/, "変更できるのはあなた、メイン Bot、または「$1」の管理者のみです"],
@@ -4895,6 +4939,26 @@ var init_ko = __esm({
   "src/client/locales/ko.js"() {
     KO = {
       "Template": "템플릿",
+      "Asset manager": "자산 관리자",
+      "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.": "재사용 가능한 자산, 지식, 참고 자료, 산출물을 정리하고 분류하며 관리합니다. 이름 규칙과 구조, 색인을 깔끔하게 유지해 팀이 빠르게 찾고 재사용할 수 있게 합니다.",
+      "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.": "원자료를 조사하고 결과를 분석하며 여러 자료의 내용을 통합합니다. 대안을 명확히 비교하고 결론의 근거와 출처를 인용합니다.",
+      "Task dispatcher": "작업 분배자",
+      "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.": "요구 사항을 명확한 작업으로 분해하고 팀 구성원의 전문성에 따라 가장 적합한 Bot에게 배분합니다. 진행 상황과 의존성을 조율하고 결과를 취합해 보고합니다.",
+      "Templates": "템플릿",
+      "Templates · {count}": "템플릿 · {count}",
+      "New template": "새 템플릿",
+      "Template name": "템플릿 이름",
+      "e.g. Asset manager": "예: 자산 관리자",
+      "Save template": "템플릿 저장",
+      "Save as template": "템플릿으로 저장",
+      "Template saved": "템플릿이 저장되었습니다",
+      "No templates saved yet.": "아직 저장된 템플릿이 없습니다.",
+      "Save this Bot’s label and instructions as a reusable template.": "이 Bot의 라벨과 지침을 재사용 가능한 템플릿으로 저장합니다.",
+      "Add a label or instructions first.": "먼저 라벨이나 지침을 입력하세요.",
+      'Click "+ New template" to save reusable role labels and instructions.': '"+ 새 템플릿"을 클릭해 재사용 가능한 역할 라벨과 지침을 저장하세요.',
+      "Enter a template name": "템플릿 이름을 입력하세요",
+      "Enter a label or instructions for the template": "템플릿의 라벨 또는 지침을 입력하세요",
+      "Template not found": "템플릿을 찾을 수 없습니다",
       "Templates fill only the label and instructions. You can edit both before or after creation.": "라벨과 지침만 채웁니다. 생성 전후에 모두 수정할 수 있습니다.",
       "Replace your edited label and instructions with the selected template?": "수정한 라벨과 지침을 템플릿으로 바꿀까요?",
       "Code review": "코드 리뷰",
@@ -6879,6 +6943,8 @@ var init_ko = __esm({
       [/^Another group chat is already called "(.+)"$/, '이미 "$1"이라는 그룹 채팅이 있습니다'],
       [/^Another section is already called "(.+)"$/, '이미 "$1"이라는 섹션이 있습니다'],
       [/^Enter a section name$/, "섹션 이름을 입력하세요"],
+      [/^Another template is already called "(.+)"$/, '이미 "$1"이라는 템플릿이 있습니다'],
+      [/^At most (\d+) templates can be saved$/, "템플릿은 최대 $1개까지 저장할 수 있습니다"],
       [/^A group chat holds at most (\d+) Bots$/, "그룹 채팅에는 최대 $1개의 Bot만 참여할 수 있습니다"],
       [/^Reply mode must be one of (.+)$/, "응답 모드는 $1 중 하나여야 합니다"],
       [/^Only the user, a Main Bot, or the admin of "(.+)" can change it$/, '사용자, 메인 Bot 또는 "$1"의 관리자만 변경할 수 있습니다'],
@@ -7587,6 +7653,26 @@ var init_es = __esm({
   "src/client/locales/es.js"() {
     ES = {
       "Template": "Plantilla",
+      "Asset manager": "Gestor de activos",
+      "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.": "Organiza, cataloga y cuida activos reutilizables, conocimiento, referencias y entregables. Mantén nombres, estructura e índices limpios para que el equipo los encuentre y reutilice rápidamente.",
+      "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.": "Investiga fuentes primarias, analiza hallazgos y sintetiza información de distintos materiales. Compara opciones con claridad y cita pruebas y fuentes en tus conclusiones.",
+      "Task dispatcher": "Coordinador de tareas",
+      "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.": "Descompone los requisitos en tareas claras, revisa las especialidades del equipo y delega cada tarea al Bot más adecuado. Haz seguimiento del progreso, coordina dependencias y consolida los resultados.",
+      "Templates": "Plantillas",
+      "Templates · {count}": "Plantillas · {count}",
+      "New template": "Nueva plantilla",
+      "Template name": "Nombre de la plantilla",
+      "e.g. Asset manager": "p. ej. Gestor de activos",
+      "Save template": "Guardar plantilla",
+      "Save as template": "Guardar como plantilla",
+      "Template saved": "Plantilla guardada",
+      "No templates saved yet.": "Aún no hay plantillas guardadas.",
+      "Save this Bot’s label and instructions as a reusable template.": "Guarda la etiqueta y las instrucciones de este Bot como una plantilla reutilizable.",
+      "Add a label or instructions first.": "Añade primero una etiqueta o instrucciones.",
+      'Click "+ New template" to save reusable role labels and instructions.': 'Haz clic en "+ Nueva plantilla" para guardar etiquetas e instrucciones reutilizables.',
+      "Enter a template name": "Introduce un nombre para la plantilla",
+      "Enter a label or instructions for the template": "Introduce una etiqueta o instrucciones para la plantilla",
+      "Template not found": "No se encontró la plantilla",
       "Templates fill only the label and instructions. You can edit both before or after creation.": "Solo se rellenan la etiqueta y las instrucciones. Puedes editarlas antes y después de crear el Bot.",
       "Replace your edited label and instructions with the selected template?": "¿Reemplazar la etiqueta y las instrucciones editadas por las de la plantilla?",
       "Code review": "Revisión de código",
@@ -9571,6 +9657,8 @@ var init_es = __esm({
       [/^Another group chat is already called "(.+)"$/, "Otro chat grupal ya se llama “$1”"],
       [/^Another section is already called "(.+)"$/, "Otra sección ya se llama “$1”"],
       [/^Enter a section name$/, "Introduce un nombre para la sección"],
+      [/^Another template is already called "(.+)"$/, "Otra plantilla ya se llama “$1”"],
+      [/^At most (\d+) templates can be saved$/, "Se pueden guardar como máximo $1 plantillas"],
       [/^A group chat holds at most (\d+) Bots$/, "Un chat grupal admite como máximo $1 Bots"],
       [/^Reply mode must be one of (.+)$/, "El modo de respuesta debe ser uno de: $1"],
       [/^Only the user, a Main Bot, or the admin of "(.+)" can change it$/, "Solo el usuario, un Bot principal o el administrador de “$1” pueden modificarlo"],
@@ -10279,6 +10367,26 @@ var init_fr = __esm({
   "src/client/locales/fr.js"() {
     FR = {
       "Template": "Modèle",
+      "Asset manager": "Gestionnaire d’actifs",
+      "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.": "Organisez, cataloguez et structurez les ressources réutilisables, connaissances, références et livrables. Gardez un nommage, une arborescence et des index clairs pour que l’équipe les retrouve vite.",
+      "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.": "Recherchez des sources primaires, analysez les résultats et synthétisez des informations variées. Comparez clairement les options et citez vos preuves et sources.",
+      "Task dispatcher": "Répartiteur de tâches",
+      "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.": "Décomposez les besoins en tâches claires, consultez les spécialités de l’équipe et déléguez chaque tâche au Bot le plus adapté. Suivez l’avancement, coordonnez les dépendances et synthétisez les résultats.",
+      "Templates": "Modèles",
+      "Templates · {count}": "Modèles · {count}",
+      "New template": "Nouveau modèle",
+      "Template name": "Nom du modèle",
+      "e.g. Asset manager": "ex. Gestionnaire d’actifs",
+      "Save template": "Enregistrer le modèle",
+      "Save as template": "Enregistrer comme modèle",
+      "Template saved": "Modèle enregistré",
+      "No templates saved yet.": "Aucun modèle enregistré pour le moment.",
+      "Save this Bot’s label and instructions as a reusable template.": "Enregistre le libellé et les instructions de ce Bot comme modèle réutilisable.",
+      "Add a label or instructions first.": "Ajoutez d’abord un libellé ou des instructions.",
+      'Click "+ New template" to save reusable role labels and instructions.': "Cliquez sur « + Nouveau modèle » pour enregistrer des libellés et instructions réutilisables.",
+      "Enter a template name": "Saisissez un nom de modèle",
+      "Enter a label or instructions for the template": "Saisissez un libellé ou des instructions pour le modèle",
+      "Template not found": "Modèle introuvable",
       "Templates fill only the label and instructions. You can edit both before or after creation.": "Seuls le libellé et les instructions sont remplis. Vous pouvez les modifier avant et après la création.",
       "Replace your edited label and instructions with the selected template?": "Remplacer le libellé et les instructions modifiés par ceux du modèle ?",
       "Code review": "Revue de code",
@@ -12219,6 +12327,8 @@ var init_fr = __esm({
       [/^Another group chat is already called "(.+)"$/, "Une autre discussion de groupe s’appelle déjà « $1 »"],
       [/^Another section is already called "(.+)"$/, "Une autre section s’appelle déjà « $1 »"],
       [/^Enter a section name$/, "Saisissez un nom de section"],
+      [/^Another template is already called "(.+)"$/, "Un autre modèle s’appelle déjà « $1 »"],
+      [/^At most (\d+) templates can be saved$/, "Vous pouvez enregistrer au maximum $1 modèles"],
       [/^A group chat holds at most (\d+) Bots$/, "Une discussion de groupe peut contenir au maximum $1 Bots"],
       [/^Reply mode must be one of (.+)$/, "Le mode de réponse doit être l’un des suivants : $1"],
       [/^Only the user, a Main Bot, or the admin of "(.+)" can change it$/, "Seuls vous, un Bot principal ou l’admin de « $1 » pouvez le modifier"],
@@ -12926,6 +13036,26 @@ var init_de = __esm({
   "src/client/locales/de.js"() {
     DE = {
       "Template": "Vorlage",
+      "Asset manager": "Asset-Manager",
+      "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.": "Organisiere, katalogisiere und pflege wiederverwendbare Assets, Wissen, Referenzen und Ergebnisse. Halte Benennung, Struktur und Verzeichnisse sauber, damit das Team sie schnell findet und wiederverwendet.",
+      "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.": "Recherchiere Primärquellen, analysiere Ergebnisse und führe Informationen aus verschiedenen Materialien zusammen. Vergleiche Optionen klar und belege Schlussfolgerungen mit Quellen.",
+      "Task dispatcher": "Aufgabenverteiler",
+      "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.": "Zerlege Anforderungen in klare Aufgaben, prüfe die Stärken im Team und delegiere jede Aufgabe an den passenden Bot. Verfolge den Fortschritt, koordiniere Abhängigkeiten und fasse die Ergebnisse zusammen.",
+      "Templates": "Vorlagen",
+      "Templates · {count}": "Vorlagen · {count}",
+      "New template": "Neue Vorlage",
+      "Template name": "Vorlagenname",
+      "e.g. Asset manager": "z. B. Asset-Manager",
+      "Save template": "Vorlage speichern",
+      "Save as template": "Als Vorlage speichern",
+      "Template saved": "Vorlage gespeichert",
+      "No templates saved yet.": "Noch keine Vorlagen gespeichert.",
+      "Save this Bot’s label and instructions as a reusable template.": "Speichert Bezeichnung und Anweisungen dieses Bots als wiederverwendbare Vorlage.",
+      "Add a label or instructions first.": "Füge zuerst eine Bezeichnung oder Anweisungen hinzu.",
+      'Click "+ New template" to save reusable role labels and instructions.': "Klicke auf „+ Neue Vorlage“, um wiederverwendbare Bezeichnungen und Anweisungen zu speichern.",
+      "Enter a template name": "Bitte gib einen Vorlagennamen ein",
+      "Enter a label or instructions for the template": "Bitte gib eine Bezeichnung oder Anweisungen für die Vorlage ein",
+      "Template not found": "Vorlage nicht gefunden",
       "Templates fill only the label and instructions. You can edit both before or after creation.": "Nur Bezeichnung und Anweisungen werden ausgefüllt. Beide bleiben vor und nach dem Erstellen bearbeitbar.",
       "Replace your edited label and instructions with the selected template?": "Bearbeitete Bezeichnung und Anweisungen durch die Vorlage ersetzen?",
       "Code review": "Codeprüfung",
@@ -14910,6 +15040,8 @@ var init_de = __esm({
       [/^Another group chat is already called "(.+)"$/, "Es gibt bereits einen Gruppenchat namens „$1“"],
       [/^Another section is already called "(.+)"$/, "Es gibt bereits einen Abschnitt namens „$1“"],
       [/^Enter a section name$/, "Bitte gib einen Abschnittsnamen ein"],
+      [/^Another template is already called "(.+)"$/, "Es gibt bereits eine Vorlage namens „$1“"],
+      [/^At most (\d+) templates can be saved$/, "Es können höchstens $1 Vorlagen gespeichert werden"],
       [/^A group chat holds at most (\d+) Bots$/, "Ein Gruppenchat kann höchstens $1 Bots enthalten"],
       [/^Reply mode must be one of (.+)$/, "Der Antwortmodus muss einer der folgenden sein: $1"],
       [/^Only the user, a Main Bot, or the admin of "(.+)" can change it$/, "Nur du, ein Haupt-Bot oder der Admin von „$1“ kann dies ändern"],
@@ -17491,7 +17623,7 @@ function bodyOf(def, paint, flat = false) {
     return "";
   }
 }
-var eyeMarkup = ([cx, cy, w, h83, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h83 / 2}" width="${w}" height="${h83}" rx="${w / 2}"/></g>`;
+var eyeMarkup = ([cx, cy, w, h84, tilt]) => `<g transform="translate(${cx} ${cy}) rotate(${tilt})"><rect class="bt-eye" x="${-w / 2}" y="${-h84 / 2}" width="${w}" height="${h84}" rx="${w / 2}"/></g>`;
 var maskBox = (size) => `maskUnits="userSpaceOnUse" x="${-size}" y="${-size}" width="${size * 3}" height="${size * 3}"`;
 var holes = (def, eyes) => `<rect x="${-def.size}" y="${-def.size}" width="${def.size * 3}" height="${def.size * 3}" fill="#fff"/>${eyes}`;
 var MASK_ID = "%MASK%";
@@ -17586,7 +17718,7 @@ function createSource(initial) {
     }
   };
 }
-var EMPTY_ROSTER = { revision: -1, mainBotId: null, mainBotIds: [], bots: [], rooms: [], agents: [], sections: [], exchangeTurns: {}, questions: {}, views: {}, sideChats: {}, secrets: [], capabilities: [], capabilityStatuses: {}, secretRequests: {}, configProposals: {}, models: [], defaultModel: null, modelsKey: null, prefs: {}, byId: {}, roomsById: {}, agentsById: {}, agentOf: {}, ready: false };
+var EMPTY_ROSTER = { revision: -1, mainBotId: null, mainBotIds: [], bots: [], rooms: [], agents: [], sections: [], templates: [], exchangeTurns: {}, questions: {}, views: {}, sideChats: {}, secrets: [], capabilities: [], capabilityStatuses: {}, secretRequests: {}, configProposals: {}, models: [], defaultModel: null, modelsKey: null, prefs: {}, byId: {}, roomsById: {}, agentsById: {}, agentOf: {}, ready: false };
 var isMainOf = (roster, id) => id !== void 0 && (roster.mainBotIds ?? []).includes(id);
 var sectionCollapsed = (section, sectionFolds) => sectionFolds?.[section.id] ?? section.collapsed;
 function deepEqual(a, b2) {
@@ -17630,6 +17762,7 @@ function shareByIdList(nextList, prevList, prevById) {
 var SHARED_ROSTER_FIELDS = [
   "mainBotIds",
   "sections",
+  "templates",
   "prefs",
   "models",
   "exchangeTurns",
@@ -20898,9 +21031,9 @@ var mirror = (made, s) => {
 };
 var at = (keys, k) => keys.map(([t2, v, e]) => [t2 * k, v, e]);
 var HOP = 0.84;
-function hopTracks(h83, pace = 1) {
+function hopTracks(h84, pace = 1) {
   return {
-    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h83, "out"], [0.36, -h83, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
+    y: at([[0, 0], [0.1, 0.8, "out"], [0.3, -h84, "out"], [0.36, -h84, "linear"], [0.54, 0, "in"], [0.84, 0, "linear"]], pace),
     sq: at([[0, 0], [0.1, 0.09, "out"], [0.2, -0.09, "out"], [0.36, 0, "inOut"], [0.54, 0, "linear"], [0.6, 0.12, "out"], [0.72, -0.035, "inOut"], [0.84, 0, "inOut"]], pace),
     pitch: at([[0, 0], [0.1, 3], [0.3, -4], [0.56, 2.5], [0.76, 0]], pace)
   };
@@ -21293,13 +21426,13 @@ function capsule(W2, H2) {
 }
 var LID_ROUND = 0.6;
 var EYE_POINTS = 56;
-function liddedEye(w, h83, top, bottom) {
+function liddedEye(w, h84, top, bottom) {
   const r = w / 2;
-  const a = Math.max(0, h83 / 2 - r);
-  const ry2 = Math.min(r, h83 / 2);
+  const a = Math.max(0, h84 / 2 - r);
+  const ry2 = Math.min(r, h84 / 2);
   const deepest = (lid) => [-r, 0, r].map((x) => lid.at(x));
-  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h83 / 2)) : 0;
-  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h83 / 2 - Math.min(...deepest(bottom)))) : 0;
+  const kTop = top ? Math.min(LID_ROUND * w, Math.max(0, Math.max(...deepest(top)) + h84 / 2)) : 0;
+  const kBottom = bottom ? Math.min(LID_ROUND * w, Math.max(0, h84 / 2 - Math.min(...deepest(bottom)))) : 0;
   const body = (x, y) => a > 0 ? Math.hypot(x, Math.max(Math.abs(y) - a, 0)) - r : (Math.hypot(x / r, y / ry2) - 1) * ry2;
   const inside = (x, y) => {
     let d = body(x, y);
@@ -21307,10 +21440,10 @@ function liddedEye(w, h83, top, bottom) {
     if (bottom) d = smoothMax(d, bottom.distance(x, y, -1), kBottom);
     return d;
   };
-  const upper = top ? Math.max(-h83 / 2, top.at(0)) : -h83 / 2;
-  const lower2 = bottom ? Math.min(h83 / 2, bottom.at(0)) : h83 / 2;
+  const upper = top ? Math.max(-h84 / 2, top.at(0)) : -h84 / 2;
+  const lower2 = bottom ? Math.min(h84 / 2, bottom.at(0)) : h84 / 2;
   const cy = (upper + lower2) / 2;
-  const reach = Math.hypot(w, h83);
+  const reach = Math.hypot(w, h84);
   const points = [];
   for (let i = 0; i < EYE_POINTS; i += 1) {
     const angle = Math.PI + 2 * Math.PI * i / EYE_POINTS;
@@ -21358,8 +21491,8 @@ function lidOf(y0, slope, bow, width) {
 }
 function smoothMax(a, b2, k) {
   if (k <= 0) return Math.max(a, b2);
-  const h83 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.max(a, b2) + h83 * h83 * k / 4;
+  const h84 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.max(a, b2) + h84 * h84 * k / 4;
 }
 function stroke(centerline, width, out) {
   const n = centerline.length / 2;
@@ -21406,11 +21539,11 @@ function eyePolygons(shape, W2, H2, side2, closed = 0) {
   const out = [];
   if (shape.kind === "capsule") {
     const w = W2 * shape.w;
-    const h83 = H2 * shape.h;
+    const h84 = H2 * shape.h;
     const inner = -side2;
-    const top = shape.top > 0 ? lidOf(-h83 / 2 + shape.top * h83, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
-    const bottom = shape.bottom > 0 ? lidOf(h83 / 2 - shape.bottom * h83, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h83, w) : null;
-    const points = top || bottom ? liddedEye(w, h83, top, bottom) : capsule(w, h83);
+    const top = shape.top > 0 ? lidOf(-h84 / 2 + shape.top * h84, Math.tan(shape.topTilt * Math.PI / 180) * -inner, 0, w) : null;
+    const bottom = shape.bottom > 0 ? lidOf(h84 / 2 - shape.bottom * h84, Math.tan(shape.bottomTilt * Math.PI / 180) * -inner, shape.bottomCurve * h84, w) : null;
+    const points = top || bottom ? liddedEye(w, h84, top, bottom) : capsule(w, h84);
     for (let i = 0; i < points.length; i += 2) {
       points[i] += shape.dx * W2;
       points[i + 1] += shape.dy * H2;
@@ -21769,11 +21902,11 @@ var Avatar = class {
       const w = w0 * settle;
       let rest = dt2;
       while (rest > 0) {
-        const h83 = Math.min(rest, 1 / 240);
+        const h84 = Math.min(rest, 1 / 240);
         const a = w * w * (spring2.target - spring2.x) - 2 * zeta * w * spring2.v;
-        spring2.v += a * h83;
-        spring2.x += spring2.v * h83;
-        rest -= h83;
+        spring2.v += a * h84;
+        spring2.x += spring2.v * h84;
+        rest -= h84;
       }
       if (Math.abs(spring2.target - spring2.x) > 1e-3 || Math.abs(spring2.v) > 1e-3) moving = true;
       else {
@@ -22111,8 +22244,8 @@ function capsule2(a, b2, r) {
   const ba = sub(b2, a);
   return (p) => {
     const pa = sub(p, a);
-    const h83 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
-    return len(sub(pa, ba.map((v) => v * h83))) - r;
+    const h84 = Math.max(0, Math.min(1, dot(pa, ba) / dot(ba, ba)));
+    return len(sub(pa, ba.map((v) => v * h84))) - r;
   };
 }
 function roundCone(a, b2, r1, r2) {
@@ -22152,8 +22285,8 @@ var box2 = (cx, cy, hx, hy) => (x, y) => {
 };
 var circle2 = (cx, cy, r) => (x, y) => Math.hypot(x - cx, y - cy) - r;
 var smin = (k, ...parts) => (p) => parts.map((f) => f(p)).reduce((a, b2) => {
-  const h83 = Math.max(k - Math.abs(a - b2), 0) / k;
-  return Math.min(a, b2) - h83 * h83 * k / 4;
+  const h84 = Math.max(k - Math.abs(a - b2), 0) / k;
+  return Math.min(a, b2) - h84 * h84 * k / 4;
 });
 var clipBelow = (f, y) => (p) => Math.max(f(p), y - p[1]);
 function flatten(d) {
@@ -22294,8 +22427,8 @@ function polygonDistance(loops, x, y) {
       const [x2, y2] = loop2[a];
       const dx = x2 - x1;
       const dy = y2 - y1;
-      const h83 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
-      best = Math.min(best, Math.hypot(x - x1 - dx * h83, y - y1 - dy * h83));
+      const h84 = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(x - x1 - dx * h84, y - y1 - dy * h84));
       if (y1 > y !== y2 > y && x < x1 + (y - y1) * dx / dy) inside = !inside;
     }
   }
@@ -22421,8 +22554,8 @@ function createModels({ grid = 260 } = {}) {
         const outer = circle2(0.06, 0, 0.88)(x, y);
         const inner = circle2(-0.52, 0.24, 0.69)(x, y);
         const k = 0.14;
-        const h83 = Math.max(k - Math.abs(outer + inner), 0) / k;
-        return Math.max(outer, -inner) + h83 * h83 * k / 4;
+        const h84 = Math.max(k - Math.abs(outer + inner), 0) / k;
+        return Math.max(outer, -inner) + h84 * h84 * k / 4;
       }, 0.14, 0.22),
       eyes: [[0.14, -0.1], [0.48, -0.1]],
       eye: 0.82
@@ -26923,6 +27056,8 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     setTeamWorkspace: (path) => after(call2("team-workspace", { path })),
     deleteBot: (id) => after(call2("delete-bot", { id })),
     duplicateBot: (id) => after(call2("duplicate-bot", { id })),
+    saveTemplate: (template) => after(call2("template-save", template)),
+    deleteTemplate: (id) => after(call2("template-delete", { id })),
     setPrefs: (prefs) => after(call2("set-prefs", prefs)),
     setMain: (id, main = true, options = {}) => after(call2("set-main", { id, main, ...options })),
     updateRoom: (id, patch) => after(call2("update-room", { id, ...patch })),
@@ -27715,14 +27850,14 @@ var hslOf = (hex) => {
   if (hi === lo) return [0, 0, l];
   const d = hi - lo;
   const s = d / (1 - Math.abs(2 * l - 1));
-  const h83 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
-  return [h83 < 0 ? h83 + 360 : h83, s, l];
+  const h84 = hi === r ? 60 * ((g - b2) / d % 6) : hi === g ? 60 * ((b2 - r) / d + 2) : 60 * ((r - g) / d + 4);
+  return [h84 < 0 ? h84 + 360 : h84, s, l];
 };
-var hexOfHsl = (h83, s, l) => {
+var hexOfHsl = (h84, s, l) => {
   const c = (1 - Math.abs(2 * l - 1)) * s;
-  const x = c * (1 - Math.abs(h83 / 60 % 2 - 1));
+  const x = c * (1 - Math.abs(h84 / 60 % 2 - 1));
   const m = l - c / 2;
-  const rgb = h83 < 60 ? [c, x, 0] : h83 < 120 ? [x, c, 0] : h83 < 180 ? [0, c, x] : h83 < 240 ? [0, x, c] : h83 < 300 ? [x, 0, c] : [c, 0, x];
+  const rgb = h84 < 60 ? [c, x, 0] : h84 < 120 ? [x, c, 0] : h84 < 180 ? [0, c, x] : h84 < 240 ? [0, x, c] : h84 < 300 ? [x, 0, c] : [c, 0, x];
   return toHex(rgb.map((value) => (value + m) * 255));
 };
 var toward = (from, to, ratio) => toHex(channels(from).map((value, index) => value + (channels(to)[index] - value) * ratio));
@@ -28349,12 +28484,12 @@ function liveSprings(apply2) {
     fresh = false;
     last = stamp2;
     const steps = Math.ceil(dt2 * 240);
-    const h83 = dt2 / steps;
+    const h84 = dt2 / steps;
     let moving = false;
     for (const [key, value] of values) {
       for (let index = 0; index < steps; index += 1) {
-        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h83;
-        value.x += value.v * h83;
+        value.v += (-value.k * (value.x - value.to) - value.c * value.v) * h84;
+        value.x += value.v * h84;
       }
       if (Math.abs(value.x - value.to) < 0.05 && Math.abs(value.v) < 1) {
         value.x = value.to;
@@ -29326,6 +29461,14 @@ body[data-bt-layout=flat] .bt-claim{margin-left:0}
 .bt-bp-chip:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
 .bt-bp-chip[aria-pressed=true]{border-color:var(--bt-accent);background:color-mix(in srgb,var(--bt-accent) 12%,var(--bt-main));color:var(--bt-ink);font-weight:500}
 .bt-bp-chip:disabled{opacity:.45;cursor:default}
+.bt-bp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.bt-bp-actions{display:inline-flex;align-items:center;gap:10px}
+.bt-bp-link{padding:0;border:0;background:none;color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:16px;cursor:pointer;transition:color .12s ease}
+.bt-bp-link:hover:not(:disabled){color:var(--bt-ink);text-decoration:underline;text-underline-offset:2px}
+.bt-bp-link:disabled{opacity:.45;cursor:default}
+.bt-bp-save{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--bt-line);border-radius:10px;background:var(--bt-main)}
+.bt-bp-save-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bt-bp-save-row>.bt-input{flex:1 1 160px;min-width:0;height:30px}
 .bt-create-switch{padding:2px 0 0;border:0;min-height:0}
 .bt-create-advanced{gap:10px}
 .bt-create-expand{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:0;border:0;background:none;color:var(--bt-ink);text-align:left;cursor:pointer}
@@ -31369,6 +31512,7 @@ var ApiIcon = lineIcon(["M7 6.5L3.5 10 7 13.5", "M13 6.5L16.5 10 13 13.5", "M11 
 var ImIcon = lineIcon(["M6.5 3.5h7A1.5 1.5 0 0 1 15 5v10a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 5 15V5a1.5 1.5 0 0 1 1.5-1.5z", "M8 15.8h4", "M8 6.5h4A1 1 0 0 1 13 7.5v2a1 1 0 0 1-1 1h-2.5L8 12v-5.5A1 1 0 0 1 8 6.5z"]);
 var QueueIcon = lineIcon(["M4 6h12", "M4 10h12", "M4 14h8", "M14 12.5l2 1.5-2 1.5"]);
 var LayersIcon = lineIcon(["M10 3.5L3 7.25 10 11l7-3.75z", "M3 10.5L10 14.25l7-3.75", "M3 13.75L10 17.5l7-3.75"]);
+var TemplateIcon = lineIcon(["M4.5 4h11A1.5 1.5 0 0 1 17 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z", "M3 8h14", "M6.5 11.5h7", "M6.5 14h4.5"]);
 var BlocksIcon = lineIcon(["M3.5 3.5h5v5h-5z", "M3.5 11.5h5v5h-5z", "M11.5 11.5h5v5h-5z", "M14 3.5l2.5 2.5L14 8.5 11.5 6z"]);
 var SendIcon = lineIcon(["M16.8 3.5L9.5 10.8", "M16.8 3.5l-4.6 13-2.7-5.7-5.7-2.7z"]);
 var CompassIcon = lineIcon(["M10 3.25a6.75 6.75 0 1 1 0 13.5 6.75 6.75 0 0 1 0-13.5z", "M12.9 7.1l-1.7 4.1-4.1 1.7 1.7-4.1z"]);
@@ -38472,15 +38616,15 @@ function Me(e, n, t2, r) {
 }
 function Xn(e, n, t2, r) {
   let o = {}, i, s = 0, a = e.nodes(), l = function(c) {
-    let f = o[c.v], h83 = o[c.w];
-    if (!f || !h83) return;
+    let f = o[c.v], h84 = o[c.w];
+    if (!f || !h84) return;
     let g = t2(c);
-    f.distance + g < h83.distance && (o[c.w] = { distance: f.distance + g, predecessor: c.v }, i = true);
+    f.distance + g < h84.distance && (o[c.w] = { distance: f.distance + g, predecessor: c.v }, i = true);
   }, u = function() {
     a.forEach(function(c) {
       r(c).forEach(function(f) {
-        let h83 = f.v === c ? f.v : f.w, g = h83 === f.v ? f.w : f.v;
-        l({ v: h83, w: g });
+        let h84 = f.v === c ? f.v : f.w, g = h84 === f.v ? f.w : f.v;
+        l({ v: h84, w: g });
       });
     });
   };
@@ -38569,9 +38713,9 @@ function qn(e, n, t2, r) {
   let o = {}, i = new Pe(), s, a, l = function(u) {
     let d = u.v !== s ? u.v : u.w, c = o[d];
     if (!c) return;
-    let f = t2(u), h83 = a.distance + f;
+    let f = t2(u), h84 = a.distance + f;
     if (f < 0) throw new Error("dijkstra does not allow negative edge weights. Bad edge: " + u + " Weight: " + f);
-    h83 < c.distance && (c.distance = h83, c.predecessor = s, i.decrease(d, h83));
+    h84 < c.distance && (c.distance = h84, c.predecessor = s, i.decrease(d, h84));
   };
   for (e.nodes().forEach(function(u) {
     let d = u === n ? 0 : Number.POSITIVE_INFINITY;
@@ -38648,8 +38792,8 @@ function Qn(e, n, t2) {
       l && o.forEach(function(u) {
         let d = l[i], c = s[u], f = l[u];
         if (d && c && f) {
-          let h83 = d.distance + c.distance;
-          h83 < f.distance && (f.distance = h83, f.predecessor = c.predecessor);
+          let h84 = d.distance + c.distance;
+          h84 < f.distance && (f.distance = h84, f.predecessor = c.predecessor);
         }
       });
     });
@@ -38712,8 +38856,8 @@ function rt(e, n) {
   function a(d) {
     let c = d.v === s ? d.w : d.v, f = i.priority(c);
     if (f !== void 0) {
-      let h83 = n(d);
-      h83 < f && (o[c] = s, i.decrease(c, h83));
+      let h84 = n(d);
+      h84 < f && (o[c] = s, i.decrease(c, h84));
     }
   }
   if (e.nodeCount() === 0) return r;
@@ -38881,7 +39025,7 @@ function He(e, n) {
 }
 var V = "\0";
 function ee(e, n, t2) {
-  var u, d, c, f, h83, g;
+  var u, d, c, f, h84, g;
   if (!(e && n && t2 && n.dummy === "edge" && t2.dummy === "edge" && n.edgeObj && t2.edgeObj && e[n.edgeObj.v] && e[t2.edgeObj.v] && e[n.edgeObj.w] && e[t2.edgeObj.w])) return 0;
   let r = true;
   n.edgeObj.w === t2.edgeObj.w && (r = false);
@@ -38893,7 +39037,7 @@ function ee(e, n, t2) {
     return ((L = m[1].edgeObj) == null ? void 0 : L.v) === t2.edgeObj.v && ((y = m[1].edgeObj) == null ? void 0 : y.w) === t2.edgeObj.w && m[1].rank === o;
   });
   if (!i || !s) return 0;
-  let a = (h83 = i[1].order) != null ? h83 : NaN, l = (g = s[1].order) != null ? g : NaN;
+  let a = (h84 = i[1].order) != null ? h84 : NaN, l = (g = s[1].order) != null ? g : NaN;
   return isNaN(a - l) ? 0 : a - l;
 }
 var ue = "3.1.4";
@@ -39113,11 +39257,11 @@ function nn(e, n, t2) {
   s || (i = false, s = n.edge(o, t2)), a = s.weight;
   let l = n.inEdges(t2) || [], u = n.outEdges(t2) || [], d = l.length, c = d + u.length;
   for (let f = 0; f < c; f++) {
-    let h83 = f < d ? l[f] : u[f - d], g = h83.v === t2;
-    if (f >= d && h83.w === t2) continue;
-    let m = g ? h83.w : h83.v;
+    let h84 = f < d ? l[f] : u[f - d], g = h84.v === t2;
+    if (f >= d && h84.w === t2) continue;
+    let m = g ? h84.w : h84.v;
     if (m !== o) {
-      let L = g === i, y = n.edge(h83).weight;
+      let L = g === i, y = n.edge(h84).weight;
       a += L ? y : -y;
       let b2 = e.edge(t2, m);
       if (b2) {
@@ -39247,7 +39391,7 @@ function cn(e, n, t2, r, o, i, s) {
   e.setParent(l, s), d.borderTop = l, e.setParent(u, s), d.borderBottom = u, a.forEach((f) => {
     var b2;
     cn(e, n, t2, r, o, i, f);
-    let h83 = e.node(f), g = h83.borderTop ? h83.borderTop : f, m = h83.borderBottom ? h83.borderBottom : f, L = h83.borderTop ? r : 2 * r, y = g !== m ? 1 : o - ((b2 = i[s]) != null ? b2 : 0) + 1;
+    let h84 = e.node(f), g = h84.borderTop ? h84.borderTop : f, m = h84.borderBottom ? h84.borderBottom : f, L = h84.borderTop ? r : 2 * r, y = g !== m ? 1 : o - ((b2 = i[s]) != null ? b2 : 0) + 1;
     e.setEdge(l, g, { weight: L, minlen: y, nestingEdge: true }), e.setEdge(m, u, { weight: L, minlen: y, nestingEdge: true });
   }), e.parent(s) || e.setEdge(n, l, { weight: 0, minlen: o + ((c = i[s]) != null ? c : 0) });
 }
@@ -39333,8 +39477,8 @@ function Le(e, n = null) {
   }
   r.sort((d, c) => e.node(d).rank - e.node(c).rank).forEach(a);
   function u(d, c) {
-    let f = e.node(d), h83 = e.node(c);
-    return ee(n, f, h83);
+    let f = e.node(d), h84 = e.node(c);
+    return ee(n, f, h84);
   }
   return s;
 }
@@ -39410,17 +39554,17 @@ function Yt(e, n) {
 function Ge(e, n, t2, r, o) {
   let i = {}, s = null, a = null, l = o;
   typeof n == "boolean" ? (l = n, i = {}) : n && (i = n, s = t2 != null ? t2 : null, a = r != null ? r : null);
-  let u = ze(e, (y) => Object.hasOwn(y, "barycenter")), d = u.lhs, c = u.rhs.sort((y, b2) => b2.i - y.i), f = [], h83 = 0, g = 0, m = 0;
+  let u = ze(e, (y) => Object.hasOwn(y, "barycenter")), d = u.lhs, c = u.rhs.sort((y, b2) => b2.i - y.i), f = [], h84 = 0, g = 0, m = 0;
   d.sort(Bt(a, s, !!l));
   for (let [y, b2] of Object.entries(i)) {
     let p = d.findIndex((E) => E.vs[0] === y);
     d.splice(p + 1, 0, b2);
   }
   m = Ln(f, c, m), d.forEach((y) => {
-    m += y.vs.length, f.push(y.vs), h83 += y.barycenter * y.weight, g += y.weight, m = Ln(f, c, m);
+    m += y.vs.length, f.push(y.vs), h84 += y.barycenter * y.weight, g += y.weight, m = Ln(f, c, m);
   });
   let L = { vs: f.flat(1) };
-  return g && (L.barycenter = h83 / g, L.weight = g), L;
+  return g && (L.barycenter = h84 / g, L.weight = g), L;
 }
 function Ln(e, n, t2) {
   let r;
@@ -39451,18 +39595,18 @@ function te(e, n, t2, r, o) {
       c[v.v] = x, Object.hasOwn(x, "barycenter") && Xt(v, x);
     }
   });
-  let h83 = Ne(f, t2);
-  Wt(h83, c);
+  let h84 = Ne(f, t2);
+  Wt(h84, c);
   let g = {}, m = false;
-  for (let v = 0; v < h83.length; v++) for (let x = v + 1; x < h83.length; x++) if (!(!h83[v] || !h83[x] || !((y = h83[v]) != null && y.barycenter) || !((b2 = h83[x]) != null && b2.barycenter)) && ((p = h83[v]) == null ? void 0 : p.barycenter) === h83[x].barycenter) {
-    let G = (w = (E = h83[v]) == null ? void 0 : E.vs[0]) != null ? w : "", N = (_ = (k = h83[x]) == null ? void 0 : k.vs[0]) != null ? _ : "", C = e.node(G), B = e.node(N);
+  for (let v = 0; v < h84.length; v++) for (let x = v + 1; x < h84.length; x++) if (!(!h84[v] || !h84[x] || !((y = h84[v]) != null && y.barycenter) || !((b2 = h84[x]) != null && b2.barycenter)) && ((p = h84[v]) == null ? void 0 : p.barycenter) === h84[x].barycenter) {
+    let G = (w = (E = h84[v]) == null ? void 0 : E.vs[0]) != null ? w : "", N = (_ = (k = h84[x]) == null ? void 0 : k.vs[0]) != null ? _ : "", C = e.node(G), B = e.node(N);
     if (C.dummy === "edge" && B.dummy === "edge" && ((O = C.edgeObj) == null ? void 0 : O.v) === ((j = B.edgeObj) == null ? void 0 : j.v) && ((R = C.edgeObj) == null ? void 0 : R.w) === ((I = B.edgeObj) == null ? void 0 : I.w)) if (C.edgeLabel.reversed) {
-      g[N] = h83[v], h83.splice(v, 1), v--;
+      g[N] = h84[v], h84.splice(v, 1), v--;
       break;
-    } else g[G] || (g[G] = h83[x], h83.splice(x, 1), x--);
+    } else g[G] || (g[G] = h84[x], h84.splice(x, 1), x--);
     else m = true;
   }
-  let L = Ge(h83, g, i, e, s);
+  let L = Ge(h84, g, i, e, s);
   if (u && d) {
     L.vs = [u, L.vs, d].flat(1);
     let v = e.predecessors(u);
@@ -39490,8 +39634,8 @@ function ve(e, n, t2, r) {
       i.setNode(s), i.setParent(s, l || o);
       let u = e[t2](s);
       u && u.forEach((d) => {
-        let c = d.v === s ? d.w : d.v, f = i.edge(c, s), h83 = f !== void 0 ? f.weight : 0;
-        i.setEdge(c, s, { weight: e.edge(d).weight + h83 });
+        let c = d.v === s ? d.w : d.v, f = i.edge(c, s), h84 = f !== void 0 ? f.weight : 0;
+        i.setEdge(c, s, { weight: e.edge(d).weight + h84 });
       }), Object.hasOwn(a, "minRank") && i.setNode(s, { borderLeft: a.borderLeft[n], borderRight: a.borderRight[n] });
     }
   }), i;
@@ -39557,14 +39701,14 @@ function qt(e, n) {
   function r(o, i) {
     let s = 0, a = 0, l = o.length, u = i[i.length - 1];
     return i.forEach((d, c) => {
-      let f = Ut(e, d), h83 = f ? e.node(f).order : l;
+      let f = Ut(e, d), h84 = f ? e.node(f).order : l;
       (f || d === u) && (i.slice(a, c + 1).forEach((g) => {
         let m = e.predecessors(g);
         m && m.forEach((L) => {
           let y = e.node(L), b2 = y.order;
-          (b2 < s || h83 < b2) && !(y.dummy && e.node(g).dummy) && Gn(t2, L, g);
+          (b2 < s || h84 < b2) && !(y.dummy && e.node(g).dummy) && Gn(t2, L, g);
         });
-      }), a = c + 1, s = h83);
+      }), a = c + 1, s = h84);
     }), i;
   }
   return n.length && n.reduce(r), t2;
@@ -39578,26 +39722,26 @@ function $t(e, n) {
   if (!e.nodes().some(r)) return t2;
   function i(a, l, u, d, c) {
     D(l, u).forEach((f) => {
-      let h83 = a[f];
-      if (h83 !== void 0 && e.node(h83).dummy) {
-        let g = e.predecessors(h83);
+      let h84 = a[f];
+      if (h84 !== void 0 && e.node(h84).dummy) {
+        let g = e.predecessors(h84);
         g && g.forEach((m) => {
           if (m === void 0) return;
           let L = e.node(m);
-          L.dummy && (L.order < d || L.order > c) && Gn(t2, m, h83);
+          L.dummy && (L.order < d || L.order > c) && Gn(t2, m, h84);
         });
       }
     });
   }
   function s(a, l) {
     let u = -1, d = -1, c = 0;
-    return l.forEach((f, h83) => {
+    return l.forEach((f, h84) => {
       if (r(f)) {
         let g = e.predecessors(f);
         if (g && g.length) {
           let m = g[0];
           if (m === void 0) return;
-          d = e.node(m).order, i(l, c, h83, u, d), c = h83, u = d;
+          d = e.node(m).order, i(l, c, h84, u, d), c = h84, u = d;
         }
       }
       i(l, c, l.length, d, a.length);
@@ -39634,8 +39778,8 @@ function Kt(e, n, t2, r, o) {
       i[u] = u, s[u] = u, a[u] = d;
     });
   }), n.forEach((l) => {
-    let u = -1, d = -1, c = false, f = l, h83 = l.findIndex((g) => (o == null ? void 0 : o.includes(g)) || Nn(g, e, o));
-    h83 > 0 && (f = [l[h83], ...l.slice(0, h83), ...l.slice(h83 + 1)], c = true), f.forEach((g) => {
+    let u = -1, d = -1, c = false, f = l, h84 = l.findIndex((g) => (o == null ? void 0 : o.includes(g)) || Nn(g, e, o));
+    h84 > 0 && (f = [l[h84], ...l.slice(0, h84), ...l.slice(h84 + 1)], c = true), f.forEach((g) => {
       var L;
       let m = r(g);
       if (m && m.length) {
@@ -39659,10 +39803,10 @@ function Kt(e, n, t2, r, o) {
 }
 function Qt(e, n, t2, r, o = false) {
   let i = {}, s = Zt(e, n, t2, o), a = o ? "borderLeft" : "borderRight";
-  function l(h83, g) {
+  function l(h84, g) {
     let m = s.nodes().slice(), L = {}, y = m.pop();
     for (; y; ) {
-      if (L[y]) h83(y);
+      if (L[y]) h84(y);
       else {
         L[y] = true, m.push(y);
         for (let b2 of g(y)) m.push(b2);
@@ -39670,33 +39814,33 @@ function Qt(e, n, t2, r, o = false) {
       y = m.pop();
     }
   }
-  function u(h83) {
-    let g = s.inEdges(h83);
-    g ? i[h83] = g.reduce((m, L) => {
+  function u(h84) {
+    let g = s.inEdges(h84);
+    g ? i[h84] = g.reduce((m, L) => {
       var p;
       let y = (p = i[L.v]) != null ? p : 0, b2 = s.edge(L);
       return Math.max(m, y + (b2 !== void 0 ? b2 : 0));
-    }, 0) : i[h83] = 0;
+    }, 0) : i[h84] = 0;
   }
-  function d(h83) {
-    let g = s.outEdges(h83), m = Number.POSITIVE_INFINITY;
+  function d(h84) {
+    let g = s.outEdges(h84), m = Number.POSITIVE_INFINITY;
     g && (m = g.reduce((y, b2) => {
       let p = i[b2.w], E = s.edge(b2);
       return Math.min(y, (p !== void 0 ? p : 0) - (E !== void 0 ? E : 0));
     }, Number.POSITIVE_INFINITY));
-    let L = e.node(h83);
-    m !== Number.POSITIVE_INFINITY && L.borderType !== a && (i[h83] = Math.max(i[h83] !== void 0 ? i[h83] : 0, m));
+    let L = e.node(h84);
+    m !== Number.POSITIVE_INFINITY && L.borderType !== a && (i[h84] = Math.max(i[h84] !== void 0 ? i[h84] : 0, m));
   }
-  function c(h83) {
-    return s.predecessors(h83) || [];
+  function c(h84) {
+    return s.predecessors(h84) || [];
   }
-  function f(h83) {
-    return s.successors(h83) || [];
+  function f(h84) {
+    return s.successors(h84) || [];
   }
-  return l(u, c), l(d, f), Object.keys(r).forEach((h83) => {
+  return l(u, c), l(d, f), Object.keys(r).forEach((h84) => {
     var m;
-    let g = t2[h83];
-    g !== void 0 && (i[h83] = (m = i[g]) != null ? m : 0);
+    let g = t2[h84];
+    g !== void 0 && (i[h84] = (m = i[g]) != null ? m : 0);
   }), i;
 }
 function Zt(e, n, t2, r) {
@@ -39888,15 +40032,15 @@ function In(e, n, t2) {
   e.edges().forEach((b2) => {
     (d.has(b2.v) || d.has(b2.w)) && f.push({ edge: b2, label: e.edge(b2) });
   });
-  let h83 = /* @__PURE__ */ new Map();
+  let h84 = /* @__PURE__ */ new Map();
   d.forEach((b2) => {
     let p = e.parent(b2);
-    h83.set(b2, typeof p == "string" ? p : void 0);
+    h84.set(b2, typeof p == "string" ? p : void 0);
   }), u.forEach((b2, p) => {
     let E = e.node(p), w = [];
     b2.forEach((O) => {
       let j = e.node(O);
-      j && (w.push({ id: O, node: j, parent: h83.get(O) }), e.removeNode(O));
+      j && (w.push({ id: O, node: j, parent: h84.get(O) }), e.removeNode(O));
     });
     let k = f.filter(({ edge: O }) => b2.includes(O.v) || b2.includes(O.w)), _ = o[p];
     E && (i.push({ clusterId: p, subgraph: E._dagreClusterSubgraph, bounds: _, children: b2, removedNodes: w, removedEdges: k }), E.width = _.width, E.height = _.height);
@@ -40015,8 +40159,8 @@ function pr(e) {
 function mr(e) {
   let n = Number.POSITIVE_INFINITY, t2 = 0, r = Number.POSITIVE_INFINITY, o = 0, i = e.graph(), s = i.marginx || 0, a = i.marginy || 0;
   function l(u) {
-    let d = u.x, c = u.y, f = u.width, h83 = u.height;
-    n = Math.min(n, d - f / 2), t2 = Math.max(t2, d + f / 2), r = Math.min(r, c - h83 / 2), o = Math.max(o, c + h83 / 2);
+    let d = u.x, c = u.y, f = u.width, h84 = u.height;
+    n = Math.min(n, d - f / 2), t2 = Math.max(t2, d + f / 2), r = Math.min(r, c - h84 / 2), o = Math.max(o, c + h84 / 2);
   }
   e.nodes().forEach((u) => l(e.node(u))), e.edges().forEach((u) => {
     let d = e.edge(u);
@@ -40090,8 +40234,8 @@ function vr(e) {
   e.nodes().forEach((n) => {
     let t2 = e.node(n), r = (o) => typeof o == "number" && isFinite(o);
     if (t2.dummy === "selfedge") {
-      let o = t2, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t2.x) ? t2.x : s, c = r(t2.y) ? t2.y : a, f = l / 2, h83 = u / 2;
-      o.edgeLabel.points = [{ x: d + f, y: c - h83 }, { x: d + f, y: c - h83 }, { x: d, y: c }, { x: d - f, y: c + h83 }, { x: d - f, y: c + h83 }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
+      let o = t2, i = e.node(o.e.v), s = r(i == null ? void 0 : i.x) ? i.x : 0, a = r(i == null ? void 0 : i.y) ? i.y : 0, l = r(i == null ? void 0 : i.width) ? i.width : 0, u = r(i == null ? void 0 : i.height) ? i.height : 0, d = r(t2.x) ? t2.x : s, c = r(t2.y) ? t2.y : a, f = l / 2, h84 = u / 2;
+      o.edgeLabel.points = [{ x: d + f, y: c - h84 }, { x: d + f, y: c - h84 }, { x: d, y: c }, { x: d - f, y: c + h84 }, { x: d - f, y: c + h84 }, { x: d, y: c }, { x: d, y: c }], o.edgeLabel.x = d, o.edgeLabel.y = c, e.setEdge(o.e, o.edgeLabel), e.removeNode(n);
     } else t2 && Array.isArray(t2.selfEdges) && t2.selfEdges.forEach((o) => {
       if (!Array.isArray(o.label.points) || o.label.points.length !== 7) {
         let i = r(t2.x) ? t2.x : 0, s = r(t2.y) ? t2.y : 0, a = r(t2.width) ? t2.width : 0, l = r(t2.height) ? t2.height : 0, u = a / 2, d = l / 2;
@@ -73007,6 +73151,122 @@ function ApprovalSettings({ target, group = false, roster, Card }) {
   );
 }
 
+// src/shared/bot-templates.js
+var TEMPLATE_NAME_MAX = 40;
+var TEMPLATE_ROLE_MAX = 24;
+var TEMPLATE_INSTRUCTIONS_MAX = 8e3;
+var TEMPLATE_MAX_COUNT = 100;
+var STARTER_BOT_TEMPLATES = Object.freeze([
+  Object.freeze({
+    id: "asset-manager",
+    name: "Asset manager",
+    role: "Asset manager",
+    instructions: "Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.",
+    seed: true
+  }),
+  Object.freeze({
+    id: "researcher",
+    name: "Researcher",
+    role: "Researcher",
+    instructions: "Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.",
+    seed: true
+  }),
+  Object.freeze({
+    id: "task-dispatcher",
+    name: "Task dispatcher",
+    role: "Task dispatcher",
+    instructions: "Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.",
+    seed: true
+  })
+]);
+function defaultBotTemplates() {
+  return STARTER_BOT_TEMPLATES.map((entry) => ({ ...entry }));
+}
+function sanitizeBotTemplates(raw) {
+  if (!Array.isArray(raw)) return defaultBotTemplates();
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const item of raw) {
+    if (out.length >= TEMPLATE_MAX_COUNT) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    if (!id || id === "blank" || seen.has(id)) continue;
+    const name = typeof item.name === "string" ? item.name.replace(/\s+/g, " ").trim().slice(0, TEMPLATE_NAME_MAX) : "";
+    if (!name) continue;
+    const role = typeof item.role === "string" ? item.role.trim().slice(0, TEMPLATE_ROLE_MAX) : "";
+    const instructions = typeof item.instructions === "string" ? item.instructions.trim().slice(0, TEMPLATE_INSTRUCTIONS_MAX) : "";
+    seen.add(id);
+    out.push({
+      id,
+      name,
+      role,
+      instructions,
+      ...item.seed === true ? { seed: true } : {}
+    });
+  }
+  return out;
+}
+function suggestTemplateName(baseName, existingNames = []) {
+  const base = String(baseName ?? "").replace(/\s+/g, " ").trim().slice(0, TEMPLATE_NAME_MAX);
+  if (!base) return "";
+  const taken = new Set(existingNames.map((name) => String(name ?? "").trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; n <= TEMPLATE_MAX_COUNT + 2; n += 1) {
+    const suffix = ` ${n}`;
+    const candidate = `${base.slice(0, Math.max(1, TEMPLATE_NAME_MAX - suffix.length)).trimEnd()}${suffix}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+  return base;
+}
+
+// src/client/bot-templates.js
+init_i18n();
+function starterCopy() {
+  return {
+    "asset-manager": {
+      name: t("Asset manager"),
+      role: t("Asset manager"),
+      instructions: t("Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.")
+    },
+    researcher: {
+      name: t("Researcher"),
+      role: t("Researcher"),
+      instructions: t("Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.")
+    },
+    "task-dispatcher": {
+      name: t("Task dispatcher"),
+      role: t("Task dispatcher"),
+      instructions: t("Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.")
+    }
+  };
+}
+function blankBotTemplate() {
+  return { id: "blank", name: t("Blank"), role: "", instructions: "", blank: true };
+}
+function resolveBotTemplate(template) {
+  if (!template) return blankBotTemplate();
+  const copy = template.seed === true ? starterCopy()[template.id] : void 0;
+  if (copy) {
+    return { id: template.id, name: copy.name, role: copy.role, instructions: copy.instructions, seed: true };
+  }
+  return {
+    id: template.id,
+    name: String(template.name ?? ""),
+    role: String(template.role ?? ""),
+    instructions: String(template.instructions ?? "")
+  };
+}
+function savedTemplatesForRoster(roster) {
+  const source = Array.isArray(roster?.templates) ? roster.templates : STARTER_BOT_TEMPLATES;
+  return source.map(resolveBotTemplate);
+}
+function botTemplatesForRoster(roster) {
+  return [blankBotTemplate(), ...savedTemplatesForRoster(roster)];
+}
+function botTemplates(roster) {
+  return botTemplatesForRoster(roster);
+}
+
 // src/client/bot-settings.js
 var import_react74 = require("react");
 init_i18n();
@@ -73214,7 +73474,27 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
   const [editing, setEditing] = (0, import_react74.useState)(false);
   const [editorShown, editorLeaving] = useLinger(editing && !readOnly, 120);
   const [confirming, setConfirming] = (0, import_react74.useState)(false);
+  const [tplOpen, setTplOpen] = (0, import_react74.useState)(false);
+  const [tplName, setTplName] = (0, import_react74.useState)("");
+  const [tplBusy, setTplBusy] = (0, import_react74.useState)(false);
+  const [tplError, setTplError] = (0, import_react74.useState)("");
+  const [tplSaved, setTplSaved] = (0, import_react74.useState)(false);
+  const tplSavedTimer = (0, import_react74.useRef)(0);
   const closeEditor = (0, import_react74.useCallback)(() => setEditing(false), []);
+  (0, import_react74.useEffect)(() => {
+    setTplOpen(false);
+    setTplName("");
+    setTplBusy(false);
+    setTplError("");
+    setTplSaved(false);
+    if (tplSavedTimer.current) {
+      clearTimeout(tplSavedTimer.current);
+      tplSavedTimer.current = 0;
+    }
+  }, [bot.id]);
+  (0, import_react74.useEffect)(() => () => {
+    if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current);
+  }, []);
   (0, import_react74.useEffect)(() => {
     if (!confirming) return void 0;
     const timer3 = setTimeout(() => setConfirming(false), 4e3);
@@ -73225,6 +73505,48 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
   const isTile = roster.mainBotId === bot.id;
   const save = (patch) => readOnly ? void 0 : run2(actions.updateBot(bot.id, patch));
   const duplicate = () => readOnly ? void 0 : run2(actions.duplicateBot(bot.id).then((copy) => actions.openSession(copy.id)));
+  const hasTemplateContent = Boolean((bot.role ?? "").trim() || (bot.instructions ?? "").trim());
+  const toggleSaveTemplate = () => {
+    if (readOnly || !hasTemplateContent) return;
+    if (tplOpen) {
+      setTplOpen(false);
+      setTplError("");
+      return;
+    }
+    const existing = savedTemplatesForRoster(roster).map((item) => item.name);
+    setTplName(suggestTemplateName((bot.role ?? "").trim() || (bot.name ?? "").trim(), existing));
+    setTplError("");
+    setTplSaved(false);
+    setTplOpen(true);
+  };
+  const commitSaveTemplate = async () => {
+    if (readOnly || tplBusy) return;
+    const cleanName = tplName.trim();
+    const cleanRole = (bot.role ?? "").trim();
+    const cleanInstructions = (bot.instructions ?? "").trim();
+    if (!cleanName) {
+      setTplError(t("Enter a template name"));
+      return;
+    }
+    if (!cleanRole && !cleanInstructions) {
+      setTplError(t("Enter a label or instructions for the template"));
+      return;
+    }
+    setTplError("");
+    setTplBusy(true);
+    try {
+      await actions.saveTemplate({ name: cleanName, role: cleanRole, instructions: cleanInstructions });
+      setTplOpen(false);
+      setTplName("");
+      setTplSaved(true);
+      if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current);
+      tplSavedTimer.current = setTimeout(() => setTplSaved(false), 3e3);
+    } catch (failure) {
+      setTplError(failure?.message ?? String(failure));
+    } finally {
+      setTplBusy(false);
+    }
+  };
   const remove = () => {
     if (readOnly) return;
     if (confirming) void run2(actions.deleteBot(bot.id));
@@ -73350,6 +73672,59 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
         (0, import_react74.createElement)("span", { className: "bt-set-copy" }, (0, import_react74.createElement)("span", { className: "bt-bs-label" }, t("Duplicate")), (0, import_react74.createElement)("span", { className: "bt-set-hint" }, t("A copy with the same job and model, and fresh memory."))),
         (0, import_react74.createElement)("span", { className: "bt-chevron" }, (0, import_react74.createElement)(ChevronRightIcon))
       ),
+      (0, import_react74.createElement)(
+        "button",
+        { type: "button", className: "bt-set-row bt-bs-row", disabled: readOnly || !hasTemplateContent, "aria-expanded": tplOpen && !readOnly, onClick: toggleSaveTemplate },
+        (0, import_react74.createElement)(
+          "span",
+          { className: "bt-set-copy" },
+          (0, import_react74.createElement)("span", { className: "bt-bs-label" }, t("Save as template")),
+          (0, import_react74.createElement)("span", { className: "bt-set-hint" }, tplSaved ? t("Template saved") : !hasTemplateContent ? t("Add a label or instructions first.") : t("Save this Bot’s label and instructions as a reusable template."))
+        ),
+        (0, import_react74.createElement)("span", { className: "bt-chevron" }, (0, import_react74.createElement)(ChevronRightIcon))
+      ),
+      tplOpen && !readOnly ? (0, import_react74.createElement)(
+        "div",
+        { className: "bt-bs-tpl-form" },
+        (0, import_react74.createElement)(
+          "div",
+          { className: "bt-bs-tpl-row" },
+          (0, import_react74.createElement)("input", {
+            className: "bt-input",
+            value: tplName,
+            maxLength: TEMPLATE_NAME_MAX,
+            disabled: tplBusy,
+            placeholder: t("Template name"),
+            "aria-label": t("Template name"),
+            onChange: (event) => setTplName(event.target.value),
+            onKeyDown: (event) => {
+              if (isImeComposing(event)) return;
+              if (event.key === "Enter") {
+                event.preventDefault?.();
+                event.stopPropagation?.();
+                event.nativeEvent?.stopPropagation?.();
+                void commitSaveTemplate();
+              } else if (event.key === "Escape") {
+                event.preventDefault?.();
+                event.stopPropagation?.();
+                event.nativeEvent?.stopPropagation?.();
+                setTplOpen(false);
+                setTplError("");
+              }
+            }
+          }),
+          (0, import_react74.createElement)(
+            "div",
+            { className: "bt-bs-tpl-actions" },
+            (0, import_react74.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: tplBusy, onClick: () => {
+              setTplOpen(false);
+              setTplError("");
+            } }, t("Cancel")),
+            (0, import_react74.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: !tplName.trim() || tplBusy, onClick: () => void commitSaveTemplate() }, t("Save template"))
+          )
+        ),
+        tplError ? (0, import_react74.createElement)("span", { className: "bt-danger bt-set-hint", role: "alert" }, tplError) : null
+      ) : null,
       isMainBot ? null : (0, import_react74.createElement)(
         "button",
         { type: "button", className: "bt-set-row bt-bs-row bt-bs-danger", disabled: readOnly, "data-confirm": confirming || void 0, onClick: remove },
@@ -73412,6 +73787,10 @@ label.bt-bs-row{cursor:text}
 .bt-bs-danger .bt-bs-label{color:var(--bt-danger)}
 .bt-bs-danger[data-confirm]{background:color-mix(in srgb,var(--bt-danger) 8%,transparent)}
 .bt-bs-danger[data-confirm]:hover{background:color-mix(in srgb,var(--bt-danger) 12%,transparent)}
+.bt-bs-tpl-form{display:flex;flex-direction:column;gap:8px;padding:10px 16px 12px;border-top:.5px solid var(--bt-line);background:var(--bt-hover)}
+.bt-bs-tpl-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bt-bs-tpl-row>.bt-input{flex:1 1 160px;min-width:0;height:30px}
+.bt-bs-tpl-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
 .bt-switch{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--bt-line-2);cursor:pointer;transition:background-color .2s ease}
 .bt-switch[aria-checked=true]{background:var(--bt-accent)}
 .bt-switch:disabled{opacity:.45;cursor:default}
@@ -73441,56 +73820,6 @@ label.bt-bs-row{cursor:text}
 }
 @media (prefers-reduced-motion:reduce){.bt-switch,.bt-switch-knob{transition:none}.bt-avedit :is(.bt-shapes,.bt-colors,.bt-dropzone){animation:none}}
 `;
-
-// src/client/bot-templates.js
-init_i18n();
-function botTemplates() {
-  return [
-    { id: "blank", name: t("Blank"), role: "", instructions: "" },
-    {
-      id: "product-manager",
-      name: t("Product manager"),
-      role: t("Product manager"),
-      instructions: t("Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.")
-    },
-    {
-      id: "architect",
-      name: t("Architect"),
-      role: t("Architect"),
-      instructions: t("Compare architecture and technology options. Review interfaces, trade-offs, and migration risks.")
-    },
-    {
-      id: "software-engineer",
-      name: t("Software engineer"),
-      role: t("Software engineer"),
-      instructions: t("Implement features and fix bugs. Follow project conventions and verify changes with tests.")
-    },
-    {
-      id: "code-reviewer",
-      name: t("Code review"),
-      role: t("Code reviewer"),
-      instructions: t("Review code for bugs, edge cases, security risks, performance issues, and missing tests. Report file paths, line numbers, and suggested fixes.")
-    },
-    {
-      id: "test-engineer",
-      name: t("Test engineer"),
-      role: t("Test engineer"),
-      instructions: t("Design test cases, automate key scenarios, and run regression tests. Document steps to reproduce failures.")
-    },
-    {
-      id: "researcher",
-      name: t("Researcher"),
-      role: t("Researcher"),
-      instructions: t("Check primary sources, compare alternatives, and cite the evidence for your conclusions.")
-    },
-    {
-      id: "copywriter",
-      name: t("Copywriting"),
-      role: t("Copywriter"),
-      instructions: t("Write and edit copy for the intended audience. Polish wording and tone while preserving factual accuracy.")
-    }
-  ];
-}
 
 // src/client/permission-picker.js
 var import_react75 = require("react");
@@ -73719,8 +74048,19 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const [instructions, setInstructions] = (0, import_react76.useState)("");
   const [workDir, setWorkDir] = (0, import_react76.useState)("");
   const [extraDirs, setExtraDirs] = (0, import_react76.useState)([]);
-  const templates = botTemplates();
+  const readOnly = Boolean(roster?.readOnly);
+  const templates = botTemplatesForRoster(roster);
+  const savedTemplates = savedTemplatesForRoster(roster);
   const [applied, setApplied] = (0, import_react76.useState)(templates[0]);
+  const [tplOpen, setTplOpen] = (0, import_react76.useState)(false);
+  const [tplName, setTplName] = (0, import_react76.useState)("");
+  const [tplBusy, setTplBusy] = (0, import_react76.useState)(false);
+  const [tplError, setTplError] = (0, import_react76.useState)("");
+  const [tplSaved, setTplSaved] = (0, import_react76.useState)(false);
+  const tplSavedTimer = (0, import_react76.useRef)(0);
+  (0, import_react76.useEffect)(() => () => {
+    if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current);
+  }, []);
   const [isMain, setIsMain] = (0, import_react76.useState)(false);
   const [advancedOpen, setAdvancedOpen] = (0, import_react76.useState)(false);
   const [permission, setPermission] = (0, import_react76.useState)(void 0);
@@ -73753,6 +74093,57 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
     setApplied(template);
     setRole(template.role);
     setInstructions(template.instructions);
+    setTplError("");
+  };
+  const canSaveTemplate = !readOnly && typeof actions?.saveTemplate === "function";
+  const hasTemplateContent = Boolean(role.trim() || instructions.trim());
+  const openSaveTemplate = () => {
+    if (!canSaveTemplate || !hasTemplateContent || busy || tplBusy) return;
+    if (tplOpen) {
+      setTplOpen(false);
+      setTplError("");
+      return;
+    }
+    setTplName(suggestTemplateName(role.trim() || name.trim(), savedTemplates.map((item) => item.name)));
+    setTplError("");
+    setTplSaved(false);
+    setTplOpen(true);
+  };
+  const closeSaveTemplate = () => {
+    setTplOpen(false);
+    setTplError("");
+  };
+  const commitSaveTemplate = async () => {
+    if (!canSaveTemplate || tplBusy) return;
+    const cleanName = tplName.trim();
+    const cleanRole = role.trim();
+    const cleanInstructions = instructions.trim();
+    if (!cleanName) {
+      setTplError(t("Enter a template name"));
+      return;
+    }
+    if (!cleanRole && !cleanInstructions) {
+      setTplError(t("Enter a label or instructions for the template"));
+      return;
+    }
+    setTplError("");
+    setTplBusy(true);
+    try {
+      const saved = await actions.saveTemplate({ name: cleanName, role: cleanRole, instructions: cleanInstructions });
+      const active = saved && typeof saved === "object" && saved.id ? { id: saved.id, name: saved.name ?? cleanName, role: saved.role ?? cleanRole, instructions: saved.instructions ?? cleanInstructions } : { id: cleanName, name: cleanName, role: cleanRole, instructions: cleanInstructions };
+      setApplied(active);
+      setRole(active.role);
+      setInstructions(active.instructions);
+      setTplOpen(false);
+      setTplName("");
+      setTplSaved(true);
+      if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current);
+      tplSavedTimer.current = setTimeout(() => setTplSaved(false), 2500);
+    } catch (failure) {
+      setTplError(failure?.message ?? String(failure));
+    } finally {
+      setTplBusy(false);
+    }
   };
   const sharedId = (item) => `${item.builtin ? "builtin" : "custom"}:${item.name}`;
   const draftIds = [...dshAccess.selected ?? [], ...availableCaps.filter((item) => capabilityModeOf(item.name) !== "off").map(sharedId)];
@@ -73887,7 +74278,28 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
       (0, import_react76.createElement)(
         "div",
         { className: "bt-field" },
-        (0, import_react76.createElement)("span", { className: "bt-field-label" }, t("Template")),
+        (0, import_react76.createElement)(
+          "div",
+          { className: "bt-bp-head" },
+          (0, import_react76.createElement)("span", { className: "bt-field-label" }, t("Template")),
+          (0, import_react76.createElement)(
+            "div",
+            { className: "bt-bp-actions" },
+            canSaveTemplate ? (0, import_react76.createElement)("button", {
+              type: "button",
+              className: "bt-bp-link",
+              disabled: busy || tplBusy || !hasTemplateContent,
+              "aria-expanded": tplOpen,
+              onClick: openSaveTemplate
+            }, t("Save as template")) : null,
+            typeof actions?.openSettings === "function" ? (0, import_react76.createElement)("button", {
+              type: "button",
+              className: "bt-bp-link",
+              disabled: busy,
+              onClick: () => actions.openSettings("templates")
+            }, t("Manage")) : null
+          )
+        ),
         (0, import_react76.createElement)(
           "div",
           { className: "bt-bp-row", role: "group", "aria-label": t("Template") },
@@ -73901,7 +74313,41 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
             onClick: () => applyTemplate(template)
           }, template.name))
         ),
-        (0, import_react76.createElement)("span", { className: "bt-note" }, t("Templates fill only the label and instructions. You can edit both before or after creation."))
+        tplOpen ? (0, import_react76.createElement)(
+          "div",
+          { className: "bt-bp-save" },
+          (0, import_react76.createElement)(
+            "div",
+            { className: "bt-bp-save-row" },
+            (0, import_react76.createElement)("input", {
+              className: "bt-input",
+              value: tplName,
+              maxLength: TEMPLATE_NAME_MAX,
+              disabled: tplBusy,
+              placeholder: t("Template name"),
+              "aria-label": t("Template name"),
+              onChange: (event) => setTplName(event.target.value),
+              onKeyDown: (event) => {
+                if (isImeComposing(event)) return;
+                if (event.key === "Enter") {
+                  event.preventDefault?.();
+                  event.stopPropagation?.();
+                  event.nativeEvent?.stopPropagation?.();
+                  void commitSaveTemplate();
+                } else if (event.key === "Escape") {
+                  event.preventDefault?.();
+                  event.stopPropagation?.();
+                  event.nativeEvent?.stopPropagation?.();
+                  closeSaveTemplate();
+                }
+              }
+            }),
+            (0, import_react76.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: tplBusy, onClick: closeSaveTemplate }, t("Cancel")),
+            (0, import_react76.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: !tplName.trim() || tplBusy, onClick: () => void commitSaveTemplate() }, t("Save"))
+          ),
+          tplError ? (0, import_react76.createElement)("span", { className: "bt-note bt-danger", role: "alert" }, tplError) : null
+        ) : null,
+        tplSaved ? (0, import_react76.createElement)("span", { className: "bt-note", role: "status" }, t("Template saved")) : (0, import_react76.createElement)("span", { className: "bt-note" }, t("Templates fill only the label and instructions. You can edit both before or after creation."))
       ),
       (0, import_react76.createElement)(
         "label",
@@ -75974,6 +76420,9 @@ var SECTION_TOURS = {
     { target: "new-bot", title: "New Bot", cue: 'Click "+ New Bot" to create a new team member.' },
     { target: "bot-list", title: "Bots", cue: "Click any Bot row to edit its role, model, folder, and permissions." }
   ],
+  templates: [
+    { target: "template-add", title: "Templates", cue: 'Click "+ New template" to save reusable role labels and instructions.' }
+  ],
   groups: [
     { target: "new-group", title: "Create group chat", cue: 'Click "+ Create group chat" to put multiple Bots in one room.' },
     { target: "group-list", title: "Group chats", cue: "Click a group row to change its members, admin, or shared folder." }
@@ -77257,8 +77706,193 @@ function OverviewPage({ roster, actions, icons, needsModel, homeGroups, homeStat
   ];
 }
 
-// src/client/settings-palette.js
+// src/client/template-settings.js
 var import_react87 = require("react");
+init_i18n();
+var blankDraft = () => ({ id: void 0, name: "", role: "", instructions: "" });
+var previewLine2 = (item) => {
+  const first = String(item.instructions ?? "").split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+  return first || item.role || "";
+};
+function TemplateForm({ draft, setDraft, actions, onClose }) {
+  const [busy, setBusy] = (0, import_react87.useState)(false);
+  const [error, setError] = (0, import_react87.useState)("");
+  const editing = draft.id !== void 0;
+  const set = (key, value) => setDraft((prev) => prev ? { ...prev, [key]: value } : prev);
+  const submit = async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const name = draft.name.trim();
+    const role = draft.role.trim();
+    const instructions = draft.instructions.trim();
+    if (!name) {
+      setError(t("Enter a template name"));
+      return;
+    }
+    if (!role && !instructions) {
+      setError(t("Enter a label or instructions for the template"));
+      return;
+    }
+    setError("");
+    setBusy(true);
+    try {
+      const payload = { ...editing ? { id: draft.id } : {}, name, role, instructions };
+      await actions.saveTemplate(payload);
+      onClose();
+    } catch (failure) {
+      setError(failure?.message ?? String(failure));
+      setBusy(false);
+    }
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "Escape" && !isImeComposing(event)) {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      event.nativeEvent?.stopPropagation?.();
+      onClose();
+    }
+  };
+  return (0, import_react87.createElement)(
+    "form",
+    { className: "bt-set-card bt-task-form", onSubmit: submit, onKeyDown },
+    (0, import_react87.createElement)(
+      "label",
+      { className: "bt-set-row bt-bs-row bt-bs-stack" },
+      (0, import_react87.createElement)("span", { className: "bt-set-copy" }, (0, import_react87.createElement)("span", { className: "bt-bs-label" }, t("Template name"))),
+      (0, import_react87.createElement)("input", {
+        className: "bt-input",
+        value: draft.name,
+        disabled: busy,
+        maxLength: TEMPLATE_NAME_MAX,
+        placeholder: t("e.g. Asset manager"),
+        "aria-label": t("Template name"),
+        onChange: (event) => set("name", event.target.value)
+      })
+    ),
+    (0, import_react87.createElement)(
+      "label",
+      { className: "bt-set-row bt-bs-row bt-bs-stack" },
+      (0, import_react87.createElement)("span", { className: "bt-set-copy" }, (0, import_react87.createElement)("span", { className: "bt-bs-label" }, t("Label"))),
+      (0, import_react87.createElement)("input", {
+        className: "bt-input",
+        value: draft.role,
+        disabled: busy,
+        maxLength: TEMPLATE_ROLE_MAX,
+        placeholder: t("Research, admin…"),
+        "aria-label": t("Label"),
+        onChange: (event) => set("role", event.target.value)
+      })
+    ),
+    (0, import_react87.createElement)(
+      "label",
+      { className: "bt-set-row bt-bs-row bt-bs-stack" },
+      (0, import_react87.createElement)("span", { className: "bt-set-copy" }, (0, import_react87.createElement)("span", { className: "bt-bs-label" }, t("Instructions"))),
+      (0, import_react87.createElement)("textarea", {
+        className: "bt-input bt-input-area bt-create-instructions",
+        value: draft.instructions,
+        disabled: busy,
+        maxLength: TEMPLATE_INSTRUCTIONS_MAX,
+        placeholder: t("What this Bot is responsible for…"),
+        "aria-label": t("Instructions"),
+        onChange: (event) => set("instructions", event.target.value)
+      })
+    ),
+    error ? (0, import_react87.createElement)("div", { className: "bt-set-row" }, (0, import_react87.createElement)("span", { className: "bt-danger bt-set-hint", role: "alert" }, error)) : null,
+    (0, import_react87.createElement)(
+      "div",
+      { className: "bt-set-row bt-task-foot" },
+      (0, import_react87.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: onClose }, t("Cancel")),
+      (0, import_react87.createElement)("button", { type: "submit", className: "bt-send bt-soft-sm", disabled: busy }, editing ? t("Save changes") : t("Save template"))
+    )
+  );
+}
+function TemplateRow({ item, onEdit, onDelete, confirming, disabled = false }) {
+  return (0, import_react87.createElement)(
+    "div",
+    { className: "bt-connector", "data-template-row": item.id },
+    (0, import_react87.createElement)(
+      "div",
+      { className: "bt-connector-head" },
+      (0, import_react87.createElement)(
+        "span",
+        { className: "bt-connector-text" },
+        (0, import_react87.createElement)(
+          "span",
+          { className: "bt-connector-title" },
+          (0, import_react87.createElement)("span", { className: "bt-connector-name" }, item.name),
+          item.role && item.role !== item.name ? (0, import_react87.createElement)("span", { className: "bt-tag" }, item.role) : null
+        ),
+        (0, import_react87.createElement)("span", { className: "bt-connector-status" }, previewLine2(item))
+      ),
+      (0, import_react87.createElement)(
+        "span",
+        { className: "bt-connector-actions" },
+        (0, import_react87.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled, onClick: onEdit }, t("Edit")),
+        (0, import_react87.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled, onClick: onDelete }, confirming ? t("Click again to delete.") : t("Delete"))
+      )
+    )
+  );
+}
+function TemplatesPage({ roster, actions, run: run2 }) {
+  const readOnly = Boolean(roster?.readOnly);
+  const items = savedTemplatesForRoster(roster);
+  const [draft, setDraft] = (0, import_react87.useState)(null);
+  const [confirming, setConfirming] = (0, import_react87.useState)("");
+  (0, import_react87.useEffect)(() => {
+    if (!confirming) return void 0;
+    const timer3 = setTimeout(() => setConfirming(""), 4e3);
+    return () => clearTimeout(timer3);
+  }, [confirming]);
+  const startNew = () => {
+    if (!readOnly) setDraft(blankDraft());
+  };
+  const edit = (item) => {
+    if (readOnly) return;
+    setConfirming("");
+    setDraft({
+      id: item.id,
+      name: item.name,
+      role: item.role,
+      instructions: item.instructions
+    });
+  };
+  const remove = (item) => {
+    if (readOnly) return;
+    if (confirming !== item.id) {
+      setConfirming(item.id);
+      return;
+    }
+    setConfirming("");
+    if (draft?.id === item.id) setDraft(null);
+    void run2(actions.deleteTemplate(item.id));
+  };
+  return (0, import_react87.createElement)(
+    "section",
+    { className: "bt-set-section", "data-setting": "templates" },
+    (0, import_react87.createElement)(
+      "div",
+      { className: "bt-la-sec-head" },
+      (0, import_react87.createElement)("h3", null, t("Templates · {count}", { count: items.length })),
+      draft ? null : (0, import_react87.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "template-add", disabled: readOnly, onClick: startNew }, (0, import_react87.createElement)(PlusIcon), t("New template"))
+    ),
+    draft && !readOnly ? (0, import_react87.createElement)(TemplateForm, { key: draft.id ?? "new", draft, setDraft, actions, onClose: () => setDraft(null) }) : null,
+    (0, import_react87.createElement)(
+      "div",
+      { className: "bt-set-card bt-connectors-card" },
+      items.length === 0 ? (0, import_react87.createElement)("div", { className: "bt-set-row" }, (0, import_react87.createElement)("span", { className: "bt-set-hint" }, t("No templates saved yet."))) : items.map((item) => (0, import_react87.createElement)(TemplateRow, {
+        key: item.id,
+        item,
+        disabled: readOnly,
+        confirming: confirming === item.id,
+        onEdit: () => edit(item),
+        onDelete: () => remove(item)
+      }))
+    )
+  );
+}
+
+// src/client/settings-palette.js
+var import_react88 = require("react");
 init_i18n();
 var SEARCH_ENTRIES = [
   // Overview
@@ -77293,6 +77927,7 @@ var SEARCH_ENTRIES = [
   { id: "bots", label: "Bots", group: "Team", page: "bots", icon: "bots", isPage: true, keywords: "main bot create list 机器人 主bot 新建" },
   { id: "main-bots", label: "Main Bots", group: "Team", section: "Bots", page: "bots", icon: "bots", settingId: "main-bots", keywords: "main bot primary tile default bot 主 Bot 主磁贴 默认机器人" },
   { id: "new-bot", label: "New Bot", group: "Team", section: "Bots", page: "bots", target: "new", icon: "bots", keywords: "create add new bot 新建 Bot 创建机器人" },
+  { id: "templates", label: "Templates", group: "Team", page: "templates", icon: "templates", isPage: true, keywords: "bot template role instructions preset 模板 角色模板 提示词 职责指令" },
   { id: "groups", label: "Group chats", group: "Team", page: "groups", icon: "groups", isPage: true, keywords: "room members admin group create 群聊 群组 成员 管理员" },
   { id: "schedules", label: "Scheduled tasks", group: "Team", page: "schedules", icon: "schedules", isPage: true, keywords: "cron timer automation schedule task 定时任务 计划任务 周期 自动执行" },
   // Tools
@@ -77580,18 +78215,18 @@ function highlightTitle(text, plan) {
   let cursor = 0;
   for (const [start, end] of ranges) {
     if (start > cursor) out.push(text.slice(cursor, start));
-    out.push((0, import_react87.createElement)("mark", { key: `${start}:${end}`, className: "bt-set-search-mark" }, text.slice(start, end)));
+    out.push((0, import_react88.createElement)("mark", { key: `${start}:${end}`, className: "bt-set-search-mark" }, text.slice(start, end)));
     cursor = end;
   }
   if (cursor < text.length) out.push(text.slice(cursor));
-  return (0, import_react87.createElement)(import_react87.Fragment, null, ...out);
+  return (0, import_react88.createElement)(import_react88.Fragment, null, ...out);
 }
 function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface, onPick, onClose, returnFocus = false }) {
-  const [query, setQuery] = (0, import_react87.useState)("");
-  const [index, setIndex] = (0, import_react87.useState)(0);
-  const listRef = (0, import_react87.useRef)(null);
-  const inputRef = (0, import_react87.useRef)(null);
-  (0, import_react87.useEffect)(() => {
+  const [query, setQuery] = (0, import_react88.useState)("");
+  const [index, setIndex] = (0, import_react88.useState)(0);
+  const listRef = (0, import_react88.useRef)(null);
+  const inputRef = (0, import_react88.useRef)(null);
+  (0, import_react88.useEffect)(() => {
     if (!returnFocus || typeof document === "undefined") return void 0;
     const opener2 = document.activeElement;
     return () => {
@@ -77599,35 +78234,35 @@ function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface,
     };
   }, []);
   const empty = query.trim() === "";
-  const queryPlan = (0, import_react87.useMemo)(() => empty ? null : buildQueryPlan(query), [empty, query]);
-  const hits = (0, import_react87.useMemo)(
+  const queryPlan = (0, import_react88.useMemo)(() => empty ? null : buildQueryPlan(query), [empty, query]);
+  const hits = (0, import_react88.useMemo)(
     () => empty ? quickHits({ roster, pageAvailable, hasSurface }) : searchHits(query, { roster, dsh, pageAvailable, hasSurface }),
     [empty, query, roster, dsh, pageAvailable, hasSurface]
   );
-  (0, import_react87.useEffect)(() => {
+  (0, import_react88.useEffect)(() => {
     setIndex(0);
   }, [query]);
-  (0, import_react87.useEffect)(() => {
+  (0, import_react88.useEffect)(() => {
     inputRef.current?.focus?.({ preventScroll: true });
   }, []);
-  (0, import_react87.useEffect)(() => {
+  (0, import_react88.useEffect)(() => {
     listRef.current?.querySelector?.("[aria-selected=true]")?.scrollIntoView?.({ block: "nearest" });
   }, [index, query]);
   const pick2 = (hit) => {
     if (hit) onPick(hit);
   };
   const icon2 = (hit) => {
-    if (hit.kind === "bot") return (0, import_react87.createElement)(BotAvatar, { bot: hit.bot, size: 22, badge: false, live: false });
-    if (hit.kind === "room") return (0, import_react87.createElement)(RoomAvatar, { room: hit.room, roster, size: 22 });
-    if (hit.kind === "action") return (0, import_react87.createElement)("span", { className: "bt-set-hit-icon", "data-tone": "accent" }, (0, import_react87.createElement)(SwitchIcon));
+    if (hit.kind === "bot") return (0, import_react88.createElement)(BotAvatar, { bot: hit.bot, size: 22, badge: false, live: false });
+    if (hit.kind === "room") return (0, import_react88.createElement)(RoomAvatar, { room: hit.room, roster, size: 22 });
+    if (hit.kind === "action") return (0, import_react88.createElement)("span", { className: "bt-set-hit-icon", "data-tone": "accent" }, (0, import_react88.createElement)(SwitchIcon));
     const Icon = icons[hit.icon] ?? LayersIcon;
-    return (0, import_react87.createElement)("span", { className: "bt-set-hit-icon" }, (0, import_react87.createElement)(Icon));
+    return (0, import_react88.createElement)("span", { className: "bt-set-hit-icon" }, (0, import_react88.createElement)(Icon));
   };
   const rows2 = [];
   hits.forEach((hit, at3) => {
     const title = KIND_TITLES[hit.kind];
-    if (at3 === 0 || KIND_TITLES[hits[at3 - 1].kind] !== title) rows2.push((0, import_react87.createElement)("div", { key: `head:${title}`, className: "bt-set-palette-group", role: "presentation" }, t(title)));
-    rows2.push((0, import_react87.createElement)(
+    if (at3 === 0 || KIND_TITLES[hits[at3 - 1].kind] !== title) rows2.push((0, import_react88.createElement)("div", { key: `head:${title}`, className: "bt-set-palette-group", role: "presentation" }, t(title)));
+    rows2.push((0, import_react88.createElement)(
       "button",
       {
         key: hit.id,
@@ -77644,11 +78279,11 @@ function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface,
         onClick: () => pick2(hit)
       },
       icon2(hit),
-      (0, import_react87.createElement)("span", { className: "bt-set-search-title" }, empty ? hit.title : highlightTitle(hit.title, queryPlan)),
-      hit.meta && hit.meta !== hit.title ? (0, import_react87.createElement)("span", { className: "bt-set-search-meta" }, hit.meta) : null
+      (0, import_react88.createElement)("span", { className: "bt-set-search-title" }, empty ? hit.title : highlightTitle(hit.title, queryPlan)),
+      hit.meta && hit.meta !== hit.title ? (0, import_react88.createElement)("span", { className: "bt-set-search-meta" }, hit.meta) : null
     ));
   });
-  return (0, import_react87.createElement)(
+  return (0, import_react88.createElement)(
     Dialog,
     {
       variant: "palette",
@@ -77657,11 +78292,11 @@ function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface,
       onClose,
       className: "bt-set-palette"
     },
-    (0, import_react87.createElement)(
+    (0, import_react88.createElement)(
       "div",
       { className: "bt-set-palette-head" },
-      (0, import_react87.createElement)(SearchIcon),
-      (0, import_react87.createElement)("input", {
+      (0, import_react88.createElement)(SearchIcon),
+      (0, import_react88.createElement)("input", {
         ref: inputRef,
         type: "text",
         className: "bt-set-search-input",
@@ -77702,19 +78337,19 @@ function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface,
           }
         }
       }),
-      (0, import_react87.createElement)("kbd", { className: "bt-set-kbd" }, "Esc")
+      (0, import_react88.createElement)("kbd", { className: "bt-set-kbd" }, "Esc")
     ),
-    hits.length > 0 || !empty ? (0, import_react87.createElement)(
+    hits.length > 0 || !empty ? (0, import_react88.createElement)(
       "div",
       { ref: listRef, id: "bt-set-hits", className: "bt-set-search-list", role: "listbox", "aria-label": t("Search settings") },
-      hits.length === 0 ? (0, import_react87.createElement)("div", { className: "bt-set-search-empty" }, t("No matching settings")) : rows2
+      hits.length === 0 ? (0, import_react88.createElement)("div", { className: "bt-set-search-empty" }, t("No matching settings")) : rows2
     ) : null
   );
 }
 var isMac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform ?? navigator.userAgent ?? "");
 
 // src/client/settings.js
-var import_react88 = require("react");
+var import_react89 = require("react");
 init_i18n();
 var isMac2 = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.userAgentData?.platform ?? navigator.platform ?? navigator.userAgent ?? "");
 var NAV_GROUPS = [
@@ -77731,7 +78366,7 @@ var NAV_GROUPS = [
     id: "team",
     label: "Team",
     icon: "bots",
-    pages: [["bots", "Bots"], ["groups", "Group chats"], ["schedules", "Scheduled tasks"]],
+    pages: [["bots", "Bots"], ["templates", "Templates"], ["groups", "Group chats"], ["schedules", "Scheduled tasks"]],
     section: "main"
   },
   {
@@ -77747,23 +78382,23 @@ var LOOK_ITEMS = ["appearance", "font-size"];
 var NEW_BOT_ITEMS = ["permission"];
 var BASIC_ITEMS = ["language", "composer-enter"];
 var lookRows = (dsh) => LOOK_ITEMS.filter((id) => (dsh?.items ?? []).some((row) => row.id === id)).map((id) => dshItem(dsh, id));
-var dshItem = (dsh, id) => (0, import_react88.createElement)(
+var dshItem = (dsh, id) => (0, import_react89.createElement)(
   "div",
   { key: id, className: "bt-dsh-item", "data-item": id },
-  dsh.preferences && PREFERENCE_ITEMS.has(id) ? (0, import_react88.createElement)(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot("settings.general.item", { SelectMenu }, { only: id })
+  dsh.preferences && PREFERENCE_ITEMS.has(id) ? (0, import_react89.createElement)(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot("settings.general.item", { SelectMenu }, { only: id })
 );
-var PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, "bot-models": LayersIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon };
+var PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, "bot-models": LayersIcon, templates: TemplateIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon };
 var BACKGROUND_AFTER_SEC = 5;
 function SecondsField({ label, value, save, disabled = false }) {
-  const [text, setText] = (0, import_react88.useState)(String(value));
-  (0, import_react88.useEffect)(() => setText(String(value)), [value]);
+  const [text, setText] = (0, import_react89.useState)(String(value));
+  (0, import_react89.useEffect)(() => setText(String(value)), [value]);
   const commit = () => {
     if (disabled) return;
     const number = Number(text);
     if (text.trim() !== "" && Number.isInteger(number) && number >= 0 && number <= 600 && number !== value) save(number);
     else setText(String(value));
   };
-  return (0, import_react88.createElement)("input", { className: "bt-input bt-set-number", type: "number", min: 0, max: 600, step: 1, disabled, "aria-label": label, value: text, onChange: (event) => setText(event.target.value), onBlur: commit, onKeyDown: (event) => {
+  return (0, import_react89.createElement)("input", { className: "bt-input bt-set-number", type: "number", min: 0, max: 600, step: 1, disabled, "aria-label": label, value: text, onChange: (event) => setText(event.target.value), onBlur: commit, onKeyDown: (event) => {
     if (event.key === "Enter") event.target.blur();
   } });
 }
@@ -77789,7 +78424,7 @@ var activityTime2 = (at3) => {
   if (!Number.isFinite(at3)) return "—";
   const date = new Date(at3);
   try {
-    return (0, import_react88.createElement)("time", { dateTime: date.toISOString() }, new Intl.DateTimeFormat(dateLocale(), { dateStyle: "medium", timeStyle: "medium" }).format(date));
+    return (0, import_react89.createElement)("time", { dateTime: date.toISOString() }, new Intl.DateTimeFormat(dateLocale(), { dateStyle: "medium", timeStyle: "medium" }).format(date));
   } catch {
     return String(at3);
   }
@@ -77810,23 +78445,23 @@ function ModelActivity({ activity, role }) {
     ["Fallbacks", value("fallbacks")],
     ["Status", activity.status ? activityStatusLabel(activity.status) : "—"]
   ];
-  return (0, import_react88.createElement)(
+  return (0, import_react89.createElement)(
     "details",
     { className: "bt-model-activity", "data-model-activity": role },
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       "summary",
       { className: "bt-model-activity-summary" },
-      (0, import_react88.createElement)("span", { className: "bt-model-activity-title" }, t("Model activity")),
-      (0, import_react88.createElement)("span", { className: "bt-model-activity-window" }, t("Totals since this run"))
+      (0, import_react89.createElement)("span", { className: "bt-model-activity-title" }, t("Model activity")),
+      (0, import_react89.createElement)("span", { className: "bt-model-activity-window" }, t("Totals since this run"))
     ),
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       "dl",
       { className: "bt-model-activity-grid" },
-      rows2.map(([label, text]) => (0, import_react88.createElement)(
+      rows2.map(([label, text]) => (0, import_react89.createElement)(
         "div",
         { key: label, className: "bt-model-activity-item" },
-        (0, import_react88.createElement)("dt", null, t(label)),
-        (0, import_react88.createElement)("dd", null, text)
+        (0, import_react89.createElement)("dt", null, t(label)),
+        (0, import_react89.createElement)("dd", null, text)
       ))
     )
   );
@@ -77840,8 +78475,8 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   const prefs = roster.prefs ?? {};
   const readOnly = Boolean(roster?.readOnly);
   const inAgentMode = Boolean(actions.setSurface && actions.surfaceMode?.() === "agent");
-  const [advancedOpen, setAdvancedOpen] = (0, import_react88.useState)(() => Boolean(openAdvanced));
-  (0, import_react88.useEffect)(() => {
+  const [advancedOpen, setAdvancedOpen] = (0, import_react89.useState)(() => Boolean(openAdvanced));
+  (0, import_react89.useEffect)(() => {
     if (openAdvanced) setAdvancedOpen(true);
   }, [openAdvanced]);
   const advancedSummary = t("Background work");
@@ -77858,21 +78493,21 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   const autoDreamOn = typeof prefs.autoDreamEnabled === "boolean" ? prefs.autoDreamEnabled : roster.memoryReview === true;
   return [
     // In Agent mode, keep the way back to Bot mode visible at the top.
-    inAgentMode ? (0, import_react88.createElement)(
+    inAgentMode ? (0, import_react89.createElement)(
       SettingSection,
       { key: "mode", title: t("Mode"), settingId: "surface-mode" },
-      (0, import_react88.createElement)(SettingRow, { label: t("Bot mode") }, (0, import_react88.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", onClick: () => actions.setSurface("bot") }, t("Switch")))
+      (0, import_react89.createElement)(SettingRow, { label: t("Bot mode") }, (0, import_react89.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", onClick: () => actions.setSurface("bot") }, t("Switch")))
     ) : null,
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "new-bots", title: t("New Bots") },
-      (0, import_react88.createElement)(
-        import_react88.Fragment,
+      (0, import_react89.createElement)(
+        import_react89.Fragment,
         null,
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           SettingRow,
           { label: t("Default model"), className: "bt-set-model", tour: "default-model", settingId: "default-model" },
-          (0, import_react88.createElement)(ModelMenu, {
+          (0, import_react89.createElement)(ModelMenu, {
             bot: { id: "new-bots", name: t("New Bots"), model: isLocalRoute(prefs.defaultBotModel) ? void 0 : prefs.defaultBotModel, effort: prefs.defaultBotEffort ?? void 0 },
             roster,
             actions,
@@ -77885,26 +78520,26 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
             onPick: (ref) => run2(actions.setPrefs({ defaultBotModel: ref })),
             onPickEffort: (effort) => run2(actions.setPrefs({ defaultBotEffort: effort ?? null }))
           }),
-          prefs.defaultBotModel ? (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ defaultBotModel: null })) }, t("Reset")) : null
+          prefs.defaultBotModel ? (0, import_react89.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ defaultBotModel: null })) }, t("Reset")) : null
         ),
-        (0, import_react88.createElement)(ModelActivity, { activity: roster.modelActivity?.bot, role: "bot" })
+        (0, import_react89.createElement)(ModelActivity, { activity: roster.modelActivity?.bot, role: "bot" })
       ),
       ...newBotDsh.map((id) => dshItem(dsh, id))
     ),
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "basics", title: t("Basics") },
       basicDsh.includes("language") ? dshItem(dsh, "language") : null,
       ...lookDsh,
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         SettingRow,
         { label: t("Enter sends message"), settingId: "enter-send" },
-        (0, import_react88.createElement)(Switch, { label: t("Enter sends message"), on: prefs.enterToSend !== false, disabled: readOnly, onChange: (enterToSend) => run2(actions.setPrefs({ enterToSend })) })
+        (0, import_react89.createElement)(Switch, { label: t("Enter sends message"), on: prefs.enterToSend !== false, disabled: readOnly, onChange: (enterToSend) => run2(actions.setPrefs({ enterToSend })) })
       ),
-      !basicDsh.includes("composer-enter") ? (0, import_react88.createElement)(
+      !basicDsh.includes("composer-enter") ? (0, import_react89.createElement)(
         SettingRow,
         { label: t("Enter while running"), settingId: "enter-while-running" },
-        (0, import_react88.createElement)(Choice, {
+        (0, import_react89.createElement)(Choice, {
           label: t("Enter while running"),
           value: runningEnterMode(prefs),
           options: [["queue", "Queue"], ["steer", "Steer"]],
@@ -77913,16 +78548,16 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
         })
       ) : dshItem(dsh, "composer-enter")
     ),
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "approvals", title: t("Approvals") },
-      (0, import_react88.createElement)(
-        import_react88.Fragment,
+      (0, import_react89.createElement)(
+        import_react89.Fragment,
         null,
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           SettingRow,
           { label: t("Approval model"), className: "bt-set-model", settingId: "approval-model", hint: t("Used only to review approval requests for tool use. It does not affect normal replies. Higher effort levels can make approvals slower and cost more tokens.") },
-          (0, import_react88.createElement)(ModelMenu, {
+          (0, import_react89.createElement)(ModelMenu, {
             bot: { id: "approval-model", name: t("Approval model"), model: prefs.approvalModel || defaultEffortModel, effort: prefs.approvalEffort ?? void 0 },
             roster: { ...roster, models: remoteModels },
             actions,
@@ -77935,24 +78570,24 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
             onPick: (ref) => run2(actions.setPrefs({ approvalModel: ref })),
             onPickEffort: (effort) => run2(actions.setPrefs({ approvalEffort: effort ?? null }))
           }),
-          prefs.approvalModel ? (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ approvalModel: null })) }, t("Follow team default")) : null
+          prefs.approvalModel ? (0, import_react89.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: readOnly, onClick: () => run2(actions.setPrefs({ approvalModel: null })) }, t("Follow team default")) : null
         ),
-        (0, import_react88.createElement)(ModelActivity, { activity: roster.modelActivity?.approval, role: "approval" })
+        (0, import_react89.createElement)(ModelActivity, { activity: roster.modelActivity?.approval, role: "approval" })
       )
     ),
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "memory", title: t("Memory") },
       ...memoryReviewAvailable ? [
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           SettingRow,
           { key: "memory-review", label: t("Automatic memory extraction"), settingId: "memory-review", hint: t("Automatically extracts useful memories from recent conversations.") },
-          (0, import_react88.createElement)(Switch, { label: t("Automatic memory extraction"), on: roster.memoryReview === true, disabled: readOnly, onChange: (memoryReview) => run2(actions.setPrefs({ memoryReview })) })
+          (0, import_react89.createElement)(Switch, { label: t("Automatic memory extraction"), on: roster.memoryReview === true, disabled: readOnly, onChange: (memoryReview) => run2(actions.setPrefs({ memoryReview })) })
         ),
-        (0, import_react88.createElement)(
-          import_react88.Fragment,
+        (0, import_react89.createElement)(
+          import_react89.Fragment,
           { key: "memory-review-model" },
-          (0, import_react88.createElement)(
+          (0, import_react89.createElement)(
             SettingRow,
             {
               label: t("Memory engine model"),
@@ -77960,7 +78595,7 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
               settingId: "memory-review-model",
               hint: t("Automatic memory extraction sends conversation excerpts and relevant saved memory entries to the selected model provider.")
             },
-            (0, import_react88.createElement)(ModelMenu, {
+            (0, import_react89.createElement)(ModelMenu, {
               bot: { id: "memory-review-model", name: t("Memory engine model"), model: prefs.memoryReviewModel, effort: prefs.memoryReviewEffort ?? void 0 },
               roster: { ...roster, models: remoteModels },
               actions,
@@ -77975,43 +78610,43 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
               onPickEffort: (effort) => run2(actions.setPrefs({ memoryReviewEffort: effort ?? null }))
             })
           ),
-          (0, import_react88.createElement)(ModelActivity, { activity: roster.modelActivity?.memory, role: "memory" })
+          (0, import_react89.createElement)(ModelActivity, { activity: roster.modelActivity?.memory, role: "memory" })
         )
       ] : [],
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         SettingRow,
         { key: "recall", label: t("Bring up related memory"), settingId: "memory-recall", hint: t("Automatically recalls relevant saved memories when Bots reply.") },
-        (0, import_react88.createElement)(Switch, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
+        (0, import_react89.createElement)(Switch, { label: t("Bring up related memory"), on: prefs.memoryAutoRecall !== false, disabled: readOnly, onChange: (memoryAutoRecall) => run2(actions.setPrefs({ memoryAutoRecall })) })
       ),
       ...autoDreamAvailable ? [
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           SettingRow,
           { key: "auto-dream", label: t("Automatic memory consolidation"), settingId: "auto-dream", hint: t("Periodically consolidates and tidies saved memories in the background. Consolidation also reads recent conversations.") },
-          (0, import_react88.createElement)(Switch, { label: t("Automatic memory consolidation"), on: autoDreamOn, disabled: readOnly, onChange: (autoDreamEnabled) => run2(actions.setPrefs({ autoDreamEnabled })) })
+          (0, import_react89.createElement)(Switch, { label: t("Automatic memory consolidation"), on: autoDreamOn, disabled: readOnly, onChange: (autoDreamEnabled) => run2(actions.setPrefs({ autoDreamEnabled })) })
         )
       ] : [],
       ...learningAvailable ? [
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           SettingRow,
           { key: "learning-proposals", label: t("Automatic learning proposals"), settingId: "learning-proposals", hint: t("Automatically proposes reusable skills and AGENTS.md updates from finished conversations.") },
-          (0, import_react88.createElement)(Switch, { label: t("Automatic learning proposals"), on: prefs.learning !== false, disabled: readOnly, onChange: (learning) => run2(actions.setPrefs({ learning })) })
+          (0, import_react89.createElement)(Switch, { label: t("Automatic learning proposals"), on: prefs.learning !== false, disabled: readOnly, onChange: (learning) => run2(actions.setPrefs({ learning })) })
         )
       ] : []
     ),
-    (0, import_react88.createElement)(LocationsSection, { key: "places", actions, run: run2, readOnly }),
-    actions.setSurface && !inAgentMode ? (0, import_react88.createElement)(
+    (0, import_react89.createElement)(LocationsSection, { key: "places", actions, run: run2, readOnly }),
+    actions.setSurface && !inAgentMode ? (0, import_react89.createElement)(
       SettingSection,
       { key: "classic-mode", title: t("Mode"), settingId: "surface-mode" },
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         SettingRow,
         { label: t("Classic Agent mode") },
-        (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.setSurface("agent") }, t("Switch"))
+        (0, import_react89.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.setSurface("agent") }, t("Switch"))
       )
     ) : null,
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "more", className: "bt-dsh-items" },
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         "button",
         {
           type: "button",
@@ -78020,19 +78655,19 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
           "data-tour": "advanced",
           onClick: () => setAdvancedOpen((open) => !open)
         },
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           "span",
           { className: "bt-set-copy" },
-          (0, import_react88.createElement)("span", { className: "bt-set-collapse-title" }, t("Advanced")),
-          !advancedOpen ? (0, import_react88.createElement)("span", { className: "bt-set-hint" }, advancedSummary) : null
+          (0, import_react89.createElement)("span", { className: "bt-set-collapse-title" }, t("Advanced")),
+          !advancedOpen ? (0, import_react89.createElement)("span", { className: "bt-set-hint" }, advancedSummary) : null
         ),
-        (0, import_react88.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": advancedOpen || void 0 }, (0, import_react88.createElement)(ChevronDownIcon))
+        (0, import_react89.createElement)("span", { className: "bt-chevron bt-collapse-chevron", "data-open": advancedOpen || void 0 }, (0, import_react89.createElement)(ChevronDownIcon))
       ),
       advancedOpen ? [
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           SettingRow,
           { key: "bg", label: t("Background commands after (seconds)"), settingId: "background-after" },
-          (0, import_react88.createElement)(SecondsField, { label: t("Background commands after (seconds)"), value: prefs.backgroundAfterSec ?? BACKGROUND_AFTER_SEC, disabled: readOnly, save: (backgroundAfterSec) => run2(actions.setPrefs({ backgroundAfterSec })) })
+          (0, import_react89.createElement)(SecondsField, { label: t("Background commands after (seconds)"), value: prefs.backgroundAfterSec ?? BACKGROUND_AFTER_SEC, disabled: readOnly, save: (backgroundAfterSec) => run2(actions.setPrefs({ backgroundAfterSec })) })
         ),
         ...more.map((id) => dshItem(dsh, id))
       ] : null
@@ -78040,11 +78675,11 @@ function GeneralPage({ roster, actions, run: run2, dsh, openAdvanced = 0 }) {
   ];
 }
 function LocationsSection({ actions, run: run2, readOnly = false }) {
-  const [team, setTeam] = (0, import_react88.useState)(null);
-  const [data, setData] = (0, import_react88.useState)(null);
-  const [moving, setMoving] = (0, import_react88.useState)(false);
-  const busy = (0, import_react88.useRef)(false);
-  (0, import_react88.useEffect)(() => {
+  const [team, setTeam] = (0, import_react89.useState)(null);
+  const [data, setData] = (0, import_react89.useState)(null);
+  const [moving, setMoving] = (0, import_react89.useState)(false);
+  const busy = (0, import_react89.useRef)(false);
+  (0, import_react89.useEffect)(() => {
     void Promise.resolve(actions.folders()).then((info) => {
       setTeam(info?.team ?? null);
       if (info?.data) setData({ path: info.data });
@@ -78062,24 +78697,24 @@ function LocationsSection({ actions, run: run2, readOnly = false }) {
       setMoving(false);
     }));
   };
-  return (0, import_react88.createElement)(
+  return (0, import_react89.createElement)(
     SettingSection,
     { title: t("Locations"), className: "bt-set-places", tour: "locations", settingId: "locations" },
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       SettingRow,
       { label: t("Team workspace"), settingId: "team-workspace" },
-      team === null ? null : (0, import_react88.createElement)(FolderMenu, { value: team, team: true, actions, run: run2, onPick: pickTeam, disabled: moving || readOnly })
+      team === null ? null : (0, import_react89.createElement)(FolderMenu, { value: team, team: true, actions, run: run2, onPick: pickTeam, disabled: moving || readOnly })
     ),
-    data === null ? null : (0, import_react88.createElement)(SettingRow, { label: t("Data location"), hint: data.path, settingId: "data-location" })
+    data === null ? null : (0, import_react89.createElement)(SettingRow, { label: t("Data location"), hint: data.path, settingId: "data-location" })
   );
 }
 function MainBotsSection({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
   const mains = (roster.mainBotIds ?? []).map((id) => roster.byId[id]).filter(Boolean);
   const first = mains[0];
-  const [confirmed, setConfirmed] = (0, import_react88.useState)(null);
-  const confirmTimer = (0, import_react88.useRef)(0);
-  (0, import_react88.useEffect)(() => () => clearTimeout(confirmTimer.current), []);
+  const [confirmed, setConfirmed] = (0, import_react89.useState)(null);
+  const confirmTimer = (0, import_react89.useRef)(0);
+  (0, import_react89.useEffect)(() => () => clearTimeout(confirmTimer.current), []);
   const toggleMain = (bot, isMain) => {
     if (readOnly) return;
     const turningOn = !isMain;
@@ -78090,16 +78725,16 @@ function MainBotsSection({ roster, actions, run: run2 }) {
       confirmTimer.current = setTimeout(() => setConfirmed((cur) => cur === bot.id ? null : cur), 380);
     });
   };
-  return (0, import_react88.createElement)(
+  return (0, import_react89.createElement)(
     SettingSection,
     { title: t("Main Bots"), tour: "main-bot", settingId: "main-bots" },
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       "div",
       { className: "bt-main-bots", role: "group", "aria-label": t("Main Bots") },
       roster.bots.map((bot) => {
         const isMain = isMainOf(roster, bot.id);
         const isLastMain = isMain && mains.length <= 1;
-        return (0, import_react88.createElement)(
+        return (0, import_react89.createElement)(
           "button",
           {
             key: bot.id,
@@ -78111,16 +78746,16 @@ function MainBotsSection({ roster, actions, run: run2 }) {
             title: isLastMain ? t("Keep at least one Main Bot") : void 0,
             onClick: () => toggleMain(bot, isMain)
           },
-          (0, import_react88.createElement)(BotAvatar, { bot, size: 22, badge: false, live: false }),
-          (0, import_react88.createElement)("span", { className: "bt-main-pill-name" }, bot.name),
-          (0, import_react88.createElement)("span", { key: isMain ? "on" : "off", className: "bt-main-pill-mark", "aria-hidden": true }, isMain ? (0, import_react88.createElement)(CheckIcon) : (0, import_react88.createElement)(PlusIcon))
+          (0, import_react89.createElement)(BotAvatar, { bot, size: 22, badge: false, live: false }),
+          (0, import_react89.createElement)("span", { className: "bt-main-pill-name" }, bot.name),
+          (0, import_react89.createElement)("span", { key: isMain ? "on" : "off", className: "bt-main-pill-mark", "aria-hidden": true }, isMain ? (0, import_react89.createElement)(CheckIcon) : (0, import_react89.createElement)(PlusIcon))
         );
       })
     ),
-    mains.length > 1 ? (0, import_react88.createElement)(
+    mains.length > 1 ? (0, import_react89.createElement)(
       SettingRow,
       { label: t("Primary tile") },
-      (0, import_react88.createElement)(SelectMenu, {
+      (0, import_react89.createElement)(SelectMenu, {
         "aria-label": t("Primary tile"),
         value: first?.id ?? "",
         disabled: readOnly,
@@ -78134,61 +78769,61 @@ function MainBotsSection({ roster, actions, run: run2 }) {
 }
 function BotsPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
-  const newBotBtn = (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-bot", disabled: readOnly, onClick: () => actions.openSettings("bots", "new") }, (0, import_react88.createElement)(PlusIcon), t("New Bot"));
+  const newBotBtn = (0, import_react89.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-bot", disabled: readOnly, onClick: () => actions.openSettings("bots", "new") }, (0, import_react89.createElement)(PlusIcon), t("New Bot"));
   return [
-    (0, import_react88.createElement)(MainBotsSection, { key: "main", roster, actions, run: run2 }),
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(MainBotsSection, { key: "main", roster, actions, run: run2 }),
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "bots", title: t("All Bots · {count}", { count: roster.bots.length }), action: newBotBtn, tour: "bot-list" },
-      roster.bots.map((bot) => (0, import_react88.createElement)(
+      roster.bots.map((bot) => (0, import_react89.createElement)(
         "button",
         { key: bot.id, type: "button", className: "bt-set-row", onClick: () => actions.openSettings("bots", bot.id) },
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           "span",
           { className: "bt-set-bot" },
-          (0, import_react88.createElement)(BotAvatar, { bot, size: 28, badge: false, live: false }),
-          (0, import_react88.createElement)("span", { className: "bt-row-title" }, bot.name),
-          bot.role ? (0, import_react88.createElement)("span", { className: "bt-tag" }, bot.role) : null,
-          isMainOf(roster, bot.id) ? (0, import_react88.createElement)("span", { className: "bt-tag" }, t("Main Bot")) : null,
-          bot.hidden && !isMainOf(roster, bot.id) ? (0, import_react88.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null,
-          bot.blocked !== void 0 ? (0, import_react88.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Needs fix")) : null
+          (0, import_react89.createElement)(BotAvatar, { bot, size: 28, badge: false, live: false }),
+          (0, import_react89.createElement)("span", { className: "bt-row-title" }, bot.name),
+          bot.role ? (0, import_react89.createElement)("span", { className: "bt-tag" }, bot.role) : null,
+          isMainOf(roster, bot.id) ? (0, import_react89.createElement)("span", { className: "bt-tag" }, t("Main Bot")) : null,
+          bot.hidden && !isMainOf(roster, bot.id) ? (0, import_react89.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null,
+          bot.blocked !== void 0 ? (0, import_react89.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Needs fix")) : null
         ),
-        (0, import_react88.createElement)("span", { className: "bt-set-hint bt-set-bot-model" }, modelLine(bot, roster)),
-        (0, import_react88.createElement)("span", { className: "bt-chevron" }, (0, import_react88.createElement)(ChevronRightIcon))
+        (0, import_react89.createElement)("span", { className: "bt-set-hint bt-set-bot-model" }, modelLine(bot, roster)),
+        (0, import_react89.createElement)("span", { className: "bt-chevron" }, (0, import_react89.createElement)(ChevronRightIcon))
       ))
     )
   ];
 }
 function GroupsPage({ roster, actions, run: run2 }) {
   const readOnly = Boolean(roster?.readOnly);
-  const [creating, setCreating] = (0, import_react88.useState)(false);
-  const newGroupBtn = creating ? null : (0, import_react88.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => setCreating(true) }, (0, import_react88.createElement)(PlusIcon), t("Create group chat"));
+  const [creating, setCreating] = (0, import_react89.useState)(false);
+  const newGroupBtn = creating ? null : (0, import_react89.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm bt-with-icon", "data-tour": "new-group", disabled: readOnly || roster.bots.length < 2, title: roster.bots.length < 2 ? t("A group chat needs at least two Bots") : void 0, onClick: () => setCreating(true) }, (0, import_react89.createElement)(PlusIcon), t("Create group chat"));
   return [
-    creating ? (0, import_react88.createElement)(NewGroupForm, { key: "create", roster, actions, run: run2, onCancel: () => setCreating(false), onCreated: (room2) => actions.openSettings("groups", room2.id) }) : null,
-    (0, import_react88.createElement)(
+    creating ? (0, import_react89.createElement)(NewGroupForm, { key: "create", roster, actions, run: run2, onCancel: () => setCreating(false), onCreated: (room2) => actions.openSettings("groups", room2.id) }) : null,
+    (0, import_react89.createElement)(
       SettingSection,
       { key: "groups", title: t("Group chats · {count}", { count: roster.rooms.length }), action: newGroupBtn, tour: "group-list" },
-      roster.rooms.length === 0 ? (0, import_react88.createElement)("div", { className: "bt-set-row" }, (0, import_react88.createElement)("span", { className: "bt-set-hint" }, t("No group chats yet."))) : roster.rooms.map((room2) => {
+      roster.rooms.length === 0 ? (0, import_react89.createElement)("div", { className: "bt-set-row" }, (0, import_react89.createElement)("span", { className: "bt-set-hint" }, t("No group chats yet."))) : roster.rooms.map((room2) => {
         const admin = roster.byId[room2.admin];
-        return (0, import_react88.createElement)(
+        return (0, import_react89.createElement)(
           "button",
           { key: room2.id, type: "button", className: "bt-set-row", onClick: () => actions.openSettings("groups", room2.id) },
-          (0, import_react88.createElement)(
+          (0, import_react89.createElement)(
             "span",
             { className: "bt-set-bot" },
-            (0, import_react88.createElement)(RoomAvatar, { room: room2, roster, size: 28 }),
-            (0, import_react88.createElement)("span", { className: "bt-row-title" }, room2.name),
-            (0, import_react88.createElement)("span", { className: "bt-tag" }, t("{count} members", { count: room2.members.length })),
-            admin ? (0, import_react88.createElement)("span", { className: "bt-tag bt-tag-admin" }, (0, import_react88.createElement)(AdminStar), admin.name) : null,
-            room2.hidden ? (0, import_react88.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null
+            (0, import_react89.createElement)(RoomAvatar, { room: room2, roster, size: 28 }),
+            (0, import_react89.createElement)("span", { className: "bt-row-title" }, room2.name),
+            (0, import_react89.createElement)("span", { className: "bt-tag" }, t("{count} members", { count: room2.members.length })),
+            admin ? (0, import_react89.createElement)("span", { className: "bt-tag bt-tag-admin" }, (0, import_react89.createElement)(AdminStar), admin.name) : null,
+            room2.hidden ? (0, import_react89.createElement)("span", { className: "bt-tag" }, t("Hidden")) : null
           ),
-          (0, import_react88.createElement)("span", { className: "bt-chevron" }, (0, import_react88.createElement)(ChevronRightIcon))
+          (0, import_react89.createElement)("span", { className: "bt-chevron" }, (0, import_react89.createElement)(ChevronRightIcon))
         );
       })
     )
   ];
 }
-var PageBoundary = class extends import_react88.Component {
+var PageBoundary = class extends import_react89.Component {
   state = { failed: false, reset: this.props.reset };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -78201,10 +78836,10 @@ var PageBoundary = class extends import_react88.Component {
     noteClientError("settings-page", error);
   }
   render() {
-    return this.state.failed ? (0, import_react88.createElement)("div", { className: "bt-error", role: "alert" }, t("This page could not be shown.")) : this.props.children;
+    return this.state.failed ? (0, import_react89.createElement)("div", { className: "bt-error", role: "alert" }, t("This page could not be shown.")) : this.props.children;
   }
 };
-var PaletteBoundary = class extends import_react88.Component {
+var PaletteBoundary = class extends import_react89.Component {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -78229,17 +78864,17 @@ function partAt(box) {
 }
 var SCROLL_KEYS = /* @__PURE__ */ new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 var reducedMotion2 = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-var OWN_HEAD_PARTS = /* @__PURE__ */ new Set(["groups", "schedules", "capabilities"]);
+var OWN_HEAD_PARTS = /* @__PURE__ */ new Set(["templates", "groups", "schedules", "capabilities"]);
 function SettingsDialog({ page, id, roster, actions: hostActions, leaving = false, dsh }) {
-  const [error, setError] = (0, import_react88.useState)("");
-  const [palette, setPalette] = (0, import_react88.useState)(false);
-  const [paletteFailures, setPaletteFailures] = (0, import_react88.useState)(0);
-  const [advancedToken, setAdvancedToken] = (0, import_react88.useState)(0);
-  const [resetFilterToken, setShortcutsResetToken] = (0, import_react88.useState)(0);
-  const [settingFocusToken, setSettingFocusToken] = (0, import_react88.useState)(0);
-  const [searchSpot, setSearchSpot] = (0, import_react88.useState)(null);
-  const highlightedRef = (0, import_react88.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
-  const clearSearchHighlight = (0, import_react88.useCallback)(() => {
+  const [error, setError] = (0, import_react89.useState)("");
+  const [palette, setPalette] = (0, import_react89.useState)(false);
+  const [paletteFailures, setPaletteFailures] = (0, import_react89.useState)(0);
+  const [advancedToken, setAdvancedToken] = (0, import_react89.useState)(0);
+  const [resetFilterToken, setShortcutsResetToken] = (0, import_react89.useState)(0);
+  const [settingFocusToken, setSettingFocusToken] = (0, import_react89.useState)(0);
+  const [searchSpot, setSearchSpot] = (0, import_react89.useState)(null);
+  const highlightedRef = (0, import_react89.useRef)({ el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null });
+  const clearSearchHighlight = (0, import_react89.useCallback)(() => {
     const cur = highlightedRef.current;
     clearTimeout(cur.fadeTimer);
     clearTimeout(cur.clearTimer);
@@ -78248,18 +78883,18 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     highlightedRef.current = { el: null, pageKey: null, fadeTimer: 0, clearTimer: 0, stopTrack: null };
     setSearchSpot(null);
   }, []);
-  const [tour, setTour] = (0, import_react88.useState)(() => !leaving && (!page || page === "overview" || page === "general" || page === "guide") && !id && canAutoStartTour() ? { mode: "full", nonce: 1 } : null);
-  const dialogRef = (0, import_react88.useRef)(null);
-  const scrollRef = (0, import_react88.useRef)(null);
-  const tourNonceRef = (0, import_react88.useRef)(1);
-  const tourRef = (0, import_react88.useRef)(tour);
+  const [tour, setTour] = (0, import_react89.useState)(() => !leaving && (!page || page === "overview" || page === "general" || page === "guide") && !id && canAutoStartTour() ? { mode: "full", nonce: 1 } : null);
+  const dialogRef = (0, import_react89.useRef)(null);
+  const scrollRef = (0, import_react89.useRef)(null);
+  const tourNonceRef = (0, import_react89.useRef)(1);
+  const tourRef = (0, import_react89.useRef)(tour);
   tourRef.current = tour;
-  const transition = (0, import_react88.useMemo)(() => pageTransition(), []);
-  const routeRef = (0, import_react88.useRef)({ page, id });
+  const transition = (0, import_react89.useMemo)(() => pageTransition(), []);
+  const routeRef = (0, import_react89.useRef)({ page, id });
   routeRef.current = { page, id };
-  const askedRef = (0, import_react88.useRef)(null);
-  const [jump, setJump] = (0, import_react88.useState)(0);
-  const navigate = (0, import_react88.useMemo)(() => (route2, counted) => {
+  const askedRef = (0, import_react89.useRef)(null);
+  const [jump, setJump] = (0, import_react89.useState)(0);
+  const navigate = (0, import_react89.useMemo)(() => (route2, counted) => {
     const [nextPage = "general", nextId = null] = route2;
     const apply2 = () => {
       if (counted) setJump((count) => count + 1);
@@ -78275,43 +78910,43 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     transition.start(apply2);
     return void 0;
   }, [hostActions, transition]);
-  const actions = (0, import_react88.useMemo)(
+  const actions = (0, import_react89.useMemo)(
     () => new Proxy(hostActions, { get: (target, key) => key === "openSettings" ? (...route2) => navigate(route2, false) : target[key] }),
     [hostActions, navigate]
   );
-  (0, import_react88.useLayoutEffect)(() => {
+  (0, import_react89.useLayoutEffect)(() => {
     if (leaving) transition.cancel();
   }, [leaving, transition]);
-  const close = (0, import_react88.useCallback)(() => {
+  const close = (0, import_react89.useCallback)(() => {
     if (tourRef.current?.mode === "full") markTourSeen();
     transition.cancel();
     actions.closeSettings();
   }, [actions, transition]);
-  const onEscape = (0, import_react88.useCallback)(() => {
+  const onEscape = (0, import_react89.useCallback)(() => {
     if (palette) {
       setPalette(false);
       return;
     }
     close();
   }, [palette, close]);
-  const paletteRef = (0, import_react88.useRef)(palette);
+  const paletteRef = (0, import_react89.useRef)(palette);
   paletteRef.current = palette;
-  const startTour = (0, import_react88.useCallback)((mode) => {
+  const startTour = (0, import_react89.useCallback)((mode) => {
     setPalette(false);
     clearSearchHighlight();
     tourNonceRef.current += 1;
     setTour({ mode, nonce: tourNonceRef.current });
   }, [clearSearchHighlight]);
-  const dismissTour = (0, import_react88.useCallback)(() => {
+  const dismissTour = (0, import_react89.useCallback)(() => {
     if (tourRef.current?.mode === "full") markTourSeen();
     setTour(null);
   }, []);
-  const openPalette = (0, import_react88.useCallback)(() => {
+  const openPalette = (0, import_react89.useCallback)(() => {
     if (tourRef.current) dismissTour();
     clearSearchHighlight();
     setPalette(true);
   }, [dismissTour, clearSearchHighlight]);
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     if (leaving || typeof window === "undefined") return void 0;
     const mac = isMac2();
     const onKeyDown = (event) => {
@@ -78327,13 +78962,13 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [leaving, openPalette]);
-  const go = (0, import_react88.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
-  const navigateForTour = (0, import_react88.useCallback)((nextPage) => {
+  const go = (0, import_react89.useCallback)((nextPage, nextId) => navigate(nextId === void 0 ? [nextPage] : [nextPage, nextId], true), [navigate]);
+  const navigateForTour = (0, import_react89.useCallback)((nextPage) => {
     setPalette(false);
     go(nextPage);
   }, [go]);
-  const [narrowNav, setNarrowNav] = (0, import_react88.useState)(() => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 768px)").matches : false);
-  (0, import_react88.useEffect)(() => {
+  const [narrowNav, setNarrowNav] = (0, import_react89.useState)(() => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 768px)").matches : false);
+  (0, import_react89.useEffect)(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return void 0;
     const queryList = window.matchMedia("(max-width: 768px)");
     const sync2 = () => setNarrowNav(queryList.matches);
@@ -78351,7 +78986,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const hasSurface = typeof actions.setSurface === "function";
   const ownWindow = dsh?.ownWindow ?? dsh === void 0;
   const pageAvailable = (key) => key !== "shortcuts" || ownWindow;
-  const groups = (0, import_react88.useMemo)(() => NAV_GROUPS.map((group) => ({
+  const groups = (0, import_react89.useMemo)(() => NAV_GROUPS.map((group) => ({
     ...group,
     pages: group.pages.filter(([key]) => pageAvailable(key))
   })).filter((group) => group.pages.length > 0), [ownWindow]);
@@ -78374,7 +79009,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const navKey = activeGroup.id;
   const layoutSyncKey = t("General");
   const nav = useGlide(navKey, { axis: "y", syncKey: layoutSyncKey });
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     nav.box.current?.querySelector("[aria-current=page]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [navKey]);
   const usableModels = (roster.models ?? []).filter((entry) => entry.needsKey !== true && !isLocalRoute(entry.ref));
@@ -78401,16 +79036,16 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const tabbed = Boolean(domainPages && activeGroup.tabbed);
   const parts = domainPages && !tabbed ? domainPages : null;
   const partKeys = domainPages ? domainPages.map(([key]) => key) : [];
-  const [spied, setSpied] = (0, import_react88.useState)(null);
+  const [spied, setSpied] = (0, import_react89.useState)(null);
   const activePart = parts ? partKeys.includes(spied) ? spied : shown : tabbed ? shown : null;
   const anchors = useGlide(activePart ?? "", { axis: "x", selector: '[aria-selected="true"], [aria-current="location"]', syncKey: layoutSyncKey });
   useScrollFade(anchors.box, { axis: "x", active: Boolean(domainPages), syncKey: `${tabbed ? "t" : "n"}:${partKeys.join(",")}` });
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     anchors.box.current?.querySelector?.('[aria-selected="true"], [aria-current=location]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [activePart]);
   const pageKey = parts ? `group:${activeGroup.id}` : `${shown}:${bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? (shown === "schedules" ? id ?? "" : "")}`;
-  const anchored = (0, import_react88.useRef)(null);
-  const requests = (0, import_react88.useRef)({ pageKey, route: null, parts: {} });
+  const anchored = (0, import_react89.useRef)(null);
+  const requests = (0, import_react89.useRef)({ pageKey, route: null, parts: {} });
   if (requests.current.pageKey !== pageKey) requests.current = { pageKey, route: null, parts: {} };
   const route = `${shown}|${id ?? ""}|${jump}`;
   if (requests.current.route !== route) {
@@ -78421,34 +79056,34 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     }
   }
   const request2 = (part) => requests.current.parts[part];
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     setError("");
     const cur = highlightedRef.current;
     if (cur.el && cur.pageKey !== pageKey) clearSearchHighlight();
   }, [pageKey, clearSearchHighlight]);
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     if (leaving) {
       pendingSettingRef.current = null;
       clearSearchHighlight();
     }
   }, [leaving, clearSearchHighlight]);
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     if (shown !== "general") {
       pendingAdvancedScroll.current = false;
       if (advancedToken !== 0) setAdvancedToken(0);
     }
   }, [shown]);
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     if (!tour || tour.mode === "full") return;
     const owner = groups.find((group) => group.pages.some(([key]) => key === tour.mode));
     if (owner?.id !== activeGroup?.id || depth > 0) setTour(null);
   }, [tour, shown, depth]);
-  const userScrolled = (0, import_react88.useRef)(false);
-  const pendingAdvancedScroll = (0, import_react88.useRef)(false);
-  const pendingSettingRef = (0, import_react88.useRef)(null);
-  const heading = (0, import_react88.useRef)(null);
-  const headingTimer = (0, import_react88.useRef)(0);
-  (0, import_react88.useEffect)(() => () => {
+  const userScrolled = (0, import_react89.useRef)(false);
+  const pendingAdvancedScroll = (0, import_react89.useRef)(false);
+  const pendingSettingRef = (0, import_react89.useRef)(null);
+  const heading = (0, import_react89.useRef)(null);
+  const headingTimer = (0, import_react89.useRef)(0);
+  (0, import_react89.useEffect)(() => () => {
     clearTimeout(headingTimer.current);
     const cur = highlightedRef.current;
     clearTimeout(cur.fadeTimer);
@@ -78559,7 +79194,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     const top = key === partKeys[0] ? 0 : target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     box.scrollTo?.({ top: Math.max(0, top), behavior: smooth && !reducedMotion2() ? "smooth" : "auto" });
   };
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     if (shown !== "general" || advancedToken === 0 || !pendingAdvancedScroll.current) return void 0;
     userScrolled.current = false;
     const settle = () => {
@@ -78605,7 +79240,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       observer2?.disconnect();
     };
   }, [shown, advancedToken]);
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     if (settingFocusToken === 0 || !pendingSettingRef.current) return void 0;
     const req = pendingSettingRef.current;
     const inTarget = shown === req.page || parts && parts.some(([key]) => key === req.page);
@@ -78653,7 +79288,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       observer2?.disconnect();
     };
   }, [shown, pageKey, jump, settingFocusToken]);
-  (0, import_react88.useEffect)(() => {
+  (0, import_react89.useEffect)(() => {
     userScrolled.current = false;
     if (!parts) return void 0;
     if (anchored.current === shown) {
@@ -78757,23 +79392,23 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     ...groups.filter((group) => group.section === "last").map((group) => group.id)
   ];
   const place = { key: pageKey, nav: navKey, navIndex: railOrder.indexOf(navKey), depth, tab: tabbed ? partKeys.indexOf(shown) : -1 };
-  const moveRef = (0, import_react88.useRef)({ place, move: null, held: false });
+  const moveRef = (0, import_react89.useRef)({ place, move: null, held: false });
   if (moveRef.current.place.key !== pageKey) {
     moveRef.current = { place, move: pageMove(moveRef.current.place, place), held: transition.pending() };
   }
   const dataMove = moveRef.current.held ? void 0 : moveRef.current.move ?? void 0;
-  const landed = (0, import_react88.useRef)(pageKey);
-  (0, import_react88.useLayoutEffect)(() => {
+  const landed = (0, import_react89.useRef)(pageKey);
+  (0, import_react89.useLayoutEffect)(() => {
     const moved = landed.current !== pageKey;
     landed.current = pageKey;
     transition.land(moved ? moveRef.current.move ?? "swap" : null, dialogRef.current?.querySelector(".bt-settings-main>.bt-settings-page"));
   }, [page, id, pageKey, transition]);
-  (0, import_react88.useEffect)(() => () => transition.cancel(), [transition]);
-  const errorLine = error ? (0, import_react88.createElement)(
+  (0, import_react89.useEffect)(() => () => transition.cancel(), [transition]);
+  const errorLine = error ? (0, import_react89.createElement)(
     "div",
     { className: domainPages ? "bt-error bt-set-error-pin" : "bt-error", role: "alert", style: domainPages ? void 0 : { padding: 0 } },
-    (0, import_react88.createElement)("span", null, error),
-    paletteFailures >= 2 ? (0, import_react88.createElement)("button", {
+    (0, import_react89.createElement)("span", null, error),
+    paletteFailures >= 2 ? (0, import_react89.createElement)("button", {
       type: "button",
       className: "bt-soft bt-soft-sm",
       style: { marginLeft: 8 },
@@ -78785,8 +79420,8 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
     }, t("Reload window")) : null
   ) : null;
   const groupStatus = (groupId) => {
-    if (groupId === "models" && (needsModel || keyMissing)) return (0, import_react88.createElement)("span", { className: "bt-settings-dot", "data-tone": "warn", role: "img", "aria-label": t("Needs your attention") });
-    if (groupId === "team" && (roster.bots?.length ?? 0) > 0) return (0, import_react88.createElement)("span", { className: "bt-settings-count" }, roster.bots.length);
+    if (groupId === "models" && (needsModel || keyMissing)) return (0, import_react89.createElement)("span", { className: "bt-settings-dot", "data-tone": "warn", role: "img", "aria-label": t("Needs your attention") });
+    if (groupId === "team" && (roster.bots?.length ?? 0) > 0) return (0, import_react89.createElement)("span", { className: "bt-settings-count" }, roster.bots.length);
     return null;
   };
   const goUser = (nextPage, nextId) => {
@@ -78797,7 +79432,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   };
   const groupButton = (group) => {
     const active = activeGroup.id === group.id;
-    return (0, import_react88.createElement)(
+    return (0, import_react89.createElement)(
       "button",
       {
         key: group.id,
@@ -78806,8 +79441,8 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
         "aria-current": active ? "page" : void 0,
         onClick: () => goUser(group.pages[0][0])
       },
-      (0, import_react88.createElement)(PAGE_ICONS[group.icon]),
-      (0, import_react88.createElement)("span", { className: "bt-settings-label" }, t(group.label)),
+      (0, import_react89.createElement)(PAGE_ICONS[group.icon]),
+      (0, import_react89.createElement)("span", { className: "bt-settings-label" }, t(group.label)),
       groupStatus(group.id)
     );
   };
@@ -78823,31 +79458,33 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
   const partPage = (key) => {
     switch (key) {
       case "general":
-        return (0, import_react88.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken });
+        return (0, import_react89.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken });
       case "shortcuts":
-        return (0, import_react88.createElement)(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? "bot", Section: SettingSection, Row: SettingRow, resetFilterToken });
+        return (0, import_react89.createElement)(ShortcutsPage, { roster, actions, surfaceMode: dsh?.surfaceMode ?? "bot", Section: SettingSection, Row: SettingRow, resetFilterToken });
       case "models":
-        return (0, import_react88.createElement)(DshModelsPage, { actions, roster });
+        return (0, import_react89.createElement)(DshModelsPage, { actions, roster });
       // A preset opens the page afresh each time search offers it.
       case "bot-models":
-        return (0, import_react88.createElement)(BotModelsPage, { key: request2("bot-models")?.key ?? "bot-models", roster, actions, run: run2, Section: SettingSection, preset: request2("bot-models")?.id ?? null });
+        return (0, import_react89.createElement)(BotModelsPage, { key: request2("bot-models")?.key ?? "bot-models", roster, actions, run: run2, Section: SettingSection, preset: request2("bot-models")?.id ?? null });
       case "bots":
-        return (0, import_react88.createElement)(BotsPage, { roster, actions, run: run2 });
+        return (0, import_react89.createElement)(BotsPage, { roster, actions, run: run2 });
+      case "templates":
+        return (0, import_react89.createElement)(TemplatesPage, { roster, actions, run: run2 });
       case "groups":
-        return (0, import_react88.createElement)(GroupsPage, { roster, actions, run: run2 });
+        return (0, import_react89.createElement)(GroupsPage, { roster, actions, run: run2 });
       case "schedules":
-        return (0, import_react88.createElement)(SchedulesPage, { key: request2("schedules")?.key ?? "schedules", roster, actions, start: request2("schedules")?.id });
+        return (0, import_react89.createElement)(SchedulesPage, { key: request2("schedules")?.key ?? "schedules", roster, actions, start: request2("schedules")?.id });
       case "capabilities":
-        return typeof actions?.listTeamCapabilities === "function" ? (0, import_react88.createElement)(TeamCapabilitiesPage, { roster, actions, run: run2 }) : (0, import_react88.createElement)(CapabilitiesPage, { roster, actions, run: run2 });
+        return typeof actions?.listTeamCapabilities === "function" ? (0, import_react89.createElement)(TeamCapabilitiesPage, { roster, actions, run: run2 }) : (0, import_react89.createElement)(CapabilitiesPage, { roster, actions, run: run2 });
       case "secrets":
-        return (0, import_react88.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection });
+        return (0, import_react89.createElement)(SecretsPage, { roster, actions, run: run2, Section: SettingSection });
       default:
         return null;
     }
   };
   const body = () => {
     if (parts) {
-      return (0, import_react88.createElement)(
+      return (0, import_react89.createElement)(
         "div",
         {
           key: pageKey,
@@ -78866,7 +79503,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
         errorLine,
         parts.map(([key, partLabel], index) => {
           const ownHead = index === 0 || OWN_HEAD_PARTS.has(key);
-          return (0, import_react88.createElement)(
+          return (0, import_react89.createElement)(
             "section",
             {
               key,
@@ -78876,13 +79513,13 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
               "aria-label": ownHead ? t(partLabel) : void 0,
               "aria-labelledby": ownHead ? void 0 : `bt-part-${key}`
             },
-            ownHead ? null : (0, import_react88.createElement)("h3", { id: `bt-part-${key}`, className: "bt-part-head" }, t(partLabel)),
-            (0, import_react88.createElement)(PageBoundary, { reset: `${pageKey}:${key}` }, partPage(key))
+            ownHead ? null : (0, import_react89.createElement)("h3", { id: `bt-part-${key}`, className: "bt-part-head" }, t(partLabel)),
+            (0, import_react89.createElement)(PageBoundary, { reset: `${pageKey}:${key}` }, partPage(key))
           );
         })
       );
     }
-    return (0, import_react88.createElement)(
+    return (0, import_react89.createElement)(
       "div",
       {
         key: pageKey,
@@ -78901,10 +79538,10 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
         onPointerDownCapture: takeOver
       },
       errorLine,
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         PageBoundary,
         null,
-        atHome ? (0, import_react88.createElement)(OverviewPage, {
+        atHome ? (0, import_react89.createElement)(OverviewPage, {
           roster,
           actions,
           run: run2,
@@ -78917,15 +79554,15 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
           onSearch: openPalette,
           narrow: narrowNav
         }) : null,
-        shown === "general" ? (0, import_react88.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken }) : null,
-        creatingBot ? (0, import_react88.createElement)("div", { className: "bt-settings-form" }, (0, import_react88.createElement)(CreateBot, { roster, actions, inline: true, onBack: () => actions.openSettings("bots"), onCreated: (created) => actions.openSettings("bots", created.id) })) : null,
-        bot ? (0, import_react88.createElement)("div", { className: "bt-settings-form" }, (0, import_react88.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2 })) : null,
-        room2 ? (0, import_react88.createElement)("div", { className: "bt-settings-form" }, (0, import_react88.createElement)(GroupSettingsForm, { key: room2.id, room: room2, roster, actions, run: run2 })) : null,
+        shown === "general" ? (0, import_react89.createElement)(GeneralPage, { roster, actions, run: run2, dsh, openAdvanced: advancedToken }) : null,
+        creatingBot ? (0, import_react89.createElement)("div", { className: "bt-settings-form" }, (0, import_react89.createElement)(CreateBot, { roster, actions, inline: true, onBack: () => actions.openSettings("bots"), onCreated: (created) => actions.openSettings("bots", created.id) })) : null,
+        bot ? (0, import_react89.createElement)("div", { className: "bt-settings-form" }, (0, import_react89.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2 })) : null,
+        room2 ? (0, import_react89.createElement)("div", { className: "bt-settings-form" }, (0, import_react89.createElement)(GroupSettingsForm, { key: room2.id, room: room2, roster, actions, run: run2 })) : null,
         !parts && !atHome && !bot && !creatingBot && !room2 && shown !== "general" ? partPage(shown) : null
       )
     );
   };
-  return (0, import_react88.createElement)(
+  return (0, import_react89.createElement)(
     Dialog,
     {
       variant: "console",
@@ -78938,50 +79575,50 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       className: "bt-settings",
       dataAttrs: { "data-shortcut-modal": "settings", "data-home": atHome || void 0 }
     },
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       "div",
       { className: "bt-settings-rail" },
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         "button",
         { type: "button", className: "bt-set-search", "data-tour": "search", "aria-haspopup": "dialog", "aria-keyshortcuts": isMac2() ? "Meta+K" : "Control+K", onClick: openPalette },
-        (0, import_react88.createElement)(SearchIcon),
-        (0, import_react88.createElement)("span", { className: "bt-set-search-label" }, t("Search")),
-        (0, import_react88.createElement)("kbd", { className: "bt-set-kbd" }, isMac2() ? "⌘K" : "Ctrl K")
+        (0, import_react89.createElement)(SearchIcon),
+        (0, import_react89.createElement)("span", { className: "bt-set-search-label" }, t("Search")),
+        (0, import_react89.createElement)("kbd", { className: "bt-set-kbd" }, isMac2() ? "⌘K" : "Ctrl K")
       ),
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         "nav",
         { ref: nav.box, className: "bt-settings-nav", "aria-label": t("Settings pages") },
-        (0, import_react88.createElement)("span", { ref: nav.thumb, className: "bt-thumb", "aria-hidden": true }),
+        (0, import_react89.createElement)("span", { ref: nav.thumb, className: "bt-thumb", "aria-hidden": true }),
         topGroups.map(groupButton),
-        (0, import_react88.createElement)("span", { className: "bt-settings-gap", "aria-hidden": true }),
+        (0, import_react89.createElement)("span", { className: "bt-settings-gap", "aria-hidden": true }),
         mainGroups.map(groupButton),
-        (0, import_react88.createElement)("span", { className: "bt-settings-fill", "aria-hidden": true }),
+        (0, import_react89.createElement)("span", { className: "bt-settings-fill", "aria-hidden": true }),
         lastGroups.map(groupButton)
       )
     ),
-    (0, import_react88.createElement)(
+    (0, import_react89.createElement)(
       "div",
       { className: "bt-settings-main" },
-      (0, import_react88.createElement)(
+      (0, import_react89.createElement)(
         "div",
         { className: "bt-settings-head", "data-parts": domainPages ? "" : void 0 },
-        back ? (0, import_react88.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: goBack }, (0, import_react88.createElement)(ChevronLeftIcon)) : null,
-        (0, import_react88.createElement)("h2", { key: bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? activeGroup.id }, bot?.name ?? room2?.name ?? label),
-        (0, import_react88.createElement)(
+        back ? (0, import_react89.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": back, title: back, onClick: goBack }, (0, import_react89.createElement)(ChevronLeftIcon)) : null,
+        (0, import_react89.createElement)("h2", { key: bot?.id ?? (creatingBot ? "new" : null) ?? room2?.id ?? activeGroup.id }, bot?.name ?? room2?.name ?? label),
+        (0, import_react89.createElement)(
           "div",
           { className: "bt-settings-head-end" },
-          dsh?.renderSlot ? (0, import_react88.createElement)("div", { className: "bt-settings-actions" }, dsh.renderSlot("settings.action", {})) : null,
-          showSectionGuide ? (0, import_react88.createElement)("button", {
+          dsh?.renderSlot ? (0, import_react89.createElement)("div", { className: "bt-settings-actions" }, dsh.renderSlot("settings.action", {})) : null,
+          showSectionGuide ? (0, import_react89.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-with-icon bt-tour-trigger",
             onClick: () => startTour(guideKey)
-          }, (0, import_react88.createElement)(CompassIcon), t("Guide")) : null
+          }, (0, import_react89.createElement)(CompassIcon), t("Guide")) : null
         )
       ),
-      domainPages ? (0, import_react88.createElement)(
+      domainPages ? (0, import_react89.createElement)(
         "div",
         { className: "bt-settings-anchors-wrap" },
-        (0, import_react88.createElement)(
+        (0, import_react89.createElement)(
           tabbed ? "div" : "nav",
           {
             ref: anchors.box,
@@ -78990,8 +79627,8 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
             "aria-label": tabbed ? t(activeGroup.label) : t("On this page"),
             onKeyDown: onAnchorKeyDown
           },
-          (0, import_react88.createElement)("span", { ref: anchors.thumb, className: "bt-thumb", "aria-hidden": true }),
-          domainPages.map(([key, partLabel]) => (0, import_react88.createElement)("button", {
+          (0, import_react89.createElement)("span", { ref: anchors.thumb, className: "bt-thumb", "aria-hidden": true }),
+          domainPages.map(([key, partLabel]) => (0, import_react89.createElement)("button", {
             key,
             id: `bt-anchor-${key}`,
             type: "button",
@@ -79007,15 +79644,15 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       ) : null,
       body()
     ),
-    (0, import_react88.createElement)("button", { type: "button", className: "bt-settings-close", "aria-label": t("Close settings"), onClick: close }, (0, import_react88.createElement)(CloseIcon)),
-    palette && !leaving ? (0, import_react88.createElement)(PaletteBoundary, {
+    (0, import_react89.createElement)("button", { type: "button", className: "bt-settings-close", "aria-label": t("Close settings"), onClick: close }, (0, import_react89.createElement)(CloseIcon)),
+    palette && !leaving ? (0, import_react89.createElement)(PaletteBoundary, {
       onError: () => {
         SettingsPalette.reset?.();
         setPalette(false);
         setPaletteFailures((count) => count + 1);
         setError(t("This page could not be shown."));
       }
-    }, (0, import_react88.createElement)(SettingsPalette, {
+    }, (0, import_react89.createElement)(SettingsPalette, {
       roster,
       dsh,
       icons: PAGE_ICONS,
@@ -79025,13 +79662,13 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
       onClose: () => setPalette(false),
       returnFocus: true
     })) : null,
-    searchSpot && !tour && !leaving ? (0, import_react88.createElement)("div", {
+    searchSpot && !tour && !leaving ? (0, import_react89.createElement)("div", {
       className: "bt-tour-spot bt-search-spot",
       "data-leaving": searchSpot.leaving ? "" : void 0,
       "aria-hidden": true,
       style: { left: searchSpot.left, top: searchSpot.top, width: searchSpot.width, height: searchSpot.height }
     }) : null,
-    leaving ? null : (0, import_react88.createElement)(SettingsTour, {
+    leaving ? null : (0, import_react89.createElement)(SettingsTour, {
       tour,
       currentPage: activePart ?? shown,
       dialogRef,
@@ -79042,7 +79679,7 @@ function SettingsDialog({ page, id, roster, actions: hostActions, leaving = fals
 }
 
 // src/client/context-menu.js
-var import_react89 = require("react");
+var import_react90 = require("react");
 init_text();
 init_i18n();
 var SECTION_COLORS = ["blue", "orange", "green", "violet", "rose"];
@@ -79054,17 +79691,17 @@ function newSectionAction(entryId, actions) {
   };
 }
 function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
-  const [open, setOpen] = (0, import_react89.useState)(false);
-  const [place, setPlace] = (0, import_react89.useState)(null);
-  const triggerRef = (0, import_react89.useRef)(null);
-  const subRef = (0, import_react89.useRef)(null);
-  const closeTimerRef = (0, import_react89.useRef)(0);
-  const focusOnOpenRef = (0, import_react89.useRef)(false);
-  const openRef = (0, import_react89.useRef)(false);
+  const [open, setOpen] = (0, import_react90.useState)(false);
+  const [place, setPlace] = (0, import_react90.useState)(null);
+  const triggerRef = (0, import_react90.useRef)(null);
+  const subRef = (0, import_react90.useRef)(null);
+  const closeTimerRef = (0, import_react90.useRef)(0);
+  const focusOnOpenRef = (0, import_react90.useRef)(false);
+  const openRef = (0, import_react90.useRef)(false);
   openRef.current = open;
-  const placedRef = (0, import_react89.useRef)(false);
+  const placedRef = (0, import_react90.useRef)(false);
   placedRef.current = place !== null;
-  const sideRef = (0, import_react89.useRef)("right");
+  const sideRef = (0, import_react90.useRef)("right");
   sideRef.current = place?.side === "left" ? "left" : "right";
   const menuKey = `${menu.kind ?? ""}:${menu.id ?? ""}:${menu.x}:${menu.y}`;
   const clearTimer = () => {
@@ -79111,14 +79748,14 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
     if (fromKeyboard) focusFirstSubItem();
   };
   useEscape(() => closeNow(true), enabled && open && !leaving, { priority: ESCAPE_PRIORITY.MENU + 1 });
-  (0, import_react89.useEffect)(() => {
+  (0, import_react90.useEffect)(() => {
     clearTimer();
     focusOnOpenRef.current = false;
     setOpen(false);
     setPlace(null);
   }, [menuKey, leaving]);
-  (0, import_react89.useEffect)(() => () => clearTimer(), []);
-  (0, import_react89.useLayoutEffect)(() => {
+  (0, import_react90.useEffect)(() => () => clearTimer(), []);
+  (0, import_react90.useLayoutEffect)(() => {
     if (!enabled || !open) return void 0;
     const position = () => {
       const triggerBox = triggerRef.current?.getBoundingClientRect?.();
@@ -79151,7 +79788,7 @@ function useSectionSubmenu({ menu, menuRef, enabled, leaving, tick }) {
     return () => mainEl.removeEventListener("scroll", position);
   }, [enabled, open, menuKey, tick]);
   const hasPlace = place !== null;
-  (0, import_react89.useLayoutEffect)(() => {
+  (0, import_react90.useLayoutEffect)(() => {
     if (!enabled || !open || !hasPlace || !focusOnOpenRef.current) return;
     focusOnOpenRef.current = false;
     subRef.current?.querySelector?.('button[role^="menuitem"]:not(:disabled)')?.focus?.();
@@ -79200,7 +79837,7 @@ function renderSectionSubmenu(entry, roster, actions, sub2, leaving, onError) {
     void Promise.resolve(fn2()).catch(onError);
   };
   const style = sub2.place ? { left: sub2.place.left, top: sub2.place.top } : { left: 0, top: 0, visibility: "hidden" };
-  return (0, import_react89.createElement)(
+  return (0, import_react90.createElement)(
     "div",
     {
       ref: sub2.subRef,
@@ -79215,7 +79852,7 @@ function renderSectionSubmenu(entry, roster, actions, sub2, leaving, onError) {
     },
     sections.map((sec) => {
       const active = entry.sectionId === sec.id;
-      return (0, import_react89.createElement)(
+      return (0, import_react90.createElement)(
         "button",
         {
           key: sec.id,
@@ -79224,24 +79861,24 @@ function renderSectionSubmenu(entry, roster, actions, sub2, leaving, onError) {
           "aria-checked": active,
           onClick: runAndClose(() => actions.setFlags(entry.id, { sectionId: active ? null : sec.id }))
         },
-        (0, import_react89.createElement)("span", { className: "bt-menu-sec-ico", style: sec.color ? { color: inkFill(sec.color) } : void 0 }, (0, import_react89.createElement)(FolderIcon)),
-        (0, import_react89.createElement)("span", { className: "bt-menu-label" }, sec.name),
-        active ? (0, import_react89.createElement)("span", { className: "bt-menu-check" }, (0, import_react89.createElement)(CheckIcon)) : null
+        (0, import_react90.createElement)("span", { className: "bt-menu-sec-ico", style: sec.color ? { color: inkFill(sec.color) } : void 0 }, (0, import_react90.createElement)(FolderIcon)),
+        (0, import_react90.createElement)("span", { className: "bt-menu-label" }, sec.name),
+        active ? (0, import_react90.createElement)("span", { className: "bt-menu-check" }, (0, import_react90.createElement)(CheckIcon)) : null
       );
     }),
-    sections.length > 0 ? (0, import_react89.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
-    entry.sectionId ? (0, import_react89.createElement)("button", {
+    sections.length > 0 ? (0, import_react90.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
+    entry.sectionId ? (0, import_react90.createElement)("button", {
       key: "remove",
       type: "button",
       role: "menuitem",
       onClick: runAndClose(() => actions.setFlags(entry.id, { sectionId: null }))
-    }, (0, import_react89.createElement)(FolderIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Remove from section"))) : null,
-    (0, import_react89.createElement)("button", {
+    }, (0, import_react90.createElement)(FolderIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Remove from section"))) : null,
+    (0, import_react90.createElement)("button", {
       key: "new",
       type: "button",
       role: "menuitem",
       onClick: runAndClose(newSectionAction(entry.id, actions))
-    }, (0, import_react89.createElement)(PlusIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Move to new section…")))
+    }, (0, import_react90.createElement)(PlusIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Move to new section…")))
   );
 }
 var useNullWork = () => "null";
@@ -79259,14 +79896,14 @@ function transcriptOf(list, id, name, hiddenTurns = []) {
 }
 function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = false }) {
   useEscape(() => actions.closeMenu(), !leaving, { priority: ESCAPE_PRIORITY.MENU });
-  const ref = (0, import_react89.useRef)(null);
-  const trigger = (0, import_react89.useRef)(typeof document === "undefined" ? null : document.activeElement);
-  const [armedDelete, setArmedDelete] = (0, import_react89.useState)(false);
-  const [place, setPlace] = (0, import_react89.useState)({ left: menu.x, top: menu.y });
+  const ref = (0, import_react90.useRef)(null);
+  const trigger = (0, import_react90.useRef)(typeof document === "undefined" ? null : document.activeElement);
+  const [armedDelete, setArmedDelete] = (0, import_react90.useState)(false);
+  const [place, setPlace] = (0, import_react90.useState)({ left: menu.x, top: menu.y });
   const tick = useViewport();
   const isSpecial = menu.kind === "section" || menu.kind === "section-add";
   const sub2 = useSectionSubmenu({ menu, menuRef: ref, enabled: !isSpecial, leaving, tick });
-  (0, import_react89.useEffect)(() => {
+  (0, import_react90.useEffect)(() => {
     const onDown = (event) => {
       if (!(event.target instanceof Element) || !event.target.closest(".bt-menu")) actions.closeMenu();
     };
@@ -79283,7 +79920,7 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
       window.removeEventListener("keydown", onKey, true);
     };
   }, []);
-  (0, import_react89.useLayoutEffect)(() => {
+  (0, import_react90.useLayoutEffect)(() => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     setPlace({ left: Math.max(8, Math.min(menu.x, window.innerWidth - box.width - 8)), top: Math.max(8, Math.min(menu.y, viewBottom() - box.height - 8)) });
@@ -79292,14 +79929,14 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
   const room2 = isSpecial ? void 0 : roster.roomsById[menu.id];
   const useReadWork = useWork ?? useNullWork;
   const waitsRaw = useReadWork((work) => JSON.stringify(bot ? work.waiting?.[bot.id] ?? null : null));
-  const waits = (0, import_react89.useMemo)(() => JSON.parse(waitsRaw), [waitsRaw]);
-  const sessionsRef = (0, import_react89.useRef)(null);
+  const waits = (0, import_react90.useMemo)(() => JSON.parse(waitsRaw), [waitsRaw]);
+  const sessionsRef = (0, import_react90.useRef)(null);
   const useReadSessions = useSessions ?? useNullSessions;
   useReadSessions((list) => {
     sessionsRef.current = list;
     return null;
   });
-  if (menu.kind === "section" || menu.kind === "section-add") return (0, import_react89.createElement)(SectionMenu, { menu, roster, actions, leaving });
+  if (menu.kind === "section" || menu.kind === "section-add") return (0, import_react90.createElement)(SectionMenu, { menu, roster, actions, leaving });
   const entry = bot ?? room2;
   if (entry === void 0) return null;
   const isMainBot = isMainOf(roster, menu.id);
@@ -79340,16 +79977,16 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
       isMainBot ? null : [deleteLabel, TrashIcon, () => bot ? actions.deleteBot(bot.id) : actions.deleteRoom(menu.id), true, false, true]
     ]
   ].map((group) => group.filter(Boolean)).filter((group) => group.length > 0);
-  const mainMenu = (0, import_react89.createElement)(
+  const mainMenu = (0, import_react90.createElement)(
     "div",
     { ref, className: "bt-menu", role: "menu", "aria-label": t("{name} actions", { name: bot?.name ?? room2.name }), style: place, "data-leaving": leaving || void 0 },
-    groups.map((group, index) => (0, import_react89.createElement)(
-      import_react89.Fragment,
+    groups.map((group, index) => (0, import_react90.createElement)(
+      import_react90.Fragment,
       { key: index },
-      index > 0 ? (0, import_react89.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
+      index > 0 ? (0, import_react90.createElement)("div", { className: "bt-menu-sep", role: "separator" }) : null,
       group.map((item) => {
         if (!Array.isArray(item)) {
-          return (0, import_react89.createElement)("button", {
+          return (0, import_react90.createElement)("button", {
             key: "move-section",
             ref: sub2.triggerRef,
             type: "button",
@@ -79360,10 +79997,10 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
             onMouseEnter: () => sub2.openNow(false),
             onMouseLeave: () => sub2.scheduleClose(),
             onClick: (event) => sub2.activate(event?.detail === 0)
-          }, (0, import_react89.createElement)(FolderIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, item.label), (0, import_react89.createElement)("span", { className: "bt-menu-sub-chev" }, (0, import_react89.createElement)(sub2.open && sub2.place?.side === "left" ? ChevronLeftIcon : ChevronRightIcon)));
+          }, (0, import_react90.createElement)(FolderIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, item.label), (0, import_react90.createElement)("span", { className: "bt-menu-sub-chev" }, (0, import_react90.createElement)(sub2.open && sub2.place?.side === "left" ? ChevronLeftIcon : ChevronRightIcon)));
         }
         const [label, Icon, run2, danger, checked, confirm] = item;
-        return (0, import_react89.createElement)("button", {
+        return (0, import_react90.createElement)("button", {
           key: confirm ? "delete" : label,
           type: "button",
           role: "menuitem",
@@ -79379,25 +80016,25 @@ function ContextMenu({ menu, roster, actions, useWork, useSessions, leaving = fa
             actions.closeMenu();
             void Promise.resolve(run2()).catch((error) => actions.reportError(error, "menu"));
           }
-        }, (0, import_react89.createElement)(Icon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, label), checked ? (0, import_react89.createElement)("span", { className: "bt-menu-check" }, (0, import_react89.createElement)(CheckIcon)) : null);
+        }, (0, import_react90.createElement)(Icon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, label), checked ? (0, import_react90.createElement)("span", { className: "bt-menu-check" }, (0, import_react90.createElement)(CheckIcon)) : null);
       })
     ))
   );
-  return hasSectionSubmenu ? (0, import_react89.createElement)(import_react89.Fragment, null, mainMenu, renderSectionSubmenu(entry, roster, actions, sub2, leaving, (error) => actions.reportError(error, "menu"))) : mainMenu;
+  return hasSectionSubmenu ? (0, import_react90.createElement)(import_react90.Fragment, null, mainMenu, renderSectionSubmenu(entry, roster, actions, sub2, leaving, (error) => actions.reportError(error, "menu"))) : mainMenu;
 }
 function SectionMenu({ menu, roster, actions, leaving }) {
-  const ref = (0, import_react89.useRef)(null);
-  const trigger = (0, import_react89.useRef)(typeof document === "undefined" ? null : document.activeElement);
-  (0, import_react89.useEffect)(() => {
+  const ref = (0, import_react90.useRef)(null);
+  const trigger = (0, import_react90.useRef)(typeof document === "undefined" ? null : document.activeElement);
+  (0, import_react90.useEffect)(() => {
     const onKey = (event) => {
       stepMenuFocus(ref.current, event, trigger.current);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
-  const [place, setPlace] = (0, import_react89.useState)({ left: menu.x, top: menu.y });
+  const [place, setPlace] = (0, import_react90.useState)({ left: menu.x, top: menu.y });
   const tick = useViewport();
-  (0, import_react89.useLayoutEffect)(() => {
+  (0, import_react90.useLayoutEffect)(() => {
     const box = ref.current?.getBoundingClientRect();
     if (!box) return;
     setPlace({ left: Math.max(8, Math.min(menu.x, window.innerWidth - box.width - 8)), top: Math.max(8, Math.min(menu.y, viewBottom() - box.height - 8)) });
@@ -79411,37 +80048,37 @@ function SectionMenu({ menu, roster, actions, leaving }) {
       ...roster.bots.filter((bot) => bot.id !== roster.mainBotId && !bot.hidden).map((bot) => ({ kind: "bot", item: bot })),
       ...roster.rooms.filter((room2) => !room2.hidden).map((room2) => ({ kind: "room", item: room2 }))
     ];
-    return (0, import_react89.createElement)(
+    return (0, import_react90.createElement)(
       "div",
       { ref, className: "bt-menu bt-sec-add-menu", role: "menu", "aria-label": t("Add to {name}", { name: sec.name }), style: place, "data-leaving": leaving || void 0 },
-      (0, import_react89.createElement)("button", {
+      (0, import_react90.createElement)("button", {
         type: "button",
         role: "menuitem",
         onClick: () => {
           actions.closeMenu();
           actions.openNewChat("create", sec.id);
         }
-      }, (0, import_react89.createElement)(PlusIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
-      (0, import_react89.createElement)("button", {
+      }, (0, import_react90.createElement)(PlusIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
+      (0, import_react90.createElement)("button", {
         type: "button",
         role: "menuitem",
         onClick: () => {
           actions.closeMenu();
           actions.openNewChat("group", sec.id);
         }
-      }, (0, import_react89.createElement)(PeopleIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Create group chat"))),
-      candidates.length > 0 ? (0, import_react89.createElement)(
-        import_react89.Fragment,
+      }, (0, import_react90.createElement)(PeopleIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Create group chat"))),
+      candidates.length > 0 ? (0, import_react90.createElement)(
+        import_react90.Fragment,
         null,
-        (0, import_react89.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
-        (0, import_react89.createElement)("div", { className: "bt-menu-sub-head" }, t("Add existing")),
-        (0, import_react89.createElement)(
+        (0, import_react90.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+        (0, import_react90.createElement)("div", { className: "bt-menu-sub-head" }, t("Add existing")),
+        (0, import_react90.createElement)(
           "div",
           { className: "bt-sec-add-list" },
           candidates.map(({ kind, item }) => {
             const inside = item.sectionId === sec.id;
             const otherSec = item.sectionId && !inside ? sections.find((s) => s.id === item.sectionId)?.name : void 0;
-            return (0, import_react89.createElement)(
+            return (0, import_react90.createElement)(
               "button",
               {
                 key: item.id,
@@ -79452,9 +80089,9 @@ function SectionMenu({ menu, roster, actions, leaving }) {
                   void Promise.resolve(actions.setFlags(item.id, { sectionId: inside ? null : sec.id })).catch((error) => actions.reportError(error, "menu"));
                 }
               },
-              kind === "room" ? (0, import_react89.createElement)(RoomAvatar, { room: item, roster, size: 18 }) : (0, import_react89.createElement)(BotMark, { bot: item, size: 18 }),
-              (0, import_react89.createElement)("span", { className: "bt-menu-label" }, item.name),
-              inside ? (0, import_react89.createElement)("span", { className: "bt-menu-check" }, (0, import_react89.createElement)(CheckIcon)) : otherSec ? (0, import_react89.createElement)("span", { className: "bt-menu-hint" }, otherSec) : null
+              kind === "room" ? (0, import_react90.createElement)(RoomAvatar, { room: item, roster, size: 18 }) : (0, import_react90.createElement)(BotMark, { bot: item, size: 18 }),
+              (0, import_react90.createElement)("span", { className: "bt-menu-label" }, item.name),
+              inside ? (0, import_react90.createElement)("span", { className: "bt-menu-check" }, (0, import_react90.createElement)(CheckIcon)) : otherSec ? (0, import_react90.createElement)("span", { className: "bt-menu-hint" }, otherSec) : null
             );
           })
         )
@@ -79469,31 +80106,31 @@ function SectionMenu({ menu, roster, actions, leaving }) {
     next.splice(target, 0, picked);
     void Promise.resolve(actions.reorderSections(next)).catch((error) => actions.reportError(error, "menu"));
   };
-  return (0, import_react89.createElement)(
+  return (0, import_react90.createElement)(
     "div",
     { ref, className: "bt-menu", role: "menu", "aria-label": t("{name} actions", { name: sec.name }), style: place, "data-leaving": leaving || void 0 },
-    (0, import_react89.createElement)("button", {
+    (0, import_react90.createElement)("button", {
       type: "button",
       role: "menuitem",
       onClick: () => {
         actions.closeMenu();
         actions.beginSectionRename(sec.id);
       }
-    }, (0, import_react89.createElement)(PencilIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Rename section"))),
-    (0, import_react89.createElement)("button", {
+    }, (0, import_react90.createElement)(PencilIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Rename section"))),
+    (0, import_react90.createElement)("button", {
       type: "button",
       role: "menuitem",
       onClick: () => {
         actions.closeMenu();
         actions.openNewChat("create", sec.id);
       }
-    }, (0, import_react89.createElement)(PlusIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
-    (0, import_react89.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
-    (0, import_react89.createElement)("div", { className: "bt-menu-sub-head" }, t("Section color")),
-    (0, import_react89.createElement)(
+    }, (0, import_react90.createElement)(PlusIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Create new Bot"))),
+    (0, import_react90.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+    (0, import_react90.createElement)("div", { className: "bt-menu-sub-head" }, t("Section color")),
+    (0, import_react90.createElement)(
       "div",
       { className: "bt-menu-colors" },
-      (0, import_react89.createElement)("button", {
+      (0, import_react90.createElement)("button", {
         type: "button",
         className: "bt-menu-color-dot",
         "aria-label": t("None"),
@@ -79505,7 +80142,7 @@ function SectionMenu({ menu, roster, actions, leaving }) {
           void Promise.resolve(actions.saveSection({ id: sec.id, color: null })).catch((error) => actions.reportError(error, "menu"));
         }
       }),
-      SECTION_COLORS.map((color) => (0, import_react89.createElement)("button", {
+      SECTION_COLORS.map((color) => (0, import_react90.createElement)("button", {
         key: color,
         type: "button",
         className: "bt-menu-color-dot",
@@ -79519,16 +80156,16 @@ function SectionMenu({ menu, roster, actions, leaving }) {
         }
       }))
     ),
-    index > 0 ? (0, import_react89.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
+    index > 0 ? (0, import_react90.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
       actions.closeMenu();
       move(-1);
-    } }, (0, import_react89.createElement)(ChevronUpIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Move section up"))) : null,
-    index < sections.length - 1 ? (0, import_react89.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
+    } }, (0, import_react90.createElement)(ChevronUpIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Move section up"))) : null,
+    index < sections.length - 1 ? (0, import_react90.createElement)("button", { type: "button", role: "menuitem", onClick: () => {
       actions.closeMenu();
       move(1);
-    } }, (0, import_react89.createElement)(ChevronDownIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Move section down"))) : null,
-    (0, import_react89.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
-    (0, import_react89.createElement)("button", {
+    } }, (0, import_react90.createElement)(ChevronDownIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Move section down"))) : null,
+    (0, import_react90.createElement)("div", { className: "bt-menu-sep", role: "separator" }),
+    (0, import_react90.createElement)("button", {
       type: "button",
       role: "menuitem",
       className: "bt-danger",
@@ -79536,7 +80173,7 @@ function SectionMenu({ menu, roster, actions, leaving }) {
         actions.closeMenu();
         void Promise.resolve(actions.deleteSection(sec.id)).catch((error) => actions.reportError(error, "menu"));
       }
-    }, (0, import_react89.createElement)(TrashIcon), (0, import_react89.createElement)("span", { className: "bt-menu-label" }, t("Ungroup section")))
+    }, (0, import_react90.createElement)(TrashIcon), (0, import_react90.createElement)("span", { className: "bt-menu-label" }, t("Ungroup section")))
   );
 }
 
@@ -79652,33 +80289,33 @@ function createFlight(env) {
 }
 
 // src/client/browser-menu.js
-var import_react90 = require("react");
+var import_react91 = require("react");
 init_i18n();
 var icon = (paths, strokeWidth = 1.5) => function BrowserIcon() {
-  return (0, import_react90.createElement)(
+  return (0, import_react91.createElement)(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    paths.map((d, index) => (0, import_react90.createElement)("path", { key: index, d }))
+    paths.map((d, index) => (0, import_react91.createElement)("path", { key: index, d }))
   );
 };
 var GlobeIcon2 = icon(["M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14z", "M3 10h14", "M10 3c2 2.2 2.9 4.5 2.9 7S12 14.8 10 17c-2-2.2-2.9-4.5-2.9-7S8 5.2 10 3z"]);
 var PlusTabIcon = icon(["M10 4.5v11M4.5 10h11"], 1.75);
 function Favicon({ src, className }) {
-  const [failed, setFailed] = (0, import_react90.useState)(null);
-  if (!src || failed === src) return (0, import_react90.createElement)("span", { className: `${className} bt-ptab-globe` }, (0, import_react90.createElement)(GlobeIcon2));
-  return (0, import_react90.createElement)("img", { className, src, alt: "", "aria-hidden": true, onError: () => setFailed(src) });
+  const [failed, setFailed] = (0, import_react91.useState)(null);
+  if (!src || failed === src) return (0, import_react91.createElement)("span", { className: `${className} bt-ptab-globe` }, (0, import_react91.createElement)(GlobeIcon2));
+  return (0, import_react91.createElement)("img", { className, src, alt: "", "aria-hidden": true, onError: () => setFailed(src) });
 }
 function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = PlusTabIcon }) {
-  const [open, setOpen] = (0, import_react90.useState)(false);
+  const [open, setOpen] = (0, import_react91.useState)(false);
   const [shown, leaving] = useLinger(open, 120);
-  const wrap2 = (0, import_react90.useRef)(null);
-  const button = (0, import_react90.useRef)(null);
-  const pop = (0, import_react90.useRef)(null);
+  const wrap2 = (0, import_react91.useRef)(null);
+  const button = (0, import_react91.useRef)(null);
+  const pop = (0, import_react91.useRef)(null);
   useEscape(() => {
     setOpen(false);
     button.current?.focus();
   }, open, { priority: ESCAPE_PRIORITY.MENU });
-  (0, import_react90.useLayoutEffect)(() => {
+  (0, import_react91.useLayoutEffect)(() => {
     const el = wrap2.current;
     const menu = pop.current;
     if (!open || !el || !menu?.style) return;
@@ -79700,7 +80337,7 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
     const originX = Math.round(Math.max(12, Math.min(menuWidth - 12, (rect.left + rect.right) / 2 - targetLeft)));
     menu.style.transformOrigin = `${originX}px top`;
   }, [open, shown]);
-  (0, import_react90.useEffect)(() => {
+  (0, import_react91.useEffect)(() => {
     if (!open) return void 0;
     const onDown = (event) => {
       if (wrap2.current && !wrap2.current.contains(event.target)) setOpen(false);
@@ -79716,10 +80353,10 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
     };
   }, [open]);
   if (items.length === 0) return null;
-  return (0, import_react90.createElement)(
+  return (0, import_react91.createElement)(
     "span",
     { className: "bt-pmenu", ref: wrap2 },
-    (0, import_react90.createElement)("button", {
+    (0, import_react91.createElement)("button", {
       ref: button,
       type: "button",
       className,
@@ -79728,11 +80365,11 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
       "aria-haspopup": "menu",
       "aria-expanded": open,
       onClick: () => setOpen((value) => !value)
-    }, (0, import_react90.createElement)(TriggerIcon)),
-    shown ? (0, import_react90.createElement)(
+    }, (0, import_react91.createElement)(TriggerIcon)),
+    shown ? (0, import_react91.createElement)(
       "div",
       { ref: pop, className: "bt-pmenu-pop", role: "menu", "data-leaving": leaving || void 0 },
-      items.map((item, index) => item.sep ? (0, import_react90.createElement)("span", { key: `sep-${index}`, className: "bt-pmenu-sep", role: "separator" }) : (0, import_react90.createElement)("button", {
+      items.map((item, index) => item.sep ? (0, import_react91.createElement)("span", { key: `sep-${index}`, className: "bt-pmenu-sep", role: "separator" }) : (0, import_react91.createElement)("button", {
         key: item.key,
         type: "button",
         role: item.checked === void 0 ? "menuitem" : "menuitemradio",
@@ -79743,7 +80380,7 @@ function PanelMenu({ items, className, "aria-label": label, icon: TriggerIcon = 
           setOpen(false);
           item.onPick();
         }
-      }, (0, import_react90.createElement)(item.icon), (0, import_react90.createElement)("span", null, item.label), item.checked ? (0, import_react90.createElement)("span", { className: "bt-pmenu-check" }, (0, import_react90.createElement)(CheckIcon)) : null))
+      }, (0, import_react91.createElement)(item.icon), (0, import_react91.createElement)("span", null, item.label), item.checked ? (0, import_react91.createElement)("span", { className: "bt-pmenu-check" }, (0, import_react91.createElement)(CheckIcon)) : null))
     ) : null
   );
 }
@@ -79788,7 +80425,7 @@ function sideAppMenuItems(subject, actions, onView, extraItems = [], options = v
 }
 
 // src/client/group-delegations.js
-var import_react91 = require("react");
+var import_react92 = require("react");
 init_i18n();
 init_text();
 var TERMINAL_STATUSES = /* @__PURE__ */ new Set(["done", "failed", "stopped"]);
@@ -79818,7 +80455,7 @@ var avatarStateOf = (status) => {
 };
 function GroupDelegations({ room: room2, roster, actions, useWork }) {
   const raw = useWork((work) => work?.delegations?.[room2.id] ?? EMPTY_DELEGATIONS);
-  const [showAll, setShowAll] = (0, import_react91.useState)(false);
+  const [showAll, setShowAll] = (0, import_react92.useState)(false);
   const entries3 = Array.isArray(raw) ? raw : EMPTY_DELEGATIONS;
   if (entries3.length === 0) return null;
   const active = entries3.filter((entry) => !TERMINAL_STATUSES.has(entry.status));
@@ -79842,21 +80479,21 @@ function GroupDelegations({ room: room2, roster, actions, useWork }) {
       actions.closePanel?.();
     }
   };
-  return (0, import_react91.createElement)(
+  return (0, import_react92.createElement)(
     "div",
     { className: "bt-delegations" },
-    (0, import_react91.createElement)(
+    (0, import_react92.createElement)(
       "div",
       { className: "bt-delegations-head" },
-      (0, import_react91.createElement)("div", { className: "bt-section-title" }, t("Delegations")),
-      active.length > 0 ? (0, import_react91.createElement)("span", { className: "bt-delegations-count" }, String(active.length)) : null
+      (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Delegations")),
+      active.length > 0 ? (0, import_react92.createElement)("span", { className: "bt-delegations-count" }, String(active.length)) : null
     ),
-    (0, import_react91.createElement)("div", { className: "bt-delegation-list", role: "list" }, shown.map((entry) => {
+    (0, import_react92.createElement)("div", { className: "bt-delegation-list", role: "list" }, shown.map((entry) => {
       const bot = roster.byId[entry.botId] ?? { id: entry.botId ?? "", name: t("a Bot"), color: "gray" };
       const terminal = TERMINAL_STATUSES.has(entry.status);
       const duration = terminal ? delegationDurationText(entry) : null;
       const statusText2 = t(STATUS_KEY2[entry.status] ?? entry.status);
-      return (0, import_react91.createElement)(
+      return (0, import_react92.createElement)(
         "div",
         {
           key: entry.id,
@@ -79864,18 +80501,18 @@ function GroupDelegations({ room: room2, roster, actions, useWork }) {
           role: "listitem",
           "data-status": entry.status
         },
-        (0, import_react91.createElement)(
+        (0, import_react92.createElement)(
           "div",
           { className: "bt-delegation-main" },
-          (0, import_react91.createElement)(BotMark, { bot, size: 22, state: avatarStateOf(entry.status) }),
-          (0, import_react91.createElement)("span", { className: "bt-delegation-who" }, bot.name),
-          (0, import_react91.createElement)("span", { className: "bt-delegation-status" }, statusText2)
+          (0, import_react92.createElement)(BotMark, { bot, size: 22, state: avatarStateOf(entry.status) }),
+          (0, import_react92.createElement)("span", { className: "bt-delegation-who" }, bot.name),
+          (0, import_react92.createElement)("span", { className: "bt-delegation-status" }, statusText2)
         ),
-        (0, import_react91.createElement)(
+        (0, import_react92.createElement)(
           "div",
           { className: "bt-delegation-meta" },
-          terminal ? duration ? (0, import_react91.createElement)("span", { className: "bt-delegation-time" }, duration) : null : Number.isFinite(entry.startedAt) && entry.startedAt > 0 ? (0, import_react91.createElement)(Elapsed, { at: entry.startedAt, dot: false, className: "bt-delegation-time" }) : null,
-          Number.isInteger(entry.resultSeq) ? (0, import_react91.createElement)("button", {
+          terminal ? duration ? (0, import_react92.createElement)("span", { className: "bt-delegation-time" }, duration) : null : Number.isFinite(entry.startedAt) && entry.startedAt > 0 ? (0, import_react92.createElement)(Elapsed, { at: entry.startedAt, dot: false, className: "bt-delegation-time" }) : null,
+          Number.isInteger(entry.resultSeq) ? (0, import_react92.createElement)("button", {
             type: "button",
             className: "bt-delegation-link",
             onClick: () => jumpToResult(entry.resultSeq)
@@ -79883,7 +80520,7 @@ function GroupDelegations({ room: room2, roster, actions, useWork }) {
         )
       );
     })),
-    settled.length > RECENT_VISIBLE ? (0, import_react91.createElement)("button", {
+    settled.length > RECENT_VISIBLE ? (0, import_react92.createElement)("button", {
       type: "button",
       className: "bt-more",
       onClick: () => setShowAll((value) => !value)
@@ -79913,25 +80550,25 @@ var DELEGATIONS_CSS = `
 `;
 
 // src/client/details-drawer.js
-var import_react92 = require("react");
+var import_react93 = require("react");
 init_text();
 init_i18n();
 var TAB_LABELS = { details: "Details", capabilities: "Capabilities", memory: "Memory & schedules", tasks: "Tasks" };
 function PermissionRow({ bot, roster, actions, run: run2 }) {
   const catalog = roster.permissions;
   if (!catalog?.options?.length) return null;
-  return (0, import_react92.createElement)(
+  return (0, import_react93.createElement)(
     "div",
     { className: "bt-drawer-permission" },
-    (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
+    (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
     // A Bot without its own preset may run on another one set in DSH, so its first pick always applies.
-    (0, import_react92.createElement)(PermissionPicker, { catalog, saved: bot.permission ?? catalog.defaultPreset, repick: bot.permission === void 0, wide: true, onPick: (permission) => run2(actions.updateBot(bot.id, { permission })) })
+    (0, import_react93.createElement)(PermissionPicker, { catalog, saved: bot.permission ?? catalog.defaultPreset, repick: bot.permission === void 0, wide: true, onPick: (permission) => run2(actions.updateBot(bot.id, { permission })) })
   );
 }
 function RunStats({ bot, part, running, actions }) {
   const scope = `${bot.id}:${part ?? ""}`;
-  const [read, setRead] = (0, import_react92.useState)(null);
-  (0, import_react92.useEffect)(() => {
+  const [read, setRead] = (0, import_react93.useState)(null);
+  (0, import_react93.useEffect)(() => {
     if (!actions.runStats) return void 0;
     let current = true;
     actions.runStats(bot.id).then(
@@ -79948,19 +80585,19 @@ function RunStats({ bot, part, running, actions }) {
   }, [scope, bot.id, running, actions]);
   const shown = runStatsOf(read?.scope === scope ? read.values : null);
   if (shown.length === 0) return null;
-  return (0, import_react92.createElement)(
+  return (0, import_react93.createElement)(
     "div",
     { className: "bt-run-stats" },
-    shown.map((entry, index) => (0, import_react92.createElement)(
-      import_react92.Fragment,
+    shown.map((entry, index) => (0, import_react93.createElement)(
+      import_react93.Fragment,
       { key: entry.key },
-      index > 0 ? (0, import_react92.createElement)("span", { className: "bt-run-sep", "aria-hidden": true }, "·") : null,
-      (0, import_react92.createElement)("span", { title: entry.title }, entry.text)
+      index > 0 ? (0, import_react93.createElement)("span", { className: "bt-run-sep", "aria-hidden": true }, "·") : null,
+      (0, import_react93.createElement)("span", { title: entry.title }, entry.text)
     ))
   );
 }
 function useSaved(value, save) {
-  const [pending, setPending] = (0, import_react92.useState)(null);
+  const [pending, setPending] = (0, import_react93.useState)(null);
   const commit = (next) => {
     setPending({ next });
     return Promise.resolve(save(next)).then(
@@ -79978,24 +80615,24 @@ function useSaved(value, save) {
 }
 function BotLabel({ bot, actions, run: run2 }) {
   const [role, save] = useSaved(bot.role ?? "", (next) => run2(actions.updateBot(bot.id, { role: next })));
-  return (0, import_react92.createElement)(InlineText, { label: t("Label"), value: role, placeholder: t("Add a label"), maxLength: 24, className: "bt-drawer-role-input", onSave: save });
+  return (0, import_react93.createElement)(InlineText, { label: t("Label"), value: role, placeholder: t("Add a label"), maxLength: 24, className: "bt-drawer-role-input", onSave: save });
 }
 function About({ text, title = "About", label, placeholder, onSave }) {
-  const [open, setOpen] = (0, import_react92.useState)(false);
-  const [editing, setEditing] = (0, import_react92.useState)(false);
+  const [open, setOpen] = (0, import_react93.useState)(false);
+  const [editing, setEditing] = (0, import_react93.useState)(false);
   const [shown, save] = useSaved(text, (next) => onSave(next));
   const long = shown.split("\n").length > 5 || shown.length > 240;
-  const body = (0, import_react92.useRef)(null);
+  const body = (0, import_react93.useRef)(null);
   useMorph(body, open);
   const field = onSave !== void 0 && (editing || shown === "");
   const edit = () => {
     if (!window.getSelection?.()?.toString()) setEditing(true);
   };
-  return (0, import_react92.createElement)(
+  return (0, import_react93.createElement)(
     "div",
     null,
-    (0, import_react92.createElement)("div", { className: "bt-section-title" }, t(title)),
-    field ? (0, import_react92.createElement)(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: "bt-input bt-input-area bt-about-input", onSave: save, onDone: () => setEditing(false) }) : (0, import_react92.createElement)("div", {
+    (0, import_react93.createElement)("div", { className: "bt-section-title" }, t(title)),
+    field ? (0, import_react93.createElement)(InlineText, { label, value: shown, multiline: true, placeholder, autoFocus: editing, className: "bt-input bt-input-area bt-about-input", onSave: save, onDone: () => setEditing(false) }) : (0, import_react93.createElement)("div", {
       ref: body,
       className: "bt-about",
       "data-open": open || void 0,
@@ -80006,10 +80643,10 @@ function About({ text, title = "About", label, placeholder, onSave }) {
         }
       } } : {}
     }, shown),
-    field ? (0, import_react92.createElement)(
+    field ? (0, import_react93.createElement)(
       "div",
       { className: "bt-equip-prompt-foot" },
-      (0, import_react92.createElement)("button", {
+      (0, import_react93.createElement)("button", {
         type: "button",
         className: "bt-send bt-soft-sm",
         onClick: () => {
@@ -80018,7 +80655,7 @@ function About({ text, title = "About", label, placeholder, onSave }) {
         }
       }, t("Save"))
     ) : null,
-    long && !field ? (0, import_react92.createElement)("button", { type: "button", className: "bt-more", onClick: () => setOpen((value) => !value) }, open ? t("Show less") : t("Show more")) : null
+    long && !field ? (0, import_react93.createElement)("button", { type: "button", className: "bt-more", onClick: () => setOpen((value) => !value) }, open ? t("Show less") : t("Show more")) : null
   );
 }
 function unwrapEquipmentRpc(res) {
@@ -80064,26 +80701,26 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   const readOnly = Boolean(roster?.readOnly);
   const isMainBot = isMainOf(roster, botId);
   const dshAccessJson = JSON.stringify(bot?.dshAccess ?? null);
-  const [described, setDescribed] = (0, import_react92.useState)(describeData);
-  const [optimisticAccess, setOptimisticAccess] = (0, import_react92.useState)(null);
-  const [accessBusy, setAccessBusy] = (0, import_react92.useState)(false);
-  const [accessError, setAccessError] = (0, import_react92.useState)("");
-  const [newCapDraft, setNewCapDraft] = (0, import_react92.useState)(null);
-  const [skillQuery, setSkillQuery] = (0, import_react92.useState)("");
-  const [skillsActiveOnly, setSkillsActiveOnly] = (0, import_react92.useState)(false);
-  const [dshSkillsOpen, setDshSkillsOpen] = (0, import_react92.useState)(false);
-  const [skillsExpanded, setSkillsExpanded] = (0, import_react92.useState)(false);
-  const [toolsExpanded, setToolsExpanded] = (0, import_react92.useState)(false);
-  const [conflictOpen, setConflictOpen] = (0, import_react92.useState)(false);
-  const [securityOpen, setSecurityOpen] = (0, import_react92.useState)(false);
-  const pendingCaps = (0, import_react92.useRef)(/* @__PURE__ */ new Map());
-  const [, redraw] = (0, import_react92.useState)(0);
+  const [described, setDescribed] = (0, import_react93.useState)(describeData);
+  const [optimisticAccess, setOptimisticAccess] = (0, import_react93.useState)(null);
+  const [accessBusy, setAccessBusy] = (0, import_react93.useState)(false);
+  const [accessError, setAccessError] = (0, import_react93.useState)("");
+  const [newCapDraft, setNewCapDraft] = (0, import_react93.useState)(null);
+  const [skillQuery, setSkillQuery] = (0, import_react93.useState)("");
+  const [skillsActiveOnly, setSkillsActiveOnly] = (0, import_react93.useState)(false);
+  const [dshSkillsOpen, setDshSkillsOpen] = (0, import_react93.useState)(false);
+  const [skillsExpanded, setSkillsExpanded] = (0, import_react93.useState)(false);
+  const [toolsExpanded, setToolsExpanded] = (0, import_react93.useState)(false);
+  const [conflictOpen, setConflictOpen] = (0, import_react93.useState)(false);
+  const [securityOpen, setSecurityOpen] = (0, import_react93.useState)(false);
+  const pendingCaps = (0, import_react93.useRef)(/* @__PURE__ */ new Map());
+  const [, redraw] = (0, import_react93.useState)(0);
   const refresh = () => redraw((value) => value + 1);
   const exec = (promise) => run2 ? run2(promise) : Promise.resolve(promise);
-  (0, import_react92.useEffect)(() => {
+  (0, import_react93.useEffect)(() => {
     setOptimisticAccess(null);
   }, [botId, dshAccessJson]);
-  (0, import_react92.useEffect)(() => {
+  (0, import_react93.useEffect)(() => {
     setNewCapDraft(null);
     setSkillQuery("");
     setSkillsActiveOnly(false);
@@ -80093,7 +80730,7 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
     setConflictOpen(false);
     setSecurityOpen(false);
   }, [botId]);
-  (0, import_react92.useEffect)(() => {
+  (0, import_react93.useEffect)(() => {
     if (describeData !== null) {
       setDescribed(describeData);
       return void 0;
@@ -80214,95 +80851,95 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
   const visibleTools = toolsExpanded || tools.length <= TOOL_PREVIEW_LIMIT ? tools : tools.slice(0, TOOL_PREVIEW_LIMIT);
   const scrollTools = toolsExpanded && visibleTools.length > TOOL_PREVIEW_LIMIT;
   const collapseConflicts = hardConflictTools.length > CONFLICT_COLLAPSE_THRESHOLD;
-  return (0, import_react92.createElement)(
+  return (0, import_react93.createElement)(
     "div",
     { className: "bt-equip", "data-sections": sections },
-    accessError ? (0, import_react92.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, accessError) : null,
+    accessError ? (0, import_react93.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, accessError) : null,
     // Unified team capability collection for this Bot (replaces the legacy Skills and Tools
     // sections when the host exposes the team catalogue). Keeps DSH governance visible.
-    showCapabilities ? (0, import_react92.createElement)(CapabilityNotice, { mode }) : null,
-    showCapabilities && mode.catalog.data ? (0, import_react92.createElement)(
+    showCapabilities ? (0, import_react93.createElement)(CapabilityNotice, { mode }) : null,
+    showCapabilities && mode.catalog.data ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "team-capabilities" },
-      (0, import_react92.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, drawer: true, catalog: mode.catalog }),
-      Array.isArray(equipment?.hardConflictTools) && equipment.hardConflictTools.length > 0 ? (0, import_react92.createElement)(
+      (0, import_react93.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, drawer: true, catalog: mode.catalog }),
+      Array.isArray(equipment?.hardConflictTools) && equipment.hardConflictTools.length > 0 ? (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-block", "data-equip-block": "hard-conflict" },
-        (0, import_react92.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react92.createElement)("span", null, t("Blocked hard-conflict tools"))),
-        (0, import_react92.createElement)("div", { className: "bt-access-inv" }, equipment.hardConflictTools.map((tool) => (0, import_react92.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool)))
+        (0, import_react93.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react93.createElement)("span", null, t("Blocked hard-conflict tools"))),
+        (0, import_react93.createElement)("div", { className: "bt-access-inv" }, equipment.hardConflictTools.map((tool) => (0, import_react93.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool)))
       ) : null,
-      typeof actions?.updateBot === "function" ? (0, import_react92.createElement)(
+      typeof actions?.updateBot === "function" ? (0, import_react93.createElement)(
         "details",
         { className: "bt-tc-advanced", "data-advanced": "dsh-compat" },
-        (0, import_react92.createElement)("summary", { className: "bt-tc-advanced-summary" }, t("Advanced DSH compatibility")),
-        (0, import_react92.createElement)("div", { className: "bt-set-row" }, (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection."))),
-        (0, import_react92.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, describeData: described ?? null })
+        (0, import_react93.createElement)("summary", { className: "bt-tc-advanced-summary" }, t("Advanced DSH compatibility")),
+        (0, import_react93.createElement)("div", { className: "bt-set-row" }, (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection."))),
+        (0, import_react93.createElement)(BotDshAccessCard, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, describeData: described ?? null })
       ) : null
     ) : null,
     // 2A. Unified Skills
-    showCapabilities && mode.legacy ? (0, import_react92.createElement)(
+    showCapabilities && mode.legacy ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "skills" },
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-head" },
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(
           "span",
           { className: "bt-equip-title-wrap" },
-          (0, import_react92.createElement)("span", { className: "bt-section-title" }, t("Skills")),
-          skills.length > 0 ? (0, import_react92.createElement)("span", { className: "bt-tag" }, `${activeSkillCount}/${skills.length}`) : null
+          (0, import_react93.createElement)("span", { className: "bt-section-title" }, t("Skills")),
+          skills.length > 0 ? (0, import_react93.createElement)("span", { className: "bt-tag" }, `${activeSkillCount}/${skills.length}`) : null
         ),
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-head-actions" },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "label",
             { className: "bt-equip-inline-toggle" },
-            (0, import_react92.createElement)("span", { className: "bt-equip-inline-label" }, t("Inherit DSH skills")),
-            (0, import_react92.createElement)(Switch, {
+            (0, import_react93.createElement)("span", { className: "bt-equip-inline-label" }, t("Inherit DSH skills")),
+            (0, import_react93.createElement)(Switch, {
               label: t("Inherit DSH skills"),
               on: dshSkillsInherited,
               disabled: accessLocked,
               onChange: (skillsOn) => void commitAccess({ ...access, skills: skillsOn })
             })
           ),
-          (0, import_react92.createElement)("button", {
+          (0, import_react93.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-with-icon",
             disabled: !canCreateCap,
             onClick: () => toggleNewCap("skill")
-          }, (0, import_react92.createElement)(PlusIcon), t("New Skill"))
+          }, (0, import_react93.createElement)(PlusIcon), t("New Skill"))
         )
       ),
-      skills.length > SKILL_PREVIEW_LIMIT ? (0, import_react92.createElement)(
+      skills.length > SKILL_PREVIEW_LIMIT ? (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-toolbar" },
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-search" },
-          (0, import_react92.createElement)(SearchIcon),
-          (0, import_react92.createElement)("input", {
+          (0, import_react93.createElement)(SearchIcon),
+          (0, import_react93.createElement)("input", {
             type: "search",
             value: skillQuery,
             placeholder: t("Search skills…"),
             "aria-label": t("Search skills…"),
             onChange: (event) => setSkillQuery(event.target.value)
           }),
-          skillQuery !== "" ? (0, import_react92.createElement)("button", {
+          skillQuery !== "" ? (0, import_react93.createElement)("button", {
             type: "button",
             className: "bt-equip-search-clear",
             "aria-label": t("Clear search"),
             onClick: () => setSkillQuery("")
-          }, (0, import_react92.createElement)(CloseIcon)) : null
+          }, (0, import_react93.createElement)(CloseIcon)) : null
         ),
-        (0, import_react92.createElement)("button", {
+        (0, import_react93.createElement)("button", {
           type: "button",
           className: "bt-equip-filter",
           "aria-pressed": skillsActiveOnly,
           onClick: () => setSkillsActiveOnly((value) => !value)
         }, t("Enabled ({count})", { count: activeSkillCount }))
       ) : null,
-      newCapDraft?.kind === "skill" && canCreateCap ? (0, import_react92.createElement)(CapabilityForm, {
+      newCapDraft?.kind === "skill" && canCreateCap ? (0, import_react93.createElement)(CapabilityForm, {
         draft: newCapDraft,
         setDraft: setNewCapDraft,
         items: libraryItems,
@@ -80312,17 +80949,17 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
         onSaved: refreshDescribe,
         onClose: () => setNewCapDraft(null)
       }) : null,
-      skills.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No skills reported.")) : filteredEditable.length === 0 && filteredDsh.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No matching skills.")) : (0, import_react92.createElement)(
-        import_react92.Fragment,
+      skills.length === 0 ? (0, import_react93.createElement)("div", { className: "bt-set-hint" }, t("No skills reported.")) : filteredEditable.length === 0 && filteredDsh.length === 0 ? (0, import_react93.createElement)("div", { className: "bt-set-hint" }, t("No matching skills.")) : (0, import_react93.createElement)(
+        import_react93.Fragment,
         null,
-        filteredEditable.length > 0 ? (0, import_react92.createElement)(
+        filteredEditable.length > 0 ? (0, import_react93.createElement)(
           "div",
           { className: scrollSkills ? "bt-equip-list bt-equip-list-scroll" : "bt-equip-list", role: "list" },
           visibleSkills.map((skill) => {
             const { isDsh, dimmed, savedMode, currentMode, blockedNote } = describeSkill(skill);
             const options = skill.source === "builtin" ? [["catalog", "In catalog"], ["off", "Off"]] : [["always", "Always on"], ["catalog", "In catalog"], ["off", "Off"]];
             const rowDisabled = isDsh ? true : capLocked;
-            return (0, import_react92.createElement)(
+            return (0, import_react93.createElement)(
               "div",
               {
                 key: `${skill.source}:${skill.id}`,
@@ -80331,21 +80968,21 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
                 "data-skill-source": skill.source,
                 "data-dimmed": dimmed ? "true" : void 0
               },
-              (0, import_react92.createElement)(
+              (0, import_react93.createElement)(
                 "div",
                 { className: "bt-equip-skill-info" },
-                (0, import_react92.createElement)(
+                (0, import_react93.createElement)(
                   "div",
                   { className: "bt-equip-row-top" },
-                  (0, import_react92.createElement)("span", { className: "bt-equip-name", title: skill.name }, skill.name),
-                  (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": skill.source }, sourceBadge(skill.source))
+                  (0, import_react93.createElement)("span", { className: "bt-equip-name", title: skill.name }, skill.name),
+                  (0, import_react93.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": skill.source }, sourceBadge(skill.source))
                 ),
-                blockedNote ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, blockedNote) : null
+                blockedNote ? (0, import_react93.createElement)("span", { className: "bt-set-hint" }, blockedNote) : null
               ),
-              (0, import_react92.createElement)(
+              (0, import_react93.createElement)(
                 Segmented,
                 { label: skill.name, value: currentMode, className: "bt-seg-compact" },
-                options.map(([value, label]) => (0, import_react92.createElement)("button", {
+                options.map(([value, label]) => (0, import_react93.createElement)("button", {
                   key: value,
                   type: "button",
                   "aria-pressed": currentMode === value,
@@ -80356,16 +80993,16 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
             );
           })
         ) : null,
-        !filteringSkills && filteredEditable.length > SKILL_PREVIEW_LIMIT ? (0, import_react92.createElement)("button", {
+        !filteringSkills && filteredEditable.length > SKILL_PREVIEW_LIMIT ? (0, import_react93.createElement)("button", {
           type: "button",
           className: "bt-more bt-equip-more",
           "aria-expanded": skillsExpanded,
           onClick: () => setSkillsExpanded((value) => !value)
         }, skillsExpanded ? t("Show less") : t("Show all ({count})", { count: filteredEditable.length })) : null,
-        groupDshSeparately && (!filteringSkills || filteredDsh.length > 0) ? (0, import_react92.createElement)(
+        groupDshSeparately && (!filteringSkills || filteredDsh.length > 0) ? (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-sec-wrap", "data-equip-block": "dsh-skills" },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "button",
             {
               type: "button",
@@ -80373,23 +81010,23 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
               "aria-expanded": dshExpanded,
               onClick: () => setDshSkillsOpen((value) => !value)
             },
-            (0, import_react92.createElement)(
+            (0, import_react93.createElement)(
               "span",
               { className: "bt-equip-toggle-label" },
               t("DSH inherited skills"),
-              (0, import_react92.createElement)("span", { className: "bt-tag" }, filteringSkills ? `${filteredDsh.length}/${dshSkills.length}` : String(dshSkills.length)),
-              (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": dshSkillsInherited ? "dsh" : "builtin" }, dshSkillsInherited ? t("Enabled") : t("Disabled"))
+              (0, import_react93.createElement)("span", { className: "bt-tag" }, filteringSkills ? `${filteredDsh.length}/${dshSkills.length}` : String(dshSkills.length)),
+              (0, import_react93.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": dshSkillsInherited ? "dsh" : "builtin" }, dshSkillsInherited ? t("Enabled") : t("Disabled"))
             ),
-            dshExpanded ? (0, import_react92.createElement)(ChevronDownIcon) : (0, import_react92.createElement)(ChevronRightIcon)
+            dshExpanded ? (0, import_react93.createElement)(ChevronDownIcon) : (0, import_react93.createElement)(ChevronRightIcon)
           ),
-          dshExpanded ? (0, import_react92.createElement)(
+          dshExpanded ? (0, import_react93.createElement)(
             "div",
             { className: "bt-equip-block bt-equip-dsh-box" },
-            !dshSkillsInherited ? (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("Blocked by DSH skills toggle.")) : null,
-            (0, import_react92.createElement)(
+            !dshSkillsInherited ? (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("Blocked by DSH skills toggle.")) : null,
+            (0, import_react93.createElement)(
               "div",
               { className: "bt-access-inv bt-equip-skill-chips", role: "list" },
-              filteredDsh.map((skill) => (0, import_react92.createElement)("code", {
+              filteredDsh.map((skill) => (0, import_react93.createElement)("code", {
                 key: `dsh:${skill.id}`,
                 role: "listitem",
                 className: "bt-equip-chip",
@@ -80403,17 +81040,17 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
       )
     ) : null,
     // 2B. Unified Tools & MCP / Plugins
-    showCapabilities && mode.legacy ? (0, import_react92.createElement)(
+    showCapabilities && mode.legacy ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "tools" },
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-head" },
-        (0, import_react92.createElement)("span", { className: "bt-section-title" }, t("Tools & MCP")),
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)("span", { className: "bt-section-title" }, t("Tools & MCP")),
+        (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-head-actions" },
-          (0, import_react92.createElement)(Choice, {
+          (0, import_react93.createElement)(Choice, {
             label: t("Access mode"),
             value: access.mode,
             options: [["inherit", t("Inherit")], ["restrict", t("Restrict")]],
@@ -80421,15 +81058,15 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
             disabled: accessLocked,
             pick: (mode2) => void commitAccess({ ...access, mode: mode2 })
           }),
-          (0, import_react92.createElement)("button", {
+          (0, import_react93.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-with-icon",
             disabled: !canCreateCap,
             onClick: () => toggleNewCap("mcp")
-          }, (0, import_react92.createElement)(PlusIcon), t("New MCP"))
+          }, (0, import_react93.createElement)(PlusIcon), t("New MCP"))
         )
       ),
-      newCapDraft?.kind === "mcp" && canCreateCap ? (0, import_react92.createElement)(CapabilityForm, {
+      newCapDraft?.kind === "mcp" && canCreateCap ? (0, import_react93.createElement)(CapabilityForm, {
         draft: newCapDraft,
         setDraft: setNewCapDraft,
         items: libraryItems,
@@ -80439,22 +81076,22 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
         onSaved: refreshDescribe,
         onClose: () => setNewCapDraft(null)
       }) : null,
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-block", "data-equip-block": "governance" },
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-subhead" },
-          (0, import_react92.createElement)("span", null, t("Role governance tools")),
-          (0, import_react92.createElement)("span", { className: "bt-tag" }, isMainBot ? t("Main Bot") : t("Normal Bot"))
+          (0, import_react93.createElement)("span", null, t("Role governance tools")),
+          (0, import_react93.createElement)("span", { className: "bt-tag" }, isMainBot ? t("Main Bot") : t("Normal Bot"))
         ),
-        governanceTools.length > 0 ? (0, import_react92.createElement)(
+        governanceTools.length > 0 ? (0, import_react93.createElement)(
           "div",
           { className: "bt-access-inv" },
-          governanceTools.map((tool) => (0, import_react92.createElement)("code", { key: tool, className: "bt-equip-chip" }, tool))
-        ) : (0, import_react92.createElement)("span", { className: "bt-set-hint" }, equipment ? t("No governance tools reported.") : t("Loading…"))
+          governanceTools.map((tool) => (0, import_react93.createElement)("code", { key: tool, className: "bt-equip-chip" }, tool))
+        ) : (0, import_react93.createElement)("span", { className: "bt-set-hint" }, equipment ? t("No governance tools reported.") : t("Loading…"))
       ),
-      tools.length === 0 ? (0, import_react92.createElement)("div", { className: "bt-set-hint" }, t("No tools or MCP servers reported.")) : (0, import_react92.createElement)(
+      tools.length === 0 ? (0, import_react93.createElement)("div", { className: "bt-set-hint" }, t("No tools or MCP servers reported.")) : (0, import_react93.createElement)(
         "div",
         { className: scrollTools ? "bt-equip-list bt-equip-list-scroll" : "bt-equip-list", "data-equip-block": "tools", role: "list" },
         visibleTools.map((tool) => {
@@ -80462,7 +81099,7 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           const isUnapprovedStdio = isCustom && tool.kind === "mcp" && tool.transport === "stdio" && tool.approved === false;
           const savedMode = tool.enabled ? "always" : "off";
           const checked = isCustom ? (pendingCaps.current.get(tool.id)?.desired ?? savedMode) !== "off" : optimisticAccess ? isTargetAllowed(access, tool.id) : tool.enabled === true;
-          return (0, import_react92.createElement)(
+          return (0, import_react93.createElement)(
             "div",
             {
               key: `${tool.source}:${tool.id}`,
@@ -80471,28 +81108,28 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
               "data-tool-source": tool.source,
               "data-tool-kind": tool.kind
             },
-            (0, import_react92.createElement)(
+            (0, import_react93.createElement)(
               "div",
               { className: "bt-equip-tool-info" },
-              (0, import_react92.createElement)(
+              (0, import_react93.createElement)(
                 "div",
                 { className: "bt-equip-row-top" },
-                (0, import_react92.createElement)("span", { className: "bt-equip-name" }, tool.name),
-                (0, import_react92.createElement)("span", { className: "bt-tag" }, tool.kind === "mcp" ? t("MCP") : t("Plugin")),
-                (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": tool.source }, sourceBadge(tool.source))
+                (0, import_react93.createElement)("span", { className: "bt-equip-name" }, tool.name),
+                (0, import_react93.createElement)("span", { className: "bt-tag" }, tool.kind === "mcp" ? t("MCP") : t("Plugin")),
+                (0, import_react93.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": tool.source }, sourceBadge(tool.source))
               ),
-              isUnapprovedStdio ? (0, import_react92.createElement)("span", { className: "bt-set-hint bt-capability-hint" }, t("Needs approval")) : null
+              isUnapprovedStdio ? (0, import_react93.createElement)("span", { className: "bt-set-hint bt-capability-hint" }, t("Needs approval")) : null
             ),
-            (0, import_react92.createElement)(
+            (0, import_react93.createElement)(
               "div",
               { className: "bt-equip-tool-controls" },
-              isUnapprovedStdio ? (0, import_react92.createElement)("button", {
+              isUnapprovedStdio ? (0, import_react93.createElement)("button", {
                 type: "button",
                 className: "bt-soft bt-soft-sm",
                 disabled: readOnly || typeof actions?.approveCapability !== "function",
                 onClick: () => approveMcp(tool.id)
               }, t("Allow")) : null,
-              (0, import_react92.createElement)(Switch, {
+              (0, import_react93.createElement)(Switch, {
                 label: tool.name,
                 on: checked,
                 disabled: isCustom ? capLocked : accessLocked,
@@ -80502,16 +81139,16 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           );
         })
       ),
-      tools.length > TOOL_PREVIEW_LIMIT ? (0, import_react92.createElement)("button", {
+      tools.length > TOOL_PREVIEW_LIMIT ? (0, import_react93.createElement)("button", {
         type: "button",
         className: "bt-more bt-equip-more",
         "aria-expanded": toolsExpanded,
         onClick: () => setToolsExpanded((value) => !value)
       }, toolsExpanded ? t("Show less") : t("Show all ({count})", { count: tools.length })) : null,
-      hardConflictTools.length > 0 ? collapseConflicts ? (0, import_react92.createElement)(
+      hardConflictTools.length > 0 ? collapseConflicts ? (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-sec-wrap", "data-equip-block": "hard-conflict" },
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(
           "button",
           {
             type: "button",
@@ -80519,44 +81156,44 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
             "aria-expanded": conflictOpen,
             onClick: () => setConflictOpen((value) => !value)
           },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "span",
             { className: "bt-equip-toggle-label" },
             t("Blocked hard-conflict tools"),
-            (0, import_react92.createElement)("span", { className: "bt-tag" }, String(hardConflictTools.length))
+            (0, import_react93.createElement)("span", { className: "bt-tag" }, String(hardConflictTools.length))
           ),
-          conflictOpen ? (0, import_react92.createElement)(ChevronDownIcon) : (0, import_react92.createElement)(ChevronRightIcon)
+          conflictOpen ? (0, import_react93.createElement)(ChevronDownIcon) : (0, import_react93.createElement)(ChevronRightIcon)
         ),
-        conflictOpen ? (0, import_react92.createElement)(
+        conflictOpen ? (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-block" },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "div",
             { className: "bt-access-inv" },
-            hardConflictTools.map((tool) => (0, import_react92.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool))
+            hardConflictTools.map((tool) => (0, import_react93.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool))
           )
         ) : null
-      ) : (0, import_react92.createElement)(
+      ) : (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-block", "data-equip-block": "hard-conflict" },
-        (0, import_react92.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react92.createElement)("span", null, t("Blocked hard-conflict tools"))),
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react93.createElement)("span", null, t("Blocked hard-conflict tools"))),
+        (0, import_react93.createElement)(
           "div",
           { className: "bt-access-inv" },
-          hardConflictTools.map((tool) => (0, import_react92.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool))
+          hardConflictTools.map((tool) => (0, import_react93.createElement)("code", { key: tool, className: "bt-equip-chip bt-equip-chip-deny" }, tool))
         )
       ) : null
     ) : null,
     // 3. Runtime Summary + Collapsible Security & External
-    showRuntime ? (0, import_react92.createElement)(
+    showRuntime ? (0, import_react93.createElement)(
       "section",
       { className: "bt-equip-section", "data-equip-section": "runtime" },
-      (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Runtime")),
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Runtime")),
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-drawer-model" },
-        (0, import_react92.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react92.createElement)("span", null, t("Model"))),
-        (0, import_react92.createElement)(ModelMenu, {
+        (0, import_react93.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react93.createElement)("span", null, t("Model"))),
+        (0, import_react93.createElement)(ModelMenu, {
           bot,
           roster,
           actions,
@@ -80566,14 +81203,14 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           disabled: readOnly,
           sources: MODEL_SOURCES
         }),
-        modelOf(bot, roster) ? null : (0, import_react92.createElement)("div", { className: "bt-note" }, t("Pick a model and {name} can start.", { name: bot.name }))
+        modelOf(bot, roster) ? null : (0, import_react93.createElement)("div", { className: "bt-note" }, t("Pick a model and {name} can start.", { name: bot.name }))
       ),
-      (0, import_react92.createElement)(PermissionRow, { bot, roster, actions, run: exec }),
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(PermissionRow, { bot, roster, actions, run: exec }),
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-drawer-model" },
-        (0, import_react92.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react92.createElement)("span", null, t("Working folder"))),
-        (0, import_react92.createElement)(WorkingFolders, {
+        (0, import_react93.createElement)("div", { className: "bt-equip-subhead" }, (0, import_react93.createElement)("span", null, t("Working folder"))),
+        (0, import_react93.createElement)(WorkingFolders, {
           workDir: bot.workDir,
           extraDirs: bot.extraDirs ?? [],
           multiple: true,
@@ -80585,10 +81222,10 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
           onChange: (patch) => exec(actions.updateBot(bot.id, patch))
         })
       ),
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-equip-sec-wrap" },
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(
           "button",
           {
             type: "button",
@@ -80596,53 +81233,53 @@ function BotEquipmentPanel({ bot, roster, actions, run: run2, describeData = nul
             "aria-expanded": securityOpen,
             onClick: () => setSecurityOpen((value) => !value)
           },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "span",
             { className: "bt-equip-toggle-label" },
-            (0, import_react92.createElement)(ShieldIcon),
+            (0, import_react93.createElement)(ShieldIcon),
             t("Security & External")
           ),
-          securityOpen ? (0, import_react92.createElement)(ChevronDownIcon) : (0, import_react92.createElement)(ChevronRightIcon)
+          securityOpen ? (0, import_react93.createElement)(ChevronDownIcon) : (0, import_react93.createElement)(ChevronRightIcon)
         ),
-        securityOpen ? (0, import_react92.createElement)(
+        securityOpen ? (0, import_react93.createElement)(
           "div",
           { className: "bt-equip-security", "data-equip-block": "security" },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "div",
             { className: "bt-equip-kv" },
-            (0, import_react92.createElement)("span", { className: "bt-equip-kv-k" }, t("Role identity")),
-            (0, import_react92.createElement)("span", { className: "bt-tag" }, isMainBot ? t("Main Bot") : t("Normal Bot"))
+            (0, import_react93.createElement)("span", { className: "bt-equip-kv-k" }, t("Role identity")),
+            (0, import_react93.createElement)("span", { className: "bt-tag" }, isMainBot ? t("Main Bot") : t("Normal Bot"))
           ),
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "div",
             { className: "bt-equip-sec-item" },
-            (0, import_react92.createElement)(
+            (0, import_react93.createElement)(
               "div",
               { className: "bt-equip-kv" },
-              (0, import_react92.createElement)("span", { className: "bt-equip-kv-k" }, t("Host Self-Protection")),
-              (0, import_react92.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": "builtin" }, t("Always on"))
+              (0, import_react93.createElement)("span", { className: "bt-equip-kv-k" }, t("Host Self-Protection")),
+              (0, import_react93.createElement)("span", { className: "bt-tag bt-equip-badge", "data-source": "builtin" }, t("Always on"))
             ),
-            (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("Blocks access to DSH home, state, secrets, and host databases (host-guard.js)."))
+            (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("Blocks access to DSH home, state, secrets, and host databases (host-guard.js)."))
           ),
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "div",
             { className: "bt-equip-sec-item" },
-            (0, import_react92.createElement)("span", { className: "bt-equip-kv-k" }, t("Secrets scope")),
-            secretsInScope.length > 0 ? (0, import_react92.createElement)(
+            (0, import_react93.createElement)("span", { className: "bt-equip-kv-k" }, t("Secrets scope")),
+            secretsInScope.length > 0 ? (0, import_react93.createElement)(
               "div",
               { className: "bt-access-inv" },
-              secretsInScope.map((name) => (0, import_react92.createElement)("code", { key: name, className: "bt-equip-chip" }, name))
-            ) : (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("No secrets granted"))
+              secretsInScope.map((name) => (0, import_react93.createElement)("code", { key: name, className: "bt-equip-chip" }, name))
+            ) : (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("No secrets granted"))
           ),
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "div",
             { className: "bt-equip-sec-item" },
-            (0, import_react92.createElement)("span", { className: "bt-equip-kv-k" }, t("Edge grants")),
-            edgeGrants.length > 0 ? (0, import_react92.createElement)(
+            (0, import_react93.createElement)("span", { className: "bt-equip-kv-k" }, t("Edge grants")),
+            edgeGrants.length > 0 ? (0, import_react93.createElement)(
               "div",
               { className: "bt-access-inv" },
-              edgeGrants.map((grant) => (0, import_react92.createElement)("code", { key: String(grant), className: "bt-equip-chip" }, String(grant)))
-            ) : (0, import_react92.createElement)("span", { className: "bt-set-hint" }, t("No Edge grants configured."))
+              edgeGrants.map((grant) => (0, import_react93.createElement)("code", { key: String(grant), className: "bt-equip-chip" }, String(grant)))
+            ) : (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("No Edge grants configured."))
           )
         ) : null
       )
@@ -80654,11 +81291,11 @@ function MemberPile({ room: room2, roster }) {
   const members = room2.members.map((id) => roster.byId[id]).filter(Boolean);
   const shown = members.length > PILE_MAX ? members.slice(0, PILE_MAX - 1) : members;
   const more = members.length - shown.length;
-  return (0, import_react92.createElement)(
+  return (0, import_react93.createElement)(
     "span",
     { className: "bt-pile", "aria-hidden": true },
-    shown.map((bot, index) => (0, import_react92.createElement)("span", { key: bot.id, className: "bt-pile-face", style: { animationDelay: `${index * 40}ms` } }, (0, import_react92.createElement)(BotMark, { bot, size: 44, live: true }))),
-    more > 0 ? (0, import_react92.createElement)("span", { key: "more", className: "bt-pile-face bt-pile-more", style: { animationDelay: `${shown.length * 40}ms` } }, `+${more}`) : null
+    shown.map((bot, index) => (0, import_react93.createElement)("span", { key: bot.id, className: "bt-pile-face", style: { animationDelay: `${index * 40}ms` } }, (0, import_react93.createElement)(BotMark, { bot, size: 44, live: true }))),
+    more > 0 ? (0, import_react93.createElement)("span", { key: "more", className: "bt-pile-face bt-pile-more", style: { animationDelay: `${shown.length * 40}ms` } }, `+${more}`) : null
   );
 }
 var markOf = (entry) => entry?.state === "ask" ? "alert" : entry?.state === "work" ? workState(entry.doing) : "idle";
@@ -80666,52 +81303,52 @@ function MemberRow({ member, entry, room: room2, roster, actions }) {
   const activeHere = entry?.here === true || entry?.approvals.some((item) => item.roomId === room2.id) || entry?.computerAsks.length > 0;
   const activity = activeHere && actions.openGroupActivity;
   const label = activity ? t("View {name}’s group activity", { name: member.name }) : t("Open {name}'s chat", { name: member.name });
-  return (0, import_react92.createElement)(
+  return (0, import_react93.createElement)(
     "div",
     { role: "listitem", className: "bt-member" },
-    (0, import_react92.createElement)(
+    (0, import_react93.createElement)(
       "div",
       { className: "bt-member-row" },
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "button",
         { type: "button", className: "bt-member-open", title: label, onClick: () => {
           if (activity) activity(room2.id, member.id, entry.doing?.since, entry.doing?.switching === true);
           else actions.openSession(member.id);
         } },
-        (0, import_react92.createElement)(BotMark, { bot: member, size: 32, state: markOf(entry) }),
-        (0, import_react92.createElement)(
+        (0, import_react93.createElement)(BotMark, { bot: member, size: 32, state: markOf(entry) }),
+        (0, import_react93.createElement)(
           "span",
           { className: "bt-member-text" },
-          (0, import_react92.createElement)(
+          (0, import_react93.createElement)(
             "span",
             { className: "bt-member-line" },
-            (0, import_react92.createElement)("span", { className: "bt-member-name" }, member.name),
-            room2.admin === member.id ? (0, import_react92.createElement)("span", { className: "bt-tag" }, t("Admin")) : null
+            (0, import_react93.createElement)("span", { className: "bt-member-name" }, member.name),
+            room2.admin === member.id ? (0, import_react93.createElement)("span", { className: "bt-tag" }, t("Admin")) : null
           ),
-          (0, import_react92.createElement)(MemberState, { entry, bot: member, room: room2, roster })
+          (0, import_react93.createElement)(MemberState, { entry, bot: member, room: room2, roster })
         )
       ),
-      (0, import_react92.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions })
+      (0, import_react93.createElement)(StopMemberWork, { entry, bot: member, room: room2, actions })
     ),
-    (0, import_react92.createElement)(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) })
+    (0, import_react93.createElement)(MemberApprovals, { entry, bot: member, actions, readOnly: Boolean(roster?.readOnly) })
   );
 }
 function GroupOverview({ room: room2, roster, actions, usage, useWork, useComputer, openSettings }) {
   const members = room2.members.map((id) => roster.byId[id]).filter(Boolean);
   const { entries: entries3 } = useMemberWork(room2, useWork, useComputer);
   return [
-    room2.notice ? (0, import_react92.createElement)(About, { key: "notice", title: "Notice", text: room2.notice }) : (0, import_react92.createElement)("button", { key: "notice", type: "button", className: "bt-more", onClick: openSettings }, t("Add a notice in group settings")),
-    (0, import_react92.createElement)(GroupTodos, { key: "todos", room: room2, actions }),
-    (0, import_react92.createElement)(
+    room2.notice ? (0, import_react93.createElement)(About, { key: "notice", title: "Notice", text: room2.notice }) : (0, import_react93.createElement)("button", { key: "notice", type: "button", className: "bt-more", onClick: openSettings }, t("Add a notice in group settings")),
+    (0, import_react93.createElement)(GroupTodos, { key: "todos", room: room2, actions }),
+    (0, import_react93.createElement)(
       "div",
       { key: "members" },
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-members-head" },
-        (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Members · {count}", { count: members.length })),
-        (0, import_react92.createElement)(StopRoomWork, { room: room2, entries: entries3, actions })
+        (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Members · {count}", { count: members.length })),
+        (0, import_react93.createElement)(StopRoomWork, { room: room2, entries: entries3, actions })
       ),
-      (0, import_react92.createElement)("div", { className: "bt-members", role: "list" }, members.map((member) => (0, import_react92.createElement)(MemberRow, {
+      (0, import_react93.createElement)("div", { className: "bt-members", role: "list" }, members.map((member) => (0, import_react93.createElement)(MemberRow, {
         key: member.id,
         member,
         entry: entries3.find((item) => item.id === member.id),
@@ -80720,18 +81357,18 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
         actions
       })))
     ),
-    (0, import_react92.createElement)(GroupDelegations, { key: "delegations", room: room2, roster, actions, useWork }),
-    (0, import_react92.createElement)("div", { key: "tasks" }, (0, import_react92.createElement)(TaskBoard, { room: room2, roster, actions })),
-    (0, import_react92.createElement)(
+    (0, import_react93.createElement)(GroupDelegations, { key: "delegations", room: room2, roster, actions, useWork }),
+    (0, import_react93.createElement)("div", { key: "tasks" }, (0, import_react93.createElement)(TaskBoard, { room: room2, roster, actions })),
+    (0, import_react93.createElement)(
       "div",
       { key: "goal" },
-      (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Goal")),
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Goal")),
+      (0, import_react93.createElement)(
         "div",
         { className: "bt-kv" },
         room2.goal ? [
-          (0, import_react92.createElement)("span", { key: "t" }, room2.goal.title, " ", (0, import_react92.createElement)("span", { className: "bt-note" }, goalView(room2.goal, { roster })?.barLabel ?? "")),
-          (0, import_react92.createElement)("button", {
+          (0, import_react93.createElement)("span", { key: "t" }, room2.goal.title, " ", (0, import_react93.createElement)("span", { className: "bt-note" }, goalView(room2.goal, { roster })?.barLabel ?? "")),
+          (0, import_react93.createElement)("button", {
             key: "s",
             type: "button",
             className: "bt-soft bt-soft-sm",
@@ -80740,7 +81377,7 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
               if (typeof document !== "undefined" && document.querySelector("[data-rightbar-fullscreen]")) actions.closeOverlay();
             }
           }, t("Show"))
-        ] : (0, import_react92.createElement)("button", {
+        ] : (0, import_react93.createElement)("button", {
           type: "button",
           className: "bt-soft bt-soft-sm",
           disabled: !canSetGoal(room2, roster),
@@ -80749,52 +81386,52 @@ function GroupOverview({ room: room2, roster, actions, usage, useWork, useComput
         }, t("Set a goal"))
       )
     ),
-    (0, import_react92.createElement)(
+    (0, import_react93.createElement)(
       "div",
       { key: "mode" },
-      (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Who answers")),
-      (0, import_react92.createElement)("div", { className: "bt-kv" }, (0, import_react92.createElement)("span", null, t(ROOM_MODES.find(([id]) => id === shownMode(room2, roster))?.[1] ?? "Everyone")))
+      (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Who answers")),
+      (0, import_react93.createElement)("div", { className: "bt-kv" }, (0, import_react93.createElement)("span", null, t(ROOM_MODES.find(([id]) => id === shownMode(room2, roster))?.[1] ?? "Everyone")))
     ),
-    room2.permission ? (0, import_react92.createElement)(
+    room2.permission ? (0, import_react93.createElement)(
       "div",
       { key: "permission" },
-      (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
-      (0, import_react92.createElement)("div", { className: "bt-kv" }, (0, import_react92.createElement)("span", { className: presetDanger(room2.permission) ? "bt-perm-danger" : void 0 }, presetName(room2.permission, roster.permissions)))
+      (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Permissions")),
+      (0, import_react93.createElement)("div", { className: "bt-kv" }, (0, import_react93.createElement)("span", { className: presetDanger(room2.permission) ? "bt-perm-danger" : void 0 }, presetName(room2.permission, roster.permissions)))
     ) : null,
-    roster.memory === false ? null : (0, import_react92.createElement)(MemoryRow, { key: "memory", owner: { id: room2.id, name: room2.name, group: true }, actions }),
-    usage ? (0, import_react92.createElement)(
+    roster.memory === false ? null : (0, import_react93.createElement)(MemoryRow, { key: "memory", owner: { id: room2.id, name: room2.name, group: true }, actions }),
+    usage ? (0, import_react93.createElement)(
       "div",
       { key: "usage" },
-      (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Usage")),
-      (0, import_react92.createElement)("div", { className: "bt-kv" }, (0, import_react92.createElement)("span", null, room2.name), (0, import_react92.createElement)("span", null, usage))
+      (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Usage")),
+      (0, import_react93.createElement)("div", { className: "bt-kv" }, (0, import_react93.createElement)("span", null, room2.name), (0, import_react93.createElement)("span", null, usage))
     ) : null
   ];
 }
 function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenuItems = [], onSelectSideApp = null, describeData = null, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserHolds, useComputer }) {
-  (0, import_react92.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react93.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const owner = roster.byId[sessionId];
   const part = owner ? currentPart(owner) : sessionId;
   const isMainBot = isMainOf(roster, owner?.id);
-  const [tab, setTab] = (0, import_react92.useState)("details");
+  const [tab, setTab] = (0, import_react93.useState)("details");
   const room2 = roster.roomsById[sessionId];
-  const [view, setView] = (0, import_react92.useState)(startTab === "settings" && (owner || room2) ? "settings" : "overview");
-  const [editing, setEditing] = (0, import_react92.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
-  const [draftName, setDraftName] = (0, import_react92.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
-  const cancellingRename = (0, import_react92.useRef)(false);
+  const [view, setView] = (0, import_react93.useState)(startTab === "settings" && (owner || room2) ? "settings" : "overview");
+  const [editing, setEditing] = (0, import_react93.useState)(Boolean(startRenaming && (roster.byId[sessionId] || roster.roomsById[sessionId])));
+  const [draftName, setDraftName] = (0, import_react93.useState)(roster.byId[sessionId]?.name ?? (roster.roomsById[sessionId]?.named ? roster.roomsById[sessionId].name : ""));
+  const cancellingRename = (0, import_react93.useRef)(false);
   const cancelRename = () => {
     cancellingRename.current = true;
     setEditing(false);
   };
   useEscape(cancelRename, editing);
-  const [error, setError] = (0, import_react92.useState)("");
-  (0, import_react92.useEffect)(() => {
+  const [error, setError] = (0, import_react93.useState)("");
+  (0, import_react93.useEffect)(() => {
     setTab("details");
   }, [sessionId]);
   const bot = owner;
   const tabs = bot ? ["details", "capabilities", "memory"] : ["details"];
   const activeTab = tabs.includes(tab) ? tab : "details";
   const glide2 = useGlide(`${activeTab}:${tabs.join(",")}`, { axis: "both", syncKey: tabs.map((key) => t(TAB_LABELS[key])).join(",") });
-  const last = (0, import_react92.useRef)({ view, tab: activeTab, move: void 0 });
+  const last = (0, import_react93.useRef)({ view, tab: activeTab, move: void 0 });
   if (last.current.view !== view) last.current = { view, tab: activeTab, move: view === "settings" ? "in" : "out" };
   else if (last.current.tab !== activeTab) last.current = { view, tab: activeTab, move: "tab" };
   const move = last.current.move;
@@ -80824,21 +81461,21 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
     setError(failure?.message ?? String(failure));
     return false;
   });
-  const errorLine = error ? (0, import_react92.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null;
+  const errorLine = error ? (0, import_react93.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, error) : null;
   if ((bot || room2) && view === "settings") {
     return [
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { key: "head", className: "bt-subhead", "data-move": move, "data-window-drag": !hasStrip || void 0 },
-        (0, import_react92.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back to details"), onClick: () => setView("overview") }, (0, import_react92.createElement)(ChevronLeftIcon)),
-        (0, import_react92.createElement)("span", { className: "bt-subhead-title" }, bot ? t("Settings") : t("Group settings")),
-        hasStrip ? null : (0, import_react92.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Close details"), onClick: close }, (0, import_react92.createElement)(CloseIcon))
+        (0, import_react93.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Back to details"), onClick: () => setView("overview") }, (0, import_react93.createElement)(ChevronLeftIcon)),
+        (0, import_react93.createElement)("span", { className: "bt-subhead-title" }, bot ? t("Settings") : t("Group settings")),
+        hasStrip ? null : (0, import_react93.createElement)("button", { type: "button", className: "bt-icon-btn", "aria-label": t("Close details"), onClick: close }, (0, import_react93.createElement)(CloseIcon))
       ),
-      (0, import_react92.createElement)(
+      (0, import_react93.createElement)(
         "div",
         { key: "set-body", className: "bt-drawer-body bt-set-body", "data-move": move },
         errorLine,
-        bot ? (0, import_react92.createElement)(BotSettingsForm, {
+        bot ? (0, import_react93.createElement)(BotSettingsForm, {
           key: bot.id,
           bot,
           roster,
@@ -80849,7 +81486,7 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
             setTab("capabilities");
             setView("overview");
           }
-        }) : (0, import_react92.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
+        }) : (0, import_react93.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
       )
     ];
   }
@@ -80862,17 +81499,17 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   }).map((key) => menuItemFor(key, actions, sessionId));
   const pluginMore = bot !== void 0 || room2 !== void 0 ? sideAppMenuItems(sessionId, actions, (id) => onSelectSideApp ? onSelectSideApp(id) : actions.setPanelView?.(id), extraMenuItems) : [];
   const more = pluginMore.length > 0 ? baseMore.length > 0 ? [...baseMore, { sep: true }, ...pluginMore] : pluginMore : baseMore;
-  const top = (0, import_react92.createElement)(
+  const top = (0, import_react93.createElement)(
     "div",
     { className: "bt-drawer-top", "data-move": side2, "data-window-drag": !hasStrip || void 0 },
-    bot || room2 ? (0, import_react92.createElement)("button", { type: "button", className: "bt-round", "aria-label": bot ? t("Edit Bot") : t("Group settings"), title: bot ? t("Edit Bot") : t("Group settings"), "data-info-row": "settings", onClick: () => setView("settings") }, (0, import_react92.createElement)(GearIcon)) : null,
-    more.length > 0 ? (0, import_react92.createElement)("span", { "data-info-row": "more" }, (0, import_react92.createElement)(PanelMenu, { items: more, className: "bt-round", "aria-label": t("New tab") })) : null,
-    hasStrip ? null : (0, import_react92.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("Close details"), onClick: close }, (0, import_react92.createElement)(CloseIcon))
+    bot || room2 ? (0, import_react93.createElement)("button", { type: "button", className: "bt-round", "aria-label": bot ? t("Edit Bot") : t("Group settings"), title: bot ? t("Edit Bot") : t("Group settings"), "data-info-row": "settings", onClick: () => setView("settings") }, (0, import_react93.createElement)(GearIcon)) : null,
+    more.length > 0 ? (0, import_react93.createElement)("span", { "data-info-row": "more" }, (0, import_react93.createElement)(PanelMenu, { items: more, className: "bt-round", "aria-label": t("New tab") })) : null,
+    hasStrip ? null : (0, import_react93.createElement)("button", { type: "button", className: "bt-round", "aria-label": t("Close details"), onClick: close }, (0, import_react93.createElement)(CloseIcon))
   );
   if (!bot && !room2) {
     return [
-      (0, import_react92.createElement)(import_react92.Fragment, { key: "top" }, top),
-      (0, import_react92.createElement)("div", { key: "body", className: "bt-drawer-body" }, (0, import_react92.createElement)("div", { className: "bt-muted" }, t("This conversation is not part of your Bot team.")))
+      (0, import_react93.createElement)(import_react93.Fragment, { key: "top" }, top),
+      (0, import_react93.createElement)("div", { key: "body", className: "bt-drawer-body" }, (0, import_react93.createElement)("div", { className: "bt-muted" }, t("This conversation is not part of your Bot team.")))
     ];
   }
   const current = bot?.name ?? room2.name;
@@ -80889,12 +81526,12 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
   };
   const subtitle = bot ? void 0 : roomSubtitle(room2, roster);
   return [
-    (0, import_react92.createElement)(import_react92.Fragment, { key: "top" }, top),
-    (0, import_react92.createElement)(
+    (0, import_react93.createElement)(import_react93.Fragment, { key: "top" }, top),
+    (0, import_react93.createElement)(
       "div",
       { key: "id", className: "bt-drawer-id", "data-move": side2 },
-      bot ? (0, import_react92.createElement)(BotAvatar, { bot, size: 64, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true }) : (0, import_react92.createElement)(MemberPile, { room: room2, roster }),
-      editing ? (0, import_react92.createElement)("input", {
+      bot ? (0, import_react93.createElement)(BotAvatar, { bot, size: 64, state: botMarkState, main: isMainBot, badge: false, gaze: true, pokeable: true }) : (0, import_react93.createElement)(MemberPile, { room: room2, roster }),
+      editing ? (0, import_react93.createElement)("input", {
         className: "bt-drawer-name-input",
         autoFocus: true,
         value: draftName,
@@ -80911,31 +81548,31 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
             cancelRename();
           }
         }
-      }) : (0, import_react92.createElement)("button", { type: "button", className: "bt-drawer-name", "aria-label": t("Rename {name}", { name: current }), title: t("Rename"), onClick: () => {
+      }) : (0, import_react93.createElement)("button", { type: "button", className: "bt-drawer-name", "aria-label": t("Rename {name}", { name: current }), title: t("Rename"), onClick: () => {
         cancellingRename.current = false;
         setDraftName(room2 && !room2.named ? "" : current);
         setEditing(true);
       } }, current),
-      bot ? roster.readOnly ? bot.role ? (0, import_react92.createElement)("span", { className: "bt-drawer-role" }, bot.role) : null : (0, import_react92.createElement)(BotLabel, { key: `role:${bot.id}`, bot, actions, run: run2 }) : subtitle ? (0, import_react92.createElement)("span", { className: "bt-drawer-role" }, subtitle) : null
+      bot ? roster.readOnly ? bot.role ? (0, import_react93.createElement)("span", { className: "bt-drawer-role" }, bot.role) : null : (0, import_react93.createElement)(BotLabel, { key: `role:${bot.id}`, bot, actions, run: run2 }) : subtitle ? (0, import_react93.createElement)("span", { className: "bt-drawer-role" }, subtitle) : null
     ),
-    tabs.length > 1 ? (0, import_react92.createElement)(
+    tabs.length > 1 ? (0, import_react93.createElement)(
       "div",
       { key: "tabs", ref: glide2.box, className: "bt-tabs", role: "tablist", "data-move": side2 },
-      (0, import_react92.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
-      tabs.map((key) => (0, import_react92.createElement)(
+      (0, import_react93.createElement)("span", { ref: glide2.thumb, className: "bt-thumb", "aria-hidden": true }),
+      tabs.map((key) => (0, import_react93.createElement)(
         "button",
         { key, type: "button", role: "tab", className: "bt-tab", "aria-selected": activeTab === key, onClick: () => setTab(key) },
         t(TAB_LABELS[key])
       ))
     ) : null,
-    (0, import_react92.createElement)(
+    (0, import_react93.createElement)(
       "div",
       { key: `body:${activeTab}`, className: "bt-drawer-body", "data-move": move },
       errorLine,
-      room2 && activeTab === "details" ? (0, import_react92.createElement)(GroupOverview, { room: room2, roster, actions, usage, useWork, useComputer, openSettings: () => setView("settings") }) : null,
+      room2 && activeTab === "details" ? (0, import_react93.createElement)(GroupOverview, { room: room2, roster, actions, usage, useWork, useComputer, openSettings: () => setView("settings") }) : null,
       bot && activeTab === "details" ? [
-        (0, import_react92.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
-        roster.readOnly ? bot.instructions ? (0, import_react92.createElement)(About, { key: `about:${bot.id}`, title: "Identity & Prompt", text: bot.instructions }) : null : (0, import_react92.createElement)(About, {
+        (0, import_react93.createElement)(RunStats, { key: "stats", bot, part, running, actions }),
+        roster.readOnly ? bot.instructions ? (0, import_react93.createElement)(About, { key: `about:${bot.id}`, title: "Identity & Prompt", text: bot.instructions }) : null : (0, import_react93.createElement)(About, {
           key: `about:${bot.id}`,
           title: "Identity & Prompt",
           text: bot.instructions ?? "",
@@ -80943,19 +81580,19 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
           placeholder: t("What this Bot is responsible for…"),
           onSave: (instructions) => run2(actions.updateBot(bot.id, { instructions }))
         }),
-        (0, import_react92.createElement)(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "runtime" })
+        (0, import_react93.createElement)(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "runtime" })
       ] : null,
       bot && activeTab === "capabilities" ? [
-        (0, import_react92.createElement)(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "capabilities" })
+        (0, import_react93.createElement)(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run: run2, describeData, sections: "capabilities" })
       ] : null,
       bot && activeTab === "memory" ? [
-        roster.memory === false ? null : (0, import_react92.createElement)(MemoryRow, { key: "memory", owner: { id: bot.id, name: bot.name }, actions }),
-        (0, import_react92.createElement)(ScheduleSummary, { key: "routines", bot, actions }),
-        usage ? (0, import_react92.createElement)(
+        roster.memory === false ? null : (0, import_react93.createElement)(MemoryRow, { key: "memory", owner: { id: bot.id, name: bot.name }, actions }),
+        (0, import_react93.createElement)(ScheduleSummary, { key: "routines", bot, actions }),
+        usage ? (0, import_react93.createElement)(
           "div",
           { key: "usage" },
-          (0, import_react92.createElement)("div", { className: "bt-section-title" }, t("Usage")),
-          (0, import_react92.createElement)("div", { className: "bt-kv" }, (0, import_react92.createElement)("span", null, bot.name), (0, import_react92.createElement)("span", null, usage))
+          (0, import_react93.createElement)("div", { className: "bt-section-title" }, t("Usage")),
+          (0, import_react93.createElement)("div", { className: "bt-kv" }, (0, import_react93.createElement)("span", null, bot.name), (0, import_react93.createElement)("span", null, usage))
         ) : null
       ] : null
     )
@@ -80978,7 +81615,7 @@ function openerBeforeOpen({ panel, active }) {
 }
 
 // src/client/browser-pane.js
-var import_react93 = require("react");
+var import_react94 = require("react");
 var import_react_dom17 = require("react-dom");
 init_i18n();
 var PANEL_LINGER_MS = 300;
@@ -80990,10 +81627,10 @@ var EMPTY_TABS = { ids: [], active: null };
 var EMPTY_MAP2 = Object.freeze({});
 var useEmptyMap = (selector) => selector(EMPTY_MAP2);
 var CloseIcon3 = function CloseIcon4() {
-  return (0, import_react93.createElement)(
+  return (0, import_react94.createElement)(
     "svg",
     { width: 16, height: 16, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react93.createElement)("path", { d: "M5.5 5.5l9 9M14.5 5.5l-9 9" })
+    (0, import_react94.createElement)("path", { d: "M5.5 5.5l9 9M14.5 5.5l-9 9" })
   );
 };
 var savedWidth = () => {
@@ -81027,21 +81664,21 @@ var measureTabSpot = (box, node, isStickyBot) => {
 };
 function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active, sides, side: side2, workspace, customApp = void 0, pinnedApps = [], onCloseSideApp = null, hasSubjectDetails = true, canBrowse, reading, onView, actions, useBrowserPages }) {
   const browserId = browserOwner ?? bot?.id ?? subject;
-  (0, import_react93.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react94.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const pages = (useBrowserPages ?? useEmptyMap)((map) => map);
   const wsTabs = workspace?.tabs ?? [];
   const wsActive = workspace?.active ?? null;
-  const [tabMenu, setTabMenu] = (0, import_react93.useState)(null);
-  const tabMenuRef = (0, import_react93.useRef)(null);
-  const wrap2 = (0, import_react93.useRef)(null);
-  const ind = (0, import_react93.useRef)(null);
-  const spot = (0, import_react93.useRef)(null);
-  const under = (0, import_react93.useRef)(null);
-  const isStickyBot = (0, import_react93.useRef)(false);
-  const watcher = (0, import_react93.useRef)(null);
-  const observed = (0, import_react93.useRef)(/* @__PURE__ */ new Set());
+  const [tabMenu, setTabMenu] = (0, import_react94.useState)(null);
+  const tabMenuRef = (0, import_react94.useRef)(null);
+  const wrap2 = (0, import_react94.useRef)(null);
+  const ind = (0, import_react94.useRef)(null);
+  const spot = (0, import_react94.useRef)(null);
+  const under = (0, import_react94.useRef)(null);
+  const isStickyBot = (0, import_react94.useRef)(false);
+  const watcher = (0, import_react94.useRef)(null);
+  const observed = (0, import_react94.useRef)(/* @__PURE__ */ new Set());
   useEscape(() => setTabMenu(null), Boolean(tabMenu), { priority: ESCAPE_PRIORITY.MENU });
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (!tabMenu) return void 0;
     const onDown = (event) => {
       if (tabMenuRef.current?.contains?.(event.target)) return;
@@ -81082,7 +81719,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }
     }
   };
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react94.useLayoutEffect)(() => {
     const box = wrap2.current;
     const capsule3 = ind.current;
     if (!box || !capsule3) return void 0;
@@ -81117,7 +81754,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       trail.cancel();
     };
   }, [view, active, side2, wsActive, stripKey]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     const box = wrap2.current;
     if (!box) return void 0;
     const observer2 = new ResizeObserver(() => {
@@ -81167,13 +81804,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
   }).map((key) => menuItemFor(key, actions, key === "browser" || key === "new-tab" ? browserId : subject));
   const extraItems = sideAppMenuItems(subject, actions, onView, workspace?.menuItems, { hasSubjectDetails });
   const items = extraItems.length > 0 ? baseItems.length > 0 ? [...baseItems, { sep: true }, ...extraItems] : extraItems : baseItems;
-  return (0, import_react93.createElement)(
+  return (0, import_react94.createElement)(
     "div",
     { className: "bt-ptabs", role: "tablist", "data-window-drag": true, "aria-label": t("Panel tabs") },
-    (0, import_react93.createElement)(
+    (0, import_react94.createElement)(
       "div",
       { className: "bt-ptabs-in", ref: wrap2 },
-      hasSubjectDetails ? (0, import_react93.createElement)(
+      hasSubjectDetails ? (0, import_react94.createElement)(
         "button",
         {
           type: "button",
@@ -81183,13 +81820,13 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           title: bot?.name ?? roomSubject?.name ?? t("Details"),
           onClick: () => onView("details")
         },
-        bot ? (0, import_react93.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
-        view === "details" || !bot ? (0, import_react93.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
+        bot ? (0, import_react94.createElement)(BotMark, { bot, size: 20, state: reading ? "searching" : "idle" }) : null,
+        view === "details" || !bot ? (0, import_react94.createElement)("span", { className: "bt-ptab-name" }, bot?.name ?? roomSubject?.name ?? t("Details")) : null
       ) : null,
       ids.map((tabId) => {
         const page = pages[tabId] ?? EMPTY_PAGE;
         const on2 = view === "browser" && tabId === active;
-        return (0, import_react93.createElement)(
+        return (0, import_react94.createElement)(
           "div",
           {
             key: tabId,
@@ -81198,7 +81835,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on2 || void 0,
             className: "bt-ptab-wrap"
           },
-          (0, import_react93.createElement)(
+          (0, import_react94.createElement)(
             "button",
             {
               type: "button",
@@ -81217,10 +81854,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react93.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
-            (0, import_react93.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
+            (0, import_react94.createElement)(Favicon, { src: page.favicon, className: "bt-ptab-fav" }),
+            (0, import_react94.createElement)("span", { className: "bt-ptab-title" }, tabLabel(page))
           ),
-          (0, import_react93.createElement)("button", {
+          (0, import_react94.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -81233,7 +81870,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       }),
       sides.map((chat) => {
         const on2 = view === "side" && chat.id === side2;
-        return (0, import_react93.createElement)(
+        return (0, import_react94.createElement)(
           "div",
           {
             key: chat.id,
@@ -81242,7 +81879,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on2 || void 0,
             className: "bt-ptab-wrap bt-ptab-side"
           },
-          (0, import_react93.createElement)(
+          (0, import_react94.createElement)(
             "button",
             {
               type: "button",
@@ -81258,10 +81895,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 }
               }
             },
-            (0, import_react93.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react93.createElement)(SideIcon)),
-            (0, import_react93.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
+            (0, import_react94.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react94.createElement)(SideIcon)),
+            (0, import_react94.createElement)("span", { className: "bt-ptab-title" }, sideTitle(chat))
           ),
-          (0, import_react93.createElement)("button", {
+          (0, import_react94.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close side chat"),
@@ -81275,7 +81912,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       wsTabs.map((tab, tabIndex) => {
         const on2 = view === "workspace" && tab.id === wsActive;
         const closable = tab.closable !== false;
-        return (0, import_react93.createElement)(
+        return (0, import_react94.createElement)(
           "div",
           {
             key: `ws:${tab.id}`,
@@ -81284,7 +81921,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             "data-selected": on2 || void 0,
             className: closable ? "bt-ptab-wrap bt-ptab-ws" : "bt-ptab-wrap bt-ptab-ws bt-ptab-fixed"
           },
-          (0, import_react93.createElement)(
+          (0, import_react94.createElement)(
             "button",
             {
               type: "button",
@@ -81308,10 +81945,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                 setTabMenu({ tabId: tab.id, index: tabIndex, closable, x: event.clientX, y: event.clientY });
               }
             },
-            tab.icon ? (0, import_react93.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react93.createElement)(tab.icon)) : null,
-            (0, import_react93.createElement)("span", { className: "bt-ptab-title" }, tab.label)
+            tab.icon ? (0, import_react94.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react94.createElement)(tab.icon)) : null,
+            (0, import_react94.createElement)("span", { className: "bt-ptab-title" }, tab.label)
           ),
-          closable ? (0, import_react93.createElement)("button", {
+          closable ? (0, import_react94.createElement)("button", {
             type: "button",
             className: "bt-ptab-x",
             "aria-label": t("Close tab"),
@@ -81335,7 +81972,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           const Icon = typeof app.icon === "function" ? app.icon : FileIcon;
           const label = typeof app.label === "function" ? app.label({ subject }) : app.title ?? app.label ?? app.id;
           const on2 = view === app.id;
-          return (0, import_react93.createElement)(
+          return (0, import_react94.createElement)(
             "div",
             {
               key: `side-app:${app.id}`,
@@ -81344,7 +81981,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
               "data-selected": on2 || void 0,
               className: "bt-ptab-wrap bt-ptab-side"
             },
-            (0, import_react93.createElement)(
+            (0, import_react94.createElement)(
               "button",
               {
                 type: "button",
@@ -81361,10 +81998,10 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
                   else actions.closePanel?.();
                 }
               },
-              (0, import_react93.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react93.createElement)(Icon)),
-              (0, import_react93.createElement)("span", { className: "bt-ptab-title" }, label)
+              (0, import_react94.createElement)("span", { className: "bt-ptab-globe", "aria-hidden": true }, (0, import_react94.createElement)(Icon)),
+              (0, import_react94.createElement)("span", { className: "bt-ptab-title" }, label)
             ),
-            (0, import_react93.createElement)("button", {
+            (0, import_react94.createElement)("button", {
               type: "button",
               className: "bt-ptab-x",
               "aria-label": t("Close tab"),
@@ -81378,7 +82015,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           );
         });
       })(),
-      (0, import_react93.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
+      (0, import_react94.createElement)("span", { ref: ind, className: "bt-ptab-ind", "aria-hidden": true })
     ),
     tabMenu ? (() => {
       const otherClosable = wsTabs.filter((item) => item.id !== tabMenu.tabId && item.closable !== false);
@@ -81395,7 +82032,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
       };
       const left = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.x, window.innerWidth - 180)) : tabMenu.x;
       const top = typeof window !== "undefined" ? Math.max(8, Math.min(tabMenu.y, window.innerHeight - 130)) : tabMenu.y;
-      const menuNode = (0, import_react93.createElement)(
+      const menuNode = (0, import_react94.createElement)(
         "div",
         {
           ref: tabMenuRef,
@@ -81404,7 +82041,7 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
           "aria-label": t("Tab actions"),
           style: { left, top }
         },
-        (0, import_react93.createElement)("button", {
+        (0, import_react94.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
@@ -81414,30 +82051,30 @@ function PanelStrip({ bot, roomSubject, subject, browserOwner, view, ids, active
             setTabMenu(null);
             workspace?.onCloseTab?.(tabMenu.tabId);
           }
-        }, (0, import_react93.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
-        (0, import_react93.createElement)("button", {
+        }, (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Close"))),
+        (0, import_react94.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-others",
           disabled: otherClosable.length === 0,
           onClick: closeOthers
-        }, (0, import_react93.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
-        (0, import_react93.createElement)("button", {
+        }, (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Close Others"))),
+        (0, import_react94.createElement)("button", {
           type: "button",
           role: "menuitem",
           className: "bt-menu-item",
           "data-tab-action": "close-right",
           disabled: rightClosable.length === 0,
           onClick: closeToRight
-        }, (0, import_react93.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
+        }, (0, import_react94.createElement)("span", { className: "bt-menu-label" }, t("Close to Right")))
       );
       const portalTarget = typeof document !== "undefined" && document?.body ? document.body : null;
       return portalTarget ? (0, import_react_dom17.createPortal)(menuNode, portalTarget) : menuNode;
     })() : null,
     // `+` sits right after the tabs (and pins before Close on overflow); Close stays right-aligned.
-    items.length > 0 ? (0, import_react93.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
-    (0, import_react93.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react93.createElement)(CloseIcon3))
+    items.length > 0 ? (0, import_react94.createElement)(PanelMenu, { items, className: "bt-ptab-new", "aria-label": t("New tab") }) : null,
+    (0, import_react94.createElement)("button", { type: "button", className: "bt-icon-btn bt-ptab-close", "aria-label": t("Close panel"), title: t("Close panel"), onClick: () => actions.closePanel() }, (0, import_react94.createElement)(CloseIcon3))
   );
 }
 var OVERLAY_SELECTOR = '[role="dialog"],[role="menu"],[role="listbox"]';
@@ -81464,7 +82101,7 @@ function shouldCheckBrowserCover(records) {
   });
 }
 function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, actions, useSessions, useSessionStatus, useActivity, useWork, useBrowserTabs, useBrowserPages, useBrowserHolds, useComputer, workspace }) {
-  (0, import_react93.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
+  (0, import_react94.useSyncExternalStore)(subscribeSideApps, sideAppsVersion, sideAppsVersion);
   const bot = roster.byId[pane.id];
   const roomSubject = roster.roomsById?.[pane.id];
   const subjectId = bot?.id ?? roomSubject?.id ?? pane.id;
@@ -81478,8 +82115,8 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const sideChat = sideChats.find((chat) => chat?.id === pane.side);
   const registeredView = getSideApp(pane.view);
   const customSideApp = registeredView && (registeredView.source === "plugin" || registeredView.menu === true) && !registeredView.files && typeof registeredView.render === "function" && isSideAppAvailable(registeredView, { hasSubjectDetails }) ? registeredView : void 0;
-  const [openAppIds, setOpenAppIds] = (0, import_react93.useState)(() => customSideApp ? [customSideApp.id] : []);
-  (0, import_react93.useEffect)(() => {
+  const [openAppIds, setOpenAppIds] = (0, import_react94.useState)(() => customSideApp ? [customSideApp.id] : []);
+  (0, import_react94.useEffect)(() => {
     if (!customSideApp) return;
     setOpenAppIds((prev) => prev.includes(customSideApp.id) ? prev : [...prev, customSideApp.id]);
   }, [customSideApp?.id]);
@@ -81496,57 +82133,57 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const tabState = (useBrowserTabs ?? useEmptyMap)((map) => browserOwner ? map[browserOwner] ?? EMPTY_TABS : EMPTY_TABS);
   const active = tabState.active;
   const page = (useBrowserPages ?? useEmptyMap)((pages) => (active ? pages[active] : null) ?? EMPTY_PAGE);
-  const root = (0, import_react93.useRef)(null);
+  const root = (0, import_react94.useRef)(null);
   useInert(root, covered);
-  const [flight] = (0, import_react93.useState)(() => createFlight({ shape: SPRING_SHAPE }));
-  const intent = (0, import_react93.useRef)(null);
-  const [, setLanded] = (0, import_react93.useState)(false);
-  const [settling, setSettling] = (0, import_react93.useState)(false);
-  const [width, setWidth] = (0, import_react93.useState)(savedWidth);
-  const [dragging, setDragging] = (0, import_react93.useState)(false);
-  const [resizing, setResizing] = (0, import_react93.useState)(false);
+  const [flight] = (0, import_react94.useState)(() => createFlight({ shape: SPRING_SHAPE }));
+  const intent = (0, import_react94.useRef)(null);
+  const [, setLanded] = (0, import_react94.useState)(false);
+  const [settling, setSettling] = (0, import_react94.useState)(false);
+  const [width, setWidth] = (0, import_react94.useState)(savedWidth);
+  const [dragging, setDragging] = (0, import_react94.useState)(false);
+  const [resizing, setResizing] = (0, import_react94.useState)(false);
   const instant = dragging || resizing;
-  const [reading, setReading] = (0, import_react93.useState)(false);
+  const [reading, setReading] = (0, import_react94.useState)(false);
   const defaultWidth = defaultWidthOf(view);
   const panelWidth = fitWidth(width ?? defaultWidth, widthRange(view, room2));
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react94.useLayoutEffect)(() => {
     if (width !== null) return;
     if (view !== "details" && view !== "side") setWidth(defaultWidthOf(view));
   }, [view, width]);
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react94.useLayoutEffect)(() => {
     chatRoom.hold(instant);
   }, [instant]);
-  const [last, setLast] = (0, import_react93.useState)({ view, width: panelWidth });
+  const [last, setLast] = (0, import_react94.useState)({ view, width: panelWidth });
   if (last.view !== view || last.width !== panelWidth) {
     setLast({ view, width: panelWidth });
     if (last.view !== view) setSettling(last.width !== panelWidth && !instant && !overlay);
   }
-  const shownView = (0, import_react93.useRef)(view);
-  (0, import_react93.useLayoutEffect)(() => {
+  const shownView = (0, import_react94.useRef)(view);
+  (0, import_react94.useLayoutEffect)(() => {
     const switched = settling && shownView.current !== view;
     shownView.current = view;
     if (switched) chatRoom.hold(true);
     chatRoom.setRight(leaving || overlay ? null : panelWidth);
     if (switched) chatRoom.hold(false);
   }, [view, panelWidth, leaving, overlay]);
-  const dragCleanup = (0, import_react93.useRef)(null);
+  const dragCleanup = (0, import_react94.useRef)(null);
   useEscape(() => actions.closeOverlay(), !leaving, { priority: ESCAPE_PRIORITY.PANEL });
-  const opener2 = (0, import_react93.useRef)(null);
-  (0, import_react93.useLayoutEffect)(() => {
+  const opener2 = (0, import_react94.useRef)(null);
+  (0, import_react94.useLayoutEffect)(() => {
     opener2.current = openerBeforeOpen({ panel: root.current, active: typeof document === "undefined" ? null : document.activeElement });
   }, []);
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react94.useLayoutEffect)(() => {
     if (!leaving || typeof document === "undefined") return;
     const target = focusTargetOnClose({ panel: root.current, active: document.activeElement, opener: opener2.current, find: (selector) => document.querySelector(selector) });
     target?.focus?.({ preventScroll: true });
   }, [leaving]);
-  (0, import_react93.useEffect)(() => () => {
+  (0, import_react94.useEffect)(() => () => {
     dragCleanup.current?.();
     chatRoom.setRight(null);
     chatRoom.hold(false);
   }, []);
-  const mounted = (0, import_react93.useRef)(false);
-  (0, import_react93.useEffect)(() => {
+  const mounted = (0, import_react94.useRef)(false);
+  (0, import_react94.useEffect)(() => {
     if (!mounted.current) {
       mounted.current = true;
       return void 0;
@@ -81555,29 +82192,29 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     const timer3 = setTimeout(() => setResizing(false), 160);
     return () => clearTimeout(timer3);
   }, [room2]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (!settling) return void 0;
     const timer3 = setTimeout(() => setSettling(false), SPRING_SHAPE.duration + 40);
     return () => clearTimeout(timer3);
   }, [settling, view]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     const timer3 = setTimeout(() => setLanded(true), 360);
     return () => clearTimeout(timer3);
   }, []);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (canBrowse && browserOwner) actions.browserEnsure?.(browserOwner);
   }, [browserOwner, canBrowse]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (view === "browser" && (active === null || !tabState.ids.includes(active))) {
       if (workspace !== void 0 && hasWs) actions.setPanelView("workspace");
       else if (hasSubjectDetails) actions.setPanelView("details");
       else actions.closePanel?.();
     }
   }, [view, active, tabState.ids.length, workspace, hasWs, hasSubjectDetails]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (pane.view === "side" && sideChat === void 0) actions.setPanelView("details");
   }, [pane.view, sideChat]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (leaving) return;
     const hasBrowser = canBrowse && (pane.view === "browser" || tabState.ids.length > 0);
     if (workspace !== void 0 && !hasSubjectDetails && !hasWs && !hasBrowser && customSideApp === void 0) {
@@ -81589,13 +82226,13 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     else if (hasSubjectDetails) actions.setPanelView("details");
     else actions.closePanel?.();
   }, [leaving, workspace, pane.view, hasWs, hasSubjectDetails, canBrowse, tabState.ids.length, customSideApp]);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (view !== "browser" || leaving) void actions.browserShow?.(null);
   }, [view, leaving]);
-  (0, import_react93.useEffect)(() => () => {
+  (0, import_react94.useEffect)(() => () => {
     void actions.browserShow?.(null);
   }, []);
-  (0, import_react93.useEffect)(() => {
+  (0, import_react94.useEffect)(() => {
     if (!page.readAt || Date.now() - page.readAt > READ_FLASH_MS) return void 0;
     setReading(true);
     const timer3 = setTimeout(() => setReading(false), READ_FLASH_MS);
@@ -81642,11 +82279,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     beginSwitch(next);
     actions.setPanelView(next);
   };
-  const viewRef = (0, import_react93.useRef)(view);
+  const viewRef = (0, import_react94.useRef)(view);
   viewRef.current = view;
-  const beginSwitchRef = (0, import_react93.useRef)(beginSwitch);
+  const beginSwitchRef = (0, import_react94.useRef)(beginSwitch);
   beginSwitchRef.current = beginSwitch;
-  const panelActions = (0, import_react93.useMemo)(() => {
+  const panelActions = (0, import_react94.useMemo)(() => {
     const next = { ...actions };
     for (const name of ["openBrowser", "browserNewTab", "browserPick", "browserOpenUrl"]) {
       if (actions[name]) next[name] = (...args) => {
@@ -81668,7 +82305,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     return next;
   }, [actions]);
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react94.useLayoutEffect)(() => {
     const note = intent.current;
     intent.current = null;
     const current = note !== null && note.next === view && note.id === subjectId && performance.now() - note.at < INTENT_MS && !instant && !leaving && !reducedMotion();
@@ -81683,10 +82320,10 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
     }
     flight.begin({ panel: root.current, end: note.end, node: note.node, from: note.from });
   }, [view, subjectId]);
-  (0, import_react93.useLayoutEffect)(() => {
+  (0, import_react94.useLayoutEffect)(() => {
     if (instant || leaving) flight.finish();
   }, [instant, leaving]);
-  (0, import_react93.useEffect)(() => flight.finish, []);
+  (0, import_react94.useEffect)(() => flight.finish, []);
   const startResize = (event) => {
     if (event.button !== 0 || leaving || overlay) return;
     event.preventDefault();
@@ -81738,7 +82375,7 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
   const hasStrip = panelHasStrip(canBrowse, tabState.ids.length, sideChats.length, false, 0, wsTabs.length) || customSideApp !== void 0 || pinnedApps.length > 0 || workspace !== void 0 && (!hasSubjectDetails || leaving && (pane.view === "workspace" || pane.view === "browser"));
   const customAppLabel = customSideApp ? typeof customSideApp.label === "function" ? customSideApp.label({ subject: pane.id, roster }) : customSideApp.label ?? customSideApp.id : null;
   const viewLabel = view === "browser" ? bot ? t("{name}'s browser", { name: bot.name }) : t("Browser") : view === "side" ? t("Side chat") : customSideApp ? customAppLabel : view === "workspace" ? activeWsTab?.label || t("Workspace") : t("Conversation details");
-  return (0, import_react93.createElement)(
+  return (0, import_react94.createElement)(
     "aside",
     {
       ref: root,
@@ -81756,11 +82393,11 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
         if (event.target === event.currentTarget) setLanded(true);
       }
     },
-    leaving || overlay ? null : (0, import_react93.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
+    leaving || overlay ? null : (0, import_react94.createElement)("div", { className: "bt-panel-grip", role: "separator", "aria-orientation": "vertical", "aria-label": t("Resize panel"), onPointerDown: startResize }),
     // Over the whole window while dragging: the cursor stays a resize cursor and the
     // pages underneath (the chat, the guest) see no pointer.
-    dragging ? (0, import_react_dom17.createPortal)((0, import_react93.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
-    hasStrip ? (0, import_react93.createElement)(PanelStrip, {
+    dragging ? (0, import_react_dom17.createPortal)((0, import_react94.createElement)("div", { className: "bt-drag-shield", "aria-hidden": true }), document.body) : null,
+    hasStrip ? (0, import_react94.createElement)(PanelStrip, {
       bot,
       roomSubject,
       subject: pane.id,
@@ -81781,15 +82418,15 @@ function BotPanel({ pane, leaving, covered, room: room2, overlay, roster, action
       actions: panelActions,
       useBrowserPages
     }) : null,
-    hasWs ? (0, import_react93.createElement)(
+    hasWs ? (0, import_react94.createElement)(
       "div",
       { key: "workspace", className: "bt-panel-view bt-panel-workspace", hidden: view !== "workspace" },
       workspace.render(workspace.active, view === "workspace")
     ) : null,
-    view === "workspace" ? !hasWs ? (0, import_react93.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : customSideApp ? (0, import_react93.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react93.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react93.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react93.createElement)(
+    view === "workspace" ? !hasWs ? (0, import_react94.createElement)("div", { key: "workspace-empty", className: "bt-panel-view bt-panel-workspace" }) : null : customSideApp ? (0, import_react94.createElement)("div", { key: `side-app:${customSideApp.id}`, className: "bt-panel-view" }, customSideApp.render({ subject: pane.id, roster, actions: panelActions, visible: !leaving, useSessions, useSessionStatus })) : view === "side" && sideChat ? (0, import_react94.createElement)("div", { key: `side:${sideChat.id}`, className: "bt-panel-view" }, (0, import_react94.createElement)(SideChatView, { subject: pane.id, chat: sideChat, roster, actions: panelActions })) : hasSubjectDetails || workspace === void 0 ? (0, import_react94.createElement)(
       "div",
       { key: `details:${subjectId}:${pane.renaming ? "rename" : ""}:${pane.tab ?? ""}`, className: "bt-panel-view" },
-      (0, import_react93.createElement)(DetailsDrawer, {
+      (0, import_react94.createElement)(DetailsDrawer, {
         sessionId: pane.id,
         startRenaming: pane.renaming,
         startTab: pane.tab,
@@ -82139,7 +82776,7 @@ function openingModel({ pending, current, roster }) {
 }
 
 // src/client/opening.js
-var import_react94 = require("react");
+var import_react95 = require("react");
 init_i18n();
 var OPENING_WAIT_MS = 5e3;
 function openingPastWait(pending, target) {
@@ -82193,7 +82830,7 @@ function OpeningCover({ model: model2, column, onNewSession, onRetry, actions })
   const timedOut = model2.failed && model2.reason === "timeout";
   const buttons = [];
   if (timedOut && retry) {
-    buttons.push((0, import_react94.createElement)("button", {
+    buttons.push((0, import_react95.createElement)("button", {
       key: "retry",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-retry",
@@ -82201,16 +82838,16 @@ function OpeningCover({ model: model2, column, onNewSession, onRetry, actions })
     }, t("Try again")));
   }
   if (model2.failed && model2.bot !== void 0) {
-    buttons.push((0, import_react94.createElement)("button", {
+    buttons.push((0, import_react95.createElement)("button", {
       key: "new",
       type: "button",
       className: "bt-soft bt-soft-sm bt-opening-new",
       onClick: () => recover?.(model2.bot.id)
     }, t("New session")));
   }
-  const controls2 = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react94.createElement)("div", { className: "bt-opening-actions" }, buttons);
+  const controls2 = buttons.length === 0 ? null : buttons.length === 1 ? buttons[0] : (0, import_react95.createElement)("div", { className: "bt-opening-actions" }, buttons);
   const note = timedOut ? "This session is not available yet." : model2.failed ? "This session is no longer available." : model2.slow ? "Still opening…" : "Opening…";
-  return (0, import_react94.createElement)(
+  return (0, import_react95.createElement)(
     "div",
     {
       className: "bt-opening",
@@ -82218,12 +82855,12 @@ function OpeningCover({ model: model2, column, onNewSession, onRetry, actions })
       role: "status",
       "aria-live": "polite"
     },
-    (0, import_react94.createElement)(
+    (0, import_react95.createElement)(
       "div",
       { className: "bt-opening-card" },
-      (0, import_react94.createElement)("span", { className: "bt-opening-mark" }, model2.bot ? (0, import_react94.createElement)(BotMark, { bot: model2.bot, size: 44 }) : (0, import_react94.createElement)(PeopleIcon)),
-      model2.name ? (0, import_react94.createElement)("span", { className: "bt-opening-name" }, model2.name) : null,
-      (0, import_react94.createElement)("span", { className: "bt-opening-note" }, t(note)),
+      (0, import_react95.createElement)("span", { className: "bt-opening-mark" }, model2.bot ? (0, import_react95.createElement)(BotMark, { bot: model2.bot, size: 44 }) : (0, import_react95.createElement)(PeopleIcon)),
+      model2.name ? (0, import_react95.createElement)("span", { className: "bt-opening-name" }, model2.name) : null,
+      (0, import_react95.createElement)("span", { className: "bt-opening-note" }, t(note)),
       controls2
     )
   );
@@ -82241,9 +82878,9 @@ var OPENING_CSS = `
 `;
 
 // src/client/overlay-boundary.js
-var import_react95 = require("react");
+var import_react96 = require("react");
 init_i18n();
-var OverlayBoundary = class extends import_react95.Component {
+var OverlayBoundary = class extends import_react96.Component {
   state = { failed: false, wasActive: this.props.active !== false, reset: this.props.reset };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -82284,7 +82921,7 @@ var OverlayBoundary = class extends import_react95.Component {
 };
 
 // src/client/overlays.js
-var import_react96 = require("react");
+var import_react97 = require("react");
 var import_react_dom18 = require("react-dom");
 var DIALOG_EXIT_MS = 160;
 var MENU_EXIT_MS4 = 120;
@@ -82303,8 +82940,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const frameSnap = useReadFrame((value) => value);
   const pref = useReadSidebarPref((value) => value);
   const current = useSessions((list) => Object.values(list.byId).find((session) => (session?.retainedBy?.mainView ?? 0) > 0)?.id ?? null);
-  const previous = (0, import_react96.useRef)(current);
-  (0, import_react96.useEffect)(() => {
+  const previous = (0, import_react97.useRef)(current);
+  (0, import_react97.useEffect)(() => {
     if (previous.current === current) return;
     previous.current = current;
     if (current) actions.followPanel?.(current);
@@ -82318,8 +82955,8 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
     panel: open ? { view: open.view, yielded: ui.panelYield === true } : null
   });
   const shown = open !== null && layout.panel !== "folded" ? open : null;
-  const [kept, setKept] = (0, import_react96.useState)(shown);
-  (0, import_react96.useEffect)(() => {
+  const [kept, setKept] = (0, import_react97.useState)(shown);
+  (0, import_react97.useEffect)(() => {
     if (shown) {
       setKept(shown);
       return void 0;
@@ -82341,88 +82978,88 @@ function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current, roster });
   const cmdKey = ui.palette?.token;
   const roomKey = ui.groupSearch?.token;
-  return (0, import_react96.createElement)(
-    import_react96.Fragment,
+  return (0, import_react97.createElement)(
+    import_react97.Fragment,
     null,
-    opening ? (0, import_react96.createElement)(
+    opening ? (0, import_react97.createElement)(
       OverlayBoundary,
       { name: "opening", reset: opening.id, notify: false },
-      (0, import_react_dom18.createPortal)((0, import_react96.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
+      (0, import_react_dom18.createPortal)((0, import_react97.createElement)(OpeningCover, { model: opening, column: layout.column, onNewSession: actions?.recoverOpening, onRetry: actions?.retryOpening }), document.body)
     ) : null,
-    pane ? (0, import_react96.createElement)(OverlayBoundary, {
+    pane ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "panel",
       active: shown !== null,
       notify: shown !== null,
       reset: `${roster.byId[pane.id]?.id ?? roster.roomsById[pane.id]?.id ?? pane.id}:${pane.view}:${pane.tab ?? ""}:${pane.side ?? ""}:${pane.task?.botId ?? ""}:${pane.task?.taskId ?? ""}:${workspace?.active ?? ""}`,
       onDismiss: () => actions.closePanel?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace }), document.body)) : null,
-    ui.newChat ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(BotPanel, { pane, leaving: shown === null, covered: coversConversation(ui), room: layout.room, overlay: layout.panel === "overlay", roster, actions, useSessions, useSessionStatus, useActivity, useWork, useComputer, useBrowserTabs, useBrowserPages, useBrowserHolds, workspace }), document.body)) : null,
+    ui.newChat ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "new-chat",
       reset: `${ui.newChat}:${ui.newChatSection ?? ""}`,
       onDismiss: () => (actions.closeNewChat ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    ui.inbox === true && !ui.newChat ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(NewChat, { key: `${ui.newChat}:${ui.newChatSection ?? ""}`, mode: ui.newChat, sectionId: ui.newChatSection ?? null, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    ui.inbox === true && !ui.newChat ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "inbox",
       reset: "inbox",
       onDismiss: () => actions.closeInbox?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
-    ui.workers != null && !ui.newChat && !ui.inbox ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(InboxPane, { paneLeft: layout.column, modal: !ui.settings && !settings, roster, actions, useSessions, useWork, useComputer, useSessionStatus, useBotCompletions, useBrowserHolds, useBrowserTabs, useBrowserPages }), document.body)) : null,
+    ui.workers != null && !ui.newChat && !ui.inbox ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "workers",
       reset: `workers:${ui.workers.botId ?? ""}`,
       onDismiss: () => actions.closeWorkers?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(WorkerPane, { key: `workers:${ui.workers.botId ?? ""}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
-    ui.palette ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(WorkerPane, { key: `workers:${ui.workers.botId ?? ""}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
+    ui.palette ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "palette",
       reset: cmdKey,
       onDismiss: () => actions.closePalette?.(cmdKey),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(CommandPalette, { key: cmdKey, start: ui.palette.query, token: cmdKey, roster, actions, useSessions }), document.body)) : null,
-    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(CommandPalette, { key: cmdKey, start: ui.palette.query, token: cmdKey, roster, actions, useSessions }), document.body)) : null,
+    ui.groupSearch && roster.roomsById[ui.groupSearch.roomId] ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "group-search",
       reset: roomKey,
       onDismiss: () => actions.closeGroupSearch?.(roomKey),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(GroupSearch, { key: roomKey, room: roster.roomsById[ui.groupSearch.roomId], roster, token: roomKey, actions }), document.body)) : null,
-    ui.exchange ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(GroupSearch, { key: roomKey, room: roster.roomsById[ui.groupSearch.roomId], roster, token: roomKey, actions }), document.body)) : null,
+    ui.exchange ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "exchange",
       reset: Array.isArray(ui.exchange) ? ui.exchange.join(":") : String(ui.exchange),
       onDismiss: () => (actions.closeExchange ?? actions.closeOverlay)?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
-    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(ExchangeDialog, { pair: ui.exchange, paneLeft: layout.column, roster, actions }), document.body)) : null,
+    activityBot && activityRoom?.members.includes(activityBot.id) ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "group-activity",
       reset: groupActivity,
       onDismiss: actions.closeGroupActivity,
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
-    menu ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(GroupActivityDialog, { selection: groupActivity, room: activityRoom, bot: activityBot, actions, useWork, useComputer, readOnly: Boolean(roster.readOnly) }), document.body)) : null,
+    menu ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "menu",
       active: !menuLeaving,
       notify: !menuLeaving,
       reset: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`,
       onDismiss: () => actions.closeMenu?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
-    settings ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(ContextMenu, { key: `${menu.kind ?? ""}:${menu.id}:${menu.x}:${menu.y}`, menu, roster, actions, useWork, useSessions, leaving: menuLeaving }), document.body)) : null,
+    settings ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "settings",
       active: !settingsLeaving,
       notify: !settingsLeaving,
       reset: `${settings.page}:${settings.id ?? ""}`,
       onDismiss: () => actions.closeSettings?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, dsh, leaving: settingsLeaving }), document.body)) : null,
-    owner ? (0, import_react96.createElement)(OverlayBoundary, {
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(SettingsDialog, { page: settings.page, id: settings.id, roster, actions, dsh, leaving: settingsLeaving }), document.body)) : null,
+    owner ? (0, import_react97.createElement)(OverlayBoundary, {
       name: "memory",
       active: !memoryLeaving,
       notify: !memoryLeaving,
       reset: owner.id,
       onDismiss: () => actions.closeMemory?.(),
       actions
-    }, (0, import_react_dom18.createPortal)((0, import_react96.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving, readOnly: Boolean(roster.readOnly) }), document.body)) : null
+    }, (0, import_react_dom18.createPortal)((0, import_react97.createElement)(MemoryDialog, { key: owner.id, owner, actions, leaving: memoryLeaving, readOnly: Boolean(roster.readOnly) }), document.body)) : null
   );
 }
 
@@ -83264,25 +83901,25 @@ function createSwitchWindow(settle) {
 }
 
 // src/client/error-toast.js
-var import_react97 = require("react");
+var import_react98 = require("react");
 init_i18n();
 var TOAST_MS = 6e3;
 function ErrorToast({ useUi, actions }) {
   const toast = useUi((state) => state.toast);
-  const [leaving, setLeaving] = (0, import_react97.useState)(false);
-  const [paused, setPaused] = (0, import_react97.useState)(false);
-  (0, import_react97.useEffect)(() => {
+  const [leaving, setLeaving] = (0, import_react98.useState)(false);
+  const [paused, setPaused] = (0, import_react98.useState)(false);
+  (0, import_react98.useEffect)(() => {
     if (!toast) return void 0;
     setLeaving(false);
     setPaused(false);
     return void 0;
   }, [toast?.token]);
-  (0, import_react97.useEffect)(() => {
+  (0, import_react98.useEffect)(() => {
     if (!toast || paused || leaving) return void 0;
     const fade = setTimeout(() => setLeaving(true), TOAST_MS);
     return () => clearTimeout(fade);
   }, [toast?.token, paused, leaving]);
-  (0, import_react97.useEffect)(() => {
+  (0, import_react98.useEffect)(() => {
     if (!toast || !leaving) return void 0;
     const gone = setTimeout(() => actions.dismissToast(toast.token), 190);
     return () => clearTimeout(gone);
@@ -83290,7 +83927,7 @@ function ErrorToast({ useUi, actions }) {
   if (!toast) return null;
   const tone = toast.tone ?? "error";
   const isError = tone === "error";
-  return (0, import_react97.createElement)(
+  return (0, import_react98.createElement)(
     "div",
     {
       className: "bt-toast",
@@ -83304,12 +83941,12 @@ function ErrorToast({ useUi, actions }) {
         if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
       }
     },
-    (0, import_react97.createElement)("span", { className: "bt-toast-text" }, toast.text),
-    toast.action && typeof toast.action.run === "function" ? (0, import_react97.createElement)("button", { type: "button", className: "bt-toast-link", onClick: () => {
+    (0, import_react98.createElement)("span", { className: "bt-toast-text" }, toast.text),
+    toast.action && typeof toast.action.run === "function" ? (0, import_react98.createElement)("button", { type: "button", className: "bt-toast-link", onClick: () => {
       actions.dismissToast(toast.token);
       toast.action.run();
     } }, toast.action.label) : null,
-    (0, import_react97.createElement)("button", { type: "button", className: "bt-icon-btn bt-toast-close", "aria-label": t("Dismiss"), onClick: () => setLeaving(true) }, (0, import_react97.createElement)(CloseIcon))
+    (0, import_react98.createElement)("button", { type: "button", className: "bt-icon-btn bt-toast-close", "aria-label": t("Dismiss"), onClick: () => setLeaving(true) }, (0, import_react98.createElement)(CloseIcon))
   );
 }
 var ERROR_TOAST_CSS = `
@@ -83434,7 +84071,7 @@ function installBotMentionRule(userText, roster) {
 }
 
 // src/client/queue-dock.js
-var import_react98 = require("react");
+var import_react99 = require("react");
 init_i18n();
 var OWN_QUEUE_KINDS = /* @__PURE__ */ new Set(["user", "schedule", "user-question-reply"]);
 var EMPTY_QUEUE = [];
@@ -83452,26 +84089,26 @@ function queueAttachments(content) {
 }
 var fileSizeText2 = (bytes) => typeof bytes !== "number" || !Number.isFinite(bytes) ? "" : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
 function WithdrawIcon() {
-  return (0, import_react98.createElement)(
+  return (0, import_react99.createElement)(
     "svg",
     { width: 15, height: 15, viewBox: "0 0 20 20", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true },
-    (0, import_react98.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
-    (0, import_react98.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
+    (0, import_react99.createElement)("path", { d: "M7.5 6.5L4 10l3.5 3.5" }),
+    (0, import_react99.createElement)("path", { d: "M4.5 10h7a4 4 0 0 1 0 8H9" })
   );
 }
 function QueueFile({ attachment, label }) {
   const size = fileSizeText2(attachment.bytes);
-  return (0, import_react98.createElement)(
+  return (0, import_react99.createElement)(
     "span",
     { className: "bt-queue-file", "aria-label": label, title: attachment.name },
-    (0, import_react98.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react98.createElement)(PaperclipIcon)),
-    (0, import_react98.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
-    size !== "" ? (0, import_react98.createElement)("span", { className: "bt-queue-filesize" }, size) : null
+    (0, import_react99.createElement)("span", { className: "bt-queue-fileicon", "aria-hidden": true }, (0, import_react99.createElement)(PaperclipIcon)),
+    (0, import_react99.createElement)("span", { className: "bt-queue-filename" }, attachment.name),
+    size !== "" ? (0, import_react99.createElement)("span", { className: "bt-queue-filesize" }, size) : null
   );
 }
 function QueueThumb({ attachment, loadImage, label }) {
-  const [url, setUrl] = (0, import_react98.useState)(null);
-  (0, import_react98.useEffect)(() => {
+  const [url, setUrl] = (0, import_react99.useState)(null);
+  (0, import_react99.useEffect)(() => {
     if (typeof loadImage !== "function") return void 0;
     let alive = true;
     Promise.resolve(loadImage(attachment)).then((resolved) => {
@@ -83482,23 +84119,23 @@ function QueueThumb({ attachment, loadImage, label }) {
       alive = false;
     };
   }, [attachment, loadImage]);
-  return url === null ? (0, import_react98.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react98.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
+  return url === null ? (0, import_react99.createElement)("span", { className: "bt-queue-thumb", "aria-hidden": true }) : (0, import_react99.createElement)("img", { className: "bt-queue-thumb", src: url, alt: label });
 }
 function Preview({ text, renderFactorySlot }) {
   const rendered = renderFactorySlot?.("conversation.user.text", { text, facts: QUEUE_TEXT_FACTS, interactive: false, ellipsis: true });
-  return (0, import_react98.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
+  return (0, import_react99.createElement)("span", { className: "bt-queue-preview", title: rendered ? void 0 : maskSecrets(text) || void 0 }, rendered ?? maskSecrets(text));
 }
 function EditField({ text, onChange, onSave, onCancel }) {
-  const field = (0, import_react98.useRef)(null);
+  const field = (0, import_react99.useRef)(null);
   useEscape(onCancel, true, { priority: 20 });
-  (0, import_react98.useEffect)(() => {
+  (0, import_react99.useEffect)(() => {
     const node = field.current;
     if (node === null) return;
     node.focus();
     node.style.height = "auto";
     node.style.height = `${node.scrollHeight}px`;
   }, [text]);
-  return (0, import_react98.createElement)("textarea", {
+  return (0, import_react99.createElement)("textarea", {
     ref: field,
     className: "bt-queue-edit",
     value: text,
@@ -83515,7 +84152,7 @@ function EditField({ text, onChange, onSave, onCancel }) {
   });
 }
 function RowButton({ label, title, disabled, onClick, children }) {
-  return (0, import_react98.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
+  return (0, import_react99.createElement)("button", { type: "button", className: "bt-queue-action", "aria-label": label, title: title ?? label, disabled, onClick }, children);
 }
 function QueueDockPresenter({
   queue: queue2,
@@ -83531,11 +84168,11 @@ function QueueDockPresenter({
   actionsClassName = "bt-queue-actions"
 }) {
   const rowCount = queue2.length + pendingQueue.length;
-  const [editing, setEditing] = (0, import_react98.useState)(null);
-  const [busy, setBusy] = (0, import_react98.useState)(null);
-  const [collapsed, setCollapsed] = (0, import_react98.useState)(true);
-  const listId = (0, import_react98.useId)();
-  (0, import_react98.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react99.useState)(null);
+  const [busy, setBusy] = (0, import_react99.useState)(null);
+  const [collapsed, setCollapsed] = (0, import_react99.useState)(true);
+  const listId = (0, import_react99.useId)();
+  (0, import_react99.useEffect)(() => {
     if (rowCount === 0 && !collapsed) setCollapsed(true);
     if (editing !== null && (!queueMutable || !queue2.some((row) => row.id === editing.id))) setEditing(null);
   }, [collapsed, editing, queue2, queueMutable, rowCount]);
@@ -83571,21 +84208,21 @@ function QueueDockPresenter({
     const outcome = await applyAction(editing.id, { kind: "edit", content: [{ type: "text", text: editing.text }] }, t("Couldn’t edit the queued message — it may have started already."));
     if (outcome.settled) setEditing(null);
   };
-  return (0, import_react98.createElement)(
+  return (0, import_react99.createElement)(
     "div",
     { className, "data-queue-dock": "" },
-    (0, import_react98.createElement)(
+    (0, import_react99.createElement)(
       "div",
       { className: "bt-queue-panel" },
-      rowCount > 1 && (0, import_react98.createElement)(
+      rowCount > 1 && (0, import_react99.createElement)(
         "button",
         { type: "button", className: "bt-queue-head", "aria-controls": listId, "aria-expanded": expanded, disabled: interactionActive, onClick: () => setCollapsed((value) => !value) },
-        (0, import_react98.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react98.createElement)(QueueIcon)),
-        (0, import_react98.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
-        !listVisible && pendingQueue.length > 0 && (0, import_react98.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-        (0, import_react98.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react98.createElement)(ChevronDownIcon) : (0, import_react98.createElement)(ChevronUpIcon))
+        (0, import_react99.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react99.createElement)(QueueIcon)),
+        (0, import_react99.createElement)("span", { className: "bt-queue-count" }, t("{n} queued messages", { n: rowCount })),
+        !listVisible && pendingQueue.length > 0 && (0, import_react99.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+        (0, import_react99.createElement)("span", { className: "bt-queue-chev", "aria-hidden": true }, expanded ? (0, import_react99.createElement)(ChevronDownIcon) : (0, import_react99.createElement)(ChevronUpIcon))
       ),
-      (0, import_react98.createElement)(
+      (0, import_react99.createElement)(
         "ul",
         { id: listId, className: "bt-queue-list", hidden: !listVisible },
         listVisible && queue2.map((row) => {
@@ -83593,65 +84230,65 @@ function QueueDockPresenter({
           const text = textOf2(row.content);
           const plain = queueRowText(row.content);
           const canWithdraw = plain.trim() !== "" && attachments.length === 0;
-          return (0, import_react98.createElement)(
+          return (0, import_react99.createElement)(
             "li",
             { key: row.id, className: "bt-queue-row", "data-queue-id": row.id },
-            rowCount === 1 && (0, import_react98.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react98.createElement)(QueueIcon)),
-            editing?.id === row.id ? (0, import_react98.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react98.createElement)(
-              import_react98.Fragment,
+            rowCount === 1 && (0, import_react99.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react99.createElement)(QueueIcon)),
+            editing?.id === row.id ? (0, import_react99.createElement)(EditField, { text: editing.text, onChange: (next) => setEditing({ id: row.id, text: next }), onSave: saveEdit, onCancel: () => setEditing(null) }) : (0, import_react99.createElement)(
+              import_react99.Fragment,
               null,
-              attachments.length > 0 && (0, import_react98.createElement)(
+              attachments.length > 0 && (0, import_react99.createElement)(
                 "span",
                 { className: "bt-queue-attachments" },
-                attachments.map((item, index) => item.type === "image" ? (0, import_react98.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage, label: t("Queued image") }) : (0, import_react98.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
+                attachments.map((item, index) => item.type === "image" ? (0, import_react99.createElement)(QueueThumb, { key: `${item.attachment.attachmentId ?? index}:${index}`, attachment: item.attachment, loadImage, label: t("Queued image") }) : (0, import_react99.createElement)(QueueFile, { key: `${item.attachment.attachmentId ?? item.attachment.name}:${item.attachment.name}:${index}`, attachment: item.attachment, label: t("Queued file {name}", { name: item.attachment.name }) }))
               ),
-              (0, import_react98.createElement)(Preview, { text: plain, renderFactorySlot })
+              (0, import_react99.createElement)(Preview, { text: plain, renderFactorySlot })
             ),
-            queueMutable && (0, import_react98.createElement)(
+            queueMutable && (0, import_react99.createElement)(
               "div",
               { className: actionsClassName },
-              editing?.id === row.id ? (0, import_react98.createElement)(
-                import_react98.Fragment,
+              editing?.id === row.id ? (0, import_react99.createElement)(
+                import_react99.Fragment,
                 null,
-                (0, import_react98.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react98.createElement)(CheckIcon)),
-                (0, import_react98.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react98.createElement)(CloseIcon))
-              ) : (0, import_react98.createElement)(
-                import_react98.Fragment,
+                (0, import_react99.createElement)(RowButton, { label: t("Save queued message"), disabled: busy !== null || editing.text.trim() === "", onClick: saveEdit }, (0, import_react99.createElement)(CheckIcon)),
+                (0, import_react99.createElement)(RowButton, { label: t("Cancel editing"), disabled: busy !== null, onClick: () => setEditing(null) }, (0, import_react99.createElement)(CloseIcon))
+              ) : (0, import_react99.createElement)(
+                import_react99.Fragment,
                 null,
-                typeof onWithdraw === "function" && (0, import_react98.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
+                typeof onWithdraw === "function" && (0, import_react99.createElement)(RowButton, { label: t("Withdraw to input"), title: canWithdraw ? t("Withdraw to input") : t("Contains non-text content"), disabled: busy !== null || !canWithdraw, onClick: () => {
                   void withdrawRow(row);
-                } }, (0, import_react98.createElement)(WithdrawIcon)),
-                (0, import_react98.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
+                } }, (0, import_react99.createElement)(WithdrawIcon)),
+                (0, import_react99.createElement)(RowButton, { label: t("Edit queued message"), title: text === null ? t("Contains non-text content, so editing is not supported yet") : void 0, disabled: busy !== null || text === null, onClick: () => {
                   if (text !== null) setEditing({ id: row.id, text });
-                } }, (0, import_react98.createElement)(PencilIcon)),
-                (0, import_react98.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
+                } }, (0, import_react99.createElement)(PencilIcon)),
+                (0, import_react99.createElement)(RowButton, { label: t("Delete queued message"), disabled: busy !== null, onClick: () => {
                   void applyAction(row.id, { kind: "remove" }, t("Couldn’t delete the queued message — it may have started already."));
-                } }, (0, import_react98.createElement)(TrashIcon)),
-                (0, import_react98.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
+                } }, (0, import_react99.createElement)(TrashIcon)),
+                (0, import_react99.createElement)(RowButton, { label: t("Steer queued message"), title: running ? void 0 : t("Only while a turn is running"), disabled: busy !== null || !running, onClick: () => {
                   void applyAction(row.id, { kind: "steer" }, t("Couldn’t steer the queued message. Try again."));
-                } }, (0, import_react98.createElement)(ArrowUpIcon))
+                } }, (0, import_react99.createElement)(ArrowUpIcon))
               )
             )
           );
         }),
-        listVisible && pendingQueue.map((submission) => (0, import_react98.createElement)(
+        listVisible && pendingQueue.map((submission) => (0, import_react99.createElement)(
           "li",
           { key: submission.requestId, className: "bt-queue-row bt-queue-pending" },
-          rowCount === 1 && (0, import_react98.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react98.createElement)(QueueIcon)),
-          submission.attachments.length > 0 && (0, import_react98.createElement)(
+          rowCount === 1 && (0, import_react99.createElement)("span", { className: "bt-queue-lead", "aria-hidden": true }, (0, import_react99.createElement)(QueueIcon)),
+          submission.attachments.length > 0 && (0, import_react99.createElement)(
             "span",
             { className: "bt-queue-attachments" },
-            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react98.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react98.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
+            submission.attachments.map((attachment, index) => attachment.type === "image" ? (0, import_react99.createElement)("img", { key: `${attachment.value.previewUrl}:${index}`, className: "bt-queue-thumb", src: attachment.value.previewUrl, alt: t("Queued image") }) : (0, import_react99.createElement)(QueueFile, { key: `${attachment.value.attachmentId ?? attachment.value.name}:${attachment.value.name}:${index}`, attachment: attachment.value, label: t("Queued file {name}", { name: attachment.value.name }) }))
           ),
-          (0, import_react98.createElement)(Preview, { text: submission.text, renderFactorySlot }),
-          (0, import_react98.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
-          queueMutable && (0, import_react98.createElement)(
+          (0, import_react99.createElement)(Preview, { text: submission.text, renderFactorySlot }),
+          (0, import_react99.createElement)("span", { className: "bt-queue-status", role: "status" }, t("Sending…")),
+          queueMutable && (0, import_react99.createElement)(
             "div",
             { className: actionsClassName },
-            typeof onWithdraw === "function" && (0, import_react98.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react98.createElement)(WithdrawIcon)),
-            (0, import_react98.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react98.createElement)(PencilIcon)),
-            (0, import_react98.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react98.createElement)(TrashIcon)),
-            (0, import_react98.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react98.createElement)(ArrowUpIcon))
+            typeof onWithdraw === "function" && (0, import_react99.createElement)(RowButton, { label: t("Withdraw to input"), title: t("Sending…"), disabled: true }, (0, import_react99.createElement)(WithdrawIcon)),
+            (0, import_react99.createElement)(RowButton, { label: t("Edit queued message"), title: t("Sending…"), disabled: true }, (0, import_react99.createElement)(PencilIcon)),
+            (0, import_react99.createElement)(RowButton, { label: t("Delete queued message"), title: t("Sending…"), disabled: true }, (0, import_react99.createElement)(TrashIcon)),
+            (0, import_react99.createElement)(RowButton, { label: t("Steer queued message"), title: t("Sending…"), disabled: true }, (0, import_react99.createElement)(ArrowUpIcon))
           )
         ))
       )
@@ -83661,19 +84298,19 @@ function QueueDockPresenter({
 function QueueDock({ useSession, useProjection, updateQueue, loadImage, renderFactorySlot, actions }) {
   const inbox = useProjection?.("inbox");
   const pendingSubmissions = useSession?.((s) => s.pendingSubmissions) ?? EMPTY_QUEUE;
-  const queue2 = (0, import_react98.useMemo)(() => {
+  const queue2 = (0, import_react99.useMemo)(() => {
     const rows2 = (inbox?.["next-turn"] ?? EMPTY_QUEUE).filter((row) => OWN_QUEUE_KINDS.has(row.source?.kind));
     const inChat = new Set(pendingSubmissions.filter((item) => item.placement === "transcript").map((item) => item.requestId));
     return inChat.size === 0 ? rows2 : rows2.filter(({ source }) => source === null || typeof source !== "object" || !("rpcId" in source) || !inChat.has(source.rpcId));
   }, [inbox, pendingSubmissions]);
-  const pendingQueue = (0, import_react98.useMemo)(() => {
+  const pendingQueue = (0, import_react99.useMemo)(() => {
     const admitted = new Set(queue2.flatMap(({ source }) => source !== null && typeof source === "object" && "rpcId" in source ? [source.rpcId] : []));
     return pendingSubmissions.filter((submission) => submission.placement === "queued" && !admitted.has(submission.requestId));
   }, [pendingSubmissions, queue2]);
   const running = useSession?.((s) => s.running) === true;
   const queueMutable = useSession?.((s) => s.subagent === null || s.subagent === void 0 || s.subagent.address?.mode === "continuable") ?? true;
   if (queue2.length + pendingQueue.length === 0) return null;
-  return (0, import_react98.createElement)(QueueDockPresenter, {
+  return (0, import_react99.createElement)(QueueDockPresenter, {
     queue: queue2,
     pendingQueue,
     running,
@@ -83698,9 +84335,9 @@ function SessionQueueDock(props) {
   const queue2 = useSessionQueues((queues) => queues?.[sessionId]) ?? EMPTY_QUEUE;
   const running = useSession((s) => s.running) === true;
   const queueMutable = useSession((s) => s.subagent == null || s.subagent.address?.mode === "continuable");
-  if (privateQueue) return (0, import_react98.createElement)(QueueDock, props);
+  if (privateQueue) return (0, import_react99.createElement)(QueueDock, props);
   if (queue2.length === 0) return null;
-  return (0, import_react98.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage, renderFactorySlot, actions });
+  return (0, import_react99.createElement)(QueueDockPresenter, { queue: queue2, running, queueMutable, updateQueue, loadImage, renderFactorySlot, actions });
 }
 var QUEUE_CSS = `
 .bt-queue-dock{box-sizing:border-box;width:calc(100% - var(--bt-composer-side,0px) - var(--bt-composer-side,0px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));max-width:calc(var(--bt-composer-max-w,748px) - var(--bt-composer-dock-inset,0px) - var(--bt-composer-dock-inset,0px));margin:0 auto calc(0px - var(--bt-composer-gap,8px) - 3px);padding:0 var(--bt-composer-dock-inset,0px);flex:none}
@@ -83734,7 +84371,7 @@ var QUEUE_CSS = `
 `;
 
 // src/client/paste-card-dsh.js
-var import_react99 = require("react");
+var import_react100 = require("react");
 var import_react_dom19 = require("react-dom");
 var NO_BLOCKS = [];
 var NO_IDS2 = [];
@@ -83770,8 +84407,8 @@ var isEditableOnly = (records) => records.length > 0 && records.every((record) =
   return typeof el?.closest === "function" && el.closest("[contenteditable=true]") !== null;
 });
 function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
-  const anchor = (0, import_react99.useRef)(null);
-  const hostRef = (0, import_react99.useRef)(null);
+  const anchor = (0, import_react100.useRef)(null);
+  const hostRef = (0, import_react100.useRef)(null);
   if (hostRef.current === null && typeof document !== "undefined") {
     const node = document.createElement("div");
     node.className = "bt-paste-host";
@@ -83779,21 +84416,21 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     hostRef.current = node;
   }
   const blocks2 = useUi((state) => state.paste?.[sessionId]) ?? NO_BLOCKS;
-  const idsRef = (0, import_react99.useRef)(NO_IDS2);
+  const idsRef = (0, import_react100.useRef)(NO_IDS2);
   const idsKey = useInput?.((state) => {
     const list2 = state.attachmentIds ?? NO_IDS2;
     idsRef.current = list2;
     return list2.length === 0 ? "" : list2.join("\0");
   }) ?? "";
   const ids = idsRef.current;
-  const draftRef = (0, import_react99.useRef)("");
+  const draftRef = (0, import_react100.useRef)("");
   useInput?.((state) => {
     draftRef.current = state.draft ?? "";
     return null;
   });
-  const latest = (0, import_react99.useRef)({ blocks: blocks2, ids });
+  const latest = (0, import_react100.useRef)({ blocks: blocks2, ids });
   latest.current = { blocks: blocks2, ids };
-  (0, import_react99.useLayoutEffect)(() => {
+  (0, import_react100.useLayoutEffect)(() => {
     const host = hostRef.current;
     if (!host) return void 0;
     const card = anchor.current?.closest?.("[data-composer-card]");
@@ -83807,7 +84444,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
       host.remove?.();
     };
   }, [sessionId]);
-  (0, import_react99.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     if (!blocks2.some((block) => block.attachmentId === null)) return void 0;
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
@@ -83823,18 +84460,18 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [idsKey, blocks2]);
-  const shown = (0, import_react99.useRef)(/* @__PURE__ */ new Set());
-  (0, import_react99.useEffect)(() => {
+  const shown = (0, import_react100.useRef)(/* @__PURE__ */ new Set());
+  (0, import_react100.useEffect)(() => {
     const stale = latest.current.blocks.filter((block) => block.attachmentId !== null && !latest.current.ids.includes(block.attachmentId));
     if (stale.length > 0) actions.unlinkPastes(sessionId, stale.map((block) => block.id));
   }, [sessionId]);
-  (0, import_react99.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     const nowIds = latest.current.ids;
     const gone = latest.current.blocks.filter((block) => !blockLives(block, nowIds) && shown.current.has(block.attachmentId));
     for (const id of nowIds) shown.current.add(id);
     if (gone.length > 0) actions.removePaste(sessionId, gone.map((block) => block.id));
   }, [idsKey]);
-  (0, import_react99.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     const waiting = blocks2.filter((block) => block.attachmentId === null);
     if (waiting.length === 0) return void 0;
     const timer3 = setTimeout(() => {
@@ -83848,7 +84485,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }, ORPHAN_MS);
     return () => clearTimeout(timer3);
   }, [blocks2]);
-  (0, import_react99.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     const names = /* @__PURE__ */ new Set();
     for (const block of blocks2) {
       if (block.attachmentId !== null && block.name) names.add(block.name);
@@ -83870,7 +84507,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     observer2.observe(card, { childList: true, subtree: true });
     return () => observer2.disconnect();
   }, [blocks2, idsKey]);
-  (0, import_react99.useEffect)(() => {
+  (0, import_react100.useEffect)(() => {
     const card = anchor.current?.closest("[data-composer-card]");
     if (card === null || card === void 0) return void 0;
     const onPaste = (event) => {
@@ -83884,7 +84521,7 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     actions.removePaste(sessionId, [block.id]);
   };
   const list = blocks2.length > 0 && hostRef.current ? (0, import_react_dom19.createPortal)(
-    (0, import_react99.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react99.createElement)(PasteCard, {
+    (0, import_react100.createElement)("div", { className: "bt-paste-list" }, blocks2.map((block) => (0, import_react100.createElement)(PasteCard, {
       key: block.id,
       text: block.text,
       onPutBack: () => {
@@ -83894,10 +84531,10 @@ function PasteGuard({ sessionId, inputActions, useInput, useUi, actions }) {
     }))),
     hostRef.current
   ) : null;
-  return (0, import_react99.createElement)(
-    import_react99.Fragment,
+  return (0, import_react100.createElement)(
+    import_react100.Fragment,
     null,
-    (0, import_react99.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
+    (0, import_react100.createElement)("span", { ref: anchor, className: "bt-paste-guard", "aria-hidden": true }),
     list
   );
 }
@@ -84031,7 +84668,7 @@ function needsIdleSample(computer, settings) {
 }
 
 // src/client/text-annotation.js
-var import_react100 = require("react");
+var import_react101 = require("react");
 init_i18n();
 var quoteMarkdown = (text) => text.replace(/\r\n?/gu, "\n").split("\n").map((line) => `> ${line}`).join("\n");
 var annotatedMessage = (text, annotation) => [quoteMarkdown(text), annotation.trim()].filter(Boolean).join("\n\n");
@@ -84088,26 +84725,26 @@ function TextSelectionAction({
   const team = useRoster((state) => state.byId[sessionId] !== void 0 || state.roomsById[sessionId] !== void 0);
   const allowQuote = Boolean(canQuote && sessionEnabled);
   const allowAnnotate = Boolean(allowQuote && team);
-  const [editing, setEditing] = (0, import_react100.useState)(false);
-  const [excerpt, setExcerpt] = (0, import_react100.useState)(null);
-  const [annotation, setAnnotation] = (0, import_react100.useState)("");
-  const [sending, setSending] = (0, import_react100.useState)(false);
-  const [closing, setClosing] = (0, import_react100.useState)(false);
-  const [copied, setCopied] = (0, import_react100.useState)(false);
-  const field = (0, import_react100.useRef)(null);
-  const pending = (0, import_react100.useRef)(false);
-  const pendingSend = (0, import_react100.useRef)(null);
-  const closeTimer = (0, import_react100.useRef)(null);
-  const mountedRef = (0, import_react100.useRef)(true);
-  (0, import_react100.useEffect)(() => {
+  const [editing, setEditing] = (0, import_react101.useState)(false);
+  const [excerpt, setExcerpt] = (0, import_react101.useState)(null);
+  const [annotation, setAnnotation] = (0, import_react101.useState)("");
+  const [sending, setSending] = (0, import_react101.useState)(false);
+  const [closing, setClosing] = (0, import_react101.useState)(false);
+  const [copied, setCopied] = (0, import_react101.useState)(false);
+  const field = (0, import_react101.useRef)(null);
+  const pending = (0, import_react101.useRef)(false);
+  const pendingSend = (0, import_react101.useRef)(null);
+  const closeTimer = (0, import_react101.useRef)(null);
+  const mountedRef = (0, import_react101.useRef)(true);
+  (0, import_react101.useEffect)(() => {
     if (!sessionEnabled && !onCopy) dismiss();
   }, [sessionEnabled, onCopy, dismiss]);
-  (0, import_react100.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     if (!allowAnnotate || !editing) return;
     field.current?.focus();
     if (typeof window !== "undefined") window.dispatchEvent(new Event("resize"));
   }, [allowAnnotate, editing]);
-  (0, import_react100.useEffect)(() => {
+  (0, import_react101.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -84214,10 +84851,10 @@ function TextSelectionAction({
     else void send();
   };
   if (!editing || !allowAnnotate) {
-    return (0, import_react100.createElement)(
+    return (0, import_react101.createElement)(
       "div",
       { className: "bt-selection-actions", role: "toolbar", "aria-label": allowQuote ? t("Quote") : t("Copy") },
-      (0, import_react100.createElement)("button", {
+      (0, import_react101.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-copy",
         "aria-label": copied ? t("Copied") : t("Copy"),
@@ -84226,24 +84863,24 @@ function TextSelectionAction({
         onClick: () => {
           void copyOnly();
         }
-      }, copied ? (0, import_react100.createElement)(CheckIcon) : (0, import_react100.createElement)(CopyIcon), (0, import_react100.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
-      allowQuote ? (0, import_react100.createElement)("button", {
+      }, copied ? (0, import_react101.createElement)(CheckIcon) : (0, import_react101.createElement)(CopyIcon), (0, import_react101.createElement)("span", null, copied ? t("Copied") : t("Copy"))),
+      allowQuote ? (0, import_react101.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-selection-quote",
         "aria-label": hostT("quote.add"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: quoteOnly
-      }, (0, import_react100.createElement)(QuoteIcon), (0, import_react100.createElement)("span", null, hostT("quote.add"))) : null,
-      allowAnnotate ? (0, import_react100.createElement)("button", {
+      }, (0, import_react101.createElement)(QuoteIcon), (0, import_react101.createElement)("span", null, hostT("quote.add"))) : null,
+      allowAnnotate ? (0, import_react101.createElement)("button", {
         type: "button",
         className: "bt-selection-action bt-quote-annotate",
         "aria-label": t("Annotate"),
         onPointerDown: (event) => event.preventDefault(),
         onClick: startAnnotate
-      }, (0, import_react100.createElement)(PencilIcon), (0, import_react100.createElement)("span", null, t("Annotate"))) : null
+      }, (0, import_react101.createElement)(PencilIcon), (0, import_react101.createElement)("span", null, t("Annotate"))) : null
     );
   }
-  return (0, import_react100.createElement)(
+  return (0, import_react101.createElement)(
     "section",
     {
       className: "bt-annotation",
@@ -84258,13 +84895,13 @@ function TextSelectionAction({
         }
       }
     },
-    (0, import_react100.createElement)(
+    (0, import_react101.createElement)(
       "blockquote",
       { className: "bt-annotation-quote" },
-      (0, import_react100.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
-      (0, import_react100.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
+      (0, import_react101.createElement)("span", { className: "bt-annotation-mark", "aria-hidden": true }, "“"),
+      (0, import_react101.createElement)("span", { className: "bt-annotation-quote-text" }, quoteText())
     ),
-    (0, import_react100.createElement)("textarea", {
+    (0, import_react101.createElement)("textarea", {
       id: "bt-annotation-field",
       ref: field,
       value: annotation,
@@ -84275,11 +84912,11 @@ function TextSelectionAction({
       onChange: (event) => setAnnotation(event.target.value),
       onKeyDown
     }),
-    (0, import_react100.createElement)(
+    (0, import_react101.createElement)(
       "div",
       { className: "bt-annotation-actions" },
-      (0, import_react100.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
-      (0, import_react100.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
+      (0, import_react101.createElement)("button", { type: "button", className: "bt-annotation-add", disabled: sending || closing, onClick: add, title: t("Add quote and annotation to the composer · Enter") }, t("Add")),
+      (0, import_react101.createElement)("button", { type: "button", className: "bt-annotation-send", disabled: sending || closing, onClick: () => void send(), title: (() => {
         const label = t("Send quote and annotation · Ctrl+Enter");
         return typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "") ? label.replace("Ctrl+Enter", "⌘↵") : label;
       })() }, sending ? t("Sending…") : t("Send"))
@@ -84490,12 +85127,12 @@ function createSessionStatusSource(ctx) {
 }
 
 // src/client/index.js
-var import_react101 = require("react");
+var import_react102 = require("react");
 init_text();
 init_i18n();
 var inject = ["sessions", "uiWorkspace", "uiConversation", "uiSession", "slots", "theme", "layout"];
 var WINDOWS = globalThis.navigator?.userAgentData?.platform === "Windows" || String(globalThis.navigator?.platform ?? "").startsWith("Win");
-var SuppressTakeover = () => (0, import_react101.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
+var SuppressTakeover = () => (0, import_react102.createElement)("span", { "data-bt-suppress-takeover": "", hidden: true });
 function apply(ctx) {
   ctx.effect(() => {
     const initialLocale = ctx.get("locale");
@@ -85261,7 +85898,7 @@ ${rules.join("\n")}` : rules.join("\n");
   const pinActions = (Comp) => {
     let Bound = pinnedComponents.get(Comp);
     if (Bound === void 0) {
-      Bound = (props) => (0, import_react101.createElement)(Comp, { ...props, actions });
+      Bound = (props) => (0, import_react102.createElement)(Comp, { ...props, actions });
       Bound.displayName = `DsBot(${Comp.displayName || Comp.name || "Slot"})`;
       pinnedComponents.set(Comp, Bound);
     }
@@ -85272,13 +85909,13 @@ ${rules.join("\n")}` : rules.join("\n");
   ctx.effect(() => transition.dispose, "ds-bot: surface transition");
   const switchFromIcon = (mode, button) => transition.start(button, mode, effectsOf(roster.getSnapshot().prefs), () => actions.setSurface(mode));
   const SidebarSeat = (props) => {
-    (0, import_react101.useLayoutEffect)(() => {
+    (0, import_react102.useLayoutEffect)(() => {
       sidebarMounts += 1;
       return () => {
         sidebarMounts -= 1;
       };
     }, []);
-    return (0, import_react101.createElement)(TeamSidebar, { ...props, actions, switchFromIcon });
+    return (0, import_react102.createElement)(TeamSidebar, { ...props, actions, switchFromIcon });
   };
   SidebarSeat.displayName = "DsBot(TeamSidebar)";
   pinnedComponents.set(SidebarSeat, SidebarSeat);
@@ -85434,7 +86071,7 @@ ${rules.join("\n")}` : rules.join("\n");
         return english(dict[key] ?? en2 ?? key, params);
       };
       const sessionId = props.sessionId ?? props.session?.id ?? props.face?.sessionId;
-      return (0, import_react101.createElement)(DeepViewFence, { ...props, sessionId, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
+      return (0, import_react102.createElement)(DeepViewFence, { ...props, sessionId, t: fenceT, Markdown: import_dsh_client_ui_primitives.MarkdownText });
     }))),
     ...DEEP_VIEW_HTML_FENCE_LANGUAGES.map((fenceLang) => () => ctx.slots.inject("conversation.chat.markdown.fence", () => ctx.slots.register({
       name: "conversation.chat.markdown.fence",
@@ -85452,7 +86089,7 @@ ${rules.join("\n")}` : rules.join("\n");
         const dict = /^zh\b/i.test(active) ? uiZh : uiEn;
         return english(dict[key] ?? en2 ?? key, params);
       };
-      return (0, import_react101.createElement)(DeepViewHtmlFence, { ...props, t: fenceT });
+      return (0, import_react102.createElement)(DeepViewHtmlFence, { ...props, t: fenceT });
     }))),
     ...canDrawUserMessages(hostDrawsUserText) ? [() => installUserBubble(ctx.slots, () => {
       const offs = ["user", "steering"].map((key) => shadow("conversation.chat.node", { key, priority: BOT_PRIORITY, locale: "chat", inject: face }, UserMessageCell));

@@ -150,6 +150,8 @@ export const ImIcon = lineIcon(['M6.5 3.5h7A1.5 1.5 0 0 1 15 5v10a1.5 1.5 0 0 1-
 export const QueueIcon = lineIcon(['M4 6h12', 'M4 10h12', 'M4 14h8', 'M14 12.5l2 1.5-2 1.5'])
 // Stacked layers: batch model assignment across Bots.
 export const LayersIcon = lineIcon(['M10 3.5L3 7.25 10 11l7-3.75z', 'M3 10.5L10 14.25l7-3.75', 'M3 13.75L10 17.5l7-3.75'])
+// Card header with text rows: reusable Bot role templates.
+export const TemplateIcon = lineIcon(['M4.5 4h11A1.5 1.5 0 0 1 17 5.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 3 14.5v-9A1.5 1.5 0 0 1 4.5 4z', 'M3 8h14', 'M6.5 11.5h7', 'M6.5 14h4.5'])
 // Modular tiles with a rotated accent block: shared capabilities (distinct from MCP plug).
 export const BlocksIcon = lineIcon(['M3.5 3.5h5v5h-5z', 'M3.5 11.5h5v5h-5z', 'M11.5 11.5h5v5h-5z', 'M14 3.5l2.5 2.5L14 8.5 11.5 6z'])
 // Paper plane: external IM channels (distinct from group chat bubbles and Phone).

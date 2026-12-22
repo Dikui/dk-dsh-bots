@@ -1,36 +1,56 @@
+import { STARTER_BOT_TEMPLATES, suggestTemplateName } from '../shared/bot-templates.js'
 import { t } from './i18n.js'
 
-// Resolve text in the active locale when rendering, never when loading the module.
-export function botTemplates() {
-  return [
-    { id: 'blank', name: t('Blank'), role: '', instructions: '' },
-    {
-      id: 'product-manager', name: t('Product manager'), role: t('Product manager'),
-      instructions: t('Analyze user needs, prioritize the product roadmap, and define measurable acceptance criteria.'),
+export { suggestTemplateName }
+
+// Resolve starter copy in the active locale when rendering, never when loading the module.
+function starterCopy() {
+  return {
+    'asset-manager': {
+      name: t('Asset manager'),
+      role: t('Asset manager'),
+      instructions: t('Organize, catalog, and curate reusable assets, knowledge, references, and deliverables. Keep naming, structure, and indexes clean so the team can find and reuse assets quickly.'),
     },
-    {
-      id: 'architect', name: t('Architect'), role: t('Architect'),
-      instructions: t('Compare architecture and technology options. Review interfaces, trade-offs, and migration risks.'),
+    researcher: {
+      name: t('Researcher'),
+      role: t('Researcher'),
+      instructions: t('Research primary sources, analyze findings, and synthesize information across materials. Compare options clearly and cite evidence and sources for conclusions.'),
     },
-    {
-      id: 'software-engineer', name: t('Software engineer'), role: t('Software engineer'),
-      instructions: t('Implement features and fix bugs. Follow project conventions and verify changes with tests.'),
+    'task-dispatcher': {
+      name: t('Task dispatcher'),
+      role: t('Task dispatcher'),
+      instructions: t('Break down incoming requirements into clear tasks, check the team roster, and delegate each task to the best-suited Bot. Track progress, coordinate dependencies, and synthesize results back to the requester.'),
     },
-    {
-      id: 'code-reviewer', name: t('Code review'), role: t('Code reviewer'),
-      instructions: t('Review code for bugs, edge cases, security risks, performance issues, and missing tests. Report file paths, line numbers, and suggested fixes.'),
-    },
-    {
-      id: 'test-engineer', name: t('Test engineer'), role: t('Test engineer'),
-      instructions: t('Design test cases, automate key scenarios, and run regression tests. Document steps to reproduce failures.'),
-    },
-    {
-      id: 'researcher', name: t('Researcher'), role: t('Researcher'),
-      instructions: t('Check primary sources, compare alternatives, and cite the evidence for your conclusions.'),
-    },
-    {
-      id: 'copywriter', name: t('Copywriting'), role: t('Copywriter'),
-      instructions: t('Write and edit copy for the intended audience. Polish wording and tone while preserving factual accuracy.'),
-    },
-  ]
+  }
+}
+
+export function blankBotTemplate() {
+  return { id: 'blank', name: t('Blank'), role: '', instructions: '', blank: true }
+}
+
+export function resolveBotTemplate(template) {
+  if (!template) return blankBotTemplate()
+  const copy = template.seed === true ? starterCopy()[template.id] : undefined
+  if (copy) {
+    return { id: template.id, name: copy.name, role: copy.role, instructions: copy.instructions, seed: true }
+  }
+  return {
+    id: template.id,
+    name: String(template.name ?? ''),
+    role: String(template.role ?? ''),
+    instructions: String(template.instructions ?? ''),
+  }
+}
+
+export function savedTemplatesForRoster(roster) {
+  const source = Array.isArray(roster?.templates) ? roster.templates : STARTER_BOT_TEMPLATES
+  return source.map(resolveBotTemplate)
+}
+
+export function botTemplatesForRoster(roster) {
+  return [blankBotTemplate(), ...savedTemplatesForRoster(roster)]
+}
+
+export function botTemplates(roster) {
+  return botTemplatesForRoster(roster)
 }
