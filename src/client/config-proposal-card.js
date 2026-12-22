@@ -63,7 +63,11 @@ export function formatConfigValue(key, value) {
     const parts = [value.mode === 'restrict' ? t('restrict') : t('inherit')]
     if (value.skills === false) parts.push(t('skills: off'))
     if (Array.isArray(value.deny) && value.deny.length > 0) parts.push(`${t('deny')}: ${value.deny.join(', ')}`)
-    if (Array.isArray(value.allow) && value.allow.length > 0) parts.push(`${t('allow')}: ${value.allow.join(', ')}`)
+    if (Array.isArray(value.selected)) {
+      parts.push(`${t('selected')}: ${value.selected.length > 0 ? value.selected.join(', ') : t('none')}`)
+    } else if (Array.isArray(value.allow) && value.allow.length > 0) {
+      parts.push(`${t('allow')}: ${value.allow.join(', ')}`)
+    }
     return parts.join(' · ')
   }
   if (key === 'secrets') {

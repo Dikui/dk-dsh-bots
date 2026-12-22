@@ -1528,13 +1528,20 @@ function sanitizePluginInventory(inventory) {
   }
 }
 
+function readHostToolDefs(rt) {
+  const tools = serviceOf(rt?.ctx, 'tools')
+  if (!tools || typeof tools.getAll !== 'function') return []
+  for (const attempt of [() => tools.getAll(), () => tools.getAll(undefined)]) {
+    try {
+      const listed = attempt()
+      if (Array.isArray(listed)) return listed
+    } catch { /* try the explicit-argument form once */ }
+  }
+  return []
+}
+
 function listDshMcpServerTools(rt) {
-  const toolsSvc = serviceOf(rt?.ctx, 'tools')
-  let defs = []
-  try {
-    const listed = toolsSvc?.getAll?.()
-    if (Array.isArray(listed)) defs = listed
-  } catch { /* host tools registry may require a session argument */ }
+  const defs = readHostToolDefs(rt)
   const byServer = new Map()
   for (const def of defs) {
     if (typeof def?.name !== 'string') continue
@@ -1549,6 +1556,53 @@ function listDshMcpServerTools(rt) {
     if (!list.includes(def.name)) list.push(def.name)
   }
   return byServer
+}
+
+function listDshAssignableTools(rt, dshAccess) {
+  const teamToolNames = new Set(
+    (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
+      .map(def => def?.name)
+      .filter(name => typeof name === 'string' && name !== ''),
+  )
+  const found = new Map()
+  for (const def of readHostToolDefs(rt)) {
+    const name = def?.name
+    if (typeof name !== 'string' || name === '') continue
+    if (parseMcpToolServer(name)) continue
+    if (name === 'skill' || teamToolNames.has(name) || isBotConnectorTool(rt, name, { toolDef: def })) continue
+    if (HARD_CONFLICT_TOOLS.has(name) || UNOWNED_CONFLICT_TOOLS.has(name) || isSubagentConflict(name)) continue
+    if (WORKSPACE_TOOLS.has(name)) continue
+    if (!found.has(name)) found.set(name, sanitizeInlineText(def.description, 160))
+  }
+  const disabledTools = teamDisabledToolsOf(rt)
+  const explicitSelection = Array.isArray(dshAccess?.selected)
+  const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
+  const allowList = Array.isArray(dshAccess?.allow) ? dshAccess.allow : []
+  const denyList = Array.isArray(dshAccess?.deny) ? dshAccess.deny : []
+  return [...found.keys()]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => {
+      const description = found.get(name)
+      let blockedReason
+      if (disabledTools.has(name)) {
+        blockedReason = 'disabled by team'
+      } else if (matchesPatternList(name, denyList)) {
+        blockedReason = 'denied by dshAccess.deny'
+      } else if (explicitSelection) {
+        if (!selection.tools.has(name)) blockedReason = 'not selected'
+      } else if (dshAccess?.mode === 'restrict') {
+        if (!matchesPatternList(name, allowList)) blockedReason = 'not in dshAccess.allow'
+      } else if (UNOWNED_RESTRICTED_GLOBAL_TOOLS.has(name) && !matchesPatternList(name, allowList)) {
+        blockedReason = 'restricted by default'
+      }
+      return {
+        id: `${TOOL_SELECTION_PREFIX}${name}`,
+        name,
+        ...(description ? { description } : {}),
+        enabled: blockedReason === undefined,
+        ...(blockedReason ? { blockedReason } : {}),
+      }
+    })
 }
 
 export function listDshMcpServers(rt) {
@@ -1578,6 +1632,7 @@ export async function inspectBotDshCapabilities(rt, botId) {
   return {
     ...described,
     dshMcpServers,
+    dshTools: listDshAssignableTools(rt, described.dshAccess),
     pluginInventory: sanitizedInventory,
   }
 }

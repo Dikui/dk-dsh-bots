@@ -154,6 +154,7 @@ export const KO = {
   "skills: off": "스킬: 꺼짐",
   "deny": "차단",
   "allow": "허용",
+  "selected": "선택됨",
   "Grants broader sandbox or automatic approval access. Review carefully before approving.": "더 넓은 샌드박스 또는 자동 승인 권한을 부여합니다. 승인 전에 주의 깊게 확인하세요.",
   "Changes approval and sandbox restrictions for this Bot.": "이 Bot의 승인 및 샌드박스 제한을 변경합니다.",
   "Changes the Bot's primary working folder and filesystem scope.": "이 Bot의 기본 작업 폴더와 파일 시스템 범위를 변경합니다.",

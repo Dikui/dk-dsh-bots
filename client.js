@@ -196,6 +196,7 @@ var init_zh = __esm({
       "skills: off": "技能：关闭",
       "deny": "禁用",
       "allow": "允许",
+      "selected": "已选",
       "Grants broader sandbox or automatic approval access. Review carefully before approving.": "授予更宽泛的沙盒或自动审批权限，批准前请仔细核对。",
       "Changes approval and sandbox restrictions for this Bot.": "更改此 Bot 的审批和沙盒限制。",
       "Changes the Bot's primary working folder and filesystem scope.": "更改此 Bot 的主工作文件夹和文件系统范围。",
@@ -2422,6 +2423,7 @@ var init_ja = __esm({
       "skills: off": "スキル：オフ",
       "deny": "拒否",
       "allow": "許可",
+      "selected": "選択済み",
       "Grants broader sandbox or automatic approval access. Review carefully before approving.": "より広いサンドボックスまたは自動承認アクセスを付与します。承認前によく確認してください。",
       "Changes approval and sandbox restrictions for this Bot.": "この Bot の承認とサンドボックスの制限を変更します。",
       "Changes the Bot's primary working folder and filesystem scope.": "この Bot の主な作業フォルダとファイルシステム範囲を変更します。",
@@ -5091,6 +5093,7 @@ var init_ko = __esm({
       "skills: off": "스킬: 꺼짐",
       "deny": "차단",
       "allow": "허용",
+      "selected": "선택됨",
       "Grants broader sandbox or automatic approval access. Review carefully before approving.": "더 넓은 샌드박스 또는 자동 승인 권한을 부여합니다. 승인 전에 주의 깊게 확인하세요.",
       "Changes approval and sandbox restrictions for this Bot.": "이 Bot의 승인 및 샌드박스 제한을 변경합니다.",
       "Changes the Bot's primary working folder and filesystem scope.": "이 Bot의 기본 작업 폴더와 파일 시스템 범위를 변경합니다.",
@@ -7805,6 +7808,7 @@ var init_es = __esm({
       "skills: off": "habilidades: desactivadas",
       "deny": "denegar",
       "allow": "permitir",
+      "selected": "seleccionados",
       "Grants broader sandbox or automatic approval access. Review carefully before approving.": "Concede acceso más amplio al sandbox o aprobación automática. Revisa con cuidado antes de aprobar.",
       "Changes approval and sandbox restrictions for this Bot.": "Cambia las restricciones de aprobación y sandbox para este Bot.",
       "Changes the Bot's primary working folder and filesystem scope.": "Cambia la carpeta de trabajo principal y el alcance del sistema de archivos del Bot.",
@@ -10519,6 +10523,7 @@ var init_fr = __esm({
       "skills: off": "compétences : désactivées",
       "deny": "refuser",
       "allow": "autoriser",
+      "selected": "sélectionnés",
       "Grants broader sandbox or automatic approval access. Review carefully before approving.": "Accorde un accès sandbox plus large ou une approbation automatique. Vérifiez attentivement avant d’approuver.",
       "Changes approval and sandbox restrictions for this Bot.": "Modifie les restrictions d’approbation et de sandbox de ce Bot.",
       "Changes the Bot's primary working folder and filesystem scope.": "Modifie le dossier de travail principal et le périmètre du système de fichiers de ce Bot.",
@@ -13188,6 +13193,7 @@ var init_de = __esm({
       "skills: off": "Skills: aus",
       "deny": "verbieten",
       "allow": "erlauben",
+      "selected": "ausgewählt",
       "Grants broader sandbox or automatic approval access. Review carefully before approving.": "Gewährt weiterreichenden Sandbox-Zugriff oder automatische Genehmigungen. Vor der Genehmigung sorgfältig prüfen.",
       "Changes approval and sandbox restrictions for this Bot.": "Ändert Genehmigungs- und Sandbox-Einschränkungen für diesen Bot.",
       "Changes the Bot's primary working folder and filesystem scope.": "Ändert den primären Arbeitsordner und den Dateisystembereich dieses Bots.",
@@ -52649,7 +52655,11 @@ function formatConfigValue(key, value) {
     const parts = [value.mode === "restrict" ? t("restrict") : t("inherit")];
     if (value.skills === false) parts.push(t("skills: off"));
     if (Array.isArray(value.deny) && value.deny.length > 0) parts.push(`${t("deny")}: ${value.deny.join(", ")}`);
-    if (Array.isArray(value.allow) && value.allow.length > 0) parts.push(`${t("allow")}: ${value.allow.join(", ")}`);
+    if (Array.isArray(value.selected)) {
+      parts.push(`${t("selected")}: ${value.selected.length > 0 ? value.selected.join(", ") : t("none")}`);
+    } else if (Array.isArray(value.allow) && value.allow.length > 0) {
+      parts.push(`${t("allow")}: ${value.allow.join(", ")}`);
+    }
     return parts.join(" · ");
   }
   if (key === "secrets") {

@@ -154,6 +154,7 @@ export const JA = {
   "skills: off": "スキル：オフ",
   "deny": "拒否",
   "allow": "許可",
+  "selected": "選択済み",
   "Grants broader sandbox or automatic approval access. Review carefully before approving.": "より広いサンドボックスまたは自動承認アクセスを付与します。承認前によく確認してください。",
   "Changes approval and sandbox restrictions for this Bot.": "この Bot の承認とサンドボックスの制限を変更します。",
   "Changes the Bot's primary working folder and filesystem scope.": "この Bot の主な作業フォルダとファイルシステム範囲を変更します。",

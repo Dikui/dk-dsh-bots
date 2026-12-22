@@ -892,6 +892,18 @@ export function install(rt) {
       if (dshAccessChanged) {
         bumpBotSessionEpochs(rt, [id], 'dsh-access-changed')
         rt.reapplyToolMasks?.()
+        if (typeof rt.syncBotSkillsScope === 'function' && typeof rt.resolveLiveAgent === 'function') {
+          const liveIds = [...new Set([
+            rt.chatOf?.(id),
+            ...Object.values(state.rooms ?? {}).map(room => room?.sessions?.[id]),
+          ].filter(Boolean))]
+          await Promise.all(liveIds.map(async (sessionId) => {
+            const liveAgent = await rt.resolveLiveAgent(sessionId).catch(() => undefined)
+            if (liveAgent !== undefined) {
+              await rt.syncBotSkillsScope(liveAgent, { awaitReady: true }).catch(() => {})
+            }
+          }))
+        }
       }
       await permission?.finish?.()
       for (const room of renamedRooms) await retitleRoom(room)

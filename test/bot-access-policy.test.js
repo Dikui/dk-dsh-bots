@@ -1287,3 +1287,115 @@ test('describe-bot and list_capabilities evaluate actual MCP tools, hide modelIn
   rt.state.bots.std.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: ['mcp__notion__native_search'] }
   assert.equal((await callRpc('describe-bot', { botId: 'std' })).value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, true)
 })
+
+test('list_capabilities lists assignable DSH tools, selected IDs, and canonical [dsh:...] IDs without altering describe-bot equipment.tools', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-list-caps-tools-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['std'],
+    bots: {
+      std: {
+        id: 'std',
+        sessionId: 'std-s',
+        name: 'Standard',
+        dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
+        createdAt: 1,
+      },
+    },
+    rooms: {},
+    capabilities: { items: {}, disabledTools: ['asset_search'] },
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  await mountAgentLoopTestDependencies(root)
+  for (const [name, description] of [
+    ['asset_catalog', 'Catalog assets'],
+    ['asset_search', 'Search assets'],
+    ['read', 'Workspace read'],
+    ['skill', 'Skill loader'],
+    ['subagent', 'Subagent conflict'],
+    ['job_list', 'Job list conflict'],
+    ['list_bots', 'Team tool duplicate'],
+    ['mcp__docs__search', 'Docs search'],
+  ]) {
+    root.tools.register({
+      name,
+      description,
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+      execute: async () => 'ok',
+    })
+  }
+
+  const hostCtx = fakeContext({
+    services: {
+      pluginInventory: { list: async () => ({ entries: [] }) },
+      skills: {
+        list: async () => [
+          { name: 'office', description: 'Office skill', invocation: { modelInvocable: true, userInvocable: true } },
+        ],
+      },
+      tools: root.tools,
+    },
+  })
+  t.after(() => hostCtx.dispose())
+
+  let apiRoute
+  const origRegister = hostCtx.connection.fetch.register
+  hostCtx.connection.fetch.register = (route) => {
+    if (route.path === '/api/bot') apiRoute = route
+    return origRegister(route)
+  }
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+  const callRpc = async (endpoint, payload = {}) => {
+    const res = await apiRoute.fetch(new Request('http://localhost/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return res.json()
+  }
+  const listCapabilities = rt.teamTools.find(d => d.name === 'list_capabilities')
+
+  const desc = await callRpc('describe-bot', { botId: 'std' })
+  assert.equal(desc.ok, true)
+  assert.equal(desc.value.equipment.tools.some(tool => tool.name === 'asset_catalog'), false)
+  assert.equal(desc.value.equipment.tools.some(tool => tool.name === 'asset_search'), false)
+
+  const listedBefore = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
+  assert.match(listedBefore, /Access policy: mode=restrict, global skills=on; selected=\(none\)/)
+  assert.match(listedBefore, /- asset_catalog — disabled \(not selected\) \[dsh:tool:asset_catalog\] — Catalog assets/)
+  assert.match(listedBefore, /- asset_search — disabled \(disabled by team\) \[dsh:tool:asset_search\] — Search assets/)
+  assert.match(listedBefore, /- docs — disabled \[dsh:mcp:docs\]/)
+  assert.match(listedBefore, /- office — disabled \(Skill is not selected for this Bot\) \[dsh:skill:office\]/)
+  assert.match(listedBefore, /To request DSH tools, skills, or MCP servers, call propose_bot_config with changes\.dshAccess\.selected/)
+
+  const toolsSectionMatch = /DSH tools:\n([\s\S]*?)\nDSH MCP servers:/.exec(listedBefore)
+  assert.ok(toolsSectionMatch, 'DSH tools section must appear before DSH MCP servers')
+  const toolsSection = toolsSectionMatch[1]
+  for (const excluded of ['read', 'skill', 'subagent', 'job_list', 'list_bots', 'mcp__docs__search']) {
+    assert.doesNotMatch(toolsSection, new RegExp(`^- ${excluded} `, 'm'), `${excluded} must not appear in DSH tools`)
+  }
+
+  rt.state.bots.std.dshAccess = {
+    mode: 'restrict',
+    skills: true,
+    deny: [],
+    allow: [],
+    selected: ['dsh:tool:asset_catalog', 'dsh:mcp:docs:mcp__docs__search', 'dsh:skill:office'],
+  }
+  const listedAfter = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
+  assert.match(listedAfter, /Access policy: mode=restrict, global skills=on; selected=dsh:tool:asset_catalog, dsh:mcp:docs:mcp__docs__search, dsh:skill:office/)
+  assert.match(listedAfter, /- asset_catalog — enabled \[dsh:tool:asset_catalog\] — Catalog assets/)
+  assert.match(listedAfter, /- asset_search — disabled \(disabled by team\) \[dsh:tool:asset_search\] — Search assets/)
+  assert.match(listedAfter, /- docs — enabled \[dsh:mcp:docs\]/)
+  assert.match(listedAfter, /- office — active \[dsh:skill:office\]/)
+})

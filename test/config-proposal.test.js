@@ -15,6 +15,7 @@ import { install as installFolders } from '../src/host/folders.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { install as installSecrets } from '../src/host/secrets.js'
 import { install as installPermissions } from '../src/host/permissions.js'
+import { evaluateTool } from '../src/host/bot-access-policy.js'
 import { fakeContext } from './fake-ctx.js'
 
 function makeHarness(t, opts = {}) {
@@ -585,6 +586,8 @@ test('client ConfigProposalCard renders diff, risk note, Approve & Apply / Rejec
   assert.equal(isBotTool('propose_bot_config'), true)
   assert.equal(formatConfigValue('workDir', null), 'Team workspace')
   assert.equal(formatConfigValue('secrets', { GITHUB_TOKEN: 'allowed' }), 'GITHUB_TOKEN: Allowed')
+  assert.equal(formatConfigValue('dshAccess', { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }), 'restrict · selected: none')
+  assert.equal(formatConfigValue('dshAccess', { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:asset_catalog'] }), 'restrict · selected: dsh:tool:asset_catalog')
 
   const calls = []
   const bot = { id: 'b1', name: 'Worker', color: 'blue' }
@@ -640,6 +643,24 @@ test('client ConfigProposalCard renders diff, risk note, Approve & Apply / Rejec
   }))
   assert.match(JSON.stringify(settledTree), /Approved/)
   assert.match(JSON.stringify(settledTree), /Config change approved/)
+
+  const selectedTree = walk(ConfigProposalCard({
+    sessionId: 'b1',
+    bot,
+    proposal: {
+      ...proposal,
+      changes: [{
+        key: 'dshAccess',
+        before: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
+        after: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:asset_catalog'] },
+      }],
+    },
+    roster,
+    actions,
+    inline: true,
+  }))
+  assert.match(JSON.stringify(selectedTree), /selected: none/)
+  assert.match(JSON.stringify(selectedTree), /selected: dsh:tool:asset_catalog/)
 })
 
 test('P0: update_bot and working_directory cannot silently change or clear persistent Bot folders', async (t) => {
@@ -1417,4 +1438,135 @@ test('P1 failed revoke rollback restores b1 while keeping concurrent unrelated B
   assert.deepEqual(rt.secretsView().find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
   const persisted = JSON.parse(readFileSync(join(home, 'secrets.json'), 'utf8'))
   assert.deepEqual(persisted.secrets.find(s => s.name === 'DEPLOY_KEY').scope.sort(), ['b1', 'm1'])
+})
+
+test('validateConfigProposalDshAccess supports selected, blocks legacy downgrade, rejects conflicts and unknown MCPs', () => {
+  const rt = { ctx: { tools: { getAll: () => [{ name: 'mcp__docs__search' }, { name: 'mcp__docs__fetch' }] } } }
+  assert.deepEqual(
+    validateConfigProposalDshAccess({ selected: ['dsh:tool:asset_catalog', 'dsh:mcp:docs'] }, { rt }),
+    {
+      mode: 'restrict',
+      skills: true,
+      deny: [],
+      allow: [],
+      selected: ['dsh:tool:asset_catalog', 'dsh:mcp:docs:mcp__docs__search', 'dsh:mcp:docs:mcp__docs__fetch'],
+    },
+  )
+  assert.throws(
+    () => validateConfigProposalDshAccess({ selected: ['dsh:mcp:missing'] }, { rt }),
+    /Unknown or unavailable DSH MCP server/,
+  )
+  assert.throws(
+    () => validateConfigProposalDshAccess({ selected: ['dsh:tool:subagent'] }, { rt }),
+    /Cannot select hard-conflict tool/,
+  )
+  assert.throws(
+    () => validateConfigProposalDshAccess({ selected: ['dsh:tool:job_list'] }, { rt }),
+    /Cannot select hard-conflict tool/,
+  )
+  const explicitCurrent = { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }
+  assert.throws(
+    () => validateConfigProposalDshAccess({ mode: 'restrict', allow: ['asset_catalog'] }, { rt, current: explicitCurrent }),
+    /explicit DSH selection/,
+  )
+  assert.deepEqual(
+    validateConfigProposalDshAccess({ mode: 'inherit', skills: true }, { rt, current: explicitCurrent }),
+    { mode: 'inherit', skills: true, deny: [], allow: [] },
+  )
+  const legacyCurrent = { mode: 'restrict', skills: true, deny: [], allow: [] }
+  assert.deepEqual(
+    validateConfigProposalDshAccess({ mode: 'restrict', allow: ['asset_catalog'] }, { rt, current: legacyCurrent }),
+    { mode: 'restrict', skills: true, deny: [], allow: ['asset_catalog'] },
+  )
+  const note = buildConfigRiskNote([{
+    key: 'dshAccess',
+    after: { mode: 'inherit', skills: true, deny: [], allow: [], selected: ['dsh:tool:asset_catalog'] },
+  }])
+  assert.match(note, /restrictions/)
+  assert.doesNotMatch(note, /inherits non-conflicting/)
+})
+
+test('explicit selected proposal preserves selected mode, awaits live skill scope sync, and immediately enables tools', async (t) => {
+  const { rt, calls, execTool, callChannel } = makeHarness(t)
+  await rt.load()
+  rt.ctx.tools = {
+    getAll: () => [
+      { name: 'asset_catalog', description: 'Catalog' },
+      { name: 'asset_search', description: 'Search' },
+      { name: 'mcp__docs__search', description: 'Docs search' },
+    ],
+  }
+  let skillSyncFinished = false
+  let skillSyncFinishedAtDeliver = null
+  const skillSyncCalls = []
+  rt.resolveLiveAgent = async id => (id === 'b1' ? { id, session: { id } } : undefined)
+  rt.syncBotSkillsScope = async (agent, opts) => {
+    skillSyncCalls.push({ id: agent.id, opts })
+    await new Promise(resolve => setTimeout(resolve, 15))
+    skillSyncFinished = true
+  }
+  const origDeliver = rt.deliver
+  rt.deliver = async (payload) => {
+    skillSyncFinishedAtDeliver = skillSyncFinished
+    return origDeliver(payload)
+  }
+
+  await rt.updateBot('b1', { dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } })
+  calls.reapplyToolMasks = 0
+  calls.epochsBumped.length = 0
+  skillSyncCalls.length = 0
+  skillSyncFinished = false
+  skillSyncFinishedAtDeliver = null
+
+  assert.equal(evaluateTool(rt, 'b1', 'asset_catalog').allow, false)
+
+  const downgraded = await execTool({
+    reason: 'Try legacy allow fallback',
+    changes: { dshAccess: { mode: 'restrict', allow: ['asset_catalog'] } },
+  }, { sessionId: 'b1', callId: 'c-downgrade' })
+  assert.match(downgraded, /explicit DSH selection/)
+  assert.equal(rt.state.configProposals.b1, undefined)
+
+  const proposed = await execTool({
+    reason: 'Enable local assets tools, office skill, and docs MCP',
+    changes: {
+      dshAccess: {
+        mode: 'restrict',
+        selected: ['dsh:tool:asset_catalog', 'dsh:tool:asset_search', 'dsh:skill:office', 'dsh:mcp:docs'],
+      },
+    },
+  }, { sessionId: 'b1', callId: 'c-selected' })
+  assert.match(proposed, /awaiting user approval/i)
+  const proposal = rt.state.configProposals.b1[0]
+  assert.deepEqual(proposal.changes[0].before.selected, [])
+  assert.deepEqual(proposal.changes[0].after.selected, [
+    'dsh:tool:asset_catalog',
+    'dsh:tool:asset_search',
+    'dsh:skill:office',
+    'dsh:mcp:docs:mcp__docs__search',
+  ])
+  assert.equal(evaluateTool(rt, 'b1', 'asset_catalog').allow, false)
+
+  const res = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  assert.equal(res.ok, true)
+  assert.equal(res.value.applied, true)
+  assert.deepEqual(rt.botOf('b1').dshAccess, {
+    mode: 'restrict',
+    skills: true,
+    deny: [],
+    allow: [],
+    selected: [
+      'dsh:tool:asset_catalog',
+      'dsh:tool:asset_search',
+      'dsh:skill:office',
+      'dsh:mcp:docs:mcp__docs__search',
+    ],
+  })
+  assert.equal(calls.reapplyToolMasks, 1)
+  assert.deepEqual(calls.epochsBumped, [{ sessionId: 'b1', reason: 'dsh-access-changed' }])
+  assert.deepEqual(skillSyncCalls, [{ id: 'b1', opts: { awaitReady: true } }])
+  assert.equal(skillSyncFinishedAtDeliver, true)
+  assert.equal(evaluateTool(rt, 'b1', 'asset_catalog').allow, true)
+  assert.equal(evaluateTool(rt, 'b1', 'asset_search').allow, true)
+  assert.equal(evaluateTool(rt, 'b1', 'mcp__docs__search').allow, true)
 })

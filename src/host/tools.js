@@ -18,6 +18,8 @@ import {
   hasBotOwnSkills,
   inspectBotDshCapabilities,
   isAllowlistIsolation,
+  isHardConflictTool,
+  isUnownedConflictTool,
   matchesDshDeny,
   matchesDshSelection,
   matchesToolPattern,
@@ -70,10 +72,38 @@ const isPlainObject = (value) => {
   return proto === Object.prototype || proto === null
 }
 
-export function validateConfigProposalDshAccess(raw) {
+export function validateConfigProposalDshAccess(raw, opts = {}) {
   if (raw === null) return null
   if (!isPlainObject(raw)) throw new Error('dshAccess must be an object or null.')
-  return validateDshAccessInput(raw)
+  if (Array.isArray(opts.current?.selected) && raw.selected === undefined && raw.mode !== 'inherit') {
+    throw new Error('This Bot uses explicit DSH selection. Pass dshAccess.selected with canonical IDs (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>) instead of legacy allow rules, or set mode: "inherit" explicitly to switch to inheritance.')
+  }
+  const candidate = raw.selected !== undefined && raw.mode === undefined
+    ? { ...raw, mode: 'restrict' }
+    : raw
+  const normalized = validateDshAccessInput(candidate, opts.rt ? { rt: opts.rt } : {})
+  if (Array.isArray(normalized.selected)) {
+    for (const entry of normalized.selected) {
+      if (entry.startsWith('dsh:tool:')) {
+        const toolName = entry.slice('dsh:tool:'.length)
+        if (isHardConflictTool(opts.rt, undefined, toolName) || isUnownedConflictTool(opts.rt, undefined, toolName)) {
+          throw new Error(`Cannot select hard-conflict tool "${toolName}" in dshAccess.selected.`)
+        }
+      }
+    }
+    if (opts.rt && Array.isArray(raw.selected)) {
+      for (const item of raw.selected) {
+        const trimmed = typeof item === 'string' ? item.trim() : ''
+        if (!trimmed.startsWith('dsh:mcp:')) continue
+        const rest = trimmed.slice('dsh:mcp:'.length)
+        if (rest === '' || rest.includes(':')) continue
+        if (!normalized.selected.some(entry => entry.startsWith(`dsh:mcp:${rest}:`))) {
+          throw new Error(`Unknown or unavailable DSH MCP server in dshAccess.selected: ${rest}.`)
+        }
+      }
+    }
+  }
+  return normalized
 }
 
 export function validateConfigProposalSecrets(raw, secretsView, targetBotId) {
@@ -165,7 +195,7 @@ export function buildConfigRiskKeys(changes) {
     } else if (item.key === 'extraDirs') {
       notes.push('Changes additional folders this Bot is allowed to edit without escalation prompts.')
     } else if (item.key === 'dshAccess') {
-      if (item.after === null || item.after?.mode === 'inherit') {
+      if (item.after === null || (!Array.isArray(item.after?.selected) && item.after?.mode === 'inherit')) {
         notes.push('Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).')
       } else {
         notes.push('Updates DSH tool, skill, and plugin access restrictions.')
@@ -2121,8 +2151,13 @@ export function install(rt) {
               skills: { type: 'boolean' },
               deny: { type: 'array', items: { type: 'string' } },
               allow: { type: 'array', items: { type: 'string' } },
+              selected: {
+                type: 'array',
+                items: { type: 'string' },
+                description: 'Explicit per-item DSH allowlist using canonical IDs from list_capabilities (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>, or dsh:mcp:<server>:<runtimeToolName>). Pass the full list including any existing selected IDs you want to keep.',
+              },
             },
-            description: 'DSH tool/skill/plugin access policy (mode, skills, deny, allow)',
+            description: 'DSH tool/skill/plugin access policy (mode, skills, deny, allow, selected). For Bots using explicit selection, pass mode: "restrict" and the full selected array.',
           },
           secrets: {
             type: 'object',
@@ -2226,10 +2261,11 @@ export function install(rt) {
           })
         }
         if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined) {
-          const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess)
+          const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
+          const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess, { rt, current: currentAccess })
           diff.push({
             key: 'dshAccess',
-            before: target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess),
+            before: currentAccess,
             after: nextAccess,
           })
         }
@@ -4269,7 +4305,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'list_capabilities',
-    description: 'List shared MCP servers, skills, and packs attached to Bots, plus read-only DSH host metadata (installed plugins, global MCP servers, global skills, and their effective status for you).',
+    description: 'List shared MCP servers, skills, and packs attached to Bots, plus read-only DSH host metadata (installed plugins, assignable DSH tools, global MCP servers, global skills, their canonical dshAccess.selected IDs, and their effective status for you).',
     parameters: {},
     output,
     isConcurrencySafe: () => true,
@@ -4307,6 +4343,10 @@ export function install(rt) {
       const policyExtras = []
       if (denyList.length > 0) policyExtras.push(`deny=${denyList.join(', ')}`)
       if (allowList.length > 0) policyExtras.push(`allow=${allowList.join(', ')}`)
+      const selectedList = Array.isArray(dsh.dshAccess.selected) ? sanitizeList(dsh.dshAccess.selected) : undefined
+      if (selectedList !== undefined) {
+        policyExtras.push(`selected=${selectedList.length > 0 ? selectedList.join(', ') : '(none)'}`)
+      }
       const accessLine = `Access policy: ${accessParts.join(', ')}${policyExtras.length > 0 ? `; ${policyExtras.join('; ')}` : ''}`
 
       const pluginEntries = dsh.pluginInventory?.entries ?? []
@@ -4323,9 +4363,25 @@ export function install(rt) {
         })
         : [dsh.pluginInventory?.available ? '- (none)' : '- (unavailable)']
 
+      const dshToolEntries = Array.isArray(dsh.dshTools) ? dsh.dshTools : []
+      const dshToolLines = dshToolEntries.length > 0
+        ? dshToolEntries.map((tool) => {
+          const name = sanitizeInlineText(tool.name) ?? 'unknown'
+          const id = sanitizeInlineText(tool.id)
+          const blockedReason = sanitizeInlineText(tool.blockedReason)
+          const desc = sanitizeInlineText(tool.description, 160)
+          const status = tool.enabled ? 'enabled' : `disabled${blockedReason ? ` (${blockedReason})` : ''}`
+          return `- ${name} — ${status}${id ? ` [${id}]` : ''}${desc ? ` — ${desc}` : ''}`
+        })
+        : ['- (none)']
+
       const mcpTools = (dsh.equipment?.tools ?? []).filter(t => t.source === 'dsh' && t.kind === 'mcp')
       const mcpLines = mcpTools.length > 0
-        ? mcpTools.map(tool => `- ${sanitizeInlineText(tool.name) ?? 'unknown'} — ${tool.enabled ? 'enabled' : 'disabled'}`)
+        ? mcpTools.map((tool) => {
+          const name = sanitizeInlineText(tool.name) ?? 'unknown'
+          const id = sanitizeInlineText(`dsh:mcp:${tool.name}`)
+          return `- ${name} — ${tool.enabled ? 'enabled' : 'disabled'}${id ? ` [${id}]` : ''}`
+        })
         : ['- (none)']
 
       const dshSkillEntries = (dsh.equipment?.skills ?? []).filter(s => s.source === 'dsh')
@@ -4333,7 +4389,8 @@ export function install(rt) {
         ? dshSkillEntries.map((skill) => {
           const name = sanitizeInlineText(skill.name) ?? 'unknown'
           const blockedReason = sanitizeInlineText(skill.blockedReason)
-          return `- ${name} — ${skill.effective ? 'active' : `disabled${blockedReason ? ` (${blockedReason})` : ''}`}`
+          const id = sanitizeInlineText(`dsh:skill:${skill.name}`)
+          return `- ${name} — ${skill.effective ? 'active' : `disabled${blockedReason ? ` (${blockedReason})` : ''}`}${id ? ` [${id}]` : ''}`
         })
         : ['- (none)']
 
@@ -4342,10 +4399,13 @@ export function install(rt) {
         accessLine,
         'DSH plugins:',
         ...pluginLines,
+        'DSH tools:',
+        ...dshToolLines,
         'DSH MCP servers:',
         ...mcpLines,
         'DSH global skills:',
         ...skillLines,
+        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain).',
       ].join('\n')
       return `${sharedSection}\n\n${dshSection}`
     },

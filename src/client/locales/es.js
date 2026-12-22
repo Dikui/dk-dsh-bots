@@ -154,6 +154,7 @@ export const ES = {
   "skills: off": "habilidades: desactivadas",
   "deny": "denegar",
   "allow": "permitir",
+  "selected": "seleccionados",
   "Grants broader sandbox or automatic approval access. Review carefully before approving.": "Concede acceso más amplio al sandbox o aprobación automática. Revisa con cuidado antes de aprobar.",
   "Changes approval and sandbox restrictions for this Bot.": "Cambia las restricciones de aprobación y sandbox para este Bot.",
   "Changes the Bot's primary working folder and filesystem scope.": "Cambia la carpeta de trabajo principal y el alcance del sistema de archivos del Bot.",

@@ -148,6 +148,7 @@ export const ZH = {
   "skills: off": "技能：关闭",
   "deny": "禁用",
   "allow": "允许",
+  "selected": "已选",
   "Grants broader sandbox or automatic approval access. Review carefully before approving.": "授予更宽泛的沙盒或自动审批权限，批准前请仔细核对。",
   "Changes approval and sandbox restrictions for this Bot.": "更改此 Bot 的审批和沙盒限制。",
   "Changes the Bot's primary working folder and filesystem scope.": "更改此 Bot 的主工作文件夹和文件系统范围。",
