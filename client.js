@@ -73275,7 +73275,7 @@ function deleteConsequences(bot, roster) {
   if (orphaned.length === 0) return [];
   return [t("{names} will have no admin.", { names: orphaned.map((room2) => room2.name).join(", ") })];
 }
-function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
+function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOpenCapabilities }) {
   const readOnly = Boolean(roster?.readOnly);
   const [editing, setEditing] = (0, import_react75.useState)(false);
   const [editorShown, editorLeaving] = useLinger(editing && !readOnly, 120);
@@ -73298,6 +73298,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
   };
   const modelNote = modelHint(bot, roster);
   const mode = useCapabilityMode(actions, roster.revision, bot);
+  const assigned = onOpenCapabilities && mode.ready ? mode.catalog.rows.filter((row) => !row.teamDisabled && !isRowDeniedForBot(row, bot.id) && isRowAssignedToBot(row, bot.id)).length : null;
   (0, import_react75.useEffect)(() => {
     void actions.refreshModels?.();
   }, [bot.id]);
@@ -73364,8 +73365,22 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false }) {
     ),
     (0, import_react75.createElement)(ApprovalSettings, { target: bot, roster, Card: SettingCard }),
     (0, import_react75.createElement)(CapabilityNotice, { mode }),
-    mode.catalog.data ? (0, import_react75.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, drawer, catalog: mode.catalog }) : mode.legacy ? (0, import_react75.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, drawer }) : null,
-    mode.catalog.data ? (0, import_react75.createElement)(
+    onOpenCapabilities ? (0, import_react75.createElement)(
+      SettingCard,
+      null,
+      (0, import_react75.createElement)(
+        "button",
+        { type: "button", className: "bt-set-row bt-bs-row", onClick: onOpenCapabilities },
+        (0, import_react75.createElement)(
+          "span",
+          { className: "bt-set-copy" },
+          (0, import_react75.createElement)("span", { className: "bt-bs-label" }, t("Capabilities")),
+          assigned === null ? null : (0, import_react75.createElement)("span", { className: "bt-set-hint" }, `${t("Assigned")} (${assigned})`)
+        ),
+        (0, import_react75.createElement)("span", { className: "bt-mem-row-go" }, readOnly ? null : t("Manage"), (0, import_react75.createElement)(ChevronRightIcon))
+      )
+    ) : mode.catalog.data ? (0, import_react75.createElement)(TeamCapabilityPicker, { bot, roster, actions, run: run2, disabled: readOnly || !mode.ready, drawer, catalog: mode.catalog }) : mode.legacy ? (0, import_react75.createElement)(BotCapabilitiesCard, { bot, roster, actions, run: run2, Card: SettingCard, disabled: readOnly, drawer }) : null,
+    mode.catalog.data && !onOpenCapabilities ? (0, import_react75.createElement)(
       "details",
       { className: "bt-tc-advanced", "data-advanced": "dsh-compat" },
       (0, import_react75.createElement)("summary", { className: "bt-tc-advanced-summary" }, t("Advanced DSH compatibility")),
@@ -80853,7 +80868,18 @@ function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, extraMenu
         "div",
         { key: "set-body", className: "bt-drawer-body bt-set-body", "data-move": move },
         errorLine,
-        bot ? (0, import_react93.createElement)(BotSettingsForm, { key: bot.id, bot, roster, actions, run: run2, drawer: true }) : (0, import_react93.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
+        bot ? (0, import_react93.createElement)(BotSettingsForm, {
+          key: bot.id,
+          bot,
+          roster,
+          actions,
+          run: run2,
+          drawer: true,
+          onOpenCapabilities: () => {
+            setTab("capabilities");
+            setView("overview");
+          }
+        }) : (0, import_react93.createElement)(GroupSettingsForm, { room: room2, roster, actions, run: run2, onDeleted: close })
       )
     ];
   }

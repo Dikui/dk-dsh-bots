@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const { outputFiles } = await build({
-  stdin: { contents: "export * from './src/client/team-capabilities.js'", resolveDir: repoRoot },
+  stdin: { contents: "export * from './src/client/team-capabilities.js'; export { DetailsDrawer } from './src/client/details-drawer.js'", resolveDir: repoRoot },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
   external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
 })
@@ -42,6 +42,7 @@ function makeReact() {
     useId: () => 'tc-id',
     createContext(v) { return { Provider: ({ children }) => children, _v: v } },
     useContext(c) { return c?._v },
+    useSyncExternalStore: (_, get) => get(),
     useEffect(fn, deps) { effects.set(slot(), { fn, deps }) },
     useLayoutEffect(fn, deps) { effects.set(slot(), { fn, deps }) },
   }
@@ -80,7 +81,8 @@ function makeReact() {
 const api = () => {
   const harness = makeReact()
   const mod = { exports: {} }
-  new Function('module', 'exports', 'require', code)(mod, mod.exports, id => (
+  const window = { addEventListener() {}, removeEventListener() {} }
+  new Function('window', 'module', 'exports', 'require', code)(window, mod, mod.exports, id => (
     id === '@deepseek-ai/dsh-client-ui-primitives' ? primitivesStub : id === 'react-dom' ? { createPortal: el => el } : harness.React
   ))
   return { ...mod.exports, harness, React: harness.React }
@@ -109,6 +111,34 @@ const sharedRow = (name, source, kind, extra = {}) => ({
   teamDisabled: false, assignedBots: [], assignedBotIds: [], meta: { assignable: true }, ...extra,
 })
 const explicitAccess = selected => ({ mode: 'restrict', skills: false, deny: [], allow: [], selected })
+
+test('drawer settings link opens the current Bot capability tab without duplicating the picker', async () => {
+  const { harness, React, DetailsDrawer } = api()
+  const bot = { id: 'a', name: 'Writer', capabilities: [] }
+  const props = {
+    sessionId: bot.id, startTab: 'settings',
+    roster: { byId: { a: bot }, roomsById: {}, rooms: [], models: [], bots: [bot], memory: false, exchangeTurns: {}, questions: {} },
+    actions: { listTeamCapabilities: async () => [
+      dshRow('one', { assignedBotIds: ['a'] }), dshRow('other', { assignedBotIds: ['b'] }),
+      dshRow('disabled', { assignedBotIds: ['a'], teamDisabled: true }),
+      dshRow('denied', { assignedBots: [{ id: 'a', mode: 'denied' }] }),
+    ], updateBot() {} },
+    useSessions: select => select({ byId: {} }), useSessionStatus: select => select(new Map()),
+    useActivity: select => select({}), useWork: select => select({ bots: {}, approvals: [] }),
+  }
+  const render = () => harness.render(React.createElement(DetailsDrawer, props))
+  render()
+  await flush()
+  const settings = render()
+  assert.equal(byLabel(settings, 'Search capabilities'), undefined)
+  assert.equal(textOf(settings).includes('Advanced DSH compatibility'), false)
+  buttonByText(settings, 'CapabilitiesAssigned (1)Manage').props.onClick()
+  render()
+  await flush()
+  const tab = render()
+  assert.equal(textOf(findAll(tab, n => n.props?.['aria-selected'] === true && n.props.role === 'tab')[0]), 'Capabilities')
+  assert.ok(byLabel(tab, 'Search capabilities'))
+})
 
 const legacyLabel = 'Use legacy rules instead of individual grants'
 const unsupported = async () => { throw Object.assign(new Error('Unknown endpoint list-team-capabilities'), { code: 'bot/not-found' }) }
