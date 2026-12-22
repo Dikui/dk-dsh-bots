@@ -64,12 +64,13 @@ const react = {
     return slots[i]
   },
 }
+const confirmations = []
 const module = { exports: {} }
 runInNewContext(outputFiles[0].text, {
   module, exports: module.exports, btoa, atob,
   // Portals render into this synthetic tree; no browser DOM is mounted.
   document: { body: {} },
-  window: { matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
+  window: { confirm: () => { assert.ok(confirmations.length, 'unexpected overwrite prompt'); return confirmations.shift() }, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
 
@@ -249,14 +250,14 @@ test('inline Settings subpage does not autoFocus Name below the avatar picker', 
   assert.equal(collect(n => n.type === 'input' && n.props['aria-label'] === 'Name')[0].props.autoFocus, true)
 })
 
-test('the Settings form sends a custom job title and instructions on Create', async () => {
+test('the Settings form sends a custom label and instructions on Create', async () => {
   const created = []
   render({ models: MODELS }, { inline: true })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
   rerender()
   const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
   assert.equal(button('What does it do?'), undefined)
-  assert.equal(field('Job title').props.maxLength, 24)
+  assert.equal(field('Label').props.maxLength, 24)
   assert.ok(field('Instructions'))
   assert.equal(folderMenuProps.multiple, true)
   assert.equal(folderMenuProps.wide, true)
@@ -265,12 +266,12 @@ test('the Settings form sends a custom job title and instructions on Create', as
   assert.equal(notes.includes("Its job on the team. Part of the Bot's system prompt."), false)
   assert.equal(notes.includes('The Bot runs on this model. You can change it later in its details.'), false)
   assert.equal(notes.includes('The Bot runs on the default agent preset.'), false)
-  field('Job title').props.onChange({ target: { value: ' Research ' } })
+  field('Label').props.onChange({ target: { value: ' Research ' } })
   field('Instructions').props.onChange({ target: { value: 'Find sources.' } })
   folderMenuProps.onCommit({ workDir: '/repo/app', extraDirs: ['/repo/shared'] })
   // Enter in the instructions writes a new line; it does not create.
   assert.equal(field('Instructions').props.onKeyDown, undefined)
-  field('Job title').props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
+  field('Label').props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(created.length, 1)
   assert.equal(created[0].role, 'Research')
@@ -279,14 +280,14 @@ test('the Settings form sends a custom job title and instructions on Create', as
   assert.deepEqual([...created[0].extraDirs], ['/repo/shared'])
 })
 
-test('New chat offers Role Mode and Working folder, and sends chosen folders on Create', async () => {
+test('New chat offers Label and Working folder, and sends chosen folders on Create', async () => {
   const created = []
   render({ models: MODELS })
   props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
   rerender()
   const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
   assert.equal(button('What does it do?'), undefined)
-  assert.equal(field('Job title').props.value, '')
+  assert.equal(field('Label').props.value, '')
   assert.equal(field('Instructions').props.value, '')
   assert.equal(folderMenuProps.multiple, true)
   folderMenuProps.onCommit({ workDir: '/repo/ui', extraDirs: ['/repo/design'] })
@@ -332,55 +333,63 @@ const CAPABILITIES = [
   { name: 'docs-mcp', kind: 'mcp', transport: 'streamable-http', builtin: false, description: 'Docs server.' },
 ]
 
-test('blueprint selector pre-fills draft, resets on blank, and detaches completely on Create', async () => {
-  const bpBundle = await build({
-    stdin: { contents: "export { BOT_BLUEPRINTS, RoleChoices } from './src/client/role-mode.js'", resolveDir: PLUGIN },
-    bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
-    external: ['react', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
+const draftField = label => collect(n => ['input', 'textarea'].includes(n.type) && n.props['aria-label'] === label)[0]
+const editField = (label, value) => draftField(label).props.onChange({ target: { value } })
+
+test('one template group fills distinct roles and instructions without changing the name, model or folder', async () => {
+  let payload
+  render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES }, {
+    actions: { createBot: async data => { payload = data; return { id: 'new' } } },
   })
-  const bpMod = { exports: {} }
-  runInNewContext(bpBundle.outputFiles[0].text, { module: bpMod, exports: bpMod.exports, require: () => ({}) })
-  assert.equal(typeof bpMod.exports.RoleChoices, 'function')
-  assert.deepEqual(Array.from(bpMod.exports.BOT_BLUEPRINTS, bp => bp.id), ['blank', 'reviewer', 'architect', 'researcher', 'copy'])
+  assert.equal(collect(n => n.props.role === 'group' && n.props['aria-label'] === 'Template').length, 1)
+  assert.equal(button('Blank').props['aria-pressed'], true)
+  editField('Name', 'Bug Bot')
+  folderMenuProps.onCommit({ workDir: '/repo' })
+  modelMenuProps.onPick(MODELS[1].ref)
+  const choices = ['Product manager', 'Architect', 'Software engineer', 'Code review', 'Test engineer', 'Researcher', 'Copywriting']
+  assert.equal(collect(n => n.props['data-template']).length, choices.length + 1)
+  const instructions = new Set()
+  for (const choice of choices) {
+    button(choice).props.onClick()
+    assert.equal(button(choice).props['aria-pressed'], true)
+    assert.equal(draftField('Label').props.value, ({ 'Code review': 'Code reviewer', Copywriting: 'Copywriter' })[choice] ?? choice)
+    const text = draftField('Instructions').props.value
+    assert.ok(text.trim())
+    instructions.add(text)
+  }
+  assert.equal(instructions.size, choices.length)
+  button('Blank').props.onClick()
+  assert.equal(draftField('Label').props.value, '')
+  assert.equal(draftField('Instructions').props.value, '')
+  button('Code review').props.onClick()
+  await button('Create').props.onClick()
+  assert.equal(payload.name, 'Bug Bot')
+  assert.equal(payload.model, MODELS[1].ref)
+  assert.equal(payload.workDir, '/repo')
+  assert.equal(payload.role, 'Code reviewer')
+  assert.match(payload.instructions, /security risks/)
+  for (const key of ['permission', 'dshAccess', 'packs', 'capabilities', 'blueprint', 'blueprintId', 'template', 'templateId']) {
+    assert.equal(key in payload, false, key)
+  }
+})
 
-  const created = []
-  render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
-  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new' } } }
-  rerender()
-
-  const bpBtn = id => collect(n => n.type === 'button' && n.props['data-blueprint'] === id)[0]
-  assert.equal(bpBtn('blank').props['aria-pressed'], true)
-  bpBtn('reviewer').props.onClick()
-  assert.equal(bpBtn('reviewer').props['aria-pressed'], true)
-  const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
-  assert.equal(field('Job title').props.value, 'Code reviewer')
-  assert.match(field('Instructions').props.value, /Review diffs/)
-
-  button('Create').props.onClick()
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(created.length, 1)
-  assert.equal(created[0].role, 'Code reviewer')
-  assert.equal(created[0].permission, 'read-only')
-  assert.deepEqual({ ...created[0].dshAccess, deny: [...created[0].dshAccess.deny], allow: [...created[0].dshAccess.allow] }, { mode: 'restrict', skills: true, deny: [], allow: [] })
-  assert.deepEqual([...created[0].packs], ['blast-radius', 'sharpen-ask'])
-  assert.equal('blueprint' in created[0], false)
-  assert.equal('blueprintId' in created[0], false)
-  assert.equal('template' in created[0], false)
-
-  // Resetting to Blank clears pre-filled fields cleanly.
-  render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
-  props.actions = { createBot: async payload => { created.push(payload); return { id: 'new2' } } }
-  rerender()
-  bpBtn('reviewer').props.onClick()
-  bpBtn('blank').props.onClick()
-  assert.equal(field('Job title').props.value, '')
-  assert.equal(field('Instructions').props.value, '')
-  button('Create').props.onClick()
-  await new Promise(resolve => setImmediate(resolve))
-  assert.equal(created.length, 2)
-  assert.equal('permission' in created[1], false)
-  assert.equal('dshAccess' in created[1], false)
-  assert.equal('packs' in created[1], false)
+test('switching templates protects edits to either field, including when switching to Blank', () => {
+  render({ models: MODELS })
+  editField('Label', 'Custom')
+  confirmations.push(false, true, false, true)
+  button('Architect').props.onClick()
+  assert.equal(button('Blank').props['aria-pressed'], true)
+  assert.equal(draftField('Label').props.value, 'Custom')
+  button('Architect').props.onClick()
+  assert.equal(draftField('Label').props.value, 'Architect')
+  editField('Instructions', 'My plan')
+  button('Blank').props.onClick()
+  assert.equal(button('Architect').props['aria-pressed'], true)
+  assert.equal(draftField('Instructions').props.value, 'My plan')
+  button('Blank').props.onClick()
+  assert.equal(draftField('Instructions').props.value, '')
+  assert.equal(draftField('Label').props.value, '')
+  assert.equal(confirmations.length, 0)
 })
 
 test('Main Bot switch and expandable Capabilities & Permissions section forward initial config without <details>', async () => {
@@ -429,6 +438,8 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   capBtn('blast-radius', 'In catalog').props.onClick()
   capBtn('custom-lint', 'Always on').props.onClick()
   capBtn('docs-mcp', 'Always on').props.onClick()
+  button('Copywriting').props.onClick()
+  button('Blank').props.onClick()
 
   button('Create').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
@@ -453,6 +464,7 @@ test('team picker creates an explicit subset, including the empty selection', as
     collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
     assert.deepEqual([...teamPickerProps.value], [])
     if (selected.length) teamPickerProps.onChange(selected)
+    button('Code review').props.onClick()
     await button('Create').props.onClick()
     assert.equal(payload.dshAccess.mode, 'restrict')
     assert.deepEqual([...payload.dshAccess.selected], selected.slice(2))

@@ -2,7 +2,7 @@ import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
 import { CapabilityNotice, TeamCapabilityDraftPicker, useCapabilityMode } from './team-capabilities.js'
-import { BOT_BLUEPRINTS, RoleChoices } from './role-mode.js'
+import { botTemplates } from './bot-templates.js'
 import { PermissionPicker, presetName } from './permission-picker.js'
 import { Choice, SwitchRow } from './ui/controls.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
@@ -57,7 +57,8 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [instructions, setInstructions] = useState('')
   const [workDir, setWorkDir] = useState('')
   const [extraDirs, setExtraDirs] = useState([])
-  const [blueprintId, setBlueprintId] = useState('blank')
+  const templates = botTemplates()
+  const [applied, setApplied] = useState(templates[0])
   const [isMain, setIsMain] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
@@ -83,17 +84,13 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     setCapabilities(prev => (mode === 'always' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
     setPacks(prev => (mode === 'catalog' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
   }
-  const applyBlueprint = (bp) => {
-    setBlueprintId(bp.id)
-    setRole(bp.role ? t(bp.role) : '')
-    setInstructions(bp.instructions ?? '')
-    setPermission(bp.permission)
-    setSelection(DEFAULT_DSH_ACCESS())
-    if (mode.catalog.standalone) setRules(cloneDshAccess(bp.dshAccess))
-    const present = availableCaps.length > 0 ? new Set(availableCaps.map(item => item.name)) : null
-    const filterPresent = list => (present ? list.filter(entry => present.has(entry)) : [...list])
-    setCapabilities(filterPresent(bp.capabilities ?? []))
-    setPacks(filterPresent(bp.packs ?? []))
+  const applyTemplate = template => {
+    if (template.id === applied.id) return
+    const edited = role !== applied.role || instructions !== applied.instructions
+    if (edited && !window.confirm(t('Replace your edited label and instructions with the selected template?'))) return
+    setApplied(template)
+    setRole(template.role)
+    setInstructions(template.instructions)
   }
   const sharedId = item => `${item.builtin ? 'builtin' : 'custom'}:${item.name}`
   const draftIds = [...(dshAccess.selected ?? []), ...availableCaps.filter(item => capabilityModeOf(item.name) !== 'off').map(sharedId)]
@@ -186,18 +183,18 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     library ? h(AvatarLibraryPanel, { actions, onPick: entry => { setImage(entry.image); setLibrary(false) } }) : null,
     h('div', { className: 'bt-create-section' },
       h('div', { className: 'bt-field' },
-        h('span', { className: 'bt-field-label' }, t('Blueprint')),
-        h('div', { className: 'bt-bp-row', role: 'group', 'aria-label': t('Blueprint') },
-          BOT_BLUEPRINTS.map(bp => h('button', {
-            key: bp.id,
+        h('span', { className: 'bt-field-label' }, t('Template')),
+        h('div', { className: 'bt-bp-row', role: 'group', 'aria-label': t('Template') },
+          templates.map(template => h('button', {
+            key: template.id,
             type: 'button',
             className: 'bt-bp-chip',
-            'data-blueprint': bp.id,
-            'aria-pressed': blueprintId === bp.id,
+            'data-template': template.id,
+            'aria-pressed': applied.id === template.id,
             disabled: busy,
-            onClick: () => applyBlueprint(bp),
-          }, t(bp.label)))),
-        h('span', { className: 'bt-note' }, t('Template settings are copied at creation and not linked afterward.'))),
+            onClick: () => applyTemplate(template),
+          }, template.name))),
+        h('span', { className: 'bt-note' }, t('Templates fill only the label and instructions. You can edit both before or after creation.'))),
       h('label', { className: 'bt-field' },
         h('span', { className: 'bt-field-label' }, t('Name')),
         h('input', {
@@ -207,10 +204,9 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         }),
         problem ? h('span', { className: 'bt-note bt-danger' }, hostText(problem))
           : clash ? h('span', { className: 'bt-note bt-danger' }, t('A Bot named {name} already exists', { name: finalName })) : null),
-      h('div', { className: 'bt-field' },
-        h('span', { className: 'bt-field-label' }, t('Role Mode')),
-        h('input', { className: 'bt-input', value: role, placeholder: t('Research, admin…'), maxLength: 24, 'aria-label': t('Job title'), onChange: event => setRole(event.target.value), onKeyDown: createOnEnter }),
-        h(RoleChoices, { value: role, disabled: busy, onPick: setRole, portalRef })),
+      h('label', { className: 'bt-field' },
+        h('span', { className: 'bt-field-label' }, t('Label')),
+        h('input', { className: 'bt-input', value: role, placeholder: t('Research, admin…'), maxLength: 24, 'aria-label': t('Label'), onChange: event => setRole(event.target.value), onKeyDown: createOnEnter })),
       h('label', { className: 'bt-field' },
         h('span', { className: 'bt-field-label' }, t('Instructions')),
         h('textarea', { className: 'bt-input bt-input-area bt-create-instructions', value: instructions, placeholder: t('What this Bot is responsible for…'), 'aria-label': t('Instructions'), onChange: event => setInstructions(event.target.value) })),

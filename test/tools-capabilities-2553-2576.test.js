@@ -338,10 +338,37 @@ test('#2576 detach of a pack-inherited skill reports the inheritance instead of 
   assert.deepEqual(rt.state.bots.chief.capabilities, ['bundle'])
 })
 
+test('a Bot can discover a skill but only a local user can approve adding it to its catalog', async t => {
+  const env = setup()
+  t.after(env.stop)
+  const { rt } = env
+  await rt.load()
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
+  const exec = { agent: env.agentOf('worker') }
+  const call = (name, args) => rt.teamTools.find(tool => tool.name === name).execute(args, exec)
+  const hidden = rt.hiddenSessionTools('worker')
+  assert.equal(hidden.has('use_pack'), true)
+  assert.equal(hidden.has('list_capabilities'), false)
+  assert.match(await call('list_capabilities', {}), /guide \(skill\)/)
+  assert.equal(rt.approvalsView().length, 0)
+  for (const choice of ['reject', 'allow']) {
+    const result = call('attach_capability', { name: 'guide', mode: 'catalog' })
+    await new Promise(resolve => setImmediate(resolve))
+    const [card] = rt.approvalsView()
+    assert.ok(card)
+    assert.deepEqual(rt.botOf('worker').packs ?? [], [])
+    assert.throws(() => rt.answerApproval(card.id, 'allow', { channel: 'im' }), { code: 'bot/refused' })
+    rt.answerApproval(card.id, choice)
+    await result
+    assert.deepEqual(rt.botOf('worker').packs ?? [], choice === 'allow' ? ['guide'] : [])
+  }
+})
+
 test('#2576 the detach tool output is honest about no-ops and pack inheritance', async t => {
   const env = setup()
   t.after(env.stop)
   const { rt } = env
+  rt.requestActionApproval = async () => 'allowed-once'
   await rt.load()
   await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
   await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true })
@@ -555,6 +582,7 @@ test('#2576 a catalog-only pack reads as available, not mounted, after a detach'
   const env = setup()
   t.after(env.stop)
   const { rt } = env
+  rt.requestActionApproval = async () => 'allowed-once'
   await rt.load()
   await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
   await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true })

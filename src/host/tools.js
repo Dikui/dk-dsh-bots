@@ -4216,6 +4216,57 @@ export function install(rt) {
     keptUp.delete(id)
   })
 
+  // Only Bot-initiated persistent changes require this extra local decision.
+  // Keep MCP credentials, commands and skill bodies out of approval evidence.
+  const capabilityFields = {
+    save_capability: ['name', 'kind', 'description', 'transport', 'command', 'args', 'env', 'url', 'headers', 'content', 'items'],
+    delete_capability: ['name'],
+    attach_capability: ['name', 'bot', 'mode'],
+    detach_capability: ['name', 'bot'],
+  }
+  const confirmCapabilityChange = async (tool, args, exec, caller) => {
+    if (Object.keys(args).some(key => !capabilityFields[tool].includes(key))) return 'Unexpected capability arguments. Nothing changed.'
+    const { name, kind, mode } = args
+    if (typeof name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(name)) return 'Invalid capability name.'
+    const target = args.bot ? rt.findBot(args.bot) : caller
+    if (!target) return 'Unknown target Bot.'
+    if (target.id !== caller.id && !rt.isMain(caller.id)) return 'Only a Main Bot can change another Bot’s capabilities.'
+    const who = sanitizeInlineText(target.name)
+    const previous = rt.own(state.capabilities.items, name)
+    let en, zh
+    if (tool === 'save_capability') {
+      if (!['mcp', 'skill', 'pack'].includes(kind)) return 'Invalid capability type.'
+      const type = kind === 'mcp' ? (args.transport === 'streamable-http' ? 'MCP (HTTP)' : 'MCP (stdio)') : kind
+      en = `${previous ? 'Update' : 'Create'} shared ${type} “${name}”? This affects all Bots using it.`
+      zh = `是否${previous ? '更新' : '创建'}共享${({ skill: '技能', pack: '能力包' })[kind] ?? type}“${name}”？此操作会影响所有使用它的 Bot。`
+    } else if (tool === 'delete_capability') {
+      en = `Delete “${name}” and remove it from all Bots and packs?`
+      zh = `是否删除“${name}”并从所有 Bot 和能力包中移除？`
+    } else if (tool === 'attach_capability') {
+      en = `Attach “${name}” to ${who} (${mode === 'catalog' ? 'on demand' : 'always on'})?`
+      zh = `是否为 ${who} 挂载“${name}”（${mode === 'catalog' ? '按需加载' : '始终启用'}）？`
+    } else {
+      en = `Detach “${name}” from ${who}?`
+      zh = `是否从 ${who} 移除“${name}”？`
+    }
+    if (exec.signal?.aborted) return 'Cancelled. Nothing changed.'
+    let outcome
+    try {
+      outcome = await rt.requestActionApproval?.({
+        agent: exec.agent, toolName: tool, callId: exec.callId, signal: exec.signal,
+        reason: en, displayReason: { en, zh }, localHumanOnly: true,
+      }, { kind: 'capability', tool, localHumanOnly: true, summary: en }, { forceLocal: true })
+    } catch { outcome = 'unavailable' }
+    if (exec.signal?.aborted || outcome === 'cancelled') return 'Cancelled. Nothing changed.'
+    if (outcome !== 'allowed-once') {
+      const reason = outcome === 'rejected' ? 'The user rejected this change.' : 'User confirmation is unavailable.'
+      return `${reason} Nothing changed. The user can manage capabilities in Settings → Tools → Capabilities or the Bot’s settings.`
+    }
+    if (rt.botOf(caller.id) !== caller || (args.bot && rt.findBot(args.bot) !== target) || rt.own(state.capabilities.items, name) !== previous) {
+      return 'The Bot or capability changed during approval. Nothing changed.'
+    }
+  }
+
   rt.teamTools.push(defineTool({
     name: 'list_capabilities',
     description: 'List shared MCP servers, skills, and packs attached to Bots, plus read-only DSH host metadata (installed plugins, global MCP servers, global skills, and their effective status for you).',
@@ -4319,7 +4370,11 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const self = rt.selfOf(exec.agent?.id)
-      if (!rt.botOf(self)) return 'Only Bots on the team can use save_capability.'
+      const caller = rt.botOf(self)
+      if (!caller) return 'Only Bots on the team can use save_capability.'
+      args = structuredClone(args)
+      const gate = await confirmCapabilityChange('save_capability', args, exec, caller)
+      if (gate !== undefined) return gate
       try {
         const item = await rt.capabilitySave(args, { botId: self })
         const approval = item.kind === 'mcp' && item.transport === 'stdio' && !item.approved
@@ -4337,7 +4392,11 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const self = rt.selfOf(exec.agent?.id)
-      if (!rt.botOf(self)) return 'Only Bots on the team can use delete_capability.'
+      const caller = rt.botOf(self)
+      if (!caller) return 'Only Bots on the team can use delete_capability.'
+      args = structuredClone(args)
+      const gate = await confirmCapabilityChange('delete_capability', args, exec, caller)
+      if (gate !== undefined) return gate
       try {
         await rt.capabilityDelete(args.name, { botId: self })
         return `Deleted ${args.name}; it was removed from every Bot and pack. The change applies from their next message.`
@@ -4357,7 +4416,11 @@ export function install(rt) {
       async execute(args, exec) {
         await rt.load()
         const self = rt.selfOf(exec.agent?.id)
-        if (!rt.botOf(self)) return `Only Bots on the team can use ${name}.`
+        const caller = rt.botOf(self)
+        if (!caller) return `Only Bots on the team can use ${name}.`
+        args = structuredClone(args)
+        const gate = await confirmCapabilityChange(name, args, exec, caller)
+        if (gate !== undefined) return gate
         try {
           const result = await rt.changeCapabilityAttachment(endpoint, args, self)
           const attached = rt.own(state.capabilities.items, args.name)

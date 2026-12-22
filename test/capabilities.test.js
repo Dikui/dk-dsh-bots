@@ -666,6 +666,8 @@ test('capability tool descriptions and attach results explain approval', async t
     },
   )
   await env.rt.capabilitySave(mcp('blocked'), { botId: 'worker' })
+  // Confirm the attachment; running the local MCP still needs separate consent.
+  env.rt.requestActionApproval = async () => 'allowed-once'
   const attached = await env.rt.teamTools.find(d => d.name === 'attach_capability').execute(
     { name: 'blocked' },
     { agent: { id: 'worker' } },

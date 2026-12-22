@@ -231,6 +231,7 @@ test('request_secret delivery=ref issues a one-time handle consumed by save_capa
   const handle = match[0]
 
   // Another Bot cannot consume b2's handle via save_capability.
+  bench.rt.requestActionApproval = async () => 'allowed-once' // Approval does not transfer secret ownership.
   const stolen = await bench.tool('save_capability', {
     name: 'stolen-mcp',
     kind: 'mcp',

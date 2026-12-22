@@ -5,7 +5,6 @@ import { isMainOf } from './sources.js'
 import { PencilIcon, ChevronRightIcon } from './icons.js'
 import { lookOf, BotMark } from './mark.js'
 import { MODEL_SOURCES, ModelMenu, modelOf } from './model-menu.js'
-import { RoleChoices } from './role-mode.js'
 import { botEngineOf } from './agent-routes.js'
 import { WorkingFolders } from './folder-menu.js'
 import { BotSchedules } from './schedules.js'
@@ -217,13 +216,9 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
         h('span', { className: 'bt-bs-name' }, bot.name),
         h('span', { className: 'bt-bs-sub' }, [bot.role, isMainBot ? t('Main Bot') : ''].filter(Boolean).join(' · ') || t('Bot')))),
     h(Card, { title: t('Profile') },
-      h(Row, { label: t('Name') }, h(InlineText, { label: t('Name'), value: bot.name, placeholder: 'Bob', required: true, maxLength: 40, disabled: readOnly, onSave: name => save({ name }) }))),
-    h(Card, { title: t('Role Mode') },
-      h(Row, { label: t('Job title') }, h(InlineText, { label: t('Job title'), value: bot.role, placeholder: t('Research, admin…'), maxLength: 24, disabled: readOnly, onSave: role => save({ role }) })),
-      h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
-        h(RoleChoices, { value: bot.role, disabled: readOnly, onPick: role => save({ role }) }),
-        h('span', { className: 'bt-set-hint' }, t('Choose a role or enter your own. This does not change instructions or permissions.'))),
-      h(Row, { label: t('What this Bot does'), stack: true },
+      h(Row, { label: t('Name') }, h(InlineText, { label: t('Name'), value: bot.name, placeholder: 'Bob', required: true, maxLength: 40, disabled: readOnly, onSave: name => save({ name }) })),
+      h(Row, { label: t('Label') }, h(InlineText, { label: t('Label'), value: bot.role, placeholder: t('Research, admin…'), maxLength: 24, disabled: readOnly, onSave: role => save({ role }) })),
+      h(Row, { label: t('Instructions'), stack: true },
         h(InlineText, { label: t('Instructions'), value: bot.instructions, multiline: true, disabled: readOnly, placeholder: t('What this Bot is responsible for…'), onSave: instructions => save({ instructions }) }))),
     h(RunModeCard, { bot, roster, actions, run, Card, disabled: readOnly, hint: modelNote, drawer }),
     h(Card, { title: t('Working folder') },
