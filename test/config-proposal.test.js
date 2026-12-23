@@ -6,6 +6,10 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
+import { Context } from '@deepseek-ai/cordis'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createRuntime } from '../index.js'
 import { ROUTE, TEAM_TOOLS, INSTANT_WORK_TOOLS, USER_UI_TOOLS, TASK_HIDDEN_TEAM_TOOLS } from '../src/host/constants.js'
 import { install as installStore } from '../src/host/store.js'
 import { install as installTools, buildConfigRiskNote, computeSecretScopeUpdates, validateConfigProposalDshAccess, validateConfigProposalSecrets } from '../src/host/tools.js'
@@ -1569,4 +1573,137 @@ test('explicit selected proposal preserves selected mode, awaits live skill scop
   assert.equal(evaluateTool(rt, 'b1', 'asset_catalog').allow, true)
   assert.equal(evaluateTool(rt, 'b1', 'asset_search').allow, true)
   assert.equal(evaluateTool(rt, 'b1', 'mcp__docs__search').allow, true)
+})
+
+test('PTC root keeps workspace tools with empty selected list and admits approved dsh:tool immediately', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dk-ptc-proposal-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b1'],
+    revision: 1,
+    bots: {
+      b1: {
+        id: 'b1',
+        sessionId: 'b1-s',
+        name: 'Asset Manager',
+        role: 'Asset manager',
+        instructions: 'Manage assets',
+        dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
+        createdAt: 1,
+      },
+    },
+    rooms: {},
+    agents: {},
+    sections: [],
+    capabilities: { items: {} },
+    exchanges: [],
+    exchangeTurns: {},
+    works: {},
+    closedWorks: {},
+    pairLoops: {},
+    workSeq: 0,
+    requests: {},
+    questions: {},
+    views: {},
+    resolvedViews: {},
+    closedCards: {},
+    closedCardSeqs: {},
+    configProposals: {},
+    prefs: {},
+    switching: {},
+    contextParts: {},
+  }))
+
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  root.provide('ptcRuntime', {
+    language: 'typescript',
+    programFormat: 'function-body',
+    retainsState: false,
+    run: async () => ({ value: null, output: [] }),
+  })
+  await mountAgentLoopTestDependencies(root, { tools: { mode: 'ptc' } })
+  for (const name of ['read', 'bash', 'asset_catalog', 'asset_search']) {
+    root.tools.register({
+      name,
+      description: `${name} tool`,
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'string' }, render: (_a, v) => [{ type: 'text', text: String(v) }] },
+      execute: async () => 'ok',
+    })
+  }
+  await mountAgentLoopTestHarness(root)
+
+  const routes = {}
+  const hostCtx = fakeContext({
+    services: {
+      tools: root.tools,
+      llm: root.llm,
+      pluginInventory: { list: async () => ({ entries: [] }) },
+    },
+  })
+  hostCtx.tools = root.tools
+  hostCtx.connection = {
+    fetch: {
+      register(def) {
+        routes[def.path] = def
+        return () => {}
+      },
+    },
+  }
+  hostCtx.plugin = function (plugin, config) {
+    if (this && this !== hostCtx && this.tools && this.tools !== hostCtx.tools) {
+      let dispose
+      const ready = Promise.resolve().then(() => (typeof plugin?.apply === 'function' ? plugin.apply(this, config) : undefined)).then((res) => {
+        dispose = typeof res === 'function' ? res : res?.dispose
+      })
+      return {
+        await: () => ready,
+        dispose: async () => { await ready.catch(() => {}); await dispose?.() },
+      }
+    }
+    return root.plugin(plugin, config)
+  }
+  t.after(() => hostCtx.dispose())
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+  const agent = await root.agentLoop.create(SessionId('b1-s'), { provider: 'test', model: 'test' })
+  for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
+    await fn({ agent })
+  }
+
+  // Confirm we are genuinely running under a PTC root registry.
+  assert.deepEqual(root.tools.getAll(agent).map(def => def.name), ['run_code'])
+  const namesOf = () => root.tools.registrations.getAll(agent).map(def => def.name)
+  const beforeNames = namesOf()
+  assert.ok(beforeNames.includes('read'), 'workspace read must remain available with empty selected list under PTC')
+  assert.ok(beforeNames.includes('bash'), 'workspace bash must remain available with empty selected list under PTC')
+  assert.equal(beforeNames.includes('asset_catalog'), false)
+  assert.equal(beforeNames.includes('asset_search'), false)
+
+  const proposeTool = rt.teamTools.find(def => def.name === 'propose_bot_config')
+  const msg = await proposeTool.execute({
+    reason: 'Enable asset catalog tool',
+    changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog'] } },
+  }, { agent, callId: 'ptc-propose-1' })
+  assert.match(String(msg), /awaiting user approval/i)
+  const proposal = rt.state.configProposals.b1[0]
+
+  const res = await routes[ROUTE].fetch(new Request(`http://127.0.0.1${ROUTE}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ endpoint: 'bot-config-proposal-answer', payload: { id: proposal.id, approve: true } }),
+  }))
+  const json = await res.json()
+  assert.equal(json.ok, true)
+  assert.equal(json.value.applied, true)
+
+  const afterNames = namesOf()
+  assert.ok(afterNames.includes('read'))
+  assert.ok(afterNames.includes('bash'))
+  assert.ok(afterNames.includes('asset_catalog'), 'approved dsh:tool must become visible immediately under PTC')
+  assert.equal(afterNames.includes('asset_search'), false)
 })

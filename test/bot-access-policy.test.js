@@ -25,6 +25,8 @@ import {
 } from '../src/host/bot-access-policy.js'
 import { install as installAccessPolicy } from '../src/host/bot-access-policy.js'
 import { install as installStore } from '../src/host/store.js'
+import { buildTeamCapabilities } from '../src/host/team-capabilities.js'
+import { validateConfigProposalDshAccess } from '../src/host/tools.js'
 import { mountBotConnector } from '../src/host/bot-mcp.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -1398,4 +1400,81 @@ test('list_capabilities lists assignable DSH tools, selected IDs, and canonical 
   assert.match(listedAfter, /- asset_search — disabled \(disabled by team\) \[dsh:tool:asset_search\] — Search assets/)
   assert.match(listedAfter, /- docs — enabled \[dsh:mcp:docs\]/)
   assert.match(listedAfter, /- office — active \[dsh:skill:office\]/)
+})
+
+test('PTC root registry falls back to tools.registrations for list_capabilities, buildTeamCapabilities, and MCP snapshotting', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'dsb-ptc-caps-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['std'],
+    bots: {
+      std: {
+        id: 'std',
+        sessionId: 'std-s',
+        name: 'Asset Manager',
+        dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
+        createdAt: 1,
+      },
+    },
+    rooms: {},
+    capabilities: { items: {} },
+    exchanges: [],
+    exchangeTurns: {},
+    questions: {},
+  }))
+
+  const ptcTools = [
+    { name: 'asset_catalog', description: 'Catalog assets' },
+    { name: 'asset_search', description: 'Search assets' },
+    { name: 'read', description: 'Workspace read' },
+    { name: 'skill', description: 'Skill loader' },
+    { name: 'mcp__docs__search', description: 'Docs search' },
+  ]
+  const hostCtx = fakeContext({
+    services: {
+      pluginInventory: { list: async () => ({ entries: [] }) },
+      skills: {
+        list: async () => [
+          { name: 'asset-manager', description: 'Asset manager skill', invocation: { modelInvocable: true, userInvocable: true } },
+        ],
+      },
+      tools: {
+        getAll: () => [{ name: 'run_code', description: 'PTC container' }],
+        registrations: {
+          getAll: () => ptcTools,
+        },
+      },
+    },
+  })
+  t.after(() => hostCtx.dispose())
+
+  const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  await rt.load()
+
+  const listCapabilities = rt.teamTools.find(d => d.name === 'list_capabilities')
+  const listed = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
+  assert.match(listed, /- asset_catalog — disabled \(not selected\) \[dsh:tool:asset_catalog\] — Catalog assets/)
+  assert.match(listed, /- asset_search — disabled \(not selected\) \[dsh:tool:asset_search\] — Search assets/)
+  assert.match(listed, /- docs — disabled \[dsh:mcp:docs\]/)
+  assert.match(listed, /- asset-manager — disabled \(Skill is not selected for this Bot\) \[dsh:skill:asset-manager\]/)
+  assert.match(listed, /call propose_bot_config directly to show an inline approval card instead of only asking in text/)
+
+  const catalog = await buildTeamCapabilities(rt)
+  const ids = new Set(catalog.items.map(item => item.id))
+  assert.ok(ids.has('dsh:tool:asset_catalog'))
+  assert.ok(ids.has('dsh:tool:asset_search'))
+  assert.ok(ids.has('dsh:mcp:docs'))
+  assert.ok(ids.has('dsh:skill:asset-manager'))
+
+  const validated = validateConfigProposalDshAccess(
+    { selected: ['dsh:tool:asset_catalog', 'dsh:mcp:docs', 'dsh:skill:asset-manager'] },
+    { rt, current: rt.state.bots.std.dshAccess },
+  )
+  assert.deepEqual(validated.selected, [
+    'dsh:tool:asset_catalog',
+    'dsh:mcp:docs:mcp__docs__search',
+    'dsh:skill:asset-manager',
+  ])
 })

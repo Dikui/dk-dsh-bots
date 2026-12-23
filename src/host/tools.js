@@ -3076,9 +3076,65 @@ export function install(rt) {
     if (access.mode !== 'inherit' || access.skills === false || access.selected || state.capabilities?.disabledSkills?.length) return false
     return evaluateTool(rt, id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true
   }
-  const inheritedEntriesFor = (agent, servedReader) => {
+  const inheritedEntriesFor = (agent, servedReader, held) => {
     const scopedNames = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
-    if (scopedNames === undefined) return { scopedNames: undefined, entries: undefined }
+    if (scopedNames === undefined) {
+      const registrations = ctx?.tools?.registrations
+      if (typeof registrations?.getAll !== 'function') return { scopedNames: undefined, entries: undefined }
+      let regEntries
+      for (const attempt of [() => registrations.getAll(agent), () => registrations.getAll(undefined)]) {
+        try {
+          const listed = attempt()
+          if (Array.isArray(listed)) {
+            regEntries = listed
+            break
+          }
+        } catch { /* try unscoped fallback */ }
+      }
+      if (regEntries === undefined) return { scopedNames: undefined, entries: undefined }
+      let restrictable
+      if (typeof ctx.tools.names === 'function') {
+        try {
+          restrictable = ctx.tools.names(agent)?.restrictable
+        } catch { /* fall back to unscoped registrations below */ }
+      }
+      if (restrictable === undefined && held?.added?.size > 0) {
+        try {
+          const globalEntries = registrations.getAll(undefined)
+          if (Array.isArray(globalEntries)) {
+            restrictable = new Set(
+              globalEntries
+                .map(entry => entry?.name)
+                .filter(name => typeof name === 'string' && name !== ''),
+            )
+          }
+        } catch { /* best-effort inherited filter */ }
+      }
+      const names = new Set()
+      const entries = []
+      for (const entry of regEntries) {
+        const name = entry?.name
+        if (typeof name !== 'string' || name === '' || name === 'run_code') continue
+        if (restrictable !== undefined) {
+          if (!restrictable.has(name)) continue
+        } else if (held?.added?.has(name)) {
+          continue
+        }
+        if (names.has(name)) continue
+        names.add(name)
+        entries.push(entry)
+      }
+      const direct = supportsDirectGlobalLookup()
+      if (direct) {
+        for (const name of DELEGATABLE_GLOBAL_TOOLS) {
+          if (!names.has(name) && name !== 'run_code' && isDirectGlobalTool(name)) {
+            names.add(name)
+            entries.push({ name })
+          }
+        }
+      }
+      return { scopedNames: names, entries }
+    }
     const direct = supportsDirectGlobalLookup()
     let names = scopedNames
     if (direct) {
@@ -3135,7 +3191,7 @@ export function install(rt) {
       let isolatedNames
       if (!held.isolated && typeof agent.ctx?.tools?.restrict === 'function') {
         if (allowlistMode) {
-          const { scopedNames, entries } = inheritedEntriesFor(agent, servedReader)
+          const { scopedNames, entries } = inheritedEntriesFor(agent, servedReader, held)
           isolatedNames = scopedNames
           held.liftIsolation = runSelfToolOp(() => restrictBotTools(agent, entries, relayOnly, { rt, sessionId: id }))
           held.isolationMode = 'allow'
@@ -4405,7 +4461,7 @@ export function install(rt) {
         ...mcpLines,
         'DSH global skills:',
         ...skillLines,
-        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain).',
+        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain). In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text.',
       ].join('\n')
       return `${sharedSection}\n\n${dshSection}`
     },

@@ -124,16 +124,32 @@ function localizedTitle(meta) {
   return undefined
 }
 
+function isPtcContainerOnly(listed) {
+  return Array.isArray(listed)
+    && listed.length === 1
+    && listed[0] !== null
+    && typeof listed[0] === 'object'
+    && listed[0].name === 'run_code'
+}
+
 function readHostToolDefs(rt) {
   const tools = serviceOf(rt?.ctx, 'tools')
-  if (!tools || typeof tools.getAll !== 'function') return []
-  for (const attempt of [() => tools.getAll(), () => tools.getAll(undefined)]) {
-    try {
-      const listed = attempt()
-      if (Array.isArray(listed)) return listed
-    } catch { /* try the explicit-argument form once */ }
+  if (!tools) return []
+  const readFrom = (target) => {
+    if (!target || typeof target.getAll !== 'function') return undefined
+    for (const attempt of [() => target.getAll(), () => target.getAll(undefined)]) {
+      try {
+        const listed = attempt()
+        if (Array.isArray(listed)) return listed
+      } catch { /* try the explicit-argument form once */ }
+    }
+    return undefined
   }
-  return []
+  const direct = readFrom(tools)
+  if (direct !== undefined && !isPtcContainerOnly(direct)) return direct
+  const registered = readFrom(tools.registrations)
+  if (registered !== undefined) return registered
+  return direct ?? []
 }
 
 function skillDescription(item) {

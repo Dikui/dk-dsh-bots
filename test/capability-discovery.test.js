@@ -46,6 +46,10 @@ test('capability guidance orders enabled/catalog inspection before queries and r
   const line = discoveryLine(full('worker'))[0]
   assert.match(line, /enabled capabilities.*own catalog.*use_pack.*empty catalog.*list_capabilities/)
   assert.match(line, /visible, allowed, unmounted capabilities.*required permissions/)
+  assert.match(line, /propose_bot_config with changes\.dshAccess\.selected/)
+  assert.match(line, /\[dsh:\.\.\.\] IDs/)
+  assert.match(line, /attach_capability/)
+  assert.match(line, /group chat or background task, recommend them in text/)
   assert.match(line, /suggest creating a reusable skill/)
   assert.match(line, /Do not repeat rejected suggestions/)
 })
@@ -55,6 +59,21 @@ test('capability guidance requires explicit human approval for persistent change
   t.after(() => ctx.dispose())
   const line = discoveryLine(full('worker'))[0]
   assert.match(line, /Persistent capability changes require explicit user approval/)
+  assert.match(line, /text recommendation alone is not authorization/)
+})
+
+test('update_bot rule routes persistent folder and access changes through propose_bot_config', (t) => {
+  const { ctx, full } = start()
+  t.after(() => ctx.dispose())
+  for (const id of ['main', 'worker']) {
+    const updateLine = full(id).split('\n').find(line => line.startsWith('- update_bot changes your own settings'))
+    assert.ok(updateLine, `${id} should include update_bot rule`)
+    assert.match(updateLine, /propose_bot_config/)
+    assert.match(updateLine, /workDir/)
+    assert.match(updateLine, /extraDirs/)
+    assert.match(updateLine, /dshAccess/)
+  }
+  assert.match(full('main'), /Use update_bot to rename a Bot.*use propose_bot_config for persistent working folder/)
 })
 
 test('non-Bot sessions do not get capability discovery guidance', (t) => {

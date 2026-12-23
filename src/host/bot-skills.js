@@ -339,6 +339,12 @@ export function installBotSkills(rt) {
       if (!usesNativeSkillTool(id) && scope.childSkills) {
         await refreshScopedCatalog(id, agent, scope.childSkills)
       }
+    } else {
+      void scope.ready.then(() => {
+        if (!scope.disposed && scopes.get(id) === scope && !usesNativeSkillTool(id) && scope.childSkills) {
+          return refreshScopedCatalog(id, agent, scope.childSkills)
+        }
+      }).catch(() => {})
     }
   }
 
