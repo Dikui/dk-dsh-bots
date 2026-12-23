@@ -1516,24 +1516,29 @@ export function install(rt) {
     return stopped
   }
 
-  // The phone's Stop for a Bot's own-chat turn: end the running turn and any subagents.
-  async function stopChat(botId) {
-    await rt.load()
-    const sessionId = rt.chatOf(botId)
-    if (sessionId === undefined) return false
+  async function stopSession(sessionId, { stopJobs = false, reason } = {}) {
+    if (typeof sessionId !== 'string' || sessionId === '') return false
     const rawParent = captureTurnIdentity(sessionId)
     const parentTarget = rawParent !== undefined && rawParent.turn !== rt.effortReplayTurn?.(sessionId)
       ? rawParent
       : undefined
     const stoppedReplay = rt.cancelEffortReplay?.(sessionId)
     const subRunning = hasSubagents?.(sessionId) === true
+    const errors = []
+    let replayStopped = false
+    let stoppedAny = false
     if (parentTarget === undefined && !subRunning) {
-      const errors = []
-      let replayStopped = false
       try {
         replayStopped = (await stoppedReplay) === true
       } catch (error) {
         errors.push(error)
+      }
+      if (stopJobs) {
+        try {
+          if ((await rt.stopSessionJobs?.(sessionId, reason)) === true) stoppedAny = true
+        } catch (error) {
+          errors.push(error)
+        }
       }
       try {
         await flushPendingSubagentInboxes(sessionId)
@@ -1545,16 +1550,15 @@ export function install(rt) {
         try {
           await ensureSessionInboxFlushed(ctx, liveAgent.session, {
             markDirty: false,
-            label: `cancelled chat inbox for ${sessionId}`,
+            label: `cancelled session inbox for ${sessionId}`,
           })
         } catch (error) {
           errors.push(error)
         }
       }
       if (errors.length > 0) throw errors[0]
-      return replayStopped
+      return replayStopped || stoppedAny
     }
-    const errors = []
     let parentSession = liveAgentInMemory(sessionId)?.session
     if (parentTarget !== undefined) {
       let agent = liveAgentInMemory(sessionId)
@@ -1569,12 +1573,20 @@ export function install(rt) {
           markSessionInboxDirty(agent.session)
         }
         parentSession = agent.session ?? parentSession
+        stoppedAny = true
       }
     }
     try {
       await stopSubagents(sessionId)
     } catch (error) {
       errors.push(error)
+    }
+    if (stopJobs) {
+      try {
+        await rt.stopSessionJobs?.(sessionId, reason)
+      } catch (error) {
+        errors.push(error)
+      }
     }
     try {
       await stoppedReplay
@@ -1586,14 +1598,128 @@ export function install(rt) {
       try {
         await ensureSessionInboxFlushed(ctx, flushSession, {
           markDirty: false,
-          label: `cancelled chat inbox for ${sessionId}`,
+          label: `cancelled session inbox for ${sessionId}`,
         })
       } catch (error) {
         errors.push(error)
       }
     }
     if (errors.length > 0) throw errors[0]
-    return true
+    return true || stoppedAny
+  }
+
+  // The phone's Stop for a Bot's own-chat turn: end the running turn and any subagents.
+  async function stopChat(botId) {
+    await rt.load()
+    const sessionId = rt.chatOf(botId)
+    if (sessionId === undefined) return false
+    return stopSession(sessionId)
+  }
+
+  // Precise tree-scoped cancellation for an external root run (never touches desktop chat
+  // or unrelated external threads). Records a runId tombstone first so late admissions for
+  // queued/not-yet-admitted runs are rejected, marks `stopping` before stopping sessions,
+  // and only transitions to `stopped` once every descendant execution confirms halted.
+  async function cancelExternalRun({ runId, rootWorkId, expectedSessionId, reason = 'Cancelled' } = {}) {
+    await rt.load()
+    const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (!coordDb || coordDb.readonly || coordDb.isClosed?.()) {
+      return { ok: false, status: 'unavailable', reason: 'coord_db_unavailable', runId, rootWorkId }
+    }
+    const root = (typeof rootWorkId === 'string' && rootWorkId !== '' ? coordDb.getWork?.(rootWorkId) : undefined)
+      ?? (typeof runId === 'string' && runId !== '' ? coordDb.getWorkByExternalRunId?.(runId) : undefined)
+    if (!root) {
+      if (runId || rootWorkId) {
+        coordDb.recordExternalCancelTombstone?.(runId, rootWorkId)
+      }
+      return {
+        ok: true,
+        cancelled: true,
+        tombstoned: true,
+        status: 'stopped',
+        runId: runId ?? null,
+        rootWorkId: rootWorkId ?? null,
+      }
+    }
+    if (root.originKind !== 'external' || root.workId !== root.rootWorkId) {
+      throw Object.assign(new Error(`Work ${root.workId} is not an external root work`), { code: 'bot/refused' })
+    }
+    const treeWorks = coordDb.listExternalTreeWorks?.(root.workId) ?? [root]
+    const sessionIds = new Set()
+    for (const w of treeWorks) {
+      if (typeof w.sessionId === 'string' && w.sessionId !== '') sessionIds.add(w.sessionId)
+    }
+    const relatedThreadSids = new Set()
+    for (const ext of Object.values(rt.state?.externalSessions ?? {})) {
+      if (!ext || typeof ext !== 'object') continue
+      if (ext.rootWorkId === root.workId || (root.logicalAddress && `ext:${ext.threadId}` === root.logicalAddress)) {
+        if (typeof ext.sessionId === 'string' && ext.sessionId !== '') {
+          relatedThreadSids.add(ext.sessionId)
+          if (ext.archivedAt == null) sessionIds.add(ext.sessionId)
+        }
+        for (const seg of Array.isArray(ext.segments) ? ext.segments : []) {
+          if (typeof seg?.sessionId === 'string' && seg.sessionId !== '') relatedThreadSids.add(seg.sessionId)
+        }
+      }
+    }
+    if (typeof expectedSessionId === 'string' && expectedSessionId !== ''
+      && !sessionIds.has(expectedSessionId) && !relatedThreadSids.has(expectedSessionId)) {
+      throw Object.assign(
+        new Error(`expectedSessionId ${expectedSessionId} does not belong to external run ${root.externalRunId ?? runId}`),
+        { code: 'bot/conflict' },
+      )
+    }
+    if (runId || rootWorkId) {
+      coordDb.recordExternalCancelTombstone?.(runId ?? root.externalRunId ?? undefined, root.workId)
+    }
+    const existingTerminal = ['done', 'failed', 'stopped'].includes(root.status)
+    if (existingTerminal) {
+      const snap = coordDb.getExternalRunSnapshots?.([root.externalRunId ?? runId])?.[0]
+      return {
+        ok: true,
+        alreadyTerminal: true,
+        status: root.status === 'done' ? 'completed' : root.status,
+        runId: root.externalRunId ?? runId ?? null,
+        rootWorkId: root.workId,
+        snapshot: snap,
+      }
+    }
+    const marked = coordDb.markExternalRootStopping?.(root.workId, { reason })
+    if (marked?.snapshot) rt.emitExternalRunChanged?.(marked.snapshot)
+
+    const errors = []
+    for (const sid of sessionIds) {
+      // Never target a desktop foreground session even if a corrupted row referenced one.
+      if (rt.chatOwners?.has?.(sid) && !rt.externalOwners?.has?.(sid)) continue
+      try {
+        await stopSession(sid, { stopJobs: true, reason })
+      } catch (error) {
+        errors.push({ sessionId: sid, error })
+      }
+    }
+    if (errors.length > 0) {
+      const snap = coordDb.evaluateExternalRootTransition?.(root.workId, { confirmAllStopped: false, reason })?.snapshot
+      if (snap) rt.emitExternalRunChanged?.(snap)
+      return {
+        ok: false,
+        cancelled: false,
+        status: 'stopping',
+        runId: root.externalRunId ?? runId ?? null,
+        rootWorkId: root.workId,
+        errors: errors.map(item => ({ sessionId: item.sessionId, message: item.error?.message ?? String(item.error) })),
+        snapshot: snap,
+      }
+    }
+    const finalized = coordDb.evaluateExternalRootTransition?.(root.workId, { confirmAllStopped: true, reason })
+    if (finalized?.snapshot) rt.emitExternalRunChanged?.(finalized.snapshot)
+    return {
+      ok: true,
+      cancelled: true,
+      status: finalized?.status ?? 'stopped',
+      runId: root.externalRunId ?? runId ?? null,
+      rootWorkId: root.workId,
+      snapshot: finalized?.snapshot,
+    }
   }
 
   const handingBack = new Map()
@@ -4144,5 +4270,5 @@ export function install(rt) {
 
   const callSeq = (sessionId, callId) => live.get(sessionId)?.calls?.get(callId)?.seq
 
-  Object.assign(rt, { live, liveOf, latestTurnOf: id => latestTurns.get(id), hasPendingHandback, roomWaiters, roomProgress, roomInbox, activityView, workView, roomWorkView, turnsView, steeredView, callDetail, callSeq, doingOf, noteLocalAgentEvent, stopRoomTurn, stopChat, stopSubagent, releaseBot, forgetSessionTurn, unblockBots, dismissBlocked, resumeBot, clearLostUserPrompt, withLostPromptRecovery, markSteerCut, clearActivity: id => setActivity(id, undefined), hasSubagents, subagentsForWork, descendantSubagentIds, stopSubagents, suppressToolJobs, stopSessionJobs, adoptLiveTurnMaps, isHiddenBotWorkTurn, checkRunawayBeforeStep, carryRunawayGuard, clearRunawayGuard })
+  Object.assign(rt, { live, liveOf, latestTurnOf: id => latestTurns.get(id), hasPendingHandback, roomWaiters, roomProgress, roomInbox, activityView, workView, roomWorkView, turnsView, steeredView, callDetail, callSeq, doingOf, noteLocalAgentEvent, stopRoomTurn, stopSession, stopChat, cancelExternalRun, stopSubagent, releaseBot, forgetSessionTurn, unblockBots, dismissBlocked, resumeBot, clearLostUserPrompt, withLostPromptRecovery, markSteerCut, clearActivity: id => setActivity(id, undefined), hasSubagents, subagentsForWork, descendantSubagentIds, stopSubagents, suppressToolJobs, stopSessionJobs, adoptLiveTurnMaps, isHiddenBotWorkTurn, checkRunawayBeforeStep, carryRunawayGuard, clearRunawayGuard })
 }

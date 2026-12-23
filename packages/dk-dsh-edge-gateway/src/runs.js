@@ -1,281 +1,958 @@
-// Run coordinator: Idempotency-Key replay, daily/concurrency quotas, single-step inline
-// image validation, short synchronous wait (`waitMs`), async `runId` fallback, and push
-// suppression when results were already delivered synchronously.
-import { randomBytes, randomUUID } from 'node:crypto'
+// Run coordinator for pure Remote MCP (v2.3 §4.3):
+// - Deterministic rootWorkId = 'w_ext_' + runId (zero active[0] fallback)
+// - Subscribe BEFORE initial getExternalRunSnapshots reconciliation + stateVersion merge
+// - Separate subActor from root sessionId/sessionEpoch
+// - Separate quotas: ONLY new send_message consumes daily/concurrent quota
+// - answer_input persists status='pending' receipt before host answerExternalQuestion
+// - B3 post-short-wait re-verification of user/token/grant/externalAccess/!isMain
+// - Lease generation guard before every async write
+import { createHash, randomBytes } from 'node:crypto'
+import { ACTIVE_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './store.js'
 
 export const DEFAULT_WAIT_MS = 12_000
 export const MAX_WAIT_MS = 25_000
-const MAX_INLINE_IMAGE_BYTES = 4 * 1024 * 1024
-const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-const TERMINAL_STATUSES = new Set(['completed', 'failed', 'stopped'])
+const ACTIVE_STATUSES = new Set(ACTIVE_RUN_STATUSES)
+const TERMINAL_STATUSES = new Set(TERMINAL_RUN_STATUSES)
+const EARLY_RETURN_STATUSES = new Set([
+  ...TERMINAL_STATUSES,
+  'needs_input',
+  'waiting_approval',
+  'paused_verification',
+])
 const DAY_MS = 24 * 60 * 60 * 1000
+const IDEM_TTL_MS = 24 * 60 * 60 * 1000
+const MAX_THREAD_KEY_LEN = 128
 
-const newRunId = () => `run_${randomBytes(6).toString('hex')}`
+const newRunId = () => `run_${randomBytes(8).toString('hex')}`
+const newThreadId = () => `thr_${randomBytes(8).toString('hex')}`
+const makeRootWorkId = runId => `w_ext_${runId}`
 
-function gatewayError(status, code, message) {
-  return Object.assign(new Error(message), { status, code })
+function sha256Json(obj) {
+  return createHash('sha256').update(JSON.stringify(obj), 'utf8').digest('hex')
 }
 
-function decodeCanonicalImageBase64(raw) {
-  if (typeof raw !== 'string') return { invalid: true }
-  const cleaned = raw.trim().replace(/^data:[^;]+;base64,/, '')
-  if (cleaned === '' || cleaned.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned)) {
-    return { invalid: true }
+export function normalizeThreadKey(raw) {
+  if (raw === undefined || raw === null || raw === '') return 'default'
+  if (typeof raw !== 'string') {
+    throw gatewayError(400, 'edge/invalid-thread-key', 'thread_key must be a string.')
   }
-  const bytes = Buffer.from(cleaned, 'base64')
-  if (bytes.length === 0) return { invalid: true }
-  if (bytes.length > MAX_INLINE_IMAGE_BYTES) return { tooLarge: true }
-  return { data: cleaned, size: bytes.length }
+  const trimmed = raw.trim()
+  if (trimmed === '') return 'default'
+  if (trimmed.length > MAX_THREAD_KEY_LEN || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw gatewayError(400, 'edge/invalid-thread-key', 'thread_key is invalid or too long.')
+  }
+  return trimmed
 }
 
-function formatRunResponse(run) {
-  const base = {
+export function normalizeIdempotencyKey(raw) {
+  if (raw === undefined || raw === null || raw === '') return null
+  if (typeof raw !== 'string') {
+    throw gatewayError(400, 'edge/invalid-idempotency-key', 'idempotency_key must be a string.')
+  }
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  if (trimmed.length > 200 || /[\x00-\x1f\x7f]/.test(trimmed)) {
+    throw gatewayError(400, 'edge/invalid-idempotency-key', 'idempotency_key is invalid or too long.')
+  }
+  return trimmed
+}
+
+export function sendPayloadHash({ botId, threadKey, text }) {
+  return sha256Json({ scope: 'send_message', botId, threadKey, text })
+}
+
+export function answerPayloadHash({ runId, waitId, version, answer }) {
+  return sha256Json({ scope: 'answer_input', runId, waitId, version, answer })
+}
+
+function makeAnswerOpId(userId, idempotencyKey) {
+  if (idempotencyKey) {
+    const digest = createHash('sha256').update(`${userId}:answer_input:${idempotencyKey}`, 'utf8').digest('hex').slice(0, 24)
+    return `op_ans_${digest}`
+  }
+  return `op_ans_${randomBytes(12).toString('hex')}`
+}
+
+function gatewayError(status, code, message, extra = {}) {
+  return Object.assign(new Error(message), { status, code, ...extra })
+}
+
+function leaseLostError(message = 'Gateway write lease is no longer active.') {
+  return gatewayError(503, 'ELOCKLOST', message)
+}
+
+function normalizeHostStatus(raw) {
+  if (raw === 'done') return 'completed'
+  if (typeof raw === 'string' && (ACTIVE_STATUSES.has(raw) || TERMINAL_STATUSES.has(raw))) return raw
+  return null
+}
+
+function formatRunBody(run, { replayed = false } = {}) {
+  const out = {
     status: run.status,
-    runId: run.runId,
-    botId: run.botId,
-    botName: run.botName,
+    run_id: run.runId,
+    thread_id: run.threadId,
+    root_work_id: run.rootWorkId,
+    bot_id: run.botId,
+    bot_name: run.botName,
+    state_version: run.stateVersion ?? 0,
+    ...(replayed ? { replayed: true } : {}),
   }
   if (run.status === 'completed') {
-    return { ...base, reply: run.replyText, ...(run.cursor ? { cursor: run.cursor } : {}) }
+    out.reply = run.replyText ?? ''
+    if (run.cursor) out.cursor = run.cursor
+  } else if (run.status === 'failed') {
+    out.error = run.error?.message ?? 'Turn failed'
+    if (run.error?.code) out.error_code = run.error.code
+  } else if (run.status === 'stopped') {
+    if (run.replyText) out.reply = run.replyText
+  } else if (run.status === 'needs_input' && run.needsInput) {
+    out.needs_input = run.needsInput
+  } else if (run.status === 'waiting_approval' && run.approvalSummary) {
+    out.approval_summary = run.approvalSummary
+  } else if (run.status === 'paused_verification' && run.approvalSummary) {
+    out.approval_summary = run.approvalSummary
   }
-  if (run.status === 'failed') {
-    return { ...base, error: run.error?.message ?? 'Turn failed', ...(run.error?.code ? { errorCode: run.error.code } : {}) }
-  }
-  if (run.status === 'stopped') {
-    return { ...base, reply: run.replyText, message: '任务已取消' }
-  }
-  return { ...base, message: '正在后台继续处理，完成后会推送通知' }
+  return out
 }
 
-export function createRunCoordinator({ store, backend, pushDispatcher, sharedBotIds = new Set() }) {
-  const sharedBotSet = sharedBotIds instanceof Set ? sharedBotIds : new Set(Array.isArray(sharedBotIds) ? sharedBotIds : [])
+export function createRunCoordinator({
+  store,
+  auth,
+  backend,
+  lease,
+  isActive = () => true,
+  now = Date.now,
+  warn = () => {},
+}) {
   const waiters = new Map() // runId -> { resolve, timer }
-  const returnedSync = new Set() // runId set where the client already received the terminal response
+  const inFlightDispatch = new Set() // runIds currently inside backend.sendExternalMessage
+  const gapRunIds = new Set() // runIds flagged for snapshot catch-up due to version gap
+  const eventBuffer = []
+  let reconcilingInitial = true
+  let disposed = false
 
-  const resolveWaiter = (run) => {
+  const assertLease = (context) => {
+    if (disposed || !isActive() || store.isClosed?.()) {
+      throw leaseLostError()
+    }
+    if (typeof backend.assertWriteLease === 'function') {
+      try {
+        backend.assertWriteLease(lease, context)
+      } catch (err) {
+        const code = err?.code === 'bot/read-only' ? 'bot/read-only' : 'ELOCKLOST'
+        throw gatewayError(503, code, err?.message ?? 'Gateway write lease lost.')
+      }
+    }
+  }
+
+  const resolveWaiter = (run, aborted = false) => {
     const waiter = waiters.get(run.runId)
     if (!waiter) return false
     waiters.delete(run.runId)
     clearTimeout(waiter.timer)
-    returnedSync.add(run.runId)
-    waiter.resolve(run)
+    waiter.resolve(aborted ? { aborted: true } : { run })
     return true
   }
 
-  const settleRun = (run, patch) => {
-    const updated = store.updateRun(run.runId, patch)
-    if (!updated) return
-    const deliveredSync = resolveWaiter(updated)
-    if (!deliveredSync && !returnedSync.has(updated.runId) && (updated.status === 'completed' || updated.status === 'failed')) {
-      void pushDispatcher?.notifyRunTerminal(updated)
-    }
-    if (deliveredSync) returnedSync.delete(updated.runId)
+  const settlePendingSendReceipt = (run) => {
+    if (!TERMINAL_STATUSES.has(run.status)) return
+    store.settleIdempotencyByResource({
+      userId: run.userId,
+      scope: 'send_message',
+      resourceId: run.runId,
+      responseStatus: run.status === 'failed' ? 502 : 200,
+      response: formatRunBody(run),
+    })
   }
 
-  const matchRunForEvent = (event) => {
-    if (Array.isArray(event.requestIds)) {
-      for (const reqId of event.requestIds) {
-        const matched = store.getRunByRequestId(reqId)
-        if (matched && !TERMINAL_STATUSES.has(matched.status)) return matched
-      }
-    }
-    const active = store.listActiveRunsByBot(event.botId)
-    if (Number.isInteger(event.turn)) {
-      const byTurn = active.find(run => run.turn === event.turn)
-      if (byTurn) return byTurn
-    }
-    return active[0] ?? null
-  }
+  const applyHostUpdate = (payload) => {
+    if (disposed || !isActive() || store.isClosed?.()) return null
+    if (!payload || typeof payload !== 'object') return null
+    const runId = typeof payload.runId === 'string' ? payload.runId : null
+    if (!runId) return null
 
-  const offBackend = backend.subscribe((event) => {
-    if (!event || typeof event !== 'object') return
-    if (event.type === 'turn.started') {
-      const run = matchRunForEvent(event)
-      if (run) {
-        store.updateRun(run.runId, {
-          status: 'running',
-          sessionId: event.sessionId ?? null,
-          turn: Number.isInteger(event.turn) ? event.turn : null,
-        })
-      }
-      return
+    // Strictly match by runId (and verify rootWorkId when supplied); zero active[0] fallback.
+    const existing = store.getRun(runId)
+    if (!existing || existing.legacyReadonly) return null
+    if (payload.rootWorkId && existing.rootWorkId && payload.rootWorkId !== existing.rootWorkId) {
+      return null
     }
-    if (event.type === 'turn.completed' || event.type === 'turn.failed' || event.type === 'turn.stopped') {
-      const run = matchRunForEvent(event)
-      if (!run) return
-      const status = event.type === 'turn.completed'
-        ? 'completed'
-        : event.type === 'turn.stopped'
-          ? 'stopped'
-          : 'failed'
-      const cursor = event.sessionId && Number.isInteger(event.seq)
-        ? Buffer.from(JSON.stringify({ s: event.sessionId, q: event.seq }), 'utf8').toString('base64url')
-        : null
-      settleRun(run, {
-        status,
-        sessionId: event.sessionId ?? null,
-        turn: Number.isInteger(event.turn) ? event.turn : null,
-        replyText: typeof event.reply === 'string' ? event.reply : '',
-        cursor,
-        error: status === 'failed' ? (event.error ?? { code: 'turn/failed', message: 'Turn failed' }) : null,
+
+    // Handle host confirming an undispatched queued run is missing and invalidated.
+    if (payload.missing === true && payload.invalidated === true) {
+      if (existing.status !== 'queued' || inFlightDispatch.has(runId)) return existing
+      try { assertLease('reconcile-missing') } catch { return null }
+      const updated = store.updateRun(runId, {
+        status: 'failed',
+        needsInput: null,
+        approvalSummary: null,
+        error: { code: 'edge/undispatched-lost', message: 'Run was not admitted by host and request expired.' },
+      })
+      if (updated) {
+        gapRunIds.delete(runId)
+        settlePendingSendReceipt(updated)
+        resolveWaiter(updated)
+      }
+      return updated
+    }
+
+    const incomingVersion = Number.isInteger(payload.stateVersion) ? payload.stateVersion : null
+    const currentVersion = Number.isInteger(existing.stateVersion) ? existing.stateVersion : 0
+    if (incomingVersion !== null) {
+      if (incomingVersion < currentVersion) return existing
+      if (incomingVersion > currentVersion + 1) {
+        gapRunIds.add(runId)
+        void catchUpRun(runId)
+      }
+    }
+
+    const nextStatus = normalizeHostStatus(payload.status) ?? existing.status
+
+    // Terminal immutability: once completed/failed/stopped, reject non-terminal reversions
+    // and reject missing or non-increasing stateVersion updates.
+    if (TERMINAL_STATUSES.has(existing.status)) {
+      if (!TERMINAL_STATUSES.has(nextStatus) || incomingVersion === null || incomingVersion <= currentVersion) {
+        return existing
+      }
+    }
+
+    // Keep subActor strictly separate from root sessionId/sessionEpoch.
+    const hasSubActor = Boolean(payload.subActor && typeof payload.subActor === 'object')
+    const rootSessionId = typeof payload.rootSessionId === 'string' && payload.rootSessionId !== ''
+      ? payload.rootSessionId
+      : (!hasSubActor && typeof payload.sessionId === 'string' && payload.sessionId !== '' ? payload.sessionId : undefined)
+    const rootSessionEpoch = Number.isInteger(payload.rootSessionEpoch)
+      ? payload.rootSessionEpoch
+      : (!hasSubActor && Number.isInteger(payload.sessionEpoch) ? payload.sessionEpoch : undefined)
+
+    const patch = {
+      status: nextStatus,
+      ...(incomingVersion !== null ? { stateVersion: incomingVersion } : {}),
+      ...(rootSessionId !== undefined ? { sessionId: rootSessionId } : {}),
+      ...(rootSessionEpoch !== undefined ? { sessionEpoch: rootSessionEpoch } : {}),
+      ...(Number.isInteger(payload.turn) ? { turn: payload.turn } : {}),
+    }
+
+    if (typeof payload.reply === 'string') patch.replyText = payload.reply
+    else if (typeof payload.replyText === 'string') patch.replyText = payload.replyText
+    if (typeof payload.cursor === 'string') patch.cursor = payload.cursor
+    if (payload.error !== undefined) patch.error = payload.error
+
+    if (TERMINAL_STATUSES.has(nextStatus)) {
+      patch.needsInput = null
+      patch.approvalSummary = null
+      if (nextStatus !== 'failed' && payload.error === undefined) patch.error = null
+    } else if (nextStatus === 'needs_input') {
+      if (payload.needsInput !== undefined) patch.needsInput = payload.needsInput
+      patch.approvalSummary = null
+    } else if (nextStatus === 'waiting_approval' || nextStatus === 'paused_verification') {
+      if (payload.approvalSummary !== undefined) patch.approvalSummary = payload.approvalSummary
+      if (payload.needsInput === undefined) patch.needsInput = null
+      else patch.needsInput = payload.needsInput
+    } else {
+      if (payload.needsInput !== undefined) patch.needsInput = payload.needsInput
+      else patch.needsInput = null
+      if (payload.approvalSummary !== undefined) patch.approvalSummary = payload.approvalSummary
+      else patch.approvalSummary = null
+    }
+
+    try { assertLease('apply-host-update') } catch { return null }
+
+    const res = store.updateRun(runId, patch, { onlyIfNewerVersion: true })
+    if (!res || res.stale) return res?.run ?? existing
+    const updated = res.run
+
+    if (incomingVersion !== null) gapRunIds.delete(runId)
+
+    if ((rootSessionId !== undefined || rootSessionEpoch !== undefined) && updated.threadId) {
+      store.updateThread(updated.threadId, {
+        ...(rootSessionId !== undefined ? { sessionId: rootSessionId } : {}),
+        ...(rootSessionEpoch !== undefined ? { sessionEpoch: rootSessionEpoch } : {}),
       })
     }
+
+    if (TERMINAL_STATUSES.has(updated.status)) {
+      settlePendingSendReceipt(updated)
+    }
+    if (EARLY_RETURN_STATUSES.has(updated.status)) {
+      resolveWaiter(updated)
+    }
+    return updated
+  }
+
+  const normalizeSnapshotBatch = (raw, requestedRunIds) => {
+    const snapshots = []
+    const missingSet = new Set()
+    const invalidatedSet = new Set()
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (item && typeof item === 'object' && typeof item.runId === 'string') {
+          snapshots.push(item)
+          if (item.missing === true) missingSet.add(item.runId)
+          if (item.invalidated === true) invalidatedSet.add(item.runId)
+        }
+      }
+    } else if (raw && typeof raw === 'object') {
+      const list = Array.isArray(raw.snapshots) ? raw.snapshots : []
+      for (const item of list) {
+        if (item && typeof item === 'object' && typeof item.runId === 'string') {
+          snapshots.push(item)
+        }
+      }
+      if (Array.isArray(raw.missingRunIds)) for (const id of raw.missingRunIds) missingSet.add(id)
+      if (Array.isArray(raw.invalidatedRunIds)) for (const id of raw.invalidatedRunIds) invalidatedSet.add(id)
+    }
+    return { snapshots, missingSet, invalidatedSet, requestedRunIds }
+  }
+
+  const catchUpRun = async (runId) => {
+    if (disposed || !isActive() || typeof backend.getExternalRunSnapshots !== 'function') return null
+    try {
+      const raw = await backend.getExternalRunSnapshots([runId])
+      if (disposed || !isActive()) return null
+      const { snapshots, missingSet, invalidatedSet } = normalizeSnapshotBatch(raw, [runId])
+      for (const snap of snapshots) {
+        if (snap.runId !== runId) continue
+        applyHostUpdate(snap)
+      }
+      if (missingSet.has(runId) && invalidatedSet.has(runId)) {
+        applyHostUpdate({ runId, missing: true, invalidated: true })
+      }
+    } catch (err) {
+      warn('edge-gateway: snapshot catch-up failed for %s: %s', runId, err?.message ?? err)
+    }
+    return store.isClosed?.() ? null : store.getRun(runId)
+  }
+
+  // Subscribe BEFORE taking initial snapshot so no transition is missed.
+  const offBackend = backend.subscribe?.((event) => {
+    if (disposed || !isActive()) return
+    if (!event || typeof event !== 'object' || typeof event.runId !== 'string') return
+    if (reconcilingInitial) {
+      eventBuffer.push(event)
+      return
+    }
+    applyHostUpdate(event)
   })
 
-  async function startTurn({
-    user,
-    botId,
-    botName,
-    text = '',
-    mode = 'queue',
-    imageBase64,
-    imageMime,
-    waitMs = DEFAULT_WAIT_MS,
-    idempotencyKey,
-  }) {
-    const cleanKey = typeof idempotencyKey === 'string' && idempotencyKey.trim() !== ''
-      ? idempotencyKey.trim().slice(0, 200)
-      : null
-
-    if (cleanKey) {
-      const existing = store.getRunByIdempotency(user.id, cleanKey)
-      if (existing) {
-        if (existing.botId !== botId) {
-          throw gatewayError(409, 'edge/idempotency-conflict', 'Idempotency-Key was already used for another Bot.')
-        }
-        return {
-          httpStatus: TERMINAL_STATUSES.has(existing.status) ? 200 : 202,
-          body: formatRunResponse(existing),
-          replayed: true,
+  const reconcileInitial = async () => {
+    if (disposed || !isActive()) return
+    try {
+      if (typeof backend.getExternalRunSnapshots === 'function') {
+        const active = store.listNonTerminalRuns()
+        if (active.length > 0) {
+          const runIds = active.map(r => r.runId)
+          const raw = await backend.getExternalRunSnapshots(runIds)
+          if (disposed || !isActive()) return
+          const { snapshots, missingSet, invalidatedSet } = normalizeSnapshotBatch(raw, runIds)
+          for (const snap of snapshots) {
+            applyHostUpdate(snap)
+          }
+          for (const runId of missingSet) {
+            if (invalidatedSet.has(runId)) {
+              applyHostUpdate({ runId, missing: true, invalidated: true })
+            }
+          }
         }
       }
-    }
-
-    if (user.maxConcurrentRuns !== 0) {
-      const maxConcurrent = Number.isInteger(user.maxConcurrentRuns) && user.maxConcurrentRuns > 0 ? user.maxConcurrentRuns : 4
-      const activeCount = store.countActiveRunsByUser(user.id)
-      if (activeCount >= maxConcurrent) {
-        throw gatewayError(429, 'edge/concurrency-limit', 'Too many concurrent runs in progress.')
+    } catch (err) {
+      warn('edge-gateway: initial snapshot reconciliation failed: %s', err?.message ?? err)
+    } finally {
+      reconcilingInitial = false
+      const buffered = eventBuffer.splice(0)
+      for (const ev of buffered) {
+        applyHostUpdate(ev)
       }
     }
-    if (user.dailyQuota !== 0) {
-      const dailyQuota = Number.isInteger(user.dailyQuota) && user.dailyQuota > 0 ? user.dailyQuota : 200
-      const dayCount = store.countRunsByUserSince(user.id, Date.now() - DAY_MS)
-      if (dayCount >= dailyQuota) {
-        throw gatewayError(429, 'edge/daily-quota', 'Daily quota exceeded.')
+  }
+
+  const ready = reconcileInitial()
+
+  const reverifyOrThrow = async ({ userId, tokenId, botId }) => {
+    assertLease('reverify-access')
+    const check = await auth.recheckAccess({ userId, tokenId, botId, backend })
+    if (!check.ok) {
+      throw gatewayError(check.status, check.code, check.message)
+    }
+    assertLease('reverify-post')
+    return check
+  }
+
+  const ensureThread = async ({ user, bot, threadKey }) => {
+    let thread = store.getActiveThread(user.id, bot.id, threadKey)
+    if (thread) return thread
+    assertLease('ensure-thread')
+    const candidateId = newThreadId()
+    const ensured = typeof backend.ensureExternalThread === 'function'
+      ? await backend.ensureExternalThread({ threadId: candidateId, botId: bot.id, callerId: user.id, threadKey })
+      : { threadId: candidateId, sessionId: null, sessionEpoch: 0 }
+    assertLease('persist-thread')
+    const finalThreadId = typeof ensured?.threadId === 'string' && ensured.threadId !== '' ? ensured.threadId : candidateId
+    const existing = store.getActiveThread(user.id, bot.id, threadKey)
+    if (existing) {
+      if (ensured?.sessionId || Number.isInteger(ensured?.sessionEpoch)) {
+        return store.updateThread(existing.threadId, {
+          sessionId: ensured.sessionId ?? null,
+          sessionEpoch: Number.isInteger(ensured.sessionEpoch) ? ensured.sessionEpoch : null,
+        })
       }
+      return existing
     }
-
-    const cleanText = typeof text === 'string' ? text.trim() : ''
-    const images = []
-    if (imageBase64 !== undefined && imageBase64 !== null && imageBase64 !== '') {
-      const mime = String(imageMime ?? 'image/jpeg').trim().toLowerCase()
-      if (!ALLOWED_IMAGE_MIMES.has(mime)) {
-        throw gatewayError(400, 'edge/invalid-image', 'Unsupported imageMime.')
-      }
-      const decoded = decodeCanonicalImageBase64(imageBase64)
-      if (decoded.tooLarge) throw gatewayError(413, 'edge/image-too-large', 'Inline image exceeds 4 MB limit.')
-      if (decoded.invalid) throw gatewayError(400, 'edge/invalid-image', 'Invalid imageBase64 payload.')
-      images.push({ mediaType: mime, data: decoded.data })
+    const byId = store.getThread(finalThreadId)
+    if (byId && byId.archivedAt === null && byId.userId === user.id && byId.botId === bot.id) {
+      return byId
     }
-    if (cleanText === '' && images.length === 0) {
-      throw gatewayError(400, 'edge/empty-message', 'Provide text or imageBase64.')
-    }
-
-    const shared = sharedBotSet.has(botId) || store.isBotShared(botId)
-    const outboundText = cleanText === '' ? '' : (shared ? `[${user.name}] ${cleanText}` : cleanText)
-    const runId = newRunId()
-    const requestId = `edge:${randomUUID()}`
-    const normalizedMode = mode === 'steer' ? 'steer' : 'queue'
-    const clampedWaitMs = Number.isFinite(waitMs) ? Math.max(0, Math.min(MAX_WAIT_MS, Math.trunc(waitMs))) : DEFAULT_WAIT_MS
-
-    const run = store.createRun({
-      runId,
+    return store.createThread({
+      threadId: finalThreadId,
       userId: user.id,
-      botId,
-      botName: botName ?? '',
-      idempotencyKey: cleanKey,
-      requestId,
-      status: 'running',
+      botId: bot.id,
+      threadKey,
+      sessionId: ensured?.sessionId ?? null,
+      sessionEpoch: Number.isInteger(ensured?.sessionEpoch) ? ensured.sessionEpoch : 0,
+    })
+  }
+
+  async function sendMessage({
+    user,
+    token,
+    bot,
+    text,
+    threadKey = 'default',
+    waitMs = DEFAULT_WAIT_MS,
+    idempotencyKey = null,
+    mode = 'queue',
+  }) {
+    const cleanText = typeof text === 'string' ? text.trim() : ''
+    if (cleanText === '') {
+      throw gatewayError(400, 'edge/empty-message', 'text must be a non-empty string.')
+    }
+    const normalizedKey = normalizeThreadKey(threadKey)
+    const cleanIdem = normalizeIdempotencyKey(idempotencyKey)
+    const payloadHash = sendPayloadHash({ botId: bot.id, threadKey: normalizedKey, text: cleanText })
+    const clampedWaitMs = Number.isFinite(waitMs)
+      ? Math.max(0, Math.min(MAX_WAIT_MS, Math.trunc(waitMs)))
+      : DEFAULT_WAIT_MS
+    const nowMs = now()
+
+    // 1. Verify current auth/grant/externalAccess/!isMain BEFORE checking idempotency cache.
+    const verified = await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+
+    // 2. Check idempotency key before allocating thread or consuming quotas.
+    if (cleanIdem) {
+      const existingKey = store.getIdempotencyKey(user.id, 'send_message', cleanIdem, nowMs)
+      if (existingKey) {
+        if (existingKey.payloadHash !== payloadHash) {
+          return {
+            isBusinessError: true,
+            status: 409,
+            body: { code: 409, error: 'edge/idempotency-conflict', message: 'idempotency_key was already used with a different payload.' },
+          }
+        }
+        const linkedRun = existingKey.resourceId ? store.getRunForUser(user.id, existingKey.resourceId) : null
+        if (linkedRun) {
+          if (!TERMINAL_STATUSES.has(linkedRun.status) || gapRunIds.has(linkedRun.runId)) {
+            await catchUpRun(linkedRun.runId)
+          }
+          await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+          const fresh = store.getRunForUser(user.id, linkedRun.runId) ?? linkedRun
+          return { isBusinessError: false, status: TERMINAL_STATUSES.has(fresh.status) ? 200 : 202, body: formatRunBody(fresh, { replayed: true }) }
+        }
+        if (existingKey.status === 'settled' && existingKey.response) {
+          return { isBusinessError: false, status: existingKey.responseStatus ?? 200, body: { ...existingKey.response, replayed: true } }
+        }
+      }
+    }
+
+    // 3. Ensure isolated external thread.
+    const thread = await ensureThread({ user: verified.user, bot: verified.bot, threadKey: normalizedKey })
+    const runId = newRunId()
+    const rootWorkId = makeRootWorkId(runId)
+    const requestId = `ext:${thread.threadId}:${rootWorkId}`
+
+    assertLease('create-run-atomic')
+
+    // 4. Single-tx idempotency reservation + send_message quotas + single-flight thread lock.
+    const created = store.createRunAtomic({
+      userId: verified.user.id,
+      scope: 'send_message',
+      idempotencyKey: cleanIdem,
+      payloadHash,
+      expiresAt: nowMs + IDEM_TTL_MS,
+      dailyQuota: verified.user.dailyQuota,
+      maxConcurrentRuns: verified.user.maxConcurrentRuns,
+      nowMs,
+      run: {
+        runId,
+        botId: verified.bot.id,
+        botName: verified.bot.name ?? '',
+        threadId: thread.threadId,
+        rootWorkId,
+        sessionId: thread.sessionId ?? null,
+        sessionEpoch: thread.sessionEpoch ?? 0,
+        requestId,
+        status: 'queued',
+      },
     })
 
-    // Register the short-wait listener before dispatching so ultra-fast completions are never missed.
+    if (created.conflict) {
+      return {
+        isBusinessError: true,
+        status: 409,
+        body: { code: 409, error: created.code, message: created.message },
+      }
+    }
+    if (created.threadBusy) {
+      return {
+        isBusinessError: true,
+        status: 409,
+        body: {
+          code: 409,
+          error: created.code,
+          message: created.message,
+          ...(created.activeRunId ? { active_run_id: created.activeRunId } : {}),
+        },
+      }
+    }
+    if (created.quotaExceeded) {
+      return {
+        isBusinessError: true,
+        status: 429,
+        body: { code: 429, error: created.code, message: created.message },
+      }
+    }
+    if (created.replayed) {
+      const linkedRun = created.record.resourceId ? store.getRunForUser(verified.user.id, created.record.resourceId) : null
+      if (linkedRun) {
+        await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+        return { isBusinessError: false, status: TERMINAL_STATUSES.has(linkedRun.status) ? 200 : 202, body: formatRunBody(linkedRun, { replayed: true }) }
+      }
+      return {
+        isBusinessError: false,
+        status: created.record.responseStatus ?? 202,
+        body: created.record.response ? { ...created.record.response, replayed: true } : { status: 'queued', run_id: created.record.resourceId, replayed: true },
+      }
+    }
+
+    const run = created.run
+
+    // 5. Register short-waiter BEFORE dispatching so ultra-fast completions are never missed.
     let waitPromise = null
     if (clampedWaitMs > 0) {
       waitPromise = new Promise((resolve) => {
         const timer = setTimeout(() => {
           waiters.delete(runId)
-          resolve(null)
+          resolve({ timedOut: true })
         }, clampedWaitMs)
         timer.unref?.()
         waiters.set(runId, { resolve, timer })
       })
     }
 
+    inFlightDispatch.add(runId)
     try {
-      const delivered = await backend.sendMessage({
-        botId,
-        text: outboundText,
-        images,
+      assertLease('send-external-message')
+      const dispatched = await backend.sendExternalMessage({
+        runId,
+        rootWorkId,
+        threadId: thread.threadId,
+        botId: verified.bot.id,
+        callerId: verified.user.id,
         requestId,
-        mode: normalizedMode,
+        text: cleanText,
+        mode: mode === 'steer' ? 'steer' : 'queue',
+        lease,
       })
-      if (delivered?.sessionId) {
-        store.updateRun(runId, { sessionId: delivered.sessionId, status: store.getRun(runId)?.status ?? 'running' })
+      if (dispatched && typeof dispatched === 'object') {
+        applyHostUpdate({
+          runId,
+          rootWorkId,
+          ...dispatched,
+        })
       }
-    } catch (error) {
+    } catch (err) {
       const pending = waiters.get(runId)
       if (pending) {
         waiters.delete(runId)
         clearTimeout(pending.timer)
       }
-      const failed = store.updateRun(runId, {
+      if (err?.code === 'ELOCKLOST' || err?.code === 'bot/read-only' || err?.status === 503 || disposed || !isActive()) {
+        throw leaseLostError(err?.message ?? 'Gateway write lease lost during dispatch.')
+      }
+      const isConflict = err?.status === 409 || err?.code === 'edge/thread-busy' || err?.code === 'edge/cancelled' || err?.code === 'bot/external-cancelled'
+      const updated = store.updateRun(runId, {
         status: 'failed',
-        error: { code: error?.code ?? 'edge/dispatch-failed', message: error?.message ?? 'Failed to dispatch message' },
+        needsInput: null,
+        approvalSummary: null,
+        error: { code: err?.code ?? 'edge/dispatch-failed', message: err?.message ?? 'Failed to dispatch message.' },
       })
-      throw gatewayError(error?.code === 'bot/read-only' ? 503 : 502, failed.error.code, failed.error.message)
+      if (updated) settlePendingSendReceipt(updated)
+      if (isConflict) {
+        return {
+          isBusinessError: true,
+          status: 409,
+          body: { code: 409, error: err?.code ?? 'edge/conflict', message: err?.message ?? 'Dispatch rejected.' },
+        }
+      }
+      return {
+        isBusinessError: true,
+        status: 502,
+        body: { code: 502, error: err?.code ?? 'edge/dispatch-failed', message: err?.message ?? 'Failed to dispatch message.' },
+      }
+    } finally {
+      inFlightDispatch.delete(runId)
     }
 
     if (waitPromise) {
-      const settled = await waitPromise
-      if (settled) {
-        return { httpStatus: 200, body: formatRunResponse(settled), replayed: false }
+      const result = await waitPromise
+      if (result?.aborted) {
+        throw leaseLostError('Gateway write lease lost while waiting for reply.')
       }
     }
 
-    const latest = store.getRun(runId) ?? run
-    if (TERMINAL_STATUSES.has(latest.status)) {
-      returnedSync.add(runId)
-      return { httpStatus: 200, body: formatRunResponse(latest), replayed: false }
+    // 6. B3 post-short-wait re-verification BEFORE returning any reply body or status details.
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+
+    const latest = store.getRunForUser(user.id, runId) ?? run
+    return {
+      isBusinessError: false,
+      status: TERMINAL_STATUSES.has(latest.status) ? 200 : 202,
+      body: formatRunBody(latest),
     }
-    return { httpStatus: 202, body: formatRunResponse(latest), replayed: false }
   }
 
-  function getRun(userId, runId) {
-    const run = store.getRun(runId)
-    if (!run || run.userId !== userId) throw gatewayError(404, 'edge/not-found', 'Run not found.')
-    return formatRunResponse(run)
+  async function answerInput({
+    user,
+    token,
+    runId,
+    waitId,
+    version,
+    answer,
+    idempotencyKey = null,
+  }) {
+    if (typeof runId !== 'string' || runId.trim() === '') {
+      throw gatewayError(400, 'edge/invalid-run-id', 'run_id is required.')
+    }
+    if (typeof waitId !== 'string' || waitId.trim() === '') {
+      throw gatewayError(400, 'edge/invalid-wait-id', 'wait_id is required.')
+    }
+    if (!Number.isInteger(version) || version < 0) {
+      throw gatewayError(400, 'edge/invalid-version', 'version must be a non-negative integer.')
+    }
+    if (typeof answer !== 'string' || answer.trim() === '') {
+      throw gatewayError(400, 'edge/empty-answer', 'answer must be a non-empty string.')
+    }
+    const cleanRunId = runId.trim()
+    const cleanWaitId = waitId.trim()
+    const cleanAnswer = answer.trim()
+    const cleanIdem = normalizeIdempotencyKey(idempotencyKey)
+
+    // Strictly enforce legacy_readonly = 0 and caller ownership.
+    const run = store.getRunForUser(user.id, cleanRunId)
+    if (!run) {
+      return {
+        isBusinessError: true,
+        status: 404,
+        body: { code: 404, error: 'edge/not-found', message: 'Run not found.' },
+      }
+    }
+
+    // Replay order §4.3: (1) verify current auth/grant/externalAccess/!isMain (NO quota check!)
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: run.botId })
+
+    const payloadDigest = answerPayloadHash({
+      runId: cleanRunId,
+      waitId: cleanWaitId,
+      version,
+      answer: cleanAnswer,
+    })
+    const opId = makeAnswerOpId(user.id, cleanIdem)
+    const nowMs = now()
+
+    // (2) Check idempotency_keys (409 on payload mismatch) & persist status='pending' BEFORE calling host.
+    let recoveringPending = false
+    if (cleanIdem) {
+      assertLease('reserve-answer-idempotency')
+      const reserved = store.reserveAnswerIdempotency({
+        userId: user.id,
+        scope: 'answer_input',
+        idempotencyKey: cleanIdem,
+        payloadHash: payloadDigest,
+        resourceId: cleanWaitId,
+        expiresAt: nowMs + IDEM_TTL_MS,
+        nowMs,
+      })
+      if (reserved.conflict) {
+        return {
+          isBusinessError: true,
+          status: 409,
+          body: { code: 409, error: 'edge/idempotency-conflict', message: 'idempotency_key was already used with a different answer payload.' },
+        }
+      }
+      if (reserved.replayed) {
+        if (reserved.record.status === 'settled') {
+          const st = reserved.record.responseStatus ?? 200
+          const body = reserved.record.response ?? { ok: st < 400, run_id: cleanRunId, wait_id: cleanWaitId, version }
+          return { isBusinessError: st >= 400, status: st, body: { ...body, replayed: true } }
+        }
+        // Prior pending receipt exists (e.g. crash before settling) -> recover via host waits.resolution_json!
+        recoveringPending = true
+      }
+    }
+
+    // (3) Check local question version ONLY for non-recovery requests; pending recovery must reach host.
+    if (!recoveringPending && run.needsInput && run.needsInput.waitId === cleanWaitId && Number.isInteger(run.needsInput.version) && run.needsInput.version !== version) {
+      const conflictBody = {
+        code: 409,
+        error: 'edge/question-version-conflict',
+        message: 'Question version is stale.',
+        expected_version: run.needsInput.version,
+      }
+      if (cleanIdem) {
+        store.settleIdempotencyKey({
+          userId: user.id,
+          scope: 'answer_input',
+          idempotencyKey: cleanIdem,
+          resourceId: cleanWaitId,
+          responseStatus: 409,
+          response: conflictBody,
+        })
+      }
+      return { isBusinessError: true, status: 409, body: conflictBody }
+    }
+
+    let hostResult
+    try {
+      assertLease('answer-external-question')
+      hostResult = await backend.answerExternalQuestion({
+        runId: run.runId,
+        rootWorkId: run.rootWorkId,
+        waitId: cleanWaitId,
+        version,
+        callerId: user.id,
+        answer: cleanAnswer,
+        opId,
+        payloadDigest,
+        lease,
+      })
+    } catch (err) {
+      if (err?.code === 'ELOCKLOST' || err?.code === 'bot/read-only' || err?.status === 503 || disposed || !isActive()) {
+        throw leaseLostError(err?.message ?? 'Gateway write lease lost during answer_input.')
+      }
+      const isConflict = err?.status === 409 || String(err?.code ?? '').includes('conflict') || String(err?.code ?? '').includes('stale')
+      const errStatus = isConflict ? 409 : (Number.isInteger(err?.status) ? err.status : 502)
+      const errBody = {
+        code: errStatus,
+        error: err?.code ?? 'edge/answer-failed',
+        message: err?.message ?? 'Failed to submit answer.',
+      }
+      if (cleanIdem) {
+        try {
+          assertLease('settle-answer-error')
+          store.settleIdempotencyKey({
+            userId: user.id,
+            scope: 'answer_input',
+            idempotencyKey: cleanIdem,
+            resourceId: cleanWaitId,
+            responseStatus: errStatus,
+            response: errBody,
+          })
+        } catch { /* lease lost */ }
+      }
+      return { isBusinessError: true, status: errStatus, body: errBody }
+    }
+
+    assertLease('settle-answer-success')
+    let updatedRun = store.getRunForUser(user.id, run.runId) ?? run
+    if (hostResult?.snapshot) {
+      updatedRun = applyHostUpdate({ runId: run.runId, rootWorkId: run.rootWorkId, ...hostResult.snapshot }) ?? updatedRun
+    } else if (hostResult && typeof hostResult === 'object' && (hostResult.status || Number.isInteger(hostResult.stateVersion))) {
+      updatedRun = applyHostUpdate({ runId: run.runId, rootWorkId: run.rootWorkId, ...hostResult }) ?? updatedRun
+    }
+
+    const respBody = {
+      ok: true,
+      run_id: updatedRun.runId,
+      root_work_id: updatedRun.rootWorkId,
+      wait_id: cleanWaitId,
+      version,
+      status: updatedRun.status,
+      state_version: updatedRun.stateVersion ?? 0,
+      ...(hostResult?.replayed || recoveringPending ? { replayed: true } : {}),
+    }
+    if (cleanIdem) {
+      store.settleIdempotencyKey({
+        userId: user.id,
+        scope: 'answer_input',
+        idempotencyKey: cleanIdem,
+        resourceId: cleanWaitId,
+        responseStatus: 200,
+        response: respBody,
+      })
+    }
+    return { isBusinessError: false, status: 200, body: respBody }
   }
 
-  async function cancelRun(userId, runId) {
-    const run = store.getRun(runId)
-    if (!run || run.userId !== userId) throw gatewayError(404, 'edge/not-found', 'Run not found.')
-    if (TERMINAL_STATUSES.has(run.status)) return formatRunResponse(run)
-    await backend.stopBot(run.botId)
-    const updated = store.updateRun(runId, { status: 'stopped' })
-    resolveWaiter(updated)
-    return formatRunResponse(updated)
+  async function getRun({ user, token, runId }) {
+    if (typeof runId !== 'string' || runId.trim() === '') {
+      throw gatewayError(400, 'edge/invalid-run-id', 'run_id is required.')
+    }
+    const cleanRunId = runId.trim()
+    let run = store.getRunForUser(user.id, cleanRunId)
+    if (!run) {
+      return {
+        isBusinessError: true,
+        status: 404,
+        body: { code: 404, error: 'edge/not-found', message: 'Run not found.' },
+      }
+    }
+    // B3: verify current authorization before reading snapshots or returning reply body.
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: run.botId })
+    if (!TERMINAL_STATUSES.has(run.status) || gapRunIds.has(cleanRunId)) {
+      await catchUpRun(cleanRunId)
+      await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: run.botId })
+      run = store.getRunForUser(user.id, cleanRunId) ?? run
+    }
+    return { isBusinessError: false, status: 200, body: formatRunBody(run) }
+  }
+
+  async function readMessages({ user, token, bot, threadKey = 'default', afterCursor = null, limit = 30 }) {
+    const normalizedKey = normalizeThreadKey(threadKey)
+    const clampedLimit = Number.isInteger(limit) ? Math.max(1, Math.min(100, limit)) : 30
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+
+    const thread = store.getActiveThread(user.id, bot.id, normalizedKey)
+    if (!thread) {
+      return {
+        isBusinessError: false,
+        status: 200,
+        body: {
+          bot_id: bot.id,
+          thread_key: normalizedKey,
+          thread_id: null,
+          items: [],
+          cursor: null,
+          has_more: false,
+        },
+      }
+    }
+
+    const res = await backend.listMessagesAfter(bot.id, {
+      threadId: thread.threadId,
+      ...(thread.sessionId ? { sessionId: thread.sessionId } : {}),
+      ...(afterCursor ? { cursor: afterCursor } : {}),
+      limit: clampedLimit,
+    })
+
+    // B3: re-verify authorization BEFORE returning message history.
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+
+    if (res?.sessionId && res.sessionId !== thread.sessionId) {
+      assertLease('update-thread-session')
+      store.updateThread(thread.threadId, {
+        sessionId: res.sessionId,
+        ...(Number.isInteger(res.sessionEpoch) ? { sessionEpoch: res.sessionEpoch } : {}),
+      })
+    }
+
+    return {
+      isBusinessError: false,
+      status: 200,
+      body: {
+        bot_id: bot.id,
+        thread_key: normalizedKey,
+        thread_id: thread.threadId,
+        ...(res?.sessionId ? { session_id: res.sessionId } : {}),
+        ...(res?.sessionChanged ? { session_changed: true } : {}),
+        items: Array.isArray(res?.items) ? res.items : [],
+        cursor: res?.cursor ?? null,
+        has_more: Boolean(res?.hasMore),
+      },
+    }
+  }
+
+  async function cancelRun({ user, token, runId }) {
+    if (typeof runId !== 'string' || runId.trim() === '') {
+      throw gatewayError(400, 'edge/invalid-run-id', 'run_id is required.')
+    }
+    const cleanRunId = runId.trim()
+    const run = store.getRunForUser(user.id, cleanRunId)
+    if (!run) {
+      return {
+        isBusinessError: true,
+        status: 404,
+        body: { code: 404, error: 'edge/not-found', message: 'Run not found.' },
+      }
+    }
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id })
+    if (TERMINAL_STATUSES.has(run.status)) {
+      return { isBusinessError: false, status: 200, body: formatRunBody(run) }
+    }
+    assertLease('cancel-external-run')
+    const res = await backend.cancelExternalRun({
+      runId: run.runId,
+      rootWorkId: run.rootWorkId,
+      ...(run.sessionId ? { expectedSessionId: run.sessionId } : {}),
+      lease,
+    })
+    assertLease('persist-cancel-result')
+    const updated = res?.snapshot
+      ? (applyHostUpdate({ runId: run.runId, rootWorkId: run.rootWorkId, ...res.snapshot }) ?? store.getRun(run.runId))
+      : (applyHostUpdate({ runId: run.runId, rootWorkId: run.rootWorkId, status: normalizeHostStatus(res?.status) ?? 'stopping', ...(Number.isInteger(res?.stateVersion) ? { stateVersion: res.stateVersion } : {}) }) ?? store.getRun(run.runId))
+    return { isBusinessError: false, status: 200, body: formatRunBody(updated ?? run) }
+  }
+
+  async function adminCancelRun({ runId, rootWorkId }) {
+    if (typeof runId !== 'string' || runId.trim() === '') {
+      throw gatewayError(400, 'edge/invalid-run-id', 'runId is required.')
+    }
+    const cleanRunId = runId.trim()
+    const run = store.getRun(cleanRunId)
+    if (!run) {
+      throw gatewayError(404, 'edge/not-found', 'Run not found.')
+    }
+    if (rootWorkId && run.rootWorkId !== rootWorkId) {
+      throw gatewayError(409, 'edge/root-work-mismatch', 'rootWorkId does not match run.')
+    }
+    if (TERMINAL_STATUSES.has(run.status)) {
+      return { ok: true, ...formatRunBody(run) }
+    }
+    assertLease('admin-cancel-external-run')
+    const res = await backend.cancelExternalRun({
+      runId: run.runId,
+      rootWorkId: run.rootWorkId,
+      ...(run.sessionId ? { expectedSessionId: run.sessionId } : {}),
+      lease,
+    })
+    assertLease('admin-persist-cancel-result')
+    const updated = res?.snapshot
+      ? (applyHostUpdate({ runId: run.runId, rootWorkId: run.rootWorkId, ...res.snapshot }) ?? store.getRun(run.runId))
+      : (applyHostUpdate({ runId: run.runId, rootWorkId: run.rootWorkId, status: normalizeHostStatus(res?.status) ?? 'stopping', ...(Number.isInteger(res?.stateVersion) ? { stateVersion: res.stateVersion } : {}) }) ?? store.getRun(run.runId))
+    return { ok: true, ...formatRunBody(updated ?? run) }
   }
 
   function dispose() {
+    if (disposed) return
+    disposed = true
     offBackend?.()
     for (const waiter of waiters.values()) {
       clearTimeout(waiter.timer)
-      waiter.resolve(null)
+      waiter.resolve({ aborted: true })
     }
     waiters.clear()
-    returnedSync.clear()
+    inFlightDispatch.clear()
+    gapRunIds.clear()
+    eventBuffer.length = 0
   }
 
-  return { startTurn, getRun, cancelRun, dispose }
+  return {
+    ready,
+    sendMessage,
+    answerInput,
+    getRun,
+    readMessages,
+    cancelRun,
+    adminCancelRun,
+    dispose,
+  }
 }

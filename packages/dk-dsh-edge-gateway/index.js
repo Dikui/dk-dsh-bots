@@ -1,21 +1,22 @@
-// Optional dk-dsh-bots addon for the Edge mobile gateway, mobile Web PWA, and
-// Feishu / Bark / Webhook push dispatcher. Not installed as a standalone DSH plugin:
-// install into `$DSH_HOME/dk-dsh-gateway/addon/` via `bin/edge-cli.mjs install` and
-// `dk-dsh-bots` auto-loads it on startup. Disabled by default: creates no SQLite file,
-// binds no port, and registers no listeners unless enabled via `config.enabled`,
-// `DK_EDGE_GATEWAY=1`, or `$DSH_HOME/dk-dsh-gateway/config.json` (`{ "enabled": true }`).
-import { normalizeFeishuConfig } from './src/push.js'
-import { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT } from './src/server.js'
+// Optional dk-dsh-bots addon (addonApiVersion: 2) for the pure stateless Remote MCP
+// (2025-11-25) gateway. Installed into `$DSH_HOME/dk-dsh-gateway/addon/` via
+// `bin/edge-addon.mjs install` and auto-loaded by `dk-dsh-bots` after verifying
+// `addonApiVersion === 2` and manifest `dkBotsAddonApiVersion === 2`.
+// Disabled by default: opens no SQLite DB, subscribes to no events, binds no port,
+// and registers no edge-admin controller unless enabled and holding a `locked` lease.
+import { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT, isLockedLease, leaseKeyOf } from './src/server.js'
 import { defaultGatewayConfigPath, defaultGatewayDbPath, readGatewayConfig } from './src/store.js'
 
 export const name = 'dk-dsh-edge-gateway'
+export const addonApiVersion = 2
 export const inject = ['dkBots']
 
 export { createEdgeGatewayServer, DEFAULT_EDGE_HOST, DEFAULT_EDGE_PORT }
 
 export function resolveEdgeSettings(config = {}, dshHome = config?.dshHome ?? process.env.DSH_HOME) {
   const cfg = config && typeof config === 'object' ? config : {}
-  const fileCfg = readGatewayConfig(cfg.configPath ?? defaultGatewayConfigPath(dshHome))
+  const configPath = cfg.configPath ?? defaultGatewayConfigPath(dshHome)
+  const fileCfg = readGatewayConfig(configPath)
   let enabled = false
   if (typeof cfg.enabled === 'boolean') {
     enabled = cfg.enabled
@@ -28,94 +29,99 @@ export function resolveEdgeSettings(config = {}, dshHome = config?.dshHome ?? pr
   }
   const rawPort = cfg.port ?? fileCfg.port ?? DEFAULT_EDGE_PORT
   const port = Number.isInteger(rawPort) && rawPort >= 0 && rawPort <= 65535 ? rawPort : DEFAULT_EDGE_PORT
-  const fileFeishu = fileCfg.feishu && typeof fileCfg.feishu === 'object' && !Array.isArray(fileCfg.feishu) ? fileCfg.feishu : {}
-  const cfgFeishu = cfg.feishu && typeof cfg.feishu === 'object' && !Array.isArray(cfg.feishu) ? cfg.feishu : {}
-  let envAuthOnly
-  if (process.env.DK_EDGE_FEISHU_AUTH_ONLY === '1' || process.env.DK_EDGE_FEISHU_AUTH_ONLY === 'true') {
-    envAuthOnly = true
-  } else if (process.env.DK_EDGE_FEISHU_AUTH_ONLY === '0' || process.env.DK_EDGE_FEISHU_AUTH_ONLY === 'false') {
-    envAuthOnly = false
-  }
-  let envAutoProvision
-  if (process.env.DK_EDGE_FEISHU_AUTO_PROVISION === '1' || process.env.DK_EDGE_FEISHU_AUTO_PROVISION === 'true') {
-    envAutoProvision = true
-  } else if (process.env.DK_EDGE_FEISHU_AUTO_PROVISION === '0' || process.env.DK_EDGE_FEISHU_AUTO_PROVISION === 'false') {
-    envAutoProvision = false
-  }
-  const feishu = normalizeFeishuConfig({
-    ...fileFeishu,
-    ...(process.env.DK_EDGE_FEISHU_APP_ID ? { appId: process.env.DK_EDGE_FEISHU_APP_ID } : {}),
-    ...(process.env.DK_EDGE_FEISHU_APP_SECRET ? { appSecret: process.env.DK_EDGE_FEISHU_APP_SECRET } : {}),
-    ...(process.env.DK_EDGE_FEISHU_API_BASE ? { apiBaseUrl: process.env.DK_EDGE_FEISHU_API_BASE } : {}),
-    ...(process.env.DK_EDGE_FEISHU_AUTHORIZE_BASE ? { authorizeBaseUrl: process.env.DK_EDGE_FEISHU_AUTHORIZE_BASE } : {}),
-    ...(process.env.DK_EDGE_FEISHU_LINK_MODE ? { linkMode: process.env.DK_EDGE_FEISHU_LINK_MODE } : {}),
-    ...(process.env.DK_EDGE_FEISHU_WEB_URL ? { webBaseUrl: process.env.DK_EDGE_FEISHU_WEB_URL } : {}),
-    ...(envAuthOnly !== undefined ? { authOnly: envAuthOnly } : {}),
-    ...(envAutoProvision !== undefined ? { autoProvision: envAutoProvision } : {}),
-    ...(process.env.DK_EDGE_FEISHU_DEFAULT_BOTS ? { defaultBotIds: process.env.DK_EDGE_FEISHU_DEFAULT_BOTS } : {}),
-    ...(process.env.DK_EDGE_FEISHU_DEFAULT_RATE !== undefined && process.env.DK_EDGE_FEISHU_DEFAULT_RATE !== '' ? { defaultRateLimitPerMin: process.env.DK_EDGE_FEISHU_DEFAULT_RATE } : {}),
-    ...(process.env.DK_EDGE_FEISHU_DEFAULT_DAILY !== undefined && process.env.DK_EDGE_FEISHU_DEFAULT_DAILY !== '' ? { defaultDailyQuota: process.env.DK_EDGE_FEISHU_DEFAULT_DAILY } : {}),
-    ...(process.env.DK_EDGE_FEISHU_DEFAULT_CONCURRENT !== undefined && process.env.DK_EDGE_FEISHU_DEFAULT_CONCURRENT !== '' ? { defaultMaxConcurrentRuns: process.env.DK_EDGE_FEISHU_DEFAULT_CONCURRENT } : {}),
-    ...(process.env.DK_EDGE_FEISHU_DEFAULT_PUSH_PRIVACY ? { defaultPushPrivacy: process.env.DK_EDGE_FEISHU_DEFAULT_PUSH_PRIVACY } : {}),
-    ...cfgFeishu,
-  })
   return {
     enabled,
     host: cfg.host ?? fileCfg.host ?? DEFAULT_EDGE_HOST,
     port,
     dbPath: cfg.dbPath ?? fileCfg.dbPath ?? defaultGatewayDbPath(dshHome),
-    onlyWhenWritable: cfg.onlyWhenWritable !== false,
-    allowInsecureLoopbackPush: cfg.allowInsecureLoopbackPush === true,
-    feishu,
+    configPath,
+    publicBaseUrl: cfg.publicBaseUrl ?? fileCfg.publicBaseUrl ?? null,
+    trustedProxy: typeof cfg.trustedProxy === 'boolean' ? cfg.trustedProxy : fileCfg.trustedProxy === true,
+    allowedOrigins: Array.isArray(cfg.allowedOrigins) ? cfg.allowedOrigins : [],
   }
 }
 
 export function apply(ctx, config = {}) {
   const settings = resolveEdgeSettings(config, config?.dshHome ?? process.env.DSH_HOME)
-  if (!settings.enabled) return { enabled: false, dispose() {} }
+  if (!settings.enabled) return { enabled: false, ready: Promise.resolve(), dispose() {} }
 
   const backend = typeof ctx?.get === 'function' ? (ctx.get('dkBots') ?? ctx.dkBots) : ctx?.dkBots
   if (!backend) {
     throw new Error('dk-dsh-edge-gateway requires the dkBots service')
   }
+  if (backend.apiVersion !== 2) {
+    throw new Error(`dk-dsh-edge-gateway requires dkBots apiVersion 2 (got ${backend.apiVersion})`)
+  }
 
   const info = (...args) => ctx.logger?.info?.(...args)
   const warn = (...args) => ctx.logger?.warn?.(...args)
+  // Constructor opens NO SQLite DB and creates NO backend subscriptions.
   const gateway = createEdgeGatewayServer({
     dbPath: settings.dbPath,
+    configPath: settings.configPath,
     backend,
     host: settings.host,
     port: settings.port,
-    allowInsecureLoopbackPush: settings.allowInsecureLoopbackPush,
-    feishu: settings.feishu,
+    publicBaseUrl: settings.publicBaseUrl,
+    trustedProxy: settings.trustedProxy,
+    allowedOrigins: settings.allowedOrigins,
     info,
     warn,
   })
 
   let closed = false
-  const reconcile = () => {
+  let reconcileQueue = Promise.resolve()
+
+  const runReconcile = async () => {
     if (closed) return
-    const writable = backend.getHostState()?.writable === true
-    if (writable) {
-      void gateway.start().catch(err => warn('edge-gateway: listen failed: %s', err?.message ?? err))
-    } else if (settings.onlyWhenWritable) {
-      void gateway.stop().catch(err => warn('edge-gateway: stop failed: %s', err?.message ?? err))
+    try {
+      // Strictly await ensureLoaded() + acquireWriteLease() and require access === 'locked'.
+      if (typeof backend.ensureLoaded === 'function') {
+        await backend.ensureLoaded()
+      }
+      if (closed) return
+      const lease = typeof backend.acquireWriteLease === 'function'
+        ? await backend.acquireWriteLease()
+        : backend.getWriteLease?.()
+      if (closed) return
+      if (!isLockedLease(lease)) {
+        await gateway.stop()
+        return
+      }
+      const nextKey = leaseKeyOf(lease)
+      if (gateway.listening && gateway.leaseKey === nextKey) return
+      await gateway.start(lease)
+    } catch (err) {
+      warn('edge-gateway: reconcile failed: %s', err?.message ?? err)
+      try { await gateway.stop() } catch { /* ignore */ }
     }
   }
 
-  reconcile()
-  const offLease = backend.onWriteLeaseChanged?.(() => reconcile())
-  void backend.listBots?.()
-    .then(() => { if (!closed) reconcile() })
-    .catch(err => { if (!closed) warn('edge-gateway: warmup failed: %s', err?.message ?? err) })
+  const reconcile = () => {
+    reconcileQueue = reconcileQueue.then(runReconcile, runReconcile)
+    return reconcileQueue
+  }
+
+  const offLease = backend.onWriteLeaseChanged?.((nextLease) => {
+    if (closed) return
+    // Synchronously invalidate the previous generation before async teardown/re-acquire.
+    const hintLease = nextLease && typeof nextLease === 'object' && 'access' in nextLease
+      ? nextLease
+      : backend.getWriteLease?.()
+    gateway.invalidateImmediately(hintLease)
+    void reconcile()
+  })
+
+  const ready = reconcile()
 
   const dispose = async () => {
     if (closed) return
     closed = true
     offLease?.()
+    await reconcileQueue.catch(() => {})
     await gateway.close()
   }
 
   ctx.effect?.(() => dispose, 'dk-dsh-edge-gateway: server')
-  return { enabled: true, gateway, dispose }
+  return { enabled: true, gateway, ready, dispose }
 }

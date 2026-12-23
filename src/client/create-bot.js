@@ -71,6 +71,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const tplSavedTimer = useRef(0)
   useEffect(() => () => { if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current) }, [])
   const [isMain, setIsMain] = useState(false)
+  const [externalAccess, setExternalAccess] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
   const [selection, setSelection] = useState(DEFAULT_DSH_ACCESS)
@@ -192,6 +193,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         ownLook,
         sectionId: start?.sectionId,
         main: isMain,
+        externalAccess: isMain ? false : externalAccess,
         permission: effectivePermission,
         dshAccess,
         capabilities,
@@ -345,7 +347,21 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         hint: t('Can create and manage Bots, groups, goals, and team memory.'),
         on: isMain,
         disabled: busy,
-        onChange: setIsMain,
+        onChange: (next) => {
+          setIsMain(next)
+          if (next) setExternalAccess(false)
+        },
+      }),
+      h(SwitchRow, {
+        className: 'bt-create-switch',
+        settingId: 'external-access',
+        label: t('Allow external access (parallel sessions)'),
+        hint: isMain
+          ? t('Main Bots cannot be exposed externally.')
+          : t('Allow authorized external members to talk to this Bot in isolated parallel sessions.'),
+        on: isMain ? false : externalAccess,
+        disabled: busy || isMain,
+        onChange: (next) => { if (!isMain) setExternalAccess(Boolean(next)) },
       })),
     h('div', { className: 'bt-create-section bt-create-advanced' },
       h('button', {

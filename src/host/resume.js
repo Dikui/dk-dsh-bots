@@ -752,6 +752,7 @@ export function install(rt) {
     }
     const run = { promise: null, skipped: false }
     const recovery = {
+      externalStoppingRecovered: false,
       roomRelayRecovered: false,
       pendingBindsRecovered: false,
     }
@@ -779,6 +780,30 @@ export function install(rt) {
       }
       const coordDb = rt.coordDb
       if (disposed || !coordDb || coordDb.readonly || coordDb.isClosed()) return
+
+      // Earliest boot recovery (v2.3 A3): recover ALL external roots in `stopping`
+      // BEFORE any legacy replay, orphan approval cleanup, empty-shell sweep, or early dispatch,
+      // independent of `active_delivery_key` or gateway online state.
+      const stoppingExternalRootIds = new Set()
+      try {
+        const stoppingRoots = coordDb.listExternalStoppingRoots?.() ?? []
+        for (const root of stoppingRoots) {
+          stoppingExternalRootIds.add(root.workId)
+          if (disposed || coordDb.isClosed() || rt.readOnly?.() !== undefined) return
+          if (typeof rt.cancelExternalRun === 'function') {
+            await rt.cancelExternalRun({
+              runId: root.externalRunId ?? undefined,
+              rootWorkId: root.workId,
+              reason: 'restart_stopping_recovery',
+            }).catch(error => {
+              rt.warn?.('ds-bot: recovering stopping external root %s failed: %s', root.workId, error?.message ?? error)
+            })
+          }
+        }
+      } catch (error) {
+        rt.warn?.('ds-bot: scanning stopping external roots failed: %s', error?.message ?? error)
+      }
+      recovery.externalStoppingRecovered = true
 
       migrateLegacyToCoordDb()
       // Drop empty exchange shells before anything else interprets them as unfinished work:
@@ -813,6 +838,12 @@ export function install(rt) {
         if (openApprovalWaits.length > 0) {
           coordDb.transaction(() => {
             for (const wait of openApprovalWaits) {
+              // Persistent config_proposal waits survive host restart; never cancel them
+              // in transient tool-approval orphan cleanup.
+              if (wait.meta?.kind === 'config_proposal'
+                || (typeof wait.targetId === 'string' && wait.targetId.startsWith('config_proposal:'))) {
+                continue
+              }
               const apprId = typeof wait.meta?.approvalId === 'string'
                 ? wait.meta.approvalId
                 : (typeof wait.targetId === 'string' && wait.targetId.startsWith('approval:')
@@ -1022,11 +1053,29 @@ export function install(rt) {
           const result = coordDb.reconcileDeliveryStatus({
             workId: work.workId,
             deliveryStatus,
-            autoSettle: true,
+            autoSettle: !(work.originKind === 'external' && work.workId === work.rootWorkId),
             expectedClaimToken: work.claimToken,
             expectedDeliveryKey: work.activeDeliveryKey,
             ...(reconcileResultMeta !== undefined ? { resultMeta: reconcileResultMeta } : {}),
           })
+          // External stopping trees never insert restart continuations or auto-settle.
+          if (work.originKind === 'external' && (result.action === 'stopping' || coordDb.isExternalRootStoppingOrTerminal?.(work.rootWorkId))) {
+            return { action: 'stopping', work: result.work }
+          }
+          if (work.originKind === 'external' && work.workId === work.rootWorkId && result.action === 'ready_to_settle') {
+            const ackBound = Math.max(work.claimedInboxSeq ?? 0, work.lastDeliveredSeq ?? 0)
+            const ev = coordDb.evaluateExternalRootTransition?.(work.workId, {
+              claimToken: work.claimToken,
+              revision: work.claimedRevision ?? work.revision,
+              consumedWakingSeq: ackBound,
+              ackThroughSeq: ackBound,
+              ...(typeof deliveryStatus.assistantText === 'string' && deliveryStatus.assistantText.trim() !== ''
+                ? { replyText: deliveryStatus.assistantText }
+                : { outcomeHint: 'empty_reply' }),
+            })
+            if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+            return { action: ev?.settled ? (ev.status === 'completed' ? 'settled' : ev.status) : 'yielded', work: ev?.work ?? result.work, settled: ev?.settled === true }
+          }
           // A direct task turn can have consumed its entire inbox before shutdown.
           // Commit its continuation with the requeue so startup sees a runnable task —
           // unless that interrupted turn was already a restart continuation, in which
@@ -1101,6 +1150,11 @@ export function install(rt) {
       const readyBeforeInterruptedRecovery = coordDb.listWorks({ statuses: ['queued'], limit: null })
         .filter(work => !interruptedWorkIds.has(work.workId)
           && work.meta?.pendingSessionBind !== true
+          && !(work.originKind === 'external' && (
+            stoppingExternalRootIds.has(work.rootWorkId)
+            || coordDb.isExternalRootStoppingOrTerminal?.(work.rootWorkId) === true
+            || !rt.resolveLogicalSession?.(work.logicalAddress)
+          ))
           && typeof work.sessionId === 'string'
           && work.sessionId !== ''
           && !(work.kind === 'room_work' && (work.originKind === 'group' || work.originKind === 'group_report')))
@@ -1114,9 +1168,29 @@ export function install(rt) {
         // Works already owned by an active in-process `dsh-adapter` claim are live dispatches
         // from this process, not interrupted leftovers from a previous process.
         if (rt.hasActiveWorkClaim?.(work.workId, work.claimToken) === true) continue
-        const sessionId = rt.resolveLogicalSession?.(work.logicalAddress) ?? work.sessionId
+        // External stopping trees are converged by earliest stopping recovery, never auto-settled
+        // as `session_missing` or requeued here.
+        if (work.originKind === 'external' && (stoppingExternalRootIds.has(work.rootWorkId) || coordDb.isExternalRootStoppingOrTerminal?.(work.rootWorkId) === true)) {
+          continue
+        }
+        const sessionId = work.originKind === 'external'
+          ? (() => {
+              const sid = rt.resolveLogicalSession?.(work.logicalAddress)
+              if (typeof sid !== 'string' || sid === '' || rt.externalPastOwners?.has?.(sid)) return undefined
+              const extOwner = rt.externalOwners?.get?.(sid)
+              if (extOwner !== undefined && (`ext:${extOwner.threadId}` !== work.logicalAddress || extOwner.botId !== work.botId)) return undefined
+              return sid
+            })()
+          : (rt.resolveLogicalSession?.(work.logicalAddress) ?? work.sessionId)
         if (!sessionId) {
-          if (work.kind !== 'foreground') {
+          if (work.originKind === 'external' && work.workId === work.rootWorkId) {
+            const ev = coordDb.evaluateExternalRootTransition?.(work.workId, {
+              outcomeHint: 'unrecoverable_failure',
+              error: { code: 'coordination/session_missing', message: `External session for ${work.logicalAddress} is gone after restart` },
+            })
+            if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+            if (ev?.settled) rt.emitWorkSettled?.({ outcome: 'failed', work: ev.work, settled: true, settledCalls: [], wokenParents: [], wokenAskers: [] })
+          } else if (work.kind !== 'foreground') {
             if (emptyWorkShell(coordDb, work)) {
               dropEmptyShell(coordDb, work)
               continue
@@ -1226,6 +1300,32 @@ export function install(rt) {
           w && !['done', 'failed', 'stopped'].includes(w.status) && w.meta?.pendingSessionBind === true && !w.sessionId
         )
         for (const w of pendingBinds) {
+          if (w.originKind === 'external') {
+            if (coordDb.isExternalRootStoppingOrTerminal?.(w.rootWorkId) === true) continue
+            const extSid = rt.resolveLogicalSession?.(w.logicalAddress)
+            const extOwner = typeof extSid === 'string' && extSid !== '' ? rt.externalOwners?.get?.(extSid) : undefined
+            const validExternal = typeof extSid === 'string' && extSid !== ''
+              && !rt.externalPastOwners?.has?.(extSid)
+              && (extOwner === undefined || (`ext:${extOwner.threadId}` === w.logicalAddress && extOwner.botId === w.botId))
+            if (validExternal) {
+              coordDb.rebindSession(w.workId, extSid, { enqueue: true, reason: 'restart_pending_bind_recovered' })
+            } else if (w.workId === w.rootWorkId) {
+              const ev = coordDb.evaluateExternalRootTransition?.(w.workId, {
+                outcomeHint: 'unrecoverable_failure',
+                error: { code: 'coordination/unresolvable_address', message: `External session bind for ${w.logicalAddress} could not be recovered` },
+              })
+              if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+            } else {
+              const settled = coordDb.settleWork({
+                workId: w.workId,
+                outcome: 'failed',
+                force: true,
+                error: { code: 'coordination/unresolvable_address', message: `External sub-session bind for ${w.logicalAddress} could not be recovered` },
+              })
+              if (settled.settled) rt.emitWorkSettled?.({ outcome: 'failed', ...settled })
+            }
+            continue
+          }
           const fallbackSid = rt.resolveLogicalSession?.(w.logicalAddress) ?? rt.chatOf?.(w.botId)
           if (typeof fallbackSid === 'string' && fallbackSid !== '') {
             coordDb.rebindSession(w.workId, fallbackSid, { enqueue: true, reason: 'restart_pending_bind_recovered' })
@@ -1390,6 +1490,7 @@ export function install(rt) {
   const startupDispatchHoldReason = (work) => {
     const recovery = startupRecovery
     if (recovery === null || work === undefined || work === null) return undefined
+    if (work.originKind === 'external' && !recovery.externalStoppingRecovered) return 'startup_external_stopping_recovery'
     if (work.meta?.pendingSessionBind === true && !recovery.pendingBindsRecovered) return 'startup_pending_session_bind'
     if (work.kind === 'room_work'
       && (work.originKind === 'group' || work.originKind === 'group_report')

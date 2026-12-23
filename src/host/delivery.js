@@ -280,6 +280,12 @@ export function install(rt) {
     deliveredFailuresOf(fromId, toId, requestId, targetSessionId, parentWork).length > 0
 
   const ownerBotOfTaskOrApiAddress = (canonicalAddress, parsed) => {
+    if (parsed.kind === 'external') {
+      const ext = state?.externalSessions && Object.hasOwn(state.externalSessions, parsed.threadId)
+        ? state.externalSessions[parsed.threadId]
+        : undefined
+      if (ext && typeof ext.botId === 'string' && ext.botId !== '') return ext.botId
+    }
     if (parsed.kind === 'task' && state?.bots && typeof state.bots === 'object') {
       const stripped = parsed.taskId.startsWith('task:') ? parsed.taskId.slice('task:'.length) : parsed.taskId
       for (const bot of Object.values(state.bots)) {
@@ -294,7 +300,7 @@ export function install(rt) {
       const work = parsed.kind === 'api'
         ? (coordDb.getWorkByApiRunId?.(parsed.apiRunId) ?? coordDb.getWorkByLogicalAddress?.(canonicalAddress))
         : (coordDb.getWorkByLogicalAddress?.(canonicalAddress)
-          ?? coordDb.getWork?.(parsed.taskId)
+          ?? coordDb.getWork?.(parsed.kind === 'external' ? parsed.threadId : parsed.taskId)
           ?? coordDb.getWork?.(canonicalAddress))
       if (typeof work?.botId === 'string' && work.botId !== '') return work.botId
     }
@@ -308,6 +314,25 @@ export function install(rt) {
     // Cross-Bot ownership guard: any logical address naming or owned by a different Bot
     // MUST fail closed instead of delivering into Bot A's session while accounting under Bot B.
     if (parsed?.botId !== undefined && parsed.botId !== toId) return undefined
+    if (parsed?.kind === 'external') {
+      const ext = state?.externalSessions && Object.hasOwn(state.externalSessions, parsed.threadId)
+        ? state.externalSessions[parsed.threadId]
+        : undefined
+      if (ext && (ext.archivedAt != null || ext.botId !== toId)) return undefined
+      const ownerBotId = ownerBotOfTaskOrApiAddress(canonicalAddress, parsed)
+      if (ownerBotId !== undefined && ownerBotId !== toId) return undefined
+      const resolvedExt = rt.resolveLogicalSession?.(canonicalAddress)
+      if (typeof resolvedExt === 'string' && resolvedExt !== '') {
+        if (rt.externalPastOwners?.has?.(resolvedExt)) return undefined
+        const liveOwner = rt.externalOwners?.get?.(resolvedExt)
+        if (liveOwner !== undefined && (liveOwner.botId !== toId || liveOwner.threadId !== parsed.threadId)) return undefined
+        return resolvedExt
+      }
+      if (ext && ext.archivedAt == null && typeof ext.sessionId === 'string' && ext.sessionId !== '' && !rt.externalPastOwners?.has?.(ext.sessionId)) {
+        return ext.sessionId
+      }
+      return undefined
+    }
     if (parsed?.kind === 'task' || parsed?.kind === 'api') {
       const ownerBotId = ownerBotOfTaskOrApiAddress(canonicalAddress, parsed)
       if (ownerBotId !== undefined && ownerBotId !== toId) return undefined
@@ -404,6 +429,65 @@ export function install(rt) {
       : explicitLogicalAddress
     let targetSessionId
     if (explicitSessionId !== undefined) {
+      if (rt.externalPastOwners?.has?.(explicitSessionId)) {
+        rt.warn?.(
+          'ds-bot: refusing delivery %s to %s (%s): external session %s is retired/archived',
+          exchangeId,
+          toId,
+          role ?? 'message',
+          explicitSessionId,
+        )
+        return undefined
+      }
+      const parsedExplicitAddress = effectiveLogicalAddress !== undefined ? parseLogicalAddress(effectiveLogicalAddress) : undefined
+      const liveExtOwner = rt.externalOwners?.get?.(explicitSessionId)
+      if (parsedExplicitAddress?.kind === 'external') {
+        if (!liveExtOwner || liveExtOwner.botId !== toId || liveExtOwner.threadId !== parsedExplicitAddress.threadId) {
+          rt.warn?.(
+            'ds-bot: refusing delivery %s to %s (%s): explicit session %s does not own %s',
+            exchangeId,
+            toId,
+            role ?? 'message',
+            explicitSessionId,
+            effectiveLogicalAddress,
+          )
+          return undefined
+        }
+        const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+        if (coordDb && !coordDb.isClosed?.() && coordDb.isExternalRootStoppingOrTerminal?.(liveExtOwner.rootWorkId)) {
+          rt.warn?.(
+            'ds-bot: refusing delivery %s to %s (%s): external root %s is stopping or terminal',
+            exchangeId,
+            toId,
+            role ?? 'message',
+            liveExtOwner.rootWorkId,
+          )
+          return undefined
+        }
+      } else if (liveExtOwner !== undefined) {
+        if (liveExtOwner.botId !== toId) {
+          rt.warn?.(
+            'ds-bot: refusing delivery %s to %s (%s): explicit session %s belongs to another Bot (%s)',
+            exchangeId,
+            toId,
+            role ?? 'message',
+            explicitSessionId,
+            liveExtOwner.botId,
+          )
+          return undefined
+        }
+        const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+        if (coordDb && !coordDb.isClosed?.() && coordDb.isExternalRootStoppingOrTerminal?.(liveExtOwner.rootWorkId)) {
+          rt.warn?.(
+            'ds-bot: refusing delivery %s to %s (%s): external root %s is stopping or terminal',
+            exchangeId,
+            toId,
+            role ?? 'message',
+            liveExtOwner.rootWorkId,
+          )
+          return undefined
+        }
+      }
       targetSessionId = explicitSessionId
     } else if (effectiveLogicalAddress !== undefined) {
       targetSessionId = resolveExplicitLogicalAddress(effectiveLogicalAddress, toId)

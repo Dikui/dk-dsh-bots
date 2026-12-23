@@ -574,6 +574,9 @@ export function bumpBotSessionEpochs(rt, botIds, reason = 'dsh-access-changed') 
         if (owner?.botId === botId) ping(sid)
       }
     }
+    for (const sid of rt?.liveExternalSessionIds?.(botId) ?? []) {
+      ping(sid)
+    }
     for (const [sid, agent] of Object.entries(rt?.state?.agents ?? {})) {
       if (agent?.botId === botId) ping(sid)
     }

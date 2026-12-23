@@ -52,7 +52,7 @@ import { clip, createClock, escapeRegExp, estimateTokens, reminderPrompts, split
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { pageThinkingMs } from './thinking.js'
 import { viaOf } from '../shared/im-platforms.js'
-import { foregroundAddress, isMissingSessionError, ownChatSessions, pushThreadPart, roomMemberAddress, successorOfMovedPart, taskAddress, threadCurrent, threadCurrentOfPart, threadOf, threadOfPart } from './threads.js'
+import { externalAddress, foregroundAddress, isMissingSessionError, ownChatSessions, pushThreadPart, roomMemberAddress, successorOfMovedPart, taskAddress, threadCurrent, threadCurrentOfPart, threadOf, threadOfPart } from './threads.js'
 import { isScheduleChangeNotice } from './schedules.js'
 import { findMalformedToolHistory, isCorruptSessionError } from './session-log-repair.js'
 import { normalizeView, readViewReply, resolveViewInput, viewCardText, viewReply, viewReplyText } from '../deep-view/core.js'
@@ -997,15 +997,27 @@ export function install(rt) {
     return task === undefined ? [] : partsOfTaskRecord(bot, task)
   }
 
+  function partsOfExternalRecord(bot, ext) {
+    if (!ext || typeof ext !== 'object') return []
+    const currentId = ext.archivedAt == null && typeof ext.sessionId === 'string' && ext.sessionId !== '' ? ext.sessionId : undefined
+    const segments = Array.isArray(ext.segments) ? ext.segments : []
+    const result = currentId !== undefined
+      ? partsOf(bot.id, undefined, segments, currentId)
+      : segments.map((segment, index) => ({ ...segment, number: index + 1, startedAt: segments[index - 1]?.endedAt ?? (ext.createdAt ?? bot.createdAt) }))
+    return result
+  }
+
   // The parts of one of a Bot's own chat threads: the caller may be a background part
   // opened while the Bot was busy, and its history is its own thread, not the foreground
-  // chat. A Session that is one of a thread's earlier parts reads that thread too. A
+  // chat. A Session that is one of a thread's earlier parts reads that thread too. An
+  // external thread returns only its own segments and never falls back to foreground. A
   // session outside any thread (a group Session) reads the current thread.
   function partsOfThread(botId, sessionId) {
     const bot = botId === undefined ? undefined : rt.botOf(botId)
     if (bot === undefined) return []
-    const thread = sessionId === undefined ? undefined : threadOfPart(bot, sessionId)
+    const thread = sessionId === undefined ? undefined : threadOfPart(bot, sessionId, rt.state?.externalSessions)
     if (thread === undefined) return partsOf(bot.id)
+    if (thread.thread === 'external') return partsOfExternalRecord(bot, thread.external)
     if (thread.thread === 'task') return partsOfTaskRecord(bot, bot.tasks[thread.index])
     return partsOf(bot.id, undefined, thread.segments, rt.chatOf(bot.id))
   }
@@ -3120,6 +3132,8 @@ export function install(rt) {
   const engineWakes = new Map()
 
   const placeOf = (sessionId) => {
+    const ext = rt.externalOwners?.get?.(sessionId)
+    if (ext !== undefined) return { botId: ext.botId, externalThreadId: ext.threadId }
     const botId = rt.chatOwners.get(sessionId)
     if (botId !== undefined) return { botId }
     const owner = rt.groupOwners.get(sessionId)
@@ -3134,25 +3148,45 @@ export function install(rt) {
   const workerContextFor = (sessionId) => {
     if (typeof rt.workerContext !== 'function') return ''
     const place = placeOf(sessionId)
-    if (place?.botId === undefined || place.roomId !== undefined) return ''
+    if (place?.botId === undefined || place.roomId !== undefined || place.externalThreadId !== undefined) return ''
     const bot = rt.botOf?.(place.botId)
-    if (bot === undefined || threadOfPart(bot, sessionId)?.thread !== 'current') return ''
+    if (bot === undefined || threadOfPart(bot, sessionId, rt.state?.externalSessions)?.thread !== 'current') return ''
     try {
       return normalizeWorkerContext(rt.workerContext(place.botId))
     } catch {
       return ''
     }
   }
-  const currentOf = owner => (owner.roomId === undefined ? (owner.next ?? rt.chatOf(owner.botId))
-    : owner.botId === undefined ? rt.sessionOfRoom(rt.roomOf(owner.roomId))
-      : rt.roomOf(owner.roomId)?.sessions?.[owner.botId])
+  const currentOf = owner => {
+    if (owner.externalThreadId !== undefined) {
+      const ext = rt.state?.externalSessions?.[owner.externalThreadId]
+      return ext && ext.archivedAt == null && typeof ext.sessionId === 'string' && ext.sessionId !== '' ? ext.sessionId : undefined
+    }
+    return owner.roomId === undefined ? (owner.next ?? rt.chatOf(owner.botId))
+      : owner.botId === undefined ? rt.sessionOfRoom(rt.roomOf(owner.roomId))
+        : rt.roomOf(owner.roomId)?.sessions?.[owner.botId]
+  }
   // Where a kept input belongs: the current part of the thread the switch ran on, not
-  // the Bot's foreground chat when that switch was a background part's. The part may be
-  // one of the thread's earlier ones, so the thread is looked up through it.
+  // the Bot's foreground chat when that switch was a background part's or external
+  // thread's. The part may be one of the thread's earlier ones, so the thread is looked
+  // up through it. Archived external threads return undefined (fail-closed).
   const threadTargetOf = (sessionId, owner) => {
+    if (owner.externalThreadId !== undefined) {
+      if (owner.next !== undefined && rt.externalOwners?.get?.(owner.next)?.threadId === owner.externalThreadId) {
+        return owner.next
+      }
+      const ext = rt.state?.externalSessions?.[owner.externalThreadId]
+      return ext && ext.archivedAt == null && typeof ext.sessionId === 'string' && ext.sessionId !== '' ? ext.sessionId : undefined
+    }
     if (owner.botId !== undefined) {
       const bot = rt.botOf(owner.botId)
-      const thread = threadOfPart(bot, sessionId)
+      const thread = threadOfPart(bot, sessionId, rt.state?.externalSessions)
+      if (thread?.thread === 'external') {
+        const live = threadCurrentOfPart(bot, sessionId, rt.state?.externalSessions)
+        if (live !== undefined) return live
+        if (owner.next !== undefined && rt.externalOwners?.get?.(owner.next)?.threadId === thread.threadId) return owner.next
+        return undefined
+      }
       if (thread?.thread === 'task') {
         const live = threadCurrentOfPart(bot, sessionId)
         if (live !== undefined) return live
@@ -3160,8 +3194,9 @@ export function install(rt) {
         return owner.roomId !== undefined ? rt.sessionOfRoom(rt.roomOf(owner.roomId)) : rt.chatOf(owner.botId)
       }
       if (owner.roomId === undefined) {
+        if (owner.next !== undefined && rt.externalOwners?.has?.(owner.next)) return owner.next
         if (owner.next !== undefined && rt.chatOwners.has(owner.next)) return owner.next
-        return threadCurrentOfPart(bot, sessionId) ?? rt.chatOf(owner.botId)
+        return threadCurrentOfPart(bot, sessionId, rt.state?.externalSessions) ?? rt.chatOf(owner.botId)
       }
     }
     return currentOf(owner)
@@ -4089,9 +4124,15 @@ export function install(rt) {
   // after A → B cannot run beside a retargeted A → C; unrelated conversations still
   // recover in parallel.
   function heldBackKeyOf(sessionId, owner) {
+    if (owner?.externalThreadId !== undefined) {
+      return externalAddress(owner.externalThreadId) ?? `ext:${owner.externalThreadId}`
+    }
     if (owner?.botId !== undefined) {
       const bot = rt.botOf(owner.botId)
-      const thread = threadOfPart(bot, sessionId)
+      const thread = threadOfPart(bot, sessionId, rt.state?.externalSessions)
+      if (thread?.thread === 'external') {
+        return externalAddress(thread.threadId) ?? `ext:${thread.threadId}`
+      }
       if (thread?.thread === 'task') {
         const live = threadCurrentOfPart(bot, sessionId)
         if (live !== undefined || (owner.next !== undefined && rt.taskOwners?.has(owner.next))) {
@@ -4104,6 +4145,8 @@ export function install(rt) {
       if (owner.roomId !== undefined) return roomMemberAddress(owner.roomId, owner.botId) ?? `room:${owner.roomId}:${owner.botId}`
       if (thread?.thread === 'current') return foregroundAddress(owner.botId) ?? `dm:${owner.botId}`
       if (owner.next !== undefined) {
+        const extOwner = rt.externalOwners?.get?.(owner.next)
+        if (extOwner?.threadId !== undefined) return externalAddress(extOwner.threadId) ?? `ext:${extOwner.threadId}`
         const taskOwner = rt.taskOwners?.get(owner.next)
         if (taskOwner?.taskId !== undefined) return taskAddress(taskOwner.taskId) ?? `task:${taskOwner.taskId}`
         if (rt.chatOwners?.has(owner.next)) return foregroundAddress(owner.botId) ?? `dm:${owner.botId}`
@@ -5481,9 +5524,10 @@ export function install(rt) {
     const room = rt.roomOf(job.roomId)
     if (bot === undefined ? room === undefined
       : job.roomId !== undefined && (room === undefined || !room.members.includes(bot.id))) return
-    // A background part's thread has its own current part and its own earlier parts.
-    const thread = bot === undefined || room !== undefined ? undefined : threadOf(bot, agent.id)
+    // A background part's or external thread's own current part and earlier parts.
+    const thread = bot === undefined || room !== undefined ? undefined : threadOf(bot, agent.id, rt.state?.externalSessions)
     if (bot !== undefined && room === undefined && thread === undefined) return
+    if (job.externalThreadId !== undefined && (thread?.thread !== 'external' || thread.threadId !== job.externalThreadId)) return
     // A switch for another reason that lands on a moved part makes no request either.
     job.engine ||= engineMoved(agent, job)
     const name = bot?.name ?? room?.name ?? agent.id
@@ -5598,11 +5642,13 @@ export function install(rt) {
     const isGoneOrStale = () => {
       const current = bot === undefined ? rt.sessionOfRoom(room)
         : room !== undefined ? room.sessions?.[bot.id]
-          : thread === undefined ? rt.chatOf(bot.id) : threadCurrent(bot, agent.id)
+          : thread === undefined ? rt.chatOf(bot.id) : threadCurrent(bot, agent.id, rt.state?.externalSessions)
       const gone = bot === undefined
         ? (rt.roomOf(room.id) !== room || rt.deletingRooms?.has(room.id) === true)
-        : rt.botOf(bot.id) === undefined || (effectiveRoom !== undefined
-          && (rt.roomOf(effectiveRoom.id) !== effectiveRoom || rt.deletingRooms?.has(effectiveRoom.id) === true || !effectiveRoom.members.includes(bot.id)))
+        : rt.botOf(bot.id) === undefined
+          || (job.externalThreadId !== undefined && (rt.state?.externalSessions?.[job.externalThreadId] === undefined || rt.state.externalSessions[job.externalThreadId].archivedAt != null))
+          || (effectiveRoom !== undefined
+            && (rt.roomOf(effectiveRoom.id) !== effectiveRoom || rt.deletingRooms?.has(effectiveRoom.id) === true || !effectiveRoom.members.includes(bot.id)))
       const manualRoomBusy = job.manualClean === true && room !== undefined && bot !== undefined
         && rt.isRoomMemberActive?.(room.id, bot.id, { ignoreSessionSwitch: agent.id }) === true
       return gone || current !== agent.id || manualRoomBusy
@@ -5725,17 +5771,32 @@ export function install(rt) {
           }
         }
       } else if (!foregroundRecovery) {
-        pushThreadPart(bot, agent.id, freshId, segment)
-        // Read the thread again: a part the user opened meanwhile turned this one into a
-        // background thread, whose successor must be recorded for its own thread.
-        const successor = successorOfMovedPart(bot, freshId)
-        if (successor !== undefined) {
-          job.next = successor
-          // A restart pass must find this thread's new part, not the foreground chat.
-          if (state.switching[agent.id] !== undefined) state.switching[agent.id].next = successor
+        const liveThread = threadOf(bot, agent.id, rt.state?.externalSessions)
+        if (job.externalThreadId !== undefined || liveThread?.thread === 'external') {
+          if (liveThread?.thread !== 'external') {
+            throw new Error('The external conversation thread changed before switch could be published')
+          }
+          if (!pushThreadPart(bot, agent.id, freshId, segment, rt.state?.externalSessions)) {
+            throw new Error('The external conversation thread could not be updated')
+          }
+          job.next = freshId
+          if (state.switching[agent.id] !== undefined) {
+            state.switching[agent.id].externalThreadId = liveThread.threadId
+            state.switching[agent.id].next = freshId
+          }
+        } else {
+          pushThreadPart(bot, agent.id, freshId, segment)
+          // Read the thread again: a part the user opened meanwhile turned this one into a
+          // background thread, whose successor must be recorded for its own thread.
+          const successor = successorOfMovedPart(bot, freshId)
+          if (successor !== undefined) {
+            job.next = successor
+            // A restart pass must find this thread's new part, not the foreground chat.
+            if (state.switching[agent.id] !== undefined) state.switching[agent.id].next = successor
+          }
         }
       }
-      if (bot !== undefined && !job.contentBlocked) {
+      if (bot !== undefined && !job.contentBlocked && job.externalThreadId === undefined && thread?.thread !== 'external') {
         // The card's call stays in the old part: the fresh part raises it in the
         // composer dock (and IM routing for group members) while pending, and closing it
         // records at the part that asked it.
@@ -5783,9 +5844,40 @@ export function install(rt) {
         if (bot.blocked?.roomId === room.id && bot.blocked.sessionId === agent.id) snap(bot, 'blocked')
       } else if (!foregroundRecovery) {
         // Re-resolve live thread here: an earlier await may have moved foreground
-        // to a background task or shifted task indexes since `moveOn` started.
-        const liveThread = threadOf(bot, agent.id)
-        if (liveThread?.thread === 'task') {
+        // to a background task, shifted task indexes, or involved an external thread
+        // since `moveOn` started. External threads NEVER fall into the desktop else branch.
+        const liveThread = threadOf(bot, agent.id, rt.state?.externalSessions)
+        if (liveThread?.thread === 'external') {
+          const ext = liveThread.external
+          snap(ext, 'segments', { array: true })
+          snap(ext, 'sessionId')
+          snap(ext, 'sessionEpoch')
+          snap(ext, 'updatedAt')
+          const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+          const boundWorks = coordDb && !coordDb.readonly && !coordDb.isClosed?.()
+            ? (coordDb.listWorksBySessionId?.(agent.id, { activeOnly: true, limit: null }) ?? [])
+                .filter(w => w.originKind === 'external')
+                .map(w => ({ workId: w.workId, sessionId: w.sessionId }))
+            : []
+          if (boundWorks.length > 0) {
+            undo.push(() => {
+              const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+              if (!db || db.readonly || db.isClosed?.()) return
+              for (const item of boundWorks) {
+                try { db.rebindSession?.(item.workId, item.sessionId) } catch {}
+              }
+            })
+          }
+        } else if (job.externalThreadId !== undefined) {
+          // External thread vanished or was archived: do NOT snapshot/rollback desktop bot.sessionId!
+          const ext = rt.state?.externalSessions?.[job.externalThreadId]
+          if (ext && typeof ext === 'object') {
+            snap(ext, 'segments', { array: true })
+            snap(ext, 'sessionId')
+            snap(ext, 'sessionEpoch')
+            snap(ext, 'updatedAt')
+          }
+        } else if (liveThread?.thread === 'task') {
           const task = bot.tasks?.[liveThread.index]
           snap(task, 'segments', { array: true })
           snap(task, 'sessionId')
@@ -5795,7 +5887,7 @@ export function install(rt) {
           snap(bot, 'sessionId')
         }
       }
-      if (bot !== undefined && !job.contentBlocked) {
+      if (bot !== undefined && !job.contentBlocked && job.externalThreadId === undefined && thread?.thread !== 'external') {
         snap(state.questions, agent.id)
         snap(state.questions, freshId)
         snap(state, 'questions')
@@ -5943,6 +6035,27 @@ export function install(rt) {
       if (staleOnCommit) {
         await abortStaleCommit()
         return
+      }
+      if (job.externalThreadId !== undefined || thread?.thread === 'external') {
+        const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+        if (coordDb && !coordDb.readonly && !coordDb.isClosed?.()) {
+          const activeExtWorks = (coordDb.listWorksBySessionId?.(agent.id, { activeOnly: true, limit: null }) ?? [])
+            .filter(w => w.originKind === 'external')
+          const extId = job.externalThreadId ?? thread?.threadId
+          const extEpoch = extId ? rt.state?.externalSessions?.[extId]?.sessionEpoch : undefined
+          for (const w of activeExtWorks) {
+            try {
+              coordDb.rebindSession?.(w.workId, freshId)
+              if (extEpoch !== undefined) coordDb.updateWorkMeta?.(w.workId, { sessionEpoch: extEpoch })
+              if (w.workId === w.rootWorkId && typeof coordDb.evaluateExternalRootTransition === 'function') {
+                const ev = coordDb.evaluateExternalRootTransition(w.workId)
+                if (ev?.changed && ev.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+              }
+            } catch (error) {
+              rt.warn?.('ds-bot: rebinding external work %s after part switch failed: %s', w.workId, error)
+            }
+          }
+        }
       }
     }
     if (bot !== undefined && effectiveRoom === undefined && rt.chatOf?.(bot.id) === freshId) {
@@ -6622,9 +6735,11 @@ export function install(rt) {
   // part left in the old folder would keep working there.
   async function followFolder(owner) {
     const bot = owner.roomId === undefined && owner.botId !== undefined ? rt.botOf(owner.botId) : undefined
-    const sessions = bot === undefined
-      ? [currentOf(owner)]
-      : ownChatSessions(bot).filter(sid => rt.taskOwners?.get(sid)?.roomId === undefined)
+    const sessions = owner.externalThreadId !== undefined
+      ? [currentOf(owner)].filter(Boolean)
+      : bot === undefined
+        ? [currentOf(owner)]
+        : [...new Set([...ownChatSessions(bot).filter(sid => rt.taskOwners?.get(sid)?.roomId === undefined), ...(rt.liveExternalSessionIds?.(owner.botId) ?? [])])]
     const name = owner.botId === undefined ? rt.roomOf(owner.roomId)?.name ?? owner.roomId : rt.botOf(owner.botId)?.name ?? owner.botId
     for (const sessionId of sessions) {
       if (sessionId === undefined || switches.has(sessionId) || readOnly()) continue
@@ -6640,7 +6755,7 @@ export function install(rt) {
   // A Bot's new run mode reaches all its conversations at once: each part that is idle
   // moves on now, and one that is running at its next step (agent/pre-step).
   async function followEngine(botId) {
-    for (const sessionId of [...ownChatSessions(rt.botOf(botId)), ...rt.groupSessionsOf(botId)]) {
+    for (const sessionId of [...new Set([...ownChatSessions(rt.botOf(botId)), ...rt.groupSessionsOf(botId), ...(rt.liveExternalSessionIds?.(botId) ?? [])])]) {
       if (sessionId === undefined || switches.has(sessionId) || readOnly()) continue
       engineRetry.delete(sessionId)
       try {
@@ -8878,7 +8993,7 @@ export function install(rt) {
   }
 
   // The Sessions a Bot speaks from right now: every live own-chat thread and each group it is in.
-  const presetSessionsOf = bot => [...new Set([...ownChatSessions(bot), ...(rt.groupSessionsOf?.(bot.id) ?? [])].filter(Boolean))]
+  const presetSessionsOf = bot => [...new Set([...ownChatSessions(bot), ...(rt.groupSessionsOf?.(bot.id) ?? []), ...(rt.liveExternalSessionIds?.(bot.id) ?? [])].filter(Boolean))]
 
   // A part keeps the preset it was made with. A part that does not run the Bot's pick
   // moves on to a fresh part at its next idle moment; its history stays readable and

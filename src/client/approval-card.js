@@ -77,6 +77,53 @@ export function matchApprovalShortcut(event, {
 const textOf = value => (typeof value === 'string' && value.trim() !== '' ? value : '')
 
 /**
+ * Extracts normalized display metadata for an external approval or config proposal.
+ * Keeps display labels separate from the underlying executing `botId` / `approval.id`.
+ */
+export function externalOriginInfo(externalContext, { botId = '', roster = null } = {}) {
+  if (!externalContext || typeof externalContext !== 'object') return null
+  const callerName = textOf(externalContext.callerName) || textOf(externalContext.callerId)
+  const threadKey = textOf(externalContext.threadKey) || textOf(externalContext.threadId)
+  const rawSub = textOf(externalContext.subBotName)
+  const isSubDelegation = Boolean(externalContext.isSubDelegation || rawSub)
+  const subBotName = rawSub || (isSubDelegation && botId ? (textOf(roster?.byId?.[botId]?.name) || String(botId)) : '')
+  const rootBotId = textOf(externalContext.rootBotId)
+  const runId = textOf(externalContext.runId)
+  if (!callerName && !threadKey && !subBotName && !rootBotId && !runId) return null
+  return { callerName, threadKey, isSubDelegation, subBotName, rootBotId, runId }
+}
+
+/**
+ * Clear origin banner shown on desktop approval and config-proposal cards initiated by
+ * external sessions. When `isSubDelegation` is true, explicitly names the executing
+ * sub-Bot so the administrator knows the grant applies to it, not the root Bot.
+ */
+export function ExternalOriginBadge({ externalContext, botId = '', roster = null, className = '' }) {
+  const info = externalOriginInfo(externalContext, { botId, roster })
+  if (!info) return null
+  const sourceText = info.callerName && info.threadKey
+    ? t('From {caller} · Thread {thread}', { caller: info.callerName, thread: info.threadKey })
+    : info.callerName
+      ? t('From {caller}', { caller: info.callerName })
+      : info.threadKey
+        ? t('Thread {thread}', { thread: info.threadKey })
+        : t('External session')
+  return h('div', {
+    className: ['bt-ext-origin', className].filter(Boolean).join(' '),
+    'data-external-origin': '',
+    'data-sub-delegation': info.isSubDelegation ? 'true' : undefined,
+    role: 'note',
+  },
+  h('span', { className: 'bt-ext-origin-row' },
+    h('span', { className: 'bt-tag bt-tag-external' }, t('External')),
+    h('span', { className: 'bt-ext-origin-src' }, sourceText)),
+  info.isSubDelegation && info.subBotName
+    ? h('span', { className: 'bt-ext-origin-sub' },
+        t('Applies to sub-Bot {name} (not the root Bot)', { name: info.subBotName }))
+    : null)
+}
+
+/**
  * Natural question title for a tool approval, matching AppAccessCard's exact phrasing.
  */
 export function approvalQuestionTitle(approval, botName = '') {
@@ -111,6 +158,7 @@ export function ToolApprovalCard({
   approval: rawApproval,
   botName = '',
   actions,
+  roster = null,
   onAnswer = null,
   readOnly = false,
   shortcuts = false,
@@ -156,7 +204,9 @@ export function ToolApprovalCard({
   const reviewNote = approval.review
     ? (approval.review.status === 'reviewing' ? t('Reviewing this action…') : (approval.review.reason || ''))
     : ''
-  const shownTitle = title ?? approvalQuestionTitle(approval, icon || headMeta ? '' : botName)
+  const extOrigin = externalOriginInfo(approval.externalContext, { botId: approval.botId, roster })
+  const effectiveBotName = extOrigin?.isSubDelegation && extOrigin.subBotName ? extOrigin.subBotName : botName
+  const shownTitle = title ?? approvalQuestionTitle(approval, icon || headMeta ? (extOrigin?.isSubDelegation && extOrigin.subBotName ? extOrigin.subBotName : '') : effectiveBotName)
   const shownDetail = detailText && (typeof shownTitle !== 'string' || detailText.trim() !== shownTitle.trim()) ? detailText : null
   const taskBadge = textOf(approval.taskTitle)
   const off = busy || readOnly
@@ -190,6 +240,7 @@ export function ToolApprovalCard({
         ? [{ key: 'open', label: openChatLabel || t('Open chat'), variant: 'secondary', onClick: onOpenChat }]
         : null,
   },
+  extOrigin ? h(ExternalOriginBadge, { externalContext: approval.externalContext, botId: approval.botId, roster }) : null,
   code ? h(DeepViewCode, { label: null, text: code, copyable: false }) : null,
   reason ? h('p', { className: 'bt-approval-reason' }, reason) : null,
   reviewNote ? h('p', { className: 'bt-approval-review', role: 'status' }, reviewNote) : null,
@@ -275,4 +326,9 @@ export const APPROVAL_CARD_CSS = `
 .bt-approval .bt-card-kbd{display:none}
 .bt-approval:focus-within .bt-card-kbd{display:inline-flex}
 .bt-approval .bt-q-btn:disabled,.bt-approval .bt-q-submit:disabled{opacity:.5;cursor:default}
+.bt-ext-origin{display:flex;flex-direction:column;gap:3px;padding:7px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-accent) 8%,transparent);border:.5px solid color-mix(in srgb,var(--bt-accent) 24%,transparent);font-size:12px;line-height:17px;color:var(--bt-ink-2)}
+.bt-ext-origin-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.bt-ext-origin-src{color:var(--bt-ink);font-weight:500;overflow-wrap:anywhere}
+.bt-ext-origin-sub{color:var(--bt-warn);font-weight:500;overflow-wrap:anywhere}
+.bt-tag-external{background:color-mix(in srgb,var(--bt-accent) 14%,transparent);color:var(--bt-accent);border:.5px solid color-mix(in srgb,var(--bt-accent) 28%,transparent);font-weight:500}
 `

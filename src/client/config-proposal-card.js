@@ -1,6 +1,7 @@
 // In-chat config change approval card for `propose_bot_config`: renders a before -> after
 // diff, risk note, Approve & Apply / Reject actions, loading/error states, and settled badge.
 import { createElement as h, useId, useState } from 'react'
+import { ExternalOriginBadge, externalOriginInfo } from './approval-card.js'
 import { CheckIcon, LockIcon, WarnIcon } from './icons.js'
 import { BotMark } from './mark.js'
 import { contentText, currentPart } from './text.js'
@@ -92,7 +93,7 @@ function ChangeDiffList({ changes }) {
       ))))
 }
 
-function SettledConfigProposal({ bot, targetBot, proposal }) {
+function SettledConfigProposal({ bot, targetBot, proposal, roster = null }) {
   const [open, setOpen] = useState(false)
   const approved = proposal.status === 'approved'
   const label = approved ? t('Config change approved') : t('Config change rejected')
@@ -115,6 +116,7 @@ function SettledConfigProposal({ bot, targetBot, proposal }) {
     onToggle: () => setOpen(!open),
     showBody: open,
   },
+  proposal.externalContext ? h(ExternalOriginBadge, { externalContext: proposal.externalContext, botId: proposal.botId, roster, className: 'bt-cfgp-ext' }) : null,
   proposal.reason ? h('div', { className: 'bt-cfgp-reason' }, proposal.reason) : null,
   h(ChangeDiffList, { changes: proposal.changes }),
   riskText ? h('div', { className: 'bt-cfgp-risk', role: 'note' }, h(WarnIcon), h('span', null, riskText)) : null)
@@ -124,7 +126,10 @@ export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, 
   const hold = useDockHold(sessionId, CARD_KIND, proposal.id, actions, inline)
   const noteId = useId()
   const targetBot = roster?.byId?.[proposal.botId] ?? bot
-  const targetName = targetBot?.name ?? proposal.botId
+  const extOrigin = externalOriginInfo(proposal.externalContext, { botId: proposal.botId, roster })
+  const targetName = extOrigin?.isSubDelegation && extOrigin.subBotName
+    ? extOrigin.subBotName
+    : (targetBot?.name ?? proposal.botId)
   const { busy, error, run } = useCardAction(
     approve => {
       hold()
@@ -133,7 +138,7 @@ export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, 
     { readOnly, formatError: raw => String(raw ?? '') },
   )
   if (proposal.status !== 'pending') {
-    return h(SettledConfigProposal, { bot, targetBot, proposal })
+    return h(SettledConfigProposal, { bot, targetBot, proposal, roster })
   }
   const decide = approve => {
     if (busy || readOnly) return
@@ -175,6 +180,7 @@ export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, 
       ],
     }),
   },
+  proposal.externalContext ? h(ExternalOriginBadge, { externalContext: proposal.externalContext, botId: proposal.botId, roster, className: 'bt-cfgp-ext' }) : null,
   h(ChangeDiffList, { changes: proposal.changes }),
   riskText
     ? h('div', { className: 'bt-cfgp-risk', id: noteId, role: 'note' }, h(WarnIcon), h('span', null, riskText))
@@ -215,7 +221,24 @@ export function ConfigProposalTail({ ctx }) {
   const bot = roster?.byId?.[sessionId]
   if (!bot || currentPart(bot) !== sessionId) return null
   const drawn = entry => entry.callId && entry.sessionId === sessionId && shown[entry.callId] > 0 && !(held[heldCardKey(CARD_KIND, entry.id)] > 0)
-  const waiting = (roster?.configProposals?.[bot.id] ?? []).filter(entry => entry.status === 'pending' && !drawn(entry))
+  const seenIds = new Set()
+  const candidates = []
+  for (const entry of roster?.configProposals?.[bot.id] ?? []) {
+    if (!entry || seenIds.has(entry.id)) continue
+    seenIds.add(entry.id)
+    candidates.push(entry)
+  }
+  for (const list of Object.values(roster?.configProposals ?? {})) {
+    if (!Array.isArray(list)) continue
+    for (const entry of list) {
+      if (!entry || seenIds.has(entry.id)) continue
+      if (entry.externalContext?.rootBotId === bot.id) {
+        seenIds.add(entry.id)
+        candidates.push(entry)
+      }
+    }
+  }
+  const waiting = candidates.filter(entry => entry.status === 'pending' && !drawn(entry))
   if (waiting.length === 0) return null
   return waiting.map(proposal => h('div', { key: JSON.stringify([sessionId, proposal.id, proposal.status]), className: 'bt-q-inline' },
     h(ConfigProposalCard, {
@@ -246,4 +269,5 @@ export const CONFIG_PROPOSAL_CSS = `
 .bt-cfgp-rejected{color:var(--bt-ink-2)}
 .bt-cfgp-event{display:inline-flex;align-items:center;gap:5px}
 .bt-cfgp-foot .bt-q-btn,.bt-cfgp-foot .bt-q-submit{white-space:nowrap}
+.bt-cfgp-ext{margin:8px 14px 0}
 `

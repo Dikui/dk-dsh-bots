@@ -110,6 +110,6 @@ export async function ensureSessionInboxFlushed(ctx, session, { markDirty = fals
 
 // Use concrete journal IDs, not bot/room aliases or the native Agent roster.
 export function ownsBotJournal(rt, id) {
-  return typeof id === 'string' && id !== '' && [rt.chatOwners, rt.taskOwners, rt.roomOwners, rt.groupOwners, rt.pastOwners]
+  return typeof id === 'string' && id !== '' && [rt.chatOwners, rt.taskOwners, rt.roomOwners, rt.groupOwners, rt.externalOwners, rt.externalPastOwners, rt.pastOwners]
     .some(index => index?.has(id) === true)
 }

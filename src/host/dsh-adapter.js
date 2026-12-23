@@ -3705,17 +3705,48 @@ export function install(rt) {
       })
       return 'yielded'
     }
+    if (work.originKind === 'external' && coordDb.isExternalRootStoppingOrTerminal?.(work.rootWorkId)) {
+      coordDb.yieldWork({
+        workId: work.workId,
+        claimToken,
+        nextStatus: 'waiting',
+        expectedRevision: claimedRevision,
+        expectedInboxSeq: claimedInboxSeq,
+        releaseOnConflict: false,
+      })
+      return 'stopped'
+    }
     const explicitSessionId = work.kind === 'foreground'
       ? unreadMessages.find(m => typeof m.payload?.sessionId === 'string' && m.payload.sessionId !== '')?.payload?.sessionId
       : undefined
-    const sessionId = explicitSessionId || rt.resolveLogicalSession?.(work.logicalAddress) || work.sessionId
+    const resolvedExternalSid = work.originKind === 'external'
+      ? (() => {
+          const candidate = rt.resolveLogicalSession?.(work.logicalAddress)
+          if (typeof candidate !== 'string' || candidate === '') return undefined
+          if (rt.externalPastOwners?.has?.(candidate)) return undefined
+          const extOwner = rt.externalOwners?.get?.(candidate)
+          if (extOwner !== undefined && (`ext:${extOwner.threadId}` !== work.logicalAddress || extOwner.botId !== work.botId)) {
+            return undefined
+          }
+          return candidate
+        })()
+      : undefined
+    const sessionId = work.originKind === 'external'
+      ? resolvedExternalSid
+      : (explicitSessionId || rt.resolveLogicalSession?.(work.logicalAddress) || work.sessionId)
     if (!sessionId) {
       const unresolvableErr = Object.assign(
         new Error(`No active session for ${work.logicalAddress}`),
         { code: 'coordination/unresolvable_address' },
       )
       onError?.(work.workId, unresolvableErr)
-      if (work.kind !== 'foreground') {
+      if (work.originKind === 'external' && work.workId === work.rootWorkId) {
+        const ev = coordDb.evaluateExternalRootTransition?.(work.workId, {
+          outcomeHint: 'unrecoverable_failure',
+          error: { code: unresolvableErr.code, message: unresolvableErr.message },
+        })
+        if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+      } else if (work.kind !== 'foreground') {
         const notifyParents = !syncCallerWaiting
         const res = coordDb.settleWork({
           workId: work.workId,
@@ -3879,12 +3910,33 @@ export function install(rt) {
       })
 
       const latestBeforeSend = coordDb.getWork(work.workId)
+      const externalRootStopping = latestBeforeSend?.originKind === 'external'
+        && coordDb.isExternalRootStoppingOrTerminal?.(latestBeforeSend.rootWorkId) === true
+      const externalOwnerValid = latestBeforeSend?.originKind !== 'external'
+        || (!rt.externalPastOwners?.has?.(sessionId)
+          && (() => {
+            const owner = rt.externalOwners?.get?.(sessionId)
+            return owner === undefined || (`ext:${owner.threadId}` === latestBeforeSend.logicalAddress && owner.botId === latestBeforeSend.botId)
+          })())
       const stillOwnsClaim = latestBeforeSend?.status === 'running'
         && latestBeforeSend.claimToken === claimToken
         && latestBeforeSend.activeDeliveryKey === deliveryKey
-      const stillValid = stillOwnsClaim && latestBeforeSend.sessionId === sessionId
+      const stillValid = stillOwnsClaim && latestBeforeSend.sessionId === sessionId && !externalRootStopping && externalOwnerValid
       if (!stillValid) {
         releaseClaimRecord(sessionId, claimRecord)
+        if (stillOwnsClaim && externalRootStopping) {
+          return 'stopped'
+        }
+        if (stillOwnsClaim && !externalOwnerValid) {
+          if (latestBeforeSend.workId === latestBeforeSend.rootWorkId) {
+            const ev = coordDb.evaluateExternalRootTransition?.(latestBeforeSend.workId, {
+              outcomeHint: 'unrecoverable_failure',
+              error: { code: 'coordination/unresolvable_address', message: `External session ${sessionId} is no longer valid for ${latestBeforeSend.logicalAddress}` },
+            })
+            if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+          }
+          return 'stopped'
+        }
         if (stillOwnsClaim && !isStopped(coordDb)) {
           // Session was rebound (e.g. foreground part rollover) while awaiting `resolveAgent`,
           // before anything was sent: release our SQLite claim and requeue for the new session.
@@ -4640,13 +4692,22 @@ export function install(rt) {
                 }
               : { force: true })
         if (!transientHandled) {
-          res = coordDb.settleWork({
-            workId: active.workId,
-            outcome: 'failed',
-            ...failureSettleAuth,
-            error: effectiveFailure,
-            resultMeta: buildResultMeta('failed', event.text, effectiveFailure),
-          })
+          if (work.originKind === 'external' && work.workId === work.rootWorkId) {
+            const ev = coordDb.evaluateExternalRootTransition?.(active.workId, {
+              outcomeHint: 'failed',
+              error: effectiveFailure,
+            })
+            if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+            res = { settled: ev?.settled === true, conflict: false, work: ev?.work, wokenParents: [], wokenAskers: [] }
+          } else {
+            res = coordDb.settleWork({
+              workId: active.workId,
+              outcome: 'failed',
+              ...failureSettleAuth,
+              error: effectiveFailure,
+              resultMeta: buildResultMeta('failed', event.text, effectiveFailure),
+            })
+          }
         }
         if (res.settled) {
           emitWorkSettled({ outcome: 'failed', ...res })
@@ -4654,11 +4715,21 @@ export function install(rt) {
         }
         // When a blocking provider/quota error hits a Bot (e.g. LOCAL_AGENT_QUOTA, AUTH),
         // fail its other queued non-foreground works cleanly instead of dispatching them into
-        // the blocked agent and draining waiting user messages.
+        // the blocked agent and draining waiting user messages. Keep unrelated external threads
+        // isolated from single-thread failures.
         if (BLOCKING_CODES.has(failure?.code) && work.botId && !res.conflict) {
           blockedBotId = work.botId
           for (const queued of coordDb.listWorks({ botId: work.botId, statuses: ['queued'], limit: 200 })) {
             if (queued.kind === 'foreground' || queued.workId === active.workId) continue
+            if (work.originKind === 'external' && queued.originKind === 'external' && queued.rootWorkId !== work.rootWorkId) continue
+            if (queued.originKind === 'external' && queued.workId === queued.rootWorkId) {
+              const qEv = coordDb.evaluateExternalRootTransition?.(queued.workId, {
+                outcomeHint: 'failed',
+                error: failure,
+              })
+              if (qEv?.snapshot) rt.emitExternalRunChanged?.(qEv.snapshot)
+              continue
+            }
             const qRes = coordDb.settleWork({
               workId: queued.workId,
               outcome: 'failed',
@@ -4673,33 +4744,72 @@ export function install(rt) {
           }
         }
       } else if (event.type === 'turn/aborted') {
-        const abortSettleAuth = active.requeuedClaimSnapshot !== undefined
-          ? {
-              requeuedClaim: active.requeuedClaimSnapshot,
-              expectedRevision: active.requeuedClaimSnapshot.claimedRevision,
-              expectedInboxSeq: active.requeuedClaimSnapshot.claimedInboxSeq,
-            }
-          : (active.forceSettle && typeof active.claimToken === 'string' && active.claimToken !== ''
-              ? {
-                  claimToken: active.claimToken,
-                  expectedRevision: active.claimedRevision,
-                  expectedInboxSeq: active.claimedInboxSeq,
-                  respectConflictOnFailure: true,
-                }
-              : { force: true })
-        const res = coordDb.settleWork({
-          workId: active.workId,
-          outcome: 'stopped',
-          ...abortSettleAuth,
-          error: { code: 'turn/aborted', message: event.reason ?? 'Turn aborted' },
-          resultMeta: buildResultMeta('stopped', event.text),
-        })
-        if (res.settled) emitWorkSettled({ outcome: 'stopped', ...res })
+        if (work.originKind === 'external' && work.workId === work.rootWorkId) {
+          const isStopping = coordDb.isExternalRootStoppingOrTerminal?.(work.rootWorkId) === true
+          const ev = coordDb.evaluateExternalRootTransition?.(active.workId, isStopping
+            ? { confirmAllStopped: false, reason: event.reason ?? 'Turn aborted' }
+            : { outcomeHint: 'stopped', reason: event.reason ?? 'Turn aborted' })
+          if (ev?.snapshot) rt.emitExternalRunChanged?.(ev.snapshot)
+          if (ev?.settled) emitWorkSettled({ outcome: 'stopped', work: ev.work, settled: true, settledCalls: [], wokenParents: [], wokenAskers: [] })
+        } else {
+          const abortSettleAuth = active.requeuedClaimSnapshot !== undefined
+            ? {
+                requeuedClaim: active.requeuedClaimSnapshot,
+                expectedRevision: active.requeuedClaimSnapshot.claimedRevision,
+                expectedInboxSeq: active.requeuedClaimSnapshot.claimedInboxSeq,
+              }
+            : (active.forceSettle && typeof active.claimToken === 'string' && active.claimToken !== ''
+                ? {
+                    claimToken: active.claimToken,
+                    expectedRevision: active.claimedRevision,
+                    expectedInboxSeq: active.claimedInboxSeq,
+                    respectConflictOnFailure: true,
+                  }
+                : { force: true })
+          const res = coordDb.settleWork({
+            workId: active.workId,
+            outcome: 'stopped',
+            ...abortSettleAuth,
+            error: { code: 'turn/aborted', message: event.reason ?? 'Turn aborted' },
+            resultMeta: buildResultMeta('stopped', event.text),
+          })
+          if (res.settled) emitWorkSettled({ outcome: 'stopped', ...res })
+        }
       } else {
         const openReqWaits = coordDb.listWaits({ workId: active.workId, status: 'open' }).filter(w => w.required)
         const hasRunningJobs = (rt.runningJobs?.(sessionId)?.length ?? 0) > 0
         const hasPendingApproval = rt.waitsForApproval?.(sessionId) === true
         const hasActiveSubagents = rt.hasSubagents?.(sessionId) === true
+        if (work.originKind === 'external' && work.workId === work.rootWorkId) {
+          const senderName = rt.botOf?.(work.botId)?.name ?? 'The other Bot'
+          const fullText = rt.answerText?.(active.workId, event.text ?? '', senderName) ?? (event.text ?? '')
+          const ackSeq = deliveryAckThroughSeq(active)
+          const ev = coordDb.evaluateExternalRootTransition?.(active.workId, {
+            claimToken: active.claimToken,
+            revision: active.claimedRevision,
+            consumedWakingSeq: ackSeq ?? active.claimedInboxSeq,
+            ...(ackSeq !== undefined ? { ackThroughSeq: ackSeq } : {}),
+            ...(fullText.trim() !== '' ? { replyText: fullText } : { outcomeHint: 'empty_reply' }),
+            hasRunningJobs,
+            hasPendingApproval,
+            hasActiveSubagents,
+          })
+          if (ev?.snapshot && (ev.changed || ev.settled)) rt.emitExternalRunChanged?.(ev.snapshot)
+          if (ev?.settled) {
+            emitWorkSettled({ outcome: ev.status === 'completed' ? 'done' : ev.status, work: ev.work, settled: true, settledCalls: [], wokenParents: [], wokenAskers: [] })
+          } else if (activeAuth) {
+            coordDb.yieldWork({
+              workId: active.workId,
+              ...activeAuth,
+              nextStatus: openReqWaits.length > 0 || hasRunningJobs || hasPendingApproval || hasActiveSubagents ? 'waiting' : 'idle',
+              expectedRevision: active.claimedRevision,
+              expectedInboxSeq: active.claimedInboxSeq,
+              ...(ackSeq !== undefined ? { ackThroughSeq: ackSeq } : {}),
+            })
+          }
+          queueMicrotask(() => void kickScheduler())
+          return
+        }
         if (openReqWaits.length > 0 || hasRunningJobs || hasPendingApproval || hasActiveSubagents) {
           if (activeAuth) {
             coordDb.yieldWork({
@@ -5523,8 +5633,15 @@ export function install(rt) {
     try {
       const works = coordDb.listWorks({ limit: 500 }).filter(w => w.sessionId === fromSessionId)
       if (works.length > 0) {
+        const targetExt = rt.externalOwners?.get?.(toSessionId)
         coordDb.transaction(() => {
-          for (const w of works) coordDb.rebindSession(w.workId, toSessionId)
+          for (const w of works) {
+            if (w.originKind === 'external') {
+              // Never rebind an external work onto a desktop/foreground session or another thread.
+              if (!targetExt || `ext:${targetExt.threadId}` !== w.logicalAddress || targetExt.botId !== w.botId) continue
+            }
+            coordDb.rebindSession(w.workId, toSessionId)
+          }
         })
       }
     } catch { /* best-effort */ }

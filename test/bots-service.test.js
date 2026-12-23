@@ -9,7 +9,6 @@ import {
   createRtBackend,
   decodeMessageCursor,
   decodeOlderCursor,
-  edgeSkillProvider,
   encodeMessageCursor,
   encodeOlderCursor,
   install as installBotsService,
@@ -761,16 +760,20 @@ test('install(rt) stays inert without edge-gateway addon, refuses symlinked addo
   assert.ok(warnings.some(([fmt]) => String(fmt).includes('symlinked')))
   for (const cleanup of symEnv.cleanups) await cleanup()
 
-  // 3. Minimal real addon receives dkBots + config.dshHome and disposes cleanly
+  // 3. Minimal v2 addon (versioned releases layout + current.json) receives dkBots v2 + config.dshHome and disposes cleanly
   const hookHome = mkdtempSync(join(tmpdir(), 'dke-bots-hook-'))
   t.after(() => rmSync(hookHome, { recursive: true, force: true }))
   const hookMarker = join(hookHome, 'lifecycle.json')
   const hookAddonDir = join(hookHome, 'dk-dsh-gateway', 'addon')
-  mkdirSync(hookAddonDir, { recursive: true })
-  writeFileSync(join(hookAddonDir, 'index.js'), `
+  const releaseDir = join(hookAddonDir, 'releases', 'sig-v2')
+  mkdirSync(releaseDir, { recursive: true })
+  writeFileSync(join(releaseDir, 'package.json'), JSON.stringify({ name: 'dk-dsh-edge-gateway', version: '0.2.0', dkBotsAddonApiVersion: 2 }))
+  writeFileSync(join(releaseDir, 'index.js'), `
     import { writeFileSync } from 'node:fs'
+    export const addonApiVersion = 2
     export function apply(ctx, config) {
-      const state = { applied: true, disposed: false, hasDkBots: Boolean(ctx.get('dkBots')), dshHome: config.dshHome }
+      const api = ctx.get('dkBots')
+      const state = { applied: true, disposed: false, hasDkBots: Boolean(api), apiVersion: api?.apiVersion, dshHome: config.dshHome }
       writeFileSync(${JSON.stringify(hookMarker)}, JSON.stringify(state))
       return {
         dispose() {
@@ -780,6 +783,14 @@ test('install(rt) stays inert without edge-gateway addon, refuses symlinked addo
       }
     }
   `)
+  writeFileSync(join(hookAddonDir, 'current.json'), JSON.stringify({
+    name: 'dk-dsh-edge-gateway',
+    version: '0.2.0',
+    dkBotsAddonApiVersion: 2,
+    sig: 'sig-v2',
+    release: 'releases/sig-v2',
+    installedAt: Date.now(),
+  }))
   const hookEnv = makeMinimalFakeRt(hookHome)
   installBotsService(hookEnv.rt)
   for (let i = 0; i < 100 && !existsSync(hookMarker); i += 1) {
@@ -787,60 +798,61 @@ test('install(rt) stays inert without edge-gateway addon, refuses symlinked addo
   }
   assert.equal(existsSync(hookMarker), true)
   const appliedState = JSON.parse(readFileSync(hookMarker, 'utf8'))
-  assert.deepEqual(appliedState, { applied: true, disposed: false, hasDkBots: true, dshHome: hookHome })
+  assert.deepEqual(appliedState, { applied: true, disposed: false, hasDkBots: true, apiVersion: 2, dshHome: hookHome })
   for (const cleanup of hookEnv.cleanups) await cleanup()
   const disposedState = JSON.parse(readFileSync(hookMarker, 'utf8'))
   assert.equal(disposedState.disposed, true)
 
-  // 4. End-to-end: CLI install copies real edge-gateway addon into dshHome and install(rt) boots + disposes it
-  const realHome = mkdtempSync(join(tmpdir(), 'dke-bots-real-'))
-  t.after(() => rmSync(realHome, { recursive: true, force: true }))
-  const cli = resolve(import.meta.dirname, '..', 'packages', 'dk-dsh-edge-gateway', 'bin', 'edge-cli.mjs')
-  const configPath = join(realHome, 'dk-dsh-gateway', 'config.json')
-  execFileSync(process.execPath, [cli, 'install', '--config', configPath, '--no-enable'], { encoding: 'utf8' })
-  writeFileSync(configPath, JSON.stringify({ enabled: true, host: '127.0.0.1', port: 0 }, null, 2))
-  const realEnv = makeMinimalFakeRt(realHome)
-  installBotsService(realEnv.rt)
-  const dbPath = join(realHome, 'dk-dsh-gateway', 'gateway.sqlite')
-  for (let i = 0; i < 100 && !existsSync(dbPath); i += 1) {
-    await new Promise(r => setTimeout(r, 20))
+  // 4. Reject v1 addon (missing manifest or addonApiVersion !== 2) BEFORE calling apply()
+  for (const caseDef of [
+    { name: 'v1-manifest', pkg: { dkBotsAddonApiVersion: 1 }, modExport: 'export const addonApiVersion = 2' },
+    { name: 'missing-manifest', pkg: null, modExport: 'export const addonApiVersion = 2' },
+    { name: 'v1-module', pkg: { dkBotsAddonApiVersion: 2 }, modExport: 'export const addonApiVersion = 1' },
+  ]) {
+    const badHome = mkdtempSync(join(tmpdir(), `dke-bots-${caseDef.name}-`))
+    t.after(() => rmSync(badHome, { recursive: true, force: true }))
+    const badMarker = join(badHome, 'ran.txt')
+    const badAddonDir = join(badHome, 'dk-dsh-gateway', 'addon')
+    mkdirSync(badAddonDir, { recursive: true })
+    if (caseDef.pkg) writeFileSync(join(badAddonDir, 'package.json'), JSON.stringify(caseDef.pkg))
+    writeFileSync(join(badAddonDir, 'index.js'), `
+      import { writeFileSync } from 'node:fs'
+      ${caseDef.modExport}
+      export function apply() { writeFileSync(${JSON.stringify(badMarker)}, 'ran') }
+    `)
+    const badWarns = []
+    const badEnv = makeMinimalFakeRt(badHome, { warn: (fmt, ...args) => badWarns.push([fmt, ...args]) })
+    installBotsService(badEnv.rt)
+    await new Promise(r => setTimeout(r, 40))
+    assert.equal(existsSync(badMarker), false, `${caseDef.name} must not call apply()`)
+    assert.ok(badWarns.some(([fmt]) => String(fmt).includes('dkBotsAddonApiVersion') || String(fmt).includes('addonApiVersion')), `${caseDef.name} must warn`)
+    for (const cleanup of badEnv.cleanups) await cleanup()
   }
-  assert.equal(existsSync(dbPath), true)
-  await new Promise(r => setTimeout(r, 60))
-  for (const cleanup of realEnv.cleanups) await cleanup()
-  assert.equal(realEnv.provided.has('dkBots'), false)
 })
 
-test('bots-service registers bundled setup-edge-feishu skill provider and hot-loads, hot-reloads on config change, and hot-unloads addon', async (t) => {
-  // 1. Bundled setup-edge-feishu skill provider
-  const provider = edgeSkillProvider()
-  assert.equal(provider.name, 'ds-bot-edge-addon')
-  const items = await provider.list()
-  const setupSkill = items.find(item => item.name === 'setup-edge-feishu')
-  assert.ok(setupSkill)
-  assert.match(setupSkill.description, /edge|feishu/i)
-  const loaded = await provider.get(setupSkill)
-  assert.match(loaded.content, /edge-addon\.mjs/)
-  assert.match(loaded.content, /--app-secret-stdin/)
-
-  // 2. Hot-load, hot-reload on config.json change, and hot-uninstall without restarting host
+test('bots-service v2 facade exposes lease transitions by (access, epoch, serial), external threads, run events, and removes setup-edge-feishu', async (t) => {
+  // setup-edge-feishu skill file is deleted and no skill provider is registered
+  assert.equal(existsSync(resolve(import.meta.dirname, '..', 'src', 'host', 'skills', 'setup-edge-feishu', 'SKILL.md')), false)
+  const providers = []
   const hotHome = mkdtempSync(join(tmpdir(), 'dke-bots-hot-'))
   t.after(() => rmSync(hotHome, { recursive: true, force: true }))
-  const providers = []
   const env = makeMinimalFakeRt(hotHome)
   env.rt.config = { edgeAddonPollMs: 30 }
   env.rt.addBotSkillProvider = (fn) => { providers.push(fn) }
   installBotsService(env.rt)
-  assert.equal(providers.includes(edgeSkillProvider), true)
+  assert.equal(providers.length, 0)
 
   const gwDir = join(hotHome, 'dk-dsh-gateway')
   const addonDir = join(gwDir, 'addon')
+  const releaseDir = join(addonDir, 'releases', 'hot-v2')
   const cfgPath = join(gwDir, 'config.json')
   const logPath = join(hotHome, 'events.jsonl')
-  mkdirSync(addonDir, { recursive: true })
+  mkdirSync(releaseDir, { recursive: true })
   writeFileSync(cfgPath, JSON.stringify({ enabled: true }))
-  writeFileSync(join(addonDir, 'index.js'), `
+  writeFileSync(join(releaseDir, 'package.json'), JSON.stringify({ name: 'dk-dsh-edge-gateway', dkBotsAddonApiVersion: 2 }))
+  writeFileSync(join(releaseDir, 'index.js'), `
     import { appendFileSync } from 'node:fs'
+    export const addonApiVersion = 2
     export function apply(_ctx, config) {
       appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({ type: 'apply', dshHome: config.dshHome }) + '\\n')
       return {
@@ -850,6 +862,12 @@ test('bots-service registers bundled setup-edge-feishu skill provider and hot-lo
       }
     }
   `)
+  writeFileSync(join(addonDir, 'current.json'), JSON.stringify({
+    name: 'dk-dsh-edge-gateway',
+    dkBotsAddonApiVersion: 2,
+    sig: 'hot-v2',
+    release: 'releases/hot-v2',
+  }))
 
   const readEvents = () => existsSync(logPath)
     ? readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
@@ -860,7 +878,7 @@ test('bots-service registers bundled setup-edge-feishu skill provider and hot-lo
   }
   assert.equal(readEvents().filter(e => e.type === 'apply').length, 1)
 
-  // Trigger config change (different byte size + fresh mtime) -> dispose old + apply new
+  // Trigger config change -> dispose old + apply new
   writeFileSync(cfgPath, JSON.stringify({ enabled: true, port: 17911 }, null, 2))
   for (let i = 0; i < 100 && readEvents().filter(e => e.type === 'apply').length < 2; i += 1) {
     await new Promise(r => setTimeout(r, 25))
@@ -875,8 +893,107 @@ test('bots-service registers bundled setup-edge-feishu skill provider and hot-lo
     await new Promise(r => setTimeout(r, 25))
   }
   assert.equal(readEvents().filter(e => e.type === 'dispose').length, 2)
-
   for (const cleanup of env.cleanups) await cleanup()
+
+  // Verify v2 lease notifications fire when (epoch, serial) changes even with same writable=true
+  let lease = { access: 'locked', epoch: 1, serial: 1, reason: null }
+  let leaseCb
+  const externalRunCbs = new Set()
+  const leaseEvents = []
+  const runEvents = []
+  const rt = {
+    ctx: { on: () => () => {} },
+    state: {
+      revision: 1,
+      mainBotIds: ['main1'],
+      bots: {
+        main1: { id: 'main1', name: 'Main', externalAccess: false },
+        ext1: { id: 'ext1', name: 'Ext', externalAccess: true },
+        priv1: { id: 'priv1', name: 'Priv', externalAccess: false },
+      },
+      externalSessions: {},
+    },
+    externalOwners: new Map(),
+    externalPastOwners: new Map(),
+    load: async () => {},
+    save: async () => {},
+    readOnly: () => undefined,
+    teamWriteLease: () => lease,
+    assertTeamWriteLease: (l) => {
+      if (l?.access !== 'locked' || l.epoch !== lease.epoch || l.serial !== lease.serial) {
+        throw Object.assign(new Error('lock lost'), { code: 'ELOCKLOST' })
+      }
+      return lease
+    },
+    onWriteLeaseChanged: (cb) => { leaseCb = cb; return () => { leaseCb = undefined } },
+    onExternalRunChanged: (cb) => { externalRunCbs.add(cb); return () => externalRunCbs.delete(cb) },
+    emitExternalRunChanged: (snap) => { for (const cb of externalRunCbs) cb(snap) },
+    botOf: id => rt.state.bots[id],
+    isMain: id => rt.state.mainBotIds.includes(id),
+    chatOf: id => `chat-${id}`,
+    createSession: async () => 'ses-ext-1',
+    externalAddress: tid => `ext:${tid}`,
+    cachedCatalog: () => [],
+    cachedDefault: () => '',
+  }
+  const backend = createRtBackend(rt)
+  assert.equal(backend.apiVersion, 2)
+  backend.onWriteLeaseChanged(state => leaseEvents.push(state))
+  backend.subscribe(ev => runEvents.push(ev))
+
+  const acquired = await backend.acquireWriteLease()
+  assert.deepEqual(acquired, { access: 'locked', epoch: 1, serial: 1, reason: null })
+  lease = { access: 'locked', epoch: 2, serial: 1, reason: null }
+  leaseCb()
+  assert.equal(leaseEvents.length, 1)
+  assert.equal(leaseEvents[0].epoch, 2)
+  assert.throws(() => backend.assertWriteLease(acquired), { code: 'ELOCKLOST' })
+
+  const thread = await backend.ensureExternalThread({ botId: 'ext1', callerId: 'alice', threadKey: 'default' })
+  assert.equal(thread.botId, 'ext1')
+  assert.equal(thread.sessionId, 'ses-ext-1')
+  await assert.rejects(() => backend.ensureExternalThread({ botId: 'main1', callerId: 'alice', threadKey: 'default' }), { status: 403 })
+  await assert.rejects(() => backend.ensureExternalThread({ botId: 'priv1', callerId: 'alice', threadKey: 'default' }), { status: 403 })
+  assert.equal((await backend.getBot('ext1')).externalAccess, true)
+  assert.equal((await backend.getBot('priv1')).externalAccess, false)
+
+  rt.emitExternalRunChanged({ runId: 'r1', rootWorkId: 'w_ext_r1', stateVersion: 3, status: 'completed' })
+  assert.equal(runEvents.length, 1)
+  assert.equal(runEvents[0].type, 'external.run.changed')
+  assert.equal(runEvents[0].runId, 'r1')
+
+  const ctrl = { status: () => ({ available: true }) }
+  const unregister = backend.registerEdgeAdmin(ctrl)
+  assert.equal(rt.edgeAdminController, ctrl)
+  unregister()
+  assert.equal(rt.edgeAdminController, undefined)
+
+  // sendExternalMessage rejects cancel-tombstoned runs with 409 (using actual coordDb shape)
+  const kicked = []
+  rt.kickScheduler = async (arg) => { kicked.push(arg) }
+  rt.coordDb = {
+    readonly: false,
+    isClosed: () => false,
+    openExternalRootWork: ({ runId, rootWorkId }) => ({ accepted: false, cancelled: true, reason: 'cancel_tombstoned', runId, rootWorkId }),
+    answerExternalQuestionWait: ({ rootWorkId, opId }) => (
+      opId === 'op-replay'
+        ? { ok: true, replayed: true, wait: { waitId: 'wt_q_1' }, work: { workId: rootWorkId, status: 'queued' } }
+        : { ok: true, replayed: false, wait: { waitId: 'wt_q_1' }, work: { workId: rootWorkId, status: 'queued' } }
+    ),
+    evaluateExternalRootTransition: () => ({ changed: false }),
+  }
+  await assert.rejects(
+    () => backend.sendExternalMessage({ runId: 'r_tomb', rootWorkId: 'w_ext_r_tomb', threadId: thread.threadId, botId: 'ext1', callerId: 'alice', requestId: 'req_tomb', text: 'late' }),
+    err => err.code === 'bot/cancelled' && err.status === 409,
+  )
+
+  // answerExternalQuestion kicks scheduler on fresh queued answer, not on replay
+  const freshAns = await backend.answerExternalQuestion({ runId: 'r1', rootWorkId: 'w_ext_r1', waitId: 'wt_q_1', version: 1, callerId: 'alice', answer: 'yes', opId: 'op-fresh', payloadDigest: 'd1' })
+  assert.equal(freshAns.ok, true)
+  await backend.answerExternalQuestion({ runId: 'r1', rootWorkId: 'w_ext_r1', waitId: 'wt_q_1', version: 1, callerId: 'alice', answer: 'yes', opId: 'op-replay', payloadDigest: 'd1' })
+  assert.deepEqual(kicked, [{ workId: 'w_ext_r1' }])
+
+  backend.dispose()
 })
 
 test('createRtBackend exposes Bot deny lists and forwards explicit capability deny or legacy attachment calls', async () => {

@@ -1,0 +1,734 @@
+// Settings -> External Access: manages members, one-time access tokens, per-Bot grants,
+// Remote MCP connection templates, and active external threads via local edge-admin RPC.
+import { createElement as h, Fragment, useCallback, useEffect, useState } from 'react'
+import { isMainOf } from './sources.js'
+import { CheckIcon, RefreshIcon } from './icons.js'
+import { t } from './i18n.js'
+import { Dialog } from './ui/dialog.js'
+import { EmptyState, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, StatusAlert, Switch } from './ui/controls.js'
+
+const CANCELLABLE_STATUSES = new Set([
+  'queued',
+  'running',
+  'delegating',
+  'waiting_approval',
+  'needs_input',
+  'paused_verification',
+  'stopping',
+])
+
+const STATUS_LABELS = {
+  queued: 'Queued',
+  running: 'Running',
+  delegating: 'Delegating',
+  waiting_approval: 'Waiting approval',
+  needs_input: 'Needs input',
+  paused_verification: 'Paused for verification',
+  stopping: 'Stopping',
+  completed: 'Completed',
+  failed: 'Failed',
+  stopped: 'Stopped',
+}
+
+const unwrapList = (res, key) => (Array.isArray(res) ? res : (Array.isArray(res?.[key]) ? res[key] : []))
+
+const extractPlaintextToken = (res) => {
+  if (typeof res === 'string' && res.trim() !== '') return res.trim()
+  const raw = res?.token ?? res?.plaintext ?? res?.plaintextToken ?? res?.secret ?? ''
+  return typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : ''
+}
+
+const isUserEnabled = user => user?.enabled !== false && user?.enabled !== 0
+
+/**
+ * Validates the configured public HTTPS base URL for Remote MCP access.
+ * Empty string clears the configured URL. Non-HTTPS, malformed URLs, credentials,
+ * queries, and fragments are rejected.
+ */
+export function validatePublicBaseUrl(raw) {
+  const text = String(raw ?? '').trim()
+  if (text === '') return { ok: true, value: '' }
+  let parsed
+  try {
+    parsed = new URL(text)
+  } catch {
+    return { ok: false, error: t('Enter a valid HTTPS URL (for example, https://bot.example.com).') }
+  }
+  if (parsed.protocol !== 'https:' || !parsed.hostname) {
+    return { ok: false, error: t('Public base URL must use HTTPS.') }
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: t('Public base URL must not include credentials.') }
+  }
+  if (parsed.search || parsed.hash) {
+    return { ok: false, error: t('Public base URL must not include query parameters or fragments.') }
+  }
+  const cleanPath = parsed.pathname === '/' ? '' : parsed.pathname.replace(/\/+$/, '')
+  return { ok: true, value: `${parsed.origin}${cleanPath}` }
+}
+
+/**
+ * Returns only non-Main Bots that explicitly enabled `externalAccess`.
+ */
+export function eligibleExternalBots(roster) {
+  return (roster?.bots ?? []).filter(bot => bot && bot.externalAccess === true && !isMainOf(roster, bot.id))
+}
+
+/**
+ * Maps an edge-admin unavailable/read-only reason code into a user-facing hint.
+ */
+export function unavailableReasonText(reason) {
+  switch (String(reason ?? '').trim()) {
+    case 'addon-missing':
+    case 'not-installed':
+    case 'no-controller':
+    case 'edge-gateway-unavailable':
+      return t('The Remote MCP gateway addon is not installed or not running.')
+    case 'addon-disabled':
+    case 'disabled':
+      return t('The Remote MCP gateway is disabled.')
+    case 'read-only':
+    case 'bot/read-only':
+    case 'unlocked':
+      return t('This window is read-only or does not hold the team write lease.')
+    case 'ELOCKLOST':
+    case 'lock-lost':
+      return t('The team write lease was lost. Wait for reconnection or reopen Settings.')
+    case 'bot/forbidden':
+      return t('External access administration is allowed only from the local desktop app.')
+    case 'bot/not-found':
+      return t('The gateway admin endpoint is unavailable.')
+    default:
+      return reason ? String(reason) : t('External access gateway is currently unavailable.')
+  }
+}
+
+/**
+ * Normalizes Remote MCP client config templates from `edge-admin-connect-info` using
+ * placeholder tokens only (never echoing a stored plaintext token).
+ */
+export function formatConnectTemplates(info) {
+  if (!info || typeof info !== 'object') return []
+  const templates = info.templates && typeof info.templates === 'object' ? info.templates : info
+  const baseUrl = String(info.publicBaseUrl ?? info.url ?? '').replace(/\/+$/, '')
+  const mcpUrl = baseUrl ? (baseUrl.endsWith('/mcp') ? baseUrl : `${baseUrl}/mcp`) : 'https://bot.example.com/mcp'
+  const claudeCode = templates.claudeCode ?? templates.claude_code
+    ?? `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer <TOKEN>"`
+  const codex = templates.codex
+    ?? `[mcp_servers.dk_bots]\nurl = "${mcpUrl}"\nbearer_token_env_var = "DK_BOTS_TOKEN"`
+  const dsh = templates.dsh
+    ?? `- id: mcp-dk-bots\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: dk_bots\n    transport: streamable-http\n    url: ${mcpUrl}\n    headers:\n      Authorization: !!js '\`Bearer \${process.env.DK_BOTS_TOKEN}\`'`
+  const mcpRemote = templates.mcpRemote ?? templates.mcp_remote
+    ?? `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`
+  return [
+    { id: 'claude-code', label: 'Claude Code', text: String(claudeCode) },
+    { id: 'codex', label: 'OpenAI Codex', text: String(codex) },
+    { id: 'dsh', label: 'DeepSeek Harness (dsh)', text: String(dsh) },
+    { id: 'mcp-remote', label: 'npx mcp-remote', text: String(mcpRemote) },
+  ]
+}
+
+async function copyText(text) {
+  if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.writeText === 'function') {
+    await navigator.clipboard.writeText(text)
+    return true
+  }
+  return false
+}
+
+function CopyButton({ text, label = 'Copy', className = 'bt-soft bt-soft-sm' }) {
+  const [copied, setCopied] = useState(false)
+  const onCopy = () => {
+    void copyText(text).then((ok) => {
+      if (!ok) return
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    }).catch(() => {})
+  }
+  return h('button', { type: 'button', className, onClick: onCopy },
+    copied ? h(CheckIcon) : null,
+    copied ? t('Copied') : t(label))
+}
+
+function OneTimeTokenModal({ tokenInfo, onClose }) {
+  if (!tokenInfo || !tokenInfo.plaintext) return null
+  return h(Dialog, {
+    variant: 'modal',
+    ariaModal: true,
+    closeOnBackdrop: false,
+    label: t('New access token'),
+    className: 'bt-ea-modal',
+    onClose,
+  },
+  h('div', { className: 'bt-ea-modal-body', 'data-token-modal': '' },
+    h('h3', { className: 'bt-ea-modal-title' }, t('Access token created')),
+    h('p', { className: 'bt-ea-modal-warn', role: 'alert' },
+      t('This token is shown only once and will never be displayed again. Copy and save it now.')),
+    tokenInfo.label
+      ? h('p', { className: 'bt-set-hint' }, `${tokenInfo.userId} · ${tokenInfo.label}`)
+      : h('p', { className: 'bt-set-hint' }, tokenInfo.userId),
+    h('div', { className: 'bt-ea-token-box' },
+      h('code', { className: 'bt-ea-token-val', 'data-token-plaintext': '' }, tokenInfo.plaintext),
+      h(CopyButton, { text: tokenInfo.plaintext, label: 'Copy token' })),
+    h('div', { className: 'bt-ea-modal-foot' },
+      h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: onClose }, t('Done')))))
+}
+
+export function ExternalAccessPage({ roster, actions, run }) {
+  const hostReadOnly = Boolean(roster?.readOnly)
+  const [status, setStatus] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  const [publicBaseUrl, setPublicBaseUrl] = useState('')
+  const [urlError, setUrlError] = useState('')
+  const [savingUrl, setSavingUrl] = useState(false)
+
+  const [users, setUsers] = useState([])
+  const [selectedUserId, setSelectedUserId] = useState('')
+  const [userForm, setUserForm] = useState({ id: '', name: '', rateLimitPerMin: '30', dailyQuota: '200', maxConcurrentRuns: '4', editing: false })
+  const [savingUser, setSavingUser] = useState(false)
+
+  const [tokens, setTokens] = useState([])
+  const [tokenLabel, setTokenLabel] = useState('')
+  const [creatingToken, setCreatingToken] = useState(false)
+  const [createdToken, setCreatedToken] = useState(null)
+
+  const [grants, setGrants] = useState([])
+  const [grantBusy, setGrantBusy] = useState('')
+
+  const [connectInfo, setConnectInfo] = useState(null)
+  const [loadingConnect, setLoadingConnect] = useState(false)
+
+  const [threads, setThreads] = useState([])
+  const [cancellingRun, setCancellingRun] = useState('')
+
+  const eligibleBots = eligibleExternalBots(roster)
+  const available = status?.available === true
+  const leaseAccess = status?.writeLease?.access ?? status?.lease?.access ?? (status?.writable === false ? 'read-only' : (available ? 'locked' : 'unavailable'))
+  const gatewayWritable = available && status?.writable !== false && leaseAccess === 'locked'
+  const writeDisabled = hostReadOnly || !gatewayWritable
+
+  const loadData = useCallback(async () => {
+    if (typeof actions?.edgeAdminStatus !== 'function') {
+      setStatus({ available: false, reason: 'no-controller' })
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      const nextStatus = await actions.edgeAdminStatus()
+      if (!nextStatus || nextStatus.available === false) {
+        setStatus({ available: false, reason: nextStatus?.reason ?? 'unavailable', writable: false })
+        setUsers([])
+        setTokens([])
+        setGrants([])
+        setThreads([])
+        setConnectInfo(null)
+        return
+      }
+      setStatus({ available: true, ...nextStatus })
+      setPublicBaseUrl(String(nextStatus.publicBaseUrl ?? nextStatus.config?.publicBaseUrl ?? ''))
+      const [usersRes, tokensRes, grantsRes, threadsRes] = await Promise.all([
+        actions.edgeAdminUsersList?.() ?? [],
+        actions.edgeAdminTokensList?.() ?? [],
+        actions.edgeAdminGrantsList?.() ?? [],
+        actions.edgeAdminThreadsList?.() ?? [],
+      ])
+      const nextUsers = unwrapList(usersRes, 'users')
+      setUsers(nextUsers)
+      setSelectedUserId(prev => (prev && nextUsers.some(u => u.id === prev) ? prev : (nextUsers[0]?.id ?? '')))
+      setTokens(unwrapList(tokensRes, 'tokens'))
+      setGrants(unwrapList(grantsRes, 'grants'))
+      setThreads(unwrapList(threadsRes, 'threads'))
+    } catch (failure) {
+      setStatus({ available: false, reason: failure?.code || failure?.message || 'unavailable', writable: false })
+    } finally {
+      setLoading(false)
+    }
+  }, [actions])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const loadConnectInfo = useCallback(async (userId) => {
+    if (!available || !userId || typeof actions?.edgeAdminConnectInfo !== 'function') {
+      setConnectInfo(null)
+      return
+    }
+    setLoadingConnect(true)
+    try {
+      const urlCheck = validatePublicBaseUrl(publicBaseUrl)
+      const info = await actions.edgeAdminConnectInfo({
+        userId,
+        ...(urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {}),
+      })
+      setConnectInfo(info ?? null)
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+      setConnectInfo(null)
+    } finally {
+      setLoadingConnect(false)
+    }
+  }, [available, actions, publicBaseUrl])
+
+  useEffect(() => {
+    if (available && selectedUserId) void loadConnectInfo(selectedUserId)
+    else setConnectInfo(null)
+  }, [available, selectedUserId])
+
+  const savePublicUrl = async () => {
+    if (writeDisabled || savingUrl) return
+    const check = validatePublicBaseUrl(publicBaseUrl)
+    if (!check.ok) {
+      setUrlError(check.error)
+      return
+    }
+    setUrlError('')
+    setError('')
+    setNotice('')
+    setSavingUrl(true)
+    try {
+      await actions.edgeAdminConfigUpdate({ publicBaseUrl: check.value })
+      setPublicBaseUrl(check.value)
+      setNotice(t('Public URL saved.'))
+      if (selectedUserId) void loadConnectInfo(selectedUserId)
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setSavingUrl(false)
+    }
+  }
+
+  const saveMember = async () => {
+    if (writeDisabled || savingUser) return
+    const cleanId = userForm.id.trim()
+    const cleanName = userForm.name.trim()
+    if (!cleanId || !cleanName) {
+      setError(t('Enter both member ID and display name.'))
+      return
+    }
+    setError('')
+    setNotice('')
+    setSavingUser(true)
+    const parseQuota = (raw, fallback) => {
+      const trimmed = String(raw ?? '').trim()
+      if (trimmed === '') return fallback
+      const n = Number.parseInt(trimmed, 10)
+      return Number.isFinite(n) && n >= 0 ? n : fallback
+    }
+    try {
+      await actions.edgeAdminUserSave({
+        id: cleanId,
+        name: cleanName,
+        rateLimitPerMin: parseQuota(userForm.rateLimitPerMin, 30),
+        dailyQuota: parseQuota(userForm.dailyQuota, 200),
+        maxConcurrentRuns: parseQuota(userForm.maxConcurrentRuns, 4),
+      })
+      setUserForm({ id: '', name: '', rateLimitPerMin: '30', dailyQuota: '200', maxConcurrentRuns: '4', editing: false })
+      setSelectedUserId(cleanId)
+      const usersRes = await actions.edgeAdminUsersList?.()
+      setUsers(unwrapList(usersRes, 'users'))
+      setNotice(t('Member saved.'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setSavingUser(false)
+    }
+  }
+
+  const toggleMember = async (user, enabled) => {
+    if (writeDisabled) return
+    setError('')
+    try {
+      await actions.edgeAdminUserToggle({ id: user.id, enabled })
+      setUsers(prev => prev.map(entry => (entry.id === user.id ? { ...entry, enabled } : entry)))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    }
+  }
+
+  const createToken = async () => {
+    if (writeDisabled || !selectedUserId || creatingToken) return
+    setError('')
+    setCreatingToken(true)
+    try {
+      const cleanLabel = tokenLabel.trim()
+      const res = await actions.edgeAdminTokenCreate({
+        userId: selectedUserId,
+        ...(cleanLabel ? { label: cleanLabel } : {}),
+      })
+      const plaintext = extractPlaintextToken(res)
+      if (!plaintext) throw new Error(t('Gateway did not return a new token.'))
+      setCreatedToken({ userId: selectedUserId, label: cleanLabel, plaintext })
+      setTokenLabel('')
+      const tokensRes = await actions.edgeAdminTokensList?.()
+      setTokens(unwrapList(tokensRes, 'tokens'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setCreatingToken(false)
+    }
+  }
+
+  const revokeToken = async (tokenId) => {
+    if (writeDisabled || !tokenId) return
+    setError('')
+    try {
+      await actions.edgeAdminTokenRevoke({ tokenId })
+      const tokensRes = await actions.edgeAdminTokensList?.()
+      setTokens(unwrapList(tokensRes, 'tokens'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    }
+  }
+
+  const isGranted = (userId, botId) => grants.some(
+    entry => (entry?.userId ?? entry?.user_id) === userId && (entry?.botId ?? entry?.bot_id) === botId,
+  )
+
+  const toggleGrant = async (userId, botId, nextGranted) => {
+    if (writeDisabled || !userId || !botId || grantBusy) return
+    const key = `${userId}:${botId}`
+    setGrantBusy(key)
+    setError('')
+    try {
+      await actions.edgeAdminGrantSet({ userId, botId, granted: nextGranted })
+      const grantsRes = await actions.edgeAdminGrantsList?.()
+      setGrants(unwrapList(grantsRes, 'grants'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setGrantBusy('')
+    }
+  }
+
+  const cancelRun = async (runId, rootWorkId) => {
+    if (writeDisabled || !runId || cancellingRun) return
+    setCancellingRun(runId)
+    setError('')
+    try {
+      await actions.edgeAdminRunCancel({ runId, rootWorkId })
+      const threadsRes = await actions.edgeAdminThreadsList?.()
+      setThreads(unwrapList(threadsRes, 'threads'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setCancellingRun('')
+    }
+  }
+
+  const visibleTokens = selectedUserId
+    ? tokens.filter(token => (token?.userId ?? token?.user_id) === selectedUserId)
+    : tokens
+  const templates = connectInfo ? formatConnectTemplates(connectInfo) : []
+
+  const refreshBtn = h('button', {
+    type: 'button',
+    className: 'bt-soft bt-soft-sm bt-with-icon',
+    disabled: loading,
+    onClick: () => void loadData(),
+  }, h(RefreshIcon), t('Refresh'))
+
+  return h('div', { className: 'bt-ea-page' },
+    h(StatusAlert, { error, notice }),
+    !loading && (!available || !gatewayWritable)
+      ? h('div', { className: 'bt-ea-banner', role: 'status', 'data-external-unavailable': '' },
+          h('span', { className: 'bt-ea-banner-title' },
+            available ? t('External access gateway is read-only') : t('External access gateway unavailable')),
+          h('span', { className: 'bt-set-hint' }, unavailableReasonText(status?.reason ?? leaseAccess)))
+      : null,
+    h(SetSection, { title: t('Gateway & Public URL'), action: refreshBtn },
+      h(SetRow, { label: t('Status') },
+        h('span', { className: 'bt-ea-status' },
+          h('span', { className: 'bt-tag', 'data-tone': gatewayWritable ? 'ok' : 'warn' },
+            loading ? t('Loading…') : gatewayWritable ? t('Ready') : available ? t('Read-only') : t('Unavailable')),
+          status?.port ? h('span', { className: 'bt-set-hint' }, `127.0.0.1:${status.port}`) : null,
+          h('span', { className: 'bt-set-hint' }, t('Lease: {state}', { state: String(leaseAccess) })))),
+      h(SetRow, { label: t('Public HTTPS URL'), hint: t('Used to generate copyable Remote MCP client configs (for example, https://bot.example.com).'), stack: true },
+        h('div', { className: 'bt-ea-inline-form' },
+          h('input', {
+            type: 'url',
+            className: 'bt-input',
+            value: publicBaseUrl,
+            disabled: writeDisabled || savingUrl,
+            placeholder: 'https://bot.example.com',
+            'aria-label': t('Public HTTPS URL'),
+            onChange: (event) => { setPublicBaseUrl(event.target.value); if (urlError) setUrlError('') },
+          }),
+          h('button', {
+            type: 'button',
+            className: 'bt-send bt-soft-sm',
+            disabled: writeDisabled || savingUrl,
+            onClick: () => void savePublicUrl(),
+          }, savingUrl ? t('Saving…') : t('Save'))),
+        urlError ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert', 'data-url-error': '' }, urlError) : null)),
+
+    available
+      ? h(Fragment, null,
+          h(SetSection, { title: t('Members · {count}', { count: users.length }) },
+            h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
+              h('div', { className: 'bt-ea-user-form' },
+                h('input', {
+                  className: 'bt-input',
+                  placeholder: t('Member ID (e.g. alice)'),
+                  'aria-label': t('Member ID'),
+                  value: userForm.id,
+                  disabled: writeDisabled || userForm.editing || savingUser,
+                  onChange: event => setUserForm(prev => ({ ...prev, id: event.target.value })),
+                }),
+                h('input', {
+                  className: 'bt-input',
+                  placeholder: t('Display name'),
+                  'aria-label': t('Display name'),
+                  value: userForm.name,
+                  disabled: writeDisabled || savingUser,
+                  onChange: event => setUserForm(prev => ({ ...prev, name: event.target.value })),
+                }),
+                h('input', {
+                  type: 'number',
+                  min: 0,
+                  className: 'bt-input bt-ea-num',
+                  placeholder: t('Rate/min'),
+                  'aria-label': t('Rate limit per minute'),
+                  value: userForm.rateLimitPerMin,
+                  disabled: writeDisabled || savingUser,
+                  onChange: event => setUserForm(prev => ({ ...prev, rateLimitPerMin: event.target.value })),
+                }),
+                h('input', {
+                  type: 'number',
+                  min: 0,
+                  className: 'bt-input bt-ea-num',
+                  placeholder: t('Daily quota'),
+                  'aria-label': t('Daily quota'),
+                  value: userForm.dailyQuota,
+                  disabled: writeDisabled || savingUser,
+                  onChange: event => setUserForm(prev => ({ ...prev, dailyQuota: event.target.value })),
+                }),
+                h('input', {
+                  type: 'number',
+                  min: 0,
+                  className: 'bt-input bt-ea-num',
+                  placeholder: t('Concurrent'),
+                  'aria-label': t('Max concurrent runs'),
+                  value: userForm.maxConcurrentRuns,
+                  disabled: writeDisabled || savingUser,
+                  onChange: event => setUserForm(prev => ({ ...prev, maxConcurrentRuns: event.target.value })),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'bt-send bt-soft-sm',
+                  disabled: writeDisabled || savingUser,
+                  onClick: () => void saveMember(),
+                }, userForm.editing ? t('Update member') : t('Add member')),
+                userForm.editing
+                  ? h('button', {
+                      type: 'button',
+                      className: 'bt-soft bt-soft-sm',
+                      onClick: () => setUserForm({ id: '', name: '', rateLimitPerMin: '30', dailyQuota: '200', maxConcurrentRuns: '4', editing: false }),
+                    }, t('Cancel'))
+                  : null)),
+            users.length === 0
+              ? h(EmptyState, null, t('No external members yet.'))
+              : users.map((user) => {
+                  const enabled = isUserEnabled(user)
+                  const selected = user.id === selectedUserId
+                  const rate = user.rateLimitPerMin ?? user.rate_limit_per_min ?? 30
+                  const daily = user.dailyQuota ?? user.daily_quota ?? 200
+                  const conc = user.maxConcurrentRuns ?? user.max_concurrent_runs ?? 4
+                  return h('div', {
+                    key: user.id,
+                    className: 'bt-set-row bt-bs-row bt-ea-member-row',
+                    'data-selected': selected || undefined,
+                  },
+                  h('button', {
+                    type: 'button',
+                    className: 'bt-ea-member-pick',
+                    onClick: () => setSelectedUserId(user.id),
+                  },
+                  h('span', { className: 'bt-bs-label' }, user.name || user.id),
+                  h('span', { className: 'bt-set-hint' }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}`)),
+                  h('div', { className: 'bt-ea-row-actions' },
+                    h('button', {
+                      type: 'button',
+                      className: 'bt-soft bt-soft-sm',
+                      disabled: writeDisabled,
+                      onClick: () => setUserForm({
+                        id: user.id,
+                        name: user.name ?? '',
+                        rateLimitPerMin: String(rate),
+                        dailyQuota: String(daily),
+                        maxConcurrentRuns: String(conc),
+                        editing: true,
+                      }),
+                    }, t('Edit')),
+                    h(Switch, {
+                      on: enabled,
+                      label: t('Enable {name}', { name: user.name || user.id }),
+                      disabled: writeDisabled,
+                      onChange: next => void toggleMember(user, next),
+                    })))
+                })),
+
+          h(SetSection, { title: t('Access tokens') },
+            h(SetRow, { label: t('Member'), hint: t('Tokens are shown only once at creation. Existing plaintext tokens cannot be retrieved.') },
+              h(SelectMenu, {
+                className: 'bt-sel',
+                'aria-label': t('Select member for tokens'),
+                value: selectedUserId,
+                placeholder: t('No members'),
+                disabled: users.length === 0,
+                options: users.map(user => ({ value: user.id, label: `${user.name || user.id} (${user.id})` })),
+                onChange: nextValue => setSelectedUserId(nextValue),
+              })),
+            selectedUserId
+              ? h('div', { className: 'bt-set-row bt-bs-row' },
+                  h('div', { className: 'bt-ea-inline-form' },
+                    h('input', {
+                      className: 'bt-input',
+                      placeholder: t('Token label (e.g. laptop)'),
+                      'aria-label': t('Token label'),
+                      value: tokenLabel,
+                      disabled: writeDisabled || creatingToken,
+                      onChange: event => setTokenLabel(event.target.value),
+                    }),
+                    h('button', {
+                      type: 'button',
+                      className: 'bt-send bt-soft-sm',
+                      disabled: writeDisabled || creatingToken || !selectedUserId,
+                      onClick: () => void createToken(),
+                    }, creatingToken ? t('Creating…') : t('Create token'))))
+              : null,
+            visibleTokens.length === 0
+              ? h(EmptyState, null, t('No tokens for this member.'))
+              : visibleTokens.map((token) => {
+                  const prefix = token.tokenPrefix ?? token.token_prefix ?? token.prefix ?? token.id
+                  const revokedAt = token.revokedAt ?? token.revoked_at ?? null
+                  const lastUsedAt = token.lastUsedAt ?? token.last_used_at ?? null
+                  return h('div', { key: token.id, className: 'bt-set-row bt-bs-row' },
+                    h('span', { className: 'bt-set-copy' },
+                      h('span', { className: 'bt-bs-label bt-ea-mono' }, `${prefix}…`),
+                      h('span', { className: 'bt-set-hint' }, [
+                        token.label || t('Unnamed token'),
+                        lastUsedAt ? t('Last used') : t('Never used'),
+                      ].join(' · '))),
+                    revokedAt
+                      ? h('span', { className: 'bt-tag' }, t('Revoked'))
+                      : h('button', {
+                          type: 'button',
+                          className: 'bt-soft bt-soft-sm bt-danger',
+                          disabled: writeDisabled,
+                          onClick: () => void revokeToken(token.id),
+                        }, t('Revoke')))
+                })),
+
+          h(SetSection, { title: t('Bot grants') },
+            !selectedUserId
+              ? h(EmptyState, null, t('Select or create a member first.'))
+              : eligibleBots.length === 0
+                ? h('div', { className: 'bt-set-row bt-bs-row' },
+                    h('span', { className: 'bt-set-copy' },
+                      h('span', { className: 'bt-set-hint' }, t('No non-Main Bots have external access enabled yet.'))),
+                    typeof actions?.openSettings === 'function'
+                      ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: () => actions.openSettings('bots') }, t('Open Bots'))
+                      : null)
+                : eligibleBots.map((bot) => {
+                    const granted = isGranted(selectedUserId, bot.id)
+                    const busyKey = `${selectedUserId}:${bot.id}`
+                    return h('label', { key: bot.id, className: 'bt-set-row bt-bs-row bt-ea-grant-row', 'data-grant-bot': bot.id },
+                      h('span', { className: 'bt-set-copy' },
+                        h('span', { className: 'bt-bs-label' }, bot.name),
+                        bot.role ? h('span', { className: 'bt-set-hint' }, bot.role) : null),
+                      h('input', {
+                        type: 'checkbox',
+                        checked: granted,
+                        disabled: writeDisabled || grantBusy === busyKey,
+                        'aria-label': t('Grant {bot} to {user}', { bot: bot.name, user: selectedUserId }),
+                        onChange: event => void toggleGrant(selectedUserId, bot.id, event.target.checked),
+                      }))
+                  })),
+
+          h(SetSection, {
+            title: t('Connect templates'),
+            action: h('button', {
+              type: 'button',
+              className: 'bt-soft bt-soft-sm',
+              disabled: !selectedUserId || loadingConnect,
+              onClick: () => void loadConnectInfo(selectedUserId),
+            }, loadingConnect ? t('Loading…') : t('Reload')),
+          },
+          !selectedUserId
+            ? h(EmptyState, null, t('Select a member to view Remote MCP config templates.'))
+            : templates.length === 0
+              ? h(EmptyState, null, loadingConnect ? t('Loading…') : t('No templates available yet.'))
+              : templates.map(tpl => h('div', { key: tpl.id, className: 'bt-set-row bt-bs-row bt-bs-stack', 'data-connect-template': tpl.id },
+                  h('div', { className: 'bt-ea-tpl-head' },
+                    h('span', { className: 'bt-bs-label' }, tpl.label),
+                    h(CopyButton, { text: tpl.text, label: 'Copy' })),
+                  h('pre', { className: 'bt-ea-code' }, h('code', null, tpl.text))))),
+
+          h(SetSection, { title: t('Active external threads · {count}', { count: threads.length }) },
+            threads.length === 0
+              ? h(EmptyState, null, t('No active external threads.'))
+              : threads.map((entry) => {
+                  const runInfo = entry?.activeRun && typeof entry.activeRun === 'object' ? entry.activeRun : entry
+                  const statusKey = String(runInfo?.status ?? '').trim()
+                  const runId = runInfo?.runId ?? runInfo?.run_id ?? ''
+                  const rootWorkId = runInfo?.rootWorkId ?? runInfo?.root_work_id ?? ''
+                  const threadLabel = entry.threadKey ?? entry.thread_key ?? entry.threadId ?? entry.thread_id ?? ''
+                  const botName = roster?.byId?.[entry.botId ?? entry.bot_id]?.name ?? entry.botName ?? entry.botId ?? entry.bot_id ?? ''
+                  const userName = entry.userName ?? entry.userId ?? entry.user_id ?? ''
+                  const cancellable = Boolean(runId) && CANCELLABLE_STATUSES.has(statusKey)
+                  return h('div', { key: runId || entry.threadId || `${entry.userId}:${entry.botId}:${threadLabel}`, className: 'bt-set-row bt-bs-row' },
+                    h('span', { className: 'bt-set-copy' },
+                      h('span', { className: 'bt-bs-label' }, [botName, threadLabel].filter(Boolean).join(' · ')),
+                      h('span', { className: 'bt-set-hint' }, [userName, runId ? `run: ${runId}` : ''].filter(Boolean).join(' · '))),
+                    h('div', { className: 'bt-ea-row-actions' },
+                      statusKey
+                        ? h('span', {
+                            className: 'bt-tag',
+                            'data-tone': statusKey === 'waiting_approval' || statusKey === 'needs_input' || statusKey === 'paused_verification' ? 'warn' : undefined,
+                          }, t(STATUS_LABELS[statusKey] ?? statusKey))
+                        : null,
+                      cancellable
+                        ? h('button', {
+                            type: 'button',
+                            className: 'bt-soft bt-soft-sm bt-danger',
+                            disabled: writeDisabled || cancellingRun === runId,
+                            onClick: () => void cancelRun(runId, rootWorkId),
+                          }, cancellingRun === runId ? t('Cancelling…') : t('Cancel'))
+                        : null))
+                })))
+      : null,
+
+    h(OneTimeTokenModal, { tokenInfo: createdToken, onClose: () => setCreatedToken(null) }))
+}
+
+export const EXTERNAL_ACCESS_CSS = `
+.bt-ea-page{display:flex;flex-direction:column;gap:22px}
+.bt-ea-banner{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border-radius:12px;border:.5px solid color-mix(in srgb,var(--bt-star) 40%,transparent);background:color-mix(in srgb,var(--bt-star) 10%,transparent)}
+.bt-ea-banner-title{font-size:13px;line-height:18px;font-weight:600;color:var(--bt-warn)}
+.bt-ea-status{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bt-ea-inline-form{display:flex;align-items:center;gap:8px;width:100%}
+.bt-ea-inline-form>.bt-input{flex:1 1 auto;min-width:0}
+.bt-ea-user-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+.bt-ea-user-form>.bt-input{flex:1 1 140px;min-width:0}
+.bt-ea-user-form>.bt-ea-num{flex:0 1 92px}
+.bt-ea-member-row[data-selected]{background:color-mix(in srgb,var(--bt-accent) 8%,transparent)}
+.bt-ea-member-pick{display:flex;flex-direction:column;align-items:flex-start;gap:2px;flex:1 1 auto;min-width:0;padding:0;border:0;background:none;color:inherit;text-align:left;cursor:pointer;font:inherit}
+.bt-ea-row-actions{display:inline-flex;align-items:center;gap:8px;flex:none}
+.bt-ea-mono{font-family:var(--bt-mono)}
+.bt-ea-grant-row{cursor:pointer}
+.bt-ea-grant-row input{accent-color:var(--bt-accent)}
+.bt-ea-tpl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.bt-ea-code{margin:0;padding:10px 12px;border-radius:8px;background:var(--bt-hover);border:.5px solid var(--bt-line);font-family:var(--bt-mono);font-size:11.5px;line-height:17px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.bt-ea-modal-body{display:flex;flex-direction:column;gap:12px;padding:18px 20px}
+.bt-ea-modal-title{margin:0;font-size:16px;line-height:22px;font-weight:600}
+.bt-ea-modal-warn{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-star) 12%,transparent);color:var(--bt-warn);font-size:12.5px;line-height:18px}
+.bt-ea-token-box{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;background:var(--bt-hover);border:.5px solid var(--bt-line-2)}
+.bt-ea-token-val{flex:1 1 auto;min-width:0;font-family:var(--bt-mono);font-size:12px;overflow-wrap:anywhere;user-select:all}
+.bt-ea-modal-foot{display:flex;justify-content:flex-end}
+`

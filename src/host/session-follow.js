@@ -131,15 +131,22 @@ export function install(rt) {
     return owner?.roomId !== undefined && owner.botId !== undefined
       && rt.roomOf(owner.roomId)?.segments?.[owner.botId]?.some(part => part.sessionId === id)
   }
+  const isExternalSessionId = id => typeof id === 'string' && id !== ''
+    && (rt.externalOwners?.has?.(id) === true || rt.externalPastOwners?.has?.(id) === true)
   const requireGenericRead = address => {
+    const parent = ownerSession(address)
+    const targetId = address.kind === 'session' ? address.sessionId : address.childSessionId
+    const targetHeader = serviceOf(ctx, 'agents')?.get?.(targetId)?.session?.header
+    if (isExternalSessionId(parent) || isExternalSessionId(address.childSessionId) || isExternalSessionId(targetHeader?.parentSession)) {
+      throw Object.assign(new Error('External Bot sessions are not readable through generic session follow'), { code: 'bot/refused' })
+    }
     if (rt.isolatedHost) {
-      const parent = ownerSession(address)
       // A caller-supplied parent is not evidence of ownership. Accept children
       // only when their live host header confirms the exact team parent.
       const denied = () => Object.assign(new Error('Unknown Bot session'), { code: 'bot/refused' })
       if (!ownsBotJournal(rt, parent)) throw denied()
       if (address.kind === 'subagent') {
-        const header = serviceOf(ctx, 'agents')?.get?.(address.childSessionId)?.session?.header
+        const header = targetHeader
         if (header?.origin !== 'subagent' || header.parentSession !== parent) throw denied()
       }
     }

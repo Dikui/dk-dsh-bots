@@ -5,25 +5,31 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import {
-  SESSION_COOKIE_NAME,
   assertLoopbackHost,
+  clientIpOf,
   createGatewayAuth,
   generateToken,
-  generateWebSessionToken,
   hashToken,
-  parseCookies,
+  validateMcpOrigin,
   verifyTokenHash,
 } from '../src/auth.js'
-import { createGatewayStore, readGatewayConfig, writeGatewayConfig } from '../src/store.js'
+import {
+  ACTIVE_TABLE_NAMES,
+  createGatewayStore,
+  readGatewayConfig,
+  validateHttpsPublicBaseUrl,
+  writeGatewayConfig,
+} from '../src/store.js'
 
 function withTempStore(t) {
   const dir = mkdtempSync(join(tmpdir(), 'dke-store-'))
-  const store = createGatewayStore(join(dir, 'gateway.sqlite'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const store = createGatewayStore(dbPath)
   t.after(() => {
     store.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { store, dir }
+  return { store, dir, dbPath }
 }
 
 test('assertLoopbackHost accepts loopback only and rejects wildcards/public hosts', () => {
@@ -34,87 +40,172 @@ test('assertLoopbackHost accepts loopback only and rejects wildcards/public host
   assert.throws(() => assertLoopbackHost('203.0.113.10'), /non-loopback/)
 })
 
-test('token generation, hashing, query-param rejection, lockout, and rate limits', (t) => {
+test('Bearer-only auth rejects query tokens and cookies, honors trustedProxy, lockout, and rate limits', (t) => {
   const { store } = withTempStore(t)
   store.createUser({ id: 'u1', name: 'Alice', rateLimitPerMin: 2, dailyQuota: 5 })
   const tok = generateToken()
   assert.equal(verifyTokenHash(tok.raw, tok.tokenHash), true)
   assert.equal(verifyTokenHash('wrong', tok.tokenHash), false)
-  store.createToken({ id: 't1', userId: 'u1', label: 'iphone', tokenHash: tok.tokenHash, tokenPrefix: tok.tokenPrefix })
+  store.createToken({ id: 't1', userId: 'u1', label: 'laptop', tokenHash: tok.tokenHash, tokenPrefix: tok.tokenPrefix })
 
   let clock = 1_000_000
   const auth = createGatewayAuth(store, { now: () => clock, authFailureLimit: 3, authLockoutMs: 60_000 })
 
-  const qRes = auth.authenticate({ headers: {}, socket: { remoteAddress: '127.0.0.1' } }, new URL('http://127.0.0.1/v1/sync?token=abc'))
+  // Query param secret rejected with 400.
+  const qRes = auth.authenticate({ headers: {}, socket: { remoteAddress: '127.0.0.1' } }, new URL('http://127.0.0.1/mcp?token=abc'))
   assert.equal(qRes.ok, false)
   assert.equal(qRes.status, 400)
 
+  // Cookie-only auth strictly rejected with 401.
+  const cookieOnly = auth.authenticate(
+    { headers: { cookie: 'dke_session=fake_legacy_cookie' }, socket: { remoteAddress: '127.0.0.1' } },
+    new URL('http://127.0.0.1/mcp'),
+  )
+  assert.equal(cookieOnly.ok, false)
+  assert.equal(cookieOnly.status, 401)
+  assert.equal(cookieOnly.code, 'edge/unauthorized')
+
+  // Valid Bearer succeeds.
   const okRes = auth.authenticate(
     { headers: { authorization: `Bearer ${tok.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
-    new URL('http://127.0.0.1/v1/sync'),
+    new URL('http://127.0.0.1/mcp'),
   )
   assert.equal(okRes.ok, true)
+  assert.equal(okRes.authType, 'bearer')
   assert.equal(okRes.user.id, 'u1')
 
+  // Rate limit.
   assert.equal(auth.checkRateLimit(okRes.user).ok, true)
   assert.equal(auth.checkRateLimit(okRes.user).ok, true)
-  const limited = auth.checkRateLimit(okRes.user)
-  assert.equal(limited.ok, false)
-  assert.equal(limited.status, 429)
+  assert.equal(auth.checkRateLimit(okRes.user).status, 429)
+
+  // Lockout ignores spoofed XFF when trustedProxy is false.
+  assert.equal(clientIpOf({ headers: { 'x-forwarded-for': '203.0.113.5' }, socket: { remoteAddress: '127.0.0.1' } }), '127.0.0.1')
+  assert.equal(clientIpOf({ headers: { 'x-forwarded-for': '203.0.113.5, 10.0.0.1' }, socket: { remoteAddress: '127.0.0.1' } }, { trustedProxy: true }), '203.0.113.5')
+  // Non-loopback peer cannot spoof XFF even when trustedProxy is true.
+  assert.equal(clientIpOf({ headers: { 'x-forwarded-for': '203.0.113.5' }, socket: { remoteAddress: '198.51.100.2' } }, { trustedProxy: true }), '198.51.100.2')
 
   const badReq = { headers: { authorization: 'Bearer dke_live_bad' }, socket: { remoteAddress: '198.51.100.9' } }
-  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/v1/sync')).status, 401)
-  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/v1/sync')).status, 401)
-  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/v1/sync')).status, 401)
-  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/v1/sync')).status, 429)
+  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/mcp')).status, 401)
+  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/mcp')).status, 401)
+  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/mcp')).status, 401)
+  assert.equal(auth.authenticate(badReq, new URL('http://127.0.0.1/mcp')).status, 429)
+
+  // trustedProxy isolates lockouts per real client IP.
+  const proxyAuth = createGatewayAuth(store, { now: () => clock, authFailureLimit: 2, authLockoutMs: 60_000, trustedProxy: true })
+  const badIp1 = { headers: { authorization: 'Bearer dke_live_bad', 'x-forwarded-for': '203.0.113.10' }, socket: { remoteAddress: '127.0.0.1' } }
+  const goodIp2 = { headers: { authorization: `Bearer ${tok.raw}`, 'x-forwarded-for': '203.0.113.11' }, socket: { remoteAddress: '127.0.0.1' } }
+  assert.equal(proxyAuth.authenticate(badIp1, new URL('http://127.0.0.1/mcp')).status, 401)
+  assert.equal(proxyAuth.authenticate(badIp1, new URL('http://127.0.0.1/mcp')).status, 401)
+  assert.equal(proxyAuth.authenticate(badIp1, new URL('http://127.0.0.1/mcp')).status, 429)
+  assert.equal(proxyAuth.authenticate(goodIp2, new URL('http://127.0.0.1/mcp')).ok, true)
 
   clock += 70_000
   assert.equal(store.revokeToken('t1'), true)
   const revoked = auth.authenticate(
     { headers: { authorization: `Bearer ${tok.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
-    new URL('http://127.0.0.1/v1/sync'),
+    new URL('http://127.0.0.1/mcp'),
   )
   assert.equal(revoked.ok, false)
   assert.equal(revoked.status, 401)
   assert.equal(hashToken(tok.raw), tok.tokenHash)
 })
 
-test('shared bot detection reflects explicit flag or multiple user grants', (t) => {
-  const { store } = withTempStore(t)
-  store.createUser({ id: 'u1', name: 'Alice' })
-  store.createUser({ id: 'u2', name: 'Bob' })
-  store.grantBot({ userId: 'u1', botId: 'b-personal' })
-  assert.equal(store.isBotShared('b-personal'), false)
-  store.grantBot({ userId: 'u2', botId: 'b-personal' })
-  assert.equal(store.isBotShared('b-personal'), true)
-  store.grantBot({ userId: 'u1', botId: 'b-team', shared: true })
-  assert.equal(store.isBotShared('b-team'), true)
+test('validateMcpOrigin allows absent/same-origin/publicBaseUrl and blocks cross-site origins', () => {
+  assert.equal(validateMcpOrigin({ headers: { host: '127.0.0.1:17900' } }).ok, true)
+  assert.equal(validateMcpOrigin({ headers: { host: '127.0.0.1:17900', origin: 'http://127.0.0.1:17900' } }).ok, true)
+  assert.equal(validateMcpOrigin({ headers: { host: '127.0.0.1:17900', origin: 'https://bot.example.com' } }, { publicBaseUrl: 'https://bot.example.com' }).ok, true)
+  assert.equal(validateMcpOrigin({ headers: { host: '127.0.0.1:17900', origin: 'https://evil.example.com' } }, { publicBaseUrl: 'https://bot.example.com' }).status, 403)
+  assert.equal(validateMcpOrigin({ headers: { host: '127.0.0.1:17900', origin: 'null' } }).status, 403)
 })
 
-test('config.json helper and push_targets web_base_url migration work cleanly', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'dke-mig-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+test('empty DB creates exactly 7 active v2 tables with user_version=2 and config strips legacy keys', (t) => {
+  const { store, dir } = withTempStore(t)
+  const meta = store.inspectMeta()
+  assert.equal(meta.userVersion, 2)
+  const nonInternal = meta.tables.filter(n => !n.startsWith('sqlite_'))
+  assert.deepEqual(nonInternal, [...ACTIVE_TABLE_NAMES].sort())
 
   const cfgPath = join(dir, 'config.json')
-  assert.deepEqual(readGatewayConfig(cfgPath), {})
-  writeGatewayConfig(cfgPath, { enabled: true, port: 17900 })
-  assert.deepEqual(readGatewayConfig(cfgPath), { enabled: true, port: 17900 })
-  writeGatewayConfig(cfgPath, { enabled: false })
-  assert.deepEqual(readGatewayConfig(cfgPath), { enabled: false, port: 17900 })
+  writeGatewayConfig(cfgPath, {
+    enabled: true,
+    port: 17900,
+    publicBaseUrl: 'https://bot.example.com/',
+    trustedProxy: true,
+    feishu: { appId: 'cli_old', appSecret: 'legacy_secret' },
+    bark: { key: 'old' },
+    webhook: { url: 'https://old.example' },
+    allowInsecureLoopbackPush: true,
+  })
+  assert.deepEqual(readGatewayConfig(cfgPath), {
+    enabled: true,
+    port: 17900,
+    publicBaseUrl: 'https://bot.example.com',
+    trustedProxy: true,
+  })
+  assert.throws(() => validateHttpsPublicBaseUrl('http://bot.example.com'), /HTTPS/)
+  assert.throws(() => validateHttpsPublicBaseUrl('https://user:pass@bot.example.com'), /credentials/)
+})
 
-  // Create a legacy push_targets table without web_base_url and confirm migration succeeds.
-  const dbPath = join(dir, 'legacy.sqlite')
+test('real user_version=0 legacy DB migration handles running, duplicate request_id, waiting_human, unknown status, push_targets, and repeated boots', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-legacy-v0-'))
+  const dbPath = join(dir, 'gateway.sqlite')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+  // Build exact baseline v0 legacy schema (user_version = 0, no thread_id, shared column, push_targets/web_sessions/bot_owners).
   const legacyDb = new DatabaseSync(dbPath)
   legacyDb.exec(`
     CREATE TABLE users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       enabled INTEGER NOT NULL DEFAULT 1,
+      is_admin INTEGER NOT NULL DEFAULT 0,
+      feishu_open_id TEXT,
       rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
       daily_quota INTEGER NOT NULL DEFAULT 200,
       max_concurrent_runs INTEGER NOT NULL DEFAULT 4,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      label TEXT NOT NULL DEFAULT '',
+      token_hash TEXT NOT NULL UNIQUE,
+      token_prefix TEXT NOT NULL,
+      revoked_at INTEGER,
+      last_used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE bot_grants (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bot_id TEXT NOT NULL,
+      shared INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, bot_id)
+    );
+    CREATE TABLE bot_owners (
+      bot_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE runs (
+      run_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bot_id TEXT NOT NULL,
+      bot_name TEXT NOT NULL DEFAULT '',
+      idempotency_key TEXT,
+      request_id TEXT NOT NULL,
+      session_id TEXT,
+      turn INTEGER,
+      status TEXT NOT NULL,
+      reply_text TEXT NOT NULL DEFAULT '',
+      cursor TEXT,
+      error_json TEXT,
+      push_sent_at INTEGER,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (user_id, idempotency_key)
     );
     CREATE TABLE push_targets (
       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -123,239 +214,106 @@ test('config.json helper and push_targets web_base_url migration work cleanly', 
       privacy_mode TEXT NOT NULL DEFAULT 'preview',
       secret TEXT,
       shortcut_name TEXT NOT NULL DEFAULT '看Bot结果',
+      web_base_url TEXT,
       enabled INTEGER NOT NULL DEFAULT 1,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE web_sessions (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_hash TEXT NOT NULL UNIQUE,
+      feishu_open_id TEXT,
+      expires_at INTEGER NOT NULL,
+      revoked_at INTEGER,
+      last_used_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE audit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ts INTEGER NOT NULL,
+      user_id TEXT,
+      token_id TEXT,
+      ip TEXT,
+      method TEXT NOT NULL,
+      path TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      duration_ms INTEGER NOT NULL
+    );
   `)
+  const tok = generateToken()
+  const revTok = generateToken()
+  legacyDb.prepare('INSERT INTO users (id, name, enabled, is_admin, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at) VALUES (?, ?, 1, 1, 10, 50, 1, 100, 100)').run('alice', 'Alice')
+  legacyDb.prepare('INSERT INTO tokens (id, user_id, label, token_hash, token_prefix, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, NULL, 100)').run('t_ok', 'alice', 'ok', tok.tokenHash, tok.tokenPrefix)
+  legacyDb.prepare('INSERT INTO tokens (id, user_id, label, token_hash, token_prefix, revoked_at, created_at) VALUES (?, ?, ?, ?, ?, 150, 100)').run('t_rev', 'alice', 'rev', revTok.tokenHash, revTok.tokenPrefix)
+  legacyDb.prepare('INSERT INTO bot_grants (user_id, bot_id, shared, created_at) VALUES (?, ?, 1, 100)').run('alice', 'b1')
+  legacyDb.prepare('INSERT INTO bot_owners (bot_id, user_id, created_at) VALUES (?, ?, 100)').run('b1', 'alice')
+  legacyDb.prepare('INSERT INTO push_targets (user_id, driver, endpoint_url, enabled, updated_at) VALUES (?, ?, ?, 1, 100)').run('alice', 'webhook', 'https://push.invalid/hook')
+  legacyDb.prepare('INSERT INTO runs (run_id, user_id, bot_id, bot_name, request_id, status, reply_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('r_leg_1', 'alice', 'b1', 'Bot1', 'dup-req', 'running', 'old', 100, 100)
+  legacyDb.prepare('INSERT INTO runs (run_id, user_id, bot_id, bot_name, request_id, status, reply_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('r_leg_2', 'alice', 'b1', 'Bot1', 'dup-req', 'waiting_human', 'need human', 101, 101)
+  legacyDb.prepare('INSERT INTO runs (run_id, user_id, bot_id, bot_name, request_id, status, reply_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('r_leg_3', 'alice', 'b1', 'Bot1', 'weird-req', 'custom_legacy_state', 'old3', 102, 102)
+  assert.equal(legacyDb.prepare('PRAGMA user_version').get().user_version, 0)
   legacyDb.close()
 
-  const store = createGatewayStore(dbPath)
+  // First boot migrates user_version=0 -> 2.
+  const store1 = createGatewayStore(dbPath)
   try {
-    store.createUser({ id: 'u1', name: 'Alice' })
-    const saved = store.setPushTarget({
-      userId: 'u1',
-      endpointUrl: 'https://push.example.com/dev1',
-      webBaseUrl: 'https://bot.example.com',
-    })
-    assert.equal(saved.webBaseUrl, 'https://bot.example.com')
-    assert.equal(store.getPushTarget('u1').webBaseUrl, 'https://bot.example.com')
+    assert.equal(store1.inspectMeta().userVersion, 2)
+    assert.equal(store1.inspectMeta().legacyRuns, 3)
+
+    // Users and tokens preserved losslessly (including revoked_at).
+    assert.equal(store1.getUser('alice')?.name, 'Alice')
+    assert.equal(store1.getTokenByHash(tok.tokenHash)?.revokedAt, null)
+    assert.equal(store1.getTokenByHash(revTok.tokenHash)?.revokedAt, 150)
+    assert.equal(store1.hasGrant('alice', 'b1'), true)
+
+    // ALL active queries strictly exclude legacy_readonly = 1 runs!
+    assert.equal(store1.getRun('r_leg_1'), null)
+    assert.equal(store1.getRunForUser('alice', 'r_leg_2'), null)
+    assert.equal(store1.getRunByRequestId('dup-req'), null)
+    assert.deepEqual(store1.listActiveRunsByBot('b1'), [])
+    assert.deepEqual(store1.listNonTerminalRuns(), [])
+    assert.deepEqual(store1.listRuns({ userId: 'alice' }), [])
+    assert.equal(store1.countActiveRunsByUser('alice'), 0)
+    assert.equal(store1.countRunsByUserSince('alice', 0), 0)
+    assert.deepEqual(store1.stats(), { users: 1, tokens: 1, grants: 1, threads: 0, activeRuns: 0 })
+
+    // Verify raw migrated rows in SQLite.
+    const rawCheck = new DatabaseSync(dbPath)
+    try {
+      const grantCols = rawCheck.prepare('PRAGMA table_info(bot_grants)').all().map(c => c.name)
+      assert.equal(grantCols.includes('shared'), false)
+      const legacyRows = rawCheck.prepare('SELECT run_id, request_id, thread_id, legacy_readonly, status, error_json FROM runs ORDER BY run_id').all()
+      assert.equal(legacyRows.length, 3)
+      assert.equal(legacyRows[0].request_id, 'dup-req')
+      assert.equal(legacyRows[0].thread_id, null)
+      assert.equal(legacyRows[0].legacy_readonly, 1)
+      assert.equal(legacyRows[0].status, 'running')
+      assert.equal(legacyRows[1].request_id, 'dup-req__dup_r_leg_2')
+      assert.equal(legacyRows[1].status, 'waiting_human')
+      assert.equal(legacyRows[2].status, 'failed')
+      assert.equal(JSON.parse(legacyRows[2].error_json).legacyOriginalStatus, 'custom_legacy_state')
+      assert.deepEqual(rawCheck.prepare('PRAGMA foreign_key_check').all(), [])
+      // Legacy tables kept read-only untouched.
+      assert.equal(rawCheck.prepare('SELECT COUNT(*) AS c FROM push_targets').get().c, 1)
+    } finally {
+      rawCheck.close()
+    }
   } finally {
-    store.close()
-  }
-})
-
-test('Feishu open_id binding, web_sessions lifecycle, and authOnlyFeishu cookie-only enforcement', (t) => {
-  const { store } = withTempStore(t)
-  store.createUser({ id: 'u1', name: 'Alice' })
-  store.createUser({ id: 'u2', name: 'Bob' })
-  assert.equal(store.getUserByFeishuOpenId('ou_alice'), null)
-  assert.equal(store.setUserFeishuOpenId('u1', 'ou_alice'), true)
-  assert.equal(store.getUserByFeishuOpenId('ou_alice')?.id, 'u1')
-  assert.equal(store.getUser('u1')?.feishuOpenId, 'ou_alice')
-
-  // Fallback lookup via push_targets when feishu_open_id column is unset
-  store.setPushTarget({
-    userId: 'u2',
-    driver: 'feishu',
-    endpointUrl: 'feishu://open_id/ou_bob_push',
-    privacyMode: 'minimal',
-  })
-  assert.equal(store.getUserByFeishuOpenId('ou_bob_push')?.id, 'u2')
-
-  const tok = generateToken()
-  store.createToken({ id: 't1', userId: 'u1', label: 'legacy', tokenHash: tok.tokenHash, tokenPrefix: tok.tokenPrefix })
-
-  const sess = generateWebSessionToken()
-  const nowMs = 2_000_000
-  store.createWebSession({
-    id: 'ws_1',
-    userId: 'u1',
-    sessionHash: sess.tokenHash,
-    feishuOpenId: 'ou_alice',
-    expiresAt: nowMs + 60_000,
-  })
-  assert.deepEqual(parseCookies(`foo=bar; ${SESSION_COOKIE_NAME}=${sess.raw}`).get(SESSION_COOKIE_NAME), sess.raw)
-
-  const auth = createGatewayAuth(store, { now: () => nowMs, authOnlyFeishu: true })
-  // Bearer token rejected in Feishu-only mode
-  const bearerRes = auth.authenticate(
-    { headers: { authorization: `Bearer ${tok.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
-    new URL('http://127.0.0.1/v1/sync'),
-  )
-  assert.equal(bearerRes.ok, false)
-  assert.equal(bearerRes.status, 401)
-  assert.equal(bearerRes.code, 'edge/feishu-auth-required')
-
-  // Valid cookie accepted
-  const cookieRes = auth.authenticate(
-    { headers: { cookie: `${SESSION_COOKIE_NAME}=${sess.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
-    new URL('http://127.0.0.1/v1/sync'),
-  )
-  assert.equal(cookieRes.ok, true)
-  assert.equal(cookieRes.authType, 'cookie')
-  assert.equal(cookieRes.user.id, 'u1')
-
-  // Revoke session invalidates cookie immediately
-  assert.equal(store.revokeWebSessionsByUser('u1'), 1)
-  const revokedRes = auth.authenticate(
-    { headers: { cookie: `${SESSION_COOKIE_NAME}=${sess.raw}` }, socket: { remoteAddress: '127.0.0.1' } },
-    new URL('http://127.0.0.1/v1/sync'),
-  )
-  assert.equal(revokedRes.ok, false)
-  assert.equal(revokedRes.status, 401)
-
-  // Unbind open_id removes direct binding
-  assert.equal(store.setUserFeishuOpenId('u1', null), true)
-  assert.equal(store.getUserByFeishuOpenId('ou_alice'), null)
-})
-
-test('unlimited (0) rate limit, ensureFeishuUser lifecycle, and updateUserQuotas', (t) => {
-  const { store } = withTempStore(t)
-  const provisioned = store.ensureFeishuUser({
-    openId: 'ou_team_1',
-    name: '张三',
-    rateLimitPerMin: 0,
-    dailyQuota: 0,
-    maxConcurrentRuns: 0,
-    defaultPushPrivacy: 'minimal',
-    webBaseUrl: 'https://bot.example.com',
-  })
-  assert.equal(provisioned.created, true)
-  assert.equal(provisioned.user.id, 'feishu_ou_team_1')
-  assert.equal(provisioned.user.name, '张三')
-  assert.equal(provisioned.user.feishuOpenId, 'ou_team_1')
-  assert.equal(provisioned.user.rateLimitPerMin, 0)
-  assert.equal(provisioned.user.dailyQuota, 0)
-  assert.equal(provisioned.user.maxConcurrentRuns, 0)
-
-  const pushTarget = store.getPushTarget('feishu_ou_team_1')
-  assert.equal(pushTarget.driver, 'feishu')
-  assert.equal(pushTarget.endpointUrl, 'feishu://open_id/ou_team_1')
-  assert.equal(pushTarget.privacyMode, 'minimal')
-  assert.equal(pushTarget.webBaseUrl, 'https://bot.example.com')
-
-  // Unlimited rateLimitPerMin (0) never triggers 429
-  const auth = createGatewayAuth(store, { now: () => 1_000_000 })
-  for (let i = 0; i < 50; i += 1) {
-    assert.equal(auth.checkRateLimit(provisioned.user).ok, true)
+    store1.close()
   }
 
-  // Subsequent login refreshes display name for auto-provisioned user
-  const refreshed = store.ensureFeishuUser({ openId: 'ou_team_1', name: '张三丰' })
-  assert.equal(refreshed.created, false)
-  assert.equal(refreshed.user.name, '张三丰')
-
-  // updateUserQuotas updates only specified fields and returns null for missing user
-  const updated = store.updateUserQuotas('feishu_ou_team_1', { rateLimitPerMin: 20, dailyQuota: 100 })
-  assert.equal(updated.rateLimitPerMin, 20)
-  assert.equal(updated.dailyQuota, 100)
-  assert.equal(updated.maxConcurrentRuns, 0)
-  assert.equal(store.updateUserQuotas('missing', { rateLimitPerMin: 1 }), null)
-
-  // Disabled user stays disabled on subsequent ensureFeishuUser call
-  assert.equal(store.setUserEnabled('feishu_ou_team_1', false), true)
-  const stillDisabled = store.ensureFeishuUser({ openId: 'ou_team_1', name: 'Renamed While Disabled' })
-  assert.equal(stillDisabled.created, false)
-  assert.equal(stillDisabled.user.enabled, false)
-  assert.equal(stillDisabled.user.name, '张三丰')
-})
-
-test('admin flag defaults to none, persists across store restarts, and supports setAdmin', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'dke-admin-'))
-  const dbPath = join(dir, 'gateway.sqlite')
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-
-  const first = createGatewayStore(dbPath)
+  // Repeated boot on v2 DB is an idempotent no-op.
+  const store2 = createGatewayStore(dbPath)
   try {
-    const user = first.createUser({ id: 'alice', name: 'Alice' })
-    assert.equal(user.admin, false)
-    assert.equal(first.isAdmin('alice'), false)
-    assert.equal(first.isAdmin('missing'), false)
-    assert.equal(first.setAdmin('missing', true), false)
-    assert.equal(first.setAdmin('alice', true), true)
-    assert.equal(first.isAdmin('alice'), true)
-    assert.equal(first.getUser('alice').admin, true)
+    assert.equal(store2.inspectMeta().userVersion, 2)
+    assert.equal(store2.inspectMeta().legacyRuns, 3)
   } finally {
-    first.close()
+    store2.close()
   }
 
-  const reopened = createGatewayStore(dbPath)
-  try {
-    assert.equal(reopened.isAdmin('alice'), true)
-    assert.equal(reopened.setAdmin('alice', false), true)
-    assert.equal(reopened.isAdmin('alice'), false)
-  } finally {
-    reopened.close()
-  }
-})
-
-test('bot ownership: atomic private claim, member grants, disabled grantees, and clearBot', (t) => {
-  const { store } = withTempStore(t)
-  store.createUser({ id: 'u1', name: 'Alice' })
-  store.createUser({ id: 'u2', name: 'Bob' })
-  store.createUser({ id: 'u3', name: 'Carol' })
-  assert.equal(store.setUserEnabled('u3', false), true)
-
-  assert.equal(store.claimBot('u1', 'b1'), true)
-  assert.equal(store.ownerOf('b1'), 'u1')
-  assert.equal(store.ownerOf('missing'), null)
-  assert.equal(store.hasGrant('u1', 'b1'), true)
-  // A freshly claimed bot is private and has no sender-name prefix implication.
-  assert.equal(store.isBotShared('b1'), false)
-
-  // Reject nonexistent/disabled claim targets and foreign claims without partial writes.
-  assert.equal(store.claimBot('ghost', 'b2'), false)
-  assert.equal(store.ownerOf('b2'), null)
-  assert.equal(store.hasGrant('ghost', 'b2'), false)
-  assert.equal(store.claimBot('u3', 'b2'), false)
-  assert.equal(store.ownerOf('b2'), null)
-  assert.equal(store.hasGrant('u3', 'b2'), false)
-  assert.equal(store.claimBot('u2', 'b1'), false)
-  assert.equal(store.ownerOf('b1'), 'u1')
-  assert.equal(store.hasGrant('u2', 'b1'), false)
-
-  assert.deepEqual(store.listBotMembers('b1'), [
-    { id: 'u1', name: 'Alice', granted: true, owner: true },
-    { id: 'u2', name: 'Bob', granted: false, owner: false },
-  ])
-
-  // Nonexistent/disabled grant targets are rejected; enabled members can be granted.
-  assert.equal(store.setBotMember('b1', 'ghost', true), false)
-  assert.equal(store.hasGrant('ghost', 'b1'), false)
-  assert.equal(store.setBotMember('b1', 'u3', true), false)
-  assert.equal(store.hasGrant('u3', 'b1'), false)
-  assert.equal(store.grantBot({ userId: 'u3', botId: 'b1' }), false)
-  assert.equal(store.hasGrant('u3', 'b1'), false)
-  assert.equal(store.setBotMember('b1', 'u2', true), true)
-  assert.equal(store.hasGrant('u2', 'b1'), true)
-  // Multiple members on a bot that started private keep shared-sender formatting/privacy behavior.
-  assert.equal(store.isBotShared('b1'), true)
-
-  // Owner membership cannot be revoked through either API.
-  assert.equal(store.setBotMember('b1', 'u1', false), false)
-  assert.equal(store.revokeGrant('u1', 'b1'), false)
-  assert.equal(store.hasGrant('u1', 'b1'), true)
-  assert.equal(store.ownerOf('b1'), 'u1')
-
-  // Disabled grantees remain listed so admins can see/revoke them; disabled non-grantees do not.
-  assert.equal(store.setUserEnabled('u2', false), true)
-  assert.deepEqual(store.listBotMembers('b1'), [
-    { id: 'u1', name: 'Alice', granted: true, owner: true },
-    { id: 'u2', name: 'Bob', granted: true, owner: false },
-  ])
-  assert.equal(store.setBotMember('b1', 'u2', false), true)
-  assert.equal(store.hasGrant('u2', 'b1'), false)
-  assert.deepEqual(store.listBotMembers('b1'), [
-    { id: 'u1', name: 'Alice', granted: true, owner: true },
-  ])
-  assert.equal(store.isBotShared('b1'), false)
-
-  assert.equal(store.clearBot('b1'), true)
-  assert.equal(store.ownerOf('b1'), null)
-  assert.equal(store.hasGrant('u1', 'b1'), false)
-  assert.equal(store.isBotShared('b1'), false)
-  assert.deepEqual(store.listBotMembers('b1'), [
-    { id: 'u1', name: 'Alice', granted: false, owner: false },
-  ])
-  assert.equal(store.clearBot('b1'), false)
+  // Future user_version > 2 fails closed.
+  const futureDb = new DatabaseSync(dbPath)
+  futureDb.exec('PRAGMA user_version = 3')
+  futureDb.close()
+  assert.throws(() => createGatewayStore(dbPath), /Unsupported gateway\.sqlite schema user_version=3/)
 })

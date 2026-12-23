@@ -232,6 +232,8 @@ export function probeBrowserHandoff(roster, holds, sessionId) {
   return Boolean(bot && hold?.callId !== undefined)
 }
 
+// Display placement routes external sub-Bot approvals by `externalContext.rootBotId ?? botId`
+// inside `foregroundApprovalsOf`, leaving underlying `entry.botId` and `entry.id` unchanged.
 export function probeApproval(work, botId, sessionId, subagentSessionId = null) {
   return foregroundApprovalsOf(work?.approvals, botId, sessionId, subagentSessionId).length > 0
 }

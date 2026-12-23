@@ -4,8 +4,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, sep } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { isAbsolute, join, relative, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
 import { createBotPluginLayer } from './bot-plugins.js'
 import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
@@ -242,6 +242,7 @@ function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
     color: typeof bot.color === 'string' ? bot.color : null,
     avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
     isMain,
+    externalAccess: bot.externalAccess === true,
     pinned: bot.pinned === true,
     hidden: bot.hidden === true,
     capabilities,
@@ -268,22 +269,60 @@ export function createRtBackend(rt) {
     }
   }
 
+  const getWriteLease = () => {
+    if (typeof rt.teamWriteLease === 'function') {
+      const lease = rt.teamWriteLease()
+      if (lease && typeof lease === 'object') return lease
+    }
+    const reason = rt.readOnly?.()
+    return {
+      access: reason === undefined ? 'unlocked' : 'readonly',
+      epoch: 0,
+      serial: 0,
+      reason: reason ?? null,
+    }
+  }
+
+  const assertWriteLease = (lease, context = 'dkBots') => {
+    if (typeof rt.assertTeamWriteLease === 'function') {
+      return rt.assertTeamWriteLease(lease, context)
+    }
+    const current = getWriteLease()
+    if (current.access !== 'locked' || lease?.access !== 'locked') {
+      throw backendError(`Write lease unavailable (${context})`, 'ELOCKLOST', 503)
+    }
+    if (lease.epoch !== current.epoch || lease.serial !== current.serial) {
+      throw backendError(`Write lease changed (${context})`, 'ELOCKLOST', 503)
+    }
+    return current
+  }
+
   const getHostState = () => {
     const reason = rt.readOnly?.()
+    const lease = getWriteLease()
     return {
       writable: reason === undefined,
       readOnlyReason: reason ?? null,
       revision: Number.isInteger(rt.state?.revision) ? rt.state.revision : 0,
+      access: lease.access,
+      epoch: lease.epoch ?? 0,
+      serial: lease.serial ?? 0,
     }
   }
 
-  let lastWritable = getHostState().writable
-  let lastReason = getHostState().readOnlyReason
+  let lastHostState = getHostState()
   const notifyLeaseIfChanged = () => {
     const next = getHostState()
-    if (next.writable === lastWritable && next.readOnlyReason === lastReason) return
-    lastWritable = next.writable
-    lastReason = next.readOnlyReason
+    if (
+      next.writable === lastHostState.writable
+      && next.readOnlyReason === lastHostState.readOnlyReason
+      && next.access === lastHostState.access
+      && next.epoch === lastHostState.epoch
+      && next.serial === lastHostState.serial
+    ) {
+      return
+    }
+    lastHostState = next
     for (const listener of leaseListeners) {
       try { listener(next) } catch (error) { rt.warn?.('ds-bot: bots-service lease listener failed: %s', error?.message ?? error) }
     }
@@ -396,10 +435,292 @@ export function createRtBackend(rt) {
 
   const offSaved = rt.onSaved?.(() => { notifyLeaseIfChanged() })
   const offAdopted = rt.onAdopted?.(() => { notifyLeaseIfChanged() })
+  const offWriteLease = rt.onWriteLeaseChanged?.(() => { notifyLeaseIfChanged() })
+  const offExternalRunChanged = rt.onExternalRunChanged?.((snapshot) => {
+    if (snapshot && typeof snapshot === 'object') {
+      emit({
+        type: 'external.run.changed',
+        ...snapshot,
+        snapshot,
+      })
+    }
+  })
 
   const ensureLoaded = async () => {
     await rt.load()
     notifyLeaseIfChanged()
+    return getHostState()
+  }
+
+  const acquireWriteLease = async () => {
+    await ensureLoaded()
+    return getWriteLease()
+  }
+
+  const requireExternalEligibleBot = (botId) => {
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    const isMain = rt.isMain?.(id) === true || (Array.isArray(rt.state?.mainBotIds) && rt.state.mainBotIds.includes(id))
+    if (isMain) throw backendError('Main Bots cannot be accessed externally', 'bot/refused', 403)
+    if (bot.externalAccess !== true) throw backendError('External access is disabled for this Bot', 'bot/refused', 403)
+    return bot
+  }
+
+  const requireWritableForExternal = (lease, context) => {
+    const reason = rt.readOnly?.()
+    if (reason !== undefined) throw backendError(reason, 'bot/read-only', 503)
+    if (lease !== undefined) {
+      assertWriteLease(lease, context)
+    } else if (typeof rt.teamWriteLease === 'function') {
+      const current = getWriteLease()
+      if (current.access !== 'locked') {
+        throw backendError(`Write lease unavailable (${context})`, 'ELOCKLOST', 503)
+      }
+    }
+  }
+
+  const externalStore = () => {
+    const st = rt.state
+    if (!st || typeof st !== 'object') {
+      throw backendError('Host state unavailable', 'bot/unavailable', 503)
+    }
+    if (!st.externalSessions || typeof st.externalSessions !== 'object' || Array.isArray(st.externalSessions)) {
+      st.externalSessions = {}
+    }
+    return st.externalSessions
+  }
+
+  const publicThreadView = entry => ({
+    threadId: entry.threadId,
+    botId: entry.botId,
+    callerId: entry.callerId,
+    threadKey: entry.threadKey,
+    role: entry.role ?? 'root',
+    rootWorkId: entry.rootWorkId ?? null,
+    sessionId: entry.sessionId ?? null,
+    sessionEpoch: entry.sessionEpoch ?? 0,
+    logicalAddress: rt.externalAddress?.(entry.threadId) ?? `ext:${entry.threadId}`,
+    createdAt: entry.createdAt ?? 0,
+    updatedAt: entry.updatedAt ?? 0,
+    ...(entry.archivedAt !== undefined ? { archivedAt: entry.archivedAt } : {}),
+  })
+
+  async function ensureExternalThread({ threadId, botId, callerId, threadKey = 'default', lease } = {}) {
+    await ensureLoaded()
+    requireWritableForExternal(lease, 'ensureExternalThread')
+    const bot = requireExternalEligibleBot(botId)
+    const cleanCallerId = String(callerId ?? '').trim()
+    const cleanKey = String(threadKey ?? 'default').trim() || 'default'
+    if (cleanCallerId === '') throw backendError('callerId is required', 'bot/invalid', 400)
+    const store = externalStore()
+    if (typeof threadId === 'string' && threadId.trim() !== '') {
+      const existing = store[threadId.trim()]
+      if (existing) {
+        if (existing.archivedAt != null) throw backendError('External thread is archived', 'bot/refused', 409)
+        if (existing.botId !== bot.id || existing.callerId !== cleanCallerId) {
+          throw backendError('External thread ownership mismatch', 'bot/refused', 403)
+        }
+        return publicThreadView(existing)
+      }
+    }
+    const found = Object.values(store).find(entry =>
+      entry
+      && entry.archivedAt == null
+      && (entry.role ?? 'root') === 'root'
+      && entry.callerId === cleanCallerId
+      && entry.botId === bot.id
+      && entry.threadKey === cleanKey,
+    )
+    if (found) return publicThreadView(found)
+    const newThreadId = (typeof threadId === 'string' && threadId.trim() !== '') ? threadId.trim() : `thr_${randomUUID()}`
+    const sessionId = typeof rt.createSession === 'function'
+      ? await rt.createSession(`${bot.name} (${cleanCallerId}:${cleanKey})`, { dir: bot.workDir })
+      : `ext_ses_${randomUUID()}`
+    const now = Date.now()
+    const entry = {
+      threadId: newThreadId,
+      botId: bot.id,
+      callerId: cleanCallerId,
+      threadKey: cleanKey,
+      role: 'root',
+      rootWorkId: null,
+      sessionId,
+      sessionEpoch: 1,
+      segments: [],
+      createdAt: now,
+      updatedAt: now,
+    }
+    store[newThreadId] = entry
+    rt.externalOwners?.set?.(sessionId, {
+      threadId: newThreadId,
+      botId: bot.id,
+      callerId: cleanCallerId,
+      threadKey: cleanKey,
+      role: 'root',
+      rootWorkId: null,
+      sessionEpoch: 1,
+      createdAt: now,
+    })
+    await rt.save?.()
+    return publicThreadView(entry)
+  }
+
+  async function listExternalThreads({ callerId, botId, includeArchived = false } = {}) {
+    await ensureLoaded()
+    const store = externalStore()
+    return Object.values(store)
+      .filter(entry => entry && (entry.role ?? 'root') === 'root')
+      .filter(entry => includeArchived || entry.archivedAt == null)
+      .filter(entry => callerId === undefined || entry.callerId === callerId)
+      .filter(entry => botId === undefined || entry.botId === botId)
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .map(publicThreadView)
+  }
+
+  async function archiveExternalThread(threadId, { lease } = {}) {
+    await ensureLoaded()
+    requireWritableForExternal(lease, 'archiveExternalThread')
+    const id = String(threadId ?? '').trim()
+    const store = externalStore()
+    const entry = store[id]
+    if (!entry) throw backendError('External thread not found', 'bot/not-found', 404)
+    if (entry.archivedAt != null) return { ok: true, threadId: id, archivedAt: entry.archivedAt }
+    const activeRoot = entry.rootWorkId && rt.coordDb?.getWork?.(entry.rootWorkId)
+    if (activeRoot && !['done', 'failed', 'stopped'].includes(activeRoot.status) && typeof rt.cancelExternalRun === 'function') {
+      await rt.cancelExternalRun({
+        runId: activeRoot.externalRunId ?? activeRoot.external_run_id,
+        rootWorkId: entry.rootWorkId,
+        reason: 'External thread archived.',
+      })
+    }
+    const archivedAt = Date.now()
+    entry.archivedAt = archivedAt
+    entry.updatedAt = archivedAt
+    if (entry.sessionId) {
+      rt.externalOwners?.delete?.(entry.sessionId)
+      rt.externalPastOwners?.set?.(entry.sessionId, {
+        threadId: id,
+        botId: entry.botId,
+        role: entry.role ?? 'root',
+        rootWorkId: entry.rootWorkId ?? null,
+      })
+    }
+    await rt.save?.()
+    return { ok: true, threadId: id, archivedAt }
+  }
+
+  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], mode = 'queue', lease } = {}) {
+    await ensureLoaded()
+    requireWritableForExternal(lease, 'sendExternalMessage')
+    const bot = requireExternalEligibleBot(botId)
+    const cleanRunId = String(runId ?? '').trim()
+    const cleanRootWorkId = String(rootWorkId ?? '').trim() || `w_ext_${cleanRunId}`
+    const cleanThreadId = String(threadId ?? '').trim()
+    const cleanCallerId = String(callerId ?? '').trim()
+    const cleanRequestId = String(requestId ?? '').trim() || cleanRunId
+    if (!cleanRunId || !cleanThreadId || !cleanCallerId) {
+      throw backendError('runId, threadId, and callerId are required', 'bot/invalid', 400)
+    }
+    const entry = externalStore()[cleanThreadId]
+    if (!entry || entry.archivedAt != null) throw backendError('External thread not found or archived', 'bot/not-found', 404)
+    if (entry.botId !== bot.id || entry.callerId !== cleanCallerId) {
+      throw backendError('External thread ownership mismatch', 'bot/refused', 403)
+    }
+    const db = rt.coordDb
+    if (!db || db.readonly || db.isClosed?.() || typeof db.openExternalRootWork !== 'function') {
+      throw backendError('Coordination database is unavailable', 'bot/unavailable', 503)
+    }
+    const logicalAddress = rt.externalAddress?.(cleanThreadId) ?? `ext:${cleanThreadId}`
+    const opened = db.openExternalRootWork({
+      runId: cleanRunId,
+      rootWorkId: cleanRootWorkId,
+      botId: bot.id,
+      threadId: cleanThreadId,
+      logicalAddress,
+      sessionId: entry.sessionId,
+      callerId: cleanCallerId,
+      requestId: cleanRequestId,
+      text: String(text ?? ''),
+      images,
+      mode: mode === 'steer' ? 'steer' : 'queue',
+    })
+    if (opened?.accepted === false || opened?.cancelled === true || opened?.tombstoned === true) {
+      throw backendError('Run was cancelled before admission', 'bot/cancelled', 409)
+    }
+    entry.rootWorkId = cleanRootWorkId
+    entry.updatedAt = Date.now()
+    if (entry.sessionId && rt.externalOwners?.has?.(entry.sessionId)) {
+      const owner = rt.externalOwners.get(entry.sessionId)
+      if (owner) owner.rootWorkId = cleanRootWorkId
+    }
+    await rt.save?.()
+    if (typeof rt.kickScheduler === 'function') {
+      void Promise.resolve(rt.kickScheduler({ botId: bot.id, workId: cleanRootWorkId })).catch(() => {})
+    }
+    if (opened?.snapshot) handleExternalRunChanged(opened.snapshot)
+    return {
+      ok: true,
+      runId: cleanRunId,
+      rootWorkId: cleanRootWorkId,
+      threadId: cleanThreadId,
+      sessionId: entry.sessionId ?? null,
+      sessionEpoch: entry.sessionEpoch ?? 0,
+      ...(opened && typeof opened === 'object' ? opened : {}),
+    }
+  }
+
+  async function answerExternalQuestion({ runId, rootWorkId, waitId, version, callerId, answer, opId, payloadDigest, lease } = {}) {
+    await ensureLoaded()
+    requireWritableForExternal(lease, 'answerExternalQuestion')
+    const db = rt.coordDb
+    if (!db || db.readonly || db.isClosed?.() || typeof db.answerExternalQuestionWait !== 'function') {
+      throw backendError('Coordination database is unavailable', 'bot/unavailable', 503)
+    }
+    const res = db.answerExternalQuestionWait({ runId, rootWorkId, waitId, version, callerId, answer, opId, payloadDigest })
+    if ((res?.workWoken === true || (res?.ok === true && res?.replayed !== true && res?.work?.status === 'queued')) && typeof rt.kickScheduler === 'function') {
+      void Promise.resolve(rt.kickScheduler({ workId: rootWorkId })).catch(() => {})
+    }
+    const tr = db.evaluateExternalRootTransition?.(rootWorkId)
+    if (tr?.changed === true && tr.snapshot) handleExternalRunChanged(tr.snapshot)
+    return res
+  }
+
+  async function cancelExternalRun({ runId, rootWorkId, expectedSessionId, lease } = {}) {
+    await ensureLoaded()
+    requireWritableForExternal(lease, 'cancelExternalRun')
+    if (typeof rt.cancelExternalRun === 'function') {
+      return rt.cancelExternalRun({ runId, rootWorkId, expectedSessionId, reason: 'Cancelled by external caller.' })
+    }
+    const db = rt.coordDb
+    if (db && !db.readonly && !db.isClosed?.() && typeof db.recordExternalCancelTombstone === 'function') {
+      db.recordExternalCancelTombstone(runId, rootWorkId)
+      return { ok: true, runId, rootWorkId, status: 'stopped', tombstoned: true }
+    }
+    throw backendError('External cancellation is unavailable', 'bot/unavailable', 503)
+  }
+
+  const getExternalRunSnapshots = (runIds) => {
+    const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (!db || db.isClosed?.() || typeof db.getExternalRunSnapshots !== 'function') return []
+    return db.getExternalRunSnapshots(Array.isArray(runIds) ? runIds : [])
+  }
+
+  const listExternalRunsUpdatedSince = (cursor) => {
+    const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+    if (!db || db.isClosed?.() || typeof db.listExternalRunsUpdatedSince !== 'function') {
+      return { runs: [], cursor: cursor ?? null }
+    }
+    return db.listExternalRunsUpdatedSince(cursor)
+  }
+
+  const registerEdgeAdmin = (controller) => {
+    rt.edgeAdminController = controller
+    return () => {
+      if (rt.edgeAdminController === controller) {
+        rt.edgeAdminController = undefined
+      }
+    }
   }
 
   async function listBots() {
@@ -638,7 +959,36 @@ export function createRtBackend(rt) {
       throw backendError('Cannot combine after and before cursors', 'bot/invalid', 400)
     }
 
-    const parts = rt.partsOf?.(id) ?? []
+    const externalThreadId = typeof options.threadId === 'string' && options.threadId.trim() !== ''
+      ? options.threadId.trim()
+      : (() => {
+          if (typeof options.sessionId !== 'string' || options.sessionId === '') return undefined
+          const live = rt.externalOwners?.get?.(options.sessionId)
+          if (live?.threadId) return live.threadId
+          const past = rt.externalPastOwners?.get?.(options.sessionId)
+          return past?.threadId
+        })()
+    let parts
+    if (externalThreadId !== undefined) {
+      const thread = rt.state?.externalSessions?.[externalThreadId]
+      if (!thread || thread.botId !== id) {
+        throw backendError('External thread not found', 'bot/not-found', 404)
+      }
+      const segs = Array.isArray(thread.segments) ? thread.segments : []
+      const seen = new Set()
+      parts = []
+      for (let i = 0; i < segs.length; i += 1) {
+        const seg = segs[i]
+        if (!seg?.sessionId || seen.has(seg.sessionId)) continue
+        seen.add(seg.sessionId)
+        parts.push({ ...seg, number: parts.length + 1, startedAt: seg.startedAt ?? segs[i - 1]?.endedAt ?? thread.createdAt ?? 0 })
+      }
+      if (typeof thread.sessionId === 'string' && thread.sessionId !== '' && !seen.has(thread.sessionId)) {
+        parts.push({ sessionId: thread.sessionId, number: parts.length + 1, startedAt: segs.at(-1)?.endedAt ?? thread.createdAt ?? 0 })
+      }
+    } else {
+      parts = rt.partsOf?.(id) ?? []
+    }
     const headPart = parts.at(-1)
     if (!headPart) {
       return {
@@ -1282,7 +1632,11 @@ export function createRtBackend(rt) {
   rt.botPlugins = botPlugins
 
   return {
-    apiVersion: 1,
+    apiVersion: 2,
+    ensureLoaded,
+    acquireWriteLease,
+    getWriteLease,
+    assertWriteLease,
     getHostState,
     onWriteLeaseChanged: (listener) => {
       leaseListeners.add(listener)
@@ -1304,6 +1658,15 @@ export function createRtBackend(rt) {
     mutateBotSchedule,
     startNewPart,
     sendMessage,
+    ensureExternalThread,
+    listExternalThreads,
+    archiveExternalThread,
+    sendExternalMessage,
+    answerExternalQuestion,
+    cancelExternalRun,
+    getExternalRunSnapshots,
+    listExternalRunsUpdatedSince,
+    registerEdgeAdmin,
     stopBot: async botId => rt.stopChat(String(botId ?? '')),
     listMessagesAfter,
     registerTool: botPlugins.registerTool,
@@ -1321,6 +1684,9 @@ export function createRtBackend(rt) {
       offSessionEvent?.()
       offSaved?.()
       offAdopted?.()
+      offWriteLease?.()
+      offExternalRunChanged?.()
+      rt.edgeAdminController = undefined
       listeners.clear()
       leaseListeners.clear()
       activeTurns.clear()
@@ -1331,79 +1697,81 @@ export function createRtBackend(rt) {
   }
 }
 
-const EDGE_SKILL_PROVIDER = 'ds-bot-edge-addon'
-const EDGE_SKILLS = ['setup-edge-feishu']
-const EDGE_SKILLS_ROOT = join(dirname(fileURLToPath(import.meta.url)), 'skills')
+const REQUIRED_ADDON_API_VERSION = 2
 const DEFAULT_EDGE_ADDON_POLL_MS = 2000
-
-const unpackedSkillPath = path => path.replace(`${sep}app.asar${sep}`, `${sep}app.asar.unpacked${sep}`)
-
-function parseBundledSkill(raw, path) {
-  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u.exec(raw)
-  const metadata = frontmatter?.[1] ? Object.fromEntries(
-    frontmatter[1].split('\n').map(line => /^(\w[\w-]*):\s*(.+)$/.exec(line.trim())?.slice(1) ?? []).filter(p => p.length === 2),
-  ) : {}
-  if (typeof metadata.description !== 'string' || metadata.description.length === 0) {
-    throw new Error(`${EDGE_SKILL_PROVIDER}: ${path} has no description`)
-  }
-  return { description: metadata.description, content: raw.slice(frontmatter[0].length).trim() }
-}
-
-export function edgeSkillProvider(root = EDGE_SKILLS_ROOT) {
-  const all = EDGE_SKILLS.map((name) => {
-    const directory = unpackedSkillPath(join(root, name))
-    const locator = join(directory, 'SKILL.md')
-    const { description } = parseBundledSkill(readFileSync(locator, 'utf8'), locator)
-    return {
-      name,
-      description,
-      invocation: { modelInvocable: true, userInvocable: true },
-      provider: EDGE_SKILL_PROVIDER,
-      source: 'bundled',
-      rank: 550,
-      resourceBase: { kind: 'directory', path: directory.split(sep).join('/') },
-      locator,
-    }
-  })
-  return {
-    name: EDGE_SKILL_PROVIDER,
-    list: () => Promise.resolve(all),
-    async get(item) {
-      const locator = unpackedSkillPath(item.locator)
-      const { description, content } = parseBundledSkill(readFileSync(locator, 'utf8'), locator)
-      return { ...item, locator, description, content }
-    },
-  }
-}
 
 function readStatSafe(path) {
   try { return lstatSync(path) } catch { return null }
 }
 
+function readJsonSafe(path) {
+  try { return JSON.parse(readFileSync(path, 'utf8')) } catch { return null }
+}
+
+function isContainedInDir(targetPath, rootRealDir) {
+  const rel = relative(rootRealDir, targetPath)
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
 function readEdgeAddonState(dshHome) {
   const gatewayDir = join(dshHome, 'dk-dsh-gateway')
   const addonDir = join(gatewayDir, 'addon')
-  const entryPath = join(addonDir, 'index.js')
-  if (!existsSync(entryPath)) return null
+  if (!existsSync(addonDir)) return null
   try {
-    if (
-      lstatSync(gatewayDir).isSymbolicLink()
-      || lstatSync(addonDir).isSymbolicLink()
-      || lstatSync(entryPath).isSymbolicLink()
-    ) {
-      return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway addon at %s', arg: entryPath }
+    if (lstatSync(gatewayDir).isSymbolicLink() || lstatSync(addonDir).isSymbolicLink()) {
+      return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway addon at %s', arg: addonDir }
     }
     const realAddonDir = realpathSync(addonDir)
+    const currentPointerPath = join(addonDir, 'current.json')
+    let releaseDir = addonDir
+    let pointerSig = ''
+    if (existsSync(currentPointerPath)) {
+      if (lstatSync(currentPointerPath).isSymbolicLink()) {
+        return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway pointer at %s', arg: currentPointerPath }
+      }
+      const realPointer = realpathSync(currentPointerPath)
+      if (!isContainedInDir(realPointer, realAddonDir)) {
+        return { invalid: true, fmt: 'ds-bot: refusing edge-gateway pointer outside %s', arg: realAddonDir }
+      }
+      const pointer = readJsonSafe(currentPointerPath)
+      if (!pointer || typeof pointer.release !== 'string' || pointer.release.trim() === '' || isAbsolute(pointer.release)) {
+        return { invalid: true, fmt: 'ds-bot: invalid edge-gateway current.json at %s', arg: currentPointerPath }
+      }
+      releaseDir = join(addonDir, pointer.release)
+      if (!existsSync(releaseDir)) {
+        return { invalid: true, fmt: 'ds-bot: missing edge-gateway release at %s', arg: releaseDir }
+      }
+      if (lstatSync(releaseDir).isSymbolicLink()) {
+        return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway release at %s', arg: releaseDir }
+      }
+      const realReleaseDir = realpathSync(releaseDir)
+      if (!isContainedInDir(realReleaseDir, realAddonDir)) {
+        return { invalid: true, fmt: 'ds-bot: refusing edge-gateway release outside %s', arg: realAddonDir }
+      }
+      pointerSig = `${pointer.sig ?? pointer.release}:`
+    }
+    const entryPath = join(releaseDir, 'index.js')
+    if (!existsSync(entryPath)) return null
+    if (lstatSync(entryPath).isSymbolicLink()) {
+      return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway addon at %s', arg: entryPath }
+    }
+    const realReleaseDir = realpathSync(releaseDir)
     const realEntryPath = realpathSync(entryPath)
-    if (!realEntryPath.startsWith(realAddonDir + sep)) {
+    if (!realEntryPath.startsWith(realReleaseDir + sep) || (releaseDir !== addonDir && !isContainedInDir(realEntryPath, realAddonDir))) {
       return { invalid: true, fmt: 'ds-bot: refusing edge-gateway addon outside %s', arg: realAddonDir }
     }
+    const manifestPath = join(releaseDir, 'package.json')
+    if (existsSync(manifestPath) && lstatSync(manifestPath).isSymbolicLink()) {
+      return { invalid: true, fmt: 'ds-bot: refusing symlinked edge-gateway manifest at %s', arg: manifestPath }
+    }
+    const manifest = existsSync(manifestPath) ? readJsonSafe(manifestPath) : null
     const entryStat = lstatSync(entryPath)
-    const metaStat = readStatSafe(join(addonDir, '.installed.json'))
+    const metaStat = readStatSafe(join(releaseDir, '.installed.json'))
     const cfgStat = readStatSafe(join(gatewayDir, 'config.json'))
-    const addonSig = `${Math.trunc(entryStat.mtimeMs)}:${Math.trunc(metaStat?.mtimeMs ?? 0)}`
+    const manifestStat = readStatSafe(manifestPath)
+    const addonSig = `${pointerSig}${Math.trunc(entryStat.mtimeMs)}:${Math.trunc(metaStat?.mtimeMs ?? 0)}:${Math.trunc(manifestStat?.mtimeMs ?? 0)}`
     const fullSig = `${addonSig}|${Math.trunc(cfgStat?.mtimeMs ?? 0)}:${cfgStat?.size ?? 0}`
-    return { entryPath, dshHome, addonSig, fullSig }
+    return { entryPath, manifestPath, manifest, dshHome, addonSig, fullSig }
   } catch (error) {
     return { invalid: true, fmt: 'ds-bot: failed to validate edge-gateway addon: %s', arg: error?.message ?? error }
   }
@@ -1484,12 +1852,30 @@ export function loadOptionalEdgeGatewayAddon(rt, backend) {
       return
     }
     try {
+      if (next.manifest?.dkBotsAddonApiVersion !== REQUIRED_ADDON_API_VERSION) {
+        warn(
+          'ds-bot: refusing edge-gateway addon at %s: manifest dkBotsAddonApiVersion must be %d (got %s)',
+          next.manifestPath,
+          REQUIRED_ADDON_API_VERSION,
+          String(next.manifest?.dkBotsAddonApiVersion ?? 'missing'),
+        )
+        return
+      }
       if (loadedAddonSig !== next.addonSig || !loadedMod) {
         const modUrl = `${pathToFileURL(next.entryPath).href}?m=${encodeURIComponent(next.addonSig)}`
         loadedMod = await import(modUrl)
         loadedAddonSig = next.addonSig
       }
       if (disposed) return
+      if (loadedMod?.addonApiVersion !== REQUIRED_ADDON_API_VERSION) {
+        warn(
+          'ds-bot: refusing edge-gateway addon at %s: module addonApiVersion must be %d (got %s)',
+          next.entryPath,
+          REQUIRED_ADDON_API_VERSION,
+          String(loadedMod?.addonApiVersion ?? 'missing'),
+        )
+        return
+      }
       if (typeof loadedMod?.apply !== 'function') {
         warn('ds-bot: edge-gateway addon at %s does not export apply()', next.entryPath)
         return
@@ -1536,7 +1922,6 @@ export function install(rt) {
   const { ctx } = rt
   const backend = createRtBackend(rt)
   const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
-  rt.addBotSkillProvider?.(edgeSkillProvider)
   const edgeAddon = loadOptionalEdgeGatewayAddon(rt, backend)
   if (Array.isArray(rt.config?.botPlugins) && rt.config.botPlugins.length > 0) {
     void rt.botPlugins?.loadConfiguredPlugins?.(rt.config.botPlugins)

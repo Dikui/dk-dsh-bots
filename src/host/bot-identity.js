@@ -3,7 +3,7 @@
 // pastOwners, roomOf, selfOf, isBotSession, isTeamSession) into one canonical view:
 // { kind, botId, roomId, botType, profile }.
 
-export const SESSION_KINDS = Object.freeze(['chat', 'group', 'task', 'relay', 'past', 'alias', 'none'])
+export const SESSION_KINDS = Object.freeze(['chat', 'group', 'task', 'relay', 'external', 'past', 'alias', 'none'])
 export const BOT_TYPES = Object.freeze(['standard'])
 export const SESSION_PROFILES = Object.freeze(['relay', 'task', 'standard'])
 
@@ -69,9 +69,22 @@ export function resolveSessionOwnership(rt, sessionId) {
     || rt.taskOwners !== undefined
     || rt.groupOwners !== undefined
     || rt.roomOwners !== undefined
+    || rt.externalOwners !== undefined
+    || rt.externalPastOwners !== undefined
     || rt.pastOwners !== undefined
 
   if (hasMaps) {
+    const external = rt.externalOwners?.get?.(sessionId)
+    if (external !== undefined) {
+      return {
+        kind: 'external',
+        botId: nonEmpty(external.botId),
+        roomId: undefined,
+        threadId: nonEmpty(external.threadId),
+        externalRole: external.role === 'sub' ? 'sub' : 'root',
+        rootWorkId: nonEmpty(external.rootWorkId),
+      }
+    }
     const task = rt.taskOwners?.get?.(sessionId)
     if (task !== undefined) {
       return { kind: 'task', botId: task.botId, roomId: nonEmpty(task.roomId) }
@@ -93,6 +106,17 @@ export function resolveSessionOwnership(rt, sessionId) {
     const past = rt.pastOwners?.get?.(sessionId)
     if (past !== undefined) {
       return { kind: 'past', botId: nonEmpty(past.botId), roomId: nonEmpty(past.roomId) }
+    }
+    const externalPast = rt.externalPastOwners?.get?.(sessionId)
+    if (externalPast !== undefined) {
+      return {
+        kind: 'past',
+        botId: nonEmpty(externalPast.botId),
+        roomId: undefined,
+        threadId: nonEmpty(externalPast.threadId),
+        externalRole: externalPast.role === 'sub' ? 'sub' : 'root',
+        rootWorkId: nonEmpty(externalPast.rootWorkId),
+      }
     }
     const directRoom = roomRecordOf(rt, sessionId)
     if (directRoom !== undefined) {
@@ -162,19 +186,42 @@ export function resolveSessionOwnership(rt, sessionId) {
       }
     }
   }
+  if (rt.state?.externalSessions && typeof rt.state.externalSessions === 'object') {
+    for (const [key, ext] of Object.entries(rt.state.externalSessions)) {
+      if (!ext || typeof ext !== 'object') continue
+      const threadId = nonEmpty(ext.threadId) ?? nonEmpty(key)
+      const botId = nonEmpty(ext.botId)
+      const externalRole = ext.role === 'sub' ? 'sub' : 'root'
+      const rootWorkId = nonEmpty(ext.rootWorkId)
+      if (nonEmpty(ext.sessionId) === sessionId) {
+        return {
+          kind: ext.archivedAt == null ? 'external' : 'past',
+          botId,
+          roomId: undefined,
+          threadId,
+          externalRole,
+          rootWorkId,
+        }
+      }
+      if (Array.isArray(ext.segments) && ext.segments.some(seg => nonEmpty(seg?.sessionId) === sessionId)) {
+        return { kind: 'past', botId, roomId: undefined, threadId, externalRole, rootWorkId }
+      }
+    }
+  }
   return NONE_OWNERSHIP
 }
 
 /**
  * Enumerate unique live session IDs across Bot chats, group member sessions,
- * and room relay sessions, falling back to `state` when ownership maps are absent.
+ * room relay sessions, and active external sessions, falling back to `state`
+ * when ownership maps are absent.
  */
 export function liveSessionIds(rt) {
   if (!rt) return []
   const ids = new Set()
-  const hasMaps = rt.chatOwners !== undefined || rt.groupOwners !== undefined || rt.roomOwners !== undefined
+  const hasMaps = rt.chatOwners !== undefined || rt.groupOwners !== undefined || rt.roomOwners !== undefined || rt.externalOwners !== undefined
   if (hasMaps) {
-    for (const map of [rt.chatOwners, rt.groupOwners, rt.roomOwners]) {
+    for (const map of [rt.chatOwners, rt.groupOwners, rt.roomOwners, rt.externalOwners]) {
       if (!map) continue
       const keys = typeof map.keys === 'function' ? map.keys() : map
       for (const id of keys) {
@@ -187,6 +234,13 @@ export function liveSessionIds(rt) {
     for (const [id, bot] of Object.entries(rt.state.bots)) {
       if (!bot || typeof bot !== 'object') continue
       const sid = nonEmpty(bot.sessionId) ?? nonEmpty(bot.id) ?? nonEmpty(id)
+      if (sid !== undefined) ids.add(sid)
+    }
+  }
+  if (rt.state?.externalSessions && typeof rt.state.externalSessions === 'object') {
+    for (const ext of Object.values(rt.state.externalSessions)) {
+      if (!ext || typeof ext !== 'object' || ext.archivedAt != null) continue
+      const sid = nonEmpty(ext.sessionId)
       if (sid !== undefined) ids.add(sid)
     }
   }
@@ -208,7 +262,7 @@ export function liveSessionIds(rt) {
  * O(1) ownership map size signature for policy change detection.
  */
 export function ownershipSignature(rt) {
-  return `${rt?.chatOwners?.size ?? 0}:${rt?.groupOwners?.size ?? 0}`
+  return `${rt?.chatOwners?.size ?? 0}:${rt?.groupOwners?.size ?? 0}:${rt?.externalOwners?.size ?? 0}`
 }
 
 /**
@@ -241,5 +295,8 @@ export function resolveSession(rt, sessionId) {
     roomId,
     botType,
     profile,
+    ...(ownership.threadId !== undefined ? { threadId: ownership.threadId } : {}),
+    ...(ownership.externalRole !== undefined ? { externalRole: ownership.externalRole } : {}),
+    ...(ownership.rootWorkId !== undefined ? { rootWorkId: ownership.rootWorkId } : {}),
   }
 }

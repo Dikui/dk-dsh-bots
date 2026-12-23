@@ -1,9 +1,10 @@
 {
   "name": "dk-dsh-edge-gateway",
-  "version": "0.1.0",
-  "description": "Optional dk-dsh-bots addon for the Edge mobile gateway, mobile Web PWA, and Feishu / Bark / Webhook push notifications.",
+  "version": "0.2.0",
+  "description": "Optional dk-dsh-bots addon providing a pure stateless Remote MCP (2025-11-25) gateway over loopback HTTP.",
   "license": "Apache-2.0",
   "type": "module",
+  "dkBotsAddonApiVersion": 2,
   "main": "index.js",
   "bin": {
     "dk-dsh-edge-cli": "./bin/edge-cli.mjs"
@@ -13,7 +14,7 @@
     "./server": "./src/server.js",
     "./store": "./src/store.js",
     "./auth": "./src/auth.js",
-    "./push": "./src/push.js",
+    "./mcp": "./src/mcp.js",
     "./routes": "./src/routes.js",
     "./runs": "./src/runs.js",
     "./package.json": "./package.json"
@@ -36,9 +37,9 @@
     "dsh",
     "deepseek",
     "edge-gateway",
-    "pwa",
-    "feishu",
-    "bark"
+    "mcp",
+    "remote-mcp",
+    "streamable-http"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "*"

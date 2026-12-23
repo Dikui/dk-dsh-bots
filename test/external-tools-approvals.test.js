@@ -1,0 +1,546 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { createRuntime } from '../index.js'
+import { fakeContext } from './fake-ctx.js'
+import { install as installInbox } from '../src/host/inbox.js'
+import { install as installApprovals } from '../src/host/approvals.js'
+import { install as installExtraFolders } from '../src/host/extra-folders.js'
+import { bumpBotSessionEpochs } from '../src/host/bot-access-policy.js'
+import { install as installChatIndex } from '../src/host/chat-index.js'
+
+function makeBaseRuntime(home, ctx, stateOverrides = {}) {
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['main'],
+    bots: {
+      main: { id: 'main', name: 'Main', role: 'Lead', instructions: '', sessionId: 'main', createdAt: 1 },
+      alpha: { id: 'alpha', name: 'Alpha', role: 'Research', instructions: 'help', sessionId: 'alpha', externalAccess: true, createdAt: 2 },
+      beta: { id: 'beta', name: 'Beta', role: 'Code', instructions: 'code', sessionId: 'beta', externalAccess: false, createdAt: 3 },
+      gamma: { id: 'gamma', name: 'Gamma', role: 'Review', instructions: 'review', sessionId: 'gamma', externalAccess: false, createdAt: 4 },
+    },
+    rooms: {
+      r1: { id: 'r1', name: 'TeamRoom', members: ['main', 'alpha', 'beta'], sessions: { alpha: 'rm-alpha' }, createdAt: 1 },
+    },
+    ...stateOverrides,
+  }))
+  return createRuntime(ctx, { home, memory: false })
+}
+
+test('roster enforces externalAccess invariants, duplicateBot resets flag, serial lock prevents stale overwrite, and gate closes before cancel', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-roster-'))
+  const ctx = fakeContext()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx)
+  await rt.load()
+  rt.createManagedSession = async () => ({ sessionId: `ses-copy-${Math.random().toString(36).slice(2, 8)}` })
+  rt.resolveAgent = async sid => ({ id: sid, session: { id: sid, header: {} } })
+  rt.resolveLiveAgent = async () => undefined
+  rt.defaultBotModel = async () => undefined
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.workspaceRegistry = {
+    resolveByPath: async () => undefined,
+    archiveSession: async () => {},
+  }
+
+  // Reject main / isMain true with externalAccess: true
+  await assert.rejects(() => rt.createBot({ name: 'Bad1', main: true, externalAccess: true }), /Main Bot/i)
+  await assert.rejects(() => rt.createBot({ name: 'Bad2', isMain: true, externalAccess: true }), /Main Bot/i)
+  await assert.rejects(() => rt.updateBot('main', { externalAccess: true }), /Main Bot/i)
+
+  // duplicateBot forces externalAccess=false
+  const copy = await rt.duplicateBot('alpha')
+  assert.equal(copy.externalAccess, false)
+
+  // Closing externalAccess cancels root external runs only (not sub works)
+  const cancels = []
+  const events = []
+  const fakeDb = {
+    readonly: false,
+    isClosed: () => false,
+    transaction: fn => fn(),
+    listWorks: () => [],
+    listCalls: () => [],
+    listWaits: () => [],
+    listExternalWorksByBot: () => [
+      { workId: 'w_root_1', originKind: 'external', externalRunId: 'run_1', rootWorkId: 'w_root_1' },
+      { workId: 'w_sub_1', originKind: 'external', externalRunId: null, rootWorkId: 'w_other_root' },
+    ],
+    getWork: id => (id === 'w_other_root' ? { workId: 'w_other_root', externalRunId: 'run_other' } : undefined),
+  }
+  rt.existingCoordDb = () => fakeDb
+  rt.cancelExternalRun = async (args) => {
+    events.push({ event: 'cancel', gateClosed: rt.botOf('alpha').externalAccess === false })
+    cancels.push(args)
+  }
+  const origSave = rt.save
+  rt.save = async (...args) => {
+    events.push({ event: 'save', externalAccess: rt.botOf('alpha').externalAccess })
+    return origSave(...args)
+  }
+  await rt.updateBot('alpha', { externalAccess: false })
+  assert.deepEqual(cancels, [{ runId: 'run_1', rootWorkId: 'w_root_1', reason: 'External access was turned off for Alpha.' }])
+  assert.equal(events[0].event, 'save')
+  assert.equal(events[0].externalAccess, false)
+  assert.equal(events[1].event, 'cancel')
+  assert.equal(events[1].gateClosed, true)
+
+  // setMain(true) closes participation gate FIRST and cancels ALL participating works (including sub works)
+  cancels.length = 0
+  await rt.updateBot('alpha', { externalAccess: true })
+  await rt.setMain('alpha', true)
+  assert.equal(rt.botOf('alpha').externalAccess, false)
+  assert.equal(rt.isMain('alpha'), true)
+  assert.deepEqual(cancels.map(c => c.rootWorkId).sort(), ['w_other_root', 'w_root_1'])
+
+  // deleteBot closes participation gate FIRST and cancels ALL participating works
+  cancels.length = 0
+  await rt.deleteBot('beta')
+  assert.deepEqual(cancels.map(c => c.rootWorkId).sort(), ['w_other_root', 'w_root_1'])
+
+  // External update_bot never writes foreground notes
+  const delivered = []
+  rt.deliver = async (msg) => { delivered.push(msg) }
+  rt.externalOwners ??= new Map()
+  rt.state.externalSessions ??= {}
+  rt.state.externalSessions['thr-upd'] = { threadId: 'thr-upd', botId: 'gamma', callerId: 'alice', threadKey: 'default', role: 'root', rootWorkId: 'w1', sessionId: 'ses-ext-upd', sessionEpoch: 1, segments: [], createdAt: 1, updatedAt: 1 }
+  rt.externalOwners.set('ses-ext-upd', { threadId: 'thr-upd', botId: 'gamma', role: 'root', rootWorkId: 'w1', sessionEpoch: 1 })
+  await rt.updateBot('gamma', { role: 'New Role' }, 'gamma', 'ses-ext-upd')
+  assert.equal(delivered.length, 0)
+
+  // Conditional rollback does not clobber concurrent unrelated field edits
+  rt.save = async () => {
+    rt.botOf('gamma').instructions = 'concurrent-edit'
+    throw new Error('disk full')
+  }
+  await assert.rejects(() => rt.updateBot('gamma', { role: 'ShouldRollback' }), /disk full/)
+  assert.equal(rt.botOf('gamma').instructions, 'concurrent-edit')
+  rt.save = origSave
+})
+
+test('approvals, inbox, extra-folders, and bot-access-policy isolate external root & sub ownership', async () => {
+  const listeners = new Map()
+  const ctx = {
+    on: (ev, fn) => { listeners.set(ev, fn); return () => listeners.delete(ev) },
+    effect: () => {},
+    emit: () => {},
+    get: () => undefined,
+  }
+  const waits = new Map()
+  const fakeDb = {
+    readonly: false,
+    isClosed: () => false,
+    getWork: id => ({
+      w_root: { workId: 'w_root', botId: 'alpha', status: 'running', originKind: 'external', externalRunId: 'run-1', meta: { callerName: 'Alice' } },
+      w_sub: { workId: 'w_sub', botId: 'beta', status: 'running', originKind: 'external', externalRunId: null, rootWorkId: 'w_root' },
+    })[id],
+    getWorkBySessionId: sid => ({
+      'ses-root': { workId: 'w_root', botId: 'alpha', status: 'running', originKind: 'external', externalRunId: 'run-1', meta: { callerName: 'Alice' } },
+      'ses-sub': { workId: 'w_sub', botId: 'beta', status: 'running', originKind: 'external', externalRunId: null, rootWorkId: 'w_root' },
+    })[sid],
+    addWait: (w) => { waits.set(w.waitId, { ...w, status: 'open', createdAt: 1 }) },
+    listWaits: ({ kind, status }) => [
+      ...[...waits.values()].filter(w => (!kind || w.kind === kind) && (!status || w.status === status)),
+      { waitId: 'wt_cfg_1', workId: 'w_root', kind: 'approval', targetId: 'config_proposal:p1', status: 'open', meta: { kind: 'config_proposal', botId: 'alpha' }, createdAt: 2 },
+    ],
+    resolveWait: ({ waitId, status }) => {
+      const w = waits.get(waitId)
+      if (w) w.status = status
+      return { wait: w, workWoken: false }
+    },
+    ackInboxSeq: () => {},
+    transaction: fn => fn(),
+    evaluateExternalRootTransition: () => ({ changed: true, snapshot: { runId: 'run-1', status: 'waiting_approval' } }),
+    getForegroundWork: () => { throw new Error('must never bind foreground work for external session') },
+    ensureForegroundWork: () => { throw new Error('must never ensure foreground work for external session') },
+  }
+  const bumped = []
+  const emittedRuns = []
+  const rt = {
+    ctx,
+    state: {
+      bots: {
+        alpha: { id: 'alpha', name: 'Alpha', extraDirs: [] },
+        beta: { id: 'beta', name: 'Beta', extraDirs: [] },
+      },
+      rooms: {},
+      externalSessions: {
+        thr1: { threadId: 'thr1', botId: 'alpha', callerId: 'alice', threadKey: 'default', sessionId: 'ses-root', sessionEpoch: 2 },
+        'sub:w_sub': { threadId: 'sub:w_sub', botId: 'beta', callerId: 'alice', threadKey: 'sub:w_sub', role: 'sub', rootWorkId: 'w_root', sessionId: 'ses-sub', sessionEpoch: 1 },
+      },
+    },
+    externalOwners: new Map([
+      ['ses-root', { threadId: 'thr1', botId: 'alpha', callerId: 'alice', threadKey: 'default', role: 'root', rootWorkId: 'w_root', sessionEpoch: 2 }],
+      ['ses-sub', { threadId: 'sub:w_sub', botId: 'beta', callerId: 'alice', threadKey: 'sub:w_sub', role: 'sub', rootWorkId: 'w_root', sessionEpoch: 1 }],
+    ]),
+    externalPastOwners: new Map([
+      ['ses-old', { threadId: 'thr1', botId: 'alpha', role: 'root', rootWorkId: 'w_root' }],
+    ]),
+    liveExternalSessionIds: botId => [...rt.externalOwners.entries()].filter(([, v]) => !botId || v.botId === botId).map(([k]) => k),
+    groupOwners: new Map(),
+    taskOwners: new Map(),
+    chatOwners: new Map([['chat-alpha', 'alpha'], ['chat-beta', 'beta']]),
+    pastOwners: new Map(),
+    chatOf: id => `chat-${id}`,
+    botOf: id => rt.state.bots[id],
+    roomOf: () => undefined,
+    existingCoordDb: () => fakeDb,
+    coordDb: fakeDb,
+    readOnly: () => undefined,
+    load: async () => {},
+    save: async () => {},
+    isFolder: async () => true,
+    real: async p => p,
+    guarded: async () => false,
+    cleanWorkDir: async p => p,
+    teamFolder: () => undefined,
+    emitExternalRunChanged: snap => emittedRuns.push(snap),
+    contextRuntime: { bumpEpoch: (sid, reason) => bumped.push([sid, reason]) },
+  }
+  installExtraFolders(rt)
+  installApprovals(rt)
+  installInbox(rt)
+
+  // bumpBotSessionEpochs includes liveExternalSessionIds
+  bumpBotSessionEpochs(rt, ['alpha'], 'test-reason')
+  assert.ok(bumped.some(([sid]) => sid === 'ses-root'))
+
+  // Approval from hidden sub-Bot uses hidden-session card path, keeps botId='beta', attaches externalContext, never forges taskId
+  let nextCalled = false
+  const approvalHandler = listeners.get('approval/request')
+  const approvalPromise = approvalHandler(
+    { agent: { id: 'ses-sub', session: { id: 'ses-sub' } }, toolName: 'bash', callId: 'c1', reason: 'run test' },
+    () => { nextCalled = true; return Promise.resolve('unavailable') },
+  )
+  await new Promise(r => setImmediate(r))
+  assert.equal(nextCalled, false, 'external approval must use hidden-session card path')
+  const [liveApproval] = rt.approvalsView()
+  assert.equal(liveApproval.botId, 'beta')
+  assert.equal(liveApproval.taskId, undefined)
+  assert.deepEqual(liveApproval.externalContext, {
+    runId: 'run-1',
+    rootWorkId: 'w_root',
+    rootBotId: 'alpha',
+    callerName: 'Alice',
+    threadId: 'sub:w_sub',
+    threadKey: 'sub:w_sub',
+    isSubDelegation: true,
+    subBotName: 'Beta',
+  })
+  assert.ok(emittedRuns.length >= 1)
+
+  // Inbox projects external sub-Bot approval to rootBotId while keeping approval.id unchanged
+  const inboxView = rt.inboxView()
+  const apprInbox = inboxView.items.find(item => item.kind === 'approval')
+  assert.equal(apprInbox.ref, liveApproval.id)
+  assert.equal(apprInbox.botId, 'alpha')
+  assert.equal(apprInbox.externalContext.subBotName, 'Beta')
+
+  // Answer settles single Promise without extra inbox wake
+  rt.answerApproval(liveApproval.id, 'allow')
+  assert.equal(await approvalPromise, 'allowed-once')
+
+  // Read-only approvals view excludes meta.kind === 'config_proposal'
+  rt.readOnly = () => 'secondary window'
+  const roApprovals = rt.approvalsView()
+  assert.equal(roApprovals.some(a => a.id === 'p1' || a.tool === ''), false)
+  rt.readOnly = () => undefined
+
+  // extra-folders rejects retired past segment and epoch mismatch
+  await assert.rejects(() => rt.prepareGrantExtraDirs({ botId: 'alpha', dirs: ['/tmp/dir'], sessionId: 'ses-old' }))
+  await assert.rejects(() => rt.prepareGrantExtraDirs({ botId: 'alpha', dirs: ['/tmp/dir'], sessionId: 'ses-root', externalThreadId: 'thr1', externalEpoch: 1 }))
+  const prepared = await rt.prepareGrantExtraDirs({ botId: 'alpha', dirs: ['/tmp/dir'], sessionId: 'ses-root', externalThreadId: 'thr1', externalEpoch: 2 })
+  assert.equal(prepared.verifySync(), true)
+})
+
+test('channel blocks direct sendUser on external SIDs, excludes external from readOnlyTasks, and applies config proposals without deadlock', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-chan-'))
+  const workFolder = mkdtempSync(join(tmpdir(), 'ext-chan-work-'))
+  const ctx = fakeContext()
+  t.after(async () => {
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+    rmSync(workFolder, { recursive: true, force: true, maxRetries: 5 })
+  })
+  const rt = makeBaseRuntime(home, ctx)
+  await rt.load()
+  rt.createManagedSession = async () => ({ sessionId: `ses-copy-${Math.random().toString(36).slice(2, 8)}` })
+  rt.resolveAgent = async sid => ({ id: sid, session: { id: sid, header: {} } })
+  rt.resolveLiveAgent = async () => undefined
+  rt.defaultBotModel = async () => undefined
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.workspaceRegistry = {
+    resolveByPath: async () => undefined,
+    archiveSession: async () => {},
+  }
+  rt.externalOwners ??= new Map()
+  rt.externalPastOwners ??= new Map()
+  rt.state.externalSessions = {
+    thr1: { threadId: 'thr1', botId: 'alpha', callerId: 'alice', threadKey: 'default', role: 'root', rootWorkId: 'w_ext_1', sessionId: 'ses-ext-cur', sessionEpoch: 2, segments: [{ sessionId: 'ses-ext-old' }], createdAt: 1, updatedAt: 1 },
+    'sub:w_sub': { threadId: 'sub:w_sub', botId: 'beta', callerId: 'alice', threadKey: 'sub:w_sub', role: 'sub', rootWorkId: 'w_ext_1', sessionId: 'ses-ext-sub', sessionEpoch: 1, segments: [], createdAt: 1, updatedAt: 1 },
+  }
+  rt.externalOwners.set('ses-ext-cur', { threadId: 'thr1', botId: 'alpha', role: 'root', rootWorkId: 'w_ext_1', sessionEpoch: 2 })
+  rt.externalOwners.set('ses-ext-sub', { threadId: 'sub:w_sub', botId: 'beta', role: 'sub', rootWorkId: 'w_ext_1', sessionEpoch: 1 })
+  rt.externalPastOwners.set('ses-ext-old', { threadId: 'thr1', botId: 'alpha', role: 'root', rootWorkId: 'w_ext_1' })
+
+  // Generic send / sendUser reject external current, past, sub SIDs and ext: addresses
+  for (const target of ['ses-ext-cur', 'ses-ext-old', 'ses-ext-sub', 'ext:thr1']) {
+    const res = await rt.channelCall('send', { sessionId: target, text: 'hi' })
+    assert.equal(res.ok, false, `channel send must reject ${target}`)
+    assert.equal(res.error?.code, 'bot/refused')
+    await assert.rejects(() => rt.sendUser({ sessionId: target, content: [{ type: 'text', text: 'hi' }] }), { code: 'bot/refused' })
+  }
+
+  // Config proposal cancel wins before durable commit + no Bot lock self-deadlock
+  const delivered = []
+  const waits = new Map([
+    ['wt_cfg_p_cancel', { waitId: 'wt_cfg_p_cancel', workId: 'w_ext_1', kind: 'approval', targetId: 'config_proposal:p_cancel', status: 'open', meta: { kind: 'config_proposal', proposalId: 'p_cancel' } }],
+    ['wt_cfg_p_ok', { waitId: 'wt_cfg_p_ok', workId: 'w_ext_1', kind: 'approval', targetId: 'config_proposal:p_ok', status: 'open', meta: { kind: 'config_proposal', proposalId: 'p_ok' } }],
+  ])
+  let stopping = true
+  const db = {
+    readonly: false,
+    isClosed: () => false,
+    getWork: id => ({ workId: id, status: stopping ? 'stopping' : 'waiting', originKind: 'external' }),
+    isExternalRootStoppingOrTerminal: () => stopping,
+    listWaits: ({ targetId }) => [...waits.values()].filter(w => w.targetId === targetId),
+    getWait: id => waits.get(id),
+    updateWaitMeta: (id, meta) => { if (waits.has(id)) waits.get(id).meta = meta },
+    resolveWait: ({ waitId, status, inboxMessage }) => {
+      const w = waits.get(waitId)
+      if (w) w.status = status
+      if (inboxMessage) delivered.push(inboxMessage)
+      return { wait: w, workWoken: Boolean(inboxMessage) }
+    },
+    evaluateExternalRootTransition: () => ({ changed: false }),
+    transaction: fn => fn(),
+  }
+  rt.existingCoordDb = () => db
+  rt.coordDb = db
+  rt.deliver = async (msg) => { delivered.push({ foreground: msg }) }
+  rt.state.configProposals = {
+    alpha: [
+      {
+        id: 'p_cancel', botId: 'alpha', requestedBy: 'alpha', sessionId: 'ses-ext-cur',
+        sessionEpoch: 2, rootWorkId: 'w_ext_1', workId: 'w_ext_1', threadId: 'thr1', logicalAddress: 'ext:thr1',
+        changes: [{ key: 'workDir', before: null, after: workFolder }],
+        status: 'pending', createdAt: 1,
+      },
+      {
+        id: 'p_ok', botId: 'alpha', requestedBy: 'alpha', sessionId: 'ses-ext-cur',
+        sessionEpoch: 2, rootWorkId: 'w_ext_1', workId: 'w_ext_1', threadId: 'thr1', logicalAddress: 'ext:thr1',
+        changes: [{ key: 'extraDirs', before: [], after: [workFolder] }],
+        status: 'pending', createdAt: 2,
+      },
+    ],
+  }
+  const cancelledRes = await rt.channelCall('bot-config-proposal-answer', { id: 'p_cancel', approve: true })
+  assert.equal(cancelledRes.ok, true)
+  assert.equal(cancelledRes.value.cancelled, true)
+  assert.equal(rt.botOf('alpha').workDir, undefined, 'cancel must win before durable commit')
+  assert.equal(waits.get('wt_cfg_p_cancel').status, 'cancelled')
+
+  // Non-stopping approval runs updateBotUnlocked inside withBotLock without self-deadlock and never hits foreground
+  stopping = false
+  const okRes = await rt.channelCall('bot-config-proposal-answer', { id: 'p_ok', approve: true })
+  assert.equal(okRes.ok, true, JSON.stringify(okRes.error))
+  assert.equal(okRes.value.applied, true)
+  assert.deepEqual(rt.botOf('alpha').extraDirs, [realpathSync(workFolder)])
+  assert.equal(waits.get('wt_cfg_p_ok').status, 'resolved')
+  assert.equal(delivered.some(item => item.foreground !== undefined), false, 'external proposal must never fall back to foregroundAddress')
+  assert.equal(delivered.some(item => item.dedupKey === 'config_proposal:p_ok'), true)
+
+  // Already-committed replay settles without re-applying
+  rt.botOf('alpha').extraDirs = []
+  rt.state.configProposals.alpha[1].applyProgress = 'applied'
+  const replay = await rt.channelCall('bot-config-proposal-answer', { id: 'p_ok', approve: true })
+  assert.equal(replay.ok, true)
+  assert.equal(replay.value.alreadySettled, true)
+  assert.deepEqual(rt.botOf('alpha').extraDirs, [], 'already committed proposal must never re-apply')
+
+  // Secret scope verification uses secretsView().scope ('all' | string[]), and mismatch marks needs_verification without reverting
+  const secretState = [{ name: 'TOK_OK', scope: [] }, { name: 'TOK_UNKNOWN', scope: [] }]
+  let secretRevertCalls = 0
+  rt.secretsView = () => secretState.map(item => ({ ...item, scope: Array.isArray(item.scope) ? [...item.scope] : item.scope }))
+  rt.secretStoreStatus = () => ({ locked: false })
+  rt.applySecretScopeChanges = async (botId, { grant }) => {
+    for (const name of grant) {
+      if (name === 'TOK_OK') secretState.find(s => s.name === name).scope = [botId]
+      // Intentionally leave TOK_UNKNOWN unchanged to test unknown-state protection
+    }
+    return { appliedChanges: grant.map(name => ({ name })), tombstoneAdditions: [] }
+  }
+  rt.revertSecretScopeChanges = async () => { secretRevertCalls += 1 }
+  waits.set('wt_cfg_p_sec_ok', { waitId: 'wt_cfg_p_sec_ok', workId: 'w_ext_1', kind: 'approval', targetId: 'config_proposal:p_sec_ok', status: 'open', meta: { kind: 'config_proposal', proposalId: 'p_sec_ok' } })
+  waits.set('wt_cfg_p_sec_unk', { waitId: 'wt_cfg_p_sec_unk', workId: 'w_ext_1', kind: 'approval', targetId: 'config_proposal:p_sec_unk', status: 'open', meta: { kind: 'config_proposal', proposalId: 'p_sec_unk' } })
+  rt.state.configProposals.alpha.push(
+    {
+      id: 'p_sec_ok', botId: 'alpha', requestedBy: 'alpha', sessionId: 'ses-ext-cur',
+      sessionEpoch: 2, rootWorkId: 'w_ext_1', workId: 'w_ext_1', threadId: 'thr1', logicalAddress: 'ext:thr1',
+      changes: [{ key: 'secrets', before: { TOK_OK: 'denied' }, after: { TOK_OK: 'allowed' } }],
+      status: 'pending', createdAt: 3,
+    },
+    {
+      id: 'p_sec_unk', botId: 'alpha', requestedBy: 'alpha', sessionId: 'ses-ext-cur',
+      sessionEpoch: 2, rootWorkId: 'w_ext_1', workId: 'w_ext_1', threadId: 'thr1', logicalAddress: 'ext:thr1',
+      changes: [{ key: 'secrets', before: { TOK_UNKNOWN: 'denied' }, after: { TOK_UNKNOWN: 'allowed' } }],
+      status: 'pending', createdAt: 4,
+    },
+  )
+  const secOkRes = await rt.channelCall('bot-config-proposal-answer', { id: 'p_sec_ok', approve: true })
+  assert.equal(secOkRes.ok, true, JSON.stringify(secOkRes.error))
+  assert.equal(secOkRes.value.applied, true)
+  const secUnkRes = await rt.channelCall('bot-config-proposal-answer', { id: 'p_sec_unk', approve: true })
+  assert.equal(secUnkRes.ok, false)
+  assert.equal(secUnkRes.error?.message?.includes('manual desktop verification'), true)
+  assert.equal(rt.state.configProposals.alpha.find(p => p.id === 'p_sec_unk').applyProgress, 'needs_verification')
+  assert.equal(secretRevertCalls, 0, 'unverified secret state must never blindly revert')
+
+  // edge-admin-* maps ELOCKLOST and bot/read-only to { available: false, reason }
+  rt.edgeAdminController = {
+    status: async () => { throw Object.assign(new Error('lost'), { code: 'ELOCKLOST' }) },
+    usersList: async () => ({ available: true, users: [] }),
+  }
+  const lostRes = await rt.channelCall('edge-admin-status', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.deepEqual(lostRes.value, { available: false, reason: 'lost' })
+  const listRes = await rt.channelCall('edge-admin-users-list', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.deepEqual(listRes.value, { available: true, users: [] })
+
+  // Read-only state view excludes originKind === 'external' from bot tasks
+  const origReadOnly = rt.readOnly
+  const roDb = {
+    readonly: true,
+    isClosed: () => false,
+    listWorks: ({ botId, kind, activeOnly } = {}) => {
+      if (kind === 'task' && botId === 'alpha') {
+        return [
+          { workId: 'task:ext1', botId: 'alpha', kind: 'task', apiRunId: null, originKind: 'external', status: 'running', title: 'Secret Ext Task', createdAt: 1, updatedAt: 1 },
+          { workId: 'task:desk1', botId: 'alpha', kind: 'task', apiRunId: null, originKind: 'bot', status: 'running', title: 'Desktop Task', createdAt: 2, updatedAt: 2 },
+        ]
+      }
+      if (activeOnly) return []
+      return []
+    },
+    listWaits: () => [],
+  }
+  rt.existingCoordDb = () => roDb
+  rt.readOnly = () => 'secondary window'
+  rt.prepareStateCatalog = async () => {}
+  rt.loadSecrets = async () => {}
+  const roState = await rt.channelCall('state', {})
+  rt.readOnly = origReadOnly
+  const alphaView = roState.value?.bots?.find(b => b.id === 'alpha')
+  assert.ok(alphaView)
+  assert.equal((alphaView.tasks ?? []).some(task => task.id === 'ext1'), false, 'read-only task projection must exclude external works')
+  assert.equal((alphaView.tasks ?? []).some(task => task.id === 'desk1'), true)
+})
+
+test('external tools enforce root isolation, forbid group/Main Bot delegation, and isolate read_own_chat/read_group_chat', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-tools-'))
+  const ctx = fakeContext()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx)
+  await rt.load()
+  rt.createManagedSession = async () => ({ sessionId: `ses-copy-${Math.random().toString(36).slice(2, 8)}` })
+  rt.resolveAgent = async sid => ({ id: sid, session: { id: sid, header: {} } })
+  rt.resolveLiveAgent = async () => undefined
+  rt.defaultBotModel = async () => undefined
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.workspaceRegistry = {
+    resolveByPath: async () => undefined,
+    archiveSession: async () => {},
+  }
+  rt.externalOwners ??= new Map()
+  rt.externalPastOwners ??= new Map()
+  rt.state.externalSessions = {
+    thrA: { threadId: 'thrA', botId: 'alpha', callerId: 'alice', threadKey: 'a', role: 'root', rootWorkId: 'w_root_A', sessionId: 'ses-A', sessionEpoch: 1, segments: [], createdAt: 1, updatedAt: 1 },
+    thrB: { threadId: 'thrB', botId: 'alpha', callerId: 'bob', threadKey: 'b', role: 'root', rootWorkId: 'w_root_B', sessionId: 'ses-B', sessionEpoch: 1, segments: [], createdAt: 1, updatedAt: 1 },
+    'sub:w_child_B': { threadId: 'sub:w_child_B', botId: 'beta', callerId: 'bob', threadKey: 'sub:w_child_B', role: 'sub', rootWorkId: 'w_root_B', sessionId: 'ses-sub-B', sessionEpoch: 1, segments: [], createdAt: 1, updatedAt: 1 },
+  }
+  rt.externalOwners.set('ses-A', { threadId: 'thrA', botId: 'alpha', callerId: 'alice', threadKey: 'a', role: 'root', rootWorkId: 'w_root_A', sessionEpoch: 1 })
+  rt.externalOwners.set('ses-B', { threadId: 'thrB', botId: 'alpha', callerId: 'bob', threadKey: 'b', role: 'root', rootWorkId: 'w_root_B', sessionEpoch: 1 })
+  rt.externalOwners.set('ses-sub-B', { threadId: 'sub:w_child_B', botId: 'beta', callerId: 'bob', threadKey: 'sub:w_child_B', role: 'sub', rootWorkId: 'w_root_B', sessionEpoch: 1 })
+  rt.externalPastOwners.set('ses-old-A', { threadId: 'thrA', botId: 'alpha', role: 'root', rootWorkId: 'w_root_A' })
+
+  const works = new Map([
+    ['w_root_A', { workId: 'w_root_A', botId: 'alpha', kind: 'task', logicalAddress: 'ext:thrA', status: 'running', originKind: 'external', externalRunId: 'run-A', sessionId: 'ses-A', meta: { callerId: 'alice' } }],
+    ['w_root_B', { workId: 'w_root_B', botId: 'alpha', kind: 'task', logicalAddress: 'ext:thrB', status: 'waiting', originKind: 'external', externalRunId: 'run-B', sessionId: 'ses-B', meta: { callerId: 'bob' } }],
+    ['w_child_B', { workId: 'w_child_B', workRef: 'W9', botId: 'beta', kind: 'task', logicalAddress: 'ext:sub:w_child_B', status: 'waiting', parentWorkId: 'w_root_B', originKind: 'external', externalRunId: null, rootWorkId: 'w_root_B', sessionId: 'ses-sub-B', meta: { rootWorkId: 'w_root_B', externalRole: 'sub' } }],
+  ])
+  const calls = [
+    { callId: 'c_B', parentWorkId: 'w_root_B', childWorkId: 'w_child_B', callerBotId: 'alpha', calleeBotId: 'beta', status: 'open', rootWorkId: 'w_root_B' },
+  ]
+  const waits = [
+    { waitId: 'wt_ask_B', workId: 'w_child_B', kind: 'ask', targetId: 'ask:B', targetWorkId: 'w_root_B', status: 'open' },
+  ]
+  const fakeDb = {
+    readonly: false,
+    isClosed: () => false,
+    getWork: id => works.get(id),
+    getWorkBySessionId: sid => [...works.values()].find(w => w.sessionId === sid),
+    listWorks: ({ botId, activeOnly } = {}) => [...works.values()].filter(w => (!botId || w.botId === botId) && (!activeOnly || !['done', 'failed', 'stopped'].includes(w.status))),
+    listCalls: ({ childWorkId, status } = {}) => calls.filter(c => (!childWorkId || c.childWorkId === childWorkId) && (!status || c.status === status)),
+    listWaits: ({ workId, kind, status } = {}) => waits.filter(w => (!workId || w.workId === workId) && (!kind || w.kind === kind) && (!status || w.status === status)),
+    getCall: id => calls.find(c => c.callId === id),
+    addWait: (w) => waits.push({ ...w, status: 'open' }),
+    resolveWait: ({ waitId, status }) => {
+      const w = waits.find(item => item.waitId === waitId)
+      if (w) w.status = status
+      return { wait: w, workWoken: false }
+    },
+    isExternalRootStoppingOrTerminal: id => ['stopping', 'done', 'failed', 'stopped'].includes(works.get(id)?.status),
+    createWork: (spec) => { works.set(spec.workId, spec); return { work: spec } },
+    createCall: (spec) => { calls.push({ ...spec, status: 'open' }); return { call: spec, childWork: works.get(spec.childWorkId) } },
+    rebindSession: (id, sid) => { if (works.has(id)) works.get(id).sessionId = sid },
+    evaluateExternalRootTransition: () => ({ changed: false }),
+    transaction: fn => fn(),
+  }
+  rt.coordDb = fakeDb
+  rt.existingCoordDb = () => fakeDb
+  rt.kickScheduler = async () => {}
+  rt.createSession = async () => 'ses-sub-A'
+
+  const tool = name => rt.teamTools.find(t => t.name === name)
+  const execA = { agent: { id: 'ses-A', session: { id: 'ses-A' } }, callId: 'call-A' }
+  const execSub = { agent: { id: 'ses-sub-B', session: { id: 'ses-sub-B' } }, callId: 'call-sub' }
+
+  // post_to_group & read_group_chat refused from external sessions
+  assert.match(await tool('post_to_group').execute({ group: 'TeamRoom', message: 'hi', report_back: true }, execA), /External sessions cannot post/)
+  assert.match(await tool('read_group_chat').execute({ group: 'TeamRoom' }, execA), /External sessions cannot read group/)
+  assert.match(await tool('read_group_chat').execute({ group: 'TeamRoom' }, execSub), /External sessions cannot read group/)
+
+  // read_own_chat forbids group/task for external sessions
+  assert.match(await tool('read_own_chat').execute({ group: 'TeamRoom' }, execA), /cannot query group chats or background tasks/)
+  assert.match(await tool('read_own_chat').execute({ task: 't1' }, execA), /cannot query group chats or background tasks/)
+
+  // delegate_work strictly forbids Main Bot AND deliver_to='user'
+  await assert.rejects(() => tool('delegate_work').execute({ to: 'Main', goal: 'do something' }, execA), /Main Bot/)
+  await assert.rejects(() => tool('delegate_work').execute({ to: 'Beta', goal: 'do something', deliver_to: 'user' }, execA), /deliver_to="user"/)
+
+  // delegate_work allows ordinary Bot with externalAccess=false and keeps externalRunId=null
+  const createdMsg = await tool('delegate_work').execute({ to: 'Beta', goal: 'research item' }, execA)
+  assert.match(createdMsg, /Delegated/)
+  const subWork = [...works.values()].find(w => w.parentWorkId === 'w_root_A')
+  assert.ok(subWork)
+  assert.equal(subWork.originKind, 'external')
+  assert.equal(subWork.externalRunId, null)
+  assert.equal(subWork.rootWorkId, 'w_root_A')
+
+  // Cross-root answer_work & cancel_work rejected
+  await assert.rejects(() => tool('answer_work').execute({ work_id: 'w_child_B', answer: 'cross' }, execA), /does not belong to this external run/)
+  await assert.rejects(() => tool('cancel_work').execute({ target: 'w_child_B' }, execA), /not a direct child/)
+
+  // ask_user on external root never writes state.questions and keeps at most 1 open question per rootWorkId
+  await tool('ask_user').execute({ question: 'Q1?', options: [{ label: 'Yes' }, { label: 'No' }] }, execA)
+  await tool('ask_user').execute({ question: 'Q2?', options: [{ label: 'A' }, { label: 'B' }] }, execA)
+  assert.equal(rt.state.questions['ses-A'], undefined)
+  const openQs = waits.filter(w => w.workId === 'w_root_A' && w.kind === 'user_question' && w.status === 'open')
+  assert.equal(openQs.length, 1)
+  assert.equal(openQs[0].meta.question, 'Q2?')
+
+  // sub session cannot call ask_user or propose_bot_config directly
+  assert.match(await tool('ask_user').execute({ question: 'Q?', options: [{ label: 'Yes' }] }, execSub), /Sub-delegated external sessions/)
+  assert.match(await tool('propose_bot_config').execute({ reason: 'x', changes: { workDir: home } }, execSub), /Sub-delegated external sessions/)
+})

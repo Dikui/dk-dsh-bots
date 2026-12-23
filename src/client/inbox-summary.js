@@ -23,7 +23,8 @@ const blocks = item => item.group === 'decide' && item.taskId === undefined
 export function waitsOf(roster, { botId, roomId }) {
   const items = inboxItems(roster).filter(item => {
     if (roomId !== undefined) return item.roomId === roomId
-    if (item.roomId !== undefined || item.botId !== botId) return false
+    const displayBotId = item.externalContext?.rootBotId ?? item.botId
+    if (item.roomId !== undefined || displayBotId !== botId) return false
     return !isInboxOnlySecret(roster, item)
   })
   return { blocking: items.find(blocks), deferred: items.find(item => !blocks(item)), any: items.length > 0 }

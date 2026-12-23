@@ -177,12 +177,13 @@ export function install(rt) {
       rt.warn?.('ds-bot: local approval wait listener failed: %s', error)
     }
   }
-  const view = ({ answer, cancelReview, toManual, isAborted, ownerSessionId, lineageSessionIds, prepareAlways, isActiveOwner: _isActiveOwner, archived: _archived, answering, coordWait: _coordWait, activityTurn: _activityTurn, privacy: _, localHumanOnly: _localHumanOnly, evidenceKind: _evidenceKind, ...entry }) => {
+  const view = ({ answer, cancelReview, toManual, isAborted, ownerSessionId, lineageSessionIds, prepareAlways, isActiveOwner: _isActiveOwner, archived: _archived, answering, coordWait: _coordWait, activityTurn: _activityTurn, privacy: _, localHumanOnly: _localHumanOnly, evidenceKind: _evidenceKind, external: _external, externalPast: _externalPast, externalRole: _externalRole, externalThreadId: _externalThreadId, externalRootWorkId: _externalRootWorkId, externalEpoch: _externalEpoch, ...entry }) => {
+    const isExternal = entry.externalContext !== undefined
     const taskSessionId = rt.taskOwners?.has(entry.sessionId) ? entry.sessionId : ownerSessionId ?? entry.sessionId
-    const liveTask = entry.taskId === undefined ? rt.taskOwners?.get(taskSessionId) : undefined
+    const liveTask = isExternal || entry.taskId !== undefined ? undefined : rt.taskOwners?.get(taskSessionId)
     const liveEntry = liveTask === undefined ? undefined : rt.taskBySession?.(taskSessionId)?.task
     const liveTitle = entry.taskTitle ?? liveEntry?.title
-    const liveRoomId = entry.roomId === undefined ? (liveTask?.roomId ?? liveEntry?.roomId) : undefined
+    const liveRoomId = isExternal ? undefined : (entry.roomId === undefined ? (liveTask?.roomId ?? liveEntry?.roomId) : undefined)
     return {
       ...entry,
       ...(ownerSessionId !== undefined && ownerSessionId !== entry.sessionId ? { ownerSessionId } : {}),
@@ -203,11 +204,40 @@ export function install(rt) {
     return rt.redactGroupVault?.(owner.ownerSessionId ?? owner.sessionId, value) ?? value
   }
 
+  const notifyExternalTransition = (db, rootWorkId) => {
+    if (!db || !rootWorkId) return
+    try {
+      const transition = db.evaluateExternalRootTransition?.(rootWorkId)
+      if (transition?.changed === true && transition.snapshot) {
+        rt.emitExternalRunChanged?.(transition.snapshot)
+      }
+    } catch { /* best-effort */ }
+  }
+
   // Resolve the active coordination-db work that owns this approval request.
   const coordWorkOf = (owner) => {
     const db = writableCoordDb()
     if (!db) return undefined
     try {
+      // External sessions (root & sub) bind strictly to their own active external work;
+      // never bind to foreground work and never forge taskId.
+      if (owner.external === true) {
+        if (owner.archived === true || owner.externalPast === true) return undefined
+        for (const sid of [owner.sessionId, owner.ownerSessionId, ...(owner.lineageSessionIds ?? [])]) {
+          if (!sid) continue
+          const bySid = db.getWorkBySessionId?.(sid)
+          if (bySid && !TERMINAL_WORK_STATUSES.has(bySid.status) && bySid.originKind === 'external' && bySid.botId === owner.botId) {
+            return bySid
+          }
+        }
+        if (owner.externalRole === 'root' && owner.externalRootWorkId) {
+          const root = db.getWork?.(owner.externalRootWorkId)
+          if (root && !TERMINAL_WORK_STATUSES.has(root.status) && root.originKind === 'external' && root.botId === owner.botId) {
+            return root
+          }
+        }
+        return undefined
+      }
       if (owner.taskId !== undefined && owner.archived !== true) {
         const byTask = db.getWork(`task:${owner.taskId}`) ?? db.getWork(owner.taskId)
         if (byTask && !TERMINAL_WORK_STATUSES.has(byTask.status)) return byTask
@@ -261,6 +291,7 @@ export function install(rt) {
           ...(entry.botId !== undefined ? { botId: entry.botId } : {}),
           ...(entry.roomId !== undefined ? { roomId: entry.roomId } : {}),
           ...(entry.taskId !== undefined ? { taskId: entry.taskId, ...(entry.taskTitle ? { taskTitle: entry.taskTitle } : {}) } : {}),
+          ...(entry.externalContext !== undefined ? { externalContext: entry.externalContext } : {}),
           ...(owner.archived === true ? { archived: true } : {}),
           ...(entry.privacy === true ? { privacy: true } : {}),
           localHumanOnly: entry.localHumanOnly === true,
@@ -268,7 +299,8 @@ export function install(rt) {
           at: entry.at,
         },
       })
-      return { waitId, workId: work.workId, botId: work.botId }
+      if (entry.externalContext?.rootWorkId) notifyExternalTransition(db, entry.externalContext.rootWorkId)
+      return { waitId, workId: work.workId, botId: work.botId, ...(entry.externalContext?.rootWorkId ? { rootWorkId: entry.externalContext.rootWorkId } : {}) }
     } catch (error) {
       rt.warn?.('ds-bot: failed to record approval wait %s: %s', entry.id, error?.message ?? error)
       return undefined
@@ -311,6 +343,7 @@ export function install(rt) {
         if (res?.message?.seq !== undefined) {
           db.ackInboxSeq(coordWait.workId, res.message.seq)
         }
+        if (coordWait.rootWorkId) notifyExternalTransition(db, coordWait.rootWorkId)
       })
     } catch (error) {
       rt.warn?.('ds-bot: failed to settle approval wait %s: %s', entry.id, error?.message ?? error)
@@ -429,7 +462,59 @@ export function install(rt) {
     }
   }
 
+  const buildExternalContext = (ext, id) => {
+    const db = readableCoordDb()
+    const rootWork = ext.rootWorkId ? db?.getWork?.(ext.rootWorkId) : undefined
+    const extThread = rt.state?.externalSessions?.[ext.threadId]
+    const rootBotId = rootWork?.botId ?? (ext.role === 'root' ? ext.botId : undefined) ?? extThread?.botId ?? ext.botId
+    const runId = rootWork?.externalRunId ?? rootWork?.external_run_id ?? ext.runId ?? extThread?.runId ?? null
+    const callerName = ext.callerName ?? rootWork?.meta?.callerName ?? ext.callerId ?? rootWork?.meta?.callerId ?? extThread?.callerId ?? ''
+    const threadKey = ext.threadKey ?? extThread?.threadKey ?? ''
+    const isSubDelegation = ext.role === 'sub'
+    const subBotName = isSubDelegation ? (rt.botOf?.(ext.botId)?.name ?? ext.botId) : undefined
+    return {
+      runId,
+      rootWorkId: ext.rootWorkId ?? null,
+      rootBotId,
+      callerName,
+      threadId: ext.threadId,
+      threadKey,
+      isSubDelegation,
+      ...(subBotName !== undefined ? { subBotName } : {}),
+    }
+  }
+
   const ownerAt = (sessionId, id, seen) => {
+    const ext = rt.externalOwners?.get?.(id)
+    if (ext !== undefined && nonEmptyId(ext.botId) !== undefined) {
+      return {
+        sessionId,
+        ownerSessionId: id,
+        lineageSessionIds: [...seen],
+        botId: ext.botId,
+        external: true,
+        externalRole: ext.role === 'sub' ? 'sub' : 'root',
+        externalThreadId: ext.threadId,
+        externalRootWorkId: ext.rootWorkId,
+        externalEpoch: ext.sessionEpoch ?? 0,
+        externalContext: buildExternalContext(ext, id),
+      }
+    }
+    const extPast = rt.externalPastOwners?.get?.(id)
+    if (extPast !== undefined && nonEmptyId(extPast.botId) !== undefined) {
+      return {
+        sessionId,
+        ownerSessionId: id,
+        lineageSessionIds: [...seen],
+        botId: extPast.botId,
+        archived: true,
+        external: true,
+        externalPast: true,
+        externalRole: extPast.role === 'sub' ? 'sub' : 'root',
+        externalThreadId: extPast.threadId,
+        externalRootWorkId: extPast.rootWorkId,
+      }
+    }
     const group = rt.groupOwners.get(id)
     const taskOwner = rt.taskOwners?.get(id)
     const liveBotId = group?.botId ?? taskOwner?.botId ?? rt.chatOwners.get(id)
@@ -483,6 +568,35 @@ export function install(rt) {
       return false
     }
     if (typeof rt.botOf === 'function' && rt.botOf(owner.botId) === undefined) return false
+    if (owner.external === true) {
+      if (owner.externalPast === true || rt.externalPastOwners?.has?.(sid) === true) return false
+      const liveExt = rt.externalOwners?.get?.(sid)
+      if (!liveExt) return false
+      if (liveExt.botId !== owner.botId) return false
+      if (liveExt.threadId !== owner.externalThreadId) return false
+      if (liveExt.rootWorkId !== owner.externalRootWorkId) return false
+      if ((liveExt.sessionEpoch ?? 0) !== (owner.externalEpoch ?? 0)) return false
+      const extThread = rt.state?.externalSessions?.[liveExt.threadId]
+      if (extThread !== undefined) {
+        if (extThread.archivedAt !== undefined && extThread.archivedAt !== null) return false
+        if (typeof extThread.sessionId === 'string' && extThread.sessionId !== '' && extThread.sessionId !== sid) return false
+        if (extThread.sessionEpoch !== undefined && extThread.sessionEpoch !== (liveExt.sessionEpoch ?? 0)) return false
+      }
+      const db = readableCoordDb()
+      if (db) {
+        const work = coordWorkOf(owner) ?? (() => {
+          const bySid = db.getWorkBySessionId?.(sid)
+          if (bySid && !TERMINAL_WORK_STATUSES.has(bySid.status) && bySid.originKind === 'external' && bySid.botId === owner.botId) return bySid
+          if (owner.externalRole === 'root' && owner.externalRootWorkId) {
+            const root = db.getWork?.(owner.externalRootWorkId)
+            if (root && !TERMINAL_WORK_STATUSES.has(root.status) && root.originKind === 'external' && root.botId === owner.botId) return root
+          }
+          return undefined
+        })()
+        if (!work || work.status === 'stopping') return false
+      }
+      return true
+    }
     if (owner.taskId !== undefined) {
       const liveTask = rt.taskOwners?.get(sid)
       if (!liveTask || liveTask.taskId !== owner.taskId || liveTask.botId !== owner.botId) return false
@@ -630,7 +744,8 @@ export function install(rt) {
       ...(callTurn !== undefined ? { callTurn } : {}),
       ...(owner.botId !== undefined ? { botId: owner.botId } : {}),
       ...(owner.roomId ? { roomId: owner.roomId } : {}),
-      ...(owner.taskId ? { taskId: owner.taskId, ...(owner.taskTitle ? { taskTitle: owner.taskTitle } : {}) } : {}),
+      ...(owner.taskId && !owner.external ? { taskId: owner.taskId, ...(owner.taskTitle ? { taskTitle: owner.taskTitle } : {}) } : {}),
+      ...(owner.externalContext !== undefined ? { externalContext: owner.externalContext } : {}),
       ...(owner.archived === true ? { archived: true } : {}),
       tool: String(request.toolName ?? ''), reason: vaultShell ? 'Run a vault command with approval.' : sanitize(String(request.reason ?? '')).slice(0, 500),
       ...(displayReason ? { displayReason } : {}),
@@ -733,7 +848,7 @@ export function install(rt) {
           ? owner.ownerSessionId
           : rt.roomOf(owner.roomId)?.sessions?.[owner.botId] ?? owner.ownerSessionId
         rt.yieldRoomTurn?.(yieldSession)
-        if (directLocal || owner.roomId !== undefined || owner.taskId !== undefined || owner.archived === true) return
+        if (directLocal || owner.roomId !== undefined || owner.taskId !== undefined || owner.archived === true || owner.external === true) return
         request.signal = linked.signal
         Promise.resolve().then(next).then(outcome => {
           if (outcome !== 'unavailable' || owner.ownerSessionId !== owner.sessionId) complete(outcome)
@@ -806,6 +921,7 @@ export function install(rt) {
             scope,
             sessionId: owner.ownerSessionId,
             taskId: owner.taskId,
+            ...(owner.external === true ? { externalThreadId: owner.externalThreadId, externalEpoch: owner.externalEpoch, externalRootWorkId: owner.externalRootWorkId } : {}),
             session: grantSession,
             context: grantContext,
           })
@@ -878,22 +994,30 @@ export function install(rt) {
     const db = readableCoordDb()
     if (!db) return []
     try {
-      return db.listWaits({ kind: 'approval', status: 'open', limit: 200 }).map((wait) => {
-        const meta = wait.meta ?? {}
-        const id = meta.approvalId ?? (wait.targetId.startsWith('approval:') ? wait.targetId.slice(9) : wait.waitId)
-        return {
-          id,
-          sessionId: meta.sessionId ?? '',
-          ...(meta.botId !== undefined ? { botId: meta.botId } : {}),
-          ...(meta.roomId !== undefined ? { roomId: meta.roomId } : {}),
-          ...(meta.taskId !== undefined ? { taskId: meta.taskId, ...(meta.taskTitle ? { taskTitle: meta.taskTitle } : {}) } : {}),
-          tool: String(meta.tool ?? ''),
-          reason: String(meta.reason ?? ''),
-          detail: {},
-          at: meta.at ?? wait.createdAt,
-          answerable: false,
-        }
-      })
+      return db.listWaits({ kind: 'approval', status: 'open', limit: 200 })
+        .filter((wait) => {
+          const meta = wait.meta ?? {}
+          if (meta.kind === 'config_proposal') return false
+          if (typeof wait.targetId === 'string' && wait.targetId.startsWith('config_proposal:')) return false
+          return true
+        })
+        .map((wait) => {
+          const meta = wait.meta ?? {}
+          const id = meta.approvalId ?? (wait.targetId.startsWith('approval:') ? wait.targetId.slice(9) : wait.waitId)
+          return {
+            id,
+            sessionId: meta.sessionId ?? '',
+            ...(meta.botId !== undefined ? { botId: meta.botId } : {}),
+            ...(meta.roomId !== undefined ? { roomId: meta.roomId } : {}),
+            ...(meta.taskId !== undefined && meta.externalContext === undefined ? { taskId: meta.taskId, ...(meta.taskTitle ? { taskTitle: meta.taskTitle } : {}) } : {}),
+            ...(meta.externalContext !== undefined ? { externalContext: meta.externalContext } : {}),
+            tool: String(meta.tool ?? ''),
+            reason: String(meta.reason ?? ''),
+            detail: {},
+            at: meta.at ?? wait.createdAt,
+            answerable: false,
+          }
+        })
     } catch {
       return []
     }
@@ -1018,6 +1142,9 @@ export function install(rt) {
         const wait = db.listWaits({ kind: 'approval', status: 'open', targetId: `approval:${key}`, limit: 1 })[0]
         if (wait !== undefined) {
           const meta = wait.meta ?? {}
+          if (meta.kind === 'config_proposal' || (typeof wait.targetId === 'string' && wait.targetId.startsWith('config_proposal:'))) {
+            throw Object.assign(new Error('Use the config proposal endpoint to answer this approval'), { code: 'bot/refused' })
+          }
           if (channel !== undefined && channel !== 'local' && isProtectedCoordWaitMeta(meta)) {
             throw Object.assign(
               new Error(isPrivacyCoordWaitMeta(meta)

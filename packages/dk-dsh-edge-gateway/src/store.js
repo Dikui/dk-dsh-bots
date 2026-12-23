@@ -1,9 +1,59 @@
-// Independent SQLite storage and config.json helpers for the built-in edge gateway
-// using Node 24's `node:sqlite`. Decoupled from `coordination.sqlite`.
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+// Independent SQLite storage (gateway.sqlite v2, 7 active tables) and config.json helpers
+// for the pure Remote MCP dk-dsh-edge-gateway addon using Node 24's `node:sqlite`.
+// Decoupled from `coordination.sqlite` and zero outbound push tables are active.
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
+export const GATEWAY_SCHEMA_VERSION = 2
+export const ACTIVE_TABLE_NAMES = Object.freeze([
+  'users',
+  'tokens',
+  'bot_grants',
+  'threads',
+  'runs',
+  'idempotency_keys',
+  'audit_logs',
+])
+export const ACTIVE_RUN_STATUSES = Object.freeze([
+  'queued',
+  'running',
+  'delegating',
+  'waiting_approval',
+  'needs_input',
+  'paused_verification',
+  'stopping',
+])
+export const TERMINAL_RUN_STATUSES = Object.freeze([
+  'completed',
+  'failed',
+  'stopped',
+])
+const VALID_RUN_STATUSES = new Set([
+  ...ACTIVE_RUN_STATUSES,
+  ...TERMINAL_RUN_STATUSES,
+  'waiting_human',
+])
+const LEGACY_STATUS_MAP = new Map([
+  ['done', 'completed'],
+  ['cancelled', 'stopped'],
+  ['canceled', 'stopped'],
+  ['error', 'failed'],
+  ['pending', 'queued'],
+  ['paused', 'paused_verification'],
+])
+const ACTIVE_STATUS_SQL = ACTIVE_RUN_STATUSES.map(s => `'${s}'`).join(', ')
+const NON_LEGACY_RUN_FILTER = "legacy_readonly = 0 AND thread_id IS NOT NULL AND bot_id != '' AND root_work_id IS NOT NULL"
+const LEGACY_TABLES = ['users', 'runs', 'tokens', 'bot_grants', 'push_targets', 'web_sessions', 'bot_owners']
+const ALLOWED_CONFIG_KEYS = new Set([
+  'enabled',
+  'host',
+  'port',
+  'dbPath',
+  'publicBaseUrl',
+  'trustedProxy',
+  'onlyWhenWritable',
+])
 const MAX_AUDIT_ROWS = 10_000
 const AUDIT_PRUNE_CHECK_EVERY = 200
 
@@ -29,11 +79,57 @@ export function defaultGatewayConfigPath(dshHome) {
   return join(defaultGatewayDir(dshHome), 'config.json')
 }
 
+export function validateHttpsPublicBaseUrl(raw) {
+  if (raw === null || raw === undefined || raw === '') return null
+  if (typeof raw !== 'string') throw new Error('publicBaseUrl must be an HTTPS URL string or null')
+  const trimmed = raw.trim().replace(/\/+$/, '')
+  if (trimmed === '') return null
+  let parsed
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    throw new Error('publicBaseUrl must be a valid HTTPS URL')
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('publicBaseUrl must use HTTPS')
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('publicBaseUrl must not contain credentials')
+  }
+  if (parsed.search || parsed.hash) {
+    throw new Error('publicBaseUrl must not contain query parameters or fragments')
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '')
+}
+
+export function sanitizeGatewayConfig(raw) {
+  const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const out = {}
+  for (const key of ALLOWED_CONFIG_KEYS) {
+    if (src[key] === undefined) continue
+    out[key] = src[key]
+  }
+  if (out.publicBaseUrl !== undefined) {
+    try {
+      out.publicBaseUrl = validateHttpsPublicBaseUrl(out.publicBaseUrl)
+    } catch {
+      delete out.publicBaseUrl
+    }
+  }
+  if (out.trustedProxy !== undefined) {
+    out.trustedProxy = out.trustedProxy === true
+  }
+  if (out.onlyWhenWritable !== undefined) {
+    out.onlyWhenWritable = out.onlyWhenWritable !== false
+  }
+  return out
+}
+
 export function readGatewayConfig(configPath = defaultGatewayConfigPath()) {
   if (!existsSync(configPath)) return {}
   try {
     const parsed = JSON.parse(readFileSync(configPath, 'utf8'))
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    return sanitizeGatewayConfig(parsed)
   } catch {
     return {}
   }
@@ -42,256 +138,544 @@ export function readGatewayConfig(configPath = defaultGatewayConfigPath()) {
 export function writeGatewayConfig(configPath = defaultGatewayConfigPath(), patch = {}) {
   const dir = dirname(configPath)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const next = { ...readGatewayConfig(configPath), ...patch }
-  writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+  const safePatch = patch !== null && typeof patch === 'object' && !Array.isArray(patch) ? patch : {}
+  const merged = { ...readGatewayConfig(configPath) }
+  for (const key of ALLOWED_CONFIG_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(safePatch, key)) continue
+    if (key === 'publicBaseUrl') {
+      merged.publicBaseUrl = validateHttpsPublicBaseUrl(safePatch.publicBaseUrl)
+    } else if (key === 'trustedProxy') {
+      merged.trustedProxy = Boolean(safePatch.trustedProxy)
+    } else if (key === 'onlyWhenWritable') {
+      merged.onlyWhenWritable = safePatch.onlyWhenWritable !== false
+    } else if (safePatch[key] !== undefined) {
+      merged[key] = safePatch[key]
+    }
+  }
+  const tmpPath = `${configPath}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmpPath, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 })
+  try { chmodSync(tmpPath, 0o600) } catch { /* ignore on non-POSIX */ }
+  renameSync(tmpPath, configPath)
   try { chmodSync(configPath, 0o600) } catch { /* ignore on non-POSIX */ }
-  return next
+  return merged
+}
+
+const V2_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
+    daily_quota INTEGER NOT NULL DEFAULT 200,
+    max_concurrent_runs INTEGER NOT NULL DEFAULT 4,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS tokens (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label TEXT NOT NULL DEFAULT '',
+    token_hash TEXT NOT NULL UNIQUE,
+    token_prefix TEXT NOT NULL,
+    revoked_at INTEGER,
+    last_used_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS bot_grants (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    bot_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, bot_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS threads (
+    thread_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    bot_id TEXT NOT NULL,
+    thread_key TEXT NOT NULL DEFAULT 'default',
+    session_id TEXT,
+    session_epoch INTEGER NOT NULL DEFAULT 0,
+    logical_address TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    last_seq INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    archived_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS runs (
+    run_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    bot_id TEXT NOT NULL,
+    bot_name TEXT NOT NULL DEFAULT '',
+    thread_id TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+    root_work_id TEXT,
+    session_id TEXT,
+    session_epoch INTEGER,
+    request_id TEXT NOT NULL UNIQUE,
+    turn INTEGER,
+    state_version INTEGER NOT NULL DEFAULT 0,
+    legacy_readonly INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK (status IN (
+      'queued', 'running', 'delegating', 'waiting_approval', 'needs_input',
+      'paused_verification', 'stopping', 'completed', 'failed', 'stopped', 'waiting_human'
+    )),
+    needs_input_json TEXT,
+    approval_summary_json TEXT,
+    reply_text TEXT NOT NULL DEFAULT '',
+    cursor TEXT,
+    error_json TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS idempotency_keys (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    idempotency_key TEXT NOT NULL,
+    payload_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'settled')),
+    resource_id TEXT,
+    response_status INTEGER,
+    response_json TEXT,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, scope, idempotency_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts INTEGER NOT NULL,
+    user_id TEXT,
+    token_id TEXT,
+    ip TEXT,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL
+  );
+`
+
+const V2_INDEXES_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
+  CREATE INDEX IF NOT EXISTS idx_bot_grants_bot ON bot_grants(bot_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_threads_active_key
+    ON threads (user_id, bot_id, thread_key)
+    WHERE archived_at IS NULL;
+  CREATE INDEX IF NOT EXISTS idx_threads_session ON threads(session_id) WHERE session_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_threads_user_updated ON threads(user_id, updated_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_thread_active
+    ON runs (thread_id)
+    WHERE thread_id IS NOT NULL AND legacy_readonly = 0
+      AND status IN (${ACTIVE_STATUS_SQL});
+  CREATE INDEX IF NOT EXISTS idx_runs_user_created ON runs(user_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_runs_root_work ON runs(root_work_id) WHERE root_work_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_idem_expires ON idempotency_keys(expires_at);
+`
+
+function tableNamesOf(db) {
+  const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+  return new Set(rows.map(r => r.name))
+}
+
+function tableColumnsOf(db, table) {
+  return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name))
+}
+
+function normalizeLegacyStatus(rawStatus, existingErrorJson) {
+  const trimmed = typeof rawStatus === 'string' ? rawStatus.trim() : ''
+  if (VALID_RUN_STATUSES.has(trimmed)) {
+    return { status: trimmed, errorJson: existingErrorJson ?? null }
+  }
+  const lower = trimmed.toLowerCase()
+  const mapped = LEGACY_STATUS_MAP.get(lower)
+  let errObj = null
+  if (typeof existingErrorJson === 'string' && existingErrorJson.trim() !== '') {
+    try {
+      const parsed = JSON.parse(existingErrorJson)
+      errObj = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed
+        : { message: String(parsed) }
+    } catch {
+      errObj = { message: existingErrorJson }
+    }
+  }
+  if (mapped) {
+    return {
+      status: mapped,
+      errorJson: JSON.stringify({
+        ...(errObj ?? { code: 'legacy/mapped-status', message: `Migrated legacy status "${trimmed}"` }),
+        legacyOriginalStatus: trimmed,
+      }),
+    }
+  }
+  return {
+    status: 'failed',
+    errorJson: JSON.stringify({
+      ...(errObj ?? { code: 'legacy/unsupported-status', message: `Unsupported legacy status "${trimmed}" preserved as failed` }),
+      legacyOriginalStatus: trimmed,
+    }),
+  }
+}
+
+function rebuildLegacyBotGrants(db) {
+  const cols = tableColumnsOf(db, 'bot_grants')
+  if (!cols.has('shared') && !cols.has('session_mode') && cols.has('created_at')) return
+  const hasCreated = cols.has('created_at')
+  db.exec(`
+    DROP TABLE IF EXISTS bot_grants_v2;
+    CREATE TABLE bot_grants_v2 (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bot_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, bot_id)
+    );
+  `)
+  const now = Date.now()
+  if (hasCreated) {
+    db.exec('INSERT OR IGNORE INTO bot_grants_v2 (user_id, bot_id, created_at) SELECT user_id, bot_id, COALESCE(created_at, ' + now + ') FROM bot_grants')
+  } else {
+    db.exec('INSERT OR IGNORE INTO bot_grants_v2 (user_id, bot_id, created_at) SELECT user_id, bot_id, ' + now + ' FROM bot_grants')
+  }
+  db.exec('DROP TABLE bot_grants; ALTER TABLE bot_grants_v2 RENAME TO bot_grants;')
+}
+
+function rebuildLegacyRuns(db) {
+  const cols = tableColumnsOf(db, 'runs')
+  const orderCol = cols.has('created_at') ? 'created_at ASC, rowid ASC' : 'rowid ASC'
+  const selectParts = [
+    'run_id',
+    'user_id',
+    'bot_id',
+    cols.has('bot_name') ? "COALESCE(bot_name, '') AS bot_name" : "'' AS bot_name",
+    cols.has('request_id') ? "COALESCE(request_id, '') AS request_id" : "'' AS request_id",
+    cols.has('session_id') ? 'session_id' : 'NULL AS session_id',
+    cols.has('turn') ? 'turn' : 'NULL AS turn',
+    cols.has('status') ? "COALESCE(status, 'failed') AS status" : "'failed' AS status",
+    cols.has('reply_text') ? "COALESCE(reply_text, '') AS reply_text" : "'' AS reply_text",
+    cols.has('cursor') ? 'cursor' : 'NULL AS cursor',
+    cols.has('error_json') ? 'error_json' : 'NULL AS error_json',
+    cols.has('created_at') ? 'created_at' : '0 AS created_at',
+    cols.has('updated_at') ? 'updated_at' : '0 AS updated_at',
+  ]
+  const legacyRows = db.prepare(`SELECT ${selectParts.join(', ')} FROM runs ORDER BY ${orderCol}`).all()
+
+  db.exec(`
+    DROP INDEX IF EXISTS idx_runs_thread_active;
+    DROP INDEX IF EXISTS idx_runs_user_created;
+    DROP INDEX IF EXISTS idx_runs_root_work;
+    DROP INDEX IF EXISTS idx_runs_bot_status;
+    DROP INDEX IF EXISTS idx_runs_request;
+    DROP TABLE IF EXISTS runs_v2;
+    CREATE TABLE runs_v2 (
+      run_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      bot_id TEXT NOT NULL,
+      bot_name TEXT NOT NULL DEFAULT '',
+      thread_id TEXT REFERENCES threads(thread_id) ON DELETE SET NULL,
+      root_work_id TEXT,
+      session_id TEXT,
+      session_epoch INTEGER,
+      request_id TEXT NOT NULL UNIQUE,
+      turn INTEGER,
+      state_version INTEGER NOT NULL DEFAULT 0,
+      legacy_readonly INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL CHECK (status IN (
+        'queued', 'running', 'delegating', 'waiting_approval', 'needs_input',
+        'paused_verification', 'stopping', 'completed', 'failed', 'stopped', 'waiting_human'
+      )),
+      needs_input_json TEXT,
+      approval_summary_json TEXT,
+      reply_text TEXT NOT NULL DEFAULT '',
+      cursor TEXT,
+      error_json TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+  `)
+
+  const insertV2 = db.prepare(`
+    INSERT INTO runs_v2 (
+      run_id, user_id, bot_id, bot_name, thread_id, root_work_id, session_id, session_epoch,
+      request_id, turn, state_version, legacy_readonly, status, needs_input_json,
+      approval_summary_json, reply_text, cursor, error_json, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?, 0, 1, ?, NULL, NULL, ?, ?, ?, ?, ?)
+  `)
+
+  const seenRequestIds = new Set()
+  const now = Date.now()
+  for (const row of legacyRows) {
+    const rawReqId = typeof row.request_id === 'string' ? row.request_id.trim() : ''
+    let requestId = rawReqId !== '' ? rawReqId : `legacy__empty_${row.run_id}`
+    if (seenRequestIds.has(requestId)) {
+      let candidate = `${requestId}__dup_${row.run_id}`
+      let n = 1
+      while (seenRequestIds.has(candidate)) {
+        candidate = `${requestId}__dup_${row.run_id}_${n}`
+        n += 1
+      }
+      requestId = candidate
+    }
+    seenRequestIds.add(requestId)
+    const { status, errorJson } = normalizeLegacyStatus(row.status, row.error_json)
+    const createdAt = Number.isFinite(row.created_at) && row.created_at > 0 ? Math.trunc(row.created_at) : now
+    const updatedAt = Number.isFinite(row.updated_at) && row.updated_at > 0 ? Math.trunc(row.updated_at) : createdAt
+    insertV2.run(
+      row.run_id,
+      row.user_id,
+      row.bot_id,
+      row.bot_name ?? '',
+      row.session_id ?? null,
+      requestId,
+      Number.isInteger(row.turn) ? row.turn : null,
+      status,
+      row.reply_text ?? '',
+      row.cursor ?? null,
+      errorJson,
+      createdAt,
+      updatedAt,
+    )
+  }
+
+  db.exec('DROP TABLE runs; ALTER TABLE runs_v2 RENAME TO runs;')
+}
+
+function migrateToV2(db) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const userVersion = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+    if (userVersion > GATEWAY_SCHEMA_VERSION) {
+      throw new Error(`Unsupported gateway.sqlite schema user_version=${userVersion} (max supported: ${GATEWAY_SCHEMA_VERSION}); refusing to open.`)
+    }
+    if (userVersion === GATEWAY_SCHEMA_VERSION) {
+      db.exec('COMMIT')
+      return
+    }
+
+    const tables = tableNamesOf(db)
+    const hasLegacyTables = LEGACY_TABLES.some(name => tables.has(name))
+
+    if (userVersion === 0 && !hasLegacyTables) {
+      // Case (a): fresh empty database -> create v2 schema and indexes cleanly.
+      db.exec(V2_TABLES_SQL)
+      db.exec(V2_INDEXES_SQL)
+    } else {
+      // Case (b): real legacy DB (user_version IN (0, 1) with existing tables).
+      // Legacy tables push_targets / web_sessions / bot_owners are left untouched as read-only deprecated artifacts.
+      db.exec(V2_TABLES_SQL)
+      const afterTables = tableNamesOf(db)
+      if (afterTables.has('bot_grants')) {
+        rebuildLegacyBotGrants(db)
+      }
+      if (afterTables.has('runs')) {
+        // Strictly rebuild runs BEFORE creating new indexes referencing v2 columns.
+        rebuildLegacyRuns(db)
+      }
+      db.exec(V2_INDEXES_SQL)
+    }
+
+    const fkErrors = db.prepare('PRAGMA foreign_key_check').all()
+    if (fkErrors.length > 0) {
+      const sample = fkErrors[0]
+      throw new Error(`gateway.sqlite foreign_key_check failed on table "${sample.table}" rowid=${sample.rowid} (parent "${sample.parent}")`)
+    }
+    db.exec(`PRAGMA user_version = ${GATEWAY_SCHEMA_VERSION}`)
+    db.exec('COMMIT')
+  } catch (err) {
+    try { db.exec('ROLLBACK') } catch { /* ignore rollback failure */ }
+    throw err
+  }
 }
 
 export function createGatewayStore(dbPath) {
   const dir = dirname(dbPath)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(dbPath)
-  try { chmodSync(dbPath, 0o600) } catch { /* ignore on non-POSIX */ }
-
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
-    PRAGMA foreign_keys = ON;
-
-    CREATE TABLE IF NOT EXISTS users (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      is_admin INTEGER NOT NULL DEFAULT 0,
-      rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
-      daily_quota INTEGER NOT NULL DEFAULT 200,
-      max_concurrent_runs INTEGER NOT NULL DEFAULT 4,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS tokens (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      label TEXT NOT NULL DEFAULT '',
-      token_hash TEXT NOT NULL UNIQUE,
-      token_prefix TEXT NOT NULL,
-      revoked_at INTEGER,
-      last_used_at INTEGER,
-      created_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_tokens_user ON tokens(user_id);
-
-    CREATE TABLE IF NOT EXISTS bot_grants (
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      bot_id TEXT NOT NULL,
-      shared INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL,
-      PRIMARY KEY (user_id, bot_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_bot_grants_bot ON bot_grants(bot_id);
-
-    CREATE TABLE IF NOT EXISTS bot_owners (
-      bot_id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_bot_owners_user ON bot_owners(user_id);
-
-    CREATE TABLE IF NOT EXISTS runs (
-      run_id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      bot_id TEXT NOT NULL,
-      bot_name TEXT NOT NULL DEFAULT '',
-      idempotency_key TEXT,
-      request_id TEXT NOT NULL,
-      session_id TEXT,
-      turn INTEGER,
-      status TEXT NOT NULL,
-      reply_text TEXT NOT NULL DEFAULT '',
-      cursor TEXT,
-      error_json TEXT,
-      push_sent_at INTEGER,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      UNIQUE (user_id, idempotency_key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_runs_user_created ON runs(user_id, created_at);
-    CREATE INDEX IF NOT EXISTS idx_runs_bot_status ON runs(bot_id, status);
-    CREATE INDEX IF NOT EXISTS idx_runs_request ON runs(request_id);
-
-    CREATE TABLE IF NOT EXISTS push_targets (
-      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      driver TEXT NOT NULL DEFAULT 'bark',
-      endpoint_url TEXT NOT NULL,
-      privacy_mode TEXT NOT NULL DEFAULT 'preview',
-      secret TEXT,
-      shortcut_name TEXT NOT NULL DEFAULT '看Bot结果',
-      web_base_url TEXT,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      updated_at INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS web_sessions (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      session_hash TEXT NOT NULL UNIQUE,
-      feishu_open_id TEXT,
-      expires_at INTEGER NOT NULL,
-      revoked_at INTEGER,
-      last_used_at INTEGER,
-      created_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_web_sessions_user ON web_sessions(user_id);
-
-    CREATE TABLE IF NOT EXISTS audit_logs (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ts INTEGER NOT NULL,
-      user_id TEXT,
-      token_id TEXT,
-      ip TEXT,
-      method TEXT NOT NULL,
-      path TEXT NOT NULL,
-      status INTEGER NOT NULL,
-      duration_ms INTEGER NOT NULL
-    );
-  `)
-
-  // Schema upgrade for pre-existing databases created before web_base_url was added.
   try {
-    db.exec('ALTER TABLE push_targets ADD COLUMN web_base_url TEXT')
-  } catch { /* column already exists */ }
-  // Schema upgrade for pre-existing databases created before users.feishu_open_id was added.
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN feishu_open_id TEXT')
-  } catch { /* column already exists */ }
-  // Schema upgrade for pre-existing databases created before users.is_admin was added.
-  try {
-    db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0')
-  } catch { /* column already exists */ }
-  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_feishu_open_id ON users(feishu_open_id) WHERE feishu_open_id IS NOT NULL')
+    try { chmodSync(dbPath, 0o600) } catch { /* ignore on non-POSIX */ }
+    // Set busy_timeout FIRST so concurrent CLI/gateway startup waits instead of failing on WAL init.
+    db.exec('PRAGMA busy_timeout = 5000;')
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        db.exec('PRAGMA journal_mode = WAL;')
+        break
+      } catch (err) {
+        if (attempt === 4 || !/locked|busy/i.test(String(err?.message ?? ''))) throw err
+      }
+    }
+    db.exec('PRAGMA foreign_keys = ON;')
+    migrateToV2(db)
+  } catch (err) {
+    try { db.close() } catch { /* ignore close error */ }
+    throw err
+  }
+
+  let closed = false
+  let txDepth = 0
+
+  function inTx(fn) {
+    if (txDepth > 0) return fn()
+    db.exec('BEGIN IMMEDIATE')
+    txDepth += 1
+    try {
+      const result = fn()
+      db.exec('COMMIT')
+      return result
+    } catch (err) {
+      try { db.exec('ROLLBACK') } catch { /* ignore rollback error */ }
+      throw err
+    } finally {
+      txDepth -= 1
+    }
+  }
 
   const stmts = {
     insertUser: db.prepare(`
-      INSERT INTO users (id, name, enabled, is_admin, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, name, enabled, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `),
-    insertFeishuUser: db.prepare(`
-      INSERT INTO users (id, name, enabled, feishu_open_id, rate_limit_per_min, daily_quota, max_concurrent_runs, created_at, updated_at)
-      VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?)
+    updateUser: db.prepare(`
+      UPDATE users
+      SET name = ?, rate_limit_per_min = ?, daily_quota = ?, max_concurrent_runs = ?, updated_at = ?
+      WHERE id = ?
     `),
-    updateUserName: db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?'),
-    updateUserQuotas: db.prepare('UPDATE users SET rate_limit_per_min = ?, daily_quota = ?, max_concurrent_runs = ?, updated_at = ? WHERE id = ?'),
     getUser: db.prepare('SELECT * FROM users WHERE id = ?'),
-    getUserByFeishuOpenId: db.prepare('SELECT * FROM users WHERE feishu_open_id = ?'),
-    getUserByFeishuPushTarget: db.prepare(`
-      SELECT u.* FROM users u
-      JOIN push_targets p ON p.user_id = u.id
-      WHERE p.driver = 'feishu' AND p.endpoint_url = ?
-      LIMIT 1
-    `),
-    setUserFeishuOpenId: db.prepare('UPDATE users SET feishu_open_id = ?, updated_at = ? WHERE id = ?'),
-    insertWebSession: db.prepare(`
-      INSERT INTO web_sessions (id, user_id, session_hash, feishu_open_id, expires_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `),
-    getWebSessionByHash: db.prepare('SELECT * FROM web_sessions WHERE session_hash = ?'),
-    touchWebSession: db.prepare('UPDATE web_sessions SET last_used_at = ? WHERE id = ?'),
-    revokeWebSession: db.prepare('UPDATE web_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL'),
-    revokeWebSessionsByUser: db.prepare('UPDATE web_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL'),
-    pruneExpiredWebSessions: db.prepare('DELETE FROM web_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL'),
     listUsers: db.prepare('SELECT * FROM users ORDER BY created_at ASC, id ASC'),
     setUserEnabled: db.prepare('UPDATE users SET enabled = ?, updated_at = ? WHERE id = ?'),
-    getIsAdmin: db.prepare('SELECT is_admin FROM users WHERE id = ?'),
-    setUserAdmin: db.prepare('UPDATE users SET is_admin = ?, updated_at = ? WHERE id = ?'),
 
     insertToken: db.prepare(`
       INSERT INTO tokens (id, user_id, label, token_hash, token_prefix, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
     `),
+    getTokenById: db.prepare('SELECT id, user_id, label, token_prefix, revoked_at, last_used_at, created_at FROM tokens WHERE id = ?'),
     getTokenByHash: db.prepare('SELECT * FROM tokens WHERE token_hash = ?'),
     listTokens: db.prepare('SELECT id, user_id, label, token_prefix, revoked_at, last_used_at, created_at FROM tokens ORDER BY created_at DESC'),
     listTokensByUser: db.prepare('SELECT id, user_id, label, token_prefix, revoked_at, last_used_at, created_at FROM tokens WHERE user_id = ? ORDER BY created_at DESC'),
     revokeToken: db.prepare('UPDATE tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL'),
     touchToken: db.prepare('UPDATE tokens SET last_used_at = ? WHERE id = ?'),
 
-    upsertGrant: db.prepare(`
-      INSERT INTO bot_grants (user_id, bot_id, shared, created_at)
-      VALUES (?, ?, ?, ?)
-      ON CONFLICT (user_id, bot_id) DO UPDATE SET shared = excluded.shared
-    `),
     insertGrantIfAbsent: db.prepare(`
-      INSERT INTO bot_grants (user_id, bot_id, shared, created_at)
-      VALUES (?, ?, ?, ?)
+      INSERT INTO bot_grants (user_id, bot_id, created_at)
+      VALUES (?, ?, ?)
       ON CONFLICT (user_id, bot_id) DO NOTHING
     `),
     deleteGrant: db.prepare('DELETE FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
-    deleteGrantsForBot: db.prepare('DELETE FROM bot_grants WHERE bot_id = ?'),
     getGrant: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
-    listGrantsByUser: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? ORDER BY created_at ASC'),
+    listGrantsByUser: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? ORDER BY created_at ASC, bot_id ASC'),
+    listGrantsByBot: db.prepare('SELECT * FROM bot_grants WHERE bot_id = ? ORDER BY user_id ASC'),
     listAllGrants: db.prepare('SELECT * FROM bot_grants ORDER BY user_id ASC, bot_id ASC'),
-    countGrantsForBot: db.prepare('SELECT COUNT(*) AS cnt, MAX(shared) AS shared_flag FROM bot_grants WHERE bot_id = ?'),
-    getBotOwner: db.prepare('SELECT user_id FROM bot_owners WHERE bot_id = ?'),
-    insertBotOwnerIfAbsent: db.prepare(`
-      INSERT INTO bot_owners (bot_id, user_id, created_at)
-      VALUES (?, ?, ?)
-      ON CONFLICT (bot_id) DO NOTHING
+
+    insertThread: db.prepare(`
+      INSERT INTO threads (
+        thread_id, user_id, bot_id, thread_key, session_id, session_epoch,
+        logical_address, title, last_seq, created_at, updated_at, archived_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
     `),
-    deleteBotOwner: db.prepare('DELETE FROM bot_owners WHERE bot_id = ?'),
-    listBotMembers: db.prepare(`
-      SELECT u.id, u.name, (g.user_id IS NOT NULL) AS granted
-      FROM users u
-      LEFT JOIN bot_grants g ON g.user_id = u.id AND g.bot_id = ?
-      WHERE u.enabled = 1 OR g.user_id IS NOT NULL
-      ORDER BY u.created_at ASC, u.id ASC
+    getThreadById: db.prepare('SELECT * FROM threads WHERE thread_id = ?'),
+    getActiveThread: db.prepare(`
+      SELECT * FROM threads
+      WHERE user_id = ? AND bot_id = ? AND thread_key = ? AND archived_at IS NULL
+      LIMIT 1
     `),
+    updateThread: db.prepare(`
+      UPDATE threads
+      SET session_id = COALESCE(?, session_id),
+          session_epoch = CASE WHEN ? IS NOT NULL THEN ? ELSE session_epoch END,
+          title = CASE WHEN ? IS NOT NULL THEN ? ELSE title END,
+          last_seq = COALESCE(?, last_seq),
+          updated_at = ?
+      WHERE thread_id = ? AND archived_at IS NULL
+    `),
+    archiveThread: db.prepare('UPDATE threads SET archived_at = ?, updated_at = ? WHERE thread_id = ? AND archived_at IS NULL'),
 
     insertRun: db.prepare(`
       INSERT INTO runs (
-        run_id, user_id, bot_id, bot_name, idempotency_key, request_id, session_id,
-        turn, status, reply_text, cursor, error_json, push_sent_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        run_id, user_id, bot_id, bot_name, thread_id, root_work_id, session_id, session_epoch,
+        request_id, turn, state_version, legacy_readonly, status, needs_input_json,
+        approval_summary_json, reply_text, cursor, error_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
-    getRunById: db.prepare('SELECT * FROM runs WHERE run_id = ?'),
-    getRunByIdempotency: db.prepare('SELECT * FROM runs WHERE user_id = ? AND idempotency_key = ?'),
-    getRunByRequestId: db.prepare('SELECT * FROM runs WHERE request_id = ?'),
+    getRunById: db.prepare(`SELECT * FROM runs WHERE run_id = ? AND ${NON_LEGACY_RUN_FILTER}`),
+    getRunForUser: db.prepare(`SELECT * FROM runs WHERE run_id = ? AND user_id = ? AND ${NON_LEGACY_RUN_FILTER}`),
+    getRunByRequestId: db.prepare(`SELECT * FROM runs WHERE request_id = ? AND ${NON_LEGACY_RUN_FILTER}`),
+    getRunByRootWorkId: db.prepare(`SELECT * FROM runs WHERE root_work_id = ? AND ${NON_LEGACY_RUN_FILTER}`),
+    getActiveRunByThread: db.prepare(`
+      SELECT * FROM runs
+      WHERE thread_id = ? AND ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})
+      LIMIT 1
+    `),
+    getLatestRunByThread: db.prepare(`
+      SELECT * FROM runs
+      WHERE thread_id = ? AND ${NON_LEGACY_RUN_FILTER}
+      ORDER BY created_at DESC, rowid DESC
+      LIMIT 1
+    `),
     listActiveRunsByBot: db.prepare(`
-      SELECT * FROM runs WHERE bot_id = ? AND status IN ('queued', 'running', 'waiting_human')
+      SELECT * FROM runs
+      WHERE bot_id = ? AND ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})
+      ORDER BY created_at ASC
+    `),
+    listNonTerminalRuns: db.prepare(`
+      SELECT * FROM runs
+      WHERE ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})
       ORDER BY created_at ASC
     `),
     countActiveRunsByUser: db.prepare(`
-      SELECT COUNT(*) AS cnt FROM runs WHERE user_id = ? AND status IN ('queued', 'running', 'waiting_human')
+      SELECT COUNT(*) AS cnt FROM runs
+      WHERE user_id = ? AND ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})
     `),
-    countRunsByUserSince: db.prepare('SELECT COUNT(*) AS cnt FROM runs WHERE user_id = ? AND created_at >= ?'),
+    countRunsByUserSince: db.prepare(`
+      SELECT COUNT(*) AS cnt FROM runs
+      WHERE user_id = ? AND ${NON_LEGACY_RUN_FILTER} AND created_at >= ?
+    `),
     updateRun: db.prepare(`
       UPDATE runs
-      SET session_id = COALESCE(?, session_id),
-          turn = COALESCE(?, turn),
+      SET session_id = ?,
+          session_epoch = ?,
+          turn = ?,
+          state_version = ?,
           status = ?,
+          needs_input_json = ?,
+          approval_summary_json = ?,
           reply_text = ?,
-          cursor = COALESCE(?, cursor),
+          cursor = ?,
           error_json = ?,
           updated_at = ?
-      WHERE run_id = ?
+      WHERE run_id = ? AND ${NON_LEGACY_RUN_FILTER}
     `),
-    markRunPushSent: db.prepare('UPDATE runs SET push_sent_at = ?, updated_at = ? WHERE run_id = ? AND push_sent_at IS NULL'),
 
-    upsertPushTarget: db.prepare(`
-      INSERT INTO push_targets (user_id, driver, endpoint_url, privacy_mode, secret, shortcut_name, web_base_url, enabled, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (user_id) DO UPDATE SET
-        driver = excluded.driver,
-        endpoint_url = excluded.endpoint_url,
-        privacy_mode = excluded.privacy_mode,
-        secret = excluded.secret,
-        shortcut_name = excluded.shortcut_name,
-        web_base_url = excluded.web_base_url,
-        enabled = excluded.enabled,
-        updated_at = excluded.updated_at
+    getIdempotencyKey: db.prepare(`
+      SELECT * FROM idempotency_keys
+      WHERE user_id = ? AND scope = ? AND idempotency_key = ?
     `),
-    getPushTarget: db.prepare('SELECT * FROM push_targets WHERE user_id = ?'),
-    deletePushTarget: db.prepare('DELETE FROM push_targets WHERE user_id = ?'),
+    insertIdempotencyKey: db.prepare(`
+      INSERT INTO idempotency_keys (
+        user_id, scope, idempotency_key, payload_hash, status,
+        resource_id, response_status, response_json, created_at, expires_at
+      ) VALUES (?, ?, ?, ?, 'pending', ?, NULL, NULL, ?, ?)
+    `),
+    settleIdempotencyKey: db.prepare(`
+      UPDATE idempotency_keys
+      SET status = 'settled',
+          resource_id = COALESCE(?, resource_id),
+          response_status = ?,
+          response_json = ?
+      WHERE user_id = ? AND scope = ? AND idempotency_key = ?
+    `),
+    settleIdempotencyByResource: db.prepare(`
+      UPDATE idempotency_keys
+      SET status = 'settled',
+          response_status = ?,
+          response_json = ?
+      WHERE user_id = ? AND scope = ? AND resource_id = ? AND status = 'pending'
+    `),
+    deleteIdempotencyKey: db.prepare(`
+      DELETE FROM idempotency_keys
+      WHERE user_id = ? AND scope = ? AND idempotency_key = ?
+    `),
+    pruneExpiredIdempotency: db.prepare('DELETE FROM idempotency_keys WHERE expires_at <= ?'),
 
     insertAudit: db.prepare(`
       INSERT INTO audit_logs (ts, user_id, token_id, ip, method, path, status, duration_ms)
@@ -306,12 +690,15 @@ export function createGatewayStore(dbPath) {
 
   let auditCounter = 0
 
+  const safeParseJson = (raw) => {
+    if (typeof raw !== 'string' || raw === '') return null
+    try { return JSON.parse(raw) } catch { return null }
+  }
+
   const mapUser = row => row ? {
     id: row.id,
     name: row.name,
     enabled: row.enabled === 1,
-    admin: row.is_admin === 1,
-    feishuOpenId: row.feishu_open_id ?? null,
     rateLimitPerMin: row.rate_limit_per_min,
     dailyQuota: row.daily_quota,
     maxConcurrentRuns: row.max_concurrent_runs,
@@ -319,179 +706,135 @@ export function createGatewayStore(dbPath) {
     updatedAt: row.updated_at,
   } : null
 
+  const mapToken = row => row ? {
+    id: row.id,
+    userId: row.user_id,
+    label: row.label,
+    tokenPrefix: row.token_prefix,
+    revokedAt: row.revoked_at ?? null,
+    lastUsedAt: row.last_used_at ?? null,
+    createdAt: row.created_at,
+  } : null
+
+  const mapThread = row => row ? {
+    threadId: row.thread_id,
+    userId: row.user_id,
+    botId: row.bot_id,
+    threadKey: row.thread_key,
+    sessionId: row.session_id ?? null,
+    sessionEpoch: row.session_epoch ?? 0,
+    logicalAddress: row.logical_address,
+    title: row.title ?? '',
+    lastSeq: row.last_seq ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    archivedAt: row.archived_at ?? null,
+  } : null
+
   const mapRun = row => row ? {
     runId: row.run_id,
     userId: row.user_id,
     botId: row.bot_id,
     botName: row.bot_name,
-    idempotencyKey: row.idempotency_key,
+    threadId: row.thread_id ?? null,
+    rootWorkId: row.root_work_id ?? null,
+    sessionId: row.session_id ?? null,
+    sessionEpoch: row.session_epoch ?? null,
     requestId: row.request_id,
-    sessionId: row.session_id,
-    turn: row.turn,
+    turn: row.turn ?? null,
+    stateVersion: row.state_version ?? 0,
+    legacyReadonly: row.legacy_readonly === 1,
     status: row.status,
+    needsInput: safeParseJson(row.needs_input_json),
+    approvalSummary: safeParseJson(row.approval_summary_json),
     replyText: row.reply_text ?? '',
     cursor: row.cursor ?? null,
-    error: row.error_json ? JSON.parse(row.error_json) : null,
-    pushSentAt: row.push_sent_at ?? null,
+    error: safeParseJson(row.error_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   } : null
 
-  const mapPushTarget = row => row ? {
+  const mapIdem = row => row ? {
     userId: row.user_id,
-    driver: row.driver,
-    endpointUrl: row.endpoint_url,
-    privacyMode: row.privacy_mode,
-    secret: row.secret ?? null,
-    shortcutName: row.shortcut_name,
-    webBaseUrl: row.web_base_url ?? null,
-    enabled: row.enabled === 1,
-    updatedAt: row.updated_at,
+    scope: row.scope,
+    idempotencyKey: row.idempotency_key,
+    payloadHash: row.payload_hash,
+    status: row.status,
+    resourceId: row.resource_id ?? null,
+    responseStatus: row.response_status ?? null,
+    response: safeParseJson(row.response_json),
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
   } : null
+
+  const assertOpen = () => {
+    if (closed) {
+      throw Object.assign(new Error('edge-gateway store is closed'), { code: 'ELOCKLOST' })
+    }
+  }
 
   return {
     dbPath,
-    close: () => db.close(),
+    schemaVersion: GATEWAY_SCHEMA_VERSION,
+    transaction: inTx,
+    isClosed: () => closed,
+    close: () => {
+      if (closed) return
+      closed = true
+      db.close()
+    },
 
-    createUser({ id, name, admin = false, rateLimitPerMin = 30, dailyQuota = 200, maxConcurrentRuns = 4 }) {
+    createUser({ id, name, rateLimitPerMin = 30, dailyQuota = 200, maxConcurrentRuns = 4 }) {
+      assertOpen()
       const now = Date.now()
-      stmts.insertUser.run(id, name, 1, admin ? 1 : 0, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
+      stmts.insertUser.run(id, name, 1, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
       return mapUser(stmts.getUser.get(id))
     },
-    getUser: id => mapUser(stmts.getUser.get(id)),
-    listUsers: () => stmts.listUsers.all().map(mapUser),
+    saveUser({ id, name, rateLimitPerMin, dailyQuota, maxConcurrentRuns }) {
+      assertOpen()
+      const existing = stmts.getUser.get(id)
+      const now = Date.now()
+      if (!existing) {
+        const cleanName = typeof name === 'string' && name.trim() !== '' ? name.trim() : id
+        const rate = Number.isInteger(rateLimitPerMin) && rateLimitPerMin >= 0 ? rateLimitPerMin : 30
+        const daily = Number.isInteger(dailyQuota) && dailyQuota >= 0 ? dailyQuota : 200
+        const conc = Number.isInteger(maxConcurrentRuns) && maxConcurrentRuns >= 0 ? maxConcurrentRuns : 4
+        stmts.insertUser.run(id, cleanName, 1, rate, daily, conc, now, now)
+      } else {
+        const cleanName = typeof name === 'string' && name.trim() !== '' ? name.trim() : existing.name
+        const rate = Number.isInteger(rateLimitPerMin) && rateLimitPerMin >= 0 ? rateLimitPerMin : existing.rate_limit_per_min
+        const daily = Number.isInteger(dailyQuota) && dailyQuota >= 0 ? dailyQuota : existing.daily_quota
+        const conc = Number.isInteger(maxConcurrentRuns) && maxConcurrentRuns >= 0 ? maxConcurrentRuns : existing.max_concurrent_runs
+        stmts.updateUser.run(cleanName, rate, daily, conc, now, id)
+      }
+      return mapUser(stmts.getUser.get(id))
+    },
+    getUser: id => { assertOpen(); return mapUser(stmts.getUser.get(id)) },
+    listUsers: () => { assertOpen(); return stmts.listUsers.all().map(mapUser) },
     setUserEnabled(id, enabled) {
-      const res = stmts.setUserEnabled.run(enabled ? 1 : 0, Date.now(), id)
-      return res.changes > 0
-    },
-    isAdmin(userId) {
-      const row = stmts.getIsAdmin.get(userId)
-      return Boolean(row && row.is_admin === 1)
-    },
-    setAdmin(userId, admin) {
-      return stmts.setUserAdmin.run(admin ? 1 : 0, Date.now(), userId).changes > 0
-    },
-    updateUserName(id, name) {
-      const cleanName = typeof name === 'string' ? name.trim() : ''
-      if (cleanName === '') return false
-      return stmts.updateUserName.run(cleanName, Date.now(), id).changes > 0
+      assertOpen()
+      return stmts.setUserEnabled.run(enabled ? 1 : 0, Date.now(), id).changes > 0
     },
     updateUserQuotas(id, { rateLimitPerMin, dailyQuota, maxConcurrentRuns } = {}) {
+      assertOpen()
       const current = stmts.getUser.get(id)
       if (!current) return null
       const nextRate = Number.isInteger(rateLimitPerMin) && rateLimitPerMin >= 0 ? rateLimitPerMin : current.rate_limit_per_min
       const nextDaily = Number.isInteger(dailyQuota) && dailyQuota >= 0 ? dailyQuota : current.daily_quota
       const nextConcurrent = Number.isInteger(maxConcurrentRuns) && maxConcurrentRuns >= 0 ? maxConcurrentRuns : current.max_concurrent_runs
-      stmts.updateUserQuotas.run(nextRate, nextDaily, nextConcurrent, Date.now(), id)
+      stmts.updateUser.run(current.name, nextRate, nextDaily, nextConcurrent, Date.now(), id)
       return mapUser(stmts.getUser.get(id))
     },
-    ensureFeishuUser({
-      openId,
-      name = '',
-      rateLimitPerMin = 0,
-      dailyQuota = 0,
-      maxConcurrentRuns = 0,
-      defaultPushPrivacy = 'minimal',
-      webBaseUrl = null,
-    } = {}) {
-      const cleanOpenId = typeof openId === 'string' ? openId.trim() : ''
-      if (cleanOpenId === '') return { user: null, created: false }
-      const cleanName = typeof name === 'string' ? name.trim() : ''
-      const ensurePushTarget = (targetUserId) => {
-        if (stmts.getPushTarget.get(targetUserId)) return
-        stmts.upsertPushTarget.run(
-          targetUserId,
-          'feishu',
-          `feishu://open_id/${cleanOpenId}`,
-          defaultPushPrivacy === 'preview' ? 'preview' : 'minimal',
-          null,
-          '看Bot结果',
-          webBaseUrl || null,
-          1,
-          Date.now(),
-        )
-      }
-      const lookupByOpenId = () => {
-        const direct = stmts.getUserByFeishuOpenId.get(cleanOpenId)
-        if (direct) return mapUser(direct)
-        return mapUser(stmts.getUserByFeishuPushTarget.get(`feishu://open_id/${cleanOpenId}`))
-      }
-
-      const existing = lookupByOpenId()
-      if (existing) {
-        if (!existing.enabled) return { user: existing, created: false }
-        if (existing.id.startsWith('feishu_') && cleanName && cleanName !== existing.name) {
-          stmts.updateUserName.run(cleanName, Date.now(), existing.id)
-        }
-        return { user: mapUser(stmts.getUser.get(existing.id)), created: false }
-      }
-
-      const userId = `feishu_${cleanOpenId}`
-      const displayName = cleanName || cleanOpenId.slice(0, 12)
-      const byId = mapUser(stmts.getUser.get(userId))
-      if (byId) {
-        if (!byId.enabled) return { user: byId, created: false }
-        const now = Date.now()
-        stmts.setUserFeishuOpenId.run(cleanOpenId, now, userId)
-        if (cleanName && cleanName !== byId.name) {
-          stmts.updateUserName.run(cleanName, now, userId)
-        }
-        ensurePushTarget(userId)
-        return { user: mapUser(stmts.getUser.get(userId)), created: false }
-      }
-
-      const now = Date.now()
-      try {
-        stmts.insertFeishuUser.run(userId, displayName, cleanOpenId, rateLimitPerMin, dailyQuota, maxConcurrentRuns, now, now)
-      } catch (err) {
-        const raced = lookupByOpenId() ?? mapUser(stmts.getUser.get(userId))
-        if (raced) return { user: raced, created: false }
-        throw err
-      }
-      ensurePushTarget(userId)
-      return { user: mapUser(stmts.getUser.get(userId)), created: true }
-    },
-    setUserFeishuOpenId(userId, openId) {
-      const value = typeof openId === 'string' && openId.trim() !== '' ? openId.trim() : null
-      return stmts.setUserFeishuOpenId.run(value, Date.now(), userId).changes > 0
-    },
-    getUserByFeishuOpenId(openId) {
-      const value = typeof openId === 'string' ? openId.trim() : ''
-      if (value === '') return null
-      const direct = stmts.getUserByFeishuOpenId.get(value)
-      if (direct) return mapUser(direct)
-      return mapUser(stmts.getUserByFeishuPushTarget.get(`feishu://open_id/${value}`))
-    },
-
-    createWebSession({ id, userId, sessionHash, feishuOpenId = null, expiresAt }) {
-      const now = Date.now()
-      stmts.insertWebSession.run(id, userId, sessionHash, feishuOpenId, expiresAt, now)
-      return { id, userId, feishuOpenId, expiresAt, revokedAt: null, lastUsedAt: null, createdAt: now }
-    },
-    getWebSessionByHash: sessionHash => {
-      const row = stmts.getWebSessionByHash.get(sessionHash)
-      return row ? {
-        id: row.id,
-        userId: row.user_id,
-        sessionHash: row.session_hash,
-        feishuOpenId: row.feishu_open_id ?? null,
-        expiresAt: row.expires_at,
-        revokedAt: row.revoked_at ?? null,
-        lastUsedAt: row.last_used_at ?? null,
-        createdAt: row.created_at,
-      } : null
-    },
-    touchWebSession: sessionId => stmts.touchWebSession.run(Date.now(), sessionId),
-    revokeWebSession: sessionId => stmts.revokeWebSession.run(Date.now(), sessionId).changes > 0,
-    revokeWebSessionsByUser: userId => stmts.revokeWebSessionsByUser.run(Date.now(), userId).changes,
-    pruneExpiredWebSessions: (nowMs = Date.now()) => stmts.pruneExpiredWebSessions.run(nowMs).changes,
 
     createToken({ id, userId, label = '', tokenHash, tokenPrefix }) {
+      assertOpen()
       const now = Date.now()
       stmts.insertToken.run(id, userId, label, tokenHash, tokenPrefix, now)
       return { id, userId, label, tokenPrefix, revokedAt: null, lastUsedAt: null, createdAt: now }
     },
+    getTokenById: tokenId => { assertOpen(); return mapToken(stmts.getTokenById.get(tokenId)) },
     getTokenByHash: hash => {
+      assertOpen()
       const row = stmts.getTokenByHash.get(hash)
       return row ? {
         id: row.id,
@@ -499,173 +842,308 @@ export function createGatewayStore(dbPath) {
         label: row.label,
         tokenHash: row.token_hash,
         tokenPrefix: row.token_prefix,
-        revokedAt: row.revoked_at,
-        lastUsedAt: row.last_used_at,
+        revokedAt: row.revoked_at ?? null,
+        lastUsedAt: row.last_used_at ?? null,
         createdAt: row.created_at,
       } : null
     },
-    listTokens: (userId) => (userId ? stmts.listTokensByUser.all(userId) : stmts.listTokens.all()).map(row => ({
-      id: row.id,
-      userId: row.user_id,
-      label: row.label,
-      tokenPrefix: row.token_prefix,
-      revokedAt: row.revoked_at,
-      lastUsedAt: row.last_used_at,
-      createdAt: row.created_at,
-    })),
-    revokeToken: tokenId => stmts.revokeToken.run(Date.now(), tokenId).changes > 0,
-    touchToken: tokenId => stmts.touchToken.run(Date.now(), tokenId),
+    listTokens: (userId) => {
+      assertOpen()
+      return (userId ? stmts.listTokensByUser.all(userId) : stmts.listTokens.all()).map(mapToken)
+    },
+    revokeToken: tokenId => { assertOpen(); return stmts.revokeToken.run(Date.now(), tokenId).changes > 0 },
+    touchToken: tokenId => { assertOpen(); return stmts.touchToken.run(Date.now(), tokenId) },
 
-    grantBot({ userId, botId, shared = false }) {
+    grantBot({ userId, botId }) {
+      assertOpen()
       const user = stmts.getUser.get(userId)
       if (!user || user.enabled !== 1) return false
-      stmts.upsertGrant.run(userId, botId, shared ? 1 : 0, Date.now())
+      stmts.insertGrantIfAbsent.run(userId, botId, Date.now())
       return true
     },
-    revokeGrant: (userId, botId) => {
-      const owner = stmts.getBotOwner.get(botId)
-      if (owner && owner.user_id === userId) return false
-      return stmts.deleteGrant.run(userId, botId).changes > 0
-    },
-    hasGrant: (userId, botId) => Boolean(stmts.getGrant.get(userId, botId)),
-    listGrantedBotIds: userId => stmts.listGrantsByUser.all(userId).map(row => row.bot_id),
-    listAllGrants: () => stmts.listAllGrants.all().map(row => ({
-      userId: row.user_id,
-      botId: row.bot_id,
-      shared: row.shared === 1,
-      createdAt: row.created_at,
-    })),
-    isBotShared(botId) {
-      const row = stmts.countGrantsForBot.get(botId)
-      return Boolean(row && (row.shared_flag === 1 || row.cnt > 1))
-    },
-    ownerOf(botId) {
-      const row = stmts.getBotOwner.get(botId)
-      return row ? row.user_id : null
-    },
-    claimBot(userId, botId) {
-      if (typeof userId !== 'string' || userId.trim() === '' || typeof botId !== 'string' || botId.trim() === '') return false
-      db.exec('BEGIN IMMEDIATE')
-      try {
-        const user = stmts.getUser.get(userId)
-        if (!user || user.enabled !== 1) { db.exec('ROLLBACK'); return false }
-        const existing = stmts.getBotOwner.get(botId)
-        if (existing && existing.user_id !== userId) { db.exec('ROLLBACK'); return false }
-        const now = Date.now()
-        stmts.insertGrantIfAbsent.run(userId, botId, 0, now)
-        stmts.insertBotOwnerIfAbsent.run(botId, userId, now)
-        db.exec('COMMIT')
-        return true
-      } catch (err) {
-        try { db.exec('ROLLBACK') } catch { /* ignore rollback failure */ }
-        throw err
+    revokeGrant: (userId, botId) => { assertOpen(); return stmts.deleteGrant.run(userId, botId).changes > 0 },
+    hasGrant: (userId, botId) => { assertOpen(); return Boolean(stmts.getGrant.get(userId, botId)) },
+    listGrantedBotIds: userId => { assertOpen(); return stmts.listGrantsByUser.all(userId).map(row => row.bot_id) },
+    listAllGrants: ({ userId, botId } = {}) => {
+      assertOpen()
+      let rows
+      if (userId && botId) {
+        const g = stmts.getGrant.get(userId, botId)
+        rows = g ? [g] : []
+      } else if (userId) {
+        rows = stmts.listGrantsByUser.all(userId)
+      } else if (botId) {
+        rows = stmts.listGrantsByBot.all(botId)
+      } else {
+        rows = stmts.listAllGrants.all()
       }
-    },
-    clearBot(botId) {
-      db.exec('BEGIN IMMEDIATE')
-      try {
-        const grants = stmts.deleteGrantsForBot.run(botId).changes
-        const owner = stmts.deleteBotOwner.run(botId).changes
-        db.exec('COMMIT')
-        return grants > 0 || owner > 0
-      } catch (err) {
-        try { db.exec('ROLLBACK') } catch { /* ignore rollback failure */ }
-        throw err
-      }
-    },
-    setBotMember(botId, userId, granted) {
-      if (granted) {
-        const user = stmts.getUser.get(userId)
-        if (!user || user.enabled !== 1) return false
-        stmts.insertGrantIfAbsent.run(userId, botId, 0, Date.now())
-        return true
-      }
-      const owner = stmts.getBotOwner.get(botId)
-      if (owner && owner.user_id === userId) return false
-      return stmts.deleteGrant.run(userId, botId).changes > 0
-    },
-    listBotMembers(botId) {
-      const owner = stmts.getBotOwner.get(botId)
-      const ownerId = owner ? owner.user_id : null
-      return stmts.listBotMembers.all(botId).map(row => ({
-        id: row.id,
-        name: row.name,
-        granted: row.granted === 1,
-        owner: row.id === ownerId,
+      return rows.map(row => ({
+        userId: row.user_id,
+        botId: row.bot_id,
+        createdAt: row.created_at,
       }))
     },
 
-    createRun(run) {
+    createThread({ threadId, userId, botId, threadKey = 'default', sessionId = null, sessionEpoch = 0, title = '', lastSeq = null }) {
+      assertOpen()
       const now = Date.now()
-      stmts.insertRun.run(
-        run.runId,
-        run.userId,
-        run.botId,
-        run.botName ?? '',
-        run.idempotencyKey ?? null,
-        run.requestId,
-        run.sessionId ?? null,
-        Number.isInteger(run.turn) ? run.turn : null,
-        run.status,
-        run.replyText ?? '',
-        run.cursor ?? null,
-        run.error ? JSON.stringify(run.error) : null,
-        run.pushSentAt ?? null,
-        now,
-        now,
-      )
-      return mapRun(stmts.getRunById.get(run.runId))
-    },
-    getRun: runId => mapRun(stmts.getRunById.get(runId)),
-    getRunByIdempotency: (userId, key) => mapRun(stmts.getRunByIdempotency.get(userId, key)),
-    getRunByRequestId: requestId => mapRun(stmts.getRunByRequestId.get(requestId)),
-    listActiveRunsByBot: botId => stmts.listActiveRunsByBot.all(botId).map(mapRun),
-    countActiveRunsByUser: userId => stmts.countActiveRunsByUser.get(userId)?.cnt ?? 0,
-    countRunsByUserSince: (userId, sinceMs) => stmts.countRunsByUserSince.get(userId, sinceMs)?.cnt ?? 0,
-    updateRun(runId, patch) {
-      const current = stmts.getRunById.get(runId)
-      if (!current) return null
-      stmts.updateRun.run(
-        patch.sessionId ?? null,
-        Number.isInteger(patch.turn) ? patch.turn : null,
-        patch.status ?? current.status,
-        patch.replyText !== undefined ? patch.replyText : current.reply_text,
-        patch.cursor ?? null,
-        patch.error !== undefined ? (patch.error ? JSON.stringify(patch.error) : null) : current.error_json,
-        Date.now(),
-        runId,
-      )
-      return mapRun(stmts.getRunById.get(runId))
-    },
-    markRunPushSent: runId => stmts.markRunPushSent.run(Date.now(), Date.now(), runId).changes > 0,
-
-    setPushTarget({
-      userId,
-      driver = 'bark',
-      endpointUrl,
-      privacyMode = 'preview',
-      secret = null,
-      shortcutName = '看Bot结果',
-      webBaseUrl = null,
-      enabled = true,
-    }) {
-      stmts.upsertPushTarget.run(
+      stmts.insertThread.run(
+        threadId,
         userId,
-        driver,
-        endpointUrl,
-        privacyMode,
-        secret,
-        shortcutName,
-        webBaseUrl || null,
-        enabled ? 1 : 0,
-        Date.now(),
+        botId,
+        threadKey,
+        sessionId,
+        Number.isInteger(sessionEpoch) ? sessionEpoch : 0,
+        `ext:${threadId}`,
+        title,
+        Number.isInteger(lastSeq) ? lastSeq : null,
+        now,
+        now,
       )
-      return mapPushTarget(stmts.getPushTarget.get(userId))
+      return mapThread(stmts.getThreadById.get(threadId))
     },
-    getPushTarget: userId => mapPushTarget(stmts.getPushTarget.get(userId)),
-    deletePushTarget: userId => stmts.deletePushTarget.run(userId).changes > 0,
+    getThread: threadId => { assertOpen(); return mapThread(stmts.getThreadById.get(threadId)) },
+    getActiveThread: (userId, botId, threadKey = 'default') => {
+      assertOpen()
+      return mapThread(stmts.getActiveThread.get(userId, botId, threadKey))
+    },
+    updateThread(threadId, { sessionId = null, sessionEpoch = null, title = null, lastSeq = null } = {}) {
+      assertOpen()
+      stmts.updateThread.run(
+        sessionId ?? null,
+        Number.isInteger(sessionEpoch) ? sessionEpoch : null,
+        Number.isInteger(sessionEpoch) ? sessionEpoch : null,
+        typeof title === 'string' ? title : null,
+        typeof title === 'string' ? title : null,
+        Number.isInteger(lastSeq) ? lastSeq : null,
+        Date.now(),
+        threadId,
+      )
+      return mapThread(stmts.getThreadById.get(threadId))
+    },
+    archiveThread: threadId => {
+      assertOpen()
+      const now = Date.now()
+      return stmts.archiveThread.run(now, now, threadId).changes > 0
+    },
+    listThreads({ userId, botId, includeArchived = false } = {}) {
+      assertOpen()
+      const clauses = []
+      const params = []
+      if (!includeArchived) clauses.push('archived_at IS NULL')
+      if (userId) { clauses.push('user_id = ?'); params.push(userId) }
+      if (botId) { clauses.push('bot_id = ?'); params.push(botId) }
+      const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+      const rows = db.prepare(`SELECT * FROM threads ${where} ORDER BY updated_at DESC, thread_id ASC`).all(...params)
+      return rows.map(mapThread)
+    },
+
+    getIdempotencyKey(userId, scope, idempotencyKey, nowMs = Date.now()) {
+      assertOpen()
+      const row = stmts.getIdempotencyKey.get(userId, scope, idempotencyKey)
+      if (!row) return null
+      if (row.expires_at <= nowMs) {
+        stmts.deleteIdempotencyKey.run(userId, scope, idempotencyKey)
+        return null
+      }
+      return mapIdem(row)
+    },
+    reserveAnswerIdempotency({ userId, scope = 'answer_input', idempotencyKey, payloadHash, resourceId, expiresAt, nowMs = Date.now() }) {
+      assertOpen()
+      return inTx(() => {
+        const existing = stmts.getIdempotencyKey.get(userId, scope, idempotencyKey)
+        if (existing) {
+          if (existing.expires_at <= nowMs) {
+            stmts.deleteIdempotencyKey.run(userId, scope, idempotencyKey)
+          } else if (existing.payload_hash !== payloadHash) {
+            return { conflict: true, record: mapIdem(existing) }
+          } else {
+            return { replayed: true, record: mapIdem(existing) }
+          }
+        }
+        stmts.insertIdempotencyKey.run(userId, scope, idempotencyKey, payloadHash, resourceId ?? null, nowMs, expiresAt)
+        return { created: true, record: mapIdem(stmts.getIdempotencyKey.get(userId, scope, idempotencyKey)) }
+      })
+    },
+    settleIdempotencyKey({ userId, scope, idempotencyKey, resourceId = null, responseStatus, response }) {
+      assertOpen()
+      return stmts.settleIdempotencyKey.run(
+        resourceId,
+        responseStatus,
+        response !== undefined ? JSON.stringify(response) : null,
+        userId,
+        scope,
+        idempotencyKey,
+      ).changes > 0
+    },
+    settleIdempotencyByResource({ userId, scope, resourceId, responseStatus, response }) {
+      assertOpen()
+      return stmts.settleIdempotencyByResource.run(
+        responseStatus,
+        response !== undefined ? JSON.stringify(response) : null,
+        userId,
+        scope,
+        resourceId,
+      ).changes > 0
+    },
+    deleteIdempotencyKey(userId, scope, idempotencyKey) {
+      assertOpen()
+      return stmts.deleteIdempotencyKey.run(userId, scope, idempotencyKey).changes > 0
+    },
+    pruneExpiredIdempotency(nowMs = Date.now()) {
+      assertOpen()
+      return stmts.pruneExpiredIdempotency.run(nowMs).changes
+    },
+
+    createRunAtomic({
+      userId,
+      scope = 'send_message',
+      idempotencyKey = null,
+      payloadHash = null,
+      expiresAt = Date.now() + 24 * 60 * 60 * 1000,
+      dailyQuota = 200,
+      maxConcurrentRuns = 4,
+      nowMs = Date.now(),
+      run,
+    }) {
+      assertOpen()
+      if (!run?.threadId || !run?.botId || !run?.rootWorkId || !run?.runId || !run?.requestId) {
+        throw new Error('createRunAtomic requires runId, threadId, botId, rootWorkId, and requestId')
+      }
+      return inTx(() => {
+        if (idempotencyKey) {
+          const existing = stmts.getIdempotencyKey.get(userId, scope, idempotencyKey)
+          if (existing) {
+            if (existing.expires_at <= nowMs) {
+              stmts.deleteIdempotencyKey.run(userId, scope, idempotencyKey)
+            } else if (existing.payload_hash !== payloadHash) {
+              return { conflict: true, code: 'edge/idempotency-conflict', message: 'Idempotency key was already used with a different payload.' }
+            } else {
+              return { replayed: true, record: mapIdem(existing) }
+            }
+          }
+        }
+        if (maxConcurrentRuns !== 0) {
+          const limit = Number.isInteger(maxConcurrentRuns) && maxConcurrentRuns > 0 ? maxConcurrentRuns : 4
+          const activeCount = stmts.countActiveRunsByUser.get(userId)?.cnt ?? 0
+          if (activeCount >= limit) {
+            return { quotaExceeded: true, code: 'edge/concurrency-limit', message: 'Too many concurrent runs in progress.' }
+          }
+        }
+        if (dailyQuota !== 0) {
+          const limit = Number.isInteger(dailyQuota) && dailyQuota > 0 ? dailyQuota : 200
+          const dayCount = stmts.countRunsByUserSince.get(userId, nowMs - 24 * 60 * 60 * 1000)?.cnt ?? 0
+          if (dayCount >= limit) {
+            return { quotaExceeded: true, code: 'edge/daily-quota', message: 'Daily quota exceeded.' }
+          }
+        }
+        const threadActive = stmts.getActiveRunByThread.get(run.threadId)
+        if (threadActive) {
+          return { threadBusy: true, code: 'edge/thread-busy', message: 'An active run is already in progress on this thread.', activeRunId: threadActive.run_id }
+        }
+        try {
+          stmts.insertRun.run(
+            run.runId,
+            userId,
+            run.botId,
+            run.botName ?? '',
+            run.threadId,
+            run.rootWorkId,
+            run.sessionId ?? null,
+            Number.isInteger(run.sessionEpoch) ? run.sessionEpoch : null,
+            run.requestId,
+            Number.isInteger(run.turn) ? run.turn : null,
+            Number.isInteger(run.stateVersion) ? run.stateVersion : 0,
+            run.status ?? 'queued',
+            run.needsInput ? JSON.stringify(run.needsInput) : null,
+            run.approvalSummary ? JSON.stringify(run.approvalSummary) : null,
+            run.replyText ?? '',
+            run.cursor ?? null,
+            run.error ? JSON.stringify(run.error) : null,
+            nowMs,
+            nowMs,
+          )
+        } catch (err) {
+          if (String(err?.message ?? '').includes('idx_runs_thread_active') || String(err?.message ?? '').includes('UNIQUE constraint failed: runs.thread_id')) {
+            return { threadBusy: true, code: 'edge/thread-busy', message: 'An active run is already in progress on this thread.' }
+          }
+          throw err
+        }
+        if (idempotencyKey) {
+          stmts.insertIdempotencyKey.run(userId, scope, idempotencyKey, payloadHash, run.runId, nowMs, expiresAt)
+        }
+        return { created: true, run: mapRun(stmts.getRunById.get(run.runId)) }
+      })
+    },
+
+    getRun: runId => { assertOpen(); return mapRun(stmts.getRunById.get(runId)) },
+    getRunForUser: (userId, runId) => { assertOpen(); return mapRun(stmts.getRunForUser.get(runId, userId)) },
+    getRunByRequestId: requestId => { assertOpen(); return mapRun(stmts.getRunByRequestId.get(requestId)) },
+    getRunByRootWorkId: rootWorkId => { assertOpen(); return mapRun(stmts.getRunByRootWorkId.get(rootWorkId)) },
+    getActiveRunByThread: threadId => { assertOpen(); return mapRun(stmts.getActiveRunByThread.get(threadId)) },
+    getLatestRunByThread: threadId => { assertOpen(); return mapRun(stmts.getLatestRunByThread.get(threadId)) },
+    listActiveRunsByBot: botId => { assertOpen(); return stmts.listActiveRunsByBot.all(botId).map(mapRun) },
+    listNonTerminalRuns: () => { assertOpen(); return stmts.listNonTerminalRuns.all().map(mapRun) },
+    countActiveRunsByUser: userId => { assertOpen(); return stmts.countActiveRunsByUser.get(userId)?.cnt ?? 0 },
+    countRunsByUserSince: (userId, sinceMs) => { assertOpen(); return stmts.countRunsByUserSince.get(userId, sinceMs)?.cnt ?? 0 },
+    listRuns({ userId, botId, activeOnly = false } = {}) {
+      assertOpen()
+      const clauses = [NON_LEGACY_RUN_FILTER]
+      const params = []
+      if (userId) { clauses.push('user_id = ?'); params.push(userId) }
+      if (botId) { clauses.push('bot_id = ?'); params.push(botId) }
+      if (activeOnly) clauses.push(`status IN (${ACTIVE_STATUS_SQL})`)
+      const rows = db.prepare(`SELECT * FROM runs WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC, rowid DESC`).all(...params)
+      return rows.map(mapRun)
+    },
+
+    updateRun(runId, patch = {}, { onlyIfNewerVersion = false } = {}) {
+      assertOpen()
+      return inTx(() => {
+        const current = stmts.getRunById.get(runId)
+        if (!current) return null
+        const currentVersion = Number.isInteger(current.state_version) ? current.state_version : 0
+        const hasNextVersion = Number.isInteger(patch.stateVersion)
+        if (onlyIfNewerVersion && hasNextVersion && patch.stateVersion < currentVersion) {
+          return { run: mapRun(current), applied: false, stale: true }
+        }
+        const nextVersion = hasNextVersion ? Math.max(currentVersion, patch.stateVersion) : currentVersion
+        const nextStatus = patch.status ?? current.status
+        const nextSessionId = patch.sessionId !== undefined ? patch.sessionId : current.session_id
+        const nextSessionEpoch = patch.sessionEpoch !== undefined ? patch.sessionEpoch : current.session_epoch
+        const nextTurn = patch.turn !== undefined ? patch.turn : current.turn
+        const nextNeedsInput = patch.needsInput !== undefined
+          ? (patch.needsInput ? JSON.stringify(patch.needsInput) : null)
+          : current.needs_input_json
+        const nextApproval = patch.approvalSummary !== undefined
+          ? (patch.approvalSummary ? JSON.stringify(patch.approvalSummary) : null)
+          : current.approval_summary_json
+        const nextReply = patch.replyText !== undefined ? patch.replyText : current.reply_text
+        const nextCursor = patch.cursor !== undefined ? patch.cursor : current.cursor
+        const nextError = patch.error !== undefined
+          ? (patch.error ? JSON.stringify(patch.error) : null)
+          : current.error_json
+        stmts.updateRun.run(
+          nextSessionId ?? null,
+          Number.isInteger(nextSessionEpoch) ? nextSessionEpoch : null,
+          Number.isInteger(nextTurn) ? nextTurn : null,
+          nextVersion,
+          nextStatus,
+          nextNeedsInput,
+          nextApproval,
+          nextReply,
+          nextCursor ?? null,
+          nextError,
+          Date.now(),
+          runId,
+        )
+        const updated = mapRun(stmts.getRunById.get(runId))
+        return onlyIfNewerVersion ? { run: updated, applied: true, stale: false } : updated
+      })
+    },
 
     recordAudit({ userId = null, tokenId = null, ip = null, method, path, status, durationMs }) {
+      assertOpen()
       stmts.insertAudit.run(Date.now(), userId, tokenId, ip, method, path, status, Math.max(0, Math.round(durationMs)))
       auditCounter += 1
       if (auditCounter >= AUDIT_PRUNE_CHECK_EVERY) {
@@ -674,13 +1152,20 @@ export function createGatewayStore(dbPath) {
       }
     },
     stats() {
+      assertOpen()
       const users = db.prepare('SELECT COUNT(*) AS cnt FROM users WHERE enabled = 1').get().cnt
       const tokens = db.prepare('SELECT COUNT(*) AS cnt FROM tokens WHERE revoked_at IS NULL').get().cnt
       const grants = db.prepare('SELECT COUNT(*) AS cnt FROM bot_grants').get().cnt
-      const activeRuns = db.prepare("SELECT COUNT(*) AS cnt FROM runs WHERE status IN ('queued', 'running', 'waiting_human')").get().cnt
-      const pushTargets = db.prepare('SELECT COUNT(*) AS cnt FROM push_targets WHERE enabled = 1').get().cnt
-      const webSessions = db.prepare('SELECT COUNT(*) AS cnt FROM web_sessions WHERE revoked_at IS NULL AND expires_at > ?').get(Date.now()).cnt
-      return { users, tokens, grants, activeRuns, pushTargets, webSessions }
+      const threads = db.prepare('SELECT COUNT(*) AS cnt FROM threads WHERE archived_at IS NULL').get().cnt
+      const activeRuns = db.prepare(`SELECT COUNT(*) AS cnt FROM runs WHERE ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})`).get().cnt
+      return { users, tokens, grants, threads, activeRuns }
+    },
+    inspectMeta() {
+      assertOpen()
+      const userVersion = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
+      const allTables = [...tableNamesOf(db)].sort()
+      const legacyRuns = db.prepare('SELECT COUNT(*) AS cnt FROM runs WHERE legacy_readonly = 1').get().cnt
+      return { userVersion, tables: allTables, legacyRuns }
     },
   }
 }

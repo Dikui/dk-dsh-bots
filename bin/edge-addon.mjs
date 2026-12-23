@@ -1,33 +1,47 @@
 #!/usr/bin/env node
 // Lightweight optional-addon manager shipped with `dk-dsh-bots`.
 // Installs, updates, inspects, invokes, and uninstalls `dk-dsh-edge-gateway`
-// inside `$DSH_HOME/dk-dsh-gateway/addon/` without bundling gateway code into
-// `dk-dsh-bots` or installing a second plugin into any DSH profile.
+// inside `$DSH_HOME/dk-dsh-gateway/addon/` using a versioned `releases/<sig>/`
+// layout + atomic `current.json` pointer (no symlinks), stripping legacy
+// feishu / bark / webhook config keys via strict whitelist.
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import {
   chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const DEFAULT_TARBALL_BASE = 'https://codeload.github.com/Dikui/dk-dsh-bots/tar.gz'
 const DEFAULT_REF = 'main'
+const REQUIRED_ADDON_API_VERSION = 2
 const ADDON_SUBDIR = join('packages', 'dk-dsh-edge-gateway')
 const ADDON_FILES = ['package.json', 'index.js', 'src', 'bin', 'README.md']
-const REQUIRED_FILES = ['package.json', 'index.js', join('src', 'server.js'), join('bin', 'edge-cli.mjs')]
+const REQUIRED_FILES = ['package.json', 'index.js', join('src', 'server.js'), join('src', 'mcp.js'), join('bin', 'edge-cli.mjs')]
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
 const REF_RE = /^[A-Za-z0-9._/-]+$/
+const ALLOWED_CONFIG_KEYS = new Set([
+  'enabled',
+  'host',
+  'port',
+  'dbPath',
+  'publicBaseUrl',
+  'trustedProxy',
+  'onlyWhenWritable',
+])
 
 const print = text => process.stdout.write(`${text}\n`)
 
@@ -101,6 +115,40 @@ function sanitizeSourceLabel(raw) {
   }
 }
 
+function sanitizeConfig(raw) {
+  const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const out = {}
+  for (const key of ALLOWED_CONFIG_KEYS) {
+    if (src[key] === undefined) continue
+    out[key] = src[key]
+  }
+  return out
+}
+
+function readConfig(configPath) {
+  if (!existsSync(configPath)) return {}
+  try {
+    return sanitizeConfig(JSON.parse(readFileSync(configPath, 'utf8')))
+  } catch {
+    return {}
+  }
+}
+
+function writeFileAtomic(filePath, content, mode = 0o600) {
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 })
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmpPath, content, { mode })
+  try { chmodSync(tmpPath, mode) } catch { /* ignore on non-POSIX */ }
+  renameSync(tmpPath, filePath)
+  try { chmodSync(filePath, mode) } catch { /* ignore on non-POSIX */ }
+}
+
+function writeConfig(configPath, patch = {}) {
+  const merged = { ...readConfig(configPath), ...sanitizeConfig(patch) }
+  writeFileAtomic(configPath, `${JSON.stringify(merged, null, 2)}\n`, 0o600)
+  return merged
+}
+
 function isValidAddonRoot(dir) {
   return REQUIRED_FILES.every(rel => existsSync(join(dir, rel)))
 }
@@ -121,7 +169,31 @@ function locateAddonRoot(rootDir) {
       if (isValidAddonRoot(candidate)) return candidate
     }
   }
-  throw new Error(`Could not locate dk-dsh-edge-gateway files inside "${rootDir}"`)
+  throw new Error(`Could not locate dk-dsh-edge-gateway v2 files inside "${rootDir}"`)
+}
+
+function walkFilesSorted(dir, rootDir = dir, out = []) {
+  const entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
+  for (const entry of entries) {
+    if (entry.name === '.installed.json' || entry.name === 'node_modules' || entry.name === '.git') continue
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) walkFilesSorted(full, rootDir, out)
+    else if (entry.isFile()) out.push(full)
+  }
+  return out
+}
+
+function computeReleaseSig(version, dir) {
+  const safeVersion = String(version || '0.0.0').replace(/[^A-Za-z0-9._-]/g, '_')
+  const hash = createHash('sha256')
+  for (const file of walkFilesSorted(dir)) {
+    const rel = relative(dir, file).split(sep).join('/')
+    hash.update(rel, 'utf8')
+    hash.update('\0')
+    hash.update(readFileSync(file))
+    hash.update('\0')
+  }
+  return `${safeVersion}-${hash.digest('hex').slice(0, 12)}`
 }
 
 async function downloadArchive(url, destPath) {
@@ -144,47 +216,29 @@ function extractTarball(archivePath, extractDir) {
   execFileSync('tar', ['-xzf', archivePath, '-C', extractDir], { stdio: 'pipe' })
 }
 
-function readConfig(configPath) {
-  if (!existsSync(configPath)) return {}
+function readCurrentPointer(addonDir) {
+  const pointerPath = join(addonDir, 'current.json')
+  if (!existsSync(pointerPath)) return null
   try {
-    const parsed = JSON.parse(readFileSync(configPath, 'utf8'))
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
-  } catch {
-    return {}
-  }
-}
-
-function writeConfig(configPath, patch) {
-  mkdirSync(dirname(configPath), { recursive: true, mode: 0o700 })
-  const next = { ...readConfig(configPath), ...patch }
-  writeFileSync(configPath, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
-  try { chmodSync(configPath, 0o600) } catch { /* ignore on non-POSIX */ }
-  return next
-}
-
-function redactConfigForOutput(rawCfg) {
-  const { feishu: rawFeishu, ...safeCfg } = rawCfg && typeof rawCfg === 'object' ? rawCfg : {}
-  let feishuSummary
-  if (rawFeishu && typeof rawFeishu === 'object' && !Array.isArray(rawFeishu) && rawFeishu.appId && rawFeishu.appSecret) {
-    feishuSummary = {
-      appId: rawFeishu.appId,
-      apiBaseUrl: rawFeishu.apiBaseUrl ?? 'https://open.feishu.cn',
-      linkMode: rawFeishu.linkMode ?? 'web_app',
-      webBaseUrl: rawFeishu.webBaseUrl ?? null,
-      authOnly: rawFeishu.authOnly === true,
-      autoProvision: rawFeishu.autoProvision === true,
-      defaultBotIds: Array.isArray(rawFeishu.defaultBotIds) ? rawFeishu.defaultBotIds : [],
-      hasSecret: true,
+    if (lstatSync(pointerPath).isSymbolicLink()) return null
+    const parsed = JSON.parse(readFileSync(pointerPath, 'utf8'))
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.release !== 'string' || parsed.release === '') {
+      return null
     }
-  }
-  return {
-    ...safeCfg,
-    ...(feishuSummary ? { feishu: feishuSummary } : {}),
+    const releaseDir = join(addonDir, parsed.release)
+    if (!existsSync(releaseDir) || lstatSync(releaseDir).isSymbolicLink()) return null
+    const realAddon = realpathSync(addonDir)
+    const realRelease = realpathSync(releaseDir)
+    if (!realRelease.startsWith(realAddon + sep)) return null
+    return { ...parsed, releaseDir }
+  } catch {
+    return null
   }
 }
 
-function readInstalledMeta(addonDir) {
-  const metaPath = join(addonDir, '.installed.json')
+function readInstalledMeta(dir) {
+  if (!dir) return null
+  const metaPath = join(dir, '.installed.json')
   if (!existsSync(metaPath)) return null
   try {
     const parsed = JSON.parse(readFileSync(metaPath, 'utf8'))
@@ -205,13 +259,25 @@ function resolvePaths(flags) {
     : (typeof flags.config === 'string' && flags.config.trim() !== ''
         ? join(dirname(configPath), 'addon')
         : join(gatewayDir, 'addon'))
-  return { dshHome, gatewayDir, configPath, addonDir, cliPath: join(addonDir, 'bin', 'edge-cli.mjs') }
+  const current = readCurrentPointer(addonDir)
+  const activeDir = current?.releaseDir ?? (existsSync(join(addonDir, 'index.js')) ? addonDir : null)
+  return {
+    dshHome,
+    gatewayDir,
+    configPath,
+    addonDir,
+    releasesDir: join(addonDir, 'releases'),
+    currentPath: join(addonDir, 'current.json'),
+    current,
+    activeDir,
+    cliPath: activeDir ? join(activeDir, 'bin', 'edge-cli.mjs') : join(addonDir, 'bin', 'edge-cli.mjs'),
+  }
 }
 
 function printUsage() {
   print(`Usage: edge-addon [--dsh-home <path>] [--config <path>] [--addon-dir <path>] <command>
 Commands:
-  install [--source <dir|.tgz|url>] [--ref <main|tag|sha>] [--port <17900>] [--host <127.0.0.1>] [--no-enable] [--allow-loopback]
+  install [--source <dir|.tgz|url>] [--ref <main|tag|sha>] [--port <17900>] [--host <127.0.0.1>] [--url <https://...>] [--no-enable] [--allow-loopback]
   uninstall [--keep-config]
   status
   cli <edge-cli args...>`)
@@ -301,7 +367,7 @@ async function main() {
 
   if (command === 'cli') {
     const paths = resolvePaths(leadingFlags)
-    if (!existsSync(paths.cliPath)) {
+    if (!paths.activeDir || !existsSync(paths.cliPath)) {
       throw new Error(`Edge gateway addon is not installed at ${paths.addonDir}. Run "install" first.`)
     }
     const forwardedArgs = []
@@ -335,40 +401,62 @@ async function main() {
     try {
       const { root: sourceRoot, sourceLabel } = await resolveSourceRoot(flags, tempDirs)
       if (!isValidAddonRoot(sourceRoot)) {
-        throw new Error(`Invalid dk-dsh-edge-gateway source directory: ${sourceRoot}`)
+        throw new Error(`Invalid dk-dsh-edge-gateway v2 source directory: ${sourceRoot}`)
       }
       const pkg = JSON.parse(readFileSync(join(sourceRoot, 'package.json'), 'utf8'))
       if (pkg?.dsh?.bundle) {
         throw new Error('Refusing to install addon declaring standalone dsh.bundle')
       }
+      if (pkg?.dkBotsAddonApiVersion !== REQUIRED_ADDON_API_VERSION) {
+        throw new Error(`Refusing to install addon with dkBotsAddonApiVersion=${String(pkg?.dkBotsAddonApiVersion)} (expected ${REQUIRED_ADDON_API_VERSION})`)
+      }
       const version = typeof pkg?.version === 'string' ? pkg.version : 'unknown'
       const name = typeof pkg?.name === 'string' ? pkg.name : 'dk-dsh-edge-gateway'
-      const installedMeta = {
+
+      mkdirSync(paths.releasesDir, { recursive: true, mode: 0o700 })
+      const stagingDir = join(paths.releasesDir, `.staging-${process.pid}-${Date.now()}`)
+      let sig
+      let releaseDir
+      let installedMeta
+      try {
+        mkdirSync(stagingDir, { recursive: true, mode: 0o700 })
+        for (const entry of ADDON_FILES) {
+          const from = join(sourceRoot, entry)
+          if (!existsSync(from)) continue
+          cpSync(from, join(stagingDir, entry), { recursive: true, dereference: true })
+        }
+        sig = computeReleaseSig(version, stagingDir)
+        releaseDir = join(paths.releasesDir, sig)
+        installedMeta = {
+          name,
+          version,
+          dkBotsAddonApiVersion: REQUIRED_ADDON_API_VERSION,
+          sig,
+          source: sourceLabel,
+          installedAt: Date.now(),
+        }
+        writeFileSync(join(stagingDir, '.installed.json'), `${JSON.stringify(installedMeta, null, 2)}\n`, { mode: 0o600 })
+        if (existsSync(releaseDir)) {
+          rmSync(stagingDir, { recursive: true, force: true })
+          installedMeta = readInstalledMeta(releaseDir) ?? installedMeta
+        } else {
+          renameSync(stagingDir, releaseDir)
+        }
+      } catch (err) {
+        rmSync(stagingDir, { recursive: true, force: true })
+        throw err
+      }
+
+      const currentPointer = {
         name,
         version,
-        source: sourceLabel,
-        installedAt: Date.now(),
+        dkBotsAddonApiVersion: REQUIRED_ADDON_API_VERSION,
+        sig,
+        release: `releases/${sig}`,
+        installedAt: installedMeta.installedAt,
       }
-      if (resolve(sourceRoot) !== resolve(paths.addonDir)) {
-        mkdirSync(dirname(paths.addonDir), { recursive: true, mode: 0o700 })
-        const stagingDir = join(dirname(paths.addonDir), `.addon-staging-${process.pid}-${Date.now()}`)
-        try {
-          mkdirSync(stagingDir, { recursive: true, mode: 0o700 })
-          for (const entry of ADDON_FILES) {
-            const from = join(sourceRoot, entry)
-            if (!existsSync(from)) continue
-            cpSync(from, join(stagingDir, entry), { recursive: true, dereference: true })
-          }
-          writeFileSync(join(stagingDir, '.installed.json'), `${JSON.stringify(installedMeta, null, 2)}\n`, { mode: 0o600 })
-          rmSync(paths.addonDir, { recursive: true, force: true })
-          renameSync(stagingDir, paths.addonDir)
-        } catch (err) {
-          rmSync(stagingDir, { recursive: true, force: true })
-          throw err
-        }
-      } else {
-        writeFileSync(join(paths.addonDir, '.installed.json'), `${JSON.stringify(installedMeta, null, 2)}\n`, { mode: 0o600 })
-      }
+      // Atomic pointer swap (no symlinks).
+      writeFileAtomic(paths.currentPath, `${JSON.stringify(currentPointer, null, 2)}\n`, 0o600)
 
       let nextCfg = readConfig(paths.configPath)
       if (flags['no-enable'] !== true) {
@@ -383,7 +471,17 @@ async function main() {
         if (typeof flags.host === 'string' && flags.host.trim() !== '') {
           patch.host = flags.host.trim()
         }
+        if (typeof flags.url === 'string' && flags.url.trim() !== '') {
+          const parsed = new URL(flags.url.trim())
+          if (parsed.protocol !== 'https:') {
+            throw new Error('--url must use HTTPS')
+          }
+          patch.publicBaseUrl = `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '')
+        }
         nextCfg = writeConfig(paths.configPath, patch)
+      } else if (existsSync(paths.configPath)) {
+        // Strip legacy feishu/bark/webhook keys on upgrade even when --no-enable is passed.
+        nextCfg = writeConfig(paths.configPath, {})
       }
 
       print(JSON.stringify({
@@ -391,10 +489,15 @@ async function main() {
         installed: true,
         source: sourceLabel,
         version,
+        dkBotsAddonApiVersion: REQUIRED_ADDON_API_VERSION,
+        sig,
+        release: currentPointer.release,
+        releaseDir,
         addonDir: paths.addonDir,
+        currentPath: paths.currentPath,
         configPath: paths.configPath,
-        cliPath: paths.cliPath,
-        ...redactConfigForOutput(nextCfg),
+        cliPath: join(releaseDir, 'bin', 'edge-cli.mjs'),
+        ...nextCfg,
       }, null, 2))
     } finally {
       for (const dir of tempDirs) {
@@ -422,20 +525,27 @@ async function main() {
 
   if (command === 'status') {
     const cfg = readConfig(paths.configPath)
-    const installed = existsSync(join(paths.addonDir, 'index.js'))
-    const rawFeishu = cfg.feishu && typeof cfg.feishu === 'object' && !Array.isArray(cfg.feishu) ? cfg.feishu : null
+    const installed = Boolean(paths.activeDir && existsSync(join(paths.activeDir, 'index.js')))
     print(JSON.stringify({
       installed,
       addonDir: paths.addonDir,
+      releaseDir: paths.activeDir,
+      currentPath: paths.currentPath,
+      current: paths.current ? {
+        name: paths.current.name,
+        version: paths.current.version,
+        dkBotsAddonApiVersion: paths.current.dkBotsAddonApiVersion,
+        sig: paths.current.sig,
+        release: paths.current.release,
+      } : null,
       configPath: paths.configPath,
       cliPath: paths.cliPath,
       enabled: cfg.enabled === true,
       host: cfg.host ?? '127.0.0.1',
       port: cfg.port ?? 17900,
-      feishuConfigured: Boolean(rawFeishu?.appId && rawFeishu?.appSecret),
-      feishuAutoProvision: Boolean(rawFeishu?.autoProvision === true),
-      defaultBotIds: Array.isArray(rawFeishu?.defaultBotIds) ? rawFeishu.defaultBotIds : [],
-      installedMeta: installed ? readInstalledMeta(paths.addonDir) : null,
+      publicBaseUrl: cfg.publicBaseUrl ?? null,
+      trustedProxy: cfg.trustedProxy === true,
+      installedMeta: installed ? readInstalledMeta(paths.activeDir) : null,
     }, null, 2))
     return
   }

@@ -8,9 +8,21 @@ import { executeWorker } from './worker-executor.js'
 
 const refused = () => Object.assign(new Error('Private worker access requires the owning Home or local user.'), { code: 'bot/refused' })
 
+function isLoopbackOrigin(origin) {
+  if (origin === 'http://dsh.internal') return true
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]'
+  } catch {
+    return false
+  }
+}
+
 export function workerRoutes(runtime) {
   function local({ remote, meta, body }) {
-    if (remote || !meta?.requestOrigin) throw refused()
+    if (remote === true || meta?.localDesktop !== true) throw refused()
+    if (meta?.requestOrigin !== undefined && !isLoopbackOrigin(meta.requestOrigin)) throw refused()
     return body.botId
   }
   return {

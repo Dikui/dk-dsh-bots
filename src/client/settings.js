@@ -1,6 +1,6 @@
 import { Component, Fragment, createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
-import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, TemplateIcon, SETTINGS_ICONS } from './icons.js'
+import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, CloseIcon, CompassIcon, GlobeIcon, KeyboardIcon, LayersIcon, OverviewIcon, PlusIcon, SearchIcon, SlidersIcon, TemplateIcon, SETTINGS_ICONS } from './icons.js'
 import { AdminStar, BotAvatar, RoomAvatar } from './mark.js'
 import { modelLine } from './bot-models-page.js'
 import { settingsOwnsKeyboard } from './overlay-hooks.js'
@@ -28,6 +28,7 @@ import {
   CapabilitiesPage,
   TeamCapabilitiesPage,
   CreateBot,
+  ExternalAccessPage,
   GroupSettingsForm,
   NewGroupForm,
   OverviewPage,
@@ -69,6 +70,13 @@ const NAV_GROUPS = [
     pages: [['capabilities', 'Capabilities'], ['secrets', 'Secrets']],
     section: 'main',
   },
+  {
+    id: 'external-access',
+    label: 'External Access',
+    icon: 'external-access',
+    pages: [['external-access', 'External Access']],
+    section: 'main',
+  },
 ]
 
 // `guide` was the landing page before Overview.
@@ -81,7 +89,7 @@ const BASIC_ITEMS = ['language', 'composer-enter']
 const lookRows = dsh => LOOK_ITEMS.filter(id => (dsh?.items ?? []).some(row => row.id === id)).map(id => dshItem(dsh, id))
 const dshItem = (dsh, id) => h('div', { key: id, className: 'bt-dsh-item', 'data-item': id },
   dsh.preferences && PREFERENCE_ITEMS.has(id) ? h(SettingsPreferences, { id, preferences: dsh.preferences }) : dsh.renderSlot('settings.general.item', { SelectMenu }, { only: id }))
-const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, 'bot-models': LayersIcon, templates: TemplateIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon }
+const PAGE_ICONS = { ...SETTINGS_ICONS, overview: OverviewIcon, shortcuts: KeyboardIcon, models: SlidersIcon, 'bot-models': LayersIcon, templates: TemplateIcon, capabilities: BlocksIcon, schedules: ClockIcon, secrets: KeyIcon, 'external-access': GlobeIcon }
 
 // Seconds a Bot's own chat waits for a command before it goes on in the background
 // (host default 5; the host checks the range again).
@@ -367,6 +375,7 @@ function BotsPage({ roster, actions, run }) {
           h('span', { className: 'bt-row-title' }, bot.name),
           bot.role ? h('span', { className: 'bt-tag' }, bot.role) : null,
           isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag' }, t('Main Bot')) : null,
+          !isMainOf(roster, bot.id) && bot.externalAccess === true ? h('span', { className: 'bt-tag bt-tag-external', 'data-external-badge': '' }, t('External')) : null,
           bot.hidden && !isMainOf(roster, bot.id) ? h('span', { className: 'bt-tag' }, t('Hidden')) : null,
           bot.blocked !== undefined ? h('span', { className: 'bt-tag', 'data-tone': 'warn' }, t('Needs fix')) : null),
         h('span', { className: 'bt-set-hint bt-set-bot-model' }, modelLine(bot, roster)),
@@ -1067,6 +1076,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
         ? h(TeamCapabilitiesPage, { roster, actions, run })
         : h(CapabilitiesPage, { roster, actions, run })
       case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
+      case 'external-access': return h(ExternalAccessPage, { roster, actions, run })
       default: return null
     }
   }

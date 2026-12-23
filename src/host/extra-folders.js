@@ -43,7 +43,16 @@ export function install(rt) {
   const liveOwnerOf = (sessionId) => {
     if (typeof sessionId !== 'string' || sessionId === '') return undefined
     if (rt.pastOwners?.has(sessionId) === true) return undefined
+    if (rt.externalPastOwners?.has?.(sessionId) === true) return undefined
     if (rt.state?.switching && Object.hasOwn(rt.state.switching, sessionId)) return undefined
+    const ext = rt.externalOwners?.get?.(sessionId)
+    if (ext !== undefined && ext.botId !== undefined) {
+      const extThread = rt.state?.externalSessions?.[ext.threadId]
+      if (extThread !== undefined && (extThread.archivedAt != null || (extThread.sessionId && extThread.sessionId !== sessionId) || (extThread.sessionEpoch !== undefined && extThread.sessionEpoch !== ext.sessionEpoch))) {
+        return undefined
+      }
+      return { botId: ext.botId, roomId: undefined, external: true }
+    }
     const group = rt.groupOwners?.get(sessionId)
     const botId = rt.chatOwners?.get(sessionId) ?? group?.botId
     if (botId === undefined) return undefined
@@ -250,11 +259,34 @@ export function install(rt) {
       && latest.cwd === expected.cwd && latest.base === expected.base && latest.engine === expected.engine
   }
 
-  const isSessionActiveForGrant = ({ sessionId, botId, roomId, taskId }) => {
+  const isSessionActiveForGrant = ({ sessionId, botId, roomId, taskId, externalThreadId, externalEpoch, externalRootWorkId }) => {
     if (sessionId === undefined) return true
     if (typeof sessionId !== 'string' || sessionId === '') return false
     if (rt.pastOwners?.has(sessionId) === true) return false
+    if (rt.externalPastOwners?.has?.(sessionId) === true) return false
     if (rt.state?.switching && Object.hasOwn(rt.state.switching, sessionId)) return false
+    if (externalThreadId !== undefined || rt.externalOwners?.has?.(sessionId) === true) {
+      if (roomId !== undefined || taskId !== undefined) return false
+      const liveExt = rt.externalOwners?.get?.(sessionId)
+      if (!liveExt || liveExt.botId !== botId) return false
+      if (externalThreadId !== undefined && liveExt.threadId !== externalThreadId) return false
+      if (externalRootWorkId !== undefined && liveExt.rootWorkId !== externalRootWorkId) return false
+      if (externalEpoch !== undefined && (liveExt.sessionEpoch ?? 0) !== externalEpoch) return false
+      const extThread = rt.state?.externalSessions?.[liveExt.threadId]
+      if (extThread !== undefined) {
+        if (extThread.archivedAt !== undefined && extThread.archivedAt !== null) return false
+        if (typeof extThread.sessionId === 'string' && extThread.sessionId !== '' && extThread.sessionId !== sessionId) return false
+        if (extThread.sessionEpoch !== undefined && extThread.sessionEpoch !== (liveExt.sessionEpoch ?? 0)) return false
+      }
+      const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+      if (db && !db.isClosed?.()) {
+        const work = db.getWorkBySessionId?.(sessionId)
+        if (!work || ['done', 'failed', 'stopped', 'stopping'].includes(work.status) || work.originKind !== 'external' || work.botId !== botId) {
+          return false
+        }
+      }
+      return true
+    }
     if (taskId !== undefined) {
       const liveTask = rt.taskOwners?.get(sessionId)
       if (!liveTask || liveTask.taskId !== taskId || liveTask.botId !== botId) return false
@@ -286,9 +318,9 @@ export function install(rt) {
   // the approval was open), incoming & existing folders, MAX_EXTRA_DIRS, root/home/ancestor
   // guards without mutating `holder.extraDirs` or saving state. Call
   // `verifySync()` + `commit()` only after settling.
-  async function prepareGrantExtraDirs({ botId, roomId, dirs, scope, sessionId, taskId, session, context } = {}) {
+  async function prepareGrantExtraDirs({ botId, roomId, dirs, scope, sessionId, taskId, externalThreadId, externalEpoch, externalRootWorkId, session, context } = {}) {
     await rt.load()
-    if (!isSessionActiveForGrant({ sessionId, botId, roomId, taskId })) throw refused()
+    if (!isSessionActiveForGrant({ sessionId, botId, roomId, taskId, externalThreadId, externalEpoch, externalRootWorkId })) throw refused()
     if (!sameGrantContext(context, session, botId)) throw refused()
     const bot = rt.botOf(botId)
     if (bot === undefined || onLocalAgent(bot)) throw refused()
@@ -308,7 +340,7 @@ export function install(rt) {
     const cleaned = await cleanExtraDirs([...current, ...incoming])
     const snapshot = JSON.stringify(current)
     const verifySync = () => {
-      if (!isSessionActiveForGrant({ sessionId, botId, roomId, taskId })) return false
+      if (!isSessionActiveForGrant({ sessionId, botId, roomId, taskId, externalThreadId, externalEpoch, externalRootWorkId })) return false
       if (!sameGrantContext(context, session, botId)) return false
       const latestBot = rt.botOf(botId)
       if (latestBot === undefined || onLocalAgent(latestBot)) return false

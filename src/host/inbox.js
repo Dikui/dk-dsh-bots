@@ -94,18 +94,29 @@ export function install(rt) {
       items.push({ id: `${kind}:${ref}`, kind, group: GROUP_OF[kind], ref: String(ref), at: time(at), ...where(place), ...extra })
     }
 
-    // Tool approvals in a Bot's chat, a group, or a background task. One the model is
-    // still reviewing is not the user's yet; one this window cannot answer is another's.
+    // Tool approvals in a Bot's chat, a group, a background task, or an external session.
+    // One the model is still reviewing is not the user's yet; one this window cannot answer is another's.
+    // External sub-Bot approvals project by externalContext.rootBotId while keeping underlying
+    // approval.id unchanged (actual grant stays scoped to the executing sub-Bot).
+    const seenExternalApprovalIds = new Set()
     for (const approval of precomputed?.approvals ?? rt.approvalsView?.() ?? []) {
       if (approval.answerable === false || approval.review?.status === 'reviewing') continue
+      const extCtx = approval.externalContext
+      const displayBotId = typeof extCtx?.rootBotId === 'string' && extCtx.rootBotId !== '' ? extCtx.rootBotId : approval.botId
+      if (extCtx !== undefined) {
+        const dedupKey = String(approval.id)
+        if (seenExternalApprovalIds.has(dedupKey)) continue
+        seenExternalApprovalIds.add(dedupKey)
+      }
       const code = clip(approval.detail?.code)
       const note = clip(approval.detail?.text)
-      add('approval', approval.id, approval.at, approval, {
+      add('approval', approval.id, approval.at, { ...approval, botId: displayBotId }, {
         tool: String(approval.tool ?? ''),
         ...(code ? { text: code } : {}),
         ...(note ? { note } : {}),
-        ...(approval.taskId !== undefined ? { taskId: approval.taskId } : {}),
-        ...(approval.taskTitle ? { taskTitle: clip(approval.taskTitle) } : {}),
+        ...(approval.taskId !== undefined && extCtx === undefined ? { taskId: approval.taskId } : {}),
+        ...(approval.taskTitle && extCtx === undefined ? { taskTitle: clip(approval.taskTitle) } : {}),
+        ...(extCtx !== undefined ? { externalContext: extCtx } : {}),
       })
     }
 

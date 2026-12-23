@@ -199,6 +199,20 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     // Private work items and their Workers: the host's local-only worker routes.
     workerSnapshot: ({ botId } = {}) => call('workerSnapshot', { botId }),
     workerCommand: payload => call('workerCommand', payload),
+    // External access gateway administration (trusted local-desktop transport only).
+    edgeAdminStatus: () => call('edge-admin-status'),
+    edgeAdminConfigUpdate: ({ publicBaseUrl } = {}) => call('edge-admin-config-update', { publicBaseUrl }),
+    edgeAdminUsersList: () => call('edge-admin-users-list'),
+    edgeAdminUserSave: payload => call('edge-admin-user-save', payload),
+    edgeAdminUserToggle: ({ id, enabled }) => call('edge-admin-user-toggle', { id, enabled: Boolean(enabled) }),
+    edgeAdminTokensList: ({ userId } = {}) => call('edge-admin-tokens-list', userId ? { userId } : {}),
+    edgeAdminTokenCreate: ({ userId, label } = {}) => call('edge-admin-token-create', { userId, ...(label ? { label } : {}) }),
+    edgeAdminTokenRevoke: ({ tokenId }) => call('edge-admin-token-revoke', { tokenId }),
+    edgeAdminGrantsList: ({ userId, botId } = {}) => call('edge-admin-grants-list', { ...(userId ? { userId } : {}), ...(botId ? { botId } : {}) }),
+    edgeAdminGrantSet: ({ userId, botId, granted }) => call('edge-admin-grant-set', { userId, botId, granted: Boolean(granted) }),
+    edgeAdminConnectInfo: ({ userId, publicBaseUrl } = {}) => call('edge-admin-connect-info', { userId, ...(publicBaseUrl ? { publicBaseUrl } : {}) }),
+    edgeAdminThreadsList: ({ userId, botId } = {}) => call('edge-admin-threads-list', { ...(userId ? { userId } : {}), ...(botId ? { botId } : {}) }),
+    edgeAdminRunCancel: ({ runId, rootWorkId }) => call('edge-admin-run-cancel', { runId, rootWorkId }),
     readTask: (botId, taskId, cursor, steps = false) => call('bot-task-read', { botId, taskId, ...(cursor ? { cursor } : {}), ...(steps ? { steps: true } : {}) }),
     moveToBackground: (botId, sessionId, expectedTurn) => after(call('bot-move-to-background', {
       botId,
@@ -691,7 +705,7 @@ export const SETTINGS_PANEL_IDS = new Set([
   'overview', 'general', 'shortcuts',
   'models', 'bot-models',
   'bots', 'groups', 'schedules',
-  'capabilities', 'secrets',
+  'capabilities', 'secrets', 'external-access',
 ])
 
 // Shared action assembler: builds the complete shared-view action surface from

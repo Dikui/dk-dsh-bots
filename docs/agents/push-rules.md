@@ -6,7 +6,7 @@
 
 - 根目录 [package.json](../../package.json)（`version` 字段）
 - 根目录 [package-lock.json](../../package-lock.json)（顶层及 `packages[""]` 两处 `version` 字段）
-- 注：`packages/*/package.json` 为拆出的独立可选 DSH 插件包，单独维护自身版本号（当前为 `0.1.0`），不随根 `connector` 修订号联动递增。
+- 注：`packages/*/package.json` 为拆出的独立可选 DSH 插件包，单独维护自身版本号（当前为 `0.2.0`），不随根 `connector` 修订号联动递增。
 
 ## 必须提交的构建产物
 
@@ -55,12 +55,17 @@ test/coordination-db.test.js claimToken:[[:space:]]*claim\.claimToken
 test/group-part-rollover-deadlock-3770.test.js (claimToken:[[:space:]]*((claimed|claim[123]|preClaim)\.claimToken|'clm-old-unverified')|coordClaimToken:[[:space:]]*(claimed|claim[123])\.claimToken|token:[[:space:]]*'test-lock-[12]'|originalToken[[:space:]]*=[[:space:]]*pendingBefore\[0\]\.continuationToken|(continuationToken|coordContinuationToken):[[:space:]]*admittedTok)
 test/group-long-history-hotpath-4083.test.js console\.log\('GC_RESULT
 
-# 独立可选包 packages/dk-dsh-edge-gateway：SQLite/DOM 字段表达式、飞书协议字段与单测假凭据误报（非真实密钥）
-packages/dk-dsh-edge-gateway/src/store.js ((insert|revoke|touch)Token:[[:space:]]*db\.prepare\(|secret[[:space:]]*=[[:space:]]*excluded\.secret|secret:[[:space:]]*row\.secret)
-packages/dk-dsh-edge-gateway/src/web/app.js (token:[[:space:]]*localStorage\.getItem\(TOKEN_KEY\)|pushSecret:[[:space:]]*document\.getElementById\('push-secret'\)|secret[[:space:]]*=[[:space:]]*els\.pushSecret\.value\.trim\(\))
-packages/dk-dsh-edge-gateway/bin/edge-cli.mjs appSecret[[:space:]]*=[[:space:]]*required\(flags,[[:space:]]*'app-secret'\)
-packages/dk-dsh-edge-gateway/src/push.js (app_secret|client_secret):[[:space:]]*feishuCfg\.appSecret
-packages/dk-dsh-edge-gateway/test/edge-cli.test.js (secret[[:space:]]*=[[:space:]]*'fs_super_secret_value_123'|tenant_access_token:[[:space:]]*'tok_cli_test')
-packages/dk-dsh-edge-gateway/test/edge-gateway-http.test.js (appSecret:[[:space:]]*'(secret_mode_c|sec_auth_only)'|secret:[[:space:]]*'16-byte-secret!!'|access_token:[[:space:]]*'u_tok_mock'|SECRET_KEY:[[:space:]]*'SUPER_SECRET')
-packages/dk-dsh-edge-gateway/test/edge-push.test.js (secret:[[:space:]]*secret16|secret:[[:space:]]*'whsec_test'|appSecret:[[:space:]]*'sec_very_secret')
+# 独立可选包 packages/dk-dsh-edge-gateway：SQLite 字段表达式误报（非真实密钥）
+packages/dk-dsh-edge-gateway/src/store.js (insert|revoke|touch)Token:[[:space:]]*db\.prepare\(
+
+# 外部会话与精简 Remote MCP 网关：内部协调锁字段、占位常量与单元测试假数据（非真实密钥）
+src/host/coordination-db.js claimToken:[[:space:]]*ctx\.claimToken
+src/host/resume.js claimToken:[[:space:]]*work\.claimToken
+packages/dk-dsh-edge-gateway/bin/edge-cli.mjs placeholderToken:[[:space:]]*PLACEHOLDER_TOKEN
+packages/dk-dsh-edge-gateway/src/server.js placeholderToken:[[:space:]]*PLACEHOLDER_TOKEN
+packages/dk-dsh-edge-gateway/test/edge-cli.test.js appSecret:[[:space:]]*'legacy_secret_value'
+packages/dk-dsh-edge-gateway/test/edge-store-auth.test.js (appSecret:[[:space:]]*'legacy_secret'|https[:]//user[:]pass[@]bot\.example\.com)
+test/edge-addon.test.js appSecret:[[:space:]]*'old_secret'
+test/external-access-ui.test.js (https[:]//user[:]pass[@]bot\.example\.com|token:[[:space:]]*'dke_live_SECRET_ONCE_XYZ')
+test/external-sessions-coord.test.js claimToken:[[:space:]]*(claim1|claimFinal|emptyClaim|recClaim)\.claimToken
 ```

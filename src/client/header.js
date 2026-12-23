@@ -1,6 +1,6 @@
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { interactionApprovalOf, isApprovalDrawnInAny } from './approval-match.js'
+import { approvalDisplayBotId, interactionApprovalOf, isApprovalDrawnInAny } from './approval-match.js'
 import { currentPart, latestMemoryChange } from './text.js'
 import { ArrowUpIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotAvatar, RoomAvatar } from './mark.js'
@@ -300,10 +300,17 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       return matched.length > 0 ? JSON.stringify(matched) : ''
     }
     if (bot) {
-      const matched = list.filter(entry => entry.botId === bot.id
-        && !entry.roomId
-        && entry.answerable !== false
-        && (!dockOwnsForegroundApprovals || Boolean(entry.taskId)))
+      const seen = new Set()
+      const matched = list.filter((entry) => {
+        if (!entry || entry.roomId || entry.answerable === false) return false
+        if (approvalDisplayBotId(entry) !== bot.id) return false
+        if (dockOwnsForegroundApprovals && !entry.taskId && !entry.externalContext) return false
+        if (entry.id !== undefined) {
+          if (seen.has(entry.id)) return false
+          seen.add(entry.id)
+        }
+        return true
+      })
       return matched.length > 0 ? JSON.stringify(matched) : ''
     }
     return ''
@@ -351,11 +358,16 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
         ? { [sessionId]: Object.fromEntries(drawnApprovalKeys.split('\n').map(k => [k, 1])) }
         : null
       const tailApv = pendingApprovalKey ? JSON.parse(pendingApprovalKey) : null
+      const seenIds = new Set()
       return JSON.parse(workApprovalsKey)
         .filter((entry) => {
+          if (entry?.id !== undefined) {
+            if (seenIds.has(entry.id)) return false
+            seenIds.add(entry.id)
+          }
           if (!entry.taskId && drawnMap && isApprovalDrawnInAny(drawnMap, [sessionId], entry)) return false
           if (tailApv && !entry.taskId) {
-            if (tailApv.callId && entry.callId && entry.callId === tailApv.callId) return false
+            if (!entry.externalContext && tailApv.callId && entry.callId && entry.callId === tailApv.callId) return false
             if (tailApv.id && entry.id && entry.id === tailApv.id) return false
           }
           return true
@@ -524,7 +536,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     goalShown && view?.number !== undefined ? h('span', { className: 'bt-pill-count' }, `${view.number}/${view.count}`) : null,
     h(MemoryNotice, { shown: memoryNotice }),
     h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))
-  const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, readOnly: Boolean(roster.readOnly) }) : null
+  const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, roster, readOnly: Boolean(roster.readOnly) }) : null
   const headRef = useRef(null)
   return h('div', { ref: headRef, className: 'bt-head' },
     showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill,

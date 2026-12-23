@@ -26,28 +26,77 @@ export const taskOfSession = (bot, sessionId) => (bot === undefined || sessionId
 
 export const isTaskSession = (bot, sessionId) => taskOfSession(bot, sessionId) !== undefined
 
-export function threadOf(bot, sessionId) {
-  if (bot === undefined || sessionId === undefined) return undefined
+const extMapOf = externalSessionsOrRt => {
+  if (!externalSessionsOrRt || typeof externalSessionsOrRt !== 'object') return undefined
+  if (externalSessionsOrRt.state && typeof externalSessionsOrRt.state === 'object' && externalSessionsOrRt.state.externalSessions && typeof externalSessionsOrRt.state.externalSessions === 'object') {
+    return externalSessionsOrRt.state.externalSessions
+  }
+  if (externalSessionsOrRt.externalSessions && typeof externalSessionsOrRt.externalSessions === 'object') {
+    return externalSessionsOrRt.externalSessions
+  }
+  return externalSessionsOrRt
+}
+
+function findExternalThreadBySession(externalSessionsOrRt, sessionId, { includeSegments = false, includeArchived = false, botId } = {}) {
+  const map = extMapOf(externalSessionsOrRt)
+  if (!map || typeof sessionId !== 'string' || sessionId === '') return undefined
+  for (const [key, rec] of Object.entries(map)) {
+    if (!rec || typeof rec !== 'object') continue
+    if (!includeArchived && rec.archivedAt != null) continue
+    const threadId = typeof rec.threadId === 'string' && rec.threadId !== '' ? rec.threadId : key
+    const matchesCurrent = rec.sessionId === sessionId
+    const matchesSegment = includeSegments && Array.isArray(rec.segments) && rec.segments.some(seg => seg?.sessionId === sessionId)
+    if (!matchesCurrent && !matchesSegment) continue
+    if (botId !== undefined && rec.botId !== undefined && rec.botId !== botId) {
+      return { conflict: true, threadId, external: rec }
+    }
+    return {
+      thread: 'external',
+      threadId,
+      botId: rec.botId,
+      external: rec,
+      segments: rec.segments ?? [],
+    }
+  }
+  return undefined
+}
+
+export function threadOf(bot, sessionId, externalSessionsOrRt) {
+  if (sessionId === undefined || sessionId === '') return undefined
+  if (externalSessionsOrRt !== undefined) {
+    const ext = findExternalThreadBySession(externalSessionsOrRt, sessionId, { includeSegments: false, includeArchived: true, botId: bot?.id })
+    if (ext !== undefined) {
+      if (ext.conflict || ext.external?.archivedAt != null) return undefined
+      return ext
+    }
+  }
+  if (bot === undefined) return undefined
   if (currentSession(bot) === sessionId) return { thread: 'current', segments: bot.segments ?? [] }
   const taskAt = (bot.tasks ?? []).findIndex(task => task?.sessionId === sessionId)
   return taskAt === -1 ? undefined : { thread: 'task', index: taskAt, taskId: bot.tasks[taskAt].id, segments: bot.tasks[taskAt].segments ?? [] }
 }
 
-export const threadSegments = (bot, sessionId) => threadOf(bot, sessionId)?.segments ?? []
+export const threadSegments = (bot, sessionId, externalSessionsOrRt) => threadOf(bot, sessionId, externalSessionsOrRt)?.segments ?? []
 
 // A thread's current session: the part that a handoff or a kept input belongs to.
-export function threadCurrent(bot, sessionId) {
-  const thread = threadOf(bot, sessionId)
+export function threadCurrent(bot, sessionId, externalSessionsOrRt) {
+  const thread = threadOf(bot, sessionId, externalSessionsOrRt)
   if (thread === undefined) return undefined
+  if (thread.thread === 'external') return thread.external?.archivedAt != null ? undefined : (typeof thread.external?.sessionId === 'string' && thread.external.sessionId !== '' ? thread.external.sessionId : undefined)
   if (thread.thread === 'current') return currentSession(bot)
   return bot.tasks[thread.index].sessionId
 }
 
 // The thread a part belongs to, whether it is that thread's current part or one of its
 // earlier parts. A Session outside the Bot's own chat (a group Session) belongs to none.
-export function threadOfPart(bot, sessionId) {
+export function threadOfPart(bot, sessionId, externalSessionsOrRt) {
+  if (sessionId === undefined || sessionId === '') return undefined
+  if (externalSessionsOrRt !== undefined) {
+    const ext = findExternalThreadBySession(externalSessionsOrRt, sessionId, { includeSegments: true, includeArchived: true, botId: bot?.id })
+    if (ext !== undefined) return ext.conflict ? undefined : ext
+  }
   const found = threadOf(bot, sessionId)
-  if (found !== undefined || bot === undefined || sessionId === undefined) return found
+  if (found !== undefined || bot === undefined) return found
   if ((bot.segments ?? []).some(segment => segment.sessionId === sessionId)) return { thread: 'current', segments: bot.segments }
   const taskAt = (bot.tasks ?? []).findIndex(task => (task.segments ?? []).some(segment => segment.sessionId === sessionId))
   return taskAt === -1 ? undefined : { thread: 'task', index: taskAt, taskId: bot.tasks[taskAt].id, segments: bot.tasks[taskAt].segments ?? [] }
@@ -55,11 +104,15 @@ export function threadOfPart(bot, sessionId) {
 
 // The live session a part's thread goes on in: a reply to, or input given to, an
 // earlier part of a thread reaches the part that thread has now. A settled background
-// task is no longer a live delivery target, so it returns undefined instead of
-// re-entering a settled session.
-export function threadCurrentOfPart(bot, sessionId) {
-  const thread = threadOfPart(bot, sessionId)
+// task or archived external thread is no longer a live delivery target, so it returns
+// undefined instead of re-entering a settled session or falling back to foreground.
+export function threadCurrentOfPart(bot, sessionId, externalSessionsOrRt) {
+  const thread = threadOfPart(bot, sessionId, externalSessionsOrRt)
   if (thread === undefined) return undefined
+  if (thread.thread === 'external') {
+    if (thread.external?.archivedAt != null) return undefined
+    return typeof thread.external?.sessionId === 'string' && thread.external.sessionId !== '' ? thread.external.sessionId : undefined
+  }
   if (thread.thread === 'current') return currentSession(bot)
   const task = bot.tasks[thread.index]
   return isActiveTask(task) ? task.sessionId : undefined
@@ -102,9 +155,18 @@ export function isMissingSessionError(error) {
 
 // A fresh part replaces a thread's current one; the part it replaces joins that thread's
 // own earlier parts. Returns false for a session that belongs to no thread.
-export function pushThreadPart(bot, sessionId, freshId, segment) {
-  const thread = threadOf(bot, sessionId)
+export function pushThreadPart(bot, sessionId, freshId, segment, externalSessionsOrRt) {
+  const thread = threadOf(bot, sessionId, externalSessionsOrRt)
   if (thread === undefined) return false
+  if (thread.thread === 'external') {
+    const ext = thread.external
+    if (ext.archivedAt != null) return false
+    ;(ext.segments ??= []).push(segment)
+    ext.sessionId = freshId
+    ext.sessionEpoch = (Number.isInteger(ext.sessionEpoch) ? ext.sessionEpoch : 0) + 1
+    ext.updatedAt = Date.now()
+    return true
+  }
   if (thread.thread === 'current') {
     ;(bot.segments ??= []).push(segment)
     bot.sessionId = freshId
@@ -135,6 +197,13 @@ export const successorOfMovedPart = (bot, freshId) => (threadOf(bot, freshId)?.t
 export function sameConversation(state, botId, sessionA, sessionB) {
   if (sessionA === sessionB) return true
   if (sessionA === undefined || sessionB === undefined || botId === undefined) return false
+  if (state?.externalSessions && typeof state.externalSessions === 'object') {
+    const extA = findExternalThreadBySession(state.externalSessions, sessionA, { includeSegments: true, includeArchived: true })
+    const extB = findExternalThreadBySession(state.externalSessions, sessionB, { includeSegments: true, includeArchived: true })
+    if (extA !== undefined || extB !== undefined) {
+      return extA !== undefined && extB !== undefined && !extA.conflict && !extB.conflict && extA.threadId === extB.threadId
+    }
+  }
   for (const room of Object.values(state?.rooms ?? {})) {
     const current = room?.sessions?.[botId]
     const segments = room?.segments?.[botId] ?? []
@@ -166,9 +235,26 @@ export const roomMemberAddress = (roomId, botId) => (
     ? `room:${roomId}:${botId}`
     : undefined
 )
+export function externalAddress(threadId, externalSessionsOrRt) {
+  if (typeof threadId !== 'string' || threadId === '' || /\s/.test(threadId)) return undefined
+  const raw = threadId.startsWith('ext:') ? threadId.slice('ext:'.length) : threadId
+  if (raw === '' || /\s/.test(raw)) return undefined
+  if (externalSessionsOrRt !== undefined) {
+    const map = extMapOf(externalSessionsOrRt)
+    const rec = ownKey(map, raw)
+    if (!rec || typeof rec !== 'object' || rec.archivedAt != null || typeof rec.sessionId !== 'string' || rec.sessionId === '') {
+      return undefined
+    }
+  }
+  return `ext:${raw}`
+}
 
 export function parseLogicalAddress(logicalAddress) {
   if (typeof logicalAddress !== 'string' || logicalAddress === '') return undefined
+  if (logicalAddress.startsWith('ext:')) {
+    const threadId = logicalAddress.slice('ext:'.length)
+    return threadId === '' || /\s/.test(threadId) ? undefined : { kind: 'external', threadId }
+  }
   if (logicalAddress.startsWith('foreground:')) {
     const botId = logicalAddress.slice('foreground:'.length)
     return botId === '' ? undefined : { kind: 'foreground', botId }
@@ -222,6 +308,13 @@ export function resolveLogicalSession(rtOrState, logicalAddress) {
   const state = stateOf(rtOrState)
   const coordDb = existingCoordDbOf(rtOrState)
   const hasStateBots = state?.bots != null && Object.keys(state.bots).length > 0
+
+  if (parsed.kind === 'external') {
+    const ext = ownKey(state?.externalSessions, parsed.threadId)
+    if (!ext || typeof ext !== 'object' || ext.archivedAt != null) return undefined
+    if (hasStateBots && typeof ext.botId === 'string' && ownKey(state?.bots, ext.botId) === undefined) return undefined
+    return typeof ext.sessionId === 'string' && ext.sessionId !== '' ? ext.sessionId : undefined
+  }
 
   if (parsed.kind === 'foreground') {
     const bot = ownKey(state?.bots, parsed.botId)
@@ -297,6 +390,8 @@ export function resolveLogicalSession(rtOrState, logicalAddress) {
 // Derives the stable logical address of a live or earlier Session id.
 export function logicalAddressOf(rtOrState, sessionId) {
   if (typeof sessionId !== 'string' || sessionId === '') return undefined
+  const extOwner = rtOrState?.externalOwners?.get?.(sessionId)
+  if (extOwner?.threadId) return externalAddress(extOwner.threadId)
   const taskOwner = rtOrState?.taskOwners?.get?.(sessionId)
   if (taskOwner?.taskId) return taskAddress(taskOwner.taskId)
   const groupOwner = rtOrState?.groupOwners?.get?.(sessionId)
@@ -311,6 +406,10 @@ export function logicalAddressOf(rtOrState, sessionId) {
   }
 
   const state = stateOf(rtOrState)
+  const extPast = rtOrState?.externalPastOwners?.get?.(sessionId)
+  if (extPast?.threadId) {
+    return externalAddress(extPast.threadId, state?.externalSessions)
+  }
   const past = rtOrState?.pastOwners?.get?.(sessionId)
   if (past !== undefined) {
     if (past.roomId && past.botId) return roomMemberAddress(past.roomId, past.botId)
@@ -319,6 +418,14 @@ export function logicalAddressOf(rtOrState, sessionId) {
       const thread = threadOfPart(bot, sessionId)
       if (thread?.thread === 'task') return taskAddress(thread.taskId)
       if (thread?.thread === 'current') return foregroundAddress(past.botId)
+    }
+  }
+
+  if (state?.externalSessions && typeof state.externalSessions === 'object') {
+    const extThread = findExternalThreadBySession(state.externalSessions, sessionId, { includeSegments: true, includeArchived: true })
+    if (extThread !== undefined) {
+      if (extThread.conflict || extThread.external?.archivedAt != null) return undefined
+      return externalAddress(extThread.threadId)
     }
   }
 
@@ -373,6 +480,17 @@ export function install(rt) {
     foregroundAddress,
     taskAddress,
     roomMemberAddress,
+    externalAddress: (threadId, externalSessions) => {
+      if (externalSessions !== undefined) return externalAddress(threadId, externalSessions)
+      const formatted = externalAddress(threadId)
+      if (formatted === undefined) return undefined
+      const raw = formatted.slice('ext:'.length)
+      const rec = ownKey(rt.state?.externalSessions, raw)
+      if (rec !== undefined && (rec.archivedAt != null || typeof rec.sessionId !== 'string' || rec.sessionId === '')) {
+        return undefined
+      }
+      return formatted
+    },
     resolveLogicalSession: address => resolveLogicalSession(rt, address),
     logicalAddressOf: sessionId => logicalAddressOf(rt, sessionId),
     returnAddress: target => returnAddress(rt, target),

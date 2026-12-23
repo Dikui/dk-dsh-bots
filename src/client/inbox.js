@@ -69,6 +69,17 @@ function OptionKeyGuard() {
   return null
 }
 
+export function itemDisplayBotId(item, approvals = NONE) {
+  const extRoot = item?.externalContext?.rootBotId
+  if (typeof extRoot === 'string' && extRoot.trim() !== '') return extRoot.trim()
+  if (item?.kind === 'approval' && Array.isArray(approvals)) {
+    const entry = approvals.find(row => row?.id === item.ref)
+    const payloadRoot = entry?.externalContext?.rootBotId
+    if (typeof payloadRoot === 'string' && payloadRoot.trim() !== '') return payloadRoot.trim()
+  }
+  return item?.botId
+}
+
 // Resolve the live backing payload for an item so header link logic and body rendering
 // share one source of truth, and TriageCard can hold the last resolved payload steady
 // across async store updates (work/computer updating before roster) and the settle beat.
@@ -103,14 +114,15 @@ function resolvePayload(item, bot, roster, hooks) {
 }
 
 // A card asked in a group lives in that group's chat, not in the member's own.
-function openItem(item, actions) {
+// External sub-Bot approvals open on their root/entry Bot while keeping payload.id/botId untouched.
+function openItem(item, actions, displayBotId = item?.botId) {
   if (item.roomId !== undefined) {
     actions.openSession(item.roomId)
     actions.closeInbox?.()
     if (item.kind === 'approval' || item.kind === 'computer') actions.openApproval?.(item.roomId)
     else if (item.kind === 'goal') actions.openGoal?.(item.roomId)
-  } else if (item.botId !== undefined) {
-    actions.openSession(item.botId)
+  } else if (displayBotId !== undefined) {
+    actions.openSession(displayBotId)
     actions.closeInbox?.()
   } else {
     actions.closeInbox?.()
@@ -148,7 +160,8 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     inFlightRef.current = pending
     return pending
   }
-  const open = () => openItem(item, actions)
+  const displayBotId = itemDisplayBotId(item, hooks.approvals)
+  const open = () => openItem(item, actions, displayBotId)
   const compact = (label, onClick, { disabled = false, primary = true, dotTone = null, secondary = null } = {}) => h(DeepView, {
     as: 'div',
     className: 'bt-ib-compact-card',
@@ -190,7 +203,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
   switch (item.kind) {
     case 'approval':
       return payload && bot
-        ? h(ApprovalCard, { approval: payload, bot, actions: guardedActions, readOnly })
+        ? h(ApprovalCard, { approval: payload, bot, actions: guardedActions, roster, readOnly })
         : openFallback()
     case 'computer':
       return payload && bot
@@ -234,7 +247,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
   }
 }
 
-function TriageCard({ item, bot, room, livePayload, generation, leavePhase, outcome, onOutcome, entering, roster, actions, hooks, itemRef }) {
+function TriageCard({ item, bot, room, displayBotId, livePayload, generation, leavePhase, outcome, onOutcome, entering, roster, actions, hooks, itemRef }) {
   const who = [bot?.name, room?.name].filter(Boolean).join(' · ')
   const summary = inboxSummary(item, t, id => roster.byId?.[id]?.name)
   const cachedRef = useRef({ id: null, value: null })
@@ -296,7 +309,7 @@ function TriageCard({ item, bot, room, livePayload, generation, leavePhase, outc
             shownOutcome.tone === 'reject' ? h(CloseIcon) : h(CheckIcon),
             t(shownOutcome.label))
         : showOpenLink
-          ? h('button', { type: 'button', className: 'bt-ib-link', onClick: () => openItem(item, actions) },
+          ? h('button', { type: 'button', className: 'bt-ib-link', onClick: () => openItem(item, actions, displayBotId ?? itemDisplayBotId(item, hooks.approvals)) },
               t('Open in chat'), h(ChevronRightIcon))
           : null),
     h('div', {
@@ -523,11 +536,25 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   const browserHolds = (useBrowserHolds ?? useNothing)(holds => holds) ?? {}
   const hooks = { approvals, asks, computerHolds, browserHolds, browser: { useBrowserTabs, useBrowserPages } }
 
-  const visible = [...items, ...[...gone.values()].map(entry => entry.item)]
-    .filter((item, index, all) => all.findIndex(other => other.id === item.id) === index)
+  const visible = (() => {
+    const seenIds = new Set()
+    const seenApprovalRefs = new Set()
+    const out = []
+    for (const item of [...items, ...[...gone.values()].map(entry => entry.item)]) {
+      if (!item || seenIds.has(item.id)) continue
+      if (item.kind === 'approval' && item.ref !== undefined) {
+        if (seenApprovalRefs.has(item.ref)) continue
+        seenApprovalRefs.add(item.ref)
+      }
+      seenIds.add(item.id)
+      out.push(item)
+    }
+    return out
+  })()
   const rawSources = []
   for (const item of visible) {
-    for (const id of [item.roomId, item.roomId === undefined ? item.botId : undefined]) {
+    const displayBotId = itemDisplayBotId(item, approvals)
+    for (const id of [item.roomId, item.roomId === undefined ? displayBotId : undefined]) {
       if (id !== undefined && !rawSources.includes(id)) rawSources.push(id)
     }
   }
@@ -543,7 +570,7 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   // Reset a depleted filter synchronously during render so the empty state never flashes
   // for one frame before the effect restores `who` to 'all'.
   const activeWho = who !== 'all' && !sources.includes(who) ? 'all' : who
-  const shown = visible.filter(item => activeWho === 'all' || item.botId === activeWho || item.roomId === activeWho)
+  const shown = visible.filter(item => activeWho === 'all' || itemDisplayBotId(item, approvals) === activeWho || item.roomId === activeWho)
   const scopeKey = `${tab}\u0000${activeWho}`
   const scopeChanged = seenRef.current === null || seenRef.current.scope !== scopeKey
   const freshIds = scopeChanged ? NONE : items.filter(item => !seenRef.current.ids.has(item.id)).map(item => item.id)
@@ -606,7 +633,8 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
   const payloadById = new Map()
   const lockedIds = new Set()
   for (const item of orderedRows) {
-    const bot = item.botId === undefined ? undefined : roster.byId?.[item.botId]
+    const displayBotId = itemDisplayBotId(item, approvals)
+    const bot = displayBotId === undefined ? undefined : (roster.byId?.[displayBotId] ?? roster.byId?.[item.botId])
     const livePayload = resolvePayload(item, bot, roster, hooks)
     payloadById.set(item.id, livePayload)
     if (gone.has(item.id) || (livePayload === null && hadPayloadRef.current.has(item.id))) {
@@ -760,13 +788,15 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
                                   }, t('Dismiss all'))
                                 : null))),
                         h('div', { className: 'bt-ib-list' }, rows.map((item) => {
-                          const bot = item.botId === undefined ? undefined : roster.byId?.[item.botId]
+                          const displayBotId = itemDisplayBotId(item, approvals)
+                          const bot = displayBotId === undefined ? undefined : (roster.byId?.[displayBotId] ?? roster.byId?.[item.botId])
                           const room = item.roomId === undefined ? undefined : roster.roomsById?.[item.roomId]
                           return h(TriageCard, {
                             key: item.id,
                             item,
                             bot,
                             room,
+                            displayBotId,
                             livePayload: payloadById.get(item.id) ?? null,
                             generation: generationOf(item.id),
                             leavePhase: gone.get(item.id)?.phase ?? null,

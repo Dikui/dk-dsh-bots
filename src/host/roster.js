@@ -29,6 +29,53 @@ export function install(rt) {
   const { ctx, defaults, state } = rt
 
   let bootstrapping = null
+  const botLocks = new Map()
+  function withBotLock(id, fn) {
+    if (typeof id !== 'string' || id === '') return Promise.resolve().then(fn)
+    const prev = botLocks.get(id) ?? Promise.resolve()
+    const run = prev.then(fn, fn)
+    const tail = run.then(
+      () => { if (botLocks.get(id) === tail) botLocks.delete(id) },
+      () => { if (botLocks.get(id) === tail) botLocks.delete(id) },
+    )
+    botLocks.set(id, tail)
+    return run
+  }
+  const externalCoordDb = () => (typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb)
+  async function cancelExternalWorksForBot(botId, { rootsOnly = false, reason = 'External access was revoked.' } = {}) {
+    const db = externalCoordDb()
+    if (!db || db.readonly || db.isClosed?.()) return []
+    const rows = typeof db.listExternalWorksByBot === 'function' ? db.listExternalWorksByBot(botId) : []
+    const roots = new Map()
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const originKind = row?.originKind ?? row?.origin_kind
+      if (originKind !== 'external') continue
+      const workId = row?.workId ?? row?.work_id
+      const runId = row?.externalRunId ?? row?.external_run_id
+      const rootWorkId = row?.rootWorkId ?? row?.root_work_id ?? (runId ? workId : undefined)
+      const isRoot = Boolean(runId && (!rootWorkId || rootWorkId === workId))
+      if (rootsOnly && !isRoot) continue
+      if (isRoot) {
+        roots.set(workId, { runId, rootWorkId: workId })
+      } else if (rootWorkId) {
+        const rootRow = db.getWork?.(rootWorkId)
+        const rootRunId = rootRow?.externalRunId ?? rootRow?.external_run_id ?? runId
+        roots.set(rootWorkId, { runId: rootRunId ?? undefined, rootWorkId })
+      }
+    }
+    const cancelled = []
+    for (const entry of roots.values()) {
+      if (typeof rt.cancelExternalRun === 'function') {
+        try {
+          await rt.cancelExternalRun({ runId: entry.runId, rootWorkId: entry.rootWorkId, reason })
+          cancelled.push(entry.rootWorkId)
+        } catch (error) {
+          rt.warn?.('ds-bot: failed to cancel external work %s for %s: %s', entry.rootWorkId, botId, error?.message ?? error)
+        }
+      }
+    }
+    return cancelled
+  }
 
   // Atomically stops all active coordination-db works/calls/waits for a deleted Bot,
   // deleted group, or removed group member, notifies/wakes upstream callers, and aborts
@@ -402,11 +449,14 @@ export function install(rt) {
     return { capabilities: cleanCaps, packs: cleanPacks }
   }
 
-  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, packs, dshAccess }) {
+  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, packs, dshAccess }) {
     if (main !== undefined && typeof main !== 'boolean') throw new Error('main must be a boolean')
     if (isMain !== undefined && typeof isMain !== 'boolean') throw new Error('isMain must be a boolean')
     if (main !== undefined && isMain !== undefined && main !== isMain) throw new Error('main and isMain must match when both are provided')
+    if (externalAccess !== undefined && typeof externalAccess !== 'boolean') throw new Error('externalAccess must be a boolean')
     const asMain = main ?? isMain ?? false
+    const asExternal = externalAccess === true
+    if (asMain && asExternal) throw new Error('A Main Bot cannot enable externalAccess')
     const normalizedDshAccess = dshAccess === undefined || dshAccess === null
       ? normalizeDshAccess(DEFAULT_NEW_BOT_DSH_ACCESS)
       : validateDshAccessInput(dshAccess, { rt })
@@ -471,6 +521,7 @@ export function install(rt) {
         ...(resolvedSecId ? { sectionId: resolvedSecId } : {}),
         ...(validatedPermission !== undefined ? { permission: validatedPermission } : {}),
         ...(normalizedDshAccess !== undefined ? { dshAccess: normalizedDshAccess } : {}),
+        ...(externalAccess !== undefined ? { externalAccess: asExternal } : {}),
         instructions: String(instructions).trim(),
         createdAt: Date.now(),
         createdBy: createdBy ?? null,
@@ -665,16 +716,22 @@ export function install(rt) {
       workDir,
       extraDirs,
       sectionId: bot.sectionId,
+      externalAccess: false,
       copyOf: bot.id,
     })
   }
 
-  async function updateBot(id, patch, actorId, fromSessionId) {
+  async function updateBotUnlocked(id, patch, actorId, fromSessionId) {
     const bot = liveBot(id)
     if (bot === undefined) throw new Error('Unknown Bot')
     const checkAccess = () => {}
     if (patch.permission !== undefined && actorId !== undefined) throw new Error('Only the user can change approval and sandbox settings')
     if (patch.autoApprove !== undefined) throw new Error('Choose the review permission mode instead of autoApprove')
+    if (patch.externalAccess !== undefined) {
+      if (actorId !== undefined) throw new Error('Only the user can change externalAccess settings')
+      if (typeof patch.externalAccess !== 'boolean') throw new Error('externalAccess must be a boolean')
+      if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
+    }
     if (patch.dshAccess !== undefined && actorId !== undefined) {
       throw new Error('Only the user can change DSH tool and plugin access settings')
     }
@@ -795,9 +852,10 @@ export function install(rt) {
       const snapshotKeys = [
         'name', 'mentionNames', 'role', 'instructions', 'color', 'avatar',
         'permission', 'model', 'appliedModel', 'effort', 'sectionId',
-        'workDir', 'extraDirs', 'dshAccess', 'pinned', 'pinOrder', 'blocked',
+        'workDir', 'extraDirs', 'dshAccess', 'externalAccess', 'pinned', 'pinOrder', 'blocked',
       ]
       const botSnapshot = {}
+      const writtenSnapshot = {}
       for (const key of snapshotKeys) {
         botSnapshot[key] = Object.hasOwn(bot, key)
           ? { present: true, value: structuredClone(bot[key]) }
@@ -806,9 +864,13 @@ export function install(rt) {
       if (botPermissionBefore !== undefined) botSnapshot.permission = botPermissionBefore
       const roleBefore = bot.role
       const instructionsBefore = bot.instructions
+      const externalAccessBefore = bot.externalAccess === true
+      const fromExternalAtStart = typeof fromSessionId === 'string'
+        && (rt.externalOwners?.has?.(fromSessionId) === true || rt.externalPastOwners?.has?.(fromSessionId) === true)
       let modelChanged = false
       let moved = false
       let dshAccessChanged = false
+      let externalAccessClosed = false
       let renamedRooms = []
       let roomNamesBefore = []
       try {
@@ -864,22 +926,42 @@ export function install(rt) {
           if (dshAccessPick === null) delete bot.dshAccess
           else bot.dshAccess = dshAccessPick
         }
+        if (patch.externalAccess !== undefined) {
+          if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
+          bot.externalAccess = patch.externalAccess
+          externalAccessClosed = externalAccessBefore && patch.externalAccess === false
+        }
         if (nextName !== undefined) {
           const memberRooms = Object.values(state.rooms).filter(room => room.members.includes(id))
           roomNamesBefore = memberRooms.map(room => [room, room.name])
           renamedRooms = [...updateMemberNames(memberRooms)]
         }
+        for (const key of snapshotKeys) {
+          writtenSnapshot[key] = Object.hasOwn(bot, key)
+            ? { present: true, value: JSON.stringify(bot[key]) }
+            : { present: false }
+        }
         await rt.save()
       } catch (error) {
         const rollbackHandledPermission = typeof permission?.rollback === 'function'
         if (rollbackHandledPermission) permission.rollback()
-        for (const key of snapshotKeys) {
-          if (key === 'permission' && rollbackHandledPermission) continue
-          const saved = botSnapshot[key]
-          if (saved.present) bot[key] = structuredClone(saved.value)
-          else delete bot[key]
+        if (liveBot(id) === bot) {
+          for (const key of snapshotKeys) {
+            if (key === 'permission' && rollbackHandledPermission) continue
+            const written = writtenSnapshot[key]
+            if (written !== undefined) {
+              const curPresent = Object.hasOwn(bot, key)
+              const curVal = curPresent ? JSON.stringify(bot[key]) : undefined
+              if (curPresent !== written.present || curVal !== written.value) continue
+            }
+            const saved = botSnapshot[key]
+            if (saved.present) bot[key] = structuredClone(saved.value)
+            else delete bot[key]
+          }
         }
-        for (const [room, prevName] of roomNamesBefore) room.name = prevName
+        for (const [room, prevName] of roomNamesBefore) {
+          if (nextName !== undefined && room.name !== prevName) room.name = prevName
+        }
         if (renamedSession !== undefined && liveBot(id)) {
           try {
             await ctx.sessionTitle.rename(renamedSession, bot.name)
@@ -889,6 +971,13 @@ export function install(rt) {
         }
         throw error
       }
+      if (externalAccessClosed) {
+        // Gate (bot.externalAccess = false) is already persisted above before enumerating roots.
+        await cancelExternalWorksForBot(id, {
+          rootsOnly: true,
+          reason: `External access was turned off for ${bot.name}.`,
+        })
+      }
       if (dshAccessChanged) {
         bumpBotSessionEpochs(rt, [id], 'dsh-access-changed')
         rt.reapplyToolMasks?.()
@@ -896,6 +985,7 @@ export function install(rt) {
           const liveIds = [...new Set([
             rt.chatOf?.(id),
             ...Object.values(state.rooms ?? {}).map(room => room?.sessions?.[id]),
+            ...(rt.liveExternalSessionIds?.(id) ?? []),
           ].filter(Boolean))]
           await Promise.all(liveIds.map(async (sessionId) => {
             const liveAgent = await rt.resolveLiveAgent(sessionId).catch(() => undefined)
@@ -916,8 +1006,11 @@ export function install(rt) {
       // A held greeting already reads the new profile when the model is picked.
       // A Bot editing itself in its own chat sees the change in the tool result.
       // An edit from a group Session still leaves a note in the own chat.
+      // External sessions must never leak profile-edit notes into the desktop foreground chat.
       const selfEditInChat = actorId === bot.id && fromSessionId === rt.chatOf(bot.id)
-      if (notes.length > 0 && bot.kickoff === undefined && !selfEditInChat) {
+      const fromExternalSession = fromExternalAtStart || (typeof fromSessionId === 'string'
+        && (rt.externalOwners?.has?.(fromSessionId) === true || rt.externalPastOwners?.has?.(fromSessionId) === true))
+      if (notes.length > 0 && bot.kickoff === undefined && !selfEditInChat && !fromExternalSession) {
         void rt.deliver({ toId: bot.id, text: notes.join('\n'), role: 'update', wake: false, logicalAddress: foregroundAddress(bot.id) })
           .catch(error => rt.warn('ds-bot: profile update for %s not delivered: %s', bot.name, error?.message ?? error))
       }
@@ -933,6 +1026,10 @@ export function install(rt) {
     } finally {
       permission?.dispose()
     }
+  }
+
+  function updateBot(id, patch, actorId, fromSessionId) {
+    return withBotLock(id, () => updateBotUnlocked(id, patch, actorId, fromSessionId))
   }
 
   // Serialize all sidebar layout mutations (flags, sections, section-order, pin-order)
@@ -1847,44 +1944,92 @@ export function install(rt) {
   // another Bot in one step, so the team never has none; `primary` moves a Bot to the
   // front and keeps the others.
   async function setMain(id, main, { primary = false, replace } = {}) {
-    const bot = liveBot(id)
-    if (bot === undefined) throw new Error('Unknown Bot')
-    const others = state.mainBotIds.filter(other => other !== id)
-    let next
-    if (!main) {
-      if (!rt.isMain(id)) return
-      if (others.length === 0) throw new Error('The team needs at least one Main Bot')
-      next = others
-    } else if (replace !== undefined && replace !== id) {
-      const at = others.indexOf(replace)
-      if (at === -1) throw new Error('Only a Main Bot can be replaced')
-      next = others.with(at, id)
-    } else if (primary) {
-      next = [id, ...others]
-    } else {
-      next = rt.isMain(id) ? state.mainBotIds : [...others, id]
-    }
-    // The sidebar shows every Main Bot, so a hidden Bot would vanish again once demoted.
-    if (main) delete bot.hidden
-    // A held setup greeting says "you are the Main Bot"; it must not go out after demotion.
-    for (const other of state.mainBotIds.filter(other => !next.includes(other))) {
-      if (rt.botOf(other)?.kickoff?.main) delete rt.botOf(other).kickoff
-    }
-    state.mainBotIds = next
-    if (next[0] && state.bots[next[0]]) {
-      delete state.bots[next[0]].sectionId
-      delete state.bots[next[0]].pinOrder
-    }
-    await rt.save()
+    return withBotLock(id, async () => {
+      const bot = liveBot(id)
+      if (bot === undefined) throw new Error('Unknown Bot')
+      const others = state.mainBotIds.filter(other => other !== id)
+      let next
+      if (!main) {
+        if (!rt.isMain(id)) return
+        if (others.length === 0) throw new Error('The team needs at least one Main Bot')
+        next = others
+      } else if (replace !== undefined && replace !== id) {
+        const at = others.indexOf(replace)
+        if (at === -1) throw new Error('Only a Main Bot can be replaced')
+        next = others.with(at, id)
+      } else if (primary) {
+        next = [id, ...others]
+      } else {
+        next = rt.isMain(id) ? state.mainBotIds : [...others, id]
+      }
+      const prevMainBotIds = [...state.mainBotIds]
+      const prevHidden = Object.hasOwn(bot, 'hidden') ? { present: true, value: bot.hidden } : { present: false }
+      const prevExternalAccess = Object.hasOwn(bot, 'externalAccess') ? { present: true, value: bot.externalAccess } : { present: false }
+      const prevSectionId = Object.hasOwn(bot, 'sectionId') ? { present: true, value: bot.sectionId } : { present: false }
+      const prevPinOrder = Object.hasOwn(bot, 'pinOrder') ? { present: true, value: bot.pinOrder } : { present: false }
+      const demotedKickoffs = []
+      // The sidebar shows every Main Bot, so a hidden Bot would vanish again once demoted.
+      if (main) {
+        delete bot.hidden
+        // Close external participation gate FIRST inside the Bot lock before enumerating trees.
+        bot.externalAccess = false
+      }
+      // A held setup greeting says "you are the Main Bot"; it must not go out after demotion.
+      for (const other of state.mainBotIds.filter(other => !next.includes(other))) {
+        const otherBot = rt.botOf(other)
+        if (otherBot?.kickoff?.main) {
+          demotedKickoffs.push([otherBot, otherBot.kickoff])
+          delete otherBot.kickoff
+        }
+      }
+      state.mainBotIds = next
+      if (next[0] && state.bots[next[0]]) {
+        delete state.bots[next[0]].sectionId
+        delete state.bots[next[0]].pinOrder
+      }
+      try {
+        await rt.save()
+      } catch (error) {
+        if (JSON.stringify(state.mainBotIds) === JSON.stringify(next)) state.mainBotIds = prevMainBotIds
+        if (liveBot(id) === bot) {
+          if (main && bot.externalAccess === false) {
+            if (prevExternalAccess.present) bot.externalAccess = prevExternalAccess.value
+            else delete bot.externalAccess
+          }
+          if (main && !Object.hasOwn(bot, 'hidden') && prevHidden.present) bot.hidden = prevHidden.value
+          if (next[0] === id) {
+            if (!Object.hasOwn(bot, 'sectionId') && prevSectionId.present) bot.sectionId = prevSectionId.value
+            if (!Object.hasOwn(bot, 'pinOrder') && prevPinOrder.present) bot.pinOrder = prevPinOrder.value
+          }
+        }
+        for (const [otherBot, kickoff] of demotedKickoffs) {
+          if (otherBot.kickoff === undefined) otherBot.kickoff = kickoff
+        }
+        throw error
+      }
+      if (main) {
+        await cancelExternalWorksForBot(id, {
+          rootsOnly: false,
+          reason: `${bot.name} was promoted to Main Bot and cannot participate in external runs.`,
+        })
+      }
+    })
   }
 
   async function deleteBot(id) {
+    return withBotLock(id, async () => {
     const bot = liveBot(id)
     if (bot === undefined) throw new Error('Unknown Bot')
     if (rt.isMain(id)) throw new Error('A Main Bot cannot be deleted; remove its Main Bot role first')
     deleting.add(id)
+    bot.externalAccess = false
     try {
       sentKickoffs.delete(id)
+      // Close external participation gate FIRST inside the Bot lock, then cancel all participating external works.
+      await cancelExternalWorksForBot(id, {
+        rootsOnly: false,
+        reason: `${bot.name} was deleted from the team before it could finish.`,
+      })
       for (const entry of [...botDeleteHooks]) await entry.hook(id)
       // Atomically stop all coordination works/calls/waits for this Bot and notify upstream
       // BEFORE releasing turns, dropping state, or archiving Sessions.
@@ -1982,6 +2127,7 @@ export function install(rt) {
     } finally {
       deleting.delete(id)
     }
+    })
   }
 
   // A deletion whose save fails stays in memory, and the next save writes it, so its
@@ -2034,7 +2180,7 @@ export function install(rt) {
         if (idx >= 0) roomDeleteHooks.splice(idx, 1)
       }
     },
-    ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, setFlags,
+    ensureWorkspace, keepTeamFolder, createSession, createBot, duplicateBot, updateBot, updateBotUnlocked, withBotLock, setFlags,
     agentPresetRows, agentPresetFits: presetFits, botPresetOf, resolveOwnedPreset,
     saveSection, reorderSections, reorderPinned, deleteSection,
     roomBusy, autoRoomName, retitleRoom, createRoom, updateRoom, deleteRoom, deletingBots: deleting, deletingRooms,

@@ -257,7 +257,7 @@ test('private Worker runs in a separate real DSH loop and reports to the origina
   })
   const tool = rt.teamTools.find(def => def.name === 'private_worker')
   const created = JSON.parse(await tool.execute({ action: 'create', title: 'Inspect project', prompt: 'Inspect the project', requestId: 'inspect' }, { agent }))
-  const state = async () => (await rt.channelCall('workerSnapshot', { botId: 'm1' }, undefined, { requestOrigin: 'http://dsh.internal' })).value
+  const state = async () => (await rt.channelCall('workerSnapshot', { botId: 'm1' }, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })).value
   const run = () => calls.find(record => record.kind === 'turn' && JSON.stringify(record.messages).includes('Worker evidence') && JSON.stringify(record.messages).includes('Private Worker'))
   await waitFor(run, 6000)
   const view = await state()

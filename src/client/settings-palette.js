@@ -57,6 +57,9 @@ export const SEARCH_ENTRIES = [
   { id: 'secrets', label: 'Secrets', group: 'Tools', page: 'secrets', icon: 'secrets', isPage: true, keywords: 'encrypt passphrase password keys vault 密钥 加密 口令 密钥管理' },
   { id: 'secret-encrypt', label: 'Encryption at rest', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-encrypt', keywords: 'encrypt passphrase lock unlock vault password 静态加密 密钥加密 口令 密码保护' },
   { id: 'secret-providers', label: 'Shell exposure', group: 'Tools', section: 'Secrets', page: 'secrets', icon: 'secrets', settingId: 'secret-providers', keywords: 'shell env temp file exposure secret 环境变量 临时文件 密钥暴露' },
+
+  // External Access
+  { id: 'external-access', label: 'External Access', group: 'External Access', page: 'external-access', icon: 'external-access', isPage: true, keywords: 'external access mcp remote token grant member thread 对外访问 外部访问 成员 令牌 授权 线程' },
 ]
 
 // DSH general items dynamically placed under General → Advanced (when registered by host/plugins).

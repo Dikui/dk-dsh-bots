@@ -102,8 +102,11 @@ export function install(rt) {
     // The Bot's own chat may have background parts opened while it was busy: a stricter
     // preset must reach those live Sessions too, or the user would think it applied.
     // Group tasks follow their group's permission below (inheriting bot.permission if unset).
-    const own = () => [rt.chatOf(bot.id), ...activeTasksOf(bot).filter(task => task.roomId === undefined).map(task => task.sessionId)]
-      .filter((sessionId, index, list) => sessionId !== undefined && list.indexOf(sessionId) === index)
+    const own = () => [
+      rt.chatOf(bot.id),
+      ...activeTasksOf(bot).filter(task => task.roomId === undefined).map(task => task.sessionId),
+      ...(rt.liveExternalSessionIds?.(bot.id) ?? []),
+    ].filter((sessionId, index, list) => sessionId !== undefined && list.indexOf(sessionId) === index)
     const groupSessions = () => [
       ...rt.groupSessionsOf(bot.id),
       ...activeTasksOf(bot).filter(task => task.roomId !== undefined).map(task => task.sessionId),
@@ -370,11 +373,12 @@ export function install(rt) {
     while (id !== undefined && seen.size < 16) {
       if (seen.has(id)) break
       seen.add(id)
+      const ext = rt.externalOwners?.get?.(id)
       const group = rt.groupOwners.get(id)
       const task = rt.taskOwners?.get(id)
-      const bot = rt.botOf(group?.botId ?? task?.botId ?? rt.chatOwners?.get(id))
+      const bot = rt.botOf(ext?.botId ?? group?.botId ?? task?.botId ?? rt.chatOwners?.get(id))
       if (bot) {
-        owner = { id, bot, room: rt.roomOf(group?.roomId ?? task?.roomId) }
+        owner = { id, bot, room: ext ? undefined : rt.roomOf(group?.roomId ?? task?.roomId) }
         break
       }
       const parent = header?.parentSession
@@ -459,6 +463,16 @@ export function install(rt) {
 
   function directOwnerOf(id) {
     if (id === undefined) return undefined
+    const ext = rt.externalOwners?.get?.(id)
+    if (ext !== undefined) {
+      const bot = ext.botId === undefined ? undefined : rt.botOf?.(ext.botId)
+      if (bot !== undefined) return { room: undefined, bot, external: true }
+    }
+    const extPast = rt.externalPastOwners?.get?.(id)
+    if (extPast !== undefined) {
+      const bot = extPast.botId === undefined ? undefined : rt.botOf?.(extPast.botId)
+      if (bot !== undefined) return { room: undefined, bot, external: true, archived: true }
+    }
     const group = rt.groupOwners?.get(id)
     const task = rt.taskOwners?.get(id)
     const past = rt.pastOwners?.get(id)

@@ -170,14 +170,32 @@ export function isApprovalDrawnInAny(cardsState, sessionIds, entry) {
 }
 
 /**
+ * Returns the Bot ID used for display placement of an approval entry. External
+ * sub-Bot approvals project onto their entry/root Bot without mutating the
+ * underlying executing `entry.botId` or `entry.id` used for authorization.
+ */
+export function approvalDisplayBotId(entry) {
+  return nonEmptyString(entry?.externalContext?.rootBotId) || nonEmptyString(entry?.botId) || undefined
+}
+
+/**
+ * Checks whether an approval carries external-session origin metadata.
+ */
+export function isExternalApproval(entry) {
+  return Boolean(entry?.externalContext && typeof entry.externalContext === 'object')
+}
+
+/**
  * Selects pending foreground DM or Classic Agent tool approvals (excludes group &
  * background-task approvals, which `HeaderPill` owns via `ApprovalIslandPod`).
+ * Routes external sub-Bot approvals by `externalContext.rootBotId ?? botId` for
+ * display only; underlying `entry.botId` and `entry.id` stay untouched.
  */
 export function foregroundApprovalsOf(approvals, botId, sessionId = null, subagentSessionId = null) {
   if (!Array.isArray(approvals) || approvals.length === 0) return EMPTY_APPROVALS
   if (botId) {
     return approvals.filter(entry => entry
-      && entry.botId === botId
+      && approvalDisplayBotId(entry) === botId
       && !entry.taskId
       && !entry.roomId
       && entry.answerable !== false)

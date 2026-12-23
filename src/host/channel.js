@@ -20,32 +20,101 @@ import { teamAvailabilityRoutes } from './team-availability.js'
 import { templateRoutes } from './templates.js'
 import { publicConfigProposal } from './tools.js'
 
-function isLocalWorkerRequest(headers, requestOrigin) {
-  const origin = headers.get('origin')
-  const site = headers.get('sec-fetch-site')
-  const host = headers.get('host')
-  if (origin !== null) {
-    return (!site || site === 'same-origin' || site === 'none') && matchesMemoryOrigin(origin, requestOrigin, host)
-  }
-  // DSH admits only authenticated owners to exact routes. Desktop verifies
-  // dsh-app://app, strips browser metadata and supplies its private session.
-  // Identify that transport only; credential verification belongs to DSH.
-  return requestOrigin === 'http://dsh.internal' && site === null
-    && /^127\.0\.0\.1:\d+$/.test(host ?? '')
-    && /^dsh-desktop-session=[A-Za-z0-9_-]{43}$/.test(headers.get('cookie') ?? '')
+const PROXY_HEADERS = [
+  'forwarded',
+  'x-forwarded-for',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-real-ip',
+  'via',
+  'cf-connecting-ip',
+  'true-client-ip',
+]
+
+function isLoopbackHost(host) {
+  if (typeof host !== 'string' || host === '' || /[\s/\\@?#,]/.test(host)) return false
+  return /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i.test(host)
 }
 
-function matchesMemoryOrigin(origin, requestOrigin, host) {
-  if (requestOrigin !== 'http://dsh.internal') return origin === requestOrigin
-  // DSH replaces the URL authority but preserves the validated Host. Use the
-  // browser scheme to normalize default ports, including behind TLS termination.
-  if (!host || /[\s/\\@?#,]/.test(host)) return false
+function isLoopbackOrigin(origin) {
+  if (origin === 'http://dsh.internal' || origin === 'dsh-app://app') return true
+  if (typeof origin !== 'string' || origin === '') return false
   try {
-    const { protocol } = new URL(origin)
-    return (protocol === 'http:' || protocol === 'https:') && new URL(`${protocol}//${host}`).origin === origin
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    return parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]'
   } catch {
     return false
   }
+}
+
+function hasProxyHeaders(headers) {
+  if (!headers || typeof headers.get !== 'function') return false
+  return PROXY_HEADERS.some(name => {
+    const value = headers.get(name)
+    return value !== null && value !== undefined && String(value).trim() !== ''
+  })
+}
+
+// Verified DSH local-desktop transport check (A1). Never derives trust from Cookie
+// format, Host, or generic same-origin headers; requires a host-verified marker and
+// rejects proxy-forwarded headers, cross-site fetch metadata, and non-loopback origins.
+export function isTrustedLocalDesktopRequest(request, requestOrigin, { ctx } = {}) {
+  const headers = request?.headers
+  if (!headers || typeof headers.get !== 'function') return false
+  if (hasProxyHeaders(headers)) return false
+  const site = headers.get('sec-fetch-site')
+  if (site !== null && site !== 'same-origin' && site !== 'none') return false
+  const origin = headers.get('origin')
+  if (origin !== null && !isLoopbackOrigin(origin)) return false
+  const host = headers.get('host')
+  if (host !== null && !isLoopbackHost(host)) return false
+  if (requestOrigin !== undefined && !isLoopbackOrigin(requestOrigin)) return false
+  if (typeof ctx?.connection?.verifyLocalDesktop === 'function') {
+    return ctx.connection.verifyLocalDesktop(request) === true
+  }
+  return false
+}
+
+function isTrustedLocalDesktopMeta(meta, remote) {
+  if (remote === true || meta?.localDesktop !== true) return false
+  if (meta?.requestOrigin !== undefined && !isLoopbackOrigin(meta.requestOrigin)) return false
+  if (meta?.headers) {
+    if (hasProxyHeaders(meta.headers)) return false
+    const site = meta.headers.get?.('sec-fetch-site')
+    if (site !== null && site !== undefined && site !== 'same-origin' && site !== 'none') return false
+    const origin = meta.headers.get?.('origin')
+    if (origin !== null && origin !== undefined && !isLoopbackOrigin(origin)) return false
+    const host = meta.headers.get?.('host')
+    if (host !== null && host !== undefined && !isLoopbackHost(host)) return false
+  }
+  return true
+}
+
+const EDGE_ADMIN_ROUTES = Object.freeze([
+  ['edge-admin-status', 'status'],
+  ['edge-admin-config-update', 'configUpdate'],
+  ['edge-admin-users-list', 'usersList'],
+  ['edge-admin-user-save', 'userSave'],
+  ['edge-admin-user-toggle', 'userToggle'],
+  ['edge-admin-tokens-list', 'tokensList'],
+  ['edge-admin-token-create', 'tokenCreate'],
+  ['edge-admin-token-revoke', 'tokenRevoke'],
+  ['edge-admin-grants-list', 'grantsList'],
+  ['edge-admin-grant-set', 'grantSet'],
+  ['edge-admin-connect-info', 'connectInfo'],
+  ['edge-admin-threads-list', 'threadsList'],
+  ['edge-admin-run-cancel', 'runCancel'],
+])
+const EDGE_ADMIN_ENDPOINT_SET = new Set(EDGE_ADMIN_ROUTES.map(([endpoint]) => endpoint))
+
+function requiresLocalDesktopGuard(endpoint, payload) {
+  if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') return true
+  if (EDGE_ADMIN_ENDPOINT_SET.has(endpoint)) return true
+  if ((endpoint === 'create-bot' || endpoint === 'update-bot') && payload && typeof payload === 'object' && Object.hasOwn(payload, 'externalAccess') && payload.externalAccess !== undefined) {
+    return true
+  }
+  return false
 }
 
 // Remaining inline `switch (endpoint)` cases in `handle()` below. Kept in exact parity with
@@ -295,7 +364,7 @@ export function install(rt) {
     const db = readOnlyCoord()
     if (!db) return base
     try {
-      const works = db.listWorks({ botId: bot.id, kind: 'task', limit: 100 }).filter(w => w.apiRunId === null && w.originKind !== 'request_dedup')
+      const works = db.listWorks({ botId: bot.id, kind: 'task', limit: 100 }).filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.originKind !== 'external')
       if (works.length === 0) return base
       const seen = new Set(base.map(item => item.id))
       const merged = [...base]
@@ -328,7 +397,7 @@ export function install(rt) {
     const db = readOnlyCoord()
     if (!db) return baseLive
     try {
-      const activeWorks = db.listWorks({ activeOnly: true, limit: 500 }).filter(w => w.apiRunId === null && w.originKind !== 'request_dedup')
+      const activeWorks = db.listWorks({ activeOnly: true, limit: 500 }).filter(w => w.apiRunId === null && w.originKind !== 'request_dedup' && w.originKind !== 'external')
       const botsWork = { ...baseLive.work.bots }
       const activity = { ...baseLive.activity }
       const paused = [...baseLive.work.paused]
@@ -732,178 +801,394 @@ export function install(rt) {
     const found = findConfigProposal(proposalId)
     if (!found) throw Object.assign(new Error('Config proposal not found'), { code: 'bot/not-found' })
     const { ownerBotId, proposal } = found
-    if (proposal.status !== 'pending') {
-      return { proposal: publicConfigProposal(proposal), alreadySettled: true, applied: false }
-    }
-    const readOnlyReason = rt.readOnly?.()
-    if (readOnlyReason !== undefined) throw Object.assign(new Error(readOnlyReason), { code: 'bot/read-only' })
-    const notifyBotId = proposal.requestedBy ?? ownerBotId ?? proposal.botId
-    const targetName = rt.botOf(proposal.botId)?.name ?? proposal.botId
-    const changedKeys = (Array.isArray(proposal.changes) ? proposal.changes : []).map(item => item.key).join(', ')
-    const prevStatus = proposal.status
-    const hasPrevSettledAt = Object.hasOwn(proposal, 'settledAt')
-    const prevSettledAt = proposal.settledAt
-    if (!approve) {
-      proposal.status = 'rejected'
-      proposal.settledAt = Date.now()
+    const lockBotId = proposal.botId ?? ownerBotId
+    const runWithLock = async () => {
+      const db = existingCoord()
+      const writableDb = db && !db.readonly && !db.isClosed?.() ? db : null
+      const isExternal = proposal.rootWorkId !== undefined || proposal.externalContext !== undefined || (typeof proposal.logicalAddress === 'string' && proposal.logicalAddress.startsWith('ext:'))
+      const waitId = `wt_cfg_${proposal.id}`
+      const findWait = () => {
+        if (!writableDb) return undefined
+        return writableDb.listWaits?.({ kind: 'approval', targetId: `config_proposal:${proposal.id}`, limit: 1 })?.[0]
+          ?? writableDb.getWait?.(waitId)
+      }
+      const updateWaitMeta = (patch) => {
+        const w = findWait()
+        if (!w || !writableDb) return undefined
+        const nextMeta = { ...(w.meta ?? {}), ...patch }
+        if (typeof writableDb.updateWaitMeta === 'function') writableDb.updateWaitMeta(w.waitId, nextMeta)
+        return w
+      }
+      const settleExternalWait = ({ status, resolution, text, role = 'update', wake }) => {
+        const w = findWait()
+        if (!w || !writableDb) return { workWoken: false }
+        return writableDb.transaction(() => {
+          const res = writableDb.resolveWait({
+            waitId: w.waitId,
+            status,
+            resolution,
+            ...(text ? {
+              inboxMessage: {
+                kind: 'answer',
+                senderAddress: 'user',
+                dedupKey: `config_proposal:${proposal.id}`,
+                bodyPreview: text.slice(0, 400),
+                payload: {
+                  proposalId: proposal.id,
+                  role,
+                  text,
+                  status,
+                },
+              },
+            } : {}),
+            wake: wake === true,
+          })
+          const rootId = proposal.rootWorkId ?? w.workId
+          if (rootId) {
+            const tr = writableDb.evaluateExternalRootTransition?.(rootId)
+            if (tr?.changed === true && tr.snapshot) rt.emitExternalRunChanged?.(tr.snapshot)
+          }
+          return res
+        })
+      }
+      const isExternalCancelledOrStale = () => {
+        if (!isExternal) return false
+        const rootId = proposal.rootWorkId
+        if (!rootId || !writableDb) return true
+        if (writableDb.isExternalRootStoppingOrTerminal?.(rootId) === true) return true
+        const rootWork = writableDb.getWork?.(rootId)
+        if (!rootWork || ['done', 'failed', 'stopped', 'stopping'].includes(rootWork.status)) return true
+        const w = findWait()
+        if (w && w.status !== 'open') return true
+        const ext = rt.externalOwners?.get?.(proposal.sessionId)
+        if (proposal.sessionEpoch !== undefined && (!ext || (ext.sessionEpoch ?? 0) !== proposal.sessionEpoch)) return true
+        return false
+      }
+      const verifySecretsState = (secretChange) => {
+        if (!secretChange || typeof rt.secretsView !== 'function') return true
+        const view = rt.secretsView()
+        const list = Array.isArray(view) ? view : (Array.isArray(view?.items) ? view.items : [])
+        const isAllowed = (item) => Boolean(item) && (item.scope === 'all' || (Array.isArray(item.scope) && item.scope.includes(proposal.botId)))
+        for (const name of secretChange.grant) {
+          const item = list.find(entry => entry?.name === name)
+          if (!isAllowed(item)) return false
+        }
+        for (const name of secretChange.revoke) {
+          const item = list.find(entry => entry?.name === name)
+          if (item && isAllowed(item)) return false
+        }
+        return true
+      }
+
+      const prevStatus = proposal.status
+      const hasPrevSettledAt = Object.hasOwn(proposal, 'settledAt')
+      const prevSettledAt = proposal.settledAt
+      const notifyBotId = proposal.requestedBy ?? ownerBotId ?? proposal.botId
+      const targetName = rt.botOf(proposal.botId)?.name ?? proposal.botId
+      const changedKeys = (Array.isArray(proposal.changes) ? proposal.changes : []).map(item => item.key).join(', ')
+
+      // Already durably applied before a crash/retry: NEVER roll back or re-apply; just settle wait.
+      if (proposal.applyProgress === 'applied' && proposal.status !== 'pending') {
+        if (isExternal) {
+          const rootStopping = writableDb?.isExternalRootStoppingOrTerminal?.(proposal.rootWorkId) === true
+          const res = settleExternalWait({
+            status: 'resolved',
+            resolution: { proposalId: proposal.id, decision: 'approved', applyProgress: 'settled' },
+            text: rootStopping ? undefined : `The user approved and applied your proposed config changes (${changedKeys}) for ${targetName}.`,
+            wake: !rootStopping,
+          })
+          if (!rootStopping && res?.workWoken === true) {
+            void Promise.resolve(rt.kickScheduler?.({ botId: notifyBotId, workId: proposal.workId ?? proposal.rootWorkId })).catch(() => {})
+          }
+        }
+        return { proposal: publicConfigProposal(proposal), alreadySettled: true, applied: false }
+      }
+      if (proposal.status !== 'pending') {
+        return { proposal: publicConfigProposal(proposal), alreadySettled: true, applied: false }
+      }
+      const readOnlyReason = rt.readOnly?.()
+      if (readOnlyReason !== undefined) throw Object.assign(new Error(readOnlyReason), { code: 'bot/read-only' })
+      const lease = rt.teamWriteLease?.()
+
+      // Cancel wins before durable config commit.
+      if (isExternal && isExternalCancelledOrStale()) {
+        proposal.status = 'cancelled'
+        proposal.applyProgress = 'cancelled'
+        proposal.settledAt = Date.now()
+        try {
+          await rt.save()
+        } catch (error) {
+          proposal.status = prevStatus
+          if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
+          else delete proposal.settledAt
+          throw error
+        }
+        settleExternalWait({
+          status: 'cancelled',
+          resolution: { proposalId: proposal.id, decision: 'cancelled', applyProgress: 'cancelled' },
+          wake: false,
+        })
+        return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: false, cancelled: true }
+      }
+
+      if (!approve) {
+        proposal.status = 'rejected'
+        proposal.applyProgress = 'settled'
+        proposal.settledAt = Date.now()
+        try {
+          await rt.save()
+        } catch (error) {
+          proposal.status = prevStatus
+          if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
+          else delete proposal.settledAt
+          throw error
+        }
+        if (isExternal) {
+          const rootStopping = writableDb?.isExternalRootStoppingOrTerminal?.(proposal.rootWorkId) === true
+          const res = settleExternalWait({
+            status: 'resolved',
+            resolution: { proposalId: proposal.id, decision: 'rejected', applyProgress: 'settled' },
+            text: rootStopping ? undefined : `The user rejected your proposed config changes (${changedKeys}) for ${targetName}. No settings were changed.`,
+            wake: !rootStopping,
+          })
+          if (!rootStopping && res?.workWoken === true) {
+            void Promise.resolve(rt.kickScheduler?.({ botId: notifyBotId, workId: proposal.workId ?? proposal.rootWorkId })).catch(() => {})
+          }
+        } else if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
+          void rt.deliver({
+            toId: notifyBotId,
+            text: `The user rejected your proposed config changes (${changedKeys}) for ${targetName}. No settings were changed.`,
+            role: 'update',
+            wake: true,
+            logicalAddress: foregroundAddress(notifyBotId),
+          }).catch(error => rt.warn?.('ds-bot: config proposal rejection note not delivered: %s', error?.message ?? error))
+        }
+        return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: false }
+      }
+      const target = rt.botOf(proposal.botId)
+      if (target === undefined) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
+      const updatePatch = {}
+      let secretEntry
+      for (const item of Array.isArray(proposal.changes) ? proposal.changes : []) {
+        if (item.key === 'permission') updatePatch.permission = item.after
+        else if (item.key === 'workDir') updatePatch.workDir = item.after ?? ''
+        else if (item.key === 'extraDirs') updatePatch.extraDirs = Array.isArray(item.after) ? [...item.after] : []
+        else if (item.key === 'dshAccess') updatePatch.dshAccess = item.after
+        else if (item.key === 'secrets') secretEntry = item
+      }
+      let secretChange
+      if (secretEntry !== undefined) {
+        if (typeof rt.applySecretScopeChanges !== 'function') {
+          throw Object.assign(new Error('Secrets are not available in this DeepSeek Harness'), { code: 'bot/refused' })
+        }
+        if (rt.secretStoreStatus?.()?.locked === true) {
+          throw Object.assign(new Error('The secrets store is locked. Unlock it in Settings → Secrets before approving secret access changes.'), { code: 'bot/refused' })
+        }
+        const grant = []
+        const revoke = []
+        for (const [name, desired] of Object.entries(secretEntry?.after ?? {})) {
+          if (desired === 'allowed') grant.push(name)
+          else if (desired === 'denied') revoke.push(name)
+          else throw Object.assign(new Error(`Invalid secret access state for ${name}: ${String(desired)}.`), { code: 'bot/invalid' })
+        }
+        secretChange = { grant, revoke }
+      }
+      if (lease !== undefined && typeof rt.assertTeamWriteLease === 'function') {
+        rt.assertTeamWriteLease(lease, 'config-proposal-apply')
+      }
+      const hasUpdatePatch = Object.keys(updatePatch).length > 0
+      const hadPermission = Object.hasOwn(target, 'permission')
+      const prevPermission = target.permission
+      const hadWorkDir = Object.hasOwn(target, 'workDir')
+      const prevWorkDir = target.workDir
+      const hadExtraDirs = Object.hasOwn(target, 'extraDirs')
+      const prevExtraDirs = Array.isArray(target.extraDirs) ? [...target.extraDirs] : target.extraDirs
+      const hadDshAccess = Object.hasOwn(target, 'dshAccess')
+      const prevDshAccess = target.dshAccess === undefined ? undefined : structuredClone(target.dshAccess)
+      const rollbackPatch = {}
+      if (Object.hasOwn(updatePatch, 'permission')) {
+        const rollbackPermission = hadPermission ? prevPermission : rt.permissionCatalog?.()?.defaultPreset
+        if (rollbackPermission !== undefined) rollbackPatch.permission = rollbackPermission
+      }
+      if (Object.hasOwn(updatePatch, 'workDir')) rollbackPatch.workDir = prevWorkDir ?? ''
+      if (Object.hasOwn(updatePatch, 'extraDirs')) rollbackPatch.extraDirs = Array.isArray(prevExtraDirs) ? [...prevExtraDirs] : []
+      if (Object.hasOwn(updatePatch, 'dshAccess')) rollbackPatch.dshAccess = prevDshAccess === undefined ? null : structuredClone(prevDshAccess)
+      const restoreTargetInMemory = () => {
+        if (Object.hasOwn(updatePatch, 'permission')) {
+          if (hadPermission) target.permission = prevPermission
+          else delete target.permission
+        }
+        if (Object.hasOwn(updatePatch, 'workDir')) {
+          if (hadWorkDir) target.workDir = prevWorkDir
+          else delete target.workDir
+        }
+        if (Object.hasOwn(updatePatch, 'extraDirs')) {
+          if (hadExtraDirs) target.extraDirs = Array.isArray(prevExtraDirs) ? [...prevExtraDirs] : prevExtraDirs
+          else delete target.extraDirs
+        }
+        if (Object.hasOwn(updatePatch, 'dshAccess')) {
+          if (hadDshAccess) target.dshAccess = prevDshAccess === undefined ? undefined : structuredClone(prevDshAccess)
+          else delete target.dshAccess
+        }
+      }
+      const applyUpdateBot = typeof rt.updateBotUnlocked === 'function'
+        ? (botId, patch) => rt.updateBotUnlocked(botId, patch)
+        : (botId, patch) => rt.updateBot(botId, patch)
+      updateWaitMeta({ decision: 'approved', targetRevision: rt.state?.revision ?? 0, applyProgress: 'applying' })
+      let attemptedUpdateBot = false
+      let botUpdated = false
+      let appliedSecretDeltas = []
+      let appliedTombstones = []
+      let proposalSettled = false
+      let committedDurable = false
       try {
+        // Already applied previously on a partial crash? Do NOT re-apply; proceed to settle.
+        if (proposal.applyProgress !== 'applied') {
+          if (hasUpdatePatch) {
+            if (isExternal && isExternalCancelledOrStale()) {
+              proposal.status = 'cancelled'
+              proposal.applyProgress = 'cancelled'
+              proposal.settledAt = Date.now()
+              await rt.save()
+              settleExternalWait({
+                status: 'cancelled',
+                resolution: { proposalId: proposal.id, decision: 'cancelled', applyProgress: 'cancelled' },
+                wake: false,
+              })
+              return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: false, cancelled: true }
+            }
+            if (lease !== undefined && typeof rt.assertTeamWriteLease === 'function') {
+              rt.assertTeamWriteLease(lease, 'config-proposal-update-bot')
+            }
+            attemptedUpdateBot = true
+            await applyUpdateBot(target.id, updatePatch)
+            botUpdated = true
+          }
+          if (secretChange !== undefined) {
+            if (isExternal && isExternalCancelledOrStale()) {
+              if (!botUpdated) {
+                proposal.status = 'cancelled'
+                proposal.applyProgress = 'cancelled'
+                proposal.settledAt = Date.now()
+                await rt.save()
+                settleExternalWait({
+                  status: 'cancelled',
+                  resolution: { proposalId: proposal.id, decision: 'cancelled', applyProgress: 'cancelled' },
+                  wake: false,
+                })
+                return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: false, cancelled: true }
+              }
+            }
+            if (lease !== undefined && typeof rt.assertTeamWriteLease === 'function') {
+              rt.assertTeamWriteLease(lease, 'config-proposal-secrets')
+            }
+            const appliedSecrets = await rt.applySecretScopeChanges(target.id, secretChange)
+            appliedSecretDeltas = Array.isArray(appliedSecrets?.appliedChanges) ? appliedSecrets.appliedChanges : []
+            appliedTombstones = Array.isArray(appliedSecrets?.tombstoneAdditions) ? appliedSecrets.tombstoneAdditions : []
+            if (!verifySecretsState(secretChange)) {
+              // Result state is unknown/unverified: never blindly revert.
+              if (isExternal) committedDurable = true
+              proposal.applyProgress = 'needs_verification'
+              updateWaitMeta({ decision: 'approved', applyProgress: 'needs_verification' })
+              await rt.save().catch(() => {})
+              throw Object.assign(new Error('Secret access change could not be verified against actual target values; manual desktop verification required.'), { code: 'bot/needs-verification' })
+            }
+          }
+          if (isExternal) {
+            committedDurable = true
+            proposal.applyProgress = 'applied'
+            updateWaitMeta({ decision: 'approved', targetRevision: rt.state?.revision ?? 0, applyProgress: 'applied' })
+          }
+        } else {
+          if (isExternal) committedDurable = true
+        }
+        proposal.status = 'approved'
+        proposal.settledAt = Date.now()
+        proposalSettled = true
         await rt.save()
       } catch (error) {
-        proposal.status = prevStatus
-        if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
-        else delete proposal.settledAt
+        if (error?.code === 'bot/needs-verification') {
+          throw error
+        }
+        // For external proposals once durably committed, never roll back or re-apply;
+        // restore pending status while keeping applyProgress='applied' so retries only
+        // finish saving/settling without re-mutating Bot config or secrets.
+        if (isExternal && committedDurable) {
+          if (proposalSettled) {
+            proposal.status = prevStatus
+            if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
+            else delete proposal.settledAt
+          }
+          throw error
+        }
+        if (proposalSettled) {
+          proposal.status = prevStatus
+          if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
+          else delete proposal.settledAt
+        }
+        if ((appliedSecretDeltas.length > 0 || appliedTombstones.length > 0) && typeof rt.revertSecretScopeChanges === 'function') {
+          await rt.revertSecretScopeChanges(target.id, appliedSecretDeltas, appliedTombstones).catch(restoreError => {
+            rt.warn?.('ds-bot: secret scope rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
+          })
+        }
+        if (attemptedUpdateBot) {
+          if (botUpdated) {
+            if (Object.keys(rollbackPatch).length > 0) {
+              await applyUpdateBot(target.id, rollbackPatch).catch(restoreError => {
+                rt.warn?.('ds-bot: config rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
+              })
+            }
+            let needsClearSave = false
+            if (!hadPermission && Object.hasOwn(updatePatch, 'permission') && Object.hasOwn(target, 'permission')) {
+              delete target.permission
+              needsClearSave = true
+            }
+            if (!hadWorkDir && Object.hasOwn(updatePatch, 'workDir') && Object.hasOwn(target, 'workDir')) {
+              delete target.workDir
+              needsClearSave = true
+            }
+            if (!hadExtraDirs && Object.hasOwn(updatePatch, 'extraDirs') && Object.hasOwn(target, 'extraDirs')) {
+              delete target.extraDirs
+              needsClearSave = true
+            }
+            if (!hadDshAccess && Object.hasOwn(updatePatch, 'dshAccess') && Object.hasOwn(target, 'dshAccess')) {
+              delete target.dshAccess
+              needsClearSave = true
+            }
+            if (needsClearSave) {
+              await rt.save().catch(restoreError => {
+                rt.warn?.('ds-bot: field clear rollback save failed for %s: %s', target.id, restoreError?.message ?? restoreError)
+              })
+            }
+          } else {
+            restoreTargetInMemory()
+          }
+        }
         throw error
       }
-      if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
+      if (isExternal) {
+        const rootStopping = writableDb?.isExternalRootStoppingOrTerminal?.(proposal.rootWorkId) === true
+        const res = settleExternalWait({
+          status: 'resolved',
+          resolution: { proposalId: proposal.id, decision: 'approved', applyProgress: 'settled' },
+          text: rootStopping ? undefined : `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}.`,
+          wake: !rootStopping,
+        })
+        if (!rootStopping && res?.workWoken === true) {
+          void Promise.resolve(rt.kickScheduler?.({ botId: notifyBotId, workId: proposal.workId ?? proposal.rootWorkId })).catch(() => {})
+        }
+      } else if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
         void rt.deliver({
           toId: notifyBotId,
-          text: `The user rejected your proposed config changes (${changedKeys}) for ${targetName}. No settings were changed.`,
+          text: `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}.`,
           role: 'update',
           wake: true,
           logicalAddress: foregroundAddress(notifyBotId),
-        }).catch(error => rt.warn?.('ds-bot: config proposal rejection note not delivered: %s', error?.message ?? error))
+        }).catch(error => rt.warn?.('ds-bot: config proposal approval note not delivered: %s', error?.message ?? error))
       }
-      return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: false }
+      return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: true }
     }
-    const target = rt.botOf(proposal.botId)
-    if (target === undefined) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
-    const updatePatch = {}
-    let secretEntry
-    for (const item of Array.isArray(proposal.changes) ? proposal.changes : []) {
-      if (item.key === 'permission') updatePatch.permission = item.after
-      else if (item.key === 'workDir') updatePatch.workDir = item.after ?? ''
-      else if (item.key === 'extraDirs') updatePatch.extraDirs = Array.isArray(item.after) ? [...item.after] : []
-      else if (item.key === 'dshAccess') updatePatch.dshAccess = item.after
-      else if (item.key === 'secrets') secretEntry = item
-    }
-    let secretChange
-    if (secretEntry !== undefined) {
-      if (typeof rt.applySecretScopeChanges !== 'function') {
-        throw Object.assign(new Error('Secrets are not available in this DeepSeek Harness'), { code: 'bot/refused' })
-      }
-      if (rt.secretStoreStatus?.()?.locked === true) {
-        throw Object.assign(new Error('The secrets store is locked. Unlock it in Settings → Secrets before approving secret access changes.'), { code: 'bot/refused' })
-      }
-      const grant = []
-      const revoke = []
-      for (const [name, desired] of Object.entries(secretEntry?.after ?? {})) {
-        if (desired === 'allowed') grant.push(name)
-        else if (desired === 'denied') revoke.push(name)
-        else throw Object.assign(new Error(`Invalid secret access state for ${name}: ${String(desired)}.`), { code: 'bot/invalid' })
-      }
-      secretChange = { grant, revoke }
-    }
-    const hasUpdatePatch = Object.keys(updatePatch).length > 0
-    const hadPermission = Object.hasOwn(target, 'permission')
-    const prevPermission = target.permission
-    const hadWorkDir = Object.hasOwn(target, 'workDir')
-    const prevWorkDir = target.workDir
-    const hadExtraDirs = Object.hasOwn(target, 'extraDirs')
-    const prevExtraDirs = Array.isArray(target.extraDirs) ? [...target.extraDirs] : target.extraDirs
-    const hadDshAccess = Object.hasOwn(target, 'dshAccess')
-    const prevDshAccess = target.dshAccess === undefined ? undefined : structuredClone(target.dshAccess)
-    const rollbackPatch = {}
-    if (Object.hasOwn(updatePatch, 'permission')) {
-      const rollbackPermission = hadPermission ? prevPermission : rt.permissionCatalog?.()?.defaultPreset
-      if (rollbackPermission !== undefined) rollbackPatch.permission = rollbackPermission
-    }
-    if (Object.hasOwn(updatePatch, 'workDir')) rollbackPatch.workDir = prevWorkDir ?? ''
-    if (Object.hasOwn(updatePatch, 'extraDirs')) rollbackPatch.extraDirs = Array.isArray(prevExtraDirs) ? [...prevExtraDirs] : []
-    if (Object.hasOwn(updatePatch, 'dshAccess')) rollbackPatch.dshAccess = prevDshAccess === undefined ? null : structuredClone(prevDshAccess)
-    const restoreTargetInMemory = () => {
-      if (Object.hasOwn(updatePatch, 'permission')) {
-        if (hadPermission) target.permission = prevPermission
-        else delete target.permission
-      }
-      if (Object.hasOwn(updatePatch, 'workDir')) {
-        if (hadWorkDir) target.workDir = prevWorkDir
-        else delete target.workDir
-      }
-      if (Object.hasOwn(updatePatch, 'extraDirs')) {
-        if (hadExtraDirs) target.extraDirs = Array.isArray(prevExtraDirs) ? [...prevExtraDirs] : prevExtraDirs
-        else delete target.extraDirs
-      }
-      if (Object.hasOwn(updatePatch, 'dshAccess')) {
-        if (hadDshAccess) target.dshAccess = prevDshAccess === undefined ? undefined : structuredClone(prevDshAccess)
-        else delete target.dshAccess
-      }
-    }
-    let attemptedUpdateBot = false
-    let botUpdated = false
-    let appliedSecretDeltas = []
-    let appliedTombstones = []
-    let proposalSettled = false
-    try {
-      if (hasUpdatePatch) {
-        attemptedUpdateBot = true
-        await rt.updateBot(target.id, updatePatch)
-        botUpdated = true
-      }
-      if (secretChange !== undefined) {
-        const appliedSecrets = await rt.applySecretScopeChanges(target.id, secretChange)
-        appliedSecretDeltas = Array.isArray(appliedSecrets?.appliedChanges) ? appliedSecrets.appliedChanges : []
-        appliedTombstones = Array.isArray(appliedSecrets?.tombstoneAdditions) ? appliedSecrets.tombstoneAdditions : []
-      }
-      proposal.status = 'approved'
-      proposal.settledAt = Date.now()
-      proposalSettled = true
-      await rt.save()
-    } catch (error) {
-      if (proposalSettled) {
-        proposal.status = prevStatus
-        if (hasPrevSettledAt) proposal.settledAt = prevSettledAt
-        else delete proposal.settledAt
-      }
-      if ((appliedSecretDeltas.length > 0 || appliedTombstones.length > 0) && typeof rt.revertSecretScopeChanges === 'function') {
-        await rt.revertSecretScopeChanges(target.id, appliedSecretDeltas, appliedTombstones).catch(restoreError => {
-          rt.warn?.('ds-bot: secret scope rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
-        })
-      }
-      if (attemptedUpdateBot) {
-        if (botUpdated) {
-          if (Object.keys(rollbackPatch).length > 0) {
-            await rt.updateBot(target.id, rollbackPatch).catch(restoreError => {
-              rt.warn?.('ds-bot: config rollback failed for %s: %s', target.id, restoreError?.message ?? restoreError)
-            })
-          }
-          let needsClearSave = false
-          if (!hadPermission && Object.hasOwn(updatePatch, 'permission') && Object.hasOwn(target, 'permission')) {
-            delete target.permission
-            needsClearSave = true
-          }
-          if (!hadWorkDir && Object.hasOwn(updatePatch, 'workDir') && Object.hasOwn(target, 'workDir')) {
-            delete target.workDir
-            needsClearSave = true
-          }
-          if (!hadExtraDirs && Object.hasOwn(updatePatch, 'extraDirs') && Object.hasOwn(target, 'extraDirs')) {
-            delete target.extraDirs
-            needsClearSave = true
-          }
-          if (!hadDshAccess && Object.hasOwn(updatePatch, 'dshAccess') && Object.hasOwn(target, 'dshAccess')) {
-            delete target.dshAccess
-            needsClearSave = true
-          }
-          if (needsClearSave) {
-            await rt.save().catch(restoreError => {
-              rt.warn?.('ds-bot: field clear rollback save failed for %s: %s', target.id, restoreError?.message ?? restoreError)
-            })
-          }
-        } else {
-          restoreTargetInMemory()
-        }
-      }
-      throw error
-    }
-    if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
-      void rt.deliver({
-        toId: notifyBotId,
-        text: `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}.`,
-        role: 'update',
-        wake: true,
-        logicalAddress: foregroundAddress(notifyBotId),
-      }).catch(error => rt.warn?.('ds-bot: config proposal approval note not delivered: %s', error?.message ?? error))
-    }
-    return { proposal: publicConfigProposal(proposal), alreadySettled: false, applied: true }
+    return typeof rt.withBotLock === 'function' ? rt.withBotLock(lockBotId, runWithLock) : runWithLock()
   }
   registerChannelRoutes('config-proposal', {
     'bot-config-proposal-answer': {
@@ -919,6 +1204,35 @@ export function install(rt) {
       },
     },
   })
+  const edgeAdminRoutes = {}
+  for (const [endpoint, methodName] of EDGE_ADMIN_ROUTES) {
+    edgeAdminRoutes[endpoint] = {
+      // Allow readOnly hosts to return `{ available: false, reason }` instead of generic error.
+      readOnly: true,
+      handler: async ({ body, remote, meta }) => {
+        if (!isTrustedLocalDesktopMeta(meta, remote)) {
+          throw Object.assign(new Error('Local desktop access required.'), { code: 'bot/refused', status: 403 })
+        }
+        const readOnlyReason = rt.readOnly?.()
+        if (readOnlyReason !== undefined) {
+          return { available: false, reason: readOnlyReason }
+        }
+        const controller = rt.edgeAdminController
+        if (!controller || typeof controller[methodName] !== 'function') {
+          return { available: false, reason: 'edge-gateway-unavailable' }
+        }
+        try {
+          return await controller[methodName](body)
+        } catch (error) {
+          if (error?.code === 'ELOCKLOST' || error?.code === 'bot/read-only') {
+            return { available: false, reason: error.message || error.code }
+          }
+          throw error
+        }
+      },
+    }
+  }
+  registerChannelRoutes('edge-admin', edgeAdminRoutes)
 
   const modelRequests = {
     approvalModel: 0,
@@ -1290,6 +1604,9 @@ export function install(rt) {
     const meta = metaOrRemote && typeof metaOrRemote === 'object' ? metaOrRemote : undefined
     try {
       const body = payload ?? {}
+      if (requiresLocalDesktopGuard(endpoint, body) && !isTrustedLocalDesktopMeta(meta, remote)) {
+        return fail('Local desktop access required.', 'bot/refused', { status: 403 })
+      }
       const requests = {}
       if (endpoint === 'set-prefs') {
         for (const key of Object.keys(modelRequests)) if (body[key] !== undefined) requests[key] = ++modelRequests[key]
@@ -1483,6 +1800,7 @@ export function install(rt) {
             sectionId: body.sectionId,
             main: body.main,
             isMain: body.isMain,
+            ...(Object.hasOwn(body, 'externalAccess') ? { externalAccess: body.externalAccess } : {}),
             permission: body.permission,
             capabilities: body.capabilities,
             packs: body.packs,
@@ -1495,10 +1813,25 @@ export function install(rt) {
           return ok(await rt.updateBot(body.id, body))
         // Give up one wait for a hand-off that will not come back: only that sub-work
         // closes, with an explicit result for the work above it.
-        case 'abandon-work':
+        case 'abandon-work': {
           await rt.load()
+          const targetId = String(body.id ?? '').trim()
+          const resolved = rt.resolveWork?.(targetId)
+          const extRoot = resolved?.dbWork?.originKind === 'external'
+            ? (resolved.dbWork.rootWorkId ?? resolved.dbWork.meta?.rootWorkId ?? (resolved.dbWork.externalRunId ? resolved.dbWork.workId : undefined))
+            : undefined
+          if (extRoot && typeof rt.cancelExternalRun === 'function') {
+            const rootRow = existingCoord()?.getWork?.(extRoot)
+            await rt.cancelExternalRun({
+              runId: rootRow?.externalRunId ?? rootRow?.external_run_id ?? resolved.dbWork?.externalRunId,
+              rootWorkId: extRoot,
+              reason: 'Abandoned by user.',
+            })
+            return ok(true)
+          }
           if (rt.abandonWork?.(String(body.id ?? '')) !== true) return fail('That wait is no longer open', 'bot/stale')
           return ok(true)
+        }
         case 'resume-work':
           await rt.load()
           if (typeof body.id !== 'string' || body.id.trim() === '' || await rt.resumePausedWork?.(body.id.trim()) !== true) return fail('That paused work is no longer open', 'bot/stale')
@@ -1831,6 +2164,9 @@ export function install(rt) {
           const ids = Array.isArray(body.images) ? body.images.map(String) : []
           const fileIds = Array.isArray(body.files) ? body.files.map(String) : []
           if ((text === '' && ids.length === 0 && fileIds.length === 0) || typeof body.sessionId !== 'string') return fail('Nothing to send', 'bot/invalid')
+          if (isExternalSessionRef(body.sessionId) || isExternalSessionRef(resolveSendTarget(body.sessionId))) {
+            return fail('External sessions cannot receive direct user prompts.', 'bot/refused')
+          }
           if (rt.isolatedHost && !ownsBotJournal(rt, resolveSendTarget(body.sessionId))) return fail('Unknown Bot session', 'bot/refused')
           if (new Set(ids).size !== ids.length || new Set(fileIds).size !== fileIds.length) return fail('Duplicate attachment reference', 'bot/invalid')
           const callerRequestId = typeof body.requestId === 'string' && body.requestId.trim() !== '' ? body.requestId.trim() : undefined
@@ -2067,7 +2403,41 @@ export function install(rt) {
     return undefined
   }
 
+  function isExternalSessionRef(ref) {
+    if (typeof ref !== 'string' || ref === '') return false
+    if (ref.startsWith('ext:')) return true
+    if (rt.externalOwners?.has?.(ref) === true) return true
+    if (rt.externalPastOwners?.has?.(ref) === true) return true
+    const extSessions = rt.state?.externalSessions
+    if (extSessions && typeof extSessions === 'object') {
+      if (Object.hasOwn(extSessions, ref)) return true
+      for (const entry of Object.values(extSessions)) {
+        if (entry?.sessionId === ref) return true
+        if (Array.isArray(entry?.segments) && entry.segments.some(seg => seg?.sessionId === ref)) return true
+      }
+    }
+    return false
+  }
+
+  function resolveExternalSendTarget(ref) {
+    if (typeof ref !== 'string' || ref === '') return undefined
+    if (rt.externalOwners?.has?.(ref) === true) return ref
+    const extPast = rt.externalPastOwners?.get?.(ref)
+    if (extPast !== undefined) {
+      const thread = rt.state?.externalSessions?.[extPast.threadId]
+      if (!thread || thread.archivedAt != null) return undefined
+      return typeof thread.sessionId === 'string' && thread.sessionId !== '' ? thread.sessionId : undefined
+    }
+    if (ref.startsWith('ext:')) {
+      const thread = rt.state?.externalSessions?.[ref.slice(4)]
+      if (!thread || thread.archivedAt != null) return undefined
+      return typeof thread.sessionId === 'string' && thread.sessionId !== '' ? thread.sessionId : undefined
+    }
+    return undefined
+  }
+
   function resolveSendTarget(ref) {
+    if (isExternalSessionRef(ref)) return resolveExternalSendTarget(ref)
     const past = rt.pastOwners.get(ref)
     const room = rt.roomOf(ref) ?? (past?.roomId !== undefined ? rt.roomOf(past.roomId) : undefined)
     return ownThreadTarget(ref, past) ?? (room !== undefined ? rt.sessionOfRoom(room) : ref)
@@ -2766,6 +3136,9 @@ export function install(rt) {
     const requestId = request.requestId ?? randomUUID()
     const resolveTarget = () => resolveSendTarget(ref)
     const sessionId = resolveTarget()
+    if (isExternalSessionRef(ref) || isExternalSessionRef(sessionId)) {
+      throw Object.assign(new Error('External sessions cannot receive direct user prompts.'), { code: 'bot/refused' })
+    }
     if (rt.isolatedHost && !ownsBotJournal(rt, sessionId)) throw Object.assign(new Error('Unknown Bot session'), { code: 'bot/refused' })
     // A foreground switch can archive and dispose the selected Agent during
     // capability setup. Keep it alive through prompt admission so parts.js
@@ -2909,6 +3282,9 @@ export function install(rt) {
           // serially awaits `agent/created` recovery against the in-memory session; skip the
           // redundant cold disk pre-read here so large historical rooms never double-read on send.
           await reconcileCommittedRoomRetry(sessionId, { skipColdRecovery: true })
+          if (isExternalSessionRef(sessionId)) {
+            throw Object.assign(new Error('External sessions cannot receive direct user prompts.'), { code: 'bot/refused' })
+          }
           beforePrompt?.()
           await ctx.sessionController.prompt({
             requestId: promptRequestId,
@@ -3210,12 +3586,11 @@ export function install(rt) {
         let requestOrigin
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
-        if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') {
-          if (!isLocalWorkerRequest(request.headers, requestOrigin)) {
-            return Response.json(fail('Local worker access required.', 'bot/refused'), { status: 403 })
-          }
+        const localDesktop = isTrustedLocalDesktopRequest(request, requestOrigin, { ctx, rt })
+        if (requiresLocalDesktopGuard(endpoint, body?.payload) && !localDesktop) {
+          return Response.json(fail('Local desktop access required.', 'bot/refused'), { status: 403 })
         }
-        const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin })
+        const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin, localDesktop, headers: request.headers })
         const headers = { 'content-type': 'application/json' }
         return new Response(JSON.stringify(result), { status: 200, headers })
       },

@@ -170,6 +170,8 @@ export interface HostRuntime {
   cancelApprovals: any
   /** @owner src/host/models.js */
   cancelEffortReplay: any
+  /** @owner src/host/turns.js */
+  cancelExternalRun: any
   /** @owner src/host/secrets.js */
   cancelGroupSecretRequests: any
   /** @owner src/host/parts.js */
@@ -392,8 +394,12 @@ export interface HostRuntime {
   duplicateBot: any
   /** @owner src/host/parts.js */
   earlierPage: any
+  /** @owner src/host/bots-service.js */
+  edgeAdminController: any
   /** @owner src/host/models.js */
   effortReplayTurn: any
+  /** @owner src/host/store.js */
+  emitExternalRunChanged: any
   /** @owner src/host/dsh-adapter.js */
   emitWorkSettled: any
   /** @owner src/host/room-reports.js */
@@ -432,10 +438,16 @@ export interface HostRuntime {
   existingCoordDb: any
   /** @owner src/host/capabilities.js */
   expandCapabilities: any
+  /** @owner src/host/threads.js */
+  externalAddress: any
   /** @owner src/host/memory-engine-bridge.js */
   externalMemoryBridge: any
   /** @owner src/host/memory-engine-bridge.js */
   externalMemoryEngineActive: any
+  /** @owner src/host/store.js */
+  externalOwners: any
+  /** @owner src/host/store.js */
+  externalPastOwners: any
   /** @owner src/host/extra-folders.js */
   extraDirsOf: any
   /** @owner src/host/extra-folders.js */
@@ -792,6 +804,8 @@ export interface HostRuntime {
   live: any
   /** @owner src/host/session-pool.js */
   liveAgent: any
+  /** @owner src/host/store.js */
+  liveExternalSessionIds: any
   /** @owner src/host/turns.js */
   liveOf: any
   /** @owner src/host/turns.js */
@@ -952,6 +966,8 @@ export interface HostRuntime {
   onBotDelete: any
   /** @owner src/host/bot-skills.js */
   onBotSkillsChanged: any
+  /** @owner src/host/store.js */
+  onExternalRunChanged: any
   /** @owner src/host/inbox.js */
   onInboxAdded: any
   /** @owner src/host/inbox.js */
@@ -976,6 +992,8 @@ export interface HostRuntime {
   onTaskEvent: any
   /** @owner src/host/dsh-adapter.js */
   onWorkSettled: any
+  /** @owner src/host/store.js */
+  onWriteLeaseChanged: any
   /** @owner src/host/handoffs.js */
   openCall: any
   /** @owner src/host/groups.js */
@@ -1058,6 +1076,8 @@ export interface HostRuntime {
   providerGateSnapshot: any
   /** @owner src/host/groups.js */
   pruneCommittedRoomInbox: any
+  /** @owner src/host/store.js */
+  pruneExternalSessions: any
   /** @owner src/host/legacy-routes.js */
   pruneLocalAgentSessions: any
   /** @owner src/host/requests.js */
@@ -1455,6 +1475,8 @@ export interface HostRuntime {
   /** @owner src/host/groups.js */
   stopRoomWork: any
   /** @owner src/host/turns.js */
+  stopSession: any
+  /** @owner src/host/turns.js */
   stopSessionJobs: any
   /** @owner src/host/turns.js */
   stopSubagent: any
@@ -1549,6 +1571,8 @@ export interface HostRuntime {
   /** @owner src/host/roster.js */
   updateBot: any
   /** @owner src/host/roster.js */
+  updateBotUnlocked: any
+  /** @owner src/host/roster.js */
   updateRoom: any
   /** @owner src/host/handoffs.js */
   upstreamOf: any
@@ -1586,6 +1610,8 @@ export interface HostRuntime {
   wasFallbackYielded: any
   /** @owner src/host/delivery.js */
   wasReplyDelivered: any
+  /** @owner src/host/roster.js */
+  withBotLock: any
   /** @owner src/host/legacy-routes.js */
   withLocalAgentWorkspaceModels: any
   /** @owner src/host/turns.js */

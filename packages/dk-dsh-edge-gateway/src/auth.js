@@ -1,12 +1,12 @@
-// Bearer Token auth, loopback guard, query-secret rejection, IP failure lockout,
-// and per-user sliding-window rate limiting.
+// Bearer-token-only authentication, loopback bind guard, query-secret rejection,
+// trustedProxy real client IP extraction, IP failure lockout, Origin validation,
+// and per-user sliding-window rate limiting. Cookie / Feishu / OAuth auth removed.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { isIP } from 'node:net'
 
 export const TOKEN_PREFIX = 'dke_live_'
-export const SESSION_COOKIE_NAME = 'dke_session'
-export const OAUTH_STATE_COOKIE_NAME = 'dke_oauth_state'
-export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost'])
+const LOOPBACK_SOCKET_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const QUERY_SECRET_KEYS = new Set(['token', 'api_key', 'apikey', 'access_token', 'auth', 'bearer', 'key'])
 const AUTH_WINDOW_MS = 60_000
 const AUTH_FAILURE_LIMIT = 10
@@ -27,29 +27,6 @@ export function generateToken() {
   const tokenHash = hashToken(raw)
   const tokenPrefix = raw.slice(0, TOKEN_PREFIX.length + 8)
   return { raw, tokenHash, tokenPrefix }
-}
-
-export function generateWebSessionToken() {
-  const raw = randomBytes(32).toString('base64url')
-  return { raw, tokenHash: hashToken(raw) }
-}
-
-export function parseCookies(cookieHeader) {
-  const map = new Map()
-  if (typeof cookieHeader !== 'string' || cookieHeader === '') return map
-  for (const part of cookieHeader.split(';')) {
-    const eq = part.indexOf('=')
-    if (eq <= 0) continue
-    const key = part.slice(0, eq).trim()
-    const rawVal = part.slice(eq + 1).trim()
-    if (!key) continue
-    try {
-      map.set(key, decodeURIComponent(rawVal))
-    } catch {
-      map.set(key, rawVal)
-    }
-  }
-  return map
 }
 
 export function hashToken(raw) {
@@ -76,21 +53,69 @@ export function hasSecretQueryParam(url) {
   return false
 }
 
-export function clientIpOf(req) {
-  // Always read the loopback/peer socket address directly; never trust spoofable X-Forwarded-For.
-  return req.socket?.remoteAddress || 'unknown'
+export function clientIpOf(req, { trustedProxy = false } = {}) {
+  const socketIp = req?.socket?.remoteAddress || 'unknown'
+  if (!trustedProxy || !LOOPBACK_SOCKET_ADDRS.has(socketIp)) {
+    return socketIp
+  }
+  const xff = req?.headers?.['x-forwarded-for']
+  if (typeof xff === 'string' && xff.trim() !== '') {
+    const first = xff.split(',')[0].trim()
+    if (isIP(first) !== 0) return first
+  }
+  const realIp = req?.headers?.['x-real-ip']
+  if (typeof realIp === 'string') {
+    const candidate = realIp.trim()
+    if (isIP(candidate) !== 0) return candidate
+  }
+  return socketIp
+}
+
+export function validateMcpOrigin(req, { publicBaseUrl = null, allowedOrigins = [] } = {}) {
+  const rawOrigin = req?.headers?.origin
+  if (rawOrigin === undefined || rawOrigin === null || rawOrigin === '') {
+    // CLI / Harness clients omit Origin; Bearer authentication is still strictly required.
+    return { ok: true }
+  }
+  if (typeof rawOrigin !== 'string' || rawOrigin === 'null') {
+    return { ok: false, status: 403, code: 'edge/forbidden-origin', message: 'Forbidden Origin header.' }
+  }
+  let parsed
+  try {
+    parsed = new URL(rawOrigin)
+  } catch {
+    return { ok: false, status: 403, code: 'edge/forbidden-origin', message: 'Invalid Origin header.' }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, status: 403, code: 'edge/forbidden-origin', message: 'Unsupported Origin protocol.' }
+  }
+  const normalized = parsed.origin
+  if (publicBaseUrl) {
+    try {
+      if (new URL(publicBaseUrl).origin === normalized) return { ok: true }
+    } catch { /* ignore invalid configured base */ }
+  }
+  for (const allowed of allowedOrigins) {
+    try {
+      if (new URL(allowed).origin === normalized) return { ok: true }
+    } catch { /* ignore invalid entry */ }
+  }
+  const hostHeader = typeof req?.headers?.host === 'string' ? req.headers.host.trim() : ''
+  if (hostHeader !== '' && (normalized === `http://${hostHeader}` || normalized === `https://${hostHeader}`)) {
+    return { ok: true }
+  }
+  return { ok: false, status: 403, code: 'edge/forbidden-origin', message: 'Cross-site Origin is not allowed.' }
 }
 
 export function createGatewayAuth(store, {
   now = Date.now,
   authFailureLimit = AUTH_FAILURE_LIMIT,
   authLockoutMs = AUTH_LOCKOUT_MS,
-  authOnlyFeishu = false,
+  trustedProxy = false,
 } = {}) {
   const failuresByIp = new Map() // ip -> { timestamps: number[], lockedUntil: number }
   const rateByUser = new Map() // userId -> number[]
   const lastTouchByToken = new Map() // tokenId -> number
-  const lastTouchBySession = new Map() // sessionId -> number
 
   function checkIpLocked(ip, ts) {
     const entry = failuresByIp.get(ip)
@@ -116,59 +141,30 @@ export function createGatewayAuth(store, {
     }
   }
 
-  function authenticateCookie(req) {
-    const ts = now()
-    const ip = clientIpOf(req)
-    const raw = parseCookies(req.headers.cookie).get(SESSION_COOKIE_NAME)
-    if (!raw) return { ok: false, present: false }
-    const record = store.getWebSessionByHash?.(hashToken(raw))
-    if (!record || record.revokedAt !== null || record.expiresAt <= ts || !verifyTokenHash(raw, record.sessionHash)) {
-      return { ok: false, present: true, status: 401, code: 'edge/unauthorized', message: '登录会话已失效，请重新登录。' }
-    }
-    const user = store.getUser(record.userId)
-    if (!user || !user.enabled) {
-      return { ok: false, present: true, status: 401, code: 'edge/user-disabled', message: 'User account is disabled.' }
-    }
-    const lastTouch = lastTouchBySession.get(record.id) ?? 0
-    if (ts - lastTouch >= LAST_USED_THROTTLE_MS) {
-      lastTouchBySession.set(record.id, ts)
-      store.touchWebSession?.(record.id)
-    }
-    return { ok: true, user, session: record, token: null, authType: 'cookie', ip }
-  }
-
   function authenticate(req, url) {
     const ts = now()
     if (hasSecretQueryParam(url)) {
-      return { ok: false, status: 400, code: 'edge/token-in-query', message: 'Tokens must be sent in the Authorization header, never in query parameters.' }
-    }
-    const ip = clientIpOf(req)
-    const retryAfter = checkIpLocked(ip, ts)
-    if (retryAfter > 0) {
-      return { ok: false, status: 429, code: 'edge/auth-locked', message: 'Too many failed authentication attempts.', retryAfter }
-    }
-    const cookieRes = authenticateCookie(req)
-    if (cookieRes.ok) {
-      failuresByIp.delete(ip)
-      return cookieRes
-    }
-    if (authOnlyFeishu) {
-      const hasAuthHeader = typeof req.headers.authorization === 'string' && req.headers.authorization.trim() !== ''
-      if (cookieRes.present || hasAuthHeader) {
-        recordAuthFailure(ip, ts)
-      }
-      if (cookieRes.present && cookieRes.code === 'edge/user-disabled') {
-        return cookieRes
-      }
       return {
         ok: false,
-        status: 401,
-        code: 'edge/feishu-auth-required',
-        message: '请使用企业白名单飞书账号登录。',
+        status: 400,
+        code: 'edge/token-in-query',
+        message: 'Tokens must be sent in the Authorization Bearer header, never in query parameters.',
       }
     }
-    const header = String(req.headers.authorization ?? '')
-    const match = /^Bearer\s+(\S+)$/i.exec(header)
+    const ip = clientIpOf(req, { trustedProxy })
+    const retryAfter = checkIpLocked(ip, ts)
+    if (retryAfter > 0) {
+      return {
+        ok: false,
+        status: 429,
+        code: 'edge/auth-locked',
+        message: 'Too many failed authentication attempts.',
+        retryAfter,
+      }
+    }
+    // Strictly Bearer token ONLY — Cookie headers are ignored and never grant access.
+    const header = typeof req?.headers?.authorization === 'string' ? req.headers.authorization : ''
+    const match = /^Bearer\s+(\S+)$/i.exec(header.trim())
     if (!match) {
       recordAuthFailure(ip, ts)
       return { ok: false, status: 401, code: 'edge/unauthorized', message: 'Missing or malformed Bearer token.' }
@@ -214,5 +210,27 @@ export function createGatewayAuth(store, {
     return { ok: true }
   }
 
-  return { authenticate, authenticateCookie, checkRateLimit }
+  async function recheckAccess({ userId, tokenId, botId, backend }) {
+    const user = store.getUser(userId)
+    if (!user || !user.enabled) {
+      return { ok: false, status: 401, code: 'edge/user-disabled', message: 'User account is disabled.' }
+    }
+    const token = tokenId ? store.getTokenById(tokenId) : null
+    if (!token || token.revokedAt !== null || token.userId !== userId) {
+      return { ok: false, status: 401, code: 'edge/token-revoked', message: 'Token has been revoked.' }
+    }
+    if (botId) {
+      if (!store.hasGrant(userId, botId)) {
+        return { ok: false, status: 403, code: 'edge/grant-revoked', message: 'Bot access is no longer granted.' }
+      }
+      const bot = await backend.getBot(botId)
+      if (!bot || bot.externalAccess !== true || bot.isMain === true) {
+        return { ok: false, status: 403, code: 'edge/bot-unavailable', message: 'Bot is not available for external access.' }
+      }
+      return { ok: true, user, token, bot }
+    }
+    return { ok: true, user, token, bot: null }
+  }
+
+  return { authenticate, checkRateLimit, recheckAccess }
 }

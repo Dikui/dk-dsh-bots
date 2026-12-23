@@ -31,7 +31,7 @@ function uniqueStrings(list) {
 
 // A chosen model is always sent: the host fixes it on the Bot at creation.
 // Blueprint/template references are never forwarded — drafts detach completely on creation.
-export function createPayload({ name, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, main, permission, dshAccess, capabilities, packs }) {
+export function createPayload({ name, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, main, externalAccess, permission, dshAccess, capabilities, packs }) {
   // An abot with no character of its own starts with its engine's badge.
   const badge = !image && !ownLook && isLocalRoute(model) ? agentAvatar(String(model).split('/')[0]) : undefined
   const payload = { name, color: look.color, avatar: image ? { shape: look.shape, image } : badge !== undefined ? { shape: look.shape, image: badge.image } : { shape: look.shape } }
@@ -55,6 +55,7 @@ export function createPayload({ name, look, image, model, effort, brief, role, i
   if (cleanExtraDirs.length > 0) payload.extraDirs = cleanExtraDirs
   if (sectionId) payload.sectionId = sectionId
   if (main === true) payload.main = true
+  else if (externalAccess === true) payload.externalAccess = true
   const cleanPermission = typeof permission === 'string' ? permission.trim() : ''
   if (cleanPermission) payload.permission = cleanPermission
   if (dshAccess && typeof dshAccess === 'object' && !Array.isArray(dshAccess)) {

@@ -77,8 +77,8 @@ async function eachLimited(items, limit, work) {
 export function install(rt) {
   const { ctx, home, statePath } = rt
 
-  /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, teamWorkDir?:string, mainBotIds:string[], bots:Record<string,any>, rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, contextParts:Record<string,any>, revision:number}} */
-  const state = { version: 1, mainBotIds: [], bots: {}, rooms: {}, agents: {}, sections: [], templates: defaultBotTemplates(), capabilities: { items: {} }, exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, configProposals: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
+  /** @type {{version:1, lastSeenVersion?:string, workspaceId?:string, teamWorkDir?:string, mainBotIds:string[], bots:Record<string,any>, rooms:Record<string,any>, agents:Record<string,any>, sections:any[], capabilities:{items:Record<string,any>}, exchanges:any[], exchangeTurns:Record<string,number[]>, externalSessions:Record<string,any>, contextParts:Record<string,any>, revision:number}} */
+  const state = { version: 1, mainBotIds: [], bots: {}, rooms: {}, agents: {}, sections: [], templates: defaultBotTemplates(), capabilities: { items: {} }, exchanges: [], exchangeTurns: {}, externalSessions: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0, requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {}, configProposals: {}, prefs: {}, switching: {}, contextParts: {}, revision: 0 }
   let loaded = null
   let storeReady = false
   let hadPersistedTeam = false
@@ -447,19 +447,58 @@ export function install(rt) {
     }
   }
   const lock = homeLock(join(home, 'state.lock'), { onWarn: warn })
+  const writeLeaseListeners = new Set()
+  let lastEmittedLeaseKey = ''
+  let leaseNotifyQueued = false
+  const leaseKeyOf = (lease) => (lease ? `${lease.access}:${lease.epoch}:${lease.serial}` : 'none')
+  const emitWriteLeaseIfChanged = () => {
+    const access = stopped || readOnly() !== undefined ? undefined : (lockBroken ? 'unlocked' : (lock.owns() ? 'locked' : undefined))
+    const lease = access === undefined
+      ? undefined
+      : Object.freeze({ epoch: lockEpoch, serial: access === 'locked' ? lockLeaseSerial : 0, access })
+    const key = leaseKeyOf(lease)
+    if (key === lastEmittedLeaseKey) return
+    lastEmittedLeaseKey = key
+    for (const listener of writeLeaseListeners) {
+      try { listener(lease) } catch (error) { warn('ds-bot: write lease listener failed: %s', error) }
+    }
+  }
+  const scheduleWriteLeaseNotify = () => {
+    if (leaseNotifyQueued || writeLeaseListeners.size === 0) return
+    leaseNotifyQueued = true
+    queueMicrotask(() => {
+      leaseNotifyQueued = false
+      emitWriteLeaseIfChanged()
+    })
+  }
+  const onWriteLeaseChanged = (listener) => {
+    writeLeaseListeners.add(listener)
+    return () => writeLeaseListeners.delete(listener)
+  }
   const ownsLock = () => {
+    const wasOwned = lockOwned
     const owned = lock.owns()
-    if (!owned) lockOwned = false
+    if (!owned) {
+      lockOwned = false
+      if (wasOwned) scheduleWriteLeaseNotify()
+    }
     return owned
   }
   const trackLockClaim = () => {
     if (holder !== undefined) {
+      const wasOwned = lockOwned
       lockOwned = false
+      if (wasOwned) scheduleWriteLeaseNotify()
       return
     }
     if (!ownsLock()) return
-    if (!lockOwned) lockLeaseSerial += 1
-    lockOwned = true
+    if (!lockOwned) {
+      lockLeaseSerial += 1
+      lockOwned = true
+      scheduleWriteLeaseNotify()
+    } else {
+      lockOwned = true
+    }
   }
   const claimLock = () => {
     if (lockBroken) return
@@ -467,6 +506,7 @@ export function install(rt) {
       mkdirSync(home, { recursive: true })
       holder = lock.claim()
       trackLockClaim()
+      scheduleWriteLeaseNotify()
     } catch (error) {
       // An unusable lock (a read-only or odd file system) must not stop the team; a
       // save that then cannot write still rejects.
@@ -474,6 +514,7 @@ export function install(rt) {
       lockOwned = false
       holder = undefined
       warn('ds-bot: cannot lock %s, so another dsh on the same data could undo changes: %s', home, error)
+      scheduleWriteLeaseNotify()
     }
   }
   const readOnly = () => {
@@ -621,6 +662,10 @@ export function install(rt) {
       }
     }
     if (!Array.isArray(state.exchanges)) state.exchanges = []
+    if (state.externalSessions === null || typeof state.externalSessions !== 'object' || Array.isArray(state.externalSessions)) {
+      state.externalSessions = {}
+      migrated = true
+    }
     state.prefs ??= {}
     if (state.contextParts === null || typeof state.contextParts !== 'object' || Array.isArray(state.contextParts)) state.contextParts = {}
     // Teams saved before the DSH Agent existed carry no `agents`; corrupt values reset.
@@ -1112,16 +1157,19 @@ export function install(rt) {
     for (const room of stale) room.name = rt.autoRoomName(room.members)
     const migratedDshAccess = migrateLegacyOffFor(writer)
     if (migratedDshAccess) migrated = true
+    if (writer && pruneExternalSessions()) migrated = true
     indexSessions()
     for (const listener of adoptListeners) {
       try { listener() } catch (error) { warn('ds-bot: adopted listener failed: %s', error) }
     }
+    emitWriteLeaseIfChanged()
     return { migrated: migrated || stale.length > 0, stale, foldedOpenParts, migratedDshAccess }
   }
 
   const hasLoaded = () => storeReady
   const hasExistingTeamData = () => hadPersistedTeam
   const notifyStoreSync = () => {
+    emitWriteLeaseIfChanged()
     rt.refreshCoordDb?.()
     rt.onStoreSync?.()
   }
@@ -1339,7 +1387,10 @@ export function install(rt) {
       // another dsh may have taken it over, or the file may just be gone. Re-claim
       // and re-check instead of trusting the flag.
       claimLock()
-      if (lockBroken) return
+      if (lockBroken) {
+        emitWriteLeaseIfChanged()
+        return
+      }
       if (holder === undefined) {
         await reclaimHeld()
         notifyStoreSync()
@@ -1690,6 +1741,7 @@ export function install(rt) {
   ctx.effect(() => () => {
     stopped = true
     clearTimeout(waitingForSchedules)
+    emitWriteLeaseIfChanged()
     return Promise.allSettled([writing, retiring, sweeping, ...noteOps.values(), ...activePreloads, ...noteReads.values()]).finally(() => {
       lockOwned = false
       lock.release()
@@ -1742,8 +1794,66 @@ export function install(rt) {
   const groupOwners = new Map()
   /** @type {Map<string, string>} */
   const roomOwners = new Map()
+  /** @type {Map<string, {threadId:string, botId:string, callerId?:string, threadKey?:string, role:'root'|'sub', rootWorkId?:string, sessionEpoch:number, createdAt?:number}>} */
+  const externalOwners = new Map()
+  /** @type {Map<string, {threadId:string, botId?:string, role:'root'|'sub', rootWorkId?:string}>} */
+  const externalPastOwners = new Map()
   /** @type {Map<string, {botId?:string, roomId?:string}>} */
   const pastOwners = new Map()
+  const MAX_EXTERNAL_THREADS_PER_BOT = 64
+  const MAX_EXTERNAL_SEGMENTS_PER_THREAD = 32
+  const EXTERNAL_ARCHIVED_TTL_MS = 14 * 24 * 60 * 60 * 1000
+  const pruneExternalSessions = (nowMs = Date.now()) => {
+    if (!state.externalSessions || typeof state.externalSessions !== 'object' || Array.isArray(state.externalSessions)) {
+      state.externalSessions = {}
+      return true
+    }
+    let changed = false
+    const byBot = new Map()
+    for (const [key, rec] of Object.entries(state.externalSessions)) {
+      if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
+        delete state.externalSessions[key]
+        changed = true
+        continue
+      }
+      if (Array.isArray(rec.segments) && rec.segments.length > MAX_EXTERNAL_SEGMENTS_PER_THREAD) {
+        rec.segments = rec.segments.slice(-MAX_EXTERNAL_SEGMENTS_PER_THREAD)
+        changed = true
+      }
+      if (rec.archivedAt != null && Number.isFinite(rec.archivedAt) && nowMs - rec.archivedAt > EXTERNAL_ARCHIVED_TTL_MS) {
+        delete state.externalSessions[key]
+        changed = true
+        continue
+      }
+      const botId = sessionIdOf(rec.botId)
+      if (botId !== undefined) {
+        let list = byBot.get(botId)
+        if (list === undefined) { list = []; byBot.set(botId, list) }
+        list.push({ key, rec })
+      }
+    }
+    for (const list of byBot.values()) {
+      if (list.length <= MAX_EXTERNAL_THREADS_PER_BOT) continue
+      const archived = list
+        .filter(item => item.rec.archivedAt != null)
+        .sort((a, b) => (Number(a.rec.archivedAt) || 0) - (Number(b.rec.archivedAt) || 0))
+      let overflow = list.length - MAX_EXTERNAL_THREADS_PER_BOT
+      for (const item of archived) {
+        if (overflow <= 0) break
+        delete state.externalSessions[item.key]
+        overflow -= 1
+        changed = true
+      }
+    }
+    return changed
+  }
+  const liveExternalSessionIds = (botId) => {
+    const out = []
+    for (const [sid, owner] of externalOwners.entries()) {
+      if (botId === undefined || owner.botId === botId) out.push(sid)
+    }
+    return out
+  }
   const chatOf = botId => sessionIdOf(botOf(botId)?.sessionId) ?? botId
   const sessionOfRoom = room => (room === undefined ? undefined : sessionIdOf(room.sessionId) ?? room.id)
   // DSH turns away every step of an archived Session and every task aimed at it, so a
@@ -1760,7 +1870,7 @@ export function install(rt) {
     } catch {
       return
     }
-    const held = [...chatOwners.keys(), ...groupOwners.keys(), ...roomOwners.keys()].filter(id => archived.has(id))
+    const held = [...chatOwners.keys(), ...groupOwners.keys(), ...roomOwners.keys(), ...externalOwners.keys()].filter(id => archived.has(id))
     if (held.length === 0) return
     // A room deleteRoom() is carrying out archives its Sessions BEFORE the room record
     // leaves the state, so an overlapping save() indexes the still-present room and
@@ -1770,7 +1880,7 @@ export function install(rt) {
     // longer fire), and if the deletion itself fails, the room leaves the deleting set
     // and the next save takes the Sessions back out for the retry.
     const isSessionRestorable = (sessionId) => {
-      if (!chatOwners.has(sessionId) && !groupOwners.has(sessionId) && !roomOwners.has(sessionId)) return false
+      if (!chatOwners.has(sessionId) && !groupOwners.has(sessionId) && !roomOwners.has(sessionId) && !externalOwners.has(sessionId)) return false
       const deletingRooms = rt.deletingRooms
       if (deletingRooms instanceof Set && deletingRooms.size > 0) {
         const direct = roomOwners.get(sessionId)
@@ -1801,6 +1911,8 @@ export function install(rt) {
     cacheAffinityRoots.clear()
     groupOwners.clear()
     roomOwners.clear()
+    externalOwners.clear()
+    externalPastOwners.clear()
     pastOwners.clear()
     const indexPast = (segments, owner) => {
       if (!Array.isArray(segments)) return
@@ -1856,6 +1968,64 @@ export function install(rt) {
         if (sid !== undefined) groupOwners.set(sid, { botId, roomId })
       }
     }
+    const hasDesktopOrPastConflict = sid => (
+      chatOwners.has(sid) || taskOwners.has(sid) || groupOwners.has(sid) || roomOwners.has(sid) || pastOwners.has(sid)
+    )
+    const extEntries = state.externalSessions && typeof state.externalSessions === 'object' && !Array.isArray(state.externalSessions)
+      ? Object.entries(state.externalSessions)
+      : []
+    const orderedExtEntries = extEntries
+      .filter(([, rec]) => rec && typeof rec === 'object' && !Array.isArray(rec))
+      .sort((a, b) => {
+        const aArchived = a[1].archivedAt != null ? 1 : 0
+        const bArchived = b[1].archivedAt != null ? 1 : 0
+        if (aArchived !== bArchived) return aArchived - bArchived
+        return (Number(b[1].updatedAt) || 0) - (Number(a[1].updatedAt) || 0)
+      })
+    for (const [key, rec] of orderedExtEntries) {
+      const threadId = sessionIdOf(rec.threadId) ?? sessionIdOf(key)
+      const botId = sessionIdOf(rec.botId)
+      if (threadId === undefined || botId === undefined) continue
+      const role = rec.role === 'sub' ? 'sub' : 'root'
+      const rootWorkId = sessionIdOf(rec.rootWorkId)
+      const pastMeta = { threadId, botId, role, ...(rootWorkId !== undefined ? { rootWorkId } : {}) }
+      const currentSid = sessionIdOf(rec.sessionId)
+      const isArchived = rec.archivedAt != null || botOf(botId) === undefined
+      if (Array.isArray(rec.segments)) {
+        for (const segment of rec.segments) {
+          const segSid = sessionIdOf(segment?.sessionId)
+          if (segSid === undefined || segSid === currentSid) continue
+          if (hasDesktopOrPastConflict(segSid)) {
+            warn('ds-bot: ignoring external segment %s for thread %s: session conflicts with team session', segSid, threadId)
+            continue
+          }
+          if (!externalOwners.has(segSid)) externalPastOwners.set(segSid, pastMeta)
+        }
+      }
+      if (currentSid === undefined) continue
+      if (hasDesktopOrPastConflict(currentSid)) {
+        warn('ds-bot: ignoring external session %s for thread %s: session conflicts with team session', currentSid, threadId)
+        continue
+      }
+      if (isArchived) {
+        if (!externalOwners.has(currentSid)) externalPastOwners.set(currentSid, pastMeta)
+        continue
+      }
+      if (externalOwners.has(currentSid)) {
+        warn('ds-bot: ignoring duplicate external session %s for thread %s', currentSid, threadId)
+        continue
+      }
+      externalOwners.set(currentSid, {
+        threadId,
+        botId,
+        ...(sessionIdOf(rec.callerId) !== undefined ? { callerId: rec.callerId } : {}),
+        ...(sessionIdOf(rec.threadKey) !== undefined ? { threadKey: rec.threadKey } : {}),
+        role,
+        ...(rootWorkId !== undefined ? { rootWorkId } : {}),
+        sessionEpoch: Number.isInteger(rec.sessionEpoch) ? rec.sessionEpoch : 0,
+        ...(Number.isFinite(rec.createdAt) ? { createdAt: rec.createdAt } : {}),
+      })
+    }
     rt.syncScopedTools?.()
     rt.syncJobOwners?.()
     restoreCurrent()
@@ -1869,22 +2039,24 @@ export function install(rt) {
     taskOwners,
     groupOwners,
     roomOwners,
+    externalOwners,
+    externalPastOwners,
     pastOwners,
     get isLocalAgentRef() { return rt.isLocalAgentRef },
   }
   const ownershipTarget = () => (rt.chatOwners !== undefined ? rt : ownershipSource)
   const resolveSession = id => resolveBotSession(ownershipTarget(), id)
-  // The Bot a Session speaks for: its own chat, active task, group Session, or an
+  // The Bot a Session speaks for: its own chat, active task, group Session, external thread, or an
   // earlier segment of any of them.
   const selfOf = (id) => {
     const { kind, botId } = resolveSessionOwnership(ownershipTarget(), id)
-    return (kind === 'chat' || kind === 'group' || kind === 'task' || kind === 'past') ? botId : undefined
+    return (kind === 'chat' || kind === 'group' || kind === 'task' || kind === 'external' || kind === 'past') ? botId : undefined
   }
-  // A Session where the Bot speaks now (own chat, active task, or group member Session),
+  // A Session where the Bot speaks now (own chat, active task, group member Session, or active external thread),
   // as opposed to an archived segment or room relay.
   const isBotSession = (id) => {
     const { kind } = resolveSessionOwnership(ownershipTarget(), id)
-    return kind === 'chat' || kind === 'group' || kind === 'task'
+    return kind === 'chat' || kind === 'group' || kind === 'task' || kind === 'external'
   }
   // Any Session owned by the team (current or archived): Bot chats, active or settled tasks,
   // hidden group member Sessions, group room Sessions, and earlier segments/parts of any of them.
@@ -1978,6 +2150,17 @@ export function install(rt) {
     savedListeners.add(listener)
     return () => savedListeners.delete(listener)
   }
+  const externalRunListeners = new Set()
+  const onExternalRunChanged = (listener) => {
+    externalRunListeners.add(listener)
+    return () => externalRunListeners.delete(listener)
+  }
+  const emitExternalRunChanged = (snapshot) => {
+    if (!snapshot || typeof snapshot !== 'object') return
+    for (const listener of externalRunListeners) {
+      try { listener(snapshot) } catch (error) { warn('ds-bot: external run listener failed: %s', error) }
+    }
+  }
 
   // A question or view card closed without an answer on the card (dismissed, or
   // answered by a message) stays in the chat, read-only: by the Session where it
@@ -2001,11 +2184,12 @@ export function install(rt) {
   }
 
   Object.assign(rt, {
-    state, load, save, refresh, readOnly, hasLoaded, hasExistingTeamData, retireParts, isRetiring, syncReadOnly, waitForRestore, own, onSaved, onAdopted, closeCard,
+    state, load, save, refresh, readOnly, hasLoaded, hasExistingTeamData, retireParts, isRetiring, syncReadOnly, waitForRestore, own, onSaved, onAdopted, onWriteLeaseChanged, onExternalRunChanged, emitExternalRunChanged, closeCard,
     readSegmentNote, readSegmentNoteAsync, preloadSegmentNotes, writeSegmentNote, deleteSegmentNotes,
     teamWriteAccess, teamWriteLease, assertTeamWriteLease,
     botOf, roomOf, isMain, chatOf, sessionOfRoom, selfOf, isBotSession, isTeamSession, resolveSession,
-    chatOwners, taskOwners, groupOwners, roomOwners, pastOwners,
+    chatOwners, taskOwners, groupOwners, roomOwners, externalOwners, externalPastOwners, pastOwners,
+    liveExternalSessionIds, pruneExternalSessions,
     cacheAffinityOf, setCacheAffinity, forgetCacheAffinity,
     groupSessionsOf, hasGroupVaultHistory, roomsOf, dropGroupSession, retireGroupSession, findBot, findRooms, isAdminOf,
   })

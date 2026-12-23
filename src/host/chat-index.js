@@ -989,7 +989,47 @@ export function install(rt) {
 
   const partsOfTask = (botId, taskId) => (typeof rt.partsOfTask === 'function' ? rt.partsOfTask(botId, taskId) : fallbackPartsOfTask(botId, taskId))
 
-  const resolveParts = (botId, askingId, { roomId, taskId } = {}) => {
+  const externalPartsOf = (extThreadId, askingId) => {
+    const thread = rt.state?.externalSessions?.[extThreadId]
+    if (!thread) return []
+    const segs = Array.isArray(thread.segments) ? thread.segments : []
+    const seen = new Set()
+    const parts = []
+    for (let i = 0; i < segs.length; i += 1) {
+      const seg = segs[i]
+      if (!seg?.sessionId || seen.has(seg.sessionId)) continue
+      seen.add(seg.sessionId)
+      parts.push({
+        ...seg,
+        number: parts.length + 1,
+        startedAt: seg.startedAt ?? segs[i - 1]?.endedAt ?? thread.createdAt ?? 0,
+      })
+    }
+    const curId = typeof thread.sessionId === 'string' && thread.sessionId !== '' ? thread.sessionId : askingId
+    if (curId && !seen.has(curId)) {
+      parts.push({
+        sessionId: curId,
+        number: parts.length + 1,
+        startedAt: segs.at(-1)?.endedAt ?? thread.createdAt ?? 0,
+      })
+    }
+    return parts
+  }
+
+  const resolveParts = (botId, askingId, { roomId, taskId, externalThreadId } = {}) => {
+    if (askingId !== undefined && rt.externalPastOwners?.has?.(askingId) === true) return []
+    const liveExt = askingId !== undefined ? rt.externalOwners?.get?.(askingId) : undefined
+    const extId = externalThreadId ?? liveExt?.threadId
+    if (extId !== undefined) {
+      if (roomId !== undefined || taskId !== undefined) return []
+      const thread = rt.state?.externalSessions?.[extId]
+      if (thread !== undefined && thread.botId !== undefined && thread.botId !== botId) return []
+      const fromRt = askingId !== undefined ? rt.partsOfThread?.(botId, askingId) : undefined
+      if (Array.isArray(fromRt) && fromRt.length > 0 && fromRt.every(p => p?.sessionId && (p.sessionId === thread?.sessionId || (thread?.segments ?? []).some(s => s?.sessionId === p.sessionId)))) {
+        return fromRt
+      }
+      return externalPartsOf(extId, askingId)
+    }
     if (taskId !== undefined) return partsOfTask(botId, taskId)
     if (roomId !== undefined) return rt.partsOf(botId, roomId)
     return askingId === undefined ? rt.partsOf(botId) : rt.partsOfThread(botId, askingId)
@@ -998,10 +1038,10 @@ export function install(rt) {
   // Every authorized part, caught up. Asked from the current part, the turn that asks
   // is left out (`hidden`): it is in context, and its own question would match.
   // Parts that fail to index are recorded in `failedParts` so callers can surface a warning.
-  async function indexedParts(botId, askingId, { roomId, taskId, includeTools = false, partNumber } = {}) {
+  async function indexedParts(botId, askingId, { roomId, taskId, externalThreadId, includeTools = false, partNumber } = {}) {
     const index = await openIndex()
     if (index === null || disposed || index !== chatIndex) return { index: null, failedParts: [] }
-    const parts = resolveParts(botId, askingId, { roomId, taskId })
+    const parts = resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     const group = isGroupScope(botId, roomId, taskId)
     const targetParts = Number.isInteger(partNumber)
       ? parts.filter(part => part.number === partNumber)
@@ -1049,9 +1089,11 @@ export function install(rt) {
 
   // Structured archive overview: every part with message/tool/error counts and handoff note
   // status, plus the Bot's own background tasks and joined groups when inspecting own chat.
-  async function overviewOwnChat(botId, { askingId, roomId, taskId } = {}) {
-    const { index, parts: indexed, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, includeTools: true })
-    const parts = indexed ?? resolveParts(botId, askingId, { roomId, taskId })
+  async function overviewOwnChat(botId, { askingId, roomId, taskId, externalThreadId } = {}) {
+    const isExternal = externalThreadId !== undefined
+      || (askingId !== undefined && (rt.externalOwners?.has?.(askingId) === true || rt.externalPastOwners?.has?.(askingId) === true))
+    const { index, parts: indexed, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId, includeTools: true })
+    const parts = indexed ?? resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     const failedSet = new Set(failedParts)
     const partSummaries = parts.map((part) => {
       const msgCap = maxVisibleSeqOf(part, hidden)
@@ -1086,7 +1128,7 @@ export function install(rt) {
     })
     let tasks = []
     let groups = []
-    if (roomId === undefined && taskId === undefined) {
+    if (roomId === undefined && taskId === undefined && !isExternal) {
       const bot = rt.botOf?.(botId)
       if (bot !== undefined) {
         tasks = (bot.tasks ?? [])

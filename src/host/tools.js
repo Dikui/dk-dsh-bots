@@ -222,6 +222,13 @@ export function publicConfigProposal(proposal) {
     requestedBy: proposal.requestedBy,
     sessionId: proposal.sessionId,
     ...(proposal.callId ? { callId: proposal.callId } : {}),
+    ...(proposal.externalContext !== undefined ? { externalContext: { ...proposal.externalContext } } : {}),
+    ...(proposal.runId ? { runId: proposal.runId } : {}),
+    ...(proposal.rootWorkId ? { rootWorkId: proposal.rootWorkId } : {}),
+    ...(proposal.workId ? { workId: proposal.workId } : {}),
+    ...(proposal.threadId ? { threadId: proposal.threadId } : {}),
+    ...(proposal.sessionEpoch !== undefined ? { sessionEpoch: proposal.sessionEpoch } : {}),
+    ...(proposal.logicalAddress ? { logicalAddress: proposal.logicalAddress } : {}),
     changes: Array.isArray(proposal.changes) ? proposal.changes.map(entry => ({ ...entry })) : [],
     ...(Array.isArray(proposal.riskKeys) ? { riskKeys: [...proposal.riskKeys] } : {}),
     riskNote: proposal.riskNote ?? '',
@@ -402,6 +409,43 @@ export function install(rt) {
   const hasCoordDb = () => rt.coordDb != null && !rt.coordDb.isClosed?.()
   const writableCoordDb = () => hasCoordDb() && rt.coordDb.readonly !== true && rt.readOnly?.() === undefined
 
+  const executionContextOf = (exec) => {
+    const sessionId = exec?.agent?.id
+    const isExternalPast = typeof sessionId === 'string' && rt.externalPastOwners?.has?.(sessionId) === true
+    const ext = typeof sessionId === 'string' ? rt.externalOwners?.get?.(sessionId) : undefined
+    const isExternal = ext !== undefined
+    const dbWork = typeof sessionId === 'string' ? rt.resolveWorkForSession?.(sessionId, { ensureForeground: false }) : undefined
+    const turnInfo = typeof sessionId === 'string' ? rt.live?.get?.(sessionId)?.info : undefined
+    const workId = rt.workOf?.(turnInfo) ?? dbWork?.workId
+    const rootWorkId = ext?.rootWorkId ?? dbWork?.rootWorkId ?? dbWork?.root_work_id ?? dbWork?.meta?.rootWorkId ?? (dbWork?.externalRunId ? dbWork.workId : undefined)
+    const threadId = ext?.threadId
+    const sessionEpoch = ext?.sessionEpoch ?? 0
+    const logicalAddress = threadId !== undefined ? (rt.externalAddress?.(threadId) ?? `ext:${threadId}`) : undefined
+    return {
+      sessionId,
+      botId: ext?.botId ?? rt.selfOf?.(sessionId),
+      isExternal,
+      isExternalPast,
+      externalRole: ext?.role,
+      threadId,
+      threadKey: ext?.threadKey ?? rt.state?.externalSessions?.[threadId]?.threadKey,
+      callerId: ext?.callerId ?? rt.state?.externalSessions?.[threadId]?.callerId,
+      sessionEpoch,
+      workId,
+      rootWorkId,
+      logicalAddress,
+    }
+  }
+  const notifyExternalTransition = (rootWorkId) => {
+    if (!rootWorkId || !hasCoordDb()) return
+    try {
+      const transition = rt.coordDb.evaluateExternalRootTransition?.(rootWorkId)
+      if (transition?.changed === true && transition.snapshot) {
+        rt.emitExternalRunChanged?.(transition.snapshot)
+      }
+    } catch { /* best-effort */ }
+  }
+
   const yieldTurn = (exec, reason) => {
     if (typeof rt.yieldToolTurn === 'function') rt.yieldToolTurn(exec, reason)
     else exec.concludeTurn?.()
@@ -455,18 +499,22 @@ export function install(rt) {
     return { error: `No group chat called "${unquote(ref)}" that you can see. Groups: ${groupNames(self)}.` }
   }
 
-  const botLine = (bot, self) => {
+  const botLine = (bot, self, extCtx) => {
     const model = bot.appliedModel ?? bot.model
     const section = sectionNameOf(bot.sectionId)
     const tags = [bot.role, section ? `section "${section}"` : '', model ? `model ${model}` : '', bot.workDir ? `works in ${bot.workDir}` : '', bot.extraDirs?.length ? `also works in ${bot.extraDirs.join(', ')}` : '', rt.isMain(bot.id) ? 'Main Bot' : '', bot.id === self ? 'you' : ''].filter(Boolean).join(', ')
     const job = bot.instructions ? ` — ${bot.instructions.split('\n')[0].slice(0, 120)}` : ''
-    const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id)}`
+    const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id, extCtx?.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId } : undefined)}`
     return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${now}`
   }
-  const listScope = (args, self) => {
+  const listScope = (args, self, extCtx) => {
     const all = Object.values(state.bots)
     const bot = args.bot ? rt.findBot(args.bot) : undefined
     if (args.bot && bot === undefined) return { error: `No Bot named ${args.bot}. Team: ${teamNames()}` }
+    if (extCtx?.isExternal) {
+      if (args.group) return { error: 'External sessions cannot list group chats.' }
+      return { bots: bot ? [bot] : all, rooms: [], none: 'Group chats: hidden in external sessions.' }
+    }
     if (!args.group) {
       const rooms = visibleRooms(self).filter(room => bot === undefined || room.members.includes(bot.id))
       return { bots: bot ? [bot] : all, rooms, none: bot ? `Group chats: ${bot.name} is in none you can see.` : 'Group chats: none you can see.' }
@@ -488,13 +536,15 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      const extCtx = executionContextOf(exec)
+      if (extCtx.isExternalPast) return 'This external session segment is archived.'
       const self = rt.selfOf(exec.agent?.id)
       if (Object.keys(state.bots).length === 0) return 'No Bots yet.'
-      const { bots, rooms, none, error } = listScope(args, self)
+      const { bots, rooms, none, error } = listScope(args, self, extCtx)
       if (error !== undefined) return error
       return [
         'Bots:',
-        ...bots.map(bot => botLine(bot, self)),
+        ...bots.map(bot => botLine(bot, self, extCtx)),
         '',
         rooms.length === 0 ? none : 'Group chats:',
         ...rooms.map(room => roomLine(room, self)),
@@ -602,11 +652,16 @@ export function install(rt) {
   }
 
   // Sends a zero-wake silent note via `rt.coordDb` + `rt.dispatchNote` (D1).
-  async function sendSilentNote({ senderId, senderName, targetId, targetSession, role = 'note', text, files = [], length, workRef, senderAddress, dedupKey }) {
+  async function sendSilentNote({ senderId, senderName, targetId, targetSession, targetAddress, targetWorkId, role = 'note', text, files = [], length, workRef, senderAddress, dedupKey }) {
     const exchangeId = randomUUID()
     const key = dedupKey ?? `${role}:${exchangeId}`
-    const targetAddr = foregroundAddress(targetId)
-    const resolvedSession = targetSession ?? rt.resolveLogicalSession?.(targetAddr) ?? rt.chatOf(targetId)
+    const targetIsExternal = (typeof targetAddress === 'string' && targetAddress.startsWith('ext:'))
+      || (typeof targetSession === 'string' && (rt.externalOwners?.has?.(targetSession) === true || rt.externalPastOwners?.has?.(targetSession) === true))
+    if (targetIsExternal && (typeof targetAddress !== 'string' || !targetAddress.startsWith('ext:'))) {
+      return undefined
+    }
+    const targetAddr = targetIsExternal ? targetAddress : foregroundAddress(targetId)
+    const resolvedSession = targetSession ?? (targetIsExternal ? undefined : (rt.resolveLogicalSession?.(targetAddr) ?? rt.chatOf(targetId)))
     const header = role === 'cancelled'
       ? `[Work${workRef ? ` #${workRef}` : ''} cancelled by ${senderName} · no reply needed]`
       : role === 'stopped'
@@ -645,7 +700,8 @@ export function install(rt) {
       }
       return true
     }
-    const fgWork = writableCoordDb() && hasLiveWriteLease() ? rt.ensureForegroundWorkForBot?.(targetId) : undefined
+    const fgWork = !targetIsExternal && writableCoordDb() && hasLiveWriteLease() ? rt.ensureForegroundWorkForBot?.(targetId) : undefined
+    const noteWorkId = targetIsExternal ? targetWorkId : fgWork?.workId
     const notePayload = {
       role,
       text,
@@ -660,9 +716,9 @@ export function install(rt) {
     }
     if (typeof rt.dispatchNote === 'function') {
       const dispatchResult = await rt.dispatchNote(targetAddr, message, {
-        ...(fgWork ? { workId: fgWork.workId } : {}),
+        ...(noteWorkId ? { workId: noteWorkId } : {}),
         ...(resolvedSession ? { sessionId: resolvedSession } : {}),
-        senderAddress: senderAddress ?? (senderId ? foregroundAddress(senderId) : 'system:user'),
+        senderAddress: senderAddress ?? (targetIsExternal ? 'system:external' : (senderId ? foregroundAddress(senderId) : 'system:user')),
         senderBotId: senderId,
         dedupKey: key,
         idempotencyKey: key,
@@ -724,6 +780,21 @@ export function install(rt) {
       error.delivered = false
       throw error
     }
+    if (targetIsExternal) {
+      if (noteWorkId && writableCoordDb()) {
+        rt.coordDb.receiveMessage({
+          workId: noteWorkId,
+          kind: 'note',
+          dedupKey: key,
+          senderAddress: senderAddress ?? 'system:external',
+          senderBotId: senderId,
+          bodyPreview: oneLine(text, 400),
+          payload: notePayload,
+          wake: false,
+        })
+      }
+      return exchangeId
+    }
     if (fgWork !== undefined) {
       rt.coordDb.receiveMessage({
         workId: fgWork.workId,
@@ -751,16 +822,18 @@ export function install(rt) {
   }
 
   // Dispatches a delegated work request in a single atomic SQLite transaction + `rt.kickScheduler()`.
-  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request }) {
-    const status = rt.statusOf(target.id)
+  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request, externalContext }) {
+    const isExternal = externalContext?.isExternal === true
+    const status = isExternal ? 'idle' : rt.statusOf(target.id)
     const long = await rt.attachLong(text, `Work from ${sender.name}.txt`)
     if (long === undefined) {
       if (request !== undefined) request.unsent = true
       return tooLong(text)
     }
     const exchangeId = randomUUID()
-    const senderReturn = rt.returnAddress?.({ sessionId: fromSessionId, fromPart, botId: sender.id, workId: parentWorkId })
-      ?? foregroundAddress(sender.id)
+    const senderReturn = isExternal
+      ? externalContext.logicalAddress
+      : (rt.returnAddress?.({ sessionId: fromSessionId, fromPart, botId: sender.id, workId: parentWorkId }) ?? foregroundAddress(sender.id))
 
     const markUnsent = (err) => {
       if (err && typeof err === 'object' && err.requestOutcome === undefined) {
@@ -769,6 +842,19 @@ export function install(rt) {
       return err
     }
     const transientDispatchError = error => error?.code === 'EIO' || error?.code === 'coordination/dispatch-timeout' || error?.code === 'session/activation-timeout'
+
+    if (isExternal) {
+      if (toUser) throw markUnsent(new Error('External sessions cannot delegate with deliver_to="user".'))
+      if (!writableCoordDb() || typeof rt.kickScheduler !== 'function') {
+        throw markUnsent(new Error('Coordination database is unavailable; refusing external delegation.'))
+      }
+      if (rt.isMain?.(target.id) === true) {
+        throw markUnsent(new Error(`Not sent: Main Bot ${target.name} cannot participate in external delegated runs.`))
+      }
+      if (externalContext.rootWorkId && rt.coordDb.isExternalRootStoppingOrTerminal?.(externalContext.rootWorkId) === true) {
+        throw markUnsent(new Error('Not sent: this external run is stopping or finished.'))
+      }
+    }
 
     if (writableCoordDb() && typeof rt.kickScheduler === 'function') {
       if (toUser) {
@@ -877,7 +963,7 @@ export function install(rt) {
         return `Delegated to ${target.name}. It will answer the user in its own chat; nothing comes back to you, so point the user to ${target.name}'s chat instead of relaying.`
       }
 
-      const targetChat = rt.chatOf(target.id)
+      const targetChat = isExternal ? undefined : rt.chatOf(target.id)
       let created
       try {
         created = rt.openCall({
@@ -887,8 +973,9 @@ export function install(rt) {
           calleeBotId: target.id,
           returnAddr: senderReturn,
           title: text,
-          imOrigin,
+          imOrigin: isExternal ? undefined : imOrigin,
           sessionId: targetChat,
+          ...(isExternal ? { deferSessionBind: true } : {}),
           priority: when === 'queue' ? 'background' : 'interactive',
           initialMessage: {
             dedupKey: request?.dedupKey ?? `call:${exchangeId}:request`,
@@ -918,6 +1005,18 @@ export function install(rt) {
           meta: { ...(fromPart ? { fromPart } : {}), when },
         })
       } catch (error) {
+        if (error?.code === 'coordination/external_main_forbidden') {
+          if (request !== undefined) request.unsent = true
+          refuse(`Not sent: Main Bot ${target.name} cannot participate in external delegated runs.`)
+        }
+        if (error?.code === 'coordination/external_group_forbidden') {
+          if (request !== undefined) request.unsent = true
+          refuse('Not sent: external runs cannot delegate into group chats.')
+        }
+        if (error?.code === 'coordination/stopping') {
+          if (request !== undefined) request.unsent = true
+          refuse('Not sent: this external run is stopping or finished.')
+        }
         if (error?.code === 'coordination/wait_cycle') {
           if (request !== undefined) request.unsent = true
           refuse(`Not sent: ${target.name} is already waiting on your work chain. Finish your work and reply, or use ask_back to ask a blocking question.`)
@@ -929,7 +1028,54 @@ export function install(rt) {
         throw error
       }
 
-      const boundSessionId = targetChat
+      if (isExternal) {
+        if (rt.isMain?.(target.id) === true || rt.deletingBots?.has?.(target.id) === true || !rt.botOf?.(target.id)) {
+          rt.dropWork?.(created.workId)
+          throw markUnsent(new Error(`Not sent: ${target.name} is unavailable or became a Main Bot.`))
+        }
+        if (externalContext.rootWorkId && rt.coordDb?.isExternalRootStoppingOrTerminal?.(externalContext.rootWorkId) === true) {
+          rt.dropWork?.(created.workId)
+          throw markUnsent(new Error('Not sent: this external run is stopping or finished.'))
+        }
+        const subThreadId = created.externalThreadId ?? `sub:${created.workId}`
+        let subSessionId
+        if (typeof rt.createSession === 'function') {
+          subSessionId = await rt.createSession(`${target.name} (ext sub)`, { dir: target.workDir })
+          const now = Date.now()
+          const extSessions = (state.externalSessions && typeof state.externalSessions === 'object')
+            ? state.externalSessions
+            : (state.externalSessions = {})
+          extSessions[subThreadId] = {
+            threadId: subThreadId,
+            botId: target.id,
+            callerId: externalContext.callerId ?? '',
+            threadKey: subThreadId,
+            role: 'sub',
+            rootWorkId: externalContext.rootWorkId,
+            sessionId: subSessionId,
+            sessionEpoch: 1,
+            segments: [],
+            createdAt: now,
+            updatedAt: now,
+          }
+          rt.externalOwners?.set?.(subSessionId, {
+            threadId: subThreadId,
+            botId: target.id,
+            callerId: externalContext.callerId ?? '',
+            threadKey: subThreadId,
+            role: 'sub',
+            rootWorkId: externalContext.rootWorkId,
+            sessionEpoch: 1,
+            createdAt: now,
+          })
+        }
+        if (subSessionId) {
+          rt.coordDb?.rebindSession?.(created.workId, subSessionId)
+        }
+        notifyExternalTransition(externalContext.rootWorkId)
+      }
+
+      const boundSessionId = isExternal ? (rt.coordDb?.getWork?.(created.workId)?.sessionId ?? undefined) : targetChat
 
       try {
         await rt.recordPairExchange?.({
@@ -1013,8 +1159,8 @@ export function install(rt) {
         asker ? `When you have handed on everything, end your turn: each completed sub-work brings you back, and your answer goes to ${asker} once all of it is back.` : '',
       ].filter(Boolean)
       const out = [sent, ...notes].join(' ')
-      const chat = rt.chatOf(target.id)
-      const elsewhere = activeSessions(target.id).running.filter(sessionId => sessionId !== chat)
+      const chat = isExternal ? undefined : rt.chatOf(target.id)
+      const elsewhere = isExternal ? [] : activeSessions(target.id).running.filter(sessionId => sessionId !== chat)
       if (elsewhere.length === 0) return out
       const stop = rt.isMain(sender.id) ? ' If it must not go on there, use stop_bot.' : ''
       return `${out} This request does not reach its work in ${elsewhere.map(whereOf).join(' and ')}.${stop}`
@@ -1066,6 +1212,15 @@ export function install(rt) {
     await rt.load()
     const resolved = rt.resolveWork?.(id)
     if (resolved === undefined) return false
+    const extRoot = resolved.dbWork?.originKind === 'external'
+      ? (resolved.dbWork.rootWorkId ?? resolved.dbWork.meta?.rootWorkId ?? (resolved.dbWork.externalRunId ? resolved.dbWork.workId : undefined))
+      : undefined
+    if (extRoot && typeof rt.cancelExternalRun === 'function') {
+      const rootRow = rt.coordDb?.getWork?.(extRoot)
+      const runId = rootRow?.externalRunId ?? rootRow?.external_run_id ?? resolved.dbWork?.externalRunId
+      await rt.cancelExternalRun({ runId, rootWorkId: extRoot, reason })
+      return true
+    }
     const snapshot = rt.cancelWork?.(resolved.id, { by: 'user', reason, cascadeChildren: true })
     if (snapshot === undefined) return false
     await rt.abortWorkExecution?.(snapshot, { reason, by: 'user' }).catch(() => {})
@@ -1074,6 +1229,8 @@ export function install(rt) {
         senderName: 'The user',
         targetId: snapshot.to,
         targetSession: snapshot.toSession,
+        targetAddress: snapshot.logicalAddress,
+        targetWorkId: snapshot.id,
         role: 'cancelled',
         text: reason,
         workRef: snapshot.ref,
@@ -1111,6 +1268,8 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      const extCtx = executionContextOf(exec)
+      if (extCtx.isExternalPast) return 'This external session segment is archived.'
       const sender = callerBot(exec)
       if (sender === undefined) return 'Only Bots on the team can use delegate_work.'
       const target = rt.findBot(args.to)
@@ -1125,15 +1284,27 @@ export function install(rt) {
       if (taskRoomId !== undefined) {
         refuse('Group background task sessions have been retired. Use delegate_work from the active group chat to assign work to a member.')
       }
-      const room = rt.roomOf(rt.groupOwners.get(exec.agent?.id)?.roomId)
+      const room = extCtx.isExternal ? undefined : rt.roomOf(rt.groupOwners.get(exec.agent?.id)?.roomId)
       const deliverTo = args.deliver_to === 'user' || args.reply_to === 'user' ? 'user' : 'me'
+      if (extCtx.isExternal) {
+        if (deliverTo === 'user') refuse('External sessions cannot delegate with deliver_to="user".')
+        if (!writableCoordDb()) refuse('Coordination database is unavailable; refusing external delegation.')
+        if (rt.isMain?.(target.id) === true) {
+          refuse(`Not sent: Main Bot ${target.name} cannot participate in external delegated runs.`)
+        }
+        if (!extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true) {
+          refuse('Not sent: this external run is stopping or finished.')
+        }
+      }
       const when = args.when === 'queue' ? 'queue' : 'now'
       const trigger = rt.live.get(exec.agent?.id)?.info
       const resultRef = trigger?.resultRef ?? (trigger?.role === 'reply' ? trigger.workRef ?? rt.workRefOf?.(trigger.replyTo) ?? trigger.replyTo : undefined)
       const followUp = String(args.follow_up_to ?? '').trim().replace(/^#/, '').toUpperCase()
       const request = name === '' ? undefined : rt.requestIdentity({
         caller: sender.id,
-        context: room === undefined ? 'chat' : `room:${room.id}`,
+        context: extCtx.isExternal
+          ? `ext:${extCtx.threadId}:${extCtx.rootWorkId}`
+          : (room === undefined ? 'chat' : `room:${room.id}`),
         name,
         payload: {
           to: target.id,
@@ -1199,9 +1370,11 @@ export function install(rt) {
       if (rt.upstreamOf(works).has(target.id)) return upstreamRefusal(exec, sender, target, text.trim(), { reply_to: deliverTo, when })
       const send = async () => {
         const toUser = deliverTo === 'user'
-        const parentWorkId = toUser ? undefined : (works[0] ?? rt.resolveWorkForSession?.(exec.agent?.id)?.workId)
-        const imOrigin = !toUser ? callerImOrigin(exec) : undefined
-        const fromPart = callerPart(exec).fromPart
+        const parentWorkId = extCtx.isExternal
+          ? extCtx.workId
+          : (toUser ? undefined : (works[0] ?? rt.resolveWorkForSession?.(exec.agent?.id)?.workId))
+        const imOrigin = !toUser && !extCtx.isExternal ? callerImOrigin(exec) : undefined
+        const fromPart = extCtx.isExternal ? undefined : callerPart(exec).fromPart
         return dispatchDelegation({
           sender,
           target,
@@ -1214,6 +1387,7 @@ export function install(rt) {
           toUser,
           when,
           request,
+          ...(extCtx.isExternal ? { externalContext: extCtx } : {}),
         })
       }
       return request === undefined ? await send() : answer(await rt.admitRequest(request, send))
@@ -1230,6 +1404,8 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      const extCtx = executionContextOf(exec)
+      if (extCtx.isExternalPast) return 'This external session segment is archived.'
       const sender = callerBot(exec)
       if (sender === undefined) return 'Only Bots on the team can use ask_back.'
       const question = String(args.question ?? '').trim()
@@ -1239,13 +1415,22 @@ export function install(rt) {
       const resolved = explicit !== undefined
         ? rt.resolveWork?.(explicit)
         : (() => {
-            const active = rt.workOf?.(turn?.info) ?? rt.resolveWorkForSession?.(exec.agent?.id, { ensureForeground: false })?.workId
+            const active = extCtx.isExternal ? extCtx.workId : (rt.workOf?.(turn?.info) ?? rt.resolveWorkForSession?.(exec.agent?.id, { ensureForeground: false })?.workId)
             return active ? rt.resolveWork?.(active) : undefined
           })()
       if (resolved === undefined) {
         const closed = explicit !== undefined ? rt.closedWorkOf?.(explicit) : undefined
         if (closed !== undefined) refuse(`Work #${closed.ref ?? closed.id} is already ${closed.status}; you cannot ask back on a closed work.`)
         refuse('No open delegated work found for this turn.')
+      }
+      if (extCtx.isExternal) {
+        if (!extCtx.workId || resolved.id !== extCtx.workId) {
+          refuse('In an external run, ask_back may only be called for the active child work of this turn.')
+        }
+        const resolvedRoot = resolved.dbWork?.rootWorkId ?? resolved.dbWork?.meta?.rootWorkId
+        if (resolved.dbWork?.originKind !== 'external' || resolvedRoot !== extCtx.rootWorkId) {
+          refuse('Work does not belong to this external run.')
+        }
       }
       if (resolved.work.to !== sender.id) refuse(`Work #${resolved.work.ref ?? resolved.id} is not assigned to you.`)
       const caller = rt.botOf(resolved.work.from)
@@ -1255,6 +1440,7 @@ export function install(rt) {
       if (long === undefined) return tooLong(body)
       const askExchangeId = randomUUID()
       const outcome = rt.askBackWork?.(resolved.id, question, {
+        ...(extCtx.isExternal ? { expectedContext: { isExternal: true, externalRootWorkId: extCtx.rootWorkId, activeWorkId: extCtx.workId } } : {}),
         bodyPreview: oneLine(body, 400),
         payload: {
           role: 'ask_back',
@@ -1309,6 +1495,8 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      const extCtx = executionContextOf(exec)
+      if (extCtx.isExternalPast) return 'This external session segment is archived.'
       const sender = callerBot(exec)
       if (sender === undefined) return 'Only Bots on the team can use answer_work.'
       const answerText = String(args.answer ?? '').trim()
@@ -1321,7 +1509,7 @@ export function install(rt) {
       } else if (turn?.info?.askWork !== undefined) {
         resolved = rt.resolveWork?.(turn.info.askWork)
       } else {
-        const waiting = rt.needInputWorksFor?.(sender.id) ?? []
+        const waiting = rt.needInputWorksFor?.(sender.id, extCtx.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId, parentWorkId: extCtx.workId } : undefined) ?? []
         if (waiting.length === 1) resolved = waiting[0]
         else if (waiting.length > 1) refuse(`Multiple works need your answer (${waiting.map(item => `#${item.work.ref ?? item.id}`).join(', ')}); pass work_id.`)
       }
@@ -1329,6 +1517,20 @@ export function install(rt) {
         const closed = explicit !== undefined ? rt.closedWorkOf?.(explicit) : undefined
         if (closed !== undefined) refuse(`Work #${closed.ref ?? closed.id} is already ${closed.status}; do not reply to a closed work.`)
         refuse('No work is currently waiting for your answer.')
+      }
+      if (extCtx.isExternal) {
+        const resolvedRoot = resolved.dbWork?.rootWorkId ?? resolved.dbWork?.meta?.rootWorkId
+        if (resolved.dbWork?.originKind !== 'external' || resolvedRoot !== extCtx.rootWorkId) {
+          refuse(`Work #${resolved.work.ref ?? resolved.id} does not belong to this external run.`)
+        }
+        if (resolved.work.parent !== extCtx.workId) {
+          refuse(`Work #${resolved.work.ref ?? resolved.id} is not a direct child of this turn.`)
+        }
+        if (rt.coordDb?.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true) {
+          refuse('This external run is stopping or finished.')
+        }
+      } else if (resolved.dbWork?.originKind === 'external') {
+        refuse(`Work #${resolved.work.ref ?? resolved.id} belongs to an external run and cannot be answered from here.`)
       }
       if (resolved.work.from !== sender.id) refuse(`Work #${resolved.work.ref ?? resolved.id} was not delegated by you.`)
       if (resolved.work.state !== 'need_input') {
@@ -1339,11 +1541,14 @@ export function install(rt) {
       const body = absoluteLinks(answerText, rt.sessionFolder?.(exec.agent?.session ?? exec.agent))
       const long = await rt.attachLong(body, `Answer from ${sender.name}.txt`)
       if (long === undefined) return tooLong(body)
-      const senderAddr = rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id }) ?? foregroundAddress(sender.id)
+      const senderAddr = extCtx.isExternal
+        ? extCtx.logicalAddress
+        : (rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id }) ?? foregroundAddress(sender.id))
       const answerExchangeId = randomUUID()
       const outcome = rt.answerWork?.(resolved.id, long.text, {
         senderBotId: sender.id,
         senderAddress: senderAddr,
+        ...(extCtx.isExternal ? { expectedContext: { isExternal: true, externalRootWorkId: extCtx.rootWorkId, parentWorkId: extCtx.workId } } : {}),
         payload: {
           role: 'answer',
           work: resolved.id,
@@ -1427,16 +1632,32 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      const extCtx = executionContextOf(exec)
+      if (extCtx.isExternalPast) return 'This external session segment is archived.'
       const sender = callerBot(exec)
       if (sender === undefined) return 'Only Bots on the team can use cancel_work.'
       const key = String(args.target ?? '').trim()
       if (key === '') return 'Specify a work ref (e.g. W1) or Bot name to cancel.'
       const reason = String(args.reason ?? '').trim()
+      if (extCtx.isExternal && rt.coordDb?.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true) {
+        return 'This external run is stopping or finished.'
+      }
       const byRef = rt.resolveWork?.(key)
       let matches = []
       if (byRef !== undefined) {
-        if (byRef.work.from !== sender.id && !rt.isMain(sender.id)) {
-          refuse(`Only ${rt.botOf(byRef.work.from)?.name ?? 'the caller'} or a Main Bot can cancel work #${byRef.work.ref ?? byRef.id}.`)
+        if (extCtx.isExternal) {
+          const resolvedRoot = byRef.dbWork?.rootWorkId ?? byRef.dbWork?.meta?.rootWorkId
+          if (byRef.dbWork?.originKind !== 'external' || resolvedRoot !== extCtx.rootWorkId
+            || byRef.work.from !== sender.id || byRef.work.parent !== extCtx.workId) {
+            refuse(`Work #${byRef.work.ref ?? byRef.id} is not a direct child work you can cancel in this external run.`)
+          }
+        } else {
+          if (byRef.dbWork?.originKind === 'external') {
+            refuse(`Work #${byRef.work.ref ?? byRef.id} belongs to an external run and cannot be cancelled from here.`)
+          }
+          if (byRef.work.from !== sender.id && !rt.isMain(sender.id)) {
+            refuse(`Only ${rt.botOf(byRef.work.from)?.name ?? 'the caller'} or a Main Bot can cancel work #${byRef.work.ref ?? byRef.id}.`)
+          }
         }
         matches = [byRef]
       } else {
@@ -1444,19 +1665,30 @@ export function install(rt) {
         if (closed !== undefined) return `Work #${closed.ref ?? closed.id} is already ${closed.status}; nothing left to cancel.`
         const bot = rt.findBot(key)
         if (bot === undefined) return `No open work or Bot named "${key}".`
-        matches = rt.openWorksBetween?.(sender.id, bot.id) ?? []
-        if (matches.length === 0 && rt.isMain(sender.id) && hasCoordDb()) {
+        matches = rt.openWorksBetween?.(
+          sender.id,
+          bot.id,
+          extCtx.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId, parentWorkId: extCtx.workId } : undefined,
+        ) ?? []
+        if (!extCtx.isExternal && matches.length === 0 && rt.isMain(sender.id) && hasCoordDb()) {
           matches = rt.coordDb.listWorks({ botId: bot.id, activeOnly: true, limit: 100 })
-            .filter(w => w.kind !== 'foreground' && w.originKind !== 'request_dedup')
+            .filter(w => w.kind !== 'foreground' && w.originKind !== 'request_dedup' && w.originKind !== 'external')
             .map(w => rt.resolveWork?.(w.workId))
             .filter(Boolean)
         }
         if (matches.length === 0) return `No open delegated work for ${bot.name}; nothing to cancel (do not send a wrap-up request).`
       }
       const cancelledRefs = []
-      const senderAddr = rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id })
+      const senderAddr = extCtx.isExternal
+        ? extCtx.logicalAddress
+        : rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id })
       for (const item of matches) {
-        const snapshot = rt.cancelWork?.(item.id, { by: sender.id, reason, cascadeChildren: true })
+        const snapshot = rt.cancelWork?.(item.id, {
+          by: sender.id,
+          reason,
+          cascadeChildren: true,
+          ...(extCtx.isExternal ? { expectedContext: { isExternal: true, externalRootWorkId: extCtx.rootWorkId, parentWorkId: extCtx.workId, byBotId: sender.id } } : {}),
+        })
         if (snapshot === undefined) continue
         cancelledRefs.push(snapshot.ref ? `#${snapshot.ref}` : snapshot.id)
         await rt.abortWorkExecution?.(snapshot, { reason, by: sender.id }).catch(() => {})
@@ -1468,6 +1700,8 @@ export function install(rt) {
             senderAddress: senderAddr,
             targetId: snapshot.to,
             targetSession: snapshot.toSession,
+            targetAddress: snapshot.logicalAddress,
+            targetWorkId: snapshot.id,
             role: 'cancelled',
             text: note,
             workRef: snapshot.ref,
@@ -2029,6 +2263,9 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      if (rt.externalOwners?.has?.(exec.agent?.id) === true || rt.externalPastOwners?.has?.(exec.agent?.id) === true) {
+        return 'External sessions cannot post to group chats.'
+      }
       const self = rt.selfOf(exec.agent?.id)
       const sender = rt.botOf(self)
       if (sender === undefined) return 'Only Bots on the team can use post_to_group.'
@@ -2175,13 +2412,20 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const sessionId = exec.agent?.id
+      if (rt.externalPastOwners?.has?.(sessionId) === true) {
+        return 'This external session segment is archived and cannot propose config changes.'
+      }
+      const extOwner = rt.externalOwners?.get?.(sessionId)
+      if (extOwner !== undefined && extOwner.role !== 'root') {
+        return 'Sub-delegated external sessions cannot show config approval cards directly. Report back to your parent session.'
+      }
       if (rt.taskOwners?.has(sessionId)) {
         return 'Background tasks cannot show config approval cards directly. Report back to your own chat so it can call propose_bot_config for the user.'
       }
       if (rt.groupOwners.get(sessionId) !== undefined) {
         return 'Config approval cards only work in your own chat.'
       }
-      if (!rt.chatOwners.has(sessionId)) {
+      if (!extOwner && !rt.chatOwners.has(sessionId)) {
         return 'Only Bots on the team can use propose_bot_config.'
       }
       const self = rt.selfOf(sessionId)
@@ -2284,18 +2528,73 @@ export function install(rt) {
           })
         }
         const riskKeys = buildConfigRiskKeys(diff)
+        const proposalId = randomUUID()
+        const extCtx = extOwner !== undefined ? executionContextOf(exec) : undefined
+        const extRootWork = extCtx?.rootWorkId && hasCoordDb() ? rt.coordDb.getWork?.(extCtx.rootWorkId) : undefined
+        const extRunId = extRootWork?.externalRunId ?? extRootWork?.external_run_id ?? rt.state?.externalSessions?.[extCtx?.threadId]?.runId ?? null
+        const externalMeta = extCtx !== undefined
+          ? {
+              runId: extRunId,
+              rootWorkId: extCtx.rootWorkId,
+              workId: extCtx.workId ?? extCtx.rootWorkId,
+              threadId: extCtx.threadId,
+              sessionEpoch: extCtx.sessionEpoch,
+              logicalAddress: extCtx.logicalAddress,
+              externalContext: {
+                runId: extRunId,
+                rootWorkId: extCtx.rootWorkId,
+                rootBotId: extRootWork?.botId ?? caller.id,
+                callerName: extCtx.callerId ?? '',
+                threadId: extCtx.threadId,
+                threadKey: extCtx.threadKey ?? '',
+                isSubDelegation: false,
+              },
+            }
+          : undefined
+        if (extCtx !== undefined && (!writableCoordDb() || !extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true)) {
+          return 'Could not propose config change: this external run is stopping or coordination storage is unavailable.'
+        }
         const proposal = {
-          id: randomUUID(),
+          id: proposalId,
           botId: target.id,
           requestedBy: caller.id,
           sessionId,
           ...(exec.callId ? { callId: exec.callId } : {}),
+          ...(externalMeta ?? {}),
           changes: diff,
           riskKeys,
           riskNote: riskKeys.join(' '),
           reason,
           status: 'pending',
           createdAt: Date.now(),
+        }
+        if (extCtx !== undefined && writableCoordDb()) {
+          rt.coordDb.addWait({
+            waitId: `wt_cfg_${proposalId}`,
+            workId: extCtx.workId ?? extCtx.rootWorkId,
+            kind: 'approval',
+            targetId: `config_proposal:${proposalId}`,
+            required: true,
+            meta: {
+              kind: 'config_proposal',
+              proposalId,
+              botId: target.id,
+              requestedBy: caller.id,
+              sessionId,
+              sessionEpoch: extCtx.sessionEpoch,
+              runId: extRunId,
+              rootWorkId: extCtx.rootWorkId,
+              workId: extCtx.workId ?? extCtx.rootWorkId,
+              threadId: extCtx.threadId,
+              logicalAddress: extCtx.logicalAddress,
+              externalContext: externalMeta.externalContext,
+              decision: null,
+              targetRevision: rt.state?.revision ?? 0,
+              applyProgress: 'pending',
+              at: proposal.createdAt,
+            },
+          })
+          notifyExternalTransition(extCtx.rootWorkId)
         }
         const storeMap = (state.configProposals && typeof state.configProposals === 'object' && !Array.isArray(state.configProposals))
           ? state.configProposals
@@ -2340,10 +2639,15 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const id = exec.agent?.id
+      if (rt.externalPastOwners?.has?.(id) === true) return 'This external session segment is archived.'
+      const extOwner = rt.externalOwners?.get?.(id)
+      if (extOwner !== undefined && extOwner.role !== 'root') {
+        return 'Sub-delegated external sessions cannot call ask_user directly. Return your question to your parent session.'
+      }
       if (rt.taskOwners?.has(id)) return 'Background tasks cannot show question cards directly. Put the question in your reply so it goes back to your own chat, where you can ask the user and start a follow-up task if needed.'
       const owner = rt.groupOwners.get(id)
       if (owner !== undefined) return 'Question cards only work in your own chat. In a group, ask in your message instead.'
-      if (owner === undefined && !rt.chatOwners.has(id)) return `Only Bots on the team can use ask_user. Use ${BLOCKING_QUESTION_TOOL} if it is available in this session, or ask the user in your reply.`
+      if (!extOwner && owner === undefined && !rt.chatOwners.has(id)) return `Only Bots on the team can use ask_user. Use ${BLOCKING_QUESTION_TOOL} if it is available in this session, or ask the user in your reply.`
       args = rt.redactGroupVault?.(id, args) ?? args
       const options = (Array.isArray(args.options) ? args.options : [])
         .map(option => (typeof option === 'string' ? { label: option } : option ?? {}))
@@ -2354,6 +2658,51 @@ export function install(rt) {
         .filter(option => option.label !== '')
         .slice(0, 6)
       if (options.length === 0) return 'Give at least one option.'
+      if (extOwner !== undefined) {
+        if (!writableCoordDb()) return 'Coordination database is unavailable; cannot wait for user input.'
+        const extCtx = executionContextOf(exec)
+        if (!extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true) {
+          return 'This external run is stopping or finished.'
+        }
+        const qId = randomUUID()
+        const questionText = String(args.question ?? '').trim()
+        const detailText = args.detail ? String(args.detail).trim() : undefined
+        rt.coordDb.transaction(() => {
+          const openQuestions = rt.coordDb.listWaits?.({ workId: extCtx.rootWorkId, kind: 'user_question', status: 'open', limit: 20 }) ?? []
+          for (const prev of openQuestions) {
+            rt.coordDb.resolveWait({
+              waitId: prev.waitId,
+              status: 'cancelled',
+              resolution: { reason: 'superseded', supersededBy: qId },
+            })
+          }
+          rt.coordDb.addWait({
+            waitId: `wt_q_${qId}`,
+            workId: extCtx.rootWorkId,
+            kind: 'user_question',
+            targetId: `question:${qId}`,
+            required: true,
+            meta: {
+              cardKind: 'question',
+              questionId: qId,
+              question: questionText,
+              ...(detailText ? { detail: detailText } : {}),
+              options,
+              multiSelect: args.multiSelect === true,
+              allowCustom: args.allowCustom === true,
+              sessionId: id,
+              sessionEpoch: extCtx.sessionEpoch,
+              threadId: extCtx.threadId,
+              rootWorkId: extCtx.rootWorkId,
+              callId: exec.callId ?? null,
+              version: 1,
+            },
+          })
+        })
+        notifyExternalTransition(extCtx.rootWorkId)
+        yieldTurn(exec, 'waiting_user_question')
+        return 'Your question was sent to the external caller; your turn is paused until answer_input arrives.'
+      }
       const prevQuestion = rt.own(state.questions, id)
       if (prevQuestion !== undefined && ((prevQuestion.callSessionId ?? id) !== id || prevQuestion.callId !== exec.callId)) {
         rt.closeCard(id, prevQuestion, 'dismissed')
@@ -4342,6 +4691,11 @@ export function install(rt) {
       zh = `是否从 ${who} 移除“${name}”？`
     }
     if (exec.signal?.aborted) return 'Cancelled. Nothing changed.'
+    const preSessionId = exec.agent?.id
+    const preExt = typeof preSessionId === 'string' ? rt.externalOwners?.get?.(preSessionId) : undefined
+    const preExtEpoch = preExt?.sessionEpoch ?? 0
+    const preExtRoot = preExt?.rootWorkId
+    const preLease = rt.teamWriteLease?.()
     let outcome
     try {
       outcome = await rt.requestActionApproval?.({
@@ -4353,6 +4707,22 @@ export function install(rt) {
     if (outcome !== 'allowed-once') {
       const reason = outcome === 'rejected' ? 'The user rejected this change.' : 'User confirmation is unavailable.'
       return `${reason} Nothing changed. The user can manage capabilities in Settings → Tools → Capabilities or the Bot’s settings.`
+    }
+    if (preExt !== undefined) {
+      const liveExt = rt.externalOwners?.get?.(preSessionId)
+      if (!liveExt || liveExt.threadId !== preExt.threadId || liveExt.rootWorkId !== preExtRoot || (liveExt.sessionEpoch ?? 0) !== preExtEpoch) {
+        return 'The external session rotated during approval. Nothing changed.'
+      }
+      if (preExtRoot && hasCoordDb() && rt.coordDb.isExternalRootStoppingOrTerminal?.(preExtRoot) === true) {
+        return 'This external run is stopping or finished. Nothing changed.'
+      }
+    }
+    if (preLease !== undefined && typeof rt.assertTeamWriteLease === 'function') {
+      try {
+        rt.assertTeamWriteLease(preLease, 'capability-change')
+      } catch {
+        return 'The host write lease changed during approval. Nothing changed.'
+      }
     }
     if (rt.botOf(caller.id) !== caller || (args.bot && rt.findBot(args.bot) !== target) || rt.own(state.capabilities.items, name) !== previous) {
       return 'The Bot or capability changed during approval. Nothing changed.'

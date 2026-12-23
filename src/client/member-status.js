@@ -276,10 +276,11 @@ const whoMeta = (bot, at) => h('span', { className: 'bt-mw-head' },
 
 // Answering here resolves the request and withdraws the Bot's own DSH card,
 // so group, task and own-chat approvals all get buttons.
-export function ApprovalCard({ approval, bot, actions, showBot = false, readOnly = false }) {
+export function ApprovalCard({ approval, bot, actions, roster = null, showBot = false, readOnly = false }) {
   return h(ToolApprovalCard, {
     approval,
     actions,
+    roster,
     readOnly,
     className: 'bt-approval-fill',
     icon: showBot ? h(BotMark, { bot, size: 18, state: 'alert' }) : null,
@@ -391,13 +392,13 @@ function approvalSummary(approvals) {
 
 // The approval row and expandable cards rendered inside the top header island
 // (for a group chat or a Bot with background-task approvals).
-export function ApprovalIslandPod({ approvals, open, room, targetId = room?.id, actions, readOnly = false }) {
+export function ApprovalIslandPod({ approvals, open, room, targetId = room?.id, actions, roster = null, readOnly = false }) {
   const hasApprovals = Boolean(approvals && approvals.length > 0)
   const panelSlot = useIslandExit(hasApprovals && open, hasApprovals
     ? h('div', { className: 'bt-apv-panel', role: 'region', 'aria-label': t('Waiting for your approval') },
         approvals.map(item => (item.kind === 'computer-app'
           ? h(ComputerAppApprovalCard, { key: `c:${item.id}`, ask: item.ask, bot: item.bot, actions, showBot: true, readOnly })
-          : h(ApprovalCard, { key: `t:${item.id}`, approval: item.approval, bot: item.bot, actions, showBot: true, readOnly }))))
+          : h(ApprovalCard, { key: `t:${item.id}`, approval: item.approval, bot: item.bot, actions, roster, showBot: true, readOnly }))))
     : null)
   if (!hasApprovals) return null
   const { bots, label } = approvalSummary(approvals)

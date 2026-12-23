@@ -1,5 +1,6 @@
 import { createElement as h, useEffect, useRef, useState } from 'react'
 import { fnv1a, lookOf, shapeId, shapeOf, MASK_ID, nextMarkSerial, characterMarkup } from './characters.js'
+import { approvalDisplayBotId } from './approval-match.js'
 import { LiveMark } from './avatar/live.js'
 import { MARK_STATES as STATES, avatarBadge, botState, isBrowserHandoff, isComputerHandoff, toolState } from './mark-states.js'
 import { memo } from './memo.js'
@@ -62,9 +63,9 @@ export function botPendingOf(roster, bot) {
 export function useBotApprovals(botId, useWork, useComputer) {
   const useReadWork = useWork ?? useFalse
   const useReadComputer = useComputer ?? useFalse
-  const fgTool = useReadWork(work => botId !== undefined && (work.approvals ?? []).some(entry => entry.roomId === undefined && entry.botId === botId && entry.taskId === undefined && entry.answerable !== false))
+  const fgTool = useReadWork(work => botId !== undefined && (work.approvals ?? []).some(entry => entry.roomId === undefined && approvalDisplayBotId(entry) === botId && entry.taskId === undefined && entry.answerable !== false))
   const fgComputer = useReadComputer(comp => botId !== undefined && Object.values(comp?.asks ?? {}).some(ask => ask.roomId === undefined && ask.botId === botId))
-  const bgApproval = useReadWork(work => botId !== undefined && (work.approvals ?? []).some(entry => entry.roomId === undefined && entry.botId === botId && entry.taskId !== undefined && entry.answerable !== false))
+  const bgApproval = useReadWork(work => botId !== undefined && (work.approvals ?? []).some(entry => entry.roomId === undefined && approvalDisplayBotId(entry) === botId && entry.taskId !== undefined && entry.answerable !== false))
   return { fgApproval: fgTool || fgComputer, bgApproval }
 }
 

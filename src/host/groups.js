@@ -9469,12 +9469,15 @@ export function install(rt) {
     async execute(args, exec) {
       await rt.load()
       const id = exec.agent?.id
-      const owner = rt.groupOwners.get(id)
-      const taskOwner = rt.taskOwners?.get(id)
-      const botId = owner?.botId ?? taskOwner?.botId ?? rt.chatOwners.get(id)
+      const extPast = rt.externalPastOwners?.has?.(id) === true
+      if (extPast) return 'This external session segment is archived and cannot read chat history.'
+      const extOwner = rt.externalOwners?.get?.(id)
+      const owner = extOwner ? undefined : rt.groupOwners.get(id)
+      const taskOwner = extOwner ? undefined : rt.taskOwners?.get(id)
+      const botId = extOwner?.botId ?? owner?.botId ?? taskOwner?.botId ?? rt.chatOwners.get(id)
       if (botId === undefined) return 'Only Bots on the team can use read_own_chat.'
       const member = rt.botOf(botId)
-      const room = rt.roomOf(owner?.roomId ?? taskOwner?.roomId)
+      const room = extOwner ? undefined : rt.roomOf(owner?.roomId ?? taskOwner?.roomId)
       const view = typeof args.view === 'string' ? args.view.trim().toLowerCase() : ''
       const scope = typeof args.scope === 'string' ? args.scope.trim().toLowerCase() : ''
       const query = String(args.query ?? '').trim().slice(0, 160)
@@ -9490,6 +9493,9 @@ export function install(rt) {
       const offset = Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 0
       const groupRef = args.group !== undefined && args.group !== null ? String(args.group).trim() : ''
       const taskRef = args.task !== undefined && args.task !== null ? String(args.task).trim() : ''
+      if (extOwner !== undefined && (groupRef !== '' || taskRef !== '')) {
+        return 'External sessions cannot query group chats or background tasks with read_own_chat.'
+      }
 
       let targetRoom
       if (groupRef !== '') {
@@ -9555,7 +9561,7 @@ export function install(rt) {
         ? `\n(Warning: ${failedParts.length === 1 ? `part ${failedParts[0]}` : `parts ${failedParts.join(', ')}`} could not be read right now, so results from ${failedParts.length === 1 ? 'that part' : 'those parts'} may be incomplete.)`
         : '')
       const partsNote = parts.length > 1 ? `\n\n${scopeLabel} has ${parts.length} parts: ${rt.partIndex(parts)}. Call read_own_chat with part N for the note that closed an earlier part, view "overview" for counts and tasks, or words/filters to search all parts.` : ''
-      const scopeOpts = { askingId: askingSession, roomId: targetRoomId, taskId: targetTaskId }
+      const scopeOpts = { askingId: askingSession, roomId: targetRoomId, taskId: targetTaskId, ...(extOwner !== undefined ? { externalThreadId: extOwner.threadId } : {}) }
       const extraHint = [
         targetRoomId !== undefined ? `, group: ${JSON.stringify(targetRoom.name)}` : '',
         targetTaskId !== undefined ? `, task: ${JSON.stringify(targetTaskId)}` : '',
@@ -9584,14 +9590,14 @@ export function install(rt) {
           const unread = p.unreadable ? ' [unreadable right now]' : ''
           lines.push(`- part ${p.number} (${span}) · ${counts} · ${note}${unread}`)
         }
-        if (summary.tasks.length > 0) {
+        if (extOwner === undefined && summary.tasks.length > 0) {
           lines.push('', `Background tasks (${summary.tasks.length}; pass task: "<id>" to inspect):`)
           for (const item of summary.tasks) {
             const span = `${rt.clock(item.startedAt)} – ${item.endedAt === undefined ? item.status : rt.clock(item.endedAt)}`
             lines.push(`- task "${item.id}" · ${item.title} (${item.status}, ${span}, ${item.parts} ${item.parts === 1 ? 'part' : 'parts'})`)
           }
         }
-        if (summary.groups.length > 0) {
+        if (extOwner === undefined && summary.groups.length > 0) {
           lines.push('', `Groups you belong to (${summary.groups.length}; pass group: "<name>" to inspect your own parts there):`)
           for (const g of summary.groups) {
             lines.push(`- "${g.name}" (${g.parts} ${g.parts === 1 ? 'part' : 'parts'})`)
@@ -9747,6 +9753,9 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
+      if (rt.externalOwners?.has?.(exec.agent?.id) === true || rt.externalPastOwners?.has?.(exec.agent?.id) === true) {
+        return 'External sessions cannot read group chats.'
+      }
       const self = rt.selfOf(exec.agent?.id)
       if (rt.botOf(self) === undefined) return 'Only Bots on the team can read group chats.'
       const { room, error } = rt.pickRoom(args.group, self)

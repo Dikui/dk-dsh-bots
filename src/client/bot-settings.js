@@ -163,6 +163,124 @@ export function AvatarEditor({ bot, room, actions, run, onClose, leaving = false
     }) : null)
 }
 
+function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
+  const enabled = !isMainBot && bot.externalAccess === true
+  const canQuery = enabled && typeof actions?.edgeAdminStatus === 'function'
+  const [gateway, setGateway] = useState(null)
+  const [users, setUsers] = useState([])
+  const [grantedIds, setGrantedIds] = useState(() => new Set())
+  const [grantBusy, setGrantBusy] = useState('')
+  const [grantError, setGrantError] = useState('')
+
+  useEffect(() => {
+    if (!canQuery) {
+      setGateway(null)
+      setUsers([])
+      setGrantedIds(new Set())
+      setGrantError('')
+      return undefined
+    }
+    let alive = true
+    const load = async () => {
+      try {
+        const status = await actions.edgeAdminStatus()
+        if (!alive) return
+        if (!status || status.available === false) {
+          setGateway({ available: false, reason: status?.reason || 'unavailable' })
+          return
+        }
+        setGateway({ available: true, ...status })
+        const [usersRes, grantsRes] = await Promise.all([
+          actions.edgeAdminUsersList?.() ?? [],
+          actions.edgeAdminGrantsList?.({ botId: bot.id }) ?? [],
+        ])
+        if (!alive) return
+        const userList = Array.isArray(usersRes) ? usersRes : (usersRes?.users ?? [])
+        const grantList = Array.isArray(grantsRes) ? grantsRes : (grantsRes?.grants ?? [])
+        setUsers(userList)
+        setGrantedIds(new Set(grantList
+          .filter(entry => (entry?.botId ?? entry?.bot_id) === bot.id)
+          .map(entry => entry?.userId ?? entry?.user_id)
+          .filter(Boolean)))
+        setGrantError('')
+      } catch (failure) {
+        if (!alive) return
+        setGateway({ available: false, reason: failure?.code || failure?.message || 'unavailable' })
+      }
+    }
+    void load()
+    return () => { alive = false }
+  }, [canQuery, bot.id, actions])
+
+  const toggleGrant = async (userId, nextGranted) => {
+    if (readOnly || !enabled || grantBusy || typeof actions?.edgeAdminGrantSet !== 'function') return
+    setGrantBusy(userId)
+    setGrantError('')
+    try {
+      await actions.edgeAdminGrantSet({ userId, botId: bot.id, granted: nextGranted })
+      setGrantedIds((prev) => {
+        const next = new Set(prev)
+        if (nextGranted) next.add(userId)
+        else next.delete(userId)
+        return next
+      })
+    } catch (failure) {
+      setGrantError(failure?.message ?? String(failure))
+    } finally {
+      setGrantBusy('')
+    }
+  }
+
+  return h(Card, { title: t('External access') },
+    h(SwitchRow, {
+      settingId: 'external-access',
+      label: t('Allow external access (parallel sessions)'),
+      hint: isMainBot
+        ? t('Main Bots cannot be exposed externally.')
+        : t('Allow authorized external members to talk to this Bot in isolated parallel sessions.'),
+      on: enabled,
+      disabled: readOnly || isMainBot,
+      onChange: on => save({ externalAccess: Boolean(on) }),
+    }),
+    enabled && gateway?.available === false
+      ? h('div', { className: 'bt-set-row bt-bs-row', 'data-external-unavailable': '' },
+          h('span', { className: 'bt-set-hint' },
+            t('External access gateway is unavailable or read-only ({reason}).', { reason: gateway.reason || 'unavailable' })))
+      : null,
+    enabled && gateway?.available === true && users.length > 0
+      ? h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack', 'data-external-grants': '' },
+          h('span', { className: 'bt-bs-label' }, t('Member access')),
+          h('div', { className: 'bt-ea-checks' },
+            users.map((user) => {
+              const uid = user.id
+              const checked = grantedIds.has(uid)
+              return h('label', { key: uid, className: 'bt-ea-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked,
+                  disabled: readOnly || grantBusy === uid,
+                  onChange: event => void toggleGrant(uid, event.target.checked),
+                }),
+                h('span', null, user.name || uid),
+                user.enabled === false || user.enabled === 0
+                  ? h('span', { className: 'bt-tag' }, t('Disabled'))
+                  : null)
+            })),
+          grantError ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert' }, grantError) : null)
+      : null,
+    typeof actions?.openSettings === 'function'
+      ? h('button', {
+          type: 'button',
+          className: 'bt-set-row bt-bs-row',
+          onClick: () => actions.openSettings('external-access'),
+        },
+        h('span', { className: 'bt-set-copy' },
+          h('span', { className: 'bt-bs-label' }, t('Manage external access')),
+          h('span', { className: 'bt-set-hint' }, t('Configure members, Tokens, bot grants, and active threads.'))),
+        h('span', { className: 'bt-chevron' }, h(ChevronRightIcon)))
+      : null)
+}
+
 function MemoryCard({ bot, actions }) {
   const count = useMemoryCount(bot.id, actions)
   const empty = count === null || count === 0
@@ -264,7 +382,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
         editorShown ? h(AvatarEditor, { bot, actions, run, onClose: closeEditor, leaving: editorLeaving }) : null),
       h('div', { className: 'bt-bs-who' },
         h('span', { className: 'bt-bs-name' }, bot.name),
-        h('span', { className: 'bt-bs-sub' }, [bot.role, isMainBot ? t('Main Bot') : ''].filter(Boolean).join(' · ') || t('Bot')))),
+        h('span', { className: 'bt-bs-sub' }, [bot.role, isMainBot ? t('Main Bot') : '', !isMainBot && bot.externalAccess === true ? t('External') : ''].filter(Boolean).join(' · ') || t('Bot')))),
     h(Card, { title: t('Profile') },
       h(Row, { label: t('Name') }, h(InlineText, { label: t('Name'), value: bot.name, placeholder: 'Bob', required: true, maxLength: 40, disabled: readOnly, onSave: name => save({ name }) })),
       h(Row, { label: t('Label') }, h(InlineText, { label: t('Label'), value: bot.role, placeholder: t('Research, admin…'), maxLength: 24, disabled: readOnly, onSave: role => save({ role }) })),
@@ -313,6 +431,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
           disabled: readOnly,
           onChange: on => run(actions.setMain(bot.id, on)),
         })),
+    h(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : h(Card, { title: t('Sidebar') },
       h(SwitchRow, { label: t('Pin'), on: bot.pinned === true, disabled: readOnly, onChange: pinned => run(actions.setFlags(bot.id, { pinned })) }),
@@ -415,6 +534,9 @@ label.bt-bs-row{cursor:text}
 .bt-bs-tpl-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bt-bs-tpl-row>.bt-input{flex:1 1 160px;min-width:0;height:30px}
 .bt-bs-tpl-actions{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.bt-ea-checks{display:flex;flex-wrap:wrap;gap:8px 14px}
+.bt-ea-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--bt-ink);cursor:pointer}
+.bt-ea-check input{accent-color:var(--bt-accent)}
 .bt-switch{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--bt-line-2);cursor:pointer;transition:background-color .2s ease}
 .bt-switch[aria-checked=true]{background:var(--bt-accent)}
 .bt-switch:disabled{opacity:.45;cursor:default}
