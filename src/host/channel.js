@@ -56,9 +56,42 @@ function hasProxyHeaders(headers) {
   })
 }
 
+const DESKTOP_SESSION_COOKIE_NAME = 'dsh-desktop-session'
+
+function extractSingleDesktopSessionCookie(cookieHeader) {
+  if (typeof cookieHeader !== 'string' || cookieHeader === '') return null
+  let value = null
+  for (const part of cookieHeader.split(';')) {
+    const equals = part.indexOf('=')
+    if (equals < 0) continue
+    if (part.slice(0, equals).trim() !== DESKTOP_SESSION_COOKIE_NAME) continue
+    if (value !== null) return null
+    const candidate = part.slice(equals + 1).trim()
+    if (candidate === '') return null
+    value = candidate
+  }
+  return value
+}
+
+function resolveConnectionAuthentication(ctx) {
+  if (typeof ctx?.get === 'function') {
+    try {
+      const svc = ctx.get('connection.authentication')
+      if (typeof svc?.authenticate === 'function') return svc
+    } catch { /* fall through */ }
+  }
+  try {
+    const svc = ctx?.connection?.authentication
+    if (typeof svc?.authenticate === 'function') return svc
+  } catch { /* Cordis throws when a nested service is not declared in inject */ }
+  return null
+}
+
 // Verified DSH local-desktop transport check (A1). Never derives trust from Cookie
-// format, Host, or generic same-origin headers; requires a host-verified marker and
-// rejects proxy-forwarded headers, cross-site fetch metadata, and non-loopback origins.
+// format, Host, or generic same-origin headers; requires either a host-verified
+// marker or a real owner admission from DSH's desktop authentication provider for
+// the isolated `dsh-desktop-session` cookie, and rejects proxy-forwarded headers,
+// cross-site fetch metadata, and non-loopback origins.
 export function isTrustedLocalDesktopRequest(request, requestOrigin, { ctx } = {}) {
   const headers = request?.headers
   if (!headers || typeof headers.get !== 'function') return false
@@ -70,8 +103,30 @@ export function isTrustedLocalDesktopRequest(request, requestOrigin, { ctx } = {
   const host = headers.get('host')
   if (host !== null && !isLoopbackHost(host)) return false
   if (requestOrigin !== undefined && !isLoopbackOrigin(requestOrigin)) return false
-  if (typeof ctx?.connection?.verifyLocalDesktop === 'function') {
-    return ctx.connection.verifyLocalDesktop(request) === true
+  try {
+    if (typeof ctx?.connection?.verifyLocalDesktop === 'function') {
+      return ctx.connection.verifyLocalDesktop(request) === true
+    }
+  } catch {
+    return false
+  }
+  const authService = resolveConnectionAuthentication(ctx)
+  if (authService !== null) {
+    const desktopCookie = extractSingleDesktopSessionCookie(headers.get('cookie'))
+    if (desktopCookie === null) return false
+    try {
+      const admission = authService.authenticate({
+        headers: { cookie: `${DESKTOP_SESSION_COOKIE_NAME}=${desktopCookie}` },
+      })
+      return Boolean(
+        admission
+        && typeof admission === 'object'
+        && !('rejection' in admission)
+        && admission.peer?.principal?.kind === 'owner',
+      )
+    } catch {
+      return false
+    }
   }
   return false
 }

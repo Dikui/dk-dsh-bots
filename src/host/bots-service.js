@@ -658,7 +658,7 @@ export function createRtBackend(rt) {
     if (typeof rt.kickScheduler === 'function') {
       void Promise.resolve(rt.kickScheduler({ botId: bot.id, workId: cleanRootWorkId })).catch(() => {})
     }
-    if (opened?.snapshot) handleExternalRunChanged(opened.snapshot)
+    if (opened?.snapshot) rt.emitExternalRunChanged?.(opened.snapshot)
     return {
       ok: true,
       runId: cleanRunId,
@@ -682,7 +682,7 @@ export function createRtBackend(rt) {
       void Promise.resolve(rt.kickScheduler({ workId: rootWorkId })).catch(() => {})
     }
     const tr = db.evaluateExternalRootTransition?.(rootWorkId)
-    if (tr?.changed === true && tr.snapshot) handleExternalRunChanged(tr.snapshot)
+    if (tr?.changed === true && tr.snapshot) rt.emitExternalRunChanged?.(tr.snapshot)
     return res
   }
 
@@ -786,7 +786,7 @@ export function createRtBackend(rt) {
     return { agent, liveThroughSeq, boundThroughSeq, throughSeq }
   }
 
-  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal }) {
+  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal, externalView = false }) {
     const resultItems = []
     let collectedMsgCount = 0
     let pagesScanned = 0
@@ -868,7 +868,7 @@ export function createRtBackend(rt) {
         if (canAdvance) curBeforeSeq = firstSeq
 
         const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
-        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn) ?? [])
+        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn, externalView ? { externalView: true } : undefined) ?? [])
         const remainingNeeded = limit - collectedMsgCount
 
         if (partItems.length >= remainingNeeded) {
@@ -908,7 +908,7 @@ export function createRtBackend(rt) {
 
       if (!skippedUnreadable && !committedPart && partEvents.length > 0) {
         const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
-        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn) ?? [])
+        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn, externalView ? { externalView: true } : undefined) ?? [])
         prependPartItems(partItems, curPart)
       }
 
@@ -968,6 +968,7 @@ export function createRtBackend(rt) {
           const past = rt.externalPastOwners?.get?.(options.sessionId)
           return past?.threadId
         })()
+    const externalView = externalThreadId !== undefined
     let parts
     if (externalThreadId !== undefined) {
       const thread = rt.state?.externalSessions?.[externalThreadId]
@@ -1040,6 +1041,7 @@ export function createRtBackend(rt) {
         startBeforeSeq: decodedBefore.beforeSeq ?? undefined,
         limit,
         signal,
+        externalView,
       })
       return {
         botId: id,
@@ -1063,6 +1065,7 @@ export function createRtBackend(rt) {
         startBeforeSeq: undefined,
         limit,
         signal,
+        externalView,
       })
       let tipSeq = scanned.headTipSeq ?? -1
       for (let i = scanned.items.length - 1; i >= 0; i -= 1) {
@@ -1156,7 +1159,7 @@ export function createRtBackend(rt) {
       .sort((a, b) => a.seq - b.seq)
     const seedTurn = events.length > 0 ? openTurnAt(ctx.get?.('sessionProjections'), headBounds.agent?.session, events[0]?.seq) : undefined
     const rawItems = events.length > 0
-      ? (rt.displayItems?.(headPart.sessionId, events, headBounds.agent?.session, seedTurn) ?? [])
+      ? (rt.displayItems?.(headPart.sessionId, events, headBounds.agent?.session, seedTurn, externalView ? { externalView: true } : undefined) ?? [])
       : []
     const normalized = normalizePartItems(headPart.sessionId, rawItems)
     let cut = Math.min(limit, normalized.length)

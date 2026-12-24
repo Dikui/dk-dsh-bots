@@ -2016,6 +2016,10 @@ export function install(rt) {
       return
     }
     if (entry.userInput === true) return
+    const extOwner = rt.externalOwners?.get?.(sessionId)
+    if (extOwner?.role === 'root' && info?.senderSessionId === undefined && (info?.role === 'request' || info?.role === 'answer')) {
+      return
+    }
     const work = rt.workOf?.(info)
     const internalWork = !answersUser(info) && rt.ownsWork?.(rt.selfOf(sessionId), work)
       && rt.workAsker(work)?.senderSessionId !== undefined
@@ -3808,6 +3812,7 @@ export function install(rt) {
         const botTriggeredRole = info?.kind === SOURCE_KIND && !answersUser(info)
           && ['reply', 'report', 'task-report', 'ask_back', 'answer', 'request'].includes(info.role)
         if (!retry && !rt.groupOwners.has(id) && !rt.taskOwners?.has(id)
+          && rt.externalOwners?.get?.(id)?.role !== 'root'
           && botTriggeredRole && !userInput
           && failure === undefined && (reason?.kind === 'completed' || reason?.kind === 'yielded')
           && uiToolCount === 0

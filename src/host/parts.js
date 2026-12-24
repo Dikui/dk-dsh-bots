@@ -7331,7 +7331,12 @@ export function install(rt) {
     }
     const fileMetadata = file => rt.projectGroupFile?.(partId, file) ?? file
     const safeText = text => rt.redactGroupVault?.(partId, text) ?? text
-    const hidden = options.taskView === true ? new Set() : new Set(state.exchangeTurns[partId] ?? [])
+    const isExternalCallerSource = src => src?.kind === SOURCE_KIND
+      && src.senderSessionId === undefined
+      && (src.role === 'request' || src.role === 'answer')
+      && typeof src.coordWorkId === 'string'
+      && src.coordWorkId.startsWith('w_ext_')
+    const hidden = (options.taskView === true || options.externalView === true) ? new Set() : new Set(state.exchangeTurns[partId] ?? [])
     // Files a turn presented, attached to its closing Bot row so the phone can save
     // them: the card shows name and type, the save action names seq and index.
     const presented = []
@@ -7355,7 +7360,7 @@ export function install(rt) {
       && ['reply', 'report', 'task-report', 'ask_back', 'request', 'answer'].includes(src.role)
     const isClassicSession = options.classic === true
       || (Array.isArray(state.agents) && state.agents.some(a => Array.isArray(a?.sessions) && a.sessions.includes(partId)))
-    const filterSilent = options.taskView !== true && !isClassicSession
+    const filterSilent = options.taskView !== true && options.externalView !== true && !isClassicSession
     const live = !filterSilent ? undefined : rt.live?.get(partId)
     const isLiveUserTurn = (eventTurn) => live !== undefined && live.userInput === true
       && (live.turn === undefined || eventTurn === undefined || eventTurn === live.turn)
@@ -7529,7 +7534,7 @@ export function install(rt) {
       if (event.type !== 'user/message') continue
       const source = event.data?.source
       if (options.taskView !== true) {
-        if (source?.kind === 'user' || source?.kind === REPLY_KIND || (source?.kind === SOURCE_KIND && source.role === 'continue')) {
+        if (source?.kind === 'user' || source?.kind === REPLY_KIND || (source?.kind === SOURCE_KIND && source.role === 'continue') || (options.externalView === true && isExternalCallerSource(source))) {
           sawTurnBoundary = true
           turnKind = 'user'
         } else if (turnKind === undefined && isBotRelayTrigger(source)) {
@@ -7587,6 +7592,13 @@ export function install(rt) {
       } else if (options.taskView === true && source?.kind === SOURCE_KIND && source.role === 'task-followup') {
         const body = safeText(stripRelayHeader(textOf(event.data.content)))
         if (body !== '') stamp(event, { kind: 'user', text: body, time: event.time })
+      } else if (options.externalView === true && isExternalCallerSource(source)) {
+        const content = Array.isArray(event.data.content) ? event.data.content : []
+        const text = safeText(textOf(content))
+        const images = content.filter(block => block?.type === 'image').length
+        if (text !== '' || images > 0) {
+          stamp(event, { kind: 'user', text, ...(images > 0 ? { images } : {}), time: event.time })
+        }
       } else if (options.taskView === true && source?.kind === SOURCE_KIND && source.role === 'request') {
         const body = safeText(stripRelayHeader(textOf(event.data.content)))
         if (body !== '') stamp(event, { kind: 'task-brief', name: source.senderName ?? null, text: body, time: event.time })

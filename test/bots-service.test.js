@@ -13,6 +13,8 @@ import {
   encodeOlderCursor,
   install as installBotsService,
 } from '../src/host/bots-service.js'
+import { createRuntime } from '../index.js'
+import { fakeContext } from './fake-ctx.js'
 
 test('Edge creation restricts host tools and ignores caller-supplied privileges', async () => {
   let options
@@ -993,6 +995,23 @@ test('bots-service v2 facade exposes lease transitions by (access, epoch, serial
   await backend.answerExternalQuestion({ runId: 'r1', rootWorkId: 'w_ext_r1', waitId: 'wt_q_1', version: 1, callerId: 'alice', answer: 'yes', opId: 'op-replay', payloadDigest: 'd1' })
   assert.deepEqual(kicked, [{ workId: 'w_ext_r1' }])
 
+  // sendExternalMessage & answerExternalQuestion emit external.run.changed via rt.emitExternalRunChanged
+  runEvents.length = 0
+  rt.coordDb.openExternalRootWork = ({ runId, rootWorkId }) => ({
+    accepted: true,
+    snapshot: { runId, rootWorkId, stateVersion: 1, status: 'queued' },
+  })
+  rt.coordDb.evaluateExternalRootTransition = () => ({
+    changed: true,
+    snapshot: { runId: 'r1', rootWorkId: 'w_ext_r1', stateVersion: 4, status: 'running' },
+  })
+  const sentOk = await backend.sendExternalMessage({ runId: 'r_open', rootWorkId: 'w_ext_r_open', threadId: thread.threadId, botId: 'ext1', callerId: 'alice', requestId: 'req_open', text: 'hello' })
+  assert.equal(sentOk.ok, true)
+  assert.equal(runEvents.some(ev => ev.type === 'external.run.changed' && ev.runId === 'r_open'), true)
+  const ansOk = await backend.answerExternalQuestion({ runId: 'r1', rootWorkId: 'w_ext_r1', waitId: 'wt_q_1', version: 1, callerId: 'alice', answer: 'yes', opId: 'op-emit', payloadDigest: 'd2' })
+  assert.equal(ansOk.ok, true)
+  assert.equal(runEvents.some(ev => ev.type === 'external.run.changed' && ev.runId === 'r1' && ev.stateVersion === 4), true)
+
   backend.dispose()
 })
 
@@ -1052,4 +1071,123 @@ test('createRtBackend exposes Bot deny lists and forwards explicit capability de
   } finally {
     backend.dispose()
   }
+})
+
+test('listMessagesAfter passes externalView and real displayItems projects external caller turns even when exchangeTurns contains the turn', async (t) => {
+  const seenOptions = []
+  const partId = 'ext-ses-1'
+  const rt = {
+    ctx: {
+      on: () => () => {},
+      sessionController: {
+        page: async () => ({
+          hasMore: false,
+          records: [
+            { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+            {
+              event: {
+                seq: 2,
+                type: 'user/message',
+                time: 100,
+                data: {
+                  content: [{ type: 'text', text: '[keep brackets] Reply PONG' }],
+                  source: { kind: 'bot', form: 'relay', role: 'request', coordWorkId: 'w_ext_r1' },
+                },
+              },
+            },
+            {
+              event: {
+                seq: 3,
+                type: 'assistant/message',
+                time: 200,
+                data: { turn: 1, message: { content: [{ type: 'text', text: 'PONG' }] } },
+              },
+            },
+          ],
+        }),
+      },
+    },
+    state: {
+      revision: 1,
+      mainBotIds: [],
+      bots: { ext1: { id: 'ext1', name: 'Ext', externalAccess: true } },
+      externalSessions: {
+        thr_1: { threadId: 'thr_1', botId: 'ext1', sessionId: partId, segments: [] },
+      },
+      exchangeTurns: { [partId]: [1] },
+    },
+    load: async () => {},
+    botOf: id => rt.state.bots[id],
+    resolveLiveAgent: async () => undefined,
+    displayItems: (_sid, events, _session, _seedTurn, opts) => {
+      seenOptions.push(opts)
+      return events
+        .filter(ev => ev.type === 'user/message' || ev.type === 'assistant/message')
+        .map(ev => ({
+          kind: ev.type === 'user/message' ? 'user' : 'bot',
+          seq: ev.seq,
+          turn: 1,
+          text: ev.type === 'user/message' ? ev.data.content[0].text : ev.data.message.content[0].text,
+          time: ev.time,
+        }))
+    },
+  }
+  const backend = createRtBackend(rt)
+  const modeC = await backend.listMessagesAfter('ext1', { threadId: 'thr_1', sessionId: partId, limit: 30 })
+  assert.deepEqual(seenOptions, [{ externalView: true }])
+  assert.equal(modeC.items.length, 2)
+  assert.equal(modeC.items[0].kind, 'user')
+  assert.equal(modeC.items[1].kind, 'bot')
+  const modeA = await backend.listMessagesAfter('ext1', { threadId: 'thr_1', limit: 30 })
+  assert.deepEqual(seenOptions[1], { externalView: true })
+  assert.equal(modeA.items.length, 2)
+  backend.dispose()
+
+  // Real parts.js displayItems test with externalView: true
+  const home = mkdtempSync(join(tmpdir(), 'ext-display-items-'))
+  const ctx = fakeContext()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    bots: { ext1: { id: 'ext1', name: 'Ext', sessionId: 'ext1', externalAccess: true, createdAt: 1 } },
+    rooms: {},
+    mainBotIds: [],
+    exchangeTurns: { [partId]: [1] },
+  }))
+  const realRt = createRuntime(ctx, { home, memory: false })
+  await realRt.load()
+  const events = [
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    {
+      seq: 2,
+      type: 'user/message',
+      time: 100,
+      data: {
+        content: [{ type: 'text', text: '[keep brackets] Reply PONG' }],
+        source: { kind: 'bot', form: 'relay', role: 'request', coordWorkId: 'w_ext_r1' },
+      },
+    },
+    {
+      seq: 3,
+      type: 'user/message',
+      time: 150,
+      data: {
+        content: [{ type: 'text', text: 'internal sub-bot reply' }],
+        source: { kind: 'bot', form: 'relay', role: 'reply', senderSessionId: 'sub1', coordWorkId: 'w_ext_r1' },
+      },
+    },
+    {
+      seq: 4,
+      type: 'assistant/message',
+      time: 200,
+      data: { turn: 1, message: { content: [{ type: 'text', text: 'PONG' }] } },
+    },
+  ]
+  // Default view still hides turn 1 assistant reply and emits no user/bot items via exchangeTurns
+  assert.deepEqual(realRt.displayItems(partId, events).filter(item => item.kind === 'user' || item.kind === 'bot'), [])
+  // External view ignores exchangeTurns, preserves caller prompt verbatim, and does not surface sub-Bot reply as user
+  const extItems = realRt.displayItems(partId, events, undefined, undefined, { externalView: true })
+  assert.equal(extItems.some(item => item.kind === 'user' && item.text === '[keep brackets] Reply PONG'), true)
+  assert.equal(extItems.some(item => item.kind === 'bot' && item.text === 'PONG'), true)
+  assert.equal(extItems.some(item => item.kind === 'user' && item.text.includes('internal sub-bot reply')), false)
 })
