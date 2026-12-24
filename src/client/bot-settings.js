@@ -281,6 +281,43 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
       : null)
 }
 
+function nextRouting(bot, field, rawValue) {
+  const merged = { ...(bot.routing ?? {}), [field]: String(rawValue ?? '').trim() }
+  const handles = String(merged.handles ?? '').trim()
+  const excludes = String(merged.excludes ?? '').trim()
+  if (!handles) delete merged.handles
+  else merged.handles = handles
+  if (!excludes) delete merged.excludes
+  else merged.excludes = excludes
+  return handles || excludes ? merged : null
+}
+
+function RoutingCard({ bot, save, readOnly }) {
+  return h(Card, { title: t('Routing') },
+    h(Row, { label: t('Handles'), stack: true },
+      h(InlineText, {
+        label: t('Handles'),
+        value: bot.routing?.handles ?? '',
+        multiline: true,
+        maxLength: 300,
+        className: 'bt-bs-input bt-bs-area bt-bs-area-sm',
+        disabled: readOnly,
+        placeholder: t('Tasks this Bot handles well…'),
+        onSave: handles => save({ routing: nextRouting(bot, 'handles', handles) }),
+      })),
+    h(Row, { label: t('Excludes'), stack: true },
+      h(InlineText, {
+        label: t('Excludes'),
+        value: bot.routing?.excludes ?? '',
+        multiline: true,
+        maxLength: 300,
+        className: 'bt-bs-input bt-bs-area bt-bs-area-sm',
+        disabled: readOnly,
+        placeholder: t('Tasks this Bot should not handle…'),
+        onSave: excludes => save({ routing: nextRouting(bot, 'excludes', excludes) }),
+      })))
+}
+
 function MemoryCard({ bot, actions }) {
   const count = useMemoryCount(bot.id, actions)
   const empty = count === null || count === 0
@@ -432,6 +469,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
           onChange: on => run(actions.setMain(bot.id, on)),
         })),
     h(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
+    h(RoutingCard, { bot, save, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : h(Card, { title: t('Sidebar') },
       h(SwitchRow, { label: t('Pin'), on: bot.pinned === true, disabled: readOnly, onChange: pinned => run(actions.setFlags(bot.id, { pinned })) }),
@@ -537,6 +575,7 @@ label.bt-bs-row{cursor:text}
 .bt-ea-checks{display:flex;flex-wrap:wrap;gap:8px 14px}
 .bt-ea-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--bt-ink);cursor:pointer}
 .bt-ea-check input{accent-color:var(--bt-accent)}
+.bt-bs-area-sm{min-height:60px}
 .bt-switch{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--bt-line-2);cursor:pointer;transition:background-color .2s ease}
 .bt-switch[aria-checked=true]{background:var(--bt-accent)}
 .bt-switch:disabled{opacity:.45;cursor:default}

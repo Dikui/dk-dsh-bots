@@ -52,6 +52,7 @@ import { splitRef, unquote } from './text.js'
 import { foregroundAddress, ownChatSessions } from './threads.js'
 import { captureMentionRefs, mentionSpans } from '../shared/mentions.js'
 import { delegationAdmissionRefusal } from './sharing-policy.js'
+import { isDelegationCandidateVisible, rankBotsForQuery, renderBotCardDetails, scopedDeliveredCalls } from './bot-capability-card.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
 import { resolveViewInput, showViewDescription, showViewParameters, viewCardText } from '../deep-view/core.js'
@@ -483,8 +484,8 @@ export function install(rt) {
 
   const sectionNameOf = id => (state.sections ?? []).find(sec => sec.id === id)?.name
 
-  const roomLine = (room, self) => {
-    const members = room.members.map(rt.botOf).filter(Boolean)
+  const roomLine = (room, self, extCtx) => {
+    const members = room.members.map(rt.botOf).filter(bot => bot && isDelegationCandidateVisible(rt, self, bot, extCtx))
       .map(bot => `${bot.name}${bot.id === room.admin ? ' (admin)' : ''}${bot.id === self ? ' (you)' : ''}`)
     const section = sectionNameOf(room.sectionId)
     const parts = [
@@ -500,7 +501,8 @@ export function install(rt) {
     return `- "${room.name}" — ${parts.join('; ')}`
   }
   const visibleRooms = self => Object.values(state.rooms).filter(room => rt.isMain(self) || room.members.includes(self))
-  const teamNames = () => Object.values(state.bots).map(bot => bot.name).join(', ')
+  const visibleTeamBots = (self, extCtx) => Object.values(state.bots).filter(candidate => isDelegationCandidateVisible(rt, self, candidate, extCtx))
+  const teamNames = (self, extCtx) => (self === undefined && extCtx === undefined ? Object.values(state.bots) : visibleTeamBots(self, extCtx)).map(bot => bot.name).join(', ')
   const groupNames = self => visibleRooms(self).map(room => `"${room.name}"`).join(', ') || 'none'
   const pickRoom = (ref, self) => {
     const matches = rt.findRooms(ref).filter(room => visibleRooms(self).includes(room))
@@ -509,30 +511,104 @@ export function install(rt) {
     return { error: `No group chat called "${unquote(ref)}" that you can see. Groups: ${groupNames(self)}.` }
   }
 
-  const botLine = (bot, self, extCtx) => {
+  const threadBotIdsOf = (self, extCtx, sessionId) => {
+    const ids = new Set()
+    const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : (hasCoordDb() ? rt.coordDb : null)
+    if (!db || db.isClosed?.() || !self) return ids
+    try {
+      const callerRoomId = extCtx?.isExternal
+        ? undefined
+        : (sessionId ? rt.groupOwners?.get?.(sessionId)?.roomId : undefined)
+      const turnInfo = sessionId ? rt.live?.get?.(sessionId)?.info : undefined
+      const currentWorkId = extCtx?.isExternal || callerRoomId !== undefined
+        ? undefined
+        : (rt.workOf?.(turnInfo)
+          ?? rt.resolveWorkForSession?.(sessionId, { ensureForeground: false })?.workId
+          ?? db.getForegroundWork?.(self)?.workId)
+      const calls = scopedDeliveredCalls(rt, {
+        selfId: self,
+        isExternal: extCtx?.isExternal === true,
+        externalRootWorkId: extCtx?.rootWorkId,
+        roomId: callerRoomId,
+        sessionId,
+        currentWorkId,
+        strictThread: !extCtx?.isExternal && callerRoomId === undefined,
+        limit: 200,
+      })
+      for (const call of calls) {
+        if (call?.calleeBotId && call.calleeBotId !== self) ids.add(call.calleeBotId)
+      }
+    } catch { /* best-effort */ }
+    return ids
+  }
+
+  const botLine = (bot, self, extCtx, threadBotIds) => {
     const model = bot.appliedModel ?? bot.model
     const section = sectionNameOf(bot.sectionId)
     const tags = [bot.role, section ? `section "${section}"` : '', model ? `model ${model}` : '', bot.workDir ? `works in ${bot.workDir}` : '', bot.extraDirs?.length ? `also works in ${bot.extraDirs.join(', ')}` : '', rt.isMain(bot.id) ? 'Main Bot' : '', bot.id === self ? 'you' : ''].filter(Boolean).join(', ')
     const job = bot.instructions ? ` — ${bot.instructions.split('\n')[0].slice(0, 120)}` : ''
+    const details = renderBotCardDetails(rt, bot, {
+      selfId: self,
+      isExternal: extCtx?.isExternal === true,
+      externalRootWorkId: extCtx?.rootWorkId,
+      threadBotIds,
+    })
+    const detailBlock = details ? `\n${details}` : ''
     const now = bot.id === self ? '' : `\n  now: ${rt.statusOf(bot.id, extCtx?.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId } : undefined)}`
-    return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${now}`
+    return `- ${bot.name}${tags ? ` (${tags})` : ''}${job}${detailBlock}${now}`
   }
-  const listScope = (args, self, extCtx) => {
-    const all = Object.values(state.bots)
+  const listScope = (args, self, extCtx, threadBotIds, scopeCtx = {}) => {
+    const all = visibleTeamBots(self, extCtx)
+    const query = typeof args.query === 'string' ? args.query.trim() : ''
     const bot = args.bot ? rt.findBot(args.bot) : undefined
-    if (args.bot && bot === undefined) return { error: `No Bot named ${args.bot}. Team: ${teamNames()}` }
+    if (args.bot && (bot === undefined || !isDelegationCandidateVisible(rt, self, bot, extCtx))) {
+      return { error: `No Bot named ${args.bot}. Team: ${teamNames(self, extCtx)}` }
+    }
+    const filterByQuery = (pool) => {
+      const eligible = pool.filter(candidate => candidate.id !== self)
+      const matches = rankBotsForQuery(rt, eligible, query, {
+        selfId: self,
+        isExternal: extCtx?.isExternal === true,
+        externalRootWorkId: extCtx?.rootWorkId,
+        roomId: scopeCtx.roomId,
+        sessionId: scopeCtx.sessionId,
+        threadBotIds,
+      })
+      if (matches.length === 0) {
+        return { error: `No matching Bots found for "${query}". Available Bots: ${eligible.map(candidate => candidate.name).join(', ') || 'none'}.` }
+      }
+      return { bots: matches }
+    }
+    const unfilteredHint = !args.bot && !args.group && query === '' && all.filter(candidate => candidate.id !== self).length > 10
+      ? 'Tip: pass query="<task>" to narrow candidates.'
+      : undefined
     if (extCtx?.isExternal) {
       if (args.group) return { error: 'External sessions cannot list group chats.' }
-      return { bots: bot ? [bot] : all, rooms: [], none: 'Group chats: hidden in external sessions.' }
+      if (query !== '' && bot === undefined) {
+        const matched = filterByQuery(all)
+        if (matched.error !== undefined) return matched
+        return { bots: matched.bots, rooms: [], none: 'Group chats: hidden in external sessions.' }
+      }
+      return { bots: bot ? [bot] : all, rooms: [], none: 'Group chats: hidden in external sessions.', ...(unfilteredHint ? { hint: unfilteredHint } : {}) }
     }
     if (!args.group) {
       const rooms = visibleRooms(self).filter(room => bot === undefined || room.members.includes(bot.id))
-      return { bots: bot ? [bot] : all, rooms, none: bot ? `Group chats: ${bot.name} is in none you can see.` : 'Group chats: none you can see.' }
+      if (query !== '' && bot === undefined) {
+        const matched = filterByQuery(all)
+        if (matched.error !== undefined) return matched
+        return { bots: matched.bots, rooms, none: 'Group chats: none you can see.' }
+      }
+      return { bots: bot ? [bot] : all, rooms, none: bot ? `Group chats: ${bot.name} is in none you can see.` : 'Group chats: none you can see.', ...(unfilteredHint ? { hint: unfilteredHint } : {}) }
     }
     const { room, error } = pickRoom(args.group, self)
     if (error !== undefined) return { error }
     const members = all.filter(member => room.members.includes(member.id))
     if (bot !== undefined && !room.members.includes(bot.id)) return { error: `${bot.name} is not in group "${room.name}". Members: ${members.map(member => member.name).join(', ')}` }
+    if (query !== '' && bot === undefined) {
+      const matched = filterByQuery(members)
+      if (matched.error !== undefined) return matched
+      return { bots: matched.bots, rooms: [room] }
+    }
     return { bots: bot ? [bot] : members, rooms: [room] }
   }
 
@@ -542,6 +618,7 @@ export function install(rt) {
     parameters: {
       bot: { type: 'string', description: 'Exact name of one Bot to list, with the group chats you can see that it is in' },
       group: { type: 'string', description: 'Exact group chat name: list only its members and that group' },
+      query: { type: 'string', description: 'Optional task goal, keywords, or required capability to filter and rank the best matching Bots.' },
     },
     output,
     async execute(args, exec) {
@@ -550,15 +627,25 @@ export function install(rt) {
       if (extCtx.isExternalPast) return 'This external session segment is archived.'
       const self = rt.selfOf(exec.agent?.id)
       if (Object.keys(state.bots).length === 0) return 'No Bots yet.'
-      const { bots, rooms, none, error } = listScope(args, self, extCtx)
+      const query = typeof args.query === 'string' ? args.query.trim() : ''
+      const needAffinity = extCtx.isExternal || query !== ''
+      const threadBotIds = needAffinity ? threadBotIdsOf(self, extCtx, exec.agent?.id) : undefined
+      // Show thread affinity on external threads (real rootWorkId) and on query-ranked
+      // internal discovery; omit it on unfiltered internal listings to preserve exact
+      // bare-Bot output expected by legacy callers/tests.
+      const displayThreadBotIds = threadBotIds
+      const callerRoomId = extCtx.isExternal ? undefined : (exec.agent?.id ? rt.groupOwners?.get?.(exec.agent.id)?.roomId : undefined)
+      const { bots, rooms, none, hint, error } = listScope(args, self, extCtx, threadBotIds, { roomId: callerRoomId, sessionId: exec.agent?.id })
       if (error !== undefined) return error
-      return [
+      const lines = [
         'Bots:',
-        ...bots.map(bot => botLine(bot, self, extCtx)),
+        ...bots.map(bot => botLine(bot, self, extCtx, displayThreadBotIds)),
         '',
         rooms.length === 0 ? none : 'Group chats:',
-        ...rooms.map(room => roomLine(room, self)),
-      ].join('\n')
+        ...rooms.map(room => roomLine(room, self, extCtx)),
+      ]
+      if (hint) lines.push(hint)
+      return lines.join('\n')
     },
   }))
 
@@ -868,6 +955,8 @@ export function install(rt) {
 
     if (writableCoordDb() && typeof rt.kickScheduler === 'function') {
       if (toUser) {
+        const postAttachRefusal = delegationAdmissionRefusal(rt, { agent: { id: fromSessionId } }, sender, target, { parentWorkId, isExternal })
+        if (postAttachRefusal !== undefined) throw markUnsent(new Error(`Not sent: ${postAttachRefusal}`))
         const fgTarget = rt.ensureForegroundWorkForBot?.(target.id)
         if (fgTarget === undefined) throw markUnsent(new Error(`Unknown Bot ${target.name}.`))
         const userPayload = {
@@ -875,6 +964,8 @@ export function install(rt) {
           audience: 'user',
           fromId: sender.id,
           fromName: sender.name,
+          ...(fromSessionId ? { fromSessionId } : {}),
+          isExternal,
           toId: target.id,
           text: long.text,
           renderedText: `[Work from ${sender.name} · the user sees your reply here]\n${long.text}`,
@@ -985,6 +1076,9 @@ export function install(rt) {
           title: text,
           imOrigin: isExternal ? undefined : imOrigin,
           sessionId: targetChat,
+          callerSessionId: fromSessionId,
+          isExternal,
+          ...(isExternal && externalContext?.rootWorkId ? { externalRootWorkId: externalContext.rootWorkId } : {}),
           ...(isExternal ? { deferSessionBind: true } : {}),
           priority: when === 'queue' ? 'background' : 'interactive',
           initialMessage: {
@@ -1036,6 +1130,10 @@ export function install(rt) {
           refuse(`Not sent: privacy boundary prevents delegating this work to ${target.name}.`)
         }
         if (error?.code === 'coordination/permission_denied') {
+          if (request !== undefined) request.unsent = true
+          refuse(`Not sent: ${error.message}`)
+        }
+        if (error?.code === 'coordination/not_found' && isExternal) {
           if (request !== undefined) request.unsent = true
           refuse(`Not sent: ${error.message}`)
         }
@@ -1287,7 +1385,10 @@ export function install(rt) {
       const sender = callerBot(exec)
       if (sender === undefined) return 'Only Bots on the team can use delegate_work.'
       const target = rt.findBot(args.to)
-      if (target === undefined) return `No Bot named ${args.to}. Team: ${Object.values(state.bots).map(bot => bot.name).join(', ')}`
+      if (extCtx.isExternal && (target === undefined || !isDelegationCandidateVisible(rt, sender.id, target, extCtx))) {
+        refuse(`Not sent: "${args.to}" is not available in external sessions (Main Bots and unavailable targets cannot be called). Team: ${teamNames(sender.id, extCtx)}`)
+      }
+      if (target === undefined) return `No Bot named ${args.to}. Team: ${teamNames(sender.id, extCtx)}`
       if (target.id === sender.id) return 'You cannot delegate work to yourself.'
       const rawGoal = String(args.goal ?? args.message ?? '')
       if (rawGoal.trim() === '') return 'Specify a concrete goal or question to delegate.'
@@ -1393,10 +1494,12 @@ export function install(rt) {
         const parentWorkId = extCtx.isExternal
           ? extCtx.workId
           : (toUser ? undefined : (works[0] ?? rt.resolveWorkForSession?.(exec.agent?.id)?.workId))
-        // Ordinary delegation must stay within the caller's own permissions (issue 11);
-        // a hop that would reach capabilities the caller lacks is refused here, before
-        // any work row or inbox item exists (including deliver_to='user' and external hops).
-        const refusal = delegationAdmissionRefusal(rt, exec, sender, target, { parentWorkId })
+        if (extCtx.isExternal && (!parentWorkId || !rt.coordDb?.getWork?.(parentWorkId))) {
+          refuse('Not sent: external parent work could not be verified.')
+        }
+        // Enforce live identity, context isolation, and external Main Bot invariants
+        // before creating any work row or inbox item (including deliver_to='user' and external hops).
+        const refusal = delegationAdmissionRefusal(rt, exec, sender, target, { parentWorkId, isExternal: extCtx.isExternal })
         if (refusal !== undefined) refuse(`Not sent: ${refusal}`)
         const imOrigin = !toUser && !extCtx.isExternal ? callerImOrigin(exec) : undefined
         const fromPart = extCtx.isExternal ? undefined : callerPart(exec).fromPart

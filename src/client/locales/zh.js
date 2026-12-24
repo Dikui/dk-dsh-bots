@@ -2246,5 +2246,10 @@ const HOST_ZH = {
   'Request cancelled': '申请已取消',
   'Nothing is left to ask for again.': '没有需要重新申请的权限了。',
   'Not eligible for team-wide use': '不适用于全员使用',
+  'Routing': '路由说明',
+  'Handles': '擅长承接',
+  'Excludes': '明确不负责',
+  'Tasks this Bot handles well…': '描述此 Bot 擅长处理的任务…',
+  'Tasks this Bot should not handle…': '描述不应交给此 Bot 处理的任务…',
 }
 Object.assign(ZH, HOST_ZH)

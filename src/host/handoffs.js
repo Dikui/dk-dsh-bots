@@ -15,7 +15,7 @@ import { normalizeImOrigin, sameImOrigin } from '../shared/im-origin.js'
 import { headOf, textOf } from './text.js'
 import { terminalWorkContinuation, terminalWorkResultText } from './work-result.js'
 import { mentionSpans } from '../shared/mentions.js'
-import { canDeliverWorkResult, delegationChainCheck, delegationIsolationCheck, isolatedCallContext, permissionsDiffer } from './sharing-policy.js'
+import { canDeliverWorkResult, delegationChainCheck, isolatedCallContext } from './sharing-policy.js'
 import {
   foregroundAddress,
   install as installThreads,
@@ -200,6 +200,7 @@ export function mergeDuplicateRevision(db, {
       payload: {
         ...(extraPayload ?? {}),
         role: 'revise',
+        ...(extraPayload?.fromId || senderBotId || callerBotId ? { fromId: extraPayload?.fromId ?? senderBotId ?? callerBotId } : {}),
         text: body,
         renderedText: `[Update from ${senderName ?? 'a teammate'}${where} to work${tag} already in progress · added information, not a new task · do not restart; continue your current execution with this in mind]\n${body}`,
         source: {
@@ -1138,6 +1139,9 @@ export function install(rt) {
     initialMessage,
     meta,
     sessionId,
+    callerSessionId,
+    isExternal = false,
+    externalRootWorkId: explicitExternalRootWorkId,
     deferSessionBind = false,
     assignRef = true,
   }) {
@@ -1154,8 +1158,39 @@ export function install(rt) {
     const claimKeys = extractClaimKeys(String(title ?? ''))
 
     const outcome = rt.coordDb.transaction(() => {
+      const isExtSessionId = sid => typeof sid === 'string' && sid !== ''
+        && (rt.externalOwners?.has?.(sid) === true || rt.externalPastOwners?.has?.(sid) === true)
+      const callerDeclaredExternal = isExternal === true
+        || isExtSessionId(callerSessionId)
+        || isExtSessionId(sessionId)
+        || (typeof explicitExternalRootWorkId === 'string' && explicitExternalRootWorkId !== '')
       const parent = parentWorkId ? rt.coordDb.getWork(parentWorkId) : undefined
-      const parentIsExternal = parent?.originKind === 'external'
+      if (parentWorkId && parent === undefined) {
+        throw new CoordinationError(
+          'coordination/not_found',
+          callerDeclaredExternal
+            ? `External parent work ${parentWorkId} not found`
+            : `Parent work ${parentWorkId} not found`,
+        )
+      }
+      if (callerDeclaredExternal && parent === undefined) {
+        throw new CoordinationError('coordination/not_found', 'External parent work is required')
+      }
+      const isExtWorkRow = row => Boolean(row) && (
+        row.originKind === 'external'
+        || (typeof row.externalRunId === 'string' && row.externalRunId !== '')
+        || (typeof row.logicalAddress === 'string' && (row.logicalAddress.startsWith('ext:') || row.logicalAddress.startsWith('sub:')))
+        || isExtSessionId(row.sessionId)
+      )
+      if (callerDeclaredExternal) {
+        const parentRoot = workRootId(parent) ?? parent.workId
+        if (!isExtWorkRow(parent)
+          || (parent.botId && parent.botId !== callerBotId)
+          || (typeof explicitExternalRootWorkId === 'string' && explicitExternalRootWorkId !== '' && parentRoot !== explicitExternalRootWorkId)) {
+          throw new CoordinationError('coordination/permission_denied', 'External parent work does not match caller external context')
+        }
+      }
+      const parentIsExternal = callerDeclaredExternal || isExtWorkRow(parent)
       const resolvedParent = parent ?? ensureForegroundWorkForBot(callerBotId)
       if (resolvedParent === undefined) {
         throw new CoordinationError('coordination/not_found', `Parent work for caller ${callerBotId} not found`)
@@ -1178,19 +1213,20 @@ export function install(rt) {
         }
       }
 
-      // Issue 11: ordinary delegation stays within the caller's own permission set,
-      // including for external parent runs.
+      // Enforce live identity, context isolation, and external Main Bot guard
+      // (cross-permission hops are allowed).
       const chainCheck = delegationChainCheck(rt, rt.coordDb, {
         callerBotId,
         calleeBotId,
         parentWorkId: resolvedParent.workId,
-      })
-      const isolation = delegationIsolationCheck({
-        isolated: isolatedCallContext(rt, callerBotId, calleeBotId),
-        crossPermission: permissionsDiffer(rt, callerBotId, calleeBotId),
+        parent: resolvedParent,
+        sessionId: callerSessionId ?? sessionId,
+        isExternal: parentIsExternal,
       })
       if (!chainCheck.allowed) throw new CoordinationError('coordination/permission_denied', chainCheck.reason)
-      if (!isolation.allowed) throw new CoordinationError('coordination/permission_denied', isolation.reason)
+      if (callerBotId !== calleeBotId && !isolatedCallContext(rt, callerBotId, calleeBotId)) {
+        throw new CoordinationError('coordination/permission_denied', 'Delegation context is not isolated; refusing delegation.')
+      }
 
       const id = workId ?? `w_${randomUUID()}`
       const scan = scanDuplicateAdmission(rt.coordDb, {
@@ -1220,6 +1256,9 @@ export function install(rt) {
               senderBotId: initialMessage.senderBotId ?? callerBotId,
               senderName: callerBot?.name ?? 'a teammate',
               extraPayload: {
+                fromId: initPayload.fromId ?? callerBotId,
+                ...(typeof callerSessionId === 'string' && callerSessionId !== '' ? { fromSessionId: callerSessionId } : {}),
+                ...(parentIsExternal ? { isExternal: true } : {}),
                 source: initPayload.source ?? {},
                 ...(Array.isArray(initPayload.files) && initPayload.files.length > 0 ? { files: initPayload.files } : {}),
                 ...(initPayload.length !== undefined ? { length: initPayload.length } : {}),
@@ -2794,6 +2833,9 @@ export function install(rt) {
             senderBotId: senderBotId ?? callerBotId,
             senderName,
             extraPayload: {
+              fromId: payload?.fromId ?? senderBotId ?? callerBotId,
+              ...(typeof payload?.fromSessionId === 'string' && payload.fromSessionId !== '' ? { fromSessionId: payload.fromSessionId } : {}),
+              ...(payload?.isExternal === true ? { isExternal: true } : {}),
               source: payload?.source ?? {},
               ...(Array.isArray(payload?.files) && payload.files.length > 0 ? { files: payload.files } : {}),
               ...(payload?.length !== undefined ? { length: payload.length } : {}),

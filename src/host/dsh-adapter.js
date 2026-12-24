@@ -13,7 +13,7 @@ import { isMissingSessionError } from './threads.js'
 import { providerRetryAfterMsOf } from './overload.js'
 import { answerSender, BLOCKING_CODES } from './turns.js'
 import { terminalWorkResultText } from './work-result.js'
-import { workPermissionRefusal } from './sharing-policy.js'
+import { delegationPermissionCheck, workPermissionRefusal } from './sharing-policy.js'
 
 const isWakingPreStepMessage = (msg) => {
   const src = msg?.source
@@ -3630,6 +3630,7 @@ export function install(rt) {
   const markBatchPairExchangesDelivered = (work, unreadMessages, sessionId) => {
     if (typeof rt.markPairExchangeDelivered !== 'function' || !Array.isArray(unreadMessages)) return
     for (const msg of unreadMessages) {
+      if (!msg || msg.archived === true || msg.payload?.deliveryRefused !== undefined) continue
       const pe = msg?.payload?.pairExchange
       if (pe && typeof pe.id === 'string' && pe.id !== '' && pe.from && pe.to) {
         void Promise.resolve(rt.markPairExchangeDelivered({
@@ -3673,7 +3674,7 @@ export function install(rt) {
     if (bound <= 0) return
     try {
       const rows = coordDb.listInbox(work.workId, { unreadOnly: false, includeNotes: false, limit: 500 })
-        .filter(row => row.seq <= bound)
+        .filter(row => row.seq <= bound && row.archived !== true && row.payload?.deliveryRefused === undefined)
       markBatchPairExchangesDelivered(work, rows, sessionId ?? work.sessionId)
     } catch { /* best-effort */ }
   }
@@ -3683,6 +3684,7 @@ export function install(rt) {
     const dispatchLease = rt.teamWriteLease?.()
     if (!hasDispatchLease(coordDb, dispatchLease)) return 'stopped'
     const { work, claimToken, claimedRevision, claimedInboxSeq, unreadMessages, notes } = claim
+    let dispatchMessages = unreadMessages
     // Group-relay-managed room_call / room_caller works are orchestrated by `groups.js`, never raw-dispatched.
     if (work.kind === 'room_work' && work.originKind === 'group') {
       coordDb.yieldWork({
@@ -3717,9 +3719,8 @@ export function install(rt) {
       })
       return 'stopped'
     }
-    // Issue 11/12: re-check the delegation chain's permission basis at execution time, so
-    // a hop whose permission was revoked or a sharing rule revoked reason refuses instead of
-    // running. Queued/parked work is judged again here, not only at admission.
+    // Re-check live delegation invariants (identity, isolation, external Main Bot guard)
+    // at execution time so queued/parked work cannot bypass checks enforced at admission.
     if (work.kind !== 'foreground' && rt.state?.bots !== undefined) {
       const refusal = workPermissionRefusal(rt, coordDb, work)
       if (refusal !== undefined) {
@@ -3734,8 +3735,78 @@ export function install(rt) {
         return 'settled'
       }
     }
+    if (work.kind === 'foreground' && rt.state?.bots !== undefined) {
+      const allowedMessages = []
+      const blockedMessages = []
+      for (const m of unreadMessages) {
+        const p = m?.payload
+        const isDelegatedMsg = m?.kind === 'request' || m?.kind === 'revise'
+          || p?.role === 'request' || p?.role === 'revise'
+        const callerBotId = (typeof p?.fromId === 'string' && p.fromId !== '')
+          ? p.fromId
+          : (typeof m?.senderBotId === 'string' && m.senderBotId !== '' ? m.senderBotId : undefined)
+        if (!isDelegatedMsg || callerBotId === undefined || callerBotId === work.botId) {
+          allowedMessages.push(m)
+          continue
+        }
+        const externalOrigin = p?.isExternal === true
+          || (typeof p?.fromSessionId === 'string' && p.fromSessionId !== ''
+            && (rt.externalOwners?.has?.(p.fromSessionId) === true || rt.externalPastOwners?.has?.(p.fromSessionId) === true))
+          || (typeof m?.senderAddress === 'string' && (m.senderAddress.startsWith('ext:') || m.senderAddress.startsWith('sub:')))
+        if (externalOrigin) {
+          blockedMessages.push({ msg: m, callerBotId, reason: 'External sessions cannot delegate to a foreground chat.' })
+          continue
+        }
+        const check = delegationPermissionCheck(rt, {
+          callerBotId,
+          calleeBotId: work.botId,
+          sessionId: p?.fromSessionId,
+          isExternal: false,
+        })
+        if (!check.allowed) {
+          blockedMessages.push({ msg: m, callerBotId, reason: check.reason ?? 'Delegation permission denied.' })
+          continue
+        }
+        allowedMessages.push(m)
+      }
+      if (blockedMessages.length > 0) {
+        for (const item of blockedMessages) {
+          if (typeof coordDb.refuseInboxSeq === 'function') {
+            coordDb.refuseInboxSeq(work.workId, item.msg.seq, { claimToken, reason: item.reason })
+          } else {
+            coordDb.ackInboxSeq(work.workId, item.msg.seq, { claimToken })
+          }
+          rt.warn?.(
+            'ds-bot: refused foreground delegated %s seq %s on %s from %s: %s',
+            item.msg.kind ?? item.msg.payload?.role ?? 'message',
+            item.msg.seq,
+            work.workId,
+            item.callerBotId,
+            item.reason,
+          )
+        }
+        if (allowedMessages.length === 0) {
+          const lastBlocked = blockedMessages.at(-1)
+          onError?.(work.workId, Object.assign(new Error(lastBlocked.reason), { code: 'coordination/permission_denied' }))
+          const yieldRes = coordDb.yieldWork({
+            workId: work.workId,
+            claimToken,
+            nextStatus: 'idle',
+            expectedRevision: claimedRevision,
+            expectedInboxSeq: claimedInboxSeq,
+            releaseOnConflict: true,
+          })
+          if (yieldRes?.requeued === true) {
+            pendingWorkIds.add(work.workId)
+            return 'yielded'
+          }
+          return yieldRes?.yielded === true ? 'yielded' : 'reconciled'
+        }
+        dispatchMessages = allowedMessages
+      }
+    }
     const explicitSessionId = work.kind === 'foreground'
-      ? unreadMessages.find(m => typeof m.payload?.sessionId === 'string' && m.payload.sessionId !== '')?.payload?.sessionId
+      ? dispatchMessages.find(m => typeof m.payload?.sessionId === 'string' && m.payload.sessionId !== '')?.payload?.sessionId
       : undefined
     const resolvedExternalSid = work.originKind === 'external'
       ? (() => {
@@ -3868,12 +3939,12 @@ export function install(rt) {
         }
       }
 
-      const body = formatInboxBatch(work, unreadMessages)
-      const lastMsg = unreadMessages.at(-1)
+      const body = formatInboxBatch(work, dispatchMessages)
+      const lastMsg = dispatchMessages.at(-1)
       const msgPayload = lastMsg?.payload ?? {}
       const extraSource = msgPayload.source && typeof msgPayload.source === 'object' ? msgPayload.source : {}
-      const images = unreadMessages.flatMap(m => (Array.isArray(m.payload?.images) ? m.payload.images : []))
-      const files = unreadMessages.flatMap(m => [
+      const images = dispatchMessages.flatMap(m => (Array.isArray(m.payload?.images) ? m.payload.images : []))
+      const files = dispatchMessages.flatMap(m => [
         ...(Array.isArray(m.payload?.files) ? m.payload.files : []),
         ...(Array.isArray(m.payload?.workMeta?.files) && !Array.isArray(m.payload?.files) ? m.payload.workMeta.files : []),
       ])
@@ -3992,7 +4063,7 @@ export function install(rt) {
         releaseClaimRecord(sessionId, claimRecord)
         return 'stopped'
       }
-      markBatchPairExchangesDelivered(work, unreadMessages, sessionId)
+      markBatchPairExchangesDelivered(work, dispatchMessages, sessionId)
       return 'dispatched'
     } catch (error) {
       if (enqueued) {
@@ -4002,7 +4073,7 @@ export function install(rt) {
         }
         // Message was already enqueued into DSH live inbox before flush threw:
         // keep activeClaims & coordDb delivery intact (never drop or double-deliver).
-        markBatchPairExchangesDelivered(work, unreadMessages, sessionId)
+        markBatchPairExchangesDelivered(work, dispatchMessages, sessionId)
         if (error && typeof error === 'object') error.delivered = true
         rt.warn?.('ds-bot: post-enqueue flush for work %s on %s failed: %s', work.workId, sessionId, error?.message ?? error)
         onError?.(work.workId, error)
@@ -4081,7 +4152,7 @@ export function install(rt) {
       if (status.status === 'running' || status.status === 'queued') {
         activeClaims.set(sessionId, claimRecord)
         activeWorkClaims.set(work.workId, sessionId)
-        markBatchPairExchangesDelivered(work, unreadMessages, sessionId)
+        markBatchPairExchangesDelivered(work, dispatchMessages, sessionId)
         if (error && typeof error === 'object') {
           error.delivered = true
           error.adoptedLive = true

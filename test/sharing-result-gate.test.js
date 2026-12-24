@@ -366,10 +366,9 @@ test('reparent: zombie report result is not re-anchored onto the foreground when
 
 // Real runtime wiring: createRuntime + rt.coordDb.settleWork drives the actual host
 // predicate (rt.canDeliverWorkResult -> canDeliverWorkResult) with the ledger's payload.
-// A delegation admitted while both Bots share the same permissions is delivered; once a
-// Bot's permissions change so the delivering Bot holds authority the receiver lacks (and
-// the ordinary delegation is no longer a subset), the same settlement is refused.
-test('real runtime: permission change between admission and settlement refuses the result', async (t) => {
+// A delegation admitted while allowed is delivered even when permissions differ; once
+// a hard invariant (deleting Bot / external Main Bot / non-isolated chat) fails, settlement is refused.
+test('real runtime: cross-permission result delivers; invariant failure mid-flight refuses the result', async (t) => {
   const { createRuntime } = await import('../index.js')
   const { fakeContext } = await import('./fake-ctx.js')
   const { mkdirSync, writeFileSync } = await import('node:fs')
@@ -418,13 +417,23 @@ test('real runtime: permission change between admission and settlement refuses t
   assert.equal(rows[0].payload?.deliveryRefused, undefined)
   assert.equal(rt.coordDb.getCall(call.callId).deliveryStatus, 'delivered')
 
-  // A second delegation; the delivering Bot gains an authority the receiver lacks
-  // (the receiver loses the shared MCP capability) before it settles.
+  // Cross-permission delegation: the caller loses its shared MCP capability before settlement,
+  // and delivery still succeeds when no topology rule blocks it.
+  const openedCross = rt.openWork('Do the cross-permission task', { from: 'a', to: 'b', parent: parent.workId })
+  const childIdCross = openedCross.id ?? openedCross.workId
+  rt.state.bots.a.capabilities = []
+  const callCross = rt.coordDb.listCalls({ childWorkId: childIdCross, limit: 1 })[0]
+  const settledCross = rt.coordDb.settleWork({ workId: childIdCross, outcome: 'done', force: true, summary: 'cross text', resultRef: 'r-cross.txt' })
+  assert.equal(settledCross.settled, true)
+  assert.equal(rt.coordDb.getCall(callCross.callId).deliveryStatus, 'delivered')
+
+  // A third delegation; if the callee becomes deleting before settlement, delivery is refused and archived.
   const opened2 = rt.openWork('Do the other task', { from: 'a', to: 'b', parent: parent.workId })
   const childId2 = opened2.id ?? opened2.workId
-  rt.state.bots.a.capabilities = []
+  rt.deletingBots.add('b')
   const call2 = rt.coordDb.listCalls({ childWorkId: childId2, limit: 1 })[0]
   const settled2 = rt.coordDb.settleWork({ workId: childId2, outcome: 'done', force: true, summary: 'secret text', resultRef: 'r2.txt' })
+  rt.deletingBots.delete('b')
   assert.equal(settled2.settled, true)
   rows = rt.coordDb.listInbox(parent.workId, { includeNotes: true, limit: 50 }).filter(m => m.kind === 'result' && m.payload?.outcome === 'done')
   assert.equal(rt.coordDb.getCall(call2.callId).deliveryStatus, 'archived')
@@ -475,7 +484,7 @@ test('real runtime: delegationResultRefusal fails closed without workId and repa
   assert.equal(typeof rt.delegationResultRefusal({ workId: orphan.workId }), 'string')
 
   // Reparent path through the real predicate: a terminal A work holds a room report call
-  // from B; A's permissions drop so B's result is refused and never moved to A's chat.
+  // from B; call.meta.sharing is invalid so B's result is refused and never moved to A's chat.
   const aFg = rt.coordDb.ensureForegroundWork({ botId: 'a', sessionId: 'dm-a' }).work
   const parent = rt.coordDb.createWork({ botId: 'a', kind: 'task', logicalAddress: 'bot:a:delegated', title: 'delegated turn' }).work
   const child = rt.coordDb.createWork({ botId: 'b', kind: 'room_work', originKind: 'group_report', status: 'waiting', title: 'Group report', meta: { kind: 'room_report' } }).work
@@ -485,9 +494,8 @@ test('real runtime: delegationResultRefusal fails closed without workId and repa
     childWorkId: child.workId,
     callerBotId: 'a',
     calleeBotId: 'b',
-    meta: { kind: 'room_report', reportId: 'rep-real', roomId: 'r1', role: 'report' },
+    meta: { kind: 'room_report', reportId: 'rep-real', roomId: 'r1', role: 'report', sharing: { dataKind: 'project' } },
   })
-  rt.state.bots.a.capabilities = []
   rt.coordDb.settleWork({ workId: parent.workId, outcome: 'stopped', force: true, summary: 'stopped' })
   const settled = rt.coordDb.settleWork({
     workId: child.workId,

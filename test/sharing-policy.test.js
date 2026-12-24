@@ -9,7 +9,6 @@ import {
   chainPermissionIntersection,
   delegationAdmissionRefusal,
   delegationChainCheck,
-  delegationIsolationCheck,
   isolatedCallContext,
   permissionsDiffer,
 } from '../src/host/sharing-policy.js'
@@ -54,23 +53,26 @@ function setSelected(rt, botId, ids) {
   bot.grantRecords = ids.map(id => ({ id, kind: 'tool', identity: grantIdentity(rt, id) }))
 }
 
-test('delegation chain: ordinary delegation cannot borrow another Bot permissions', () => {
+test('delegation chain: cross-permission delegation is allowed; shared-chat or deleting hops are refused', () => {
   const rt = makeRt()
   setSelected(rt, 'a', [])
   setSelected(rt, 'b', ['dsh:tool:fuga_query'])
   setSelected(rt, 'c', ['dsh:tool:fuga_query'])
-  // A has no tool, B has fuga_query. Plain A -> B must refuse.
-  const refused = delegationAdmissionRefusal(rt, { agent: { id: 'dm-a' } }, rt.botOf('a'), rt.botOf('b'))
-  assert.match(refused, /Ordinary delegation cannot pass/)
-  // Same-permission delegation A -> A' is allowed (no rule needed).
+  // A has no tool, B has fuga_query. Cross-permission A -> B is allowed.
+  assert.equal(delegationAdmissionRefusal(rt, { agent: { id: 'dm-a' } }, rt.botOf('a'), rt.botOf('b')), undefined)
+  // Same-permission delegation A -> D is also allowed.
   rt.state.bots.d = { id: 'd', name: 'Delta', sessionId: 'dm-d', dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } }
   assert.equal(delegationAdmissionRefusal(rt, { agent: { id: 'dm-a' } }, rt.botOf('a'), rt.botOf('d')), undefined)
   // B -> C (both same tool) is allowed.
   rt.state.bots.c.dshAccess.selected = ['dsh:tool:fuga_query']
   assert.equal(delegationAdmissionRefusal(rt, { agent: { id: 'dm-b' } }, rt.botOf('b'), rt.botOf('c')), undefined)
+  // Deleting callee refuses delegation.
+  rt.deletingBots = new Set(['b'])
+  assert.match(delegationAdmissionRefusal(rt, { agent: { id: 'dm-a' } }, rt.botOf('a'), rt.botOf('b')), /could not be verified|not isolated/)
+  rt.deletingBots.clear()
 })
 
-test('delegation chain: A -> B -> C is checked at every hop and the effective set is the intersection', () => {
+test('delegation chain: A -> B -> C allows cross-permission hops while keeping intersection metadata', () => {
   const rt = makeRt({ selected: ['dsh:tool:fuga_query'] })
   setSelected(rt, 'b', ['dsh:tool:fuga_query'])
   setSelected(rt, 'c', ['dsh:tool:fuga_query', 'dsh:tool:other_tool'])
@@ -84,11 +86,11 @@ test('delegation chain: A -> B -> C is checked at every hop and the effective se
     listCalls: () => [],
   }
   const check = delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'c', parentWorkId: undefined })
-  assert.equal(check.allowed, false)
-  assert.match(check.reason, /Ordinary delegation cannot pass/)
+  assert.equal(check.allowed, true)
+  assert.deepEqual(check.chain, ['a', 'c'])
 })
 
-test('delegation chain: a targeted sharing rule does not authorize arbitrary delegated work', () => {
+test('delegation chain: context isolation and external Main Bot guard apply regardless of sharing rules', () => {
   const rt = makeRt()
   setSelected(rt, 'b', ['dsh:tool:fuga_query'])
   setSelected(rt, 'c', ['dsh:tool:fuga_query'])
@@ -99,20 +101,14 @@ test('delegation chain: a targeted sharing rule does not authorize arbitrary del
   }
   rt.state.capabilities.sharingRules = [rule]
   const db = { getWork: () => undefined, listCalls: () => [] }
-  const check = delegationChainCheck(rt, db, {
-    callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined,
-    sharing: { dataKind: 'project', dataId: 'p1', action: 'summary_read' },
-  })
-  assert.equal(check.allowed, false)
-  // without the sharing scope proof the ordinary hop is refused
-  assert.equal(delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined }).allowed, false)
-  // isolation: missing identity or shared own-chat session refuses cross-permission
+  // Cross-permission delegation is allowed when isolated.
+  assert.equal(delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined }).allowed, true)
+  // Isolation: missing identity or shared own-chat session refuses delegation.
   assert.equal(isolatedCallContext(rt, 'a', 'b'), true)
   assert.equal(isolatedCallContext(rt, 'a', 'unknown'), false)
   rt.chatOf = () => 'same-session'
   assert.equal(isolatedCallContext(rt, 'a', 'b'), false)
-  assert.equal(delegationIsolationCheck({ isolated: false, crossPermission: true }).allowed, false)
-  assert.equal(delegationIsolationCheck({ isolated: false, crossPermission: false }).allowed, true)
+  assert.equal(delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined }).allowed, false)
 })
 
 test('permission helpers: botPermissionSet reflects the effective selected tools', () => {
@@ -129,7 +125,7 @@ test('permission helpers: botPermissionSet reflects the effective selected tools
   assert.equal(botPermissionSet(rt, 'd').has('dsh:tool:web_search'), false)
 })
 
-test('delegation chain: multi-hop A -> B -> C is refused when any hop crosses permissions', () => {
+test('delegation chain: multi-hop A -> B -> C allows cross-permission hops and enforces external Main guard and fail-closed ancestry', () => {
   const rt = makeRt()
   setSelected(rt, 'a', ['dsh:tool:fuga_query'])
   setSelected(rt, 'b', ['dsh:tool:fuga_query'])
@@ -145,14 +141,45 @@ test('delegation chain: multi-hop A -> B -> C is refused when any hop crosses pe
     }[childWorkId] ?? []),
   }
   const check = delegationChainCheck(rt, db, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb' })
-  assert.equal(check.allowed, false)
+  assert.equal(check.allowed, true)
   assert.deepEqual(check.chain, ['a', 'b', 'c'])
-  // the same chain without the extra capability is allowed
-  setSelected(rt, 'c', ['dsh:tool:fuga_query'])
-  assert.equal(delegationChainCheck(rt, db, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb' }).allowed, true)
+  // external chain targeting a Main Bot is refused
+  rt.isMain = id => id === 'c'
+  const extDenied = delegationChainCheck(rt, db, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb', isExternal: true })
+  assert.equal(extDenied.allowed, false)
+  assert.match(extDenied.reason, /Main Bots/)
+  // Ancestor with external sessionId/logicalAddress/externalRunId is treated as external (fail-closed)
+  rt.externalOwners = new Set(['ext-sid-a'])
+  const extSessionDb = {
+    getWork: (id) => ({ wa: { workId: 'wa', sessionId: 'ext-sid-a', parentWorkId: null }, wb: { workId: 'wb', parentWorkId: 'wa' } }[id]),
+    listCalls: ({ childWorkId }) => ({ wb: [{ childWorkId: 'wb', callerBotId: 'a', parentWorkId: 'wa' }] }[childWorkId] ?? []),
+  }
+  assert.equal(delegationChainCheck(rt, extSessionDb, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb' }).allowed, false)
+  const extAddrDb = {
+    getWork: (id) => ({ wa: { workId: 'wa', logicalAddress: 'ext:thr-1', parentWorkId: null }, wb: { workId: 'wb', parentWorkId: 'wa' } }[id]),
+    listCalls: ({ childWorkId }) => ({ wb: [{ childWorkId: 'wb', callerBotId: 'a', parentWorkId: 'wa' }] }[childWorkId] ?? []),
+  }
+  assert.equal(delegationChainCheck(rt, extAddrDb, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb' }).allowed, false)
+  const extRunDb = {
+    getWork: (id) => ({ wa: { workId: 'wa', externalRunId: 'run-1', parentWorkId: null }, wb: { workId: 'wb', parentWorkId: 'wa' } }[id]),
+    listCalls: ({ childWorkId }) => ({ wb: [{ childWorkId: 'wb', callerBotId: 'a', parentWorkId: 'wa' }] }[childWorkId] ?? []),
+  }
+  assert.equal(delegationChainCheck(rt, extRunDb, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb' }).allowed, false)
+  // Missing parent work or missing grandparent fails closed even without external flags.
+  const emptyDb = { getWork: () => undefined, listCalls: () => [] }
+  const missingParent = delegationChainCheck(rt, emptyDb, { callerBotId: 'a', calleeBotId: 'c', parentWorkId: 'missing' })
+  assert.equal(missingParent.allowed, false)
+  assert.match(missingParent.reason, /could not be verified/)
+  const missingGrandparentDb = {
+    getWork: (id) => (id === 'wb' ? { workId: 'wb', parentWorkId: 'wa-missing' } : undefined),
+    listCalls: ({ childWorkId }) => (childWorkId === 'wb' ? [{ childWorkId: 'wb', callerBotId: 'a', parentWorkId: 'wa-missing' }] : []),
+  }
+  const missingGrandparent = delegationChainCheck(rt, missingGrandparentDb, { callerBotId: 'b', calleeBotId: 'c', parentWorkId: 'wb' })
+  assert.equal(missingGrandparent.allowed, false)
+  assert.match(missingGrandparent.reason, /could not be verified/)
 })
 
-test('canDeliverWorkResult: same-permission result passes; cross-permission work cannot self-certify a summary', () => {
+test('canDeliverWorkResult: cross-permission result passes; sharing metadata, non-isolated chat, deleting Bot, and external Main guard refuse', () => {
   const rt = makeRt()
   setSelected(rt, 'b', ['dsh:tool:fuga_query'])
   setSelected(rt, 'a', [])
@@ -160,27 +187,25 @@ test('canDeliverWorkResult: same-permission result passes; cross-permission work
   const parent = { workId: 'wp', kind: 'task', originKind: 'bot' }
   const work = { workId: 'wc', kind: 'task', originKind: 'bot' }
   const call = { callId: 'c1', callerBotId: 'a', calleeBotId: 'b', parentWorkId: 'wp', meta: null }
-  // cross-permission result without a verified scope is refused
-  assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), false)
-  // a rule alone does not cover an unspecified scope
-  rt.state.capabilities.sharingRules = [{
-    sourceId: 'dsh:tool:fuga_query', sourceIdentity: grantIdentity(rt, 'dsh:tool:fuga_query'),
-    id: 'r1', providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p1',
-    actions: ['summary_read'], state: 'active', createdAt: 1, updatedAt: 1,
-  }]
-  assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), false)
-  // Caller-provided labels are not a trusted summary.
+  // cross-permission result without meta.sharing is allowed
+  assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), true)
+  // Caller-provided sharing metadata is still rejected.
   const scoped = { ...call, meta: { sharing: { dataKind: 'project', dataId: 'p1', action: 'summary_read' } } }
   assert.equal(canDeliverWorkResult(rt, db, { call: scoped, parent, work, callMeta: scoped.meta }), false)
-  // a different data scope is refused
-  const other = { ...call, meta: { sharing: { dataKind: 'project', dataId: 'p2', action: 'summary_read' } } }
-  assert.equal(canDeliverWorkResult(rt, db, { call: other, parent, work, callMeta: other.meta }), false)
-  // revoking the rule flips the next delivery
-  rt.state.capabilities.sharingRules[0].state = 'revoked'
-  assert.equal(canDeliverWorkResult(rt, db, { call: scoped, parent, work, callMeta: scoped.meta }), false)
-  // same-permission delegation passes regardless of scope
-  setSelected(rt, 'a', ['dsh:tool:fuga_query'])
-  assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), true)
+  // deleting callee refuses delivery
+  rt.deletingBots = new Set(['b'])
+  assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), false)
+  rt.deletingBots.clear()
+  // non-isolated shared chat refuses delivery
+  const origChatOf = rt.chatOf
+  rt.chatOf = () => 'same-chat'
+  assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), false)
+  rt.chatOf = origChatOf
+  // external result targeting a Main Bot is refused (via originKind or externalOwners/externalPastOwners)
+  rt.isMain = id => id === 'b'
+  assert.equal(canDeliverWorkResult(rt, db, { call, parent: { ...parent, originKind: 'external' }, work }), false)
+  rt.externalPastOwners = new Set(['ext-past-1'])
+  assert.equal(canDeliverWorkResult(rt, db, { call, parent: { ...parent, sessionId: 'ext-past-1' }, work }), false)
 })
 
 test('delegation chain: write folder permission covers read folder permission and intersection keeps read', async () => {
@@ -211,10 +236,10 @@ test('delegation chain: write folder permission covers read folder permission an
     assert.equal(check.effective.has(`folder:${rw}:read`), true)
     assert.equal(check.effective.has(`folder:${rw}:write`), false)
     assert.equal(chainCrossesPermissions(rt, ['b', 'a']), true)
-    // Unverifiable folder emits unverifiable:folder:<id> and fails closed.
+    // Unverifiable folder still emits unverifiable:folder:<id>, while delegation itself is no longer subset-blocked.
     rt.state.bots.b.workDir = join(base, 'missing-dir')
-    const broken = delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined })
-    assert.equal(broken.allowed, false)
+    const afterMissing = delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined })
+    assert.equal(afterMissing.allowed, true)
     assert.equal(botPermissionSet(rt, 'b').has('unverifiable:folder:b'), true)
   } finally {
     rmSync(base, { recursive: true, force: true })

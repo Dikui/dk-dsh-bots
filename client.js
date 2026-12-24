@@ -2278,7 +2278,12 @@ var init_zh = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "DSH 旧规则说明：对仍使用旧版 DSH 规则的 Bot，首次修改 DSH 项会先请求确认，然后创建空白的显式选择列表。只有你打开的项目才会获授权。硬性限制和必需项不受影响。",
       "Request cancelled": "申请已取消",
       "Nothing is left to ask for again.": "没有需要重新申请的权限了。",
-      "Not eligible for team-wide use": "不适用于全员使用"
+      "Not eligible for team-wide use": "不适用于全员使用",
+      "Routing": "路由说明",
+      "Handles": "擅长承接",
+      "Excludes": "明确不负责",
+      "Tasks this Bot handles well…": "描述此 Bot 擅长处理的任务…",
+      "Tasks this Bot should not handle…": "描述不应交给此 Bot 处理的任务…"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -4366,7 +4371,12 @@ var init_ja = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "DSH 旧ルールの注記：旧 DSH ルールを使用する Bot で DSH 項目を初めて変更すると確認を求められ、空の明示的な選択リストが作成されます。オンにした項目だけが許可されます。ハード制限と必須項目は影響を受けません。",
       "Request cancelled": "申請をキャンセルしました",
       "Nothing is left to ask for again.": "もう一度申請する項目はありません。",
-      "Not eligible for team-wide use": "全 Bot 向けの対象ではありません"
+      "Not eligible for team-wide use": "全 Bot 向けの対象ではありません",
+      "Routing": "ルーティング",
+      "Handles": "担当範囲",
+      "Excludes": "対象外",
+      "Tasks this Bot handles well…": "この Bot が得意なタスク…",
+      "Tasks this Bot should not handle…": "この Bot に任せないタスク…"
     };
     HOST_ERRORS_JA = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "作業ディレクトリがこの Bot の許可範囲外です：$1"],
@@ -7121,7 +7131,12 @@ var init_ko = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "DSH 기존 규칙 참고: 기존 DSH 규칙을 사용하는 Bot에서 DSH 항목을 처음 변경하면 확인 후 빈 명시적 선택 목록을 만듭니다. 켠 항목만 부여됩니다. 하드 제한과 필수 항목은 영향을 받지 않습니다.",
       "Request cancelled": "요청이 취소됨",
       "Nothing is left to ask for again.": "다시 요청할 항목이 없습니다.",
-      "Not eligible for team-wide use": "모든 Bot 대상으로 적합하지 않음"
+      "Not eligible for team-wide use": "모든 Bot 대상으로 적합하지 않음",
+      "Routing": "라우팅",
+      "Handles": "담당 범위",
+      "Excludes": "제외 범위",
+      "Tasks this Bot handles well…": "이 Bot이 잘 처리하는 작업…",
+      "Tasks this Bot should not handle…": "이 Bot이 맡지 않을 작업…"
     };
     HOST_ERRORS_KO = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "작업 폴더가 이 Bot에 허용된 범위를 벗어납니다: $1"],
@@ -9877,7 +9892,12 @@ var init_es = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "Nota sobre reglas heredadas de DSH: para un Bot que aún usa reglas heredadas de DSH, el primer cambio en un elemento DSH pide confirmación y crea una lista de selección explícita vacía. Solo se conceden los elementos que actives. Los límites estrictos y los elementos obligatorios no se ven afectados.",
       "Request cancelled": "Solicitud cancelada",
       "Nothing is left to ask for again.": "No queda nada que volver a solicitar.",
-      "Not eligible for team-wide use": "No apto para uso de todos los Bots"
+      "Not eligible for team-wide use": "No apto para uso de todos los Bots",
+      "Routing": "Enrutamiento",
+      "Handles": "Se encarga de",
+      "Excludes": "No se encarga de",
+      "Tasks this Bot handles well…": "Tareas que este Bot maneja bien…",
+      "Tasks this Bot should not handle…": "Tareas que este Bot no debe manejar…"
     };
     HOST_ERRORS_ES = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "El directorio de trabajo está fuera de las carpetas permitidas para este Bot: $1"],
@@ -12589,7 +12609,12 @@ var init_fr = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "Note sur les règles DSH héritées : pour un Bot utilisant encore les règles DSH héritées, la première modification d’un élément DSH demande une confirmation, puis crée une liste de sélection explicite vide. Seuls les éléments que vous activez sont autorisés. Les limites strictes et les éléments obligatoires ne sont pas affectés.",
       "Request cancelled": "Demande annulée",
       "Nothing is left to ask for again.": "Il n’y a plus rien à redemander.",
-      "Not eligible for team-wide use": "Non éligible à l’usage par tous les Bots"
+      "Not eligible for team-wide use": "Non éligible à l’usage par tous les Bots",
+      "Routing": "Routage",
+      "Handles": "Prend en charge",
+      "Excludes": "Exclut",
+      "Tasks this Bot handles well…": "Tâches que ce Bot gère bien…",
+      "Tasks this Bot should not handle…": "Tâches que ce Bot ne doit pas gérer…"
     };
     HOST_ERRORS_FR = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Le répertoire de travail est hors des dossiers autorisés pour ce Bot : $1"],
@@ -15344,7 +15369,12 @@ var init_de = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "Hinweis zu alten DSH-Regeln: Bei einem Bot mit alten DSH-Regeln wird die erste Änderung eines DSH-Eintrags bestätigt und erstellt dann eine leere explizite Auswahlliste. Nur was du einschaltest, wird freigegeben. Harte Grenzen und Pflichteinträge bleiben unberührt.",
       "Request cancelled": "Anfrage abgebrochen",
       "Nothing is left to ask for again.": "Es gibt nichts mehr erneut anzufragen.",
-      "Not eligible for team-wide use": "Nicht für alle Bots geeignet"
+      "Not eligible for team-wide use": "Nicht für alle Bots geeignet",
+      "Routing": "Routing",
+      "Handles": "Zuständig für",
+      "Excludes": "Nicht zuständig für",
+      "Tasks this Bot handles well…": "Aufgaben, die dieser Bot gut übernimmt…",
+      "Tasks this Bot should not handle…": "Aufgaben, die dieser Bot nicht übernehmen soll…"
     };
     HOST_ERRORS_DE = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Das Arbeitsverzeichnis liegt außerhalb der für diesen Bot zugelassenen Ordner: $1"],
@@ -74557,6 +74587,50 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
     ) : null
   );
 }
+function nextRouting(bot, field, rawValue) {
+  const merged = { ...bot.routing ?? {}, [field]: String(rawValue ?? "").trim() };
+  const handles = String(merged.handles ?? "").trim();
+  const excludes = String(merged.excludes ?? "").trim();
+  if (!handles) delete merged.handles;
+  else merged.handles = handles;
+  if (!excludes) delete merged.excludes;
+  else merged.excludes = excludes;
+  return handles || excludes ? merged : null;
+}
+function RoutingCard({ bot, save, readOnly }) {
+  return (0, import_react74.createElement)(
+    SettingCard,
+    { title: t("Routing") },
+    (0, import_react74.createElement)(
+      Row,
+      { label: t("Handles"), stack: true },
+      (0, import_react74.createElement)(InlineText, {
+        label: t("Handles"),
+        value: bot.routing?.handles ?? "",
+        multiline: true,
+        maxLength: 300,
+        className: "bt-bs-input bt-bs-area bt-bs-area-sm",
+        disabled: readOnly,
+        placeholder: t("Tasks this Bot handles well…"),
+        onSave: (handles) => save({ routing: nextRouting(bot, "handles", handles) })
+      })
+    ),
+    (0, import_react74.createElement)(
+      Row,
+      { label: t("Excludes"), stack: true },
+      (0, import_react74.createElement)(InlineText, {
+        label: t("Excludes"),
+        value: bot.routing?.excludes ?? "",
+        multiline: true,
+        maxLength: 300,
+        className: "bt-bs-input bt-bs-area bt-bs-area-sm",
+        disabled: readOnly,
+        placeholder: t("Tasks this Bot should not handle…"),
+        onSave: (excludes) => save({ routing: nextRouting(bot, "excludes", excludes) })
+      })
+    )
+  );
+}
 function MemoryCard({ bot, actions }) {
   const count = useMemoryCount(bot.id, actions);
   const empty = count === null || count === 0;
@@ -74765,6 +74839,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
       })
     ),
     (0, import_react74.createElement)(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
+    (0, import_react74.createElement)(RoutingCard, { bot, save, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : (0, import_react74.createElement)(
       SettingCard,
@@ -74903,6 +74978,7 @@ label.bt-bs-row{cursor:text}
 .bt-ea-checks{display:flex;flex-wrap:wrap;gap:8px 14px}
 .bt-ea-check{display:inline-flex;align-items:center;gap:6px;font-size:13px;line-height:18px;color:var(--bt-ink);cursor:pointer}
 .bt-ea-check input{accent-color:var(--bt-accent)}
+.bt-bs-area-sm{min-height:60px}
 .bt-switch{position:relative;flex:none;width:36px;height:20px;padding:0;border:0;border-radius:999px;background:var(--bt-line-2);cursor:pointer;transition:background-color .2s ease}
 .bt-switch[aria-checked=true]{background:var(--bt-accent)}
 .bt-switch:disabled{opacity:.45;cursor:default}

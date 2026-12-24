@@ -70,4 +70,8 @@ packages/dk-dsh-edge-gateway/test/edge-store-auth.test.js (appSecret:[[:space:]]
 test/edge-addon.test.js appSecret:[[:space:]]*'old_secret'
 test/external-access-ui.test.js (https[:]//user[:]pass[@]bot\.example\.com|token:[[:space:]]*'dke_live_SECRET_ONCE_XYZ')
 test/external-sessions-coord.test.js claimToken:[[:space:]]*(claim1|claimFinal|emptyClaim|recClaim)\.claimToken
+
+# 两层动态委派拓扑与能力名片单测：虚构禁用 MCP 名称与内部协调锁字段（非真实密钥）
+test/bot-capability-card.test.js 'dsh:mcp:secret[:]mcp__secret__read'
+test/delegation-topology.test.js claimToken:[[:space:]]*claim\.claimToken
 ```

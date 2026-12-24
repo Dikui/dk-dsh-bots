@@ -3142,7 +3142,49 @@ export function openCoordinationDb({
     })
   }
 
-  // Marks a single unconsumed inbox row dropped and clears its `dedup_key` without reusing `seq`,
+  // Durably refuses and archives one inbox row, stripping delivery payloads (including
+  // `pairExchange`) so later pair reconciliation never resurrects a refused row in history.
+  function refuseInboxSeq(workId, seq, { claimToken, reason = 'delegation refused' } = {}) {
+    nonEmptyString(workId, 'workId')
+    return transaction(() => {
+      const work = stmt.getWork.get(workId)
+      if (!work) throw new CoordinationError('coordination/not_found', `Work ${workId} not found`)
+      if (claimToken !== undefined && work.claim_token !== claimToken) {
+        throw new CoordinationError('coordination/claim_mismatch', `Claim token mismatch on work ${workId}`)
+      }
+      const ts = now()
+      const targetSeq = Math.max(0, Math.trunc(seq))
+      const row = db.prepare('SELECT payload_json FROM inbox WHERE work_id = ? AND seq = ?').get(workId, targetSeq)
+      if (row) {
+        const existing = fromJson(row.payload_json)
+        const sanitized = existing && typeof existing === 'object' && !Array.isArray(existing) ? { ...existing } : {}
+        delete sanitized.pairExchange
+        delete sanitized.text
+        delete sanitized.renderedText
+        delete sanitized.files
+        delete sanitized.images
+        sanitized.deliveryRefused = reason
+        sanitized.deliveryRefusedReason = reason
+        db.prepare(`
+          UPDATE inbox
+          SET read_at = COALESCE(read_at, ?),
+              archived = 1,
+              body_ref = NULL,
+              body_preview = ?,
+              payload_json = ?
+          WHERE work_id = ? AND seq = ?
+        `).run(ts, `[Refused: ${reason}]`, toJson(sanitized), workId, targetSeq)
+      }
+      const contiguous = stmt.contiguousConsumedSeq.get(workId, workId).contiguous_seq
+      db.prepare(`
+        UPDATE works
+        SET last_consumed_seq = MAX(last_consumed_seq, ?),
+            updated_at = ?
+        WHERE work_id = ?
+      `).run(contiguous, ts, workId)
+      return mapWork(stmt.getWork.get(workId))
+    })
+  }
   // parking the work idle/waiting when no other unread waking rows remain.
   function dropUnreadInboxSeq(workId, seq) {
     nonEmptyString(workId, 'workId')
@@ -6475,16 +6517,23 @@ export function openCoordinationDb({
     ensureOpen()
     return mapCall(stmt.getCall.get(callId))
   }
-  function listCalls({ parentWorkId, childWorkId, status, deliveryStatus, limit = 200 } = {}) {
+  function listCalls({ parentWorkId, childWorkId, callerBotId, calleeBotId, roomId, rootWorkId, status, deliveryStatus, order = 'asc', limit = 200 } = {}) {
     ensureOpen()
     const where = []
     const args = []
     if (parentWorkId !== undefined) { where.push('parent_work_id = ?'); args.push(parentWorkId) }
     if (childWorkId !== undefined) { where.push('child_work_id = ?'); args.push(childWorkId) }
+    if (callerBotId !== undefined) { where.push('caller_bot_id = ?'); args.push(callerBotId) }
+    if (calleeBotId !== undefined) { where.push('callee_bot_id = ?'); args.push(calleeBotId) }
+    if (roomId === null) where.push('room_id IS NULL')
+    else if (roomId !== undefined) { where.push('room_id = ?'); args.push(roomId) }
+    if (rootWorkId === null) where.push('root_work_id IS NULL')
+    else if (rootWorkId !== undefined) { where.push('root_work_id = ?'); args.push(rootWorkId) }
     if (status !== undefined) { where.push('status = ?'); args.push(status) }
     if (deliveryStatus !== undefined) { where.push('delivery_status = ?'); args.push(deliveryStatus) }
     const bounded = typeof limit === 'number' && Number.isFinite(limit)
-    const sql = `SELECT * FROM calls${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at ASC${bounded ? ' LIMIT ?' : ''}`
+    const orderSql = order === 'desc' ? 'COALESCE(settled_at, created_at) DESC, created_at DESC' : 'created_at ASC'
+    const sql = `SELECT * FROM calls${where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ${orderSql}${bounded ? ' LIMIT ?' : ''}`
     if (bounded) args.push(limit)
     return prepareCached(sql).all(...args).map(mapCall)
   }
@@ -6638,6 +6687,7 @@ export function openCoordinationDb({
     markDelivered,
     ackInbox,
     ackInboxSeq,
+    refuseInboxSeq,
     dropUnreadInboxSeq,
     recordActiveTurn,
     recordDirectDeliveryAttempt,
