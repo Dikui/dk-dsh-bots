@@ -19,6 +19,10 @@ import { install as installFolders } from '../src/host/folders.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { install as installSecrets } from '../src/host/secrets.js'
 import { install as installPermissions } from '../src/host/permissions.js'
+import { install as installThreads } from '../src/host/threads.js'
+import { install as installLedger } from '../src/host/ledger.js'
+import { install as installDelivery } from '../src/host/delivery.js'
+import { isContextOnlySource, isSilentBotSource } from '../src/host/context-messages.js'
 import { evaluateTool } from '../src/host/bot-access-policy.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -1734,18 +1738,261 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
   assert.match(String(msg), /awaiting user approval/i)
   const proposal = rt.state.configProposals.b1[0]
 
-  const res = await routes[ROUTE].fetch(new Request(`http://127.0.0.1${ROUTE}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ endpoint: 'bot-config-proposal-answer', payload: { id: proposal.id, approve: true } }),
-  }))
-  const json = await res.json()
-  assert.equal(json.ok, true)
-  assert.equal(json.value.applied, true)
+  const followups = []
+  const origSessions = hostCtx.sessions
+  const origResolveAgent = rt.resolveAgent
+  hostCtx.sessions = { flush: async () => true }
+  rt.resolveAgent = async id => ({
+    id,
+    session: { id },
+    followup: (msg, opts) => { followups.push({ id, msg, opts }) },
+    steer: () => {},
+    appendNote: () => {},
+  })
+  try {
+    const res = await routes[ROUTE].fetch(new Request(`http://127.0.0.1${ROUTE}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'bot-config-proposal-answer', payload: { id: proposal.id, approve: true } }),
+    }))
+    const json = await res.json()
+    assert.equal(json.ok, true)
+    assert.equal(json.value.applied, true)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    assert.equal(followups.length, 1, 'approved access proposal must deliver a wake-up followup')
+    assert.equal(followups[0].id, 'b1-s')
+    assert.equal(followups[0].msg.source.role, 'update')
+    assert.notEqual(followups[0].msg.source.silent, true)
+  } finally {
+    hostCtx.sessions = origSessions
+    rt.resolveAgent = origResolveAgent
+  }
 
   const afterNames = namesOf()
   assert.equal(afterNames.includes('read'), false)
   assert.equal(afterNames.includes('bash'), false)
   assert.ok(afterNames.includes('asset_catalog'), 'approved dsh:tool must become visible immediately under PTC')
   assert.equal(afterNames.includes('asset_search'), false)
+})
+
+test('access proposal answer wakes the Bot via real delivery + foreground logical address (including across part rollover)', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'dk-cfg-real-delivery-'))
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5 }))
+  const home = join(root, 'home')
+  const teamDir = join(root, 'team')
+  mkdirSync(home, { recursive: true })
+  mkdirSync(teamDir, { recursive: true })
+
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['m1'],
+    revision: 1,
+    bots: {
+      m1: {
+        id: 'm1', sessionId: 'm1-s', name: 'Chief', role: 'Chief of Staff', instructions: 'Run the team',
+        permission: 'workspace-write', dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [], selected: [] }, createdAt: 1,
+      },
+      b1: {
+        id: 'b1', sessionId: 'b1-s', name: 'Bug Bot', role: 'Engineer', instructions: 'Investigate bugs',
+        permission: 'read-only', dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [], selected: [] }, createdAt: 2,
+      },
+    },
+    rooms: {}, agents: {}, sections: [], capabilities: { items: {} },
+    exchanges: [], exchangeTurns: {}, works: {}, closedWorks: {}, pairLoops: {}, workSeq: 0,
+    requests: {}, questions: {}, views: {}, resolvedViews: {}, closedCards: {}, closedCardSeqs: {},
+    configProposals: {}, prefs: {}, switching: {}, contextParts: {},
+  }), 'utf8')
+
+  const makeAgent = (id) => {
+    const rec = { id, session: { id, header: { cwd: teamDir } }, followups: [], steers: [], injects: [], notes: [] }
+    rec.followup = (msg, opts) => { rec.followups.push({ msg, opts }) }
+    rec.steer = (msg, opts) => { rec.steers.push({ msg, opts }) }
+    rec.inject = (msg, opts) => { rec.injects.push({ msg, opts }) }
+    rec.appendNote = (msg, opts) => { rec.notes.push({ msg, opts }) }
+    return rec
+  }
+  const agents = new Map([['m1-s', makeAgent('m1-s')], ['b1-s', makeAgent('b1-s')], ['b1-s2', makeAgent('b1-s2')]])
+  const warnings = []
+  const routes = {}
+  const ctx = fakeContext({
+    services: {
+      channel: { register: () => () => {} },
+      permissionPresets: {
+        catalog: () => ({ options: [{ value: 'read-only', name: 'read-only' }, { value: 'workspace-write', name: 'workspace-write' }], defaultPreset: 'workspace-write' }),
+        resolve: () => ({ sandbox: 'read-only', approval: 'ask' }),
+        set: () => {},
+      },
+    },
+  })
+  ctx.sessions = { flush: async () => true }
+  ctx.connection = { fetch: { register(def) { routes[def.path] = def; return () => {} } } }
+  ctx.sessionTitle = { rename: async () => {} }
+  ctx.systemPrompt = { section: () => () => {} }
+  ctx.skills = { list: async () => [{ name: 'office' }] }
+  ctx.tools = { getAll: () => [], guard: () => () => {}, register: () => () => {} }
+
+  const toolSources = new Map([
+    ['asset_catalog', { pluginId: 'host', version: '0.0.86' }],
+    ['asset_search', { pluginId: 'host', version: '0.0.86' }],
+  ])
+  const skillSources = new Map([['office', { pluginId: 'bot-plugin:office', version: '1.0.0' }]])
+  const rt = {
+    ctx,
+    home,
+    dshHome: join(root, 'dsh-home'),
+    statePath: join(home, 'state.json'),
+    teamTools: [],
+    defaults: { mainName: 'Chief', mainRole: 'Chief of Staff' },
+    warn: (tpl, ...args) => { warnings.push([tpl, ...args].map(String).join(' ')) },
+    info: () => {},
+    readOnly: () => undefined,
+    teamFolder: () => teamDir,
+    defaultTeamFolder: () => teamDir,
+    resolveAgent: async (id) => {
+      const agent = agents.get(id)
+      if (!agent) throw new Error(`Unknown session ${id}`)
+      return agent
+    },
+    contextRuntime: { bumpEpoch: () => {} },
+    reapplyToolMasks: () => {},
+    followFolder: () => {},
+    prepareBotPermission: async (bot, wanted) => ({ refresh: async () => {}, apply: () => { bot.permission = wanted; return Promise.resolve() }, dispose: () => {} }),
+    permissionCatalog: () => ({ options: [{ value: 'read-only', name: 'read-only' }, { value: 'workspace-write', name: 'workspace-write' }], defaultPreset: 'workspace-write' }),
+    secretsView: () => [],
+    secretStoreStatus: () => ({ mode: 'plain', locked: false }),
+    yieldToolTurn: () => {},
+    cachedCatalog: () => [],
+    cachedDefault: () => null,
+    defaultRef: () => null,
+    capabilityLibraryView: () => [],
+    capabilityStatusesView: () => ({}),
+    activityView: () => ({}),
+    workView: () => ({}),
+    roomWorkView: () => ({}),
+    approvalsView: () => [],
+    hiddenBuiltinTools: () => new Set(),
+    isBotSession: id => ['m1-s', 'b1-s', 'b1-s2'].includes(id),
+    isFolder: async () => true,
+    real: async p => realpathSync(p),
+    realBeyond: async p => p,
+    guarded: async () => false,
+    inData: async () => false,
+    resolveModel: async ref => ref,
+    resolveEffort: async (_m, e) => e,
+    applyModel: async () => {},
+    followEngine: async () => {},
+    sessionModelScope: async (_s, scope) => scope,
+    hasBotCapabilityTool: () => false,
+    chatOwners: new Map([['m1-s', 'm1'], ['b1-s', 'b1']]),
+    groupOwners: new Map(),
+    pastOwners: new Map(),
+    taskOwners: new Map(),
+    externalOwners: new Map(),
+    externalPastOwners: new Set(),
+    toolSources: (name) => (toolSources.has(name) ? [structuredClone(toolSources.get(name))] : undefined),
+    skillSources: (name) => (skillSources.has(name) ? structuredClone(skillSources.get(name)) : undefined),
+    mcpSources: () => undefined,
+    mcpServers: { list: () => [] },
+    catalogSkills: () => [],
+    loadSecrets: async () => {},
+    syncModels: async () => {},
+    bootstrap: async () => {},
+    prepareStateCatalog: async () => {},
+  }
+  mkdirSync(rt.dshHome, { recursive: true })
+  installStore(rt)
+  installThreads(rt)
+  installLedger(rt)
+  installDelivery(rt)
+  installFolders(rt)
+  installExtraFolders(rt)
+  installRoster(rt)
+  installTools(rt)
+  installChannel(rt)
+  await rt.load()
+  t.after(async () => { await rt.ledger?.flush?.() })
+
+  const pendingDeliveries = []
+  const origDeliver = rt.deliver
+  rt.deliver = (...args) => {
+    const p = origDeliver(...args)
+    pendingDeliveries.push(p)
+    return p
+  }
+  const flushDeliveries = async () => {
+    while (pendingDeliveries.length > 0) await Promise.all(pendingDeliveries.splice(0))
+  }
+
+  const proposeTool = rt.teamTools.find(tool => tool.name === 'propose_bot_config')
+  const callAnswer = async (id, approve) => {
+    const res = await routes[ROUTE].fetch(new Request(`http://127.0.0.1${ROUTE}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint: 'bot-config-proposal-answer', payload: { id, approve } }),
+    }))
+    return res.json()
+  }
+  const textOfMsg = msg => msg.content.map(part => part.text ?? '').join('')
+
+  // 1) Approve access proposal: wakes b1-s (not refusing delivery).
+  await proposeTool.execute({
+    reason: 'Read asset catalog',
+    changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog'] } },
+  }, { agent: { id: 'b1-s' }, callId: 'c-real-1' })
+  const p1 = rt.state.configProposals.b1.find(entry => entry.status === 'pending')
+  assert.ok(p1)
+  const r1 = await callAnswer(p1.id, true)
+  assert.equal(r1.ok, true, JSON.stringify(r1))
+  await flushDeliveries()
+  assert.equal(warnings.some(w => w.includes('refusing delivery')), false, JSON.stringify(warnings))
+  assert.equal(agents.get('b1-s').followups.length, 1)
+  assert.equal(agents.get('b1-s').injects.length, 0)
+  assert.equal(agents.get('b1-s').notes.length, 0)
+  const m1 = agents.get('b1-s').followups[0].msg
+  assert.equal(m1.source.kind, 'bot')
+  assert.equal(m1.source.role, 'update')
+  assert.notEqual(m1.source.silent, true)
+  assert.equal(isSilentBotSource(m1.source), false)
+  assert.equal(isContextOnlySource(m1.source), false)
+  assert.match(textOfMsg(m1), /dsh:tool:asset_catalog/)
+  assert.match(textOfMsg(m1), /Continue the pending task/i)
+
+  // 2) Reject access proposal: still wakes b1-s with zero refusing-delivery warnings.
+  await proposeTool.execute({
+    reason: 'Search assets',
+    changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog', 'dsh:tool:asset_search'] } },
+  }, { agent: { id: 'b1-s' }, callId: 'c-real-2' })
+  const p2 = rt.state.configProposals.b1.find(entry => entry.status === 'pending')
+  assert.ok(p2)
+  const r2 = await callAnswer(p2.id, false)
+  assert.equal(r2.ok, true, JSON.stringify(r2))
+  await flushDeliveries()
+  assert.equal(warnings.some(w => w.includes('refusing delivery')), false, JSON.stringify(warnings))
+  assert.equal(agents.get('b1-s').followups.length, 2)
+  assert.equal(agents.get('b1-s').notes.length, 0)
+  assert.match(textOfMsg(agents.get('b1-s').followups[1].msg), /rejected/i)
+
+  // 3) Foreground part rollover between propose and approve: foreground:b1 routes to b1-s2.
+  await proposeTool.execute({
+    reason: 'Use office skill',
+    changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_catalog', 'dsh:skill:office'] } },
+  }, { agent: { id: 'b1-s' }, callId: 'c-real-3' })
+  const p3 = rt.state.configProposals.b1.find(entry => entry.status === 'pending')
+  assert.ok(p3)
+  rt.botOf('b1').sessionId = 'b1-s2'
+  rt.chatOwners.delete('b1-s')
+  rt.chatOwners.set('b1-s2', 'b1')
+  const r3 = await callAnswer(p3.id, true)
+  assert.equal(r3.ok, true, JSON.stringify(r3))
+  await flushDeliveries()
+  assert.equal(warnings.some(w => w.includes('refusing delivery')), false, JSON.stringify(warnings))
+  assert.equal(agents.get('b1-s').followups.length, 2, 'old foreground part must not receive the wake-up')
+  assert.equal(agents.get('b1-s2').followups.length, 1, 'new foreground part must receive the wake-up')
+  assert.match(textOfMsg(agents.get('b1-s2').followups[0].msg), /dsh:skill:office/)
+
+  // 4) Silent vs waking role:'update' classification.
+  assert.equal(isSilentBotSource({ kind: 'bot', form: 'relay', role: 'update', silent: true }), true)
+  assert.equal(isContextOnlySource({ kind: 'bot', form: 'relay', role: 'update', silent: true }), true)
+  assert.equal(isSilentBotSource({ kind: 'bot', form: 'relay', role: 'update' }), false)
+  assert.equal(isContextOnlySource({ kind: 'bot', form: 'relay', role: 'update' }), false)
 })

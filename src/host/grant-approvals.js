@@ -15,6 +15,7 @@
 //   * background task requests are routed to the owning Bot's approval entry (one card
 //     per owning Bot), never executed while waiting.
 import { randomUUID } from 'node:crypto'
+import { foregroundAddress } from './threads.js'
 import { isDisallowedDshToolGrantName } from './grant-id.js'
 import { LEGACY_SHA256_RE, liveGrantIdentity, parseGrantId } from './grant-records.js'
 import {
@@ -623,6 +624,7 @@ function buildAnswerText({ approve, accepted, rejected, remaining, targetName })
   const parts = [`The user approved and applied the requested permissions (${accepted.join(', ')}) for ${targetName}.`]
   if (remaining.length > 0) parts.push(`Still waiting on the card: ${remaining.join(', ')}.`)
   if (rejected.length > 0) parts.push(`Not approved: ${rejected.join(', ')}.`)
+  parts.push('Continue the pending task if you were waiting on this approval.')
   return parts.join(' ')
 }
 
@@ -634,7 +636,7 @@ function notifyRequester(rt, { proposal, ownerBotId, text }) {
     ownerBotId,
   ].filter(id => typeof id === 'string' && id !== '' && rt.botOf?.(id) !== undefined))]
   for (const notifyBotId of recipients) {
-    const address = typeof rt.chatOf === 'function' ? rt.chatOf(notifyBotId) : foregroundAddressOf(notifyBotId)
+    const address = foregroundAddress(notifyBotId)
     void rt.deliver({
       toId: notifyBotId,
       text,
@@ -643,10 +645,6 @@ function notifyRequester(rt, { proposal, ownerBotId, text }) {
       ...(address ? { logicalAddress: address } : {}),
     }).catch(error => rt.warn?.('ds-bot: access proposal note not delivered: %s', error?.message ?? error))
   }
-}
-
-function foregroundAddressOf(botId) {
-  return `fg:${botId}`
 }
 
 function grantApprovalRecords(rt, target, acceptIds) {

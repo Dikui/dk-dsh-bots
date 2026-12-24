@@ -952,7 +952,7 @@ export function install(rt) {
           const res = settleExternalWait({
             status: 'resolved',
             resolution: { proposalId: proposal.id, decision: 'approved', applyProgress: 'settled' },
-            text: rootStopping ? undefined : `The user approved and applied your proposed config changes (${changedKeys}) for ${targetName}.`,
+            text: rootStopping ? undefined : `The user approved and applied your proposed config changes (${changedKeys}) for ${targetName}. Continue the pending task if you were waiting on this approval.`,
             wake: !rootStopping,
           })
           if (!rootStopping && res?.workWoken === true) {
@@ -1229,7 +1229,7 @@ export function install(rt) {
         const res = settleExternalWait({
           status: 'resolved',
           resolution: { proposalId: proposal.id, decision: 'approved', applyProgress: 'settled' },
-          text: rootStopping ? undefined : `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}.`,
+          text: rootStopping ? undefined : `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}. Continue the pending task if you were waiting on this approval.`,
           wake: !rootStopping,
         })
         if (!rootStopping && res?.workWoken === true) {
@@ -1238,7 +1238,7 @@ export function install(rt) {
       } else if (typeof rt.deliver === 'function' && rt.botOf(notifyBotId)) {
         void rt.deliver({
           toId: notifyBotId,
-          text: `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}.`,
+          text: `The user approved and applied your proposed config changes (${changedKeys}) for ${target.name}. Continue the pending task if you were waiting on this approval.`,
           role: 'update',
           wake: true,
           logicalAddress: foregroundAddress(notifyBotId),
