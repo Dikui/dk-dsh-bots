@@ -3,7 +3,13 @@
 import { createElement as h, Fragment, useCallback, useEffect, useState } from 'react'
 import { isMainOf } from './sources.js'
 import { CheckIcon, RefreshIcon } from './icons.js'
-import { t } from './i18n.js'
+import { language, t } from './i18n.js'
+import {
+  buildAgentSkillMarkdown,
+  buildAiOnboardingPrompt,
+  buildConnectInfo,
+  normalizeConnectLang,
+} from '../shared/external-connect.js'
 import { Dialog } from './ui/dialog.js'
 import { EmptyState, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, StatusAlert, Switch } from './ui/controls.js'
 
@@ -107,20 +113,34 @@ export function unavailableReasonText(reason) {
  * Normalizes Remote MCP client config templates from `edge-admin-connect-info` using
  * placeholder tokens only (never echoing a stored plaintext token).
  */
-export function formatConnectTemplates(info) {
+export function formatConnectTemplates(info, { lang } = {}) {
   if (!info || typeof info !== 'object') return []
   const templates = info.templates && typeof info.templates === 'object' ? info.templates : info
-  const baseUrl = String(info.publicBaseUrl ?? info.url ?? '').replace(/\/+$/, '')
-  const mcpUrl = baseUrl ? (baseUrl.endsWith('/mcp') ? baseUrl : `${baseUrl}/mcp`) : 'https://bot.example.com/mcp'
-  const claudeCode = templates.claudeCode ?? templates.claude_code
-    ?? `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer <TOKEN>"`
-  const codex = templates.codex
-    ?? `[mcp_servers.dk_bots]\nurl = "${mcpUrl}"\nbearer_token_env_var = "DK_BOTS_TOKEN"\n# Optional for non-interactive \`codex exec\`:\n# default_tools_approval_mode = "approve"`
-  const dsh = templates.dsh
-    ?? `- id: mcp-dk-bots\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: dk_bots\n    transport: streamable-http\n    url: ${mcpUrl}\n    headers:\n      Authorization: !!js '\`Bearer \${process.env.DK_BOTS_TOKEN}\`'`
-  const mcpRemote = templates.mcpRemote ?? templates.mcp_remote
-    ?? `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`
+  const resolvedLang = normalizeConnectLang(lang ?? info.lang ?? language())
+  const baseUrl = String(info.publicBaseUrl ?? info.url ?? '')
+  const fallback = buildConnectInfo({ publicBaseUrl: baseUrl, userId: info.userId ?? null, lang: resolvedLang })
+  const aiPrompt = templates.aiPrompt ?? templates.ai_prompt ?? fallback.templates.aiPrompt
+  const aiSkill = templates.aiSkill ?? templates.ai_skill ?? fallback.templates.aiSkill
+  const claudeCode = templates.claudeCode ?? templates.claude_code ?? fallback.templates.claudeCode
+  const codex = templates.codex ?? fallback.templates.codex
+  const dsh = templates.dsh ?? fallback.templates.dsh
+  const mcpRemote = templates.mcpRemote ?? templates.mcp_remote ?? fallback.templates.mcpRemote
   return [
+    {
+      id: 'ai-prompt',
+      label: t('AI onboarding prompt (recommended)'),
+      hint: t('Send to any AI client along with the member credential (or copy the pre-filled version right after creating a token).'),
+      text: String(aiPrompt),
+      tall: true,
+    },
+    {
+      id: 'ai-skill',
+      label: t('Agent Skill (SKILL.md)'),
+      hint: t('Contains no credentials. Save to ~/.claude/skills/dk-bots/SKILL.md or ~/.codex/skills/dk-bots/SKILL.md for reuse across sessions.'),
+      text: String(aiSkill),
+      tall: true,
+      downloadFilename: 'SKILL.md',
+    },
     { id: 'claude-code', label: 'Claude Code', text: String(claudeCode) },
     { id: 'codex', label: 'OpenAI Codex', text: String(codex) },
     { id: 'dsh', label: 'DeepSeek Harness (dsh)', text: String(dsh) },
@@ -134,6 +154,22 @@ async function copyText(text) {
     return true
   }
   return false
+}
+
+function downloadTextFile(filename, text) {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL?.createObjectURL !== 'function') {
+    return false
+  }
+  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body?.appendChild?.(anchor)
+  anchor.click?.()
+  anchor.remove?.()
+  URL.revokeObjectURL(url)
+  return true
 }
 
 function CopyButton({ text, label = 'Copy', className = 'bt-soft bt-soft-sm' }) {
@@ -150,8 +186,33 @@ function CopyButton({ text, label = 'Copy', className = 'bt-soft bt-soft-sm' }) 
     copied ? t('Copied') : t(label))
 }
 
-function OneTimeTokenModal({ tokenInfo, onClose }) {
+function DownloadButton({ filename, text, label = 'Download SKILL.md', className = 'bt-soft bt-soft-sm' }) {
+  const [saved, setSaved] = useState(false)
+  const onDownload = () => {
+    try {
+      if (!downloadTextFile(filename, text)) return
+      setSaved(true)
+      setTimeout(() => setSaved(false), 1800)
+    } catch { /* ignore download errors */ }
+  }
+  return h('button', { type: 'button', className, onClick: onDownload },
+    saved ? h(CheckIcon) : null,
+    saved ? t('Downloaded') : t(label))
+}
+
+function OneTimeTokenModal({ tokenInfo, publicBaseUrl, lang, onClose }) {
   if (!tokenInfo || !tokenInfo.plaintext) return null
+  const hasConfiguredUrl = Boolean(String(publicBaseUrl ?? '').trim())
+  const effectiveBaseUrl = hasConfiguredUrl ? publicBaseUrl : 'https://bot.example.com'
+  const onboardingPrompt = buildAiOnboardingPrompt({
+    publicBaseUrl: effectiveBaseUrl,
+    bearer: tokenInfo.plaintext,
+    lang,
+  })
+  const skillMarkdown = buildAgentSkillMarkdown({
+    publicBaseUrl: effectiveBaseUrl,
+    lang,
+  })
   return h(Dialog, {
     variant: 'modal',
     ariaModal: true,
@@ -170,8 +231,19 @@ function OneTimeTokenModal({ tokenInfo, onClose }) {
     h('div', { className: 'bt-ea-token-box' },
       h('code', { className: 'bt-ea-token-val', 'data-token-plaintext': '' }, tokenInfo.plaintext),
       h(CopyButton, { text: tokenInfo.plaintext, label: 'Copy token' })),
+    h('div', { className: 'bt-ea-handoff-box', 'data-token-handoff': '' },
+      h('span', { className: 'bt-bs-label' }, t('Ready to hand off to an AI client')),
+      h('span', { className: 'bt-set-hint' },
+        t('The copied prompt includes this one-time token. Send it over a private channel; SKILL.md contains no credentials.')),
+      !hasConfiguredUrl
+        ? h('span', { className: 'bt-set-hint bt-danger' },
+            t('Public HTTPS URL is not set yet; using https://bot.example.com as a placeholder.'))
+        : null,
+      h('div', { className: 'bt-ea-handoff-actions' },
+        h(CopyButton, { text: onboardingPrompt, label: 'Copy AI setup prompt', className: 'bt-send bt-soft-sm' }),
+        h(DownloadButton, { filename: 'SKILL.md', text: skillMarkdown, label: 'Download SKILL.md' }))),
     h('div', { className: 'bt-ea-modal-foot' },
-      h('button', { type: 'button', className: 'bt-send bt-soft-sm', onClick: onClose }, t('Done')))))
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onClose }, t('Done')))))
 }
 
 export function ExternalAccessPage({ roster, actions, run }) {
@@ -204,7 +276,10 @@ export function ExternalAccessPage({ roster, actions, run }) {
   const [threads, setThreads] = useState([])
   const [cancellingRun, setCancellingRun] = useState('')
 
+  const uiLang = normalizeConnectLang(language())
   const eligibleBots = eligibleExternalBots(roster)
+  const effectiveUrlCheck = validatePublicBaseUrl(publicBaseUrl)
+  const effectivePublicUrl = effectiveUrlCheck.ok ? effectiveUrlCheck.value : ''
   const available = status?.available === true
   const leaseAccess = status?.writeLease?.access ?? status?.lease?.access ?? (status?.writable === false ? 'read-only' : (available ? 'locked' : 'unavailable'))
   const gatewayWritable = available && status?.writable !== false && leaseAccess === 'locked'
@@ -264,6 +339,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
       const urlCheck = validatePublicBaseUrl(publicBaseUrl)
       const info = await actions.edgeAdminConnectInfo({
         userId,
+        lang: uiLang,
         ...(urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {}),
       })
       setConnectInfo(info ?? null)
@@ -273,12 +349,12 @@ export function ExternalAccessPage({ roster, actions, run }) {
     } finally {
       setLoadingConnect(false)
     }
-  }, [available, actions, publicBaseUrl])
+  }, [available, actions, publicBaseUrl, uiLang])
 
   useEffect(() => {
     if (available && selectedUserId) void loadConnectInfo(selectedUserId)
     else setConnectInfo(null)
-  }, [available, selectedUserId])
+  }, [available, selectedUserId, uiLang])
 
   const savePublicUrl = async () => {
     if (writeDisabled || savingUrl) return
@@ -424,7 +500,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
   const visibleTokens = selectedUserId
     ? tokens.filter(token => (token?.userId ?? token?.user_id) === selectedUserId)
     : tokens
-  const templates = connectInfo ? formatConnectTemplates(connectInfo) : []
+  const templates = connectInfo ? formatConnectTemplates(connectInfo, { lang: uiLang }) : []
 
   const refreshBtn = h('button', {
     type: 'button',
@@ -667,8 +743,13 @@ export function ExternalAccessPage({ roster, actions, run }) {
               : templates.map(tpl => h('div', { key: tpl.id, className: 'bt-set-row bt-bs-row bt-bs-stack', 'data-connect-template': tpl.id },
                   h('div', { className: 'bt-ea-tpl-head' },
                     h('span', { className: 'bt-bs-label' }, tpl.label),
-                    h(CopyButton, { text: tpl.text, label: 'Copy' })),
-                  h('pre', { className: 'bt-ea-code' }, h('code', null, tpl.text))))),
+                    h('div', { className: 'bt-ea-row-actions' },
+                      tpl.downloadFilename
+                        ? h(DownloadButton, { filename: tpl.downloadFilename, text: tpl.text, label: 'Download SKILL.md' })
+                        : null,
+                      h(CopyButton, { text: tpl.text, label: 'Copy' }))),
+                  tpl.hint ? h('span', { className: 'bt-set-hint' }, tpl.hint) : null,
+                  h('pre', { className: tpl.tall ? 'bt-ea-code bt-ea-code-tall' : 'bt-ea-code' }, h('code', null, tpl.text))))),
 
           h(SetSection, { title: t('Active external threads · {count}', { count: threads.length }) },
             threads.length === 0
@@ -704,7 +785,12 @@ export function ExternalAccessPage({ roster, actions, run }) {
                 })))
       : null,
 
-    h(OneTimeTokenModal, { tokenInfo: createdToken, onClose: () => setCreatedToken(null) }))
+    h(OneTimeTokenModal, {
+      tokenInfo: createdToken,
+      publicBaseUrl: effectivePublicUrl,
+      lang: uiLang,
+      onClose: () => setCreatedToken(null),
+    }))
 }
 
 export const EXTERNAL_ACCESS_CSS = `
@@ -725,6 +811,9 @@ export const EXTERNAL_ACCESS_CSS = `
 .bt-ea-grant-row input{accent-color:var(--bt-accent)}
 .bt-ea-tpl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
 .bt-ea-code{margin:0;padding:10px 12px;border-radius:8px;background:var(--bt-hover);border:.5px solid var(--bt-line);font-family:var(--bt-mono);font-size:11.5px;line-height:17px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.bt-ea-code-tall{max-height:240px;overflow-y:auto}
+.bt-ea-handoff-box{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--bt-accent) 7%,transparent);border:.5px solid var(--bt-line-2)}
+.bt-ea-handoff-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bt-ea-modal-body{display:flex;flex-direction:column;gap:12px;padding:18px 20px}
 .bt-ea-modal-title{margin:0;font-size:16px;line-height:22px;font-weight:600}
 .bt-ea-modal-warn{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-star) 12%,transparent);color:var(--bt-warn);font-size:12.5px;line-height:18px}

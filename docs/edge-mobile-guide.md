@@ -22,7 +22,9 @@ $EDGE_ADDON cli user add --id alice --name Alice --rate 30 --daily 200 --concurr
 $EDGE_ADDON cli token create --user alice --label laptop
 $EDGE_ADDON cli grant add --user alice --bot researcher
 $EDGE_ADDON cli thread list --user alice
-$EDGE_ADDON cli connect-info --user alice --url "https://bot.example.com"
+$EDGE_ADDON cli connect-info --user alice --url "https://bot.example.com" --lang zh
+$EDGE_ADDON cli connect-info --user alice --url "https://bot.example.com" --lang zh --format prompt
+$EDGE_ADDON cli connect-info --user alice --url "https://bot.example.com" --lang zh --format skill
 ```
 
 > 说明：
@@ -71,6 +73,21 @@ bot.example.com {
 ## 4. 成员接入模板（6 个 MCP 工具）
 
 暴露工具：`list_bots`、`send_message`、`answer_input`、`get_run`、`read_messages`、`cancel_run`。
+
+### 推荐：直接交给客户 AI 使用
+
+在桌面端 **「设置 → 对外访问」** 签发令牌后，弹窗提供两个一键交付操作：
+- **复制 AI 一键接入提示词**：已自动填入公网地址与本次一次性 `dke_live_...` 凭证（请通过私密渠道发送），客户粘贴给自己的 AI 即可完成配置并调 `list_bots` 验收；
+- **下载 `SKILL.md`**：**不含任何凭证**，客户可放到 `~/.claude/skills/dk-bots/SKILL.md` 或 `~/.codex/skills/dk-bots/SKILL.md`，让 AI 跨会话稳定遵守 `thread_key`、轮询、追问续跑与审批等待约定。
+
+也可以用 CLI 导出占位版提示词或技能文件（永不回显真实令牌）：
+
+```bash
+$EDGE_ADDON cli connect-info --user alice --lang zh --format prompt
+$EDGE_ADDON cli connect-info --user alice --lang zh --format skill > SKILL.md
+```
+
+### 各客户端手动配置模板
 
 ```bash
 # Claude Code

@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { assertLoopbackHost, createGatewayAuth, generateToken } from './auth.js'
+import { buildConnectInfo } from './connect-templates.js'
 import { createMcpHandler } from './mcp.js'
 import { createEdgeRequestHandler } from './routes.js'
 import { createRunCoordinator } from './runs.js'
@@ -19,7 +20,6 @@ import {
 
 export const DEFAULT_EDGE_HOST = '127.0.0.1'
 export const DEFAULT_EDGE_PORT = 17900
-const PLACEHOLDER_TOKEN = '<YOUR_DKE_LIVE_TOKEN>'
 
 export function isLockedLease(lease) {
   return Boolean(
@@ -34,38 +34,6 @@ export function isLockedLease(lease) {
 export function leaseKeyOf(lease) {
   if (!lease || typeof lease !== 'object') return null
   return `${lease.access ?? ''}:${lease.epoch ?? ''}:${lease.serial ?? ''}`
-}
-
-function buildConnectInfo({ publicBaseUrl, userId }) {
-  const base = (publicBaseUrl || 'https://bot.example.com').replace(/\/+$/, '')
-  const mcpUrl = `${base}/mcp`
-  return {
-    userId: userId ?? null,
-    publicBaseUrl: base,
-    mcpUrl,
-    placeholderToken: PLACEHOLDER_TOKEN,
-    templates: {
-      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${PLACEHOLDER_TOKEN}"`,
-      codex: [
-        '[mcp_servers.dk_bots]',
-        `url = "${mcpUrl}"`,
-        'bearer_token_env_var = "DK_BOTS_TOKEN"',
-        '# Optional for non-interactive `codex exec`:',
-        '# default_tools_approval_mode = "approve"',
-      ].join('\n'),
-      dsh: [
-        '- id: mcp-dk-bots',
-        "  name: '@deepseek-ai/dsh-mcp-client'",
-        '  config:',
-        '    serverName: dk_bots',
-        '    transport: streamable-http',
-        `    url: ${mcpUrl}`,
-        '    headers:',
-        "      Authorization: !!js '`Bearer ${process.env.DK_BOTS_TOKEN}`'",
-      ].join('\n'),
-      mcpRemote: `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`,
-    },
-  }
 }
 
 export function createEdgeGatewayServer({
@@ -261,14 +229,14 @@ export function createEdgeGatewayServer({
       return { ok: true, userId: cleanUserId, botId: cleanBotId, granted: false, revoked }
     },
 
-    async connectInfo({ userId, publicBaseUrl: overrideUrl } = {}) {
+    async connectInfo({ userId, publicBaseUrl: overrideUrl, lang } = {}) {
       assertLeaseForAdmin(gen, lease, 'edge-admin-connect-info')
       const fromOverride = overrideUrl !== undefined && overrideUrl !== ''
         ? validateHttpsPublicBaseUrl(overrideUrl)
         : null
       const diskCfg = readGatewayConfig(resolvedConfigPath)
       const effectiveUrl = fromOverride ?? livePublicBaseUrl ?? diskCfg.publicBaseUrl ?? null
-      return buildConnectInfo({ publicBaseUrl: effectiveUrl, userId })
+      return buildConnectInfo({ publicBaseUrl: effectiveUrl, userId, lang })
     },
 
     async threadsList({ userId, botId } = {}) {

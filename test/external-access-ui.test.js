@@ -581,6 +581,11 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
 test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token modal, eligible grants, connect info & cancel', async (t) => {
   const prevWindow = globalThis.window
   const prevDocument = globalThis.document
+  const prevNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const prevCreateObjectURL = globalThis.URL?.createObjectURL
+  const prevRevokeObjectURL = globalThis.URL?.revokeObjectURL
+  const copiedTexts = []
+  const downloadedFiles = []
   globalThis.window = {
     innerWidth: 1280,
     innerHeight: 800,
@@ -588,19 +593,50 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     removeEventListener: () => {},
     matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
   }
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      clipboard: {
+        writeText: async (txt) => { copiedTexts.push(txt) },
+      },
+    },
+  })
+  globalThis.URL.createObjectURL = (blob) => {
+    blob.text().then(text => downloadedFiles.push({ text })).catch(() => {})
+    return 'blob:mock-skill'
+  }
+  globalThis.URL.revokeObjectURL = () => {}
   globalThis.document = {
     activeElement: null,
-    body: { dataset: {}, style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} } },
+    body: {
+      dataset: {},
+      style: { getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} },
+      appendChild: () => {},
+    },
     documentElement: { hasAttribute: () => false },
     addEventListener: () => {},
     removeEventListener: () => {},
     querySelector: () => null,
+    createElement: (tag) => {
+      if (tag === 'a') {
+        const el = { href: '', download: '', click() { this.clicked = true; el._record?.() }, remove() {} }
+        el._record = () => { downloadedFiles.push({ filename: el.download, href: el.href }) }
+        return el
+      }
+      return { style: {}, appendChild: () => {}, remove: () => {} }
+    },
   }
   t.after(() => {
     if (prevWindow === undefined) delete globalThis.window
     else globalThis.window = prevWindow
     if (prevDocument === undefined) delete globalThis.document
     else globalThis.document = prevDocument
+    if (prevNavigatorDesc === undefined) delete globalThis.navigator
+    else Object.defineProperty(globalThis, 'navigator', prevNavigatorDesc)
+    if (prevCreateObjectURL === undefined) delete globalThis.URL.createObjectURL
+    else globalThis.URL.createObjectURL = prevCreateObjectURL
+    if (prevRevokeObjectURL === undefined) delete globalThis.URL.revokeObjectURL
+    else globalThis.URL.revokeObjectURL = prevRevokeObjectURL
   })
   const code = await loadBundle(`
     export { ExternalAccessPage, validatePublicBaseUrl, eligibleExternalBots, formatConnectTemplates } from './src/client/external-access-page.js'
@@ -632,10 +668,17 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   }
   assert.deepEqual(mod.eligibleExternalBots(roster).map(b => b.id), ['b_on'])
 
-  // Verify connect templates use placeholder token (never raw plaintext).
-  const tpls = mod.formatConnectTemplates({ publicBaseUrl: 'https://bot.example.com' })
-  assert.equal(tpls.length, 4)
+  // Verify connect templates use placeholder token (never raw plaintext) and cover zh & en.
+  const tpls = mod.formatConnectTemplates({ publicBaseUrl: 'https://bot.example.com' }, { lang: 'en' })
+  assert.deepEqual(tpls.map(t => t.id), ['ai-prompt', 'ai-skill', 'claude-code', 'codex', 'dsh', 'mcp-remote'])
   for (const tpl of tpls) assert.equal(tpl.text.includes('dke_live_'), false)
+  assert.match(tpls[0].text, /https:\/\/bot\.example\.com\/mcp/)
+  assert.match(tpls[1].text, /^---\nname: dk-bots/m)
+  const zhTpls = mod.formatConnectTemplates({ publicBaseUrl: 'https://bot.example.com' }, { lang: 'zh' })
+  assert.match(zhTpls[0].text, /请帮我接入一个远程 Bot 服务/)
+  assert.match(zhTpls[1].text, /DK Bots 远程协作技能/)
+  assert.equal(zhTpls[0].text.includes('dke_live_'), false)
+  assert.equal(zhTpls[1].text.includes('dke_live_'), false)
 
   // Unavailable addon state (including host-emitted edge-gateway-unavailable).
   for (const reason of ['addon-missing', 'edge-gateway-unavailable']) {
@@ -718,7 +761,7 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   tree = await flush(pageEl)
   assert.deepEqual(calls.find(([k]) => k === 'config'), ['config', { publicBaseUrl: 'https://mcp.example.com' }])
 
-  // Create one-time token -> plaintext shown in modal with warning, cleared after closing.
+  // Create one-time token -> plaintext shown in modal with warning + AI handoff actions, cleared after closing.
   findAll(tree, n => n.type === 'input' && n.props['aria-label'] === 'Token label')[0].props.onChange({ target: { value: 'desk' } })
   tree = render(pageEl)
   findAll(tree, n => n.type === 'button' && textOf(n) === 'Create token')[0].props.onClick()
@@ -727,6 +770,28 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   assert.ok(modal)
   assert.ok(textOf(modal).includes('dke_live_SECRET_ONCE_XYZ'))
   assert.ok(textOf(modal).includes('shown only once'))
+  assert.ok(findAll(modal, n => n.props?.['data-token-handoff'] !== undefined).length === 1)
+
+  // Click "Copy AI setup prompt" -> copies pre-filled prompt with current HTTPS URL and minted token.
+  copiedTexts.length = 0
+  findAll(modal, n => n.type === 'button' && textOf(n) === 'Copy AI setup prompt')[0].props.onClick()
+  await flush(pageEl)
+  assert.equal(copiedTexts.length, 1)
+  assert.ok(copiedTexts[0].includes('https://mcp.example.com/mcp'))
+  assert.ok(copiedTexts[0].includes('dke_live_SECRET_ONCE_XYZ'))
+
+  // Click "Download SKILL.md" -> downloads token-free SKILL.md with current HTTPS URL.
+  downloadedFiles.length = 0
+  findAll(modal, n => n.type === 'button' && textOf(n) === 'Download SKILL.md')[0].props.onClick()
+  await flush(pageEl)
+  const downloadedAnchor = downloadedFiles.find(item => item.filename === 'SKILL.md')
+  const downloadedBlob = downloadedFiles.find(item => typeof item.text === 'string')
+  assert.ok(downloadedAnchor)
+  assert.ok(downloadedBlob)
+  assert.match(downloadedBlob.text, /^---\nname: dk-bots/m)
+  assert.ok(downloadedBlob.text.includes('https://mcp.example.com/mcp'))
+  assert.equal(downloadedBlob.text.includes('dke_live_'), false, 'SKILL.md must never contain credentials')
+
   findAll(modal, n => n.type === 'button' && textOf(n) === 'Done')[0].props.onClick()
   tree = await flush(pageEl)
   assert.equal(findAll(tree, n => n.props?.['data-token-modal'] !== undefined).length, 0)

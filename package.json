@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-bots",
-  "version": "0.0.78",
+  "version": "0.0.79",
   "description": "DK Bots — isolated DS Bot fork for DeepSeek Harness",
   "keywords": [
     "dsh-plugin",

@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { generateToken } from '../src/auth.js'
+import { buildConnectInfo } from '../src/connect-templates.js'
 import {
   createGatewayStore,
   defaultGatewayAddonDir,
@@ -16,8 +17,6 @@ import {
   validateHttpsPublicBaseUrl,
   writeGatewayConfig,
 } from '../src/store.js'
-
-const PLACEHOLDER_TOKEN = '<YOUR_DKE_LIVE_TOKEN>'
 
 function parseArgs(argv) {
   const positionals = []
@@ -82,38 +81,6 @@ function isAddonInstalled(addonDir) {
   }
 }
 
-function buildConnectTemplates(publicBaseUrl, userId) {
-  const base = (publicBaseUrl || 'https://bot.example.com').replace(/\/+$/, '')
-  const mcpUrl = `${base}/mcp`
-  return {
-    userId,
-    publicBaseUrl: base,
-    mcpUrl,
-    placeholderToken: PLACEHOLDER_TOKEN,
-    templates: {
-      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${PLACEHOLDER_TOKEN}"`,
-      codex: [
-        '[mcp_servers.dk_bots]',
-        `url = "${mcpUrl}"`,
-        'bearer_token_env_var = "DK_BOTS_TOKEN"',
-        '# Optional for non-interactive `codex exec`:',
-        '# default_tools_approval_mode = "approve"',
-      ].join('\n'),
-      dsh: [
-        '- id: mcp-dk-bots',
-        "  name: '@deepseek-ai/dsh-mcp-client'",
-        '  config:',
-        '    serverName: dk_bots',
-        '    transport: streamable-http',
-        `    url: ${mcpUrl}`,
-        '    headers:',
-        "      Authorization: !!js '`Bearer ${process.env.DK_BOTS_TOKEN}`'",
-      ].join('\n'),
-      mcpRemote: `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`,
-    },
-  }
-}
-
 const print = text => process.stdout.write(`${text}\n`)
 
 function printUsage() {
@@ -134,7 +101,7 @@ Commands:
   grant list [--user <userId>] [--bot <botId>]
   grant revoke --user <userId> --bot <botId>
   thread list [--user <userId>] [--bot <botId>]
-  connect-info --user <userId> [--url <https://...>]`)
+  connect-info --user <userId> [--url <https://...>] [--lang <zh|en>] [--format <json|prompt|skill>]`)
 }
 
 async function main() {
@@ -327,8 +294,24 @@ async function main() {
         ? validateHttpsPublicBaseUrl(flags.url)
         : null
       const effectiveUrl = overrideUrl ?? config.publicBaseUrl ?? null
-      print(JSON.stringify(buildConnectTemplates(effectiveUrl, userId), null, 2))
-      return
+      const lang = typeof flags.lang === 'string' && flags.lang.trim() !== '' ? flags.lang.trim() : 'en'
+      const format = typeof flags.format === 'string' && flags.format.trim() !== ''
+        ? flags.format.trim().toLowerCase()
+        : 'json'
+      const info = buildConnectInfo({ publicBaseUrl: effectiveUrl, userId, lang })
+      if (format === 'json') {
+        print(JSON.stringify(info, null, 2))
+        return
+      }
+      if (format === 'prompt') {
+        print(info.templates.aiPrompt)
+        return
+      }
+      if (format === 'skill') {
+        print(info.templates.aiSkill)
+        return
+      }
+      throw new Error(`Invalid --format "${format}" (expected json, prompt, or skill)`)
     }
 
     printUsage()

@@ -2177,6 +2177,16 @@ var init_zh = __esm({
       "The gateway admin endpoint is unavailable.": "网关管理接口不可用。",
       "External access gateway is currently unavailable.": "对外访问网关当前不可用。",
       "Copy token": "复制令牌",
+      "Copy AI setup prompt": "复制 AI 一键接入提示词",
+      "Download SKILL.md": "下载 SKILL.md",
+      "Downloaded": "已下载",
+      "Ready to hand off to an AI client": "直接交给客户 AI 使用",
+      "The copied prompt includes this one-time token. Send it over a private channel; SKILL.md contains no credentials.": "复制的提示词包含本次一次性令牌，请通过私密渠道发送；SKILL.md 不含任何凭证。",
+      "Public HTTPS URL is not set yet; using https://bot.example.com as a placeholder.": "尚未设置公网 HTTPS 地址，当前使用 https://bot.example.com 作为占位符。",
+      "AI onboarding prompt (recommended)": "AI 一键接入提示词（推荐）",
+      "Send to any AI client along with the member credential (or copy the pre-filled version right after creating a token).": "连同成员凭证发给任意 AI 客户端即可自动接入（刚签发令牌后可在弹窗里一键复制已填入凭证的版本）。",
+      "Agent Skill (SKILL.md)": "Agent 技能文件（SKILL.md）",
+      "Contains no credentials. Save to ~/.claude/skills/dk-bots/SKILL.md or ~/.codex/skills/dk-bots/SKILL.md for reuse across sessions.": "不含任何凭证，可放到 ~/.claude/skills/dk-bots/SKILL.md 或 ~/.codex/skills/dk-bots/SKILL.md 跨会话复用。",
       "New access token": "新建访问令牌",
       "Access token created": "访问令牌已创建",
       "This token is shown only once and will never be displayed again. Copy and save it now.": "此令牌仅显示一次，关闭后无法再次查看，请立即复制并妥善保存。",
@@ -79882,6 +79892,217 @@ function SettingsPalette({ roster, dsh = null, icons, pageAvailable, hasSurface,
 }
 var isMac = () => typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform ?? navigator.userAgent ?? "");
 
+// src/shared/external-connect.js
+var DEFAULT_BASE_URL = "https://bot.example.com";
+var placeholderToken = "<YOUR_DKE_LIVE_TOKEN>";
+function normalizeConnectLang(lang) {
+  return String(lang ?? "").trim().toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+function normalizeConnectBaseUrl(raw) {
+  const cleaned = String(raw ?? "").trim().replace(/\/+$/, "");
+  const withoutMcp = cleaned.endsWith("/mcp") ? cleaned.slice(0, -4).replace(/\/+$/, "") : cleaned;
+  const publicBaseUrl = withoutMcp || DEFAULT_BASE_URL;
+  return {
+    publicBaseUrl,
+    mcpUrl: `${publicBaseUrl}/mcp`,
+    healthUrl: `${publicBaseUrl}/v1/health`
+  };
+}
+function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lang = "en" } = {}) {
+  const { mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl);
+  const effectiveBearer = String(bearer ?? "").trim() || placeholderToken;
+  const hasRealBearer = effectiveBearer !== placeholderToken;
+  const resolvedLang = normalizeConnectLang(lang);
+  if (resolvedLang === "zh") {
+    const authLine2 = hasRealBearer ? `- 访问凭证（Bearer）：\`${effectiveBearer}\`（请先写入环境变量 \`DK_BOTS_TOKEN\` 或用户级私有配置，切勿写入 Git 仓库、代码或日志）` : `- 访问凭证（Bearer）：\`${placeholderToken}\`（若留空，请直接读取环境变量 \`DK_BOTS_TOKEN\`）`;
+    return [
+      "请帮我接入一个远程 Bot 服务（Remote MCP），配好后立刻验收并告诉我有哪些可用的 Bot。",
+      "",
+      "## 1. 服务信息",
+      "- 服务名：`dk-bots`（TOML / YAML 标识可用 `dk_bots`）",
+      "- 协议：MCP Streamable HTTP（纯 JSON，无状态，支持 `2025-11-25` / `2025-06-18` / `2025-03-26`）",
+      `- MCP 地址：\`${mcpUrl}\``,
+      `- 健康检查：\`GET ${healthUrl}\``,
+      "- 认证方式：HTTP 请求头 `Authorization: Bearer <凭证>`",
+      authLine2,
+      "",
+      "## 2. 安全要求（必须遵守）",
+      "- 严禁把明文凭证写入项目 Git 仓库、源码文件或普通日志；优先保存在环境变量 `DK_BOTS_TOKEN` 或用户级私有配置中。",
+      "- 回复中不要原样回显完整凭证。",
+      "",
+      "## 3. 自动配置（按你的客户端能力选一种）",
+      `1. **Claude Code**：\`claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${effectiveBearer}"\``,
+      "2. **OpenAI Codex**（写入 `~/.codex/config.toml`，并导出 `DK_BOTS_TOKEN`）：",
+      "   ```toml",
+      "   [mcp_servers.dk_bots]",
+      `   url = "${mcpUrl}"`,
+      '   bearer_token_env_var = "DK_BOTS_TOKEN"',
+      "   # 无交互跑 `codex exec` 时再取消下行注释：",
+      '   # default_tools_approval_mode = "approve"',
+      "   ```",
+      "3. **DeepSeek Harness (dsh)** / Cursor / 其他支持 HTTP MCP 的客户端：按自身格式配置 Streamable HTTP 地址与 `Authorization: Bearer ...` 请求头。",
+      `4. **仅支持 stdio MCP**：用 \`npx -y mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"\` 桥接。`,
+      `5. **无法热加载或不支持 MCP（但可执行命令）**：直接向 \`${mcpUrl}\` 发送 MCP JSON-RPC 2.0 POST（\`Content-Type: application/json\`、\`Accept: application/json\`、\`MCP-Protocol-Version: 2025-11-25\`、\`Authorization: Bearer ...\`），先 \`initialize\` 再调用 \`tools/list\` 与 \`tools/call\`。`,
+      "",
+      "## 4. 协作约定（6 个工具）",
+      "可用工具：`list_bots`、`send_message`、`get_run`、`answer_input`、`read_messages`、`cancel_run`。",
+      "- **先查再问**：首次使用或不确定有哪些 Bot 时，先调 `list_bots`，不要猜测名称。",
+      "- **按话题隔离**：同一连续任务复用 `thread_key`；新独立任务换新的 `thread_key`（并发撞车会返回 `409`）。",
+      "- **长任务轮询**：`send_message` 最多短等 25s；若返回 `queued` / `running` / `delegating`，每 3–5 秒调 `get_run(run_id)` 直到结束。",
+      "- **追问与审批**：`needs_input` 时把问题转达给我，拿到答复后调 `answer_input(run_id, wait_id, version, answer)`；`waiting_approval` 时告知我正在等待管理员审批，稍后用 `get_run` 复查；需要增量拉历史用 `read_messages`，终止任务用 `cancel_run`。",
+      "",
+      "## 5. 立刻验收",
+      "配置完成后（如需重启客户端才能加载 MCP，请说明重启步骤，并先用 HTTP 探活确认凭证有效）：",
+      "1. 调用 `list_bots`；",
+      "2. 列出我可用的 Bot 名称与职责说明，并告诉我怎么开始向它们提问。"
+    ].join("\n");
+  }
+  const authLine = hasRealBearer ? `- Bearer credential: \`${effectiveBearer}\` (store it in \`DK_BOTS_TOKEN\` or your user-private config; never commit it to git, code, or logs)` : `- Bearer credential: \`${placeholderToken}\` (or read it from the \`DK_BOTS_TOKEN\` environment variable)`;
+  return [
+    "Please connect me to a remote Bot service (Remote MCP), verify it immediately, and tell me which Bots are available.",
+    "",
+    "## 1. Service Info",
+    "- Server name: `dk-bots` (use `dk_bots` where hyphens are disallowed in TOML/YAML)",
+    "- Protocol: MCP Streamable HTTP (stateless JSON, supports `2025-11-25` / `2025-06-18` / `2025-03-26`)",
+    `- MCP endpoint: \`${mcpUrl}\``,
+    `- Health check: \`GET ${healthUrl}\``,
+    "- Auth header: `Authorization: Bearer <credential>`",
+    authLine,
+    "",
+    "## 2. Security Rules (Required)",
+    "- Never write the plaintext credential into a git repository, source file, or plain logs; prefer the `DK_BOTS_TOKEN` env var or user-private config.",
+    "- Never echo the full credential back in your reply.",
+    "",
+    "## 3. Auto-Configuration (Pick What Matches Your Client)",
+    `1. **Claude Code**: \`claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${effectiveBearer}"\``,
+    "2. **OpenAI Codex** (add to `~/.codex/config.toml` and export `DK_BOTS_TOKEN`):",
+    "   ```toml",
+    "   [mcp_servers.dk_bots]",
+    `   url = "${mcpUrl}"`,
+    '   bearer_token_env_var = "DK_BOTS_TOKEN"',
+    "   # Optional for non-interactive `codex exec`:",
+    '   # default_tools_approval_mode = "approve"',
+    "   ```",
+    "3. **DeepSeek Harness (dsh)** / Cursor / other HTTP MCP clients: configure Streamable HTTP with the `Authorization: Bearer ...` header in your own MCP config.",
+    `4. **stdio-only MCP clients**: bridge via \`npx -y mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"\`.`,
+    `5. **No MCP or cannot hot-reload (shell available)**: POST standard MCP JSON-RPC 2.0 requests to \`${mcpUrl}\` with \`Content-Type: application/json\`, \`Accept: application/json\`, \`MCP-Protocol-Version: 2025-11-25\`, and \`Authorization: Bearer ...\`. Call \`initialize\`, then \`tools/list\` and \`tools/call\`.`,
+    "",
+    "## 4. Workflow Rules (6 Tools)",
+    "Tools: `list_bots`, `send_message`, `get_run`, `answer_input`, `read_messages`, `cancel_run`.",
+    "- **Discover first**: call `list_bots` before guessing any Bot name or ID.",
+    "- **Isolate threads**: reuse `thread_key` for one continuous task; pick a fresh `thread_key` for parallel independent tasks (busy threads return `409`).",
+    "- **Poll long runs**: `send_message` short-waits up to 25s; if status is `queued`, `running`, or `delegating`, poll `get_run(run_id)` every 3-5 seconds until terminal.",
+    "- **Questions & approvals**: on `needs_input`, relay the question to me and submit my reply via `answer_input(run_id, wait_id, version, answer)`; on `waiting_approval`, tell me an admin approval is pending and re-check with `get_run`. Use `read_messages` for incremental history and `cancel_run` to abort.",
+    "",
+    "## 5. Verify Now",
+    "Once configured (if a client restart is required to load MCP, explain the restart step and probe via HTTP first to confirm the credential works):",
+    "1. Call `list_bots`.",
+    "2. List my available Bots with their roles and show me how to start asking them questions."
+  ].join("\n");
+}
+function buildAgentSkillMarkdown({ publicBaseUrl, lang = "en" } = {}) {
+  const { mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl);
+  const resolvedLang = normalizeConnectLang(lang);
+  if (resolvedLang === "zh") {
+    return [
+      "---",
+      "name: dk-bots",
+      "description: 通过远程 MCP 服务调用已授权的 DK Bots 专家 Bot（支持多轮线程、异步轮询、追问续跑与审批等待）。",
+      "---",
+      "",
+      "# DK Bots 远程协作技能",
+      "",
+      "本文件不含任何密钥，可安全提交或跨会话复用。连接凭证请通过已配置的 MCP 服务或环境变量 `DK_BOTS_TOKEN` 提供。",
+      "",
+      "## 安装位置",
+      "- Claude Code：`~/.claude/skills/dk-bots/SKILL.md`",
+      "- OpenAI Codex：`~/.codex/skills/dk-bots/SKILL.md`",
+      "- 通用 Agent：`~/.agents/skills/dk-bots/SKILL.md`",
+      "",
+      "## 连接参考",
+      `- MCP 地址：\`${mcpUrl}\``,
+      `- 健康检查：\`GET ${healthUrl}\``,
+      "- 认证头：`Authorization: Bearer ${DK_BOTS_TOKEN}`",
+      "",
+      "## 工具与使用约定",
+      "1. `list_bots`：首次使用或不确定有哪些 Bot 时先调用，不要猜测 Bot 名称。",
+      "2. `send_message(bot, text, thread_key?, wait_ms?, idempotency_key?)`：向指定 Bot 发送消息；同一连续话题复用同一个 `thread_key`，新任务换新的 `thread_key`（同线程并发会返回 `409`）。",
+      "3. `get_run(run_id)`：若 `send_message` 返回 `queued` / `running` / `delegating`，每 3–5 秒轮询直到进入终态（`completed` / `failed` / `stopped`）。",
+      "4. `answer_input(run_id, wait_id, version, answer)`：状态为 `needs_input` 时，先把问题转达给用户，拿到回复后回传续跑（不受发送配额拦截）。",
+      "5. `waiting_approval`：告知用户正在等待服务端管理员审批，稍后用 `get_run` 复查状态。",
+      "6. `read_messages(bot, thread_key?, after_cursor?, limit?)`：按游标增量读取线程消息；`cancel_run(run_id)`：取消运行中的任务。",
+      "",
+      "## 安全底线",
+      "- 不要在回复、代码、提交记录或普通日志中打印完整 Bearer 凭证。"
+    ].join("\n");
+  }
+  return [
+    "---",
+    "name: dk-bots",
+    "description: Collaborate with authorized remote DK Bots specialists over Remote MCP (threaded sessions, polling, interactive follow-ups, and approvals).",
+    "---",
+    "",
+    "# DK Bots Remote Collaboration Skill",
+    "",
+    "This skill contains NO credentials and is safe to store across sessions. Provide credentials via your configured MCP server or the `DK_BOTS_TOKEN` environment variable.",
+    "",
+    "## Install Paths",
+    "- Claude Code: `~/.claude/skills/dk-bots/SKILL.md`",
+    "- OpenAI Codex: `~/.codex/skills/dk-bots/SKILL.md`",
+    "- Generic Agents: `~/.agents/skills/dk-bots/SKILL.md`",
+    "",
+    "## Connection Reference",
+    `- MCP endpoint: \`${mcpUrl}\``,
+    `- Health check: \`GET ${healthUrl}\``,
+    "- Auth header: `Authorization: Bearer ${DK_BOTS_TOKEN}`",
+    "",
+    "## Tools & Workflow",
+    "1. `list_bots`: call first when starting or unsure which Bots exist; never guess Bot names.",
+    "2. `send_message(bot, text, thread_key?, wait_ms?, idempotency_key?)`: send a message; reuse `thread_key` for a continuous thread and use a new `thread_key` for independent parallel tasks (busy threads return `409`).",
+    "3. `get_run(run_id)`: when `send_message` returns `queued`, `running`, or `delegating`, poll every 3-5 seconds until terminal (`completed`, `failed`, or `stopped`).",
+    "4. `answer_input(run_id, wait_id, version, answer)`: on `needs_input`, ask the user and submit their answer to continue (not blocked by send quotas).",
+    "5. `waiting_approval`: tell the user an admin approval is pending on the server desktop app, then re-check with `get_run`.",
+    "6. `read_messages(bot, thread_key?, after_cursor?, limit?)`: incrementally read thread history by cursor; `cancel_run(run_id)`: cancel an active run.",
+    "",
+    "## Security Rules",
+    "- Never print full Bearer credentials in replies, source files, commits, or logs."
+  ].join("\n");
+}
+function buildConnectInfo({ publicBaseUrl, userId = null, lang = "en" } = {}) {
+  const { publicBaseUrl: base, mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl);
+  const resolvedLang = normalizeConnectLang(lang);
+  return {
+    userId: userId ?? null,
+    publicBaseUrl: base,
+    mcpUrl,
+    healthUrl,
+    placeholderToken,
+    templates: {
+      aiPrompt: buildAiOnboardingPrompt({ publicBaseUrl: base, bearer: placeholderToken, lang: resolvedLang }),
+      aiSkill: buildAgentSkillMarkdown({ publicBaseUrl: base, lang: resolvedLang }),
+      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${placeholderToken}"`,
+      codex: [
+        "[mcp_servers.dk_bots]",
+        `url = "${mcpUrl}"`,
+        'bearer_token_env_var = "DK_BOTS_TOKEN"',
+        "# Optional for non-interactive `codex exec`:",
+        '# default_tools_approval_mode = "approve"'
+      ].join("\n"),
+      dsh: [
+        "- id: mcp-dk-bots",
+        "  name: '@deepseek-ai/dsh-mcp-client'",
+        "  config:",
+        "    serverName: dk_bots",
+        "    transport: streamable-http",
+        `    url: ${mcpUrl}`,
+        "    headers:",
+        "      Authorization: !!js '`Bearer ${process.env.DK_BOTS_TOKEN}`'"
+      ].join("\n"),
+      mcpRemote: `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`
+    }
+  };
+}
+
 // src/client/external-access-page.js
 var import_react90 = require("react");
 init_i18n();
@@ -79962,27 +80183,34 @@ function unavailableReasonText(reason) {
       return reason ? String(reason) : t("External access gateway is currently unavailable.");
   }
 }
-function formatConnectTemplates(info) {
+function formatConnectTemplates(info, { lang } = {}) {
   if (!info || typeof info !== "object") return [];
   const templates = info.templates && typeof info.templates === "object" ? info.templates : info;
-  const baseUrl = String(info.publicBaseUrl ?? info.url ?? "").replace(/\/+$/, "");
-  const mcpUrl = baseUrl ? baseUrl.endsWith("/mcp") ? baseUrl : `${baseUrl}/mcp` : "https://bot.example.com/mcp";
-  const claudeCode = templates.claudeCode ?? templates.claude_code ?? `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer <TOKEN>"`;
-  const codex = templates.codex ?? `[mcp_servers.dk_bots]
-url = "${mcpUrl}"
-bearer_token_env_var = "DK_BOTS_TOKEN"
-# Optional for non-interactive \`codex exec\`:
-# default_tools_approval_mode = "approve"`;
-  const dsh = templates.dsh ?? `- id: mcp-dk-bots
-  name: '@deepseek-ai/dsh-mcp-client'
-  config:
-    serverName: dk_bots
-    transport: streamable-http
-    url: ${mcpUrl}
-    headers:
-      Authorization: !!js '\`Bearer \${process.env.DK_BOTS_TOKEN}\`'`;
-  const mcpRemote = templates.mcpRemote ?? templates.mcp_remote ?? `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`;
+  const resolvedLang = normalizeConnectLang(lang ?? info.lang ?? language());
+  const baseUrl = String(info.publicBaseUrl ?? info.url ?? "");
+  const fallback = buildConnectInfo({ publicBaseUrl: baseUrl, userId: info.userId ?? null, lang: resolvedLang });
+  const aiPrompt = templates.aiPrompt ?? templates.ai_prompt ?? fallback.templates.aiPrompt;
+  const aiSkill = templates.aiSkill ?? templates.ai_skill ?? fallback.templates.aiSkill;
+  const claudeCode = templates.claudeCode ?? templates.claude_code ?? fallback.templates.claudeCode;
+  const codex = templates.codex ?? fallback.templates.codex;
+  const dsh = templates.dsh ?? fallback.templates.dsh;
+  const mcpRemote = templates.mcpRemote ?? templates.mcp_remote ?? fallback.templates.mcpRemote;
   return [
+    {
+      id: "ai-prompt",
+      label: t("AI onboarding prompt (recommended)"),
+      hint: t("Send to any AI client along with the member credential (or copy the pre-filled version right after creating a token)."),
+      text: String(aiPrompt),
+      tall: true
+    },
+    {
+      id: "ai-skill",
+      label: t("Agent Skill (SKILL.md)"),
+      hint: t("Contains no credentials. Save to ~/.claude/skills/dk-bots/SKILL.md or ~/.codex/skills/dk-bots/SKILL.md for reuse across sessions."),
+      text: String(aiSkill),
+      tall: true,
+      downloadFilename: "SKILL.md"
+    },
     { id: "claude-code", label: "Claude Code", text: String(claudeCode) },
     { id: "codex", label: "OpenAI Codex", text: String(codex) },
     { id: "dsh", label: "DeepSeek Harness (dsh)", text: String(dsh) },
@@ -79995,6 +80223,21 @@ async function copyText(text) {
     return true;
   }
   return false;
+}
+function downloadTextFile(filename, text) {
+  if (typeof document === "undefined" || typeof Blob === "undefined" || typeof URL?.createObjectURL !== "function") {
+    return false;
+  }
+  const blob = new Blob([text], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body?.appendChild?.(anchor);
+  anchor.click?.();
+  anchor.remove?.();
+  URL.revokeObjectURL(url);
+  return true;
 }
 function CopyButton2({ text, label = "Copy", className = "bt-soft bt-soft-sm" }) {
   const [copied, setCopied] = (0, import_react90.useState)(false);
@@ -80013,8 +80256,36 @@ function CopyButton2({ text, label = "Copy", className = "bt-soft bt-soft-sm" })
     copied ? t("Copied") : t(label)
   );
 }
-function OneTimeTokenModal({ tokenInfo, onClose }) {
+function DownloadButton({ filename, text, label = "Download SKILL.md", className = "bt-soft bt-soft-sm" }) {
+  const [saved, setSaved] = (0, import_react90.useState)(false);
+  const onDownload = () => {
+    try {
+      if (!downloadTextFile(filename, text)) return;
+      setSaved(true);
+      setTimeout(() => setSaved(false), 1800);
+    } catch {
+    }
+  };
+  return (0, import_react90.createElement)(
+    "button",
+    { type: "button", className, onClick: onDownload },
+    saved ? (0, import_react90.createElement)(CheckIcon) : null,
+    saved ? t("Downloaded") : t(label)
+  );
+}
+function OneTimeTokenModal({ tokenInfo, publicBaseUrl, lang, onClose }) {
   if (!tokenInfo || !tokenInfo.plaintext) return null;
+  const hasConfiguredUrl = Boolean(String(publicBaseUrl ?? "").trim());
+  const effectiveBaseUrl = hasConfiguredUrl ? publicBaseUrl : "https://bot.example.com";
+  const onboardingPrompt = buildAiOnboardingPrompt({
+    publicBaseUrl: effectiveBaseUrl,
+    bearer: tokenInfo.plaintext,
+    lang
+  });
+  const skillMarkdown = buildAgentSkillMarkdown({
+    publicBaseUrl: effectiveBaseUrl,
+    lang
+  });
   return (0, import_react90.createElement)(
     Dialog,
     {
@@ -80043,8 +80314,29 @@ function OneTimeTokenModal({ tokenInfo, onClose }) {
       ),
       (0, import_react90.createElement)(
         "div",
+        { className: "bt-ea-handoff-box", "data-token-handoff": "" },
+        (0, import_react90.createElement)("span", { className: "bt-bs-label" }, t("Ready to hand off to an AI client")),
+        (0, import_react90.createElement)(
+          "span",
+          { className: "bt-set-hint" },
+          t("The copied prompt includes this one-time token. Send it over a private channel; SKILL.md contains no credentials.")
+        ),
+        !hasConfiguredUrl ? (0, import_react90.createElement)(
+          "span",
+          { className: "bt-set-hint bt-danger" },
+          t("Public HTTPS URL is not set yet; using https://bot.example.com as a placeholder.")
+        ) : null,
+        (0, import_react90.createElement)(
+          "div",
+          { className: "bt-ea-handoff-actions" },
+          (0, import_react90.createElement)(CopyButton2, { text: onboardingPrompt, label: "Copy AI setup prompt", className: "bt-send bt-soft-sm" }),
+          (0, import_react90.createElement)(DownloadButton, { filename: "SKILL.md", text: skillMarkdown, label: "Download SKILL.md" })
+        )
+      ),
+      (0, import_react90.createElement)(
+        "div",
         { className: "bt-ea-modal-foot" },
-        (0, import_react90.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", onClick: onClose }, t("Done"))
+        (0, import_react90.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: onClose }, t("Done"))
       )
     )
   );
@@ -80072,7 +80364,10 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
   const [loadingConnect, setLoadingConnect] = (0, import_react90.useState)(false);
   const [threads, setThreads] = (0, import_react90.useState)([]);
   const [cancellingRun, setCancellingRun] = (0, import_react90.useState)("");
+  const uiLang = normalizeConnectLang(language());
   const eligibleBots = eligibleExternalBots(roster);
+  const effectiveUrlCheck = validatePublicBaseUrl(publicBaseUrl);
+  const effectivePublicUrl = effectiveUrlCheck.ok ? effectiveUrlCheck.value : "";
   const available = status?.available === true;
   const leaseAccess = status?.writeLease?.access ?? status?.lease?.access ?? (status?.writable === false ? "read-only" : available ? "locked" : "unavailable");
   const gatewayWritable = available && status?.writable !== false && leaseAccess === "locked";
@@ -80129,6 +80424,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       const urlCheck = validatePublicBaseUrl(publicBaseUrl);
       const info = await actions.edgeAdminConnectInfo({
         userId,
+        lang: uiLang,
         ...urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {}
       });
       setConnectInfo(info ?? null);
@@ -80138,11 +80434,11 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     } finally {
       setLoadingConnect(false);
     }
-  }, [available, actions, publicBaseUrl]);
+  }, [available, actions, publicBaseUrl, uiLang]);
   (0, import_react90.useEffect)(() => {
     if (available && selectedUserId) void loadConnectInfo(selectedUserId);
     else setConnectInfo(null);
-  }, [available, selectedUserId]);
+  }, [available, selectedUserId, uiLang]);
   const savePublicUrl = async () => {
     if (writeDisabled || savingUrl) return;
     const check = validatePublicBaseUrl(publicBaseUrl);
@@ -80277,7 +80573,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     }
   };
   const visibleTokens = selectedUserId ? tokens.filter((token) => (token?.userId ?? token?.user_id) === selectedUserId) : tokens;
-  const templates = connectInfo ? formatConnectTemplates(connectInfo) : [];
+  const templates = connectInfo ? formatConnectTemplates(connectInfo, { lang: uiLang }) : [];
   const refreshBtn = (0, import_react90.createElement)("button", {
     type: "button",
     className: "bt-soft bt-soft-sm bt-with-icon",
@@ -80579,9 +80875,15 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
             "div",
             { className: "bt-ea-tpl-head" },
             (0, import_react90.createElement)("span", { className: "bt-bs-label" }, tpl.label),
-            (0, import_react90.createElement)(CopyButton2, { text: tpl.text, label: "Copy" })
+            (0, import_react90.createElement)(
+              "div",
+              { className: "bt-ea-row-actions" },
+              tpl.downloadFilename ? (0, import_react90.createElement)(DownloadButton, { filename: tpl.downloadFilename, text: tpl.text, label: "Download SKILL.md" }) : null,
+              (0, import_react90.createElement)(CopyButton2, { text: tpl.text, label: "Copy" })
+            )
           ),
-          (0, import_react90.createElement)("pre", { className: "bt-ea-code" }, (0, import_react90.createElement)("code", null, tpl.text))
+          tpl.hint ? (0, import_react90.createElement)("span", { className: "bt-set-hint" }, tpl.hint) : null,
+          (0, import_react90.createElement)("pre", { className: tpl.tall ? "bt-ea-code bt-ea-code-tall" : "bt-ea-code" }, (0, import_react90.createElement)("code", null, tpl.text))
         ))
       ),
       (0, import_react90.createElement)(
@@ -80623,7 +80925,12 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
         })
       )
     ) : null,
-    (0, import_react90.createElement)(OneTimeTokenModal, { tokenInfo: createdToken, onClose: () => setCreatedToken(null) })
+    (0, import_react90.createElement)(OneTimeTokenModal, {
+      tokenInfo: createdToken,
+      publicBaseUrl: effectivePublicUrl,
+      lang: uiLang,
+      onClose: () => setCreatedToken(null)
+    })
   );
 }
 var EXTERNAL_ACCESS_CSS = `
@@ -80644,6 +80951,9 @@ var EXTERNAL_ACCESS_CSS = `
 .bt-ea-grant-row input{accent-color:var(--bt-accent)}
 .bt-ea-tpl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
 .bt-ea-code{margin:0;padding:10px 12px;border-radius:8px;background:var(--bt-hover);border:.5px solid var(--bt-line);font-family:var(--bt-mono);font-size:11.5px;line-height:17px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.bt-ea-code-tall{max-height:240px;overflow-y:auto}
+.bt-ea-handoff-box{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--bt-accent) 7%,transparent);border:.5px solid var(--bt-line-2)}
+.bt-ea-handoff-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bt-ea-modal-body{display:flex;flex-direction:column;gap:12px;padding:18px 20px}
 .bt-ea-modal-title{margin:0;font-size:16px;line-height:22px;font-weight:600}
 .bt-ea-modal-warn{margin:0;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-star) 12%,transparent);color:var(--bt-warn);font-size:12.5px;line-height:18px}

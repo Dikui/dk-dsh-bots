@@ -466,9 +466,13 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   assert.equal(fake.cancels.length, 0)
 
   // 9. connectInfo & threadsList & runCancel via edge-admin controller.
-  const conn = await admin.connectInfo({ userId: 'alice' })
+  const conn = await admin.connectInfo({ userId: 'alice', lang: 'zh' })
   assert.equal(conn.mcpUrl, 'https://mcp.example.com/mcp')
   assert.equal(JSON.stringify(conn).includes(tokObj.token), false)
+  assert.equal(JSON.stringify(conn).includes('dke_live_'), false)
+  assert.match(conn.templates.aiPrompt, /请帮我接入一个远程 Bot 服务/)
+  assert.match(conn.templates.aiPrompt, /https:\/\/mcp\.example\.com\/mcp/)
+  assert.match(conn.templates.aiSkill, /^---\nname: dk-bots/m)
   const thrList = await admin.threadsList({ userId: 'alice' })
   assert.equal(thrList.threads.length, 2)
 
