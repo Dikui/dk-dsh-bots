@@ -370,7 +370,6 @@ test('a restart leaves a subagent wait alone, whatever the Session read says', a
   ]
   for (const [label, inspect] of cases) {
     const team = seed()
-    delete team.bots.c
     const { start } = bench(t)
     const first = await start(team, { inspect })
     await first.rt.adoptLiveWork()
@@ -378,6 +377,9 @@ test('a restart leaves a subagent wait alone, whatever the Session read says', a
     first.rt.openWork('gone-bot', { from: 'b', to: 'c', parent: 'p1' })
     first.rt.openWork('p2', { from: 'a', to: 'b' })
     first.rt.openWork('r1', { from: 'b', parent: 'p2', child: 'sub1', name: 'subagent review' })
+    // Remove the target after admission; new calls to a missing Bot are rejected.
+    delete first.rt.state.bots.c
+    await first.rt.save()
     await first.stop()
 
     const host = await start(undefined, { inspect })

@@ -429,7 +429,13 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     dismissView: sessionId => after(call('dismiss-view', { sessionId: partFor(sessionId) })),
     answerApproval: (id, choice) => after(call('approval-answer', { id, choice })),
     learningAnswer: (id, approve) => after(call('learning-answer', { id, approve })),
-    configProposalAnswer: (id, approve) => after(call('bot-config-proposal-answer', { id, approve })),
+    configProposalAnswer: (id, approve, options = {}) => after(call('bot-config-proposal-answer', {
+      id,
+      approve,
+      ...(options?.version !== undefined ? { version: options.version } : {}),
+      ...(Array.isArray(options?.items) ? { items: options.items } : {}),
+    })),
+    configProposalReopen: (id, version) => after(call('bot-config-proposal-reopen', { id, ...(version !== undefined ? { version } : {}) })),
     stopMemberWork: (roomId, botId) => after(call('stop-member-work', { roomId, botId })),
     stopRoomWork: roomId => after(call('stop-room-work', { roomId })),
     goalDraft: (roomId, text) => after(call('goal-draft', { roomId, text })),
@@ -480,6 +486,16 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     setBotCapabilityDenied: (botId, name, denied = true) => after(call('bot-capability', { botId, name, denied })),
     listTeamCapabilities: () => call('list-team-capabilities'),
     setTeamCapabilityAvailability: ({ kind, name, enabled }) => after(call('team-capability-availability', { kind, name, enabled })),
+    // Team-wide allowlist: every Bot inherits the tool by default. User-only on the host.
+    setTeamCapabilityAllowlist: ({ id, enabled, identity, confirmed = true }) => after(call('team-capability-allowlist', { id, enabled, identity, confirmed })),
+    // Directed long-term sharing rules between two Bots (issue 12): provider -> receiver.
+    listSharingRules: () => call('sharing-rules-list', {}),
+    listExtensionGrants: botId => call('extension-grants-decide', { botId, action: 'summary' }),
+    decideExtensionGrant: (botId, row, approve) => after(call('extension-grants-decide', {
+      botId, ...(approve ? { approve: [{ key: row.key, kind: row.kind, capability: row.capability, digest: row.digest }] } : { deny: [row.key] }),
+    })),
+    saveSharingRule: rule => after(call('sharing-rules-save', { providerBotId: rule.providerBotId, receiverBotId: rule.receiverBotId, sourceId: rule.sourceId, sourceIdentity: rule.sourceIdentity, dataKind: rule.dataKind, dataId: rule.dataId, actions: rule.actions, ...(rule.ruleId ? { ruleId: rule.ruleId } : {}) })),
+    revokeSharingRule: (ruleId, reason) => after(call('sharing-rules-revoke', { ruleId, ...(reason ? { reason } : {}) })),
     schedules: () => call('schedules'),
     scheduleEnable: () => call('schedule-enable'),
     scheduleCreate: task => call('schedule-create', task),

@@ -28,7 +28,7 @@ export interface HostRuntime {
   addInboxSource: any
   /** @owner src/host/roster.js */
   addRoomTodo: any
-  /** @owner src/host/tools.js */
+  /** @owner src/host/capabilities.js, src/host/tools.js (legacy overwrite) */
   addTeamTool: any
   /** @owner src/host/requests.js */
   admitRequest: any
@@ -64,6 +64,8 @@ export interface HostRuntime {
   answerWork: any
   /** @owner src/host/parts.js */
   applyBotPreset: any
+  /** @owner src/host/capabilities.js */
+  applyExtensionGrantDecision: any
   /** @owner src/host/models.js */
   applyModel: any
   /** @owner src/host/permissions.js */
@@ -131,7 +133,13 @@ export interface HostRuntime {
   /** @owner src/host/bot-access-policy.js */
   botAccessPolicy: any
   /** @owner src/host/capabilities.js */
+  botCapabilitySkillMember: any
+  /** @owner src/host/capabilities.js */
   botCapabilitySkills: any
+  /** @owner src/host/capabilities.js */
+  botCapabilityToolMember: any
+  /** @owner src/host/capabilities.js */
+  botExtensionDecision: any
   /** @owner src/host/bot-model-services.js */
   botModelServices: any
   /** @owner src/host/store.js */
@@ -184,6 +192,8 @@ export interface HostRuntime {
   cancelWork: any
   /** @owner src/host/tools.js */
   cancelWorkByUser: any
+  /** @owner src/host/handoffs.js */
+  canDeliverWorkResult: any
   /** @owner src/host/bot-tasks.js */
   canMoveForeground: any
   /** @owner src/host/session-pool.js */
@@ -328,6 +338,8 @@ export interface HostRuntime {
   defaults: any
   /** @owner src/host/folders.js */
   defaultTeamFolder: any
+  /** @owner src/host/handoffs.js */
+  delegationResultRefusal: any
   /** @owner src/host/roster.js */
   deleteBot: any
   /** @owner src/host/roster.js */
@@ -348,6 +360,8 @@ export interface HostRuntime {
   deliveredReplyOf: any
   /** @owner src/host/bot-tasks.js */
   deliverToTask: any
+  /** @owner src/host/groups.js */
+  deliveryBoundaryRefusal: any
   /** @owner src/host/turns.js */
   descendantSubagentIds: any
   /** @owner src/host/models.js */
@@ -396,6 +410,8 @@ export interface HostRuntime {
   earlierPage: any
   /** @owner src/host/bots-service.js */
   edgeAdminController: any
+  /** @owner src/host/bot-access-policy.js */
+  effectiveDshAccess: any
   /** @owner src/host/models.js */
   effortReplayTurn: any
   /** @owner src/host/store.js */
@@ -438,6 +454,14 @@ export interface HostRuntime {
   existingCoordDb: any
   /** @owner src/host/capabilities.js */
   expandCapabilities: any
+  /** @owner src/host/capabilities.js */
+  extensionDecisionFor: any
+  /** @owner src/host/capabilities.js */
+  extensionGrantsDecide: any
+  /** @owner src/host/capabilities.js */
+  extensionGrantSummary: any
+  /** @owner src/host/capabilities.js */
+  extensionMembersOf: any
   /** @owner src/host/threads.js */
   externalAddress: any
   /** @owner src/host/memory-engine-bridge.js */
@@ -586,6 +610,8 @@ export interface HostRuntime {
   groupVaultMask: any
   /** @owner src/host/secrets.js */
   groupVaultUnavailable: any
+  /** @owner src/host/file-boundary.js */
+  guard: any
   /** @owner src/host/folders.js */
   guarded: any
   /** @owner src/host/bot-tasks.js */
@@ -658,6 +684,8 @@ export interface HostRuntime {
   home: any
   /** @owner src/host/models.js */
   hostClosing: any
+  /** @owner src/host/host-tool-sources.js */
+  hostToolDefinition: any
   /** @owner src/host/images.js */
   imagesForGroup: any
   /** @owner src/host/handoffs.js */
@@ -1166,6 +1194,8 @@ export interface HostRuntime {
   refreshShellShadows: any
   /** @owner src/host/builtin-packs.js */
   refreshToolScopeForSession: any
+  /** @owner src/host/capabilities.js */
+  registerBotExtensionToolMembers: any
   /** @owner src/host/channel.js */
   registerChannelRoutes: any
   /** @owner src/host/dsh-adapter.js */
@@ -1182,7 +1212,7 @@ export interface HostRuntime {
   removeInboxMessageForMove: any
   /** @owner src/host/roster.js */
   removeRoomTodo: any
-  /** @owner src/host/tools.js */
+  /** @owner src/host/capabilities.js, src/host/tools.js (legacy overwrite) */
   removeTeamTool: any
   /** @owner src/host/memory-facade.js */
   renewMemory: any
@@ -1500,6 +1530,8 @@ export interface HostRuntime {
   syncJobOwners: any
   /** @owner src/host/models.js */
   syncModels: any
+  /** @owner src/host/capabilities.js */
+  syncPendingExtensions: any
   /** @owner src/host/store.js */
   syncReadOnly: any
   /** @owner src/host/models.js */
@@ -1546,6 +1578,8 @@ export interface HostRuntime {
   thinkingOf: any
   /** @owner src/host/builtin-packs.js */
   toolScopeForTurn: any
+  /** @owner src/host/bot-plugins.js */
+  toolSources: any
   /** @owner src/host/groups.js */
   touchRoomTurn: any
   /** @owner src/host/groups.js */
@@ -1654,6 +1688,8 @@ export interface HostRuntime {
   workStateOf: any
   /** @owner src/host/turns.js */
   workView: any
+  /** @owner src/host/capabilities.js */
+  wrapExtensionTeamTool: any
   /** @owner src/host/store.js */
   writeSegmentNote: any
   /** @owner src/host/groups.js */

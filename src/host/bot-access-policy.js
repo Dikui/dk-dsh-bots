@@ -1,10 +1,11 @@
 // Deep policy module governing Bot tool access, prompt section visibility,
 // slash-command gating, and normalized `bot.dshAccess` configuration.
 //
-// Phase 2 keeps default `standard` tool visibility backward-compatible
-// (workspace + scoped Bot tools + capability + explicit dshAccess.allow)
-// while enforcing the hard-conflict blacklist across all 6 runtime seams and structuring
-// the 5-bucket x 4-profile policy matrix for Phase 3b's inheritance flip.
+import { installHostToolSources } from './host-tool-sources.js'
+// Legacy fields are migration input, never a runtime grant. A scoped registration
+// describes an implementation, not the authority to invoke a host tool.
+import { effectiveGrantIds, grantIdentity, liveGrantIdentity } from './grant-records.js'
+import { executionGloballyOpenable, isExecutionCandidate } from './execution-boundary.js'
 import {
   TASK_HIDDEN_TEAM_TOOLS,
   VAULT_SHELL_TOOL,
@@ -27,7 +28,7 @@ export const POLICY_PROFILES = Object.freeze(['relay', 'task', 'standard'])
 export const WORKSPACE_TOOLS = new Set([
   'read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'bash',
   'present', 'load_workspace_dependencies',
-  'web_search', 'web_fetch', 'run_code',
+  'web_search', 'web_fetch',
 ])
 
 export const DSH_IM_TOOLS = Object.freeze([
@@ -57,7 +58,8 @@ export const HARD_CONFLICT_TOOL_GROUPS = Object.freeze([
   Object.freeze([BLOCKING_QUESTION_TOOL, PLAN_MODE_TOOL, ...GOAL_TOOLS]),
   DELEGATION_TOOLS,
   DSH_IM_TOOLS,
-  Object.freeze(['session_search']),
+  Object.freeze(['session_search', 'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
+    'acp_cache', 'acp_status', 'compress', 'decompress', 'search_context', 'user_terminal_list', 'user_terminal_read']),
 ])
 
 export const HARD_CONFLICT_TOOLS = new Set(HARD_CONFLICT_TOOL_GROUPS.flat())
@@ -79,8 +81,7 @@ export const HIDDEN_SECTIONS = new Set([
 export const DELEGATION_REFUSAL = 'Bots do not start subagents, teammates or workflows. Do the work yourself, or delegate it to another Bot with delegate_work.'
 export const BLOCKING_QUESTION_REFUSAL = `Bots cannot use ${BLOCKING_QUESTION_TOOL}. Ask with ask_user in your own chat, or ask in your reply.`
 
-// Phase 3b enables non-conflicting DSH tools & slash commands on standard Bots.
-export const INHERIT_STANDARD_DSH_TOOLS = true
+export const INHERIT_STANDARD_DSH_TOOLS = false
 export const COMMAND_CONFLICT_ONLY = true
 
 export const CONFLICT_COMMANDS = new Set([
@@ -102,16 +103,7 @@ export const CONFLICT_COMMANDS = new Set([
   '压缩',
 ])
 
-export const DEFAULT_DSH_ACCESS = Object.freeze({
-  mode: 'inherit',
-  skills: true,
-  deny: Object.freeze([]),
-  allow: Object.freeze([]),
-})
-
-// New Bots start from an explicit, empty DSH allowlist. Only items the user
-// selects later are granted; existing Bots without `dshAccess.selected` keep
-// their original inheritance rules unchanged.
+// Neither a missing setting nor an old inherit flag creates an entitlement.
 export const DEFAULT_NEW_BOT_DSH_ACCESS = Object.freeze({
   mode: 'restrict',
   skills: true,
@@ -119,6 +111,7 @@ export const DEFAULT_NEW_BOT_DSH_ACCESS = Object.freeze({
   allow: Object.freeze([]),
   selected: Object.freeze([]),
 })
+export const DEFAULT_DSH_ACCESS = DEFAULT_NEW_BOT_DSH_ACCESS
 
 export const MAIN_GOVERNANCE_TOOLS = Object.freeze([
   'create_bot',
@@ -328,9 +321,37 @@ export function validateDshAccessInput(raw, opts = {}) {
   return normalizeDshAccess(raw, opts)
 }
 
+// Global approvals pin a specific implementation and scope. Never expand a
+// legacy pattern, a plugin, an MCP server or a future member of a pack here.
+export function globalToolIdentity(rt, id) {
+  const parsed = parseSelectedId(id)
+  if (parsed?.kind !== 'tool' || id !== `dsh:tool:${parsed.name}`) return undefined
+  const name = parsed.name
+  if (!/^[\w.-]+$/.test(name) || isHardConflictTool(rt, undefined, name)
+    || name === 'skill' || name === 'run_code' || name.startsWith('mcp__')
+    || name.startsWith('schedule_') || UNOWNED_CONFLICT_TOOLS.has(name)
+    || rt?.teamTools?.some(def => def?.name === name)
+    || (isExecutionCandidate(name) && !executionGloballyOpenable(rt, name))) return undefined
+  return liveGrantIdentity(rt, id)
+}
+
+export function globalToolIds(rt) {
+  const grants = rt?.state?.capabilities?.globalToolGrants
+  if (!isPlainObject(grants)) return []
+  return Object.keys(grants).filter(id => typeof grants[id] === 'string' && grants[id] !== '' && globalToolIdentity(rt, id) === grants[id])
+}
+
+// Keep saved user choices separate from the union. Writing this computed view
+// back to the roster would silently convert global grants to permanent picks.
+export function effectiveDshAccess(rt, bot) {
+  const { skills, deny } = normalizeDshAccess(bot?.dshAccess)
+  const selected = bot ? [...new Set([...effectiveGrantIds(rt, bot), ...globalToolIds(rt)])] : []
+  return { mode: 'restrict', skills, deny, allow: [], selected }
+}
+
 export function normalizeDshAccess(raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { mode: 'inherit', skills: true, deny: [], allow: [] }
+    return { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }
   }
   const normalized = {
     mode: raw.mode === 'restrict' ? 'restrict' : 'inherit',
@@ -338,8 +359,7 @@ export function normalizeDshAccess(raw, opts = {}) {
     deny: cleanToolPatternList(raw.deny),
     allow: cleanToolPatternList(raw.allow),
   }
-  // Keep the key absent for legacy Bots so their original inheritance rules
-  // and the store migration's four-field comparison stay untouched.
+  // Preserve absent keys when reading historical input for migration.
   if (raw.selected !== undefined) {
     normalized.selected = cleanSelectedList(raw.selected, opts)
   }
@@ -647,9 +667,57 @@ function isTaskBlockedTool(rt, sessionId, resolved, toolName) {
   return false
 }
 
+function botOwnsCapabilitySkill(rt, sessionId) {
+  if (!rt || typeof sessionId !== 'string' || sessionId === '') return false
+  const botId = resolveSession(rt, sessionId).botId
+  const bot = botId ? botRecordOf(rt, botId) : undefined
+  if (!bot) return false
+  const savedItems = rt?.state?.capabilities?.items
+  const attached = [
+    ...(Array.isArray(bot.capabilities) ? bot.capabilities : []),
+    ...(Array.isArray(bot.packs) ? bot.packs : []),
+  ]
+  // `botCapabilitySkills` is the live mounted list; without it (tests and cold
+  // sessions) fall back to the attached capability items.
+  if (Array.isArray(bot.capabilities) && bot.capabilities.length > 0) {
+    const live0 = rt?.botCapabilitySkills?.(sessionId)
+    if (Array.isArray(live0) && live0.length > 0) return true
+  }
+  // Any attached capability entry (or a live capability skill) makes the skill
+  // tool Bot-owned: per-name grants decide each attachment (including packs).
+  if (attached.length > 0) return true
+  const names = new Set()
+  for (const name of attached) {
+    const item = capabilityEntryOf(savedItems, name)
+    if (item?.kind === 'skill') names.add(item.name)
+    else if (item?.kind === 'pack' && Array.isArray(item.items)) {
+      for (const child of item.items) {
+        const entry = capabilityEntryOf(savedItems, child)
+        if (entry?.kind === 'skill') names.add(entry.name)
+      }
+    }
+  }
+  // A live Bot-owned capability skill with an approved grant keeps the skill
+  // tool callable even when host skills are off or not selected.
+  // Determine ownership before any grant check: a mounted/attached capability
+  // skill makes the skill tool a Bot-owned tool (the skill content itself is
+  // still decided per name by botCapabilitySkillDecision).
+  const liveSkills = rt?.botCapabilitySkills?.(sessionId)
+  if (Array.isArray(liveSkills) && liveSkills.length > 0) return true
+  // A sibling session of the same Bot (e.g. a task) may hold the live capability
+  // skill list; resolve the Bot's chat session too so ownership is stable.
+  const chatSession = typeof rt?.chatOf === 'function' ? rt.chatOf(botId) : undefined
+  if (typeof chatSession === 'string' && chatSession !== sessionId) {
+    const chatSkills = rt?.botCapabilitySkills?.(chatSession)
+    if (Array.isArray(chatSkills) && chatSkills.length > 0) return true
+  }
+  return names.size > 0
+}
+
 function isBotOwnedToolName(rt, sessionId, toolName, held) {
   if (toolName === 'group_relay') return true
-  if (held?.added?.has(toolName)) return true
+  if (toolName === 'skill' && botOwnsCapabilitySkill(rt, sessionId)) return true
+  if (WORKSPACE_TOOLS.has(toolName)) return false
   if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return true
   if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) return true
   return false
@@ -673,31 +741,17 @@ export function isUnownedConflictTool(rt, sessionId, toolName, held) {
   return !isBotOwnedToolName(rt, sessionId, toolName, held)
 }
 
-/** Whether a Bot session runs in strict allowlist isolation (vs DSH inheritance). */
-export function isAllowlistIsolation(rt, sessionId, { resolved = resolveSession(rt, sessionId), bot } = {}) {
-  const isRelay = resolved?.profile === 'relay'
-  if (isRelay) return true
-  if (!INHERIT_STANDARD_DSH_TOOLS) return true
-  if (resolved?.profile !== 'standard' && resolved?.profile !== 'task') return true
-  const record = bot ?? (resolved?.botId ? botRecordOf(rt, resolved.botId) : undefined)
-  const access = normalizeDshAccess(record?.dshAccess)
-  // Team-disabled skills also force allowlist scoping for legacy inheritance:
-  // the native global skill tool cannot enforce per-name filters, so the Bot
-  // must run in scoped mode where only the filtered Bot-owned skill tool is kept.
-  return Array.isArray(access.selected) || access.mode !== 'inherit' || teamDisabledSkillsOf(rt).size > 0
-}
+export function isAllowlistIsolation() { return true }
 
 export function isBotConnectorDisabled() {
   return false
 }
 
 export function matchesDshDeny(rt, toolName, dshAccess, { isBotConnector = false, isOwnedTool = false } = {}) {
-  // Team-level disable list: only host optional tools, never required
-  // workspace tools or Bot-owned/team/governance tools.
+  // Work tools are revocable, just like read-only business tools.
   if (
     !isOwnedTool
     && typeof toolName === 'string'
-    && !WORKSPACE_TOOLS.has(toolName)
     && teamDisabledToolsOf(rt).has(toolName)
   ) {
     return true
@@ -746,7 +800,7 @@ export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolve
   const owned = isBotConn || isBotOwnedToolName(rt, sessionId, toolName, held)
 
   const botId = resolved?.botId
-  const access = dshAccess ?? normalizeDshAccess(botRecordOf(rt, botId)?.dshAccess)
+  const access = dshAccess ?? effectiveDshAccess(rt, botRecordOf(rt, botId))
   const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved })
   const skillsBlocked = access.skills === false && toolName === 'skill' && !ownSkills
   if (
@@ -762,6 +816,12 @@ export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolve
     return 'dsh-restricted'
   }
   return 'dsh-optional'
+}
+
+function hasSkillDenyPattern(dshAccess) {
+  return (Array.isArray(dshAccess?.deny) ? dshAccess.deny : []).some(pattern => (
+    typeof pattern === 'string' && (pattern === 'skill' || pattern === '*' || (pattern.endsWith('*') && 'skill'.startsWith(pattern.slice(0, -1))))
+  ))
 }
 
 function denyResult(bucket, reason) {
@@ -802,31 +862,36 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   const held = opts.held
   const botId = resolved.botId
   const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
-  const dshAccess = normalizeDshAccess(bot?.dshAccess)
+  const dshAccess = effectiveDshAccess(rt, bot)
   const explicitSelection = Array.isArray(dshAccess.selected)
   const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
   const isBotConn = isBotConnectorTool(rt, toolName, { toolDef: opts.toolDef })
   const isOwned = isBotConn || isBotOwnedToolName(rt, sessionId, toolName, held)
   const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved })
   const bucket = classifyToolBucket(rt, sessionId, toolName, { resolved, held, dshAccess, toolDef: opts.toolDef })
-  const canInheritDsh = resolved.profile === 'standard' || resolved.profile === 'task'
 
   // 1. Hard-conflict blacklist: NEVER allowed even for `standard` or `dshAccess.allow`.
   if (bucket === 'conflict') {
     return denyResult('conflict', conflictReasonFor(toolName))
   }
 
-  // 2. Relay profile admits ONLY `group_relay` (plus native DSH PTC `run_code` for PTC-only relay sessions).
+  // The PTC root is transport, not an independently grantable execution tool.
+  // Its nested calls still traverse this policy. Never infer it from a name.
+  if (toolName === 'run_code') {
+    const agent = held?.agent ?? opts.agent
+    let ptc = false
+    try {
+      const tools = serviceOf(rt?.ctx, 'tools')
+      const root = agent && tools?.getAll?.(agent)
+      ptc = isPtcContainerOnly(root) && typeof tools?.registrations?.getAll === 'function'
+        && !tools.registrations.getAll(agent).some(def => def.name === 'run_code')
+        && (!opts.definition || root[0] === opts.definition)
+    } catch { /* no independently verifiable root */ }
+    return ptc && held?.isolated === true && !held.foreign?.has(toolName)
+      && (!isRelay || held.added?.has('group_relay')) && !matchesDshDeny(rt, toolName, dshAccess)
+      ? allowResult('workspace') : denyResult('workspace', 'Only the scoped DSH program transport is available.')
+  }
   if (isRelay) {
-    if (toolName === 'run_code') {
-      if (held !== undefined && (held.added?.has('group_relay') !== true || held.foreign?.has('run_code'))) {
-        return denyResult('workspace', 'Tool "run_code" is not available in this group relay session.')
-      }
-      if (held === undefined && opts.requireScoped === true) {
-        return denyResult('workspace', 'Tool "run_code" is not available in this group relay session.')
-      }
-      return allowResult('workspace')
-    }
     if (toolName !== 'group_relay') {
       return denyResult(bucket, `Tool "${toolName}" is not available in a group relay session.`)
     }
@@ -848,194 +913,38 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
       return denyResult(bucket, taskDenialReason(toolName))
     }
   }
-  if (botId && isBotConnectorDisabled(rt, botId, toolName, { isOwnedTool: isOwned, toolDef: opts.toolDef })) {
-    return denyResult(bucket, `Tool "${toolName}" is disabled for this Bot: its connector is switched off in DS Bot settings.`)
-  }
-  if (dshAccess.skills === false && toolName === 'skill' && !ownSkills) {
-    return denyResult(bucket, 'Skills are disabled for this Bot by dshAccess settings.')
-  }
-  if (
-    explicitSelection
-    && toolName === 'skill'
-    && !ownSkills
-    && selection.skills.size === 0
-  ) {
-    return denyResult(bucket, 'No DSH skills are selected for this Bot.')
-  }
-  if (matchesDshDeny(rt, toolName, dshAccess, { isBotConnector: isBotConn, isOwnedTool: isOwned })) {
-    return denyResult(bucket, `Tool "${toolName}" is denied for this Bot by dshAccess policy.`)
-  }
-  if (held?.foreign?.has(toolName)) {
-    return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
-  }
-
-  // 4. Execution-only explicit check (`skipAllowlistCheck`) defers final
-  // allowlist evaluation when a caller (such as schedule argument validation or
-  // unscoped pre-execute hooks) only needs conflict/relay/explicit-denial checks.
-  if (opts.skipAllowlistCheck === true) {
-    if (opts.checkRoleHidden !== false && isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
-      return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
-    }
-    return allowResult(bucket)
-  }
-
-  // 5. Scoped Agent evaluation (when `tools.js` has scoped `held` for this Session).
-  if (held !== undefined) {
-    if (held.added?.has(toolName)) {
-      if (opts.checkRoleHidden !== false && isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
-        return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
-      }
-      return allowResult('bot-owned')
-    }
-    if (!held.isolated) {
-      return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
-    }
-    if (bucket === 'workspace') {
-      return allowResult('workspace')
-    }
-    if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
-      return allowResult('bot-owned')
-    }
-    if (selection && selectedAllowsTool(toolName, dshAccess, selection)) {
-      return allowResult(bucket)
-    }
-    if (!explicitSelection && matchesPatternList(toolName, dshAccess.allow)) {
-      return allowResult(bucket)
-    }
-    if (
-      toolName === 'skill'
-      && canInheritDsh
-      && !explicitSelection
-      && dshAccess.mode === 'inherit'
-      && dshAccess.skills !== false
-    ) {
-      return allowResult('dsh-optional')
-    }
-    if (
-      (opts.inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
-      && canInheritDsh
-      && !explicitSelection
-      && dshAccess.mode === 'inherit'
-      && bucket === 'dsh-optional'
-    ) {
-      return allowResult('dsh-optional')
-    }
-    return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
-  }
-
-  // 5. Unscoped evaluation (`held === undefined`).
-  if (opts.requireScoped === true) {
-    return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
-  }
-
-  if (bucket === 'workspace') return allowResult('workspace')
-
-  if (bucket === 'bot-owned') {
-    if (toolName === 'group_relay') {
-      return denyResult('bot-owned', 'Tool "group_relay" is only available in group relay sessions.')
-    }
-    if (ownSkills) {
-      if (opts.checkRoleHidden !== false && isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
-        return denyResult('bot-owned', `Tool "${toolName}" is not available in this Bot session.`)
-      }
-      return allowResult('bot-owned')
-    }
-    if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) {
-      return allowResult('bot-owned')
-    }
-    if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) {
-      if (isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) {
-        return denyResult('bot-owned', `Tool "${toolName}" is not available in this Bot session.`)
-      }
-      return allowResult('bot-owned')
-    }
-  }
-
-  if (selection && selectedAllowsTool(toolName, dshAccess, selection)) {
-    return allowResult(bucket)
-  }
-  if (!explicitSelection && matchesPatternList(toolName, dshAccess.allow)) {
-    return allowResult(bucket)
-  }
-
-  if (
-    toolName === 'skill'
-    && canInheritDsh
-    && !explicitSelection
-    && dshAccess.mode === 'inherit'
-    && dshAccess.skills !== false
-  ) {
-    return allowResult('dsh-optional')
-  }
-
-  if (opts.allowUnscopedMock === true && rt?.botToolAllowed === undefined) {
-    return allowResult(bucket)
-  }
-
-  if (
-    (opts.inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
-    && canInheritDsh
-    && !explicitSelection
-    && dshAccess.mode === 'inherit'
-    && bucket === 'dsh-optional'
-  ) {
-    return allowResult('dsh-optional')
-  }
-
-  return denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+  const unavailable = () => denyResult(bucket, `Tool "${toolName}" is not available in this Bot session.`)
+  if (isHiddenBySessionRole(rt, sessionId, resolved, toolName, opts)) return unavailable()
+  if (held?.foreign?.has(toolName)) return unavailable()
+  if (toolName === 'group_relay') return denyResult(bucket, 'Tool "group_relay" is only available in group relay sessions.')
+  if (rt?.botExtensionDecision?.(sessionId, toolName) === false) return unavailable()
+  if (dshAccess.skills === false && toolName === 'skill' && !isBotOwnedToolName(rt, sessionId, toolName, held)) return denyResult(bucket, 'Skills are disabled for this Bot by dshAccess settings.')
+  if (matchesDshDeny(rt, toolName, dshAccess, { isBotConnector: isBotConn, isOwnedTool: isOwned })) return denyResult(bucket, `Tool "${toolName}" is denied for this Bot by dshAccess policy.`)
+  if (isOwned || ownSkills) return allowResult('bot-owned')
+  if (held && !held.isolated) return unavailable()
+  if (opts.requireScoped === true && !held) return unavailable()
+  if (!bot || toolName.startsWith('schedule_') || (toolName === 'skill' && held)) return unavailable()
+  if (opts.toolDef !== undefined && !selectedAllowsTool(toolName, dshAccess, selection) && !held?.added?.has(toolName)) return unavailable()
+  if (selectedAllowsTool(toolName, dshAccess, selection)) return allowResult(bucket)
+  return unavailable()
 }
 
-/**
- * Determine which inherited global tool names `restrictBotTools` should admit.
- */
-export function allowedInheritedTools(entries, relay, { rt, sessionId, inheritStandardDshTools } = {}) {
-  if (relay) return []
-  const resolved = rt && sessionId ? resolveSession(rt, sessionId) : undefined
-  const botId = resolved?.botId
-  const bot = botId !== undefined ? botRecordOf(rt, botId) : undefined
-  const dshAccess = normalizeDshAccess(bot?.dshAccess)
-  const explicitSelection = Array.isArray(dshAccess.selected)
-  const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
-  const teamHasDisabledSkills = teamDisabledSkillsOf(rt).size > 0
-  const canInheritDsh = resolved?.profile === 'standard' || resolved?.profile === 'task'
-  const inheritSkill = canInheritDsh
-    && !explicitSelection
-    && dshAccess.mode === 'inherit'
-    && dshAccess.skills !== false
-  const inheritStandard = (inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
-    && canInheritDsh
-    && !explicitSelection
-    && dshAccess.mode === 'inherit'
-  const out = []
-  const seen = new Set()
+/** Only inherited definitions go into restrict({allow}); the skill loader,
+ * private scheduler, job wrappers and Bot-owned tools are mounted separately. */
+export function allowedInheritedTools(entries, relay, { rt, sessionId } = {}) {
+  if (relay || !rt || !sessionId) return []
+  const resolved = resolveSession(rt, sessionId)
+  if (!resolved.botId) return []
+  const access = effectiveDshAccess(rt, botRecordOf(rt, resolved.botId))
+  const selected = selectedSetsOf(access)
+  const out = new Set()
   for (const tool of entries ?? []) {
     const name = tool?.name
-    if (typeof name !== 'string' || name === '' || seen.has(name)) continue
-    seen.add(name)
-    if (rt && sessionId) {
-      if (isHardConflictTool(rt, sessionId, name, resolved)) continue
-      const isBotConn = isBotConnectorTool(rt, name, { toolDef: tool })
-      const owned = isBotConn || isBotOwnedToolName(rt, sessionId, name)
-      if (!owned && UNOWNED_CONFLICT_TOOLS.has(name)) continue
-      if (isTaskBlockedTool(rt, sessionId, resolved, name)) continue
-      if (botId && isBotConnectorDisabled(rt, botId, name, { isOwnedTool: owned, toolDef: tool })) continue
-      if (matchesDshDeny(rt, name, dshAccess, { isBotConnector: isBotConn, isOwnedTool: owned })) continue
-      if (dshAccess.skills === false && name === 'skill') continue
-      if (name === 'skill' && teamHasDisabledSkills) continue
-      if (
-        WORKSPACE_TOOLS.has(name)
-        || (selection && name !== 'skill' && selectedAllowsTool(name, dshAccess, selection))
-        || (name === 'skill' && inheritSkill && !teamHasDisabledSkills)
-        || (!explicitSelection && matchesPatternList(name, dshAccess.allow))
-        || (inheritStandard && !UNOWNED_RESTRICTED_GLOBAL_TOOLS.has(name))
-      ) {
-        out.push(name)
-      }
-      continue
-    }
-    if (WORKSPACE_TOOLS.has(name)) out.push(name)
+    if (!name || name === 'skill' || name === 'run_code' || !selectedAllowsTool(name, access, selected)) continue
+    if (isBotOwnedToolName(rt, sessionId, name) || isBotConnectorTool(rt, name, { toolDef: tool })) continue
+    if (evaluateTool(rt, sessionId, name, { resolved, toolDef: tool }).allow) out.add(name)
   }
-  return out
+  return [...out]
 }
 
 /**
@@ -1047,12 +956,10 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
   if (typeof sectionName !== 'string' || sectionName === '') return true
 
   const bot = resolved.botId !== undefined ? botRecordOf(rt, resolved.botId) : undefined
-  const dshAccess = normalizeDshAccess(bot?.dshAccess)
+  const dshAccess = effectiveDshAccess(rt, bot)
   const explicitSelection = Array.isArray(dshAccess.selected)
   const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
   const hasSelectedSkills = explicitSelection && dshAccess.skills !== false && selection.skills.size > 0
-  const teamHasDisabledSkills = teamDisabledSkillsOf(rt).size > 0
-  const canInheritDsh = resolved.profile === 'standard' || resolved.profile === 'task'
 
   if (HIDDEN_SECTIONS.has(sectionName)) return false
 
@@ -1087,24 +994,7 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
       return false
     }
   }
-  if (!explicitSelection && teamHasDisabledSkills) {
-    // Legacy inheritance still uses the Bot-owned filtered skill tool/list
-    // whenever the team disabled any host skill; never expose the raw global
-    // skill listing or its unfiltered catalog.
-    if (sectionName === 'skills' || sectionName === 'skill-catalog') return false
-  }
-  if (
-    resolved.profile === 'relay'
-    && (sectionName === 'bot-skills' || sectionName === 'skills' || sectionName === 'skill-catalog')
-  ) {
-    return false
-  }
-  if (
-    sectionName === 'skill-catalog'
-    && !(!explicitSelection && !teamHasDisabledSkills && canInheritDsh && dshAccess.mode === 'inherit' && dshAccess.skills !== false && !globalSkillDenied)
-  ) {
-    return false
-  }
+  if (resolved.profile === 'relay' && sectionName === 'bot-skills') return false
 
   const mcpMatch = /^mcp:([^:]+?)(:tools)?$/.exec(sectionName)
   if (mcpMatch) {
@@ -1116,20 +1006,7 @@ export function evaluatePromptSection(rt, sessionId, sectionName, opts = {}) {
     if (isToolsSection && matchesDshDeny(rt, `mcp__${server}__load_tools`, dshAccess, { isBotConnector: false })) {
       return false
     }
-    const allowStandard = (opts.inheritStandardDshTools ?? INHERIT_STANDARD_DSH_TOOLS) === true
-      && canInheritDsh
-      && !explicitSelection
-      && dshAccess.mode === 'inherit'
-    if (!allowStandard) {
-      const explicitAllow = explicitSelection
-        ? [...selection.mcpTools].some(toolName => toolName.startsWith(`mcp__${server}__`))
-        : (Array.isArray(dshAccess.allow) && dshAccess.allow.some(pattern => (
-          pattern === `mcp:${server}`
-          || parseMcpExcludeServer(pattern) === server
-          || (typeof pattern === 'string' && pattern.startsWith(`mcp__${server}__`))
-        )))
-      if (!explicitAllow) return false
-    }
+    if (![...selection.mcpTools].some(name => name.startsWith(`mcp__${server}__`) && !matchesDshDeny(rt, name, dshAccess))) return false
   }
 
   if (sectionName.startsWith('tool:')) {
@@ -1438,13 +1315,17 @@ export function describeBot(rt, botId, opts = {}) {
   const botType = resolveBotType(rt, bot)
   const profile = 'standard'
   const isMain = rt?.isMain?.(id) === true
-  const dshAccess = normalizeDshAccess(bot.dshAccess)
+  const raw = normalizeDshAccess(bot.dshAccess)
+  const dshAccess = { ...raw, mode: 'restrict', selected: raw.selected ?? [], allow: [] }
   return {
     botId: id,
     botType,
     profile,
     isMain,
     dshAccess,
+    dshAccessRevision: bot.dshAccessRevision ?? 0,
+    pendingLegacyIds: [...(bot.pendingLegacyIds ?? [])],
+    globalToolIds: globalToolIds(rt),
     connectorOff: connectorPrefixesFor(rt, id),
     pluginDenied: {
       prefixes: [],
@@ -1455,7 +1336,7 @@ export function describeBot(rt, botId, opts = {}) {
     inheritStandardDshTools: INHERIT_STANDARD_DSH_TOOLS,
     equipment: buildEquipment(rt, bot, {
       isMain,
-      dshAccess,
+      dshAccess: effectiveDshAccess(rt, bot),
       dshMcpServers: opts.dshMcpServers,
       dshMcpServerTools: opts.dshMcpServerTools,
       pluginInventory: opts.pluginInventory,
@@ -1590,7 +1471,7 @@ function listDshAssignableTools(rt, dshAccess) {
     if (parseMcpToolServer(name)) continue
     if (name === 'skill' || teamToolNames.has(name) || isBotConnectorTool(rt, name, { toolDef: def })) continue
     if (HARD_CONFLICT_TOOLS.has(name) || UNOWNED_CONFLICT_TOOLS.has(name) || isSubagentConflict(name)) continue
-    if (WORKSPACE_TOOLS.has(name)) continue
+    if (name === 'run_code' || name.startsWith('schedule_')) continue
     if (!found.has(name)) found.set(name, sanitizeInlineText(def.description, 160))
   }
   const disabledTools = teamDisabledToolsOf(rt)
@@ -1651,7 +1532,7 @@ export async function inspectBotDshCapabilities(rt, botId) {
   return {
     ...described,
     dshMcpServers,
-    dshTools: listDshAssignableTools(rt, described.dshAccess),
+    dshTools: listDshAssignableTools(rt, effectiveDshAccess(rt, botRecordOf(rt, botId))),
     pluginInventory: sanitizedInventory,
   }
 }
@@ -1686,5 +1567,7 @@ export function botAccessRoutes(rt) {
 }
 
 export function install(rt) {
+  installHostToolSources(rt)
+  rt.effectiveDshAccess = bot => effectiveDshAccess(rt, bot)
   rt.botAccessPolicy = createBotAccessPolicy(rt)
 }

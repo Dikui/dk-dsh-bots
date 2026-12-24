@@ -27,6 +27,7 @@ import {
   BotSettingsForm,
   CapabilitiesPage,
   TeamCapabilitiesPage,
+  SharingRulesPage,
   CreateBot,
   ExternalAccessPage,
   GroupSettingsForm,
@@ -67,7 +68,7 @@ const NAV_GROUPS = [
     id: 'tools',
     label: 'Tools',
     icon: 'capabilities',
-    pages: [['capabilities', 'Capabilities'], ['secrets', 'Secrets']],
+    pages: [['capabilities', 'Capabilities'], ['sharing', 'Sharing rules'], ['secrets', 'Secrets']],
     section: 'main',
   },
   {
@@ -449,7 +450,7 @@ const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 // Parts whose own top section heading already titles the part (promoted directly to
 // Level-2 typography so no duplicate outer heading ever stacks above it).
-const OWN_HEAD_PARTS = new Set(['templates', 'groups', 'schedules', 'capabilities'])
+const OWN_HEAD_PARTS = new Set(['templates', 'groups', 'schedules', 'capabilities', 'sharing'])
 
 // While `leaving`, the dialog plays its exit and takes no input.
 export function SettingsDialog({ page, id, roster, actions: hostActions, leaving = false, dsh }) {
@@ -1075,6 +1076,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       case 'capabilities': return typeof actions?.listTeamCapabilities === 'function'
         ? h(TeamCapabilitiesPage, { roster, actions, run })
         : h(CapabilitiesPage, { roster, actions, run })
+      case 'sharing': return h(SharingRulesPage, { roster, actions, run })
       case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
       case 'external-access': return h(ExternalAccessPage, { roster, actions, run })
       default: return null

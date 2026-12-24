@@ -407,7 +407,7 @@ test('closing or dropping work keeps durable result files in coordination.sqlite
   const { home } = bench(t)
   const db1 = openCoordinationDb({ home })
   try {
-    const rt = { home, coordDb: db1, state: {}, botOf: () => undefined, readOnly: () => undefined, warn() {}, save: async () => {} }
+    const rt = { home, coordDb: db1, state: seed(), botOf(id) { return this.state.bots[id] }, readOnly: () => undefined, warn() {}, save: async () => {} }
     installHandoffs(rt)
     rt.openWork('parent', { from: 'a', to: 'b' })
     rt.openWork('child', { from: 'b', to: 'c', parent: 'parent' })
@@ -418,7 +418,7 @@ test('closing or dropping work keeps durable result files in coordination.sqlite
   }
 
   const db2 = openCoordinationDb({ home })
-  const restarted = { home, coordDb: db2, state: {}, botOf: () => undefined, readOnly: () => undefined, warn() {}, save: async () => {} }
+  const restarted = { home, coordDb: db2, state: seed(), botOf(id) { return this.state.bots[id] }, readOnly: () => undefined, warn() {}, save: async () => {} }
   try {
     installHandoffs(restarted)
     assert.ok(restarted.answerText('parent', 'done', 'Writer').includes(LONG))
@@ -433,7 +433,7 @@ test('a durable result written on closeWork survives process restart in handoff-
   const { home } = bench(t)
   const db1 = openCoordinationDb({ home })
   try {
-    const rt = { home, coordDb: db1, state: {}, botOf: () => undefined, readOnly: () => undefined, warn() {}, save: async () => {} }
+    const rt = { home, coordDb: db1, state: seed(), botOf(id) { return this.state.bots[id] }, readOnly: () => undefined, warn() {}, save: async () => {} }
     installHandoffs(rt)
     rt.openWork('parent', { from: 'a', to: 'b' })
     rt.openWork('child', { from: 'b', to: 'c', parent: 'parent' })
@@ -445,7 +445,7 @@ test('a durable result written on closeWork survives process restart in handoff-
 
   const db2 = openCoordinationDb({ home })
   try {
-    const restarted = { home, coordDb: db2, state: {}, botOf: () => undefined, readOnly: () => undefined, warn() {}, save: async () => {} }
+    const restarted = { home, coordDb: db2, state: seed(), botOf(id) { return this.state.bots[id] }, readOnly: () => undefined, warn() {}, save: async () => {} }
     installHandoffs(restarted)
     assert.ok(restarted.answerText('parent', 'done', 'Writer').includes(LONG))
   } finally {

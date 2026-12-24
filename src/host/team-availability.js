@@ -1,11 +1,51 @@
-import { bumpBotSessionEpochs } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, globalToolIdentity } from './bot-access-policy.js'
 import { buildTeamCapabilities } from './team-capabilities.js'
+import { sharingRoutes } from './sharing-policy.js'
 
 const fields = { shared: 'disabledNames', tool: 'disabledTools', skill: 'disabledSkills', mcp: 'disabledMcpServers' }
 
 // User-only. A pause is an overlay, never a rewrite of individual assignments.
 export function teamAvailabilityRoutes(rt) {
   return {
+    ...sharingRoutes(rt),
+    'team-capability-allowlist': {
+      readOnly: false,
+      handler: async ({ body }) => {
+        const { id, enabled, identity, confirmed } = body ?? {}
+        if (typeof id !== 'string' || !/^dsh:tool:[\w.-]+$/.test(id) || typeof enabled !== 'boolean'
+          || (enabled && (confirmed !== true || typeof identity !== 'string' || !identity))) {
+          throw Object.assign(new Error('A specific tool and explicit team-wide confirmation are required.'), { code: 'bot/invalid' })
+        }
+        return rt.commitTeamAvailability(async commit => {
+          const library = rt.state.capabilities
+          const before = library.globalToolGrants
+          const next = { ...before }
+          if (enabled) {
+            const { items } = await buildTeamCapabilities(rt)
+            if (!items.some(row => row.id === id && row.globalEligible && row.globalIdentity === identity)
+              || globalToolIdentity(rt, id) !== identity) {
+              throw Object.assign(new Error('Tool unavailable or changed since review. Reload before granting access.'), { code: 'bot/conflict' })
+            }
+            next[id] = identity
+          } else {
+            // Removing an unavailable or changed source must remain possible.
+            delete next[id]
+          }
+          if (next[id] !== before?.[id]) {
+            await commit({
+              apply: () => { library.globalToolGrants = next },
+              rollback: () => {
+                if (before === undefined) delete library.globalToolGrants
+                else library.globalToolGrants = before
+              },
+            })
+            bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')
+            rt.reapplyToolMasks?.()
+          }
+          return { id, enabled }
+        })
+      },
+    },
     'team-capability-availability': {
       readOnly: false,
       handler: async ({ body }) => {

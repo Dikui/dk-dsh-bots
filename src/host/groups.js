@@ -60,6 +60,7 @@ import { foregroundAddress, roomMemberAddress } from './threads.js'
 import { GROUP_REF, output } from './tools.js'
 import { failureLine, PAUSED_CODES } from './turns.js'
 import { REPLY_ELISION, parseReplies, presentedFiles, relayRange, stripRelayPrefix } from '../shared/group-replies.js'
+import { deliveryBoundaryRefusal, presentDeliveryRefusal } from './file-boundary.js'
 import { viaOf } from '../shared/im-platforms.js'
 import { captureMentionRefs, mentionSpans, referenceSpans, speakerOf } from '../shared/mentions.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
@@ -8025,7 +8026,8 @@ export function install(rt) {
     const liveSession = ctx.get?.('agents')?.get(activeSid)?.session ?? { id: activeSid }
     const final = typeof reply === 'string' && !isPass(reply) ? reply : undefined
     const changes = await rt.turnChanges?.(activeSid, finishedTurn)
-    const files = typeof reply === 'string' || reply?.answer === true ? await takePresented(room.id, member.id) : []
+    const taken = typeof reply === 'string' || reply?.answer === true ? await takePresented(room.id, member.id, activeSid) : { files: [], refused: [] }
+    const files = taken.files
     const bgRunning = rt.hasSubagents?.(activeSid) === true || rt.hasRoomTasks?.(room.id, member.id) === true
     if (reply?.failure !== undefined) {
       clearPresented(room.id, member.id)
@@ -8704,23 +8706,53 @@ export function install(rt) {
       if (key.startsWith(prefix)) presented.delete(key)
     }
   }
+  // Delivery-recipient check for presented files (issue 07): a file a member
+  // presented may go to the room only while every current member is authorized
+  // for it; membership and shares are re-read on every call.
+  rt.deliveryBoundaryRefusal = (request) => deliveryBoundaryRefusal(rt, request)
+  // Bind the named delivery guard used before a post or attachment is made.
+  if (rt.guard !== undefined && typeof rt.guard === 'object') {
+    rt.guard.deliveryGuard ??= request => presentDeliveryRefusal(rt, request)
+  }
   rt.clearGroupPresented = (sessionIdOrRoomId, botId) => {
     if (botId !== undefined) { clearPresented(sessionIdOrRoomId, botId); return }
     const owner = rt.groupOwners.get(sessionIdOrRoomId)
     if (owner !== undefined) clearPresented(owner.roomId, owner.botId)
   }
-  async function takePresented(roomId, botId) {
+  // Files a member presented for this room. Re-checked at the moment they would
+  // be shown: host data stays closed, and every current member must still be
+  // authorized for the file (issue 07: reading is not sending).
+  async function takePresented(roomId, botId, sessionId) {
     const key = presentedKey(roomId, botId)
     const raw = presented.get(key)
-    if (raw === undefined || raw.length === 0) return []
+    if (raw === undefined || raw.length === 0) return { files: [], refused: [] }
     presented.delete(key)
-    const safe = []
+    const room = rt.roomOf(roomId)
+    const source = sessionId ?? room?.sessions?.[botId] ?? rt.partsOf?.(botId, roomId)?.at(-1)?.sessionId
+    const refused = []
+    const candidates = []
+    // Final-delivery gate: every current receiver must be authorized for the
+    // file BEFORE it is handed to the post writer / attachment upload. A file
+    // that is not allowed never reaches a card or an attachment; membership
+    // and shares are re-read at this moment. An unknown audience refuses.
+    const guarded = typeof rt.guard?.deliveryGuard === 'function'
+      ? (files) => rt.guard.deliveryGuard({ sessionId: source, roomId, files })
+      : (typeof rt.guard?.presentDeliveryRefusal === 'function'
+        ? (files) => rt.guard.presentDeliveryRefusal({ sessionId: source, roomId, files })
+        : undefined)
     for (const file of raw) {
       const resolved = await (rt.realBeyond?.(file.path) ?? rt.real?.(file.path) ?? Promise.resolve(file.path))
-      if (resolved && await rt.inData?.(resolved)) continue
-      safe.push(file)
+      if (resolved && await rt.inData?.(resolved)) { refused.push({ file, reason: 'host data cannot be delivered' }); continue }
+      if (typeof source === 'string' && source !== '' && guarded !== undefined) {
+        const refusal = guarded([file.path])
+        if (refusal !== undefined) { refused.push({ file, reason: refusal }); continue }
+      } else if (typeof rt.deliveryBoundaryRefusal === 'function' && typeof source === 'string' && source !== '') {
+        const refusal = rt.deliveryBoundaryRefusal({ fromSessionId: source, toSessionId: rt.sessionOfRoom?.(roomId), files: [file.path], roomId })
+        if (refusal !== undefined) { refused.push({ file, reason: refusal }); continue }
+      }
+      candidates.push(file)
     }
-    return safe
+    return { files: candidates, refused }
   }
 
   function startRound(room, queued, agent, key = randomUUID(), anchor) {
@@ -9921,7 +9953,19 @@ export function install(rt) {
   async function postToRoom(room, sender, text, extra = {}, files = []) {
     text = rt.redactGroupVault?.(rt.sessionOfRoom(room), text, { storage: true }) ?? text
     const { imOrigin, callerOrigin, called, ...postExtra } = extra
-    const presented = presentedFiles(postExtra.presented)
+    let presented = presentedFiles(postExtra.presented)
+    // Final-delivery gate again at the post writer: a file whose receiver
+    // authorization lapsed between takePresented and this write is dropped
+    // before any card or attachment is made, never shown.
+    if (presented.length > 0 && typeof rt.guard?.deliveryGuard === 'function') {
+      const senderSession = room?.sessions?.[sender?.id] ?? rt.chatOf?.(sender?.id)
+      const allowed = []
+      for (const file of presented) {
+        const refusal = rt.guard.deliveryGuard({ sessionId: senderSession, roomId: room.id, files: [file.path] })
+        if (refusal === undefined) allowed.push(file)
+      }
+      presented = allowed
+    }
     if (presented.length > 0) postExtra.presented = presented
     else delete postExtra.presented
     if (!postExtra.route && (postExtra.done || postExtra.stopped || postExtra.failed || postExtra.resumed)) {
@@ -10216,7 +10260,11 @@ export function install(rt) {
         }
       }
       const text = stripOwnName(member.name, reply)
-      const files = await takePresented(room.id, member.id)
+      const taken = await takePresented(room.id, member.id, sessionId)
+      const files = taken.files
+      for (const { file, reason } of taken.refused) {
+        rt.warn?.('ds-bot: presented file of %s not delivered in %s: %s', member.name, room.name, reason)
+      }
       const hasFiles = files.length > 0
       const delivered = hasFiles ? { presented: files } : {}
       const explicitCalls = explicitCallsOf(info?.exchangeId)

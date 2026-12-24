@@ -14,6 +14,7 @@ import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-r
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
 import { normalizeDshAccess } from './bot-access-policy.js'
+import { parseGrantId, pendingLegacyGrantIds } from './grant-records.js'
 import { defaultBotTemplates, sanitizeBotTemplates } from '../shared/bot-templates.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
@@ -640,6 +641,12 @@ export function install(rt) {
     for (const key of Object.keys(state)) delete state[key]
     Object.assign(state, JSON.parse(EMPTY), parsed ?? {})
     if (parsed?.dshAccessMigrated !== true) delete state.dshAccessMigrated
+    // Grant records: a Bot carrying `grantRecords` (or the team-level marker) keeps
+    // the installed grant storage; otherwise legacy `dshAccess.selected` is migrated
+    // below on read and `selected` alone is never treated as a verified approval.
+    const hasGrantRecords = parsed?.bots !== null && typeof parsed?.bots === 'object'
+      && Object.values(parsed.bots).some(bot => bot && typeof bot === 'object' && Array.isArray(bot.grantRecords))
+    if (parsed?.grantRecordsMigrated !== true && !hasGrantRecords) delete state.grantRecordsMigrated
     let migrated = !hadCapabilities
     if (rt.isolatedHost) {
       // Keep a legacy folder choice without retaining a native project binding.
@@ -759,6 +766,37 @@ export function install(rt) {
       delete bot.agentPresetDefaultPending
       // Keep `bot.computer` non-object guard for legacy `bot.computer.level` reads in describeBot().
       if (bot.computer !== undefined && (bot.computer === null || typeof bot.computer !== 'object' || Array.isArray(bot.computer))) delete bot.computer
+      if (bot.dshAccessRevision !== undefined && !(Number.isInteger(bot.dshAccessRevision) && bot.dshAccessRevision >= 0)) {
+        delete bot.dshAccessRevision
+        migrated = true
+      }
+      if (bot.pendingLegacyIds !== undefined) {
+        const cleanPending = Array.isArray(bot.pendingLegacyIds)
+          ? [...new Set(bot.pendingLegacyIds.map(item => parseGrantId(item)?.raw).filter(Boolean))]
+          : []
+        if (JSON.stringify(cleanPending) !== JSON.stringify(bot.pendingLegacyIds)) {
+          bot.pendingLegacyIds = cleanPending
+          migrated = true
+        }
+      }
+      if (bot.grantRecords !== undefined) {
+        bot.grantRecords = Array.isArray(bot.grantRecords)
+          ? bot.grantRecords.filter(record => record && typeof record === 'object' && typeof record.id === 'string')
+            .map(record => ({
+              id: record.id,
+              ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
+              identity: typeof record.identity === 'string' ? record.identity : null,
+              ...(record.identity === null ? { pending: true } : {}),
+              ...(typeof record.grantVersion === 'number' ? { grantVersion: record.grantVersion } : {}),
+              ...(typeof record.approvedAt === 'number' ? { approvedAt: record.approvedAt } : {}),
+            }))
+          : []
+        migrated = true
+      }
+      if (bot.dshAccessMigration !== undefined && bot.dshAccessMigration !== 'legacy-pending') {
+        delete bot.dshAccessMigration
+        migrated = true
+      }
       if (bot.dshAccess !== undefined) {
         if (bot.dshAccess === null || typeof bot.dshAccess !== 'object' || Array.isArray(bot.dshAccess)) {
           delete bot.dshAccess
@@ -775,6 +813,24 @@ export function install(rt) {
             migrated = true
           }
         }
+      }
+      // Legacy selected IDs carried from inheritance (or from writing `grantRecords`
+      // without them) have no verifiable approval: list them once for the user, and
+      // never let `selected` alone become a permanent grant on upgrade.
+      if (Array.isArray(bot.dshAccess?.selected) && Array.isArray(bot.grantRecords) && bot.grantRecordsMigration !== 'legacy-pending') {
+        const legacyIds = bot.dshAccess.selected.map(raw => parseGrantId(raw)?.raw).filter(Boolean)
+          .filter(id => !bot.grantRecords.some(record => record.id === id))
+        if (legacyIds.length > 0) {
+          for (const id of legacyIds) bot.grantRecords.push({ id, kind: parseGrantId(id).kind, identity: null, pending: true })
+          const pending = [...new Set([...(Array.isArray(bot.pendingLegacyIds) ? bot.pendingLegacyIds : []), ...legacyIds])]
+            .filter(id => bot.dshAccess.selected.some(raw => parseGrantId(raw)?.raw === id))
+          if (pending.length > 0) bot.pendingLegacyIds = pending
+          migrated = true
+        }
+      }
+      if (bot.grantRecordsMigration !== undefined) {
+        delete bot.grantRecordsMigration
+        migrated = true
       }
       // LEGACY: Bots saved with a lab ran on that lab's default model; the model they
       // last ran on becomes their own, so dropping the lab changes nothing for them.
@@ -1152,11 +1208,30 @@ export function install(rt) {
     return changed || true
   }
 
+    // First load after upgrade: older Bots without any grant storage get their
+    // explicit `dshAccess.selected` listed as pending legacy IDs (never active) and
+    // `grantRecords` stored empty, so the store can tell them apart from new Bots.
+    const migrateGrantRecords = (writer) => {
+      if (!writer || state.grantRecordsMigrated === true) return false
+      let touched = false
+      for (const bot of Object.values(state.bots)) {
+        if (!bot || typeof bot !== 'object' || Array.isArray(bot)) continue
+        if (Array.isArray(bot.grantRecords)) continue
+        const selected = Array.isArray(bot.dshAccess?.selected) ? bot.dshAccess.selected.map(raw => parseGrantId(raw)?.raw).filter(Boolean) : []
+        bot.grantRecords = selected.map(id => ({ id, kind: parseGrantId(id).kind, identity: null, pending: true }))
+        if (selected.length > 0) bot.pendingLegacyIds = selected
+        touched = true
+      }
+      state.grantRecordsMigrated = true
+      return touched || true
+    }
+
     // Unnamed groups from before names followed their members may still list old names.
     const stale = Object.values(state.rooms).filter(room => !room.named && room.name !== rt.autoRoomName(room.members))
     for (const room of stale) room.name = rt.autoRoomName(room.members)
     const migratedDshAccess = migrateLegacyOffFor(writer)
     if (migratedDshAccess) migrated = true
+    if (migrateGrantRecords(writer) && writer) migrated = true
     if (writer && pruneExternalSessions()) migrated = true
     indexSessions()
     for (const listener of adoptListeners) {
@@ -1487,6 +1562,9 @@ export function install(rt) {
     // would settle it on a flush timing the caller cannot tie to its own mutation.
     if (typeof stage === 'function' || typeof commit === 'function' || lease !== undefined || typeof beforeCommit === 'function' || requireDurable === true) {
       queued = undefined
+      // Each transactional write settles on its own job. The previous
+      // implementation kept the chain on `writing` but compared `queued === job`
+      // against an undefined job, so two staged writes could interleave.
       const job = queueWrite({
         stage,
         commit,
@@ -1515,6 +1593,10 @@ export function install(rt) {
     })
   }
   const queueWrite = ({ stage, commit, beforeCommit, syncRename = false, requireDurable = false, expectedEpoch, expectedSerial, lease } = {}) => {
+    let job
+    // Serialize every write (including staged transactions) on the same chain:
+    // the chain assignment below must happen synchronously, before any other
+    // caller can read `writing`.
     const run = writing.then(async () => {
       if (queued === job) queued = undefined
       // Re-check writability once the queued write runs: an adopt queued before
@@ -1672,14 +1754,16 @@ export function install(rt) {
         throw error
       }
     })
-    writing = run.catch(() => {})
-    const job = run.catch(error => {
+    // Assign the chain BEFORE the job promise is returned, so the next save
+    // that starts synchronously after this one chains behind this write.
+    job = run.catch(error => {
       // A `published` error already carries the write's real outcome (committed
       // on disk, durability unproven); repeating it as a write failure would
       // read exactly like the rollback-inducing failure it is not.
       if (error?.retryStage !== true && error?.published !== true) warn('ds-bot: state write failed: %s', error)
       throw error
     })
+    writing = job.catch(() => {})
     return job
   }
 

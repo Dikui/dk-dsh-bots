@@ -15,6 +15,7 @@ import { normalizeImOrigin, sameImOrigin } from '../shared/im-origin.js'
 import { headOf, textOf } from './text.js'
 import { terminalWorkContinuation, terminalWorkResultText } from './work-result.js'
 import { mentionSpans } from '../shared/mentions.js'
+import { canDeliverWorkResult, delegationChainCheck, delegationIsolationCheck, isolatedCallContext, permissionsDiffer } from './sharing-policy.js'
 import {
   foregroundAddress,
   install as installThreads,
@@ -288,6 +289,8 @@ export function install(rt) {
   const TRANSIENT_IM_MAX = 200
   // Bounded process-local cache of abandoned work metadata so late subagent/reply checks stay O(1).
   const abandonedCache = new Map()
+  // Only host-generated wait notices (not arbitrary results marked abandoned).
+  const waitNotices = new WeakSet()
   const ABANDONED_CACHE_MAX = 100
   // In-memory held answer text for turns whose upstream delegation was refused.
   const heldAnswers = new Map()
@@ -1175,6 +1178,26 @@ export function install(rt) {
         }
       }
 
+      // Issue 11: ordinary delegation stays within the caller's own permission set.
+      // Every hop of the chain (root caller -> ... -> callee) keeps the intersection;
+      // a cross-permission hop is allowed only through a targeted sharing rule (issue 12)
+      // whose provider is the callee and receiver the caller. When the callee context
+      // cannot be isolated from the caller's private chat/memory, a cross-permission
+      // hop is refused outright.
+      if (!parentIsExternal) {
+        const chainCheck = delegationChainCheck(rt, rt.coordDb, {
+          callerBotId,
+          calleeBotId,
+          parentWorkId: resolvedParent.workId,
+        })
+        const isolation = delegationIsolationCheck({
+          isolated: isolatedCallContext(rt, callerBotId, calleeBotId),
+          crossPermission: permissionsDiffer(rt, callerBotId, calleeBotId),
+        })
+        if (!chainCheck.allowed) throw new CoordinationError('coordination/permission_denied', chainCheck.reason)
+        if (!isolation.allowed) throw new CoordinationError('coordination/permission_denied', isolation.reason)
+      }
+
       const id = workId ?? `w_${randomUUID()}`
       const scan = scanDuplicateAdmission(rt.coordDb, {
         calleeBotId,
@@ -1734,8 +1757,11 @@ export function install(rt) {
     if (!writableCoordDb()) return undefined
     const work = findDbWork(id)
     if (work === undefined || TERMINAL_STATUSES.has(work.status) || work.kind === 'foreground') return undefined
+    // Issue 11/12: a result whose delegation basis was refused never stores its body, so
+    // the receiver's history, references and attachments cannot expose it either.
+    const refused = extra?.resultRefusal !== undefined
     const body = String(text ?? '')
-    const file = keepResult(work.workId, body)
+    const file = refused ? undefined : keepResult(work.workId, body)
     if (body.length > TEXT_KEPT) {
       try { rt.coordDb.updateApiMeta?.(work.workId, { resultLength: body.length }) } catch {}
     }
@@ -1845,12 +1871,7 @@ export function install(rt) {
     const header = reason === 'restart'
       ? `[Work${tag} · ${targetName} did not complete before restart${goesOn}]`
       : `[Waiting given up · ${targetName} did not hand back this work; go on with the work it was for${goesOn}]`
-    const res = rt.coordDb.settleWork({
-      workId: work.workId,
-      outcome: 'stopped',
-      force: true,
-      summary,
-      resultMeta: {
+    const notice = {
         role: 'reply',
         abandoned: true,
         abandonedReason: reason,
@@ -1864,7 +1885,14 @@ export function install(rt) {
           senderName: targetName,
           abandoned: true,
         },
-      },
+    }
+    waitNotices.add(notice)
+    const res = rt.coordDb.settleWork({
+      workId: work.workId,
+      outcome: 'stopped',
+      force: true,
+      summary,
+      resultMeta: notice,
       error: { code: 'work/abandoned', message: reason, abandoned: true },
       ...(reason === 'gone' && (work.roomId == null || rt.botOf?.(work.botId) === undefined) && typeof work.botId === 'string' && work.botId !== '' ? { deletingBotId: work.botId } : {}),
     })
@@ -2613,7 +2641,51 @@ export function install(rt) {
     }
   }, 'ds-bot: lost hand-offs')
 
+  // Issue 11/12: final result-delivery predicate for the coordination ledger
+  // (`settleWork` -> parent inbox) and for the answer path (`answerSender`).
+  // The ledger fills this payload with `workId` (the delivering/child work — the row
+  // that holds the result) and `parentWorkId` (its receiver). A payload without a
+  // resolvable `workId` cannot be verified and is refused (fail closed).
+  const delegationResultRefusal = (payload) => {
+    try {
+      const db = rt.coordDb
+      if (!db) return undefined
+      if (!payload || typeof payload !== 'object') return 'delegation result could not be verified'
+      const work = payload.workId ? findDbWork(payload.workId) : undefined
+      // A ledger payload must resolve to a real work row and its delegation call row:
+      // a missing id, a missing row or a missing call edge is unverifiable, never a pass.
+      if (work === undefined) {
+        // Direct exchanges have no ledger edge. Still verify both live participants.
+        if (payload.exchangeId && payload.exchangeId === payload.workId && !payload.callId
+          && delegationChainCheck(rt, db, payload).allowed) return undefined
+        return 'delegation result could not be verified'
+      }
+      const call = db.listCalls({ childWorkId: work.workId, limit: 1 })[0]
+      if (call === undefined) {
+        // Migrated legacy state.works rows (handoff:<id>) carry no calls edge: they are
+        // parsed as legacy entries, not as a delegating hop.
+        if (work.meta?.migratedFrom === 'state.works') return undefined
+        return 'delegation result could not be verified'
+      }
+      if (waitNotices.has(payload.resultMeta) && payload.resultMeta.replyTo === work.workId && !payload.resultRef) return undefined
+      const parent = payload.parentWorkId ? db.getWork(payload.parentWorkId) : (call.parentWorkId ? db.getWork(call.parentWorkId) : undefined)
+      const allowed = canDeliverWorkResult(rt, db, {
+        call,
+        parent,
+        work,
+        callMeta: call.meta,
+        summary: undefined,
+        resultRef: work.resultRef,
+      })
+      return allowed === true ? undefined : 'delegation result refused'
+    } catch {
+      return 'delegation result could not be verified'
+    }
+  }
+
   Object.assign(rt, {
+    canDeliverWorkResult: payload => delegationResultRefusal(payload) === undefined,
+    delegationResultRefusal,
     workOf,
     openCall: createCall,
     createCall,

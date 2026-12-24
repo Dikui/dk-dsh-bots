@@ -105,10 +105,28 @@ export function answerSender(rt, id, source, text, long, options = {}) {
   const workWorked = workBeforeClose?.worked === true || options.worked === true
   const replyImOrigin = rt.workImOrigin?.(source.exchangeId)
   if (replyImOrigin !== undefined) rt.rememberImReplyOrigin?.(source.exchangeId, replyImOrigin)
-  const work = rt.closeWork?.(source.exchangeId, name, text, {
+  // Issue 11/12: before a delegated result is handed to the caller, re-check the current
+  // delegation chain / targeted sharing scope. A refused result is never delivered to the
+  // receiver (text, attachments and references ride on the same message); the reply is
+  // replaced with a short refusal notice and the work is settled without a body.
+  const resultRefusal = fromId !== undefined && toId !== undefined && source.exchangeId !== undefined
+    ? rt.delegationResultRefusal?.({
+        callerBotId: toId,
+        calleeBotId: fromId,
+        workId: source.exchangeId,
+        exchangeId: source.exchangeId,
+      })
+    : undefined
+  const refusedBody = resultRefusal === undefined || resultRefusal === null
+    ? undefined
+    : 'Result delivery refused: the delegation no longer holds the required sharing scope.'
+  const effectiveText = refusedBody ?? text
+  const effectiveLong = refusedBody === undefined ? long : undefined
+  const work = rt.closeWork?.(source.exchangeId, name, effectiveText, {
     ...(workWorked ? { worked: true } : {}),
     ...(options.aborted === true ? { abandoned: true } : {}),
     ...(options.failure !== undefined ? { failed: true, error: options.failure } : {}),
+    ...(refusedBody !== undefined ? { resultRefusal } : {}),
     deliverDirect: true,
   })
   if (workBeforeClose !== undefined && options.failure === undefined && options.aborted !== true) {
@@ -116,13 +134,13 @@ export function answerSender(rt, id, source, text, long, options = {}) {
   }
   const late = work === undefined ? rt.abandonedWork?.(source.exchangeId) : undefined
   const marker = late === undefined ? '' : LATE_ANSWER
-  const body = marker === '' ? (long?.text ?? text) : `${marker}${long?.text ?? text}`
-  const length = long === undefined ? undefined : late === undefined ? long.length : (long.length ?? text.length) + marker.length
-  const displayLength = long === undefined || !Number.isFinite(long.displayLength)
+  const body = marker === '' ? (effectiveLong?.text ?? effectiveText) : `${marker}${effectiveLong?.text ?? effectiveText}`
+  const length = effectiveLong === undefined ? undefined : late === undefined ? effectiveLong.length : (effectiveLong.length ?? effectiveText.length) + marker.length
+  const displayLength = effectiveLong === undefined || !Number.isFinite(effectiveLong.displayLength)
     ? undefined
     : late === undefined
-      ? long.displayLength
-      : long.displayLength + marker.length
+      ? effectiveLong.displayLength
+      : effectiveLong.displayLength + marker.length
   const failureRequestId = typeof options?.failure?.requestId === 'string' && options.failure.requestId !== ''
     ? options.failure.requestId
     : undefined
@@ -148,8 +166,8 @@ export function answerSender(rt, id, source, text, long, options = {}) {
       fromId,
       toId,
       ...(target ? { sessionId: target } : {}),
-      text: `${said}${long?.text ?? text}`,
-      ...(long?.length === undefined ? {} : { files: long.files, length: said.length + long.length, ...(Number.isFinite(long.displayLength) ? { displayLength: said.length + long.displayLength } : {}) }),
+      text: refusedBody === undefined ? `${said}${long?.text ?? text}` : refusedBody,
+      ...(refusedBody !== undefined || long?.length === undefined ? {} : { files: long.files, length: said.length + long.length, ...(Number.isFinite(long.displayLength) ? { displayLength: said.length + long.displayLength } : {}) }),
       role: 'reply',
       replyTo: source.exchangeId,
       ...(work ? { work } : {}),
@@ -3796,7 +3814,13 @@ export function install(rt) {
           const currentState = rt.workStateOf?.(work)
           if (currentState === 'need_input' || currentState === 'paused' || askedBackWork === work) return
           if (rt.waitsWork(work)) return rt.holdWork(work, reply)
-          const text = rt.answerText(work, reply, name)
+          // Issue 11/12: the delivered reply is the delegation result; if the current
+          // delegation basis refuses it (revoked sharing scope / lost source clearance),
+          // send only a refusal notice and keep the real body out of the receiver's inbox.
+          const resultRefusal = rt.delegationResultRefusal?.({ workId: work })
+          const text = resultRefusal === undefined || resultRefusal === null
+            ? rt.answerText(work, reply, name)
+            : 'Result delivery refused: the delegation no longer holds the required sharing scope.'
           const opts = { worked: workToolCount > 0 }
           if (text.length <= MESSAGE_INLINE_MAX) return tellSender(id, asker, text, undefined, opts)
           void rt.attachLong(text, `Answer from ${name}.txt`)

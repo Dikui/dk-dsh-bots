@@ -1,3 +1,26 @@
+import { createHash } from 'node:crypto'
+
+// Canonical plugin id: a compact module name without scope/prefix.
+function pluginIdOf(pluginId) {
+  if (typeof pluginId !== 'string') return ''
+  const clean = pluginId.trim().replace(/^@deepseek-ai\//, '').replace(/^dsh:/, '')
+  return clean
+}
+
+// Stable fingerprint of a tool registration's public definition (never secrets).
+function toolFingerprint(def) {
+  const canonical = value => {
+    if (value === null) return 'null'
+    const type = typeof value
+    if (type === 'string' || type === 'boolean') return JSON.stringify(value)
+    if (type === 'number') return Number.isFinite(value) ? JSON.stringify(value) : 'undefined'
+    if (type !== 'object') return 'undefined'
+    if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
+    return `{${Object.keys(value).sort().map(key => (value[key] === undefined ? null : `${JSON.stringify(key)}:${canonical(value[key])}`)).join(',')}}`
+  }
+  const text = canonical({ name: def?.name ?? '', description: def?.description ?? '', parameters: def?.parameters ?? null })
+  return createHash('sha256').update(text === 'undefined' ? '{}' : text).digest('hex')
+}
 // Dedicated Bots-only plugin layer owned by `dk-dsh-bots`.
 // Everything registered here (tools, skill providers, prompt sections/contexts,
 // and isolated Cordis plugins) is shared across Bots and never exposed to
@@ -62,6 +85,28 @@ export function createBotPluginLayer(rt) {
     return typeof id === 'string' && id !== '' && rt.isBotSession?.(id) === true
   }
 
+  // Tools this Bot plugin layer exposes beyond the shared teamTools (plugin
+  // registrations are shared, but the grant snapshot needs a per-Bot view with
+  // their source identity). Capabilities reads this provider at call time.
+  const botExtensionToolMembers = () => {
+    const out = []
+    for (const entry of registeredTools.values()) {
+      if (!entry || typeof entry.name !== 'string' || entry.name === '') continue
+      const source = typeof rt.toolSources === 'function' ? rt.toolSources(entry.name) : undefined
+      const table = Array.isArray(source) ? undefined : source
+      const pluginId = table?.pluginId ?? entry.pluginId ?? ''
+      out.push({
+        kind: 'mcp-tool', capability: '', server: pluginId, toolName: entry.name,
+        sourceType: 'plugin',
+        source: { pluginId, version: table?.version ?? '', ...(table?.scope ? { scope: table.scope } : {}) },
+      })
+    }
+    return out
+  }
+  if (typeof rt.registerBotExtensionToolMembers === 'function') {
+    rt.registerBotExtensionToolMembers(botExtensionToolMembers)
+  }
+
   const registerTool = (def, meta = {}) => {
     if (disposed) throw new Error('Bot plugin layer is disposed.')
     if (def === null || typeof def !== 'object') {
@@ -80,15 +125,79 @@ export function createBotPluginLayer(rt) {
     if (rt.teamTools.some(tool => tool?.name === name)) {
       throw new Error(`Bot tool "${name}" is already registered.`)
     }
-    const entry = { name, def, pluginId: meta.pluginId ?? null }
-    rt.addTeamTool(def)
+    // A Bot plugin registering a tool is discovery, not an approval: the tool is
+    // only callable while the Bot's extension grants carry an approved member
+    // whose live source digest (plugin id, name, definition) still matches.
+    const live = def
+    let wrapped = live
+    if (typeof rt.botExtensionDecision === 'function' || typeof rt.extensionDecisionFor === 'function') {
+      wrapped = {
+        ...live,
+        async execute(args, exec) {
+          const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+          if (typeof sessionId === 'string') {
+            const decide = rt.extensionDecisionFor ?? rt.botExtensionDecision
+            const decision = decide(sessionId, live.name)
+            if (decision !== true) throw new Error(`Tool "${live.name}" is not authorized for this Bot.`)
+          }
+          return live.execute(args, exec)
+        },
+      }
+      if (typeof live.projectContent === 'function') wrapped.projectContent = (...a) => live.projectContent(...a)
+    }
+    const entry = { name, def: wrapped, pluginId: meta.pluginId ?? null }
+    // Grant verification: a Bot-owned plugin tool is identified by its plugin id
+    // and a fingerprint of its registration content (no free-form origin alone).
+    const version = meta.version ?? (pluginIdOf(meta.pluginId) ? `${pluginIdOf(meta.pluginId)}@${toolFingerprint(def)}` : null)
+    rt.addTeamTool(wrapped)
+    const previous = rt.toolSources
+    const known = new Map(Array.isArray(previous?.__known) ? previous.__known : [])
+    const entrySource = meta.pluginId
+      ? { pluginId: String(meta.pluginId), version: String(version ?? ''), ...(meta.scope ? { scope: meta.scope } : {}) }
+      : undefined
+    if (entrySource) {
+      const existing = known.get(name)
+      if (existing !== undefined && existing.pluginId !== entrySource.pluginId) {
+        // A same-name registration from another plugin: keep both so the grant
+        // verifier sees multiple sources and refuses to pin either one.
+        known.set(name, Array.isArray(existing) ? [...existing, entrySource] : [existing, entrySource])
+      } else {
+        known.set(name, entrySource)
+      }
+      const toolSources = (query) => {
+        if (query === undefined) return Object.fromEntries(known)
+        const own = known.get(query)
+        if (own !== undefined) return own
+        return typeof previous === 'function' ? previous(query) : undefined
+      }
+      toolSources.__known = [...known]
+      rt.toolSources = toolSources
+    }
     registeredTools.set(name, entry)
     let released = false
     return () => {
       if (released) return
       released = true
       if (registeredTools.get(name) === entry) registeredTools.delete(name)
-      if (rt.teamTools.includes(def)) rt.removeTeamTool(name)
+      if (rt.teamTools.includes(wrapped)) rt.removeTeamTool(name)
+      else if (rt.teamTools.includes(def)) rt.removeTeamTool(name)
+      if (entrySource) {
+        if (known.get(name) === entrySource) known.delete(name)
+        else if (Array.isArray(known.get(name))) {
+          const rest = known.get(name).filter(item => item !== entrySource)
+          if (rest.length === 1) known.set(name, rest[0])
+          else if (rest.length === 0) known.delete(name)
+          else known.set(name, rest)
+        }
+        const toolSources = (query) => {
+          if (query === undefined) return Object.fromEntries(known)
+          const own = known.get(query)
+          if (own !== undefined) return own
+          return typeof previous === 'function' ? previous(query) : undefined
+        }
+        toolSources.__known = [...known]
+        rt.toolSources = toolSources
+      }
     }
   }
 

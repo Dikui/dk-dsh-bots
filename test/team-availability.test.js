@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { evaluateTool } from '../src/host/bot-access-policy.js'
+import { grantIdentity } from '../src/host/grant-records.js'
 
 test('team availability RPC applies a persistent overlay, leaves selections intact and rolls back failed writes', async t => {
   const home = mkdtempSync(join(tmpdir(), 'bots-team-rpc-'))
@@ -29,7 +30,13 @@ test('team availability RPC applies a persistent overlay, leaves selections inta
   }
   const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
   rt.resolveAgent = async () => undefined
+  rt.toolSources = name => name === 'sample_lookup' ? { pluginId: 'fixture', version: '1', fingerprint: 'fixture' } : undefined
+  rt.mcpSources = server => server === 'docs' ? { server, fingerprint: 'fixture' } : undefined
+  rt.skillSources = name => name === 'guide' ? { package: 'fixture', version: '1' } : undefined
   await rt.load()
+  const bot = rt.state.bots.a
+  bot.grantRecords = bot.dshAccess.selected.map(id => ({ id, kind: id.split(':')[1], identity: grantIdentity(rt, id) })).filter(record => record.identity)
+  bot.pendingLegacyIds = []
   const rpc = async (endpoint, payload) => (await api.fetch(new Request('http://localhost/api/bot', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, payload }),
   }))).json()

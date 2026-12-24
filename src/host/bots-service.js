@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
 import { createBotPluginLayer } from './bot-plugins.js'
 import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
+import { effectiveGrantIds, pendingLegacyGrantIds } from './grant-records.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
 import { textOf } from './text.js'
@@ -1363,6 +1364,12 @@ export function createRtBackend(rt) {
         packs: Array.isArray(bot.packs) ? [...bot.packs] : [],
         capabilityDeny: Array.isArray(bot.capabilityDeny) ? [...bot.capabilityDeny] : [],
         dshAccess,
+        // Visible grant state only: which selected IDs are effective right now and
+        // which legacy IDs still need a human decision. Storage credentials stay here.
+        ...(Array.isArray(bot.dshAccess?.selected) || Array.isArray(bot.grantRecords) || Array.isArray(bot.pendingLegacyIds)
+          ? { effectiveGrantIds: effectiveGrantIds(rt, bot), pendingLegacyIds: pendingLegacyGrantIds(bot) }
+          : {}),
+        dshAccessRevision: Number.isInteger(bot.dshAccessRevision) && bot.dshAccessRevision >= 0 ? bot.dshAccessRevision : 0,
       },
       models,
       defaultModel: rt.cachedDefault?.() ?? rt.defaultRef?.() ?? null,

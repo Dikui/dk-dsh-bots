@@ -1,11 +1,12 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { BUNDLED_SKILL_RANK, isSkillName, renderSkillContent } from '@deepseek-ai/dsh-skill'
 import {
+  effectiveDshAccess as effectiveHostAccess,
   evaluateTool,
-  normalizeDshAccess,
   selectedSkillNamesOf,
   teamDisabledSkillsOf,
 } from './bot-access-policy.js'
+import { botCapabilitySkillDecision } from './extension-grants.js'
 import { serviceOf } from './services.js'
 
 const RUNTIME_SKILL_RANK = 250
@@ -83,16 +84,22 @@ export function installBotSkills(rt) {
       ? rt.botAccessPolicy.evaluateTool(id, name, opts)
       : evaluateTool(rt, id, name, opts)
   )
-  const isGlobalSkillsDisabled = id => {
-    const botId = rt.selfOf?.(id)
-    const bot = botId ? rt.botOf?.(botId) : undefined
-    return normalizeDshAccess(bot?.dshAccess).skills === false
-  }
+  // Effective host access always comes from the policy module so Bot-owned
+  // extension grants never leak into the host allowlist.
   const dshAccessOf = id => {
     const botId = rt.selfOf?.(id)
     const bot = botId ? rt.botOf?.(botId) : undefined
-    return normalizeDshAccess(bot?.dshAccess)
+    return effectiveHostAccess(rt, bot)
   }
+  // Legacy rules read the Bot's own dshAccess, not the effective host list: a Bot
+  // whose host skills are explicitly disabled (or whose host skill is not
+  // selected) keeps its Bot-owned capability skills usable.
+  const botAccessOf = id => {
+    const botId = rt.selfOf?.(id)
+    const bot = botId ? rt.botOf?.(botId) : undefined
+    return bot?.dshAccess && typeof bot.dshAccess === 'object' ? bot.dshAccess : {}
+  }
+  const isGlobalSkillsDisabled = id => botAccessOf(id).skills === false
   const isOwnCapabilitySkill = (id, name) => {
     const items = rt.botCapabilitySkills?.(id)
     return Array.isArray(items) && items.some(skill => skill?.name === name)
@@ -115,13 +122,31 @@ export function installBotSkills(rt) {
   const isBotLayerSkill = name => providers.some(entry => entry.entries?.has(name))
   const isAllowedScopedSkill = (id, item) => {
     if (!item || typeof item.name !== 'string') return false
-    if (item.provider === 'ds-bot-capabilities' || isOwnCapabilitySkill(id, item.name)) return true
+    // Bot-owned capability skills are discovery only: a listing never authorizes
+    // a skill whose member grant is missing, changed or revoked.
+    if (item.provider === 'ds-bot-capabilities' || isOwnCapabilitySkill(id, item.name)) {
+      return botCapabilitySkillDecision(rt, id, item.name) === true
+    }
     if (isBotLayerProvider(item.provider) || isBotLayerSkill(item.name)) return true
     return isHostSkillAllowed(id, item.name)
   }
-  const isSkillsEnabled = id => Boolean(
-    rt.isBotSession?.(id) && policyEvaluate(id, 'skill', { skipAllowlistCheck: true }).allow === true,
-  )
+  // Whether the skill surface is switched on at all for this Bot. Host rules
+  // (evaluateTool) only decide host skills; a Bot-owned capability skill with
+  // an approved grant is still callable when host skills are off. An explicit
+  // `dshAccess.deny` of the skill tool still closes the surface.
+  const isSkillsEnabled = id => {
+    if (!rt.isBotSession?.(id)) return false
+    if (policyEvaluate(id, 'skill', { skipAllowlistCheck: true }).allow === true) return true
+    if (hasDenyPattern(botAccessOf(id).deny, 'skill')) return false
+    // Host skills are off, but Bot-owned capability skills stay callable when
+    // the Bot actually holds one and the skill tool itself is not denied.
+    const access = botAccessOf(id)
+    if (hasDenyPattern(access.deny, 'skill')) return false
+    return (rt.botCapabilitySkills?.(id) ?? []).length > 0
+  }
+  const hasDenyPattern = (deny, name) => (Array.isArray(deny) ? deny : []).some(pattern => (
+    typeof pattern === 'string' && (pattern === name || pattern === '*' || (pattern.endsWith('*') && name.startsWith(pattern.slice(0, -1))))
+  ))
   const inheritsGlobalSkills = id => Boolean(
     rt.isBotSession?.(id)
     && !isGlobalSkillsDisabled(id)
@@ -132,7 +157,7 @@ export function installBotSkills(rt) {
   // and team disables always route through the filtered Bot-owned skill tool.
   const usesNativeSkillTool = id => {
     if (!hasGlobalSkillTool(rt)) return false
-    const access = dshAccessOf(id)
+    const access = botAccessOf(id)
     if (Array.isArray(access.selected)) return false
     if (access.mode !== 'inherit' || access.skills === false) return false
     if (teamDisabledSkillsOf(rt).size > 0) return false
@@ -204,7 +229,8 @@ export function installBotSkills(rt) {
         name: CAP_PROVIDER,
         async list() {
           snapshots.clear()
-          const items = rt.botCapabilitySkills?.(id) ?? []
+          const items = (rt.botCapabilitySkills?.(id) ?? [])
+            .filter(skill => botCapabilitySkillDecision(rt, id, skill?.name) === true)
           const out = []
           for (const skill of items) {
             const norm = normalizeCandidate({
@@ -220,6 +246,8 @@ export function installBotSkills(rt) {
           return out
         },
         async get(candidate) {
+          // The grant is checked again on every load, not trusted from the listing.
+          if (botCapabilitySkillDecision(rt, id, candidate?.name) !== true) return undefined
           const live = rt.botCapabilitySkills?.(id)?.find(skill => skill?.name === candidate?.name)
           const skill = live ?? snapshots.get(candidate?.name)
           if (!skill || typeof skill.content !== 'string') return undefined
@@ -429,13 +457,15 @@ export function installBotSkills(rt) {
     // layer (shared Bot plugins, goal helpers); host selection and team-disabled
     // host skills never filter them.
     for (const provider of providers) {
-      if (access.skills === false) break
+      if (botAccessOf(id).skills === false) break
       for (const [key, entry] of provider.entries) {
         entries.set(key, entry)
       }
     }
     for (const skill of rt.botCapabilitySkills?.(id) ?? []) {
-      if (!entries.has(skill.name)) entries.set(skill.name, { candidate: skill, get: () => skill })
+      if (entries.has(skill.name)) continue
+      if (botCapabilitySkillDecision(rt, id, skill.name) !== true) continue
+      entries.set(skill.name, { candidate: skill, get: () => skill })
     }
     return entries
   }
@@ -484,16 +514,24 @@ export function installBotSkills(rt) {
     async execute({ name }, exec) {
       const id = exec.agent?.session?.id ?? exec.agent?.id
       if (!rt.isBotSession?.(id)) throw new Error('Skill is not available to this Bot.')
-      if (!isSkillsEnabled(id)) throw new Error('Skills are disabled for this Bot by dshAccess settings.')
-      await wait()
-      // A Bot-owned capability skill always wins over a host skill with the
-      // same name, and is rendered from the Bot's own record without touching
-      // the host skills service.
+      // Bot-owned capability skills are decided by their own approved grant,
+      // never by host `dshAccess.skills`; an explicit deny of the skill tool
+      // still closes the surface.
       const ownSkill = (rt.botCapabilitySkills?.(id) ?? []).find(skill => skill?.name === name)
-      if (ownSkill) {
+      const capabilityMember = rt.botCapabilitySkillMember?.(id, name)
+      if (ownSkill || capabilityMember !== undefined) {
+        if (hasDenyPattern(botAccessOf(id).deny, 'skill')) {
+          throw new Error('Skills are disabled for this Bot by dshAccess settings.')
+        }
+        if (botCapabilitySkillDecision(rt, id, name) !== true) {
+          throw new Error(`Skill "${name}" is not authorized for this Bot.`)
+        }
+        if (!ownSkill) throw new Error('Skill is not available to this Bot.')
         const base = ownSkill.resourceBase?.path
         return base ? `Skill directory: ${base}\n\n${ownSkill.content}` : ownSkill.content
       }
+      if (!isSkillsEnabled(id)) throw new Error('Skill is not available to this Bot.')
+      await wait()
       // Unauthorized host skills are rejected before any provider lookup.
       if (!isHostSkillAllowed(id, name) && !isBotLayerSkill(name)) throw new Error('Skill is not available to this Bot.')
       const scope = scopes.get(id)

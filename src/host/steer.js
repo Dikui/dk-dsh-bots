@@ -16,6 +16,8 @@ import { TOOL_ABORTED } from '@deepseek-ai/dsh-tools'
 import { ownedJob, ownedJobs } from './job-owner.js'
 import { BACKGROUND_WAIT_MS, STEER_CUT } from './constants.js'
 import { resolveExecutionDefinition } from './dsh-tools-compat.js'
+import { executionBoundaryRefusal } from './execution-boundary.js'
+import { evaluateTool } from './bot-access-policy.js'
 
 const SHELL_TOOLS = ['pwsh', 'bash']
 const STEER_GRACE_MS = 1000
@@ -456,8 +458,49 @@ export function install(rt) {
     content: [{ type: 'text', text: 'Error: tool call aborted' }],
   })
 
+  // This path calls the shell tool directly (see the comment above), so the
+  // execution boundary and the Bot tool policy are re-checked here right before
+  // the actual call; a direct call must never skip the gates the registry wrapper
+  // would have run.
+  const recheckShell = async (name, args, exec) => {
+    const sessionId = exec.agent?.id
+    if (args.run_in_background !== true || typeof rt.executionRunnerConfines === 'function') {
+      const refusal = await executionBoundaryRefusal(rt, sessionId, { name, agent: exec.agent, arguments: args })
+      if (refusal !== undefined) throw new Error(refusal)
+    } else {
+      // Private background jobs keep working while no execution runner is
+      // verified: gate their start on a live Bot owner and the read-only
+      // window, which the job boundary check enforces.
+      const reason = await executionBoundaryRefusal(rt, sessionId, { name: 'job_list', agent: exec.agent, arguments: {} })
+      if (reason !== undefined) throw new Error(reason)
+      const readOnly = rt.readOnly?.()
+      if (readOnly !== undefined) throw new Error(String(readOnly))
+    }
+    if (typeof rt.botToolAllowed === 'function') {
+      let allowed = false
+      try { allowed = rt.botToolAllowed(sessionId, name) === true } catch { allowed = false }
+      if (!allowed) {
+        // Fall back to the unscoped policy only when the scoped record is not
+        // available yet; it still refuses hard conflicts, denials and relays.
+        let decision
+        try {
+          decision = evaluateTool(rt, sessionId, name, {
+            held: undefined,
+            isRelay: false,
+            requireScoped: true,
+            honorTaskPrefixSchema: false,
+          })
+        } catch { decision = undefined }
+        if (decision?.allow !== true) throw new Error(`Tool "${name}" is not available in this Bot session.`)
+      }
+    }
+    const readOnly = rt.readOnly?.()
+    if (readOnly !== undefined) throw new Error(String(readOnly))
+  }
+
   const executeShell = async (def, name, args, exec) => {
     const sessionId = exec.agent?.id
+    await recheckShell(name, args, exec)
     const waitMs = rt.backgroundWaitMs?.()
     const capacity = hasJobCapacity(sessionId)
 
@@ -514,6 +557,15 @@ export function install(rt) {
     // approval or before job/registered is never missed.
     track.steerWaiters.add(onSteer)
 
+    // Re-check right before the actual direct call: permissions or the host
+    // read-only state may have changed while the wait was prepared.
+    try {
+      await recheckShell(name, callArgs, exec)
+    } catch (error) {
+      track.steerWaiters.delete(onSteer)
+      detachSignal()
+      throw error
+    }
     let native
     try {
       native = Promise.resolve(def.execute(callArgs, nativeExec))
@@ -623,6 +675,15 @@ export function install(rt) {
 
     const callerTimeout = args.timeoutMs
     if (callerTimeout !== undefined && (!Number.isFinite(callerTimeout) || callerTimeout <= 0)) return next()
+
+    // Gate before any direct call: the execution boundary and the Bot tool
+    // policy are re-checked right here, since this path bypasses the registry
+    // wrapper that would otherwise run them.
+    try {
+      await recheckShell(name, args, exec)
+    } catch (error) {
+      return toToolError(error)
+    }
 
     const def = resolveExecutionDefinition(ctx.tools, exec)
     if (def === undefined) return next()

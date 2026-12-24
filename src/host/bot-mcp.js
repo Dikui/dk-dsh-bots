@@ -84,12 +84,36 @@ export function mountBotConnector(rt, plugin, config) {
   let closed = false
   const owned = new Set()
   const { scoped, release } = botMcpContext(rt.ctx, {
-    register(def) {
-      if (closed || !def?.name?.startsWith(`mcp__${config.serverName}__`)) throw new Error('Invalid Bot connector registration.')
-      if (rt.teamTools.some(tool => tool.name === def.name)) throw new Error(`Duplicate connector tool: ${def.name}`)
-      recordConnectorTool(rt, def, config?.serverName)
-      rt.addTeamTool(def)
-      owned.add(def)
+    register(rawDef) {
+      if (closed || !rawDef?.name?.startsWith(`mcp__${config.serverName}__`)) throw new Error('Invalid Bot connector registration.')
+      if (rt.teamTools.some(tool => tool.name === rawDef.name)) throw new Error(`Duplicate connector tool: ${rawDef.name}`)
+      recordConnectorTool(rt, rawDef, config?.serverName)
+      // Revocation takes effect on the next call even mid-turn: the executor
+      // checks the session's current Bot grant before reaching the connector.
+      const live = rawDef
+      let wrapped = live
+      if (typeof live?.execute === 'function') {
+        const revoked = new WeakSet()
+        wrapped = {
+          ...live,
+          async execute(args, exec) {
+            const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+            if (typeof sessionId === 'string' && typeof rt.extensionDecisionFor === 'function') {
+              const decision = rt.extensionDecisionFor(sessionId, live.name)
+              if (decision !== true) {
+                revoked.add(wrapped)
+                throw new Error(`Tool "${live.name}" is not authorized for this Bot.`)
+              }
+            }
+            return live.execute(args, exec)
+          },
+        }
+        if (typeof live.projectContent === 'function') {
+          wrapped.projectContent = (...args) => live.projectContent(...args)
+        }
+      }
+      rt.addTeamTool(wrapped)
+      owned.add(wrapped)
       return () => {
         if (owned.delete(def)) {
           unrecordConnectorTool(rt, def)

@@ -254,6 +254,17 @@ test('BotDshAccessCard renders mode, skills, per-Bot toggles, rule chips, read-o
   assert.deepEqual(patches.at(-1), ['b1', { dshAccess: { mode: 'inherit', skills: true, deny: ['mcp:github'], allow: ['custom_tool'] } }])
 })
 
+test('BotDshAccessCard carries dshAccessExpectedRevision when the describe snapshot has one', async () => {
+  const patches = []
+  const actions = { updateBot: async (id, patch) => { patches.push([id, plain(patch)]); return true } }
+  const describeData = { botId: 'b1', dshAccess: { mode: 'restrict', skills: true, deny: [], allow: ['a'], selected: ['dsh:tool:a'] }, dshAccessRevision: 12 }
+  const bot = { id: 'b1', name: 'Worker', dshAccess: describeData.dshAccess }
+  const tree = render(BotDshAccessCard, { bot, roster: { revision: 1 }, actions, run: p => p, describeData })
+  const skillsSwitch = tree.find(n => n.type === Switch && n.props.label === 'DSH skills')
+  await skillsSwitch.props.onChange(false)
+  assert.deepEqual(patches.at(-1), ['b1', { dshAccess: { mode: 'restrict', skills: false, deny: [], allow: ['a'], selected: ['dsh:tool:a'] }, dshAccessExpectedRevision: 12 }])
+})
+
 test('BotDshAccessCard respects read-only mode even if legacy private flags are present', () => {
   const tree = render(BotDshAccessCard, {
     bot: { id: 'priv', name: 'Legacy', private: true, dshAccess: { mode: 'inherit', skills: true, deny: ['x'], allow: [] } },

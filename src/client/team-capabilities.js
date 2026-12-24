@@ -1,7 +1,7 @@
 import { createElement as h, Fragment, useEffect, useRef, useState } from 'react'
 import { t } from './i18n.js'
 import { PlusIcon, SearchIcon } from './icons.js'
-import { Switch } from './ui/controls.js'
+import { SelectMenu, Switch } from './ui/controls.js'
 import { blankCapability, CapabilityForm, CapabilitiesPage } from './capability-settings.js'
 import { normalizeClientDshAccess } from './bot-dsh-access.js'
 
@@ -57,6 +57,9 @@ export function normalizeCapabilityRow(row) {
     assignedBotIds,
     meta,
     teamDisabled: row?.teamDisabled === true,
+    globalAllowed: row?.globalAllowed === true,
+    globalEligible: row?.globalEligible === true,
+    globalIdentity: typeof row?.globalIdentity === 'string' ? row.globalIdentity : '',
     blockedReasons: uniqueStrings([
       ...(Array.isArray(meta.blockedReasons) ? meta.blockedReasons : []),
       ...(Array.isArray(meta.reasons) ? meta.reasons : []),
@@ -150,29 +153,12 @@ export function toggleDshSelection(access, rowId, on, initialSelected = undefine
 }
 
 /**
- * When a legacy Bot (no `selected` list yet) is first converted to explicit selection,
- * start from the DSH tools, skills, and MCP servers the catalogue says it can currently use,
- * so the conversion does not silently drop every other grant. The newly toggled item is
- * then added or removed on top of this list.
+ * A legacy Bot's first switch never pre-selects anything from inherited rows: history and
+ * visibility are not approval. The returned list is always empty; the explicit selection
+ * starts from only the row the user switched on (or the row removed, if switching off).
  */
-export function legacyDshSelectedFromRows(rows, botId) {
-  const out = []
-  for (const row of rows ?? []) {
-    if (!isDshRow(row) || !['tool', 'skill', 'mcp'].includes(row.kind)) continue
-    const entry = assignedEntryFor(row, botId)
-    if (!entry || entry.mode === 'denied' || isRowDeniedForBot(row, botId)) continue
-    // The catalogue supplies the exact legacy snapshot per Bot (`selectedIds`).
-    // For an MCP server this lists only the runtime tools the Bot was really granted;
-    // adding the server row's shorthand id would expand to the whole server instead.
-    if (Array.isArray(entry.selectedIds)) {
-      out.push(...entry.selectedIds)
-      continue
-    }
-    // Older catalogue without snapshot support: rebuild only from exact tool/skill ids.
-    // Never derive MCP grants from the server shorthand when the snapshot is unknown.
-    if (row.kind !== 'mcp' && row.meta?.assignable !== false && row.isolatable !== false) out.push(row.id)
-  }
-  return uniqueStrings(out)
+export function legacyDshSelectedFromRows(_rows, _botId) {
+  return []
 }
 
 function unwrapDescribe(res) {
@@ -331,8 +317,12 @@ function Members({ row }) {
 function AssignedSummary({ row, bots }) {
   const names = new Map(bots.map(bot => [bot.id, bot.name]))
   const assigned = (row.assignedBotIds ?? []).map(id => ({ id, name: names.get(id) ?? row.assignedBots?.find(bot => bot.id === id)?.name ?? id }))
-  if (assigned.length === 0) return h('span', { className: 'bt-set-hint bt-tc-assigned-empty' }, t('Not assigned to any Bot'))
+  const globalChip = row.globalAllowed
+    ? h('span', { className: 'bt-tag bt-tc-bot-chip bt-tc-bot-chip-global', 'data-global-chip': 'true' }, t('All Bots'))
+    : null
+  if (assigned.length === 0) return globalChip ?? h('span', { className: 'bt-set-hint bt-tc-assigned-empty' }, t('Not assigned to any Bot'))
   return h('span', { className: 'bt-tc-assigned' },
+    globalChip,
     h('span', { className: 'bt-set-hint' }, t('Assigned to')),
     assigned.map(bot => h('span', {
       key: bot.id,
@@ -353,23 +343,48 @@ function Toolbar({ q, setQ, source, setSource, status, setStatus, kind, setKind,
         'aria-label': t('Search capabilities'),
         onChange: event => setQ(event.target.value),
       })),
-    h('select', { className: 'bt-input bt-tc-select', 'aria-label': t('Source'), value: source, onChange: event => setSource(event.target.value) },
-      h('option', { value: 'all' }, t('All sources')),
-      h('option', { value: 'builtin' }, t('Built-in')),
-      h('option', { value: 'custom' }, t('Custom')),
-      h('option', { value: 'dsh' }, t('DSH'))),
-    h('select', { className: 'bt-input bt-tc-select', 'aria-label': t('Status'), value: status, onChange: event => setStatus(event.target.value) },
-      ...statusOptions.map(([value, label]) => h('option', { key: value, value }, label))),
-    kind === undefined ? null : h('select', { className: 'bt-input bt-tc-select', 'aria-label': t('Type'), value: kind, onChange: event => setKind(event.target.value) },
-      h('option', { value: 'all' }, t('All types')),
-      h('option', { value: 'tool' }, t('Tool')),
-      h('option', { value: 'skill' }, t('Skill')),
-      h('option', { value: 'mcp' }, t('MCP server')),
-      h('option', { value: 'plugin' }, t('DSH plugin')),
-      h('option', { value: 'pack' }, t('Pack'))))
+    h(SelectMenu, { className: 'bt-tc-select', 'aria-label': t('Source'), value: source, onChange: setSource, options: [
+      { value: 'all', label: t('All sources') }, { value: 'builtin', label: t('Built-in') }, { value: 'custom', label: t('Custom') }, { value: 'dsh', label: t('DSH') },
+    ] }),
+    h(SelectMenu, { className: 'bt-tc-select', 'aria-label': t('Status'), value: status, onChange: setStatus, options: statusOptions.map(([value, label]) => ({ value, label })) }),
+    kind === undefined ? null : h(SelectMenu, { className: 'bt-tc-select', 'aria-label': t('Type'), value: kind, onChange: setKind, options: [
+      { value: 'all', label: t('All types') }, { value: 'tool', label: t('Tool') }, { value: 'skill', label: t('Skill') }, { value: 'mcp', label: t('MCP server') }, { value: 'plugin', label: t('DSH plugin') }, { value: 'pack', label: t('Pack') },
+    ] }))
 }
 
 const PAGE_STATUS_OPTIONS = [['all', 'All statuses'], ['active', 'Active'], ['blocked', 'Blocked'], ['inactive', 'Inactive']]
+
+// Global allowlist control. Only a row the host explicitly marks as an eligible,
+// identifiable tool can be toggled; the switch reflects the host's `globalAllowed`
+// fact only, never an inherited/legacy rule or assignment mode.
+function AllowlistToggle({ row, readOnly, busy, onRequest }) {
+  const eligible = row.globalEligible === true && typeof row.globalIdentity === 'string' && row.globalIdentity !== ''
+  const canToggle = !readOnly && !busy && eligible && typeof onRequest === 'function'
+  const hint = readOnly ? ''
+    : !eligible ? t('Not eligible for team-wide use')
+      : row.globalAllowed ? t('Usable by every Bot') : t('Only Bots you approve individually can use it')
+  return h('div', { className: 'bt-tc-allow', 'data-allowlist': row.id, 'data-allowlist-eligible': eligible ? 'true' : 'false' },
+    h('span', { className: 'bt-tc-switch-label' }, t('All Bots')),
+    h(Switch, {
+      on: row.globalAllowed === true,
+      className: 'bt-tc-allow-switch',
+      labelProps: { 'data-allowlist-switch': row.id },
+      label: t('Allow all Bots to use {name}', { name: row.name }),
+      disabled: !canToggle,
+      onChange: () => { if (eligible) onRequest?.(row) },
+    }),
+    hint ? h('span', { className: 'bt-set-hint bt-tc-allow-hint' }, hint) : null)
+}
+
+/** Confirm dialog before team-wide inheritance changes; widening needs an explicit second step. */
+function AllowlistConfirm({ row, onConfirm, onCancel, busy }) {
+  return h('div', { className: 'bt-tc-confirm bt-tc-allow-confirm', role: 'alert', 'aria-label': t('Confirm sharing with every Bot'), 'data-allowlist-confirm': row.id },
+    h('p', { className: 'bt-tc-confirm-text' },
+      t('Turning this on lets every Bot use {name}, including Bots created later. Each Bot’s own restrictions and personal blocks still apply. Turning it off later does not remove individual grants.', { name: row.name })),
+    h('div', { className: 'bt-tc-confirm-actions' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, 'data-allowlist-cancel': '', onClick: onCancel }, t('Cancel')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-tc-confirm-save', disabled: busy, 'data-allowlist-save': '', onClick: onConfirm }, t('Allow for every Bot'))))
+}
 const PICKER_STATUS_OPTIONS = [['all', 'All'], ['assigned', 'Assigned'], ['unassigned', 'Not assigned'], ['blocked', 'Blocked']]
 
 /**
@@ -390,8 +405,11 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
   const [pendingRows, setPendingRows] = useState({})
   const [error, setError] = useState('')
   const [dshAccessByBot, setDshAccessByBot] = useState({})
+  const [dshRevisionByBot, setDshRevisionByBot] = useState({})
   const [legacyConfirm, setLegacyConfirm] = useState({})
   const [dshBusyBots, setDshBusyBots] = useState({})
+  const [allowConfirm, setAllowConfirm] = useState(null)
+  const [allowBusy, setAllowBusy] = useState('')
   const dshInFlight = useRef(null)
   if (dshInFlight.current === null) dshInFlight.current = new Set()
   const dshConfirming = useRef(null)
@@ -460,6 +478,29 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     void withRow(row, () => actions.setTeamCapabilityAvailability({ kind: kindValue, name: nameValue, enabled }))
   }
 
+  const requestAllowlist = row => {
+    if (readOnly || allowBusy || typeof actions?.setTeamCapabilityAllowlist !== 'function') return
+    if (!row.globalEligible || !row.globalIdentity) return
+    setAllowConfirm({ id: row.id, enabled: !row.globalAllowed })
+  }
+  const confirmAllowlist = async () => {
+    const pending = allowConfirm
+    const row = pending ? catalog.rows.find(entry => entry.id === pending.id) : null
+    if (!pending || !row || allowBusy) return
+    setAllowConfirm(null)
+    setAllowBusy(row.id)
+    setError('')
+    try {
+      const result = await invoke(() => actions.setTeamCapabilityAllowlist({ id: row.id, enabled: pending.enabled, identity: row.globalIdentity, confirmed: true }))
+      if (result === false) throw new Error(t('The change was rejected.'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setAllowBusy('')
+      catalog.reload()
+    }
+  }
+
   const assignShared = (row, bot, attached) => {
     if (readOnly) return
     void withRow(row, () => actions.setBotCapability(bot.id, row.name, attached, attached ? sharedAssignmentMode(row) : undefined))
@@ -469,17 +510,24 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     void withRow(row, () => actions.setBotCapabilityDenied(bot.id, row.name, denied))
   }
 
+  // Returns `{ raw, revision }` from the describe snapshot so every write can carry the
+  // host's `dshAccessExpectedRevision` and never overwrite a newer grant decision.
   const loadDshAccess = async bot => {
-    if (Object.hasOwn(dshAccessByBot, bot.id)) return dshAccessByBot[bot.id]
+    const cached = Object.hasOwn(dshAccessByBot, bot.id) ? dshAccessByBot[bot.id] : undefined
+    const cachedRevision = dshRevisionByBot[bot.id]
+    if (cached && typeof cached === 'object' && Number.isInteger(cachedRevision)) return { raw: cached, revision: cachedRevision }
     let raw
+    let revision
     if (typeof actions?.describeBot === 'function') {
       const value = unwrapDescribe(await actions.describeBot(bot.id))
       raw = value?.dshAccess ?? bot.dshAccess
+      revision = Number.isInteger(value?.dshAccessRevision) ? value.dshAccessRevision : undefined
     } else {
       raw = bot.dshAccess
     }
     if (raw && typeof raw === 'object') setDshAccessByBot(previous => ({ ...previous, [bot.id]: raw }))
-    return raw
+    if (Number.isInteger(revision)) setDshRevisionByBot(previous => ({ ...previous, [bot.id]: revision }))
+    return { raw, revision }
   }
 
   const lockDshBot = botId => {
@@ -498,16 +546,17 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
     })
   }
 
-  const commitDsh = async (row, bot, on, raw) => {
+  const commitDsh = async (row, bot, on, raw, revision, forcedInitial = undefined) => {
     if (readOnly || typeof actions?.updateBot !== 'function') return
     await withRow(row, async () => {
-      const initial = legacyDshSelectedFromRows(catalog.rows, bot.id)
+      const initial = (Array.isArray(forcedInitial) ? forcedInitial : legacyDshSelectedFromRows(catalog.rows, bot.id))
       const next = toggleDshSelection(raw, row.id, on, initial)
       let result
       try {
-        result = await actions.updateBot(bot.id, { dshAccess: next })
+        result = await actions.updateBot(bot.id, Number.isInteger(revision) ? { dshAccess: next, dshAccessExpectedRevision: revision } : { dshAccess: next })
       } catch (failure) {
         setDshAccessByBot(previous => { const copy = { ...previous }; delete copy[bot.id]; return copy })
+        setDshRevisionByBot(previous => { const copy = { ...previous }; delete copy[bot.id]; return copy })
         throw failure
       }
       if (result === false) return false
@@ -517,16 +566,24 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
       // Re-read the stored, expanded selection instead; on failure drop the cache so the
       // next edit fetches authoritative state again.
       let stored = null
+      let storedRevision
       if (typeof actions?.describeBot === 'function') {
         try {
           const value = unwrapDescribe(await actions.describeBot(bot.id))
           const access = value?.dshAccess
           if (access && typeof access === 'object') stored = access
+          storedRevision = Number.isInteger(value?.dshAccessRevision) ? value.dshAccessRevision : undefined
         } catch { stored = null }
       }
       setDshAccessByBot(previous => {
         const copy = { ...previous }
         if (stored) copy[bot.id] = stored
+        else delete copy[bot.id]
+        return copy
+      })
+      setDshRevisionByBot(previous => {
+        const copy = { ...previous }
+        if (Number.isInteger(storedRevision)) copy[bot.id] = storedRevision
         else delete copy[bot.id]
         return copy
       })
@@ -537,19 +594,23 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
   const toggleDsh = async (row, bot, on) => {
     if (readOnly || typeof actions?.updateBot !== 'function' || pendingRows[row.id] || dshInFlight.current.has(bot.id)) return
     if (!lockDshBot(bot.id)) return
-    setError('')
     let awaitingConfirm = false
     try {
-      const raw = await loadDshAccess(bot)
-      if (!Array.isArray(raw?.selected)) {
+      const loaded = await loadDshAccess(bot)
+      if (!Array.isArray(loaded.raw?.selected)) {
         // Legacy Bot: ask before converting its rules to an explicit selection list.
         // Keep the Bot locked until the user confirms or cancels so another row cannot
         // start a competing read-modify-write while the confirmation is open.
-        setLegacyConfirm(previous => ({ ...previous, [`${row.id}\u0000${bot.id}`]: { rowId: row.id, botId: bot.id, on } }))
+        setLegacyConfirm(previous => ({ ...previous, [`${row.id}\u0000${bot.id}`]: {
+          rowId: row.id, botId: bot.id, on, raw: loaded.raw, revision: loaded.revision,
+          // The Bot is locked for every other row while this confirmation is open, so the
+          // confirmed toggle is the only change to apply on top of the legacy rule set.
+          initial: on ? [row.id] : [],
+        } }))
         awaitingConfirm = true
         return
       }
-      await commitDsh(row, bot, on, raw)
+      await commitDsh(row, bot, on, loaded.raw, loaded.revision)
     } catch (failure) {
       setError(failure?.message ?? String(failure))
     } finally {
@@ -569,8 +630,9 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
       const row = catalog.rows.find(entry => entry.id === pending.rowId)
       bot = bots.find(entry => entry.id === pending.botId)
       if (!row || !bot) return
-      const raw = dshAccessByBot[bot.id] ?? bot.dshAccess ?? {}
-      await commitDsh(row, bot, pending.on, raw)
+      const raw = pending.raw ?? dshAccessByBot[bot.id] ?? bot.dshAccess ?? {}
+      const initial = Array.isArray(pending.initial) ? pending.initial : undefined
+      await commitDsh(row, bot, pending.on, raw, pending.revision ?? dshRevisionByBot[bot.id], initial)
     } finally {
       dshConfirming.current.delete(key)
       unlockDshBot(pending.botId)
@@ -631,17 +693,22 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
           'data-source': row.source,
           'data-status': row.status,
           'data-paused': row.teamDisabled ? 'true' : undefined,
+          'data-global-allowed': row.globalAllowed ? 'true' : undefined,
         },
           h('div', { className: 'bt-tc-row-main' },
             h('div', { className: 'bt-tc-row-info' },
               h('div', { className: 'bt-tc-row-title' },
                 h('span', { className: 'bt-tc-name' }, row.name),
                 row.label && row.label !== row.name ? h('span', { className: 'bt-tc-label' }, row.label) : null,
-                h(Badges, { row })),
+                h(Badges, { row }),
+                row.globalAllowed ? h('span', { className: 'bt-tag bt-tc-badge bt-tc-badge-global', 'data-global-badge': 'true' }, t('All Bots')) : null),
               description ? h('div', { className: 'bt-tc-desc' }, description) : null,
               h(Members, { row }),
               hint ? h('div', { className: 'bt-tc-hint bt-tc-hint-blocked' }, hint) : null,
               h('div', { className: 'bt-tc-assigned-line' }, h(AssignedSummary, { row, bots }))),
+            typeof row.globalEligible === 'boolean' || typeof row.globalAllowed === 'boolean' || typeof row.globalIdentity === 'string'
+              ? h('div', { className: 'bt-tc-allow-line' }, h(AllowlistToggle, { row, readOnly, busy: busy || allowBusy === row.id, onRequest: requestAllowlist }))
+              : null,
             h('div', { className: 'bt-tc-row-actions' },
               needsApproval ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, 'aria-label': `${t('Allow')} ${row.name}`, onClick: () => void withRow(row, () => actions.approveCapability(item.name)) }, t('Allow')) : null,
               editable ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, 'aria-label': `${t('Edit')} ${row.name}`, onClick: () => editItem(item) }, t('Edit')) : null,
@@ -658,9 +725,15 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
                 'aria-controls': `bt-tc-bots-${row.id}`,
                 onClick: () => setExpanded(previous => previous === row.id ? '' : row.id),
               }, `${t('Assign to Bots')} (${(row.assignedBotIds ?? []).length})`) : null)),
+          allowConfirm && allowConfirm.id === row.id ? h(AllowlistConfirm, {
+            row,
+            busy: allowBusy === row.id,
+            onCancel: () => setAllowConfirm(null),
+            onConfirm: () => void confirmAllowlist(),
+          }) : null,
           isExpanded ? h('div', { className: 'bt-tc-bots', id: `bt-tc-bots-${row.id}`, 'data-bot-assignments': row.id },
             bots.length === 0 ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('No Bots yet'))) : null,
-            isDsh ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint bt-tc-dsh-note' }, t('Changing a DSH item for a legacy Bot asks for confirmation, then converts its DSH access into an explicit selection list pre-filled from the team catalogue’s currently available DSH items. Review it in Advanced DSH compatibility.'))) : null,
+            isDsh ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint bt-tc-dsh-note' }, t('Items listed here are individual grants for a named Bot. A Bot that still uses legacy DSH rules starts from an empty selection list, so only items you switch on are granted. Hard limits and required items are unaffected.'))) : null,
             ...Object.values(legacyConfirm).filter(entry => entry.rowId === row.id).map(entry => h(LegacyDshConfirm, {
               key: entry.botId,
               botName: bots.find(bot => bot.id === entry.botId)?.name ?? '',
@@ -687,7 +760,8 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
                   : !assignable ? (isDsh ? (row.kind === 'plugin' ? t('DSH plugins are managed by the host and are read-only here.') : t('Provided by the host; it cannot be assigned here.')) : t('Provided by the team only; it cannot be assigned.'))
                     : entry?.effective === false ? t('Configured but not active')
                       : entry?.mode === 'catalog' ? t('In catalog')
-                        : isDsh && sharedAssignable === false && !isDshAssignableRow(row) ? '' : ''
+                        : entry?.mode === 'global' && row.globalAllowed === true ? t('From team allowlist')
+                          : isDsh && sharedAssignable === false && !isDshAssignableRow(row) ? '' : ''
               return h('div', { key: bot.id, className: 'bt-tc-bot-row', 'data-bot-id': bot.id },
                 h('div', { className: 'bt-tc-bot-copy' },
                   h('span', { className: 'bt-bs-label' }, bot.name, bot.isMain ? ` · ${t('Main Bot')}` : ''),
@@ -734,10 +808,10 @@ export function TeamCapabilitiesPage({ roster, actions, run }) {
  * available DSH tools, skills, and MCP servers, then applies the requested toggle.
  */
 export function LegacyDshConfirm({ botName = '', busy = false, onConfirm, onCancel }) {
-  return h('div', { className: 'bt-tc-confirm', role: 'alertdialog', 'aria-label': t('Confirm DSH access conversion'), 'data-legacy-confirm': '' },
+  return h('div', { className: 'bt-tc-confirm', role: 'alert', 'aria-label': t('Confirm DSH access conversion'), 'data-legacy-confirm': '' },
     h('p', { className: 'bt-tc-confirm-text' }, botName
-      ? t('{bot} still uses legacy DSH rules. Saving will convert it to an explicit DSH selection list, pre-selecting the DSH tools, skills, and MCP servers currently available to it from the team catalogue. Items not listed there will no longer be granted. Hard limits, required items, and the Bot’s own capabilities are unaffected.', { bot: botName })
-      : t('This Bot still uses legacy DSH rules. Saving will convert it to an explicit DSH selection list, pre-selecting the DSH tools, skills, and MCP servers currently available to it from the team catalogue. Items not listed there will no longer be granted. Hard limits, required items, and the Bot’s own capabilities are unaffected.')),
+      ? t('{bot} still uses legacy DSH rules. Saving converts it to an explicit DSH selection list that starts empty: only the items you switch on are granted. Previously inherited items are not carried over. Hard limits and required items are unaffected.', { bot: botName })
+      : t('This Bot still uses legacy DSH rules. Saving converts it to an explicit DSH selection list that starts empty: only the items you switch on are granted. Previously inherited items are not carried over. Hard limits and required items are unaffected.')),
     h('div', { className: 'bt-tc-confirm-actions' },
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onCancel }, t('Cancel')),
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-tc-confirm-save', disabled: busy, onClick: onConfirm, 'data-legacy-confirm-save': '' }, t('Convert and save'))))
@@ -746,6 +820,36 @@ export function LegacyDshConfirm({ botName = '', busy = false, onConfirm, onCanc
 export function TeamCapabilityPicker(props) {
   const catalog = useTeamCatalog(props.catalog ? null : props.actions, props.roster?.revision)
   return h(CapabilityPickerBody, { ...props, catalog: props.catalog ?? catalog })
+}
+
+function ExtensionReview({ botId, actions, readOnly }) {
+  const [summary, setSummary] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const review = async (row, approve) => {
+    if (busy || (row && readOnly)) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = unwrapDescribe(await (row ? actions.decideExtensionGrant(botId, row, approve) : actions.listExtensionGrants(botId)))
+      if (result?.botId !== botId || !result.summary) throw new Error(t('Unavailable'))
+      setSummary(result.summary)
+      if (approve && !result.summary.members.some(entry => entry.key === row.key)) setError(t('The source changed. Review the current version before approving.'))
+    } catch (err) { setError(err.message || String(err)) }
+    finally { setBusy(false) }
+  }
+  const rows = (list, approve) => list.map(row => h('div', { className: 'bt-set-row', key: row.key },
+    h('span', { className: 'bt-set-hint' }, `${row.kind} · ${row.capability || row.source || ''} · `,
+      h('code', null, row.key), row.digest && h('code', { title: row.digest }, ` · ${row.digest.slice(0, 12)}`),
+      row.changed && t('Changed'), row.missing && t('Unavailable')),
+    h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy || readOnly || (approve && (!row.digest || row.missing)),
+      onClick: () => review(row, approve) }, approve ? t('Approve') : t('Revoke'))))
+  return h('div', null,
+    h('div', { className: 'bt-set-row' }, h('strong', null, t('Extension permissions')),
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: () => review() }, summary ? t('Refresh') : t('Review extensions'))),
+    h(ErrorLine, { error }),
+    summary && h('div', null, `${t('Pending')} (${summary.pending.length})`, rows(summary.pending, true),
+      `${t('Approved')} (${summary.members.length})`, rows(summary.members, false)))
 }
 
 function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, drawer = false, heading = null, catalog }) {
@@ -759,6 +863,7 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
   const [denyCleared, setDenyCleared] = useState({})
   const [dshOverrides, setDshOverrides] = useState({})
   const [dshAccess, setDshAccess] = useState(null)
+  const [dshRevision, setDshRevision] = useState(null)
   const [dshLoading, setDshLoading] = useState(false)
   const [legacyConfirm, setLegacyConfirm] = useState(null)
   const [error, setError] = useState('')
@@ -766,6 +871,7 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
 
   useEffect(() => {
     setDshAccess(null)
+    setDshRevision(null)
     setDshOverrides({})
     setLegacyConfirm(null)
     setError('')
@@ -789,6 +895,7 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
         const data = unwrapDescribe(value)
         const raw = data?.dshAccess ?? bot?.dshAccess
         setDshAccess(raw && typeof raw === 'object' ? raw : {})
+        setDshRevision(Number.isInteger(data?.dshAccessRevision) ? data.dshAccessRevision : null)
       }, failure => {
         if (!cancelled) setError(failure?.message ?? String(failure))
       })
@@ -868,7 +975,7 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
     }
   }
 
-  const commitDsh = async (row, on, raw) => {
+  const commitDsh = async (row, on, raw, revision) => {
     if (readOnly || pendingRow || dshLoading) return
     setPendingRow(row.id)
     setDshOverrides(previous => ({ ...previous, [row.id]: on }))
@@ -876,25 +983,30 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
     try {
       const initial = legacyDshSelectedFromRows(catalog.rows, botId)
       const next = toggleDshSelection(raw, row.id, on, initial)
-      const result = await invoke(() => actions.updateBot(botId, { dshAccess: next }))
+      const patch = Number.isInteger(revision) ? { dshAccess: next, dshAccessExpectedRevision: revision } : { dshAccess: next }
+      const result = await invoke(() => actions.updateBot(botId, patch))
       if (result === false) throw new Error(t('The change was rejected.'))
       // Re-read the stored selection after saving: the host expands shorthand MCP
       // entries into explicit tool snapshots, and only that expanded form is safe to
       // base a subsequent rewrite on.
       let stored = null
+      let storedRevision = null
       if (typeof actions?.describeBot === 'function') {
         try {
           const value = unwrapDescribe(await actions.describeBot(botId))
           const access = value?.dshAccess
           if (access && typeof access === 'object') stored = access
+          storedRevision = Number.isInteger(value?.dshAccessRevision) ? value.dshAccessRevision : null
         } catch { stored = null }
       }
       setDshAccess(stored)
+      setDshRevision(storedRevision)
       setDshOverrides(previous => { const copy = { ...previous }; delete copy[row.id]; return copy })
     } catch (failure) {
       setDshOverrides(previous => { const copy = { ...previous }; delete copy[row.id]; return copy })
       // A failed save may still have reached the host; force a fresh describe on retry.
       setDshAccess(null)
+      setDshRevision(null)
       setError(failure?.message ?? String(failure))
     } finally {
       setPendingRow('')
@@ -907,16 +1019,19 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
     if (typeof actions?.updateBot !== 'function') { setError(t('Could not update DSH access settings.')); return }
     setError('')
     let raw = dshAccess
+    let revision = dshRevision
     if (raw === null) {
       setDshLoading(true)
       try {
         if (typeof actions?.describeBot === 'function') {
           const value = unwrapDescribe(await actions.describeBot(botId))
           raw = value?.dshAccess ?? bot.dshAccess ?? {}
+          revision = Number.isInteger(value?.dshAccessRevision) ? value.dshAccessRevision : null
         } else {
           raw = bot.dshAccess ?? {}
         }
         setDshAccess(raw)
+        setDshRevision(revision)
       } catch (failure) {
         setError(failure?.message ?? String(failure))
         return
@@ -926,10 +1041,10 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
     }
     if (!Array.isArray(raw?.selected)) {
       // Legacy Bot: ask before converting its rules to an explicit selection list.
-      setLegacyConfirm({ rowId: row.id, on })
+      setLegacyConfirm({ rowId: row.id, on, raw, revision })
       return
     }
-    await commitDsh(row, on, raw)
+    await commitDsh(row, on, raw, revision)
   }
 
   const confirmLegacyDsh = async () => {
@@ -938,18 +1053,19 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
     setLegacyConfirm(null)
     const row = catalog.rows.find(entry => entry.id === pending.rowId)
     if (!row) return
-    const raw = dshAccess ?? bot.dshAccess ?? {}
-    await commitDsh(row, pending.on, raw)
+    const raw = pending.raw ?? dshAccess ?? bot.dshAccess ?? {}
+    await commitDsh(row, pending.on, raw, pending.revision ?? dshRevision)
   }
 
   return h('section', { className: drawer ? 'bt-tc bt-tc-picker bt-tc-drawer' : 'bt-set-section bt-tc bt-tc-picker', 'data-team-capabilities-picker': botId ?? '' },
     heading === null ? null : h('div', { className: 'bt-tc-head' },
       h('h3', { className: drawer ? 'bt-section-title' : null }, heading ?? t('Capabilities')),
       h('span', { className: 'bt-set-hint' }, t('Choose from the same team capability collection.'))),
+    botId && actions.listExtensionGrants && h(ExtensionReview, { key: botId, botId, actions, readOnly: readOnly || anyPending }),
     h(Toolbar, { q, setQ, source, setSource, status: view, setStatus: setView, statusOptions }),
     h(ErrorLine, { error }),
     h(CatalogError, { error: catalog.error, onRetry: catalog.reload }),
-    hasDshRows ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint bt-tc-dsh-note' }, t('DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an explicit selection list pre-filled from the team catalogue’s currently available DSH items. Hard limits, required items, and the Bot’s own capabilities are unaffected.'))) : null,
+    hasDshRows ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint bt-tc-dsh-note' }, t('DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.'))) : null,
     catalog.loading && !catalog.data ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('Loading…'))) : null,
     catalog.data && rows.length === 0 ? h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, catalog.rows.length === 0 ? t('No capabilities yet') : t('No matching capabilities'))) : null,
     catalog.data && rows.length > 0 ? h('div', { className: 'bt-tc-list' },
@@ -1005,13 +1121,14 @@ function CapabilityPickerBody({ bot, roster, actions, run, disabled = false, dra
                   disabled: rowDisabled,
                   onChange: next => void toggleDsh(row, next),
                 })) : null,
-              sharedAssignable ? h('select', {
-                className: 'bt-input bt-tc-select bt-tc-mode-select',
+              sharedAssignable ? h(SelectMenu, {
+                className: 'bt-tc-select bt-tc-mode-select',
                 'aria-label': t('Assignment for {name}', { name: row.name }),
                 value: mode,
                 disabled: rowDisabled || denied,
-                onChange: event => void changeSharedMode(row, event.target.value),
-              }, options.map(([value, label]) => h('option', { key: value, value }, t(label)))) : null,
+                onChange: next => void changeSharedMode(row, next),
+                options: options.map(([value, label]) => ({ value, label: t(label) })),
+              }) : null,
               canAllowAgain ? h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: rowDisabled, 'aria-label': `${t('Allow for this Bot')} ${row.name}`, onClick: () => void allowAgain(row) }, t('Allow for this Bot')) : null,
               revocableMissing ? h('button', {
                 type: 'button', className: 'bt-soft bt-soft-sm bt-tc-revoke', disabled: rowDisabled,
@@ -1080,6 +1197,12 @@ export const TEAM_CAPABILITIES_CSS = `
 .bt-tc-advanced > summary:hover { color: var(--bt-ink); }
 .bt-tc-advanced[open] > summary { margin-bottom: 8px; }
 .bt-tc-confirm { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--bt-accent); border-radius: 10px; background: var(--bt-card); }
+.bt-tc-allow-line { margin-top: 2px; }
+.bt-tc-allow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.bt-tc-allow-hint { overflow-wrap: anywhere; }
+.bt-tc-allow-confirm { margin: 2px 0 4px; }
+.bt-tc-badge-global { border-color: var(--bt-accent); color: var(--bt-accent); }
+.bt-tc-bot-chip-global { color: var(--bt-accent); }
 .bt-tc-confirm-text { margin: 0; color: var(--bt-ink-2); font-size: 0.9em; line-height: 1.5; }
 .bt-tc-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .bt-tc-confirm-save { font-weight: 600; }

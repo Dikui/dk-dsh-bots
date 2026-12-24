@@ -13,6 +13,7 @@ import { isMissingSessionError } from './threads.js'
 import { providerRetryAfterMsOf } from './overload.js'
 import { answerSender, BLOCKING_CODES } from './turns.js'
 import { terminalWorkResultText } from './work-result.js'
+import { workPermissionRefusal } from './sharing-policy.js'
 
 const isWakingPreStepMessage = (msg) => {
   const src = msg?.source
@@ -3715,6 +3716,23 @@ export function install(rt) {
         releaseOnConflict: false,
       })
       return 'stopped'
+    }
+    // Issue 11/12: re-check the delegation chain's permission basis at execution time, so
+    // a hop whose permission was revoked or a sharing rule revoked reason refuses instead of
+    // running. Queued/parked work is judged again here, not only at admission.
+    if (work.kind !== 'foreground') {
+      const refusal = workPermissionRefusal(rt, coordDb, work)
+      if (refusal !== undefined) {
+        coordDb.settleWork({
+          workId: work.workId,
+          outcome: 'failed',
+          force: true,
+          summary: refusal,
+          error: { code: 'coordination/permission_denied', message: refusal },
+        })
+        rt.kickScheduler?.()?.catch?.(() => {})
+        return 'settled'
+      }
     }
     const explicitSessionId = work.kind === 'foreground'
       ? unreadMessages.find(m => typeof m.payload?.sessionId === 'string' && m.payload.sessionId !== '')?.payload?.sessionId

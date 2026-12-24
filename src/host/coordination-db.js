@@ -579,6 +579,7 @@ export function openCoordinationDb({
   idGenerator = randomUUID,
   onWarn,
   onWorkSettled,
+  canDeliverResult,
   writeFence,
   lstat = lstatSync,
 } = {}) {
@@ -1368,6 +1369,7 @@ export function openCoordinationDb({
       WHERE work_id = ? AND status = 'open'
     `),
     getCall: db.prepare('SELECT * FROM calls WHERE call_id = ?'),
+    getCallByChild: db.prepare("SELECT * FROM calls WHERE parent_work_id = ? AND callee_bot_id = ? ORDER BY created_at DESC LIMIT 1"),
     insertCall: db.prepare(`
       INSERT INTO calls (
         call_id, parent_work_id, child_work_id, caller_bot_id, callee_bot_id,
@@ -1407,6 +1409,36 @@ export function openCoordinationDb({
 
   const workSettledListeners = new Set()
   if (typeof onWorkSettled === 'function') workSettledListeners.add(onWorkSettled)
+  // Issue 11/12: final gate before a delegation result becomes visible in the receiver's
+  // inbox. The host re-checks the current delegation chain / targeted sharing scope; a
+  // refused result is archived on the parent (never woken, never shown) and the refusal
+  // is recorded on the call. Fail-open only when no predicate was supplied.
+  const resultDeliveryGate = typeof canDeliverResult === 'function' ? canDeliverResult : null
+  const canDeliverCallResult = (call, parent, work, { summary, resultRef, resultMeta } = {}) => {
+    if (resultDeliveryGate === null) return null
+    try {
+      const verdict = resultDeliveryGate({
+        callId: call.call_id,
+        // Payload contract: `workId` is the delivering (child) work — the row that holds
+        // the result — and `parentWorkId` its receiver. A payload without `workId` stays
+        // unverifiable (fail closed at the host predicate).
+        workId: work?.work_id ?? work?.workId,
+        parentWorkId: parent?.work_id ?? parent?.workId,
+        call,
+        parent,
+        work,
+        callMeta: fromJson(call.meta_json),
+        summary,
+        resultRef,
+        resultMeta,
+      })
+      if (verdict === true || verdict === undefined) return null
+      if (verdict === false) return 'result delivery refused'
+      return typeof verdict === 'string' && verdict !== '' ? verdict : 'result delivery refused'
+    } catch (error) {
+      return `result delivery could not be verified: ${error?.message ?? error}`
+    }
+  }
   let txSettledEvents = []
   const flushSettledEvents = (events) => {
     for (const ev of events) {
@@ -4086,7 +4118,16 @@ export function openCoordinationDb({
         const effectiveScope = (work.privacy_scoped === 1 || work.visibility === 'private') && call.visible_scope === 'room' && !explicitPublish
           ? 'private'
           : call.visible_scope
-        const deliveryStatus = !parent ? 'undeliverable' : parentReceivable ? 'delivered' : 'archived'
+        let deliveryStatus = !parent ? 'undeliverable' : parentReceivable ? 'delivered' : 'archived'
+        // The host's current permission check gates the result row: a cross-permission
+        // result whose sharing scope is gone (or cannot be verified) is archived on the
+        // parent and never woken, so no summary, attachment or reference reaches the
+        // receiver's visible inbox.
+        let deliveryRefused = null
+        if (deliveryStatus === 'delivered') {
+          deliveryRefused = canDeliverCallResult(call, parent, work, { summary, resultRef: effectiveResultRef, resultMeta })
+          if (deliveryRefused !== null) deliveryStatus = 'archived'
+        }
 
         stmt.settleCall.run(
           outcome,
@@ -4102,17 +4143,31 @@ export function openCoordinationDb({
         )
 
         if (parent) {
-          const shouldNotifyParent = parentReceivable && notifyParents && (suppressParentBotId === undefined || parent.bot_id !== suppressParentBotId)
+          const shouldNotifyParent = parentReceivable && notifyParents && deliveryRefused === null
+            && (suppressParentBotId === undefined || parent.bot_id !== suppressParentBotId)
           const dedupKey = `call:${call.call_id}:result`
-          const resultPayload = {
-            ...(resultMeta && typeof resultMeta === 'object' ? resultMeta : {}),
-            ...(work.meta_json ? { workMeta: fromJson(work.meta_json) } : {}),
-            ...(call.meta_json ? { callMeta: fromJson(call.meta_json) } : {}),
-            outcome,
-            returnAddress: call.return_address,
-            visibleScope: effectiveScope,
-            ...(error !== undefined ? { error } : {}),
-          }
+          // The refused result row keeps its audit fields but no body: the receiver's
+          // inbox must not expose a summary or result reference it is no longer allowed to read.
+          const gatedBody = deliveryRefused === null
+          const resultPayload = gatedBody
+            ? {
+                ...(resultMeta && typeof resultMeta === 'object' ? resultMeta : {}),
+                ...(work.meta_json ? { workMeta: fromJson(work.meta_json) } : {}),
+                ...(call.meta_json ? { callMeta: fromJson(call.meta_json) } : {}),
+                outcome,
+                returnAddress: call.return_address,
+                visibleScope: effectiveScope,
+                ...(error !== undefined ? { error } : {}),
+              }
+            : {
+                // Refused: keep only the refusal audit, never the result body, files or
+                // any nested metadata that could leak the provider's data.
+                deliveryRefused,
+                deliveryRefusedReason: deliveryRefused,
+                outcome,
+                visibleScope: effectiveScope,
+                ...(error !== undefined ? { error } : {}),
+              }
           const existingMsg = stmt.getInboxByDedup.get(parent.work_id, dedupKey)
           if (!existingMsg) {
             const seq = stmt.nextInboxSeq.get(parent.work_id).next_seq
@@ -4126,8 +4181,8 @@ export function openCoordinationDb({
               call.call_id,
               null,
               work.revision,
-              toSql(effectiveResultRef),
-              toSql(summary),
+              gatedBody ? toSql(effectiveResultRef) : null,
+              gatedBody ? toSql(summary) : toSql('Result delivery refused: the delegation no longer holds the required sharing scope.'),
               toJson(resultPayload),
               shouldNotifyParent ? null : ts,
               shouldNotifyParent ? 0 : 1,
@@ -4153,12 +4208,17 @@ export function openCoordinationDb({
           // the foreground chat consumes it in one normal turn.
           if (
             reparentReportToForeground
+            && deliveryRefused === null
             && !parentReceivable
             && parent.kind !== 'foreground'
             && fromJson(call.meta_json)?.kind === 'room_report'
             && typeof parent.bot_id === 'string' && parent.bot_id !== ''
             && notifyParents
             && (suppressParentBotId === undefined || parent.bot_id !== suppressParentBotId)
+            // Reparenting moves the result onto another inbox, so it must pass the same
+            // final delivery gate as the original row (independent refusal, never inherits
+            // the parent row's refusal).
+            && canDeliverCallResult(call, parent, work, { summary, resultRef: effectiveResultRef, resultMeta }) === null
           ) {
             const fgTargetId = `fg:${parent.bot_id}`
             const liveForeground = stmt.getForegroundWork.get(parent.bot_id)
@@ -4228,8 +4288,13 @@ export function openCoordinationDb({
           if (waitRow) {
             const wasRequired = waitRow.required === 1
             stmt.closeWait.run(
-              parentReceivable ? 'resolved' : 'cancelled',
-              toJson({ callId: call.call_id, outcome, targetRevision: work.revision }),
+              parentReceivable && deliveryRefused === null ? 'resolved' : 'cancelled',
+              toJson({
+                callId: call.call_id,
+                outcome,
+                targetRevision: work.revision,
+                ...(deliveryRefused !== null ? { reason: 'result_delivery_refused' } : {}),
+              }),
               ts,
               ts,
               waitRow.wait_id,
@@ -4288,10 +4353,36 @@ export function openCoordinationDb({
         && work.bot_id !== deletingBotId
       ) {
         const zombieRows = stmt.unreadReportResults.all(workId)
+          .filter(zombie => {
+            const p = fromJson(zombie.payload_json) ?? {}
+            return p.deliveryRefused === undefined
+          })
+        // A parked result rides on a call row: resolve the call and re-run the final
+        // delivery gate for the foreground inbox the result would be re-anchored onto.
+        // A result whose call cannot be attributed stays parked on the terminal work
+        // (never moved to the foreground without a verdict).
+        const reparentDeliveryAllowed = (zombie) => {
+          if (resultDeliveryGate === null) return true
+          const call = stmt.getCall.get(zombie.call_id)
+            ?? (zombie.call_id === null ? stmt.getCallByChild.get(zombie.work_id, zombie.sender_bot_id ?? '') : undefined)
+          if (!call) return false
+          const callRow = mapCall(call)
+          const parent = mapWork(work)
+          const child = callRow.childWorkId ? stmt.getWork.get(callRow.childWorkId) : undefined
+          const childWork = child ? mapWork(child) : undefined
+          return canDeliverCallResult(callRow, parent, childWork, { summary: zombie.body_preview ?? undefined, resultRef: zombie.body_ref ?? undefined, resultMeta: fromJson(zombie.payload_json) ?? undefined }) === null
+        }
         if (zombieRows.length > 0) {
           const liveForeground = stmt.getForegroundWork.get(work.bot_id)
           let insertedAny = false
           for (const zombie of zombieRows) {
+            // Reparenting moves the result onto the caller's foreground inbox: re-check the
+            // final delivery gate before the copy is written. A refused zombie is archived
+            // on the settling work and never reaches the foreground.
+            if (liveForeground !== undefined && !reparentDeliveryAllowed(zombie)) {
+              stmt.archiveInboxRow.run(ts, workId, zombie.seq)
+              continue
+            }
             if (liveForeground !== undefined) {
               const zombiePayload = fromJson(zombie.payload_json) ?? {}
               const reparentedPayload = { ...zombiePayload }
@@ -6659,6 +6750,7 @@ export function install(rt) {
         readonly: access.readonly,
         onWarn: rt.warn,
         onWorkSettled: payload => rt.emitWorkSettled?.(payload),
+        canDeliverResult: payload => rt.canDeliverWorkResult?.(payload),
         writeFence: !access.readonly && lease !== undefined && typeof assertLease === 'function'
           ? () => assertLease(lease)
           : undefined,

@@ -51,11 +51,15 @@ import { roomNote, roomRequest, waitsOnMember } from './room-message.js'
 import { splitRef, unquote } from './text.js'
 import { foregroundAddress, ownChatSessions } from './threads.js'
 import { captureMentionRefs, mentionSpans } from '../shared/mentions.js'
+import { captureSharedSummary, delegationAdmissionRefusal, readSharedSummary } from './sharing-policy.js'
 import { stripToolCallTags } from '../shared/assistant-text.js'
 import { inlineToolSchemaRefs, plainToolSchema } from './tool-schema.js'
 import { resolveViewInput, showViewDescription, showViewParameters, viewCardText } from '../deep-view/core.js'
 import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.js'
 import { serviceOf } from './services.js'
+import { deniedByAccess, publicAccessProposal, proposeAccessApproval } from './grant-approvals.js'
+import { parseGrantId } from './grant-records.js'
+import { executionBoundaryRefusal, isExecutionCandidate } from './execution-boundary.js'
 
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 export const GROUP_REF = { type: 'string', required: true, description: 'Exact group chat name from list_bots' }
@@ -216,6 +220,7 @@ export function buildConfigRiskNote(changes) {
 
 export function publicConfigProposal(proposal) {
   if (!proposal || typeof proposal !== 'object') return null
+  if (proposal.kind === 'access') return publicAccessProposal(proposal)
   return {
     id: proposal.id,
     botId: proposal.botId,
@@ -236,6 +241,9 @@ export function publicConfigProposal(proposal) {
     status: proposal.status,
     createdAt: proposal.createdAt,
     ...(proposal.settledAt !== undefined ? { settledAt: proposal.settledAt } : {}),
+    kind: 'legacy',
+    version: Number.isInteger(proposal.version) ? proposal.version : 1,
+    ...(proposal.task === true || proposal.kind === 'task' || proposal.taskId !== undefined ? { task: true } : {}),
   }
 }
 
@@ -1244,6 +1252,21 @@ export function install(rt) {
   // --- Collaboration & Interactive Tools ---
 
   rt.teamTools.push(defineTool({
+    name: 'read_shared_summary',
+    description: 'Read a separately authorized summary in your own private chat. Use the provider Bot ID and exact resource approved by the user. This does not delegate work or grant source access. Never forward the summary.',
+    parameters: {
+      providerBotId: { type: 'string', required: true },
+      dataKind: { type: 'string', enum: ['project', 'folder', 'report'], required: true },
+      dataId: { type: 'string', required: true },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      return readSharedSummary(rt, exec.agent?.session?.id ?? exec.agent?.id, args)
+    },
+  }))
+
+  rt.teamTools.push(defineTool({
     name: 'delegate_work',
     description: 'Delegate a concrete task or specific question to another Bot on the team. By default, the final reply returns to the caller and closes the tracked work. Do not delegate back to a Bot already waiting on your work. In a group chat, set the "to" parameter to the exact name of one group member. Mentions in your group replies are for display only. In your own chat, use note_bot for silent updates, or cancel_work to stop open work. Never delegate thanks, acknowledgements, wrap-ups, or "收工/待命".',
     parameters: {
@@ -1373,6 +1396,14 @@ export function install(rt) {
         const parentWorkId = extCtx.isExternal
           ? extCtx.workId
           : (toUser ? undefined : (works[0] ?? rt.resolveWorkForSession?.(exec.agent?.id)?.workId))
+        // Ordinary delegation must stay within the caller's own permissions (issue 11);
+        // a hop that would reach capabilities the caller lacks is refused here, before
+        // any work row or inbox item exists. Cross-permission sharing goes through an
+        // explicit user rule (issue 12), never through plain delegate_work.
+        if (deliverTo !== 'user') {
+          const refusal = delegationAdmissionRefusal(rt, exec, sender, target)
+          if (refusal !== undefined) refuse(`Not sent: ${refusal}`)
+        }
         const imOrigin = !toUser && !extCtx.isExternal ? callerImOrigin(exec) : undefined
         const fromPart = extCtx.isExternal ? undefined : callerPart(exec).fromPart
         return dispatchDelegation({
@@ -2271,6 +2302,9 @@ export function install(rt) {
       if (sender === undefined) return 'Only Bots on the team can use post_to_group.'
       const { room, error } = pickRoom(args.group, self)
       if (error) return error
+      // Ordinary Bots may only post to groups they belong to. Broadcast is not
+      // an implicit membership grant (the tool description promises this).
+      if (!rt.isMain(self) && !room.members.includes(self)) return `You are not a member of "${room.name}" and cannot post there.`
       const member = !rt.isMain(self) && !rt.isAdminOf(room, self)
       const info = rt.live.get(exec.agent?.id)?.info
       if (info?.role === 'room' && info.roomId === room.id) return `You are speaking in "${room.name}" right now. Write your message as your reply. Mentions in your reply are for display only. Use delegate_work to assign work to group members.`
@@ -2419,8 +2453,9 @@ export function install(rt) {
       if (extOwner !== undefined && extOwner.role !== 'root') {
         return 'Sub-delegated external sessions cannot show config approval cards directly. Report back to your parent session.'
       }
-      if (rt.taskOwners?.has(sessionId)) {
-        return 'Background tasks cannot show config approval cards directly. Report back to your own chat so it can call propose_bot_config for the user.'
+      const taskOwner = rt.taskOwners?.get?.(sessionId)
+      if (taskOwner !== undefined && rt.groupOwners.get(sessionId) !== undefined) {
+        return 'Group background tasks cannot show config approval cards directly. Report back to your own chat so it can call propose_bot_config for the user.'
       }
       if (rt.groupOwners.get(sessionId) !== undefined) {
         return 'Config approval cards only work in your own chat.'
@@ -2428,8 +2463,10 @@ export function install(rt) {
       if (!extOwner && !rt.chatOwners.has(sessionId)) {
         return 'Only Bots on the team can use propose_bot_config.'
       }
+      // A background task session proposes on behalf of its owning Bot: its access
+      // approvals are delivered to the owning Bot's approval entry.
       const self = rt.selfOf(sessionId)
-      const caller = rt.botOf(self)
+      const caller = (taskOwner !== undefined ? rt.botOf(taskOwner.botId) : undefined) ?? rt.botOf(self)
       if (caller === undefined) return 'Only Bots on the team can use propose_bot_config.'
       const target = args?.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
       if (target === undefined) return `No Bot named ${args.bot}.`
@@ -2504,7 +2541,54 @@ export function install(rt) {
             after: cleaned,
           })
         }
+        // Permission v1: a request that only asks for explicit DSH selections (and adds
+        // only new IDs) becomes a merged, per-item access card. Full legacy dshAccess
+        // rewrites (inherit/null/reset/allow rules) are refused here and by the answer route.
+        if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined && changeKeys.length === 1) {
+          const rawAccess = rawChanges.dshAccess
+          const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
+          const currentSelected = Array.isArray(currentAccess.selected) ? currentAccess.selected : []
+          const shapeOk = isPlainObject(rawAccess) && Object.keys(rawAccess).every(key => key === 'selected' || key === 'mode')
+          if (!shapeOk || (rawAccess.mode !== undefined && rawAccess.mode !== 'restrict') || !Array.isArray(rawAccess.selected)) {
+            return 'Could not propose config change: DSH access changes must request explicit permissions. Pass changes.dshAccess.selected with the canonical IDs you need (mode "restrict"); inheritance or reset cannot be requested.'
+          }
+          // Denied capabilities stay denied: per-item requests for them are refused by
+          // the access-card path only for matching deny rules; other items remain allowed.
+          const deniedRequested = rawAccess.selected.filter(item => deniedByAccess(target, item))
+          if (deniedRequested.length > 0) {
+            return `Could not propose config change: ${deniedRequested.join(', ')} is denied for this Bot and cannot be requested.`
+          }
+          const unknownRequested = rawAccess.selected.filter(item => !parseGrantId(item))
+          if (unknownRequested.length > 0) {
+            return `Could not propose config change: dshAccess.selected must contain exact DSH selections (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>). Unsupported: ${unknownRequested.join(', ')}.`
+          }
+          const requestedIds = rawAccess.selected.map(item => parseGrantId(item).raw)
+          // Refuse requests that would silently drop existing selections: only additions are allowed.
+          const dropped = currentSelected.filter(id => !requestedIds.includes(id))
+          if (dropped.length > 0) {
+            return 'Could not propose config change: include your existing dshAccess.selected IDs; this tool only asks for additional permissions (it never revokes).'
+          }
+          const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
+          const result = await proposeAccessApproval(rt, {
+            target,
+            requestedBy: caller.id,
+            sessionId,
+            callId: exec.callId,
+            reason,
+            requested: requestedIds,
+            ownerBotId,
+            ...(taskOwner !== undefined ? { taskId: taskOwner.taskId } : {}),
+            isMain: rt.isMain(caller.id) === true,
+          })
+          if (!result.ok) return result.message
+          yieldTurn(exec, 'waiting_config_approval')
+          return result.message
+        }
         if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined) {
+          // A multi-field legacy proposal may still carry dshAccess for display and
+          // confirmation of the other fields, but it can never grant DSH access: the
+          // answer route refuses legacy dshAccess cards (bot/legacy-card). Only the
+          // explicit selection-only path above can request capabilities.
           const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
           const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess, { rt, current: currentAccess })
           diff.push({
@@ -4359,23 +4443,52 @@ export function install(rt) {
     const id = exec.agent?.session?.id ?? exec.agent?.id
     return evaluateBotToolExecution(id, exec)
   })
-  const scriptPolicyExecs = (globalThis[Symbol.for('ds-bot:script-policy-execs')] ??= new WeakSet())
   ctx.on('tools/pre-execute', async (exec, next) => {
     const id = exec.agent?.session?.id ?? exec.agent?.id
     if (!rt.isBotSession(id) && !isRoomRelaySession(id)) return next()
     const held = scoped.get(id)
     const isRelay = isRoomRelaySession(id)
-    const isScriptPolicy = scriptPolicyExecs.has(exec)
+    // Script wrappers are another way to invoke a tool, not a privilege
+    // escalation: evaluate the same fresh, strict policy as a direct call.
+    // The only remaining internal probe is a run_code host scan, which must
+    // still traverse the policy below if the Bot is allowed to run code.
     const decision = evaluateTool(rt, id, exec.name, {
       held,
       isRelay,
-      requireScoped: !isScriptPolicy && held !== undefined,
-      skipAllowlistCheck: isScriptPolicy || held === undefined,
+      requireScoped: held !== undefined,
+      skipAllowlistCheck: false,
     })
     if (!decision.allow) return { kind: 'deny', reason: decision.reason }
     const argRefusal = scheduleArgumentRefusal(id, exec)
     if (argRefusal !== undefined) return { kind: 'deny', reason: argRefusal }
+    if (isExecutionCandidate(exec.name) && exec.name !== 'run_code') {
+      const boundary = await executionBoundaryRefusal(rt, id, exec)
+      if (boundary !== undefined) return { kind: 'deny', reason: boundary }
+    }
+    const fileBoundary = rt.guard?.fileBoundaryRefusal
+    if (typeof fileBoundary === 'function') {
+      const refusal = await fileBoundary(id, exec)
+      if (refusal !== undefined) return { kind: 'deny', reason: refusal }
+    }
     return next()
+  })
+  // This last-mile wrapper rechecks execution under the host's actual dispatch
+  // path (including queued or rewritten calls and direct tool invocation).
+  ctx.on('tools/execute', async (exec, next) => {
+    const id = exec?.agent?.session?.id ?? exec?.agent?.id
+    if (!rt.isBotSession(id) && !isRoomRelaySession(id)) return next()
+    if (exec.name !== 'run_code') {
+      const refusal = await executionBoundaryRefusal(rt, id, exec)
+      if (refusal !== undefined) throw new Error(refusal)
+    }
+    if (typeof rt.guard?.fileBoundaryRefusal === 'function') {
+      const refusal = await rt.guard.fileBoundaryRefusal(id, exec)
+      if (refusal !== undefined) throw new Error(refusal)
+    }
+    const capture = captureSharedSummary(rt, id, exec.name)
+    const result = await next()
+    if (!exec.signal?.aborted) capture?.(result)
+    return result
   })
   // Host `dsh-plugin-manager` relies on `approveEscalation`, which returns early without
   // emitting `approval/request` when the session is already `danger-full-access`. Enforce

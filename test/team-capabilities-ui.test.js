@@ -188,9 +188,11 @@ test('legacy DSH snapshot uses catalogue exact selectedIds and never turns a par
     { id: 'dsh:mcp:unknown', name: 'unknown', kind: 'mcp', source: 'dsh', meta: { assignable: true }, assignedBots: [{ id: 'b1', mode: 'always', effective: true }] },
     { id: 'dsh:tool:denied', name: 'denied', kind: 'tool', source: 'dsh', meta: { assignable: true }, assignedBots: [{ id: 'b1', mode: 'denied', effective: false, selectedIds: ['dsh:tool:denied'] }] },
   ]
-  assert.deepEqual(legacyDshSelectedFromRows(rows, 'b1'), ['dsh:tool:search', 'dsh:mcp:partial:mcp__one'])
+  // Legacy history is never approval: the conversion starts from an empty selection,
+  // never from inherited rows (catalogue selectedIds included).
+  assert.deepEqual(legacyDshSelectedFromRows(rows, 'b1'), [])
   const converted = toggleDshSelection({ mode: 'inherit', deny: ['keep'] }, 'dsh:tool:extra', true, legacyDshSelectedFromRows(rows, 'b1'))
-  assert.deepEqual(converted.selected, ['dsh:tool:search', 'dsh:mcp:partial:mcp__one', 'dsh:tool:extra'])
+  assert.deepEqual(converted.selected, ['dsh:tool:extra'])
   assert.deepEqual(converted.deny, ['keep'])
   assert.deepEqual(toggleDshSelection(explicitAccess(['dsh:mcp:partial:mcp__one', 'dsh:tool:other']), 'dsh:mcp:partial', false).selected, ['dsh:tool:other'])
   assert.equal(sharedAssignmentMode(sharedRow('builtin-skill', 'builtin', 'skill')), 'catalog')

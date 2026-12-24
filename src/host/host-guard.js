@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VAULT_SHELL_TOOL } from './constants.js'
 import { within } from './folders.js'
+import { fileBoundaryRefusal, install as installFileBoundary } from './file-boundary.js'
 import { derivePrivacyLists } from './storage-manifest.js'
 
 const PRIVACY_LISTS = derivePrivacyLists()
@@ -4582,6 +4583,8 @@ function searchPatternTokenIndices(tokens) {
 }
 
 export function install(rt) {
+  // Bind the named file/delivery guards on rt.guard so tools/pre-execute can call them.
+  installFileBoundary(rt)
   const { ctx } = rt
 
   // A path as it is and as the file system resolves it, folded for comparing. realBeyond
@@ -6120,6 +6123,34 @@ export function install(rt) {
     }
   }
 
+  // Root Sessions (a Bot's own chat under its id, or a project Session the user
+  // opened) may work in the folder their own header names, by DSH's sandbox
+  // design. Their file tools outside the configured zone are still confined to
+  // that folder when it is a plain directory (not host data or a Bot folder).
+  async function openProjectOfRootSession(exec) {
+    const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+    const cwd = exec?.agent?.session?.header?.cwd
+    if (typeof sessionId !== 'string' || sessionId === '' || typeof cwd !== 'string' || cwd.trim() === '') return undefined
+    try {
+      if (typeof rt.isBotSession === 'function' && rt.isBotSession(sessionId)) {
+        // Only a Bot's own chat with no folder configured: its Session cwd is
+        // the folder DSH gave it, so its files are the Bot's files (a Bot or
+        // group with a configured folder stays governed by that folder).
+        const bot = rt.botOf?.(rt.selfOf?.(sessionId))
+        if (bot?.workDir !== undefined && bot.workDir !== null) return undefined
+        const groups = rt.groupOwners?.get?.(sessionId) ?? rt.taskOwners?.get?.(sessionId)
+        if (groups?.roomId !== undefined) return undefined
+        if (typeof rt.chatOf === 'function' && rt.chatOf(rt.selfOf?.(sessionId)) !== sessionId) return undefined
+      }
+      if (typeof rt.isFolder !== 'function') return undefined
+      const isDir = await rt.isFolder(cwd).catch(() => false)
+      if (!isDir) return undefined
+      // Host data is never an open project folder.
+      if (typeof rt.inData === 'function' && await rt.inData(cwd)) return undefined
+      return { cwd }
+    } catch { return undefined }
+  }
+
   async function guardPresentData(exec) {
     if (exec.name !== 'present' || typeof rt.inData !== 'function') return
     const paths = presentPathsOf(exec.arguments ?? {})
@@ -6438,6 +6469,17 @@ export function install(rt) {
         await guardPresentData(exec)
         await guardHostDataFiles(exec, execCache.memo, termCtx, execCache)
         await guardTier2Paths(exec, self, execCache.memo)
+        // File-zone (06) and delivery-recipient (07) boundary: the Session owner's
+        // authorized folders and the current group members decide every file tool
+        // and present call. A refusal here stops the call before the tool runs.
+        // A root Session working in its own open project folder (a Bot chat with
+        // no folder configured, or a user's project Session) keeps that folder
+        // as its zone: DSH opened the Session there; the boundary only adds the
+        // delivery-recipient check for it.
+        const boundaryRefusal = rt.guard?.fileBoundaryRefusal !== undefined
+          ? await rt.guard.fileBoundaryRefusal(self, exec)
+          : await fileBoundaryRefusal(rt, self, exec, await openProjectOfRootSession(exec))
+        if (boundaryRefusal !== undefined) throw new Error(boundaryRefusal)
       }
       if (termCtx?.uncertainCwdBlocked && hasGuardedScope) {
         throw new Error('Terminal working directory is unknown or untracked, so relative or cwd-dependent commands cannot be verified. Open a new terminal or run an absolute `cd <path>` first.')

@@ -1,6 +1,6 @@
 // In-chat config change approval card for `propose_bot_config`: renders a before -> after
 // diff, risk note, Approve & Apply / Reject actions, loading/error states, and settled badge.
-import { createElement as h, useId, useState } from 'react'
+import { createElement as h, useEffect, useId, useState } from 'react'
 import { ExternalOriginBadge, externalOriginInfo } from './approval-card.js'
 import { CheckIcon, LockIcon, WarnIcon } from './icons.js'
 import { BotMark } from './mark.js'
@@ -93,21 +93,123 @@ function ChangeDiffList({ changes }) {
       ))))
 }
 
-function SettledConfigProposal({ bot, targetBot, proposal, roster = null }) {
+const ACCESS_ITEM_STATE_LABEL = {
+  pending: 'Pending',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  expired: 'Expired',
+  revoked: 'Revoked',
+}
+
+function accessItemStateLabel(state) {
+  return t(ACCESS_ITEM_STATE_LABEL[state] ?? String(state ?? ''))
+}
+
+/** Draft selected item ids for an access card: every still-pending, approvable item starts checked. */
+function defaultItemSelection(proposal) {
+  const selected = {}
+  for (const item of Array.isArray(proposal?.accessItems) ? proposal.accessItems : []) {
+    if (!item || typeof item.id !== 'string') continue
+    selected[item.id] = item.state === 'pending' && item.sourceUnavailable !== true
+  }
+  return selected
+}
+
+function AccessItemList({ proposal, selected, onToggle, readOnly = false, busy = false }) {
+  const items = Array.isArray(proposal?.accessItems) ? proposal.accessItems : []
+  if (items.length === 0) return null
+  return h('ul', { className: 'bt-cfgp-items', 'data-access-items': '' },
+    items.map(item => {
+      const state = item.state ?? 'pending'
+      const pending = state === 'pending' && proposal.status === 'pending'
+      const unavailable = item.sourceUnavailable === true
+      const checked = pending && selected?.[item.id] === true && !unavailable
+      const canToggle = pending && !unavailable && !readOnly && !busy && typeof onToggle === 'function'
+      return h('li', {
+        key: item.id,
+        className: 'bt-cfgp-item',
+        'data-access-item': item.id,
+        'data-item-state': state,
+        'data-source-unavailable': unavailable ? 'true' : undefined,
+      },
+      pending
+        ? h('input', {
+          type: 'checkbox',
+          className: 'bt-cfgp-item-check',
+          checked,
+          disabled: !canToggle,
+          'aria-label': t('Approve {name}', { name: item.label || item.capability || item.id }),
+          onChange: event => onToggle?.(item.id, event.target.checked),
+        })
+        : null,
+      h('div', { className: 'bt-cfgp-item-copy' },
+        h('div', { className: 'bt-cfgp-item-title' },
+          h('span', { className: 'bt-cfgp-item-label' }, item.label || item.capability || item.id),
+          item.kind ? h('span', { className: 'bt-tag bt-cfgp-item-kind' }, String(item.kind)) : null,
+          !pending ? h('span', { className: 'bt-tag bt-cfgp-item-state', 'data-state': state }, accessItemStateLabel(state)) : null),
+        h('div', { className: 'bt-cfgp-item-meta' },
+          h('code', { className: 'bt-cfgp-item-cap' }, item.capability || item.id),
+          item.source ? h('span', { className: 'bt-cfgp-item-scope' }, item.source) : null,
+          item.scope ? h('span', { className: 'bt-cfgp-item-scope' }, item.scope) : null),
+        unavailable && pending
+          ? h('div', { className: 'bt-cfgp-item-note', role: 'note' }, t('This source cannot be verified right now, so it cannot be approved.'))
+          : null))
+    }))
+}
+
+function countPending(items) {
+  return (Array.isArray(items) ? items : []).filter(item => item && item.state === 'pending').length
+}
+
+function SettledConfigProposal({ bot, targetBot, proposal, roster = null, actions, readOnly = false }) {
   const [open, setOpen] = useState(false)
   const approved = proposal.status === 'approved'
-  const label = approved ? t('Config change approved') : t('Config change rejected')
+  const access = proposal.kind === 'access'
+  const partially = proposal.status === 'partially_approved'
+  const cancelled = proposal.status === 'cancelled'
+  const expired = proposal.status === 'expired' || cancelled
+  const settledLabel = approved ? t('Config change approved')
+    : partially ? t('Some permissions approved')
+      : cancelled ? t('Request cancelled')
+        : expired ? t('Request expired')
+          : t('Config change rejected')
+  const label = settledLabel
   const badge = approved
     ? h('span', { className: 'bt-q-check bt-cfgp-check', title: t('Approved') }, h(CheckIcon), ' ', t('Approved'))
-    : h('span', { className: 'bt-q-badge bt-cfgp-rejected' }, t('Rejected'))
+    : partially
+      ? h('span', { className: 'bt-q-badge bt-cfgp-partial' }, t('Partially approved'))
+      : h('span', { className: 'bt-q-badge bt-cfgp-rejected' }, expired ? t('Expired') : t('Rejected'))
   const displayBot = targetBot ?? bot
   const riskText = formatRiskNote(proposal)
+  const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
+  const canReopen = access && proposal.canReopen === true && !readOnly && typeof actions?.configProposalReopen === 'function'
+  const [reopenBusy, setReopenBusy] = useState(false)
+  const [reopenError, setReopenError] = useState('')
+  const [reopenNote, setReopenNote] = useState('')
+  const reopen = async () => {
+    if (reopenBusy || !canReopen) return
+    setReopenBusy(true)
+    setReopenError('')
+    setReopenNote('')
+    try {
+      const result = await actions.configProposalReopen(proposal.id, proposal.version)
+      if (result === false) throw new Error(t('The request could not be reopened.'))
+      if (result && typeof result === 'object' && result.reopened === false) {
+        // Nothing left to reopen (e.g. every item is already granted): this is informational.
+        setReopenNote(t('Nothing is left to ask for again.'))
+      }
+    } catch (failure) {
+      setReopenError(failure?.message || String(failure))
+    } finally {
+      setReopenBusy(false)
+    }
+  }
   return h(DeepView, {
     settled: true,
     wide: true,
     className: 'bt-cfgp bt-cfgp-done',
     ariaLabel: `${label} · ${displayBot?.name ?? proposal.botId}`,
-    dataAttrs: { 'data-status': proposal.status },
+    dataAttrs: { 'data-status': proposal.status, 'data-proposal-kind': proposal.kind ?? 'legacy' },
     icon: h('span', { className: 'bt-cfgp-who' }, h(BotMark, { bot: displayBot, size: 22 })),
     title: `${label} · ${displayBot?.name ?? proposal.botId}`,
     badge,
@@ -115,17 +217,141 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null }) {
     open,
     onToggle: () => setOpen(!open),
     showBody: open,
+    headerAction: canReopen ? h('button', {
+      type: 'button', className: 'bt-soft bt-soft-sm', disabled: reopenBusy, 'data-proposal-reopen': proposal.id,
+      onClick: (event) => { event?.stopPropagation?.(); void reopen() },
+    }, reopenBusy ? t('Reopening…') : t('Request again')) : null,
   },
   proposal.externalContext ? h(ExternalOriginBadge, { externalContext: proposal.externalContext, botId: proposal.botId, roster, className: 'bt-cfgp-ext' }) : null,
   proposal.reason ? h('div', { className: 'bt-cfgp-reason' }, proposal.reason) : null,
+  access ? h(AccessItemList, { proposal, readOnly: true }) : h(ChangeDiffList, { changes: proposal.changes }),
+  riskText ? h('div', { className: 'bt-cfgp-risk', role: 'note' }, h(WarnIcon), h('span', null, riskText)) : null,
+  canReopen || reopenError || reopenNote
+    ? h('div', { className: 'bt-cfgp-reopen' },
+      reopenNote ? h('div', { className: 'bt-cfgp-note', role: 'status' }, reopenNote) : null,
+      h(DeepViewActions, {
+        className: 'bt-cfgp-foot',
+        actions: canReopen ? [{
+          key: 'reopen',
+          label: reopenBusy ? t('Reopening…') : t('Request again'),
+          variant: 'secondary',
+          busy: reopenBusy,
+          disabled: reopenBusy,
+          onClick: () => { void reopen() },
+        }] : [],
+      }),
+      reopenError ? h('div', { className: 'bt-cfgp-error', role: 'alert' }, reopenError) : null)
+    : null)
+}
+
+/*
+ * Permission-v1 access card (`kind: 'access'`): one merged card per Bot and source scope.
+ * Each pending item can be decided on its own; approving sends only the selected item ids
+ * with the card `version` so a concurrent or stale decision cannot overwrite a newer one.
+ */
+function AccessProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+  const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
+  const [selected, setSelected] = useState(() => defaultItemSelection(proposal))
+  useEffect(() => {
+    setSelected(defaultItemSelection(proposal))
+  }, [proposal.id, proposal.version])
+  const { busy, error, run } = useCardAction(
+    (approve, ids) => {
+      hold()
+      return actions.configProposalAnswer(proposal.id, approve, { version: proposal.version, ...(ids ? { items: ids } : {}) })
+    },
+    { readOnly, formatError: raw => String(raw ?? '') },
+  )
+  const toggle = (id, on) => setSelected(previous => ({ ...previous, [id]: on }))
+  const chosen = items.filter(item => item.state === 'pending' && item.sourceUnavailable !== true && selected[item.id] === true).map(item => item.id)
+  const canSend = !readOnly && !busy
+  // Unchecking marks the items the user does NOT want: the reject action sends those
+  // explicitly unchecked pending items. With none unchecked it rejects the whole card.
+  const unselected = items.filter(item => item.state === 'pending' && item.sourceUnavailable !== true && selected[item.id] === false).map(item => item.id)
+  const rejectIds = unselected.length > 0 ? unselected : undefined
+  return h(DeepView, {
+    as: 'div',
+    wide: true,
+    className: 'bt-cfgp bt-cfgp-access',
+    ariaDescribedBy: noteId,
+    dataAttrs: { 'data-status': proposal.status, 'data-proposal-kind': 'access' },
+    onFocusCapture: hold,
+    onPointerDownCapture: hold,
+    icon: h('span', { className: 'bt-cfgp-who' }, h(BotMark, { bot: targetBot, size: 28 }), h('span', { className: 'bt-cfgp-lock' }, h(LockIcon))),
+    title: t('Permissions requested for {name}', { name: targetBot?.name ?? proposal.botId }),
+    detail: proposal.reason || null,
+    busy,
+    error,
+    footer: h(DeepViewActions, {
+      className: 'bt-cfgp-foot',
+      actions: [
+        {
+          key: 'reject',
+          label: rejectIds ? t('Reject {count}', { count: rejectIds.length }) : t('Reject all'),
+          variant: 'secondary',
+          disabled: !canSend,
+          onClick: () => { void run(false, rejectIds) },
+        },
+        {
+          key: 'approve',
+          label: chosen.length > 0 ? t('Approve {count}', { count: chosen.length }) : t('Approve selected'),
+          icon: h(CheckIcon),
+          variant: 'primary',
+          disabled: !canSend || chosen.length === 0,
+          busy,
+          onClick: () => { void run(true, chosen) },
+        },
+      ],
+    }),
+  },
+  proposal.externalContext ? h(ExternalOriginBadge, { externalContext: proposal.externalContext, botId: proposal.botId, roster, className: 'bt-cfgp-ext' }) : null,
+  h('div', { className: 'bt-cfgp-reason' }, t('Choose what to approve. Approved items stay active until you revoke them; rejected items are not asked again automatically.')),
+  h(AccessItemList, { proposal, selected, onToggle: toggle, readOnly, busy }))
+}
+
+function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, noteId }) {
+  const { busy, error, run } = useCardAction(
+    approve => actions.configProposalAnswer(proposal.id, approve),
+    { readOnly, formatError: raw => String(raw ?? '') },
+  )
+  const riskText = formatRiskNote(proposal)
+  return h(DeepView, {
+    as: 'div',
+    wide: true,
+    className: 'bt-cfgp bt-cfgp-legacy',
+    ariaDescribedBy: noteId,
+    dataAttrs: { 'data-status': proposal.status, 'data-proposal-kind': 'legacy' },
+    icon: h('span', { className: 'bt-cfgp-who' }, h(BotMark, { bot: targetBot, size: 28 }), h('span', { className: 'bt-cfgp-lock' }, h(LockIcon))),
+    title: t('Config change requested for {name}', { name: targetBot?.name ?? proposal.botId }),
+    detail: proposal.reason || null,
+    busy,
+    error,
+    footer: h(DeepViewActions, {
+      className: 'bt-cfgp-foot',
+      actions: [
+        { key: 'reject', label: t('Reject'), variant: 'secondary', disabled: readOnly || busy, onClick: () => { void run(false) } },
+        { key: 'approve', label: t('Approve & Apply'), variant: 'primary', disabled: true, title: t('This card cannot be approved') },
+      ],
+    }),
+  },
+  proposal.externalContext ? h(ExternalOriginBadge, { externalContext: proposal.externalContext, botId: proposal.botId, roster, className: 'bt-cfgp-ext' }) : null,
   h(ChangeDiffList, { changes: proposal.changes }),
-  riskText ? h('div', { className: 'bt-cfgp-risk', role: 'note' }, h(WarnIcon), h('span', null, riskText)) : null)
+  h('div', { className: 'bt-cfgp-legacy-note', role: 'note' }, h(WarnIcon), h('span', null, t('This older card changes the whole permission configuration and cannot be approved. The Bot needs to request each specific permission instead.'))),
+  riskText ? h('div', { className: 'bt-cfgp-risk', id: noteId, role: 'note' }, h(WarnIcon), h('span', null, riskText)) : null)
 }
 
 export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, inline = false, readOnly = false }) {
   const hold = useDockHold(sessionId, CARD_KIND, proposal.id, actions, inline)
   const noteId = useId()
   const targetBot = roster?.byId?.[proposal.botId] ?? bot
+  if (proposal.kind === 'access') {
+    if (proposal.status !== 'pending') return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
+    return h(AccessProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, hold, noteId })
+  }
+  if (proposal.kind === 'legacy') {
+    if (proposal.status !== 'pending') return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
+    return h(LegacyProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, noteId })
+  }
   const extOrigin = externalOriginInfo(proposal.externalContext, { botId: proposal.botId, roster })
   const targetName = extOrigin?.isSubDelegation && extOrigin.subBotName
     ? extOrigin.subBotName
@@ -138,7 +364,7 @@ export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, 
     { readOnly, formatError: raw => String(raw ?? '') },
   )
   if (proposal.status !== 'pending') {
-    return h(SettledConfigProposal, { bot, targetBot, proposal, roster })
+    return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
   }
   const decide = approve => {
     if (busy || readOnly) return
@@ -270,4 +496,23 @@ export const CONFIG_PROPOSAL_CSS = `
 .bt-cfgp-event{display:inline-flex;align-items:center;gap:5px}
 .bt-cfgp-foot .bt-q-btn,.bt-cfgp-foot .bt-q-submit{white-space:nowrap}
 .bt-cfgp-ext{margin:8px 14px 0}
+.bt-cfgp-items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.bt-cfgp-item{display:flex;align-items:flex-start;gap:10px;padding:8px 14px;border-top:.5px solid var(--bt-line)}
+.bt-cfgp-item-check{flex:none;margin-top:3px;accent-color:var(--bt-accent);width:16px;height:16px;cursor:pointer}
+.bt-cfgp-item-check:disabled{cursor:default;opacity:.5}
+.bt-cfgp-item-copy{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:2px}
+.bt-cfgp-item-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.bt-cfgp-item-label{font-size:13px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-cfgp-item-kind,.bt-cfgp-item-state{white-space:nowrap}
+.bt-cfgp-item-state[data-state="rejected"],.bt-cfgp-item-state[data-state="revoked"]{color:var(--bt-danger)}
+.bt-cfgp-item-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11.5px;line-height:16px;color:var(--bt-ink-3);overflow-wrap:anywhere}
+.bt-cfgp-item-cap{font-family:var(--bt-mono);font-size:11px;overflow-wrap:anywhere;max-width:100%}
+.bt-cfgp-item-scope{overflow-wrap:anywhere}
+.bt-cfgp-item-note{font-size:11.5px;line-height:16px;color:var(--bt-warn)}
+.bt-cfgp-legacy-note{display:flex;align-items:flex-start;gap:7px;margin:0 14px 10px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger);font-size:12px;line-height:17px}
+.bt-cfgp-legacy-note svg{flex:none;width:14px;height:14px;margin-top:1px}
+.bt-cfgp-reopen{display:flex;flex-direction:column;gap:6px}
+.bt-cfgp-note{padding:8px 14px 0;font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow-wrap:anywhere}
+.bt-cfgp-reopen .bt-cfgp-foot{display:flex;justify-content:flex-end;gap:8px;padding:8px 14px 10px}
+.bt-cfgp-error{padding:8px 14px 0;font-size:12px;line-height:17px;color:var(--bt-danger);overflow-wrap:anywhere}
 `

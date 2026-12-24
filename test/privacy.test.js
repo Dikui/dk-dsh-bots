@@ -46,7 +46,9 @@ async function start({ services = {}, privateBot = true, archives, memberPick = 
   const picked = join(root, 'picked')
   for (const dir of [team, project, diary, ...(memberPick ? [picked] : [])]) mkdirSync(dir, { recursive: true })
   writeFileSync(join(diary, 'notes.txt'), 'secret')
-  writeFileSync(join(home, 'state.json'), JSON.stringify(seed({ diary, privateBot, archives, picked: memberPick ? picked : undefined, openPart })))
+  const initialState = seed({ diary, privateBot, archives, picked: memberPick ? picked : undefined, openPart })
+  initialState.sharedDirs = [{ path: project, bots: ['b'], mode: 'write' }]
+  writeFileSync(join(home, 'state.json'), JSON.stringify(initialState))
   const previousHome = process.env.DSH_HOME
   process.env.DSH_HOME = dsh
 
@@ -215,6 +217,7 @@ test('guardSecretFiles allows text searches for secret-refs/secret-files in unre
   const repoDir = join(root, 'unrelated-repo')
   mkdirSync(join(repoDir, 'docs'), { recursive: true })
   writeFileSync(join(repoDir, 'README.md'), 'secret-refs and secret-files documentation\n')
+  rt.state.sharedDirs = [{ path: repoDir, bots: ['b'], mode: 'write' }]
   const workspaceDir = join(home, 'workspace')
   mkdirSync(workspaceDir, { recursive: true })
 
@@ -2431,7 +2434,9 @@ test('R5 hardening: streaming walkGlobSymlinks truncation, terminal lock cancel 
   ]) {
     mkdirSync(dir, { recursive: true })
   }
-  writeFileSync(join(home, 'state.json'), JSON.stringify(seed({ diary, privateBot: false })))
+  const r5state = seed({ diary, privateBot: false })
+  r5state.sharedDirs = [{ path: largeProject, bots: ['b'], mode: 'write' }]
+  writeFileSync(join(home, 'state.json'), JSON.stringify(r5state))
   writeFileSync(join(home, 'secrets.json'), JSON.stringify({ version: 1, secrets: [] }))
   writeFileSync(join(home, 'api-tokens.json'), JSON.stringify({ tokens: [] }))
   writeFileSync(join(home, 'chat-index.sqlite'), 'sqlite-placeholder')

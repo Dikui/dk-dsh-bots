@@ -19,6 +19,7 @@ import { botAccessRoutes } from './bot-access-policy.js'
 import { teamAvailabilityRoutes } from './team-availability.js'
 import { templateRoutes } from './templates.js'
 import { publicConfigProposal } from './tools.js'
+import { answerProposal, findConfigProposal, reopenProposal, publicProposalsView, serializeProposalOp } from './grant-approvals.js'
 
 const PROXY_HEADERS = [
   'forwarded',
@@ -190,7 +191,7 @@ export const INLINE_CHANNEL_ROUTES = Object.freeze([
   'goal-draft', 'goal-control', 'task-note', 'task-cancel',
   'stop-chat', 'dismiss-question', 'dismiss-view',
   'secret-set', 'secret-allow', 'secret-cancel', 'secret-update', 'secret-delete', 'secret-store', 'secret-unlock', 'secret-encrypt', 'secret-decrypt', 'secret-refresh-external',
-  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability',
+  'capability-save', 'capability-delete', 'capability-approve', 'bot-capability', 'extension-grants-decide',
   'schedules', 'schedule-enable', 'schedule-create', 'schedule-delete', 'schedule-pause',
   'memory-view', 'memory-ask', 'memory-pin', 'memory-tidy-undo', 'memory-dream', 'memory-import-legacy', 'memory-layer', 'memory-move', 'memory-forget', 'memory-clear', 'memory-history', 'memory-restore',
   'avatar', 'file-download', 'image',
@@ -686,9 +687,7 @@ export function install(rt) {
         || rt.isLocalAgentSession?.(rt.groupSecretSession(botId, request)) !== true)
         .map(request => request.answerPending === true ? { ...request, status: 'pending' } : request),
     ])),
-    configProposals: Object.fromEntries(Object.entries(state.configProposals ?? {}).map(([botId, list]) => [
-      botId, Array.isArray(list) ? list.map(publicConfigProposal).filter(Boolean) : [],
-    ])),
+    configProposals: publicProposalsView(state, publicConfigProposal),
     colors: [...COLORS, ...EXTRA_COLORS],
     models: rt.cachedCatalog(),
     defaultModel: rt.cachedDefault() ?? null,
@@ -720,6 +719,12 @@ export function install(rt) {
         ...(mediaTypes && mediaTypes.length > 0 ? { mediaTypes } : {}),
       }
     })(),
+    // Per-Bot extension grant review state (issue 05): approved members and
+    // pending discoveries, secret-free. Rides the state revision so a
+    // background syncPendingExtensions write refreshes the settings page.
+    extensionGrants: Object.fromEntries(Object.values(state.bots ?? {}).map(bot => [
+      bot.id, rt.extensionGrantSummary?.(bot.id) ?? { members: [], pending: [] },
+    ])),
     approvalReviews: rt.approvalReviewsView?.() ?? [],
     // False when config.memory turns memory off: no Memory row or panel.
     memory: Boolean(rt.memoryEnabled),
@@ -1253,9 +1258,36 @@ export function install(rt) {
         const proposalId = typeof body?.id === 'string' ? body.id.trim() : ''
         if (!proposalId) throw invalid('Proposal id is required')
         if (typeof body?.approve !== 'boolean') throw invalid('approve must be a boolean')
-        const run = configProposalAnswerQueue.then(() => applyConfigProposalAnswer(proposalId, body.approve))
-        configProposalAnswerQueue = run.catch(() => {})
-        return run
+        if (body?.items !== undefined && (!Array.isArray(body.items) || body.items.some(item => typeof item !== 'string'))) {
+          throw invalid('items must be an array of item ids')
+        }
+        if (body?.version !== undefined && !(typeof body.version === 'number' && Number.isInteger(body.version) && body.version >= 1)) {
+          throw invalid('version must be a positive integer')
+        }
+        const answerLegacy = ({ proposal, body: raw }) => {
+          const run = configProposalAnswerQueue.then(() => applyConfigProposalAnswer(proposal.id, raw.approve))
+          configProposalAnswerQueue = run.catch(() => {})
+          return run
+        }
+        const found = findConfigProposal(state, proposalId)
+        const lockId = found?.proposal?.botId ?? found?.ownerBotId ?? proposalId
+        const runIt = () => answerProposal(rt, { body: { ...body, id: proposalId }, answerLegacy })
+        return serializeProposalOp(`p|${lockId}`, runIt)
+      },
+    },
+    'bot-config-proposal-reopen': {
+      readOnly: false,
+      handler: async ({ body }) => {
+        await rt.load()
+        const proposalId = typeof body?.id === 'string' ? body.id.trim() : ''
+        if (!proposalId) throw invalid('Proposal id is required')
+        if (body?.version !== undefined && !(typeof body.version === 'number' && Number.isInteger(body.version) && body.version >= 1)) {
+          throw invalid('version must be a positive integer')
+        }
+        const found = findConfigProposal(state, proposalId)
+        const lockId = found?.proposal?.botId ?? found?.ownerBotId ?? proposalId
+        const runIt = () => reopenProposal(rt, { id: proposalId, version: body?.version })
+        return serializeProposalOp(`p|${lockId}`, runIt)
       },
     },
   })
@@ -2122,8 +2154,9 @@ export function install(rt) {
         case 'capability-delete':
         case 'capability-approve':
         case 'bot-capability':
+        case 'extension-grants-decide':
           await rt.load()
-          return ok(await rt.capabilityEndpoint(endpoint, body))
+          return ok(await rt.capabilityEndpoint(endpoint, body, { readOnly }))
         case 'schedules':
         case 'schedule-enable':
         case 'schedule-create':

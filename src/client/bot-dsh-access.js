@@ -219,6 +219,8 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
 
   useEffect(() => {
     setOptimistic(null)
+    setDescribed(describeData)
+    setError('')
   }, [botId, propKey])
 
   useEffect(() => {
@@ -258,7 +260,11 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
     if (typeof actions?.updateBot !== 'function') return
     setBusy(true)
     try {
-      const work = actions.updateBot(bot.id, { dshAccess: normalized })
+      // Carry the revision the snapshot was built against so a concurrent grant decision
+      // fails with a stale error instead of being overwritten by this legacy editor.
+      const revision = Number.isInteger(described?.dshAccessRevision) ? described.dshAccessRevision : undefined
+      const patch = revision === undefined ? { dshAccess: normalized } : { dshAccess: normalized, dshAccessExpectedRevision: revision }
+      const work = actions.updateBot(bot.id, patch)
       const ok = run ? await run(work) : await work
       if (ok === false) throw new Error(t('Could not update DSH access settings.'))
       if (describeData === null && typeof actions.describeBot === 'function') {

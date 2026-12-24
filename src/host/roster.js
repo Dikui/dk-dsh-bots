@@ -10,6 +10,7 @@ import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
 import { DEFAULT_NEW_BOT_DSH_ACCESS, bumpBotSessionEpochs, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
+import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 
@@ -460,6 +461,9 @@ export function install(rt) {
     const normalizedDshAccess = dshAccess === undefined || dshAccess === null
       ? normalizeDshAccess(DEFAULT_NEW_BOT_DSH_ACCESS)
       : validateDshAccessInput(dshAccess, { rt })
+    // New selections are grants: each selected ID must have a live, verifiable
+    // source and scope before it can be stored as approved.
+    const initialGrants = prepareGrantUpdate(rt, { grantRecords: [], pendingLegacyIds: [] }, normalizedDshAccess, { requireVerification: true })
     let validatedPermission
     if (permission !== undefined && permission !== null && permission !== '') {
       if (typeof permission !== 'string') throw new Error('permission must be a string preset name')
@@ -521,6 +525,8 @@ export function install(rt) {
         ...(resolvedSecId ? { sectionId: resolvedSecId } : {}),
         ...(validatedPermission !== undefined ? { permission: validatedPermission } : {}),
         ...(normalizedDshAccess !== undefined ? { dshAccess: normalizedDshAccess } : {}),
+        ...(normalizedDshAccess !== undefined ? { grantRecords: initialGrants.records } : {}),
+        dshAccessRevision: 0,
         ...(externalAccess !== undefined ? { externalAccess: asExternal } : {}),
         instructions: String(instructions).trim(),
         createdAt: Date.now(),
@@ -721,7 +727,7 @@ export function install(rt) {
     })
   }
 
-  async function updateBotUnlocked(id, patch, actorId, fromSessionId) {
+  async function updateBotUnlockedWithNoLock(id, patch, actorId, fromSessionId) {
     const bot = liveBot(id)
     if (bot === undefined) throw new Error('Unknown Bot')
     const checkAccess = () => {}
@@ -738,9 +744,24 @@ export function install(rt) {
     if (patch.dshAccess !== undefined && patch.dshAccess !== null && (typeof patch.dshAccess !== 'object' || Array.isArray(patch.dshAccess))) {
       throw new Error('dshAccess must be an object or null')
     }
+    if (patch.dshAccessExpectedRevision !== undefined
+      && !(typeof patch.dshAccessExpectedRevision === 'number' && Number.isInteger(patch.dshAccessExpectedRevision) && patch.dshAccessExpectedRevision >= 0)) {
+      throw new Error('dshAccessExpectedRevision must be a non-negative integer')
+    }
     const dshAccessPick = patch.dshAccess === undefined ? undefined
       : patch.dshAccess === null ? null
         : normalizeDshAccess(patch.dshAccess, { rt })
+    const currentDshRevision = () => (Number.isInteger(bot.dshAccessRevision) && bot.dshAccessRevision >= 0 ? bot.dshAccessRevision : 0)
+    const revisionConflict = () => Object.assign(
+      new Error('DSH access changed since it was loaded; reload and try again'),
+      { code: 'bot/conflict', status: 409 },
+    )
+    const checkDshAccessRevision = () => {
+      if (patch.dshAccessExpectedRevision !== undefined && currentDshRevision() !== patch.dshAccessExpectedRevision) {
+        throw revisionConflict()
+      }
+    }
+    checkDshAccessRevision()
     // Guard tool calls from older clients; user-supplied legacy picks are ignored.
     if (patch.agentPreset !== undefined && actorId !== undefined) {
       throw new Error(`Only the user can choose the agent preset of ${bot.name}`)
@@ -852,7 +873,8 @@ export function install(rt) {
       const snapshotKeys = [
         'name', 'mentionNames', 'role', 'instructions', 'color', 'avatar',
         'permission', 'model', 'appliedModel', 'effort', 'sectionId',
-        'workDir', 'extraDirs', 'dshAccess', 'externalAccess', 'pinned', 'pinOrder', 'blocked',
+        'workDir', 'extraDirs', 'dshAccess', 'grantRecords', 'pendingLegacyIds', 'dshAccessRevision',
+        'externalAccess', 'pinned', 'pinOrder', 'blocked',
       ]
       const botSnapshot = {}
       const writtenSnapshot = {}
@@ -870,6 +892,7 @@ export function install(rt) {
       let modelChanged = false
       let moved = false
       let dshAccessChanged = false
+      let grantStateChanged = false
       let externalAccessClosed = false
       let renamedRooms = []
       let roomNamesBefore = []
@@ -923,8 +946,76 @@ export function install(rt) {
           const prevDshAccess = bot.dshAccess === undefined ? undefined : JSON.stringify(normalizeDshAccess(bot.dshAccess))
           const nextDshAccess = dshAccessPick === null ? undefined : JSON.stringify(dshAccessPick)
           dshAccessChanged = prevDshAccess !== nextDshAccess
-          if (dshAccessPick === null) delete bot.dshAccess
-          else bot.dshAccess = dshAccessPick
+          // Verify new grants against live sources right before writing; unchanged
+          // approved items are kept without re-signing.
+          let grants
+          if (dshAccessPick === null) {
+            grants = { records: [], pendingLegacyIds: [], changed: true }
+          } else {
+            try {
+              const approved = Array.isArray(patch.dshAccessApprovedGrants)
+                ? patch.dshAccessApprovedGrants
+                : []
+              const approvedById = new Map()
+              for (const record of approved) {
+                if (!record || typeof record !== 'object' || typeof record.id !== 'string' || typeof record.identity !== 'string') {
+                  throw Object.assign(new Error('Approved grants must carry an id and identity.'), { code: 'grant/invalid' })
+                }
+                approvedById.set(record.id, record)
+              }
+              // Approval records are only valid when they are not already stored;
+              // an approval replaces a pending record (a real change).
+              const existingRecords = Array.isArray(bot.grantRecords) ? bot.grantRecords : []
+              const base = approved.length > 0
+                ? { ...bot, grantRecords: existingRecords.map(record => ({ ...record })) }
+                : bot
+              if (approved.length > 0) {
+                for (const [id, record] of approvedById) {
+                  // An approval is valid only for an ID that is being selected and
+                  // whose identity matches the live source/scope right now.
+                  if (!dshAccessPick.selected.includes(id)) {
+                    throw Object.assign(new Error(`Approved grant ${id} is not selected.`), { code: 'grant/invalid' })
+                  }
+                  const live = liveGrantIdentity(rt, id)
+                  if (live === undefined || live !== record.identity) {
+                    throw Object.assign(new Error(`The source or scope of ${id} cannot be verified right now.`), { code: 'bot/refused' })
+                  }
+                  const idx = base.grantRecords.findIndex(item => item?.id === id)
+                  const next = {
+                    id,
+                    kind: parseGrantId(id)?.kind,
+                    identity: record.identity,
+                    grantVersion: typeof record.grantVersion === 'number' ? record.grantVersion : 1,
+                    approvedAt: typeof record.approvedAt === 'number' ? record.approvedAt : Date.now(),
+                  }
+                  if (idx >= 0) base.grantRecords[idx] = next
+                  else base.grantRecords.push(next)
+                }
+                base.pendingLegacyIds = (Array.isArray(bot.pendingLegacyIds) ? bot.pendingLegacyIds : []).filter(id => !approvedById.has(id))
+              }
+              const prepared = prepareGrantUpdate(rt, base, dshAccessPick, { requireVerification: true })
+              const approvalChanged = approved.length > 0 && approvedById.size > 0
+              grants = approvalChanged ? { ...prepared, changed: true } : prepared
+            } catch (error) {
+              if (error?.code === 'grant/unverifiable') error.code = 'bot/refused'
+              throw error
+            }
+          }
+          // Final revision check right before the write, so a stale card or a
+          // concurrent update cannot overwrite a later decision.
+          checkDshAccessRevision()
+          if (dshAccessPick === null) {
+            delete bot.dshAccess
+          } else {
+            bot.dshAccess = dshAccessPick
+          }
+          bot.grantRecords = grants.records
+          if (grants.pendingLegacyIds.length > 0) bot.pendingLegacyIds = grants.pendingLegacyIds
+          else delete bot.pendingLegacyIds
+          if (dshAccessChanged || grants.changed) {
+            bot.dshAccessRevision = currentDshRevision() + 1
+            grantStateChanged = true
+          }
         }
         if (patch.externalAccess !== undefined) {
           if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
@@ -978,7 +1069,7 @@ export function install(rt) {
           reason: `External access was turned off for ${bot.name}.`,
         })
       }
-      if (dshAccessChanged) {
+      if (dshAccessChanged || grantStateChanged) {
         bumpBotSessionEpochs(rt, [id], 'dsh-access-changed')
         rt.reapplyToolMasks?.()
         if (typeof rt.syncBotSkillsScope === 'function' && typeof rt.resolveLiveAgent === 'function') {
@@ -1030,6 +1121,11 @@ export function install(rt) {
 
   function updateBot(id, patch, actorId, fromSessionId) {
     return withBotLock(id, () => updateBotUnlocked(id, patch, actorId, fromSessionId))
+  }
+  // Same as updateBot, without taking the Bot lock: approval flows that already hold
+  // it commit their delta atomically with the revision check.
+  function updateBotUnlocked(id, patch, actorId, fromSessionId) {
+    return updateBotUnlockedWithNoLock(id, patch, actorId, fromSessionId)
   }
 
   // Serialize all sidebar layout mutations (flags, sections, section-order, pin-order)

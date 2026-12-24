@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildTeamCapabilities } from '../src/host/team-capabilities.js'
+import { grantIdentity } from '../src/host/grant-records.js'
 
 const SECRET = `${crypto.randomUUID()}`
 const order = rows => {
@@ -117,7 +118,17 @@ function fixture(overrides = {}) {
     ctx,
     teamTools: tools.filter(def => def.name === 'list_capabilities'),
     isMainBot: id => id === 'legacy-inherit',
+    isBotSession: id => id === 'selected' || id === 'legacy-partial',
+    selfOf: id => id,
+    botOf: id => state.bots[id],
   }
+  // Give the selected fixture real, deterministic identities; legacy rules give nothing.
+  rt.toolSources = name => tools.some(t => t.name === name) ? { pluginId: 'fixture', version: '1', fingerprint: 'fixture' } : undefined
+  rt.skillSources = name => skills.some(t => t.name === name) ? { package: 'fixture', version: '1' } : undefined
+  rt.mcpSources = server => ['docs', 'partial', 'off', 'gone'].includes(server) ? { server, fingerprint: 'fixture' } : undefined
+  const bot = state.bots.selected
+  bot.grantRecords = bot.dshAccess.selected.map(id => ({ id, kind: id.split(':')[1], identity: grantIdentity(rt, id) })).filter(r => r.identity)
+  bot.pendingLegacyIds = bot.dshAccess.selected.filter(id => !bot.grantRecords.some(r => r.id === id))
   // Built-ins are merged by the host library view; add them for this unit fixture.
   return { rt, tools }
 }
@@ -240,27 +251,26 @@ test('DSH tools, skills, plugins and pause controls reflect isolation boundaries
   assert.equal(lookup.description.includes(SECRET), false)
   assert.equal(lookup.description.includes('\n'), false)
   const lookupLegacy = lookup.assignedBots.find(bot => bot.id === 'legacy-inherit')
-  assert.equal(lookupLegacy.mode, 'inherit')
-  assert.equal(lookupLegacy.effective, false)
-  assert.deepEqual(lookupLegacy.blockedReasons, ['team-disabled'])
-  assert.deepEqual(lookupLegacy.selectedIds, ['dsh:tool:lookup'])
+  assert.equal(lookupLegacy, undefined, 'legacy inheritance is no longer a grant')
+  const lookupPartial = lookup.assignedBots.find(bot => bot.id === 'legacy-partial')
+  assert.equal(lookupPartial, undefined, 'legacy allow is no longer a grant')
   const lookupSelected = lookup.assignedBots.find(bot => bot.id === 'selected')
   assert.equal(lookupSelected.mode, 'selected')
   assert.equal(lookupSelected.effective, false)
   assert.deepEqual(lookupSelected.blockedReasons, ['team-disabled'])
-  assert.equal(lookup.assignedBotIds.includes('legacy-partial'), true, 'legacy allow alone can grant')
-  assert.equal(byId.get('dsh:tool:plugin_manager').assignedBotIds.includes('legacy-inherit'), true)
+  assert.equal(lookup.assignedBotIds.includes('legacy-partial'), false, 'legacy allow alone cannot grant')
+  assert.equal(byId.get('dsh:tool:plugin_manager').assignedBotIds.includes('legacy-inherit'), false)
   assert.equal(byId.get('dsh:tool:schedule_create').assignedBotIds.includes('legacy-inherit'), false, 'restricted legacy tools are not inherited')
   assert.equal(byId.get('dsh:tool:schedule_create').assignedBots.find(bot => bot.id === 'selected').effective, true)
 
   const workspace = byId.get('dsh:tool:write')
-  assert.equal(workspace.status, 'active')
-  assert.equal(workspace.isolatable, false)
+  assert.equal(workspace.status, 'blocked')
+  assert.equal(workspace.isolatable, true)
   assert.equal(workspace.readOnly, true)
-  assert.equal(workspace.teamDisabled, false, 'workspace tools are required and cannot be paused')
-  assert.equal(workspace.teamKind, undefined)
-  assert.equal(workspace.meta.assignable, false)
-  assert.deepEqual(workspace.meta.reasons, ['always-available'])
+  assert.equal(workspace.teamDisabled, true)
+  assert.equal(workspace.teamKind, 'tool')
+  assert.equal(workspace.meta.assignable, true)
+  assert.deepEqual(workspace.meta.reasons, ['team-disabled'])
   assert.deepEqual(workspace.assignedBots, [])
 
   for (const name of ['ask_user_question', 'subagent', 'job_list']) {
@@ -279,8 +289,9 @@ test('DSH tools, skills, plugins and pause controls reflect isolation boundaries
   assert.equal(guide.teamName, 'guide')
   assert.equal(guide.isolatable, true)
   assert.equal(guide.description, 'Guide with whitespace')
-  assert.equal(guide.assignedBots.find(bot => bot.id === 'legacy-inherit').effective, false)
+  assert.equal(guide.assignedBots.find(bot => bot.id === 'legacy-inherit'), undefined)
   assert.equal(guide.assignedBots.find(bot => bot.id === 'selected').effective, false)
+  assert.ok(guide.assignedBots.find(bot => bot.id === 'selected').blockedReasons.includes('team-disabled'))
   assert.equal(guide.assignedBotIds.includes('legacy-partial'), false, 'restrict mode does not inherit DSH skills')
   assert.equal(byId.get('dsh:skill:hidden').status, 'missing', 'hidden runtime skill referenced by selection stays revocable')
   assert.equal(byId.has('dsh:skill:custom-skill'), false)
@@ -318,35 +329,26 @@ test('DSH MCP: legacy partial grants yield exact snapshots, selection and team p
     id: 'selected', name: 'Selected Bot', isMain: false, mode: 'selected', effective: false,
     blockedReasons: ['team-disabled'], selectedIds: ['dsh:mcp:docs:mcp__docs__search'],
   })
-  assert.deepEqual(docs.assignedBots.find(bot => bot.id === 'legacy-inherit').selectedIds,
-    ['dsh:mcp:docs:mcp__docs__fetch', 'dsh:mcp:docs:mcp__docs__search'])
+  assert.equal(docs.assignedBots.find(bot => bot.id === 'legacy-inherit'), undefined)
 
   const partial = byId.get('dsh:mcp:partial')
   assert.equal(partial.teamDisabled, false)
   const partialLegacy = partial.assignedBots.find(bot => bot.id === 'legacy-partial')
-  assert.equal(partialLegacy.effective, true, 'mode restrict + allow grants only the allowed runtime tool')
-  assert.deepEqual(partialLegacy.selectedIds, ['dsh:mcp:partial:mcp__partial__one'],
-    'initial selection snapshot must not widen to the whole server')
-  assert.deepEqual(partial.assignedBots.find(bot => bot.id === 'legacy-inherit').selectedIds,
-    ['dsh:mcp:partial:mcp__partial__one', 'dsh:mcp:partial:mcp__partial__two'])
+  assert.equal(partialLegacy, undefined, 'legacy allow cannot grant')
   assert.deepEqual(partial.assignedBots.find(bot => bot.id === 'selected'), {
     id: 'selected', name: 'Selected Bot', isMain: false, mode: 'selected', effective: true,
     selectedIds: ['dsh:mcp:partial:mcp__partial__one'],
   })
-  assert.equal(partialLegacy.mode, 'inherit')
 
   const off = byId.get('dsh:mcp:off')
-  assert.equal(off.assignedBotIds.includes('legacy-inherit'), true)
-  assert.deepEqual(off.assignedBots.find(bot => bot.id === 'legacy-inherit').selectedIds,
-    ['dsh:mcp:off:mcp__off__one', 'dsh:mcp:off:mcp__off__two'])
-  assert.equal(off.assignedBots.find(bot => bot.id === 'legacy-inherit').effective, true)
+  assert.equal(off.assignedBotIds.includes('legacy-inherit'), false)
   // The selected Bot explicitly selected only off__one, which its deny blocks.
   // The legacy allow off__two must not leak into an explicit selection.
   const offSelected = off.assignedBots.find(bot => bot.id === 'selected')
   assert.equal(offSelected.effective, false)
   assert.deepEqual(offSelected.blockedReasons, ['bot-denied'])
   assert.deepEqual(offSelected.selectedIds, ['dsh:mcp:off:mcp__off__one'])
-  assert.equal(partial.assignedBotIds.includes('legacy-partial'), true)
+  assert.equal(partial.assignedBotIds.includes('legacy-partial'), false)
   assert.equal(off.assignedBotIds.includes('legacy-partial'), false)
 })
 
@@ -379,7 +381,7 @@ test('missing selected DSH references are read-only revocable placeholders, not 
     const rel = row.assignedBots[0]
     assert.equal(rel.mode, 'selected')
     assert.equal(rel.effective, false)
-    assert.deepEqual(rel.blockedReasons, ['missing'])
+    assert.ok(rel.blockedReasons.includes('missing'))
     assert.ok(rel.selectedIds.length > 0)
     for (const selectedId of rel.selectedIds) assert.equal(typeof selectedId, 'string')
   }

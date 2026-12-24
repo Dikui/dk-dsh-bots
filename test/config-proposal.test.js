@@ -449,7 +449,31 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   }, { sessionId: 'b1', callId: 'c-approve' })
 
   const proposal = rt.state.configProposals.b1[0]
-  const res1 = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  // Permission v1: a legacy full-config card that includes dshAccess can never be approved
+  // (it would grant DSH access). Rejecting it still settles the card without changes.
+  const refused = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.error.code, 'bot/legacy-card')
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.equal(proposal.status, 'pending')
+  const rejectedLegacy = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: false })
+  assert.equal(rejectedLegacy.ok, true)
+  assert.equal(rejectedLegacy.value.proposal.status, 'rejected')
+  assert.equal(rt.botOf('b1').permission, 'read-only')
+
+  // A config-only proposal keeps the normal confirmation flow.
+  await execTool({
+    reason: 'Grant workspace and secrets',
+    changes: {
+      permission: 'workspace-write',
+      workDir: altDir,
+      extraDirs: [extraDir],
+      secrets: { grant: ['GITHUB_TOKEN'], revoke: ['SHARED_KEY'] },
+    },
+  }, { sessionId: 'b1', callId: 'c-approve-config' })
+  const proposal2 = rt.state.configProposals.b1[1]
+  const res1 = await callChannel('bot-config-proposal-answer', { id: proposal2.id, approve: true })
   assert.equal(res1.ok, true)
   assert.equal(res1.value.alreadySettled, false)
   assert.equal(res1.value.applied, true)
@@ -460,14 +484,14 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(b1.permission, 'workspace-write')
   assert.equal(b1.workDir, altDir)
   assert.deepEqual(b1.extraDirs, [extraDir])
-  assert.deepEqual(b1.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] })
+  assert.deepEqual(b1.dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
   assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1', 'b1'])
   assert.deepEqual(secrets.get('SHARED_KEY').scope, ['m1'])
 
   const persisted = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
   assert.equal(persisted.bots.b1.permission, 'workspace-write')
   assert.equal(persisted.bots.b1.workDir, altDir)
-  assert.equal(persisted.configProposals.b1[0].status, 'approved')
+  assert.equal(persisted.configProposals.b1.find(entry => entry.id === proposal2.id).status, 'approved')
 
   // Masks, prompt epochs, folder follow, and secret updates fired.
   assert.equal(calls.reapplyToolMasks, 1)
@@ -477,7 +501,7 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(calls.permissionApplied.some(e => e.botId === 'b1' && e.wanted === 'workspace-write'), true)
 
   // Repeated approve or reject is a safe idempotent no-op.
-  const res2 = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
+  const res2 = await callChannel('bot-config-proposal-answer', { id: proposal2.id, approve: true })
   assert.equal(res2.ok, true)
   assert.equal(res2.value.alreadySettled, true)
   assert.equal(res2.value.applied, false)
@@ -485,7 +509,7 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(calls.reapplyToolMasks, 1)
   assert.equal(calls.secretUpdates.length, 2)
 
-  const res3 = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: false })
+  const res3 = await callChannel('bot-config-proposal-answer', { id: proposal2.id, approve: false })
   assert.equal(res3.ok, true)
   assert.equal(res3.value.alreadySettled, true)
   assert.equal(res3.value.applied, false)

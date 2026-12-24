@@ -1,6 +1,8 @@
 import { mergeCapabilityLibrary } from './capabilities.js'
 import { serviceOf } from './services.js'
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
+import { effectiveDshAccess, globalToolIdentity, globalToolIds } from './bot-access-policy.js'
+import { effectiveGrantIds } from './grant-records.js'
 
 // A catalog entry is a read-only projection. Never spread library items, Bot
 // records, DSH tool definitions or plugin inventory rows into the response:
@@ -67,7 +69,7 @@ function rosterOf(rt) {
   return sortBots(bots)
 }
 
-function botPolicy(bot) {
+function botPolicy(rt, bot) {
   const raw = bot.dshAccess && typeof bot.dshAccess === 'object' && !Array.isArray(bot.dshAccess) ? bot.dshAccess : {}
   const deny = strings(raw.deny, true)
   const allow = strings(raw.allow, true)
@@ -79,7 +81,11 @@ function botPolicy(bot) {
     allow,
     ...(selectedPresent ? { selected: strings(raw.selected) } : {}),
   }
-  return { access, deny, allow, selectedPresent }
+  const effective = effectiveDshAccess(rt, bot)
+  const selected = new Set(effectiveGrantIds(rt, bot))
+  const recorded = new Set(selectedPresent ? strings(raw.selected) : [])
+  const global = new Set(globalToolIds(rt))
+  return { access, effective, selected, recorded, global, deny, allow, selectedPresent, bot }
 }
 
 function attachmentsOf(bot) {
@@ -172,7 +178,7 @@ export async function buildTeamCapabilities(rt) {
   const teamDisabledSkills = new Set(strings(team.disabledSkills))
   const teamDisabledMcpServers = new Set(strings(team.disabledMcpServers))
   const bots = rosterOf(rt)
-  const policies = new Map(bots.map(bot => [bot.id, botPolicy(bot.record)]))
+  const policies = new Map(bots.map(bot => [bot.id, botPolicy(rt, bot.record)]))
   const attachments = new Map(bots.map(bot => [bot.id, attachmentsOf(bot.record)]))
   const rows = []
   const assignments = new Map()
@@ -365,16 +371,13 @@ export async function buildTeamCapabilities(rt) {
     }
 
     const conflicts = new Set([...policy.HARD_CONFLICT_TOOLS, ...UNOWNED_CONFLICT_TOOLS])
-    const workspace = new Set(policy.WORKSPACE_TOOLS)
     const matchesPattern = (name, pattern) => policy.matchesToolPattern(name, pattern)
     const botDenies = (bp, name) => bp.deny.some(pattern => matchesPattern(name, pattern))
-    const botAllows = (bp, name) => bp.allow.some(pattern => matchesPattern(name, pattern))
     for (const name of [...hostTools.keys()].sort(compare)) {
       const isConflict = conflicts.has(name) || name.startsWith('subagent')
-      const isWorkspace = workspace.has(name)
-      const pausable = !isConflict && !isWorkspace
+      const pausable = !isConflict
       const paused = pausable && teamDisabledTools.has(name)
-      const reasons = [...(isConflict ? ['hard-conflict'] : isWorkspace ? ['always-available'] : []), ...(paused ? ['team-disabled'] : [])]
+      const reasons = [...(isConflict ? ['hard-conflict'] : []), ...(paused ? ['team-disabled'] : [])]
       const row = {
         id: `dsh:tool:${name}`,
         name,
@@ -395,28 +398,23 @@ export async function buildTeamCapabilities(rt) {
           reasons,
         },
         ...(pausable ? { teamKind: 'tool', teamName: name } : {}),
+        globalEligible: !isConflict && !teamToolNames.has(name) && policy.globalToolIdentity(rt, `dsh:tool:${name}`) !== undefined,
+        globalIdentity: policy.globalToolIdentity(rt, `dsh:tool:${name}`) ?? '',
+        globalAllowed: globalToolIds(rt).includes(`dsh:tool:${name}`),
       }
       addRow(row)
       if (!pausable) continue
       for (const bot of bots) {
         const bp = policies.get(bot.id)
-        if (bp.selectedPresent) {
-          const selected = policy.selectedToolNamesOf(bp.access)
-          if (!selected.has(name)) continue
-          const blockers = []
-          if (paused) blockers.push('team-disabled')
-          if (botDenies(bp, name)) blockers.push('bot-denied')
-          remember(row, relation(bot, 'selected', blockers, { selectedIds: [row.id] }))
-        } else {
-          if (botDenies(bp, name)) continue
-          const restrictedLegacy = UNOWNED_RESTRICTED_TOOLS.includes(name)
-          const granted = botAllows(bp, name) || (bp.access.mode === 'inherit' && !restrictedLegacy)
-          if (!granted) continue
-          remember(row, relation(bot, 'inherit', paused ? ['team-disabled'] : [], { selectedIds: [row.id] }))
-        }
+        const id = `dsh:tool:${name}`
+        if (!bp.selected.has(id) && !bp.recorded.has(id) && !bp.global.has(id)) continue
+        const blockers = []
+        if (paused) blockers.push('team-disabled')
+        if (botDenies(bp, name)) blockers.push('bot-denied')
+        if (bp.recorded.has(id) && !bp.selected.has(id)) blockers.push('grant-unverified')
+        remember(row, relation(bot, bp.recorded.has(id) ? 'selected' : 'global', blockers, { selectedIds: [id] }))
       }
     }
-
     // DSH skills are loaded through the single `skill` host tool; each row is
     // one independently selectable/pausable skill. Saved capabilities shadow a
     // built-in of the same name, but never a DSH skill with its own identity.
@@ -458,17 +456,14 @@ export async function buildTeamCapabilities(rt) {
       for (const bot of bots) {
         const bp = policies.get(bot.id)
         if (bp.selectedPresent) {
-          const selected = policy.selectedSkillNamesOf(bp.access)
-          if (!selected.has(name)) continue
+          const recorded = new Set([...bp.recorded].filter(id => id.startsWith('dsh:skill:')).map(id => id.slice('dsh:skill:'.length)))
+          if (!recorded.has(name)) continue
           const blockers = []
           if (paused) blockers.push('team-disabled')
           if (bp.access.skills === false) blockers.push('skills-disabled')
           if (botDenies(bp, 'skill')) blockers.push('bot-denied')
+          if (!bp.selected.has(`dsh:skill:${name}`)) blockers.push('grant-unverified')
           remember(row, relation(bot, 'selected', blockers, { selectedIds: [row.id] }))
-        } else {
-          if (bp.access.skills === false || bp.access.mode !== 'inherit') continue
-          if (botDenies(bp, 'skill') || teamDisabledTools.has('skill')) continue
-          remember(row, relation(bot, 'inherit', paused ? ['team-disabled'] : [], { selectedIds: [row.id] }))
         }
       }
     }
@@ -505,7 +500,7 @@ export async function buildTeamCapabilities(rt) {
       for (const bot of bots) {
         const bp = policies.get(bot.id)
         if (bp.selectedPresent) {
-          const selectedTools = policy.selectedMcpToolNamesOf(bp.access)
+          const selectedTools = new Set([...bp.recorded].filter(id => id.startsWith('dsh:mcp:')).map(id => id.slice(id.lastIndexOf(':') + 1)))
           if (![...selectedTools].some(tool => tool.startsWith(`mcp__${server}__`))) continue
           const chosen = runtime.filter(tool => selectedTools.has(tool)).sort(compare)
           const selectedIds = chosen.map(tool => `dsh:mcp:${server}:${tool}`)
@@ -515,15 +510,9 @@ export async function buildTeamCapabilities(rt) {
             : unique(chosen.flatMap(tool => [
                 ...(teamDisabledTools.has(tool) ? ['team-disabled'] : []),
                 ...(botDenies(bp, tool) ? ['bot-denied'] : []),
+                ...(!bp.selected.has(`dsh:mcp:${server}:${tool}`) ? ['grant-unverified'] : []),
               ]))
           remember(row, relation(bot, 'selected', blockers, { selectedIds }))
-        } else {
-          const inherited = bp.access.mode === 'inherit'
-          const candidates = runtime.filter(tool => !botDenies(bp, tool) && (inherited || botAllows(bp, tool))).sort(compare)
-          if (candidates.length === 0) continue
-          const usable = !paused && candidates.some(tool => !teamDisabledTools.has(tool))
-          const selectedIds = candidates.map(tool => `dsh:mcp:${server}:${tool}`)
-          remember(row, relation(bot, 'inherit', usable ? [] : ['team-disabled'], { selectedIds }))
         }
       }
     }

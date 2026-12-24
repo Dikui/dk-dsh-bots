@@ -8,6 +8,17 @@ import { botMcpContext } from './bot-mcp.js'
 import { own } from './store.js'
 import { activeTasksOf, isMissingSessionError } from './threads.js'
 
+const EXTENSION_WRAPPED = Symbol.for('ds-bot.extensionTeamToolWrapped')
+import {
+  applyExtensionGrantDecision,
+  botExtensionDecision,
+  decideExtensionMember,
+  extensionGrantSummary,
+  extensionMemberDigest,
+  extensionMemberKey,
+  extensionSourceDigest,
+} from './extension-grants.js'
+
 const NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/
 const SECRET_REFERENCE = /\$\{DSH_SECRET_([A-Z][A-Z0-9_]*)\}|\$DSH_SECRET_([A-Z][A-Z0-9_]*)/g
 const ENSURE_TIMEOUT_MS = 15_000
@@ -136,6 +147,18 @@ export function install(rt) {
   // One reconcile chain per Agent: a slow MCP server holds up only its own Agent.
   const chains = new WeakMap()
   const queued = new WeakSet()
+  // The Bot plugin layer calls this once at boot to expose its tool registry;
+  // the provider is read live by extensionMembersForGrants. Multiple layers
+  // (tests, re-mounts) can register; keep them in a list.
+  const botToolMembersProviders = []
+  rt.registerBotExtensionToolMembers = provider => {
+    if (typeof provider !== 'function') return () => {}
+    botToolMembersProviders.push(provider)
+    return () => {
+      const at = botToolMembersProviders.indexOf(provider)
+      if (at !== -1) botToolMembersProviders.splice(at, 1)
+    }
+  }
   const sessionStatuses = new Map()
   const loaded = new Map()
   const pendingDrops = new Map()
@@ -170,7 +193,7 @@ export function install(rt) {
   // around it (#2576).
   let mutationQueue = Promise.resolve()
   const serializeMutation = (operation) => {
-    const run = mutationQueue.then(() => operation())
+    const run = mutationQueue.then(operation)
     mutationQueue = run.catch(() => {})
     return run
   }
@@ -178,27 +201,36 @@ export function install(rt) {
   // write step so concurrent `rt.save()` callers and live readers never observe or
   // flush uncommitted capability mutations (#2576). Test doubles whose `rt.save()`
   // ignores `stage`/`commit` still commit cleanly after `rt.save` resolves.
+  // A staged mutation is applied inside the store's snapshot step, reverted
+  // before the disk I/O, and re-applied on commit. The stage/commit pair is
+  // idempotent per save, and once the write has been published (`commit`
+  // called) a later settlement of the same save can never roll it back.
   const commitMutation = async ({ apply, rollback }) => {
     let applied = false
+    let committed = false
     const stage = () => {
-      if (applied) return rollback
+      if (applied || committed) return () => {}
       applied = true
       apply()
       return () => {
-        if (!applied) return
+        if (!applied || committed) return
         applied = false
         rollback()
       }
     }
     const commit = () => {
-      if (!applied) {
-        applied = true
-        apply()
-      }
+      if (committed) return
+      committed = true
+      applied = true
+      apply()
     }
     try {
       await rt.save({ required: true, stage, commit })
     } catch (error) {
+      if (committed || error?.published === true) {
+        commit()
+        throw error
+      }
       if (applied) {
         applied = false
         rollback()
@@ -649,6 +681,7 @@ export function install(rt) {
       await trackBotAgents(bot)
       void scheduleReconcile()
     }
+    if (changed) await syncPendingExtensions()
     return {
       capabilities,
       packs,
@@ -811,6 +844,129 @@ export function install(rt) {
     await mount?.release?.()
     if (mount?.skill !== undefined && typeof mount.sessionId === 'string') rt.onBotSkillsChanged?.(mount.sessionId)
   }
+  // One source digest for one Bot-local MCP config (no secrets: only key names,
+  // transport, endpoint identity, account and project scope). Exact connection
+  // changes (command/url/args/headers) or an account switch change the digest and
+  // stop the existing member grants until the user approves again.
+  const mcpSourceOf = (item, bot) => {
+    const endpoint = item.transport === 'stdio'
+      ? {
+        command: item.command ?? '',
+        args: Array.isArray(item.args) ? item.args : [],
+        env: Object.entries(item.env ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      }
+      : {
+        url: item.url ?? '',
+        headers: Object.entries(item.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+      }
+    return {
+      capability: item.name,
+      transport: item.transport === 'streamable-http' ? 'streamable-http' : 'stdio',
+      endpoint,
+      ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+      ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+      createdAt: item.createdAt ?? null,
+      createdBy: item.createdBy ?? bot.id,
+    }
+  }
+  const skillSourceOf = (item, bot) => ({
+    capability: item.name,
+    name: item.name,
+    description: item.description ?? '',
+    content: item.content ?? '',
+    locator: item.name,
+    createdBy: item.createdBy ?? bot.id,
+    createdAt: item.createdAt ?? null,
+  })
+  // Every capability member a Bot is attached to right now, independent of the
+  // mount state: always-on capabilities, pack leaves and the packs themselves
+  // (packs are expanded into their members). Disabled names are left to policy.
+  const extensionMembersOf = botId => {
+    const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
+    if (!bot) return []
+    const lib = library()
+    const blocked = blockedNamesFor(bot)
+    const rootNames = []
+    for (const name of [...(bot.capabilities ?? []), ...(bot.packs ?? [])]) {
+      if (typeof name === 'string' && name !== '' && !rootNames.includes(name)) rootNames.push(name)
+    }
+    const members = []
+    const seenSkills = new Set()
+    const seenTools = new Set()
+    const visit = (name, depth, seen) => {
+      if (depth > 4 || typeof name !== 'string' || name === '' || seen.has(name)) return
+      if (blocked.has(name)) return
+      const item = own(lib, name)
+      if (!item) return
+      seen.add(name)
+      if (item.kind === 'pack') {
+        for (const child of item.items ?? []) visit(child, depth + 1, seen)
+        return
+      }
+      if (item.kind === 'skill') {
+        if (seenSkills.has(item.name)) return
+        seenSkills.add(item.name)
+        members.push({
+          kind: 'skill', capability: item.name, name: item.name,
+          description: item.description ?? '', content: item.content ?? '',
+          source: skillSourceOf(item, bot),
+        })
+        return
+      }
+      if (item.kind === 'mcp') {
+        const source = mcpSourceOf(item, bot)
+        const prefix = `mcp__${item.name}__`
+        const toolNames = new Set()
+        // Tools registered for this capability anywhere in the shared team
+        // layer (MCP mounts, stubs, host plugins). The decision still proves the
+        // live member's source digest before granting.
+        for (const def of Array.isArray(rt.teamTools) ? rt.teamTools : []) {
+          if (typeof def?.name !== 'string' || !def.name.startsWith(prefix)) continue
+          if (def[EXTENSION_WRAPPED] === true) continue
+          toolNames.add(def.name)
+        }
+        // Plus tools currently mounted on this Bot's Agents (a scoped registry
+        // may be the only place the MCP plugin registered them).
+        for (const mount of activeMountsForBot(botId)) {
+          if (mount.name !== item.name) continue
+          for (const tool of [...(mount.tools ?? []), ...(mount.registeredTools ?? [])]) toolNames.add(tool)
+        }
+        for (const toolName of [...toolNames].sort()) {
+          if (!toolName.startsWith(prefix) || seenTools.has(toolName)) continue
+          seenTools.add(toolName)
+          members.push({
+            kind: 'mcp-tool', capability: item.name, server: item.name, toolName, source,
+            ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+            ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+          })
+        }
+      }
+    }
+    for (const name of rootNames) visit(name, 0, new Set())
+    return members
+  }
+  // Active mounts of one Bot across every tracked Agent. Each Agent's ctx
+  // carries its OWN tools registry handed to botMcpContext, so a tool the MCP
+  // plugin registered lands on `mount.tools` (and on the Agent's registry),
+  // never on the shared rt.teamTools used by wrapped team tools.
+  // `mounts` is keyed by Agent (WeakMap -> Map<name, mount>), not by Bot.
+  const activeMountsForBot = botId => {
+    const out = []
+    // `mounts` is a Map<Agent, Map<name, mount>>; `agentMounts` are the same
+    // inner maps. Read every inner map value, not the outer keys.
+    const seen = new Set()
+    const visit = byName => {
+      for (const m of byName?.values?.() ?? []) {
+        if (seen.has(m)) continue
+        seen.add(m)
+        if (m.active && (m.botId === botId || botOfSession(m.sessionId)?.id === botId)) out.push(m)
+      }
+    }
+    for (const byName of mounts.values()) visit(byName)
+    // When a mount map is not directly reachable (fake Agents whose own
+    // tools registry was used), fall back to the tool set recorded per Agent.
+    return out
+  }
   const mountOne = async (agent, bot, agentMounts, name) => {
     const sessionId = agent.session.id
     const item = own(library(), name)
@@ -843,7 +999,7 @@ export function install(rt) {
     await drop()
     if (stopped || agents.get(sessionId)?.deref() !== agent || mounts.get(agent) !== agentMounts || !desiredFor(agent, botOfSession(sessionId)).has(name)) return
     statusSet(bot.id, name, sessionId, { state: 'connecting' })
-    const mounted = { key, active: true, registrations: new Set(), tools: new Set(), name, sessionId }
+    const mounted = { key, active: true, registrations: new Set(), tools: new Set(), registeredTools: new Set(), name, sessionId, botId: bot.id, account: typeof item.account === 'string' ? item.account : undefined, projects: Array.isArray(item.projects) ? [...item.projects] : undefined }
     agentMounts.set(name, mounted)
     try {
       const register = create => {
@@ -873,11 +1029,16 @@ export function install(rt) {
       scopedTools.register = (def, ...args) => register(() => {
         const dispose = tools.register(def, ...args)
         mounted.tools.add(def.name)
+        mounted.registeredTools.add(def.name)
         return () => {
           mounted.tools.delete(def.name)
+          mounted.registeredTools.delete(def.name)
           return dispose()
         }
       })
+      // A tool can also reach the shared team layer (ctx.tools.register proxy)
+      // rather than this scoped registry; record those names on the mount too.
+      // The shared registry's own objects are not mutated here.
       const { scoped, release } = botMcpContext(agent.ctx, scopedTools)
       mounted.release = release
       const fiber = scoped.plugin(plugin, config)
@@ -959,7 +1120,338 @@ export function install(rt) {
     const agent = agents.get(id)?.deref()
     return [...(mounts.get(agent)?.values() ?? [])].filter(mount => mount.active)
   }
-  rt.hasBotCapabilityTool = (id, name) => activeMounts(id).some(mount => mount.tools.has(name))
+  rt.hasBotCapabilityTool = (id, name) => {
+    const mounted = activeMounts(id).some(mount => mount.tools.has(name))
+    if (!mounted) return false
+    // A mounted MCP tool is a discovery result, not a grant: only an approved
+    // member snapshot with the same live source authorizes its use.
+    return botExtensionDecision(rt, id, name) === true
+  }
+  // The Bot-owned capability skill `name` mounted right now, if any.
+  const capabilitySkillOf = (id, name) => {
+    if (typeof name !== 'string' || name === '') return undefined
+    for (const mount of activeMounts(id)) {
+      if (!mount.skill || mount.skill.name !== name) continue
+      return mount.skill
+    }
+    return undefined
+  }
+  rt.botCapabilityToolMember = (id, name) => {
+    if (typeof name !== 'string' || name === '') return undefined
+    const bot = botOfSession(id)
+    if (!bot) return undefined
+    for (const mount of activeMounts(id)) {
+      if (!mount.tools.has(name)) continue
+      const item = own(library(), mount.name)
+      if (!item || item.kind !== 'mcp') continue
+      return {
+        kind: 'mcp-tool', capability: item.name, server: item.name, toolName: name,
+        source: mcpSourceOf(item, bot),
+        ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+        ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+      }
+    }
+    // MCP tools registered by a host plugin outside this module's mount map:
+    // when the capability is attached to the Bot, resolve the member from the
+    // tool prefix and the current capability source.
+    if (!name.startsWith('mcp__')) return undefined
+    const sep = name.indexOf('__', 5)
+    if (sep <= 5) return undefined
+    const capability = name.slice(5, sep)
+    const item = own(library(), capability)
+    if (!item || item.kind !== 'mcp') return undefined
+    if (!(Array.isArray(bot.capabilities) && bot.capabilities.includes(capability))) return undefined
+    return {
+      kind: 'mcp-tool', capability: item.name, server: item.name, toolName: name,
+      source: mcpSourceOf(item, bot),
+      ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+      ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+    }
+  }
+  // One Bot-owned capability skill member. Source resolution is scoped to the
+  // calling session's own live mount first (never another session's mount of
+  // the same Bot), then to the capability actually attached to the Bot. A skill
+  // name mounted from a different source yields a different digest and is never
+  // granted by the capability's approval.
+  const capabilitySkillMemberOf = (id, name) => {
+    const bot = botOfSession(id)
+    if (!bot) return undefined
+    let item
+    for (const mount of activeMounts(id)) {
+      if (!mount.skill || mount.skill.name !== name) continue
+      const libItem = own(library(), mount.name)
+      if (!libItem || libItem.kind !== 'skill') continue
+      item = libItem
+      break
+    }
+    if (!item) {
+      // Cold session or not yet mounted: only a capability skill attached to
+      // THIS Bot resolves. Never another Bot's or another session's mount.
+      const byName = own(library(), name)
+      if (!byName || byName.kind !== 'skill') return undefined
+      item = botAttachedCapabilityItem(bot, name, 'skill')
+      if (!item) return undefined
+    }
+    return {
+      kind: 'skill', capability: item.name, name: item.name,
+      description: item.description ?? '',
+      contentDigest: createHash('sha256').update(String(item.content ?? '')).digest('hex'),
+      source: { ...skillSourceOf(item, bot) },
+    }
+  }
+  const botAttachedCapabilityItem = (bot, name, kind) => {
+    const lib = library()
+    const attached = [...(Array.isArray(bot.capabilities) ? bot.capabilities : []), ...(Array.isArray(bot.packs) ? bot.packs : [])]
+    for (const root of attached) {
+      if (root === name) {
+        const item = own(lib, name)
+        if (item?.kind === kind) return item
+      }
+      const pack = own(lib, root)
+      if (pack?.kind === 'pack' && Array.isArray(pack.items) && pack.items.includes(name)) {
+        const item = own(lib, name)
+        if (item?.kind === kind) return item
+      }
+    }
+    return undefined
+  }
+  rt.botCapabilitySkillMember = (id, name) => {
+    if (typeof name !== 'string' || name === '') return undefined
+    const bot = botOfSession(id)
+    if (!bot) return undefined
+    const blocked = blockedNamesFor(bot)
+    if (blocked.has(name)) return undefined
+    return capabilitySkillMemberOf(id, name)
+  }
+  // Source identity of a plugin tool as recorded by bot-plugins.js in
+  // `rt.toolSources` (or the layer's own map). Never includes secrets.
+  const toolSourceIdentity = toolName => {
+    const table = typeof rt.toolSources === 'function' ? rt.toolSources(toolName) : undefined
+    if (table === undefined) return undefined
+    if (Array.isArray(table)) return table.length === 1 ? table[0] : undefined
+    return table
+  }
+  // Tools reachable by one Bot from the Bot layer/connectors (not capability MCP).
+  const botExtensionToolMembers = botId => {
+    const out = []
+    const providers = []
+    if (typeof rt.botExtensionToolMembers === 'function') providers.push(rt.botExtensionToolMembers)
+    // The Bot plugin layer registers an extension provider after capabilities
+    // install, so read it at call time instead of capturing it at install.
+    for (const provider of [...botToolMembersProviders]) {
+      if (!providers.includes(provider)) providers.push(provider)
+    }
+    for (const provider of providers) {
+    const listed = provider(botId)
+    for (const member of Array.isArray(listed) ? listed : []) {
+      if (member?.kind !== 'mcp-tool' || !member.toolName) continue
+      const item = own(library(), member.capability)
+      if (item?.kind === 'mcp' && item.name === member.capability) continue
+      if (out.some(existing => existing.toolName === member.toolName)) continue
+      out.push({ ...member, sourceType: member.sourceType ?? 'plugin' })
+    }
+    }
+    const tools = typeof rt.listBotPlugins === 'function' ? rt.listBotPlugins()?.tools ?? [] : []
+    for (const entry of tools) {
+      if (!entry || typeof entry.name !== 'string' || entry.name === '') continue
+      if (out.some(member => member.toolName === entry.name)) continue
+      const source = toolSourceIdentity(entry.name)
+      const pluginId = source?.pluginId ?? entry.pluginId ?? ''
+      out.push({
+        kind: 'mcp-tool', capability: '', server: pluginId, toolName: entry.name,
+        sourceType: 'plugin', source: { pluginId, version: source?.version ?? '', ...(source?.scope ? { scope: source.scope } : {}) },
+      })
+    }
+    return out
+  }
+  // Members for the grant snapshot: Bot-owned capability members plus tools and
+  // skills registered by Bot plugins/connectors that a Bot can reach.
+  const extensionMembersForGrants = botId => {
+    const members = extensionMembersOf(botId)
+    if (!Array.isArray(rt.teamTools)) return members
+    for (const def of rt.teamTools) {
+      if (typeof def?.name !== 'string' || !def.name.startsWith('mcp__')) continue
+      const sep = def.name.indexOf('__', 5)
+      if (sep <= 5) continue
+      const capability = def.name.slice(5, sep)
+      const item = own(library(), capability)
+      if (!item || item.kind !== 'mcp') continue
+      if (members.some(member => member.kind === 'mcp-tool' && member.toolName === def.name)) continue
+      const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
+      if (!bot) continue
+      members.push({
+        kind: 'mcp-tool', capability: item.name, server: item.name, toolName: def.name,
+        source: mcpSourceOf(item, bot),
+        ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+        ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+      })
+    }
+    // Skill members collide by name across capability and plugin/team skill
+    // namespaces; keep both so a team skill named like a capability is not granted
+    // by the capability's approval.
+    const seen = new Set(members.map(member => (member.kind === 'mcp-tool'
+      ? `mcp:${member.toolName}`
+      : `skill:${member.capability ?? ''}:${member.name}`)))
+    const push = member => {
+      const key = member.kind === 'mcp-tool' ? `mcp:${member.toolName}` : `skill:${member.capability ?? ''}:${member.name}`
+      if (seen.has(key)) return
+      seen.add(key)
+      members.push(member)
+    }
+    const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
+    if (!bot) return members
+    const blocked = blockedNamesFor(bot)
+    // Tools registered by Bot plugins/connectors that a Bot can reach. A
+    // registration is discovery only: the member carries its source identity
+    // (plugin id + definition fingerprint, or the connector server config) and
+    // is bound to one Bot so a same-name tool of another Bot is not granted.
+    for (const member of botExtensionToolMembers(botId)) {
+      if (member?.kind !== 'mcp-tool' || !member.toolName) continue
+      if (member.capability && blocked.has(member.capability)) continue
+      push({ ...member, sourceType: member.sourceType ?? 'plugin', source: { ...(member.source ?? {}), botId } })
+    }
+    return members
+  }
+  const extensionMemberForTool = (id, name) => {
+    if (typeof name !== 'string' || name === '') return undefined
+    const botId = rt.selfOf?.(id)
+    const bot = botId ? (rt.botOf?.(botId) ?? state.bots?.[botId]) : undefined
+    if (!bot) return undefined
+    const listed = extensionMembersForGrants(botId)
+    const member = listed.find(entry => entry?.kind === 'mcp-tool' && entry.toolName === name)
+    if (!member) return undefined
+    const item = own(library(), member.capability)
+    if (item?.kind === 'mcp' && item.name === member.capability) return undefined
+    return member
+  }
+  rt.extensionMembersOf = extensionMembersForGrants
+  const extensionGrantRt = () => ({
+    ...rt,
+    extensionMembersOf: extensionMembersForGrants,
+    botCapabilityToolMember: (id, name) => rt.botCapabilityToolMember(id, name),
+    botCapabilitySkillMember: (id, name) => rt.botCapabilitySkillMember(id, name),
+  })
+  const extensionDecision = (id, name) => {
+    if (typeof rt.isBotSession === 'function' && !rt.isBotSession(id)) return undefined
+    const botId = rt.selfOf?.(id)
+    const bot = botId ? (rt.botOf?.(botId) ?? state.bots?.[botId]) : undefined
+    if (!bot) return undefined
+    const member = extensionMemberForTool(id, name)
+      ?? rt.botCapabilityToolMember?.(id, name)
+      ?? rt.botCapabilitySkillMember?.(id, name)
+    if (!member) return undefined
+    const decision = decideExtensionMember(bot, member)
+    if (decision === false) void syncPendingExtensions()
+    return decision
+  }
+  rt.botExtensionDecision = extensionDecision
+  rt.extensionDecisionFor = extensionDecision
+  rt.extensionGrantSummary = botId => extensionGrantSummary(extensionGrantRt(), botId)
+  const extensionDecisionRt = () => ({
+    ...extensionGrantRt(),
+    state: rt.state,
+    botOf: rt.botOf,
+  })
+  rt.applyExtensionGrantDecision = (botId, decision) => applyExtensionGrantDecision(extensionDecisionRt(), botId, decision)
+  const wrapExtensionTeamTool = def => {
+    if (!def || typeof def !== 'object' || typeof def.execute !== 'function') return def
+    if (def[EXTENSION_WRAPPED] === true) return def
+    if (def.name === 'skill') return def
+    const live = def
+    const wrapped = {
+      ...live,
+      async execute(args, exec) {
+        const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+        if (typeof sessionId === 'string' && (typeof rt.isBotSession !== 'function' || rt.isBotSession(sessionId))) {
+          const decision = extensionDecision(sessionId, live.name)
+          if (decision === false) throw new Error(`Tool "${live.name}" is not authorized for this Bot.`)
+        }
+        return live.execute(args, exec)
+      },
+    }
+    Object.defineProperty(wrapped, EXTENSION_WRAPPED, { value: true })
+    if (typeof live.projectContent === 'function') wrapped.projectContent = (...a) => live.projectContent(...a)
+    return wrapped
+  }
+  rt.wrapExtensionTeamTool = wrapExtensionTeamTool
+  if (Array.isArray(rt.teamTools) && typeof rt.addTeamTool === 'function') {
+    const originalAdd = rt.addTeamTool
+    const originals = new WeakMap()
+    rt.addTeamTool = def => {
+      const wrapped = wrapExtensionTeamTool(def)
+      if (wrapped !== def) originals.set(wrapped, def)
+      return originalAdd.call(rt, wrapped)
+    }
+    const originalRemove = typeof rt.removeTeamTool === 'function' ? rt.removeTeamTool : undefined
+    if (originalRemove) {
+      rt.removeTeamTool = name => {
+        const raw = Array.isArray(rt.teamTools) ? rt.teamTools.find(tool => tool?.name === name) : undefined
+        return originalRemove.call(rt, raw?.name ?? name)
+      }
+    }
+  }
+  for (const def of Array.isArray(rt.teamTools) ? [...rt.teamTools] : []) {
+    const wrapped = wrapExtensionTeamTool(def)
+    if (wrapped === def) continue
+    const at = rt.teamTools.indexOf(def)
+    if (at !== -1) rt.teamTools[at] = wrapped
+  }
+
+  // Live members seen attached but not yet approved, for the user to review later.
+  const pendingRecordFor = botId => {
+    const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
+    if (!bot) return undefined
+    const entries = {}
+    const approved = bot.extensionGrants?.members ?? {}
+    for (const member of extensionMembersForGrants(botId)) {
+      const key = extensionMemberKey(member)
+      if (key === undefined) continue
+      const digest = extensionMemberDigest(member) ?? extensionSourceDigest(member)
+      if (digest === undefined) continue
+      const stored = approved[key]
+      const approvedNow = Boolean(stored && stored.digest === digest
+        && stored.capability === (member.capability ?? '') && stored.kind === member.kind)
+      if (approvedNow) continue
+      entries[key] = {
+        key, kind: member.kind, capability: member.capability ?? '',
+        digest, source: member.sourceType ?? 'capability',
+        ...(member.kind === 'mcp-tool' ? { toolName: key } : { name: key }),
+      }
+    }
+    return entries
+  }
+  // Reconciliation can itself be awaited by a capability mutation. Use the
+  // store's staged write queue directly; never wait on the enclosing mutation.
+  let syncPendingTail
+  const pendingDiff = () => {
+    const out = []
+    for (const bot of Object.values(state.bots ?? {})) {
+      const next = pendingRecordFor(bot.id) ?? {}
+      if (JSON.stringify(bot.pendingExtensionGrants ?? {}) === JSON.stringify(next)) continue
+      out.push({ bot, next, previous: bot.pendingExtensionGrants, had: Object.hasOwn(bot, 'pendingExtensionGrants') })
+    }
+    return out
+  }
+  const syncPendingExtensions = () => {
+    if (syncPendingTail) return syncPendingTail.then(syncPendingExtensions)
+    if (stopped || typeof rt.save !== 'function' || !pendingDiff().length) return Promise.resolve()
+    let entries
+    syncPendingTail = commitMutation({
+      apply: () => {
+        entries ??= pendingDiff()
+        for (const entry of entries) entry.bot.pendingExtensionGrants = entry.next
+      },
+      rollback: () => {
+        for (const entry of entries ?? []) {
+          if (entry.had) entry.bot.pendingExtensionGrants = entry.previous
+          else delete entry.bot.pendingExtensionGrants
+        }
+      },
+    }).catch(error => rt.warn('ds-bot: recording pending extension grants failed: %s', error))
+      .finally(() => { syncPendingTail = undefined })
+    return syncPendingTail
+  }
+  rt.syncPendingExtensions = syncPendingExtensions
   rt.botCapabilitySkills = id => activeMounts(id).flatMap(mount => mount.skill ? [mount.skill] : [])
   // At most one run waits behind the running one; it reads the latest state when it starts.
   const reconcileOne = async agent => {
@@ -1005,6 +1497,7 @@ export function install(rt) {
       }
     }
     await Promise.all(runs)
+    await syncPendingExtensions()
   }
   const scheduleReconcile = () => {
     if (!scheduled) {
@@ -1020,7 +1513,7 @@ export function install(rt) {
   const stalled = new WeakSet()
   const prepare = async (agent, sessionId) => {
     await pruneAgent(agent)
-    const run = loadInputs().then(() => reconcileOne(agent)).then(() => true, error => {
+    const run = loadInputs().then(() => reconcileOne(agent)).then(syncPendingExtensions).then(() => true, error => {
       rt.warn('ds-bot: capability mount for %s failed: %s', sessionId, error)
       return true
     })
@@ -1130,7 +1623,8 @@ export function install(rt) {
     }
   }
 
-  async function capabilityEndpoint(endpoint, body = {}) {
+  async function capabilityEndpoint(endpoint, body = {}, options = {}) {
+    if (endpoint === 'extension-grants-decide') return extensionGrantsDecide(body ?? {}, options)
     if (endpoint === 'capability-save') return capabilitySave(body, { ui: true })
     if (endpoint === 'capability-delete') return capabilityDelete(body.name, { ui: true })
     if (endpoint === 'capability-approve') return serializeMutation(async () => {
@@ -1178,6 +1672,95 @@ export function install(rt) {
     })
     throw new Error('Unknown capability operation.')
   }
+  // User-only decision on Bot-owned extension members: approve the presented
+  // pending entries (incremental, never widening other members or host DSH
+  // grants) or explicitly revoke the listed member keys. Revocation takes effect
+  // on the next call because every decision reads this state live.
+  // The response only exposes public, secret-free state: role/grant entries by
+  // key and class, never the source digest, env values or headers.
+  const publicExtensionGrant = entry => (entry && typeof entry === 'object' && !Array.isArray(entry)
+    ? {
+      ...(typeof entry.kind === 'string' ? { kind: entry.kind } : {}),
+      ...(typeof entry.capability === 'string' ? { capability: entry.capability } : {}),
+      ...(typeof entry.toolName === 'string' ? { toolName: entry.toolName } : {}),
+      ...(typeof entry.name === 'string' ? { name: entry.name } : {}),
+    }
+    : {})
+  const publicExtensionGrants = grants => ({
+    version: 1,
+    members: Object.fromEntries(Object.entries(grants?.members ?? {}).map(([key, entry]) => [key, publicExtensionGrant(entry)])),
+  })
+  const plainExtensionGrants = (value) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return { version: 1, members: {} }
+    if (value.members === null || typeof value.members !== 'object' || Array.isArray(value.members)) return { version: 1, members: {} }
+    return value
+  }
+  // `action: 'summary'` is a pure read of the pending review rows and works on a
+  // read-only host; every mutation runs through the serialized mutation queue.
+  const resolveExtensionBot = (input) => {
+    const botId = typeof input?.botId === 'string' && input.botId !== '' ? input.botId : ''
+    const bot = botId !== '' ? (rt.botOf?.(botId) ?? state.bots?.[botId]) : undefined
+    if (!bot) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/invalid' })
+    return bot
+  }
+  const extensionGrantsDecide = (body, { readOnly = false } = {}) => {
+    const read = async () => {
+      await rt.load()
+      const bot = resolveExtensionBot(body)
+      return { botId: bot.id, summary: rt.extensionGrantSummary?.(bot.id) ?? { members: [], pending: [] } }
+    }
+    if (body?.action === 'summary' || readOnly) return read()
+    return serializeMutation(async () => {
+      await rt.load()
+      writeCheck()
+      const bot = resolveExtensionBot(body)
+      const approve = Array.isArray(body.approve) ? body.approve : []
+      const deny = Array.isArray(body.deny) ? body.deny : []
+      if (body.action === 'revoke-all') {
+        const current = plainExtensionGrants(bot.extensionGrants)
+        const previous = bot.extensionGrants
+        const had = Object.hasOwn(bot, 'extensionGrants')
+        const cleared = {}
+        const keep = Array.isArray(body.keep) ? body.keep : []
+        for (const [key, entry] of Object.entries(current.members)) {
+          if (keep.includes(key)) cleared[key] = entry
+        }
+        const next = { version: 1, members: cleared }
+        await commitMutation({
+          apply: () => { bot.extensionGrants = next },
+          rollback: () => { if (had) bot.extensionGrants = previous; else delete bot.extensionGrants },
+        })
+        await syncPendingExtensions()
+        return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
+      }
+      if (approve.length === 0 && deny.length === 0) {
+        return { botId: bot.id, grants: publicExtensionGrants(bot.extensionGrants ?? { version: 1, members: {} }), summary: rt.extensionGrantSummary?.(bot.id) }
+      }
+      const next = applyExtensionGrantDecision(extensionDecisionRt(), bot.id, { approve, deny })
+      const had = Object.hasOwn(bot, 'extensionGrants')
+      const previousGrants = bot.extensionGrants
+      const hadPending = Object.hasOwn(bot, 'pendingExtensionGrants')
+      const previousPending = bot.pendingExtensionGrants
+      await commitMutation({
+        apply: () => {
+          // Apply then refresh the pending map synchronously: a grant change
+          // can never leave a stale pending row behind (and vice versa).
+          bot.extensionGrants = next
+          const fresh = pendingRecordFor(bot.id) ?? {}
+          if (Object.keys(fresh).length > 0) bot.pendingExtensionGrants = fresh
+          else if (Object.hasOwn(bot, 'pendingExtensionGrants')) delete bot.pendingExtensionGrants
+        },
+        rollback: () => {
+          if (had) bot.extensionGrants = previousGrants
+          else delete bot.extensionGrants
+          if (hadPending) bot.pendingExtensionGrants = previousPending
+          else delete bot.pendingExtensionGrants
+        },
+      })
+      return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
+    })
+  }
+  rt.extensionGrantsDecide = extensionGrantsDecide
   let secretsRev = 0
   let lastReconcileFingerprint = null
   const capabilityFingerprint = () => JSON.stringify([
