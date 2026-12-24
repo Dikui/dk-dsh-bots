@@ -2278,7 +2278,26 @@ var init_zh = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "DSH 旧规则说明：对仍使用旧版 DSH 规则的 Bot，首次修改 DSH 项会先请求确认，然后创建空白的显式选择列表。只有你打开的项目才会获授权。硬性限制和必需项不受影响。",
       "Request cancelled": "申请已取消",
       "Nothing is left to ask for again.": "没有需要重新申请的权限了。",
-      "Not eligible for team-wide use": "不适用于全员使用"
+      "Not eligible for team-wide use": "不适用于全员使用",
+      "Passcode must be 4 to 32 printable characters.": "准入短口令长度须为 4–32 位可打印字符。",
+      "Access passcode saved.": "准入短口令已保存。",
+      "Access passcode cleared.": "准入短口令已清除。",
+      "Select at least one external Bot to grant.": "请至少勾选一个允许对外访问的 Bot。",
+      "Access request approved.": "已批准接入申请。",
+      "Access request denied.": "已拒绝接入申请。",
+      "Copy MCP URL": "复制 MCP 地址",
+      "Access passcode (optional)": "准入短口令（选填）",
+      "If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.": "设置后，客户通过 OAuth 申请接入时需先输入此短口令；留空则直接提交至下方待你审批。",
+      "Optional 4–32 chars (leave blank to disable)": "选填 4–32 位（留空关闭）",
+      "Access passcode": "准入短口令",
+      "Generate": "随机生成",
+      "Pending access requests · {count}": "待审批接入申请 · {count}",
+      "No pending access requests. Share only the MCP URL and approve visitors here.": "暂无待审批申请。只需把 MCP 地址发给对方，提交后会出现在这里等你批准。",
+      "MCP Client": "MCP 客户端",
+      "Enable external access on at least one non-Main Bot before approving.": "批准前请先至少为 1 个非主 Bot 开启对外访问。",
+      "Assign member": "分配成员",
+      "Create new member": "自动新建成员",
+      "Approving…": "批准中…"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -4366,7 +4385,26 @@ var init_ja = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "DSH 旧ルールの注記：旧 DSH ルールを使用する Bot で DSH 項目を初めて変更すると確認を求められ、空の明示的な選択リストが作成されます。オンにした項目だけが許可されます。ハード制限と必須項目は影響を受けません。",
       "Request cancelled": "申請をキャンセルしました",
       "Nothing is left to ask for again.": "もう一度申請する項目はありません。",
-      "Not eligible for team-wide use": "全 Bot 向けの対象ではありません"
+      "Not eligible for team-wide use": "全 Bot 向けの対象ではありません",
+      "Passcode must be 4 to 32 printable characters.": "アクセスパスコードは 4〜32 文字の表示可能文字で指定してください。",
+      "Access passcode saved.": "アクセスパスコードを保存しました。",
+      "Access passcode cleared.": "アクセスパスコードをクリアしました。",
+      "Select at least one external Bot to grant.": "許可する外部 Bot を 1 つ以上選択してください。",
+      "Access request approved.": "アクセス申請を承認しました。",
+      "Access request denied.": "アクセス申請を拒否しました。",
+      "Copy MCP URL": "MCP URL をコピー",
+      "Access passcode (optional)": "アクセスパスコード（任意）",
+      "If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.": "設定すると、OAuth 接続申請時にこの短いパスコードが必要になります。空欄なら申請を直接受け付けます。",
+      "Optional 4–32 chars (leave blank to disable)": "任意 4〜32 文字（空欄で無効）",
+      "Access passcode": "アクセスパスコード",
+      "Generate": "生成",
+      "Pending access requests · {count}": "承認待ちアクセス申請 · {count}",
+      "No pending access requests. Share only the MCP URL and approve visitors here.": "承認待ちの申請はありません。MCP URL のみを共有し、ここで申請を承認できます。",
+      "MCP Client": "MCP クライアント",
+      "Enable external access on at least one non-Main Bot before approving.": "承認する前に、少なくとも 1 つの非メイン Bot で外部アクセスを有効にしてください。",
+      "Assign member": "メンバーを割り当て",
+      "Create new member": "新しいメンバーを作成",
+      "Approving…": "承認中…"
     };
     HOST_ERRORS_JA = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "作業ディレクトリがこの Bot の許可範囲外です：$1"],
@@ -7121,7 +7159,26 @@ var init_ko = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "DSH 기존 규칙 참고: 기존 DSH 규칙을 사용하는 Bot에서 DSH 항목을 처음 변경하면 확인 후 빈 명시적 선택 목록을 만듭니다. 켠 항목만 부여됩니다. 하드 제한과 필수 항목은 영향을 받지 않습니다.",
       "Request cancelled": "요청이 취소됨",
       "Nothing is left to ask for again.": "다시 요청할 항목이 없습니다.",
-      "Not eligible for team-wide use": "모든 Bot 대상으로 적합하지 않음"
+      "Not eligible for team-wide use": "모든 Bot 대상으로 적합하지 않음",
+      "Passcode must be 4 to 32 printable characters.": "접근 패스코드는 4~32자의 출력 가능한 문자여야 합니다.",
+      "Access passcode saved.": "접근 패스코드가 저장되었습니다.",
+      "Access passcode cleared.": "접근 패스코드가 해제되었습니다.",
+      "Select at least one external Bot to grant.": "허용할 외부 Bot을 하나 이상 선택하세요.",
+      "Access request approved.": "접근 요청을 승인했습니다.",
+      "Access request denied.": "접근 요청을 거절했습니다.",
+      "Copy MCP URL": "MCP URL 복사",
+      "Access passcode (optional)": "접근 패스코드 (선택)",
+      "If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.": "설정하면 OAuth 접근 요청 시 이 짧은 패스코드를 입력해야 합니다. 비워 두면 요청이 바로 승인 대기로 들어옵니다.",
+      "Optional 4–32 chars (leave blank to disable)": "선택 4~32자 (비우면 비활성화)",
+      "Access passcode": "접근 패스코드",
+      "Generate": "생성",
+      "Pending access requests · {count}": "승인 대기 접근 요청 · {count}",
+      "No pending access requests. Share only the MCP URL and approve visitors here.": "대기 중인 요청이 없습니다. MCP URL만 공유하고 여기에서 승인하세요.",
+      "MCP Client": "MCP 클라이언트",
+      "Enable external access on at least one non-Main Bot before approving.": "승인 전에 최소 하나의 비-메인 Bot에서 외부 접근을 활성화하세요.",
+      "Assign member": "멤버 지정",
+      "Create new member": "새 멤버 생성",
+      "Approving…": "승인 중…"
     };
     HOST_ERRORS_KO = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "작업 폴더가 이 Bot에 허용된 범위를 벗어납니다: $1"],
@@ -9877,7 +9934,26 @@ var init_es = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "Nota sobre reglas heredadas de DSH: para un Bot que aún usa reglas heredadas de DSH, el primer cambio en un elemento DSH pide confirmación y crea una lista de selección explícita vacía. Solo se conceden los elementos que actives. Los límites estrictos y los elementos obligatorios no se ven afectados.",
       "Request cancelled": "Solicitud cancelada",
       "Nothing is left to ask for again.": "No queda nada que volver a solicitar.",
-      "Not eligible for team-wide use": "No apto para uso de todos los Bots"
+      "Not eligible for team-wide use": "No apto para uso de todos los Bots",
+      "Passcode must be 4 to 32 printable characters.": "El código de acceso debe tener entre 4 y 32 caracteres imprimibles.",
+      "Access passcode saved.": "Código de acceso guardado.",
+      "Access passcode cleared.": "Código de acceso borrado.",
+      "Select at least one external Bot to grant.": "Selecciona al menos un Bot externo para autorizar.",
+      "Access request approved.": "Solicitud de acceso aprobada.",
+      "Access request denied.": "Solicitud de acceso denegada.",
+      "Copy MCP URL": "Copiar URL de MCP",
+      "Access passcode (optional)": "Código de acceso (opcional)",
+      "If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.": "Si se configura, los usuarios introducirán este código corto al pedir acceso por OAuth. Déjalo vacío para recibir solicitudes directamente.",
+      "Optional 4–32 chars (leave blank to disable)": "Opcional 4–32 caracteres (vacío para desactivar)",
+      "Access passcode": "Código de acceso",
+      "Generate": "Generar",
+      "Pending access requests · {count}": "Solicitudes de acceso pendientes · {count}",
+      "No pending access requests. Share only the MCP URL and approve visitors here.": "No hay solicitudes pendientes. Comparte solo la URL de MCP y aprueba visitantes aquí.",
+      "MCP Client": "Cliente MCP",
+      "Enable external access on at least one non-Main Bot before approving.": "Activa el acceso externo en al menos un Bot que no sea principal antes de aprobar.",
+      "Assign member": "Asignar miembro",
+      "Create new member": "Crear nuevo miembro",
+      "Approving…": "Aprobando…"
     };
     HOST_ERRORS_ES = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "El directorio de trabajo está fuera de las carpetas permitidas para este Bot: $1"],
@@ -12589,7 +12665,26 @@ var init_fr = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "Note sur les règles DSH héritées : pour un Bot utilisant encore les règles DSH héritées, la première modification d’un élément DSH demande une confirmation, puis crée une liste de sélection explicite vide. Seuls les éléments que vous activez sont autorisés. Les limites strictes et les éléments obligatoires ne sont pas affectés.",
       "Request cancelled": "Demande annulée",
       "Nothing is left to ask for again.": "Il n’y a plus rien à redemander.",
-      "Not eligible for team-wide use": "Non éligible à l’usage par tous les Bots"
+      "Not eligible for team-wide use": "Non éligible à l’usage par tous les Bots",
+      "Passcode must be 4 to 32 printable characters.": "Le code d’accès doit comporter 4 à 32 caractères imprimables.",
+      "Access passcode saved.": "Code d’accès enregistré.",
+      "Access passcode cleared.": "Code d’accès effacé.",
+      "Select at least one external Bot to grant.": "Sélectionnez au moins un Bot externe à autoriser.",
+      "Access request approved.": "Demande d’accès approuvée.",
+      "Access request denied.": "Demande d’accès refusée.",
+      "Copy MCP URL": "Copier l’URL MCP",
+      "Access passcode (optional)": "Code d’accès (facultatif)",
+      "If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.": "S’il est défini, les utilisateurs saisissent ce code court lors de la demande OAuth. Laissez vide pour accepter directement les demandes.",
+      "Optional 4–32 chars (leave blank to disable)": "Facultatif 4–32 car. (vide pour désactiver)",
+      "Access passcode": "Code d’accès",
+      "Generate": "Générer",
+      "Pending access requests · {count}": "Demandes d’accès en attente · {count}",
+      "No pending access requests. Share only the MCP URL and approve visitors here.": "Aucune demande en attente. Partagez uniquement l’URL MCP et approuvez les visiteurs ici.",
+      "MCP Client": "Client MCP",
+      "Enable external access on at least one non-Main Bot before approving.": "Activez l’accès externe sur au moins un Bot non principal avant d’approuver.",
+      "Assign member": "Attribuer un membre",
+      "Create new member": "Créer un nouveau membre",
+      "Approving…": "Approbation…"
     };
     HOST_ERRORS_FR = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Le répertoire de travail est hors des dossiers autorisés pour ce Bot : $1"],
@@ -15344,7 +15439,26 @@ var init_de = __esm({
       "DSH legacy note: for a Bot still using legacy DSH rules, the first change to a DSH item asks for confirmation, then creates an empty explicit selection list. Only items you switch on are granted. Hard limits and required items are unaffected.": "Hinweis zu alten DSH-Regeln: Bei einem Bot mit alten DSH-Regeln wird die erste Änderung eines DSH-Eintrags bestätigt und erstellt dann eine leere explizite Auswahlliste. Nur was du einschaltest, wird freigegeben. Harte Grenzen und Pflichteinträge bleiben unberührt.",
       "Request cancelled": "Anfrage abgebrochen",
       "Nothing is left to ask for again.": "Es gibt nichts mehr erneut anzufragen.",
-      "Not eligible for team-wide use": "Nicht für alle Bots geeignet"
+      "Not eligible for team-wide use": "Nicht für alle Bots geeignet",
+      "Passcode must be 4 to 32 printable characters.": "Der Zugangscode muss 4 bis 32 druckbare Zeichen lang sein.",
+      "Access passcode saved.": "Zugangscode gespeichert.",
+      "Access passcode cleared.": "Zugangscode gelöscht.",
+      "Select at least one external Bot to grant.": "Wähle mindestens einen externen Bot zum Freigeben aus.",
+      "Access request approved.": "Zugangsanfrage genehmigt.",
+      "Access request denied.": "Zugangsanfrage abgelehnt.",
+      "Copy MCP URL": "MCP-URL kopieren",
+      "Access passcode (optional)": "Zugangscode (optional)",
+      "If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.": "Wenn gesetzt, geben Nutzer diesen kurzen Code bei der OAuth-Anfrage ein. Leer lassen, um Anfragen direkt zur Freigabe anzunehmen.",
+      "Optional 4–32 chars (leave blank to disable)": "Optional 4–32 Zeichen (leer zum Deaktivieren)",
+      "Access passcode": "Zugangscode",
+      "Generate": "Generieren",
+      "Pending access requests · {count}": "Offene Zugangsanfragen · {count}",
+      "No pending access requests. Share only the MCP URL and approve visitors here.": "Keine offenen Zugangsanfragen. Teile nur die MCP-URL und genehmige Besucher hier.",
+      "MCP Client": "MCP-Client",
+      "Enable external access on at least one non-Main Bot before approving.": "Aktiviere vor der Genehmigung für mindestens einen Nicht-Haupt-Bot den externen Zugriff.",
+      "Assign member": "Mitglied zuweisen",
+      "Create new member": "Neues Mitglied erstellen",
+      "Approving…": "Genehmige…"
     };
     HOST_ERRORS_DE = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Das Arbeitsverzeichnis liegt außerhalb der für diesen Bot zugelassenen Ordner: $1"],
@@ -27370,7 +27484,10 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     workerCommand: (payload) => call2("workerCommand", payload),
     // External access gateway administration (trusted local-desktop transport only).
     edgeAdminStatus: () => call2("edge-admin-status"),
-    edgeAdminConfigUpdate: ({ publicBaseUrl } = {}) => call2("edge-admin-config-update", { publicBaseUrl }),
+    edgeAdminConfigUpdate: ({ publicBaseUrl, accessPasscode } = {}) => call2("edge-admin-config-update", {
+      ...publicBaseUrl !== void 0 ? { publicBaseUrl } : {},
+      ...accessPasscode !== void 0 ? { accessPasscode } : {}
+    }),
     edgeAdminUsersList: () => call2("edge-admin-users-list"),
     edgeAdminUserSave: (payload) => call2("edge-admin-user-save", payload),
     edgeAdminUserToggle: ({ id, enabled }) => call2("edge-admin-user-toggle", { id, enabled: Boolean(enabled) }),
@@ -27382,6 +27499,9 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     edgeAdminConnectInfo: ({ userId, publicBaseUrl } = {}) => call2("edge-admin-connect-info", { userId, ...publicBaseUrl ? { publicBaseUrl } : {} }),
     edgeAdminThreadsList: ({ userId, botId } = {}) => call2("edge-admin-threads-list", { ...userId ? { userId } : {}, ...botId ? { botId } : {} }),
     edgeAdminRunCancel: ({ runId, rootWorkId }) => call2("edge-admin-run-cancel", { runId, rootWorkId }),
+    edgeAdminAccessRequestsList: () => call2("edge-admin-access-requests-list"),
+    edgeAdminAccessRequestApprove: (payload) => call2("edge-admin-access-request-approve", payload),
+    edgeAdminAccessRequestDeny: ({ requestId, reason } = {}) => call2("edge-admin-access-request-deny", { requestId, ...reason ? { reason } : {} }),
     readTask: (botId, taskId, cursor, steps = false) => call2("bot-task-read", { botId, taskId, ...cursor ? { cursor } : {}, ...steps ? { steps: true } : {} }),
     moveToBackground: (botId, sessionId, expectedTurn) => after(call2("bot-move-to-background", {
       botId,
@@ -79814,6 +79934,26 @@ function validatePublicBaseUrl(raw) {
   const cleanPath = parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, "");
   return { ok: true, value: `${parsed.origin}${cleanPath}` };
 }
+var PASSCODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function validateAccessPasscodeInput(raw) {
+  const text = String(raw ?? "").trim();
+  if (text === "") return { ok: true, value: "" };
+  if (text.length < 4 || text.length > 32 || /[\u0000-\u001F\u007F]/.test(text)) {
+    return { ok: false, error: t("Passcode must be 4 to 32 printable characters.") };
+  }
+  return { ok: true, value: text };
+}
+function generateReadablePasscode(length = 6) {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  let out = "";
+  for (let i = 0; i < length; i += 1) out += PASSCODE_ALPHABET[bytes[i] % PASSCODE_ALPHABET.length];
+  return out;
+}
 function eligibleExternalBots(roster) {
   return (roster?.bots ?? []).filter((bot) => bot && bot.externalAccess === true && !isMainOf(roster, bot.id));
 }
@@ -80009,6 +80149,13 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
   const [publicBaseUrl, setPublicBaseUrl] = (0, import_react89.useState)("");
   const [urlError, setUrlError] = (0, import_react89.useState)("");
   const [savingUrl, setSavingUrl] = (0, import_react89.useState)(false);
+  const [accessPasscode, setAccessPasscode] = (0, import_react89.useState)("");
+  const [passcodeError, setPasscodeError] = (0, import_react89.useState)("");
+  const [savingPasscode, setSavingPasscode] = (0, import_react89.useState)(false);
+  const [accessRequests, setAccessRequests] = (0, import_react89.useState)([]);
+  const [requestBots, setRequestBots] = (0, import_react89.useState)({});
+  const [requestUsers, setRequestUsers] = (0, import_react89.useState)({});
+  const [requestBusy, setRequestBusy] = (0, import_react89.useState)("");
   const [users, setUsers] = (0, import_react89.useState)([]);
   const [selectedUserId, setSelectedUserId] = (0, import_react89.useState)("");
   const [userForm, setUserForm] = (0, import_react89.useState)({ id: "", name: "", rateLimitPerMin: "30", dailyQuota: "200", maxConcurrentRuns: "4", editing: false });
@@ -80052,11 +80199,13 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       }
       setStatus({ available: true, ...nextStatus });
       setPublicBaseUrl(String(nextStatus.publicBaseUrl ?? nextStatus.config?.publicBaseUrl ?? ""));
-      const [usersRes, tokensRes, grantsRes, threadsRes] = await Promise.all([
+      setAccessPasscode(String(nextStatus.accessPasscode ?? nextStatus.config?.accessPasscode ?? ""));
+      const [usersRes, tokensRes, grantsRes, threadsRes, requestsRes] = await Promise.all([
         actions.edgeAdminUsersList?.() ?? [],
         actions.edgeAdminTokensList?.() ?? [],
         actions.edgeAdminGrantsList?.() ?? [],
-        actions.edgeAdminThreadsList?.() ?? []
+        actions.edgeAdminThreadsList?.() ?? [],
+        actions.edgeAdminAccessRequestsList?.() ?? []
       ]);
       const nextUsers = unwrapList(usersRes, "users");
       setUsers(nextUsers);
@@ -80064,6 +80213,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       setTokens(unwrapList(tokensRes, "tokens"));
       setGrants(unwrapList(grantsRes, "grants"));
       setThreads(unwrapList(threadsRes, "threads"));
+      setAccessRequests(unwrapList(requestsRes, "requests"));
     } catch (failure) {
       setStatus({ available: false, reason: failure?.code || failure?.message || "unavailable", writable: false });
     } finally {
@@ -80073,6 +80223,14 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
   (0, import_react89.useEffect)(() => {
     void loadData();
   }, [loadData]);
+  (0, import_react89.useEffect)(() => {
+    if (!available || typeof actions?.edgeAdminAccessRequestsList !== "function") return void 0;
+    const timer3 = setInterval(() => {
+      void Promise.resolve(actions.edgeAdminAccessRequestsList()).then((res) => setAccessRequests(unwrapList(res, "requests"))).catch(() => {
+      });
+    }, 5e3);
+    return () => clearInterval(timer3);
+  }, [available, actions]);
   const loadConnectInfo = (0, import_react89.useCallback)(async (userId) => {
     if (!available || !userId || typeof actions?.edgeAdminConnectInfo !== "function") {
       setConnectInfo(null);
@@ -80118,6 +80276,88 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       setError(failure?.message ?? String(failure));
     } finally {
       setSavingUrl(false);
+    }
+  };
+  const savePasscode = async (nextRaw) => {
+    if (writeDisabled || savingPasscode) return;
+    const check = validateAccessPasscodeInput(nextRaw);
+    if (!check.ok) {
+      setPasscodeError(check.error);
+      return;
+    }
+    setPasscodeError("");
+    setError("");
+    setNotice("");
+    setSavingPasscode(true);
+    try {
+      await actions.edgeAdminConfigUpdate({ accessPasscode: check.value || null });
+      setAccessPasscode(check.value);
+      setNotice(check.value ? t("Access passcode saved.") : t("Access passcode cleared."));
+    } catch (failure) {
+      setError(failure?.message ?? String(failure));
+    } finally {
+      setSavingPasscode(false);
+    }
+  };
+  const requestBotIdsOf = (requestId) => {
+    if (Object.prototype.hasOwnProperty.call(requestBots, requestId)) return requestBots[requestId];
+    return eligibleBots.map((bot) => bot.id);
+  };
+  const toggleRequestBot = (requestId, botId, checked) => {
+    setRequestBots((prev) => {
+      const base = Object.prototype.hasOwnProperty.call(prev, requestId) ? prev[requestId] : eligibleBots.map((bot) => bot.id);
+      const next = checked ? [.../* @__PURE__ */ new Set([...base, botId])] : base.filter((id) => id !== botId);
+      return { ...prev, [requestId]: next };
+    });
+  };
+  const approveAccessRequest = async (reqEntry) => {
+    const requestId = reqEntry?.requestId ?? reqEntry?.request_id ?? "";
+    if (writeDisabled || !requestId || requestBusy || typeof actions?.edgeAdminAccessRequestApprove !== "function") return;
+    const botIds = requestBotIdsOf(requestId);
+    if (botIds.length === 0) {
+      setError(t("Select at least one external Bot to grant."));
+      return;
+    }
+    setError("");
+    setNotice("");
+    setRequestBusy(requestId);
+    try {
+      const pickedUserId = requestUsers[requestId] ?? "";
+      await actions.edgeAdminAccessRequestApprove({
+        requestId,
+        botIds,
+        ...pickedUserId ? { userId: pickedUserId } : {}
+      });
+      const [requestsRes, usersRes, grantsRes] = await Promise.all([
+        actions.edgeAdminAccessRequestsList?.() ?? [],
+        actions.edgeAdminUsersList?.() ?? [],
+        actions.edgeAdminGrantsList?.() ?? []
+      ]);
+      setAccessRequests(unwrapList(requestsRes, "requests"));
+      setUsers(unwrapList(usersRes, "users"));
+      setGrants(unwrapList(grantsRes, "grants"));
+      setNotice(t("Access request approved."));
+    } catch (failure) {
+      setError(failure?.message ?? String(failure));
+    } finally {
+      setRequestBusy("");
+    }
+  };
+  const denyAccessRequest = async (reqEntry) => {
+    const requestId = reqEntry?.requestId ?? reqEntry?.request_id ?? "";
+    if (writeDisabled || !requestId || requestBusy || typeof actions?.edgeAdminAccessRequestDeny !== "function") return;
+    setError("");
+    setNotice("");
+    setRequestBusy(requestId);
+    try {
+      await actions.edgeAdminAccessRequestDeny({ requestId });
+      const requestsRes = await actions.edgeAdminAccessRequestsList?.();
+      setAccessRequests(unwrapList(requestsRes, "requests"));
+      setNotice(t("Access request denied."));
+    } catch (failure) {
+      setError(failure?.message ?? String(failure));
+    } finally {
+      setRequestBusy("");
     }
   };
   const saveMember = async () => {
@@ -80232,6 +80472,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     }
   };
   const visibleTokens = selectedUserId ? tokens.filter((token) => (token?.userId ?? token?.user_id) === selectedUserId) : tokens;
+  const pendingRequests = accessRequests.filter((entry) => entry?.status === "pending");
   const templates = connectInfo ? formatConnectTemplates(connectInfo, { lang: uiLang }) : [];
   const refreshBtn = (0, import_react89.createElement)("button", {
     type: "button",
@@ -80296,12 +80537,145 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
             onClick: () => void savePublicUrl()
           }, savingUrl ? t("Saving…") : t("Save"))
         ),
-        urlError ? (0, import_react89.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-url-error": "" }, urlError) : null
+        urlError ? (0, import_react89.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-url-error": "" }, urlError) : null,
+        effectivePublicUrl ? (0, import_react89.createElement)(
+          "div",
+          { className: "bt-ea-mcp-row" },
+          (0, import_react89.createElement)("code", { className: "bt-ea-mono bt-set-hint" }, `${effectivePublicUrl}/mcp`),
+          (0, import_react89.createElement)(CopyButton2, { text: `${effectivePublicUrl}/mcp`, label: "Copy MCP URL" })
+        ) : null
+      ),
+      (0, import_react89.createElement)(
+        SettingRow,
+        {
+          label: t("Access passcode (optional)"),
+          hint: t("If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval."),
+          stack: true
+        },
+        (0, import_react89.createElement)(
+          "div",
+          { className: "bt-ea-inline-form", "data-access-passcode": "" },
+          (0, import_react89.createElement)("input", {
+            type: "text",
+            className: "bt-input bt-ea-mono",
+            value: accessPasscode,
+            maxLength: 32,
+            disabled: writeDisabled || savingPasscode,
+            placeholder: t("Optional 4–32 chars (leave blank to disable)"),
+            "aria-label": t("Access passcode"),
+            onChange: (event) => {
+              setAccessPasscode(event.target.value);
+              if (passcodeError) setPasscodeError("");
+            }
+          }),
+          (0, import_react89.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: writeDisabled || savingPasscode,
+            onClick: () => {
+              setAccessPasscode(generateReadablePasscode(6));
+              setPasscodeError("");
+            }
+          }, t("Generate")),
+          (0, import_react89.createElement)("button", {
+            type: "button",
+            className: "bt-send bt-soft-sm",
+            disabled: writeDisabled || savingPasscode,
+            onClick: () => void savePasscode(accessPasscode)
+          }, savingPasscode ? t("Saving…") : t("Save")),
+          accessPasscode ? (0, import_react89.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            disabled: writeDisabled || savingPasscode,
+            onClick: () => void savePasscode("")
+          }, t("Clear")) : null
+        ),
+        passcodeError ? (0, import_react89.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert", "data-passcode-error": "" }, passcodeError) : null
       )
     ),
     available ? (0, import_react89.createElement)(
       import_react89.Fragment,
       null,
+      (0, import_react89.createElement)(
+        SettingSection,
+        { title: t("Pending access requests · {count}", { count: pendingRequests.length }) },
+        (0, import_react89.createElement)(
+          "div",
+          { "data-access-requests": "" },
+          pendingRequests.length === 0 ? (0, import_react89.createElement)(EmptyState, null, t("No pending access requests. Share only the MCP URL and approve visitors here.")) : pendingRequests.map((entry) => {
+            const reqId = entry.requestId ?? entry.request_id ?? "";
+            const selectedBotIds = requestBotIdsOf(reqId);
+            const pickedUserId = requestUsers[reqId] ?? "";
+            const busy = requestBusy === reqId;
+            const metaParts = [
+              entry.clientName || t("MCP Client"),
+              entry.clientIp || ""
+            ].filter(Boolean);
+            return (0, import_react89.createElement)(
+              "div",
+              { key: reqId, className: "bt-set-row bt-bs-row bt-bs-stack bt-ea-req-row", "data-access-request": reqId },
+              (0, import_react89.createElement)(
+                "div",
+                { className: "bt-ea-tpl-head" },
+                (0, import_react89.createElement)(
+                  "span",
+                  { className: "bt-set-copy" },
+                  (0, import_react89.createElement)("span", { className: "bt-bs-label" }, entry.applicantName || reqId),
+                  (0, import_react89.createElement)("span", { className: "bt-set-hint" }, metaParts.join(" · "))
+                ),
+                (0, import_react89.createElement)("span", { className: "bt-tag", "data-tone": "warn" }, t("Pending"))
+              ),
+              entry.note ? (0, import_react89.createElement)("span", { className: "bt-set-hint" }, entry.note) : null,
+              eligibleBots.length === 0 ? (0, import_react89.createElement)("span", { className: "bt-set-hint bt-danger" }, t("Enable external access on at least one non-Main Bot before approving.")) : (0, import_react89.createElement)(
+                "div",
+                { className: "bt-ea-checks" },
+                eligibleBots.map((bot) => (0, import_react89.createElement)(
+                  "label",
+                  { key: bot.id, className: "bt-ea-check" },
+                  (0, import_react89.createElement)("input", {
+                    type: "checkbox",
+                    checked: selectedBotIds.includes(bot.id),
+                    disabled: writeDisabled || busy,
+                    onChange: (event) => toggleRequestBot(reqId, bot.id, event.target.checked)
+                  }),
+                  (0, import_react89.createElement)("span", null, bot.name)
+                ))
+              ),
+              (0, import_react89.createElement)(
+                "div",
+                { className: "bt-ea-req-actions" },
+                (0, import_react89.createElement)(SelectMenu, {
+                  className: "bt-sel",
+                  "aria-label": t("Assign member"),
+                  value: pickedUserId,
+                  disabled: writeDisabled || busy,
+                  options: [
+                    { value: "", label: t("Create new member") },
+                    ...users.filter(isUserEnabled).map((u) => ({ value: u.id, label: `${u.name || u.id} (${u.id})` }))
+                  ],
+                  onChange: (val) => setRequestUsers((prev) => ({ ...prev, [reqId]: val }))
+                }),
+                (0, import_react89.createElement)(
+                  "div",
+                  { className: "bt-ea-row-actions" },
+                  (0, import_react89.createElement)("button", {
+                    type: "button",
+                    className: "bt-send bt-soft-sm",
+                    disabled: writeDisabled || busy || eligibleBots.length === 0 || selectedBotIds.length === 0,
+                    onClick: () => void approveAccessRequest(entry)
+                  }, busy ? t("Approving…") : t("Approve")),
+                  (0, import_react89.createElement)("button", {
+                    type: "button",
+                    className: "bt-soft bt-soft-sm bt-danger",
+                    disabled: writeDisabled || busy,
+                    onClick: () => void denyAccessRequest(entry)
+                  }, t("Deny"))
+                )
+              )
+            );
+          })
+        )
+      ),
       (0, import_react89.createElement)(
         SettingSection,
         { title: t("Members · {count}", { count: users.length }) },
@@ -80619,6 +80993,9 @@ var EXTERNAL_ACCESS_CSS = `
 .bt-ea-token-box{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;background:var(--bt-hover);border:.5px solid var(--bt-line-2)}
 .bt-ea-token-val{flex:1 1 auto;min-width:0;font-family:var(--bt-mono);font-size:12px;overflow-wrap:anywhere;user-select:all}
 .bt-ea-modal-foot{display:flex;justify-content:flex-end}
+.bt-ea-mcp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.bt-ea-req-row{gap:8px}
+.bt-ea-req-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%}
 `;
 
 // src/client/settings.js

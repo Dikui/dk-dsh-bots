@@ -201,7 +201,10 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     workerCommand: payload => call('workerCommand', payload),
     // External access gateway administration (trusted local-desktop transport only).
     edgeAdminStatus: () => call('edge-admin-status'),
-    edgeAdminConfigUpdate: ({ publicBaseUrl } = {}) => call('edge-admin-config-update', { publicBaseUrl }),
+    edgeAdminConfigUpdate: ({ publicBaseUrl, accessPasscode } = {}) => call('edge-admin-config-update', {
+      ...(publicBaseUrl !== undefined ? { publicBaseUrl } : {}),
+      ...(accessPasscode !== undefined ? { accessPasscode } : {}),
+    }),
     edgeAdminUsersList: () => call('edge-admin-users-list'),
     edgeAdminUserSave: payload => call('edge-admin-user-save', payload),
     edgeAdminUserToggle: ({ id, enabled }) => call('edge-admin-user-toggle', { id, enabled: Boolean(enabled) }),
@@ -213,6 +216,9 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     edgeAdminConnectInfo: ({ userId, publicBaseUrl } = {}) => call('edge-admin-connect-info', { userId, ...(publicBaseUrl ? { publicBaseUrl } : {}) }),
     edgeAdminThreadsList: ({ userId, botId } = {}) => call('edge-admin-threads-list', { ...(userId ? { userId } : {}), ...(botId ? { botId } : {}) }),
     edgeAdminRunCancel: ({ runId, rootWorkId }) => call('edge-admin-run-cancel', { runId, rootWorkId }),
+    edgeAdminAccessRequestsList: () => call('edge-admin-access-requests-list'),
+    edgeAdminAccessRequestApprove: payload => call('edge-admin-access-request-approve', payload),
+    edgeAdminAccessRequestDeny: ({ requestId, reason } = {}) => call('edge-admin-access-request-deny', { requestId, ...(reason ? { reason } : {}) }),
     readTask: (botId, taskId, cursor, steps = false) => call('bot-task-read', { botId, taskId, ...(cursor ? { cursor } : {}), ...(steps ? { steps: true } : {}) }),
     moveToBackground: (botId, sessionId, expectedTurn) => after(call('bot-move-to-background', {
       botId,

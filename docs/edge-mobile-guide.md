@@ -44,7 +44,7 @@ $EDGE_ADDON cli disable
 $EDGE_ADDON uninstall
 ```
 
-## 3. 极简 Caddyfile（公网仅放行 `/mcp` 与 `/v1/health`）
+## 3. 极简 Caddyfile（公网放行 `/mcp`、`/v1/health` 与 OAuth 2.1 审批端点）
 
 将 `bot.example.com` 解析到公网入口机，使用 Caddy 自动签发 HTTPS 证书并经 `frps`/`frpc` 回源本机 `127.0.0.1:17900`：
 
@@ -53,7 +53,7 @@ bot.example.com {
 	request_body {
 		max_size 5MB
 	}
-	@mcp path /mcp /v1/health
+	@mcp path /mcp /v1/health /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /oauth/*
 	handle @mcp {
 		header Cache-Control "no-store"
 		reverse_proxy 127.0.0.1:17900 {
@@ -70,7 +70,26 @@ bot.example.com {
 
 > 安全底线：`127.0.0.1:3180`（DSH 桌面/管理面）绝对禁止接入任何公网隧道。若部署在可信回环反代后，可在 `config.json` 中设置 `"trustedProxy": true` 以按真实客户端 IP 限流。
 
-## 4. 成员接入模板（6 个 MCP 工具）
+## 4. 成员接入（推荐：零 Token OAuth 2.1 + 桌面端审批）
+
+公网客户**只需要一个 MCP 地址**（例如 `https://bot.example.com/mcp`），可选配合管理员在 **「设置 → 对外访问」** 中配置的团队**准入短口令**（留空则无需口令）：
+
+1. 客户在支持 MCP OAuth 2.1 的客户端（Claude Code / Codex / Cursor / VS Code / DSH 等）填入 `https://bot.example.com/mcp`；
+2. 服务端返回 `401` 与 `WWW-Authenticate`（RFC 9728），客户端自动发现元数据并弹出极简申请页（填写昵称、备注与可选准入短口令）；
+3. 管理员在 **「设置 → 对外访问 → 待审批接入申请」**（或 CLI `edge-addon cli request list / approve / deny`）勾选要开放的入口 Bot 并点击 **批准**；
+4. 客户浏览器自动回跳，客户端用 PKCE 换取一次性吊销的 `dke_live_...` Bearer 令牌，并通过 `initialize.instructions` 自动拿到 6 个工具用法，全程无需手发密钥或长提示词。
+
+```bash
+# CLI 管理准入短口令与待审申请
+$EDGE_ADDON cli passcode set --random
+$EDGE_ADDON cli passcode show
+$EDGE_ADDON cli passcode clear
+$EDGE_ADDON cli request list
+$EDGE_ADDON cli request approve --id <req_xxx> --bot <botId>
+$EDGE_ADDON cli request deny --id <req_xxx> --reason "未授权"
+```
+
+### 手动 Token 兜底与模板（6 个 MCP 工具）
 
 暴露工具：`list_bots`、`send_message`、`answer_input`、`get_run`、`read_messages`、`cancel_run`。
 

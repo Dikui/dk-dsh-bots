@@ -1,11 +1,12 @@
-// Independent SQLite storage (gateway.sqlite v2, 7 active tables) and config.json helpers
+// Independent SQLite storage (gateway.sqlite v3, 9 active tables) and config.json helpers
 // for the pure Remote MCP dk-dsh-edge-gateway addon using Node 24's `node:sqlite`.
 // Decoupled from `coordination.sqlite` and zero outbound push tables are active.
+import { timingSafeEqual } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-export const GATEWAY_SCHEMA_VERSION = 2
+export const GATEWAY_SCHEMA_VERSION = 3
 export const ACTIVE_TABLE_NAMES = Object.freeze([
   'users',
   'tokens',
@@ -14,6 +15,8 @@ export const ACTIVE_TABLE_NAMES = Object.freeze([
   'runs',
   'idempotency_keys',
   'audit_logs',
+  'oauth_clients',
+  'oauth_requests',
 ])
 export const ACTIVE_RUN_STATUSES = Object.freeze([
   'queued',
@@ -53,6 +56,7 @@ const ALLOWED_CONFIG_KEYS = new Set([
   'publicBaseUrl',
   'trustedProxy',
   'onlyWhenWritable',
+  'accessPasscode',
 ])
 const MAX_AUDIT_ROWS = 10_000
 const AUDIT_PRUNE_CHECK_EVERY = 200
@@ -102,6 +106,17 @@ export function validateHttpsPublicBaseUrl(raw) {
   return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '')
 }
 
+export function validateAccessPasscode(raw) {
+  if (raw === null || raw === undefined || raw === '') return null
+  if (typeof raw !== 'string') throw new Error('accessPasscode must be a string or null')
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  if (trimmed.length < 4 || trimmed.length > 32 || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+    throw new Error('accessPasscode must be 4 to 32 printable characters')
+  }
+  return trimmed
+}
+
 export function sanitizeGatewayConfig(raw) {
   const src = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
   const out = {}
@@ -114,6 +129,15 @@ export function sanitizeGatewayConfig(raw) {
       out.publicBaseUrl = validateHttpsPublicBaseUrl(out.publicBaseUrl)
     } catch {
       delete out.publicBaseUrl
+    }
+  }
+  if (out.accessPasscode !== undefined) {
+    try {
+      const valid = validateAccessPasscode(out.accessPasscode)
+      if (valid === null) delete out.accessPasscode
+      else out.accessPasscode = valid
+    } catch {
+      delete out.accessPasscode
     }
   }
   if (out.trustedProxy !== undefined) {
@@ -144,6 +168,10 @@ export function writeGatewayConfig(configPath = defaultGatewayConfigPath(), patc
     if (!Object.prototype.hasOwnProperty.call(safePatch, key)) continue
     if (key === 'publicBaseUrl') {
       merged.publicBaseUrl = validateHttpsPublicBaseUrl(safePatch.publicBaseUrl)
+    } else if (key === 'accessPasscode') {
+      const valid = validateAccessPasscode(safePatch.accessPasscode)
+      if (valid === null) delete merged.accessPasscode
+      else merged.accessPasscode = valid
     } else if (key === 'trustedProxy') {
       merged.trustedProxy = Boolean(safePatch.trustedProxy)
     } else if (key === 'onlyWhenWritable') {
@@ -273,6 +301,50 @@ const V2_INDEXES_SQL = `
   CREATE INDEX IF NOT EXISTS idx_runs_user_created ON runs(user_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_runs_root_work ON runs(root_work_id) WHERE root_work_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_idem_expires ON idempotency_keys(expires_at);
+`
+
+const V3_OAUTH_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS oauth_clients (
+    client_id TEXT PRIMARY KEY,
+    client_name TEXT NOT NULL DEFAULT 'MCP Client',
+    redirect_uris_json TEXT NOT NULL,
+    client_ip TEXT,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+  );
+
+  CREATE TABLE IF NOT EXISTS oauth_requests (
+    request_id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+    client_name TEXT NOT NULL DEFAULT '',
+    redirect_uri TEXT NOT NULL,
+    state TEXT,
+    code_challenge TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'mcp:tools',
+    resource TEXT,
+    applicant_name TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    client_ip TEXT,
+    poll_secret_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'denied', 'expired', 'exchanged')),
+    approved_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    approved_bot_ids_json TEXT,
+    deny_reason TEXT,
+    code_hash TEXT UNIQUE,
+    code_issued_at INTEGER,
+    code_expires_at INTEGER,
+    code_used_at INTEGER,
+    issued_token_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+`
+
+const V3_OAUTH_INDEXES_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_oauth_requests_status_created ON oauth_requests(status, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_oauth_requests_expires ON oauth_requests(expires_at);
+  CREATE INDEX IF NOT EXISTS idx_oauth_clients_created ON oauth_clients(created_at);
 `
 
 function tableNamesOf(db) {
@@ -442,7 +514,7 @@ function rebuildLegacyRuns(db) {
   db.exec('DROP TABLE runs; ALTER TABLE runs_v2 RENAME TO runs;')
 }
 
-function migrateToV2(db) {
+function migrateSchema(db) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const userVersion = Number(db.prepare('PRAGMA user_version').get()?.user_version ?? 0)
@@ -454,27 +526,33 @@ function migrateToV2(db) {
       return
     }
 
-    const tables = tableNamesOf(db)
-    const hasLegacyTables = LEGACY_TABLES.some(name => tables.has(name))
+    if (userVersion < 2) {
+      const tables = tableNamesOf(db)
+      const hasLegacyTables = LEGACY_TABLES.some(name => tables.has(name))
 
-    if (userVersion === 0 && !hasLegacyTables) {
-      // Case (a): fresh empty database -> create v2 schema and indexes cleanly.
-      db.exec(V2_TABLES_SQL)
-      db.exec(V2_INDEXES_SQL)
-    } else {
-      // Case (b): real legacy DB (user_version IN (0, 1) with existing tables).
-      // Legacy tables push_targets / web_sessions / bot_owners are left untouched as read-only deprecated artifacts.
-      db.exec(V2_TABLES_SQL)
-      const afterTables = tableNamesOf(db)
-      if (afterTables.has('bot_grants')) {
-        rebuildLegacyBotGrants(db)
+      if (userVersion === 0 && !hasLegacyTables) {
+        // Case (a): fresh empty database -> create v2 schema and indexes cleanly.
+        db.exec(V2_TABLES_SQL)
+        db.exec(V2_INDEXES_SQL)
+      } else {
+        // Case (b): real legacy DB (user_version IN (0, 1) with existing tables).
+        // Legacy tables push_targets / web_sessions / bot_owners are left untouched as read-only deprecated artifacts.
+        db.exec(V2_TABLES_SQL)
+        const afterTables = tableNamesOf(db)
+        if (afterTables.has('bot_grants')) {
+          rebuildLegacyBotGrants(db)
+        }
+        if (afterTables.has('runs')) {
+          // Strictly rebuild runs BEFORE creating new indexes referencing v2 columns.
+          rebuildLegacyRuns(db)
+        }
+        db.exec(V2_INDEXES_SQL)
       }
-      if (afterTables.has('runs')) {
-        // Strictly rebuild runs BEFORE creating new indexes referencing v2 columns.
-        rebuildLegacyRuns(db)
-      }
-      db.exec(V2_INDEXES_SQL)
     }
+
+    // Upgrade to v3: add OAuth 2.1 client registration and approval request tables.
+    db.exec(V3_OAUTH_TABLES_SQL)
+    db.exec(V3_OAUTH_INDEXES_SQL)
 
     const fkErrors = db.prepare('PRAGMA foreign_key_check').all()
     if (fkErrors.length > 0) {
@@ -486,6 +564,48 @@ function migrateToV2(db) {
   } catch (err) {
     try { db.exec('ROLLBACK') } catch { /* ignore rollback failure */ }
     throw err
+  }
+}
+
+function safeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || a.length % 2 !== 0) return false
+  try {
+    const bufA = Buffer.from(a, 'hex')
+    const bufB = Buffer.from(b, 'hex')
+    if (bufA.length !== bufB.length) return false
+    return timingSafeEqual(bufA, bufB)
+  } catch {
+    return false
+  }
+}
+
+function sanitizeOAuthRequest(row) {
+  if (!row) return null
+  let approvedBotIds = []
+  if (typeof row.approved_bot_ids_json === 'string' && row.approved_bot_ids_json.trim() !== '') {
+    try {
+      const parsed = JSON.parse(row.approved_bot_ids_json)
+      if (Array.isArray(parsed)) approvedBotIds = parsed
+    } catch { approvedBotIds = [] }
+  }
+  return {
+    requestId: row.request_id,
+    clientId: row.client_id,
+    clientName: row.client_name ?? '',
+    redirectUri: row.redirect_uri,
+    scope: row.scope ?? 'mcp:tools',
+    resource: row.resource ?? null,
+    applicantName: row.applicant_name,
+    note: row.note ?? '',
+    clientIp: row.client_ip ?? null,
+    status: row.status,
+    approvedUserId: row.approved_user_id ?? null,
+    approvedBotIds,
+    denyReason: row.deny_reason ?? null,
+    issuedTokenId: row.issued_token_id ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    expiresAt: row.expires_at,
   }
 }
 
@@ -506,7 +626,7 @@ export function createGatewayStore(dbPath) {
       }
     }
     db.exec('PRAGMA foreign_keys = ON;')
-    migrateToV2(db)
+    migrateSchema(db)
   } catch (err) {
     try { db.close() } catch { /* ignore close error */ }
     throw err
@@ -1159,14 +1279,272 @@ export function createGatewayStore(dbPath) {
         stmts.pruneAudit.run(MAX_AUDIT_ROWS)
       }
     },
+
+    createOAuthClient({ clientId, clientName = 'MCP Client', redirectUris, clientIp = null, nowMs = Date.now() }) {
+      assertOpen()
+      return inTx(() => {
+        const count = db.prepare('SELECT COUNT(*) AS cnt FROM oauth_clients').get().cnt
+        if (count >= 500) {
+          const cutoff = nowMs - 30 * 24 * 60 * 60_000
+          db.prepare('DELETE FROM oauth_clients WHERE COALESCE(last_used_at, created_at) < ? AND client_id NOT IN (SELECT DISTINCT client_id FROM oauth_requests WHERE status IN (\'pending\', \'approved\'))').run(cutoff)
+        }
+        db.prepare(`
+          INSERT INTO oauth_clients (client_id, client_name, redirect_uris_json, client_ip, created_at, last_used_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(clientId, clientName, JSON.stringify(redirectUris), clientIp, nowMs, nowMs)
+        const row = db.prepare('SELECT * FROM oauth_clients WHERE client_id = ?').get(clientId)
+        return {
+          clientId: row.client_id,
+          clientName: row.client_name,
+          redirectUris: JSON.parse(row.redirect_uris_json),
+          clientIp: row.client_ip,
+          createdAt: row.created_at,
+          lastUsedAt: row.last_used_at,
+        }
+      })
+    },
+
+    getOAuthClient(clientId) {
+      assertOpen()
+      const row = db.prepare('SELECT * FROM oauth_clients WHERE client_id = ?').get(clientId)
+      if (!row) return null
+      let redirectUris = []
+      try { redirectUris = JSON.parse(row.redirect_uris_json) } catch { redirectUris = [] }
+      return {
+        clientId: row.client_id,
+        clientName: row.client_name,
+        redirectUris: Array.isArray(redirectUris) ? redirectUris : [],
+        clientIp: row.client_ip,
+        createdAt: row.created_at,
+        lastUsedAt: row.last_used_at,
+      }
+    },
+
+    touchOAuthClient(clientId, nowMs = Date.now()) {
+      assertOpen()
+      db.prepare('UPDATE oauth_clients SET last_used_at = ? WHERE client_id = ?').run(nowMs, clientId)
+    },
+
+    expireOAuthRequests(nowMs = Date.now()) {
+      assertOpen()
+      db.prepare(`
+        UPDATE oauth_requests
+        SET status = 'expired', updated_at = ?
+        WHERE (status = 'pending' AND expires_at <= ?)
+           OR (status = 'approved' AND (
+             (code_hash IS NULL AND expires_at <= ?)
+             OR (code_expires_at IS NOT NULL AND code_expires_at <= ?)
+           ))
+      `).run(nowMs, nowMs, nowMs, nowMs)
+    },
+
+    countPendingOAuthRequests(nowMs = Date.now()) {
+      assertOpen()
+      return db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND expires_at > ?`).get(nowMs).cnt
+    },
+
+    createOAuthRequest({
+      requestId,
+      clientId,
+      clientName = '',
+      redirectUri,
+      state = null,
+      codeChallenge,
+      scope = 'mcp:tools',
+      resource = null,
+      applicantName,
+      note = '',
+      clientIp = null,
+      pollSecretHash,
+      nowMs = Date.now(),
+      expiresAt,
+    }) {
+      assertOpen()
+      db.prepare(`
+        INSERT INTO oauth_requests (
+          request_id, client_id, client_name, redirect_uri, state, code_challenge,
+          scope, resource, applicant_name, note, client_ip, poll_secret_hash,
+          status, created_at, updated_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+      `).run(
+        requestId, clientId, clientName, redirectUri, state ?? null, codeChallenge,
+        scope, resource ?? null, applicantName, note, clientIp, pollSecretHash,
+        nowMs, nowMs, expiresAt,
+      )
+      return sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId))
+    },
+
+    getOAuthRequest(requestId, nowMs = Date.now()) {
+      assertOpen()
+      const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
+      if (!row) return null
+      if (row.status === 'pending' && row.expires_at <= nowMs) {
+        db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ? AND status = 'pending'`).run(nowMs, requestId)
+        return sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId))
+      }
+      return sanitizeOAuthRequest(row)
+    },
+
+    listOAuthRequests({ limit = 50, nowMs = Date.now() } = {}) {
+      assertOpen()
+      const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50
+      const rows = inTx(() => {
+        db.prepare(`
+          UPDATE oauth_requests
+          SET status = 'expired', updated_at = ?
+          WHERE (status = 'pending' AND expires_at <= ?)
+             OR (status = 'approved' AND (
+               (code_hash IS NULL AND expires_at <= ?)
+               OR (code_expires_at IS NOT NULL AND code_expires_at <= ?)
+             ))
+        `).run(nowMs, nowMs, nowMs, nowMs)
+        return db.prepare(`
+          SELECT * FROM oauth_requests
+          ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
+          LIMIT ?
+        `).all(safeLimit)
+      })
+      return rows.map(sanitizeOAuthRequest)
+    },
+
+    approveOAuthRequest({ requestId, userId, botIds, nowMs = Date.now(), approvalGraceMs = 5 * 60_000 }) {
+      assertOpen()
+      return inTx(() => {
+        const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
+        if (!row) return { ok: false, status: 404, code: 'edge/not-found', message: 'Access request not found.' }
+        if (row.status === 'pending' && row.expires_at <= nowMs) {
+          db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
+          return { ok: false, status: 409, code: 'edge/request-expired', message: 'Access request has expired.' }
+        }
+        if (row.status !== 'pending') {
+          return { ok: false, status: 409, code: 'edge/request-not-pending', message: `Access request is already ${row.status}.` }
+        }
+        const nextExpires = Math.max(row.expires_at, nowMs + approvalGraceMs)
+        db.prepare(`
+          UPDATE oauth_requests
+          SET status = 'approved', approved_user_id = ?, approved_bot_ids_json = ?, updated_at = ?, expires_at = ?
+          WHERE request_id = ?
+        `).run(userId, JSON.stringify(botIds), nowMs, nextExpires, requestId)
+        return { ok: true, request: sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)) }
+      })
+    },
+
+    denyOAuthRequest({ requestId, reason = '', nowMs = Date.now() }) {
+      assertOpen()
+      return inTx(() => {
+        const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
+        if (!row) return { ok: false, status: 404, code: 'edge/not-found', message: 'Access request not found.' }
+        if (row.status === 'pending' && row.expires_at <= nowMs) {
+          db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
+          return { ok: false, status: 409, code: 'edge/request-expired', message: 'Access request has expired.' }
+        }
+        if (row.status !== 'pending') {
+          return { ok: false, status: 409, code: 'edge/request-not-pending', message: `Access request is already ${row.status}.` }
+        }
+        const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 200) : ''
+        db.prepare(`
+          UPDATE oauth_requests
+          SET status = 'denied', deny_reason = ?, updated_at = ?
+          WHERE request_id = ?
+        `).run(cleanReason || null, nowMs, requestId)
+        return { ok: true, request: sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)) }
+      })
+    },
+
+    issueOAuthCode({ requestId, pollSecretHash, codeHash, codeExpiresAt, nowMs = Date.now() }) {
+      assertOpen()
+      return inTx(() => {
+        const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
+        if (!row || !safeHexEqual(pollSecretHash, row.poll_secret_hash)) {
+          return { ok: false, status: 401, code: 'edge/unauthorized' }
+        }
+        if ((row.status === 'pending' && row.expires_at <= nowMs)
+          || (row.status === 'approved' && ((row.code_hash === null && row.expires_at <= nowMs) || (row.code_expires_at !== null && row.code_expires_at <= nowMs)))) {
+          db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
+          return { ok: true, status: 'expired' }
+        }
+        if (row.status === 'pending') {
+          return { ok: true, status: 'pending', expiresIn: Math.max(0, Math.ceil((row.expires_at - nowMs) / 1000)) }
+        }
+        if (row.status === 'denied') {
+          return { ok: true, status: 'denied', reason: row.deny_reason ?? '' }
+        }
+        if (row.status === 'expired' || row.status === 'exchanged') {
+          return { ok: true, status: row.status }
+        }
+        if (row.status === 'approved') {
+          if (row.code_hash !== null) {
+            return { ok: true, status: 'already_issued' }
+          }
+          db.prepare(`
+            UPDATE oauth_requests
+            SET code_hash = ?, code_issued_at = ?, code_expires_at = ?, updated_at = ?
+            WHERE request_id = ?
+          `).run(codeHash, nowMs, codeExpiresAt, nowMs, requestId)
+          return { ok: true, status: 'approved', redirectUri: row.redirect_uri, state: row.state ?? null }
+        }
+        return { ok: true, status: row.status }
+      })
+    },
+
+    exchangeOAuthCode({ codeHash, clientId, redirectUri, verifyPkceFn, nowMs = Date.now(), issueTokenFn }) {
+      assertOpen()
+      return inTx(() => {
+        const row = db.prepare('SELECT * FROM oauth_requests WHERE code_hash = ?').get(codeHash)
+        if (!row) {
+          return { ok: false, error: 'invalid_grant', message: 'Invalid authorization code.' }
+        }
+        if (row.status === 'exchanged' || row.code_used_at !== null) {
+          // RFC 6749 §4.1.2 / OAuth 2.1: revoke previously issued token on authorization code replay.
+          if (row.issued_token_id) {
+            stmts.revokeToken.run(nowMs, row.issued_token_id)
+          }
+          return { ok: false, error: 'invalid_grant', message: 'Authorization code already used.' }
+        }
+        if (row.status !== 'approved') {
+          return { ok: false, error: 'invalid_grant', message: 'Authorization code is not active.' }
+        }
+        if (row.code_expires_at === null || nowMs > row.code_expires_at) {
+          db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, row.request_id)
+          return { ok: false, error: 'invalid_grant', message: 'Authorization code has expired.' }
+        }
+        if (row.client_id !== clientId || row.redirect_uri !== redirectUri) {
+          return { ok: false, error: 'invalid_grant', message: 'Client or redirect_uri mismatch.' }
+        }
+        if (typeof verifyPkceFn !== 'function' || !verifyPkceFn(row.code_challenge)) {
+          return { ok: false, error: 'invalid_grant', message: 'Invalid PKCE code_verifier.' }
+        }
+        const user = row.approved_user_id ? stmts.getUser.get(row.approved_user_id) : null
+        if (!user || !user.enabled) {
+          return { ok: false, error: 'invalid_grant', message: 'Approved user account is unavailable.' }
+        }
+        const rawLabel = row.client_name ? `oauth:${row.client_name}` : 'oauth'
+        const issued = issueTokenFn({ userId: user.id, label: rawLabel.slice(0, 100) })
+        stmts.insertToken.run(issued.id, user.id, issued.label, issued.tokenHash, issued.tokenPrefix, nowMs)
+        db.prepare(`
+          UPDATE oauth_requests
+          SET status = 'exchanged', code_used_at = ?, issued_token_id = ?, updated_at = ?
+          WHERE request_id = ?
+        `).run(nowMs, issued.id, nowMs, row.request_id)
+        return {
+          ok: true,
+          accessToken: issued.raw,
+          scope: row.scope,
+          tokenId: issued.id,
+          userId: user.id,
+        }
+      })
+    },
     stats() {
       assertOpen()
+      const nowMs = Date.now()
       const users = db.prepare('SELECT COUNT(*) AS cnt FROM users WHERE enabled = 1').get().cnt
       const tokens = db.prepare('SELECT COUNT(*) AS cnt FROM tokens WHERE revoked_at IS NULL').get().cnt
       const grants = db.prepare('SELECT COUNT(*) AS cnt FROM bot_grants').get().cnt
       const threads = db.prepare('SELECT COUNT(*) AS cnt FROM threads WHERE archived_at IS NULL').get().cnt
       const activeRuns = db.prepare(`SELECT COUNT(*) AS cnt FROM runs WHERE ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})`).get().cnt
-      return { users, tokens, grants, threads, activeRuns }
+      const pendingAccessRequests = db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND expires_at > ?`).get(nowMs).cnt
+      return { users, tokens, grants, threads, activeRuns, pendingAccessRequests }
     },
     inspectMeta() {
       assertOpen()

@@ -2,11 +2,12 @@
 // CRITICAL (v2.3 §3.6 / B3): createEdgeGatewayServer NEVER opens SQLite or subscribes to
 // backend events in the constructor. Resources are created ONLY after a locked write lease
 // is verified, and fully torn down whenever (access, epoch, serial) changes or is lost.
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { assertLoopbackHost, createGatewayAuth, generateToken } from './auth.js'
 import { buildConnectInfo } from './connect-templates.js'
 import { createMcpHandler } from './mcp.js'
+import { createOAuthHandler } from './oauth.js'
 import { createEdgeRequestHandler } from './routes.js'
 import { createRunCoordinator } from './runs.js'
 import {
@@ -14,6 +15,7 @@ import {
   defaultGatewayConfigPath,
   defaultGatewayDbPath,
   readGatewayConfig,
+  validateAccessPasscode,
   validateHttpsPublicBaseUrl,
   writeGatewayConfig,
 } from './store.js'
@@ -43,9 +45,11 @@ export function createEdgeGatewayServer({
   host = DEFAULT_EDGE_HOST,
   port = DEFAULT_EDGE_PORT,
   publicBaseUrl = null,
+  accessPasscode = null,
   trustedProxy = false,
   allowedOrigins = [],
   authOptions = {},
+  oauthOptions = {},
   info = () => {},
   warn = () => {},
 } = {}) {
@@ -56,6 +60,13 @@ export function createEdgeGatewayServer({
   let livePublicBaseUrl = (() => {
     try {
       return validateHttpsPublicBaseUrl(publicBaseUrl)
+    } catch {
+      return null
+    }
+  })()
+  let liveAccessPasscode = (() => {
+    try {
+      return validateAccessPasscode(accessPasscode)
     } catch {
       return null
     }
@@ -110,6 +121,8 @@ export function createEdgeGatewayServer({
     }
   }
 
+  const nowMsFn = typeof oauthOptions?.now === 'function' ? oauthOptions.now : Date.now
+
   const createAdminController = (gen, lease, store, runs) => ({
     async status() {
       assertLeaseForAdmin(gen, lease, 'edge-admin-status')
@@ -121,17 +134,126 @@ export function createEdgeGatewayServer({
         port: active?.boundPort ?? null,
         lease: { access: lease.access, epoch: lease.epoch, serial: lease.serial },
         publicBaseUrl: livePublicBaseUrl,
+        accessPasscode: liveAccessPasscode,
         trustedProxy: liveTrustedProxy,
         ...store.stats(),
       }
     },
 
-    async configUpdate({ publicBaseUrl: nextUrl } = {}) {
+    async configUpdate(patch = {}) {
       assertLeaseForAdmin(gen, lease, 'edge-admin-config-update')
-      const validated = validateHttpsPublicBaseUrl(nextUrl)
-      writeGatewayConfig(resolvedConfigPath, { publicBaseUrl: validated })
-      livePublicBaseUrl = validated
-      return { ok: true, publicBaseUrl: validated }
+      const safePatch = patch && typeof patch === 'object' ? patch : {}
+      const diskPatch = {}
+      if (Object.prototype.hasOwnProperty.call(safePatch, 'publicBaseUrl')) {
+        diskPatch.publicBaseUrl = validateHttpsPublicBaseUrl(safePatch.publicBaseUrl)
+      }
+      if (Object.prototype.hasOwnProperty.call(safePatch, 'accessPasscode')) {
+        diskPatch.accessPasscode = validateAccessPasscode(safePatch.accessPasscode)
+      }
+      if (Object.keys(diskPatch).length > 0) {
+        writeGatewayConfig(resolvedConfigPath, diskPatch)
+        if (Object.prototype.hasOwnProperty.call(diskPatch, 'publicBaseUrl')) {
+          livePublicBaseUrl = diskPatch.publicBaseUrl
+        }
+        if (Object.prototype.hasOwnProperty.call(diskPatch, 'accessPasscode')) {
+          liveAccessPasscode = diskPatch.accessPasscode
+        }
+      }
+      return { ok: true, publicBaseUrl: livePublicBaseUrl, accessPasscode: liveAccessPasscode }
+    },
+
+    async accessRequestsList() {
+      assertLeaseForAdmin(gen, lease, 'edge-admin-access-requests-list')
+      return { requests: store.listOAuthRequests({ nowMs: nowMsFn() }) }
+    },
+
+    async accessRequestApprove({
+      requestId,
+      userId,
+      userName,
+      botIds,
+      rateLimitPerMin,
+      dailyQuota,
+      maxConcurrentRuns,
+    } = {}) {
+      assertLeaseForAdmin(gen, lease, 'edge-admin-access-request-approve')
+      const nowMs = nowMsFn()
+      const cleanReqId = typeof requestId === 'string' ? requestId.trim() : ''
+      if (!cleanReqId) throw Object.assign(new Error('requestId is required.'), { status: 400, code: 'edge/invalid-request' })
+      const req = store.getOAuthRequest(cleanReqId, nowMs)
+      if (!req) throw Object.assign(new Error('Access request not found.'), { status: 404, code: 'edge/not-found' })
+      if (req.status !== 'pending') {
+        throw Object.assign(new Error(`Access request is already ${req.status}.`), { status: 409, code: 'edge/request-not-pending' })
+      }
+      const cleanBotIds = Array.isArray(botIds)
+        ? [...new Set(botIds.filter(id => typeof id === 'string' && id.trim() !== '').map(id => id.trim()))]
+        : []
+      if (cleanBotIds.length === 0) {
+        throw Object.assign(new Error('Select at least one external Bot to grant.'), { status: 400, code: 'edge/invalid-grant' })
+      }
+      for (const botId of cleanBotIds) {
+        const bot = await backend.getBot(botId)
+        assertLeaseForAdmin(gen, lease, 'edge-admin-access-request-approve-post')
+        if (!bot || bot.externalAccess !== true || bot.isMain === true) {
+          throw Object.assign(
+            new Error('Only non-Main Bots with externalAccess enabled can be granted.'),
+            { status: 400, code: 'edge/bot-not-external' },
+          )
+        }
+      }
+      const explicitUserId = typeof userId === 'string' ? userId.trim() : ''
+      let user = null
+      if (explicitUserId) {
+        const existing = store.getUser(explicitUserId)
+        if (existing) {
+          if (!existing.enabled) {
+            throw Object.assign(new Error('Selected member is disabled.'), { status: 400, code: 'edge/user-disabled' })
+          }
+          user = existing
+        }
+      }
+      if (!user) {
+        const displayName = (typeof userName === 'string' && userName.trim() !== '' ? userName.trim() : req.applicantName).slice(0, 60)
+        let candidateId = explicitUserId
+        if (!candidateId) {
+          const slug = displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
+          candidateId = slug || `member_${randomBytes(3).toString('hex')}`
+        }
+        let uniqueId = candidateId
+        if (!explicitUserId) {
+          let suffix = 2
+          while (store.getUser(uniqueId)) {
+            uniqueId = `${candidateId}-${suffix}`
+            suffix += 1
+          }
+        }
+        user = store.saveUser({
+          id: uniqueId,
+          name: displayName,
+          rateLimitPerMin: rateLimitPerMin ?? 30,
+          dailyQuota: dailyQuota ?? 200,
+          maxConcurrentRuns: maxConcurrentRuns ?? 4,
+        })
+      }
+      for (const botId of cleanBotIds) {
+        store.grantBot({ userId: user.id, botId })
+      }
+      const approved = store.approveOAuthRequest({ requestId: cleanReqId, userId: user.id, botIds: cleanBotIds, nowMs: nowMsFn() })
+      if (!approved.ok) {
+        throw Object.assign(new Error(approved.message), { status: approved.status, code: approved.code })
+      }
+      return { ok: true, request: approved.request, user, botIds: cleanBotIds }
+    },
+
+    async accessRequestDeny({ requestId, reason = '' } = {}) {
+      assertLeaseForAdmin(gen, lease, 'edge-admin-access-request-deny')
+      const cleanReqId = typeof requestId === 'string' ? requestId.trim() : ''
+      if (!cleanReqId) throw Object.assign(new Error('requestId is required.'), { status: 400, code: 'edge/invalid-request' })
+      const denied = store.denyOAuthRequest({ requestId: cleanReqId, reason, nowMs: nowMsFn() })
+      if (!denied.ok) {
+        throw Object.assign(new Error(denied.message), { status: denied.status, code: denied.code })
+      }
+      return { ok: true, request: denied.request }
     },
 
     async usersList() {
@@ -356,10 +478,18 @@ export function createEdgeGatewayServer({
         warn,
       })
       const mcp = createMcpHandler({ store, backend, runs, auth })
+      const oauth = createOAuthHandler({
+        store,
+        getPublicBaseUrl: () => livePublicBaseUrl,
+        getAccessPasscode: () => liveAccessPasscode,
+        trustedProxy: liveTrustedProxy,
+        ...oauthOptions,
+      })
       const handler = createEdgeRequestHandler({
         store,
         auth,
         mcp,
+        oauth,
         isWritable: () => {
           if (!isCurrent() || !isLockedLease(lease)) return false
           if (typeof backend?.getWriteLease === 'function') {

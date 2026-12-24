@@ -74,4 +74,9 @@ test/external-sessions-coord.test.js claimToken:[[:space:]]*(claim1|claimFinal|e
 # 两层动态委派拓扑与能力名片单测：虚构禁用 MCP 名称与内部协调锁字段（非真实密钥）
 test/bot-capability-card.test.js 'dsh:mcp:secret[:]mcp__secret__read'
 test/delegation-topology.test.js claimToken:[[:space:]]*claim\.claimToken
+
+# MCP OAuth 2.1 零 Token 审批流：运行时字段名与随机数生成表达式误报（非真实密钥）
+packages/dk-dsh-edge-gateway/src/oauth.js (poll_secret:[[:space:]]*pollSecret|csrfToken[[:space:]]*=[[:space:]]*randomBytes\(16\)|csrfToken:[[:space:]]*cookieCsrf|pollSecret[[:space:]]*=[[:space:]]*randomBytes\(24\)|access_token:[[:space:]]*result\.accessToken)
+packages/dk-dsh-edge-gateway/src/store.js accessToken:[[:space:]]*issued\.raw
+packages/dk-dsh-edge-gateway/test/edge-oauth.test.js csrf_token:[[:space:]]*authGet\.csrf
 ```

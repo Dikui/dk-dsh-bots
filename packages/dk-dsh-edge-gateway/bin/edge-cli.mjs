@@ -3,17 +3,19 @@
 // Shares gateway.sqlite v2 (protected by SQLite BEGIN IMMEDIATE migration locking)
 // and config.json with the desktop edge-admin UI.
 // Commands: user, token, grant, thread, connect-info, status, enable, disable.
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { generateToken } from '../src/auth.js'
 import { buildConnectInfo } from '../src/connect-templates.js'
+import { generatePasscode } from '../src/oauth.js'
 import {
   createGatewayStore,
   defaultGatewayAddonDir,
   defaultGatewayConfigPath,
   defaultGatewayDbPath,
   readGatewayConfig,
+  validateAccessPasscode,
   validateHttpsPublicBaseUrl,
   writeGatewayConfig,
 } from '../src/store.js'
@@ -101,6 +103,10 @@ Commands:
   grant list [--user <userId>] [--bot <botId>]
   grant revoke --user <userId> --bot <botId>
   thread list [--user <userId>] [--bot <botId>]
+  passcode <show|set <code>|set --random|clear>
+  request list
+  request approve --id <reqId> --bot <botId[,botId2]> [--user <id>] [--name <name>] [--rate <n>] [--daily <n>] [--concurrent <n>]
+  request deny --id <reqId> [--reason <text>]
   connect-info --user <userId> [--url <https://...>] [--lang <zh|en>] [--format <json|prompt|skill>]`)
 }
 
@@ -148,6 +154,30 @@ async function main() {
     return
   }
 
+  if (group === 'passcode') {
+    if (action === 'show') {
+      const cfg = readGatewayConfig(configPath)
+      print(JSON.stringify({ ok: true, accessPasscode: cfg.accessPasscode ?? null, enabled: Boolean(cfg.accessPasscode) }, null, 2))
+      return
+    }
+    if (action === 'clear') {
+      const next = writeGatewayConfig(configPath, { accessPasscode: null })
+      print(JSON.stringify({ ok: true, accessPasscode: next.accessPasscode ?? null, enabled: false }, null, 2))
+      return
+    }
+    if (action === 'set') {
+      const rawCode = flags.random === true ? generatePasscode(6) : positionals[2]
+      if (!rawCode) throw new Error('Specify a passcode (4-32 chars) or pass --random')
+      const validated = validateAccessPasscode(String(rawCode))
+      const next = writeGatewayConfig(configPath, { accessPasscode: validated })
+      print(JSON.stringify({ ok: true, accessPasscode: next.accessPasscode ?? null, enabled: true }, null, 2))
+      return
+    }
+    printUsage()
+    process.exitCode = 1
+    return
+  }
+
   const dbPath = typeof flags.db === 'string' && flags.db.trim() !== ''
     ? resolve(flags.db.trim())
     : defaultGatewayDbPath()
@@ -165,6 +195,7 @@ async function main() {
         port: config.port ?? 17900,
         publicBaseUrl: config.publicBaseUrl ?? null,
         trustedProxy: config.trustedProxy === true,
+        hasAccessPasscode: Boolean(config.accessPasscode),
         ...store.stats(),
       }, null, 2))
       return
@@ -284,6 +315,60 @@ async function main() {
       })
       print(JSON.stringify(threads, null, 2))
       return
+    }
+
+    if (group === 'request') {
+      if (action === 'list') {
+        print(JSON.stringify(store.listOAuthRequests(), null, 2))
+        return
+      }
+      if (action === 'approve') {
+        const requestId = required(flags, 'id')
+        const rawBots = required(flags, 'bot')
+        const botIds = [...new Set(rawBots.split(',').map(s => s.trim()).filter(Boolean))]
+        if (botIds.length === 0) throw new Error('Specify at least one --bot <botId>')
+        const req = store.getOAuthRequest(requestId)
+        if (!req) throw new Error(`Unknown request: ${requestId}`)
+        if (req.status !== 'pending') throw new Error(`Request is already ${req.status}`)
+        const explicitUserId = typeof flags.user === 'string' && flags.user.trim() !== '' ? flags.user.trim() : ''
+        let user = explicitUserId ? store.getUser(explicitUserId) : null
+        if (user && !user.enabled) throw new Error(`User is disabled: ${explicitUserId}`)
+        if (!user) {
+          const displayName = (typeof flags.name === 'string' && flags.name.trim() !== '' ? flags.name.trim() : req.applicantName).slice(0, 60)
+          const slug = displayName.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24)
+          const baseId = explicitUserId || slug || `member_${randomBytes(3).toString('hex')}`
+          let uniqueId = baseId
+          if (!explicitUserId) {
+            let suffix = 2
+            while (store.getUser(uniqueId)) {
+              uniqueId = `${baseId}-${suffix}`
+              suffix += 1
+            }
+          }
+          user = store.saveUser({
+            id: uniqueId,
+            name: displayName,
+            ...(flags.rate !== undefined ? { rateLimitPerMin: parseNonNegativeInt(flags.rate, 'rate') } : {}),
+            ...(flags.daily !== undefined ? { dailyQuota: parseNonNegativeInt(flags.daily, 'daily') } : {}),
+            ...(flags.concurrent !== undefined ? { maxConcurrentRuns: parseNonNegativeInt(flags.concurrent, 'concurrent') } : {}),
+          })
+        }
+        for (const botId of botIds) {
+          store.grantBot({ userId: user.id, botId })
+        }
+        const approved = store.approveOAuthRequest({ requestId, userId: user.id, botIds })
+        if (!approved.ok) throw new Error(approved.message)
+        print(JSON.stringify({ ok: true, request: approved.request, user, botIds }, null, 2))
+        return
+      }
+      if (action === 'deny') {
+        const requestId = required(flags, 'id')
+        const reason = typeof flags.reason === 'string' ? flags.reason : ''
+        const denied = store.denyOAuthRequest({ requestId, reason })
+        if (!denied.ok) throw new Error(denied.message)
+        print(JSON.stringify({ ok: true, request: denied.request }, null, 2))
+        return
+      }
     }
 
     if (group === 'connect-info') {

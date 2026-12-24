@@ -62,7 +62,7 @@ test('edge-addon installs versioned releases/<sig>/ + atomic current.json, strip
   assert.equal(lstatSync(currentPath1).isSymbolicLink(), false)
   const current1 = JSON.parse(readFileSync(currentPath1, 'utf8'))
   assert.equal(current1.dkBotsAddonApiVersion, 2)
-  assert.match(current1.release, /^releases\/0\.2\.0-[0-9a-f]{12}$/)
+  assert.match(current1.release, /^releases\/0\.3\.0-[0-9a-f]{12}$/)
   const releaseDir1 = join(addonDir1, current1.release)
   assert.equal(lstatSync(releaseDir1).isSymbolicLink(), false)
   assert.equal(existsSync(join(releaseDir1, 'index.js')), true)

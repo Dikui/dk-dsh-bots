@@ -161,6 +161,9 @@ const EDGE_ADMIN_ROUTES = Object.freeze([
   ['edge-admin-connect-info', 'connectInfo'],
   ['edge-admin-threads-list', 'threadsList'],
   ['edge-admin-run-cancel', 'runCancel'],
+  ['edge-admin-access-requests-list', 'accessRequestsList'],
+  ['edge-admin-access-request-approve', 'accessRequestApprove'],
+  ['edge-admin-access-request-deny', 'accessRequestDeny'],
 ])
 const EDGE_ADMIN_ENDPOINT_SET = new Set(EDGE_ADMIN_ROUTES.map(([endpoint]) => endpoint))
 

@@ -1,7 +1,15 @@
-// Pure Remote MCP route table built from an EMPTY map.
+// Remote MCP + optional MCP OAuth 2.1 route table built from an EMPTY map.
 // Registers ONLY:
 //   - GET  /v1/health (unauthenticated)
 //   - POST /mcp       (Bearer token ONLY, stateless MCP 2025-11-25 JSON)
+// And when `oauth` is provided:
+//   - GET  /.well-known/oauth-protected-resource
+//   - GET  /.well-known/oauth-protected-resource/mcp
+//   - GET  /.well-known/oauth-authorization-server
+//   - POST /oauth/register
+//   - GET  /oauth/authorize, POST /oauth/authorize
+//   - POST /oauth/status
+//   - POST /oauth/token
 // All other paths and methods return 404/405.
 import { clientIpOf, validateMcpOrigin } from './auth.js'
 
@@ -26,12 +34,13 @@ export function createEdgeRequestHandler({
   store,
   auth,
   mcp,
+  oauth = null,
   isWritable = () => true,
   getPublicBaseUrl = () => null,
   allowedOrigins = [],
   trustedProxy = false,
 }) {
-  // Start from an explicitly empty route table and register strictly two endpoints.
+  // Start from an explicitly empty route table and register strictly allowed endpoints.
   const routes = new Map()
 
   routes.set('/v1/health', {
@@ -61,7 +70,12 @@ export function createEdgeRequestHandler({
         }
         const authRes = auth.authenticate(req, url)
         if (!authRes.ok) {
-          const extra = authRes.retryAfter ? { 'retry-after': String(authRes.retryAfter) } : {}
+          const extra = {
+            ...(authRes.retryAfter ? { 'retry-after': String(authRes.retryAfter) } : {}),
+            ...(authRes.status === 401 && oauth?.wwwAuthenticateHeader
+              ? { 'www-authenticate': oauth.wwwAuthenticateHeader(req) }
+              : {}),
+          }
           sendJson(res, authRes.status, { ok: false, error: authRes.code, message: authRes.message }, extra)
           return { status: authRes.status, userId: null, tokenId: null }
         }
@@ -80,6 +94,43 @@ export function createEdgeRequestHandler({
       }],
     ]),
   })
+
+  if (oauth) {
+    const requireWritable = (res) => {
+      if (isWritable()) return true
+      sendJson(res, 503, { error: 'temporarily_unavailable', error_description: 'Gateway write lease is unavailable.' })
+      return false
+    }
+    const wrapOAuth = (fn, { write = false } = {}) => async (req, res, url) => {
+      if (write && !requireWritable(res)) return { status: 503, userId: null, tokenId: null }
+      const status = await fn(req, res, url)
+      return { status: status ?? res.statusCode ?? 200, userId: null, tokenId: null }
+    }
+    routes.set('/.well-known/oauth-protected-resource', {
+      methods: new Map([['GET', wrapOAuth(oauth.protectedResourceMetadata)]]),
+    })
+    routes.set('/.well-known/oauth-protected-resource/mcp', {
+      methods: new Map([['GET', wrapOAuth(oauth.protectedResourceMetadata)]]),
+    })
+    routes.set('/.well-known/oauth-authorization-server', {
+      methods: new Map([['GET', wrapOAuth(oauth.authorizationServerMetadata)]]),
+    })
+    routes.set('/oauth/register', {
+      methods: new Map([['POST', wrapOAuth(oauth.registerClient, { write: true })]]),
+    })
+    routes.set('/oauth/authorize', {
+      methods: new Map([
+        ['GET', wrapOAuth(oauth.authorizeGet)],
+        ['POST', wrapOAuth(oauth.authorizePost, { write: true })],
+      ]),
+    })
+    routes.set('/oauth/status', {
+      methods: new Map([['POST', wrapOAuth(oauth.pollStatus, { write: true })]]),
+    })
+    routes.set('/oauth/token', {
+      methods: new Map([['POST', wrapOAuth(oauth.tokenExchange, { write: true })]]),
+    })
+  }
 
   return async function handleRequest(req, res) {
     const startMs = Date.now()

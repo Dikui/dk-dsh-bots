@@ -284,8 +284,10 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   await assert.rejects(() => admin.grantSet({ userId: 'alice', botId: 'b2', granted: true }), /externalAccess/)
   await admin.grantSet({ userId: 'alice', botId: 'b1', granted: true })
 
-  // 3. Auth, Origin, Protocol-Version, batch, and 202 semantics.
-  assert.equal((await rpc(base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { cookie: 'dke_session=abc' })).status, 401)
+  // 3. Auth, WWW-Authenticate, Origin, Protocol-Version, batch, and 202 semantics.
+  const unauthRes = await rpc(base, null, { jsonrpc: '2.0', id: 1, method: 'ping' }, { cookie: 'dke_session=abc' })
+  assert.equal(unauthRes.status, 401)
+  assert.match(unauthRes.headers.get('www-authenticate') ?? '', /resource_metadata="https:\/\/mcp\.example\.com\/\.well-known\/oauth-protected-resource"/)
   assert.equal((await fetch(`${base}/mcp?token=${tokObj.token}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 400)
   assert.equal((await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://evil.example.com' })).status, 403)
   assert.equal((await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 1, method: 'ping' }, { 'mcp-protocol-version': '1999-01-01' })).status, 400)
@@ -314,6 +316,11 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   assert.equal(initRes.status, 200)
   assert.equal(initRes.json.result.protocolVersion, '2025-11-25')
   assert.ok(initRes.json.result.capabilities.tools)
+  assert.match(initRes.json.result.instructions, /list_bots/)
+  assert.match(initRes.json.result.instructions, /thread_key/)
+  assert.match(initRes.json.result.instructions, /get_run/)
+  assert.match(initRes.json.result.instructions, /needs_input/)
+  assert.match(initRes.json.result.instructions, /waiting_approval/)
 
   const listTools = await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 3, method: 'tools/list' }, { 'mcp-protocol-version': '2025-11-25' })
   assert.deepEqual(

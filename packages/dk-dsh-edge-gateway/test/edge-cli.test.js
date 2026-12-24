@@ -114,8 +114,56 @@ test('edge-cli manages enable/disable, users, tokens, grants, threads, connect-i
   assert.equal(status.grants, 1)
   assert.equal(status.threads, 1)
   assert.equal(status.activeRuns, 0)
+  assert.equal(status.pendingAccessRequests, 0)
+  assert.equal(status.hasAccessPasscode, false)
   assert.equal('pushTargets' in status, false)
   assert.equal('webSessions' in status, false)
+
+  // Passcode set / show / clear via CLI.
+  const setRand = run('passcode', 'set', '--random')
+  assert.equal(setRand.enabled, true)
+  assert.match(setRand.accessPasscode, /^[A-Z0-9]{6}$/)
+  assert.equal(run('passcode', 'set', 'TEAM99').accessPasscode, 'TEAM99')
+  assert.equal(run('passcode', 'show').accessPasscode, 'TEAM99')
+  assert.equal(run('status').hasAccessPasscode, true)
+  assert.equal(run('passcode', 'clear').enabled, false)
+  assert.equal(run('passcode', 'show').accessPasscode, null)
+
+  // Pending OAuth request approve / deny via CLI.
+  const reqStore = createGatewayStore(dbPath)
+  try {
+    reqStore.createOAuthClient({ clientId: 'cli_test', clientName: 'Test Client', redirectUris: ['http://127.0.0.1:4000/cb'] })
+    reqStore.createOAuthRequest({
+      requestId: 'req_app',
+      clientId: 'cli_test',
+      clientName: 'Test Client',
+      redirectUri: 'http://127.0.0.1:4000/cb',
+      codeChallenge: 'a'.repeat(43),
+      applicantName: '张三',
+      pollSecretHash: '0'.repeat(64),
+      expiresAt: Date.now() + 60_000,
+    })
+    reqStore.createOAuthRequest({
+      requestId: 'req_den',
+      clientId: 'cli_test',
+      clientName: 'Test Client',
+      redirectUri: 'http://127.0.0.1:4000/cb',
+      codeChallenge: 'b'.repeat(43),
+      applicantName: 'Bob',
+      pollSecretHash: '1'.repeat(64),
+      expiresAt: Date.now() + 60_000,
+    })
+  } finally {
+    reqStore.close()
+  }
+  assert.equal(run('request', 'list').length, 2)
+  const approved = run('request', 'approve', '--id', 'req_app', '--bot', 'researcher')
+  assert.equal(approved.ok, true)
+  assert.equal(approved.request.status, 'approved')
+  assert.match(approved.user.id, /^member_/)
+  const denied = run('request', 'deny', '--id', 'req_den', '--reason', 'nope')
+  assert.equal(denied.ok, true)
+  assert.equal(denied.request.status, 'denied')
 
   assert.equal(run('grant', 'revoke', '--user', 'alice', '--bot', 'researcher').ok, true)
   assert.equal(run('token', 'revoke', '--id', created.id).ok, true)

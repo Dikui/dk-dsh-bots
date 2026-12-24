@@ -73,6 +73,29 @@ export function validatePublicBaseUrl(raw) {
   return { ok: true, value: `${parsed.origin}${cleanPath}` }
 }
 
+const PASSCODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+export function validateAccessPasscodeInput(raw) {
+  const text = String(raw ?? '').trim()
+  if (text === '') return { ok: true, value: '' }
+  if (text.length < 4 || text.length > 32 || /[\u0000-\u001F\u007F]/.test(text)) {
+    return { ok: false, error: t('Passcode must be 4 to 32 printable characters.') }
+  }
+  return { ok: true, value: text }
+}
+
+export function generateReadablePasscode(length = 6) {
+  const bytes = new Uint8Array(length)
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < length; i += 1) bytes[i] = Math.floor(Math.random() * 256)
+  }
+  let out = ''
+  for (let i = 0; i < length; i += 1) out += PASSCODE_ALPHABET[bytes[i] % PASSCODE_ALPHABET.length]
+  return out
+}
+
 /**
  * Returns only non-Main Bots that explicitly enabled `externalAccess`.
  */
@@ -257,6 +280,15 @@ export function ExternalAccessPage({ roster, actions, run }) {
   const [urlError, setUrlError] = useState('')
   const [savingUrl, setSavingUrl] = useState(false)
 
+  const [accessPasscode, setAccessPasscode] = useState('')
+  const [passcodeError, setPasscodeError] = useState('')
+  const [savingPasscode, setSavingPasscode] = useState(false)
+
+  const [accessRequests, setAccessRequests] = useState([])
+  const [requestBots, setRequestBots] = useState({})
+  const [requestUsers, setRequestUsers] = useState({})
+  const [requestBusy, setRequestBusy] = useState('')
+
   const [users, setUsers] = useState([])
   const [selectedUserId, setSelectedUserId] = useState('')
   const [userForm, setUserForm] = useState({ id: '', name: '', rateLimitPerMin: '30', dailyQuota: '200', maxConcurrentRuns: '4', editing: false })
@@ -306,11 +338,13 @@ export function ExternalAccessPage({ roster, actions, run }) {
       }
       setStatus({ available: true, ...nextStatus })
       setPublicBaseUrl(String(nextStatus.publicBaseUrl ?? nextStatus.config?.publicBaseUrl ?? ''))
-      const [usersRes, tokensRes, grantsRes, threadsRes] = await Promise.all([
+      setAccessPasscode(String(nextStatus.accessPasscode ?? nextStatus.config?.accessPasscode ?? ''))
+      const [usersRes, tokensRes, grantsRes, threadsRes, requestsRes] = await Promise.all([
         actions.edgeAdminUsersList?.() ?? [],
         actions.edgeAdminTokensList?.() ?? [],
         actions.edgeAdminGrantsList?.() ?? [],
         actions.edgeAdminThreadsList?.() ?? [],
+        actions.edgeAdminAccessRequestsList?.() ?? [],
       ])
       const nextUsers = unwrapList(usersRes, 'users')
       setUsers(nextUsers)
@@ -318,6 +352,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
       setTokens(unwrapList(tokensRes, 'tokens'))
       setGrants(unwrapList(grantsRes, 'grants'))
       setThreads(unwrapList(threadsRes, 'threads'))
+      setAccessRequests(unwrapList(requestsRes, 'requests'))
     } catch (failure) {
       setStatus({ available: false, reason: failure?.code || failure?.message || 'unavailable', writable: false })
     } finally {
@@ -328,6 +363,16 @@ export function ExternalAccessPage({ roster, actions, run }) {
   useEffect(() => {
     void loadData()
   }, [loadData])
+
+  useEffect(() => {
+    if (!available || typeof actions?.edgeAdminAccessRequestsList !== 'function') return undefined
+    const timer = setInterval(() => {
+      void Promise.resolve(actions.edgeAdminAccessRequestsList())
+        .then(res => setAccessRequests(unwrapList(res, 'requests')))
+        .catch(() => {})
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [available, actions])
 
   const loadConnectInfo = useCallback(async (userId) => {
     if (!available || !userId || typeof actions?.edgeAdminConnectInfo !== 'function') {
@@ -376,6 +421,97 @@ export function ExternalAccessPage({ roster, actions, run }) {
       setError(failure?.message ?? String(failure))
     } finally {
       setSavingUrl(false)
+    }
+  }
+
+  const savePasscode = async (nextRaw) => {
+    if (writeDisabled || savingPasscode) return
+    const check = validateAccessPasscodeInput(nextRaw)
+    if (!check.ok) {
+      setPasscodeError(check.error)
+      return
+    }
+    setPasscodeError('')
+    setError('')
+    setNotice('')
+    setSavingPasscode(true)
+    try {
+      await actions.edgeAdminConfigUpdate({ accessPasscode: check.value || null })
+      setAccessPasscode(check.value)
+      setNotice(check.value ? t('Access passcode saved.') : t('Access passcode cleared.'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setSavingPasscode(false)
+    }
+  }
+
+  const requestBotIdsOf = (requestId) => {
+    if (Object.prototype.hasOwnProperty.call(requestBots, requestId)) return requestBots[requestId]
+    return eligibleBots.map(bot => bot.id)
+  }
+
+  const toggleRequestBot = (requestId, botId, checked) => {
+    setRequestBots((prev) => {
+      const base = Object.prototype.hasOwnProperty.call(prev, requestId)
+        ? prev[requestId]
+        : eligibleBots.map(bot => bot.id)
+      const next = checked
+        ? [...new Set([...base, botId])]
+        : base.filter(id => id !== botId)
+      return { ...prev, [requestId]: next }
+    })
+  }
+
+  const approveAccessRequest = async (reqEntry) => {
+    const requestId = reqEntry?.requestId ?? reqEntry?.request_id ?? ''
+    if (writeDisabled || !requestId || requestBusy || typeof actions?.edgeAdminAccessRequestApprove !== 'function') return
+    const botIds = requestBotIdsOf(requestId)
+    if (botIds.length === 0) {
+      setError(t('Select at least one external Bot to grant.'))
+      return
+    }
+    setError('')
+    setNotice('')
+    setRequestBusy(requestId)
+    try {
+      const pickedUserId = requestUsers[requestId] ?? ''
+      await actions.edgeAdminAccessRequestApprove({
+        requestId,
+        botIds,
+        ...(pickedUserId ? { userId: pickedUserId } : {}),
+      })
+      const [requestsRes, usersRes, grantsRes] = await Promise.all([
+        actions.edgeAdminAccessRequestsList?.() ?? [],
+        actions.edgeAdminUsersList?.() ?? [],
+        actions.edgeAdminGrantsList?.() ?? [],
+      ])
+      setAccessRequests(unwrapList(requestsRes, 'requests'))
+      setUsers(unwrapList(usersRes, 'users'))
+      setGrants(unwrapList(grantsRes, 'grants'))
+      setNotice(t('Access request approved.'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setRequestBusy('')
+    }
+  }
+
+  const denyAccessRequest = async (reqEntry) => {
+    const requestId = reqEntry?.requestId ?? reqEntry?.request_id ?? ''
+    if (writeDisabled || !requestId || requestBusy || typeof actions?.edgeAdminAccessRequestDeny !== 'function') return
+    setError('')
+    setNotice('')
+    setRequestBusy(requestId)
+    try {
+      await actions.edgeAdminAccessRequestDeny({ requestId })
+      const requestsRes = await actions.edgeAdminAccessRequestsList?.()
+      setAccessRequests(unwrapList(requestsRes, 'requests'))
+      setNotice(t('Access request denied.'))
+    } catch (failure) {
+      setError(failure?.message ?? String(failure))
+    } finally {
+      setRequestBusy('')
     }
   }
 
@@ -500,6 +636,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
   const visibleTokens = selectedUserId
     ? tokens.filter(token => (token?.userId ?? token?.user_id) === selectedUserId)
     : tokens
+  const pendingRequests = accessRequests.filter(entry => entry?.status === 'pending')
   const templates = connectInfo ? formatConnectTemplates(connectInfo, { lang: uiLang }) : []
 
   const refreshBtn = h('button', {
@@ -541,10 +678,110 @@ export function ExternalAccessPage({ roster, actions, run }) {
             disabled: writeDisabled || savingUrl,
             onClick: () => void savePublicUrl(),
           }, savingUrl ? t('Saving…') : t('Save'))),
-        urlError ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert', 'data-url-error': '' }, urlError) : null)),
+        urlError ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert', 'data-url-error': '' }, urlError) : null,
+        effectivePublicUrl
+          ? h('div', { className: 'bt-ea-mcp-row' },
+              h('code', { className: 'bt-ea-mono bt-set-hint' }, `${effectivePublicUrl}/mcp`),
+              h(CopyButton, { text: `${effectivePublicUrl}/mcp`, label: 'Copy MCP URL' }))
+          : null),
+      h(SetRow, {
+        label: t('Access passcode (optional)'),
+        hint: t('If set, customers enter this short passcode when requesting access via OAuth. Leave blank to accept requests directly for your approval.'),
+        stack: true,
+      },
+      h('div', { className: 'bt-ea-inline-form', 'data-access-passcode': '' },
+        h('input', {
+          type: 'text',
+          className: 'bt-input bt-ea-mono',
+          value: accessPasscode,
+          maxLength: 32,
+          disabled: writeDisabled || savingPasscode,
+          placeholder: t('Optional 4–32 chars (leave blank to disable)'),
+          'aria-label': t('Access passcode'),
+          onChange: (event) => { setAccessPasscode(event.target.value); if (passcodeError) setPasscodeError('') },
+        }),
+        h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          disabled: writeDisabled || savingPasscode,
+          onClick: () => { setAccessPasscode(generateReadablePasscode(6)); setPasscodeError('') },
+        }, t('Generate')),
+        h('button', {
+          type: 'button',
+          className: 'bt-send bt-soft-sm',
+          disabled: writeDisabled || savingPasscode,
+          onClick: () => void savePasscode(accessPasscode),
+        }, savingPasscode ? t('Saving…') : t('Save')),
+        accessPasscode
+          ? h('button', {
+              type: 'button',
+              className: 'bt-soft bt-soft-sm',
+              disabled: writeDisabled || savingPasscode,
+              onClick: () => void savePasscode(''),
+            }, t('Clear'))
+          : null),
+      passcodeError ? h('span', { className: 'bt-set-hint bt-danger', role: 'alert', 'data-passcode-error': '' }, passcodeError) : null)),
 
     available
       ? h(Fragment, null,
+          h(SetSection, { title: t('Pending access requests · {count}', { count: pendingRequests.length }) },
+            h('div', { 'data-access-requests': '' },
+              pendingRequests.length === 0
+                ? h(EmptyState, null, t('No pending access requests. Share only the MCP URL and approve visitors here.'))
+                : pendingRequests.map((entry) => {
+                    const reqId = entry.requestId ?? entry.request_id ?? ''
+                    const selectedBotIds = requestBotIdsOf(reqId)
+                    const pickedUserId = requestUsers[reqId] ?? ''
+                    const busy = requestBusy === reqId
+                    const metaParts = [
+                      entry.clientName || t('MCP Client'),
+                      entry.clientIp || '',
+                    ].filter(Boolean)
+                    return h('div', { key: reqId, className: 'bt-set-row bt-bs-row bt-bs-stack bt-ea-req-row', 'data-access-request': reqId },
+                      h('div', { className: 'bt-ea-tpl-head' },
+                        h('span', { className: 'bt-set-copy' },
+                          h('span', { className: 'bt-bs-label' }, entry.applicantName || reqId),
+                          h('span', { className: 'bt-set-hint' }, metaParts.join(' · '))),
+                        h('span', { className: 'bt-tag', 'data-tone': 'warn' }, t('Pending'))),
+                      entry.note ? h('span', { className: 'bt-set-hint' }, entry.note) : null,
+                      eligibleBots.length === 0
+                        ? h('span', { className: 'bt-set-hint bt-danger' }, t('Enable external access on at least one non-Main Bot before approving.'))
+                        : h('div', { className: 'bt-ea-checks' },
+                            eligibleBots.map(bot => h('label', { key: bot.id, className: 'bt-ea-check' },
+                              h('input', {
+                                type: 'checkbox',
+                                checked: selectedBotIds.includes(bot.id),
+                                disabled: writeDisabled || busy,
+                                onChange: event => toggleRequestBot(reqId, bot.id, event.target.checked),
+                              }),
+                              h('span', null, bot.name)))),
+                      h('div', { className: 'bt-ea-req-actions' },
+                        h(SelectMenu, {
+                          className: 'bt-sel',
+                          'aria-label': t('Assign member'),
+                          value: pickedUserId,
+                          disabled: writeDisabled || busy,
+                          options: [
+                            { value: '', label: t('Create new member') },
+                            ...users.filter(isUserEnabled).map(u => ({ value: u.id, label: `${u.name || u.id} (${u.id})` })),
+                          ],
+                          onChange: val => setRequestUsers(prev => ({ ...prev, [reqId]: val })),
+                        }),
+                        h('div', { className: 'bt-ea-row-actions' },
+                          h('button', {
+                            type: 'button',
+                            className: 'bt-send bt-soft-sm',
+                            disabled: writeDisabled || busy || eligibleBots.length === 0 || selectedBotIds.length === 0,
+                            onClick: () => void approveAccessRequest(entry),
+                          }, busy ? t('Approving…') : t('Approve')),
+                          h('button', {
+                            type: 'button',
+                            className: 'bt-soft bt-soft-sm bt-danger',
+                            disabled: writeDisabled || busy,
+                            onClick: () => void denyAccessRequest(entry),
+                          }, t('Deny')))))
+                  }))),
+
           h(SetSection, { title: t('Members · {count}', { count: users.length }) },
             h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack' },
               h('div', { className: 'bt-ea-user-form' },
@@ -820,4 +1057,7 @@ export const EXTERNAL_ACCESS_CSS = `
 .bt-ea-token-box{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:8px;background:var(--bt-hover);border:.5px solid var(--bt-line-2)}
 .bt-ea-token-val{flex:1 1 auto;min-width:0;font-family:var(--bt-mono);font-size:12px;overflow-wrap:anywhere;user-select:all}
 .bt-ea-modal-foot{display:flex;justify-content:flex-end}
+.bt-ea-mcp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.bt-ea-req-row{gap:8px}
+.bt-ea-req-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;width:100%}
 `

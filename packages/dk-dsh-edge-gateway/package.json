@@ -1,6 +1,6 @@
 {
   "name": "dk-dsh-edge-gateway",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Optional dk-dsh-bots addon providing a pure stateless Remote MCP (2025-11-25) gateway over loopback HTTP.",
   "license": "Apache-2.0",
   "type": "module",
@@ -17,6 +17,7 @@
     "./mcp": "./src/mcp.js",
     "./routes": "./src/routes.js",
     "./runs": "./src/runs.js",
+    "./oauth": "./src/oauth.js",
     "./package.json": "./package.json"
   },
   "files": [

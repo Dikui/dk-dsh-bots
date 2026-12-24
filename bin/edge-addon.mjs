@@ -41,6 +41,7 @@ const ALLOWED_CONFIG_KEYS = new Set([
   'publicBaseUrl',
   'trustedProxy',
   'onlyWhenWritable',
+  'accessPasscode',
 ])
 
 const print = text => process.stdout.write(`${text}\n`)
@@ -545,6 +546,7 @@ async function main() {
       port: cfg.port ?? 17900,
       publicBaseUrl: cfg.publicBaseUrl ?? null,
       trustedProxy: cfg.trustedProxy === true,
+      hasAccessPasscode: typeof cfg.accessPasscode === 'string' && cfg.accessPasscode.length > 0,
       installedMeta: installed ? readInstalledMeta(paths.activeDir) : null,
     }, null, 2))
     return

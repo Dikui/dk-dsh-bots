@@ -36,6 +36,7 @@ export function resolveEdgeSettings(config = {}, dshHome = config?.dshHome ?? pr
     dbPath: cfg.dbPath ?? fileCfg.dbPath ?? defaultGatewayDbPath(dshHome),
     configPath,
     publicBaseUrl: cfg.publicBaseUrl ?? fileCfg.publicBaseUrl ?? null,
+    accessPasscode: cfg.accessPasscode !== undefined ? cfg.accessPasscode : (fileCfg.accessPasscode ?? null),
     trustedProxy: typeof cfg.trustedProxy === 'boolean' ? cfg.trustedProxy : fileCfg.trustedProxy === true,
     allowedOrigins: Array.isArray(cfg.allowedOrigins) ? cfg.allowedOrigins : [],
   }
@@ -63,6 +64,7 @@ export function apply(ctx, config = {}) {
     host: settings.host,
     port: settings.port,
     publicBaseUrl: settings.publicBaseUrl,
+    accessPasscode: settings.accessPasscode,
     trustedProxy: settings.trustedProxy,
     allowedOrigins: settings.allowedOrigins,
     info,

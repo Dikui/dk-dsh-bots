@@ -17,6 +17,7 @@ import {
   ACTIVE_TABLE_NAMES,
   createGatewayStore,
   readGatewayConfig,
+  validateAccessPasscode,
   validateHttpsPublicBaseUrl,
   writeGatewayConfig,
 } from '../src/store.js'
@@ -119,10 +120,10 @@ test('validateMcpOrigin allows absent/same-origin/publicBaseUrl and blocks cross
   assert.equal(validateMcpOrigin({ headers: { host: '127.0.0.1:17900', origin: 'null' } }).status, 403)
 })
 
-test('empty DB creates exactly 7 active v2 tables with user_version=2 and config strips legacy keys', (t) => {
+test('empty DB creates exactly 9 active v3 tables with user_version=3 and config strips legacy keys + validates accessPasscode', (t) => {
   const { store, dir } = withTempStore(t)
   const meta = store.inspectMeta()
-  assert.equal(meta.userVersion, 2)
+  assert.equal(meta.userVersion, 3)
   const nonInternal = meta.tables.filter(n => !n.startsWith('sqlite_'))
   assert.deepEqual(nonInternal, [...ACTIVE_TABLE_NAMES].sort())
 
@@ -132,6 +133,7 @@ test('empty DB creates exactly 7 active v2 tables with user_version=2 and config
     port: 17900,
     publicBaseUrl: 'https://bot.example.com/',
     trustedProxy: true,
+    accessPasscode: 'AB12CD',
     feishu: { appId: 'cli_old', appSecret: 'legacy_secret' },
     bark: { key: 'old' },
     webhook: { url: 'https://old.example' },
@@ -142,7 +144,13 @@ test('empty DB creates exactly 7 active v2 tables with user_version=2 and config
     port: 17900,
     publicBaseUrl: 'https://bot.example.com',
     trustedProxy: true,
+    accessPasscode: 'AB12CD',
   })
+  writeGatewayConfig(cfgPath, { accessPasscode: null })
+  assert.equal('accessPasscode' in readGatewayConfig(cfgPath), false)
+  assert.equal(validateAccessPasscode('   '), null)
+  assert.throws(() => validateAccessPasscode('12'), /4 to 32/)
+  assert.throws(() => validateAccessPasscode('a'.repeat(33)), /4 to 32/)
   assert.throws(() => validateHttpsPublicBaseUrl('http://bot.example.com'), /HTTPS/)
   assert.throws(() => validateHttpsPublicBaseUrl('https://user:pass@bot.example.com'), /credentials/)
 })
@@ -254,10 +262,10 @@ test('real user_version=0 legacy DB migration handles running, duplicate request
   assert.equal(legacyDb.prepare('PRAGMA user_version').get().user_version, 0)
   legacyDb.close()
 
-  // First boot migrates user_version=0 -> 2.
+  // First boot migrates user_version=0 -> 3.
   const store1 = createGatewayStore(dbPath)
   try {
-    assert.equal(store1.inspectMeta().userVersion, 2)
+    assert.equal(store1.inspectMeta().userVersion, 3)
     assert.equal(store1.inspectMeta().legacyRuns, 3)
 
     // Users and tokens preserved losslessly (including revoked_at).
@@ -275,7 +283,7 @@ test('real user_version=0 legacy DB migration handles running, duplicate request
     assert.deepEqual(store1.listRuns({ userId: 'alice' }), [])
     assert.equal(store1.countActiveRunsByUser('alice'), 0)
     assert.equal(store1.countRunsByUserSince('alice', 0), 0)
-    assert.deepEqual(store1.stats(), { users: 1, tokens: 1, grants: 1, threads: 0, activeRuns: 0 })
+    assert.deepEqual(store1.stats(), { users: 1, tokens: 1, grants: 1, threads: 0, activeRuns: 0, pendingAccessRequests: 0 })
 
     // Verify raw migrated rows in SQLite.
     const rawCheck = new DatabaseSync(dbPath)
@@ -302,18 +310,32 @@ test('real user_version=0 legacy DB migration handles running, duplicate request
     store1.close()
   }
 
-  // Repeated boot on v2 DB is an idempotent no-op.
+  // Repeated boot on v3 DB is an idempotent no-op.
   const store2 = createGatewayStore(dbPath)
   try {
-    assert.equal(store2.inspectMeta().userVersion, 2)
+    assert.equal(store2.inspectMeta().userVersion, 3)
     assert.equal(store2.inspectMeta().legacyRuns, 3)
   } finally {
     store2.close()
   }
 
-  // Future user_version > 2 fails closed.
+  // Simulated v2 DB upgrades cleanly to v3 preserving users/tokens/grants.
+  const v2Db = new DatabaseSync(dbPath)
+  v2Db.exec('DROP TABLE oauth_requests; DROP TABLE oauth_clients; PRAGMA user_version = 2;')
+  v2Db.close()
+  const storeV3 = createGatewayStore(dbPath)
+  try {
+    assert.equal(storeV3.inspectMeta().userVersion, 3)
+    assert.equal(storeV3.getUser('alice')?.name, 'Alice')
+    assert.equal(storeV3.hasGrant('alice', 'b1'), true)
+    assert.deepEqual(storeV3.listOAuthRequests(), [])
+  } finally {
+    storeV3.close()
+  }
+
+  // Future user_version > 3 fails closed.
   const futureDb = new DatabaseSync(dbPath)
-  futureDb.exec('PRAGMA user_version = 3')
+  futureDb.exec('PRAGMA user_version = 4')
   futureDb.close()
-  assert.throws(() => createGatewayStore(dbPath), /Unsupported gateway\.sqlite schema user_version=3/)
+  assert.throws(() => createGatewayStore(dbPath), /Unsupported gateway\.sqlite schema user_version=4/)
 })

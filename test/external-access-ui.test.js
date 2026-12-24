@@ -358,12 +358,13 @@ test('display-vs-auth routing: external sub-Bot approvals project to rootBotId w
   })
 })
 
-test('external origin badge renders callerName, threadKey, and subBotName on ToolApprovalCard and ConfigProposalCard', async () => {
+test('external origin badge renders callerName, threadKey, and subBotName on ToolApprovalCard and ConfigProposalCard', async (t) => {
   const code = await loadBundle(`
     export { ToolApprovalCard, ExternalOriginBadge, externalOriginInfo } from './src/client/approval-card.js'
     export { ConfigProposalCard, ConfigProposalTail } from './src/client/config-proposal-card.js'
   `)
   const { React, render, unmount } = makeStatefulReact()
+  t.after(() => unmount())
   const mod = evalBundle(code, React)
 
   const extCtx = {
@@ -434,7 +435,7 @@ test('external origin badge renders callerName, threadKey, and subBotName on Too
   assert.ok(textOf(tailTree).includes('Security Auditor'))
 })
 
-test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSettingsForm, and External badge', async () => {
+test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSettingsForm, and External badge', async (t) => {
   const code = await loadBundle(`
     export { createPayload } from './src/client/bot-draft.js'
     export { CreateBot } from './src/client/create-bot.js'
@@ -442,7 +443,8 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
     export { TeamSidebar } from './src/client/sidebar.js'
     export { SettingsDialog } from './src/client/settings.js'
   `)
-  const { React, render, flush } = makeStatefulReact()
+  const { React, render, flush, unmount } = makeStatefulReact()
+  t.after(() => unmount())
   const mod = evalBundle(code, React)
 
   const look = { shape: 'star', color: 'blue' }
@@ -571,6 +573,7 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
     assert.equal(badges.length, 1)
     assert.equal(textOf(badges[0]), 'External')
   } finally {
+    unmount()
     if (prevWindow === undefined) delete globalThis.window
     else globalThis.window = prevWindow
     if (prevDocument === undefined) delete globalThis.document
@@ -642,7 +645,8 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     export { ExternalAccessPage, validatePublicBaseUrl, eligibleExternalBots, formatConnectTemplates } from './src/client/external-access-page.js'
     export { SETTINGS_PANEL_IDS, teamActions } from './src/client/team-core/actions.js'
   `)
-  const { React, render, flush } = makeStatefulReact()
+  const { React, render, flush, unmount } = makeStatefulReact()
+  t.after(() => unmount())
   const mod = evalBundle(code, React)
 
   assert.equal(mod.SETTINGS_PANEL_IDS.has('external-access'), true)
@@ -705,9 +709,26 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
       activeRun: { runId: 'run_99', rootWorkId: 'w_ext_run_99', status: 'waiting_approval' },
     },
   ]
+  let accessRequests = [
+    {
+      requestId: 'req_pending_1',
+      applicantName: 'Charlie',
+      clientName: 'Claude Code',
+      clientIp: '203.0.113.7',
+      note: 'Need research access',
+      status: 'pending',
+    },
+    {
+      requestId: 'req_pending_2',
+      applicantName: 'Mallory',
+      clientName: 'Unknown Client',
+      clientIp: '198.51.100.9',
+      status: 'pending',
+    },
+  ]
   const actions = {
     openSettings: () => {},
-    edgeAdminStatus: async () => ({ available: true, writable: true, port: 17900, writeLease: { access: 'locked' }, publicBaseUrl: 'https://bot.example.com' }),
+    edgeAdminStatus: async () => ({ available: true, writable: true, port: 17900, writeLease: { access: 'locked' }, publicBaseUrl: 'https://bot.example.com', accessPasscode: 'TEAM42' }),
     edgeAdminConfigUpdate: async (p) => { calls.push(['config', p]); return { ok: true } },
     edgeAdminUsersList: async () => [{ id: 'alice', name: 'Alice', enabled: true, rateLimitPerMin: 30, dailyQuota: 200, maxConcurrentRuns: 4 }],
     edgeAdminUserSave: async (p) => { calls.push(['user-save', p]); return { ok: true } },
@@ -733,6 +754,17 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     edgeAdminRunCancel: async (p) => {
       calls.push(['run-cancel', p])
       threads = [{ ...threads[0], activeRun: { ...threads[0].activeRun, status: 'stopping' } }]
+      return { ok: true }
+    },
+    edgeAdminAccessRequestsList: async () => ({ requests: accessRequests }),
+    edgeAdminAccessRequestApprove: async (p) => {
+      calls.push(['request-approve', p])
+      accessRequests = accessRequests.map(r => (r.requestId === p.requestId ? { ...r, status: 'approved' } : r))
+      return { ok: true }
+    },
+    edgeAdminAccessRequestDeny: async (p) => {
+      calls.push(['request-deny', p])
+      accessRequests = accessRequests.map(r => (r.requestId === p.requestId ? { ...r, status: 'denied' } : r))
       return { ok: true }
     },
   }
@@ -826,6 +858,45 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   tree = await flush(pageEl)
   assert.deepEqual(calls.find(([k]) => k === 'run-cancel'), ['run-cancel', { runId: 'run_99', rootWorkId: 'w_ext_run_99' }])
 
+  // Passcode row: Generate, Save, and Clear.
+  const passBox = findAll(tree, n => n.props?.['data-access-passcode'] !== undefined)[0]
+  assert.ok(passBox)
+  assert.equal(findAll(passBox, n => n.type === 'input')[0].props.value, 'TEAM42')
+  findAll(passBox, n => n.type === 'button' && textOf(n) === 'Generate')[0].props.onClick()
+  tree = render(pageEl)
+  const generatedCode = findAll(tree, n => n.type === 'input' && n.props['aria-label'] === 'Access passcode')[0].props.value
+  assert.match(generatedCode, /^[A-Z0-9]{6}$/)
+  findAll(findAll(tree, n => n.props?.['data-access-passcode'] !== undefined)[0], n => n.type === 'button' && textOf(n) === 'Save')[0].props.onClick()
+  tree = await flush(pageEl)
+  assert.deepEqual(calls.find(([k, p]) => k === 'config' && 'accessPasscode' in p), ['config', { accessPasscode: generatedCode }])
+  findAll(findAll(tree, n => n.props?.['data-access-passcode'] !== undefined)[0], n => n.type === 'button' && textOf(n) === 'Clear')[0].props.onClick()
+  tree = await flush(pageEl)
+  assert.deepEqual(calls.filter(([k, p]) => k === 'config' && 'accessPasscode' in p).at(-1), ['config', { accessPasscode: null }])
+
+  // Pending access requests: Approve and Deny.
+  const req1 = findAll(tree, n => n.props?.['data-access-request'] === 'req_pending_1')[0]
+  assert.ok(req1)
+  assert.ok(textOf(req1).includes('Charlie'))
+  assert.ok(textOf(req1).includes('Claude Code'))
+  findAll(req1, n => n.type === 'button' && textOf(n) === 'Approve')[0].props.onClick()
+  tree = await flush(pageEl)
+  assert.deepEqual(calls.find(([k]) => k === 'request-approve'), ['request-approve', { requestId: 'req_pending_1', botIds: ['b_on'] }])
+
+  const req2 = findAll(tree, n => n.props?.['data-access-request'] === 'req_pending_2')[0]
+  assert.ok(req2)
+  findAll(req2, n => n.type === 'button' && textOf(n) === 'Deny')[0].props.onClick()
+  tree = await flush(pageEl)
+  assert.deepEqual(calls.find(([k]) => k === 'request-deny'), ['request-deny', { requestId: 'req_pending_2' }])
+  assert.equal(findAll(tree, n => n.props?.['data-access-request'] !== undefined).length, 0)
+
+  // Read-only mode disables Approve/Deny.
+  unmount()
+  accessRequests = [{ requestId: 'req_ro', applicantName: 'RO', clientName: 'Codex', status: 'pending' }]
+  const roTree = await flush(React.createElement(mod.ExternalAccessPage, { roster: { ...roster, readOnly: true }, actions, run: p => p }))
+  const roReq = findAll(roTree, n => n.props?.['data-access-request'] === 'req_ro')[0]
+  assert.equal(findAll(roReq, n => n.type === 'button' && textOf(n) === 'Approve')[0].props.disabled, true)
+  assert.equal(findAll(roReq, n => n.type === 'button' && textOf(n) === 'Deny')[0].props.disabled, true)
+
   // Verify exact RPC endpoint names wired in teamActions.
   const rpcCalls = []
   const dummyStore = { getSnapshot: () => ({ bots: [], rooms: [], byId: {}, roomsById: {} }), set: () => {} }
@@ -853,6 +924,9 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   await ta.edgeAdminConnectInfo({ userId: 'u1', publicBaseUrl: 'https://bot.example.com' })
   await ta.edgeAdminThreadsList({ userId: 'u1' })
   await ta.edgeAdminRunCancel({ runId: 'r1', rootWorkId: 'w1' })
+  await ta.edgeAdminAccessRequestsList()
+  await ta.edgeAdminAccessRequestApprove({ requestId: 'req_1', botIds: ['b1'] })
+  await ta.edgeAdminAccessRequestDeny({ requestId: 'req_2', reason: 'no' })
   assert.deepEqual(rpcCalls.map(([ep]) => ep), [
     'edge-admin-status',
     'edge-admin-config-update',
@@ -867,5 +941,8 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     'edge-admin-connect-info',
     'edge-admin-threads-list',
     'edge-admin-run-cancel',
+    'edge-admin-access-requests-list',
+    'edge-admin-access-request-approve',
+    'edge-admin-access-request-deny',
   ])
 })
