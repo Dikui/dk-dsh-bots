@@ -50,6 +50,8 @@ function buildConnectInfo({ publicBaseUrl, userId }) {
         '[mcp_servers.dk_bots]',
         `url = "${mcpUrl}"`,
         'bearer_token_env_var = "DK_BOTS_TOKEN"',
+        '# Optional for non-interactive `codex exec`:',
+        '# default_tools_approval_mode = "approve"',
       ].join('\n'),
       dsh: [
         '- id: mcp-dk-bots',
@@ -110,6 +112,33 @@ export function createEdgeGatewayServer({
     }
     if (typeof backend?.assertWriteLease === 'function') {
       backend.assertWriteLease(lease, context)
+    }
+  }
+
+  const reconcileDeletedBots = async (gen, lease, store) => {
+    if (closed || !active || active.gen !== gen || store.isClosed() || typeof backend?.listBots !== 'function') return
+    let bots
+    try {
+      bots = await backend.listBots()
+    } catch (err) {
+      warn('edge-gateway: reconcileDeletedBots listBots failed: %s', err?.message ?? err)
+      return
+    }
+    if (!Array.isArray(bots) || closed || !active || active.gen !== gen || store.isClosed() || !isLockedLease(lease)) return
+    const liveIds = new Set(bots.filter(b => b && typeof b.id === 'string').map(b => b.id))
+    for (const thr of store.listThreads()) {
+      if (!liveIds.has(thr.botId)) {
+        try { store.archiveThread(thr.threadId) } catch (err) {
+          warn('edge-gateway: archive orphan thread %s failed: %s', thr.threadId, err?.message ?? err)
+        }
+      }
+    }
+    for (const grant of store.listAllGrants()) {
+      if (!liveIds.has(grant.botId)) {
+        try { store.revokeGrant(grant.userId, grant.botId) } catch (err) {
+          warn('edge-gateway: revoke orphan grant %s/%s failed: %s', grant.userId, grant.botId, err?.message ?? err)
+        }
+      }
     }
   }
 
@@ -244,6 +273,8 @@ export function createEdgeGatewayServer({
 
     async threadsList({ userId, botId } = {}) {
       assertLeaseForAdmin(gen, lease, 'edge-admin-threads-list')
+      await reconcileDeletedBots(gen, lease, store)
+      assertLeaseForAdmin(gen, lease, 'edge-admin-threads-list-post')
       const cleanUserId = typeof userId === 'string' && userId.trim() !== '' ? userId.trim() : undefined
       const cleanBotId = typeof botId === 'string' && botId.trim() !== '' ? botId.trim() : undefined
       const threads = store.listThreads({ userId: cleanUserId, botId: cleanBotId })
@@ -274,9 +305,12 @@ export function createEdgeGatewayServer({
   const teardownInstance = async (instance) => {
     if (!instance) return
     if (active === instance) active = null
-    // 1. Immediately unregister admin controller and dispose runs (unsubscribes + aborts short-waiters).
+    // 1. Immediately unregister admin controller, unsubscribe bot events, and dispose runs.
     try { instance.unregisterAdmin?.() } catch (err) {
       warn('edge-gateway: unregisterEdgeAdmin failed: %s', err?.message ?? err)
+    }
+    try { instance.unsubBotEvents?.() } catch (err) {
+      warn('edge-gateway: unsubscribe bot events failed: %s', err?.message ?? err)
     }
     try { instance.runs?.dispose() } catch (err) {
       warn('edge-gateway: runs dispose failed: %s', err?.message ?? err)
@@ -307,6 +341,8 @@ export function createEdgeGatewayServer({
     if (active) {
       try { active.unregisterAdmin?.() } catch { /* ignore */ }
       active.unregisterAdmin = null
+      try { active.unsubBotEvents?.() } catch { /* ignore */ }
+      active.unsubBotEvents = null
       try { active.runs?.dispose() } catch { /* ignore */ }
     }
   }
@@ -390,6 +426,7 @@ export function createEdgeGatewayServer({
         server,
         boundPort,
         unregisterAdmin: null,
+        unsubBotEvents: null,
       }
       if (!isCurrent()) {
         await teardownInstance(instance)
@@ -397,10 +434,24 @@ export function createEdgeGatewayServer({
       }
       pendingLeaseKey = null
       active = instance
+      if (typeof backend?.subscribe === 'function') {
+        const unsub = backend.subscribe((ev) => {
+          if (ev?.type === 'bot.deleted' && typeof ev.botId === 'string' && ev.botId !== '' && isCurrent() && !store.isClosed() && isLockedLease(lease)) {
+            try {
+              store.archiveThreadsByBot(ev.botId)
+              store.revokeGrantsByBot(ev.botId)
+            } catch (err) {
+              warn('edge-gateway: bot.deleted cleanup failed for %s: %s', ev.botId, err?.message ?? err)
+            }
+          }
+        })
+        instance.unsubBotEvents = typeof unsub === 'function' ? unsub : null
+      }
       if (typeof backend?.registerEdgeAdmin === 'function') {
         unregisterAdmin = backend.registerEdgeAdmin(createAdminController(myGen, lease, store, runs))
         instance.unregisterAdmin = typeof unregisterAdmin === 'function' ? unregisterAdmin : null
       }
+      void reconcileDeletedBots(myGen, lease, store).catch(() => {})
       info('edge-gateway: listening on http://%s:%d (lease=%s)', bindHost, boundPort, targetKey)
       return boundPort
     } catch (err) {

@@ -257,7 +257,7 @@ test('the Settings form sends a custom label and instructions on Create', async 
   rerender()
   const field = label => collect(n => (n.type === 'input' || n.type === 'textarea') && n.props['aria-label'] === label)[0]
   assert.equal(button('What does it do?'), undefined)
-  assert.equal(field('Label').props.maxLength, 24)
+  assert.equal(field('Label').props.maxLength, 60)
   assert.ok(field('Instructions'))
   assert.equal(folderMenuProps.multiple, true)
   assert.equal(folderMenuProps.wide, true)

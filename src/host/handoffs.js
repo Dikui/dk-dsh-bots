@@ -1933,6 +1933,12 @@ export function install(rt) {
     if (db === null) return said || `${botName} finished without a reply.`
     const work = findDbWork(workId)
     if (work === undefined) return said || `${botName} finished without a reply.`
+    // External root replies are returned verbatim to external MCP callers (Opacity):
+    // never append internal `[Handed back to ...]` headers or hidden sub-Bot transcripts,
+    // and preserve empty `said` so external transition detects genuine empty replies.
+    if (work.originKind === 'external' && work.workId === work.rootWorkId) {
+      return said
+    }
     const formatEntry = (label, resObj) => {
       const { text, whole: isWhole } = resultText(resObj)
       const body = isWhole || resObj.length === undefined

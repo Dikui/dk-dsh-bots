@@ -2,7 +2,7 @@
 // Kept dependency-free so both host and client can import it directly.
 
 export const TEMPLATE_NAME_MAX = 40
-export const TEMPLATE_ROLE_MAX = 24
+export const TEMPLATE_ROLE_MAX = 60
 export const TEMPLATE_INSTRUCTIONS_MAX = 8000
 export const TEMPLATE_MAX_COUNT = 100
 

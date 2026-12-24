@@ -18,6 +18,7 @@ import {
 } from '../src/host/bot-identity.js'
 import { ownsBotJournal } from '../src/host/services.js'
 import { install as installSessionFollow, SESSION_ROUTE } from '../src/host/session-follow.js'
+import { install as installHandoffs } from '../src/host/handoffs.js'
 import { install as installStore } from '../src/host/store.js'
 import {
   externalAddress,
@@ -274,9 +275,24 @@ test('store + bot-identity + services: externalOwners/externalPastOwners, confli
     updatedAt: 1,
     archivedAt: 1,
   }
+  // Orphan entry pointing to a deleted Bot should be pruned even without archivedAt
+  rt.state.externalSessions.thr_orphan_deleted = {
+    threadId: 'thr_orphan_deleted',
+    botId: 'deletedBotId',
+    callerId: 'alice',
+    threadKey: 'orphan',
+    role: 'root',
+    rootWorkId: 'w_ext_orp',
+    sessionId: 'ses_ext_orphan',
+    sessionEpoch: 0,
+    segments: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
 
   assert.equal(rt.pruneExternalSessions(Date.now()), true)
   assert.equal(rt.state.externalSessions.thr_expired, undefined)
+  assert.equal(rt.state.externalSessions.thr_orphan_deleted, undefined)
   assert.equal(rt.state.externalSessions.thr_active.segments.length, 32)
 
   // Save triggers indexSessions + restoreCurrent + epoch check
@@ -982,4 +998,35 @@ test('turns + resume: stopSession/cancelExternalRun, config_proposal kept on res
   assert.equal(db.listInbox('w_rec_ok', { unreadOnly: true, includeNotes: false }).length, 0)
 
   ctx.dispose?.()
+})
+
+test('handoffs answerText omits internal handback headers and hidden sub-Bot transcripts on external root works', () => {
+  const works = new Map([
+    ['w_ext_root', { workId: 'w_ext_root', rootWorkId: 'w_ext_root', originKind: 'external', botId: 'router' }],
+    ['w_ext_sub', { workId: 'w_ext_sub', rootWorkId: 'w_ext_root', originKind: 'external', botId: 'sub' }],
+    ['w_int_root', { workId: 'w_int_root', rootWorkId: 'w_int_root', originKind: 'chat', botId: 'router' }],
+  ])
+  const calls = new Map([
+    ['w_ext_root', [{ childWorkId: 'w_ext_sub', calleeBotId: 'sub', status: 'done', resultSummary: 'INTERNAL_SUB_OUTPUT' }]],
+    ['w_int_root', [{ childWorkId: 'w_ext_sub', calleeBotId: 'sub', status: 'done', resultSummary: 'INTERNAL_SUB_OUTPUT' }]],
+  ])
+  const rt = {
+    state: { bots: { router: { id: 'router', name: 'Router' }, sub: { id: 'sub', name: 'SubBot' } }, rooms: {} },
+    botOf: id => rt.state.bots[id],
+    home: mkdtempSync(join(tmpdir(), 'ext-answer-text-')),
+    coordDb: {
+      readonly: false,
+      isClosed: () => false,
+      getWork: id => works.get(id),
+      listCalls: ({ parentWorkId }) => calls.get(parentWorkId) ?? [],
+    },
+  }
+  installHandoffs(rt)
+  try {
+    assert.equal(rt.answerText('w_ext_root', 'CLEAN_SUMMARY', 'Router'), 'CLEAN_SUMMARY')
+    assert.equal(rt.answerText('w_ext_root', '', 'Router'), '')
+    assert.match(rt.answerText('w_int_root', 'INTERNAL_SUMMARY', 'Router'), /\[Handed back to Router for this work\]/)
+  } finally {
+    rmSync(rt.home, { recursive: true, force: true })
+  }
 })

@@ -436,6 +436,10 @@ export function createRtBackend(rt) {
   const offSaved = rt.onSaved?.(() => { notifyLeaseIfChanged() })
   const offAdopted = rt.onAdopted?.(() => { notifyLeaseIfChanged() })
   const offWriteLease = rt.onWriteLeaseChanged?.(() => { notifyLeaseIfChanged() })
+  const offBotDelete = rt.onBotDelete?.((botId) => {
+    const clean = String(botId ?? '').trim()
+    if (clean) emit({ type: 'bot.deleted', botId: clean })
+  })
   const offExternalRunChanged = rt.onExternalRunChanged?.((snapshot) => {
     if (snapshot && typeof snapshot === 'object') {
       emit({
@@ -1688,6 +1692,7 @@ export function createRtBackend(rt) {
       offSaved?.()
       offAdopted?.()
       offWriteLease?.()
+      offBotDelete?.()
       offExternalRunChanged?.()
       rt.edgeAdminController = undefined
       listeners.clear()

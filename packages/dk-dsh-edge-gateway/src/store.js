@@ -562,6 +562,7 @@ export function createGatewayStore(dbPath) {
       ON CONFLICT (user_id, bot_id) DO NOTHING
     `),
     deleteGrant: db.prepare('DELETE FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
+    deleteGrantsByBot: db.prepare('DELETE FROM bot_grants WHERE bot_id = ?'),
     getGrant: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? AND bot_id = ?'),
     listGrantsByUser: db.prepare('SELECT * FROM bot_grants WHERE user_id = ? ORDER BY created_at ASC, bot_id ASC'),
     listGrantsByBot: db.prepare('SELECT * FROM bot_grants WHERE bot_id = ? ORDER BY user_id ASC'),
@@ -589,6 +590,7 @@ export function createGatewayStore(dbPath) {
       WHERE thread_id = ? AND archived_at IS NULL
     `),
     archiveThread: db.prepare('UPDATE threads SET archived_at = ?, updated_at = ? WHERE thread_id = ? AND archived_at IS NULL'),
+    archiveThreadsByBot: db.prepare('UPDATE threads SET archived_at = ?, updated_at = ? WHERE bot_id = ? AND archived_at IS NULL'),
 
     insertRun: db.prepare(`
       INSERT INTO runs (
@@ -862,6 +864,7 @@ export function createGatewayStore(dbPath) {
       return true
     },
     revokeGrant: (userId, botId) => { assertOpen(); return stmts.deleteGrant.run(userId, botId).changes > 0 },
+    revokeGrantsByBot: (botId) => { assertOpen(); return stmts.deleteGrantsByBot.run(botId).changes },
     hasGrant: (userId, botId) => { assertOpen(); return Boolean(stmts.getGrant.get(userId, botId)) },
     listGrantedBotIds: userId => { assertOpen(); return stmts.listGrantsByUser.all(userId).map(row => row.bot_id) },
     listAllGrants: ({ userId, botId } = {}) => {
@@ -925,6 +928,11 @@ export function createGatewayStore(dbPath) {
       assertOpen()
       const now = Date.now()
       return stmts.archiveThread.run(now, now, threadId).changes > 0
+    },
+    archiveThreadsByBot: botId => {
+      assertOpen()
+      const now = Date.now()
+      return stmts.archiveThreadsByBot.run(now, now, botId).changes
     },
     listThreads({ userId, botId, includeArchived = false } = {}) {
       assertOpen()

@@ -115,7 +115,7 @@ export function formatConnectTemplates(info) {
   const claudeCode = templates.claudeCode ?? templates.claude_code
     ?? `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer <TOKEN>"`
   const codex = templates.codex
-    ?? `[mcp_servers.dk_bots]\nurl = "${mcpUrl}"\nbearer_token_env_var = "DK_BOTS_TOKEN"`
+    ?? `[mcp_servers.dk_bots]\nurl = "${mcpUrl}"\nbearer_token_env_var = "DK_BOTS_TOKEN"\n# Optional for non-interactive \`codex exec\`:\n# default_tools_approval_mode = "approve"`
   const dsh = templates.dsh
     ?? `- id: mcp-dk-bots\n  name: '@deepseek-ai/dsh-mcp-client'\n  config:\n    serverName: dk_bots\n    transport: streamable-http\n    url: ${mcpUrl}\n    headers:\n      Authorization: !!js '\`Bearer \${process.env.DK_BOTS_TOKEN}\`'`
   const mcpRemote = templates.mcpRemote ?? templates.mcp_remote

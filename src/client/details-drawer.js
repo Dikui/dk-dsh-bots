@@ -77,7 +77,7 @@ function useSaved(value, save) {
 // The Bot's label under its name, a field that reads as plain text until it is hovered.
 function BotLabel({ bot, actions, run }) {
   const [role, save] = useSaved(bot.role ?? '', next => run(actions.updateBot(bot.id, { role: next })))
-  return h(InlineText, { label: t('Label'), value: role, placeholder: t('Add a label'), maxLength: 24, className: 'bt-drawer-role-input', onSave: save })
+  return h(InlineText, { label: t('Label'), value: role, placeholder: t('Add a label'), maxLength: 60, className: 'bt-drawer-role-input', onSave: save })
 }
 
 // About: a Bot's instructions or a group's notice in the overview, folded to five lines.

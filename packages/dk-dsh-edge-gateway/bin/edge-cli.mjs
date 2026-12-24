@@ -96,6 +96,8 @@ function buildConnectTemplates(publicBaseUrl, userId) {
         '[mcp_servers.dk_bots]',
         `url = "${mcpUrl}"`,
         'bearer_token_env_var = "DK_BOTS_TOKEN"',
+        '# Optional for non-interactive `codex exec`:',
+        '# default_tools_approval_mode = "approve"',
       ].join('\n'),
       dsh: [
         '- id: mcp-dk-bots',

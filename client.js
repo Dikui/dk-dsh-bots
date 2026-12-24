@@ -73351,7 +73351,7 @@ function ApprovalSettings({ target, group = false, roster, Card }) {
 
 // src/shared/bot-templates.js
 var TEMPLATE_NAME_MAX = 40;
-var TEMPLATE_ROLE_MAX = 24;
+var TEMPLATE_ROLE_MAX = 60;
 var TEMPLATE_INSTRUCTIONS_MAX = 8e3;
 var TEMPLATE_MAX_COUNT = 100;
 var STARTER_BOT_TEMPLATES = Object.freeze([
@@ -73913,7 +73913,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
       SettingCard,
       { title: t("Profile") },
       (0, import_react74.createElement)(Row, { label: t("Name") }, (0, import_react74.createElement)(InlineText, { label: t("Name"), value: bot.name, placeholder: "Bob", required: true, maxLength: 40, disabled: readOnly, onSave: (name) => save({ name }) })),
-      (0, import_react74.createElement)(Row, { label: t("Label") }, (0, import_react74.createElement)(InlineText, { label: t("Label"), value: bot.role, placeholder: t("Research, admin…"), maxLength: 24, disabled: readOnly, onSave: (role) => save({ role }) })),
+      (0, import_react74.createElement)(Row, { label: t("Label") }, (0, import_react74.createElement)(InlineText, { label: t("Label"), value: bot.role, placeholder: t("Research, admin…"), maxLength: 60, disabled: readOnly, onSave: (role) => save({ role }) })),
       (0, import_react74.createElement)(
         Row,
         { label: t("Instructions"), stack: true },
@@ -74700,7 +74700,7 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
         "label",
         { className: "bt-field" },
         (0, import_react76.createElement)("span", { className: "bt-field-label" }, t("Label")),
-        (0, import_react76.createElement)("input", { className: "bt-input", value: role, placeholder: t("Research, admin…"), maxLength: 24, "aria-label": t("Label"), onChange: (event) => setRole(event.target.value), onKeyDown: createOnEnter })
+        (0, import_react76.createElement)("input", { className: "bt-input", value: role, placeholder: t("Research, admin…"), maxLength: 60, "aria-label": t("Label"), onChange: (event) => setRole(event.target.value), onKeyDown: createOnEnter })
       ),
       (0, import_react76.createElement)(
         "label",
@@ -78812,7 +78812,9 @@ function formatConnectTemplates(info) {
   const claudeCode = templates.claudeCode ?? templates.claude_code ?? `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer <TOKEN>"`;
   const codex = templates.codex ?? `[mcp_servers.dk_bots]
 url = "${mcpUrl}"
-bearer_token_env_var = "DK_BOTS_TOKEN"`;
+bearer_token_env_var = "DK_BOTS_TOKEN"
+# Optional for non-interactive \`codex exec\`:
+# default_tools_approval_mode = "approve"`;
   const dsh = templates.dsh ?? `- id: mcp-dk-bots
   name: '@deepseek-ai/dsh-mcp-client'
   config:
@@ -81769,7 +81771,7 @@ function useSaved(value, save) {
 }
 function BotLabel({ bot, actions, run: run2 }) {
   const [role, save] = useSaved(bot.role ?? "", (next) => run2(actions.updateBot(bot.id, { role: next })));
-  return (0, import_react94.createElement)(InlineText, { label: t("Label"), value: role, placeholder: t("Add a label"), maxLength: 24, className: "bt-drawer-role-input", onSave: save });
+  return (0, import_react94.createElement)(InlineText, { label: t("Label"), value: role, placeholder: t("Add a label"), maxLength: 60, className: "bt-drawer-role-input", onSave: save });
 }
 function About({ text, title = "About", label, placeholder, onSave }) {
   const [open, setOpen] = (0, import_react94.useState)(false);

@@ -1826,11 +1826,14 @@ export function install(rt) {
         continue
       }
       const botId = sessionIdOf(rec.botId)
-      if (botId !== undefined) {
-        let list = byBot.get(botId)
-        if (list === undefined) { list = []; byBot.set(botId, list) }
-        list.push({ key, rec })
+      if (botId === undefined || !Object.hasOwn(state.bots, botId)) {
+        delete state.externalSessions[key]
+        changed = true
+        continue
       }
+      let list = byBot.get(botId)
+      if (list === undefined) { list = []; byBot.set(botId, list) }
+      list.push({ key, rec })
     }
     for (const list of byBot.values()) {
       if (list.length <= MAX_EXTERNAL_THREADS_PER_BOT) continue

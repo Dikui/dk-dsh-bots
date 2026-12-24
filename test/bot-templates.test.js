@@ -57,7 +57,7 @@ test('sanitizeBotTemplates and suggestTemplateName handle edge cases cleanly', (
   const cleaned = sanitizeBotTemplates([
     null,
     { id: 'blank', name: 'Blank', role: 'x', instructions: 'y' },
-    { id: 't1', name: '  One   Two  ', role: 'r'.repeat(40), instructions: '  hello  ', seed: true },
+    { id: 't1', name: '  One   Two  ', role: 'r'.repeat(80), instructions: '  hello  ', seed: true },
     { id: 't1', name: 'Duplicate id', role: 'x', instructions: 'y' },
     { id: 't2', name: '   ', role: 'x', instructions: 'y' },
   ])
@@ -65,7 +65,7 @@ test('sanitizeBotTemplates and suggestTemplateName handle edge cases cleanly', (
   assert.deepEqual(cleaned[0], {
     id: 't1',
     name: 'One Two',
-    role: 'r'.repeat(24),
+    role: 'r'.repeat(60),
     instructions: 'hello',
     seed: true,
   })

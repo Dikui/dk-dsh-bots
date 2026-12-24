@@ -83,6 +83,8 @@ claude mcp add --transport http dk-bots https://bot.example.com/mcp \
 [mcp_servers.dk_bots]
 url = "https://bot.example.com/mcp"
 bearer_token_env_var = "DK_BOTS_TOKEN"
+# Optional for non-interactive `codex exec`:
+# default_tools_approval_mode = "approve"
 ```
 
 ```yaml

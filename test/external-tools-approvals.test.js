@@ -95,10 +95,31 @@ test('roster enforces externalAccess invariants, duplicateBot resets flag, seria
   assert.equal(rt.isMain('alpha'), true)
   assert.deepEqual(cancels.map(c => c.rootWorkId).sort(), ['w_other_root', 'w_root_1'])
 
-  // deleteBot closes participation gate FIRST and cancels ALL participating works
+  // deleteBot closes participation gate FIRST, cancels ALL participating works, and cleans externalSessions/owners
+  rt.state.externalSessions ??= {}
+  rt.externalOwners ??= new Map()
+  rt.externalPastOwners ??= new Map()
+  rt.state.externalSessions['thr-beta-del'] = {
+    threadId: 'thr-beta-del',
+    botId: 'beta',
+    callerId: 'alice',
+    threadKey: 'default',
+    role: 'root',
+    rootWorkId: 'w_other_root',
+    sessionId: 'ses-beta-ext-cur',
+    sessionEpoch: 1,
+    segments: [{ sessionId: 'ses-beta-ext-old', endedAt: 1 }],
+    createdAt: 1,
+    updatedAt: 2,
+  }
+  rt.externalOwners.set('ses-beta-ext-cur', { threadId: 'thr-beta-del', botId: 'beta', role: 'root', rootWorkId: 'w_other_root', sessionEpoch: 1 })
+  rt.externalPastOwners.set('ses-beta-ext-old', { threadId: 'thr-beta-del', botId: 'beta', role: 'root', rootWorkId: 'w_other_root' })
   cancels.length = 0
   await rt.deleteBot('beta')
   assert.deepEqual(cancels.map(c => c.rootWorkId).sort(), ['w_other_root', 'w_root_1'])
+  assert.equal(rt.state.externalSessions['thr-beta-del'], undefined)
+  assert.equal(rt.externalOwners.has('ses-beta-ext-cur'), false)
+  assert.equal(rt.externalPastOwners.has('ses-beta-ext-old'), false)
 
   // External update_bot never writes foreground notes
   const delivered = []

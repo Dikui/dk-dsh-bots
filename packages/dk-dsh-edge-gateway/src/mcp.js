@@ -350,6 +350,13 @@ export function createMcpHandler({ store, backend, runs, auth }) {
       }))
     }
 
+    // Pre-negotiation discovery probe (e.g. Claude Code MCP 2026-07-28 `server/discover`):
+    // return JSON-RPC -32601 (HTTP 200) before header-version check so clients fall back
+    // cleanly to `initialize` without recording spurious HTTP 400 errors.
+    if (method === 'server/discover') {
+      return sendJson(res, 200, jsonRpcError(id, -32601, 'Method not found: server/discover'))
+    }
+
     // Validate MCP-Protocol-Version header on subsequent requests; missing header falls back compatibly.
     const rawHeaderVersion = req.headers['mcp-protocol-version']
     if (rawHeaderVersion !== undefined) {

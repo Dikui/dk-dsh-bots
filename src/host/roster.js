@@ -2039,12 +2039,27 @@ export function install(rt) {
       // Before the Bot and its group Sessions leave the state, which the archive reads.
       const archived = rt.archiveBotMemory(id)
       const current = rt.chatOf(id)
+      const extEntries = state.externalSessions && typeof state.externalSessions === 'object' && !Array.isArray(state.externalSessions)
+        ? Object.entries(state.externalSessions).filter(([, rec]) => rec && rec.botId === id)
+        : []
+      const extParts = []
+      for (const [, rec] of extEntries) {
+        if (typeof rec.sessionId === 'string' && rec.sessionId !== '') extParts.push(rec.sessionId)
+        for (const segment of Array.isArray(rec.segments) ? rec.segments : []) {
+          if (typeof segment?.sessionId === 'string' && segment.sessionId !== '') extParts.push(segment.sessionId)
+        }
+      }
       // Questions and exchange turns are kept per Session, so every part of the chat is cleared.
-      const parts = new Set([id, current, ...(bot.segments ?? []).map(segment => segment.sessionId), ...openSessions(bot)])
+      const parts = new Set([id, current, ...(bot.segments ?? []).map(segment => segment.sessionId), ...openSessions(bot), ...extParts])
       await rt.releaseBot(id, [...parts, ...rt.groupSessionsOf(id)])
       const releaseRetains = [...parts].map(part => rt.retainLocalAgentSession?.(part))
       try {
         delete state.bots[id]
+        for (const [threadId] of extEntries) delete state.externalSessions[threadId]
+        for (const extSid of extParts) {
+          rt.externalOwners?.delete?.(extSid)
+          rt.externalPastOwners?.delete?.(extSid)
+        }
         rt.forgetBotRequests?.(id)
         rt.dropBotLedgers?.(id)
         const noteCleanups = [rt.deleteSegmentNotes?.([...parts])]

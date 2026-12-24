@@ -198,7 +198,7 @@ test('constructor opens no DB or subscription; apply requires locked lease and r
   assert.equal(fake.stats().ensureLoadedCalls >= 1, true)
   assert.equal(fake.stats().acquireCalls >= 1, true)
   assert.equal(handle.gateway.listening, true)
-  assert.equal(fake.listenerCount(), 1)
+  assert.equal(fake.listenerCount(), 2)
   assert.ok(fake.getAdmin())
   const gen1 = handle.gateway.generation
   const port1 = handle.gateway.port
@@ -211,7 +211,7 @@ test('constructor opens no DB or subscription; apply requires locked lease and r
   assert.equal(handle.gateway.leaseKey, 'locked:2:1')
   assert.equal(fake.stats().adminUnregisterCount >= 1, true)
   assert.equal(fake.stats().adminRegisterCount >= 2, true)
-  assert.equal(fake.listenerCount(), 1)
+  assert.equal(fake.listenerCount(), 2)
   assert.ok(port1 > 0)
 
   // Losing lease to unlocked stops listening and unregisters admin controller.
@@ -544,4 +544,33 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
 
   // Verify zero unused generateToken warning.
   assert.ok(generateToken().raw.startsWith('dke_live_'))
+
+  // 12. server/discover pre-negotiation probe (e.g. Claude Code 2026-07-28) returns
+  // HTTP 200 JSON-RPC -32601 instead of HTTP 400 so clients fall back cleanly to initialize.
+  const discoverProbe = await rpc(base, tokObj.token, {
+    jsonrpc: '2.0',
+    id: 'server-discover-probe-1',
+    method: 'server/discover',
+    params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } },
+  }, { 'mcp-protocol-version': '2026-07-28' })
+  assert.equal(discoverProbe.status, 200)
+  assert.equal(discoverProbe.json?.error?.code, -32601)
+
+  // 13. Codex connect template includes non-interactive codex exec approval hint.
+  assert.match(conn.templates.codex, /default_tools_approval_mode\s*=\s*"approve"/)
+
+  // 14. bot.deleted event & threadsList() reconciliation archive orphan threads and revoke orphan grants.
+  const ghostThr = gw.store.createThread({ threadId: 'thr_ghost_ev', userId: 'alice', botId: 'b_ghost_ev', threadKey: 'g1' })
+  gw.store.grantBot({ userId: 'alice', botId: 'b_ghost_ev' })
+  assert.equal(gw.store.hasGrant('alice', 'b_ghost_ev'), true)
+  fake.emit({ type: 'bot.deleted', botId: 'b_ghost_ev' })
+  assert.equal(gw.store.getThread(ghostThr.threadId).archivedAt != null, true)
+  assert.equal(gw.store.hasGrant('alice', 'b_ghost_ev'), false)
+
+  const ghostThr2 = gw.store.createThread({ threadId: 'thr_ghost_rec', userId: 'alice', botId: 'b_ghost_rec', threadKey: 'g2' })
+  gw.store.grantBot({ userId: 'alice', botId: 'b_ghost_rec' })
+  const reconciledList = await admin.threadsList({ userId: 'alice' })
+  assert.equal(reconciledList.threads.some(thr => thr.threadId === ghostThr2.threadId), false)
+  assert.equal(gw.store.getThread(ghostThr2.threadId).archivedAt != null, true)
+  assert.equal(gw.store.hasGrant('alice', 'b_ghost_rec'), false)
 })
