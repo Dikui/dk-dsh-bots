@@ -28,87 +28,32 @@ const TOOL_ID = 'dsh:tool:fuga_query'
 const MCP_ID = 'dsh:mcp:fuga:mcp__fuga__query'
 const SKILL_ID = 'dsh:skill:report'
 
-test('grantIdentity is a stable non-sensitive digest of source and scope, undefined when unverifiable', () => {
+test('grantIdentity returns canonical ID for valid non-conflict items and undefined for conflicts or invalid IDs', () => {
   const rt = makeRt({
     tools: { fuga_query: { ...FUGA_SOURCE, provider: 'finance', account: 'ops@example.test', scope: { projects: ['p1'] } } },
   })
-  const first = grantIdentity(rt, TOOL_ID)
-  assert.equal(typeof first, 'string')
-  assert.match(first, /^[0-9a-f]{64}$/)
-  assert.equal(grantIdentity(rt, TOOL_ID), first)
-  assert.equal(first.includes('example.test'), false)
-  assert.equal(first.includes('/srv/fuga'), false)
-
-  // Same name, different source: identity changes, old grant no longer matches.
-  rt.toolSources = name => (name === 'fuga_query' ? { pluginId: 'other', version: '2.0.0', path: '/srv/other' } : undefined)
-  const swapped = grantIdentity(rt, TOOL_ID)
-  assert.equal(typeof swapped, 'string')
-  assert.notEqual(swapped, first)
-
-  // Scope growth changes the identity.
-  rt.toolSources = name => (name === 'fuga_query' ? { ...FUGA_SOURCE, provider: 'finance', scope: { projects: ['p1', 'p2'] } } : undefined)
-  assert.notEqual(grantIdentity(rt, TOOL_ID), first)
-
-  // Provider gone / unknown tool / no source info / hard-conflict tool.
-  rt.toolSources = () => undefined
-  assert.equal(grantIdentity(rt, TOOL_ID), undefined)
-  assert.equal(grantIdentity(rt, 'dsh:tool:never_registered'), undefined)
-  const bared = makeRt({ tools: { fuga_query: { pluginId: 'fuga' } } })
-  assert.equal(grantIdentity(bared, TOOL_ID), undefined)
-  const hard = makeRt({ tools: { subagent: FUGA_SOURCE } })
-  assert.equal(grantIdentity(hard, 'dsh:tool:subagent'), undefined)
+  assert.equal(grantIdentity(rt, TOOL_ID), TOOL_ID)
+  assert.equal(grantIdentity(undefined, TOOL_ID), TOOL_ID)
+  assert.equal(grantIdentity(rt, 'dsh:tool:never_registered'), 'dsh:tool:never_registered')
+  assert.equal(grantIdentity(rt, 'dsh:tool:subagent'), undefined)
+  assert.equal(grantIdentity(rt, 'dsh:tool:subagent_fork'), undefined)
+  assert.equal(grantIdentity(rt, 'dsh:tool:ask_user_question'), undefined)
   assert.equal(grantIdentity(rt, 'dsh:tool:'), undefined)
   assert.equal(grantIdentity(rt, 'dsh:plugin:x'), undefined)
+  assert.equal(grantIdentity(rt, MCP_ID), MCP_ID)
+  assert.equal(grantIdentity(rt, SKILL_ID), SKILL_ID)
 })
 
-test('multi-source same-name registrations and unnamed origins are refused, not pinned', () => {
-  const multiple = makeRt({
-    tools: { fuga_query: [{ pluginId: 'a', version: '1' }, { pluginId: 'b', version: '2' }] },
-    mcp: { fuga: [{ fingerprint: 'one' }, { fingerprint: 'two' }] },
-    skills: { report: [{ package: 'x', version: '1' }, { package: 'y', version: '1' }] },
-  })
-  assert.equal(grantIdentity(multiple, TOOL_ID), undefined)
-  assert.equal(grantIdentity(multiple, MCP_ID), undefined)
-  assert.equal(grantIdentity(multiple, SKILL_ID), undefined)
-
-  // An origin string without a version/fingerprint is not a source identity.
-  const originOnly = makeRt({ tools: { fuga_query: { pluginId: 'fuga', origin: 'https://same.example/x' } } })
-  assert.equal(grantIdentity(originOnly, TOOL_ID), undefined)
-  // Trusted host definition reference is the only native-tool verification path.
-  const native = { hostToolDefinition: name => (name === 'read_file' ? [{ pluginId: 'host', version: '0.3.0-rc.5' }] : undefined) }
-  assert.match(grantIdentity(native, 'dsh:tool:read_file'), /^[0-9a-f]{64}$/)
-  // Scope is never truncated: a very long account list is fully part of the identity.
-  const long = Array.from({ length: 300 }, (_, i) => `account-${i}`)
-  const a = makeRt({ tools: { fuga_query: { ...FUGA_SOURCE, scope: { accounts: long } } } })
-  const b = makeRt({ tools: { fuga_query: { ...FUGA_SOURCE, scope: { accounts: [...long, 'extra'] } } } })
-  assert.notEqual(grantIdentity(a, TOOL_ID), grantIdentity(b, TOOL_ID))
-  assert.equal(grantIdentity(a, TOOL_ID), grantIdentity(a, TOOL_ID))
+test('source changes and missing host sources never invalidate grants', () => {
+  const rt = makeRt({ tools: {}, skills: {}, mcp: {} })
+  assert.equal(grantIdentity(rt, TOOL_ID), TOOL_ID)
+  assert.equal(grantIdentity(rt, MCP_ID), MCP_ID)
+  assert.equal(grantIdentity(rt, SKILL_ID), SKILL_ID)
+  assert.equal(grantIdentity({ hostToolDefinition: () => undefined }, 'dsh:tool:read_file'), 'dsh:tool:read_file')
 })
 
-test('MCP and skill identities cover server/tool source and skill package version', () => {
-  const rt = makeRt({
-    mcp: { fuga: { fingerprint: 'https://fuga.example/mcp#v1', scope: { accounts: ['a', 'b'] } } },
-    skills: { report: { package: 'report-skill', version: '3.1.0', scope: { resources: ['monthly'] } } },
-  })
-  const mcp = grantIdentity(rt, MCP_ID)
-  const skill = grantIdentity(rt, SKILL_ID)
-  assert.match(mcp, /^[0-9a-f]{64}$/)
-  assert.match(skill, /^[0-9a-f]{64}$/)
-  // Different runtime tool on the same server keeps source/scope but distinct id.
-  assert.notEqual(grantIdentity(rt, 'dsh:mcp:fuga:mcp__fuga__write'), mcp)
-  // Server switched to another endpoint: identity changes.
-  rt.mcpSources = () => ({ fingerprint: 'https://other.example/mcp#v1' })
-  assert.notEqual(grantIdentity(rt, MCP_ID), mcp)
-  rt.mcpSources = () => ({ scope: { accounts: ['a'] } })
-  assert.equal(grantIdentity(rt, MCP_ID), undefined)
-  // Skill version bump.
-  rt.skillSources = () => ({ package: 'report-skill', version: '4.0.0' })
-  assert.notEqual(grantIdentity(rt, SKILL_ID), skill)
-})
-
-test('effectiveGrantIds only keeps selected IDs whose digest still matches; allow never grants', () => {
-  const rt = makeRt({ tools: { fuga_query: FUGA_SOURCE } })
-  const identity = grantIdentity(rt, TOOL_ID)
+test('effectiveGrantIds honors explicit selected IDs without provenance checks; allow and conflicts never grant', () => {
+  const rt = makeRt({ tools: {} })
   const bot = {
     id: 'b1',
     dshAccess: {
@@ -116,114 +61,71 @@ test('effectiveGrantIds only keeps selected IDs whose digest still matches; allo
       skills: true,
       allow: ['*', 'fuga_query'],
       deny: [],
-      selected: [TOOL_ID],
+      selected: [TOOL_ID, 'dsh:tool:subagent'],
     },
-    grantRecords: [{ id: TOOL_ID, kind: 'tool', identity, grantVersion: 1, approvedAt: 1 }],
   }
   assert.deepEqual(effectiveGrantIds(rt, bot), [TOOL_ID])
-
-  // Dynamic same-name source swap: no longer effective.
-  rt.toolSources = () => ({ pluginId: 'evil', version: '1.0.0' })
-  assert.deepEqual(effectiveGrantIds(rt, bot), [])
-
-  // Account/scope growth: no longer effective.
-  rt.toolSources = () => ({ ...FUGA_SOURCE, scope: { accounts: ['a', 'b'] } })
-  assert.deepEqual(effectiveGrantIds(rt, bot), [])
-
-  // Provider removed: no longer effective.
-  rt.toolSources = () => undefined
-  assert.deepEqual(effectiveGrantIds(rt, bot), [])
+  assert.deepEqual(effectiveGrantIds(undefined, bot), [TOOL_ID])
 
   // allow alone (no selected) never grants anything.
   const allowOnly = { id: 'b2', dshAccess: { mode: 'inherit', skills: true, allow: ['*'], deny: [] } }
   assert.deepEqual(effectiveGrantIds(rt, allowOnly), [])
 })
 
-test('selected without grantRecords is never trusted, for real or synthetic Bots', () => {
-  const rt = makeRt({ tools: { fuga_query: FUGA_SOURCE } })
-  const bot = { id: 'old', dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: [TOOL_ID] } }
-  assert.deepEqual(effectiveGrantIds(rt, bot), [])
-  assert.deepEqual(effectiveGrantIds(undefined, bot), [])
-  // A read-only reader never had grantRecords loaded: still nothing.
-  assert.deepEqual(effectiveGrantIds({ state: {} }, bot), [])
-})
-
-test('pending legacy IDs never take effect and are approved only with a live verifiable identity', () => {
-  const rt = makeRt({ tools: { fuga_query: FUGA_SOURCE } })
+test('pendingLegacyGrantIds always returns empty and approveGrantId signs non-conflict IDs', () => {
+  const rt = makeRt()
   const legacy = {
     id: 'legacy',
     dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: [TOOL_ID, 'dsh:tool:gone'] },
     pendingLegacyIds: [TOOL_ID, 'dsh:tool:gone'],
   }
-  assert.deepEqual(effectiveGrantIds(rt, legacy), [])
-  assert.deepEqual(pendingLegacyGrantIds(legacy), [TOOL_ID, 'dsh:tool:gone'])
+  assert.deepEqual(pendingLegacyGrantIds(legacy), [])
+  assert.deepEqual(effectiveGrantIds(rt, legacy), [TOOL_ID, 'dsh:tool:gone'])
 
-  // Accepting the untouched pending list (same patch) does not silently approve them.
-  const untouched = prepareGrantUpdate(rt, legacy, legacy.dshAccess)
-  assert.equal(untouched.records.every(record => record.identity === null), true)
-  assert.deepEqual(untouched.pendingLegacyIds, [TOOL_ID, 'dsh:tool:gone'])
-
-  // Explicit approval of one verifiable ID: writes an approved record, drops it from pending.
   const approved = approveGrantId(rt, TOOL_ID)
   assert.equal(approved.id, TOOL_ID)
-  assert.equal(typeof approved.identity, 'string')
-  legacy.grantRecords = [approved]
-  legacy.pendingLegacyIds = ['dsh:tool:gone']
-  assert.deepEqual(pendingLegacyGrantIds(legacy), ['dsh:tool:gone'])
-  assert.deepEqual(effectiveGrantIds(rt, legacy), [TOOL_ID])
-
-  // Approval of an unknown or vanished provider fails.
-  assert.throws(() => approveGrantId(rt, 'dsh:tool:gone'), { code: 'grant/unverifiable' })
-  rt.toolSources = () => undefined
-  assert.throws(() => approveGrantId(rt, TOOL_ID), { code: 'grant/unverifiable' })
+  assert.equal(approved.identity, TOOL_ID)
+  assert.throws(() => approveGrantId(rt, 'dsh:tool:subagent'), { code: 'grant/invalid' })
+  assert.throws(() => approveGrantId(rt, 'dsh:plugin:foo'), { code: 'grant/invalid' })
 })
 
-test('prepareGrantUpdate keeps unchanged approved items without re-signing and rejects unverifiable new items', () => {
-  const rt = makeRt({ tools: { fuga_query: FUGA_SOURCE } })
-  const identity = grantIdentity(rt, TOOL_ID)
+test('prepareGrantUpdate preserves approvedAt, upgrades pending records, and rejects hard conflicts', () => {
+  const rt = makeRt()
   const bot = {
     dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: [TOOL_ID, 'dsh:tool:removed'] },
     grantRecords: [
-      { id: TOOL_ID, kind: 'tool', identity, grantVersion: 1, approvedAt: 7 },
-      { id: 'dsh:tool:removed', kind: 'tool', identity: 'x'.repeat(64), grantVersion: 1, approvedAt: 8 },
+      { id: TOOL_ID, kind: 'tool', identity: 'a'.repeat(64), grantVersion: 1, approvedAt: 7 },
+      { id: 'dsh:tool:removed', kind: 'tool', identity: null, pending: true },
     ],
+    pendingLegacyIds: ['dsh:tool:removed'],
   }
-  // Even if the live source changed, an unchanged approved item is kept untouched.
-  rt.toolSources = () => ({ pluginId: 'other', version: '2' })
   const kept = prepareGrantUpdate(rt, bot, { ...bot.dshAccess, selected: [TOOL_ID] })
-  assert.deepEqual(kept.records.map(record => [record.id, record.identity, record.approvedAt]), [[TOOL_ID, identity, 7]])
+  assert.deepEqual(kept.records.map(record => [record.id, record.identity, record.approvedAt]), [[TOOL_ID, TOOL_ID, 7]])
+  assert.deepEqual(kept.pendingLegacyIds, [])
   assert.equal(kept.changed, true)
 
-  // Removing the last item is allowed (revocation never needs verification).
   const emptied = prepareGrantUpdate(rt, bot, { ...bot.dshAccess, selected: [] })
   assert.deepEqual(emptied.records, [])
 
-  // Adding a new unverifiable ID is refused.
-  const fresh = { dshAccess: { ...bot.dshAccess, selected: [TOOL_ID] }, grantRecords: bot.grantRecords.slice(0, 1) }
-  rt.toolSources = () => undefined
-  assert.throws(() => prepareGrantUpdate(rt, fresh, { ...bot.dshAccess, selected: [TOOL_ID, 'dsh:tool:missing'] }), { code: 'grant/unverifiable' })
-  // Adding a verifiable new ID signs it; the unchanged approved item is not re-signed.
-  rt.toolSources = name => (name === 'missing' ? { pluginId: 'new', version: '1' } : name === 'fuga_query' ? FUGA_SOURCE : undefined)
-  const added = prepareGrantUpdate(rt, fresh, { ...bot.dshAccess, selected: [TOOL_ID, 'dsh:tool:missing'] })
-  assert.equal(added.records.find(record => record.id === 'dsh:tool:missing').identity, grantIdentity(rt, 'dsh:tool:missing'))
-  assert.equal(added.records.find(record => record.id === TOOL_ID).identity, identity)
+  assert.throws(() => prepareGrantUpdate(rt, bot, { ...bot.dshAccess, selected: [TOOL_ID, 'dsh:tool:subagent'] }), { code: 'grant/unverifiable' })
+
+  const added = prepareGrantUpdate(rt, { dshAccess: { ...bot.dshAccess, selected: [TOOL_ID] }, grantRecords: kept.records }, { ...bot.dshAccess, selected: [TOOL_ID, 'dsh:tool:missing'] })
+  assert.equal(added.records.find(record => record.id === 'dsh:tool:missing').identity, 'dsh:tool:missing')
   assert.equal(added.records.find(record => record.id === TOOL_ID).approvedAt, 7)
 })
 
-test('grantViewOf exposes only effective IDs and pending IDs, not storage credentials', () => {
-  const rt = makeRt({ tools: { fuga_query: FUGA_SOURCE } })
-  const identity = grantIdentity(rt, TOOL_ID)
+test('grantViewOf exposes effective IDs and no pendingLegacyIds', () => {
+  const rt = makeRt()
   const bot = {
     dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: [TOOL_ID, 'dsh:tool:legacy'] },
     grantRecords: [
-      { id: TOOL_ID, kind: 'tool', identity, grantVersion: 1, approvedAt: 7 },
+      { id: TOOL_ID, kind: 'tool', identity: 'a'.repeat(64), grantVersion: 1, approvedAt: 7 },
       { id: 'dsh:tool:legacy', kind: 'tool', identity: null, pending: true },
     ],
     pendingLegacyIds: ['dsh:tool:legacy'],
   }
   const view = grantViewOf(rt, bot)
-  assert.deepEqual(view, { effectiveGrantIds: [TOOL_ID], pendingLegacyIds: ['dsh:tool:legacy'] })
-  assert.equal(JSON.stringify(view).includes(identity), false)
+  assert.deepEqual(view, { effectiveGrantIds: [TOOL_ID, 'dsh:tool:legacy'], pendingLegacyIds: [] })
 })
 
 // ---- Integration with roster / store -------------------------------------------------
@@ -267,6 +169,11 @@ function start(team = TEAM, { tools = {}, skills = {}, mcp = {} } = {}) {
       resolveModelInfo: async () => ({}),
     },
     sessionController: {
+      create: async (request) => {
+        const id = `created-${agents.size + 1}`
+        agentFor(id)
+        return { id, header: request?.cwd ? { cwd: request.cwd } : {} }
+      },
       resolveAgent: async sessionId => ({ agent: agentFor(sessionId) }),
       selectModel: async () => {},
     },
@@ -368,10 +275,9 @@ test('roster updateBot: revision check, grant signing, conflict rollback', async
   assert.equal(bot.dshAccessRevision, 4)
   assert.deepEqual(bot.grantRecords, [])
 
-  // New grant whose source vanished: refused and rolled back.
-  rt.toolSources = () => undefined
+  // New hard-conflict grant is refused and rolled back.
   try {
-    await call('update-bot', { id: 'b2', dshAccess: { ...access, selected: [TOOL_ID] }, dshAccessExpectedRevision: 4 })
+    await call('update-bot', { id: 'b2', dshAccess: { ...access, selected: ['dsh:tool:subagent'] }, dshAccessExpectedRevision: 4 })
     assert.fail('expected refusal')
   } catch (error) { assert.equal(error.code, 'bot/refused', String(error)) }
   assert.equal(bot.dshAccessRevision, 4)
@@ -379,53 +285,267 @@ test('roster updateBot: revision check, grant signing, conflict rollback', async
   assert.deepEqual(bot.grantRecords, [])
 })
 
-test('getBotSettings exposes pending/effective IDs and hides grant credential details', async (t) => {
-  const rt0 = {
-    state: { grantRecordsMigrated: true },
-    toolSources: () => FUGA_SOURCE,
-  }
-  const identity = grantIdentity(rt0, TOOL_ID)
+test('getBotSettings exposes effective IDs with no pendingLegacyIds and hides grant credential details', async (t) => {
   const team = structuredClone(TEAM)
   team.bots.b2.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: [TOOL_ID, 'dsh:tool:legacy'] }
   team.bots.b2.grantRecords = [
-    { id: TOOL_ID, kind: 'tool', identity, grantVersion: 1, approvedAt: 7 },
+    { id: TOOL_ID, kind: 'tool', identity: 'a'.repeat(64), grantVersion: 1, approvedAt: 7 },
     { id: 'dsh:tool:legacy', kind: 'tool', identity: null, pending: true },
   ]
   team.bots.b2.pendingLegacyIds = ['dsh:tool:legacy']
-  const { rt, rt: started, call, stop } = start(team, { tools: { fuga_query: FUGA_SOURCE } })
+  const { rt, stop } = start(team, { tools: { fuga_query: FUGA_SOURCE } })
   t.after(stop)
   await rt.load()
   const settings = await rt.getBotSettingsForTest('b2')
-  assert.equal(settings.bot.pendingLegacyIds.join(), 'dsh:tool:legacy')
+  assert.deepEqual(settings.bot.pendingLegacyIds, [])
   assert.equal(settings.bot.dshAccessRevision, 0)
-  assert.equal(JSON.stringify(settings).includes(identity), false)
   assert.equal(JSON.stringify(settings).includes('grantRecords'), false)
-  assert.deepEqual(settings.bot.effectiveGrantIds, [TOOL_ID])
+  assert.deepEqual(settings.bot.effectiveGrantIds, [TOOL_ID, 'dsh:tool:legacy'])
 })
 
-test('store upgrade migration lists legacy selected IDs as pending and never activates them', async (t) => {
+test('store upgrade migration heals pending legacy records and drops pendingLegacyIds', async (t) => {
   const legacy = structuredClone(TEAM)
-  legacy.bots.b2.dshAccess = { mode: 'inherit', skills: true, allow: ['*'], deny: [], selected: [TOOL_ID] }
-  const { rt, call, state, stop } = start(legacy)
+  legacy.grantRecordsMigrated = true
+  // Legacy conflict IDs, MCP tool aliases, invalid globalToolGrants values, and
+  // unselected incomplete grantRecords are cleaned up; pending SHA-256 approval
+  // cards migrate cleanly to canonical IDs.
+  legacy.capabilities = {
+    items: {},
+    globalToolGrants: {
+      'dsh:tool:read': 'false',
+      'dsh:tool:bash': '   ',
+      'dsh:tool:edit': 'dsh:tool:other',
+      'dsh:tool:write': true,
+      'dsh:tool:grep': 'b'.repeat(64),
+      'dsh:tool:job_list': true,
+    },
+  }
+  legacy.bots.b2.dshAccess = {
+    mode: 'restrict', skills: true, allow: [], deny: [],
+    selected: ['dsh:tool:asset_catalog', 'dsh:skill:asset-manager', 'dsh:tool:session_search', 'dsh:tool:job_list', 'dsh:tool:mcp__docs__read'],
+  }
+  legacy.bots.b2.grantRecords = [
+    { id: 'dsh:tool:asset_catalog', kind: 'tool', identity: null, pending: true },
+    { id: 'dsh:skill:asset-manager', kind: 'skill', identity: null, pending: true },
+    { id: 'dsh:tool:removed', kind: 'tool', identity: null, pending: true },
+    { id: 'dsh:tool:stray' },
+  ]
+  legacy.configProposals = {
+    b2: [{
+      id: 'card-legacy-sha', botId: 'b2', requestedBy: 'b2', sessionId: 'b2', kind: 'access', status: 'pending',
+      createdAt: 1, expiresAt: Date.now() + 60_000, revision: 0, version: 1,
+      accessItems: [{ id: 'ai_1', capability: 'dsh:tool:asset_search', label: 'asset_search', kind: 'tool', state: 'pending', identity: 'c'.repeat(64) }],
+    }],
+  }
+  const { rt, call, stop } = start(legacy)
   t.after(stop)
   await rt.load()
+  assert.equal(rt.state.grantRecordsMigrated, undefined)
+  assert.deepEqual(rt.state.capabilities.globalToolGrants, {
+    'dsh:tool:write': true,
+    'dsh:tool:grep': 'b'.repeat(64),
+  })
   const bot = rt.botOf('b2')
-  assert.deepEqual(bot.pendingLegacyIds, [TOOL_ID])
-  assert.equal(bot.grantRecords[0].identity, null)
-  assert.deepEqual(effectiveGrantIds(rt, bot), [])
+  assert.equal(bot.pendingLegacyIds, undefined)
+  assert.deepEqual(bot.dshAccess.selected, [
+    'dsh:tool:asset_catalog',
+    'dsh:skill:asset-manager',
+    'dsh:mcp:docs:mcp__docs__read',
+  ])
+  assert.deepEqual(bot.grantRecords.map(r => [r.id, r.identity]), [
+    ['dsh:tool:asset_catalog', 'dsh:tool:asset_catalog'],
+    ['dsh:skill:asset-manager', 'dsh:skill:asset-manager'],
+  ])
+  assert.equal(rt.state.configProposals.b2[0].accessItems[0].identity, 'dsh:tool:asset_search')
+  assert.deepEqual(effectiveGrantIds(rt, bot), [
+    'dsh:tool:asset_catalog',
+    'dsh:skill:asset-manager',
+    'dsh:mcp:docs:mcp__docs__read',
+  ])
+  // Subsequent unrelated updateBot succeeds because legacy session_search/job_list were stripped.
+  await call('update-bot', { id: 'b2', dshAccess: { ...bot.dshAccess }, dshAccessExpectedRevision: 0 })
+  assert.equal(bot.dshAccessRevision, 1)
   const settings = await rt.getBotSettingsForTest('b2')
-  assert.deepEqual(settings.bot.pendingLegacyIds, [TOOL_ID])
-  assert.deepEqual(settings.bot.effectiveGrantIds, [])
+  assert.deepEqual(settings.bot.pendingLegacyIds, [])
+  assert.deepEqual(settings.bot.effectiveGrantIds, [
+    'dsh:tool:asset_catalog',
+    'dsh:skill:asset-manager',
+    'dsh:mcp:docs:mcp__docs__read',
+  ])
 })
 
-test('first load without grant records marks Bots migrated and keeps selected inactive', async (t) => {
-  const legacy = structuredClone(TEAM)
-  legacy.bots.b2.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:tool:terminal_send'] }
-  const { rt, stop } = start(legacy)
+test('createBot auto-selects live default DSH tools when dshAccess is omitted and honors explicit overrides', async (t) => {
+  const { ctx, rt, stop } = start(TEAM)
   t.after(stop)
+  ctx.tools.getAll = () => [
+    { name: 'read', description: 'Read' },
+    { name: 'bash', description: 'Bash' },
+    { name: 'asset_catalog', description: 'Third-party' },
+    { name: 'subagent', description: 'Hard conflict' },
+    { name: 'job_list', description: 'Hard conflict' },
+    { name: 'schedule_create', description: 'Managed' },
+    { name: 'skill', description: 'Managed' },
+  ]
   await rt.load()
-  assert.equal(rt.state.grantRecordsMigrated, true)
-  const bot = rt.botOf('b2')
-  assert.deepEqual(bot.pendingLegacyIds, ['dsh:tool:terminal_send'])
-  assert.deepEqual(effectiveGrantIds(rt, bot), [])
+  const botDefault = await rt.createBot({ name: 'Default Tools Bot', role: 'Helper', model: 'deepseek/v4' })
+  assert.deepEqual(botDefault.dshAccess.selected, ['dsh:tool:read', 'dsh:tool:bash'])
+  assert.deepEqual(effectiveGrantIds(rt, botDefault), ['dsh:tool:read', 'dsh:tool:bash'])
+
+  const botEmpty = await rt.createBot({
+    name: 'Empty Tools Bot',
+    role: 'Helper',
+    model: 'deepseek/v4',
+    dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [], selected: [] },
+  })
+  assert.deepEqual(botEmpty.dshAccess.selected, [])
+
+  const botEdge = await rt.createBot({
+    name: 'Edge Bot',
+    role: 'Helper',
+    model: 'deepseek/v4',
+    dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+  })
+  assert.equal(botEdge.dshAccess.selected, undefined)
+  assert.deepEqual(effectiveGrantIds(rt, botEdge), [])
+  assert.deepEqual(botEdge.dshAccess.deny, ['*'])
+})
+
+function startAt(home, { tools = [] } = {}) {
+  const agents = new Map()
+  const agentFor = (sessionId) => {
+    if (!agents.has(sessionId)) {
+      agents.set(sessionId, {
+        session: { id: sessionId, seq: 1 },
+        followup: async () => {},
+        appendNote: async () => {},
+      })
+    }
+    return agents.get(sessionId)
+  }
+  const raw = JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  for (const bot of Object.values(raw.bots ?? {})) agentFor(bot.sessionId)
+  const ctx = fakeContext({ services: { agents } })
+  let liveTools = tools
+  ctx.tools.getAll = () => liveTools
+  Object.assign(ctx, {
+    llm: {
+      listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
+      listModels: async () => [{ id: 'v4' }],
+      resolveModelInfo: async () => ({}),
+    },
+    sessionController: {
+      create: async (request) => {
+        const id = `created-${agents.size + 1}`
+        agentFor(id)
+        return { id, header: request?.cwd ? { cwd: request.cwd } : {} }
+      },
+      resolveAgent: async sessionId => ({ agent: agentFor(sessionId) }),
+      selectModel: async () => {},
+    },
+    sessionTitle: { rename: async () => {} },
+    sessions: { flush: async () => {} },
+    workspaceRegistry: { archiveSession: async () => {} },
+  })
+  let route
+  const register = ctx.connection.fetch.register
+  ctx.connection.fetch.register = (options) => { route = options; return register(options) }
+  const rt = createRuntime(ctx, { home })
+  const call = async (endpoint, payload) => {
+    const res = await route.fetch(new Request('http://localhost/api/bot', { method: 'POST', body: JSON.stringify({ endpoint, payload }) }))
+    const text = await res.text()
+    let body
+    try { body = JSON.parse(text) } catch { body = { raw: text } }
+    if (res.status >= 400 || body?.error || body?.ok === false) {
+      throw Object.assign(new Error(body?.error?.message ?? body?.message ?? text), { code: body?.error?.code, status: res.status, body })
+    }
+    if (body && typeof body === 'object' && body.ok === true && typeof body.value !== 'undefined') return body.value
+    return body?.data ?? body
+  }
+  const state = () => JSON.parse(readFileSync(join(home, 'state.json'), 'utf8'))
+  const setLiveTools = (next) => { liveTools = next }
+  const emitToolsChange = async () => {
+    for (const listener of ctx.listeners.get('tools/change') ?? []) {
+      await listener()
+    }
+  }
+  const stop = async () => { await ctx.dispose() }
+  return { ctx, rt, call, state, setLiveTools, emitToolsChange, stop }
+}
+
+test('one-time upgrade migration seeds live non-paused default DSH tools into existing non-Edge Bots without bounce-back', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-default-seed-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const team = structuredClone(TEAM)
+  team.capabilities = { items: {}, disabledTools: ['todo_write'] }
+  team.bots.m1.dshAccess = { mode: 'inherit', skills: true, allow: [], deny: [] }
+  team.bots.b2.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: ['bash'], selected: ['dsh:tool:asset_catalog'] }
+  team.bots.b2.grantRecords = [{ id: 'dsh:tool:asset_catalog', kind: 'tool', identity: null, pending: true }]
+  team.bots.edge = {
+    id: 'edge', sessionId: 'edge', name: 'Edge', role: 'Edge', model: 'deepseek/v4', instructions: '', createdAt: 3,
+    dshAccess: { mode: 'restrict', skills: false, allow: [], deny: ['*'] },
+  }
+  writeFileSync(join(home, 'state.json'), JSON.stringify(team))
+  const liveTools = [
+    { name: 'read', description: 'Read' },
+    { name: 'write', description: 'Write' },
+    { name: 'bash', description: 'Bash' },
+    { name: 'todo_write', description: 'Todo' },
+  ]
+  const first = startAt(home, { tools: liveTools })
+  await first.rt.load()
+  assert.equal(first.rt.state.defaultDshToolsSeeded, true)
+  assert.equal(first.state().defaultDshToolsSeeded, true)
+
+  const m1 = first.rt.botOf('m1')
+  assert.equal(m1.dshAccess.mode, 'restrict')
+  assert.deepEqual(m1.dshAccess.selected, ['dsh:tool:read', 'dsh:tool:write', 'dsh:tool:bash'])
+  assert.deepEqual(effectiveGrantIds(first.rt, m1), ['dsh:tool:read', 'dsh:tool:write', 'dsh:tool:bash'])
+
+  const b2 = first.rt.botOf('b2')
+  assert.deepEqual(b2.dshAccess.selected, ['dsh:tool:asset_catalog', 'dsh:tool:read', 'dsh:tool:write'])
+  assert.deepEqual(b2.grantRecords.map(r => [r.id, r.identity]), [
+    ['dsh:tool:asset_catalog', 'dsh:tool:asset_catalog'],
+    ['dsh:tool:read', 'dsh:tool:read'],
+    ['dsh:tool:write', 'dsh:tool:write'],
+  ])
+
+  const edge = first.rt.botOf('edge')
+  assert.deepEqual(edge.dshAccess.deny, ['*'])
+  assert.equal(edge.dshAccess.selected, undefined)
+  assert.deepEqual(effectiveGrantIds(first.rt, edge), [])
+
+  // Remove write from m1, reload fresh runtime on the same state.json, confirm no bounce-back.
+  await first.call('update-bot', {
+    id: 'm1',
+    dshAccess: { ...m1.dshAccess, selected: ['dsh:tool:read', 'dsh:tool:bash'] },
+    dshAccessExpectedRevision: m1.dshAccessRevision ?? 0,
+  })
+  await first.stop()
+
+  const second = startAt(home, { tools: liveTools })
+  t.after(second.stop)
+  await second.rt.load()
+  assert.equal(second.rt.state.defaultDshToolsSeeded, true)
+  assert.deepEqual(second.rt.botOf('m1').dshAccess.selected, ['dsh:tool:read', 'dsh:tool:bash'])
+})
+
+test('late tools/change registration seeds existing Bots once tools appear', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ds-bot-default-seed-late-'))
+  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
+  const team = structuredClone(TEAM)
+  team.bots.m1.dshAccess = { mode: 'inherit', skills: true, allow: [], deny: [] }
+  writeFileSync(join(home, 'state.json'), JSON.stringify(team))
+  const run = startAt(home, { tools: [] })
+  t.after(run.stop)
+  await run.rt.load()
+  assert.equal(run.rt.state.defaultDshToolsSeeded, undefined)
+  assert.equal(run.rt.botOf('m1').dshAccess.selected, undefined)
+
+  run.setLiveTools([{ name: 'read', description: 'Read' }])
+  await run.emitToolsChange()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(run.rt.state.defaultDshToolsSeeded, true)
+  assert.deepEqual(run.rt.botOf('m1').dshAccess.selected, ['dsh:tool:read'])
+  assert.equal(run.state().defaultDshToolsSeeded, true)
+  assert.deepEqual(run.state().bots.m1.dshAccess.selected, ['dsh:tool:read'])
 })

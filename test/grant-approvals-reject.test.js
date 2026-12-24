@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { makeApprovalHarness } from './grant-approvals-helpers.js'
-import { grantIdentity } from '../src/host/grant-records.js'
 import { ACCESS_CARD_TTL_MS } from '../src/host/grant-approvals.js'
 
 const propose = (h, selected, opts = {}) => h.execTool({
@@ -95,44 +94,35 @@ test('expiry TTL is enforced on the answer without a prior view refresh', async 
   assert.equal((await h.proposalsView()).b1[0].status, 'expired')
 })
 
-test('sources are validated before proposing and before approving; a changed or forbidden item cannot be approved', async (t) => {
+test('hard-conflict, unowned conflict, MCP aliases, and unregistered tools cannot be requested; team-paused existing selections do not block adding new tools; legacy SHA cards approve', async (t) => {
   const h = makeApprovalHarness(t, { strictSources: true, skillSources: [['office', { pluginId: 'bot-plugin:office', version: '1.0.0' }]] })
   await h.rt.load()
-  // Unverifiable source: no card, no auto-reuse of a name.
-  const unverified = await propose(h, ['dsh:tool:ghost_tool'])
-  assert.match(unverified, /cannot be verified/i)
+  // Hard conflict, unowned conflict, MCP tool alias, and unregistered ghost tools are refused.
+  for (const bad of ['dsh:tool:subagent', 'dsh:tool:job_list', 'dsh:tool:mcp__docs__read', 'dsh:tool:ghost_tool']) {
+    const reply = await propose(h, [bad])
+    assert.match(reply, /conflicts|cannot be requested|Unsupported MCP tool alias|not currently available/i, bad)
+  }
   assert.equal(h.allProposals('b1').length, 0)
-  // Hard conflict / denied items can never be requested.
-  const conflict = await propose(h, ['dsh:tool:delegate_work'])
-  assert.match(conflict, /conflicts|cannot be requested/i)
-  assert.equal(h.allProposals('b1').length, 0)
-  // A known source is accepted; its identity is captured on the card.
+  // Valid third-party tool is accepted without TOOL_PACKAGES/source verification.
   await propose(h, ['dsh:tool:asset_catalog'])
   const card = h.allProposals('b1')[0]
   const item = card.accessItems[0]
-  assert.equal(item.identity, grantIdentity(h.rt, 'dsh:tool:asset_catalog'))
+  assert.equal(item.identity, 'dsh:tool:asset_catalog')
   assert.equal(item.sourceUnavailable, undefined)
-  // Source changes (same id, different version): approval of the old card is refused.
+  // Pre-upgrade 64-hex SHA identity on a pending card approves cleanly without reject + reopen.
+  item.identity = 'd'.repeat(64)
   h.setToolSource('asset_catalog', { pluginId: 'host', version: '9.9.9' })
-  assert.notEqual(grantIdentity(h.rt, 'dsh:tool:asset_catalog'), item.identity)
-  const changed = await h.answer(card.id, true, { version: 1 })
-  assert.equal(changed.ok, false)
-  assert.match(JSON.stringify(changed), /bot\/forbidden/)
-  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, [])
-  // Source disappears: also refused; reopening marks it unavailable.
-  h.setToolSource('asset_catalog', undefined)
-  const gone = await h.answer(card.id, true, { version: 1 })
-  assert.equal(gone.ok, false)
-  assert.match(JSON.stringify(gone), /bot\/forbidden/)
-  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, [])
-  // After rejection and reopen with the source still gone, the item is flagged unavailable.
-  await h.answer(card.id, false, { version: 1 })
-  const reopened = await h.reopen(card.id, 2)
-  assert.equal(reopened.ok, true, JSON.stringify(reopened))
-  assert.equal(reopened.value.proposal.accessItems[0].sourceUnavailable, true)
-  const blocked = await h.answer(card.id, true, { version: reopened.value.proposal.version })
-  assert.equal(blocked.ok, false)
-  assert.match(JSON.stringify(blocked), /bot\/forbidden/)
+  const accepted = await h.answer(card.id, true, { version: 1 })
+  assert.equal(accepted.ok, true, JSON.stringify(accepted))
+  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
+
+  // Retaining an existing team-paused selection (bash) does not deadlock requesting asset_search.
+  h.rt.state.capabilities.disabledTools = ['bash']
+  h.rt.botOf('b1').dshAccess = { mode: 'restrict', skills: false, deny: [], allow: [], selected: ['dsh:tool:bash'] }
+  const pausedAdd = await propose(h, ['dsh:tool:bash', 'dsh:tool:asset_search'], { callId: 'c-paused' })
+  assert.match(pausedAdd, /awaiting user approval/i)
+  const pausedCard = h.allProposals('b1').find(p => p.status === 'pending')
+  assert.deepEqual(pausedCard.accessItems.map(i => i.capability), ['dsh:tool:asset_search'])
 })
 
 test('single-item requests stay permanent with no per-use or session option; inherit/null/reset are refused', async (t) => {

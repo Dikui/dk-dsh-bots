@@ -120,7 +120,17 @@ export function makeApprovalHarness(t, opts = {}) {
   ctx.connection = { fetch: { register(def) { calls.routes[def.path] = def; return () => {} } } }
   ctx.sessionTitle = { rename: async () => {} }
   ctx.systemPrompt = { section: () => () => {} }
-  ctx.tools = { getAll: () => [], guard: () => () => {}, register: () => () => {} }
+  ctx.tools = {
+    getAll: () => [
+      { name: 'mcp__docs__search', description: 'Docs search' },
+      { name: 'mcp__docs__read', description: 'Docs read' },
+    ],
+    guard: () => () => {},
+    register: () => () => {},
+  }
+  ctx.skills = {
+    list: async () => [...skillSources.keys()].map(name => ({ name })),
+  }
 
   const rt = {
     ctx,

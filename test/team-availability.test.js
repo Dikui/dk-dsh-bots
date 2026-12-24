@@ -86,7 +86,8 @@ test('team-capability-allowlist enforces confirmation, identity CAS, enable/disa
     rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   })
   const todoTool = { name: 'todo_write', description: 'Todo', parameters: {}, execute: async () => 'ok' }
-  ctx.tools.getAll = () => [todoTool]
+  const assetTool = { name: 'asset_catalog', description: 'Asset catalog', parameters: {}, execute: async () => 'ok' }
+  ctx.tools.getAll = () => [todoTool, assetTool]
   let api
   const register = ctx.connection.fetch.register
   ctx.connection.fetch.register = route => {
@@ -101,8 +102,8 @@ test('team-capability-allowlist enforces confirmation, identity CAS, enable/disa
   const rpc = async (endpoint, payload) => (await api.fetch(new Request('http://localhost/api/bot', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, payload }),
   }))).json()
-  const id = await grantIdentity(rt, 'dsh:tool:todo_write')
-  assert.match(id ?? '', /^[0-9a-f]{64}$/)
+  const id = grantIdentity(rt, 'dsh:tool:todo_write')
+  assert.equal(id, 'dsh:tool:todo_write')
   // Missing confirmation or identity is rejected.
   assert.equal((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: id })).error.code, 'bot/invalid')
   assert.equal((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, confirmed: true })).error.code, 'bot/invalid')
@@ -119,6 +120,10 @@ test('team-capability-allowlist enforces confirmation, identity CAS, enable/disa
   assert.equal(on.ok, true, JSON.stringify(on.error))
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:todo_write'], id)
   assert.equal(epochs.some(([, reason]) => reason === 'global-tool-grants-changed'), true)
+  // Third-party host plugin tools can also be added to the global allowlist.
+  const assetOn = await rpc('team-capability-allowlist', { id: 'dsh:tool:asset_catalog', enabled: true, identity: 'dsh:tool:asset_catalog', confirmed: true })
+  assert.equal(assetOn.ok, true, JSON.stringify(assetOn.error))
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:asset_catalog'], 'dsh:tool:asset_catalog')
   // Disable removes the entry even without identity.
   const off = await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: false })
   assert.equal(off.ok, true, JSON.stringify(off.error))

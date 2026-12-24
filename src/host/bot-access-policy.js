@@ -1,10 +1,7 @@
 // Deep policy module governing Bot tool access, prompt section visibility,
 // slash-command gating, and normalized `bot.dshAccess` configuration.
 //
-import { installHostToolSources } from './host-tool-sources.js'
-// Legacy fields are migration input, never a runtime grant. A scoped registration
-// describes an implementation, not the authority to invoke a host tool.
-import { effectiveGrantIds, liveGrantIdentity } from './grant-records.js'
+import { effectiveGrantIds, grantIdentity, isValidGlobalToolGrantValue, parseGrantId } from './grant-records.js'
 import {
   BLOCKING_QUESTION_TOOL,
   DELEGATION_TOOLS,
@@ -13,9 +10,11 @@ import {
   HARD_CONFLICT_TOOL_GROUPS,
   HARD_CONFLICT_TOOLS,
   PLAN_MODE_TOOL,
+  UNOWNED_CONFLICT_TOOLS,
+  isDisallowedDshToolGrantName,
   isSubagentConflict,
 } from './grant-id.js'
-import { executionGloballyOpenable, isExecutionCandidate } from './execution-boundary.js'
+import { DEFAULT_NEW_BOT_DSH_TOOLS, defaultNewBotSelectedIds } from '../shared/default-dsh-tools.js'
 import {
   TASK_HIDDEN_TEAM_TOOLS,
   VAULT_SHELL_TOOL,
@@ -27,6 +26,7 @@ import { serviceOf } from './services.js'
 
 export {
   BLOCKING_QUESTION_TOOL,
+  DEFAULT_NEW_BOT_DSH_TOOLS,
   DELEGATION_TOOLS,
   DSH_IM_TOOLS,
   GOAL_TOOLS,
@@ -311,24 +311,89 @@ export function validateDshAccessInput(raw, opts = {}) {
   return normalizeDshAccess(raw, opts)
 }
 
-// Global approvals pin a specific implementation and scope. Never expand a
-// legacy pattern, a plugin, an MCP server or a future member of a pack here.
+/** Default `dshAccess` for a newly created Bot, pre-populated with live default DSH tools. */
+export function defaultNewBotDshAccess(rt) {
+  const teamToolNames = new Set(
+    (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
+      .map(def => def?.name)
+      .filter(name => typeof name === 'string' && name !== ''),
+  )
+  const paused = teamDisabledToolsOf(rt)
+  const liveNames = []
+  for (const def of readHostToolDefs(rt)) {
+    const name = def?.name
+    if (typeof name !== 'string' || name === '') continue
+    if (parseMcpToolServer(name)) continue
+    if (name === 'skill' || name === 'run_code' || name.startsWith('schedule_')) continue
+    if (teamToolNames.has(name) || isBotConnectorTool(rt, name, { toolDef: def })) continue
+    if (HARD_CONFLICT_TOOLS.has(name) || UNOWNED_CONFLICT_TOOLS.has(name) || isSubagentConflict(name)) continue
+    if (paused.has(name)) continue
+    liveNames.push(name)
+  }
+  return {
+    mode: 'restrict',
+    skills: true,
+    deny: [],
+    allow: [],
+    selected: defaultNewBotSelectedIds(liveNames),
+  }
+}
+
+// Global allowlist accepts any non-conflict, non-managed DSH host tool.
 export function globalToolIdentity(rt, id) {
   const parsed = parseSelectedId(id)
   if (parsed?.kind !== 'tool' || id !== `dsh:tool:${parsed.name}`) return undefined
   const name = parsed.name
   if (!/^[\w.-]+$/.test(name) || isHardConflictTool(rt, undefined, name)
-    || name === 'skill' || name === 'run_code' || name.startsWith('mcp__')
-    || name.startsWith('schedule_') || UNOWNED_CONFLICT_TOOLS.has(name)
-    || rt?.teamTools?.some(def => def?.name === name)
-    || (isExecutionCandidate(name) && !executionGloballyOpenable(rt, name))) return undefined
-  return liveGrantIdentity(rt, id)
+    || isDisallowedDshToolGrantName(name)
+    || name === 'skill' || name === 'run_code'
+    || name.startsWith('schedule_')
+    || rt?.teamTools?.some(def => def?.name === name)) return undefined
+  return id
 }
 
 export function globalToolIds(rt) {
   const grants = rt?.state?.capabilities?.globalToolGrants
   if (!isPlainObject(grants)) return []
-  return Object.keys(grants).filter(id => typeof grants[id] === 'string' && grants[id] !== '' && globalToolIdentity(rt, id) === grants[id])
+  return Object.keys(grants).filter(id => isValidGlobalToolGrantValue(id, grants[id]) && globalToolIdentity(rt, id) !== undefined)
+}
+
+/**
+ * Whether a canonical DSH capability ID is currently registered and available on
+ * this host (checked when proposing, approving, or reopening requests — never
+ * used to invalidate already-selected grants).
+ */
+export async function isLiveDshCapability(rt, id) {
+  const parsed = parseGrantId(id)
+  if (!parsed || grantIdentity(rt, id) === undefined) return false
+  if (parsed.kind === 'tool') {
+    const teamToolNames = new Set(
+      (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
+        .map(def => def?.name)
+        .filter(name => typeof name === 'string' && name !== ''),
+    )
+    for (const def of readHostToolDefs(rt)) {
+      if (def?.name !== parsed.name) continue
+      if (parseMcpToolServer(parsed.name) || teamToolNames.has(parsed.name) || isBotConnectorTool(rt, parsed.name, { toolDef: def })) continue
+      return true
+    }
+    if (typeof rt?.toolSources === 'function') {
+      const found = rt.toolSources(parsed.name)
+      if (Array.isArray(found) ? found.length > 0 : Boolean(found)) return true
+    }
+    return false
+  }
+  if (parsed.kind === 'skill') {
+    const skillsSvc = serviceOf(rt?.ctx, 'skills')
+    if (typeof skillsSvc?.list === 'function') {
+      const listed = await readDshGlobalSkills(rt)
+      return listed.some(entry => entry?.invocation?.modelInvocable !== false && typeof entry?.name === 'string' && entry.name.trim() === parsed.name)
+    }
+    return true
+  }
+  if (parsed.tool === undefined) return false
+  const serverTools = listDshMcpServerTools(rt).get(parsed.name)
+  return Array.isArray(serverTools) && serverTools.includes(parsed.tool)
 }
 
 // Keep saved user choices separate from the union. Writing this computed view
@@ -370,6 +435,7 @@ function selectedSetsOf(dshAccess) {
     const parsed = parseSelectedId(id)
     if (!parsed) continue
     if (parsed.kind === 'tool') {
+      if (isDisallowedDshToolGrantName(parsed.name)) continue
       tools.add(parsed.name)
     } else if (parsed.kind === 'skill') {
       skills.add(parsed.name)
@@ -714,8 +780,6 @@ function isBotOwnedToolName(rt, sessionId, toolName, held) {
   if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) return true
   return false
 }
-
-const UNOWNED_CONFLICT_TOOLS = new Set(['job_list', 'job_kill', 'job_output'])
 
 export function isHardConflictTool(rt, sessionId, toolName) {
   return (
@@ -1323,7 +1387,7 @@ export function describeBot(rt, botId, opts = {}) {
     isMain,
     dshAccess,
     dshAccessRevision: bot.dshAccessRevision ?? 0,
-    pendingLegacyIds: [...(bot.pendingLegacyIds ?? [])],
+    pendingLegacyIds: [],
     globalToolIds: globalToolIds(rt),
     connectorOff: connectorPrefixesFor(rt, id),
     pluginDenied: {
@@ -1566,7 +1630,6 @@ export function botAccessRoutes(rt) {
 }
 
 export function install(rt) {
-  installHostToolSources(rt)
   rt.effectiveDshAccess = bot => effectiveDshAccess(rt, bot)
   rt.botAccessPolicy = createBotAccessPolicy(rt)
 }

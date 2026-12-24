@@ -3,6 +3,7 @@ import { serviceOf } from './services.js'
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { effectiveDshAccess, globalToolIds } from './bot-access-policy.js'
 import { effectiveGrantIds } from './grant-records.js'
+import { UNOWNED_CONFLICT_TOOLS } from './grant-id.js'
 
 // A catalog entry is a read-only projection. Never spread library items, Bot
 // records, DSH tool definitions or plugin inventory rows into the response:
@@ -10,7 +11,6 @@ import { effectiveGrantIds } from './grant-records.js'
 const KINDS = ['mcp', 'skill', 'pack']
 const KIND_ORDER = new Map([['tool', 0], ['skill', 1], ['mcp', 2], ['plugin', 3], ['pack', 4]])
 const SOURCE_ORDER = new Map([['builtin', 0], ['custom', 1], ['dsh', 2]])
-const UNOWNED_CONFLICT_TOOLS = ['job_list', 'job_kill', 'job_output']
 
 const oneLine = (value, max) => {
   if (typeof value !== 'string') return undefined

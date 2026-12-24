@@ -2,6 +2,7 @@ import { createElement as h, useEffect, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
 import { CapabilityNotice, TeamCapabilityDraftPicker, useCapabilityMode } from './team-capabilities.js'
+import { defaultNewBotSelectedIds } from '../shared/default-dsh-tools.js'
 import { botTemplatesForRoster, savedTemplatesForRoster, suggestTemplateName } from './bot-templates.js'
 import { TEMPLATE_NAME_MAX } from '../shared/bot-templates.js'
 import { isImeComposing } from './enter-key.js'
@@ -74,11 +75,19 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [externalAccess, setExternalAccess] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
-  const [selection, setSelection] = useState(DEFAULT_DSH_ACCESS)
+  const [selection, setSelection] = useState(null)
   const [rules, setRules] = useState(() => cloneDshAccess())
-  const mode = useCapabilityMode(actions, roster.revision, null, selection.selected.length > 0)
+  const mode = useCapabilityMode(actions, roster.revision, null, Boolean(selection && selection.selected.length > 0))
+  const defaultSelectedIds = mode.catalog.data
+    ? defaultNewBotSelectedIds(
+      mode.catalog.rows
+        .filter(row => row.source === 'dsh' && row.kind === 'tool' && row.meta?.assignable !== false && row.teamDisabled !== true)
+        .map(row => row.name),
+    )
+    : []
+  const effectiveSelection = selection ?? { ...DEFAULT_DSH_ACCESS(), selected: defaultSelectedIds }
   const unified = Boolean(mode.catalog.data)
-  const dshAccess = mode.legacy ? rules : selection
+  const dshAccess = mode.legacy ? rules : effectiveSelection
   const useLegacy = () => {
     setRules({ mode: 'restrict', skills: false, deny: [], allow: [] })
     setAdvancedOpen(true)

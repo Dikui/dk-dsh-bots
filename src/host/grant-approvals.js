@@ -15,9 +15,11 @@
 //   * background task requests are routed to the owning Bot's approval entry (one card
 //     per owning Bot), never executed while waiting.
 import { randomUUID } from 'node:crypto'
-import { liveGrantIdentity, parseGrantId } from './grant-records.js'
+import { isDisallowedDshToolGrantName } from './grant-id.js'
+import { LEGACY_SHA256_RE, liveGrantIdentity, parseGrantId } from './grant-records.js'
 import {
   isHardConflictTool,
+  isLiveDshCapability,
   matchesDshDeny,
   normalizeDshAccess,
   teamDisabledMcpServersOf,
@@ -116,29 +118,23 @@ function labelOf(id) {
 function displayIdentity(rt, id) {
   const parsed = parseGrantId(id)
   if (!parsed) return { source: 'unknown', scope: 'unknown' }
-  let snapshot
-  try {
-    if (parsed.kind === 'tool') {
+  if (parsed.kind === 'tool') {
+    let snapshot
+    try {
       const fromPlugin = typeof rt?.toolSources === 'function'
         ? rt.toolSources(parsed.name)
         : (Array.isArray(rt?.toolSources) ? rt.toolSources.find(entry => entry?.tool === parsed.name || entry?.name === parsed.name) : undefined)
-      const fromHost = fromPlugin === undefined && typeof rt?.hostToolDefinition === 'function'
-        ? rt.hostToolDefinition(parsed.name)
-        : undefined
-      const raw = fromPlugin ?? fromHost
-      snapshot = Array.isArray(raw) ? (raw.length === 1 ? raw[0] : undefined) : raw
-    } else if (parsed.kind === 'skill') {
-      const raw = typeof rt?.skillSources === 'function' ? rt.skillSources(parsed.name) : undefined
-      snapshot = Array.isArray(raw) ? (raw.length === 1 ? raw[0] : undefined) : raw
-    } else {
-      const raw = typeof rt?.mcpSources === 'function' ? rt.mcpSources(parsed.name) : undefined
-      snapshot = Array.isArray(raw) ? (raw.length === 1 ? raw[0] : undefined) : raw
+      snapshot = Array.isArray(fromPlugin) ? (fromPlugin.length === 1 ? fromPlugin[0] : undefined) : fromPlugin
+    } catch { snapshot = undefined }
+    if (isPlain(snapshot)) {
+      const src = ['pluginId', 'server', 'package', 'version', 'fingerprint', 'origin', 'path'].filter(f => typeof snapshot[f] === 'string' && snapshot[f] !== '').map(f => snapshot[f]).join('@') || 'dsh:host'
+      const sc = ['accounts', 'resources', 'actions', 'projects', 'tenants', 'orgs', 'repos', 'channels'].filter(f => Array.isArray(snapshot.scope?.[f]) && snapshot.scope[f].length > 0).map(f => `${f}:${snapshot.scope[f].join(',')}`).join(' ') || 'default'
+      return { source: src.slice(0, 200), scope: sc.slice(0, 200) }
     }
-  } catch { snapshot = undefined }
-  if (!isPlain(snapshot)) return { source: 'unverified', scope: 'unknown' }
-  const src = ['pluginId', 'server', 'package', 'version', 'fingerprint', 'origin', 'path'].filter(f => typeof snapshot[f] === 'string' && snapshot[f] !== '').map(f => snapshot[f]).join('@') || 'host'
-  const sc = ['accounts', 'resources', 'actions', 'projects', 'tenants', 'orgs', 'repos', 'channels'].filter(f => Array.isArray(snapshot.scope?.[f]) && snapshot.scope[f].length > 0).map(f => `${f}:${snapshot.scope[f].join(',')}`).join(' ') || 'default'
-  return { source: src.slice(0, 200), scope: sc.slice(0, 200) }
+    return { source: 'dsh:host', scope: 'default' }
+  }
+  if (parsed.kind === 'skill') return { source: 'dsh:skill', scope: 'default' }
+  return { source: `mcp:${parsed.name}`.slice(0, 200), scope: 'default' }
 }
 
 function makeItem(rt, id, state = 'pending') {
@@ -429,6 +425,12 @@ function ineligibleReason(rt, bot, id) {
   if (typeof id !== 'string' || id.trim() === '' || /\s/.test(id)) return 'Invalid capability id.'
   const parsed = parseGrantId(id)
   if (!parsed) return `Unsupported capability id: ${id}. Only exact DSH selections (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>) can be requested.`
+  if (parsed.kind === 'tool' && isDisallowedDshToolGrantName(parsed.name)) {
+    if (parsed.name.startsWith('mcp__')) {
+      return `Unsupported MCP tool alias "${id}". Use canonical dsh:mcp:<server>:<tool> instead.`
+    }
+    return `Tool "${parsed.name}" conflicts with a host-owned tool and cannot be requested.`
+  }
   if (parsed.kind === 'tool' && isHardConflictTool(rt, undefined, parsed.name)) {
     return `Tool "${parsed.name}" conflicts with a host-owned tool and cannot be requested.`
   }
@@ -448,30 +450,33 @@ export async function proposeAccessApproval(rt, input) {
   const sessionId = input.sessionId
   const wanted = [...new Set((input.requested ?? []).map(item => (typeof item === 'string' ? item.trim() : '')))]
   if (wanted.length === 0) return { ok: false, message: 'Could not propose config change: name at least one capability to request in changes.dshAccess.selected.' }
-  const rejectedReasons = []
-  for (const id of wanted) {
-    const reason = ineligibleReason(rt, target, id)
-    if (reason !== undefined) rejectedReasons.push(reason)
-  }
-  if (rejectedReasons.length > 0) return { ok: false, message: `Could not propose config change: ${rejectedReasons.join(' ')}` }
   // New requests only list the difference: IDs already effectively selected need no request.
   const current = currentSelected(target)
   const missing = wanted.filter(id => !current.includes(id))
   if (missing.length === 0) {
     return { ok: false, message: `Could not propose config change: ${target.name} already has these exact DSH selections; nothing new to request.` }
   }
+  const rejectedReasons = []
+  for (const id of missing) {
+    const reason = ineligibleReason(rt, target, id)
+    if (reason !== undefined) rejectedReasons.push(reason)
+  }
+  if (rejectedReasons.length > 0) return { ok: false, message: `Could not propose config change: ${rejectedReasons.join(' ')}` }
   const ownerBotId = input.ownerBotId && rt.botOf?.(input.ownerBotId) !== undefined ? input.ownerBotId : requestedBy
   // A settled (rejected/expired) card that already covers this exact set blocks automatic
   // re-prompting (the user must reopen it). Checked before persisted lazy expiry so a
   // refused request has no side effect on other cards.
   const blockedNow = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId)
   if (blockedNow !== undefined) return blockedNow
-  // Validate each added ID's live source/scope identity before creating a card.
+  // Validate each added ID is grantable and currently live on this host.
   const identities = new Map()
   for (const id of missing) {
     const identity = itemIdentity(rt, id)
     if (identity === undefined) {
       return { ok: false, message: `Could not propose config change: the source or scope of ${id} cannot be verified right now.` }
+    }
+    if (!(await isLiveDshCapability(rt, id))) {
+      return { ok: false, message: `Could not propose config change: ${id} is not currently available on this host.` }
     }
     identities.set(id, identity)
   }
@@ -702,14 +707,20 @@ function itemIdentity(rt, capability) {
   return liveGrantIdentity(rt, capability)
 }
 
-function verifyApprovalItems(rt, proposal, decided) {
+async function verifyApprovalItems(rt, proposal, decided) {
   for (const item of decided) {
     if (item.sourceUnavailable === true) throw fail(`The source or scope of ${item.capability} cannot be verified; it cannot be approved.`, 'bot/forbidden', 403)
     const reason = ineligibleReason(rt, rt.botOf(proposal.botId), item.capability)
     if (reason !== undefined) throw fail(`${reason} It cannot be approved through this card.`, 'bot/forbidden', 403)
     const identity = itemIdentity(rt, item.capability)
-    if (identity === undefined || (item.identity !== undefined && identity !== item.identity)) {
+    const identityMatches = item.identity === undefined
+      || item.identity === identity
+      || (typeof item.identity === 'string' && LEGACY_SHA256_RE.test(item.identity))
+    if (identity === undefined || !identityMatches) {
       throw fail(`The source or scope of ${item.capability} changed since the card was shown; it cannot be approved with the old card.`, 'bot/forbidden', 403)
+    }
+    if (!(await isLiveDshCapability(rt, item.capability))) {
+      throw fail(`${item.capability} is not currently available on this host; it cannot be approved.`, 'bot/forbidden', 403)
     }
   }
 }
@@ -816,7 +827,7 @@ export async function answerProposal(rt, { body, answerLegacy }) {
         ...(approved.length > 0 ? { accepted: approved.map(item => item.capability) } : {}),
       }
     }
-    verifyApprovalItems(rt, live, decided)
+    await verifyApprovalItems(rt, live, decided)
     const acceptCaps = decided.map(item => item.capability)
     const before = snapshotProposal(live)
     // The Bot update commits the access delta first (updateBotUnlocked persists it). If the
@@ -921,7 +932,8 @@ async function reopenLocked(rt, { live, target }) {
     }
     item.state = 'pending'
     const liveId = itemIdentity(rt, item.capability)
-    if (liveId === undefined) {
+    const available = liveId !== undefined && await isLiveDshCapability(rt, item.capability)
+    if (!available) {
       item.sourceUnavailable = true
     } else {
       delete item.sourceUnavailable

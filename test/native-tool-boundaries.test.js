@@ -5,55 +5,94 @@ import { fakeContext } from './fake-ctx.js'
 import { grantIdentity } from '../src/host/grant-records.js'
 import { buildTeamCapabilities } from '../src/host/team-capabilities.js'
 
-// Permission v1 / issue 04: native tools can be approved only with a stable
-// source and scope, and later catalog rows never imply an inherited grant.
-test('native tool provenance is pinned and verifyable by global allowlist rows', async () => {
-  const todoDef = { name: 'todo_write', description: 'Todo', parameters: {} }
-  const ctx = fakeContext({ services: { tools: { getAll: () => [todoDef] }, pluginInventory: { entries: [{ moduleName: 'dsh-tool-todo', enabled: true }] } } })
+// Without TOOL_PACKAGES provenance gating, both native DSH tools and third-party
+// plugin tools are grantable and team-allowlist-eligible, while hard-conflict
+// tools stay blocked.
+test('native and third-party host tools are grantable and allowlist-eligible without package manifests', async () => {
+  const defs = [
+    { name: 'todo_write', description: 'Todo', parameters: {} },
+    { name: 'read', description: 'Read', parameters: {} },
+    { name: 'bash', description: 'Bash', parameters: {} },
+    { name: 'asset_catalog', description: 'Asset catalog plugin tool', parameters: {} },
+    { name: 'subagent', description: 'Subagent', parameters: {} },
+    { name: 'job_list', description: 'Jobs', parameters: {} },
+    { name: 'session_search', description: 'Search sessions', parameters: {} },
+    { name: 'ask_user_question', description: 'Blocking question', parameters: {} },
+  ]
+  const ctx = fakeContext({ services: { tools: { getAll: () => defs } } })
   const rt = createRuntime(ctx, { home: '/tmp/does-not-exist-bots-v1', github: false, diagnosticsFile: false })
   try {
-    assert.match(grantIdentity(rt, 'dsh:tool:todo_write') ?? '', /^[0-9a-f]{64}$/)
-    assert.equal(grantIdentity({ ...rt, hostToolDefinition: () => undefined }, 'dsh:tool:todo_write'), undefined)
+    for (const name of ['todo_write', 'read', 'bash', 'asset_catalog']) {
+      assert.equal(grantIdentity(rt, `dsh:tool:${name}`), `dsh:tool:${name}`)
+    }
+    for (const name of ['subagent', 'session_search', 'ask_user_question', 'job_list', 'job_kill', 'job_output', 'mcp__docs__read']) {
+      assert.equal(grantIdentity(rt, `dsh:tool:${name}`), undefined, name)
+    }
     rt.state.bots = { a: { id: 'a', name: 'A' } }
     rt.state.capabilities = { items: {}, globalToolGrants: {} }
     const rows = (await buildTeamCapabilities(rt)).items
-    const row = rows.find(item => item.id === 'dsh:tool:todo_write')
-    assert.equal(row.globalAllowed, false)
-    assert.equal(row.globalEligible, true)
-    assert.match(row.globalIdentity, /^[0-9a-f]{64}$/)
+    for (const name of ['todo_write', 'read', 'bash', 'asset_catalog']) {
+      const row = rows.find(item => item.id === `dsh:tool:${name}`)
+      assert.equal(row.globalAllowed, false, name)
+      assert.equal(row.globalEligible, true, name)
+      assert.equal(row.globalIdentity, `dsh:tool:${name}`, name)
+    }
+    for (const name of ['subagent', 'session_search', 'ask_user_question']) {
+      const row = rows.find(item => item.id === `dsh:tool:${name}`)
+      assert.equal(row.globalEligible, false, name)
+    }
+    assert.equal(rows.find(item => item.id === 'dsh:tool:job_list'), undefined)
   } finally { await ctx.dispose() }
 })
 
-// Global grants are separate from a Bot's own selection; an invalid or changed
-// global source stops granting without an inference from a legacy mode.
-test('an invalidated global tool grant stops being effective', async () => {
+test('global tool grants survive definition edits and legacy SHA-256 values', async () => {
   const def = { name: 'todo_write', description: 'Todo', parameters: {} }
   let live = [def]
-  const ctx = fakeContext({ services: { tools: { getAll: () => live }, pluginInventory: { entries: [{ moduleName: 'dsh-tool-todo', enabled: true }] } } })
+  const ctx = fakeContext({ services: { tools: { getAll: () => live } } })
   const rt = createRuntime(ctx, { home: '/tmp/does-not-exist-bots-v1', github: false, diagnosticsFile: false })
   try {
-    const identity = grantIdentity(rt, 'dsh:tool:todo_write')
-    assert.equal(typeof identity, 'string')
     rt.state.bots = { a: { id: 'a', name: 'A' } }
-    rt.state.capabilities = { items: {}, globalToolGrants: { 'dsh:tool:todo_write': identity } }
-    assert.equal(rt.effectiveDshAccess(rt.botOf?.('a') ?? rt.state.bots.a).selected.includes('dsh:tool:todo_write'), true)
+    rt.state.capabilities = { items: {}, globalToolGrants: { 'dsh:tool:todo_write': 'dsh:tool:todo_write' } }
+    assert.equal(rt.effectiveDshAccess(rt.state.bots.a).selected.includes('dsh:tool:todo_write'), true)
     live = [{ ...def, description: 'different definition' }]
-    assert.equal(grantIdentity(rt, 'dsh:tool:todo_write'), undefined)
-    assert.equal(rt.effectiveDshAccess(rt.state.bots.a).selected.includes('dsh:tool:todo_write'), false)
+    assert.equal(rt.effectiveDshAccess(rt.state.bots.a).selected.includes('dsh:tool:todo_write'), true)
+
+    // Pre-existing v0.0.78 SHA-256 grant values remain effective without re-approval.
+    rt.state.capabilities.globalToolGrants = { 'dsh:tool:todo_write': 'a'.repeat(64) }
+    assert.equal(rt.effectiveDshAccess(rt.state.bots.a).selected.includes('dsh:tool:todo_write'), true)
+
+    // Hard-conflict tools are never admitted even if manually placed in state.
+    rt.state.capabilities.globalToolGrants = { 'dsh:tool:subagent': 'dsh:tool:subagent' }
+    assert.equal(rt.effectiveDshAccess(rt.state.bots.a).selected.includes('dsh:tool:subagent'), false)
+
+    // Invalid globalToolGrants values ("false", whitespace, mismatched IDs) never grant access.
+    rt.state.capabilities.globalToolGrants = {
+      'dsh:tool:todo_write': 'false',
+      'dsh:tool:read': '   ',
+      'dsh:tool:bash': 'dsh:tool:other',
+      'dsh:tool:edit': true,
+    }
+    const effective = rt.effectiveDshAccess(rt.state.bots.a).selected
+    assert.equal(effective.includes('dsh:tool:todo_write'), false)
+    assert.equal(effective.includes('dsh:tool:read'), false)
+    assert.equal(effective.includes('dsh:tool:bash'), false)
+    assert.equal(effective.includes('dsh:tool:edit'), true)
   } finally { await ctx.dispose() }
 })
 
-test('native tool whose package manifest is absent fails closed without throwing', async () => {
-  const readDef = { name: 'read', description: 'Read', parameters: {} }
-  const ctx = fakeContext({ services: { tools: { getAll: () => [readDef] }, pluginInventory: { entries: [{ moduleName: 'dsh-tool-fs', enabled: true }] } } })
+test('team-paused default tool is omitted on new Bots and dsh:tool:mcp__* aliases are denied', async () => {
+  const defs = [
+    { name: 'read', description: 'Read', parameters: {} },
+    { name: 'bash', description: 'Bash', parameters: {} },
+    { name: 'mcp__docs__read', description: 'Docs read', parameters: {} },
+  ]
+  const ctx = fakeContext({ services: { tools: { getAll: () => defs } } })
   const rt = createRuntime(ctx, { home: '/tmp/does-not-exist-bots-v1', github: false, diagnosticsFile: false })
   try {
-    assert.equal(rt.hostToolDefinition('read'), undefined)
-    assert.equal(grantIdentity(rt, 'dsh:tool:read'), undefined)
-    rt.state.bots = { a: { id: 'a', name: 'A' } }
-    rt.state.capabilities = { items: {}, globalToolGrants: {} }
-    const rows = (await buildTeamCapabilities(rt)).items
-    const row = rows.find(item => item.id === 'dsh:tool:read')
-    assert.equal(row.globalEligible, false)
+    rt.state.capabilities = { items: {}, disabledTools: ['bash'], globalToolGrants: {} }
+    rt.state.bots = { a: { id: 'a', sessionId: 'a', name: 'A', dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [], selected: ['dsh:tool:mcp__docs__read'] } } }
+    assert.deepEqual(rt.botAccessPolicy.evaluateTool('a', 'mcp__docs__read').allow, false)
+    const { defaultNewBotDshAccess } = await import('../src/host/bot-access-policy.js')
+    assert.deepEqual(defaultNewBotDshAccess(rt).selected, ['dsh:tool:read'])
   } finally { await ctx.dispose() }
 })

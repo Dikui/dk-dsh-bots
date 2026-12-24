@@ -51,6 +51,7 @@ const react = {
   },
   Fragment: 'fragment',
   useCallback: fn => fn,
+  useId: () => 'test-id',
   useMemo: make => make(),
   useEffect(effect) { if (effect.name === 'loadTeamCatalog') catalogEffect = effect }, useLayoutEffect() {},
   useState: (init) => {
@@ -564,5 +565,41 @@ test('retry after a host upgrade restores explicit empty grants instead of submi
   assert.equal(button('Create').props.disabled, true)
   await settleCatalog()
   button('Create').props.onClick()
+  assert.deepEqual([...payload.dshAccess.selected], [])
+})
+
+test('team picker pre-selects live default DSH tools only and respects user unchecking all', async () => {
+  const catalogItems = [
+    { id: 'dsh:tool:read', name: 'read', kind: 'tool', source: 'dsh', meta: { assignable: true } },
+    { id: 'dsh:tool:bash', name: 'bash', kind: 'tool', source: 'dsh', meta: { assignable: true } },
+    { id: 'dsh:tool:write', name: 'write', kind: 'tool', source: 'dsh', teamDisabled: true, meta: { assignable: true } },
+    { id: 'dsh:tool:asset_catalog', name: 'asset_catalog', kind: 'tool', source: 'dsh', meta: { assignable: true } },
+    { id: 'dsh:tool:subagent', name: 'subagent', kind: 'tool', source: 'dsh', meta: { assignable: false } },
+  ]
+  let payload
+  teamPickerProps = null
+  render({ models: MODELS, capabilities: CAPABILITIES }, { actions: {
+    listTeamCapabilities: async () => ({ items: catalogItems }),
+    createBot: async data => { payload = data; return { id: 'new' } },
+  } })
+  await settleCatalog()
+  collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
+  assert.deepEqual([...teamPickerProps.value], ['dsh:tool:read', 'dsh:tool:bash'])
+  // 1. Default pre-selection submits live default DSH tools only.
+  await button('Create').props.onClick()
+  assert.deepEqual([...payload.dshAccess.selected], ['dsh:tool:read', 'dsh:tool:bash'])
+
+  // 2. Unchecking everything stays empty and is not overwritten by defaults.
+  payload = undefined
+  teamPickerProps = null
+  render({ models: MODELS, capabilities: CAPABILITIES }, { actions: {
+    listTeamCapabilities: async () => ({ items: catalogItems }),
+    createBot: async data => { payload = data; return { id: 'new' } },
+  } })
+  await settleCatalog()
+  collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
+  teamPickerProps.onChange([])
+  assert.deepEqual([...teamPickerProps.value], [])
+  await button('Create').props.onClick()
   assert.deepEqual([...payload.dshAccess.selected], [])
 })

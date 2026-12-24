@@ -9,7 +9,7 @@ import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOT
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
-import { DEFAULT_NEW_BOT_DSH_ACCESS, bumpBotSessionEpochs, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, defaultNewBotDshAccess, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
 import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
@@ -459,7 +459,7 @@ export function install(rt) {
     const asExternal = externalAccess === true
     if (asMain && asExternal) throw new Error('A Main Bot cannot enable externalAccess')
     const normalizedDshAccess = dshAccess === undefined || dshAccess === null
-      ? normalizeDshAccess(DEFAULT_NEW_BOT_DSH_ACCESS)
+      ? defaultNewBotDshAccess(rt)
       : validateDshAccessInput(dshAccess, { rt })
     // New selections are grants: each selected ID must have a live, verifiable
     // source and scope before it can be stored as approved.

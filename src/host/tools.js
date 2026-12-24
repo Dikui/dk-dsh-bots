@@ -2546,12 +2546,6 @@ export function install(rt) {
           if (!shapeOk || (rawAccess.mode !== undefined && rawAccess.mode !== 'restrict') || !Array.isArray(rawAccess.selected)) {
             return 'Could not propose config change: DSH access changes must request explicit permissions. Pass changes.dshAccess.selected with the canonical IDs you need (mode "restrict"); inheritance or reset cannot be requested.'
           }
-          // Denied capabilities stay denied: per-item requests for them are refused by
-          // the access-card path only for matching deny rules; other items remain allowed.
-          const deniedRequested = rawAccess.selected.filter(item => deniedByAccess(rt, target, item))
-          if (deniedRequested.length > 0) {
-            return `Could not propose config change: ${deniedRequested.join(', ')} is denied for this Bot and cannot be requested.`
-          }
           const unknownRequested = rawAccess.selected.filter(item => !parseGrantId(item))
           if (unknownRequested.length > 0) {
             return `Could not propose config change: dshAccess.selected must contain exact DSH selections (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>). Unsupported: ${unknownRequested.join(', ')}.`
@@ -2578,6 +2572,13 @@ export function install(rt) {
           const dropped = currentSelected.filter(id => !requestedIds.includes(id))
           if (dropped.length > 0) {
             return 'Could not propose config change: include your existing dshAccess.selected IDs; this tool only asks for additional permissions (it never revokes).'
+          }
+          // Check deny rules only on newly added IDs so pre-existing team-paused
+          // selections (e.g. a paused default tool) never block requesting another tool.
+          const addedIds = requestedIds.filter(id => !currentSelected.includes(id))
+          const deniedRequested = addedIds.filter(item => deniedByAccess(rt, target, item))
+          if (deniedRequested.length > 0) {
+            return `Could not propose config change: ${deniedRequested.join(', ')} is denied for this Bot and cannot be requested.`
           }
           const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
           const result = await proposeAccessApproval(rt, {

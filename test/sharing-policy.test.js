@@ -47,8 +47,7 @@ function makeRt({ selected = ['dsh:tool:fuga_query'], receiveSelected = [] } = {
   return rt
 }
 
-// Models the real grant-record contract: a selected id is effective only with a
-// matching signed grant record whose identity equals the live source digest.
+// Keeps selected IDs and grantRecords in sync for delegation tests.
 function setSelected(rt, botId, ids) {
   const bot = rt.state.bots[botId]
   bot.dshAccess = { ...bot.dshAccess, selected: [...ids] }
@@ -192,7 +191,7 @@ test('delegation chain: write folder permission covers read folder permission an
   const shared = join(base, 'shared')
   mkdirSync(shared, { recursive: true })
   try {
-    const rt = makeRt()
+    const rt = makeRt({ selected: [] })
     rt.isBotSession = sid => ['dm-a', 'dm-b'].includes(sid)
     rt.teamTools = [{ name: 'read' }]
     rt.state.sharedDirs = [{ path: shared, bots: ['a'], mode: 'write' }]

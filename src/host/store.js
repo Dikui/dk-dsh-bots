@@ -13,8 +13,9 @@ import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-routes.js'
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
-import { normalizeDshAccess } from './bot-access-policy.js'
-import { parseGrantId } from './grant-records.js'
+import { bumpBotSessionEpochs, defaultNewBotDshAccess, matchesDshDeny, normalizeDshAccess } from './bot-access-policy.js'
+import { LEGACY_SHA256_RE, grantIdentity, isValidGlobalToolGrantValue, parseGrantId } from './grant-records.js'
+import { parseMcpToolServer } from './bot-mcp.js'
 import { defaultBotTemplates, sanitizeBotTemplates } from '../shared/bot-templates.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
@@ -641,13 +642,12 @@ export function install(rt) {
     for (const key of Object.keys(state)) delete state[key]
     Object.assign(state, JSON.parse(EMPTY), parsed ?? {})
     if (parsed?.dshAccessMigrated !== true) delete state.dshAccessMigrated
-    // Grant records: a Bot carrying `grantRecords` (or the team-level marker) keeps
-    // the installed grant storage; otherwise legacy `dshAccess.selected` is migrated
-    // below on read and `selected` alone is never treated as a verified approval.
-    const hasGrantRecords = parsed?.bots !== null && typeof parsed?.bots === 'object'
-      && Object.values(parsed.bots).some(bot => bot && typeof bot === 'object' && Array.isArray(bot.grantRecords))
-    if (parsed?.grantRecordsMigrated !== true && !hasGrantRecords) delete state.grantRecordsMigrated
+    if (parsed?.defaultDshToolsSeeded !== true) delete state.defaultDshToolsSeeded
     let migrated = !hadCapabilities
+    if (state.grantRecordsMigrated !== undefined) {
+      delete state.grantRecordsMigrated
+      migrated = true
+    }
     if (rt.isolatedHost) {
       // Keep a legacy folder choice without retaining a native project binding.
       const path = state.teamWorkDir ?? (state.workspaceId && ctx.workspaceRegistry?.get?.(state.workspaceId)?.path)
@@ -727,7 +727,7 @@ export function install(rt) {
         const cleanGrants = {}
         let changed = false
         for (const [id, val] of Object.entries(rawGrants)) {
-          if (typeof val === 'string' && val !== '' && parseGrantId(id)?.kind === 'tool') cleanGrants[id] = val
+          if (parseGrantId(id)?.kind === 'tool' && grantIdentity(rt, id) !== undefined && isValidGlobalToolGrantValue(id, val)) cleanGrants[id] = val
           else changed = true
         }
         if (changed) {
@@ -788,38 +788,21 @@ export function install(rt) {
         delete bot.dshAccessRevision
         migrated = true
       }
-      if (bot.pendingLegacyIds !== undefined) {
-        const cleanPending = Array.isArray(bot.pendingLegacyIds)
-          ? [...new Set(bot.pendingLegacyIds.map(item => parseGrantId(item)?.raw).filter(Boolean))]
-          : []
-        if (JSON.stringify(cleanPending) !== JSON.stringify(bot.pendingLegacyIds)) {
-          bot.pendingLegacyIds = cleanPending
-          migrated = true
-        }
-      }
-      if (bot.grantRecords !== undefined) {
-        const nextRecords = Array.isArray(bot.grantRecords)
-          ? bot.grantRecords.filter(record => record && typeof record === 'object' && typeof record.id === 'string')
-            .map(record => {
-              const identity = typeof record.identity === 'string' ? record.identity : null
-              return {
-                id: record.id,
-                ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
-                identity,
-                ...(identity === null ? { pending: true } : {}),
-                ...(typeof record.grantVersion === 'number' ? { grantVersion: record.grantVersion } : {}),
-                ...(typeof record.approvedAt === 'number' ? { approvedAt: record.approvedAt } : {}),
-              }
-            })
-          : []
-        if (JSON.stringify(nextRecords) !== JSON.stringify(bot.grantRecords)) {
-          bot.grantRecords = nextRecords
-          migrated = true
-        }
-      }
       if (bot.dshAccessMigration !== undefined) {
         delete bot.dshAccessMigration
         migrated = true
+      }
+      const migrateGrantId = (raw) => {
+        const parsed = parseGrantId(raw)
+        if (!parsed) return undefined
+        if (parsed.kind === 'tool' && parsed.name.startsWith('mcp__')) {
+          const server = parseMcpToolServer(parsed.name)
+          if (server && parsed.name.length > `mcp__${server}__`.length) {
+            return `dsh:mcp:${server}:${parsed.name}`
+          }
+          return undefined
+        }
+        return parsed.raw
       }
       if (bot.dshAccess !== undefined) {
         if (bot.dshAccess === null || typeof bot.dshAccess !== 'object' || Array.isArray(bot.dshAccess)) {
@@ -828,6 +811,18 @@ export function install(rt) {
         } else {
           const prev = bot.dshAccess
           const next = normalizeDshAccess(prev)
+          if (Array.isArray(next.selected)) {
+            const cleaned = []
+            const seenSelected = new Set()
+            for (const entry of next.selected) {
+              const migratedId = migrateGrantId(entry)
+              const canonical = migratedId !== undefined ? grantIdentity(rt, migratedId) : undefined
+              if (canonical === undefined || seenSelected.has(canonical)) continue
+              seenSelected.add(canonical)
+              cleaned.push(canonical)
+            }
+            next.selected = cleaned
+          }
           const same = Object.keys(prev).length === Object.keys(next).length
             && Object.entries(next).every(([key, value]) => Array.isArray(value)
               ? Array.isArray(prev[key]) && prev[key].length === value.length && value.every((v, i) => v === prev[key][i])
@@ -838,17 +833,34 @@ export function install(rt) {
           }
         }
       }
-      // Legacy selected IDs carried from inheritance (or from writing `grantRecords`
-      // without them) have no verifiable approval: list them once for the user, and
-      // never let `selected` alone become a permanent grant on upgrade.
-      if (Array.isArray(bot.dshAccess?.selected) && Array.isArray(bot.grantRecords) && bot.grantRecordsMigration !== 'legacy-pending') {
-        const legacyIds = bot.dshAccess.selected.map(raw => parseGrantId(raw)?.raw).filter(Boolean)
-          .filter(id => !bot.grantRecords.some(record => record.id === id))
-        if (legacyIds.length > 0) {
-          for (const id of legacyIds) bot.grantRecords.push({ id, kind: parseGrantId(id).kind, identity: null, pending: true })
-          const pending = [...new Set([...(Array.isArray(bot.pendingLegacyIds) ? bot.pendingLegacyIds : []), ...legacyIds])]
-            .filter(id => bot.dshAccess.selected.some(raw => parseGrantId(raw)?.raw === id))
-          if (pending.length > 0) bot.pendingLegacyIds = pending
+      if (bot.pendingLegacyIds !== undefined) {
+        delete bot.pendingLegacyIds
+        migrated = true
+      }
+      if (bot.grantRecords !== undefined) {
+        const selectedSet = new Set(
+          (Array.isArray(bot.dshAccess?.selected) ? bot.dshAccess.selected : [])
+            .map(item => parseGrantId(item)?.raw)
+            .filter(Boolean),
+        )
+        const nextRecords = []
+        const seenRecords = new Set()
+        for (const record of Array.isArray(bot.grantRecords) ? bot.grantRecords : []) {
+          if (!record || typeof record !== 'object' || typeof record.id !== 'string') continue
+          const migratedId = migrateGrantId(record.id)
+          const canonical = migratedId !== undefined ? grantIdentity(rt, migratedId) : undefined
+          if (canonical === undefined || !selectedSet.has(canonical) || seenRecords.has(canonical)) continue
+          seenRecords.add(canonical)
+          nextRecords.push({
+            id: canonical,
+            kind: parseGrantId(canonical)?.kind,
+            identity: canonical,
+            grantVersion: typeof record.grantVersion === 'number' ? record.grantVersion : 1,
+            approvedAt: typeof record.approvedAt === 'number' ? record.approvedAt : Date.now(),
+          })
+        }
+        if (JSON.stringify(nextRecords) !== JSON.stringify(bot.grantRecords)) {
+          bot.grantRecords = nextRecords
           migrated = true
         }
       }
@@ -1232,22 +1244,26 @@ export function install(rt) {
     return changed || true
   }
 
-    // First load after upgrade: older Bots without any grant storage get their
-    // explicit `dshAccess.selected` listed as pending legacy IDs (never active) and
-    // `grantRecords` stored empty, so the store can tell them apart from new Bots.
-    const migrateGrantRecords = (writer) => {
-      if (!writer || state.grantRecordsMigrated === true) return false
-      let touched = false
-      for (const bot of Object.values(state.bots)) {
-        if (!bot || typeof bot !== 'object' || Array.isArray(bot)) continue
-        if (Array.isArray(bot.grantRecords)) continue
-        const selected = Array.isArray(bot.dshAccess?.selected) ? bot.dshAccess.selected.map(raw => parseGrantId(raw)?.raw).filter(Boolean) : []
-        bot.grantRecords = selected.map(id => ({ id, kind: parseGrantId(id).kind, identity: null, pending: true }))
-        if (selected.length > 0) bot.pendingLegacyIds = selected
-        touched = true
+    // Migrate legacy SHA-256 identities on pending access approval cards so they can
+    // be approved without reject + reopen.
+    if (state.configProposals && typeof state.configProposals === 'object' && !Array.isArray(state.configProposals)) {
+      for (const list of Object.values(state.configProposals)) {
+        if (!Array.isArray(list)) continue
+        for (const proposal of list) {
+          if (proposal?.kind !== 'access' || !Array.isArray(proposal.accessItems)) continue
+          for (const item of proposal.accessItems) {
+            if (!item || item.state !== 'pending' || typeof item.identity !== 'string' || !LEGACY_SHA256_RE.test(item.identity)) continue
+            const nextId = grantIdentity(rt, item.capability)
+            if (nextId !== undefined) {
+              item.identity = nextId
+            } else {
+              delete item.identity
+              item.sourceUnavailable = true
+            }
+            migrated = true
+          }
+        }
       }
-      state.grantRecordsMigrated = true
-      return touched || true
     }
 
     // Unnamed groups from before names followed their members may still list old names.
@@ -1255,7 +1271,7 @@ export function install(rt) {
     for (const room of stale) room.name = rt.autoRoomName(room.members)
     const migratedDshAccess = migrateLegacyOffFor(writer)
     if (migratedDshAccess) migrated = true
-    if (migrateGrantRecords(writer) && writer) migrated = true
+    if (migrateDefaultDshTools(writer)) migrated = true
     if (writer && pruneExternalSessions()) migrated = true
     indexSessions()
     for (const listener of adoptListeners) {
@@ -1264,6 +1280,63 @@ export function install(rt) {
     emitWriteLeaseIfChanged()
     return { migrated: migrated || stale.length > 0, stale, foldedOpenParts, migratedDshAccess }
   }
+
+  // One-time upgrade migration: merge live, non-paused default DSH tools into
+  // existing non-Edge Bots, honoring each Bot's personal deny list. Runs once
+  // when live tools exist so later per-Bot removals never bounce back.
+  function migrateDefaultDshTools(writer) {
+    if (!writer || state.defaultDshToolsSeeded === true) return false
+    const defaults = defaultNewBotDshAccess(rt).selected
+    if (defaults.length === 0) return false
+    const now = Date.now()
+    for (const bot of Object.values(state.bots)) {
+      if (!bot || typeof bot !== 'object' || Array.isArray(bot)) continue
+      const current = normalizeDshAccess(bot.dshAccess)
+      if (current.deny.includes('*')) continue
+      const existing = Array.isArray(current.selected) ? [...current.selected] : []
+      const seenIds = new Set(existing)
+      const added = []
+      for (const id of defaults) {
+        if (seenIds.has(id)) continue
+        const name = id.startsWith('dsh:tool:') ? id.slice('dsh:tool:'.length) : ''
+        if (name && matchesDshDeny(rt, name, current)) continue
+        existing.push(id)
+        seenIds.add(id)
+        added.push(id)
+      }
+      if (!Array.isArray(bot.dshAccess?.selected) || bot.dshAccess?.mode !== 'restrict' || added.length > 0) {
+        bot.dshAccess = { mode: 'restrict', skills: current.skills, deny: current.deny, allow: [], selected: existing }
+        if (added.length > 0 && Array.isArray(bot.grantRecords)) {
+          const recordIds = new Set(bot.grantRecords.map(record => record?.id))
+          for (const id of added) {
+            if (recordIds.has(id)) continue
+            bot.grantRecords.push({ id, kind: 'tool', identity: id, grantVersion: 1, approvedAt: now })
+            recordIds.add(id)
+          }
+        }
+      }
+    }
+    state.defaultDshToolsSeeded = true
+    return true
+  }
+
+  let lateSeedTimer = null
+  const scheduleLateDefaultSeed = () => {
+    if (stopped || !storeReady || state.defaultDshToolsSeeded === true) return
+    if (holder !== undefined || stuck !== undefined || readOnly() !== undefined) return
+    if (lateSeedTimer !== null) clearTimeout(lateSeedTimer)
+    lateSeedTimer = setTimeout(() => {
+      lateSeedTimer = null
+      if (stopped || !storeReady || state.defaultDshToolsSeeded === true) return
+      if (holder !== undefined || stuck !== undefined || readOnly() !== undefined) return
+      if (!migrateDefaultDshTools(true)) return
+      bumpBotSessionEpochs(rt, Object.keys(state.bots), 'dsh-access-changed')
+      rt.reapplyToolMasks?.()
+      void save().catch(error => warn('ds-bot: saving seeded default DSH tools failed: %s', error))
+    }, 50)
+    lateSeedTimer.unref?.()
+  }
+  const disposeLateSeedListener = ctx.on?.('tools/change', scheduleLateDefaultSeed)
 
   const hasLoaded = () => storeReady
   const hasExistingTeamData = () => hadPersistedTeam
@@ -1849,6 +1922,11 @@ export function install(rt) {
   ctx.effect(() => () => {
     stopped = true
     clearTimeout(waitingForSchedules)
+    if (lateSeedTimer !== null) {
+      clearTimeout(lateSeedTimer)
+      lateSeedTimer = null
+    }
+    if (typeof disposeLateSeedListener === 'function') disposeLateSeedListener()
     emitWriteLeaseIfChanged()
     return Promise.allSettled([writing, retiring, sweeping, ...noteOps.values(), ...activePreloads, ...noteReads.values()]).finally(() => {
       lockOwned = false

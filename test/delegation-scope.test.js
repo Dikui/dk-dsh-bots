@@ -74,21 +74,22 @@ test('dsh:tool grants: the exact selected id is kept; unverified, denied, team-p
   assert.equal(botPermissionSet(w.rt, 'a').has('dsh:tool:fuga_query'), false)
   assert.equal(botPermissionSet(w.rt, 'a').has('dsh:tool:other_tool'), false)
 
-  // a grant whose stored identity no longer matches the live source grants nothing
-  w.rt.state.bots.b.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:fuga_query'] }
-  w.rt.state.bots.b.grantRecords = [{ id: 'dsh:tool:fuga_query', identity: 'stale-identity' }]
-  assert.equal(botPermissionSet(w.rt, 'b').has('dsh:tool:fuga_query'), false)
-
   // a legacy allow pattern is not a grant
   w.rt.state.bots.b.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: ['web_search'], selected: [] }
   assert.equal(botPermissionSet(w.rt, 'b').has('tool:web_search'), false)
 
-  // hard-conflict names never enter the set even when listed as selected
+  // hard-conflict, unowned conflict, and MCP alias names never enter the set even when listed as selected
   w.rt.toolSources = () => [{ pluginId: 'test-plugin', tool: 'subagent', version: '1.0.0' }]
-  w.rt.state.bots.b.dshAccess.selected = ['dsh:tool:subagent']
-  w.rt.state.bots.b.grantRecords = [{ id: 'dsh:tool:subagent', identity: grantIdentity(w.rt, 'dsh:tool:subagent') }]
+  w.rt.state.bots.b.dshAccess.selected = ['dsh:tool:subagent', 'dsh:tool:job_list', 'dsh:tool:mcp__docs__read']
+  w.rt.state.bots.b.grantRecords = [
+    { id: 'dsh:tool:subagent', identity: grantIdentity(w.rt, 'dsh:tool:subagent') },
+    { id: 'dsh:tool:job_list', identity: 'dsh:tool:job_list' },
+    { id: 'dsh:tool:mcp__docs__read', identity: 'dsh:tool:mcp__docs__read' },
+  ]
   assert.equal(botPermissionSet(w.rt, 'b').has('tool:subagent'), false)
   assert.equal(botPermissionSet(w.rt, 'b').has('dsh:tool:subagent'), false)
+  assert.equal(botPermissionSet(w.rt, 'b').has('dsh:tool:job_list'), false)
+  assert.equal(botPermissionSet(w.rt, 'b').has('dsh:tool:mcp__docs__read'), false)
 
   // an unknown Bot has an empty set; a missing runtime grants nothing
   assert.equal(botPermissionSet(w.rt, 'missing').size, 0)

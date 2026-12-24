@@ -429,7 +429,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
           mode: 'inherit',
           skills: false,
           deny: ['delegate_work', 'mcp__blocked_*'],
-          allow: ['mcp__allowed_tool'],
+          allow: ['mcp__allowed__tool'],
         },
         tasks: [
           { id: 't1', sessionId: 'std-task', status: 'running', segments: [], startedAt: 1, updatedAt: 1 },
@@ -481,7 +481,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     'read',
     'foreign_dsh_tool',
     'plugin_manager',
-    'mcp__allowed_tool',
+    'mcp__allowed__tool',
     'mcp__blocked_tool',
     'subagent',
     'workflow',
@@ -530,14 +530,15 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   await rt.load()
   // Under v0.0.78 every optional/workspace/MCP tool requires explicit verified grants.
   const { grantIdentity: gid } = await import('../src/host/grant-records.js')
-  const seamTools = ['read', 'mcp__allowed_tool', 'foreign_dsh_tool', 'dsh-cua', 'cua', 'plugin_manager']
+  const seamTools = ['read', 'mcp__allowed__tool', 'foreign_dsh_tool', 'dsh-cua', 'cua', 'plugin_manager']
+  const seamSelected = seamTools.map(name => (name === 'mcp__allowed__tool' ? 'dsh:mcp:allowed:mcp__allowed__tool' : `dsh:tool:${name}`))
   rt.toolSources = name => (seamTools.includes(name) ? [{ pluginId: 'test-seam', version: '1.0.0', tool: name }] : undefined)
   rt.state.bots.std.dshAccess = {
     mode: 'restrict',
     skills: true,
     deny: ['mcp__blocked_*'],
     allow: [],
-    selected: seamTools.map(name => `dsh:tool:${name}`),
+    selected: seamSelected,
   }
   rt.state.bots.std.grantRecords = rt.state.bots.std.dshAccess.selected.map(id => ({ id, kind: 'tool', identity: gid(rt, id) }))
   rt.state.bots.std.pendingLegacyIds = []
@@ -584,9 +585,9 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const readRes = await runTool(stdAgent, 'read')
   assert.equal(readRes.isError, false)
   assert.match(JSON.stringify(readRes.content), /ran:read/)
-  const allowedRes = await runTool(stdAgent, 'mcp__allowed_tool')
+  const allowedRes = await runTool(stdAgent, 'mcp__allowed__tool')
   assert.equal(allowedRes.isError, false)
-  assert.match(JSON.stringify(allowedRes.content), /ran:mcp__allowed_tool/)
+  assert.match(JSON.stringify(allowedRes.content), /ran:mcp__allowed__tool/)
   const inheritedRes = await runTool(stdAgent, 'foreign_dsh_tool')
   assert.equal(inheritedRes.isError, false, 'std-s inherits non-conflicting optional DSH tool')
   assert.match(JSON.stringify(inheritedRes.content), /ran:foreign_dsh_tool/)
@@ -606,7 +607,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     const res = await runTool(stdAgent, blocked)
     assert.equal(res.isError, true, `std-s execution of ${blocked} must fail/be denied`)
   }
-  // Standard Bot receives explicitly granted tools (read, mcp__allowed_tool, foreign_dsh_tool, dsh-cua, cua, plugin_manager).
+  // Standard Bot receives explicitly granted tools (read, mcp__allowed__tool, foreign_dsh_tool, dsh-cua, cua, plugin_manager).
   for (const allowedOpt of ['dsh-cua', 'cua', 'plugin_manager']) {
     const res = await runTool(stdAgent, allowedOpt)
     assert.equal(res.isError, false, `std-s inherits optional ${allowedOpt}`)
@@ -622,12 +623,12 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   assert.match(JSON.stringify(directBlockedMcp.content), /denied for this Bot/)
   const directOptionalStd = await runTool(stdAgent, 'agent_direct_secret')
   assert.equal(directOptionalStd.isError, true, 'unselected agent-scoped optional tool is denied under v0.0.78')
-  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed_tool'] }
+  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed__tool'] }
   rt.reapplyToolMasks()
   const directSecretRes = await runTool(stdAgent, 'agent_direct_secret')
   assert.equal(directSecretRes.isError, true)
   assert.match(JSON.stringify(directSecretRes.content), /not available in this Bot session/)
-  rt.state.bots.std.dshAccess = { mode: 'inherit', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed_tool'] }
+  rt.state.bots.std.dshAccess = { mode: 'inherit', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed__tool'] }
   rt.reapplyToolMasks()
   const directCuaRes = await runTool(stdAgent, 'cua_driver_native__click')
   assert.equal(directCuaRes.isError, true, 'unselected native CUA driver tool is denied under v0.0.78')
@@ -658,7 +659,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     skills: false,
     deny: ['delegate_work', 'mcp__blocked_*'],
     allow: [],
-    selected: seamTools.map(name => `dsh:tool:${name}`),
+    selected: seamSelected,
   }
   rt.reapplyToolMasks()
 
@@ -666,7 +667,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const assembled = await root.serial('system-prompt/assemble', {}, { agent: stdAgent }, async () => ({
     tools: [
       { name: 'read' },
-      { name: 'mcp__allowed_tool' },
+      { name: 'mcp__allowed__tool' },
       { name: 'im_send' },
       { name: 'subagent' },
       { name: 'plugin_manager' },
@@ -684,7 +685,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
       { name: 'team:policy', content: 'policy' },
     ],
   }))
-  assert.deepEqual(assembled.tools.map(t => t.name), ['read', 'mcp__allowed_tool', 'plugin_manager', 'foreign_dsh_tool'])
+  assert.deepEqual(assembled.tools.map(t => t.name), ['read', 'mcp__allowed__tool', 'plugin_manager', 'foreign_dsh_tool'])
   assert.deepEqual(assembled.sections.map(s => s.name), ['bot-identity', 'tool:read', 'tool:plugin_manager'])
 
   // Pinner stabilizes section set across calls for the same session/epoch and releases on forget.
@@ -702,7 +703,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
     messages: [],
     tools: [
       { name: 'read' },
-      { name: 'mcp__allowed_tool' },
+      { name: 'mcp__allowed__tool' },
       ...DSH_IM_TOOLS.map(name => ({ name })),
       { name: 'subagent' },
       { name: 'plugin_manager' },
@@ -714,7 +715,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   const streamAgentIter = rt.ctx.llm.stream(adapterStream)
   assert.ok(streamAgentIter)
   for await (const _chunk of streamAgentIter) void _chunk
-  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed_tool', 'plugin_manager', 'dsh-cua', 'foreign_dsh_tool'])
+  assert.deepEqual(capturedStreamTools[0], ['read', 'mcp__allowed__tool', 'plugin_manager', 'dsh-cua', 'foreign_dsh_tool'])
 
 })
 
@@ -1344,6 +1345,7 @@ test('list_capabilities lists assignable DSH tools, selected IDs, and canonical 
 
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
+    defaultDshToolsSeeded: true,
     mainBotIds: ['std'],
     bots: {
       std: {

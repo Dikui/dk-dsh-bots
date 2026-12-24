@@ -581,7 +581,7 @@ test('#3000 overlapping mask lift keeps tools masked by earlier masks in one pas
   host.rt.hideBotUnusedTools(a0)
   assert.equal(visible().has('mcp__notion__search'), false, 'unselected tool stays hidden after clearing deny')
   assert.equal(visible().has('acme_ping'), false, 'unselected tool stays hidden after clearing deny')
-  host.rt.state.bots.b0.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:mcp__notion__search', 'dsh:tool:acme_ping'] }
+  host.rt.state.bots.b0.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:mcp:notion:mcp__notion__search', 'dsh:tool:acme_ping'] }
   host.rt.state.bots.b0.grantRecords = host.rt.state.bots.b0.dshAccess.selected.map(id => ({ id, kind: 'tool', identity: grantIdentity(host.rt, id) }))
   host.rt.reapplyToolMasks()
   assert.equal(visible().has('mcp__notion__search'), true, 'explicit grant restores mcp__notion__search')

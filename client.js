@@ -74933,6 +74933,46 @@ label.bt-bs-row{cursor:text}
 @media (prefers-reduced-motion:reduce){.bt-switch,.bt-switch-knob{transition:none}.bt-avedit :is(.bt-shapes,.bt-colors,.bt-dropzone){animation:none}}
 `;
 
+// src/shared/default-dsh-tools.js
+var DEFAULT_NEW_BOT_DSH_TOOLS = Object.freeze([
+  "apply_patch",
+  "edit",
+  "read",
+  "read_image",
+  "write",
+  "glob",
+  "grep",
+  "present",
+  "web_search",
+  "web_fetch",
+  "bash",
+  "pwsh",
+  "terminal_open",
+  "terminal_send",
+  "terminal_read",
+  "terminal_list",
+  "terminal_signal",
+  "terminal_close",
+  "document_convert",
+  "document_recalculate",
+  "document_render",
+  "session_event_read",
+  "session_event_search",
+  "session_event_trace",
+  "cordis_inspect",
+  "load_workspace_dependencies",
+  "list_host",
+  "todo_write"
+]);
+var DEFAULT_NEW_BOT_DSH_TOOL_SET = new Set(DEFAULT_NEW_BOT_DSH_TOOLS);
+function defaultNewBotSelectedIds(availableToolNames) {
+  const available = /* @__PURE__ */ new Set();
+  for (const name of availableToolNames ?? []) {
+    if (typeof name === "string" && name !== "") available.add(name);
+  }
+  return DEFAULT_NEW_BOT_DSH_TOOLS.filter((name) => available.has(name)).map((name) => `dsh:tool:${name}`);
+}
+
 // src/client/permission-picker.js
 var import_react75 = require("react");
 var import_react_dom15 = require("react-dom");
@@ -75177,11 +75217,15 @@ function CreateBot({ roster, actions, start, brief = "", onBack, canGoBack, onCr
   const [externalAccess, setExternalAccess] = (0, import_react76.useState)(false);
   const [advancedOpen, setAdvancedOpen] = (0, import_react76.useState)(false);
   const [permission, setPermission] = (0, import_react76.useState)(void 0);
-  const [selection, setSelection] = (0, import_react76.useState)(DEFAULT_DSH_ACCESS);
+  const [selection, setSelection] = (0, import_react76.useState)(null);
   const [rules, setRules] = (0, import_react76.useState)(() => cloneDshAccess());
-  const mode = useCapabilityMode(actions, roster.revision, null, selection.selected.length > 0);
+  const mode = useCapabilityMode(actions, roster.revision, null, Boolean(selection && selection.selected.length > 0));
+  const defaultSelectedIds = mode.catalog.data ? defaultNewBotSelectedIds(
+    mode.catalog.rows.filter((row) => row.source === "dsh" && row.kind === "tool" && row.meta?.assignable !== false && row.teamDisabled !== true).map((row) => row.name)
+  ) : [];
+  const effectiveSelection = selection ?? { ...DEFAULT_DSH_ACCESS(), selected: defaultSelectedIds };
   const unified = Boolean(mode.catalog.data);
-  const dshAccess = mode.legacy ? rules : selection;
+  const dshAccess = mode.legacy ? rules : effectiveSelection;
   const useLegacy = () => {
     setRules({ mode: "restrict", skills: false, deny: [], allow: [] });
     setAdvancedOpen(true);

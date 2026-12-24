@@ -6,8 +6,9 @@
 //   folder:<path>:<read|write>  authorized folder roots (only when the Bot has file tools)
 //   scope:<field>:<value>  verifiable source scope dimensions (account, project, ...)
 //   extension:<kind>:<id>:<approvedDigest>  an approved Bot-owned extension member
-import { effectiveDshAccess, isHardConflictTool, matchesDshDeny, matchesToolPattern, teamDisabledSkillsOf, teamDisabledToolsOf } from './bot-access-policy.js'
+import { effectiveDshAccess, matchesDshDeny, matchesToolPattern, teamDisabledSkillsOf, teamDisabledToolsOf } from './bot-access-policy.js'
 import { authorizedFolders } from './file-boundary.js'
+import { isDisallowedDshToolGrantName } from './grant-id.js'
 import { parseGrantId } from './grant-records.js'
 
 const FILE_TOOLS = new Set(['read', 'read_image', 'glob', 'grep', 'write', 'edit', 'apply_patch', 'str_replace_editor', 'present'])
@@ -38,7 +39,7 @@ function addGrants(set, rt, access) {
     if (!parsed || !DSH_KINDS.some(prefix => id.startsWith(prefix))) continue
     if (parsed.kind === 'tool') {
       if (dshDenied(rt, access, id, parsed.name)) continue
-      if (isHardConflictTool(rt, undefined, parsed.name) || parsed.name.startsWith('schedule_') || parsed.name.startsWith('mcp__')) continue
+      if (isDisallowedDshToolGrantName(parsed.name) || parsed.name.startsWith('schedule_')) continue
       set.add(id)
       if (FILE_TOOLS.has(parsed.name)) set.add(`tool:${parsed.name}`)
     } else if (parsed.kind === 'mcp') {
@@ -97,8 +98,7 @@ function addScope(set, rt, bot, access) {
     if (parsed?.kind === 'tool') names.add(parsed.name)
     if (parsed?.kind === 'mcp') { names.add(parsed.name); if (parsed.tool !== undefined) names.add(parsed.tool) }
     for (const name of names) {
-      const listed = (typeof rt.toolSources === 'function' ? rt.toolSources(name) : undefined)
-        ?? (typeof rt.hostToolDefinition === 'function' ? rt.hostToolDefinition(name) : undefined)
+      const listed = typeof rt.toolSources === 'function' ? rt.toolSources(name) : undefined
       for (const source of Array.isArray(listed) ? listed : listed ? [listed] : []) {
         if (!plain(source?.scope)) continue
         for (const field of SCOPE_FIELDS) {

@@ -32,9 +32,18 @@ export const HARD_CONFLICT_TOOL_GROUPS = Object.freeze([
 ])
 
 export const HARD_CONFLICT_TOOLS = new Set(HARD_CONFLICT_TOOL_GROUPS.flat())
+export const UNOWNED_CONFLICT_TOOLS = new Set(['job_list', 'job_kill', 'job_output'])
 
 export function isSubagentConflict(toolName) {
   return typeof toolName === 'string' && toolName.startsWith('subagent')
+}
+
+export function isDisallowedDshToolGrantName(name) {
+  return typeof name !== 'string' || name === ''
+    || HARD_CONFLICT_TOOLS.has(name)
+    || UNOWNED_CONFLICT_TOOLS.has(name)
+    || isSubagentConflict(name)
+    || name.startsWith('mcp__')
 }
 
 const PREFIXES = Object.freeze([
