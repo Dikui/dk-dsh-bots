@@ -261,7 +261,7 @@ export function install(rt) {
     const name = validateCapabilityName(body.name)
     const kind = body.kind
     if (!['mcp', 'skill', 'pack'].includes(kind)) throw new Error('Choose an MCP server, skill, or pack.')
-    if (builtinOnly(name)) throw new Error(`${name} is a built-in DS Bot capability and cannot be changed. Save a copy under another name.`)
+    if (builtinOnly(name)) throw new Error(`${name} is a built-in DK Bots capability and cannot be changed. Save a copy under another name.`)
     const items = ensureLibrary()
     const previous = own(items, name)
     if (previous && !ui) editCheck(previous, botId, 'change')
@@ -523,7 +523,7 @@ export function install(rt) {
   const capabilityDelete = async (name, { botId, ui } = {}) => serializeMutation(async () => {
     await rt.load()
     writeCheck()
-    if (builtinOnly(String(name ?? ''))) throw new Error(`${name} is a built-in DS Bot capability and cannot be deleted. Detach it from a Bot instead.`)
+    if (builtinOnly(String(name ?? ''))) throw new Error(`${name} is a built-in DK Bots capability and cannot be deleted. Detach it from a Bot instead.`)
     const items = ensureLibrary()
     const item = own(items, String(name ?? ''))
     if (!item) throw new Error(`No capability named ${name}.`)

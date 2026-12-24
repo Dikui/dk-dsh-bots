@@ -256,7 +256,7 @@ test('SchedulesPage shows startup failure diagnostics instead of the obsolete Au
   const tree = harness.render(el())
   assert.match(textOf(tree), /Scheduled tasks failed to start/)
   assert.match(textOf(tree), /corrupt_schedule_log/)
-  assert.match(textOf(tree), /Restart DS Bot, or refresh status after fixing the issue\./)
+  assert.match(textOf(tree), /Restart DK Bots, or refresh status after fixing the issue\./)
   const refreshBtn = findAll(tree, n => n.type === 'button' && textOf(n) === 'Refresh status')[0]
   assert.ok(refreshBtn, 'startup failure must offer Refresh status')
   assert.equal(refreshBtn.props['data-tour'], undefined, 'error Refresh status button must not hijack SettingsTour anchor')
@@ -337,7 +337,7 @@ test('useSchedulesState ignores stale in-flight poll responses after scheduleEna
 test('BotSchedules and ScheduleSummary handle restartRequired, pending, readOnly, and locked-disabled consistently', async (t) => {
   const code = await loadSchedulesModule()
   for (const [label, view, roster, expectText, expectButtonDisabled, expectNoButton] of [
-    ['restartRequired', { available: false, tasks: [], restartRequired: true }, ROSTER, /Restart DS Bot for scheduled tasks to take effect\./, false, true],
+    ['restartRequired', { available: false, tasks: [], restartRequired: true }, ROSTER, /Restart DK Bots for scheduled tasks to take effect\./, false, true],
     ['pending', { available: false, tasks: [], pending: true }, ROSTER, /Starting scheduled tasks…/, false, true],
     ['readOnly', { available: false, tasks: [], canEnable: true, reason: 'disabled' }, { ...ROSTER, readOnly: 'Another window owns the team' }, /Scheduled tasks are off/, true, false],
     ['locked-disabled', { available: false, tasks: [], reason: 'disabled' }, ROSTER, /Scheduled tasks are off/, false, true],

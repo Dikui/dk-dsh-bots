@@ -11,7 +11,7 @@ import { build } from 'esbuild'
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { BotReturn, TeamSidebar, landingPlan } from './src/client/sidebar.js'\nexport { clientErrors } from './src/client/diagnostics.js'",
+    contents: "export { BotReturn, BrandName, TeamSidebar, landingPlan } from './src/client/sidebar.js'\nexport { clientErrors } from './src/client/diagnostics.js'",
     resolveDir: PLUGIN,
   },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
@@ -80,8 +80,8 @@ test('the return button is the Main Bot avatar alone, and a click goes back to t
   const text = node => (typeof node === 'string' ? node : [node?.props?.children].flat().filter(Boolean).map(text).join(''))
   const modes = []
   const wide = mount(BotReturn)({ ...returnProps('agent', TEAM), actions: { setSurface: mode => modes.push(mode) } })
-  assert.equal(wide.props['aria-label'], 'Back to DS Bot')
-  assert.equal(wide.props.title, 'Back to DS Bot')
+  assert.equal(wide.props['aria-label'], 'Back to DK Bots')
+  assert.equal(wide.props.title, 'Back to DK Bots')
   assert.equal(text(wide), '', 'no label text: the avatar is the whole button')
   const avatar = wide.props.children[0]
   assert.equal(avatar.props.bot, TEAM.byId.main, 'the button draws the Main Bot, not a fixed look')
@@ -90,9 +90,15 @@ test('the return button is the Main Bot avatar alone, and a click goes back to t
   assert.deepEqual(modes, ['bot'])
   // A narrow footer draws the same avatar: the name stays in the label and tooltip.
   const narrow = mount(BotReturn)({ ...returnProps('agent', TEAM), wide: false })
-  assert.equal(narrow.props['aria-label'], 'Back to DS Bot')
-  assert.equal(narrow.props.title, 'Back to DS Bot')
+  assert.equal(narrow.props['aria-label'], 'Back to DK Bots')
+  assert.equal(narrow.props.title, 'Back to DK Bots')
   assert.equal(text(narrow), '')
+})
+
+test('BrandName renders DK Bots', () => {
+  const { BrandName } = page()
+  const node = BrandName()
+  assert.deepEqual(node.props.children, ['DK Bots'])
 })
 
 test('landingPlan keeps a stable key across unrelated roster updates and tracks room part switches', () => {

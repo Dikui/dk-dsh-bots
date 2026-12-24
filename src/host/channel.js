@@ -2197,7 +2197,7 @@ export function install(rt) {
         case 'stage-image': {
           const mediaType = String(body.mediaType ?? '')
           const data = typeof body.data === 'string' ? body.data : ''
-          if (!STAGED_TYPES.has(mediaType)) return fail('This is not a photo DS Bot can send', 'bot/invalid')
+          if (!STAGED_TYPES.has(mediaType)) return fail('This is not a photo DK Bots can send', 'bot/invalid')
           const hostImageMax = ctx.get?.('attachments')?.imageLimits?.maxImageBytes
           const maxBytes = Number.isFinite(hostImageMax) && hostImageMax > 0
             ? Math.min(hostImageMax, STAGED_FILE_MAX)
@@ -2209,7 +2209,7 @@ export function install(rt) {
               : `${Math.max(1, Math.round(maxBytes / 1024))} KB`
             return fail(`This file is too large to send (max ${label})`, 'bot/refused')
           }
-          if (decoded.invalid) return fail('This is not a photo DS Bot can send', 'bot/invalid')
+          if (decoded.invalid) return fail('This is not a photo DK Bots can send', 'bot/invalid')
           const name = body.name === undefined ? '' : sanitizeFileName(body.name)
           const now = Date.now()
           const byteLength = data.length
@@ -2227,11 +2227,11 @@ export function install(rt) {
           const name = sanitizeFileName(body.name)
           const data = typeof body.data === 'string' ? body.data : null
           if (name === '' || data === null) {
-            return fail('This is not a file DS Bot can send', 'bot/invalid')
+            return fail('This is not a file DK Bots can send', 'bot/invalid')
           }
           const decoded = decodeCanonicalBase64(data, STAGED_FILE_MAX, { allowEmpty: true })
           if (decoded.tooLarge) return fail('This file is too large to send (max 16 MB)', 'bot/refused')
-          if (decoded.invalid) return fail('This is not a file DS Bot can send', 'bot/invalid')
+          if (decoded.invalid) return fail('This is not a file DK Bots can send', 'bot/invalid')
           const now = Date.now()
           pruneStaged(stagedFiles, decoded.bytes.length, now)
           const id = randomUUID()
@@ -3535,7 +3535,7 @@ export function install(rt) {
 
       if (kind === 'image') {
         if (!STAGED_TYPES.has(rawMediaType)) {
-          return jsonRes(fail('This is not a photo DS Bot can send', 'bot/invalid'), 200)
+          return jsonRes(fail('This is not a photo DK Bots can send', 'bot/invalid'), 200)
         }
         const hostImageMax = ctx.get?.('attachments')?.imageLimits?.maxImageBytes
         const maxBytes = Number.isFinite(hostImageMax) && hostImageMax > 0
@@ -3549,7 +3549,7 @@ export function install(rt) {
           return jsonRes(fail(`This file is too large to send (max ${label})`, 'bot/refused'), 200)
         }
         if (!read.bytes || read.bytes.length === 0) {
-          return jsonRes(fail('This is not a photo DS Bot can send', 'bot/invalid'), 200)
+          return jsonRes(fail('This is not a photo DK Bots can send', 'bot/invalid'), 200)
         }
         const data = read.bytes.toString('base64')
         const now = Date.now()
@@ -3565,7 +3565,7 @@ export function install(rt) {
         return jsonRes(fail('File uploads are not available on this host', 'bot/refused'), 200)
       }
       if (name === '') {
-        return jsonRes(fail('This is not a file DS Bot can send', 'bot/invalid'), 200)
+        return jsonRes(fail('This is not a file DK Bots can send', 'bot/invalid'), 200)
       }
       const declaredLength = Number(request.headers.get('content-length') ?? '')
       if (Number.isFinite(declaredLength) && declaredLength > UPLOAD_FILE_MAX) {

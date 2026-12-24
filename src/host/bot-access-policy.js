@@ -679,10 +679,10 @@ function conflictReasonFor(toolName) {
   }
   if (DELEGATION_TOOL_SET.has(toolName)) return DELEGATION_REFUSAL
   if (DSH_IM_TOOL_SET.has(toolName)) {
-    return `Tool "${toolName}" is disabled in DS Bot sessions: DSH native IM tools conflict with DS Bot IM routing.`
+    return `Tool "${toolName}" is disabled in DK Bots sessions: DSH native IM tools conflict with DK Bots IM routing.`
   }
   if (toolName === 'session_search') {
-    return 'Tool "session_search" is disabled in DS Bot sessions. Use read_own_chat instead.'
+    return 'Tool "session_search" is disabled in DK Bots sessions. Use read_own_chat instead.'
   }
   return `Tool "${toolName}" is not available in this Bot session.`
 }

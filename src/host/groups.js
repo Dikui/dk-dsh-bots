@@ -235,11 +235,11 @@ function legacyNoticeRecord(reply, time) {
   const botId = reply.botId
   if (reply.kind === 'goal') {
     const { who: _who, kind: _kind, seq: _seq, time: _time, about: _about, botId: _botId, name: _name, color: _color, ...fields } = reply
-    return { who: 'DS Bot', kind: 'notice', reason: 'goal', ...fields, ...time }
+    return { who: 'DK Bots', kind: 'notice', reason: 'goal', ...fields, ...time }
   }
   if (reply.kind === 'paused') {
     return {
-      who: 'DS Bot', kind: 'notice', reason: 'paused',
+      who: 'DK Bots', kind: 'notice', reason: 'paused',
       ...(reply.idle !== undefined ? { idle: reply.idle } : {}),
       ...(reply.name ? { from: reply.name } : {}),
       ...(botId ? { about: botId } : {}),
@@ -251,7 +251,7 @@ function legacyNoticeRecord(reply, time) {
   }
   if (reply.kind === 'failed') {
     return {
-      who: 'DS Bot', kind: 'notice', reason: 'failed',
+      who: 'DK Bots', kind: 'notice', reason: 'failed',
       ...(reply.name ? { names: [reply.name] } : {}),
       ...(botId ? { about: botId } : {}),
       ...(reply.code !== undefined ? { code: reply.code } : {}),
@@ -262,7 +262,7 @@ function legacyNoticeRecord(reply, time) {
   }
   if (reply.kind === 'helper-failed') {
     return {
-      who: 'DS Bot', kind: 'notice', reason: 'helper-failed',
+      who: 'DK Bots', kind: 'notice', reason: 'helper-failed',
       ...(reply.name ? { names: [reply.name] } : {}),
       ...(botId ? { about: botId } : {}),
       ...(reply.stopReason ? { stopReason: reply.stopReason } : {}),
@@ -273,7 +273,7 @@ function legacyNoticeRecord(reply, time) {
   }
   if (reply.kind === 'missed' || reply.kind === 'admin-passed') {
     return {
-      who: 'DS Bot', kind: 'notice', reason: reply.kind,
+      who: 'DK Bots', kind: 'notice', reason: reply.kind,
       ...(reply.name ? { names: [reply.name] } : {}),
       ...(botId ? { about: botId } : {}),
       ...(reply.kind === 'missed' ? { minutes: reply.minutes ?? Math.round(ROOM_REPLY_TIMEOUT_MS / 60000) } : {}),
@@ -282,14 +282,14 @@ function legacyNoticeRecord(reply, time) {
   }
   if (reply.kind === 'folder') {
     return {
-      who: 'DS Bot', kind: 'notice', reason: 'folder',
+      who: 'DK Bots', kind: 'notice', reason: 'folder',
       ...(reply.path ? { path: reply.path } : {}),
       ...(reply.text !== undefined ? { text: reply.text } : {}),
       ...time,
     }
   }
   return {
-    who: 'DS Bot', kind: 'notice', reason: reply.kind,
+    who: 'DK Bots', kind: 'notice', reason: reply.kind,
     ...(reply.name ? { names: [reply.name] } : {}),
     ...(botId ? { about: botId } : {}),
     ...(reply.text !== undefined ? { text: reply.text } : {}),
@@ -822,7 +822,7 @@ export function install(rt) {
     const text = unsavedNotice(error)
     if (toldUnsaved(room, text)) return
     try {
-      say(room, { who: 'DS Bot', kind: 'notice', reason: 'unsaved', text })
+      say(room, { who: 'DK Bots', kind: 'notice', reason: 'unsaved', text })
     } catch {}
   }
   // A line the book did not keep calls nobody: the caller hears the rejection (and closes its
@@ -966,7 +966,7 @@ export function install(rt) {
         && (rt.ledger?.records?.(book) ?? []).some(r => r?.kind === 'notice' && r?.reason === 'unverifiable' && r?.targetSeq === seq)
       if (!alreadyNoted && rt.readOnly?.() === undefined && !disposed && !rt.deletingRooms?.has(room.id)) {
         say(room, {
-          who: 'DS Bot',
+          who: 'DK Bots',
           kind: 'notice',
           reason: 'unverifiable',
           targetSeq: seq,
@@ -4064,7 +4064,7 @@ export function install(rt) {
 
   const noteFailure = (room, member, failure) => {
     const { code, status, requestId, message } = failure
-    say(room, { who: 'DS Bot', kind: 'notice', reason: 'failed', names: [member.name], about: member.id, detail: failureLine(failure), code, ...(status ? { status } : {}), ...(requestId ? { requestId } : {}), message })
+    say(room, { who: 'DK Bots', kind: 'notice', reason: 'failed', names: [member.name], about: member.id, detail: failureLine(failure), code, ...(status ? { status } : {}), ...(requestId ? { requestId } : {}), message })
   }
   const noteGroupFailure = (roomId, botId, failure) => {
     const room = rt.roomOf(roomId)
@@ -4077,7 +4077,7 @@ export function install(rt) {
       return true
     }
     const text = String(failure?.message ?? failure?.detail ?? failure?.code ?? 'Group conversation part rollover failed').slice(0, 300)
-    say(room, { who: 'DS Bot', kind: 'notice', reason: 'unsaved', text })
+    say(room, { who: 'DK Bots', kind: 'notice', reason: 'unsaved', text })
     void rt.save().catch(() => {})
     return true
   }
@@ -4095,7 +4095,7 @@ export function install(rt) {
     const summary = `subagent ended (${reason})${cleanClosing ? `: ${cleanClosing}` : ''}`
     const detail = cleanHelper ? `${cleanHelper} — ${summary}` : summary
     say(room, {
-      who: 'DS Bot',
+      who: 'DK Bots',
       kind: 'notice',
       reason: 'helper-failed',
       names: [member.name],
@@ -4112,7 +4112,7 @@ export function install(rt) {
     const room = rt.roomOf(roomId)
     if (room === undefined || folder === undefined || room.workDir !== folder || room.folderNotice === folder) return
     room.folderNotice = folder
-    say(room, { who: 'DS Bot', kind: 'notice', reason: 'folder', path: folder })
+    say(room, { who: 'DK Bots', kind: 'notice', reason: 'folder', path: folder })
     await rt.save()
   }
   rt.roomFolderNotice = roomFolderNotice
@@ -5180,7 +5180,7 @@ export function install(rt) {
       const fromBot = callerId ? rt.botOf(callerId) : undefined
       const toBot = calleeId ? rt.botOf(calleeId) : rt.botOf(work.botId)
       say(room, {
-        who: 'DS Bot',
+        who: 'DK Bots',
         kind: 'notice',
         reason: 'paused',
         cause: 'no_progress',
@@ -7894,7 +7894,7 @@ export function install(rt) {
     const alone = round.soleAdmin !== undefined && round.slots.find(slot => slot.id === round.soleAdmin.id)?.status === 'passed'
     const answered = round.slots.some(slot => slot.waitingSecret || ['posted', 'working', 'waiting-approval', 'waiting-answer'].includes(slot.status))
     if (alone && !answered) {
-      say(room, { who: 'DS Bot', kind: 'notice', reason: 'admin-passed', names: [round.soleAdmin.name], about: round.soleAdmin.id })
+      say(room, { who: 'DK Bots', kind: 'notice', reason: 'admin-passed', names: [round.soleAdmin.name], about: round.soleAdmin.id })
       await rt.save()
     }
   }
@@ -8075,7 +8075,7 @@ export function install(rt) {
       round.passed.push(member.name)
       if (changes !== undefined) say(room, { who: member.name, botId: member.id, kind: 'done', text: '', changes })
       if (reply?.missed) {
-        say(room, { who: 'DS Bot', kind: 'notice', reason: 'missed', names: [member.name], about: member.id, minutes: Math.round(ROOM_REPLY_TIMEOUT_MS / 60000) })
+        say(room, { who: 'DK Bots', kind: 'notice', reason: 'missed', names: [member.name], about: member.id, minutes: Math.round(ROOM_REPLY_TIMEOUT_MS / 60000) })
       }
     }
     // A result the admin asked for reports its goal task; a failed model call puts it back.
@@ -13761,7 +13761,7 @@ export function install(rt) {
       const declared = new Set((options.tools ?? []).map(tool => tool.name))
       if (!declared.has('group_relay') && !declared.has('run_code')) {
         rt.warn('ds-bot: group %s cannot relay: group_relay is not available in its Session', room.name)
-        const text = 'This group could not pass the message on: its relay tool is not available. Restart DS Bot; if it keeps happening, report it.'
+        const text = 'This group could not pass the message on: its relay tool is not available. Restart DK Bots; if it keeps happening, report it.'
         yield { type: 'block-start', index: 0, blockType: 'text' }
         yield { type: 'text-delta', index: 0, text }
         yield { type: 'block-end', index: 0, block: { type: 'text', text } }

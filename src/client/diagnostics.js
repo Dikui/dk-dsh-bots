@@ -88,7 +88,7 @@ const FAILURES = {
   MALFORMED_RESPONSE: 'The model returned an unreadable reply',
   INVALID_REPLAY_STATE: 'The conversation history could not be replayed',
   INVALID_CONFIG: 'The model configuration is invalid',
-  CLIENT_UPGRADE_REQUIRED: 'DS Bot needs to be updated to use this model service',
+  CLIENT_UPGRADE_REQUIRED: 'DK Bots needs to be updated to use this model service',
   TIMEOUT: 'The model took too long to answer',
   TRANSPORT: 'Could not reach the model service',
   INTERRUPTED: 'DeepSeek Harness stopped before this turn finished',
@@ -235,8 +235,8 @@ export function failureLabelWithStatus(code, status, message) {
 // GitHub refuses very long addresses; past this the diagnostics go by the clipboard.
 const URL_LIMIT = 7000
 export const WHAT_MAX = 2000
-const PASTE_NOTE = 'DS Bot copied the diagnostics to the clipboard. Paste them here.'
-const REST_NOTE = 'The recent errors do not fit in the link. DS Bot copied the diagnostics to the clipboard: paste them below this line.'
+const PASTE_NOTE = 'DK Bots copied the diagnostics to the clipboard. Paste them here.'
+const REST_NOTE = 'The recent errors do not fit in the link. DK Bots copied the diagnostics to the clipboard: paste them below this line.'
 
 export function issueUrl(base, { what = '', diagnostics }) {
   const text = what.trim().slice(0, WHAT_MAX)

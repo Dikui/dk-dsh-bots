@@ -35,12 +35,12 @@ function buildCommands(logPath) {
 function buildGuidance({ logPath, status, repairable, violationSummary, checkCommand, recoveryCommand }) {
   const detail = violationSummary && violationSummary !== 'none' ? ` (${violationSummary})` : ''
   if (repairable) {
-    return `Session log is corrupt${detail} and quarantined read-only; original data was not modified. Quit DS Bot, keep a backup of ${logPath ?? 'the session log'}, and run: ${recoveryCommand} (or inspect all violations with: ${checkCommand}).`
+    return `Session log is corrupt${detail} and quarantined read-only; original data was not modified. Quit DK Bots, keep a backup of ${logPath ?? 'the session log'}, and run: ${recoveryCommand} (or inspect all violations with: ${checkCommand}).`
   }
   if (status === 'unrepairable' || status === 'parse-error') {
     return `Session log is corrupt${detail} and quarantined read-only; original data was not modified. Inspect all violations with: ${checkCommand}.`
   }
-  return `Session log is corrupt${detail} and quarantined read-only; original data was not modified. Run ${checkCommand} or ${recoveryCommand} offline after quitting DS Bot.`
+  return `Session log is corrupt${detail} and quarantined read-only; original data was not modified. Run ${checkCommand} or ${recoveryCommand} offline after quitting DK Bots.`
 }
 
 export function install(rt) {

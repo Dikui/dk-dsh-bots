@@ -693,7 +693,7 @@ export function claimLines(claims) {
     lines.push({
       kind: 'inProgress',
       text: t('No background work detected'),
-      detail: t('DS Bot has no recorded tool call or active background task for this reply.'),
+      detail: t('DK Bots has no recorded tool call or active background task for this reply.'),
     })
   }
   for (const path of claims.missingFiles ?? []) lines.push({ kind: 'file', text: t('File not found: {path}', { path }) })
@@ -2184,7 +2184,7 @@ function groupFailureHint(code) {
     case 'LOCAL_AGENT_MISSING':
     case 'LOCAL_AGENT_SIGNIN':
     case 'LOCAL_AGENT_MODE': return t('Check its local agent settings or switch its model.')
-    case 'CLIENT_UPGRADE_REQUIRED': return t('Update DS Bot to use this model service.')
+    case 'CLIENT_UPGRADE_REQUIRED': return t('Update DK Bots to use this model service.')
     default: return t('Switch its model or ask it to go on.')
   }
 }

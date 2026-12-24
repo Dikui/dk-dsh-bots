@@ -4,7 +4,7 @@ import { botHeader } from './bot-model-routes.js'
 import { assembleLlmStream } from './models.js'
 import { clip, textOf } from './text.js'
 
-export const RESTART_ERROR = 'DS Bot restarted before this answer finished.'
+export const RESTART_ERROR = 'DK Bots restarted before this answer finished.'
 export const TOOL_ERROR = 'The model called a tool again after being told not to, so this aside was not answered.'
 export const EMPTY_ERROR = 'The model wrote nothing.'
 

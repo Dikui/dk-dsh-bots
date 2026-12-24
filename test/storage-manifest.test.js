@@ -245,15 +245,15 @@ test('host-guard.js derives host protection lists from storage-manifest.js and p
 
   const blockedPhone = await runRead(join(home, 'phone.json'))
   assert.equal(blockedPhone.ran, false, '<home>/phone.json must be blocked')
-  assert.match(blockedPhone.error, /cannot read or modify DS Bot host state/i)
+  assert.match(blockedPhone.error, /cannot read or modify DK Bots host state/i)
   const blockedKillList = await runRead(join(home, 'plugin-kill-list.json'))
   assert.equal(blockedKillList.ran, false, '<home>/plugin-kill-list.json must be blocked')
-  assert.match(blockedKillList.error, /cannot read or modify DS Bot host state/i)
+  assert.match(blockedKillList.error, /cannot read or modify DK Bots host state/i)
   mkdirSync(join(home, 'chat-tails'), { recursive: true })
   writeFileSync(join(home, 'chat-tails', 'b2.json'), '{"session":"b2","lastAt":1,"preview":"private preview"}')
   const blockedTail = await runRead(join(home, 'chat-tails', 'b2.json'))
   assert.equal(blockedTail.ran, false, '<home>/chat-tails/<botId>.json must be blocked even in a default non-private team')
-  assert.match(blockedTail.error, /cannot read or modify DS Bot host state/i)
+  assert.match(blockedTail.error, /cannot read or modify DK Bots host state/i)
 
   // Connector credential stores are host-owned in every team: a Bot in a
   // default non-private team can never read the X connector's Grok CLI
@@ -262,10 +262,10 @@ test('host-guard.js derives host protection lists from storage-manifest.js and p
   writeFileSync(join(home, 'connectors', 'x', 'grok', 'auth.json'), '{"grok":{"key":"connector-session"}}')
   const blockedConnectorAuth = await runRead(join(home, 'connectors', 'x', 'grok', 'auth.json'))
   assert.equal(blockedConnectorAuth.ran, false, '<home>/connectors/x/grok/auth.json must be blocked in a non-private team')
-  assert.match(blockedConnectorAuth.error, /cannot read or modify DS Bot host state/i)
+  assert.match(blockedConnectorAuth.error, /cannot read or modify DK Bots host state/i)
   const blockedConnectorDir = await runRead(join(home, 'connectors', 'x'))
   assert.equal(blockedConnectorDir.ran, false, '<home>/connectors must be blocked in a non-private team')
-  assert.match(blockedConnectorDir.error, /cannot read or modify DS Bot host state/i)
+  assert.match(blockedConnectorDir.error, /cannot read or modify DK Bots host state/i)
 
   const allowedWorkspace = await runRead(join(workspace, 'phone.json'))
   assert.equal(allowedWorkspace.ran, true, `unrelated workspace phone.json must stay readable (got: ${allowedWorkspace.error})`)

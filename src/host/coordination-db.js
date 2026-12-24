@@ -125,8 +125,8 @@ const isCorruptSqliteError = error =>
 // A database written by a newer DS Bot cannot be read by this one: the schema only moves forward.
 // Say so where the reader can act on it — the schema number alone leaves them stuck.
 const schemaNewerMessage = (version, dbPath) => [
-  `Coordination database ${dbPath} was written by a newer DS Bot (schema version ${version}; this one supports ${SCHEMA_VERSION}).`,
-  `Run the DS Bot version that wrote it, or upgrade to the latest one. Otherwise stop DS Bot and move ${basename(dbPath)} aside — together with its -wal, -shm and -journal files if they exist — then start again.`,
+  `Coordination database ${dbPath} was written by a newer DK Bots (schema version ${version}; this one supports ${SCHEMA_VERSION}).`,
+  `Run the DK Bots version that wrote it, or upgrade to the latest one. Otherwise stop DK Bots and move ${basename(dbPath)} aside — together with its -wal, -shm and -journal files if they exist — then start again.`,
   'Moving them aside loses coordination history (works, calls, queues); Bots, chats and settings stay. Nothing is deleted automatically.',
 ].join(' ')
 const isFatalCorruptError = error =>

@@ -41,8 +41,8 @@ test('a newer schema names the way out in both guards (#2911)', () => {
     assert.equal(error.code, 'coordination/schema_newer')
     assert.deepEqual(error.details, { version: SCHEMA_VERSION + 1, supported: SCHEMA_VERSION })
     // What is wrong, and the two ways out — with no data loss the reader did not ask for.
-    assert.match(error.message, /newer DS Bot/, 'names the cause')
-    assert.match(error.message, /Run the DS Bot version that wrote it/, 'offers the upgrade')
+    assert.match(error.message, /newer DK Bots/, 'names the cause')
+    assert.match(error.message, /Run the DK Bots version that wrote it/, 'offers the upgrade')
     assert.match(error.message, /move coordination\.sqlite aside — together with its -wal, -shm and -journal files if they exist/, 'names every file to move')
     assert.match(error.message, /coordination history/, 'says what moving them aside costs')
     assert.match(error.message, /Nothing is deleted automatically/, 'promises no silent data loss')

@@ -10,7 +10,7 @@ import { NEW_PART_ALIASES, parseNewPartLine } from './new-part-syntax.js'
 export { NEW_PART_ALIASES, parseNewPartLine }
 export const NEW_PART_SOURCE = 'ds-bot-new-part'
 
-const LOADING_REFUSAL = 'DS Bot is still loading this chat.'
+const LOADING_REFUSAL = 'DK Bots is still loading this chat.'
 const ATTACHMENT_REFUSAL = '/new-part does not take attachments.'
 const OLDER_PART_REFUSAL = 'Open the current part to start a new part.'
 const DM_ARGS_REFUSAL = 'Use /new-part with no arguments in a direct chat.'

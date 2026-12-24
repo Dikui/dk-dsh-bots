@@ -169,7 +169,7 @@ export function install(rt) {
       '## Your extra folders',
       `Besides your working folder, you also work in ${extras.length === 1 ? 'this folder' : 'these folders'}:`,
       ...extras.map(dir => `- ${dir}`),
-      `Use full paths for files there. When the sandbox denies a ${fileTools} there, retry that exact call once with sandbox_permissions "danger-full-access" and a justification: DS Bot approves it for these folders without asking the user. A shell command that changes files there asks the user, so change those files with the file tools.${workingDirHint}`,
+      `Use full paths for files there. When the sandbox denies a ${fileTools} there, retry that exact call once with sandbox_permissions "danger-full-access" and a justification: DK Bots approves it for these folders without asking the user. A shell command that changes files there asks the user, so change those files with the file tools.${workingDirHint}`,
       ...(patchParserAvailable ? [] : ['This DSH version has no public patch parser, so apply_patch escalations still ask the user.']),
     ].join('\n')
   }

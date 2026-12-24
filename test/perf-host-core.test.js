@@ -165,7 +165,7 @@ test('store.js coalesces queued saves, rejects coalesced required:true on READ_O
   const nonRequired = rt.save({ required: false })
   const requiredCoalesced = rt.save({ required: true })
   await nonRequired
-  await assert.rejects(() => requiredCoalesced, /cannot save the Bot team.*newer DS Bot/)
+  await assert.rejects(() => requiredCoalesced, /cannot save the Bot team.*newer DK Bots/)
 
   // Restore a valid v1 state owned by another host to verify read-only refresh behavior.
   writeFileSync(lockPath, JSON.stringify({ pid: process.pid + 999_999, host: 'other-host', at: Date.now() }))
@@ -847,14 +847,14 @@ test('host-guard.js catches newly created/redirected symlinks without bumping st
   // Host guard MUST catch it immediately via live realpath resolution.
   symlinkSync(guardedDir, symlinkAlias)
   const blockedViaSymlink = await callRead(join(symlinkAlias, 'token.json'))
-  assert.match(String(blockedViaSymlink), /DS Bot host state|secret store|credential/, 'symlink into host-protected dir must be blocked without revision bump')
+  assert.match(String(blockedViaSymlink), /DK Bots host state|secret store|credential/, 'symlink into host-protected dir must be blocked without revision bump')
 
   // 3. Replace guardedDir itself with a symlink pointing to realSecretTarget WITHOUT bumping state.revision!
   // Reading realSecretTarget directly MUST be blocked because hostProtectedSet resolves live realpath!
   rmSync(guardedDir, { recursive: true, force: true })
   symlinkSync(realSecretTarget, guardedDir)
   const blockedTarget = await callRead(join(realSecretTarget, 'vault.txt'))
-  assert.match(String(blockedTarget), /DS Bot host state|secret store|credential/, 'redirected host-protected dir symlink target must be blocked without revision bump')
+  assert.match(String(blockedTarget), /DK Bots host state|secret store|credential/, 'redirected host-protected dir symlink target must be blocked without revision bump')
 
   // 4. Per-call memo deduplication: a `glob` call checking both `path` and `pattern` resolves
   // protected host sets ONCE per call instead of twice!

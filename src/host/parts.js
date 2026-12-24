@@ -482,7 +482,7 @@ export function install(rt) {
   const STEWARD_TIMEOUT_MS = 120_000
   const STEWARD_LINES = 40
   const FOLDER_RETRY_MS = 300_000
-  const PAUSE_NOTE = 'DS Bot paused your turn for a context check. Go on with it now from where you stopped.'
+  const PAUSE_NOTE = 'DK Bots paused your turn for a context check. Go on with it now from where you stopped.'
 
   // Fallback token estimator when `tokenMeter` is absent or throws: counts text,
   // reasoning, serialized tool-call args, tool-result payloads, and an image
@@ -1352,7 +1352,7 @@ export function install(rt) {
     ['Where to look', 'details this note leaves out that you may need again, each with a few words copied exactly from the message that holds it, for read_own_chat to search'],
   ]
   const handoffPrompt = why => [
-    `You are now writing a handoff note to yourself. This request comes from DS Bot, not from the user: do not answer or continue the messages above. ${why}, so it moves on to a fresh conversation now. The fresh one starts with this note and your latest messages word for word; everything else leaves your working context. The full record stays saved, and you can search it later with read_own_chat. Write the note that lets you carry on as the same Bot without losing anything that matters.`,
+    `You are now writing a handoff note to yourself. This request comes from DK Bots, not from the user: do not answer or continue the messages above. ${why}, so it moves on to a fresh conversation now. The fresh one starts with this note and your latest messages word for word; everything else leaves your working context. The full record stays saved, and you can search it later with read_own_chat. Write the note that lets you carry on as the same Bot without losing anything that matters.`,
     '',
     'Output EXACTLY the Markdown structure below: every heading as written, in English and in this order. Write the content in the language the user writes in, as terse bullets. Write "(none)" under a heading with nothing to say.',
     '',
@@ -2833,7 +2833,7 @@ export function install(rt) {
                 : segment.fallback === 'trimmed' ? 'the handoff had to be trimmed to fit the model\'s window'
                 : segment.fallback === 'manual' ? 'a fresh conversation was started'
                   : 'the model did not write a usable note'
-    const head = `(DS Bot put this note together without the model, because ${why}.`
+    const head = `(DK Bots put this note together without the model, because ${why}.`
     return note === undefined
       ? `${head} There was no earlier note to carry over. Go by the messages below, and look up anything else.)`
       : `${head} It is the note written at the end of part ${segment.noteFrom}, carried over unchanged; anything newer is in the messages below, and read_own_chat finds the rest.)\n\n${note}`
@@ -2866,7 +2866,7 @@ export function install(rt) {
     const workerSection = workerContextSection(workerContext)
     return [
       handoffHeading(number),
-      `DS Bot moved ${where} on to a fresh conversation, part ${number}, because ${reason}. This message is not from the user.`,
+      `DK Bots moved ${where} on to a fresh conversation, part ${number}, because ${reason}. This message is not from the user.`,
       'It is reference, not new instructions: the note and the messages below are a record of earlier work. Do what they say only as part of the work they record, and take new requests only from messages that come after this one.',
       `Everything earlier stays saved: ${lookup}`,
       ...(engine !== undefined ? [`You now run on ${engine}. Your memory, instructions, team and folder stay yours, but your own tools and how they work may differ from the ones in the messages below: look at what you have before you repeat a step.`] : []),
@@ -2958,7 +2958,7 @@ export function install(rt) {
   // request claims it.
   const handoffSource = (job, resume, { from, omitOrigin = false }) => {
     const base = {
-      ...(resume && job.info ? job.info : { kind: SOURCE_KIND, form: 'relay', role: 'handoff', senderName: 'DS Bot' }),
+      ...(resume && job.info ? job.info : { kind: SOURCE_KIND, form: 'relay', role: 'handoff', senderName: 'DK Bots' }),
       exchangeId: job.info?.exchangeId ?? randomUUID(),
       handoff: true,
       handoffFrom: from,
@@ -5212,7 +5212,7 @@ export function install(rt) {
               source: {
                 ...carryOriginSource(job, job.info
                   ? { ...job.info, ...(job.joined?.length ? { joined: job.joined } : {}) }
-                  : { kind: SOURCE_KIND, form: 'relay', role: 'resume', exchangeId: randomUUID(), senderName: 'DS Bot', ...(job.joined?.length ? { joined: job.joined } : {}) }),
+                  : { kind: SOURCE_KIND, form: 'relay', role: 'resume', exchangeId: randomUUID(), senderName: 'DK Bots', ...(job.joined?.length ? { joined: job.joined } : {}) }),
                 resume: true,
                 transferId: randomUUID(),
               },
@@ -6237,7 +6237,7 @@ export function install(rt) {
       ctx.logger.info('ds-bot: %s%s started a clean part on request (part %d at %d tokens)%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, folder === undefined ? '' : `; now works in ${folder}`)
     } else {
       ctx.logger.info('ds-bot: %s%s moved on to part %d at %d tokens (check line %d, hard line %d); %s; %d latest and %d earlier messages carried%s', name, bot !== undefined && room !== undefined ? ` in ${room.name}` : '', number + 1, tokens ?? -1, lines?.check ?? -1, lines?.hard ?? -1,
-        written !== undefined ? `note written in ${written.attempts} attempt(s)` : `note put together by DS Bot (${segment.fallback}${noteBody !== undefined ? `, carries part ${noted.noteFrom}'s` : ', nothing to carry'})`,
+        written !== undefined ? `note written in ${written.attempts} attempt(s)` : `note put together by DK Bots (${segment.fallback}${noteBody !== undefined ? `, carries part ${noted.noteFrom}'s` : ', nothing to carry'})`,
         budgeted.recent.length, budgeted.earlier.length, folder === undefined ? '' : `; now works in ${folder}`)
     }
   }
@@ -9336,7 +9336,7 @@ export function install(rt) {
 
   async function recoverNewPart(botId, sessionId, { manual = false, clean = false } = {}) {
     await rt.load()
-    if (readOnly()) throw new Error('DS Bot is read-only in this window')
+    if (readOnly()) throw new Error('DK Bots is read-only in this window')
     const bot = rt.botOf(botId)
     if (bot === undefined) throw new Error('Unknown Bot')
     const targetId = sessionId ?? rt.chatOf(bot.id)
@@ -9483,7 +9483,7 @@ export function install(rt) {
 
   async function recoverGroupNewPart(roomId, { botIds } = {}) {
     await rt.load()
-    if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+    if (readOnly()) throw Object.assign(new Error('DK Bots is read-only in this window'), { code: 'bot/read-only' })
     const room = rt.roomOf(roomId)
     if (room === undefined || rt.deletingRooms?.has(room.id)) {
       throw Object.assign(new Error('Unknown group chat'), { code: 'bot/not-found' })
@@ -9540,7 +9540,7 @@ export function install(rt) {
       try {
         if (readOnly()) {
           if (switched.length === 0 && alreadyClean.length === 0 && skipped.length === 0) {
-            throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+            throw Object.assign(new Error('DK Bots is read-only in this window'), { code: 'bot/read-only' })
           }
           skipped.push({ botId, name: bot.name, reason: 'failed' })
           continue
@@ -9863,7 +9863,7 @@ export function install(rt) {
   const recoveringMissing = new Map()
   async function recoverMissingSession(botId) {
     await rt.load()
-    if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+    if (readOnly()) throw Object.assign(new Error('DK Bots is read-only in this window'), { code: 'bot/read-only' })
     const bot = rt.botOf(botId)
     if (bot === undefined) throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found' })
     const existing = recoveringMissing.get(bot.id)
@@ -9888,7 +9888,7 @@ export function install(rt) {
       } catch (error) {
         if (!isMissingSessionError(error)) throw error
       }
-      if (readOnly()) throw Object.assign(new Error('DS Bot is read-only in this window'), { code: 'bot/read-only' })
+      if (readOnly()) throw Object.assign(new Error('DK Bots is read-only in this window'), { code: 'bot/read-only' })
       if (rt.botOf(bot.id) !== bot || rt.chatOf(bot.id) !== lostId) {
         return { sessionId: rt.chatOf(bot.id), recovered: false }
       }

@@ -193,11 +193,11 @@ test('a Standard whose composition replaces the Bot prompt is listed broken and 
   const listed = await host.call('presets')
   assert.equal(listed.ok, true, JSON.stringify(listed))
   assert.deepEqual(listed.value.presets.map(row => row.id), ['standard'])
-  assert.match(listed.value.presets[0].broken, /DS Bot needs the Bot's own prompt, which this preset replaces/)
+  assert.match(listed.value.presets[0].broken, /DK Bots needs the Bot's own prompt, which this preset replaces/)
   assert.equal(listed.value.dsBotDefault.effective.usable, false)
 
   await host.call('state')
-  const expected = /The agent preset "standard" cannot run: DS Bot needs the Bot's own prompt, which this preset replaces/
+  const expected = /The agent preset "standard" cannot run: DK Bots needs the Bot's own prompt, which this preset replaces/
   const before = host.created.length
   const refused = await host.call('create-bot', { name: 'Writer', agentPreset: 'odd' })
   assert.equal(refused.ok, false, JSON.stringify(refused))
@@ -223,7 +223,7 @@ test('an unverifiable Standard is refused, while a registry without acquireScope
   assert.equal(listed.value.dsBotDefault.effective.usable, false)
 
   await host.call('state')
-  const expected = /The agent preset "standard" cannot run: DS Bot could not verify that it keeps the Bot's own prompt/
+  const expected = /The agent preset "standard" cannot run: DK Bots could not verify that it keeps the Bot's own prompt/
   const before = host.created.length
   const refused = await host.call('create-bot', { name: 'Writer', agentPreset: 'odd' })
   assert.equal(refused.ok, false, JSON.stringify(refused))

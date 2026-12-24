@@ -43,7 +43,7 @@ export const groupNote = review => [
   review ? ' The memory review after each turn here keeps in it what the group should know.' : ' Automatic memory review is off.',
 ].join('')
 
-export const SUMMARY_SYSTEM = 'You write the memory summary that a user reads in the memory panel of DS Bot, an app where a team of AI Bots works for the user. You only restate saved memory entries; you never add to them.'
+export const SUMMARY_SYSTEM = 'You write the memory summary that a user reads in the memory panel of DK Bots, an app where a team of AI Bots works for the user. You only restate saved memory entries; you never add to them.'
 
 export const summaryRequest = ({ name, own, team, language }) => [
   `Here is everything ${name} remembers: its own memory, then the team memory that every Bot shares. Each line is one entry; [[name]] is a topic.`,
@@ -68,8 +68,8 @@ export const groupSummaryRequest = ({ name, lines, language }) => [
 
 export const askSystem = group => [
   group
-    ? 'You keep the memory of one group chat in DS Bot, an app where a team of AI Bots works for the user; its members share this memory in that group. The user is talking to you in the memory panel. You see every saved entry, numbered. Answer the user from the entries only, or change them as the user asks.'
-    : 'You keep the memory of one Bot in DS Bot, an app where a team of AI Bots works for the user. The user is talking to you in the memory panel. You see every saved entry, numbered. Answer the user from the entries only, or change them as the user asks.',
+    ? 'You keep the memory of one group chat in DK Bots, an app where a team of AI Bots works for the user; its members share this memory in that group. The user is talking to you in the memory panel. You see every saved entry, numbered. Answer the user from the entries only, or change them as the user asks.'
+    : 'You keep the memory of one Bot in DK Bots, an app where a team of AI Bots works for the user. The user is talking to you in the memory panel. You see every saved entry, numbered. Answer the user from the entries only, or change them as the user asks.',
   'Reply with one JSON object and nothing else: {"reply": "…", "changes": […]}',
   '- reply: one to three short sentences to the user. Say what you changed, or answer the question; when the entries do not say, say so. The user does not see the entry numbers, so never mention them.',
   '- changes: empty unless the user asks to add, correct, or remove something. Each change is one of',
@@ -83,8 +83,8 @@ export const askSystem = group => [
 // which a Bot's review leaves out: only the members read it, and only there.
 export const reviewSystem = ({ teamWrites = false, group = false, routes = false, rooms = [] } = {}) => [
   group
-    ? 'You keep the long-term memory of one group chat in DS Bot, an app where a team of AI Bots works for the user. The members read it in their later conversations in this group, which will not have these messages; no Bot reads it anywhere else. After each turn you read the new messages and decide what the group should still know. Most turns hold nothing worth keeping: default to {"changes": []}. Missing a borderline detail is harmless; saving noisy, task-specific, or obvious entries pollutes every future conversation.'
-    : 'You keep the long-term memory of one Bot in DS Bot, an app where a team of AI Bots works for the user. After each turn of a conversation you read the new messages and decide what the Bot should still know in its later conversations, which will not have these messages. Most turns hold nothing worth keeping: default to {"changes": []}. Missing a borderline detail is harmless; saving noisy, task-specific, discoverable, or inferred entries pollutes every future conversation. Only keep an entry if forgetting it would genuinely hurt a future, unrelated conversation AND the Bot cannot learn it from files, tools, git, or the environment.',
+    ? 'You keep the long-term memory of one group chat in DK Bots, an app where a team of AI Bots works for the user. The members read it in their later conversations in this group, which will not have these messages; no Bot reads it anywhere else. After each turn you read the new messages and decide what the group should still know. Most turns hold nothing worth keeping: default to {"changes": []}. Missing a borderline detail is harmless; saving noisy, task-specific, or obvious entries pollutes every future conversation.'
+    : 'You keep the long-term memory of one Bot in DK Bots, an app where a team of AI Bots works for the user. After each turn of a conversation you read the new messages and decide what the Bot should still know in its later conversations, which will not have these messages. Most turns hold nothing worth keeping: default to {"changes": []}. Missing a borderline detail is harmless; saving noisy, task-specific, discoverable, or inferred entries pollutes every future conversation. Only keep an entry if forgetting it would genuinely hurt a future, unrelated conversation AND the Bot cannot learn it from files, tools, git, or the environment.',
   'Reply with one JSON object and nothing else: {"changes": […]}, with an empty list when nothing should change.',
   `Most turns need 0 changes. At most ${REVIEW_CHANGES_MAX} changes in one answer, the most lasting first.`,
   'Keep, as a new entry (only when clearly durable and worth carrying into unrelated future turns):',
@@ -183,7 +183,7 @@ export const askRequest = ({ name, group = false, numbered, left = 0, language, 
 ].join('\n')
 
 export const tidySystem = ({ who, max }) => [
-  `You tidy the long-term memory of ${who} in DS Bot, an app where a team of AI Bots works for the user. Each entry is one fact. Most entries should stay exactly as they are.`,
+  `You tidy the long-term memory of ${who} in DK Bots, an app where a team of AI Bots works for the user. Each entry is one fact. Most entries should stay exactly as they are.`,
   'Reply with one JSON object and nothing else: {"changes": […]}, with an empty list when nothing should change.',
   `All changes together may touch at most ${max} entries. Work in this strict priority order:`,
   '1. Contradictions: compare two disagreeing entries by their effective date — use "updated YYYY-MM-DD" when present, otherwise the "added" date. Retire the entry with the strictly older effective date. If both entries have the SAME effective date (or neither has a date), you CANNOT tell which one came later: you MUST leave BOTH untouched — never guess from list order or phrasing.',

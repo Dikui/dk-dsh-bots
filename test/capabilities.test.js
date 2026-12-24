@@ -672,7 +672,7 @@ test('capability tool descriptions and attach results explain approval', async t
     { name: 'blocked' },
     { agent: { id: 'worker' } },
   )
-  assert.ok(attached.endsWith(' The user must allow blocked in DS Bot settings before it can work.'))
+  assert.ok(attached.endsWith(' The user must allow blocked in DK Bots settings before it can work.'))
 })
 
 test('a deleted Bot drops only a pending local MCP it alone asked for', async t => {
@@ -1164,7 +1164,7 @@ test('built-in Catalog skills stay off until a Bot gets them in catalog mode and
   await rt.reconcileCapabilities()
   assert.equal(skills.get('chief').size, 0)
   await ctx.listeners.get('session/event').find(listener => listener.name === 'finishFeaturePacks')(chief.session, { type: 'turn/end' })
-  assert.match(render('chief'), /# Feature packs\n- verified-work: DS Bot verification practices/)
+  assert.match(render('chief'), /# Feature packs\n- verified-work: DK Bots verification practices/)
   const loaded = await rt.usePack('chief', 'verified-work')
   for (const name of names) assert.match(loaded, new RegExp(`${name}: ready`))
   assert.deepEqual([...skills.get('chief').keys()].sort(), names)

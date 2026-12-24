@@ -414,7 +414,7 @@ export function install(rt) {
       return { problem: 'it looks like it holds a secret' }
     }
     if (Object.hasOwn(BUILTIN_CAPABILITIES, name)) {
-      return { problem: `${name} is a built-in DS Bot capability` }
+      return { problem: `${name} is a built-in DK Bots capability` }
     }
     if (isSkillDeclined(bot.id, { name, topic: fallbackTopic })) {
       return { problem: `${name} was previously declined` }
@@ -716,7 +716,7 @@ export function install(rt) {
     if (bot === undefined) throw new Error('The Bot that learned this skill is gone')
     const name = validateCapabilityName(proposal.name)
     if (Object.hasOwn(BUILTIN_CAPABILITIES, name)) {
-      throw new Error(`${name} is a built-in DS Bot capability`)
+      throw new Error(`${name} is a built-in DK Bots capability`)
     }
     if (containsSecret(name) || containsSecret(proposal.description) || containsSecret(proposal.content) || containsSecret(proposal.why)) {
       throw new Error('This skill proposal looks like it holds a secret')

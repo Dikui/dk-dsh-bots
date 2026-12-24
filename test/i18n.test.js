@@ -298,8 +298,8 @@ test('user-facing host errors translate across all non-English locales', () => {
     'Theme light.bg must be a #rrggbb color',
     // channel.js & roster.js
     'An agent preset must be named by its id',
-    'The agent preset "research" cannot be used for a Bot: DS Bot needs the Bot\'s own prompt, which this preset replaces. Pick another preset in the Bot\'s settings.',
-    'The default agent preset "research" cannot be used for a Bot: DS Bot needs the Bot\'s own prompt, which this preset replaces. Choose a preset for the Bot in its settings.',
+    'The agent preset "research" cannot be used for a Bot: DK Bots needs the Bot\'s own prompt, which this preset replaces. Pick another preset in the Bot\'s settings.',
+    'The default agent preset "research" cannot be used for a Bot: DK Bots needs the Bot\'s own prompt, which this preset replaces. Choose a preset for the Bot in its settings.',
     'The agent preset "research" of Writer cannot run a Bot in this DeepSeek Harness, so it keeps the preset its running conversations were made with. Pick another preset in the Bot\'s settings.',
     'This message is no longer kept',
     'No file named',
@@ -308,7 +308,7 @@ test('user-facing host errors translate across all non-English locales', () => {
     'Nothing to send',
     'This question is no longer open',
     'This view is no longer open',
-    'This is not a photo DS Bot can send',
+    'This is not a photo DK Bots can send',
     'A photo did not arrive. Send it again.',
     'Nothing to delete',
     'Bot browsers are off on this host',
@@ -409,7 +409,7 @@ test('user-facing host errors translate across all non-English locales', () => {
     'A skill named my-skill exists now',
     'System permissions are not available here',
     'This host keeps no Bot data folder, so it has no avatar library.',
-    'DS Bot is shutting down',
+    'DK Bots is shutting down',
   ]
   const mock = fakeLocale('zh')
   const off = installLocale(mock)

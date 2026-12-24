@@ -415,7 +415,7 @@ for (const scenario of [
     name: 'incompatible',
     presets: [{ id: 'standard', name: 'Standard' }, { id: 'research', name: 'Research' }],
     incompatible: true,
-    error: /The agent preset "standard" cannot run: DS Bot needs the Bot's own prompt, which this preset replaces/,
+    error: /The agent preset "standard" cannot run: DK Bots needs the Bot's own prompt, which this preset replaces/,
   },
 ]) test(`a ${scenario.name} Standard throws at creation with a registry and leaves no Bot or Session`, async (t) => {
   const host = start({ presets: scenario.presets })

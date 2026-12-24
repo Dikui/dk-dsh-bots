@@ -5436,7 +5436,7 @@ export function install(rt) {
     const args = exec.arguments ?? {}
     const name = exec.name
     const folder = () => rt.sessionFolder(exec.agent?.session ?? exec.agent)
-    const closedApi = () => new Error('Bots cannot read or modify DS Bot API token, audit, or telemetry consent files.')
+    const closedApi = () => new Error('Bots cannot read or modify DK Bots API token, audit, or telemetry consent files.')
     const cache = execCache ?? createExecCache()
     if (name in FILE_TOOLS) {
       const path = args[FILE_TOOLS[name]]
@@ -5611,7 +5611,7 @@ export function install(rt) {
     const args = exec.arguments ?? {}
     const name = exec.name
     const folder = () => rt.sessionFolder(exec.agent?.session ?? exec.agent)
-    const closedHost = () => new Error('Bots cannot read or modify DS Bot host state, secret store, credential, or database files.')
+    const closedHost = () => new Error('Bots cannot read or modify DK Bots host state, secret store, credential, or database files.')
     const cache = execCache ?? createExecCache()
     if (name in FILE_TOOLS) {
       const path = args[FILE_TOOLS[name]]
@@ -6391,10 +6391,10 @@ export function install(rt) {
       const baseDir = isAbsolute(expanded) ? undefined : base
       const keys = await spellings(expanded, memo, baseDir)
       if (matchesProtectedSet(keys, apiSet)) {
-        throw new Error('Bots cannot read or modify DS Bot API token, audit, or telemetry consent files.')
+        throw new Error('Bots cannot read or modify DK Bots API token, audit, or telemetry consent files.')
       }
       if (matchesProtectedSet(keys, hostSet)) {
-        throw new Error('Bots cannot read or modify DS Bot host state, secret store, credential, or database files.')
+        throw new Error('Bots cannot read or modify DK Bots host state, secret store, credential, or database files.')
       }
       if (spelledSecretRefs.length > 0) {
         const flats = keys.map(key => fold(normalizeSlashes(key)))

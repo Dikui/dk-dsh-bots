@@ -346,7 +346,7 @@ var init_zh = __esm({
       "Switch to classic Agent mode": "切换到经典 Agent 模式",
       "Bot mode": "Bot 模式",
       "Switch": "切换",
-      "Back to DS Bot": "返回 DS Bot",
+      "Back to DK Bots": "返回 DK Bots",
       "{model} is not available anymore. Pick another model for me.": "{model} 已经不可用了。给我换一个模型吧。",
       "Hi, I'm {name}. I don't have a model yet. How do you want to set one up?": "你好，我是 {name}。我还没有可用的模型。你想怎么配置？",
       "Hi, I'm {name}. Pick a model for me first. You can change it later in my details.": "你好，我是 {name}。先给我选一个模型吧，以后可以在我的详情里换。",
@@ -429,7 +429,7 @@ var init_zh = __esm({
       "HTTP status": "HTTP 状态码",
       "Request ID": "请求 ID",
       "Provider message": "原文",
-      "DS Bot": "DS Bot",
+      "DK Bots": "DK Bots",
       // Header
       "Message {name}": "给 {name} 发消息",
       Message: "发消息",
@@ -554,8 +554,8 @@ var init_zh = __esm({
       "This model is not available now. Pick another one.": "这个模型现在不可用，请换一个。",
       "Applies from the next message.": "从下一条消息开始生效。",
       // Agent preset: the harness preset a Bot's own sessions run on.
-      "DS Bot needs the Bot's own prompt, which this preset replaces": "这个预设会覆盖 Bot 的身份和指令，无法用于 Bot。",
-      "DS Bot could not verify that it keeps the Bot's own prompt": "无法确认这个预设是否保留 Bot 的身份和指令，请选择其他预设。",
+      "DK Bots needs the Bot's own prompt, which this preset replaces": "这个预设会覆盖 Bot 的身份和指令，无法用于 Bot。",
+      "DK Bots could not verify that it keeps the Bot's own prompt": "无法确认这个预设是否保留 Bot 的身份和指令，请选择其他预设。",
       Profile: "资料",
       Label: "角色标签",
       "Add a label": "添加标签",
@@ -805,7 +805,7 @@ var init_zh = __esm({
       "Yesterday {time}": "昨天 {time}",
       "Ran for {duration}": "本次用时 {duration}",
       "No background work detected": "未检测到后台任务",
-      "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot 未记录到这条回复的工具调用或正在运行的后台任务。",
+      "DK Bots has no recorded tool call or active background task for this reply.": "DK Bots 未记录到这条回复的工具调用或正在运行的后台任务。",
       "File not found: {path}": "文件不存在：{path}",
       "{tokens} tok · Cache hit {hit}%": "{tokens} tok · 缓存命中 {hit}%",
       "1 turn": "1 轮",
@@ -1049,7 +1049,7 @@ var init_zh = __esm({
       "Repeat the passphrase": "再输一次口令",
       "The passphrases do not match.": "两次输入的口令不一致。",
       "Turn on encryption": "开启加密",
-      "Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.": "密钥加密存放；DS Bot 运行期间解密后的值只在内存里。",
+      "Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.": "密钥加密存放；DK Bots 运行期间解密后的值只在内存里。",
       "Turn off encryption": "关闭加密",
       "Secrets are locked": "密钥已锁定",
       "Passphrase": "口令",
@@ -1290,7 +1290,7 @@ var init_zh = __esm({
       "The model returned an unreadable reply": "模型返回的内容无法解析",
       "The conversation history could not be replayed": "这段对话的历史记录无法重放",
       "The model configuration is invalid": "模型配置有误",
-      "DS Bot needs to be updated to use this model service": "需要更新 DS Bot 才能使用这个模型服务",
+      "DK Bots needs to be updated to use this model service": "需要更新 DK Bots 才能使用这个模型服务",
       "DeepSeek Harness stopped before this turn finished": "DeepSeek Harness 在本轮完成前停止了",
       "The team coordination service hit an error": "团队协调服务出错",
       "{name} stopped: {reason}. {hint}": "{name} 停下了：{reason}。{hint}",
@@ -1306,7 +1306,7 @@ var init_zh = __esm({
       "Wait a moment, then ask it to go on.": "稍等片刻后再让它继续。",
       "Ask it to go on, or switch its model.": "让它继续，或换个模型。",
       "Check its local agent settings or switch its model.": "请检查本地代理设置，或给它换个模型。",
-      "Update DS Bot to use this model service.": "请更新 DS Bot 后再使用这个模型服务。",
+      "Update DK Bots to use this model service.": "请更新 DK Bots 后再使用这个模型服务。",
       "Switch its model or ask it to go on.": "换个模型，或让它继续。",
       "Too many requests ({status}). Wait a moment, then try again.": "请求太频繁（{status}）。稍等片刻再重试。",
       "{provider} failed ({status}).": "{provider} 出错了（{status}）。",
@@ -1326,7 +1326,7 @@ var init_zh = __esm({
       "The connection closed before the model finished. Try again.": "模型还没答完连接就断开了。再试一次。",
       "The model returned an unreadable reply. Try again.": "模型返回的内容无法解析。再试一次。",
       "The model configuration is invalid. Check model settings or pick another model.": "模型配置有误。检查模型设置，或换个模型。",
-      "DS Bot needs to be updated to use this model service.": "需要更新 DS Bot 才能使用这个模型服务。",
+      "DK Bots needs to be updated to use this model service.": "需要更新 DK Bots 才能使用这个模型服务。",
       "The local agent is not available. Check its installation or pick another model.": "本地代理不可用。检查安装状态，或换个模型。",
       "The local agent needs a sign-in before it can run.": "本地代理需要先登录才能运行。",
       "The local agent is out of quota.": "本地代理额度已用尽。",
@@ -1414,9 +1414,9 @@ var init_zh = __esm({
       "Turn on scheduled tasks to run prompts automatically on a schedule.": "开启后，Bot 会按设定时间自动运行任务。",
       "Turn on scheduled tasks": "开启定时任务",
       "Turning on…": "正在开启…",
-      "Restart DS Bot for scheduled tasks to take effect.": "请重启 DS Bot 使定时任务生效。",
+      "Restart DK Bots for scheduled tasks to take effect.": "请重启 DK Bots 使定时任务生效。",
       "Scheduled tasks failed to start": "定时任务启动失败",
-      "Restart DS Bot, or refresh status after fixing the issue.": "请重启 DS Bot，或在排查后刷新状态。",
+      "Restart DK Bots, or refresh status after fixing the issue.": "请重启 DK Bots，或在排查后刷新状态。",
       "Refresh status": "刷新状态",
       "Starting scheduled tasks…": "正在启动定时任务…",
       "Scheduled tasks cannot be changed here.": "当前配置不允许在此修改定时任务。",
@@ -1702,7 +1702,7 @@ var init_zh = __esm({
       [/^The agent preset "(.+)" of (.+) cannot run a Bot in this DeepSeek Harness, so it keeps the preset its running conversations were made with\. Pick another preset in the Bot's settings\.$/, "$2 的 Agent 预设「$1」无法在当前 DeepSeek Harness 中运行 Bot，因此已有的对话会继续沿用创建时的预设。请在 Bot 设置里换一个预设。"],
       [/^Only the user can choose the agent preset of (.+)$/, "只有你能选择 $1 的 Agent 预设"],
       [/^Model (.+) is not available\. Available: (.*)$/, "模型 $1 不可用。可用的：$2"],
-      [/^The API key for (.+) is set outside DS Bot and cannot be changed here$/, "$1 的 API key 是在 DS Bot 之外设置的，这里改不了"],
+      [/^The API key for (.+) is set outside DK Bots and cannot be changed here$/, "$1 的 API key 是在 DK Bots 之外设置的，这里改不了"],
       [/^(.+) takes no API key here$/, "$1 不能在这里填 API key"],
       [/^(.+) is already set up$/, "$1 已经设置过了"],
       [/^DSH offers no provider (.+)$/, "DSH 没有服务商 $1"],
@@ -1751,7 +1751,7 @@ var init_zh = __esm({
       [/^This DSH has no speech-to-text service \(voice input is not mounted\)$/, "未启用语音输入插件"],
       [/^The speech provider is registering$/, "语音识别提供方正在注册"],
       [/^This DSH has no credential store\.$/, "这个 DSH 没有凭据存储"],
-      [/^DS Bot cannot tell the DeepSeek key from another server's: [\s\S]*$/, "DS Bot 无法区分 DeepSeek key 和其它服务器的 key，这些服务保持关闭。"],
+      [/^DK Bots cannot tell the DeepSeek key from another server's: [\s\S]*$/, "DK Bots 无法区分 DeepSeek key 和其它服务器的 key，这些服务保持关闭。"],
       // Memory changes the memory panel asked for; the whole message is matched.
       [/^This looks like a key, token, or password[\s\S]*$/, "看起来像密钥、令牌或密码，记忆不会保存这类内容"],
       [/^An entry holds at most (\d+) characters; this one has (\d+)\.[\s\S]*$/, "一条记忆最多 $1 个字符，这条有 $2 个"],
@@ -1778,7 +1778,7 @@ var init_zh = __esm({
       // Appearance (appearance.js on the host)
       [/^The picture is too large: the limit is (\d+) MB$/, "图片太大：最大 $1 MB"],
       [/^Pick a PNG, JPEG, WebP or GIF picture$/, "请选 PNG、JPEG、WebP 或 GIF 图片"],
-      [/^This file is not a DS Bot theme$/, "这个文件不是 DS Bot 主题"],
+      [/^This file is not a DK Bots theme$/, "这个文件不是 DK Bots 主题"],
       [/^A theme needs a name and its light and dark colors$/, "这个主题缺少名称或浅色、深色的颜色"],
       [/^A theme needs a name$/, "主题需要一个名称"],
       [/^Theme (light|dark)\.(\w+) must be a #rrggbb color$/, "主题 $1.$2 必须是 #rrggbb 颜色"],
@@ -1837,14 +1837,14 @@ var init_zh = __esm({
       "This side chat is no longer here.": "这个侧边对话已经不在了。",
       "This side question is no longer here.": "这个侧边提问已经不在了。",
       "This Bot has not called a model yet. Send a normal message first.": "这个 Bot 还没有调用过模型，请先正常发一条消息。",
-      "DS Bot restarted before this answer finished.": "DS Bot 在回答完成前重启了。",
+      "DK Bots restarted before this answer finished.": "DK Bots 在回答完成前重启了。",
       "The model called a tool again after being told not to, so this aside was not answered.": "模型在被要求不要调用工具之后又调用了工具，所以这次没有回答。",
       "The model wrote nothing.": "模型没有写任何内容。",
       "Nothing to ask": "没有要问的内容",
       "Nothing to open": "没有要打开的内容",
       "Nothing to cancel": "没有要取消的内容",
       "Nothing to close": "没有要关闭的内容",
-      "DS Bot is still loading this chat.": "DS Bot 还在加载这个对话。",
+      "DK Bots is still loading this chat.": "DK Bots 还在加载这个对话。",
       "This message is no longer kept": "这条消息已经不再保留",
       "No file named": "没有指定文件",
       "This file cannot be read here": "这个文件在这里读不了",
@@ -1852,10 +1852,10 @@ var init_zh = __esm({
       "Nothing to send": "没有要发送的内容",
       "This question is no longer open": "这个提问已经关闭了",
       "This view is no longer open": "这个视图已经关闭了",
-      "This is not a photo DS Bot can send": "这不是 DS Bot 能发送的照片",
+      "This is not a photo DK Bots can send": "这不是 DK Bots 能发送的照片",
       "A photo did not arrive. Send it again.": "有张照片没传到，请重新发送。",
       "File uploads are not available on this host": "当前宿主不支持上传文件",
-      "This is not a file DS Bot can send": "这不是 DS Bot 能发送的文件",
+      "This is not a file DK Bots can send": "这不是 DK Bots 能发送的文件",
       "This file is too large to send (max 16 MB)": "文件太大，无法发送（最大 16 MB）",
       "A file did not arrive. Send it again.": "有个文件没传到，请重新发送。",
       "Nothing to delete": "没有要删除的内容",
@@ -1939,7 +1939,7 @@ var init_zh = __esm({
       "The Bot that learned this skill is gone": "学到这个技能的 Bot 已经不在了",
       "System permissions are not available here": "当前环境不支持系统权限设置",
       "This host keeps no Bot data folder, so it has no avatar library.": "这台主机没有保存 Bot 数据文件夹，因此没有头像库。",
-      "DS Bot is shutting down": "DS Bot 正在关闭",
+      "DK Bots is shutting down": "DK Bots 正在关闭",
       // Computer use
       "Computer": "电脑",
       "Control": "操控",
@@ -1980,7 +1980,7 @@ var init_zh = __esm({
       "New folder": "新建文件夹",
       "New folder name": "新文件夹名称",
       // Account
-      "DS Bot account is managed on the computer": "DS Bot 账号只能在电脑端管理",
+      "DK Bots account is managed on the computer": "DK Bots 账号只能在电脑端管理",
       "Testing…": "测试中…",
       "Abort the current run and cancel queued runs": "中止当前运行并取消排队的运行",
       "Add Worker": "添加 Worker",
@@ -2481,8 +2481,8 @@ var init_ja = __esm({
       "Withdraw to input": "入力欄に戻す",
       "Contains non-text content": "テキスト以外の内容を含みます",
       "Lost connection while waiting for a response.": "応答の待機中に接続が切れました。",
-      "DS Bot needs the Bot's own prompt, which this preset replaces": "このプリセットは DS Bot に必要な Bot 固有のプロンプトを置き換えます。",
-      "DS Bot could not verify that it keeps the Bot's own prompt": "Bot 固有のプロンプトが維持されることを確認できませんでした。",
+      "DK Bots needs the Bot's own prompt, which this preset replaces": "このプリセットは DK Bots に必要な Bot 固有のプロンプトを置き換えます。",
+      "DK Bots could not verify that it keeps the Bot's own prompt": "Bot 固有のプロンプトが維持されることを確認できませんでした。",
       "This key will be saved in a temporary file only your user can read and deleted after 24 hours.": "このキーは現在のユーザーのみが読み取れる一時ファイルに保存され、24時間後に削除されます。",
       "One-time reference: not saved to Settings → Secrets, deleted on first use, and expires in 24 hours.": "ワンタイム参照：設定 → シークレットには保存されず、初回使用時に削除され、24時間で期限切れになります。",
       "{bot} never sees the value here. It receives only the temporary file path.": "{bot} には値が渡されません。一時ファイルのパスのみを受け取ります。",
@@ -2726,7 +2726,7 @@ var init_ja = __esm({
       "Switch to classic Agent mode": "クラシック Agent モードに切り替え",
       "Bot mode": "Bot モード",
       "Switch": "切り替え",
-      "Back to DS Bot": "DS Bot に戻る",
+      "Back to DK Bots": "DK Bots に戻る",
       "{model} is not available anymore. Pick another model for me.": "{model} は現在利用できません。別のモデルを選んでください。",
       "Hi, I'm {name}. I don't have a model yet. How do you want to set one up?": "こんにちは、{name} です。まだモデルが設定されていません。どのように設定しますか？",
       "Hi, I'm {name}. Pick a model for me first. You can change it later in my details.": "こんにちは、{name} です。まずは使用するモデルを選んでください。後から詳細画面で変更できます。",
@@ -2801,7 +2801,7 @@ var init_ja = __esm({
       "HTTP status": "HTTP ステータス",
       "Request ID": "リクエスト ID",
       "Provider message": "プロバイダーのメッセージ",
-      "DS Bot": "DS Bot",
+      "DK Bots": "DK Bots",
       "Message {name}": "{name} にメッセージを送信",
       "Message": "メッセージ",
       "Press Enter to steer queued messages": "Enter キーで待機中のメッセージを割り込み送信",
@@ -3117,7 +3117,7 @@ var init_ja = __esm({
       "Yesterday {time}": "昨日 {time}",
       "Ran for {duration}": "実行時間 {duration}",
       "No background work detected": "バックグラウンドの作業を検出できませんでした",
-      "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot には、この返信のツール呼び出しや実行中のバックグラウンドタスクの記録がありません。",
+      "DK Bots has no recorded tool call or active background task for this reply.": "DK Bots には、この返信のツール呼び出しや実行中のバックグラウンドタスクの記録がありません。",
       "File not found: {path}": "ファイルが見つかりません：{path}",
       "{tokens} tok · Cache hit {hit}%": "{tokens} tok · キャッシュヒット {hit}%",
       "1 turn": "1 ターン",
@@ -3356,7 +3356,7 @@ var init_ja = __esm({
       "Repeat the passphrase": "パスフレーズをもう一度",
       "The passphrases do not match.": "パスフレーズが一致しません。",
       "Turn on encryption": "暗号化をオンにする",
-      "Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.": "キーは暗号化して保存されます。DS Bot の実行中だけメモリ上で復号されます。",
+      "Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.": "キーは暗号化して保存されます。DK Bots の実行中だけメモリ上で復号されます。",
       "Turn off encryption": "暗号化をオフにする",
       "Secrets are locked": "シークレットはロックされています",
       "Passphrase": "パスフレーズ",
@@ -3589,7 +3589,7 @@ var init_ja = __esm({
       "The model returned an unreadable reply": "モデルの応答を解析できませんでした",
       "The conversation history could not be replayed": "会話履歴を再生できませんでした",
       "The model configuration is invalid": "モデル設定が無効です",
-      "DS Bot needs to be updated to use this model service": "このモデルサービスを使うには DS Bot の更新が必要です",
+      "DK Bots needs to be updated to use this model service": "このモデルサービスを使うには DK Bots の更新が必要です",
       "DeepSeek Harness stopped before this turn finished": "このターンが完了する前に DeepSeek Harness が停止しました",
       "The team coordination service hit an error": "チーム連携サービスでエラーが発生しました",
       "{name} stopped: {reason}. {hint}": "{name} が停止しました: {reason}。{hint}",
@@ -3605,7 +3605,7 @@ var init_ja = __esm({
       "Wait a moment, then ask it to go on.": "しばらく待ってから続行するよう伝えてください。",
       "Ask it to go on, or switch its model.": "続行するよう伝えるか、モデルを切り替えてください。",
       "Check its local agent settings or switch its model.": "ローカルエージェントの設定を確認するか、モデルを切り替えてください。",
-      "Update DS Bot to use this model service.": "このモデルサービスを使うには DS Bot を更新してください。",
+      "Update DK Bots to use this model service.": "このモデルサービスを使うには DK Bots を更新してください。",
       "Switch its model or ask it to go on.": "モデルを切り替えるか、続行するよう伝えてください。",
       "Too many requests ({status}). Wait a moment, then try again.": "リクエストが多すぎます（{status}）。しばらく待ってから再試行してください。",
       "{provider} failed ({status}).": "{provider} でエラーが発生しました（{status}）。",
@@ -3625,7 +3625,7 @@ var init_ja = __esm({
       "The connection closed before the model finished. Try again.": "モデルの応答が完了する前に接続が切断されました。もう一度試してください。",
       "The model returned an unreadable reply. Try again.": "モデルの応答を解析できませんでした。もう一度試してください。",
       "The model configuration is invalid. Check model settings or pick another model.": "モデル設定が無効です。モデル設定を確認するか、別のモデルを選んでください。",
-      "DS Bot needs to be updated to use this model service.": "このモデルサービスを使うには DS Bot の更新が必要です。",
+      "DK Bots needs to be updated to use this model service.": "このモデルサービスを使うには DK Bots の更新が必要です。",
       "The local agent is not available. Check its installation or pick another model.": "ローカルエージェントが利用できません。インストール状態を確認するか、別のモデルを選んでください。",
       "The local agent needs a sign-in before it can run.": "実行する前にローカルエージェントへサインインしてください。",
       "The local agent is out of quota.": "ローカルエージェントの利用枠が不足しています。",
@@ -3704,9 +3704,9 @@ var init_ja = __esm({
       "Turn on scheduled tasks to run prompts automatically on a schedule.": "定期タスクをオンにすると、設定したスケジュールで自動的に実行されます。",
       "Turn on scheduled tasks": "定期タスクをオンにする",
       "Turning on…": "有効化中…",
-      "Restart DS Bot for scheduled tasks to take effect.": "定期タスクを有効にするには DS Bot を再起動してください。",
+      "Restart DK Bots for scheduled tasks to take effect.": "定期タスクを有効にするには DK Bots を再起動してください。",
       "Scheduled tasks failed to start": "定期タスクの起動に失敗しました",
-      "Restart DS Bot, or refresh status after fixing the issue.": "DS Bot を再起動するか、問題解決後に状態を更新してください。",
+      "Restart DK Bots, or refresh status after fixing the issue.": "DK Bots を再起動するか、問題解決後に状態を更新してください。",
       "Refresh status": "状態を更新",
       "Starting scheduled tasks…": "定期タスクを起動しています…",
       "Scheduled tasks cannot be changed here.": "ここでは定期タスクを変更できません。",
@@ -3817,14 +3817,14 @@ var init_ja = __esm({
       "This side chat is no longer here.": "このサイドチャットはすでに存在しません。",
       "This side question is no longer here.": "このサイド質問はすでに存在しません。",
       "This Bot has not called a model yet. Send a normal message first.": "この Bot はまだモデルを呼び出していません。先に通常のメッセージを送信してください。",
-      "DS Bot restarted before this answer finished.": "回答が完了する前に DS Bot が再起動しました。",
+      "DK Bots restarted before this answer finished.": "回答が完了する前に DK Bots が再起動しました。",
       "The model called a tool again after being told not to, so this aside was not answered.": "ツールを呼び出さないよう指示された後もモデルがツールを呼び出したため、このサイド質問には回答できませんでした。",
       "The model wrote nothing.": "モデルからの出力がありませんでした。",
       "Nothing to ask": "質問する内容がありません",
       "Nothing to open": "開く対象がありません",
       "Nothing to cancel": "キャンセルする対象がありません",
       "Nothing to close": "閉じる対象がありません",
-      "DS Bot is still loading this chat.": "DS Bot はまだこのチャットを読み込み中です。",
+      "DK Bots is still loading this chat.": "DK Bots はまだこのチャットを読み込み中です。",
       "This message is no longer kept": "このメッセージはすでに保持されていません",
       "No file named": "ファイルが指定されていません",
       "This file cannot be read here": "このファイルはここでは読み取れません",
@@ -3832,10 +3832,10 @@ var init_ja = __esm({
       "Nothing to send": "送信する内容がありません",
       "This question is no longer open": "この質問はすでに閉じられています",
       "This view is no longer open": "このビューはすでに閉じられています",
-      "This is not a photo DS Bot can send": "これは DS Bot が送信できる画像ではありません",
+      "This is not a photo DK Bots can send": "これは DK Bots が送信できる画像ではありません",
       "A photo did not arrive. Send it again.": "画像が届きませんでした。もう一度送信してください。",
       "File uploads are not available on this host": "このホストではファイルをアップロードできません",
-      "This is not a file DS Bot can send": "これは DS Bot が送信できるファイルではありません",
+      "This is not a file DK Bots can send": "これは DK Bots が送信できるファイルではありません",
       "This file is too large to send (max 16 MB)": "ファイルが大きすぎて送信できません（最大 16 MB）",
       "A file did not arrive. Send it again.": "ファイルが届きませんでした。もう一度送信してください。",
       "Nothing to delete": "削除する対象がありません",
@@ -3919,7 +3919,7 @@ var init_ja = __esm({
       "The Bot that learned this skill is gone": "このスキルを学習した Bot はすでに存在しません",
       "System permissions are not available here": "ここではシステム権限を設定できません",
       "This host keeps no Bot data folder, so it has no avatar library.": "このホストには Bot データフォルダがないため、アバターライブラリはありません。",
-      "DS Bot is shutting down": "DS Bot を終了しています",
+      "DK Bots is shutting down": "DK Bots を終了しています",
       "Computer": "コンピュータ",
       "Control": "操作",
       "Using the computer": "コンピュータを操作中",
@@ -4147,7 +4147,7 @@ var init_ja = __esm({
       "Path": "パス",
       "New folder name": "新しいフォルダー名",
       "Testing…": "テスト中…",
-      "DS Bot account is managed on the computer": "DS Bot アカウントはコンピューターで管理されます",
+      "DK Bots account is managed on the computer": "DK Bots アカウントはコンピューターで管理されます",
       "Show all {count} files": "すべての {count} ファイルを表示",
       "Show fewer files": "表示を減らす",
       "Recording dictation": "音声入力を録音中",
@@ -4386,7 +4386,7 @@ var init_ja = __esm({
       [/^Plugin files exceed the content hash limit \((.+)\)\. Its files were not hashed; approve it in Settings → Plugins to run anyway, or remove and reinstall the plugin\.$/, "プラグインファイルがコンテンツハッシュの上限を超えています（$1）。ファイルはハッシュ化されていません。このまま実行するには「設定 → プラグイン」で承認するか、プラグインを削除して再インストールしてください。"],
       [/^Could not reach the mail server at (.+)\. Check the server address\.$/, "メールサーバー $1 に接続できませんでした。サーバーアドレスを確認してください。"],
       [/^Model (.+) is not available\. Available: (.*)$/, "モデル $1 は利用できません。利用可能: $2"],
-      [/^The API key for (.+) is set outside DS Bot and cannot be changed here$/, "$1 の API キーは DS Bot の外部で設定されているため、ここでは変更できません"],
+      [/^The API key for (.+) is set outside DK Bots and cannot be changed here$/, "$1 の API キーは DK Bots の外部で設定されているため、ここでは変更できません"],
       [/^(.+) takes no API key here$/, "$1 にはここで API キーを設定できません"],
       [/^(.+) is already set up$/, "$1 はすでに設定されています"],
       [/^DSH offers no provider (.+)$/, "DSH にはプロバイダー $1 がありません"],
@@ -4453,7 +4453,7 @@ var init_ja = __esm({
       // Appearance (appearance.js on the host)
       [/^The picture is too large: the limit is (\d+) MB$/, "画像が大きすぎます：上限は $1 MB です"],
       [/^Pick a PNG, JPEG, WebP or GIF picture$/, "PNG、JPEG、WebP、GIF の画像を選んでください"],
-      [/^This file is not a DS Bot theme$/, "このファイルは DS Bot のテーマではありません"],
+      [/^This file is not a DK Bots theme$/, "このファイルは DK Bots のテーマではありません"],
       [/^A theme needs a name and its light and dark colors$/, "テーマには名前とライト・ダークの色が必要です"],
       [/^A theme needs a name$/, "テーマには名前が必要です"],
       [/^Theme (light|dark)\.(\w+) must be a #rrggbb color$/, "テーマ $1.$2 は #rrggbb 形式の色にしてください"],
@@ -5192,8 +5192,8 @@ var init_ko = __esm({
       "Withdraw to input": "입력창으로 되돌리기",
       "Contains non-text content": "텍스트 외 콘텐츠 포함",
       "Lost connection while waiting for a response.": "응답을 기다리는 중 연결이 끊겼습니다.",
-      "DS Bot needs the Bot's own prompt, which this preset replaces": "이 프리셋은 DS Bot에 필요한 Bot 고유의 프롬프트를 대체합니다.",
-      "DS Bot could not verify that it keeps the Bot's own prompt": "Bot 고유의 프롬프트가 유지되는지 확인할 수 없습니다.",
+      "DK Bots needs the Bot's own prompt, which this preset replaces": "이 프리셋은 DK Bots에 필요한 Bot 고유의 프롬프트를 대체합니다.",
+      "DK Bots could not verify that it keeps the Bot's own prompt": "Bot 고유의 프롬프트가 유지되는지 확인할 수 없습니다.",
       "This key will be saved in a temporary file only your user can read and deleted after 24 hours.": "이 키는 현재 사용자만 읽을 수 있는 임시 파일에 저장되며 24시간 후 자동으로 삭제됩니다.",
       "One-time reference: not saved to Settings → Secrets, deleted on first use, and expires in 24 hours.": "일회용 참조: 설정 → 시크릿에 저장되지 않으며, 처음 사용 시 삭제되고 24시간 후 만료됩니다.",
       "{bot} never sees the value here. It receives only the temporary file path.": "{bot}은 여기서 값을 보지 못하며 임시 파일 경로만 받습니다.",
@@ -5439,7 +5439,7 @@ var init_ko = __esm({
       "Switch to classic Agent mode": "클래식 Agent 모드로 전환",
       "Bot mode": "Bot 모드",
       "Switch": "전환",
-      "Back to DS Bot": "DS Bot로 돌아가기",
+      "Back to DK Bots": "DK Bots로 돌아가기",
       "{model} is not available anymore. Pick another model for me.": "{model} 모델을 더 이상 사용할 수 없습니다. 다른 모델을 선택해 주세요.",
       "Hi, I'm {name}. I don't have a model yet. How do you want to set one up?": "안녕하세요, {name}입니다. 아직 사용할 모델이 없습니다. 어떻게 설정할까요?",
       "Hi, I'm {name}. Pick a model for me first. You can change it later in my details.": "안녕하세요, {name}입니다. 먼저 사용할 모델을 선택해 주세요. 나중에 상세 정보에서 변경할 수 있습니다.",
@@ -5518,7 +5518,7 @@ var init_ko = __esm({
       "HTTP status": "HTTP 상태 코드",
       "Request ID": "요청 ID",
       "Provider message": "원본 메시지",
-      "DS Bot": "DS Bot",
+      "DK Bots": "DK Bots",
       // Header
       "Message {name}": "{name}에게 메시지 보내기",
       Message: "메시지 보내기",
@@ -5856,7 +5856,7 @@ var init_ko = __esm({
       "Yesterday {time}": "어제 {time}",
       "Ran for {duration}": "{duration} 동안 실행됨",
       "No background work detected": "백그라운드 작업이 감지되지 않음",
-      "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot에 이 답변의 도구 호출이나 실행 중인 백그라운드 작업이 기록되어 있지 않습니다.",
+      "DK Bots has no recorded tool call or active background task for this reply.": "DK Bots에 이 답변의 도구 호출이나 실행 중인 백그라운드 작업이 기록되어 있지 않습니다.",
       "File not found: {path}": "파일을 찾을 수 없음: {path}",
       "{tokens} tok · Cache hit {hit}%": "{tokens} tok · 캐시 적중 {hit}%",
       "1 turn": "1턴",
@@ -6100,7 +6100,7 @@ var init_ko = __esm({
       "Repeat the passphrase": "암호 문구 다시 입력",
       "The passphrases do not match.": "암호 문구가 일치하지 않습니다.",
       "Turn on encryption": "암호화 켜기",
-      "Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.": "키는 암호화되어 저장됩니다. DS Bot이 실행되는 동안에만 메모리에서 복호화됩니다.",
+      "Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.": "키는 암호화되어 저장됩니다. DK Bots가 실행되는 동안에만 메모리에서 복호화됩니다.",
       "Turn off encryption": "암호화 끄기",
       "Secrets are locked": "키가 잠겨 있습니다",
       "Passphrase": "암호 문구",
@@ -6339,7 +6339,7 @@ var init_ko = __esm({
       "The model returned an unreadable reply": "모델 응답을 해석할 수 없습니다",
       "The conversation history could not be replayed": "대화 기록을 재생할 수 없습니다",
       "The model configuration is invalid": "모델 설정이 올바르지 않습니다",
-      "DS Bot needs to be updated to use this model service": "이 모델 서비스를 사용하려면 DS Bot 업데이트가 필요합니다",
+      "DK Bots needs to be updated to use this model service": "이 모델 서비스를 사용하려면 DK Bots 업데이트가 필요합니다",
       "DeepSeek Harness stopped before this turn finished": "이 턴이 끝나기 전에 DeepSeek Harness가 중지되었습니다",
       "The team coordination service hit an error": "팀 조정 서비스에 오류가 발생했습니다",
       "{name} stopped: {reason}. {hint}": "{name} 중지됨: {reason}. {hint}",
@@ -6355,7 +6355,7 @@ var init_ko = __esm({
       "Wait a moment, then ask it to go on.": "잠시 기다린 뒤 계속 진행하도록 요청하세요.",
       "Ask it to go on, or switch its model.": "계속 진행하도록 요청하거나 모델을 변경하세요.",
       "Check its local agent settings or switch its model.": "로컬 에이전트 설정을 확인하거나 모델을 변경하세요.",
-      "Update DS Bot to use this model service.": "이 모델 서비스를 사용하려면 DS Bot을 업데이트하세요.",
+      "Update DK Bots to use this model service.": "이 모델 서비스를 사용하려면 DK Bots를 업데이트하세요.",
       "Switch its model or ask it to go on.": "모델을 변경하거나 계속 진행하도록 요청하세요.",
       "Too many requests ({status}). Wait a moment, then try again.": "요청이 너무 많습니다({status}). 잠시 후 다시 시도하세요.",
       "{provider} failed ({status}).": "{provider} 오류가 발생했습니다({status}).",
@@ -6375,7 +6375,7 @@ var init_ko = __esm({
       "The connection closed before the model finished. Try again.": "모델 응답이 끝나기 전에 연결이 끊어졌습니다. 다시 시도하세요.",
       "The model returned an unreadable reply. Try again.": "모델 응답을 해석할 수 없습니다. 다시 시도하세요.",
       "The model configuration is invalid. Check model settings or pick another model.": "모델 설정이 올바르지 않습니다. 모델 설정을 확인하거나 다른 모델을 선택하세요.",
-      "DS Bot needs to be updated to use this model service.": "이 모델 서비스를 사용하려면 DS Bot을 업데이트해야 합니다.",
+      "DK Bots needs to be updated to use this model service.": "이 모델 서비스를 사용하려면 DK Bots를 업데이트해야 합니다.",
       "The local agent is not available. Check its installation or pick another model.": "로컬 에이전트를 사용할 수 없습니다. 설치 상태를 확인하거나 다른 모델을 선택하세요.",
       "The local agent needs a sign-in before it can run.": "실행하려면 먼저 로컬 에이전트에 로그인해야 합니다.",
       "The local agent is out of quota.": "로컬 에이전트 할당량이 부족합니다.",
@@ -6457,9 +6457,9 @@ var init_ko = __esm({
       "Turn on scheduled tasks to run prompts automatically on a schedule.": "예약 작업을 켜면 정해진 일정에 따라 자동으로 작업을 실행합니다.",
       "Turn on scheduled tasks": "예약 작업 켜기",
       "Turning on…": "켜는 중…",
-      "Restart DS Bot for scheduled tasks to take effect.": "예약 작업을 적용하려면 DS Bot을 다시 시작하세요.",
+      "Restart DK Bots for scheduled tasks to take effect.": "예약 작업을 적용하려면 DK Bots를 다시 시작하세요.",
       "Scheduled tasks failed to start": "예약 작업을 시작하지 못했습니다",
-      "Restart DS Bot, or refresh status after fixing the issue.": "DS Bot을 다시 시작하거나 문제를 해결한 뒤 상태를 새로 고치세요.",
+      "Restart DK Bots, or refresh status after fixing the issue.": "DK Bots를 다시 시작하거나 문제를 해결한 뒤 상태를 새로 고치세요.",
       "Refresh status": "상태 새로 고침",
       "Starting scheduled tasks…": "예약 작업을 시작하는 중…",
       "Scheduled tasks cannot be changed here.": "여기에서는 예약 작업을 변경할 수 없습니다.",
@@ -6571,14 +6571,14 @@ var init_ko = __esm({
       "This side chat is no longer here.": "이 사이드 채팅은 더 이상 존재하지 않습니다.",
       "This side question is no longer here.": "이 사이드 질문은 더 이상 존재하지 않습니다.",
       "This Bot has not called a model yet. Send a normal message first.": "이 Bot은 아직 모델을 호출한 적이 없습니다. 먼저 일반 메시지를 보내세요.",
-      "DS Bot restarted before this answer finished.": "답변이 완료되기 전에 DS Bot이 재시작되었습니다.",
+      "DK Bots restarted before this answer finished.": "답변이 완료되기 전에 DK Bots가 재시작되었습니다.",
       "The model called a tool again after being told not to, so this aside was not answered.": "도구를 호출하지 않도록 요청받은 후에도 모델이 다시 도구를 호출하여 이번 사이드 질문에 답변하지 못했습니다.",
       "The model wrote nothing.": "모델이 아무 내용도 작성하지 않았습니다.",
       "Nothing to ask": "질문할 내용이 없습니다",
       "Nothing to open": "열 내용이 없습니다",
       "Nothing to cancel": "취소할 내용이 없습니다",
       "Nothing to close": "닫을 내용이 없습니다",
-      "DS Bot is still loading this chat.": "DS Bot이 아직 이 대화를 불러오는 중입니다.",
+      "DK Bots is still loading this chat.": "DK Bots가 아직 이 대화를 불러오는 중입니다.",
       "This message is no longer kept": "이 메시지는 더 이상 보관되지 않습니다",
       "No file named": "파일이 지정되지 않았습니다",
       "This file cannot be read here": "이 파일은 여기에서 읽을 수 없습니다",
@@ -6586,10 +6586,10 @@ var init_ko = __esm({
       "Nothing to send": "보낼 내용이 없습니다",
       "This question is no longer open": "이 질문은 이미 닫혔습니다",
       "This view is no longer open": "이 보기는 이미 닫혔습니다",
-      "This is not a photo DS Bot can send": "DS Bot이 보낼 수 있는 사진이 아닙니다",
+      "This is not a photo DK Bots can send": "DK Bots가 보낼 수 있는 사진이 아닙니다",
       "A photo did not arrive. Send it again.": "사진이 도착하지 않았습니다. 다시 보내 주세요.",
       "File uploads are not available on this host": "이 호스트에서는 파일을 업로드할 수 없습니다",
-      "This is not a file DS Bot can send": "DS Bot이 보낼 수 있는 파일이 아닙니다",
+      "This is not a file DK Bots can send": "DK Bots가 보낼 수 있는 파일이 아닙니다",
       "This file is too large to send (max 16 MB)": "파일이 너무 커서 보낼 수 없습니다 (최대 16 MB)",
       "A file did not arrive. Send it again.": "파일이 도착하지 않았습니다. 다시 보내 주세요.",
       "Nothing to delete": "삭제할 내용이 없습니다",
@@ -6673,7 +6673,7 @@ var init_ko = __esm({
       "The Bot that learned this skill is gone": "이 스킬을 학습한 Bot이 더 이상 존재하지 않습니다",
       "System permissions are not available here": "여기에서는 시스템 권한을 설정할 수 없습니다",
       "This host keeps no Bot data folder, so it has no avatar library.": "이 호스트에는 Bot 데이터 폴더가 없어 아바타 라이브러리가 없습니다.",
-      "DS Bot is shutting down": "DS Bot을 종료하는 중입니다",
+      "DK Bots is shutting down": "DK Bots를 종료하는 중입니다",
       // Computer use
       "Computer": "컴퓨터",
       "Control": "제어",
@@ -6902,7 +6902,7 @@ var init_ko = __esm({
       "Path": "경로",
       "New folder name": "새 폴더 이름",
       "Testing…": "테스트 중…",
-      "DS Bot account is managed on the computer": "DS Bot 계정은 컴퓨터에서 관리됩니다",
+      "DK Bots account is managed on the computer": "DK Bots 계정은 컴퓨터에서 관리됩니다",
       "Show all {count} files": "모든 {count}개 파일 보기",
       "Show fewer files": "간략히 보기",
       "Recording dictation": "음성 받아쓰기 녹음 중",
@@ -7141,7 +7141,7 @@ var init_ko = __esm({
       [/^Plugin files exceed the content hash limit \((.+)\)\. Its files were not hashed; approve it in Settings → Plugins to run anyway, or remove and reinstall the plugin\.$/, "플러그인 파일이 콘텐츠 해시 한도를 초과했습니다($1). 파일 해시가 계산되지 않았습니다. 그대로 실행하려면 설정 → 플러그인에서 승인하거나 플러그인을 제거 후 다시 설치하세요."],
       [/^Could not reach the mail server at (.+)\. Check the server address\.$/, "메일 서버 $1에 연결할 수 없습니다. 서버 주소를 확인하세요."],
       [/^Model (.+) is not available\. Available: (.*)$/, "모델 $1을(를) 사용할 수 없습니다. 사용 가능: $2"],
-      [/^The API key for (.+) is set outside DS Bot and cannot be changed here$/, "$1의 API 키는 DS Bot 외부에서 설정되어 여기서 변경할 수 없습니다"],
+      [/^The API key for (.+) is set outside DK Bots and cannot be changed here$/, "$1의 API 키는 DK Bots 외부에서 설정되어 여기서 변경할 수 없습니다"],
       [/^(.+) takes no API key here$/, "$1에는 여기서 API 키를 입력할 수 없습니다"],
       [/^(.+) is already set up$/, "$1은(는) 이미 설정되어 있습니다"],
       [/^DSH offers no provider (.+)$/, "DSH에 $1 제공자가 없습니다"],
@@ -7209,7 +7209,7 @@ var init_ko = __esm({
       // Appearance (appearance.js on the host)
       [/^The picture is too large: the limit is (\d+) MB$/, "사진이 너무 큽니다: 최대 $1 MB"],
       [/^Pick a PNG, JPEG, WebP or GIF picture$/, "PNG, JPEG, WebP, GIF 사진을 고르세요"],
-      [/^This file is not a DS Bot theme$/, "이 파일은 DS Bot 테마가 아닙니다"],
+      [/^This file is not a DK Bots theme$/, "이 파일은 DK Bots 테마가 아닙니다"],
       [/^A theme needs a name and its light and dark colors$/, "테마에는 이름과 라이트·다크 색상이 필요합니다"],
       [/^A theme needs a name$/, "테마에는 이름이 필요합니다"],
       [/^Theme (light|dark)\.(\w+) must be a #rrggbb color$/, "테마 $1.$2 은(는) #rrggbb 색상이어야 합니다"],
@@ -7948,8 +7948,8 @@ var init_es = __esm({
       "Withdraw to input": "Devolver al campo de entrada",
       "Contains non-text content": "Contiene contenido que no es texto",
       "Lost connection while waiting for a response.": "Se perdió la conexión al esperar la respuesta.",
-      "DS Bot needs the Bot's own prompt, which this preset replaces": "Este preajuste sustituye el prompt propio del Bot que DS Bot necesita.",
-      "DS Bot could not verify that it keeps the Bot's own prompt": "DS Bot no pudo verificar que se conserve el prompt propio del Bot.",
+      "DK Bots needs the Bot's own prompt, which this preset replaces": "Este preajuste sustituye el prompt propio del Bot que DK Bots necesita.",
+      "DK Bots could not verify that it keeps the Bot's own prompt": "DK Bots no pudo verificar que se conserve el prompt propio del Bot.",
       "This key will be saved in a temporary file only your user can read and deleted after 24 hours.": "Esta clave se guardará en un archivo temporal legible solo por tu usuario y se eliminará tras 24 horas.",
       "One-time reference: not saved to Settings → Secrets, deleted on first use, and expires in 24 hours.": "Referencia de un solo uso: no se guarda en Ajustes → Secretos, se elimina al primer uso y caduca en 24 horas.",
       "{bot} never sees the value here. It receives only the temporary file path.": "{bot} nunca ve el valor aquí. Solo recibe la ruta del archivo temporal.",
@@ -8195,7 +8195,7 @@ var init_es = __esm({
       "Switch to classic Agent mode": "Cambiar al modo Agente clásico",
       "Bot mode": "Modo Bot",
       "Switch": "Cambiar",
-      "Back to DS Bot": "Volver a DS Bot",
+      "Back to DK Bots": "Volver a DK Bots",
       "{model} is not available anymore. Pick another model for me.": "{model} ya no está disponible. Elige otro modelo para mí.",
       "Hi, I'm {name}. I don't have a model yet. How do you want to set one up?": "Hola, soy {name}. Aún no tengo un modelo. ¿Cómo quieres configurarlo?",
       "Hi, I'm {name}. Pick a model for me first. You can change it later in my details.": "Hola, soy {name}. Elige primero un modelo para mí. Podrás cambiarlo después en mis detalles.",
@@ -8274,7 +8274,7 @@ var init_es = __esm({
       "HTTP status": "Estado HTTP",
       "Request ID": "ID de solicitud",
       "Provider message": "Mensaje del proveedor",
-      "DS Bot": "DS Bot",
+      "DK Bots": "DK Bots",
       // Header
       "Message {name}": "Enviar mensaje a {name}",
       Message: "Mensaje",
@@ -8612,7 +8612,7 @@ var init_es = __esm({
       "Yesterday {time}": "Ayer {time}",
       "Ran for {duration}": "Duración: {duration}",
       "No background work detected": "No se detectó trabajo en segundo plano",
-      "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot no ha registrado llamadas a herramientas ni tareas activas en segundo plano para esta respuesta.",
+      "DK Bots has no recorded tool call or active background task for this reply.": "DK Bots no ha registrado llamadas a herramientas ni tareas activas en segundo plano para esta respuesta.",
       "File not found: {path}": "No se encuentra el archivo: {path}",
       "{tokens} tok · Cache hit {hit}%": "{tokens} tok · Acierto de caché {hit}%",
       "1 turn": "1 turno",
@@ -8856,7 +8856,7 @@ var init_es = __esm({
       "Repeat the passphrase": "Repite la frase de contraseña",
       "The passphrases do not match.": "Las frases de contraseña no coinciden.",
       "Turn on encryption": "Activar el cifrado",
-      "Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.": "Las claves se guardan cifradas. Solo se descifran en memoria mientras DS Bot se ejecuta.",
+      "Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.": "Las claves se guardan cifradas. Solo se descifran en memoria mientras DK Bots se ejecuta.",
       "Turn off encryption": "Desactivar el cifrado",
       "Secrets are locked": "Los secretos están bloqueados",
       "Passphrase": "Frase de contraseña",
@@ -9095,7 +9095,7 @@ var init_es = __esm({
       "The model returned an unreadable reply": "El modelo devolvió una respuesta ilegible",
       "The conversation history could not be replayed": "No se pudo reproducir el historial de la conversación",
       "The model configuration is invalid": "La configuración del modelo no es válida",
-      "DS Bot needs to be updated to use this model service": "DS Bot debe actualizarse para usar este servicio de modelos",
+      "DK Bots needs to be updated to use this model service": "DK Bots debe actualizarse para usar este servicio de modelos",
       "DeepSeek Harness stopped before this turn finished": "DeepSeek Harness se detuvo antes de terminar este turno",
       "The team coordination service hit an error": "El servicio de coordinación del equipo encontró un error",
       "{name} stopped: {reason}. {hint}": "{name} se detuvo: {reason}. {hint}",
@@ -9111,7 +9111,7 @@ var init_es = __esm({
       "Wait a moment, then ask it to go on.": "Espera un momento y pídele que continúe.",
       "Ask it to go on, or switch its model.": "Pídele que continúe o cambia su modelo.",
       "Check its local agent settings or switch its model.": "Revisa los ajustes del agente local o cambia su modelo.",
-      "Update DS Bot to use this model service.": "Actualiza DS Bot para usar este servicio de modelos.",
+      "Update DK Bots to use this model service.": "Actualiza DK Bots para usar este servicio de modelos.",
       "Switch its model or ask it to go on.": "Cambia su modelo o pídele que continúe.",
       "Too many requests ({status}). Wait a moment, then try again.": "Demasiadas solicitudes ({status}). Espera un momento y vuelve a intentarlo.",
       "{provider} failed ({status}).": "{provider} falló ({status}).",
@@ -9131,7 +9131,7 @@ var init_es = __esm({
       "The connection closed before the model finished. Try again.": "La conexión se cerró antes de que el modelo terminara. Inténtalo de nuevo.",
       "The model returned an unreadable reply. Try again.": "El modelo devolvió una respuesta ilegible. Inténtalo de nuevo.",
       "The model configuration is invalid. Check model settings or pick another model.": "La configuración del modelo no es válida. Revisa los ajustes del modelo o elige otro modelo.",
-      "DS Bot needs to be updated to use this model service.": "DS Bot debe actualizarse para usar este servicio de modelos.",
+      "DK Bots needs to be updated to use this model service.": "DK Bots debe actualizarse para usar este servicio de modelos.",
       "The local agent is not available. Check its installation or pick another model.": "El agente local no está disponible. Comprueba su instalación o elige otro modelo.",
       "The local agent needs a sign-in before it can run.": "El agente local necesita iniciar sesión antes de ejecutarse.",
       "The local agent is out of quota.": "El agente local se quedó sin cuota.",
@@ -9213,9 +9213,9 @@ var init_es = __esm({
       "Turn on scheduled tasks to run prompts automatically on a schedule.": "Activa las tareas programadas para ejecutar instrucciones automáticamente según un horario.",
       "Turn on scheduled tasks": "Activar tareas programadas",
       "Turning on…": "Activando…",
-      "Restart DS Bot for scheduled tasks to take effect.": "Reinicia DS Bot para que las tareas programadas surtan efecto.",
+      "Restart DK Bots for scheduled tasks to take effect.": "Reinicia DK Bots para que las tareas programadas surtan efecto.",
       "Scheduled tasks failed to start": "No se pudieron iniciar las tareas programadas",
-      "Restart DS Bot, or refresh status after fixing the issue.": "Reinicia DS Bot o actualiza el estado después de corregir el problema.",
+      "Restart DK Bots, or refresh status after fixing the issue.": "Reinicia DK Bots o actualiza el estado después de corregir el problema.",
       "Refresh status": "Actualizar estado",
       "Starting scheduled tasks…": "Iniciando tareas programadas…",
       "Scheduled tasks cannot be changed here.": "Las tareas programadas no se pueden cambiar aquí.",
@@ -9327,14 +9327,14 @@ var init_es = __esm({
       "This side chat is no longer here.": "Este chat lateral ya no está aquí.",
       "This side question is no longer here.": "Esta pregunta lateral ya no está aquí.",
       "This Bot has not called a model yet. Send a normal message first.": "Este Bot aún no ha llamado a ningún modelo. Envía primero un mensaje normal.",
-      "DS Bot restarted before this answer finished.": "DS Bot se reinició antes de que terminara esta respuesta.",
+      "DK Bots restarted before this answer finished.": "DK Bots se reinició antes de que terminara esta respuesta.",
       "The model called a tool again after being told not to, so this aside was not answered.": "El modelo volvió a llamar a una herramienta después de indicarle que no lo hiciera, por lo que esta consulta lateral no recibió respuesta.",
       "The model wrote nothing.": "El modelo no escribió nada.",
       "Nothing to ask": "Nada que preguntar",
       "Nothing to open": "Nada que abrir",
       "Nothing to cancel": "Nada que cancelar",
       "Nothing to close": "Nada que cerrar",
-      "DS Bot is still loading this chat.": "DS Bot aún está cargando este chat.",
+      "DK Bots is still loading this chat.": "DK Bots aún está cargando este chat.",
       "This message is no longer kept": "Este mensaje ya no se conserva",
       "No file named": "No se indicó ningún archivo",
       "This file cannot be read here": "Este archivo no se puede leer aquí",
@@ -9342,10 +9342,10 @@ var init_es = __esm({
       "Nothing to send": "Nada que enviar",
       "This question is no longer open": "Esta pregunta ya no está abierta",
       "This view is no longer open": "Esta vista ya no está abierta",
-      "This is not a photo DS Bot can send": "Esta no es una foto que DS Bot pueda enviar",
+      "This is not a photo DK Bots can send": "Esta no es una foto que DK Bots pueda enviar",
       "A photo did not arrive. Send it again.": "No llegó una foto. Envíala de nuevo.",
       "File uploads are not available on this host": "La subida de archivos no está disponible en este host",
-      "This is not a file DS Bot can send": "Este no es un archivo que DS Bot pueda enviar",
+      "This is not a file DK Bots can send": "Este no es un archivo que DK Bots pueda enviar",
       "This file is too large to send (max 16 MB)": "Este archivo es demasiado grande para enviarlo (máx. 16 MB)",
       "A file did not arrive. Send it again.": "No llegó un archivo. Envíalo de nuevo.",
       "Nothing to delete": "Nada que eliminar",
@@ -9429,7 +9429,7 @@ var init_es = __esm({
       "The Bot that learned this skill is gone": "El Bot que aprendió esta habilidad ya no existe",
       "System permissions are not available here": "Los permisos del sistema no están disponibles aquí",
       "This host keeps no Bot data folder, so it has no avatar library.": "Este host no guarda ninguna carpeta de datos de Bots, por lo que no tiene biblioteca de avatares.",
-      "DS Bot is shutting down": "DS Bot se está cerrando",
+      "DK Bots is shutting down": "DK Bots se está cerrando",
       // Computer use
       "Computer": "Ordenador",
       "Control": "Control",
@@ -9658,7 +9658,7 @@ var init_es = __esm({
       "Path": "Ruta",
       "New folder name": "Nombre de la nueva carpeta",
       "Testing…": "Probando…",
-      "DS Bot account is managed on the computer": "La cuenta de DS Bot se administra en la computadora",
+      "DK Bots account is managed on the computer": "La cuenta de DK Bots se administra en la computadora",
       "Show all {count} files": "Mostrar los {count} archivos",
       "Show fewer files": "Mostrar menos archivos",
       "Recording dictation": "Grabando dictado",
@@ -9897,7 +9897,7 @@ var init_es = __esm({
       [/^Plugin files exceed the content hash limit \((.+)\)\. Its files were not hashed; approve it in Settings → Plugins to run anyway, or remove and reinstall the plugin\.$/, "Los archivos del plugin superan el límite de hash de contenido ($1). No se calculó el hash de sus archivos; apruébalo en Configuración → Plugins para ejecutarlo de todos modos, o elimínalo y vuelve a instalarlo."],
       [/^Could not reach the mail server at (.+)\. Check the server address\.$/, "No se pudo conectar con el servidor de correo en $1. Comprueba la dirección del servidor."],
       [/^Model (.+) is not available\. Available: (.*)$/, "El modelo $1 no está disponible. Disponibles: $2"],
-      [/^The API key for (.+) is set outside DS Bot and cannot be changed here$/, "La clave API de $1 está configurada fuera de DS Bot y no se puede cambiar aquí"],
+      [/^The API key for (.+) is set outside DK Bots and cannot be changed here$/, "La clave API de $1 está configurada fuera de DK Bots y no se puede cambiar aquí"],
       [/^(.+) takes no API key here$/, "$1 no admite clave API aquí"],
       [/^(.+) is already set up$/, "$1 ya está configurado"],
       [/^DSH offers no provider (.+)$/, "DSH no ofrece el proveedor $1"],
@@ -9965,7 +9965,7 @@ var init_es = __esm({
       // Appearance (appearance.js on the host)
       [/^The picture is too large: the limit is (\d+) MB$/, "La imagen es demasiado grande: el límite es $1 MB"],
       [/^Pick a PNG, JPEG, WebP or GIF picture$/, "Elige una imagen PNG, JPEG, WebP o GIF"],
-      [/^This file is not a DS Bot theme$/, "Este archivo no es un tema de DS Bot"],
+      [/^This file is not a DK Bots theme$/, "Este archivo no es un tema de DK Bots"],
       [/^A theme needs a name and its light and dark colors$/, "Un tema necesita un nombre y sus colores claros y oscuros"],
       [/^A theme needs a name$/, "Un tema necesita un nombre"],
       [/^Theme (light|dark)\.(\w+) must be a #rrggbb color$/, "El color $1.$2 del tema debe ser #rrggbb"],
@@ -10704,8 +10704,8 @@ var init_fr = __esm({
       "Withdraw to input": "Renvoyer dans la saisie",
       "Contains non-text content": "Contient du contenu non textuel",
       "Lost connection while waiting for a response.": "Connexion perdue en attendant la réponse.",
-      "DS Bot needs the Bot's own prompt, which this preset replaces": "Ce préréglage remplace le prompt propre au Bot dont DS Bot a besoin.",
-      "DS Bot could not verify that it keeps the Bot's own prompt": "DS Bot n’a pas pu vérifier que le prompt propre au Bot est conservé.",
+      "DK Bots needs the Bot's own prompt, which this preset replaces": "Ce préréglage remplace le prompt propre au Bot dont DK Bots a besoin.",
+      "DK Bots could not verify that it keeps the Bot's own prompt": "DK Bots n’a pas pu vérifier que le prompt propre au Bot est conservé.",
       "This key will be saved in a temporary file only your user can read and deleted after 24 hours.": "Cette clé sera enregistrée dans un fichier temporaire lisible uniquement par votre utilisateur et supprimée après 24 heures.",
       "One-time reference: not saved to Settings → Secrets, deleted on first use, and expires in 24 hours.": "Référence à usage unique : non enregistrée dans Réglages → Secrets, supprimée dès la première utilisation et expirée après 24 heures.",
       "{bot} never sees the value here. It receives only the temporary file path.": "{bot} ne voit jamais la valeur ici. Il ne reçoit que le chemin du fichier temporaire.",
@@ -10949,7 +10949,7 @@ var init_fr = __esm({
       "Switch to classic Agent mode": "Passer au mode Agent classique",
       "Bot mode": "Mode Bot",
       "Switch": "Basculer",
-      "Back to DS Bot": "Retour à DS Bot",
+      "Back to DK Bots": "Retour à DK Bots",
       "{model} is not available anymore. Pick another model for me.": "{model} n’est plus disponible. Choisissez-moi un autre modèle.",
       "Hi, I'm {name}. I don't have a model yet. How do you want to set one up?": "Bonjour, je suis {name}. Je n’ai pas encore de modèle. Comment souhaitez-vous en configurer un ?",
       "Hi, I'm {name}. Pick a model for me first. You can change it later in my details.": "Bonjour, je suis {name}. Choisissez-moi d’abord un modèle. Vous pourrez le modifier plus tard dans mes détails.",
@@ -11024,7 +11024,7 @@ var init_fr = __esm({
       "HTTP status": "Statut HTTP",
       "Request ID": "ID de requête",
       "Provider message": "Message du fournisseur",
-      "DS Bot": "DS Bot",
+      "DK Bots": "DK Bots",
       "Message {name}": "Message à {name}",
       "Message": "Message",
       "Press Enter to steer queued messages": "Appuyez sur Entrée pour envoyer immédiatement les messages en file d’attente",
@@ -11340,7 +11340,7 @@ var init_fr = __esm({
       "Yesterday {time}": "Hier {time}",
       "Ran for {duration}": "Exécuté pendant {duration}",
       "No background work detected": "Aucune tâche en arrière-plan détectée",
-      "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot n’a enregistré aucun appel d’outil ni aucune tâche active en arrière-plan pour cette réponse.",
+      "DK Bots has no recorded tool call or active background task for this reply.": "DK Bots n’a enregistré aucun appel d’outil ni aucune tâche active en arrière-plan pour cette réponse.",
       "File not found: {path}": "Fichier introuvable : {path}",
       "{tokens} tok · Cache hit {hit}%": "{tokens} tok · Cache {hit} %",
       "1 turn": "1 tour",
@@ -11579,7 +11579,7 @@ var init_fr = __esm({
       "Repeat the passphrase": "Répétez la phrase secrète",
       "The passphrases do not match.": "Les phrases secrètes ne correspondent pas.",
       "Turn on encryption": "Activer le chiffrement",
-      "Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.": "Les clés sont stockées chiffrées. Elles ne sont déchiffrées en mémoire que pendant l’exécution de DS Bot.",
+      "Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.": "Les clés sont stockées chiffrées. Elles ne sont déchiffrées en mémoire que pendant l’exécution de DK Bots.",
       "Turn off encryption": "Désactiver le chiffrement",
       "Secrets are locked": "Les secrets sont verrouillés",
       "Passphrase": "Phrase secrète",
@@ -11812,7 +11812,7 @@ var init_fr = __esm({
       "The model returned an unreadable reply": "Le modèle a renvoyé une réponse illisible",
       "The conversation history could not be replayed": "L’historique de conversation n’a pas pu être rejoué",
       "The model configuration is invalid": "La configuration du modèle est invalide",
-      "DS Bot needs to be updated to use this model service": "DS Bot doit être mis à jour pour utiliser ce service de modèles",
+      "DK Bots needs to be updated to use this model service": "DK Bots doit être mis à jour pour utiliser ce service de modèles",
       "DeepSeek Harness stopped before this turn finished": "DeepSeek Harness s’est arrêté avant la fin de ce tour",
       "The team coordination service hit an error": "Le service de coordination de l’équipe a rencontré une erreur",
       "{name} stopped: {reason}. {hint}": "{name} s’est arrêté : {reason}. {hint}",
@@ -11828,7 +11828,7 @@ var init_fr = __esm({
       "Wait a moment, then ask it to go on.": "Attendez un instant, puis demandez-lui de continuer.",
       "Ask it to go on, or switch its model.": "Demandez-lui de continuer ou changez son modèle.",
       "Check its local agent settings or switch its model.": "Vérifiez les paramètres de l’agent local ou changez son modèle.",
-      "Update DS Bot to use this model service.": "Mettez à jour DS Bot pour utiliser ce service de modèles.",
+      "Update DK Bots to use this model service.": "Mettez à jour DK Bots pour utiliser ce service de modèles.",
       "Switch its model or ask it to go on.": "Changez son modèle ou demandez-lui de continuer.",
       "Too many requests ({status}). Wait a moment, then try again.": "Trop de requêtes ({status}). Attendez un instant, puis réessayez.",
       "{provider} failed ({status}).": "{provider} a échoué ({status}).",
@@ -11848,7 +11848,7 @@ var init_fr = __esm({
       "The connection closed before the model finished. Try again.": "La connexion s’est fermée avant la fin de la réponse du modèle. Réessayez.",
       "The model returned an unreadable reply. Try again.": "Le modèle a renvoyé une réponse illisible. Réessayez.",
       "The model configuration is invalid. Check model settings or pick another model.": "La configuration du modèle est invalide. Vérifiez les paramètres du modèle ou choisissez un autre modèle.",
-      "DS Bot needs to be updated to use this model service.": "DS Bot doit être mis à jour pour utiliser ce service de modèles.",
+      "DK Bots needs to be updated to use this model service.": "DK Bots doit être mis à jour pour utiliser ce service de modèles.",
       "The local agent is not available. Check its installation or pick another model.": "L’agent local n’est pas disponible. Vérifiez son installation ou choisissez un autre modèle.",
       "The local agent needs a sign-in before it can run.": "L’agent local nécessite une connexion avant de pouvoir s’exécuter.",
       "The local agent is out of quota.": "L’agent local n’a plus de quota.",
@@ -11927,9 +11927,9 @@ var init_fr = __esm({
       "Turn on scheduled tasks to run prompts automatically on a schedule.": "Activez les tâches planifiées pour exécuter automatiquement des consignes selon un calendrier.",
       "Turn on scheduled tasks": "Activer les tâches planifiées",
       "Turning on…": "Activation…",
-      "Restart DS Bot for scheduled tasks to take effect.": "Redémarrez DS Bot pour que les tâches planifiées prennent effet.",
+      "Restart DK Bots for scheduled tasks to take effect.": "Redémarrez DK Bots pour que les tâches planifiées prennent effet.",
       "Scheduled tasks failed to start": "Échec du démarrage des tâches planifiées",
-      "Restart DS Bot, or refresh status after fixing the issue.": "Redémarrez DS Bot ou actualisez l’état après avoir corrigé le problème.",
+      "Restart DK Bots, or refresh status after fixing the issue.": "Redémarrez DK Bots ou actualisez l’état après avoir corrigé le problème.",
       "Refresh status": "Actualiser l’état",
       "Starting scheduled tasks…": "Démarrage des tâches planifiées…",
       "Scheduled tasks cannot be changed here.": "Les tâches planifiées ne peuvent pas être modifiées ici.",
@@ -12040,14 +12040,14 @@ var init_fr = __esm({
       "This side chat is no longer here.": "Cette discussion parallèle n’existe plus.",
       "This side question is no longer here.": "Cette question parallèle n’existe plus.",
       "This Bot has not called a model yet. Send a normal message first.": "Ce Bot n’a pas encore appelé de modèle. Envoyez d’abord un message normal.",
-      "DS Bot restarted before this answer finished.": "DS Bot a redémarré avant la fin de cette réponse.",
+      "DK Bots restarted before this answer finished.": "DK Bots a redémarré avant la fin de cette réponse.",
       "The model called a tool again after being told not to, so this aside was not answered.": "Le modèle a de nouveau appelé un outil alors qu’il lui était demandé de ne pas le faire ; cette question parallèle n’a donc pas reçu de réponse.",
       "The model wrote nothing.": "Le modèle n’a rien écrit.",
       "Nothing to ask": "Rien à demander",
       "Nothing to open": "Rien à ouvrir",
       "Nothing to cancel": "Rien à annuler",
       "Nothing to close": "Rien à fermer",
-      "DS Bot is still loading this chat.": "DS Bot charge encore cette discussion.",
+      "DK Bots is still loading this chat.": "DK Bots charge encore cette discussion.",
       "This message is no longer kept": "Ce message n’est plus conservé",
       "No file named": "Aucun fichier indiqué",
       "This file cannot be read here": "Ce fichier ne peut pas être lu ici",
@@ -12055,10 +12055,10 @@ var init_fr = __esm({
       "Nothing to send": "Rien à envoyer",
       "This question is no longer open": "Cette question n’est plus ouverte",
       "This view is no longer open": "Cette vue n’est plus ouverte",
-      "This is not a photo DS Bot can send": "Ce n’est pas une photo que DS Bot peut envoyer",
+      "This is not a photo DK Bots can send": "Ce n’est pas une photo que DK Bots peut envoyer",
       "A photo did not arrive. Send it again.": "Une photo n’est pas arrivée. Envoyez-la de nouveau.",
       "File uploads are not available on this host": "L’envoi de fichiers n’est pas disponible sur cet hôte",
-      "This is not a file DS Bot can send": "Ce n’est pas un fichier que DS Bot peut envoyer",
+      "This is not a file DK Bots can send": "Ce n’est pas un fichier que DK Bots peut envoyer",
       "This file is too large to send (max 16 MB)": "Ce fichier est trop volumineux pour être envoyé (max. 16 Mo)",
       "A file did not arrive. Send it again.": "Un fichier n’est pas arrivé. Envoyez-le de nouveau.",
       "Nothing to delete": "Rien à supprimer",
@@ -12142,7 +12142,7 @@ var init_fr = __esm({
       "The Bot that learned this skill is gone": "Le Bot qui a appris cette compétence n’existe plus",
       "System permissions are not available here": "Les autorisations système ne sont pas disponibles ici",
       "This host keeps no Bot data folder, so it has no avatar library.": "Cet hôte ne conserve aucun dossier de données Bot et n’a donc pas de bibliothèque d’avatars.",
-      "DS Bot is shutting down": "DS Bot est en train de s’arrêter",
+      "DK Bots is shutting down": "DK Bots est en train de s’arrêter",
       "Computer": "Ordinateur",
       "Control": "Contrôle",
       "Using the computer": "Utilise l’ordinateur",
@@ -12370,7 +12370,7 @@ var init_fr = __esm({
       "Path": "Chemin",
       "New folder name": "Nom du nouveau dossier",
       "Testing…": "Test en cours…",
-      "DS Bot account is managed on the computer": "Le compte DS Bot est géré sur l’ordinateur",
+      "DK Bots account is managed on the computer": "Le compte DK Bots est géré sur l’ordinateur",
       "Show all {count} files": "Afficher les {count} fichiers",
       "Show fewer files": "Afficher moins de fichiers",
       "Recording dictation": "Dictée en cours",
@@ -12609,7 +12609,7 @@ var init_fr = __esm({
       [/^Plugin files exceed the content hash limit \((.+)\)\. Its files were not hashed; approve it in Settings → Plugins to run anyway, or remove and reinstall the plugin\.$/, "Les fichiers du plugin dépassent la limite de hachage de contenu ($1). Ses fichiers n’ont pas été hachés ; approuvez-le dans Paramètres → Plugins pour l’exécuter malgré tout, ou supprimez-le puis réinstallez-le."],
       [/^Could not reach the mail server at (.+)\. Check the server address\.$/, "Impossible de joindre le serveur de messagerie à l’adresse $1. Vérifiez l’adresse du serveur."],
       [/^Model (.+) is not available\. Available: (.*)$/, "Le modèle $1 n’est pas disponible. Disponibles : $2"],
-      [/^The API key for (.+) is set outside DS Bot and cannot be changed here$/, "La clé API de $1 est définie hors de DS Bot et ne peut pas être modifiée ici"],
+      [/^The API key for (.+) is set outside DK Bots and cannot be changed here$/, "La clé API de $1 est définie hors de DK Bots et ne peut pas être modifiée ici"],
       [/^(.+) takes no API key here$/, "$1 n’utilise pas de clé API ici"],
       [/^(.+) is already set up$/, "$1 est déjà configuré"],
       [/^DSH offers no provider (.+)$/, "DSH ne propose pas le fournisseur $1"],
@@ -12676,7 +12676,7 @@ var init_fr = __esm({
       // Appearance (appearance.js on the host)
       [/^The picture is too large: the limit is (\d+) MB$/, "L'image est trop grande : la limite est de $1 Mo"],
       [/^Pick a PNG, JPEG, WebP or GIF picture$/, "Choisissez une image PNG, JPEG, WebP ou GIF"],
-      [/^This file is not a DS Bot theme$/, "Ce fichier n'est pas un thème DS Bot"],
+      [/^This file is not a DK Bots theme$/, "Ce fichier n'est pas un thème DK Bots"],
       [/^A theme needs a name and its light and dark colors$/, "Un thème a besoin d'un nom et de ses couleurs claires et sombres"],
       [/^A theme needs a name$/, "Un thème a besoin d'un nom"],
       [/^Theme (light|dark)\.(\w+) must be a #rrggbb color$/, "La couleur $1.$2 du thème doit être au format #rrggbb"],
@@ -13415,8 +13415,8 @@ var init_de = __esm({
       "Withdraw to input": "In das Eingabefeld zurückziehen",
       "Contains non-text content": "Enthält Nicht-Text-Inhalte",
       "Lost connection while waiting for a response.": "Verbindung beim Warten auf die Antwort unterbrochen.",
-      "DS Bot needs the Bot's own prompt, which this preset replaces": "Diese Voreinstellung ersetzt den eigenen Prompt des Bots, den DS Bot benötigt.",
-      "DS Bot could not verify that it keeps the Bot's own prompt": "DS Bot konnte nicht prüfen, ob der eigene Prompt des Bots erhalten bleibt.",
+      "DK Bots needs the Bot's own prompt, which this preset replaces": "Diese Voreinstellung ersetzt den eigenen Prompt des Bots, den DK Bots benötigt.",
+      "DK Bots could not verify that it keeps the Bot's own prompt": "DK Bots konnte nicht prüfen, ob der eigene Prompt des Bots erhalten bleibt.",
       "This key will be saved in a temporary file only your user can read and deleted after 24 hours.": "Dieser Schlüssel wird in einer temporären Datei gespeichert, die nur dein Benutzer lesen kann, und nach 24 Stunden gelöscht.",
       "One-time reference: not saved to Settings → Secrets, deleted on first use, and expires in 24 hours.": "Einmal-Referenz: wird nicht unter Einstellungen → Geheimnisse gespeichert, bei erster Nutzung gelöscht und läuft nach 24 Stunden ab.",
       "{bot} never sees the value here. It receives only the temporary file path.": "{bot} sieht den Wert hier nie und erhält nur den Pfad der temporären Datei.",
@@ -13662,7 +13662,7 @@ var init_de = __esm({
       "Switch to classic Agent mode": "Zum klassischen Agent-Modus wechseln",
       "Bot mode": "Bot-Modus",
       "Switch": "Wechseln",
-      "Back to DS Bot": "Zurück zu DS Bot",
+      "Back to DK Bots": "Zurück zu DK Bots",
       "{model} is not available anymore. Pick another model for me.": "{model} ist nicht mehr verfügbar. Wähle bitte ein anderes Modell für mich aus.",
       "Hi, I'm {name}. I don't have a model yet. How do you want to set one up?": "Hallo, ich bin {name}. Ich habe noch kein Modell. Wie möchtest du eines einrichten?",
       "Hi, I'm {name}. Pick a model for me first. You can change it later in my details.": "Hallo, ich bin {name}. Wähle zuerst ein Modell für mich aus. Du kannst es später in meinen Details ändern.",
@@ -13741,7 +13741,7 @@ var init_de = __esm({
       "HTTP status": "HTTP-Status",
       "Request ID": "Anfrage-ID",
       "Provider message": "Anbietermeldung",
-      "DS Bot": "DS Bot",
+      "DK Bots": "DK Bots",
       // Header
       "Message {name}": "Nachricht an {name}",
       Message: "Nachricht senden",
@@ -14079,7 +14079,7 @@ var init_de = __esm({
       "Yesterday {time}": "Gestern {time}",
       "Ran for {duration}": "Laufzeit {duration}",
       "No background work detected": "Keine Hintergrundarbeit erkannt",
-      "DS Bot has no recorded tool call or active background task for this reply.": "DS Bot hat für diese Antwort keinen Werkzeugaufruf und keine aktive Hintergrundaufgabe aufgezeichnet.",
+      "DK Bots has no recorded tool call or active background task for this reply.": "DK Bots hat für diese Antwort keinen Werkzeugaufruf und keine aktive Hintergrundaufgabe aufgezeichnet.",
       "File not found: {path}": "Datei nicht gefunden: {path}",
       "{tokens} tok · Cache hit {hit}%": "{tokens} tok · Cache-Treffer {hit}%",
       "1 turn": "1 Durchgang",
@@ -14323,7 +14323,7 @@ var init_de = __esm({
       "Repeat the passphrase": "Passphrase wiederholen",
       "The passphrases do not match.": "Die Passphrasen stimmen nicht überein.",
       "Turn on encryption": "Verschlüsselung einschalten",
-      "Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.": "Die Schlüssel liegen verschlüsselt. Sie werden nur im Speicher entschlüsselt, solange DS Bot läuft.",
+      "Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.": "Die Schlüssel liegen verschlüsselt. Sie werden nur im Speicher entschlüsselt, solange DK Bots läuft.",
       "Turn off encryption": "Verschlüsselung ausschalten",
       "Secrets are locked": "Geheimnisse sind gesperrt",
       "Passphrase": "Passphrase",
@@ -14562,7 +14562,7 @@ var init_de = __esm({
       "The model returned an unreadable reply": "Das Modell hat eine unlesbare Antwort zurückgegeben",
       "The conversation history could not be replayed": "Der Gesprächsverlauf konnte nicht wiedergegeben werden",
       "The model configuration is invalid": "Die Modellkonfiguration ist ungültig",
-      "DS Bot needs to be updated to use this model service": "DS Bot muss aktualisiert werden, um diesen Modelldienst zu nutzen",
+      "DK Bots needs to be updated to use this model service": "DK Bots muss aktualisiert werden, um diesen Modelldienst zu nutzen",
       "DeepSeek Harness stopped before this turn finished": "DeepSeek Harness wurde vor Abschluss dieses Schritts gestoppt",
       "The team coordination service hit an error": "Beim Team-Koordinationsdienst ist ein Fehler aufgetreten",
       "{name} stopped: {reason}. {hint}": "{name} hat gestoppt: {reason}. {hint}",
@@ -14578,7 +14578,7 @@ var init_de = __esm({
       "Wait a moment, then ask it to go on.": "Warte kurz und bitte ihn dann weiterzumachen.",
       "Ask it to go on, or switch its model.": "Bitte ihn weiterzumachen oder wechsle das Modell.",
       "Check its local agent settings or switch its model.": "Prüfe die Einstellungen des lokalen Agenten oder wechsle das Modell.",
-      "Update DS Bot to use this model service.": "Aktualisiere DS Bot, um diesen Modelldienst zu nutzen.",
+      "Update DK Bots to use this model service.": "Aktualisiere DK Bots, um diesen Modelldienst zu nutzen.",
       "Switch its model or ask it to go on.": "Wechsle das Modell oder bitte ihn weiterzumachen.",
       "Too many requests ({status}). Wait a moment, then try again.": "Zu viele Anfragen ({status}). Warte kurz und versuche es erneut.",
       "{provider} failed ({status}).": "{provider} ist fehlgeschlagen ({status}).",
@@ -14598,7 +14598,7 @@ var init_de = __esm({
       "The connection closed before the model finished. Try again.": "Die Verbindung wurde getrennt, bevor das Modell fertig war. Versuche es erneut.",
       "The model returned an unreadable reply. Try again.": "Das Modell hat eine unlesbare Antwort zurückgegeben. Versuche es erneut.",
       "The model configuration is invalid. Check model settings or pick another model.": "Die Modellkonfiguration ist ungültig. Prüfe die Modelleinstellungen oder wähle ein anderes Modell.",
-      "DS Bot needs to be updated to use this model service.": "DS Bot muss aktualisiert werden, um diesen Modelldienst zu nutzen.",
+      "DK Bots needs to be updated to use this model service.": "DK Bots muss aktualisiert werden, um diesen Modelldienst zu nutzen.",
       "The local agent is not available. Check its installation or pick another model.": "Der lokale Agent ist nicht verfügbar. Prüfe die Installation oder wähle ein anderes Modell.",
       "The local agent needs a sign-in before it can run.": "Der lokale Agent erfordert vor dem Start eine Anmeldung.",
       "The local agent is out of quota.": "Das Kontingent des lokalen Agenten ist aufgebraucht.",
@@ -14680,9 +14680,9 @@ var init_de = __esm({
       "Turn on scheduled tasks to run prompts automatically on a schedule.": "Aktiviere geplante Aufgaben, um Aufträge automatisch nach Zeitplan auszuführen.",
       "Turn on scheduled tasks": "Geplante Aufgaben aktivieren",
       "Turning on…": "Wird aktiviert…",
-      "Restart DS Bot for scheduled tasks to take effect.": "Starte DS Bot neu, damit geplante Aufgaben wirksam werden.",
+      "Restart DK Bots for scheduled tasks to take effect.": "Starte DK Bots neu, damit geplante Aufgaben wirksam werden.",
       "Scheduled tasks failed to start": "Geplante Aufgaben konnten nicht gestartet werden",
-      "Restart DS Bot, or refresh status after fixing the issue.": "Starte DS Bot neu oder aktualisiere den Status nach der Behebung.",
+      "Restart DK Bots, or refresh status after fixing the issue.": "Starte DK Bots neu oder aktualisiere den Status nach der Behebung.",
       "Refresh status": "Status aktualisieren",
       "Starting scheduled tasks…": "Geplante Aufgaben werden gestartet…",
       "Scheduled tasks cannot be changed here.": "Geplante Aufgaben können hier nicht geändert werden.",
@@ -14794,14 +14794,14 @@ var init_de = __esm({
       "This side chat is no longer here.": "Dieser Nebenchat existiert nicht mehr.",
       "This side question is no longer here.": "Diese Nebenfrage existiert nicht mehr.",
       "This Bot has not called a model yet. Send a normal message first.": "Dieser Bot hat noch kein Modell aufgerufen. Sende zuerst eine normale Nachricht.",
-      "DS Bot restarted before this answer finished.": "DS Bot wurde neu gestartet, bevor diese Antwort abgeschlossen war.",
+      "DK Bots restarted before this answer finished.": "DK Bots wurde neu gestartet, bevor diese Antwort abgeschlossen war.",
       "The model called a tool again after being told not to, so this aside was not answered.": "Das Modell hat trotz Aufforderung erneut ein Werkzeug aufgerufen; daher wurde diese Nebenfrage nicht beantwortet.",
       "The model wrote nothing.": "Das Modell hat nichts geschrieben.",
       "Nothing to ask": "Nichts zu fragen",
       "Nothing to open": "Nichts zu öffnen",
       "Nothing to cancel": "Nichts abzubrechen",
       "Nothing to close": "Nichts zu schließen",
-      "DS Bot is still loading this chat.": "DS Bot lädt diesen Chat noch.",
+      "DK Bots is still loading this chat.": "DK Bots lädt diesen Chat noch.",
       "This message is no longer kept": "Diese Nachricht wird nicht mehr aufbewahrt",
       "No file named": "Keine Datei angegeben",
       "This file cannot be read here": "Diese Datei kann hier nicht gelesen werden",
@@ -14809,10 +14809,10 @@ var init_de = __esm({
       "Nothing to send": "Nichts zu senden",
       "This question is no longer open": "Diese Frage ist nicht mehr offen",
       "This view is no longer open": "Diese Ansicht ist nicht mehr geöffnet",
-      "This is not a photo DS Bot can send": "Dies ist kein Foto, das DS Bot senden kann",
+      "This is not a photo DK Bots can send": "Dies ist kein Foto, das DK Bots senden kann",
       "A photo did not arrive. Send it again.": "Ein Foto ist nicht angekommen. Sende es erneut.",
       "File uploads are not available on this host": "Datei-Uploads sind auf diesem Host nicht verfügbar",
-      "This is not a file DS Bot can send": "Dies ist keine Datei, die DS Bot senden kann",
+      "This is not a file DK Bots can send": "Dies ist keine Datei, die DK Bots senden kann",
       "This file is too large to send (max 16 MB)": "Diese Datei ist zum Senden zu groß (max. 16 MB)",
       "A file did not arrive. Send it again.": "Eine Datei ist nicht angekommen. Sende sie erneut.",
       "Nothing to delete": "Nichts zu löschen",
@@ -14896,7 +14896,7 @@ var init_de = __esm({
       "The Bot that learned this skill is gone": "Der Bot, der diese Fähigkeit gelernt hat, existiert nicht mehr",
       "System permissions are not available here": "Systemberechtigungen sind hier nicht verfügbar",
       "This host keeps no Bot data folder, so it has no avatar library.": "Dieser Host führt keinen Bot-Datenordner und hat daher keine Mediathek.",
-      "DS Bot is shutting down": "DS Bot wird heruntergefahren",
+      "DK Bots is shutting down": "DK Bots wird heruntergefahren",
       // Computer use
       "Computer": "Computer",
       "Control": "Steuerung",
@@ -15125,7 +15125,7 @@ var init_de = __esm({
       "Path": "Pfad",
       "New folder name": "Name des neuen Ordners",
       "Testing…": "Wird getestet…",
-      "DS Bot account is managed on the computer": "Das DS Bot-Konto wird auf dem Computer verwaltet",
+      "DK Bots account is managed on the computer": "Das DK Bots-Konto wird auf dem Computer verwaltet",
       "Show all {count} files": "Alle {count} Dateien anzeigen",
       "Show fewer files": "Weniger Dateien anzeigen",
       "Recording dictation": "Diktat wird aufgenommen",
@@ -15364,7 +15364,7 @@ var init_de = __esm({
       [/^Plugin files exceed the content hash limit \((.+)\)\. Its files were not hashed; approve it in Settings → Plugins to run anyway, or remove and reinstall the plugin\.$/, "Die Plugin-Dateien überschreiten das Inhalts-Hash-Limit ($1). Seine Dateien wurden nicht gehasht; genehmige es in Einstellungen → Plugins, um es trotzdem auszuführen, oder entferne und installiere es erneut."],
       [/^Could not reach the mail server at (.+)\. Check the server address\.$/, "Mailserver unter $1 nicht erreichbar. Bitte prüfe die Serveradresse."],
       [/^Model (.+) is not available\. Available: (.*)$/, "Modell $1 ist nicht verfügbar. Verfügbar: $2"],
-      [/^The API key for (.+) is set outside DS Bot and cannot be changed here$/, "Der API-Schlüssel für $1 wurde außerhalb von DS Bot gesetzt und kann hier nicht geändert werden"],
+      [/^The API key for (.+) is set outside DK Bots and cannot be changed here$/, "Der API-Schlüssel für $1 wurde außerhalb von DK Bots gesetzt und kann hier nicht geändert werden"],
       [/^(.+) takes no API key here$/, "Für $1 kann hier kein API-Schlüssel hinterlegt werden"],
       [/^(.+) is already set up$/, "$1 ist bereits eingerichtet"],
       [/^DSH offers no provider (.+)$/, "DSH bietet keinen Anbieter $1 an"],
@@ -15432,7 +15432,7 @@ var init_de = __esm({
       // Appearance (appearance.js on the host)
       [/^The picture is too large: the limit is (\d+) MB$/, "Das Bild ist zu groß: höchstens $1 MB"],
       [/^Pick a PNG, JPEG, WebP or GIF picture$/, "Wähle ein PNG-, JPEG-, WebP- oder GIF-Bild"],
-      [/^This file is not a DS Bot theme$/, "Diese Datei ist kein DS-Bot-Design"],
+      [/^This file is not a DK Bots theme$/, "Diese Datei ist kein DK-Bots-Design"],
       [/^A theme needs a name and its light and dark colors$/, "Ein Design braucht einen Namen und seine hellen und dunklen Farben"],
       [/^A theme needs a name$/, "Ein Design braucht einen Namen"],
       [/^Theme (light|dark)\.(\w+) must be a #rrggbb color$/, "Die Designfarbe $1.$2 muss eine #rrggbb-Farbe sein"],
@@ -17439,7 +17439,7 @@ var init_new_part_model = __esm({
     init_mentions();
     init_new_part_syntax();
     NEW_PART_SOURCE = "ds-bot-new-part";
-    LOADING_REFUSAL2 = "DS Bot is still loading this chat.";
+    LOADING_REFUSAL2 = "DK Bots is still loading this chat.";
     ATTACHMENT_REFUSAL2 = "/new-part does not take attachments.";
     OLDER_PART_REFUSAL = "Open the current part to start a new part.";
     DM_ARGS_REFUSAL = "Use /new-part with no arguments in a direct chat.";
@@ -17538,7 +17538,7 @@ var FAILURES = {
   MALFORMED_RESPONSE: "The model returned an unreadable reply",
   INVALID_REPLAY_STATE: "The conversation history could not be replayed",
   INVALID_CONFIG: "The model configuration is invalid",
-  CLIENT_UPGRADE_REQUIRED: "DS Bot needs to be updated to use this model service",
+  CLIENT_UPGRADE_REQUIRED: "DK Bots needs to be updated to use this model service",
   TIMEOUT: "The model took too long to answer",
   TRANSPORT: "Could not reach the model service",
   INTERRUPTED: "DeepSeek Harness stopped before this turn finished",
@@ -17658,8 +17658,8 @@ function failureLabelWithStatus(code, status, message) {
 }
 var URL_LIMIT = 7e3;
 var WHAT_MAX = 2e3;
-var PASTE_NOTE = "DS Bot copied the diagnostics to the clipboard. Paste them here.";
-var REST_NOTE = "The recent errors do not fit in the link. DS Bot copied the diagnostics to the clipboard: paste them below this line.";
+var PASTE_NOTE = "DK Bots copied the diagnostics to the clipboard. Paste them here.";
+var REST_NOTE = "The recent errors do not fit in the link. DK Bots copied the diagnostics to the clipboard: paste them below this line.";
 function issueUrl(base, { what = "", diagnostics }) {
   const text = what.trim().slice(0, WHAT_MAX);
   const title = text.split("\n")[0].slice(0, 80);
@@ -28193,9 +28193,9 @@ function readThemeFile(text) {
   try {
     parsed = JSON.parse(text);
   } catch {
-    refuse("This file is not a DS Bot theme");
+    refuse("This file is not a DK Bots theme");
   }
-  if (parsed?.format !== THEME_FILE || parsed.version !== 1) refuse("This file is not a DS Bot theme");
+  if (parsed?.format !== THEME_FILE || parsed.version !== 1) refuse("This file is not a DK Bots theme");
   const theme = withoutBase(cleanTheme(parsed.theme));
   const appearance = readAppearance(parsed.appearance);
   for (const field of NOT_CARRIED) delete appearance[field];
@@ -52881,7 +52881,7 @@ function SecretStoreCard({ store, actions, run: run2, Section, readOnly = false 
     );
   }
   if (mode === "encrypted") {
-    const desc2 = t("Keys are stored encrypted. They stay decrypted in memory while DS Bot runs.");
+    const desc2 = t("Keys are stored encrypted. They stay decrypted in memory while DK Bots runs.");
     return (0, import_react36.createElement)(
       Section,
       { title: t("Encryption at rest"), tour: "secret-encrypt", settingId: "secret-encrypt" },
@@ -55028,7 +55028,7 @@ function failureText(code, { name, provider, status }) {
     case "INVALID_CONFIG":
       return t("The model configuration is invalid. Check model settings or pick another model.");
     case "CLIENT_UPGRADE_REQUIRED":
-      return t("DS Bot needs to be updated to use this model service.");
+      return t("DK Bots needs to be updated to use this model service.");
     case "LOCAL_AGENT_MISSING":
       return t("The local agent is not available. Check its installation or pick another model.");
     case "LOCAL_AGENT_SIGNIN":
@@ -57834,7 +57834,7 @@ function claimLines(claims) {
     lines.push({
       kind: "inProgress",
       text: t("No background work detected"),
-      detail: t("DS Bot has no recorded tool call or active background task for this reply.")
+      detail: t("DK Bots has no recorded tool call or active background task for this reply.")
     });
   }
   for (const path of claims.missingFiles ?? []) lines.push({ kind: "file", text: t("File not found: {path}", { path }) });
@@ -59203,7 +59203,7 @@ function groupFailureHint(code) {
     case "LOCAL_AGENT_MODE":
       return t("Check its local agent settings or switch its model.");
     case "CLIENT_UPGRADE_REQUIRED":
-      return t("Update DS Bot to use this model service.");
+      return t("Update DK Bots to use this model service.");
     default:
       return t("Switch its model or ask it to go on.");
   }
@@ -63319,7 +63319,7 @@ function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const mode = useSurface((value) => value.mode);
   const main = useRoster((value) => value.byId[value.mainBotId]);
   if (mode !== "agent") return null;
-  const label = t("Back to DS Bot");
+  const label = t("Back to DK Bots");
   return (0, import_react50.createElement)(
     "button",
     { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: (event) => switchFromIcon ? switchFromIcon("bot", event.currentTarget) : actions.setSurface("bot") },
@@ -63345,7 +63345,7 @@ function BrandMark({ size = 24 }) {
   return (0, import_react50.createElement)("span", { className: "bt-brand-whale" }, (0, import_react50.createElement)(BotMark, { look: MAIN_LOOK, size }));
 }
 function BrandName() {
-  return (0, import_react50.createElement)("span", { style: { fontWeight: 600, fontSize: 14 } }, "DS Bot");
+  return (0, import_react50.createElement)("span", { style: { fontWeight: 600, fontSize: 14 } }, "DK Bots");
 }
 var SIDEBAR_CSS = `
 .bt-confirm{width:100%;max-width:260px;box-sizing:border-box;padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px}
@@ -66678,7 +66678,7 @@ var SIDE_TOKEN = "/side ";
 var GROUP_REFUSAL = "Side chat is only available in a Bot's private chat.";
 var ATTACHMENT_REFUSAL = "/side does not take attachments.";
 var EMPTY_REFUSAL = "Write a question after /side.";
-var LOADING_REFUSAL = "DS Bot is still loading this chat.";
+var LOADING_REFUSAL = "DK Bots is still loading this chat.";
 function sideSurface(roster, sessionId) {
   if (!roster?.ready) return "unknown";
   if (roster.roomsById?.[sessionId]) return "group";
@@ -70584,7 +70584,7 @@ function AutomationOff({ view, actions, readOnly, onEnabled, onRetry }) {
       { className: "bt-set-card bt-task-off" },
       (0, import_react67.createElement)("span", { className: "bt-task-off-mark" }, (0, import_react67.createElement)(ClockIcon)),
       (0, import_react67.createElement)("span", { className: "bt-task-off-title" }, t("Scheduled tasks are off")),
-      (0, import_react67.createElement)("span", { className: "bt-set-hint" }, t("Restart DS Bot for scheduled tasks to take effect."))
+      (0, import_react67.createElement)("span", { className: "bt-set-hint" }, t("Restart DK Bots for scheduled tasks to take effect."))
     );
   }
   if (canEnable) {
@@ -70604,7 +70604,7 @@ function AutomationOff({ view, actions, readOnly, onEnabled, onRetry }) {
       { className: "bt-set-card bt-task-off" },
       (0, import_react67.createElement)("span", { className: "bt-task-off-mark" }, (0, import_react67.createElement)(ClockIcon)),
       (0, import_react67.createElement)("span", { className: "bt-task-off-title" }, t("Scheduled tasks failed to start")),
-      (0, import_react67.createElement)("span", { className: "bt-set-hint" }, t("Restart DS Bot, or refresh status after fixing the issue.")),
+      (0, import_react67.createElement)("span", { className: "bt-set-hint" }, t("Restart DK Bots, or refresh status after fixing the issue.")),
       view?.error ? (0, import_react67.createElement)("span", { className: "bt-danger bt-set-hint", role: "alert" }, hostText(view.error)) : null,
       (0, import_react67.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => onRetry?.() }, t("Refresh status"))
     );
@@ -70731,7 +70731,7 @@ function BotSchedules({ bot, roster, actions }) {
           (0, import_react67.createElement)("span", { className: "bt-set-copy" }, (0, import_react67.createElement)(
             "span",
             { className: "bt-set-hint" },
-            pending ? t("Starting scheduled tasks…") : restartRequired ? t("Restart DS Bot for scheduled tasks to take effect.") : canEnable || lockedDisabled ? t("Scheduled tasks are off") : view.reason === "error" ? t("Scheduled tasks failed to start") : t("Switch on Automation tasks on the Plugins page in Settings.")
+            pending ? t("Starting scheduled tasks…") : restartRequired ? t("Restart DK Bots for scheduled tasks to take effect.") : canEnable || lockedDisabled ? t("Scheduled tasks are off") : view.reason === "error" ? t("Scheduled tasks failed to start") : t("Switch on Automation tasks on the Plugins page in Settings.")
           )),
           pending || restartRequired || lockedDisabled ? null : canEnable ? (0, import_react67.createElement)("button", { type: "button", className: "bt-send bt-soft-sm", disabled: enabling || readOnly, onClick: enable }, enabling ? t("Turning on…") : t("Turn on scheduled tasks")) : view.reason === "error" ? (0, import_react67.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("schedules", bot.id) }, t("Scheduled tasks")) : (0, import_react67.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.openSettings("dsh", "plugins") }, t("Open Plugins"))
         ),
@@ -70749,7 +70749,7 @@ function ScheduleSummary({ bot, actions }) {
   const view = useSchedules(actions);
   const hasAnyService = view?.available === true || view?.scriptAvailable === true || (view?.tasks?.length ?? 0) > 0;
   const tasks = hasAnyService ? view.tasks.filter((task) => task.botId === bot.id && task.status === "active") : [];
-  const offLabel = view?.pending ? t("Starting scheduled tasks…") : view?.restartRequired ? t("Restart DS Bot for scheduled tasks to take effect.") : view?.canEnable || view?.reason === "disabled" ? t("Scheduled tasks are off") : view?.reason === "error" ? t("Scheduled tasks failed to start") : t("Switch on Automation tasks on the Plugins page in Settings.");
+  const offLabel = view?.pending ? t("Starting scheduled tasks…") : view?.restartRequired ? t("Restart DK Bots for scheduled tasks to take effect.") : view?.canEnable || view?.reason === "disabled" ? t("Scheduled tasks are off") : view?.reason === "error" ? t("Scheduled tasks failed to start") : t("Switch on Automation tasks on the Plugins page in Settings.");
   return (0, import_react67.createElement)(
     "div",
     null,

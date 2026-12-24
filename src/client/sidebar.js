@@ -1882,7 +1882,7 @@ export function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const mode = useSurface(value => value.mode)
   const main = useRoster(value => value.byId[value.mainBotId])
   if (mode !== 'agent') return null
-  const label = t('Back to DS Bot')
+  const label = t('Back to DK Bots')
   return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: event => switchFromIcon ? switchFromIcon('bot', event.currentTarget) : actions.setSurface('bot') },
     h(BotAvatar, { bot: main, size: 24 }))
 }
@@ -1908,7 +1908,7 @@ export function BrandMark({ size = 24 }) {
   return h('span', { className: 'bt-brand-whale' }, h(BotMark, { look: MAIN_LOOK, size }))
 }
 export function BrandName() {
-  return h('span', { style: { fontWeight: 600, fontSize: 14 } }, 'DS Bot')
+  return h('span', { style: { fontWeight: 600, fontSize: 14 } }, 'DK Bots')
 }
 
 // With the whale holding the settings seat, the Bot row is just the account menu;

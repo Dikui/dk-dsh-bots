@@ -462,11 +462,11 @@ test('PR #3128 R43 P1-1: late-completing stop-room-work preserves a post-stop go
     roomAgent.status === 'idle'
     && !host.rt.roomActive(room.id)
     && roomAgent.session.snapshotEvents().some(e => e.type === 'user/message' && e.data?.id === nudgeMsgId)
-    && adminDeliveries.some(txt => txt.includes('Goal check from DS Bot:'))
+    && adminDeliveries.some(txt => txt.includes('Goal check from DK Bots:'))
   ), 10000, 'queued post-stop goal check nudge was not delivered to admin')
 
   assert.equal(roomAgent.session.snapshotEvents().filter(e => e.type === 'user/message' && e.data?.id === nudgeMsgId).length, 1)
-  assert.equal(adminDeliveries.filter(txt => txt.includes('Goal check from DS Bot:')).length >= 1, true, 'admin must receive the post-stop goal check')
+  assert.equal(adminDeliveries.filter(txt => txt.includes('Goal check from DK Bots:')).length >= 1, true, 'admin must receive the post-stop goal check')
 
   assert.equal(await host.root.sessions.flush(roomAgent.session), true)
   const witness = await createRealDshWebHost(t, { baseDir: host.snapshotCrashDisk() })

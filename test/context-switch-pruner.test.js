@@ -1624,7 +1624,7 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
   failCreate(new Error('disk full'))
   await switchPromise
   assert.equal(await waitFor(() => forwarded.length > 0), true, 'failed promoted switch must forward PAUSE_NOTE back to session')
-  const pause = forwarded.find(m => (m.content?.[0]?.text ?? '').includes('DS Bot paused your turn for a context check'))
+  const pause = forwarded.find(m => (m.content?.[0]?.text ?? '').includes('DK Bots paused your turn for a context check'))
   assert.ok(pause, 'PAUSE_NOTE must be forwarded for joinSwitch-promoted job')
   assert.equal(pause.source?.exchangeId, 'ex-join-fail')
   assert.deepEqual(pause.source?.joined, ['ex-joined-1'])

@@ -20,5 +20,5 @@ const fixed = item => Object.freeze({ ...item, builtin: true, createdBy: null, c
 
 export const BUILTIN_CAPABILITIES = Object.freeze(Object.fromEntries([
   ...CATALOG_SKILLS.map(name => fixed(parse(name))),
-  fixed({ name: CATALOG_PACK, kind: 'pack', description: 'DS Bot verification practices: prove it works, test first, blast radius, sharpen the request, write a verification skill, run a bug fix as a group goal.', items: Object.freeze([...CATALOG_SKILLS]) }),
+  fixed({ name: CATALOG_PACK, kind: 'pack', description: 'DK Bots verification practices: prove it works, test first, blast radius, sharpen the request, write a verification skill, run a bug fix as a group goal.', items: Object.freeze([...CATALOG_SKILLS]) }),
 ].map(item => [item.name, item])))

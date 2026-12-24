@@ -105,7 +105,7 @@ export function install(rt) {
       const bot = owner(task)
       const mine = task.botId === self ? ' (yours)' : ''
       const progress = task.progress === '' ? '' : `\n  progress: ${task.progress}`
-      const blocked = task.blocked === undefined ? '' : `\n  blocked by DS Bot: ${blockedLine(task.blocked)}`
+      const blocked = task.blocked === undefined ? '' : `\n  blocked by DK Bots: ${blockedLine(task.blocked)}`
       return `- ${task.id} · ${bot?.name ?? task.botId} · ${task.status} · ${task.goal}${mine}${progress}${blocked}`
     })
     const past = pastTasksOf(room_)

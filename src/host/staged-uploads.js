@@ -208,7 +208,7 @@ export function createStagedUploads({
     }
     if (entry.kind === 'image' && entry.offset === 0) {
       await closeUpload(entry, true)
-      return { ok: false, error: { code: 'bot/invalid', message: 'This is not a photo DS Bot can send', details: {} } }
+      return { ok: false, error: { code: 'bot/invalid', message: 'This is not a photo DK Bots can send', details: {} } }
     }
     inFlight.delete(entry.uploadId)
     await closeUpload(entry, false)
@@ -240,11 +240,11 @@ export function createStagedUploads({
     }
     const name = body.name === undefined ? '' : sanitizeFileName(body.name)
     if (kind === 'file' && name === '') {
-      return { ok: false, error: { code: 'bot/invalid', message: 'This is not a file DS Bot can send', details: {} } }
+      return { ok: false, error: { code: 'bot/invalid', message: 'This is not a file DK Bots can send', details: {} } }
     }
     const mediaType = String(body.mediaType ?? '').split(';')[0].trim().toLowerCase()
     if (kind === 'image' && !stagedTypes.has(mediaType)) {
-      return { ok: false, error: { code: 'bot/invalid', message: 'This is not a photo DS Bot can send', details: {} } }
+      return { ok: false, error: { code: 'bot/invalid', message: 'This is not a photo DK Bots can send', details: {} } }
     }
     const maxBytes = kind === 'image' ? maxImageBytesOf() : uploadFileMax
     let expectedSize
@@ -272,7 +272,7 @@ export function createStagedUploads({
         return { ok: false, error: { code: 'bot/invalid', message: 'Uploaded size did not match expected size', details: {} } }
       }
       if (kind === 'image' && bytes.length === 0) {
-        return { ok: false, error: { code: 'bot/invalid', message: 'This is not a photo DS Bot can send', details: {} } }
+        return { ok: false, error: { code: 'bot/invalid', message: 'This is not a photo DK Bots can send', details: {} } }
       }
       const id = commitStagedEntry({ kind, name, mediaType, bytes, size: bytes.length, ownerId, now })
       return { ok: true, value: { id, done: true, offset: bytes.length, size: bytes.length } }

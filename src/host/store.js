@@ -520,7 +520,7 @@ export function install(rt) {
     }
   }
   const readOnly = () => {
-    if (stuck !== undefined) return `The Bot team file ${statePath} could not be read (${stuck}). DS Bot does not change it; fix or move the file and reload.`
+    if (stuck !== undefined) return `The Bot team file ${statePath} could not be read (${stuck}). DK Bots does not change it; fix or move the file and reload.`
     if (holder === undefined) return undefined
     const where = holder.pid ? `pid ${holder.pid}${holder.host ? ` on ${holder.host}` : ''}` : 'unknown process'
     return `The Bot team in ${home} is open in another dsh (Web or Desktop, ${where}). This window shows the team but cannot change it; close the other one and reload.`
@@ -562,7 +562,7 @@ export function install(rt) {
       stuck = undefined
       return parsed
     }
-    stuck = 'saved by a newer DS Bot; update DS Bot'
+    stuck = 'saved by a newer DK Bots; update DK Bots'
     return undefined
   }
   // Side-effect-free async snapshot read: reads contents and stat from the SAME opened
@@ -599,7 +599,7 @@ export function install(rt) {
     if (parsed?.version === 1) {
       return { state: parsed, seen: nextSeen, stuck: undefined }
     }
-    return { state: undefined, seen: nextSeen, stuck: 'saved by a newer DS Bot; update DS Bot' }
+    return { state: undefined, seen: nextSeen, stuck: 'saved by a newer DK Bots; update DK Bots' }
   }
   const prepareReadStateAsync = async (snapshot) => {
     if (snapshot.readError !== undefined) {

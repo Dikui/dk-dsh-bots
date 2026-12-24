@@ -84,7 +84,7 @@ export function failureText(code, { name, provider, status }) {
     case 'INVALID_TOOL_ARGUMENTS':
     case 'MALFORMED_RESPONSE': return t('The model returned an unreadable reply. Try again.')
     case 'INVALID_CONFIG': return t('The model configuration is invalid. Check model settings or pick another model.')
-    case 'CLIENT_UPGRADE_REQUIRED': return t('DS Bot needs to be updated to use this model service.')
+    case 'CLIENT_UPGRADE_REQUIRED': return t('DK Bots needs to be updated to use this model service.')
     case 'LOCAL_AGENT_MISSING': return t('The local agent is not available. Check its installation or pick another model.')
     case 'LOCAL_AGENT_SIGNIN': return t('The local agent needs a sign-in before it can run.')
     case 'LOCAL_AGENT_QUOTA': return t('The local agent is out of quota.')
