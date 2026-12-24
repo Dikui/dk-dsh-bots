@@ -927,6 +927,8 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   await ta.edgeAdminAccessRequestsList()
   await ta.edgeAdminAccessRequestApprove({ requestId: 'req_1', botIds: ['b1'] })
   await ta.edgeAdminAccessRequestDeny({ requestId: 'req_2', reason: 'no' })
+  await ta.listExternalThreads({ botId: 'b1' })
+  await ta.readExternalThreadMessages({ botId: 'b1', threadId: 'thr_1', limit: 50 })
   assert.deepEqual(rpcCalls.map(([ep]) => ep), [
     'edge-admin-status',
     'edge-admin-config-update',
@@ -944,5 +946,165 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     'edge-admin-access-requests-list',
     'edge-admin-access-request-approve',
     'edge-admin-access-request-deny',
+    'external-threads-list',
+    'external-thread-messages',
   ])
+})
+
+test('ExternalThreadDialog and BotExternalThreadsSection view isolated external conversations read-only', async (t) => {
+  const prevWindow = globalThis.window
+  const prevDocument = globalThis.document
+  globalThis.window = {
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }
+  globalThis.document = {
+    activeElement: null,
+    body: { nodeType: 1 },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    querySelector: () => null,
+  }
+  t.after(() => {
+    if (prevWindow === undefined) delete globalThis.window
+    else globalThis.window = prevWindow
+    if (prevDocument === undefined) delete globalThis.document
+    else globalThis.document = prevDocument
+  })
+
+  const code = await loadBundle(`
+    export { ExternalAccessPage } from './src/client/external-access-page.js'
+    export { BotExternalThreadsSection } from './src/client/external-threads-viewer.js'
+  `)
+  const { React, flush, unmount } = makeStatefulReact()
+  t.after(() => unmount())
+  const mod = evalBundle(code, React)
+
+  const readCalls = []
+  const roster = {
+    mainBotId: 'm1',
+    mainBotIds: ['m1'],
+    bots: [
+      { id: 'm1', name: 'Chief', externalAccess: false },
+      { id: 'b_off', name: 'Internal', externalAccess: false },
+      { id: 'b_ext', name: '资产入口', externalAccess: true, role: '资产导入' },
+    ],
+    byId: {
+      m1: { id: 'm1', name: 'Chief' },
+      b_off: { id: 'b_off', name: 'Internal' },
+      b_ext: { id: 'b_ext', name: '资产入口' },
+    },
+  }
+  const sampleThreads = [
+    {
+      threadId: 'thr_ext_1',
+      threadKey: 'import-batch',
+      userId: 'alice',
+      userName: 'Alice',
+      botId: 'b_ext',
+      botName: '资产入口',
+      updatedAt: 1_700_000_005_000,
+      activeRun: { runId: 'run_1', rootWorkId: 'w_1', status: 'completed' },
+    },
+  ]
+  const actions = {
+    edgeAdminStatus: async () => ({ available: true, writable: true, writeLease: { access: 'locked' }, publicBaseUrl: 'https://bot.example.com' }),
+    edgeAdminUsersList: async () => [],
+    edgeAdminTokensList: async () => [],
+    edgeAdminGrantsList: async () => [],
+    edgeAdminThreadsList: async () => ({ threads: sampleThreads }),
+    edgeAdminAccessRequestsList: async () => ({ requests: [] }),
+    listExternalThreads: async ({ botId }) => ({ threads: botId === 'b_ext' ? sampleThreads : [] }),
+    readExternalThreadMessages: async (params) => {
+      readCalls.push(params)
+      if (params.before) {
+        return {
+          thread: sampleThreads[0],
+          items: [
+            { id: 'm_0', sessionId: 's1', kind: 'user', seq: 1, text: 'Old import request', time: 1_700_000_001_000 },
+          ],
+          cursor: 'c_latest',
+          olderCursor: null,
+          hasOlder: false,
+          running: false,
+        }
+      }
+      if (params.cursor) {
+        return {
+          thread: sampleThreads[0],
+          items: [
+            { id: 'm_3', sessionId: 's1', kind: 'bot', seq: 4, text: 'Receipt rec_99', time: 1_700_000_009_000 },
+          ],
+          cursor: 'c_after',
+          olderCursor: null,
+          hasOlder: false,
+          running: false,
+        }
+      }
+      return {
+        thread: sampleThreads[0],
+        items: [
+          { id: 'm_1', sessionId: 's1', kind: 'question', seq: 2, text: 'Which library?', detail: 'Pick target', options: [{ label: 'Engineering' }], time: 1_700_000_003_000 },
+          { id: 'm_2', sessionId: 's1', kind: 'bot', seq: 3, text: 'Imported asset A', time: 1_700_000_005_000 },
+        ],
+        cursor: 'c_latest',
+        olderCursor: 'b_prev',
+        hasOlder: true,
+        running: false,
+      }
+    },
+  }
+
+  // 1. ExternalAccessPage opens ExternalThreadDialog via "View chat", loads earlier, refreshes, and closes.
+  const pageEl = React.createElement(mod.ExternalAccessPage, { roster, actions, run: p => p })
+  let tree = await flush(pageEl)
+  const viewBtn = findAll(tree, n => n.type === 'button' && n.props?.['data-view-thread'] === 'thr_ext_1')[0]
+  assert.ok(viewBtn)
+  viewBtn.props.onClick()
+  tree = await flush(pageEl)
+
+  let dialog = findAll(tree, n => n.props?.['data-ext-thread-dialog'] === 'thr_ext_1')[0]
+  assert.ok(dialog)
+  assert.ok(textOf(dialog).includes('Which library?'))
+  assert.ok(findAll(dialog, n => n.type === 'MarkdownText').some(n => n.props?.text === 'Imported asset A'))
+  assert.ok(textOf(dialog).includes('Engineering'))
+
+  findAll(dialog, n => n.type === 'button' && n.props?.['data-ext-load-earlier'] !== undefined)[0].props.onClick()
+  tree = await flush(pageEl)
+  dialog = findAll(tree, n => n.props?.['data-ext-thread-dialog'] === 'thr_ext_1')[0]
+  assert.ok(textOf(dialog).includes('Old import request'))
+  assert.equal(readCalls.some(c => c.before === 'b_prev'), true)
+
+  findAll(dialog, n => n.type === 'button' && textOf(n).includes('Refresh'))[0].props.onClick()
+  tree = await flush(pageEl)
+  dialog = findAll(tree, n => n.props?.['data-ext-thread-dialog'] === 'thr_ext_1')[0]
+  assert.ok(findAll(dialog, n => n.type === 'MarkdownText').some(n => n.props?.text === 'Receipt rec_99'))
+  assert.equal(readCalls.some(c => c.cursor === 'c_latest'), true)
+
+  findAll(dialog, n => n.type === 'button' && textOf(n) === 'Close')[0].props.onClick()
+  tree = await flush(pageEl)
+  assert.equal(findAll(tree, n => n.props?.['data-ext-thread-dialog'] !== undefined).length, 0)
+
+  // 2. BotExternalThreadsSection: hidden for Main Bots and non-external Bots with 0 threads; shows rows/dialog for external Bots.
+  unmount()
+  const mainTree = await flush(React.createElement(mod.BotExternalThreadsSection, { bot: roster.bots[0], actions, isMainBot: true }))
+  assert.equal(findAll(mainTree, n => n.props?.['data-ext-threads-section'] !== undefined).length, 0)
+
+  unmount()
+  const internalTree = await flush(React.createElement(mod.BotExternalThreadsSection, { bot: roster.bots[1], actions, isMainBot: false }))
+  assert.equal(findAll(internalTree, n => n.props?.['data-ext-threads-section'] !== undefined).length, 0)
+
+  unmount()
+  const emptyActions = { ...actions, listExternalThreads: async () => ({ threads: [] }) }
+  const emptyTree = await flush(React.createElement(mod.BotExternalThreadsSection, { bot: roster.bots[2], actions: emptyActions, isMainBot: false }))
+  assert.ok(textOf(emptyTree).includes('No external conversations yet.'))
+
+  unmount()
+  const extEl = React.createElement(mod.BotExternalThreadsSection, { bot: roster.bots[2], actions, isMainBot: false })
+  let extTree = await flush(extEl)
+  const rowBtn = findAll(extTree, n => n.type === 'button' && n.props?.['data-ext-thread-row'] === 'thr_ext_1')[0]
+  assert.ok(rowBtn)
+  rowBtn.props.onClick()
+  extTree = await flush(extEl)
+  assert.equal(findAll(extTree, n => n.props?.['data-ext-thread-dialog'] === 'thr_ext_1').length, 1)
 })

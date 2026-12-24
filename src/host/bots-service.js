@@ -172,12 +172,12 @@ function isBotChatSession(rt, sessionId) {
   return rt.chatOwners?.get?.(sessionId)
 }
 
-function normalizePartItems(partSessionId, rawItems) {
+function normalizePartItems(partSessionId, rawItems, { includeQuestions = false } = {}) {
   const list = Array.isArray(rawItems) ? rawItems : []
   const counts = new Map()
   const out = []
   for (const item of list) {
-    if (!item || (item.kind !== 'user' && item.kind !== 'bot')) continue
+    if (!item || (item.kind !== 'user' && item.kind !== 'bot' && !(includeQuestions && item.kind === 'question'))) continue
     const text = typeof item.text === 'string' ? item.text : ''
     const seq = Number.isInteger(item.seq) ? item.seq : null
     const turn = Number.isInteger(item.turn) ? item.turn : null
@@ -196,6 +196,19 @@ function normalizePartItems(partSessionId, rawItems) {
       : Array.isArray(item.imageRefs) && item.imageRefs.length > 0
         ? item.imageRefs.length
         : 0
+    const detail = item.kind === 'question' && typeof item.detail === 'string' && item.detail.trim() !== ''
+      ? item.detail.trim()
+      : undefined
+    const options = item.kind === 'question' && Array.isArray(item.options)
+      ? item.options
+          .filter(opt => opt && typeof opt.label === 'string' && opt.label.trim() !== '')
+          .map(opt => ({
+            label: opt.label.trim(),
+            ...(typeof opt.description === 'string' && opt.description.trim() !== ''
+              ? { description: opt.description.trim() }
+              : {}),
+          }))
+      : []
     out.push({
       ...(id !== undefined ? { id } : {}),
       sessionId: partSessionId,
@@ -205,6 +218,8 @@ function normalizePartItems(partSessionId, rawItems) {
       text,
       time,
       ...(imageCount > 0 ? { imageCount } : {}),
+      ...(detail !== undefined ? { detail } : {}),
+      ...(options.length > 0 ? { options } : {}),
       ...(typeof item.requestId === 'string' && item.requestId !== '' ? { requestId: item.requestId } : {}),
     })
   }
@@ -791,7 +806,7 @@ export function createRtBackend(rt) {
     return { agent, liveThroughSeq, boundThroughSeq, throughSeq }
   }
 
-  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal, externalView = false }) {
+  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal, externalView = false, includeQuestions = false }) {
     const resultItems = []
     let collectedMsgCount = 0
     let pagesScanned = 0
@@ -873,7 +888,17 @@ export function createRtBackend(rt) {
         if (canAdvance) curBeforeSeq = firstSeq
 
         const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
-        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn, externalView ? { externalView: true } : undefined) ?? [])
+        const partItems = normalizePartItems(
+          curPart.sessionId,
+          rt.displayItems?.(
+            curPart.sessionId,
+            partEvents,
+            bounds.agent?.session,
+            seedTurn,
+            externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
+          ) ?? [],
+          { includeQuestions },
+        )
         const remainingNeeded = limit - collectedMsgCount
 
         if (partItems.length >= remainingNeeded) {
@@ -913,7 +938,17 @@ export function createRtBackend(rt) {
 
       if (!skippedUnreadable && !committedPart && partEvents.length > 0) {
         const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
-        const partItems = normalizePartItems(curPart.sessionId, rt.displayItems?.(curPart.sessionId, partEvents, bounds.agent?.session, seedTurn, externalView ? { externalView: true } : undefined) ?? [])
+        const partItems = normalizePartItems(
+          curPart.sessionId,
+          rt.displayItems?.(
+            curPart.sessionId,
+            partEvents,
+            bounds.agent?.session,
+            seedTurn,
+            externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
+          ) ?? [],
+          { includeQuestions },
+        )
         prependPartItems(partItems, curPart)
       }
 
@@ -974,12 +1009,15 @@ export function createRtBackend(rt) {
           return past?.threadId
         })()
     const externalView = externalThreadId !== undefined
+    const includeQuestions = externalView && options.includeQuestions === true
+    let externalThread = null
     let parts
     if (externalThreadId !== undefined) {
       const thread = rt.state?.externalSessions?.[externalThreadId]
       if (!thread || thread.botId !== id) {
         throw backendError('External thread not found', 'bot/not-found', 404)
       }
+      externalThread = thread
       const segs = Array.isArray(thread.segments) ? thread.segments : []
       const seen = new Set()
       parts = []
@@ -1013,7 +1051,13 @@ export function createRtBackend(rt) {
     const limit = Number.isInteger(options.limit)
       ? Math.max(1, Math.min(MAX_MESSAGE_LIMIT, options.limit))
       : DEFAULT_MESSAGE_LIMIT
-    const running = rt.live?.get?.(headPart.sessionId)?.turn !== undefined || Boolean(rt.workView?.()?.[id])
+    const externalWork = externalView && externalThread?.rootWorkId && typeof rt.coordDb?.getWork === 'function'
+      ? rt.coordDb.getWork(externalThread.rootWorkId)
+      : null
+    const running = rt.live?.get?.(headPart.sessionId)?.turn !== undefined
+      || (externalView
+        ? Boolean(externalWork && !['done', 'failed', 'stopped'].includes(externalWork.status))
+        : Boolean(rt.workView?.()?.[id]))
     const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
 
     // Mode B: Backward pagination (`before=<olderCursor>`)
@@ -1023,7 +1067,7 @@ export function createRtBackend(rt) {
       const headBounds = await resolvePartBounds(headPart)
       const headTip = headBounds.throughSeq !== undefined && headBounds.throughSeq >= 0
         ? headBounds.throughSeq
-        : (lastSeqCache.get(id) ?? -1)
+        : (!externalView ? (lastSeqCache.get(id) ?? -1) : -1)
       const headCursor = encodeMessageCursor(headPart.sessionId, headTip)
       const startPartIndex = parts.findIndex(part => part.sessionId === decodedBefore.sessionId)
       if (startPartIndex === -1) {
@@ -1047,6 +1091,7 @@ export function createRtBackend(rt) {
         limit,
         signal,
         externalView,
+        includeQuestions,
       })
       return {
         botId: id,
@@ -1071,6 +1116,7 @@ export function createRtBackend(rt) {
         limit,
         signal,
         externalView,
+        includeQuestions,
       })
       let tipSeq = scanned.headTipSeq ?? -1
       for (let i = scanned.items.length - 1; i >= 0; i -= 1) {
@@ -1081,9 +1127,11 @@ export function createRtBackend(rt) {
         }
       }
       if (tipSeq < -1) tipSeq = -1
-      const lastTextItem = scanned.items.findLast(item => item.kind !== 'divider' && item.text.trim() !== '')
-      if (lastTextItem) previewCache.set(id, clipPreview(lastTextItem.text))
-      if (tipSeq >= 0) lastSeqCache.set(id, tipSeq)
+      if (!externalView) {
+        const lastTextItem = scanned.items.findLast(item => item.kind !== 'divider' && item.text.trim() !== '')
+        if (lastTextItem) previewCache.set(id, clipPreview(lastTextItem.text))
+        if (tipSeq >= 0) lastSeqCache.set(id, tipSeq)
+      }
       return {
         botId: id,
         sessionId: headPart.sessionId,
@@ -1164,9 +1212,15 @@ export function createRtBackend(rt) {
       .sort((a, b) => a.seq - b.seq)
     const seedTurn = events.length > 0 ? openTurnAt(ctx.get?.('sessionProjections'), headBounds.agent?.session, events[0]?.seq) : undefined
     const rawItems = events.length > 0
-      ? (rt.displayItems?.(headPart.sessionId, events, headBounds.agent?.session, seedTurn, externalView ? { externalView: true } : undefined) ?? [])
+      ? (rt.displayItems?.(
+          headPart.sessionId,
+          events,
+          headBounds.agent?.session,
+          seedTurn,
+          externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
+        ) ?? [])
       : []
-    const normalized = normalizePartItems(headPart.sessionId, rawItems)
+    const normalized = normalizePartItems(headPart.sessionId, rawItems, { includeQuestions })
     let cut = Math.min(limit, normalized.length)
     while (
       cut < normalized.length
@@ -1189,9 +1243,11 @@ export function createRtBackend(rt) {
       nextSeq = headBounds.throughSeq
     }
 
-    const lastBotOrUser = items.findLast(item => item.text.trim() !== '')
-    if (lastBotOrUser) previewCache.set(id, clipPreview(lastBotOrUser.text))
-    if (nextSeq >= 0) lastSeqCache.set(id, nextSeq)
+    if (!externalView) {
+      const lastBotOrUser = items.findLast(item => item.text.trim() !== '')
+      if (lastBotOrUser) previewCache.set(id, clipPreview(lastBotOrUser.text))
+      if (nextSeq >= 0) lastSeqCache.set(id, nextSeq)
+    }
 
     return {
       botId: id,
@@ -1945,6 +2001,8 @@ export function loadOptionalEdgeGatewayAddon(rt, backend) {
 export function install(rt) {
   const { ctx } = rt
   const backend = createRtBackend(rt)
+  rt.listExternalThreads = backend.listExternalThreads
+  rt.readExternalThreadMessages = backend.listMessagesAfter
   const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
   const edgeAddon = loadOptionalEdgeGatewayAddon(rt, backend)
   if (Array.isArray(rt.config?.botPlugins) && rt.config.botPlugins.length > 0) {

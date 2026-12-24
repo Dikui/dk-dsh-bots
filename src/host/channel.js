@@ -166,10 +166,15 @@ const EDGE_ADMIN_ROUTES = Object.freeze([
   ['edge-admin-access-request-deny', 'accessRequestDeny'],
 ])
 const EDGE_ADMIN_ENDPOINT_SET = new Set(EDGE_ADMIN_ROUTES.map(([endpoint]) => endpoint))
+const EXTERNAL_THREADS_ENDPOINT_SET = new Set([
+  'external-threads-list',
+  'external-thread-messages',
+])
 
 function requiresLocalDesktopGuard(endpoint, payload) {
   if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') return true
   if (EDGE_ADMIN_ENDPOINT_SET.has(endpoint)) return true
+  if (EXTERNAL_THREADS_ENDPOINT_SET.has(endpoint)) return true
   if ((endpoint === 'create-bot' || endpoint === 'update-bot') && payload && typeof payload === 'object' && Object.hasOwn(payload, 'externalAccess') && payload.externalAccess !== undefined) {
     return true
   }
@@ -1313,6 +1318,135 @@ export function install(rt) {
     }
   }
   registerChannelRoutes('edge-admin', edgeAdminRoutes)
+  registerChannelRoutes('external-threads', {
+    'external-threads-list': {
+      readOnly: true,
+      handler: async ({ body, remote, meta }) => {
+        if (!isTrustedLocalDesktopMeta(meta, remote)) {
+          throw Object.assign(new Error('Local desktop access required.'), { code: 'bot/refused', status: 403 })
+        }
+        await rt.load()
+        const botId = typeof body?.botId === 'string' && body.botId.trim() !== '' ? body.botId.trim() : undefined
+        const callerId = typeof body?.callerId === 'string' && body.callerId.trim() !== '' ? body.callerId.trim() : undefined
+        const includeArchived = body?.includeArchived === true
+        const base = typeof rt.listExternalThreads === 'function'
+          ? await rt.listExternalThreads({
+              ...(botId ? { botId } : {}),
+              ...(callerId ? { callerId } : {}),
+              includeArchived,
+            })
+          : []
+        const liveBase = base.filter(entry => entry && rt.botOf?.(entry.botId) !== undefined)
+        const gwByThreadId = new Map()
+        if (rt.readOnly?.() === undefined && typeof rt.edgeAdminController?.threadsList === 'function') {
+          try {
+            const gwRes = await rt.edgeAdminController.threadsList({
+              ...(botId ? { botId } : {}),
+              ...(callerId ? { userId: callerId } : {}),
+            })
+            const gwList = Array.isArray(gwRes?.threads) ? gwRes.threads : []
+            for (const item of gwList) {
+              const id = item?.threadId ?? item?.thread_id
+              if (typeof id === 'string' && id !== '') gwByThreadId.set(id, item)
+            }
+          } catch {
+            // Gateway unavailability or lease loss never blocks local thread listing.
+          }
+        }
+        const threads = liveBase.map((entry) => {
+          const gw = gwByThreadId.get(entry.threadId)
+          const work = entry.rootWorkId && typeof rt.coordDb?.getWork === 'function'
+            ? rt.coordDb.getWork(entry.rootWorkId)
+            : null
+          const fallbackActiveRun = work
+            ? {
+                runId: work.externalRunId ?? work.external_run_id ?? null,
+                rootWorkId: work.workId ?? entry.rootWorkId,
+                status: work.status,
+                updatedAt: work.updatedAt ?? entry.updatedAt ?? 0,
+              }
+            : (entry.sessionId && rt.live?.get?.(entry.sessionId)?.turn !== undefined
+                ? {
+                    runId: null,
+                    rootWorkId: entry.rootWorkId ?? null,
+                    status: 'running',
+                    updatedAt: entry.updatedAt ?? 0,
+                  }
+                : null)
+          return {
+            threadId: entry.threadId,
+            botId: entry.botId,
+            botName: rt.botOf?.(entry.botId)?.name ?? entry.botId,
+            callerId: entry.callerId,
+            userName: gw?.userName ?? gw?.user_name ?? entry.callerId,
+            threadKey: entry.threadKey,
+            sessionId: entry.sessionId ?? null,
+            rootWorkId: entry.rootWorkId ?? null,
+            createdAt: entry.createdAt ?? 0,
+            updatedAt: Math.max(entry.updatedAt ?? 0, gw?.updatedAt ?? gw?.updated_at ?? 0),
+            ...(entry.archivedAt != null ? { archivedAt: entry.archivedAt } : {}),
+            activeRun: gw?.activeRun ?? fallbackActiveRun,
+          }
+        })
+        return { threads }
+      },
+    },
+    'external-thread-messages': {
+      readOnly: true,
+      handler: async ({ body, remote, meta }) => {
+        if (!isTrustedLocalDesktopMeta(meta, remote)) {
+          throw Object.assign(new Error('Local desktop access required.'), { code: 'bot/refused', status: 403 })
+        }
+        await rt.load()
+        const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : ''
+        if (!threadId) throw invalid('threadId is required')
+        const before = typeof body?.before === 'string' && body.before.trim() !== '' ? body.before.trim() : undefined
+        const cursor = typeof body?.cursor === 'string' && body.cursor.trim() !== '' ? body.cursor.trim() : undefined
+        if (before !== undefined && cursor !== undefined) throw invalid('Cannot combine cursor and before')
+        const limit = Number.isInteger(body?.limit) ? Math.max(1, Math.min(100, body.limit)) : 50
+        const entry = rt.own(state.externalSessions, threadId)
+        if (!entry || (entry.role ?? 'root') !== 'root') {
+          throw Object.assign(new Error('External thread not found'), { code: 'bot/not-found', status: 404 })
+        }
+        const botId = typeof body?.botId === 'string' && body.botId.trim() !== '' ? body.botId.trim() : undefined
+        if (botId !== undefined && botId !== entry.botId) {
+          throw Object.assign(new Error('External thread not found'), { code: 'bot/not-found', status: 404 })
+        }
+        const bot = rt.botOf?.(entry.botId)
+        if (!bot) {
+          throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found', status: 404 })
+        }
+        if (typeof rt.readExternalThreadMessages !== 'function') {
+          throw Object.assign(new Error('External message reader unavailable'), { code: 'bot/unavailable', status: 503 })
+        }
+        const res = await rt.readExternalThreadMessages(entry.botId, {
+          threadId: entry.threadId,
+          ...(before ? { before } : {}),
+          ...(cursor ? { cursor } : {}),
+          limit,
+          includeQuestions: true,
+        })
+        return {
+          thread: {
+            threadId: entry.threadId,
+            botId: entry.botId,
+            botName: bot.name,
+            callerId: entry.callerId,
+            threadKey: entry.threadKey,
+            createdAt: entry.createdAt ?? 0,
+            updatedAt: entry.updatedAt ?? 0,
+            ...(entry.archivedAt != null ? { archivedAt: entry.archivedAt } : {}),
+          },
+          items: Array.isArray(res?.items) ? res.items : [],
+          cursor: res?.cursor ?? null,
+          hasMore: Boolean(res?.hasMore),
+          olderCursor: res?.olderCursor ?? null,
+          hasOlder: Boolean(res?.hasOlder),
+          running: Boolean(res?.running),
+        }
+      },
+    },
+  })
 
   const modelRequests = {
     approvalModel: 0,

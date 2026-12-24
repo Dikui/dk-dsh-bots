@@ -12,6 +12,7 @@ import {
 } from '../shared/external-connect.js'
 import { Dialog } from './ui/dialog.js'
 import { EmptyState, SelectMenu, SettingRow as SetRow, SettingSection as SetSection, StatusAlert, Switch } from './ui/controls.js'
+import { ExternalThreadDialog } from './external-threads-viewer.js'
 
 const CANCELLABLE_STATUSES = new Set([
   'queued',
@@ -307,6 +308,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
 
   const [threads, setThreads] = useState([])
   const [cancellingRun, setCancellingRun] = useState('')
+  const [viewingThread, setViewingThread] = useState(null)
 
   const uiLang = normalizeConnectLang(language())
   const eligibleBots = eligibleExternalBots(roster)
@@ -996,11 +998,14 @@ export function ExternalAccessPage({ roster, actions, run }) {
                   const statusKey = String(runInfo?.status ?? '').trim()
                   const runId = runInfo?.runId ?? runInfo?.run_id ?? ''
                   const rootWorkId = runInfo?.rootWorkId ?? runInfo?.root_work_id ?? ''
-                  const threadLabel = entry.threadKey ?? entry.thread_key ?? entry.threadId ?? entry.thread_id ?? ''
-                  const botName = roster?.byId?.[entry.botId ?? entry.bot_id]?.name ?? entry.botName ?? entry.botId ?? entry.bot_id ?? ''
+                  const threadId = entry.threadId ?? entry.thread_id ?? ''
+                  const botId = entry.botId ?? entry.bot_id ?? ''
+                  const threadLabel = entry.threadKey ?? entry.thread_key ?? threadId
+                  const botName = roster?.byId?.[botId]?.name ?? entry.botName ?? botId
                   const userName = entry.userName ?? entry.userId ?? entry.user_id ?? ''
                   const cancellable = Boolean(runId) && CANCELLABLE_STATUSES.has(statusKey)
-                  return h('div', { key: runId || entry.threadId || `${entry.userId}:${entry.botId}:${threadLabel}`, className: 'bt-set-row bt-bs-row' },
+                  const canView = Boolean(threadId) && typeof actions?.readExternalThreadMessages === 'function'
+                  return h('div', { key: runId || threadId || `${entry.userId}:${botId}:${threadLabel}`, className: 'bt-set-row bt-bs-row' },
                     h('span', { className: 'bt-set-copy' },
                       h('span', { className: 'bt-bs-label' }, [botName, threadLabel].filter(Boolean).join(' · ')),
                       h('span', { className: 'bt-set-hint' }, [userName, runId ? `run: ${runId}` : ''].filter(Boolean).join(' · '))),
@@ -1010,6 +1015,22 @@ export function ExternalAccessPage({ roster, actions, run }) {
                             className: 'bt-tag',
                             'data-tone': statusKey === 'waiting_approval' || statusKey === 'needs_input' || statusKey === 'paused_verification' ? 'warn' : undefined,
                           }, t(STATUS_LABELS[statusKey] ?? statusKey))
+                        : null,
+                      canView
+                        ? h('button', {
+                            type: 'button',
+                            className: 'bt-soft bt-soft-sm',
+                            'data-view-thread': threadId,
+                            onClick: () => setViewingThread({
+                              threadId,
+                              botId,
+                              botName,
+                              callerId: entry.userId ?? entry.user_id ?? '',
+                              userName,
+                              threadKey: threadLabel,
+                              activeRun: runInfo,
+                            }),
+                          }, t('View chat'))
                         : null,
                       cancellable
                         ? h('button', {
@@ -1027,7 +1048,15 @@ export function ExternalAccessPage({ roster, actions, run }) {
       publicBaseUrl: effectivePublicUrl,
       lang: uiLang,
       onClose: () => setCreatedToken(null),
-    }))
+    }),
+    viewingThread
+      ? h(ExternalThreadDialog, {
+          thread: viewingThread,
+          botName: viewingThread.botName,
+          actions,
+          onClose: () => setViewingThread(null),
+        })
+      : null)
 }
 
 export const EXTERNAL_ACCESS_CSS = `

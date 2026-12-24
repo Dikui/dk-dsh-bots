@@ -7441,6 +7441,18 @@ export function install(rt) {
           const closed = callId === null ? undefined : rt.own(rt.own(state.closedCards, partId), callId)
           if (named === 'ask_user') {
             if (closed !== undefined) items.push({ kind: 'closed', closed, question: { question: String(args?.question ?? ''), ...(args?.detail ? { detail: String(args.detail) } : {}), options: Array.isArray(args?.options) ? args.options : [], multiSelect: args?.multiSelect === true }, callId, time: event.time })
+            else if (options.externalView === true && options.includeQuestions === true) {
+              const qText = String(args?.question ?? '').trim()
+              if (qText !== '') {
+                stamp(event, {
+                  kind: 'question',
+                  text: qText,
+                  ...(args?.detail ? { detail: String(args.detail) } : {}),
+                  ...(Array.isArray(args?.options) && args.options.length > 0 ? { options: args.options } : {}),
+                  time: event.time,
+                })
+              }
+            }
             continue
           }
           const savedResolved = callId === null ? undefined : rt.own(rt.own(state.resolvedViews, partId), callId)

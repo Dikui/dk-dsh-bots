@@ -828,6 +828,8 @@ export interface HostRuntime {
   lineWriteKeysOf: any
   /** @owner src/host/bot-skills.js */
   listBotSkills: any
+  /** @owner src/host/bots-service.js */
+  listExternalThreads: any
   /** @owner src/host/turns.js */
   live: any
   /** @owner src/host/session-pool.js */
@@ -1116,6 +1118,8 @@ export interface HostRuntime {
   purgeRemovedRoomTombstones: any
   /** @owner src/host/dsh-adapter.js */
   queryDeliveryStatus: any
+  /** @owner src/host/bots-service.js */
+  readExternalThreadMessages: any
   /** @owner src/host/store.js */
   readOnly: any
   /** @owner src/host/handoffs.js */

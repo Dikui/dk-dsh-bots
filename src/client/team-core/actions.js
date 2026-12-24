@@ -219,6 +219,18 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     edgeAdminAccessRequestsList: () => call('edge-admin-access-requests-list'),
     edgeAdminAccessRequestApprove: payload => call('edge-admin-access-request-approve', payload),
     edgeAdminAccessRequestDeny: ({ requestId, reason } = {}) => call('edge-admin-access-request-deny', { requestId, ...(reason ? { reason } : {}) }),
+    listExternalThreads: ({ botId, callerId, includeArchived } = {}) => call('external-threads-list', {
+      ...(botId ? { botId } : {}),
+      ...(callerId ? { callerId } : {}),
+      ...(includeArchived ? { includeArchived: true } : {}),
+    }),
+    readExternalThreadMessages: ({ botId, threadId, before, cursor, limit } = {}) => call('external-thread-messages', {
+      ...(botId ? { botId } : {}),
+      threadId,
+      ...(before ? { before } : {}),
+      ...(cursor ? { cursor } : {}),
+      ...(Number.isInteger(limit) ? { limit } : {}),
+    }),
     readTask: (botId, taskId, cursor, steps = false) => call('bot-task-read', { botId, taskId, ...(cursor ? { cursor } : {}), ...(steps ? { steps: true } : {}) }),
     moveToBackground: (botId, sessionId, expectedTurn) => after(call('bot-move-to-background', {
       botId,

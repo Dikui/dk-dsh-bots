@@ -23,6 +23,7 @@ import { BotDshAccessCard, isTargetAllowed, normalizeClientDshAccess, toggleTarg
 import { blankCapability, CapabilityForm } from './capability-settings.js'
 import { CapabilityNotice, TeamCapabilityPicker, useCapabilityMode } from './team-capabilities.js'
 import { Choice, Switch } from './ui/controls.js'
+import { BotExternalThreadsSection } from './external-threads-viewer.js'
 import { t } from './i18n.js'
 
 const TAB_LABELS = { details: 'Details', capabilities: 'Capabilities', memory: 'Memory & schedules', tasks: 'Tasks' }
@@ -895,6 +896,7 @@ export function DetailsDrawer({ sessionId, startRenaming, startTab, hasStrip, ex
               onSave: instructions => run(actions.updateBot(bot.id, { instructions })),
             }),
         h(BotEquipmentPanel, { key: `equip-rt:${bot.id}`, bot, roster, actions, run, describeData, sections: 'runtime' }),
+        h(BotExternalThreadsSection, { key: `ext-threads:${bot.id}`, bot, actions, isMainBot }),
       ] : null,
       bot && activeTab === 'capabilities' ? [
         h(BotEquipmentPanel, { key: `equip-cap:${bot.id}`, bot, roster, actions, run, describeData, sections: 'capabilities' }),
