@@ -1674,9 +1674,10 @@ test('R2 hardening: recursive wildcard ancestors, terminal_send state, POSIX sym
       const res = await run(toolName, args)
       assert.equal(res.ran, false, `expected symlink/.. block: ${toolName} ${JSON.stringify(args)}`)
     }
-    // Symlink loop does not hang or throw.
+    // Symlink loop does not hang or throw unboundedly; fails closed at the file boundary.
     const loopRes = await run('read', { file_path: 'loopA/../README.md' })
-    assert.equal(loopRes.ran, true)
+    assert.equal(loopRes.ran, false)
+    assert.match(loopRes.error ?? '', /File access denied/)
   }
 
   // 4. P1 · Explicit assignments override built-in vars (`HOME`, `PWD`, etc.) and retain conditional branches.

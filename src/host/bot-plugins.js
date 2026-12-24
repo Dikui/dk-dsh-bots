@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { canonicalJson } from './grant-id.js'
 
 // Canonical plugin id: a compact module name without scope/prefix.
 function pluginIdOf(pluginId) {
@@ -9,17 +10,11 @@ function pluginIdOf(pluginId) {
 
 // Stable fingerprint of a tool registration's public definition (never secrets).
 function toolFingerprint(def) {
-  const canonical = value => {
-    if (value === null) return 'null'
-    const type = typeof value
-    if (type === 'string' || type === 'boolean') return JSON.stringify(value)
-    if (type === 'number') return Number.isFinite(value) ? JSON.stringify(value) : 'undefined'
-    if (type !== 'object') return 'undefined'
-    if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
-    return `{${Object.keys(value).sort().map(key => (value[key] === undefined ? null : `${JSON.stringify(key)}:${canonical(value[key])}`)).join(',')}}`
-  }
-  const text = canonical({ name: def?.name ?? '', description: def?.description ?? '', parameters: def?.parameters ?? null })
-  return createHash('sha256').update(text === 'undefined' ? '{}' : text).digest('hex')
+  const text = canonicalJson(
+    { name: def?.name ?? '', description: def?.description ?? '', parameters: def?.parameters ?? null },
+    { omitUndefined: true },
+  ) ?? '{}'
+  return createHash('sha256').update(text).digest('hex')
 }
 // Dedicated Bots-only plugin layer owned by `dk-dsh-bots`.
 // Everything registered here (tools, skill providers, prompt sections/contexts,
@@ -74,6 +69,18 @@ export function createBotPluginLayer(rt) {
   const registeredContexts = new Map()
   const mountedPlugins = new Map()
   const pluginRecords = new Map()
+  const toolSourceMap = new Map()
+  const baseToolSources = typeof rt.toolSources === 'function' ? rt.toolSources : undefined
+  rt.toolSources = (query) => {
+    if (query === undefined) {
+      const merged = baseToolSources ? { ...(baseToolSources() ?? {}) } : {}
+      for (const [name, value] of toolSourceMap.entries()) merged[name] = value
+      return merged
+    }
+    const own = toolSourceMap.get(query)
+    if (own !== undefined) return own
+    return baseToolSources ? baseToolSources(query) : undefined
+  }
 
   let seq = 0
   let skillSeq = 0
@@ -150,28 +157,18 @@ export function createBotPluginLayer(rt) {
     // and a fingerprint of its registration content (no free-form origin alone).
     const version = meta.version ?? (pluginIdOf(meta.pluginId) ? `${pluginIdOf(meta.pluginId)}@${toolFingerprint(def)}` : null)
     rt.addTeamTool(wrapped)
-    const previous = rt.toolSources
-    const known = new Map(Array.isArray(previous?.__known) ? previous.__known : [])
     const entrySource = meta.pluginId
       ? { pluginId: String(meta.pluginId), version: String(version ?? ''), ...(meta.scope ? { scope: meta.scope } : {}) }
       : undefined
     if (entrySource) {
-      const existing = known.get(name)
+      const existing = toolSourceMap.get(name)
       if (existing !== undefined && existing.pluginId !== entrySource.pluginId) {
         // A same-name registration from another plugin: keep both so the grant
         // verifier sees multiple sources and refuses to pin either one.
-        known.set(name, Array.isArray(existing) ? [...existing, entrySource] : [existing, entrySource])
+        toolSourceMap.set(name, Array.isArray(existing) ? [...existing, entrySource] : [existing, entrySource])
       } else {
-        known.set(name, entrySource)
+        toolSourceMap.set(name, entrySource)
       }
-      const toolSources = (query) => {
-        if (query === undefined) return Object.fromEntries(known)
-        const own = known.get(query)
-        if (own !== undefined) return own
-        return typeof previous === 'function' ? previous(query) : undefined
-      }
-      toolSources.__known = [...known]
-      rt.toolSources = toolSources
     }
     registeredTools.set(name, entry)
     let released = false
@@ -179,24 +176,16 @@ export function createBotPluginLayer(rt) {
       if (released) return
       released = true
       if (registeredTools.get(name) === entry) registeredTools.delete(name)
-      if (rt.teamTools.includes(wrapped)) rt.removeTeamTool(name)
-      else if (rt.teamTools.includes(def)) rt.removeTeamTool(name)
+      if (rt.teamTools.some(tool => tool?.name === name)) rt.removeTeamTool(name)
       if (entrySource) {
-        if (known.get(name) === entrySource) known.delete(name)
-        else if (Array.isArray(known.get(name))) {
-          const rest = known.get(name).filter(item => item !== entrySource)
-          if (rest.length === 1) known.set(name, rest[0])
-          else if (rest.length === 0) known.delete(name)
-          else known.set(name, rest)
+        const current = toolSourceMap.get(name)
+        if (current === entrySource) toolSourceMap.delete(name)
+        else if (Array.isArray(current)) {
+          const rest = current.filter(item => item !== entrySource)
+          if (rest.length === 1) toolSourceMap.set(name, rest[0])
+          else if (rest.length === 0) toolSourceMap.delete(name)
+          else toolSourceMap.set(name, rest)
         }
-        const toolSources = (query) => {
-          if (query === undefined) return Object.fromEntries(known)
-          const own = known.get(query)
-          if (own !== undefined) return own
-          return typeof previous === 'function' ? previous(query) : undefined
-        }
-        toolSources.__known = [...known]
-        rt.toolSources = toolSources
       }
     }
   }
@@ -532,7 +521,7 @@ export function createBotPluginLayer(rt) {
     for (const entry of Array.from(registeredTools.values()).reverse()) {
       try {
         registeredTools.delete(entry.name)
-        if (rt.teamTools.includes(entry.def)) rt.removeTeamTool(entry.name)
+        if (rt.teamTools.some(tool => tool?.name === entry.name)) rt.removeTeamTool(entry.name)
       } catch { /* already disposed */ }
     }
   }

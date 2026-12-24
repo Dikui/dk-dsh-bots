@@ -72,3 +72,55 @@ test('team availability RPC applies a persistent overlay, leaves selections inta
     assert.deepEqual(new Set(saved.bots.a.dshAccess.selected), new Set(selected))
   }
 })
+
+test('team-capability-allowlist enforces confirmation, identity CAS, enable/disable, rollback and epoch bump', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'bots-team-allow-'))
+  const file = join(home, 'state.json')
+  writeFileSync(file, JSON.stringify({ version: 1, mainBotIds: ['a'], revision: 1,
+    bots: { a: { id: 'a', sessionId: 'a-s', name: 'A', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } } },
+    capabilities: { items: {}, globalToolGrants: {} },
+  }))
+  const ctx = fakeContext()
+  t.after(async () => {
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  const todoTool = { name: 'todo_write', description: 'Todo', parameters: {}, execute: async () => 'ok' }
+  ctx.tools.getAll = () => [todoTool]
+  let api
+  const register = ctx.connection.fetch.register
+  ctx.connection.fetch.register = route => {
+    if (route.path === '/api/bot') api = route
+    return register(route)
+  }
+  const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  rt.resolveAgent = async () => undefined
+  const epochs = []
+  rt.contextRuntime = { bumpEpoch: (sid, reason) => epochs.push([sid, reason]) }
+  await rt.load()
+  const rpc = async (endpoint, payload) => (await api.fetch(new Request('http://localhost/api/bot', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint, payload }),
+  }))).json()
+  const id = await grantIdentity(rt, 'dsh:tool:todo_write')
+  assert.match(id ?? '', /^[0-9a-f]{64}$/)
+  // Missing confirmation or identity is rejected.
+  assert.equal((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: id })).error.code, 'bot/invalid')
+  assert.equal((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, confirmed: true })).error.code, 'bot/invalid')
+  // Stale identity triggers CAS conflict.
+  assert.equal((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: '0'.repeat(64), confirmed: true })).error.code, 'bot/conflict')
+  // Rollback on save failure leaves globalToolGrants untouched.
+  const origSave = rt.save
+  rt.save = async ({ stage }) => { stage(); throw new Error('disk full') }
+  assert.match((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: id, confirmed: true })).error.message, /disk full/)
+  rt.save = origSave
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:todo_write'], undefined)
+  // Enable succeeds and bumps epochs.
+  const on = await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: id, confirmed: true })
+  assert.equal(on.ok, true, JSON.stringify(on.error))
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:todo_write'], id)
+  assert.equal(epochs.some(([, reason]) => reason === 'global-tool-grants-changed'), true)
+  // Disable removes the entry even without identity.
+  const off = await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: false })
+  assert.equal(off.ok, true, JSON.stringify(off.error))
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:todo_write'], undefined)
+})

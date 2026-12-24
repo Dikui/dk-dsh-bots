@@ -76,6 +76,10 @@ for (let i = 0; i < HANS.length; i++) CHAR_MAP.set(HANS[i], HANT[i])
 
 const DICT_OVERRIDES = {
   // "撤销" means Undo (復原) in edit history, but Revoke (撤銷) for permissions.
+  'Revokes access to saved secrets for this Bot.': '撤銷此 Bot 對已儲存金鑰的存取權限。',
+  'Revoke missing item': '撤銷缺失項',
+  'This capability is no longer available. Revoke it from this Bot.': '此能力已不再可用，請從此 Bot 撤銷。',
+  'Choose what to approve. Approved items stay active until you revoke them; rejected items are not asked again automatically.': '選擇要核准的項目。核准的項目在撤銷前持續有效；被拒絕的項目不會自動再次詢問。',
 }
 
 export function toTraditional(text) {

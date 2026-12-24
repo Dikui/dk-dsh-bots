@@ -1728,15 +1728,15 @@ test('a file tool writes in an extra folder without asking the user', async (t) 
   assert.equal(await writeCall(team, 'b', { name: 'apply_patch', args: { input: patch } }), patchApproval)
   const patchRequests = patchApproval === 'rejected' ? 1 : 0
   assert.equal(requests.length, patchRequests)
-  // Anywhere else, and for any shell command, the user still decides.
+  // Anywhere else is refused fail-closed at the file boundary; shell commands still ask the user.
   mkdirSync(join(root, 'elsewhere'))
-  assert.equal(await writeCall(team, 'b', { args: { file_path: join(root, 'elsewhere', 'x.md'), content: 'x' } }), 'rejected')
-  assert.equal(await writeCall(team, 'b', { args: { file_path: `${project}/../elsewhere/x.md`, content: 'x' } }), 'rejected')
-  assert.equal(await writeCall(team, 'b', { name: 'apply_patch', args: { input: `*** Begin Patch\n*** Add File: ${join(project, 'a.md')}\n+x\n*** Add File: ${join(root, 'elsewhere', 'b.md')}\n+x\n*** End Patch` } }), 'rejected')
+  await assert.rejects(() => writeCall(team, 'b', { args: { file_path: join(root, 'elsewhere', 'x.md'), content: 'x' } }), /File access denied/)
+  await assert.rejects(() => writeCall(team, 'b', { args: { file_path: `${project}/../elsewhere/x.md`, content: 'x' } }), /File access denied/)
+  await assert.rejects(() => writeCall(team, 'b', { name: 'apply_patch', args: { input: `*** Begin Patch\n*** Add File: ${join(project, 'a.md')}\n+x\n*** Add File: ${join(root, 'elsewhere', 'b.md')}\n+x\n*** End Patch` } }), /File access denied/)
   assert.equal(await writeCall(team, 'b', { name: 'bash', args: { command: `echo x > ${join(project, 'x.md')}` } }), 'rejected')
   // The Main Bot has no extra folders.
-  assert.equal(await writeCall(team, 'a', { args: { file_path: join(project, 'x.md'), content: 'x' } }), 'rejected')
-  assert.equal(requests.length, 5 + patchRequests)
+  await assert.rejects(() => writeCall(team, 'a', { args: { file_path: join(project, 'x.md'), content: 'x' } }), /File access denied/)
+  assert.equal(requests.length, 1 + patchRequests)
 })
 
 test('patch approvals inspect indented headers and move destinations as DSH parses them', async (t) => {
@@ -1755,12 +1755,12 @@ test('patch approvals inspect indented headers and move destinations as DSH pars
   for (const body of cases) {
     const input = `*** Begin Patch\n${body}\n*** End Patch`
     if (typeof parsePatch === 'function') assert.ok(parsePatch(input).some(operation => operation.path === outside || operation.moveTo === outside))
-    assert.equal(await writeCall(team, 'b', { name: 'apply_patch', args: { input } }), 'rejected')
+    await assert.rejects(() => writeCall(team, 'b', { name: 'apply_patch', args: { input } }), /File access denied/)
   }
-  assert.equal(requests.length, cases.length)
+  assert.equal(requests.length, 0)
   const input = `*** Begin Patch\n  *** Add File: ${inside}\n+x\n*** End Patch`
   assert.equal(await writeCall(team, 'b', { name: 'apply_patch', args: { input } }), patchApproval)
-  assert.equal(requests.length, cases.length + (patchApproval === 'rejected' ? 1 : 0))
+  assert.equal(requests.length, patchApproval === 'rejected' ? 1 : 0)
 })
 
 test('home-prefixed file targets are checked in the filesystem execution path', async (t) => {
@@ -1777,13 +1777,18 @@ test('home-prefixed file targets are checked in the filesystem execution path', 
     // DSH 0.2.0 keeps ~ literal; later hosts expand it. Check the path that host will write.
     const expanded = fs.processPath(target) === join(homedir(), 'ds-bot-extra-folder-check.txt')
     if (!expanded) assert.equal(fs.processPath(target), join(env.team, file_path))
-    const outcome = expanded ? 'rejected' : 'allowed-once'
-    assert.equal(await writeCall(env, 'b', { args: { file_path, content: 'x' } }), outcome)
-    assert.equal(await writeCall(env, 'b', { name: 'edit', args: { file_path, old_string: 'a', new_string: 'b' } }), outcome)
-    const input = `*** Begin Patch\n*** Add File: ${file_path}\n+x\n*** End Patch`
-    const patchOutcome = expanded ? 'rejected' : patchApproval
-    assert.equal(await writeCall(env, 'b', { name: 'apply_patch', args: { input } }), patchOutcome)
-    expectedRequests += (expanded ? 2 : 0) + (patchOutcome === 'rejected' ? 1 : 0)
+    if (expanded) {
+      await assert.rejects(() => writeCall(env, 'b', { args: { file_path, content: 'x' } }), /File access denied/)
+      await assert.rejects(() => writeCall(env, 'b', { name: 'edit', args: { file_path, old_string: 'a', new_string: 'b' } }), /File access denied/)
+      const input = `*** Begin Patch\n*** Add File: ${file_path}\n+x\n*** End Patch`
+      await assert.rejects(() => writeCall(env, 'b', { name: 'apply_patch', args: { input } }), /File access denied/)
+    } else {
+      assert.equal(await writeCall(env, 'b', { args: { file_path, content: 'x' } }), 'allowed-once')
+      assert.equal(await writeCall(env, 'b', { name: 'edit', args: { file_path, old_string: 'a', new_string: 'b' } }), 'allowed-once')
+      const input = `*** Begin Patch\n*** Add File: ${file_path}\n+x\n*** End Patch`
+      assert.equal(await writeCall(env, 'b', { name: 'apply_patch', args: { input } }), patchApproval)
+      expectedRequests += patchApproval === 'rejected' ? 1 : 0
+    }
   }
   assert.equal(requests.length, expectedRequests)
 })
@@ -1799,8 +1804,8 @@ test('physical parent traversal through a symlink is checked outside the workspa
   const file_path = 'escape/../x.md'
   const fs = env.ctx.get('fs')
   assert.equal(fs.processPath(await fs.resolve(file_path, { cwd: env.team })), join(outside, 'x.md'))
-  assert.equal(await writeCall(env, 'b', { args: { file_path, content: 'x' } }), 'rejected')
-  assert.equal(requests.length, 1)
+  await assert.rejects(() => writeCall(env, 'b', { args: { file_path, content: 'x' } }), /File access denied/)
+  assert.equal(requests.length, 0)
 })
 
 test('extra-folder escalations ask when filesystem path APIs are unavailable', async (t) => {
@@ -1844,12 +1849,12 @@ test('in a group, members add the group\'s extra folders to their own, unless th
   assert.equal(await writeCall(team, 'gb', { args: { file_path: join(project, 'x.md'), content: 'x' } }), 'allowed-once')
   assert.equal(await writeCall(team, 'gb', { args: { file_path: join(shared, 'x.md'), content: 'x' } }), 'allowed-once')
   // The Bot's own chat does not get the group's.
-  assert.equal(await writeCall(team, 'b', { args: { file_path: join(shared, 'x.md'), content: 'x' } }), 'rejected')
+  await assert.rejects(() => writeCall(team, 'b', { args: { file_path: join(shared, 'x.md'), content: 'x' } }), /File access denied/)
   // With a folder of its own, the group holds its members to its folders.
   const away = join(root, 'away')
   mkdirSync(away)
   await call('update-room', { id: 'r1', workDir: away })
-  assert.equal(await groupAsks(() => writeCall(team, 'gb', { args: { file_path: join(project, 'x.md'), content: 'x' } })), 'rejected')
+  await assert.rejects(() => writeCall(team, 'gb', { args: { file_path: join(project, 'x.md'), content: 'x' } }), /File access denied/)
   assert.equal(await writeCall(team, 'gb', { args: { file_path: join(shared, 'x.md'), content: 'x' } }), 'allowed-once')
   assert.deepEqual((await call('update-room', { id: 'r1', extraDirs: [] })).value.changes, ['removed the extra folders'])
 })

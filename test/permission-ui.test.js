@@ -1,4 +1,4 @@
-// Permission v1 UI (issue 04 allowlist, issue 01/02 access cards, issue 12 sharing rules,
+// Permission v1 UI (issue 04 allowlist, issue 01/02 access cards,
 // issue 03 legacy no-prefill). Uses an isolated mini React harness, no real service.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -12,7 +12,6 @@ const { outputFiles } = await build({
     contents: [
       "export * from './src/client/team-capabilities.js'",
       "export * from './src/client/config-proposal-card.js'",
-      "export * from './src/client/sharing-rules.js'",
     ].join('; '),
     resolveDir: repoRoot,
   },
@@ -145,7 +144,7 @@ test('Bot picker reviews the pinned extension snapshot and revokes an approval',
   const render = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster, actions }))
   render()
   await flush()
-  for (const label of ['Review extensions', 'Approve', 'Revoke']) await buttonByText(render(), label).props.onClick()
+  for (const label of ['Refresh', 'Approve', 'Revoke']) await buttonByText(render(), label).props.onClick()
   assert.deepEqual(calls, [true, false].map(on => ['b1', row.key, row.digest, on]))
 })
 
@@ -195,12 +194,29 @@ test('04: team allowlist toggle requires a second confirmation, sends identity a
   await flush()
   tree = render()
   assert.deepEqual(calls, [{ id: 'dsh:tool:tool-a', enabled: true, identity: 'id:a', confirmed: true }])
-  // Turning off an allowed row requires no separate confirmation wording but still confirms once.
+  // Turning off an allowed row shows turn-off confirmation copy and still confirms once.
   byLabel(tree, 'Allow all Bots to use tool-b').props.onClick()
   tree = render()
+  assert.match(textOf(tree), /Confirm turning off for every Bot|Turn off for all Bots/)
   findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-allowlist-save'))[0].props.onClick()
   await flush()
   assert.deepEqual(calls[1], { id: 'dsh:tool:tool-b', enabled: false, identity: 'id:b', confirmed: true })
+})
+
+test('allowlist toggle is hidden on non-tool rows', async () => {
+  const { TeamCapabilitiesPage, harness } = api()
+  const rows = [
+    dshRow('tool-a', { kind: 'tool', globalEligible: true, globalIdentity: 'id:a' }),
+    dshRow('office', { id: 'dsh:skill:office', kind: 'skill', globalEligible: false }),
+    dshRow('docs', { id: 'dsh:mcp:docs', kind: 'mcp', globalEligible: false }),
+  ]
+  const actions = actionsWith({ items: rows, bots: [{ id: 'b1', name: 'Bot One' }] })
+  let tree = harness.render(harness.React.createElement(TeamCapabilitiesPage, { roster, actions, run: p => p }))
+  await flush()
+  tree = harness.render(harness.React.createElement(TeamCapabilitiesPage, { roster, actions, run: p => p }))
+  assert.equal(findAll(tree, n => n.props?.['data-allowlist-switch'] === 'dsh:tool:tool-a').length, 1)
+  assert.equal(findAll(tree, n => n.props?.['data-allowlist-switch'] === 'dsh:skill:office').length, 0)
+  assert.equal(findAll(tree, n => n.props?.['data-allowlist-switch'] === 'dsh:mcp:docs').length, 0)
 })
 
 test('03: a legacy Bot conversion starts empty (never pre-filled from inherited rows) and carries the revision', async () => {
@@ -257,8 +273,7 @@ test('01: DSH grant writes send dshAccessExpectedRevision from the describe snap
   await flush()
   assert.equal(updates.length, 1)
   assert.equal(updates[0][1].dshAccessExpectedRevision, 3)
-  // The picker path also sends the revision (same harness instance).
-  const { TeamCapabilityPicker } = api()
+  // The picker path also sends the revision.
   const pickerUpdates = []
   const pickerActions = actionsWith({ items: rows, bots: [{ id: 'b1', name: 'Bot One' }] }, {
     describeBot: async () => ({ id: 'b1', dshAccess: explicitAccess([]), dshAccessRevision: 9 }),
@@ -394,11 +409,20 @@ test('02: settled access card shows per-item states and offers Request again onl
   const notReopenable = harness.render(harness.React.createElement(ConfigProposalCard, { sessionId: 'b1', bot, proposal: { ...settled, status: 'rejected', canReopen: false }, roster: { byId: { b1: bot } }, actions }))
   assert.equal(buttonByText(notReopenable, 'Request again'), undefined)
 
-  const legacy = {
-    id: 'p11', botId: 'b1', kind: 'legacy', status: 'pending', version: 1, reason: 'old request',
+  const purePermission = {
+    id: 'p11', botId: 'b1', kind: 'legacy', status: 'pending', version: 1, reason: 'permission change',
     changes: [{ key: 'permission', before: 'read-only', after: 'workspace-write' }], createdAt: 1,
   }
-  const legacyTree = harness.render(harness.React.createElement(ConfigProposalCard, { sessionId: 'b1', bot, proposal: legacy, roster: { byId: { b1: bot } }, actions }))
+  const permTree = harness.render(harness.React.createElement(ConfigProposalCard, { sessionId: 'b1', bot, proposal: purePermission, roster: { byId: { b1: bot } }, actions }))
+  const permApprove = buttonByText(permTree, 'Approve & Apply')
+  assert.ok(permApprove)
+  assert.equal(Boolean(permApprove.props.disabled), false)
+
+  const legacyDsh = {
+    id: 'p12', botId: 'b1', kind: 'legacy', status: 'pending', version: 1, reason: 'old dshAccess request',
+    changes: [{ key: 'dshAccess', before: { mode: 'restrict' }, after: { mode: 'inherit' } }], createdAt: 1,
+  }
+  const legacyTree = harness.render(harness.React.createElement(ConfigProposalCard, { sessionId: 'b1', bot, proposal: legacyDsh, roster: { byId: { b1: bot } }, actions }))
   assert.match(textOf(legacyTree), /cannot be approved/)
   const legacyApprove = buttonByText(legacyTree, 'Approve & Apply')
   assert.ok(legacyApprove)
@@ -406,69 +430,52 @@ test('02: settled access card shows per-item states and offers Request again onl
   const legacyReject = buttonByText(legacyTree, 'Reject')
   legacyReject.props.onClick()
   await flush()
-  assert.deepEqual(calls.at(-1), ['p11', false])
+  assert.deepEqual(calls.at(-1), ['p12', false])
 })
 
-test('12: sharing rules list, create, widen-diff edit, revoke and empty/unsupported states', async () => {
-  const { SharingRulesPage, harness } = api()
-  const bots = [{ id: 'prov', name: 'Provider Bot', sources: [{ id: 'dsh:tool:fuga_query', identity: 'v1' }] }, { id: 'recv', name: 'Receiver Bot' }]
-  const dataKinds = [{ id: 'project', label: 'Project' }, { id: 'folder', label: 'Folder' }, { id: 'report', label: 'Report' }]
-  const actionsList = [{ id: 'summary_read', label: 'Read summary' }]
+test('partially_approved access card with pending items stays interactive and ExtensionReview handles read-only summary + missing-row revoke', async () => {
+  const { ConfigProposalCard, TeamCapabilityPicker, harness, React } = api()
+  const bot = { id: 'b1', name: 'Worker' }
   const calls = []
-  let rules = [{
-    id: 'r1', providerBotId: 'prov', providerName: 'Provider Bot', receiverBotId: 'recv', receiverName: 'Receiver Bot',
-    sourceId: 'dsh:tool:fuga_query', sourceIdentity: 'v1', dataKind: 'project', dataId: 'proj-1', dataLabel: 'proj-1', actions: ['summary_read'], state: 'active', createdAt: 1,
-  }]
-  const actions = {
-    listSharingRules: async () => ({ rules, bots, dataKinds, actions: actionsList }),
-    saveSharingRule: async body => { calls.push(['save', body]); return { ok: true } },
-    revokeSharingRule: async (ruleId) => { calls.push(['revoke', ruleId]); return { ok: true } },
+  const card = {
+    id: 'p-partial', botId: 'b1', kind: 'access', status: 'partially_approved', version: 2, revision: 1,
+    accessItems: [
+      { id: 'ai_done', capability: 'dsh:tool:a', label: 'A', kind: 'tool', state: 'approved' },
+      { id: 'ai_wait', capability: 'dsh:tool:b', label: 'B', kind: 'tool', state: 'pending', source: 'host', scope: 'team' },
+    ],
+    createdAt: 1,
   }
-  let tree = null
-  const render = () => { tree = harness.render(harness.React.createElement(SharingRulesPage, { roster: { readOnly: false }, actions, run: p => p })); return tree }
-  tree = render()
+  const actions = {
+    configProposalAnswer: async (...args) => { calls.push(args); return { ok: true } },
+    configProposalReopen: async () => ({ ok: true }),
+  }
+  const renderCard = () => harness.render(React.createElement(ConfigProposalCard, { sessionId: 'b1', bot, proposal: card, roster: { byId: { b1: bot }, readOnly: false }, actions, inline: true }))
+  renderCard()
+  const tree = renderCard()
+  const approve = buttonByText(tree, 'Approve 1')
+  assert.ok(approve, 'pending item on partially_approved card stays approvable')
+  approve.props.onClick()
   await flush()
-  tree = render()
-  assert.match(textOf(tree), /Provider Bot/)
-  assert.match(textOf(tree), /proj-1/)
-  assert.match(textOf(tree), /Read summary/)
-  // Revoke
-  findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-sharing-revoke') && n.props['data-sharing-revoke'] === 'r1')[0].props.onClick()
-  await flush()
-  assert.deepEqual(calls[0], ['revoke', 'r1'])
-  // New rule form
-  tree = render()
-  findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-sharing-new'))[0].props.onClick()
-  tree = render()
-  assert.ok(findAll(tree, n => n.props?.['data-sharing-form'] === 'new').length > 0)
-  const saveNew = findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-sharing-save'))[0]
-  assert.equal(saveNew.props.disabled, true, 'cannot save an empty rule')
-  // Edit rule: shows the exact fields that change
-  findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-sharing-edit') && n.props['data-sharing-edit'] === 'r1')[0].props.onClick()
-  tree = render()
-  // Effects run on the next render (the mini harness does not auto-schedule a re-render).
-  tree = render()
-  assert.ok(findAll(tree, n => n.props?.['data-sharing-form'] === 'edit').length > 0)
-  assert.equal(findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-sharing-save'))[0].props.disabled, true, 'no change yet')
-  const resource = findAll(tree, n => n.type === 'input' && n.props?.['aria-label'] === 'Resource')[0]
-  assert.ok(resource, 'resource input rendered: ' + textOf(tree).slice(0, 200))
-  resource.props.onChange({ target: { value: 'proj-2' } })
-  tree = render()
-  assert.match(textOf(tree), /This edit changes: Resource/)
-  findAll(tree, n => Object.hasOwn(n.props ?? {}, 'data-sharing-save'))[0].props.onClick()
-  await flush()
-  assert.deepEqual(calls[1], ['save', { providerBotId: 'prov', receiverBotId: 'recv', sourceId: 'dsh:tool:fuga_query', sourceIdentity: 'v1', dataKind: 'project', dataId: 'proj-2', actions: ['summary_read'], ruleId: 'r1' }])
+  assert.deepEqual(calls[0], ['p-partial', true, { version: 2, items: ['ai_wait'] }])
 
-  // Empty state
-  rules = []
-  const emptyHarness = api()
-  const emptyTree = emptyHarness.harness.render(emptyHarness.React.createElement(emptyHarness.SharingRulesPage, { roster: { readOnly: false }, actions, run: p => p }))
+  const missingRow = { kind: 'skill', key: 'gone-skill', digest: 'b'.repeat(64), missing: true }
+  const revoked = []
+  const pickerActions = actionsWith({ rows: [] }, {
+    listExtensionGrants: async botId => ({ botId, summary: { members: [missingRow], pending: [] } }),
+    decideExtensionGrant: async (botId, item, approveFlag) => { revoked.push([botId, item.key, approveFlag]); return { botId, summary: { members: [], pending: [] } } },
+  })
+  const renderPickerRo = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster: { ...roster, readOnly: true }, actions: pickerActions }))
+  renderPickerRo()
   await flush()
-  const empty = emptyHarness.harness.render(emptyHarness.React.createElement(emptyHarness.SharingRulesPage, { roster: { readOnly: false }, actions, run: p => p }))
-  assert.match(textOf(emptyTree) + textOf(empty), /No sharing rules yet/)
+  const pickerTreeRo = renderPickerRo()
+  assert.match(textOf(pickerTreeRo), /gone-skill/)
+  assert.equal(buttonByText(pickerTreeRo, 'Revoke').props.disabled, true)
 
-  // Unsupported host
-  const unsupported = api()
-  const unsupportedTree = unsupported.harness.render(unsupported.React.createElement(unsupported.SharingRulesPage, { roster: { readOnly: false }, actions: {}, run: p => p }))
-  assert.match(textOf(unsupportedTree), /not available on this Bot host/)
+  const renderPicker = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster: { ...roster, readOnly: false }, actions: pickerActions }))
+  renderPicker()
+  await flush()
+  const pickerTree = renderPicker()
+  buttonByText(pickerTree, 'Revoke').props.onClick()
+  await flush()
+  assert.deepEqual(revoked, [['b1', 'gone-skill', false]])
 })

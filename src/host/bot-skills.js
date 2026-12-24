@@ -124,10 +124,18 @@ export function installBotSkills(rt) {
     if (!item || typeof item.name !== 'string') return false
     // Bot-owned capability skills are discovery only: a listing never authorizes
     // a skill whose member grant is missing, changed or revoked.
-    if (item.provider === 'ds-bot-capabilities' || isOwnCapabilitySkill(id, item.name)) {
+    if (item.provider === 'ds-bot-capabilities') {
       return botCapabilitySkillDecision(rt, id, item.name) === true
     }
-    if (isBotLayerProvider(item.provider) || isBotLayerSkill(item.name)) return true
+    if (isBotLayerProvider(item.provider)) return true
+    // When a Bot owns a capability or Bot-layer skill with the same name, do
+    // not also admit a shadowed host-provider entry under that name.
+    if (typeof item.provider === 'string' && item.provider !== '') {
+      if (isOwnCapabilitySkill(id, item.name) || isBotLayerSkill(item.name)) return false
+    } else {
+      if (isOwnCapabilitySkill(id, item.name)) return botCapabilitySkillDecision(rt, id, item.name) === true
+      if (isBotLayerSkill(item.name)) return true
+    }
     return isHostSkillAllowed(id, item.name)
   }
   // Whether the skill surface is switched on at all for this Bot. Host rules
@@ -137,11 +145,9 @@ export function installBotSkills(rt) {
   const isSkillsEnabled = id => {
     if (!rt.isBotSession?.(id)) return false
     if (policyEvaluate(id, 'skill', { skipAllowlistCheck: true }).allow === true) return true
-    if (hasDenyPattern(botAccessOf(id).deny, 'skill')) return false
     // Host skills are off, but Bot-owned capability skills stay callable when
     // the Bot actually holds one and the skill tool itself is not denied.
-    const access = botAccessOf(id)
-    if (hasDenyPattern(access.deny, 'skill')) return false
+    if (hasDenyPattern(botAccessOf(id).deny, 'skill')) return false
     return (rt.botCapabilitySkills?.(id) ?? []).length > 0
   }
   const hasDenyPattern = (deny, name) => (Array.isArray(deny) ? deny : []).some(pattern => (
@@ -152,17 +158,10 @@ export function installBotSkills(rt) {
     && !isGlobalSkillsDisabled(id)
     && policyEvaluate(id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true,
   )
-  // The unfiltered native global `skill` tool/listing may only serve a Bot
-  // under legacy inheritance with no team-disabled skills. Explicit selection
-  // and team disables always route through the filtered Bot-owned skill tool.
-  const usesNativeSkillTool = id => {
-    if (!hasGlobalSkillTool(rt)) return false
-    const access = botAccessOf(id)
-    if (Array.isArray(access.selected)) return false
-    if (access.mode !== 'inherit' || access.skills === false) return false
-    if (teamDisabledSkillsOf(rt).size > 0) return false
-    return true
-  }
+  // Under explicit selection isolation (v0.0.78), no Bot uses the unfiltered
+  // native global `skill` tool/listing; all skills route through the filtered
+  // Bot-owned skill tool.
+  const usesNativeSkillTool = () => false
 
   const mountProviderIntoScope = (scope, skillsSvc, entry) => {
     if (entry.disposed) return
@@ -452,7 +451,6 @@ export function installBotSkills(rt) {
   const catalog = id => {
     const entries = new Map()
     if (!isSkillsEnabled(id)) return entries
-    const access = dshAccessOf(id)
     // Every provider registered through addBotSkillProvider belongs to the Bot
     // layer (shared Bot plugins, goal helpers); host selection and team-disabled
     // host skills never filter them.

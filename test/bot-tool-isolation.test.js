@@ -46,6 +46,9 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   held.added.delete('private_mcp')
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), false)
   assert.equal(botToolAllowed(rt, undefined, 'job', 'read'), false)
+  const seenUndefined = []
+  restrictBotTools({ ctx: { tools: { restrict: rule => seenUndefined.push(rule) } } }, undefined, false, { rt, sessionId: 'job' })
+  assert.deepEqual(seenUndefined, [{ allow: [] }])
 
   const deniedWebRt = {
     ...rt,
@@ -96,8 +99,8 @@ test('private skills never publish to native sessions, respect capabilities, and
   const section = sections.get('bot-skills')
   assert.deepEqual(await runtime.listBotSkills('native'), [])
   await assert.rejects(skill.execute({ name: 'manual' }, exec('native')), /not available/)
+  assert.equal(await skill.execute({ name: 'manual' }, exec('bot')), 'manual')
   await assert.rejects(skill.execute({ name: 'extra' }, exec('bot')), /not available/)
-  assert.equal(await skill.execute({ name: 'extra' }, exec('job')), 'private')
   assert.equal(await skill.execute({ name: 'extra' }, exec('job')), 'private')
 
   assert.deepEqual(await runtime.listBotSkills('muted'), [])

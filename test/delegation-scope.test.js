@@ -40,7 +40,7 @@ function world(t, { bots = [] } = {}) {
     isBotSession: sid => Object.hasOwn(chatOf, sid),
     selfOf: sid => chatOf[sid],
     toolSources: name => (name === 'fuga_query' || name === 'other_tool' || name === 'web_search'
-      ? [{ pluginId: 'test-plugin', tool: name, version: '1.0.0', scope: { bot: false } }]
+      ? [{ pluginId: 'test-plugin', tool: name, version: '1.0.0', scope: { resources: ['all'] } }]
       : []),
   }
   return { base, rt, state, chatOf, extraOf, dirOf: id => state.bots[id].workDir }
@@ -196,6 +196,7 @@ test('folder scope: roots appear only when the Bot holds file tools; read/write 
   w.rt.state.bots.a.workDir = join(w.base, 'missing-folder')
   const broken = botPermissionSet(w.rt, 'a')
   assert.equal([...broken].some(id => id.startsWith('folder:')), false)
+  assert.equal(broken.has('unverifiable:folder:a'), true)
   assert.equal([...broken].some(id => id.includes(realpathSync(join(w.base, 'team')))), false)
   // an existing extra approved folder is part of the scope
   w.rt.state.bots.a.workDir = dirA
@@ -204,6 +205,13 @@ test('folder scope: roots appear only when the Bot holds file tools; read/write 
   mkdirSync(extra, { recursive: true })
   w.extraOf.a = [extra]
   assert.ok(botPermissionSet(w.rt, 'a').has(`folder:${realpathSync(extra)}:write`))
+  // secrets granted to a Bot appear in its permission set as secret:<name>
+  w.rt.state.secrets = { secrets: [{ name: 'API_KEY', scope: ['a'] }, { name: 'SHARED', scope: 'all' }] }
+  const withSecrets = botPermissionSet(w.rt, 'a')
+  assert.equal(withSecrets.has('secret:API_KEY'), true)
+  assert.equal(withSecrets.has('secret:SHARED'), true)
+  assert.equal(botPermissionSet(w.rt, 'b').has('secret:API_KEY'), false)
+  assert.equal(botPermissionSet(w.rt, 'b').has('secret:SHARED'), true)
 })
 
 test('resource scope: verifiable source scope dimensions are part of the set; a narrower Bot differs', (t) => {

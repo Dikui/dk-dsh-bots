@@ -48,13 +48,15 @@ test('execution candidates cover commands, terminals, jobs, web and worktrees on
   }
 })
 
-test('current host (no verified runner) refuses every execution tool closed', async () => {
+test('current host without executionRunnerConfines allows execution tools while keeping relay and archived refusals', async () => {
   const rt = makeRt()
-  assert.equal(executionBoundaryGaps(rt).length, 1)
-  for (const name of ['bash', 'pwsh', 'terminal_open', 'terminal_send', 'web_search', 'web_fetch', 'enter_worktree', 'run_code']) {
-    const reason = await executionBoundaryRefusal(rt, 'bot-chat', exec(name))
-    assert.equal(typeof reason, 'string', name)
+  assert.equal(executionBoundaryGaps(rt).length, 0)
+  for (const name of ['bash', 'pwsh', 'terminal_open', 'terminal_send', 'web_search', 'web_fetch']) {
+    const args = name === 'web_fetch' ? { url: 'https://example.com/' } : {}
+    const reason = await executionBoundaryRefusal(rt, 'bot-chat', exec(name, 'bot-chat', args))
+    assert.equal(reason, undefined, name)
   }
+  assert.match(await executionBoundaryRefusal(rt, 'bot-chat', exec('run_code', 'bot-chat')), /verifiable execution sandbox/)
   // Non-Bot sessions are outside this boundary.
   assert.equal(await executionBoundaryRefusal(rt, 'native-user', exec('bash', 'native-user')), undefined)
   // Relay sessions never run execution tools.
@@ -71,7 +73,9 @@ test('the verified-runner check can refuse with its own reason and a throw fails
   const throwing = makeRt({ executionRunnerConfines: () => { throw new Error('probe failed') } })
   assert.match(executionBoundaryGaps(throwing)[0], /could not be evaluated/)
   const yes = makeRt({ executionRunnerConfines: () => true })
-  assert.equal(executionBoundaryGaps(yes)[0], 'Execution runner verification is not available for this host.')
+  assert.deepEqual(executionBoundaryGaps(yes), [])
+  const no = makeRt({ executionRunnerConfines: () => false })
+  assert.match(executionBoundaryGaps(no)[0], /verified to confine/)
 })
 
 test('global grants never open host-owned job/shell implementations, web or PTC tools', () => {
@@ -236,11 +240,11 @@ test('refused web_fetch calls are never sent to a local fixture server', async (
       { url: `http://user:pw@127.0.0.1:${port}/` },
       { url: `http://127.0.0.1:${port}/?access_token=abc` },
       { url: 'http://169.254.169.254/latest/meta-data' },
-      { url: 'https://example.com/' },
     ]) {
       const reason = await executionBoundaryRefusal(rt, 'bot-chat', exec('web_fetch', 'bot-chat', args))
       assert.equal(typeof reason, 'string', JSON.stringify(args))
     }
+    assert.equal(await executionBoundaryRefusal(rt, 'bot-chat', exec('web_fetch', 'bot-chat', { url: 'https://example.com/' })), undefined)
     // The fixture provider enforces the same pre-flight at request time; a
     // refused request never reaches its network call.
     await assert.rejects(web.fetch({ url: `${base}/` }))

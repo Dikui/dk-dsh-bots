@@ -130,7 +130,7 @@ export function answerSender(rt, id, source, text, long, options = {}) {
     deliverDirect: true,
   })
   if (workBeforeClose !== undefined && options.failure === undefined && options.aborted !== true) {
-    rt.noteWorkCompleted?.(workBeforeClose.from, workBeforeClose.to, { worked: workWorked, id: source.exchangeId, text })
+    rt.noteWorkCompleted?.(workBeforeClose.from, workBeforeClose.to, { worked: workWorked, id: source.exchangeId, text: effectiveText })
   }
   const late = work === undefined ? rt.abandonedWork?.(source.exchangeId) : undefined
   const marker = late === undefined ? '' : LATE_ANSWER
@@ -3817,7 +3817,12 @@ export function install(rt) {
           // Issue 11/12: the delivered reply is the delegation result; if the current
           // delegation basis refuses it (revoked sharing scope / lost source clearance),
           // send only a refusal notice and keep the real body out of the receiver's inbox.
-          const resultRefusal = rt.delegationResultRefusal?.({ workId: work })
+          const resultRefusal = rt.delegationResultRefusal?.({
+            workId: work,
+            exchangeId: work,
+            callerBotId: asker,
+            calleeBotId: rt.selfOf(id),
+          })
           const text = resultRefusal === undefined || resultRefusal === null
             ? rt.answerText(work, reply, name)
             : 'Result delivery refused: the delegation no longer holds the required sharing scope.'

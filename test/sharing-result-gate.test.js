@@ -91,6 +91,40 @@ test('result delivery gate: a refused result is archived, not visible or waking 
   assert.equal(db.peekReady({ botId: 'a' }).some(r => r.workId === parent.workId), false)
 })
 
+test('result delivery gate: refused summary is redacted on call row and waiting parent with 0 remaining blocking waits wakes', (t) => {
+  const { db } = makeDb(t, { canDeliverResult: () => false })
+  const parent = db.createWork({ botId: 'a', kind: 'task', priority: 'interactive', title: 'waiting parent' }).work
+  const child = db.createWork({ botId: 'b', kind: 'task', priority: 'interactive', title: 'child' }).work
+  const { call } = db.createCall({
+    parentWorkId: parent.workId,
+    childWorkId: child.workId,
+    callerBotId: 'a',
+    calleeBotId: 'b',
+    required: true,
+    initialMessage: { bodyPreview: 'needed answer' },
+  })
+  db.parkWaiting(parent.workId)
+  assert.equal(db.getWork(parent.workId).status, 'waiting')
+  const { claimToken, claimedRevision, claimedInboxSeq } = db.claimReady({ workId: child.workId })
+  const settled = db.settleWork({
+    workId: child.workId,
+    outcome: 'done',
+    claimToken,
+    expectedRevision: claimedRevision,
+    expectedInboxSeq: claimedInboxSeq,
+    summary: 'must never be stored',
+    resultRef: 'secret.txt',
+  })
+  assert.equal(settled.settled, true)
+  const settledCall = db.getCall(call.callId)
+  assert.equal(settledCall.resultSummary, null)
+  assert.equal(settledCall.resultRef, null)
+  assert.equal(settledCall.deliveryStatus, 'archived')
+  const wokenParent = db.getWork(parent.workId)
+  assert.notEqual(wokenParent.status, 'waiting')
+  assert.equal(db.peekReady({ botId: 'a' }).some(r => r.workId === parent.workId), true)
+})
+
 test('result delivery gate: allowed result keeps its summary and result reference', (t) => {
   const { db } = makeDb(t, { canDeliverResult: () => true })
   const parent = db.createWork({ botId: 'a', kind: 'task', priority: 'interactive', title: 'parent' }).work
@@ -393,7 +427,6 @@ test('real runtime: permission change between admission and settlement refuses t
   const settled2 = rt.coordDb.settleWork({ workId: childId2, outcome: 'done', force: true, summary: 'secret text', resultRef: 'r2.txt' })
   assert.equal(settled2.settled, true)
   rows = rt.coordDb.listInbox(parent.workId, { includeNotes: true, limit: 50 }).filter(m => m.kind === 'result' && m.payload?.outcome === 'done')
-  const last = rows[rows.length - 1]
   assert.equal(rt.coordDb.getCall(call2.callId).deliveryStatus, 'archived')
   assert.equal(rt.coordDb.listInbox(parent.workId, { includeNotes: true, limit: 100 }).some(m => m.bodyPreview === 'secret text' && m.archived === false), false, 'the refused result never lands unread on the parent')
 })

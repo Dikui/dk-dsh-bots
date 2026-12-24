@@ -319,7 +319,7 @@ test('propose_bot_config is exposed to both Normal and Main Bots and hidden only
   assert.ok(TEAM_TOOLS.includes('propose_bot_config'))
   assert.ok(INSTANT_WORK_TOOLS.has('propose_bot_config'))
   assert.ok(USER_UI_TOOLS.has('propose_bot_config'))
-  assert.ok(TASK_HIDDEN_TEAM_TOOLS.includes('propose_bot_config'))
+  assert.equal(TASK_HIDDEN_TEAM_TOOLS.includes('propose_bot_config'), false)
   assert.equal(rt.hiddenTeamToolsFor('b1').has('propose_bot_config'), false)
   assert.equal(rt.hiddenTeamToolsFor('m1').has('propose_bot_config'), false)
 })
@@ -328,14 +328,13 @@ test('both Normal and Main Bots create pending proposals with structured diffs a
   const { rt, altDir, extraDir, secrets, calls, execTool } = makeHarness(t)
   await rt.load()
 
-  // Normal Bot proposes self config change.
+  // Normal Bot proposes self config change (without legacy dshAccess inheritance).
   const normalReply = await execTool({
     reason: 'Need workspace write and GitHub token for CI fixes',
     changes: {
       permission: 'workspace-write',
       workDir: altDir,
       extraDirs: [extraDir],
-      dshAccess: { mode: 'inherit', skills: true, deny: ['bash'], allow: ['mcp:github'] },
       secrets: { grant: ['GITHUB_TOKEN'], revoke: ['SHARED_KEY'] },
     },
   }, { sessionId: 'b1', callId: 'c-normal' })
@@ -355,16 +354,23 @@ test('both Normal and Main Bots create pending proposals with structured diffs a
   assert.equal(normalProposal.callId, 'c-normal')
   assert.ok(normalProposal.createdAt > 0)
   assert.ok(normalProposal.riskNote.length > 0)
-  assert.deepEqual(normalProposal.changes.map(c => c.key), ['permission', 'workDir', 'extraDirs', 'dshAccess', 'secrets'])
+  assert.deepEqual(normalProposal.changes.map(c => c.key), ['permission', 'workDir', 'extraDirs', 'secrets'])
   assert.equal(normalProposal.changes[0].before, 'read-only')
   assert.equal(normalProposal.changes[0].after, 'workspace-write')
   assert.equal(normalProposal.changes[1].before, null)
   assert.equal(normalProposal.changes[1].after, altDir)
   assert.deepEqual(normalProposal.changes[2].before, [])
   assert.deepEqual(normalProposal.changes[2].after, [extraDir])
-  assert.deepEqual(normalProposal.changes[4].before, { GITHUB_TOKEN: 'denied', SHARED_KEY: 'allowed' })
-  assert.deepEqual(normalProposal.changes[4].after, { GITHUB_TOKEN: 'allowed', SHARED_KEY: 'denied' })
+  assert.deepEqual(normalProposal.changes[3].before, { GITHUB_TOKEN: 'denied', SHARED_KEY: 'allowed' })
+  assert.deepEqual(normalProposal.changes[3].after, { GITHUB_TOKEN: 'allowed', SHARED_KEY: 'denied' })
   assert.equal(calls.yields.at(-1)?.reason, 'waiting_config_approval')
+
+  // Legacy inherit dshAccess proposals are rejected cleanly.
+  const rejectedInherit = await execTool({
+    reason: 'Request legacy inherit mode',
+    changes: { dshAccess: { mode: 'inherit', skills: true, deny: ['bash'], allow: ['mcp:github'] } },
+  }, { sessionId: 'b1', callId: 'c-inherit' })
+  assert.match(rejectedInherit, /explicit permissions/i)
 
   // Main Bot ALSO cannot bypass confirmation — even for itself or another Bot.
   const mainReply = await execTool({
@@ -383,9 +389,8 @@ test('both Normal and Main Bots create pending proposals with structured diffs a
     reason: 'Enable skills on Main Bot',
     changes: { dshAccess: { mode: 'inherit', skills: true } },
   }, { sessionId: 'm1', callId: 'c-main-self' })
-  assert.match(mainSelfReply, /awaiting user approval/i)
+  assert.match(mainSelfReply, /explicit permissions/i)
   assert.deepEqual(rt.botOf('m1').dshAccess, { mode: 'restrict', skills: false, deny: ['bash'], allow: [] })
-  assert.equal(rt.state.configProposals.m1[1].status, 'pending')
 
   // Normal Bot cannot propose changes for another Bot.
   const crossBot = await execTool({
@@ -493,9 +498,9 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(persisted.bots.b1.workDir, altDir)
   assert.equal(persisted.configProposals.b1.find(entry => entry.id === proposal2.id).status, 'approved')
 
-  // Masks, prompt epochs, folder follow, and secret updates fired.
-  assert.equal(calls.reapplyToolMasks, 1)
-  assert.deepEqual(calls.epochsBumped, [{ sessionId: 'b1', reason: 'dsh-access-changed' }])
+  // Masks, prompt epochs, folder follow, and secret updates fired (no dshAccess change -> 0 mask reapplies or dsh-access epoch bumps).
+  assert.equal(calls.reapplyToolMasks, 0)
+  assert.deepEqual(calls.epochsBumped, [])
   assert.deepEqual(calls.followFolder, [{ botId: 'b1' }])
   assert.equal(calls.secretUpdates.length, 2)
   assert.equal(calls.permissionApplied.some(e => e.botId === 'b1' && e.wanted === 'workspace-write'), true)
@@ -506,7 +511,7 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(res2.value.alreadySettled, true)
   assert.equal(res2.value.applied, false)
   assert.equal(res2.value.proposal.status, 'approved')
-  assert.equal(calls.reapplyToolMasks, 1)
+  assert.equal(calls.reapplyToolMasks, 0)
   assert.equal(calls.secretUpdates.length, 2)
 
   const res3 = await callChannel('bot-config-proposal-answer', { id: proposal2.id, approve: false })
@@ -804,9 +809,11 @@ test('P1: concurrent secret-grant proposals serialize via mutate() and preserve 
 })
 
 test('P1: secret failure and save failure roll back prior Bot config and keep proposal pending', async (t) => {
+  let secretCalls = 0
   let failSecret = true
   const { rt, altDir, extraDir, secrets, execTool, callChannel } = makeHarness(t, {
     onApplySecrets: async () => {
+      secretCalls += 1
       if (failSecret) throw new Error('Secrets disk write failed')
     },
   })
@@ -817,13 +824,13 @@ test('P1: secret failure and save failure roll back prior Bot config and keep pr
       permission: 'workspace-write',
       workDir: altDir,
       extraDirs: [extraDir],
-      dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['mcp:docs'] },
       secrets: { grant: ['GITHUB_TOKEN'] },
     },
   }, { sessionId: 'b1', callId: 'c-rollback-secret' })
   const proposal = rt.state.configProposals.b1[0]
   const failed = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
   assert.equal(failed.ok, false)
+  assert.equal(secretCalls, 1)
   assert.equal(rt.botOf('b1').permission, 'read-only')
   assert.equal(rt.botOf('b1').workDir, undefined)
   assert.equal(rt.botOf('b1').extraDirs, undefined)
@@ -844,6 +851,7 @@ test('P1: secret failure and save failure roll back prior Bot config and keep pr
   const failedSave = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: true })
   rt.save = origSave
   assert.equal(failedSave.ok, false)
+  assert.ok(saveCalls >= 2)
   assert.equal(rt.botOf('b1').permission, 'read-only')
   assert.equal(rt.botOf('b1').workDir, undefined)
   assert.equal(rt.botOf('b1').extraDirs, undefined)
@@ -1524,6 +1532,11 @@ test('explicit selected proposal preserves selected mode, awaits live skill scop
       { name: 'mcp__docs__search', description: 'Docs search' },
     ],
   }
+  rt.toolSources = name => (['asset_catalog', 'asset_search'].includes(name)
+    ? [{ pluginId: 'test-assets', version: '1.0.0', tool: name }]
+    : undefined)
+  rt.skillSources = name => (name === 'office' ? [{ pluginId: 'test-skills', version: '1.0.0', path: '/skills/office' }] : undefined)
+  rt.mcpSources = server => (server === 'docs' ? [{ server: 'docs', version: '1.0.0', fingerprint: 'docs-fp' }] : undefined)
   let skillSyncFinished = false
   let skillSyncFinishedAtDeliver = null
   const skillSyncCalls = []
@@ -1552,7 +1565,7 @@ test('explicit selected proposal preserves selected mode, awaits live skill scop
     reason: 'Try legacy allow fallback',
     changes: { dshAccess: { mode: 'restrict', allow: ['asset_catalog'] } },
   }, { sessionId: 'b1', callId: 'c-downgrade' })
-  assert.match(downgraded, /explicit DSH selection/)
+  assert.match(downgraded, /explicit permissions|explicit DSH selection/i)
   assert.equal(rt.state.configProposals.b1, undefined)
 
   const proposed = await execTool({
@@ -1566,8 +1579,9 @@ test('explicit selected proposal preserves selected mode, awaits live skill scop
   }, { sessionId: 'b1', callId: 'c-selected' })
   assert.match(proposed, /awaiting user approval/i)
   const proposal = rt.state.configProposals.b1[0]
-  assert.deepEqual(proposal.changes[0].before.selected, [])
-  assert.deepEqual(proposal.changes[0].after.selected, [
+  assert.deepEqual(proposal.changes[0].before, [])
+  assert.deepEqual(proposal.changes[0].after, [])
+  assert.deepEqual(proposal.accessItems.map(i => i.capability), [
     'dsh:tool:asset_catalog',
     'dsh:tool:asset_search',
     'dsh:skill:office',
@@ -1693,6 +1707,9 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
   t.after(() => hostCtx.dispose())
 
   const rt = createRuntime(hostCtx, { home, github: false, diagnosticsFile: false })
+  rt.toolSources = name => (['asset_catalog', 'asset_search'].includes(name)
+    ? [{ pluginId: 'test-assets', version: '1.0.0', tool: name }]
+    : undefined)
   await rt.load()
   const agent = await root.agentLoop.create(SessionId('b1-s'), { provider: 'test', model: 'test' })
   for (const fn of hostCtx.listeners.get('agent/created') ?? []) {
@@ -1703,8 +1720,8 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
   assert.deepEqual(root.tools.getAll(agent).map(def => def.name), ['run_code'])
   const namesOf = () => root.tools.registrations.getAll(agent).map(def => def.name)
   const beforeNames = namesOf()
-  assert.ok(beforeNames.includes('read'), 'workspace read must remain available with empty selected list under PTC')
-  assert.ok(beforeNames.includes('bash'), 'workspace bash must remain available with empty selected list under PTC')
+  assert.equal(beforeNames.includes('read'), false, 'workspace read requires an explicit grant under PTC')
+  assert.equal(beforeNames.includes('bash'), false, 'workspace bash requires an explicit grant under PTC')
   assert.equal(beforeNames.includes('asset_catalog'), false)
   assert.equal(beforeNames.includes('asset_search'), false)
 
@@ -1726,8 +1743,8 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
   assert.equal(json.value.applied, true)
 
   const afterNames = namesOf()
-  assert.ok(afterNames.includes('read'))
-  assert.ok(afterNames.includes('bash'))
+  assert.equal(afterNames.includes('read'), false)
+  assert.equal(afterNames.includes('bash'), false)
   assert.ok(afterNames.includes('asset_catalog'), 'approved dsh:tool must become visible immediately under PTC')
   assert.equal(afterNames.includes('asset_search'), false)
 })

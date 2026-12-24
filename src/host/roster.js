@@ -748,9 +748,14 @@ export function install(rt) {
       && !(typeof patch.dshAccessExpectedRevision === 'number' && Number.isInteger(patch.dshAccessExpectedRevision) && patch.dshAccessExpectedRevision >= 0)) {
       throw new Error('dshAccessExpectedRevision must be a non-negative integer')
     }
-    const dshAccessPick = patch.dshAccess === undefined ? undefined
-      : patch.dshAccess === null ? null
-        : normalizeDshAccess(patch.dshAccess, { rt })
+    const rawDshAccess = patch.dshAccess === undefined || patch.dshAccess === null
+      ? patch.dshAccess
+      : (patch.dshAccess.selected === undefined && Array.isArray(bot.dshAccess?.selected)
+        ? { ...patch.dshAccess, selected: [...bot.dshAccess.selected] }
+        : patch.dshAccess)
+    const dshAccessPick = rawDshAccess === undefined ? undefined
+      : rawDshAccess === null ? null
+        : normalizeDshAccess(rawDshAccess, { rt })
     const currentDshRevision = () => (Number.isInteger(bot.dshAccessRevision) && bot.dshAccessRevision >= 0 ? bot.dshAccessRevision : 0)
     const revisionConflict = () => Object.assign(
       new Error('DSH access changed since it was loaded; reload and try again'),
@@ -973,7 +978,7 @@ export function install(rt) {
                 for (const [id, record] of approvedById) {
                   // An approval is valid only for an ID that is being selected and
                   // whose identity matches the live source/scope right now.
-                  if (!dshAccessPick.selected.includes(id)) {
+                  if (!Array.isArray(dshAccessPick.selected) || !dshAccessPick.selected.includes(id)) {
                     throw Object.assign(new Error(`Approved grant ${id} is not selected.`), { code: 'grant/invalid' })
                   }
                   const live = liveGrantIdentity(rt, id)

@@ -798,7 +798,7 @@ export function install(rt) {
   // What a host that only reads the team may still answer.
   // Updates change the dsh profile, not the team, so a reading host may run them too.
   // Explicitly registered domain routes declare `readOnly: true` on their own entries.
-  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'avatar', 'image', 'file-download', 'changes-check', 'session-page', 'session-mentions', 'job-list', 'job-read'])
+  const READS = new Set(['secret-store', 'secret-unlock', 'secret-refresh-external', 'state', 'models', 'presets', 'efforts', 'earlier', 'chat', 'bot-task-read', 'run-stats', 'room-progress', 'group-rows', 'group-relay-replies', 'exchange', 'exchange-text', 'file-text', 'schedules', 'memory-view', 'memory-history', 'approval-answer', 'thinking', 'avatar-library', 'avatar', 'image', 'file-download', 'changes-check', 'session-page', 'session-mentions', 'job-list', 'job-read', 'extension-grants-decide'])
 
   const registry = createChannelRegistry({
     inlineRoutes: INLINE_CHANNEL_ROUTES,
@@ -847,18 +847,8 @@ export function install(rt) {
     },
   })
   let configProposalAnswerQueue = Promise.resolve()
-  const findConfigProposal = (proposalId) => {
-    const map = state.configProposals
-    if (!map || typeof map !== 'object' || Array.isArray(map)) return undefined
-    for (const [ownerBotId, list] of Object.entries(map)) {
-      if (!Array.isArray(list)) continue
-      const proposal = list.find(entry => entry?.id === proposalId)
-      if (proposal) return { ownerBotId, proposal }
-    }
-    return undefined
-  }
   const applyConfigProposalAnswer = async (proposalId, approve) => {
-    const found = findConfigProposal(proposalId)
+    const found = findConfigProposal(state, proposalId)
     if (!found) throw Object.assign(new Error('Config proposal not found'), { code: 'bot/not-found' })
     const { ownerBotId, proposal } = found
     const lockBotId = proposal.botId ?? ownerBotId
@@ -2155,6 +2145,7 @@ export function install(rt) {
         case 'capability-approve':
         case 'bot-capability':
         case 'extension-grants-decide':
+          if (readOnly !== undefined && body?.action !== 'summary') return fail(readOnly, 'bot/read-only')
           await rt.load()
           return ok(await rt.capabilityEndpoint(endpoint, body, { readOnly }))
         case 'schedules':

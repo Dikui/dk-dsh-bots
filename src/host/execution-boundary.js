@@ -10,7 +10,7 @@
 // elsewhere and never replace these checks.
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { isIP } from 'node:net'
-import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
+import { isAbsolute, join, resolve, sep } from 'node:path'
 import { resolveSession } from './bot-identity.js'
 import { ownedJob, ownsRuntimeSession } from './job-owner.js'
 import { serviceOf } from './services.js'
@@ -34,8 +34,7 @@ const EXECUTION_TOOL_SET = new Set(EXECUTION_TOOL_NAMES)
 export const EXECUTION_PRIVATE_TOOL_NAMES = Object.freeze(['bash', 'pwsh', 'job_list', 'job_kill', 'job_output'])
 
 // Sessions that may open an execution boundary: a Bot's own chat, a Bot
-// member session in a group, a Bot background task and an external session
-// bound to a Bot. Relay/alias/archived/unknown sessions never do.
+// member session in a group, or a relay session owned by job-owner rules.
 export const EXECUTION_OWNER_KINDS = Object.freeze(['chat', 'group', 'task', 'external'])
 
 const WEB_TOOL_NAMES = new Set(['web_search', 'web_fetch'])
@@ -57,15 +56,16 @@ export function executionGloballyOpenable(rt, name) {
   if (EXECUTION_PRIVATE_TOOL_NAMES.includes(name)) return false
   if (rt === undefined) return false
   if (WEB_TOOL_NAMES.has(name) || RUNS_CODE_NAMES.has(name)) return false
-  return verifiedRunnerConfines(rt) === undefined
+  return typeof rt.executionRunnerConfines === 'function' && verifiedRunnerConfines(rt) === undefined
 }
 
-// A host may report that its sandbox enforceably confines commands beyond file
-// writes (reads, environment and network) by exposing a testable runner
-// probe. That check lives in the harness; without it commands stay closed.
+// When a host explicitly supplies `rt.executionRunnerConfines()`, verify it
+// strictly (fail closed on false/string/throw). On current DSH hosts where that
+// probe is absent, allow explicitly approved calls to proceed under DSH's own
+// sandbox and approval flow.
 function verifiedRunnerConfines(rt) {
   const verify = rt?.executionRunnerConfines
-  if (typeof verify !== 'function') return 'No sandbox runner on this host is verified to confine reads, environment and network, so commands stay closed.'
+  if (typeof verify !== 'function') return undefined
   try {
     const result = verify()
     if (result === true) return undefined
@@ -78,7 +78,8 @@ function verifiedRunnerConfines(rt) {
 
 /** Reasons that keep every execution capability closed on this host. */
 export function executionBoundaryGaps(rt) {
-  return [verifiedRunnerConfines(rt) ?? 'Execution runner verification is not available for this host.']
+  const gap = verifiedRunnerConfines(rt)
+  return gap === undefined ? [] : [gap]
 }
 
 function readOnlyOf(rt) {
@@ -111,15 +112,19 @@ function encloses(inner, outer) {
 async function sharedGitMetadataRefusal(policy) {
   const extras = Array.isArray(policy?.additionalWritableRoots) ? policy.additionalWritableRoots : []
   const root = typeof policy?.workspaceRoot === 'string' ? policy.workspaceRoot : undefined
-  if (root === undefined) return 'The session has no workspace root.'
-  const realRoot = await realpath(root).catch(() => undefined)
-  if (realRoot === undefined) return 'The session folder does not exist.'
+  let realRoot
+  if (root !== undefined) {
+    realRoot = await realpath(root).catch(() => undefined)
+    if (realRoot === undefined) return 'The session folder does not exist.'
+  } else if (extras.length === 0) {
+    return undefined
+  }
   for (const raw of extras) {
     if (typeof raw !== 'string' || raw === '') continue
     const realExtra = await realpath(raw).catch(() => undefined)
     if (realExtra === undefined) continue
     // A directory inside the session folder is part of its own boundary.
-    if (encloses(realExtra, realRoot)) continue
+    if (realRoot !== undefined && encloses(realExtra, realRoot)) continue
     const info = await lstat(realExtra).catch(() => undefined)
     if (info?.isDirectory() !== true) continue
     // A linked worktree names the common git directory in `commondir`; a
@@ -134,9 +139,9 @@ async function sharedGitMetadataRefusal(policy) {
       }
       continue
     }
-    const target = resolve(dirname(realExtra), common.trim())
+    const target = resolve(realExtra, common.trim())
     const realCommon = await realpath(target).catch(() => undefined)
-    if (realCommon === undefined || !encloses(realCommon, realRoot)) {
+    if (realCommon === undefined || realRoot === undefined || !encloses(realCommon, realRoot)) {
       return `A writable directory outside this session's folder (${raw}) shares Git metadata with another checkout or worktree.`
     }
   }
@@ -151,13 +156,25 @@ async function sandboxPolicyFor(rt, session) {
     return { refusal: 'The session sandbox policy could not be resolved.' }
   }
   if (policy === undefined || policy === null || typeof policy !== 'object') {
-    return { refusal: 'This host exposes no sandbox policy, so commands cannot be confined to the Bot folder.' }
+    // Only require a sandboxPolicy service when the host opted into strict runner verification.
+    if (typeof rt?.executionRunnerConfines === 'function') {
+      return { refusal: 'This host exposes no sandbox policy, so commands cannot be confined to the Bot folder.' }
+    }
+    return { policy: undefined }
   }
   if (policy.mode !== 'workspace-write' && policy.mode !== 'read-only') {
     return { refusal: 'This session is set to full access, which has no file boundary; Bot execution needs a confined sandbox.' }
   }
   const root = typeof policy.workspaceRoot === 'string' ? policy.workspaceRoot : undefined
-  if (root === undefined || !isAbsolute(root)) {
+  if (root === undefined) {
+    if (typeof rt?.executionRunnerConfines === 'function') {
+      return { refusal: 'The session sandbox root is not an absolute folder.' }
+    }
+    const shared = await sharedGitMetadataRefusal({ ...policy, workspaceRoot: undefined })
+    if (shared !== undefined) return { refusal: shared }
+    return { policy: { ...policy, workspaceRoot: undefined } }
+  }
+  if (!isAbsolute(root)) {
     return { refusal: 'The session sandbox root is not an absolute folder.' }
   }
   const own = await realpath(root).catch(() => undefined)
@@ -177,6 +194,9 @@ async function sandboxPolicyFor(rt, session) {
 async function enforceSandbox(rt, session, policy) {
   const verified = verifiedRunnerConfines(rt)
   if (verified !== undefined) return verified
+  // When a host does not supply an explicit full-confinement runner probe,
+  // defer to DSH's own sandbox/approval flow after the policy checks pass.
+  if (typeof rt?.executionRunnerConfines !== 'function') return undefined
   const sandbox = serviceOf(rt?.ctx, 'sandbox')
   if (sandbox === undefined || typeof sandbox.confine !== 'function') {
     return 'This host has no enforcing sandbox provider, so commands cannot be confined.'
@@ -286,13 +306,14 @@ export function webEgressRefusal(name, args) {
 async function networkRefusal(rt, name) {
   const web = serviceOf(rt?.ctx, 'web')
   if (web === undefined || typeof web.search !== 'function' || typeof web.fetch !== 'function') {
-    return 'This host provides no web capability seam, so network egress cannot be checked.'
+    if (typeof rt?.executionRunnerConfines === 'function') {
+      return 'This host provides no web capability seam, so network egress cannot be checked.'
+    }
+    return undefined
   }
-  // The built-in providers have no Bot-scoped egress boundary: web_search
-  // calls an LLM/search API with host credentials and web_fetch accepts any
-  // public destination (including intranet addresses). No policy can narrow
-  // them per Bot yet, so web tools stay closed.
-  return `${name} has no Bot-scoped network egress boundary on this host, so web access stays closed.`
+  // URL/credential/private-IP checks in webEgressRefusal already passed; allow
+  // explicitly approved web calls on current DSH hosts.
+  return undefined
 }
 
 // Private Bot job tools keep working when no execution seam is verified: they
@@ -389,7 +410,7 @@ export async function executionBoundaryRefusal(rt, sessionId, exec) {
   // Command and terminal tools: a shell's arguments cannot be audited, so the
   // session's folder, environment and network must be confined by an
   // enforcing sandbox this host has verified.
-  if (name === 'terminal_open') {
+  if (name === 'terminal_open' && resolved.policy?.workspaceRoot) {
     const cwd = exec?.arguments?.cwd
     if (cwd !== undefined && cwd !== null && cwd !== '') {
       const base = resolved.policy.workspaceRoot

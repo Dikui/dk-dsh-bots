@@ -372,7 +372,7 @@ test('createRtBackend redacts capability secrets, drops obsolete private/codeMod
   assert.equal(rawSettings.includes('ownedSecrets'), false)
   assert.equal(rawSettings.includes('MUST_NOT_LEAK_'), false)
   assert.deepEqual(settings.capabilities, [{ name: 'mcp-a', kind: 'mcp', description: 'Safe desc', builtin: false }])
-  assert.deepEqual(settings.bot.dshAccess, { mode: 'inherit', skills: true, deny: [], allow: [] })
+  assert.deepEqual(settings.bot.dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.ok(settings.equipment && typeof settings.equipment === 'object')
   assert.ok(settings.equipment.governanceTools.includes('create_bot'))
   assert.ok(Array.isArray(settings.equipment.hardConflictTools))
@@ -530,7 +530,7 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
   assert.equal(adminSettings.bot.permission, 'ask')
   assert.equal(adminSettings.bot.workDir, '/srv/new-work')
   assert.deepEqual(adminSettings.bot.extraDirs, ['/srv/new-extra'])
-  assert.deepEqual(adminSettings.bot.dshAccess, { mode: 'restrict', skills: true, deny: ['mcp:x'], allow: [] })
+  assert.deepEqual(adminSettings.bot.dshAccess, { mode: 'restrict', skills: true, deny: ['mcp:x'], allow: [], selected: [] })
   assert.equal(adminSettings.bot.isMain, true)
 
   const updatesBefore = updateCalls.length

@@ -1433,7 +1433,7 @@ export function createRtBackend(rt) {
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
       throw backendError('Invalid admin settings.', 'bot/invalid', 400)
     }
-    if (Object.keys(patch).some(key => !RESTRICTED_SETTINGS_KEYS.includes(key))) {
+    if (Object.keys(patch).some(key => !RESTRICTED_SETTINGS_KEYS.includes(key) && key !== 'dshAccessExpectedRevision')) {
       throw backendError('管理设置只能修改权限、工作目录、附加目录、主 Bot 身份和 DSH 访问策略。', 'bot/refused', 403)
     }
     const botPatch = {}
@@ -1448,6 +1448,15 @@ export function createRtBackend(rt) {
         }
         botPatch[key] = patch[key]
       }
+    }
+    if (Object.hasOwn(patch, 'dshAccessExpectedRevision') && patch.dshAccessExpectedRevision !== undefined) {
+      if (!Object.hasOwn(botPatch, 'dshAccess')) {
+        throw backendError('dshAccessExpectedRevision requires dshAccess.', 'bot/invalid', 400)
+      }
+      if (!Number.isInteger(patch.dshAccessExpectedRevision) || patch.dshAccessExpectedRevision < 0) {
+        throw backendError('dshAccessExpectedRevision must be a non-negative integer.', 'bot/invalid', 400)
+      }
+      botPatch.dshAccessExpectedRevision = patch.dshAccessExpectedRevision
     }
     const hasMain = Object.hasOwn(patch, 'isMain') && patch.isMain !== undefined
     if (hasMain && typeof patch.isMain !== 'boolean') {

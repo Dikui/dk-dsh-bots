@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -242,7 +242,7 @@ const TEAM = {
 }
 
 function backendOf(rt) {
-  return rt.ctx.get?.('dkBots') ?? rt.ctx.kdBots ?? rt.botService
+  return rt.ctx.get?.('dkBots') ?? rt.ctx.dkBots ?? rt.botService
 }
 function start(team = TEAM, { tools = {}, skills = {}, mcp = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-grants-'))

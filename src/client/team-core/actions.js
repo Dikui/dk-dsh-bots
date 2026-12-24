@@ -488,14 +488,10 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     setTeamCapabilityAvailability: ({ kind, name, enabled }) => after(call('team-capability-availability', { kind, name, enabled })),
     // Team-wide allowlist: every Bot inherits the tool by default. User-only on the host.
     setTeamCapabilityAllowlist: ({ id, enabled, identity, confirmed = true }) => after(call('team-capability-allowlist', { id, enabled, identity, confirmed })),
-    // Directed long-term sharing rules between two Bots (issue 12): provider -> receiver.
-    listSharingRules: () => call('sharing-rules-list', {}),
     listExtensionGrants: botId => call('extension-grants-decide', { botId, action: 'summary' }),
     decideExtensionGrant: (botId, row, approve) => after(call('extension-grants-decide', {
       botId, ...(approve ? { approve: [{ key: row.key, kind: row.kind, capability: row.capability, digest: row.digest }] } : { deny: [row.key] }),
     })),
-    saveSharingRule: rule => after(call('sharing-rules-save', { providerBotId: rule.providerBotId, receiverBotId: rule.receiverBotId, sourceId: rule.sourceId, sourceIdentity: rule.sourceIdentity, dataKind: rule.dataKind, dataId: rule.dataId, actions: rule.actions, ...(rule.ruleId ? { ruleId: rule.ruleId } : {}) })),
-    revokeSharingRule: (ruleId, reason) => after(call('sharing-rules-revoke', { ruleId, ...(reason ? { reason } : {}) })),
     schedules: () => call('schedules'),
     scheduleEnable: () => call('schedule-enable'),
     scheduleCreate: task => call('schedule-create', task),

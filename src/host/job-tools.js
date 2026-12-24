@@ -67,11 +67,11 @@ export function installJobTools(rt) {
       const key = JSON.stringify([sessionId, jobId])
       const read = await rt.jobEndpoint('read', { sessionId, jobId, from: cursors.get(key) })
       await boundary('job_output', exec, jobId)
-      const registry = jobs
+      const registry = serviceOf(rt.ctx, 'jobs') ?? jobs
       // readAt handles secret hold-back; only consume a final result once all
       // output is settled, so an in-flight read cannot swallow a late result.
       const settled = ['completed', 'failed', 'killed'].includes(read.job.status)
-      const final = settled ? registry.read(jobId, sessionId).result : undefined
+      const final = settled ? registry?.read?.(jobId, sessionId)?.result : undefined
       const mask = rt.groupVaultMask?.(sessionId)
       const text = [read.text, final && mask ? mask(final) : final].filter(Boolean).join('\n')
       if (cursors.size >= 1024 && !cursors.has(key)) cursors.delete(cursors.keys().next().value)

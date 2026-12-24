@@ -63,7 +63,7 @@ async function setup({ served = ['read', 'ask_user', QUESTION], goals, schedule,
           register: () => () => {},
           restrict: (filter) => {
             if (filter.allow) {
-              assert.deepEqual(filter.allow, id === 'room' ? [] : served.filter(name => name === 'read'))
+              assert.deepEqual(filter.allow, [])
               return () => {}
             }
             if (throwOn !== undefined && filter.deny.includes(throwOn)) throw new Error(`"${throwOn}" is registered in this scope`)
@@ -188,7 +188,7 @@ test('the guard refuses the blocking question tool in Bot Sessions only', async 
   for (const sessionId of ['chief', 'writer', 'room-writer']) assert.match(guard(QUESTION, sessionId), /Ask with ask_user in your own chat, or ask in your reply\./)
   for (const sessionId of ['plain', 'elsewhere', undefined]) assert.equal(guard(QUESTION, sessionId), undefined)
   assert.equal(guard('ask_user', 'writer'), undefined)
-  assert.equal(guard('read', 'writer'), undefined)
+  assert.match(guard('read', 'writer') ?? '', /not available/)
 })
 
 // FeiZhuLulu/DS-Bot#77: a new Bot told never to use a question tool was opened
@@ -280,7 +280,7 @@ test('the guard refuses the delegation tools in Bot Sessions only', async (t) =>
     for (const sessionId of ['chief', 'writer', 'room-writer']) assert.equal(guard(name, sessionId), DELEGATION_REFUSAL)
     for (const sessionId of ['plain', 'elsewhere', undefined]) assert.equal(guard(name, sessionId), undefined)
   }
-  assert.equal(guard('read', 'writer'), undefined)
+  assert.match(guard('read', 'writer') ?? '', /not available/)
   assert.equal(guard('delegate_work', 'writer'), undefined)
 })
 
@@ -328,8 +328,8 @@ test('Bot Sessions filter the hidden tools and their guidance out of the prompt 
     tools: [{ name: 'read' }, { name: 'subagent' }, { name: 'workflow' }, { name: 'send_message' }, { name: 'delegate_work' }, { name: 'ask_user_question' }],
     variables: { a: 1 },
   }))
-  assert.deepEqual(filtered.sections.map(section => section.name), ['bot-identity', 'tool:bash'])
-  assert.deepEqual(filtered.tools.map(tool => tool.name), ['read', 'delegate_work'])
+  assert.deepEqual(filtered.sections.map(section => section.name), ['bot-identity'])
+  assert.deepEqual(filtered.tools.map(tool => tool.name), ['delegate_work'])
   assert.deepEqual(filtered.contexts, [{ name: 'x' }])
   assert.deepEqual(filtered.variables, { a: 1 })
   // Plain Sessions pass through the host assembly filter untouched.

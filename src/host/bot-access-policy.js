@@ -4,7 +4,17 @@
 import { installHostToolSources } from './host-tool-sources.js'
 // Legacy fields are migration input, never a runtime grant. A scoped registration
 // describes an implementation, not the authority to invoke a host tool.
-import { effectiveGrantIds, grantIdentity, liveGrantIdentity } from './grant-records.js'
+import { effectiveGrantIds, liveGrantIdentity } from './grant-records.js'
+import {
+  BLOCKING_QUESTION_TOOL,
+  DELEGATION_TOOLS,
+  DSH_IM_TOOLS,
+  GOAL_TOOLS,
+  HARD_CONFLICT_TOOL_GROUPS,
+  HARD_CONFLICT_TOOLS,
+  PLAN_MODE_TOOL,
+  isSubagentConflict,
+} from './grant-id.js'
 import { executionGloballyOpenable, isExecutionCandidate } from './execution-boundary.js'
 import {
   TASK_HIDDEN_TEAM_TOOLS,
@@ -14,6 +24,16 @@ import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { resolveBotType, resolveSession } from './bot-identity.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 import { serviceOf } from './services.js'
+
+export {
+  BLOCKING_QUESTION_TOOL,
+  DELEGATION_TOOLS,
+  DSH_IM_TOOLS,
+  GOAL_TOOLS,
+  HARD_CONFLICT_TOOL_GROUPS,
+  HARD_CONFLICT_TOOLS,
+  PLAN_MODE_TOOL,
+}
 
 export const POLICY_BUCKETS = Object.freeze([
   'conflict',
@@ -31,38 +51,8 @@ export const WORKSPACE_TOOLS = new Set([
   'web_search', 'web_fetch',
 ])
 
-export const DSH_IM_TOOLS = Object.freeze([
-  'im_read',
-  'im_history',
-  'im_members',
-  'im_send',
-  'im_reply',
-  'im_send_file',
-  'im_read_image',
-  'im_read_file',
-])
 const DSH_IM_TOOL_SET = new Set(DSH_IM_TOOLS)
-
-export const BLOCKING_QUESTION_TOOL = 'ask_user_question'
-export const PLAN_MODE_TOOL = 'exit_plan_mode'
-export const GOAL_TOOLS = Object.freeze(['create_goal', 'update_goal', 'get_goal'])
-export const DELEGATION_TOOLS = Object.freeze([
-  'subagent', 'subagent_fork', 'subagent_codex', 'subagent_claude_code',
-  'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents',
-  'workflow', 'ralph', 'spawn_teammate', 'wait_agent',
-  'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
-])
 const DELEGATION_TOOL_SET = new Set(DELEGATION_TOOLS)
-
-export const HARD_CONFLICT_TOOL_GROUPS = Object.freeze([
-  Object.freeze([BLOCKING_QUESTION_TOOL, PLAN_MODE_TOOL, ...GOAL_TOOLS]),
-  DELEGATION_TOOLS,
-  DSH_IM_TOOLS,
-  Object.freeze(['session_search', 'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
-    'acp_cache', 'acp_status', 'compress', 'decompress', 'search_context', 'user_terminal_list', 'user_terminal_read']),
-])
-
-export const HARD_CONFLICT_TOOLS = new Set(HARD_CONFLICT_TOOL_GROUPS.flat())
 
 export const TASK_HIDDEN_GLOBAL_TOOLS = Object.freeze([
   'plugin_manager',
@@ -683,9 +673,8 @@ function botOwnsCapabilitySkill(rt, sessionId) {
     const live0 = rt?.botCapabilitySkills?.(sessionId)
     if (Array.isArray(live0) && live0.length > 0) return true
   }
-  // Any attached capability entry (or a live capability skill) makes the skill
-  // tool Bot-owned: per-name grants decide each attachment (including packs).
-  if (attached.length > 0) return true
+  // Check attached capability items and live capability skills; never treat
+  // an unrelated capability attachment (such as an MCP server) as owning skills.
   const names = new Set()
   for (const name of attached) {
     const item = capabilityEntryOf(savedItems, name)
@@ -716,7 +705,10 @@ function botOwnsCapabilitySkill(rt, sessionId) {
 
 function isBotOwnedToolName(rt, sessionId, toolName, held) {
   if (toolName === 'group_relay') return true
-  if (toolName === 'skill' && botOwnsCapabilitySkill(rt, sessionId)) return true
+  // Never fall through to rt.teamTools for `skill`: bot-skills.js always registers
+  // a filtered `skill` wrapper in rt.teamTools, so ownership must depend only on
+  // whether the Bot actually owns capability skills.
+  if (toolName === 'skill') return botOwnsCapabilitySkill(rt, sessionId)
   if (WORKSPACE_TOOLS.has(toolName)) return false
   if (rt?.hasBotCapabilityTool?.(sessionId, toolName) === true) return true
   if (Array.isArray(rt?.teamTools) && rt.teamTools.some(def => def?.name === toolName)) return true
@@ -724,10 +716,6 @@ function isBotOwnedToolName(rt, sessionId, toolName, held) {
 }
 
 const UNOWNED_CONFLICT_TOOLS = new Set(['job_list', 'job_kill', 'job_output'])
-
-function isSubagentConflict(toolName) {
-  return typeof toolName === 'string' && toolName.startsWith('subagent')
-}
 
 export function isHardConflictTool(rt, sessionId, toolName) {
   return (
@@ -801,7 +789,7 @@ export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolve
 
   const botId = resolved?.botId
   const access = dshAccess ?? effectiveDshAccess(rt, botRecordOf(rt, botId))
-  const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved })
+  const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved }) && (!held || held.added?.has('skill'))
   const skillsBlocked = access.skills === false && toolName === 'skill' && !ownSkills
   if (
     skillsBlocked
@@ -816,12 +804,6 @@ export function classifyToolBucket(rt, sessionId, toolName, { resolved = resolve
     return 'dsh-restricted'
   }
   return 'dsh-optional'
-}
-
-function hasSkillDenyPattern(dshAccess) {
-  return (Array.isArray(dshAccess?.deny) ? dshAccess.deny : []).some(pattern => (
-    typeof pattern === 'string' && (pattern === 'skill' || pattern === '*' || (pattern.endsWith('*') && 'skill'.startsWith(pattern.slice(0, -1))))
-  ))
 }
 
 function denyResult(bucket, reason) {
@@ -867,7 +849,7 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
   const isBotConn = isBotConnectorTool(rt, toolName, { toolDef: opts.toolDef })
   const isOwned = isBotConn || isBotOwnedToolName(rt, sessionId, toolName, held)
-  const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved })
+  const ownSkills = toolName === 'skill' && hasBotOwnSkills(rt, sessionId, { resolved }) && (!held || held.added?.has('skill'))
   const bucket = classifyToolBucket(rt, sessionId, toolName, { resolved, held, dshAccess, toolDef: opts.toolDef })
 
   // 1. Hard-conflict blacklist: NEVER allowed even for `standard` or `dshAccess.allow`.
@@ -878,6 +860,11 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   // The PTC root is transport, not an independently grantable execution tool.
   // Its nested calls still traverse this policy. Never infer it from a name.
   if (toolName === 'run_code') {
+    if (opts.isScriptPolicy === true) {
+      return matchesDshDeny(rt, toolName, dshAccess)
+        ? denyResult('workspace', `Tool "${toolName}" is denied for this Bot by dshAccess policy.`)
+        : allowResult('workspace')
+    }
     const agent = held?.agent ?? opts.agent
     let ptc = false
     try {
@@ -923,7 +910,19 @@ export function evaluateTool(rt, sessionId, toolName, opts = {}) {
   if (isOwned || ownSkills) return allowResult('bot-owned')
   if (held && !held.isolated) return unavailable()
   if (opts.requireScoped === true && !held) return unavailable()
-  if (!bot || toolName.startsWith('schedule_') || (toolName === 'skill' && held)) return unavailable()
+  if (!bot) return unavailable()
+  if (toolName.startsWith('schedule_')) {
+    if (opts.allowHostScheduleFallback === true && !matchesDshDeny(rt, toolName, dshAccess)) {
+      return allowResult(bucket)
+    }
+    return unavailable()
+  }
+  if (toolName === 'skill' && held) {
+    if (dshAccess.skills !== false && selectedAllowsTool('skill', dshAccess, selection)) {
+      return allowResult('dsh-optional')
+    }
+    return unavailable()
+  }
   if (opts.toolDef !== undefined && !selectedAllowsTool(toolName, dshAccess, selection) && !held?.added?.has(toolName)) return unavailable()
   if (selectedAllowsTool(toolName, dshAccess, selection)) return allowResult(bucket)
   return unavailable()

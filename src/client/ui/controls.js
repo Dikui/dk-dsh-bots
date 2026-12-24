@@ -97,13 +97,13 @@ export function useStableBusyWidth(busy) {
 
 export function Switch({ on, label, disabled = false, className = '', labelProps = undefined, onChange }) {
   return h('button', {
+    ...(labelProps ?? {}),
     type: 'button',
     role: 'switch',
     className: className ? `bt-switch ${className}` : 'bt-switch',
     'aria-checked': on,
     'aria-label': label,
     disabled,
-    ...(labelProps ?? {}),
     onClick: () => onChange(!on),
   }, h('span', { className: 'bt-switch-knob', 'aria-hidden': true }))
 }

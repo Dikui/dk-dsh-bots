@@ -265,10 +265,13 @@ for (const main of [false, true]) {
       const team = structuredClone(TEAM)
       team.rooms.r1.sessions = { a: 'ga', b: 'gb' }
       const botId = main ? 'a' : 'b'
-      team.bots[botId].dshAccess = { allow: ['flip_role'] }
+      team.bots[botId].dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:flip_role'] }
       const host = start(team)
       t.after(host.stop)
       await host.call('state', {})
+      rt.toolSources = name => (name === 'flip_role' ? [{ pluginId: 'test-flip', version: '1.0.0', tool: name }] : undefined)
+      rt.state.bots[botId].grantRecords = [{ id: 'dsh:tool:flip_role', kind: 'tool', identity: (await import('../src/host/grant-records.js')).grantIdentity(rt, 'dsh:tool:flip_role') }]
+      rt.state.bots[botId].pendingLegacyIds = []
       const id = group ? `g${botId}` : botId
       const root = new Context()
       t.after(() => root.fiber.dispose())
@@ -684,7 +687,7 @@ test("a Bot's own Session the creation path missed gets the whole scope at the a
   const assembled = await assemble(host, agent, { tools: [{ name: 'read' }], sections: [] })
   const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
-  assert.deepEqual(assembled.tools.map(tool => tool.name).sort(), ['read', ...expected].sort())
+  assert.deepEqual(assembled.tools.map(tool => tool.name).sort(), expected.filter(name => name !== 'skill'))
   // The hidden DSH tools are masked and filtered as on the creation path: none
   // of their names joined the list the assemble added.
   assert.ok(denied(host, 'a'), 'the blocking question tool is denied')
@@ -697,7 +700,7 @@ test('the assemble registers nothing twice in an already scoped Session', async 
   await host.call('state', {})
   await host.agentCreated('a')
   const before = scopedNames(host, 'a')
-  const assembly = { tools: [{ name: 'read' }], sections: [] }
+  const assembly = { tools: [], sections: [] }
   assert.equal(await assemble(host, host.agentOf('a'), assembly), assembly)
   assert.deepEqual(scopedNames(host, 'a'), before)
 })
@@ -1110,7 +1113,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   for (const isolated of ['schedule_create', 'schedule_edit']) {
     for (const list of [forkedTaskTools, handoffTaskTools, forkedGrpTaskTools]) assert.equal(list.includes(isolated), false, `no inherited ${isolated}`)
   }
-  for (const list of [forkedTaskTools, handoffTaskTools, forkedGrpTaskTools]) assert.equal(list.includes('browser_handoff'), true, 'non-conflicting global tool follows owning Bot inherit policy')
+  for (const list of [forkedTaskTools, handoffTaskTools, forkedGrpTaskTools]) assert.equal(list.includes('browser_handoff'), false, 'unselected global tool stays masked on tasks')
   for (const kept of TASK_HIDDEN_TEAM_TOOLS) {
     if (kept === 'browser_handoff') continue // No private browser provider in this fixture.
     assert.equal(forkedTaskTools.includes(kept), true, `forked task must preserve ${kept} for KV cache prefix`)
@@ -1136,7 +1139,10 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   // 2) KV-cache stability mid-turn: Worker starts groupless & packless; mid-turn tool adds a room
   // and attaches a catalog pack; Step 2 of Turn 1 MUST see the exact same frozen tool set as Step 1,
   // and Turn 2 MUST see the newly unlocked group + catalog pack tools!
-  rt.state.bots.b.dshAccess = { allow: ['mutate_mid_turn'] }
+  rt.toolSources = name => (name === 'mutate_mid_turn' ? [{ pluginId: 'test-mutate', version: '1.0.0', tool: name }] : undefined)
+  rt.state.bots.b.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:mutate_mid_turn'] }
+  rt.state.bots.b.grantRecords = [{ id: 'dsh:tool:mutate_mid_turn', kind: 'tool', identity: (await import('../src/host/grant-records.js')).grantIdentity(rt, 'dsh:tool:mutate_mid_turn') }]
+  rt.state.bots.b.pendingLegacyIds = []
   await rt.save()
   const workerAgent = await root.agentLoop.create(SessionId('b'), { provider: 'prune-test', model: 'test' })
   await created({ agent: workerAgent })

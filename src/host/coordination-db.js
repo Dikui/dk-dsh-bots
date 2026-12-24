@@ -1418,7 +1418,7 @@ export function openCoordinationDb({
     if (resultDeliveryGate === null) return null
     try {
       const verdict = resultDeliveryGate({
-        callId: call.call_id,
+        callId: call.call_id ?? call.callId,
         // Payload contract: `workId` is the delivering (child) work — the row that holds
         // the result — and `parentWorkId` its receiver. A payload without `workId` stays
         // unverifiable (fail closed at the host predicate).
@@ -1427,7 +1427,7 @@ export function openCoordinationDb({
         call,
         parent,
         work,
-        callMeta: fromJson(call.meta_json),
+        callMeta: call.meta ?? fromJson(call.meta_json),
         summary,
         resultRef,
         resultMeta,
@@ -4124,7 +4124,7 @@ export function openCoordinationDb({
         // parent and never woken, so no summary, attachment or reference reaches the
         // receiver's visible inbox.
         let deliveryRefused = null
-        if (deliveryStatus === 'delivered') {
+        if (parent && resultDeliveryGate !== null && (deliveryStatus === 'delivered' || deliveryStatus === 'archived')) {
           deliveryRefused = canDeliverCallResult(call, parent, work, { summary, resultRef: effectiveResultRef, resultMeta })
           if (deliveryRefused !== null) deliveryStatus = 'archived'
         }
@@ -4133,8 +4133,8 @@ export function openCoordinationDb({
           outcome,
           deliveryStatus,
           work.revision,
-          toSql(summary),
-          toSql(effectiveResultRef),
+          deliveryRefused === null ? toSql(summary) : null,
+          deliveryRefused === null ? toSql(effectiveResultRef) : null,
           toJson(error),
           ts,
           ts,
@@ -4308,11 +4308,14 @@ export function openCoordinationDb({
             // unrelated sibling waits (#2695). External parents also wake immediately on failed/stopped
             // child reports (deduped by call_id above) so failures are never swallowed by sibling waits.
             const externalFailureReport = latestParent.origin_kind === 'external' && (outcome === 'failed' || outcome === 'stopped')
-            if (shouldNotifyParent && (latestParent.kind === 'foreground' || externalFailureReport || (wasRequired && afterBlocking === 0))) {
+            const shouldWakeAfterRefusal = deliveryRefused !== null && latestParent.status === 'waiting' && wasRequired && afterBlocking === 0
+            if ((shouldNotifyParent && (latestParent.kind === 'foreground' || externalFailureReport || (wasRequired && afterBlocking === 0))) || shouldWakeAfterRefusal) {
               const priority = latestParent.kind === 'foreground' ? 'foreground' : latestParent.priority
-              const wakeReason = afterReq === 0
-                ? 'waits_satisfied'
-                : (latestParent.kind === 'foreground' ? 'foreground_child_result' : 'waits_satisfied')
+              const wakeReason = shouldWakeAfterRefusal
+                ? 'required_wait_refused'
+                : (afterReq === 0
+                  ? 'waits_satisfied'
+                  : (latestParent.kind === 'foreground' ? 'foreground_child_result' : 'waits_satisfied'))
               const woke = wakeWorkIfSchedulable(latestParent, { priority, reason: wakeReason, ts })
               if (woke === 'woken') {
                 if (!satisfiedParents.includes(parent.work_id)) satisfiedParents.push(parent.work_id)

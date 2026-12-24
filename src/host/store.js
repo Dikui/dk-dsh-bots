@@ -14,7 +14,7 @@ import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-r
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
 import { normalizeDshAccess } from './bot-access-policy.js'
-import { parseGrantId, pendingLegacyGrantIds } from './grant-records.js'
+import { parseGrantId } from './grant-records.js'
 import { defaultBotTemplates, sanitizeBotTemplates } from '../shared/bot-templates.js'
 
 // A table read that sees only the keys the table holds itself. Ids that come from
@@ -718,6 +718,24 @@ export function install(rt) {
         migrated = true
       }
     }
+    if (state.capabilities.globalToolGrants !== undefined) {
+      const rawGrants = state.capabilities.globalToolGrants
+      if (rawGrants === null || typeof rawGrants !== 'object' || Array.isArray(rawGrants)) {
+        delete state.capabilities.globalToolGrants
+        migrated = true
+      } else {
+        const cleanGrants = {}
+        let changed = false
+        for (const [id, val] of Object.entries(rawGrants)) {
+          if (typeof val === 'string' && val !== '' && parseGrantId(id)?.kind === 'tool') cleanGrants[id] = val
+          else changed = true
+        }
+        if (changed) {
+          state.capabilities.globalToolGrants = cleanGrants
+          migrated = true
+        }
+      }
+    }
     if (state.bots === null || typeof state.bots !== 'object' || Array.isArray(state.bots)) state.bots = {}
     if (state.rooms === null || typeof state.rooms !== 'object' || Array.isArray(state.rooms)) state.rooms = {}
     for (const [id, bot] of Object.entries(state.bots)) {
@@ -780,20 +798,26 @@ export function install(rt) {
         }
       }
       if (bot.grantRecords !== undefined) {
-        bot.grantRecords = Array.isArray(bot.grantRecords)
+        const nextRecords = Array.isArray(bot.grantRecords)
           ? bot.grantRecords.filter(record => record && typeof record === 'object' && typeof record.id === 'string')
-            .map(record => ({
-              id: record.id,
-              ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
-              identity: typeof record.identity === 'string' ? record.identity : null,
-              ...(record.identity === null ? { pending: true } : {}),
-              ...(typeof record.grantVersion === 'number' ? { grantVersion: record.grantVersion } : {}),
-              ...(typeof record.approvedAt === 'number' ? { approvedAt: record.approvedAt } : {}),
-            }))
+            .map(record => {
+              const identity = typeof record.identity === 'string' ? record.identity : null
+              return {
+                id: record.id,
+                ...(typeof record.kind === 'string' ? { kind: record.kind } : {}),
+                identity,
+                ...(identity === null ? { pending: true } : {}),
+                ...(typeof record.grantVersion === 'number' ? { grantVersion: record.grantVersion } : {}),
+                ...(typeof record.approvedAt === 'number' ? { approvedAt: record.approvedAt } : {}),
+              }
+            })
           : []
-        migrated = true
+        if (JSON.stringify(nextRecords) !== JSON.stringify(bot.grantRecords)) {
+          bot.grantRecords = nextRecords
+          migrated = true
+        }
       }
-      if (bot.dshAccessMigration !== undefined && bot.dshAccessMigration !== 'legacy-pending') {
+      if (bot.dshAccessMigration !== undefined) {
         delete bot.dshAccessMigration
         migrated = true
       }

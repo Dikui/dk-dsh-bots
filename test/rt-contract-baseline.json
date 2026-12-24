@@ -19,6 +19,8 @@
     "dispatchActivationCancelTimeoutMs": "test timing override in dsh-adapter.js",
     "dispatchActivationTimeoutMs": "test timing override in dsh-adapter.js and resume.js",
     "dispatchFlushTimeoutMs": "test timing override in dsh-adapter.js",
+    "executionRunnerConfines": "optional host full-confinement runner probe in execution-boundary.js",
+    "grantIdentity": "test identity oracle override in grant-records.js",
     "memorySnapshotBytes": "test/host memory snapshot size hook in parts.js",
     "schedulerReconcileIntervalMs": "test timing override in dsh-adapter.js",
     "schedulerRetryInitialMs": "test timing override in dsh-adapter.js",

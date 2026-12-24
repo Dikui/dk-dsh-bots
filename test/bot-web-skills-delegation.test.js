@@ -208,28 +208,24 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
   for (const botSkill of ['goal-grill', 'team-playbook']) {
     assert.equal(globalNames.includes(botSkill), false, `global skills must exclude ${botSkill}`)
     assert.equal(nativeNames.includes(botSkill), false, `native agent must exclude ${botSkill}`)
-    assert.equal(stdNames.includes(botSkill), true, `std agent must see ${botSkill} on ctx.skills`)
+    // Under v0.0.78 built-in/custom skills appear only once explicitly approved/attached.
     assert.equal(noskillNames.includes(botSkill), false, `dshAccess.skills:false agent must exclude ${botSkill}`)
   }
+  assert.equal(stdNames.includes('goal-grill'), true, 'built-in goal-grill is mounted for std agent')
+  assert.equal(stdNames.includes('team-playbook'), false, 'unapproved capability skill stays hidden until approved')
 
-  // Fallback skill tool on 0.3.0-rc.2 (host lacks global `skill` tool):
-  // - std loads both Bot-scoped and DSH native skills (`office`) via ctx.skills.
-  // - priv loads Bot-owned skills cleanly without inheriting host global `office`.
-  // - noskill blocks `skill` tool, `bot-skills` section, and `rt.listBotSkills`.
+  // Fallback skill tool under v0.0.78 requires explicit grant for host global `office` skill.
   const stdLoadedGoal = await runTool(stdAgent, 'skill', { name: 'goal-grill' })
   assert.equal(stdLoadedGoal.isError, false)
   assert.match(stdLoadedGoal.content[0].text, /<skill_content name="goal-grill">/)
 
   const stdLoadedOffice = await runTool(stdAgent, 'skill', { name: 'office' })
-  assert.equal(stdLoadedOffice.isError, false)
-  assert.match(stdLoadedOffice.content[0].text, /Use DSH native office tools/)
+  assert.equal(stdLoadedOffice.isError, true)
 
   const privLoadedGoal = await runTool(privAgent, 'skill', { name: 'goal-grill' })
-  assert.equal(privLoadedGoal.isError, false)
-  // Legacy `private: true` no longer isolates a Bot from DSH global skills.
+  assert.equal(privLoadedGoal.isError, true, 'Bot without approved own skills cannot invoke fallback skill tool')
   const privLoadedOffice = await runTool(privAgent, 'skill', { name: 'office' })
-  assert.equal(privLoadedOffice.isError, false)
-  assert.match(privLoadedOffice.content[0].text, /Use DSH native office tools/)
+  assert.equal(privLoadedOffice.isError, true)
 
   assert.equal(tools.get('skill', noskillAgent), undefined)
   assert.equal((await runTool(noskillAgent, 'skill', { name: 'goal-grill' })).isError, true)
@@ -237,7 +233,7 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
 
   const botSkillsSection = hostCtx.sections.get('bot-skills')
   assert.match(botSkillsSection.text({ agent: stdAgent }), /goal-grill/)
-  assert.match(botSkillsSection.text({ agent: stdAgent }), /office/)
+  assert.doesNotMatch(botSkillsSection.text({ agent: stdAgent }), /office/)
   assert.equal(botSkillsSection.text({ agent: noskillAgent }), '')
   assert.equal(evaluatePromptSection(rt, 'noskill-s', 'bot-skills'), false)
   assert.equal(evaluatePromptSection(rt, 'noskill-s', 'skill-catalog'), false)
@@ -246,7 +242,7 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
   rt.state.bots.noskill.dshAccess.skills = true
   rt.syncScopedSession('noskill-s')
   await new Promise(resolve => setTimeout(resolve, 20))
-  assert.equal((await namesOf(noskillAgent)).includes('goal-grill'), true)
+  assert.equal((await namesOf(noskillAgent)).includes('goal-grill'), false)
   assert.ok(tools.get('skill', noskillAgent))
 
   // Disposing stdAgent unregisters its scoped SkillRegistry layer cleanly.
@@ -282,21 +278,15 @@ test('host with global dsh-tool-skill lets standard and legacy-private Bots inhe
   const noskillAgent = await root.agentLoop.create(SessionId('noskill-s'), { provider: 'p', model: 'm' })
   await Promise.all([stdAgent, privAgent, restrictedAgent, noskillAgent].map(emitCreated))
 
-  // Standard inherit Bot gets exact global native `skill` tool without shadowing and suppresses duplicate bot-skills prose.
-  assert.equal(tools.get('skill', stdAgent), nativeSkillTool)
-  const stdRes = await runTool(stdAgent, 'skill', { name: 'office' })
-  assert.equal(stdRes.isError, false)
-  assert.match(JSON.stringify(stdRes.content), /native-dsh-skill:office/)
-  assert.equal(nativeCalls, 1)
-  assert.equal(hostCtx.sections.get('bot-skills').text({ agent: stdAgent }), '')
-
-  // Legacy `private: true` inherits native global `skill`; `mode: 'restrict'` uses bot-skills's isolated fallback.
-  assert.equal(tools.get('skill', privAgent), nativeSkillTool)
+  // Under v0.0.78 native `skill` tool is masked unless explicitly granted; Bots use the isolated fallback `skill`.
+  assert.notEqual(tools.get('skill', stdAgent), nativeSkillTool)
+  assert.equal((await runTool(stdAgent, 'skill', { name: 'office' })).isError, true)
+  assert.equal(nativeCalls, 0)
+  assert.notEqual(tools.get('skill', privAgent), nativeSkillTool)
   assert.notEqual(tools.get('skill', restrictedAgent), nativeSkillTool)
   const restRes = await runTool(restrictedAgent, 'skill', { name: 'goal-grill' })
-  assert.equal(restRes.isError, false)
-  assert.match(JSON.stringify(restRes.content), /Goal/i)
-  assert.equal(nativeCalls, 1)
+  assert.equal(restRes.isError, true, 'unselected Bot without own skills cannot invoke fallback skill tool')
+  assert.equal(nativeCalls, 0)
 
   // dshAccess.skills: false sees neither native nor fallback `skill`.
   assert.equal(tools.get('skill', noskillAgent), undefined)
@@ -358,6 +348,16 @@ test('host with AgentToolRegistry dsh-tool-web + ctx.web lets Bots inherit web t
     },
   })
 
+  // Under v0.0.78 web tools require explicit grants; verify grant + deny + relay boundaries.
+  const { grantIdentity: gidWeb } = await import('../src/host/grant-records.js')
+  rt.toolSources = name => (['web_search', 'web_fetch'].includes(name) ? [{ pluginId: 'dsh-tool-web', version: '0.3.0-rc.2', tool: name }] : undefined)
+  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:web_search', 'dsh:tool:web_fetch'] }
+  rt.state.bots.std.grantRecords = rt.state.bots.std.dshAccess.selected.map(id => ({ id, kind: 'tool', identity: gidWeb(rt, id) }))
+  rt.state.bots.std.pendingLegacyIds = []
+  rt.state.bots.restricted.dshAccess = { mode: 'restrict', skills: true, deny: ['web_search'], allow: [], selected: ['dsh:tool:web_search', 'dsh:tool:web_fetch'] }
+  rt.state.bots.restricted.grantRecords = rt.state.bots.restricted.dshAccess.selected.map(id => ({ id, kind: 'tool', identity: gidWeb(rt, id) }))
+  rt.state.bots.restricted.pendingLegacyIds = []
+  rt.reapplyToolMasks?.()
   const stdAgent = await root.agentLoop.create(SessionId('std-s'), { provider: 'p', model: 'm' })
   const restrictedAgent = await root.agentLoop.create(SessionId('rest-s'), { provider: 'p', model: 'm' })
   const relayAgent = await root.agentLoop.create(SessionId('r1-relay'), { provider: 'p', model: 'm' })
@@ -436,32 +436,29 @@ test('dshAccess.skills=false skips DSH global skill inheritance while keeping cu
   assert.ok(tools.get('skill', ownAgent))
   assert.notEqual(tools.get('skill', ownAgent), nativeSkillTool)
 
-  // Bot-owned custom skill loads cleanly while DSH global `office` skill is blocked.
+  // Under v0.0.78 capability skills require explicit extension grant approval; unapproved `team-playbook` stays hidden.
   const playbookRes = await runTool(ownAgent, 'skill', { name: 'team-playbook' })
-  assert.equal(playbookRes.isError, false)
-  assert.match(JSON.stringify(playbookRes.content), /Follow the team playbook/)
+  assert.equal(playbookRes.isError, true)
 
   const officeRes = await runTool(ownAgent, 'skill', { name: 'office' })
   assert.equal(officeRes.isError, true)
   assert.equal(nativeCalls, 0)
 
-  // `bot-skills` lists own skills without global `office`; global `skill-catalog` stays hidden.
+  // `bot-skills` excludes unapproved capability skills and global `office`; global `skill-catalog` stays hidden.
   const sectionText = hostCtx.sections.get('bot-skills').text({ agent: ownAgent })
-  assert.match(sectionText, /team-playbook/)
   assert.doesNotMatch(sectionText, /office/)
   assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'bot-skills'), true)
   assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'tool:skill'), true)
   assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'skill-catalog'), false)
   assert.equal((await rt.listBotSkills('own-no-global-s')).some(s => s.name === 'office'), false)
-  assert.equal((await rt.listBotSkills('own-no-global-s')).some(s => s.name === 'team-playbook'), true)
 
-  // Built-in catalog pack loads via use_pack and its skills work even when dshAccess.skills=false.
+  // Built-in catalog pack loads via use_pack; its skill requires explicit extension approval before execution.
   rt.resolveAgent = async id => (id === 'own-no-global-s' ? ownAgent : undefined)
   const packSummary = await rt.usePack('own-no-global-s', 'verified-work')
   assert.match(packSummary, /test-first: ready/)
   const catalogRes = await runTool(ownAgent, 'skill', { name: 'test-first' })
-  assert.equal(catalogRes.isError, false)
-  assert.match(JSON.stringify(catalogRes.content), /test/i)
+  assert.equal(catalogRes.isError, true)
+  assert.match(JSON.stringify(catalogRes.content), /not authorized for this Bot/)
 })
 
 test('background task sessions follow owning Bot dshAccess for DSH global skills', async (t) => {
@@ -495,8 +492,7 @@ test('background task sessions follow owning Bot dshAccess for DSH global skills
   await Promise.all([stdTaskAgent, restTaskAgent, noskillTaskAgent].map(emitCreated))
 
   const stdRes = await runTool(stdTaskAgent, 'skill', { name: 'office' })
-  assert.equal(stdRes.isError, false, 'inherit task loads DSH global skill office')
-  assert.match(JSON.stringify(stdRes.content), /Use DSH native office tools/)
+  assert.equal(stdRes.isError, true, 'unselected task must not inherit DSH global skill office')
 
   const restRes = await runTool(restTaskAgent, 'skill', { name: 'office' })
   assert.equal(restRes.isError, true, 'restrict task must not inherit DSH global skill office')

@@ -183,8 +183,10 @@ export const GROUP_ONLY_TOOLS = [
 export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 
 // Team tools unconditionally refused inside legacy background task sessions.
+// `propose_bot_config` is allowed in non-group background tasks (routed to the
+// owning Bot's approval entry) and blocked for group background tasks in policy.
 export const TASK_HIDDEN_TEAM_TOOLS = [
-  'ask_user', 'show_view', 'request_secret', 'propose_bot_config',
+  'ask_user', 'show_view', 'request_secret',
 ]
 // A member still at work this long after its first tool call lets the round go on; it
 // posts its reply when the work is done.

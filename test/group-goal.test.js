@@ -501,7 +501,7 @@ test('a paused goal and a room at work do not get a goal check', async (t) => {
   host.agentOf('r1').calls.length = 0
   host.emit('gb', 'turn/start', { turn: 9 })
   // A zero-wake member notice writes directly to the ledger without waking the room or queuing a check.
-  assert.match(await host.tool('post_to_group', { group: 'Ops', message: 'more news' }, 'c'), /Nobody answers it|not a member/)
+  assert.match(await host.tool('post_to_group', { group: 'Ops', message: 'more news' }, 'c'), /Nobody answers it/)
   assert.ok(logLines(host).some(line => line.text === 'more news'))
   assert.equal(host.takeGoal(), undefined)
   // Even when a real round runs and ends while gb is still working, no goal check is queued.

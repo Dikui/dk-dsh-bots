@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -337,8 +337,48 @@ test('a target-room delivery check rejects a non-member sender and private file 
   assert.equal(presentDeliveryRefusal(w.rt, { sessionId: a, roomId: room.id, files: [room.workDir + '/room.txt'] }), undefined)
   // C is not a member of room g: the target-room guard refuses before any post.
   assert.match(presentDeliveryRefusal(w.rt, { sessionId: c, roomId: room.id, files: [w.botDirs.c + '/own.txt'] }) ?? '', /File access denied/)
-  // Member A's private folder file has no read access for B? Both are explicit
-  // members of a room with a shared workDir, so this fixture checks the target
-  // queue path and the non-member rejection, not a cross-zone disclosure.
-  assert.equal(typeof a, 'string')
+  // Unshared private file cannot be delivered to room g when B is not authorized for it.
+  assert.match(presentDeliveryRefusal(w.rt, { sessionId: a, roomId: room.id, files: [w.botDirs.a + '/own.txt'] }) ?? '', /not shared with group member b/)
+})
+
+test('grep checks glob/include (not pattern), relative symlink traversal escapes, async inData, and uninitialized group member present', async (t) => {
+  const { install: installFileBoundary } = await import('../src/host/file-boundary.js')
+  const w = world(t, { bots: { a: 'a-dir', b: 'b-dir' }, rooms: { g: 'g-dir' } })
+  const a = w.addBot('a')
+  w.addBot('b')
+  const room = w.addRoom('g', { members: ['a', 'b'] })
+  // grep content regex pattern containing .. is allowed; glob/include targeting .. is refused.
+  assert.equal(fileBoundaryRefusal(w.rt, a, call('grep', { path: w.botDirs.a, pattern: 'foo\\.\\.bar' })), undefined)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('grep', { path: w.botDirs.a, pattern: 'foo', glob: '../secret*' })) ?? '', /parent directories/)
+  assert.match(fileBoundaryRefusal(w.rt, a, call('grep', { path: w.botDirs.a, pattern: 'foo', include: '.git/*' })) ?? '', /protected Git/)
+  // Relative symlink `link/../x` escapes outside authorized roots.
+  const outside = join(w.base, 'outside')
+  mkdirSync(join(outside, 'nested'), { recursive: true })
+  symlinkSync(join(outside, 'nested'), join(w.botDirs.a, 'link'))
+  assert.match(fileBoundaryRefusal(w.rt, a, { name: 'read', arguments: { file_path: 'link/../x.txt' }, agent: { id: a, session: { id: a, header: { cwd: w.botDirs.a } } } }) ?? '', /outside the authorized folders/)
+  // Async rt.inData prevents unconfigured openProject folder from being trusted when inside DS Bot data.
+  const openDir = join(w.base, 'open-project')
+  mkdirSync(openDir, { recursive: true })
+  w.state.bots.c = { id: 'c', name: 'c', sessionId: 'chat-c' }
+  w.rt.chatOwners.set('chat-c', 'c')
+  w.rt.inData = async dir => dir === openDir
+  installFileBoundary(w.rt)
+  const blockedOpen = await w.rt.guard.fileBoundaryRefusal('chat-c', {
+    name: 'read',
+    arguments: { file_path: join(openDir, 'a.txt') },
+    agent: { id: 'chat-c', session: { id: 'chat-c', header: { cwd: openDir } } },
+  })
+  assert.match(blockedOpen ?? '', /DeepSeek Harness data|outside the authorized folders/)
+  // Uninitialized group member session shares room.workDir and room.extraDirs.
+  delete room.sessions.b
+  const extra = join(w.base, 'room-extra')
+  mkdirSync(extra, { recursive: true })
+  writeFileSync(join(extra, 'shared.txt'), 'ok')
+  room.extraDirs = [extra]
+  const origExtraDirs = w.rt.extraDirsOf
+  w.rt.extraDirsOf = ({ botId, roomId }) => [
+    ...(origExtraDirs({ botId }) ?? []),
+    ...(roomId !== undefined ? (w.state.rooms[roomId]?.extraDirs ?? []) : []),
+  ]
+  assert.equal(fileBoundaryRefusal(w.rt, room.sessions.a, call('present', { files: [{ path: join(extra, 'shared.txt') }] })), undefined)
 })

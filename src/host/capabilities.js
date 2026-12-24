@@ -7,6 +7,7 @@ import { createMcpClientLoader } from './mcp-client-loader.js'
 import { botMcpContext } from './bot-mcp.js'
 import { own } from './store.js'
 import { activeTasksOf, isMissingSessionError } from './threads.js'
+import { bumpBotSessionEpochs } from './bot-access-policy.js'
 
 const EXTENSION_WRAPPED = Symbol.for('ds-bot.extensionTeamToolWrapped')
 import {
@@ -844,10 +845,10 @@ export function install(rt) {
     await mount?.release?.()
     if (mount?.skill !== undefined && typeof mount.sessionId === 'string') rt.onBotSkillsChanged?.(mount.sessionId)
   }
-  // One source digest for one Bot-local MCP config (no secrets: only key names,
-  // transport, endpoint identity, account and project scope). Exact connection
-  // changes (command/url/args/headers) or an account switch change the digest and
-  // stop the existing member grants until the user approves again.
+  // One source digest for one Bot-local MCP config (no secrets: hashes key names
+  // and values of env/headers alongside transport, endpoint identity, account and
+  // project scope). Exact connection changes (command/url/args/env/headers) or an
+  // account switch change the digest and stop existing member grants until approved again.
   const mcpSourceOf = (item, bot) => {
     const endpoint = item.transport === 'stdio'
       ? {
@@ -1127,15 +1128,6 @@ export function install(rt) {
     // member snapshot with the same live source authorizes its use.
     return botExtensionDecision(rt, id, name) === true
   }
-  // The Bot-owned capability skill `name` mounted right now, if any.
-  const capabilitySkillOf = (id, name) => {
-    if (typeof name !== 'string' || name === '') return undefined
-    for (const mount of activeMounts(id)) {
-      if (!mount.skill || mount.skill.name !== name) continue
-      return mount.skill
-    }
-    return undefined
-  }
   rt.botCapabilityToolMember = (id, name) => {
     if (typeof name !== 'string' || name === '') return undefined
     const bot = botOfSession(id)
@@ -1158,9 +1150,8 @@ export function install(rt) {
     const sep = name.indexOf('__', 5)
     if (sep <= 5) return undefined
     const capability = name.slice(5, sep)
-    const item = own(library(), capability)
+    const item = botAttachedCapabilityItem(bot, capability, 'mcp')
     if (!item || item.kind !== 'mcp') return undefined
-    if (!(Array.isArray(bot.capabilities) && bot.capabilities.includes(capability))) return undefined
     return {
       kind: 'mcp-tool', capability: item.name, server: item.name, toolName: name,
       source: mcpSourceOf(item, bot),
@@ -1234,24 +1225,19 @@ export function install(rt) {
   // Tools reachable by one Bot from the Bot layer/connectors (not capability MCP).
   const botExtensionToolMembers = botId => {
     const out = []
-    const providers = []
-    if (typeof rt.botExtensionToolMembers === 'function') providers.push(rt.botExtensionToolMembers)
     // The Bot plugin layer registers an extension provider after capabilities
     // install, so read it at call time instead of capturing it at install.
     for (const provider of [...botToolMembersProviders]) {
-      if (!providers.includes(provider)) providers.push(provider)
+      const listed = provider(botId)
+      for (const member of Array.isArray(listed) ? listed : []) {
+        if (member?.kind !== 'mcp-tool' || !member.toolName) continue
+        const item = own(library(), member.capability)
+        if (item?.kind === 'mcp' && item.name === member.capability) continue
+        if (out.some(existing => existing.toolName === member.toolName)) continue
+        out.push({ ...member, sourceType: member.sourceType ?? 'plugin' })
+      }
     }
-    for (const provider of providers) {
-    const listed = provider(botId)
-    for (const member of Array.isArray(listed) ? listed : []) {
-      if (member?.kind !== 'mcp-tool' || !member.toolName) continue
-      const item = own(library(), member.capability)
-      if (item?.kind === 'mcp' && item.name === member.capability) continue
-      if (out.some(existing => existing.toolName === member.toolName)) continue
-      out.push({ ...member, sourceType: member.sourceType ?? 'plugin' })
-    }
-    }
-    const tools = typeof rt.listBotPlugins === 'function' ? rt.listBotPlugins()?.tools ?? [] : []
+    const tools = typeof rt.botPlugins?.listBotPlugins === 'function' ? rt.botPlugins.listBotPlugins()?.tools ?? [] : []
     for (const entry of tools) {
       if (!entry || typeof entry.name !== 'string' || entry.name === '') continue
       if (out.some(member => member.toolName === entry.name)) continue
@@ -1268,23 +1254,26 @@ export function install(rt) {
   // skills registered by Bot plugins/connectors that a Bot can reach.
   const extensionMembersForGrants = botId => {
     const members = extensionMembersOf(botId)
-    if (!Array.isArray(rt.teamTools)) return members
-    for (const def of rt.teamTools) {
-      if (typeof def?.name !== 'string' || !def.name.startsWith('mcp__')) continue
-      const sep = def.name.indexOf('__', 5)
-      if (sep <= 5) continue
-      const capability = def.name.slice(5, sep)
-      const item = own(library(), capability)
-      if (!item || item.kind !== 'mcp') continue
-      if (members.some(member => member.kind === 'mcp-tool' && member.toolName === def.name)) continue
-      const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
-      if (!bot) continue
-      members.push({
-        kind: 'mcp-tool', capability: item.name, server: item.name, toolName: def.name,
-        source: mcpSourceOf(item, bot),
-        ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
-        ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
-      })
+    const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
+    if (!bot) return members
+    const blocked = blockedNamesFor(bot)
+    if (Array.isArray(rt.teamTools)) {
+      for (const def of rt.teamTools) {
+        if (typeof def?.name !== 'string' || !def.name.startsWith('mcp__')) continue
+        const sep = def.name.indexOf('__', 5)
+        if (sep <= 5) continue
+        const capability = def.name.slice(5, sep)
+        if (blocked.has(capability)) continue
+        const item = botAttachedCapabilityItem(bot, capability, 'mcp')
+        if (!item || item.kind !== 'mcp') continue
+        if (members.some(member => member.kind === 'mcp-tool' && member.toolName === def.name)) continue
+        members.push({
+          kind: 'mcp-tool', capability: item.name, server: item.name, toolName: def.name,
+          source: mcpSourceOf(item, bot),
+          ...(typeof item.account === 'string' && item.account !== '' ? { account: item.account } : {}),
+          ...(Array.isArray(item.projects) && item.projects.length > 0 ? { scope: [...new Set(item.projects)].sort() } : {}),
+        })
+      }
     }
     // Skill members collide by name across capability and plugin/team skill
     // namespaces; keep both so a team skill named like a capability is not granted
@@ -1298,9 +1287,6 @@ export function install(rt) {
       seen.add(key)
       members.push(member)
     }
-    const bot = rt.botOf?.(botId) ?? state.bots?.[botId]
-    if (!bot) return members
-    const blocked = blockedNamesFor(bot)
     // Tools registered by Bot plugins/connectors that a Bot can reach. A
     // registration is discovery only: the member carries its source identity
     // (plugin id + definition fingerprint, or the connector server config) and
@@ -1326,7 +1312,10 @@ export function install(rt) {
   }
   rt.extensionMembersOf = extensionMembersForGrants
   const extensionGrantRt = () => ({
-    ...rt,
+    state: rt.state,
+    botOf: rt.botOf,
+    selfOf: rt.selfOf,
+    isBotSession: rt.isBotSession,
     extensionMembersOf: extensionMembersForGrants,
     botCapabilityToolMember: (id, name) => rt.botCapabilityToolMember(id, name),
     botCapabilitySkillMember: (id, name) => rt.botCapabilitySkillMember(id, name),
@@ -1374,22 +1363,6 @@ export function install(rt) {
     return wrapped
   }
   rt.wrapExtensionTeamTool = wrapExtensionTeamTool
-  if (Array.isArray(rt.teamTools) && typeof rt.addTeamTool === 'function') {
-    const originalAdd = rt.addTeamTool
-    const originals = new WeakMap()
-    rt.addTeamTool = def => {
-      const wrapped = wrapExtensionTeamTool(def)
-      if (wrapped !== def) originals.set(wrapped, def)
-      return originalAdd.call(rt, wrapped)
-    }
-    const originalRemove = typeof rt.removeTeamTool === 'function' ? rt.removeTeamTool : undefined
-    if (originalRemove) {
-      rt.removeTeamTool = name => {
-        const raw = Array.isArray(rt.teamTools) ? rt.teamTools.find(tool => tool?.name === name) : undefined
-        return originalRemove.call(rt, raw?.name ?? name)
-      }
-    }
-  }
   for (const def of Array.isArray(rt.teamTools) ? [...rt.teamTools] : []) {
     const wrapped = wrapExtensionTeamTool(def)
     if (wrapped === def) continue
@@ -1434,7 +1407,7 @@ export function install(rt) {
   }
   const syncPendingExtensions = () => {
     if (syncPendingTail) return syncPendingTail.then(syncPendingExtensions)
-    if (stopped || typeof rt.save !== 'function' || !pendingDiff().length) return Promise.resolve()
+    if (stopped || rt.readOnly?.() !== undefined || typeof rt.save !== 'function' || !pendingDiff().length) return Promise.resolve()
     let entries
     syncPendingTail = commitMutation({
       apply: () => {
@@ -1731,6 +1704,7 @@ export function install(rt) {
           rollback: () => { if (had) bot.extensionGrants = previous; else delete bot.extensionGrants },
         })
         await syncPendingExtensions()
+        notifyExtensionGrantChange(bot)
         return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
       }
       if (approve.length === 0 && deny.length === 0) {
@@ -1757,8 +1731,24 @@ export function install(rt) {
           else delete bot.pendingExtensionGrants
         },
       })
+      notifyExtensionGrantChange(bot)
       return { botId: bot.id, grants: publicExtensionGrants(next), summary: rt.extensionGrantSummary?.(bot.id) }
     })
+  }
+  const notifyExtensionGrantChange = (bot) => {
+    if (!bot?.id) return
+    const sessions = new Set()
+    if (typeof bot.sessionId === 'string' && bot.sessionId !== '') sessions.add(bot.sessionId)
+    for (const room of Object.values(state.rooms ?? {})) {
+      const sid = room?.sessions?.[bot.id]
+      if (typeof sid === 'string' && sid !== '') sessions.add(sid)
+    }
+    for (const task of activeTasksOf(bot)) {
+      if (typeof task?.sessionId === 'string' && task.sessionId !== '') sessions.add(task.sessionId)
+    }
+    for (const sid of sessions) rt.onBotSkillsChanged?.(sid)
+    bumpBotSessionEpochs(rt, [bot.id], 'extension-grants-changed')
+    rt.reapplyToolMasks?.()
   }
   rt.extensionGrantsDecide = extensionGrantsDecide
   let secretsRev = 0
@@ -1773,6 +1763,7 @@ export function install(rt) {
       bot.capabilities,
       bot.packs,
       bot.capabilityDeny,
+      bot.extensionGrants,
       activeTasksOf(bot).map(task => task.sessionId),
     ]),
     Object.values(state.rooms ?? {}).map(room => [room.id, room.sessions]),

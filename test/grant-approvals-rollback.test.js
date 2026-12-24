@@ -65,6 +65,38 @@ test('accept then card-save failure rolls back the committed Bot delta exactly (
   assert.equal(retry.value.proposal.status, 'partially_approved')
 })
 
+test('first save succeeds and second (card settlement) save fails: rolls back Bot selected and grantRecords', async (t) => {
+  const h = makeApprovalHarness(t)
+  await h.rt.load()
+  await propose(h, ['dsh:tool:asset_catalog', 'dsh:tool:asset_search'])
+  const card = h.allProposals('b1')[0]
+  const [a] = card.accessItems
+  const beforeSelected = [...h.rt.botOf('b1').dshAccess.selected]
+  const beforeRecords = structuredClone(h.rt.botOf('b1').grantRecords ?? [])
+  const orig = h.rt.save
+  let saveCalls = 0
+  h.rt.save = async (...args) => {
+    saveCalls += 1
+    if (saveCalls === 2) throw new Error('card settlement save failure')
+    return orig(...args)
+  }
+  try {
+    const res = await h.answer(card.id, true, { version: 1, items: [a.id] })
+    assert.equal(res.ok, false, JSON.stringify(res))
+    assert.match(JSON.stringify(res), /card settlement save failure/)
+  } finally {
+    h.rt.save = orig
+  }
+  assert.ok(saveCalls >= 2, `expected at least 2 saves (got ${saveCalls})`)
+  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, beforeSelected)
+  assert.deepEqual(h.rt.botOf('b1').grantRecords ?? [], beforeRecords)
+  assert.equal(card.status, 'pending')
+  assert.equal(card.accessItems[0].state, 'pending')
+  const persisted = h.persisted()
+  assert.deepEqual(persisted.bots.b1.dshAccess.selected ?? [], beforeSelected)
+  assert.deepEqual(persisted.bots.b1.grantRecords ?? [], beforeRecords)
+})
+
 test('accept rollback keeps earlier approved items and only reverts the IDs this decision added', async (t) => {
   const h = makeApprovalHarness(t)
   await h.rt.load()
@@ -119,7 +151,6 @@ test('reject and reopen save failures restore the card exactly (no partial settl
   const rejected = await h.answer(card.id, false, { version: 1, items: [item.id] })
   assert.equal(rejected.ok, true, JSON.stringify(rejected))
   assert.equal(rejected.value.proposal.status, 'rejected')
-  assert.equal(card.itemStates, undefined)
   assert.equal(card.accessItems[0].state, 'rejected')
   const settledVersion = card.version
   // Reopen save fails: the card stays rejected at the same version and items stay rejected.

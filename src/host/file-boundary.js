@@ -21,16 +21,17 @@
 // not authorized, an unknown audience, or a member whose access cannot be
 // verified is refused. Membership and shares are re-read on every call, so a
 // removed member or revoked share takes effect immediately.
-import { lstatSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { lstatSync, realpathSync, statSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { within } from './folders.js'
-import { patchParserAvailable, fileTargetsOf } from './native-targets.js'
+import { fileTargetsOf } from './native-targets.js'
 
 export const FILE_BOUNDARY_ISSUE = 'File access denied: '
 
-const FILE_READ_TOOLS = new Set(['read', 'read_image', 'glob', 'grep'])
-const FILE_WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor'])
-const FILE_TOOLS = new Set([...FILE_READ_TOOLS, ...FILE_WRITE_TOOLS])
+const FILE_READ_TOOLS = new Set(['read', 'read_image', 'glob', 'grep', 'document_render'])
+const FILE_WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor', 'document_convert', 'document_recalculate'])
+const DIR_CHANGE_TOOLS = new Set(['working_directory'])
+const FILE_TOOLS = new Set([...FILE_READ_TOOLS, ...FILE_WRITE_TOOLS, ...DIR_CHANGE_TOOLS])
 const DELIVERY_TOOLS = new Set(['present'])
 const GIT_METADATA = '.git'
 const WORKTREES_CONTROL = '.dsh-worktrees'
@@ -70,7 +71,9 @@ function resolvePath(cwd, raw) {
   const absoluteCwd = isAbsolute(cwd) ? cwd : resolve(cwd)
   const display = isAbsolute(expanded)
     ? (hasDotDot ? expanded : resolve(expanded))
-    : (isAbsolute(cwd) ? join(absoluteCwd, expanded) : resolve(expanded))
+    : (hasDotDot
+      ? (isAbsolute(cwd) ? `${absoluteCwd.replace(/[\\/]+$/, '')}${sep}${expanded}` : `${resolve('.').replace(/[\\/]+$/, '')}${sep}${expanded}`)
+      : (isAbsolute(cwd) ? join(absoluteCwd, expanded) : resolve(expanded)))
   let real
   try {
     real = realpathSync(display)
@@ -255,14 +258,6 @@ function findRoot(roots, realPath) {
   return roots.find(root => isWithin(realPath, root.path))
 }
 
-function isSecretFileZone(roots, realPath) {
-  return roots.some(root => isSecretRoot(root) && isWithin(realPath, root.path))
-}
-
-function isSecretRoot(root) {
-  return root.secret === true
-}
-
 function insideProtectedComponent(rootPath, realPath) {
   const rel = relative(rootPath, realPath)
   if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined
@@ -278,7 +273,7 @@ function hardLinked(realPath) {
 
 function sessionHeaderCwd(exec) {
   try {
-    const cwd = exec?.agent?.session?.header?.cwd
+    const cwd = exec?.agent?.session?.header?.cwd ?? exec?.agent?.session?.cwd
     return nonEmpty(cwd) ? cwd : undefined
   } catch { return undefined }
 }
@@ -311,20 +306,33 @@ function checkTarget(roots, cwd, raw, { write = false } = {}) {
 
 // A path with `..` segments is resolved by the OS (symlinks followed, `..`
 // applied to the link target), while Node's own resolver normalizes `..`
-// lexically. Refuse any lexical escape: it can only be an attempt to leave
-// the authorized folders behind a symlink or missing segment.
-function pathEscapes(cwd, raw) {
-  const parts = raw.split(/[\\/]/)
-  // A path is only trusted when each `..` walks physically: the OS resolves the
-  // prefix (following symlinks) and applies `..` to the link target, while
-  // Node's lexical resolver would collapse it inside the zone. Refuse any
-  // prefix whose physical resolution fails or lands outside the zone.
+// lexically. Refuse any `..` step whose physical target leaves all authorized roots.
+function pathEscapes(roots, cwd, raw) {
+  const expanded = expandHomeText(raw)
+  const parts = expanded.split(/[\\/]/)
+  const winDrive = /^[A-Za-z]:/.exec(expanded)
   for (let i = 0; i < parts.length; i += 1) {
     if (parts[i] !== '..') continue
-    const prefix = parts.slice(0, i).join('/') || (isAbsolute(raw) ? '/' : cwd)
-    const physical = realpathSync(prefix)
+    let prefix
+    if (i === 0) {
+      prefix = isAbsolute(expanded) ? (winDrive ? `${winDrive[0]}${sep}` : sep) : cwd
+    } else {
+      const head = parts.slice(0, i).join(sep)
+      if (isAbsolute(expanded)) {
+        prefix = winDrive && i === 1 && head === winDrive[0] ? `${winDrive[0]}${sep}` : (head || sep)
+      } else {
+        prefix = join(cwd, head)
+      }
+    }
+    let physical
+    try {
+      physical = realpathSync(prefix)
+    } catch (error) {
+      if (error?.code === 'ENOENT' || error?.code === 'ENOTDIR') return false
+      return true
+    }
     const walked = resolve(physical, '..')
-    if (!isWithin(walked, cwd)) return true
+    if (findRoot(roots, walked) === undefined) return true
   }
   return false
 }
@@ -332,8 +340,12 @@ function pathEscapes(cwd, raw) {
 function checkSearchPattern(cwd, baseReal, pattern, roots) {
   if (typeof pattern !== 'string' || pattern.trim() === '' || pattern.includes('\0')) return { error: 'the search pattern is invalid' }
   if (/^(?:~($|[\\/]))/.test(pattern)) return { error: 'the search pattern may not expand a home directory' }
-  if (pattern.split(/[\\/]/).some(segment => segment.includes('..'))) {
+  const segments = pattern.split(/[\\/]/)
+  if (segments.some(segment => segment.includes('..'))) {
     return { error: 'the search pattern may not traverse parent directories' }
+  }
+  if (segments.some(part => fold(part) === GIT_METADATA || fold(part) === WORKTREES_CONTROL)) {
+    return { error: 'the search pattern may not target protected Git or managed worktree metadata' }
   }
   // A relative pattern without a separator only matches basenames inside the search base.
   if (!isAbsolute(pattern) && !pattern.includes('/') && !pattern.includes('\\')) return undefined
@@ -363,9 +375,25 @@ function targetsOf(name, args) {
   if (name === 'str_replace_editor') {
     return nonEmpty(args?.path) ? { paths: [args.path] } : { error: 'the file path is missing' }
   }
-  if (name === 'glob' || name === 'grep') {
+  if (DIR_CHANGE_TOOLS.has(name)) {
+    const value = args?.path ?? args?.directory ?? args?.cwd
+    return nonEmpty(value) ? { paths: [value] } : undefined
+  }
+  if (name === 'document_convert' || name === 'document_recalculate' || name === 'document_render') {
+    const found = []
+    for (const key of ['path', 'file_path', 'input', 'input_path', 'output', 'output_path', 'source', 'target']) {
+      if (nonEmpty(args?.[key])) found.push(args[key])
+    }
+    return found.length > 0 ? { paths: found } : { error: 'the document path is missing' }
+  }
+  if (name === 'glob') {
     const where = typeof args?.path === 'string' && args.path !== '' ? args.path : '.'
-    return { search: true, where, pattern: args?.pattern }
+    return { search: true, where, pathPatterns: typeof args?.pattern === 'string' ? [args.pattern] : [] }
+  }
+  if (name === 'grep') {
+    const where = typeof args?.path === 'string' && args.path !== '' ? args.path : '.'
+    const pathPatterns = [args?.glob, args?.include].filter(value => typeof value === 'string' && value.trim() !== '')
+    return { search: true, where, pathPatterns }
   }
   if (name === 'apply_patch') {
     if (typeof args?.input !== 'string' || args.input.trim() === '') {
@@ -395,7 +423,7 @@ function targetsOf(name, args) {
 export function checkFileTool(rt, sessionId, exec, scope) {
   const name = exec?.name
   if (!FILE_TOOLS.has(name) && !DELIVERY_TOOLS.has(name)) return undefined
-  const auth = scope ?? authorizedFolders(rt, sessionId)
+  const auth = scope ?? authorizedFolders(rt, sessionId, { sessionCwd: sessionHeaderCwd(exec) })
   if (auth.error !== undefined) return auth.error
   const { roots } = auth
   const args = exec?.arguments !== undefined ? exec.arguments : (exec?.args ?? {})
@@ -405,7 +433,7 @@ export function checkFileTool(rt, sessionId, exec, scope) {
   if (name === 'present') {
     const files = Array.isArray(args?.files) ? args.files : []
     if (files.length === 0) return 'present requires files'
-    const cwd = sessionCwdOf(rt, sessionId, exec?.agent)
+    const cwd = sessionCwdOf(rt, sessionId, exec?.agent) ?? roots[0]?.path
     if (!nonEmpty(cwd)) return 'the Session working folder cannot be verified'
     for (const file of files) {
       if (typeof file?.path !== 'string' || file.path.trim() === '') return 'a presented file has no path'
@@ -415,6 +443,7 @@ export function checkFileTool(rt, sessionId, exec, scope) {
     return undefined
   }
   const targets = targetsOf(name, args)
+  if (targets === undefined) return undefined
   if (targets.error !== undefined) return targets.error
   const cwd = cwdOfSession ?? sessionCwdOf(rt, sessionId, exec?.agent) ?? roots[0]?.path
   // A `..` that leaves every authorized folder physically is refused before the
@@ -422,7 +451,7 @@ export function checkFileTool(rt, sessionId, exec, scope) {
   // never a legitimate file inside the zone.
   if (!targets.search && Array.isArray(targets.paths) && nonEmpty(cwd)) {
     for (const raw of targets.paths) {
-      if (isAbsolute(raw) && pathEscapes(cwd, raw)) return 'the path is outside the authorized folders'
+      if (/(?:^|[\\/])\.\.(?:[\\/]|$)/u.test(raw) && pathEscapes(roots, cwd, raw)) return 'the path is outside the authorized folders'
     }
   }
   // The Session working directory is a convenience, never a sandbox: when the
@@ -443,16 +472,9 @@ export function checkFileTool(rt, sessionId, exec, scope) {
       const base = isAbsolute(where)
         ? checkTarget(roots, dirname(where), where, { write: false })
         : checkTarget(roots, strictCwd, where, { write: false })
-      if (base.error !== undefined) {
-        // A search rooted at an authorized folder itself is allowed even when
-        // the Session has no working directory to resolve `.` against.
-        if (!nonEmpty(cwd) && (where === '.' || where === './' || where === undefined)) {
-          return undefined
-        }
-        return base.error
-      }
-      if (name === 'glob' || (typeof targets.pattern === 'string' && (targets.pattern.includes('/') || targets.pattern.includes('\\')))) {
-        const patternCheck = checkSearchPattern(strictCwd, base.real, targets.pattern, roots)
+      if (base.error !== undefined) return base.error
+      for (const pathPattern of targets.pathPatterns ?? []) {
+        const patternCheck = checkSearchPattern(strictCwd, base.real, pathPattern, roots)
         if (patternCheck?.error !== undefined) return patternCheck.error
       }
       return undefined
@@ -483,6 +505,46 @@ function memberSessionOf(room, memberId) {
   return undefined
 }
 
+function memberCanReadRoomFile(rt, room, memberId, realPath) {
+  const memberSession = memberSessionOf(room, memberId)
+  if (memberSession !== undefined) {
+    const memberAuth = authorizedFolders(rt, memberSession)
+    if (memberAuth.error === undefined && memberAuth.roots.some(root => isWithin(realPath, root.path))) return true
+    return false
+  }
+  // A member whose group session has not been lazily created yet shares the
+  // group's configured folder, extra dirs, and explicit member shares.
+  const memberBot = rt.botOf?.(memberId) ?? rt.state?.bots?.[memberId]
+  if (!memberBot) return false
+  const memberDir = Object.hasOwn(room.memberDirs ?? {}, memberId) ? room.memberDirs[memberId] : undefined
+  const candidates = [room.workDir, memberDir, ...(memberDir === undefined && room.workDir === undefined ? [memberBot.workDir] : [])]
+  if (typeof rt.extraDirsOf === 'function') {
+    try { candidates.push(...(rt.extraDirsOf({ botId: memberId, roomId: room.id }) ?? [])) } catch { /* ignore */ }
+  }
+  for (const shared of sharedForBot(rt, memberId, room.id)) candidates.push(shared.path)
+  for (const raw of candidates) {
+    const real = realDirSync(raw)
+    if (real !== undefined && isWithin(realPath, real)) return true
+  }
+  return false
+}
+
+function checkRoomFileAudience(rt, room, senderBotId, members, realPath) {
+  if (sharedForRoom(rt, room.id, realPath)) return undefined
+  // Files inside the group's own folder or group extra folders are shared by all members.
+  const roomShared = [room.workDir, ...(Array.isArray(room.extraDirs) ? room.extraDirs : [])]
+  if (roomShared.some(raw => { const real = realDirSync(raw); return real !== undefined && isWithin(realPath, real) })) {
+    return undefined
+  }
+  for (const memberId of members) {
+    if (memberId === senderBotId) continue
+    if (!memberCanReadRoomFile(rt, room, memberId, realPath)) {
+      return `the file is not shared with group member ${memberId}`
+    }
+  }
+  return undefined
+}
+
 /**
  * Check a present/delivery call against the current receivers of the Session.
  * Returns undefined when every file may go to every receiver, else a reason.
@@ -496,35 +558,22 @@ export function checkDeliveryAudience(rt, sessionId, exec, scope) {
   }
   const files = Array.isArray(args?.files) ? args.files : []
   if (files.length === 0) return undefined
-  const auth = scope ?? authorizedFolders(rt, sessionId)
+  const auth = scope ?? authorizedFolders(rt, sessionId, { sessionCwd: sessionHeaderCwd(exec) })
   if (auth.error !== undefined) return auth.error
   const owner = auth.owner ?? ownerOf(rt, sessionId, auth.botId)
   const room = owner.room
   if (room === undefined) return undefined
-  // A group posts its card to every member: the sender's file is visible to
-  // the whole room, so every member must be authorized for it right now.
   const members = roomMembersOf(room)
   if (members === undefined || members.length === 0) return 'the receiving group has no verifiable members'
   if (!members.includes(auth.botId)) return 'the sending Bot is no longer a member of the receiving group'
-  const cwd = sessionCwdOf(rt, sessionId, exec?.agent)
+  const cwd = sessionCwdOf(rt, sessionId, exec?.agent) ?? auth.roots[0]?.path
   if (!nonEmpty(cwd)) return 'the Session working folder cannot be verified'
   for (const file of files) {
     if (typeof file?.path !== 'string' || file.path.trim() === '') return 'a presented file has no path'
     const checked = checkTarget(auth.roots, cwd, file.path, { write: false })
     if (checked.error !== undefined) return checked.error
-    // Every group member sees the card, so every member must be able to read
-    // the file: each member's own zone must cover it, or the room must be an
-    // explicit share of the folder holding it.
-    if (sharedForRoom(rt, room.id, checked.real)) continue
-    for (const memberId of members) {
-      if (memberId === auth.botId) continue
-      const memberSession = memberSessionOf(room, memberId)
-      if (memberSession === undefined) return `the file is not shared with group member ${memberId}`
-      const memberAuth = authorizedFolders(rt, memberSession)
-      if (memberAuth.error !== undefined) return `the file is not shared with group member ${memberId}`
-      const covers = memberAuth.roots.some(root => isWithin(checked.real, root.path))
-      if (!covers) return `the file is not shared with group member ${memberId}`
-    }
+    const refusal = checkRoomFileAudience(rt, room, auth.botId, members, checked.real)
+    if (refusal !== undefined) return refusal
   }
   return undefined
 }
@@ -567,6 +616,7 @@ export function fileBoundaryRefusal(rt, sessionId, exec, openProject) {
   if (!FILE_TOOLS.has(name) && !DELIVERY_TOOLS.has(name)) return undefined
   if (typeof sessionId !== 'string' || sessionId === '') return denial('the Session is unknown')
   try {
+    if (openProject?.rejected === true) return denial('the working folder holds DeepSeek Harness data')
     const headerCwd = sessionHeaderCwd(exec)
     // The Session's working folder as DSH reports it is the zone DSH's own
     // sandbox scopes: a root Session working in its own open project folder
@@ -633,15 +683,8 @@ export function presentDeliveryRefusal(rt, { sessionId, files = [], roomId = und
         if (!nonEmpty(raw)) return denial('a presented file has no path')
         const checked = checkTarget(scope.roots, cwd, raw, { write: false })
         if (checked.error !== undefined) return denial(checked.error)
-        if (sharedForRoom(rt, room.id, checked.real)) continue
-        for (const memberId of members) {
-          if (memberId === senderBotId) continue
-          const memberSession = memberSessionOf(room, memberId)
-          if (memberSession === undefined) return denial(`the file is not shared with group member ${memberId}`)
-          const memberAuth = authorizedFolders(rt, memberSession)
-          if (memberAuth.error !== undefined) return denial(`the file is not shared with group member ${memberId}`)
-          if (!memberAuth.roots.some(root => isWithin(checked.real, root.path))) return denial(`the file is not shared with group member ${memberId}`)
-        }
+        const refusal = checkRoomFileAudience(rt, room, senderBotId, members, checked.real)
+        if (refusal !== undefined) return denial(refusal)
       }
       return undefined
     }
@@ -666,11 +709,8 @@ export function install(rt) {
   if (rt === null || typeof rt !== 'object') return
   rt.guard = typeof rt.guard === 'object' && rt.guard !== null ? rt.guard : {}
   const guard = rt.guard
-  guard.fileBoundaryRefusal = (sessionId, exec) => {
-    // Same resolution host-guard uses: the Session's working folder is the zone
-    // DSH's own sandbox scopes for it (a root Session in its own open project
-    // folder keeps that folder); host data is never a zone.
-    const openProject = sessionOpenFolderOf(rt, sessionId, exec)
+  guard.fileBoundaryRefusal = async (sessionId, exec) => {
+    const openProject = await sessionOpenFolderOf(rt, sessionId, exec)
     return fileBoundaryRefusal(rt, sessionId, exec, openProject)
   }
   guard.deliveryGuard = request => presentDeliveryRefusal(rt, request)
@@ -678,21 +718,14 @@ export function install(rt) {
   guard.presentDeliveryRefusal = request => presentDeliveryRefusal(rt, request)
 }
 
-function sessionOpenFolderOf(rt, sessionId, exec) {
-  // The Session's own working folder: DSH reports it in the header; the folder
-  // helpers remember it as the Session's folder. Only a real directory of a
-  // root Session (a Bot chat with no configured folder, or a user project) is
-  // an open project folder; host data is never one.
-  let cwd = exec?.agent?.session?.header?.cwd
+async function sessionOpenFolderOf(rt, sessionId, exec) {
+  let cwd = sessionHeaderCwd(exec)
   if (typeof cwd !== 'string' || cwd.trim() === '') {
     try { cwd = typeof rt.sessionFolder === 'function' ? rt.sessionFolder({ id: sessionId }) : undefined } catch { cwd = undefined }
   }
   if (typeof cwd !== 'string' || cwd.trim() === '') return undefined
   try {
     if (typeof rt.isBotSession === 'function' && rt.isBotSession(sessionId)) {
-      // Only a Bot's own chat with no folder configured keeps the folder DSH
-      // opened it in; a Bot/group with a configured folder stays governed by
-      // that folder.
       const bot = rt.botOf?.(rt.selfOf?.(sessionId))
       if (bot?.workDir !== undefined && bot.workDir !== null) return undefined
       const groups = rt.groupOwners?.get?.(sessionId) ?? rt.taskOwners?.get?.(sessionId)
@@ -701,9 +734,8 @@ function sessionOpenFolderOf(rt, sessionId, exec) {
     }
   } catch { return undefined }
   if (realDirSync(cwd) === undefined) return undefined
-  // `inData` is async on the real runtime; only a synchronous true refuses.
   if (typeof rt.inData === 'function') {
-    try { if (rt.inData(cwd) === true) return undefined } catch { return undefined }
+    try { if (await rt.inData(cwd) === true) return { rejected: true } } catch { return undefined }
   }
   return { cwd }
 }

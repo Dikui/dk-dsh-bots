@@ -91,6 +91,7 @@ export function createRuntime(ctx, config = {}, ...legacyArgs) {
   const home = folders.forkHome(dshHome, config.home)
   const rt = {
     isolatedHost: true,
+    isMainProcess: true,
     config,
     dshHome,
     home,

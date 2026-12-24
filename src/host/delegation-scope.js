@@ -97,7 +97,8 @@ function addScope(set, rt, bot, access) {
     if (parsed?.kind === 'tool') names.add(parsed.name)
     if (parsed?.kind === 'mcp') { names.add(parsed.name); if (parsed.tool !== undefined) names.add(parsed.tool) }
     for (const name of names) {
-      const listed = typeof rt.toolSources === 'function' ? rt.toolSources(name) : undefined
+      const listed = (typeof rt.toolSources === 'function' ? rt.toolSources(name) : undefined)
+        ?? (typeof rt.hostToolDefinition === 'function' ? rt.hostToolDefinition(name) : undefined)
       for (const source of Array.isArray(listed) ? listed : listed ? [listed] : []) {
         if (!plain(source?.scope)) continue
         for (const field of SCOPE_FIELDS) {
@@ -127,18 +128,68 @@ function attached(rt, bot, items) {
   return out
 }
 
+// Include Bot-scoped secrets so a secret-less Bot cannot delegate to a Bot
+// holding credentials it does not own.
+function addSecrets(set, rt, botId) {
+  if (typeof rt?.secretsView === 'function') {
+    let entries
+    try { entries = rt.secretsView() } catch { entries = undefined }
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (!plain(entry) || typeof entry.name !== 'string' || !entry.name) continue
+        const scope = entry.scope
+        if (scope === 'all' || (Array.isArray(scope) && scope.includes(botId))) {
+          set.add(`secret:${entry.name}`)
+        }
+      }
+      return
+    }
+  }
+  const secrets = rt?.state?.secrets
+  if (!plain(secrets)) return
+  if (Array.isArray(secrets.secrets)) {
+    for (const entry of secrets.secrets) {
+      if (!plain(entry) || typeof entry.name !== 'string' || !entry.name) continue
+      const scope = entry.scope
+      if (scope === 'all' || (Array.isArray(scope) && scope.includes(botId))) {
+        set.add(`secret:${entry.name}`)
+      }
+    }
+    return
+  }
+  for (const [name, entry] of Object.entries(secrets)) {
+    if (!plain(entry)) continue
+    const scope = entry.scope
+    if (scope === 'all' || (Array.isArray(scope) && scope.includes(botId))) {
+      set.add(`secret:${name}`)
+    }
+  }
+}
+
 // Folder roots only matter when the Bot actually holds file tools (a grant, an
 // extension member or a team/owned tool that reads or writes files).
-function addFolders(set, rt, bot, botId) {
+// Write implies read in sharing-policy comparisons; emit only the root's mode
+// here. Unverifiable folders emit an `unverifiable:folder:` sentinel so comparisons
+// fail closed without spoofing a `folder:` entry.
+function addFolders(set, rt, bot, botId, opts = {}) {
   const hasFileTool = [...set].some(id => id.startsWith('tool:') && FILE_TOOLS.has(id.slice(5)))
   if (!hasFileTool) return
-  const sessionId = (typeof rt.chatOf === 'function' ? rt.chatOf(botId) : undefined) ?? bot?.sessionId ?? botId
+  const room = opts.roomId !== undefined ? (rt.roomOf?.(opts.roomId) ?? rt.state?.rooms?.[opts.roomId]) : undefined
+  const sessionId = opts.roomId !== undefined
+    ? (room?.sessions?.[botId] ?? opts.sessionId ?? (typeof rt.chatOf === 'function' ? rt.chatOf(botId) : undefined) ?? bot?.sessionId ?? botId)
+    : ((typeof rt.chatOf === 'function' ? rt.chatOf(botId) : undefined) ?? bot?.sessionId ?? botId)
   const scope = authorizedFolders(rt, sessionId)
-  for (const root of scope.roots ?? []) set.add(`folder:${root.path}:${root.mode}`)
+  if (scope?.error !== undefined) {
+    set.add(`unverifiable:folder:${botId}`)
+    return
+  }
+  for (const root of scope.roots ?? []) {
+    set.add(`folder:${root.path}:${root.mode}`)
+  }
 }
 
 /** Effective permission set of one Bot as `Set<string>`. Unknown Bots yield an empty set. */
-export function botPermissionSet(rt, botId) {
+export function botPermissionSet(rt, botId, opts = {}) {
   const set = new Set()
   if (!rt || typeof rt !== 'object') return set
   const bot = botOf(rt, botId)
@@ -148,6 +199,7 @@ export function botPermissionSet(rt, botId) {
   addTeamTools(set, rt, access)
   addExtensions(set, rt, bot, botId, access)
   addScope(set, rt, bot, access)
-  addFolders(set, rt, bot, botId)
+  addSecrets(set, rt, botId)
+  addFolders(set, rt, bot, botId, opts)
   return set
 }

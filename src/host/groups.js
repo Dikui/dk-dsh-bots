@@ -8028,6 +8028,9 @@ export function install(rt) {
     const changes = await rt.turnChanges?.(activeSid, finishedTurn)
     const taken = typeof reply === 'string' || reply?.answer === true ? await takePresented(room.id, member.id, activeSid) : { files: [], refused: [] }
     const files = taken.files
+    for (const { file, reason } of taken.refused) {
+      rt.warn?.('ds-bot: presented file %s of %s not delivered in %s: %s', file?.path ?? '?', member.name, room.name, reason)
+    }
     const bgRunning = rt.hasSubagents?.(activeSid) === true || rt.hasRoomTasks?.(room.id, member.id) === true
     if (reply?.failure !== undefined) {
       clearPresented(room.id, member.id)
@@ -8743,12 +8746,19 @@ export function install(rt) {
     for (const file of raw) {
       const resolved = await (rt.realBeyond?.(file.path) ?? rt.real?.(file.path) ?? Promise.resolve(file.path))
       if (resolved && await rt.inData?.(resolved)) { refused.push({ file, reason: 'host data cannot be delivered' }); continue }
-      if (typeof source === 'string' && source !== '' && guarded !== undefined) {
+      if (typeof source !== 'string' || source === '') {
+        refused.push({ file, reason: 'sender session cannot be verified' })
+        continue
+      }
+      if (guarded !== undefined) {
         const refusal = guarded([file.path])
         if (refusal !== undefined) { refused.push({ file, reason: refusal }); continue }
-      } else if (typeof rt.deliveryBoundaryRefusal === 'function' && typeof source === 'string' && source !== '') {
+      } else if (typeof rt.deliveryBoundaryRefusal === 'function') {
         const refusal = rt.deliveryBoundaryRefusal({ fromSessionId: source, toSessionId: rt.sessionOfRoom?.(roomId), files: [file.path], roomId })
         if (refusal !== undefined) { refused.push({ file, reason: refusal }); continue }
+      } else {
+        refused.push({ file, reason: 'delivery boundary guard unavailable' })
+        continue
       }
       candidates.push(file)
     }
@@ -10263,7 +10273,7 @@ export function install(rt) {
       const taken = await takePresented(room.id, member.id, sessionId)
       const files = taken.files
       for (const { file, reason } of taken.refused) {
-        rt.warn?.('ds-bot: presented file of %s not delivered in %s: %s', member.name, room.name, reason)
+        rt.warn?.('ds-bot: presented file %s of %s not delivered in %s: %s', file?.path ?? '?', member.name, room.name, reason)
       }
       const hasFiles = files.length > 0
       const delivered = hasFiles ? { presented: files } : {}

@@ -9,45 +9,15 @@
 // reads the current policy and mount state, so a detach, revoke or unload takes
 // effect on the very next call even mid-turn.
 import { createHash } from 'node:crypto'
+import { canonicalJson } from './grant-id.js'
 
 export const EXTENSION_GRANTS_VERSION = 1
 
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-function canonical(value, seen = new Set()) {
-  if (value === null) return 'null'
-  const type = typeof value
-  if (type === 'string' || type === 'boolean') return JSON.stringify(value)
-  if (type === 'number') return Number.isFinite(value) ? JSON.stringify(value) : 'undefined'
-  if (type !== 'object') return 'undefined'
-  if (seen.has(value)) return 'undefined'
-  seen.add(value)
-  let out
-  if (Array.isArray(value)) {
-    const parts = []
-    for (const child of value) {
-      const text = canonical(child, seen)
-      if (text === 'undefined') { seen.delete(value); return 'undefined' }
-      parts.push(text)
-    }
-    out = `[${parts.join(',')}]`
-  } else {
-    const parts = []
-    for (const key of Object.keys(value).sort()) {
-      if (value[key] === undefined) continue
-      const text = canonical(value[key], seen)
-      if (text === 'undefined') { seen.delete(value); return 'undefined' }
-      parts.push(`${JSON.stringify(key)}:${text}`)
-    }
-    out = `{${parts.join(',')}}`
-  }
-  seen.delete(value)
-  return out
-}
-
 export function extensionDigest(value) {
-  const text = canonical(value)
-  if (text === 'undefined') return undefined
+  const text = canonicalJson(value, { omitUndefined: true })
+  if (text === undefined) return undefined
   return createHash('sha256').update(text).digest('hex')
 }
 
@@ -93,32 +63,6 @@ export function extensionSourceDigest(member) {
       locator: member.locator ?? null,
       resourceBase: member.resourceBase ?? null,
     })
-  }
-  return undefined
-}
-
-function memberSource(member) {
-  if (!plain(member)) return undefined
-  const source = plain(member.source) ? cleanSource(member.source) : undefined
-  if (member.kind === 'mcp-tool') {
-    return {
-      capability: typeof member.capability === 'string' ? member.capability : '',
-      server: source?.server ?? (typeof member.capability === 'string' ? member.capability : ''),
-      source: source ?? null,
-      account: typeof member.account === 'string' ? member.account : null,
-      scope: member.scope ?? null,
-    }
-  }
-  if (member.kind === 'skill') {
-    return {
-      capability: typeof member.capability === 'string' ? member.capability : '',
-      name: typeof member.name === 'string' ? member.name : '',
-      description: typeof member.description === 'string' ? member.description : '',
-      content: typeof member.contentDigest === 'string' && /^[0-9a-f]{64}$/.test(member.contentDigest)
-        ? member.contentDigest
-        : createHash('sha256').update(String(member.content ?? '')).digest('hex'),
-      source: source ?? null,
-    }
   }
   return undefined
 }
@@ -300,8 +244,12 @@ export function applyExtensionGrantDecision(rt, botId, { approve = [], deny = []
     ? (rt?.state?.bots?.[botId] ?? rt?.botOf?.(botId))
     : undefined
   if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'extension/bot-not-found' })
+  const blocked = new Set([
+    ...(Array.isArray(rt?.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : []),
+    ...(Array.isArray(bot?.capabilityDeny) ? bot.capabilityDeny : []),
+  ])
   const listed = typeof rt?.extensionMembersOf === 'function' ? rt.extensionMembersOf(botId) : []
-  const members = Array.isArray(listed) ? listed : []
+  const members = (Array.isArray(listed) ? listed : []).filter(member => !member?.capability || !blocked.has(member.capability))
   const byKey = new Map()
   for (const member of members) {
     const key = extensionMemberKey(member)
@@ -356,8 +304,19 @@ export function applyExtensionGrantDecision(rt, botId, { approve = [], deny = []
   for (const rawEntry of approveList) {
     const clean = sanitizeEntry(rawEntry)
     if (!clean) {
-      // A bare-key approval: resolve the live member and record its digest.
-      const key = typeof rawEntry?.key === 'string' ? rawEntry.key : (typeof rawEntry === 'string' ? rawEntry : '')
+      // Only genuine bare-key approvals (a string, or an object specifying only
+      // `key`) resolve the live member directly. Malformed objects that supplied
+      // kind/capability/digest/server/source must be rejected rather than auto-approved.
+      const isBareKey = typeof rawEntry === 'string'
+        || (plain(rawEntry)
+          && typeof rawEntry.key === 'string'
+          && rawEntry.kind === undefined
+          && rawEntry.capability === undefined
+          && rawEntry.digest === undefined
+          && rawEntry.server === undefined
+          && rawEntry.source === undefined)
+      if (!isBareKey) continue
+      const key = typeof rawEntry === 'string' ? rawEntry : rawEntry.key
       if (!key || denySet.has(key)) continue
       const live = byKey.get(key)
       if (!live) continue

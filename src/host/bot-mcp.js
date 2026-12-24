@@ -87,21 +87,18 @@ export function mountBotConnector(rt, plugin, config) {
     register(rawDef) {
       if (closed || !rawDef?.name?.startsWith(`mcp__${config.serverName}__`)) throw new Error('Invalid Bot connector registration.')
       if (rt.teamTools.some(tool => tool.name === rawDef.name)) throw new Error(`Duplicate connector tool: ${rawDef.name}`)
-      recordConnectorTool(rt, rawDef, config?.serverName)
       // Revocation takes effect on the next call even mid-turn: the executor
       // checks the session's current Bot grant before reaching the connector.
       const live = rawDef
       let wrapped = live
       if (typeof live?.execute === 'function') {
-        const revoked = new WeakSet()
         wrapped = {
           ...live,
           async execute(args, exec) {
             const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
             if (typeof sessionId === 'string' && typeof rt.extensionDecisionFor === 'function') {
               const decision = rt.extensionDecisionFor(sessionId, live.name)
-              if (decision !== true) {
-                revoked.add(wrapped)
+              if (decision === false) {
                 throw new Error(`Tool "${live.name}" is not authorized for this Bot.`)
               }
             }
@@ -112,12 +109,13 @@ export function mountBotConnector(rt, plugin, config) {
           wrapped.projectContent = (...args) => live.projectContent(...args)
         }
       }
+      recordConnectorTool(rt, wrapped, config?.serverName)
       rt.addTeamTool(wrapped)
       owned.add(wrapped)
       return () => {
-        if (owned.delete(def)) {
-          unrecordConnectorTool(rt, def)
-          if (rt.teamTools.includes(def)) rt.removeTeamTool(def.name)
+        if (owned.delete(wrapped)) {
+          unrecordConnectorTool(rt, wrapped)
+          if (rt.teamTools.some(tool => tool === wrapped || tool?.name === wrapped.name)) rt.removeTeamTool(wrapped.name)
         }
       }
     },
@@ -129,7 +127,7 @@ export function mountBotConnector(rt, plugin, config) {
     try {
       for (const def of owned) {
         unrecordConnectorTool(rt, def)
-        if (rt.teamTools.includes(def)) rt.removeTeamTool(def.name)
+        if (rt.teamTools.some(tool => tool === def || tool?.name === def.name)) rt.removeTeamTool(def.name)
       }
       owned.clear()
     } finally {

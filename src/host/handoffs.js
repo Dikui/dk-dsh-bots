@@ -1178,25 +1178,19 @@ export function install(rt) {
         }
       }
 
-      // Issue 11: ordinary delegation stays within the caller's own permission set.
-      // Every hop of the chain (root caller -> ... -> callee) keeps the intersection;
-      // a cross-permission hop is allowed only through a targeted sharing rule (issue 12)
-      // whose provider is the callee and receiver the caller. When the callee context
-      // cannot be isolated from the caller's private chat/memory, a cross-permission
-      // hop is refused outright.
-      if (!parentIsExternal) {
-        const chainCheck = delegationChainCheck(rt, rt.coordDb, {
-          callerBotId,
-          calleeBotId,
-          parentWorkId: resolvedParent.workId,
-        })
-        const isolation = delegationIsolationCheck({
-          isolated: isolatedCallContext(rt, callerBotId, calleeBotId),
-          crossPermission: permissionsDiffer(rt, callerBotId, calleeBotId),
-        })
-        if (!chainCheck.allowed) throw new CoordinationError('coordination/permission_denied', chainCheck.reason)
-        if (!isolation.allowed) throw new CoordinationError('coordination/permission_denied', isolation.reason)
-      }
+      // Issue 11: ordinary delegation stays within the caller's own permission set,
+      // including for external parent runs.
+      const chainCheck = delegationChainCheck(rt, rt.coordDb, {
+        callerBotId,
+        calleeBotId,
+        parentWorkId: resolvedParent.workId,
+      })
+      const isolation = delegationIsolationCheck({
+        isolated: isolatedCallContext(rt, callerBotId, calleeBotId),
+        crossPermission: permissionsDiffer(rt, callerBotId, calleeBotId),
+      })
+      if (!chainCheck.allowed) throw new CoordinationError('coordination/permission_denied', chainCheck.reason)
+      if (!isolation.allowed) throw new CoordinationError('coordination/permission_denied', isolation.reason)
 
       const id = workId ?? `w_${randomUUID()}`
       const scan = scanDuplicateAdmission(rt.coordDb, {
@@ -2660,7 +2654,11 @@ export function install(rt) {
           && delegationChainCheck(rt, db, payload).allowed) return undefined
         return 'delegation result could not be verified'
       }
-      const call = db.listCalls({ childWorkId: work.workId, limit: 1 })[0]
+      const call = (payload.callId ? db.getCall?.(payload.callId) : undefined)
+        ?? (payload.parentWorkId
+          ? db.listCalls({ childWorkId: work.workId, parentWorkId: payload.parentWorkId, limit: 1 })[0]
+          : undefined)
+        ?? db.listCalls({ childWorkId: work.workId, limit: 1 })[0]
       if (call === undefined) {
         // Migrated legacy state.works rows (handoff:<id>) carry no calls edge: they are
         // parsed as legacy entries, not as a delegating hop.

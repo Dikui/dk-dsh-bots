@@ -7,7 +7,6 @@ import {
   extensionDigest,
   extensionGrantCandidates,
   extensionMemberKey,
-  extensionSourceDigest,
   isExtensionMemberGranted,
 } from '../src/host/extension-grants.js'
 
@@ -165,10 +164,11 @@ test('Bots-own connector wrapper re-checks the grant on every call and drops the
       ctx.tools.register({ name: 'mcp__cap-a__ping', description: 'ping', parameters: {}, execute: async () => 'pong' })
     },
   }
+  let unregisterTool
   const scoped = {
     isolate: () => scoped,
     provide: (name, tools) => { scoped.tools = tools; return () => {} },
-    plugin: (target) => { target.apply({ tools: { register: def => { scoped.tools.register(def) } } }); return { await: async () => {}, dispose: async () => {} } },
+    plugin: (target) => { target.apply({ tools: { register: def => { unregisterTool = scoped.tools.register(def); return unregisterTool } } }); return { await: async () => {}, dispose: async () => {} } },
   }
   rt.ctx = { isolate: () => scoped }
   const mounted = mountBotConnector(rt, plugin, { serverName: 'cap-a' })
@@ -182,10 +182,24 @@ test('Bots-own connector wrapper re-checks the grant on every call and drops the
   assert.equal(teamTools.some(tool => tool.name === 'mcp__cap-a__ping'), true)
   decision = true
   assert.deepEqual(await def.execute({}, exec('bot-b')), 'pong')
+  // Calling the single-tool unregister callback removes the wrapped team tool cleanly.
+  unregisterTool()
+  assert.equal(teamTools.some(tool => tool.name === 'mcp__cap-a__ping'), false)
   await mounted.dispose()
 })
 
-test('capabilities integration: live MCP mount is discovery only, approved grant allows, env value change rebinds, detach revokes', async () => {
+test('malformed extension approval objects are rejected instead of falling back to bare key', () => {
+  const rt = { state: { bots: { 'bot-a': { id: 'bot-a' } }, capabilities: { items: {} } } }
+  const m = member()
+  const snap = snapshotOf(rt, 'bot-a', [m])
+  const entry = snap.pending[0]
+  const bad = applyExtensionGrantDecision(rt, 'bot-a', {
+    approve: [{ key: entry.key, digest: 'not-matching-digest' }, { key: entry.key, kind: 'mcp-tool' }],
+  })
+  assert.equal(isExtensionMemberGranted({ extensionGrants: bad }, m), false)
+})
+
+test('capabilities integration: live MCP mount is discovery only, approved grant allows, env value change rebinds, detach revokes', async (t) => {
   const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
@@ -219,6 +233,11 @@ test('capabilities integration: live MCP mount is discovery only, approved grant
     return result.value
   }
   const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  t.after(async () => {
+    await ctx.dispose()
+    await rt.reconcileCapabilities().catch(() => {})
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
   ctx.sessionTitle = { rename: async () => {} }
   const disposers = []
   const agent = {
@@ -279,9 +298,6 @@ test('capabilities integration: live MCP mount is discovery only, approved grant
   await review({ deny: ['mcp__echo__ping'] })
   assert.equal(rt.botExtensionDecision('bot-a', 'mcp__echo__ping'), false)
   assert.equal(rt.botExtensionDecision('bot-a', 'read'), undefined, 'non-extension tools stay undefined')
-  ctx.dispose()
-  await rt.reconcileCapabilities()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 })
 
 test('Bot plugin registerTool is wrapped: unapproved call refused, approved call passes, shared team tool remains', async () => {
@@ -315,9 +331,8 @@ test('Bot plugin registerTool is wrapped: unapproved call refused, approved call
   assert.equal(teamTools.some(tool => tool.name === 'mcp__cap-a__deploy'), false)
 })
 
-test('Bot-owned skill names resolve only from the current session mount or own attachment; same-name foreign source is not granted', async () => {
+test('Bot-owned skill names resolve only from the current session mount or own attachment; same-name foreign source is not granted', async (t) => {
   const { installBotSkills } = await import('../src/host/bot-skills.js')
-  const { install: installCapabilities } = await import('../src/host/capabilities.js')
   const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
@@ -338,6 +353,11 @@ test('Bot-owned skill names resolve only from the current session mount or own a
   }))
   const ctx = fakeContext({ services: { loader: { import: async () => ({ default: { apply() {} } }), unwrapExports: e => e.default } } })
   const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  t.after(async () => {
+    await ctx.dispose()
+    await rt.reconcileCapabilities().catch(() => {})
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
   ctx.sessionTitle = { rename: async () => {} }
   await rt.load()
   // Same Bot, two sessions: the chat session has the real mount; a task session
@@ -385,8 +405,4 @@ test('Bot-owned skill names resolve only from the current session mount or own a
   // Bot: the library's content changed -> digest mismatch -> refused.
   rt.state.capabilities.items.guide.content = 'steps-other-source'
   await assert.rejects(skill.execute({ name: 'guide' }, exec('bot-a')), /not authorized for this Bot/)
-  void installCapabilities
-  ctx.dispose()
-  await rt.reconcileCapabilities()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 })

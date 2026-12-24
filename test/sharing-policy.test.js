@@ -1,25 +1,17 @@
-// Issue 11/12 host policy unit tests: sharing rule storage (user-only routes),
-// stable-identity rule matching, source-permission re-check on revoke, and the
-// delegation-chain permission/isolation checks.
+// Issue 11 host policy unit tests: delegation-chain permission/isolation checks.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { grantIdentity } from '../src/host/grant-records.js'
 import {
   botPermissionSet,
   canDeliverWorkResult,
-  captureSharedSummary,
-  readSharedSummary,
   chainCrossesPermissions,
   chainPermissionIntersection,
   delegationAdmissionRefusal,
   delegationChainCheck,
   delegationIsolationCheck,
-  findSharingRule,
   isolatedCallContext,
   permissionsDiffer,
-  sharingRuleUsable,
-  sharingRoutes,
-  sharingRulesView,
 } from '../src/host/sharing-policy.js'
 
 function makeRt({ selected = ['dsh:tool:fuga_query'], receiveSelected = [] } = {}) {
@@ -32,7 +24,7 @@ function makeRt({ selected = ['dsh:tool:fuga_query'], receiveSelected = [] } = {
     state: { bots, capabilities: {}, externalTools: [] },
     // live trusted source for the three sample tools, so grantIdentity can sign them
     toolSources: name => (['fuga_query', 'other_tool', 'web_search'].includes(name)
-      ? [{ pluginId: 'test-plugin', tool: name, version: '1.0.0', scope: { bot: false } }]
+      ? [{ pluginId: 'test-plugin', tool: name, version: '1.0.0', scope: { resources: ['all'] } }]
       : []),
     botOf: id => bots[id],
     selfOf: session => Object.keys(bots).find(id => bots[id].sessionId === session),
@@ -62,92 +54,6 @@ function setSelected(rt, botId, ids) {
   bot.dshAccess = { ...bot.dshAccess, selected: [...ids] }
   bot.grantRecords = ids.map(id => ({ id, kind: 'tool', identity: grantIdentity(rt, id) }))
 }
-
-async function route(rt, endpoint, body) {
-  const routes = sharingRoutes(rt)
-  assert.ok(routes[endpoint], `missing route ${endpoint}`)
-  if (endpoint === 'sharing-rules-save') body = { sourceId: 'dsh:tool:fuga_query', sourceIdentity: grantIdentity(rt, 'dsh:tool:fuga_query'), ...body }
-  return routes[endpoint].handler({ body })
-}
-
-test('sharing rules: user-only routes list/save/revoke with stable bot identities', async () => {
-  const rt = makeRt()
-  const routes = sharingRoutes(rt)
-  assert.equal(routes['sharing-rules-list'].readOnly, true)
-  assert.equal(routes['sharing-rules-save'].readOnly, false)
-  assert.equal(routes['sharing-rules-revoke'].readOnly, false)
-
-  setSelected(rt, 'b', ['dsh:tool:fuga_query'])
-  const empty = await route(rt, 'sharing-rules-list', {})
-  assert.deepEqual(empty.rules, [])
-  assert.deepEqual(empty.bots.map(b => b.id), ['a', 'b', 'c'])
-  assert.ok(empty.dataKinds.length > 0)
-  assert.ok(empty.actions.some(a => a.id === 'summary_read'))
-
-  await assert.rejects(
-    () => route(rt, 'sharing-rules-save', { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p1', actions: ['raw'] }),
-    error => error.code === 'bot/invalid')
-
-  const saved = await route(rt, 'sharing-rules-save', { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'proj-42', actions: ['summary_read'] })
-  assert.equal(saved.rule.state, 'active')
-  assert.equal(saved.rule.providerBotId, 'b')
-  assert.equal(saved.rule.receiverBotId, 'a')
-  assert.equal(saved.rule.dataKind, 'project')
-  assert.equal(saved.rule.dataId, 'proj-42')
-  assert.deepEqual(saved.rule.actions, ['summary_read'])
-  assert.equal(saved.rule.dataLabel, 'Project: proj-42')
-
-  const view = sharingRulesView(rt)
-  assert.equal(view.rules.length, 1)
-  assert.equal(view.rules[0].providerName, 'Bravo')
-  assert.equal(view.rules[0].receiverName, 'Alpha')
-
-  // duplicate save is idempotent
-  const again = await route(rt, 'sharing-rules-save', { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'proj-42', actions: ['summary_read'] })
-  assert.equal(again.rule.id, saved.rule.id)
-
-  // edit/extend an existing rule
-  const edited = await route(rt, 'sharing-rules-save', { ruleId: saved.rule.id, providerBotId: 'b', receiverBotId: 'a', dataKind: 'report', dataId: 'rep-9', actions: ['summary_read'] })
-  assert.equal(edited.rule.dataKind, 'report')
-  assert.equal(edited.rule.dataId, 'rep-9')
-
-  // direction swap needs a new rule, not an edit
-  await assert.rejects(
-    () => route(rt, 'sharing-rules-save', { ruleId: saved.rule.id, providerBotId: 'a', receiverBotId: 'b', dataKind: 'report', dataId: 'rep-9', actions: ['summary_read'] }),
-    error => error.code === 'bot/invalid')
-
-  // revoke makes it unusable immediately and keeps it in the list as revoked
-  const revoked = await route(rt, 'sharing-rules-revoke', { ruleId: saved.rule.id, reason: 'project ended' })
-  assert.equal(revoked.ok, true)
-  assert.equal(revoked.rule.state, 'revoked')
-  assert.equal(revoked.rule.revokedReason, 'project ended')
-  const after = sharingRulesView(rt)
-  assert.equal(after.rules.length, 1)
-  assert.equal(after.rules[0].state, 'revoked')
-  assert.equal(after.revoked.length, 1)
-  assert.equal(findSharingRule(rt, { providerBotId: 'b', receiverBotId: 'a', dataKind: 'report', dataId: 'rep-9', action: 'summary_read' }), undefined)
-})
-
-test('sharing rules: provider source permission loss disables the rule on the next delivery', async () => {
-  const rt = makeRt()
-  setSelected(rt, 'b', ['dsh:tool:fuga_query'])
-  const saved = await route(rt, 'sharing-rules-save', { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p7', actions: ['summary_read'] })
-  assert.ok(findSharingRule(rt, { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p7', action: 'summary_read' }))
-  assert.equal(sharingRuleUsable(rt, saved.rule, 'summary_read'), true)
-
-  // provider loses its selected source tool: the rule can no longer deliver
-  setSelected(rt, 'b', ['dsh:tool:other_tool'])
-  assert.equal(sharingRuleUsable(rt, saved.rule, 'summary_read'), false)
-  assert.equal(findSharingRule(rt, { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p7', action: 'summary_read' }), undefined)
-
-  // restoring the source permission (same identity, same scope) re-enables it
-  setSelected(rt, 'b', ['dsh:tool:fuga_query'])
-  assert.ok(findSharingRule(rt, { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p7', action: 'summary_read' }))
-
-  // removing the receiver Bot kills the rule as well
-  delete rt.state.bots.a
-  assert.equal(findSharingRule(rt, { providerBotId: 'b', receiverBotId: 'a', dataKind: 'project', dataId: 'p7', action: 'summary_read' }), undefined)
-})
 
 test('delegation chain: ordinary delegation cannot borrow another Bot permissions', () => {
   const rt = makeRt()
@@ -278,30 +184,40 @@ test('canDeliverWorkResult: same-permission result passes; cross-permission work
   assert.equal(canDeliverWorkResult(rt, db, { call, parent, work }), true)
 })
 
-test('only the bound provider tool can release a matching summary to the named private chat', async () => {
-  const rt = makeRt()
-  setSelected(rt, 'b', ['dsh:tool:fuga_query', 'dsh:tool:other_tool'])
-  const scope = { providerBotId: 'b', dataKind: 'project', dataId: 'p7' }
-  const body = { ...scope, receiverBotId: 'a', actions: ['summary_read'] }
-  await assert.rejects(route(rt, 'sharing-rules-save', { ...body, sourceIdentity: 'stale' }), /verifiable/)
-  const { rule } = await route(rt, 'sharing-rules-save', body)
-  const read = () => readSharedSummary(rt, 'dm-a', scope)
-  const capture = captureSharedSummary(rt, 'dm-b', 'fuga_query')
-  assert.equal(captureSharedSummary(rt, 'dm-b', 'other_tool'), undefined)
-  assert.equal(captureSharedSummary(rt, 'dm-c', 'fuga_query'), undefined)
-  const summary = { dataKind: 'project', dataId: 'p7', summary: 'approved' }
-  const publish = value => capture({ isError: false, value: { authorizedSummary: value, details: 'secret' } })
-  publish({ ...summary, dataId: 'p8' })
-  publish({ ...summary, files: ['secret'] })
-  assert.throws(read, /No verified/)
-  publish(summary)
-  assert.equal(read(), 'approved')
-  assert.throws(() => readSharedSummary(rt, 'dm-c', scope))
-  assert.throws(() => readSharedSummary(rt, 'group', scope))
-  setSelected(rt, 'b', ['dsh:tool:other_tool'])
-  assert.throws(read)
-  setSelected(rt, 'b', ['dsh:tool:fuga_query'])
-  await route(rt, 'sharing-rules-revoke', { ruleId: rule.id })
-  publish(summary)
-  assert.throws(read)
+test('delegation chain: write folder permission covers read folder permission and intersection keeps read', async () => {
+  const { mkdtempSync, mkdirSync, realpathSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'dsb-folder-cov-')))
+  const shared = join(base, 'shared')
+  mkdirSync(shared, { recursive: true })
+  try {
+    const rt = makeRt()
+    rt.isBotSession = sid => ['dm-a', 'dm-b'].includes(sid)
+    rt.teamTools = [{ name: 'read' }]
+    rt.state.sharedDirs = [{ path: shared, bots: ['a'], mode: 'write' }]
+    rt.state.bots.a.workDir = shared
+    rt.state.bots.b.workDir = shared
+    rt.state.sharedDirs = [{ path: shared, bots: ['a'], mode: 'write' }, { path: shared, bots: ['b'], mode: 'read' }]
+    const db = { getWork: () => undefined, listCalls: () => [] }
+    // Give b only read access to a separate shared dir where a has write access.
+    const rw = join(base, 'rw')
+    mkdirSync(rw, { recursive: true })
+    rt.state.sharedDirs = [
+      { path: rw, bots: ['a'], mode: 'write' },
+      { path: rw, bots: ['b'], mode: 'read' },
+    ]
+    const check = delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined })
+    assert.equal(check.allowed, true)
+    assert.equal(check.effective.has(`folder:${rw}:read`), true)
+    assert.equal(check.effective.has(`folder:${rw}:write`), false)
+    assert.equal(chainCrossesPermissions(rt, ['b', 'a']), true)
+    // Unverifiable folder emits unverifiable:folder:<id> and fails closed.
+    rt.state.bots.b.workDir = join(base, 'missing-dir')
+    const broken = delegationChainCheck(rt, db, { callerBotId: 'a', calleeBotId: 'b', parentWorkId: undefined })
+    assert.equal(broken.allowed, false)
+    assert.equal(botPermissionSet(rt, 'b').has('unverifiable:folder:b'), true)
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
 })

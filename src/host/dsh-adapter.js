@@ -3720,7 +3720,7 @@ export function install(rt) {
     // Issue 11/12: re-check the delegation chain's permission basis at execution time, so
     // a hop whose permission was revoked or a sharing rule revoked reason refuses instead of
     // running. Queued/parked work is judged again here, not only at admission.
-    if (work.kind !== 'foreground') {
+    if (work.kind !== 'foreground' && rt.state?.bots !== undefined) {
       const refusal = workPermissionRefusal(rt, coordDb, work)
       if (refusal !== undefined) {
         coordDb.settleWork({

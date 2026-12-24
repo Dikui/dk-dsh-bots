@@ -28,7 +28,7 @@ export interface HostRuntime {
   addInboxSource: any
   /** @owner src/host/roster.js */
   addRoomTodo: any
-  /** @owner src/host/capabilities.js, src/host/tools.js (legacy overwrite) */
+  /** @owner src/host/tools.js */
   addTeamTool: any
   /** @owner src/host/requests.js */
   admitRequest: any
@@ -758,6 +758,8 @@ export interface HostRuntime {
   isMain: any
   /** @owner src/host/builtin-packs.js */
   isMainForTurn: any
+  /** @owner index.js */
+  isMainProcess: any
   /** @owner src/host/parts.js */
   isMovingInboxMessage: any
   /** @owner index.js */
@@ -892,6 +894,8 @@ export interface HostRuntime {
   markWorkDeliveredPairs: any
   /** @owner src/host/handoffs.js */
   markWorkWorked: any
+  /** @owner src/host/host-tool-sources.js */
+  mcpSources: any
   /** @owner src/host/media.js */
   mediaEndpoint: any
   /** @owner src/host/memory-facade.js */
@@ -1212,7 +1216,7 @@ export interface HostRuntime {
   removeInboxMessageForMove: any
   /** @owner src/host/roster.js */
   removeRoomTodo: any
-  /** @owner src/host/capabilities.js, src/host/tools.js (legacy overwrite) */
+  /** @owner src/host/tools.js */
   removeTeamTool: any
   /** @owner src/host/memory-facade.js */
   renewMemory: any
@@ -1464,6 +1468,8 @@ export interface HostRuntime {
   sideNew: any
   /** @owner src/host/side.js */
   sideView: any
+  /** @owner src/host/host-tool-sources.js */
+  skillSources: any
   /** @owner src/host/media.js */
   slimAvatars: any
   /** @owner src/host/bot-tasks.js */
@@ -1708,6 +1714,10 @@ export interface HostRuntime {
   dispatchActivationTimeoutMs?: any
   /** @externalHook test timing override in dsh-adapter.js */
   dispatchFlushTimeoutMs?: any
+  /** @externalHook optional host full-confinement runner probe in execution-boundary.js */
+  executionRunnerConfines?: any
+  /** @externalHook test identity oracle override in grant-records.js */
+  grantIdentity?: any
   /** @externalHook test/host memory snapshot size hook in parts.js */
   memorySnapshotBytes?: any
   /** @externalHook test timing override in dsh-adapter.js */

@@ -10,35 +10,9 @@
 // approves it again. `bot.pendingLegacyIds` lists legacy selected IDs awaiting a human
 // decision; they grant nothing and are not re-signed automatically.
 import { createHash } from 'node:crypto'
-import { HARD_CONFLICT_TOOLS, normalizeDshAccess } from './bot-access-policy.js'
+import { HARD_CONFLICT_TOOLS, canonicalJson, isSubagentConflict, parseGrantId } from './grant-id.js'
 
-const PREFIXES = Object.freeze([
-  ['dsh:tool:', 'tool'],
-  ['dsh:skill:', 'skill'],
-  ['dsh:mcp:', 'mcp'],
-])
-
-/** Parse one canonical selected id into `{ raw, kind, name, tool }` or undefined. */
-export function parseGrantId(raw) {
-  if (typeof raw !== 'string') return undefined
-  const id = raw.trim()
-  if (id === '') return undefined
-  for (const [prefix, kind] of PREFIXES) {
-    if (!id.startsWith(prefix)) continue
-    const rest = id.slice(prefix.length)
-    if (rest === '' || /\s/.test(rest)) return undefined
-    if (kind === 'mcp') {
-      const sep = rest.indexOf(':')
-      if (sep === -1) return { raw: id, kind: 'mcp', name: rest }
-      const server = rest.slice(0, sep)
-      const tool = rest.slice(sep + 1)
-      if (server === '' || tool === '' || !tool.startsWith(`mcp__${server}__`)) return undefined
-      return { raw: id, kind: 'mcp', name: server, tool }
-    }
-    return { raw: id, kind, name: rest }
-  }
-  return undefined
-}
+export { canonicalJson, parseGrantId }
 
 function plain(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -58,44 +32,9 @@ function cleanStringList(value, max = 256) {
     const clean = cleanString(item, 512)
     if (clean === undefined) return undefined
     out.add(clean)
-    if (out.size >= max) return undefined
+    if (out.size > max) return undefined
   }
   return [...out].sort()
-}
-
-/** Deterministic JSON with sorted object keys; undefined when not JSON-safe. */
-export function canonicalJson(value) {
-  const seen = new Set()
-  const walk = (item) => {
-    if (item === null) return 'null'
-    const type = typeof item
-    if (type === 'string' || type === 'boolean') return JSON.stringify(item)
-    if (type === 'number') return Number.isFinite(item) ? JSON.stringify(item) : undefined
-    if (type !== 'object') return undefined
-    if (seen.has(item)) return undefined
-    seen.add(item)
-    let out
-    if (Array.isArray(item)) {
-      const parts = []
-      for (const child of item) {
-        const text = walk(child)
-        if (text === undefined) { seen.delete(item); return undefined }
-        parts.push(text)
-      }
-      out = `[${parts.join(',')}]`
-    } else {
-      const parts = []
-      for (const key of Object.keys(item).sort()) {
-        const text = walk(item[key])
-        if (text === undefined) { seen.delete(item); return undefined }
-        parts.push(`${JSON.stringify(key)}:${text}`)
-      }
-      out = `{${parts.join(',')}}`
-    }
-    seen.delete(item)
-    return out
-  }
-  return walk(value)
 }
 
 function digest(value) {
@@ -191,49 +130,13 @@ function singleSource(source, providerField) {
   return source
 }
 
-function service(rt, name) {
-  try {
-    const found = rt?.ctx?.get?.(name)
-    if (found !== undefined) return found
-  } catch { /* disposed context */ }
-  try {
-    return rt?.ctx?.[name]
-  } catch {
-    return undefined
-  }
-}
-
-function sanitizeToolDefs(rt) {
-  const tools = service(rt, 'tools')
-  if (!tools) return undefined
-  const readFrom = (target) => {
-    if (!target || typeof target.getAll !== 'function') return undefined
-    for (const attempt of [() => target.getAll(), () => target.getAll(undefined)]) {
-      try {
-        const listed = attempt()
-        if (Array.isArray(listed)) return listed
-      } catch { /* try explicit-argument form */ }
-    }
-    return undefined
-  }
-  const direct = readFrom(tools)
-  if (direct !== undefined && !(direct.length === 1 && direct[0]?.name === 'run_code')) return direct
-  const registered = readFrom(tools.registrations)
-  return registered ?? direct
-}
-
 function hostToolSources(rt, name) {
   if (typeof rt?.toolSources === 'function') {
     const listed = rt.toolSources(name)
     if (Array.isArray(listed)) return listed
-    if (listed === undefined) return undefined
+    if (listed === undefined) return trustedHostDefSource(rt, name)
     if (listed === null) return []
     return [listed]
-  }
-  if (typeof rt?.grantToolSource === 'function') {
-    const one = rt.grantToolSource(name)
-    if (one === undefined || one === null) return undefined
-    return [one]
   }
   return trustedHostDefSource(rt, name)
 }
@@ -249,20 +152,13 @@ function trustedHostDefSource(rt, name) {
 
 function hostToolSnapshot(rt, name) {
   const listed = hostToolSources(rt, name)
-  if (!Array.isArray(listed) || listed.length === 0) return undefined
-  if (listed.length !== 1) return undefined
-  const clean = listed.map(item => cleanSource(typeof item === 'string' ? { pluginId: 'host', kind: item } : item))
-  if (clean.some(item => item === undefined)) return undefined
-  const scopes = listed.map(item => cleanScope(item?.scope))
-  if (scopes.some(scope => scope === undefined)) return undefined
-  if (clean.length === 1) {
-    const source = { tool: name, ...clean[0] }
-    if (!singleSource(source, 'pluginId') || !sourceVerifiable(source)) return undefined
-    return { source, scope: scopes[0] }
-  }
-  // More than one live registration for the same name cannot be pinned to one
-  // trusted source: refuse (a dynamic same-name swap would otherwise pass).
-  return undefined
+  if (!Array.isArray(listed) || listed.length !== 1) return undefined
+  const item = listed[0]
+  if (!plain(item)) return undefined
+  const source = cleanSource({ tool: name, ...item })
+  const scope = cleanScope(item.scope)
+  if (!source || scope === undefined || !singleSource(source, 'pluginId') || !sourceVerifiable(source)) return undefined
+  return { source, scope }
 }
 
 function skillSources(rt, name) {
@@ -272,16 +168,9 @@ function skillSources(rt, name) {
     if (listed === undefined) return undefined
     return [listed]
   }
-  if (typeof rt?.grantSkillSource === 'function') {
-    const one = rt.grantSkillSource(name)
-    if (one === undefined || one === null) return undefined
-    return [one]
-  }
-  const lists = [rt?.catalogSkills?.(), rt?.globalSkills, rt?.state?.plugins?.skills]
-  try { lists.push(service(rt, 'skills')?.list?.()) } catch { /* optional */ }
-  for (const list of lists) {
-    if (!Array.isArray(list)) continue
-    const matches = list.filter(item => (typeof item === 'string' ? item === name : item?.name === name || item?.id === name || item?.skill === name))
+  const list = rt?.state?.plugins?.skills
+  if (Array.isArray(list)) {
+    const matches = list.filter(item => item && typeof item === 'object' && (item.name === name || item.id === name || item.skill === name))
     if (matches.length > 0) return matches
   }
   return undefined
@@ -290,17 +179,15 @@ function skillSources(rt, name) {
 function skillSnapshot(rt, name) {
   const listed = skillSources(rt, name)
   if (!Array.isArray(listed) || listed.length !== 1) return undefined
-  const clean = listed.map(item => cleanSource(typeof item === 'string' ? { package: 'host', skill: item } : { ...item, skill: item?.name ?? item?.id ?? name }))
-  if (clean.some(item => item === undefined)) return undefined
-  const scopes = listed.map(item => cleanScope(item?.scope))
-  if (scopes.some(scope => scope === undefined)) return undefined
-  if (clean.length === 1) {
-    const source = { ...clean[0], skill: name }
-    if (!source.pluginId && source.package) source.pluginId = source.package
-    if (!singleSource(source, 'pluginId') || !sourceVerifiable(source)) return undefined
-    return { source, scope: scopes[0] }
-  }
-  return undefined
+  const item = listed[0]
+  if (!plain(item)) return undefined
+  const source = cleanSource({ ...item, skill: item.name ?? item.id ?? name })
+  const scope = cleanScope(item.scope)
+  if (!source || scope === undefined) return undefined
+  source.skill = name
+  if (!source.pluginId && source.package) source.pluginId = source.package
+  if (!singleSource(source, 'pluginId') || !sourceVerifiable(source)) return undefined
+  return { source, scope }
 }
 
 function mcpSources(rt, server) {
@@ -310,38 +197,23 @@ function mcpSources(rt, server) {
     if (listed === undefined) return undefined
     return [listed]
   }
-  if (typeof rt?.grantMcpSource === 'function') {
-    const one = rt.grantMcpSource(server)
-    if (one === undefined || one === null) return undefined
-    return [one]
-  }
-  const collect = (list) => {
-    if (Array.isArray(list)) return list.filter(item => item?.server === server || item?.name === server || item?.id === server)
-    if (plain(list)) return list[server] === undefined ? undefined : [list[server]]
-    return undefined
-  }
-  const lists = [rt?.mcpServers, rt?.state?.plugins?.mcp]
-  try { lists.push(service(rt, 'mcpServers')) } catch { /* optional */ }
-  for (const list of lists) {
-    const found = collect(list)
-    if (found !== undefined) return found
-  }
+  const list = rt?.state?.plugins?.mcp
+  if (Array.isArray(list)) return list.filter(item => item?.server === server || item?.name === server || item?.id === server)
+  if (plain(list) && list[server] !== undefined) return [list[server]]
   return undefined
 }
 
 function mcpSnapshot(rt, server) {
   const listed = mcpSources(rt, server)
   if (!Array.isArray(listed) || listed.length !== 1) return undefined
-  const clean = listed.map(item => cleanSource(typeof item === 'string' ? { server, origin: item } : { ...item, server: item?.server ?? server }))
-  if (clean.some(item => item === undefined)) return undefined
-  const scopes = listed.map(item => cleanScope(item?.scope))
-  if (scopes.some(scope => scope === undefined)) return undefined
-  if (clean.length === 1) {
-    const source = { ...clean[0], server }
-    if (!singleSource(source, 'server') || !sourceVerifiable(source)) return undefined
-    return { source, scope: scopes[0] }
-  }
-  return undefined
+  const item = listed[0]
+  if (!plain(item)) return undefined
+  const source = cleanSource({ ...item, server: item.server ?? server })
+  const scope = cleanScope(item.scope)
+  if (!source || scope === undefined) return undefined
+  source.server = server
+  if (!singleSource(source, 'server') || !sourceVerifiable(source)) return undefined
+  return { source, scope }
 }
 
 /**
@@ -367,7 +239,7 @@ export function grantIdentity(rt, id) {
   if (!parsed || !rt) return undefined
   let snapshot
   if (parsed.kind === 'tool') {
-    if (HARD_CONFLICT_TOOLS.has(parsed.name)) return undefined
+    if (HARD_CONFLICT_TOOLS.has(parsed.name) || isSubagentConflict(parsed.name)) return undefined
     snapshot = hostToolSnapshot(rt, parsed.name)
   } else if (parsed.kind === 'skill') {
     snapshot = skillSnapshot(rt, parsed.name)
@@ -473,7 +345,7 @@ export function prepareGrantUpdate(rt, bot, nextAccess = {}, { requireVerificati
       if (!prevPending.has(id)) changed = true
       continue
     }
-    const identity = grantIdentity(rt, id)
+    const identity = liveGrantIdentity(rt, id)
     if (identity === undefined) {
       if (requireVerification) {
         throw Object.assign(new Error(`The source or scope of ${id} cannot be verified right now.`), { code: 'grant/unverifiable' })
@@ -510,16 +382,11 @@ export function prepareGrantUpdate(rt, bot, nextAccess = {}, { requireVerificati
 export function approveGrantId(rt, id) {
   const parsed = parseGrantId(id)
   if (!parsed) throw Object.assign(new Error('Invalid grant id'), { code: 'grant/invalid' })
-  const identity = grantIdentity(rt, parsed.raw)
+  const identity = liveGrantIdentity(rt, parsed.raw)
   if (identity === undefined) {
     throw Object.assign(new Error(`The source or scope of ${parsed.raw} cannot be verified right now.`), { code: 'grant/unverifiable' })
   }
   return { id: parsed.raw, kind: parsed.kind, identity, grantVersion: 1, approvedAt: Date.now() }
-}
-
-/** Normalize access for storage while keeping selected IDs exact. */
-export function accessWithSelection(access) {
-  return normalizeDshAccess(access)
 }
 
 /**

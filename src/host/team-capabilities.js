@@ -1,7 +1,7 @@
 import { mergeCapabilityLibrary } from './capabilities.js'
 import { serviceOf } from './services.js'
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
-import { effectiveDshAccess, globalToolIdentity, globalToolIds } from './bot-access-policy.js'
+import { effectiveDshAccess, globalToolIds } from './bot-access-policy.js'
 import { effectiveGrantIds } from './grant-records.js'
 
 // A catalog entry is a read-only projection. Never spread library items, Bot
@@ -11,7 +11,6 @@ const KINDS = ['mcp', 'skill', 'pack']
 const KIND_ORDER = new Map([['tool', 0], ['skill', 1], ['mcp', 2], ['plugin', 3], ['pack', 4]])
 const SOURCE_ORDER = new Map([['builtin', 0], ['custom', 1], ['dsh', 2]])
 const UNOWNED_CONFLICT_TOOLS = ['job_list', 'job_kill', 'job_output']
-const UNOWNED_RESTRICTED_TOOLS = ['schedule_create', 'schedule_edit']
 
 const oneLine = (value, max) => {
   if (typeof value !== 'string') return undefined
@@ -342,6 +341,7 @@ export async function buildTeamCapabilities(rt) {
     const hostTools = new Map()
     // Team tools are mounted by role/session, not by individual assignment.
     const teamToolNames = new Set()
+    const allowedGlobalTools = new Set(globalToolIds(rt))
     for (const def of Array.isArray(rt?.teamTools) ? rt.teamTools : []) {
       const name = def?.name
       if (typeof name !== 'string' || !name || teamToolNames.has(name)) continue
@@ -378,8 +378,10 @@ export async function buildTeamCapabilities(rt) {
       const pausable = !isConflict
       const paused = pausable && teamDisabledTools.has(name)
       const reasons = [...(isConflict ? ['hard-conflict'] : []), ...(paused ? ['team-disabled'] : [])]
+      const id = `dsh:tool:${name}`
+      const computedGlobalIdentity = !isConflict && !teamToolNames.has(name) ? (policy.globalToolIdentity(rt, id) ?? '') : ''
       const row = {
-        id: `dsh:tool:${name}`,
+        id,
         name,
         ...(hostTools.get(name) ? { description: hostTools.get(name) } : {}),
         kind: 'tool',
@@ -398,20 +400,19 @@ export async function buildTeamCapabilities(rt) {
           reasons,
         },
         ...(pausable ? { teamKind: 'tool', teamName: name } : {}),
-        globalEligible: !isConflict && !teamToolNames.has(name) && policy.globalToolIdentity(rt, `dsh:tool:${name}`) !== undefined,
-        globalIdentity: policy.globalToolIdentity(rt, `dsh:tool:${name}`) ?? '',
-        globalAllowed: globalToolIds(rt).includes(`dsh:tool:${name}`),
+        globalEligible: computedGlobalIdentity !== '',
+        globalIdentity: computedGlobalIdentity,
+        globalAllowed: allowedGlobalTools.has(id),
       }
       addRow(row)
       if (!pausable) continue
       for (const bot of bots) {
         const bp = policies.get(bot.id)
-        const id = `dsh:tool:${name}`
         if (!bp.selected.has(id) && !bp.recorded.has(id) && !bp.global.has(id)) continue
         const blockers = []
         if (paused) blockers.push('team-disabled')
         if (botDenies(bp, name)) blockers.push('bot-denied')
-        if (bp.recorded.has(id) && !bp.selected.has(id)) blockers.push('grant-unverified')
+        if (bp.recorded.has(id) && !bp.selected.has(id) && !bp.global.has(id)) blockers.push('grant-unverified')
         remember(row, relation(bot, bp.recorded.has(id) ? 'selected' : 'global', blockers, { selectedIds: [id] }))
       }
     }
@@ -504,7 +505,7 @@ export async function buildTeamCapabilities(rt) {
           if (![...selectedTools].some(tool => tool.startsWith(`mcp__${server}__`))) continue
           const chosen = runtime.filter(tool => selectedTools.has(tool)).sort(compare)
           const selectedIds = chosen.map(tool => `dsh:mcp:${server}:${tool}`)
-          const usable = chosen.filter(tool => !teamDisabledTools.has(tool) && !botDenies(bp, tool))
+          const usable = chosen.filter(tool => !teamDisabledTools.has(tool) && !botDenies(bp, tool) && bp.selected.has(`dsh:mcp:${server}:${tool}`))
           const blockers = paused ? ['team-disabled'] : usable.length > 0 ? [] : chosen.length === 0
             ? ['no-selected-runtime-tool']
             : unique(chosen.flatMap(tool => [

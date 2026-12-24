@@ -1,13 +1,11 @@
 import { bumpBotSessionEpochs, globalToolIdentity } from './bot-access-policy.js'
 import { buildTeamCapabilities } from './team-capabilities.js'
-import { sharingRoutes } from './sharing-policy.js'
 
 const fields = { shared: 'disabledNames', tool: 'disabledTools', skill: 'disabledSkills', mcp: 'disabledMcpServers' }
 
 // User-only. A pause is an overlay, never a rewrite of individual assignments.
 export function teamAvailabilityRoutes(rt) {
   return {
-    ...sharingRoutes(rt),
     'team-capability-allowlist': {
       readOnly: false,
       handler: async ({ body }) => {

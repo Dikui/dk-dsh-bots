@@ -464,18 +464,8 @@ export function install(rt) {
   // would have run.
   const recheckShell = async (name, args, exec) => {
     const sessionId = exec.agent?.id
-    if (args.run_in_background !== true || typeof rt.executionRunnerConfines === 'function') {
-      const refusal = await executionBoundaryRefusal(rt, sessionId, { name, agent: exec.agent, arguments: args })
-      if (refusal !== undefined) throw new Error(refusal)
-    } else {
-      // Private background jobs keep working while no execution runner is
-      // verified: gate their start on a live Bot owner and the read-only
-      // window, which the job boundary check enforces.
-      const reason = await executionBoundaryRefusal(rt, sessionId, { name: 'job_list', agent: exec.agent, arguments: {} })
-      if (reason !== undefined) throw new Error(reason)
-      const readOnly = rt.readOnly?.()
-      if (readOnly !== undefined) throw new Error(String(readOnly))
-    }
+    const refusal = await executionBoundaryRefusal(rt, sessionId, { name, agent: exec.agent, arguments: args })
+    if (refusal !== undefined) throw new Error(refusal)
     if (typeof rt.botToolAllowed === 'function') {
       let allowed = false
       try { allowed = rt.botToolAllowed(sessionId, name) === true } catch { allowed = false }
@@ -487,7 +477,7 @@ export function install(rt) {
           decision = evaluateTool(rt, sessionId, name, {
             held: undefined,
             isRelay: false,
-            requireScoped: true,
+            requireScoped: false,
             honorTaskPrefixSchema: false,
           })
         } catch { decision = undefined }

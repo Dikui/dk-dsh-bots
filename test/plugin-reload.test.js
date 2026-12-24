@@ -363,7 +363,7 @@ test('a plugin loaded again gives a live Bot Session its tools before its next r
     tools: {
       register: def => { registered.push(def.name); return () => {} },
       restrict: ({ deny = [], allow }) => {
-        if (allow) assert.deepEqual(allow, ['read'])
+        if (allow) assert.deepEqual(allow, [])
         denied.push(...deny)
         return () => {}
       },

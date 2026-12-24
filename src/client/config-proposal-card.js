@@ -118,10 +118,11 @@ function defaultItemSelection(proposal) {
 function AccessItemList({ proposal, selected, onToggle, readOnly = false, busy = false }) {
   const items = Array.isArray(proposal?.accessItems) ? proposal.accessItems : []
   if (items.length === 0) return null
+  const active = isProposalActive(proposal)
   return h('ul', { className: 'bt-cfgp-items', 'data-access-items': '' },
     items.map(item => {
       const state = item.state ?? 'pending'
-      const pending = state === 'pending' && proposal.status === 'pending'
+      const pending = state === 'pending' && active
       const unavailable = item.sourceUnavailable === true
       const checked = pending && selected?.[item.id] === true && !unavailable
       const canToggle = pending && !unavailable && !readOnly && !busy && typeof onToggle === 'function'
@@ -145,7 +146,7 @@ function AccessItemList({ proposal, selected, onToggle, readOnly = false, busy =
       h('div', { className: 'bt-cfgp-item-copy' },
         h('div', { className: 'bt-cfgp-item-title' },
           h('span', { className: 'bt-cfgp-item-label' }, item.label || item.capability || item.id),
-          item.kind ? h('span', { className: 'bt-tag bt-cfgp-item-kind' }, String(item.kind)) : null,
+          item.kind ? h('span', { className: 'bt-tag bt-cfgp-item-kind' }, accessItemKindLabel(item.kind)) : null,
           !pending ? h('span', { className: 'bt-tag bt-cfgp-item-state', 'data-state': state }, accessItemStateLabel(state)) : null),
         h('div', { className: 'bt-cfgp-item-meta' },
           h('code', { className: 'bt-cfgp-item-cap' }, item.capability || item.id),
@@ -157,8 +158,27 @@ function AccessItemList({ proposal, selected, onToggle, readOnly = false, busy =
     }))
 }
 
+function accessItemKindLabel(kind) {
+  if (kind === 'tool') return t('Tool')
+  if (kind === 'skill') return t('Skill')
+  if (kind === 'mcp') return t('MCP')
+  return String(kind)
+}
+
 function countPending(items) {
   return (Array.isArray(items) ? items : []).filter(item => item && item.state === 'pending').length
+}
+
+function isProposalActive(proposal) {
+  if (!proposal) return false
+  if (proposal.status === 'pending') return true
+  return proposal.kind === 'access' && proposal.status === 'partially_approved' && countPending(proposal.accessItems) > 0
+}
+
+function isLegacyDshProposal(proposal) {
+  return proposal?.kind === 'legacy'
+    && Array.isArray(proposal.changes)
+    && proposal.changes.some(change => change?.key === 'dshAccess')
 }
 
 function SettledConfigProposal({ bot, targetBot, proposal, roster = null, actions, readOnly = false }) {
@@ -167,7 +187,7 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null, action
   const access = proposal.kind === 'access'
   const partially = proposal.status === 'partially_approved'
   const cancelled = proposal.status === 'cancelled'
-  const expired = proposal.status === 'expired' || cancelled
+  const expired = proposal.status === 'expired'
   const settledLabel = approved ? t('Config change approved')
     : partially ? t('Some permissions approved')
       : cancelled ? t('Request cancelled')
@@ -178,10 +198,11 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null, action
     ? h('span', { className: 'bt-q-check bt-cfgp-check', title: t('Approved') }, h(CheckIcon), ' ', t('Approved'))
     : partially
       ? h('span', { className: 'bt-q-badge bt-cfgp-partial' }, t('Partially approved'))
-      : h('span', { className: 'bt-q-badge bt-cfgp-rejected' }, expired ? t('Expired') : t('Rejected'))
+      : cancelled
+        ? h('span', { className: 'bt-q-badge bt-cfgp-rejected' }, t('Cancelled'))
+        : h('span', { className: 'bt-q-badge bt-cfgp-rejected' }, expired ? t('Expired') : t('Rejected'))
   const displayBot = targetBot ?? bot
   const riskText = formatRiskNote(proposal)
-  const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
   const canReopen = access && proposal.canReopen === true && !readOnly && typeof actions?.configProposalReopen === 'function'
   const [reopenBusy, setReopenBusy] = useState(false)
   const [reopenError, setReopenError] = useState('')
@@ -195,11 +216,12 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null, action
       const result = await actions.configProposalReopen(proposal.id, proposal.version)
       if (result === false) throw new Error(t('The request could not be reopened.'))
       if (result && typeof result === 'object' && result.reopened === false) {
-        // Nothing left to reopen (e.g. every item is already granted): this is informational.
         setReopenNote(t('Nothing is left to ask for again.'))
+        setOpen(true)
       }
     } catch (failure) {
       setReopenError(failure?.message || String(failure))
+      setOpen(true)
     } finally {
       setReopenBusy(false)
     }
@@ -217,7 +239,7 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null, action
     open,
     onToggle: () => setOpen(!open),
     showBody: open,
-    headerAction: canReopen ? h('button', {
+    headerAction: canReopen && !open ? h('button', {
       type: 'button', className: 'bt-soft bt-soft-sm', disabled: reopenBusy, 'data-proposal-reopen': proposal.id,
       onClick: (event) => { event?.stopPropagation?.(); void reopen() },
     }, reopenBusy ? t('Reopening…') : t('Request again')) : null,
@@ -305,13 +327,16 @@ function AccessProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
     }),
   },
   proposal.externalContext ? h(ExternalOriginBadge, { externalContext: proposal.externalContext, botId: proposal.botId, roster, className: 'bt-cfgp-ext' }) : null,
-  h('div', { className: 'bt-cfgp-reason' }, t('Choose what to approve. Approved items stay active until you revoke them; rejected items are not asked again automatically.')),
+  h('div', { className: 'bt-cfgp-reason', id: noteId }, t('Choose what to approve. Approved items stay active until you revoke them; rejected items are not asked again automatically.')),
   h(AccessItemList, { proposal, selected, onToggle: toggle, readOnly, busy }))
 }
 
-function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, noteId }) {
+function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const { busy, error, run } = useCardAction(
-    approve => actions.configProposalAnswer(proposal.id, approve),
+    approve => {
+      hold?.()
+      return actions.configProposalAnswer(proposal.id, approve)
+    },
     { readOnly, formatError: raw => String(raw ?? '') },
   )
   const riskText = formatRiskNote(proposal)
@@ -319,8 +344,10 @@ function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
     as: 'div',
     wide: true,
     className: 'bt-cfgp bt-cfgp-legacy',
-    ariaDescribedBy: noteId,
+    ariaDescribedBy: riskText ? noteId : undefined,
     dataAttrs: { 'data-status': proposal.status, 'data-proposal-kind': 'legacy' },
+    onFocusCapture: hold,
+    onPointerDownCapture: hold,
     icon: h('span', { className: 'bt-cfgp-who' }, h(BotMark, { bot: targetBot, size: 28 }), h('span', { className: 'bt-cfgp-lock' }, h(LockIcon))),
     title: t('Config change requested for {name}', { name: targetBot?.name ?? proposal.botId }),
     detail: proposal.reason || null,
@@ -340,18 +367,7 @@ function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
   riskText ? h('div', { className: 'bt-cfgp-risk', id: noteId, role: 'note' }, h(WarnIcon), h('span', null, riskText)) : null)
 }
 
-export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, inline = false, readOnly = false }) {
-  const hold = useDockHold(sessionId, CARD_KIND, proposal.id, actions, inline)
-  const noteId = useId()
-  const targetBot = roster?.byId?.[proposal.botId] ?? bot
-  if (proposal.kind === 'access') {
-    if (proposal.status !== 'pending') return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
-    return h(AccessProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, hold, noteId })
-  }
-  if (proposal.kind === 'legacy') {
-    if (proposal.status !== 'pending') return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
-    return h(LegacyProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, noteId })
-  }
+function StandardConfigProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const extOrigin = externalOriginInfo(proposal.externalContext, { botId: proposal.botId, roster })
   const targetName = extOrigin?.isSubDelegation && extOrigin.subBotName
     ? extOrigin.subBotName
@@ -363,9 +379,6 @@ export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, 
     },
     { readOnly, formatError: raw => String(raw ?? '') },
   )
-  if (proposal.status !== 'pending') {
-    return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
-  }
   const decide = approve => {
     if (busy || readOnly) return
     void run(approve)
@@ -413,16 +426,34 @@ export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, 
     : null)
 }
 
+export function ConfigProposalCard({ sessionId, bot, proposal, roster, actions, inline = false, readOnly = false }) {
+  const hold = useDockHold(sessionId, CARD_KIND, proposal.id, actions, inline)
+  const noteId = useId()
+  const targetBot = roster?.byId?.[proposal.botId] ?? bot
+  if (proposal.kind === 'access') {
+    if (!isProposalActive(proposal)) return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
+    return h(AccessProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, hold, noteId })
+  }
+  if (isLegacyDshProposal(proposal)) {
+    if (proposal.status !== 'pending') return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
+    return h(LegacyProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, hold, noteId })
+  }
+  if (proposal.status !== 'pending') {
+    return h(SettledConfigProposal, { bot, targetBot, proposal, roster, actions, readOnly })
+  }
+  return h(StandardConfigProposalCard, { bot, targetBot, proposal, roster, actions, readOnly, hold, noteId })
+}
+
 export function ConfigProposalToolCell({ sessionId, callId, done, content, roster, actions, heldCards = NONE }) {
   const bot = roster?.byId?.[sessionId]
   if (!bot) return h(CellEmpty)
   const proposal = (roster?.configProposals?.[bot.id] ?? []).find(
     entry => entry.callId === callId && (entry.sessionId ?? sessionId) === sessionId,
   )
-  if (proposal?.status === 'pending' && heldCards[heldCardKey(CARD_KIND, proposal.id)] > 0) return h(CellEmpty)
+  if (isProposalActive(proposal) && heldCards[heldCardKey(CARD_KIND, proposal.id)] > 0) return h(CellEmpty)
   if (proposal) {
     return h('div', { className: 'bt-q-inline' }, h(ConfigProposalCard, {
-      key: JSON.stringify([sessionId, proposal.id, proposal.status]),
+      key: JSON.stringify([sessionId, proposal.id, proposal.status, proposal.version]),
       sessionId,
       bot,
       proposal,
@@ -464,9 +495,9 @@ export function ConfigProposalTail({ ctx }) {
       }
     }
   }
-  const waiting = candidates.filter(entry => entry.status === 'pending' && !drawn(entry))
+  const waiting = candidates.filter(entry => isProposalActive(entry) && !drawn(entry))
   if (waiting.length === 0) return null
-  return waiting.map(proposal => h('div', { key: JSON.stringify([sessionId, proposal.id, proposal.status]), className: 'bt-q-inline' },
+  return waiting.map(proposal => h('div', { key: JSON.stringify([sessionId, proposal.id, proposal.status, proposal.version]), className: 'bt-q-inline' },
     h(ConfigProposalCard, {
       sessionId,
       bot,

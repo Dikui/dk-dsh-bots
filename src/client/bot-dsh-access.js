@@ -219,9 +219,14 @@ export function BotDshAccessCard({ bot, roster, actions, run, Card = SettingCard
 
   useEffect(() => {
     setOptimistic(null)
-    setDescribed(describeData)
     setError('')
+    if (describeData !== null) setDescribed(describeData)
   }, [botId, propKey])
+
+  useEffect(() => {
+    if (describeData !== null) return undefined
+    setDescribed(null)
+  }, [botId])
 
   useEffect(() => {
     if (describeData !== null) {

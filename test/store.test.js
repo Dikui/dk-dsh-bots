@@ -1088,10 +1088,11 @@ test('migrates legacy connectors.offFor and non-slot plugins.offFor into bot.dsh
 
   // Migrated rules respect bot-mcp connector vs DSH MCP namespace separation and skip slot plugins.
   assert.deepEqual(rt.state.bots.b1.dshAccess, {
-    mode: 'inherit',
+    mode: 'restrict',
     skills: true,
     allow: [],
     deny: ['connector:notion', 'connector:mail', 'p1_*'],
+    selected: [],
   })
   assert.deepEqual(rt.state.bots.b2.dshAccess, {
     mode: 'restrict',

@@ -21,6 +21,7 @@ import { turnOf } from '../src/host/resume.js'
 import { install as installSecrets } from '../src/host/secrets.js'
 import { fakeContext } from './fake-ctx.js'
 import { SOURCE_KIND, STEER_CUT } from '../src/host/constants.js'
+import { grantIdentity } from '../src/host/grant-records.js'
 
 // A user steer in a private Bot chat detaches a running shell call into a
 // promoted job and cuts a running model call, so the steer is claimed at once.
@@ -28,7 +29,11 @@ const TEAM = {
   version: 1,
   mainBotIds: ['a'],
   workspaceId: 'w1',
-  bots: { a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1 } },
+  bots: {
+    a: { id: 'a', name: 'Chief', role: 'Boss', sessionId: 'dm-a', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
+    'bot-b': { id: 'bot-b', name: 'Writer', role: 'Writer', sessionId: 'bot-b', createdAt: 2, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
+    'bot-c': { id: 'bot-c', name: 'Ops', role: 'Ops', sessionId: 'bot-c', createdAt: 3, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:pwsh', 'dsh:tool:bash'] } },
+  },
   rooms: {},
   agents: {},
   exchanges: [],
@@ -128,7 +133,14 @@ const start = async ({ services = {}, def = shellDef() } = {}) => {
   ctx.connection.fetch.register = (route) => { apiRoute = route; return () => {} }
   Object.assign(ctx, { get: name => (name === 'agents' ? agentMap : origGet(name)) })
   const rt = createRuntime(ctx, { home })
+  rt.toolSources = name => (['pwsh', 'bash'].includes(name) ? [{ pluginId: `dsh-tool-${name}`, version: '0.3.0-rc.2', tool: name }] : undefined)
   await rt.load?.()
+  for (const bot of Object.values(rt.state.bots)) {
+    const selected = ['dsh:tool:pwsh', 'dsh:tool:bash']
+    bot.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected }
+    bot.pendingLegacyIds = []
+    bot.grantRecords = selected.map(id => ({ id, kind: 'tool', identity: grantIdentity(rt, id) })).filter(r => r.identity)
+  }
   const call = async (endpoint, payload) => {
     const response = await apiRoute.fetch({ json: async () => ({ endpoint, payload }) })
     return response.json()
@@ -178,6 +190,7 @@ test('shell shadow: no steer returns the native value as is', async () => {
   const shadow = shadowOf()
   const NATIVE = { kind: 'foreground', exitCode: 0 }
   const pending = shadow.execute({ command: 'pwd' }, execOf(agent))
+  while (!shadow.calls[0]) await new Promise(r => setImmediate(r))
   shadow.calls[0].res(NATIVE)
   assert.equal(await pending, NATIVE)
   await stop()
@@ -223,6 +236,7 @@ test('shell shadow: steer pending at call start keeps the native value inside th
   const pending = shadow.execute({ command: 'pwd' }, execOf(agent))
   // The native settles at once, inside the grace, so its own value comes back.
   const NATIVE = { kind: 'foreground', exitCode: 9 }
+  while (!shadow.calls[0]) await new Promise(r => setImmediate(r))
   shadow.calls[0].res(NATIVE)
   assert.equal(await pending, NATIVE)
   await stop()
@@ -250,6 +264,7 @@ test('shell shadow: a native rejection before any steer propagates unchanged', a
   const shadow = shadowOf()
   const err = new Error('spawn failed')
   const pending = shadow.execute({ command: 'pwd' }, execOf(agent))
+  while (!shadow.calls[0]) await new Promise(r => setImmediate(r))
   shadow.calls[0].rej(err)
   await assert.rejects(pending, /spawn failed/)
   await stop()
@@ -1788,7 +1803,15 @@ test('createRuntime with pre-existing live agent: steerShellExecute defers until
 
   const rt = createRuntime(ctx, { home })
   assert.ok(listCalls >= 2, 'reload must walk live agents both during install (deferred) and post-install (after secrets.js)')
+  rt.toolSources = name => (name === 'bash' ? [{ pluginId: 'dsh-tool-bash', version: '0.3.0-rc.2', tool: name }] : undefined)
   await rt.load()
+  const bashId = grantIdentity(rt, 'dsh:tool:bash')
+  if (bashId) {
+    rt.state.bots.a.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:bash'] }
+    rt.state.bots.a.pendingLegacyIds = []
+    rt.state.bots.a.grantRecords = [{ id: 'dsh:tool:bash', kind: 'tool', identity: bashId }]
+    rt.reapplyToolMasks?.()
+  }
   await rt.secretEndpoint('secret-set', { name: 'RELOAD_TOKEN', value: 'RELOAD_LIVE_SECRET_VALUE' })
 
   const batch = await ctx.tools.execute({
