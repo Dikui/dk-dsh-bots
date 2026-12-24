@@ -53,9 +53,6 @@ function expandTree(node, found = []) {
   }
   if (!node || typeof node !== 'object') return found
   found.push(node)
-  if (typeof node.type === 'function' && node.type !== InlineText && node.type.name === 'RoutingCard') {
-    expandTree(node.type(node.props), found)
-  }
   expandTree(node.props?.children, found)
   return found
 }
@@ -80,63 +77,41 @@ function renderForm(bot, rosterOverrides = {}) {
     updateBot: (id, patch) => writes.push([id, patch]),
   }
   const tree = expandTree(BotSettingsForm({ bot, roster, actions, run: value => value }))
-  const card = tree.find(node => typeof node.type === 'function' && node.type.name === 'RoutingCard')
-  assert.ok(card, 'BotSettingsForm must render RoutingCard')
-  const cardTree = expandTree(card.type(card.props))
-  return { tree, cardTree, writes }
+  return { tree, writes }
 }
 
 function findInline(nodes, label) {
   return nodes.find(node => node.type === InlineText && node.props.label === label)
 }
 
-test('RoutingCard renders Handles and Excludes InlineText controls with save/merge/clear payloads', () => {
-  const { cardTree, writes } = renderForm({ id: 'assets', name: 'Assets' })
-  const handles = findInline(cardTree, 'Handles')
-  const excludes = findInline(cardTree, 'Excludes')
-  assert.ok(handles, 'Handles InlineText must render')
-  assert.ok(excludes, 'Excludes InlineText must render')
-  assert.equal(handles.props.multiline, true)
-  assert.equal(handles.props.maxLength, 300)
-  assert.equal(handles.props.value, '')
-  assert.equal(excludes.props.multiline, true)
-  assert.equal(excludes.props.maxLength, 300)
-  assert.equal(excludes.props.value, '')
+test('BotSettingsForm omits RoutingCard, Handles, Excludes, and delegation allow/deny controls', () => {
+  const { tree, writes } = renderForm({ id: 'assets', name: 'Assets', role: 'Assets', instructions: 'Manage assets.' })
+  assert.equal(tree.some(node => typeof node.type === 'function' && node.type.name === 'RoutingCard'), false)
+  assert.equal(findInline(tree, 'Handles'), undefined)
+  assert.equal(findInline(tree, 'Excludes'), undefined)
+  assert.equal(tree.some(n => n.props && 'data-delegation-list' in n.props), false)
+  assert.equal(tree.some(n => n.props && 'data-delegation-targets' in n.props), false)
 
-  // No allow/deny delegation list controls exist.
-  assert.equal(cardTree.some(n => n.props && 'data-delegation-list' in n.props), false)
-  assert.equal(cardTree.some(n => n.props && 'data-delegation-targets' in n.props), false)
-
-  // Saving Handles when routing is unset
-  handles.props.onSave('asset ingest and lookup')
-  assert.deepEqual(plain(writes.at(-1)), ['assets', { routing: { handles: 'asset ingest and lookup' } }])
-
-  // Saving Excludes preserves existing Handles
-  const withHandles = renderForm({ id: 'assets', name: 'Assets', routing: { handles: 'asset ingest' } })
-  assert.equal(findInline(withHandles.cardTree, 'Handles').props.value, 'asset ingest')
-  findInline(withHandles.cardTree, 'Excludes').props.onSave('web crawling')
-  assert.deepEqual(plain(withHandles.writes.at(-1)), ['assets', { routing: { handles: 'asset ingest', excludes: 'web crawling' } }])
-
-  // Clearing Handles while Excludes remains omits empty Handles
-  const withBoth = renderForm({ id: 'assets', name: 'Assets', routing: { handles: 'asset ingest', excludes: 'web crawling' } })
-  findInline(withBoth.cardTree, 'Handles').props.onSave('   ')
-  assert.deepEqual(plain(withBoth.writes.at(-1)), ['assets', { routing: { excludes: 'web crawling' } }])
-
-  // Clearing the only remaining routing field saves null
-  findInline(withHandles.cardTree, 'Handles').props.onSave('')
-  assert.deepEqual(plain(withHandles.writes.at(-1)), ['assets', { routing: null }])
+  const role = findInline(tree, 'Label')
+  const instructions = findInline(tree, 'Instructions')
+  assert.ok(role, 'Label InlineText must render')
+  assert.ok(instructions, 'Instructions InlineText must render')
+  role.props.onSave('Asset Curator')
+  assert.deepEqual(plain(writes.at(-1)), ['assets', { role: 'Asset Curator' }])
+  instructions.props.onSave('Catalog and retrieve durable assets.')
+  assert.deepEqual(plain(writes.at(-1)), ['assets', { instructions: 'Catalog and retrieve durable assets.' }])
 })
 
-test('RoutingCard disables all edits in readOnly mode', () => {
+test('BotSettingsForm disables Profile Label and Instructions edits in readOnly mode without RoutingCard', () => {
   const ro = renderForm(
-    { id: 'assets', name: 'Assets', routing: { handles: 'files' } },
+    { id: 'assets', name: 'Assets', role: 'Assets', instructions: 'Manage assets.' },
     { readOnly: true },
   )
-  const handles = findInline(ro.cardTree, 'Handles')
-  const excludes = findInline(ro.cardTree, 'Excludes')
-  assert.equal(handles.props.disabled, true)
-  assert.equal(excludes.props.disabled, true)
-  handles.props.onSave('blocked')
-  excludes.props.onSave('blocked')
-  assert.deepEqual(ro.writes, [])
+  assert.equal(ro.tree.some(node => typeof node.type === 'function' && node.type.name === 'RoutingCard'), false)
+  assert.equal(findInline(ro.tree, 'Handles'), undefined)
+  assert.equal(findInline(ro.tree, 'Excludes'), undefined)
+  const role = findInline(ro.tree, 'Label')
+  const instructions = findInline(ro.tree, 'Instructions')
+  assert.equal(role.props.disabled, true)
+  assert.equal(instructions.props.disabled, true)
 })

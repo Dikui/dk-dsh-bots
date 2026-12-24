@@ -1,5 +1,5 @@
 // Phase 1 tests: two-tier cross-permission delegation, external Main Bot guard
-// (including fail-closed ancestry & deliver_to="user" re-check), routing validation,
+// (including fail-closed ancestry & deliver_to="user" re-check),
 // rollback atomicity, channel forwarding, and store.js load normalization.
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -213,7 +213,7 @@ test('external Main Bot guard blocks direct, multi-hop, and malformed external a
   assert.equal(delegationChainCheck(rt, db, { callerBotId: 'entry', calleeBotId: 'asset' }).allowed, false)
 })
 
-test('roster: routing validation, mutability, rollback, channel create-bot, openWork, and deliver_to="user" re-check', async (t) => {
+test('roster: channel create-bot, openWork, and deliver_to="user" re-check', async (t) => {
   const baseState = {
     version: 1,
     mainBotIds: ['main'],
@@ -236,34 +236,6 @@ test('roster: routing validation, mutability, rollback, channel create-bot, open
   }
   const { rt, callApi } = makeRealRuntime(t, baseState)
   await rt.load()
-
-  // Validation errors.
-  await assert.rejects(() => rt.updateBot('a', { routing: 'bad' }), /object or null/)
-  await assert.rejects(() => rt.updateBot('a', { routing: { handles: 42 } }), /must be a string/)
-
-  // Routing mutability: user, Main Bot, and self allowed; unrelated Bot rejected.
-  const longText = `  ${'x'.repeat(350)}  `
-  await rt.updateBot('a', { routing: { handles: longText, excludes: '   ' } }, 'main')
-  assert.equal(rt.state.bots.a.routing.handles.length, 300)
-  assert.equal(Object.hasOwn(rt.state.bots.a.routing, 'excludes'), false)
-  await rt.updateBot('a', { routing: { handles: 'intake', excludes: 'deploy' } }, 'a')
-  assert.deepEqual(rt.state.bots.a.routing, { handles: 'intake', excludes: 'deploy' })
-  await assert.rejects(() => rt.updateBot('a', { routing: { handles: 'hijack' } }, 'b'), /Only the user, a Main Bot, or the Bot itself/)
-
-  // Empty strings / null delete field.
-  await rt.updateBot('a', { routing: { handles: ' ', excludes: '' } })
-  assert.equal(Object.hasOwn(rt.state.bots.a, 'routing'), false)
-  await rt.updateBot('a', { routing: { handles: 'keep' } })
-  await rt.updateBot('a', { routing: null })
-  assert.equal(Object.hasOwn(rt.state.bots.a, 'routing'), false)
-
-  // Atomic rollback when save fails.
-  await rt.updateBot('a', { routing: { handles: 'before' } })
-  const origSave = rt.save
-  rt.save = async () => { throw new Error('disk full') }
-  await assert.rejects(() => rt.updateBot('a', { routing: { handles: 'after' } }), /disk full/)
-  rt.save = origSave
-  assert.deepEqual(rt.state.bots.a.routing, { handles: 'before' })
 
   // Real runtime openWork allows cross-permission hop and blocks external Main Bot hop.
   const extRoot = rt.coordDb.createWork({ botId: 'a', kind: 'task', originKind: 'external', externalRunId: 'run-1', title: 'ext root' }).work
@@ -296,17 +268,16 @@ test('roster: routing validation, mutability, rollback, channel create-bot, open
     rt.attachLong = origAttachLong
   }
 
-  // Channel create-bot forwards routing; state serializer exposes it.
-  const res = await callApi('create-bot', { name: 'Echo', routing: { handles: 'summaries' } })
+  // Channel create-bot works and state serializer returns the new Bot.
+  const res = await callApi('create-bot', { name: 'Echo' })
   assert.equal(res.ok, true)
-  assert.deepEqual(res.value.routing, { handles: 'summaries' })
   const stateRes = await callApi('state', {})
   assert.equal(stateRes.ok, true)
   const echoView = stateRes.value.bots.find(bot => bot.id === res.value.id)
-  assert.deepEqual(echoView.routing, { handles: 'summaries' })
+  assert.ok(echoView)
 })
 
-test('store.js load normalization sanitizes routing', async (t) => {
+test('store.js load normalization drops null bot entries', async (t) => {
   const dirtyState = {
     version: 1,
     mainBotIds: [],
@@ -317,21 +288,18 @@ test('store.js load normalization sanitizes routing', async (t) => {
         name: 'Alpha',
         sessionId: 'dm-a',
         createdAt: 1,
-        routing: { handles: `  ${'h'.repeat(320)}  `, excludes: '   ', extra: 'drop-me' },
       },
       b: {
         id: 'b',
         name: 'Bravo',
         sessionId: 'dm-b',
         createdAt: 2,
-        routing: { handles: '  ', excludes: 42 },
       },
       c: {
         id: 'c',
         name: 'Charlie',
         sessionId: 'dm-c',
         createdAt: 3,
-        routing: ['bad'],
       },
       dead: null,
     },
@@ -348,9 +316,9 @@ test('store.js load normalization sanitizes routing', async (t) => {
   const { rt } = makeRealRuntime(t, dirtyState)
   await rt.load()
 
-  assert.deepEqual(rt.state.bots.a.routing, { handles: 'h'.repeat(300) })
-  assert.equal(Object.hasOwn(rt.state.bots.b, 'routing'), false)
-  assert.equal(Object.hasOwn(rt.state.bots.c, 'routing'), false)
+  assert.equal(Object.hasOwn(rt.state.bots, 'a'), true)
+  assert.equal(Object.hasOwn(rt.state.bots, 'b'), true)
+  assert.equal(Object.hasOwn(rt.state.bots, 'c'), true)
   assert.equal(Object.hasOwn(rt.state.bots, 'dead'), false)
 })
 

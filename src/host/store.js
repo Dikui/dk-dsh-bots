@@ -885,31 +885,6 @@ export function install(rt) {
       if (sessionIdOf(room.id) === undefined) room.id = id
       if (!Array.isArray(room.members)) room.members = []
     }
-    for (const [, bot] of Object.entries(state.bots)) {
-      if (!bot || typeof bot !== 'object') continue
-      if (Object.hasOwn(bot, 'routing')) {
-        const prev = bot.routing
-        if (!prev || typeof prev !== 'object' || Array.isArray(prev)) {
-          delete bot.routing
-          migrated = true
-        } else {
-          const next = {}
-          for (const key of ['handles', 'excludes']) {
-            if (typeof prev[key] !== 'string') continue
-            const trimmed = prev[key].trim().slice(0, 300)
-            if (trimmed !== '') next[key] = trimmed
-          }
-          if (Object.keys(next).length === 0) {
-            delete bot.routing
-            migrated = true
-          } else if (Object.keys(prev).length !== Object.keys(next).length
-            || Object.entries(next).some(([k, v]) => prev[k] !== v)) {
-            bot.routing = next
-            migrated = true
-          }
-        }
-      }
-    }
     for (const bot of Object.values(state.bots)) {
       const blocked = bot.blocked
       if (blocked?.roomId === undefined) continue

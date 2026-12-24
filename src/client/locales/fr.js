@@ -1967,11 +1967,6 @@ export const FR = {
   "Request cancelled": "Demande annulée",
   "Nothing is left to ask for again.": "Il n’y a plus rien à redemander.",
   "Not eligible for team-wide use": "Non éligible à l’usage par tous les Bots",
-  "Routing": "Routage",
-  "Handles": "Prend en charge",
-  "Excludes": "Exclut",
-  "Tasks this Bot handles well…": "Tâches que ce Bot gère bien…",
-  "Tasks this Bot should not handle…": "Tâches que ce Bot ne doit pas gérer…",
 }
 
 export const HOST_ERRORS_FR = [

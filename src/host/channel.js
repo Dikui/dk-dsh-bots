@@ -1878,7 +1878,6 @@ export function install(rt) {
             main: body.main,
             isMain: body.isMain,
             ...(Object.hasOwn(body, 'externalAccess') ? { externalAccess: body.externalAccess } : {}),
-            ...(Object.hasOwn(body, 'routing') ? { routing: body.routing } : {}),
             permission: body.permission,
             capabilities: body.capabilities,
             packs: body.packs,

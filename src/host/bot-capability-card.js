@@ -15,8 +15,7 @@ import { parseGrantId } from './grant-records.js'
 import { isExternalWork, isolatedCallContext } from './sharing-policy.js'
 
 const HEADER_INSTRUCTION_SLICE = 120
-const INSTRUCTIONS_SUMMARY_MAX = 240
-const ROUTING_FIELD_MAX = 300
+const INSTRUCTIONS_SUMMARY_MAX = 300
 const CAPABILITY_DESC_MAX = 100
 const CARD_DESC_INLINE_MAX = 48
 const CARD_TOOLS_DISPLAY_MAX = 12
@@ -151,8 +150,8 @@ export function isDelegationCandidateVisible(rt, callerId, targetBot, extCtx) {
 
 /**
  * Build an internal live capability card from current runtime grants, shared
- * capabilities/packs, explicit permission preset, folders, optional routing
- * hints, multi-line instructions fallback, and thread affinity.
+ * capabilities/packs, explicit permission preset, folders, multi-line
+ * instructions fallback, and thread affinity.
  */
 export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRootWorkId, threadBotIds } = {}) {
   const access = effectiveDshAccess(rt, bot)
@@ -201,14 +200,11 @@ export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRo
     ? bot.extraDirs.filter(dir => typeof dir === 'string' && dir.trim() !== '').map(dir => dir.trim())
     : []
 
-  const handles = plain(bot?.routing) ? cleanInline(bot.routing.handles, ROUTING_FIELD_MAX) : ''
-  const excludes = plain(bot?.routing) ? cleanInline(bot.routing.excludes, ROUTING_FIELD_MAX) : ''
-
   const rawInstructions = typeof bot?.instructions === 'string' ? bot.instructions : ''
   const firstLine = rawInstructions.split('\n')[0] ?? ''
   const restText = rawInstructions.split('\n').slice(1).join(' ').replace(/\s+/g, ' ').trim()
   const hasExtraInstructions = firstLine.length > HEADER_INSTRUCTION_SLICE || restText.length > 0
-  const instructionsSummary = !handles && hasExtraInstructions
+  const instructionsSummary = hasExtraInstructions
     ? cleanInline(rawInstructions, INSTRUCTIONS_SUMMARY_MAX)
     : ''
 
@@ -231,8 +227,6 @@ export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRo
     packs,
     workDir,
     extraDirs,
-    handles: handles || undefined,
-    excludes: excludes || undefined,
     instructionsSummary: instructionsSummary || undefined,
     affinity,
   }
@@ -279,9 +273,7 @@ export function formatBotCardLines(card) {
     capParts.push(`packs: ${formatNamedItems(card.packs).join(', ')}`)
   }
   if (capParts.length > 0) lines.push(`  capabilities: ${capParts.join('; ')}`)
-  const handlesLine = card.handles || card.instructionsSummary
-  if (handlesLine) lines.push(`  handles: ${handlesLine}`)
-  if (card.excludes) lines.push(`  excludes: ${card.excludes}`)
+  if (card.instructionsSummary) lines.push(`  summary: ${card.instructionsSummary}`)
   if (card.affinity) lines.push('  affinity: previously handled work in this thread')
   return lines
 }
@@ -496,8 +488,8 @@ function recentGoalTextsByBot(rt, opts = {}) {
 
 /**
  * Rank eligible candidate Bots for a task query (Latin identifiers/words and
- * CJK bigrams/phrases), penalizing matches in `routing.excludes` and boosting
- * Bots with thread affinity when they already match the query.
+ * CJK bigrams/phrases), boosting Bots with thread affinity when they already
+ * match the query.
  */
 export function rankBotsForQuery(rt, candidates, rawQuery, opts = {}) {
   const query = tokenizeQuery(rawQuery)
@@ -530,22 +522,15 @@ export function rankBotsForQuery(rt, candidates, rawQuery, opts = {}) {
     const goalText = (recentGoals.get(bot.id) ?? []).join(' ')
 
     const baseScore = scoreField(card.name, query, 6)
-      + scoreField(card.handles, query, 5)
       + scoreField(card.role, query, 4)
       + scoreField(dshNames, query, 5)
       + scoreField(sharedNames, query, 4)
       + scoreField(sharedDescs, query, 3)
-      + scoreField(typeof bot.instructions === 'string' ? bot.instructions : '', query, 2.5)
+      + scoreField(typeof bot.instructions === 'string' ? bot.instructions : '', query, 4)
       + scoreField(folders, query, 2)
       + scoreField(goalText, query, 2.5)
 
-    const excludePenalty = card.excludes ? scoreField(card.excludes, query, 4) : 0
-    const fullQueryExcluded = Boolean(
-      card.excludes
-      && query.normalized.length >= 2
-      && card.excludes.toLowerCase().includes(query.normalized),
-    )
-    let score = baseScore - excludePenalty - (fullQueryExcluded ? 12 : 0)
+    let score = baseScore
     if (baseScore > 0 && score > 0 && card.affinity) {
       score += AFFINITY_BOOST
     }

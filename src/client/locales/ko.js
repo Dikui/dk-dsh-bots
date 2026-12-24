@@ -2018,11 +2018,6 @@ export const KO = {
   "Request cancelled": "요청이 취소됨",
   "Nothing is left to ask for again.": "다시 요청할 항목이 없습니다.",
   "Not eligible for team-wide use": "모든 Bot 대상으로 적합하지 않음",
-  "Routing": "라우팅",
-  "Handles": "담당 범위",
-  "Excludes": "제외 범위",
-  "Tasks this Bot handles well…": "이 Bot이 잘 처리하는 작업…",
-  "Tasks this Bot should not handle…": "이 Bot이 맡지 않을 작업…",
 }
 
 export const HOST_ERRORS_KO = [

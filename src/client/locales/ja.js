@@ -1967,11 +1967,6 @@ export const JA = {
   "Request cancelled": "申請をキャンセルしました",
   "Nothing is left to ask for again.": "もう一度申請する項目はありません。",
   "Not eligible for team-wide use": "全 Bot 向けの対象ではありません",
-  "Routing": "ルーティング",
-  "Handles": "担当範囲",
-  "Excludes": "対象外",
-  "Tasks this Bot handles well…": "この Bot が得意なタスク…",
-  "Tasks this Bot should not handle…": "この Bot に任せないタスク…",
 }
 
 export const HOST_ERRORS_JA = [

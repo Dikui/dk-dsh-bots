@@ -21,23 +21,6 @@ const writeIn = language => `Write in ${language ?? 'the user\'s language if kno
 // The first Main Bot's greeting when the user wrote before it had a model that works.
 const AFTER_USER = 'You were just set up as the user\'s Main Bot. The user wrote to you before your model could answer; their message above has no answer yet. Answer it now, and say in one short sentence that you run their Bot team.'
 
-const ROUTING_FIELD_MAX = 300
-
-function cleanRouting(raw) {
-  if (raw === undefined) return undefined
-  if (raw === null) return null
-  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('routing must be an object or null')
-  const out = {}
-  for (const key of ['handles', 'excludes']) {
-    const value = raw[key]
-    if (value === undefined || value === null) continue
-    if (typeof value !== 'string') throw new Error(`routing.${key} must be a string`)
-    const trimmed = value.trim().slice(0, ROUTING_FIELD_MAX)
-    if (trimmed !== '') out[key] = trimmed
-  }
-  return Object.keys(out).length === 0 ? null : out
-}
-
 function cleanRoomAvatar(input) {
   if (input === undefined || input === null) return input
   return { image: cleanAvatarImage(input.image) }
@@ -467,7 +450,7 @@ export function install(rt) {
     return { capabilities: cleanCaps, packs: cleanPacks }
   }
 
-  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, routing, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, packs, dshAccess }) {
+  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, packs, dshAccess }) {
     if (main !== undefined && typeof main !== 'boolean') throw new Error('main must be a boolean')
     if (isMain !== undefined && typeof isMain !== 'boolean') throw new Error('isMain must be a boolean')
     if (main !== undefined && isMain !== undefined && main !== isMain) throw new Error('main and isMain must match when both are provided')
@@ -475,7 +458,6 @@ export function install(rt) {
     const asMain = main ?? isMain ?? false
     const asExternal = externalAccess === true
     if (asMain && asExternal) throw new Error('A Main Bot cannot enable externalAccess')
-    const initialRouting = cleanRouting(routing)
     const normalizedDshAccess = dshAccess === undefined || dshAccess === null
       ? defaultNewBotDshAccess(rt)
       : validateDshAccessInput(dshAccess, { rt })
@@ -546,7 +528,6 @@ export function install(rt) {
         ...(normalizedDshAccess !== undefined ? { grantRecords: initialGrants.records } : {}),
         dshAccessRevision: 0,
         ...(externalAccess !== undefined ? { externalAccess: asExternal } : {}),
-        ...(initialRouting && typeof initialRouting === 'object' ? { routing: initialRouting } : {}),
         instructions: String(instructions).trim(),
         createdAt: Date.now(),
         createdBy: createdBy ?? null,
@@ -757,10 +738,6 @@ export function install(rt) {
       if (typeof patch.externalAccess !== 'boolean') throw new Error('externalAccess must be a boolean')
       if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
     }
-    if (patch.routing !== undefined && actorId !== undefined && actorId !== id && !rt.isMain(actorId)) {
-      throw new Error('Only the user, a Main Bot, or the Bot itself can change routing settings')
-    }
-    const nextRouting = cleanRouting(patch.routing)
     if (patch.dshAccess !== undefined && actorId !== undefined) {
       throw new Error('Only the user can change DSH tool and plugin access settings')
     }
@@ -902,7 +879,7 @@ export function install(rt) {
         'name', 'mentionNames', 'role', 'instructions', 'color', 'avatar',
         'permission', 'model', 'appliedModel', 'effort', 'sectionId',
         'workDir', 'extraDirs', 'dshAccess', 'grantRecords', 'pendingLegacyIds', 'dshAccessRevision',
-        'externalAccess', 'routing', 'pinned', 'pinOrder', 'blocked',
+        'externalAccess', 'pinned', 'pinOrder', 'blocked',
       ]
       const botSnapshot = {}
       const writtenSnapshot = {}
@@ -1049,10 +1026,6 @@ export function install(rt) {
           if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
           bot.externalAccess = patch.externalAccess
           externalAccessClosed = externalAccessBefore && patch.externalAccess === false
-        }
-        if (nextRouting !== undefined) {
-          if (nextRouting === null) delete bot.routing
-          else bot.routing = nextRouting
         }
         if (nextName !== undefined) {
           const memberRooms = Object.values(state.rooms).filter(room => room.members.includes(id))

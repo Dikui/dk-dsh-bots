@@ -2018,11 +2018,6 @@ export const ES = {
   "Request cancelled": "Solicitud cancelada",
   "Nothing is left to ask for again.": "No queda nada que volver a solicitar.",
   "Not eligible for team-wide use": "No apto para uso de todos los Bots",
-  "Routing": "Enrutamiento",
-  "Handles": "Se encarga de",
-  "Excludes": "No se encarga de",
-  "Tasks this Bot handles well…": "Tareas que este Bot maneja bien…",
-  "Tasks this Bot should not handle…": "Tareas que este Bot no debe manejar…",
 }
 
 export const HOST_ERRORS_ES = [

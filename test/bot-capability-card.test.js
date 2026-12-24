@@ -83,15 +83,15 @@ test('bare Bot renders zero capability card lines for byte-for-byte backward com
   assert.deepEqual(card.capabilities, [])
   assert.deepEqual(card.packs, [])
   assert.equal(card.permission, undefined)
-  assert.equal(card.handles, undefined)
-  assert.equal(card.excludes, undefined)
+  assert.equal('handles' in card, false)
+  assert.equal('excludes' in card, false)
   assert.equal(card.instructionsSummary, undefined)
   assert.equal(card.affinity, false)
   assert.deepEqual(formatBotCardLines(card), [])
   assert.equal(renderBotCardDetails(rt, bareBot, { selfId: 'a' }), '')
 })
 
-test('capability card aggregates live DSH tools, MCP, skills, shared capabilities, permissions, routing, and multi-line fallback', () => {
+test('capability card aggregates live DSH tools, MCP, skills, shared capabilities, permissions, and multi-line instructions summary', () => {
   const assetBot = {
     id: 'assets',
     name: 'Assets',
@@ -122,11 +122,7 @@ test('capability card aggregates live DSH tools, MCP, skills, shared capabilitie
     capabilities: ['taxonomy-guide', 'denied-cap', 'global-disabled-cap'],
     packs: ['ops-pack'],
     capabilityDeny: ['denied-cap'],
-    routing: {
-      handles: 'Asset ingestion, validation, and retrieval',
-      excludes: 'Web crawling and product builds',
-    },
-    instructions: 'Line 1 summary\nLine 2 should not override routing.handles',
+    instructions: 'Line 1 summary\nLine 2 full capability description',
   }
   const multiLineBot = {
     id: 'proto',
@@ -161,23 +157,22 @@ test('capability card aggregates live DSH tools, MCP, skills, shared capabilitie
   assert.deepEqual(card.capabilities.map(item => item.name), ['taxonomy-guide'])
   assert.deepEqual(card.packs.map(item => item.name), ['ops-pack'])
   assert.equal(card.permission, 'workspace')
-  assert.equal(card.handles, 'Asset ingestion, validation, and retrieval')
-  assert.equal(card.excludes, 'Web crawling and product builds')
-  assert.equal(card.instructionsSummary, undefined)
+  assert.equal('handles' in card, false)
+  assert.equal('excludes' in card, false)
+  assert.equal(card.instructionsSummary, 'Line 1 summary Line 2 full capability description')
   assert.equal(card.affinity, true)
 
   const lines = formatBotCardLines(card)
   assert.deepEqual(lines, [
     '  capabilities: permission workspace; tools: asset_put; mcp:vault(put, get, list, delete, +1); skills: asset-taxonomy; shared: taxonomy-guide (Classify durable assets cleanly); packs: ops-pack (Standard ops bundle)',
-    '  handles: Asset ingestion, validation, and retrieval',
-    '  excludes: Web crawling and product builds',
+    '  summary: Line 1 summary Line 2 full capability description',
     '  affinity: previously handled work in this thread',
   ])
 
   const multiCard = buildBotCapabilityCard(rt, multiLineBot, { selfId: 'entry' })
   assert.equal(multiCard.instructionsSummary, 'Own prototypes. Translate product ideas into working demos and validate feasibility.')
   assert.deepEqual(formatBotCardLines(multiCard), [
-    '  handles: Own prototypes. Translate product ideas into working demos and validate feasibility.',
+    '  summary: Own prototypes. Translate product ideas into working demos and validate feasibility.',
   ])
 })
 
@@ -207,27 +202,21 @@ test('isDelegationCandidateVisible enforces self, external Main hiding, deleting
   assert.equal(isDelegationCandidateVisible(rt, 'entry', bots.assets, { isExternal: false }), false)
 })
 
-test('rankBotsForQuery supports Chinese/English matching, excludes penalty, delivered-only scoped history (no resultSummary leak), affinity, and Top-K', () => {
+test('rankBotsForQuery supports Chinese/English matching, delivered-only scoped history (no resultSummary leak), affinity, and Top-K', () => {
   const bots = {
     assets: {
       id: 'assets',
       name: '资产管理',
       role: 'Asset Curator',
       dshAccess: { mode: 'restrict', skills: true, selected: ['dsh:tool:asset_put', 'dsh:tool:asset_search'] },
-      routing: {
-        handles: '负责资产归类、校验、入库沉淀与检索',
-        excludes: '不负责联网调研和周报采集',
-      },
+      instructions: '负责资产归类、校验、入库沉淀与检索。',
     },
     info: {
       id: 'info',
       name: '信息专员',
       role: 'Research Analyst',
       dshAccess: { mode: 'restrict', skills: true, selected: ['dsh:tool:web_search'] },
-      routing: {
-        handles: '负责调研、日常重点采集与每周周报汇总',
-        excludes: '不负责资产入库、产品开发',
-      },
+      instructions: '负责调研、日常重点采集与每周周报汇总。',
     },
     proto: {
       id: 'proto',
@@ -327,7 +316,7 @@ test('rankBotsForQuery supports Chinese/English matching, excludes penalty, deli
   assert.equal(rankBotsForQuery(rt, Object.values(bots), '调研', { selfId: 'entry' })[0]?.id, 'info')
   assert.equal(rankBotsForQuery(rt, Object.values(bots), 'prototype', { selfId: 'entry' })[0]?.id, 'proto')
   assert.equal(rankBotsForQuery(rt, Object.values(bots), 'asset_put', { selfId: 'entry' })[0]?.id, 'assets')
-  // Multi-intent query still finds Asset Manager despite '调研' in its excludes.
+  // Multi-intent query still matches Asset Manager cleanly.
   assert.ok(rankBotsForQuery(rt, Object.values(bots), '把调研报告入库', { selfId: 'entry' }).some(bot => bot.id === 'assets'))
   // Delivered own-caller goal matches; resultSummary, archived calls, other callers, and external roots do NOT leak.
   assert.deepEqual(rankBotsForQuery(rt, Object.values(bots), 'compliance ledger', { selfId: 'entry' }).map(b => b.id), ['archive'])
@@ -464,7 +453,7 @@ test('list_bots reflects live config changes, hard-filters candidates, scopes af
         createdAt: 3,
         permission: 'workspace',
         dshAccess: { mode: 'restrict', skills: true, selected: ['dsh:tool:asset_put'] },
-        routing: { handles: '资产归类与入库', excludes: '不负责联网调研' },
+        instructions: '资产归类与入库。\nMaintain clean durable asset indexes and schemas.',
       },
       info: {
         id: 'info',
@@ -473,7 +462,7 @@ test('list_bots reflects live config changes, hard-filters candidates, scopes af
         sessionId: 'info',
         createdAt: 4,
         dshAccess: { mode: 'restrict', skills: true, selected: ['dsh:tool:web_search'] },
-        routing: { handles: '调研与周报汇总', excludes: '不负责资产入库' },
+        instructions: '调研与周报汇总。',
       },
     },
     rooms: {
@@ -492,7 +481,8 @@ test('list_bots reflects live config changes, hard-filters candidates, scopes af
 
   // Dynamic tool update immediately reflects in list_bots without prompt changes.
   const before = await list({}, 'entry')
-  assert.match(before, /AssetMgr[\s\S]*capabilities: permission workspace; tools: asset_put\n {2}handles: 资产归类与入库\n {2}excludes: 不负责联网调研\n {2}now: idle/)
+  assert.match(before, /AssetMgr[\s\S]*capabilities: permission workspace; tools: asset_put\n {2}summary: 资产归类与入库。 Maintain clean durable asset indexes and schemas\.\n {2}now: idle/)
+  assert.doesNotMatch(before, / {2}excludes:/)
   rt.state.bots.assets.dshAccess.selected.push('dsh:tool:asset_verify')
   rt.state.bots.proto = {
     id: 'proto',
@@ -504,7 +494,7 @@ test('list_bots reflects live config changes, hard-filters candidates, scopes af
   }
   const after = await list({}, 'entry')
   assert.match(after, /tools: asset_put, asset_verify/)
-  assert.match(after, /ProtoBot \(Product\)[\s\S]*handles: Own prototypes\. Build fast testable mockups for product ideas\./)
+  assert.match(after, /ProtoBot \(Product\)[\s\S]*summary: Own prototypes\. Build fast testable mockups for product ideas\./)
 
   // External session hides Main Bot in list_bots and unknown delegate_work target errors.
   rt.externalOwners.set('ext-entry-1', {
@@ -635,7 +625,6 @@ test('external MCP gateway list_bots only exposes externalAccess non-Main Bots w
       workDir: '/secret/front',
       instructions: 'Route tasks internally.',
       dshAccess: { mode: 'restrict', skills: true, selected: ['dsh:tool:internal_router'] },
-      routing: { handles: 'Public requests', excludes: 'Direct DB writes' },
       capabilities: ['internal-cap'],
     },
     {
@@ -645,7 +634,6 @@ test('external MCP gateway list_bots only exposes externalAccess non-Main Bots w
       externalAccess: false,
       isMain: false,
       dshAccess: { mode: 'restrict', skills: true, selected: ['dsh:tool:asset_put'] },
-      routing: { handles: '资产入库' },
     },
     {
       id: 'main-1',
@@ -676,7 +664,7 @@ test('external MCP gateway list_bots only exposes externalAccess non-Main Bots w
     bots: [{ id: 'front-1', name: 'Concierge', role: 'External Entry' }],
   })
   const serialized = JSON.stringify(out.body)
-  for (const secret of ['AssetMgr', 'Chief', 'asset_put', 'internal_router', 'routing', 'capabilities', 'workDir', 'instructions']) {
+  for (const secret of ['AssetMgr', 'Chief', 'asset_put', 'internal_router', 'capabilities', 'workDir', 'instructions']) {
     assert.equal(serialized.includes(secret), false, `external MCP leaked ${secret}`)
   }
 })
