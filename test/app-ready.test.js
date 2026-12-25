@@ -117,12 +117,14 @@ test('Bots switch counts only live classic sessions and caps the visible badge',
   const ids = ['oldBotPart', 'room', 'archived', ...Array.from({ length: 101 }, (_, i) => `classic-${i}`)]
   const byId = Object.fromEntries(ids.map(id => [id, { id, archived: id === 'archived' }]))
   const statuses = new Map(ids.map(id => [id, { completionUnread: true }]))
+  const archivedSessionIds = []
   const roster = { ready: true, bots: [], rooms: [], agents: [], byId: { oldBotPart: {} }, roomsById: { room: {} }, agentOf: {} }
   const render = pref => {
     const tree = mount(TeamSidebar)({
       wide: true, actions: { setSurface() {} }, useSidebarPref: pick => pick(pref),
       useRoster: pick => pick(roster), useUi: pick => pick({ unread: {} }), useRegistry: pick => pick({}),
       useSessions: pick => pick({ ids, byId }), useSwitchStatus: pick => pick(statuses), useUpdate: () => ({}),
+      useWorkspaces: pick => pick({ archivedSessionIds }),
     })
     const find = node => node?.props?.className === 'bt-return bt-return-agent' ? node : node?.props?.children?.flat(Infinity).map(find).find(Boolean)
     return find(tree)
@@ -134,6 +136,17 @@ test('Bots switch counts only live classic sessions and caps the visible badge',
   }
   statuses.clear()
   assert.equal(render('open').props.children[1], null)
+  statuses.set('classic-0', { completionUnread: true })
+  assert.equal(render('open').props.children[1].props.children[0], '1')
+  archivedSessionIds.push('classic-0')
+  assert.equal(render('open').props.children[1], null, 'workspace archives suppress unread reminders')
+  archivedSessionIds.pop()
+  for (const hidden of [{ origin: 'subagent' }, { origin: 'side' }, { blank: true }]) {
+    byId['classic-0'] = { id: 'classic-0', ...hidden }
+    assert.equal(render('rail').props.children[1], null, JSON.stringify(hidden))
+  }
+  byId['classic-0'] = { id: 'classic-0' }
+  assert.equal(render('rail').props.children[1].props.children[0], '1')
 })
 
 test('BrandName renders DK Bots', () => {

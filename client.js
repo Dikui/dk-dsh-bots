@@ -62726,7 +62726,14 @@ function TeamSidebar(props) {
     return JSON.stringify(ids);
   });
   const candidates = (0, import_react50.useMemo)(() => JSON.parse(unreadIds ?? "[]"), [unreadIds]);
-  const agentCount = useSessions((list) => candidates.filter((id) => list.byId[id] && !list.byId[id].archived).length);
+  const archivedIds = props.useWorkspaces?.((state) => state.archivedSessionIds);
+  const archived = (0, import_react50.useMemo)(() => new Set(archivedIds), [archivedIds]);
+  const agentCount = useSessions((list) => candidates.filter((id) => {
+    const row = list.byId[id];
+    if (!row || row.archived || archived.has(id)) return false;
+    if (row.origin === "subagent" || row.origin === "side") return false;
+    return !row.blank || (row.retainedBy?.mainView ?? 0) > 0;
+  }).length);
   const agentLabel = switchLabel(t("Switch to classic Agent mode"), agentCount);
   const leftDrawer = useUi((value) => value.leftDrawer === true);
   const details = useUi((value) => value.details ?? null);
