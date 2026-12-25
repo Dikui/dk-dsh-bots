@@ -758,12 +758,31 @@ function BootFailed({ actions }) {
       : null)
 }
 
+function switchLabel(label, count) {
+  return count ? `${label} · ${t('Unread activity')}: ${count}` : label
+}
+
+function switchBadge(count) {
+  return count ? h('span', { className: 'bt-return-count', 'aria-hidden': true }, count > 99 ? '99+' : String(count)) : null
+}
+
 export function TeamSidebar(props) {
   const { wide, useRoster, useUi, useSessions, actions } = props
   const listRef = useRef(null)
   const onListScroll = useAutoHideScrollbar()
   const roster = useRoster(value => value)
   const markedUnread = useUi(value => value.unread)
+  // The host status map includes the team's older parts and background tasks too.
+  const unreadIds = props.useSwitchStatus?.(map => {
+    const ids = []
+    for (const [id, status] of map) {
+      if (status?.completionUnread && !roster.byId[id] && !roster.roomsById?.[id] && !roster.agentOf?.[id]) ids.push(id)
+    }
+    return JSON.stringify(ids)
+  })
+  const candidates = useMemo(() => JSON.parse(unreadIds ?? '[]'), [unreadIds])
+  const agentCount = useSessions(list => candidates.filter(id => list.byId[id] && !list.byId[id].archived).length)
+  const agentLabel = switchLabel(t('Switch to classic Agent mode'), agentCount)
   const leftDrawer = useUi(value => value.leftDrawer === true)
   const details = useUi(value => value.details ?? null)
   const view = useUi(value => value.view ?? 'details')
@@ -1561,9 +1580,9 @@ export function TeamSidebar(props) {
   // the rail the inbox and new-chat buttons above it.
   const returnToAgent = typeof actions.setSurface === 'function'
     ? h('button', {
-        type: 'button', className: 'bt-return bt-return-agent', title: t('Switch to classic Agent mode'),
-        'aria-label': t('Switch to classic Agent mode'), onClick: event => props.switchFromIcon ? props.switchFromIcon('agent', event.currentTarget) : actions.setSurface('agent'),
-      }, h(FishLogo, { size: 24 }))
+        type: 'button', className: 'bt-return bt-return-agent', title: agentLabel,
+        'aria-label': agentLabel, onClick: event => props.switchFromIcon ? props.switchFromIcon('agent', event.currentTarget) : actions.setSurface('agent'),
+      }, h(FishLogo, { size: 24 }), switchBadge(agentCount))
     : null
   const foot = wideContent
     ? h(Fragment, null, returnToAgent,
@@ -1878,18 +1897,34 @@ export function FooterAccount(props) {
 
 // The only entry registered in every mode: in Agent mode the whole Bot surface is
 // withdrawn, and this button in the shell's own footer is the way back.
-export function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
+export function BotReturn({ useSurface, useRoster, useUi, useBotCompletions, useSwitchStatus, actions, switchFromIcon }) {
   const mode = useSurface(value => value.mode)
-  const main = useRoster(value => value.byId[value.mainBotId])
+  const team = useRoster(value => value)
+  const main = team.byId[team.mainBotId]
+  const marked = useUi?.(value => value.unread)
+  const replies = useBotCompletions?.(value => value)
+  const count = useSwitchStatus?.(map => {
+    let total = 0
+    for (const bot of team.bots) {
+      const id = currentPart(bot)
+      if (marked?.[bot.id] || replies?.[id] || map.get(id)?.pendingInteraction !== undefined) total++
+    }
+    for (const room of team.rooms) {
+      if (marked?.[room.id] || map.get(room.sessionId ?? room.id)?.completionUnread) total++
+    }
+    return total
+  })
   if (mode !== 'agent') return null
-  const label = t('Back to DK Bots')
+  const label = switchLabel(t('Back to DK Bots'), count)
   return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: event => switchFromIcon ? switchFromIcon('bot', event.currentTarget) : actions.setSurface('bot') },
-    h(BotAvatar, { bot: main, size: 24 }))
+    h(BotAvatar, { bot: main, size: 24 }), switchBadge(count))
 }
 
 // Agent mode has none of the shell-group styles, so the return button carries its own.
 export const RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.bt-return{position:relative;overflow:visible}
+.bt-return-count{position:absolute;z-index:1;top:-2px;right:-3px;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--bt-return-badge,#c52238);color:var(--bt-return-badge-ink,#fff);font:700 10px/16px system-ui;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none}
 .bt-side>.bt-return-agent{align-self:flex-start}
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}

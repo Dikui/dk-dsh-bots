@@ -62706,12 +62706,28 @@ function BootFailed({ actions }) {
     typeof actions.setSurface === "function" ? (0, import_react50.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", onClick: () => actions.setSurface("agent") }, t("Switch to classic Agent mode")) : null
   );
 }
+function switchLabel(label, count) {
+  return count ? `${label} · ${t("Unread activity")}: ${count}` : label;
+}
+function switchBadge(count) {
+  return count ? (0, import_react50.createElement)("span", { className: "bt-return-count", "aria-hidden": true }, count > 99 ? "99+" : String(count)) : null;
+}
 function TeamSidebar(props) {
   const { wide, useRoster, useUi, useSessions, actions } = props;
   const listRef = (0, import_react50.useRef)(null);
   const onListScroll = useAutoHideScrollbar();
   const roster = useRoster((value) => value);
   const markedUnread = useUi((value) => value.unread);
+  const unreadIds = props.useSwitchStatus?.((map) => {
+    const ids = [];
+    for (const [id, status] of map) {
+      if (status?.completionUnread && !roster.byId[id] && !roster.roomsById?.[id] && !roster.agentOf?.[id]) ids.push(id);
+    }
+    return JSON.stringify(ids);
+  });
+  const candidates = (0, import_react50.useMemo)(() => JSON.parse(unreadIds ?? "[]"), [unreadIds]);
+  const agentCount = useSessions((list) => candidates.filter((id) => list.byId[id] && !list.byId[id].archived).length);
+  const agentLabel = switchLabel(t("Switch to classic Agent mode"), agentCount);
   const leftDrawer = useUi((value) => value.leftDrawer === true);
   const details = useUi((value) => value.details ?? null);
   const view = useUi((value) => value.view ?? "details");
@@ -63474,10 +63490,10 @@ function TeamSidebar(props) {
   const returnToAgent = typeof actions.setSurface === "function" ? (0, import_react50.createElement)("button", {
     type: "button",
     className: "bt-return bt-return-agent",
-    title: t("Switch to classic Agent mode"),
-    "aria-label": t("Switch to classic Agent mode"),
+    title: agentLabel,
+    "aria-label": agentLabel,
     onClick: (event) => props.switchFromIcon ? props.switchFromIcon("agent", event.currentTarget) : actions.setSurface("agent")
-  }, (0, import_react50.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: 24 })) : null;
+  }, (0, import_react50.createElement)(import_dsh_client_ui_primitives.FishLogo, { size: 24 }), switchBadge(agentCount)) : null;
   const foot = wideContent ? (0, import_react50.createElement)(
     import_react50.Fragment,
     null,
@@ -63812,19 +63828,36 @@ function FooterAccount(props) {
   if (seated) return null;
   return (0, import_react50.createElement)("span", { className: "bt-foot-account" }, (0, import_react50.createElement)(AccountLauncher, { ...props, seat: false }));
 }
-function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
+function BotReturn({ useSurface, useRoster, useUi, useBotCompletions, useSwitchStatus, actions, switchFromIcon }) {
   const mode = useSurface((value) => value.mode);
-  const main = useRoster((value) => value.byId[value.mainBotId]);
+  const team = useRoster((value) => value);
+  const main = team.byId[team.mainBotId];
+  const marked2 = useUi?.((value) => value.unread);
+  const replies = useBotCompletions?.((value) => value);
+  const count = useSwitchStatus?.((map) => {
+    let total = 0;
+    for (const bot of team.bots) {
+      const id = currentPart(bot);
+      if (marked2?.[bot.id] || replies?.[id] || map.get(id)?.pendingInteraction !== void 0) total++;
+    }
+    for (const room2 of team.rooms) {
+      if (marked2?.[room2.id] || map.get(room2.sessionId ?? room2.id)?.completionUnread) total++;
+    }
+    return total;
+  });
   if (mode !== "agent") return null;
-  const label = t("Back to DK Bots");
+  const label = switchLabel(t("Back to DK Bots"), count);
   return (0, import_react50.createElement)(
     "button",
     { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: (event) => switchFromIcon ? switchFromIcon("bot", event.currentTarget) : actions.setSurface("bot") },
-    (0, import_react50.createElement)(BotAvatar, { bot: main, size: 24 })
+    (0, import_react50.createElement)(BotAvatar, { bot: main, size: 24 }),
+    switchBadge(count)
   );
 }
 var RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
+.bt-return{position:relative;overflow:visible}
+.bt-return-count{position:absolute;z-index:1;top:-2px;right:-3px;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--bt-return-badge,#c52238);color:var(--bt-return-badge-ink,#fff);font:700 10px/16px system-ui;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none}
 .bt-side>.bt-return-agent{align-self:flex-start}
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
@@ -90999,7 +91032,7 @@ ${rules.join("\n")}` : rules.join("\n");
     [BROWSER_CSS, "browser"]
   ];
   const botSettings = Object.freeze({ ownWindow: false, botOnly: true });
-  const sidebarInject = () => ({ actions, hooks: { ...face().hooks, botCompletions } });
+  const sidebarInject = () => ({ actions, hooks: { ...face().hooks, switchStatus: sessionStatus.source } });
   const installShell = () => [
     () => installMotionRest(),
     installShortcuts,
@@ -91132,7 +91165,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => shadow("conversation.input.dock", { id: "queue", order: 20, priority: BOT_PRIORITY, inject: queueFace }, SessionQueueDock)
   ];
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, "return"), "ds-bot: return styles");
-  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
+  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...sidebarInject(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
   ctx.effect(() => {
     const sync2 = () => {
       const list = ctx.sessions.list.getSnapshot();

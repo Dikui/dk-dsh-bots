@@ -95,6 +95,47 @@ test('the return button is the Main Bot avatar alone, and a click goes back to t
   assert.equal(text(narrow), '')
 })
 
+test('DSH footer counts each unread Bot or room once and clears on read', () => {
+  const render = mount(page().BotReturn)
+  const team = { ...TEAM, rooms: [{ id: 'room', sessionId: 'latest' }] }
+  const statuses = new Map([['latest', { completionUnread: true }], ['dsh', { completionUnread: true }]])
+  const props = {
+    ...returnProps('agent', team), useSwitchStatus: pick => pick(statuses),
+    useUi: pick => pick({ unread: { main: true } }), useBotCompletions: pick => pick({ main: true }),
+  }
+  const button = render(props)
+  assert.equal(button.props.children[1].props.children[0], '2')
+  assert.equal(button.props.title, 'Back to DK Bots · Unread activity: 2')
+  assert.equal(button.props['aria-label'], button.props.title)
+  statuses.delete('latest')
+  assert.equal(render(props).props.children[1].props.children[0], '1')
+  assert.equal(render({ ...props, useUi: pick => pick({ unread: {} }), useBotCompletions: pick => pick({}) }).props.children[1], null)
+})
+
+test('Bots switch counts only live classic sessions and caps the visible badge', () => {
+  const { TeamSidebar } = page()
+  const ids = ['oldBotPart', 'room', 'archived', ...Array.from({ length: 101 }, (_, i) => `classic-${i}`)]
+  const byId = Object.fromEntries(ids.map(id => [id, { id, archived: id === 'archived' }]))
+  const statuses = new Map(ids.map(id => [id, { completionUnread: true }]))
+  const roster = { ready: true, bots: [], rooms: [], agents: [], byId: { oldBotPart: {} }, roomsById: { room: {} }, agentOf: {} }
+  const render = pref => {
+    const tree = mount(TeamSidebar)({
+      wide: true, actions: { setSurface() {} }, useSidebarPref: pick => pick(pref),
+      useRoster: pick => pick(roster), useUi: pick => pick({ unread: {} }), useRegistry: pick => pick({}),
+      useSessions: pick => pick({ ids, byId }), useSwitchStatus: pick => pick(statuses), useUpdate: () => ({}),
+    })
+    const find = node => node?.props?.className === 'bt-return bt-return-agent' ? node : node?.props?.children?.flat(Infinity).map(find).find(Boolean)
+    return find(tree)
+  }
+  for (const pref of ['open', 'rail']) {
+    const button = render(pref)
+    assert.equal(button.props.children[1].props.children[0], '99+')
+    assert.match(button.props['aria-label'], /101$/)
+  }
+  statuses.clear()
+  assert.equal(render('open').props.children[1], null)
+})
+
 test('BrandName renders DK Bots', () => {
   const { BrandName } = page()
   const node = BrandName()

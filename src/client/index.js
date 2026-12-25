@@ -1031,7 +1031,7 @@ export function apply(ctx) {
   // Bot settings are drawn by Overlays, never by a replacement DSH settings store.
   // The desktop app has its own adapter; the plugin never receives native sections.
   const botSettings = Object.freeze({ ownWindow: false, botOnly: true })
-  const sidebarInject = () => ({ actions, hooks: { ...face().hooks, botCompletions } })
+  const sidebarInject = () => ({ actions, hooks: { ...face().hooks, switchStatus: sessionStatus.source } })
   const installShell = () => [
     () => installMotionRest(),
     installShortcuts,
@@ -1157,7 +1157,7 @@ export function apply(ctx) {
   ]
   // The return button belongs to neither group: it renders only in Agent mode.
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, 'return'), 'ds-bot: return styles')
-  ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), 'ds-bot: mode switch')
+  ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: () => ({ ...sidebarInject(), switchFromIcon }) }, BotReturn), 'ds-bot: mode switch')
 
   // The main view decides `plain`: a non-team Session keeps the Bot shell but
   // withdraws the conversation replacements, so the native dsh page shows.
