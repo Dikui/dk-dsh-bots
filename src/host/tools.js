@@ -16,6 +16,7 @@ import {
   evaluateTool,
   excludedMcpServersOf,
   hasBotOwnSkills,
+  hasMcpServerShorthand,
   inspectBotDshCapabilities,
   isAllowlistIsolation,
   isHardConflictTool,
@@ -24,6 +25,7 @@ import {
   matchesDshSelection,
   matchesToolPattern,
   normalizeDshAccess,
+  readBotToolDefs,
   sanitizeInlineText,
   validateDshAccessInput,
   WORKSPACE_TOOLS,
@@ -86,7 +88,10 @@ export function validateConfigProposalDshAccess(raw, opts = {}) {
   const candidate = raw.selected !== undefined && raw.mode === undefined
     ? { ...raw, mode: 'restrict' }
     : raw
-  const normalized = validateDshAccessInput(candidate, opts.rt ? { rt: opts.rt } : {})
+  const normalized = validateDshAccessInput(
+    candidate,
+    opts.rt ? { rt: opts.rt, ...(opts.toolDefs === undefined ? {} : { toolDefs: opts.toolDefs }) } : {},
+  )
   if (Array.isArray(normalized.selected)) {
     for (const entry of normalized.selected) {
       if (entry.startsWith('dsh:tool:')) {
@@ -2653,12 +2658,13 @@ export function install(rt) {
           if (unknownRequested.length > 0) {
             return `Could not propose config change: dshAccess.selected must contain exact DSH selections (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>). Unsupported: ${unknownRequested.join(', ')}.`
           }
+          const mcpToolDefs = hasMcpServerShorthand(rawAccess.selected) ? await readBotToolDefs(rt) : undefined
           const expandedIds = []
           const seenExpanded = new Set()
           for (const raw of rawAccess.selected) {
             const parsed = parseGrantId(raw)
             if (parsed.kind === 'mcp' && parsed.tool === undefined) {
-              const expanded = normalizeDshAccess({ mode: 'restrict', selected: [parsed.raw] }, { rt }).selected
+              const expanded = normalizeDshAccess({ mode: 'restrict', selected: [parsed.raw] }, { rt, ...(mcpToolDefs === undefined ? {} : { toolDefs: mcpToolDefs }) }).selected
               if (!Array.isArray(expanded) || expanded.length === 0) {
                 return `Could not propose config change: MCP server "${parsed.name}" has no live runtime tools available to approve right now.`
               }
@@ -2708,7 +2714,8 @@ export function install(rt) {
           // answer route refuses legacy dshAccess cards (bot/legacy-card). Only the
           // explicit selection-only path above can request capabilities.
           const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
-          const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess, { rt, current: currentAccess })
+          const mcpToolDefs = hasMcpServerShorthand(rawChanges.dshAccess) ? await readBotToolDefs(rt) : undefined
+          const nextAccess = validateConfigProposalDshAccess(rawChanges.dshAccess, { rt, current: currentAccess, ...(mcpToolDefs === undefined ? {} : { toolDefs: mcpToolDefs }) })
           diff.push({
             key: 'dshAccess',
             before: currentAccess,

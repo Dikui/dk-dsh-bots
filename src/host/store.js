@@ -13,7 +13,7 @@ import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-routes.js'
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
-import { bumpBotSessionEpochs, defaultTeamGlobalToolIds, matchesDshDeny, normalizeDshAccess, pendingDefaultToolIds, readBotToolDefs } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, defaultTeamGlobalToolIds, normalizeDshAccess, pendingDefaultToolIds, planDefaultToolDecisions, readBotToolDefs, withAllBotLocks } from './bot-access-policy.js'
 import { LEGACY_SHA256_RE, grantIdentity, isValidGlobalToolGrantValue, parseGrantId } from './grant-records.js'
 import { parseMcpToolServer } from './bot-mcp.js'
 
@@ -1285,93 +1285,58 @@ export function install(rt) {
     const live = new Set(defaultTeamGlobalToolIds(rt, defs))
     const defaults = pending.filter(id => live.has(id))
     if (!defaults.length) return
-    const library = state.capabilities
-    const nextGrants = { ...library.globalToolGrants }
+    const nextGrants = { ...state.capabilities.globalToolGrants }
     for (const id of defaults) {
       if (!Object.hasOwn(nextGrants, id)) nextGrants[id] = id
     }
-    const edits = []
-    const set = (target, key, value) => edits.push({ target, key, value, before: target[key] })
-    set(library, 'globalToolGrants', nextGrants)
-    const remaining = pending.filter(id => !live.has(id))
-    set(library, 'pendingDefaultToolIds', remaining)
-    const first = state.globalToolGrantsSeeded !== true
-    const legacyIds = new Set(Array.isArray(library.legacyDefaultBotIds) ? library.legacyDefaultBotIds : [])
-    if (legacyIds.size && !remaining.length) set(library, 'legacyDefaultBotIds', [])
-    if (first || legacyIds.size) migrateLegacyBotDefaults(set, defaults, first, legacyIds)
-    if (first) {
-      set(state, 'globalToolGrantsSeeded', true)
-      set(state, 'defaultDshToolsSeeded', true)
-    }
-    return {
-      apply() {
-        for (const { target, key, value } of edits) target[key] = value
-      },
-      rollback() {
-        for (const { target, key, before } of edits) {
-          if (before === undefined) delete target[key]
-          else target[key] = before
-        }
-      },
-    }
-  }
-
-  function migrateLegacyBotDefaults(set, defaults, first, legacyIds) {
-    const seededSet = new Set(defaults)
-    for (const [botId, bot] of Object.entries(state.bots)) {
-      const wasPerBotSeeded = legacyIds.has(botId)
-      if (!first && !wasPerBotSeeded) continue
-      if (!bot || typeof bot !== 'object' || Array.isArray(bot)) continue
-      const current = normalizeDshAccess(bot.dshAccess)
-      if (current.deny.includes('*')) continue
-      if (Array.isArray(current.selected)) {
-        const nextSelected = wasPerBotSeeded ? current.selected.filter(id => !seededSet.has(id)) : current.selected
-        const nextDeny = [...current.deny]
-        if (wasPerBotSeeded) {
-          for (const id of defaults) {
-            if (current.selected.includes(id)) continue
-            const name = id.startsWith('dsh:tool:') ? id.slice('dsh:tool:'.length) : ''
-            if (name && !matchesDshDeny(rt, name, current) && !nextDeny.includes(name)) {
-              nextDeny.push(name)
-            }
-          }
-        }
-        if (bot.dshAccess?.mode !== 'restrict' || nextSelected.length !== current.selected.length || nextDeny.length !== current.deny.length) {
-          set(bot, 'dshAccess', { mode: 'restrict', skills: current.skills, deny: nextDeny, allow: [], selected: nextSelected })
-        }
-        if (wasPerBotSeeded && Array.isArray(bot.grantRecords)) {
-          set(bot, 'grantRecords', bot.grantRecords.filter(record => !seededSet.has(record?.id)))
-        }
-      } else {
-        set(bot, 'dshAccess', { mode: 'restrict', skills: current.skills, deny: current.deny, allow: [], selected: [] })
-      }
-    }
+    return planDefaultToolDecisions(rt, { consumedIds: defaults, nextGlobalGrants: nextGrants })
   }
 
   let lateSeedTimer = null
+  let lateSeedRetryMs = 50
+  let lateSeedRetryAfterSave = false
+  let lateSeedInFlight = false
   let toolsChangedDuringLoad = false
   const seedLateDefaults = async () => {
     const epoch = lockEpoch
     const defs = await readBotToolDefs(rt)
     const seed = async commit => {
       if (stopped || epoch !== lockEpoch || readOnly() !== undefined) return
-      const update = planDefaultGlobalTools(defs)
-      if (!update) return
-      await commit(update)
-      bumpBotSessionEpochs(rt, Object.keys(state.bots), 'global-tool-grants-changed')
-      rt.reapplyToolMasks?.()
+      return withAllBotLocks(rt, async () => {
+        if (stopped || epoch !== lockEpoch || readOnly() !== undefined) return
+        const update = planDefaultGlobalTools(defs)
+        if (!update) return
+        lateSeedInFlight = true
+        try {
+          await commit(update)
+          lateSeedRetryMs = 50
+          lateSeedRetryAfterSave = false
+        } finally {
+          lateSeedInFlight = false
+        }
+        bumpBotSessionEpochs(rt, Object.keys(state.bots), 'global-tool-grants-changed')
+        rt.reapplyToolMasks?.()
+      })
     }
     // Serialize with manual decisions; the standalone store has no RPC queue.
     if (rt.commitTeamAvailability) return rt.commitTeamAvailability(seed)
     return seed(({ apply, rollback }) => save({ required: true, stage: () => { apply(); return rollback }, commit: apply }))
   }
-  const scheduleLateDefaultSeed = () => {
+  const scheduleLateDefaultSeed = (delayMs = 50) => {
     if (stopped || !storeReady || lateSeedTimer !== null || !pendingDefaultToolIds(state).length) return
     if (holder !== undefined || stuck !== undefined || readOnly() !== undefined) return
     lateSeedTimer = setTimeout(() => {
       lateSeedTimer = null
-      void seedLateDefaults().catch(error => warn('ds-bot: seeding global DSH tools failed: %s', error))
-    }, 50)
+      void seedLateDefaults().catch(error => {
+        warn('ds-bot: seeding global DSH tools failed: %s', error)
+        if (!stopped && pendingDefaultToolIds(state).length && readOnly() === undefined) {
+          lateSeedRetryAfterSave = true
+          const wait = lateSeedRetryMs
+          lateSeedRetryMs = Math.min(lateSeedRetryMs * 4, 2000)
+          scheduleLateDefaultSeed(wait)
+        }
+      })
+    }, delayMs)
     lateSeedTimer.unref?.()
   }
   const disposeLateSeedListener = ctx.on?.('tools/change', () => {
@@ -1885,6 +1850,13 @@ export function install(rt) {
         rt.capabilitiesStateSaved?.()
         for (const listener of savedListeners) {
           try { listener() } catch (error) { warn('ds-bot: saved listener failed: %s', error) }
+        }
+        if (lateSeedRetryAfterSave && !lateSeedInFlight && pendingDefaultToolIds(state).length) {
+          if (lateSeedTimer !== null) {
+            clearTimeout(lateSeedTimer)
+            lateSeedTimer = null
+          }
+          scheduleLateDefaultSeed(10)
         }
         if (flushError !== undefined) {
           if (requireDurable === true) {

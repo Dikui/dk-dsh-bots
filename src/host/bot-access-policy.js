@@ -233,7 +233,15 @@ function parseSelectedId(raw) {
   return undefined
 }
 
-function cleanSelectedList(list, { rt } = {}) {
+export function hasMcpServerShorthand(raw) {
+  const list = Array.isArray(raw) ? raw : raw?.selected
+  return Array.isArray(list) && list.some((item) => {
+    const parsed = parseSelectedId(item)
+    return parsed?.kind === 'mcp' && parsed.runtimeToolName === undefined
+  })
+}
+
+function cleanSelectedList(list, { rt, toolDefs } = {}) {
   if (!Array.isArray(list)) return []
   const out = []
   const seen = new Set()
@@ -244,7 +252,12 @@ function cleanSelectedList(list, { rt } = {}) {
   }
   // Only a live runtime can snapshot an MCP server's currently registered
   // tools. Pure normalization keeps the shorthand, which grants nothing.
-  const liveMcpTools = rt ? listDshMcpServerTools(rt) : undefined
+  // Never fall back to the unrestricted host root when presets are active.
+  const liveMcpTools = Array.isArray(toolDefs)
+    ? listDshMcpServerTools(rt, toolDefs)
+    : rt
+      ? (typeof serviceOf(rt?.ctx, 'agentPresets')?.acquireScope === 'function' ? new Map() : listDshMcpServerTools(rt))
+      : undefined
   for (const item of list) {
     const parsed = parseSelectedId(item)
     if (!parsed) continue
@@ -327,13 +340,17 @@ export function pendingDefaultToolIds(state) {
 }
 
 /** Live non-paused, non-conflict, non-managed default DSH tool IDs for the team allowlist seed. */
-export function defaultTeamGlobalToolIds(rt, defs = readHostToolDefs(rt)) {
+export function defaultTeamGlobalToolIds(rt, defs = readHostToolDefs(rt), { disabledTools } = {}) {
   const teamToolNames = new Set(
     (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
       .map(def => def?.name)
       .filter(name => typeof name === 'string' && name !== ''),
   )
-  const paused = teamDisabledToolsOf(rt)
+  const paused = disabledTools instanceof Set
+    ? disabledTools
+    : Array.isArray(disabledTools)
+      ? new Set(disabledTools)
+      : teamDisabledToolsOf(rt)
   const liveNames = []
   for (const def of defs) {
     const name = def?.name
@@ -346,6 +363,107 @@ export function defaultTeamGlobalToolIds(rt, defs = readHostToolDefs(rt)) {
     liveNames.push(name)
   }
   return defaultNewBotSelectedIds(liveNames)
+}
+
+// Serialize team-wide default tool decisions/migrations with per-Bot updates
+// using a fixed lock order (team availability -> sorted bot IDs).
+export async function withAllBotLocks(rt, fn) {
+  if (typeof rt?.withBotLock !== 'function') return fn()
+  const seen = new Set()
+  const acquireNext = async () => {
+    const nextId = Object.keys(rt?.state?.bots ?? {})
+      .filter(id => !seen.has(id))
+      .sort()[0]
+    if (nextId === undefined) return fn()
+    seen.add(nextId)
+    return rt.withBotLock(nextId, acquireNext)
+  }
+  return acquireNext()
+}
+
+// Consume default tools once, persist optional team allowlist/extra edits, and
+// migrate legacy Bots atomically with dshAccessRevision bumps.
+export function planDefaultToolDecisions(rt, { consumedIds = [], nextGlobalGrants, extraEdits = [] } = {}) {
+  const state = rt.state
+  const library = state.capabilities
+  const pending = pendingDefaultToolIds(state)
+  const consumedSet = new Set(consumedIds)
+  const consumed = pending.filter(id => consumedSet.has(id))
+  const edits = []
+  const set = (target, key, value) => edits.push({
+    target,
+    key,
+    value,
+    had: Object.hasOwn(target, key),
+    before: target[key],
+  })
+  for (const edit of extraEdits) set(edit.target, edit.key, edit.value)
+  if (nextGlobalGrants !== undefined) set(library, 'globalToolGrants', nextGlobalGrants)
+  const first = consumed.length > 0 && state.globalToolGrantsSeeded !== true
+  const legacyIds = new Set(Array.isArray(library.legacyDefaultBotIds) ? library.legacyDefaultBotIds : [])
+  if (consumed.length > 0) {
+    const remaining = pending.filter(id => !consumedSet.has(id))
+    set(library, 'pendingDefaultToolIds', remaining)
+    if (legacyIds.size && !remaining.length) set(library, 'legacyDefaultBotIds', [])
+    if (first || legacyIds.size) {
+      for (const [botId, bot] of Object.entries(state.bots ?? {})) {
+        const wasPerBotSeeded = legacyIds.has(botId)
+        if (!first && !wasPerBotSeeded) continue
+        if (!bot || typeof bot !== 'object' || Array.isArray(bot)) continue
+        const current = normalizeDshAccess(bot.dshAccess)
+        if (current.deny.includes('*')) continue
+        let changed = false
+        if (Array.isArray(current.selected)) {
+          const nextSelected = wasPerBotSeeded ? current.selected.filter(id => !consumedSet.has(id)) : current.selected
+          const nextDeny = [...current.deny]
+          if (wasPerBotSeeded) {
+            for (const id of consumed) {
+              if (current.selected.includes(id)) continue
+              const name = id.startsWith('dsh:tool:') ? id.slice('dsh:tool:'.length) : ''
+              if (name && !matchesDshDeny(rt, name, current) && !nextDeny.includes(name)) {
+                nextDeny.push(name)
+              }
+            }
+          }
+          if (bot.dshAccess?.mode !== 'restrict' || nextSelected.length !== current.selected.length || nextDeny.length !== current.deny.length) {
+            set(bot, 'dshAccess', { mode: 'restrict', skills: current.skills, deny: nextDeny, allow: [], selected: nextSelected })
+            changed = true
+          }
+          if (wasPerBotSeeded && Array.isArray(bot.grantRecords)) {
+            const nextRecords = bot.grantRecords.filter(record => !consumedSet.has(record?.id))
+            if (nextRecords.length !== bot.grantRecords.length) {
+              set(bot, 'grantRecords', nextRecords)
+              changed = true
+            }
+          }
+        } else {
+          set(bot, 'dshAccess', { mode: 'restrict', skills: current.skills, deny: current.deny, allow: [], selected: [] })
+          changed = true
+        }
+        if (changed) {
+          const prevRev = Number.isInteger(bot.dshAccessRevision) && bot.dshAccessRevision >= 0 ? bot.dshAccessRevision : 0
+          set(bot, 'dshAccessRevision', prevRev + 1)
+        }
+      }
+    }
+    if (first) {
+      set(state, 'globalToolGrantsSeeded', true)
+      set(state, 'defaultDshToolsSeeded', true)
+    }
+  }
+  if (!edits.length) return undefined
+  return {
+    apply() {
+      for (const { target, key, value } of edits) target[key] = value
+    },
+    rollback() {
+      for (let i = edits.length - 1; i >= 0; i--) {
+        const { target, key, had, before } = edits[i]
+        if (!had) delete target[key]
+        else target[key] = before
+      }
+    },
+  }
 }
 
 /** Default `dshAccess` for a newly created Bot (inherits `state.capabilities.globalToolGrants` dynamically). */

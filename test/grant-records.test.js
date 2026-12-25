@@ -746,3 +746,153 @@ test('proposeAccessApproval skips inherited globalToolGrants for normal Bots and
   assert.equal(edge.ok, false)
   assert.match(edge.message, /denied/i)
 })
+
+test('late default migration bumps dshAccessRevision and serializes with concurrent updateBot', async (t) => {
+  const homeA = mkdtempSync(join(tmpdir(), 'ds-bot-rev-bump-'))
+  t.after(() => rmSync(homeA, { recursive: true, force: true, maxRetries: 5 }))
+  const teamA = structuredClone(TEAM)
+  teamA.defaultDshToolsSeeded = true
+  teamA.bots.m1.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:tool:read'] }
+  teamA.bots.m1.dshAccessRevision = 0
+  writeFileSync(join(homeA, 'state.json'), JSON.stringify(teamA))
+
+  const runA = startAt(homeA, { tools: [] })
+  t.after(runA.stop)
+  await runA.rt.load()
+  assert.equal(runA.rt.botOf('m1').dshAccessRevision, 0)
+
+  runA.setLiveTools([{ name: 'bash', description: 'Bash' }])
+  await runA.emitToolsChange()
+  await t.waitFor(() => assert.equal(runA.rt.state.capabilities.globalToolGrants?.['dsh:tool:bash'], 'dsh:tool:bash'))
+  assert.deepEqual(runA.rt.botOf('m1').dshAccess.deny, ['bash'])
+  assert.equal(runA.rt.botOf('m1').dshAccessRevision, 1)
+
+  await assert.rejects(
+    runA.rt.updateBot('m1', {
+      dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: [] },
+      dshAccessExpectedRevision: 0,
+    }),
+    /changed since it was loaded/i,
+  )
+  assert.deepEqual(runA.rt.botOf('m1').dshAccess.deny, ['bash'])
+
+  const homeB = mkdtempSync(join(tmpdir(), 'ds-bot-concurrent-seed-'))
+  t.after(() => rmSync(homeB, { recursive: true, force: true, maxRetries: 5 }))
+  const teamB = structuredClone(TEAM)
+  teamB.defaultDshToolsSeeded = true
+  teamB.bots.m1.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:tool:read'] }
+  teamB.bots.m1.dshAccessRevision = 0
+  writeFileSync(join(homeB, 'state.json'), JSON.stringify(teamB))
+
+  const runB = startAt(homeB, { tools: [] })
+  t.after(runB.stop)
+  await runB.rt.load()
+  const origSave = runB.rt.save
+  let firstSave = true
+  runB.rt.save = async (...args) => {
+    if (firstSave) {
+      firstSave = false
+      await new Promise(resolve => setTimeout(resolve, 120))
+    }
+    return origSave(...args)
+  }
+  const updatePromise = runB.rt.updateBot('m1', {
+    dshAccess: { mode: 'restrict', skills: false, allow: [], deny: ['grep'], selected: ['dsh:tool:read'] },
+  })
+  await new Promise(resolve => setTimeout(resolve, 10))
+  runB.setLiveTools([{ name: 'bash', description: 'Bash' }])
+  await runB.emitToolsChange()
+  await updatePromise
+  await t.waitFor(() => assert.equal(runB.rt.state.capabilities.globalToolGrants?.['dsh:tool:bash'], 'dsh:tool:bash'))
+  assert.equal(runB.rt.botOf('m1').dshAccess.skills, false)
+  assert.ok(runB.rt.botOf('m1').dshAccess.deny.includes('grep'))
+  assert.ok(runB.rt.botOf('m1').dshAccess.deny.includes('bash'))
+  assert.equal(runB.rt.botOf('m1').dshAccessRevision, 2)
+})
+
+test('manual team allowlist decisions before default registration migrate legacy Bots', async (t) => {
+  const homeA = mkdtempSync(join(tmpdir(), 'ds-bot-early-revoke-'))
+  t.after(() => rmSync(homeA, { recursive: true, force: true, maxRetries: 5 }))
+  const teamA = structuredClone(TEAM)
+  teamA.defaultDshToolsSeeded = true
+  teamA.bots.m1.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:tool:read', 'dsh:tool:bash'] }
+  teamA.bots.m1.grantRecords = [
+    { id: 'dsh:tool:read', kind: 'tool', identity: 'dsh:tool:read', grantVersion: 1, approvedAt: 1 },
+    { id: 'dsh:tool:bash', kind: 'tool', identity: 'dsh:tool:bash', grantVersion: 1, approvedAt: 1 },
+  ]
+  teamA.bots.m1.dshAccessRevision = 0
+  writeFileSync(join(homeA, 'state.json'), JSON.stringify(teamA))
+
+  const runA = startAt(homeA, { tools: [] })
+  t.after(runA.stop)
+  await runA.rt.load()
+  await runA.call('team-capability-allowlist', { id: 'dsh:tool:bash', enabled: false })
+  assert.deepEqual(runA.rt.botOf('m1').dshAccess.selected, ['dsh:tool:read'])
+  assert.deepEqual(runA.rt.botOf('m1').grantRecords.map(r => r.id), ['dsh:tool:read'])
+  assert.equal(runA.rt.botOf('m1').dshAccessRevision, 1)
+  runA.setLiveTools([{ name: 'bash', description: 'Bash' }])
+  await runA.emitToolsChange()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(runA.rt.state.capabilities.globalToolGrants?.['dsh:tool:bash'], undefined)
+  assert.equal(evaluateTool(runA.rt, 'm1', 'bash').allow, false)
+
+  const homeB = mkdtempSync(join(tmpdir(), 'ds-bot-early-grant-'))
+  t.after(() => rmSync(homeB, { recursive: true, force: true, maxRetries: 5 }))
+  const teamB = structuredClone(TEAM)
+  teamB.defaultDshToolsSeeded = true
+  teamB.bots.m1.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:tool:read'] }
+  teamB.bots.m1.dshAccessRevision = 0
+  writeFileSync(join(homeB, 'state.json'), JSON.stringify(teamB))
+
+  const runB = startAt(homeB, { tools: [] })
+  t.after(runB.stop)
+  await runB.rt.load()
+  runB.setLiveTools([{ name: 'bash', description: 'Bash' }])
+  await runB.call('team-capability-allowlist', { id: 'dsh:tool:bash', enabled: true, confirmed: true, identity: 'dsh:tool:bash' })
+  assert.equal(runB.rt.state.capabilities.globalToolGrants['dsh:tool:bash'], 'dsh:tool:bash')
+  assert.ok(runB.rt.botOf('m1').dshAccess.deny.includes('bash'))
+  assert.equal(runB.rt.botOf('m1').dshAccessRevision, 1)
+  assert.equal(evaluateTool(runB.rt, 'm1', 'bash').allow, false)
+})
+
+test('unpausing a startup-paused default tool seeds it atomically, and failed late seeding retries', async (t) => {
+  const homeA = mkdtempSync(join(tmpdir(), 'ds-bot-unpause-seed-'))
+  t.after(() => rmSync(homeA, { recursive: true, force: true, maxRetries: 5 }))
+  const teamA = structuredClone(TEAM)
+  teamA.capabilities = { items: {}, disabledTools: ['bash'] }
+  writeFileSync(join(homeA, 'state.json'), JSON.stringify(teamA))
+
+  const runA = startAt(homeA, { tools: [{ name: 'bash', description: 'Bash' }] })
+  t.after(runA.stop)
+  await runA.rt.load()
+  assert.equal(runA.rt.state.capabilities.globalToolGrants?.['dsh:tool:bash'], undefined)
+  assert.ok(!runA.rt.state.capabilities.pendingDefaultToolIds || runA.rt.state.capabilities.pendingDefaultToolIds.includes('dsh:tool:bash'))
+  await runA.call('team-capability-availability', { kind: 'tool', name: 'bash', enabled: true })
+  assert.equal(runA.state().capabilities.disabledTools.includes('bash'), false)
+  assert.equal(runA.state().capabilities.globalToolGrants['dsh:tool:bash'], 'dsh:tool:bash')
+  assert.equal(evaluateTool(runA.rt, 'm1', 'bash').allow, true)
+
+  const homeB = mkdtempSync(join(tmpdir(), 'ds-bot-seed-retry-'))
+  t.after(() => rmSync(homeB, { recursive: true, force: true, maxRetries: 5 }))
+  writeFileSync(join(homeB, 'state.json'), JSON.stringify(TEAM))
+
+  const runB = startAt(homeB, { tools: [] })
+  t.after(runB.stop)
+  await runB.rt.load()
+  const origSave = runB.rt.save
+  let failedOnce = false
+  let failSave = true
+  runB.rt.save = async (...args) => {
+    if (failSave) {
+      failSave = false
+      failedOnce = true
+      throw new Error('injected transient save failure')
+    }
+    return origSave(...args)
+  }
+  runB.setLiveTools([{ name: 'bash', description: 'Bash' }])
+  await runB.emitToolsChange()
+  await t.waitFor(() => assert.equal(failedOnce, true))
+  assert.equal(runB.rt.state.capabilities.globalToolGrants?.['dsh:tool:bash'], undefined)
+  await t.waitFor(() => assert.equal(runB.state().capabilities?.globalToolGrants?.['dsh:tool:bash'], 'dsh:tool:bash'), { timeout: 1500 })
+})

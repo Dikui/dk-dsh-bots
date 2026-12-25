@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import Tools from '@deepseek-ai/dsh-tools'
-import { inspectBotDshCapabilities, isLiveDshCapability } from '../src/host/bot-access-policy.js'
+import { inspectBotDshCapabilities, isLiveDshCapability, normalizeDshAccess, readBotToolDefs } from '../src/host/bot-access-policy.js'
 import { buildTeamCapabilities } from '../src/host/team-capabilities.js'
 import { teamAvailabilityRoutes } from '../src/host/team-availability.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
@@ -226,4 +226,69 @@ test('missing, broken, or incompatible standard presets never probe improperly o
   await incompatible.rt.load()
   assert.deepEqual(incompatible.probes, ['standard'])
   assert.equal(incompatible.rt.state.capabilities.globalToolGrants, undefined)
+})
+
+test('MCP server shorthand expands from Standard scope and excludes root-only restricted tools', async t => {
+  const { rt, register, agent, preset } = await setup(t)
+  register('mcp__docs__hidden', rt.ctx)
+  preset.ctx.get('tools').restrict({ deny: ['mcp__docs__hidden'] })
+  register('mcp__docs__search')
+  await rt.load()
+  assert.deepEqual(normalizeDshAccess({ mode: 'restrict', selected: ['dsh:mcp:docs'] }, { rt }).selected, [])
+  assert.deepEqual(
+    normalizeDshAccess({ mode: 'restrict', selected: ['dsh:mcp:docs'] }, { rt, toolDefs: await readBotToolDefs(rt) }).selected,
+    ['dsh:mcp:docs:mcp__docs__search'],
+  )
+  installTools(rt)
+  const propose = rt.teamTools.find(tool => tool.name === 'propose_bot_config')
+  const proposed = await propose.execute(
+    { reason: 'Read docs', changes: { dshAccess: { mode: 'restrict', selected: ['dsh:mcp:docs'] } } },
+    { agent, callId: 'mcp-shorthand-1' },
+  )
+  assert.doesNotMatch(String(proposed), /mcp__docs__hidden/)
+  const proposals = rt.state.configProposals?.b ?? []
+  assert.deepEqual(proposals[0]?.accessItems?.map(item => item.capability), ['dsh:mcp:docs:mcp__docs__search'])
+
+  const { createRuntime } = await import('../index.js')
+  const home = mkdtempSync(join(tmpdir(), 'bots-mcp-update-'))
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    mainBotIds: ['b'],
+    bots: { b: { id: 'b', sessionId: 'b', name: 'Bot', role: 'Helper', model: 'deepseek/v4', createdAt: 1,
+      dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } } },
+    capabilities: { items: {} },
+  }))
+  const fullCtx = new Context()
+  fullCtx.provide('systemPrompt', { tools: () => () => {}, section: () => () => {} })
+  await fullCtx.plugin(Tools)
+  await fullCtx.plugin(native)
+  const pKey = {}
+  const pScope = createScope(fullCtx, pKey)
+  fullCtx.provide('agentPresets', {
+    list: async () => [{ id: 'standard' }],
+    acquireScope: async id => {
+      if (id !== 'standard') throw new Error('Unknown preset')
+      return { key: pKey, async [Symbol.asyncDispose]() {} }
+    },
+  })
+  fullCtx.provide('connection', { fetch: { register: () => () => {} } })
+  fullCtx.provide('llm', { listProviders: () => [], listModels: async () => [], resolveModelInfo: async () => ({}) })
+  fullCtx.provide('workspaceRegistry', { archiveSession: async () => {} })
+  fullCtx.provide('sessionController', { create: async () => ({ sessionId: 'x' }), resolveAgent: async () => ({ agent: { session: { id: 'b', seq: 1 } } }), selectModel: async () => {} })
+  fullCtx.provide('sessionTitle', { rename: async () => {} })
+  fullCtx.provide('sessions', { flush: async () => {} })
+  fullCtx.get('tools').register({ name: 'mcp__docs__hidden', description: 'hidden',
+    parameters: { type: 'object', properties: {} }, output, execute: async () => 'hidden' })
+  pScope.ctx.get('tools').restrict({ deny: ['mcp__docs__hidden'] })
+  pScope.ctx.get('tools').register({ name: 'mcp__docs__search', description: 'search',
+    parameters: { type: 'object', properties: {} }, output, execute: async () => 'search' })
+  const fullRt = createRuntime(fullCtx, { home })
+  t.after(async () => {
+    await pScope.dispose()
+    await fullCtx.fiber.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  await fullRt.load()
+  const updated = await fullRt.updateBot('b', { dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:mcp:docs'] } })
+  assert.deepEqual(updated.dshAccess.selected, ['dsh:mcp:docs:mcp__docs__search'])
 })
