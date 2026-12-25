@@ -34,6 +34,7 @@ export const DREAM_MIN_TURNS = 20
 export const DREAM_MIN_COMPACTIONS = 3
 export const LOCK_STALE_MS = 60 * 60 * 1000
 export const MAX_DREAM_BACKUPS = 5
+export const MAX_MEMORY_SOURCES = 32
 export const INDEX_FILE = 'MEMORY.md'
 export const LOCK_FILE = '.consolidation-lock'
 export const META_FILE = '.memory-meta.json'
@@ -88,6 +89,40 @@ export function sanitizeWorkspaceTag(raw) {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 64)
+}
+
+const MEMORY_SOURCE_TOKEN_RE = /^[A-Za-z0-9._:@/-]{1,96}$/
+
+export function sanitizeMemorySources(raw) {
+  let items = []
+  if (Array.isArray(raw)) {
+    items = raw
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return []
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        items = Array.isArray(parsed) ? parsed : []
+      } catch {
+        items = trimmed.split(',')
+      }
+    } else {
+      items = trimmed.split(',')
+    }
+  } else {
+    return []
+  }
+  const seen = new Set()
+  const out = []
+  for (const item of items) {
+    if (typeof item !== 'string') continue
+    const clean = item.trim()
+    if (!clean || !MEMORY_SOURCE_TOKEN_RE.test(clean) || seen.has(clean)) continue
+    seen.add(clean)
+    out.push(clean)
+  }
+  return out.length > MAX_MEMORY_SOURCES ? out.slice(-MAX_MEMORY_SOURCES) : out
 }
 
 export function isGenericTypeFilename(filename) {
@@ -233,6 +268,7 @@ export function parseFrontmatter(raw, fallbackFile = 'note.md', fallbackModified
   const modified = new Date(modifiedMs).toISOString()
   const pinned = String(fields.pinned ?? '').trim().toLowerCase() === 'true'
   const workspace = sanitizeWorkspaceTag(fields.workspace)
+  const sources = sanitizeMemorySources(fields.sources)
 
   return {
     name,
@@ -242,12 +278,13 @@ export function parseFrontmatter(raw, fallbackFile = 'note.md', fallbackModified
     modifiedMs,
     pinned,
     workspace,
+    sources,
     content,
     hasFrontmatter,
   }
 }
 
-export function serializeMemory({ name, description, type, modified, pinned = false, workspace = '', content }) {
+export function serializeMemory({ name, description, type, modified, pinned = false, workspace = '', sources = [], content }) {
   if (!MEMORY_TYPES.includes(type)) {
     throw codedError('INVALID_TYPE', `Invalid memory type: ${type}`)
   }
@@ -259,6 +296,7 @@ export function serializeMemory({ name, description, type, modified, pinned = fa
   const cleanDesc =
     String(description ?? '').replace(/\r?\n+/g, ' ').trim() || firstNonEmptyLine(cleanContent)
   const cleanWorkspace = sanitizeWorkspaceTag(workspace)
+  const cleanSources = sanitizeMemorySources(sources)
   const parsedMs =
     typeof modified === 'number'
       ? (Number.isFinite(modified) ? modified : Number.NaN)
@@ -276,6 +314,7 @@ export function serializeMemory({ name, description, type, modified, pinned = fa
     `type: ${type}`,
     `modified: ${isoModified}`,
     ...(cleanWorkspace ? [`workspace: ${formatYamlScalar(cleanWorkspace)}`] : []),
+    ...(cleanSources.length > 0 ? [`sources: ${formatYamlScalar(cleanSources.join(', '))}`] : []),
     ...(pinned === true ? ['pinned: true'] : []),
     '---',
   ]
@@ -423,6 +462,7 @@ export function scanMemoryFiles(dataDir, scopeKey, { nowMs = Date.now(), storage
       modifiedMs: parsed.modifiedMs,
       pinned: parsed.pinned,
       workspace: parsed.workspace || '',
+      sources: parsed.sources,
       ageDays: freshness.ageDays,
       stale: freshness.stale,
       staleWarning: freshness.warning,
@@ -462,6 +502,7 @@ export function readMemoryFile(dataDir, scopeKey, file, { nowMs = Date.now(), st
     modifiedMs: parsed.modifiedMs,
     pinned: parsed.pinned,
     workspace: parsed.workspace || '',
+    sources: parsed.sources,
     ageDays: freshness.ageDays,
     stale: freshness.stale,
     staleWarning: freshness.warning,
@@ -497,34 +538,49 @@ export function readMemoryIndex(dataDir, scopeKey, { storageDir } = {}) {
   }
 }
 
+function existingRecordHasSecret(filename, parsed, extraSecretCheck) {
+  const combined = `${filename ?? ''}\n${parsed?.workspace ?? ''}\n${parsed?.name ?? ''}\n${parsed?.description ?? ''}\n${parsed?.content ?? ''}`
+  if (containsSecret(combined)) return true
+  if (typeof extraSecretCheck === 'function') {
+    try {
+      if (extraSecretCheck(combined) === true) return true
+    } catch {
+      return true
+    }
+  }
+  return false
+}
+
 export function writeMemoryFile(
   dataDir,
   scopeKey,
-  { file, name, description, type = 'project', content, modified, pinned, workspace },
+  { file, name, description, type = 'project', content, modified, pinned, workspace, sources, replaceSources = false },
   { nowMs = Date.now(), label, rootPath, storageDir, protectPinned = false, extraSecretCheck, defaultWorkspace = '' } = {},
 ) {
-  const combined = `${name ?? ''}\n${description ?? ''}\n${content ?? ''}`
-  if (containsSecret(combined) || (typeof extraSecretCheck === 'function' && extraSecretCheck(combined) === true)) {
-    throw codedError('SECRET_DETECTED', 'Refusing to store secrets or credentials in memory')
-  }
   const filename = resolveTargetMemoryFile(dataDir, scopeKey, { file, name, type, storageDir })
   const dir = resolveScopeMemoryDir(dataDir, scopeKey, storageDir)
   const targetPath = join(dir, filename)
   const existed = existsSync(targetPath)
   let existingPinned = false
+  let existingProtected = false
   let existingWorkspace = ''
+  let existingSources = []
   if (existed) {
     try {
       const existingParsed = parseFrontmatter(readFileSync(targetPath, 'utf8'), filename)
       existingPinned = existingParsed.pinned === true
+      existingProtected = existingPinned || (protectPinned && existingRecordHasSecret(filename, existingParsed, extraSecretCheck))
       existingWorkspace = existingParsed.workspace || ''
+      existingSources = Array.isArray(existingParsed.sources) ? existingParsed.sources : []
     } catch {
       existingPinned = false
+      existingProtected = false
       existingWorkspace = ''
+      existingSources = []
     }
   }
-  if (existingPinned && protectPinned) {
-    throw codedError('PINNED_MEMORY', `Refusing to modify pinned memory file: ${filename}`)
+  if (existingProtected && protectPinned) {
+    throw codedError('PINNED_MEMORY', `Refusing to modify pinned or protected memory file: ${filename}`)
   }
   const nextPinned = pinned === undefined ? existingPinned : Boolean(pinned)
   const nextWorkspace =
@@ -535,6 +591,23 @@ export function writeMemoryFile(
         : type === 'project'
           ? sanitizeWorkspaceTag(defaultWorkspace)
           : ''
+  const combined = `${filename}\n${workspace ?? ''}\n${nextWorkspace}\n${name ?? ''}\n${description ?? ''}\n${content ?? ''}`
+  let extraHit = false
+  if (typeof extraSecretCheck === 'function') {
+    try {
+      extraHit = extraSecretCheck(combined) === true
+    } catch {
+      extraHit = true
+    }
+  }
+  if (containsSecret(combined) || extraHit) {
+    throw codedError('SECRET_DETECTED', 'Refusing to store secrets or credentials in memory')
+  }
+  const nextSources = replaceSources === true
+    ? sanitizeMemorySources(sources)
+    : sources !== undefined
+      ? sanitizeMemorySources([...existingSources, ...(Array.isArray(sources) ? sources : [sources])])
+      : existingSources
   const isoModified =
     modified !== undefined && modified !== null
       ? modified
@@ -546,6 +619,7 @@ export function writeMemoryFile(
     modified: isoModified,
     pinned: nextPinned,
     workspace: nextWorkspace,
+    sources: nextSources,
     content,
   })
   if (typeof storageDir === 'string' && storageDir.trim()) {
@@ -562,7 +636,7 @@ export function deleteMemoryFile(
   dataDir,
   scopeKey,
   file,
-  { nowMs = Date.now(), archive = false, storageDir, protectPinned = false } = {},
+  { nowMs = Date.now(), archive = false, storageDir, protectPinned = false, extraSecretCheck } = {},
 ) {
   const filename = sanitizeMemoryFile(file)
   const dir = resolveScopeMemoryDir(dataDir, scopeKey, storageDir)
@@ -572,8 +646,8 @@ export function deleteMemoryFile(
   const raw = readFileSync(filePath, 'utf8')
   if (protectPinned) {
     const parsed = parseFrontmatter(raw, filename)
-    if (parsed.pinned === true) {
-      throw codedError('PINNED_MEMORY', `Refusing to delete pinned memory file: ${filename}`)
+    if (parsed.pinned === true || existingRecordHasSecret(filename, parsed, extraSecretCheck)) {
+      throw codedError('PINNED_MEMORY', `Refusing to delete pinned or protected memory file: ${filename}`)
     }
   }
 
@@ -610,6 +684,7 @@ export function setMemoryPinned(
     modified: new Date(nowMs).toISOString(),
     pinned: Boolean(pinned),
     workspace: existing.workspace || '',
+    sources: existing.sources || [],
     content: existing.content,
   })
   atomicWriteFile(join(dir, existing.file), serialized)

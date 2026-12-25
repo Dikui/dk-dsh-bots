@@ -155,6 +155,9 @@ var init_zh = __esm({
       "Awaiting approval": "待审批",
       "New skill": "新建技能",
       "Skill update": "技能更新",
+      "Team memory update": "全队记忆更新",
+      "Corroborated across {bots}": "由 {bots} 在独立任务中共同验证",
+      "Also enable for teammates": "同时启用给队友",
       "AGENTS.md update": "AGENTS.md 更新",
       "Approve": "批准",
       "Permission": "权限",
@@ -2590,6 +2593,9 @@ var init_ja = __esm({
       "Awaiting approval": "承認待ち",
       "New skill": "新規スキル",
       "Skill update": "スキルの更新",
+      "Team memory update": "チームメモリの更新",
+      "Corroborated across {bots}": "{bots} で共通して確認",
+      "Also enable for teammates": "チームメイトにも有効化",
       "AGENTS.md update": "AGENTS.md の更新",
       "Approve": "承認",
       "Permission": "権限",
@@ -5358,6 +5364,9 @@ var init_ko = __esm({
       "Awaiting approval": "승인 대기 중",
       "New skill": "새 스킬",
       "Skill update": "스킬 업데이트",
+      "Team memory update": "팀 메모리 업데이트",
+      "Corroborated across {bots}": "{bots}에서 공통 확인",
+      "Also enable for teammates": "팀원에게도 활성화",
       "AGENTS.md update": "AGENTS.md 업데이트",
       "Approve": "승인",
       "Permission": "권한",
@@ -8171,6 +8180,9 @@ var init_es = __esm({
       "Awaiting approval": "Pendiente de aprobación",
       "New skill": "Nueva habilidad",
       "Skill update": "Actualización de habilidad",
+      "Team memory update": "Actualización de memoria del equipo",
+      "Corroborated across {bots}": "Confirmado por {bots}",
+      "Also enable for teammates": "Activar también para compañeros",
       "AGENTS.md update": "Actualización de AGENTS.md",
       "Approve": "Aprobar",
       "Permission": "Permiso",
@@ -10984,6 +10996,9 @@ var init_fr = __esm({
       "Awaiting approval": "En attente d’approbation",
       "New skill": "Nouvelle compétence",
       "Skill update": "Mise à jour de compétence",
+      "Team memory update": "Mise à jour de la mémoire d’équipe",
+      "Corroborated across {bots}": "Confirmé par {bots}",
+      "Also enable for teammates": "Activer aussi pour les coéquipiers",
       "AGENTS.md update": "Mise à jour de AGENTS.md",
       "Approve": "Approuver",
       "Permission": "Permission",
@@ -13752,6 +13767,9 @@ var init_de = __esm({
       "Awaiting approval": "Wartet auf Genehmigung",
       "New skill": "Neuer Skill",
       "Skill update": "Skill-Aktualisierung",
+      "Team memory update": "Team-Speicher-Aktualisierung",
+      "Corroborated across {bots}": "Bestätigt durch {bots}",
+      "Also enable for teammates": "Auch für Teamkollegen aktivieren",
       "AGENTS.md update": "AGENTS.md-Aktualisierung",
       "Approve": "Genehmigen",
       "Permission": "Berechtigung",
@@ -28105,7 +28123,11 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     answerView: (sessionId, viewId, action, values) => after(call2("view-reply", { sessionId: partFor(sessionId), viewId, action, values })),
     dismissView: (sessionId) => after(call2("dismiss-view", { sessionId: partFor(sessionId) })),
     answerApproval: (id, choice) => after(call2("approval-answer", { id, choice })),
-    learningAnswer: (id, approve) => after(call2("learning-answer", { id, approve })),
+    learningAnswer: (id, approve, options) => after(call2("learning-answer", {
+      id,
+      approve,
+      ...Array.isArray(options?.targetBotIds) && options.targetBotIds.length > 0 ? { targetBotIds: options.targetBotIds } : {}
+    })),
     configProposalAnswer: (id, approve, options = {}) => after(call2("bot-config-proposal-answer", {
       id,
       approve,
@@ -32045,6 +32067,12 @@ body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-s
 .bt-learning-kind{flex:none;font-size:14px;line-height:20px;font-weight:600}
 .bt-learning-sum{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-learning-island-panel .bt-island-panel-body{gap:8px}
+.bt-learning-corroborated{margin:4px 0 0;font-size:12px;line-height:17px;color:var(--bt-ink-3)}
+.bt-learning-share{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--bt-line)}
+.bt-learning-share-label{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
+.bt-learning-share-list{display:flex;flex-wrap:wrap;gap:8px 12px}
+.bt-learning-share-option{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink);cursor:pointer}
+.bt-learning-share-option input{margin:0;accent-color:var(--bt-accent)}
 `;
 var CONVERSATION_CSS = `
 .bt-message-jump{outline:2px solid var(--bt-accent);outline-offset:2px;border-radius:8px}
@@ -66810,16 +66838,30 @@ function lineDiff(before, after) {
   rows2.push(...b2.slice(offset).map((line, index) => ({ kind: "same", line, number: offset + index + 1 })));
   return rows2;
 }
-function ProposalCard({ proposal, actions, inline = false, readOnly = false }) {
+function ProposalCard({ proposal, roster, actions, inline = false, readOnly = false }) {
   const outcome = proposal.outcome;
   const [open, setOpen] = (0, import_react57.useState)(false);
+  const [selectedBots, setSelectedBots] = (0, import_react57.useState)([]);
   const titleId = (0, import_react57.useId)();
-  const { busy, error, run: runAnswer } = useCardAction(
-    (approve) => actions.learningAnswer(proposal.id, approve),
-    { readOnly }
-  );
   const update = proposal.action === "update";
   const agents = proposal.kind === "agents";
+  const teamMemory = proposal.kind === "team-memory";
+  const shareCandidates = (0, import_react57.useMemo)(() => {
+    if (outcome || agents || teamMemory) return [];
+    const source = Array.isArray(roster?.bots) ? roster.bots : Array.isArray(proposal.shareCandidates) ? proposal.shareCandidates : [];
+    return source.filter((candidate) => candidate && typeof candidate.id === "string" && candidate.id !== proposal.botId && candidate.externalAccess !== true);
+  }, [outcome, agents, teamMemory, roster?.bots, proposal.shareCandidates, proposal.botId]);
+  const activeTargets = (0, import_react57.useMemo)(
+    () => selectedBots.filter((id) => shareCandidates.some((candidate) => candidate.id === id)),
+    [selectedBots, shareCandidates]
+  );
+  const toggleTarget = (botId) => {
+    setSelectedBots((prev) => prev.includes(botId) ? prev.filter((id) => id !== botId) : [...prev, botId]);
+  };
+  const { busy, error, run: runAnswer } = useCardAction(
+    (approve, targetBotIds) => approve && Array.isArray(targetBotIds) && targetBotIds.length > 0 ? actions.learningAnswer(proposal.id, approve, { targetBotIds }) : actions.learningAnswer(proposal.id, approve),
+    { readOnly }
+  );
   const edits = Array.isArray(proposal.edits) ? proposal.edits : [];
   const editWhys = edits.map((edit) => edit?.why).filter(Boolean);
   const rows2 = (0, import_react57.useMemo)(
@@ -66833,6 +66875,13 @@ function ProposalCard({ proposal, actions, inline = false, readOnly = false }) {
     state: proposal.exists === false ? "Added" : "Modified",
     blocks: edits.map(agentEditRows),
     why: editWhys.length > 0 ? editWhys : proposal.why || null
+  }] : teamMemory ? [{
+    key: "team-memory",
+    name: proposal.file || "MEMORY.md",
+    path: `team/${proposal.file || proposal.name}`,
+    state: update ? "Updated" : "Added",
+    blocks: [rows2],
+    why: proposal.why || null
   }] : [{
     key: "skill",
     name: "SKILL.md",
@@ -66842,10 +66891,10 @@ function ProposalCard({ proposal, actions, inline = false, readOnly = false }) {
     why: proposal.why || null
   }];
   const change = (0, import_react57.createElement)(DeepViewDiff, { files: diffFiles });
-  const kind = t(agents ? "AGENTS.md update" : update ? "Skill update" : "New skill");
+  const kind = t(agents ? "AGENTS.md update" : teamMemory ? update ? "Team memory update" : "Team memory" : update ? "Skill update" : "New skill");
   const cardClass = inline ? "bt-learning-card bt-learning-inline" : "bt-learning-card";
   if (outcome) {
-    const what = agents ? proposal.folder : proposal.name;
+    const what = agents ? proposal.folder : teamMemory ? proposal.file || proposal.name : proposal.name;
     return (0, import_react57.createElement)(DeepView, {
       settled: true,
       wide: true,
@@ -66862,6 +66911,27 @@ function ProposalCard({ proposal, actions, inline = false, readOnly = false }) {
     }, change);
   }
   const oldDetail = update && typeof proposal.previous?.description === "string" && proposal.previous.description !== proposal.description ? proposal.previous.description : void 0;
+  const evidenceBotNames = teamMemory && Array.isArray(proposal.evidenceBots) ? proposal.evidenceBots.map((entry) => entry?.name || entry?.id).filter(Boolean) : [];
+  const sharePicker = !agents && !teamMemory && shareCandidates.length > 0 ? (0, import_react57.createElement)(
+    "div",
+    { className: "bt-learning-share" },
+    (0, import_react57.createElement)("div", { className: "bt-learning-share-label" }, t("Also enable for teammates")),
+    (0, import_react57.createElement)(
+      "div",
+      { className: "bt-learning-share-list" },
+      shareCandidates.map((candidate) => (0, import_react57.createElement)(
+        "label",
+        { key: candidate.id, className: "bt-learning-share-option" },
+        (0, import_react57.createElement)("input", {
+          type: "checkbox",
+          checked: activeTargets.includes(candidate.id),
+          disabled: readOnly || busy,
+          onChange: () => toggleTarget(candidate.id)
+        }),
+        (0, import_react57.createElement)("span", null, candidate.name || candidate.id)
+      ))
+    )
+  ) : null;
   return (0, import_react57.createElement)(DeepView, {
     wide: true,
     className: cardClass,
@@ -66873,18 +66943,19 @@ function ProposalCard({ proposal, actions, inline = false, readOnly = false }) {
     detail: agents ? null : kind,
     headMeta: agents ? null : [
       oldDetail ? (0, import_react57.createElement)("p", { key: "old", className: "bt-learning-description bt-learning-old" }, (0, import_react57.createElement)("del", null, oldDetail)) : null,
-      proposal.description ? (0, import_react57.createElement)("p", { key: "desc", className: "bt-learning-description" }, proposal.description) : null
+      proposal.description ? (0, import_react57.createElement)("p", { key: "desc", className: "bt-learning-description" }, proposal.description) : null,
+      evidenceBotNames.length > 0 ? (0, import_react57.createElement)("p", { key: "bots", className: "bt-learning-corroborated" }, t("Corroborated across {bots}", { bots: evidenceBotNames.join(", ") })) : null
     ],
     badge: (0, import_react57.createElement)("span", { className: "bt-q-badge bt-learning-status" }, (0, import_react57.createElement)("span", { className: "bt-learning-dot", "aria-hidden": true }), t("Awaiting approval")),
     footer: (0, import_react57.createElement)(DeepViewActions, {
       actions: [
         { key: "decline", label: t("Decline"), variant: "secondary", className: "bt-learning-decline", disabled: readOnly || busy, onClick: () => void runAnswer(false) },
-        { key: "approve", label: t("Approve"), icon: (0, import_react57.createElement)(CheckIcon), variant: "primary", className: "bt-learning-approve", disabled: readOnly || busy, onClick: () => void runAnswer(true) }
+        { key: "approve", label: t("Approve"), icon: (0, import_react57.createElement)(CheckIcon), variant: "primary", className: "bt-learning-approve", disabled: readOnly || busy, onClick: () => void runAnswer(true, activeTargets) }
       ]
     })
-  }, change);
+  }, change, sharePicker);
 }
-function LearningIslandPod({ proposals, open, onToggle, actions, readOnly = false }) {
+function LearningIslandPod({ proposals, roster, open, onToggle, actions, readOnly = false }) {
   if (!proposals || proposals.length === 0) return null;
   return (0, import_react57.createElement)(IslandPod, {
     dotTone: "star",
@@ -66899,6 +66970,7 @@ function LearningIslandPod({ proposals, open, onToggle, actions, readOnly = fals
       proposals.map((proposal) => (0, import_react57.createElement)(ProposalCard, {
         key: proposal.id,
         proposal,
+        roster,
         actions,
         readOnly
       }))
@@ -67326,6 +67398,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       id: "learning",
       node: (0, import_react58.createElement)(LearningIslandPod, {
         proposals: learningProposals,
+        roster,
         open: learningOpen,
         onToggle: () => toggleExtraPod("learning"),
         actions,
@@ -79474,7 +79547,10 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     ...actions,
     answerApproval: (id, choice) => run2(() => actions.answerApproval(id, choice), { rethrow: true, outcome: outcomeOf("approval", choice) }),
     computerAppAnswer: (id, choice) => run2(() => actions.computerAppAnswer(id, choice), { rethrow: true, outcome: outcomeOf("computer", choice) }),
-    learningAnswer: (id, approve) => run2(() => actions.learningAnswer(id, approve), { rethrow: true, outcome: outcomeOf("learning", approve) }),
+    learningAnswer: (id, approve, options) => run2(
+      () => options !== void 0 ? actions.learningAnswer(id, approve, options) : actions.learningAnswer(id, approve),
+      { rethrow: true, outcome: outcomeOf("learning", approve) }
+    ),
     configProposalAnswer: (id, approve, extra) => run2(() => actions.configProposalAnswer(id, approve, extra), { rethrow: true, outcome: { tone: approve ? "ok" : "reject", label: approve ? "Approved" : "Rejected" } }),
     answerExternalQuestion: (args) => run2(() => actions.answerExternalQuestion(args), { rethrow: true, outcome: DEFAULT_OUTCOME }),
     ...bot ? {
@@ -79509,7 +79585,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       if (!bot || !payload || item.surface === "computer") return openFallback();
       return (0, import_react84.createElement)(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true });
     case "learning":
-      return payload && bot ? (0, import_react84.createElement)(ProposalCard, { proposal: payload, actions: guardedActions, inline: true, readOnly }) : openFallback();
+      return payload && bot ? (0, import_react84.createElement)(ProposalCard, { proposal: payload, roster, actions: guardedActions, inline: true, readOnly }) : openFallback();
     case "config":
       return payload && bot ? (0, import_react84.createElement)(ConfigProposalCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, proposal: payload, roster, actions: guardedActions, inline: true, readOnly }) : openFallback();
     case "extension":

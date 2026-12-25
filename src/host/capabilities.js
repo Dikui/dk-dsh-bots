@@ -10,6 +10,7 @@ import { activeTasksOf, isMissingSessionError } from './threads.js'
 import { bumpBotSessionEpochs } from './bot-access-policy.js'
 
 const EXTENSION_WRAPPED = Symbol.for('ds-bot.extensionTeamToolWrapped')
+export const INTERNAL_LEARNED_SKILL_SEAL = Symbol('ds-bot.applyLearnedSkill')
 import {
   applyExtensionGrantDecision,
   botExtensionDecision,
@@ -206,13 +207,13 @@ export function install(rt) {
   // before the disk I/O, and re-applied on commit. The stage/commit pair is
   // idempotent per save, and once the write has been published (`commit`
   // called) a later settlement of the same save can never roll it back.
-  const commitMutation = async ({ apply, rollback }) => {
+  const commitMutation = async ({ apply, rollback, beforeCommit, syncRename = false }) => {
     let applied = false
     let committed = false
     const stage = () => {
       if (applied || committed) return () => {}
       applied = true
-      apply()
+      apply({ committing: false })
       return () => {
         if (!applied || committed) return
         applied = false
@@ -223,10 +224,16 @@ export function install(rt) {
       if (committed) return
       committed = true
       applied = true
-      apply()
+      apply({ committing: true })
     }
     try {
-      await rt.save({ required: true, stage, commit })
+      await rt.save({
+        required: true,
+        stage,
+        commit,
+        ...(typeof beforeCommit === 'function' ? { beforeCommit } : {}),
+        ...(syncRename ? { syncRename: true } : {}),
+      })
     } catch (error) {
       if (committed || error?.published === true) {
         commit()
@@ -1597,7 +1604,10 @@ export function install(rt) {
   }
 
   async function capabilityEndpoint(endpoint, body = {}, options = {}) {
-    if (endpoint === 'extension-grants-decide') return extensionGrantsDecide(body ?? {}, options)
+    if (endpoint === 'extension-grants-decide') {
+      if (body?.action === 'apply-learned-skill') throw new Error('Unknown extension grant action.')
+      return extensionGrantsDecide(body ?? {}, options)
+    }
     if (endpoint === 'capability-save') return capabilitySave(body, { ui: true })
     if (endpoint === 'capability-delete') return capabilityDelete(body.name, { ui: true })
     if (endpoint === 'capability-approve') return serializeMutation(async () => {
@@ -1687,6 +1697,247 @@ export function install(rt) {
       await rt.load()
       writeCheck()
       const bot = resolveExtensionBot(body)
+      if (body.action === 'apply-learned-skill') {
+        if (body.internalSeal !== INTERNAL_LEARNED_SKILL_SEAL) {
+          throw new Error('Unknown extension grant action.')
+        }
+        if (typeof body.checkQuota !== 'function') {
+          throw new Error('Missing learned skill quota check.')
+        }
+        const actionKind = body.actionKind
+        if (actionKind !== 'create' && actionKind !== 'update') {
+          throw new Error(`Unknown skill action ${String(actionKind)}`)
+        }
+        if (actionKind === 'update' && typeof body.verifyBase !== 'function') {
+          throw new Error('Missing learned skill base check.')
+        }
+        const creatorBotId = bot.id
+        const extraIds = [...new Set(
+          (Array.isArray(body.targetBotIds) ? body.targetBotIds : [])
+            .filter(value => typeof value === 'string' && value.trim() !== '')
+            .map(value => value.trim())
+            .filter(id => id !== creatorBotId),
+        )]
+        const skillInput = body.skill ?? {}
+        const resolveLiveRecipients = () => {
+          const liveCreator = rt.botOf?.(creatorBotId) ?? state.bots?.[creatorBotId]
+          if (!liveCreator || rt.deletingBots?.has?.(creatorBotId) === true) {
+            throw new Error('The Bot that learned this skill is gone')
+          }
+          if (liveCreator.externalAccess === true) {
+            throw new Error('External-access Bots cannot publish learned skills')
+          }
+          const liveExtras = []
+          for (const targetId of extraIds) {
+            const targetBot = rt.botOf?.(targetId) ?? state.bots?.[targetId]
+            if (!targetBot || targetId.startsWith('session-dk-worker-') || rt.deletingBots?.has?.(targetId) === true) {
+              throw new Error(`Teammate ${targetId} is no longer available`)
+            }
+            if (targetBot.externalAccess === true) {
+              throw new Error(`${targetBot.name ?? targetBot.id} has external access enabled and cannot receive shared internal skills`)
+            }
+            liveExtras.push(targetBot)
+          }
+          return { liveCreator, recipients: [liveCreator, ...liveExtras] }
+        }
+        const resolveSkillCommitPlan = (liveCreator) => {
+          const normName = validateCapabilityName(skillInput.name)
+          const normDesc = String(skillInput.description ?? '').trim().slice(0, 2000)
+          const normContent = String(skillInput.content ?? '').trim()
+          if (typeof body.checkSecret === 'function') {
+            body.checkSecret({ name: normName, description: normDesc, content: normContent })
+          }
+          const existingItem = own(ensureLibrary(), normName)
+          if (actionKind === 'create' && body.allowSavedRecovery === true) {
+            const canRecover = existingItem !== undefined
+              && existingItem.kind === 'skill'
+              && existingItem.createdBy === liveCreator.id
+              && existingItem.description === normDesc
+              && existingItem.content === normContent
+            if (!canRecover) throw new Error(`${normName} changed since this was proposed`)
+            body.checkQuota(existingItem.name)
+            return { item: existingItem, previous: existingItem, recovered: true }
+          }
+          const { item, previous } = buildItemInput(
+            { name: normName, kind: 'skill', description: normDesc, content: normContent },
+            { botId: liveCreator.id, ui: false },
+          )
+          if (actionKind === 'create') {
+            if (previous !== undefined) throw new Error(`A capability named ${item.name} exists now`)
+          } else {
+            if (!previous || previous.kind !== 'skill') throw new Error(`${item.name} changed since this was proposed`)
+            if (!body.verifyBase(previous)) {
+              throw new Error(`${item.name} changed since this was proposed`)
+            }
+          }
+          body.checkQuota(item.name)
+          return { item, previous, recovered: false }
+        }
+        const pre = resolveLiveRecipients()
+        resolveSkillCommitPlan(pre.liveCreator)
+        let activeTx = null
+        let stagedTx = null
+        let stagedSummary = null
+        const revertTx = (tx) => {
+          if (!tx) return
+          const lib = ensureLibrary()
+          if (!tx.recovered && lib[tx.item.name] === tx.item) {
+            if (tx.previous !== undefined) lib[tx.item.name] = tx.previous
+            else delete lib[tx.item.name]
+          }
+          for (const snap of tx.snapshots) {
+            const { recipient } = snap
+            if (snap.hadCapabilities) recipient.capabilities = snap.prevCapabilities
+            else delete recipient.capabilities
+            if (snap.hadPacks) recipient.packs = snap.prevPacks
+            else delete recipient.packs
+            if (snap.hadGrants) recipient.extensionGrants = snap.prevGrants
+            else delete recipient.extensionGrants
+            if (snap.hadPending) recipient.pendingExtensionGrants = snap.prevPending
+            else delete recipient.pendingExtensionGrants
+          }
+        }
+        const applyTx = (tx) => {
+          if (!tx.recovered) ensureLibrary()[tx.item.name] = tx.item
+          for (const snap of tx.snapshots) {
+            const { recipient } = snap
+            if (snap.capsComputed) {
+              recipient.capabilities = snap.capsComputed.nextCapabilities
+              if (snap.capsComputed.hasPacks) recipient.packs = snap.capsComputed.nextPacks
+              else delete recipient.packs
+              continue
+            }
+            const curCaps = Array.isArray(recipient.capabilities) ? recipient.capabilities : []
+            const curPacks = Array.isArray(recipient.packs) ? recipient.packs : []
+            const nextCapabilities = curCaps.includes(tx.item.name) ? curCaps : [...curCaps, tx.item.name]
+            const hasPacks = snap.hadPacks || curPacks.includes(tx.item.name)
+            const nextPacks = curPacks.includes(tx.item.name) ? curPacks.filter(entry => entry !== tx.item.name) : recipient.packs
+            snap.capsComputed = { nextCapabilities, hasPacks, nextPacks }
+            recipient.capabilities = nextCapabilities
+            if (hasPacks && nextPacks !== undefined) recipient.packs = nextPacks
+            else if (!hasPacks) delete recipient.packs
+          }
+          for (const snap of tx.snapshots) {
+            const { recipient } = snap
+            if (snap.grantsComputed) {
+              recipient.extensionGrants = snap.grantsComputed.nextGrants
+              if (snap.grantsComputed.hasPending) recipient.pendingExtensionGrants = snap.grantsComputed.nextPending
+              else if (Object.hasOwn(recipient, 'pendingExtensionGrants')) delete recipient.pendingExtensionGrants
+              continue
+            }
+            const liveMember = extensionMembersForGrants(recipient.id).find(
+              member => member?.kind === 'skill' && member.name === tx.item.name && member.capability === tx.item.name,
+            )
+            const liveDigest = liveMember ? extensionSourceDigest(liveMember) : undefined
+            if (!liveMember
+              || liveDigest === undefined
+              || liveMember.description !== tx.item.description
+              || liveMember.content !== tx.item.content) {
+              throw new Error(`${tx.item.name} changed before authorization could be recorded`)
+            }
+            const nextGrants = applyExtensionGrantDecision(extensionDecisionRt(), recipient.id, {
+              approve: [{ key: tx.item.name, kind: 'skill', capability: tx.item.name, name: tx.item.name, digest: liveDigest }],
+            })
+            recipient.extensionGrants = nextGrants
+            if (decideExtensionMember(recipient, liveMember) !== true) {
+              throw new Error(`${tx.item.name} could not be authorized for ${recipient.name ?? recipient.id}`)
+            }
+            const fresh = pendingRecordFor(recipient.id) ?? {}
+            const hasPending = Object.keys(fresh).length > 0
+            snap.grantsComputed = { nextGrants, hasPending, nextPending: fresh }
+            if (hasPending) recipient.pendingExtensionGrants = fresh
+            else if (Object.hasOwn(recipient, 'pendingExtensionGrants')) delete recipient.pendingExtensionGrants
+          }
+        }
+        await commitMutation({
+          syncRename: true,
+          apply: ({ committing = false } = {}) => {
+            if (committing && stagedTx !== null) {
+              applyTx(stagedTx)
+              activeTx = stagedTx
+              return
+            }
+            const { liveCreator, recipients } = resolveLiveRecipients()
+            const plan = resolveSkillCommitPlan(liveCreator)
+            const snapshots = recipients.map(recipient => ({
+              recipient,
+              hadCapabilities: Object.hasOwn(recipient, 'capabilities'),
+              prevCapabilities: recipient.capabilities,
+              hadPacks: Object.hasOwn(recipient, 'packs'),
+              prevPacks: recipient.packs,
+              hadGrants: Object.hasOwn(recipient, 'extensionGrants'),
+              prevGrants: recipient.extensionGrants,
+              hadPending: Object.hasOwn(recipient, 'pendingExtensionGrants'),
+              prevPending: recipient.pendingExtensionGrants,
+              wasEmpty: (recipient.capabilities ?? []).length === 0,
+            }))
+            const tx = { ...plan, snapshots }
+            try {
+              applyTx(tx)
+            } catch (error) {
+              revertTx(tx)
+              activeTx = null
+              stagedTx = null
+              throw error
+            }
+            stagedTx = tx
+            activeTx = tx
+            stagedSummary = {
+              item: tx.item,
+              recipients: recipients.map(entry => entry.id),
+              recipientRefs: recipients,
+              wasEmptyById: new Map(snapshots.map(s => [s.recipient.id, s.wasEmpty])),
+            }
+          },
+          rollback: () => {
+            const tx = activeTx
+            activeTx = null
+            revertTx(tx)
+          },
+          beforeCommit: () => {
+            writeCheck()
+            const { liveCreator, recipients } = resolveLiveRecipients()
+            const plan = resolveSkillCommitPlan(liveCreator)
+            if (stagedTx) {
+              const sameIds = recipients.length === stagedTx.snapshots.length
+                && recipients.every((r, idx) => r === stagedTx.snapshots[idx].recipient && r.id === stagedTx.snapshots[idx].recipient.id)
+              if (!sameIds
+                || plan.recovered !== stagedTx.recovered
+                || plan.item.name !== stagedTx.item.name
+                || plan.item.description !== stagedTx.item.description
+                || plan.item.content !== stagedTx.item.content) {
+                throw new Error(`${plan.item.name} changed before commit`)
+              }
+            }
+          },
+        })
+        const finalSummary = stagedSummary
+        if (finalSummary) {
+          for (const recipient of finalSummary.recipientRefs) {
+            if (finalSummary.wasEmptyById.get(recipient.id) && (recipient.capabilities ?? []).length > 0) {
+              try {
+                await trackBotAgents(recipient)
+                void scheduleReconcile()
+              } catch (error) {
+                rt.warn?.('ds-bot: post-commit capability track failed for %s: %s', recipient.id, error?.message ?? error)
+              }
+            }
+          }
+          try {
+            await syncPendingExtensions()
+          } catch (error) {
+            rt.warn?.('ds-bot: post-commit extension sync failed: %s', error?.message ?? error)
+          }
+          for (const recipient of finalSummary.recipientRefs) {
+            try {
+              notifyExtensionGrantChange(recipient)
+            } catch (error) {
+              rt.warn?.('ds-bot: post-commit grant notify failed for %s: %s', recipient.id, error?.message ?? error)
+            }
+          }
+        }
+        return { item: finalSummary?.item, recipients: finalSummary?.recipients ?? [] }
+      }
       const approve = Array.isArray(body.approve) ? body.approve : []
       const deny = Array.isArray(body.deny) ? body.deny : []
       if (body.action === 'revoke-all') {

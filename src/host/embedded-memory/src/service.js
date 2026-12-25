@@ -32,6 +32,7 @@ import {
   readMemoryFile,
   readMemoryIndex,
   readMeta,
+  resolveTargetMemoryFile,
   rollbackDreamBackup,
   sanitizeMemoryFile,
   scanMemoryFiles,
@@ -1744,10 +1745,27 @@ export function createHost(adapter) {
     assertWritable(s)
     return enqueueScope(s.scopeKey, async () => {
       const nowMs = now()
+      if (typeof opts.beforeWrite === 'function') {
+        const targetFile = resolveTargetMemoryFile(dataDir, s.scopeKey, {
+          file: input?.file,
+          name: input?.name,
+          type: input?.type ?? 'project',
+          storageDir: s.storageDir,
+        })
+        const liveCurrent = readMemoryFile(dataDir, s.scopeKey, targetFile, {
+          nowMs,
+          storageDir: s.storageDir,
+        })
+        const beforeResult = opts.beforeWrite(liveCurrent, targetFile)
+        if (beforeResult && typeof beforeResult.then === 'function') {
+          await beforeResult
+        }
+      }
       const written = writeMemoryFile(dataDir, s.scopeKey, input, {
         nowMs,
         label: opts.label ?? s.label,
         storageDir: s.storageDir,
+        protectPinned: opts.protectPinned === true,
         extraSecretCheck: guards.containsSecret,
         defaultWorkspace: typeof opts.defaultWorkspace === 'string' ? opts.defaultWorkspace.trim() : '',
       })
@@ -2167,6 +2185,20 @@ export function createHost(adapter) {
               // Best-effort workspace resolution
             }
           }
+          let taskSource
+          if (typeof adapter.resolveTaskSource === 'function' && execSessionId) {
+            try {
+              const resolvedSource = await adapter.resolveTaskSource({
+                sessionId: execSessionId,
+                targetScopeKey: sc.scopeKey,
+              })
+              if (typeof resolvedSource === 'string' && resolvedSource.trim() !== '') {
+                taskSource = resolvedSource.trim()
+              }
+            } catch {
+              // Best-effort provenance resolution
+            }
+          }
           const written = await write(
             sc,
             {
@@ -2177,6 +2209,7 @@ export function createHost(adapter) {
               content: args.content,
               ...(args.pinned !== undefined ? { pinned: args.pinned === true } : {}),
               ...(args.workspace !== undefined ? { workspace: args.workspace } : {}),
+              ...(taskSource ? { sources: [taskSource] } : {}),
             },
             {
               sessionId: execSessionId,

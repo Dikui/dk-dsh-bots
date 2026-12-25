@@ -2,8 +2,9 @@
 
 This directory vendors the standalone engine that Bots ships for local
 development. It is the `dk-dsh-mem` package's Bots entry, not its DSH Cordis
-plugin. The snapshot includes local lint-only regex and hygiene fixes; its
-memory behavior and protocol are unchanged.
+plugin. The snapshot includes local lint-only regex and hygiene fixes plus
+optional `sources` task-provenance frontmatter (preserved across pins, updates,
+and Auto-Dream merges) and `adapter.resolveTaskSource` support for `memory_write`.
 
 - Upstream package: `dk-dsh-mem` version `0.0.2`, protocol `dsh-memory-engine/v1`
 - Upstream source repository: `../dk-dsh-mem` (the owner's local checkout)

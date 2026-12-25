@@ -1845,6 +1845,12 @@ body[data-bt-effects=off] :is(.bt-spin,.bt-model-spin,.bt-mem-spin,.bt-loading-s
 .bt-learning-kind{flex:none;font-size:14px;line-height:20px;font-weight:600}
 .bt-learning-sum{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:20px;color:var(--bt-ink-2)}
 .bt-learning-island-panel .bt-island-panel-body{gap:8px}
+.bt-learning-corroborated{margin:4px 0 0;font-size:12px;line-height:17px;color:var(--bt-ink-3)}
+.bt-learning-share{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--bt-line)}
+.bt-learning-share-label{font-size:12px;line-height:16px;font-weight:500;color:var(--bt-ink-2)}
+.bt-learning-share-list{display:flex;flex-wrap:wrap;gap:8px 12px}
+.bt-learning-share-option{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--bt-ink);cursor:pointer}
+.bt-learning-share-option input{margin:0;accent-color:var(--bt-accent)}
 `
 
 export const CONVERSATION_CSS = `

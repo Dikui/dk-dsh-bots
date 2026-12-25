@@ -204,7 +204,10 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     ...actions,
     answerApproval: (id, choice) => run(() => actions.answerApproval(id, choice), { rethrow: true, outcome: outcomeOf('approval', choice) }),
     computerAppAnswer: (id, choice) => run(() => actions.computerAppAnswer(id, choice), { rethrow: true, outcome: outcomeOf('computer', choice) }),
-    learningAnswer: (id, approve) => run(() => actions.learningAnswer(id, approve), { rethrow: true, outcome: outcomeOf('learning', approve) }),
+    learningAnswer: (id, approve, options) => run(
+      () => (options !== undefined ? actions.learningAnswer(id, approve, options) : actions.learningAnswer(id, approve)),
+      { rethrow: true, outcome: outcomeOf('learning', approve) },
+    ),
     configProposalAnswer: (id, approve, extra) => run(() => actions.configProposalAnswer(id, approve, extra), { rethrow: true, outcome: { tone: approve ? 'ok' : 'reject', label: approve ? 'Approved' : 'Rejected' } }),
     answerExternalQuestion: args => run(() => actions.answerExternalQuestion(args), { rethrow: true, outcome: DEFAULT_OUTCOME }),
     ...(bot ? {
@@ -248,7 +251,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
       return h(PendingHandoff, { sessionId: item.sessionId ?? currentPart(bot), bot, hold: payload, hooks: hooks.browser, actions: guardedActions, inline: true })
     case 'learning':
       return payload && bot
-        ? h(ProposalCard, { proposal: payload, actions: guardedActions, inline: true, readOnly })
+        ? h(ProposalCard, { proposal: payload, roster, actions: guardedActions, inline: true, readOnly })
         : openFallback()
     case 'config':
       return payload && bot

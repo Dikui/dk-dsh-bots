@@ -406,3 +406,63 @@ test('styles-dsh.js reveals DSH assistant-actions slot while hiding duplicate tu
   )
   assert.match(DSH_CONVERSATION_CSS, /\[data-action-ongoing\]/)
 })
+
+test('ProposalCard renders team-memory proposals and teammate picker on skill proposals', async () => {
+  const calls = []
+  const { React, render, flush } = makeStatefulReact()
+  const { ProposalCard } = loadCjs(proposalsBundle, React)
+  const actions = {
+    learningAnswer: (...args) => {
+      calls.push(args)
+      return Promise.resolve({ applied: true })
+    },
+  }
+
+  const teamProposal = {
+    id: 'p-team-1',
+    kind: 'team-memory',
+    action: 'create',
+    botId: 'alpha',
+    file: 'feedback_concise.md',
+    name: 'Concise Chinese replies',
+    description: 'Prefer brief Chinese answers.',
+    content: 'Always answer concisely in Chinese.',
+    evidenceBots: [{ id: 'alpha', name: 'Alpha' }, { id: 'beta', name: 'Beta' }],
+    why: 'Both Bots recorded this independently.',
+  }
+  const teamTree = render(React.createElement(ProposalCard, { proposal: teamProposal, actions }))
+  const teamText = textOf(teamTree)
+  assert.match(teamText, /Team memory/)
+  assert.match(teamText, /team\/feedback_concise\.md/)
+  assert.match(teamText, /Corroborated across Alpha, Beta/)
+  assert.equal(findAll(teamTree, n => hasClass(n, 'bt-learning-share')).length, 0)
+
+  const roster = {
+    bots: [
+      { id: 'alpha', name: 'Alpha', externalAccess: false },
+      { id: 'beta', name: 'Beta', externalAccess: false },
+      { id: 'ext', name: 'ExtBot', externalAccess: true },
+    ],
+  }
+  const skillCard = { ...skillProposal, botId: 'alpha' }
+  const h2 = makeStatefulReact()
+  const { ProposalCard: SkillCard } = loadCjs(proposalsBundle, h2.React)
+  let tree = h2.render(h2.React.createElement(SkillCard, { proposal: skillCard, roster, actions }))
+  const checkboxes = findAll(tree, n => n.type === 'input' && n.props?.type === 'checkbox')
+  assert.equal(checkboxes.length, 1, 'creator and externalAccess bots must be excluded')
+  assert.match(textOf(findAll(tree, n => hasClass(n, 'bt-learning-share'))[0]), /Beta/)
+
+  // Approving without selecting any teammate keeps the 2-arg call shape.
+  findAll(tree, n => hasClass(n, 'bt-learning-approve'))[0].props.onClick()
+  await h2.flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])), ['p-skill-1', true])
+
+  // Selecting Beta passes `{ targetBotIds: ['beta'] }`.
+  tree = h2.render(h2.React.createElement(SkillCard, { proposal: skillCard, roster, actions }))
+  findAll(tree, n => n.type === 'input' && n.props?.type === 'checkbox')[0].props.onChange()
+  tree = h2.render(h2.React.createElement(SkillCard, { proposal: skillCard, roster, actions }))
+  findAll(tree, n => hasClass(n, 'bt-learning-approve'))[0].props.onClick()
+  await h2.flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1])), ['p-skill-1', true, { targetBotIds: ['beta'] }])
+  await flush()
+})

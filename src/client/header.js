@@ -481,6 +481,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       id: 'learning',
       node: h(LearningIslandPod, {
         proposals: learningProposals,
+        roster,
         open: learningOpen,
         onToggle: () => toggleExtraPod('learning'),
         actions,

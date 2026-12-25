@@ -66,16 +66,40 @@ export function lineDiff(before, after) {
 }
 
 // `proposal.outcome` set: a settled card, read-only and folded to one row; clicking opens the diff.
-export function ProposalCard({ proposal, actions, inline = false, readOnly = false }) {
+export function ProposalCard({ proposal, roster, actions, inline = false, readOnly = false }) {
   const outcome = proposal.outcome
   const [open, setOpen] = useState(false)
+  const [selectedBots, setSelectedBots] = useState([])
   const titleId = useId()
-  const { busy, error, run: runAnswer } = useCardAction(
-    approve => actions.learningAnswer(proposal.id, approve),
-    { readOnly },
-  )
   const update = proposal.action === 'update'
   const agents = proposal.kind === 'agents'
+  const teamMemory = proposal.kind === 'team-memory'
+  const shareCandidates = useMemo(() => {
+    if (outcome || agents || teamMemory) return []
+    const source = Array.isArray(roster?.bots)
+      ? roster.bots
+      : (Array.isArray(proposal.shareCandidates) ? proposal.shareCandidates : [])
+    return source.filter(candidate =>
+      candidate
+      && typeof candidate.id === 'string'
+      && candidate.id !== proposal.botId
+      && candidate.externalAccess !== true)
+  }, [outcome, agents, teamMemory, roster?.bots, proposal.shareCandidates, proposal.botId])
+  const activeTargets = useMemo(
+    () => selectedBots.filter(id => shareCandidates.some(candidate => candidate.id === id)),
+    [selectedBots, shareCandidates],
+  )
+  const toggleTarget = (botId) => {
+    setSelectedBots(prev => (prev.includes(botId) ? prev.filter(id => id !== botId) : [...prev, botId]))
+  }
+  const { busy, error, run: runAnswer } = useCardAction(
+    (approve, targetBotIds) => (
+      approve && Array.isArray(targetBotIds) && targetBotIds.length > 0
+        ? actions.learningAnswer(proposal.id, approve, { targetBotIds })
+        : actions.learningAnswer(proposal.id, approve)
+    ),
+    { readOnly },
+  )
   const edits = Array.isArray(proposal.edits) ? proposal.edits : []
   const editWhys = edits.map(edit => edit?.why).filter(Boolean)
   const rows = useMemo(
@@ -91,19 +115,28 @@ export function ProposalCard({ proposal, actions, inline = false, readOnly = fal
         blocks: edits.map(agentEditRows),
         why: editWhys.length > 0 ? editWhys : (proposal.why || null),
       }]
-    : [{
-        key: 'skill',
-        name: 'SKILL.md',
-        path: `skills/${proposal.name}`,
-        state: update ? 'Updated' : 'Added',
-        blocks: [rows],
-        why: proposal.why || null,
-      }]
+    : teamMemory
+      ? [{
+          key: 'team-memory',
+          name: proposal.file || 'MEMORY.md',
+          path: `team/${proposal.file || proposal.name}`,
+          state: update ? 'Updated' : 'Added',
+          blocks: [rows],
+          why: proposal.why || null,
+        }]
+      : [{
+          key: 'skill',
+          name: 'SKILL.md',
+          path: `skills/${proposal.name}`,
+          state: update ? 'Updated' : 'Added',
+          blocks: [rows],
+          why: proposal.why || null,
+        }]
   const change = h(DeepViewDiff, { files: diffFiles })
-  const kind = t(agents ? 'AGENTS.md update' : update ? 'Skill update' : 'New skill')
+  const kind = t(agents ? 'AGENTS.md update' : teamMemory ? (update ? 'Team memory update' : 'Team memory') : (update ? 'Skill update' : 'New skill'))
   const cardClass = inline ? 'bt-learning-card bt-learning-inline' : 'bt-learning-card'
   if (outcome) {
-    const what = agents ? proposal.folder : proposal.name
+    const what = agents ? proposal.folder : (teamMemory ? (proposal.file || proposal.name) : proposal.name)
     return h(DeepView, {
       settled: true,
       wide: true,
@@ -122,6 +155,23 @@ export function ProposalCard({ proposal, actions, inline = false, readOnly = fal
   const oldDetail = update && typeof proposal.previous?.description === 'string' && proposal.previous.description !== proposal.description
     ? proposal.previous.description
     : undefined
+  const evidenceBotNames = teamMemory && Array.isArray(proposal.evidenceBots)
+    ? proposal.evidenceBots.map(entry => entry?.name || entry?.id).filter(Boolean)
+    : []
+  const sharePicker = !agents && !teamMemory && shareCandidates.length > 0
+    ? h('div', { className: 'bt-learning-share' },
+        h('div', { className: 'bt-learning-share-label' }, t('Also enable for teammates')),
+        h('div', { className: 'bt-learning-share-list' },
+          shareCandidates.map(candidate => h('label', { key: candidate.id, className: 'bt-learning-share-option' },
+            h('input', {
+              type: 'checkbox',
+              checked: activeTargets.includes(candidate.id),
+              disabled: readOnly || busy,
+              onChange: () => toggleTarget(candidate.id),
+            }),
+            h('span', null, candidate.name || candidate.id),
+          ))))
+    : null
   return h(DeepView, {
     wide: true,
     className: cardClass,
@@ -134,19 +184,22 @@ export function ProposalCard({ proposal, actions, inline = false, readOnly = fal
     headMeta: agents ? null : [
       oldDetail ? h('p', { key: 'old', className: 'bt-learning-description bt-learning-old' }, h('del', null, oldDetail)) : null,
       proposal.description ? h('p', { key: 'desc', className: 'bt-learning-description' }, proposal.description) : null,
+      evidenceBotNames.length > 0
+        ? h('p', { key: 'bots', className: 'bt-learning-corroborated' }, t('Corroborated across {bots}', { bots: evidenceBotNames.join(', ') }))
+        : null,
     ],
     badge: h('span', { className: 'bt-q-badge bt-learning-status' }, h('span', { className: 'bt-learning-dot', 'aria-hidden': true }), t('Awaiting approval')),
     footer: h(DeepViewActions, {
       actions: [
         { key: 'decline', label: t('Decline'), variant: 'secondary', className: 'bt-learning-decline', disabled: readOnly || busy, onClick: () => void runAnswer(false) },
-        { key: 'approve', label: t('Approve'), icon: h(CheckIcon), variant: 'primary', className: 'bt-learning-approve', disabled: readOnly || busy, onClick: () => void runAnswer(true) },
+        { key: 'approve', label: t('Approve'), icon: h(CheckIcon), variant: 'primary', className: 'bt-learning-approve', disabled: readOnly || busy, onClick: () => void runAnswer(true, activeTargets) },
       ],
     }),
-  }, change)
+  }, change, sharePicker)
 }
 
 // Learning proposals rendered as a native pod + panel inside DynamicIsland.
-export function LearningIslandPod({ proposals, open, onToggle, actions, readOnly = false }) {
+export function LearningIslandPod({ proposals, roster, open, onToggle, actions, readOnly = false }) {
   if (!proposals || proposals.length === 0) return null
   return h(IslandPod, {
     dotTone: 'star',
@@ -159,6 +212,7 @@ export function LearningIslandPod({ proposals, open, onToggle, actions, readOnly
       proposals.map(proposal => h(ProposalCard, {
         key: proposal.id,
         proposal,
+        roster,
         actions,
         readOnly,
       }))),

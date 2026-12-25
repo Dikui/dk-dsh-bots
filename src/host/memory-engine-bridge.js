@@ -12,6 +12,9 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { install as ensureContextRuntime } from './context-runtime.js'
+import { resolveSessionOwnership } from './bot-identity.js'
+import { isExternalWork } from './sharing-policy.js'
+import { memoryEvidenceDigest, verifyCorroboratedEvidenceRecords } from './dream-learning.js'
 import {
   HANDOFF_ACK,
   HISTORY_SCAN_PAGES,
@@ -56,6 +59,7 @@ const GROUP_ROUND_START = /This round so far[^\n]*:\n/g
 const GROUP_ROUND_EMPTY = /(?:^|\n\n)Nothing new in this round since your last message\.(?:\n\n|$)/
 const GROUP_ROUND_END = /\n\n(?:Conversations the user referenced in this round:|Still at work on |Members answer this message |Called together with you:|Also in this round:|Reply with your message for the group|Reply for the group)/
 const WORKER_SESSION_PREFIX = 'session-dk-worker-'
+const FOREGROUND_EPISODE_GAP_MS = 30 * 60_000
 const isWorkerSession = sessionId =>
   typeof sessionId === 'string' && sessionId.startsWith(WORKER_SESSION_PREFIX)
 const EMBEDDED_ENGINE_ID = 'dk-dsh-mem'
@@ -271,6 +275,22 @@ function mountEngine(rt, candidate) {
     rt.groupOwners?.get(sessionId)?.roomId ??
     rt.taskOwners?.get(sessionId)?.roomId ??
     rt.pastOwners?.get(sessionId)?.roomId
+  const readableCoordDb = () => (typeof rt.existingCoordDb === 'function'
+    ? rt.existingCoordDb()
+    : (rt.coordDb && !rt.coordDb.isClosed?.() ? rt.coordDb : null))
+  const isExternalSessionId = (sessionId) => {
+    if (typeof sessionId !== 'string' || sessionId === '') return false
+    if (rt.externalOwners?.has?.(sessionId) === true || rt.externalPastOwners?.has?.(sessionId) === true) return true
+    const ownership = resolveSessionOwnership(rt, sessionId)
+    if (ownership.kind === 'external' || ownership.externalRole !== undefined || ownership.threadId !== undefined) return true
+    try {
+      const work = readableCoordDb()?.getWorkBySessionId?.(sessionId)
+      if (work && isExternalWork(rt, work)) return true
+    } catch {
+      // Fail safe without breaking session lookup when coordDb is unavailable
+    }
+    return false
+  }
   const keeperOf = room => rt.botOf(room?.admin) ?? (room?.members ?? []).map(id => rt.botOf(id)).find(Boolean)
   const writesTeam = botId => rt.isMain?.(botId) === true || Object.values(state.rooms ?? {}).some(room => room.admin === botId)
   const languageNow = () => rt.uiLanguage?.() ?? 'the language most entries are written in'
@@ -390,7 +410,7 @@ function mountEngine(rt, candidate) {
       const list = []
       const seen = new Set()
       const push = (sid) => {
-        if (typeof sid === 'string' && sid !== '' && !seen.has(sid)) {
+        if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isExternalSessionId(sid)) {
           seen.add(sid)
           list.push(sid)
         }
@@ -416,13 +436,13 @@ function mountEngine(rt, candidate) {
       if (keeper && typeof rt.partsOf === 'function') {
         const parts = rt.partsOf(keeper.id, room.id) ?? []
         if (parts.length > 0) {
-          return parts.map(p => p.sessionId).filter(Boolean)
+          return parts.map(p => p.sessionId).filter(sid => typeof sid === 'string' && sid !== '' && !isExternalSessionId(sid))
         }
       }
       const list = []
       const seen = new Set()
       const push = (sid) => {
-        if (typeof sid === 'string' && sid !== '' && !seen.has(sid)) {
+        if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isExternalSessionId(sid)) {
           seen.add(sid)
           list.push(sid)
         }
@@ -605,8 +625,163 @@ function mountEngine(rt, candidate) {
     }
   }
 
+  const foregroundChatSessions = (bot) => {
+    const list = []
+    const seen = new Set()
+    const push = (sid) => {
+      if (typeof sid === 'string' && sid !== '' && !seen.has(sid) && !isWorkerSession(sid) && !isExternalSessionId(sid)) {
+        seen.add(sid)
+        list.push(sid)
+      }
+    }
+    for (const seg of bot?.segments ?? []) push(seg?.sessionId)
+    push(rt.chatOf?.(bot?.id))
+    return list
+  }
+
+  const resolveNonChatTaskSource = (botId, sessionId) => {
+    if (!botId || !sessionId || isWorkerSession(sessionId) || isExternalSessionId(sessionId)) return undefined
+    if (roomIdOf(sessionId) !== undefined) return undefined
+    const taskOwner = rt.taskOwners?.get?.(sessionId)
+    if (taskOwner?.roomId) return undefined
+    try {
+      const db = readableCoordDb()
+      let work = db?.getWorkBySessionId?.(sessionId)
+      if (!work && taskOwner?.taskId) {
+        work = db?.getWork?.(`task:${taskOwner.taskId}`) ?? db?.getWork?.(taskOwner.taskId)
+      }
+      if (work) {
+        if (isExternalWork(rt, work)) return undefined
+        if (work.roomId) return undefined
+        if (taskOwner !== undefined || work.parentWorkId || work.kind === 'task') {
+          const root = work.rootWorkId || work.workId
+          if (typeof root === 'string' && root !== '') return `work:${root}`
+        }
+      }
+    } catch {
+      // Fall back to runtime task ownership metadata if coordDb lookup fails
+    }
+    if (taskOwner?.taskId) return `task:${botId}:${taskOwner.taskId}`
+    const bot = rt.botOf(botId)
+    for (const task of bot?.tasks ?? []) {
+      if (!task?.id || task.roomId) continue
+      const inTask = task.sessionId === sessionId
+        || (task.segments ?? []).some(seg => seg?.sessionId === sessionId)
+      if (inTask) return `task:${botId}:${task.id}`
+    }
+    return null
+  }
+
+  const annotateScopeTurnSources = (scopeKey, items) => {
+    if (typeof scopeKey !== 'string' || !scopeKey.startsWith('bot:')) return
+    const botId = scopeKey.slice(4)
+    if (!botId) return
+    const chatItems = []
+    for (const item of items) {
+      if (!item || item.trust === 'external') continue
+      const direct = resolveNonChatTaskSource(botId, item.sessionId)
+      if (direct === undefined) continue
+      if (typeof direct === 'string') {
+        item.taskSource = direct
+        continue
+      }
+      chatItems.push(item)
+    }
+    chatItems.sort((a, b) => {
+      const at = typeof a.createdAt === 'number' && Number.isFinite(a.createdAt) ? a.createdAt : 0
+      const bt = typeof b.createdAt === 'number' && Number.isFinite(b.createdAt) ? b.createdAt : 0
+      return (at - bt) || ((a.id ?? 0) - (b.id ?? 0))
+    })
+    let lastChatTime = null
+    let currentChatEpisode = null
+    for (const item of chatItems) {
+      const ts = typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : null
+      if (!currentChatEpisode || (ts !== null && lastChatTime !== null && Math.abs(ts - lastChatTime) > FOREGROUND_EPISODE_GAP_MS)) {
+        currentChatEpisode = `ep:${botId}:${item.id}`
+      }
+      if (ts !== null) lastChatTime = ts
+      item.taskSource = currentChatEpisode
+    }
+  }
+
+  const hasInternalGap = (turns) => {
+    let prevTs = null
+    for (const item of turns) {
+      const ts = typeof item?.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : null
+      if (ts === null) continue
+      if (prevTs !== null && Math.abs(ts - prevTs) > FOREGROUND_EPISODE_GAP_MS) return true
+      prevTs = ts
+    }
+    return false
+  }
+
+  const loadForegroundEpisodeTurns = async (scopeKey, botId, targetSid, { trustedOnly = true, preloadedTargetTurns = null, preloadedEnriched = null } = {}) => {
+    const bot = rt.botOf(botId)
+    const chatSids = foregroundChatSessions(bot)
+    const idx = chatSids.indexOf(targetSid)
+    const prefixSids = idx >= 0 ? chatSids.slice(0, idx + 1) : [...chatSids, targetSid]
+    const perSessionReversed = []
+    let nextEarliestTs = null
+    for (let i = prefixSids.length - 1; i >= 0; i -= 1) {
+      const sid = prefixSids[i]
+      const isTarget = i === prefixSids.length - 1
+      const rawTurns = isTarget && preloadedTargetTurns !== null
+        ? preloadedTargetTurns
+        : (await readSessionTranscript(sid, { trustedOnly })).turns
+      perSessionReversed.push({ sid, isTarget, turns: rawTurns })
+      const timestamps = rawTurns
+        .map(item => (typeof item?.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : null))
+        .filter(ts => ts !== null)
+      if (timestamps.length > 0) {
+        const curLatestTs = Math.max(...timestamps)
+        const curEarliestTs = Math.min(...timestamps)
+        if (!isTarget && nextEarliestTs !== null && Math.abs(nextEarliestTs - curLatestTs) > FOREGROUND_EPISODE_GAP_MS) {
+          break
+        }
+        if (!isTarget && hasInternalGap(rawTurns)) {
+          break
+        }
+        nextEarliestTs = nextEarliestTs === null ? curEarliestTs : Math.min(nextEarliestTs, curEarliestTs)
+      }
+    }
+    const combined = []
+    for (const segment of perSessionReversed.reverse()) {
+      if (segment.isTarget && preloadedEnriched !== null) {
+        combined.push(...preloadedEnriched)
+        continue
+      }
+      for (const item of segment.turns) {
+        combined.push({
+          ...item,
+          id: assignEventId(scopeKey, item.sessionId, item.seq),
+          scopeKey,
+          toolName: '',
+        })
+      }
+    }
+    annotateScopeTurnSources(scopeKey, combined)
+    return combined
+  }
+
+  const resolveTaskSource = async ({ sessionId, targetScopeKey } = {}) => {
+    if (!sessionId || isWorkerSession(sessionId) || isExternalSessionId(sessionId)) return undefined
+    const callerBotId = rt.selfOf?.(sessionId)
+    if (!callerBotId || targetScopeKey !== `bot:${callerBotId}`) return undefined
+    if (roomIdOf(sessionId) !== undefined) return undefined
+    const direct = resolveNonChatTaskSource(callerBotId, sessionId)
+    if (direct === undefined) return undefined
+    if (typeof direct === 'string') return direct
+    const all = await loadForegroundEpisodeTurns(targetScopeKey, callerBotId, sessionId, { trustedOnly: true })
+    flushHistoryIdMap(targetScopeKey)
+    if (all.length === 0) return `ep:${callerBotId}:${sessionId}`
+    const lastUser = [...all].reverse().find(item => item.kind === 'user' && item.taskSource)
+    const lastAny = [...all].reverse().find(item => item.taskSource)
+    return lastUser?.taskSource ?? lastAny?.taskSource ?? `ep:${callerBotId}:${sessionId}`
+  }
+
   const historyAdapter = {
     async getConversationTurnsSince(scopeKey, sessionId, afterCursor = 0, limit = 40, { trustedOnly = true } = {}) {
+      if (isExternalSessionId(sessionId)) return []
       const { turns } = await readSessionTranscript(sessionId, { trustedOnly })
       const enriched = turns.map((item) => ({
         ...item,
@@ -614,6 +789,21 @@ function mountEngine(rt, candidate) {
         scopeKey,
         toolName: '',
       }))
+      if (typeof scopeKey === 'string' && scopeKey.startsWith('bot:')) {
+        const botId = scopeKey.slice(4)
+        const direct = resolveNonChatTaskSource(botId, sessionId)
+        if (typeof direct === 'string') {
+          for (const item of enriched) {
+            if (item.trust !== 'external') item.taskSource = direct
+          }
+        } else if (direct === null) {
+          await loadForegroundEpisodeTurns(scopeKey, botId, sessionId, {
+            trustedOnly,
+            preloadedTargetTurns: turns,
+            preloadedEnriched: enriched,
+          })
+        }
+      }
       flushHistoryIdMap(scopeKey)
       return enriched.filter((item) => item.id > Number(afterCursor || 0)).slice(0, Math.max(1, limit))
     },
@@ -632,6 +822,7 @@ function mountEngine(rt, candidate) {
           })
         }
       }
+      annotateScopeTurnSources(scopeKey, all)
       flushHistoryIdMap(scopeKey)
       const safeAfter = Number(afterEventId || 0)
       let matched = all.filter((item) => item.id > safeAfter)
@@ -1046,6 +1237,7 @@ function mountEngine(rt, candidate) {
 
   function resolveContext({ sessionId, session } = {}) {
     if (isWorkerSession(sessionId)) return null
+    if (isExternalSessionId(sessionId)) return null
     if (!sessionId || !rt.isBotSession?.(sessionId)) return null
     const bot = rt.botOf(rt.selfOf(sessionId))
     if (!bot) return null
@@ -1088,6 +1280,7 @@ function mountEngine(rt, candidate) {
   function resolveScopeForTool(args, exec, action) {
     const sessionId = exec?.agent?.session?.id ?? exec?.agent?.id
     if (isWorkerSession(sessionId)) return { error: 'Workers have no memory authorization.' }
+    if (isExternalSessionId(sessionId)) return { error: 'External sessions have no team memory authorization.' }
     const botId = rt.selfOf(sessionId)
     const bot = botId ? rt.botOf(botId) : undefined
     if (!bot) return { error: 'Only Bots on the team keep a memory.' }
@@ -1526,6 +1719,7 @@ function mountEngine(rt, candidate) {
         description: existing.description,
         pinned: existing.pinned,
         ...(existing.workspace ? { workspace: existing.workspace } : {}),
+        ...(Array.isArray(existing.sources) && existing.sources.length > 0 ? { sources: existing.sources } : {}),
       },
       text: existing.content,
       by: 'user',
@@ -1788,6 +1982,8 @@ function mountEngine(rt, candidate) {
           content: existing.content,
           pinned: existing.pinned,
           workspace: existing.workspace || '',
+          sources: [],
+          replaceSources: true,
         },
         { source: 'memory panel' },
       )
@@ -1880,6 +2076,8 @@ function mountEngine(rt, candidate) {
               content: row.text,
               pinned: Boolean(row.meta?.pinned),
               ...(row.meta?.workspace ? { workspace: row.meta.workspace } : {}),
+              sources: Array.isArray(row.meta?.sources) ? row.meta.sources : [],
+              replaceSources: true,
             },
             { source: 'restore' },
           )
@@ -1982,7 +2180,9 @@ function mountEngine(rt, candidate) {
       hostHandle.list(ownScopeDesc(bot)),
       hostHandle.list(teamScopeDesc()),
     ])
-    const toLines = listed => listed.memories.map(m => `${m.name}: ${m.content.trim()}`)
+    const toLines = listed => (listed.memories ?? [])
+      .filter(m => !secretGuard(`${m.file}\n${m.workspace ?? ''}\n${m.name}\n${m.description}\n${m.content}`))
+      .map(m => `${m.name}: ${m.content.trim()}`)
     const ownEntries = toLines(ownListed)
     const teamEntries = toLines(teamListed)
     const takeUpTo = (entries, limit, startCount) => {
@@ -2004,11 +2204,235 @@ function mountEngine(rt, candidate) {
     return [...ownFirst.taken, ...ownExtra.taken, ...teamFirst.taken]
   }
 
+  async function learningMemoryRecords(botId) {
+    if (!hostHandle || !botId) return []
+    const bot = rt.botOf(botId)
+    if (!bot || bot.externalAccess === true) return []
+    const listed = await hostHandle.list(ownScopeDesc(bot))
+    return (listed.memories ?? [])
+      .filter(m => !secretGuard(`${m.file}\n${m.workspace ?? ''}\n${m.name}\n${m.description}\n${m.content}`))
+      .map(m => ({
+        file: m.file,
+        name: m.name,
+        type: m.type,
+        description: m.description,
+        content: m.content,
+        sources: Array.isArray(m.sources) ? [...m.sources] : [],
+        workspace: m.workspace || '',
+        pinned: Boolean(m.pinned),
+        modifiedMs: m.modifiedMs,
+      }))
+  }
+
+  async function learningCrossBotSnapshot() {
+    if (!hostHandle) return { bots: [], teamMemories: [] }
+    const eligible = Object.values(state.bots ?? {}).filter(b =>
+      b && typeof b.id === 'string' && b.externalAccess !== true && !isWorkerSession(b.id) && rt.deletingBots?.has?.(b.id) !== true)
+    const [teamListed, botEntries] = await Promise.all([
+      hostHandle.list(teamScopeDesc()),
+      Promise.all(eligible.map(async (bot) => {
+        const listed = await hostHandle.list(ownScopeDesc(bot))
+        const memories = (listed.memories ?? [])
+          .filter(m =>
+            (m.type === 'user' || m.type === 'feedback')
+            && !m.workspace
+            && Array.isArray(m.sources) && m.sources.length >= 1
+            && !secretGuard(`${m.file}\n${m.workspace ?? ''}\n${m.name}\n${m.description}\n${m.content}`))
+          .map(m => ({
+            file: m.file,
+            name: m.name,
+            type: m.type,
+            description: m.description,
+            content: m.content,
+            sources: [...m.sources],
+            pinned: Boolean(m.pinned),
+            modifiedMs: m.modifiedMs,
+          }))
+        return { botId: bot.id, name: bot.name || bot.id, memories }
+      })),
+    ])
+    const teamMemories = (teamListed.memories ?? []).map((m) => {
+      const isProtected = secretGuard(`${m.file}\n${m.workspace ?? ''}\n${m.name}\n${m.description}\n${m.content}`)
+      return isProtected
+        ? {
+            file: m.file,
+            name: '',
+            type: m.type,
+            description: '',
+            content: '',
+            pinned: Boolean(m.pinned),
+            holdsSecret: true,
+            modifiedMs: m.modifiedMs,
+          }
+        : {
+            file: m.file,
+            name: m.name,
+            type: m.type,
+            description: m.description,
+            content: m.content,
+            pinned: Boolean(m.pinned),
+            holdsSecret: false,
+            modifiedMs: m.modifiedMs,
+          }
+    })
+    return { bots: botEntries, teamMemories }
+  }
+
+  function inspectLiveSkillEvidence(botId, evidenceFiles) {
+    if (!hostHandle || typeof botId !== 'string' || botId === '' || !Array.isArray(evidenceFiles) || evidenceFiles.length === 0 || isWorkerSession(botId) || rt.deletingBots?.has?.(botId) === true) {
+      return { ok: false, files: [], sourceCount: 0 }
+    }
+    const liveBot = rt.botOf?.(botId)
+    if (!liveBot || liveBot.externalAccess === true) {
+      return { ok: false, files: [], sourceCount: 0 }
+    }
+    const seen = new Set()
+    const safeFiles = []
+    const sources = new Set()
+    for (const rawFile of evidenceFiles) {
+      const refFile = typeof rawFile === 'string' ? rawFile.trim() : ''
+      if (!refFile || seen.has(refFile)) continue
+      seen.add(refFile)
+      if (secretGuard(refFile)) continue
+      let liveMem = null
+      try {
+        liveMem = hostHandle.read(ownScopeDesc(liveBot), refFile)
+      } catch {
+        liveMem = null
+      }
+      if (!liveMem || !Array.isArray(liveMem.sources) || liveMem.sources.length < 1) continue
+      if (secretGuard(`${liveMem.file}\n${liveMem.workspace ?? ''}\n${liveMem.name}\n${liveMem.description}\n${liveMem.content}`)) continue
+      safeFiles.push(liveMem.file)
+      for (const src of liveMem.sources) {
+        if (typeof src === 'string' && src.trim() !== '') sources.add(src.trim())
+      }
+    }
+    return safeFiles.length >= 1 && sources.size >= 2
+      ? { ok: true, files: safeFiles, sourceCount: sources.size }
+      : { ok: false, files: [], sourceCount: 0 }
+  }
+
+  function inspectLiveTeamEvidence(evidenceRefs) {
+    if (!hostHandle || !Array.isArray(evidenceRefs) || evidenceRefs.length === 0) {
+      return { ok: false, bots: [], rootSourceCount: 0, refs: [] }
+    }
+    const matchedEntries = []
+    const seenBotIds = new Set()
+    for (const ref of evidenceRefs) {
+      const bid = typeof ref?.botId === 'string' ? ref.botId : ''
+      const refFile = typeof ref?.file === 'string' ? ref.file : ''
+      const refType = typeof ref?.type === 'string' ? ref.type : ''
+      const refDigest = typeof ref?.digest === 'string' ? ref.digest : ''
+      if (!bid || !refFile || !refDigest || seenBotIds.has(bid) || isWorkerSession(bid) || rt.deletingBots?.has?.(bid) === true) continue
+      const liveBot = rt.botOf?.(bid)
+      if (!liveBot || liveBot.externalAccess === true) continue
+      let liveMem = null
+      try {
+        liveMem = hostHandle.read(ownScopeDesc(liveBot), refFile)
+      } catch {
+        liveMem = null
+      }
+      if (!liveMem || (liveMem.type !== 'user' && liveMem.type !== 'feedback') || liveMem.type !== refType) continue
+      if (liveMem.workspace) continue
+      if (!Array.isArray(liveMem.sources) || liveMem.sources.length < 1) continue
+      if (secretGuard(`${liveMem.file}\n${liveMem.workspace ?? ''}\n${liveMem.name}\n${liveMem.description}\n${liveMem.content}`)) continue
+      if (memoryEvidenceDigest(liveMem) !== refDigest) continue
+      seenBotIds.add(bid)
+      const rawBotName = liveBot.name || bid
+      matchedEntries.push({
+        botId: bid,
+        botName: secretGuard(rawBotName) ? bid : rawBotName,
+        memory: liveMem,
+      })
+    }
+    return verifyCorroboratedEvidenceRecords(matchedEntries)
+  }
+
+  async function promoteTeamMemory({ file, name, type, description, content, expectedBase, hashFn, proposalBotId, evidenceRefs, beforeCommitCheck }) {
+    if (!hostHandle) throw new Error('Memory engine is not ready')
+    if (rt.readOnly?.() !== undefined) {
+      throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+    }
+    if (type !== 'user' && type !== 'feedback') {
+      throw new Error('Only user and feedback memories can be promoted to team memory')
+    }
+    if (secretGuard(`${file}\n${name}\n${description}\n${content}`)) {
+      throw new Error('This team memory proposal looks like it holds a secret')
+    }
+    const targetScope = teamScopeDesc({ readonly: false })
+    let priorEntry = null
+    let verifiedLive = null
+    const written = await hostHandle.write(
+      targetScope,
+      { file, name, type, description, content },
+      {
+        source: 'dream-learning',
+        protectPinned: true,
+        beforeWrite(current) {
+          priorEntry = current
+          if (rt.readOnly?.() !== undefined) {
+            throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+          }
+          if (secretGuard(`${file}\n${name}\n${description}\n${content}`)) {
+            throw new Error('This team memory proposal looks like it holds a secret')
+          }
+          if (proposalBotId !== undefined) {
+            const creator = rt.botOf?.(proposalBotId)
+            if (!creator || creator.externalAccess === true || rt.deletingBots?.has?.(proposalBotId) === true || isWorkerSession(proposalBotId)) {
+              throw new Error('The Bot that proposed this team memory change is no longer eligible')
+            }
+          }
+          if (Array.isArray(evidenceRefs)) {
+            verifiedLive = inspectLiveTeamEvidence(evidenceRefs)
+            if (!verifiedLive.ok) {
+              throw new Error('This team memory proposal is no longer corroborated by at least two internal Bots')
+            }
+          }
+          if (typeof beforeCommitCheck === 'function') beforeCommitCheck()
+          if (current?.pinned === true) {
+            throw new Error('This team memory entry is pinned and cannot be changed')
+          }
+          if (current && secretGuard(`${current.name}\n${current.description}\n${current.content}`)) {
+            throw new Error('Existing team memory entry holds a protected secret and cannot be overwritten automatically')
+          }
+          if (typeof expectedBase === 'string' && typeof hashFn === 'function') {
+            const liveBase = current
+              ? hashFn(`${current.type}\n${current.name}\n${current.description}\n${current.content}`)
+              : hashFn('')
+            if (liveBase !== expectedBase) {
+              throw new Error(`${file} changed in team memory since this was proposed`)
+            }
+          }
+        },
+      },
+    )
+    await appendPanelJournal(targetScope, {
+      id: randomUUID(),
+      time: new Date().toISOString(),
+      op: priorEntry ? 'replace' : 'add',
+      scope: 'team',
+      file: written.file,
+      meta: { name: written.name, type: written.type, description: written.description, pinned: false },
+      ...(priorEntry ? { before: priorEntry.content } : {}),
+      text: written.content,
+      by: 'user',
+    })
+    const ids = new Set(Object.keys(state.bots ?? {}))
+    for (const key of summaries.keys()) {
+      if (!rt.roomOf?.(key)) ids.add(key)
+    }
+    await Promise.all([...ids].map(id => invalidateSummary(id)))
+    return verifiedLive
+      ? { ...written, verifiedBots: verifiedLive.bots, verifiedCount: verifiedLive.rootSourceCount }
+      : written
+  }
+
   function attach() {
     const handle = candidate.createHost({
       hostId: 'dk-dsh-bots',
       dataDir: engineDataDir,
       history: historyAdapter,
+      resolveTaskSource,
       ...(typeof config.extractDebounceMs === 'number' ? { extractDebounceMs: config.extractDebounceMs } : {}),
       ...(typeof config.selectorTimeoutMs === 'number' ? { selectorTimeoutMs: config.selectorTimeoutMs } : {}),
       // Boolean keeps the adapter contract; the callback follows live preference
@@ -2305,7 +2729,7 @@ function mountEngine(rt, candidate) {
       handle,
       systemPromptText(context) {
         const sessionId = context?.agent?.id
-        if (sessionId === undefined || isWorkerSession(sessionId) || !rt.botOf(rt.selfOf(sessionId))) return ''
+        if (sessionId === undefined || isWorkerSession(sessionId) || isExternalSessionId(sessionId) || !rt.botOf(rt.selfOf(sessionId))) return ''
         return handle.getPromptGuidance({
           toolNames: ['memory_list', 'memory_read', 'memory_write', 'memory_delete'],
           historyToolName: 'read_own_chat',
@@ -2316,12 +2740,12 @@ function mountEngine(rt, candidate) {
         handle.invalidateSession(sessionId)
       },
       renewMemory(sessionId) {
-        if (!sessionId || isWorkerSession(sessionId)) return
+        if (!sessionId || isWorkerSession(sessionId) || isExternalSessionId(sessionId)) return
         lastPrepared.delete(sessionId)
         handle.invalidateSession(sessionId)
       },
       freshMemoryView(sessionId) {
-        if (!sessionId || isWorkerSession(sessionId)) return undefined
+        if (!sessionId || isWorkerSession(sessionId) || isExternalSessionId(sessionId)) return undefined
         const bot = rt.botOf(rt.selfOf(sessionId))
         if (!bot) return undefined
         const roomId = roomIdOf(sessionId)
@@ -2352,7 +2776,7 @@ function mountEngine(rt, candidate) {
         }
       },
       async flushBeforeCompaction(sessionId, opts = {}) {
-        if (!sessionId || isWorkerSession(sessionId) || !rt.isBotSession?.(sessionId)) return null
+        if (!sessionId || isWorkerSession(sessionId) || isExternalSessionId(sessionId) || !rt.isBotSession?.(sessionId)) return null
         return handle.flushBeforeCompaction({ sessionId, ...opts })
       },
       async archiveBotMemory(botId) {
@@ -2388,6 +2812,11 @@ function mountEngine(rt, candidate) {
       memoryAdd,
       memoryEdit,
       learningMemoryLines,
+      learningMemoryRecords,
+      learningCrossBotSnapshot,
+      inspectLiveSkillEvidence,
+      inspectLiveTeamEvidence,
+      promoteTeamMemory,
     }
 
   }
