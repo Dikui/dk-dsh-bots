@@ -62710,7 +62710,7 @@ function switchLabel(label, count) {
   return count ? `${label} · ${t("Unread activity")}: ${count}` : label;
 }
 function switchBadge(count) {
-  return count ? (0, import_react50.createElement)("span", { className: "bt-return-count", "aria-hidden": true }, count > 99 ? "99+" : String(count)) : null;
+  return count ? (0, import_react50.createElement)("span", { className: "bt-return-dot", "aria-hidden": true }) : null;
 }
 function TeamSidebar(props) {
   const { wide, useRoster, useUi, useSessions, actions } = props;
@@ -63864,7 +63864,7 @@ function BotReturn({ useSurface, useRoster, useUi, useBotCompletions, useSwitchS
 var RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .bt-return{position:relative;overflow:visible}
-.bt-return-count{position:absolute;z-index:1;top:-2px;right:-3px;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--bt-return-badge,#c52238);color:var(--bt-return-badge-ink,#fff);font:700 10px/16px system-ui;text-align:center;font-variant-numeric:tabular-nums;pointer-events:none}
+.bt-return-dot{position:absolute;z-index:1;top:calc(50% - 14px);right:calc(50% - 14px);width:5px;height:5px;border-radius:50%;background:var(--bt-return-badge,#e53945);pointer-events:none}
 .bt-side>.bt-return-agent{align-self:flex-start}
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}

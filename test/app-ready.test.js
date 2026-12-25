@@ -104,15 +104,16 @@ test('DSH footer counts each unread Bot or room once and clears on read', () => 
     useUi: pick => pick({ unread: { main: true } }), useBotCompletions: pick => pick({ main: true }),
   }
   const button = render(props)
-  assert.equal(button.props.children[1].props.children[0], '2')
+  assert.equal(button.props.children[1].props.className, 'bt-return-dot')
+  assert.equal(button.props.children[1].props.children.length, 0)
   assert.equal(button.props.title, 'Back to DK Bots · Unread activity: 2')
   assert.equal(button.props['aria-label'], button.props.title)
   statuses.delete('latest')
-  assert.equal(render(props).props.children[1].props.children[0], '1')
+  assert.match(render(props).props.title, /: 1$/)
   assert.equal(render({ ...props, useUi: pick => pick({ unread: {} }), useBotCompletions: pick => pick({}) }).props.children[1], null)
 })
 
-test('Bots switch counts only live classic sessions and caps the visible badge', () => {
+test('Bots switch shows one dot and keeps the live classic session count in its label', () => {
   const { TeamSidebar } = page()
   const ids = ['oldBotPart', 'room', 'archived', ...Array.from({ length: 101 }, (_, i) => `classic-${i}`)]
   const byId = Object.fromEntries(ids.map(id => [id, { id, archived: id === 'archived' }]))
@@ -131,13 +132,14 @@ test('Bots switch counts only live classic sessions and caps the visible badge',
   }
   for (const pref of ['open', 'rail']) {
     const button = render(pref)
-    assert.equal(button.props.children[1].props.children[0], '99+')
+    assert.equal(button.props.children[1].props.className, 'bt-return-dot')
+    assert.equal(button.props.children[1].props.children.length, 0)
     assert.match(button.props['aria-label'], /101$/)
   }
   statuses.clear()
   assert.equal(render('open').props.children[1], null)
   statuses.set('classic-0', { completionUnread: true })
-  assert.equal(render('open').props.children[1].props.children[0], '1')
+  assert.equal(render('open').props.children[1].props.className, 'bt-return-dot')
   archivedSessionIds.push('classic-0')
   assert.equal(render('open').props.children[1], null, 'workspace archives suppress unread reminders')
   archivedSessionIds.pop()
@@ -146,7 +148,7 @@ test('Bots switch counts only live classic sessions and caps the visible badge',
     assert.equal(render('rail').props.children[1], null, JSON.stringify(hidden))
   }
   byId['classic-0'] = { id: 'classic-0' }
-  assert.equal(render('rail').props.children[1].props.children[0], '1')
+  assert.equal(render('rail').props.children[1].props.className, 'bt-return-dot')
 })
 
 test('BrandName renders DK Bots', () => {
