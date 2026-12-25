@@ -17,7 +17,6 @@ import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
 import { botAccessRoutes } from './bot-access-policy.js'
 import { teamAvailabilityRoutes } from './team-availability.js'
-import { templateRoutes } from './templates.js'
 import { publicConfigProposal } from './tools.js'
 import { answerProposal, findConfigProposal, reopenProposal, publicProposalsView, serializeProposalOp } from './grant-approvals.js'
 
@@ -684,7 +683,6 @@ export function install(rt) {
     agents: rt.isolatedHost ? [] : Object.values(state.agents),
     // Sidebar sections that group Bots, group chats and the DSH Agent by workflow.
     sections: state.sections ?? [],
-    templates: Array.isArray(state.templates) ? state.templates : [],
     // Key names and who may use them; values never leave the host.
     secrets: rt.secretsView(),
     // How the secrets file is stored and whether this process can read it now.
@@ -844,7 +842,6 @@ export function install(rt) {
   registerChannelRoutes('inbox', inboxRoutes(rt))
   registerChannelRoutes('bot-access', botAccessRoutes(rt))
   registerChannelRoutes('team-availability', teamAvailabilityRoutes(rt))
-  registerChannelRoutes('templates', templateRoutes(rt))
   registerChannelRoutes('dream-learning', {
     'learning-answer': {
       readOnly: false,

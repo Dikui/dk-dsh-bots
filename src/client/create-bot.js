@@ -1,10 +1,7 @@
-import { createElement as h, useEffect, useRef, useState } from 'react'
+import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
 import { CapabilityNotice, TeamCapabilityDraftPicker, useCapabilityMode } from './team-capabilities.js'
-import { botTemplatesForRoster, savedTemplatesForRoster, suggestTemplateName } from './bot-templates.js'
-import { TEMPLATE_NAME_MAX } from '../shared/bot-templates.js'
-import { isImeComposing } from './enter-key.js'
 import { PermissionPicker, presetName } from './permission-picker.js'
 import { Choice, SwitchRow } from './ui/controls.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
@@ -59,17 +56,6 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [instructions, setInstructions] = useState('')
   const [workDir, setWorkDir] = useState('')
   const [extraDirs, setExtraDirs] = useState([])
-  const readOnly = Boolean(roster?.readOnly)
-  const templates = botTemplatesForRoster(roster)
-  const savedTemplates = savedTemplatesForRoster(roster)
-  const [applied, setApplied] = useState(templates[0])
-  const [tplOpen, setTplOpen] = useState(false)
-  const [tplName, setTplName] = useState('')
-  const [tplBusy, setTplBusy] = useState(false)
-  const [tplError, setTplError] = useState('')
-  const [tplSaved, setTplSaved] = useState(false)
-  const tplSavedTimer = useRef(0)
-  useEffect(() => () => { if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current) }, [])
   const [isMain, setIsMain] = useState(false)
   const [externalAccess, setExternalAccess] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -100,57 +86,6 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const setCapabilityMode = (capName, mode) => {
     setCapabilities(prev => (mode === 'always' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
     setPacks(prev => (mode === 'catalog' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
-  }
-  const applyTemplate = template => {
-    if (template.id === applied.id) return
-    const edited = role !== applied.role || instructions !== applied.instructions
-    if (edited && !window.confirm(t('Replace your edited label and instructions with the selected template?'))) return
-    setApplied(template)
-    setRole(template.role)
-    setInstructions(template.instructions)
-    setTplError('')
-  }
-  const canSaveTemplate = !readOnly && typeof actions?.saveTemplate === 'function'
-  const hasTemplateContent = Boolean(role.trim() || instructions.trim())
-  const openSaveTemplate = () => {
-    if (!canSaveTemplate || !hasTemplateContent || busy || tplBusy) return
-    if (tplOpen) { setTplOpen(false); setTplError(''); return }
-    setTplName(suggestTemplateName(role.trim() || name.trim(), savedTemplates.map(item => item.name)))
-    setTplError('')
-    setTplSaved(false)
-    setTplOpen(true)
-  }
-  const closeSaveTemplate = () => {
-    setTplOpen(false)
-    setTplError('')
-  }
-  const commitSaveTemplate = async () => {
-    if (!canSaveTemplate || tplBusy) return
-    const cleanName = tplName.trim()
-    const cleanRole = role.trim()
-    const cleanInstructions = instructions.trim()
-    if (!cleanName) { setTplError(t('Enter a template name')); return }
-    if (!cleanRole && !cleanInstructions) { setTplError(t('Enter a label or instructions for the template')); return }
-    setTplError('')
-    setTplBusy(true)
-    try {
-      const saved = await actions.saveTemplate({ name: cleanName, role: cleanRole, instructions: cleanInstructions })
-      const active = saved && typeof saved === 'object' && saved.id
-        ? { id: saved.id, name: saved.name ?? cleanName, role: saved.role ?? cleanRole, instructions: saved.instructions ?? cleanInstructions }
-        : { id: cleanName, name: cleanName, role: cleanRole, instructions: cleanInstructions }
-      setApplied(active)
-      setRole(active.role)
-      setInstructions(active.instructions)
-      setTplOpen(false)
-      setTplName('')
-      setTplSaved(true)
-      if (tplSavedTimer.current) clearTimeout(tplSavedTimer.current)
-      tplSavedTimer.current = setTimeout(() => setTplSaved(false), 2500)
-    } catch (failure) {
-      setTplError(failure?.message ?? String(failure))
-    } finally {
-      setTplBusy(false)
-    }
   }
   const sharedId = item => `${item.builtin ? 'builtin' : 'custom'}:${item.name}`
   const inheritedGlobalIds = globalToolRows
@@ -249,63 +184,6 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     // The library is a block of its own under the look, not a part of the button row.
     library ? h(AvatarLibraryPanel, { actions, onPick: entry => { setImage(entry.image); setLibrary(false) } }) : null,
     h('div', { className: 'bt-create-section' },
-      h('div', { className: 'bt-field' },
-        h('div', { className: 'bt-bp-head' },
-          h('span', { className: 'bt-field-label' }, t('Template')),
-          h('div', { className: 'bt-bp-actions' },
-            canSaveTemplate ? h('button', {
-              type: 'button',
-              className: 'bt-bp-link',
-              disabled: busy || tplBusy || !hasTemplateContent,
-              'aria-expanded': tplOpen,
-              onClick: openSaveTemplate,
-            }, t('Save as template')) : null,
-            typeof actions?.openSettings === 'function' ? h('button', {
-              type: 'button',
-              className: 'bt-bp-link',
-              disabled: busy,
-              onClick: () => actions.openSettings('templates'),
-            }, t('Manage')) : null)),
-        h('div', { className: 'bt-bp-row', role: 'group', 'aria-label': t('Template') },
-          templates.map(template => h('button', {
-            key: template.id,
-            type: 'button',
-            className: 'bt-bp-chip',
-            'data-template': template.id,
-            'aria-pressed': applied.id === template.id,
-            disabled: busy,
-            onClick: () => applyTemplate(template),
-          }, template.name))),
-        tplOpen ? h('div', { className: 'bt-bp-save' },
-          h('div', { className: 'bt-bp-save-row' },
-            h('input', {
-              className: 'bt-input',
-              value: tplName,
-              maxLength: TEMPLATE_NAME_MAX,
-              disabled: tplBusy,
-              placeholder: t('Template name'),
-              'aria-label': t('Template name'),
-              onChange: event => setTplName(event.target.value),
-              onKeyDown: (event) => {
-                if (isImeComposing(event)) return
-                if (event.key === 'Enter') {
-                  event.preventDefault?.()
-                  event.stopPropagation?.()
-                  event.nativeEvent?.stopPropagation?.()
-                  void commitSaveTemplate()
-                } else if (event.key === 'Escape') {
-                  event.preventDefault?.()
-                  event.stopPropagation?.()
-                  event.nativeEvent?.stopPropagation?.()
-                  closeSaveTemplate()
-                }
-              },
-            }),
-            h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: tplBusy, onClick: closeSaveTemplate }, t('Cancel')),
-            h('button', { type: 'button', className: 'bt-send bt-soft-sm', disabled: !tplName.trim() || tplBusy, onClick: () => void commitSaveTemplate() }, t('Save'))),
-          tplError ? h('span', { className: 'bt-note bt-danger', role: 'alert' }, tplError) : null) : null,
-        tplSaved ? h('span', { className: 'bt-note', role: 'status' }, t('Template saved'))
-          : h('span', { className: 'bt-note' }, t('Templates fill only the label and instructions. You can edit both before or after creation.'))),
       h('label', { className: 'bt-field' },
         h('span', { className: 'bt-field-label' }, t('Name')),
         h('input', {
