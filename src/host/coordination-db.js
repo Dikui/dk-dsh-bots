@@ -5999,6 +5999,7 @@ export function openCoordinationDb({
     requestId,
     text,
     images,
+    files,
     mode = 'chat',
   }) {
     nonEmptyString(runId, 'runId')
@@ -6074,6 +6075,7 @@ export function openCoordinationDb({
           role: 'request',
           text: typeof text === 'string' ? text : '',
           ...(Array.isArray(images) && images.length > 0 ? { images } : {}),
+          ...(Array.isArray(files) && files.length > 0 ? { files } : {}),
           callerId,
           requestId,
           runId,

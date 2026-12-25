@@ -3979,9 +3979,12 @@ export function install(rt) {
         ? work.workId
         : (typeof msgPayload.work === 'string' && !msgPayload.work.startsWith('fg:') ? msgPayload.work : undefined)
       const exchangeId = msgPayload.exchangeId ?? deliveryKey
+      const contentParts = []
+      if (body) contentParts.push({ type: 'text', text: body })
+      else if (images.length === 0 && files.length === 0) contentParts.push({ type: 'text', text: '(continue work)' })
       const message = createUserMessage({
         content: [
-          { type: 'text', text: body || '(continue work)' },
+          ...contentParts,
           ...images.map(attachment => ({ type: 'image', attachment })),
           ...files.map(attachment => ({ type: 'file', attachment })),
         ],

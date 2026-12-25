@@ -5,9 +5,10 @@ import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypt
 import { isIP } from 'node:net'
 
 export const TOKEN_PREFIX = 'dke_live_'
+export const TRANSFER_TICKET_PREFIX = 'dke_xfer_'
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost'])
 const LOOPBACK_SOCKET_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
-const QUERY_SECRET_KEYS = new Set(['token', 'api_key', 'apikey', 'access_token', 'auth', 'bearer', 'key'])
+const QUERY_SECRET_KEYS = new Set(['token', 'api_key', 'apikey', 'access_token', 'auth', 'bearer', 'key', 'ticket'])
 const AUTH_WINDOW_MS = 60_000
 const AUTH_FAILURE_LIMIT = 10
 const AUTH_LOCKOUT_MS = 5 * 60_000
@@ -27,6 +28,12 @@ export function generateToken() {
   const tokenHash = hashToken(raw)
   const tokenPrefix = raw.slice(0, TOKEN_PREFIX.length + 8)
   return { raw, tokenHash, tokenPrefix }
+}
+
+export function generateTransferTicket() {
+  const raw = `${TRANSFER_TICKET_PREFIX}${randomBytes(32).toString('hex')}`
+  const ticketHash = hashToken(raw)
+  return { raw, ticketHash }
 }
 
 export function hashToken(raw) {

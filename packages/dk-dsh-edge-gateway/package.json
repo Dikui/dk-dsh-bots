@@ -17,6 +17,7 @@
     "./mcp": "./src/mcp.js",
     "./routes": "./src/routes.js",
     "./runs": "./src/runs.js",
+    "./attachments": "./src/attachments.js",
     "./oauth": "./src/oauth.js",
     "./shortcut": "./src/shortcut.js",
     "./package.json": "./package.json"

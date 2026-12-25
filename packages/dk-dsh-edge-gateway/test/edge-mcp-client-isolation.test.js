@@ -320,7 +320,7 @@ test('05: independent HTTP clients onboard via OAuth and token, list/send/read/p
   assert.equal(initC.status, 200)
   assert.equal(initC.json.result.protocolVersion, '2025-11-25')
   const initList = await carol.listTools(carolTok.token)
-  assert.equal(initList.json.result.tools.length, 6)
+  assert.equal(initList.json.result.tools.length, 9)
   const carolBots = await carol.call(carolTok.token, 'list_bots')
   assert.deepEqual(
     carolBots.json.result.structuredContent.bots.map(b => b.id).sort(),

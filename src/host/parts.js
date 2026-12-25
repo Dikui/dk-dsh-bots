@@ -7416,12 +7416,44 @@ export function install(rt) {
         const refs = rt.assistantMentionRefs?.(partId, event.seq)
         const texts = content.filter(block => block?.type === 'text' && typeof block.text === 'string')
           .map(block => stripToolCallTags(safeText(block.text))).filter(text => text.trim() !== '')
+        const imageRefs = options.externalView === true
+          ? content.filter(block => block?.type === 'image' && block.attachment !== undefined)
+              .map(({ attachment }) => fileMetadata({ attachmentId: attachment.attachmentId, mime: attachment.mediaType ?? attachment.mime ?? attachment.mimeType, name: attachment.name, ...(Number.isFinite(attachment.bytes) ? { bytes: attachment.bytes } : {}) }))
+          : []
+        const fileRefs = options.externalView === true
+          ? content.filter(block => block?.type === 'file' && block.attachment !== undefined)
+              .map(({ attachment }) => fileMetadata({ attachmentId: attachment.attachmentId, name: attachment.name, ...(Number.isFinite(attachment.bytes) ? { bytes: attachment.bytes } : {}) }))
+          : []
+        const visibleTexts = []
         for (const [index, text] of texts.entries()) {
           if (filterSilent && shouldHideSilentText(text, botTriggered)) {
             strippedTurns.add(eventTurn)
             continue
           }
-          stamp(event, { kind: 'bot', text, time: event.time, ...(refs === undefined ? {} : { mentionRefs: refs[index] }), ...(step !== undefined ? { step } : {}) })
+          visibleTexts.push({ index, text })
+        }
+        if (visibleTexts.length === 0 && (imageRefs.length > 0 || fileRefs.length > 0)) {
+          stamp(event, {
+            kind: 'bot',
+            text: '',
+            time: event.time,
+            ...(imageRefs.length > 0 ? { images: imageRefs.length, imageRefs } : {}),
+            ...(fileRefs.length > 0 ? { fileRefs } : {}),
+            ...(step !== undefined ? { step } : {}),
+          })
+        } else {
+          for (const [pos, { index, text }] of visibleTexts.entries()) {
+            const attachMedia = pos === visibleTexts.length - 1
+            stamp(event, {
+              kind: 'bot',
+              text,
+              time: event.time,
+              ...(refs === undefined ? {} : { mentionRefs: refs[index] }),
+              ...(attachMedia && imageRefs.length > 0 ? { images: imageRefs.length, imageRefs } : {}),
+              ...(attachMedia && fileRefs.length > 0 ? { fileRefs } : {}),
+              ...(step !== undefined ? { step } : {}),
+            })
+          }
         }
         continue
       }
@@ -7617,10 +7649,22 @@ export function install(rt) {
         const content = Array.isArray(event.data.content) ? event.data.content : []
         const rawText = safeText(textOf(content))
         const text = source.role === 'answer' ? rawText.replace(/^\[Answer(?: · wait [^\]]+)?\]\r?\n/, '') : rawText
+        const imageRefs = content.filter(block => block?.type === 'image' && block.attachment !== undefined)
+          .map(({ attachment }) => fileMetadata({ attachmentId: attachment.attachmentId, mime: attachment.mediaType ?? attachment.mime ?? attachment.mimeType, name: attachment.name, ...(Number.isFinite(attachment.bytes) ? { bytes: attachment.bytes } : {}) }))
+        const fileRefs = content.filter(block => block?.type === 'file' && block.attachment !== undefined)
+          .map(({ attachment }) => fileMetadata({ attachmentId: attachment.attachmentId, name: attachment.name, ...(Number.isFinite(attachment.bytes) ? { bytes: attachment.bytes } : {}) }))
         const images = content.filter(block => block?.type === 'image').length
         const answeredBy = source.answeredBy === 'desktop' || source.answeredBy === 'external' ? source.answeredBy : undefined
-        if (text !== '' || images > 0) {
-          stamp(event, { kind: 'user', text, ...(images > 0 ? { images } : {}), ...(answeredBy ? { answeredBy } : {}), time: event.time })
+        if (text !== '' || images > 0 || fileRefs.length > 0) {
+          stamp(event, {
+            kind: 'user',
+            text,
+            ...(images > 0 ? { images } : {}),
+            ...(imageRefs.length > 0 ? { imageRefs } : {}),
+            ...(fileRefs.length > 0 ? { fileRefs } : {}),
+            ...(answeredBy ? { answeredBy } : {}),
+            time: event.time,
+          })
         }
       } else if (options.taskView === true && source?.kind === SOURCE_KIND && source.role === 'request') {
         const body = safeText(stripRelayHeader(textOf(event.data.content)))
@@ -7642,13 +7686,18 @@ export function install(rt) {
       }
     }
     for (const entry of presented) {
-      const mapped = entry.files.map(file => ({ name: String(file.path).split(/[\\/]/).pop() || 'file', sessionId: partId, seq: entry.seq, index: file.index }))
+      const mapped = entry.files.map(file => ({
+        name: (typeof file.name === 'string' && file.name.trim() !== '' ? file.name.trim() : String(file.path).split(/[\\/]/).pop()) || 'file',
+        sessionId: partId,
+        seq: entry.seq,
+        index: file.index,
+      }))
       const owner = [...items].reverse().find(item => item.turn === entry.turn && (item.kind === 'bot' || item.kind === 'post'))
       if (owner !== undefined) {
         owner.files = [...(owner.files ?? []), ...mapped]
         continue
       }
-      if (!strippedTurns.has(entry.turn)) continue
+      if (!strippedTurns.has(entry.turn) && options.externalView !== true) continue
       // If the turn's only text was stripped (e.g. a files-only `[PASS]` reply),
       // keep a files-only bot row so mobile history still offers download chips.
       const row = {

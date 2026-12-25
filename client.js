@@ -61616,6 +61616,7 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp: stamp2 }
     );
   }
   if (item.kind === "user") {
+    const fileNames = Array.isArray(item.fileRefs) ? item.fileRefs.map((f) => f?.name).filter(Boolean) : [];
     return (0, import_react49.createElement)(
       "div",
       { key, className: "bt-ext-msg bt-ext-msg-user", "data-ext-msg": "user" },
@@ -61626,9 +61627,15 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp: stamp2 }
         stamp2 ? (0, import_react49.createElement)("span", { className: "bt-ext-msg-time" }, stamp2) : null
       ),
       item.imageCount > 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint" }, t("{count} images attached", { count: item.imageCount })) : null,
+      fileNames.length > 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint", "data-ext-files": "user" }, fileNames.join(" · ")) : null,
       item.text ? (0, import_react49.createElement)("div", { className: "bt-ext-msg-text" }, item.text) : null
     );
   }
+  const botFileNames = [
+    ...Array.isArray(item.presentedFiles) ? item.presentedFiles : [],
+    ...Array.isArray(item.fileRefs) ? item.fileRefs : [],
+    ...Array.isArray(item.imageRefs) ? item.imageRefs : []
+  ].map((f) => f?.name || (f?.mime?.startsWith?.("image/") ? "image" : "")).filter(Boolean);
   return (0, import_react49.createElement)(
     "div",
     { key, className: "bt-ext-msg bt-ext-msg-bot", "data-ext-msg": "bot" },
@@ -61638,11 +61645,12 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp: stamp2 }
       (0, import_react49.createElement)("span", { className: "bt-ext-msg-role" }, botName),
       stamp2 ? (0, import_react49.createElement)("span", { className: "bt-ext-msg-time" }, stamp2) : null
     ),
-    (0, import_react49.createElement)(
+    item.text ? (0, import_react49.createElement)(
       "div",
       { className: "bt-ext-msg-md" },
       (0, import_react49.createElement)(import_dsh_client_ui_primitives.MarkdownText, { text: item.text || "", labels: mdLabels(), variant: "compact" })
-    )
+    ) : null,
+    botFileNames.length > 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint", "data-ext-files": "bot" }, botFileNames.join(" · ")) : null
   );
 }
 function itemKey(item) {
@@ -82672,11 +82680,13 @@ function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lan
         `4. **无浏览器 / 脚本 / 快捷指令（\`/oauth/device\` 配对）**：向 \`POST ${base}/oauth/device\` 发送 JSON，字段包含 \`applicant_name\`、可选 \`member_pin\` 与 \`client_name\`；若口令匹配会直接返回 \`status: "approved"\` 与 \`access_token\`；否则在管理员批准后携带返回的 \`request_id\` 与 \`poll_secret\` 每 2 秒轮询 \`POST ${base}/oauth/device/poll\`，领到 \`access_token\` 后写入 \`DK_BOTS_TOKEN\` 或用户级私有配置。`,
         `5. **若已提供 \`DK_BOTS_TOKEN\`（${placeholderToken}）**：直接通过 HTTP 请求头 \`Authorization: Bearer \${DK_BOTS_TOKEN}\` 调用 \`${mcpUrl}\`（\`Content-Type: application/json\`、\`Accept: application/json\`、\`MCP-Protocol-Version: 2025-11-25\`）。`,
         "",
-        "## 4. 协作约定（6 个工具）",
-        "可用工具：`list_bots`、`send_message`、`get_run`、`answer_input`、`read_messages`、`cancel_run`。",
+        "## 4. 协作约定（9 个工具，支持双向图片/PDF/文件传输）",
+        "可用工具：`list_bots`、`send_message`、`prepare_upload`、`get_run`、`answer_input`、`read_messages`、`list_files`、`get_file`、`cancel_run`。",
         "- **先查再问**：首次使用或不确定有哪些 Bot 时，先调 `list_bots`，不要猜测名称。",
+        '- **上传资料（最高 64 MB）**：传图片、PDF、Office、音视频或大文件时，先调 `prepare_upload(name, mime?, size?)` 获取 `upload_url`、`attachment_id` 和 5 分钟单用途票据 `ticket`，再用 `curl -X PUT -H "Authorization: Bearer <ticket>" --data-binary @<file> "<upload_url>"` 上传（大于 4 MB 可走 `chunk_url` 分片 + `complete_url`），最后把 `attachment_ids` 传给 `send_message`（无需重启或读取 `DK_BOTS_TOKEN`）。极小资料（总计 ≤3 MB）也可直接放进 `send_message.attachments`。',
         "- **按话题隔离**：同一连续任务复用 `thread_key`；新独立任务换新的 `thread_key`（并发撞车会返回 `409`）。",
         "- **长任务轮询**：`send_message` 最多短等 25s；若返回 `queued` / `running` / `delegating`，每 3–5 秒调 `get_run(run_id)` 直到结束。",
+        '- **下载交付物**：终态 `get_run` 或 `read_messages` 会附带不透明 `file_id`；可用 `list_files(bot, thread_key?)` 列出线程内所有文件，`get_file(file_id, offset?, max_bytes?)` 内联读取（≤256 KB）并获取 5 分钟单用途 `download_ticket`，用 `curl -H "Authorization: Bearer <download_ticket>" -o <name> "<download_url>"` 流式下载大文件。',
         "- **追问与审批**：`needs_input` 时把问题转达给我，拿到答复后调 `answer_input(run_id, wait_id, version, answer)`；`waiting_approval` 时告知我正在等待管理员审批，稍后用 `get_run` 复查；需要增量拉历史用 `read_messages`，终止任务用 `cancel_run`。",
         "",
         "## 5. 立刻验收",
@@ -82715,11 +82725,13 @@ function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lan
       `4. **仅支持 stdio MCP**：用 \`npx -y mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"\` 桥接。`,
       `5. **无法热加载或不支持 MCP（但可执行命令）**：直接向 \`${mcpUrl}\` 发送 MCP JSON-RPC 2.0 POST（\`Content-Type: application/json\`、\`Accept: application/json\`、\`MCP-Protocol-Version: 2025-11-25\`、\`Authorization: Bearer ...\`），先 \`initialize\` 再调用 \`tools/list\` 与 \`tools/call\`。`,
       "",
-      "## 4. 协作约定（6 个工具）",
-      "可用工具：`list_bots`、`send_message`、`get_run`、`answer_input`、`read_messages`、`cancel_run`。",
+      "## 4. 协作约定（9 个工具，支持双向图片/PDF/文件传输）",
+      "可用工具：`list_bots`、`send_message`、`prepare_upload`、`get_run`、`answer_input`、`read_messages`、`list_files`、`get_file`、`cancel_run`。",
       "- **先查再问**：首次使用或不确定有哪些 Bot 时，先调 `list_bots`，不要猜测名称。",
+      '- **上传资料（最高 64 MB）**：传图片、PDF、Office、音视频或大文件时，先调 `prepare_upload(name, mime?, size?)` 获取 `upload_url`、`attachment_id` 和 5 分钟单用途票据 `ticket`，再用 `curl -X PUT -H "Authorization: Bearer <ticket>" --data-binary @<file> "<upload_url>"` 上传（大于 4 MB 可走 `chunk_url` 分片 + `complete_url`），最后把 `attachment_ids` 传给 `send_message`。极小资料（总计 ≤3 MB）也可直接放进 `send_message.attachments`。',
       "- **按话题隔离**：同一连续任务复用 `thread_key`；新独立任务换新的 `thread_key`（并发撞车会返回 `409`）。",
       "- **长任务轮询**：`send_message` 最多短等 25s；若返回 `queued` / `running` / `delegating`，每 3–5 秒调 `get_run(run_id)` 直到结束。",
+      '- **下载交付物**：终态 `get_run` 或 `read_messages` 会附带不透明 `file_id`；可用 `list_files(bot, thread_key?)` 列出线程内所有文件，`get_file(file_id, offset?, max_bytes?)` 内联读取（≤256 KB）并获取 5 分钟单用途 `download_ticket`，用 `curl -H "Authorization: Bearer <download_ticket>" -o <name> "<download_url>"` 流式下载大文件。',
       "- **追问与审批**：`needs_input` 时把问题转达给我，拿到答复后调 `answer_input(run_id, wait_id, version, answer)`；`waiting_approval` 时告知我正在等待管理员审批，稍后用 `get_run` 复查；需要增量拉历史用 `read_messages`，终止任务用 `cancel_run`。",
       "",
       "## 5. 立刻验收",
@@ -82758,11 +82770,13 @@ function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lan
       `4. **Headless / script / Shortcut (\`/oauth/device\` pairing)**: POST JSON containing \`applicant_name\`, optional \`member_pin\`, and \`client_name\` to \`${base}/oauth/device\`. Matching PIN returns \`status: "approved"\` and \`access_token\` immediately; otherwise poll \`POST ${base}/oauth/device/poll\` with the returned \`request_id\` and \`poll_secret\` every 2 seconds after admin approval, then save the issued \`access_token\` in \`DK_BOTS_TOKEN\` or user-private config.`,
       `5. **If \`DK_BOTS_TOKEN\` (${placeholderToken}) is already provided**: call \`${mcpUrl}\` with \`Authorization: Bearer \${DK_BOTS_TOKEN}\`, \`Content-Type: application/json\`, \`Accept: application/json\`, and \`MCP-Protocol-Version: 2025-11-25\`.`,
       "",
-      "## 4. Workflow Rules (6 Tools)",
-      "Tools: `list_bots`, `send_message`, `get_run`, `answer_input`, `read_messages`, `cancel_run`.",
+      "## 4. Workflow Rules (9 Tools, Bidirectional Files)",
+      "Tools: `list_bots`, `send_message`, `prepare_upload`, `get_run`, `answer_input`, `read_messages`, `list_files`, `get_file`, `cancel_run`.",
       "- **Discover first**: call `list_bots` before guessing any Bot name or ID.",
+      '- **Upload files (up to 64 MB)**: call `prepare_upload(name, mime?, size?)` to get `upload_url`, `attachment_id`, and a 5-minute scoped `ticket`, upload bytes via `curl -X PUT -H "Authorization: Bearer <ticket>" --data-binary @<file> "<upload_url>"` (or chunked via `chunk_url` + `complete_url`), then pass `attachment_ids` to `send_message`. Tiny inline payloads (<=3 MB total) may use `send_message.attachments`.',
       "- **Isolate threads**: reuse `thread_key` for one continuous task; pick a fresh `thread_key` for parallel independent tasks (busy threads return `409`).",
       "- **Poll long runs**: `send_message` short-waits up to 25s; if status is `queued`, `running`, or `delegating`, poll `get_run(run_id)` every 3-5 seconds until terminal.",
+      '- **Download deliverables**: terminal `get_run` and `read_messages` return opaque `file_id` entries; use `list_files(bot, thread_key?)` to list all thread files and `get_file(file_id, offset?, max_bytes?)` to read inline chunks (<=256 KB) or obtain a 5-minute `download_ticket` for `curl -H "Authorization: Bearer <download_ticket>" -o <name> "<download_url>"`.',
       "- **Questions & approvals**: on `needs_input`, relay the question to me and submit my reply via `answer_input(run_id, wait_id, version, answer)`; on `waiting_approval`, tell me an admin approval is pending and re-check with `get_run`. Use `read_messages` for incremental history and `cancel_run` to abort.",
       "",
       "## 5. Verify Now",
@@ -82801,11 +82815,13 @@ function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lan
     `4. **stdio-only MCP clients**: bridge via \`npx -y mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"\`.`,
     `5. **No MCP or cannot hot-reload (shell available)**: POST standard MCP JSON-RPC 2.0 requests to \`${mcpUrl}\` with \`Content-Type: application/json\`, \`Accept: application/json\`, \`MCP-Protocol-Version: 2025-11-25\`, and \`Authorization: Bearer ...\`. Call \`initialize\`, then \`tools/list\` and \`tools/call\`.`,
     "",
-    "## 4. Workflow Rules (6 Tools)",
-    "Tools: `list_bots`, `send_message`, `get_run`, `answer_input`, `read_messages`, `cancel_run`.",
+    "## 4. Workflow Rules (9 Tools, Bidirectional Files)",
+    "Tools: `list_bots`, `send_message`, `prepare_upload`, `get_run`, `answer_input`, `read_messages`, `list_files`, `get_file`, `cancel_run`.",
     "- **Discover first**: call `list_bots` before guessing any Bot name or ID.",
+    '- **Upload files (up to 64 MB)**: call `prepare_upload(name, mime?, size?)` to get `upload_url`, `attachment_id`, and a 5-minute scoped `ticket`, upload bytes via `curl -X PUT -H "Authorization: Bearer <ticket>" --data-binary @<file> "<upload_url>"` (or chunked via `chunk_url` + `complete_url`), then pass `attachment_ids` to `send_message`. Tiny inline payloads (<=3 MB total) may use `send_message.attachments`.',
     "- **Isolate threads**: reuse `thread_key` for one continuous task; pick a fresh `thread_key` for parallel independent tasks (busy threads return `409`).",
     "- **Poll long runs**: `send_message` short-waits up to 25s; if status is `queued`, `running`, or `delegating`, poll `get_run(run_id)` every 3-5 seconds until terminal.",
+    '- **Download deliverables**: terminal `get_run` and `read_messages` return opaque `file_id` entries; use `list_files(bot, thread_key?)` to list all thread files and `get_file(file_id, offset?, max_bytes?)` to read inline chunks (<=256 KB) or obtain a 5-minute `download_ticket` for `curl -H "Authorization: Bearer <download_ticket>" -o <name> "<download_url>"`.',
     "- **Questions & approvals**: on `needs_input`, relay the question to me and submit my reply via `answer_input(run_id, wait_id, version, answer)`; on `waiting_approval`, tell me an admin approval is pending and re-check with `get_run`. Use `read_messages` for incremental history and `cancel_run` to abort.",
     "",
     "## 5. Verify Now",
@@ -82840,11 +82856,13 @@ function buildAgentSkillMarkdown({ publicBaseUrl, lang = "en" } = {}) {
       "",
       "## 工具与使用约定",
       "1. `list_bots`：首次使用或不确定有哪些 Bot 时先调用，不要猜测 Bot 名称。",
-      "2. `send_message(bot, text, thread_key?, wait_ms?, idempotency_key?)`：向指定 Bot 发送消息；同一连续话题复用同一个 `thread_key`，新任务换新的 `thread_key`（同线程并发会返回 `409`）。",
-      "3. `get_run(run_id)`：若 `send_message` 返回 `queued` / `running` / `delegating`，每 3–5 秒轮询直到进入终态（`completed` / `failed` / `stopped`）。",
-      "4. `answer_input(run_id, wait_id, version, answer)`：状态为 `needs_input` 时，先把问题转达给用户，拿到回复后回传续跑（不受发送配额拦截）。",
-      "5. `waiting_approval`：告知用户正在等待服务端管理员审批，稍后用 `get_run` 复查状态。",
-      "6. `read_messages(bot, thread_key?, after_cursor?, limit?)`：按游标增量读取线程消息；`cancel_run(run_id)`：取消运行中的任务。",
+      '2. `prepare_upload(name, mime?, size?)`：上传图片、PDF、Office、音视频或大文件（最高 64 MB）前调用，获取 `upload_url`、`attachment_id` 与 5 分钟单用途 `ticket`，用 `curl -X PUT -H "Authorization: Bearer <ticket>" --data-binary @<file> "<upload_url>"` 上传（大于 4 MB 可走 `chunk_url` 分片 + `complete_url`）。',
+      "3. `send_message(bot, text?, attachment_ids?, attachments?, thread_key?, wait_ms?, idempotency_key?)`：发送文字和/或附件（极小资料 ≤3 MB 可直接用 `attachments` 内联）；同一连续话题复用同一个 `thread_key`，新任务换新的 `thread_key`（同线程并发会返回 `409`）。",
+      "4. `get_run(run_id)`：若 `send_message` 返回 `queued` / `running` / `delegating`，每 3–5 秒轮询直到进入终态（`completed` / `failed` / `stopped`）。",
+      "5. `answer_input(run_id, wait_id, version, answer)`：状态为 `needs_input` 时，先把问题转达给用户，拿到回复后回传续跑（不受发送配额拦截）。",
+      "6. `waiting_approval`：告知用户正在等待服务端管理员审批，稍后用 `get_run` 复查状态。",
+      "7. `read_messages(bot, thread_key?, after_cursor?, limit?)`：按游标增量读取线程消息；`cancel_run(run_id)`：取消运行中的任务。",
+      '8. `list_files(bot, thread_key?)` / `get_file(file_id, offset?, max_bytes?)`：列出并读取 Bot 交付物或线程附件（内联 ≤256 KB，大文件可用返回的 `download_ticket` + `curl -H "Authorization: Bearer <download_ticket>"` 流式下载）。',
       "",
       "## 安全底线",
       "- 不要在回复、代码、提交记录或普通日志中打印完整 Bearer 凭证。"
@@ -82872,11 +82890,13 @@ function buildAgentSkillMarkdown({ publicBaseUrl, lang = "en" } = {}) {
     "",
     "## Tools & Workflow",
     "1. `list_bots`: call first when starting or unsure which Bots exist; never guess Bot names.",
-    "2. `send_message(bot, text, thread_key?, wait_ms?, idempotency_key?)`: send a message; reuse `thread_key` for a continuous thread and use a new `thread_key` for independent parallel tasks (busy threads return `409`).",
-    "3. `get_run(run_id)`: when `send_message` returns `queued`, `running`, or `delegating`, poll every 3-5 seconds until terminal (`completed`, `failed`, or `stopped`).",
-    "4. `answer_input(run_id, wait_id, version, answer)`: on `needs_input`, ask the user and submit their answer to continue (not blocked by send quotas).",
-    "5. `waiting_approval`: tell the user an admin approval is pending in DSH, then re-check with `get_run`.",
-    "6. `read_messages(bot, thread_key?, after_cursor?, limit?)`: incrementally read thread history by cursor; `cancel_run(run_id)`: cancel an active run.",
+    '2. `prepare_upload(name, mime?, size?)`: call before uploading images, PDFs, Office docs, audio, video, or large files (up to 64 MB) to obtain `upload_url`, `attachment_id`, and a 5-minute scoped `ticket`, then upload with `curl -X PUT -H "Authorization: Bearer <ticket>" --data-binary @<file> "<upload_url>"` (or chunked via `chunk_url` + `complete_url`).',
+    "3. `send_message(bot, text?, attachment_ids?, attachments?, thread_key?, wait_ms?, idempotency_key?)`: send text and/or attachments (tiny payloads <=3 MB may be passed inline via `attachments`); reuse `thread_key` for a continuous thread and use a new `thread_key` for independent parallel tasks (busy threads return `409`).",
+    "4. `get_run(run_id)`: when `send_message` returns `queued`, `running`, or `delegating`, poll every 3-5 seconds until terminal (`completed`, `failed`, or `stopped`).",
+    "5. `answer_input(run_id, wait_id, version, answer)`: on `needs_input`, ask the user and submit their answer to continue (not blocked by send quotas).",
+    "6. `waiting_approval`: tell the user an admin approval is pending in DSH, then re-check with `get_run`.",
+    "7. `read_messages(bot, thread_key?, after_cursor?, limit?)`: incrementally read thread history by cursor; `cancel_run(run_id)`: cancel an active run.",
+    '8. `list_files(bot, thread_key?)` / `get_file(file_id, offset?, max_bytes?)`: list and fetch Bot deliverables or thread attachments (inline <=256 KB, or stream large files via `download_ticket` + `curl -H "Authorization: Bearer <download_ticket>"`).',
     "",
     "## Security Rules",
     "- Never print full Bearer credentials in replies, source files, commits, or logs."

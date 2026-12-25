@@ -1,5 +1,5 @@
 // Stateless Remote MCP 2025-11-25 Streamable HTTP JSON handler (v2.3 §5).
-// Single JSON-RPC request only; no SSE, no GET/DELETE sessions; 6 first-class tools.
+// Single JSON-RPC request only; no SSE, no GET/DELETE sessions; 9 first-class tools.
 export const LATEST_PROTOCOL_VERSION = '2025-11-25'
 export const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze([
   '2025-11-25',
@@ -11,13 +11,15 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024
 const SERVER_INFO = Object.freeze({ name: 'dk-dsh-edge-gateway', version: '0.3.0' })
 
 export const MCP_SERVER_INSTRUCTIONS = [
-  'DK Bots Remote MCP Gateway. Use these 6 tools to collaborate with authorized Bots:',
+  'DK Bots Remote MCP Gateway. Use these 9 tools to collaborate with authorized Bots and exchange multimodal attachments:',
   '1. Call list_bots first when starting or unsure which Bots are available; never guess Bot names or IDs.',
-  '2. Call send_message(bot, text, thread_key?, wait_ms?, idempotency_key?) to send a message. Reuse the same thread_key for one continuous task and pick a fresh thread_key for parallel independent tasks (concurrent calls on the same busy thread return 409).',
-  '3. send_message short-waits up to 25s. If status is queued, running, or delegating, poll get_run(run_id) every 3-5 seconds until terminal (completed, failed, or stopped).',
-  '4. If status is needs_input, ask the user the returned question and submit their answer via answer_input(run_id, wait_id, version, answer) (not blocked by send quotas).',
-  '5. If status is waiting_approval, tell the user an admin approval is pending in DSH, then re-check with get_run.',
-  '6. Use read_messages(bot, thread_key?, after_cursor?, limit?) for incremental history by cursor, and cancel_run(run_id) to cancel an active run.',
+  '2. To upload images, PDFs, Office docs, audio, video, or large files (up to 64 MB) without consuming tokens: call prepare_upload(name, mime?, size?) to obtain an upload_url/upload_path, attachment_id, and a 5-minute scoped ticket, PUT the raw file bytes to upload_url with "Authorization: Bearer <ticket>" (or chunked via chunk_url + complete_url for >4 MB chunks), then pass attachment_ids to send_message. For tiny inline payloads (<=3 MB total), send_message also accepts inline attachments.',
+  '3. Call send_message(bot, text?, attachment_ids?, attachments?, thread_key?, wait_ms?, idempotency_key?) to send a message (text and/or attachments). Reuse the same thread_key for one continuous task and pick a fresh thread_key for parallel independent tasks (concurrent calls on the same busy thread return 409).',
+  '4. send_message short-waits up to 25s. If status is queued, running, or delegating, poll get_run(run_id) every 3-5 seconds until terminal (completed, failed, or stopped).',
+  '5. If status is needs_input, ask the user the returned question and submit their answer via answer_input(run_id, wait_id, version, answer) (not blocked by send quotas).',
+  '6. If status is waiting_approval, tell the user an admin approval is pending in DSH, then re-check with get_run.',
+  '7. Use read_messages(bot, thread_key?, after_cursor?, limit?) for incremental history by cursor, and cancel_run(run_id) to cancel an active run.',
+  '8. To download Bot deliverables or thread attachments: call list_files(bot, thread_key?) (or read files returned on terminal get_run / read_messages), then call get_file(file_id, offset?, max_bytes?) for inline UTF-8/base64 chunks (<=256 KB) and a 5-minute scoped download_ticket for streaming "curl -H \'Authorization: Bearer <download_ticket>\' <download_url>".',
 ].join('\n')
 
 const BASE_HEADERS = {
@@ -38,17 +40,80 @@ export const MCP_TOOLS = Object.freeze([
   },
   {
     name: 'send_message',
-    description: 'Send a message to an authorized external Bot thread and short-wait for a reply or interactive state.',
+    description: 'Send a message (text and/or uploaded or small inline attachments) to an authorized external Bot thread and short-wait for a reply or interactive state.',
     inputSchema: {
       type: 'object',
       properties: {
         bot: { type: 'string', description: 'Bot ID or exact Bot name.' },
-        text: { type: 'string', description: 'User message text.' },
+        text: { type: 'string', description: 'Optional user message text (required unless attachment_ids or attachments is provided).' },
+        attachment_ids: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 10,
+          description: 'Uploaded attachment_id values returned by POST /v1/uploads or prepare_upload.',
+        },
+        attachments: {
+          type: 'array',
+          maxItems: 10,
+          description: 'Optional small inline attachments (<= 3 MB total) for clients without HTTP upload capability.',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              mime: { type: 'string' },
+              content_text: { type: 'string' },
+              content_base64: { type: 'string' },
+            },
+            required: ['name'],
+            additionalProperties: false,
+          },
+        },
         thread_key: { type: 'string', description: 'Optional logical thread key (defaults to "default").' },
         wait_ms: { type: 'integer', minimum: 0, maximum: 25000, description: 'Short-wait timeout in milliseconds (default 12000).' },
         idempotency_key: { type: 'string', description: 'Optional idempotency key for safe retries.' },
       },
-      required: ['bot', 'text'],
+      required: ['bot'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'prepare_upload',
+    description: 'Create a staged upload (up to 64 MB) and mint a 5-minute scoped upload ticket so OAuth or headless clients can PUT raw binary bytes via HTTP without sharing the main Bearer token.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Display filename (e.g. report.pdf or screenshot.png).' },
+        mime: { type: 'string', description: 'Optional declared MIME type.' },
+        size: { type: 'integer', minimum: 0, maximum: 67108864, description: 'Optional exact file byte size.' },
+      },
+      required: ['name'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'list_files',
+    description: 'List Bot deliverables and attachments belonging to a caller-owned external Bot thread.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        bot: { type: 'string', description: 'Bot ID or exact Bot name.' },
+        thread_key: { type: 'string', description: 'Optional logical thread key (defaults to "default").' },
+      },
+      required: ['bot'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'get_file',
+    description: 'Read a caller-owned thread file chunk (UTF-8 text or base64, up to 256 KB) and/or mint a 5-minute scoped download ticket for GET /v1/files/:file_id.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        file_id: { type: 'string', description: 'Opaque file_id returned by list_files, get_run, or read_messages.' },
+        offset: { type: 'integer', minimum: 0, description: 'Byte offset to read from (default 0).' },
+        max_bytes: { type: 'integer', minimum: 0, maximum: 262144, description: 'Max bytes to read inline (0 = return download ticket only, default 65536).' },
+      },
+      required: ['file_id'],
       additionalProperties: false,
     },
   },
@@ -207,7 +272,7 @@ function readJsonBody(req) {
   })
 }
 
-export function createMcpHandler({ store, backend, runs, auth }) {
+export function createMcpHandler({ store, backend, runs, auth, attachments = null }) {
   const listAccessibleBots = async (userId) => {
     const grantedIds = new Set(store.listGrantedBotIds(userId))
     if (grantedIds.size === 0) return []
@@ -247,11 +312,57 @@ export function createMcpHandler({ store, backend, runs, auth }) {
         token,
         bot,
         text: args.text,
+        attachmentIds: args.attachment_ids,
+        inlineAttachments: args.attachments,
         threadKey: args.thread_key,
         waitMs: args.wait_ms,
         idempotencyKey: args.idempotency_key,
       })
       return res.isBusinessError ? toolError(res.body) : toolOk(res.body)
+    }
+
+    if (name === 'prepare_upload') {
+      if (!attachments) {
+        return toolError({ code: 503, error: 'edge/attachments-unavailable', message: 'Attachment service is unavailable.' })
+      }
+      const check = await auth.recheckAccess({ userId: user.id, tokenId: token.id, backend })
+      if (!check.ok) throw Object.assign(new Error(check.message), { status: check.status, code: check.code })
+      const prepared = attachments.prepareUpload({
+        user,
+        token,
+        name: args.name,
+        mime: args.mime,
+        size: args.size,
+      })
+      return toolOk(prepared)
+    }
+
+    if (name === 'list_files') {
+      const bot = await resolveAccessibleBot(user.id, args.bot)
+      if (!bot) {
+        return toolError({ code: 404, error: 'edge/bot-not-found', message: 'Bot not found or not accessible.' })
+      }
+      const res = await runs.listFiles({
+        user,
+        token,
+        bot,
+        threadKey: args.thread_key,
+      })
+      return res.isBusinessError ? toolError(res.body) : toolOk(res.body)
+    }
+
+    if (name === 'get_file') {
+      if (!attachments) {
+        return toolError({ code: 503, error: 'edge/attachments-unavailable', message: 'Attachment service is unavailable.' })
+      }
+      const res = await attachments.readFileForMcp({
+        user,
+        token,
+        fileId: args.file_id,
+        offset: args.offset,
+        maxBytes: args.max_bytes,
+      })
+      return toolOk(res)
     }
 
     if (name === 'answer_input') {
@@ -404,7 +515,7 @@ export function createMcpHandler({ store, backend, runs, auth }) {
         if (err?.status === 401 || err?.status === 403) {
           return sendJson(res, err.status, jsonRpcError(id, -32001, err?.message ?? 'Unauthorized.'))
         }
-        if (err?.status === 400 || err?.status === 404 || err?.status === 409 || err?.status === 429) {
+        if (err?.status === 400 || err?.status === 404 || err?.status === 409 || err?.status === 410 || err?.status === 413 || err?.status === 429 || err?.status === 507) {
           return sendJson(res, 200, jsonRpcResult(id, toolError({
             code: err.status,
             error: err.code ?? 'edge/tool-error',

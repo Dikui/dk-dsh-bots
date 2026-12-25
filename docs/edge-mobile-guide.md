@@ -44,17 +44,29 @@ $EDGE_ADDON cli disable
 $EDGE_ADDON uninstall
 ```
 
-## 3. 极简 Caddyfile（公网放行 `/mcp`、`/v1/health` 与 OAuth 2.1 审批端点）
+## 3. 极简 Caddyfile（公网放行 `/mcp`、`/v1/health`、`/v1/uploads*`、`/v1/files/*` 与 OAuth 2.1 审批端点）
 
 将 `bot.example.com` 解析到公网入口机，使用 Caddy 自动签发 HTTPS 证书并经 `frps`/`frpc` 回源本机 `127.0.0.1:17900`：
 
 ```caddyfile
 bot.example.com {
-	request_body {
-		max_size 5MB
+	@uploads path /v1/uploads /v1/uploads/*
+	handle @uploads {
+		request_body {
+			max_size 64MB
+		}
+		header Cache-Control "no-store"
+		reverse_proxy 127.0.0.1:17900 {
+			transport http {
+				read_timeout 120s
+			}
+		}
 	}
-	@mcp path /mcp /v1/health /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /oauth/*
+	@mcp path /mcp /v1/health /v1/files/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/oauth-authorization-server /oauth/*
 	handle @mcp {
+		request_body {
+			max_size 5MB
+		}
 		header Cache-Control "no-store"
 		reverse_proxy 127.0.0.1:17900 {
 			transport http {
@@ -94,11 +106,14 @@ $EDGE_ADDON cli request deny --id <req_xxx> --reason "未授权"
 $EDGE_ADDON cli shortcut --out ./导入DKBot.shortcut
 ```
 
-也可以在桌面端 **「设置 → 对外访问 → 连接模板 → 下载 iPhone 快捷指令」** 直接导出绑定当前公网地址的零 Token 签名快捷指令（`导入DKBot.shortcut`）。
+也可以在桌面端 **「设置 → 对外访问 → 连接模板 → 下载 iPhone 快捷指令」** 直接导出绑定当前公网地址的零 Token 签名快捷指令（`导入DKBot.shortcut`）。新版快捷指令已支持分享**照片/截图、PDF、任意文件、音视频、网页与文本**，覆盖安装后自动复用现有 `iCloud/Shortcuts/dk-bots-token.txt`，**无需重新注册或审批**。
 
-### 手动 Token 兜底与模板（6 个 MCP 工具）
+### 手动 Token 兜底与模板（9 个 MCP 工具，支持双向附件）
 
-暴露工具：`list_bots`、`send_message`、`answer_input`、`get_run`、`read_messages`、`cancel_run`。
+暴露工具：`list_bots`、`send_message`、`prepare_upload`、`answer_input`、`get_run`、`read_messages`、`list_files`、`get_file`、`cancel_run`。
+- **上传（最高 64 MB）**：已注册的 OAuth 2.1 / Bearer Agent 无需重配——调用 `prepare_upload` 即可拿到 5 分钟单用途票据 `ticket`（`dke_xfer_...`），用 `PUT /v1/uploads/:upload_id` 或分片 `PUT /v1/uploads/:upload_id/chunks?offset=<n>` + `POST /v1/uploads/:upload_id/complete` 上传，再把 `attachment_ids` 传给 `send_message`；极小资料（≤3 MB）也可直接放进 `send_message.attachments`。
+- **下载**：终态 `get_run` / `read_messages` 会附带不透明 `file_id`；`list_files` 列出线程内所有文件，`get_file` 内联读取（≤256 KB）并签发 5 分钟 `download_ticket`，供 `GET /v1/files/:file_id` 流式下载（支持 `Range` 断点续传）。
+- **平滑升级**：`gateway.sqlite` 自动从 `v4 → v5` 事务迁移（新增 `uploads`、`thread_files`、`transfer_tickets`），原有成员、Token、PIN、OAuth 记录与线程全部保留。
 
 ### 推荐：直接交给客户 AI 使用
 

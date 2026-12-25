@@ -57,8 +57,27 @@ export function normalizeIdempotencyKey(raw) {
   return trimmed
 }
 
-export function sendPayloadHash({ botId, threadKey, text }) {
-  return sha256Json({ scope: 'send_message', botId, threadKey, text })
+export function sendPayloadHash({ botId, threadKey, text, attachmentIds = [], inlineAttachments = [] }) {
+  const hasAtts = (Array.isArray(attachmentIds) && attachmentIds.length > 0)
+    || (Array.isArray(inlineAttachments) && inlineAttachments.length > 0)
+  if (!hasAtts) {
+    return sha256Json({ scope: 'send_message', botId, threadKey, text })
+  }
+  return sha256Json({
+    scope: 'send_message',
+    botId,
+    threadKey,
+    text,
+    attachmentIds: Array.isArray(attachmentIds) ? attachmentIds : [],
+    inlineDigest: Array.isArray(inlineAttachments) && inlineAttachments.length > 0
+      ? sha256Json(inlineAttachments.map(item => ({
+          name: item?.name ?? '',
+          mime: item?.mime ?? '',
+          content_text: item?.content_text ?? null,
+          content_base64: item?.content_base64 ?? null,
+        })))
+      : null,
+  })
 }
 
 export function answerPayloadHash({ runId, waitId, version, answer }) {
@@ -120,6 +139,7 @@ export function createRunCoordinator({
   store,
   auth,
   backend,
+  attachments = null,
   lease,
   isActive = () => true,
   now = Date.now,
@@ -413,23 +433,48 @@ export function createRunCoordinator({
     })
   }
 
+  async function attachTerminalFiles(body, { userId, botId, threadId }) {
+    if (!attachments || !threadId) return body
+    if (body.status !== 'completed' && body.status !== 'stopped') return body
+    try {
+      const synced = await attachments.syncThreadFiles({ userId, botId, threadId })
+      const botFiles = (synced?.publicFiles ?? []).filter(f => f.role === 'bot')
+      if (botFiles.length > 0) {
+        return { ...body, files: botFiles }
+      }
+    } catch (err) {
+      warn('edge-gateway: syncThreadFiles failed for %s: %s', threadId, err?.message ?? err)
+    }
+    return body
+  }
+
   async function sendMessage({
     user,
     token,
     bot,
-    text,
+    text = '',
+    attachmentIds = [],
+    inlineAttachments = [],
     threadKey = 'default',
     waitMs = DEFAULT_WAIT_MS,
     idempotencyKey = null,
     mode = 'queue',
   }) {
     const cleanText = typeof text === 'string' ? text.trim() : ''
-    if (cleanText === '') {
-      throw gatewayError(400, 'edge/empty-message', 'text must be a non-empty string.')
+    const cleanAttIds = Array.isArray(attachmentIds) ? attachmentIds : []
+    const cleanInlines = Array.isArray(inlineAttachments) ? inlineAttachments : []
+    if (cleanText === '' && cleanAttIds.length === 0 && cleanInlines.length === 0) {
+      throw gatewayError(400, 'edge/empty-message', 'Provide non-empty text, attachment_ids, or attachments.')
     }
     const normalizedKey = normalizeThreadKey(threadKey)
     const cleanIdem = normalizeIdempotencyKey(idempotencyKey)
-    const payloadHash = sendPayloadHash({ botId: bot.id, threadKey: normalizedKey, text: cleanText })
+    const payloadHash = sendPayloadHash({
+      botId: bot.id,
+      threadKey: normalizedKey,
+      text: cleanText,
+      attachmentIds: cleanAttIds,
+      inlineAttachments: cleanInlines,
+    })
     const clampedWaitMs = Number.isFinite(waitMs)
       ? Math.max(0, Math.min(MAX_WAIT_MS, Math.trunc(waitMs)))
       : DEFAULT_WAIT_MS
@@ -438,7 +483,7 @@ export function createRunCoordinator({
     // 1. Verify current auth/grant/externalAccess/!isMain BEFORE checking idempotency cache.
     const verified = await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
 
-    // 2. Check idempotency key before allocating thread or consuming quotas.
+    // 2. Check idempotency key before resolving attachments, allocating thread, or consuming quotas.
     if (cleanIdem) {
       const existingKey = store.getIdempotencyKey(user.id, 'send_message', cleanIdem, nowMs)
       if (existingKey) {
@@ -456,7 +501,8 @@ export function createRunCoordinator({
           }
           await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
           const fresh = store.getRunForUser(user.id, linkedRun.runId) ?? linkedRun
-          return { isBusinessError: false, status: TERMINAL_STATUSES.has(fresh.status) ? 200 : 202, body: formatRunBody(fresh, { replayed: true }) }
+          const body = await attachTerminalFiles(formatRunBody(fresh, { replayed: true }), { userId: user.id, botId: fresh.botId, threadId: fresh.threadId })
+          return { isBusinessError: false, status: TERMINAL_STATUSES.has(fresh.status) ? 200 : 202, body }
         }
         if (existingKey.status === 'settled' && existingKey.response) {
           return { isBusinessError: false, status: existingKey.responseStatus ?? 200, body: { ...existingKey.response, replayed: true } }
@@ -464,13 +510,38 @@ export function createRunCoordinator({
       }
     }
 
+    // 2b. Validate staged attachment_ids and decode inline attachments (if any).
+    let resolvedAttachments = { descriptors: [], consumedAttachmentIds: [], ephemeralPaths: [] }
+    if (cleanAttIds.length > 0 || cleanInlines.length > 0) {
+      if (!attachments) {
+        throw gatewayError(503, 'edge/attachments-unavailable', 'Attachment service is unavailable.')
+      }
+      resolvedAttachments = await attachments.resolveForSend({
+        userId: verified.user.id,
+        attachmentIds: cleanAttIds,
+        inlineAttachments: cleanInlines,
+        nowMs,
+      })
+    }
+
     // 3. Ensure isolated external thread.
-    const thread = await ensureThread({ user: verified.user, bot: verified.bot, threadKey: normalizedKey })
+    let thread
+    try {
+      thread = await ensureThread({ user: verified.user, bot: verified.bot, threadKey: normalizedKey })
+    } catch (err) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
+      throw err
+    }
     const runId = newRunId()
     const rootWorkId = makeRootWorkId(runId)
     const requestId = `ext:${thread.threadId}:${rootWorkId}`
 
-    assertLease('create-run-atomic')
+    try {
+      assertLease('create-run-atomic')
+    } catch (err) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
+      throw err
+    }
 
     // 4. Single-tx idempotency reservation + send_message quotas + single-flight thread lock.
     const created = store.createRunAtomic({
@@ -496,6 +567,7 @@ export function createRunCoordinator({
     })
 
     if (created.conflict) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
       return {
         isBusinessError: true,
         status: 409,
@@ -503,6 +575,7 @@ export function createRunCoordinator({
       }
     }
     if (created.threadBusy) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
       return {
         isBusinessError: true,
         status: 409,
@@ -515,6 +588,7 @@ export function createRunCoordinator({
       }
     }
     if (created.quotaExceeded) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
       return {
         isBusinessError: true,
         status: 429,
@@ -522,10 +596,12 @@ export function createRunCoordinator({
       }
     }
     if (created.replayed) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
       const linkedRun = created.record.resourceId ? store.getRunForUser(verified.user.id, created.record.resourceId) : null
       if (linkedRun) {
         await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
-        return { isBusinessError: false, status: TERMINAL_STATUSES.has(linkedRun.status) ? 200 : 202, body: formatRunBody(linkedRun, { replayed: true }) }
+        const body = await attachTerminalFiles(formatRunBody(linkedRun, { replayed: true }), { userId: user.id, botId: linkedRun.botId, threadId: linkedRun.threadId })
+        return { isBusinessError: false, status: TERMINAL_STATUSES.has(linkedRun.status) ? 200 : 202, body }
       }
       return {
         isBusinessError: false,
@@ -560,8 +636,14 @@ export function createRunCoordinator({
         callerId: verified.user.id,
         requestId,
         text: cleanText,
+        ...(resolvedAttachments.descriptors.length > 0 ? { attachments: resolvedAttachments.descriptors } : {}),
         mode: mode === 'steer' ? 'steer' : 'queue',
         lease,
+      })
+      attachments?.commitConsumed({
+        attachmentIds: resolvedAttachments.consumedAttachmentIds,
+        runId,
+        ephemeralPaths: resolvedAttachments.ephemeralPaths,
       })
       if (dispatched && typeof dispatched === 'object') {
         applyHostUpdate({
@@ -571,6 +653,7 @@ export function createRunCoordinator({
         })
       }
     } catch (err) {
+      attachments?.cleanupEphemeral(resolvedAttachments.ephemeralPaths)
       const pending = waiters.get(runId)
       if (pending) {
         waiters.delete(runId)
@@ -594,10 +677,11 @@ export function createRunCoordinator({
           body: { code: 409, error: err?.code ?? 'edge/conflict', message: err?.message ?? 'Dispatch rejected.' },
         }
       }
+      const status = Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 ? err.status : 502
       return {
         isBusinessError: true,
-        status: 502,
-        body: { code: 502, error: err?.code ?? 'edge/dispatch-failed', message: err?.message ?? 'Failed to dispatch message.' },
+        status,
+        body: { code: status, error: err?.code ?? 'edge/dispatch-failed', message: err?.message ?? 'Failed to dispatch message.' },
       }
     } finally {
       inFlightDispatch.delete(runId)
@@ -614,10 +698,11 @@ export function createRunCoordinator({
     await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
 
     const latest = store.getRunForUser(user.id, runId) ?? run
+    const body = await attachTerminalFiles(formatRunBody(latest), { userId: user.id, botId: latest.botId, threadId: latest.threadId })
     return {
       isBusinessError: false,
       status: TERMINAL_STATUSES.has(latest.status) ? 200 : 202,
-      body: formatRunBody(latest),
+      body,
     }
   }
 
@@ -816,7 +901,35 @@ export function createRunCoordinator({
       await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: run.botId })
       run = store.getRunForUser(user.id, cleanRunId) ?? run
     }
-    return { isBusinessError: false, status: 200, body: formatRunBody(run) }
+    const body = await attachTerminalFiles(formatRunBody(run), { userId: user.id, botId: run.botId, threadId: run.threadId })
+    return { isBusinessError: false, status: 200, body }
+  }
+
+  async function listFiles({ user, token, bot, threadKey = 'default' }) {
+    const normalizedKey = normalizeThreadKey(threadKey)
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+    const thread = store.getActiveThread(user.id, bot.id, normalizedKey)
+    if (!thread) {
+      return {
+        isBusinessError: false,
+        status: 200,
+        body: { bot_id: bot.id, thread_key: normalizedKey, thread_id: null, files: [] },
+      }
+    }
+    const synced = attachments
+      ? await attachments.syncThreadFiles({ userId: user.id, botId: bot.id, threadId: thread.threadId })
+      : { publicFiles: [] }
+    await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+    return {
+      isBusinessError: false,
+      status: 200,
+      body: {
+        bot_id: bot.id,
+        thread_key: normalizedKey,
+        thread_id: thread.threadId,
+        files: synced.publicFiles ?? [],
+      },
+    }
   }
 
   async function readMessages({ user, token, bot, threadKey = 'default', afterCursor = null, limit = 30 }) {
@@ -858,6 +971,51 @@ export function createRunCoordinator({
       })
     }
 
+    const rawItems = Array.isArray(res?.items) ? res.items : []
+    const needsFileSync = Boolean(attachments) && rawItems.some(it =>
+      (Array.isArray(it?.presentedFiles) && it.presentedFiles.length > 0)
+      || (Array.isArray(it?.imageRefs) && it.imageRefs.length > 0)
+      || (Array.isArray(it?.fileRefs) && it.fileRefs.length > 0),
+    )
+    let fileBySourceKey = null
+    if (needsFileSync) {
+      try {
+        const synced = await attachments.syncThreadFiles({ userId: user.id, botId: bot.id, threadId: thread.threadId })
+        fileBySourceKey = synced?.bySourceKey ?? null
+      } catch (err) {
+        warn('edge-gateway: readMessages syncThreadFiles failed for %s: %s', thread.threadId, err?.message ?? err)
+      }
+      await reverifyOrThrow({ userId: user.id, tokenId: token.id, botId: bot.id })
+    }
+    const items = rawItems.map((it) => {
+      if (!it || typeof it !== 'object') return it
+      const { presentedFiles, imageRefs, fileRefs, ...rest } = it
+      if (!fileBySourceKey) return rest
+      const mappedFiles = []
+      const seenFileIds = new Set()
+      const pushByKey = (key) => {
+        const found = fileBySourceKey.get(key)
+        if (found && !seenFileIds.has(found.file_id)) {
+          seenFileIds.add(found.file_id)
+          mappedFiles.push(found)
+        }
+      }
+      if (Array.isArray(presentedFiles)) {
+        for (const f of presentedFiles) {
+          if (f && Number.isInteger(f.seq) && Number.isInteger(f.index)) {
+            pushByKey(`presented:${f.sessionId || it.sessionId}:${f.seq}:${f.index}`)
+          }
+        }
+      }
+      if (Array.isArray(imageRefs)) {
+        for (const r of imageRefs) if (r?.attachmentId) pushByKey(`image:${r.attachmentId}`)
+      }
+      if (Array.isArray(fileRefs)) {
+        for (const r of fileRefs) if (r?.attachmentId) pushByKey(`file:${r.attachmentId}`)
+      }
+      return mappedFiles.length > 0 ? { ...rest, files: mappedFiles } : rest
+    })
+
     return {
       isBusinessError: false,
       status: 200,
@@ -867,7 +1025,7 @@ export function createRunCoordinator({
         thread_id: thread.threadId,
         ...(res?.sessionId ? { session_id: res.sessionId } : {}),
         ...(res?.sessionChanged ? { session_changed: true } : {}),
-        items: Array.isArray(res?.items) ? res.items : [],
+        items,
         cursor: res?.cursor ?? null,
         has_more: Boolean(res?.hasMore),
       },
@@ -954,6 +1112,7 @@ export function createRunCoordinator({
     answerInput,
     getRun,
     readMessages,
+    listFiles,
     cancelRun,
     adminCancelRun,
     dispose,

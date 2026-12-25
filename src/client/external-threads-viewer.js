@@ -498,6 +498,9 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp }) {
         : null)
   }
   if (item.kind === 'user') {
+    const fileNames = Array.isArray(item.fileRefs)
+      ? item.fileRefs.map(f => f?.name).filter(Boolean)
+      : []
     return h('div', { key, className: 'bt-ext-msg bt-ext-msg-user', 'data-ext-msg': 'user' },
       h('div', { className: 'bt-ext-msg-head' },
         h('span', { className: 'bt-ext-msg-role' }, item.answeredBy === 'desktop' ? t('You') : (caller || t('Caller'))),
@@ -505,14 +508,27 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp }) {
       item.imageCount > 0
         ? h('div', { className: 'bt-set-hint' }, t('{count} images attached', { count: item.imageCount }))
         : null,
+      fileNames.length > 0
+        ? h('div', { className: 'bt-set-hint', 'data-ext-files': 'user' }, fileNames.join(' · '))
+        : null,
       item.text ? h('div', { className: 'bt-ext-msg-text' }, item.text) : null)
   }
+  const botFileNames = [
+    ...(Array.isArray(item.presentedFiles) ? item.presentedFiles : []),
+    ...(Array.isArray(item.fileRefs) ? item.fileRefs : []),
+    ...(Array.isArray(item.imageRefs) ? item.imageRefs : []),
+  ].map(f => f?.name || (f?.mime?.startsWith?.('image/') ? 'image' : '')).filter(Boolean)
   return h('div', { key, className: 'bt-ext-msg bt-ext-msg-bot', 'data-ext-msg': 'bot' },
     h('div', { className: 'bt-ext-msg-head' },
       h('span', { className: 'bt-ext-msg-role' }, botName),
       stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-    h('div', { className: 'bt-ext-msg-md' },
-      h(MarkdownText, { text: item.text || '', labels: mdLabels(), variant: 'compact' })))
+    item.text
+      ? h('div', { className: 'bt-ext-msg-md' },
+          h(MarkdownText, { text: item.text || '', labels: mdLabels(), variant: 'compact' }))
+      : null,
+    botFileNames.length > 0
+      ? h('div', { className: 'bt-set-hint', 'data-ext-files': 'bot' }, botFileNames.join(' · '))
+      : null)
 }
 
 function itemKey(item) {

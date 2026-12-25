@@ -1,7 +1,8 @@
 // Pure Node.js generator for the zero-token Apple Shortcut (导入DKBot.shortcut).
-// Produces the exact 77-action Share Sheet workflow that pairs via POST /oauth/device
+// Produces the Share Sheet workflow that pairs via POST /oauth/device
 // (supporting personal member_pin auto-approval and iCloud Drive/Shortcuts token sync),
-// dynamically lists available Bots via MCP list_bots, and sends via send_message.
+// dynamically lists available Bots via MCP list_bots, uploads images/PDFs/files via
+// POST /v1/uploads, and sends text + attachment_ids via send_message.
 // Zero external dependencies; contains zero credentials.
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -196,6 +197,35 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
   const U_TS = uid(54)
   const U_SEND_HTTP = uid(55)
   const U_NOTIFY = uid(56)
+  const U_TEXT_LIST = uid(57)
+  const U_ATT_LIST = uid(58)
+  const U_ITEM_TYPE = uid(59)
+  const U_TYPE_MATCH = uid(60)
+  const U_TYPE_CNT = uid(61)
+  const U_ITEM_TEXT = uid(62)
+  const U_ITEM_NAME_PROP = uid(63)
+  const U_ITEM_EXT_PROP = uid(64)
+  const U_EXT_LEN = uid(65)
+  const U_FULL_NAME = uid(66)
+  const U_BARE_NAME = uid(67)
+  const U_END_EXT = uid(68)
+  const U_ENC_NAME = uid(69)
+  const U_UPLOAD_HTTP = uid(70)
+  const U_UPLOAD_ID = uid(71)
+  const U_UPLOAD_ID_TXT = uid(72)
+  const U_UPLOAD_ID_LEN = uid(73)
+  const U_QUOTED_ID = uid(74)
+  const U_END_UPLOAD_CHK = uid(75)
+  const U_END_TYPE_CHK = uid(76)
+  const U_END_MEDIA_LOOP = uid(77)
+  const U_COMBINED_TEXT = uid(78)
+  const U_JOINED_ATTS = uid(79)
+  const U_ARGS_JSON = uid(80)
+  const U_ARGS_D0 = uid(81)
+  const U_ARGS_D1 = uid(82)
+  const U_ARGS_D2 = uid(83)
+  const U_ARGS_D3 = uid(84)
+  const U_RPC_JSON = uid(88)
 
   const G_NEED_AUTH = gid(1)
   const G_DIRECT = gid(2)
@@ -207,9 +237,12 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
   const G_ZERO = gid(8)
   const G_LOOP = gid(9)
   const G_PICK = gid(10)
+  const G_MEDIA_LOOP = gid(11)
+  const G_TYPE_CHK = gid(12)
+  const G_EXT_CHK = gid(13)
+  const G_UPLOAD_CHK = gid(14)
 
   const baseAtt = actionOutputAtt(U_BASE, '服务地址')
-  const sharedAtt = actionOutputAtt(U_SHARED, '分享内容')
 
   const actions = [
     {
@@ -218,14 +251,6 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         UUID: U_BASE,
         CustomOutputName: '服务地址',
         WFTextActionText: baseUrl,
-      },
-    },
-    {
-      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
-      WFWorkflowActionParameters: {
-        UUID: U_SHARED,
-        CustomOutputName: '分享内容',
-        WFTextActionText: varTokenStr('', { Type: 'ExtensionInput' }),
       },
     },
     {
@@ -860,6 +885,350 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
       },
     },
     {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.list',
+      WFWorkflowActionParameters: {
+        UUID: U_TEXT_LIST,
+        WFItems: [],
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'TextParts',
+        WFInput: attachmentParam(actionOutputAtt(U_TEXT_LIST, 'List')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.list',
+      WFWorkflowActionParameters: {
+        UUID: U_ATT_LIST,
+        WFItems: [],
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'QuotedAttIds',
+        WFInput: attachmentParam(actionOutputAtt(U_ATT_LIST, 'List')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.repeat.each',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_MEDIA_LOOP,
+        WFControlFlowMode: 0,
+        WFInput: attachmentParam({ Type: 'ExtensionInput' }),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettype',
+      WFWorkflowActionParameters: {
+        UUID: U_ITEM_TYPE,
+        CustomOutputName: '内容类型',
+        WFInput: attachmentParam(variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.text.match',
+      WFWorkflowActionParameters: {
+        UUID: U_TYPE_MATCH,
+        CustomOutputName: '文本类型匹配',
+        WFMatchTextPattern: '^(URL|Text|Rich text|Article|Safari.*|文本|多信息文本|文章)$',
+        WFMatchTextCaseSensitive: false,
+        text: varTokenStr('', actionOutputAtt(U_ITEM_TYPE, '内容类型')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_TYPE_CNT,
+        CustomOutputName: '匹配数',
+        WFCountType: 'Items',
+        Input: attachmentParam(actionOutputAtt(U_TYPE_MATCH, '文本类型匹配')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_TYPE_CHK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_TYPE_CNT, '匹配数', 2, '0'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_ITEM_TEXT,
+        WFTextActionText: varTokenStr('', variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.appendvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'TextParts',
+        WFInput: attachmentParam(actionOutputAtt(U_ITEM_TEXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_TYPE_CHK,
+        WFControlFlowMode: 1,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.properties.files',
+      WFWorkflowActionParameters: {
+        UUID: U_ITEM_NAME_PROP,
+        CustomOutputName: '文件主名',
+        WFContentItemPropertyName: 'Name',
+        WFInput: attachmentParam(variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.properties.files',
+      WFWorkflowActionParameters: {
+        UUID: U_ITEM_EXT_PROP,
+        CustomOutputName: '扩展名',
+        WFContentItemPropertyName: 'File Extension',
+        WFInput: attachmentParam(variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_EXT_LEN,
+        CustomOutputName: '扩展名长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_ITEM_EXT_PROP, '扩展名')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_EXT_CHK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_EXT_LEN, '扩展名长度', 2, '0'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_FULL_NAME,
+        WFTextActionText: multiTokenStr([
+          actionOutputAtt(U_ITEM_NAME_PROP, '文件主名'),
+          '.',
+          actionOutputAtt(U_ITEM_EXT_PROP, '扩展名'),
+        ]),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'UploadName',
+        WFInput: attachmentParam(actionOutputAtt(U_FULL_NAME, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_EXT_CHK,
+        WFControlFlowMode: 1,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_BARE_NAME,
+        WFTextActionText: varTokenStr('', actionOutputAtt(U_ITEM_NAME_PROP, '文件主名')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'UploadName',
+        WFInput: attachmentParam(actionOutputAtt(U_BARE_NAME, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_EXT_CHK,
+        WFControlFlowMode: 2,
+        UUID: U_END_EXT,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.urlencode',
+      WFWorkflowActionParameters: {
+        UUID: U_ENC_NAME,
+        CustomOutputName: '编码文件名',
+        WFEncodeMode: 'Encode',
+        WFInput: varTokenStr('', variableAtt('UploadName')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.downloadurl',
+      WFWorkflowActionParameters: {
+        UUID: U_UPLOAD_HTTP,
+        CustomOutputName: '上传响应',
+        WFURL: multiTokenStr([baseAtt, '/v1/uploads?filename=', actionOutputAtt(U_ENC_NAME, '编码文件名')]),
+        WFHTTPMethod: 'POST',
+        ShowHeaders: true,
+        WFHTTPHeaders: dictFieldValue([
+          dictItem(0, 'Accept', plainTokenStr('application/json')),
+          dictItem(0, 'Authorization', varTokenStr('Bearer ', variableAtt('SavedToken'))),
+        ]),
+        WFHTTPBodyType: 'File',
+        WFRequestVariable: attachmentParam(variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_UPLOAD_ID,
+        CustomOutputName: '附件ID',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'attachment_id',
+        WFInput: attachmentParam(actionOutputAtt(U_UPLOAD_HTTP, '上传响应')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_UPLOAD_ID_TXT,
+        WFTextActionText: varTokenStr('', actionOutputAtt(U_UPLOAD_ID, '附件ID')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_UPLOAD_ID_LEN,
+        CustomOutputName: '附件ID长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_UPLOAD_ID_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_UPLOAD_CHK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_UPLOAD_ID_LEN, '附件ID长度', 2, '0'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_QUOTED_ID,
+        WFTextActionText: varTokenStr('"', actionOutputAtt(U_UPLOAD_ID_TXT, 'Text'), '"'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.appendvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'QuotedAttIds',
+        WFInput: attachmentParam(actionOutputAtt(U_QUOTED_ID, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_UPLOAD_CHK,
+        WFControlFlowMode: 2,
+        UUID: U_END_UPLOAD_CHK,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_TYPE_CHK,
+        WFControlFlowMode: 2,
+        UUID: U_END_TYPE_CHK,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.repeat.each',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_MEDIA_LOOP,
+        WFControlFlowMode: 2,
+        UUID: U_END_MEDIA_LOOP,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.text.combine',
+      WFWorkflowActionParameters: {
+        UUID: U_COMBINED_TEXT,
+        CustomOutputName: '合并文本',
+        WFTextSeparator: 'New Lines',
+        text: attachmentParam(variableAtt('TextParts')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.text.combine',
+      WFWorkflowActionParameters: {
+        UUID: U_JOINED_ATTS,
+        CustomOutputName: '附件ID序列',
+        WFTextSeparator: 'Custom',
+        WFTextCustomSeparator: ',',
+        text: attachmentParam(variableAtt('QuotedAttIds')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_ARGS_JSON,
+        CustomOutputName: '参数模板JSON',
+        WFTextActionText: varTokenStr('{"wait_ms":1000,"attachment_ids":[', actionOutputAtt(U_JOINED_ATTS, '附件ID序列'), ']}'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.detect.dictionary',
+      WFWorkflowActionParameters: {
+        UUID: U_ARGS_D0,
+        WFInput: attachmentParam(actionOutputAtt(U_ARGS_JSON, '参数模板JSON')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_ARGS_D1,
+        WFDictionary: attachmentParam(actionOutputAtt(U_ARGS_D0, 'Dictionary')),
+        WFDictionaryKey: plainTokenStr('bot'),
+        WFDictionaryValue: varTokenStr('', actionOutputAtt(U_TARGET_ID, '目标SessionID')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_ARGS_D2,
+        WFDictionary: attachmentParam(actionOutputAtt(U_ARGS_D1, 'Dictionary')),
+        WFDictionaryKey: plainTokenStr('thread_key'),
+        WFDictionaryValue: varTokenStr('ios-', actionOutputAtt(U_TS, '时间戳')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_ARGS_D3,
+        WFDictionary: attachmentParam(actionOutputAtt(U_ARGS_D2, 'Dictionary')),
+        WFDictionaryKey: plainTokenStr('text'),
+        WFDictionaryValue: varTokenStr('', actionOutputAtt(U_COMBINED_TEXT, '合并文本')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_RPC_JSON,
+        CustomOutputName: '请求体',
+        WFTextActionText: varTokenStr(
+          '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"send_message","arguments":',
+          actionOutputAtt(U_ARGS_D3, 'Dictionary'),
+          '}}',
+        ),
+      },
+    },
+    {
       WFWorkflowActionIdentifier: 'is.workflow.actions.downloadurl',
       WFWorkflowActionParameters: {
         UUID: U_SEND_HTTP,
@@ -868,21 +1237,8 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         WFHTTPMethod: 'POST',
         ShowHeaders: true,
         WFHTTPHeaders: mcpHeaders('SavedToken'),
-        WFHTTPBodyType: 'JSON',
-        WFJSONValues: dictFieldValue([
-          dictItem(0, 'jsonrpc', plainTokenStr('2.0')),
-          dictItem(3, 'id', plainTokenStr('2')),
-          dictItem(0, 'method', plainTokenStr('tools/call')),
-          dictItem(1, 'params', dictFieldValue([
-            dictItem(0, 'name', plainTokenStr('send_message')),
-            dictItem(1, 'arguments', dictFieldValue([
-              dictItem(0, 'bot', varTokenStr('', actionOutputAtt(U_TARGET_ID, '目标SessionID'))),
-              dictItem(0, 'thread_key', varTokenStr('ios-', actionOutputAtt(U_TS, '时间戳'))),
-              dictItem(3, 'wait_ms', plainTokenStr('1000')),
-              dictItem(0, 'text', varTokenStr('', sharedAtt)),
-            ])),
-          ])),
-        ]),
+        WFHTTPBodyType: 'File',
+        WFRequestVariable: attachmentParam(actionOutputAtt(U_RPC_JSON, '请求体')),
       },
     },
     {
@@ -915,6 +1271,11 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
       'WFRichTextContentItem',
       'WFSafariWebPageContentItem',
       'WFArticleContentItem',
+      'WFImageContentItem',
+      'WFPDFContentItem',
+      'WFGenericFileContentItem',
+      'WFAVAssetContentItem',
+      'WFPhotoMediaContentItem',
     ],
     WFWorkflowNoInputBehavior: {
       Name: 'WFWorkflowNoInputBehaviorAskForInput',

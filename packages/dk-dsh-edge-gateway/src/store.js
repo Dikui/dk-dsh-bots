@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-export const GATEWAY_SCHEMA_VERSION = 4
+export const GATEWAY_SCHEMA_VERSION = 5
 export const ACTIVE_TABLE_NAMES = Object.freeze([
   'users',
   'tokens',
@@ -17,6 +17,9 @@ export const ACTIVE_TABLE_NAMES = Object.freeze([
   'audit_logs',
   'oauth_clients',
   'oauth_requests',
+  'uploads',
+  'thread_files',
+  'transfer_tickets',
 ])
 export const ACTIVE_RUN_STATUSES = Object.freeze([
   'queued',
@@ -352,6 +355,68 @@ const V3_OAUTH_INDEXES_SQL = `
   CREATE INDEX IF NOT EXISTS idx_oauth_clients_created ON oauth_clients(created_at);
 `
 
+const V5_ATTACHMENTS_TABLES_SQL = `
+  CREATE TABLE IF NOT EXISTS uploads (
+    upload_id TEXT PRIMARY KEY,
+    attachment_id TEXT NOT NULL UNIQUE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_id TEXT,
+    filename TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+    kind TEXT NOT NULL CHECK (kind IN ('image', 'file')),
+    status TEXT NOT NULL CHECK (status IN ('uploading', 'ready', 'consumed', 'aborted', 'expired')),
+    expected_bytes INTEGER,
+    received_bytes INTEGER NOT NULL DEFAULT 0,
+    sha256 TEXT,
+    storage_path TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    consumed_at INTEGER,
+    consumed_run_id TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS thread_files (
+    file_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    thread_id TEXT NOT NULL REFERENCES threads(thread_id) ON DELETE CASCADE,
+    bot_id TEXT NOT NULL,
+    source_key TEXT NOT NULL,
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('presented', 'image', 'file')),
+    session_id TEXT NOT NULL,
+    seq INTEGER,
+    item_index INTEGER NOT NULL DEFAULT 0,
+    attachment_id TEXT,
+    name TEXT NOT NULL,
+    mime TEXT NOT NULL DEFAULT 'application/octet-stream',
+    size INTEGER NOT NULL DEFAULT 0,
+    role TEXT NOT NULL DEFAULT 'bot',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (user_id, thread_id, source_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS transfer_tickets (
+    ticket_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_id TEXT,
+    purpose TEXT NOT NULL CHECK (purpose IN ('upload', 'download')),
+    target_id TEXT NOT NULL,
+    single_use INTEGER NOT NULL DEFAULT 0,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+`
+
+const V5_ATTACHMENTS_INDEXES_SQL = `
+  CREATE INDEX IF NOT EXISTS idx_uploads_user_status ON uploads(user_id, status);
+  CREATE INDEX IF NOT EXISTS idx_uploads_expires ON uploads(expires_at);
+  CREATE INDEX IF NOT EXISTS idx_thread_files_user_thread ON thread_files(user_id, thread_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_transfer_tickets_target ON transfer_tickets(purpose, target_id);
+  CREATE INDEX IF NOT EXISTS idx_transfer_tickets_expires ON transfer_tickets(expires_at);
+`
+
 function tableNamesOf(db) {
   const rows = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
   return new Set(rows.map(r => r.name))
@@ -567,6 +632,10 @@ function migrateSchema(db) {
     if (!reqCols.has('flow_type')) db.exec("ALTER TABLE oauth_requests ADD COLUMN flow_type TEXT NOT NULL DEFAULT 'oauth_code'")
     if (!reqCols.has('pending_pin_salt')) db.exec('ALTER TABLE oauth_requests ADD COLUMN pending_pin_salt TEXT')
     if (!reqCols.has('pending_pin_hash')) db.exec('ALTER TABLE oauth_requests ADD COLUMN pending_pin_hash TEXT')
+
+    // Upgrade to v5: add staged uploads, discoverable thread files, and scoped transfer tickets.
+    db.exec(V5_ATTACHMENTS_TABLES_SQL)
+    db.exec(V5_ATTACHMENTS_INDEXES_SQL)
 
     const fkErrors = db.prepare('PRAGMA foreign_key_check').all()
     if (fkErrors.length > 0) {
@@ -1652,6 +1721,331 @@ export function createGatewayStore(dbPath) {
       const activeRuns = db.prepare(`SELECT COUNT(*) AS cnt FROM runs WHERE ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})`).get().cnt
       const pendingAccessRequests = db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND expires_at > ?`).get(nowMs).cnt
       return { users, tokens, grants, threads, activeRuns, pendingAccessRequests }
+    },
+    createUpload({
+      uploadId,
+      attachmentId,
+      userId,
+      tokenId = null,
+      filename,
+      mime = 'application/octet-stream',
+      kind = 'file',
+      status = 'uploading',
+      expectedBytes = null,
+      receivedBytes = 0,
+      sha256 = null,
+      storagePath,
+      nowMs = Date.now(),
+      expiresAt,
+    }) {
+      assertOpen()
+      db.prepare(`
+        INSERT INTO uploads (
+          upload_id, attachment_id, user_id, token_id, filename, mime, kind, status,
+          expected_bytes, received_bytes, sha256, storage_path, created_at, updated_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        uploadId,
+        attachmentId,
+        userId,
+        tokenId ?? null,
+        filename,
+        mime,
+        kind,
+        status,
+        Number.isInteger(expectedBytes) && expectedBytes >= 0 ? expectedBytes : null,
+        Math.max(0, Math.trunc(receivedBytes || 0)),
+        sha256 ?? null,
+        storagePath,
+        nowMs,
+        nowMs,
+        expiresAt,
+      )
+      return this.getUpload(uploadId)
+    },
+    getUpload(uploadId) {
+      assertOpen()
+      const row = db.prepare('SELECT * FROM uploads WHERE upload_id = ?').get(uploadId)
+      return row ? {
+        uploadId: row.upload_id,
+        attachmentId: row.attachment_id,
+        userId: row.user_id,
+        tokenId: row.token_id ?? null,
+        filename: row.filename,
+        mime: row.mime,
+        kind: row.kind,
+        status: row.status,
+        expectedBytes: row.expected_bytes ?? null,
+        receivedBytes: row.received_bytes ?? 0,
+        sha256: row.sha256 ?? null,
+        storagePath: row.storage_path,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        expiresAt: row.expires_at,
+        consumedAt: row.consumed_at ?? null,
+        consumedRunId: row.consumed_run_id ?? null,
+      } : null
+    },
+    getUploadByAttachmentId(attachmentId) {
+      assertOpen()
+      const row = db.prepare('SELECT upload_id FROM uploads WHERE attachment_id = ?').get(attachmentId)
+      return row ? this.getUpload(row.upload_id) : null
+    },
+    updateUploadProgress(uploadId, receivedBytes, nowMs = Date.now()) {
+      assertOpen()
+      const res = db.prepare(`
+        UPDATE uploads
+        SET received_bytes = ?, updated_at = ?
+        WHERE upload_id = ? AND status = 'uploading'
+      `).run(Math.max(0, Math.trunc(receivedBytes)), nowMs, uploadId)
+      return res.changes > 0
+    },
+    completeUpload(uploadId, { receivedBytes, sha256, mime, kind, filename, expiresAt, nowMs = Date.now() }) {
+      assertOpen()
+      const res = db.prepare(`
+        UPDATE uploads
+        SET status = 'ready',
+            received_bytes = ?,
+            sha256 = ?,
+            mime = COALESCE(?, mime),
+            kind = COALESCE(?, kind),
+            filename = COALESCE(?, filename),
+            expires_at = COALESCE(?, expires_at),
+            updated_at = ?
+        WHERE upload_id = ? AND status = 'uploading'
+      `).run(
+        Math.max(0, Math.trunc(receivedBytes)),
+        sha256 ?? null,
+        mime ?? null,
+        kind ?? null,
+        filename ?? null,
+        expiresAt ?? null,
+        nowMs,
+        uploadId,
+      )
+      return res.changes > 0 ? this.getUpload(uploadId) : null
+    },
+    consumeUploads(attachmentIds, runId, nowMs = Date.now()) {
+      assertOpen()
+      if (!Array.isArray(attachmentIds) || attachmentIds.length === 0) return []
+      const paths = []
+      inTx(() => {
+        const getStmt = db.prepare('SELECT upload_id, storage_path FROM uploads WHERE attachment_id = ?')
+        const updStmt = db.prepare(`
+          UPDATE uploads
+          SET status = 'consumed', consumed_at = ?, consumed_run_id = ?, updated_at = ?
+          WHERE attachment_id = ? AND status = 'ready'
+        `)
+        for (const attId of attachmentIds) {
+          const row = getStmt.get(attId)
+          if (!row) continue
+          const res = updStmt.run(nowMs, runId, nowMs, attId)
+          if (res.changes > 0 && row.storage_path) paths.push(row.storage_path)
+        }
+      })
+      return paths
+    },
+    markUploadStatus(uploadId, status, nowMs = Date.now()) {
+      assertOpen()
+      const res = db.prepare('UPDATE uploads SET status = ?, updated_at = ? WHERE upload_id = ?')
+        .run(status, nowMs, uploadId)
+      return res.changes > 0
+    },
+    listExpiredUploads(nowMs = Date.now()) {
+      assertOpen()
+      return db.prepare(`
+        SELECT upload_id AS uploadId, storage_path AS storagePath, status
+        FROM uploads
+        WHERE (status IN ('uploading', 'ready') AND expires_at <= ?)
+           OR status IN ('aborted', 'expired')
+      `).all(nowMs)
+    },
+    sumActiveUploadBytes(userId = null, nowMs = Date.now()) {
+      assertOpen()
+      if (userId) {
+        return Number(db.prepare(`
+          SELECT COALESCE(SUM(MAX(received_bytes, COALESCE(expected_bytes, 0))), 0) AS total
+          FROM uploads
+          WHERE user_id = ? AND status IN ('uploading', 'ready') AND expires_at > ?
+        `).get(userId, nowMs)?.total ?? 0)
+      }
+      return Number(db.prepare(`
+        SELECT COALESCE(SUM(MAX(received_bytes, COALESCE(expected_bytes, 0))), 0) AS total
+        FROM uploads
+        WHERE status IN ('uploading', 'ready') AND expires_at > ?
+      `).get(nowMs)?.total ?? 0)
+    },
+    countInFlightUploads(userId, nowMs = Date.now()) {
+      assertOpen()
+      return Number(db.prepare(`
+        SELECT COUNT(*) AS cnt
+        FROM uploads
+        WHERE user_id = ? AND status = 'uploading' AND expires_at > ?
+      `).get(userId, nowMs)?.cnt ?? 0)
+    },
+    upsertThreadFile({
+      fileId,
+      userId,
+      threadId,
+      botId,
+      sourceKey,
+      sourceKind,
+      sessionId,
+      seq = null,
+      itemIndex = 0,
+      attachmentId = null,
+      name,
+      mime = 'application/octet-stream',
+      size = 0,
+      role = 'bot',
+      nowMs = Date.now(),
+    }) {
+      assertOpen()
+      db.prepare(`
+        INSERT INTO thread_files (
+          file_id, user_id, thread_id, bot_id, source_key, source_kind, session_id, seq, item_index,
+          attachment_id, name, mime, size, role, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (user_id, thread_id, source_key) DO UPDATE SET
+          name = excluded.name,
+          mime = excluded.mime,
+          size = excluded.size,
+          role = excluded.role,
+          updated_at = excluded.updated_at
+      `).run(
+        fileId,
+        userId,
+        threadId,
+        botId,
+        sourceKey,
+        sourceKind,
+        sessionId,
+        Number.isInteger(seq) ? seq : null,
+        Number.isInteger(itemIndex) ? itemIndex : 0,
+        attachmentId ?? null,
+        name,
+        mime,
+        Math.max(0, Math.trunc(size || 0)),
+        role,
+        nowMs,
+        nowMs,
+      )
+      const row = db.prepare('SELECT * FROM thread_files WHERE user_id = ? AND thread_id = ? AND source_key = ?')
+        .get(userId, threadId, sourceKey)
+      return row ? {
+        fileId: row.file_id,
+        userId: row.user_id,
+        threadId: row.thread_id,
+        botId: row.bot_id,
+        sourceKey: row.source_key,
+        sourceKind: row.source_kind,
+        sessionId: row.session_id,
+        seq: row.seq ?? null,
+        itemIndex: row.item_index ?? 0,
+        attachmentId: row.attachment_id ?? null,
+        name: row.name,
+        mime: row.mime,
+        size: row.size ?? 0,
+        role: row.role,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      } : null
+    },
+    listThreadFiles(userId, threadId) {
+      assertOpen()
+      return db.prepare(`
+        SELECT * FROM thread_files
+        WHERE user_id = ? AND thread_id = ?
+        ORDER BY created_at ASC, file_id ASC
+      `).all(userId, threadId).map(row => ({
+        fileId: row.file_id,
+        userId: row.user_id,
+        threadId: row.thread_id,
+        botId: row.bot_id,
+        sourceKey: row.source_key,
+        sourceKind: row.source_kind,
+        sessionId: row.session_id,
+        seq: row.seq ?? null,
+        itemIndex: row.item_index ?? 0,
+        attachmentId: row.attachment_id ?? null,
+        name: row.name,
+        mime: row.mime,
+        size: row.size ?? 0,
+        role: row.role,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }))
+    },
+    getThreadFileForUser(userId, fileId) {
+      assertOpen()
+      const row = db.prepare('SELECT * FROM thread_files WHERE user_id = ? AND file_id = ?').get(userId, fileId)
+      return row ? {
+        fileId: row.file_id,
+        userId: row.user_id,
+        threadId: row.thread_id,
+        botId: row.bot_id,
+        sourceKey: row.source_key,
+        sourceKind: row.source_kind,
+        sessionId: row.session_id,
+        seq: row.seq ?? null,
+        itemIndex: row.item_index ?? 0,
+        attachmentId: row.attachment_id ?? null,
+        name: row.name,
+        mime: row.mime,
+        size: row.size ?? 0,
+        role: row.role,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      } : null
+    },
+    createTransferTicket({
+      ticketHash,
+      userId,
+      tokenId = null,
+      purpose,
+      targetId,
+      singleUse = false,
+      nowMs = Date.now(),
+      expiresAt,
+    }) {
+      assertOpen()
+      db.prepare(`
+        INSERT INTO transfer_tickets (
+          ticket_hash, user_id, token_id, purpose, target_id, single_use, created_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(ticketHash, userId, tokenId ?? null, purpose, targetId, singleUse ? 1 : 0, nowMs, expiresAt)
+      return { ticketHash, userId, tokenId: tokenId ?? null, purpose, targetId, singleUse: Boolean(singleUse), createdAt: nowMs, expiresAt }
+    },
+    getTransferTicketByHash(ticketHash) {
+      assertOpen()
+      const row = db.prepare('SELECT * FROM transfer_tickets WHERE ticket_hash = ?').get(ticketHash)
+      return row ? {
+        ticketHash: row.ticket_hash,
+        userId: row.user_id,
+        tokenId: row.token_id ?? null,
+        purpose: row.purpose,
+        targetId: row.target_id,
+        singleUse: row.single_use === 1,
+        usedAt: row.used_at ?? null,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      } : null
+    },
+    markTransferTicketUsed(ticketHash, nowMs = Date.now()) {
+      assertOpen()
+      const res = db.prepare('UPDATE transfer_tickets SET used_at = ? WHERE ticket_hash = ? AND used_at IS NULL')
+        .run(nowMs, ticketHash)
+      return res.changes > 0
+    },
+    invalidateTransferTicketsForTarget(purpose, targetId, nowMs = Date.now()) {
+      assertOpen()
+      return db.prepare('UPDATE transfer_tickets SET used_at = ? WHERE purpose = ? AND target_id = ? AND used_at IS NULL')
+        .run(nowMs, purpose, targetId).changes
+    },
+    pruneExpiredTransferTickets(nowMs = Date.now()) {
+      assertOpen()
+      return db.prepare('DELETE FROM transfer_tickets WHERE expires_at <= ? OR (used_at IS NOT NULL AND used_at <= ?)')
+        .run(nowMs, nowMs - 60_000).changes
     },
     inspectMeta() {
       assertOpen()

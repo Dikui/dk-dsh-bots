@@ -26,13 +26,20 @@ export function fakeAttachments(directory) {
       }
       return ref
     },
-    async saveImage({ data, mediaType, width, height }) {
-      const ref = { attachmentId: id(), mediaType, bytes: data.length, width, height }
+    async saveFileStream({ data, name }) {
+      const chunks = []
+      for await (const chunk of data) {
+        chunks.push(Buffer.from(chunk))
+      }
+      return this.saveFile({ data: Buffer.concat(chunks), name })
+    },
+    async saveImage({ data, mediaType, width = 1, height = 1, name }) {
+      const ref = { attachmentId: id(), mediaType, bytes: data.length, width, height, ...(name ? { name } : {}) }
       files.set(ref.attachmentId, data)
       return ref
     },
     async* readFileStream(ref) {
-      if (typeof ref.name !== 'string' || ref.name === '') throw Object.assign(new Error('File attachment reference is invalid.'), { code: 'INVALID_ATTACHMENT_REF' })
+      if (typeof ref.name !== 'string' || ref.name === '' || typeof ref.mediaType === 'string') throw Object.assign(new Error('File attachment reference is invalid.'), { code: 'INVALID_ATTACHMENT_REF' })
       const data = files.get(ref.attachmentId)
       if (data === undefined) throw new Error('no such file')
       for (let at = 0; at < data.length; at += 1001) {
@@ -43,7 +50,7 @@ export function fakeAttachments(directory) {
     },
     async readImage(ref) {
       const data = files.get(ref.attachmentId)
-      if (data === undefined || ref.name !== undefined) throw Object.assign(new Error('Image attachment reference is invalid.'), { code: 'INVALID_ATTACHMENT_REF' })
+      if (data === undefined || typeof ref.mediaType !== 'string' || ref.mediaType === '') throw Object.assign(new Error('Image attachment reference is invalid.'), { code: 'INVALID_ATTACHMENT_REF' })
       return { ref, data: new Uint8Array(data) }
     },
   }

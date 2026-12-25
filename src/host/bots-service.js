@@ -2,9 +2,10 @@
 // primitives on top of `rt`. Carries zero HTTP server, auth, push, or UI code so
 // optional consumers stay decoupled.
 import { randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { createReadStream, existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { open, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
 import { dispatchExternalQuestionAnswer } from './coordination-db.js'
@@ -35,6 +36,209 @@ const PREVIEW_MAX_LEN = 120
 const COMPLETED_TURN_KINDS = new Set(['completed', 'yielded', 'max-tokens'])
 const STOPPED_TURN_KINDS = new Set(['aborted', 'cancelled', 'stopped'])
 const BOT_TRIGGER_ROLES = new Set(['reply', 'report', 'task-report', 'ask_back', 'answer', 'request', 'kickoff'])
+const MAX_EXTERNAL_ATTACHMENTS = 10
+const MAX_EXTERNAL_FILE_BYTES = 64 * 1024 * 1024
+const DEFAULT_MAX_IMAGE_BYTES = 50 * 1024 * 1024
+const EXTERNAL_FILE_MIMES = Object.freeze({
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain',
+  '.md': 'text/markdown',
+  '.csv': 'text/csv',
+  '.json': 'application/json',
+  '.xml': 'application/xml',
+  '.yaml': 'application/yaml',
+  '.yml': 'application/yaml',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.ts': 'text/typescript',
+  '.py': 'text/x-python',
+  '.zip': 'application/zip',
+  '.gz': 'application/gzip',
+  '.tar': 'application/x-tar',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.svg': 'image/svg+xml',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+})
+const EXT_BY_IMAGE_MIME = Object.freeze({
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/gif': '.gif',
+  'image/webp': '.webp',
+})
+
+function sanitizeExternalFileName(raw) {
+  if (typeof raw !== 'string') return ''
+  const leaf = raw.replaceAll('\\', '/').split('/').pop() ?? ''
+  const cleaned = leaf.replace(/[\u0000-\u001f\u007f]/g, '').trim()
+  if (cleaned === '' || cleaned === '.' || cleaned === '..') return ''
+  return cleaned.slice(0, 180)
+}
+
+function mimeOfFilename(name) {
+  const ext = extname(String(name ?? '')).toLowerCase()
+  return EXTERNAL_FILE_MIMES[ext] ?? 'application/octet-stream'
+}
+
+function detectRasterImageMime(head) {
+  if (!head || head.length < 3) return null
+  if (head.length >= 8
+    && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47
+    && head[4] === 0x0d && head[5] === 0x0a && head[6] === 0x1a && head[7] === 0x0a) {
+    return 'image/png'
+  }
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (head.length >= 6) {
+    const sig6 = Buffer.from(head.subarray(0, 6)).toString('ascii')
+    if (sig6 === 'GIF87a' || sig6 === 'GIF89a') return 'image/gif'
+  }
+  if (head.length >= 12) {
+    const riff = Buffer.from(head.subarray(0, 4)).toString('ascii')
+    const webp = Buffer.from(head.subarray(8, 12)).toString('ascii')
+    if (riff === 'RIFF' && webp === 'WEBP') return 'image/webp'
+  }
+  return null
+}
+
+async function readHeadBytes(filePath, length = 32) {
+  const handle = await open(filePath, 'r')
+  try {
+    const buf = Buffer.alloc(length)
+    const { bytesRead } = await handle.read(buf, 0, length, 0)
+    return buf.subarray(0, bytesRead)
+  } finally {
+    await handle.close()
+  }
+}
+
+async function ingestExternalAttachments(ctx, rawAttachments = [], rawImages = [], rawFiles = []) {
+  const items = [
+    ...(Array.isArray(rawAttachments) ? rawAttachments : []),
+    ...(Array.isArray(rawImages) ? rawImages.map(entry => (
+      entry && typeof entry === 'object' ? { ...entry, kind: 'image' } : entry
+    )) : []),
+    ...(Array.isArray(rawFiles) ? rawFiles.map(entry => (
+      entry && typeof entry === 'object' ? { ...entry, kind: 'file' } : entry
+    )) : []),
+  ]
+  if (items.length === 0) return { images: [], files: [] }
+  if (items.length > MAX_EXTERNAL_ATTACHMENTS) {
+    throw backendError(`Too many attachments (max ${MAX_EXTERNAL_ATTACHMENTS})`, 'bot/invalid', 400)
+  }
+  const admittedImages = []
+  const admittedFiles = []
+  let attStore = null
+  for (const item of items) {
+    if (!item || typeof item !== 'object') {
+      throw backendError('Invalid attachment descriptor', 'bot/invalid', 400)
+    }
+    if (typeof item.attachmentId === 'string' && item.attachmentId !== '') {
+      if (item.kind === 'image' || (item.kind !== 'file' && typeof item.mediaType === 'string' && item.mediaType.startsWith('image/'))) {
+        admittedImages.push(item)
+      } else {
+        admittedFiles.push(item)
+      }
+      continue
+    }
+    if (!attStore) {
+      attStore = ctx.get?.('attachments')
+      if (!attStore) {
+        throw backendError('Attachments service is unavailable on this host', 'bot/unavailable', 503)
+      }
+    }
+    const name = sanitizeExternalFileName(item.name)
+    let size = 0
+    let head = null
+    let inlineBytes = null
+    const hasPath = typeof item.path === 'string' && item.path.trim() !== ''
+    if (hasPath) {
+      let info
+      try {
+        info = await stat(item.path)
+      } catch {
+        throw backendError('Staged attachment file is missing or unreadable', 'bot/invalid', 400)
+      }
+      if (!info.isFile()) {
+        throw backendError('Staged attachment path must be a regular file', 'bot/invalid', 400)
+      }
+      size = info.size
+      if (size > MAX_EXTERNAL_FILE_BYTES) {
+        throw backendError('Attachment exceeds 64 MB limit', 'bot/too-large', 413)
+      }
+      head = await readHeadBytes(item.path, 32)
+    } else if (item.data instanceof Uint8Array) {
+      inlineBytes = Buffer.from(item.data.buffer, item.data.byteOffset, item.data.byteLength)
+      size = inlineBytes.byteLength
+      if (size > MAX_EXTERNAL_FILE_BYTES) {
+        throw backendError('Attachment exceeds 64 MB limit', 'bot/too-large', 413)
+      }
+      head = inlineBytes.subarray(0, 32)
+    } else if (typeof item.data === 'string') {
+      inlineBytes = Buffer.from(item.data, 'base64')
+      size = inlineBytes.byteLength
+      if (size > MAX_EXTERNAL_FILE_BYTES) {
+        throw backendError('Attachment exceeds 64 MB limit', 'bot/too-large', 413)
+      }
+      head = inlineBytes.subarray(0, 32)
+    } else {
+      throw backendError('Attachment must specify attachmentId, path, or data', 'bot/invalid', 400)
+    }
+
+    const detectedImageMime = detectRasterImageMime(head)
+    const maxImageBytes = attStore.imageLimits?.maxImageBytes ?? DEFAULT_MAX_IMAGE_BYTES
+    const saveAsImage = Boolean(detectedImageMime && size > 0 && size <= maxImageBytes && item.kind !== 'file')
+    if (saveAsImage) {
+      const bytes = inlineBytes ?? await readFile(item.path)
+      let ref
+      try {
+        ref = await attStore.saveImage({
+          data: bytes,
+          mediaType: detectedImageMime,
+          ...(name ? { name } : {}),
+        })
+      } catch (err) {
+        throw backendError(err?.message ?? 'Invalid image attachment', 'bot/invalid', 400)
+      }
+      admittedImages.push(ref)
+    } else {
+      const safeName = name || 'upload.bin'
+      let ref
+      if (hasPath && typeof attStore.saveFileStream === 'function') {
+        ref = await attStore.saveFileStream({
+          data: createReadStream(item.path, { highWaterMark: 256 * 1024 }),
+          name: safeName,
+          signal: AbortSignal.timeout(120_000),
+        })
+      } else {
+        const bytes = inlineBytes ?? await readFile(item.path)
+        ref = await attStore.saveFile({ data: bytes, name: safeName })
+      }
+      admittedFiles.push(ref)
+    }
+  }
+  return { images: admittedImages, files: admittedFiles }
+}
 
 export const UI_KIT = Object.freeze({
   themes: BUILT_IN_THEMES,
@@ -210,6 +414,18 @@ function normalizePartItems(partSessionId, rawItems, { includeQuestions = false 
               : {}),
           }))
       : []
+    const imageRefs = Array.isArray(item.imageRefs) && item.imageRefs.length > 0 ? item.imageRefs : []
+    const fileRefs = Array.isArray(item.fileRefs) && item.fileRefs.length > 0 ? item.fileRefs : []
+    const presentedFiles = Array.isArray(item.files) && item.files.length > 0
+      ? item.files
+          .filter(file => file && Number.isInteger(file.seq) && Number.isInteger(file.index))
+          .map(file => ({
+            name: sanitizeExternalFileName(file.name) || 'file',
+            sessionId: typeof file.sessionId === 'string' && file.sessionId !== '' ? file.sessionId : partSessionId,
+            seq: file.seq,
+            index: file.index,
+          }))
+      : []
     out.push({
       ...(id !== undefined ? { id } : {}),
       sessionId: partSessionId,
@@ -219,6 +435,9 @@ function normalizePartItems(partSessionId, rawItems, { includeQuestions = false 
       text,
       time,
       ...(imageCount > 0 ? { imageCount } : {}),
+      ...(imageRefs.length > 0 ? { imageRefs } : {}),
+      ...(fileRefs.length > 0 ? { fileRefs } : {}),
+      ...(presentedFiles.length > 0 ? { presentedFiles } : {}),
       ...(detail !== undefined ? { detail } : {}),
       ...(options.length > 0 ? { options } : {}),
       ...(item.kind === 'question' && typeof item.callId === 'string' && item.callId !== '' ? { callId: item.callId } : {}),
@@ -735,7 +954,7 @@ export function createRtBackend(rt) {
     return { ok: true, threadId: id, archivedAt }
   }
 
-  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], mode = 'queue', lease } = {}) {
+  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], mode = 'queue', lease } = {}) {
     await ensureLoaded()
     requireWritableForExternal(lease, 'sendExternalMessage')
     const bot = requireExternalEligibleBot(botId)
@@ -756,6 +975,7 @@ export function createRtBackend(rt) {
     if (!db || db.readonly || db.isClosed?.() || typeof db.openExternalRootWork !== 'function') {
       throw backendError('Coordination database is unavailable', 'bot/unavailable', 503)
     }
+    const admitted = await ingestExternalAttachments(ctx, attachments, images, files)
     const logicalAddress = rt.externalAddress?.(cleanThreadId) ?? `ext:${cleanThreadId}`
     const opened = db.openExternalRootWork({
       runId: cleanRunId,
@@ -767,7 +987,8 @@ export function createRtBackend(rt) {
       callerId: cleanCallerId,
       requestId: cleanRequestId,
       text: String(text ?? ''),
-      images,
+      images: admitted.images,
+      files: admitted.files,
       mode: mode === 'steer' ? 'steer' : 'queue',
     })
     if (opened?.accepted === false || opened?.cancelled === true || opened?.tombstoned === true) {
@@ -791,6 +1012,7 @@ export function createRtBackend(rt) {
       threadId: cleanThreadId,
       sessionId: entry.sessionId ?? null,
       sessionEpoch: entry.sessionEpoch ?? 0,
+      admittedAttachments: admitted,
       ...(opened && typeof opened === 'object' ? opened : {}),
     }
   }
@@ -818,6 +1040,336 @@ export function createRtBackend(rt) {
       return { ok: true, runId, rootWorkId, status: 'stopped', tombstoned: true }
     }
     throw backendError('External cancellation is unavailable', 'bot/unavailable', 503)
+  }
+
+  const getExternalThreadParts = (botId, threadId) => {
+    const id = String(botId ?? '')
+    const bot = rt.botOf?.(id)
+    if (!bot) throw backendError('Unknown Bot', 'bot/not-found', 404)
+    const cleanThreadId = typeof threadId === 'string' ? threadId.trim() : ''
+    const thread = cleanThreadId ? rt.state?.externalSessions?.[cleanThreadId] : null
+    if (!thread || thread.botId !== id) {
+      throw backendError('External thread not found', 'bot/not-found', 404)
+    }
+    const segs = Array.isArray(thread.segments) ? thread.segments : []
+    const seen = new Set()
+    const parts = []
+    for (let i = 0; i < segs.length; i += 1) {
+      const seg = segs[i]
+      if (!seg?.sessionId || seen.has(seg.sessionId)) continue
+      seen.add(seg.sessionId)
+      parts.push({ ...seg, number: parts.length + 1, startedAt: seg.startedAt ?? segs[i - 1]?.endedAt ?? thread.createdAt ?? 0 })
+    }
+    if (typeof thread.sessionId === 'string' && thread.sessionId !== '' && !seen.has(thread.sessionId)) {
+      parts.push({ sessionId: thread.sessionId, number: parts.length + 1, startedAt: segs.at(-1)?.endedAt ?? thread.createdAt ?? 0 })
+    }
+    return { botId: id, threadId: cleanThreadId, thread, parts }
+  }
+
+  async function listExternalThreadFiles(botId, { threadId } = {}) {
+    await ensureLoaded()
+    const { botId: id, threadId: cleanThreadId, parts } = getExternalThreadParts(botId, threadId)
+    const files = []
+    const seenKeys = new Set()
+    const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+    for (const part of parts) {
+      const bounds = await resolvePartBounds(part)
+      if (bounds.throughSeq !== undefined && bounds.throughSeq < 0) continue
+      const partRecords = []
+      let beforeSeq
+      for (let pageIdx = 0; pageIdx < BACKWARD_SCAN_MAX_PAGES; pageIdx += 1) {
+        let page
+        try {
+          page = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: part.sessionId },
+            ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
+            ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+            maxMessages: SCAN_PAGE_SIZE,
+          }, signal)
+        } catch (error) {
+          if (isUnreadableHistoryPartError(error, signal, part.sessionId)) break
+          throw error
+        }
+        const recs = Array.isArray(page?.records) ? page.records : []
+        if (recs.length === 0) break
+        partRecords.unshift(...recs)
+        const firstSeq = recs[0]?.event?.seq
+        if (!page.hasMore || !Number.isInteger(firstSeq) || (beforeSeq !== undefined && firstSeq >= beforeSeq)) break
+        beforeSeq = firstSeq
+      }
+      for (const record of partRecords) {
+        const event = record?.event
+        if (!event || typeof event !== 'object') continue
+        if (event.type === 'deliverables/presented' && Array.isArray(event.data?.files)) {
+          for (const [index, file] of event.data.files.entries()) {
+            if (typeof file?.path !== 'string' || file.path.trim() === '' || file.path.includes('\0')) continue
+            const realPath = (await rt.real?.(file.path)) ?? file.path
+            if (realPath && await rt.inData?.(realPath)) continue
+            const info = await stat(realPath).catch(() => null)
+            if (!info || !info.isFile() || info.size > MAX_EXTERNAL_FILE_BYTES) continue
+            const name = sanitizeExternalFileName(file.name) || sanitizeExternalFileName(basename(file.path)) || 'file'
+            const sourceKey = `presented:${part.sessionId}:${event.seq}:${index}`
+            if (seenKeys.has(sourceKey)) continue
+            seenKeys.add(sourceKey)
+            files.push({
+              sourceKey,
+              sourceKind: 'presented',
+              sessionId: part.sessionId,
+              seq: Number.isInteger(event.seq) ? event.seq : null,
+              index,
+              attachmentId: null,
+              name,
+              mime: mimeOfFilename(name || file.path),
+              size: info.size,
+              role: 'bot',
+              time: Number.isFinite(event.time) ? event.time : null,
+            })
+          }
+          continue
+        }
+        if (event.type !== 'user/message' && event.type !== 'assistant/message') continue
+        const blocks = event.type === 'assistant/message'
+          ? (Array.isArray(event.data?.message?.content) ? event.data.message.content : [])
+          : (Array.isArray(event.data?.content) ? event.data.content : [])
+        const role = event.type === 'assistant/message' ? 'bot' : 'user'
+        for (const [index, block] of blocks.entries()) {
+          if (!block || (block.type !== 'image' && block.type !== 'file')) continue
+          const att = block.attachment
+          if (!att || typeof att.attachmentId !== 'string' || att.attachmentId === '') continue
+          const sourceKey = `${block.type}:${att.attachmentId}`
+          if (seenKeys.has(sourceKey)) continue
+          seenKeys.add(sourceKey)
+          const mime = block.type === 'image'
+            ? (att.mediaType ?? att.mime ?? att.mimeType ?? 'image/png')
+            : (att.mediaType ?? att.mime ?? mimeOfFilename(att.name ?? ''))
+          const ext = block.type === 'image' ? (EXT_BY_IMAGE_MIME[mime] ?? '.png') : ''
+          const name = sanitizeExternalFileName(att.name)
+            || (block.type === 'image' ? `image-${att.attachmentId.slice(-8)}${ext}` : 'file')
+          const size = Number.isFinite(att.bytes) && att.bytes >= 0 ? Math.trunc(att.bytes) : 0
+          files.push({
+            sourceKey,
+            sourceKind: block.type,
+            sessionId: part.sessionId,
+            seq: Number.isInteger(event.seq) ? event.seq : null,
+            index,
+            attachmentId: att.attachmentId,
+            name,
+            mime,
+            size,
+            role,
+            time: Number.isFinite(event.time) ? event.time : null,
+          })
+        }
+      }
+    }
+    return { botId: id, threadId: cleanThreadId, files }
+  }
+
+  async function openExternalThreadFile(botId, { threadId, sourceKind, sessionId, seq, index = 0, attachmentId } = {}) {
+    await ensureLoaded()
+    const { parts } = getExternalThreadParts(botId, threadId)
+    const allowedSessions = new Set(parts.map(p => p.sessionId))
+    if (typeof sessionId === 'string' && sessionId !== '' && !allowedSessions.has(sessionId)) {
+      throw backendError('File does not belong to this external thread', 'bot/not-found', 404)
+    }
+    const targetSessions = typeof sessionId === 'string' && sessionId !== ''
+      ? [sessionId]
+      : parts.map(p => p.sessionId).reverse()
+    const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
+
+    const wrapHostFile = (hostPath, name, mime, size) => ({
+      name,
+      mime,
+      size,
+      createStream: (start, end) => createReadStream(
+        hostPath,
+        start !== undefined ? { start, ...(end !== undefined ? { end } : {}) } : undefined,
+      ),
+      readRange: async (offset, maxBytes) => {
+        const safeOffset = Math.max(0, Math.min(size, Math.trunc(offset ?? 0)))
+        const len = Math.max(0, Math.min(size - safeOffset, Math.trunc(maxBytes ?? 65536)))
+        if (len === 0) return Buffer.alloc(0)
+        const handle = await open(hostPath, 'r')
+        try {
+          const buf = Buffer.alloc(len)
+          const { bytesRead } = await handle.read(buf, 0, len, safeOffset)
+          return buf.subarray(0, bytesRead)
+        } finally {
+          await handle.close()
+        }
+      },
+    })
+
+    const wrapBuffer = (bytes, name, mime) => ({
+      name,
+      mime,
+      size: bytes.byteLength,
+      createStream: (start, end) => {
+        const s = start !== undefined ? Math.max(0, Math.min(bytes.byteLength, start)) : 0
+        const e = end !== undefined ? Math.min(bytes.byteLength, end + 1) : bytes.byteLength
+        const slice = bytes.subarray(s, e)
+        return (async function* () {
+          if (slice.byteLength > 0) yield slice
+        })()
+      },
+      readRange: async (offset, maxBytes) => {
+        const safeOffset = Math.max(0, Math.min(bytes.byteLength, Math.trunc(offset ?? 0)))
+        const len = Math.max(0, Math.min(bytes.byteLength - safeOffset, Math.trunc(maxBytes ?? 65536)))
+        return Buffer.from(bytes.subarray(safeOffset, safeOffset + len))
+      },
+    })
+
+    if (sourceKind === 'presented') {
+      if (!Number.isInteger(seq) || !Number.isInteger(index) || index < 0) {
+        throw backendError('Invalid presented file locator', 'bot/invalid', 400)
+      }
+      for (const sid of targetSessions) {
+        const part = parts.find(p => p.sessionId === sid)
+        const bounds = await resolvePartBounds(part)
+        let beforeSeq
+        for (let pageIdx = 0; pageIdx < BACKWARD_SCAN_MAX_PAGES; pageIdx += 1) {
+          const page = await ctx.sessionController.page({
+            address: { kind: 'session', sessionId: sid },
+            ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
+            ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+            maxMessages: SCAN_PAGE_SIZE,
+          }, signal)
+          const recs = Array.isArray(page?.records) ? page.records : []
+          for (const rec of recs) {
+            const ev = rec?.event
+            if (ev?.type !== 'deliverables/presented' || Number(ev.seq) !== seq) continue
+            const file = Array.isArray(ev.data?.files) ? ev.data.files[index] : undefined
+            if (typeof file?.path !== 'string' || file.path.trim() === '' || file.path.includes('\0')) {
+              throw backendError('Presented file is no longer available', 'bot/not-found', 404)
+            }
+            const realPath = (await rt.real?.(file.path)) ?? file.path
+            if (realPath && await rt.inData?.(realPath)) {
+              throw backendError('Access to internal data path is forbidden', 'bot/refused', 403)
+            }
+            const info = await stat(realPath).catch(() => null)
+            if (!info || !info.isFile()) {
+              throw backendError('Presented file is missing', 'bot/not-found', 404)
+            }
+            if (info.size > MAX_EXTERNAL_FILE_BYTES) {
+              throw backendError('File exceeds 64 MB download limit', 'bot/too-large', 413)
+            }
+            const name = sanitizeExternalFileName(file.name) || sanitizeExternalFileName(basename(file.path)) || 'file'
+            return wrapHostFile(realPath, name, mimeOfFilename(name || file.path), info.size)
+          }
+          const firstSeq = recs[0]?.event?.seq
+          if (!page.hasMore || !Number.isInteger(firstSeq) || (beforeSeq !== undefined && firstSeq >= beforeSeq)) break
+          beforeSeq = firstSeq
+        }
+      }
+      throw backendError('Presented file not found', 'bot/not-found', 404)
+    }
+
+    if (sourceKind !== 'image' && sourceKind !== 'file') {
+      throw backendError('Unsupported file sourceKind', 'bot/invalid', 400)
+    }
+    if (typeof attachmentId !== 'string' || attachmentId === '') {
+      throw backendError('attachmentId is required', 'bot/invalid', 400)
+    }
+    const attStore = ctx.get?.('attachments')
+    if (!attStore) {
+      throw backendError('Attachments service is unavailable', 'bot/unavailable', 503)
+    }
+    for (const sid of targetSessions) {
+      const part = parts.find(p => p.sessionId === sid)
+      const bounds = await resolvePartBounds(part)
+      let beforeSeq
+      for (let pageIdx = 0; pageIdx < BACKWARD_SCAN_MAX_PAGES; pageIdx += 1) {
+        const page = await ctx.sessionController.page({
+          address: { kind: 'session', sessionId: sid },
+          ...(bounds.throughSeq !== undefined ? { throughSeq: bounds.throughSeq } : {}),
+          ...(beforeSeq !== undefined ? { beforeSeq } : {}),
+          maxMessages: SCAN_PAGE_SIZE,
+        }, signal)
+        const recs = Array.isArray(page?.records) ? page.records : []
+        for (const rec of recs) {
+          const ev = rec?.event
+          if (ev?.type !== 'user/message' && ev?.type !== 'assistant/message') continue
+          const blocks = ev.type === 'assistant/message'
+            ? (Array.isArray(ev.data?.message?.content) ? ev.data.message.content : [])
+            : (Array.isArray(ev.data?.content) ? ev.data.content : [])
+          for (const block of blocks) {
+            if (block?.type !== sourceKind || block.attachment?.attachmentId !== attachmentId) continue
+            const ref = block.attachment
+            if (sourceKind === 'image') {
+              const stored = await attStore.readImage(ref, signal)
+              const bytes = Buffer.from(stored.data)
+              if (bytes.byteLength > MAX_EXTERNAL_FILE_BYTES) {
+                throw backendError('Image exceeds 64 MB download limit', 'bot/too-large', 413)
+              }
+              const mime = ref.mediaType ?? ref.mime ?? ref.mimeType ?? 'image/png'
+              const ext = EXT_BY_IMAGE_MIME[mime] ?? '.png'
+              const name = sanitizeExternalFileName(ref.name) || `image-${attachmentId.slice(-8)}${ext}`
+              return wrapBuffer(bytes, name, mime)
+            }
+            const name = sanitizeExternalFileName(ref.name) || 'file'
+            const mime = ref.mediaType ?? ref.mime ?? mimeOfFilename(name)
+            const hostPath = attStore.fileHostPath?.(ref)
+            if (typeof hostPath === 'string' && hostPath !== '') {
+              const info = await stat(hostPath).catch(() => null)
+              if (info?.isFile() && info.size <= MAX_EXTERNAL_FILE_BYTES) {
+                return wrapHostFile(hostPath, name, mime, info.size)
+              }
+            }
+            const size = Number.isFinite(ref.bytes) && ref.bytes >= 0 ? Math.trunc(ref.bytes) : 0
+            if (size > MAX_EXTERNAL_FILE_BYTES) {
+              throw backendError('File exceeds 64 MB download limit', 'bot/too-large', 413)
+            }
+            return {
+              name,
+              mime,
+              size,
+              createStream: async function* (start, end) {
+                const s = start !== undefined ? Math.max(0, start) : 0
+                const e = end !== undefined ? end + 1 : Infinity
+                let seen = 0
+                for await (const chunk of attStore.readFileStream(ref, AbortSignal.timeout(HISTORY_TIMEOUT_MS))) {
+                  const buf = Buffer.from(chunk)
+                  const chunkStart = seen
+                  const chunkEnd = seen + buf.byteLength
+                  seen = chunkEnd
+                  if (chunkEnd <= s) continue
+                  if (chunkStart >= e) break
+                  const sliceStart = Math.max(0, s - chunkStart)
+                  const sliceEnd = Math.min(buf.byteLength, e - chunkStart)
+                  if (sliceEnd > sliceStart) yield buf.subarray(sliceStart, sliceEnd)
+                }
+              },
+              readRange: async (offset, maxBytes) => {
+                const s = Math.max(0, Math.trunc(offset ?? 0))
+                const maxLen = Math.max(0, Math.trunc(maxBytes ?? 65536))
+                if (maxLen === 0) return Buffer.alloc(0)
+                const chunks = []
+                let seen = 0
+                let collected = 0
+                for await (const chunk of attStore.readFileStream(ref, AbortSignal.timeout(HISTORY_TIMEOUT_MS))) {
+                  const buf = Buffer.from(chunk)
+                  const sliceStart = Math.max(0, s - seen)
+                  seen += buf.byteLength
+                  if (sliceStart < buf.byteLength) {
+                    const take = buf.subarray(sliceStart, sliceStart + (maxLen - collected))
+                    if (take.byteLength > 0) {
+                      chunks.push(take)
+                      collected += take.byteLength
+                    }
+                  }
+                  if (collected >= maxLen) break
+                }
+                return Buffer.concat(chunks)
+              },
+            }
+          }
+        }
+        const firstSeq = recs[0]?.event?.seq
+        if (!page.hasMore || !Number.isInteger(firstSeq) || (beforeSeq !== undefined && firstSeq >= beforeSeq)) break
+        beforeSeq = firstSeq
+      }
+    }
+    throw backendError('Attachment not found in external thread', 'bot/not-found', 404)
   }
 
   const getExternalRunSnapshots = (runIds) => {
@@ -1865,6 +2417,8 @@ export function createRtBackend(rt) {
     cancelExternalRun,
     getExternalRunSnapshots,
     listExternalRunsUpdatedSince,
+    listExternalThreadFiles,
+    openExternalThreadFile,
     registerEdgeAdmin,
     stopBot: async botId => rt.stopChat(String(botId ?? '')),
     listMessagesAfter,

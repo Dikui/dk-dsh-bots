@@ -4,6 +4,8 @@
 // is verified, and fully torn down whenever (access, epoch, serial) changes or is lost.
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { dirname, join } from 'node:path'
+import { createAttachmentService } from './attachments.js'
 import { assertLoopbackHost, createGatewayAuth, generateToken } from './auth.js'
 import { buildConnectInfo } from './connect-templates.js'
 import { createMcpHandler } from './mcp.js'
@@ -420,6 +422,9 @@ export function createEdgeGatewayServer({
     try { instance.runs?.dispose() } catch (err) {
       warn('edge-gateway: runs dispose failed: %s', err?.message ?? err)
     }
+    try { instance.attachments?.dispose() } catch (err) {
+      warn('edge-gateway: attachments dispose failed: %s', err?.message ?? err)
+    }
     // 2. Stop HTTP server cleanly.
     if (instance.server && instance.boundPort !== null) {
       await new Promise((resolve) => {
@@ -478,21 +483,31 @@ export function createEdgeGatewayServer({
     const isCurrent = () => !closed && generation === myGen
 
     let store = null
+    let attachments = null
     let runs = null
     let server = null
     let unregisterAdmin = null
     try {
       store = createGatewayStore(resolvedDbPath)
       const auth = createGatewayAuth(store, { ...authOptions, trustedProxy: liveTrustedProxy })
+      attachments = createAttachmentService({
+        store,
+        auth,
+        backend,
+        stagingDir: join(dirname(resolvedDbPath), 'staging'),
+        getPublicBaseUrl: () => livePublicBaseUrl,
+        warn,
+      })
       runs = createRunCoordinator({
         store,
         auth,
         backend,
+        attachments,
         lease,
         isActive: isCurrent,
         warn,
       })
-      const mcp = createMcpHandler({ store, backend, runs, auth })
+      const mcp = createMcpHandler({ store, backend, runs, auth, attachments })
       const oauth = createOAuthHandler({
         store,
         getPublicBaseUrl: () => livePublicBaseUrl,
@@ -505,6 +520,7 @@ export function createEdgeGatewayServer({
         auth,
         mcp,
         oauth,
+        attachments,
         isWritable: () => {
           if (!isCurrent() || !isLockedLease(lease)) return false
           if (typeof backend?.getWriteLease === 'function') {
@@ -535,6 +551,7 @@ export function createEdgeGatewayServer({
         leaseKey: targetKey,
         store,
         auth,
+        attachments,
         runs,
         server,
         boundPort,
@@ -573,6 +590,7 @@ export function createEdgeGatewayServer({
         try { unregisterAdmin() } catch { /* ignore */ }
       }
       try { runs?.dispose() } catch { /* ignore */ }
+      try { attachments?.dispose() } catch { /* ignore */ }
       if (server && server.listening) {
         await new Promise((resolve) => {
           try { server.closeAllConnections?.() } catch { /* ignore */ }

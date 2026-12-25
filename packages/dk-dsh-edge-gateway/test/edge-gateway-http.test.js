@@ -306,7 +306,7 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   // SSE-only Accept rejected with 406 (dual Accept with application/json passes above).
   assert.equal((await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 99, method: 'ping' }, { accept: 'text/event-stream' })).status, 406)
 
-  // 4. initialize + tools/list (exact 6 tools).
+  // 4. initialize + tools/list (exact 9 tools).
   const initRes = await rpc(base, tokObj.token, {
     jsonrpc: '2.0',
     id: 2,
@@ -317,6 +317,9 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   assert.equal(initRes.json.result.protocolVersion, '2025-11-25')
   assert.ok(initRes.json.result.capabilities.tools)
   assert.match(initRes.json.result.instructions, /list_bots/)
+  assert.match(initRes.json.result.instructions, /prepare_upload/)
+  assert.match(initRes.json.result.instructions, /list_files/)
+  assert.match(initRes.json.result.instructions, /get_file/)
   assert.match(initRes.json.result.instructions, /thread_key/)
   assert.match(initRes.json.result.instructions, /get_run/)
   assert.match(initRes.json.result.instructions, /needs_input/)
@@ -325,7 +328,7 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   const listTools = await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 3, method: 'tools/list' }, { 'mcp-protocol-version': '2025-11-25' })
   assert.deepEqual(
     listTools.json.result.tools.map(tool => tool.name),
-    ['list_bots', 'send_message', 'answer_input', 'get_run', 'read_messages', 'cancel_run'],
+    ['list_bots', 'send_message', 'prepare_upload', 'list_files', 'get_file', 'answer_input', 'get_run', 'read_messages', 'cancel_run'],
   )
 
   // 5. list_bots only exposes granted external non-Main bots.
