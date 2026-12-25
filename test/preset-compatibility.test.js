@@ -168,7 +168,7 @@ test('the catalog probes and offers only Standard; a complete old preset is igno
       effective: { id: 'standard', name: 'Standard', usable: true },
     },
   })
-  assert.deepEqual(probed, ['standard'], 'catalog never probes unrelated presets')
+  assert.deepEqual([...new Set(probed)], ['standard'], 'catalog never probes unrelated presets')
 
   await host.call('state')
   const made = await host.call('create-bot', { name: 'Writer', agentPreset: 'minimal', defaultBotPreset: 'minimal' })

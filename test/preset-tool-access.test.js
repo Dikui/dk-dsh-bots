@@ -162,3 +162,68 @@ test('a change during failed startup discovery is retried without seeding from t
   assert.equal(rt.state.capabilities.globalToolGrants, undefined)
   await t.waitFor(() => assert.deepEqual(rt.state.capabilities.globalToolGrants, { 'dsh:tool:grep': 'dsh:tool:grep' }), { timeout: 1500 })
 })
+
+test('missing, broken, or incompatible standard presets never probe improperly or seed root tools', async t => {
+  const createCase = async ({ listed, sections, registerOnRoot = false, installed = true }) => {
+    const home = mkdtempSync(join(tmpdir(), 'bots-preset-guard-'))
+    const statePath = join(home, 'state.json')
+    writeFileSync(statePath, JSON.stringify({
+      version: 1,
+      mainBotIds: ['b'],
+      bots: { b: { id: 'b', sessionId: 'b', name: 'Bot', role: 'Helper', model: 'deepseek/v4', createdAt: 1,
+        dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } } },
+      capabilities: { items: {} },
+    }))
+    const ctx = new Context()
+    ctx.provide('systemPrompt', {
+      tools: () => () => {},
+      section: () => () => {},
+      ...(sections ? { assemble: async () => ({ sections }) } : {}),
+    })
+    await ctx.plugin(Tools)
+    await ctx.plugin(native)
+    const key = {}
+    const preset = createScope(ctx, key)
+    const probes = []
+    let leases = 0
+    ctx.provide('agentPresets', {
+      list: async () => listed,
+      async acquireScope(id) {
+        probes.push(id)
+        leases++
+        return { key, async [Symbol.asyncDispose]() { leases-- } }
+      },
+    })
+    t.after(async () => {
+      await preset.dispose()
+      await ctx.fiber.dispose()
+      rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+      assert.equal(leases, 0)
+    })
+    const host = registerOnRoot ? ctx : preset.ctx
+    host.get('tools').register({ name: 'read', description: 'read',
+      parameters: { type: 'object', properties: {} }, output, execute: async () => 'read' })
+    const rt = { ctx, home, statePath, warn: console.warn, teamTools: [], isolatedHost: true, installed, capabilityLibraryView: () => [], loadSecrets: async () => {} }
+    installStore(rt)
+    return { rt, probes }
+  }
+
+  for (const listed of [[{ id: 'research' }], [{ id: 'standard', broken: 'bad' }]]) {
+    const { rt, probes } = await createCase({ listed, registerOnRoot: true })
+    await rt.load()
+    const { items } = await buildTeamCapabilities(rt)
+    assert.equal(items.some(row => row.id === 'dsh:tool:read'), false)
+    assert.equal(await isLiveDshCapability(rt, 'dsh:tool:read'), false)
+    assert.deepEqual(probes, [])
+    assert.equal(rt.state.capabilities.globalToolGrants, undefined)
+  }
+
+  const incompatible = await createCase({
+    listed: [{ id: 'standard' }],
+    sections: [{ name: 'minimal-persona' }],
+    installed: true,
+  })
+  await incompatible.rt.load()
+  assert.deepEqual(incompatible.probes, ['standard'])
+  assert.equal(incompatible.rt.state.capabilities.globalToolGrants, undefined)
+})

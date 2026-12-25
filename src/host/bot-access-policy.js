@@ -1526,15 +1526,34 @@ export function readHostToolDefs(rt, scope) {
   return direct ?? []
 }
 
+const BOT_IDENTITY_SECTION = 'bot-identity'
+
 // The preset already includes inherited host entries with shadowing and restrictions
 // applied. Never union it with the root or read a Bot's already-filtered scope.
 export async function readBotToolDefs(rt) {
   const presets = serviceOf(rt?.ctx, 'agentPresets')
-  if (typeof presets?.acquireScope !== 'function') return readHostToolDefs(rt)
+  if (!presets) return readHostToolDefs(rt)
+  if (typeof presets.list === 'function') {
+    let listed
+    try {
+      listed = await presets.list()
+    } catch {
+      return []
+    }
+    const row = Array.isArray(listed) ? listed.find(entry => entry?.id === BOT_AGENT_PRESET) : undefined
+    if (!row || row.broken !== undefined) return []
+  }
+  if (typeof presets.acquireScope !== 'function') return readHostToolDefs(rt)
   let lease
   try {
     lease = await presets.acquireScope(BOT_AGENT_PRESET)
-    return lease?.key ? readHostToolDefs(rt, lease.key) : []
+    if (!lease?.key) return []
+    const prompt = rt?.installed ? serviceOf(rt?.ctx, 'systemPrompt') : undefined
+    if (typeof prompt?.assemble === 'function') {
+      const assembly = await prompt.assemble({ scope: lease.key })
+      if (!(assembly?.sections ?? []).some(section => section?.name === BOT_IDENTITY_SECTION)) return []
+    }
+    return readHostToolDefs(rt, lease.key)
   } catch {
     // Do not substitute an unrestricted root while Standard is activating.
     return []

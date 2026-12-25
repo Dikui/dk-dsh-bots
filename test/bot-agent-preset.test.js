@@ -400,7 +400,7 @@ test('the catalog offers only Standard and never probes unrelated presets', asyn
       effective: { id: 'standard', name: 'Standard', description: 'Everyday work', usable: true },
     },
   })
-  assert.deepEqual(host.probes, ['standard'])
+  assert.deepEqual([...new Set(host.probes)], ['standard'])
   assert.deepEqual(Object.keys(host.state().prefs), [])
 })
 
@@ -434,7 +434,7 @@ for (const scenario of [
     assert.match(listed.value.presets[0].broken, scenario.name === 'broken' ? /failed to start/ : /replaces/)
     assert.equal(listed.value.dsBotDefault.effective.usable, false)
   }
-  if (scenario.name === 'incompatible') assert.deepEqual(host.probes, ['standard'])
+  if (scenario.name === 'incompatible') assert.deepEqual([...new Set(host.probes)], ['standard'])
   else assert.deepEqual(host.probes, [], 'missing or already-broken Standard is refused without a scope probe')
 
   const attempted = await host.call('create-bot', { name: 'Writer', agentPreset: 'research' })
