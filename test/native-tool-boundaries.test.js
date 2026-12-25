@@ -18,6 +18,8 @@ test('native and third-party host tools are grantable and allowlist-eligible wit
     { name: 'job_list', description: 'Jobs', parameters: {} },
     { name: 'session_search', description: 'Search sessions', parameters: {} },
     { name: 'ask_user_question', description: 'Blocking question', parameters: {} },
+    { name: 'terminal_open', description: 'Open persistent terminal', parameters: {} },
+    { name: 'terminal_send', description: 'Send to persistent terminal', parameters: {} },
   ]
   const ctx = fakeContext({ services: { tools: { getAll: () => defs } } })
   const rt = createRuntime(ctx, { home: '/tmp/does-not-exist-bots-v1', github: false, diagnosticsFile: false })
@@ -25,7 +27,7 @@ test('native and third-party host tools are grantable and allowlist-eligible wit
     for (const name of ['todo_write', 'read', 'bash', 'asset_catalog']) {
       assert.equal(grantIdentity(rt, `dsh:tool:${name}`), `dsh:tool:${name}`)
     }
-    for (const name of ['subagent', 'session_search', 'ask_user_question', 'job_list', 'job_kill', 'job_output', 'mcp__docs__read']) {
+    for (const name of ['subagent', 'session_search', 'ask_user_question', 'terminal_open', 'terminal_send', 'job_list', 'job_kill', 'job_output', 'mcp__docs__read']) {
       assert.equal(grantIdentity(rt, `dsh:tool:${name}`), undefined, name)
     }
     rt.state.bots = { a: { id: 'a', name: 'A' } }
@@ -37,11 +39,22 @@ test('native and third-party host tools are grantable and allowlist-eligible wit
       assert.equal(row.globalEligible, true, name)
       assert.equal(row.globalIdentity, `dsh:tool:${name}`, name)
     }
-    for (const name of ['subagent', 'session_search', 'ask_user_question']) {
+    for (const name of ['subagent', 'session_search', 'ask_user_question', 'terminal_open', 'terminal_send']) {
       const row = rows.find(item => item.id === `dsh:tool:${name}`)
       assert.equal(row.globalEligible, false, name)
     }
     assert.equal(rows.find(item => item.id === 'dsh:tool:job_list'), undefined)
+    rt.state.capabilities.globalToolGrants = { 'dsh:tool:terminal_open': 'dsh:tool:terminal_open' }
+    assert.equal(rt.effectiveDshAccess(rt.state.bots.a).selected.includes('dsh:tool:terminal_open'), false)
+    const { defaultNewBotDshAccess, defaultTeamGlobalToolIds } = await import('../src/host/bot-access-policy.js')
+    assert.deepEqual(defaultNewBotDshAccess(rt).selected, [])
+    const defaults = defaultTeamGlobalToolIds(rt)
+    assert.equal(defaults.includes('dsh:tool:terminal_open'), false)
+    assert.equal(defaults.includes('dsh:tool:terminal_send'), false)
+    assert.equal(defaults.includes('dsh:tool:subagent'), false)
+    assert.equal(defaults.includes('dsh:tool:asset_catalog'), false)
+    assert.equal(defaults.includes('dsh:tool:read'), true)
+    assert.equal(defaults.includes('dsh:tool:bash'), true)
   } finally { await ctx.dispose() }
 })
 
@@ -92,7 +105,8 @@ test('team-paused default tool is omitted on new Bots and dsh:tool:mcp__* aliase
     rt.state.capabilities = { items: {}, disabledTools: ['bash'], globalToolGrants: {} }
     rt.state.bots = { a: { id: 'a', sessionId: 'a', name: 'A', dshAccess: { mode: 'restrict', skills: false, deny: [], allow: [], selected: ['dsh:tool:mcp__docs__read'] } } }
     assert.deepEqual(rt.botAccessPolicy.evaluateTool('a', 'mcp__docs__read').allow, false)
-    const { defaultNewBotDshAccess } = await import('../src/host/bot-access-policy.js')
-    assert.deepEqual(defaultNewBotDshAccess(rt).selected, ['dsh:tool:read'])
+    const { defaultNewBotDshAccess, defaultTeamGlobalToolIds } = await import('../src/host/bot-access-policy.js')
+    assert.deepEqual(defaultNewBotDshAccess(rt).selected, [])
+    assert.deepEqual(defaultTeamGlobalToolIds(rt), ['dsh:tool:read'])
   } finally { await ctx.dispose() }
 })

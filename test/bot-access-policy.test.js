@@ -15,6 +15,7 @@ import {
   HARD_CONFLICT_TOOLS,
   MAIN_GOVERNANCE_TOOLS,
   NORMAL_GOVERNANCE_TOOLS,
+  PERSISTENT_TERMINAL_TOOLS,
   classifyToolBucket,
   describeBot,
   evaluateCommand,
@@ -43,6 +44,7 @@ const HARD_CONFLICT_SAMPLE = [
   'update_goal',
   'get_goal',
   ...DSH_IM_TOOLS,
+  ...PERSISTENT_TERMINAL_TOOLS,
 ]
 
 function makeFixtureRuntime() {
@@ -206,6 +208,11 @@ test('evaluateTool enforces 5 buckets across all 4 profiles, hard blacklist, Pha
       assert.equal(classifyToolBucket(rt, sid, conflict, { held }), 'conflict')
     }
   }
+  const terminalRefusal = evaluateTool(rt, 'std-chat', 'terminal_open', { held: heldStd, requireScoped: true })
+  assert.equal(terminalRefusal.allow, false)
+  assert.match(terminalRefusal.reason, /persistent terminals/i)
+  assert.match(terminalRefusal.reason, /bash or pwsh/i)
+  assert.equal(evaluatePromptSection(rt, 'std-chat', 'tool:terminal_open'), false)
 
   // Under v0.0.78 every optional DSH tool (including cua*, plugin_manager, workspace, and third-party plugins)
   // requires an explicit grant; legacy inherit/allow never grants access.
@@ -1346,6 +1353,7 @@ test('list_capabilities lists assignable DSH tools, selected IDs, and canonical 
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
     defaultDshToolsSeeded: true,
+    globalToolGrantsSeeded: true,
     mainBotIds: ['std'],
     bots: {
       std: {

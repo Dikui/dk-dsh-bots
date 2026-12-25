@@ -13,7 +13,7 @@ import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-routes.js'
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
-import { bumpBotSessionEpochs, defaultNewBotDshAccess, matchesDshDeny, normalizeDshAccess } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, defaultTeamGlobalToolIds, matchesDshDeny, normalizeDshAccess } from './bot-access-policy.js'
 import { LEGACY_SHA256_RE, grantIdentity, isValidGlobalToolGrantValue, parseGrantId } from './grant-records.js'
 import { parseMcpToolServer } from './bot-mcp.js'
 import { defaultBotTemplates, sanitizeBotTemplates } from '../shared/bot-templates.js'
@@ -643,6 +643,7 @@ export function install(rt) {
     Object.assign(state, JSON.parse(EMPTY), parsed ?? {})
     if (parsed?.dshAccessMigrated !== true) delete state.dshAccessMigrated
     if (parsed?.defaultDshToolsSeeded !== true) delete state.defaultDshToolsSeeded
+    if (parsed?.globalToolGrantsSeeded !== true) delete state.globalToolGrantsSeeded
     let migrated = !hadCapabilities
     if (state.grantRecordsMigrated !== undefined) {
       delete state.grantRecordsMigrated
@@ -1271,7 +1272,7 @@ export function install(rt) {
     for (const room of stale) room.name = rt.autoRoomName(room.members)
     const migratedDshAccess = migrateLegacyOffFor(writer)
     if (migratedDshAccess) migrated = true
-    if (migrateDefaultDshTools(writer)) migrated = true
+    if (migrateDefaultGlobalTools(writer)) migrated = true
     if (writer && pruneExternalSessions()) migrated = true
     indexSessions()
     for (const listener of adoptListeners) {
@@ -1281,58 +1282,71 @@ export function install(rt) {
     return { migrated: migrated || stale.length > 0, stale, foldedOpenParts, migratedDshAccess }
   }
 
-  // One-time upgrade migration: merge live, non-paused default DSH tools into
-  // existing non-Edge Bots, honoring each Bot's personal deny list. Runs once
-  // when live tools exist so later per-Bot removals never bounce back.
-  function migrateDefaultDshTools(writer) {
-    if (!writer || state.defaultDshToolsSeeded === true) return false
-    const defaults = defaultNewBotDshAccess(rt).selected
+  // One-time upgrade migration: seed live, non-paused default DSH tools into the
+  // team allowlist (state.capabilities.globalToolGrants) and consolidate existing
+  // non-Edge Bots so they inherit defaults dynamically instead of copying them.
+  function migrateDefaultGlobalTools(writer) {
+    if (!writer || state.globalToolGrantsSeeded === true) return false
+    const defaults = defaultTeamGlobalToolIds(rt)
     if (defaults.length === 0) return false
-    const now = Date.now()
+    const existingGrants = state.capabilities?.globalToolGrants
+    const nextGrants = existingGrants && typeof existingGrants === 'object' && !Array.isArray(existingGrants)
+      ? { ...existingGrants }
+      : {}
+    for (const id of defaults) {
+      if (!Object.hasOwn(nextGrants, id)) nextGrants[id] = id
+    }
+    if (!state.capabilities || typeof state.capabilities !== 'object' || Array.isArray(state.capabilities)) {
+      state.capabilities = { items: {} }
+    }
+    state.capabilities.globalToolGrants = nextGrants
+
+    const seededSet = new Set(defaults)
+    const wasPerBotSeeded = state.defaultDshToolsSeeded === true
     for (const bot of Object.values(state.bots)) {
       if (!bot || typeof bot !== 'object' || Array.isArray(bot)) continue
       const current = normalizeDshAccess(bot.dshAccess)
       if (current.deny.includes('*')) continue
-      const existing = Array.isArray(current.selected) ? [...current.selected] : []
-      const seenIds = new Set(existing)
-      const added = []
-      for (const id of defaults) {
-        if (seenIds.has(id)) continue
-        const name = id.startsWith('dsh:tool:') ? id.slice('dsh:tool:'.length) : ''
-        if (name && matchesDshDeny(rt, name, current)) continue
-        existing.push(id)
-        seenIds.add(id)
-        added.push(id)
-      }
-      if (!Array.isArray(bot.dshAccess?.selected) || bot.dshAccess?.mode !== 'restrict' || added.length > 0) {
-        bot.dshAccess = { mode: 'restrict', skills: current.skills, deny: current.deny, allow: [], selected: existing }
-        if (added.length > 0 && Array.isArray(bot.grantRecords)) {
-          const recordIds = new Set(bot.grantRecords.map(record => record?.id))
-          for (const id of added) {
-            if (recordIds.has(id)) continue
-            bot.grantRecords.push({ id, kind: 'tool', identity: id, grantVersion: 1, approvedAt: now })
-            recordIds.add(id)
+      if (Array.isArray(current.selected)) {
+        const nextSelected = current.selected.filter(id => !seededSet.has(id))
+        const nextDeny = [...current.deny]
+        if (wasPerBotSeeded) {
+          for (const id of defaults) {
+            if (current.selected.includes(id)) continue
+            const name = id.startsWith('dsh:tool:') ? id.slice('dsh:tool:'.length) : ''
+            if (name && !matchesDshDeny(rt, name, current) && !nextDeny.includes(name)) {
+              nextDeny.push(name)
+            }
           }
         }
+        if (bot.dshAccess?.mode !== 'restrict' || nextSelected.length !== current.selected.length || nextDeny.length !== current.deny.length) {
+          bot.dshAccess = { mode: 'restrict', skills: current.skills, deny: nextDeny, allow: [], selected: nextSelected }
+        }
+        if (Array.isArray(bot.grantRecords)) {
+          bot.grantRecords = bot.grantRecords.filter(record => !seededSet.has(record?.id))
+        }
+      } else {
+        bot.dshAccess = { mode: 'restrict', skills: current.skills, deny: current.deny, allow: [], selected: [] }
       }
     }
+    state.globalToolGrantsSeeded = true
     state.defaultDshToolsSeeded = true
     return true
   }
 
   let lateSeedTimer = null
   const scheduleLateDefaultSeed = () => {
-    if (stopped || !storeReady || state.defaultDshToolsSeeded === true) return
+    if (stopped || !storeReady || state.globalToolGrantsSeeded === true) return
     if (holder !== undefined || stuck !== undefined || readOnly() !== undefined) return
     if (lateSeedTimer !== null) clearTimeout(lateSeedTimer)
     lateSeedTimer = setTimeout(() => {
       lateSeedTimer = null
-      if (stopped || !storeReady || state.defaultDshToolsSeeded === true) return
+      if (stopped || !storeReady || state.globalToolGrantsSeeded === true) return
       if (holder !== undefined || stuck !== undefined || readOnly() !== undefined) return
-      if (!migrateDefaultDshTools(true)) return
-      bumpBotSessionEpochs(rt, Object.keys(state.bots), 'dsh-access-changed')
+      if (!migrateDefaultGlobalTools(true)) return
+      bumpBotSessionEpochs(rt, Object.keys(state.bots), 'global-tool-grants-changed')
       rt.reapplyToolMasks?.()
-      void save().catch(error => warn('ds-bot: saving seeded default DSH tools failed: %s', error))
+      void save().catch(error => warn('ds-bot: saving seeded global DSH tools failed: %s', error))
     }, 50)
     lateSeedTimer.unref?.()
   }

@@ -10,7 +10,7 @@ import { WorkingFolders } from './folder-menu.js'
 import { BotSchedules } from './schedules.js'
 import { BotCapabilitiesCard } from './capability-settings.js'
 import { BotDshAccessCard } from './bot-dsh-access.js'
-import { CapabilityNotice, TeamCapabilityPicker, isRowAssignedToBot, isRowDeniedForBot, useCapabilityMode } from './team-capabilities.js'
+import { CapabilityNotice, TeamCapabilityPicker, isRowAssignedToBot, isRowDeniedForBot, isSystemHiddenRow, useCapabilityMode } from './team-capabilities.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
 import { useMemoryCount } from './memory-panel.js'
 import { SPRING_SHAPE, SPRING_TAP, spring, useGlide, useLinger } from './motion.js'
@@ -369,7 +369,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
   const modelNote = modelHint(bot, roster)
   const mode = useCapabilityMode(actions, roster.revision, bot)
   const assigned = onOpenCapabilities && mode.ready
-    ? mode.catalog.rows.filter(row => !row.teamDisabled && !isRowDeniedForBot(row, bot.id) && isRowAssignedToBot(row, bot.id)).length
+    ? mode.catalog.rows.filter(row => !isSystemHiddenRow(row) && !row.teamDisabled && !isRowDeniedForBot(row, bot.id) && isRowAssignedToBot(row, bot.id)).length
     : null
   // DSH settings can change the model list at any time; the hint should match it.
   useEffect(() => { void actions.refreshModels?.() }, [bot.id])
@@ -409,12 +409,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
       : mode.catalog.data
         ? h(TeamCapabilityPicker, { bot, roster, actions, run, disabled: readOnly || !mode.ready, drawer, catalog: mode.catalog })
         : mode.legacy ? h(BotCapabilitiesCard, { bot, roster, actions, run, Card, disabled: readOnly, drawer }) : null,
-    mode.catalog.data && !onOpenCapabilities
-      ? h('details', { className: 'bt-tc-advanced', 'data-advanced': 'dsh-compat' },
-          h('summary', { className: 'bt-tc-advanced-summary' }, t('Advanced DSH compatibility')),
-          h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection.'))),
-          h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly || !mode.ready }))
-      : mode.legacy ? h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly, legacyOnly: !mode.catalog.standalone }) : null,
+    mode.legacy ? h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly, legacyOnly: !mode.catalog.standalone }) : null,
     roster.memory === false ? null : h(MemoryCard, { bot, actions }),
     h(BotSchedules, { bot, roster, actions }),
     h(Card, null,

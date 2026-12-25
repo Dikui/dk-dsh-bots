@@ -78,14 +78,14 @@ test('the verified-runner check can refuse with its own reason and a throw fails
   assert.match(executionBoundaryGaps(no)[0], /verified to confine/)
 })
 
-test('global grants never open host-owned job/shell implementations, web or PTC tools', () => {
+test('global grants never open host-owned job/shell implementations, persistent terminals, web or PTC tools', () => {
   const rt = makeRt({ executionRunnerConfines: () => true })
-  for (const name of ['bash', 'pwsh', 'job_list', 'job_kill', 'job_output', 'web_search', 'web_fetch', 'run_code', 'cua']) {
+  for (const name of ['bash', 'pwsh', 'job_list', 'job_kill', 'job_output', 'terminal_open', 'terminal_send', 'terminal_read', 'terminal_list', 'terminal_signal', 'terminal_close', 'web_search', 'web_fetch', 'run_code', 'cua']) {
     assert.equal(executionGloballyOpenable(rt, name), false, name)
   }
-  assert.equal(executionGloballyOpenable(rt, 'terminal_open'), true)
-  assert.equal(executionGloballyOpenable(makeRt(), 'terminal_open'), false)
-  assert.equal(executionGloballyOpenable(undefined, 'terminal_open'), false)
+  assert.equal(executionGloballyOpenable(rt, 'enter_worktree'), true)
+  assert.equal(executionGloballyOpenable(makeRt(), 'enter_worktree'), false)
+  assert.equal(executionGloballyOpenable(undefined, 'enter_worktree'), false)
   assert.equal(executionGloballyOpenable(rt, 'read'), false)
 })
 

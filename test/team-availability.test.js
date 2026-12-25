@@ -76,7 +76,7 @@ test('team availability RPC applies a persistent overlay, leaves selections inta
 test('team-capability-allowlist enforces confirmation, identity CAS, enable/disable, rollback and epoch bump', async t => {
   const home = mkdtempSync(join(tmpdir(), 'bots-team-allow-'))
   const file = join(home, 'state.json')
-  writeFileSync(file, JSON.stringify({ version: 1, mainBotIds: ['a'], revision: 1,
+  writeFileSync(file, JSON.stringify({ version: 1, globalToolGrantsSeeded: true, mainBotIds: ['a'], revision: 1,
     bots: { a: { id: 'a', sessionId: 'a-s', name: 'A', createdAt: 1, dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } } },
     capabilities: { items: {}, globalToolGrants: {} },
   }))
@@ -115,17 +115,19 @@ test('team-capability-allowlist enforces confirmation, identity CAS, enable/disa
   assert.match((await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: id, confirmed: true })).error.message, /disk full/)
   rt.save = origSave
   assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:todo_write'], undefined)
-  // Enable succeeds and bumps epochs.
+  // Enable succeeds, grants evaluateTool access to existing Bot, and bumps epochs.
   const on = await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: true, identity: id, confirmed: true })
   assert.equal(on.ok, true, JSON.stringify(on.error))
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:todo_write'], id)
+  assert.equal(evaluateTool(rt, 'a-s', 'todo_write').allow, true)
   assert.equal(epochs.some(([, reason]) => reason === 'global-tool-grants-changed'), true)
   // Third-party host plugin tools can also be added to the global allowlist.
   const assetOn = await rpc('team-capability-allowlist', { id: 'dsh:tool:asset_catalog', enabled: true, identity: 'dsh:tool:asset_catalog', confirmed: true })
   assert.equal(assetOn.ok, true, JSON.stringify(assetOn.error))
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:asset_catalog'], 'dsh:tool:asset_catalog')
-  // Disable removes the entry even without identity.
+  // Disable removes the entry even without identity and immediately revokes Bot access.
   const off = await rpc('team-capability-allowlist', { id: 'dsh:tool:todo_write', enabled: false })
   assert.equal(off.ok, true, JSON.stringify(off.error))
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).capabilities.globalToolGrants['dsh:tool:todo_write'], undefined)
+  assert.equal(evaluateTool(rt, 'a-s', 'todo_write').allow, false)
 })

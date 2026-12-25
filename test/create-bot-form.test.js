@@ -570,36 +570,46 @@ test('retry after a host upgrade restores explicit empty grants instead of submi
 
 test('team picker pre-selects live default DSH tools only and respects user unchecking all', async () => {
   const catalogItems = [
-    { id: 'dsh:tool:read', name: 'read', kind: 'tool', source: 'dsh', meta: { assignable: true } },
-    { id: 'dsh:tool:bash', name: 'bash', kind: 'tool', source: 'dsh', meta: { assignable: true } },
+    { id: 'dsh:tool:read', name: 'read', kind: 'tool', source: 'dsh', globalAllowed: true, meta: { assignable: true } },
+    { id: 'dsh:tool:bash', name: 'bash', kind: 'tool', source: 'dsh', globalAllowed: true, meta: { assignable: true } },
     { id: 'dsh:tool:write', name: 'write', kind: 'tool', source: 'dsh', teamDisabled: true, meta: { assignable: true } },
     { id: 'dsh:tool:asset_catalog', name: 'asset_catalog', kind: 'tool', source: 'dsh', meta: { assignable: true } },
     { id: 'dsh:tool:subagent', name: 'subagent', kind: 'tool', source: 'dsh', meta: { assignable: false } },
   ]
-  let payload
-  teamPickerProps = null
-  render({ models: MODELS, capabilities: CAPABILITIES }, { actions: {
-    listTeamCapabilities: async () => ({ items: catalogItems }),
-    createBot: async data => { payload = data; return { id: 'new' } },
-  } })
-  await settleCatalog()
-  collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
-  assert.deepEqual([...teamPickerProps.value], ['dsh:tool:read', 'dsh:tool:bash'])
-  // 1. Default pre-selection submits live default DSH tools only.
-  await button('Create').props.onClick()
-  assert.deepEqual([...payload.dshAccess.selected], ['dsh:tool:read', 'dsh:tool:bash'])
+  const createWith = async (change) => {
+    let payload
+    teamPickerProps = null
+    render({ models: MODELS, capabilities: CAPABILITIES }, { actions: {
+      listTeamCapabilities: async () => ({ items: catalogItems }),
+      createBot: async data => { payload = data; return { id: 'new' } },
+    } })
+    await settleCatalog()
+    collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
+    assert.deepEqual([...teamPickerProps.value], ['dsh:tool:read', 'dsh:tool:bash'])
+    if (change) change(teamPickerProps)
+    await button('Create').props.onClick()
+    return payload
+  }
 
-  // 2. Unchecking everything stays empty and is not overwritten by defaults.
-  payload = undefined
-  teamPickerProps = null
-  render({ models: MODELS, capabilities: CAPABILITIES }, { actions: {
-    listTeamCapabilities: async () => ({ items: catalogItems }),
-    createBot: async data => { payload = data; return { id: 'new' } },
-  } })
-  await settleCatalog()
-  collect(n => n.props.className === 'bt-create-expand')[0].props.onClick()
-  teamPickerProps.onChange([])
+  // 1. Unmodified submit inherits global tools dynamically without copying them to selected.
+  const unmodified = await createWith()
+  assert.deepEqual([...unmodified.dshAccess.selected], [])
+  assert.deepEqual([...unmodified.dshAccess.deny], [])
+
+  // 2. Unchecking bash records an exact deny entry without touching selected.
+  const deniedBash = await createWith(p => p.onChange(['dsh:tool:read']))
+  assert.deepEqual([...teamPickerProps.value], ['dsh:tool:read'])
+  assert.deepEqual([...deniedBash.dshAccess.selected], [])
+  assert.deepEqual([...deniedBash.dshAccess.deny], ['bash'])
+
+  // 3. Unchecking everything denies all global tools and keeps selected empty.
+  const deniedAll = await createWith(p => p.onChange([]))
   assert.deepEqual([...teamPickerProps.value], [])
-  await button('Create').props.onClick()
-  assert.deepEqual([...payload.dshAccess.selected], [])
+  assert.deepEqual([...deniedAll.dshAccess.selected], [])
+  assert.deepEqual([...deniedAll.dshAccess.deny], ['read', 'bash'])
+
+  // 4. Checking a non-global tool adds only that tool to selected.
+  const extra = await createWith(p => p.onChange(['dsh:tool:read', 'dsh:tool:bash', 'dsh:tool:asset_catalog']))
+  assert.deepEqual([...extra.dshAccess.selected], ['dsh:tool:asset_catalog'])
+  assert.deepEqual([...extra.dshAccess.deny], [])
 })

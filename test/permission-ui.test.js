@@ -285,8 +285,12 @@ test('01: DSH grant writes send dshAccessExpectedRevision from the describe snap
   const page = () => { pickerTree = renderPicker(); return pickerTree }
   await flush()
   for (let i = 0; i < 6; i += 1) { page(); await flush(4) }
+  const addBtn = buttonByText(pickerTree, 'Add capabilities')
+  assert.ok(addBtn, 'enabled view exposes Add capabilities button')
+  addBtn.props.onClick()
+  page()
   const sw = () => byLabel(pickerTree, 'Assign tool-a to this Bot')
-  assert.ok(sw(), 'picker renders the assign switch: ' + textOf(pickerTree).slice(0, 120))
+  assert.ok(sw(), 'picker add view renders the assign switch: ' + textOf(pickerTree).slice(0, 120))
   sw().props.onClick()
   await flush()
   assert.equal(pickerUpdates.length, 1)

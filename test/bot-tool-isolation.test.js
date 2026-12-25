@@ -5,7 +5,7 @@ import { installBotSkills } from '../src/host/bot-skills.js'
 
 const exec = id => ({ agent: { id, session: { id } }, signal: new AbortController().signal })
 const grant = (name) => ({ id: `dsh:tool:${name}`, kind: 'tool', identity: 'a'.repeat(64) })
-const grants = ['web_search', 'web_fetch', 'read', 'edit', 'plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp'].map(grant)
+const grants = ['web_search', 'web_fetch', 'read', 'edit', 'plugin_manager', 'cua_run_code', 'document_render', 'private_mcp'].map(grant)
 const rt = {
   isBotSession: id => ['bot', 'job'].includes(id),
   selfOf: id => id === 'job' ? 'bot' : id,
@@ -14,15 +14,15 @@ const rt = {
 }
 
 test('allow dsh-core workspace operations including web_search and web_fetch from parent registry while isolating relay and optional/denied tools', () => {
-  const alwaysDenied = ['schedule_create', 'job_list', 'session_search', 'im_send', 'subagent']
-  const optionalGlobal = ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp']
+  const alwaysDenied = ['schedule_create', 'job_list', 'session_search', 'im_send', 'subagent', 'terminal_open', 'terminal_send']
+  const optionalGlobal = ['plugin_manager', 'cua_run_code', 'document_render', 'private_mcp']
   const seen = []
   const agent = { ctx: { tools: { restrict: rule => seen.push(rule) } } }
   const entries = [...alwaysDenied, ...optionalGlobal, 'skill', 'web_search', 'web_fetch', 'read', 'edit'].map(name => ({ name }))
   restrictBotTools(agent, entries, false, { rt, sessionId: 'bot' })
   restrictBotTools(agent, entries, true, { rt, sessionId: 'bot' })
   restrictBotTools(agent, entries, false, { rt, sessionId: 'job' })
-  assert.deepEqual(seen, [{ allow: ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp', 'web_search', 'web_fetch', 'read', 'edit'] }, { allow: [] }, { allow: ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp', 'web_search', 'web_fetch', 'read', 'edit'] }])
+  assert.deepEqual(seen, [{ allow: ['plugin_manager', 'cua_run_code', 'document_render', 'private_mcp', 'web_search', 'web_fetch', 'read', 'edit'] }, { allow: [] }, { allow: ['plugin_manager', 'cua_run_code', 'document_render', 'private_mcp', 'web_search', 'web_fetch', 'read', 'edit'] }])
   const held = { added: new Set(), isolated: true }
   for (const name of alwaysDenied) assert.equal(botToolAllowed(rt, held, 'job', name), false)
   for (const name of optionalGlobal) assert.equal(botToolAllowed(rt, held, 'job', name), true)
@@ -34,7 +34,7 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
     botOf: id => (id === 'bot' ? { model: 'custom/chat', dshAccess: { mode: 'restrict' } } : undefined),
   }
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'private_mcp'), false)
-  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'terminal_send'), false)
+  assert.equal(botToolAllowed(restrictedRt, held, 'job', 'document_render'), false)
   assert.equal(botToolAllowed(restrictedRt, held, 'job', 'plugin_manager'), false)
   const deniedPluginRt = {
     ...rt,
@@ -57,7 +57,7 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   const seenDenied = []
   const deniedAgent = { ctx: { tools: { restrict: rule => seenDenied.push(rule) } } }
   restrictBotTools(deniedAgent, entries, false, { rt: deniedWebRt, sessionId: 'job' })
-  assert.deepEqual(seenDenied, [{ allow: ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
+  assert.deepEqual(seenDenied, [{ allow: ['plugin_manager', 'cua_run_code', 'document_render', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_search'), false)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'web_fetch'), true)
   assert.equal(botToolAllowed(deniedWebRt, held, 'job', 'skill'), false)
@@ -67,7 +67,7 @@ test('allow dsh-core workspace operations including web_search and web_fetch fro
   }
   const seenRestrict = []
   restrictBotTools({ ctx: { tools: { restrict: rule => seenRestrict.push(rule) } } }, entries, false, { rt: restrictDeniedRt, sessionId: 'job' })
-  assert.deepEqual(seenRestrict, [{ allow: ['plugin_manager', 'cua_run_code', 'terminal_send', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
+  assert.deepEqual(seenRestrict, [{ allow: ['plugin_manager', 'cua_run_code', 'document_render', 'private_mcp', 'web_fetch', 'read', 'edit'] }])
 })
 
 test('private skills never publish to native sessions, respect capabilities, and honor dshAccess.skills: false', async () => {

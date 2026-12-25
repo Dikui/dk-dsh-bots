@@ -2,7 +2,6 @@ import { createElement as h, useEffect, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
 import { CapabilityNotice, TeamCapabilityDraftPicker, useCapabilityMode } from './team-capabilities.js'
-import { defaultNewBotSelectedIds } from '../shared/default-dsh-tools.js'
 import { botTemplatesForRoster, savedTemplatesForRoster, suggestTemplateName } from './bot-templates.js'
 import { TEMPLATE_NAME_MAX } from '../shared/bot-templates.js'
 import { isImeComposing } from './enter-key.js'
@@ -77,15 +76,12 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [permission, setPermission] = useState(undefined)
   const [selection, setSelection] = useState(null)
   const [rules, setRules] = useState(() => cloneDshAccess())
-  const mode = useCapabilityMode(actions, roster.revision, null, Boolean(selection && selection.selected.length > 0))
-  const defaultSelectedIds = mode.catalog.data
-    ? defaultNewBotSelectedIds(
-      mode.catalog.rows
-        .filter(row => row.source === 'dsh' && row.kind === 'tool' && row.meta?.assignable !== false && row.teamDisabled !== true)
-        .map(row => row.name),
-    )
+  const mode = useCapabilityMode(actions, roster.revision, null, Boolean(selection && (selection.selected.length > 0 || selection.deny.length > 0)))
+  const globalToolRows = mode.catalog.data
+    ? mode.catalog.rows.filter(row => row.source === 'dsh' && row.kind === 'tool' && row.globalAllowed === true && row.meta?.assignable !== false && row.isolatable !== false)
     : []
-  const effectiveSelection = selection ?? { ...DEFAULT_DSH_ACCESS(), selected: defaultSelectedIds }
+  const globalToolIdSet = new Set(globalToolRows.map(row => row.id))
+  const effectiveSelection = selection ?? DEFAULT_DSH_ACCESS()
   const unified = Boolean(mode.catalog.data)
   const dshAccess = mode.legacy ? rules : effectiveSelection
   const useLegacy = () => {
@@ -157,16 +153,22 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
     }
   }
   const sharedId = item => `${item.builtin ? 'builtin' : 'custom'}:${item.name}`
-  const draftIds = [...(dshAccess.selected ?? []), ...availableCaps.filter(item => capabilityModeOf(item.name) !== 'off').map(sharedId)]
+  const inheritedGlobalIds = globalToolRows
+    .filter(row => !(effectiveSelection.deny ?? []).includes(row.name))
+    .map(row => row.id)
+  const extraSelectedDshIds = (effectiveSelection.selected ?? []).filter(id => !globalToolIdSet.has(id))
+  const draftIds = [...inheritedGlobalIds, ...extraSelectedDshIds, ...availableCaps.filter(item => capabilityModeOf(item.name) !== 'off').map(sharedId)]
   const changeDraft = ids => {
     const chosen = new Set(ids)
     const shared = availableCaps.filter(item => chosen.has(sharedId(item)))
     const onDemand = item => item.builtin || item.kind === 'pack' || packs.includes(item.name)
     setPacks(shared.filter(onDemand).map(item => item.name))
     setCapabilities(shared.filter(item => !onDemand(item)).map(item => item.name))
-    setSelection({ ...DEFAULT_DSH_ACCESS(), selected: ids.filter(id => id.startsWith('dsh:')) })
+    const nextSelected = ids.filter(id => id.startsWith('dsh:') && !globalToolIdSet.has(id))
+    const nextDeny = globalToolRows.filter(row => !chosen.has(row.id)).map(row => row.name)
+    setSelection({ ...DEFAULT_DSH_ACCESS(), selected: nextSelected, deny: nextDeny })
   }
-  const selectedCapCount = capabilities.length + packs.length + (dshAccess.selected?.length ?? 0)
+  const selectedCapCount = capabilities.length + packs.length + inheritedGlobalIds.length + extraSelectedDshIds.length
   const effectivePermission = permCatalog === null ? undefined : permission
   const configSummary = [
     effectivePermission ? presetName(effectivePermission, permCatalog) : '',

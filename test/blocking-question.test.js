@@ -22,6 +22,7 @@ const DELEGATION_REFUSAL = 'Bots do not start subagents, teammates or workflows.
 
 const team = () => ({
   version: 1,
+  globalToolGrantsSeeded: true,
   mainBotIds: ['chief'],
   bots: {
     chief: { id: 'chief', sessionId: 'chief', name: 'Chief', role: 'Lead', instructions: '', createdAt: 1 },

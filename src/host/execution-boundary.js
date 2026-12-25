@@ -12,6 +12,7 @@ import { lstat, readFile, realpath } from 'node:fs/promises'
 import { isIP } from 'node:net'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { resolveSession } from './bot-identity.js'
+import { PERSISTENT_TERMINAL_TOOLS } from './grant-id.js'
 import { ownedJob, ownsRuntimeSession } from './job-owner.js'
 import { serviceOf } from './services.js'
 
@@ -39,6 +40,7 @@ export const EXECUTION_OWNER_KINDS = Object.freeze(['chat', 'group', 'task', 'ex
 
 const WEB_TOOL_NAMES = new Set(['web_search', 'web_fetch'])
 const RUNS_CODE_NAMES = new Set(['run_code', 'cua', 'cua_run_code', 'dsh-cua'])
+const PERSISTENT_TERMINAL_TOOL_SET = new Set(PERSISTENT_TERMINAL_TOOLS)
 
 /** Whether `name` is one of the execution tools this boundary governs. */
 export function isExecutionCandidate(name) {
@@ -47,13 +49,15 @@ export function isExecutionCandidate(name) {
 
 /**
  * Whether a global (team capability or allowlist) grant may admit `name` to
- * Bot sessions. The unowned host implementations never qualify; web tools and
- * in-process code tools need boundaries this host does not provide; the rest
- * qualify only once the host's runner is verified.
+ * Bot sessions. The unowned host implementations never qualify; persistent
+ * terminals are hard-disabled; web tools and in-process code tools need
+ * boundaries this host does not provide; the rest qualify only once the
+ * host's runner is verified.
  */
 export function executionGloballyOpenable(rt, name) {
   if (!isExecutionCandidate(name)) return false
   if (EXECUTION_PRIVATE_TOOL_NAMES.includes(name)) return false
+  if (PERSISTENT_TERMINAL_TOOL_SET.has(name)) return false
   if (rt === undefined) return false
   if (WEB_TOOL_NAMES.has(name) || RUNS_CODE_NAMES.has(name)) return false
   return typeof rt.executionRunnerConfines === 'function' && verifiedRunnerConfines(rt) === undefined

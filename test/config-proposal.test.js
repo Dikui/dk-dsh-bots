@@ -1624,6 +1624,7 @@ test('PTC root keeps workspace tools with empty selected list and admits approve
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
     defaultDshToolsSeeded: true,
+    globalToolGrantsSeeded: true,
     mainBotIds: ['b1'],
     revision: 1,
     bots: {

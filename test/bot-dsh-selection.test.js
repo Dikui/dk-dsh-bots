@@ -24,7 +24,7 @@ import { EXTENSION_GRANTS_VERSION, extensionSourceDigest } from '../src/host/ext
 import { grantIdentity } from '../src/host/grant-records.js'
 
 const SEL_SOURCES = {
-  tool: name => (['terminal_send', 'plugin_manager'].includes(name) ? [{ pluginId: 'test-sel', version: '1.0.0', tool: name }] : undefined),
+  tool: name => (['document_render', 'plugin_manager'].includes(name) ? [{ pluginId: 'test-sel', version: '1.0.0', tool: name }] : undefined),
   skill: name => (name === 'alpha' ? [{ pluginId: 'test-skill', version: '1.0.0', path: '/skills/alpha' }] : undefined),
   mcp: server => (server === 'docs' ? [{ server: 'docs', version: '1.0.0', fingerprint: 'docs-fp' }] : undefined),
 }
@@ -101,7 +101,7 @@ const selectedBot = {
     skills: true,
     deny: [],
     allow: ['*'],
-    selected: ['dsh:tool:terminal_send', 'dsh:skill:alpha', 'dsh:mcp:docs:mcp__docs__search'],
+    selected: ['dsh:tool:document_render', 'dsh:skill:alpha', 'dsh:mcp:docs:mcp__docs__search'],
   },
 }
 const deniedSelectedBot = {
@@ -112,9 +112,9 @@ const deniedSelectedBot = {
   dshAccess: {
     mode: 'restrict',
     skills: true,
-    deny: ['terminal_send'],
+    deny: ['document_render'],
     allow: [],
-    selected: ['dsh:tool:terminal_send'],
+    selected: ['dsh:tool:document_render'],
   },
 }
 const ownBot = {
@@ -137,23 +137,23 @@ test('normalize/validate: selected is explicit, legacy Bots stay four-field, inv
     deny: ['x'],
     allow: ['*'],
     selected: [
-      ' dsh:tool:terminal_send ',
-      'dsh:tool:terminal_send',
+      ' dsh:tool:document_render ',
+      'dsh:tool:document_render',
       'dsh:skill:alpha',
       'dsh:mcp:docs:mcp__docs__search',
       'dsh:mcp:docs:mcp__docs__fetch',
     ],
   })
   assert.deepEqual(normalized.selected, [
-    'dsh:tool:terminal_send',
+    'dsh:tool:document_render',
     'dsh:skill:alpha',
     'dsh:mcp:docs:mcp__docs__search',
     'dsh:mcp:docs:mcp__docs__fetch',
   ])
-  assert.deepEqual(selectedToolNamesOf(normalized), new Set(['terminal_send']))
+  assert.deepEqual(selectedToolNamesOf(normalized), new Set(['document_render']))
   assert.deepEqual(selectedSkillNamesOf(normalized), new Set(['alpha']))
   assert.deepEqual(selectedMcpToolNamesOf(normalized), new Set(['mcp__docs__search', 'mcp__docs__fetch']))
-  assert.equal(isDshItemSelected(normalized, 'dsh:tool:terminal_send'), true)
+  assert.equal(isDshItemSelected(normalized, 'dsh:tool:document_render'), true)
   assert.equal(isDshItemSelected(normalized, 'dsh:tool:bash'), false)
   assert.equal(isDshItemSelected(normalized, 'dsh:skill:alpha'), true)
   assert.equal(isDshItemSelected(normalized, 'dsh:skill:beta'), false)
@@ -164,7 +164,7 @@ test('normalize/validate: selected is explicit, legacy Bots stay four-field, inv
   for (const bad of [
     { selected: 'dsh:tool:x' },
     { selected: [42] },
-    { selected: ['terminal_send'] },
+    { selected: ['document_render'] },
     { selected: ['dsh:tool:'] },
     { selected: ['dsh:tool:has space'] },
     { selected: ['dsh:skill:'] },
@@ -197,16 +197,16 @@ test('normalize with a live runtime snapshots only currently registered MCP tool
 test('matchesDshSelection: selected grants host optionals, legacy allow never adds grants in explicit mode', () => {
   const rt = makeRt({ legacy: legacyBot, empty: emptyBot, selected: selectedBot, denied: deniedSelectedBot })
   // Under v0.0.78 every Bot uses explicit allowlist isolation; legacy inherit/allow never grants host optionals.
-  assert.equal(matchesDshSelection('terminal_send', legacyBot.dshAccess), false)
-  assert.equal(evaluateTool(rt, 'legacy-s', 'terminal_send').allow, false)
+  assert.equal(matchesDshSelection('document_render', legacyBot.dshAccess), false)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'document_render').allow, false)
   assert.equal(evaluateTool(rt, 'legacy-s', 'mcp__extra_foo').allow, false)
   assert.equal(evaluateTool(rt, 'legacy-s', 'plugin_manager').allow, false)
 
   // New/explicit Bot: selected is the sole grant source; allow:['*'] is inert.
-  assert.equal(evaluateTool(rt, 'empty-s', 'terminal_send').allow, false)
+  assert.equal(evaluateTool(rt, 'empty-s', 'document_render').allow, false)
   assert.equal(evaluateTool(rt, 'empty-s', 'plugin_manager').allow, false)
-  assert.equal(matchesDshSelection('terminal_send', emptyBot.dshAccess), false)
-  assert.equal(matchesDshSelection('terminal_send', selectedBot.dshAccess), true)
+  assert.equal(matchesDshSelection('document_render', emptyBot.dshAccess), false)
+  assert.equal(matchesDshSelection('document_render', selectedBot.dshAccess), true)
   assert.equal(matchesDshSelection('plugin_manager', selectedBot.dshAccess), false)
   assert.equal(matchesDshSelection('skill', selectedBot.dshAccess), true)
   assert.equal(matchesDshSelection('skill', emptyBot.dshAccess), false)
@@ -215,7 +215,7 @@ test('matchesDshSelection: selected grants host optionals, legacy allow never ad
   assert.equal(matchesDshSelection('mcp__extra_foo', selectedBot.dshAccess), false)
 
   const held = { isolated: true, added: new Set() }
-  assert.equal(evaluateTool(rt, 'selected-s', 'terminal_send', { held }).allow, true)
+  assert.equal(evaluateTool(rt, 'selected-s', 'document_render', { held }).allow, true)
   assert.equal(evaluateTool(rt, 'selected-s', 'plugin_manager', { held }).allow, false)
   assert.equal(evaluateTool(rt, 'selected-s', 'mcp__docs__search', { held }).allow, true)
   assert.equal(evaluateTool(rt, 'selected-s', 'mcp__docs__new_tool', { held }).allow, false)
@@ -226,8 +226,8 @@ test('matchesDshSelection: selected grants host optionals, legacy allow never ad
   assert.equal(evaluateTool(rt, 'selected-s', 'read', { held }).allow, false)
   assert.equal(evaluateTool(rt, 'empty-s', 'bash').allow, false)
   assert.equal(evaluateTool(rt, 'empty-s', 'present').allow, false)
-  assert.equal(evaluateTool(rt, 'denied-s', 'terminal_send').allow, false)
-  assert.equal(evaluateTool(rt, 'denied-s', 'terminal_send', { held }).allow, false)
+  assert.equal(evaluateTool(rt, 'denied-s', 'document_render').allow, false)
+  assert.equal(evaluateTool(rt, 'denied-s', 'document_render', { held }).allow, false)
   assert.equal(evaluateTool(rt, 'selected-s', 'subagent').allow, false)
   assert.equal(evaluateTool(rt, 'selected-s', 'ask_user').allow, true)
   assert.equal(evaluateTool(rt, 'selected-s', 'ask_user_question').allow, false)
@@ -237,30 +237,30 @@ test('matchesDshSelection: selected grants host optionals, legacy allow never ad
   const rt2 = makeRt({ noskills: noSkills })
   assert.equal(evaluateTool(rt2, 'noskills-s', 'skill').allow, false)
   assert.equal(matchesDshSelection('skill', noSkills.dshAccess), false)
-  assert.equal(evaluateTool(rt2, 'noskills-s', 'terminal_send').allow, true)
+  assert.equal(evaluateTool(rt2, 'noskills-s', 'document_render').allow, true)
 })
 
 test('isAllowlistIsolation treats explicit selection as isolation even with legacy mode inherit', () => {
-  const converted = { ...legacyBot, id: 'converted', sessionId: 'converted-s', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['*'], selected: ['dsh:tool:terminal_send'] } }
+  const converted = { ...legacyBot, id: 'converted', sessionId: 'converted-s', dshAccess: { mode: 'inherit', skills: true, deny: [], allow: ['*'], selected: ['dsh:tool:document_render'] } }
   const rt = makeRt({ converted, legacy: legacyBot, empty: emptyBot })
   assert.equal(isAllowlistIsolation(rt, 'converted-s'), true)
   assert.equal(isAllowlistIsolation(rt, 'legacy-s'), true)
   assert.equal(isAllowlistIsolation(rt, 'empty-s'), true)
-  assert.equal(evaluateTool(rt, 'converted-s', 'terminal_send').allow, true)
+  assert.equal(evaluateTool(rt, 'converted-s', 'document_render').allow, true)
   assert.equal(evaluateTool(rt, 'converted-s', 'plugin_manager').allow, false)
   assert.equal(evaluateTool(rt, 'converted-s', 'mcp__extra_foo').allow, false)
 })
 
 test('team disabledTools/disabledSkills take precedence but never remove required, owned, governance, or hard-conflict blocks', () => {
   const rt = makeRt({ legacy: legacyBot, selected: selectedBot, empty: emptyBot }, {
-    disabledTools: ['terminal_send', 'read', 'present', 'subagent', 'skill'],
+    disabledTools: ['document_render', 'read', 'present', 'subagent', 'skill'],
     disabledSkills: ['beta'],
   })
-  assert.deepEqual(teamDisabledToolsOf(rt), new Set(['terminal_send', 'read', 'present', 'subagent', 'skill']))
+  assert.deepEqual(teamDisabledToolsOf(rt), new Set(['document_render', 'read', 'present', 'subagent', 'skill']))
   assert.deepEqual(teamDisabledSkillsOf(rt), new Set(['beta']))
   // Host optional tool disabled by team, even when selected or inherited.
-  assert.equal(evaluateTool(rt, 'selected-s', 'terminal_send').allow, false)
-  assert.equal(evaluateTool(rt, 'legacy-s', 'terminal_send').allow, false)
+  assert.equal(evaluateTool(rt, 'selected-s', 'document_render').allow, false)
+  assert.equal(evaluateTool(rt, 'legacy-s', 'document_render').allow, false)
   // Required workspace tool unaffected -> under v0.0.78 workspace tools are revocable via team disabledTools.
   assert.equal(evaluateTool(rt, 'selected-s', 'read').allow, false)
   assert.equal(evaluateTool(rt, 'selected-s', 'present').allow, false)
@@ -276,7 +276,7 @@ test('team disabledTools/disabledSkills take precedence but never remove require
   delete rtMissing.state.capabilities
   assert.deepEqual(teamDisabledToolsOf(rtMissing), new Set())
   assert.deepEqual(teamDisabledSkillsOf(rtMissing), new Set())
-  assert.equal(evaluateTool(rtMissing, 'legacy-s', 'terminal_send').allow, false)
+  assert.equal(evaluateTool(rtMissing, 'legacy-s', 'document_render').allow, false)
 })
 
 test('team disabledMcpServers denies every tool of the host server, including future tools, but not Bot-owned connectors', () => {
@@ -309,7 +309,7 @@ test('prompt sections: explicit selection hides unfiltered native skill listings
   assert.equal(evaluatePromptSection(rt, 'selected-s', 'skill-catalog'), false)
   assert.equal(evaluatePromptSection(rt, 'selected-s', 'bot-skills'), true)
   assert.equal(evaluatePromptSection(rt, 'empty-s', 'bot-skills'), false)
-  assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:terminal_send'), true)
+  assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:document_render'), true)
   assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:plugin_manager'), false)
   assert.equal(evaluatePromptSection(rt, 'selected-s', 'tool:skill'), true)
   assert.equal(evaluatePromptSection(rt, 'empty-s', 'tool:skill'), false)
@@ -321,14 +321,14 @@ test('prompt sections: explicit selection hides unfiltered native skill listings
   assert.equal(evaluatePromptSection(rt, 'legacy-s', 'tool:skill'), false)
 
   // Legacy inherit + team disabledSkills: raw native listings stay hidden and unselected tools stay excluded.
-  const rtDisabled = makeRt({ legacy: legacyBot, empty: emptyBot }, { disabledTools: ['terminal_send'], disabledSkills: ['beta'] })
+  const rtDisabled = makeRt({ legacy: legacyBot, empty: emptyBot }, { disabledTools: ['document_render'], disabledSkills: ['beta'] })
   assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'skills'), false)
   assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'skill-catalog'), false)
   assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'bot-skills'), false)
   assert.equal(evaluatePromptSection(rtDisabled, 'legacy-s', 'tool:skill'), false)
   assert.equal(isAllowlistIsolation(rtDisabled, 'legacy-s'), true)
   const inherited = allowedInheritedTools(
-    [{ name: 'skill' }, { name: 'terminal_send' }, { name: 'plugin_manager' }, { name: 'read' }, { name: 'subagent' }],
+    [{ name: 'skill' }, { name: 'document_render' }, { name: 'plugin_manager' }, { name: 'read' }, { name: 'subagent' }],
     false,
     { rt: rtDisabled, sessionId: 'legacy-s' },
   )
@@ -399,7 +399,7 @@ test('bot-skills gates host skills by selection/team disables while preserving B
     },
   }
   const rt = makeRt({ legacy: legacyBot, empty: emptyBot, selected: selectedBot, own: ownWithGrant }, {
-    disabledTools: ['terminal_send'],
+    disabledTools: ['document_render'],
     disabledSkills: ['beta'],
   })
   const sections = new Map()
@@ -457,4 +457,20 @@ test('bot-skills gates host skills by selection/team disables while preserving B
   assert.match(await run('own-s', 'delta'), /plugin-delta/)
   assert.equal(evaluateTool(rt, 'own-s', 'skill').allow, true)
   await assert.rejects(run('own-s', 'gamma'), /not available/)
+})
+
+test('persistent terminal tools are hard-disabled even when explicitly listed in selected', () => {
+  const held = { isolated: true, added: new Set() }
+  const termBot = {
+    id: 'term',
+    sessionId: 'term-s',
+    name: 'Term',
+    model: 'custom/chat',
+    dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:terminal_open', 'dsh:tool:terminal_send'] },
+  }
+  const rtTerm = makeRt({ term: termBot })
+  assert.equal(evaluateTool(rtTerm, 'term-s', 'terminal_open', { held }).allow, false)
+  assert.equal(evaluateTool(rtTerm, 'term-s', 'terminal_send', { held }).allow, false)
+  assert.equal(evaluatePromptSection(rtTerm, 'term-s', 'tool:terminal_open'), false)
+  assert.equal(evaluatePromptSection(rtTerm, 'term-s', 'tool:terminal_send'), false)
 })

@@ -19,6 +19,7 @@ import { foregroundAddress } from './threads.js'
 import { isDisallowedDshToolGrantName } from './grant-id.js'
 import { LEGACY_SHA256_RE, liveGrantIdentity, parseGrantId } from './grant-records.js'
 import {
+  globalToolIds,
   isHardConflictTool,
   isLiveDshCapability,
   matchesDshDeny,
@@ -451,9 +452,11 @@ export async function proposeAccessApproval(rt, input) {
   const sessionId = input.sessionId
   const wanted = [...new Set((input.requested ?? []).map(item => (typeof item === 'string' ? item.trim() : '')))]
   if (wanted.length === 0) return { ok: false, message: 'Could not propose config change: name at least one capability to request in changes.dshAccess.selected.' }
-  // New requests only list the difference: IDs already effectively selected need no request.
+  // New requests only list the difference: IDs already effectively selected or inherited
+  // from the team allowlist (when not denied for this Bot) need no request.
   const current = currentSelected(target)
-  const missing = wanted.filter(id => !current.includes(id))
+  const globalSet = new Set(globalToolIds(rt))
+  const missing = wanted.filter(id => !current.includes(id) && !(globalSet.has(id) && !deniedByAccess(rt, target, id)))
   if (missing.length === 0) {
     return { ok: false, message: `Could not propose config change: ${target.name} already has these exact DSH selections; nothing new to request.` }
   }

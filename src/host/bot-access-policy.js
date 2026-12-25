@@ -9,6 +9,7 @@ import {
   GOAL_TOOLS,
   HARD_CONFLICT_TOOL_GROUPS,
   HARD_CONFLICT_TOOLS,
+  PERSISTENT_TERMINAL_TOOLS,
   PLAN_MODE_TOOL,
   UNOWNED_CONFLICT_TOOLS,
   isDisallowedDshToolGrantName,
@@ -32,6 +33,7 @@ export {
   GOAL_TOOLS,
   HARD_CONFLICT_TOOL_GROUPS,
   HARD_CONFLICT_TOOLS,
+  PERSISTENT_TERMINAL_TOOLS,
   PLAN_MODE_TOOL,
 }
 
@@ -53,6 +55,7 @@ export const WORKSPACE_TOOLS = new Set([
 
 const DSH_IM_TOOL_SET = new Set(DSH_IM_TOOLS)
 const DELEGATION_TOOL_SET = new Set(DELEGATION_TOOLS)
+const PERSISTENT_TERMINAL_TOOL_SET = new Set(PERSISTENT_TERMINAL_TOOLS)
 
 export const TASK_HIDDEN_GLOBAL_TOOLS = Object.freeze([
   'plugin_manager',
@@ -311,8 +314,8 @@ export function validateDshAccessInput(raw, opts = {}) {
   return normalizeDshAccess(raw, opts)
 }
 
-/** Default `dshAccess` for a newly created Bot, pre-populated with live default DSH tools. */
-export function defaultNewBotDshAccess(rt) {
+/** Live non-paused, non-conflict, non-managed default DSH tool IDs for the team allowlist seed. */
+export function defaultTeamGlobalToolIds(rt) {
   const teamToolNames = new Set(
     (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
       .map(def => def?.name)
@@ -330,12 +333,17 @@ export function defaultNewBotDshAccess(rt) {
     if (paused.has(name)) continue
     liveNames.push(name)
   }
+  return defaultNewBotSelectedIds(liveNames)
+}
+
+/** Default `dshAccess` for a newly created Bot (inherits `state.capabilities.globalToolGrants` dynamically). */
+export function defaultNewBotDshAccess(_rt) {
   return {
     mode: 'restrict',
     skills: true,
     deny: [],
     allow: [],
-    selected: defaultNewBotSelectedIds(liveNames),
+    selected: [],
   }
 }
 
@@ -680,6 +688,9 @@ function conflictReasonFor(toolName) {
   if (DELEGATION_TOOL_SET.has(toolName)) return DELEGATION_REFUSAL
   if (DSH_IM_TOOL_SET.has(toolName)) {
     return `Tool "${toolName}" is disabled in DK Bots sessions: DSH native IM tools conflict with DK Bots IM routing.`
+  }
+  if (PERSISTENT_TERMINAL_TOOL_SET.has(toolName)) {
+    return `Tool "${toolName}" is disabled in DK Bots sessions: Bots do not use persistent terminals. Use bash or pwsh instead.`
   }
   if (toolName === 'session_search') {
     return 'Tool "session_search" is disabled in DK Bots sessions. Use read_own_chat instead.'

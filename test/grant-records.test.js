@@ -12,6 +12,7 @@ import {
   pendingLegacyGrantIds,
   prepareGrantUpdate,
 } from '../src/host/grant-records.js'
+import { effectiveDshAccess, evaluateTool } from '../src/host/bot-access-policy.js'
 import { fakeContext } from './fake-ctx.js'
 
 function makeRt({ tools = {}, skills = {}, mcp = {} } = {}) {
@@ -146,7 +147,7 @@ const TEAM = {
 function backendOf(rt) {
   return rt.ctx.get?.('dkBots') ?? rt.ctx.dkBots ?? rt.botService
 }
-function start(team = TEAM, { tools = {}, skills = {}, mcp = {} } = {}) {
+function start(team = TEAM, { tools = {}, skills = {}, mcp = {}, liveTools } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-grants-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(team))
   const agents = new Map()
@@ -162,6 +163,7 @@ function start(team = TEAM, { tools = {}, skills = {}, mcp = {} } = {}) {
   }
   for (const bot of Object.values(team.bots)) agentFor(bot.sessionId)
   const ctx = fakeContext({ services: { agents } })
+  if (Array.isArray(liveTools)) ctx.tools.getAll = () => liveTools
   Object.assign(ctx, {
     llm: {
       listProviders: () => [{ id: 'deepseek', name: 'DeepSeek' }],
@@ -172,7 +174,7 @@ function start(team = TEAM, { tools = {}, skills = {}, mcp = {} } = {}) {
       create: async (request) => {
         const id = `created-${agents.size + 1}`
         agentFor(id)
-        return { id, header: request?.cwd ? { cwd: request.cwd } : {} }
+        return { sessionId: id, id, header: request?.cwd ? { cwd: request.cwd } : {} }
       },
       resolveAgent: async sessionId => ({ agent: agentFor(sessionId) }),
       selectModel: async () => {},
@@ -318,15 +320,17 @@ test('store upgrade migration heals pending legacy records and drops pendingLega
       'dsh:tool:write': true,
       'dsh:tool:grep': 'b'.repeat(64),
       'dsh:tool:job_list': true,
+      'dsh:tool:terminal_open': 'dsh:tool:terminal_open',
     },
   }
   legacy.bots.b2.dshAccess = {
     mode: 'restrict', skills: true, allow: [], deny: [],
-    selected: ['dsh:tool:asset_catalog', 'dsh:skill:asset-manager', 'dsh:tool:session_search', 'dsh:tool:job_list', 'dsh:tool:mcp__docs__read'],
+    selected: ['dsh:tool:asset_catalog', 'dsh:skill:asset-manager', 'dsh:tool:session_search', 'dsh:tool:job_list', 'dsh:tool:terminal_open', 'dsh:tool:mcp__docs__read'],
   }
   legacy.bots.b2.grantRecords = [
     { id: 'dsh:tool:asset_catalog', kind: 'tool', identity: null, pending: true },
     { id: 'dsh:skill:asset-manager', kind: 'skill', identity: null, pending: true },
+    { id: 'dsh:tool:terminal_open', kind: 'tool', identity: 'dsh:tool:terminal_open', grantVersion: 1, approvedAt: 1 },
     { id: 'dsh:tool:removed', kind: 'tool', identity: null, pending: true },
     { id: 'dsh:tool:stray' },
   ]
@@ -374,22 +378,38 @@ test('store upgrade migration heals pending legacy records and drops pendingLega
   ])
 })
 
-test('createBot auto-selects live default DSH tools when dshAccess is omitted and honors explicit overrides', async (t) => {
-  const { ctx, rt, stop } = start(TEAM)
-  t.after(stop)
-  ctx.tools.getAll = () => [
+test('createBot leaves per-Bot selected empty while inheriting live team default DSH tools', async (t) => {
+  const liveTools = [
     { name: 'read', description: 'Read' },
     { name: 'bash', description: 'Bash' },
+    { name: 'terminal_open', description: 'Open terminal' },
+    { name: 'terminal_send', description: 'Send terminal' },
     { name: 'asset_catalog', description: 'Third-party' },
     { name: 'subagent', description: 'Hard conflict' },
     { name: 'job_list', description: 'Hard conflict' },
     { name: 'schedule_create', description: 'Managed' },
     { name: 'skill', description: 'Managed' },
   ]
+  const { rt, call, stop } = start(TEAM, { liveTools })
+  t.after(stop)
   await rt.load()
+  assert.deepEqual(rt.state.capabilities.globalToolGrants, {
+    'dsh:tool:read': 'dsh:tool:read',
+    'dsh:tool:bash': 'dsh:tool:bash',
+  })
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:terminal_open'], undefined)
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:terminal_send'], undefined)
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:asset_catalog'], undefined)
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:subagent'], undefined)
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:job_list'], undefined)
+
   const botDefault = await rt.createBot({ name: 'Default Tools Bot', role: 'Helper', model: 'deepseek/v4' })
-  assert.deepEqual(botDefault.dshAccess.selected, ['dsh:tool:read', 'dsh:tool:bash'])
-  assert.deepEqual(effectiveGrantIds(rt, botDefault), ['dsh:tool:read', 'dsh:tool:bash'])
+  assert.deepEqual(botDefault.dshAccess.selected, [])
+  assert.deepEqual(effectiveGrantIds(rt, botDefault), [])
+  assert.deepEqual(effectiveDshAccess(rt, botDefault).selected, ['dsh:tool:read', 'dsh:tool:bash'])
+
+  await call('team-capability-allowlist', { id: 'dsh:tool:bash', enabled: false })
+  assert.deepEqual(effectiveDshAccess(rt, botDefault).selected, ['dsh:tool:read'])
 
   const botEmpty = await rt.createBot({
     name: 'Empty Tools Bot',
@@ -408,6 +428,7 @@ test('createBot auto-selects live default DSH tools when dshAccess is omitted an
   assert.equal(botEdge.dshAccess.selected, undefined)
   assert.deepEqual(effectiveGrantIds(rt, botEdge), [])
   assert.deepEqual(botEdge.dshAccess.deny, ['*'])
+  assert.equal(evaluateTool(rt, botEdge.id, 'read').allow, false)
 })
 
 function startAt(home, { tools = [] } = {}) {
@@ -437,7 +458,7 @@ function startAt(home, { tools = [] } = {}) {
       create: async (request) => {
         const id = `created-${agents.size + 1}`
         agentFor(id)
-        return { id, header: request?.cwd ? { cwd: request.cwd } : {} }
+        return { sessionId: id, id, header: request?.cwd ? { cwd: request.cwd } : {} }
       },
       resolveAgent: async sessionId => ({ agent: agentFor(sessionId) }),
       selectModel: async () => {},
@@ -472,64 +493,112 @@ function startAt(home, { tools = [] } = {}) {
   return { ctx, rt, call, state, setLiveTools, emitToolsChange, stop }
 }
 
-test('one-time upgrade migration seeds live non-paused default DSH tools into existing non-Edge Bots without bounce-back', async (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'ds-bot-default-seed-'))
-  t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
-  const team = structuredClone(TEAM)
-  team.capabilities = { items: {}, disabledTools: ['todo_write'] }
-  team.bots.m1.dshAccess = { mode: 'inherit', skills: true, allow: [], deny: [] }
-  team.bots.b2.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: ['bash'], selected: ['dsh:tool:asset_catalog'] }
-  team.bots.b2.grantRecords = [{ id: 'dsh:tool:asset_catalog', kind: 'tool', identity: null, pending: true }]
-  team.bots.edge = {
-    id: 'edge', sessionId: 'edge', name: 'Edge', role: 'Edge', model: 'deepseek/v4', instructions: '', createdAt: 3,
-    dshAccess: { mode: 'restrict', skills: false, allow: [], deny: ['*'] },
-  }
-  writeFileSync(join(home, 'state.json'), JSON.stringify(team))
+test('one-time upgrade migration seeds globalToolGrants for pre-v0.0.81 and v0.0.81-v0.0.87 teams without bounce-back', async (t) => {
   const liveTools = [
     { name: 'read', description: 'Read' },
     { name: 'write', description: 'Write' },
     { name: 'bash', description: 'Bash' },
     { name: 'todo_write', description: 'Todo' },
   ]
-  const first = startAt(home, { tools: liveTools })
+
+  // (a) Pre-v0.0.81 team (defaultDshToolsSeeded absent)
+  const homeA = mkdtempSync(join(tmpdir(), 'ds-bot-default-seed-pre81-'))
+  t.after(() => rmSync(homeA, { recursive: true, force: true, maxRetries: 5 }))
+  const teamA = structuredClone(TEAM)
+  teamA.capabilities = { items: {}, disabledTools: ['todo_write'] }
+  teamA.bots.m1.dshAccess = { mode: 'inherit', skills: true, allow: [], deny: [] }
+  teamA.bots.b2.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: ['bash'], selected: ['dsh:tool:asset_catalog'] }
+  teamA.bots.b2.grantRecords = [{ id: 'dsh:tool:asset_catalog', kind: 'tool', identity: null, pending: true }]
+  teamA.bots.edge = {
+    id: 'edge', sessionId: 'edge', name: 'Edge', role: 'Edge', model: 'deepseek/v4', instructions: '', createdAt: 3,
+    dshAccess: { mode: 'restrict', skills: false, allow: [], deny: ['*'] },
+  }
+  writeFileSync(join(homeA, 'state.json'), JSON.stringify(teamA))
+
+  const first = startAt(homeA, { tools: liveTools })
   await first.rt.load()
+  assert.equal(first.rt.state.globalToolGrantsSeeded, true)
   assert.equal(first.rt.state.defaultDshToolsSeeded, true)
-  assert.equal(first.state().defaultDshToolsSeeded, true)
+  assert.equal(first.state().globalToolGrantsSeeded, true)
+  assert.deepEqual(first.rt.state.capabilities.globalToolGrants, {
+    'dsh:tool:read': 'dsh:tool:read',
+    'dsh:tool:write': 'dsh:tool:write',
+    'dsh:tool:bash': 'dsh:tool:bash',
+  })
 
   const m1 = first.rt.botOf('m1')
   assert.equal(m1.dshAccess.mode, 'restrict')
-  assert.deepEqual(m1.dshAccess.selected, ['dsh:tool:read', 'dsh:tool:write', 'dsh:tool:bash'])
-  assert.deepEqual(effectiveGrantIds(first.rt, m1), ['dsh:tool:read', 'dsh:tool:write', 'dsh:tool:bash'])
+  assert.deepEqual(m1.dshAccess.selected, [])
+  assert.deepEqual(effectiveDshAccess(first.rt, m1).selected, ['dsh:tool:read', 'dsh:tool:write', 'dsh:tool:bash'])
 
   const b2 = first.rt.botOf('b2')
-  assert.deepEqual(b2.dshAccess.selected, ['dsh:tool:asset_catalog', 'dsh:tool:read', 'dsh:tool:write'])
+  assert.deepEqual(b2.dshAccess.deny, ['bash'])
+  assert.deepEqual(b2.dshAccess.selected, ['dsh:tool:asset_catalog'])
   assert.deepEqual(b2.grantRecords.map(r => [r.id, r.identity]), [
     ['dsh:tool:asset_catalog', 'dsh:tool:asset_catalog'],
-    ['dsh:tool:read', 'dsh:tool:read'],
-    ['dsh:tool:write', 'dsh:tool:write'],
   ])
+  assert.equal(evaluateTool(first.rt, 'b2', 'bash').allow, false)
 
   const edge = first.rt.botOf('edge')
   assert.deepEqual(edge.dshAccess.deny, ['*'])
   assert.equal(edge.dshAccess.selected, undefined)
   assert.deepEqual(effectiveGrantIds(first.rt, edge), [])
+  assert.equal(evaluateTool(first.rt, 'edge', 'read').allow, false)
 
-  // Remove write from m1, reload fresh runtime on the same state.json, confirm no bounce-back.
-  await first.call('update-bot', {
-    id: 'm1',
-    dshAccess: { ...m1.dshAccess, selected: ['dsh:tool:read', 'dsh:tool:bash'] },
-    dshAccessExpectedRevision: m1.dshAccessRevision ?? 0,
-  })
+  // Removing write from globalToolGrants immediately revokes write from both m1 and b2 without bounce-back.
+  await first.call('team-capability-allowlist', { id: 'dsh:tool:write', enabled: false })
+  assert.equal(evaluateTool(first.rt, 'm1', 'write').allow, false)
+  assert.equal(evaluateTool(first.rt, 'b2', 'write').allow, false)
   await first.stop()
 
-  const second = startAt(home, { tools: liveTools })
+  const second = startAt(homeA, { tools: liveTools })
   t.after(second.stop)
   await second.rt.load()
-  assert.equal(second.rt.state.defaultDshToolsSeeded, true)
-  assert.deepEqual(second.rt.botOf('m1').dshAccess.selected, ['dsh:tool:read', 'dsh:tool:bash'])
+  assert.equal(second.rt.state.globalToolGrantsSeeded, true)
+  assert.equal(second.rt.state.capabilities.globalToolGrants['dsh:tool:write'], undefined)
+  assert.equal(evaluateTool(second.rt, 'm1', 'write').allow, false)
+  assert.equal(evaluateTool(second.rt, 'b2', 'write').allow, false)
+
+  // (b) v0.0.81-v0.0.87 team (defaultDshToolsSeeded: true, globalToolGrantsSeeded absent)
+  const homeB = mkdtempSync(join(tmpdir(), 'ds-bot-default-seed-81to87-'))
+  t.after(() => rmSync(homeB, { recursive: true, force: true, maxRetries: 5 }))
+  const teamB = structuredClone(TEAM)
+  teamB.defaultDshToolsSeeded = true
+  teamB.capabilities = { items: {}, disabledTools: ['todo_write'] }
+  // m1 previously opted out of write (absent from selected) and holds custom asset_catalog.
+  teamB.bots.m1.dshAccess = {
+    mode: 'restrict', skills: true, allow: [], deny: [],
+    selected: ['dsh:tool:read', 'dsh:tool:bash', 'dsh:tool:asset_catalog'],
+  }
+  teamB.bots.m1.grantRecords = [
+    { id: 'dsh:tool:read', kind: 'tool', identity: 'dsh:tool:read', grantVersion: 1, approvedAt: 1 },
+    { id: 'dsh:tool:bash', kind: 'tool', identity: 'dsh:tool:bash', grantVersion: 1, approvedAt: 1 },
+    { id: 'dsh:tool:asset_catalog', kind: 'tool', identity: 'dsh:tool:asset_catalog', grantVersion: 1, approvedAt: 1 },
+  ]
+  writeFileSync(join(homeB, 'state.json'), JSON.stringify(teamB))
+
+  const third = startAt(homeB, { tools: liveTools })
+  t.after(third.stop)
+  await third.rt.load()
+  assert.equal(third.rt.state.globalToolGrantsSeeded, true)
+  assert.deepEqual(third.rt.state.capabilities.globalToolGrants, {
+    'dsh:tool:read': 'dsh:tool:read',
+    'dsh:tool:write': 'dsh:tool:write',
+    'dsh:tool:bash': 'dsh:tool:bash',
+  })
+  const m1B = third.rt.botOf('m1')
+  assert.deepEqual(m1B.dshAccess.selected, ['dsh:tool:asset_catalog'])
+  assert.deepEqual(m1B.grantRecords.map(r => r.id), ['dsh:tool:asset_catalog'])
+  assert.deepEqual(m1B.dshAccess.deny, ['write'])
+  assert.equal(evaluateTool(third.rt, 'm1', 'write').allow, false)
+  assert.equal(evaluateTool(third.rt, 'm1', 'read').allow, true)
+  assert.equal(evaluateTool(third.rt, 'm1', 'bash').allow, true)
+
+  await third.call('team-capability-allowlist', { id: 'dsh:tool:bash', enabled: false })
+  assert.equal(evaluateTool(third.rt, 'm1', 'bash').allow, false)
 })
 
-test('late tools/change registration seeds existing Bots once tools appear', async (t) => {
+test('late tools/change registration seeds globalToolGrants once tools appear', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-default-seed-late-'))
   t.after(() => rmSync(home, { recursive: true, force: true, maxRetries: 5 }))
   const team = structuredClone(TEAM)
@@ -538,14 +607,80 @@ test('late tools/change registration seeds existing Bots once tools appear', asy
   const run = startAt(home, { tools: [] })
   t.after(run.stop)
   await run.rt.load()
+  assert.equal(run.rt.state.globalToolGrantsSeeded, undefined)
   assert.equal(run.rt.state.defaultDshToolsSeeded, undefined)
   assert.equal(run.rt.botOf('m1').dshAccess.selected, undefined)
 
   run.setLiveTools([{ name: 'read', description: 'Read' }])
   await run.emitToolsChange()
   await new Promise(resolve => setTimeout(resolve, 100))
-  assert.equal(run.rt.state.defaultDshToolsSeeded, true)
-  assert.deepEqual(run.rt.botOf('m1').dshAccess.selected, ['dsh:tool:read'])
-  assert.equal(run.state().defaultDshToolsSeeded, true)
-  assert.deepEqual(run.state().bots.m1.dshAccess.selected, ['dsh:tool:read'])
+  assert.equal(run.rt.state.globalToolGrantsSeeded, true)
+  assert.equal(run.rt.state.capabilities.globalToolGrants['dsh:tool:read'], 'dsh:tool:read')
+  assert.deepEqual(run.rt.botOf('m1').dshAccess.selected, [])
+  assert.deepEqual(effectiveDshAccess(run.rt, run.rt.botOf('m1')).selected, ['dsh:tool:read'])
+  assert.equal(run.state().globalToolGrantsSeeded, true)
+  assert.equal(run.state().capabilities.globalToolGrants['dsh:tool:read'], 'dsh:tool:read')
+  assert.deepEqual(run.state().bots.m1.dshAccess.selected, [])
+})
+
+test('proposeAccessApproval skips inherited globalToolGrants for normal Bots and refuses denied or Edge Bots', async (t) => {
+  const { proposeAccessApproval } = await import('../src/host/grant-approvals.js')
+  const team = structuredClone(TEAM)
+  team.bots.m1.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: [], selected: [] }
+  team.bots.b2.dshAccess = { mode: 'restrict', skills: true, allow: [], deny: ['bash'], selected: [] }
+  team.bots.edge = {
+    id: 'edge', sessionId: 'edge', name: 'Edge', role: 'Edge', model: 'deepseek/v4', instructions: '', createdAt: 3,
+    dshAccess: { mode: 'restrict', skills: false, allow: [], deny: ['*'] },
+  }
+  const { rt, stop } = start(team, {
+    liveTools: [
+      { name: 'read', description: 'Read' },
+      { name: 'bash', description: 'Bash' },
+    ],
+  })
+  t.after(stop)
+  await rt.load()
+  assert.deepEqual(rt.state.capabilities.globalToolGrants, {
+    'dsh:tool:read': 'dsh:tool:read',
+    'dsh:tool:bash': 'dsh:tool:bash',
+  })
+
+  const redundant = await proposeAccessApproval(rt, {
+    target: rt.botOf('m1'),
+    requestedBy: 'm1',
+    sessionId: 'm1',
+    ownerBotId: 'm1',
+    callKey: 'k1',
+    callId: 'c1',
+    reason: 'redundant ask',
+    requested: ['dsh:tool:bash'],
+  })
+  assert.equal(redundant.ok, false)
+  assert.match(redundant.message, /already has these exact DSH selections/)
+
+  const denied = await proposeAccessApproval(rt, {
+    target: rt.botOf('b2'),
+    requestedBy: 'b2',
+    sessionId: 'b2',
+    ownerBotId: 'b2',
+    callKey: 'k2',
+    callId: 'c2',
+    reason: 'denied ask',
+    requested: ['dsh:tool:bash'],
+  })
+  assert.equal(denied.ok, false)
+  assert.match(denied.message, /denied/i)
+
+  const edge = await proposeAccessApproval(rt, {
+    target: rt.botOf('edge'),
+    requestedBy: 'edge',
+    sessionId: 'edge',
+    ownerBotId: 'edge',
+    callKey: 'k3',
+    callId: 'c3',
+    reason: 'edge ask',
+    requested: ['dsh:tool:read'],
+  })
+  assert.equal(edge.ok, false)
+  assert.match(edge.message, /denied/i)
 })

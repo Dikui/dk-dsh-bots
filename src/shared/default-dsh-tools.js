@@ -1,5 +1,5 @@
-// Default DSH native tools auto-selected when creating a new Bot.
-// Excludes hard-conflict tools (job_list, job_kill, job_output, session_search)
+// Default DSH native tool seed list for the team allowlist (state.capabilities.globalToolGrants).
+// Excludes hard-conflict tools (job_list, job_kill, job_output, session_search, terminal_*)
 // and Bot-managed tools (schedule_create, schedule_edit, schedule_list, schedule_view, skill).
 
 export const DEFAULT_NEW_BOT_DSH_TOOLS = Object.freeze([
@@ -15,12 +15,6 @@ export const DEFAULT_NEW_BOT_DSH_TOOLS = Object.freeze([
   'web_fetch',
   'bash',
   'pwsh',
-  'terminal_open',
-  'terminal_send',
-  'terminal_read',
-  'terminal_list',
-  'terminal_signal',
-  'terminal_close',
   'document_convert',
   'document_recalculate',
   'document_render',

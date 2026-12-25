@@ -19,7 +19,7 @@ import { PermissionPicker, presetDanger, presetName } from './permission-picker.
 import { TaskBoard } from './task-board.js'
 import { GroupDelegations } from './group-delegations.js'
 import { useEscape } from './overlay-hooks.js'
-import { BotDshAccessCard, isTargetAllowed, normalizeClientDshAccess, toggleTargetAccess } from './bot-dsh-access.js'
+import { isTargetAllowed, normalizeClientDshAccess, toggleTargetAccess } from './bot-dsh-access.js'
 import { blankCapability, CapabilityForm } from './capability-settings.js'
 import { CapabilityNotice, TeamCapabilityPicker, useCapabilityMode } from './team-capabilities.js'
 import { Choice, Switch } from './ui/controls.js'
@@ -169,7 +169,9 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
   const readOnly = Boolean(roster?.readOnly)
   const isMainBot = isMainOf(roster, botId)
   const dshAccessJson = JSON.stringify(bot?.dshAccess ?? null)
-  const [described, setDescribed] = useState(describeData)
+  const [describedEntry, setDescribedEntry] = useState(() => ({ botId, value: describeData }))
+  const activeBotIdRef = useRef(botId)
+  activeBotIdRef.current = botId
   const [optimisticAccess, setOptimisticAccess] = useState(null)
   const [accessBusy, setAccessBusy] = useState(false)
   const [accessError, setAccessError] = useState('')
@@ -191,6 +193,7 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
   }, [botId, dshAccessJson])
 
   useEffect(() => {
+    setDescribedEntry({ botId, value: null })
     setNewCapDraft(null)
     setSkillQuery('')
     setSkillsActiveOnly(false)
@@ -201,17 +204,25 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
     setSecurityOpen(false)
   }, [botId])
 
+  const propDescribe = describeData !== null && (describeData.id === undefined || describeData.id === botId)
+    ? describeData
+    : null
+
   useEffect(() => {
-    if (describeData !== null) {
-      setDescribed(describeData)
+    if (propDescribe !== null) {
+      setDescribedEntry({ botId, value: propDescribe })
       return undefined
     }
-    if (!botId || typeof actions?.describeBot !== 'function') return undefined
+    if (!botId || typeof actions?.describeBot !== 'function') {
+      setDescribedEntry({ botId, value: null })
+      return undefined
+    }
+    setDescribedEntry(previous => (previous.botId === botId ? previous : { botId, value: null }))
     let cancelled = false
     Promise.resolve(actions.describeBot(botId))
       .then((res) => {
         if (cancelled) return
-        setDescribed(unwrapEquipmentRpc(res) ?? null)
+        setDescribedEntry({ botId, value: unwrapEquipmentRpc(res) ?? null })
         setAccessError('')
       })
       .catch((err) => {
@@ -219,7 +230,13 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
         setAccessError(err?.message || t('Could not load DSH access summary.'))
       })
     return () => { cancelled = true }
-  }, [actions, botId, roster?.revision, dshAccessJson, describeData])
+  }, [actions, botId, roster?.revision, dshAccessJson, describeData, propDescribe])
+
+  const described = propDescribe !== null
+    ? propDescribe
+    : (describedEntry.botId === botId && (describedEntry.value?.id === undefined || describedEntry.value?.id === botId)
+        ? describedEntry.value
+        : null)
 
   const showCapabilities = sections === 'all' || sections === 'capabilities'
   const mode = useCapabilityMode(showCapabilities ? actions : null, roster?.revision, bot, Array.isArray(described?.dshAccess?.selected))
@@ -238,9 +255,13 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
   const canCreateCap = !readOnly && typeof actions?.saveCapability === 'function'
 
   const refreshDescribe = () => {
-    if (describeData !== null || !botId || typeof actions?.describeBot !== 'function') return
-    void Promise.resolve(actions.describeBot(botId))
-      .then(res => setDescribed(unwrapEquipmentRpc(res) ?? null))
+    const requestedBotId = botId
+    if (propDescribe !== null || !requestedBotId || typeof actions?.describeBot !== 'function') return
+    void Promise.resolve(actions.describeBot(requestedBotId))
+      .then((res) => {
+        if (activeBotIdRef.current !== requestedBotId) return
+        setDescribedEntry({ botId: requestedBotId, value: unwrapEquipmentRpc(res) ?? null })
+      })
       .catch(() => {})
   }
 
@@ -365,16 +386,17 @@ export function BotEquipmentPanel({ bot, roster, actions, run, describeData = nu
     // sections when the host exposes the team catalogue). Keeps DSH governance visible.
     showCapabilities ? h(CapabilityNotice, { mode }) : null,
     showCapabilities && mode.catalog.data ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'team-capabilities' },
-      h(TeamCapabilityPicker, { bot, roster, actions, run, disabled: readOnly || !mode.ready, drawer: true, catalog: mode.catalog }),
-      Array.isArray(equipment?.hardConflictTools) && equipment.hardConflictTools.length > 0
-        ? h('div', { className: 'bt-equip-block', 'data-equip-block': 'hard-conflict' },
-            h('div', { className: 'bt-equip-subhead' }, h('span', null, t('Blocked hard-conflict tools'))),
-            h('div', { className: 'bt-access-inv' }, equipment.hardConflictTools.map(tool => h('code', { key: tool, className: 'bt-equip-chip bt-equip-chip-deny' }, tool))))
-        : null,
-      typeof actions?.updateBot === 'function' ? h('details', { className: 'bt-tc-advanced', 'data-advanced': 'dsh-compat' },
-        h('summary', { className: 'bt-tc-advanced-summary' }, t('Advanced DSH compatibility')),
-        h('div', { className: 'bt-set-row' }, h('span', { className: 'bt-set-hint' }, t('Original DSH access mode, allow/deny rule editor, skill toggle and plugin inventory. Switching back to inheritance here clears an explicit DSH selection.'))),
-        h(BotDshAccessCard, { bot, roster, actions, run, disabled: readOnly || !mode.ready, describeData: described ?? null })) : null) : null,
+      h(TeamCapabilityPicker, {
+        bot,
+        roster,
+        actions,
+        run,
+        disabled: readOnly || !mode.ready,
+        drawer: true,
+        catalog: mode.catalog,
+        describeData: described ?? null,
+        hardConflictTools,
+      })) : null,
 
     // 2A. Unified Skills
     showCapabilities && mode.legacy ? h('section', { className: 'bt-equip-section', 'data-equip-section': 'skills' },
