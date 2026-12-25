@@ -11,7 +11,7 @@ import { build } from 'esbuild'
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { BotReturn, BrandName, TeamSidebar, landingPlan } from './src/client/sidebar.js'\nexport { clientErrors } from './src/client/diagnostics.js'",
+    contents: "export { BotReturn, BrandName, TeamSidebar, landingPlan } from './src/client/sidebar.js'\nexport { clientErrors } from './src/client/diagnostics.js'\nexport { registerRequestSource, clearRequestSources } from './src/client/extension-requests.js'\nexport { isBotRelatedSession } from './src/client/sources.js'",
     resolveDir: PLUGIN,
   },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
@@ -23,6 +23,7 @@ const react = {
   createElement: (type, props, ...children) => ({ type, props: { ...props, children } }), Fragment: Symbol('Fragment'),
   useRef: initial => hooks.ref(initial), useEffect: (run, deps) => hooks.effect(run, deps), useLayoutEffect() {},
   useMemo: make => make(), useCallback: fn => fn, useState: initial => [initial, () => {}], useId: () => 'id',
+  useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
   // The bundled Deep View widgets make a React context when their module loads.
   createContext: value => ({ Provider: 'Provider', value }), useContext: context => context.value,
 }
@@ -95,41 +96,101 @@ test('the return button is the Main Bot avatar alone, and a click goes back to t
   assert.equal(text(narrow), '')
 })
 
-test('DSH footer counts each unread Bot or room once and clears on read', () => {
-  const render = mount(page().BotReturn)
-  const team = { ...TEAM, rooms: [{ id: 'room', sessionId: 'latest' }] }
-  const statuses = new Map([['latest', { completionUnread: true }], ['dsh', { completionUnread: true }]])
-  const props = {
-    ...returnProps('agent', team), useSwitchStatus: pick => pick(statuses),
-    useUi: pick => pick({ unread: { main: true } }), useBotCompletions: pick => pick({ main: true }),
+test('DSH footer dot follows Bots inbox count and scoped extension requests, ignoring unread replies', () => {
+  const { BotReturn, registerRequestSource, clearRequestSources } = page()
+  const render = mount(BotReturn)
+  const teamBase = { ...TEAM, rooms: [{ id: 'room', sessionId: 'latest' }], inbox: { count: 0, items: [] } }
+  const statuses = new Map([['main', { pendingInteraction: { id: 'p1' }, completionUnread: true }], ['latest', { completionUnread: true }]])
+  const makeProps = roster => ({
+    ...returnProps('agent', roster),
+    useSwitchStatus: pick => pick(statuses),
+    useUi: pick => pick({ unread: { main: true, room: true } }),
+    useBotCompletions: pick => pick({ main: true }),
+  })
+
+  try {
+    const empty = render(makeProps(teamBase))
+    assert.equal(empty.props.children[1], null, 'unread replies, manual unread, and pendingInteraction do not light BotReturn')
+    assert.equal(empty.props.title, 'Back to DK Bots')
+    assert.equal(empty.props['aria-label'], 'Back to DK Bots')
+
+    const withInbox = render(makeProps({ ...teamBase, inbox: { count: 2, items: [] } }))
+    assert.equal(withInbox.props.children[1].props.className, 'bt-return-dot')
+    assert.equal(withInbox.props.children[1].props.children.length, 0)
+    assert.equal(withInbox.props.title, 'Back to DK Bots · Inbox, 2 waiting for you')
+    assert.equal(withInbox.props['aria-label'], withInbox.props.title)
+
+    registerRequestSource({
+      id: 'ext-test',
+      getItems: () => [
+        { id: 'scoped-1', sessionId: 'main', title: 'Need ok' },
+        { id: 'unscoped-1', sessionId: 'other-classic', title: 'Ignored' },
+      ],
+    })
+    const withExt = render(makeProps(teamBase))
+    assert.equal(withExt.props.children[1].props.className, 'bt-return-dot')
+    assert.equal(withExt.props.title, 'Back to DK Bots · Inbox, 1 waiting for you')
+
+    clearRequestSources()
+    assert.equal(render(makeProps(teamBase)).props.children[1], null)
+  } finally {
+    clearRequestSources()
   }
-  const button = render(props)
-  assert.equal(button.props.children[1].props.className, 'bt-return-dot')
-  assert.equal(button.props.children[1].props.children.length, 0)
-  assert.equal(button.props.title, 'Back to DK Bots · Unread activity: 2')
-  assert.equal(button.props['aria-label'], button.props.title)
-  statuses.delete('latest')
-  assert.match(render(props).props.title, /: 1$/)
-  assert.equal(render({ ...props, useUi: pick => pick({ unread: {} }), useBotCompletions: pick => pick({}) }).props.children[1], null)
 })
 
-test('Bots switch shows one dot and keeps the live classic session count in its label', () => {
-  const { TeamSidebar } = page()
-  const ids = ['oldBotPart', 'room', 'archived', ...Array.from({ length: 101 }, (_, i) => `classic-${i}`)]
-  const byId = Object.fromEntries(ids.map(id => [id, { id, archived: id === 'archived' }]))
-  const statuses = new Map(ids.map(id => [id, { completionUnread: true }]))
+test('Bots switch shows one dot for classic unread sessions only and excludes all Bot-related sessions', () => {
+  const { TeamSidebar, isBotRelatedSession } = page()
+  const botOwnedIds = [
+    'oldBotPart', 'room', 'roomPart', 'roomMember',
+    'extOwnerRoot', 'extOwnerSub', 'groupOwner', 'taskOwner', 'pastOwner',
+    'extThreadSid', 'extThreadSeg', 'session-dk-worker-abc123',
+    'childOfBot', 'midOfBot', 'grandchildOfBot',
+  ]
+  const classicIds = Array.from({ length: 101 }, (_, i) => `classic-${i}`)
+  const ids = [...botOwnedIds, 'cycleA', 'cycleB', 'archived', ...classicIds]
+  const byId = Object.fromEntries(ids.map(id => [id, {
+    id,
+    archived: id === 'archived',
+    ...(id === 'childOfBot' ? { parentId: 'extOwnerRoot' } : {}),
+    ...(id === 'midOfBot' ? { parentId: 'extOwnerRoot' } : {}),
+    ...(id === 'grandchildOfBot' ? { parentId: 'midOfBot' } : {}),
+    ...(id === 'cycleA' ? { parentId: 'cycleB' } : {}),
+    ...(id === 'cycleB' ? { parentId: 'cycleA' } : {}),
+  }]))
+  const statuses = new Map([...botOwnedIds, 'archived', ...classicIds].map(id => [id, { completionUnread: true }]))
   const archivedSessionIds = []
-  const roster = { ready: true, bots: [], rooms: [], agents: [], byId: { oldBotPart: {} }, roomsById: { room: {} }, agentOf: {} }
-  const render = pref => {
+  const roster = {
+    ready: true,
+    bots: [],
+    rooms: [{ id: 'room', parts: ['roomPart'], memberSessions: { m1: 'roomMember' } }],
+    agents: [],
+    byId: { oldBotPart: {} },
+    roomsById: { room: {} },
+    agentOf: {},
+    sessionOwners: {
+      extOwnerRoot: { kind: 'external-thread', botId: 'main', threadId: 't1' },
+      extOwnerSub: { kind: 'bot', botId: 'main' },
+      groupOwner: { kind: 'room', roomId: 'room' },
+      taskOwner: { kind: 'bot', botId: 'main' },
+      pastOwner: { kind: 'bot', botId: 'main' },
+    },
+    externalThreads: [
+      { threadId: 't2', botId: 'main', sessionId: 'extThreadSid', segmentSessionIds: ['extThreadSeg'] },
+    ],
+  }
+  assert.equal(isBotRelatedSession(roster, 'toString'), false, 'prototype keys on plain roster maps are not Bot-related')
+  assert.equal(isBotRelatedSession(roster, 'session-dk-worker-abc123'), true, 'private worker sessions are Bot-related')
+  const render = (pref, currentRoster = roster) => {
     const tree = mount(TeamSidebar)({
       wide: true, actions: { setSurface() {} }, useSidebarPref: pick => pick(pref),
-      useRoster: pick => pick(roster), useUi: pick => pick({ unread: {} }), useRegistry: pick => pick({}),
+      useRoster: pick => pick(currentRoster), useUi: pick => pick({ unread: {} }), useRegistry: pick => pick({}),
       useSessions: pick => pick({ ids, byId }), useSwitchStatus: pick => pick(statuses), useUpdate: () => ({}),
       useWorkspaces: pick => pick({ archivedSessionIds }),
     })
     const find = node => node?.props?.className === 'bt-return bt-return-agent' ? node : node?.props?.children?.flat(Infinity).map(find).find(Boolean)
     return find(tree)
   }
+  assert.equal(render('open', { ...roster, ready: false }).props.children[1], null, 'waits until roster is ready')
   for (const pref of ['open', 'rail']) {
     const button = render(pref)
     assert.equal(button.props.children[1].props.className, 'bt-return-dot')
@@ -137,7 +198,11 @@ test('Bots switch shows one dot and keeps the live classic session count in its 
     assert.match(button.props['aria-label'], /101$/)
   }
   statuses.clear()
-  assert.equal(render('open').props.children[1], null)
+  for (const botId of botOwnedIds) statuses.set(botId, { completionUnread: true })
+  assert.equal(render('open').props.children[1], null, 'all Bot-related sessions are excluded')
+  statuses.set('cycleA', { completionUnread: true })
+  assert.equal(render('open').props.children[1].props.className, 'bt-return-dot', 'cyclic parentId chain terminates safely without dropping classic unread')
+  statuses.delete('cycleA')
   statuses.set('classic-0', { completionUnread: true })
   assert.equal(render('open').props.children[1].props.className, 'bt-return-dot')
   archivedSessionIds.push('classic-0')

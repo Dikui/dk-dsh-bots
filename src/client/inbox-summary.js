@@ -65,13 +65,17 @@ export function InboxIcon({ size = 16 }) {
     h('path', { d: 'M3.5 11.5h3.6l1.1 2h3.6l1.1-2h3.6v3.3a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-3.3z' }))
 }
 
+export function useInboxCount(roster) {
+  const extIndex = useExtensionRequestIndex(roster)
+  return (roster?.inbox?.count ?? 0) + extIndex.totalCount
+}
+
 /**
  * The sidebar's entry: a quiet icon button beside New… in both the open sidebar and
  * the rail, carrying a small count badge only while something waits.
  */
 export function InboxEntry({ roster, open, rail, actions }) {
-  const extIndex = useExtensionRequestIndex(roster)
-  const count = (roster?.inbox?.count ?? 0) + extIndex.totalCount
+  const count = useInboxCount(roster)
   const label = count > 0 ? t('Inbox, {count} waiting for you', { count }) : t('Inbox')
   const toggle = () => (open ? actions.closeInbox?.() : actions.openInbox?.())
   return h('button', {

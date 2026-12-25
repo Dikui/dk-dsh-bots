@@ -18562,6 +18562,46 @@ function countCards(state, sessionId, callIds, delta) {
   }
   return { ...state, [sessionId]: own };
 }
+var WORKER_SESSION_PREFIX = "session-dk-worker-";
+var hasOwnTruthy = (obj, key) => Boolean(obj && Object.hasOwn(obj, key) && obj[key]);
+function botOwnedSessionIds(roster) {
+  const ids = /* @__PURE__ */ new Set();
+  for (const room2 of roster?.rooms ?? []) {
+    for (const partId of room2?.parts ?? []) {
+      if (typeof partId === "string" && partId !== "") ids.add(partId);
+    }
+    for (const memberSid of Object.values(room2?.memberSessions ?? {})) {
+      if (typeof memberSid === "string" && memberSid !== "") ids.add(memberSid);
+    }
+  }
+  for (const thread of roster?.externalThreads ?? []) {
+    if (typeof thread?.sessionId === "string" && thread.sessionId !== "") ids.add(thread.sessionId);
+    for (const segId of thread?.segmentSessionIds ?? []) {
+      if (typeof segId === "string" && segId !== "") ids.add(segId);
+    }
+  }
+  return ids;
+}
+function isBotRelatedSession(roster, id, extraOwned = null) {
+  if (typeof id !== "string" || id === "") return false;
+  if (id.startsWith(WORKER_SESSION_PREFIX)) return true;
+  if (hasOwnTruthy(roster?.byId, id) || hasOwnTruthy(roster?.roomsById, id) || hasOwnTruthy(roster?.agentOf, id) || hasOwnTruthy(roster?.sessionOwners, id)) return true;
+  return (extraOwned ?? botOwnedSessionIds(roster)).has(id);
+}
+function hasBotRelatedAncestor(roster, sessionsById, row, extraOwned = null) {
+  if (!roster || !row) return false;
+  const owned = extraOwned ?? botOwnedSessionIds(roster);
+  const visited = /* @__PURE__ */ new Set();
+  if (typeof row.id === "string" && row.id !== "") visited.add(row.id);
+  let parentId = row.parentId ?? row.parentSessionId;
+  while (typeof parentId === "string" && parentId !== "" && !visited.has(parentId)) {
+    if (isBotRelatedSession(roster, parentId, owned)) return true;
+    visited.add(parentId);
+    const parentRow = sessionsById && Object.hasOwn(sessionsById, parentId) ? sessionsById[parentId] : void 0;
+    parentId = parentRow?.parentId ?? parentRow?.parentSessionId;
+  }
+  return false;
+}
 
 // src/client/team-core/roster.js
 function partForRoster(roster, id) {
@@ -60949,9 +60989,12 @@ function InboxIcon({ size = 16 }) {
     (0, import_react48.createElement)("path", { d: "M3.5 11.5h3.6l1.1 2h3.6l1.1-2h3.6v3.3a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-3.3z" })
   );
 }
-function InboxEntry({ roster, open, rail, actions }) {
+function useInboxCount(roster) {
   const extIndex = useExtensionRequestIndex(roster);
-  const count = (roster?.inbox?.count ?? 0) + extIndex.totalCount;
+  return (roster?.inbox?.count ?? 0) + extIndex.totalCount;
+}
+function InboxEntry({ roster, open, rail, actions }) {
+  const count = useInboxCount(roster);
   const label = count > 0 ? t("Inbox, {count} waiting for you", { count }) : t("Inbox");
   const toggle = () => open ? actions.closeInbox?.() : actions.openInbox?.();
   return (0, import_react48.createElement)(
@@ -64228,10 +64271,12 @@ function TeamSidebar(props) {
   const onListScroll = useAutoHideScrollbar();
   const roster = useRoster((value) => value);
   const markedUnread = useUi((value) => value.unread);
+  const extraBotSessions = (0, import_react52.useMemo)(() => botOwnedSessionIds(roster), [roster?.rooms, roster?.externalThreads]);
   const unreadIds = props.useSwitchStatus?.((map) => {
+    if (!roster?.ready) return "[]";
     const ids = [];
     for (const [id, status] of map) {
-      if (status?.completionUnread && !roster.byId[id] && !roster.roomsById?.[id] && !roster.agentOf?.[id]) ids.push(id);
+      if (status?.completionUnread && !isBotRelatedSession(roster, id, extraBotSessions)) ids.push(id);
     }
     return JSON.stringify(ids);
   });
@@ -64242,6 +64287,7 @@ function TeamSidebar(props) {
     const row = list.byId[id];
     if (!row || row.archived || archived.has(id)) return false;
     if (row.origin === "subagent" || row.origin === "side") return false;
+    if (hasBotRelatedAncestor(roster, list.byId, row, extraBotSessions)) return false;
     return !row.blank || (row.retainedBy?.mainView ?? 0) > 0;
   }).length);
   const agentLabel = switchLabel(t("Switch to classic Agent mode"), agentCount);
@@ -65345,25 +65391,13 @@ function FooterAccount(props) {
   if (seated) return null;
   return (0, import_react52.createElement)("span", { className: "bt-foot-account" }, (0, import_react52.createElement)(AccountLauncher, { ...props, seat: false }));
 }
-function BotReturn({ useSurface, useRoster, useUi, useBotCompletions, useSwitchStatus, actions, switchFromIcon }) {
+function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const mode = useSurface((value) => value.mode);
   const team = useRoster((value) => value);
   const main = team.byId[team.mainBotId];
-  const marked2 = useUi?.((value) => value.unread);
-  const replies = useBotCompletions?.((value) => value);
-  const count = useSwitchStatus?.((map) => {
-    let total = 0;
-    for (const bot of team.bots) {
-      const id = currentPart(bot);
-      if (marked2?.[bot.id] || replies?.[id] || map.get(id)?.pendingInteraction !== void 0) total++;
-    }
-    for (const room2 of team.rooms) {
-      if (marked2?.[room2.id] || map.get(room2.sessionId ?? room2.id)?.completionUnread) total++;
-    }
-    return total;
-  });
+  const count = useInboxCount(team);
   if (mode !== "agent") return null;
-  const label = switchLabel(t("Back to DK Bots"), count);
+  const label = count > 0 ? `${t("Back to DK Bots")} · ${t("Inbox, {count} waiting for you", { count })}` : t("Back to DK Bots");
   return (0, import_react52.createElement)(
     "button",
     { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: (event) => switchFromIcon ? switchFromIcon("bot", event.currentTarget) : actions.setSurface("bot") },
@@ -91874,7 +91908,7 @@ ${rules.join("\n")}` : rules.join("\n");
     () => shadow("conversation.input.dock", { id: "queue", order: 20, priority: BOT_PRIORITY, inject: queueFace }, SessionQueueDock)
   ];
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, "return"), "ds-bot: return styles");
-  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...sidebarInject(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
+  ctx.effect(() => shadow("sidebar.footer.action", { id: "bot-return", order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), "ds-bot: mode switch");
   ctx.effect(() => {
     const sync2 = () => {
       const list = ctx.sessions.list.getSnapshot();

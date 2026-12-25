@@ -186,3 +186,53 @@ export function countCards(state, sessionId, callIds, delta) {
   }
   return { ...state, [sessionId]: own }
 }
+
+const WORKER_SESSION_PREFIX = 'session-dk-worker-'
+const hasOwnTruthy = (obj, key) => Boolean(obj && Object.hasOwn(obj, key) && obj[key])
+
+// Extra Bot-related Session ids not already indexed in byId / roomsById / agentOf / sessionOwners.
+export function botOwnedSessionIds(roster) {
+  const ids = new Set()
+  for (const room of roster?.rooms ?? []) {
+    for (const partId of room?.parts ?? []) {
+      if (typeof partId === 'string' && partId !== '') ids.add(partId)
+    }
+    for (const memberSid of Object.values(room?.memberSessions ?? {})) {
+      if (typeof memberSid === 'string' && memberSid !== '') ids.add(memberSid)
+    }
+  }
+  for (const thread of roster?.externalThreads ?? []) {
+    if (typeof thread?.sessionId === 'string' && thread.sessionId !== '') ids.add(thread.sessionId)
+    for (const segId of thread?.segmentSessionIds ?? []) {
+      if (typeof segId === 'string' && segId !== '') ids.add(segId)
+    }
+  }
+  return ids
+}
+
+export function isBotRelatedSession(roster, id, extraOwned = null) {
+  if (typeof id !== 'string' || id === '') return false
+  if (id.startsWith(WORKER_SESSION_PREFIX)) return true
+  if (
+    hasOwnTruthy(roster?.byId, id)
+    || hasOwnTruthy(roster?.roomsById, id)
+    || hasOwnTruthy(roster?.agentOf, id)
+    || hasOwnTruthy(roster?.sessionOwners, id)
+  ) return true
+  return (extraOwned ?? botOwnedSessionIds(roster)).has(id)
+}
+
+export function hasBotRelatedAncestor(roster, sessionsById, row, extraOwned = null) {
+  if (!roster || !row) return false
+  const owned = extraOwned ?? botOwnedSessionIds(roster)
+  const visited = new Set()
+  if (typeof row.id === 'string' && row.id !== '') visited.add(row.id)
+  let parentId = row.parentId ?? row.parentSessionId
+  while (typeof parentId === 'string' && parentId !== '' && !visited.has(parentId)) {
+    if (isBotRelatedSession(roster, parentId, owned)) return true
+    visited.add(parentId)
+    const parentRow = sessionsById && Object.hasOwn(sessionsById, parentId) ? sessionsById[parentId] : undefined
+    parentId = parentRow?.parentId ?? parentRow?.parentSessionId
+  }
+  return false
+}

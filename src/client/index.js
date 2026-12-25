@@ -1192,7 +1192,7 @@ export function apply(ctx) {
   ]
   // The return button belongs to neither group: it renders only in Agent mode.
   ctx.effect(() => installCompiledStyles(RETURN_TOKENS + RETURN_CSS, 'return'), 'ds-bot: return styles')
-  ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: () => ({ ...sidebarInject(), switchFromIcon }) }, BotReturn), 'ds-bot: mode switch')
+  ctx.effect(() => shadow('sidebar.footer.action', { id: 'bot-return', order: -300, inject: () => ({ ...face(), switchFromIcon }) }, BotReturn), 'ds-bot: mode switch')
 
   // The main view decides `plain`: a non-team Session keeps the Bot shell but
   // withdraws the conversation replacements, so the native dsh page shows.

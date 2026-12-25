@@ -2018,6 +2018,15 @@ export function install(rt) {
       return true
     }
     let changed = false
+    const prunedSids = new Set()
+    const collectEntrySids = (rec) => {
+      const sid = sessionIdOf(rec?.sessionId)
+      if (sid !== undefined) prunedSids.add(sid)
+      for (const seg of Array.isArray(rec?.segments) ? rec.segments : []) {
+        const segSid = sessionIdOf(seg?.sessionId)
+        if (segSid !== undefined) prunedSids.add(segSid)
+      }
+    }
     const byBot = new Map()
     for (const [key, rec] of Object.entries(state.externalSessions)) {
       if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
@@ -2026,16 +2035,23 @@ export function install(rt) {
         continue
       }
       if (Array.isArray(rec.segments) && rec.segments.length > MAX_EXTERNAL_SEGMENTS_PER_THREAD) {
+        const currentSid = sessionIdOf(rec?.sessionId)
+        for (const seg of rec.segments.slice(0, -MAX_EXTERNAL_SEGMENTS_PER_THREAD)) {
+          const segSid = sessionIdOf(seg?.sessionId)
+          if (segSid !== undefined && segSid !== currentSid) prunedSids.add(segSid)
+        }
         rec.segments = rec.segments.slice(-MAX_EXTERNAL_SEGMENTS_PER_THREAD)
         changed = true
       }
       if (rec.archivedAt != null && Number.isFinite(rec.archivedAt) && nowMs - rec.archivedAt > EXTERNAL_ARCHIVED_TTL_MS) {
+        collectEntrySids(rec)
         delete state.externalSessions[key]
         changed = true
         continue
       }
       const botId = sessionIdOf(rec.botId)
       if (botId === undefined || !Object.hasOwn(state.bots, botId)) {
+        collectEntrySids(rec)
         delete state.externalSessions[key]
         changed = true
         continue
@@ -2052,9 +2068,15 @@ export function install(rt) {
       let overflow = list.length - MAX_EXTERNAL_THREADS_PER_BOT
       for (const item of archived) {
         if (overflow <= 0) break
+        collectEntrySids(item.rec)
         delete state.externalSessions[item.key]
         overflow -= 1
         changed = true
+      }
+    }
+    if (prunedSids.size > 0 && readOnly() === undefined && typeof ctx.workspaceRegistry?.archiveSession === 'function') {
+      for (const sid of prunedSids) {
+        void ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true }).catch(() => {})
       }
     }
     return changed

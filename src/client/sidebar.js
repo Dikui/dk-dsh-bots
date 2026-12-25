@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { memo } from './memo.js'
 import { FishLogo } from './dsh-primitives.js'
 import { inkFill } from './inks.js'
-import { isMainOf, sectionCollapsed } from './sources.js'
+import { botOwnedSessionIds, hasBotRelatedAncestor, isBotRelatedSession, isMainOf, sectionCollapsed } from './sources.js'
 import { currentPart, previewOf } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
@@ -21,7 +21,7 @@ import { frameLayout, dragColumn, RAIL_WIDTH, FALLBACK_SIDEBAR_WIDTH, userSideba
 import { chatRoom, dshCollapsed } from './chat-room.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
-import { InboxEntry, waitLineOf, waitsOf } from './inbox-summary.js'
+import { InboxEntry, useInboxCount, waitLineOf, waitsOf } from './inbox-summary.js'
 import { isRootExternalThreadProposal } from './config-proposal-card.js'
 import { rootExternalApprovalThreadIdsByBot, rootExternalApprovalThreadIdsOf } from './approval-match.js'
 import { useExtensionRequestIndex } from './extension-requests.js'
@@ -890,11 +890,14 @@ export function TeamSidebar(props) {
   const onListScroll = useAutoHideScrollbar()
   const roster = useRoster(value => value)
   const markedUnread = useUi(value => value.unread)
-  // The host status map includes the team's older parts and background tasks too.
+  const extraBotSessions = useMemo(() => botOwnedSessionIds(roster), [roster?.rooms, roster?.externalThreads])
+  // The host status map includes the team's older parts, external threads, group member
+  // sessions, and background tasks too; wait until the roster is ready before counting.
   const unreadIds = props.useSwitchStatus?.(map => {
+    if (!roster?.ready) return '[]'
     const ids = []
     for (const [id, status] of map) {
-      if (status?.completionUnread && !roster.byId[id] && !roster.roomsById?.[id] && !roster.agentOf?.[id]) ids.push(id)
+      if (status?.completionUnread && !isBotRelatedSession(roster, id, extraBotSessions)) ids.push(id)
     }
     return JSON.stringify(ids)
   })
@@ -906,6 +909,7 @@ export function TeamSidebar(props) {
     const row = list.byId[id]
     if (!row || row.archived || archived.has(id)) return false
     if (row.origin === 'subagent' || row.origin === 'side') return false
+    if (hasBotRelatedAncestor(roster, list.byId, row, extraBotSessions)) return false
     return !row.blank || (row.retainedBy?.mainView ?? 0) > 0
   }).length)
   const agentLabel = switchLabel(t('Switch to classic Agent mode'), agentCount)
@@ -2023,25 +2027,15 @@ export function FooterAccount(props) {
 
 // The only entry registered in every mode: in Agent mode the whole Bot surface is
 // withdrawn, and this button in the shell's own footer is the way back.
-export function BotReturn({ useSurface, useRoster, useUi, useBotCompletions, useSwitchStatus, actions, switchFromIcon }) {
+export function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const mode = useSurface(value => value.mode)
   const team = useRoster(value => value)
   const main = team.byId[team.mainBotId]
-  const marked = useUi?.(value => value.unread)
-  const replies = useBotCompletions?.(value => value)
-  const count = useSwitchStatus?.(map => {
-    let total = 0
-    for (const bot of team.bots) {
-      const id = currentPart(bot)
-      if (marked?.[bot.id] || replies?.[id] || map.get(id)?.pendingInteraction !== undefined) total++
-    }
-    for (const room of team.rooms) {
-      if (marked?.[room.id] || map.get(room.sessionId ?? room.id)?.completionUnread) total++
-    }
-    return total
-  })
+  const count = useInboxCount(team)
   if (mode !== 'agent') return null
-  const label = switchLabel(t('Back to DK Bots'), count)
+  const label = count > 0
+    ? `${t('Back to DK Bots')} · ${t('Inbox, {count} waiting for you', { count })}`
+    : t('Back to DK Bots')
   return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: event => switchFromIcon ? switchFromIcon('bot', event.currentTarget) : actions.setSurface('bot') },
     h(BotAvatar, { bot: main, size: 24 }), switchBadge(count))
 }

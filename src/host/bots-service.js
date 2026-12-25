@@ -717,6 +717,21 @@ export function createRtBackend(rt) {
       })
     }
     await rt.save?.()
+    if (typeof rt.ctx?.workspaceRegistry?.archiveSession === 'function') {
+      const sids = [...new Set([
+        entry.sessionId,
+        ...(Array.isArray(entry.segments) ? entry.segments.map(seg => seg?.sessionId) : []),
+      ].filter(sid => typeof sid === 'string' && sid !== ''))]
+      for (const sid of sids) {
+        try {
+          await rt.ctx.workspaceRegistry.archiveSession(sid, { stopActivity: true })
+        } catch (error) {
+          if (error?.name !== 'WorkspaceUnknownSessionError') {
+            rt.warn?.('ds-bot: archiving external session %s failed: %s', sid, error?.message ?? error)
+          }
+        }
+      }
+    }
     return { ok: true, threadId: id, archivedAt }
   }
 

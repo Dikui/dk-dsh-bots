@@ -1301,3 +1301,91 @@ test('listMessagesAfter passes externalView and real displayItems projects exter
   assert.deepEqual(mixed2.filter(i => i.kind === 'user').map(i => ({ text: i.text, answeredBy: i.answeredBy })), [{ text: 'Yes', answeredBy: 'desktop' }])
   metaBackend.dispose()
 })
+
+test('archiveExternalThread and pruneExternalSessions archive external sessions in workspaceRegistry', async (t) => {
+  const archived = []
+  const saveEvents = []
+  const rt = {
+    ctx: {
+      on: () => () => {},
+      workspaceRegistry: {
+        archiveSession: async (sid, opts) => {
+          archived.push({ sid, opts, stillLive: rt.externalOwners.has(sid) })
+          if (sid === 'ses-missing') {
+            const err = new Error('missing')
+            err.name = 'WorkspaceUnknownSessionError'
+            throw err
+          }
+        },
+      },
+    },
+    state: {
+      revision: 1,
+      mainBotIds: [],
+      bots: { ext1: { id: 'ext1', name: 'Ext', externalAccess: true } },
+      externalSessions: {
+        thr_arch: {
+          threadId: 'thr_arch',
+          botId: 'ext1',
+          role: 'root',
+          sessionId: 'ses-live',
+          segments: [{ sessionId: 'ses-seg-1' }, { sessionId: 'ses-missing' }, { sessionId: 'ses-live' }],
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      },
+    },
+    externalOwners: new Map([['ses-live', { threadId: 'thr_arch', botId: 'ext1' }]]),
+    externalPastOwners: new Map(),
+    load: async () => {},
+    save: async () => { saveEvents.push('saved') },
+    readOnly: () => undefined,
+    teamWriteLease: () => ({ access: 'locked', epoch: 1, serial: 1, reason: null }),
+    assertTeamWriteLease: l => l,
+    onWriteLeaseChanged: () => () => {},
+    onExternalRunChanged: () => () => {},
+    botOf: id => rt.state.bots[id],
+    isMain: () => false,
+    chatOf: id => `chat-${id}`,
+    cachedCatalog: () => [],
+    cachedDefault: () => '',
+  }
+  const backend = createRtBackend(rt)
+  t.after(() => backend.dispose())
+  const res = await backend.archiveExternalThread('thr_arch')
+  assert.equal(res.ok, true)
+  assert.deepEqual(saveEvents, ['saved'])
+  assert.deepEqual(archived, [
+    { sid: 'ses-live', opts: { stopActivity: true }, stillLive: false },
+    { sid: 'ses-seg-1', opts: { stopActivity: true }, stillLive: false },
+    { sid: 'ses-missing', opts: { stopActivity: true }, stillLive: false },
+  ])
+
+  // Real store.js pruneExternalSessions archives expired entries and dropped segment overflow.
+  const pruned = []
+  const home = mkdtempSync(join(tmpdir(), 'ext-prune-archive-'))
+  const ctx = fakeContext()
+  ctx.workspaceRegistry = { archiveSession: async (sid, opts) => { pruned.push({ sid, opts }) } }
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const oldAt = Date.now() - 20 * 24 * 60 * 60 * 1000
+  const overflowSegments = Array.from({ length: 34 }, (_, i) => ({ sessionId: `seg-ov-${i}` }))
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    bots: { ext1: { id: 'ext1', name: 'Ext', sessionId: 'ext1', externalAccess: true, createdAt: 1 } },
+    rooms: {},
+    mainBotIds: [],
+    externalSessions: {
+      thr_expired: { threadId: 'thr_expired', botId: 'ext1', sessionId: 'ses-expired', segments: [{ sessionId: 'ses-exp-seg' }], archivedAt: oldAt },
+      thr_orphan: { threadId: 'thr_orphan', botId: 'deleted-bot', sessionId: 'ses-orphan', segments: [] },
+      thr_seg_ov: { threadId: 'thr_seg_ov', botId: 'ext1', sessionId: 'ses-seg-live', segments: overflowSegments },
+    },
+  }))
+  const realRt = createRuntime(ctx, { home, memory: false })
+  await realRt.load()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(pruned.map(item => item.sid).sort(), ['seg-ov-0', 'seg-ov-1', 'ses-exp-seg', 'ses-expired', 'ses-orphan'])
+  assert.ok(pruned.every(item => item.opts?.stopActivity === true))
+  assert.equal('thr_expired' in realRt.state.externalSessions, false)
+  assert.equal('thr_orphan' in realRt.state.externalSessions, false)
+  assert.equal(realRt.state.externalSessions.thr_seg_ov.segments.length, 32)
+})
