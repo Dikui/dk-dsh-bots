@@ -2315,8 +2315,10 @@ const HOST_ZH = {
   'Packs': '能力包',
   'Main chat': '桌面主聊',
   'Read-only external session · Replies go directly to the caller.': '只读外部会话 · 回复将直接返回给外部调用方。',
-  '1 thread →': '查看 1 条分会话 →',
-  'View all {count} threads →': '查看全部 {count} 条分会话 →',
+  '1 external thread waiting': '1 条外部会话等待处理',
+  '{count} external threads waiting': '{count} 条外部会话等待处理',
+  '1 external thread running…': '1 条外部会话运行中…',
+  '{count} external threads running…': '{count} 条外部会话运行中…',
   '1 pending request': '1 条待确认请求',
   '{count} pending requests': '{count} 条待确认请求',
 }

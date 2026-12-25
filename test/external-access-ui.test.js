@@ -1420,7 +1420,22 @@ test('extension-requests: generic seam, strict attribution, room rollover, readO
   })
 })
 
-test('TeamSidebar Scheme C auto-floats active external sub-rows, shows generic request wait line, and fixes rail/aria-current', async (t) => {
+function installSidebarDomStubs() {
+  globalThis.window.innerWidth = 1280
+  globalThis.document.getElementById = () => null
+  globalThis.document.head = { appendChild: () => {} }
+  const mkRuleStyle = () => ({ cssText: '', marginLeft: '', marginRight: '', getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} })
+  globalThis.document.createElement = () => {
+    const node = { id: '', dataset: {}, textContent: '', isConnected: true, setAttribute: () => {}, remove: () => {}, style: mkRuleStyle() }
+    const sheet = { ownerNode: node, cssRules: [{ parentStyleSheet: null, style: mkRuleStyle() }, { parentStyleSheet: null, style: mkRuleStyle() }], insertRule: () => 0, deleteRule: () => {} }
+    sheet.cssRules[0].parentStyleSheet = sheet
+    sheet.cssRules[1].parentStyleSheet = sheet
+    node.sheet = sheet
+    return node
+  }
+}
+
+test('TeamSidebar hides external sub-rows, shows aggregated running line and generic request wait line, and fixes aria-current', async (t) => {
   const code = await loadBundle(`
     export { registerRequestSource, clearRequestSources } from './src/client/extension-requests.js'
     export { TeamSidebar } from './src/client/sidebar.js'
@@ -1461,27 +1476,15 @@ test('TeamSidebar Scheme C auto-floats active external sub-rows, shows generic r
   }
 
   await withDom(() => {
-    globalThis.window.innerWidth = 1280
-    globalThis.document.getElementById = () => null
-    globalThis.document.head = { appendChild: () => {} }
-    const mkRuleStyle = () => ({ cssText: '', marginLeft: '', marginRight: '', getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} })
-    globalThis.document.createElement = () => {
-      const node = { id: '', dataset: {}, textContent: '', isConnected: true, setAttribute: () => {}, remove: () => {}, style: mkRuleStyle() }
-      const sheet = { ownerNode: node, cssRules: [{ parentStyleSheet: null, style: mkRuleStyle() }, { parentStyleSheet: null, style: mkRuleStyle() }], insertRule: () => 0, deleteRule: () => {} }
-      sheet.cssRules[0].parentStyleSheet = sheet
-      sheet.cssRules[1].parentStyleSheet = sheet
-      node.sheet = sheet
-      return node
-    }
+    installSidebarDomStubs()
     mod.registerRequestSource({
       id: 'plug-a',
       getItems: () => [{ id: 'g1', sessionId: 'ses_sub_mgr', title: 'Plug A', detail: 'Item 1', formatWaitLabel: n => `${n} plugin request waiting` }],
     })
-    const opened = []
     const tree = render(React.createElement(mod.TeamSidebar, {
       actions: {
         openSession: () => {},
-        openExternalThread: (bid, tid) => opened.push([bid, tid]),
+        openExternalThread: () => {},
         clearUnread: () => {},
       },
       useSidebarPref: () => 'open',
@@ -1498,20 +1501,356 @@ test('TeamSidebar Scheme C auto-floats active external sub-rows, shows generic r
       useComputer: sel => sel({ asks: {}, holds: {} }),
       useBrowserHolds: sel => sel({}),
     }))
-    const subRows = findAll(tree, n => n.props?.['data-ext-subrow'] !== undefined)
-    assert.deepEqual(subRows.map(n => n.props['data-ext-subrow']), ['thr_active'])
-    const moreBtn = findAll(tree, n => n.props?.['data-ext-submore'] === 'entry_1')[0]
-    assert.ok(moreBtn)
-    assert.ok(textOf(moreBtn).includes('View all 2 threads →'))
-    subRows[0].props.onClick()
-    assert.deepEqual(opened, [['entry_1', 'thr_active']])
+    assert.equal(findAll(tree, n => n.props?.['data-ext-sublist'] !== undefined || n.props?.['data-ext-subrow'] !== undefined || n.props?.['data-ext-submore'] !== undefined).length, 0)
+    const entryRow = findAll(tree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(entryRow)
+    assert.ok(textOf(entryRow).includes('1 external thread running…'))
+    assert.equal(findAll(entryRow, n => String(n.props?.className ?? '').split(/\s+/).includes('bt-unread-wait')).length, 0)
     const mgrRow = findAll(tree, n => n.props?.['data-bot-id'] === 'sub_mgr')[0]
     assert.ok(mgrRow)
     assert.ok(textOf(mgrRow).includes('1 plugin request waiting'))
-    // While an external thread pane is open, underlying mainView Chief tile does not stay aria-current="page".
+    // While an external thread pane is open, underlying mainView Chief tile does not stay aria-current="page"
+    // and the owning Bot row carries aria-current="page" instead.
     const chiefTile = findAll(tree, n => n.props?.['data-bot-id'] === 'm1')[0]
     assert.equal(chiefTile.props['aria-current'], undefined)
-    assert.equal(subRows[0].props['aria-current'], 'page')
+    assert.equal(entryRow.props['aria-current'], 'page')
+  })
+})
+
+test('TeamSidebar aggregates waiting/running external threads onto parent BotRow and ExternalTopicBar highlights externalQuestions', async (t) => {
+  const code = await loadBundle(`
+    export { TeamSidebar } from './src/client/sidebar.js'
+    export { ExternalTopicBar } from './src/client/external-threads-viewer.js'
+  `)
+  const { React, render, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => unmount())
+
+  const makeRoster = (externalThreads, externalQuestions = {}) => ({
+    revision: 1,
+    mainBotId: 'm1',
+    mainBotIds: ['m1'],
+    bots: [
+      { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+      { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true },
+    ],
+    byId: {
+      m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+      ses_m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+      entry_1: { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true },
+      ses_entry_1: { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true },
+    },
+    rooms: [],
+    roomsById: {},
+    sections: [],
+    exchangeTurns: {},
+    botTails: { entry_1: { preview: 'Idle DM preview' } },
+    secretRequests: {},
+    externalThreads,
+    externalQuestions,
+    sessionOwners: {},
+    inbox: { count: 0, items: [] },
+  })
+  const hasClass = (node, cls) => String(node?.props?.className ?? '').split(/\s+/).includes(cls)
+
+  await withDom(() => {
+    installSidebarDomStubs()
+    const renderBar = ({ roster, wide = true, activeSession = 'ses_m1', externalThread = null, entryRunning = false, approvals = [] }) => render(React.createElement(mod.TeamSidebar, {
+      actions: { openSession: () => {}, openExternalThread: () => {}, clearUnread: () => {} },
+      useSidebarPref: () => (wide ? 'open' : 'rail'),
+      useRoster: sel => sel(roster),
+      useUi: sel => sel({ unread: {}, sectionFolds: {}, externalThread }),
+      useRegistry: sel => sel({}),
+      useSessions: sel => sel({ ids: [], byId: {}, projectionsBySession: {} }),
+      useBotCompletions: sel => sel({}),
+      useUpdate: () => ({}),
+      useSessionStatus: sel => sel(entryRunning ? new Map([['ses_entry_1', { running: true }]]) : new Map()),
+      useSessionRetainInfo: (id, sel) => sel(id === activeSession ? { retainedBy: { mainView: 1 } } : {}),
+      useActivity: sel => sel({}),
+      useWork: sel => sel({ rooms: {}, bots: {}, approvals, waiting: {} }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useBrowserHolds: sel => sel({}),
+    }))
+
+    // 1. Two waiting threads (one waiting_approval, one running with open externalQuestions)
+    const waitingRoster = makeRoster(
+      [
+        { threadId: 'thr_w1', botId: 'entry_1', callerName: 'Alice', threadKey: 'k1', status: 'waiting_approval', updatedAt: 300 },
+        { threadId: 'thr_q1', botId: 'entry_1', callerName: 'Bob', threadKey: 'k2', status: 'running', updatedAt: 200 },
+        { threadId: 'thr_done', botId: 'entry_1', callerName: 'Eve', threadKey: 'k3', status: 'completed', updatedAt: 100 },
+      ],
+      { thr_q1: { waitId: 'wt_1', version: 1, question: 'Proceed?' } },
+    )
+    const wideTree = renderBar({ roster: waitingRoster })
+    const wideRow = findAll(wideTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.equal(findAll(wideTree, n => n.props?.['data-ext-sublist'] !== undefined).length, 0)
+    assert.ok(textOf(findAll(wideRow, n => hasClass(n, 'bt-row-preview-wait'))[0]).includes('2 external threads waiting'))
+    assert.equal(findAll(wideRow, n => hasClass(n, 'bt-unread-wait')).length, 1)
+
+    const railTree = renderBar({ roster: waitingRoster, wide: false })
+    const railRow = findAll(railTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.equal(findAll(railRow, n => hasClass(n, 'bt-dot-wait')).length, 1)
+
+    const selectedExtTree = renderBar({ roster: waitingRoster, externalThread: { botId: 'entry_1', threadId: 'thr_w1' } })
+    const selectedExtRow = findAll(selectedExtTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.equal(selectedExtRow.props['aria-current'], 'page')
+    assert.ok(textOf(selectedExtRow).includes('2 external threads waiting'))
+    assert.equal(findAll(selectedExtRow, n => hasClass(n, 'bt-unread-wait')).length, 0)
+
+    const selectedMainTree = renderBar({ roster: waitingRoster, activeSession: 'ses_entry_1' })
+    const selectedMainRow = findAll(selectedMainTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(textOf(selectedMainRow).includes('2 external threads waiting'))
+    assert.equal(findAll(selectedMainRow, n => hasClass(n, 'bt-unread-wait')).length, 0)
+
+    // 2. DM running takes preview precedence while unselected amber waiting dot stays visible.
+    const dmRunTree = renderBar({ roster: waitingRoster, entryRunning: true })
+    const dmRunRow = findAll(dmRunTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(!textOf(dmRunRow).includes('external threads waiting'))
+    assert.equal(findAll(dmRunRow, n => hasClass(n, 'bt-unread-wait')).length, 1)
+
+    // 3. Idle/completed external threads show normal DM preview with no amber dot.
+    const idleRoster = makeRoster([
+      { threadId: 'thr_done', botId: 'entry_1', callerName: 'Eve', threadKey: 'k3', status: 'completed', updatedAt: 100 },
+    ])
+    const idleTree = renderBar({ roster: idleRoster })
+    const idleRow = findAll(idleTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(textOf(idleRow).includes('Idle DM preview'))
+    assert.ok(!textOf(idleRow).includes('external thread'))
+    assert.equal(findAll(idleRow, n => hasClass(n, 'bt-unread-wait')).length, 0)
+
+    // 4. ExternalTopicBar renders amber warn dot for open externalQuestions even when status is 'running'.
+    const barTree = render(React.createElement(mod.ExternalTopicBar, {
+      bot: waitingRoster.byId.entry_1,
+      roster: waitingRoster,
+      actions: {},
+    }))
+    const qChip = findAll(barTree, n => n.props?.['data-ext-topic'] === 'thr_q1')[0]
+    assert.ok(qChip)
+    assert.equal(findAll(qChip, n => hasClass(n, 'bt-ext-topic-dot-warn')).length, 1)
+  })
+})
+
+test('TeamSidebar handles hidden Bot external threads, live work.approvals fallback, collapsed SectionBlock/pileFaces, and archived ExternalThreadPane', async (t) => {
+  const code = await loadBundle(`
+    export { rootExternalApprovalThreadIdsOf } from './src/client/approval-match.js'
+    export { TeamSidebar } from './src/client/sidebar.js'
+    export { ExternalThreadPane } from './src/client/external-threads-viewer.js'
+  `)
+  const { React, render, flush, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => unmount())
+
+  const hasClass = (node, cls) => String(node?.props?.className ?? '').split(/\s+/).includes(cls)
+  const makeExtCtx = threadId => ({
+    threadId,
+    threadKey: `k-${threadId}`,
+    callerId: 'alice',
+    callerName: 'Alice',
+    rootBotId: 'entry_1',
+    rootWorkId: `w-${threadId}`,
+    runId: `r-${threadId}`,
+    isSubDelegation: false,
+  })
+
+  // Deterministic sorted, deduplicated root external approval thread IDs.
+  const sortedIdsA = mod.rootExternalApprovalThreadIdsOf([
+    { id: 'a2', botId: 'entry_1', answerable: true, externalContext: makeExtCtx(' thr_z ') },
+    { id: 'a1', botId: 'entry_1', answerable: true, externalContext: makeExtCtx('thr_a') },
+    { id: 'a3', botId: 'entry_1', answerable: true, externalContext: makeExtCtx('thr_a') },
+    { id: 'a4', botId: 'entry_1', answerable: false, externalContext: makeExtCtx('thr_skip') },
+  ], 'entry_1')
+  const sortedIdsB = mod.rootExternalApprovalThreadIdsOf([
+    { id: 'a1', botId: 'entry_1', answerable: true, externalContext: makeExtCtx('thr_a') },
+    { id: 'a2', botId: 'entry_1', answerable: true, externalContext: makeExtCtx('thr_z') },
+  ], 'entry_1')
+  assert.deepEqual(sortedIdsA, ['thr_a', 'thr_z'])
+  assert.deepEqual(sortedIdsB, ['thr_a', 'thr_z'])
+
+  await withDom(async () => {
+    installSidebarDomStubs()
+    const renderSidebar = ({ roster, activeSession = 'ses_m1', externalThread = null, approvals = [] }) => render(React.createElement(mod.TeamSidebar, {
+      actions: { openSession: () => {}, openExternalThread: () => {}, clearUnread: () => {} },
+      useSidebarPref: () => 'open',
+      useRoster: sel => sel(roster),
+      useUi: sel => sel({ unread: {}, sectionFolds: {}, externalThread }),
+      useRegistry: sel => sel({}),
+      useSessions: sel => sel({ ids: [], byId: {}, projectionsBySession: {} }),
+      useBotCompletions: sel => sel({}),
+      useUpdate: () => ({}),
+      useSessionStatus: sel => sel(new Map()),
+      useSessionRetainInfo: (id, sel) => sel(id === activeSession ? { retainedBy: { mainView: 1 } } : {}),
+      useActivity: sel => sel({}),
+      useWork: sel => sel({ rooms: {}, bots: {}, approvals, waiting: {} }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useBrowserHolds: sel => sel({}),
+    }))
+
+    // 1. Hidden Bot stays visible with aria-current="page" when its external thread is open;
+    //    a hidden Bot sitting in underlying mainView is hidden when another Bot's external thread is open.
+    const hiddenBotsRoster = {
+      revision: 1,
+      mainBotId: 'm1',
+      mainBotIds: ['m1'],
+      bots: [
+        { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+        { id: 'hid_a', name: 'Hidden A', sessionId: 'ses_hid_a', hidden: true, externalAccess: true },
+        { id: 'hid_b', name: 'Hidden B', sessionId: 'ses_hid_b', hidden: true, externalAccess: true },
+      ],
+      byId: {
+        m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+        ses_m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+        hid_a: { id: 'hid_a', name: 'Hidden A', sessionId: 'ses_hid_a', hidden: true, externalAccess: true },
+        ses_hid_a: { id: 'hid_a', name: 'Hidden A', sessionId: 'ses_hid_a', hidden: true, externalAccess: true },
+        hid_b: { id: 'hid_b', name: 'Hidden B', sessionId: 'ses_hid_b', hidden: true, externalAccess: true },
+        ses_hid_b: { id: 'hid_b', name: 'Hidden B', sessionId: 'ses_hid_b', hidden: true, externalAccess: true },
+      },
+      rooms: [],
+      roomsById: {},
+      sections: [],
+      exchangeTurns: {},
+      botTails: {},
+      secretRequests: {},
+      externalThreads: [
+        { threadId: 'thr_hb', botId: 'hid_b', callerName: 'Alice', threadKey: 'hb', status: 'running', updatedAt: 10 },
+      ],
+      externalQuestions: {},
+      sessionOwners: {},
+      inbox: { count: 0, items: [] },
+    }
+    const hidTree = renderSidebar({ roster: hiddenBotsRoster, activeSession: 'ses_hid_a', externalThread: { botId: 'hid_b', threadId: 'thr_hb' } })
+    assert.equal(findAll(hidTree, n => n.props?.['data-bot-id'] === 'hid_a').length, 0)
+    const hidBRow = findAll(hidTree, n => n.props?.['data-bot-id'] === 'hid_b')[0]
+    assert.ok(hidBRow)
+    assert.equal(hidBRow.props['aria-current'], 'page')
+
+    // 2. Live work.approvals waiting on 'stopping' thread, missing-from-externalThreads fallback, and plural running count.
+    const makeBaseRoster = (externalThreads, { sections = [], mainBotIds = ['m1'] } = {}) => ({
+      revision: 1,
+      mainBotId: 'm1',
+      mainBotIds,
+      bots: [
+        { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+        { id: 'b1', name: 'Bot 1', sessionId: 'ses_b1', sectionId: sections[0]?.id },
+        { id: 'b2', name: 'Bot 2', sessionId: 'ses_b2', sectionId: sections[0]?.id },
+        { id: 'b3', name: 'Bot 3', sessionId: 'ses_b3', sectionId: sections[0]?.id },
+        { id: 'entry_1', name: 'Entry Bot', sessionId: 'ses_entry_1', externalAccess: true, sectionId: sections[0]?.id },
+      ],
+      byId: {
+        m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+        b1: { id: 'b1', name: 'Bot 1', sessionId: 'ses_b1', sectionId: sections[0]?.id },
+        b2: { id: 'b2', name: 'Bot 2', sessionId: 'ses_b2', sectionId: sections[0]?.id },
+        b3: { id: 'b3', name: 'Bot 3', sessionId: 'ses_b3', sectionId: sections[0]?.id },
+        entry_1: { id: 'entry_1', name: 'Entry Bot', sessionId: 'ses_entry_1', externalAccess: true, sectionId: sections[0]?.id },
+      },
+      rooms: [],
+      roomsById: {},
+      sections,
+      exchangeTurns: {},
+      botTails: {},
+      secretRequests: {},
+      externalThreads,
+      externalQuestions: {},
+      sessionOwners: {},
+      inbox: { count: 0, items: [] },
+    })
+
+    const stoppingApv = [{ id: 'apv_stop', botId: 'entry_1', answerable: true, externalContext: makeExtCtx('thr_stop') }]
+    const stoppingTree = renderSidebar({
+      roster: makeBaseRoster([{ threadId: 'thr_stop', botId: 'entry_1', callerName: 'Alice', threadKey: 's1', status: 'stopping', updatedAt: 1 }]),
+      approvals: stoppingApv,
+    })
+    const stopRow = findAll(stoppingTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(textOf(stopRow).includes('1 external thread waiting'))
+    assert.equal(findAll(stopRow, n => hasClass(n, 'bt-unread-wait')).length, 1)
+
+    const fallbackApv = [{ id: 'apv_new', botId: 'entry_1', answerable: true, externalContext: makeExtCtx('thr_new') }]
+    const fallbackTree = renderSidebar({ roster: makeBaseRoster([]), approvals: fallbackApv })
+    const fallbackRow = findAll(fallbackTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(textOf(fallbackRow).includes('1 external thread waiting'))
+    assert.equal(findAll(fallbackRow, n => hasClass(n, 'bt-unread-wait')).length, 1)
+
+    const pluralRunTree = renderSidebar({
+      roster: makeBaseRoster([
+        { threadId: 'thr_r1', botId: 'entry_1', callerName: 'Alice', threadKey: 'r1', status: 'running', updatedAt: 1 },
+        { threadId: 'thr_r2', botId: 'entry_1', callerName: 'Bob', threadKey: 'r2', status: 'delegating', updatedAt: 2 },
+      ]),
+    })
+    const pluralRunRow = findAll(pluralRunTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
+    assert.ok(textOf(pluralRunRow).includes('2 external threads running…'))
+
+    // 3. Collapsed SectionBlock & pileFaces promote 4th bot for waiting (via work.approvals) and running,
+    //    while secondary Main Bot does not trigger external thread alert/working.
+    const collapsedSec = [{ id: 'sec_1', name: 'Ops', collapsed: true, members: ['b1', 'b2', 'b3', 'entry_1'] }]
+    const secWaitTree = renderSidebar({
+      roster: makeBaseRoster(
+        [{ threadId: 'thr_stop', botId: 'entry_1', callerName: 'Alice', threadKey: 's1', status: 'stopping', updatedAt: 1 }],
+        { sections: collapsedSec },
+      ),
+      approvals: stoppingApv,
+    })
+    assert.equal(findAll(secWaitTree, n => hasClass(n, 'bt-sec-status'))[0]?.props['data-kind'], 'alert')
+    const waitPile = findAll(secWaitTree, n => hasClass(n, 'bt-sec-pile-item'))
+    assert.equal(waitPile.length, 3)
+    assert.ok(waitPile[0].props.title.includes('Entry Bot'))
+    assert.ok(waitPile[0].props.title.includes('1 external thread waiting'))
+
+    const secRunTree = renderSidebar({
+      roster: makeBaseRoster(
+        [
+          { threadId: 'thr_r1', botId: 'entry_1', callerName: 'Alice', threadKey: 'r1', status: 'running', updatedAt: 1 },
+          { threadId: 'thr_r2', botId: 'entry_1', callerName: 'Bob', threadKey: 'r2', status: 'running', updatedAt: 2 },
+        ],
+        { sections: collapsedSec },
+      ),
+    })
+    assert.equal(findAll(secRunTree, n => hasClass(n, 'bt-sec-status'))[0]?.props['data-kind'], 'working')
+    const runPile = findAll(secRunTree, n => hasClass(n, 'bt-sec-pile-item'))
+    assert.equal(runPile.length, 3)
+    assert.ok(runPile[0].props.title.includes('Entry Bot'))
+    assert.ok(runPile[0].props.title.includes('2 external threads running…'))
+
+    const secMainTree = renderSidebar({
+      roster: makeBaseRoster(
+        [{ threadId: 'thr_stop', botId: 'entry_1', callerName: 'Alice', threadKey: 's1', status: 'waiting_approval', updatedAt: 1 }],
+        { sections: collapsedSec, mainBotIds: ['m1', 'entry_1'] },
+      ),
+      approvals: stoppingApv,
+    })
+    assert.equal(findAll(secMainTree, n => hasClass(n, 'bt-sec-status')).length, 0)
+
+    // 4. Opening an archived thread keeps Archived expanded with active chip pressed, and toggle still collapses it.
+    const archBot = { id: 'entry_1', name: 'Entry Bot', sessionId: 'ses_entry_1', externalAccess: true }
+    const archRoster = {
+      bots: [archBot],
+      byId: { entry_1: archBot, ses_entry_1: archBot },
+      roomsById: {},
+      externalThreads: [
+        { threadId: 'thr_live', botId: 'entry_1', callerName: 'Alice', threadKey: 'live', status: 'completed', updatedAt: 200 },
+        { threadId: 'thr_arch', botId: 'entry_1', callerName: 'Bob', threadKey: 'old', status: 'completed', archivedAt: 150, updatedAt: 150 },
+      ],
+      externalQuestions: {},
+      sessionOwners: {},
+      inbox: { count: 0, items: [] },
+    }
+    const paneEl = React.createElement(mod.ExternalThreadPane, {
+      bot: archBot,
+      threadId: 'thr_arch',
+      paneLeft: 0,
+      roster: archRoster,
+      actions: {
+        readExternalThreadMessages: async () => ({ items: [], cursor: null, olderCursor: null, hasOlder: false, running: false }),
+      },
+      useWork: sel => sel({ approvals: [] }),
+    })
+    let archTree = await flush(paneEl)
+    const archToggle = findAll(archTree, n => hasClass(n, 'bt-ext-topic-toggle'))[0]
+    assert.equal(archToggle.props['aria-expanded'], true)
+    const archChip = findAll(archTree, n => n.props?.['data-ext-topic'] === 'thr_arch')[0]
+    assert.ok(archChip)
+    assert.equal(archChip.props['aria-pressed'], true)
+    archToggle.props.onClick()
+    archTree = await flush(paneEl)
+    assert.equal(findAll(archTree, n => hasClass(n, 'bt-ext-topic-toggle'))[0].props['aria-expanded'], false)
   })
 })
 

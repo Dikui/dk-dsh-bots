@@ -2020,8 +2020,10 @@ export const FR = {
   "Packs": "Packs",
   "Main chat": "Discussion principale",
   "Read-only external session · Replies go directly to the caller.": "Session externe en lecture seule · Les réponses vont directement à l’appelant.",
-  "1 thread →": "Voir 1 fil →",
-  "View all {count} threads →": "Voir les {count} fils →",
+  "1 external thread waiting": "1 fil externe en attente",
+  "{count} external threads waiting": "{count} fils externes en attente",
+  "1 external thread running…": "1 fil externe en cours…",
+  "{count} external threads running…": "{count} fils externes en cours…",
   "1 pending request": "1 demande en attente",
   "{count} pending requests": "{count} demandes en attente",
 }

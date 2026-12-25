@@ -60,6 +60,50 @@ const WARN_STATUS_SET = new Set([
 
 export const isActiveExternalStatus = status => ACTIVE_STATUS_SET.has(String(status ?? '').trim())
 
+export function isExternalThreadWaiting(tr, { roster, botId, approvals = null, extIndex = null } = {}) {
+  if (!tr || tr.archivedAt != null) return false
+  if (WARN_STATUS_SET.has(String(tr.status ?? '').trim())) return true
+  const tid = typeof tr.threadId === 'string' ? tr.threadId.trim() : ''
+  if (tid === '') return false
+  if (externalThreadWaitsOf(roster, botId, tid).any) return true
+  if (Array.isArray(approvals) && externalThreadApprovalsOf(approvals, botId, tid).length > 0) return true
+  if (externalThreadConfigProposalsOf(roster, botId, tid).length > 0) return true
+  if (roster?.externalQuestions != null && Object.hasOwn(roster.externalQuestions, tid) && Boolean(roster.externalQuestions[tid])) return true
+  if ((extIndex?.byExternalThread?.[tid]?.length ?? 0) > 0) return true
+  return false
+}
+
+export function isExternalThreadRunning(tr, opts) {
+  return Boolean(tr && tr.archivedAt == null && !isExternalThreadWaiting(tr, opts) && isActiveExternalStatus(tr.status))
+}
+
+export function summarizeBotExternalThreads(botId, { roster, extIndex = null, approvalThreadIds = null } = {}) {
+  if (!botId) return { waitCount: 0, runningCount: 0 }
+  const approvalSet = Array.isArray(approvalThreadIds) && approvalThreadIds.length > 0
+    ? new Set(approvalThreadIds.map(id => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))
+    : null
+  const knownThreadIds = new Set()
+  let waitCount = 0
+  let runningCount = 0
+  const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : []
+  for (const tr of list) {
+    if (!tr || tr.botId !== botId) continue
+    const tid = typeof tr.threadId === 'string' ? tr.threadId.trim() : ''
+    if (tid !== '') knownThreadIds.add(tid)
+    if (tr.archivedAt != null) continue
+    const waiting = (tid !== '' && Boolean(approvalSet?.has(tid)))
+      || isExternalThreadWaiting(tr, { roster, botId, extIndex })
+    if (waiting) waitCount += 1
+    else if (isActiveExternalStatus(tr.status)) runningCount += 1
+  }
+  if (approvalSet) {
+    for (const tid of approvalSet) {
+      if (!knownThreadIds.has(tid)) waitCount += 1
+    }
+  }
+  return { waitCount, runningCount }
+}
+
 const POLL_INTERVAL_MS = 3000
 const PAGE_LIMIT = 50
 
@@ -87,14 +131,7 @@ export function ExternalTopicBar({ bot, roster, activeThreadId = null, showArchi
     if (tr.archivedAt != null) archivedThreads.push(tr)
     else activeThreads.push(tr)
   }
-  const isWaiting = (tr) => {
-    if (WARN_STATUS_SET.has(String(tr.status ?? '').trim())) return true
-    if (externalThreadWaitsOf(roster, bot.id, tr.threadId).any) return true
-    if (externalThreadApprovalsOf(approvals, bot.id, tr.threadId).length > 0) return true
-    if (externalThreadConfigProposalsOf(roster, bot.id, tr.threadId).length > 0) return true
-    if ((extIndex.byExternalThread[tr.threadId]?.length ?? 0) > 0) return true
-    return false
-  }
+  const isWaiting = tr => isExternalThreadWaiting(tr, { roster, botId: bot.id, approvals, extIndex })
   activeThreads.sort((a, b) => {
     const aw = isWaiting(a) ? 0 : (isActiveExternalStatus(a.status) ? 1 : 2)
     const bw = isWaiting(b) ? 0 : (isActiveExternalStatus(b.status) ? 1 : 2)
@@ -160,7 +197,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const [showArchived, setShowArchived] = useState(false)
+  const [showArchived, setShowArchived] = useState(() => threadMeta?.archivedAt != null)
   const reqSeq = useRef(0)
   const cursorRef = useRef(null)
   cursorRef.current = cursor

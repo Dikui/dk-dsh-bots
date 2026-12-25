@@ -2020,8 +2020,10 @@ export const JA = {
   "Packs": "パック",
   "Main chat": "メインチャット",
   "Read-only external session · Replies go directly to the caller.": "読み取り専用の外部セッション · 返信は呼び出し元に直接送信されます。",
-  "1 thread →": "1 件のスレッドを表示 →",
-  "View all {count} threads →": "全 {count} 件のスレッドを表示 →",
+  "1 external thread waiting": "待機中の外部スレッド 1 件",
+  "{count} external threads waiting": "待機中の外部スレッド {count} 件",
+  "1 external thread running…": "実行中の外部スレッド 1 件…",
+  "{count} external threads running…": "実行中の外部スレッド {count} 件…",
   "1 pending request": "確認待ちのリクエスト 1 件",
   "{count} pending requests": "確認待ちのリクエスト {count} 件",
 }

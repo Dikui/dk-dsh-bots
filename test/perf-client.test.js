@@ -1442,6 +1442,7 @@ test('sidebar.js sameBotRow comparator checks roster.mainBotIds', async () => {
     connectorRequests: {},
     mailRequests: {},
     questions: {},
+    externalQuestions: {},
     views: {},
   }
   const base = {
@@ -1460,6 +1461,7 @@ test('sidebar.js sameBotRow comparator checks roster.mainBotIds', async () => {
   }
   assert.equal(sameBotRow(base, { ...base, roster: { ...baseRoster } }), true)
   assert.equal(sameBotRow(base, { ...base, roster: { ...baseRoster, mainBotIds: ['b1', 'b2'] } }), false)
+  assert.equal(sameBotRow(base, { ...base, roster: { ...baseRoster, externalQuestions: { thr_1: { waitId: 'w1' } } } }), false)
 })
 
 test('speech.js openCapture stops MediaStream tracks and closes AudioContext when recorder.start throws', async () => {

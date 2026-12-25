@@ -2071,8 +2071,10 @@ export const KO = {
   "Packs": "기능 팩",
   "Main chat": "메인 채팅",
   "Read-only external session · Replies go directly to the caller.": "읽기 전용 외부 세션 · 응답은 호출자에게 직접 전송됩니다.",
-  "1 thread →": "스레드 1개 보기 →",
-  "View all {count} threads →": "전체 스레드 {count}개 보기 →",
+  "1 external thread waiting": "대기 중인 외부 스레드 1개",
+  "{count} external threads waiting": "대기 중인 외부 스레드 {count}개",
+  "1 external thread running…": "실행 중인 외부 스레드 1개…",
+  "{count} external threads running…": "실행 중인 외부 스레드 {count}개…",
   "1 pending request": "확인 대기 중인 요청 1건",
   "{count} pending requests": "확인 대기 중인 요청 {count}건",
 }

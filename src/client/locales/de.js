@@ -2071,8 +2071,10 @@ export const DE = {
   "Packs": "Pakete",
   "Main chat": "Hauptchat",
   "Read-only external session · Replies go directly to the caller.": "Schreibgeschützte externe Sitzung · Antworten gehen direkt an den Aufrufer.",
-  "1 thread →": "1 Thread anzeigen →",
-  "View all {count} threads →": "Alle {count} Threads anzeigen →",
+  "1 external thread waiting": "1 externer Thread wartet",
+  "{count} external threads waiting": "{count} externe Threads warten",
+  "1 external thread running…": "1 externer Thread läuft…",
+  "{count} external threads running…": "{count} externe Threads laufen…",
   "1 pending request": "1 ausstehende Anfrage",
   "{count} pending requests": "{count} ausstehende Anfragen",
 }

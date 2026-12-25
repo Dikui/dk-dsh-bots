@@ -21,10 +21,11 @@ import { frameLayout, dragColumn, RAIL_WIDTH, FALLBACK_SIDEBAR_WIDTH, userSideba
 import { chatRoom, dshCollapsed } from './chat-room.js'
 import { ESCAPE_PRIORITY, useEscape } from './overlay-hooks.js'
 import { Dialog } from './ui/dialog.js'
-import { InboxEntry, externalThreadWaitsOf, waitLineOf, waitsOf } from './inbox-summary.js'
-import { externalThreadConfigProposalsOf, isRootExternalThreadProposal } from './config-proposal-card.js'
+import { InboxEntry, waitLineOf, waitsOf } from './inbox-summary.js'
+import { isRootExternalThreadProposal } from './config-proposal-card.js'
+import { rootExternalApprovalThreadIdsByBot, rootExternalApprovalThreadIdsOf } from './approval-match.js'
 import { useExtensionRequestIndex } from './extension-requests.js'
-import { EXTERNAL_THREAD_STATUS_LABELS, isActiveExternalStatus } from './external-threads-viewer.js'
+import { summarizeBotExternalThreads } from './external-threads-viewer.js'
 import { WorkerEntry } from './worker-panel.js'
 import { awayText, minutesLabel, statusFacts, useMinuteNow, waitText } from './bot-status.js'
 
@@ -60,6 +61,21 @@ const useNull = () => null
 const useEmptyArrayJson = () => '[]'
 const useNullJson = () => 'null'
 const EMPTY_LIST = Object.freeze([])
+const EMPTY_EXT_THREAD_SUMMARY = Object.freeze({ waitCount: 0, runningCount: 0 })
+const extThreadWaitText = count => (
+  count === 1
+    ? t('1 external thread waiting')
+    : count > 1
+      ? t('{count} external threads waiting', { count })
+      : null
+)
+const extThreadRunningText = count => (
+  count === 1
+    ? t('1 external thread running…')
+    : count > 1
+      ? t('{count} external threads running…', { count })
+      : null
+)
 const hasOwnKeys = (obj) => {
   if (!obj) return false
   for (const key in obj) {
@@ -120,6 +136,7 @@ const sameBotRow = (a, b) => a.bot === b.bot
   && a.roster.botTails?.[a.bot.id]?.preview === b.roster.botTails?.[b.bot.id]?.preview
   && a.roster.secretRequests?.[a.bot.id] === b.roster.secretRequests?.[b.bot.id]
   && a.roster.externalThreads === b.roster.externalThreads
+  && a.roster.externalQuestions === b.roster.externalQuestions
   && a.roster.sessionOwners === b.roster.sessionOwners
   && a.roster.configProposals?.[a.bot.id] === b.roster.configProposals?.[b.bot.id]
   && a.roster.inbox === b.roster.inbox
@@ -144,26 +161,27 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   const extIndex = useExtensionRequestIndex(roster)
   const extBotItems = extIndex.byBot[id] ?? EMPTY_LIST
   const extProposalCount = extBotItems.length
-  const botThreads = !main && !tile && Array.isArray(roster.externalThreads)
-    ? roster.externalThreads.filter(tr => tr && tr.botId === id)
-    : EMPTY_LIST
-  const isThreadWaiting = tr => tr.archivedAt == null && (
-    ['waiting_approval', 'needs_input', 'paused_verification'].includes(String(tr.status ?? '').trim())
-    || externalThreadWaitsOf(roster, id, tr.threadId).any
-    || externalThreadConfigProposalsOf(roster, id, tr.threadId).length > 0
-    || (extIndex.byExternalThread[tr.threadId]?.length ?? 0) > 0
+  const useReadWork = useWork ?? useEmptyArrayJson
+  const extThreadApprovalIdsRaw = useReadWork((work) => {
+    if (main || tile) return '[]'
+    const ids = rootExternalApprovalThreadIdsOf(work?.approvals, id)
+    return ids.length > 0 ? JSON.stringify(ids) : '[]'
+  })
+  const extThreadApprovalIds = useMemo(
+    () => (extThreadApprovalIdsRaw === '[]' ? EMPTY_LIST : JSON.parse(extThreadApprovalIdsRaw)),
+    [extThreadApprovalIdsRaw],
   )
-  const floatingThreads = botThreads.filter(tr => tr.archivedAt == null && (
-    isActiveExternalStatus(tr.status)
-    || isThreadWaiting(tr)
-    || activeExtThreadId === tr.threadId
-  ))
-  const hasAnyExtWait = botThreads.some(isThreadWaiting)
+  const extThreadSummary = !main && !tile
+    ? summarizeBotExternalThreads(id, { roster, extIndex, approvalThreadIds: extThreadApprovalIds })
+    : EMPTY_EXT_THREAD_SUMMARY
+  const hasAnyExtThreadWait = extThreadSummary.waitCount > 0
+  const hasAnyExtThreadRunning = !hasAnyExtThreadWait && extThreadSummary.runningCount > 0
   // What stops this chat (an approval, a card, a hand-off) overrides what it is doing;
   // a background task's approval, a proposal or a fix shows only while it is idle.
   const asks = waitsOf(roster, { botId: id })
   const hasDmCfg = (roster.configProposals?.[id] ?? EMPTY_LIST).some(p => p && !isRootExternalThreadProposal(p) && (p.status === 'pending' || (p.kind === 'access' && p.status === 'partially_approved' && Array.isArray(p.accessItems) && p.accessItems.some(i => i?.state === 'pending'))))
-  const alert = asks.any || extProposalCount > 0 || hasDmCfg
+  const dmAlert = asks.any || extProposalCount > 0 || hasDmCfg
+  const alert = dmAlert || hasAnyExtThreadWait
   const doing = useActivity(map => map[id])
   // Work in a group runs in a Session of its own, so the Bot's chat stays idle meanwhile.
   const groups = useGroupWork(useWork, rooms => Object.entries(rooms).flatMap(([roomId, entries]) => entries.filter(entry => entry.botId === id).map(entry => ({ roomId, ...doingOf(entry) }))))
@@ -175,14 +193,16 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   // and is stripped while the foreground turn runs.
   const failed = lastTurnFailed(bot, useSessions(list => latestTurnOf(list, part)))
   const dmDoing = asks.blocking ? 'alert' : doing === 'alert' ? undefined : doing
-  const markAlert = Boolean(asks.blocking) || extProposalCount > 0 || hasDmCfg || (asks.deferred !== undefined && asks.deferred.kind !== 'blocked')
-  const state = botState(running || away, dmDoing, markAlert, {
+  const markAlert = Boolean(asks.blocking) || extProposalCount > 0 || hasDmCfg || (asks.deferred !== undefined && asks.deferred.kind !== 'blocked') || hasAnyExtThreadWait
+  const state = botState(running || away || (!dmAlert && hasAnyExtThreadRunning), dmDoing, markAlert, {
     failed,
     background: false,
     replied: finished,
   })
   const waitLine = waitLineOf(asks.blocking) ?? (hasDmCfg ? t('Waiting for your approval') : null) ?? (extProposalCount > 0 ? extIndex.waitLabelFor(extBotItems) : null)
   const deferredWaitLine = waitLineOf(asks.deferred)
+  const extThreadWaitLine = extThreadWaitText(extThreadSummary.waitCount)
+  const extThreadRunningLine = extThreadRunningText(extThreadSummary.runningCount)
   // A Bot running in its own chat previews what it is doing, like a group's row.
   const runningLine = running && !asks.blocking ? doingLine(dmDoing ?? 'working') : null
   const awayLine = away ? awayText(roster, groups[0], groups.length - 1) : ''
@@ -205,16 +225,19 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
     waitLine || deferredWaitLine ? withTime(waitLine || deferredWaitLine, askTime) : '',
     runningLine ? `${workPhrase(dmDoing ?? 'working')}…` : '',
     awayLine ? withTime(awayLine, awayTime) : '',
+    extThreadWaitLine || '',
     waitsFor ? withTime(waitsFor, waitsTime) : '',
+    !extThreadWaitLine && extThreadRunningLine ? extThreadRunningLine : '',
   ].filter(Boolean)
-  if (bot.hidden && !active && !main) return null
+  const rowSelected = activeExtThreadId != null || (active && !hasOpenExtThread)
+  if (bot.hidden && !rowSelected && !main) return null
   const onContextMenu = (event) => {
     event.preventDefault()
     actions.openMenu({ kind: 'bot', id, x: event.clientX, y: event.clientY })
   }
   const pinned = bot.pinned === true && !tile
   const external = !main && bot.externalAccess === true
-  const label = [bot.name, bot.role ?? '', main ? t('Main Bot') : '', external ? t('External') : '', pinned ? t('Pinned') : '', running || away ? t('Working') : '', waitsFor, waitLine || deferredWaitLine || '', unread ? t('Unread activity') : ''].filter(Boolean).join(', ')
+  const label = [bot.name, bot.role ?? '', main ? t('Main Bot') : '', external ? t('External') : '', pinned ? t('Pinned') : '', running || away || hasAnyExtThreadRunning ? t('Working') : '', waitsFor, waitLine || deferredWaitLine || extThreadWaitLine || '', unread ? t('Unread activity') : ''].filter(Boolean).join(', ')
   if (tile && wide) {
     return h('div', { className: 'bt-tile-wrap' }, h('button', {
       type: 'button', className: 'bt-tile', 'aria-label': label, 'aria-current': active && !hasOpenExtThread ? 'page' : undefined,
@@ -227,8 +250,8 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   }
   const draggable = wide && !tile && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart)
   const canDropPin = wide && !tile && pinned && Boolean(onDragOverRow && onDropRow)
-  const rowButton = h('button', {
-    type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': (!wide && activeExtThreadId != null) || (active && !hasOpenExtThread) ? 'page' : undefined,
+  return h('button', {
+    type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': rowSelected ? 'page' : undefined,
     'data-bot-id': id, title: wide ? undefined : [bot.name, ...statusLines].join('\n'),
     'data-status': wide && statusLines.length > 0 ? statusLines.join('\n') : undefined,
     'data-dragging': dragging ? 'true' : undefined,
@@ -248,46 +271,13 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
       : runningLine ? h('span', { className: 'bt-row-preview' }, runningLine)
         : awayLine ? previewLine('bt-row-preview', h(Shimmer, null, awayLine), awayTime)
           : deferredWaitLine ? previewLine('bt-row-preview bt-row-preview-wait', deferredWaitLine, askTime)
-            : waitsFor ? previewLine('bt-row-preview', waitsFor, waitsTime)
-              : preview ? h('span', { className: 'bt-row-preview' }, preview) : null) : null,
-  wide && alert && !active ? h('span', { className: 'bt-unread bt-unread-wait', 'aria-hidden': true })
-    : wide && unread && !active ? h('span', { className: 'bt-unread', 'aria-hidden': true })
-      : !wide && ((!active && (alert || unread)) || (hasAnyExtWait && !activeExtThreadId)) ? h('span', { className: `bt-dot${alert || (hasAnyExtWait && !activeExtThreadId) ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)
-  if (!wide || botThreads.length === 0) return rowButton
-  const firstFallback = botThreads.find(tr => tr.archivedAt == null) ?? botThreads[0]
-  return h(Fragment, null,
-    rowButton,
-    h('div', { className: 'bt-ext-sublist', 'data-ext-sublist': id },
-      floatingThreads.map((tr) => {
-        const waiting = isThreadWaiting(tr)
-        const trActive = activeExtThreadId === tr.threadId
-        const trRunning = !waiting && isActiveExternalStatus(tr.status)
-        const trLabel = [tr.callerName || tr.callerId, tr.threadKey || tr.threadId].filter(Boolean).join(' · ')
-        const trStatus = waiting
-          ? t('Waiting')
-          : trRunning
-            ? t(EXTERNAL_THREAD_STATUS_LABELS[tr.status] ?? tr.status)
-            : ''
-        return h('button', {
-          key: tr.threadId,
-          type: 'button',
-          className: 'bt-ext-subrow',
-          'data-ext-subrow': tr.threadId,
-          'aria-current': trActive ? 'page' : undefined,
-          onClick: () => actions.openExternalThread?.(id, tr.threadId),
-        },
-        h('span', { className: `bt-ext-subdot${waiting ? ' bt-ext-subdot-warn' : trRunning ? ' bt-ext-subdot-run' : ''}`, 'aria-hidden': true }),
-        h('span', { className: 'bt-ext-subname' }, trLabel),
-        trStatus ? h('span', { className: `bt-ext-substate${waiting ? ' bt-ext-substate-warn' : ''}` }, trStatus) : null)
-      }),
-      botThreads.length > floatingThreads.length && firstFallback
-        ? h('button', {
-            type: 'button',
-            className: 'bt-ext-submore',
-            'data-ext-submore': id,
-            onClick: () => actions.openExternalThread?.(id, firstFallback.threadId),
-          }, botThreads.length === 1 ? t('1 thread →') : t('View all {count} threads →', { count: botThreads.length }))
-        : null))
+            : extThreadWaitLine ? previewLine('bt-row-preview bt-row-preview-wait', extThreadWaitLine, '')
+              : waitsFor ? previewLine('bt-row-preview', waitsFor, waitsTime)
+                : extThreadRunningLine ? h('span', { className: 'bt-row-preview' }, h(Shimmer, null, extThreadRunningLine))
+                  : preview ? h('span', { className: 'bt-row-preview' }, preview) : null) : null,
+  wide && alert && !rowSelected ? h('span', { className: 'bt-unread bt-unread-wait', 'aria-hidden': true })
+    : wide && unread && !rowSelected ? h('span', { className: 'bt-unread', 'aria-hidden': true })
+      : !wide && !rowSelected && (alert || unread) ? h('span', { className: `bt-dot${alert ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)
 }, sameBotRow, 'BotRow')
 
 const sameRoomRow = (a, b) => a.room === b.room
@@ -381,14 +371,17 @@ const entrySessionIds = entry => (
 
 // The folded pile shows who is stopped on the user first, then who has a deferred card, then who
 // is working; ties keep the section order.
-function pileFaces(bots, roster, parsedStatuses) {
+function pileFaces(bots, roster, parsedStatuses, extThreadSummaryByBot = null) {
   const running = new Map(parsedStatuses.map(([id, run]) => [id, run === 1]))
   const face = (bot, rank, line) => ({ bot, rank, title: [bot.name, line].filter(Boolean).join(' · ') })
   return bots.map((bot) => {
     const w = waitsOf(roster, { botId: bot.id })
     if (w.blocking) return face(bot, 0, waitLineOf(w.blocking))
     if (w.any) return face(bot, 1, waitLineOf(w.deferred))
+    const extSummary = extThreadSummaryByBot?.get(bot.id)
+    if (extSummary?.waitCount > 0) return face(bot, 1, extThreadWaitText(extSummary.waitCount))
     if (running.get(currentPart(bot))) return face(bot, 2, t('Working'))
+    if (extSummary?.runningCount > 0) return face(bot, 2, extThreadRunningText(extSummary.runningCount))
     return face(bot, 3)
   }).sort((a, b) => a.rank - b.rank).slice(0, 3)
 }
@@ -491,14 +484,16 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
   }, [visibleEntries, roster.byId])
   const sessionIds = useMemo(() => entries.flatMap(entrySessionIds), [entries])
   const activeSession = useSessions(list => sessionIds.find(id => (list.byId[id]?.retainedBy?.mainView ?? 0) > 0) ?? '')
+  const openExtBotId = (rowProps.useUi ?? useNull)(state => state?.externalThread?.botId ?? null)
   const activeEntry = useMemo(() => {
+    if (openExtBotId != null) return entries.find(entry => entry.kind === 'bot' && entry.item.id === openExtBotId)
     if (activeSession === '') return undefined
     return entries.find(entry => (
       entry.kind === 'bot' ? currentPart(entry.item) === activeSession
         : entry.kind === 'room' ? (entry.item.sessionId ?? entry.item.id) === activeSession
           : (entry.item.sessions ?? []).includes(activeSession)
     ))
-  }, [entries, activeSession])
+  }, [entries, activeSession, openExtBotId])
   const shownEntries = useMemo(() => entries.filter(entry => (
     !entry.item.hidden || entry === activeEntry || (entry.kind === 'bot' && isMainOf(roster, entry.item.id))
   )), [entries, activeEntry, roster])
@@ -522,13 +517,48 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
   })
   const parsedStatuses = useMemo(() => JSON.parse(statusBits), [statusBits])
   const sectionExtIndex = useExtensionRequestIndex(roster)
+  const sectionExtBotIds = useMemo(() => {
+    const ids = new Set()
+    for (const entry of shownEntries) {
+      if (entry.kind === 'bot' && !isMainOf(roster, entry.item.id)) ids.add(entry.item.id)
+    }
+    if (section.collapsed) {
+      for (const bot of botsInSec) {
+        if (!isMainOf(roster, bot.id)) ids.add(bot.id)
+      }
+    }
+    return ids
+  }, [shownEntries, botsInSec, section.collapsed, roster])
+  const useReadSectionExtApprovals = useWork ?? useEmptyArrayJson
+  const sectionExtApprovalsRaw = useReadSectionExtApprovals((work) => {
+    if (!section.collapsed || sectionExtBotIds.size === 0) return '[]'
+    const pairs = rootExternalApprovalThreadIdsByBot(work?.approvals, sectionExtBotIds)
+    return pairs.length > 0 ? JSON.stringify(pairs) : '[]'
+  })
+  const sectionExtApprovalsByBot = useMemo(
+    () => (sectionExtApprovalsRaw === '[]' ? null : new Map(JSON.parse(sectionExtApprovalsRaw))),
+    [sectionExtApprovalsRaw],
+  )
+  const sectionExtSummaryByBot = useMemo(() => {
+    if (!section.collapsed || sectionExtBotIds.size === 0) return null
+    const map = new Map()
+    for (const botId of sectionExtBotIds) {
+      const summary = summarizeBotExternalThreads(botId, {
+        roster,
+        extIndex: sectionExtIndex,
+        approvalThreadIds: sectionExtApprovalsByBot?.get(botId) ?? null,
+      })
+      if (summary.waitCount > 0 || summary.runningCount > 0) map.set(botId, summary)
+    }
+    return map.size > 0 ? map : null
+  }, [section.collapsed, sectionExtBotIds, roster, sectionExtIndex, sectionExtApprovalsByBot])
   const hasAlert = shownEntries.some((entry) => {
     if (entry.kind === 'bot') {
       const botId = entry.item.id
       if (waitsOf(roster, { botId }).any) return true
       if ((sectionExtIndex.byBot[botId]?.length ?? 0) > 0) return true
       if ((roster.configProposals?.[botId] ?? EMPTY_LIST).some(p => p && !isRootExternalThreadProposal(p) && (p.status === 'pending' || (p.kind === 'access' && p.status === 'partially_approved' && Array.isArray(p.accessItems) && p.accessItems.some(i => i?.state === 'pending'))))) return true
-      if (Array.isArray(roster.externalThreads) && roster.externalThreads.some(tr => tr && tr.botId === botId && tr.archivedAt == null && (['waiting_approval', 'needs_input', 'paused_verification'].includes(String(tr.status ?? '').trim()) || externalThreadWaitsOf(roster, botId, tr.threadId).any || externalThreadConfigProposalsOf(roster, botId, tr.threadId).length > 0 || (sectionExtIndex.byExternalThread[tr.threadId]?.length ?? 0) > 0))) return true
+      if (!isMainOf(roster, botId) && (sectionExtSummaryByBot?.get(botId)?.waitCount ?? 0) > 0) return true
       return false
     }
     if (entry.kind === 'room') {
@@ -536,13 +566,18 @@ const SectionBlock = memo(function SectionBlock({ section, entries, rowProps, ma
     }
     return false
   })
-  const hasWorking = hasRoomWork || parsedStatuses.some(([, run]) => run === 1)
+  const hasDmOrRoomWorking = hasRoomWork || parsedStatuses.some(([, run]) => run === 1)
+  const hasExtWorking = Boolean(
+    section.collapsed && !hasAlert && !hasDmOrRoomWorking && sectionExtSummaryByBot
+    && shownEntries.some(entry => entry.kind === 'bot' && (sectionExtSummaryByBot.get(entry.item.id)?.runningCount ?? 0) > 0),
+  )
+  const hasWorking = hasDmOrRoomWorking || hasExtWorking
   const useReadSectionBotCompletions = useBotCompletions ?? useFalse
   const hasBotUnread = useReadSectionBotCompletions(unread => [...shownBotParts].some(id => id !== activeSession && unread[id] === true))
   const hasUnread = hasBotUnread || parsedStatuses.some(([id, , unread]) => unread === 1 && id !== activeSession)
     || shownEntries.some(entry => markedUnread[entry.item.id] === true && entry !== activeEntry)
   const statusKind = hasAlert ? 'alert' : hasWorking ? 'working' : hasUnread ? 'unread' : null
-  const faces = section.collapsed && botsInSec.length > 0 ? pileFaces(botsInSec, roster, parsedStatuses) : []
+  const faces = section.collapsed && botsInSec.length > 0 ? pileFaces(botsInSec, roster, parsedStatuses, sectionExtSummaryByBot) : []
   const toggle = () => {
     void Promise.resolve(actions.saveSection({ id: section.id, collapsed: !section.collapsed })).catch(error => actions.reportError(error, 'section'))
   }
@@ -2130,16 +2165,4 @@ export const SIDEBAR_CSS = `
 .bt-sec-add-menu{max-width:260px}
 .bt-sec-add-list{display:flex;flex-direction:column;gap:2px;max-height:240px;overflow-y:auto}
 @media (prefers-reduced-motion:reduce){.bt-sec-body,.bt-sec-body-in,.bt-sec-chev,.bt-sec-tail,.bt-sec-act,.bt-rail-folder{transition:none}.bt-sec-pile{animation:none}}
-.bt-ext-sublist{margin:1px 0 4px 23px;padding-left:10px;border-left:1.5px solid var(--bt-line-2);display:flex;flex-direction:column;gap:2px}
-.bt-ext-subrow{appearance:none;width:100%;border:0;border-radius:8px;background:transparent;padding:5px 7px;display:flex;align-items:center;gap:6px;text-align:left;cursor:pointer;color:var(--bt-ink);font:inherit;transition:background-color .12s ease}
-.bt-ext-subrow:hover{background:var(--bt-hover)}
-.bt-ext-subrow[aria-current="page"]{background:var(--bt-active)}
-.bt-ext-subdot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--bt-ink-3)}
-.bt-ext-subdot-run{background:var(--bt-green)}
-.bt-ext-subdot-warn{background:var(--bt-star)}
-.bt-ext-subname{min-width:0;flex:1 1 auto;font-size:11.5px;line-height:16px;font-weight:500;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bt-ext-substate{flex:none;font-size:10px;line-height:14px;font-weight:600;color:var(--bt-green);white-space:nowrap}
-.bt-ext-substate-warn{color:var(--bt-star)}
-.bt-ext-submore{appearance:none;border:0;background:transparent;padding:3px 7px 3px 16px;text-align:left;font:inherit;font-size:11px;line-height:15px;color:var(--bt-accent);cursor:pointer;border-radius:6px}
-.bt-ext-submore:hover{background:color-mix(in srgb,var(--bt-accent) 10%,transparent)}
 `

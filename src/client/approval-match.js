@@ -198,17 +198,61 @@ export function isRootExternalThreadApproval(entry) {
   )
 }
 
+const isAnswerableRootExternalApproval = entry => Boolean(
+  entry
+  && !entry.roomId
+  && entry.answerable !== false
+  && isRootExternalThreadApproval(entry),
+)
+
 /**
  * Selects pending tool approvals belonging to a specific root external thread of a Bot.
  */
 export function externalThreadApprovalsOf(approvals, botId, threadId) {
-  if (!Array.isArray(approvals) || approvals.length === 0 || !botId || !threadId) return EMPTY_APPROVALS
-  return approvals.filter(entry => entry
+  const targetThreadId = nonEmptyString(threadId)
+  if (!Array.isArray(approvals) || approvals.length === 0 || !botId || !targetThreadId) return EMPTY_APPROVALS
+  return approvals.filter(entry => isAnswerableRootExternalApproval(entry)
     && entry.botId === botId
-    && !entry.roomId
-    && entry.answerable !== false
-    && isRootExternalThreadApproval(entry)
-    && nonEmptyString(entry.externalContext.threadId) === threadId)
+    && nonEmptyString(entry.externalContext.threadId) === targetThreadId)
+}
+
+/**
+ * Returns sorted, deduplicated root external-thread IDs with pending answerable
+ * approvals for one Bot (excluding delegated sub-Bots and rooms).
+ */
+export function rootExternalApprovalThreadIdsOf(approvals, botId) {
+  if (!Array.isArray(approvals) || approvals.length === 0 || !botId) return EMPTY_APPROVALS
+  const ids = new Set()
+  for (const entry of approvals) {
+    if (isAnswerableRootExternalApproval(entry) && entry.botId === botId) {
+      const tid = nonEmptyString(entry.externalContext.threadId)
+      if (tid) ids.add(tid)
+    }
+  }
+  return ids.size > 0 ? [...ids].sort() : EMPTY_APPROVALS
+}
+
+/**
+ * Groups sorted, deduplicated root external-thread IDs with pending answerable
+ * approvals by Bot ID for the requested Set of Bots, ordered by Bot ID.
+ */
+export function rootExternalApprovalThreadIdsByBot(approvals, botIds) {
+  if (!Array.isArray(approvals) || approvals.length === 0 || !(botIds instanceof Set) || botIds.size === 0) {
+    return EMPTY_APPROVALS
+  }
+  const byBot = new Map()
+  for (const entry of approvals) {
+    if (!isAnswerableRootExternalApproval(entry) || !botIds.has(entry.botId)) continue
+    const tid = nonEmptyString(entry.externalContext.threadId)
+    if (!tid) continue
+    let set = byBot.get(entry.botId)
+    if (!set) { set = new Set(); byBot.set(entry.botId, set) }
+    set.add(tid)
+  }
+  if (byBot.size === 0) return EMPTY_APPROVALS
+  return [...byBot.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([botId, set]) => [botId, [...set].sort()])
 }
 
 /**

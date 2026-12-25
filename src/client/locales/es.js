@@ -2071,8 +2071,10 @@ export const ES = {
   "Packs": "Paquetes",
   "Main chat": "Chat principal",
   "Read-only external session · Replies go directly to the caller.": "Sesión externa de solo lectura · Las respuestas van directamente al solicitante.",
-  "1 thread →": "Ver 1 hilo →",
-  "View all {count} threads →": "Ver los {count} hilos →",
+  "1 external thread waiting": "1 hilo externo en espera",
+  "{count} external threads waiting": "{count} hilos externos en espera",
+  "1 external thread running…": "1 hilo externo en ejecución…",
+  "{count} external threads running…": "{count} hilos externos en ejecución…",
   "1 pending request": "1 solicitud pendiente",
   "{count} pending requests": "{count} solicitudes pendientes",
 }
