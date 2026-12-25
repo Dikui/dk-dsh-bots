@@ -18,6 +18,7 @@
     "./routes": "./src/routes.js",
     "./runs": "./src/runs.js",
     "./oauth": "./src/oauth.js",
+    "./shortcut": "./src/shortcut.js",
     "./package.json": "./package.json"
   },
   "files": [

@@ -48,6 +48,16 @@ const extractPlaintextToken = (res) => {
 
 const isUserEnabled = user => user?.enabled !== false && user?.enabled !== 0
 
+const defaultUserIdForRequest = (entry, users) => {
+  const needle = String(entry?.applicantName ?? '').trim().toLowerCase()
+  if (!needle) return ''
+  const enabled = (users ?? []).filter(isUserEnabled)
+  const byId = enabled.find(u => String(u.id ?? '').trim().toLowerCase() === needle)
+  if (byId) return byId.id
+  const byName = enabled.find(u => String(u.name ?? '').trim().toLowerCase() === needle)
+  return byName?.id ?? ''
+}
+
 /**
  * Validates the configured public HTTPS base URL for Remote MCP access.
  * Empty string clears the configured URL. Non-HTTPS, malformed URLs, credentials,
@@ -127,7 +137,7 @@ export function formatConnectTemplates(info, { lang } = {}) {
     {
       id: 'ai-prompt',
       label: t('AI onboarding prompt (recommended)'),
-      hint: t('Send to any AI client along with the member credential (or copy the pre-filled version right after creating a token).'),
+      hint: t('Send directly to any AI client for zero-token OAuth or /oauth/device onboarding (same-user clients with a personal PIN auto-approve).'),
       text: String(aiPrompt),
       tall: true,
     },
@@ -152,6 +162,25 @@ async function copyText(text) {
     return true
   }
   return false
+}
+
+function downloadBinaryBase64(filename, base64) {
+  if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL?.createObjectURL !== 'function' || typeof atob !== 'function') {
+    return false
+  }
+  const binary = atob(String(base64 ?? ''))
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  const blob = new Blob([bytes], { type: 'application/octet-stream' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body?.appendChild?.(anchor)
+  anchor.click?.()
+  anchor.remove?.()
+  URL.revokeObjectURL(url)
+  return true
 }
 
 function downloadTextFile(filename, text) {
@@ -279,6 +308,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
 
   const [connectInfo, setConnectInfo] = useState(null)
   const [loadingConnect, setLoadingConnect] = useState(false)
+  const [buildingShortcut, setBuildingShortcut] = useState(false)
 
   const [threads, setThreads] = useState([])
   const [cancellingRun, setCancellingRun] = useState('')
@@ -475,7 +505,9 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setNotice('')
     setRequestBusy(requestId)
     try {
-      const pickedUserId = requestUsers[requestId] ?? ''
+      const pickedUserId = Object.prototype.hasOwnProperty.call(requestUsers, requestId)
+        ? requestUsers[requestId]
+        : defaultUserIdForRequest(reqEntry, users)
       await gatewayResult(actions.edgeAdminAccessRequestApprove({
         requestId,
         botIds,
@@ -494,6 +526,28 @@ export function ExternalAccessPage({ roster, actions, run }) {
       reportFailure(failure)
     } finally {
       setRequestBusy('')
+    }
+  }
+
+  const downloadShortcut = async () => {
+    if (!available || buildingShortcut || typeof actions?.edgeAdminConnectInfo !== 'function') return
+    setBuildingShortcut(true)
+    setError('')
+    try {
+      const urlCheck = validatePublicBaseUrl(publicBaseUrl)
+      const res = await gatewayResult(actions.edgeAdminConnectInfo({
+        ...(selectedUserId ? { userId: selectedUserId } : {}),
+        lang: uiLang,
+        ...(urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {}),
+        buildShortcut: true,
+      }))
+      const shortcut = res?.shortcut
+      if (!shortcut?.base64) throw new Error(t('Gateway did not return a shortcut file.'))
+      downloadBinaryBase64(shortcut.filename || '导入DKBot.shortcut', shortcut.base64)
+    } catch (failure) {
+      reportFailure(failure)
+    } finally {
+      setBuildingShortcut(false)
     }
   }
 
@@ -731,11 +785,14 @@ export function ExternalAccessPage({ roster, actions, run }) {
                 : pendingRequests.map((entry) => {
                     const reqId = entry.requestId ?? entry.request_id ?? ''
                     const selectedBotIds = requestBotIdsOf(reqId)
-                    const pickedUserId = requestUsers[reqId] ?? ''
+                    const pickedUserId = Object.prototype.hasOwnProperty.call(requestUsers, reqId)
+                      ? requestUsers[reqId]
+                      : defaultUserIdForRequest(entry, users)
                     const busy = requestBusy === reqId
                     const metaParts = [
                       entry.clientName || t('MCP Client'),
                       entry.clientIp || '',
+                      entry.hasPendingPin ? t('PIN included') : '',
                     ].filter(Boolean)
                     return h('div', { key: reqId, className: 'bt-set-row bt-bs-row bt-bs-stack bt-ea-req-row', 'data-access-request': reqId },
                       h('div', { className: 'bt-ea-tpl-head' },
@@ -863,7 +920,7 @@ export function ExternalAccessPage({ roster, actions, run }) {
                     onClick: () => setSelectedUserId(user.id),
                   },
                   h('span', { className: 'bt-bs-label' }, user.name || user.id),
-                  h('span', { className: 'bt-set-hint' }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}`)),
+                  h('span', { className: 'bt-set-hint' }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}${user.hasPin ? ` · ${t('PIN set')}` : ''}`)),
                   h('div', { className: 'bt-ea-row-actions' },
                     h('button', {
                       type: 'button',
@@ -966,12 +1023,20 @@ export function ExternalAccessPage({ roster, actions, run }) {
 
           h(SetSection, {
             title: t('Connect templates'),
-            action: h('button', {
-              type: 'button',
-              className: 'bt-soft bt-soft-sm',
-              disabled: !selectedUserId || loadingConnect,
-              onClick: () => void loadConnectInfo(selectedUserId),
-            }, loadingConnect ? t('Loading…') : t('Reload')),
+            action: h('div', { className: 'bt-ea-row-actions' },
+              h('button', {
+                type: 'button',
+                className: 'bt-soft bt-soft-sm',
+                'data-download-shortcut': '',
+                disabled: buildingShortcut || connectInfo?.canSignShortcut === false,
+                onClick: () => void downloadShortcut(),
+              }, buildingShortcut ? t('Building…') : t('Download iOS Shortcut')),
+              h('button', {
+                type: 'button',
+                className: 'bt-soft bt-soft-sm',
+                disabled: !selectedUserId || loadingConnect,
+                onClick: () => void loadConnectInfo(selectedUserId),
+              }, loadingConnect ? t('Loading…') : t('Reload'))),
           },
           !selectedUserId
             ? h(EmptyState, null, t('Select a member to view Remote MCP config templates.'))

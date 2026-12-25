@@ -2,7 +2,7 @@
 // Metadata, RFC 7591 Dynamic Client Registration, PKCE S256) with optional team access
 // passcode and DSH Owner approval queue. Zero external dependencies.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { clientIpOf, generateToken, hashToken } from './auth.js'
+import { clientIpOf, generateToken, hashMemberPin, hashToken, validateMemberPin, verifyMemberPin } from './auth.js'
 
 const PASSCODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]'])
@@ -270,6 +270,9 @@ ${hiddenInputs}
 <label>备注（选填）
 <textarea name="note" maxlength="160" placeholder="说明用途或团队，方便管理员识别">${escapeHtml(note)}</textarea>
 </label>
+<label>个人短口令 / PIN（选填，4–32 位）
+<input name="member_pin" type="password" autocomplete="current-password" minlength="4" maxlength="32" placeholder="首次设置后，你的其他 Agent 与快捷指令凭同名+口令免审直通">
+</label>
 ${passcodeField}
 <button type="submit">申请接入</button>
 </form>
@@ -357,6 +360,8 @@ export function createOAuthHandler({
   requestLimitPerHour = 5,
   passcodeFailureLimit = 5,
   passcodeLockoutMs = 10 * 60_000,
+  pinFailureLimit = 5,
+  pinLockoutMs = 10 * 60_000,
   maxPendingRequests = 20,
   requestTtlMs = 10 * 60_000,
   codeTtlMs = 60_000,
@@ -364,6 +369,7 @@ export function createOAuthHandler({
   const registerBuckets = new Map() // ip -> timestamps[]
   const requestBuckets = new Map() // ip -> timestamps[]
   const passcodeFailures = new Map() // ip -> { timestamps[], lockedUntil }
+  const pinFailures = new Map() // key -> { timestamps[], lockedUntil }
 
   const resolveBaseUrl = (req) => {
     const configured = getPublicBaseUrl()
@@ -426,6 +432,76 @@ export function createOAuthHandler({
     }
   }
 
+  const checkKeyLocked = (map, key, lockoutMs, ts) => {
+    const entry = map.get(key)
+    if (!entry) return 0
+    if (entry.lockedUntil > ts) return Math.ceil((entry.lockedUntil - ts) / 1000)
+    entry.timestamps = entry.timestamps.filter(t => ts - t < lockoutMs)
+    if (entry.timestamps.length === 0) map.delete(key)
+    return 0
+  }
+
+  const recordKeyFailure = (map, key, limit, lockoutMs, ts) => {
+    let entry = map.get(key)
+    if (!entry) {
+      entry = { timestamps: [], lockedUntil: 0 }
+      map.set(key, entry)
+    }
+    entry.timestamps = entry.timestamps.filter(t => ts - t < lockoutMs)
+    entry.timestamps.push(ts)
+    if (entry.timestamps.length >= limit) {
+      entry.lockedUntil = ts + lockoutMs
+    }
+  }
+
+  const issueTokenRecord = ({ label }) => {
+    const { raw, tokenHash, tokenPrefix } = generateToken()
+    return {
+      id: `tok_${randomUUID().slice(0, 8)}`,
+      label,
+      raw,
+      tokenHash,
+      tokenPrefix,
+    }
+  }
+
+  const evaluateMemberPin = ({ applicantName, rawPin, ip, ts }) => {
+    const rawStr = rawPin === undefined || rawPin === null ? '' : String(rawPin).trim()
+    if (!rawStr) return { outcome: 'queue', pendingPin: null }
+    let cleanPin
+    try {
+      cleanPin = validateMemberPin(rawStr)
+    } catch {
+      return { outcome: 'invalid_format', message: '个人短口令需为 4–32 位非空白可见字符。' }
+    }
+    const ipKey = `ip:${ip}`
+    const found = store.findUserForPinLookup(applicantName)
+    if (found && found.user.hasPin) {
+      const userKey = `user:${found.user.id}`
+      const retryAfter = Math.max(
+        checkKeyLocked(pinFailures, ipKey, pinLockoutMs, ts),
+        checkKeyLocked(pinFailures, userKey, pinLockoutMs, ts),
+      )
+      if (retryAfter > 0) return { outcome: 'locked', retryAfter }
+      if (!verifyMemberPin(cleanPin, found.pinSalt, found.pinHash)) {
+        recordKeyFailure(pinFailures, ipKey, pinFailureLimit, pinLockoutMs, ts)
+        recordKeyFailure(pinFailures, userKey, pinFailureLimit, pinLockoutMs, ts)
+        return {
+          outcome: 'wrong_pin',
+          message: '个人短口令（PIN）不正确；若忘记口令请留空该项提交由中台管理员重新审批。',
+        }
+      }
+      pinFailures.delete(ipKey)
+      pinFailures.delete(userKey)
+      const botIds = store.listGrantedBotIds(found.user.id)
+      if (botIds.length > 0) return { outcome: 'auto_approve', user: found.user, botIds }
+      return { outcome: 'queue', pendingPin: null }
+    }
+    const ipRetry = checkKeyLocked(pinFailures, ipKey, pinLockoutMs, ts)
+    if (ipRetry > 0) return { outcome: 'locked', retryAfter: ipRetry }
+    return { outcome: 'queue', pendingPin: hashMemberPin(cleanPin) }
+  }
+
   const isAllowedResource = (rawResource, base) => {
     if (rawResource === undefined || rawResource === null || rawResource === '') return true
     if (typeof rawResource !== 'string') return false
@@ -458,6 +534,7 @@ export function createOAuthHandler({
       authorization_endpoint: `${base}/oauth/authorize`,
       token_endpoint: `${base}/oauth/token`,
       registration_endpoint: `${base}/oauth/register`,
+      device_authorization_endpoint: `${base}/oauth/device`,
       response_types_supported: ['code'],
       grant_types_supported: ['authorization_code'],
       code_challenge_methods_supported: ['S256'],
@@ -673,6 +750,77 @@ export function createOAuthHandler({
       passcodeFailures.delete(ip)
     }
 
+    const pinRes = evaluateMemberPin({ applicantName, rawPin: form.member_pin, ip, ts })
+    if (pinRes.outcome === 'invalid_format') {
+      return sendHtml(res, 400, renderRequestForm({
+        clientName: check.client.clientName,
+        requirePasscode,
+        csrfToken: cookieCsrf,
+        hiddenParams,
+        applicantName,
+        note,
+        errorMsg: pinRes.message,
+      }))
+    }
+    if (pinRes.outcome === 'locked') {
+      return sendHtml(
+        res,
+        429,
+        renderErrorPage('尝试次数过多', '个人短口令错误次数过多，请稍后再试。'),
+        { 'retry-after': String(pinRes.retryAfter) },
+      )
+    }
+    if (pinRes.outcome === 'wrong_pin') {
+      return sendHtml(res, 403, renderRequestForm({
+        clientName: check.client.clientName,
+        requirePasscode,
+        csrfToken: cookieCsrf,
+        hiddenParams,
+        applicantName,
+        note,
+        errorMsg: pinRes.message,
+      }))
+    }
+    if (pinRes.outcome === 'auto_approve') {
+      const requestId = `req_${randomBytes(12).toString('hex')}`
+      const pollSecret = randomBytes(24).toString('hex')
+      const rawCode = `dko_code_${randomBytes(24).toString('hex')}`
+      store.touchOAuthClient(check.client.clientId, ts)
+      store.createOAuthRequest({
+        requestId,
+        clientId: check.client.clientId,
+        clientName: check.client.clientName,
+        redirectUri: check.redirectUri,
+        state: check.state || null,
+        codeChallenge: check.codeChallenge,
+        scope: check.scope,
+        resource: check.resource,
+        applicantName,
+        note,
+        clientIp: ip,
+        pollSecretHash: hashToken(pollSecret),
+        nowMs: ts,
+        expiresAt: ts + requestTtlMs,
+      })
+      store.approveOAuthRequest({ requestId, userId: pinRes.user.id, botIds: pinRes.botIds, nowMs: ts })
+      const issued = store.issueOAuthCode({
+        requestId,
+        pollSecretHash: hashToken(pollSecret),
+        codeHash: hashToken(rawCode),
+        codeExpiresAt: ts + codeTtlMs,
+        nowMs: ts,
+      })
+      if (!issued.ok || issued.status !== 'approved') {
+        return sendHtml(res, 500, renderErrorPage('授权失败', '无法签发授权码，请重试。'))
+      }
+      const redirectUrl = new URL(issued.redirectUri)
+      redirectUrl.searchParams.set('code', rawCode)
+      if (issued.state) redirectUrl.searchParams.set('state', issued.state)
+      res.writeHead(303, { ...SECURITY_HTML_HEADERS, location: redirectUrl.toString() })
+      res.end()
+      return 303
+    }
+
     store.expireOAuthRequests(ts)
     if (store.countPendingOAuthRequests(ts) >= maxPendingRequests) {
       return sendHtml(
@@ -702,6 +850,8 @@ export function createOAuthHandler({
       redirectUri: check.redirectUri,
       state: check.state || null,
       codeChallenge: check.codeChallenge,
+      pendingPinSalt: pinRes.pendingPin?.pinSalt ?? null,
+      pendingPinHash: pinRes.pendingPin?.pinHash ?? null,
       scope: check.scope,
       resource: check.resource,
       applicantName,
@@ -785,16 +935,7 @@ export function createOAuthHandler({
       redirectUri,
       verifyPkceFn: challenge => verifyPkceS256(codeVerifier, challenge),
       nowMs: now(),
-      issueTokenFn: ({ label }) => {
-        const { raw, tokenHash, tokenPrefix } = generateToken()
-        return {
-          id: `tok_${randomUUID().slice(0, 8)}`,
-          label,
-          raw,
-          tokenHash,
-          tokenPrefix,
-        }
-      },
+      issueTokenFn: issueTokenRecord,
     })
     if (!result.ok) {
       return sendJson(res, 400, { error: result.error ?? 'invalid_grant', error_description: result.message ?? 'Invalid authorization code.' })
@@ -803,6 +944,156 @@ export function createOAuthHandler({
       access_token: result.accessToken,
       token_type: 'Bearer',
       scope: result.scope,
+    })
+  }
+
+  const deviceAuthorize = async (req, res) => {
+    if (!requireBaseUrl(req, res)) return 503
+    const ts = now()
+    const ip = clientIpOf(req, { trustedProxy })
+    let body
+    try {
+      body = await parseJsonOrForm(req)
+    } catch (err) {
+      return sendJson(res, err?.status ?? 400, { status: 'error', error: 'invalid_request', error_description: err?.message ?? 'Invalid request body.' })
+    }
+    if (!body) {
+      return sendJson(res, 400, { status: 'error', error: 'invalid_request', error_description: 'Invalid JSON request body.' })
+    }
+    const applicantName = typeof body.applicant_name === 'string'
+      ? body.applicant_name.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
+      : ''
+    if (!applicantName) {
+      return sendJson(res, 400, { status: 'error', error: 'invalid_request', error_description: 'applicant_name is required.' })
+    }
+    const clientName = typeof body.client_name === 'string' && body.client_name.trim() !== ''
+      ? body.client_name.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, 80)
+      : 'iOS Shortcut'
+    const note = typeof body.note === 'string'
+      ? body.note.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 160)
+      : ''
+    const configuredPasscode = getAccessPasscode()
+    if (configuredPasscode) {
+      const retryAfter = checkPasscodeLocked(ip, ts)
+      if (retryAfter > 0) {
+        return sendJson(res, 429, { status: 'error', error: 'too_many_requests', error_description: '准入短口令错误次数过多，请稍后再试。' }, { 'retry-after': String(retryAfter) })
+      }
+      const submittedPasscode = typeof body.passcode === 'string' ? body.passcode.trim() : ''
+      if (!submittedPasscode || !sha256Equal(submittedPasscode, configuredPasscode)) {
+        recordPasscodeFailure(ip, ts)
+        return sendJson(res, 403, { status: 'error', error: 'invalid_passcode', error_description: '准入短口令不正确，请向管理员核对后重试。' })
+      }
+      passcodeFailures.delete(ip)
+    }
+
+    const pinRes = evaluateMemberPin({ applicantName, rawPin: body.member_pin, ip, ts })
+    if (pinRes.outcome === 'invalid_format') {
+      return sendJson(res, 400, { status: 'error', error: 'invalid_pin', error_description: pinRes.message })
+    }
+    if (pinRes.outcome === 'locked') {
+      return sendJson(res, 429, { status: 'error', error: 'too_many_requests', error_description: '个人短口令错误次数过多，请稍后再试。' }, { 'retry-after': String(pinRes.retryAfter) })
+    }
+    if (pinRes.outcome === 'wrong_pin') {
+      return sendJson(res, 403, { status: 'error', error: 'invalid_pin', error_description: pinRes.message })
+    }
+    if (pinRes.outcome === 'auto_approve') {
+      const requestId = `req_${randomBytes(12).toString('hex')}`
+      const pollSecret = randomBytes(24).toString('hex')
+      store.createOAuthRequest({
+        requestId,
+        flowType: 'device',
+        clientName,
+        applicantName,
+        note,
+        clientIp: ip,
+        pollSecretHash: hashToken(pollSecret),
+        nowMs: ts,
+        expiresAt: ts + requestTtlMs,
+      })
+      store.approveOAuthRequest({ requestId, userId: pinRes.user.id, botIds: pinRes.botIds, nowMs: ts })
+      const result = store.claimDeviceToken({
+        requestId,
+        pollSecretHash: hashToken(pollSecret),
+        nowMs: ts,
+        issueTokenFn: issueTokenRecord,
+      })
+      if (!result.ok || result.status !== 'approved') {
+        return sendJson(res, 500, { status: 'error', error: 'server_error', error_description: 'Failed to issue device token.' })
+      }
+      return sendJson(res, 200, {
+        status: 'approved',
+        user_id: pinRes.user.id,
+        token_type: 'Bearer',
+        scope: result.scope,
+        access_token: result.accessToken,
+      })
+    }
+
+    store.expireOAuthRequests(ts)
+    if (store.countPendingOAuthRequests(ts) >= maxPendingRequests) {
+      return sendJson(res, 429, { status: 'error', error: 'too_many_requests', error_description: '当前待审批申请较多，请稍后再试。' }, { 'retry-after': '60' })
+    }
+    if (!checkHourlyLimit(requestBuckets, ip, requestLimitPerHour, ts)) {
+      return sendJson(res, 429, { status: 'error', error: 'too_many_requests', error_description: '同一网络每小时申请次数已达上限，请稍后再试。' }, { 'retry-after': '3600' })
+    }
+    const requestId = `req_${randomBytes(12).toString('hex')}`
+    const pollSecret = randomBytes(24).toString('hex')
+    store.createOAuthRequest({
+      requestId,
+      flowType: 'device',
+      clientName,
+      pendingPinSalt: pinRes.pendingPin?.pinSalt ?? null,
+      pendingPinHash: pinRes.pendingPin?.pinHash ?? null,
+      applicantName,
+      note,
+      clientIp: ip,
+      pollSecretHash: hashToken(pollSecret),
+      nowMs: ts,
+      expiresAt: ts + requestTtlMs,
+    })
+    return sendJson(res, 200, {
+      status: 'pending',
+      request_id: requestId,
+      poll_secret: pollSecret,
+      poll_interval_sec: 2,
+      expires_in: Math.ceil(requestTtlMs / 1000),
+    })
+  }
+
+  const devicePoll = async (req, res) => {
+    let body
+    try {
+      body = await parseJsonOrForm(req)
+    } catch (err) {
+      return sendJson(res, err?.status ?? 400, { status: 'error', error: 'invalid_request', error_description: err?.message ?? 'Invalid body.' })
+    }
+    const requestId = typeof body?.request_id === 'string' ? body.request_id.trim() : ''
+    const pollSecret = typeof body?.poll_secret === 'string' ? body.poll_secret.trim() : ''
+    if (!requestId || !pollSecret) {
+      return sendJson(res, 400, { status: 'error', error: 'invalid_request', error_description: 'request_id and poll_secret are required.' })
+    }
+    const result = store.claimDeviceToken({
+      requestId,
+      pollSecretHash: hashToken(pollSecret),
+      nowMs: now(),
+      issueTokenFn: issueTokenRecord,
+    })
+    if (!result.ok) {
+      return sendJson(res, result.status ?? 401, { status: 'error', error: 'unauthorized', error_description: 'Invalid poll credentials.' })
+    }
+    if (result.status === 'approved') {
+      return sendJson(res, 200, {
+        status: 'approved',
+        user_id: result.userId,
+        token_type: 'Bearer',
+        scope: result.scope,
+        access_token: result.accessToken,
+      })
+    }
+    return sendJson(res, 200, {
+      status: result.status,
+      ...(result.expiresIn !== undefined ? { expires_in: result.expiresIn } : {}),
+      ...(result.reason ? { reason: result.reason } : {}),
     })
   }
 
@@ -815,5 +1106,7 @@ export function createOAuthHandler({
     authorizePost,
     pollStatus,
     tokenExchange,
+    deviceAuthorize,
+    devicePoll,
   }
 }

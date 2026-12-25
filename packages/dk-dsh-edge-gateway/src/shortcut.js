@@ -1,0 +1,1042 @@
+// Pure Node.js generator for the zero-token Apple Shortcut (导入DKBot.shortcut).
+// Produces the exact 77-action Share Sheet workflow that pairs via POST /oauth/device
+// (supporting personal member_pin auto-approval and iCloud Drive/Shortcuts token sync),
+// dynamically lists available Bots via MCP list_bots, and sends via send_message.
+// Zero external dependencies; contains zero credentials.
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { normalizeConnectBaseUrl } from './connect-templates.js'
+
+const PLIST_REAL_TAG = Symbol('plist-real')
+
+const SHORTCUTS_DIR_PARAM = {
+  displayName: 'Shortcuts',
+  fileLocation: {
+    WFFileLocationType: 'Shortcuts',
+    relativeSubpath: '',
+  },
+  filename: 'Documents',
+}
+
+function plistReal(value) {
+  return { [PLIST_REAL_TAG]: Number(value) }
+}
+
+function plainTokenStr(text) {
+  return {
+    Value: { string: String(text) },
+    WFSerializationType: 'WFTextTokenString',
+  }
+}
+
+function varTokenStr(prefix, attachment, suffix = '') {
+  const offset = prefix.length
+  return {
+    Value: {
+      string: `${prefix}\ufffc${suffix}`,
+      attachmentsByRange: { [`{${offset}, 1}`]: attachment },
+    },
+    WFSerializationType: 'WFTextTokenString',
+  }
+}
+
+function multiTokenStr(parts) {
+  let text = ''
+  const attachments = {}
+  let offset = 0
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      text += part
+      offset += part.length
+    } else {
+      text += '\ufffc'
+      attachments[`{${offset}, 1}`] = part
+      offset += 1
+    }
+  }
+  const value = { string: text }
+  if (Object.keys(attachments).length > 0) value.attachmentsByRange = attachments
+  return { Value: value, WFSerializationType: 'WFTextTokenString' }
+}
+
+function actionOutputAtt(uuid, name) {
+  return { OutputUUID: uuid, Type: 'ActionOutput', OutputName: name }
+}
+
+function variableAtt(varName) {
+  return { VariableName: varName, Type: 'Variable' }
+}
+
+function attachmentParam(att) {
+  return { Value: att, WFSerializationType: 'WFTextTokenAttachment' }
+}
+
+function dictFieldValue(items) {
+  return {
+    Value: { WFDictionaryFieldValueItems: items },
+    WFSerializationType: 'WFDictionaryFieldValue',
+  }
+}
+
+function dictItem(itemType, key, value) {
+  return {
+    WFItemType: itemType,
+    WFKey: plainTokenStr(key),
+    WFValue: value,
+  }
+}
+
+function condParam(outputUuid, outputName, op, numVal) {
+  return {
+    Value: {
+      WFActionParameterFilterPrefix: 1,
+      WFContentPredicateBoundedDate: false,
+      WFActionParameterFilterTemplates: [
+        {
+          WFCondition: op,
+          WFNumberValue: String(numVal),
+          WFInput: {
+            Type: 'Variable',
+            Variable: attachmentParam(actionOutputAtt(outputUuid, outputName)),
+          },
+        },
+      ],
+    },
+    WFSerializationType: 'WFContentPredicateTableTemplate',
+  }
+}
+
+function jsonHeaders() {
+  return dictFieldValue([
+    dictItem(0, 'Content-Type', plainTokenStr('application/json')),
+    dictItem(0, 'Accept', plainTokenStr('application/json')),
+  ])
+}
+
+function mcpHeaders(tokenVarName) {
+  return dictFieldValue([
+    dictItem(0, 'Content-Type', plainTokenStr('application/json')),
+    dictItem(0, 'Accept', plainTokenStr('application/json')),
+    dictItem(0, 'MCP-Protocol-Version', plainTokenStr('2025-11-25')),
+    dictItem(0, 'Authorization', varTokenStr('Bearer ', variableAtt(tokenVarName))),
+  ])
+}
+
+function uid(n) {
+  return `40000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+}
+
+function gid(n) {
+  return `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+}
+
+export function canSignShortcut() {
+  return process.platform === 'darwin' && existsSync('/usr/bin/shortcuts')
+}
+
+export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
+  const { publicBaseUrl: baseUrl } = normalizeConnectBaseUrl(publicBaseUrl)
+
+  const U_BASE = uid(1)
+  const U_SHARED = uid(2)
+  const U_FILE = uid(3)
+  const U_FILE_TXT = uid(4)
+  const U_TOK_LEN0 = uid(5)
+  const U_DEV_NAME = uid(6)
+  const U_ASK_NAME = uid(7)
+  const U_ASK_PIN = uid(8)
+  const U_DEV_HTTP = uid(9)
+  const U_DIRECT_TOK = uid(10)
+  const U_DIRECT_TXT = uid(11)
+  const U_DIRECT_LEN = uid(12)
+  const U_SAVE_DIRECT = uid(13)
+  const U_REQ_ID = uid(14)
+  const U_POLL_SEC = uid(15)
+  const U_REQ_TXT = uid(16)
+  const U_REQ_LEN = uid(17)
+  const U_POLL_NOTIFY = uid(18)
+  const U_CUR_TXT = uid(19)
+  const U_CUR_LEN = uid(20)
+  const U_DELAY = uid(21)
+  const U_POLL_HTTP = uid(22)
+  const U_POLL_TOK = uid(23)
+  const U_POLL_TOK_TXT = uid(24)
+  const U_POLL_TOK_LEN = uid(25)
+  const U_SAVE_POLL = uid(26)
+  const U_END_POLL_TOK = uid(27)
+  const U_END_CUR_CHK = uid(28)
+  const U_END_REPEAT = uid(29)
+  const U_END_REQ_CHK = uid(30)
+  const U_END_DIRECT = uid(31)
+  const U_END_NEED_AUTH = uid(32)
+  const U_FINAL_TXT = uid(33)
+  const U_FINAL_LEN = uid(34)
+  const U_FAIL_NOTIFY = uid(35)
+  const U_END_FINAL_CHK = uid(36)
+
+  const U_LIST_HTTP = uid(37)
+  const U_RES = uid(38)
+  const U_SC = uid(39)
+  const U_BOTS = uid(40)
+  const U_COUNT = uid(41)
+  const U_ZERO_NOTIFY = uid(42)
+  const U_ZERO_END = uid(43)
+  const U_EMPTY_DICT = uid(44)
+  const U_ITEM_NAME = uid(45)
+  const U_ITEM_ID = uid(46)
+  const U_UPDATED_DICT = uid(47)
+  const U_LOOP_END = uid(48)
+  const U_ALL_NAMES = uid(49)
+  const U_CHOSEN_MULTI = uid(50)
+  const U_CHOSEN_SINGLE = uid(51)
+  const U_PICK_END = uid(52)
+  const U_TARGET_ID = uid(53)
+  const U_TS = uid(54)
+  const U_SEND_HTTP = uid(55)
+  const U_NOTIFY = uid(56)
+
+  const G_NEED_AUTH = gid(1)
+  const G_DIRECT = gid(2)
+  const G_REQ_CHK = gid(3)
+  const G_REPEAT = gid(4)
+  const G_CUR_CHK = gid(5)
+  const G_POLL_TOK = gid(6)
+  const G_FINAL_CHK = gid(7)
+  const G_ZERO = gid(8)
+  const G_LOOP = gid(9)
+  const G_PICK = gid(10)
+
+  const baseAtt = actionOutputAtt(U_BASE, '服务地址')
+  const sharedAtt = actionOutputAtt(U_SHARED, '分享内容')
+
+  const actions = [
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_BASE,
+        CustomOutputName: '服务地址',
+        WFTextActionText: baseUrl,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_SHARED,
+        CustomOutputName: '分享内容',
+        WFTextActionText: varTokenStr('', { Type: 'ExtensionInput' }),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.documentpicker.open',
+      WFWorkflowActionParameters: {
+        UUID: U_FILE,
+        WFFileErrorIfNotFound: false,
+        WFGetFolderContents: false,
+        WFFile: SHORTCUTS_DIR_PARAM,
+        WFGetFilePath: 'dk-bots-token.txt',
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_FILE_TXT,
+        WFTextActionText: varTokenStr('', actionOutputAtt(U_FILE, 'File')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'SavedToken',
+        WFInput: attachmentParam(actionOutputAtt(U_FILE_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_TOK_LEN0,
+        CustomOutputName: '凭证长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(variableAtt('SavedToken')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_NEED_AUTH,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_TOK_LEN0, '凭证长度', 0, '10'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getdevicedetails',
+      WFWorkflowActionParameters: {
+        UUID: U_DEV_NAME,
+        WFDeviceDetail: 'Device Name',
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.ask',
+      WFWorkflowActionParameters: {
+        UUID: U_ASK_NAME,
+        CustomOutputName: 'ApplicantName',
+        WFAskActionPrompt: '首次连接 DKBot：请输入你的用户名（如 alice）',
+        WFInputType: 'Text',
+        WFAllowsMultilineText: false,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.ask',
+      WFWorkflowActionParameters: {
+        UUID: U_ASK_PIN,
+        CustomOutputName: 'MemberPin',
+        WFAskActionPrompt: '个人短口令 PIN（4位以上：首次可自设，已有口令免审直通；留空则等中台批准）',
+        WFInputType: 'Text',
+        WFAllowsMultilineText: false,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.downloadurl',
+      WFWorkflowActionParameters: {
+        UUID: U_DEV_HTTP,
+        CustomOutputName: '配对响应',
+        WFURL: varTokenStr('', baseAtt, '/oauth/device'),
+        WFHTTPMethod: 'POST',
+        ShowHeaders: true,
+        WFHTTPHeaders: jsonHeaders(),
+        WFHTTPBodyType: 'JSON',
+        WFJSONValues: dictFieldValue([
+          dictItem(0, 'applicant_name', varTokenStr('', actionOutputAtt(U_ASK_NAME, 'ApplicantName'))),
+          dictItem(0, 'member_pin', varTokenStr('', actionOutputAtt(U_ASK_PIN, 'MemberPin'))),
+          dictItem(0, 'client_name', multiTokenStr(['Shortcut (', actionOutputAtt(U_DEV_NAME, 'Device Name'), ')'])),
+        ]),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_DIRECT_TOK,
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'access_token',
+        WFInput: attachmentParam(actionOutputAtt(U_DEV_HTTP, '配对响应')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_DIRECT_TXT,
+        WFTextActionText: varTokenStr('', actionOutputAtt(U_DIRECT_TOK, 'Dictionary Value')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_DIRECT_LEN,
+        CustomOutputName: '直通凭证长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_DIRECT_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_DIRECT,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_DIRECT_LEN, '直通凭证长度', 2, '10'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.documentpicker.save',
+      WFWorkflowActionParameters: {
+        UUID: U_SAVE_DIRECT,
+        WFInput: attachmentParam(actionOutputAtt(U_DIRECT_TXT, 'Text')),
+        WFFolder: SHORTCUTS_DIR_PARAM,
+        WFAskWhereToSave: false,
+        WFFileDestinationPath: 'dk-bots-token.txt',
+        WFSaveFileOverwrite: true,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'SavedToken',
+        WFInput: attachmentParam(actionOutputAtt(U_DIRECT_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_DIRECT,
+        WFControlFlowMode: 1,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_REQ_ID,
+        CustomOutputName: 'RequestId',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'request_id',
+        WFInput: attachmentParam(actionOutputAtt(U_DEV_HTTP, '配对响应')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_POLL_SEC,
+        CustomOutputName: 'PollSecret',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'poll_secret',
+        WFInput: attachmentParam(actionOutputAtt(U_DEV_HTTP, '配对响应')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_REQ_TXT,
+        WFTextActionText: varTokenStr('', actionOutputAtt(U_REQ_ID, 'RequestId')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_REQ_LEN,
+        CustomOutputName: '申请ID长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_REQ_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_REQ_CHK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_REQ_LEN, '申请ID长度', 2, '3'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.notification',
+      WFWorkflowActionParameters: {
+        UUID: U_POLL_NOTIFY,
+        WFNotificationActionTitle: '已向中台提交接入申请',
+        WFNotificationActionBody: '请在 60 秒内于中台「设置 → 对外访问」点击批准',
+        WFNotificationActionSound: false,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.repeat.count',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_REPEAT,
+        WFControlFlowMode: 0,
+        WFRepeatCount: plistReal(30),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_CUR_TXT,
+        WFTextActionText: varTokenStr('', variableAtt('SavedToken')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_CUR_LEN,
+        CustomOutputName: '当前凭证长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_CUR_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_CUR_CHK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_CUR_LEN, '当前凭证长度', 0, '10'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.delay',
+      WFWorkflowActionParameters: {
+        UUID: U_DELAY,
+        WFDelayTime: plistReal(2),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.downloadurl',
+      WFWorkflowActionParameters: {
+        UUID: U_POLL_HTTP,
+        CustomOutputName: '轮询响应',
+        WFURL: varTokenStr('', baseAtt, '/oauth/device/poll'),
+        WFHTTPMethod: 'POST',
+        ShowHeaders: true,
+        WFHTTPHeaders: jsonHeaders(),
+        WFHTTPBodyType: 'JSON',
+        WFJSONValues: dictFieldValue([
+          dictItem(0, 'request_id', varTokenStr('', actionOutputAtt(U_REQ_ID, 'RequestId'))),
+          dictItem(0, 'poll_secret', varTokenStr('', actionOutputAtt(U_POLL_SEC, 'PollSecret'))),
+        ]),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_POLL_TOK,
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'access_token',
+        WFInput: attachmentParam(actionOutputAtt(U_POLL_HTTP, '轮询响应')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_POLL_TOK_TXT,
+        WFTextActionText: varTokenStr('', actionOutputAtt(U_POLL_TOK, 'Dictionary Value')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_POLL_TOK_LEN,
+        CustomOutputName: '轮询凭证长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_POLL_TOK_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_POLL_TOK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_POLL_TOK_LEN, '轮询凭证长度', 2, '10'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.documentpicker.save',
+      WFWorkflowActionParameters: {
+        UUID: U_SAVE_POLL,
+        WFInput: attachmentParam(actionOutputAtt(U_POLL_TOK_TXT, 'Text')),
+        WFFolder: SHORTCUTS_DIR_PARAM,
+        WFAskWhereToSave: false,
+        WFFileDestinationPath: 'dk-bots-token.txt',
+        WFSaveFileOverwrite: true,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'SavedToken',
+        WFInput: attachmentParam(actionOutputAtt(U_POLL_TOK_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_POLL_TOK,
+        WFControlFlowMode: 2,
+        UUID: U_END_POLL_TOK,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_CUR_CHK,
+        WFControlFlowMode: 2,
+        UUID: U_END_CUR_CHK,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.repeat.count',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_REPEAT,
+        WFControlFlowMode: 2,
+        UUID: U_END_REPEAT,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_REQ_CHK,
+        WFControlFlowMode: 2,
+        UUID: U_END_REQ_CHK,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_DIRECT,
+        WFControlFlowMode: 2,
+        UUID: U_END_DIRECT,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_NEED_AUTH,
+        WFControlFlowMode: 2,
+        UUID: U_END_NEED_AUTH,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
+      WFWorkflowActionParameters: {
+        UUID: U_FINAL_TXT,
+        WFTextActionText: varTokenStr('', variableAtt('SavedToken')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_FINAL_LEN,
+        CustomOutputName: '最终凭证长度',
+        WFCountType: 'Characters',
+        Input: attachmentParam(actionOutputAtt(U_FINAL_TXT, 'Text')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_FINAL_CHK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_FINAL_LEN, '最终凭证长度', 0, '10'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.notification',
+      WFWorkflowActionParameters: {
+        UUID: U_FAIL_NOTIFY,
+        WFNotificationActionTitle: '导入DKBot：接入未通过',
+        WFNotificationActionBody: '口令不正确或中台尚未批准，批准后重新分享即可',
+        WFNotificationActionSound: false,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.exit',
+      WFWorkflowActionParameters: {},
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_FINAL_CHK,
+        WFControlFlowMode: 2,
+        UUID: U_END_FINAL_CHK,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.downloadurl',
+      WFWorkflowActionParameters: {
+        UUID: U_LIST_HTTP,
+        CustomOutputName: '列表响应',
+        WFURL: varTokenStr('', baseAtt, '/mcp'),
+        WFHTTPMethod: 'POST',
+        ShowHeaders: true,
+        WFHTTPHeaders: mcpHeaders('SavedToken'),
+        WFHTTPBodyType: 'JSON',
+        WFJSONValues: dictFieldValue([
+          dictItem(0, 'jsonrpc', plainTokenStr('2.0')),
+          dictItem(3, 'id', plainTokenStr('1')),
+          dictItem(0, 'method', plainTokenStr('tools/call')),
+          dictItem(1, 'params', dictFieldValue([
+            dictItem(0, 'name', plainTokenStr('list_bots')),
+            dictItem(1, 'arguments', dictFieldValue([])),
+          ])),
+        ]),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_RES,
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'result',
+        WFInput: attachmentParam(actionOutputAtt(U_LIST_HTTP, '列表响应')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_SC,
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'structuredContent',
+        WFInput: attachmentParam(actionOutputAtt(U_RES, 'Dictionary Value')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_BOTS,
+        CustomOutputName: '可用Bot列表',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'bots',
+        WFInput: attachmentParam(actionOutputAtt(U_SC, 'Dictionary Value')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.count',
+      WFWorkflowActionParameters: {
+        UUID: U_COUNT,
+        CustomOutputName: '入口数量',
+        WFCountType: 'Items',
+        Input: attachmentParam(actionOutputAtt(U_BOTS, '可用Bot列表')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_ZERO,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_COUNT, '入口数量', 0, '1'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.notification',
+      WFWorkflowActionParameters: {
+        UUID: U_ZERO_NOTIFY,
+        WFNotificationActionTitle: '导入DKBot：暂无可用入口',
+        WFNotificationActionBody: '请检查网络、授权，或删除 iCloud/Shortcuts/dk-bots-token.txt 后重新配对',
+        WFNotificationActionSound: false,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.exit',
+      WFWorkflowActionParameters: {},
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_ZERO,
+        WFControlFlowMode: 2,
+        UUID: U_ZERO_END,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.dictionary',
+      WFWorkflowActionParameters: {
+        UUID: U_EMPTY_DICT,
+        WFItems: dictFieldValue([]),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'BotMap',
+        WFInput: attachmentParam(actionOutputAtt(U_EMPTY_DICT, 'Dictionary')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.repeat.each',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_LOOP,
+        WFControlFlowMode: 0,
+        WFInput: attachmentParam(actionOutputAtt(U_BOTS, '可用Bot列表')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_ITEM_NAME,
+        CustomOutputName: '当前Bot名',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'name',
+        WFInput: attachmentParam(variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_ITEM_ID,
+        CustomOutputName: '当前BotID',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: 'id',
+        WFInput: attachmentParam(variableAtt('Repeat Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_UPDATED_DICT,
+        WFDictionary: attachmentParam(variableAtt('BotMap')),
+        WFDictionaryKey: varTokenStr('', actionOutputAtt(U_ITEM_NAME, '当前Bot名')),
+        WFDictionaryValue: varTokenStr('', actionOutputAtt(U_ITEM_ID, '当前BotID')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'BotMap',
+        WFInput: attachmentParam(actionOutputAtt(U_UPDATED_DICT, 'Dictionary')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.repeat.each',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_LOOP,
+        WFControlFlowMode: 2,
+        UUID: U_LOOP_END,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_ALL_NAMES,
+        CustomOutputName: '全部入口名',
+        WFGetDictionaryValueType: 'All Keys',
+        WFInput: attachmentParam(variableAtt('BotMap')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_PICK,
+        WFControlFlowMode: 0,
+        WFConditions: condParam(U_COUNT, '入口数量', 2, '1'),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.choosefromlist',
+      WFWorkflowActionParameters: {
+        UUID: U_CHOSEN_MULTI,
+        WFChooseFromListActionPrompt: '导入到哪个 DKBot？',
+        WFChooseFromListActionSelectMultiple: false,
+        WFInput: attachmentParam(actionOutputAtt(U_ALL_NAMES, '全部入口名')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'SelectedBotName',
+        WFInput: attachmentParam(actionOutputAtt(U_CHOSEN_MULTI, 'Selected Item')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_PICK,
+        WFControlFlowMode: 1,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getitemfromlist',
+      WFWorkflowActionParameters: {
+        UUID: U_CHOSEN_SINGLE,
+        WFItemSpecifier: 'First Item',
+        WFInput: attachmentParam(actionOutputAtt(U_ALL_NAMES, '全部入口名')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.setvariable',
+      WFWorkflowActionParameters: {
+        WFVariableName: 'SelectedBotName',
+        WFInput: attachmentParam(actionOutputAtt(U_CHOSEN_SINGLE, 'Item from List')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.conditional',
+      WFWorkflowActionParameters: {
+        GroupingIdentifier: G_PICK,
+        WFControlFlowMode: 2,
+        UUID: U_PICK_END,
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getvalueforkey',
+      WFWorkflowActionParameters: {
+        UUID: U_TARGET_ID,
+        CustomOutputName: '目标SessionID',
+        WFGetDictionaryValueType: 'Value',
+        WFDictionaryKey: varTokenStr('', variableAtt('SelectedBotName')),
+        WFInput: attachmentParam(variableAtt('BotMap')),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.format.date',
+      WFWorkflowActionParameters: {
+        UUID: U_TS,
+        CustomOutputName: '时间戳',
+        WFDate: varTokenStr('', { Type: 'CurrentDate' }),
+        WFDateFormatStyle: 'Custom',
+        WFDateFormat: 'yyyyMMddHHmmss',
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.downloadurl',
+      WFWorkflowActionParameters: {
+        UUID: U_SEND_HTTP,
+        CustomOutputName: '发送响应',
+        WFURL: varTokenStr('', baseAtt, '/mcp'),
+        WFHTTPMethod: 'POST',
+        ShowHeaders: true,
+        WFHTTPHeaders: mcpHeaders('SavedToken'),
+        WFHTTPBodyType: 'JSON',
+        WFJSONValues: dictFieldValue([
+          dictItem(0, 'jsonrpc', plainTokenStr('2.0')),
+          dictItem(3, 'id', plainTokenStr('2')),
+          dictItem(0, 'method', plainTokenStr('tools/call')),
+          dictItem(1, 'params', dictFieldValue([
+            dictItem(0, 'name', plainTokenStr('send_message')),
+            dictItem(1, 'arguments', dictFieldValue([
+              dictItem(0, 'bot', varTokenStr('', actionOutputAtt(U_TARGET_ID, '目标SessionID'))),
+              dictItem(0, 'thread_key', varTokenStr('ios-', actionOutputAtt(U_TS, '时间戳'))),
+              dictItem(3, 'wait_ms', plainTokenStr('1000')),
+              dictItem(0, 'text', varTokenStr('', sharedAtt)),
+            ])),
+          ])),
+        ]),
+      },
+    },
+    {
+      WFWorkflowActionIdentifier: 'is.workflow.actions.notification',
+      WFWorkflowActionParameters: {
+        UUID: U_NOTIFY,
+        WFNotificationActionTitle: varTokenStr('已导入到 ', variableAtt('SelectedBotName')),
+        WFNotificationActionBody: varTokenStr('会话 ios-', actionOutputAtt(U_TS, '时间戳')),
+        WFNotificationActionSound: false,
+      },
+    },
+  ]
+
+  return {
+    WFWorkflowMinimumClientVersionString: '900',
+    WFWorkflowMinimumClientVersion: 900,
+    WFWorkflowClientVersion: '4018.0.4',
+    WFWorkflowIcon: {
+      WFWorkflowIconStartColor: 463140863,
+      WFWorkflowIconGlyphNumber: 61440,
+    },
+    WFWorkflowHasOutputFallback: false,
+    WFWorkflowHasShortcutInputVariables: true,
+    WFWorkflowTypes: ['ActionExtension'],
+    WFQuickActionSurfaces: [],
+    WFWorkflowOutputContentItemClasses: [],
+    WFWorkflowInputContentItemClasses: [
+      'WFURLContentItem',
+      'WFStringContentItem',
+      'WFRichTextContentItem',
+      'WFSafariWebPageContentItem',
+      'WFArticleContentItem',
+    ],
+    WFWorkflowNoInputBehavior: {
+      Name: 'WFWorkflowNoInputBehaviorAskForInput',
+      Parameters: { ItemClass: 'WFStringContentItem' },
+    },
+    WFWorkflowImportQuestions: [
+      {
+        ActionIndex: 0,
+        Category: 'Parameter',
+        ParameterKey: 'WFTextActionText',
+        Text: 'DKBot 服务公网地址（默认无需修改）：',
+      },
+    ],
+    WFWorkflowActions: actions,
+  }
+}
+
+function escapeXml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+function serializePlistValue(val, indent = '') {
+  if (typeof val === 'boolean') return `${indent}<${val ? 'true' : 'false'}/>`
+  if (val && typeof val === 'object' && Object.prototype.hasOwnProperty.call(val, PLIST_REAL_TAG)) {
+    const num = val[PLIST_REAL_TAG]
+    const formatted = Number.isInteger(num) ? `${num}.0` : String(num)
+    return `${indent}<real>${formatted}</real>`
+  }
+  if (typeof val === 'number') {
+    if (Number.isInteger(val)) return `${indent}<integer>${val}</integer>`
+    return `${indent}<real>${val}</real>`
+  }
+  if (typeof val === 'string') {
+    return `${indent}<string>${escapeXml(val)}</string>`
+  }
+  if (Array.isArray(val)) {
+    if (val.length === 0) return `${indent}<array/>`
+    const inner = val.map(item => serializePlistValue(item, `${indent}\t`)).join('\n')
+    return `${indent}<array>\n${inner}\n${indent}</array>`
+  }
+  if (val && typeof val === 'object') {
+    const entries = Object.entries(val).filter(([, v]) => v !== undefined)
+    if (entries.length === 0) return `${indent}<dict/>`
+    const inner = entries.map(([k, v]) => `${indent}\t<key>${escapeXml(k)}</key>\n${serializePlistValue(v, `${indent}\t`)}`).join('\n')
+    return `${indent}<dict>\n${inner}\n${indent}</dict>`
+  }
+  throw new TypeError(`Unsupported plist value type: ${typeof val}`)
+}
+
+export function toShortcutPlistXml(workflow) {
+  const xml = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    serializePlistValue(workflow, ''),
+    '</plist>',
+    '',
+  ].join('\n')
+  if (xml.includes('dke_live_')) {
+    throw new Error('Zero-token shortcut must not contain credential literals.')
+  }
+  return xml
+}
+
+export function buildShortcutFile({ publicBaseUrl, sign = true } = {}) {
+  const { publicBaseUrl: baseUrl } = normalizeConnectBaseUrl(publicBaseUrl)
+  const workflow = buildZeroTokenShortcutWorkflow({ publicBaseUrl: baseUrl })
+  const xml = toShortcutPlistXml(workflow)
+  const actionCount = workflow.WFWorkflowActions.length
+
+  if (!sign) {
+    return {
+      signed: false,
+      filename: '导入DKBot-unsigned.shortcut',
+      publicBaseUrl: baseUrl,
+      actionCount,
+      bytes: Buffer.from(xml, 'utf8'),
+    }
+  }
+
+  if (!canSignShortcut()) {
+    throw Object.assign(
+      new Error('Signing .shortcut files requires macOS (/usr/bin/shortcuts).'),
+      { status: 501, code: 'edge/shortcut-sign-unsupported' },
+    )
+  }
+
+  const workDir = mkdtempSync(join(tmpdir(), 'dke-shortcut-'))
+  try {
+    const unsignedPath = join(workDir, 'unsigned.shortcut')
+    const signedPath = join(workDir, 'signed.shortcut')
+    writeFileSync(unsignedPath, xml, { mode: 0o600 })
+    if (existsSync('/usr/bin/plutil')) {
+      execFileSync('/usr/bin/plutil', ['-convert', 'binary1', unsignedPath], { stdio: 'pipe', timeout: 15_000 })
+    }
+    execFileSync('/usr/bin/shortcuts', [
+      'sign',
+      '--mode',
+      'anyone',
+      '--input',
+      unsignedPath,
+      '--output',
+      signedPath,
+    ], { stdio: 'pipe', timeout: 30_000 })
+    const bytes = readFileSync(signedPath)
+    if (bytes.subarray(0, 4).toString('ascii') !== 'AEA1') {
+      throw new Error('Signed shortcut is missing expected AEA1 header.')
+    }
+    if (bytes.includes(Buffer.from('dke_live_'))) {
+      throw new Error('Zero-token shortcut must not contain credential literals.')
+    }
+    return {
+      signed: true,
+      filename: '导入DKBot.shortcut',
+      publicBaseUrl: baseUrl,
+      actionCount,
+      bytes,
+    }
+  } finally {
+    rmSync(workDir, { recursive: true, force: true })
+  }
+}

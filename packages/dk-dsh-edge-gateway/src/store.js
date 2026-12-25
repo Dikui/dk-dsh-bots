@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-export const GATEWAY_SCHEMA_VERSION = 3
+export const GATEWAY_SCHEMA_VERSION = 4
 export const ACTIVE_TABLE_NAMES = Object.freeze([
   'users',
   'tokens',
@@ -196,6 +196,8 @@ const V2_TABLES_SQL = `
     rate_limit_per_min INTEGER NOT NULL DEFAULT 30,
     daily_quota INTEGER NOT NULL DEFAULT 200,
     max_concurrent_runs INTEGER NOT NULL DEFAULT 4,
+    pin_salt TEXT,
+    pin_hash TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -320,6 +322,9 @@ const V3_OAUTH_TABLES_SQL = `
     redirect_uri TEXT NOT NULL,
     state TEXT,
     code_challenge TEXT NOT NULL,
+    flow_type TEXT NOT NULL DEFAULT 'oauth_code',
+    pending_pin_salt TEXT,
+    pending_pin_hash TEXT,
     scope TEXT NOT NULL DEFAULT 'mcp:tools',
     resource TEXT,
     applicant_name TEXT NOT NULL,
@@ -554,6 +559,15 @@ function migrateSchema(db) {
     db.exec(V3_OAUTH_TABLES_SQL)
     db.exec(V3_OAUTH_INDEXES_SQL)
 
+    // Upgrade to v4: add member PIN hashes and device pairing flow metadata.
+    const userCols = tableColumnsOf(db, 'users')
+    if (!userCols.has('pin_salt')) db.exec('ALTER TABLE users ADD COLUMN pin_salt TEXT')
+    if (!userCols.has('pin_hash')) db.exec('ALTER TABLE users ADD COLUMN pin_hash TEXT')
+    const reqCols = tableColumnsOf(db, 'oauth_requests')
+    if (!reqCols.has('flow_type')) db.exec("ALTER TABLE oauth_requests ADD COLUMN flow_type TEXT NOT NULL DEFAULT 'oauth_code'")
+    if (!reqCols.has('pending_pin_salt')) db.exec('ALTER TABLE oauth_requests ADD COLUMN pending_pin_salt TEXT')
+    if (!reqCols.has('pending_pin_hash')) db.exec('ALTER TABLE oauth_requests ADD COLUMN pending_pin_hash TEXT')
+
     const fkErrors = db.prepare('PRAGMA foreign_key_check').all()
     if (fkErrors.length > 0) {
       const sample = fkErrors[0]
@@ -595,6 +609,8 @@ function sanitizeOAuthRequest(row) {
     redirectUri: row.redirect_uri,
     scope: row.scope ?? 'mcp:tools',
     resource: row.resource ?? null,
+    flowType: row.flow_type || 'oauth_code',
+    hasPendingPin: Boolean(row.pending_pin_salt && row.pending_pin_hash),
     applicantName: row.applicant_name,
     note: row.note ?? '',
     clientIp: row.client_ip ?? null,
@@ -824,6 +840,7 @@ export function createGatewayStore(dbPath) {
     rateLimitPerMin: row.rate_limit_per_min,
     dailyQuota: row.daily_quota,
     maxConcurrentRuns: row.max_concurrent_runs,
+    hasPin: Boolean(row.pin_salt && row.pin_hash),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   } : null
@@ -1350,6 +1367,9 @@ export function createGatewayStore(dbPath) {
       redirectUri,
       state = null,
       codeChallenge,
+      flowType = 'oauth_code',
+      pendingPinSalt = null,
+      pendingPinHash = null,
       scope = 'mcp:tools',
       resource = null,
       applicantName,
@@ -1360,18 +1380,32 @@ export function createGatewayStore(dbPath) {
       expiresAt,
     }) {
       assertOpen()
-      db.prepare(`
-        INSERT INTO oauth_requests (
-          request_id, client_id, client_name, redirect_uri, state, code_challenge,
-          scope, resource, applicant_name, note, client_ip, poll_secret_hash,
-          status, created_at, updated_at, expires_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
-      `).run(
-        requestId, clientId, clientName, redirectUri, state ?? null, codeChallenge,
-        scope, resource ?? null, applicantName, note, clientIp, pollSecretHash,
-        nowMs, nowMs, expiresAt,
-      )
-      return sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId))
+      const resolvedFlow = flowType === 'device' ? 'device' : 'oauth_code'
+      const resolvedClientId = clientId || (resolvedFlow === 'device' ? 'dko_device_builtin' : '')
+      const resolvedRedirect = redirectUri || (resolvedFlow === 'device' ? 'shortcuts://device' : '')
+      const resolvedChallenge = codeChallenge || (resolvedFlow === 'device' ? 'device' : '')
+      return inTx(() => {
+        if (resolvedFlow === 'device' && resolvedClientId === 'dko_device_builtin') {
+          db.prepare(`
+            INSERT OR IGNORE INTO oauth_clients (client_id, client_name, redirect_uris_json, client_ip, created_at)
+            VALUES ('dko_device_builtin', 'Shortcut / Device', '["shortcuts://device"]', NULL, ?)
+          `).run(nowMs)
+        }
+        db.prepare(`
+          INSERT INTO oauth_requests (
+            request_id, client_id, client_name, redirect_uri, state, code_challenge,
+            flow_type, pending_pin_salt, pending_pin_hash,
+            scope, resource, applicant_name, note, client_ip, poll_secret_hash,
+            status, created_at, updated_at, expires_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)
+        `).run(
+          requestId, resolvedClientId, clientName, resolvedRedirect, state ?? null, resolvedChallenge,
+          resolvedFlow, pendingPinSalt ?? null, pendingPinHash ?? null,
+          scope, resource ?? null, applicantName, note, clientIp, pollSecretHash,
+          nowMs, nowMs, expiresAt,
+        )
+        return sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId))
+      })
     },
 
     getOAuthRequest(requestId, nowMs = Date.now()) {
@@ -1419,10 +1453,15 @@ export function createGatewayStore(dbPath) {
         if (row.status !== 'pending') {
           return { ok: false, status: 409, code: 'edge/request-not-pending', message: `Access request is already ${row.status}.` }
         }
+        if (row.pending_pin_salt && row.pending_pin_hash) {
+          db.prepare('UPDATE users SET pin_salt = ?, pin_hash = ?, updated_at = ? WHERE id = ?')
+            .run(row.pending_pin_salt, row.pending_pin_hash, nowMs, userId)
+        }
         const nextExpires = Math.max(row.expires_at, nowMs + approvalGraceMs)
         db.prepare(`
           UPDATE oauth_requests
-          SET status = 'approved', approved_user_id = ?, approved_bot_ids_json = ?, updated_at = ?, expires_at = ?
+          SET status = 'approved', approved_user_id = ?, approved_bot_ids_json = ?,
+              pending_pin_salt = NULL, pending_pin_hash = NULL, updated_at = ?, expires_at = ?
           WHERE request_id = ?
         `).run(userId, JSON.stringify(botIds), nowMs, nextExpires, requestId)
         return { ok: true, request: sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)) }
@@ -1457,6 +1496,9 @@ export function createGatewayStore(dbPath) {
         const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
         if (!row || !safeHexEqual(pollSecretHash, row.poll_secret_hash)) {
           return { ok: false, status: 401, code: 'edge/unauthorized' }
+        }
+        if ((row.flow_type || 'oauth_code') !== 'oauth_code') {
+          return { ok: false, status: 400, error: 'invalid_grant', message: 'Request does not use authorization_code flow.' }
         }
         if ((row.status === 'pending' && row.expires_at <= nowMs)
           || (row.status === 'approved' && ((row.code_hash === null && row.expires_at <= nowMs) || (row.code_expires_at !== null && row.code_expires_at <= nowMs)))) {
@@ -1493,6 +1535,9 @@ export function createGatewayStore(dbPath) {
         const row = db.prepare('SELECT * FROM oauth_requests WHERE code_hash = ?').get(codeHash)
         if (!row) {
           return { ok: false, error: 'invalid_grant', message: 'Invalid authorization code.' }
+        }
+        if ((row.flow_type || 'oauth_code') !== 'oauth_code') {
+          return { ok: false, error: 'invalid_grant', message: 'Request does not use authorization_code flow.' }
         }
         if (row.status === 'exchanged' || row.code_used_at !== null) {
           // RFC 6749 §4.1.2 / OAuth 2.1: revoke previously issued token on authorization code replay.
@@ -1533,6 +1578,68 @@ export function createGatewayStore(dbPath) {
           tokenId: issued.id,
           userId: user.id,
         }
+      })
+    },
+    setUserPin(userId, { pinSalt = null, pinHash = null, nowMs = Date.now() } = {}) {
+      assertOpen()
+      const res = db.prepare('UPDATE users SET pin_salt = ?, pin_hash = ?, updated_at = ? WHERE id = ?')
+        .run(pinSalt ?? null, pinHash ?? null, nowMs, userId)
+      return res.changes > 0
+    },
+    findUserForPinLookup(applicantName) {
+      assertOpen()
+      const needle = typeof applicantName === 'string' ? applicantName.trim() : ''
+      if (!needle) return null
+      const row = db.prepare(`
+        SELECT * FROM users
+        WHERE enabled = 1 AND (LOWER(id) = LOWER(?) OR LOWER(name) = LOWER(?))
+        ORDER BY CASE WHEN LOWER(id) = LOWER(?) THEN 0 ELSE 1 END, created_at ASC
+        LIMIT 1
+      `).get(needle, needle, needle)
+      return row ? { user: mapUser(row), pinSalt: row.pin_salt ?? null, pinHash: row.pin_hash ?? null } : null
+    },
+    claimDeviceToken({ requestId, pollSecretHash, nowMs = Date.now(), issueTokenFn }) {
+      assertOpen()
+      return inTx(() => {
+        const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
+        if (!row || row.flow_type !== 'device' || !safeHexEqual(pollSecretHash, row.poll_secret_hash)) {
+          return { ok: false, status: 401, code: 'edge/unauthorized' }
+        }
+        if ((row.status === 'pending' || row.status === 'approved') && row.expires_at <= nowMs) {
+          db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
+          return { ok: true, status: 'expired' }
+        }
+        if (row.status === 'pending') {
+          return { ok: true, status: 'pending', expiresIn: Math.max(0, Math.ceil((row.expires_at - nowMs) / 1000)) }
+        }
+        if (row.status === 'denied') {
+          return { ok: true, status: 'denied', reason: row.deny_reason ?? '' }
+        }
+        if (row.status === 'expired' || row.status === 'exchanged') {
+          return { ok: true, status: row.status }
+        }
+        if (row.status === 'approved') {
+          const user = row.approved_user_id ? stmts.getUser.get(row.approved_user_id) : null
+          if (!user || user.enabled !== 1) {
+            return { ok: false, status: 401, code: 'edge/user-disabled', message: 'Approved user account is unavailable.' }
+          }
+          const rawLabel = row.client_name ? `device:${row.client_name}` : 'device'
+          const issued = issueTokenFn({ userId: user.id, label: rawLabel.slice(0, 100) })
+          stmts.insertToken.run(issued.id, user.id, issued.label, issued.tokenHash, issued.tokenPrefix, nowMs)
+          db.prepare(`
+            UPDATE oauth_requests
+            SET status = 'exchanged', code_used_at = ?, issued_token_id = ?, updated_at = ?
+            WHERE request_id = ?
+          `).run(nowMs, issued.id, nowMs, row.request_id)
+          return {
+            ok: true,
+            status: 'approved',
+            userId: user.id,
+            scope: row.scope ?? 'mcp:tools',
+            accessToken: issued.raw,
+          }
+        }
+        return { ok: true, status: row.status }
       })
     },
     stats() {

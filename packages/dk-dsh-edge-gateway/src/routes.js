@@ -130,6 +130,16 @@ export function createEdgeRequestHandler({
     routes.set('/oauth/token', {
       methods: new Map([['POST', wrapOAuth(oauth.tokenExchange, { write: true })]]),
     })
+    if (typeof oauth.deviceAuthorize === 'function') {
+      routes.set('/oauth/device', {
+        methods: new Map([['POST', wrapOAuth(oauth.deviceAuthorize, { write: true })]]),
+      })
+    }
+    if (typeof oauth.devicePoll === 'function') {
+      routes.set('/oauth/device/poll', {
+        methods: new Map([['POST', wrapOAuth(oauth.devicePoll, { write: true })]]),
+      })
+    }
   }
 
   return async function handleRequest(req, res) {

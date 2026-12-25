@@ -695,9 +695,13 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   assert.deepEqual(tpls.map(t => t.id), ['ai-prompt', 'ai-skill', 'claude-code', 'codex', 'dsh', 'mcp-remote'])
   for (const tpl of tpls) assert.equal(tpl.text.includes('dke_live_'), false)
   assert.match(tpls[0].text, /https:\/\/bot\.example\.com\/mcp/)
+  assert.match(tpls[0].text, /\/oauth\/device/)
+  assert.equal(tpls[2].text, 'claude mcp add --transport http dk-bots https://bot.example.com/mcp')
   assert.match(tpls[1].text, /^---\nname: dk-bots/m)
   const zhTpls = mod.formatConnectTemplates({ publicBaseUrl: 'https://bot.example.com' }, { lang: 'zh' })
   assert.match(zhTpls[0].text, /请帮我接入一个远程 Bot 服务/)
+  assert.match(zhTpls[0].text, /\/oauth\/device/)
+  assert.match(zhTpls[0].text, /<YOUR_DKE_LIVE_TOKEN>/)
   assert.match(zhTpls[1].text, /DK Bots 远程协作技能/)
   assert.equal(zhTpls[0].text.includes('dke_live_'), false)
   assert.equal(zhTpls[1].text.includes('dke_live_'), false)
@@ -723,6 +727,7 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
 
   // Full interactive available state.
   const calls = []
+  let users = [{ id: 'alice', name: 'Alice', enabled: true, rateLimitPerMin: 30, dailyQuota: 200, maxConcurrentRuns: 4 }]
   let tokens = [{ id: 'tok_old', userId: 'alice', tokenPrefix: 'dke_live_old', label: 'old-laptop', revokedAt: null }]
   let grants = []
   let threads = [
@@ -756,7 +761,7 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     openSettings: () => {},
     edgeAdminStatus: async () => ({ available: true, writable: true, port: 17900, writeLease: { access: 'locked' }, publicBaseUrl: 'https://bot.example.com', accessPasscode: 'TEAM42' }),
     edgeAdminConfigUpdate: async (p) => { calls.push(['config', p]); return { ok: true } },
-    edgeAdminUsersList: async () => [{ id: 'alice', name: 'Alice', enabled: true, rateLimitPerMin: 30, dailyQuota: 200, maxConcurrentRuns: 4 }],
+    edgeAdminUsersList: async () => users,
     edgeAdminUserSave: async (p) => { calls.push(['user-save', p]); return { ok: true } },
     edgeAdminUserToggle: async (p) => { calls.push(['user-toggle', p]); return { ok: true } },
     edgeAdminTokensList: async () => tokens,
@@ -774,7 +779,11 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     },
     edgeAdminConnectInfo: async (p) => {
       calls.push(['connect-info', p])
-      return { publicBaseUrl: p.publicBaseUrl ?? 'https://bot.example.com' }
+      return {
+        publicBaseUrl: p.publicBaseUrl ?? 'https://bot.example.com',
+        canSignShortcut: true,
+        ...(p.buildShortcut ? { shortcut: { filename: '导入DKBot.shortcut', signed: true, actionCount: 77, base64: 'QUVBMQ==' } } : {}),
+      }
     },
     edgeAdminThreadsList: async () => threads,
     edgeAdminRunCancel: async (p) => {
@@ -937,6 +946,29 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   const roReq = findAll(roTree, n => n.props?.['data-access-request'] === 'req_ro')[0]
   assert.equal(findAll(roReq, n => n.type === 'button' && textOf(n) === 'Approve')[0].props.disabled, true)
   assert.equal(findAll(roReq, n => n.type === 'button' && textOf(n) === 'Deny')[0].props.disabled, true)
+
+  // Auto-select existing member when applicantName matches an enabled member, and show PIN badges.
+  unmount()
+  users = [{ id: 'alice', name: 'Alice', enabled: true, hasPin: true, rateLimitPerMin: 30, dailyQuota: 200, maxConcurrentRuns: 4 }]
+  accessRequests = [{ requestId: 'req_match', applicantName: 'Alice', clientName: 'Shortcut (iPhone)', status: 'pending', hasPendingPin: true }]
+  calls.length = 0
+  const matchEl = React.createElement(mod.ExternalAccessPage, { roster, actions, run: p => p })
+  const matchTree = await flush(matchEl)
+  assert.ok(textOf(matchTree).includes('PIN set'))
+  const matchReq = findAll(matchTree, n => n.props?.['data-access-request'] === 'req_match')[0]
+  assert.ok(textOf(matchReq).includes('PIN included'))
+  findAll(matchReq, n => n.type === 'button' && textOf(n) === 'Approve')[0].props.onClick()
+  await flush(matchEl)
+  assert.deepEqual(calls.find(([k]) => k === 'request-approve'), ['request-approve', { requestId: 'req_match', botIds: ['b_on'], userId: 'alice' }])
+
+  // Download iOS Shortcut button calls connect-info with buildShortcut: true and downloads 导入DKBot.shortcut.
+  downloadedFiles.length = 0
+  const shortcutBtn = findAll(matchTree, n => n.type === 'button' && n.props?.['data-download-shortcut'] !== undefined)[0]
+  assert.ok(shortcutBtn)
+  shortcutBtn.props.onClick()
+  await flush(matchEl)
+  assert.equal(calls.some(([k, p]) => k === 'connect-info' && p?.buildShortcut === true), true)
+  assert.equal(downloadedFiles.some(item => item.filename === '导入DKBot.shortcut'), true)
 
   // Verify exact RPC endpoint names wired in teamActions.
   const rpcCalls = []

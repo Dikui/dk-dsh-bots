@@ -2162,12 +2162,17 @@ var init_zh = __esm({
       "Copy token": "复制令牌",
       "Copy AI setup prompt": "复制 AI 一键接入提示词",
       "Download SKILL.md": "下载 SKILL.md",
+      "Download iOS Shortcut": "下载 iPhone 快捷指令",
+      "Building…": "生成中…",
+      "Gateway did not return a shortcut file.": "网关未返回快捷指令文件。",
+      "PIN included": "含自设短口令",
+      "PIN set": "已设短口令",
       "Downloaded": "已下载",
       "Ready to hand off to an AI client": "直接交给客户 AI 使用",
       "The copied prompt includes this one-time token. Send it over a private channel; SKILL.md contains no credentials.": "复制的提示词包含本次一次性令牌，请通过私密渠道发送；SKILL.md 不含任何凭证。",
       "Public HTTPS URL is not set yet; using https://bot.example.com as a placeholder.": "尚未设置公网 HTTPS 地址，当前使用 https://bot.example.com 作为占位符。",
       "AI onboarding prompt (recommended)": "AI 一键接入提示词（推荐）",
-      "Send to any AI client along with the member credential (or copy the pre-filled version right after creating a token).": "连同成员凭证发给任意 AI 客户端即可自动接入（刚签发令牌后可在弹窗里一键复制已填入凭证的版本）。",
+      "Send directly to any AI client for zero-token OAuth or /oauth/device onboarding (same-user clients with a personal PIN auto-approve).": "直接发给任意 AI 客户端，即可免填 Token 通过 OAuth 或 /oauth/device 向中台申请接入（同用户凭个人短口令 PIN 多端免审直通）。",
       "Agent Skill (SKILL.md)": "Agent 技能文件（SKILL.md）",
       "Contains no credentials. Save to ~/.claude/skills/dk-bots/SKILL.md or ~/.codex/skills/dk-bots/SKILL.md for reuse across sessions.": "不含任何凭证，可放到 ~/.claude/skills/dk-bots/SKILL.md 或 ~/.codex/skills/dk-bots/SKILL.md 跨会话复用。",
       "New access token": "新建访问令牌",
@@ -80818,12 +80823,55 @@ function normalizeConnectBaseUrl(raw) {
   };
 }
 function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lang = "en" } = {}) {
-  const { mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl);
+  const { publicBaseUrl: base, mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl);
   const effectiveBearer = String(bearer ?? "").trim() || placeholderToken;
   const hasRealBearer = effectiveBearer !== placeholderToken;
   const resolvedLang = normalizeConnectLang(lang);
   if (resolvedLang === "zh") {
-    const authLine2 = hasRealBearer ? `- 访问凭证（Bearer）：\`${effectiveBearer}\`（请先写入环境变量 \`DK_BOTS_TOKEN\` 或用户级私有配置，切勿写入 Git 仓库、代码或日志）` : `- 访问凭证（Bearer）：\`${placeholderToken}\`（若留空，请直接读取环境变量 \`DK_BOTS_TOKEN\`）`;
+    if (!hasRealBearer) {
+      return [
+        "请帮我接入一个远程 Bot 服务（Remote MCP），默认免填 Token 向中台申请接入；配好后立刻验收并告诉我有哪些可用的 Bot。",
+        "",
+        "## 1. 服务信息",
+        "- 服务名：`dk-bots`（TOML / YAML 标识可用 `dk_bots`）",
+        "- 协议：MCP Streamable HTTP（纯 JSON，无状态，支持 `2025-11-25` / `2025-06-18` / `2025-03-26`）",
+        `- MCP 地址：\`${mcpUrl}\``,
+        `- 健康检查：\`GET ${healthUrl}\``,
+        "- 默认认证：**免 Token 申请**（支持 OAuth 2.1 浏览器授权与 `/oauth/device` 配对，均进入中台「设置 → 对外访问 → 待审批接入申请」统一审批）",
+        "- 同用户多端免审：首次申请时填写用户名（`applicant_name`）并可选设 4–32 位个人短口令（`member_pin`），中台批准一次后，同一用户的后续 Agent 与快捷指令凭相同用户名 + PIN 即可免审直通。",
+        `- 已有预签发凭证时回退：读取环境变量 \`DK_BOTS_TOKEN\`（占位符 \`${placeholderToken}\`），切勿写入 Git 仓库、代码或日志。`,
+        "",
+        "## 2. 安全要求（必须遵守）",
+        "- 严禁把明文凭证写入项目 Git 仓库、源码文件或普通日志；仅保存在环境变量 `DK_BOTS_TOKEN` 或用户级私有配置中。",
+        "- 回复中不要原样回显完整凭证。",
+        "",
+        "## 3. 自动配置（免 Token 优先，按你的客户端能力选一种）",
+        `1. **Claude Code（OAuth 2.1 推荐）**：\`claude mcp add --transport http dk-bots ${mcpUrl}\`（不加 \`--header\`，首次连接自动打开授权页提交 \`applicant_name\` 与可选 \`member_pin\`）`,
+        "2. **OpenAI Codex（OAuth 2.1 推荐）**（写入 `~/.codex/config.toml` 后运行 `codex mcp login dk_bots`）：",
+        "   ```toml",
+        "   [mcp_servers.dk_bots]",
+        `   url = "${mcpUrl}"`,
+        "   # 若改用预签发凭证 DK_BOTS_TOKEN，再取消下行注释：",
+        '   # bearer_token_env_var = "DK_BOTS_TOKEN"',
+        "   ```",
+        `3. **仅支持 stdio 的 MCP 客户端**：\`npx mcp-remote ${mcpUrl}\`（首次连接自动拉起浏览器走 OAuth 申请）。`,
+        `4. **无浏览器 / 脚本 / 快捷指令（\`/oauth/device\` 配对）**：向 \`POST ${base}/oauth/device\` 发送 JSON，字段包含 \`applicant_name\`、可选 \`member_pin\` 与 \`client_name\`；若口令匹配会直接返回 \`status: "approved"\` 与 \`access_token\`；否则在管理员批准后携带返回的 \`request_id\` 与 \`poll_secret\` 每 2 秒轮询 \`POST ${base}/oauth/device/poll\`，领到 \`access_token\` 后写入 \`DK_BOTS_TOKEN\` 或用户级私有配置。`,
+        `5. **若已提供 \`DK_BOTS_TOKEN\`（${placeholderToken}）**：直接通过 HTTP 请求头 \`Authorization: Bearer \${DK_BOTS_TOKEN}\` 调用 \`${mcpUrl}\`（\`Content-Type: application/json\`、\`Accept: application/json\`、\`MCP-Protocol-Version: 2025-11-25\`）。`,
+        "",
+        "## 4. 协作约定（6 个工具）",
+        "可用工具：`list_bots`、`send_message`、`get_run`、`answer_input`、`read_messages`、`cancel_run`。",
+        "- **先查再问**：首次使用或不确定有哪些 Bot 时，先调 `list_bots`，不要猜测名称。",
+        "- **按话题隔离**：同一连续任务复用 `thread_key`；新独立任务换新的 `thread_key`（并发撞车会返回 `409`）。",
+        "- **长任务轮询**：`send_message` 最多短等 25s；若返回 `queued` / `running` / `delegating`，每 3–5 秒调 `get_run(run_id)` 直到结束。",
+        "- **追问与审批**：`needs_input` 时把问题转达给我，拿到答复后调 `answer_input(run_id, wait_id, version, answer)`；`waiting_approval` 时告知我正在等待管理员审批，稍后用 `get_run` 复查；需要增量拉历史用 `read_messages`，终止任务用 `cancel_run`。",
+        "",
+        "## 5. 立刻验收",
+        "配置完成后（如需重启客户端才能加载 MCP，请说明重启步骤，并先确认认证已完成）：",
+        "1. 调用 `list_bots`；",
+        "2. 列出我可用的 Bot 名称与职责说明，并告诉我怎么开始向它们提问。"
+      ].join("\n");
+    }
+    const authLine2 = `- 访问凭证（Bearer）：\`${effectiveBearer}\`（请先写入环境变量 \`DK_BOTS_TOKEN\` 或用户级私有配置，切勿写入 Git 仓库、代码或日志）`;
     return [
       "请帮我接入一个远程 Bot 服务（Remote MCP），配好后立刻验收并告诉我有哪些可用的 Bot。",
       "",
@@ -80866,7 +80914,50 @@ function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lan
       "2. 列出我可用的 Bot 名称与职责说明，并告诉我怎么开始向它们提问。"
     ].join("\n");
   }
-  const authLine = hasRealBearer ? `- Bearer credential: \`${effectiveBearer}\` (store it in \`DK_BOTS_TOKEN\` or your user-private config; never commit it to git, code, or logs)` : `- Bearer credential: \`${placeholderToken}\` (or read it from the \`DK_BOTS_TOKEN\` environment variable)`;
+  if (!hasRealBearer) {
+    return [
+      "Please connect me to a remote Bot service (Remote MCP) using zero-token onboarding by default, verify it immediately, and tell me which Bots are available.",
+      "",
+      "## 1. Service Info",
+      "- Server name: `dk-bots` (use `dk_bots` where hyphens are disallowed in TOML/YAML)",
+      "- Protocol: MCP Streamable HTTP (stateless JSON, supports `2025-11-25` / `2025-06-18` / `2025-03-26`)",
+      `- MCP endpoint: \`${mcpUrl}\``,
+      `- Health check: \`GET ${healthUrl}\``,
+      "- Default auth: **Zero-token onboarding** (supports OAuth 2.1 browser authorization and `/oauth/device` pairing, both routed to the desktop hub approval queue)",
+      "- Same-user auto-approval: submit `applicant_name` with an optional 4-32 char personal PIN (`member_pin`). After one admin approval, subsequent Agents and Shortcuts using the same username + PIN auto-approve immediately.",
+      `- Pre-issued credential fallback: read from the \`DK_BOTS_TOKEN\` environment variable (placeholder \`${placeholderToken}\`); never commit it to git, code, or logs.`,
+      "",
+      "## 2. Security Rules (Required)",
+      "- Never write plaintext credentials into a git repository, source file, or plain logs; store them only in `DK_BOTS_TOKEN` or user-private config.",
+      "- Never echo the full credential back in your reply.",
+      "",
+      "## 3. Auto-Configuration (Zero-Token First)",
+      `1. **Claude Code (OAuth 2.1 recommended)**: \`claude mcp add --transport http dk-bots ${mcpUrl}\` (no \`--header\`; submit \`applicant_name\` and optional \`member_pin\` on first connect).`,
+      "2. **OpenAI Codex (OAuth 2.1 recommended)** (add to `~/.codex/config.toml`, then run `codex mcp login dk_bots`):",
+      "   ```toml",
+      "   [mcp_servers.dk_bots]",
+      `   url = "${mcpUrl}"`,
+      "   # Uncomment only if using a pre-issued DK_BOTS_TOKEN:",
+      '   # bearer_token_env_var = "DK_BOTS_TOKEN"',
+      "   ```",
+      `3. **stdio-only MCP clients**: \`npx mcp-remote ${mcpUrl}\` (opens browser OAuth on first connect).`,
+      `4. **Headless / script / Shortcut (\`/oauth/device\` pairing)**: POST JSON containing \`applicant_name\`, optional \`member_pin\`, and \`client_name\` to \`${base}/oauth/device\`. Matching PIN returns \`status: "approved"\` and \`access_token\` immediately; otherwise poll \`POST ${base}/oauth/device/poll\` with the returned \`request_id\` and \`poll_secret\` every 2 seconds after admin approval, then save the issued \`access_token\` in \`DK_BOTS_TOKEN\` or user-private config.`,
+      `5. **If \`DK_BOTS_TOKEN\` (${placeholderToken}) is already provided**: call \`${mcpUrl}\` with \`Authorization: Bearer \${DK_BOTS_TOKEN}\`, \`Content-Type: application/json\`, \`Accept: application/json\`, and \`MCP-Protocol-Version: 2025-11-25\`.`,
+      "",
+      "## 4. Workflow Rules (6 Tools)",
+      "Tools: `list_bots`, `send_message`, `get_run`, `answer_input`, `read_messages`, `cancel_run`.",
+      "- **Discover first**: call `list_bots` before guessing any Bot name or ID.",
+      "- **Isolate threads**: reuse `thread_key` for one continuous task; pick a fresh `thread_key` for parallel independent tasks (busy threads return `409`).",
+      "- **Poll long runs**: `send_message` short-waits up to 25s; if status is `queued`, `running`, or `delegating`, poll `get_run(run_id)` every 3-5 seconds until terminal.",
+      "- **Questions & approvals**: on `needs_input`, relay the question to me and submit my reply via `answer_input(run_id, wait_id, version, answer)`; on `waiting_approval`, tell me an admin approval is pending and re-check with `get_run`. Use `read_messages` for incremental history and `cancel_run` to abort.",
+      "",
+      "## 5. Verify Now",
+      "Once configured (if a client restart is required to load MCP, explain the restart step after completing auth):",
+      "1. Call `list_bots`.",
+      "2. List my available Bots with their roles and show me how to start asking them questions."
+    ].join("\n");
+  }
+  const authLine = `- Bearer credential: \`${effectiveBearer}\` (store it in \`DK_BOTS_TOKEN\` or your user-private config; never commit it to git, code, or logs)`;
   return [
     "Please connect me to a remote Bot service (Remote MCP), verify it immediately, and tell me which Bots are available.",
     "",
@@ -80931,7 +81022,7 @@ function buildAgentSkillMarkdown({ publicBaseUrl, lang = "en" } = {}) {
       "## 连接参考",
       `- MCP 地址：\`${mcpUrl}\``,
       `- 健康检查：\`GET ${healthUrl}\``,
-      "- 认证头：`Authorization: Bearer ${DK_BOTS_TOKEN}`",
+      "- 认证方式：优先免 Token 通过 MCP OAuth 2.1 或 `/oauth/device` 配对申请（同用户凭个人短口令 PIN 多端免审直通），也可使用环境变量 `DK_BOTS_TOKEN`",
       "",
       "## 工具与使用约定",
       "1. `list_bots`：首次使用或不确定有哪些 Bot 时先调用，不要猜测 Bot 名称。",
@@ -80963,7 +81054,7 @@ function buildAgentSkillMarkdown({ publicBaseUrl, lang = "en" } = {}) {
     "## Connection Reference",
     `- MCP endpoint: \`${mcpUrl}\``,
     `- Health check: \`GET ${healthUrl}\``,
-    "- Auth header: `Authorization: Bearer ${DK_BOTS_TOKEN}`",
+    "- Auth: zero-token MCP OAuth 2.1 or `/oauth/device` pairing (same-user clients with a personal PIN auto-approve), or `DK_BOTS_TOKEN` env var",
     "",
     "## Tools & Workflow",
     "1. `list_bots`: call first when starting or unsure which Bots exist; never guess Bot names.",
@@ -80989,11 +81080,12 @@ function buildConnectInfo({ publicBaseUrl, userId = null, lang = "en" } = {}) {
     templates: {
       aiPrompt: buildAiOnboardingPrompt({ publicBaseUrl: base, bearer: placeholderToken, lang: resolvedLang }),
       aiSkill: buildAgentSkillMarkdown({ publicBaseUrl: base, lang: resolvedLang }),
-      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${placeholderToken}"`,
+      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl}`,
       codex: [
         "[mcp_servers.dk_bots]",
         `url = "${mcpUrl}"`,
-        'bearer_token_env_var = "DK_BOTS_TOKEN"',
+        "# Zero-token OAuth: run `codex mcp login dk_bots` (or uncomment below if using DK_BOTS_TOKEN):",
+        '# bearer_token_env_var = "DK_BOTS_TOKEN"',
         "# Optional for non-interactive `codex exec`:",
         '# default_tools_approval_mode = "approve"'
       ].join("\n"),
@@ -81007,7 +81099,7 @@ function buildConnectInfo({ publicBaseUrl, userId = null, lang = "en" } = {}) {
         "    headers:",
         "      Authorization: !!js '`Bearer ${process.env.DK_BOTS_TOKEN}`'"
       ].join("\n"),
-      mcpRemote: `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`
+      mcpRemote: `npx mcp-remote ${mcpUrl}`
     }
   };
 }
@@ -81526,6 +81618,15 @@ var extractPlaintextToken = (res) => {
   return typeof raw === "string" && raw.trim() !== "" ? raw.trim() : "";
 };
 var isUserEnabled = (user) => user?.enabled !== false && user?.enabled !== 0;
+var defaultUserIdForRequest = (entry, users) => {
+  const needle = String(entry?.applicantName ?? "").trim().toLowerCase();
+  if (!needle) return "";
+  const enabled = (users ?? []).filter(isUserEnabled);
+  const byId = enabled.find((u) => String(u.id ?? "").trim().toLowerCase() === needle);
+  if (byId) return byId.id;
+  const byName = enabled.find((u) => String(u.name ?? "").trim().toLowerCase() === needle);
+  return byName?.id ?? "";
+};
 function validatePublicBaseUrl(raw) {
   const text = String(raw ?? "").trim();
   if (text === "") return { ok: true, value: "" };
@@ -81586,7 +81687,7 @@ function formatConnectTemplates(info, { lang } = {}) {
     {
       id: "ai-prompt",
       label: t("AI onboarding prompt (recommended)"),
-      hint: t("Send to any AI client along with the member credential (or copy the pre-filled version right after creating a token)."),
+      hint: t("Send directly to any AI client for zero-token OAuth or /oauth/device onboarding (same-user clients with a personal PIN auto-approve)."),
       text: String(aiPrompt),
       tall: true
     },
@@ -81610,6 +81711,24 @@ async function copyText(text) {
     return true;
   }
   return false;
+}
+function downloadBinaryBase64(filename, base64) {
+  if (typeof document === "undefined" || typeof Blob === "undefined" || typeof URL?.createObjectURL !== "function" || typeof atob !== "function") {
+    return false;
+  }
+  const binary2 = atob(String(base64 ?? ""));
+  const bytes = new Uint8Array(binary2.length);
+  for (let i = 0; i < binary2.length; i += 1) bytes[i] = binary2.charCodeAt(i);
+  const blob = new Blob([bytes], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body?.appendChild?.(anchor);
+  anchor.click?.();
+  anchor.remove?.();
+  URL.revokeObjectURL(url);
+  return true;
 }
 function downloadTextFile(filename, text) {
   if (typeof document === "undefined" || typeof Blob === "undefined" || typeof URL?.createObjectURL !== "function") {
@@ -81756,6 +81875,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
   const [grantBusy, setGrantBusy] = (0, import_react92.useState)("");
   const [connectInfo, setConnectInfo] = (0, import_react92.useState)(null);
   const [loadingConnect, setLoadingConnect] = (0, import_react92.useState)(false);
+  const [buildingShortcut, setBuildingShortcut] = (0, import_react92.useState)(false);
   const [threads, setThreads] = (0, import_react92.useState)([]);
   const [cancellingRun, setCancellingRun] = (0, import_react92.useState)("");
   const [viewingThread, setViewingThread] = (0, import_react92.useState)(null);
@@ -81934,7 +82054,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setNotice("");
     setRequestBusy(requestId);
     try {
-      const pickedUserId = requestUsers[requestId] ?? "";
+      const pickedUserId = Object.prototype.hasOwnProperty.call(requestUsers, requestId) ? requestUsers[requestId] : defaultUserIdForRequest(reqEntry, users);
       await gatewayResult(actions.edgeAdminAccessRequestApprove({
         requestId,
         botIds,
@@ -81953,6 +82073,27 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       reportFailure(failure);
     } finally {
       setRequestBusy("");
+    }
+  };
+  const downloadShortcut = async () => {
+    if (!available || buildingShortcut || typeof actions?.edgeAdminConnectInfo !== "function") return;
+    setBuildingShortcut(true);
+    setError("");
+    try {
+      const urlCheck = validatePublicBaseUrl(publicBaseUrl);
+      const res = await gatewayResult(actions.edgeAdminConnectInfo({
+        ...selectedUserId ? { userId: selectedUserId } : {},
+        lang: uiLang,
+        ...urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {},
+        buildShortcut: true
+      }));
+      const shortcut = res?.shortcut;
+      if (!shortcut?.base64) throw new Error(t("Gateway did not return a shortcut file."));
+      downloadBinaryBase64(shortcut.filename || "导入DKBot.shortcut", shortcut.base64);
+    } catch (failure) {
+      reportFailure(failure);
+    } finally {
+      setBuildingShortcut(false);
     }
   };
   const denyAccessRequest = async (reqEntry) => {
@@ -82217,11 +82358,12 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
           pendingRequests.length === 0 ? (0, import_react92.createElement)(EmptyState, null, t("No pending access requests. Share only the MCP URL and approve visitors here.")) : pendingRequests.map((entry) => {
             const reqId = entry.requestId ?? entry.request_id ?? "";
             const selectedBotIds = requestBotIdsOf(reqId);
-            const pickedUserId = requestUsers[reqId] ?? "";
+            const pickedUserId = Object.prototype.hasOwnProperty.call(requestUsers, reqId) ? requestUsers[reqId] : defaultUserIdForRequest(entry, users);
             const busy = requestBusy === reqId;
             const metaParts = [
               entry.clientName || t("MCP Client"),
-              entry.clientIp || ""
+              entry.clientIp || "",
+              entry.hasPendingPin ? t("PIN included") : ""
             ].filter(Boolean);
             return (0, import_react92.createElement)(
               "div",
@@ -82377,7 +82519,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
                 onClick: () => setSelectedUserId(user.id)
               },
               (0, import_react92.createElement)("span", { className: "bt-bs-label" }, user.name || user.id),
-              (0, import_react92.createElement)("span", { className: "bt-set-hint" }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}`)
+              (0, import_react92.createElement)("span", { className: "bt-set-hint" }, `${user.id} · ${rate}/min · ${daily}/day · max ${conc}${user.hasPin ? ` · ${t("PIN set")}` : ""}`)
             ),
             (0, import_react92.createElement)(
               "div",
@@ -82506,12 +82648,23 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
         SettingSection,
         {
           title: t("Connect templates"),
-          action: (0, import_react92.createElement)("button", {
-            type: "button",
-            className: "bt-soft bt-soft-sm",
-            disabled: !selectedUserId || loadingConnect,
-            onClick: () => void loadConnectInfo(selectedUserId)
-          }, loadingConnect ? t("Loading…") : t("Reload"))
+          action: (0, import_react92.createElement)(
+            "div",
+            { className: "bt-ea-row-actions" },
+            (0, import_react92.createElement)("button", {
+              type: "button",
+              className: "bt-soft bt-soft-sm",
+              "data-download-shortcut": "",
+              disabled: buildingShortcut || connectInfo?.canSignShortcut === false,
+              onClick: () => void downloadShortcut()
+            }, buildingShortcut ? t("Building…") : t("Download iOS Shortcut")),
+            (0, import_react92.createElement)("button", {
+              type: "button",
+              className: "bt-soft bt-soft-sm",
+              disabled: !selectedUserId || loadingConnect,
+              onClick: () => void loadConnectInfo(selectedUserId)
+            }, loadingConnect ? t("Loading…") : t("Reload"))
+          )
         },
         !selectedUserId ? (0, import_react92.createElement)(EmptyState, null, t("Select a member to view Remote MCP config templates.")) : templates.length === 0 ? (0, import_react92.createElement)(EmptyState, null, loadingConnect ? t("Loading…") : t("No templates available yet.")) : templates.map((tpl) => (0, import_react92.createElement)(
           "div",

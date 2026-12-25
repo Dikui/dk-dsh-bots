@@ -10,6 +10,7 @@ import { createMcpHandler } from './mcp.js'
 import { createOAuthHandler } from './oauth.js'
 import { createEdgeRequestHandler } from './routes.js'
 import { createRunCoordinator } from './runs.js'
+import { buildShortcutFile, canSignShortcut } from './shortcut.js'
 import {
   createGatewayStore,
   defaultGatewayConfigPath,
@@ -242,7 +243,7 @@ export function createEdgeGatewayServer({
       if (!approved.ok) {
         throw Object.assign(new Error(approved.message), { status: approved.status, code: approved.code })
       }
-      return { ok: true, request: approved.request, user, botIds: cleanBotIds }
+      return { ok: true, request: approved.request, user: store.getUser(user.id) ?? user, botIds: cleanBotIds }
     },
 
     async accessRequestDeny({ requestId, reason = '' } = {}) {
@@ -351,14 +352,28 @@ export function createEdgeGatewayServer({
       return { ok: true, userId: cleanUserId, botId: cleanBotId, granted: false, revoked }
     },
 
-    async connectInfo({ userId, publicBaseUrl: overrideUrl, lang } = {}) {
+    async connectInfo({ userId, publicBaseUrl: overrideUrl, lang, buildShortcut } = {}) {
       assertLeaseForAdmin(gen, lease, 'edge-admin-connect-info')
       const fromOverride = overrideUrl !== undefined && overrideUrl !== ''
         ? validateHttpsPublicBaseUrl(overrideUrl)
         : null
       const diskCfg = readGatewayConfig(resolvedConfigPath)
       const effectiveUrl = fromOverride ?? livePublicBaseUrl ?? diskCfg.publicBaseUrl ?? null
-      return buildConnectInfo({ publicBaseUrl: effectiveUrl, userId, lang })
+      const base = buildConnectInfo({ publicBaseUrl: effectiveUrl, userId, lang })
+      if (buildShortcut === true) {
+        const built = buildShortcutFile({ publicBaseUrl: effectiveUrl, sign: true })
+        return {
+          ...base,
+          canSignShortcut: true,
+          shortcut: {
+            filename: built.filename,
+            signed: built.signed,
+            actionCount: built.actionCount,
+            base64: built.bytes.toString('base64'),
+          },
+        }
+      }
+      return { ...base, canSignShortcut: canSignShortcut() }
     },
 
     async threadsList({ userId, botId } = {}) {

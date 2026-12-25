@@ -23,15 +23,56 @@ export function normalizeConnectBaseUrl(raw) {
 }
 
 export function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderToken, lang = 'en' } = {}) {
-  const { mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl)
+  const { publicBaseUrl: base, mcpUrl, healthUrl } = normalizeConnectBaseUrl(publicBaseUrl)
   const effectiveBearer = String(bearer ?? '').trim() || placeholderToken
   const hasRealBearer = effectiveBearer !== placeholderToken
   const resolvedLang = normalizeConnectLang(lang)
 
   if (resolvedLang === 'zh') {
-    const authLine = hasRealBearer
-      ? `- 访问凭证（Bearer）：\`${effectiveBearer}\`（请先写入环境变量 \`DK_BOTS_TOKEN\` 或用户级私有配置，切勿写入 Git 仓库、代码或日志）`
-      : `- 访问凭证（Bearer）：\`${placeholderToken}\`（若留空，请直接读取环境变量 \`DK_BOTS_TOKEN\`）`
+    if (!hasRealBearer) {
+      return [
+        '请帮我接入一个远程 Bot 服务（Remote MCP），默认免填 Token 向中台申请接入；配好后立刻验收并告诉我有哪些可用的 Bot。',
+        '',
+        '## 1. 服务信息',
+        '- 服务名：`dk-bots`（TOML / YAML 标识可用 `dk_bots`）',
+        '- 协议：MCP Streamable HTTP（纯 JSON，无状态，支持 `2025-11-25` / `2025-06-18` / `2025-03-26`）',
+        `- MCP 地址：\`${mcpUrl}\``,
+        `- 健康检查：\`GET ${healthUrl}\``,
+        '- 默认认证：**免 Token 申请**（支持 OAuth 2.1 浏览器授权与 `/oauth/device` 配对，均进入中台「设置 → 对外访问 → 待审批接入申请」统一审批）',
+        '- 同用户多端免审：首次申请时填写用户名（`applicant_name`）并可选设 4–32 位个人短口令（`member_pin`），中台批准一次后，同一用户的后续 Agent 与快捷指令凭相同用户名 + PIN 即可免审直通。',
+        `- 已有预签发凭证时回退：读取环境变量 \`DK_BOTS_TOKEN\`（占位符 \`${placeholderToken}\`），切勿写入 Git 仓库、代码或日志。`,
+        '',
+        '## 2. 安全要求（必须遵守）',
+        '- 严禁把明文凭证写入项目 Git 仓库、源码文件或普通日志；仅保存在环境变量 `DK_BOTS_TOKEN` 或用户级私有配置中。',
+        '- 回复中不要原样回显完整凭证。',
+        '',
+        '## 3. 自动配置（免 Token 优先，按你的客户端能力选一种）',
+        `1. **Claude Code（OAuth 2.1 推荐）**：\`claude mcp add --transport http dk-bots ${mcpUrl}\`（不加 \`--header\`，首次连接自动打开授权页提交 \`applicant_name\` 与可选 \`member_pin\`）`,
+        '2. **OpenAI Codex（OAuth 2.1 推荐）**（写入 `~/.codex/config.toml` 后运行 `codex mcp login dk_bots`）：',
+        '   ```toml',
+        '   [mcp_servers.dk_bots]',
+        `   url = "${mcpUrl}"`,
+        '   # 若改用预签发凭证 DK_BOTS_TOKEN，再取消下行注释：',
+        '   # bearer_token_env_var = "DK_BOTS_TOKEN"',
+        '   ```',
+        `3. **仅支持 stdio 的 MCP 客户端**：\`npx mcp-remote ${mcpUrl}\`（首次连接自动拉起浏览器走 OAuth 申请）。`,
+        `4. **无浏览器 / 脚本 / 快捷指令（\`/oauth/device\` 配对）**：向 \`POST ${base}/oauth/device\` 发送 JSON，字段包含 \`applicant_name\`、可选 \`member_pin\` 与 \`client_name\`；若口令匹配会直接返回 \`status: "approved"\` 与 \`access_token\`；否则在管理员批准后携带返回的 \`request_id\` 与 \`poll_secret\` 每 2 秒轮询 \`POST ${base}/oauth/device/poll\`，领到 \`access_token\` 后写入 \`DK_BOTS_TOKEN\` 或用户级私有配置。`,
+        `5. **若已提供 \`DK_BOTS_TOKEN\`（${placeholderToken}）**：直接通过 HTTP 请求头 \`Authorization: Bearer \${DK_BOTS_TOKEN}\` 调用 \`${mcpUrl}\`（\`Content-Type: application/json\`、\`Accept: application/json\`、\`MCP-Protocol-Version: 2025-11-25\`）。`,
+        '',
+        '## 4. 协作约定（6 个工具）',
+        '可用工具：`list_bots`、`send_message`、`get_run`、`answer_input`、`read_messages`、`cancel_run`。',
+        '- **先查再问**：首次使用或不确定有哪些 Bot 时，先调 `list_bots`，不要猜测名称。',
+        '- **按话题隔离**：同一连续任务复用 `thread_key`；新独立任务换新的 `thread_key`（并发撞车会返回 `409`）。',
+        '- **长任务轮询**：`send_message` 最多短等 25s；若返回 `queued` / `running` / `delegating`，每 3–5 秒调 `get_run(run_id)` 直到结束。',
+        '- **追问与审批**：`needs_input` 时把问题转达给我，拿到答复后调 `answer_input(run_id, wait_id, version, answer)`；`waiting_approval` 时告知我正在等待管理员审批，稍后用 `get_run` 复查；需要增量拉历史用 `read_messages`，终止任务用 `cancel_run`。',
+        '',
+        '## 5. 立刻验收',
+        '配置完成后（如需重启客户端才能加载 MCP，请说明重启步骤，并先确认认证已完成）：',
+        '1. 调用 `list_bots`；',
+        '2. 列出我可用的 Bot 名称与职责说明，并告诉我怎么开始向它们提问。',
+      ].join('\n')
+    }
+    const authLine = `- 访问凭证（Bearer）：\`${effectiveBearer}\`（请先写入环境变量 \`DK_BOTS_TOKEN\` 或用户级私有配置，切勿写入 Git 仓库、代码或日志）`
     return [
       '请帮我接入一个远程 Bot 服务（Remote MCP），配好后立刻验收并告诉我有哪些可用的 Bot。',
       '',
@@ -75,9 +116,51 @@ export function buildAiOnboardingPrompt({ publicBaseUrl, bearer = placeholderTok
     ].join('\n')
   }
 
-  const authLine = hasRealBearer
-    ? `- Bearer credential: \`${effectiveBearer}\` (store it in \`DK_BOTS_TOKEN\` or your user-private config; never commit it to git, code, or logs)`
-    : `- Bearer credential: \`${placeholderToken}\` (or read it from the \`DK_BOTS_TOKEN\` environment variable)`
+  if (!hasRealBearer) {
+    return [
+      'Please connect me to a remote Bot service (Remote MCP) using zero-token onboarding by default, verify it immediately, and tell me which Bots are available.',
+      '',
+      '## 1. Service Info',
+      '- Server name: `dk-bots` (use `dk_bots` where hyphens are disallowed in TOML/YAML)',
+      '- Protocol: MCP Streamable HTTP (stateless JSON, supports `2025-11-25` / `2025-06-18` / `2025-03-26`)',
+      `- MCP endpoint: \`${mcpUrl}\``,
+      `- Health check: \`GET ${healthUrl}\``,
+      '- Default auth: **Zero-token onboarding** (supports OAuth 2.1 browser authorization and `/oauth/device` pairing, both routed to the desktop hub approval queue)',
+      '- Same-user auto-approval: submit `applicant_name` with an optional 4-32 char personal PIN (`member_pin`). After one admin approval, subsequent Agents and Shortcuts using the same username + PIN auto-approve immediately.',
+      `- Pre-issued credential fallback: read from the \`DK_BOTS_TOKEN\` environment variable (placeholder \`${placeholderToken}\`); never commit it to git, code, or logs.`,
+      '',
+      '## 2. Security Rules (Required)',
+      '- Never write plaintext credentials into a git repository, source file, or plain logs; store them only in `DK_BOTS_TOKEN` or user-private config.',
+      '- Never echo the full credential back in your reply.',
+      '',
+      '## 3. Auto-Configuration (Zero-Token First)',
+      `1. **Claude Code (OAuth 2.1 recommended)**: \`claude mcp add --transport http dk-bots ${mcpUrl}\` (no \`--header\`; submit \`applicant_name\` and optional \`member_pin\` on first connect).`,
+      '2. **OpenAI Codex (OAuth 2.1 recommended)** (add to `~/.codex/config.toml`, then run `codex mcp login dk_bots`):',
+      '   ```toml',
+      '   [mcp_servers.dk_bots]',
+      `   url = "${mcpUrl}"`,
+      '   # Uncomment only if using a pre-issued DK_BOTS_TOKEN:',
+      '   # bearer_token_env_var = "DK_BOTS_TOKEN"',
+      '   ```',
+      `3. **stdio-only MCP clients**: \`npx mcp-remote ${mcpUrl}\` (opens browser OAuth on first connect).`,
+      `4. **Headless / script / Shortcut (\`/oauth/device\` pairing)**: POST JSON containing \`applicant_name\`, optional \`member_pin\`, and \`client_name\` to \`${base}/oauth/device\`. Matching PIN returns \`status: "approved"\` and \`access_token\` immediately; otherwise poll \`POST ${base}/oauth/device/poll\` with the returned \`request_id\` and \`poll_secret\` every 2 seconds after admin approval, then save the issued \`access_token\` in \`DK_BOTS_TOKEN\` or user-private config.`,
+      `5. **If \`DK_BOTS_TOKEN\` (${placeholderToken}) is already provided**: call \`${mcpUrl}\` with \`Authorization: Bearer \${DK_BOTS_TOKEN}\`, \`Content-Type: application/json\`, \`Accept: application/json\`, and \`MCP-Protocol-Version: 2025-11-25\`.`,
+      '',
+      '## 4. Workflow Rules (6 Tools)',
+      'Tools: `list_bots`, `send_message`, `get_run`, `answer_input`, `read_messages`, `cancel_run`.',
+      '- **Discover first**: call `list_bots` before guessing any Bot name or ID.',
+      '- **Isolate threads**: reuse `thread_key` for one continuous task; pick a fresh `thread_key` for parallel independent tasks (busy threads return `409`).',
+      '- **Poll long runs**: `send_message` short-waits up to 25s; if status is `queued`, `running`, or `delegating`, poll `get_run(run_id)` every 3-5 seconds until terminal.',
+      '- **Questions & approvals**: on `needs_input`, relay the question to me and submit my reply via `answer_input(run_id, wait_id, version, answer)`; on `waiting_approval`, tell me an admin approval is pending and re-check with `get_run`. Use `read_messages` for incremental history and `cancel_run` to abort.',
+      '',
+      '## 5. Verify Now',
+      'Once configured (if a client restart is required to load MCP, explain the restart step after completing auth):',
+      '1. Call `list_bots`.',
+      '2. List my available Bots with their roles and show me how to start asking them questions.',
+    ].join('\n')
+  }
+
+  const authLine = `- Bearer credential: \`${effectiveBearer}\` (store it in \`DK_BOTS_TOKEN\` or your user-private config; never commit it to git, code, or logs)`
   return [
     'Please connect me to a remote Bot service (Remote MCP), verify it immediately, and tell me which Bots are available.',
     '',
@@ -144,7 +227,7 @@ export function buildAgentSkillMarkdown({ publicBaseUrl, lang = 'en' } = {}) {
       '## 连接参考',
       `- MCP 地址：\`${mcpUrl}\``,
       `- 健康检查：\`GET ${healthUrl}\``,
-      '- 认证头：`Authorization: Bearer ${DK_BOTS_TOKEN}`',
+      '- 认证方式：优先免 Token 通过 MCP OAuth 2.1 或 `/oauth/device` 配对申请（同用户凭个人短口令 PIN 多端免审直通），也可使用环境变量 `DK_BOTS_TOKEN`',
       '',
       '## 工具与使用约定',
       '1. `list_bots`：首次使用或不确定有哪些 Bot 时先调用，不要猜测 Bot 名称。',
@@ -177,7 +260,7 @@ export function buildAgentSkillMarkdown({ publicBaseUrl, lang = 'en' } = {}) {
     '## Connection Reference',
     `- MCP endpoint: \`${mcpUrl}\``,
     `- Health check: \`GET ${healthUrl}\``,
-    '- Auth header: `Authorization: Bearer ${DK_BOTS_TOKEN}`',
+    '- Auth: zero-token MCP OAuth 2.1 or `/oauth/device` pairing (same-user clients with a personal PIN auto-approve), or `DK_BOTS_TOKEN` env var',
     '',
     '## Tools & Workflow',
     '1. `list_bots`: call first when starting or unsure which Bots exist; never guess Bot names.',
@@ -204,11 +287,12 @@ export function buildConnectInfo({ publicBaseUrl, userId = null, lang = 'en' } =
     templates: {
       aiPrompt: buildAiOnboardingPrompt({ publicBaseUrl: base, bearer: placeholderToken, lang: resolvedLang }),
       aiSkill: buildAgentSkillMarkdown({ publicBaseUrl: base, lang: resolvedLang }),
-      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl} --header "Authorization: Bearer ${placeholderToken}"`,
+      claudeCode: `claude mcp add --transport http dk-bots ${mcpUrl}`,
       codex: [
         '[mcp_servers.dk_bots]',
         `url = "${mcpUrl}"`,
-        'bearer_token_env_var = "DK_BOTS_TOKEN"',
+        '# Zero-token OAuth: run `codex mcp login dk_bots` (or uncomment below if using DK_BOTS_TOKEN):',
+        '# bearer_token_env_var = "DK_BOTS_TOKEN"',
         '# Optional for non-interactive `codex exec`:',
         '# default_tools_approval_mode = "approve"',
       ].join('\n'),
@@ -222,7 +306,7 @@ export function buildConnectInfo({ publicBaseUrl, userId = null, lang = 'en' } =
         '    headers:',
         "      Authorization: !!js '`Bearer ${process.env.DK_BOTS_TOKEN}`'",
       ].join('\n'),
-      mcpRemote: `npx mcp-remote ${mcpUrl} --header "Authorization: Bearer \${DK_BOTS_TOKEN}"`,
+      mcpRemote: `npx mcp-remote ${mcpUrl}`,
     },
   }
 }

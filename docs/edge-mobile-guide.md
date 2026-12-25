@@ -78,16 +78,23 @@ bot.example.com {
 2. 服务端返回 `401` 与 `WWW-Authenticate`（RFC 9728），客户端自动发现元数据并弹出极简申请页（填写昵称、备注与可选准入短口令）；
 3. 管理员在 **「设置 → 对外访问 → 待审批接入申请」**（或 CLI `edge-addon cli request list / approve / deny`）勾选要开放的入口 Bot 并点击 **批准**；
 4. 客户浏览器自动回跳，客户端用 PKCE 换取一次性吊销的 `dke_live_...` Bearer 令牌，并通过 `initialize.instructions` 自动拿到 6 个工具用法，全程无需手发密钥或长提示词。
+5. **同一用户多端免重复审批（个人短口令 / PIN）**：首次申请时（网页表单或快捷指令）可自设 4–32 位个人短口令（PIN），管理员批准后以 `scrypt` 哈希保存在成员记录上；同一用户接入第 2、3… 个 Agent 或新设备时，填写相同用户名 + PIN 即可免管理员审批自动签发新令牌（连续输错 5 次锁定 10 分钟；忘记 PIN 时留空重新申请走人工审批重置）。
+6. **iOS / macOS 快捷指令无 Token 设备配对**：快捷指令不内置任何 Token，首次运行调用纯 JSON 接口 `POST /oauth/device` 提交 `{ applicant_name, member_pin?, passcode?, client_name? }`；若命中已有 PIN 则当场返回 `access_token`，否则返回 `{ status: "pending", request_id, poll_secret }` 并轮询 `POST /oauth/device/poll` 领取一次性令牌，缓存在 `iCloud 云盘/Shortcuts/dk-bots-token.txt`（同一 Apple ID 的多台苹果设备自动同步）。
 
 ```bash
-# CLI 管理准入短口令与待审申请
+# CLI 管理准入短口令、成员 PIN 与待审申请
 $EDGE_ADDON cli passcode set --random
 $EDGE_ADDON cli passcode show
 $EDGE_ADDON cli passcode clear
+$EDGE_ADDON cli user pin --id alice --pin 123456
+$EDGE_ADDON cli user pin --id alice --clear
 $EDGE_ADDON cli request list
 $EDGE_ADDON cli request approve --id <req_xxx> --bot <botId>
 $EDGE_ADDON cli request deny --id <req_xxx> --reason "未授权"
+$EDGE_ADDON cli shortcut --out ./导入DKBot.shortcut
 ```
+
+也可以在桌面端 **「设置 → 对外访问 → 连接模板 → 下载 iPhone 快捷指令」** 直接导出绑定当前公网地址的零 Token 签名快捷指令（`导入DKBot.shortcut`）。
 
 ### 手动 Token 兜底与模板（6 个 MCP 工具）
 
@@ -106,25 +113,25 @@ $EDGE_ADDON cli connect-info --user alice --lang zh --format prompt
 $EDGE_ADDON cli connect-info --user alice --lang zh --format skill > SKILL.md
 ```
 
-### 各客户端手动配置模板
+### 各客户端手动配置模板（免 Token OAuth 2.1 优先）
 
 ```bash
-# Claude Code
-claude mcp add --transport http dk-bots https://bot.example.com/mcp \
-  --header "Authorization: Bearer dke_live_xxx"
+# Claude Code（零 Token OAuth 2.1）
+claude mcp add --transport http dk-bots https://bot.example.com/mcp
 ```
 
 ```toml
-# OpenAI Codex (~/.codex/config.toml)
+# OpenAI Codex (~/.codex/config.toml，配置后运行 `codex mcp login dk_bots`)
 [mcp_servers.dk_bots]
 url = "https://bot.example.com/mcp"
-bearer_token_env_var = "DK_BOTS_TOKEN"
+# 如改用预签发凭证，再取消下行注释：
+# bearer_token_env_var = "DK_BOTS_TOKEN"
 # Optional for non-interactive `codex exec`:
 # default_tools_approval_mode = "approve"
 ```
 
 ```yaml
-# DeepSeek Harness (dsh)
+# DeepSeek Harness (dsh，使用预签发凭证时)
 - id: mcp-dk-bots
   name: '@deepseek-ai/dsh-mcp-client'
   config:
@@ -135,7 +142,7 @@ bearer_token_env_var = "DK_BOTS_TOKEN"
       Authorization: !!js '`Bearer ${process.env.DK_BOTS_TOKEN}`'
 ```
 
-*(仅支持 stdio 的老客户端可经 `npx mcp-remote https://bot.example.com/mcp --header "Authorization: Bearer ${DK_BOTS_TOKEN}"` 桥接。)*
+*(仅支持 stdio 的老客户端可经 `npx mcp-remote https://bot.example.com/mcp` 桥接并自动走 OAuth 申请。)*
 
 ## 5. 本地 Remote MCP 演示（不占 `17900`、不碰 `~/.dsh`）
 

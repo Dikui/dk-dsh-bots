@@ -1,7 +1,7 @@
 // Bearer-token-only authentication, loopback bind guard, query-secret rejection,
 // trustedProxy real client IP extraction, IP failure lockout, Origin validation,
 // and per-user sliding-window rate limiting. Cookie / Feishu / OAuth auth removed.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { isIP } from 'node:net'
 
 export const TOKEN_PREFIX = 'dke_live_'
@@ -44,6 +44,47 @@ export function verifyTokenHash(rawToken, storedHex) {
   }
   if (expected.length !== actual.length) return false
   return timingSafeEqual(actual, expected)
+}
+
+export function validateMemberPin(raw) {
+  if (raw === null || raw === undefined) return null
+  const trimmed = String(raw).trim()
+  if (trimmed === '') return null
+  if (!/^[\x21-\x7E]{4,32}$/.test(trimmed)) {
+    throw Object.assign(
+      new Error('Personal PIN must be 4 to 32 printable non-whitespace characters.'),
+      { status: 400, code: 'edge/invalid-pin' },
+    )
+  }
+  return trimmed
+}
+
+export function hashMemberPin(pin, saltHex = randomBytes(16).toString('hex')) {
+  const clean = validateMemberPin(pin)
+  if (!clean) {
+    throw Object.assign(
+      new Error('Personal PIN must be 4 to 32 printable non-whitespace characters.'),
+      { status: 400, code: 'edge/invalid-pin' },
+    )
+  }
+  const hashHex = scryptSync(clean, Buffer.from(saltHex, 'hex'), 32).toString('hex')
+  return { pinSalt: saltHex, pinHash: hashHex }
+}
+
+export function verifyMemberPin(pin, pinSalt, pinHash) {
+  if (typeof pin !== 'string' || typeof pinSalt !== 'string' || typeof pinHash !== 'string' || !pinSalt || !pinHash) {
+    return false
+  }
+  try {
+    const clean = validateMemberPin(pin)
+    if (!clean) return false
+    const expected = Buffer.from(pinHash, 'hex')
+    if (expected.length === 0) return false
+    const actual = scryptSync(clean, Buffer.from(pinSalt, 'hex'), expected.length)
+    return actual.length === expected.length && timingSafeEqual(actual, expected)
+  } catch {
+    return false
+  }
 }
 
 export function hasSecretQueryParam(url) {

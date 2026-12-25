@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -88,15 +88,17 @@ test('edge-cli manages enable/disable, users, tokens, grants, threads, connect-i
   assert.match(connect.templates.aiSkill, /^---\nname: dk-bots/m)
   assert.equal(connect.templates.aiPrompt.includes('dke_live_'), false)
   assert.equal(connect.templates.aiSkill.includes('dke_live_'), false)
-  assert.match(connect.templates.claudeCode, /claude mcp add --transport http/)
+  assert.equal(connect.templates.claudeCode, 'claude mcp add --transport http dk-bots https://bot.example.com/mcp')
   assert.match(connect.templates.codex, /\[mcp_servers\.dk_bots\]/)
+  assert.match(connect.templates.codex, /codex mcp login dk_bots/)
   assert.match(connect.templates.dsh, /@deepseek-ai\/dsh-mcp-client/)
-  assert.match(connect.templates.mcpRemote, /npx mcp-remote/)
+  assert.equal(connect.templates.mcpRemote, 'npx mcp-remote https://bot.example.com/mcp')
 
   const promptZh = runRaw('connect-info', '--user', 'alice', '--lang', 'zh', '--format', 'prompt')
   assert.equal(promptZh.includes(created.token), false)
   assert.match(promptZh, /请帮我接入一个远程 Bot 服务/)
   assert.match(promptZh, /https:\/\/bot\.example\.com\/mcp/)
+  assert.match(promptZh, /\/oauth\/device/)
   assert.match(promptZh, /<YOUR_DKE_LIVE_TOKEN>/)
 
   const skillEn = runRaw('connect-info', '--user', 'alice', '--lang', 'en', '--format', 'skill')
@@ -164,6 +166,37 @@ test('edge-cli manages enable/disable, users, tokens, grants, threads, connect-i
   const denied = run('request', 'deny', '--id', 'req_den', '--reason', 'nope')
   assert.equal(denied.ok, true)
   assert.equal(denied.request.status, 'denied')
+
+  // Member PIN set and clear via CLI.
+  const pinSet = run('user', 'pin', '--id', 'alice', '--pin', '886699')
+  assert.deepEqual(pinSet, { ok: true, id: 'alice', hasPin: true })
+  const aliceWithPin = run('user', 'list').find(u => u.id === 'alice')
+  assert.equal(aliceWithPin.hasPin, true)
+  assert.equal('pinHash' in aliceWithPin, false)
+  const pinCleared = run('user', 'pin', '--id', 'alice', '--clear')
+  assert.deepEqual(pinCleared, { ok: true, id: 'alice', hasPin: false })
+
+  // Zero-token Apple Shortcut builder (unsigned XML always works cross-platform; signed checked on macOS).
+  const unsignedOut = join(dir, 'unsigned.shortcut')
+  const unsignedRes = run('shortcut', '--out', unsignedOut, '--url', 'https://bot.example.com', '--unsigned')
+  assert.equal(unsignedRes.ok, true)
+  assert.equal(unsignedRes.signed, false)
+  assert.equal(unsignedRes.actionCount, 77)
+  const unsignedXml = readFileSync(unsignedOut, 'utf8')
+  assert.equal(unsignedXml.includes('/oauth/device'), true)
+  assert.equal(unsignedXml.includes('https://bot.example.com'), true)
+  assert.equal(unsignedXml.includes('dke_live_'), false)
+
+  if (process.platform === 'darwin' && existsSync('/usr/bin/shortcuts')) {
+    const signedOut = join(dir, '导入DKBot.shortcut')
+    const signedRes = run('shortcut', '--out', signedOut, '--url', 'https://bot.example.com')
+    assert.equal(signedRes.ok, true)
+    assert.equal(signedRes.signed, true)
+    assert.equal(signedRes.actionCount, 77)
+    const signedBytes = readFileSync(signedOut)
+    assert.equal(signedBytes.subarray(0, 4).toString('ascii'), 'AEA1')
+    assert.equal(signedBytes.includes(Buffer.from('dke_live_')), false)
+  }
 
   assert.equal(run('grant', 'revoke', '--user', 'alice', '--bot', 'researcher').ok, true)
   assert.equal(run('token', 'revoke', '--id', created.id).ok, true)

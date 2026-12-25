@@ -4,11 +4,12 @@
 // and config.json with the desktop edge-admin UI.
 // Commands: user, token, grant, thread, connect-info, status, enable, disable.
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
-import { generateToken } from '../src/auth.js'
+import { generateToken, hashMemberPin, validateMemberPin } from '../src/auth.js'
 import { buildConnectInfo } from '../src/connect-templates.js'
 import { generatePasscode } from '../src/oauth.js'
+import { buildShortcutFile } from '../src/shortcut.js'
 import {
   createGatewayStore,
   defaultGatewayAddonDir,
@@ -93,6 +94,7 @@ Commands:
   status
   user add --id <id> --name <name> [--rate <n>] [--daily <n>] [--concurrent <n>]   (0 = unlimited)
   user quota --id <id> [--rate <n>] [--daily <n>] [--concurrent <n>]              (0 = unlimited)
+  user pin --id <id> (--pin <pin> | --clear)
   user list
   user enable --id <id>
   user disable --id <id>
@@ -107,6 +109,7 @@ Commands:
   request list
   request approve --id <reqId> --bot <botId[,botId2]> [--user <id>] [--name <name>] [--rate <n>] [--daily <n>] [--concurrent <n>]
   request deny --id <reqId> [--reason <text>]
+  shortcut --out <path> [--url <https://...>] [--unsigned]
   connect-info --user <userId> [--url <https://...>] [--lang <zh|en>] [--format <json|prompt|skill>]`)
 }
 
@@ -178,6 +181,26 @@ async function main() {
     return
   }
 
+  if (group === 'shortcut') {
+    const outPath = resolve(required(flags, 'out'))
+    const diskCfg = readGatewayConfig(configPath)
+    const publicBaseUrl = flags.url !== undefined
+      ? (validateHttpsPublicBaseUrl(flags.url === true ? '' : String(flags.url)) || 'https://bot.example.com')
+      : (diskCfg.publicBaseUrl ?? 'https://bot.example.com')
+    const built = buildShortcutFile({ publicBaseUrl, sign: flags.unsigned !== true })
+    writeFileSync(outPath, built.bytes, { mode: 0o600 })
+    print(JSON.stringify({
+      ok: true,
+      outPath,
+      filename: built.filename,
+      signed: built.signed,
+      actionCount: built.actionCount,
+      bytes: built.bytes.length,
+      publicBaseUrl: built.publicBaseUrl,
+    }, null, 2))
+    return
+  }
+
   const dbPath = typeof flags.db === 'string' && flags.db.trim() !== ''
     ? resolve(flags.db.trim())
     : defaultGatewayDbPath()
@@ -236,6 +259,20 @@ async function main() {
         const ok = store.setUserEnabled(id, action === 'enable')
         if (!ok) throw new Error('User not found')
         print(JSON.stringify({ ok: true, id, enabled: action === 'enable' }))
+        return
+      }
+      if (action === 'pin') {
+        const id = required(flags, 'id')
+        if (!store.getUser(id)) throw new Error(`Unknown user: ${id}`)
+        if (flags.clear === true) {
+          store.setUserPin(id, { pinSalt: null, pinHash: null })
+          print(JSON.stringify({ ok: true, id, hasPin: false }))
+          return
+        }
+        const cleanPin = validateMemberPin(required(flags, 'pin'))
+        const { pinSalt, pinHash } = hashMemberPin(cleanPin)
+        store.setUserPin(id, { pinSalt, pinHash })
+        print(JSON.stringify({ ok: true, id, hasPin: true }))
         return
       }
     }

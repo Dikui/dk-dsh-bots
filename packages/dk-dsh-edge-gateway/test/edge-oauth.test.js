@@ -419,3 +419,163 @@ test('optional passcode disabled omits input; wrong passcode locks out IP; denia
   // Another IP is unaffected.
   assert.equal((await sendTry('198.51.100.2', 'GOOD88')).status, 200)
 })
+
+test('member PIN enables single-user multi-client auto-approval across browser OAuth and /oauth/device with lockout & cross-flow guard', async (t) => {
+  const { base, admin } = await startGateway(t, {
+    accessPasscode: null,
+    oauthOptions: { pinFailureLimit: 3, pinLockoutMs: 120_000 },
+  })
+
+  // 0. AS metadata advertises device_authorization_endpoint.
+  const asMeta = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json()
+  assert.equal(asMeta.device_authorization_endpoint, 'https://bot.example.com/oauth/device')
+
+  // 1. First client (browser OAuth) sets a personal PIN and waits for admin approval once.
+  const redirectUri = 'http://127.0.0.1:42222/cb'
+  const c1 = await registerClient(base, redirectUri, 'Claude Code')
+  const p1 = makePkcePair()
+  const g1 = await openAuthorize(base, { clientId: c1.client_id, redirectUri, challenge: p1.challenge, state: 'st1' })
+  assert.equal(g1.html.includes('name="member_pin"'), true)
+
+  const submit1 = await fetch(`${base}/oauth/authorize`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '203.0.113.20', cookie: g1.cookie },
+    body: new URLSearchParams({
+      response_type: 'code',
+      client_id: c1.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: p1.challenge,
+      code_challenge_method: 'S256',
+      state: 'st1',
+      csrf_token: g1.csrf,
+      applicant_name: 'Dikui',
+      member_pin: '886699',
+    }),
+  })
+  assert.equal(submit1.status, 200)
+  const poll1 = extractPollBody(await submit1.text())
+  const pendingList = await admin.accessRequestsList()
+  assert.equal(pendingList.requests[0].hasPendingPin, true)
+  assert.equal('pendingPinHash' in pendingList.requests[0], false)
+
+  const approved1 = await admin.accessRequestApprove({ requestId: poll1.request_id, userId: 'dikui', botIds: ['front'] })
+  assert.equal(approved1.user.hasPin, true)
+  assert.equal('pinHash' in approved1.user, false)
+
+  // 2. Second browser Agent (Cursor) with matching name + PIN auto-approves with 303 redirect!
+  const c2 = await registerClient(base, redirectUri, 'Cursor')
+  const p2 = makePkcePair()
+  const g2 = await openAuthorize(base, { clientId: c2.client_id, redirectUri, challenge: p2.challenge, state: 'st2' })
+  const autoRes = await fetch(`${base}/oauth/authorize`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '203.0.113.21', cookie: g2.cookie },
+    body: new URLSearchParams({
+      response_type: 'code',
+      client_id: c2.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: p2.challenge,
+      code_challenge_method: 'S256',
+      state: 'st2',
+      csrf_token: g2.csrf,
+      applicant_name: 'Dikui',
+      member_pin: '886699',
+    }),
+  })
+  assert.equal(autoRes.status, 303)
+  const loc = new URL(autoRes.headers.get('location'))
+  assert.equal(loc.searchParams.get('state'), 'st2')
+  const autoCode = loc.searchParams.get('code')
+  assert.ok(autoCode)
+  const tok2Res = await fetch(`${base}/oauth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: autoCode,
+      client_id: c2.client_id,
+      redirect_uri: redirectUri,
+      code_verifier: p2.verifier,
+    }),
+  })
+  assert.equal(tok2Res.status, 200)
+  const tok2 = await tok2Res.json()
+  assert.ok(tok2.access_token.startsWith('dke_live_'))
+
+  // 3. Shortcut /oauth/device with matching name + PIN auto-approves immediately with Bearer token!
+  const devAutoRes = await fetch(`${base}/oauth/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.22' },
+    body: JSON.stringify({ applicant_name: 'dikui', member_pin: '886699', client_name: 'Shortcut (iPhone)' }),
+  })
+  assert.equal(devAutoRes.status, 200)
+  const devAuto = await devAutoRes.json()
+  assert.equal(devAuto.status, 'approved')
+  assert.equal(devAuto.user_id, 'dikui')
+  assert.ok(devAuto.access_token.startsWith('dke_live_'))
+
+  // Auto-issued device token works directly against /mcp!
+  const listRes = await fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${devAuto.access_token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_bots', arguments: {} } }),
+  })
+  assert.equal(listRes.status, 200)
+  assert.equal((await listRes.json()).result.structuredContent.bots[0].id, 'front')
+
+  // 4. First-time Shortcut device pairing without PIN -> pending -> admin approve -> one-time poll claim; /oauth/status rejects cross-flow!
+  const devPendRes = await fetch(`${base}/oauth/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.23' },
+    body: JSON.stringify({ applicant_name: 'Carol', member_pin: '', client_name: 'Shortcut (iPad)' }),
+  })
+  assert.equal(devPendRes.status, 200)
+  const devPend = await devPendRes.json()
+  assert.equal(devPend.status, 'pending')
+  assert.ok(devPend.request_id && devPend.poll_secret)
+
+  // Cross-flow guard: browser /oauth/status must refuse device request.
+  const crossRes = await fetch(`${base}/oauth/status`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(devPend),
+  })
+  assert.equal(crossRes.status, 400)
+
+  await admin.accessRequestApprove({ requestId: devPend.request_id, botIds: ['front'] })
+  const devClaim = await (await fetch(`${base}/oauth/device/poll`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(devPend),
+  })).json()
+  assert.equal(devClaim.status, 'approved')
+  assert.ok(devClaim.access_token.startsWith('dke_live_'))
+
+  // Second poll after claim returns exchanged (no replay).
+  const devAgain = await (await fetch(`${base}/oauth/device/poll`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(devPend),
+  })).json()
+  assert.equal(devAgain.status, 'exchanged')
+
+  // 5. Wrong PIN returns 403 and locks out after 3 tries (429), while blank PIN falls back to admin queue.
+  const tryPin = pin => fetch(`${base}/oauth/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.24' },
+    body: JSON.stringify({ applicant_name: 'Dikui', member_pin: pin, client_name: 'Shortcut (Mac)' }),
+  })
+  assert.equal((await tryPin('0000')).status, 403)
+  assert.equal((await tryPin('0001')).status, 403)
+  assert.equal((await tryPin('0002')).status, 403)
+  assert.equal((await tryPin('886699')).status, 429)
+
+  // Blank PIN bypasses PIN check and enters pending queue for admin recovery.
+  const blankRes = await fetch(`${base}/oauth/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.25' },
+    body: JSON.stringify({ applicant_name: 'Dikui', client_name: 'Shortcut (Reset)' }),
+  })
+  assert.equal(blankRes.status, 200)
+  assert.equal((await blankRes.json()).status, 'pending')
+})
