@@ -1,4 +1,4 @@
-import { bumpBotSessionEpochs, globalToolIdentity } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, globalToolIdentity, pendingDefaultToolIds } from './bot-access-policy.js'
 import { buildTeamCapabilities } from './team-capabilities.js'
 
 const fields = { shared: 'disabledNames', tool: 'disabledTools', skill: 'disabledSkills', mcp: 'disabledMcpServers' }
@@ -29,12 +29,22 @@ export function teamAvailabilityRoutes(rt) {
             // Removing an unavailable or changed source must remain possible.
             delete next[id]
           }
-          if (next[id] !== before?.[id]) {
+          const pending = pendingDefaultToolIds(rt.state)
+          const previousPending = library.pendingDefaultToolIds
+          // An explicit choice wins even before registration, or if a paused
+          // default has never been granted. Persist it in the same transaction.
+          const decided = pending.includes(id)
+          if (next[id] !== before?.[id] || decided) {
             await commit({
-              apply: () => { library.globalToolGrants = next },
+              apply: () => {
+                library.globalToolGrants = next
+                if (decided) library.pendingDefaultToolIds = pending.filter(item => item !== id)
+              },
               rollback: () => {
                 if (before === undefined) delete library.globalToolGrants
                 else library.globalToolGrants = before
+                if (previousPending === undefined) delete library.pendingDefaultToolIds
+                else library.pendingDefaultToolIds = previousPending
               },
             })
             bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')

@@ -17,6 +17,7 @@ import {
 } from './grant-id.js'
 import { DEFAULT_NEW_BOT_DSH_TOOLS, defaultNewBotSelectedIds } from '../shared/default-dsh-tools.js'
 import {
+  BOT_AGENT_PRESET,
   TASK_HIDDEN_TEAM_TOOLS,
   VAULT_SHELL_TOOL,
 } from './constants.js'
@@ -314,8 +315,19 @@ export function validateDshAccessInput(raw, opts = {}) {
   return normalizeDshAccess(raw, opts)
 }
 
+// Only never-processed defaults may be seeded. An old completed list has no
+// per-tool history: a missing entry could be a revocation, not a late tool.
+export function pendingDefaultToolIds(state) {
+  const library = state.capabilities
+  const saved = library?.pendingDefaultToolIds
+  if (saved === undefined && state.globalToolGrantsSeeded === true) return []
+  const pending = saved === undefined ? undefined : new Set(Array.isArray(saved) ? saved : [])
+  return DEFAULT_NEW_BOT_DSH_TOOLS.map(name => `dsh:tool:${name}`)
+    .filter(id => !pending || pending.has(id))
+}
+
 /** Live non-paused, non-conflict, non-managed default DSH tool IDs for the team allowlist seed. */
-export function defaultTeamGlobalToolIds(rt) {
+export function defaultTeamGlobalToolIds(rt, defs = readHostToolDefs(rt)) {
   const teamToolNames = new Set(
     (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
       .map(def => def?.name)
@@ -323,7 +335,7 @@ export function defaultTeamGlobalToolIds(rt) {
   )
   const paused = teamDisabledToolsOf(rt)
   const liveNames = []
-  for (const def of readHostToolDefs(rt)) {
+  for (const def of defs) {
     const name = def?.name
     if (typeof name !== 'string' || name === '') continue
     if (parseMcpToolServer(name)) continue
@@ -380,7 +392,7 @@ export async function isLiveDshCapability(rt, id) {
         .map(def => def?.name)
         .filter(name => typeof name === 'string' && name !== ''),
     )
-    for (const def of readHostToolDefs(rt)) {
+    for (const def of await readBotToolDefs(rt)) {
       if (def?.name !== parsed.name) continue
       if (parseMcpToolServer(parsed.name) || teamToolNames.has(parsed.name) || isBotConnectorTool(rt, parsed.name, { toolDef: def })) continue
       return true
@@ -400,7 +412,7 @@ export async function isLiveDshCapability(rt, id) {
     return true
   }
   if (parsed.tool === undefined) return false
-  const serverTools = listDshMcpServerTools(rt).get(parsed.name)
+  const serverTools = listDshMcpServerTools(rt, await readBotToolDefs(rt)).get(parsed.name)
   return Array.isArray(serverTools) && serverTools.includes(parsed.tool)
 }
 
@@ -1494,12 +1506,12 @@ function isPtcContainerOnly(listed) {
     && listed[0].name === 'run_code'
 }
 
-export function readHostToolDefs(rt) {
+export function readHostToolDefs(rt, scope) {
   const tools = serviceOf(rt?.ctx, 'tools')
   if (!tools) return []
   const readFrom = (target) => {
     if (!target || typeof target.getAll !== 'function') return undefined
-    for (const attempt of [() => target.getAll(), () => target.getAll(undefined)]) {
+    for (const attempt of scope === undefined ? [() => target.getAll(), () => target.getAll(undefined)] : [() => target.getAll(scope)]) {
       try {
         const listed = attempt()
         if (Array.isArray(listed)) return listed
@@ -1514,8 +1526,26 @@ export function readHostToolDefs(rt) {
   return direct ?? []
 }
 
-function listDshMcpServerTools(rt) {
-  const defs = readHostToolDefs(rt)
+// The preset already includes inherited host entries with shadowing and restrictions
+// applied. Never union it with the root or read a Bot's already-filtered scope.
+export async function readBotToolDefs(rt) {
+  const presets = serviceOf(rt?.ctx, 'agentPresets')
+  if (typeof presets?.acquireScope !== 'function') return readHostToolDefs(rt)
+  let lease
+  try {
+    lease = await presets.acquireScope(BOT_AGENT_PRESET)
+    return lease?.key ? readHostToolDefs(rt, lease.key) : []
+  } catch {
+    // Do not substitute an unrestricted root while Standard is activating.
+    return []
+  } finally {
+    try { await lease?.[Symbol.asyncDispose]?.() } catch (error) {
+      rt.warn?.('ds-bot: releasing the tool discovery scope failed: %s', error)
+    }
+  }
+}
+
+function listDshMcpServerTools(rt, defs = readHostToolDefs(rt)) {
   const byServer = new Map()
   for (const def of defs) {
     if (typeof def?.name !== 'string') continue
@@ -1532,14 +1562,14 @@ function listDshMcpServerTools(rt) {
   return byServer
 }
 
-function listDshAssignableTools(rt, dshAccess) {
+function listDshAssignableTools(rt, dshAccess, defs) {
   const teamToolNames = new Set(
     (Array.isArray(rt?.teamTools) ? rt.teamTools : [])
       .map(def => def?.name)
       .filter(name => typeof name === 'string' && name !== ''),
   )
   const found = new Map()
-  for (const def of readHostToolDefs(rt)) {
+  for (const def of defs) {
     const name = def?.name
     if (typeof name !== 'string' || name === '') continue
     if (parseMcpToolServer(name)) continue
@@ -1589,12 +1619,13 @@ export function listDshMcpServers(rt) {
  */
 export async function inspectBotDshCapabilities(rt, botId) {
   if (!botRecordOf(rt, botId)) return undefined
-  const [inventory, dshSkills] = await Promise.all([
+  const [inventory, dshSkills, defs] = await Promise.all([
     readPluginInventory(rt),
     readDshGlobalSkills(rt),
+    readBotToolDefs(rt),
   ])
   const sanitizedInventory = sanitizePluginInventory(inventory)
-  const dshMcpServerTools = listDshMcpServerTools(rt)
+  const dshMcpServerTools = listDshMcpServerTools(rt, defs)
   const dshMcpServers = [...dshMcpServerTools.keys()].sort()
   const described = describeBot(rt, botId, {
     dshMcpServers,
@@ -1606,7 +1637,7 @@ export async function inspectBotDshCapabilities(rt, botId) {
   return {
     ...described,
     dshMcpServers,
-    dshTools: listDshAssignableTools(rt, effectiveDshAccess(rt, botRecordOf(rt, botId))),
+    dshTools: listDshAssignableTools(rt, effectiveDshAccess(rt, botRecordOf(rt, botId)), defs),
     pluginInventory: sanitizedInventory,
   }
 }

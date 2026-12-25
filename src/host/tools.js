@@ -3582,10 +3582,10 @@ export function install(rt) {
   }
 
   const dshAccessSigFor = (bot) => {
-    const { disabledTools, disabledSkills, disabledMcpServers } = state.capabilities ?? {}
-    if (bot?.dshAccess === undefined && !teamToolsPaused() && !disabledSkills?.length) return undefined
+    const { disabledTools, disabledSkills, disabledMcpServers, globalToolGrants } = state.capabilities ?? {}
+    if (bot?.dshAccess === undefined && !teamToolsPaused() && !disabledSkills?.length && !globalToolGrants) return undefined
     // A team change must invalidate held scopes even when the Bot itself wasn't edited.
-    return JSON.stringify([normalizeDshAccess(bot?.dshAccess), disabledTools, disabledSkills, disabledMcpServers])
+    return JSON.stringify([normalizeDshAccess(bot?.dshAccess), disabledTools, disabledSkills, disabledMcpServers, globalToolGrants])
   }
 
   const dshAccessEpochSigFor = (botId, bot) => {
@@ -3732,6 +3732,11 @@ export function install(rt) {
         )
         && typeof agent.ctx?.tools?.restrict === 'function'
       ) {
+        // Drop obsolete denials before taking the inherited snapshot. Otherwise
+        // a resumed tool is still hidden by the old pause when we rebuild allow.
+        if (allowlistMode && held.dshAccessSig !== nextDshAccessSig && held.dshAccessDenied?.size) {
+          maskDshAccessTools(agent, held, servedReader, { recheckDeniedOnly: true })
+        }
         if (typeof held.liftIsolation === 'function') {
           try { runSelfToolOp(() => held.liftIsolation()) } catch { /* already lifted */ }
           held.liftIsolation = undefined
@@ -4166,7 +4171,7 @@ export function install(rt) {
     }
   }
   const maskingDshAccess = new WeakSet()
-  const maskDshAccessTools = (agent, held, servedReader) => {
+  const maskDshAccessTools = (agent, held, servedReader, { recheckDeniedOnly = false } = {}) => {
     if (maskingDshAccess.has(agent)) return false
     if (typeof agent?.ctx?.tools?.restrict !== 'function') return false
     const id = agent.session?.id
@@ -4204,7 +4209,9 @@ export function install(rt) {
       if (dshAccess.skills === false && !held.added?.has('skill')) deny.add('skill')
 
       if (teamPaused || dshAccess.deny.length > 0) {
-        const rawServed = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
+        // Before rebuilding isolation, only re-evaluate the existing denials.
+        // The normal pass will scan the fresh scope once, not the stale one too.
+        const rawServed = recheckDeniedOnly ? undefined : (servedReader ? servedReader.read() : toolNamesOf(ctx, agent))
         let served = rawServed
         if (rawServed !== undefined && (held.dshAccessDenied?.size ?? 0) > 0) {
           served = new Set(rawServed)
@@ -5009,8 +5016,10 @@ export function install(rt) {
       if (allowList.length > 0) policyExtras.push(`allow=${allowList.join(', ')}`)
       const selectedList = Array.isArray(dsh.dshAccess.selected) ? sanitizeList(dsh.dshAccess.selected) : undefined
       if (selectedList !== undefined) {
-        policyExtras.push(`selected=${selectedList.length > 0 ? selectedList.join(', ') : '(none)'}`)
+        policyExtras.push(`selected=${selectedList.length > 0 ? selectedList.join(', ') : '(none)'} (individual only)`)
       }
+      const teamIds = sanitizeList(dsh.globalToolIds ?? [])
+      policyExtras.push(`team allowlist=${teamIds.join(', ') || '(none)'} (see effective tool status below)`)
       const accessLine = `Access policy: ${accessParts.join(', ')}${policyExtras.length > 0 ? `; ${policyExtras.join('; ')}` : ''}`
 
       const pluginEntries = dsh.pluginInventory?.entries ?? []
