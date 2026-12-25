@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
-import { runAutoDream } from '../src/host/embedded-memory/src/memory-engine.js'
-import { writeMemoryFile } from '../src/host/embedded-memory/src/memory-store.js'
-import { createHost } from '../src/host/embedded-memory/src/service.js'
+import { MANIFEST_PREFILTER_THRESHOLD, formatMemoryContext, prefilterManifest, runAutoDream } from '../src/host/embedded-memory/src/memory-engine.js'
+import { readMemoryFile, scanMemoryFiles, setMemoryPinned, writeMemoryFile } from '../src/host/embedded-memory/src/memory-store.js'
+import { createHost, createMemoryService } from '../src/host/embedded-memory/src/service.js'
 import { fakeContext } from './fake-ctx.js'
 
 const EMBEDDED_ID = 'dk-dsh-mem'
@@ -557,6 +557,207 @@ test('memory-clear permanently clears own, team, and group scopes without touchi
   }
 })
 
+test('runAutoDream decouples skipGates from allowMassDelete, detects exact duplicates, and supports dryRun + plan apply', async t => {
+  const { home } = tempHome(t)
+  const scopeKey = 'bot:m1'
+  const nowMs = Date.UTC(2026, 11, 20, 4, 0, 0)
+  writeMemoryFile(home, scopeKey, { file: 'project_a.md', name: 'A', description: 'Fact A', type: 'project', content: 'Alpha detail.' }, { nowMs })
+  writeMemoryFile(home, scopeKey, { file: 'project_b.md', name: 'B', description: 'Fact B', type: 'project', content: 'Beta detail.' }, { nowMs: nowMs + 1 })
+  writeMemoryFile(home, scopeKey, { file: 'project_c.md', name: 'C', description: 'Fact C', type: 'project', content: 'Gamma detail.' }, { nowMs: nowMs + 2 })
+  writeMemoryFile(home, scopeKey, { file: 'project_dup.md', name: 'C dup', description: 'Dup of C', type: 'project', content: 'Gamma detail.' }, { nowMs: nowMs - 10 })
+
+  let llmCalls = 0
+  const massDeleteLlm = async () => {
+    llmCalls += 1
+    return {
+      reply: JSON.stringify({
+        operations: [
+          { action: 'delete', file: 'project_a.md' },
+          { action: 'delete', file: 'project_b.md' },
+          { action: 'delete', file: 'project_c.md' },
+        ],
+        summary: 'Remove all project notes.',
+      }),
+    }
+  }
+
+  // 1. skipGates skips time/turn gates, yet keeps >50% wipeout guard active when allowMassDelete is false.
+  const blocked = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    skipGates: true,
+    allowMassDelete: false,
+    now: () => nowMs + 100,
+    historyStore: fakeHistory({ events: [{ id: 1, sessionId: 's1', seq: 1, kind: 'user', text: 'Clean up.' }] }),
+    complete: massDeleteLlm,
+  })
+  assert.equal(blocked.ran, false)
+  assert.equal(blocked.reason, 'excessive_deletion')
+  assert.equal(llmCalls, 1)
+  assert.equal(readMemoryFile(home, scopeKey, 'project_a.md')?.name, 'A')
+
+  // 2. dryRun returns plan + Layer-1 exact duplicate without mutating disk or advancing metadata.
+  const seenPrompts = []
+  const dry = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    skipGates: true,
+    allowMassDelete: false,
+    dryRun: true,
+    now: () => nowMs + 200,
+    historyStore: fakeHistory({ events: [{ id: 2, sessionId: 's1', seq: 2, kind: 'user', text: 'Tidy up.' }] }),
+    complete: async (_ctx, messages) => {
+      llmCalls += 1
+      seenPrompts.push(messages[0].content[0].text)
+      return {
+        reply: JSON.stringify({
+          operations: [
+            { action: 'delete', file: 'project_a.md' },
+            { action: 'delete', file: 'project_b.md' },
+          ],
+          summary: 'Clean old entries and duplicates.',
+        }),
+      }
+    },
+  })
+  assert.equal(dry.ran, false)
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.reason, 'dry_run')
+  assert.equal(dry.massDeleteWarning, true)
+  assert.equal(dry.plannedDeletes, 3)
+  assert.equal(dry.existingCount, 4)
+  assert.equal(seenPrompts[0].includes('### project_dup.md'), false, 'exact duplicate omitted from LLM memoryBlocks')
+  assert.ok(dry.plan.items.some(item => item.file === 'project_dup.md' && item.exactDuplicate === true))
+  assert.ok(readMemoryFile(home, scopeKey, 'project_dup.md'))
+
+  // 3. Passing the previewed plan applies with 0 extra LLM calls, blocked without allowMassDelete, succeeds with it.
+  const blockedApply = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    skipGates: true,
+    allowMassDelete: false,
+    plan: dry.plan,
+    now: () => nowMs + 300,
+    historyStore: fakeHistory({ events: [{ id: 2, sessionId: 's1', seq: 2, kind: 'user', text: 'Tidy up.' }] }),
+    complete: async () => { throw new Error('plan apply must not call LLM') },
+  })
+  assert.equal(blockedApply.ran, false)
+  assert.equal(blockedApply.reason, 'excessive_deletion')
+
+  const applied = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    skipGates: true,
+    allowMassDelete: true,
+    plan: dry.plan,
+    now: () => nowMs + 400,
+    historyStore: fakeHistory({ events: [{ id: 2, sessionId: 's1', seq: 2, kind: 'user', text: 'Tidy up.' }] }),
+    complete: async () => { throw new Error('plan apply must not call LLM') },
+  })
+  assert.equal(applied.ran, true)
+  assert.equal(applied.deleted, 3)
+  assert.ok(applied.backupId)
+  assert.equal(readMemoryFile(home, scopeKey, 'project_a.md'), null)
+  assert.equal(readMemoryFile(home, scopeKey, 'project_dup.md'), null)
+  assert.ok(readMemoryFile(home, scopeKey, 'project_c.md'))
+  assert.equal(llmCalls, 2)
+})
+
+test('workspace frontmatter round-trips, survives pin/update, and adds other-project guardrail', t => {
+  const { home } = tempHome(t)
+  const scopeKey = 'bot:m1'
+  const nowMs = Date.UTC(2026, 11, 20, 5, 0, 0)
+
+  const created = writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'project_release.md', name: 'Release', description: 'Run manifest check', type: 'project', content: 'Run npm run manifest:bots:check.' },
+    { nowMs, defaultWorkspace: 'dk-dsh-mem' },
+  )
+  assert.equal(created.workspace, 'dk-dsh-mem')
+
+  const updated = writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'project_release.md', name: 'Release', description: 'Updated', type: 'project', content: 'Run manifest check before tag.' },
+    { nowMs: nowMs + 1000 },
+  )
+  assert.equal(updated.workspace, 'dk-dsh-mem')
+
+  const pinned = setMemoryPinned(home, scopeKey, 'project_release.md', true, { nowMs: nowMs + 2000 })
+  assert.equal(pinned.workspace, 'dk-dsh-mem')
+  assert.equal(pinned.pinned, true)
+
+  const sameCtx = formatMemoryContext({
+    index: { content: '' },
+    selectedMemories: [pinned],
+    includeIndex: false,
+    currentWorkspace: 'dk-dsh-mem',
+  })
+  assert.match(sameCtx.recalledText, /\| project: dk-dsh-mem \|/)
+  assert.equal(sameCtx.recalledText.includes('(other project)'), false)
+
+  const otherCtx = formatMemoryContext({
+    index: { content: '' },
+    selectedMemories: [pinned],
+    includeIndex: false,
+    currentWorkspace: 'dk-dsh-bots',
+  })
+  assert.match(otherCtx.recalledText, /\| project: dk-dsh-mem \(other project\) \|/)
+  assert.match(otherCtx.recalledText, /recorded in a different project workspace/)
+})
+
+test('scanMemoryFiles scales past 200 up to 500 and prefilterManifest keeps standing items and surfaces older hits', t => {
+  const { home } = tempHome(t)
+  const scopeKey = 'bot:m1'
+  const baseMs = Date.UTC(2026, 11, 20, 6, 0, 0)
+
+  const small = Array.from({ length: MANIFEST_PREFILTER_THRESHOLD }, (_, i) => ({
+    file: `project_${i}.md`,
+    name: `Note ${i}`,
+    description: 'desc',
+    type: 'project',
+    modifiedMs: baseMs - i * 1000,
+    ageDays: i,
+    pinned: false,
+    workspace: '',
+    content: '',
+  }))
+  assert.equal(prefilterManifest(small, { query: 'anything' }), small)
+
+  for (let i = 0; i < 250; i += 1) {
+    const isTarget = i === 220
+    const isFeedback = i === 230
+    const isPinned = i === 240
+    writeMemoryFile(
+      home,
+      scopeKey,
+      {
+        file: `note_${String(i).padStart(3, '0')}.md`,
+        name: isTarget ? 'Edge Gateway Reconnect' : isFeedback ? 'PR Style' : isPinned ? 'Core Rule' : `Routine ${i}`,
+        description: isTarget ? 'How edge gateway reconnect retries backoff' : isFeedback ? 'Keep PRs small' : `General item ${i}`,
+        type: isFeedback ? 'feedback' : 'project',
+        pinned: isPinned,
+        workspace: isTarget ? 'dk-dsh-bots' : 'other-repo',
+        content: isTarget ? 'Check edge gateway reconnect exponential backoff.' : `Filler content ${i}.`,
+      },
+      { nowMs: baseMs - i * 1000 },
+    )
+  }
+
+  const all = scanMemoryFiles(home, scopeKey, { nowMs: baseMs })
+  assert.equal(all.length, 250)
+
+  const shortlisted = prefilterManifest(all, {
+    query: '帮我查下 edge 网关重连报错',
+    currentWorkspace: 'dk-dsh-bots',
+  })
+  assert.equal(shortlisted.length, MANIFEST_PREFILTER_THRESHOLD)
+  assert.ok(shortlisted.some(m => m.file === 'note_220.md'), 'older matching project file must survive prefilter')
+  assert.ok(shortlisted.some(m => m.file === 'note_230.md'), 'feedback memory must stay in standing tier')
+  assert.ok(shortlisted.some(m => m.file === 'note_240.md'), 'pinned memory must stay in standing tier')
+})
+
 test('bots-memory.json SHA-256 digests match every file in src/host/embedded-memory/', () => {
   const baseDir = join(process.cwd(), 'src', 'host', 'embedded-memory')
   const manifest = JSON.parse(readFileSync(join(baseDir, 'bots-memory.json'), 'utf8'))
@@ -568,4 +769,180 @@ test('bots-memory.json SHA-256 digests match every file in src/host/embedded-mem
     const actualHash = createHash('sha256').update(readFileSync(filePath)).digest('hex')
     assert.equal(actualHash, expectedHash, `SHA-256 mismatch for ${relPath}`)
   }
+})
+
+test('runAutoDream inherits shared workspace on merged project file and stays empty on cross-project merge', async t => {
+  const { home } = tempHome(t)
+  const scopeKey = 'bot:m1'
+  const nowMs = Date.UTC(2026, 11, 22, 1, 0, 0)
+  writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'project_alpha_a.md', name: 'Alpha A', description: 'Alpha retry', type: 'project', workspace: 'repo-alpha', content: 'Retry alpha requests three times.' },
+    { nowMs },
+  )
+  writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'project_alpha_b.md', name: 'Alpha B', description: 'Alpha backoff', type: 'project', workspace: 'repo-alpha', content: 'Use exponential backoff for alpha retries.' },
+    { nowMs },
+  )
+
+  const mergedRes = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    force: true,
+    now: () => nowMs,
+    historyStore: fakeHistory({ events: [] }),
+    complete: async () => ({
+      reply: JSON.stringify({
+        operations: [
+          { action: 'upsert', file: 'project_alpha_retries.md', name: 'Alpha Retries', description: 'Retry policy', type: 'project', content: 'Retry alpha requests 3x with exponential backoff.' },
+          { action: 'delete', file: 'project_alpha_a.md' },
+          { action: 'delete', file: 'project_alpha_b.md' },
+        ],
+        summary: 'Merged alpha retry notes.',
+        proposal_hints: [],
+      }),
+    }),
+  })
+  assert.equal(mergedRes.ran, true)
+  const merged = readMemoryFile(home, scopeKey, 'project_alpha_retries.md')
+  assert.equal(merged?.workspace, 'repo-alpha')
+
+  // Cross-project ambiguous merge leaves workspace empty.
+  const crossHome = tempHome(t).home
+  writeMemoryFile(
+    crossHome,
+    scopeKey,
+    { file: 'project_one.md', name: 'One', description: 'Common retry', type: 'project', workspace: 'repo-one', content: 'Shared retry rule.' },
+    { nowMs },
+  )
+  writeMemoryFile(
+    crossHome,
+    scopeKey,
+    { file: 'project_two.md', name: 'Two', description: 'Common retry', type: 'project', workspace: 'repo-two', content: 'Shared retry rule.' },
+    { nowMs },
+  )
+  const crossRes = await runAutoDream({
+    dataDir: crossHome,
+    scopeKey,
+    force: true,
+    now: () => nowMs,
+    historyStore: fakeHistory({ events: [] }),
+    complete: async () => ({
+      reply: JSON.stringify({
+        operations: [
+          { action: 'upsert', file: 'project_shared_retry.md', name: 'Shared Retry', description: 'Retry rule', type: 'project', content: 'Shared retry rule for both repos.' },
+          { action: 'delete', file: 'project_one.md' },
+          { action: 'delete', file: 'project_two.md' },
+        ],
+        summary: 'Merged cross-project note.',
+        proposal_hints: [],
+      }),
+    }),
+  })
+  assert.equal(crossRes.ran, true)
+  const crossMerged = readMemoryFile(crossHome, scopeKey, 'project_shared_retry.md')
+  assert.equal(crossMerged?.workspace, '')
+})
+
+test('runAutoDream plan apply drops hints for deselected files and treats empty plan as noop', async t => {
+  const { home } = tempHome(t)
+  const scopeKey = 'bot:m1'
+  const nowMs = Date.UTC(2026, 11, 22, 2, 0, 0)
+  writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'project_keep.md', name: 'Keep', description: 'Keep fact', type: 'project', workspace: 'repo-a', content: 'Keep this fact.' },
+    { nowMs },
+  )
+  writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'feedback_drop.md', name: 'Drop', description: 'Drop rule', type: 'feedback', content: 'Old workflow note.' },
+    { nowMs },
+  )
+
+  const noopRes = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    skipGates: true,
+    plan: {
+      operations: [],
+      deselectedFiles: ['feedback_drop.md'],
+      summary: 'Nothing selected',
+      proposalHints: [{ kind: 'skill', topic: 'drop-flow', rationale: 'Unchecked', evidenceFiles: ['feedback_drop.md'] }],
+      maxEventId: 99,
+    },
+    now: () => nowMs,
+    historyStore: fakeHistory({ events: [] }),
+  })
+  assert.equal(noopRes.ran, true)
+  assert.equal(noopRes.reason, 'noop')
+  assert.deepEqual(noopRes.proposalHints, [])
+  assert.equal(noopRes.updated, 0)
+  assert.equal(noopRes.deleted, 0)
+
+  const partialRes = await runAutoDream({
+    dataDir: home,
+    scopeKey,
+    skipGates: true,
+    plan: {
+      operations: [
+        { action: 'upsert', file: 'project_new.md', name: 'New', description: 'New rule', type: 'project', content: 'New durable fact.' },
+      ],
+      deselectedFiles: ['feedback_drop.md'],
+      summary: 'Partial apply',
+      proposalHints: [
+        { kind: 'skill', topic: 'drop-flow', rationale: 'Depends on unchecked file', evidenceFiles: ['feedback_drop.md'] },
+        { kind: 'agents', topic: 'keep-rule', rationale: 'Backed by kept file', evidenceFiles: ['project_new.md'] },
+      ],
+      maxEventId: 10,
+    },
+    now: () => nowMs,
+    historyStore: fakeHistory({ events: [] }),
+  })
+  assert.equal(partialRes.ran, true)
+  assert.equal(partialRes.reason, 'ok')
+  assert.deepEqual(partialRes.proposalHints.map(h => h.topic), ['keep-rule'])
+})
+
+test('createMemoryService.dreamNow forwards dryRun and plan options cleanly', async t => {
+  const { home } = tempHome(t)
+  const scopeKey = 'bot:m1'
+  const nowMs = Date.UTC(2026, 11, 22, 3, 0, 0)
+  writeMemoryFile(
+    home,
+    scopeKey,
+    { file: 'project_svc.md', name: 'Service Note', description: 'Old desc', type: 'project', workspace: 'svc-repo', content: 'Old body.' },
+    { nowMs },
+  )
+  const ctx = fakeContext()
+  ctx.get = () => undefined
+  const service = createMemoryService(ctx, {
+    dataDir: home,
+    now: () => nowMs,
+    complete: async () => ({
+      reply: JSON.stringify({
+        operations: [
+          { action: 'upsert', file: 'project_svc.md', name: 'Service Note', description: 'Updated desc', type: 'project', content: 'Updated body.' },
+        ],
+        summary: 'Refined service note.',
+        proposal_hints: [],
+      }),
+    }),
+  })
+  t.after(() => service.dispose?.())
+
+  const dry = await service.dreamNow(scopeKey, { dryRun: true })
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.ran, false)
+  assert.equal(dry.plan?.items?.length, 1)
+  assert.equal(readMemoryFile(home, scopeKey, 'project_svc.md')?.content, 'Old body.')
+
+  const applied = await service.dreamNow(scopeKey, { skipGates: true, plan: dry.plan })
+  assert.equal(applied.ran, true)
+  assert.equal(applied.updated, 1)
+  assert.equal(readMemoryFile(home, scopeKey, 'project_svc.md')?.content, 'Updated body.')
 })

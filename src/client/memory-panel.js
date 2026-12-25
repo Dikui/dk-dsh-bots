@@ -257,8 +257,9 @@ export function EntryRow({ entry, remove, pin, layer, openMove }) {
   const until = entry.until ? t(entry.expired ? 'ended {day}' : 'until {day}', { day: entry.until }) : null
   const meta = [entry.added, by, until].filter(Boolean).join(' · ')
   const typeLabel = MEMORY_TYPE_LABELS[entry.memoryType]?.()
+  const workspaceLabel = typeof entry.workspace === 'string' ? entry.workspace.trim() : ''
   const staleDays = entry.stale === true && Number(entry.ageDays) > 0 ? Number(entry.ageDays) : 0
-  const hasTags = Boolean(typeLabel || staleDays > 0)
+  const hasTags = Boolean(typeLabel || workspaceLabel || staleDays > 0)
   const titleName = entry.name && entry.name.trim() !== '' && entry.name.trim() !== entry.text.trim() ? entry.name.trim() : ''
   const mdBlocks = entry.memoryType ? formatEntryMarkdown(entry.text, titleName) : null
   const click = async () => {
@@ -270,6 +271,7 @@ export function EntryRow({ entry, remove, pin, layer, openMove }) {
     h('div', { className: 'bt-mem-entry-copy' },
       hasTags ? h('div', { className: 'bt-mem-tags' },
         typeLabel ? h('span', { className: 'bt-mem-badge', 'data-kind': entry.memoryType }, typeLabel) : null,
+        workspaceLabel ? h('span', { className: 'bt-mem-badge', 'data-kind': 'workspace' }, workspaceLabel) : null,
         staleDays > 0 ? h('span', { className: 'bt-mem-stale', title: t('Saved {days} days ago — verify before relying on it', { days: staleDays }) }, t('{days}d old', { days: staleDays })) : null) : null,
       titleName ? h('span', { className: 'bt-mem-entry-name' }, titleName) : null,
       mdBlocks
@@ -322,6 +324,51 @@ function TidyNote({ tidy, undo }) {
     h('ul', null, tidy.items.map((item, at) => h('li', { key: at }, item.text))))
 }
 
+export function DreamPreview({ preview, busy = false, onToggle, onCancel, onApply }) {
+  const items = Array.isArray(preview?.items) ? preview.items : []
+  const selected = preview?.selected && typeof preview.selected.has === 'function' ? preview.selected : new Set()
+  const existingCount = Number(preview?.existingCount ?? 0)
+  const selectedDeletes = items.filter(item => selected.has(item.index) && item.kind === 'delete').length
+  const warnMassDelete = existingCount >= 2 && selectedDeletes > Math.floor(existingCount / 2)
+  const opLabel = kind => (kind === 'delete' ? t('Remove') : kind === 'create' ? t('Add new') : t('Merge & update'))
+  const snippetOf = (item) => {
+    const raw = String(item.description || item.content || item.beforeContent || '').replace(/\s+/g, ' ').trim()
+    return raw.length > 140 ? `${raw.slice(0, 140)}…` : raw
+  }
+  return h('div', { className: 'bt-mem-dream-preview', role: 'region', 'aria-label': t('Review memory cleanup') },
+    h('div', { className: 'bt-mem-dream-head' },
+      h('strong', null, t('Review memory cleanup')),
+      preview?.summary ? h('span', { className: 'bt-mem-dream-sum' }, preview.summary) : null),
+    warnMassDelete
+      ? h('div', { className: 'bt-mem-dream-warn', role: 'alert' }, t('Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.', { deleted: selectedDeletes, total: existingCount }))
+      : null,
+    h('ul', { className: 'bt-mem-dream-list' },
+      items.map((item) => {
+        const snippet = snippetOf(item)
+        return h('li', { key: item.index, className: 'bt-mem-dream-item' },
+          h('label', { className: 'bt-mem-dream-label' },
+            h('input', {
+              type: 'checkbox',
+              checked: selected.has(item.index),
+              disabled: busy,
+              onChange: () => onToggle?.(item.index),
+            }),
+            h('span', { className: 'bt-mem-dream-copy' },
+              h('span', { className: 'bt-mem-dream-row-head' },
+                h('span', { className: 'bt-mem-dream-op', 'data-op': item.kind }, opLabel(item.kind)),
+                h('span', { className: 'bt-mem-entry-name' }, item.name || item.file)),
+              snippet ? h('span', { className: 'bt-mem-entry-meta' }, snippet) : null)))
+      })),
+    h('div', { className: 'bt-mem-clear-confirm-actions' },
+      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onCancel }, t('Cancel')),
+      h('button', {
+        type: 'button',
+        className: warnMassDelete ? 'bt-soft bt-soft-sm bt-danger-btn' : 'bt-soft bt-soft-sm',
+        disabled: busy || selected.size === 0,
+        onClick: onApply,
+      }, busy ? t('Applying…') : t('Apply ({count})', { count: selected.size }))))
+}
+
 export function ClearConfirm({ scopeLabel, count, busy = false, onCancel, onConfirm }) {
   const prompt = count === 1
     ? t('Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.', { scope: scopeLabel })
@@ -333,7 +380,7 @@ export function ClearConfirm({ scopeLabel, count, busy = false, onCancel, onConf
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-danger-btn', disabled: busy, onClick: onConfirm }, busy ? t('Clearing…') : t('Clear permanently'))))
 }
 
-export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, onRequestClear, pendingClear = null, onConfirmClear, onCancelClear, clearing = false, readOnly = false, now = Date.now() }) {
+export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, applyingDream = false, importLegacy, importing = false, onRequestClear, pendingClear = null, onConfirmClear, onCancelClear, clearing = false, readOnly = false, now = Date.now() }) {
   const groups = groupEntries(view.entries)
   const sections = owner.group
     ? [{ scope: 'group', title: t('Group memory'), hint: t('Only its members read it'), size: view.sizes?.group ?? 0 }]
@@ -341,15 +388,27 @@ export function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, r
         { scope: 'own', title: t("{name}'s memory", { name: owner.name }), size: view.sizes?.own ?? 0 },
         { scope: 'team', title: t('Team memory'), hint: t('Every Bot reads it'), size: view.sizes?.team ?? 0 },
       ]
+  const ownCount = owner.group ? 0 : view.entries.filter(entry => entry.scope === 'own').length
+  const teamCount = owner.group ? 0 : view.entries.filter(entry => entry.scope === 'team').length
+  const defaultDreamScope = owner.group ? 'group' : ownCount > 0 ? 'own' : 'team'
+  const dreamDisabled = readOnly || dreaming || applyingDream || view.entries.length === 0
   return h('div', { className: 'bt-mem-entries' },
     view.legacy?.pendingCount > 0 ? h(LegacyImportBanner, { legacy: view.legacy, importing, onImport: importLegacy }) : null,
     view.engineId ? h('div', { className: 'bt-mem-toolbar' },
       h('button', {
         type: 'button',
         className: 'bt-soft bt-soft-sm',
-        disabled: dreaming || view.entries.length === 0,
-        onClick: () => runDream?.(),
-      }, dreaming ? t('Consolidating…') : t('Dream now'))) : null,
+        disabled: dreamDisabled,
+        onClick: () => runDream?.(defaultDreamScope),
+      }, dreaming ? t('Consolidating…') : t('Dream now')),
+      !owner.group && ownCount > 0 && teamCount > 0
+        ? h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          disabled: dreamDisabled,
+          onClick: () => runDream?.('team'),
+        }, `${t('Dream now')} (${t('Team memory')})`)
+        : null) : null,
     !view.engineId && view.tidy ? h(TidyNote, { tidy: view.tidy, undo: undoTidy }) : null,
     view.engineId && view.backups ? h(DreamBackups, {
       backups: view.backups,
@@ -529,6 +588,8 @@ export function MemoryDialog({ owner, actions, leaving = false, readOnly = false
   const [text, setText] = useState('')
   const [answer, setAnswer] = useState(null)
   const [dreaming, setDreaming] = useState(false)
+  const [dreamPreview, setDreamPreview] = useState(null)
+  const [applyingDream, setApplyingDream] = useState(false)
   const [importing, setImporting] = useState(false)
   const [pendingClear, setPendingClear] = useState(null)
   const [clearing, setClearing] = useState(false)
@@ -536,12 +597,28 @@ export function MemoryDialog({ owner, actions, leaving = false, readOnly = false
   const menuRef = useRef(null)
   const dotsRef = useRef(null)
   const inputRef = useRef(null)
+  const dreamReqRef = useRef(0)
+  const dialogAliveRef = useRef(true)
   const now = useNow(30_000)
   const close = useCallback(() => actions.closeMemory(), [])
   useMenuDismiss(menu, menuRef, dotsRef, () => setMenu(false))
   useMenuDismiss(moveOpen, moveRef, moveAnchor, () => setMoveOpen(false))
   useEscape(() => setPendingClear(null), pendingClear !== null && !clearing, { priority: ESCAPE_PRIORITY.MENU })
+  useEscape(() => { if (!applyingDream) setDreamPreview(null) }, dreamPreview !== null, { priority: ESCAPE_PRIORITY.MENU })
+  useEffect(() => {
+    dialogAliveRef.current = true
+    return () => {
+      dialogAliveRef.current = false
+      dreamReqRef.current += 1
+    }
+  }, [])
   useEffect(() => { setPendingClear(null) }, [owner.id, page])
+  useEffect(() => {
+    dreamReqRef.current += 1
+    setDreaming(false)
+    setApplyingDream(false)
+    setDreamPreview(null)
+  }, [owner.id])
   useEffect(() => {
     if (!moveOpen) return undefined
     const onScroll = (event) => { if (!moveRef.current?.contains(event.target)) setMoveOpen(false) }
@@ -611,19 +688,71 @@ export function MemoryDialog({ owner, actions, leaving = false, readOnly = false
       setAnswer({ asked: t('Undo'), error: failure?.message ?? String(failure) })
     }
   }
-  const runDream = async () => {
-    if (dreaming || answer?.pending) return
+  const runDream = async (requestedScope) => {
+    if (readOnly || dreaming || applyingDream || answer?.pending) return
+    const ticket = ++dreamReqRef.current
     setDreaming(true)
     try {
-      const scope = owner.group ? 'group' : 'own'
-      const result = await actions.memoryDream(owner.id, scope)
+      const ownEntries = view ? view.entries.filter(entry => entry.scope === 'own').length : 0
+      const fallbackScope = owner.group ? 'group' : ownEntries > 0 ? 'own' : 'team'
+      const scope = typeof requestedScope === 'string' && requestedScope ? requestedScope : fallbackScope
+      const result = await actions.memoryDream(owner.id, scope, { dryRun: true })
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return
+      if (Array.isArray(result?.items) && result.items.length > 0 && result.planId) {
+        setDreamPreview({
+          scope,
+          planId: result.planId,
+          summary: result.summary || '',
+          items: result.items,
+          existingCount: result.existingCount ?? 0,
+          selected: new Set(result.items.map(item => item.index)),
+        })
+      } else {
+        setDreamPreview(null)
+        if (result?.view) show(result.view)
+        setAnswer({
+          asked: t('Dream now'),
+          reply: result?.summary || (result?.dryRun ? t('Everything looks clean — nothing to merge or remove') : t('Memory consolidation finished')),
+          changes: [],
+        })
+        if (!result?.dryRun) void load({ summarize: page === 'summary' })
+      }
+    } catch (failure) {
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return
+      setAnswer({ asked: t('Dream now'), error: failure?.message ?? String(failure) })
+    } finally {
+      if (dialogAliveRef.current && ticket === dreamReqRef.current) setDreaming(false)
+    }
+  }
+  const toggleDreamItem = (index) => {
+    setDreamPreview((prev) => {
+      if (!prev) return prev
+      const next = new Set(prev.selected)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      return { ...prev, selected: next }
+    })
+  }
+  const applyDreamPreview = async () => {
+    if (readOnly || !dreamPreview || applyingDream || dreamPreview.selected.size === 0) return
+    const ticket = ++dreamReqRef.current
+    setApplyingDream(true)
+    try {
+      const result = await actions.memoryDream(owner.id, dreamPreview.scope, {
+        planId: dreamPreview.planId,
+        selectedIndices: [...dreamPreview.selected],
+        allowMassDelete: true,
+      })
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return
+      setDreamPreview(null)
       if (result?.view) show(result.view)
       setAnswer({ asked: t('Dream now'), reply: result?.summary || t('Memory consolidation finished'), changes: [] })
       void load({ summarize: page === 'summary' })
     } catch (failure) {
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return
       setAnswer({ asked: t('Dream now'), error: failure?.message ?? String(failure) })
     } finally {
-      setDreaming(false)
+      if (dialogAliveRef.current && ticket === dreamReqRef.current) setApplyingDream(false)
     }
   }
   const runLegacyImport = async () => {
@@ -727,7 +856,7 @@ export function MemoryDialog({ owner, actions, leaving = false, readOnly = false
             h('span', { className: 'bt-menu-label' }, t('Change history'))),
           h('button', { type: 'button', role: 'menuitem', disabled: count === 0 || view?.summarizing, onClick: regenerate },
             h('span', { className: 'bt-menu-label' }, t('Regenerate summary'))),
-          view?.engineId ? h('button', { type: 'button', role: 'menuitem', disabled: dreaming || count === 0, onClick: () => { setMenu(false); void runDream() } },
+          view?.engineId ? h('button', { type: 'button', role: 'menuitem', disabled: readOnly || dreaming || applyingDream || count === 0, onClick: () => { setMenu(false); void runDream() } },
             h('span', { className: 'bt-menu-label' }, dreaming ? t('Consolidating…') : t('Consolidate memory (Dream)'))) : null,
           h('div', { className: 'bt-menu-sep', role: 'separator' }),
           h('button', {
@@ -737,12 +866,21 @@ export function MemoryDialog({ owner, actions, leaving = false, readOnly = false
           }, h('span', { className: 'bt-menu-label' }, clearLabelOf(primaryScope)))) : null),
       h('div', { className: 'bt-mem-body' },
         error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, hostText(error)) : null,
+        dreamPreview !== null
+          ? h(DreamPreview, {
+            preview: dreamPreview,
+            busy: applyingDream,
+            onToggle: toggleDreamItem,
+            onCancel: () => setDreamPreview(null),
+            onApply: () => void applyDreamPreview(),
+          })
+          : null,
         page !== 'entries' && pendingClear !== null && view !== null && pendingCount > 0
           ? h(ClearConfirm, { scopeLabel: scopeLabelOf(pendingClear), count: pendingCount, busy: clearing, onCancel: () => setPendingClear(null), onConfirm: () => void confirmClear(pendingClear) })
           : null,
         view === null ? (error ? null : h(Skeleton))
           : page === 'entries' ? h(Entries, {
-            owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming,
+            owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming, applyingDream,
             importLegacy: runLegacyImport, importing,
             onRequestClear: scope => setPendingClear(scope), pendingClear,
             onConfirmClear: confirmClear, onCancelClear: () => setPendingClear(null), clearing, readOnly, now,

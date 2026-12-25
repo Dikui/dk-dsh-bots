@@ -8,9 +8,9 @@
     "src/contract.js": "b88706ca0ed66849f62934a5b46f10cfe2c9dd30e4f1ed24b006dd763f0c19bb",
     "src/engine-factory.js": "1b33532094c555d3bd1555fc733a115530cc08b4a2adf9b9c9ed7d732a19dc1d",
     "src/history-store.js": "a1bcb8fa29ed91bf2029ce9032e810bf72409be4d372e6d0935a097ee3553619",
-    "src/memory-engine.js": "8766eb899ddff01041761f27f806d2bc7745706238daeecd3d10ad94d109b5dc",
-    "src/memory-store.js": "f30f33d6d67ee658ecc15bcc39dea2b04378a72d5a868a120de533422196ad91",
+    "src/memory-engine.js": "92a7a6fe39aa7348dcac598f880db7beb48d5be5e604e36fa2e12d259d097052",
+    "src/memory-store.js": "11deeeabfa529c50e78fbffb893d584d9d4de9818ceac56452b3e8b7c655cfa9",
     "src/scope.js": "665f82f4a1ec60f93c47f467ae6e09d49278bc10bf4d5ff6d24c2d17de94fbb0",
-    "src/service.js": "4dc16b52bf2d568cf468694e5d29cd51726061ad68273e02a6e8e4c87a3a7bbd"
+    "src/service.js": "e0020afbf9ace20c3ba172dfd888ea5c27eef3faf6c52c2ba7c6372003d934d0"
   }
 }

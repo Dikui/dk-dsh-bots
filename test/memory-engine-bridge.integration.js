@@ -665,3 +665,147 @@ test('9. legacy memory importer migrates non-destructively, filters expired/secr
   assert.equal(imp2.value.imported, 0)
   assert.equal(imp2.value.skipped, 3)
 })
+
+test('10. two-phase memory-dream dry-run filters selected indices with 0 extra LLM calls and masks group vault secrets', async (t) => {
+  const fakeKey = ['sk', 'test', '0'.repeat(24)].join('-')
+  let dreamCalls = 0
+  const { home, rt, call, stop } = await startBridge({
+    responder: (req) => {
+      dreamCalls += 1
+      const reqText = (req.messages ?? []).map(m => textOf(m)).join('\n')
+      if (reqText.includes('group_keep.md')) {
+        return JSON.stringify({
+          operations: [
+            { action: 'delete', file: 'group_keep.md' },
+          ],
+          summary: 'Drop group item TOPSECRET_GROUP_TOKEN',
+        })
+      }
+      return JSON.stringify({
+        operations: [
+          { action: 'delete', file: 'note_one.md' },
+          { action: 'delete', file: 'note_two.md' },
+          { action: 'upsert', file: 'note_merged.md', name: 'Merged', description: `Summary ${fakeKey}`, type: 'project', content: `Keep ${fakeKey} private.` },
+        ],
+        summary: `Consolidated ${fakeKey}`,
+      })
+    },
+  })
+  t.after(() => stop())
+
+  // Seed own memories for b2
+  await rt.memoryAdd({ botId: 'b2', scope: 'own', file: 'note_one.md', name: 'One', type: 'project', text: 'First fact' })
+  await rt.memoryAdd({ botId: 'b2', scope: 'own', file: 'note_two.md', name: 'Two', type: 'project', text: 'Second fact' })
+
+  const dry = await call('memory-dream', { botId: 'b2', dryRun: true })
+  assert.equal(dry.ok, true)
+  assert.equal(dry.value.dryRun, true)
+  assert.equal(dry.value.ran, false)
+  assert.ok(dry.value.planId)
+  assert.equal(dreamCalls, 1)
+  assert.equal(dry.value.massDeleteWarning, true)
+  assert.equal(dry.value.items.length, 2, 'secret upsert is filtered out')
+  // Nothing mutated on disk yet
+  assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'note_one.md')))
+  assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'note_two.md')))
+
+  // Apply only index 0 (note_one.md), keeping note_two.md — zero extra LLM calls.
+  const applyRes = await call('memory-dream', {
+    botId: 'b2',
+    planId: dry.value.planId,
+    selectedIndices: [0],
+    allowMassDelete: false,
+  })
+  assert.equal(applyRes.ok, true)
+  assert.equal(applyRes.value.ran, true)
+  assert.equal(applyRes.value.deleted, 1)
+  assert.equal(dreamCalls, 1)
+  assert.equal(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'note_one.md')), false)
+  assert.equal(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'note_two.md')), true)
+
+  // Group vault projection redacts preview summary/content without altering disk content on apply.
+  const origRedact = rt.redactGroupVault
+  rt.redactGroupVault = (_sid, text) => String(text ?? '').replaceAll('TOPSECRET_GROUP_TOKEN', '[REDACTED]')
+  try {
+    await rt.memoryAdd({ roomId: 'r1', scope: 'group', file: 'group_keep.md', name: 'Group Keep', type: 'project', text: 'Shared TOPSECRET_GROUP_TOKEN value' })
+    const groupDry = await call('memory-dream', { roomId: 'r1', scope: 'group', dryRun: true })
+    assert.equal(groupDry.ok, true)
+    assert.ok(groupDry.value.planId)
+    for (const item of groupDry.value.items) {
+      assert.equal(String(item.beforeContent ?? '').includes('TOPSECRET_GROUP_TOKEN'), false)
+    }
+    const groupApply = await call('memory-dream', { roomId: 'r1', scope: 'group', planId: groupDry.value.planId, selectedIndices: [], allowMassDelete: false })
+    assert.equal(groupApply.ok, true)
+    assert.match(readFileSync(join(home, 'memory', 'groups', 'r1', 'engine', 'group_keep.md'), 'utf8'), /TOPSECRET_GROUP_TOKEN/)
+  } finally {
+    rt.redactGroupVault = origRedact
+  }
+})
+
+test('11. resolveWorkspaceTag resolves git worktree .git pointer to main repo name', async (t) => {
+  const { home, rt, call, tool, stop } = await startBridge()
+  const mainRepo = join(home, 'projects', 'dk-alpha')
+  const wtDir = join(home, 'worktrees', 'wt-feature-1')
+  mkdirSync(join(mainRepo, '.git', 'worktrees', 'wt-feature-1'), { recursive: true })
+  mkdirSync(wtDir, { recursive: true })
+  writeFileSync(join(wtDir, '.git'), `gitdir: ${join(mainRepo, '.git', 'worktrees', 'wt-feature-1')}\n`)
+  rt.state.bots.b2.workDir = wtDir
+  t.after(() => stop())
+
+  await tool('memory_write', {
+    file: 'project_wt.md',
+    name: 'Worktree note',
+    type: 'project',
+    description: 'Build check',
+    content: 'Run alpha checks.',
+  }, 'b2')
+
+  const view = await call('memory-view', { botId: 'b2' })
+  assert.equal(view.ok, true)
+  const entry = view.value.entries.find(e => e.file === 'project_wt.md')
+  assert.equal(entry?.workspace, 'dk-alpha')
+})
+
+test('12. memory-move and memory-forget/restore preserve workspace, and memory-dream rejects when readOnly', async (t) => {
+  const { rt, call, stop } = await startBridge()
+  t.after(() => stop())
+
+  await rt.memoryAdd({
+    botId: 'b2',
+    scope: 'own',
+    file: 'project_ws_keep.md',
+    name: 'WS Keep',
+    type: 'project',
+    workspace: 'dk-beta',
+    text: 'Keep workspace tag across move and restore.',
+  })
+
+  const moved = await call('memory-move', { botId: 'b2', scope: 'own', topic: 'project_ws_keep.md', to: 'team' })
+  assert.equal(moved.ok, true)
+  const teamEntry = moved.value.entries.find(e => e.scope === 'team' && e.file === 'project_ws_keep.md')
+  assert.equal(teamEntry?.workspace, 'dk-beta')
+
+  const forgotten = await call('memory-forget', { botId: 'b2', scope: 'team', topic: 'project_ws_keep.md' })
+  assert.equal(forgotten.ok, true)
+  assert.equal(forgotten.value.entries.some(e => e.scope === 'team' && e.file === 'project_ws_keep.md'), false)
+
+  const hist = await call('memory-history', { botId: 'b2' })
+  assert.equal(hist.ok, true)
+  const removeRow = hist.value.rows.find(r => r.op === 'remove' && r.text.includes('Keep workspace tag'))
+  assert.ok(removeRow)
+
+  const restored = await call('memory-restore', { botId: 'b2', id: removeRow.id })
+  assert.equal(restored.ok, true)
+  const restoredEntry = restored.value.entries.find(e => e.scope === 'team' && e.file === 'project_ws_keep.md')
+  assert.equal(restoredEntry?.workspace, 'dk-beta')
+
+  const origReadOnly = rt.readOnly
+  rt.readOnly = () => 'Read-only preview window'
+  try {
+    const blocked = await call('memory-dream', { botId: 'b2', dryRun: true })
+    assert.equal(blocked.ok, false)
+    assert.equal(blocked.error?.code, 'bot/read-only')
+  } finally {
+    rt.readOnly = origReadOnly
+  }
+})

@@ -4,11 +4,11 @@
 // Bot memory tools (`memory_list`, `memory_read`, `memory_write`, `memory_delete`).
 // Unloading or disabling the external engine cleanly restores built-in memory.
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { createMemoryEngine as createEmbeddedMemoryEngine } from './embedded-memory/bots.js'
 import { clearScopeMemory } from './embedded-memory/src/memory-store.js'
 import { appendFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { install as ensureContextRuntime } from './context-runtime.js'
@@ -61,6 +61,11 @@ const isWorkerSession = sessionId =>
 const EMBEDDED_ENGINE_ID = 'dk-dsh-mem'
 const EMBEDDED_MARKER = '.embedded-engine.json'
 const REGISTRY_FILE = 'registry.json'
+const MAX_PENDING_DREAM_PLANS = 32
+const DREAM_PLAN_TTL_MS = 30 * 60 * 1000
+const MAX_WORKSPACE_TAG_CACHE = 256
+const WORKSPACE_TAG_CACHE_TTL_MS = 60_000
+const WORKTREE_GITDIR_RE = /^gitdir:\s*(.+)$/m
 const embeddedCandidate = Object.freeze({
   engineId: EMBEDDED_ENGINE_ID,
   version: '0.0.2',
@@ -873,6 +878,82 @@ function mountEngine(rt, candidate) {
   const activeTurns = new Map()
   const lastPrepared = new Map()
   const dismissedUndo = new Set()
+  const pendingDreamPlans = new Map()
+  const workspaceTagCache = new Map()
+
+  const pruneDreamPlans = () => {
+    const now = Date.now()
+    for (const [id, entry] of pendingDreamPlans) {
+      if (now - entry.createdAt > DREAM_PLAN_TTL_MS) pendingDreamPlans.delete(id)
+    }
+    while (pendingDreamPlans.size >= MAX_PENDING_DREAM_PLANS) {
+      const oldest = pendingDreamPlans.keys().next().value
+      if (oldest === undefined) break
+      pendingDreamPlans.delete(oldest)
+    }
+  }
+
+  const resolveWorkspaceTag = ({ sessionId, session, bot, room } = {}) => {
+    const rawDir =
+      (session ? rt.sessionFolder?.(session) : undefined) ??
+      (sessionId ? rt.sessionFolder?.({ id: sessionId }) : undefined) ??
+      rt.workDirOf?.({ botId: bot?.id, roomId: room?.id })
+    if (typeof rawDir !== 'string' || rawDir.trim() === '') return ''
+    const normDir = resolve(rawDir.trim())
+    const homeWorkspace = resolve(join(home, 'workspace'))
+    if (normDir === homeWorkspace) return ''
+    const defaultTeam = rt.defaultTeamFolder?.()
+    if (typeof defaultTeam === 'string' && defaultTeam.trim() !== '') {
+      const normTeam = resolve(defaultTeam.trim())
+      const dshRoot = typeof rt.dshHome === 'string' && rt.dshHome.trim() !== '' ? resolve(rt.dshHome.trim()) : ''
+      if (normDir === normTeam && (normDir.startsWith(resolve(home)) || (dshRoot && normDir.startsWith(dshRoot)))) {
+        return ''
+      }
+    }
+    if (workspaceTagCache.has(normDir)) {
+      const cached = workspaceTagCache.get(normDir)
+      if (cached && cached.expiresAt > Date.now()) return cached.tag
+      workspaceTagCache.delete(normDir)
+    }
+    let tag = ''
+    let cur = normDir
+    for (let depth = 0; depth <= 4; depth += 1) {
+      const dotGit = join(cur, '.git')
+      try {
+        const st = statSync(dotGit)
+        if (st.isDirectory()) {
+          tag = basename(cur)
+          break
+        }
+        if (st.isFile()) {
+          const text = readFileSync(dotGit, 'utf8').slice(0, 512)
+          const match = WORKTREE_GITDIR_RE.exec(text)
+          if (match) {
+            const gitDirAbs = resolve(cur, match[1].trim()).replace(/\\/g, '/')
+            const marker = '/.git/worktrees/'
+            const idx = gitDirAbs.indexOf(marker)
+            tag = idx >= 0 ? basename(gitDirAbs.slice(0, idx)) : basename(cur)
+          } else {
+            tag = basename(cur)
+          }
+          break
+        }
+      } catch {
+        // Not a git root at this level
+      }
+      const parent = dirname(cur)
+      if (parent === cur) break
+      cur = parent
+    }
+    if (!tag) tag = basename(normDir)
+    const clean = String(tag).replace(/[\r\n|[\]]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 64)
+    if (workspaceTagCache.size >= MAX_WORKSPACE_TAG_CACHE) {
+      const oldest = workspaceTagCache.keys().next().value
+      if (oldest !== undefined) workspaceTagCache.delete(oldest)
+    }
+    workspaceTagCache.set(normDir, { tag: clean, expiresAt: Date.now() + WORKSPACE_TAG_CACHE_TTL_MS })
+    return clean
+  }
 
   const summaryPath = id => join(memRoot, 'summaries', `${safeId(id)}.json`)
   const panelJournalPath = () => join(memRoot, 'engine-panel-journal.jsonl')
@@ -963,7 +1044,7 @@ function mountEngine(rt, candidate) {
 
   const secretGuard = (text) => (rt.redactSecrets?.(text) ?? text) !== text || looksSecret(text)
 
-  function resolveContext({ sessionId } = {}) {
+  function resolveContext({ sessionId, session } = {}) {
     if (isWorkerSession(sessionId)) return null
     if (!sessionId || !rt.isBotSession?.(sessionId)) return null
     const bot = rt.botOf(rt.selfOf(sessionId))
@@ -974,6 +1055,7 @@ function mountEngine(rt, candidate) {
     const reviewAllowed = config.memoryReview !== false && state.prefs?.memoryReview !== false
     const autoRecallAllowed = state.prefs?.memoryAutoRecall !== false
     const teamWritable = writesTeam(bot.id)
+    const workspace = resolveWorkspaceTag({ sessionId, session, bot, room: member ? room : undefined })
 
     if (member) {
       const keeper = keeperOf(room)
@@ -988,6 +1070,7 @@ function mountEngine(rt, candidate) {
         allowExtract: keeper?.id === bot.id && reviewAllowed,
         allowDream: keeper?.id === bot.id,
         allowAutoRecall: autoRecallAllowed,
+        ...(workspace ? { workspace } : {}),
       }
     }
 
@@ -998,6 +1081,7 @@ function mountEngine(rt, candidate) {
       allowExtract: reviewAllowed,
       allowDream: true,
       allowAutoRecall: autoRecallAllowed,
+      ...(workspace ? { workspace } : {}),
     }
   }
 
@@ -1272,6 +1356,7 @@ function mountEngine(rt, candidate) {
           file: m.file,
           name: m.name,
           memoryType: m.type,
+          workspace: m.workspace ? project(m.workspace) : '',
           description: project(m.description),
           text: project(m.content.trim()),
           id: `${tag}:${m.file}`,
@@ -1372,6 +1457,7 @@ function mountEngine(rt, candidate) {
         type,
         description,
         content: text,
+        ...(typeof body.workspace === 'string' ? { workspace: body.workspace } : {}),
         ...(body.pin === true || body.pinned === true ? { pinned: true } : {}),
       },
       { source: 'memory panel' },
@@ -1434,7 +1520,13 @@ function mountEngine(rt, candidate) {
       op: 'remove',
       scope: scopeDesc.scopeKey,
       file: existing.file,
-      meta: { name: existing.name, type: existing.type, description: existing.description, pinned: existing.pinned },
+      meta: {
+        name: existing.name,
+        type: existing.type,
+        description: existing.description,
+        pinned: existing.pinned,
+        ...(existing.workspace ? { workspace: existing.workspace } : {}),
+      },
       text: existing.content,
       by: 'user',
     })
@@ -1511,10 +1603,98 @@ function mountEngine(rt, candidate) {
   }
 
   async function memoryDream(body) {
+    if (rt.readOnly?.() !== undefined) {
+      throw Object.assign(new Error(rt.readOnly()), { code: 'bot/read-only' })
+    }
     const panel = panelOf(body)
-    const scopeDesc = panel.scopes[body.scope] ?? panel.scopes[panel.group ? 'group' : 'own']
+    const scopeTag = body.scope && panel.scopes[body.scope] ? body.scope : (panel.group ? 'group' : 'own')
+    const scopeDesc = panel.scopes[scopeTag]
     if (!scopeDesc) throw new Error('Unknown memory')
-    const res = await hostHandle.dream(scopeDesc, { force: body.force !== false })
+    if (panel.group) {
+      await rt.loadSecrets?.()
+      if (rt.groupVaultUnavailable?.()) {
+        throw Object.assign(new Error('Unlock the vault before changing group memory.'), { code: 'memory/refused' })
+      }
+    }
+    const project = value => (panel.group ? rt.projectMemoryForGroup?.(panel.id, value) ?? value : value)
+
+    if (body.dryRun === true) {
+      const res = await hostHandle.dream(scopeDesc, { skipGates: true, allowMassDelete: false, dryRun: true })
+      const rawItems = res?.plan?.items ?? []
+      let planId = null
+      if (rawItems.length > 0 && res?.plan) {
+        pruneDreamPlans()
+        planId = randomUUID()
+        pendingDreamPlans.set(planId, {
+          scopeKey: scopeDesc.scopeKey,
+          plan: res.plan,
+          createdAt: Date.now(),
+        })
+      }
+      return {
+        dryRun: true,
+        ran: false,
+        scope: scopeTag,
+        planId,
+        summary: project(res?.summary ?? ''),
+        massDeleteWarning: Boolean(res?.massDeleteWarning),
+        plannedDeletes: res?.plannedDeletes ?? 0,
+        existingCount: res?.existingCount ?? 0,
+        items: rawItems.map((item, index) => ({
+          index,
+          kind: item.kind,
+          file: item.file,
+          name: project(item.name ?? item.file),
+          type: item.type,
+          workspace: item.workspace ? project(item.workspace) : '',
+          description: project(item.description ?? ''),
+          content: project(item.content ?? ''),
+          beforeContent: project(item.beforeContent ?? ''),
+          exactDuplicate: Boolean(item.exactDuplicate),
+        })),
+        view: await memoryView(panelBody(panel)),
+      }
+    }
+
+    if (typeof body.planId === 'string' && body.planId !== '') {
+      pruneDreamPlans()
+      const saved = pendingDreamPlans.get(body.planId)
+      if (!saved || saved.scopeKey !== scopeDesc.scopeKey) {
+        throw Object.assign(new Error('This preview expired. Run consolidation again.'), { code: 'bot/invalid' })
+      }
+      let operations = saved.plan.operations
+      let deselectedFiles = []
+      if (Array.isArray(body.selectedIndices)) {
+        const picked = new Set(body.selectedIndices.filter(Number.isInteger))
+        operations = saved.plan.operations.filter((_, idx) => picked.has(idx))
+        deselectedFiles = saved.plan.operations
+          .filter((_, idx) => !picked.has(idx))
+          .map(op => op?.file)
+          .filter(Boolean)
+      }
+      const res = await hostHandle.dream(scopeDesc, {
+        skipGates: true,
+        allowMassDelete: body.allowMassDelete === true,
+        plan: { ...saved.plan, operations, deselectedFiles },
+      })
+      if (res?.ran) {
+        pendingDreamPlans.delete(body.planId)
+        if ((res.updated ?? 0) + (res.deleted ?? 0) > 0) {
+          await invalidateSummary(panel.id)
+        }
+      }
+      if (res?.backupId) dismissedUndo.delete(res.backupId)
+      return {
+        ...res,
+        view: await memoryView(panelBody(panel)),
+      }
+    }
+
+    const res = await hostHandle.dream(scopeDesc, {
+      force: body.force !== false,
+      ...(body.skipGates !== undefined ? { skipGates: Boolean(body.skipGates) } : {}),
+      ...(body.allowMassDelete !== undefined ? { allowMassDelete: Boolean(body.allowMassDelete) } : {}),
+    })
     if (res?.backupId) dismissedUndo.delete(res.backupId)
     return {
       ...res,
@@ -1607,6 +1787,7 @@ function mountEngine(rt, candidate) {
           description: existing.description,
           content: existing.content,
           pinned: existing.pinned,
+          workspace: existing.workspace || '',
         },
         { source: 'memory panel' },
       )
@@ -1698,6 +1879,7 @@ function mountEngine(rt, candidate) {
               description: row.meta?.description ?? row.text.slice(0, 110),
               content: row.text,
               pinned: Boolean(row.meta?.pinned),
+              ...(row.meta?.workspace ? { workspace: row.meta.workspace } : {}),
             },
             { source: 'restore' },
           )
@@ -1713,6 +1895,7 @@ function mountEngine(rt, candidate) {
                 description: row.before.replace(/\s+/g, ' ').slice(0, 110),
                 content: row.before,
                 pinned: current.pinned,
+                ...(current.workspace ? { workspace: current.workspace } : {}),
               },
               { source: 'restore' },
             )
@@ -1966,6 +2149,8 @@ function mountEngine(rt, candidate) {
       hostHandle = null
       activeTurns.clear()
       lastPrepared.clear()
+      pendingDreamPlans.clear()
+      workspaceTagCache.clear()
       for (const off of subscriptions) off?.()
       try { handle.dispose() } catch (error) { rt.warn?.('Memory engine dispose failed: %s', error.message) }
       for (const def of exposedTools) rt.removeTeamTool?.(def.name)

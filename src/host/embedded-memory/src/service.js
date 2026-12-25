@@ -463,7 +463,10 @@ export function createMemoryService(ctx, config = {}) {
     })
   }
 
-  function runDreamUnsynchronized(scopeKey, { force = false, modelSelection, signal } = {}) {
+  function runDreamUnsynchronized(
+    scopeKey,
+    { force = false, skipGates, allowMassDelete, dryRun = false, plan = null, defaultWorkspace = '', modelSelection, signal } = {},
+  ) {
     clearDebouncesForScope(scopeKey)
     const info = scopeLabels.get(scopeKey)
     return runAutoDream({
@@ -475,6 +478,11 @@ export function createMemoryService(ctx, config = {}) {
       modelSelection,
       signal,
       force,
+      skipGates,
+      allowMassDelete,
+      dryRun,
+      plan,
+      defaultWorkspace,
       now,
       minHours: dreamMinHours,
       minSessions: dreamMinSessions,
@@ -506,7 +514,10 @@ export function createMemoryService(ctx, config = {}) {
     )
   }
 
-  async function dreamNow(scopeKey, { force = false, modelSelection, signal } = {}) {
+  async function dreamNow(
+    scopeKey,
+    { force = false, skipGates, allowMassDelete, dryRun = false, plan = null, defaultWorkspace = '', modelSelection, signal } = {},
+  ) {
     if (disposed) return { ran: false, reason: 'disposed', updated: 0, deleted: 0 }
     const safeKey = normalizeScopeId(scopeKey)
     let fallbackSelection = modelSelection
@@ -518,9 +529,27 @@ export function createMemoryService(ctx, config = {}) {
         }
       }
     }
-    return enqueueScope(safeKey, () =>
-      runDreamUnsynchronized(safeKey, { force, modelSelection: fallbackSelection, signal }),
-    )
+    return enqueueScope(safeKey, async () => {
+      const res = await runDreamUnsynchronized(safeKey, {
+        force,
+        skipGates,
+        allowMassDelete,
+        dryRun,
+        plan,
+        defaultWorkspace,
+        modelSelection: fallbackSelection,
+        signal,
+      })
+      if (res?.ran && ((res.updated ?? 0) > 0 || (res.deleted ?? 0) > 0)) {
+        for (const state of sessionStates.values()) {
+          if (state.scopeKey === safeKey) {
+            state.indexInjected = false
+            state.surfacedFiles.clear()
+          }
+        }
+      }
+      return res
+    })
   }
 
   function checkDreamEligibility(scopeKey, { force = false } = {}) {
@@ -1291,6 +1320,7 @@ export function createHost(adapter) {
     const combinedIndexContent = indexBlocks.join('\n\n')
     const includeIndex = !state.indexInjected && Boolean(combinedIndexContent)
     const allowAutoRecall = resolved.allowAutoRecall !== false
+    const currentWorkspace = typeof resolved.workspace === 'string' ? resolved.workspace.trim() : ''
     const cleanQuery = String(userText ?? '').trim()
     const trivial = isTrivialConfirmation(cleanQuery)
 
@@ -1309,6 +1339,7 @@ export function createHost(adapter) {
         timeoutMs: selectorTimeoutMs,
         scopeKey: writeScope?.scopeKey ?? readScopes[0]?.scopeKey,
         sessionId,
+        currentWorkspace,
       })
       selectedMemories = selectedIds.map((id) => bySelectionId.get(id)).filter(Boolean)
     }
@@ -1334,6 +1365,7 @@ export function createHost(adapter) {
       selectedMemories,
       historicalExcerpts,
       includeIndex,
+      currentWorkspace,
     })
 
     if (formatted.indexIncluded) {
@@ -1358,8 +1390,13 @@ export function createHost(adapter) {
     }
   }
 
-  function runDreamUnsynchronized(scopeDesc, { force = false, modelSelection, signal } = {}) {
-    clearDebouncesForScope(scopeDesc.scopeKey)
+  function runDreamUnsynchronized(
+    scopeDesc,
+    { force = false, skipGates, allowMassDelete, dryRun = false, plan = null, modelSelection, signal } = {},
+  ) {
+    if (!dryRun) {
+      clearDebouncesForScope(scopeDesc.scopeKey)
+    }
     return runAutoDream({
       complete: completeAdapter,
       historyStore,
@@ -1368,6 +1405,10 @@ export function createHost(adapter) {
       modelSelection,
       signal,
       force,
+      skipGates,
+      allowMassDelete,
+      dryRun,
+      plan,
       now,
       minHours: dreamMinHours,
       minSessions: dreamMinSessions,
@@ -1381,10 +1422,19 @@ export function createHost(adapter) {
     })
   }
 
-  async function extract(scope, sessionId, { modelSelection, signal } = {}) {
+  async function extract(scope, sessionId, { modelSelection, signal, workspace } = {}) {
     if (disposed) return { ran: false, reason: 'disposed', written: 0, deleted: 0 }
     const s = normalizeScope(scope)
     if (s.readonly) return { ran: false, reason: 'readonly', written: 0, deleted: 0 }
+    let defaultWorkspace = typeof workspace === 'string' ? workspace.trim() : ''
+    if (!defaultWorkspace && sessionId) {
+      try {
+        const ctxInfo = await adapter.resolveContext({ sessionId })
+        if (typeof ctxInfo?.workspace === 'string') defaultWorkspace = ctxInfo.workspace.trim()
+      } catch {
+        // Best-effort workspace resolution
+      }
+    }
     return enqueueScope(s.scopeKey, async () => {
       const res = await extractMemories({
         complete: completeAdapter,
@@ -1400,6 +1450,7 @@ export function createHost(adapter) {
         extraSecretCheck: guards.containsSecret,
         isRecentlyDeleted: guards.isRecentlyDeleted,
         trustedOnly: true,
+        defaultWorkspace,
       })
       if (res.ran && (res.written > 0 || res.deleted > 0)) {
         notifyChanged({ scopeKey: s.scopeKey, source: 'extract', written: res.written, deleted: res.deleted })
@@ -1408,7 +1459,10 @@ export function createHost(adapter) {
     })
   }
 
-  async function dream(scope, { force = false, modelSelection, signal } = {}) {
+  async function dream(
+    scope,
+    { force = false, skipGates, allowMassDelete, dryRun = false, plan = null, modelSelection, signal } = {},
+  ) {
     if (disposed) return { ran: false, reason: 'disposed', updated: 0, deleted: 0 }
     const s = normalizeScope(scope)
     if (s.readonly) return { ran: false, reason: 'readonly', updated: 0, deleted: 0 }
@@ -1422,12 +1476,21 @@ export function createHost(adapter) {
       }
     }
     return enqueueScope(s.scopeKey, async () => {
-      const res = await runDreamUnsynchronized(s, { force, modelSelection: fallbackSelection, signal })
+      const res = await runDreamUnsynchronized(s, {
+        force,
+        skipGates,
+        allowMassDelete,
+        dryRun,
+        plan,
+        modelSelection: fallbackSelection,
+        signal,
+      })
       if (res.ran && (res.updated > 0 || res.deleted > 0)) {
+        invalidateSessionsForScope(s.scopeKey)
         notifyChanged({ scopeKey: s.scopeKey, source: 'dream', written: res.updated, deleted: res.deleted })
       }
       if (res.ran) {
-        emitDreamNotifications(s.scopeKey, force ? 'manual' : 'auto', res)
+        emitDreamNotifications(s.scopeKey, force || skipGates || plan ? 'manual' : 'auto', res)
       }
       return res
     })
@@ -1532,6 +1595,7 @@ export function createHost(adapter) {
             extraSecretCheck: guards.containsSecret,
             isRecentlyDeleted: guards.isRecentlyDeleted,
             trustedOnly: true,
+            defaultWorkspace: typeof resolved.workspace === 'string' ? resolved.workspace.trim() : '',
           })
           if (extraction.ran && (extraction.written > 0 || extraction.deleted > 0)) {
             notifyChanged({
@@ -1626,6 +1690,7 @@ export function createHost(adapter) {
           extraSecretCheck: guards.containsSecret,
           isRecentlyDeleted: guards.isRecentlyDeleted,
           trustedOnly: true,
+          defaultWorkspace: typeof resolved.workspace === 'string' ? resolved.workspace.trim() : '',
         })
         if (res.ran && (res.written > 0 || res.deleted > 0)) {
           notifyChanged({
@@ -1684,6 +1749,7 @@ export function createHost(adapter) {
         label: opts.label ?? s.label,
         storageDir: s.storageDir,
         extraSecretCheck: guards.containsSecret,
+        defaultWorkspace: typeof opts.defaultWorkspace === 'string' ? opts.defaultWorkspace.trim() : '',
       })
       if (opts.sessionId) {
         const state = getOrCreateSessionState(opts.sessionId)
@@ -2055,6 +2121,10 @@ export function createHost(adapter) {
               type: 'boolean',
               description: 'True only when the user asks to pin this rule permanently against automatic modification or deletion.',
             },
+            workspace: {
+              type: 'string',
+              description: 'Optional project workspace tag for project-specific memories.',
+            },
             scope: {
               type: 'string',
               description: 'Optional target scope selector (e.g. own, group, team, or entity name).',
@@ -2087,6 +2157,16 @@ export function createHost(adapter) {
           const res = await resolveTarget(args, exec, 'write')
           if (res?.error) throw codedError('MEMORY_SCOPE_ERROR', res.error)
           const sc = normalizeScope(res.scope)
+          const execSessionId = exec?.agent?.session?.id ?? exec?.agent?.id
+          let defaultWorkspace = ''
+          if (args.workspace === undefined && args.type === 'project' && execSessionId) {
+            try {
+              const ctxInfo = await adapter.resolveContext({ sessionId: execSessionId, session: exec?.agent?.session })
+              if (typeof ctxInfo?.workspace === 'string') defaultWorkspace = ctxInfo.workspace.trim()
+            } catch {
+              // Best-effort workspace resolution
+            }
+          }
           const written = await write(
             sc,
             {
@@ -2096,11 +2176,13 @@ export function createHost(adapter) {
               description: args.description,
               content: args.content,
               ...(args.pinned !== undefined ? { pinned: args.pinned === true } : {}),
+              ...(args.workspace !== undefined ? { workspace: args.workspace } : {}),
             },
             {
-              sessionId: exec?.agent?.session?.id ?? exec?.agent?.id,
+              sessionId: execSessionId,
               turn: currentTurnOf(exec),
               source: 'tool',
+              defaultWorkspace,
             },
           )
           return {

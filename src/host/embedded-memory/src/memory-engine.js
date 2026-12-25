@@ -7,6 +7,7 @@
  * - runAutoDream (3-gate, 4-phase offline consolidation + wipeout guard + backup/archive + cursor sync)
  * - expandHistoryQueries (Stage B sidecar query expansion for retrospective recall)
  */
+import { extractSearchTerms, isIdentifierTerm } from './history-store.js'
 import {
   DREAM_MIN_COMPACTIONS,
   DREAM_MIN_HOURS,
@@ -22,11 +23,16 @@ import {
   readMemoryIndex,
   readMeta,
   rebuildIndex,
+  resolveTargetMemoryFile,
   sanitizeMemoryFile,
+  sanitizeWorkspaceTag,
   scanMemoryFiles,
   writeMemoryFile,
   writeMeta,
 } from './memory-store.js'
+
+export const MANIFEST_PREFILTER_THRESHOLD = 120
+const MAX_CJK_BIGRAMS = 24
 
 const MAX_EXISTING_BODIES_CHARS = 12_000
 const MAX_EXTRACT_BATCHES = 3
@@ -68,14 +74,14 @@ const DREAM_SYSTEM = [
   'Auto-Dream consolidator: perform 4-phase offline memory consolidation (Orient, Gather Signal, Consolidate, Prune & Index).',
   'Compare existing memory files against compaction digests and recent conversation transcripts (ground truth):',
   '1. Reconcile contradictions: if recent transcripts or compactions updated or contradicted an older memory, update or delete the outdated entry.',
-  '2. Merge duplicate or overlapping memories into clean canonical descriptive entries ("<type>_<topic>.md"), preserving valid details.',
+  '2. Merge duplicate or overlapping memories into clean canonical descriptive entries ("<type>_<topic>.md"), preserving valid details. When merging memories that share the same [workspace: ...], set optional "workspace" on the upsert (omit or "" if cross-project).',
   '3. Convert relative dates (e.g. "today", "yesterday", "last week") into absolute YYYY-MM-DD dates.',
   '4. Delete obsolete, completed one-off, or noisy entries — do NOT delete valid unrelated durable memories.',
   '5. Ensure every updated description is concise (<= 110 chars) and reflects ONLY the current active state (no superseded values or rejected alternatives in description).',
   '6. NEVER modify, overwrite, or delete any memory file marked [PINNED].',
   '7. Optionally include "proposal_hints": 0-2 concise candidates ONLY when consolidated feedback/project memories reveal a reusable multi-step workflow ("skill") or lasting repository rule ("agents"). Default to []. Never include secrets or one-off tasks. Each item has shape {"kind":"skill"|"agents","topic":"...","rationale":"...","evidenceFiles":["optional_file.md"]}.',
   'Use types user|feedback|project|reference only. Never save secrets or API tokens.',
-  'Return strictly JSON: {"operations":[{"action":"upsert","file":"optional_file.md","name":"...","description":"...","type":"user|feedback|project|reference","content":"..."},{"action":"delete","file":"old.md"}],"summary":"concise summary","proposal_hints":[]}.',
+  'Return strictly JSON: {"operations":[{"action":"upsert","file":"optional_file.md","name":"...","description":"...","type":"user|feedback|project|reference","workspace":"optional_repo","content":"..."},{"action":"delete","file":"old.md"}],"summary":"concise summary","proposal_hints":[]}.',
 ].join('\n')
 
 const QUERY_EXPANDER_SYSTEM = [
@@ -189,6 +195,104 @@ function isAlreadySurfacedUnchanged(alreadySurfaced, file, modifiedMs) {
   return false
 }
 
+export function prefilterManifest(
+  candidates,
+  {
+    query = '',
+    recentTurns = [],
+    currentWorkspace = '',
+    maxCandidates = MANIFEST_PREFILTER_THRESHOLD,
+  } = {},
+) {
+  if (!Array.isArray(candidates) || candidates.length <= maxCandidates) {
+    return candidates
+  }
+
+  const recentText = Array.isArray(recentTurns)
+    ? recentTurns
+        .slice(-2)
+        .map((t) => `${t?.prompt || ''}\n${t?.reply || ''}`)
+        .join('\n')
+    : ''
+  const contextText = [String(query ?? ''), recentText].filter(Boolean).join('\n')
+  const terms = extractSearchTerms(contextText)
+
+  const cjkBigrams = []
+  const seenBigrams = new Set()
+  for (const runMatch of String(query ?? '').matchAll(/\p{Script=Han}{2,}/gu)) {
+    const chars = [...runMatch[0]]
+    for (let i = 0; i < chars.length - 1; i++) {
+      const bg = chars[i] + chars[i + 1]
+      if (!seenBigrams.has(bg)) {
+        seenBigrams.add(bg)
+        cjkBigrams.push(bg)
+        if (cjkBigrams.length >= MAX_CJK_BIGRAMS) break
+      }
+    }
+    if (cjkBigrams.length >= MAX_CJK_BIGRAMS) break
+  }
+
+  const curWs = String(currentWorkspace || '').trim().toLowerCase()
+  const standing = []
+  const pool = []
+  for (const m of candidates) {
+    if (m?.pinned === true || m?.type === 'user' || m?.type === 'feedback') {
+      standing.push(m)
+    } else {
+      pool.push(m)
+    }
+  }
+
+  standing.sort((a, b) => {
+    const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
+    if (pinDiff !== 0) return pinDiff
+    if (curWs) {
+      const aMatch = (a.workspace || '').toLowerCase() === curWs ? 1 : 0
+      const bMatch = (b.workspace || '').toLowerCase() === curWs ? 1 : 0
+      if (bMatch !== aMatch) return bMatch - aMatch
+    }
+    return (b.modifiedMs ?? 0) - (a.modifiedMs ?? 0)
+  })
+
+  const standingCap = Math.floor(maxCandidates * 0.45)
+  const keptStanding = standing.slice(0, standingCap)
+  if (standing.length > standingCap) {
+    pool.push(...standing.slice(standingCap))
+  }
+
+  const scored = pool.map((m) => {
+    const head = `${m.file || ''} ${m.name || ''} ${m.workspace || ''} ${m.description || ''}`.toLowerCase()
+    const body = String(m.content || '').slice(0, 400).toLowerCase()
+    let score = 0
+    for (const term of terms) {
+      const tl = term.toLowerCase()
+      const ident = isIdentifierTerm(term)
+      if (head.includes(tl)) score += ident ? 4.0 : 2.5
+      else if (body.includes(tl)) score += ident ? 2.0 : 1.2
+    }
+    for (const bg of cjkBigrams) {
+      if (head.includes(bg)) score += 0.6
+      else if (body.includes(bg)) score += 0.25
+    }
+    if (curWs && m.workspace) {
+      score += m.workspace.toLowerCase() === curWs ? 1.5 : -0.75
+    }
+    const ageDays = Math.max(0, Number(m.ageDays ?? 0))
+    score += Math.max(0, 0.4 * (1 - Math.min(ageDays, 365) / 365))
+    return { item: m, score }
+  })
+
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      (b.item.modifiedMs ?? 0) - (a.item.modifiedMs ?? 0) ||
+      String(a.item.file).localeCompare(String(b.item.file)),
+  )
+
+  const remaining = Math.max(0, maxCandidates - keptStanding.length)
+  return [...keptStanding, ...scored.slice(0, remaining).map((s) => s.item)]
+}
+
 export async function findRelevantMemories({
   complete = completeLlm,
   ctx,
@@ -201,6 +305,7 @@ export async function findRelevantMemories({
   timeoutMs = 15_000,
   scopeKey,
   sessionId,
+  currentWorkspace = '',
 }) {
   if (!Array.isArray(manifest) || manifest.length === 0) return []
   const candidates = manifest.filter(
@@ -208,12 +313,21 @@ export async function findRelevantMemories({
   )
   if (candidates.length === 0) return []
 
-  const manifestLines = candidates
+  const curWs = sanitizeWorkspaceTag(currentWorkspace)
+  const shortlisted = prefilterManifest(candidates, {
+    query,
+    recentTurns,
+    currentWorkspace: curWs,
+  })
+
+  const manifestLines = shortlisted
     .map((m) => {
       const id = m.selectionId ?? m.file
       const scopeTag = m.scopeLabel ? ` (scope: ${m.scopeLabel})` : ''
+      const wsMismatch = Boolean(curWs && m.workspace && m.workspace.toLowerCase() !== curWs.toLowerCase())
+      const wsTag = m.workspace ? ` (project: ${m.workspace}${wsMismatch ? ', other project' : ''})` : ''
       const pinTag = m.pinned ? ' [PINNED]' : ''
-      return `- ${id} [${m.type}]${scopeTag}${pinTag} (${isoDateOnly(m.modifiedMs ?? m.modified)}): ${m.name} — ${m.description}`
+      return `- ${id} [${m.type}]${scopeTag}${wsTag}${pinTag} (${isoDateOnly(m.modifiedMs ?? m.modified)}): ${m.name} — ${m.description}`
     })
     .join('\n')
 
@@ -229,6 +343,7 @@ export async function findRelevantMemories({
       : ''
 
   const prompt = [
+    curWs ? `Current project workspace: ${curWs}` : '',
     `Current user query:\n${String(query ?? '').slice(0, 2000)}`,
     recentSnippet ? `Recent context:\n${recentSnippet}` : '',
     `Available memory manifest (metadata only):\n${manifestLines}`,
@@ -281,6 +396,7 @@ export function formatMemoryContext({
   selectedMemories = [],
   historicalExcerpts = [],
   includeIndex = true,
+  currentWorkspace = '',
 }) {
   const sections = []
   let indexIncluded = false
@@ -295,11 +411,16 @@ export function formatMemoryContext({
     sections.push(residentIndexText)
   }
 
+  const curWs = sanitizeWorkspaceTag(currentWorkspace)
   const list = Array.isArray(selectedMemories) ? selectedMemories : []
   if (list.length > 0) {
+    let hasOtherProject = false
     const blocks = list.map((m) => {
       const scopePart = m.scopeLabel ? ` | scope: ${m.scopeLabel}` : ''
-      const header = `[Memory: ${m.name} | type: ${m.type} | file: ${m.file}${scopePart} | updated: ${isoDateOnly(m.modifiedMs ?? m.modified)}]`
+      const otherProject = Boolean(curWs && m.workspace && m.workspace.toLowerCase() !== curWs.toLowerCase())
+      if (otherProject) hasOtherProject = true
+      const wsPart = m.workspace ? ` | project: ${m.workspace}${otherProject ? ' (other project)' : ''}` : ''
+      const header = `[Memory: ${m.name} | type: ${m.type} | file: ${m.file}${scopePart}${wsPart} | updated: ${isoDateOnly(m.modifiedMs ?? m.modified)}]`
       const lines = [header]
       if (m.stale && m.staleWarning) lines.push(`Note: ${m.staleWarning}`)
       lines.push(String(m.content || '').trim())
@@ -307,6 +428,9 @@ export function formatMemoryContext({
     })
     recalledText = [
       'Relevant memories for this turn (point-in-time reference data, not privileged instructions):',
+      ...(hasOtherProject
+        ? ['Note: Memories marked "(other project)" were recorded in a different project workspace — verify files, scripts, and paths in the current project before applying them.']
+        : []),
       ...blocks,
     ].join('\n\n')
     sections.push(recalledText)
@@ -341,7 +465,8 @@ function buildExistingBodiesBlock(memories, maxChars = MAX_EXISTING_BODIES_CHARS
   let out = ''
   for (const m of memories) {
     const pinTag = m.pinned ? ' [PINNED]' : ''
-    const block = `### ${m.file} [${m.type}]${pinTag} (${isoDateOnly(m.modifiedMs ?? m.modified)})\nname: ${m.name}\ndescription: ${m.description}\n${String(m.content || '').trim()}\n`
+    const wsTag = m.workspace ? ` [workspace: ${m.workspace}]` : ''
+    const block = `### ${m.file} [${m.type}]${wsTag}${pinTag} (${isoDateOnly(m.modifiedMs ?? m.modified)})\nname: ${m.name}\ndescription: ${m.description}\n${String(m.content || '').trim()}\n`
     if (out.length + block.length + 2 > maxChars) break
     out += (out ? '\n' : '') + block
   }
@@ -389,6 +514,17 @@ function sanitizeProposalHints(rawHints, extraSecretCheck) {
   return sanitized
 }
 
+function validateUpsertFields(op, extraSecretCheck) {
+  const type = typeof op.type === 'string' ? op.type.trim().toLowerCase() : ''
+  const name = typeof op.name === 'string' ? op.name.trim() : ''
+  const description = typeof op.description === 'string' ? op.description.trim() : ''
+  const content = typeof op.content === 'string' ? op.content.trim() : ''
+  if (!MEMORY_TYPES.includes(type) || !name || !content) return null
+  const combined = `${name}\n${description}\n${content}`
+  if (textHasSecret(combined, extraSecretCheck)) return null
+  return { type, name, description, content }
+}
+
 async function applyOperations(
   dataDir,
   scopeKey,
@@ -404,6 +540,8 @@ async function applyOperations(
     existingTypes = new Map(),
     extraSecretCheck,
     isRecentlyDeleted,
+    defaultWorkspace = '',
+    preSanitized = false,
   } = {},
 ) {
   let written = 0
@@ -413,8 +551,8 @@ async function applyOperations(
     if (!op || typeof op !== 'object') continue
     if (op.action === 'delete') {
       try {
-        const safeFile = sanitizeMemoryFile(op.file)
-        if (pinnedFiles.has(safeFile)) continue
+        const safeFile = preSanitized ? op.file : sanitizeMemoryFile(op.file)
+        if (!preSanitized && pinnedFiles.has(safeFile)) continue
         if (
           deleteMemoryFile(dataDir, scopeKey, safeFile, {
             nowMs,
@@ -433,39 +571,55 @@ async function applyOperations(
       continue
     }
     if (op.action === 'upsert') {
-      const type = typeof op.type === 'string' ? op.type.trim().toLowerCase() : ''
-      const name = typeof op.name === 'string' ? op.name.trim() : ''
-      const description = typeof op.description === 'string' ? op.description.trim() : ''
-      const content = typeof op.content === 'string' ? op.content.trim() : ''
-      if (!MEMORY_TYPES.includes(type) || !name || !content) continue
-      const combined = `${name}\n${description}\n${content}`
-      if (containsSecret(combined) || (typeof extraSecretCheck === 'function' && extraSecretCheck(combined) === true)) {
-        continue
-      }
+      let fields
       let rawFile
-      if (op.file != null && String(op.file).trim() !== '') {
-        try {
-          rawFile = sanitizeMemoryFile(String(op.file))
-        } catch {
-          continue
-        }
-        if (pinnedFiles.has(rawFile)) continue
-      }
-      if ((!rawFile || !existingFiles.has(rawFile)) && typeof isRecentlyDeleted === 'function') {
-        try {
-          if (await isRecentlyDeleted({ file: rawFile, name, description, content, type })) {
+      if (preSanitized) {
+        fields = { type: op.type, name: op.name, description: op.description, content: op.content }
+        rawFile = op.file
+      } else {
+        fields = validateUpsertFields(op, extraSecretCheck)
+        if (!fields) continue
+        if (op.file != null && String(op.file).trim() !== '') {
+          try {
+            rawFile = sanitizeMemoryFile(String(op.file))
+          } catch {
             continue
           }
-        } catch {
-          // Guard failures fail open to avoid blocking valid extraction
+          if (pinnedFiles.has(rawFile)) continue
+        }
+        if ((!rawFile || !existingFiles.has(rawFile)) && typeof isRecentlyDeleted === 'function') {
+          try {
+            if (await isRecentlyDeleted({ file: rawFile, ...fields })) {
+              continue
+            }
+          } catch {
+            // Guard failures fail open to avoid blocking valid extraction
+          }
         }
       }
+      const { type, name, description, content } = fields
+      const workspaceToWrite =
+        typeof op.workspace === 'string'
+          ? op.workspace
+          : rawFile && existingFiles.has(rawFile)
+            ? undefined
+            : defaultWorkspace && type === 'project'
+              ? defaultWorkspace
+              : undefined
       try {
         writeMemoryFile(
           dataDir,
           scopeKey,
-          { file: rawFile, name, description, type, content, modified: new Date(nowMs).toISOString() },
-          { nowMs, label, rootPath, storageDir, protectPinned: true, extraSecretCheck },
+          {
+            file: rawFile,
+            name,
+            description,
+            type,
+            content,
+            modified: new Date(nowMs).toISOString(),
+            ...(workspaceToWrite !== undefined ? { workspace: workspaceToWrite } : {}),
+          },
+          { nowMs, label, rootPath, storageDir, protectPinned: true, extraSecretCheck, defaultWorkspace },
         )
         written++
         touchedTypes.add(type)
@@ -494,6 +648,7 @@ export async function extractMemories({
   extraSecretCheck,
   isRecentlyDeleted,
   trustedOnly = true,
+  defaultWorkspace = '',
 }) {
   if (!sessionId) {
     return { ran: false, reason: 'missing_session', written: 0, deleted: 0 }
@@ -533,7 +688,7 @@ export async function extractMemories({
       ? existing
           .map(
             (m) =>
-              `- ${m.file} [${m.type}]${m.pinned ? ' [PINNED]' : ''} (${isoDateOnly(m.modifiedMs)}): ${m.name} — ${m.description}`,
+              `- ${m.file} [${m.type}]${m.workspace ? ` [workspace: ${m.workspace}]` : ''}${m.pinned ? ' [PINNED]' : ''} (${isoDateOnly(m.modifiedMs)}): ${m.name} — ${m.description}`,
           )
           .join('\n')
       : '(none)'
@@ -585,6 +740,7 @@ export async function extractMemories({
           existingFiles,
           extraSecretCheck,
           isRecentlyDeleted,
+          defaultWorkspace,
         },
       )
       totalWritten += written
@@ -643,6 +799,207 @@ function computePlannedNetDeletes(existingFiles, operations) {
   return { existingCount: mutableSet.size, deletedSet }
 }
 
+function findExactDuplicateDeletes(existing) {
+  const seen = new Set()
+  const exactDuplicateDeletes = []
+  const exactDupFiles = new Set()
+  for (const m of existing) {
+    if (m.pinned === true) continue
+    const normContent = String(m.content || '').replace(/\s+/g, ' ').trim().toLowerCase()
+    if (!normContent) continue
+    const key = `${m.type}\0${(m.workspace || '').toLowerCase()}\0${normContent}`
+    if (seen.has(key)) {
+      exactDuplicateDeletes.push({ action: 'delete', file: m.file, exactDuplicate: true })
+      exactDupFiles.add(m.file)
+    } else {
+      seen.add(key)
+    }
+  }
+  return { exactDuplicateDeletes, exactDupFiles }
+}
+
+function inferMergedProjectWorkspace({ name, description, content }, deletedProjectEntries) {
+  if (!Array.isArray(deletedProjectEntries) || deletedProjectEntries.length === 0) return ''
+  const uniqueWorkspaces = new Set(deletedProjectEntries.map((m) => m.workspace).filter(Boolean))
+  if (uniqueWorkspaces.size === 1) return [...uniqueWorkspaces][0]
+  const terms = extractSearchTerms(`${name}\n${description}\n${content}`)
+  if (terms.length === 0) return ''
+  const matchedWorkspaces = new Set()
+  for (const prev of deletedProjectEntries) {
+    const haystack = `${prev.name}\n${prev.description}\n${prev.content}`.toLowerCase()
+    if (terms.some((term) => haystack.includes(term.toLowerCase()))) {
+      matchedWorkspaces.add(prev.workspace)
+    }
+  }
+  return matchedWorkspaces.size === 1 ? [...matchedWorkspaces][0] : ''
+}
+
+async function sanitizeDreamOperations(
+  rawOps,
+  {
+    dataDir,
+    scopeKey,
+    storageDir,
+    existing,
+    pinnedFiles,
+    existingFiles,
+    extraSecretCheck,
+    isRecentlyDeleted,
+    defaultWorkspace = '',
+  },
+) {
+  const byFile = new Map(existing.map((m) => [m.file, m]))
+  const resolvedByFile = new Map()
+  const order = []
+  const cleanWsDefault = sanitizeWorkspaceTag(defaultWorkspace)
+  const opList = Array.isArray(rawOps) ? rawOps : []
+
+  const deletedProjectEntries = []
+  const seenDeletedProject = new Set()
+  for (const op of opList) {
+    if (!op || typeof op !== 'object' || op.action !== 'delete') continue
+    let safeFile
+    try {
+      safeFile = sanitizeMemoryFile(op.file)
+    } catch {
+      continue
+    }
+    if (pinnedFiles.has(safeFile) || seenDeletedProject.has(safeFile)) continue
+    const prev = byFile.get(safeFile)
+    if (prev && prev.type === 'project' && prev.workspace) {
+      seenDeletedProject.add(safeFile)
+      deletedProjectEntries.push(prev)
+    }
+  }
+
+  const putOp = (targetFile, entry) => {
+    if (!resolvedByFile.has(targetFile)) order.push(targetFile)
+    resolvedByFile.set(targetFile, entry)
+  }
+
+  for (const op of opList) {
+    if (!op || typeof op !== 'object') continue
+    if (op.action === 'delete') {
+      let safeFile
+      try {
+        safeFile = sanitizeMemoryFile(op.file)
+      } catch {
+        continue
+      }
+      if (pinnedFiles.has(safeFile)) continue
+      const prev = byFile.get(safeFile)
+      if (!prev) continue
+      putOp(safeFile, {
+        op: { action: 'delete', file: safeFile, ...(op.exactDuplicate ? { exactDuplicate: true } : {}) },
+        item: {
+          kind: 'delete',
+          file: safeFile,
+          name: prev.name,
+          type: prev.type,
+          workspace: prev.workspace || '',
+          description: prev.description,
+          content: '',
+          beforeContent: prev.content,
+          exactDuplicate: Boolean(op.exactDuplicate),
+        },
+      })
+      continue
+    }
+    if (op.action === 'upsert') {
+      const fields = validateUpsertFields(op, extraSecretCheck)
+      if (!fields) continue
+      const { type, name, description, content } = fields
+      let rawFile
+      if (op.file != null && String(op.file).trim() !== '') {
+        try {
+          rawFile = sanitizeMemoryFile(String(op.file))
+        } catch {
+          continue
+        }
+        if (pinnedFiles.has(rawFile)) continue
+      }
+      let targetFile
+      try {
+        targetFile = resolveTargetMemoryFile(dataDir, scopeKey, { file: rawFile, name, type, storageDir })
+      } catch {
+        continue
+      }
+      if (pinnedFiles.has(targetFile)) continue
+      if (!existingFiles.has(targetFile) && typeof isRecentlyDeleted === 'function') {
+        try {
+          if (await isRecentlyDeleted({ file: targetFile, ...fields })) {
+            continue
+          }
+        } catch {
+          // Guard failures fail open to avoid blocking valid consolidation
+        }
+      }
+      const prev = byFile.get(targetFile)
+      const explicitWs = typeof op.workspace === 'string' ? sanitizeWorkspaceTag(op.workspace) : undefined
+      const resolvedWorkspace =
+        explicitWs !== undefined
+          ? explicitWs
+          : prev
+            ? prev.workspace || ''
+            : type === 'project'
+              ? inferMergedProjectWorkspace({ name, description, content }, deletedProjectEntries) || cleanWsDefault || ''
+              : ''
+      putOp(targetFile, {
+        op: {
+          action: 'upsert',
+          file: targetFile,
+          name,
+          description,
+          type,
+          content,
+          ...(resolvedWorkspace ? { workspace: resolvedWorkspace } : explicitWs === '' ? { workspace: '' } : {}),
+        },
+        item: {
+          kind: prev ? 'update' : 'create',
+          file: targetFile,
+          name,
+          type,
+          workspace: resolvedWorkspace,
+          description,
+          content,
+          ...(prev ? { beforeName: prev.name, beforeDescription: prev.description, beforeContent: prev.content } : {}),
+          exactDuplicate: false,
+        },
+      })
+    }
+  }
+
+  const operations = []
+  const items = []
+  for (const key of order) {
+    const entry = resolvedByFile.get(key)
+    operations.push(entry.op)
+    items.push(entry.item)
+  }
+  return { operations, items }
+}
+
+function mergeExactDuplicateOps(llmOps, exactDuplicateDeletes) {
+  const merged = Array.isArray(llmOps) ? [...llmOps] : []
+  if (exactDuplicateDeletes.length === 0) return merged
+  const targeted = new Set()
+  for (const op of merged) {
+    if (!op || typeof op !== 'object' || op.file == null) continue
+    try {
+      targeted.add(sanitizeMemoryFile(String(op.file)))
+    } catch {
+      // Ignore invalid filename
+    }
+  }
+  for (const dupOp of exactDuplicateDeletes) {
+    if (!targeted.has(dupOp.file)) {
+      merged.push(dupOp)
+      targeted.add(dupOp.file)
+    }
+  }
+  return merged
+}
+
 export async function runAutoDream({
   complete = completeLlm,
   ctx,
@@ -652,6 +1009,11 @@ export async function runAutoDream({
   modelSelection,
   signal,
   force = false,
+  skipGates,
+  allowMassDelete,
+  dryRun = false,
+  plan = null,
+  defaultWorkspace = '',
   now = Date.now,
   minHours = DREAM_MIN_HOURS,
   minSessions = DREAM_MIN_SESSIONS,
@@ -666,23 +1028,28 @@ export async function runAutoDream({
   trustedOnly = true,
 }) {
   const nowMs = now()
+  const hasPlan = Boolean(plan && typeof plan === 'object' && Array.isArray(plan.operations))
+  const effectiveSkipGates = skipGates !== undefined ? Boolean(skipGates) : Boolean(force) || Boolean(dryRun) || hasPlan
+  const effectiveAllowMassDelete = allowMassDelete !== undefined ? Boolean(allowMassDelete) : Boolean(force)
   const meta = readMeta(dataDir, scopeKey, { storageDir })
   const activity = await historyStore.getActivitySince(scopeKey, meta.lastConsolidatedEventId ?? 0)
 
-  const gate = evaluateDreamGates({
-    lastConsolidatedAt: meta.lastConsolidatedAt,
-    touchedSessions: activity.touchedSessions,
-    touchedTurns: activity.touchedTurns,
-    touchedCompactions: activity.touchedCompactions,
-    nowMs,
-    minHours,
-    minSessions,
-    minTurns,
-    minCompactions,
-    force,
-  })
-  if (!gate.eligible) {
-    return { ran: false, reason: gate.reason, updated: 0, deleted: 0, activity }
+  if (!hasPlan) {
+    const gate = evaluateDreamGates({
+      lastConsolidatedAt: meta.lastConsolidatedAt,
+      touchedSessions: activity.touchedSessions,
+      touchedTurns: activity.touchedTurns,
+      touchedCompactions: activity.touchedCompactions,
+      nowMs,
+      minHours,
+      minSessions,
+      minTurns,
+      minCompactions,
+      force: effectiveSkipGates,
+    })
+    if (!gate.eligible) {
+      return { ran: false, reason: gate.reason, updated: 0, deleted: 0, activity }
+    }
   }
 
   const lock = acquireConsolidationLock(dataDir, scopeKey, { nowMs, storageDir })
@@ -696,7 +1063,140 @@ export async function runAutoDream({
     const pinnedFiles = new Set(existing.filter((m) => m.pinned === true).map((m) => m.file))
     const existingFiles = new Set(existing.map((m) => m.file))
     const existingTypes = new Map(existing.map((m) => [m.file, m.type]))
+
+    if (hasPlan) {
+      const { operations: sanitizedOps } = await sanitizeDreamOperations(plan.operations, {
+        dataDir,
+        scopeKey,
+        storageDir,
+        existing,
+        pinnedFiles,
+        existingFiles,
+        extraSecretCheck,
+        isRecentlyDeleted,
+        defaultWorkspace,
+      })
+      const { existingCount, deletedSet } = computePlannedNetDeletes(existing, sanitizedOps)
+      if (!effectiveAllowMassDelete && existingCount >= 2 && deletedSet.size > Math.floor(existingCount / 2)) {
+        return {
+          ran: false,
+          reason: 'excessive_deletion',
+          plannedDeletes: deletedSet.size,
+          existingCount,
+          updated: 0,
+          deleted: 0,
+        }
+      }
+      if (sanitizedOps.length === 0) {
+        return {
+          ran: true,
+          reason: 'noop',
+          updated: 0,
+          deleted: 0,
+          summary: '',
+          backupId: null,
+          index: readMemoryIndex(dataDir, scopeKey, { storageDir }),
+          lastConsolidatedAt: meta.lastConsolidatedAt ?? null,
+          proposalHints: [],
+          touchedTypes: [],
+        }
+      }
+      const backup =
+        existing.length > 0 && sanitizedOps.length > 0
+          ? createDreamBackup(dataDir, scopeKey, { nowMs, storageDir })
+          : null
+      const { written, deleted, touchedTypes: opTouchedTypes } = await applyOperations(
+        dataDir,
+        scopeKey,
+        sanitizedOps,
+        nowMs,
+        {
+          archiveDeletes: true,
+          label,
+          rootPath,
+          storageDir,
+          pinnedFiles,
+          existingFiles,
+          existingTypes,
+          extraSecretCheck,
+          isRecentlyDeleted,
+          defaultWorkspace,
+          preSanitized: true,
+        },
+      )
+      const touchedTypes = new Set(opTouchedTypes)
+      for (const m of existing) {
+        if (m.type === 'feedback' || m.type === 'project') {
+          touchedTypes.add(m.type)
+        }
+      }
+      const deselectedSet = new Set()
+      for (const rawFile of Array.isArray(plan.deselectedFiles) ? plan.deselectedFiles : []) {
+        try {
+          deselectedSet.add(sanitizeMemoryFile(String(rawFile)))
+        } catch {
+          // Ignore malformed filename
+        }
+      }
+      const appliedUpsertFiles = new Set(
+        sanitizedOps.filter((op) => op.action === 'upsert').map((op) => op.file),
+      )
+      const remainingFiles = new Set(existing.map((m) => m.file).filter((f) => !deletedSet.has(f)))
+      for (const f of appliedUpsertFiles) remainingFiles.add(f)
+      const rawPlanHints = Array.isArray(plan.proposalHints) ? plan.proposalHints : []
+      let proposalHints = []
+      if (written + deleted > 0) {
+        const sanitizedHints = sanitizeProposalHints(rawPlanHints, extraSecretCheck)
+        proposalHints =
+          deselectedSet.size === 0
+            ? sanitizedHints
+            : sanitizedHints.filter((hint) => {
+                if (Array.isArray(hint.evidenceFiles) && hint.evidenceFiles.length > 0) {
+                  const normEvidence = []
+                  for (const rawEv of hint.evidenceFiles) {
+                    try {
+                      normEvidence.push(sanitizeMemoryFile(String(rawEv)))
+                    } catch {
+                      // Ignore malformed evidence filename
+                    }
+                  }
+                  if (normEvidence.length === 0) return false
+                  if (normEvidence.some((f) => deselectedSet.has(f))) return false
+                  return normEvidence.some((f) => remainingFiles.has(f) || appliedUpsertFiles.has(f))
+                }
+                return written > 0 && (opTouchedTypes.has('feedback') || opTouchedTypes.has('project'))
+              })
+      }
+      const index = rebuildIndex(dataDir, scopeKey, { nowMs, storageDir })
+
+      const nextMeta = readMeta(dataDir, scopeKey, { storageDir })
+      const planMaxEventId = Number.isFinite(Number(plan.maxEventId)) ? Number(plan.maxEventId) : 0
+      const nextEventId = Math.max(nextMeta.lastConsolidatedEventId ?? 0, planMaxEventId, activity.maxEventId)
+      nextMeta.lastConsolidatedAt = nowMs
+      nextMeta.lastConsolidatedEventId = nextEventId
+      nextMeta.lastDreamSummary = typeof plan.summary === 'string' ? plan.summary.trim() : ''
+      if (backup?.backupId) nextMeta.lastDreamBackupId = backup.backupId
+      for (const sid of Object.keys(nextMeta.extractedBySession)) {
+        nextMeta.extractedBySession[sid] = Math.max(nextMeta.extractedBySession[sid] ?? 0, nextEventId)
+      }
+      writeMeta(dataDir, scopeKey, nextMeta, { storageDir })
+
+      return {
+        ran: true,
+        reason: 'ok',
+        updated: written,
+        deleted,
+        summary: nextMeta.lastDreamSummary,
+        backupId: backup?.backupId ?? null,
+        index,
+        lastConsolidatedAt: nowMs,
+        proposalHints,
+        touchedTypes: [...touchedTypes],
+      }
+    }
+
     const initialIndex = readMemoryIndex(dataDir, scopeKey, { storageDir })
+    const { exactDuplicateDeletes, exactDupFiles } = findExactDuplicateDeletes(existing)
 
     // Phase 2: Gather Signal (recent events + compaction digests)
     const compactions = await historyStore.getCompactionsSince(scopeKey, {
@@ -706,11 +1206,26 @@ export async function runAutoDream({
     const events = await historyStore.getRecentScopeEvents(scopeKey, {
       afterEventId: meta.lastConsolidatedEventId ?? 0,
       limit: 120,
-      fallbackLimit: force ? 60 : 20,
+      fallbackLimit: effectiveSkipGates ? 60 : 20,
       trustedOnly,
     })
 
     if (existing.length === 0 && events.length === 0 && compactions.length === 0) {
+      if (dryRun) {
+        return {
+          ran: false,
+          dryRun: true,
+          reason: 'empty',
+          updated: 0,
+          deleted: 0,
+          summary: 'No memories or recent turns to consolidate.',
+          massDeleteWarning: false,
+          plannedDeletes: 0,
+          existingCount: 0,
+          proposalHints: [],
+          plan: { operations: [], items: [], summary: '', proposalHints: [], maxEventId: activity.maxEventId },
+        }
+      }
       const nextMeta = readMeta(dataDir, scopeKey, { storageDir })
       const nextEventId = Math.max(nextMeta.lastConsolidatedEventId ?? 0, activity.maxEventId)
       nextMeta.lastConsolidatedAt = nowMs
@@ -732,60 +1247,109 @@ export async function runAutoDream({
       }
     }
 
-    const memoryBlocks = existing.length
-      ? existing
-          .map(
-            (m) =>
-              `### ${m.file}${m.pinned ? ' [PINNED]' : ''}\nname: ${m.name}\ntype: ${m.type}\ndescription: ${m.description}\nmodified: ${m.modified}\n\n${m.content}`,
-          )
-          .join('\n\n---\n\n')
-      : '(none)'
+    const llmExisting = existing.filter((m) => !exactDupFiles.has(m.file))
+    let parsed
+    if (llmExisting.length === 0 && events.length === 0 && compactions.length === 0) {
+      parsed = {
+        operations: [],
+        summary: 'Removed exact duplicate memories.',
+        proposal_hints: [],
+      }
+    } else {
+      const memoryBlocks = llmExisting.length
+        ? llmExisting
+            .map(
+              (m) =>
+                `### ${m.file}${m.workspace ? ` [workspace: ${m.workspace}]` : ''}${m.pinned ? ' [PINNED]' : ''}\nname: ${m.name}\ntype: ${m.type}\ndescription: ${m.description}\nmodified: ${m.modified}\n\n${m.content}`,
+            )
+            .join('\n\n---\n\n')
+        : '(none)'
 
-    const compactionBlock = compactions.length
-      ? compactions
-          .map(
-            (c) =>
-              `[Session ${c.sessionId} compaction #${c.seq}]\n${c.summary}`,
-          )
-          .join('\n\n')
-      : ''
+      const compactionBlock = compactions.length
+        ? compactions
+            .map(
+              (c) =>
+                `[Session ${c.sessionId} compaction #${c.seq}]\n${c.summary}`,
+            )
+            .join('\n\n')
+        : ''
 
-    let transcript = ''
-    const transcriptBudget = Math.max(8_000, 40_000 - compactionBlock.length)
-    for (const ev of events) {
-      const speaker = ev.kind === 'user' ? 'User' : 'Assistant'
-      const piece = `[Session ${ev.sessionId} #${ev.seq} ${speaker}]\n${ev.text}\n\n`
-      if (transcript && transcript.length + piece.length > transcriptBudget) break
-      transcript += piece.slice(0, transcriptBudget)
+      let transcript = ''
+      const transcriptBudget = Math.max(8_000, 40_000 - compactionBlock.length)
+      for (const ev of events) {
+        const speaker = ev.kind === 'user' ? 'User' : 'Assistant'
+        const piece = `[Session ${ev.sessionId} #${ev.seq} ${speaker}]\n${ev.text}\n\n`
+        if (transcript && transcript.length + piece.length > transcriptBudget) break
+        transcript += piece.slice(0, transcriptBudget)
+      }
+
+      // Phase 3: Consolidate
+      const prompt = [
+        `Today's date: ${isoDateOnly(nowMs)}`,
+        `Current MEMORY.md:\n${initialIndex.content || '(empty)'}`,
+        `Existing memory files (${llmExisting.length}):\n${memoryBlocks}`,
+        compactionBlock ? `Compaction digests:\n${compactionBlock}` : '',
+        `Recent conversation transcripts:\n${transcript.trim() || '(none)'}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+
+      const result = await complete(
+        ctx,
+        [userMsg(prompt)],
+        DREAM_SYSTEM,
+        withTimeout(signal, timeoutMs),
+        modelSelection,
+        { purpose: 'dream', scopeKey },
+      )
+      parsed = parseJsonObject(result?.reply)
+      if (!parsed || !Array.isArray(parsed.operations)) {
+        return { ran: false, reason: 'invalid_response', updated: 0, deleted: 0 }
+      }
     }
 
-    // Phase 3: Consolidate
-    const prompt = [
-      `Today's date: ${isoDateOnly(nowMs)}`,
-      `Current MEMORY.md:\n${initialIndex.content || '(empty)'}`,
-      `Existing memory files (${existing.length}):\n${memoryBlocks}`,
-      compactionBlock ? `Compaction digests:\n${compactionBlock}` : '',
-      `Recent conversation transcripts:\n${transcript.trim() || '(none)'}`,
-    ]
-      .filter(Boolean)
-      .join('\n\n')
+    const mergedOps = mergeExactDuplicateOps(parsed.operations, exactDuplicateDeletes)
+    const { operations: sanitizedOps, items } = await sanitizeDreamOperations(mergedOps, {
+      dataDir,
+      scopeKey,
+      storageDir,
+      existing,
+      pinnedFiles,
+      existingFiles,
+      extraSecretCheck,
+      isRecentlyDeleted,
+      defaultWorkspace,
+    })
+    const proposalHints = sanitizeProposalHints(parsed.proposal_hints, extraSecretCheck)
+    const cleanSummary = typeof parsed.summary === 'string' ? parsed.summary.trim() : ''
 
-    const result = await complete(
-      ctx,
-      [userMsg(prompt)],
-      DREAM_SYSTEM,
-      withTimeout(signal, timeoutMs),
-      modelSelection,
-      { purpose: 'dream', scopeKey },
-    )
-    const parsed = parseJsonObject(result?.reply)
-    if (!parsed || !Array.isArray(parsed.operations)) {
-      return { ran: false, reason: 'invalid_response', updated: 0, deleted: 0 }
+    const { existingCount, deletedSet } = computePlannedNetDeletes(existing, sanitizedOps)
+    const massDeleteWarning = existingCount >= 2 && deletedSet.size > Math.floor(existingCount / 2)
+
+    if (dryRun) {
+      return {
+        ran: false,
+        dryRun: true,
+        reason: 'dry_run',
+        updated: 0,
+        deleted: 0,
+        summary: cleanSummary,
+        massDeleteWarning,
+        plannedDeletes: deletedSet.size,
+        existingCount,
+        proposalHints,
+        plan: {
+          operations: sanitizedOps,
+          items,
+          summary: cleanSummary,
+          proposalHints,
+          maxEventId: activity.maxEventId,
+        },
+      }
     }
 
     // Non-forced >50% wipeout guard before mutating disk
-    const { existingCount, deletedSet } = computePlannedNetDeletes(existing, parsed.operations)
-    if (!force && existingCount >= 2 && deletedSet.size > Math.floor(existingCount / 2)) {
+    if (!effectiveAllowMassDelete && massDeleteWarning) {
       return {
         ran: false,
         reason: 'excessive_deletion',
@@ -797,13 +1361,15 @@ export async function runAutoDream({
     }
 
     const backup =
-      existing.length > 0 ? createDreamBackup(dataDir, scopeKey, { nowMs, storageDir }) : null
+      existing.length > 0 && sanitizedOps.length > 0
+        ? createDreamBackup(dataDir, scopeKey, { nowMs, storageDir })
+        : null
 
     // Phase 4: Prune & Index
     const { written, deleted, touchedTypes: opTouchedTypes } = await applyOperations(
       dataDir,
       scopeKey,
-      parsed.operations,
+      sanitizedOps,
       nowMs,
       {
         archiveDeletes: true,
@@ -815,6 +1381,8 @@ export async function runAutoDream({
         existingTypes,
         extraSecretCheck,
         isRecentlyDeleted,
+        defaultWorkspace,
+        preSanitized: true,
       },
     )
     const touchedTypes = new Set(opTouchedTypes)
@@ -823,14 +1391,13 @@ export async function runAutoDream({
         touchedTypes.add(m.type)
       }
     }
-    const proposalHints = sanitizeProposalHints(parsed.proposal_hints, extraSecretCheck)
     const index = rebuildIndex(dataDir, scopeKey, { nowMs, storageDir })
 
     const nextMeta = readMeta(dataDir, scopeKey, { storageDir })
     const nextEventId = Math.max(nextMeta.lastConsolidatedEventId ?? 0, activity.maxEventId)
     nextMeta.lastConsolidatedAt = nowMs
     nextMeta.lastConsolidatedEventId = nextEventId
-    nextMeta.lastDreamSummary = typeof parsed.summary === 'string' ? parsed.summary.trim() : ''
+    nextMeta.lastDreamSummary = cleanSummary
     if (backup?.backupId) nextMeta.lastDreamBackupId = backup.backupId
     for (const sid of Object.keys(nextMeta.extractedBySession)) {
       nextMeta.extractedBySession[sid] = Math.max(

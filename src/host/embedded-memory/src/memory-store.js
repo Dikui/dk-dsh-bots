@@ -25,7 +25,7 @@ import { ensureScopeMeta, normalizeScopeId, resolveScopeMemoryDir } from './scop
 export const MEMORY_TYPES = Object.freeze(['user', 'feedback', 'project', 'reference'])
 export const MAX_INDEX_LINES = 200
 export const MAX_INDEX_BYTES = 25_000
-export const MAX_SCAN_FILES = 200
+export const MAX_SCAN_FILES = 500
 export const MAX_SELECTED_MEMORIES = 5
 export const STALE_AFTER_DAYS = 1
 export const DREAM_MIN_HOURS = 24
@@ -79,6 +79,15 @@ export function slugifyMemoryFile(name, type = 'project') {
   }
   const stem = `${safeType}_${stemBody}`.slice(0, 76).replace(/_+$/g, '')
   return `${stem}.md`
+}
+
+export function sanitizeWorkspaceTag(raw) {
+  if (typeof raw !== 'string') return ''
+  return raw
+    .replace(/[\r\n|[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 64)
 }
 
 export function isGenericTypeFilename(filename) {
@@ -223,6 +232,7 @@ export function parseFrontmatter(raw, fallbackFile = 'note.md', fallbackModified
   const modifiedMs = Number.isFinite(parsedDate) ? parsedDate : fallbackModifiedMs
   const modified = new Date(modifiedMs).toISOString()
   const pinned = String(fields.pinned ?? '').trim().toLowerCase() === 'true'
+  const workspace = sanitizeWorkspaceTag(fields.workspace)
 
   return {
     name,
@@ -231,12 +241,13 @@ export function parseFrontmatter(raw, fallbackFile = 'note.md', fallbackModified
     modified,
     modifiedMs,
     pinned,
+    workspace,
     content,
     hasFrontmatter,
   }
 }
 
-export function serializeMemory({ name, description, type, modified, pinned = false, content }) {
+export function serializeMemory({ name, description, type, modified, pinned = false, workspace = '', content }) {
   if (!MEMORY_TYPES.includes(type)) {
     throw codedError('INVALID_TYPE', `Invalid memory type: ${type}`)
   }
@@ -247,6 +258,7 @@ export function serializeMemory({ name, description, type, modified, pinned = fa
   }
   const cleanDesc =
     String(description ?? '').replace(/\r?\n+/g, ' ').trim() || firstNonEmptyLine(cleanContent)
+  const cleanWorkspace = sanitizeWorkspaceTag(workspace)
   const parsedMs =
     typeof modified === 'number'
       ? (Number.isFinite(modified) ? modified : Number.NaN)
@@ -263,6 +275,7 @@ export function serializeMemory({ name, description, type, modified, pinned = fa
     `description: ${formatYamlScalar(cleanDesc)}`,
     `type: ${type}`,
     `modified: ${isoModified}`,
+    ...(cleanWorkspace ? [`workspace: ${formatYamlScalar(cleanWorkspace)}`] : []),
     ...(pinned === true ? ['pinned: true'] : []),
     '---',
   ]
@@ -409,6 +422,7 @@ export function scanMemoryFiles(dataDir, scopeKey, { nowMs = Date.now(), storage
       modified: parsed.modified,
       modifiedMs: parsed.modifiedMs,
       pinned: parsed.pinned,
+      workspace: parsed.workspace || '',
       ageDays: freshness.ageDays,
       stale: freshness.stale,
       staleWarning: freshness.warning,
@@ -447,6 +461,7 @@ export function readMemoryFile(dataDir, scopeKey, file, { nowMs = Date.now(), st
     modified: parsed.modified,
     modifiedMs: parsed.modifiedMs,
     pinned: parsed.pinned,
+    workspace: parsed.workspace || '',
     ageDays: freshness.ageDays,
     stale: freshness.stale,
     staleWarning: freshness.warning,
@@ -485,8 +500,8 @@ export function readMemoryIndex(dataDir, scopeKey, { storageDir } = {}) {
 export function writeMemoryFile(
   dataDir,
   scopeKey,
-  { file, name, description, type = 'project', content, modified, pinned },
-  { nowMs = Date.now(), label, rootPath, storageDir, protectPinned = false, extraSecretCheck } = {},
+  { file, name, description, type = 'project', content, modified, pinned, workspace },
+  { nowMs = Date.now(), label, rootPath, storageDir, protectPinned = false, extraSecretCheck, defaultWorkspace = '' } = {},
 ) {
   const combined = `${name ?? ''}\n${description ?? ''}\n${content ?? ''}`
   if (containsSecret(combined) || (typeof extraSecretCheck === 'function' && extraSecretCheck(combined) === true)) {
@@ -495,19 +510,31 @@ export function writeMemoryFile(
   const filename = resolveTargetMemoryFile(dataDir, scopeKey, { file, name, type, storageDir })
   const dir = resolveScopeMemoryDir(dataDir, scopeKey, storageDir)
   const targetPath = join(dir, filename)
+  const existed = existsSync(targetPath)
   let existingPinned = false
-  if (existsSync(targetPath)) {
+  let existingWorkspace = ''
+  if (existed) {
     try {
       const existingParsed = parseFrontmatter(readFileSync(targetPath, 'utf8'), filename)
       existingPinned = existingParsed.pinned === true
+      existingWorkspace = existingParsed.workspace || ''
     } catch {
       existingPinned = false
+      existingWorkspace = ''
     }
   }
   if (existingPinned && protectPinned) {
     throw codedError('PINNED_MEMORY', `Refusing to modify pinned memory file: ${filename}`)
   }
   const nextPinned = pinned === undefined ? existingPinned : Boolean(pinned)
+  const nextWorkspace =
+    workspace !== undefined
+      ? sanitizeWorkspaceTag(workspace)
+      : existed
+        ? existingWorkspace
+        : type === 'project'
+          ? sanitizeWorkspaceTag(defaultWorkspace)
+          : ''
   const isoModified =
     modified !== undefined && modified !== null
       ? modified
@@ -518,6 +545,7 @@ export function writeMemoryFile(
     type,
     modified: isoModified,
     pinned: nextPinned,
+    workspace: nextWorkspace,
     content,
   })
   if (typeof storageDir === 'string' && storageDir.trim()) {
@@ -581,6 +609,7 @@ export function setMemoryPinned(
     type: existing.type,
     modified: new Date(nowMs).toISOString(),
     pinned: Boolean(pinned),
+    workspace: existing.workspace || '',
     content: existing.content,
   })
   atomicWriteFile(join(dir, existing.file), serialized)

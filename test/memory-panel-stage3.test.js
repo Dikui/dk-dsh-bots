@@ -11,7 +11,7 @@ const { JSDOM } = createRequire(join(process.env.DSH_HARNESS ?? join(PLUGIN, '..
 
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { EntryRow, Entries, DreamBackups, LegacyImportBanner, ClearConfirm } from './src/client/memory-panel.js'",
+    contents: "export { EntryRow, Entries, DreamBackups, DreamPreview, LegacyImportBanner, ClearConfirm } from './src/client/memory-panel.js'",
     resolveDir: PLUGIN,
   },
   bundle: true,
@@ -63,7 +63,7 @@ runInNewContext(outputFiles[0].text, {
   cancelAnimationFrame: id => clearTimeout(id),
   require: name => (name === 'react' ? react : name === 'react-dom' ? { createPortal: node => node } : {}),
 })
-const { EntryRow, Entries, DreamBackups, LegacyImportBanner, ClearConfirm } = module.exports
+const { EntryRow, Entries, DreamBackups, DreamPreview, LegacyImportBanner, ClearConfirm } = module.exports
 
 function* walk(node) {
   if (node === null || node === undefined || node === false) return
@@ -349,4 +349,128 @@ test('ClearConfirm formats singular and plural warnings and disables buttons whi
   assert.equal(btns[0].props.disabled, true)
   assert.equal(btns[1].props.disabled, true)
   assert.equal(texts(btns[1]), 'Clearing…')
+})
+
+test('EntryRow renders workspace badge when entry.workspace is set', () => {
+  const tree = render(EntryRow, {
+    entry: {
+      id: 'own:project_wt.md',
+      scope: 'own',
+      topic: 'project_wt.md',
+      name: 'Release rule',
+      memoryType: 'project',
+      workspace: 'dk-dsh-mem',
+      text: 'Check manifest hashes',
+      added: '2026-12-20',
+      pinned: false,
+    },
+    remove: async () => true,
+    pin: async () => {},
+    layer: async () => {},
+    openMove: () => {},
+  })
+  const wsBadge = elements(tree, n => n.type === 'span' && n.props?.className === 'bt-mem-badge' && n.props['data-kind'] === 'workspace')[0]
+  assert.ok(wsBadge)
+  assert.equal(texts(wsBadge), 'dk-dsh-mem')
+})
+
+test('DreamPreview shows checklist, mass-delete alert above 50%, toggles items, and disables apply when empty', () => {
+  const toggled = []
+  let applied = 0
+  let cancelled = 0
+  const items = [
+    { index: 0, kind: 'delete', file: 'a.md', name: 'Old A', description: 'Drop A' },
+    { index: 1, kind: 'delete', file: 'b.md', name: 'Old B', description: 'Drop B' },
+    { index: 2, kind: 'update', file: 'c.md', name: 'Merged C', description: 'Keep C' },
+  ]
+  const warnTree = render(DreamPreview, {
+    preview: { summary: 'Tidy plan', items, existingCount: 3, selected: new Set([0, 1, 2]) },
+    onToggle: idx => toggled.push(idx),
+    onCancel: () => { cancelled += 1 },
+    onApply: () => { applied += 1 },
+  })
+  const alert = elements(warnTree, n => n.props?.role === 'alert')[0]
+  assert.ok(alert)
+  assert.match(texts(alert), /remove 2 of 3 memories/)
+
+  const checkboxes = elements(warnTree, n => n.type === 'input' && n.props?.type === 'checkbox')
+  assert.equal(checkboxes.length, 3)
+  checkboxes[1].props.onChange()
+  assert.deepEqual(toggled, [1])
+
+  const buttons = elements(warnTree, n => n.type === 'button')
+  assert.equal(texts(buttons[1]), 'Apply (3)')
+  assert.equal(buttons[1].props.disabled, false)
+  buttons[0].props.onClick()
+  buttons[1].props.onClick()
+  assert.equal(cancelled, 1)
+  assert.equal(applied, 1)
+
+  const safeTree = render(DreamPreview, {
+    preview: { summary: 'Tidy plan', items, existingCount: 3, selected: new Set([0]) },
+    onToggle: () => {},
+    onCancel: () => {},
+    onApply: () => {},
+  })
+  assert.equal(elements(safeTree, n => n.props?.role === 'alert').length, 0)
+
+  const emptyTree = render(DreamPreview, {
+    preview: { summary: 'Tidy plan', items, existingCount: 3, selected: new Set() },
+    onToggle: () => {},
+    onCancel: () => {},
+    onApply: () => {},
+  })
+  const emptyBtns = elements(emptyTree, n => n.type === 'button')
+  assert.equal(emptyBtns[1].props.disabled, true)
+  assert.equal(texts(emptyBtns[1]), 'Apply (0)')
+})
+
+test('Entries disables Dream now when readOnly or applyingDream, and targets team scope when own is empty', () => {
+  const calls = []
+  const shared = {
+    owner: OWNER,
+    remove: async () => true,
+    pin: async () => {},
+    layer: async () => {},
+    openMove: () => {},
+    undoTidy: async () => {},
+    runDream: scope => calls.push(scope),
+    now: NOW,
+  }
+  const teamOnlyView = {
+    engineId: 'dk-dsh-mem',
+    entries: [{ id: 'team:t.md', scope: 'team', topic: 't.md', memoryType: 'project', text: 'Shared rule', pinned: false }],
+    sizes: { own: 0, team: 40 },
+    limits: { own: 25_000, team: 25_000 },
+  }
+
+  const roTree = render(Entries, { ...shared, view: teamOnlyView, readOnly: true })
+  assert.equal(elements(roTree, n => n.type === 'button' && texts(n) === 'Dream now')[0].props.disabled, true)
+
+  const applyingTree = render(Entries, { ...shared, view: teamOnlyView, applyingDream: true })
+  assert.equal(elements(applyingTree, n => n.type === 'button' && texts(n) === 'Dream now')[0].props.disabled, true)
+
+  const teamOnlyTree = render(Entries, { ...shared, view: teamOnlyView })
+  const teamOnlyBtn = elements(teamOnlyTree, n => n.type === 'button' && texts(n) === 'Dream now')[0]
+  assert.equal(teamOnlyBtn.props.disabled, false)
+  teamOnlyBtn.props.onClick()
+  assert.deepEqual(calls, ['team'])
+
+  const bothView = {
+    engineId: 'dk-dsh-mem',
+    entries: [
+      { id: 'own:o.md', scope: 'own', topic: 'o.md', memoryType: 'project', text: 'Own rule', pinned: false },
+      { id: 'team:t.md', scope: 'team', topic: 't.md', memoryType: 'project', text: 'Shared rule', pinned: false },
+    ],
+    sizes: { own: 30, team: 40 },
+    limits: { own: 25_000, team: 25_000 },
+  }
+  const bothTree = render(Entries, { ...shared, view: bothView })
+  const toolbarBtns = elements(bothTree, n => n.props?.className === 'bt-mem-toolbar')[0].props.children.filter(Boolean)
+  assert.equal(toolbarBtns.length, 2)
+  assert.equal(texts(toolbarBtns[0]), 'Dream now')
+  assert.equal(texts(toolbarBtns[1]), 'Dream now (Team memory)')
+  toolbarBtns[0].props.onClick()
+  toolbarBtns[1].props.onClick()
+  assert.deepEqual(calls, ['team', 'own', 'team'])
 })

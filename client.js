@@ -1116,6 +1116,12 @@ var init_zh = __esm({
       "Dream now": "立即整理",
       "Consolidating…": "正在整理…",
       "Memory consolidation finished": "记忆整理完成",
+      "Review memory cleanup": "确认记忆整理清单",
+      "Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.": "安全提醒：本次将删除 {total} 条记忆中的 {deleted} 条，请取消勾选你想保留的内容。",
+      "Add new": "新增",
+      "Merge & update": "合并更新",
+      "Apply ({count})": "确认应用（{count}）",
+      "Everything looks clean — nothing to merge or remove": "当前记忆很干净，没有需要合并或清理的内容",
       "Dream snapshots ({count})": "整理快照（{count}）",
       "Restore snapshot": "恢复此快照",
       "{count} legacy memories found": "发现 {count} 条旧版记忆",
@@ -3501,6 +3507,12 @@ var init_ja = __esm({
       "Dream now": "今すぐ整理",
       "Consolidating…": "整理中…",
       "Memory consolidation finished": "メモリ整理が完了しました",
+      "Review memory cleanup": "メモリ整理の内容を確認",
+      "Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.": "安全確認：{total} 件中 {deleted} 件のメモリを削除します。残したい項目のチェックを外してください。",
+      "Add new": "新規追加",
+      "Merge & update": "統合・更新",
+      "Apply ({count})": "適用する（{count}）",
+      "Everything looks clean — nothing to merge or remove": "整理が必要なメモリはありません",
       "Dream snapshots ({count})": "整理スナップショット（{count}）",
       "Restore snapshot": "このスナップショットに戻す",
       "{count} legacy memories found": "{count} 件の旧メモリが見つかりました",
@@ -6314,6 +6326,12 @@ var init_ko = __esm({
       "Dream now": "지금 정리",
       "Consolidating…": "정리 중…",
       "Memory consolidation finished": "메모리 정리가 완료되었습니다",
+      "Review memory cleanup": "메모리 정리 목록 확인",
+      "Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.": "안전 확인: 총 {total}개의 메모리 중 {deleted}개가 삭제됩니다. 남길 항목은 선택 해제하세요.",
+      "Add new": "새로 추가",
+      "Merge & update": "병합 및 업데이트",
+      "Apply ({count})": "적용({count})",
+      "Everything looks clean — nothing to merge or remove": "병합하거나 정리할 메모리가 없습니다",
       "Dream snapshots ({count})": "정리 스냅샷 ({count})",
       "Restore snapshot": "이 스냅샷으로 복원",
       "{count} legacy memories found": "이전 메모리 {count}개 발견됨",
@@ -9138,6 +9156,12 @@ var init_es = __esm({
       "Dream now": "Consolidar ahora",
       "Consolidating…": "Consolidando…",
       "Memory consolidation finished": "Consolidación de memoria finalizada",
+      "Review memory cleanup": "Revisar limpieza de memoria",
+      "Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.": "Comprobación de seguridad: se eliminarán {deleted} de {total} memorias. Desmarca lo que quieras conservar.",
+      "Add new": "Añadir",
+      "Merge & update": "Fusionar y actualizar",
+      "Apply ({count})": "Aplicar ({count})",
+      "Everything looks clean — nothing to merge or remove": "Todo está limpio: no hay nada que fusionar ni eliminar",
       "Dream snapshots ({count})": "Instantáneas de Dream ({count})",
       "Restore snapshot": "Restaurar instantánea",
       "{count} legacy memories found": "Se encontraron {count} memorias anteriores",
@@ -11928,6 +11952,12 @@ var init_fr = __esm({
       "Dream now": "Consolider maintenant",
       "Consolidating…": "Consolidation…",
       "Memory consolidation finished": "Consolidation de la mémoire terminée",
+      "Review memory cleanup": "Vérifier le nettoyage de la mémoire",
+      "Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.": "Vérification de sécurité : {deleted} mémoires sur {total} seront supprimées. Décochez ce que vous souhaitez conserver.",
+      "Add new": "Ajouter",
+      "Merge & update": "Fusionner et mettre à jour",
+      "Apply ({count})": "Appliquer ({count})",
+      "Everything looks clean — nothing to merge or remove": "Tout est propre : rien à fusionner ni à supprimer",
       "Dream snapshots ({count})": "Instantanés Dream ({count})",
       "Restore snapshot": "Restaurer l’instantané",
       "{count} legacy memories found": "{count} anciennes mémoires trouvées",
@@ -14741,6 +14771,12 @@ var init_de = __esm({
       "Dream now": "Jetzt konsolidieren",
       "Consolidating…": "Konsolidiere…",
       "Memory consolidation finished": "Erinnerungskonsolidierung abgeschlossen",
+      "Review memory cleanup": "Speicherbereinigung prüfen",
+      "Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.": "Sicherheitsprüfung: {deleted} von {total} Erinnerungen werden entfernt. Deaktiviere alles, was behalten werden soll.",
+      "Add new": "Hinzufügen",
+      "Merge & update": "Zusammenführen & aktualisieren",
+      "Apply ({count})": "Übernehmen ({count})",
+      "Everything looks clean — nothing to merge or remove": "Alles ist sauber — nichts zusammenzuführen oder zu entfernen",
       "Dream snapshots ({count})": "Dream-Snapshots ({count})",
       "Restore snapshot": "Snapshot wiederherstellen",
       "{count} legacy memories found": "{count} ältere Erinnerungen gefunden",
@@ -28124,7 +28160,15 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     memoryLayer: (id, entry, always) => call2("memory-layer", { ...memoryOf(id), topic: entry.topic, text: entry.text, always }),
     memoryMove: (id, entry, to) => call2("memory-move", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, to }),
     memoryTidyUndo: (id, scope, batch) => call2("memory-tidy-undo", { ...memoryOf(id), scope, batch }),
-    memoryDream: (id, scope) => call2("memory-dream", { ...memoryOf(id), ...scope ? { scope } : {}, force: true }),
+    memoryDream: (id, scope, opts = {}) => call2("memory-dream", {
+      ...memoryOf(id),
+      ...scope ? { scope } : {},
+      ...opts.dryRun ? { dryRun: true } : {},
+      ...opts.planId ? { planId: opts.planId } : {},
+      ...Array.isArray(opts.selectedIndices) ? { selectedIndices: opts.selectedIndices } : {},
+      ...opts.allowMassDelete ? { allowMassDelete: true } : {},
+      ...opts.dryRun || opts.planId ? {} : { force: opts.force !== false }
+    }),
     memoryImportLegacy: (id, scope) => call2("memory-import-legacy", { ...memoryOf(id), ...scope ? { scope } : {} }),
     memoryPin: (id, entry, pin) => call2("memory-pin", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text, pin }),
     memoryForget: (id, entry) => call2("memory-forget", { ...memoryOf(id), scope: entry.scope, topic: entry.topic, text: entry.text }),
@@ -31712,6 +31756,19 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-clear-confirm{padding:10px 12px;border-radius:12px;border:.5px solid color-mix(in srgb,var(--bt-danger) 35%,transparent);background:color-mix(in srgb,var(--bt-danger) 7%,var(--bt-card));display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
 .bt-mem-clear-confirm-text{font-size:13px;line-height:18px;color:var(--bt-ink)}
 .bt-mem-clear-confirm-actions{display:flex;justify-content:flex-end;gap:8px}
+.bt-mem-dream-preview{padding:12px;border-radius:12px;border:.5px solid var(--bt-line-2);background:var(--bt-card);display:flex;flex-direction:column;gap:8px}
+.bt-mem-dream-head{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:18px;color:var(--bt-ink)}
+.bt-mem-dream-sum{font-size:12px;line-height:17px;color:var(--bt-ink-2)}
+.bt-mem-dream-warn{padding:8px 10px;border-radius:8px;border:.5px solid color-mix(in srgb,var(--bt-danger) 35%,transparent);background:color-mix(in srgb,var(--bt-danger) 8%,var(--bt-card));font-size:12px;line-height:17px;color:var(--bt-danger)}
+.bt-mem-dream-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;scrollbar-width:thin}
+.bt-mem-dream-item{padding:6px 8px;border-radius:8px;background:var(--bt-hover)}
+.bt-mem-dream-label{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
+.bt-mem-dream-label input{margin-top:3px;flex:none}
+.bt-mem-dream-copy{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.bt-mem-dream-row-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bt-mem-dream-op{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font-size:11px;line-height:16px;font-weight:500;background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
+.bt-mem-dream-op[data-op="create"]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-mem-dream-op[data-op="delete"]{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
 .bt-mem-topic{font-size:12px;line-height:16px;color:var(--bt-ink-2);margin:14px 0 2px 4px;font-weight:500}
 .bt-mem-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
 .bt-mem-entry{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:.5px solid var(--bt-line);transition:opacity .2s ease}
@@ -31731,6 +31788,7 @@ body[data-ds-dark-theme] .bt-select{color-scheme:dark}
 .bt-mem-badge{background:var(--bt-hover);color:var(--bt-ink-2)}
 .bt-mem-badge[data-kind="feedback"]{background:color-mix(in srgb,var(--bt-accent) 12%,transparent);color:var(--bt-accent)}
 .bt-mem-badge[data-kind="user"]{background:color-mix(in srgb,var(--bt-green) 12%,transparent);color:var(--bt-green)}
+.bt-mem-badge[data-kind="workspace"]{background:color-mix(in srgb,var(--bt-accent) 8%,var(--bt-hover));color:var(--bt-ink-2)}
 .bt-mem-stale{background:color-mix(in srgb,var(--bt-danger) 10%,transparent);color:var(--bt-danger)}
 .bt-mem-entry-name{font-size:12.5px;line-height:18px;font-weight:600;color:var(--bt-ink-2);overflow-wrap:anywhere}
 .bt-mem-entry-md{display:flex;flex-direction:column;gap:4px}
@@ -75168,8 +75226,9 @@ function EntryRow({ entry, remove, pin, layer, openMove }) {
   const until = entry.until ? t(entry.expired ? "ended {day}" : "until {day}", { day: entry.until }) : null;
   const meta = [entry.added, by, until].filter(Boolean).join(" · ");
   const typeLabel = MEMORY_TYPE_LABELS[entry.memoryType]?.();
+  const workspaceLabel = typeof entry.workspace === "string" ? entry.workspace.trim() : "";
   const staleDays = entry.stale === true && Number(entry.ageDays) > 0 ? Number(entry.ageDays) : 0;
-  const hasTags = Boolean(typeLabel || staleDays > 0);
+  const hasTags = Boolean(typeLabel || workspaceLabel || staleDays > 0);
   const titleName = entry.name && entry.name.trim() !== "" && entry.name.trim() !== entry.text.trim() ? entry.name.trim() : "";
   const mdBlocks = entry.memoryType ? formatEntryMarkdown(entry.text, titleName) : null;
   const click = async () => {
@@ -75190,6 +75249,7 @@ function EntryRow({ entry, remove, pin, layer, openMove }) {
         "div",
         { className: "bt-mem-tags" },
         typeLabel ? (0, import_react75.createElement)("span", { className: "bt-mem-badge", "data-kind": entry.memoryType }, typeLabel) : null,
+        workspaceLabel ? (0, import_react75.createElement)("span", { className: "bt-mem-badge", "data-kind": "workspace" }, workspaceLabel) : null,
         staleDays > 0 ? (0, import_react75.createElement)("span", { className: "bt-mem-stale", title: t("Saved {days} days ago — verify before relying on it", { days: staleDays }) }, t("{days}d old", { days: staleDays })) : null
       ) : null,
       titleName ? (0, import_react75.createElement)("span", { className: "bt-mem-entry-name" }, titleName) : null,
@@ -75272,6 +75332,72 @@ function TidyNote({ tidy, undo }) {
     (0, import_react75.createElement)("ul", null, tidy.items.map((item, at3) => (0, import_react75.createElement)("li", { key: at3 }, item.text)))
   );
 }
+function DreamPreview({ preview, busy = false, onToggle, onCancel, onApply }) {
+  const items = Array.isArray(preview?.items) ? preview.items : [];
+  const selected = preview?.selected && typeof preview.selected.has === "function" ? preview.selected : /* @__PURE__ */ new Set();
+  const existingCount = Number(preview?.existingCount ?? 0);
+  const selectedDeletes = items.filter((item) => selected.has(item.index) && item.kind === "delete").length;
+  const warnMassDelete = existingCount >= 2 && selectedDeletes > Math.floor(existingCount / 2);
+  const opLabel = (kind) => kind === "delete" ? t("Remove") : kind === "create" ? t("Add new") : t("Merge & update");
+  const snippetOf2 = (item) => {
+    const raw = String(item.description || item.content || item.beforeContent || "").replace(/\s+/g, " ").trim();
+    return raw.length > 140 ? `${raw.slice(0, 140)}…` : raw;
+  };
+  return (0, import_react75.createElement)(
+    "div",
+    { className: "bt-mem-dream-preview", role: "region", "aria-label": t("Review memory cleanup") },
+    (0, import_react75.createElement)(
+      "div",
+      { className: "bt-mem-dream-head" },
+      (0, import_react75.createElement)("strong", null, t("Review memory cleanup")),
+      preview?.summary ? (0, import_react75.createElement)("span", { className: "bt-mem-dream-sum" }, preview.summary) : null
+    ),
+    warnMassDelete ? (0, import_react75.createElement)("div", { className: "bt-mem-dream-warn", role: "alert" }, t("Safety check: this will remove {deleted} of {total} memories. Uncheck anything you want to keep.", { deleted: selectedDeletes, total: existingCount })) : null,
+    (0, import_react75.createElement)(
+      "ul",
+      { className: "bt-mem-dream-list" },
+      items.map((item) => {
+        const snippet = snippetOf2(item);
+        return (0, import_react75.createElement)(
+          "li",
+          { key: item.index, className: "bt-mem-dream-item" },
+          (0, import_react75.createElement)(
+            "label",
+            { className: "bt-mem-dream-label" },
+            (0, import_react75.createElement)("input", {
+              type: "checkbox",
+              checked: selected.has(item.index),
+              disabled: busy,
+              onChange: () => onToggle?.(item.index)
+            }),
+            (0, import_react75.createElement)(
+              "span",
+              { className: "bt-mem-dream-copy" },
+              (0, import_react75.createElement)(
+                "span",
+                { className: "bt-mem-dream-row-head" },
+                (0, import_react75.createElement)("span", { className: "bt-mem-dream-op", "data-op": item.kind }, opLabel(item.kind)),
+                (0, import_react75.createElement)("span", { className: "bt-mem-entry-name" }, item.name || item.file)
+              ),
+              snippet ? (0, import_react75.createElement)("span", { className: "bt-mem-entry-meta" }, snippet) : null
+            )
+          )
+        );
+      })
+    ),
+    (0, import_react75.createElement)(
+      "div",
+      { className: "bt-mem-clear-confirm-actions" },
+      (0, import_react75.createElement)("button", { type: "button", className: "bt-soft bt-soft-sm", disabled: busy, onClick: onCancel }, t("Cancel")),
+      (0, import_react75.createElement)("button", {
+        type: "button",
+        className: warnMassDelete ? "bt-soft bt-soft-sm bt-danger-btn" : "bt-soft bt-soft-sm",
+        disabled: busy || selected.size === 0,
+        onClick: onApply
+      }, busy ? t("Applying…") : t("Apply ({count})", { count: selected.size }))
+    )
+  );
+}
 function ClearConfirm({ scopeLabel: scopeLabel2, count, busy = false, onCancel, onConfirm }) {
   const prompt = count === 1 ? t("Permanently delete the 1 entry in {scope}? Pinned memories and history will also be removed and cannot be undone.", { scope: scopeLabel2 }) : t("Permanently delete all {count} entries in {scope}? Pinned memories and history will also be removed and cannot be undone.", { count, scope: scopeLabel2 });
   return (0, import_react75.createElement)(
@@ -75286,12 +75412,16 @@ function ClearConfirm({ scopeLabel: scopeLabel2, count, busy = false, onCancel, 
     )
   );
 }
-function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, importLegacy, importing = false, onRequestClear, pendingClear = null, onConfirmClear, onCancelClear, clearing = false, readOnly = false, now: now3 = Date.now() }) {
+function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream, dreaming = false, applyingDream = false, importLegacy, importing = false, onRequestClear, pendingClear = null, onConfirmClear, onCancelClear, clearing = false, readOnly = false, now: now3 = Date.now() }) {
   const groups = groupEntries(view.entries);
   const sections = owner.group ? [{ scope: "group", title: t("Group memory"), hint: t("Only its members read it"), size: view.sizes?.group ?? 0 }] : [
     { scope: "own", title: t("{name}'s memory", { name: owner.name }), size: view.sizes?.own ?? 0 },
     { scope: "team", title: t("Team memory"), hint: t("Every Bot reads it"), size: view.sizes?.team ?? 0 }
   ];
+  const ownCount = owner.group ? 0 : view.entries.filter((entry) => entry.scope === "own").length;
+  const teamCount = owner.group ? 0 : view.entries.filter((entry) => entry.scope === "team").length;
+  const defaultDreamScope = owner.group ? "group" : ownCount > 0 ? "own" : "team";
+  const dreamDisabled = readOnly || dreaming || applyingDream || view.entries.length === 0;
   return (0, import_react75.createElement)(
     "div",
     { className: "bt-mem-entries" },
@@ -75302,9 +75432,15 @@ function Entries({ owner, view, remove, pin, layer, openMove, undoTidy, runDream
       (0, import_react75.createElement)("button", {
         type: "button",
         className: "bt-soft bt-soft-sm",
-        disabled: dreaming || view.entries.length === 0,
-        onClick: () => runDream?.()
-      }, dreaming ? t("Consolidating…") : t("Dream now"))
+        disabled: dreamDisabled,
+        onClick: () => runDream?.(defaultDreamScope)
+      }, dreaming ? t("Consolidating…") : t("Dream now")),
+      !owner.group && ownCount > 0 && teamCount > 0 ? (0, import_react75.createElement)("button", {
+        type: "button",
+        className: "bt-soft bt-soft-sm",
+        disabled: dreamDisabled,
+        onClick: () => runDream?.("team")
+      }, `${t("Dream now")} (${t("Team memory")})`) : null
     ) : null,
     !view.engineId && view.tidy ? (0, import_react75.createElement)(TidyNote, { tidy: view.tidy, undo: undoTidy }) : null,
     view.engineId && view.backups ? (0, import_react75.createElement)(DreamBackups, {
@@ -75510,6 +75646,8 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
   const [text, setText] = (0, import_react75.useState)("");
   const [answer, setAnswer] = (0, import_react75.useState)(null);
   const [dreaming, setDreaming] = (0, import_react75.useState)(false);
+  const [dreamPreview, setDreamPreview] = (0, import_react75.useState)(null);
+  const [applyingDream, setApplyingDream] = (0, import_react75.useState)(false);
   const [importing, setImporting] = (0, import_react75.useState)(false);
   const [pendingClear, setPendingClear] = (0, import_react75.useState)(null);
   const [clearing, setClearing] = (0, import_react75.useState)(false);
@@ -75517,14 +75655,32 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
   const menuRef = (0, import_react75.useRef)(null);
   const dotsRef = (0, import_react75.useRef)(null);
   const inputRef = (0, import_react75.useRef)(null);
+  const dreamReqRef = (0, import_react75.useRef)(0);
+  const dialogAliveRef = (0, import_react75.useRef)(true);
   const now3 = useNow(3e4);
   const close = (0, import_react75.useCallback)(() => actions.closeMemory(), []);
   useMenuDismiss(menu, menuRef, dotsRef, () => setMenu(false));
   useMenuDismiss(moveOpen, moveRef, moveAnchor, () => setMoveOpen(false));
   useEscape(() => setPendingClear(null), pendingClear !== null && !clearing, { priority: ESCAPE_PRIORITY.MENU });
+  useEscape(() => {
+    if (!applyingDream) setDreamPreview(null);
+  }, dreamPreview !== null, { priority: ESCAPE_PRIORITY.MENU });
+  (0, import_react75.useEffect)(() => {
+    dialogAliveRef.current = true;
+    return () => {
+      dialogAliveRef.current = false;
+      dreamReqRef.current += 1;
+    };
+  }, []);
   (0, import_react75.useEffect)(() => {
     setPendingClear(null);
   }, [owner.id, page]);
+  (0, import_react75.useEffect)(() => {
+    dreamReqRef.current += 1;
+    setDreaming(false);
+    setApplyingDream(false);
+    setDreamPreview(null);
+  }, [owner.id]);
   (0, import_react75.useEffect)(() => {
     if (!moveOpen) return void 0;
     const onScroll = (event) => {
@@ -75610,19 +75766,71 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
       setAnswer({ asked: t("Undo"), error: failure?.message ?? String(failure) });
     }
   };
-  const runDream = async () => {
-    if (dreaming || answer?.pending) return;
+  const runDream = async (requestedScope) => {
+    if (readOnly || dreaming || applyingDream || answer?.pending) return;
+    const ticket = ++dreamReqRef.current;
     setDreaming(true);
     try {
-      const scope = owner.group ? "group" : "own";
-      const result = await actions.memoryDream(owner.id, scope);
+      const ownEntries = view ? view.entries.filter((entry) => entry.scope === "own").length : 0;
+      const fallbackScope = owner.group ? "group" : ownEntries > 0 ? "own" : "team";
+      const scope = typeof requestedScope === "string" && requestedScope ? requestedScope : fallbackScope;
+      const result = await actions.memoryDream(owner.id, scope, { dryRun: true });
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return;
+      if (Array.isArray(result?.items) && result.items.length > 0 && result.planId) {
+        setDreamPreview({
+          scope,
+          planId: result.planId,
+          summary: result.summary || "",
+          items: result.items,
+          existingCount: result.existingCount ?? 0,
+          selected: new Set(result.items.map((item) => item.index))
+        });
+      } else {
+        setDreamPreview(null);
+        if (result?.view) show2(result.view);
+        setAnswer({
+          asked: t("Dream now"),
+          reply: result?.summary || (result?.dryRun ? t("Everything looks clean — nothing to merge or remove") : t("Memory consolidation finished")),
+          changes: []
+        });
+        if (!result?.dryRun) void load({ summarize: page === "summary" });
+      }
+    } catch (failure) {
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return;
+      setAnswer({ asked: t("Dream now"), error: failure?.message ?? String(failure) });
+    } finally {
+      if (dialogAliveRef.current && ticket === dreamReqRef.current) setDreaming(false);
+    }
+  };
+  const toggleDreamItem = (index) => {
+    setDreamPreview((prev) => {
+      if (!prev) return prev;
+      const next = new Set(prev.selected);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return { ...prev, selected: next };
+    });
+  };
+  const applyDreamPreview = async () => {
+    if (readOnly || !dreamPreview || applyingDream || dreamPreview.selected.size === 0) return;
+    const ticket = ++dreamReqRef.current;
+    setApplyingDream(true);
+    try {
+      const result = await actions.memoryDream(owner.id, dreamPreview.scope, {
+        planId: dreamPreview.planId,
+        selectedIndices: [...dreamPreview.selected],
+        allowMassDelete: true
+      });
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return;
+      setDreamPreview(null);
       if (result?.view) show2(result.view);
       setAnswer({ asked: t("Dream now"), reply: result?.summary || t("Memory consolidation finished"), changes: [] });
       void load({ summarize: page === "summary" });
     } catch (failure) {
+      if (!dialogAliveRef.current || ticket !== dreamReqRef.current) return;
       setAnswer({ asked: t("Dream now"), error: failure?.message ?? String(failure) });
     } finally {
-      setDreaming(false);
+      if (dialogAliveRef.current && ticket === dreamReqRef.current) setApplyingDream(false);
     }
   };
   const runLegacyImport = async () => {
@@ -75741,7 +75949,7 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
           ),
           view?.engineId ? (0, import_react75.createElement)(
             "button",
-            { type: "button", role: "menuitem", disabled: dreaming || count === 0, onClick: () => {
+            { type: "button", role: "menuitem", disabled: readOnly || dreaming || applyingDream || count === 0, onClick: () => {
               setMenu(false);
               void runDream();
             } },
@@ -75764,6 +75972,13 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
         "div",
         { className: "bt-mem-body" },
         error ? (0, import_react75.createElement)("div", { className: "bt-error", role: "alert", style: { padding: 0 } }, hostText(error)) : null,
+        dreamPreview !== null ? (0, import_react75.createElement)(DreamPreview, {
+          preview: dreamPreview,
+          busy: applyingDream,
+          onToggle: toggleDreamItem,
+          onCancel: () => setDreamPreview(null),
+          onApply: () => void applyDreamPreview()
+        }) : null,
         page !== "entries" && pendingClear !== null && view !== null && pendingCount > 0 ? (0, import_react75.createElement)(ClearConfirm, { scopeLabel: scopeLabelOf(pendingClear), count: pendingCount, busy: clearing, onCancel: () => setPendingClear(null), onConfirm: () => void confirmClear(pendingClear) }) : null,
         view === null ? error ? null : (0, import_react75.createElement)(Skeleton) : page === "entries" ? (0, import_react75.createElement)(Entries, {
           owner,
@@ -75775,6 +75990,7 @@ function MemoryDialog({ owner, actions, leaving = false, readOnly = false }) {
           undoTidy,
           runDream,
           dreaming,
+          applyingDream,
           importLegacy: runLegacyImport,
           importing,
           onRequestClear: (scope) => setPendingClear(scope),
