@@ -2069,6 +2069,12 @@ export const ES = {
   "Hide capability catalog": "Ocultar catálogo de capacidades",
   "Other extension approvals": "Otras aprobaciones de extensiones",
   "Packs": "Paquetes",
+  "Main chat": "Chat principal",
+  "Read-only external session · Replies go directly to the caller.": "Sesión externa de solo lectura · Las respuestas van directamente al solicitante.",
+  "1 thread →": "Ver 1 hilo →",
+  "View all {count} threads →": "Ver los {count} hilos →",
+  "1 pending request": "1 solicitud pendiente",
+  "{count} pending requests": "{count} solicitudes pendientes",
 }
 
 export const HOST_ERRORS_ES = [

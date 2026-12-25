@@ -99,13 +99,33 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
   }
   return {
     // The pane starts at the rail's edge, so a floating drawer would stick out from under it.
-    openNewChat: (mode, sectionId = null) => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), newChat: mode, newChatSection: sectionId ?? null, inbox: false, inboxTarget: null, workers: null, menu: null, palette: null, leftDrawer: false })) },
+    openNewChat: (mode, sectionId = null) => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), newChat: mode, newChatSection: sectionId ?? null, inbox: false, inboxTarget: null, workers: null, externalThread: null, menu: null, palette: null, leftDrawer: false })) },
     // The inbox page sits over the conversation column like New chat (inbox.js).
-    openInbox: () => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), inbox: true, inboxTarget: null, newChat: null, newChatSection: null, workers: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
+    openInbox: () => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), inbox: true, inboxTarget: null, newChat: null, newChatSection: null, workers: null, externalThread: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
     closeInbox: () => { ui.set(state => (state.inbox ? { ...state, inbox: false, inboxTarget: null } : state)) },
     // Private work items sit over the conversation column like the inbox (worker-panel.js).
-    openWorkers: (botId = null) => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), workers: { botId }, inbox: false, inboxTarget: null, newChat: null, newChatSection: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
+    openWorkers: (botId = null) => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), workers: { botId }, inbox: false, inboxTarget: null, newChat: null, newChatSection: null, externalThread: null, exchange: null, menu: null, palette: null, groupSearch: null, leftDrawer: false })) },
     closeWorkers: () => { ui.set(state => (state.workers ? { ...state, workers: null } : state)) },
+    openExternalThread: (botId, threadId) => {
+      if (!botId || !threadId) return
+      ui.set(state => ({
+        ...state,
+        ...clearShortcutsPatch(state),
+        externalThread: { botId, threadId },
+        newChat: null,
+        newChatSection: null,
+        inbox: false,
+        inboxTarget: null,
+        workers: null,
+        exchange: null,
+        menu: null,
+        palette: null,
+        groupSearch: null,
+        leftDrawer: false,
+        ...(state.details ? { details: botId } : {}),
+      }))
+    },
+    closeExternalThread: () => { ui.set(state => (state.externalThread ? { ...state, externalThread: null } : state)) },
     setChatCovered: covered => ui.set(state => (Boolean(state.chatCovered) === Boolean(covered) ? state : { ...state, chatCovered: Boolean(covered) })),
     finishMessageJump: (jump) => { if (jump) ui.set(state => (state.messageJump === jump ? { ...state, messageJump: null } : state)) },
     openPalette: (query = '') => { ui.set(state => ({ ...state, ...clearShortcutsPatch(state), palette: { query, token: Date.now() }, newChat: null, menu: null })) },
@@ -224,12 +244,13 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       ...(callerId ? { callerId } : {}),
       ...(includeArchived ? { includeArchived: true } : {}),
     }),
-    readExternalThreadMessages: ({ botId, threadId, before, cursor, limit } = {}) => call('external-thread-messages', {
+    readExternalThreadMessages: ({ botId, threadId, before, cursor, limit, includeTools } = {}) => call('external-thread-messages', {
       ...(botId ? { botId } : {}),
       threadId,
       ...(before ? { before } : {}),
       ...(cursor ? { cursor } : {}),
       ...(Number.isInteger(limit) ? { limit } : {}),
+      ...(includeTools === true ? { includeTools: true } : {}),
     }),
     readTask: (botId, taskId, cursor, steps = false) => call('bot-task-read', { botId, taskId, ...(cursor ? { cursor } : {}), ...(steps ? { steps: true } : {}) }),
     moveToBackground: (botId, sessionId, expectedTurn) => after(call('bot-move-to-background', {
@@ -318,7 +339,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     closeExchange: () => { ui.set(state => (state.exchange ? { ...state, exchange: null } : state)) },
     closeOverlay: () => {
       ui.set((state) => {
-        const keepPanel = Boolean(state.newChat || state.exchange || state.inbox || state.workers)
+        const keepPanel = Boolean(state.newChat || state.exchange || state.inbox || state.workers || state.externalThread)
         return {
           ...state,
           newChat: null,
@@ -326,6 +347,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
           exchange: null,
           inbox: false,
           workers: null,
+          externalThread: null,
           groupActivity: null,
           details: keepPanel ? state.details : null,
           ...(keepPanel || state.rightPanel === undefined ? {} : { rightPanel: null }),

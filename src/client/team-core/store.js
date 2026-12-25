@@ -84,6 +84,7 @@ export function createTeamStore({
     approvalOpen: null,
     inbox: false,
     workers: null,
+    externalThread: null,
     chatCovered: false,
     messageJump: null,
     ...(extraUi ?? {}),

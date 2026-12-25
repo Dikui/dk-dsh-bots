@@ -1,6 +1,7 @@
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { approvalDisplayBotId, interactionApprovalOf, isApprovalDrawnInAny } from './approval-match.js'
+import { approvalDisplayBotId, interactionApprovalOf, isApprovalDrawnInAny, isRootExternalThreadApproval } from './approval-match.js'
+import { ExternalTopicBar } from './external-threads-viewer.js'
 import { currentPart, latestMemoryChange } from './text.js'
 import { ArrowUpIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotAvatar, RoomAvatar } from './mark.js'
@@ -303,6 +304,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       const seen = new Set()
       const matched = list.filter((entry) => {
         if (!entry || entry.roomId || entry.answerable === false) return false
+        if (isRootExternalThreadApproval(entry)) return false
         if (approvalDisplayBotId(entry) !== bot.id) return false
         if (dockOwnsForegroundApprovals && !entry.taskId && !entry.externalContext) return false
         if (entry.id !== undefined) {
@@ -513,7 +515,9 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   useEffect(() => {
     if (approvalOpen && !showApprovals) actions.closeApproval?.()
   }, [approvalOpen, showApprovals])
-  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length
+  const hasExternalThreads = Boolean(bot && !room && !away && Array.isArray(roster?.externalThreads) && roster.externalThreads.some(tr => tr && tr.botId === bot.id))
+  const showTopicBar = hasExternalThreads
+  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length + (showTopicBar ? 1 : 0)
   // The island pads the transcript so its pod does not cover the first message.
   useEffect(() => {
     if (podRows <= 0) return undefined
@@ -538,8 +542,13 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))
   const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, roster, readOnly: Boolean(roster.readOnly) }) : null
   const headRef = useRef(null)
+  const pillOrIsland = showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill
   return h('div', { ref: headRef, className: 'bt-head' },
-    showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill,
+    showTopicBar
+      ? h('div', { className: 'bt-head-stack' },
+          pillOrIsland,
+          h(ExternalTopicBar, { bot, roster, activeThreadId: null, actions, useWork, compact: true }))
+      : pillOrIsland,
     cleanHistory ? h(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     h('span', { className: 'bt-sr', role: 'status' }, memoryNotice ? t('Memory updated') : ''),
     room !== undefined && !away
@@ -651,7 +660,8 @@ export function useTranscriptView(headRef, { activeRef, pillRefs, centerRef } = 
       }
       const box = scroller.getBoundingClientRect()
       const headNode = headRef?.current?.isConnected ? headRef.current : null
-      const headerBottom = headNode?.getBoundingClientRect?.().bottom ?? box.top + 50
+      const stackNode = headNode?.querySelector?.('.bt-head-stack')
+      const headerBottom = stackNode?.getBoundingClientRect?.().bottom ?? headNode?.getBoundingClientRect?.().bottom ?? box.top + 50
       const sep = newDividerIn(scroller)
       let divider = null
       if (sep) {

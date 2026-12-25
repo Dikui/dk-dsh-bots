@@ -47,6 +47,7 @@ import { coversConversation, Overlays } from './overlays.js'
 import { BROWSER_CSS } from './browser-pane.js'
 import { SECRET_CSS } from './secret-card.js'
 import { CONFIG_PROPOSAL_CSS } from './config-proposal-card.js'
+import { EXTENSION_REQUESTS_CSS, clearRequestSources, registerRequestSource } from './extension-requests.js'
 import { EXTERNAL_ACCESS_CSS } from './external-access-page.js'
 import { EXTERNAL_THREADS_CSS } from './external-threads-viewer.js'
 import { DSH_MODELS_CSS } from './dsh-models-page.js'
@@ -395,14 +396,41 @@ export function apply(ctx) {
   }
 
   ctx.effect(() => {
-    const hub = { registerShape, registerTheme, themes: () => Object.keys(allThemes()), shapes: () => Object.keys(SHAPES) }
+    const emitSurface = () => {
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        try { window.dispatchEvent(new CustomEvent('dsh-bot:surface')) } catch {}
+      }
+    }
+    const ownsSessionRequests = (sid) => {
+      const s = surface.getSnapshot()
+      if (s.mode !== 'bot' || s.plain === true) return false
+      if (typeof sid === 'string' && sid.trim() !== '' && isAgentSessionId(sid.trim())) return false
+      return true
+    }
+    const hub = {
+      registerShape,
+      registerTheme,
+      themes: () => Object.keys(allThemes()),
+      shapes: () => Object.keys(SHAPES),
+      ownsSessionRequests,
+      registerRequestSource: (source) => {
+        const off = registerRequestSource(source)
+        emitSurface()
+        return () => { off(); emitSurface() }
+      },
+    }
     const queued = Array.isArray(window.dshBotQueue) ? window.dshBotQueue : []
     window.dshBot = hub
     window.dshBotQueue = { push: (task) => { try { task(hub) } catch (error) { console.warn('[ds-bot] registration', error); noteClientError('registration', error) } } }
     for (const task of queued) window.dshBotQueue.push(task)
+    const offSurface = surface.subscribe(emitSurface)
+    emitSurface()
     return () => {
+      offSurface()
+      clearRequestSources()
       if (window.dshBot === hub) delete window.dshBot
       delete window.dshBotQueue
+      emitSurface()
     }
   }, 'ds-bot: registry')
 
@@ -598,8 +626,8 @@ export function apply(ctx) {
       },
       isAgentSession: id => isAgentSessionId(id),
       openTeamSession: ({ id, target, fromInbox, message }) => {
-        ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.groupActivity || state.inbox || state.inboxTarget || state.workers != null
-          ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, workers: null, inboxTarget: fromInbox ? target : null }
+        ui.set(state => (state.newChat || state.exchange || state.menu || state.palette || state.groupSearch || state.groupActivity || state.inbox || state.inboxTarget || state.workers != null || state.externalThread != null
+          ? { ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, workers: null, externalThread: null, inboxTarget: fromInbox ? target : null }
           : state))
         show(target)
         const jump = messageJumpTarget(id, message)
@@ -627,7 +655,7 @@ export function apply(ctx) {
         cancelMessageJump = null
         clearEarlierJump()
         const fromInbox = ui.getSnapshot().inbox === true
-        ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, workers: null, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
+        ui.set(state => ({ ...state, newChat: null, exchange: null, menu: null, palette: null, groupSearch: null, groupActivity: null, inbox: false, workers: null, externalThread: null, inboxTarget: fromInbox ? sessionId : null, details: null, view: 'details', renaming: false, tab: null, task: null, taskDeck: null }))
         setPlain(true)
         show(sessionId)
       },
@@ -649,7 +677,7 @@ export function apply(ctx) {
           clearEarlierJump()
           // Cancel any waiting listedOpener without starting a new navigation.
           show(mainView())
-          ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, signIn: null, leftDrawer: false, palette: null, groupSearch: null, groupActivity: null, newChat: null, inbox: false, workers: null, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
+          ui.set(state => ({ ...state, details: null, view: 'details', task: null, taskDeck: null, settings: null, signIn: null, leftDrawer: false, palette: null, groupSearch: null, groupActivity: null, newChat: null, inbox: false, workers: null, externalThread: null, menu: null, voice: null, exchange: null, memory: null, toast: null, goalOpen: null, goalCompose: null, approvalOpen: null }))
         }
         writeMode(mode)
         surface.set(state => ({ ...state, mode }))
@@ -816,8 +844,13 @@ export function apply(ctx) {
     roster,
     shownSession: shownSessionId,
     chatCovered: () => {
-      const { settings, inbox, newChat } = ui.getSnapshot()
-      return Boolean(settings || inbox || newChat || ctx.layout.panelInfo?.getSnapshot().activePanelId)
+      const { settings, inbox, newChat, externalThread } = ui.getSnapshot()
+      return Boolean(settings || inbox || newChat || externalThread || ctx.layout.panelInfo?.getSnapshot().activePanelId)
+    },
+    openExternalThread: (botId, threadId) => {
+      actions.closeSettings()
+      if (ctx.layout.panelInfo?.getSnapshot().activePanelId) ctx.layout.selectPanel(null)
+      actions.openExternalThread?.(botId, threadId)
     },
     openSession: (id) => {
       actions.closeSettings()
@@ -1007,7 +1040,7 @@ export function apply(ctx) {
     [SIDEBAR_CSS, 'sidebar'],
     [INBOX_CSS, 'inbox'],
     [WORKER_CSS, 'workers'],
-    [SECRET_CSS + CONFIG_PROPOSAL_CSS + DSH_MODELS_CSS + EXTERNAL_ACCESS_CSS + EXTERNAL_THREADS_CSS, 'secrets'],
+    [SECRET_CSS + CONFIG_PROPOSAL_CSS + EXTENSION_REQUESTS_CSS + DSH_MODELS_CSS + EXTERNAL_ACCESS_CSS + EXTERNAL_THREADS_CSS, 'secrets'],
     [MODEL_CSS + FOLDER_CSS + PERMISSION_CSS + BOT_SETTINGS_CSS + BOT_MODELS_CSS + GROUP_SETTINGS_CSS + AVATAR_LIBRARY_CSS, 'models'],
     [TEAM_CAPABILITIES_CSS, 'team-capabilities'],
     [SCHEDULE_CSS, 'schedules'],
@@ -1039,9 +1072,11 @@ export function apply(ctx) {
     () => { const fiber = installRightPanel(); return () => fiber.dispose() },
     ...SHELL_SHEETS.map(([text, tag]) => () => installCompiledStyles(text, tag)),
     () => installDshAdapter(document, sync => {
-      const updateCover = () => sync(coversConversation(ui.getSnapshot()))
+      const updateCover = () => sync(coversConversation(ui.getSnapshot(), roster.getSnapshot()))
       updateCover()
-      return ui.subscribe(updateCover)
+      const offUi = ui.subscribe(updateCover)
+      const offRoster = roster.subscribe(updateCover)
+      return () => { offUi(); offRoster() }
     }),
     () => installFrameWatch(frame),
     () => installFrameSync(),

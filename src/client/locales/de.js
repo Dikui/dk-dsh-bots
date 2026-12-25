@@ -2069,6 +2069,12 @@ export const DE = {
   "Hide capability catalog": "Fähigkeitenkatalog ausblenden",
   "Other extension approvals": "Weitere Erweiterungsgenehmigungen",
   "Packs": "Pakete",
+  "Main chat": "Hauptchat",
+  "Read-only external session · Replies go directly to the caller.": "Schreibgeschützte externe Sitzung · Antworten gehen direkt an den Aufrufer.",
+  "1 thread →": "1 Thread anzeigen →",
+  "View all {count} threads →": "Alle {count} Threads anzeigen →",
+  "1 pending request": "1 ausstehende Anfrage",
+  "{count} pending requests": "{count} ausstehende Anfragen",
 }
 
 export const HOST_ERRORS_DE = [

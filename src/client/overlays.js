@@ -6,6 +6,7 @@ import { GroupActivityDialog } from './group-activity.js'
 import { NewChat } from './new-chat.js'
 import { InboxPane } from './inbox.js'
 import { WorkerPane } from './worker-panel.js'
+import { ExternalThreadPane } from './external-threads-viewer.js'
 import { ExchangeDialog } from './exchange.js'
 import { SettingsDialog } from './settings.js'
 import { ContextMenu } from './context-menu.js'
@@ -23,7 +24,10 @@ const MENU_EXIT_MS = 120
 const useDefaultFrame = () => ({ viewport: typeof window === 'undefined' ? 0 : window.innerWidth, sidebarWidth: FALLBACK_SIDEBAR_WIDTH, collapsedWidth: 0 })
 const useDefaultSidebarPref = () => 'open'
 
-export const coversConversation = ui => Boolean(ui.newChat) || ui.inbox === true || ui.workers != null
+export const coversConversation = (ui, roster = null) => Boolean(ui.newChat)
+  || ui.inbox === true
+  || ui.workers != null
+  || (ui.externalThread != null && (!roster?.byId || Boolean(roster.byId[ui.externalThread.botId])))
 
 export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useActivity, useWork, useComputer, useRegistry, useBrowserPages, useBrowserTabs, useBrowserHolds, useBotCompletions, useFrame, useSidebarPref, dsh, actions, workspace }) {
   const roster = useRoster(value => value)
@@ -76,6 +80,10 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
   // A Session the Host made a moment ago is not in the shell's list yet: the asked-for
   // Bot fills the conversation area instead of the chat that was there before.
   const opening = openingModel({ pending: ui.pendingOpen ?? null, current, roster })
+  const missingExtBot = ui.externalThread != null && !roster.byId[ui.externalThread.botId]
+  useEffect(() => {
+    if (missingExtBot) actions.closeExternalThread?.()
+  }, [missingExtBot])
   const cmdKey = ui.palette?.token
   const roomKey = ui.groupSearch?.token
   return h(Fragment, null,
@@ -98,6 +106,20 @@ export function Overlays({ useRoster, useUi, useSessions, useSessionStatus, useA
       name: 'workers', reset: `workers:${ui.workers.botId ?? ''}`,
       onDismiss: () => actions.closeWorkers?.(), actions,
     }, createPortal(h(WorkerPane, { key: `workers:${ui.workers.botId ?? ''}`, paneLeft: 0, modal: !ui.settings && !settings, roster, actions, initialBotId: ui.workers.botId ?? null }), document.body)) : null,
+    ui.externalThread != null && !ui.newChat && !ui.inbox && ui.workers == null && roster.byId[ui.externalThread.botId] ? h(OverlayBoundary, {
+      name: 'external-thread', reset: `${ui.externalThread.botId}:${ui.externalThread.threadId}`,
+      onDismiss: () => actions.closeExternalThread?.(), actions,
+    }, createPortal(h(ExternalThreadPane, {
+      key: `${ui.externalThread.botId}:${ui.externalThread.threadId}`,
+      paneLeft: layout.column,
+      modal: !ui.settings && !settings,
+      bot: roster.byId[ui.externalThread.botId],
+      threadId: ui.externalThread.threadId,
+      roster,
+      actions,
+      useWork,
+      readOnly: Boolean(roster.readOnly),
+    }), document.body)) : null,
     ui.palette ? h(OverlayBoundary, {
       name: 'palette', reset: cmdKey,
       onDismiss: () => actions.closePalette?.(cmdKey), actions,

@@ -18,6 +18,8 @@ export const LIVE_ROSTER_FIELDS = [
   { key: 'memoryReviews', mode: 'json', fallback: {} },
   { key: 'inbox', mode: 'json', fallback: null },
   { key: 'botTails', mode: 'json', fallback: {} },
+  { key: 'externalThreads', mode: 'json', fallback: [] },
+  { key: 'sessionOwners', mode: 'json', fallback: {} },
   { key: 'modelActivity', mode: 'json', fallback: {} },
   { key: 'speech', mode: 'boolean', fallback: false },
 ]

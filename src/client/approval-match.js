@@ -170,12 +170,11 @@ export function isApprovalDrawnInAny(cardsState, sessionIds, entry) {
 }
 
 /**
- * Returns the Bot ID used for display placement of an approval entry. External
- * sub-Bot approvals project onto their entry/root Bot without mutating the
- * underlying executing `entry.botId` or `entry.id` used for authorization.
+ * Returns the Bot ID used for display placement of an approval entry. Approvals stay
+ * strictly scoped to the executing `entry.botId` (never redirected to `rootBotId`).
  */
 export function approvalDisplayBotId(entry) {
-  return nonEmptyString(entry?.externalContext?.rootBotId) || nonEmptyString(entry?.botId) || undefined
+  return nonEmptyString(entry?.botId) || undefined
 }
 
 /**
@@ -186,10 +185,36 @@ export function isExternalApproval(entry) {
 }
 
 /**
- * Selects pending foreground DM or Classic Agent tool approvals (excludes group &
- * background-task approvals, which `HeaderPill` owns via `ApprovalIslandPod`).
- * Routes external sub-Bot approvals by `externalContext.rootBotId ?? botId` for
- * display only; underlying `entry.botId` and `entry.id` stay untouched.
+ * Checks whether an approval was raised directly by an entry Bot's root external
+ * thread (not a delegated sub-Bot), so it belongs inside that thread view instead
+ * of the Bot's main desktop DM.
+ */
+export function isRootExternalThreadApproval(entry) {
+  return Boolean(
+    entry?.externalContext
+    && typeof entry.externalContext === 'object'
+    && !entry.externalContext.isSubDelegation
+    && nonEmptyString(entry.externalContext.threadId),
+  )
+}
+
+/**
+ * Selects pending tool approvals belonging to a specific root external thread of a Bot.
+ */
+export function externalThreadApprovalsOf(approvals, botId, threadId) {
+  if (!Array.isArray(approvals) || approvals.length === 0 || !botId || !threadId) return EMPTY_APPROVALS
+  return approvals.filter(entry => entry
+    && entry.botId === botId
+    && !entry.roomId
+    && entry.answerable !== false
+    && isRootExternalThreadApproval(entry)
+    && nonEmptyString(entry.externalContext.threadId) === threadId)
+}
+
+/**
+ * Selects pending foreground DM or Classic Agent tool approvals (excludes group,
+ * background-task, and root external-thread approvals). Delegated sub-Bot approvals
+ * remain strictly attached to the executing sub-Bot's DM.
  */
 export function foregroundApprovalsOf(approvals, botId, sessionId = null, subagentSessionId = null) {
   if (!Array.isArray(approvals) || approvals.length === 0) return EMPTY_APPROVALS
@@ -198,6 +223,7 @@ export function foregroundApprovalsOf(approvals, botId, sessionId = null, subage
       && approvalDisplayBotId(entry) === botId
       && !entry.taskId
       && !entry.roomId
+      && !isRootExternalThreadApproval(entry)
       && entry.answerable !== false)
   }
   if (sessionId || subagentSessionId) {

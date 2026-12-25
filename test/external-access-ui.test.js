@@ -218,17 +218,19 @@ function withDom(fn) {
   }
 }
 
-test('display-vs-auth routing: external sub-Bot approvals project to rootBotId without mutating botId or approval.id', async () => {
+test('display-vs-auth routing: external sub-Bot approvals stay on executing Bot and root thread approvals isolate to thread', async (t) => {
   const code = await loadBundle(`
-    export { approvalDisplayBotId, foregroundApprovalsOf, matchCallApprovals } from './src/client/approval-match.js'
+    export { approvalDisplayBotId, foregroundApprovalsOf, matchCallApprovals, isRootExternalThreadApproval, externalThreadApprovalsOf } from './src/client/approval-match.js'
     export { probeApproval } from './src/client/request-registry.js'
-    export { waitsOf } from './src/client/inbox-summary.js'
+    export { waitsOf, externalThreadWaitsOf } from './src/client/inbox-summary.js'
     export { useBotApprovals } from './src/client/mark.js'
     export { HeaderPill } from './src/client/header.js'
     export { InboxPane, itemDisplayBotId } from './src/client/inbox.js'
     export { ApprovalIslandPod } from './src/client/member-status.js'
+    export { DelegatedApprovalTail } from './src/client/plugin-tail.js'
   `)
-  const { React, render, unmount } = makeStatefulReact()
+  const { React, render, flush, unmount } = makeStatefulReact()
+  t.after(() => unmount())
   const mod = evalBundle(code, React)
 
   const extApproval = Object.freeze({
@@ -252,36 +254,66 @@ test('display-vs-auth routing: external sub-Bot approvals project to rootBotId w
     }),
   })
 
-  assert.equal(mod.approvalDisplayBotId(extApproval), 'root_researcher')
+  const rootThreadApproval = Object.freeze({
+    id: 'apv_root_thr_1',
+    botId: 'root_researcher',
+    sessionId: 'ses_ext_root_1',
+    callId: 'call_1',
+    tool: 'bash',
+    detail: { code: 'pwd' },
+    answerable: true,
+    at: 1200,
+    externalContext: Object.freeze({
+      runId: 'run_2',
+      rootWorkId: 'w_ext_run_2',
+      rootBotId: 'root_researcher',
+      callerName: 'Alice',
+      threadId: 'thr_1',
+      threadKey: 'default',
+      isSubDelegation: false,
+    }),
+  })
+
+  // Strict executing-Bot attribution for sub-delegations.
+  assert.equal(mod.approvalDisplayBotId(extApproval), 'sub_reviewer')
+  assert.equal(mod.isRootExternalThreadApproval(extApproval), false)
   assert.equal(extApproval.botId, 'sub_reviewer')
   assert.equal(extApproval.id, 'apv_sub_42')
 
   const fgRoot = mod.foregroundApprovalsOf([extApproval], 'root_researcher')
   const fgSub = mod.foregroundApprovalsOf([extApproval], 'sub_reviewer')
-  assert.equal(fgRoot.length, 1)
-  assert.equal(fgRoot[0].botId, 'sub_reviewer')
-  assert.equal(fgRoot[0].id, 'apv_sub_42')
-  assert.equal(fgSub.length, 0)
+  assert.equal(fgSub.length, 1)
+  assert.equal(fgSub[0].botId, 'sub_reviewer')
+  assert.equal(fgSub[0].id, 'apv_sub_42')
+  assert.equal(fgRoot.length, 0)
+
+  // Root external-thread approvals never leak into desktop main chat.
+  assert.equal(mod.isRootExternalThreadApproval(rootThreadApproval), true)
+  assert.equal(mod.foregroundApprovalsOf([rootThreadApproval], 'root_researcher').length, 0)
+  assert.deepEqual(
+    mod.externalThreadApprovalsOf([rootThreadApproval, extApproval], 'root_researcher', 'thr_1').map(a => a.id),
+    ['apv_root_thr_1'],
+  )
 
   // Inline tool-call matching stays strictly scoped to executing botId & sessionId.
   assert.equal(mod.matchCallApprovals([extApproval], { sessionId: 'ses_root_dm', botId: 'root_researcher', callId: 'call_0' }).length, 0)
   assert.equal(mod.matchCallApprovals([extApproval], { sessionId: 'ses_ext_sub_1', botId: 'sub_reviewer', callId: 'call_0' }).length, 1)
 
-  // request-registry probeApproval routes to rootBotId.
-  assert.equal(mod.probeApproval({ approvals: [extApproval] }, 'root_researcher', 'ses_root_dm'), true)
-  assert.equal(mod.probeApproval({ approvals: [extApproval] }, 'sub_reviewer', 'ses_sub_dm'), false)
+  // request-registry probeApproval routes to executing Bot.
+  assert.equal(mod.probeApproval({ approvals: [extApproval] }, 'sub_reviewer', 'ses_sub_dm'), true)
+  assert.equal(mod.probeApproval({ approvals: [extApproval] }, 'root_researcher', 'ses_root_dm'), false)
 
-  // mark.js useBotApprovals routes to rootBotId.
+  // mark.js useBotApprovals routes to executing Bot.
   const useWork = selector => selector({ approvals: [extApproval] })
   const useComputer = selector => selector({ asks: {} })
   function MarkProbe({ id }) {
     const res = mod.useBotApprovals(id, useWork, useComputer)
     return React.createElement('div', { 'data-fg': String(res.fgApproval), 'data-bg': String(res.bgApproval) })
   }
-  assert.equal(render(React.createElement(MarkProbe, { id: 'root_researcher' })).props['data-fg'], 'true')
-  assert.equal(render(React.createElement(MarkProbe, { id: 'sub_reviewer' })).props['data-fg'], 'false')
+  assert.equal(render(React.createElement(MarkProbe, { id: 'sub_reviewer' })).props['data-fg'], 'true')
+  assert.equal(render(React.createElement(MarkProbe, { id: 'root_researcher' })).props['data-fg'], 'false')
 
-  // inbox-summary waitsOf routes external sub-Bot items to rootBotId.
+  // inbox-summary waitsOf routes external sub-Bot items to sub_reviewer, and root thread items only to externalThreadWaitsOf.
   const roster = {
     bots: [
       { id: 'root_researcher', name: 'Researcher', sessionId: 'ses_root_dm', externalAccess: true },
@@ -299,18 +331,30 @@ test('display-vs-auth routing: external sub-Bot approvals project to rootBotId w
       count: 1,
       items: [
         { id: 'i1', kind: 'approval', group: 'decide', botId: 'sub_reviewer', ref: 'apv_sub_42', at: 1000, externalContext: extApproval.externalContext },
-        { id: 'i2', kind: 'approval', group: 'decide', botId: 'root_researcher', ref: 'apv_sub_42', at: 1000, externalContext: extApproval.externalContext },
+        { id: 'i2', kind: 'approval', group: 'decide', botId: 'sub_reviewer', ref: 'apv_sub_42', at: 1000, externalContext: extApproval.externalContext },
       ],
     },
   }
-  assert.equal(mod.waitsOf(roster, { botId: 'root_researcher' }).blocking?.ref, 'apv_sub_42')
-  assert.equal(mod.waitsOf(roster, { botId: 'sub_reviewer' }).any, false)
-  assert.equal(mod.itemDisplayBotId(roster.inbox.items[0], [extApproval]), 'root_researcher')
+  assert.equal(mod.waitsOf(roster, { botId: 'sub_reviewer' }).blocking?.ref, 'apv_sub_42')
+  assert.equal(mod.waitsOf(roster, { botId: 'root_researcher' }).any, false)
+  assert.equal(mod.itemDisplayBotId(roster.inbox.items[0], [extApproval]), 'sub_reviewer')
+
+  const rosterWithRootThreadWait = {
+    ...roster,
+    inbox: {
+      count: 1,
+      items: [
+        { id: 'i_root_thr', kind: 'approval', group: 'decide', botId: 'root_researcher', ref: rootThreadApproval.id, at: 1200, externalContext: rootThreadApproval.externalContext },
+      ],
+    },
+  }
+  assert.equal(mod.waitsOf(rosterWithRootThreadWait, { botId: 'root_researcher' }).any, false)
+  assert.equal(mod.externalThreadWaitsOf(rosterWithRootThreadWait, 'root_researcher', 'thr_1').blocking?.ref, 'apv_root_thr_1')
 
   await withDom(async () => {
-    // header.js projects to root Bot, dedups duplicate entry.id, and desktop tailApv.callId does not suppress external call_0.
-    const headerTree = render(React.createElement(mod.HeaderPill, {
-      sessionId: 'ses_root_dm',
+    // HeaderPill renders on executing sub-Bot DM, dedups duplicate entry.id, and keeps call_0 isolated.
+    const headerProps = {
+      sessionId: 'ses_sub_dm',
       roster,
       dockOwnsForegroundApprovals: true,
       useRoster: selector => selector(roster),
@@ -320,19 +364,50 @@ test('display-vs-auth routing: external sub-Bot approvals project to rootBotId w
       useConversationViews: selector => selector([]),
       useStore: selector => selector({}),
       useSessions: selector => selector({ byId: {}, projectionsBySession: {} }),
-      useSessionStatus: selector => selector(new Map([['ses_root_dm', { pendingInteraction: { kind: 'approval', id: 'apv_local_99', callId: 'call_0', tool: 'bash' } }]])),
+      useSessionStatus: selector => selector(new Map([['ses_sub_dm', { pendingInteraction: { kind: 'approval', id: 'apv_local_99', callId: 'call_0', tool: 'bash' } }]])),
       useActivity: selector => selector({}),
-      useUi: selector => selector({ approvalOpen: 'root_researcher' }),
+      useUi: selector => selector({ approvalOpen: 'sub_reviewer' }),
       useWork: selector => selector({ approvals: [extApproval, { ...extApproval }], rooms: {}, bots: {} }),
       useBrowserHolds: selector => selector({}),
       useComputer: selector => selector({ asks: {}, holds: {} }),
       actions: { beginVisit: () => {}, endVisit: () => {}, toggleApproval: () => {}, answerApproval: () => {}, clearLive: () => {}, noteLive: () => {} },
-    }))
+    }
+    const headerTree = render(React.createElement(mod.HeaderPill, headerProps))
     const pods = findAll(headerTree, node => node.props?.['data-approval-card'] !== undefined)
     assert.equal(pods.length, 1, 'duplicate approval entry.id must render only once in header')
     assert.ok(textOf(pods[0]).includes('Code Reviewer'), 'header approval card must show subBotName')
 
-    // Inbox dedups by item.ref, filters under root Bot pill, and answers with exact original approval.id.
+    // DelegatedApprovalTail stays mounted (no self-suppression) and notes ONLY approval:id:<id>, hiding duplicate HeaderPill pod.
+    const cardsState = {}
+    const noteCards = (sid, keys, delta) => {
+      cardsState[sid] ??= {}
+      for (const k of keys) cardsState[sid][k] = (cardsState[sid][k] ?? 0) + delta
+    }
+    const tailEl = React.createElement(mod.DelegatedApprovalTail, {
+      ctx: {
+        botId: 'sub_reviewer',
+        sessionId: 'ses_sub_dm',
+        readOnly: false,
+        actions: { answerApproval: () => {}, noteCards },
+        use: {
+          work: selector => selector({ approvals: [extApproval] }),
+          roster: selector => selector(roster),
+          sessionStatus: selector => selector(new Map()),
+        },
+      },
+    })
+    let tailTree = await flush(tailEl)
+    tailTree = await flush(tailEl)
+    assert.equal(findAll(tailTree, n => n.props?.['data-approval-card'] !== undefined).length, 1, 'DelegatedApprovalTail must not suppress itself')
+    assert.equal(cardsState.ses_sub_dm['approval:id:apv_sub_42'] > 0, true)
+    assert.equal(cardsState.ses_sub_dm['approval:call:call_0'] ?? 0, 0, 'DelegatedApprovalTail must not register callId key')
+    const headerWithTail = render(React.createElement(mod.HeaderPill, {
+      ...headerProps,
+      useCards: selector => selector(cardsState),
+    }))
+    assert.equal(findAll(headerWithTail, n => n.props?.['data-approval-card'] !== undefined).length, 0, 'HeaderPill must hide duplicate pod already drawn by DelegatedApprovalTail')
+
+    // Inbox dedups by item.ref and answers with exact original approval.id.
     const answered = []
     const inboxTree = render(React.createElement(mod.InboxPane, {
       paneLeft: 0,
@@ -354,6 +429,27 @@ test('display-vs-auth routing: external sub-Bot approvals project to rootBotId w
     allowBtn.props.onClick()
     await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(answered, [['apv_sub_42', 'allow']])
+
+    // Inbox "Open in chat" on a root external-thread approval invokes openExternalThread.
+    const openedThreads = []
+    const rootInboxTree = render(React.createElement(mod.InboxPane, {
+      paneLeft: 0,
+      roster: rosterWithRootThreadWait,
+      actions: {
+        closeInbox: () => {},
+        openSession: () => {},
+        openExternalThread: (bid, tid) => openedThreads.push([bid, tid]),
+        answerApproval: () => Promise.resolve(),
+      },
+      useWork: selector => selector({ approvals: [rootThreadApproval] }),
+      useComputer: selector => selector({ asks: {}, holds: {} }),
+      useSessionStatus: selector => selector(new Map()),
+      useBrowserHolds: selector => selector({}),
+    }))
+    const openBtns = findAll(rootInboxTree, n => n.type === 'button' && textOf(n).includes('Open in chat'))
+    assert.equal(openBtns.length, 1)
+    openBtns[0].props.onClick()
+    assert.deepEqual(openedThreads, [['root_researcher', 'thr_1']])
     unmount()
   })
 })
@@ -361,7 +457,7 @@ test('display-vs-auth routing: external sub-Bot approvals project to rootBotId w
 test('external origin badge renders callerName, threadKey, and subBotName on ToolApprovalCard and ConfigProposalCard', async (t) => {
   const code = await loadBundle(`
     export { ToolApprovalCard, ExternalOriginBadge, externalOriginInfo } from './src/client/approval-card.js'
-    export { ConfigProposalCard, ConfigProposalTail } from './src/client/config-proposal-card.js'
+    export { ConfigProposalCard, ConfigProposalTail, isRootExternalThreadProposal, externalThreadConfigProposalsOf } from './src/client/config-proposal-card.js'
   `)
   const { React, render, unmount } = makeStatefulReact()
   t.after(() => unmount())
@@ -414,25 +510,43 @@ test('external origin badge renders callerName, threadKey, and subBotName on Too
   assert.ok(propText.includes('not the root Bot'))
   assert.ok(propText.includes('Config change requested for Security Auditor'))
 
-  // ConfigProposalTail projects external proposal by rootBotId.
-  const tailTree = render(React.createElement(mod.ConfigProposalTail, {
+  // ConfigProposalTail keeps sub-Bot delegated proposals on executing sub-Bot and isolates root thread proposals.
+  const rootThrProposal = {
+    id: 'cfg_root_thr',
+    botId: 'root_1',
+    status: 'pending',
+    changes: [],
+    externalContext: { ...extCtx, isSubDelegation: false, threadId: 'thr_7' },
+  }
+  const rosterWithCfg = {
+    ...roster,
+    byId: {
+      ...roster.byId,
+      root_1: { id: 'root_1', name: 'Researcher', sessionId: 'ses_root' },
+      ses_root: { id: 'root_1', name: 'Researcher', sessionId: 'ses_root' },
+      sub_1: { id: 'sub_1', name: 'Security Auditor', sessionId: 'ses_sub' },
+      ses_sub: { id: 'sub_1', name: 'Security Auditor', sessionId: 'ses_sub' },
+    },
+    configProposals: {
+      root_1: [rootThrProposal],
+      sub_1: [{ id: 'cfg_2', botId: 'sub_1', status: 'pending', changes: [], externalContext: extCtx }],
+    },
+  }
+  const mkTail = sid => render(React.createElement(mod.ConfigProposalTail, {
     ctx: {
-      sessionId: 'ses_root',
+      sessionId: sid,
       actions: { configProposalAnswer: () => Promise.resolve() },
       use: {
-        roster: sel => sel({
-          ...roster,
-          byId: { ...roster.byId, ses_root: { id: 'root_1', name: 'Researcher', sessionId: 'ses_root' } },
-          configProposals: {
-            sub_1: [{ id: 'cfg_2', botId: 'sub_1', status: 'pending', changes: [], externalContext: extCtx }],
-          },
-        }),
+        roster: sel => sel(rosterWithCfg),
         cards: sel => sel({}),
         heldCards: sel => sel({}),
       },
     },
   }))
-  assert.ok(textOf(tailTree).includes('Security Auditor'))
+  assert.equal(textOf(mkTail('ses_root')), '')
+  assert.ok(textOf(mkTail('ses_sub')).includes('Security Auditor'))
+  assert.equal(mod.isRootExternalThreadProposal(rootThrProposal), true)
+  assert.deepEqual(mod.externalThreadConfigProposalsOf(rosterWithCfg, 'root_1', 'thr_7').map(p => p.id), ['cfg_root_thr'])
 })
 
 test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSettingsForm, and External badge', async (t) => {
@@ -1180,4 +1294,348 @@ test('ExternalThreadDialog and BotExternalThreadsSection view isolated external 
   rowBtn.props.onClick()
   extTree = await flush(extEl)
   assert.equal(findAll(extTree, n => n.props?.['data-ext-thread-dialog'] === 'thr_ext_1').length, 1)
+})
+
+test('extension-requests: generic seam, strict attribution, room rollover, readOnly expand, and Inbox integration', async (t) => {
+  const code = await loadBundle(`
+    export {
+      registerRequestSource,
+      clearRequestSources,
+      resolveExtensionRequestOwner,
+      buildExtensionRequestIndex,
+      ExtensionRequestCard,
+      ExtensionRequestTail,
+    } from './src/client/extension-requests.js'
+    export { InboxEntry } from './src/client/inbox-summary.js'
+    export { InboxPane } from './src/client/inbox.js'
+  `)
+  const { React, render, unmount } = makeStatefulReact()
+  t.after(() => { mod.clearRequestSources(); unmount() })
+  const mod = evalBundle(code, React)
+
+  const roster = {
+    bots: [
+      { id: 'chief', name: 'Chief', sessionId: 'ses_chief' },
+      { id: 'sub_mgr', name: 'Sub Manager', sessionId: 'ses_sub_dm' },
+      { id: 'entry_bot', name: 'Import Bot', sessionId: 'ses_entry_dm', externalAccess: true },
+    ],
+    byId: {
+      chief: { id: 'chief', name: 'Chief', sessionId: 'ses_chief' },
+      ses_chief: { id: 'chief', name: 'Chief', sessionId: 'ses_chief' },
+      sub_mgr: { id: 'sub_mgr', name: 'Sub Manager', sessionId: 'ses_sub_dm' },
+      ses_sub_dm: { id: 'sub_mgr', name: 'Sub Manager', sessionId: 'ses_sub_dm' },
+      entry_bot: { id: 'entry_bot', name: 'Import Bot', sessionId: 'ses_entry_dm', externalAccess: true },
+      ses_entry_dm: { id: 'entry_bot', name: 'Import Bot', sessionId: 'ses_entry_dm', externalAccess: true },
+    },
+    rooms: [{ id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', members: [] }],
+    roomsById: {
+      room_1: { id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', members: [] },
+      ses_room_p2: { id: 'room_1', name: 'Ops Room', sessionId: 'ses_room_p2', members: [] },
+    },
+    sessionOwners: {
+      ses_ext_del: { kind: 'bot', botId: 'sub_mgr' },
+      ses_ext_cur: { kind: 'external-thread', botId: 'entry_bot', threadId: 'thr_ext_1' },
+    },
+    externalThreads: [
+      { threadId: 'thr_ext_1', botId: 'entry_bot', sessionId: 'ses_ext_cur', segmentSessionIds: ['ses_ext_old'], status: 'running' },
+    ],
+    configProposals: {
+      sub_mgr: [{ id: 'cfg_sub_1', botId: 'sub_mgr', status: 'pending', version: 1, reason: 'Need tool', changes: [] }],
+    },
+    inbox: {
+      count: 1,
+      items: [{ id: 'config:cfg_sub_1', kind: 'config', group: 'decide', botId: 'sub_mgr', ref: 'cfg_sub_1', at: 100, text: 'Need tool' }],
+    },
+  }
+
+  const calls = []
+  let detailsResult = true
+  const rawItems = [
+    { id: 'r_dm', sessionId: 'ses_chief', title: 'Plugin A', detail: 'Direct DM' },
+    { id: 'r_pa', sessionId: 'ses_child', parentSessionId: 'ses_sub_dm', title: 'Plugin A', detail: 'Subagent' },
+    { id: 'r_dl', sessionId: 'ses_ext_del', title: 'Plugin A', detail: 'Delegated', badge: 'Tag1', rows: [{ label: 'Op', value: 'Create' }], extraRows: [{ label: 'Summary', value: 'Extra detail' }], actions: [
+      { key: 'reject', label: 'Discard', variant: 'secondary', onAction: () => { calls.push(['reject', 'r_dl']) } },
+      { key: 'details', label: 'View details', variant: 'secondary', readOnlySafe: true, isDetails: true, onAction: () => { calls.push(['details', 'r_dl']); return detailsResult } },
+      { key: 'confirm', label: 'Confirm', variant: 'primary', onAction: () => { calls.push(['confirm', 'r_dl']) } },
+    ] },
+    { id: 'r_ec', sessionId: 'ses_ext_cur', title: 'Plugin A', detail: 'Ext Cur' },
+    { id: 'r_eo', sessionId: 'ses_ext_old', title: 'Plugin A', detail: 'Ext Old' },
+    { id: 'r_rm', sessionId: 'ses_room_p2', title: 'Plugin A', detail: 'Room Item' },
+    { id: 'r_no', sessionId: '', title: 'Plugin A', detail: 'Unscoped' },
+  ]
+  const off = mod.registerRequestSource({ id: 'plug-a', getItems: () => rawItems })
+  assert.equal(typeof off, 'function')
+
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[0], roster), { kind: 'bot', botId: 'chief' })
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[1], roster), { kind: 'bot', botId: 'sub_mgr' })
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[2], roster), { kind: 'bot', botId: 'sub_mgr' })
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[3], roster), { kind: 'external-thread', botId: 'entry_bot', threadId: 'thr_ext_1' })
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[4], roster), { kind: 'external-thread', botId: 'entry_bot', threadId: 'thr_ext_1' })
+  assert.deepEqual(mod.resolveExtensionRequestOwner(rawItems[5], roster), { kind: 'room', roomId: 'room_1' })
+  assert.equal(mod.resolveExtensionRequestOwner(rawItems[6], roster), null)
+
+  // Rolled-over room (`ses_room_p2 !== room_1`) still matches `ExtensionRequestTail`.
+  const roomTail = render(React.createElement(mod.ExtensionRequestTail, {
+    ctx: { isRoom: true, sessionId: 'ses_room_p2', readOnly: false, use: { roster: sel => sel(roster) } },
+  }))
+  assert.ok(textOf(roomTail).includes('Room Item'))
+
+  // Card action handling: readOnly expands inline without invoking writable external dialog; returning false falls back inline.
+  const idx = mod.buildExtensionRequestIndex({ entries: rawItems.map(x => ({ ...x, sourceId: 'plug-a', uid: `plug-a:${x.id}` })) }, roster)
+  const dlItem = idx.byRef['plug-a:r_dl']
+  const roCard = render(React.createElement(mod.ExtensionRequestCard, { item: dlItem, readOnly: true }))
+  const roButtons = findAll(roCard, n => n.type === 'button')
+  assert.equal(roButtons.find(b => textOf(b).includes('Confirm')).props.disabled, true)
+  assert.equal(roButtons.find(b => textOf(b).includes('View details')).props.disabled, false)
+  roButtons.find(b => textOf(b).includes('View details')).props.onClick()
+  assert.deepEqual(calls, [], 'readOnly details expands inline without opening external dialog')
+  const roCardExpanded = render(React.createElement(mod.ExtensionRequestCard, { item: dlItem, readOnly: true }))
+  assert.ok(textOf(roCardExpanded).includes('Extra detail'))
+
+  const rwCard = render(React.createElement(mod.ExtensionRequestCard, { item: dlItem, readOnly: false }))
+  const rwButtons = findAll(rwCard, n => n.type === 'button')
+  detailsResult = false
+  rwButtons.find(b => textOf(b).includes('View details')).props.onClick()
+  rwButtons.find(b => textOf(b).includes('Confirm')).props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  rwButtons.find(b => textOf(b).includes('Discard')).props.onClick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls, [['details', 'r_dl'], ['confirm', 'r_dl'], ['reject', 'r_dl']])
+
+  // InboxEntry count and InboxPane include both `config` proposals and attributed `extension` requests (excluding unscoped).
+  const entryTree = render(React.createElement(mod.InboxEntry, { roster, open: false, rail: false, actions: {} }))
+  assert.equal(textOf(entryTree), '7') // 1 config + 6 attributed extension items (r_no excluded)
+  await withDom(() => {
+    const inboxTree = render(React.createElement(mod.InboxPane, {
+      paneLeft: 0,
+      roster,
+      actions: { closeInbox: () => {}, openSession: () => {}, configProposalAnswer: () => Promise.resolve() },
+      useWork: sel => sel({ approvals: [] }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useSessionStatus: sel => sel(new Map()),
+      useBrowserHolds: sel => sel({}),
+    }))
+    assert.equal(findAll(inboxTree, n => n.props?.className?.split?.(/\s+/).includes('bt-cfgp')).length, 1)
+    assert.equal(findAll(inboxTree, n => n.props?.['data-extension-request-card'] !== undefined).length, 6)
+  })
+})
+
+test('TeamSidebar Scheme C auto-floats active external sub-rows, shows generic request wait line, and fixes rail/aria-current', async (t) => {
+  const code = await loadBundle(`
+    export { registerRequestSource, clearRequestSources } from './src/client/extension-requests.js'
+    export { TeamSidebar } from './src/client/sidebar.js'
+  `)
+  const { React, render, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => { mod.clearRequestSources(); unmount() })
+
+  const roster = {
+    revision: 1,
+    mainBotId: 'm1',
+    mainBotIds: ['m1'],
+    bots: [
+      { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+      { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true },
+      { id: 'sub_mgr', name: 'Sub Manager', sessionId: 'ses_sub_mgr' },
+    ],
+    byId: {
+      m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+      ses_m1: { id: 'm1', name: 'Chief', sessionId: 'ses_m1' },
+      entry_1: { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true },
+      ses_entry_1: { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true },
+      sub_mgr: { id: 'sub_mgr', name: 'Sub Manager', sessionId: 'ses_sub_mgr' },
+      ses_sub_mgr: { id: 'sub_mgr', name: 'Sub Manager', sessionId: 'ses_sub_mgr' },
+    },
+    rooms: [],
+    roomsById: {},
+    sections: [],
+    exchangeTurns: {},
+    botTails: {},
+    secretRequests: {},
+    externalThreads: [
+      { threadId: 'thr_active', botId: 'entry_1', callerName: 'Alice', threadKey: 'import-a', status: 'running', updatedAt: 200 },
+      { threadId: 'thr_idle', botId: 'entry_1', callerName: 'Bob', threadKey: 'import-b', status: 'completed', updatedAt: 100 },
+    ],
+    sessionOwners: {},
+    inbox: { count: 0, items: [] },
+  }
+
+  await withDom(() => {
+    globalThis.window.innerWidth = 1280
+    globalThis.document.getElementById = () => null
+    globalThis.document.head = { appendChild: () => {} }
+    const mkRuleStyle = () => ({ cssText: '', marginLeft: '', marginRight: '', getPropertyValue: () => '', setProperty: () => {}, removeProperty: () => {} })
+    globalThis.document.createElement = () => {
+      const node = { id: '', dataset: {}, textContent: '', isConnected: true, setAttribute: () => {}, remove: () => {}, style: mkRuleStyle() }
+      const sheet = { ownerNode: node, cssRules: [{ parentStyleSheet: null, style: mkRuleStyle() }, { parentStyleSheet: null, style: mkRuleStyle() }], insertRule: () => 0, deleteRule: () => {} }
+      sheet.cssRules[0].parentStyleSheet = sheet
+      sheet.cssRules[1].parentStyleSheet = sheet
+      node.sheet = sheet
+      return node
+    }
+    mod.registerRequestSource({
+      id: 'plug-a',
+      getItems: () => [{ id: 'g1', sessionId: 'ses_sub_mgr', title: 'Plug A', detail: 'Item 1', formatWaitLabel: n => `${n} plugin request waiting` }],
+    })
+    const opened = []
+    const tree = render(React.createElement(mod.TeamSidebar, {
+      actions: {
+        openSession: () => {},
+        openExternalThread: (bid, tid) => opened.push([bid, tid]),
+        clearUnread: () => {},
+      },
+      useSidebarPref: () => 'open',
+      useRoster: sel => sel(roster),
+      useUi: sel => sel({ unread: {}, sectionFolds: {}, externalThread: { botId: 'entry_1', threadId: 'thr_active' } }),
+      useRegistry: sel => sel({}),
+      useSessions: sel => sel({ ids: [], byId: {}, projectionsBySession: {} }),
+      useBotCompletions: sel => sel({}),
+      useUpdate: () => ({}),
+      useSessionStatus: sel => sel(new Map()),
+      useSessionRetainInfo: (id, sel) => sel(id === 'ses_m1' ? { retainedBy: { mainView: 1 } } : {}),
+      useActivity: sel => sel({}),
+      useWork: sel => sel({ rooms: {}, bots: {}, approvals: [], waiting: {} }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useBrowserHolds: sel => sel({}),
+    }))
+    const subRows = findAll(tree, n => n.props?.['data-ext-subrow'] !== undefined)
+    assert.deepEqual(subRows.map(n => n.props['data-ext-subrow']), ['thr_active'])
+    const moreBtn = findAll(tree, n => n.props?.['data-ext-submore'] === 'entry_1')[0]
+    assert.ok(moreBtn)
+    assert.ok(textOf(moreBtn).includes('View all 2 threads →'))
+    subRows[0].props.onClick()
+    assert.deepEqual(opened, [['entry_1', 'thr_active']])
+    const mgrRow = findAll(tree, n => n.props?.['data-bot-id'] === 'sub_mgr')[0]
+    assert.ok(mgrRow)
+    assert.ok(textOf(mgrRow).includes('1 plugin request waiting'))
+    // While an external thread pane is open, underlying mainView Chief tile does not stay aria-current="page".
+    const chiefTile = findAll(tree, n => n.props?.['data-bot-id'] === 'm1')[0]
+    assert.equal(chiefTile.props['aria-current'], undefined)
+    assert.equal(subRows[0].props['aria-current'], 'page')
+  })
+})
+
+test('ExternalTopicBar, ExternalThreadPane (Dialog/mergeItems), and Overlays deleted-Bot auto-close', async (t) => {
+  const code = await loadBundle(`
+    export { registerRequestSource, clearRequestSources } from './src/client/extension-requests.js'
+    export { ExternalTopicBar, ExternalThreadPane } from './src/client/external-threads-viewer.js'
+    export { coversConversation, Overlays } from './src/client/overlays.js'
+  `)
+  const { React, render, flush, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => { mod.clearRequestSources(); unmount() })
+
+  const bot = { id: 'entry_1', name: 'Import Entry', sessionId: 'ses_entry_1', externalAccess: true }
+  const extCtx = { runId: 'r1', rootWorkId: 'w1', rootBotId: 'entry_1', callerName: 'Alice', threadId: 'thr_ext_1', threadKey: 'import-a', isSubDelegation: false }
+  const roster = {
+    bots: [bot],
+    byId: { entry_1: bot, ses_entry_1: bot },
+    roomsById: {},
+    externalThreads: [
+      { threadId: 'thr_ext_1', botId: 'entry_1', callerName: 'Alice', threadKey: 'import-a', sessionId: 'ses_ext_1', status: 'waiting_approval', updatedAt: 200 },
+    ],
+    sessionOwners: {
+      ses_ext_1: { kind: 'external-thread', botId: 'entry_1', threadId: 'thr_ext_1' },
+    },
+    configProposals: {
+      entry_1: [{ id: 'cfg_thr_1', botId: 'entry_1', status: 'pending', version: 1, changes: [], externalContext: extCtx }],
+    },
+    inbox: { count: 0, items: [] },
+  }
+
+  // Deleted Bot does not keep coversConversation true and Overlays auto-closes ui.externalThread.
+  assert.equal(mod.coversConversation({ externalThread: { botId: 'gone', threadId: 't1' } }, roster), false)
+  let autoClosed = 0
+  render(React.createElement(mod.Overlays, {
+    useRoster: sel => sel(roster),
+    useUi: sel => sel({ externalThread: { botId: 'gone', threadId: 't1' } }),
+    useSessions: sel => sel({ byId: {} }),
+    useSessionStatus: sel => sel(new Map()),
+    useActivity: sel => sel({}),
+    useWork: sel => sel({ approvals: [], rooms: {}, bots: {} }),
+    useComputer: sel => sel({ asks: {}, holds: {} }),
+    useRegistry: sel => sel({}),
+    useBrowserPages: sel => sel({}),
+    useBrowserTabs: sel => sel({}),
+    useBrowserHolds: sel => sel({}),
+    useBotCompletions: sel => sel({}),
+    actions: { closeExternalThread: () => { autoClosed += 1 } },
+  }))
+  assert.equal(autoClosed, 1)
+
+  const readCalls = []
+  const navCalls = []
+  let pollStep = 0
+  await withDom(async () => {
+    mod.registerRequestSource({
+      id: 'plug-ext',
+      getItems: () => [{ id: 'e1', sessionId: 'ses_ext_1', title: 'Plug Ext', detail: 'Spec Note', badge: 'Tag' }],
+    })
+    const actions = {
+      readExternalThreadMessages: async (args) => {
+        readCalls.push(args)
+        pollStep += 1
+        if (pollStep === 1) {
+          return {
+            items: [
+              { id: 'u1', sessionId: 'ses_ext_1', kind: 'user', seq: 1, text: 'Import this spec', time: 1_700_000_001_000 },
+              { id: 't1', sessionId: 'ses_ext_1', kind: 'tool', seq: 2, toolName: 'asset_plan', summary: 'Spec Note', status: 'running', time: 1_700_000_002_000 },
+              { id: 'q1', sessionId: 'ses_ext_1', kind: 'question', seq: 3, text: 'Which library?', time: 1_700_000_003_000 },
+              { id: 'b1', sessionId: 'ses_ext_1', kind: 'bot', seq: 4, text: 'Prepared proposal', time: 1_700_000_004_000 },
+            ],
+            cursor: 'c1',
+            olderCursor: null,
+            hasOlder: false,
+            running: false,
+          }
+        }
+        return {
+          items: [
+            { id: 't1', sessionId: 'ses_ext_1', kind: 'tool', seq: 2, toolName: 'asset_plan', summary: 'Spec Note', status: 'done', time: 1_700_000_002_000 },
+          ],
+          cursor: 'c2',
+          olderCursor: null,
+          hasOlder: false,
+          running: false,
+        }
+      },
+      answerApproval: () => Promise.resolve(),
+      configProposalAnswer: () => Promise.resolve(),
+      openExternalThread: (bid, tid) => navCalls.push(['ext', bid, tid]),
+      closeExternalThread: () => navCalls.push(['close']),
+      openSession: id => navCalls.push(['main', id]),
+    }
+    const paneEl = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_ext_1',
+      paneLeft: 260,
+      roster,
+      actions,
+      useWork: sel => sel({
+        approvals: [{ id: 'apv_thr_1', botId: 'entry_1', sessionId: 'ses_ext_1', tool: 'bash', detail: { code: 'ls' }, answerable: true, externalContext: extCtx }],
+      }),
+    })
+    let paneTree = await flush(paneEl)
+    assert.equal(readCalls[0]?.includeTools, true)
+    assert.equal(findAll(paneTree, n => n.props?.role === 'dialog').length, 1, 'ExternalThreadPane renders inside Dialog')
+    const toolRow1 = findAll(paneTree, n => n.props?.className?.split?.(/\s+/).includes('bt-ext-tool'))[0]
+    assert.equal(toolRow1.props['data-phase'], 'start')
+    // Refresh triggers full reload without cursor and updates tool row running -> done in-place.
+    findAll(paneTree, n => n.type === 'button' && textOf(n).includes('Refresh'))[0].props.onClick()
+    paneTree = await flush(paneEl)
+    assert.equal(readCalls[1]?.cursor, undefined, 'manual Refresh performs full reload')
+    const toolRow2 = findAll(paneTree, n => n.props?.className?.split?.(/\s+/).includes('bt-ext-tool'))[0]
+    assert.equal(toolRow2.props['data-phase'], undefined)
+    const paneText = textOf(paneTree)
+    assert.ok(paneText.includes('asset_plan'))
+    assert.ok(paneText.includes('Spec Note'))
+    assert.ok(paneText.includes('Read-only external session'))
+    assert.equal(findAll(paneTree, n => n.props?.['data-approval-card'] !== undefined).length, 1)
+    assert.equal(findAll(paneTree, n => n.props?.['data-extension-request-card'] === 'plug-ext:e1').length, 1)
+    assert.equal(findAll(paneTree, n => n.props?.className?.split?.(/\s+/).includes('bt-cfgp')).length, 1)
+    const mainBtn = findAll(paneTree, n => n.type === 'button' && n.props?.['data-ext-topic'] === 'main')[0]
+    assert.ok(mainBtn)
+    mainBtn.props.onClick()
+    assert.deepEqual(navCalls, [['close'], ['main', 'entry_1']])
+  })
 })

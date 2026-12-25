@@ -1,9 +1,10 @@
+import { isRootExternalThreadApproval } from './approval-match.js'
 import { t } from './i18n.js'
 
 // A system notification for each approval that starts waiting while this window is in
 // the background or shows another conversation. Only where the platform already allows
 // notifications: DS Bot never asks for the permission.
-export function noticeApprovals({ work, roster, shownSession, chatCovered = () => false, openSession, since = Date.now() }) {
+export function noticeApprovals({ work, roster, shownSession, chatCovered = () => false, openSession, openExternalThread, since = Date.now() }) {
   const told = new Set()
   const notify = () => {
     const approvals = work.getSnapshot().approvals ?? []
@@ -27,7 +28,11 @@ export function noticeApprovals({ work, roster, shownSession, chatCovered = () =
       })
       note.onclick = () => {
         window.focus()
-        openSession(entry.roomId ?? entry.botId ?? entry.sessionId)
+        if (isRootExternalThreadApproval(entry) && typeof openExternalThread === 'function') {
+          openExternalThread(entry.botId, entry.externalContext.threadId)
+        } else {
+          openSession(entry.roomId ?? entry.botId ?? entry.sessionId)
+        }
         note.close()
       }
     }

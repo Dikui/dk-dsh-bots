@@ -2069,6 +2069,12 @@ export const KO = {
   "Hide capability catalog": "기능 목록 숨기기",
   "Other extension approvals": "기타 확장 프로그램 승인",
   "Packs": "기능 팩",
+  "Main chat": "메인 채팅",
+  "Read-only external session · Replies go directly to the caller.": "읽기 전용 외부 세션 · 응답은 호출자에게 직접 전송됩니다.",
+  "1 thread →": "스레드 1개 보기 →",
+  "View all {count} threads →": "전체 스레드 {count}개 보기 →",
+  "1 pending request": "확인 대기 중인 요청 1건",
+  "{count} pending requests": "확인 대기 중인 요청 {count}건",
 }
 
 export const HOST_ERRORS_KO = [

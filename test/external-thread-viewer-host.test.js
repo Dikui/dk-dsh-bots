@@ -319,6 +319,43 @@ test('external-thread-messages reads caller/bot/question items, paginates cleanl
   assert.equal(b1After.preview, b1Before.preview)
   assert.equal(b1After.lastSeq, b1Before.lastSeq)
 
+  // Opt-in includeTools exposes non-ask_user tool/call entries with status and patch.name summary without duplicating ask_user.
+  sessions.get('ses_ext_1').push(
+    { event: { seq: 7, time: 1_700_000_011_000, type: 'tool/call', data: { callId: 'call_t1', name: 'asset_plan', arguments: { op: 'create', library: 'insights', patch: { name: 'Asset B' } } } } },
+    { event: { seq: 8, time: 1_700_000_012_000, type: 'tool/result', data: { callId: 'call_t1', isError: false } } },
+    { event: { seq: 9, time: 1_700_000_013_000, type: 'tool/call', data: { callId: 'call_t2', name: 'bash', arguments: { command: 'echo hi' } } } },
+  )
+  const withoutTools = await callFetch('external-thread-messages', { botId: 'b1', threadId: 'thr_root_1', limit: 20 })
+  assert.equal(withoutTools.body.ok, true)
+  assert.equal(withoutTools.body.value.items.some(i => i.kind === 'tool'), false)
+
+  const withTools = await callFetch('external-thread-messages', { botId: 'b1', threadId: 'thr_root_1', limit: 20, includeTools: true })
+  assert.equal(withTools.body.ok, true)
+  const toolItems = withTools.body.value.items.filter(i => i.kind === 'tool')
+  assert.deepEqual(toolItems.map(i => [i.toolName, i.status]), [
+    ['asset_plan', 'done'],
+    ['bash', 'running'],
+  ])
+  assert.equal(toolItems[0].summary, 'Asset B')
+  assert.equal(toolItems.some(i => i.toolName === 'ask_user'), false)
+  assert.equal(withTools.body.value.items.filter(i => i.kind === 'question').length, 1)
+
+  // Incremental cursor carries over completed tool status when tool/result arrives after tool/call cursor.
+  sessions.get('ses_ext_1').push(
+    { event: { seq: 10, time: 1_700_000_014_000, type: 'tool/result', data: { callId: 'call_t2', isError: false } } },
+  )
+  const inc = await callFetch('external-thread-messages', {
+    botId: 'b1',
+    threadId: 'thr_root_1',
+    cursor: withTools.body.value.cursor,
+    limit: 20,
+    includeTools: true,
+  })
+  assert.equal(inc.body.ok, true)
+  const updatedBash = inc.body.value.items.find(i => i.kind === 'tool' && i.toolName === 'bash')
+  assert.ok(updatedBash, 'incremental cursor must emit updated tool status')
+  assert.equal(updatedBash.status, 'done')
+
   // Reject sub-delegation thread, mismatched botId, and combined cursors.
   const subRes = await callFetch('external-thread-messages', { threadId: 'thr_sub_1' })
   assert.equal(subRes.body.ok, false)

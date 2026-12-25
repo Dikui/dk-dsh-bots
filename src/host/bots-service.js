@@ -226,6 +226,93 @@ function normalizePartItems(partSessionId, rawItems, { includeQuestions = false 
   return out
 }
 
+function summarizeToolArgs(rawArgs) {
+  let obj = rawArgs
+  if (typeof rawArgs === 'string') {
+    const trimmed = rawArgs.trim()
+    if (!trimmed) return ''
+    try { obj = JSON.parse(trimmed) } catch { return trimmed.replace(/\s+/g, ' ').slice(0, 120) }
+  }
+  if (!obj || typeof obj !== 'object') return ''
+  for (const key of ['goal', 'title', 'name', 'command', 'path', 'query', 'q', 'bot', 'callee', 'calleeBotId']) {
+    const val = obj[key]
+    if (typeof val === 'string' && val.trim() !== '') return val.trim().replace(/\s+/g, ' ').slice(0, 120)
+  }
+  if (obj.patch && typeof obj.patch === 'object' && typeof obj.patch.name === 'string' && obj.patch.name.trim() !== '') {
+    return obj.patch.name.trim().replace(/\s+/g, ' ').slice(0, 120)
+  }
+  for (const key of ['library', 'op']) {
+    const val = obj[key]
+    if (typeof val === 'string' && val.trim() !== '') return val.trim().replace(/\s+/g, ' ').slice(0, 120)
+  }
+  return ''
+}
+
+function extractToolItemsWithMeta(partSessionId, rawEvents) {
+  const list = Array.isArray(rawEvents) ? rawEvents : []
+  const byCallId = new Map()
+  const resultSeqById = new Map()
+  const out = []
+  for (const ev of list) {
+    if (!ev || typeof ev !== 'object') continue
+    const data = ev.data ?? {}
+    if (ev.type === 'tool/call') {
+      const toolName = String(data.name ?? data.toolName ?? '').trim()
+      if (!toolName || toolName === 'ask_user') continue
+      const callId = typeof data.callId === 'string' && data.callId !== '' ? data.callId : undefined
+      const seq = Number.isInteger(ev.seq) ? ev.seq : null
+      const turn = Number.isInteger(data.turn) ? data.turn : null
+      const time = Number.isFinite(ev.time) ? ev.time : null
+      const entry = {
+        id: callId ? `${partSessionId}:tool:${callId}` : `${partSessionId}:tool:${seq ?? out.length}`,
+        sessionId: partSessionId,
+        kind: 'tool',
+        seq,
+        turn,
+        time,
+        toolName,
+        summary: summarizeToolArgs(data.arguments ?? data.input),
+        status: 'running',
+        text: '',
+      }
+      out.push(entry)
+      if (callId) byCallId.set(callId, entry)
+    } else if (ev.type === 'tool/result') {
+      const message = data.message ?? data.result ?? data
+      const callId = message.toolCallId ?? message.source?.callId ?? data.callId
+      const target = callId ? byCallId.get(callId) : undefined
+      if (!target) continue
+      const err = message.error ?? data.error
+      target.status = message.isError || data.isError || data.ok === false || err != null ? 'failed' : 'done'
+      if (Number.isInteger(ev.seq)) resultSeqById.set(target.id, ev.seq)
+    }
+  }
+  return { items: out, resultSeqById }
+}
+
+function mergeWithToolItems(items, partSessionId, rawEvents, includeTools, minAfterSeq = null) {
+  if (!includeTools) return { items, maxResultSeq: null }
+  const sortedEvents = [...(Array.isArray(rawEvents) ? rawEvents : [])].sort((a, b) => (a?.seq ?? 0) - (b?.seq ?? 0))
+  const { items: allTools, resultSeqById } = extractToolItemsWithMeta(partSessionId, sortedEvents)
+  const tools = Number.isInteger(minAfterSeq)
+    ? allTools.filter(tool => (Number.isInteger(tool.seq) && tool.seq > minAfterSeq)
+      || (Number.isInteger(resultSeqById.get(tool.id)) && resultSeqById.get(tool.id) > minAfterSeq))
+    : allTools
+  if (tools.length === 0) return { items, maxResultSeq: null }
+  let maxResultSeq = null
+  for (const tool of tools) {
+    const rSeq = resultSeqById.get(tool.id)
+    if (Number.isInteger(rSeq) && (maxResultSeq === null || rSeq > maxResultSeq)) maxResultSeq = rSeq
+  }
+  const merged = [...items, ...tools].sort((a, b) => {
+    const sa = Number.isInteger(a.seq) ? a.seq : Number.MAX_SAFE_INTEGER
+    const sb = Number.isInteger(b.seq) ? b.seq : Number.MAX_SAFE_INTEGER
+    if (sa !== sb) return sa - sb
+    return (a.time ?? 0) - (b.time ?? 0)
+  })
+  return { items: merged, maxResultSeq }
+}
+
 function makePartDivider(part) {
   return {
     id: `divider:${part.sessionId}`,
@@ -806,7 +893,7 @@ export function createRtBackend(rt) {
     return { agent, liveThroughSeq, boundThroughSeq, throughSeq }
   }
 
-  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal, externalView = false, includeQuestions = false }) {
+  async function scanBackward({ botId, parts, startPartIndex, startBeforeSeq, limit, signal, externalView = false, includeQuestions = false, includeTools = false }) {
     const resultItems = []
     let collectedMsgCount = 0
     let pagesScanned = 0
@@ -888,16 +975,21 @@ export function createRtBackend(rt) {
         if (canAdvance) curBeforeSeq = firstSeq
 
         const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
-        const partItems = normalizePartItems(
-          curPart.sessionId,
-          rt.displayItems?.(
+        const { items: partItems } = mergeWithToolItems(
+          normalizePartItems(
             curPart.sessionId,
-            partEvents,
-            bounds.agent?.session,
-            seedTurn,
-            externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
-          ) ?? [],
-          { includeQuestions },
+            rt.displayItems?.(
+              curPart.sessionId,
+              partEvents,
+              bounds.agent?.session,
+              seedTurn,
+              externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
+            ) ?? [],
+            { includeQuestions },
+          ),
+          curPart.sessionId,
+          partEvents,
+          includeTools,
         )
         const remainingNeeded = limit - collectedMsgCount
 
@@ -938,16 +1030,21 @@ export function createRtBackend(rt) {
 
       if (!skippedUnreadable && !committedPart && partEvents.length > 0) {
         const seedTurn = openTurnAt(ctx.get?.('sessionProjections'), bounds.agent?.session, partEvents[0]?.seq)
-        const partItems = normalizePartItems(
-          curPart.sessionId,
-          rt.displayItems?.(
+        const { items: partItems } = mergeWithToolItems(
+          normalizePartItems(
             curPart.sessionId,
-            partEvents,
-            bounds.agent?.session,
-            seedTurn,
-            externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
-          ) ?? [],
-          { includeQuestions },
+            rt.displayItems?.(
+              curPart.sessionId,
+              partEvents,
+              bounds.agent?.session,
+              seedTurn,
+              externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
+            ) ?? [],
+            { includeQuestions },
+          ),
+          curPart.sessionId,
+          partEvents,
+          includeTools,
         )
         prependPartItems(partItems, curPart)
       }
@@ -1010,6 +1107,7 @@ export function createRtBackend(rt) {
         })()
     const externalView = externalThreadId !== undefined
     const includeQuestions = externalView && options.includeQuestions === true
+    const includeTools = externalView && options.includeTools === true
     let externalThread = null
     let parts
     if (externalThreadId !== undefined) {
@@ -1092,6 +1190,7 @@ export function createRtBackend(rt) {
         signal,
         externalView,
         includeQuestions,
+        includeTools,
       })
       return {
         botId: id,
@@ -1117,6 +1216,7 @@ export function createRtBackend(rt) {
         signal,
         externalView,
         includeQuestions,
+        includeTools,
       })
       let tipSeq = scanned.headTipSeq ?? -1
       for (let i = scanned.items.length - 1; i >= 0; i -= 1) {
@@ -1220,7 +1320,13 @@ export function createRtBackend(rt) {
           externalView ? { externalView: true, ...(includeQuestions ? { includeQuestions: true } : {}) } : undefined,
         ) ?? [])
       : []
-    const normalized = normalizePartItems(headPart.sessionId, rawItems, { includeQuestions })
+    const { items: normalized, maxResultSeq } = mergeWithToolItems(
+      normalizePartItems(headPart.sessionId, rawItems, { includeQuestions }),
+      headPart.sessionId,
+      collected,
+      includeTools,
+      minAfterSeq,
+    )
     let cut = Math.min(limit, normalized.length)
     while (
       cut < normalized.length
@@ -1236,6 +1342,7 @@ export function createRtBackend(rt) {
     if (items.length > 0) {
       const lastItemSeq = items.at(-1)?.seq
       if (Number.isInteger(lastItemSeq) && lastItemSeq > nextSeq) nextSeq = lastItemSeq
+      if (Number.isInteger(maxResultSeq) && maxResultSeq > nextSeq) nextSeq = maxResultSeq
     } else if (events.length > 0) {
       const lastEventSeq = events.at(-1)?.seq
       if (Number.isInteger(lastEventSeq) && lastEventSeq > nextSeq) nextSeq = lastEventSeq

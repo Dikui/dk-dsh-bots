@@ -195,6 +195,7 @@ export const TAIL_ORDER = Object.freeze({
   SHOW_VIEW: 40,
   REQUEST_SECRET: 50,
   CONFIG_PROPOSAL: 55,
+  EXTENSION_REQUEST: 58,
   BROWSER_HANDOFF: 70,
   APPROVAL: 80,
   CLASSIC_PLAN: 81,
@@ -232,8 +233,8 @@ export function probeBrowserHandoff(roster, holds, sessionId) {
   return Boolean(bot && hold?.callId !== undefined)
 }
 
-// Display placement routes external sub-Bot approvals by `externalContext.rootBotId ?? botId`
-// inside `foregroundApprovalsOf`, leaving underlying `entry.botId` and `entry.id` unchanged.
+// Display placement keeps approvals strictly scoped to their executing `entry.botId`
+// inside `foregroundApprovalsOf` (never projected onto `externalContext.rootBotId`).
 export function probeApproval(work, botId, sessionId, subagentSessionId = null) {
   return foregroundApprovalsOf(work?.approvals, botId, sessionId, subagentSessionId).length > 0
 }

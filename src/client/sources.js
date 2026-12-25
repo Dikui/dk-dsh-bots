@@ -89,7 +89,7 @@ const SHARED_ROSTER_FIELDS = [
   'mainBotIds', 'sections', 'prefs', 'models', 'exchangeTurns', 'questions', 'views',
   'sideChats', 'secrets', 'secretStore',
   'capabilities', 'capabilityStatuses', 'secretRequests', 'configProposals', 'memoryReviews',
-  'inbox', 'botTails', 'modelActivity', 'closedCards', 'resolvedViews', 'imageLimits',
+  'inbox', 'botTails', 'externalThreads', 'sessionOwners', 'modelActivity', 'closedCards', 'resolvedViews', 'imageLimits',
 ]
 
 // A Bot's chat is a chain of Sessions ("parts"): the Bot id is its first part's id

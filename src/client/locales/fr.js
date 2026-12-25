@@ -2018,6 +2018,12 @@ export const FR = {
   "Hide capability catalog": "Masquer le catalogue des capacités",
   "Other extension approvals": "Autres approbations d’extensions",
   "Packs": "Packs",
+  "Main chat": "Discussion principale",
+  "Read-only external session · Replies go directly to the caller.": "Session externe en lecture seule · Les réponses vont directement à l’appelant.",
+  "1 thread →": "Voir 1 fil →",
+  "View all {count} threads →": "Voir les {count} fils →",
+  "1 pending request": "1 demande en attente",
+  "{count} pending requests": "{count} demandes en attente",
 }
 
 export const HOST_ERRORS_FR = [

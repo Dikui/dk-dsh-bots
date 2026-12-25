@@ -2643,6 +2643,62 @@ export function install(rt) {
             after: cleaned,
           })
         }
+        const extCtx = extOwner !== undefined ? executionContextOf(exec) : undefined
+        const extRootWork = extCtx?.rootWorkId && hasCoordDb() ? rt.coordDb.getWork?.(extCtx.rootWorkId) : undefined
+        const extRunId = extRootWork?.externalRunId ?? extRootWork?.external_run_id ?? rt.state?.externalSessions?.[extCtx?.threadId]?.runId ?? null
+        const externalMeta = extCtx !== undefined
+          ? {
+              runId: extRunId,
+              rootWorkId: extCtx.rootWorkId,
+              workId: extCtx.workId ?? extCtx.rootWorkId,
+              threadId: extCtx.threadId,
+              sessionEpoch: extCtx.sessionEpoch,
+              logicalAddress: extCtx.logicalAddress,
+              externalContext: {
+                runId: extRunId,
+                rootWorkId: extCtx.rootWorkId,
+                rootBotId: extRootWork?.botId ?? caller.id,
+                callerName: extCtx.callerId ?? '',
+                threadId: extCtx.threadId,
+                threadKey: extCtx.threadKey ?? '',
+                isSubDelegation: false,
+              },
+            }
+          : undefined
+        if (extCtx !== undefined && (!writableCoordDb() || !extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true)) {
+          return 'Could not propose config change: this external run is stopping or coordination storage is unavailable.'
+        }
+        const ensureExternalConfigWait = (waitProposalId, createdAt) => {
+          if (extCtx === undefined || !writableCoordDb()) return
+          const waitId = `wt_cfg_${waitProposalId}`
+          if (rt.coordDb.getWait?.(waitId)) return
+          rt.coordDb.addWait({
+            waitId,
+            workId: extCtx.workId ?? extCtx.rootWorkId,
+            kind: 'approval',
+            targetId: `config_proposal:${waitProposalId}`,
+            required: true,
+            meta: {
+              kind: 'config_proposal',
+              proposalId: waitProposalId,
+              botId: target.id,
+              requestedBy: caller.id,
+              sessionId,
+              sessionEpoch: extCtx.sessionEpoch,
+              runId: extRunId,
+              rootWorkId: extCtx.rootWorkId,
+              workId: extCtx.workId ?? extCtx.rootWorkId,
+              threadId: extCtx.threadId,
+              logicalAddress: extCtx.logicalAddress,
+              externalContext: externalMeta.externalContext,
+              decision: null,
+              targetRevision: rt.state?.revision ?? 0,
+              applyProgress: 'pending',
+              at: createdAt,
+            },
+          })
+          notifyExternalTransition(extCtx.rootWorkId)
+        }
         // Permission v1: a request that only asks for explicit DSH selections (and adds
         // only new IDs) becomes a merged, per-item access card. Full legacy dshAccess
         // rewrites (inherit/null/reset/allow rules) are refused here and by the answer route.
@@ -2699,9 +2755,13 @@ export function install(rt) {
             requested: requestedIds,
             ownerBotId,
             ...(taskOwner !== undefined ? { taskId: taskOwner.taskId } : {}),
+            ...(externalMeta !== undefined ? { callDelta: { externalMeta }, onCreate: created => ensureExternalConfigWait(created.id, created.createdAt) } : {}),
             isMain: rt.isMain(caller.id) === true,
           })
           if (!result.ok) return result.message
+          if (externalMeta !== undefined && result.proposal?.id) {
+            ensureExternalConfigWait(result.proposal.id, result.proposal.createdAt ?? Date.now())
+          }
           yieldTurn(exec, 'waiting_config_approval')
           return result.message
         }
@@ -2738,31 +2798,6 @@ export function install(rt) {
         }
         const riskKeys = buildConfigRiskKeys(diff)
         const proposalId = randomUUID()
-        const extCtx = extOwner !== undefined ? executionContextOf(exec) : undefined
-        const extRootWork = extCtx?.rootWorkId && hasCoordDb() ? rt.coordDb.getWork?.(extCtx.rootWorkId) : undefined
-        const extRunId = extRootWork?.externalRunId ?? extRootWork?.external_run_id ?? rt.state?.externalSessions?.[extCtx?.threadId]?.runId ?? null
-        const externalMeta = extCtx !== undefined
-          ? {
-              runId: extRunId,
-              rootWorkId: extCtx.rootWorkId,
-              workId: extCtx.workId ?? extCtx.rootWorkId,
-              threadId: extCtx.threadId,
-              sessionEpoch: extCtx.sessionEpoch,
-              logicalAddress: extCtx.logicalAddress,
-              externalContext: {
-                runId: extRunId,
-                rootWorkId: extCtx.rootWorkId,
-                rootBotId: extRootWork?.botId ?? caller.id,
-                callerName: extCtx.callerId ?? '',
-                threadId: extCtx.threadId,
-                threadKey: extCtx.threadKey ?? '',
-                isSubDelegation: false,
-              },
-            }
-          : undefined
-        if (extCtx !== undefined && (!writableCoordDb() || !extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true)) {
-          return 'Could not propose config change: this external run is stopping or coordination storage is unavailable.'
-        }
         const proposal = {
           id: proposalId,
           botId: target.id,
@@ -2777,34 +2812,7 @@ export function install(rt) {
           status: 'pending',
           createdAt: Date.now(),
         }
-        if (extCtx !== undefined && writableCoordDb()) {
-          rt.coordDb.addWait({
-            waitId: `wt_cfg_${proposalId}`,
-            workId: extCtx.workId ?? extCtx.rootWorkId,
-            kind: 'approval',
-            targetId: `config_proposal:${proposalId}`,
-            required: true,
-            meta: {
-              kind: 'config_proposal',
-              proposalId,
-              botId: target.id,
-              requestedBy: caller.id,
-              sessionId,
-              sessionEpoch: extCtx.sessionEpoch,
-              runId: extRunId,
-              rootWorkId: extCtx.rootWorkId,
-              workId: extCtx.workId ?? extCtx.rootWorkId,
-              threadId: extCtx.threadId,
-              logicalAddress: extCtx.logicalAddress,
-              externalContext: externalMeta.externalContext,
-              decision: null,
-              targetRevision: rt.state?.revision ?? 0,
-              applyProgress: 'pending',
-              at: proposal.createdAt,
-            },
-          })
-          notifyExternalTransition(extCtx.rootWorkId)
-        }
+        ensureExternalConfigWait(proposalId, proposal.createdAt)
         const storeMap = (state.configProposals && typeof state.configProposals === 'object' && !Array.isArray(state.configProposals))
           ? state.configProposals
           : (state.configProposals = {})

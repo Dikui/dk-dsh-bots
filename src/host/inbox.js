@@ -36,7 +36,7 @@ export function inboxRoutes(rt) {
 
 export const INBOX_GROUPS = ['decide', 'fix', 'suggest']
 const GROUP_OF = {
-  approval: 'decide', question: 'decide', view: 'decide', secret: 'decide',
+  approval: 'decide', question: 'decide', view: 'decide', secret: 'decide', config: 'decide',
   computer: 'decide', handoff: 'decide', goal: 'decide',
   blocked: 'fix', model: 'fix', 'room-paused': 'fix',
   learning: 'suggest',
@@ -96,13 +96,13 @@ export function install(rt) {
 
     // Tool approvals in a Bot's chat, a group, a background task, or an external session.
     // One the model is still reviewing is not the user's yet; one this window cannot answer is another's.
-    // External sub-Bot approvals project by externalContext.rootBotId while keeping underlying
-    // approval.id unchanged (actual grant stays scoped to the executing sub-Bot).
+    // Every approval stays strictly assigned to its executing `approval.botId` (preserving
+    // `externalContext` for origin badges and thread routing).
     const seenExternalApprovalIds = new Set()
     for (const approval of precomputed?.approvals ?? rt.approvalsView?.() ?? []) {
       if (approval.answerable === false || approval.review?.status === 'reviewing') continue
       const extCtx = approval.externalContext
-      const displayBotId = typeof extCtx?.rootBotId === 'string' && extCtx.rootBotId !== '' ? extCtx.rootBotId : approval.botId
+      const displayBotId = approval.botId
       if (extCtx !== undefined) {
         const dedupKey = String(approval.id)
         if (seenExternalApprovalIds.has(dedupKey)) continue
@@ -189,6 +189,26 @@ export function install(rt) {
         })
       } else if (bot.kickoff != null && catalogKnown && rt.isUsable?.(bot.model) === false) {
         add('model', bot.id, bot.createdAt, { botId: bot.id, sessionId: rt.chatOf?.(bot.id) })
+      }
+    }
+
+    // Active config & permission proposals, attributed strictly to their target `botId`
+    // (preserving `externalContext` for origin badges and root external-thread routing).
+    const nowMs = Date.now()
+    for (const [ownerBotId, list] of Object.entries(state.configProposals ?? {})) {
+      for (const proposal of Array.isArray(list) ? list : []) {
+        if (!proposal || typeof proposal.id !== 'string' || proposal.id.trim() === '') continue
+        const activePending = proposal.status === 'pending'
+          || (proposal.kind === 'access' && proposal.status === 'partially_approved' && Array.isArray(proposal.accessItems) && proposal.accessItems.some(i => i?.state === 'pending'))
+        if (!activePending) continue
+        if (Number.isFinite(proposal.expiresAt) && proposal.expiresAt <= nowMs) continue
+        if (typeof proposal.sessionId === 'string' && proposal.sessionId !== '' && archived(proposal.sessionId)) continue
+        const botId = typeof proposal.botId === 'string' && proposal.botId !== '' ? proposal.botId : ownerBotId
+        add('config', proposal.id, proposal.createdAt, { botId, ...(typeof proposal.sessionId === 'string' ? { sessionId: proposal.sessionId } : {}) }, {
+          ...(clip(proposal.reason) ? { text: clip(proposal.reason) } : {}),
+          ...(proposal.taskId !== undefined ? { taskId: proposal.taskId } : {}),
+          ...(proposal.externalContext !== undefined ? { externalContext: proposal.externalContext } : {}),
+        })
       }
     }
 

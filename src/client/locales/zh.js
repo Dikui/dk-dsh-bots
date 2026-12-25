@@ -2313,5 +2313,11 @@ const HOST_ZH = {
   'Hide capability catalog': '收起能力目录',
   'Other extension approvals': '其他扩展审批',
   'Packs': '能力包',
+  'Main chat': '桌面主聊',
+  'Read-only external session · Replies go directly to the caller.': '只读外部会话 · 回复将直接返回给外部调用方。',
+  '1 thread →': '查看 1 条分会话 →',
+  'View all {count} threads →': '查看全部 {count} 条分会话 →',
+  '1 pending request': '1 条待确认请求',
+  '{count} pending requests': '{count} 条待确认请求',
 }
 Object.assign(ZH, HOST_ZH)

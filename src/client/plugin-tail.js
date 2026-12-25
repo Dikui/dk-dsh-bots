@@ -4,9 +4,11 @@
 // inside `IntoTranscript` (unmount-free persistent DOM portal host into `[data-bt-flow]`),
 // so `conversation.input.dock` shrinks to 2 entries (`bot-tail`, `queue`)
 // and `conversation.composer` never mounts business UI above the composer.
-import { createElement as h } from 'react'
+import { createElement as h, useLayoutEffect } from 'react'
 import { ToolApprovalCard } from './approval-card.js'
 import {
+  approvalCardKey,
+  foregroundApprovalsOf,
   interactionApprovalOf,
   interactionQuestionOf,
   isApprovalDrawnInSession,
@@ -22,6 +24,7 @@ import {
 } from './request-registry.js'
 import { SecretTail } from './secret-card.js'
 import { ConfigProposalTail } from './config-proposal-card.js'
+import { ExtensionRequestTail } from './extension-requests.js'
 import { IntoTranscript, RequestTail } from './transcript-tail.js'
 import { ViewTail } from './widget-cell.js'
 
@@ -58,6 +61,41 @@ export function InteractionTail({ ctx }) {
       }))
   }
   return null
+}
+
+export function DelegatedApprovalTail({ ctx }) {
+  const approvals = ctx.use.work(w => w?.approvals)
+  const raw = ctx.use.sessionStatus(map => map?.get?.(ctx.sessionId)?.pendingInteraction)
+    ?? ctx.pendingInteraction
+  const tailApv = interactionApprovalOf(raw)
+  const roster = ctx.use.roster(r => r)
+  const botName = ctx.botId ? (roster?.byId?.[ctx.botId]?.name ?? roster?.byId?.[ctx.sessionId]?.name ?? '') : ''
+  const matched = ctx.botId
+    ? foregroundApprovalsOf(approvals, ctx.botId, ctx.sessionId).filter((entry) => {
+        if (!entry) return false
+        if (tailApv?.id && entry.id === tailApv.id) return false
+        if (!entry.sessionId || entry.sessionId === ctx.sessionId) return false
+        return true
+      })
+    : []
+  const noteKeysKey = [...new Set(matched.map(entry => approvalCardKey(entry.id)).filter(Boolean))].join('\0')
+  useLayoutEffect(() => {
+    if (!ctx.sessionId || !noteKeysKey || typeof ctx.actions?.noteCards !== 'function') return undefined
+    const keys = noteKeysKey.split('\0').filter(Boolean)
+    if (keys.length === 0) return undefined
+    ctx.actions.noteCards(ctx.sessionId, keys, 1)
+    return () => { ctx.actions.noteCards(ctx.sessionId, keys, -1) }
+  }, [ctx.actions, ctx.sessionId, noteKeysKey])
+  if (matched.length === 0) return null
+  return matched.map(entry => h('div', { key: entry.id, className: 'bt-q-inline' },
+    h(ToolApprovalCard, {
+      approval: entry,
+      botName,
+      roster,
+      actions: ctx.actions,
+      readOnly: ctx.readOnly,
+      shortcuts: !ctx.readOnly,
+    })))
 }
 
 export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
@@ -98,10 +136,22 @@ export const PLUGIN_REQUEST_KINDS = defineRequestKinds([
     render: ctx => h(ConfigProposalTail, { ctx }),
   },
   {
+    kind: 'extension-request',
+    order: TAIL_ORDER.EXTENSION_REQUEST,
+    scope: 'any',
+    render: ctx => h(ExtensionRequestTail, { ctx }),
+  },
+  {
     kind: 'browser_handoff',
     order: TAIL_ORDER.BROWSER_HANDOFF,
     scope: 'dm',
     render: ctx => h(HandoffTail, { ctx }),
+  },
+  {
+    kind: 'delegated-approval',
+    order: TAIL_ORDER.APPROVAL,
+    scope: 'dm',
+    render: ctx => h(DelegatedApprovalTail, { ctx }),
   },
 ])
 

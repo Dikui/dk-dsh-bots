@@ -10,7 +10,7 @@ export function watchBotCompletions({ roster, sessions, statuses, unread, ui, on
     const statusMap = statuses?.getSnapshot()
     const uiSnap = ui?.getSnapshot?.()
     const inboxOpen = uiSnap?.inbox === true
-    const covered = inboxOpen || uiSnap?.chatCovered === true
+    const covered = inboxOpen || uiSnap?.externalThread != null || uiSnap?.chatCovered === true
     const rawTarget = typeof uiSnap?.inboxTarget === 'string' && uiSnap.inboxTarget !== '' ? uiSnap.inboxTarget : null
     if (inboxOpen) {
       lastTarget = null

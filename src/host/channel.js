@@ -747,6 +747,125 @@ export function install(rt) {
   // running; `work`: per Bot, the turn it runs and its tool; per group, the members whose
   // turn there runs; the approvals waiting; per Bot, who it waits for to hand back work;
   // and per Session, when its running turn began.
+  const isActiveThreadConfigProposal = (p, threadId, now = Date.now()) => {
+    if (!p || !p.externalContext || p.externalContext.isSubDelegation) return false
+    if (p.externalContext.threadId !== threadId) return false
+    if (Number.isFinite(p.expiresAt) && p.expiresAt <= now) return false
+    if (p.status === 'pending') return true
+    return p.kind === 'access'
+      && p.status === 'partially_approved'
+      && Array.isArray(p.accessItems)
+      && p.accessItems.some(item => item?.state === 'pending')
+  }
+
+  const deriveExternalThreadUiStatus = (entry, { hasThreadApproval = false, hasThreadCfg = false } = {}) => {
+    let work = null
+    let openWaits = []
+    try {
+      const db = existingCoord()
+      if (db && entry.rootWorkId && typeof db.getWork === 'function') {
+        work = db.getWork(entry.rootWorkId) ?? null
+      }
+      if (work && db && typeof db.listWaits === 'function') {
+        openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
+      }
+    } catch {
+      work = null
+      openWaits = []
+    }
+    const turnLive = Boolean(entry.sessionId && rt.live?.get?.(entry.sessionId)?.turn !== undefined)
+    if (!work) return hasThreadApproval || hasThreadCfg ? 'waiting_approval' : (turnLive ? 'running' : '')
+    if (work.status === 'done') return 'completed'
+    if (work.status === 'failed') return 'failed'
+    if (work.status === 'stopped') return 'stopped'
+    if (work.status === 'stopping') return 'stopping'
+    if (work.status === 'paused' || work.status === 'needs_verification') return 'paused_verification'
+    if (openWaits.some(w => w?.kind === 'user_question')) return 'needs_input'
+    if (hasThreadApproval || hasThreadCfg || openWaits.some(w => w?.kind === 'approval' || w?.kind === 'secret')) {
+      return 'waiting_approval'
+    }
+    // Keep delegated root thread as 'delegating' while sub-Bot handles its own approval.
+    if (openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask')) return 'delegating'
+    if (work.status === 'running' || turnLive) return 'running'
+    return 'queued'
+  }
+
+  const buildExternalThreadsLive = (approvals) => {
+    const extSessions = state.externalSessions
+    if (!extSessions || typeof extSessions !== 'object') return []
+    const pendingApprovals = Array.isArray(approvals) ? approvals : []
+    const nowMs = Date.now()
+    const out = []
+    for (const entry of Object.values(extSessions)) {
+      if (!entry || (entry.role ?? 'root') !== 'root') continue
+      if (!rt.botOf?.(entry.botId)) continue
+      const segIds = (Array.isArray(entry.segments) ? entry.segments : [])
+        .map(s => s?.sessionId)
+        .filter(sid => typeof sid === 'string' && sid !== '' && sid !== entry.sessionId)
+      const uniqueSegs = [...new Set(segIds)]
+      let work = null
+      try {
+        const db = existingCoord()
+        if (db && entry.rootWorkId && typeof db.getWork === 'function') {
+          work = db.getWork(entry.rootWorkId) ?? null
+        }
+      } catch {
+        work = null
+      }
+      const hasThreadApproval = pendingApprovals.some(a => a
+        && a.answerable !== false
+        && a.botId === entry.botId
+        && a.externalContext
+        && !a.externalContext.isSubDelegation
+        && a.externalContext.threadId === entry.threadId)
+      const hasThreadCfg = (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId, nowMs))
+      const status = deriveExternalThreadUiStatus(entry, { hasThreadApproval, hasThreadCfg })
+      out.push({
+        threadId: entry.threadId,
+        botId: entry.botId,
+        callerId: entry.callerId ?? '',
+        callerName: entry.callerName ?? work?.meta?.callerName ?? entry.callerId ?? '',
+        threadKey: entry.threadKey ?? '',
+        sessionId: entry.sessionId ?? null,
+        ...(uniqueSegs.length > 0 ? { segmentSessionIds: uniqueSegs } : {}),
+        rootWorkId: entry.rootWorkId ?? null,
+        createdAt: entry.createdAt ?? 0,
+        updatedAt: Math.max(entry.updatedAt ?? 0, work?.updatedAt ?? 0),
+        ...(entry.archivedAt != null ? { archivedAt: entry.archivedAt } : {}),
+        ...(status ? { status } : {}),
+      })
+    }
+    out.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || (a.threadId < b.threadId ? -1 : a.threadId > b.threadId ? 1 : 0))
+    return out
+  }
+
+  const buildSessionOwnersLive = () => {
+    const owners = {}
+    const setOwner = (sid, value) => {
+      if (typeof sid === 'string' && sid !== '' && !Object.hasOwn(owners, sid)) owners[sid] = value
+    }
+    const setExt = (sid, rec) => {
+      if (!rec?.botId) return
+      if (rec.role === 'sub') setOwner(sid, { kind: 'bot', botId: rec.botId })
+      else if (rec.threadId) setOwner(sid, { kind: 'external-thread', botId: rec.botId, threadId: rec.threadId })
+      else setOwner(sid, { kind: 'bot', botId: rec.botId })
+    }
+    for (const [sid, rec] of rt.externalOwners?.entries?.() ?? []) setExt(sid, rec)
+    for (const [sid, rec] of rt.externalPastOwners?.entries?.() ?? []) setExt(sid, rec)
+    for (const [sid, rec] of rt.taskOwners?.entries?.() ?? []) {
+      if (rec?.roomId) setOwner(sid, { kind: 'room', roomId: rec.roomId })
+      else if (rec?.botId) setOwner(sid, { kind: 'bot', botId: rec.botId })
+    }
+    for (const [sid, rec] of rt.groupOwners?.entries?.() ?? []) {
+      if (rec?.roomId) setOwner(sid, { kind: 'room', roomId: rec.roomId })
+    }
+    for (const [sid, rec] of rt.pastOwners?.entries?.() ?? []) {
+      if (rec?.roomId) setOwner(sid, { kind: 'room', roomId: rec.roomId })
+      else if (rec?.botId) setOwner(sid, { kind: 'bot', botId: rec.botId })
+    }
+    return owners
+  }
+
   const live = () => {
     const approvals = rt.approvalsView()
     const paused = rt.pausedWorksView?.() ?? []
@@ -755,6 +874,8 @@ export function install(rt) {
       secrets: rt.secretsView(),
       activity: rt.activityView(),
       work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
+      externalThreads: buildExternalThreadsLive(approvals),
+      sessionOwners: buildSessionOwnersLive(),
       memoryNews: rt.memoryNews?.() ?? {},
       memoryReviews: rt.memoryReviews?.() ?? 0,
       modelActivity: rt.modelActivity ?? {},
@@ -1347,14 +1468,19 @@ export function install(rt) {
         }
         const threads = liveBase.map((entry) => {
           const gw = gwByThreadId.get(entry.threadId)
-          const work = entry.rootWorkId && typeof rt.coordDb?.getWork === 'function'
-            ? rt.coordDb.getWork(entry.rootWorkId)
-            : null
+          let work = null
+          try {
+            const db = existingCoord()
+            if (db && entry.rootWorkId && typeof db.getWork === 'function') work = db.getWork(entry.rootWorkId) ?? null
+          } catch { work = null }
+          const derivedStatus = deriveExternalThreadUiStatus(entry, {
+            hasThreadCfg: (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId)),
+          })
           const fallbackActiveRun = work
             ? {
                 runId: work.externalRunId ?? work.external_run_id ?? null,
                 rootWorkId: work.workId ?? entry.rootWorkId,
-                status: work.status,
+                status: derivedStatus || work.status,
                 updatedAt: work.updatedAt ?? entry.updatedAt ?? 0,
               }
             : (entry.sessionId && rt.live?.get?.(entry.sessionId)?.turn !== undefined
@@ -1414,6 +1540,7 @@ export function install(rt) {
           ...(cursor ? { cursor } : {}),
           limit,
           includeQuestions: true,
+          ...(body?.includeTools === true ? { includeTools: true } : {}),
         })
         return {
           thread: {

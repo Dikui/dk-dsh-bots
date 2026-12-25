@@ -1,12 +1,31 @@
 import { accessErrorText } from './gateway-feedback.js'
-// Read-only viewer for isolated external Bot conversations, shared between
-// Settings -> External Access and each external Bot's Details drawer.
-import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
+// Read-only viewer and main-column pane for isolated external Bot conversations,
+// shared between Settings -> External Access, each external Bot's Details drawer,
+// the top topic capsule bar, and the main conversation area.
+import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useOptionKeys as useBlueprintOptionKeys } from '../deep-view/option-keys.js'
 import { Dialog } from './ui/dialog.js'
+import { useOptionKeys } from './ui/deep-view-blocks.js'
 import { EmptyState, StatusAlert } from './ui/controls.js'
 import { MarkdownText } from './dsh-primitives.js'
 import { ChevronRightIcon, CloseIcon, RefreshIcon } from './icons.js'
+import { BotAvatar } from './mark.js'
+import { ToolApprovalCard } from './approval-card.js'
+import { externalThreadApprovalsOf } from './approval-match.js'
+import { ConfigProposalCard, externalThreadConfigProposalsOf } from './config-proposal-card.js'
+import { ExternalThreadExtensionRequests, useExtensionRequestIndex } from './extension-requests.js'
+import { externalThreadWaitsOf } from './inbox-summary.js'
 import { dateLocale, mdLabels, t } from './i18n.js'
+
+const noop = () => {}
+function ExtOptionKeyGuard() {
+  const emptyRef = useRef(null)
+  useOptionKeys(1, noop, emptyRef)
+  useOptionKeys(1, noop, emptyRef)
+  useBlueprintOptionKeys(1, noop, emptyRef)
+  useBlueprintOptionKeys(1, noop, emptyRef)
+  return null
+}
 
 export const EXTERNAL_THREAD_STATUS_LABELS = Object.freeze({
   queued: 'Queued',
@@ -37,8 +56,376 @@ const WARN_STATUS_SET = new Set([
   'paused_verification',
 ])
 
+export const isActiveExternalStatus = status => ACTIVE_STATUS_SET.has(String(status ?? '').trim())
+
 const POLL_INTERVAL_MS = 3000
 const PAGE_LIMIT = 50
+
+const useEmptyWork = selector => selector({ approvals: [] })
+
+export function ExternalTopicBar({ bot, roster, activeThreadId = null, showArchived = false, onToggleArchived, actions, useWork, compact = false }) {
+  const [localShowArchived, setLocalShowArchived] = useState(false)
+  const archOpen = typeof onToggleArchived === 'function' ? showArchived : localShowArchived
+  const toggleArch = () => {
+    if (typeof onToggleArchived === 'function') onToggleArchived()
+    else setLocalShowArchived(v => !v)
+  }
+  const useReadWork = useWork ?? useEmptyWork
+  const approvals = useReadWork(w => w?.approvals)
+  const extIndex = useExtensionRequestIndex(roster)
+  const botThreads = useMemo(() => {
+    const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : []
+    return list.filter(tr => tr && tr.botId === bot?.id)
+  }, [roster?.externalThreads, bot?.id])
+  if (!bot || botThreads.length === 0) return null
+
+  const activeThreads = []
+  const archivedThreads = []
+  for (const tr of botThreads) {
+    if (tr.archivedAt != null) archivedThreads.push(tr)
+    else activeThreads.push(tr)
+  }
+  const isWaiting = (tr) => {
+    if (WARN_STATUS_SET.has(String(tr.status ?? '').trim())) return true
+    if (externalThreadWaitsOf(roster, bot.id, tr.threadId).any) return true
+    if (externalThreadApprovalsOf(approvals, bot.id, tr.threadId).length > 0) return true
+    if (externalThreadConfigProposalsOf(roster, bot.id, tr.threadId).length > 0) return true
+    if ((extIndex.byExternalThread[tr.threadId]?.length ?? 0) > 0) return true
+    return false
+  }
+  activeThreads.sort((a, b) => {
+    const aw = isWaiting(a) ? 0 : (isActiveExternalStatus(a.status) ? 1 : 2)
+    const bw = isWaiting(b) ? 0 : (isActiveExternalStatus(b.status) ? 1 : 2)
+    if (aw !== bw) return aw - bw
+    return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
+  })
+  const renderChip = (tr, archived = false) => {
+    const waiting = !archived && isWaiting(tr)
+    const running = !archived && !waiting && isActiveExternalStatus(tr.status)
+    const label = [tr.callerName || tr.callerId, tr.threadKey || tr.threadId].filter(Boolean).join(' · ')
+    return h('button', {
+      key: tr.threadId,
+      type: 'button',
+      className: `bt-ext-topic${archived ? ' bt-ext-topic-archived' : ''}`,
+      'data-ext-topic': tr.threadId,
+      'aria-pressed': activeThreadId === tr.threadId,
+      onClick: () => actions?.openExternalThread?.(bot.id, tr.threadId),
+    },
+    waiting ? h('span', { className: 'bt-ext-topic-dot bt-ext-topic-dot-warn', 'aria-hidden': true })
+      : running ? h('span', { className: 'bt-ext-topic-dot bt-ext-topic-dot-run', 'aria-hidden': true })
+        : null,
+    h('span', { className: 'bt-ext-topic-label' }, label))
+  }
+
+  return h('div', {
+    className: `bt-ext-topics${compact ? ' bt-ext-topics-float' : ''}`,
+    role: 'navigation',
+    'aria-label': t('External conversations'),
+  },
+  h('button', {
+    type: 'button',
+    className: 'bt-ext-topic',
+    'data-ext-topic': 'main',
+    'aria-pressed': activeThreadId === null,
+    onClick: () => {
+      actions?.closeExternalThread?.()
+      actions?.openSession?.(bot.id)
+    },
+  }, t('Main chat')),
+  activeThreads.map(tr => renderChip(tr, false)),
+  archOpen ? archivedThreads.map(tr => renderChip(tr, true)) : null,
+  archivedThreads.length > 0
+    ? h('button', {
+        type: 'button',
+        className: 'bt-ext-topic bt-ext-topic-toggle',
+        'aria-expanded': archOpen,
+        onClick: toggleArch,
+      }, `${t('Archived')} (${archivedThreads.length}) ${archOpen ? '▴' : '▾'}`)
+    : null)
+}
+
+export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster, actions, useWork, readOnly = false }) {
+  const threadMeta = useMemo(() => {
+    const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : []
+    return list.find(tr => tr && tr.botId === bot?.id && tr.threadId === threadId) ?? null
+  }, [roster?.externalThreads, bot?.id, threadId])
+  const [items, setItems] = useState([])
+  const [cursor, setCursor] = useState(null)
+  const [olderCursor, setOlderCursor] = useState(null)
+  const [hasOlder, setHasOlder] = useState(false)
+  const [running, setRunning] = useState(() => isActiveExternalStatus(threadMeta?.status))
+  const [loading, setLoading] = useState(true)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
+  const reqSeq = useRef(0)
+  const cursorRef = useRef(null)
+  cursorRef.current = cursor
+
+  const useReadWork = useWork ?? useEmptyWork
+  const approvals = useReadWork(w => w?.approvals)
+  const threadApprovals = externalThreadApprovalsOf(approvals, bot?.id, threadId)
+  const threadConfigs = externalThreadConfigProposalsOf(roster, bot?.id, threadId)
+
+  const applyInitial = useCallback((res) => {
+    setItems(Array.isArray(res?.items) ? res.items : [])
+    const nextCursor = res?.cursor ?? null
+    cursorRef.current = nextCursor
+    setCursor(nextCursor)
+    setOlderCursor(res?.olderCursor ?? null)
+    setHasOlder(Boolean(res?.hasOlder))
+    setRunning(Boolean(res?.running))
+  }, [])
+
+  useEffect(() => {
+    if (!bot?.id || !threadId || typeof actions?.readExternalThreadMessages !== 'function') {
+      setItems([])
+      setCursor(null)
+      setOlderCursor(null)
+      setHasOlder(false)
+      setLoading(false)
+      return undefined
+    }
+    const seq = ++reqSeq.current
+    setItems([])
+    setCursor(null)
+    cursorRef.current = null
+    setOlderCursor(null)
+    setHasOlder(false)
+    setLoading(true)
+    setError('')
+    let alive = true
+    void Promise.resolve(actions.readExternalThreadMessages({
+      botId: bot.id,
+      threadId,
+      limit: PAGE_LIMIT,
+      includeTools: true,
+    }))
+      .then((res) => {
+        if (!alive || reqSeq.current !== seq) return
+        applyInitial(res)
+      })
+      .catch((failure) => {
+        if (!alive || reqSeq.current !== seq) return
+        setError(accessErrorText(failure))
+      })
+      .finally(() => {
+        if (!alive || reqSeq.current !== seq) return
+        setLoading(false)
+      })
+    return () => { alive = false }
+  }, [bot?.id, threadId, actions, applyInitial])
+
+  const refresh = useCallback(async ({ full = false } = {}) => {
+    if (!bot?.id || !threadId || typeof actions?.readExternalThreadMessages !== 'function') return
+    const seq = ++reqSeq.current
+    const activeCursor = full ? null : cursorRef.current
+    setRefreshing(true)
+    setError('')
+    try {
+      const res = await actions.readExternalThreadMessages({
+        botId: bot.id,
+        threadId,
+        ...(activeCursor ? { cursor: activeCursor } : {}),
+        limit: PAGE_LIMIT,
+        includeTools: true,
+      })
+      if (reqSeq.current !== seq) return
+      if (activeCursor) {
+        const nextItems = Array.isArray(res?.items) ? res.items : []
+        if (nextItems.length > 0) setItems(prev => mergeItems(prev, nextItems, false))
+        const nextCursor = res?.cursor ?? activeCursor
+        cursorRef.current = nextCursor
+        setCursor(nextCursor)
+        setRunning(Boolean(res?.running))
+      } else {
+        applyInitial(res)
+      }
+    } catch (failure) {
+      if (reqSeq.current !== seq) return
+      setError(accessErrorText(failure))
+    } finally {
+      if (reqSeq.current === seq) setRefreshing(false)
+    }
+  }, [bot?.id, threadId, actions, applyInitial])
+
+  const loadOlder = useCallback(async () => {
+    if (!bot?.id || !threadId || !olderCursor || loadingOlder || typeof actions?.readExternalThreadMessages !== 'function') return
+    const seq = ++reqSeq.current
+    setLoadingOlder(true)
+    setError('')
+    try {
+      const res = await actions.readExternalThreadMessages({
+        botId: bot.id,
+        threadId,
+        before: olderCursor,
+        limit: PAGE_LIMIT,
+        includeTools: true,
+      })
+      if (reqSeq.current !== seq) return
+      const nextItems = Array.isArray(res?.items) ? res.items : []
+      setItems(prev => mergeItems(prev, nextItems, true))
+      setOlderCursor(res?.olderCursor ?? null)
+      setHasOlder(Boolean(res?.hasOlder))
+      setRunning(Boolean(res?.running))
+    } catch (failure) {
+      if (reqSeq.current !== seq) return
+      setError(accessErrorText(failure))
+    } finally {
+      if (reqSeq.current === seq) setLoadingOlder(false)
+    }
+  }, [bot?.id, threadId, olderCursor, loadingOlder, actions])
+
+  const isLive = running || isActiveExternalStatus(threadMeta?.status)
+  const metaWakeRef = useRef(null)
+  useEffect(() => {
+    const sig = `${threadMeta?.status ?? ''}:${threadMeta?.updatedAt ?? 0}`
+    if (metaWakeRef.current === null || metaWakeRef.current.threadId !== threadId) {
+      metaWakeRef.current = { threadId, sig }
+      return
+    }
+    if (metaWakeRef.current.sig !== sig) {
+      metaWakeRef.current = { threadId, sig }
+      if (!loading && !refreshing && typeof actions?.readExternalThreadMessages === 'function') {
+        void refresh()
+      }
+    }
+  }, [threadId, threadMeta?.status, threadMeta?.updatedAt, loading, refreshing, actions, refresh])
+
+  useEffect(() => {
+    if (!bot?.id || !threadId || !isLive || typeof actions?.readExternalThreadMessages !== 'function') return undefined
+    const timer = setInterval(() => {
+      void refresh()
+    }, POLL_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [bot?.id, threadId, isLive, actions, refresh])
+
+  const extIndex = useExtensionRequestIndex(roster)
+  const hasThreadExtReqs = (extIndex.byExternalThread[threadId]?.length ?? 0) > 0
+
+  if (!bot || !threadId) return null
+
+  const caller = threadMeta?.callerName || threadMeta?.callerId || ''
+  const threadKey = threadMeta?.threadKey || threadId
+  const statusKey = String(threadMeta?.status ?? (running ? 'running' : '')).trim()
+  const titleLabel = [bot.name, [caller, threadKey].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
+
+  return h('div', {
+    className: 'bt-pane bt-ext-pane',
+    style: { left: `${paneLeft}px` },
+    'data-ext-thread-pane': threadId,
+  },
+  h(ExtOptionKeyGuard),
+  h(Dialog, {
+    variant: 'sheet',
+    local: true,
+    ariaModal: Boolean(modal),
+    focusTrap: false,
+    label: titleLabel,
+    onClose: () => actions?.closeExternalThread?.(),
+    className: 'bt-dialog',
+  },
+    h('div', { className: 'bt-ext-pane-head' },
+      h('div', { className: 'bt-ext-pane-title-wrap' },
+        h(BotAvatar, { bot, size: 28, badge: false, live: false }),
+        h('div', { className: 'bt-ext-pane-titles' },
+          h('div', { className: 'bt-ext-pane-title-row' },
+            h('span', { className: 'bt-ext-pane-title' }, titleLabel),
+            h('span', { className: 'bt-tag bt-tag-external' }, t('External')),
+            h('span', { className: 'bt-tag' }, t('Read-only')),
+            statusKey ? h('span', {
+              className: 'bt-tag',
+              'data-tone': WARN_STATUS_SET.has(statusKey) ? 'warn' : undefined,
+            }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey)) : null))),
+      h('div', { className: 'bt-ext-dialog-actions' },
+        h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          disabled: loading || refreshing,
+          onClick: () => void refresh({ full: true }),
+        }, h(RefreshIcon), refreshing ? t('Loading…') : t('Refresh')),
+        h('button', {
+          type: 'button',
+          className: 'bt-icon-btn',
+          'aria-label': t('Close'),
+          onClick: () => actions?.closeExternalThread?.(),
+        }, h(CloseIcon)))),
+    h(ExternalTopicBar, {
+      bot,
+      roster,
+      activeThreadId: threadId,
+      showArchived,
+      onToggleArchived: () => setShowArchived(v => !v),
+      actions,
+      useWork,
+    }),
+    h('div', { className: 'bt-dialog-log bt-ext-pane-log', 'data-ext-thread-messages': '' },
+      h(StatusAlert, { error }),
+      hasOlder ? h('div', { className: 'bt-ext-load-more' },
+        h('button', {
+          type: 'button',
+          className: 'bt-soft bt-soft-sm',
+          'data-ext-load-earlier': '',
+          disabled: loadingOlder,
+          onClick: () => void loadOlder(),
+        }, loadingOlder ? t('Loading…') : t('Load earlier'))) : null,
+      loading && items.length === 0
+        ? h('div', { className: 'bt-ext-loading', role: 'status' }, t('Loading…'))
+        : items.length === 0 && threadApprovals.length === 0 && threadConfigs.length === 0 && !hasThreadExtReqs
+          ? h(EmptyState, null, t('No messages in this external conversation yet.'))
+          : items.map((item) => {
+              const key = itemKey(item)
+              const stamp = formatTimestamp(item.time)
+              if (item.kind === 'divider') {
+                return h('div', { key, className: 'bt-ext-divider' },
+                  h('span', null, item.text || t('Started a new conversation part')))
+              }
+              if (item.kind === 'tool') {
+                return h('div', { key, className: 'dsb-tool bt-ext-tool', 'data-phase': item.status === 'running' ? 'start' : undefined, 'data-error': item.status === 'failed' ? '' : undefined },
+                  h('span', { className: 'dsb-tool-dot', 'aria-hidden': true }),
+                  h('span', { className: 'dsb-tool-name' }, item.toolName || t('Tool')),
+                  item.summary ? h('span', { className: 'dsb-tool-sum' }, item.summary) : null,
+                  stamp ? h('span', { className: 'dsb-tool-meta' }, stamp) : null)
+              }
+              if (item.kind === 'question') {
+                const options = Array.isArray(item.options) ? item.options : []
+                return h('div', { key, className: 'bt-ext-msg bt-ext-msg-question', 'data-ext-msg': 'question' },
+                  h('div', { className: 'bt-ext-msg-head' },
+                    h('span', { className: 'bt-ext-msg-role' }, t('Asked external caller')),
+                    stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
+                  h('div', { className: 'bt-ext-msg-text' }, item.text),
+                  item.detail ? h('div', { className: 'bt-set-hint' }, item.detail) : null,
+                  options.length > 0 ? h('ul', { className: 'bt-ext-q-options' },
+                    options.map((opt, idx) => h('li', { key: `${key}:opt:${idx}` },
+                      h('span', { className: 'bt-ext-q-label' }, opt.label),
+                      opt.description ? h('span', { className: 'bt-set-hint' }, ` — ${opt.description}`) : null))) : null)
+              }
+              if (item.kind === 'user') {
+                return h('div', { key, className: 'bt-ext-msg bt-ext-msg-user', 'data-ext-msg': 'user' },
+                  h('div', { className: 'bt-ext-msg-head' },
+                    h('span', { className: 'bt-ext-msg-role' }, caller || t('Caller')),
+                    stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
+                  item.imageCount > 0 ? h('div', { className: 'bt-set-hint' }, t('{count} images attached', { count: item.imageCount })) : null,
+                  item.text ? h('div', { className: 'bt-ext-msg-text' }, item.text) : null)
+              }
+              return h('div', { key, className: 'bt-ext-msg bt-ext-msg-bot', 'data-ext-msg': 'bot' },
+                h('div', { className: 'bt-ext-msg-head' },
+                  h('span', { className: 'bt-ext-msg-role' }, bot.name),
+                  stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
+                h('div', { className: 'bt-ext-msg-md' },
+                  h(MarkdownText, { text: item.text || '', labels: mdLabels(), variant: 'compact' })))
+            }),
+      h('div', { className: 'bt-tail' },
+        threadConfigs.map(proposal => h('div', { key: `cfg:${proposal.id}:${proposal.version}`, className: 'bt-q-inline' },
+          h(ConfigProposalCard, { sessionId: proposal.sessionId ?? bot.sessionId ?? bot.id, bot, proposal, roster, actions, readOnly }))),
+        threadApprovals.map(approval => h('div', { key: `apv:${approval.id}`, className: 'bt-q-inline' },
+          h(ToolApprovalCard, { approval, botName: bot.name, roster, actions, readOnly, shortcuts: !readOnly }))),
+        h(ExternalThreadExtensionRequests, { threadId, roster, readOnly }))),
+    h('div', { className: 'bt-ext-pane-foot' },
+      h('div', { className: 'bt-ext-ro-bar' },
+        t('Read-only external session · Replies go directly to the caller.')))))
+}
 
 function itemKey(item) {
   if (item?.id !== undefined && item?.id !== null && String(item.id) !== '') return String(item.id)
@@ -49,14 +436,37 @@ function mergeItems(prev, next, prepend = false) {
   const a = Array.isArray(prev) ? prev : []
   const b = Array.isArray(next) ? next : []
   if (b.length === 0) return a
-  const combined = prepend ? [...b, ...a] : [...a, ...b]
-  const seen = new Set()
+  if (prepend) {
+    const seen = new Set()
+    const out = []
+    for (const item of [...b, ...a]) {
+      if (!item) continue
+      const key = itemKey(item)
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(item)
+    }
+    return out
+  }
+  const updates = new Map()
+  for (const item of b) {
+    if (!item) continue
+    updates.set(itemKey(item), item)
+  }
   const out = []
-  for (const item of combined) {
+  const placed = new Set()
+  for (const item of a) {
     if (!item) continue
     const key = itemKey(item)
-    if (seen.has(key)) continue
-    seen.add(key)
+    if (placed.has(key)) continue
+    placed.add(key)
+    out.push(updates.has(key) ? updates.get(key) : item)
+  }
+  for (const item of b) {
+    if (!item) continue
+    const key = itemKey(item)
+    if (placed.has(key)) continue
+    placed.add(key)
     out.push(item)
   }
   return out
@@ -395,7 +805,10 @@ export function BotExternalThreadsSection({ bot, actions, isMainBot }) {
                 type: 'button',
                 className: 'bt-ext-row',
                 'data-ext-thread-row': tid,
-                onClick: () => setViewing(entry),
+                onClick: () => {
+                  if (typeof actions?.openExternalThread === 'function') actions.openExternalThread(bot.id, tid)
+                  else setViewing(entry)
+                },
               },
               h('span', { className: 'bt-ext-row-copy' },
                 h('span', { className: 'bt-ext-row-title' }, label),
@@ -454,4 +867,27 @@ export const EXTERNAL_THREADS_CSS = `
 .bt-ext-row-title{font-size:12.5px;line-height:17px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-ext-row-side{display:inline-flex;align-items:center;gap:6px;flex:none}
 .bt-ext-row-go{display:inline-flex;align-items:center;gap:2px;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
+.bt-head-stack{display:flex;flex-direction:column;align-items:center;gap:6px;align-self:flex-start;max-width:calc(100% - 96px);min-width:0;pointer-events:none;z-index:6}
+.bt-ext-topics{display:flex;align-items:center;gap:6px;padding:8px 18px;border-bottom:.5px solid var(--bt-line);background:color-mix(in srgb,var(--bt-main) 92%,var(--bt-hover));overflow-x:auto;flex:none;pointer-events:auto}
+.bt-ext-topics-float{position:relative;max-width:100%;padding:5px 10px;border:1px solid var(--bt-line);border-radius:999px;background:var(--bt-glass-bg,var(--bt-main));-webkit-backdrop-filter:blur(16px) saturate(180%);backdrop-filter:blur(16px) saturate(180%);box-shadow:var(--bt-glass-shadow,0 4px 14px rgba(0,0,0,.08));pointer-events:auto}
+.bt-ext-topic{appearance:none;border:1px solid var(--bt-line);background:var(--bt-card);color:var(--bt-ink-2);border-radius:999px;padding:4px 10px;font:inherit;font-size:11.5px;line-height:16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
+.bt-ext-topic:hover{border-color:var(--bt-line-2);color:var(--bt-ink)}
+.bt-ext-topic[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main);border-color:var(--bt-ink);font-weight:600}
+.bt-ext-topic-archived{opacity:.78}
+.bt-ext-topic-toggle{background:transparent;border-style:dashed;color:var(--bt-ink-3)}
+.bt-ext-topic-dot{width:6px;height:6px;border-radius:50%;flex:none}
+.bt-ext-topic-dot-run{background:var(--bt-green)}
+.bt-ext-topic-dot-warn{background:var(--bt-star)}
+.bt-ext-pane-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main);flex:none;min-height:54px;box-sizing:border-box}
+.bt-ext-pane-title-wrap{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
+.bt-ext-pane-titles{min-width:0;flex:1 1 auto}
+.bt-ext-pane-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.bt-ext-pane-title{font-size:14px;line-height:20px;font-weight:650;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-ext-pane-log{display:flex;flex-direction:column;gap:10px;padding-top:16px}
+.bt-ext-tool{display:flex;align-items:center;gap:8px;padding:6px 10px;align-self:flex-start}
+.bt-ext-tool .dsb-tool-name{font-weight:600;font-family:var(--bt-mono);font-size:11.5px;color:var(--bt-ink)}
+.bt-ext-tool .dsb-tool-sum{color:var(--bt-ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
+.bt-ext-tool .dsb-tool-meta{color:var(--bt-ink-3);font-size:11px;flex:none}
+.bt-ext-pane-foot{display:flex;justify-content:center;padding:10px 18px 16px;flex:none;background:var(--bt-main)}
+.bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:17px;box-sizing:border-box}
 `

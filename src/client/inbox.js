@@ -3,7 +3,7 @@
 // sidebar trigger beside New…, this page, the sidebar's marks and the notifications.
 // Each waiting item pairs a quiet attribution eyebrow with the chat's own canonical
 // ViewCard in a single column so the user can triage top-to-bottom with zero nested boxes.
-import { createElement as h, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement as h, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useOptionKeys as useBlueprintOptionKeys } from '../deep-view/option-keys.js'
 import { BotAvatar, RoomAvatar } from './mark.js'
 import { SPRING_POP, SPRING_SHAPE, SPRING_TRAIL, Segmented, reducedMotion, spring } from './motion.js'
@@ -19,6 +19,8 @@ import { PendingView } from './widget-cell.js'
 import { SecretCard } from './secret-card.js'
 import { PendingHandoff } from './handoff-card.js'
 import { ProposalCard } from './dream-proposals.js'
+import { ConfigProposalCard } from './config-proposal-card.js'
+import { ExtensionRequestCard, useExtensionRequestIndex } from './extension-requests.js'
 import { sendsOnEnter } from './enter-key.js'
 import { currentPart, previewOf } from './text.js'
 import { t } from './i18n.js'
@@ -69,14 +71,7 @@ function OptionKeyGuard() {
   return null
 }
 
-export function itemDisplayBotId(item, approvals = NONE) {
-  const extRoot = item?.externalContext?.rootBotId
-  if (typeof extRoot === 'string' && extRoot.trim() !== '') return extRoot.trim()
-  if (item?.kind === 'approval' && Array.isArray(approvals)) {
-    const entry = approvals.find(row => row?.id === item.ref)
-    const payloadRoot = entry?.externalContext?.rootBotId
-    if (typeof payloadRoot === 'string' && payloadRoot.trim() !== '') return payloadRoot.trim()
-  }
+export function itemDisplayBotId(item) {
   return item?.botId
 }
 
@@ -107,6 +102,18 @@ function resolvePayload(item, bot, roster, hooks) {
       const list = roster.learning?.[item.botId]
       return Array.isArray(list) ? (list.find(entry => String(entry?.id) === String(item.ref)) ?? null) : null
     }
+    case 'config': {
+      if (!bot) return null
+      const lists = [roster.configProposals?.[item.botId], ...Object.values(roster.configProposals ?? {})]
+      for (const list of lists) {
+        if (!Array.isArray(list)) continue
+        const found = list.find(entry => entry && String(entry.id) === String(item.ref))
+        if (found) return found
+      }
+      return null
+    }
+    case 'extension':
+      return hooks.extensionByRef?.[item.ref] ?? null
     case 'room-paused':
     case 'blocked': return true
     default: return null
@@ -114,13 +121,20 @@ function resolvePayload(item, bot, roster, hooks) {
 }
 
 // A card asked in a group lives in that group's chat, not in the member's own.
-// External sub-Bot approvals open on their root/entry Bot while keeping payload.id/botId untouched.
+// Root external-thread items open directly in their external thread pane; delegated
+// sub-Bot items open on the executing sub-Bot while keeping payload.id/botId untouched.
 function openItem(item, actions, displayBotId = item?.botId) {
+  const extThreadId = !item?.externalContext?.isSubDelegation && typeof item?.externalContext?.threadId === 'string' && item.externalContext.threadId.trim() !== ''
+    ? item.externalContext.threadId.trim()
+    : null
   if (item.roomId !== undefined) {
     actions.openSession(item.roomId)
     actions.closeInbox?.()
     if (item.kind === 'approval' || item.kind === 'computer') actions.openApproval?.(item.roomId)
     else if (item.kind === 'goal') actions.openGoal?.(item.roomId)
+  } else if (extThreadId && displayBotId !== undefined && typeof actions.openExternalThread === 'function') {
+    actions.openExternalThread(displayBotId, extThreadId)
+    actions.closeInbox?.()
   } else if (displayBotId !== undefined) {
     actions.openSession(displayBotId)
     actions.closeInbox?.()
@@ -184,6 +198,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     answerApproval: (id, choice) => run(() => actions.answerApproval(id, choice), { rethrow: true, outcome: outcomeOf('approval', choice) }),
     computerAppAnswer: (id, choice) => run(() => actions.computerAppAnswer(id, choice), { rethrow: true, outcome: outcomeOf('computer', choice) }),
     learningAnswer: (id, approve) => run(() => actions.learningAnswer(id, approve), { rethrow: true, outcome: outcomeOf('learning', approve) }),
+    configProposalAnswer: (id, approve, extra) => run(() => actions.configProposalAnswer(id, approve, extra), { rethrow: true, outcome: { tone: approve ? 'ok' : 'reject', label: approve ? 'Approved' : 'Rejected' } }),
     ...(bot ? {
       openBrowser: (id) => {
         actions.openSession?.(bot.id)
@@ -221,6 +236,14 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     case 'learning':
       return payload && bot
         ? h(ProposalCard, { proposal: payload, actions: guardedActions, inline: true, readOnly })
+        : openFallback()
+    case 'config':
+      return payload && bot
+        ? h(ConfigProposalCard, { sessionId: payload.sessionId ?? currentPart(bot), bot, proposal: payload, roster, actions: guardedActions, inline: true, readOnly })
+        : openFallback()
+    case 'extension':
+      return payload
+        ? h(ExtensionRequestCard, { item: payload, readOnly })
         : openFallback()
     case 'room-paused':
       return compact('Continue', () => { if (!readOnly) void run(() => actions.resumeRoomPause(item.roomId)) }, { disabled: busy || readOnly, dotTone: 'warn' })
@@ -527,14 +550,19 @@ export function InboxPane({ paneLeft, modal, roster, actions, useSessions, useWo
     }
   }, [])
 
-  const items = inboxItems(roster)
+  const hostItems = inboxItems(roster)
+  const extIndex = useExtensionRequestIndex(roster)
+  const items = useMemo(
+    () => (extIndex.inboxItems.length > 0 ? [...hostItems, ...extIndex.inboxItems] : hostItems),
+    [hostItems, extIndex.inboxItems],
+  )
   const { gone, generationOf } = useLeaving(items, { onSettled, onRestored, onRemoved })
   activeGoneRef.current = new Set(gone.keys())
   const approvals = (useWork ?? useNothing)(work => work?.approvals) ?? NONE
   const asks = (useComputer ?? useNothing)(computer => computer?.asks) ?? {}
   const computerHolds = (useComputer ?? useNothing)(computer => computer?.holds) ?? {}
   const browserHolds = (useBrowserHolds ?? useNothing)(holds => holds) ?? {}
-  const hooks = { approvals, asks, computerHolds, browserHolds, browser: { useBrowserTabs, useBrowserPages } }
+  const hooks = { approvals, asks, computerHolds, browserHolds, extensionByRef: extIndex.byRef, browser: { useBrowserTabs, useBrowserPages } }
 
   const visible = (() => {
     const seenIds = new Set()

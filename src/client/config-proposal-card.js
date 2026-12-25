@@ -470,6 +470,24 @@ export function ConfigProposalToolCell({ sessionId, callId, done, content, roste
   return h(CellEmpty)
 }
 
+export function isRootExternalThreadProposal(entry) {
+  return Boolean(
+    entry?.externalContext
+    && typeof entry.externalContext === 'object'
+    && !entry.externalContext.isSubDelegation
+    && typeof entry.externalContext.threadId === 'string'
+    && entry.externalContext.threadId.trim() !== '',
+  )
+}
+
+export function externalThreadConfigProposalsOf(roster, botId, threadId) {
+  if (!roster || !botId || !threadId) return []
+  return (roster.configProposals?.[botId] ?? []).filter(entry => entry
+    && isProposalActive(entry)
+    && isRootExternalThreadProposal(entry)
+    && entry.externalContext.threadId === threadId)
+}
+
 export function ConfigProposalTail({ ctx }) {
   const { sessionId, actions, use } = ctx
   const roster = use.roster(value => value)
@@ -481,19 +499,9 @@ export function ConfigProposalTail({ ctx }) {
   const seenIds = new Set()
   const candidates = []
   for (const entry of roster?.configProposals?.[bot.id] ?? []) {
-    if (!entry || seenIds.has(entry.id)) continue
+    if (!entry || seenIds.has(entry.id) || isRootExternalThreadProposal(entry)) continue
     seenIds.add(entry.id)
     candidates.push(entry)
-  }
-  for (const list of Object.values(roster?.configProposals ?? {})) {
-    if (!Array.isArray(list)) continue
-    for (const entry of list) {
-      if (!entry || seenIds.has(entry.id)) continue
-      if (entry.externalContext?.rootBotId === bot.id) {
-        seenIds.add(entry.id)
-        candidates.push(entry)
-      }
-    }
   }
   const waiting = candidates.filter(entry => isProposalActive(entry) && !drawn(entry))
   if (waiting.length === 0) return null

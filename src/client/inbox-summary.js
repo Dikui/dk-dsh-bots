@@ -2,6 +2,7 @@
 // never pulls InboxPane (and every card/deep-view module it renders) into cold start.
 import { createElement as h } from 'react'
 import { t } from './i18n.js'
+import { useExtensionRequestIndex } from './extension-requests.js'
 
 const NONE = Object.freeze([])
 
@@ -15,24 +16,41 @@ export const isInboxOnlySecret = (roster, item) => item.kind === 'secret' && sec
 // task, a proposal or something to fix does not stop the chat itself.
 const blocks = item => item.group === 'decide' && item.taskId === undefined
 
+const isRootExternalThreadItem = item => Boolean(
+  item?.externalContext
+  && !item.externalContext.isSubDelegation
+  && typeof item.externalContext.threadId === 'string'
+  && item.externalContext.threadId.trim() !== '',
+)
+
 /**
- * What waits in one chat, for the sidebar's marks: in a Bot's own chat (`botId`) or in
- * a group chat (`roomId`). `blocking` is the first item that stops it, `deferred` the
- * first that does not; the host's order puts the longest wait first.
+ * What waits in one chat, for the sidebar's marks: in a Bot's own chat (`botId`),
+ * a root external thread (`botId` + `externalThreadId`), or a group chat (`roomId`).
+ * `blocking` is the first item that stops it, `deferred` the first that does not;
+ * the host's order puts the longest wait first.
  */
-export function waitsOf(roster, { botId, roomId }) {
+export function waitsOf(roster, { botId, roomId, externalThreadId }) {
   const items = inboxItems(roster).filter(item => {
     if (roomId !== undefined) return item.roomId === roomId
-    const displayBotId = item.externalContext?.rootBotId ?? item.botId
-    if (item.roomId !== undefined || displayBotId !== botId) return false
+    if (item.roomId !== undefined || item.botId !== botId) return false
+    if (externalThreadId !== undefined) {
+      return isRootExternalThreadItem(item) && item.externalContext.threadId === externalThreadId
+    }
+    if (isRootExternalThreadItem(item)) return false
     return !isInboxOnlySecret(roster, item)
   })
   return { blocking: items.find(blocks), deferred: items.find(item => !blocks(item)), any: items.length > 0 }
 }
 
+export function externalThreadWaitsOf(roster, botId, threadId) {
+  if (!botId || !threadId) return { blocking: undefined, deferred: undefined, any: false }
+  return waitsOf(roster, { botId, externalThreadId: threadId })
+}
+
 const LINES = {
   approval: 'Waiting for your approval', computer: 'Waiting for your approval', secret: 'Waiting for your approval',
   connector: 'Waiting for your approval', mail: 'Waiting for your approval', learning: 'Waiting for your approval',
+  config: 'Waiting for your approval', extension: 'Waiting for your approval',
   question: 'Waiting for your answer', view: 'Waiting for your answer',
   paused: 'Paused', 'room-paused': 'Paused',
 }
@@ -52,7 +70,8 @@ export function InboxIcon({ size = 16 }) {
  * the rail, carrying a small count badge only while something waits.
  */
 export function InboxEntry({ roster, open, rail, actions }) {
-  const count = roster?.inbox?.count ?? 0
+  const extIndex = useExtensionRequestIndex(roster)
+  const count = (roster?.inbox?.count ?? 0) + extIndex.totalCount
   const label = count > 0 ? t('Inbox, {count} waiting for you', { count }) : t('Inbox')
   const toggle = () => (open ? actions.closeInbox?.() : actions.openInbox?.())
   return h('button', {

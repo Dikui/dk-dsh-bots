@@ -2018,6 +2018,12 @@ export const JA = {
   "Hide capability catalog": "機能カタログを非表示",
   "Other extension approvals": "その他の拡張機能承認",
   "Packs": "パック",
+  "Main chat": "メインチャット",
+  "Read-only external session · Replies go directly to the caller.": "読み取り専用の外部セッション · 返信は呼び出し元に直接送信されます。",
+  "1 thread →": "1 件のスレッドを表示 →",
+  "View all {count} threads →": "全 {count} 件のスレッドを表示 →",
+  "1 pending request": "確認待ちのリクエスト 1 件",
+  "{count} pending requests": "確認待ちのリクエスト {count} 件",
 }
 
 export const HOST_ERRORS_JA = [

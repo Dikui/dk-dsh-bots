@@ -273,11 +273,11 @@ test('approvals, inbox, extra-folders, and bot-access-policy isolate external ro
   })
   assert.ok(emittedRuns.length >= 1)
 
-  // Inbox projects external sub-Bot approval to rootBotId while keeping approval.id unchanged
+  // Inbox attributes external sub-Bot approval strictly to the executing sub-Bot while keeping approval.id unchanged
   const inboxView = rt.inboxView()
   const apprInbox = inboxView.items.find(item => item.kind === 'approval')
   assert.equal(apprInbox.ref, liveApproval.id)
-  assert.equal(apprInbox.botId, 'alpha')
+  assert.equal(apprInbox.botId, 'beta')
   assert.equal(apprInbox.externalContext.subBotName, 'Beta')
 
   // Answer settles single Promise without extra inbox wake
@@ -326,6 +326,33 @@ test('channel blocks direct sendUser on external SIDs, excludes external from re
   rt.externalOwners.set('ses-ext-cur', { threadId: 'thr1', botId: 'alpha', role: 'root', rootWorkId: 'w_ext_1', sessionEpoch: 2 })
   rt.externalOwners.set('ses-ext-sub', { threadId: 'sub:w_sub', botId: 'beta', role: 'sub', rootWorkId: 'w_ext_1', sessionEpoch: 1 })
   rt.externalPastOwners.set('ses-ext-old', { threadId: 'thr1', botId: 'alpha', role: 'root', rootWorkId: 'w_ext_1' })
+
+  // Live state exposes root externalThreads and sessionOwners (excluding sub-sessions from externalThreads)
+  const liveState = await rt.channelCall('state', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.equal(liveState.ok, true)
+  assert.deepEqual(liveState.value.externalThreads.map(tr => tr.threadId), ['thr1'])
+  assert.deepEqual(liveState.value.sessionOwners['ses-ext-cur'], { kind: 'external-thread', botId: 'alpha', threadId: 'thr1' })
+  assert.deepEqual(liveState.value.sessionOwners['ses-ext-old'], { kind: 'external-thread', botId: 'alpha', threadId: 'thr1' })
+  assert.deepEqual(liveState.value.sessionOwners['ses-ext-sub'], { kind: 'bot', botId: 'beta' })
+
+  // Derived UI status translates raw coordDb 'waiting' into 'delegating' / 'needs_input'
+  let mockWaitKind = 'call'
+  const origExisting = rt.existingCoordDb
+  rt.existingCoordDb = () => ({
+    readonly: false,
+    isClosed: () => false,
+    getWork: id => (id === 'w_ext_1' ? { workId: id, botId: 'alpha', status: 'waiting', updatedAt: 10 } : undefined),
+    listWorks: () => [],
+    listWaits: () => (mockWaitKind ? [{ workId: 'w_ext_1', kind: mockWaitKind, status: 'open' }] : []),
+  })
+  const delegatingState = await rt.channelCall('state', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.equal(delegatingState.ok, true, JSON.stringify(delegatingState.error))
+  assert.equal(delegatingState.value.externalThreads[0].status, 'delegating')
+  mockWaitKind = 'user_question'
+  const inputState = await rt.channelCall('state', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.equal(inputState.ok, true, JSON.stringify(inputState.error))
+  assert.equal(inputState.value.externalThreads[0].status, 'needs_input')
+  rt.existingCoordDb = origExisting
 
   // Generic send / sendUser reject external current, past, sub SIDs and ext: addresses
   for (const target of ['ses-ext-cur', 'ses-ext-old', 'ses-ext-sub', 'ext:thr1']) {

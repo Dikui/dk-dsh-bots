@@ -631,7 +631,46 @@ function buildAnswerText({ approve, accepted, rejected, remaining, targetName })
   return parts.join(' ')
 }
 
-function notifyRequester(rt, { proposal, ownerBotId, text }) {
+function notifyRequester(rt, { proposal, ownerBotId, text, remainingCount = 0, approve = true }) {
+  const isExternal = proposal?.externalContext !== undefined
+    || proposal?.rootWorkId !== undefined
+    || (typeof proposal?.logicalAddress === 'string' && proposal.logicalAddress.startsWith('ext:'))
+  if (isExternal) {
+    // Keep external access wait open until all pending items are decided; never leak to foregroundAddress.
+    if (remainingCount > 0) return
+    const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : (rt.coordDb && !rt.coordDb.isClosed?.() ? rt.coordDb : null)
+    const writableDb = db && !db.readonly && !db.isClosed?.() ? db : null
+    if (!writableDb) return
+    const rootStopping = writableDb.isExternalRootStoppingOrTerminal?.(proposal.rootWorkId) === true
+    const targetId = `config_proposal:${proposal.id}`
+    const openWaits = writableDb.listWaits?.({ targetId, status: 'open' }) ?? []
+    let woke = false
+    for (const w of openWaits) {
+      const res = writableDb.resolveWait?.({
+        waitId: w.waitId,
+        status: rootStopping ? 'cancelled' : 'resolved',
+        resolution: { proposalId: proposal.id, decision: approve ? 'approved' : 'rejected', applyProgress: 'settled' },
+        ...(rootStopping ? {} : {
+          inboxMessage: {
+            workId: w.workId ?? proposal.workId ?? proposal.rootWorkId,
+            logicalAddress: proposal.logicalAddress,
+            role: 'system',
+            text,
+            wake: true,
+          },
+        }),
+      })
+      if (res?.workWoken === true) woke = true
+    }
+    if (proposal.rootWorkId && typeof writableDb.evaluateExternalRootTransition === 'function') {
+      const trans = writableDb.evaluateExternalRootTransition(proposal.rootWorkId)
+      if (trans?.changed && trans.snapshot) rt.emitExternalRunChanged?.(trans.snapshot)
+    }
+    if (!rootStopping && woke) {
+      void Promise.resolve(rt.kickScheduler?.({ botId: proposal.botId, workId: proposal.workId ?? proposal.rootWorkId })).catch(() => {})
+    }
+    return
+  }
   if (typeof rt.deliver !== 'function') return
   const recipients = [...new Set([
     proposal.requestedBy,
@@ -818,7 +857,7 @@ export async function answerProposal(rt, { body, answerLegacy }) {
         remaining: remaining.map(item => item.capability),
         targetName: target.name ?? target.id,
       })
-      notifyRequester(rt, { proposal: live, ownerBotId, text })
+      notifyRequester(rt, { proposal: live, ownerBotId, text, remainingCount: remaining.length, approve: false })
       return {
         proposal: publicAccessProposal(live),
         alreadySettled: false,
@@ -873,7 +912,7 @@ export async function answerProposal(rt, { body, answerLegacy }) {
       remaining: remaining.map(item => item.capability),
       targetName: target.name ?? target.id,
     })
-    notifyRequester(rt, { proposal: live, ownerBotId, text })
+    notifyRequester(rt, { proposal: live, ownerBotId, text, remainingCount: remaining.length, approve: true })
     return {
       proposal: publicAccessProposal(live),
       alreadySettled: false,
