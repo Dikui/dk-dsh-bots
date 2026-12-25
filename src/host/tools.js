@@ -2884,6 +2884,7 @@ export function install(rt) {
         const qId = randomUUID()
         const questionText = String(args.question ?? '').trim()
         const detailText = args.detail ? String(args.detail).trim() : undefined
+        let added
         rt.coordDb.transaction(() => {
           const openQuestions = rt.coordDb.listWaits?.({ workId: extCtx.rootWorkId, kind: 'user_question', status: 'open', limit: 20 }) ?? []
           for (const prev of openQuestions) {
@@ -2893,7 +2894,7 @@ export function install(rt) {
               resolution: { reason: 'superseded', supersededBy: qId },
             })
           }
-          rt.coordDb.addWait({
+          added = rt.coordDb.addWait({
             waitId: `wt_q_${qId}`,
             workId: extCtx.rootWorkId,
             kind: 'user_question',
@@ -2916,7 +2917,9 @@ export function install(rt) {
             },
           })
         })
-        notifyExternalTransition(extCtx.rootWorkId)
+        const snap = added?.snapshot ?? rt.coordDb.evaluateExternalRootTransition?.(extCtx.rootWorkId)?.snapshot
+        if (snap) rt.emitExternalRunChanged?.(snap)
+        rt.inboxChanged?.()
         yieldTurn(exec, 'waiting_user_question')
         return 'Your question was sent to the external caller; your turn is paused until answer_input arrives.'
       }

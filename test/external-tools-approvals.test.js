@@ -543,7 +543,14 @@ test('external tools enforce root isolation, forbid group/Main Bot delegation, a
     listCalls: ({ childWorkId, status } = {}) => calls.filter(c => (!childWorkId || c.childWorkId === childWorkId) && (!status || c.status === status)),
     listWaits: ({ workId, kind, status } = {}) => waits.filter(w => (!workId || w.workId === workId) && (!kind || w.kind === kind) && (!status || w.status === status)),
     getCall: id => calls.find(c => c.callId === id),
-    addWait: (w) => waits.push({ ...w, status: 'open' }),
+    addWait: (w) => {
+      waits.push({ ...w, status: 'open' })
+      return {
+        wait: { ...w, status: 'open' },
+        created: true,
+        ...(w.kind === 'user_question' ? { snapshot: { runId: 'run-A', rootWorkId: w.workId, status: 'needs_input', stateVersion: 9 } } : {}),
+      }
+    },
     resolveWait: ({ waitId, status }) => {
       const w = waits.find(item => item.waitId === waitId)
       if (w) w.status = status
@@ -591,13 +598,25 @@ test('external tools enforce root isolation, forbid group/Main Bot delegation, a
   await assert.rejects(() => tool('answer_work').execute({ work_id: 'w_child_B', answer: 'cross' }, execA), /does not belong to this external run/)
   await assert.rejects(() => tool('cancel_work').execute({ target: 'w_child_B' }, execA), /not a direct child/)
 
-  // ask_user on external root never writes state.questions and keeps at most 1 open question per rootWorkId
+  // ask_user on external root never writes state.questions, keeps at most 1 open question per rootWorkId,
+  // and emits external.run.changed even when addWait already updated externalSnapshotSig (evaluate returns changed: false).
+  const askEvents = []
+  let inboxChangedCount = 0
+  const offAsk = rt.onExternalRunChanged?.(snap => askEvents.push(snap))
+  const origInboxChanged = rt.inboxChanged
+  rt.inboxChanged = () => { inboxChangedCount += 1; origInboxChanged?.() }
+  fakeDb.evaluateExternalRootTransition = () => ({ changed: false })
   await tool('ask_user').execute({ question: 'Q1?', options: [{ label: 'Yes' }, { label: 'No' }] }, execA)
   await tool('ask_user').execute({ question: 'Q2?', options: [{ label: 'A' }, { label: 'B' }] }, execA)
+  offAsk?.()
+  rt.inboxChanged = origInboxChanged
   assert.equal(rt.state.questions['ses-A'], undefined)
   const openQs = waits.filter(w => w.workId === 'w_root_A' && w.kind === 'user_question' && w.status === 'open')
   assert.equal(openQs.length, 1)
   assert.equal(openQs[0].meta.question, 'Q2?')
+  assert.equal(askEvents.length, 2, 'ask_user must emit external.run.changed for each created user_question wait')
+  assert.equal(askEvents[0].status, 'needs_input')
+  assert.equal(inboxChangedCount, 2, 'ask_user must ping inboxChanged immediately')
 
   // sub session cannot call ask_user or propose_bot_config directly
   assert.match(await tool('ask_user').execute({ question: 'Q?', options: [{ label: 'Yes' }] }, execSub), /Sub-delegated external sessions/)
@@ -718,4 +737,169 @@ test('edge-admin maps every gateway route to its controller method, forwards pay
     }
   }
   assert.equal(controllerTouched, false, 'refused management calls must never reach the gateway controller')
+})
+
+test('external needs_input appears in live externalQuestions + inbox.items and external-thread-answer-question enforces owner, readOnly, and stale guards', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-q-desktop-'))
+  const ctx = fakeContext()
+  let route
+  const origRegister = ctx.connection.fetch.register
+  ctx.connection.fetch.register = (options) => {
+    if (options.path === '/api/bot') route = options
+    return origRegister(options)
+  }
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx)
+  await rt.load()
+  assert.ok(route)
+
+  const callOwnerFetch = async (endpoint, payload = {}) => {
+    const res = await route.fetch(new Request('http://dsh.internal/api/bot', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:7000', origin: 'http://127.0.0.1:7000', 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return { status: res.status, body: await res.json() }
+  }
+
+  rt.state.externalSessions = {
+    thr_q: {
+      threadId: 'thr_q',
+      botId: 'alpha',
+      callerId: 'alice',
+      callerName: 'Alice',
+      threadKey: 'ios-123',
+      role: 'root',
+      rootWorkId: 'w_ext_q',
+      sessionId: 'ses_ext_q',
+      sessionEpoch: 1,
+      segments: [],
+      createdAt: 100,
+      updatedAt: 200,
+    },
+  }
+  const waits = new Map([
+    ['wt_q_live', {
+      waitId: 'wt_q_live',
+      workId: 'w_ext_q',
+      kind: 'user_question',
+      status: 'open',
+      createdAt: 300,
+      meta: {
+        questionId: 'q_live',
+        version: 2,
+        question: 'Archive this link?',
+        detail: 'From X',
+        options: [{ label: 'Save link' }, { label: 'Skip' }],
+        multiSelect: false,
+        sessionId: 'ses_ext_q',
+        callId: 'call_q_live',
+      },
+    }],
+  ])
+  const work = {
+    workId: 'w_ext_q',
+    originKind: 'external',
+    externalRunId: 'run_q_1',
+    status: 'waiting',
+    updatedAt: 300,
+    meta: { callerName: 'Alice', external: { runId: 'run_q_1', callerId: 'alice' } },
+  }
+  const kicked = []
+  const emitted = []
+  rt.kickScheduler = async (arg) => { kicked.push(arg) }
+  rt.onExternalRunChanged?.(snap => emitted.push(snap))
+  let answerCalls = 0
+  const db = {
+    readonly: false,
+    isClosed: () => false,
+    getWork: id => (id === 'w_ext_q' ? work : undefined),
+    getWait: id => waits.get(id),
+    listWorks: () => [],
+    listWaits: ({ workId, kind, status }) => [...waits.values()].filter(w =>
+      (!workId || w.workId === workId)
+      && (!kind || w.kind === kind)
+      && (!status || w.status === status)),
+    answerExternalQuestionWait: (args) => {
+      answerCalls += 1
+      const w = waits.get(args.waitId)
+      if (!w || w.status !== 'open') {
+        throw Object.assign(new Error('Question wait is already answered'), { code: 'coordination/conflict', status: 409 })
+      }
+      assert.equal(args.answeredBy, 'desktop')
+      assert.equal(args.answer, 'Save link')
+      w.status = 'resolved'
+      work.status = 'queued'
+      return {
+        ok: true,
+        replayed: false,
+        workWoken: true,
+        wait: w,
+        work,
+        snapshot: { runId: 'run_q_1', rootWorkId: 'w_ext_q', status: 'queued', stateVersion: 4 },
+      }
+    },
+    evaluateExternalRootTransition: () => ({ changed: false }),
+  }
+  rt.existingCoordDb = () => db
+  rt.coordDb = db
+
+  // Live state exposes externalQuestions and includes the wait in inbox.items with externalContext
+  const liveRes = await callOwnerFetch('state', {})
+  assert.equal(liveRes.body.ok, true, JSON.stringify(liveRes.body.error))
+  const card = liveRes.body.value.externalQuestions?.thr_q
+  assert.equal(card?.waitId, 'wt_q_live')
+  assert.equal(card?.question, 'Archive this link?')
+  assert.equal(card?.callId, 'call_q_live')
+  const inboxItem = liveRes.body.value.inbox?.items?.find(item => item.kind === 'question' && item.ref === 'wt_q_live')
+  assert.ok(inboxItem, 'external user_question must appear in inbox.items')
+  assert.equal(inboxItem.externalContext?.threadId, 'thr_q')
+  assert.equal(inboxItem.externalContext?.callerName, 'Alice')
+
+  // Non-owner channelCall refused even with forged localDesktop
+  const refused = await rt.channelCall('external-thread-answer-question', { threadId: 'thr_q', waitId: 'wt_q_live', answer: { selected: ['Save link'] } }, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.equal(refused.ok, false)
+  assert.equal(refused.error?.code, 'bot/refused')
+  assert.equal(answerCalls, 0)
+
+  // Read-only window refused (channel.js calls refreshCoordDb when readOnly toggles, so restore mock coordDb after)
+  rt.readOnly = () => 'Secondary window'
+  const roRes = await callOwnerFetch('external-thread-answer-question', { threadId: 'thr_q', waitId: 'wt_q_live', version: 2, answer: { selected: ['Save link'] } })
+  assert.equal(roRes.body.ok, false)
+  assert.equal(roRes.body.error?.code, 'bot/read-only')
+  rt.readOnly = () => undefined
+  rt.coordDb = db
+
+  // Owner answer succeeds, kicks scheduler, emits fallback snapshot, clears wait
+  const okRes = await callOwnerFetch('external-thread-answer-question', { threadId: 'thr_q', waitId: 'wt_q_live', version: 2, answer: { selected: ['Save link'] } })
+  assert.equal(okRes.body.ok, true, JSON.stringify(okRes.body.error))
+  assert.equal(okRes.body.value.status, 'queued')
+  assert.deepEqual(kicked, [{ workId: 'w_ext_q' }])
+  assert.equal(emitted.some(s => s.runId === 'run_q_1' && s.stateVersion === 4), true)
+
+  // Second answer returns bot/stale
+  const staleRes = await callOwnerFetch('external-thread-answer-question', { threadId: 'thr_q', waitId: 'wt_q_live', version: 2, answer: { selected: ['Skip'] } })
+  assert.equal(staleRes.body.ok, false)
+  assert.equal(staleRes.body.error?.code, 'bot/stale')
+
+  // Live state no longer lists the answered question
+  const afterRes = await callOwnerFetch('state', {})
+  assert.equal(afterRes.body.value.externalQuestions?.thr_q, undefined)
+  assert.equal(afterRes.body.value.inbox?.items?.some(item => item.ref === 'wt_q_live'), false)
+
+  // paused and needs_verification root works do not expose open user_question waits in externalQuestions or inbox
+  waits.set('wt_q_paused', {
+    waitId: 'wt_q_paused',
+    workId: 'w_ext_q',
+    kind: 'user_question',
+    status: 'open',
+    createdAt: 400,
+    meta: { questionId: 'q_paused', version: 3, question: 'Paused Q?', options: [{ label: 'Ok' }] },
+  })
+  for (const st of ['paused', 'needs_verification']) {
+    work.status = st
+    const pausedRes = await callOwnerFetch('state', {})
+    assert.equal(pausedRes.body.value.externalQuestions?.thr_q, undefined, `${st} must hide external question card`)
+    assert.equal(pausedRes.body.value.inbox?.items?.some(item => item.ref === 'wt_q_paused'), false, `${st} must hide question from inbox`)
+  }
 })

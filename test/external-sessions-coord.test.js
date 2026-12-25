@@ -1030,3 +1030,109 @@ test('handoffs answerText omits internal handback headers and hidden sub-Bot tra
     rmSync(rt.home, { recursive: true, force: true })
   }
 })
+
+test('answerExternalQuestionWait supports desktop answers without callerId and enforces dual-end first-answer-wins 409', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ext-dual-ans-'))
+  const db = openCoordinationDb({ path: join(dir, 'coord.db') })
+  try {
+    // Case 1: Desktop answers first without callerId -> external gets 409.
+    db.openExternalRootWork({
+      runId: 'run_dual_1',
+      rootWorkId: 'w_dual_1',
+      botId: 'botA',
+      threadId: 'thr_dual_1',
+      logicalAddress: 'ext:thr_dual_1',
+      sessionId: 'ses_dual_1',
+      callerId: 'alice',
+      requestId: 'req_dual_1',
+      text: 'Import link',
+    })
+    const q1 = db.addWait({
+      waitId: 'wt_dual_1',
+      workId: 'w_dual_1',
+      kind: 'user_question',
+      targetId: 'question:dual_1',
+      meta: { question: 'Save link?', options: [{ label: 'Save' }, { label: 'Skip' }], version: 1 },
+    })
+    assert.equal(q1.wait.meta.version, 1)
+
+    const deskFirst = db.answerExternalQuestionWait({
+      runId: 'run_dual_1',
+      rootWorkId: 'w_dual_1',
+      waitId: 'wt_dual_1',
+      version: 1,
+      answeredBy: 'desktop',
+      answer: 'Save',
+      opId: 'desktop:op_1',
+      payloadDigest: 'dig_desk_1',
+    })
+    assert.equal(deskFirst.ok, true)
+    assert.equal(deskFirst.replayed, false)
+    assert.equal(deskFirst.wait.resolution.answeredBy, 'desktop')
+    assert.equal(deskFirst.wait.resolution.callerId, 'alice')
+    assert.equal(deskFirst.work.status, 'queued')
+    const inbox1 = db.listInbox('w_dual_1', { unreadOnly: false }).at(-1)
+    assert.equal(inbox1.kind, 'answer')
+    assert.equal(inbox1.payload.answeredBy, 'desktop')
+    assert.equal(inbox1.payload.text, 'Save')
+
+    assert.throws(() => db.answerExternalQuestionWait({
+      runId: 'run_dual_1',
+      rootWorkId: 'w_dual_1',
+      waitId: 'wt_dual_1',
+      version: 1,
+      callerId: 'alice',
+      answer: 'Skip',
+      opId: 'ext:op_late',
+      payloadDigest: 'dig_ext_late',
+    }), err => err.code === 'coordination/conflict' && err.details?.status === 409)
+
+    // Case 2: External answers first -> desktop gets 409.
+    db.openExternalRootWork({
+      runId: 'run_dual_2',
+      rootWorkId: 'w_dual_2',
+      botId: 'botA',
+      threadId: 'thr_dual_2',
+      logicalAddress: 'ext:thr_dual_2',
+      sessionId: 'ses_dual_2',
+      callerId: 'alice',
+      requestId: 'req_dual_2',
+      text: 'Second link',
+    })
+    db.addWait({
+      waitId: 'wt_dual_2',
+      workId: 'w_dual_2',
+      kind: 'user_question',
+      targetId: 'question:dual_2',
+      meta: { question: 'Proceed?', options: [{ label: 'Yes' }, { label: 'No' }], version: 1 },
+    })
+    const extFirst = db.answerExternalQuestionWait({
+      runId: 'run_dual_2',
+      rootWorkId: 'w_dual_2',
+      waitId: 'wt_dual_2',
+      version: 1,
+      callerId: 'alice',
+      answer: 'Yes',
+      opId: 'ext:op_1',
+      payloadDigest: 'dig_ext_1',
+    })
+    assert.equal(extFirst.ok, true)
+    assert.equal(extFirst.wait.resolution.answeredBy, 'external')
+    const inbox2 = db.listInbox('w_dual_2', { unreadOnly: false }).at(-1)
+    assert.equal(inbox2.payload.answeredBy, 'external')
+
+    assert.throws(() => db.answerExternalQuestionWait({
+      runId: 'run_dual_2',
+      rootWorkId: 'w_dual_2',
+      waitId: 'wt_dual_2',
+      version: 1,
+      answeredBy: 'desktop',
+      answer: 'No',
+      opId: 'desktop:op_late',
+      payloadDigest: 'dig_desk_late',
+    }), err => err.code === 'coordination/conflict' && err.details?.status === 409)
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

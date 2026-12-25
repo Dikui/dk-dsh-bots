@@ -472,6 +472,8 @@ export interface HostRuntime {
   externalOwners: any
   /** @owner src/host/store.js */
   externalPastOwners: any
+  /** @owner src/host/inbox.js */
+  externalQuestionsView: any
   /** @owner src/host/extra-folders.js */
   extraDirsOf: any
   /** @owner src/host/extra-folders.js */

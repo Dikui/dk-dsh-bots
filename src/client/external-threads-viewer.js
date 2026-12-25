@@ -15,6 +15,8 @@ import { externalThreadApprovalsOf } from './approval-match.js'
 import { ConfigProposalCard, externalThreadConfigProposalsOf } from './config-proposal-card.js'
 import { ExternalThreadExtensionRequests, useExtensionRequestIndex } from './extension-requests.js'
 import { externalThreadWaitsOf } from './inbox-summary.js'
+import { ExternalQuestionCard } from './questions.js'
+import { sendsOnEnter } from './enter-key.js'
 import { dateLocale, mdLabels, t } from './i18n.js'
 
 const noop = () => {}
@@ -303,6 +305,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
 
   const extIndex = useExtensionRequestIndex(roster)
   const hasThreadExtReqs = (extIndex.byExternalThread[threadId]?.length ?? 0) > 0
+  const threadQuestion = roster?.externalQuestions?.[threadId] ?? null
 
   if (!bot || !threadId) return null
 
@@ -310,6 +313,32 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   const threadKey = threadMeta?.threadKey || threadId
   const statusKey = String(threadMeta?.status ?? (running ? 'running' : '')).trim()
   const titleLabel = [bot.name, [caller, threadKey].filter(Boolean).join(' / ')].filter(Boolean).join(' · ')
+  let openQuestionItemIndex = -1
+  if (threadQuestion) {
+    if (threadQuestion.callId) {
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        const item = items[i]
+        if (!item) continue
+        if (item.kind === 'user' || item.kind === 'bot') break
+        if (item.kind === 'question' && item.callId === threadQuestion.callId) {
+          openQuestionItemIndex = i
+          break
+        }
+      }
+    }
+    if (openQuestionItemIndex === -1) {
+      const targetText = String(threadQuestion.question ?? '').trim()
+      for (let i = items.length - 1; i >= 0; i -= 1) {
+        const item = items[i]
+        if (!item) continue
+        if (item.kind === 'user' || item.kind === 'bot') break
+        if (item.kind === 'question' && String(item.text ?? '').trim() === targetText) {
+          openQuestionItemIndex = i
+          break
+        }
+      }
+    }
+  }
 
   return h('div', {
     className: 'bt-pane bt-ext-pane',
@@ -372,15 +401,12 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
         }, loadingOlder ? t('Loading…') : t('Load earlier'))) : null,
       loading && items.length === 0
         ? h('div', { className: 'bt-ext-loading', role: 'status' }, t('Loading…'))
-        : items.length === 0 && threadApprovals.length === 0 && threadConfigs.length === 0 && !hasThreadExtReqs
+        : items.length === 0 && threadApprovals.length === 0 && threadConfigs.length === 0 && !threadQuestion && !hasThreadExtReqs
           ? h(EmptyState, null, t('No messages in this external conversation yet.'))
-          : items.map((item) => {
+          : items.map((item, idx) => {
+              if (idx === openQuestionItemIndex) return null
               const key = itemKey(item)
               const stamp = formatTimestamp(item.time)
-              if (item.kind === 'divider') {
-                return h('div', { key, className: 'bt-ext-divider' },
-                  h('span', null, item.text || t('Started a new conversation part')))
-              }
               if (item.kind === 'tool') {
                 return h('div', { key, className: 'dsb-tool bt-ext-tool', 'data-phase': item.status === 'running' ? 'start' : undefined, 'data-error': item.status === 'failed' ? '' : undefined },
                   h('span', { className: 'dsb-tool-dot', 'aria-hidden': true }),
@@ -388,43 +414,68 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
                   item.summary ? h('span', { className: 'dsb-tool-sum' }, item.summary) : null,
                   stamp ? h('span', { className: 'dsb-tool-meta' }, stamp) : null)
               }
-              if (item.kind === 'question') {
-                const options = Array.isArray(item.options) ? item.options : []
-                return h('div', { key, className: 'bt-ext-msg bt-ext-msg-question', 'data-ext-msg': 'question' },
-                  h('div', { className: 'bt-ext-msg-head' },
-                    h('span', { className: 'bt-ext-msg-role' }, t('Asked external caller')),
-                    stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-                  h('div', { className: 'bt-ext-msg-text' }, item.text),
-                  item.detail ? h('div', { className: 'bt-set-hint' }, item.detail) : null,
-                  options.length > 0 ? h('ul', { className: 'bt-ext-q-options' },
-                    options.map((opt, idx) => h('li', { key: `${key}:opt:${idx}` },
-                      h('span', { className: 'bt-ext-q-label' }, opt.label),
-                      opt.description ? h('span', { className: 'bt-set-hint' }, ` — ${opt.description}`) : null))) : null)
-              }
-              if (item.kind === 'user') {
-                return h('div', { key, className: 'bt-ext-msg bt-ext-msg-user', 'data-ext-msg': 'user' },
-                  h('div', { className: 'bt-ext-msg-head' },
-                    h('span', { className: 'bt-ext-msg-role' }, caller || t('Caller')),
-                    stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-                  item.imageCount > 0 ? h('div', { className: 'bt-set-hint' }, t('{count} images attached', { count: item.imageCount })) : null,
-                  item.text ? h('div', { className: 'bt-ext-msg-text' }, item.text) : null)
-              }
-              return h('div', { key, className: 'bt-ext-msg bt-ext-msg-bot', 'data-ext-msg': 'bot' },
-                h('div', { className: 'bt-ext-msg-head' },
-                  h('span', { className: 'bt-ext-msg-role' }, bot.name),
-                  stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-                h('div', { className: 'bt-ext-msg-md' },
-                  h(MarkdownText, { text: item.text || '', labels: mdLabels(), variant: 'compact' })))
+              return renderExternalMessageItem(item, { key, caller, botName: bot.name, stamp })
             }),
       h('div', { className: 'bt-tail' },
         threadConfigs.map(proposal => h('div', { key: `cfg:${proposal.id}:${proposal.version}`, className: 'bt-q-inline' },
           h(ConfigProposalCard, { sessionId: proposal.sessionId ?? bot.sessionId ?? bot.id, bot, proposal, roster, actions, readOnly }))),
         threadApprovals.map(approval => h('div', { key: `apv:${approval.id}`, className: 'bt-q-inline' },
           h(ToolApprovalCard, { approval, botName: bot.name, roster, actions, readOnly, shortcuts: !readOnly }))),
+        threadQuestion ? h('div', { key: `q:${threadQuestion.waitId}:${threadQuestion.version}`, className: 'bt-q-inline' },
+          h(ExternalQuestionCard, {
+            question: threadQuestion,
+            bot,
+            roster,
+            actions,
+            inline: false,
+            enterToSend: sendsOnEnter(roster?.prefs),
+            readOnly,
+            showOrigin: false,
+            onAnswered: () => { void refresh({ full: true }) },
+            onStale: () => { void refresh({ full: true }) },
+          })) : null,
         h(ExternalThreadExtensionRequests, { threadId, roster, readOnly }))),
     h('div', { className: 'bt-ext-pane-foot' },
       h('div', { className: 'bt-ext-ro-bar' },
         t('Read-only external session · Replies go directly to the caller.')))))
+}
+
+function renderExternalMessageItem(item, { key, caller, botName, stamp }) {
+  if (item.kind === 'divider') {
+    return h('div', { key, className: 'bt-ext-divider' },
+      h('span', null, item.text || t('Started a new conversation part')))
+  }
+  if (item.kind === 'question') {
+    const options = Array.isArray(item.options) ? item.options : []
+    return h('div', { key, className: 'bt-ext-msg bt-ext-msg-question', 'data-ext-msg': 'question' },
+      h('div', { className: 'bt-ext-msg-head' },
+        h('span', { className: 'bt-ext-msg-role' }, t('Asked external caller')),
+        stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
+      h('div', { className: 'bt-ext-msg-text' }, item.text),
+      item.detail ? h('div', { className: 'bt-set-hint' }, item.detail) : null,
+      options.length > 0
+        ? h('ul', { className: 'bt-ext-q-options' },
+            options.map((opt, idx) => h('li', { key: `${key}:opt:${idx}` },
+              h('span', { className: 'bt-ext-q-label' }, opt.label),
+              opt.description ? h('span', { className: 'bt-set-hint' }, ` — ${opt.description}`) : null)))
+        : null)
+  }
+  if (item.kind === 'user') {
+    return h('div', { key, className: 'bt-ext-msg bt-ext-msg-user', 'data-ext-msg': 'user' },
+      h('div', { className: 'bt-ext-msg-head' },
+        h('span', { className: 'bt-ext-msg-role' }, item.answeredBy === 'desktop' ? t('You') : (caller || t('Caller'))),
+        stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
+      item.imageCount > 0
+        ? h('div', { className: 'bt-set-hint' }, t('{count} images attached', { count: item.imageCount }))
+        : null,
+      item.text ? h('div', { className: 'bt-ext-msg-text' }, item.text) : null)
+  }
+  return h('div', { key, className: 'bt-ext-msg bt-ext-msg-bot', 'data-ext-msg': 'bot' },
+    h('div', { className: 'bt-ext-msg-head' },
+      h('span', { className: 'bt-ext-msg-role' }, botName),
+      stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
+    h('div', { className: 'bt-ext-msg-md' },
+      h(MarkdownText, { text: item.text || '', labels: mdLabels(), variant: 'compact' })))
 }
 
 function itemKey(item) {
@@ -693,41 +744,7 @@ export function ExternalThreadDialog({ thread, botName, actions, onClose }) {
           : items.map((item) => {
               const key = itemKey(item)
               const stamp = formatTimestamp(item.time)
-              if (item.kind === 'divider') {
-                return h('div', { key, className: 'bt-ext-divider' },
-                  h('span', null, item.text || t('Started a new conversation part')))
-              }
-              if (item.kind === 'question') {
-                const options = Array.isArray(item.options) ? item.options : []
-                return h('div', { key, className: 'bt-ext-msg bt-ext-msg-question', 'data-ext-msg': 'question' },
-                  h('div', { className: 'bt-ext-msg-head' },
-                    h('span', { className: 'bt-ext-msg-role' }, t('Asked external caller')),
-                    stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-                  h('div', { className: 'bt-ext-msg-text' }, item.text),
-                  item.detail ? h('div', { className: 'bt-set-hint' }, item.detail) : null,
-                  options.length > 0
-                    ? h('ul', { className: 'bt-ext-q-options' },
-                        options.map((opt, idx) => h('li', { key: `${key}:opt:${idx}` },
-                          h('span', { className: 'bt-ext-q-label' }, opt.label),
-                          opt.description ? h('span', { className: 'bt-set-hint' }, ` — ${opt.description}`) : null)))
-                    : null)
-              }
-              if (item.kind === 'user') {
-                return h('div', { key, className: 'bt-ext-msg bt-ext-msg-user', 'data-ext-msg': 'user' },
-                  h('div', { className: 'bt-ext-msg-head' },
-                    h('span', { className: 'bt-ext-msg-role' }, displayCaller || t('Caller')),
-                    stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-                  item.imageCount > 0
-                    ? h('div', { className: 'bt-set-hint' }, t('{count} images attached', { count: item.imageCount }))
-                    : null,
-                  item.text ? h('div', { className: 'bt-ext-msg-text' }, item.text) : null)
-              }
-              return h('div', { key, className: 'bt-ext-msg bt-ext-msg-bot', 'data-ext-msg': 'bot' },
-                h('div', { className: 'bt-ext-msg-head' },
-                  h('span', { className: 'bt-ext-msg-role' }, resolvedBotName),
-                  stamp ? h('span', { className: 'bt-ext-msg-time' }, stamp) : null),
-                h('div', { className: 'bt-ext-msg-md' },
-                  h(MarkdownText, { text: item.text || '', labels: mdLabels(), variant: 'compact' })))
+              return renderExternalMessageItem(item, { key, caller: displayCaller, botName: resolvedBotName, stamp })
             })),
 
     h('div', { className: 'bt-ext-dialog-foot' },

@@ -1639,3 +1639,280 @@ test('ExternalTopicBar, ExternalThreadPane (Dialog/mergeItems), and Overlays del
     assert.deepEqual(navCalls, [['close'], ['main', 'entry_1']])
   })
 })
+
+test('InboxPane and ExternalThreadPane render ExternalQuestionCard, dedup open static question, label desktop answers as You, and enforce readOnly', async (t) => {
+  const code = await loadBundle(`
+    export { InboxPane } from './src/client/inbox.js'
+    export { ExternalThreadPane } from './src/client/external-threads-viewer.js'
+  `)
+  const { React, render, unmount } = makeStatefulReact()
+  t.after(() => unmount())
+  const mod = evalBundle(code, React)
+  const flush = async (el) => {
+    let tree = render(el)
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render(el)
+    return tree
+  }
+
+  const extCtx = {
+    threadId: 'thr_q_ui',
+    threadKey: 'ios-20261225',
+    callerId: 'alice',
+    callerName: 'alice',
+    rootBotId: 'entry_1',
+    rootWorkId: 'w_ext_q_ui',
+    runId: 'run_q_ui',
+    isSubDelegation: false,
+  }
+  const bot = { id: 'entry_1', name: 'Asset Entry', sessionId: 'ses_entry_1', externalAccess: true }
+  const extQuestion = {
+    id: 'q_ui_1',
+    waitId: 'wt_q_ui_1',
+    version: 3,
+    runId: 'run_q_ui',
+    rootWorkId: 'w_ext_q_ui',
+    threadId: 'thr_q_ui',
+    botId: 'entry_1',
+    sessionId: 'ses_ext_q_ui',
+    callId: 'call_shared',
+    question: 'Save this post?',
+    options: [{ label: 'Save link' }, { label: 'Skip' }],
+    multiSelect: false,
+    allowCustom: true,
+    askedAt: 1000,
+    externalContext: extCtx,
+  }
+  const roster = {
+    bots: [bot],
+    byId: { entry_1: bot, ses_entry_1: bot },
+    rooms: [],
+    roomsById: {},
+    externalThreads: [
+      { threadId: 'thr_q_ui', botId: 'entry_1', callerName: 'alice', threadKey: 'ios-20261225', sessionId: 'ses_ext_q_ui', status: 'needs_input', updatedAt: 2000 },
+    ],
+    externalQuestions: { thr_q_ui: extQuestion },
+    questions: {},
+    inbox: {
+      count: 1,
+      counts: { decide: 1, fix: 0, suggest: 0 },
+      items: [
+        { id: 'question:wt_q_ui_1', kind: 'question', group: 'decide', ref: 'wt_q_ui_1', botId: 'entry_1', sessionId: 'ses_ext_q_ui', text: 'Save this post?', at: 1000, externalContext: extCtx },
+      ],
+    },
+    prefs: {},
+  }
+
+  await withDom(async () => {
+    const answered = []
+    const opened = []
+    const inboxTree = await flush(React.createElement(mod.InboxPane, {
+      paneLeft: 0,
+      roster,
+      actions: {
+        closeInbox: () => {},
+        openSession: () => {},
+        openExternalThread: (bid, tid) => opened.push([bid, tid]),
+        answerExternalQuestion: args => { answered.push(args); return Promise.resolve() },
+      },
+      useWork: sel => sel({ approvals: [] }),
+      useComputer: sel => sel({ asks: {}, holds: {} }),
+      useSessionStatus: sel => sel(new Map()),
+      useBrowserHolds: sel => sel({}),
+    }))
+    const card = findAll(inboxTree, n => n.props?.['data-external-question-card'] === 'wt_q_ui_1')[0]
+    assert.ok(card, 'InboxPane must render ExternalQuestionCard')
+    assert.ok(findAll(card, n => n.props?.['data-external-origin'] !== undefined).length >= 1, 'Inbox card shows ExternalOriginBadge')
+    const openBtn = findAll(inboxTree, n => n.type === 'button' && textOf(n).includes('Open in chat'))[0]
+    assert.ok(openBtn)
+    openBtn.props.onClick()
+    assert.deepEqual(opened, [['entry_1', 'thr_q_ui']])
+    const saveBtn = findAll(card, n => n.type === 'button' && textOf(n).includes('Save link'))[0]
+    assert.ok(saveBtn)
+    saveBtn.props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(answered.length, 1)
+    assert.deepEqual(answered[0], { threadId: 'thr_q_ui', waitId: 'wt_q_ui_1', version: 3, answer: { selected: ['Save link'] } })
+
+    // ExternalThreadPane: renders ExternalQuestionCard in .bt-tail, suppresses duplicate latest static question
+    // matching callId (keeping earlier answered question with reused short callId), labels desktop answer as You.
+    const paneTree = await flush(React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_q_ui',
+      paneLeft: 0,
+      roster,
+      actions: {
+        readExternalThreadMessages: async () => ({
+          items: [
+            { id: 'q_old', sessionId: 'ses_ext_q_ui', kind: 'question', seq: 1, callId: 'call_shared', text: 'Earlier question?', time: 1_700_000_001_000 },
+            { id: 'a_desk', sessionId: 'ses_ext_q_ui', kind: 'user', seq: 2, text: 'Yes earlier', answeredBy: 'desktop', time: 1_700_000_002_000 },
+            { id: 'q_open', sessionId: 'ses_ext_q_ui', kind: 'question', seq: 3, callId: 'call_shared', text: 'Save this post?', time: 1_700_000_003_000 },
+          ],
+          cursor: 'c1',
+          olderCursor: null,
+          hasOlder: false,
+          running: false,
+        }),
+        answerExternalQuestion: () => Promise.resolve(),
+      },
+      useWork: sel => sel({ approvals: [] }),
+    }))
+    const staticQs = findAll(paneTree, n => n.props?.['data-ext-msg'] === 'question')
+    assert.equal(staticQs.length, 1, 'Only the earlier answered question remains static')
+    assert.ok(textOf(staticQs[0]).includes('Earlier question?'))
+    const userBubbles = findAll(paneTree, n => n.props?.['data-ext-msg'] === 'user')
+    assert.equal(userBubbles.length, 1)
+    assert.ok(textOf(userBubbles[0]).includes('You'))
+    assert.equal(findAll(paneTree, n => n.props?.['data-external-question-card'] === 'wt_q_ui_1').length, 1)
+
+    // Read-only ExternalThreadPane disables option buttons and custom textarea
+    const roTree = await flush(React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_q_ui',
+      paneLeft: 0,
+      roster,
+      readOnly: true,
+      actions: {
+        readExternalThreadMessages: async () => ({ items: [], cursor: null, olderCursor: null, hasOlder: false, running: false }),
+        answerExternalQuestion: () => Promise.resolve(),
+      },
+      useWork: sel => sel({ approvals: [] }),
+    }))
+    const roCard = findAll(roTree, n => n.props?.['data-external-question-card'] === 'wt_q_ui_1')[0]
+    assert.ok(roCard)
+    const roSaveBtn = findAll(roCard, n => n.type === 'button' && textOf(n).includes('Save link'))[0]
+    assert.equal(roSaveBtn.props.disabled, true)
+    const roTextarea = findAll(roCard, n => n.type === 'textarea')[0]
+    assert.equal(roTextarea.props.disabled, true)
+  })
+})
+
+test('review regressions: ExternalThreadDialog labels desktop answer as You, callId dedup stops at user/bot, and stale errors refresh state', async (t) => {
+  const code = await loadBundle(`
+    export { ExternalThreadDialog, ExternalThreadPane } from './src/client/external-threads-viewer.js'
+    export { ExternalQuestionCard } from './src/client/questions.js'
+    export { teamActions } from './src/client/team-core/actions.js'
+  `)
+  const { React, render, unmount } = makeStatefulReact()
+  t.after(() => unmount())
+  const mod = evalBundle(code, React)
+  const flush = async (el) => {
+    let tree = render(el)
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render(el)
+    return tree
+  }
+
+  const bot = { id: 'entry_1', name: 'Asset Entry', sessionId: 'ses_entry_1', externalAccess: true }
+  const extQuestionReused = {
+    id: 'q_new',
+    waitId: 'wt_q_new',
+    version: 2,
+    threadId: 'thr_reused',
+    botId: 'entry_1',
+    callId: 'call_0',
+    question: 'New Q2 not yet in messages?',
+    options: [{ label: 'Yes' }, { label: 'No' }],
+    multiSelect: false,
+    allowCustom: true,
+    askedAt: 2000,
+  }
+  const roster = {
+    bots: [bot],
+    byId: { entry_1: bot, ses_entry_1: bot },
+    rooms: [],
+    roomsById: {},
+    externalThreads: [
+      { threadId: 'thr_reused', botId: 'entry_1', callerName: 'Alice', threadKey: 'k1', sessionId: 'ses_r', status: 'needs_input', updatedAt: 2000 },
+    ],
+    externalQuestions: { thr_reused: extQuestionReused },
+    inbox: { count: 0, items: [] },
+    prefs: {},
+  }
+
+  await withDom(async () => {
+    // 1. ExternalThreadDialog renders desktop answer as You, not caller name Alice
+    const dialogTree = await flush(React.createElement(mod.ExternalThreadDialog, {
+      thread: { threadId: 'thr_reused', botId: 'entry_1', callerName: 'Alice', userName: 'Alice', threadKey: 'k1' },
+      botName: 'Asset Entry',
+      onClose: () => {},
+      actions: {
+        readExternalThreadMessages: async () => ({
+          items: [
+            { id: 'u_ext', sessionId: 'ses_r', kind: 'user', seq: 1, text: 'Caller msg', time: 1_700_000_001_000 },
+            { id: 'a_desk', sessionId: 'ses_r', kind: 'user', seq: 2, text: 'Desktop reply', answeredBy: 'desktop', time: 1_700_000_002_000 },
+          ],
+          cursor: 'c1',
+          olderCursor: null,
+          hasOlder: false,
+          running: false,
+        }),
+      },
+    }))
+    const dialogUsers = findAll(dialogTree, n => n.props?.['data-ext-msg'] === 'user')
+    assert.equal(dialogUsers.length, 2)
+    assert.ok(textOf(dialogUsers[0]).includes('Alice'))
+    assert.ok(textOf(dialogUsers[1]).includes('You'))
+    assert.equal(textOf(dialogUsers[1]).includes('Alice'), false)
+
+    // 2. Reused call_0 does NOT hide earlier answered Q1 when subsequent user/bot sit between Q1 and tip
+    const paneTree = await flush(React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_reused',
+      paneLeft: 0,
+      roster,
+      actions: {
+        readExternalThreadMessages: async () => ({
+          items: [
+            { id: 'q_old', sessionId: 'ses_r', kind: 'question', seq: 1, callId: 'call_0', text: 'Earlier Q1?', time: 1_700_000_001_000 },
+            { id: 'u_ans', sessionId: 'ses_r', kind: 'user', seq: 2, text: 'Ans1', answeredBy: 'desktop', time: 1_700_000_002_000 },
+            { id: 'b_rep', sessionId: 'ses_r', kind: 'bot', seq: 3, text: 'Working on next step', time: 1_700_000_003_000 },
+          ],
+          cursor: 'c1',
+          olderCursor: null,
+          hasOlder: false,
+          running: false,
+        }),
+        answerExternalQuestion: () => Promise.resolve(),
+      },
+      useWork: sel => sel({ approvals: [] }),
+    }))
+    const staticQs = findAll(paneTree, n => n.props?.['data-ext-msg'] === 'question')
+    assert.equal(staticQs.length, 1, 'Earlier answered Q1 must stay visible when call_0 is reused')
+    assert.ok(textOf(staticQs[0]).includes('Earlier Q1?'))
+
+    // 3. ExternalQuestionCard invokes onStale when action rejects with bot/stale
+    let staleCalled = 0
+    const cardTree = await flush(React.createElement(mod.ExternalQuestionCard, {
+      question: extQuestionReused,
+      bot,
+      roster,
+      onStale: () => { staleCalled += 1 },
+      actions: {
+        answerExternalQuestion: () => Promise.reject(Object.assign(new Error('This question is no longer open'), { code: 'bot/stale' })),
+      },
+    }))
+    const yesBtn = findAll(cardTree, n => n.type === 'button' && textOf(n).includes('Yes'))[0]
+    yesBtn.props.onClick()
+    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(staleCalled, 1)
+
+    // 4. teamActions.answerExternalQuestion triggers after() pull even when host rejects with bot/stale
+    let afterCalls = 0
+    const dummyStore = { getSnapshot: () => ({ bots: [], rooms: [], byId: {}, roomsById: {} }), set: () => {} }
+    const ta = mod.teamActions({
+      call: () => Promise.reject(Object.assign(new Error('stale'), { code: 'bot/stale' })),
+      after: p => { afterCalls += 1; return p },
+      partFor: id => id,
+      roster: dummyStore,
+      ui: dummyStore,
+      live: dummyStore,
+      cards: dummyStore,
+      heldCards: dummyStore,
+      turnClock: dummyStore,
+    })
+    await assert.rejects(() => ta.answerExternalQuestion({ threadId: 'thr_reused', waitId: 'wt_q_new', version: 2, answer: { selected: ['Yes'] } }), err => err.code === 'bot/stale')
+    assert.equal(afterCalls, 1)
+  })
+})

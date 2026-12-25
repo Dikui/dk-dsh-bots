@@ -14,7 +14,7 @@ import { Dialog } from './ui/dialog.js'
 import { CheckIcon, ChevronRightIcon, CloseIcon } from './icons.js'
 import { Elapsed } from './cells.js'
 import { ApprovalCard, ComputerAppApprovalCard } from './member-status.js'
-import { PendingQuestion } from './questions.js'
+import { PendingQuestion, ExternalQuestionCard } from './questions.js'
 import { PendingView } from './widget-cell.js'
 import { SecretCard } from './secret-card.js'
 import { PendingHandoff } from './handoff-card.js'
@@ -83,6 +83,13 @@ function resolvePayload(item, bot, roster, hooks) {
     case 'approval': return bot ? (hooks.approvals.find(entry => entry.id === item.ref) ?? null) : null
     case 'computer': return bot ? (hooks.asks[item.ref] ?? null) : null
     case 'question': {
+      const extThreadId = typeof item.externalContext?.threadId === 'string' && item.externalContext.threadId.trim() !== ''
+        ? item.externalContext.threadId.trim()
+        : null
+      if (extThreadId) {
+        const card = roster.externalQuestions?.[extThreadId]
+        return card && String(card.waitId) === String(item.ref) ? card : null
+      }
       const card = roster.questions?.[item.sessionId]
       return card && (card.id === undefined || String(card.id) === String(item.ref)) ? card : null
     }
@@ -199,6 +206,7 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
     computerAppAnswer: (id, choice) => run(() => actions.computerAppAnswer(id, choice), { rethrow: true, outcome: outcomeOf('computer', choice) }),
     learningAnswer: (id, approve) => run(() => actions.learningAnswer(id, approve), { rethrow: true, outcome: outcomeOf('learning', approve) }),
     configProposalAnswer: (id, approve, extra) => run(() => actions.configProposalAnswer(id, approve, extra), { rethrow: true, outcome: { tone: approve ? 'ok' : 'reject', label: approve ? 'Approved' : 'Rejected' } }),
+    answerExternalQuestion: args => run(() => actions.answerExternalQuestion(args), { rethrow: true, outcome: DEFAULT_OUTCOME }),
     ...(bot ? {
       openBrowser: (id) => {
         actions.openSession?.(bot.id)
@@ -225,6 +233,11 @@ function ItemBody({ item, bot, payload, locked, summary, roster, actions, hooks,
         ? h(ComputerAppApprovalCard, { ask: payload, bot, actions: guardedActions, readOnly })
         : openFallback()
     case 'question':
+      if (item.externalContext?.threadId) {
+        return payload
+          ? h(ExternalQuestionCard, { question: payload, bot, roster, actions: guardedActions, inline: true, enterToSend: sendsOnEnter(roster.prefs), readOnly, showOrigin: true })
+          : openFallback()
+      }
       return payload ? h(PendingQuestion, { sessionId: item.sessionId, question: payload, actions, inline: true, enterToSend: sendsOnEnter(roster.prefs) }) : openFallback()
     case 'view':
       return payload ? h(PendingView, { sessionId: item.sessionId, view: payload, actions, inline: true }) : openFallback()

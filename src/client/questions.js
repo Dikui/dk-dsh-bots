@@ -10,6 +10,7 @@ import { SPRING_SLIDE, findScrollParent, noteScrollTop, reducedEffects, reducedM
 import { heldCardKey } from './sources.js'
 import { DeepView } from './ui/deep-view.js'
 import { DeepViewActions, DeepViewOptions, keyLetter, useCardAction, useOptionKeys } from './ui/deep-view-blocks.js'
+import { ExternalOriginBadge } from './approval-card.js'
 
 // -------------------------------------------------------------------------
 // Question cards. `ask_user` cards sit inline at their tool call or in the
@@ -28,6 +29,10 @@ function QuestionView({
   onOwnChange,
   initialOwn = '',
   busy = false,
+  readOnly = false,
+  error = '',
+  extraHeadMeta = null,
+  dataAttrs = null,
   ownAnswer = false,
   inlineOwn = false,
   enterToSend = true,
@@ -35,15 +40,16 @@ function QuestionView({
   const [own, setOwn] = useState(initialOwn)
   const [picked, setPicked] = useState([])
   const titleId = useId()
-  const options = optionsOf(question)
+  const rawOptions = optionsOf(question)
+  const options = readOnly ? rawOptions.map(opt => ({ ...opt, disabled: true })) : rawOptions
   const withheld = question.imWithheld
   const platform = withheld && imPlatform(withheld.platform)?.name
   const multi = question.multiSelect === true
   const custom = own.trim()
-  const canSubmit = multi ? picked.length > 0 || custom !== '' : custom !== ''
+  const canSubmit = !readOnly && (multi ? picked.length > 0 || custom !== '' : custom !== '')
 
   const choose = (label) => {
-    if (busy) return
+    if (busy || readOnly) return
     onInteract?.()
     if (multi) {
       setPicked(current => current.includes(label) ? current.filter(item => item !== label) : [...current, label])
@@ -53,7 +59,7 @@ function QuestionView({
   }
 
   const submit = () => {
-    if (!canSubmit || busy) return
+    if (!canSubmit || busy || readOnly) return
     onInteract?.()
     onAnswer({ selected: multi ? picked : [], ...(custom ? { custom } : {}) })
   }
@@ -61,16 +67,17 @@ function QuestionView({
   let footActions = null
   if (!inlineOwn && multi) {
     footActions = [
-      { key: 'skip', label: t('Skip'), variant: 'secondary', disabled: busy, onClick: onDismiss },
-      { key: 'submit', label: t('Submit'), variant: 'primary', type: 'submit', disabled: !canSubmit || busy },
+      ...(typeof onDismiss === 'function' ? [{ key: 'skip', label: t('Skip'), variant: 'secondary', disabled: busy || readOnly, onClick: onDismiss }] : []),
+      { key: 'submit', label: t('Submit'), variant: 'primary', type: 'submit', disabled: !canSubmit || busy || readOnly },
     ]
   } else if ((!inlineOwn || multi) && canSubmit) {
     footActions = [
-      { key: 'submit', label: t('Submit'), variant: 'primary', type: 'submit', disabled: busy },
+      { key: 'submit', label: t('Submit'), variant: 'primary', type: 'submit', disabled: busy || readOnly },
     ]
   }
 
   const headMeta = [
+    ...(Array.isArray(extraHeadMeta) ? extraHeadMeta : extraHeadMeta ? [extraHeadMeta] : []),
     withheld ? h('div', { key: 'im', className: 'bt-q-detail' }, t("This question wasn't sent to {platform}; answer it here.", { platform: platform ? t(platform) : 'IM' })) : null,
     !inlineOwn && multi ? h('div', { key: 'multi', className: 'bt-q-detail' }, t('Choose all that apply')) : null,
   ].filter(Boolean)
@@ -79,13 +86,15 @@ function QuestionView({
     as: 'form',
     titleId,
     busy,
+    error,
+    dataAttrs,
     title: [question.header ? `${question.header} · ` : '', question.question],
     detail: question.detail || null,
     headMeta: headMeta.length > 0 ? headMeta : null,
     onDismiss,
     dismissLabel: t('Dismiss question'),
     dismissTitle: t('Dismiss'),
-    dismissDisabled: busy,
+    dismissDisabled: busy || readOnly,
     footer: footActions ? h(DeepViewActions, { actions: footActions }) : null,
     onFocusCapture: onInteract,
     onPointerDownCapture: onInteract,
@@ -97,12 +106,15 @@ function QuestionView({
     picked,
     onPick: choose,
     busy,
+    keys: !readOnly,
     ownAnswer: ownAnswer
       ? {
           value: own,
           row: inlineOwn ? 'inline' : 'row',
           enterToSend,
           canSubmit,
+          readOnly: busy || readOnly,
+          disabled: readOnly,
           onChange: (value) => {
             onInteract?.()
             setOwn(value)
@@ -523,4 +535,58 @@ export function AnsweredCell({ node }) {
     question,
     answer: answers.find(answer => answer.id === question.id) ?? { selected: [] },
   })))
+}
+
+// Desktop card for an open external root `user_question` wait. Shared by InboxPane
+// and ExternalThreadPane: supports single/multi select plus custom text, hides
+// Dismiss/Skip (so external runs are never stranded), and honors readOnly.
+export function ExternalQuestionCard({
+  question,
+  bot = null,
+  roster = null,
+  actions,
+  inline = false,
+  enterToSend = true,
+  readOnly = false,
+  showOrigin = false,
+  onAnswered = null,
+  onStale = null,
+}) {
+  const { busy, error, run } = useCardAction(async (answer) => {
+    try {
+      await actions.answerExternalQuestion({
+        threadId: question.threadId,
+        waitId: question.waitId,
+        version: question.version,
+        answer,
+      })
+    } catch (failure) {
+      if (failure?.code === 'bot/stale' || failure?.code === 'bot/not-found') {
+        onStale?.()
+      }
+      throw failure
+    }
+    onAnswered?.()
+  }, { readOnly, keepBusyOnSuccess: true })
+  const onAnswer = (answer) => {
+    if (busy || readOnly) return
+    void run(answer)
+  }
+  const extraHeadMeta = showOrigin && question.externalContext
+    ? h(ExternalOriginBadge, { key: 'ext-origin', externalContext: question.externalContext, botId: question.botId ?? bot?.id ?? '', roster })
+    : null
+  return h(QuestionView, {
+    key: `${question.waitId}:${question.version ?? 1}`,
+    question,
+    onAnswer,
+    onDismiss: undefined,
+    busy,
+    readOnly,
+    error,
+    extraHeadMeta,
+    dataAttrs: { 'data-external-question-card': question.waitId },
+    ownAnswer: true,
+    inlineOwn: Boolean(inline),
+    enterToSend,
+  })
 }

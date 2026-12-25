@@ -7447,6 +7447,7 @@ export function install(rt) {
                 stamp(event, {
                   kind: 'question',
                   text: qText,
+                  ...(typeof callId === 'string' && callId !== '' ? { callId } : {}),
                   ...(args?.detail ? { detail: String(args.detail) } : {}),
                   ...(Array.isArray(args?.options) && args.options.length > 0 ? { options: args.options } : {}),
                   time: event.time,
@@ -7546,7 +7547,7 @@ export function install(rt) {
       if (event.type !== 'user/message') continue
       const source = event.data?.source
       if (options.taskView !== true) {
-        if (source?.kind === 'user' || source?.kind === REPLY_KIND || (source?.kind === SOURCE_KIND && source.role === 'continue') || (options.externalView === true && isExternalCallerSource(source))) {
+        if (source?.kind === 'user' || source?.kind === REPLY_KIND || (source?.kind === SOURCE_KIND && source.role === 'continue') || (options.externalView === true && (isExternalCallerSource(source) || (Array.isArray(source?.externalAnswers) && source.externalAnswers.length > 0)))) {
           sawTurnBoundary = true
           turnKind = 'user'
         } else if (turnKind === undefined && isBotRelayTrigger(source)) {
@@ -7604,12 +7605,22 @@ export function install(rt) {
       } else if (options.taskView === true && source?.kind === SOURCE_KIND && source.role === 'task-followup') {
         const body = safeText(stripRelayHeader(textOf(event.data.content)))
         if (body !== '') stamp(event, { kind: 'user', text: body, time: event.time })
+      } else if (options.externalView === true && Array.isArray(source?.externalAnswers) && source.externalAnswers.length > 0) {
+        for (const entry of source.externalAnswers) {
+          const text = safeText(String(entry?.text ?? '').trim())
+          const answeredBy = entry?.answeredBy === 'desktop' || entry?.answeredBy === 'external' ? entry.answeredBy : undefined
+          if (text !== '') {
+            stamp(event, { kind: 'user', text, ...(answeredBy ? { answeredBy } : {}), time: event.time })
+          }
+        }
       } else if (options.externalView === true && isExternalCallerSource(source)) {
         const content = Array.isArray(event.data.content) ? event.data.content : []
-        const text = safeText(textOf(content))
+        const rawText = safeText(textOf(content))
+        const text = source.role === 'answer' ? rawText.replace(/^\[Answer(?: · wait [^\]]+)?\]\r?\n/, '') : rawText
         const images = content.filter(block => block?.type === 'image').length
+        const answeredBy = source.answeredBy === 'desktop' || source.answeredBy === 'external' ? source.answeredBy : undefined
         if (text !== '' || images > 0) {
-          stamp(event, { kind: 'user', text, ...(images > 0 ? { images } : {}), time: event.time })
+          stamp(event, { kind: 'user', text, ...(images > 0 ? { images } : {}), ...(answeredBy ? { answeredBy } : {}), time: event.time })
         }
       } else if (options.taskView === true && source?.kind === SOURCE_KIND && source.role === 'request') {
         const body = safeText(stripRelayHeader(textOf(event.data.content)))

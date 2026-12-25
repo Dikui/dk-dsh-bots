@@ -1,5 +1,5 @@
 // Client channel: the team view the browser renders, and the POST /api/bot endpoints.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installSide } from './side.js'
 import { partsRoutes, questionReply, viewReply } from './parts.js'
@@ -15,6 +15,7 @@ import { createChannelRegistry } from './channel-registry.js'
 import { diagnosticsRoutes } from './diagnostics.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
 import { inboxRoutes } from './inbox.js'
+import { dispatchExternalQuestionAnswer } from './coordination-db.js'
 import { botAccessRoutes } from './bot-access-policy.js'
 import { teamAvailabilityRoutes } from './team-availability.js'
 import { publicConfigProposal } from './tools.js'
@@ -168,6 +169,7 @@ const OWNER_ENDPOINTS = new Set([
   ...EDGE_ADMIN_ROUTES.map(([endpoint]) => endpoint),
   'external-threads-list',
   'external-thread-messages',
+  'external-thread-answer-question',
 ])
 
 function requiresOwnerRoute(endpoint, payload) {
@@ -758,20 +760,52 @@ export function install(rt) {
       && p.accessItems.some(item => item?.state === 'pending')
   }
 
-  const deriveExternalThreadUiStatus = (entry, { hasThreadApproval = false, hasThreadCfg = false } = {}) => {
+  const loadExternalRootRuntimeMap = () => {
+    const map = new Map()
+    const extSessions = state.externalSessions
+    if (!extSessions || typeof extSessions !== 'object') return map
+    const db = existingCoord()
+    if (!db || db.isClosed?.()) return map
+    for (const entry of Object.values(extSessions)) {
+      if (!entry || (entry.role ?? 'root') !== 'root') continue
+      if (typeof entry.threadId !== 'string' || entry.threadId === '' || !rt.botOf?.(entry.botId)) continue
+      let work = null
+      let openWaits = []
+      try {
+        if (entry.rootWorkId && typeof db.getWork === 'function') {
+          work = db.getWork(entry.rootWorkId) ?? null
+        }
+        if (work && typeof db.listWaits === 'function') {
+          openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
+        }
+      } catch {
+        work = null
+        openWaits = []
+      }
+      map.set(entry.threadId, { work, openWaits })
+    }
+    return map
+  }
+
+  const deriveExternalThreadUiStatus = (entry, { hasThreadApproval = false, hasThreadCfg = false, cached } = {}) => {
     let work = null
     let openWaits = []
-    try {
-      const db = existingCoord()
-      if (db && entry.rootWorkId && typeof db.getWork === 'function') {
-        work = db.getWork(entry.rootWorkId) ?? null
+    if (cached !== undefined) {
+      work = cached?.work ?? null
+      openWaits = Array.isArray(cached?.openWaits) ? cached.openWaits : []
+    } else {
+      try {
+        const db = existingCoord()
+        if (db && entry.rootWorkId && typeof db.getWork === 'function') {
+          work = db.getWork(entry.rootWorkId) ?? null
+        }
+        if (work && db && typeof db.listWaits === 'function') {
+          openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
+        }
+      } catch {
+        work = null
+        openWaits = []
       }
-      if (work && db && typeof db.listWaits === 'function') {
-        openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
-      }
-    } catch {
-      work = null
-      openWaits = []
     }
     const turnLive = Boolean(entry.sessionId && rt.live?.get?.(entry.sessionId)?.turn !== undefined)
     if (!work) return hasThreadApproval || hasThreadCfg ? 'waiting_approval' : (turnLive ? 'running' : '')
@@ -790,7 +824,7 @@ export function install(rt) {
     return 'queued'
   }
 
-  const buildExternalThreadsLive = (approvals) => {
+  const buildExternalThreadsLive = (approvals, extMap = null) => {
     const extSessions = state.externalSessions
     if (!extSessions || typeof extSessions !== 'object') return []
     const pendingApprovals = Array.isArray(approvals) ? approvals : []
@@ -803,14 +837,19 @@ export function install(rt) {
         .map(s => s?.sessionId)
         .filter(sid => typeof sid === 'string' && sid !== '' && sid !== entry.sessionId)
       const uniqueSegs = [...new Set(segIds)]
+      const cached = extMap?.get(entry.threadId)
       let work = null
-      try {
-        const db = existingCoord()
-        if (db && entry.rootWorkId && typeof db.getWork === 'function') {
-          work = db.getWork(entry.rootWorkId) ?? null
+      if (extMap) {
+        work = cached?.work ?? null
+      } else {
+        try {
+          const db = existingCoord()
+          if (db && entry.rootWorkId && typeof db.getWork === 'function') {
+            work = db.getWork(entry.rootWorkId) ?? null
+          }
+        } catch {
+          work = null
         }
-      } catch {
-        work = null
       }
       const hasThreadApproval = pendingApprovals.some(a => a
         && a.answerable !== false
@@ -819,7 +858,7 @@ export function install(rt) {
         && !a.externalContext.isSubDelegation
         && a.externalContext.threadId === entry.threadId)
       const hasThreadCfg = (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId, nowMs))
-      const status = deriveExternalThreadUiStatus(entry, { hasThreadApproval, hasThreadCfg })
+      const status = deriveExternalThreadUiStatus(entry, { hasThreadApproval, hasThreadCfg, ...(extMap ? { cached: cached ?? { work: null, openWaits: [] } } : {}) })
       out.push({
         threadId: entry.threadId,
         botId: entry.botId,
@@ -868,13 +907,16 @@ export function install(rt) {
 
   const live = () => {
     const approvals = rt.approvalsView()
+    const extMap = loadExternalRootRuntimeMap()
+    const externalQuestions = rt.externalQuestionsView?.(extMap) ?? {}
     const paused = rt.pausedWorksView?.() ?? []
     return readOnlyLiveOverlay({
       secretStore: rt.secretStoreStatus(),
       secrets: rt.secretsView(),
       activity: rt.activityView(),
       work: { bots: rt.workView(), rooms: rt.roomWorkView(), delegations: rt.roomDelegationsView?.() ?? {}, activeRooms: Object.values(state.rooms ?? {}).filter(room => rt.roomActive?.(room.id) === true).map(room => room.id), approvals, waiting: rt.waitingView?.() ?? {}, paused, turns: rt.turnsView?.() ?? {}, steered: rt.steeredView?.() ?? {}, canBackground: rt.canBackgroundView?.() ?? {} },
-      externalThreads: buildExternalThreadsLive(approvals),
+      externalThreads: buildExternalThreadsLive(approvals, extMap),
+      externalQuestions,
       sessionOwners: buildSessionOwnersLive(),
       memoryNews: rt.memoryNews?.() ?? {},
       memoryReviews: rt.memoryReviews?.() ?? 0,
@@ -888,7 +930,7 @@ export function install(rt) {
       readOnly: rt.readOnly() ?? null,
       // Everything across the team that waits on the user (inbox.js): one list for the
       // sidebar, the inbox page, the phone and notifications.
-      inbox: rt.inboxView?.({ approvals }) ?? null,
+      inbox: rt.inboxView?.({ approvals, externalQuestions }) ?? null,
       // Whether DSH's speech-to-text controller (Voice Input plugin) is active on this host.
       speech: Boolean(ctx.get?.('speechController')),
       // Pending DSH user-questions & plan-review requests (Classic sessions & own-window fallback).
@@ -1559,6 +1601,77 @@ export function install(rt) {
           olderCursor: res?.olderCursor ?? null,
           hasOlder: Boolean(res?.hasOlder),
           running: Boolean(res?.running),
+        }
+      },
+    },
+    'external-thread-answer-question': {
+      readOnly: false,
+      handler: async ({ body }) => {
+        await rt.load()
+        const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : ''
+        const waitId = typeof body?.waitId === 'string' ? body.waitId.trim() : ''
+        if (!threadId || !waitId) throw invalid('Nothing to send')
+        const entry = rt.own(state.externalSessions, threadId)
+        if (!entry || (entry.role ?? 'root') !== 'root' || entry.archivedAt != null || !rt.botOf?.(entry.botId)) {
+          throw Object.assign(new Error('External thread not found'), { code: 'bot/not-found', status: 404 })
+        }
+        const db = rt.coordDb
+        if (!db || db.readonly || db.isClosed?.() || typeof db.answerExternalQuestionWait !== 'function') {
+          throw Object.assign(new Error('Coordination database is unavailable'), { code: 'bot/unavailable', status: 503 })
+        }
+        const work = entry.rootWorkId ? db.getWork?.(entry.rootWorkId) : undefined
+        const wait = db.getWait?.(waitId)
+        if (!work || work.originKind !== 'external' || !wait || wait.workId !== entry.rootWorkId || wait.kind !== 'user_question') {
+          throw Object.assign(new Error('This question is no longer open'), { code: 'bot/stale', status: 409 })
+        }
+        let answerText = ''
+        if (typeof body?.answer === 'string') {
+          answerText = body.answer.trim()
+        } else if (body?.answer && typeof body.answer === 'object') {
+          const labels = new Set(
+            (Array.isArray(wait.meta?.options) ? wait.meta.options : [])
+              .map(opt => (typeof opt === 'string' ? opt : opt?.label))
+              .filter(label => typeof label === 'string' && label.trim() !== '')
+              .map(label => label.trim()),
+          )
+          const picked = (Array.isArray(body.answer.selected) ? body.answer.selected : [])
+            .filter(label => typeof label === 'string')
+            .map(label => label.trim())
+            .filter(label => label !== '' && (labels.size === 0 || labels.has(label)))
+          const selected = wait.meta?.multiSelect === true ? [...new Set(picked)] : picked.slice(0, 1)
+          const custom = typeof body.answer.custom === 'string' ? body.answer.custom.trim() : ''
+          answerText = [...selected, ...(custom !== '' ? [custom] : [])].join('\n').trim()
+        }
+        if (answerText === '') throw invalid('Nothing to send')
+        const runId = work.externalRunId ?? work.meta?.external?.runId ?? null
+        const opId = `desktop:${randomUUID()}`
+        const payloadDigest = createHash('sha256')
+          .update(JSON.stringify({ answeredBy: 'desktop', threadId, waitId, version: body?.version ?? null, answer: answerText }))
+          .digest('hex')
+        let outcome
+        try {
+          outcome = dispatchExternalQuestionAnswer(rt, db, {
+            runId,
+            rootWorkId: entry.rootWorkId,
+            waitId,
+            ...(Number.isInteger(body?.version) ? { version: body.version } : {}),
+            answeredBy: 'desktop',
+            answer: answerText,
+            opId,
+            payloadDigest,
+          })
+        } catch (err) {
+          const code = String(err?.code ?? '')
+          if (err?.status === 409 || code === 'coordination/conflict' || code === 'coordination/work_stopping' || code === 'coordination/not_found') {
+            throw Object.assign(new Error('This question is no longer open'), { code: 'bot/stale', status: 409 })
+          }
+          throw err
+        }
+        return {
+          ok: true,
+          threadId,
+          waitId,
+          status: outcome.snapshot?.status ?? 'queued',
         }
       },
     },

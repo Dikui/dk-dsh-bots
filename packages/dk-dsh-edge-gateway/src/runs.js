@@ -746,6 +746,9 @@ export function createRunCoordinator({
         error: err?.code ?? 'edge/answer-failed',
         message: err?.message ?? 'Failed to submit answer.',
       }
+      if (isConflict) {
+        void catchUpRun(run.runId)
+      }
       if (cleanIdem) {
         try {
           assertLease('settle-answer-error')

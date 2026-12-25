@@ -584,4 +584,49 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   assert.equal(reconciledList.threads.some(thr => thr.threadId === ghostThr2.threadId), false)
   assert.equal(gw.store.getThread(ghostThr2.threadId).archivedAt != null, true)
   assert.equal(gw.store.hasGrant('alice', 'b_ghost_rec'), false)
+
+  // 15. External answer_input hitting 409 conflict (e.g. desktop answered first) triggers catch-up snapshot sync.
+  const raceThr = gw.store.createThread({ threadId: 'thr_race', userId: 'alice', botId: 'b1', threadKey: 'race' })
+  gw.store.createRunAtomic({
+    userId: 'alice',
+    run: {
+      runId: 'run_race',
+      botId: 'b1',
+      botName: 'Researcher',
+      threadId: raceThr.threadId,
+      rootWorkId: 'w_ext_run_race',
+      requestId: 'ext:thr_race:w_ext_run_race',
+      status: 'needs_input',
+      stateVersion: 2,
+      needsInput: { waitId: 'wt_race', version: 1, question: 'Proceed?' },
+    },
+  })
+  const origAnswerFn = fake.backend.answerExternalQuestion
+  fake.backend.answerExternalQuestion = async () => {
+    fake.snapshots.set('run_race', {
+      runId: 'run_race',
+      rootWorkId: 'w_ext_run_race',
+      status: 'running',
+      stateVersion: 3,
+      needsInput: null,
+    })
+    throw Object.assign(new Error('Question wait is already answered'), { status: 409, code: 'coordination/conflict' })
+  }
+  const raceRes = await rpc(base, tokObj.token, {
+    jsonrpc: '2.0',
+    id: 16,
+    method: 'tools/call',
+    params: {
+      name: 'answer_input',
+      arguments: { run_id: 'run_race', wait_id: 'wt_race', version: 1, answer: 'late' },
+    },
+  })
+  fake.backend.answerExternalQuestion = origAnswerFn
+  assert.equal(raceRes.json.result.isError, true)
+  assert.equal(raceRes.json.result.structuredContent.code, 409)
+  await new Promise(r => setTimeout(r, 30))
+  const syncedRace = gw.store.getRun('run_race')
+  assert.equal(syncedRace.status, 'running')
+  assert.equal(syncedRace.stateVersion, 3)
+  assert.equal(syncedRace.needsInput, null)
 })

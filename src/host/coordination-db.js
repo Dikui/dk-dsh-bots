@@ -2403,11 +2403,16 @@ export function openCoordinationDb({
         effectiveMeta = { ...(meta && typeof meta === 'object' ? meta : {}), version: maxVersion + 1 }
       }
       stmt.insertWait.run(id, workId, kind, targetId, toSql(targetWorkId), required ? 1 : 0, toJson(effectiveMeta), ts, ts)
+      let synced
       if (work.origin_kind === 'external') {
         if (required) invalidateExternalReplyCandidateInternal(work, ts)
-        syncExternalRootVersionInternal(work.root_work_id ?? work.work_id, ts)
+        synced = syncExternalRootVersionInternal(work.root_work_id ?? work.work_id, ts)
       }
-      return { wait: mapWait(stmt.getWait.get(id)), created: true }
+      return {
+        wait: mapWait(stmt.getWait.get(id)),
+        created: true,
+        ...(synced?.snapshot ? { snapshot: synced.snapshot } : {}),
+      }
     })
   }
 
@@ -6340,25 +6345,37 @@ export function openCoordinationDb({
     waitId,
     version,
     callerId,
+    answeredBy = 'external',
     answer,
     opId,
     payloadDigest,
   }) {
-    nonEmptyString(runId, 'runId')
+    const isDesktop = answeredBy === 'desktop'
+    if (!isDesktop) {
+      nonEmptyString(runId, 'runId')
+      nonEmptyString(callerId, 'callerId')
+    }
     nonEmptyString(rootWorkId, 'rootWorkId')
     nonEmptyString(waitId, 'waitId')
-    nonEmptyString(callerId, 'callerId')
     nonEmptyString(opId, 'opId')
     nonEmptyString(payloadDigest, 'payloadDigest')
     return transaction(() => {
       const root = stmt.getWork.get(rootWorkId)
-      if (!root || root.origin_kind !== 'external' || root.work_id !== root.root_work_id || root.external_run_id !== runId) {
+      if (!root || root.origin_kind !== 'external' || root.work_id !== root.root_work_id) {
+        throw new CoordinationError('coordination/not_found', `External run ${runId ?? rootWorkId} (${rootWorkId}) not found`)
+      }
+      if (!isDesktop && root.external_run_id !== runId) {
+        throw new CoordinationError('coordination/not_found', `External run ${runId} (${rootWorkId}) not found`)
+      }
+      if (isDesktop && root.external_run_id !== null && runId !== undefined && runId !== null && root.external_run_id !== runId) {
         throw new CoordinationError('coordination/not_found', `External run ${runId} (${rootWorkId}) not found`)
       }
       const rootMeta = fromJson(root.meta_json) ?? {}
-      if (rootMeta.external?.callerId !== callerId) {
+      if (!isDesktop && rootMeta.external?.callerId !== callerId) {
         throw new CoordinationError('coordination/forbidden', 'Caller does not own this external run', { status: 403 })
       }
+      const effectiveCallerId = isDesktop ? (rootMeta.external?.callerId ?? callerId ?? null) : callerId
+      const effectiveAnsweredBy = isDesktop ? 'desktop' : 'external'
       const wait = stmt.getWait.get(waitId)
       if (!wait || wait.work_id !== rootWorkId || wait.kind !== 'user_question') {
         throw new CoordinationError('coordination/not_found', `Question wait ${waitId} not found`)
@@ -6395,7 +6412,8 @@ export function openCoordinationDb({
         opId,
         payloadDigest,
         answer,
-        callerId,
+        callerId: effectiveCallerId,
+        answeredBy: effectiveAnsweredBy,
         version: expectedVersion,
         answeredAt: ts,
       }
@@ -6410,6 +6428,7 @@ export function openCoordinationDb({
         bodyPreview: textAnswer.slice(0, 400),
         payload: {
           role: 'answer',
+          answeredBy: effectiveAnsweredBy,
           waitId,
           version: expectedVersion,
           opId,
@@ -6901,4 +6920,18 @@ export function install(rt) {
   }, 'ds-bot: coordination db')
 
   Object.assign(rt, { refreshCoordDb, hasExistingCoordDb, existingCoordDb, coordDbError })
+}
+
+export function dispatchExternalQuestionAnswer(rt, db, params) {
+  const res = db.answerExternalQuestionWait(params)
+  if ((res?.workWoken === true || (res?.ok === true && res?.replayed !== true && res?.work?.status === 'queued')) && typeof rt.kickScheduler === 'function') {
+    void Promise.resolve(rt.kickScheduler({ workId: params.rootWorkId })).catch(() => {})
+  }
+  const tr = db.evaluateExternalRootTransition?.(params.rootWorkId)
+  const snap = tr?.changed === true && tr.snapshot
+    ? tr.snapshot
+    : (res?.ok === true && res?.replayed !== true ? res?.snapshot : null)
+  if (snap) rt.emitExternalRunChanged?.(snap)
+  rt.inboxChanged?.()
+  return { res, snapshot: snap ?? res?.snapshot ?? null }
 }

@@ -87,6 +87,87 @@ export function install(rt) {
     ...(typeof sessionId === 'string' ? { sessionId } : {}),
   })
 
+  const existingCoord = () => (typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : (rt.coordDb && !rt.coordDb.isClosed?.() ? rt.coordDb : null))
+
+  // Active external root `user_question` waits projected as desktop-answerable cards,
+  // keyed by `threadId`. Compatible with read-only windows via `existingCoordDb()`.
+  function externalQuestionsView(precomputedExternalState = null) {
+    const db = precomputedExternalState ? null : existingCoord()
+    if (!precomputedExternalState && (!db || db.isClosed?.() || typeof db.getWork !== 'function' || typeof db.listWaits !== 'function')) return {}
+    const out = {}
+    for (const entry of Object.values(state.externalSessions ?? {})) {
+      if (!entry || (entry.role ?? 'root') !== 'root' || entry.archivedAt != null) continue
+      const threadId = typeof entry.threadId === 'string' ? entry.threadId.trim() : ''
+      const rootWorkId = typeof entry.rootWorkId === 'string' ? entry.rootWorkId.trim() : ''
+      if (!threadId || !rootWorkId || rt.botOf?.(entry.botId) === undefined) continue
+      let work
+      let openWaits
+      try {
+        if (precomputedExternalState) {
+          const cached = precomputedExternalState.get(threadId)
+          if (!cached) continue
+          work = cached.work
+          if (!work || work.originKind !== 'external' || ['stopping', 'done', 'failed', 'stopped', 'paused', 'needs_verification'].includes(work.status)) continue
+          openWaits = (Array.isArray(cached.openWaits) ? cached.openWaits : []).filter(item => item?.kind === 'user_question' && (item.status === undefined || item.status === 'open'))
+        } else {
+          work = db.getWork(rootWorkId)
+          if (!work || work.originKind !== 'external' || ['stopping', 'done', 'failed', 'stopped', 'paused', 'needs_verification'].includes(work.status)) continue
+          openWaits = db.listWaits({ workId: rootWorkId, kind: 'user_question', status: 'open', limit: 10 }) ?? []
+        }
+      } catch {
+        continue
+      }
+      const w = openWaits.find((item) => {
+        if (!item || typeof item.waitId !== 'string' || item.waitId.trim() === '') return false
+        const meta = item.meta && typeof item.meta === 'object' ? item.meta : {}
+        const q = typeof meta.question === 'string' ? meta.question.trim() : (typeof meta.prompt === 'string' ? meta.prompt.trim() : '')
+        return q !== ''
+      })
+      if (!w) continue
+      const meta = w.meta && typeof w.meta === 'object' ? w.meta : {}
+      const question = (typeof meta.question === 'string' ? meta.question.trim() : String(meta.prompt ?? '').trim())
+      const detail = typeof meta.detail === 'string' && meta.detail.trim() !== '' ? meta.detail.trim() : undefined
+      const options = (Array.isArray(meta.options) ? meta.options : [])
+        .map(opt => (typeof opt === 'string' ? { label: opt } : opt ?? {}))
+        .map(opt => ({
+          label: String(opt.label ?? '').trim(),
+          ...(typeof opt.description === 'string' && opt.description.trim() !== '' ? { description: opt.description.trim() } : {}),
+        }))
+        .filter(opt => opt.label !== '')
+      const runId = work.externalRunId ?? work.meta?.external?.runId ?? null
+      const sessionId = (typeof meta.sessionId === 'string' && meta.sessionId !== '' ? meta.sessionId : null)
+        || (typeof entry.sessionId === 'string' && entry.sessionId !== '' ? entry.sessionId : null)
+      out[threadId] = {
+        id: String(meta.questionId ?? w.waitId),
+        waitId: w.waitId,
+        version: Number.isInteger(meta.version) ? meta.version : 1,
+        runId,
+        rootWorkId,
+        threadId,
+        botId: entry.botId,
+        sessionId,
+        ...(typeof meta.callId === 'string' && meta.callId !== '' ? { callId: meta.callId } : {}),
+        question,
+        ...(detail !== undefined ? { detail } : {}),
+        options,
+        multiSelect: meta.multiSelect === true,
+        allowCustom: true,
+        askedAt: time(w.createdAt ?? work.updatedAt ?? entry.updatedAt),
+        externalContext: {
+          threadId,
+          threadKey: entry.threadKey ?? '',
+          callerId: entry.callerId ?? '',
+          callerName: entry.callerName ?? work.meta?.callerName ?? entry.callerId ?? '',
+          rootBotId: entry.botId,
+          rootWorkId,
+          ...(runId ? { runId } : {}),
+          isSubDelegation: false,
+        },
+      }
+    }
+    return out
+  }
+
   function collect(precomputed) {
     const items = []
     const add = (kind, ref, at, place, extra = {}) => {
@@ -120,11 +201,22 @@ export function install(rt) {
       })
     }
 
-    // Question and view cards, by the Session they were asked in.
+    // Question and view cards, by the Session they were asked in, plus open external
+    // root `user_question` waits so the desktop can always triage and answer them.
     for (const [sessionId, card] of Object.entries(state.questions ?? {})) {
       if (card?.id === undefined || archived(sessionId)) continue
       const owner = ownerOf(sessionId)
       add('question', card.id, card.askedAt, { ...owner, sessionId }, { text: clip(card.question), ...task(owner) })
+    }
+    const externalQuestions = precomputed?.externalQuestions ?? externalQuestionsView()
+    for (const card of Object.values(externalQuestions)) {
+      add('question', card.waitId, card.askedAt, {
+        botId: card.botId,
+        ...(typeof card.sessionId === 'string' && card.sessionId !== '' ? { sessionId: card.sessionId } : {}),
+      }, {
+        text: clip(card.question),
+        externalContext: card.externalContext,
+      })
     }
     for (const [sessionId, card] of Object.entries(state.views ?? {})) {
       if (card?.id === undefined || archived(sessionId)) continue
@@ -299,13 +391,15 @@ export function install(rt) {
   // browser hold. Computer asks/holds and learning proposals call inboxChanged themselves.
   const offSaved = rt.onSaved?.(() => refresh({ live: false }))
   const offApproval = rt.onApproval?.(() => refresh())
+  const offExternal = rt.onExternalRunChanged?.(() => refresh())
   rt.ctx.effect?.(() => () => {
     offSaved?.()
     offApproval?.()
+    offExternal?.()
     listeners.clear()
     changeListeners.clear()
     sources.clear()
   }, 'ds-bot: inbox')
 
-  Object.assign(rt, { inboxView, inboxChanged: () => refresh(), onInboxAdded, onInboxChanged, addInboxSource })
+  Object.assign(rt, { inboxView, externalQuestionsView, inboxChanged: () => refresh(), onInboxAdded, onInboxChanged, addInboxSource })
 }

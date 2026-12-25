@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
+import { dispatchExternalQuestionAnswer } from './coordination-db.js'
 import { createBotPluginLayer } from './bot-plugins.js'
 import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
 import { effectiveGrantIds, pendingLegacyGrantIds } from './grant-records.js'
@@ -220,6 +221,8 @@ function normalizePartItems(partSessionId, rawItems, { includeQuestions = false 
       ...(imageCount > 0 ? { imageCount } : {}),
       ...(detail !== undefined ? { detail } : {}),
       ...(options.length > 0 ? { options } : {}),
+      ...(item.kind === 'question' && typeof item.callId === 'string' && item.callId !== '' ? { callId: item.callId } : {}),
+      ...(item.kind === 'user' && (item.answeredBy === 'desktop' || item.answeredBy === 'external') ? { answeredBy: item.answeredBy } : {}),
       ...(typeof item.requestId === 'string' && item.requestId !== '' ? { requestId: item.requestId } : {}),
     })
   }
@@ -784,12 +787,7 @@ export function createRtBackend(rt) {
     if (!db || db.readonly || db.isClosed?.() || typeof db.answerExternalQuestionWait !== 'function') {
       throw backendError('Coordination database is unavailable', 'bot/unavailable', 503)
     }
-    const res = db.answerExternalQuestionWait({ runId, rootWorkId, waitId, version, callerId, answer, opId, payloadDigest })
-    if ((res?.workWoken === true || (res?.ok === true && res?.replayed !== true && res?.work?.status === 'queued')) && typeof rt.kickScheduler === 'function') {
-      void Promise.resolve(rt.kickScheduler({ workId: rootWorkId })).catch(() => {})
-    }
-    const tr = db.evaluateExternalRootTransition?.(rootWorkId)
-    if (tr?.changed === true && tr.snapshot) rt.emitExternalRunChanged?.(tr.snapshot)
+    const { res } = dispatchExternalQuestionAnswer(rt, db, { runId, rootWorkId, waitId, version, callerId, answer, opId, payloadDigest })
     return res
   }
 

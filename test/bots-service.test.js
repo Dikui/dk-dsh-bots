@@ -1012,6 +1012,20 @@ test('bots-service v2 facade exposes lease transitions by (access, epoch, serial
   assert.equal(ansOk.ok, true)
   assert.equal(runEvents.some(ev => ev.type === 'external.run.changed' && ev.runId === 'r1' && ev.stateVersion === 4), true)
 
+  // Fallback emission from res.snapshot when evaluateExternalRootTransition reports changed: false
+  runEvents.length = 0
+  rt.coordDb.answerExternalQuestionWait = ({ rootWorkId }) => ({
+    ok: true,
+    replayed: false,
+    wait: { waitId: 'wt_q_2' },
+    work: { workId: rootWorkId, status: 'queued' },
+    snapshot: { runId: 'r1', rootWorkId, stateVersion: 5, status: 'queued' },
+  })
+  rt.coordDb.evaluateExternalRootTransition = () => ({ changed: false })
+  const ansFallback = await backend.answerExternalQuestion({ runId: 'r1', rootWorkId: 'w_ext_r1', waitId: 'wt_q_2', version: 2, callerId: 'alice', answer: 'ok', opId: 'op-fallback', payloadDigest: 'd3' })
+  assert.equal(ansFallback.ok, true)
+  assert.equal(runEvents.some(ev => ev.type === 'external.run.changed' && ev.runId === 'r1' && ev.stateVersion === 5), true)
+
   backend.dispose()
 })
 
@@ -1190,4 +1204,100 @@ test('listMessagesAfter passes externalView and real displayItems projects exter
   assert.equal(extItems.some(item => item.kind === 'user' && item.text === '[keep brackets] Reply PONG'), true)
   assert.equal(extItems.some(item => item.kind === 'bot' && item.text === 'PONG'), true)
   assert.equal(extItems.some(item => item.kind === 'user' && item.text.includes('internal sub-bot reply')), false)
+
+  // External view with includeQuestions preserves callId on question items, strips [Answer · wait ...] prefix, and keeps answeredBy
+  const qAndAnsEvents = [
+    { seq: 10, type: 'tool/call', time: 300, data: { name: 'ask_user', callId: 'call_ext_q1', arguments: { question: 'Save?', options: [{ label: 'Yes' }] } } },
+    {
+      seq: 11,
+      type: 'user/message',
+      time: 400,
+      data: {
+        content: [{ type: 'text', text: '[Answer · wait wt_q_9]\nYes' }],
+        source: { kind: 'bot', form: 'relay', role: 'answer', answeredBy: 'desktop', coordWorkId: 'w_ext_r1' },
+      },
+    },
+  ]
+  const qAndAnsItems = realRt.displayItems(partId, qAndAnsEvents, undefined, undefined, { externalView: true, includeQuestions: true })
+  assert.equal(qAndAnsItems.find(item => item.kind === 'question')?.callId, 'call_ext_q1')
+  const deskAns = qAndAnsItems.find(item => item.kind === 'user')
+  assert.equal(deskAns?.text, 'Yes')
+  assert.equal(deskAns?.answeredBy, 'desktop')
+
+  // normalizePartItems (through listMessagesAfter) preserves callId on question and answeredBy on user
+  const metaRt = {
+    ctx: {
+      on: () => () => {},
+      sessionController: {
+        page: async () => ({
+          hasMore: false,
+          records: [
+            { event: { seq: 1, type: 'turn/start', data: { turn: 1 } } },
+            { event: qAndAnsEvents[0] },
+            { event: qAndAnsEvents[1] },
+          ],
+        }),
+      },
+    },
+    state: {
+      revision: 1,
+      mainBotIds: [],
+      bots: { ext1: { id: 'ext1', name: 'Ext', externalAccess: true } },
+      externalSessions: { thr_meta: { threadId: 'thr_meta', botId: 'ext1', sessionId: partId, segments: [] } },
+      exchangeTurns: {},
+    },
+    load: async () => {},
+    botOf: id => metaRt.state.bots[id],
+    resolveLiveAgent: async () => undefined,
+    displayItems: (_sid, evs, _session, _seedTurn, opts) => realRt.displayItems(_sid, evs, _session, _seedTurn, opts),
+  }
+  const metaBackend = createRtBackend(metaRt)
+  const metaPage = await metaBackend.listMessagesAfter('ext1', { threadId: 'thr_meta', includeQuestions: true, limit: 20 })
+  assert.equal(metaPage.items.find(item => item.kind === 'question')?.callId, 'call_ext_q1')
+  assert.equal(metaPage.items.find(item => item.kind === 'user')?.answeredBy, 'desktop')
+  assert.equal(metaPage.items.find(item => item.kind === 'user')?.text, 'Yes')
+
+  // Mixed inbox batching: source.externalAnswers isolates desktop answer from sub-Bot result regardless of order
+  const mixedResultThenAnswer = [
+    {
+      seq: 20,
+      type: 'user/message',
+      time: 500,
+      data: {
+        content: [{ type: 'text', text: '[Result for call c1]\ninternal sub output\n\n[Answer · wait wt_q_mix]\nYes' }],
+        source: {
+          kind: 'bot',
+          form: 'relay',
+          role: 'answer',
+          answeredBy: 'desktop',
+          externalAnswers: [{ text: 'Yes', answeredBy: 'desktop' }],
+          coordWorkId: 'w_ext_r1',
+        },
+      },
+    },
+  ]
+  const mixed1 = realRt.displayItems(partId, mixedResultThenAnswer, undefined, undefined, { externalView: true })
+  assert.deepEqual(mixed1.filter(i => i.kind === 'user').map(i => ({ text: i.text, answeredBy: i.answeredBy })), [{ text: 'Yes', answeredBy: 'desktop' }])
+
+  const mixedAnswerThenResult = [
+    {
+      seq: 21,
+      type: 'user/message',
+      time: 600,
+      data: {
+        content: [{ type: 'text', text: '[Answer · wait wt_q_mix]\nYes\n\n[Result for call c1]\ninternal sub output' }],
+        source: {
+          kind: 'bot',
+          form: 'relay',
+          role: 'reply',
+          senderSessionId: 'sub1',
+          externalAnswers: [{ text: 'Yes', answeredBy: 'desktop' }],
+          coordWorkId: 'w_ext_r1',
+        },
+      },
+    },
+  ]
+  const mixed2 = realRt.displayItems(partId, mixedAnswerThenResult, undefined, undefined, { externalView: true })
+  assert.deepEqual(mixed2.filter(i => i.kind === 'user').map(i => ({ text: i.text, answeredBy: i.answeredBy })), [{ text: 'Yes', answeredBy: 'desktop' }])
+  metaBackend.dispose()
 })

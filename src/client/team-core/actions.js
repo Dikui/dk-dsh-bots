@@ -252,6 +252,20 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       ...(Number.isInteger(limit) ? { limit } : {}),
       ...(includeTools === true ? { includeTools: true } : {}),
     }),
+    answerExternalQuestion: ({ threadId, waitId, version, answer }) => call('external-thread-answer-question', {
+      threadId,
+      waitId,
+      ...(Number.isInteger(version) ? { version } : {}),
+      answer,
+    }).then(
+      async (value) => { await after(Promise.resolve()).catch(() => {}); return value },
+      async (failure) => {
+        if (failure?.code === 'bot/stale' || failure?.code === 'bot/not-found') {
+          await after(Promise.resolve()).catch(() => {})
+        }
+        throw failure
+      },
+    ),
     readTask: (botId, taskId, cursor, steps = false) => call('bot-task-read', { botId, taskId, ...(cursor ? { cursor } : {}), ...(steps ? { steps: true } : {}) }),
     moveToBackground: (botId, sessionId, expectedTurn) => after(call('bot-move-to-background', {
       botId,
