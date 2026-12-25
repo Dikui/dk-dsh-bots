@@ -6,40 +6,108 @@ import { join } from 'node:path'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { workerRoutes, privateWorkerTool } from '../src/host/workers.js'
+import { createRtBackend } from '../src/host/bots-service.js'
 
 const snapshot = id => ({ items: [{ id: `item-${id}` }], workers: [], runs: [] })
 
-test('HTTP local-desktop routes require verified DSH marker and reject spoofed same-origin, cookie, proxy, and remote requests', async t => {
+const mainTeam = () => ({
+  version: 1,
+  bots: { a: { id: 'a', name: 'Owner', sessionId: 'a', createdAt: 1 } },
+  rooms: {},
+  mainBotIds: ['a'],
+})
+
+// Minimal DSH host surface for create/update Bot: the plugin context reports as
+// active and sessionController can create and resolve Agents (as create-bot.test.js).
+function botHost(preset = 'workspace-write') {
+  let sessionCount = 0
+  const agents = new Map()
+  const ctx = fakeContext({
+    services: {
+      permissionPresets: {
+        catalog: () => ({ options: [], defaultPreset: preset }),
+        resolve: name => ({ sandbox: name, approval: 'ask' }),
+        current: () => preset,
+        set: () => {},
+      },
+    },
+  })
+  ctx.fiber = { uid: 1 }
+  Object.assign(ctx, {
+    llm: {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async () => ({}),
+    },
+    workspaceRegistry: {
+      get: () => undefined,
+      resolveByPath: async () => undefined,
+      create: async () => { throw new Error('workspace creation is not expected') },
+      archiveSession: async () => {},
+    },
+    sessionController: {
+      create: async () => ({ sessionId: `s${++sessionCount}` }),
+      resolveAgent: async sessionId => {
+        let agent = agents.get(sessionId)
+        if (!agent) {
+          agent = {
+            model: { current: () => undefined, select: () => {} },
+            session: { id: sessionId },
+            inbox: { nextStep: [], nextTurn: [] },
+            followup: () => {},
+            inject: () => {},
+          }
+          agents.set(sessionId, agent)
+        }
+        return { agent }
+      },
+    },
+    sessionTitle: { rename: async () => {} },
+    sessions: { flush: async () => {} },
+  })
+  return ctx
+}
+
+// Request helper for the exact Fetch route. DSH admits trusted Origin + Owner
+// before dispatching the callback, so a callback invocation is already an
+// authenticated Owner request. Worker endpoints are the only ones that also need
+// the Host-verified local desktop marker simulated by `desktopVerified`.
+function fetchCall(route, endpoint, payload, { headers = {}, desktopVerified = false, url = 'http://dsh.internal/api/bot' } = {}) {
+  const req = new Request(url, {
+    method: 'POST',
+    headers: {
+      host: '127.0.0.1:7000',
+      ...(desktopVerified ? { 'x-desktop-verified': 'yes' } : {}),
+      'content-type': 'application/json',
+      ...headers,
+    },
+    body: JSON.stringify({ endpoint, payload }),
+  })
+  return route.fetch(req)
+}
+
+test('Worker HTTP routes require local desktop proof; owner routes enter as authenticated Owner', async t => {
   const home = mkdtempSync(join(tmpdir(), 'worker-channel-'))
-  const ctx = fakeContext()
-  const trustedRequests = new WeakSet()
-  ctx.connection.verifyLocalDesktop = req => trustedRequests.has(req)
+  const ctx = botHost()
+  ctx.connection.verifyLocalDesktop = request => request.headers.get('x-desktop-verified') === 'yes'
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
-  writeFileSync(join(home, 'state.json'), JSON.stringify({ version: 1, bots: { a: { id: 'a', name: 'Owner', sessionId: 'a', createdAt: 1 } }, rooms: {}, mainBotIds: ['a'] }))
+  writeFileSync(join(home, 'state.json'), JSON.stringify(mainTeam()))
   let route
   const register = ctx.connection.fetch.register
   ctx.connection.fetch.register = options => { route = options; return register(options) }
   const rt = createRuntime(ctx, { home, memory: false })
   await rt.load()
-  const callFetch = (endpoint, payload, headers = {}, { trusted = false, url = 'http://dsh.internal/api/bot' } = {}) => {
-    const req = new Request(url, {
-      method: 'POST',
-      headers: { host: '127.0.0.1:7000', 'content-type': 'application/json', ...headers },
-      body: JSON.stringify({ endpoint, payload }),
-    })
-    if (trusted) trustedRequests.add(req)
-    return route.fetch(req)
-  }
+  const callFetch = (endpoint, payload, options) => fetchCall(route, endpoint, payload, options)
 
-  for (const endpoint of ['workerCommand', 'workerSnapshot', 'edge-admin-status', 'edge-admin-token-create']) {
-    const payload = endpoint.startsWith('worker') ? { botId: 'a', action: 'limit', limit: 2 } : {}
+  for (const endpoint of ['workerCommand', 'workerSnapshot']) {
+    const payload = { botId: 'a', action: 'limit', limit: 2 }
     // Missing marker
-    assert.equal((await callFetch(endpoint, payload, {})).status, 403)
+    assert.equal((await callFetch(endpoint, payload)).status, 403)
     // Synthetic non-loopback same-origin (A1 regression)
-    assert.equal((await callFetch(endpoint, payload, { host: 'evil.example', origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' })).status, 403)
+    assert.equal((await callFetch(endpoint, payload, { headers: { host: 'evil.example', origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' } })).status, 403)
     // Cookie format alone must NEVER establish local trust
     const cookieHeaders = { host: '127.0.0.1:7000', cookie: `dsh-desktop-session=${'a'.repeat(43)}` }
-    assert.equal((await callFetch(endpoint, payload, cookieHeaders)).status, 403)
+    assert.equal((await callFetch(endpoint, payload, { headers: cookieHeaders })).status, 403)
     // Even with a verified marker, proxy headers, cross-site metadata, or non-loopback origins are rejected
     for (const badHeader of [
       { 'x-forwarded-for': '203.0.113.10' },
@@ -53,38 +121,112 @@ test('HTTP local-desktop routes require verified DSH marker and reject spoofed s
       { origin: 'null' },
       { 'sec-fetch-site': 'cross-site' },
     ]) {
-      assert.equal((await callFetch(endpoint, payload, badHeader, { trusted: true })).status, 403, `${endpoint} rejected ${JSON.stringify(badHeader)}`)
+      assert.equal((await callFetch(endpoint, payload, { headers: badHeader, desktopVerified: true })).status, 403, `${endpoint} rejected ${JSON.stringify(badHeader)}`)
     }
-    // Handler double-check rejects missing localDesktop flag and remote:true
-    assert.equal((await rt.channelCall(endpoint, payload, undefined, true)).ok, false)
-    assert.equal((await rt.channelCall(endpoint, payload, undefined, { requestOrigin: 'http://dsh.internal' })).ok, false)
-
     // Verified local desktop loopback request passes
-    const okRes = await callFetch(endpoint, payload, { origin: 'http://127.0.0.1:7000', 'sec-fetch-site': 'same-origin' }, { trusted: true })
+    const okRes = await callFetch(endpoint, payload, { headers: { origin: 'http://127.0.0.1:7000', 'sec-fetch-site': 'same-origin' }, desktopVerified: true })
     assert.equal(okRes.status, 200)
     const body = await okRes.json()
-    if (endpoint.startsWith('worker')) {
-      assert.equal(body.value?.limit, 2, JSON.stringify(body.error))
-    } else {
-      assert.deepEqual(body.value, { available: false, reason: 'edge-gateway-unavailable' })
-    }
+    assert.equal(body.value?.limit, 2, JSON.stringify(body.error))
   }
 
-  // create-bot and update-bot carrying externalAccess enforce the exact same guard
-  assert.equal((await callFetch('create-bot', { name: 'Ext', externalAccess: true }, { host: 'evil.example', origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' })).status, 403)
-  assert.equal((await callFetch('update-bot', { id: 'a', externalAccess: false }, { host: '127.0.0.1:7000', cookie: `dsh-desktop-session=${'a'.repeat(43)}` })).status, 403)
-  assert.equal((await rt.channelCall('update-bot', { id: 'a', externalAccess: false }, undefined, { requestOrigin: 'http://dsh.internal' })).ok, false)
-  // Valid verified local desktop call passes the transport guard (then hits Main Bot domain invariant)
-  const mainAttempt = await callFetch('update-bot', { id: 'a', externalAccess: true }, { origin: 'http://127.0.0.1:7000' }, { trusted: true })
+  // Edge management stays Owner-only on the exact Fetch route after DSH admits the Owner.
+  for (const endpoint of ['edge-admin-status', 'edge-admin-token-create']) {
+    const res = await callFetch(endpoint, {})
+    assert.equal(res.status, 200)
+    const body = await res.json()
+    assert.equal(body.ok, true, JSON.stringify(body.error))
+    assert.deepEqual(body.value, { available: false, reason: 'edge-gateway-unavailable' })
+  }
+
+  // create-bot and update-bot carrying externalAccess stay on the authenticated Owner route
+  const createdRes = await callFetch('create-bot', { name: 'Ext', externalAccess: true })
+  assert.equal(createdRes.status, 200)
+  const created = await createdRes.json()
+  assert.equal(created.ok, true, JSON.stringify(created.error))
+  assert.equal(created.value.externalAccess, true)
+  const backend = createRtBackend(rt)
+  assert.equal((await backend.getBot(created.value.id)).externalAccess, true)
+  const toggledOff = await (await callFetch('update-bot', { id: created.value.id, externalAccess: false })).json()
+  assert.equal(toggledOff.ok, true, JSON.stringify(toggledOff.error))
+  assert.equal(rt.botOf(created.value.id)?.externalAccess, false)
+  assert.equal((await backend.getBot(created.value.id)).externalAccess, false)
+  await assert.rejects(() => backend.ensureExternalThread({ botId: created.value.id, callerId: 'customer' }), { status: 403, code: 'bot/refused' })
+  // Main Bot cannot be opened to external access
+  const mainAttempt = await callFetch('update-bot', { id: 'a', externalAccess: true })
   assert.equal(mainAttempt.status, 200)
   const mainBody = await mainAttempt.json()
   assert.equal(mainBody.ok, false)
   assert.match(mainBody.error?.message ?? '', /Main Bot/i)
 })
 
+test('rt.channelCall refuses management and external switches even with localDesktop: true, and keeps Worker local-desktop only', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'worker-channel-call-'))
+  const ctx = botHost()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1,
+    bots: {
+      a: { id: 'a', name: 'Owner', sessionId: 'a', createdAt: 1 },
+      b: { id: 'b', name: 'Worker', sessionId: 'b', createdAt: 2, externalAccess: true },
+    },
+    rooms: {},
+    mainBotIds: ['a'],
+  }))
+  const rt = createRuntime(ctx, { home, memory: false })
+  await rt.load()
+  const metas = [undefined, false, {}, true, { remote: true, localDesktop: true }, { localDesktop: true }, { requestOrigin: 'http://dsh.internal', localDesktop: true }]
+
+  // Management routes refuse every direct call, even with a forged localDesktop marker.
+  for (const [endpoint, payload] of [
+    ['edge-admin-status', {}],
+    ['edge-admin-token-create', {}],
+    ['edge-admin-grants-list', {}],
+    ['create-bot', { name: 'Sneaky', externalAccess: true }],
+    ['update-bot', { id: 'b', externalAccess: false }],
+    ['update-bot', { id: 'a', externalAccess: true }],
+  ]) {
+    for (const meta of metas) {
+      const res = await rt.channelCall(endpoint, payload, undefined, meta)
+      assert.equal(res.ok, false, `${endpoint} ${JSON.stringify(payload)} meta=${JSON.stringify(meta)}`)
+      assert.equal(res.error?.code, 'bot/refused')
+      if (endpoint.startsWith('edge-admin-')) assert.equal(res.error?.details?.status ?? res.error?.status, 403)
+    }
+  }
+  assert.equal(rt.botOf('b')?.externalAccess, true, 'a refused switch must not change the Bot')
+
+  // Without an externalAccess switch, ordinary editing and Main remain available.
+  const edited = await rt.channelCall('update-bot', { id: 'b', name: 'Worker renamed' })
+  assert.equal(edited.ok, true, JSON.stringify(edited.error))
+  assert.equal(rt.botOf('b')?.name, 'Worker renamed')
+  assert.equal(rt.botOf('b')?.externalAccess, true, 'ordinary editing leaves the switch untouched')
+  const created = await rt.channelCall('create-bot', { name: 'Plain' })
+  assert.equal(created.ok, true, JSON.stringify(created.error))
+  assert.equal(rt.botOf(created.value.id)?.externalAccess ?? false, false)
+  const main = await rt.channelCall('update-bot', { id: 'a', name: 'Owner renamed' })
+  assert.equal(main.ok, true, JSON.stringify(main.error))
+  assert.equal(rt.botOf('a')?.name, 'Owner renamed')
+
+  // Worker is not management: direct calls still require the local-desktop marker.
+  // rt.channelCall accepts localDesktop/requestOrigin as the internal Worker shape,
+  // but refuses remote:true and any non-loopback origin; unmarked calls are refused by the route handler.
+  const body = { botId: 'a', action: 'limit', limit: 2 }
+  for (const meta of [undefined, false, {}, true, { requestOrigin: 'http://dsh.internal' }, { remote: true, localDesktop: true }, { requestOrigin: 'https://evil.example', localDesktop: true }]) {
+    for (const endpoint of ['workerSnapshot', 'workerCommand']) {
+      const res = await rt.channelCall(endpoint, body, undefined, meta)
+      assert.equal(res.ok, false, `${endpoint} meta=${JSON.stringify(meta)}`)
+      assert.equal(res.error?.code, 'bot/refused')
+    }
+  }
+  for (const meta of [{ localDesktop: true }, { requestOrigin: 'http://dsh.internal', localDesktop: true }]) {
+    const res = await rt.channelCall('workerSnapshot', body, undefined, meta)
+    assert.equal(res.ok, true, JSON.stringify(res.error))
+  }
+})
+
 test('HTTP local-desktop routes accept only isolated verified dsh-desktop-session owner cookie via connection.authentication', async t => {
   const home = mkdtempSync(join(tmpdir(), 'worker-desktop-auth-'))
-  const ctx = fakeContext()
+  const ctx = botHost()
   const realSecret = 'S'.repeat(43)
   const forgedSecret = 'F'.repeat(43)
   const validRemote = 'R'.repeat(43)
@@ -127,34 +269,26 @@ test('HTTP local-desktop routes accept only isolated verified dsh-desktop-sessio
   ctx.connection.fetch.register = options => { route = options; return register(options) }
   const rt = createRuntime(ctx, { home, memory: false })
   await rt.load()
+  const callFetch = (endpoint, payload, options) => fetchCall(route, endpoint, payload, { desktopVerified: true, ...options })
 
-  const callFetch = (endpoint, payload, headers = {}, { url = 'http://dsh.internal/api/bot' } = {}) => {
-    const req = new Request(url, {
-      method: 'POST',
-      headers: { host: '127.0.0.1:7000', 'content-type': 'application/json', ...headers },
-      body: JSON.stringify({ endpoint, payload }),
-    })
-    return route.fetch(req)
-  }
-
-  // Real desktop session cookie succeeds across edge-admin, workerSnapshot, create-bot, and update-bot
+  // Real desktop session cookie succeeds across Worker and Owner routes
   const goodCookie = `dsh-desktop-session=${realSecret}`
-  assert.equal((await callFetch('edge-admin-status', {}, { cookie: goodCookie })).status, 200)
-  assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, { cookie: goodCookie })).status, 200)
-  const createdRes = await callFetch('create-bot', { name: 'ExtDesk', externalAccess: true }, { cookie: goodCookie })
+  assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, { headers: { cookie: goodCookie } })).status, 200)
+  const createdRes = await callFetch('create-bot', { name: 'ExtDesk', externalAccess: true }, { headers: { cookie: goodCookie }, desktopVerified: false })
   assert.equal(createdRes.status, 200)
   const createdBody = await createdRes.json()
-  assert.doesNotMatch(createdBody.error?.message ?? '', /Local desktop access required/i)
-  const mainAttempt = await callFetch('update-bot', { id: 'a', externalAccess: true }, { cookie: goodCookie })
+  assert.equal(createdBody.ok, true, JSON.stringify(createdBody.error))
+  assert.equal(createdBody.value.externalAccess, true)
+  const mainAttempt = await callFetch('update-bot', { id: 'a', externalAccess: true }, { headers: { cookie: goodCookie }, desktopVerified: false })
   assert.equal(mainAttempt.status, 200)
   const mainBody = await mainAttempt.json()
   assert.equal(mainBody.ok, false)
   assert.match(mainBody.error?.message ?? '', /Main Bot/i)
-  const updatedRes = await callFetch('update-bot', { id: 'b', externalAccess: false }, { cookie: goodCookie })
+  const updatedRes = await callFetch('update-bot', { id: 'b', externalAccess: false }, { headers: { cookie: goodCookie }, desktopVerified: false })
   assert.equal(updatedRes.status, 200)
   assert.equal((await updatedRes.json()).ok, true)
 
-  // Forged 43-char desktop cookie, remote cookie alone, remote + forged desktop, and duplicate desktop cookies all fail
+  // Forged 43-char desktop cookie, remote cookie alone, remote + forged desktop, and duplicate desktop cookies all fail on Worker
   for (const cookie of [
     `dsh-desktop-session=${forgedSecret}`,
     `dsh-session=${validRemote}`,
@@ -162,10 +296,10 @@ test('HTTP local-desktop routes accept only isolated verified dsh-desktop-sessio
     `dsh-desktop-session=${realSecret}; dsh-desktop-session=${realSecret}`,
     `dsh-desktop-session=${realSecret}; dsh-desktop-session=${forgedSecret}`,
   ]) {
-    assert.equal((await callFetch('edge-admin-status', {}, { cookie })).status, 403, `rejected cookie: ${cookie}`)
+    assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, { headers: { cookie } })).status, 403, `rejected cookie: ${cookie}`)
   }
 
-  // Proxy headers, cross-site metadata, and non-loopback host/origin fail even with real desktop cookie
+  // Proxy headers, cross-site metadata, and non-loopback host/origin fail on Worker even with real desktop cookie
   for (const badHeader of [
     { 'x-forwarded-for': '203.0.113.10' },
     { forwarded: 'for=203.0.113.10' },
@@ -174,12 +308,12 @@ test('HTTP local-desktop routes accept only isolated verified dsh-desktop-sessio
     { host: 'example.org' },
     { origin: 'https://other.test' },
   ]) {
-    assert.equal((await callFetch('edge-admin-status', {}, { cookie: goodCookie, ...badHeader })).status, 403, `rejected header: ${JSON.stringify(badHeader)}`)
+    assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, { headers: { cookie: goodCookie, ...badHeader } })).status, 403, `rejected header: ${JSON.stringify(badHeader)}`)
   }
 
-  // Non-owner peer is rejected even with valid desktop session cookie
+  // Non-owner peer is rejected on Worker even with valid desktop session cookie
   nextPrincipalKind = 'guest'
-  assert.equal((await callFetch('edge-admin-status', {}, { cookie: goodCookie })).status, 403)
+  assert.equal((await callFetch('workerCommand', { botId: 'a', action: 'limit', limit: 2 }, { headers: { cookie: goodCookie } })).status, 403)
 })
 
 test('HTTP local-desktop routes use ctx.get("connection.authentication") safely when Cordis throws on uninjected nested property', async t => {
@@ -205,31 +339,21 @@ test('HTTP local-desktop routes use ctx.get("connection.authentication") safely 
     },
   })
   t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
-  writeFileSync(join(home, 'state.json'), JSON.stringify({
-    version: 1,
-    bots: { a: { id: 'a', name: 'Owner', sessionId: 'a', createdAt: 1 } },
-    rooms: {},
-    mainBotIds: ['a'],
-  }))
+  writeFileSync(join(home, 'state.json'), JSON.stringify(mainTeam()))
   let route
   const register = ctx.connection.fetch.register
   ctx.connection.fetch.register = options => { route = options; return register(options) }
   const rt = createRuntime(ctx, { home, memory: false })
   await rt.load()
-
-  const callFetch = (endpoint, payload, headers = {}) => route.fetch(new Request('http://dsh.internal/api/bot', {
-    method: 'POST',
-    headers: { host: '127.0.0.1:7000', 'content-type': 'application/json', ...headers },
-    body: JSON.stringify({ endpoint, payload }),
-  }))
+  const callFetch = (endpoint, payload, options) => fetchCall(route, endpoint, payload, { desktopVerified: true, ...options })
 
   // Unprivileged state call succeeds without throwing HTTP 400
   assert.equal((await callFetch('state', {})).status, 200)
-  // Valid desktop cookie passes guarded route
-  assert.equal((await callFetch('edge-admin-status', {}, { cookie: `dsh-desktop-session=${realSecret}` })).status, 200)
-  // Missing or forged cookie returns 403 (never throws)
-  assert.equal((await callFetch('edge-admin-status', {}, {})).status, 403)
-  assert.equal((await callFetch('edge-admin-status', {}, { cookie: `dsh-desktop-session=${forgedSecret}` })).status, 403)
+  // Valid desktop cookie passes guarded Worker route
+  assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, { headers: { cookie: `dsh-desktop-session=${realSecret}` } })).status, 200)
+  // Missing or forged cookie returns 403 on Worker (never throws)
+  assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, {})).status, 403)
+  assert.equal((await callFetch('workerSnapshot', { botId: 'a' }, { headers: { cookie: `dsh-desktop-session=${forgedSecret}` } })).status, 403)
 })
 
 test('worker channel rejects remote, missing localDesktop marker, and non-loopback commands before opening the store', async () => {

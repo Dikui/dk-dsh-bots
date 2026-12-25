@@ -199,7 +199,7 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     // Private work items and their Workers: the host's local-only worker routes.
     workerSnapshot: ({ botId } = {}) => call('workerSnapshot', { botId }),
     workerCommand: payload => call('workerCommand', payload),
-    // External access gateway administration (trusted local-desktop transport only).
+    // External access gateway administration (DSH Owner route).
     edgeAdminStatus: () => call('edge-admin-status'),
     edgeAdminConfigUpdate: ({ publicBaseUrl, accessPasscode } = {}) => call('edge-admin-config-update', {
       ...(publicBaseUrl !== undefined ? { publicBaseUrl } : {}),

@@ -1,3 +1,4 @@
+import { accessErrorText } from './gateway-feedback.js'
 // Read-only viewer for isolated external Bot conversations, shared between
 // Settings -> External Access and each external Bot's Details drawer.
 import { createElement as h, useCallback, useEffect, useRef, useState } from 'react'
@@ -144,7 +145,7 @@ export function ExternalThreadDialog({ thread, botName, actions, onClose }) {
       })
       .catch((failure) => {
         if (!alive || reqSeq.current !== seq) return
-        setError(failure?.message ?? String(failure))
+        setError(accessErrorText(failure))
       })
       .finally(() => {
         if (!alive || reqSeq.current !== seq) return
@@ -181,7 +182,7 @@ export function ExternalThreadDialog({ thread, botName, actions, onClose }) {
       }
     } catch (failure) {
       if (reqSeq.current !== seq) return
-      setError(failure?.message ?? String(failure))
+      setError(accessErrorText(failure))
     } finally {
       if (reqSeq.current === seq) setRefreshing(false)
     }
@@ -207,7 +208,7 @@ export function ExternalThreadDialog({ thread, botName, actions, onClose }) {
       setRunning(Boolean(res?.running))
     } catch (failure) {
       if (reqSeq.current !== seq) return
-      setError(failure?.message ?? String(failure))
+      setError(accessErrorText(failure))
     } finally {
       if (reqSeq.current === seq) setLoadingOlder(false)
     }
@@ -351,7 +352,7 @@ export function BotExternalThreadsSection({ bot, actions, isMainBot }) {
       setThreads(next)
     } catch (failure) {
       if (reqSeq.current !== seq) return
-      setError(failure?.message ?? String(failure))
+      setError(accessErrorText(failure))
     } finally {
       if (reqSeq.current === seq) setLoading(false)
     }

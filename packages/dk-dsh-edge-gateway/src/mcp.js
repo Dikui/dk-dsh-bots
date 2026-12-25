@@ -16,7 +16,7 @@ export const MCP_SERVER_INSTRUCTIONS = [
   '2. Call send_message(bot, text, thread_key?, wait_ms?, idempotency_key?) to send a message. Reuse the same thread_key for one continuous task and pick a fresh thread_key for parallel independent tasks (concurrent calls on the same busy thread return 409).',
   '3. send_message short-waits up to 25s. If status is queued, running, or delegating, poll get_run(run_id) every 3-5 seconds until terminal (completed, failed, or stopped).',
   '4. If status is needs_input, ask the user the returned question and submit their answer via answer_input(run_id, wait_id, version, answer) (not blocked by send quotas).',
-  '5. If status is waiting_approval, tell the user an admin approval is pending on the server desktop app, then re-check with get_run.',
+  '5. If status is waiting_approval, tell the user an admin approval is pending in DSH, then re-check with get_run.',
   '6. Use read_messages(bot, thread_key?, after_cursor?, limit?) for incremental history by cursor, and cancel_run(run_id) to cancel an active run.',
 ].join('\n')
 

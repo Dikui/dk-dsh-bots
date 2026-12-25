@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 
@@ -15,9 +17,6 @@ function makeSessionEvents(records) {
 function setupRuntime(t, { sessions, initialState, readOnlyReason } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-ext-viewer-'))
   const ctx = fakeContext()
-  const trustedRequests = new WeakSet()
-  ctx.connection.verifyLocalDesktop = req => trustedRequests.has(req)
-
   const pageMap = sessions ?? new Map()
   ctx.sessionController = {
     ...(ctx.sessionController ?? {}),
@@ -65,19 +64,19 @@ function setupRuntime(t, { sessions, initialState, readOnlyReason } = {}) {
     rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   })
 
-  const callFetch = async (endpoint, payload, { trusted = true, headers = {} } = {}) => {
+  // Calls the exact Fetch route as DSH does after trusted Origin + Owner admission.
+  const callFetch = async (endpoint, payload) => {
     const req = new Request('http://dsh.internal/api/bot', {
       method: 'POST',
-      headers: { host: '127.0.0.1:7000', 'content-type': 'application/json', ...headers },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ endpoint, payload }),
     })
-    if (trusted) trustedRequests.add(req)
     const res = await route.fetch(req)
     const body = await res.json()
     return { status: res.status, body }
   }
 
-  return { ctx, rt, callFetch }
+  return { ctx, rt, callFetch, route }
 }
 
 function baseState() {
@@ -152,60 +151,75 @@ function baseState() {
   }
 }
 
-test('external-threads routes reject unverified HTTP requests with 403', async (t) => {
-  const { rt, callFetch } = setupRuntime(t, { initialState: baseState() })
-  await rt.load()
-
-  for (const endpoint of ['external-threads-list', 'external-thread-messages']) {
-    const payload = endpoint === 'external-thread-messages' ? { threadId: 'thr_root_1' } : {}
-    const unverified = await callFetch(endpoint, payload, { trusted: false })
-    assert.equal(unverified.status, 403)
-    assert.equal(unverified.body.error?.code, 'bot/refused')
-
-    const spoofed = await callFetch(endpoint, payload, {
-      trusted: false,
-      headers: { host: 'evil.example', origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' },
-    })
-    assert.equal(spoofed.status, 403)
-
-    const proxied = await callFetch(endpoint, payload, {
-      trusted: true,
-      headers: { 'x-forwarded-for': '203.0.113.10' },
-    })
-    assert.equal(proxied.status, 403)
-  }
-})
-
-test('only a live same-origin Web owner can read external threads without desktop access', async (t) => {
-  const { ctx, rt, callFetch } = setupRuntime(t, {
-    initialState: baseState(), sessions: new Map([['ses_ext_1', makeSessionEvents([])]]),
+test('DSH admits only live Owners to the exact Bot route; Web access does not confer desktop proof', async t => {
+  const { rt, route } = setupRuntime(t, {
+    initialState: baseState(), sessions: new Map([['ses_ext_1', []]]),
   })
   await rt.load()
-  const headers = { host: 'server.test:3080', origin: 'http://server.test:3080', 'sec-fetch-site': 'same-origin', cookie: 'session=test' }
-  const web = (endpoint, payload, extra = {}) => callFetch(endpoint, payload, { trusted: false, headers: { ...headers, ...extra } })
-  const controller = new AbortController()
-  const owner = { principal: { kind: 'owner' }, signal: controller.signal }
-  ctx.connection.admit = request => request.headers.get('cookie') === 'session=test' ? { peer: owner } : { rejection: 401 }
-  const list = await web('external-threads-list', { botId: 'b1' })
-  assert.deepEqual(list.body.value.threads.map(x => x.threadId), ['thr_root_1'])
-  const messages = await web('external-thread-messages', { threadId: 'thr_root_1' })
-  assert.equal(messages.body.ok, true)
-  for (const endpoint of ['edge-admin-threads-list', 'workerCommand', 'update-bot']) {
-    assert.equal((await web(endpoint, { externalAccess: true })).status, 403)
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  const auth = new ConnectionAuthentication(root)
+  const connection = new HostConnectionService(root, ['web.test'])
+  const owner = connection.createPeer({ principal: { kind: 'owner' } })
+  // Substitute only the login provider. DSH owns source checks, Peer lifetime,
+  // exact-route selection and the principal check before the plugin callback.
+  auth.register({ authenticate: req => req.headers.get('cookie') === 'session=valid' ? owner : undefined })
+  connection.fetch.register(route)
+  const api = connection.createSharedFetchHandler('/api')
+  const request = (endpoint, payload, headers) => new Request('http://dsh.internal/api/bot', {
+    method: 'POST', headers: { host: 'web.test', origin: 'https://web.test', cookie: 'session=valid', ...headers },
+    body: JSON.stringify({ endpoint, payload, owner: true, localDesktop: true }),
+  })
+  const call = async (endpoint, payload, headers) => {
+    const req = request(endpoint, payload, headers)
+    const admission = connection.admit(req)
+    if ('rejection' in admission) return new Response(null, { status: admission.rejection })
+    return api.fetch(req, admission.peer)
   }
+  const list = 'external-threads-list'
+  for (const endpoint of [list, 'external-thread-messages', 'edge-admin-status', 'create-bot', 'update-bot']) {
+    const payload = { id: 'b1', externalAccess: true, localDesktop: true }
+    assert.equal((await call(endpoint, payload, { cookie: '', authorization: 'Bearer customer' })).status, 401)
+    assert.equal((await api.fetch(request(endpoint, payload), { principal: { kind: 'guest' } })).status, 403)
+  }
+  for (const headers of [{ host: 'other.test' }, { origin: 'https://other.test' }, { 'sec-fetch-site': 'cross-site' }]) {
+    assert.equal((await call(list, {}, headers)).status, 403)
+  }
+  const result = await (await call(list, { botId: 'b1' }, { 'x-forwarded-for': '192.0.2.1' })).json()
+  assert.deepEqual(result.value.threads.map(x => x.threadId), ['thr_root_1'])
+  assert.equal((await (await call('external-thread-messages', { threadId: 'thr_root_1' })).json()).ok, true)
+  for (const endpoint of ['workerCommand', 'workerSnapshot']) assert.equal((await call(endpoint, {})).status, 403)
+  await owner.dispose()
+  assert.equal((await call(list, {})).status, 401)
+})
+
+test('channelCall rejects owner routes even with localDesktop: true', async (t) => {
+  const { rt } = setupRuntime(t, { initialState: baseState() })
+  await rt.load()
+  const localDesktop = { requestOrigin: 'http://dsh.internal', localDesktop: true }
   for (const endpoint of ['external-threads-list', 'external-thread-messages']) {
-    for (const extra of [{ cookie: '' }, { origin: 'https://other.test' }, { origin: 'null' },
-      { 'sec-fetch-site': 'cross-site' }, { 'x-forwarded-for': '192.0.2.1' }]) {
-      assert.equal((await web(endpoint, { webThreadReader: true, localDesktop: true }, extra)).status, 403)
+    const payload = endpoint === 'external-thread-messages' ? { threadId: 'thr_root_1' } : {}
+    for (const meta of [undefined, false, {}, true, { remote: true, localDesktop: true },
+      { localDesktop: true }, { requestOrigin: 'http://dsh.internal', localDesktop: true }]) {
+      const res = await rt.channelCall(endpoint, payload, undefined, meta)
+      assert.equal(res.ok, false, `${endpoint} meta=${JSON.stringify(meta)}`)
+      assert.equal(res.error?.code, 'bot/refused')
     }
   }
-  controller.abort()
-  assert.equal((await web('external-threads-list', {})).status, 403)
-  for (const admit of [undefined, () => { throw new Error('unavailable') }, () => ({ rejection: 403 }),
-    () => ({ peer: { principal: { kind: 'guest' }, signal: new AbortController().signal } })]) {
-    ctx.connection.admit = admit
-    assert.equal((await web('external-thread-messages', { threadId: 'thr_root_1' })).status, 403)
+  for (const endpoint of ['edge-admin-threads-list', 'update-bot', 'create-bot']) {
+    for (const meta of [undefined, {}, localDesktop]) {
+      const res = await rt.channelCall(endpoint, { externalAccess: true }, undefined, meta)
+      assert.equal(res.ok, false, endpoint)
+      assert.equal(res.error?.code, 'bot/refused')
+    }
   }
+  // Worker stays local-desktop guarded.
+  const workerDenied = await rt.channelCall('workerCommand', {}, undefined, {})
+  assert.equal(workerDenied.ok, false)
+  assert.equal(workerDenied.error?.code, 'bot/refused')
+  // Ordinary local-desktop channel calls keep working.
+  const state = await rt.channelCall('state', {}, undefined, localDesktop)
+  assert.equal(state.ok, true)
 })
 
 test('external-threads-list filters by botId, excludes sub sessions, respects includeArchived, and works without edgeAdminController', async (t) => {

@@ -165,47 +165,21 @@ const EDGE_ADMIN_ROUTES = Object.freeze([
   ['edge-admin-access-request-approve', 'accessRequestApprove'],
   ['edge-admin-access-request-deny', 'accessRequestDeny'],
 ])
-const EDGE_ADMIN_ENDPOINT_SET = new Set(EDGE_ADMIN_ROUTES.map(([endpoint]) => endpoint))
-const EXTERNAL_THREADS_ENDPOINT_SET = new Set([
+const OWNER_ENDPOINTS = new Set([
+  ...EDGE_ADMIN_ROUTES.map(([endpoint]) => endpoint),
   'external-threads-list',
   'external-thread-messages',
 ])
 
-// Only the HTTP adapter can grant this read capability. Never promote a Web
-// owner to localDesktop or accept an identity supplied in the RPC payload.
-const webThreadReader = Symbol('webThreadReader')
-
-function admitWebThreadReader(ctx, request) {
-  try {
-    const { headers } = request
-    if (hasProxyHeaders(headers)) return undefined
-    const site = headers.get('sec-fetch-site')
-    if (site !== null && site !== 'same-origin') return undefined
-    // The transport may use a synthetic request URL. Compare the browser's
-    // origin to Host and let Connection enforce its trusted authority policy.
-    const origin = new URL(headers.get('origin'))
-    if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== headers.get('origin')
-      || origin.host !== headers.get('host')?.toLowerCase()) return undefined
-    const admission = ctx.connection.admit(request)
-    if ('rejection' in admission || admission.peer.principal.kind !== 'owner'
-      || admission.peer.signal.aborted) return undefined
-    return admission.peer.signal
-  } catch {
-    return undefined
-  }
+function requiresOwnerRoute(endpoint, payload) {
+  return OWNER_ENDPOINTS.has(endpoint) || (
+    (endpoint === 'create-bot' || endpoint === 'update-bot') &&
+    payload != null && Object.hasOwn(payload, 'externalAccess')
+  )
 }
 
-function canReadExternalThreads(meta, remote) {
-  return isTrustedLocalDesktopMeta(meta, remote) || (!remote && meta?.[webThreadReader]?.aborted === false)
-}
-
-function requiresLocalDesktopGuard(endpoint, payload) {
-  if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') return true
-  if (EDGE_ADMIN_ENDPOINT_SET.has(endpoint)) return true
-  if ((endpoint === 'create-bot' || endpoint === 'update-bot') && payload && typeof payload === 'object' && Object.hasOwn(payload, 'externalAccess') && payload.externalAccess !== undefined) {
-    return true
-  }
-  return false
+function isWorkerEndpoint(endpoint) {
+  return endpoint === 'workerSnapshot' || endpoint === 'workerCommand'
 }
 
 // Remaining inline `switch (endpoint)` cases in `handle()` below. Kept in exact parity with
@@ -1321,10 +1295,7 @@ export function install(rt) {
     edgeAdminRoutes[endpoint] = {
       // Allow readOnly hosts to return `{ available: false, reason }` instead of generic error.
       readOnly: true,
-      handler: async ({ body, remote, meta }) => {
-        if (!isTrustedLocalDesktopMeta(meta, remote)) {
-          throw Object.assign(new Error('Local desktop access required.'), { code: 'bot/refused', status: 403 })
-        }
+      handler: async ({ body }) => {
         const readOnlyReason = rt.readOnly?.()
         if (readOnlyReason !== undefined) {
           return { available: false, reason: readOnlyReason }
@@ -1348,10 +1319,7 @@ export function install(rt) {
   registerChannelRoutes('external-threads', {
     'external-threads-list': {
       readOnly: true,
-      handler: async ({ body, remote, meta }) => {
-        if (!canReadExternalThreads(meta, remote)) {
-          throw Object.assign(new Error('Desktop or Web owner access required.'), { code: 'bot/refused', status: 403 })
-        }
+      handler: async ({ body }) => {
         await rt.load()
         const botId = typeof body?.botId === 'string' && body.botId.trim() !== '' ? body.botId.trim() : undefined
         const callerId = typeof body?.callerId === 'string' && body.callerId.trim() !== '' ? body.callerId.trim() : undefined
@@ -1420,10 +1388,7 @@ export function install(rt) {
     },
     'external-thread-messages': {
       readOnly: true,
-      handler: async ({ body, remote, meta }) => {
-        if (!canReadExternalThreads(meta, remote)) {
-          throw Object.assign(new Error('Desktop or Web owner access required.'), { code: 'bot/refused', status: 403 })
-        }
+      handler: async ({ body }) => {
         await rt.load()
         const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : ''
         if (!threadId) throw invalid('threadId is required')
@@ -1845,9 +1810,7 @@ export function install(rt) {
     const meta = metaOrRemote && typeof metaOrRemote === 'object' ? metaOrRemote : undefined
     try {
       const body = payload ?? {}
-      if (EXTERNAL_THREADS_ENDPOINT_SET.has(endpoint)) {
-        if (!canReadExternalThreads(meta, remote)) return fail('Desktop or Web owner access required.', 'bot/refused', { status: 403 })
-      } else if (requiresLocalDesktopGuard(endpoint, body) && !isTrustedLocalDesktopMeta(meta, remote)) {
+      if (isWorkerEndpoint(endpoint) && !isTrustedLocalDesktopMeta(meta, remote)) {
         return fail('Local desktop access required.', 'bot/refused', { status: 403 })
       }
       const requests = {}
@@ -2608,7 +2571,12 @@ export function install(rt) {
     }
   }
 
-  rt.channelCall = handle
+  // Only the exact connection.fetch route below runs after DSH Owner admission.
+  // Internal/remote calls cannot assert that provenance through payload or meta.
+  rt.channelCall = async (endpoint, payload, signal, metaOrRemote) => {
+    if (requiresOwnerRoute(endpoint, payload)) return fail('DSH owner access required.', 'bot/refused', { status: 403 })
+    return handle(endpoint, payload, signal, metaOrRemote)
+  }
   rt.registerChannelRoutes = registerChannelRoutes
   rt.channelRoutes = () => registry.list()
 
@@ -3831,14 +3799,12 @@ export function install(rt) {
         let requestOrigin
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
-        const localDesktop = isTrustedLocalDesktopRequest(request, requestOrigin, { ctx, rt })
+        // DSH enforces trusted origin and Owner before dispatching exact Fetch
+        // routes. Only Worker needs stronger, local desktop proof.
+        const worker = isWorkerEndpoint(endpoint)
+        const localDesktop = worker && isTrustedLocalDesktopRequest(request, requestOrigin, { ctx, rt })
         const meta = { requestOrigin, localDesktop, headers: request.headers }
-        if (EXTERNAL_THREADS_ENDPOINT_SET.has(endpoint) && !localDesktop) {
-          meta[webThreadReader] = admitWebThreadReader(ctx, request)
-          if (!canReadExternalThreads(meta, false)) {
-            return Response.json(fail('Desktop or Web owner access required.', 'bot/refused'), { status: 403 })
-          }
-        } else if (requiresLocalDesktopGuard(endpoint, body?.payload) && !localDesktop) {
+        if (worker && !localDesktop) {
           return Response.json(fail('Local desktop access required.', 'bot/refused'), { status: 403 })
         }
         const result = await handle(endpoint, body?.payload, request.signal, meta)

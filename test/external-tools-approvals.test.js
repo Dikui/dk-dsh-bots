@@ -11,6 +11,27 @@ import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { bumpBotSessionEpochs } from '../src/host/bot-access-policy.js'
 import { install as installChatIndex } from '../src/host/chat-index.js'
 
+// The 16 edge-admin-* gateway administration routes and the controller method each must reach.
+// Keep this table in sync with EDGE_ADMIN_ROUTES in src/host/channel.js.
+const EDGE_ADMIN_ROUTES = [
+  ['edge-admin-status', 'status'],
+  ['edge-admin-config-update', 'configUpdate'],
+  ['edge-admin-users-list', 'usersList'],
+  ['edge-admin-user-save', 'userSave'],
+  ['edge-admin-user-toggle', 'userToggle'],
+  ['edge-admin-tokens-list', 'tokensList'],
+  ['edge-admin-token-create', 'tokenCreate'],
+  ['edge-admin-token-revoke', 'tokenRevoke'],
+  ['edge-admin-grants-list', 'grantsList'],
+  ['edge-admin-grant-set', 'grantSet'],
+  ['edge-admin-connect-info', 'connectInfo'],
+  ['edge-admin-threads-list', 'threadsList'],
+  ['edge-admin-run-cancel', 'runCancel'],
+  ['edge-admin-access-requests-list', 'accessRequestsList'],
+  ['edge-admin-access-request-approve', 'accessRequestApprove'],
+  ['edge-admin-access-request-deny', 'accessRequestDeny'],
+]
+
 function makeBaseRuntime(home, ctx, stateOverrides = {}) {
   writeFileSync(join(home, 'state.json'), JSON.stringify({
     version: 1,
@@ -419,16 +440,6 @@ test('channel blocks direct sendUser on external SIDs, excludes external from re
   assert.equal(rt.state.configProposals.alpha.find(p => p.id === 'p_sec_unk').applyProgress, 'needs_verification')
   assert.equal(secretRevertCalls, 0, 'unverified secret state must never blindly revert')
 
-  // edge-admin-* maps ELOCKLOST and bot/read-only to { available: false, reason }
-  rt.edgeAdminController = {
-    status: async () => { throw Object.assign(new Error('lost'), { code: 'ELOCKLOST' }) },
-    usersList: async () => ({ available: true, users: [] }),
-  }
-  const lostRes = await rt.channelCall('edge-admin-status', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
-  assert.deepEqual(lostRes.value, { available: false, reason: 'lost' })
-  const listRes = await rt.channelCall('edge-admin-users-list', {}, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
-  assert.deepEqual(listRes.value, { available: true, users: [] })
-
   // Read-only state view excludes originKind === 'external' from bot tasks
   const origReadOnly = rt.readOnly
   const roDb = {
@@ -564,4 +575,120 @@ test('external tools enforce root isolation, forbid group/Main Bot delegation, a
   // sub session cannot call ask_user or propose_bot_config directly
   assert.match(await tool('ask_user').execute({ question: 'Q?', options: [{ label: 'Yes' }] }, execSub), /Sub-delegated external sessions/)
   assert.match(await tool('propose_bot_config').execute({ reason: 'x', changes: { workDir: home } }, execSub), /Sub-delegated external sessions/)
+})
+
+// MCP gateway administration: DSH Owner manages through the authenticated channel.
+// The exact Fetch callback runs only after the Owner check, so tests invoke the
+// captured route callback directly as an already-authenticated Owner. `channelCall`
+// itself must still refuse management even when the caller claims
+// `localDesktop: true`; that refusal is the remaining boundary for MCP customer
+// credentials, which never reach the Owner admission path.
+test('edge-admin maps every gateway route to its controller method, forwards payloads, and reports uninstalled or read-only reasons', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-edge-map-'))
+  const ctx = fakeContext()
+  let route
+  const origRegister = ctx.connection.fetch.register
+  ctx.connection.fetch.register = (options) => {
+    if (options.path === '/api/bot') route = options
+    return origRegister(options)
+  }
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx)
+  await rt.load()
+  assert.ok(route, 'expected the /api/bot Fetch route to be registered')
+
+  // Positive cases call the exact Fetch handler with a loopback Owner request.
+  const callOwnerFetch = async (endpoint, payload = {}) => {
+    const res = await route.fetch(new Request('http://dsh.internal/api/bot', {
+      method: 'POST',
+      headers: { host: '127.0.0.1:7000', origin: 'http://127.0.0.1:7000', 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return { status: res.status, body: await res.json() }
+  }
+
+  const registered = rt.channelRoutes().map(r => r.endpoint).filter(name => name.startsWith('edge-admin-'))
+  assert.deepEqual(registered.sort(), EDGE_ADMIN_ROUTES.map(([name]) => name).sort())
+
+  // Each of the 16 routes reaches its own controller method with the payload intact.
+  const calls = []
+  const controller = {}
+  for (const [, methodName] of EDGE_ADMIN_ROUTES) {
+    controller[methodName] = async (body) => {
+      calls.push({ methodName, body })
+      return { ok: true, methodName }
+    }
+  }
+  rt.edgeAdminController = controller
+  for (const [endpoint, methodName] of EDGE_ADMIN_ROUTES) {
+    const body = { endpoint }
+    const { status, body: grid } = await callOwnerFetch(endpoint, body)
+    assert.equal(status, 200, endpoint)
+    assert.equal(grid.ok, true, `${endpoint}: ${JSON.stringify(grid.error)}`)
+    assert.deepEqual(grid.value, { ok: true, methodName })
+    assert.deepEqual(calls.at(-1), { methodName, body })
+  }
+  assert.equal(calls.length, EDGE_ADMIN_ROUTES.length)
+
+  // Gateway not installed: honest reason, never a permission error.
+  rt.edgeAdminController = undefined
+  for (const [endpoint] of EDGE_ADMIN_ROUTES) {
+    const { status, body: grid } = await callOwnerFetch(endpoint)
+    assert.equal(status, 200, endpoint)
+    assert.equal(grid.ok, true, endpoint)
+    assert.deepEqual(grid.value, { available: false, reason: 'edge-gateway-unavailable' }, endpoint)
+    assert.equal(grid.error, undefined, endpoint)
+  }
+
+  // Host read-only: the real read-only reason, not a permission error.
+  rt.edgeAdminController = controller
+  rt.readOnly = () => 'Secondary window'
+  for (const [endpoint] of EDGE_ADMIN_ROUTES) {
+    const { status, body: grid } = await callOwnerFetch(endpoint)
+    assert.equal(status, 200, endpoint)
+    assert.equal(grid.ok, true, endpoint)
+    assert.deepEqual(grid.value, { available: false, reason: 'Secondary window' }, endpoint)
+    assert.equal(grid.error, undefined, endpoint)
+  }
+
+  // Write lease loss and a concurrent read-only refusal become `{ available: false, reason }`.
+  rt.readOnly = () => undefined
+  const base = controller
+  rt.edgeAdminController = {
+    ...base,
+    status: async () => { throw Object.assign(new Error('lost'), { code: 'ELOCKLOST' }) },
+    tokenRevoke: async () => { throw Object.assign(new Error('Team is read-only'), { code: 'bot/read-only' }) },
+  }
+  const lostRes = await callOwnerFetch('edge-admin-status')
+  assert.equal(lostRes.body.ok, true)
+  assert.deepEqual(lostRes.body.value, { available: false, reason: 'lost' })
+  const roRefusal = await callOwnerFetch('edge-admin-token-revoke', { tokenId: 't1' })
+  assert.equal(roRefusal.body.ok, true)
+  assert.deepEqual(roRefusal.body.value, { available: false, reason: 'Team is read-only' })
+
+  // MCP customer credential cannot reach management: channelCall refuses every
+  // route without the Owner-authenticated Fetch callback, even with a forged localDesktop flag.
+  let controllerTouched = false
+  rt.edgeAdminController = Object.fromEntries(EDGE_ADMIN_ROUTES.map(([, methodName]) => [methodName, async () => {
+    controllerTouched = true
+    return { ok: true }
+  }]))
+  const forgedMetas = [
+    undefined,
+    false,
+    true,
+    {},
+    { remote: true, localDesktop: true },
+    { localDesktop: true },
+    { requestOrigin: 'http://dsh.internal', localDesktop: true },
+    { requestOrigin: 'http://dsh.internal', localDesktop: true, authorization: 'Bearer dke_live_customer_token' },
+  ]
+  for (const [endpoint] of EDGE_ADMIN_ROUTES) {
+    for (const meta of forgedMetas) {
+      const res = await rt.channelCall(endpoint, {}, undefined, meta)
+      assert.equal(res.ok, false, `${endpoint} meta=${JSON.stringify(meta)}`)
+      assert.equal(res.error?.code, 'bot/refused', endpoint)
+    }
+  }
+  assert.equal(controllerTouched, false, 'refused management calls must never reach the gateway controller')
 })

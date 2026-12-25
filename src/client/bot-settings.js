@@ -1,3 +1,4 @@
+import { accessErrorText, gatewayReason, gatewayResult, gatewayWritable, unavailableReasonText } from './gateway-feedback.js'
 import { createElement as h, Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { paintCss } from './inks.js'
 import { CHARACTERS, PICKER_SHAPES, CHARACTER_COLORS, SHAPES, hasShape, shapeOf, bodyOf, maskBox, holes, nextMarkSerial } from './characters.js'
@@ -170,6 +171,7 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
   const [users, setUsers] = useState([])
   const [grantedIds, setGrantedIds] = useState(() => new Set())
   const [grantBusy, setGrantBusy] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
   const [grantError, setGrantError] = useState('')
 
   useEffect(() => {
@@ -180,6 +182,7 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
       setGrantError('')
       return undefined
     }
+    setGateway(null)
     let alive = true
     const load = async () => {
       try {
@@ -189,12 +192,12 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
           setGateway({ available: false, reason: status?.reason || 'unavailable' })
           return
         }
-        setGateway({ available: true, ...status })
         const [usersRes, grantsRes] = await Promise.all([
-          actions.edgeAdminUsersList?.() ?? [],
-          actions.edgeAdminGrantsList?.({ botId: bot.id }) ?? [],
+          gatewayResult(actions.edgeAdminUsersList?.() ?? []),
+          gatewayResult(actions.edgeAdminGrantsList?.({ botId: bot.id }) ?? []),
         ])
         if (!alive) return
+        setGateway({ available: true, ...status })
         const userList = Array.isArray(usersRes) ? usersRes : (usersRes?.users ?? [])
         const grantList = Array.isArray(grantsRes) ? grantsRes : (grantsRes?.grants ?? [])
         setUsers(userList)
@@ -202,22 +205,21 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
           .filter(entry => (entry?.botId ?? entry?.bot_id) === bot.id)
           .map(entry => entry?.userId ?? entry?.user_id)
           .filter(Boolean)))
-        setGrantError('')
       } catch (failure) {
         if (!alive) return
-        setGateway({ available: false, reason: failure?.code || failure?.message || 'unavailable' })
+        setGateway({ available: false, reason: gatewayReason(failure) || accessErrorText(failure) })
       }
     }
     void load()
     return () => { alive = false }
-  }, [canQuery, bot.id, actions])
+  }, [canQuery, bot.id, actions, refreshKey])
 
   const toggleGrant = async (userId, nextGranted) => {
-    if (readOnly || !enabled || grantBusy || typeof actions?.edgeAdminGrantSet !== 'function') return
+    if (readOnly || !gatewayWritable(gateway) || !enabled || grantBusy || typeof actions?.edgeAdminGrantSet !== 'function') return
     setGrantBusy(userId)
     setGrantError('')
     try {
-      await actions.edgeAdminGrantSet({ userId, botId: bot.id, granted: nextGranted })
+      await gatewayResult(actions.edgeAdminGrantSet({ userId, botId: bot.id, granted: nextGranted }))
       setGrantedIds((prev) => {
         const next = new Set(prev)
         if (nextGranted) next.add(userId)
@@ -225,7 +227,12 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
         return next
       })
     } catch (failure) {
-      setGrantError(failure?.message ?? String(failure))
+      setGrantError(accessErrorText(failure))
+      const reason = gatewayReason(failure)
+      if (reason) {
+        setGateway({ available: false, reason })
+        if (reason !== 'HTTP_401' && reason !== 'HTTP_403') setRefreshKey(key => key + 1)
+      }
     } finally {
       setGrantBusy('')
     }
@@ -242,10 +249,10 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
       disabled: readOnly || isMainBot,
       onChange: on => save({ externalAccess: Boolean(on) }),
     }),
-    enabled && gateway?.available === false
+    enabled && gateway && !gatewayWritable(gateway)
       ? h('div', { className: 'bt-set-row bt-bs-row', 'data-external-unavailable': '' },
           h('span', { className: 'bt-set-hint' },
-            t('External access gateway is unavailable or read-only ({reason}).', { reason: gateway.reason || 'unavailable' })))
+            t('External access gateway is unavailable or read-only ({reason}).', { reason: unavailableReasonText(gateway.reason || 'read-only') })))
       : null,
     enabled && gateway?.available === true && users.length > 0
       ? h('div', { className: 'bt-set-row bt-bs-row bt-bs-stack', 'data-external-grants': '' },
@@ -258,7 +265,7 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
                 h('input', {
                   type: 'checkbox',
                   checked,
-                  disabled: readOnly || grantBusy === uid,
+                  disabled: readOnly || !gatewayWritable(gateway) || Boolean(grantBusy),
                   onChange: event => void toggleGrant(uid, event.target.checked),
                 }),
                 h('span', null, user.name || uid),

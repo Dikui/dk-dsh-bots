@@ -1,6 +1,6 @@
 // MCP OAuth 2.1 (RFC 9728 Protected Resource Metadata, RFC 8414 Authorization Server
 // Metadata, RFC 7591 Dynamic Client Registration, PKCE S256) with optional team access
-// passcode and Desktop DSH approval queue. Zero external dependencies.
+// passcode and DSH Owner approval queue. Zero external dependencies.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { clientIpOf, generateToken, hashToken } from './auth.js'
 
@@ -259,7 +259,7 @@ function renderRequestForm({
   const alertHtml = errorMsg ? `<div class="alert" role="alert">${escapeHtml(errorMsg)}</div>` : ''
   return renderPageShell('申请接入 DK Bots', `
 <h1>申请接入 DK Bots</h1>
-<p class="sub">客户端：<strong>${escapeHtml(clientName || 'MCP Client')}</strong><br>提交后由管理员在桌面端确认批准。</p>
+<p class="sub">客户端：<strong>${escapeHtml(clientName || 'MCP Client')}</strong><br>提交后由管理员在 DSH 中审批。</p>
 ${alertHtml}
 <form method="POST" action="/oauth/authorize">
 ${hiddenInputs}
@@ -283,7 +283,7 @@ function renderWaitingPage({ requestId, pollSecret, applicantName, clientName, e
 <div class="center">
   <div id="spinner" class="spin" aria-hidden="true"></div>
   <h1 id="title">等待管理员批准</h1>
-  <p class="sub" id="desc">已为 <strong>${escapeHtml(applicantName)}</strong>（${escapeHtml(clientName || 'MCP Client')}）提交接入申请，请等待管理员在 DSH 桌面端点击批准（约 ${remainMin} 分钟内有效）。</p>
+  <p class="sub" id="desc">已为 <strong>${escapeHtml(applicantName)}</strong>（${escapeHtml(clientName || 'MCP Client')}）提交接入申请，请等待管理员在 DSH 中审批（约 ${remainMin} 分钟内有效）。</p>
   <div id="box" class="hidden"></div>
   <a id="fallback" class="btn hidden" href="#">返回客户端</a>
 </div>

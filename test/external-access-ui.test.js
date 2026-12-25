@@ -557,11 +557,29 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
     const extSettings = await flush(extSettingsEl)
     assert.equal(getSwitch(extSettings, 'Allow external access (parallel sessions)').props.disabled, false)
     assert.equal(getSwitch(extSettings, 'Allow external access (parallel sessions)').props['aria-checked'], true)
-    assert.ok(textOf(extSettings).includes('addon-missing'))
+    assert.ok(textOf(extSettings).includes('not installed or not running'))
     const manageLink = findAll(extSettings, n => n.type === 'button' && textOf(n).includes('Manage external access'))[0]
     assert.ok(manageLink)
     manageLink.props.onClick()
     assert.deepEqual(openedSettings, [['external-access']])
+
+    // A failed grant write must not change the checked state.
+    const grantEl = React.createElement(mod.BotSettingsForm, {
+      bot: baseRoster.bots[1], roster: baseRoster, run: p => p,
+      actions: {
+        edgeAdminStatus: async () => ({ available: true }),
+        edgeAdminUsersList: async () => [{ id: 'alice' }],
+        edgeAdminGrantsList: async () => [{ botId: 'b1', userId: 'alice' }],
+        edgeAdminGrantSet: async () => ({ available: false, reason: 'ELOCKLOST' }),
+      },
+    })
+    const grantBox = tree => findAll(findAll(tree, n => n.props?.['data-external-grants'] !== undefined)[0], n => n.props?.type === 'checkbox')[0]
+    const before = grantBox(await flush(grantEl))
+    assert.equal(before.props.checked, true)
+    before.props.onChange({ target: { checked: false } })
+    const after = await flush(grantEl)
+    assert.equal(grantBox(after).props.checked, true)
+    assert.match(textOf(after), /write lease was lost/)
 
     // Settings -> Bots page shows External badge only on ordinary external Bot.
     const botsTree = render(React.createElement(mod.SettingsDialog, {
@@ -695,6 +713,14 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
     assert.ok(textOf(unavailTree).includes('not installed'), `expected friendly hint for ${reason}`)
   }
 
+  for (const [code, hint] of [['HTTP_401', 'Sign in again'], ['HTTP_403', 'request origin']]) {
+    const denied = await flush(React.createElement(mod.ExternalAccessPage, {
+      roster, actions: { edgeAdminStatus: async () => { throw Object.assign(new Error(code), { code }) } },
+    }))
+    assert.ok(textOf(denied).includes(hint))
+    assert.ok(!textOf(denied).includes(code))
+  }
+
   // Full interactive available state.
   const calls = []
   let tokens = [{ id: 'tok_old', userId: 'alice', tokenPrefix: 'dke_live_old', label: 'old-laptop', revokedAt: null }]
@@ -792,6 +818,21 @@ test('ExternalAccessPage: unavailable state, HTTPS validation, one-time token mo
   findAll(tree, n => n.type === 'button' && textOf(n) === 'Save')[0].props.onClick()
   tree = await flush(pageEl)
   assert.deepEqual(calls.find(([k]) => k === 'config'), ['config', { publicBaseUrl: 'https://mcp.example.com' }])
+
+  // A lease can disappear after opening Settings. Do not acknowledge a failed save.
+  const update = actions.edgeAdminConfigUpdate
+  actions.edgeAdminConfigUpdate = async () => ({ available: false, reason: 'ELOCKLOST' })
+  const save = root => findAll(root, n => n.type === 'button' && textOf(n) === 'Save')[0]
+  save(tree).props.onClick()
+  tree = await flush(pageEl)
+  assert.doesNotMatch(textOf(tree), /Public URL saved/)
+  assert.match(textOf(tree), /write lease was lost/)
+  assert.equal(save(tree).props.disabled, true)
+  actions.edgeAdminConfigUpdate = update
+  actions.edgeAdminStatus = async () => ({ available: true, writable: true, publicBaseUrl: 'https://mcp.example.com', accessPasscode: 'TEAM42' })
+  findAll(tree, n => n.type === 'button' && textOf(n) === 'Refresh')[0].props.onClick()
+  tree = await flush(pageEl)
+  assert.equal(save(tree).props.disabled, false)
 
   // Create one-time token -> plaintext shown in modal with warning + AI handoff actions, cleared after closing.
   findAll(tree, n => n.type === 'input' && n.props['aria-label'] === 'Token label')[0].props.onChange({ target: { value: 'desk' } })

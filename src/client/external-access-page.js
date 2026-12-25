@@ -1,8 +1,9 @@
 // Settings -> External Access: manages members, one-time access tokens, per-Bot grants,
 // Remote MCP connection templates, and active external threads via local edge-admin RPC.
-import { createElement as h, Fragment, useCallback, useEffect, useState } from 'react'
+import { createElement as h, Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { isMainOf } from './sources.js'
 import { CheckIcon, RefreshIcon } from './icons.js'
+import { accessErrorText, gatewayReason, gatewayResult, gatewayWritable as canWriteGateway, unavailableReasonText } from './gateway-feedback.js'
 import { language, t } from './i18n.js'
 import {
   buildAgentSkillMarkdown,
@@ -104,34 +105,7 @@ export function eligibleExternalBots(roster) {
   return (roster?.bots ?? []).filter(bot => bot && bot.externalAccess === true && !isMainOf(roster, bot.id))
 }
 
-/**
- * Maps an edge-admin unavailable/read-only reason code into a user-facing hint.
- */
-export function unavailableReasonText(reason) {
-  switch (String(reason ?? '').trim()) {
-    case 'addon-missing':
-    case 'not-installed':
-    case 'no-controller':
-    case 'edge-gateway-unavailable':
-      return t('The Remote MCP gateway addon is not installed or not running.')
-    case 'addon-disabled':
-    case 'disabled':
-      return t('The Remote MCP gateway is disabled.')
-    case 'read-only':
-    case 'bot/read-only':
-    case 'unlocked':
-      return t('This window is read-only or does not hold the team write lease.')
-    case 'ELOCKLOST':
-    case 'lock-lost':
-      return t('The team write lease was lost. Wait for reconnection or reopen Settings.')
-    case 'bot/forbidden':
-      return t('External access administration is allowed only from the local desktop app.')
-    case 'bot/not-found':
-      return t('The gateway admin endpoint is unavailable.')
-    default:
-      return reason ? String(reason) : t('External access gateway is currently unavailable.')
-  }
-}
+export { unavailableReasonText }
 
 /**
  * Normalizes Remote MCP client config templates from `edge-admin-connect-info` using
@@ -316,38 +290,60 @@ export function ExternalAccessPage({ roster, actions, run }) {
   const effectivePublicUrl = effectiveUrlCheck.ok ? effectiveUrlCheck.value : ''
   const available = status?.available === true
   const leaseAccess = status?.writeLease?.access ?? status?.lease?.access ?? (status?.writable === false ? 'read-only' : (available ? 'locked' : 'unavailable'))
-  const gatewayWritable = available && status?.writable !== false && leaseAccess === 'locked'
-  const writeDisabled = hostReadOnly || !gatewayWritable
+  const gatewayWritable = canWriteGateway(status)
+  const writeDisabled = hostReadOnly || loading || !gatewayWritable
+  const generation = useRef(0)
+
+  const reportFailure = useCallback((failure) => {
+    setNotice('')
+    const reason = gatewayReason(failure)
+    if (!reason) {
+      setError(accessErrorText(failure))
+      return
+    }
+    setError('')
+    // Invalidate any older refresh that already observed a writable gateway.
+    const current = ++generation.current
+    setLoading(false)
+    setStatus({ available: false, writable: false, reason })
+    // Refresh only status. A failed write must not reset drafts or clear lists.
+    // Re-enable writes only after a full refresh reloads authoritative data.
+    if (reason === 'HTTP_401' || reason === 'HTTP_403') return
+    void Promise.resolve().then(() => actions.edgeAdminStatus()).then(next => {
+      if (current !== generation.current || !next || canWriteGateway(next)) return
+      setStatus(prev => prev?.reason === reason ? { ...next, writable: false, reason: next.reason || reason } : prev)
+    }).catch(() => {})
+  }, [actions])
 
   const loadData = useCallback(async () => {
+    const current = ++generation.current
     if (typeof actions?.edgeAdminStatus !== 'function') {
       setStatus({ available: false, reason: 'no-controller' })
       setLoading(false)
       return
     }
     setLoading(true)
+    setNotice('')
     setError('')
     try {
       const nextStatus = await actions.edgeAdminStatus()
+      if (current !== generation.current) return
       if (!nextStatus || nextStatus.available === false) {
         setStatus({ available: false, reason: nextStatus?.reason ?? 'unavailable', writable: false })
-        setUsers([])
-        setTokens([])
-        setGrants([])
-        setThreads([])
-        setConnectInfo(null)
         return
       }
-      setStatus({ available: true, ...nextStatus })
+
+      const [usersRes, tokensRes, grantsRes, threadsRes, requestsRes] = await Promise.all([
+        gatewayResult(actions.edgeAdminUsersList?.() ?? []),
+        gatewayResult(actions.edgeAdminTokensList?.() ?? []),
+        gatewayResult(actions.edgeAdminGrantsList?.() ?? []),
+        gatewayResult(actions.edgeAdminThreadsList?.() ?? []),
+        gatewayResult(actions.edgeAdminAccessRequestsList?.() ?? []),
+      ])
+      if (current !== generation.current) return
       setPublicBaseUrl(String(nextStatus.publicBaseUrl ?? nextStatus.config?.publicBaseUrl ?? ''))
       setAccessPasscode(String(nextStatus.accessPasscode ?? nextStatus.config?.accessPasscode ?? ''))
-      const [usersRes, tokensRes, grantsRes, threadsRes, requestsRes] = await Promise.all([
-        actions.edgeAdminUsersList?.() ?? [],
-        actions.edgeAdminTokensList?.() ?? [],
-        actions.edgeAdminGrantsList?.() ?? [],
-        actions.edgeAdminThreadsList?.() ?? [],
-        actions.edgeAdminAccessRequestsList?.() ?? [],
-      ])
+      setStatus({ available: true, ...nextStatus })
       const nextUsers = unwrapList(usersRes, 'users')
       setUsers(nextUsers)
       setSelectedUserId(prev => (prev && nextUsers.some(u => u.id === prev) ? prev : (nextUsers[0]?.id ?? '')))
@@ -356,9 +352,10 @@ export function ExternalAccessPage({ roster, actions, run }) {
       setThreads(unwrapList(threadsRes, 'threads'))
       setAccessRequests(unwrapList(requestsRes, 'requests'))
     } catch (failure) {
-      setStatus({ available: false, reason: failure?.code || failure?.message || 'unavailable', writable: false })
+      if (current !== generation.current) return
+      setStatus({ available: false, reason: gatewayReason(failure) || accessErrorText(failure), writable: false })
     } finally {
-      setLoading(false)
+      if (current === generation.current) setLoading(false)
     }
   }, [actions])
 
@@ -367,14 +364,15 @@ export function ExternalAccessPage({ roster, actions, run }) {
   }, [loadData])
 
   useEffect(() => {
-    if (!available || typeof actions?.edgeAdminAccessRequestsList !== 'function') return undefined
+    if (loading || !available || typeof actions?.edgeAdminAccessRequestsList !== 'function') return undefined
+    const current = generation.current
     const timer = setInterval(() => {
-      void Promise.resolve(actions.edgeAdminAccessRequestsList())
-        .then(res => setAccessRequests(unwrapList(res, 'requests')))
-        .catch(() => {})
+      void gatewayResult(actions.edgeAdminAccessRequestsList())
+        .then(res => { if (current === generation.current) setAccessRequests(unwrapList(res, 'requests')) })
+        .catch(error => { if (current === generation.current) reportFailure(error) })
     }, 5000)
     return () => clearInterval(timer)
-  }, [available, actions])
+  }, [loading, available, actions, reportFailure])
 
   const loadConnectInfo = useCallback(async (userId) => {
     if (!available || !userId || typeof actions?.edgeAdminConnectInfo !== 'function') {
@@ -384,19 +382,19 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setLoadingConnect(true)
     try {
       const urlCheck = validatePublicBaseUrl(publicBaseUrl)
-      const info = await actions.edgeAdminConnectInfo({
+      const info = await gatewayResult(actions.edgeAdminConnectInfo({
         userId,
         lang: uiLang,
         ...(urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {}),
-      })
+      }))
       setConnectInfo(info ?? null)
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
       setConnectInfo(null)
     } finally {
       setLoadingConnect(false)
     }
-  }, [available, actions, publicBaseUrl, uiLang])
+  }, [available, actions, publicBaseUrl, uiLang, reportFailure])
 
   useEffect(() => {
     if (available && selectedUserId) void loadConnectInfo(selectedUserId)
@@ -415,12 +413,12 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setNotice('')
     setSavingUrl(true)
     try {
-      await actions.edgeAdminConfigUpdate({ publicBaseUrl: check.value })
+      await gatewayResult(actions.edgeAdminConfigUpdate({ publicBaseUrl: check.value }))
       setPublicBaseUrl(check.value)
       setNotice(t('Public URL saved.'))
       if (selectedUserId) void loadConnectInfo(selectedUserId)
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setSavingUrl(false)
     }
@@ -438,11 +436,11 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setNotice('')
     setSavingPasscode(true)
     try {
-      await actions.edgeAdminConfigUpdate({ accessPasscode: check.value || null })
+      await gatewayResult(actions.edgeAdminConfigUpdate({ accessPasscode: check.value || null }))
       setAccessPasscode(check.value)
       setNotice(check.value ? t('Access passcode saved.') : t('Access passcode cleared.'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setSavingPasscode(false)
     }
@@ -478,22 +476,22 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setRequestBusy(requestId)
     try {
       const pickedUserId = requestUsers[requestId] ?? ''
-      await actions.edgeAdminAccessRequestApprove({
+      await gatewayResult(actions.edgeAdminAccessRequestApprove({
         requestId,
         botIds,
         ...(pickedUserId ? { userId: pickedUserId } : {}),
-      })
+      }))
       const [requestsRes, usersRes, grantsRes] = await Promise.all([
-        actions.edgeAdminAccessRequestsList?.() ?? [],
-        actions.edgeAdminUsersList?.() ?? [],
-        actions.edgeAdminGrantsList?.() ?? [],
+        gatewayResult(actions.edgeAdminAccessRequestsList?.() ?? []),
+        gatewayResult(actions.edgeAdminUsersList?.() ?? []),
+        gatewayResult(actions.edgeAdminGrantsList?.() ?? []),
       ])
       setAccessRequests(unwrapList(requestsRes, 'requests'))
       setUsers(unwrapList(usersRes, 'users'))
       setGrants(unwrapList(grantsRes, 'grants'))
       setNotice(t('Access request approved.'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setRequestBusy('')
     }
@@ -506,12 +504,12 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setNotice('')
     setRequestBusy(requestId)
     try {
-      await actions.edgeAdminAccessRequestDeny({ requestId })
-      const requestsRes = await actions.edgeAdminAccessRequestsList?.()
+      await gatewayResult(actions.edgeAdminAccessRequestDeny({ requestId }))
+      const requestsRes = await gatewayResult(actions.edgeAdminAccessRequestsList?.())
       setAccessRequests(unwrapList(requestsRes, 'requests'))
       setNotice(t('Access request denied.'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setRequestBusy('')
     }
@@ -535,20 +533,20 @@ export function ExternalAccessPage({ roster, actions, run }) {
       return Number.isFinite(n) && n >= 0 ? n : fallback
     }
     try {
-      await actions.edgeAdminUserSave({
+      await gatewayResult(actions.edgeAdminUserSave({
         id: cleanId,
         name: cleanName,
         rateLimitPerMin: parseQuota(userForm.rateLimitPerMin, 30),
         dailyQuota: parseQuota(userForm.dailyQuota, 200),
         maxConcurrentRuns: parseQuota(userForm.maxConcurrentRuns, 4),
-      })
+      }))
       setUserForm({ id: '', name: '', rateLimitPerMin: '30', dailyQuota: '200', maxConcurrentRuns: '4', editing: false })
       setSelectedUserId(cleanId)
-      const usersRes = await actions.edgeAdminUsersList?.()
+      const usersRes = await gatewayResult(actions.edgeAdminUsersList?.())
       setUsers(unwrapList(usersRes, 'users'))
       setNotice(t('Member saved.'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setSavingUser(false)
     }
@@ -558,10 +556,10 @@ export function ExternalAccessPage({ roster, actions, run }) {
     if (writeDisabled) return
     setError('')
     try {
-      await actions.edgeAdminUserToggle({ id: user.id, enabled })
+      await gatewayResult(actions.edgeAdminUserToggle({ id: user.id, enabled }))
       setUsers(prev => prev.map(entry => (entry.id === user.id ? { ...entry, enabled } : entry)))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     }
   }
 
@@ -571,18 +569,18 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setCreatingToken(true)
     try {
       const cleanLabel = tokenLabel.trim()
-      const res = await actions.edgeAdminTokenCreate({
+      const res = await gatewayResult(actions.edgeAdminTokenCreate({
         userId: selectedUserId,
         ...(cleanLabel ? { label: cleanLabel } : {}),
-      })
+      }))
       const plaintext = extractPlaintextToken(res)
       if (!plaintext) throw new Error(t('Gateway did not return a new token.'))
       setCreatedToken({ userId: selectedUserId, label: cleanLabel, plaintext })
       setTokenLabel('')
-      const tokensRes = await actions.edgeAdminTokensList?.()
+      const tokensRes = await gatewayResult(actions.edgeAdminTokensList?.())
       setTokens(unwrapList(tokensRes, 'tokens'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setCreatingToken(false)
     }
@@ -592,11 +590,11 @@ export function ExternalAccessPage({ roster, actions, run }) {
     if (writeDisabled || !tokenId) return
     setError('')
     try {
-      await actions.edgeAdminTokenRevoke({ tokenId })
-      const tokensRes = await actions.edgeAdminTokensList?.()
+      await gatewayResult(actions.edgeAdminTokenRevoke({ tokenId }))
+      const tokensRes = await gatewayResult(actions.edgeAdminTokensList?.())
       setTokens(unwrapList(tokensRes, 'tokens'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     }
   }
 
@@ -610,11 +608,11 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setGrantBusy(key)
     setError('')
     try {
-      await actions.edgeAdminGrantSet({ userId, botId, granted: nextGranted })
-      const grantsRes = await actions.edgeAdminGrantsList?.()
+      await gatewayResult(actions.edgeAdminGrantSet({ userId, botId, granted: nextGranted }))
+      const grantsRes = await gatewayResult(actions.edgeAdminGrantsList?.())
       setGrants(unwrapList(grantsRes, 'grants'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setGrantBusy('')
     }
@@ -625,11 +623,11 @@ export function ExternalAccessPage({ roster, actions, run }) {
     setCancellingRun(runId)
     setError('')
     try {
-      await actions.edgeAdminRunCancel({ runId, rootWorkId })
-      const threadsRes = await actions.edgeAdminThreadsList?.()
+      await gatewayResult(actions.edgeAdminRunCancel({ runId, rootWorkId }))
+      const threadsRes = await gatewayResult(actions.edgeAdminThreadsList?.())
       setThreads(unwrapList(threadsRes, 'threads'))
     } catch (failure) {
-      setError(failure?.message ?? String(failure))
+      reportFailure(failure)
     } finally {
       setCancellingRun('')
     }

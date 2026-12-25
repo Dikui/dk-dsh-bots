@@ -184,7 +184,7 @@ export function buildAgentSkillMarkdown({ publicBaseUrl, lang = 'en' } = {}) {
     '2. `send_message(bot, text, thread_key?, wait_ms?, idempotency_key?)`: send a message; reuse `thread_key` for a continuous thread and use a new `thread_key` for independent parallel tasks (busy threads return `409`).',
     '3. `get_run(run_id)`: when `send_message` returns `queued`, `running`, or `delegating`, poll every 3-5 seconds until terminal (`completed`, `failed`, or `stopped`).',
     '4. `answer_input(run_id, wait_id, version, answer)`: on `needs_input`, ask the user and submit their answer to continue (not blocked by send quotas).',
-    '5. `waiting_approval`: tell the user an admin approval is pending on the server desktop app, then re-check with `get_run`.',
+    '5. `waiting_approval`: tell the user an admin approval is pending in DSH, then re-check with `get_run`.',
     '6. `read_messages(bot, thread_key?, after_cursor?, limit?)`: incrementally read thread history by cursor; `cancel_run(run_id)`: cancel an active run.',
     '',
     '## Security Rules',

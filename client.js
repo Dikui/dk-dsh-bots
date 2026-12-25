@@ -2179,7 +2179,9 @@ var init_zh = __esm({
       "The Remote MCP gateway is disabled.": "Remote MCP 网关已停用。",
       "This window is read-only or does not hold the team write lease.": "当前窗口为只读或未持有团队写租约。",
       "The team write lease was lost. Wait for reconnection or reopen Settings.": "团队写租约已丢失，请等待重连或重新打开设置。",
-      "External access administration is allowed only from the local desktop app.": "对外访问管理仅限本机桌面端操作。",
+      "Your DSH session expired. Sign in again.": "DSH 登录已失效，请重新登录。",
+      "DSH rejected this request. Check your permissions and request origin.": "DSH 拒绝了请求，请检查登录权限或访问来源。",
+      "Sign in as the DSH owner to manage external access.": "请以 DSH 所有者身份登录后管理对外访问。",
       "The gateway admin endpoint is unavailable.": "网关管理接口不可用。",
       "External access gateway is currently unavailable.": "对外访问网关当前不可用。",
       "Copy token": "复制令牌",
@@ -27823,7 +27825,7 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     // Private work items and their Workers: the host's local-only worker routes.
     workerSnapshot: ({ botId } = {}) => call2("workerSnapshot", { botId }),
     workerCommand: (payload) => call2("workerCommand", payload),
-    // External access gateway administration (trusted local-desktop transport only).
+    // External access gateway administration (DSH Owner route).
     edgeAdminStatus: () => call2("edge-admin-status"),
     edgeAdminConfigUpdate: ({ publicBaseUrl, accessPasscode } = {}) => call2("edge-admin-config-update", {
       ...publicBaseUrl !== void 0 ? { publicBaseUrl } : {},
@@ -69723,6 +69725,63 @@ var GROUP_ACTIVITY_CSS = `
 .bt-group-activity-log li>p{margin-top:4px;max-height:144px;overflow:auto}
 `;
 
+// src/client/gateway-feedback.js
+init_i18n();
+function unavailableReasonText(reason) {
+  switch (String(reason ?? "").trim()) {
+    case "addon-missing":
+    case "not-installed":
+    case "no-controller":
+    case "unavailable":
+    case "edge-gateway-unavailable":
+      return t("The Remote MCP gateway addon is not installed or not running.");
+    case "addon-disabled":
+    case "disabled":
+      return t("The Remote MCP gateway is disabled.");
+    case "read-only":
+    case "bot/read-only":
+    case "unlocked":
+      return t("This window is read-only or does not hold the team write lease.");
+    case "Edge gateway write lease lost.":
+    case "ELOCKLOST":
+    case "lock-lost":
+      return t("The team write lease was lost. Wait for reconnection or reopen Settings.");
+    case "HTTP_401":
+      return t("Your DSH session expired. Sign in again.");
+    case "HTTP_403":
+      return t("DSH rejected this request. Check your permissions and request origin.");
+    case "bot/forbidden":
+    case "bot/refused":
+      return t("Sign in as the DSH owner to manage external access.");
+    case "bot/not-found":
+      return t("The gateway admin endpoint is unavailable.");
+    default:
+      return reason ? String(reason) : t("External access gateway is currently unavailable.");
+  }
+}
+async function gatewayResult(request2) {
+  const result = await request2;
+  if (result?.available === false) {
+    const reason = result.reason || "unavailable";
+    throw Object.assign(new Error(unavailableReasonText(reason)), { gatewayReason: reason });
+  }
+  if (result?.ok === false) throw new Error(result.message || result.error?.message || t("Request failed"));
+  return result;
+}
+function gatewayReason(error) {
+  if (error?.gatewayReason) return error.gatewayReason;
+  if (["HTTP_401", "HTTP_403", "ELOCKLOST", "bot/read-only", "bot/forbidden", "bot/refused", "edge-gateway-unavailable"].includes(error?.code)) return error.code;
+  return void 0;
+}
+function accessErrorText(error) {
+  const reason = gatewayReason(error);
+  return reason ? unavailableReasonText(reason) : error?.message ?? String(error);
+}
+function gatewayWritable(status) {
+  const lease = status?.writeLease?.access ?? status?.lease?.access;
+  return status?.available === true && status.writable !== false && (lease == null || lease === "locked");
+}
+
 // src/client/folder-menu.js
 var import_react66 = require("react");
 var import_react_dom14 = require("react-dom");
@@ -76362,6 +76421,7 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
   const [users, setUsers] = (0, import_react77.useState)([]);
   const [grantedIds, setGrantedIds] = (0, import_react77.useState)(() => /* @__PURE__ */ new Set());
   const [grantBusy, setGrantBusy] = (0, import_react77.useState)("");
+  const [refreshKey, setRefreshKey] = (0, import_react77.useState)(0);
   const [grantError, setGrantError] = (0, import_react77.useState)("");
   (0, import_react77.useEffect)(() => {
     if (!canQuery) {
@@ -76371,6 +76431,7 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
       setGrantError("");
       return void 0;
     }
+    setGateway(null);
     let alive = true;
     const load = async () => {
       try {
@@ -76380,33 +76441,32 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
           setGateway({ available: false, reason: status?.reason || "unavailable" });
           return;
         }
-        setGateway({ available: true, ...status });
         const [usersRes, grantsRes] = await Promise.all([
-          actions.edgeAdminUsersList?.() ?? [],
-          actions.edgeAdminGrantsList?.({ botId: bot.id }) ?? []
+          gatewayResult(actions.edgeAdminUsersList?.() ?? []),
+          gatewayResult(actions.edgeAdminGrantsList?.({ botId: bot.id }) ?? [])
         ]);
         if (!alive) return;
+        setGateway({ available: true, ...status });
         const userList = Array.isArray(usersRes) ? usersRes : usersRes?.users ?? [];
         const grantList = Array.isArray(grantsRes) ? grantsRes : grantsRes?.grants ?? [];
         setUsers(userList);
         setGrantedIds(new Set(grantList.filter((entry) => (entry?.botId ?? entry?.bot_id) === bot.id).map((entry) => entry?.userId ?? entry?.user_id).filter(Boolean)));
-        setGrantError("");
       } catch (failure) {
         if (!alive) return;
-        setGateway({ available: false, reason: failure?.code || failure?.message || "unavailable" });
+        setGateway({ available: false, reason: gatewayReason(failure) || accessErrorText(failure) });
       }
     };
     void load();
     return () => {
       alive = false;
     };
-  }, [canQuery, bot.id, actions]);
+  }, [canQuery, bot.id, actions, refreshKey]);
   const toggleGrant = async (userId, nextGranted) => {
-    if (readOnly || !enabled || grantBusy || typeof actions?.edgeAdminGrantSet !== "function") return;
+    if (readOnly || !gatewayWritable(gateway) || !enabled || grantBusy || typeof actions?.edgeAdminGrantSet !== "function") return;
     setGrantBusy(userId);
     setGrantError("");
     try {
-      await actions.edgeAdminGrantSet({ userId, botId: bot.id, granted: nextGranted });
+      await gatewayResult(actions.edgeAdminGrantSet({ userId, botId: bot.id, granted: nextGranted }));
       setGrantedIds((prev) => {
         const next = new Set(prev);
         if (nextGranted) next.add(userId);
@@ -76414,7 +76474,12 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
         return next;
       });
     } catch (failure) {
-      setGrantError(failure?.message ?? String(failure));
+      setGrantError(accessErrorText(failure));
+      const reason = gatewayReason(failure);
+      if (reason) {
+        setGateway({ available: false, reason });
+        if (reason !== "HTTP_401" && reason !== "HTTP_403") setRefreshKey((key) => key + 1);
+      }
     } finally {
       setGrantBusy("");
     }
@@ -76430,13 +76495,13 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
       disabled: readOnly || isMainBot,
       onChange: (on2) => save({ externalAccess: Boolean(on2) })
     }),
-    enabled && gateway?.available === false ? (0, import_react77.createElement)(
+    enabled && gateway && !gatewayWritable(gateway) ? (0, import_react77.createElement)(
       "div",
       { className: "bt-set-row bt-bs-row", "data-external-unavailable": "" },
       (0, import_react77.createElement)(
         "span",
         { className: "bt-set-hint" },
-        t("External access gateway is unavailable or read-only ({reason}).", { reason: gateway.reason || "unavailable" })
+        t("External access gateway is unavailable or read-only ({reason}).", { reason: unavailableReasonText(gateway.reason || "read-only") })
       )
     ) : null,
     enabled && gateway?.available === true && users.length > 0 ? (0, import_react77.createElement)(
@@ -76455,7 +76520,7 @@ function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
             (0, import_react77.createElement)("input", {
               type: "checkbox",
               checked,
-              disabled: readOnly || grantBusy === uid,
+              disabled: readOnly || !gatewayWritable(gateway) || Boolean(grantBusy),
               onChange: (event) => void toggleGrant(uid, event.target.checked)
             }),
             (0, import_react77.createElement)("span", null, user.name || uid),
@@ -81602,7 +81667,7 @@ function buildAgentSkillMarkdown({ publicBaseUrl, lang = "en" } = {}) {
     "2. `send_message(bot, text, thread_key?, wait_ms?, idempotency_key?)`: send a message; reuse `thread_key` for a continuous thread and use a new `thread_key` for independent parallel tasks (busy threads return `409`).",
     "3. `get_run(run_id)`: when `send_message` returns `queued`, `running`, or `delegating`, poll every 3-5 seconds until terminal (`completed`, `failed`, or `stopped`).",
     "4. `answer_input(run_id, wait_id, version, answer)`: on `needs_input`, ask the user and submit their answer to continue (not blocked by send quotas).",
-    "5. `waiting_approval`: tell the user an admin approval is pending on the server desktop app, then re-check with `get_run`.",
+    "5. `waiting_approval`: tell the user an admin approval is pending in DSH, then re-check with `get_run`.",
     "6. `read_messages(bot, thread_key?, after_cursor?, limit?)`: incrementally read thread history by cursor; `cancel_run(run_id)`: cancel an active run.",
     "",
     "## Security Rules",
@@ -81771,7 +81836,7 @@ function ExternalThreadDialog({ thread, botName, actions, onClose }) {
       applyInitial(res);
     }).catch((failure) => {
       if (!alive || reqSeq.current !== seq) return;
-      setError(failure?.message ?? String(failure));
+      setError(accessErrorText(failure));
     }).finally(() => {
       if (!alive || reqSeq.current !== seq) return;
       setLoading(false);
@@ -81808,7 +81873,7 @@ function ExternalThreadDialog({ thread, botName, actions, onClose }) {
       }
     } catch (failure) {
       if (reqSeq.current !== seq) return;
-      setError(failure?.message ?? String(failure));
+      setError(accessErrorText(failure));
     } finally {
       if (reqSeq.current === seq) setRefreshing(false);
     }
@@ -81833,7 +81898,7 @@ function ExternalThreadDialog({ thread, botName, actions, onClose }) {
       setRunning(Boolean(res?.running));
     } catch (failure) {
       if (reqSeq.current !== seq) return;
-      setError(failure?.message ?? String(failure));
+      setError(accessErrorText(failure));
     } finally {
       if (reqSeq.current === seq) setLoadingOlder(false);
     }
@@ -82016,7 +82081,7 @@ function BotExternalThreadsSection({ bot, actions, isMainBot }) {
       setThreads(next);
     } catch (failure) {
       if (reqSeq.current !== seq) return;
-      setError(failure?.message ?? String(failure));
+      setError(accessErrorText(failure));
     } finally {
       if (reqSeq.current === seq) setLoading(false);
     }
@@ -82201,31 +82266,6 @@ function generateReadablePasscode(length = 6) {
 }
 function eligibleExternalBots(roster) {
   return (roster?.bots ?? []).filter((bot) => bot && bot.externalAccess === true && !isMainOf(roster, bot.id));
-}
-function unavailableReasonText(reason) {
-  switch (String(reason ?? "").trim()) {
-    case "addon-missing":
-    case "not-installed":
-    case "no-controller":
-    case "edge-gateway-unavailable":
-      return t("The Remote MCP gateway addon is not installed or not running.");
-    case "addon-disabled":
-    case "disabled":
-      return t("The Remote MCP gateway is disabled.");
-    case "read-only":
-    case "bot/read-only":
-    case "unlocked":
-      return t("This window is read-only or does not hold the team write lease.");
-    case "ELOCKLOST":
-    case "lock-lost":
-      return t("The team write lease was lost. Wait for reconnection or reopen Settings.");
-    case "bot/forbidden":
-      return t("External access administration is allowed only from the local desktop app.");
-    case "bot/not-found":
-      return t("The gateway admin endpoint is unavailable.");
-    default:
-      return reason ? String(reason) : t("External access gateway is currently unavailable.");
-  }
 }
 function formatConnectTemplates(info, { lang } = {}) {
   if (!info || typeof info !== "object") return [];
@@ -82422,37 +82462,55 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
   const effectivePublicUrl = effectiveUrlCheck.ok ? effectiveUrlCheck.value : "";
   const available = status?.available === true;
   const leaseAccess = status?.writeLease?.access ?? status?.lease?.access ?? (status?.writable === false ? "read-only" : available ? "locked" : "unavailable");
-  const gatewayWritable = available && status?.writable !== false && leaseAccess === "locked";
-  const writeDisabled = hostReadOnly || !gatewayWritable;
+  const gatewayWritable2 = gatewayWritable(status);
+  const writeDisabled = hostReadOnly || loading || !gatewayWritable2;
+  const generation = (0, import_react93.useRef)(0);
+  const reportFailure = (0, import_react93.useCallback)((failure) => {
+    setNotice("");
+    const reason = gatewayReason(failure);
+    if (!reason) {
+      setError(accessErrorText(failure));
+      return;
+    }
+    setError("");
+    const current = ++generation.current;
+    setLoading(false);
+    setStatus({ available: false, writable: false, reason });
+    if (reason === "HTTP_401" || reason === "HTTP_403") return;
+    void Promise.resolve().then(() => actions.edgeAdminStatus()).then((next) => {
+      if (current !== generation.current || !next || gatewayWritable(next)) return;
+      setStatus((prev) => prev?.reason === reason ? { ...next, writable: false, reason: next.reason || reason } : prev);
+    }).catch(() => {
+    });
+  }, [actions]);
   const loadData = (0, import_react93.useCallback)(async () => {
+    const current = ++generation.current;
     if (typeof actions?.edgeAdminStatus !== "function") {
       setStatus({ available: false, reason: "no-controller" });
       setLoading(false);
       return;
     }
     setLoading(true);
+    setNotice("");
     setError("");
     try {
       const nextStatus = await actions.edgeAdminStatus();
+      if (current !== generation.current) return;
       if (!nextStatus || nextStatus.available === false) {
         setStatus({ available: false, reason: nextStatus?.reason ?? "unavailable", writable: false });
-        setUsers([]);
-        setTokens([]);
-        setGrants([]);
-        setThreads([]);
-        setConnectInfo(null);
         return;
       }
-      setStatus({ available: true, ...nextStatus });
+      const [usersRes, tokensRes, grantsRes, threadsRes, requestsRes] = await Promise.all([
+        gatewayResult(actions.edgeAdminUsersList?.() ?? []),
+        gatewayResult(actions.edgeAdminTokensList?.() ?? []),
+        gatewayResult(actions.edgeAdminGrantsList?.() ?? []),
+        gatewayResult(actions.edgeAdminThreadsList?.() ?? []),
+        gatewayResult(actions.edgeAdminAccessRequestsList?.() ?? [])
+      ]);
+      if (current !== generation.current) return;
       setPublicBaseUrl(String(nextStatus.publicBaseUrl ?? nextStatus.config?.publicBaseUrl ?? ""));
       setAccessPasscode(String(nextStatus.accessPasscode ?? nextStatus.config?.accessPasscode ?? ""));
-      const [usersRes, tokensRes, grantsRes, threadsRes, requestsRes] = await Promise.all([
-        actions.edgeAdminUsersList?.() ?? [],
-        actions.edgeAdminTokensList?.() ?? [],
-        actions.edgeAdminGrantsList?.() ?? [],
-        actions.edgeAdminThreadsList?.() ?? [],
-        actions.edgeAdminAccessRequestsList?.() ?? []
-      ]);
+      setStatus({ available: true, ...nextStatus });
       const nextUsers = unwrapList(usersRes, "users");
       setUsers(nextUsers);
       setSelectedUserId((prev) => prev && nextUsers.some((u) => u.id === prev) ? prev : nextUsers[0]?.id ?? "");
@@ -82461,22 +82519,27 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       setThreads(unwrapList(threadsRes, "threads"));
       setAccessRequests(unwrapList(requestsRes, "requests"));
     } catch (failure) {
-      setStatus({ available: false, reason: failure?.code || failure?.message || "unavailable", writable: false });
+      if (current !== generation.current) return;
+      setStatus({ available: false, reason: gatewayReason(failure) || accessErrorText(failure), writable: false });
     } finally {
-      setLoading(false);
+      if (current === generation.current) setLoading(false);
     }
   }, [actions]);
   (0, import_react93.useEffect)(() => {
     void loadData();
   }, [loadData]);
   (0, import_react93.useEffect)(() => {
-    if (!available || typeof actions?.edgeAdminAccessRequestsList !== "function") return void 0;
+    if (loading || !available || typeof actions?.edgeAdminAccessRequestsList !== "function") return void 0;
+    const current = generation.current;
     const timer3 = setInterval(() => {
-      void Promise.resolve(actions.edgeAdminAccessRequestsList()).then((res) => setAccessRequests(unwrapList(res, "requests"))).catch(() => {
+      void gatewayResult(actions.edgeAdminAccessRequestsList()).then((res) => {
+        if (current === generation.current) setAccessRequests(unwrapList(res, "requests"));
+      }).catch((error2) => {
+        if (current === generation.current) reportFailure(error2);
       });
     }, 5e3);
     return () => clearInterval(timer3);
-  }, [available, actions]);
+  }, [loading, available, actions, reportFailure]);
   const loadConnectInfo = (0, import_react93.useCallback)(async (userId) => {
     if (!available || !userId || typeof actions?.edgeAdminConnectInfo !== "function") {
       setConnectInfo(null);
@@ -82485,19 +82548,19 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setLoadingConnect(true);
     try {
       const urlCheck = validatePublicBaseUrl(publicBaseUrl);
-      const info = await actions.edgeAdminConnectInfo({
+      const info = await gatewayResult(actions.edgeAdminConnectInfo({
         userId,
         lang: uiLang,
         ...urlCheck.ok && urlCheck.value ? { publicBaseUrl: urlCheck.value } : {}
-      });
+      }));
       setConnectInfo(info ?? null);
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
       setConnectInfo(null);
     } finally {
       setLoadingConnect(false);
     }
-  }, [available, actions, publicBaseUrl, uiLang]);
+  }, [available, actions, publicBaseUrl, uiLang, reportFailure]);
   (0, import_react93.useEffect)(() => {
     if (available && selectedUserId) void loadConnectInfo(selectedUserId);
     else setConnectInfo(null);
@@ -82514,12 +82577,12 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setNotice("");
     setSavingUrl(true);
     try {
-      await actions.edgeAdminConfigUpdate({ publicBaseUrl: check.value });
+      await gatewayResult(actions.edgeAdminConfigUpdate({ publicBaseUrl: check.value }));
       setPublicBaseUrl(check.value);
       setNotice(t("Public URL saved."));
       if (selectedUserId) void loadConnectInfo(selectedUserId);
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setSavingUrl(false);
     }
@@ -82536,11 +82599,11 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setNotice("");
     setSavingPasscode(true);
     try {
-      await actions.edgeAdminConfigUpdate({ accessPasscode: check.value || null });
+      await gatewayResult(actions.edgeAdminConfigUpdate({ accessPasscode: check.value || null }));
       setAccessPasscode(check.value);
       setNotice(check.value ? t("Access passcode saved.") : t("Access passcode cleared."));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setSavingPasscode(false);
     }
@@ -82569,22 +82632,22 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setRequestBusy(requestId);
     try {
       const pickedUserId = requestUsers[requestId] ?? "";
-      await actions.edgeAdminAccessRequestApprove({
+      await gatewayResult(actions.edgeAdminAccessRequestApprove({
         requestId,
         botIds,
         ...pickedUserId ? { userId: pickedUserId } : {}
-      });
+      }));
       const [requestsRes, usersRes, grantsRes] = await Promise.all([
-        actions.edgeAdminAccessRequestsList?.() ?? [],
-        actions.edgeAdminUsersList?.() ?? [],
-        actions.edgeAdminGrantsList?.() ?? []
+        gatewayResult(actions.edgeAdminAccessRequestsList?.() ?? []),
+        gatewayResult(actions.edgeAdminUsersList?.() ?? []),
+        gatewayResult(actions.edgeAdminGrantsList?.() ?? [])
       ]);
       setAccessRequests(unwrapList(requestsRes, "requests"));
       setUsers(unwrapList(usersRes, "users"));
       setGrants(unwrapList(grantsRes, "grants"));
       setNotice(t("Access request approved."));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setRequestBusy("");
     }
@@ -82596,12 +82659,12 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setNotice("");
     setRequestBusy(requestId);
     try {
-      await actions.edgeAdminAccessRequestDeny({ requestId });
-      const requestsRes = await actions.edgeAdminAccessRequestsList?.();
+      await gatewayResult(actions.edgeAdminAccessRequestDeny({ requestId }));
+      const requestsRes = await gatewayResult(actions.edgeAdminAccessRequestsList?.());
       setAccessRequests(unwrapList(requestsRes, "requests"));
       setNotice(t("Access request denied."));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setRequestBusy("");
     }
@@ -82624,20 +82687,20 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
       return Number.isFinite(n) && n >= 0 ? n : fallback;
     };
     try {
-      await actions.edgeAdminUserSave({
+      await gatewayResult(actions.edgeAdminUserSave({
         id: cleanId,
         name: cleanName,
         rateLimitPerMin: parseQuota(userForm.rateLimitPerMin, 30),
         dailyQuota: parseQuota(userForm.dailyQuota, 200),
         maxConcurrentRuns: parseQuota(userForm.maxConcurrentRuns, 4)
-      });
+      }));
       setUserForm({ id: "", name: "", rateLimitPerMin: "30", dailyQuota: "200", maxConcurrentRuns: "4", editing: false });
       setSelectedUserId(cleanId);
-      const usersRes = await actions.edgeAdminUsersList?.();
+      const usersRes = await gatewayResult(actions.edgeAdminUsersList?.());
       setUsers(unwrapList(usersRes, "users"));
       setNotice(t("Member saved."));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setSavingUser(false);
     }
@@ -82646,10 +82709,10 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     if (writeDisabled) return;
     setError("");
     try {
-      await actions.edgeAdminUserToggle({ id: user.id, enabled });
+      await gatewayResult(actions.edgeAdminUserToggle({ id: user.id, enabled }));
       setUsers((prev) => prev.map((entry) => entry.id === user.id ? { ...entry, enabled } : entry));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     }
   };
   const createToken = async () => {
@@ -82658,18 +82721,18 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setCreatingToken(true);
     try {
       const cleanLabel = tokenLabel.trim();
-      const res = await actions.edgeAdminTokenCreate({
+      const res = await gatewayResult(actions.edgeAdminTokenCreate({
         userId: selectedUserId,
         ...cleanLabel ? { label: cleanLabel } : {}
-      });
+      }));
       const plaintext = extractPlaintextToken(res);
       if (!plaintext) throw new Error(t("Gateway did not return a new token."));
       setCreatedToken({ userId: selectedUserId, label: cleanLabel, plaintext });
       setTokenLabel("");
-      const tokensRes = await actions.edgeAdminTokensList?.();
+      const tokensRes = await gatewayResult(actions.edgeAdminTokensList?.());
       setTokens(unwrapList(tokensRes, "tokens"));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setCreatingToken(false);
     }
@@ -82678,11 +82741,11 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     if (writeDisabled || !tokenId) return;
     setError("");
     try {
-      await actions.edgeAdminTokenRevoke({ tokenId });
-      const tokensRes = await actions.edgeAdminTokensList?.();
+      await gatewayResult(actions.edgeAdminTokenRevoke({ tokenId }));
+      const tokensRes = await gatewayResult(actions.edgeAdminTokensList?.());
       setTokens(unwrapList(tokensRes, "tokens"));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     }
   };
   const isGranted = (userId, botId) => grants.some(
@@ -82694,11 +82757,11 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setGrantBusy(key);
     setError("");
     try {
-      await actions.edgeAdminGrantSet({ userId, botId, granted: nextGranted });
-      const grantsRes = await actions.edgeAdminGrantsList?.();
+      await gatewayResult(actions.edgeAdminGrantSet({ userId, botId, granted: nextGranted }));
+      const grantsRes = await gatewayResult(actions.edgeAdminGrantsList?.());
       setGrants(unwrapList(grantsRes, "grants"));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setGrantBusy("");
     }
@@ -82708,11 +82771,11 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     setCancellingRun(runId);
     setError("");
     try {
-      await actions.edgeAdminRunCancel({ runId, rootWorkId });
-      const threadsRes = await actions.edgeAdminThreadsList?.();
+      await gatewayResult(actions.edgeAdminRunCancel({ runId, rootWorkId }));
+      const threadsRes = await gatewayResult(actions.edgeAdminThreadsList?.());
       setThreads(unwrapList(threadsRes, "threads"));
     } catch (failure) {
-      setError(failure?.message ?? String(failure));
+      reportFailure(failure);
     } finally {
       setCancellingRun("");
     }
@@ -82730,7 +82793,7 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
     "div",
     { className: "bt-ea-page" },
     (0, import_react93.createElement)(StatusAlert, { error, notice }),
-    !loading && (!available || !gatewayWritable) ? (0, import_react93.createElement)(
+    !loading && (!available || !gatewayWritable2) ? (0, import_react93.createElement)(
       "div",
       { className: "bt-ea-banner", role: "status", "data-external-unavailable": "" },
       (0, import_react93.createElement)(
@@ -82751,8 +82814,8 @@ function ExternalAccessPage({ roster, actions, run: run2 }) {
           { className: "bt-ea-status" },
           (0, import_react93.createElement)(
             "span",
-            { className: "bt-tag", "data-tone": gatewayWritable ? "ok" : "warn" },
-            loading ? t("Loading…") : gatewayWritable ? t("Ready") : available ? t("Read-only") : t("Unavailable")
+            { className: "bt-tag", "data-tone": gatewayWritable2 ? "ok" : "warn" },
+            loading ? t("Loading…") : gatewayWritable2 ? t("Ready") : available ? t("Read-only") : t("Unavailable")
           ),
           status?.port ? (0, import_react93.createElement)("span", { className: "bt-set-hint" }, `127.0.0.1:${status.port}`) : null,
           (0, import_react93.createElement)("span", { className: "bt-set-hint" }, t("Lease: {state}", { state: String(leaseAccess) }))
