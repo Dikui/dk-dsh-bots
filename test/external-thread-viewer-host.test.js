@@ -152,7 +152,7 @@ function baseState() {
   }
 }
 
-test('external-threads routes reject non-local-desktop HTTP requests with 403', async (t) => {
+test('external-threads routes reject unverified HTTP requests with 403', async (t) => {
   const { rt, callFetch } = setupRuntime(t, { initialState: baseState() })
   await rt.load()
 
@@ -173,6 +173,38 @@ test('external-threads routes reject non-local-desktop HTTP requests with 403', 
       headers: { 'x-forwarded-for': '203.0.113.10' },
     })
     assert.equal(proxied.status, 403)
+  }
+})
+
+test('only a live same-origin Web owner can read external threads without desktop access', async (t) => {
+  const { ctx, rt, callFetch } = setupRuntime(t, {
+    initialState: baseState(), sessions: new Map([['ses_ext_1', makeSessionEvents([])]]),
+  })
+  await rt.load()
+  const headers = { host: 'server.test:3080', origin: 'http://server.test:3080', 'sec-fetch-site': 'same-origin', cookie: 'session=test' }
+  const web = (endpoint, payload, extra = {}) => callFetch(endpoint, payload, { trusted: false, headers: { ...headers, ...extra } })
+  const controller = new AbortController()
+  const owner = { principal: { kind: 'owner' }, signal: controller.signal }
+  ctx.connection.admit = request => request.headers.get('cookie') === 'session=test' ? { peer: owner } : { rejection: 401 }
+  const list = await web('external-threads-list', { botId: 'b1' })
+  assert.deepEqual(list.body.value.threads.map(x => x.threadId), ['thr_root_1'])
+  const messages = await web('external-thread-messages', { threadId: 'thr_root_1' })
+  assert.equal(messages.body.ok, true)
+  for (const endpoint of ['edge-admin-threads-list', 'workerCommand', 'update-bot']) {
+    assert.equal((await web(endpoint, { externalAccess: true })).status, 403)
+  }
+  for (const endpoint of ['external-threads-list', 'external-thread-messages']) {
+    for (const extra of [{ cookie: '' }, { origin: 'https://other.test' }, { origin: 'null' },
+      { 'sec-fetch-site': 'cross-site' }, { 'x-forwarded-for': '192.0.2.1' }]) {
+      assert.equal((await web(endpoint, { webThreadReader: true, localDesktop: true }, extra)).status, 403)
+    }
+  }
+  controller.abort()
+  assert.equal((await web('external-threads-list', {})).status, 403)
+  for (const admit of [undefined, () => { throw new Error('unavailable') }, () => ({ rejection: 403 }),
+    () => ({ peer: { principal: { kind: 'guest' }, signal: new AbortController().signal } })]) {
+    ctx.connection.admit = admit
+    assert.equal((await web('external-thread-messages', { threadId: 'thr_root_1' })).status, 403)
   }
 })
 

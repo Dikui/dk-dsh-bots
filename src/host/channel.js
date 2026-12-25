@@ -171,10 +171,37 @@ const EXTERNAL_THREADS_ENDPOINT_SET = new Set([
   'external-thread-messages',
 ])
 
+// Only the HTTP adapter can grant this read capability. Never promote a Web
+// owner to localDesktop or accept an identity supplied in the RPC payload.
+const webThreadReader = Symbol('webThreadReader')
+
+function admitWebThreadReader(ctx, request) {
+  try {
+    const { headers } = request
+    if (hasProxyHeaders(headers)) return undefined
+    const site = headers.get('sec-fetch-site')
+    if (site !== null && site !== 'same-origin') return undefined
+    // The transport may use a synthetic request URL. Compare the browser's
+    // origin to Host and let Connection enforce its trusted authority policy.
+    const origin = new URL(headers.get('origin'))
+    if (!['http:', 'https:'].includes(origin.protocol) || origin.origin !== headers.get('origin')
+      || origin.host !== headers.get('host')?.toLowerCase()) return undefined
+    const admission = ctx.connection.admit(request)
+    if ('rejection' in admission || admission.peer.principal.kind !== 'owner'
+      || admission.peer.signal.aborted) return undefined
+    return admission.peer.signal
+  } catch {
+    return undefined
+  }
+}
+
+function canReadExternalThreads(meta, remote) {
+  return isTrustedLocalDesktopMeta(meta, remote) || (!remote && meta?.[webThreadReader]?.aborted === false)
+}
+
 function requiresLocalDesktopGuard(endpoint, payload) {
   if (endpoint === 'workerSnapshot' || endpoint === 'workerCommand') return true
   if (EDGE_ADMIN_ENDPOINT_SET.has(endpoint)) return true
-  if (EXTERNAL_THREADS_ENDPOINT_SET.has(endpoint)) return true
   if ((endpoint === 'create-bot' || endpoint === 'update-bot') && payload && typeof payload === 'object' && Object.hasOwn(payload, 'externalAccess') && payload.externalAccess !== undefined) {
     return true
   }
@@ -1322,8 +1349,8 @@ export function install(rt) {
     'external-threads-list': {
       readOnly: true,
       handler: async ({ body, remote, meta }) => {
-        if (!isTrustedLocalDesktopMeta(meta, remote)) {
-          throw Object.assign(new Error('Local desktop access required.'), { code: 'bot/refused', status: 403 })
+        if (!canReadExternalThreads(meta, remote)) {
+          throw Object.assign(new Error('Desktop or Web owner access required.'), { code: 'bot/refused', status: 403 })
         }
         await rt.load()
         const botId = typeof body?.botId === 'string' && body.botId.trim() !== '' ? body.botId.trim() : undefined
@@ -1394,8 +1421,8 @@ export function install(rt) {
     'external-thread-messages': {
       readOnly: true,
       handler: async ({ body, remote, meta }) => {
-        if (!isTrustedLocalDesktopMeta(meta, remote)) {
-          throw Object.assign(new Error('Local desktop access required.'), { code: 'bot/refused', status: 403 })
+        if (!canReadExternalThreads(meta, remote)) {
+          throw Object.assign(new Error('Desktop or Web owner access required.'), { code: 'bot/refused', status: 403 })
         }
         await rt.load()
         const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : ''
@@ -1818,7 +1845,9 @@ export function install(rt) {
     const meta = metaOrRemote && typeof metaOrRemote === 'object' ? metaOrRemote : undefined
     try {
       const body = payload ?? {}
-      if (requiresLocalDesktopGuard(endpoint, body) && !isTrustedLocalDesktopMeta(meta, remote)) {
+      if (EXTERNAL_THREADS_ENDPOINT_SET.has(endpoint)) {
+        if (!canReadExternalThreads(meta, remote)) return fail('Desktop or Web owner access required.', 'bot/refused', { status: 403 })
+      } else if (requiresLocalDesktopGuard(endpoint, body) && !isTrustedLocalDesktopMeta(meta, remote)) {
         return fail('Local desktop access required.', 'bot/refused', { status: 403 })
       }
       const requests = {}
@@ -3803,10 +3832,16 @@ export function install(rt) {
         try { requestOrigin = new URL(request.url).origin } catch { requestOrigin = undefined }
         const endpoint = String(body?.endpoint ?? '')
         const localDesktop = isTrustedLocalDesktopRequest(request, requestOrigin, { ctx, rt })
-        if (requiresLocalDesktopGuard(endpoint, body?.payload) && !localDesktop) {
+        const meta = { requestOrigin, localDesktop, headers: request.headers }
+        if (EXTERNAL_THREADS_ENDPOINT_SET.has(endpoint) && !localDesktop) {
+          meta[webThreadReader] = admitWebThreadReader(ctx, request)
+          if (!canReadExternalThreads(meta, false)) {
+            return Response.json(fail('Desktop or Web owner access required.', 'bot/refused'), { status: 403 })
+          }
+        } else if (requiresLocalDesktopGuard(endpoint, body?.payload) && !localDesktop) {
           return Response.json(fail('Local desktop access required.', 'bot/refused'), { status: 403 })
         }
-        const result = await handle(endpoint, body?.payload, request.signal, { requestOrigin, localDesktop, headers: request.headers })
+        const result = await handle(endpoint, body?.payload, request.signal, meta)
         const headers = { 'content-type': 'application/json' }
         return new Response(JSON.stringify(result), { status: 200, headers })
       },
