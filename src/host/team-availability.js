@@ -1,4 +1,12 @@
-import { bumpBotSessionEpochs, globalToolIdentity } from './bot-access-policy.js'
+import {
+  bumpBotSessionEpochs,
+  defaultTeamGlobalToolIds,
+  globalToolIdentity,
+  pendingDefaultToolIds,
+  planDefaultToolDecisions,
+  readBotToolDefs,
+  withAllBotLocks,
+} from './bot-access-policy.js'
 import { buildTeamCapabilities } from './team-capabilities.js'
 
 const fields = { shared: 'disabledNames', tool: 'disabledTools', skill: 'disabledSkills', mcp: 'disabledMcpServers' }
@@ -15,32 +23,34 @@ export function teamAvailabilityRoutes(rt) {
           throw Object.assign(new Error('A specific tool and explicit team-wide confirmation are required.'), { code: 'bot/invalid' })
         }
         return rt.commitTeamAvailability(async commit => {
-          const library = rt.state.capabilities
-          const before = library.globalToolGrants
-          const next = { ...before }
           if (enabled) {
             const { items } = await buildTeamCapabilities(rt)
             if (!items.some(row => row.id === id && row.globalEligible && row.globalIdentity === identity)
               || globalToolIdentity(rt, id) !== identity) {
               throw Object.assign(new Error('Tool unavailable or changed since review. Reload before granting access.'), { code: 'bot/conflict' })
             }
-            next[id] = identity
-          } else {
-            // Removing an unavailable or changed source must remain possible.
-            delete next[id]
           }
-          if (next[id] !== before?.[id]) {
-            await commit({
-              apply: () => { library.globalToolGrants = next },
-              rollback: () => {
-                if (before === undefined) delete library.globalToolGrants
-                else library.globalToolGrants = before
-              },
-            })
-            bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')
-            rt.reapplyToolMasks?.()
-          }
-          return { id, enabled }
+          return withAllBotLocks(rt, async () => {
+            const library = rt.state.capabilities
+            const before = library.globalToolGrants
+            const next = { ...before }
+            if (enabled) next[id] = identity
+            else delete next[id]
+            const pending = pendingDefaultToolIds(rt.state)
+            // An explicit choice wins even before registration, or if a paused
+            // default has never been granted. Persist it in the same transaction.
+            const decided = pending.includes(id)
+            if (next[id] !== before?.[id] || decided) {
+              const update = planDefaultToolDecisions(rt, {
+                consumedIds: decided ? [id] : [],
+                nextGlobalGrants: next,
+              })
+              await commit(update)
+              bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')
+              rt.reapplyToolMasks?.()
+            }
+            return { id, enabled }
+          })
         })
       },
     },
@@ -56,27 +66,54 @@ export function teamAvailabilityRoutes(rt) {
           if (!items.some(row => row.teamKind === kind && row.teamName === name)) {
             throw Object.assign(new Error('Capability missing or not independently controllable'), { code: 'bot/invalid' })
           }
-          const library = rt.state.capabilities
-          const key = fields[kind]
-          const before = library[key]
-          const next = new Set(before ?? [])
-          if (next.has(name) === enabled) {
-            if (enabled) next.delete(name)
-            else next.add(name)
-            await commit({
-              apply: () => { library[key] = [...next] },
-              rollback: () => {
-                if (before === undefined) delete library[key]
-                else library[key] = before
-              },
-            })
-            if (kind !== 'shared') {
-              bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'team-access-changed')
-              rt.reapplyToolMasks?.()
+          const defs = kind === 'tool' && enabled && pendingDefaultToolIds(rt.state).length > 0
+            ? await readBotToolDefs(rt)
+            : undefined
+          return withAllBotLocks(rt, async () => {
+            const library = rt.state.capabilities
+            const key = fields[kind]
+            const before = library[key]
+            const next = new Set(before ?? [])
+            const availabilityChanged = next.has(name) === enabled
+            if (availabilityChanged) {
+              if (enabled) next.delete(name)
+              else next.add(name)
             }
-          }
-          if (kind === 'shared') await rt.scheduleCapabilitiesReconcile?.()
-          return { kind, name, enabled }
+            const nextValues = [...next]
+            const pending = kind === 'tool' && enabled ? pendingDefaultToolIds(rt.state) : []
+            const live = pending.length > 0 && defs !== undefined
+              ? new Set(defaultTeamGlobalToolIds(rt, defs, { disabledTools: next }))
+              : undefined
+            const unblocked = live ? pending.filter(id => live.has(id)) : []
+            if (unblocked.length > 0) {
+              const nextGrants = { ...library.globalToolGrants }
+              for (const id of unblocked) {
+                if (!Object.hasOwn(nextGrants, id)) nextGrants[id] = id
+              }
+              const update = planDefaultToolDecisions(rt, {
+                consumedIds: unblocked,
+                nextGlobalGrants: nextGrants,
+                extraEdits: availabilityChanged ? [{ target: library, key, value: nextValues }] : [],
+              })
+              await commit(update)
+              bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'global-tool-grants-changed')
+              rt.reapplyToolMasks?.()
+            } else if (availabilityChanged) {
+              await commit({
+                apply: () => { library[key] = nextValues },
+                rollback: () => {
+                  if (before === undefined) delete library[key]
+                  else library[key] = before
+                },
+              })
+              if (kind !== 'shared') {
+                bumpBotSessionEpochs(rt, Object.keys(rt.state.bots), 'team-access-changed')
+                rt.reapplyToolMasks?.()
+              }
+            }
+            if (kind === 'shared') await rt.scheduleCapabilitiesReconcile?.()
+            return { kind, name, enabled }
+          })
         })
       },
     },

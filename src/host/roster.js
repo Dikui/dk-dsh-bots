@@ -9,7 +9,7 @@ import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOT
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
 import { nameProblem } from '../shared/mentions.js'
-import { bumpBotSessionEpochs, defaultNewBotDshAccess, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, defaultNewBotDshAccess, hasMcpServerShorthand, normalizeDshAccess, readBotToolDefs, validateDshAccessInput } from './bot-access-policy.js'
 import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
@@ -458,9 +458,12 @@ export function install(rt) {
     const asMain = main ?? isMain ?? false
     const asExternal = externalAccess === true
     if (asMain && asExternal) throw new Error('A Main Bot cannot enable externalAccess')
+    const dshToolDefs = dshAccess !== undefined && dshAccess !== null && hasMcpServerShorthand(dshAccess)
+      ? await readBotToolDefs(rt)
+      : undefined
     const normalizedDshAccess = dshAccess === undefined || dshAccess === null
       ? defaultNewBotDshAccess(rt)
-      : validateDshAccessInput(dshAccess, { rt })
+      : validateDshAccessInput(dshAccess, dshToolDefs === undefined ? { rt } : { rt, toolDefs: dshToolDefs })
     // New selections are grants: each selected ID must have a live, verifiable
     // source and scope before it can be stored as approved.
     const initialGrants = prepareGrantUpdate(rt, { grantRecords: [], pendingLegacyIds: [] }, normalizedDshAccess, { requireVerification: true })
@@ -753,9 +756,12 @@ export function install(rt) {
       : (patch.dshAccess.selected === undefined && Array.isArray(bot.dshAccess?.selected)
         ? { ...patch.dshAccess, selected: [...bot.dshAccess.selected] }
         : patch.dshAccess)
+    const dshToolDefs = rawDshAccess !== undefined && rawDshAccess !== null && hasMcpServerShorthand(rawDshAccess)
+      ? await readBotToolDefs(rt)
+      : undefined
     const dshAccessPick = rawDshAccess === undefined ? undefined
       : rawDshAccess === null ? null
-        : normalizeDshAccess(rawDshAccess, { rt })
+        : normalizeDshAccess(rawDshAccess, dshToolDefs === undefined ? { rt } : { rt, toolDefs: dshToolDefs })
     const currentDshRevision = () => (Number.isInteger(bot.dshAccessRevision) && bot.dshAccessRevision >= 0 ? bot.dshAccessRevision : 0)
     const revisionConflict = () => Object.assign(
       new Error('DSH access changed since it was loaded; reload and try again'),

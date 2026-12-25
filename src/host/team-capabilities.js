@@ -1,5 +1,4 @@
 import { mergeCapabilityLibrary } from './capabilities.js'
-import { serviceOf } from './services.js'
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { effectiveDshAccess, globalToolIds } from './bot-access-policy.js'
 import { effectiveGrantIds } from './grant-records.js'
@@ -127,34 +126,6 @@ function localizedTitle(meta) {
     }
   }
   return undefined
-}
-
-function isPtcContainerOnly(listed) {
-  return Array.isArray(listed)
-    && listed.length === 1
-    && listed[0] !== null
-    && typeof listed[0] === 'object'
-    && listed[0].name === 'run_code'
-}
-
-function readHostToolDefs(rt) {
-  const tools = serviceOf(rt?.ctx, 'tools')
-  if (!tools) return []
-  const readFrom = (target) => {
-    if (!target || typeof target.getAll !== 'function') return undefined
-    for (const attempt of [() => target.getAll(), () => target.getAll(undefined)]) {
-      try {
-        const listed = attempt()
-        if (Array.isArray(listed)) return listed
-      } catch { /* try the explicit-argument form once */ }
-    }
-    return undefined
-  }
-  const direct = readFrom(tools)
-  if (direct !== undefined && !isPtcContainerOnly(direct)) return direct
-  const registered = readFrom(tools.registrations)
-  if (registered !== undefined) return registered
-  return direct ?? []
 }
 
 function skillDescription(item) {
@@ -328,9 +299,10 @@ export async function buildTeamCapabilities(rt) {
   let policy
   try { policy = await import('./bot-access-policy.js') } catch { policy = undefined }
   if (policy) {
-    const [inventory, dshSkillsRaw] = await Promise.all([
+    const [inventory, dshSkillsRaw, toolDefs] = await Promise.all([
       policy.readPluginInventory(rt).catch(() => ({ entries: [], optionalPlugins: {}, available: false })),
       policy.readDshGlobalSkills(rt).catch(() => []),
+      policy.readBotToolDefs(rt),
     ])
     const patch = typeof policy.sanitizeInlineText === 'function' ? policy.sanitizeInlineText : oneLine
     const text = (value, max) => patch(value, max)
@@ -354,7 +326,7 @@ export async function buildTeamCapabilities(rt) {
         meta: { assignable: false, equipmentId: name, reasons: ['session-managed'] },
       })
     }
-    for (const def of readHostToolDefs(rt)) {
+    for (const def of toolDefs) {
       if (typeof def?.name !== 'string' || !def.name) continue
       const server = parseMcpToolServer(def.name)
       if (server) {
