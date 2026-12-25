@@ -462,7 +462,7 @@ test('member PIN enables single-user multi-client auto-approval across browser O
   assert.equal(approved1.user.hasPin, true)
   assert.equal('pinHash' in approved1.user, false)
 
-  // 2. Second browser Agent (Cursor) with matching name + PIN auto-approves with 303 redirect!
+  // 2. Second browser Agent (Cursor) with matching name + PIN auto-approves via 200 HTML page (compatible with CSP form-action 'self')!
   const c2 = await registerClient(base, redirectUri, 'Cursor')
   const p2 = makePkcePair()
   const g2 = await openAuthorize(base, { clientId: c2.client_id, redirectUri, challenge: p2.challenge, state: 'st2' })
@@ -482,8 +482,12 @@ test('member PIN enables single-user multi-client auto-approval across browser O
       member_pin: '886699',
     }),
   })
-  assert.equal(autoRes.status, 303)
-  const loc = new URL(autoRes.headers.get('location'))
+  assert.equal(autoRes.status, 200)
+  assert.match(autoRes.headers.get('content-security-policy') ?? '', /form-action 'self'/)
+  const autoHtml = await autoRes.text()
+  const targetMatch = autoHtml.match(/const target = ("(?:\\.|[^"])*");/)
+  assert.ok(targetMatch)
+  const loc = new URL(JSON.parse(targetMatch[1]))
   assert.equal(loc.searchParams.get('state'), 'st2')
   const autoCode = loc.searchParams.get('code')
   assert.ok(autoCode)

@@ -343,6 +343,23 @@ function renderWaitingPage({ requestId, pollSecret, applicantName, clientName, e
 </script>`)
 }
 
+function renderAutoApprovedPage({ redirectUrl, applicantName, clientName }) {
+  const targetJson = JSON.stringify(String(redirectUrl)).replace(/</g, '\\u003c')
+  return renderPageShell('已批准', `
+<div class="center">
+  <h1>已批准</h1>
+  <p class="sub">已通过 <strong>${escapeHtml(applicantName)}</strong> 的个人短口令验证，正在自动返回 <strong>${escapeHtml(clientName || 'MCP Client')}</strong>…</p>
+  <div class="okbox">授权已完成，若浏览器未自动打开客户端，请点击下方按钮。</div>
+  <a id="fallback" class="btn" href="${escapeHtml(redirectUrl)}">返回客户端</a>
+</div>
+<script>
+(function(){
+  const target = ${targetJson};
+  window.location.replace(target);
+})();
+</script>`)
+}
+
 function renderErrorPage(title, message) {
   return renderPageShell(title, `
 <h1>${escapeHtml(title)}</h1>
@@ -816,9 +833,11 @@ export function createOAuthHandler({
       const redirectUrl = new URL(issued.redirectUri)
       redirectUrl.searchParams.set('code', rawCode)
       if (issued.state) redirectUrl.searchParams.set('state', issued.state)
-      res.writeHead(303, { ...SECURITY_HTML_HEADERS, location: redirectUrl.toString() })
-      res.end()
-      return 303
+      return sendHtml(res, 200, renderAutoApprovedPage({
+        redirectUrl: redirectUrl.toString(),
+        applicantName,
+        clientName: check.client.clientName,
+      }))
     }
 
     store.expireOAuthRequests(ts)
