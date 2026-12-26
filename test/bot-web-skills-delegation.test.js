@@ -264,7 +264,7 @@ test('host with global dsh-tool-skill lets standard and legacy-private Bots inhe
     },
   })
 
-  const { root, tools, hostCtx, runTool, emitCreated } = await setupRealDshRuntime(t, {
+  const { root, tools, runTool, emitCreated } = await setupRealDshRuntime(t, {
     team: makeDshTeam(),
     registerTools: async ({ tools: toolsSvc }) => {
       toolsSvc.register(nativeSkillTool)

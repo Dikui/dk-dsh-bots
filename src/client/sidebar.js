@@ -2036,8 +2036,11 @@ export function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const label = count > 0
     ? `${t('Back to DK Bots')} · ${t('Inbox, {count} waiting for you', { count })}`
     : t('Back to DK Bots')
+  const icon = main
+    ? h(BotAvatar, { bot: main, size: 24, badge: false, live: false })
+    : h(BotMark, { look: MAIN_LOOK, size: 24 })
   return h('button', { type: 'button', className: 'bt-return bt-return-avatar', 'aria-label': label, title: label, onClick: event => switchFromIcon ? switchFromIcon('bot', event.currentTarget) : actions.setSurface('bot') },
-    h(BotAvatar, { bot: main, size: 24 }), switchBadge(count))
+    icon, switchBadge(count))
 }
 
 // Agent mode has none of the shell-group styles, so the return button carries its own.
@@ -2049,8 +2052,11 @@ export const RETURN_CSS = `
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}
-.bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
-.bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
+.bt-return .bt-mark{position:relative;display:inline-flex;flex:none;line-height:0}
+.bt-return .bt-mark svg{display:block;flex:none;width:100%;height:100%;overflow:visible}
+.bt-return .bt-mark-img{width:100%;height:100%;border-radius:50%;corner-shape:round;object-fit:cover;display:block}
+.bt-return .bt-mark-live{position:absolute;pointer-events:none}
+.bt-return .bt-mark[data-live3d]>svg{visibility:hidden}
 /* Tint the rendered character, including live frames, without flattening uploaded photos. */
 .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0)}
 body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}

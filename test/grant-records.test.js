@@ -144,9 +144,6 @@ const TEAM = {
   questions: {},
 }
 
-function backendOf(rt) {
-  return rt.ctx.get?.('dkBots') ?? rt.ctx.dkBots ?? rt.botService
-}
 function start(team = TEAM, { tools = {}, skills = {}, mcp = {}, liveTools } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ds-bot-grants-'))
   writeFileSync(join(home, 'state.json'), JSON.stringify(team))

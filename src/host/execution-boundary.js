@@ -307,7 +307,7 @@ export function webEgressRefusal(name, args) {
   return undefined
 }
 
-async function networkRefusal(rt, name) {
+async function networkRefusal(rt) {
   const web = serviceOf(rt?.ctx, 'web')
   if (web === undefined || typeof web.search !== 'function' || typeof web.fetch !== 'function') {
     if (typeof rt?.executionRunnerConfines === 'function') {
@@ -388,7 +388,7 @@ export async function executionBoundaryRefusal(rt, sessionId, exec) {
   if (name === 'web_search' || name === 'web_fetch') {
     const egress = webEgressRefusal(name, exec?.arguments)
     if (egress !== undefined) return egress
-    return networkRefusal(rt, name)
+    return networkRefusal(rt)
   }
 
   if (name === 'run_code' || name === 'cua' || name === 'cua_run_code' || name === 'dsh-cua') {

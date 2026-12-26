@@ -74,7 +74,7 @@ function makeStatefulReact() {
     createContext(defaultValue) {
       const ctx = {
         _value: defaultValue,
-        Provider: ({ value, children }) => React.createElement(React.Fragment, null, ...(Array.isArray(children) ? children : [children])),
+        Provider: ({ children }) => React.createElement(React.Fragment, null, ...(Array.isArray(children) ? children : [children])),
       }
       return ctx
     },

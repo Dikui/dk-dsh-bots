@@ -12,7 +12,7 @@ test('reject settles the card; asking again never auto re-prompts; explicit user
   await h.rt.load()
   await propose(h, ['dsh:tool:asset_catalog', 'dsh:skill:office'])
   const card = h.allProposals('b1')[0]
-  const [catalog, office] = card.accessItems
+  const [catalog] = card.accessItems
   // Per-item reject: catalog rejected, office stays pending.
   const r1 = await h.answer(card.id, false, { version: 1, items: [catalog.id] })
   assert.equal(r1.ok, true, JSON.stringify(r1))

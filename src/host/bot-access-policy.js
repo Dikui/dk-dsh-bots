@@ -464,7 +464,7 @@ export function planDefaultToolDecisions(rt, { consumedIds = [], nextGlobalGrant
 }
 
 /** Default `dshAccess` for a newly created Bot (inherits `state.capabilities.globalToolGrants` dynamically). */
-export function defaultNewBotDshAccess(_rt) {
+export function defaultNewBotDshAccess() {
   return {
     mode: 'restrict',
     skills: true,
@@ -970,7 +970,7 @@ function botOwnsCapabilitySkill(rt, sessionId) {
   return names.size > 0
 }
 
-function isBotOwnedToolName(rt, sessionId, toolName, held) {
+function isBotOwnedToolName(rt, sessionId, toolName) {
   if (toolName === 'group_relay') return true
   // Never fall through to rt.teamTools for `skill`: bot-skills.js always registers
   // a filtered `skill` wrapper in rt.teamTools, so ownership must depend only on

@@ -273,7 +273,7 @@ function OneTimeTokenModal({ tokenInfo, publicBaseUrl, lang, onClose }) {
       h('button', { type: 'button', className: 'bt-soft bt-soft-sm', onClick: onClose }, t('Done')))))
 }
 
-export function ExternalAccessPage({ roster, actions, run }) {
+export function ExternalAccessPage({ roster, actions }) {
   const hostReadOnly = Boolean(roster?.readOnly)
   const [status, setStatus] = useState(null)
   const [loading, setLoading] = useState(true)

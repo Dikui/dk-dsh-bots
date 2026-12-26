@@ -9,7 +9,6 @@ import { install as installInbox } from '../src/host/inbox.js'
 import { install as installApprovals } from '../src/host/approvals.js'
 import { install as installExtraFolders } from '../src/host/extra-folders.js'
 import { bumpBotSessionEpochs } from '../src/host/bot-access-policy.js'
-import { install as installChatIndex } from '../src/host/chat-index.js'
 
 // The 16 edge-admin-* gateway administration routes and the controller method each must reach.
 // Keep this table in sync with EDGE_ADMIN_ROUTES in src/host/channel.js.

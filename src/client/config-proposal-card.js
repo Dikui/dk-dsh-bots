@@ -276,7 +276,7 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null, action
  * Each pending item can be decided on its own; approving sends only the selected item ids
  * with the card `version` so a concurrent or stale decision cannot overwrite a newer one.
  */
-function AccessProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+function AccessProposalCard({ targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
   const [selected, setSelected] = useState(() => defaultItemSelection(proposal))
   useEffect(() => {
@@ -336,7 +336,7 @@ function AccessProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
   h(AccessItemList, { proposal, selected, onToggle: toggle, readOnly, busy }))
 }
 
-function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+function LegacyProposalCard({ targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const { busy, error, run } = useCardAction(
     approve => {
       hold?.()
@@ -372,7 +372,7 @@ function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
   riskText ? h('div', { className: 'bt-cfgp-risk', id: noteId, role: 'note' }, h(WarnIcon), h('span', null, riskText)) : null)
 }
 
-function StandardConfigProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+function StandardConfigProposalCard({ targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const extOrigin = externalOriginInfo(proposal.externalContext, { botId: proposal.botId, roster })
   const targetName = extOrigin?.isSubDelegation && extOrigin.subBotName
     ? extOrigin.subBotName

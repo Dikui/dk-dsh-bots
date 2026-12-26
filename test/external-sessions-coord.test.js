@@ -194,7 +194,7 @@ function createV4Db(dbPath) {
   raw.close()
 }
 
-test('store + bot-identity + services: externalOwners/externalPastOwners, conflict checks, archival, bounded cleanup, lease changes', async (t) => {
+test('store + bot-identity + services: externalOwners/externalPastOwners, conflict checks, archival, bounded cleanup, lease changes', async () => {
   const home = tempDir('dsb-ext-store-')
   const ctx = fakeContext()
   const archivedIds = new Set(['ses_ext_active', 'ses_ext_archived', 'ses_ext_old'])

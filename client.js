@@ -54560,7 +54560,7 @@ function SettledConfigProposal({ bot, targetBot, proposal, roster = null, action
     ) : null
   );
 }
-function AccessProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+function AccessProposalCard({ targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : [];
   const [selected, setSelected] = (0, import_react38.useState)(() => defaultItemSelection(proposal));
   (0, import_react38.useEffect)(() => {
@@ -54624,7 +54624,7 @@ function AccessProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
     (0, import_react38.createElement)(AccessItemList, { proposal, selected, onToggle: toggle, readOnly, busy })
   );
 }
-function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+function LegacyProposalCard({ targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const { busy, error, run: run2 } = useCardAction(
     (approve) => {
       hold?.();
@@ -54664,7 +54664,7 @@ function LegacyProposalCard({ bot, targetBot, proposal, roster, actions, readOnl
     riskText ? (0, import_react38.createElement)("div", { className: "bt-cfgp-risk", id: noteId, role: "note" }, (0, import_react38.createElement)(WarnIcon), (0, import_react38.createElement)("span", null, riskText)) : null
   );
 }
-function StandardConfigProposalCard({ bot, targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
+function StandardConfigProposalCard({ targetBot, proposal, roster, actions, readOnly = false, hold, noteId }) {
   const extOrigin = externalOriginInfo(proposal.externalContext, { botId: proposal.botId, roster });
   const targetName = extOrigin?.isSubDelegation && extOrigin.subBotName ? extOrigin.subBotName : targetBot?.name ?? proposal.botId;
   const { busy, error, run: run2 } = useCardAction(
@@ -66529,10 +66529,11 @@ function BotReturn({ useSurface, useRoster, actions, switchFromIcon }) {
   const count = useInboxCount(team);
   if (mode !== "agent") return null;
   const label = count > 0 ? `${t("Back to DK Bots")} · ${t("Inbox, {count} waiting for you", { count })}` : t("Back to DK Bots");
+  const icon2 = main ? (0, import_react52.createElement)(BotAvatar, { bot: main, size: 24, badge: false, live: false }) : (0, import_react52.createElement)(BotMark, { look: MAIN_LOOK, size: 24 });
   return (0, import_react52.createElement)(
     "button",
     { type: "button", className: "bt-return bt-return-avatar", "aria-label": label, title: label, onClick: (event) => switchFromIcon ? switchFromIcon("bot", event.currentTarget) : actions.setSurface("bot") },
-    (0, import_react52.createElement)(BotAvatar, { bot: main, size: 24 }),
+    icon2,
     switchBadge(count)
   );
 }
@@ -66544,8 +66545,11 @@ var RETURN_CSS = `
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}
-.bt-return .bt-mark{display:inline-flex;flex:none;line-height:0}
-.bt-return .bt-mark svg{width:100%;height:100%;overflow:visible}
+.bt-return .bt-mark{position:relative;display:inline-flex;flex:none;line-height:0}
+.bt-return .bt-mark svg{display:block;flex:none;width:100%;height:100%;overflow:visible}
+.bt-return .bt-mark-img{width:100%;height:100%;border-radius:50%;corner-shape:round;object-fit:cover;display:block}
+.bt-return .bt-mark-live{position:absolute;pointer-events:none}
+.bt-return .bt-mark[data-live3d]>svg{visibility:hidden}
 /* Tint the rendered character, including live frames, without flattening uploaded photos. */
 .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0)}
 body[data-ds-dark-theme] .bt-return-avatar .bt-mark[data-shape]:not([data-shape=image]){filter:brightness(0) invert(1)}
@@ -83146,7 +83150,7 @@ function OneTimeTokenModal({ tokenInfo, publicBaseUrl, lang, onClose }) {
     )
   );
 }
-function ExternalAccessPage({ roster, actions, run: run2 }) {
+function ExternalAccessPage({ roster, actions }) {
   const hostReadOnly = Boolean(roster?.readOnly);
   const [status, setStatus] = (0, import_react92.useState)(null);
   const [loading, setLoading] = (0, import_react92.useState)(true);

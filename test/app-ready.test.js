@@ -11,7 +11,7 @@ import { build } from 'esbuild'
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)))
 const { outputFiles } = await build({
   stdin: {
-    contents: "export { BotReturn, BrandName, TeamSidebar, landingPlan } from './src/client/sidebar.js'\nexport { clientErrors } from './src/client/diagnostics.js'\nexport { registerRequestSource, clearRequestSources } from './src/client/extension-requests.js'\nexport { isBotRelatedSession } from './src/client/sources.js'",
+    contents: "export { BotReturn, BrandName, RETURN_CSS, TeamSidebar, landingPlan } from './src/client/sidebar.js'\nexport { MAIN_LOOK } from './src/client/characters.js'\nexport { BotMark } from './src/client/mark.js'\nexport { clientErrors } from './src/client/diagnostics.js'\nexport { registerRequestSource, clearRequestSources } from './src/client/extension-requests.js'\nexport { isBotRelatedSession } from './src/client/sources.js'",
     resolveDir: PLUGIN,
   },
   bundle: true, format: 'cjs', platform: 'browser', write: false, logLevel: 'silent',
@@ -87,6 +87,8 @@ test('the return button is the Main Bot avatar alone, and a click goes back to t
   const avatar = wide.props.children[0]
   assert.equal(avatar.props.bot, TEAM.byId.main, 'the button draws the Main Bot, not a fixed look')
   assert.equal(avatar.props.size, 24, 'at the account avatar size')
+  assert.equal(avatar.props.live, false, 'Agent mode keeps the return icon static without SHELL_CSS')
+  assert.equal(avatar.props.badge, false, 'Agent mode omits avatar corner badges on the return button')
   wide.props.onClick()
   assert.deepEqual(modes, ['bot'])
   // A narrow footer draws the same avatar: the name stays in the label and tooltip.
@@ -94,6 +96,20 @@ test('the return button is the Main Bot avatar alone, and a click goes back to t
   assert.equal(narrow.props['aria-label'], 'Back to DK Bots')
   assert.equal(narrow.props.title, 'Back to DK Bots')
   assert.equal(text(narrow), '')
+})
+
+test('the return button keeps MAIN_LOOK before roster loads and ships self-contained mark styles', () => {
+  const { BotReturn, BotMark, MAIN_LOOK, RETURN_CSS } = page()
+  const button = mount(BotReturn)(returnProps('agent', BEFORE_STATE))
+  const icon = button.props.children[0]
+  assert.equal(icon.type, BotMark, 'unready roster renders BotMark directly instead of BotAvatar fallback')
+  assert.equal(icon.props.look, MAIN_LOOK)
+  assert.equal(icon.props.look.shape, 'dk-pebble')
+  assert.equal(icon.props.size, 24)
+  assert.match(RETURN_CSS, /\.bt-return \.bt-mark\{[^}]*position:relative/)
+  assert.match(RETURN_CSS, /\.bt-return \.bt-mark-img\{[^}]*object-fit:cover/)
+  assert.match(RETURN_CSS, /\.bt-return \.bt-mark-live\{[^}]*position:absolute/)
+  assert.match(RETURN_CSS, /\.bt-return \.bt-mark\[data-live3d\]>svg\{[^}]*visibility:hidden/)
 })
 
 test('DSH footer dot follows Bots inbox count and scoped extension requests, ignoring unread replies', () => {

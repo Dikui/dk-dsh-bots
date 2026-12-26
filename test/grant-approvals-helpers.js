@@ -53,12 +53,6 @@ export function makeApprovalHarness(t, opts = {}) {
   writeFileSync(join(home, 'state.json'), JSON.stringify(initialState), 'utf8')
 
   const calls = { deliveries: [], yields: [], routes: {}, toolSources: new Map() }
-  const cleanSourceOf = (value) => {
-    if (value === undefined || value === null) return undefined
-    if (typeof value === 'string') return { value }
-    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
-  }
-  const allSourcesOf = () => [...calls.toolSources.keys()]
   const sessions = new Map([['m1', { id: 'm1', header: { cwd: teamDir } }], ['b1', { id: 'b1', header: { cwd: teamDir } }], ['b2', { id: 'b2', header: { cwd: teamDir } }]])
   const presets = {
     'read-only': { sandbox: 'read-only', approval: 'ask' },
@@ -71,39 +65,6 @@ export function makeApprovalHarness(t, opts = {}) {
   const mcpSources = new Map(opts.mcpSources ?? [['docs', { server: 'docs', origin: 'https://docs.example/mcp', version: '2.1' }]])
   // Default fallback source so a plain tool id (asset_catalog) resolves; tests override via setSource.
   const defaultToolSource = (name) => ({ pluginId: 'host', version: '0.0.77', tool: name, scope: { resources: ['simulated'] } })
-  const resolveTestIdentity = (rawId) => {
-    const id = typeof rawId === 'string' ? rawId.trim() : ''
-    if (id.startsWith('dsh:tool:')) {
-      const name = id.slice('dsh:tool:'.length)
-      if (HARD_CONFLICT_TOOLS.has(name)) return undefined
-      if (toolSources.has(name)) {
-        const found = toolSources.get(name)
-        if (Array.isArray(found)) return undefined
-        return `id|${id}|${JSON.stringify(cleanSourceOf(found))}`
-      }
-      if (opts.strictSources) return undefined
-      return `id|${id}|${JSON.stringify(cleanSourceOf(defaultToolSource(name)))}`
-    }
-    if (id.startsWith('dsh:skill:')) {
-      const name = id.slice('dsh:skill:'.length)
-      const found = skillSources.get(name)
-      if (found === undefined) return undefined
-      if (Array.isArray(found)) return undefined
-      return `id|${id}|${JSON.stringify(cleanSourceOf(found))}`
-    }
-    if (id.startsWith('dsh:mcp:')) {
-      const rest = id.slice('dsh:mcp:'.length)
-      const sep = rest.indexOf(':')
-      const server = sep === -1 ? rest : rest.slice(0, sep)
-      const runtimeToolName = sep === -1 ? undefined : rest.slice(sep + 1)
-      const found = mcpSources.get(server)
-      if (found === undefined) return undefined
-      if (Array.isArray(found) && found.length !== 1) return undefined
-      const source = Array.isArray(found) ? found[0] : found
-      return `id|${id}|${JSON.stringify(cleanSourceOf({ ...source, runtimeToolName }))}`
-    }
-    return undefined
-  }
   toolSources.set('asset_catalog', { pluginId: 'host', version: '0.0.77' })
   toolSources.set('asset_search', { pluginId: 'host', version: '0.0.77' })
 

@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { makeApprovalHarness } from './grant-approvals-helpers.js'
-import { grantIdentity } from '../src/host/grant-records.js'
-import { publicConfigProposal } from '../src/host/tools.js'
 
 const propose = (h, selected, opts = {}) => h.execTool({
   reason: opts.reason ?? 'Need tools to finish the task',

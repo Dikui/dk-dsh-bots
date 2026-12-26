@@ -462,7 +462,7 @@ export function install(rt) {
     }
   }
 
-  const buildExternalContext = (ext, id) => {
+  const buildExternalContext = (ext) => {
     const db = readableCoordDb()
     const rootWork = ext.rootWorkId ? db?.getWork?.(ext.rootWorkId) : undefined
     const extThread = rt.state?.externalSessions?.[ext.threadId]
@@ -497,7 +497,7 @@ export function install(rt) {
         externalThreadId: ext.threadId,
         externalRootWorkId: ext.rootWorkId,
         externalEpoch: ext.sessionEpoch ?? 0,
-        externalContext: buildExternalContext(ext, id),
+        externalContext: buildExternalContext(ext),
       }
     }
     const extPast = rt.externalPastOwners?.get?.(id)

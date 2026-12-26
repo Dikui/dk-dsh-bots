@@ -196,7 +196,7 @@ test('group folder: every member reads it; a member removed from the group loses
   mkdirSync(roomDir, { recursive: true })
   writeFileSync(join(roomDir, 'plan.txt'), 'plan')
   const sa = w.addBot('a')
-  const sb = w.addBot('b')
+  w.addBot('b')
   const room = w.addRoom('r1', { members: ['a', 'b'], workDir: roomDir })
   const ga = room.sessions.a
   const gb = room.sessions.b
@@ -330,7 +330,7 @@ test('a Session without a verifiable owner or with a symlinked configured folder
 
 test('a target-room delivery check rejects a non-member sender and private file recipients', (t) => {
   const w = world(t, { bots: { a: 'a-dir', b: 'b-dir', c: 'c-dir' }, rooms: { g: 'g-dir' } })
-  const a = w.addBot('a'); const b = w.addBot('b'); const c = w.addBot('c')
+  const a = w.addBot('a'); w.addBot('b'); const c = w.addBot('c')
   const room = w.addRoom('g', { members: ['a', 'b'] })
   w.state.bots.a.extraDirs = [room.workDir]
   // Shared room folder: A (member) can deliver a file from the group's dir.

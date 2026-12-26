@@ -8,7 +8,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { VAULT_SHELL_TOOL } from './constants.js'
 import { within } from './folders.js'
-import { fileBoundaryRefusal, install as installFileBoundary } from './file-boundary.js'
+import { install as installFileBoundary } from './file-boundary.js'
 import { derivePrivacyLists } from './storage-manifest.js'
 
 const PRIVACY_LISTS = derivePrivacyLists()

@@ -370,7 +370,7 @@ export function viewProposal(proposal, _now = Date.now(), publicizeLegacy = null
 }
 
 /** Public view of all proposals for the roster state (no writes). */
-export function publicProposalsView(state, publicizeLegacy, _now = Date.now()) {
+export function publicProposalsView(state, publicizeLegacy) {
   return Object.fromEntries(Object.entries(proposalMapOf(state)).map(([botId, list]) => [
     botId,
     Array.isArray(list)

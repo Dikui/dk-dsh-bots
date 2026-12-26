@@ -28,7 +28,7 @@ test('accept then card-save failure rolls back the committed Bot delta exactly (
   await h.rt.load()
   await propose(h, ['dsh:tool:asset_catalog', 'dsh:tool:asset_search'])
   const card = h.allProposals('b1')[0]
-  const [a, b] = card.accessItems
+  const [a] = card.accessItems
   const before = {
     selected: [...h.rt.botOf('b1').dshAccess.selected],
     revision: h.rt.botOf('b1').dshAccessRevision ?? 0,

@@ -6052,7 +6052,7 @@ export function openCoordinationDb({
       const cleanText = typeof text === 'string' ? text : ''
       const fallbackAttPreview = formatExternalAttachmentPreview({ images, files })
       const ts = now()
-      const created = createWork({
+      createWork({
         workId: rootWorkId,
         botId,
         kind: 'task',
