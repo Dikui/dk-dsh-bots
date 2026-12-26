@@ -75234,6 +75234,7 @@ function CapabilityPickerBody({
       {
         key: row.id,
         className: rowClass,
+        title: description || void 0,
         "data-capability-id": row.id,
         "data-kind": row.kind,
         "data-source": row.source,
@@ -75257,7 +75258,6 @@ function CapabilityPickerBody({
             isAllowlisted ? (0, import_react71.createElement)("span", { className: "bt-tag bt-tc-badge bt-tc-badge-global", "data-global-badge": "true" }, t("Team allowlist")) : null,
             rowPendingExt.length > 0 ? (0, import_react71.createElement)("span", { className: "bt-tag bt-tc-badge" }, hasChangedPending ? t("Needs re-approval") : t("Needs approval")) : null
           ),
-          description ? (0, import_react71.createElement)("div", { className: "bt-tc-desc" }, description) : null,
           (0, import_react71.createElement)(Members, { row, collapsible: true }),
           hint ? (0, import_react71.createElement)("div", { className: denied ? "bt-tc-hint bt-tc-hint-blocked" : "bt-tc-hint" }, hint) : null
         ),
@@ -75277,39 +75277,24 @@ function CapabilityPickerBody({
             "aria-label": `${hasChangedPending ? t("Re-approve") : t("Approve")} ${row.name}`,
             onClick: () => void approveEntries(rowPendingExt)
           }, hasChangedPending ? t("Re-approve") : t("Approve")) : null,
-          isAllowlisted && !inAddView && typeof actions?.updateBot === "function" ? (0, import_react71.createElement)(
-            "label",
-            { className: "bt-tc-switch bt-tc-switch-right" },
-            (0, import_react71.createElement)("span", { className: "bt-tc-switch-label" }, isOn ? t("Enabled") : t("Off")),
-            (0, import_react71.createElement)(Switch, {
-              on: isOn,
-              label: t("Enable {name} for this Bot", { name: row.name }),
-              disabled: rowDisabled,
-              onChange: (next) => void toggleDshDeny(row, !next)
-            })
-          ) : null,
-          dshAssignable && !isAllowlisted ? (0, import_react71.createElement)(
-            "label",
-            { className: "bt-tc-switch bt-tc-switch-right" },
-            (0, import_react71.createElement)("span", { className: "bt-tc-switch-label" }, isOn ? t("Enabled") : t("Off")),
-            (0, import_react71.createElement)(Switch, {
-              on: isOn,
-              label: t("Assign {name} to this Bot", { name: row.name }),
-              disabled: rowDisabled,
-              onChange: (next) => void toggleDsh(row, next)
-            })
-          ) : null,
-          sharedAssignable ? (0, import_react71.createElement)(
-            "label",
-            { className: "bt-tc-switch bt-tc-switch-right" },
-            (0, import_react71.createElement)("span", { className: "bt-tc-switch-label" }, isOn ? t("Enabled") : t("Off")),
-            (0, import_react71.createElement)(Switch, {
-              on: isOn,
-              label: t("Assign {name} to this Bot", { name: row.name }),
-              disabled: rowDisabled,
-              onChange: (next) => void toggleShared(row, next)
-            })
-          ) : null,
+          isAllowlisted && !inAddView && typeof actions?.updateBot === "function" ? (0, import_react71.createElement)(Switch, {
+            on: isOn,
+            label: t("Enable {name} for this Bot", { name: row.name }),
+            disabled: rowDisabled,
+            onChange: (next) => void toggleDshDeny(row, !next)
+          }) : null,
+          dshAssignable && !isAllowlisted ? (0, import_react71.createElement)(Switch, {
+            on: isOn,
+            label: t("Assign {name} to this Bot", { name: row.name }),
+            disabled: rowDisabled,
+            onChange: (next) => void toggleDsh(row, next)
+          }) : null,
+          sharedAssignable ? (0, import_react71.createElement)(Switch, {
+            on: isOn,
+            label: t("Assign {name} to this Bot", { name: row.name }),
+            disabled: rowDisabled,
+            onChange: (next) => void toggleShared(row, next)
+          }) : null,
           revocableMissing ? (0, import_react71.createElement)("button", {
             type: "button",
             className: "bt-soft bt-soft-sm bt-tc-revoke",
@@ -76402,6 +76387,7 @@ function TeamCapabilityDraftPicker({ value = [], onChange, roster, catalog = {},
 var TEAM_CAPABILITIES_CSS = `
 .bt-tc { display: flex; flex-direction: column; gap: 10px; }
 .bt-tc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.bt-tc-head > h3 { margin: 0; font-size: 12.5px; line-height: 18px; font-weight: 500; color: var(--bt-ink-2); font-variant-numeric: tabular-nums; }
 .bt-tc-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .bt-tc-search { position: relative; display: flex; align-items: center; flex: 1 1 200px; min-width: 160px; }
 .bt-tc-search-icon { position: absolute; left: 10px; display: flex; color: var(--bt-ink-3); pointer-events: none; }
@@ -76476,7 +76462,6 @@ var TEAM_CAPABILITIES_CSS = `
 .bt-tc-bot-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .bt-tc-switch { display: inline-flex; align-items: center; gap: 6px; }
 .bt-tc-switch-label { color: var(--bt-ink-2); font-size: 0.86em; white-space: nowrap; }
-.bt-tc-switch-right { justify-content: flex-end; }
 .bt-tc-mode-select { min-width: 112px; }
 
 .bt-tc-quick-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -76503,13 +76488,25 @@ var TEAM_CAPABILITIES_CSS = `
 
 .bt-tc-error { color: var(--bt-danger); font-size: 0.88em; }
 .bt-tc-catalog-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.bt-tc-drawer { gap: 8px; }
-.bt-tc-drawer .bt-tc-row { padding: 10px 2px; }
-.bt-tc-drawer .bt-tc-row-main { flex-direction: column; gap: 8px; }
-.bt-tc-drawer .bt-tc-row-actions { justify-content: flex-start; }
+.bt-tc-drawer { gap: 10px; }
 .bt-tc-drawer .bt-tc-tool-grid { grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); }
 .bt-tc-drawer .bt-tc-sys-summary { white-space: normal; }
 .bt-tc-pick-row { padding: 10px 2px; }
+.bt-tc-picker .bt-tc-search { flex: 1 1 130px; min-width: 120px; }
+.bt-tc-picker .bt-tc-search-icon { left: 9px; }
+.bt-tc-picker .bt-tc-search-icon svg { width: 14px; height: 14px; }
+.bt-tc-picker .bt-tc-search-input { height: 30px; padding-left: 28px; font-size: 12.5px; }
+.bt-tc-picker .bt-tc-pill { height: 28px; padding: 0 10px; font-size: 12px; }
+.bt-tc-picker .bt-tc-select { height: 30px; }
+.bt-tc-picker .bt-tc-list { gap: 6px; }
+.bt-tc-picker .bt-tc-pick-row { min-height: 42px; padding: 9px 12px; border: 1px solid var(--bt-line); border-radius: 12px; background: color-mix(in srgb, var(--bt-card) 72%, transparent); justify-content: center; transition: background .12s ease, border-color .12s ease; }
+.bt-tc-picker .bt-tc-pick-row:hover { border-color: var(--bt-line-2); background: color-mix(in srgb, var(--bt-card) 94%, transparent); }
+.bt-tc-picker .bt-tc-pick-row.bt-tc-row-denied { border: 1px solid color-mix(in srgb, var(--bt-danger) 35%, transparent); background: color-mix(in srgb, var(--bt-danger) 6%, var(--bt-card)); }
+.bt-tc-picker .bt-tc-pick-row.bt-tc-row-pending { border: 1px solid color-mix(in srgb, var(--bt-warn) 42%, transparent); background: color-mix(in srgb, var(--bt-warn) 8%, var(--bt-card)); }
+.bt-tc-picker .bt-tc-row-main { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 10px; flex-wrap: wrap; }
+.bt-tc-picker .bt-tc-row-info { flex: 1 1 120px; min-width: 0; }
+.bt-tc-picker .bt-tc-row-actions { flex: 0 1 auto; max-width: 100%; justify-content: flex-end; }
+.bt-tc-picker .bt-tc-pick-row .bt-tc-name { font-weight: 500; }
 .bt-tc-advanced { margin-top: 10px; border: 1px solid var(--bt-line); border-radius: 12px; padding: 8px 12px; }
 .bt-tc-advanced > summary { cursor: pointer; font-weight: 600; color: var(--bt-ink-2); padding: 4px 0; }
 .bt-tc-advanced > summary:hover { color: var(--bt-ink); }
@@ -76525,7 +76522,11 @@ var TEAM_CAPABILITIES_CSS = `
 
 @media (max-width: 640px) {
   .bt-tc-row-main { flex-direction: column; }
+  .bt-tc-row-info { flex: 0 0 auto; width: 100%; }
   .bt-tc-row-actions { justify-content: flex-start; }
+  .bt-tc-picker .bt-tc-row-main { flex-direction: row; }
+  .bt-tc-picker .bt-tc-row-info { flex: 1 1 120px; width: auto; }
+  .bt-tc-picker .bt-tc-row-actions { justify-content: flex-end; }
   .bt-tc-select { max-width: none; flex: 1 1 120px; }
   .bt-tc-tool-grid { grid-template-columns: 1fr; }
   .bt-tc-sys-toggle { align-items: flex-start; }

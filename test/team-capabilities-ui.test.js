@@ -825,3 +825,55 @@ test('Picker distinguishes Approve all vs Re-approve all, shows stale-source err
   staleTree = renderStale()
   assert.match(textOf(staleTree), /The source changed\. Review the current version before approving\./)
 })
+
+test('TeamCapabilityPicker renders compact single-line cards without description body while keeping tooltip and CSS layout fixes', async () => {
+  const { TeamCapabilityPicker, TEAM_CAPABILITIES_CSS, harness, React } = api()
+  const rows = [
+    sharedRow('cua', 'custom', 'mcp', {
+      description: 'Computer Use MCP bridge description.',
+      assignedBots: [{ id: 'b1', name: 'Bot One' }],
+      assignedBotIds: ['b1'],
+    }),
+    sharedRow('github', 'custom', 'mcp', {
+      description: 'GitHub MCP server description.',
+      assignedBots: [],
+      assignedBotIds: [],
+    }),
+  ]
+  const roster = { bots: [{ id: 'b1', name: 'Bot One' }], revision: 1 }
+  const actions = {
+    async listTeamCapabilities() { return { rows, bots: roster.bots } },
+    async describeBot() { return { ok: true, value: { id: 'b1', dshAccess: explicitAccess([]) } } },
+    async setBotCapability() { return true },
+  }
+  const render = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster, actions, drawer: true, run: p => p }))
+  render()
+  await flush()
+  let tree = render()
+
+  assert.equal(findAll(tree, n => n.props?.className === 'bt-tc-desc').length, 0)
+  const cuaRow = findAll(tree, n => n.props?.['data-capability-id'] === 'custom:cua')[0]
+  assert.ok(cuaRow)
+  assert.equal(cuaRow.props.title, 'Computer Use MCP bridge description.')
+  assert.ok(byLabel(cuaRow, 'Assign cua to this Bot'))
+  assert.equal(findAll(cuaRow, n => n.props?.className === 'bt-tc-switch-label').length, 0)
+
+  buttonByText(tree, 'Add capabilities').props.onClick()
+  tree = render()
+  assert.equal(findAll(tree, n => n.props?.className === 'bt-tc-desc').length, 0)
+  const githubRow = findAll(tree, n => n.props?.['data-capability-id'] === 'custom:github')[0]
+  assert.ok(githubRow)
+  assert.equal(githubRow.props.title, 'GitHub MCP server description.')
+  assert.ok(byLabel(githubRow, 'Assign github to this Bot'))
+  assert.equal(findAll(githubRow, n => n.props?.className === 'bt-tc-switch-label').length, 0)
+
+  assert.match(TEAM_CAPABILITIES_CSS, /\.bt-tc-head\s*>\s*h3\s*\{[^}]*margin:\s*0/)
+  assert.doesNotMatch(TEAM_CAPABILITIES_CSS, /\.bt-tc-drawer\s+\.bt-tc-row-main\s*\{[^}]*flex-direction:\s*column/)
+  assert.match(TEAM_CAPABILITIES_CSS, /@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.bt-tc-row-info\s*\{[^}]*flex:\s*0\s+0\s+auto;[^}]*width:\s*100%;/)
+  assert.match(TEAM_CAPABILITIES_CSS, /\.bt-tc-picker\s+\.bt-tc-pick-row\b/)
+  assert.match(TEAM_CAPABILITIES_CSS, /\.bt-tc-picker\s+\.bt-tc-row-main\b/)
+  assert.match(TEAM_CAPABILITIES_CSS, /\.bt-tc-picker\s+\.bt-tc-select\s*\{[^}]*height:\s*30px/)
+  assert.match(TEAM_CAPABILITIES_CSS, /\.bt-tc-picker\s+\.bt-tc-pill\s*\{[^}]*font-size:\s*12px/)
+  assert.match(TEAM_CAPABILITIES_CSS, /\.bt-tc-picker\s+\.bt-tc-row-actions\s*\{[^}]*max-width:\s*100%/)
+  assert.doesNotMatch(TEAM_CAPABILITIES_CSS, /\.bt-tc-switch-right\b/)
+})
