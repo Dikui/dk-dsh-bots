@@ -3666,18 +3666,34 @@ export function install(rt) {
     }
     return false
   }
-  const collectNativeGlobals = (servedNames) => {
+  const restrictableNamesOf = (agent) => {
+    if (!agent || typeof ctx?.tools?.names !== 'function') return undefined
+    try {
+      const names = ctx.tools.names(agent)?.restrictable
+      return names instanceof Set ? names : undefined
+    } catch {
+      return undefined
+    }
+  }
+  const isNativeDelegatableTool = (name, agent, preloaded) => {
+    const restrictable = preloaded !== undefined ? preloaded.restrictable : restrictableNamesOf(agent)
+    if (restrictable?.has(name) === true) return true
+    const direct = preloaded !== undefined ? preloaded.direct : supportsDirectGlobalLookup()
+    return direct && isDirectGlobalTool(name)
+  }
+  const collectNativeGlobals = (servedNames, agent) => {
     const direct = supportsDirectGlobalLookup()
+    const restrictable = restrictableNamesOf(agent)
     const out = new Set()
     for (const name of DELEGATABLE_GLOBAL_TOOLS) {
-      if (servedNames?.has(name) || (direct && isDirectGlobalTool(name))) out.add(name)
+      if (servedNames?.has(name) || restrictable?.has(name) === true || (direct && isDirectGlobalTool(name))) out.add(name)
     }
     return out
   }
   const shouldSkipTeamToolForNative = (id, name, relayOnly, held) => {
     if (relayOnly) return false
     if (name !== 'web_search' && name !== 'web_fetch' && name !== 'skill') return false
-    const hasGlobal = held?.nativeGlobals?.has(name) === true || (supportsDirectGlobalLookup() && isDirectGlobalTool(name))
+    const hasGlobal = held?.nativeGlobals?.has(name) === true || isNativeDelegatableTool(name, held?.agent)
     if (!hasGlobal) return false
     if (name !== 'skill') return true
     const self = rt.botOf?.(rt.selfOf?.(id))
@@ -3687,6 +3703,23 @@ export function install(rt) {
     return evaluateTool(rt, id, 'skill', { held: { isolated: true, added: new Set() }, requireScoped: true }).allow === true
   }
   const inheritedEntriesFor = (agent, servedReader, held) => {
+    const restrictable = restrictableNamesOf(agent)
+    const appendExtraInherited = (names, onAdd) => {
+      if (supportsDirectGlobalLookup()) {
+        for (const name of DELEGATABLE_GLOBAL_TOOLS) {
+          if (name !== 'run_code' && !held?.added?.has(name) && !names.has(name) && isDirectGlobalTool(name)) {
+            onAdd(name)
+          }
+        }
+      }
+      if (restrictable !== undefined) {
+        for (const name of restrictable) {
+          if (typeof name === 'string' && name !== '' && name !== 'run_code' && !held?.added?.has(name) && !names.has(name)) {
+            onAdd(name)
+          }
+        }
+      }
+    }
     const scopedNames = servedReader ? servedReader.read() : toolNamesOf(ctx, agent)
     if (scopedNames === undefined) {
       const registrations = ctx?.tools?.registrations
@@ -3702,17 +3735,12 @@ export function install(rt) {
         } catch { /* try unscoped fallback */ }
       }
       if (regEntries === undefined) return { scopedNames: undefined, entries: undefined }
-      let restrictable
-      if (typeof ctx.tools.names === 'function') {
-        try {
-          restrictable = ctx.tools.names(agent)?.restrictable
-        } catch { /* fall back to unscoped registrations below */ }
-      }
-      if (restrictable === undefined && held?.added?.size > 0) {
+      let inheritedSet = restrictable
+      if (inheritedSet === undefined && held?.added?.size > 0) {
         try {
           const globalEntries = registrations.getAll(undefined)
           if (Array.isArray(globalEntries)) {
-            restrictable = new Set(
+            inheritedSet = new Set(
               globalEntries
                 .map(entry => entry?.name)
                 .filter(name => typeof name === 'string' && name !== ''),
@@ -3725,8 +3753,8 @@ export function install(rt) {
       for (const entry of regEntries) {
         const name = entry?.name
         if (typeof name !== 'string' || name === '' || name === 'run_code') continue
-        if (restrictable !== undefined) {
-          if (!restrictable.has(name)) continue
+        if (inheritedSet !== undefined) {
+          if (!inheritedSet.has(name)) continue
         } else if (held?.added?.has(name)) {
           continue
         }
@@ -3734,32 +3762,22 @@ export function install(rt) {
         names.add(name)
         entries.push(entry)
       }
-      const direct = supportsDirectGlobalLookup()
-      if (direct) {
-        for (const name of DELEGATABLE_GLOBAL_TOOLS) {
-          if (!names.has(name) && name !== 'run_code' && isDirectGlobalTool(name)) {
-            names.add(name)
-            entries.push({ name })
-          }
-        }
-      }
+      appendExtraInherited(names, (name) => {
+        names.add(name)
+        entries.push({ name })
+      })
       return { scopedNames: names, entries }
     }
-    const direct = supportsDirectGlobalLookup()
     let names = scopedNames
-    if (direct) {
-      for (const name of DELEGATABLE_GLOBAL_TOOLS) {
-        if (!names.has(name) && isDirectGlobalTool(name)) {
-          if (names === scopedNames) names = new Set(scopedNames)
-          names.add(name)
-        }
-      }
-    }
+    appendExtraInherited(names, (name) => {
+      if (names === scopedNames) names = new Set(scopedNames)
+      names.add(name)
+    })
     return { scopedNames: names, entries: Array.from(names, name => ({ name })) }
   }
 
   const registerless = new WeakSet()
-  const shareBotTools = (agent, servedReader) => {
+  const shareBotTools = (agent, servedReader, { forceReisolate = false } = {}) => {
     if (isContextDisposing() || isAgentInactive(agent)) return
     const id = agent.session?.id
     withToolMutation(id, () => {
@@ -3787,7 +3805,7 @@ export function install(rt) {
         && (
           held.dshAccessSig !== nextDshAccessSig
           || held.isolationMode !== nextIsoMode
-          || (allowlistMode && held.delegatableGlobalRevision !== currentGlobalRevision)
+          || (allowlistMode && (held.delegatableGlobalRevision !== currentGlobalRevision || forceReisolate))
         )
         && typeof agent.ctx?.tools?.restrict === 'function'
       ) {
@@ -3828,8 +3846,9 @@ export function install(rt) {
         isolatedNames !== undefined
         || held.nativeGlobals === undefined
         || held.delegatableGlobalRevision !== currentGlobalRevision
+        || forceReisolate
       ) {
-        held.nativeGlobals = collectNativeGlobals(isolatedNames)
+        held.nativeGlobals = collectNativeGlobals(isolatedNames, agent)
       }
       held.dshAccessSig = nextDshAccessSig
       held.delegatableGlobalRevision = currentGlobalRevision
@@ -4429,9 +4448,13 @@ export function install(rt) {
         const nextSig = dshAccessSigFor(bot)
         const allowlistMode = isAllowlistIsolation(rt, id, { bot })
         const nextIsoMode = allowlistMode ? 'allow' : 'deny'
+        const restrictable = allowlistMode ? restrictableNamesOf(agent) : undefined
+        const direct = supportsDirectGlobalLookup()
         const directNativeChanged = allowlistMode
-          && supportsDirectGlobalLookup()
-          && DELEGATABLE_GLOBAL_TOOLS.some(name => isDirectGlobalTool(name) !== (held.nativeGlobals?.has(name) === true))
+          && (direct || restrictable !== undefined)
+          && DELEGATABLE_GLOBAL_TOOLS.some(
+            name => isNativeDelegatableTool(name, agent, { restrictable, direct }) !== (held.nativeGlobals?.has(name) === true),
+          )
         if (
           nextSig !== held.dshAccessSig
           || held.isolationMode !== nextIsoMode
@@ -4439,7 +4462,7 @@ export function install(rt) {
         ) {
           const prevSig = held.dshAccessSig
           run('dshAccess isolation sync', () => {
-            shareBotTools(agent, servedReader)
+            shareBotTools(agent, servedReader, { forceReisolate: directNativeChanged })
           })
           if (nextSig !== prevSig) void rt.syncBotSkillsScope?.(agent)
         }

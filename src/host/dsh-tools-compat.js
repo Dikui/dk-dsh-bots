@@ -87,3 +87,106 @@ export function lookupExecutableTool(tools, name, exec) {
   }
   return live
 }
+
+// Read definitions contributed by one internal ToolLayer (own registrations +
+// unscoped reads of included registries such as AgentToolRegistry).
+function readLayerToolDefs(layer) {
+  const out = []
+  if (!layer || typeof layer !== 'object') return out
+  if (typeof layer.tools?.values === 'function') {
+    try {
+      for (const def of layer.tools.values()) {
+        if (def && typeof def === 'object' && typeof def.name === 'string' && def.name !== '' && def.name !== 'run_code') {
+          out.push(def)
+        }
+      }
+    } catch { /* ignore opaque tool layer */ }
+  }
+  if (typeof layer.includes?.values === 'function') {
+    let sources
+    try { sources = [...layer.includes.values()] } catch { sources = [] }
+    for (const source of sources) {
+      if (typeof source?.getAll !== 'function') continue
+      let listed
+      for (const attempt of [() => source.getAll(), () => source.getAll(undefined)]) {
+        try {
+          const result = attempt()
+          if (Array.isArray(result)) {
+            listed = result
+            break
+          }
+        } catch { /* try the explicit-argument form once */ }
+      }
+      if (!Array.isArray(listed)) continue
+      for (const def of listed) {
+        if (def && typeof def === 'object' && typeof def.name === 'string' && def.name !== '' && def.name !== 'run_code') {
+          out.push(def)
+        }
+      }
+    }
+  }
+  return out
+}
+
+// DSH 0.3 has no public preset-catalog API that lists AgentToolRegistry entries
+// (e.g. `web_search`, `web_fetch` registered inside the `standard` preset) before
+// an Agent instance activates them. This helper supplements a primary `base` read
+// using private `ToolsService`/`ToolLayer` internals (`tools.layers`, `layers.global`,
+// `layers.chainLayers`, `layers.peek`, `layer.tools.values()`, `layer.includes.values()`,
+// `layer.admits()`, `tools.read()`) while mirroring `ToolsService.visible(scope)`:
+// inherited layers are filtered by `chain.every(admits)`, and `own` overlays exempt
+// from ancestor restrictions. If `tools.layers` is unavailable, fallback only appends
+// `own`-layer names (`known \ restrictable`) from `tools.names(scope)` so restricted
+// inherited tools are never resurrected (fail-closed when `restrictable` is not a Set).
+export function readScopedIncludedToolDefs(tools, scope, base) {
+  const seen = new Set(
+    base.map(def => def?.name).filter(name => typeof name === 'string' && name !== ''),
+  )
+  const extras = []
+  const layers = tools?.layers
+  if (
+    layers
+    && layers.global !== undefined
+    && typeof layers.chainLayers === 'function'
+    && typeof layers.peek === 'function'
+  ) {
+    const collect = () => {
+      const chain = layers.chainLayers(scope) ?? []
+      const own = layers.peek(scope)
+      const inheritedDefs = new Map()
+      for (const layer of [layers.global, ...chain.filter(entry => entry !== own)]) {
+        for (const def of readLayerToolDefs(layer)) inheritedDefs.set(def.name, def)
+      }
+      const visibleDefs = new Map()
+      for (const [name, def] of inheritedDefs) {
+        if (chain.every(layer => typeof layer?.admits !== 'function' || layer.admits(name))) {
+          visibleDefs.set(name, def)
+        }
+      }
+      for (const def of readLayerToolDefs(own)) visibleDefs.set(def.name, def)
+      for (const [name, def] of visibleDefs) {
+        if (seen.has(name)) continue
+        seen.add(name)
+        extras.push(def)
+      }
+    }
+    try {
+      if (typeof tools.read === 'function') tools.read(collect)
+      else collect()
+    } catch { /* keep primary tool listing when internal layers cannot be read */ }
+  } else if (!layers && typeof tools?.names === 'function') {
+    try {
+      const info = tools.names(scope)
+      const known = info?.known
+      const restrictable = info?.restrictable
+      if (restrictable instanceof Set) {
+        for (const name of known ?? []) {
+          if (typeof name !== 'string' || name === '' || name === 'run_code' || restrictable.has(name) || seen.has(name)) continue
+          seen.add(name)
+          extras.push({ name })
+        }
+      }
+    } catch { /* keep primary tool listing */ }
+  }
+  return extras.length > 0 ? [...base, ...extras] : base
+}

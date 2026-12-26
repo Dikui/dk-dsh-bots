@@ -24,6 +24,7 @@ import {
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
 import { resolveBotType, resolveSession } from './bot-identity.js'
 import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
+import { readScopedIncludedToolDefs } from './dsh-tools-compat.js'
 import { serviceOf } from './services.js'
 
 export {
@@ -718,20 +719,27 @@ function normalizeOptionalPluginId(pluginId) {
   return clean
 }
 
-function inventoryEntriesFromSync(inventory) {
-  if (!inventory || typeof inventory !== 'object') return []
+function inventorySnapshotFromSync(inventory) {
+  if (!inventory || typeof inventory !== 'object') return { entries: [], agentPresets: undefined }
   try {
     if (typeof inventory.snapshot === 'function') {
       const snap = inventory.snapshot()
-      if (snap && typeof snap.then !== 'function' && Array.isArray(snap.entries)) return snap.entries
+      if (snap && typeof snap.then !== 'function' && Array.isArray(snap.entries)) {
+        return {
+          entries: snap.entries,
+          agentPresets: Array.isArray(snap.agentPresets) ? snap.agentPresets : undefined,
+        }
+      }
     }
     if (typeof inventory.entries === 'function') {
       const list = inventory.entries()
-      if (list && typeof list.then !== 'function' && Array.isArray(list)) return list
+      if (list && typeof list.then !== 'function' && Array.isArray(list)) {
+        return { entries: list, agentPresets: undefined }
+      }
     }
-    if (Array.isArray(inventory.entries)) return inventory.entries
+    if (Array.isArray(inventory.entries)) return { entries: inventory.entries, agentPresets: undefined }
   } catch { /* ignore opaque inventory */ }
-  return []
+  return { entries: [], agentPresets: undefined }
 }
 
 /** Synchronously probe `ctx.pluginInventory` availability. */
@@ -742,17 +750,86 @@ export function probeOptionalBPlugins(rt) {
   }
 }
 
+function entryIdTail(id) {
+  if (typeof id !== 'string') return ''
+  const trimmed = id.trim()
+  const idx = trimmed.lastIndexOf(':')
+  return idx >= 0 ? trimmed.slice(idx + 1).trim() : trimmed
+}
+
+// Cordis FiberState.ACTIVE === 2; pluginInventory.list() projects it to fiberPhase === 'active'.
+function isCompositionRowEnabled(row) {
+  return row?.enabled === true || row?.fiberPhase === 'active' || row?.fiberState === 2
+}
+
+async function mergePresetPluginInventory(ctx, entries, snapAgentPresets) {
+  if (entries.length === 0) return entries
+  let inventory = Array.isArray(snapAgentPresets) ? snapAgentPresets : undefined
+  if (inventory === undefined) {
+    const presets = serviceOf(ctx, 'agentPresets')
+    if (typeof presets?.compositionInventory !== 'function') return entries
+    try {
+      inventory = await presets.compositionInventory()
+    } catch {
+      return entries
+    }
+  }
+  const preset = Array.isArray(inventory)
+    ? inventory.find(entry => entry?.id === BOT_AGENT_PRESET)
+    : undefined
+  if (!preset || preset.broken !== undefined || !Array.isArray(preset.rows)) return entries
+  const rootModuleCounts = new Map()
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const mod = typeof entry.moduleName === 'string' ? entry.moduleName.trim() : ''
+    if (mod) rootModuleCounts.set(mod, (rootModuleCounts.get(mod) ?? 0) + 1)
+  }
+  const presetModuleCounts = new Map()
+  const byEntryTail = new Map()
+  const byModule = new Map()
+  for (const row of preset.rows) {
+    if (!row || typeof row !== 'object') continue
+    const enabled = isCompositionRowEnabled(row)
+    const tail = entryIdTail(row.entryId)
+    if (tail && (!byEntryTail.has(tail) || enabled)) byEntryTail.set(tail, row)
+    const mod = typeof row.moduleName === 'string' ? row.moduleName.trim() : ''
+    if (mod) {
+      presetModuleCounts.set(mod, (presetModuleCounts.get(mod) ?? 0) + 1)
+      if (!byModule.has(mod) || enabled) byModule.set(mod, row)
+    }
+  }
+  return entries.map((entry) => {
+    if (!entry || typeof entry !== 'object' || entry.enabled !== false) return entry
+    const tail = entryIdTail(entry.entryId)
+    let match
+    if (tail && byEntryTail.has(tail)) {
+      match = byEntryTail.get(tail)
+    } else {
+      const mod = typeof entry.moduleName === 'string' ? entry.moduleName.trim() : ''
+      if (mod && (rootModuleCounts.get(mod) ?? 0) <= 1 && (presetModuleCounts.get(mod) ?? 0) <= 1) {
+        match = byModule.get(mod)
+      }
+    }
+    if (match && isCompositionRowEnabled(match)) {
+      return { ...entry, enabled: true, status: `preset:${BOT_AGENT_PRESET}` }
+    }
+    return entry
+  })
+}
+
 /** Safely read read-only `ctx.pluginInventory` entries. */
 export async function readPluginInventory(rt) {
   const ctx = rt?.ctx
   const inventory = serviceOf(ctx, 'pluginInventory')
-  let entries = inventoryEntriesFromSync(inventory)
+  let { entries, agentPresets } = inventorySnapshotFromSync(inventory)
   if (entries.length === 0 && typeof inventory?.list === 'function') {
     try {
       const snap = await inventory.list()
       if (Array.isArray(snap?.entries)) entries = snap.entries
+      if (Array.isArray(snap?.agentPresets)) agentPresets = snap.agentPresets
     } catch { /* inventory unavailable */ }
   }
+  entries = await mergePresetPluginInventory(ctx, entries, agentPresets)
   return {
     available: inventory !== undefined && inventory !== null,
     entries,
@@ -1490,7 +1567,7 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
 function syncPluginInventory(rt) {
   const ctx = rt?.ctx
   const inventory = serviceOf(ctx, 'pluginInventory')
-  const entries = inventoryEntriesFromSync(inventory)
+  const { entries } = inventorySnapshotFromSync(inventory)
   return sanitizePluginInventory({
     available: inventory !== undefined && inventory !== null,
     entries,
@@ -1638,10 +1715,11 @@ export function readHostToolDefs(rt, scope) {
     return undefined
   }
   const direct = readFrom(tools)
-  if (direct !== undefined && !isPtcContainerOnly(direct)) return direct
-  const registered = readFrom(tools.registrations)
-  if (registered !== undefined) return registered
-  return direct ?? []
+  const base = direct !== undefined && !isPtcContainerOnly(direct)
+    ? direct
+    : (readFrom(tools.registrations) ?? direct ?? [])
+  if (scope === undefined) return base
+  return readScopedIncludedToolDefs(tools, scope, base)
 }
 
 const BOT_IDENTITY_SECTION = 'bot-identity'

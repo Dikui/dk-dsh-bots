@@ -8,7 +8,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import * as native from '@deepseek-ai/dsh-tool-registry-native'
 import Tools from '@deepseek-ai/dsh-tools'
-import { inspectBotDshCapabilities, isLiveDshCapability, normalizeDshAccess, readBotToolDefs } from '../src/host/bot-access-policy.js'
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import { inspectBotDshCapabilities, isLiveDshCapability, normalizeDshAccess, readBotToolDefs, readHostToolDefs, readPluginInventory } from '../src/host/bot-access-policy.js'
 import { buildTeamCapabilities } from '../src/host/team-capabilities.js'
 import { teamAvailabilityRoutes } from '../src/host/team-availability.js'
 import { install as installCapabilities } from '../src/host/capabilities.js'
@@ -50,7 +51,7 @@ async function setup(t, { beforeAcquire } = {}) {
   installStore(rt)
   const register = (name, host = preset.ctx) => host.get('tools').register({ name, description: name,
     parameters: { type: 'object', properties: {} }, output, execute: async () => name })
-  return { rt, register, agent, preset, tools: ctx.get('tools') }
+  return { rt, register, agent, preset, presetKey: key, tools: ctx.get('tools') }
 }
 
 test('Bot catalog and grant checks see standard before isolation, never agent-local tools', async t => {
@@ -291,4 +292,240 @@ test('MCP server shorthand expands from Standard scope and excludes root-only re
   await fullRt.load()
   const updated = await fullRt.updateBot('b', { dshAccess: { mode: 'restrict', skills: true, allow: [], deny: [], selected: ['dsh:mcp:docs'] } })
   assert.deepEqual(updated.dshAccess.selected, ['dsh:mcp:docs:mcp__docs__search'])
+})
+
+test('preset-scoped AgentToolRegistry tools are discovered, seeded, and filtered without bypassing restrictions', async t => {
+  const { rt, preset, agent, tools } = await setup(t)
+  const webRegistry = new AgentToolRegistry()
+  webRegistry.register({
+    name: 'web_search',
+    description: 'Search the web',
+    parameters: { type: 'object', properties: {} },
+    output,
+    execute: async () => 'search',
+  })
+  webRegistry.register({
+    name: 'web_fetch',
+    description: 'Fetch a web page',
+    parameters: { type: 'object', properties: {} },
+    output,
+    execute: async () => 'fetch',
+  })
+  webRegistry.register({
+    name: 'exit_plan_mode',
+    description: 'Exit plan mode',
+    parameters: { type: 'object', properties: {} },
+    output,
+    execute: async () => 'exit',
+  })
+  preset.ctx.get('tools').include(webRegistry)
+
+  const rootDynamic = new AgentToolRegistry()
+  rootDynamic.register({
+    name: 'denied_dynamic',
+    description: 'Denied dynamic tool',
+    parameters: { type: 'object', properties: {} },
+    output,
+    execute: async () => 'denied',
+  })
+  rt.ctx.get('tools').include(rootDynamic)
+  preset.ctx.get('tools').restrict({ deny: ['denied_dynamic'] })
+
+  const defs = await readBotToolDefs(rt)
+  assert.equal(defs.find(def => def.name === 'web_search')?.description, 'Search the web')
+  assert.equal(defs.find(def => def.name === 'web_fetch')?.description, 'Fetch a web page')
+  assert.equal(defs.some(def => def.name === 'denied_dynamic'), false)
+
+  await rt.load()
+  assert.deepEqual(rt.state.capabilities.globalToolGrants, {
+    'dsh:tool:web_search': 'dsh:tool:web_search',
+    'dsh:tool:web_fetch': 'dsh:tool:web_fetch',
+  })
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:denied_dynamic'], undefined)
+  assert.equal(rt.state.capabilities.globalToolGrants['dsh:tool:exit_plan_mode'], undefined)
+
+  const { items } = await buildTeamCapabilities(rt)
+  const webSearchRow = items.find(row => row.id === 'dsh:tool:web_search')
+  const webFetchRow = items.find(row => row.id === 'dsh:tool:web_fetch')
+  const exitPlanRow = items.find(row => row.id === 'dsh:tool:exit_plan_mode')
+  assert.equal(webSearchRow?.globalEligible, true)
+  assert.equal(webSearchRow?.meta?.assignable, true)
+  assert.equal(webFetchRow?.globalEligible, true)
+  assert.equal(webFetchRow?.meta?.assignable, true)
+  assert.equal(items.some(row => row.id === 'dsh:tool:denied_dynamic'), false)
+  assert.equal(exitPlanRow?.meta?.assignable, false)
+  assert.ok(exitPlanRow?.meta?.reasons?.includes('hard-conflict'))
+
+  assert.equal(await isLiveDshCapability(rt, 'dsh:tool:web_search'), true)
+  assert.equal(await isLiveDshCapability(rt, 'dsh:tool:web_fetch'), true)
+  assert.equal(await isLiveDshCapability(rt, 'dsh:tool:denied_dynamic'), false)
+
+  installTools(rt)
+  const view = await inspectBotDshCapabilities(rt, 'b')
+  assert.equal(view.dshTools.find(row => row.name === 'web_search')?.description, 'Search the web')
+  assert.equal(view.dshTools.find(row => row.name === 'web_fetch')?.description, 'Fetch a web page')
+  assert.equal(view.dshTools.some(row => row.name === 'exit_plan_mode'), false)
+  assert.equal(view.dshTools.some(row => row.name === 'denied_dynamic'), false)
+
+  const report = await rt.teamTools.find(tool => tool.name === 'list_capabilities').execute({}, { agent })
+  assert.match(report, /- web_search — enabled \[dsh:tool:web_search\] — Search the web/)
+  assert.match(report, /- web_fetch — enabled \[dsh:tool:web_fetch\] — Fetch a web page/)
+  assert.doesNotMatch(report, /exit_plan_mode/)
+  assert.doesNotMatch(report, /denied_dynamic/)
+  rootDynamic.set(agent, ['denied_dynamic'])
+  assert.equal(tools.get('denied_dynamic', agent), undefined)
+
+  // When private `tools.layers` is absent, fallback only appends `known \ restrictable` (own layer)
+  // so restricted inherited tools are never resurrected.
+  const stubTools = {
+    getAll: () => [{ name: 'read' }],
+    names: () => ({
+      known: new Set(['read', 'denied_inherited', 'web_search']),
+      restrictable: new Set(['read', 'denied_inherited']),
+    }),
+  }
+  const fallbackDefs = readHostToolDefs({ ctx: { get: k => (k === 'tools' ? stubTools : undefined) } }, {})
+  assert.deepEqual(fallbackDefs.map(def => def.name), ['read', 'web_search'])
+})
+
+test('preset-scoped AgentToolRegistry late include/activation honors grants, deny, pause, and relay', async t => {
+  const { rt, preset, presetKey, agent, tools } = await setup(t)
+  const webRegistry = new AgentToolRegistry()
+  webRegistry.register({
+    name: 'web_search',
+    description: 'Search the web',
+    parameters: { type: 'object', properties: {} },
+    output,
+    execute: async () => 'search',
+  })
+  webRegistry.register({
+    name: 'web_fetch',
+    description: 'Fetch a web page',
+    parameters: { type: 'object', properties: {} },
+    output,
+    execute: async () => 'fetch',
+  })
+
+  await rt.load()
+  const { grantIdentity } = await import('../src/host/grant-records.js')
+  rt.botOf('b').dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:web_search'] }
+  rt.botOf('b').grantRecords = [{ id: 'dsh:tool:web_search', kind: 'tool', identity: grantIdentity(rt, 'dsh:tool:web_search') }]
+
+  installTools(rt)
+  // Isolate BEFORE `dsh-tool-web` even includes its AgentToolRegistry in the preset scope.
+  rt.hideBotUnusedTools(agent)
+  assert.equal(tools.get('web_search', agent), undefined)
+  assert.equal(tools.get('web_fetch', agent), undefined)
+
+  // Now simulate late plugin mount + Agent activation after isolation has already run.
+  preset.ctx.get('tools').include(webRegistry)
+  await new Promise(resolve => setImmediate(resolve))
+  rt.reapplyToolMasks?.()
+  webRegistry.set(agent, ['web_search', 'web_fetch'])
+  assert.equal(tools.get('web_search', agent)?.name, 'web_search')
+  assert.equal(tools.get('web_fetch', agent), undefined)
+
+  // dshAccess.deny blocks an authorized preset dynamic tool.
+  rt.botOf('b').dshAccess = { mode: 'restrict', skills: true, deny: ['web_search'], allow: [], selected: ['dsh:tool:web_search'] }
+  rt.reapplyToolMasks?.()
+  assert.equal(tools.get('web_search', agent), undefined)
+
+  // Team pause blocks it even when not in personal deny.
+  rt.botOf('b').dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:web_search'] }
+  rt.state.capabilities.disabledTools = ['web_search']
+  rt.reapplyToolMasks?.()
+  assert.equal(tools.get('web_search', agent), undefined)
+
+  // Restore team pause and verify relay session never receives preset dynamic web tools.
+  rt.state.capabilities.disabledTools = []
+  rt.reapplyToolMasks?.()
+  assert.equal(tools.get('web_search', agent)?.name, 'web_search')
+
+  const relayAgent = { id: 'r1-relay', session: { id: 'r1-relay', header: { agentPreset: 'standard' } } }
+  bindScopeParent(relayAgent, presetKey)
+  const relayLocal = createScope(rt.ctx, relayAgent)
+  await relayLocal.ctx.plugin({ inject: ['tools'], apply(c) { relayAgent.ctx = c } })
+  t.after(() => relayLocal.dispose())
+  rt.state.rooms = { 'r1-relay': { id: 'r1-relay', sessionId: 'r1-relay' } }
+  rt.hideBotUnusedTools(relayAgent)
+  webRegistry.set(relayAgent, ['web_search', 'web_fetch'])
+  assert.equal(tools.get('web_search', relayAgent), undefined)
+  assert.equal(tools.get('web_fetch', relayAgent), undefined)
+})
+
+test('readPluginInventory, buildTeamCapabilities, and list_capabilities merge standard preset enablement safely', async t => {
+  const { rt, agent } = await setup(t)
+  const rootEntries = [
+    { entryId: 'include:tool-web', moduleName: '@deepseek-ai/dsh-tool-web', label: 'tool-web', enabled: false },
+    { entryId: 'include:tool-subagent', moduleName: '@deepseek-ai/dsh-tool-subagent', label: 'tool-subagent', enabled: false },
+    { entryId: 'include:tool-subagent-fork', moduleName: '@deepseek-ai/dsh-tool-subagent', label: 'tool-subagent-fork', enabled: false },
+    { entryId: 'include:tool-workflow', moduleName: '@deepseek-ai/dsh-tool-workflow', label: 'tool-workflow', enabled: false },
+  ]
+  let currentSnap = { entries: rootEntries }
+  rt.ctx.provide('pluginInventory', { list: async () => currentSnap })
+  // Test realistic numeric Cordis FiberState.ACTIVE === 2 on a conditional row, and omit
+  // tool-subagent-fork completely so it must NOT inherit tool-subagent via moduleName fallback.
+  rt.ctx.get('agentPresets').compositionInventory = async () => ([
+    {
+      id: 'standard',
+      rows: [
+        { entryId: 'tool-web', moduleName: '@deepseek-ai/dsh-tool-web', enabled: 'conditional', fiberState: 2 },
+        { entryId: 'delegation:tool-subagent', moduleName: '@deepseek-ai/dsh-tool-subagent', enabled: true },
+        { entryId: 'tool-workflow', moduleName: '@deepseek-ai/dsh-tool-workflow', enabled: false },
+      ],
+    },
+  ])
+
+  const merged = await readPluginInventory(rt)
+  const byId = new Map(merged.entries.map(entry => [entry.entryId, entry]))
+  assert.equal(byId.get('include:tool-web')?.enabled, true)
+  assert.equal(byId.get('include:tool-web')?.status, 'preset:standard')
+  assert.equal(byId.get('include:tool-subagent')?.enabled, true)
+  assert.equal(byId.get('include:tool-subagent')?.status, 'preset:standard')
+  assert.equal(byId.get('include:tool-subagent-fork')?.enabled, false)
+  assert.equal(byId.get('include:tool-workflow')?.enabled, false)
+  assert.equal(rootEntries[0].enabled, false)
+  assert.equal(rootEntries[1].enabled, false)
+
+  await rt.load()
+  const { items } = await buildTeamCapabilities(rt)
+  const webPlugin = items.find(row => row.id === 'dsh:plugin:include:tool-web')
+  const forkPlugin = items.find(row => row.id === 'dsh:plugin:include:tool-subagent-fork')
+  const workflowPlugin = items.find(row => row.id === 'dsh:plugin:include:tool-workflow')
+  assert.equal(webPlugin?.status, 'active')
+  assert.equal(webPlugin?.meta?.reasons?.includes('source-disabled'), false)
+  assert.equal(forkPlugin?.status, 'disabled')
+  assert.ok(forkPlugin?.meta?.reasons?.includes('source-disabled'))
+  assert.equal(workflowPlugin?.status, 'disabled')
+  assert.ok(workflowPlugin?.meta?.reasons?.includes('source-disabled'))
+
+  installTools(rt)
+  const report = await rt.teamTools.find(tool => tool.name === 'list_capabilities').execute({}, { agent })
+  assert.match(report, /- tool-web \(include:tool-web\) — enabled \(preset:standard\)/)
+  assert.match(report, /- tool-subagent \(include:tool-subagent\) — enabled \(preset:standard\)/)
+  assert.match(report, /- tool-subagent-fork \(include:tool-subagent-fork\) — disabled/)
+  assert.match(report, /- tool-workflow \(include:tool-workflow\) — disabled/)
+
+  // When pluginInventory.list() already includes snap.agentPresets, compositionInventory() is not called again.
+  let compositionCalls = 0
+  rt.ctx.get('agentPresets').compositionInventory = async () => {
+    compositionCalls += 1
+    return []
+  }
+  const snapWithPresets = {
+    entries: rootEntries,
+    agentPresets: [
+      {
+        id: 'standard',
+        rows: [
+          { entryId: 'tool-web', moduleName: '@deepseek-ai/dsh-tool-web', enabled: 'conditional', fiberPhase: 'active' },
+        ],
+      },
+    ],
+  }
+  currentSnap = snapWithPresets
+  const fromSnap = await readPluginInventory(rt)
+  assert.equal(compositionCalls, 0)
+  assert.equal(fromSnap.entries.find(entry => entry.entryId === 'include:tool-web')?.enabled, true)
+  assert.equal(fromSnap.entries.find(entry => entry.entryId === 'include:tool-web')?.status, 'preset:standard')
 })
