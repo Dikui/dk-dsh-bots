@@ -2057,6 +2057,7 @@ export const KO = {
   "Managed globally by DSH and cannot be toggled per Bot.": "DSH에서 전역으로 관리되며 Bot별로 전환할 수 없습니다.",
   "{count} extension changes need review": "확장 프로그램 변경사항 {count}개 검토 필요",
   "Review": "검토",
+  "Approve all": "모두 승인",
   "Pending review ({count})": "검토 대기 ({count})",
   "Extension members ({count})": "확장 프로그램 구성원 ({count})",
   "First-time use or source changed; approve to enable.": "처음 사용하거나 소스가 변경되었습니다. 승인하면 활성화됩니다.",

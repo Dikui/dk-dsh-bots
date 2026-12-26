@@ -12,7 +12,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
 import { createRuntime } from '../index.js'
+import { mountBotConnector } from '../src/host/bot-mcp.js'
 import { answerProposal, findConfigProposal, publicProposalsView } from '../src/host/grant-approvals.js'
 import { publicConfigProposal } from '../src/host/tools.js'
 import { fakeContext } from './fake-ctx.js'
@@ -566,5 +568,189 @@ test('approving a catalog shared skill preserves extensionGrants for another sti
     rt.state.bots.worker.extensionGrants?.members?.['mcp__other-mcp__ping']?.capability,
     'other-mcp',
     'unrelated unmounted MCP grant must be preserved',
+  )
+})
+
+test('attach_capability waits for real Cordis createScope activation and async inject:["tools"] MCP discovery before auto-granting', async t => {
+  const registered = new Set()
+  const toolNames = ['mcp__playwright__browser_navigate', 'mcp__playwright__browser_click']
+  const asyncMcpPlugin = {
+    name: 'mock-real-mcp',
+    inject: ['tools'],
+    async apply(ctx, config) {
+      if (config?.serverName !== 'playwright') return
+      await new Promise(resolve => setTimeout(resolve, 40))
+      for (const name of toolNames) {
+        const dispose = ctx.tools.register({ name, description: name, execute: async () => 'ok' })
+        ctx.effect(() => dispose)
+      }
+    },
+  }
+  const loader = {
+    import: async () => ({ default: asyncMcpPlugin }),
+    unwrapExports: exports => exports.default,
+  }
+  const env = setup({
+    services: { loader },
+    extra: {
+      bots: {
+        chief: { id: 'chief', sessionId: 'chief', name: 'Chief', capabilities: [], createdAt: 1 },
+        worker: { id: 'worker', sessionId: 'worker', name: 'Worker', capabilities: [], createdAt: 2 },
+      },
+      capabilities: {
+        items: {
+          playwright: {
+            name: 'playwright',
+            kind: 'mcp',
+            transport: 'stdio',
+            command: 'node',
+            args: ['playwright.mjs'],
+            env: {},
+            approved: false,
+            createdBy: 'chief',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      },
+    },
+  })
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+
+  const realRoot = new Context()
+  realRoot.provide('tools', {
+    register(def) {
+      registered.add(def.name)
+      return () => { registered.delete(def.name) }
+    },
+  })
+  const workerAgent = {
+    id: 'worker',
+    session: { id: 'worker', header: { cwd: '/team' } },
+    status: 'idle',
+    ctx: realRoot,
+  }
+  rt.resolveAgent = async id => (id === 'worker' ? workerAgent : undefined)
+
+  const msg = await env.call('attach_capability', { name: 'playwright' }, 'worker')
+  assert.match(msg, /awaiting user approval/i)
+  const card = env.activeProposal('worker')
+  assert.ok(card)
+
+  const res = await env.answer(card.id, true, { version: card.version })
+  assert.equal(res.applied, true)
+  assert.deepEqual(res.grantedTools, ['mcp__playwright__browser_click', 'mcp__playwright__browser_navigate'])
+  assert.deepEqual(rt.extensionGrantSummary('worker').pending, [])
+  assert.equal(rt.botExtensionDecision('worker', 'mcp__playwright__browser_navigate'), true)
+  assert.equal(rt.botExtensionDecision('worker', 'mcp__playwright__browser_click'), true)
+  assert.equal(registered.has('mcp__playwright__browser_navigate'), true)
+  assert.equal(registered.has('mcp__playwright__browser_click'), true)
+})
+
+test('mountBotConnector waits for real Cordis createScope activation and async inject:["tools"] plugin', async t => {
+  const realRoot = new Context()
+  const teamTools = []
+  const connectorRt = {
+    ctx: realRoot,
+    teamTools,
+    addTeamTool(def) { teamTools.push(def) },
+    removeTeamTool(name) {
+      const idx = teamTools.findIndex(tool => tool?.name === name)
+      if (idx !== -1) teamTools.splice(idx, 1)
+    },
+  }
+  const plugin = {
+    name: 'async-connector',
+    inject: ['tools'],
+    async apply(ctx, config) {
+      await new Promise(resolve => setTimeout(resolve, 40))
+      const dispose = ctx.tools.register({
+        name: `mcp__${config.serverName}__ping`,
+        description: 'ping',
+        execute: async () => 'pong',
+      })
+      ctx.effect(() => dispose)
+    },
+  }
+  const mounted = mountBotConnector(connectorRt, plugin, { serverName: 'demo-conn' })
+  t.after(() => mounted.dispose())
+  await mounted.await()
+  assert.deepEqual(teamTools.map(tool => tool.name), ['mcp__demo-conn__ping'])
+})
+
+test('attach_capability reports still connecting in mountErrors when Stage 3 times out before MCP discovery', async t => {
+  const asyncMcpPlugin = {
+    name: 'mock-slow-mcp',
+    inject: ['tools'],
+    async apply(ctx, config) {
+      if (config?.serverName !== 'playwright') return
+      await new Promise(resolve => setTimeout(resolve, 120))
+      const dispose = ctx.tools.register({
+        name: 'mcp__playwright__browser_navigate',
+        description: 'navigate',
+        execute: async () => 'ok',
+      })
+      ctx.effect(() => dispose)
+    },
+  }
+  const loader = {
+    import: async () => ({ default: asyncMcpPlugin }),
+    unwrapExports: exports => exports.default,
+  }
+  const env = setup({
+    services: { loader },
+    extra: {
+      bots: {
+        chief: { id: 'chief', sessionId: 'chief', name: 'Chief', capabilities: [], createdAt: 1 },
+        worker: { id: 'worker', sessionId: 'worker', name: 'Worker', capabilities: [], createdAt: 2 },
+      },
+      capabilities: {
+        items: {
+          playwright: {
+            name: 'playwright',
+            kind: 'mcp',
+            transport: 'stdio',
+            command: 'node',
+            args: ['playwright.mjs'],
+            env: {},
+            approved: false,
+            createdBy: 'chief',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      },
+    },
+  })
+  t.after(async () => {
+    await new Promise(resolve => setTimeout(resolve, 150))
+    await env.close()
+  })
+  const { rt } = env
+  await rt.load()
+  rt.capabilityEnsureTimeoutMs = 40
+
+  const realRoot = new Context()
+  realRoot.provide('tools', { register: () => () => {} })
+  const workerAgent = {
+    id: 'worker',
+    session: { id: 'worker', header: { cwd: '/team' } },
+    status: 'idle',
+    ctx: realRoot,
+  }
+  rt.resolveAgent = async id => (id === 'worker' ? workerAgent : undefined)
+
+  await env.call('attach_capability', { name: 'playwright' }, 'worker')
+  const card = env.activeProposal('worker')
+  assert.ok(card)
+
+  const res = await env.answer(card.id, true, { version: card.version })
+  assert.equal(res.applied, true)
+  assert.ok(Array.isArray(res.mountErrors))
+  assert.ok(
+    res.mountErrors.some(msg => msg.startsWith('playwright: still connecting')),
+    `expected still connecting diagnostic, got: ${JSON.stringify(res.mountErrors)}`,
   )
 })

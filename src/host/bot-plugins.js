@@ -395,6 +395,7 @@ export function createBotPluginLayer(rt) {
         id,
         name,
         await: async () => {
+          await scope?.ctx?.fiber?.await?.()
           await fiber?.await?.()
           await applyPromise
         },

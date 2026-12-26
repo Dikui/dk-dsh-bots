@@ -2006,6 +2006,7 @@ export const FR = {
   "Managed globally by DSH and cannot be toggled per Bot.": "Gérés globalement par DSH et ne peuvent pas être activés par Bot.",
   "{count} extension changes need review": "{count} modifications d’extensions à examiner",
   "Review": "Examiner",
+  "Approve all": "Tout approuver",
   "Pending review ({count})": "En attente d’examen ({count})",
   "Extension members ({count})": "Membres de l’extension ({count})",
   "First-time use or source changed; approve to enable.": "Première utilisation ou source modifiée ; approuvez pour activer.",

@@ -32,6 +32,7 @@ export function sectionFoldWrites() {
 // views adds navigation and its own panels. `after` reads the team again once a request
 // is done; `partFor` maps a Bot id, or any part of its chat, to its current part.
 export function teamActions({ call, after, partFor, roster, ui, live, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }) {
+  const extGrantPayload = entry => ({ key: entry.key, kind: entry.kind, capability: entry.capability, digest: entry.digest })
   // A memory is a Bot's or a group chat's; both are opened by id.
   const memoryOf = id => (roster.getSnapshot().roomsById[id] ? { roomId: id } : { botId: id })
   const subjectOf = (snap, id) => snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id
@@ -576,7 +577,11 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     setTeamCapabilityAllowlist: ({ id, enabled, identity, confirmed = true }) => after(call('team-capability-allowlist', { id, enabled, identity, confirmed })),
     listExtensionGrants: botId => call('extension-grants-decide', { botId, action: 'summary' }),
     decideExtensionGrant: (botId, row, approve) => after(call('extension-grants-decide', {
-      botId, ...(approve ? { approve: [{ key: row.key, kind: row.kind, capability: row.capability, digest: row.digest }] } : { deny: [row.key] }),
+      botId, ...(approve ? { approve: [extGrantPayload(row)] } : { deny: [row.key] }),
+    })),
+    decideExtensionGrants: (botId, rows, approve) => after(call('extension-grants-decide', {
+      botId,
+      ...(approve ? { approve: rows.map(extGrantPayload) } : { deny: rows.map(row => row.key) }),
     })),
     schedules: () => call('schedules'),
     scheduleEnable: () => call('schedule-enable'),

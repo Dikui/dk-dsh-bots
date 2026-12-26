@@ -2334,6 +2334,7 @@ var init_zh = __esm({
       "Managed globally by DSH and cannot be toggled per Bot.": "由 DSH 全局管理，无法按 Bot 单独开关。",
       "{count} extension changes need review": "{count} 项扩展变更待审核",
       "Review": "审核",
+      "Approve all": "全部批准",
       "Pending review ({count})": "待审核（{count}）",
       "Extension members ({count})": "扩展成员（{count}）",
       "First-time use or source changed; approve to enable.": "首次使用或来源已变更，批准后方可启用。",
@@ -4507,6 +4508,7 @@ var init_ja = __esm({
       "Managed globally by DSH and cannot be toggled per Bot.": "DSH でグローバルに管理されており、Bot ごとに切り替えられません。",
       "{count} extension changes need review": "拡張機能の変更 {count} 件の確認が必要です",
       "Review": "確認",
+      "Approve all": "すべて承認",
       "Pending review ({count})": "確認待ち（{count}）",
       "Extension members ({count})": "拡張機能メンバー（{count}）",
       "First-time use or source changed; approve to enable.": "初回利用または提供元が変更されています。承認すると有効になります。",
@@ -7345,6 +7347,7 @@ var init_ko = __esm({
       "Managed globally by DSH and cannot be toggled per Bot.": "DSH에서 전역으로 관리되며 Bot별로 전환할 수 없습니다.",
       "{count} extension changes need review": "확장 프로그램 변경사항 {count}개 검토 필요",
       "Review": "검토",
+      "Approve all": "모두 승인",
       "Pending review ({count})": "검토 대기 ({count})",
       "Extension members ({count})": "확장 프로그램 구성원 ({count})",
       "First-time use or source changed; approve to enable.": "처음 사용하거나 소스가 변경되었습니다. 승인하면 활성화됩니다.",
@@ -10184,6 +10187,7 @@ var init_es = __esm({
       "Managed globally by DSH and cannot be toggled per Bot.": "Gestionados globalmente por DSH y no se pueden activar por Bot.",
       "{count} extension changes need review": "{count} cambios de extensiones requieren revisión",
       "Review": "Revisar",
+      "Approve all": "Aprobar todo",
       "Pending review ({count})": "Pendientes de revisión ({count})",
       "Extension members ({count})": "Miembros de la extensión ({count})",
       "First-time use or source changed; approve to enable.": "Primer uso o fuente cambiada; aprueba para activar.",
@@ -12979,6 +12983,7 @@ var init_fr = __esm({
       "Managed globally by DSH and cannot be toggled per Bot.": "Gérés globalement par DSH et ne peuvent pas être activés par Bot.",
       "{count} extension changes need review": "{count} modifications d’extensions à examiner",
       "Review": "Examiner",
+      "Approve all": "Tout approuver",
       "Pending review ({count})": "En attente d’examen ({count})",
       "Extension members ({count})": "Membres de l’extension ({count})",
       "First-time use or source changed; approve to enable.": "Première utilisation ou source modifiée ; approuvez pour activer.",
@@ -15817,6 +15822,7 @@ var init_de = __esm({
       "Managed globally by DSH and cannot be toggled per Bot.": "Global von DSH verwaltet und nicht pro Bot umschaltbar.",
       "{count} extension changes need review": "{count} Erweiterungsänderungen müssen geprüft werden",
       "Review": "Prüfen",
+      "Approve all": "Alle genehmigen",
       "Pending review ({count})": "Prüfung ausstehend ({count})",
       "Extension members ({count})": "Erweiterungsmitglieder ({count})",
       "First-time use or source changed; approve to enable.": "Erstmalige Nutzung oder geänderte Quelle; zum Aktivieren genehmigen.",
@@ -27817,6 +27823,7 @@ function sectionFoldWrites() {
   };
 }
 function teamActions({ call: call2, after, partFor, roster, ui, live: live2, cards, heldCards, turnClock, panelFolded, questionDrafts, foldWrites, earlierMounted }) {
+  const extGrantPayload = (entry) => ({ key: entry.key, kind: entry.kind, capability: entry.capability, digest: entry.digest });
   const memoryOf = (id) => roster.getSnapshot().roomsById[id] ? { roomId: id } : { botId: id };
   const subjectOf = (snap, id) => snap.byId?.[id]?.id ?? snap.roomsById?.[id]?.id ?? id;
   let pastes = 0;
@@ -28390,7 +28397,11 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
     listExtensionGrants: (botId) => call2("extension-grants-decide", { botId, action: "summary" }),
     decideExtensionGrant: (botId, row, approve) => after(call2("extension-grants-decide", {
       botId,
-      ...approve ? { approve: [{ key: row.key, kind: row.kind, capability: row.capability, digest: row.digest }] } : { deny: [row.key] }
+      ...approve ? { approve: [extGrantPayload(row)] } : { deny: [row.key] }
+    })),
+    decideExtensionGrants: (botId, rows2, approve) => after(call2("extension-grants-decide", {
+      botId,
+      ...approve ? { approve: rows2.map(extGrantPayload) } : { deny: rows2.map((row) => row.key) }
     })),
     schedules: () => call2("schedules"),
     scheduleEnable: () => call2("schedule-enable"),
@@ -75669,6 +75680,9 @@ function CapabilityPickerBody({
   const [error, setError] = (0, import_react73.useState)("");
   const lastDescribeRef = (0, import_react73.useRef)(void 0);
   const otherExtRef = (0, import_react73.useRef)(null);
+  const pendingRowRefs = (0, import_react73.useRef)(/* @__PURE__ */ new Map());
+  const scrollTargetsRef = (0, import_react73.useRef)({ firstPendingRowId: null, hasUnmatchedPending: false });
+  const [pendingScrollNonce, setPendingScrollNonce] = (0, import_react73.useState)(0);
   const dshRowsPresent = catalog.rows.some((row) => isDshRow(row));
   (0, import_react73.useEffect)(() => {
     lastDescribeRef.current = void 0;
@@ -75695,6 +75709,8 @@ function CapabilityPickerBody({
     setLocalHardConflicts([]);
     setLegacyConfirm(null);
     setError("");
+    pendingRowRefs.current.clear();
+    setPendingScrollNonce(0);
   }, [botId]);
   (0, import_react73.useEffect)(() => {
     if (describeData === null || describeData === void 0) {
@@ -75754,6 +75770,12 @@ function CapabilityPickerBody({
       cancelled = true;
     };
   }, [botId, actions, roster?.revision]);
+  (0, import_react73.useEffect)(() => {
+    if (pendingScrollNonce === 0) return;
+    const { firstPendingRowId: firstPendingRowId2, hasUnmatchedPending } = scrollTargetsRef.current;
+    const target = (firstPendingRowId2 ? pendingRowRefs.current.get(firstPendingRowId2) : null) ?? (hasUnmatchedPending ? otherExtRef.current : null);
+    target?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [pendingScrollNonce]);
   if (!bot) return null;
   const invoke = async (work) => {
     const promise = Promise.resolve().then(work);
@@ -75828,7 +75850,7 @@ function CapabilityPickerBody({
     return capabilityModeForBot(row, botId);
   };
   const anyPending = Boolean(pendingRow) || dshLoading || Boolean(legacyConfirm);
-  const canDecideExt = typeof actions?.decideExtensionGrant === "function";
+  const canDecideExt = typeof actions?.decideExtensionGrants === "function" || typeof actions?.decideExtensionGrant === "function";
   const loadExtSummary = async () => {
     if (typeof actions?.listExtensionGrants !== "function") return;
     setExtBusy(true);
@@ -75843,20 +75865,25 @@ function CapabilityPickerBody({
       setExtBusy(false);
     }
   };
-  const reviewExtension = async (entry, approve) => {
-    if (extBusy) return;
-    if (!entry) {
-      await loadExtSummary();
-      return;
-    }
-    if (readOnly || !canDecideExt) return;
+  const reviewExtensions = async (entries3, approve) => {
+    if (extBusy || readOnly || !canDecideExt) return;
+    const targets = (Array.isArray(entries3) ? entries3 : []).filter((entry) => entry && (!approve || entry.digest && !entry.missing));
+    if (targets.length === 0) return;
     setExtBusy(true);
     setExtError("");
     try {
-      const result = unwrapDescribe(await actions.decideExtensionGrant(botId, entry, approve));
+      let result = null;
+      if (typeof actions?.decideExtensionGrants === "function") {
+        result = unwrapDescribe(await actions.decideExtensionGrants(botId, targets, approve));
+      } else {
+        for (const entry of targets) {
+          result = unwrapDescribe(await actions.decideExtensionGrant(botId, entry, approve));
+          if (result?.botId !== botId || !result.summary) throw new Error(t("Unavailable"));
+        }
+      }
       if (result?.botId !== botId || !result.summary) throw new Error(t("Unavailable"));
       setExtSummary(result.summary);
-      if (approve && !result.summary.members.some((item) => item.key === entry.key)) {
+      if (approve && targets.some((entry) => !result.summary.members.some((item) => item.key === entry.key))) {
         setExtError(t("The source changed. Review the current version before approving."));
       }
     } catch (failure) {
@@ -75864,6 +75891,14 @@ function CapabilityPickerBody({
     } finally {
       setExtBusy(false);
     }
+  };
+  const reviewExtension = async (entry, approve) => {
+    if (extBusy) return;
+    if (!entry) {
+      await loadExtSummary();
+      return;
+    }
+    await reviewExtensions([entry], approve);
   };
   const changeSharedMode = async (row, nextMode) => {
     if (readOnly || anyPending) return;
@@ -76113,6 +76148,8 @@ function CapabilityPickerBody({
     ...Array.isArray(hardConflictTools) ? hardConflictTools : [],
     ...localHardConflicts
   ];
+  const firstPendingRowId = displayEnabledRows.find((row) => (rowExtMap.get(row.id)?.pending?.length ?? 0) > 0)?.id ?? enabledRows.find((row) => (rowExtMap.get(row.id)?.pending?.length ?? 0) > 0)?.id ?? null;
+  scrollTargetsRef.current = { firstPendingRowId, hasUnmatchedPending: unmatchedPending.length > 0 };
   const reviewPendingClick = () => {
     setSubView("enabled");
     setQ("");
@@ -76124,9 +76161,7 @@ function CapabilityPickerBody({
       }
       return next;
     });
-    if (unmatchedPending.length > 0) {
-      otherExtRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-    }
+    setPendingScrollNonce((n) => n + 1);
   };
   const renderLegacyConfirm = (row) => legacyConfirm && legacyConfirm.rowId === row.id ? (0, import_react73.createElement)(LegacyDshConfirm, {
     botName: bot.name ?? "",
@@ -76151,6 +76186,7 @@ function CapabilityPickerBody({
     const rowPendingExt = extInfo?.pending ?? [];
     const rowApprovedExt = extInfo?.approved ?? [];
     const extOpen = Boolean(extOpenMap[row.id]);
+    const approvablePending = rowPendingExt.filter((entry) => entry.digest && !entry.missing);
     const hint = row.teamDisabled ? t("Paused by team. You can configure it now; it takes effect after the team restores it.") : denied ? t("Blocked for this Bot by its personal deny list.") : !isDsh && row.status === "blocked" ? blockedHint(row) : isAllowlisted && !inAddView ? t("From team allowlist") : "";
     const catalogOnly = sharedAssignmentMode(row) === "catalog";
     const options = catalogOnly ? [["catalog", "In catalog"], ["off", "Off"]] : [["always", "Always on"], ["catalog", "In catalog"], ["off", "Off"]];
@@ -76165,6 +76201,10 @@ function CapabilityPickerBody({
       "div",
       {
         key: row.id,
+        ref: !inAddView ? (node) => {
+          if (node) pendingRowRefs.current.set(row.id, node);
+          else pendingRowRefs.current.delete(row.id);
+        } : void 0,
         className: rowClass,
         "data-capability-id": row.id,
         "data-kind": row.kind,
@@ -76264,6 +76304,18 @@ function CapabilityPickerBody({
           "div",
           { className: "bt-tc-ext-panel" },
           (0, import_react73.createElement)(ErrorLine, { error: extError }),
+          approvablePending.length > 1 ? (0, import_react73.createElement)(
+            "div",
+            { className: "bt-tc-head" },
+            (0, import_react73.createElement)("span", { className: "bt-set-hint" }, t("Pending review ({count})", { count: rowPendingExt.length })),
+            (0, import_react73.createElement)("button", {
+              type: "button",
+              className: "bt-soft bt-soft-sm",
+              "data-ext-approve-all": row.id,
+              disabled: extBusy || readOnly || anyPending || !canDecideExt,
+              onClick: () => void reviewExtensions(approvablePending, true)
+            }, t("Approve all"))
+          ) : null,
           (0, import_react73.createElement)(ExtMemberRows, { list: rowPendingExt, pending: true, busy: extBusy, readOnly: readOnly || anyPending, canDecide: canDecideExt, onReview: reviewExtension }),
           (0, import_react73.createElement)(ExtMemberRows, { list: rowApprovedExt, pending: false, busy: extBusy, readOnly: readOnly || anyPending, canDecide: canDecideExt, onReview: reviewExtension })
         ) : null
@@ -76330,6 +76382,7 @@ function CapabilityPickerBody({
     const anyExtPanelOpen = [...rowExtMap.keys()].some((id) => Boolean(extOpenMap[id]));
     const showForError = Boolean(extError) && !hasUnmatchedExt && !anyExtPanelOpen && typeof actions?.listExtensionGrants === "function";
     if (!hasUnmatchedExt && !showForError) return null;
+    const approvableUnmatched = unmatchedPending.filter((entry) => entry.digest && !entry.missing);
     return (0, import_react73.createElement)(
       "div",
       { className: "bt-tc-ext-other", ref: otherExtRef, "data-ext-other": "" },
@@ -76348,7 +76401,18 @@ function CapabilityPickerBody({
       unmatchedPending.length > 0 ? (0, import_react73.createElement)(
         import_react73.Fragment,
         null,
-        (0, import_react73.createElement)("div", { className: "bt-set-hint" }, `${t("Pending")} (${unmatchedPending.length})`),
+        (0, import_react73.createElement)(
+          "div",
+          { className: "bt-tc-head" },
+          (0, import_react73.createElement)("span", { className: "bt-set-hint" }, `${t("Pending")} (${unmatchedPending.length})`),
+          approvableUnmatched.length > 1 ? (0, import_react73.createElement)("button", {
+            type: "button",
+            className: "bt-soft bt-soft-sm",
+            "data-ext-approve-all": "other",
+            disabled: extBusy || readOnly || anyPending || !canDecideExt,
+            onClick: () => void reviewExtensions(approvableUnmatched, true)
+          }, t("Approve all")) : null
+        ),
         (0, import_react73.createElement)(
           "div",
           { className: "bt-tc-ext-panel" },

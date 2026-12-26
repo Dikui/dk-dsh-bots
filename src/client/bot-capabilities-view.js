@@ -155,6 +155,9 @@ function CapabilityPickerBody({
   const [error, setError] = useState('')
   const lastDescribeRef = useRef(undefined)
   const otherExtRef = useRef(null)
+  const pendingRowRefs = useRef(new Map())
+  const scrollTargetsRef = useRef({ firstPendingRowId: null, hasUnmatchedPending: false })
+  const [pendingScrollNonce, setPendingScrollNonce] = useState(0)
   const dshRowsPresent = catalog.rows.some(row => isDshRow(row))
 
   // Reset per-Bot state before syncing `describeData` or fetching new snapshots.
@@ -183,6 +186,8 @@ function CapabilityPickerBody({
     setLocalHardConflicts([])
     setLegacyConfirm(null)
     setError('')
+    pendingRowRefs.current.clear()
+    setPendingScrollNonce(0)
   }, [botId])
 
   // Seed DSH access state when caller supplies `describeData` (ignoring unchanged refs
@@ -247,6 +252,14 @@ function CapabilityPickerBody({
       }, () => {})
     return () => { cancelled = true }
   }, [botId, actions, roster?.revision])
+
+  useEffect(() => {
+    if (pendingScrollNonce === 0) return
+    const { firstPendingRowId, hasUnmatchedPending } = scrollTargetsRef.current
+    const target = (firstPendingRowId ? pendingRowRefs.current.get(firstPendingRowId) : null)
+      ?? (hasUnmatchedPending ? otherExtRef.current : null)
+    target?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+  }, [pendingScrollNonce])
 
   if (!bot) return null
 
@@ -334,7 +347,7 @@ function CapabilityPickerBody({
   }
 
   const anyPending = Boolean(pendingRow) || dshLoading || Boolean(legacyConfirm)
-  const canDecideExt = typeof actions?.decideExtensionGrant === 'function'
+  const canDecideExt = typeof actions?.decideExtensionGrants === 'function' || typeof actions?.decideExtensionGrant === 'function'
 
   const loadExtSummary = async () => {
     if (typeof actions?.listExtensionGrants !== 'function') return
@@ -351,17 +364,25 @@ function CapabilityPickerBody({
     }
   }
 
-  const reviewExtension = async (entry, approve) => {
-    if (extBusy) return
-    if (!entry) { await loadExtSummary(); return }
-    if (readOnly || !canDecideExt) return
+  const reviewExtensions = async (entries, approve) => {
+    if (extBusy || readOnly || !canDecideExt) return
+    const targets = (Array.isArray(entries) ? entries : []).filter(entry => entry && (!approve || (entry.digest && !entry.missing)))
+    if (targets.length === 0) return
     setExtBusy(true)
     setExtError('')
     try {
-      const result = unwrapDescribe(await actions.decideExtensionGrant(botId, entry, approve))
+      let result = null
+      if (typeof actions?.decideExtensionGrants === 'function') {
+        result = unwrapDescribe(await actions.decideExtensionGrants(botId, targets, approve))
+      } else {
+        for (const entry of targets) {
+          result = unwrapDescribe(await actions.decideExtensionGrant(botId, entry, approve))
+          if (result?.botId !== botId || !result.summary) throw new Error(t('Unavailable'))
+        }
+      }
       if (result?.botId !== botId || !result.summary) throw new Error(t('Unavailable'))
       setExtSummary(result.summary)
-      if (approve && !result.summary.members.some(item => item.key === entry.key)) {
+      if (approve && targets.some(entry => !result.summary.members.some(item => item.key === entry.key))) {
         setExtError(t('The source changed. Review the current version before approving.'))
       }
     } catch (failure) {
@@ -369,6 +390,12 @@ function CapabilityPickerBody({
     } finally {
       setExtBusy(false)
     }
+  }
+
+  const reviewExtension = async (entry, approve) => {
+    if (extBusy) return
+    if (!entry) { await loadExtSummary(); return }
+    await reviewExtensions([entry], approve)
   }
 
   const changeSharedMode = async (row, nextMode) => {
@@ -612,6 +639,11 @@ function CapabilityPickerBody({
     ...localHardConflicts,
   ]
 
+  const firstPendingRowId = displayEnabledRows.find(row => (rowExtMap.get(row.id)?.pending?.length ?? 0) > 0)?.id
+    ?? enabledRows.find(row => (rowExtMap.get(row.id)?.pending?.length ?? 0) > 0)?.id
+    ?? null
+  scrollTargetsRef.current = { firstPendingRowId, hasUnmatchedPending: unmatchedPending.length > 0 }
+
   const reviewPendingClick = () => {
     setSubView('enabled')
     setQ('')
@@ -623,9 +655,7 @@ function CapabilityPickerBody({
       }
       return next
     })
-    if (unmatchedPending.length > 0) {
-      otherExtRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
-    }
+    setPendingScrollNonce(n => n + 1)
   }
 
   const renderLegacyConfirm = row => legacyConfirm && legacyConfirm.rowId === row.id
@@ -654,6 +684,7 @@ function CapabilityPickerBody({
     const rowPendingExt = extInfo?.pending ?? []
     const rowApprovedExt = extInfo?.approved ?? []
     const extOpen = Boolean(extOpenMap[row.id])
+    const approvablePending = rowPendingExt.filter(entry => entry.digest && !entry.missing)
     const hint = row.teamDisabled
       ? t('Paused by team. You can configure it now; it takes effect after the team restores it.')
       : denied
@@ -677,6 +708,12 @@ function CapabilityPickerBody({
 
     return h('div', {
       key: row.id,
+      ref: !inAddView
+        ? node => {
+            if (node) pendingRowRefs.current.set(row.id, node)
+            else pendingRowRefs.current.delete(row.id)
+          }
+        : undefined,
       className: rowClass,
       'data-capability-id': row.id,
       'data-kind': row.kind,
@@ -753,6 +790,15 @@ function CapabilityPickerBody({
       extOpen ? h(ChevronDownIcon) : h(ChevronRightIcon)),
       extOpen ? h('div', { className: 'bt-tc-ext-panel' },
         h(ErrorLine, { error: extError }),
+        approvablePending.length > 1 ? h('div', { className: 'bt-tc-head' },
+          h('span', { className: 'bt-set-hint' }, t('Pending review ({count})', { count: rowPendingExt.length })),
+          h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm',
+            'data-ext-approve-all': row.id,
+            disabled: extBusy || readOnly || anyPending || !canDecideExt,
+            onClick: () => void reviewExtensions(approvablePending, true),
+          }, t('Approve all'))) : null,
         h(ExtMemberRows, { list: rowPendingExt, pending: true, busy: extBusy, readOnly: readOnly || anyPending, canDecide: canDecideExt, onReview: reviewExtension }),
         h(ExtMemberRows, { list: rowApprovedExt, pending: false, busy: extBusy, readOnly: readOnly || anyPending, canDecide: canDecideExt, onReview: reviewExtension })) : null) : null,
     renderLegacyConfirm(row))
@@ -800,6 +846,7 @@ function CapabilityPickerBody({
     const anyExtPanelOpen = [...rowExtMap.keys()].some(id => Boolean(extOpenMap[id]))
     const showForError = Boolean(extError) && !hasUnmatchedExt && !anyExtPanelOpen && typeof actions?.listExtensionGrants === 'function'
     if (!hasUnmatchedExt && !showForError) return null
+    const approvableUnmatched = unmatchedPending.filter(entry => entry.digest && !entry.missing)
     return h('div', { className: 'bt-tc-ext-other', ref: otherExtRef, 'data-ext-other': '' },
       h('div', { className: 'bt-tc-head' },
         h('strong', null, t('Other extension approvals')),
@@ -811,7 +858,15 @@ function CapabilityPickerBody({
         }, t('Refresh'))),
       h(ErrorLine, { error: extError }),
       unmatchedPending.length > 0 ? h(Fragment, null,
-        h('div', { className: 'bt-set-hint' }, `${t('Pending')} (${unmatchedPending.length})`),
+        h('div', { className: 'bt-tc-head' },
+          h('span', { className: 'bt-set-hint' }, `${t('Pending')} (${unmatchedPending.length})`),
+          approvableUnmatched.length > 1 ? h('button', {
+            type: 'button',
+            className: 'bt-soft bt-soft-sm',
+            'data-ext-approve-all': 'other',
+            disabled: extBusy || readOnly || anyPending || !canDecideExt,
+            onClick: () => void reviewExtensions(approvableUnmatched, true),
+          }, t('Approve all')) : null),
         h('div', { className: 'bt-tc-ext-panel' },
           h(ExtMemberRows, { list: unmatchedPending, pending: true, busy: extBusy, readOnly: readOnly || anyPending, canDecide: canDecideExt, onReview: reviewExtension, showMeta: true }))) : null,
       unmatchedApproved.length > 0 ? h(Fragment, null,

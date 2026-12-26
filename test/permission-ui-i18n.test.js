@@ -64,6 +64,7 @@ const KEYS = [
   'Managed globally by DSH and cannot be toggled per Bot.',
   '{count} extension changes need review',
   'Review',
+  'Approve all',
   'Pending review ({count})',
   'Extension members ({count})',
   'First-time use or source changed; approve to enable.',

@@ -2057,6 +2057,7 @@ export const DE = {
   "Managed globally by DSH and cannot be toggled per Bot.": "Global von DSH verwaltet und nicht pro Bot umschaltbar.",
   "{count} extension changes need review": "{count} Erweiterungsänderungen müssen geprüft werden",
   "Review": "Prüfen",
+  "Approve all": "Alle genehmigen",
   "Pending review ({count})": "Prüfung ausstehend ({count})",
   "Extension members ({count})": "Erweiterungsmitglieder ({count})",
   "First-time use or source changed; approve to enable.": "Erstmalige Nutzung oder geänderte Quelle; zum Aktivieren genehmigen.",

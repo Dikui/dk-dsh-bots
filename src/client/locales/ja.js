@@ -2006,6 +2006,7 @@ export const JA = {
   "Managed globally by DSH and cannot be toggled per Bot.": "DSH でグローバルに管理されており、Bot ごとに切り替えられません。",
   "{count} extension changes need review": "拡張機能の変更 {count} 件の確認が必要です",
   "Review": "確認",
+  "Approve all": "すべて承認",
   "Pending review ({count})": "確認待ち（{count}）",
   "Extension members ({count})": "拡張機能メンバー（{count}）",
   "First-time use or source changed; approve to enable.": "初回利用または提供元が変更されています。承認すると有効になります。",

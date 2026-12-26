@@ -2301,6 +2301,7 @@ const HOST_ZH = {
   'Managed globally by DSH and cannot be toggled per Bot.': '由 DSH 全局管理，无法按 Bot 单独开关。',
   '{count} extension changes need review': '{count} 项扩展变更待审核',
   'Review': '审核',
+  'Approve all': '全部批准',
   'Pending review ({count})': '待审核（{count}）',
   'Extension members ({count})': '扩展成员（{count}）',
   'First-time use or source changed; approve to enable.': '首次使用或来源已变更，批准后方可启用。',

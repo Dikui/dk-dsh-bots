@@ -892,3 +892,63 @@ test('TeamCapabilitiesPage hides Assign switch for globalAllowed tools, shows bo
   assert.equal(byLabel(tree, 'Block grep for Edge').props.disabled, true)
   assert.match(textOf(tree), /Blocked for this Bot by its personal deny list\./)
 })
+
+test('TeamCapabilityPicker Review scrolls to matched pending capability row and Approve all approves in one batch', async () => {
+  const { TeamCapabilityPicker, harness, React } = api()
+  const pendingItems = [
+    { kind: 'mcp-tool', capability: 'playwright', key: 'mcp__playwright__browser_click', digest: 'a'.repeat(64) },
+    { kind: 'mcp-tool', capability: 'playwright', key: 'mcp__playwright__browser_navigate', digest: 'b'.repeat(64) },
+  ]
+  let summary = { members: [], pending: pendingItems }
+  const batchCalls = []
+  const pwRowData = {
+    id: 'custom:mcp:playwright', name: 'playwright', kind: 'mcp', source: 'custom', status: 'active',
+    readOnly: false, isolatable: true, teamDisabled: false,
+    assignedBotIds: ['b1'], assignedBots: [{ id: 'b1', name: 'Bot One', mode: 'always', effective: true }],
+    meta: { assignable: true },
+  }
+  const actions = {
+    listTeamCapabilities: async () => ({ items: [pwRowData], bots: [{ id: 'b1', name: 'Bot One' }] }),
+    listExtensionGrants: async botId => ({ botId, summary }),
+    decideExtensionGrants: async (botId, entries, approve) => {
+      batchCalls.push([botId, entries.map(item => item.key), approve])
+      summary = approve
+        ? { members: [...summary.members, ...entries], pending: [] }
+        : summary
+      return { botId, summary }
+    },
+  }
+  const roster = { bots: [{ id: 'b1', name: 'Bot One' }], revision: 1 }
+  const render = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster, actions, run: p => p }))
+  render()
+  await flush()
+  render()
+  await flush()
+  let tree = render()
+
+  const pwRow = findAll(tree, n => n.props?.['data-capability-id'] === 'custom:mcp:playwright')[0]
+  assert.ok(pwRow)
+  const rowRef = pwRow.props?.ref ?? pwRow.ref
+  assert.equal(typeof rowRef, 'function')
+  const scrolled = []
+  rowRef({ scrollIntoView: opts => scrolled.push(opts) })
+
+  const banner = () => findAll(tree, n => n.props?.['data-banner'] === 'ext-pending')[0]
+  assert.ok(banner())
+  assert.match(textOf(banner()), /2 extension changes need review/)
+
+  buttonByText(banner(), 'Review').props.onClick()
+  await flush()
+  tree = render()
+  await flush()
+  assert.ok(scrolled.length >= 1, 'Review must scroll to the first matched pending capability row')
+
+  const approveAllBtn = findAll(tree, n => n.type === 'button' && n.props?.['data-ext-approve-all'] === 'custom:mcp:playwright')[0]
+  assert.ok(approveAllBtn, 'Approve all button must be rendered when multiple pending entries are approvable')
+  approveAllBtn.props.onClick()
+  await flush()
+  tree = render()
+
+  assert.deepEqual(batchCalls, [['b1', ['mcp__playwright__browser_click', 'mcp__playwright__browser_navigate'], true]])
+  assert.equal(banner(), undefined)
+})

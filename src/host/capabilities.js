@@ -1010,6 +1010,18 @@ export function install(rt) {
     statusSet(bot.id, name, sessionId, { state: 'connecting' })
     const mounted = { key, active: true, registrations: new Set(), tools: new Set(), registeredTools: new Set(), name, sessionId, botId: bot.id, account: typeof item.account === 'string' ? item.account : undefined, projects: Array.isArray(item.projects) ? [...item.projects] : undefined }
     agentMounts.set(name, mounted)
+    const isCurrentMount = () => !stopped && agents.get(sessionId)?.deref() === agent && mounts.get(agent) === agentMounts && agentMounts.get(name) === mounted
+    const ensureStillDesired = async () => {
+      if (!isCurrentMount()) {
+        if (agentMounts.get(name) === mounted) await drop()
+        return false
+      }
+      if (!desiredFor(agent, botOfSession(sessionId)).has(name)) {
+        await drop()
+        return false
+      }
+      return true
+    }
     try {
       const register = create => {
         if (!mounted.active) return () => {}
@@ -1028,11 +1040,7 @@ export function install(rt) {
         return
       }
       const plugin = await loadMcpPlugin()
-      if (stopped || agents.get(sessionId)?.deref() !== agent || mounts.get(agent) !== agentMounts || agentMounts.get(name) !== mounted) return
-      if (!desiredFor(agent, botOfSession(sessionId)).has(name)) {
-        await drop()
-        return
-      }
+      if (!await ensureStillDesired()) return
       const tools = agent.ctx.tools
       const scopedTools = {}
       scopedTools.register = (def, ...args) => register(() => {
@@ -1048,12 +1056,17 @@ export function install(rt) {
       // A tool can also reach the shared team layer (ctx.tools.register proxy)
       // rather than this scoped registry; record those names on the mount too.
       // The shared registry's own objects are not mutated here.
-      const { scoped, release } = botMcpContext(agent.ctx, scopedTools)
+      const { scoped, release, awaitReady } = botMcpContext(agent.ctx, scopedTools)
       mounted.release = release
+      // Wait for the isolated Cordis scope fiber to become ACTIVE so that
+      // `scoped.provide('tools', scopedTools)` is visible to plugins declaring
+      // `inject: ['tools']`; otherwise `fiber.await()` settles before MCP starts.
+      await awaitReady()
+      if (!await ensureStillDesired()) return
       const fiber = scoped.plugin(plugin, config)
       mounted.fiber = fiber
       await fiber.await()
-      if (stopped || agents.get(sessionId)?.deref() !== agent || mounts.get(agent) !== agentMounts || agentMounts.get(name) !== mounted) return
+      if (!await ensureStillDesired()) return
       statusSet(bot.id, name, sessionId, { state: 'ready' })
     } catch (error) {
       if (agentMounts.get(name) !== mounted) return
@@ -2575,6 +2588,7 @@ export function install(rt) {
       }
 
       // Stage 3: synchronously mount & discover tools on the calling session (and foreground if needed).
+      let stage3TimedOut = false
       if (mountedCapNames.size > 0) {
         await trackBotAgents(targetBot, { liveOnly: true })
         const targetAgents = new Map()
@@ -2601,10 +2615,11 @@ export function install(rt) {
         for (const agent of targetAgents.values()) {
           trackAgent(agent)
           let timer
-          await Promise.race([
+          const completed = await Promise.race([
             reconcileOne(agent).then(() => true),
             new Promise(resolve => { timer = setTimeout(resolve, timeoutMs, false) }),
           ]).finally(() => clearTimeout(timer))
+          if (!completed) stage3TimedOut = true
         }
       }
 
@@ -2669,8 +2684,12 @@ export function install(rt) {
       const mountErrors = []
       const byItem = sessionStatuses.get(targetBot.id)
       for (const leaf of mountedCapNames) {
-        const err = [...(byItem?.get(leaf)?.values() ?? [])].find(st => st.state === 'error')
+        const statuses = [...(byItem?.get(leaf)?.values() ?? [])]
+        const err = statuses.find(st => st.state === 'error')
         if (err) mountErrors.push(`${leaf}: ${err.error || 'error'}`)
+        else if (statuses.some(st => st.state === 'connecting') || (stage3TimedOut && !statuses.some(st => st.state === 'ready'))) {
+          mountErrors.push(`${leaf}: still connecting (timed out waiting for tool discovery; approve discovered tools in Capabilities once ready)`)
+        }
       }
       if (typeof sessionId === 'string' && sessionId !== '') {
         rt.syncScopedSession?.(sessionId)

@@ -10,7 +10,10 @@ export function botMcpContext(ctx, tools) {
     const scoped = (scope?.ctx ?? ctx).isolate('tools').isolate('credentials').isolate('mcpResources')
       .isolate('llm').isolate('systemPrompt').isolate('authorization')
     const release = scoped.provide('tools', tools)
-    return { scoped, release: scope ? () => scope.dispose() : release }
+    const awaitReady = async () => {
+      await scope?.ctx?.fiber?.await?.()
+    }
+    return { scoped, release: scope ? () => scope.dispose() : release, awaitReady }
   } catch (error) {
     void scope?.dispose()
     throw error
@@ -83,7 +86,7 @@ export function mountBotConnector(rt, plugin, config) {
   if (!rt.addTeamTool || !rt.removeTeamTool) throw new Error('Bot connector registrar unavailable.')
   let closed = false
   const owned = new Set()
-  const { scoped, release } = botMcpContext(rt.ctx, {
+  const { scoped, release, awaitReady } = botMcpContext(rt.ctx, {
     register(rawDef) {
       if (closed || !rawDef?.name?.startsWith(`mcp__${config.serverName}__`)) throw new Error('Invalid Bot connector registration.')
       if (rt.teamTools.some(tool => tool.name === rawDef.name)) throw new Error(`Duplicate connector tool: ${rawDef.name}`)
@@ -136,7 +139,13 @@ export function mountBotConnector(rt, plugin, config) {
   }
   try {
     fiber = scoped.plugin(plugin, config)
-    return { await: () => fiber.await(), dispose }
+    return {
+      await: async () => {
+        await awaitReady()
+        return fiber.await()
+      },
+      dispose,
+    }
   } catch (error) {
     void dispose().catch(() => {})
     throw error
