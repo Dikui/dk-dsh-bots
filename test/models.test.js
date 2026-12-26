@@ -1977,3 +1977,388 @@ test('a restored Session heals immediately on forced model change and on same-ca
     assert.equal(listCalls, 1)
   }
 })
+
+test('applyModel and selectSessionModel rewrite cold sessions with legacy dk-bots:* non-local prefix once', async () => {
+  const legacy = { provider: 'dk-bots:deepseek', model: 'v4-flash' }
+  const clean = { provider: 'deepseek', model: 'v4-flash' }
+  const records = { b1: { selection: legacy } }
+  const services = storedSessions(records)
+  const { rt, selected } = bench({ services })
+  const bot = { id: 'b1', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' }
+  rt.state.bots = { b1: bot }
+  rt.state.sessionModelSelections = { b1: { requested: clean, resolved: clean } }
+  const baseSelect = rt.ctx.sessionController.selectModel
+  rt.ctx.sessionController.selectModel = async (req) => {
+    await baseSelect(req)
+    records.b1.selection = { provider: req.provider, model: req.model }
+  }
+
+  // Even with a matching decoded witness and appliedModel, legacy dk-bots:deepseek forces one rewrite.
+  await rt.applyModel(bot)
+  assert.deepEqual(selected, ['b1:deepseek/v4-flash'])
+  assert.deepEqual(records.b1.selection, clean)
+
+  // Once rewritten, subsequent applyModel calls skip rewriting.
+  selected.length = 0
+  await rt.applyModel(bot)
+  assert.deepEqual(selected, [])
+
+  // Direct selectSessionModel also refuses to skip when recordedSelection carries legacy dk-bots:deepseek.
+  const directRecords = { g1: { selection: legacy } }
+  const direct = bench({ services: storedSessions(directRecords) })
+  direct.rt.state.sessionModelSelections = { g1: { requested: clean, resolved: clean } }
+  await direct.rt.selectSessionModel('g1', clean)
+  assert.deepEqual(direct.selected, ['g1:deepseek/v4-flash'])
+})
+
+test('agent/created self-heals legacy dk-bots:* team sessions after load while sparing native and local-* sessions', async () => {
+  const handlers = new Map()
+  const flushed = []
+  let loaded = false
+  let loadCalls = 0
+  const makeAgent = (id, provider, model = 'v4-flash', origin) => {
+    let current = { provider, model }
+    const calls = []
+    return {
+      id,
+      session: { id, header: origin ? { id, origin } : { id } },
+      model: {
+        current: () => ({ ...current }),
+        select: (next) => { calls.push(next); current = { ...next } },
+      },
+      calls,
+    }
+  }
+  const teamLegacy = makeAgent('team-legacy', 'dk-bots:deepseek')
+  const nativeLegacy = makeAgent('native-other', 'dk-bots:deepseek')
+  const localAgent = makeAgent('team-local', 'dk-bots:local-codex-cli', 'default')
+  const subagent = makeAgent('team-sub', 'dk-bots:deepseek', 'v4-flash', 'subagent')
+  const ctx = {
+    on(name, listener) {
+      const list = handlers.get(name) ?? []
+      list.push(listener)
+      handlers.set(name, list)
+      return () => {}
+    },
+    get: name => (name === 'sessions' ? { flush: async (session) => { flushed.push(session.id) } } : undefined),
+    llm: {
+      listProviders: () => [{ id: 'deepseek' }],
+      listModels: async () => [{ id: 'v4-flash' }],
+    },
+  }
+  const rt = {
+    ctx,
+    state: { bots: {} },
+    hasLoaded: () => loaded,
+    load: async () => { loadCalls += 1; loaded = true },
+    isTeamSession: id => id === 'team-legacy' || id === 'team-local' || id === 'team-sub',
+    chatOf: id => id,
+    groupSessionsOf: () => [],
+    save: async () => {},
+    warn: () => {},
+  }
+  install(rt)
+  assert.equal(loadCalls, 0, 'install must not eagerly call rt.load()')
+
+  for (const agent of [teamLegacy, nativeLegacy, localAgent, subagent]) {
+    for (const handler of handlers.get('agent/created') ?? []) {
+      await handler({ agent })
+    }
+  }
+  assert.equal(loadCalls, 1)
+  assert.deepEqual(teamLegacy.calls, [{ provider: 'deepseek', model: 'v4-flash' }])
+  assert.deepEqual(flushed, ['team-legacy'])
+  assert.deepEqual(nativeLegacy.calls, [])
+  assert.deepEqual(localAgent.calls, [])
+  assert.deepEqual(subagent.calls, [])
+})
+
+test('effort-refusal recovery writes unprefixed provider when agent.model.current() carried legacy dk-bots:*', async () => {
+  const handlers = new Map()
+  let current = { provider: 'dk-bots:deepseek', model: 'v4-flash', reasoningEffort: 'high' }
+  const modelWrites = []
+  const agent = {
+    id: 'bot-1',
+    session: { id: 'bot-1' },
+    inbox: { nextStep: [], nextTurn: [] },
+    model: {
+      current: () => ({ ...current }),
+      select: (next) => { modelWrites.push(next); current = { ...next } },
+    },
+    whenIdle: async () => {},
+  }
+  const ctx = {
+    on(name, listener) {
+      const list = handlers.get(name) ?? []
+      list.push(listener)
+      handlers.set(name, list)
+      return () => {}
+    },
+    get: () => undefined,
+    llm: {
+      listProviders: () => [{ id: 'deepseek' }],
+      listModels: async () => [{ id: 'v4-flash' }],
+      resolveModelInfo: async () => ({}),
+    },
+  }
+  const rt = {
+    ctx,
+    state: { bots: {} },
+    live: new Map(),
+    isBotSession: id => id === 'bot-1',
+    chatOf: id => id,
+    groupSessionsOf: () => [],
+    save: async () => {},
+    warn: () => {},
+  }
+  install(rt)
+
+  const preStep = handlers.get('agent/pre-step')[0]
+  await preStep({
+    agent,
+    turn: 1,
+    step: 1,
+    signal: new AbortController().signal,
+    messages: [],
+    modelSelection: { ...current },
+  }, async () => ({ kind: 'enter', messages: [] }))
+
+  const onError = handlers.get('agent/error')[0]
+  onError({
+    agent,
+    turn: 1,
+    step: 1,
+    error: { code: 'UNSUPPORTED_REASONING_EFFORT', message: 'unsupported effort' },
+  })
+  assert.deepEqual(modelWrites, [{ provider: 'deepseek', model: 'v4-flash' }])
+  assert.deepEqual(rt.state.sessionModelSelections['bot-1'], {
+    requested: { provider: 'deepseek', model: 'v4-flash' },
+    resolved: { provider: 'deepseek', model: 'v4-flash' },
+  })
+})
+
+test('offWireRefusal on legacy dk-bots:* records decoded effortRefusals key and steps up via decoded provider', async () => {
+  const handlers = new Map()
+  let current = { provider: 'dk-bots:deepseek', model: 'v4-flash', reasoningEffort: 'off' }
+  const modelWrites = []
+  const resolveCalls = []
+  const agent = {
+    id: 'bot-off',
+    session: { id: 'bot-off' },
+    inbox: { nextStep: [], nextTurn: [] },
+    model: {
+      current: () => ({ ...current }),
+      select: (next) => { modelWrites.push(next); current = { ...next } },
+    },
+    whenIdle: async () => {},
+  }
+  const ctx = {
+    on(name, listener) {
+      const list = handlers.get(name) ?? []
+      list.push(listener)
+      handlers.set(name, list)
+      return () => {}
+    },
+    get: () => undefined,
+    llm: {
+      listProviders: () => [{ id: 'deepseek' }],
+      listModels: async () => [{ id: 'v4-flash' }],
+      resolveModelInfo: async (provider) => {
+        resolveCalls.push(provider)
+        return provider === 'deepseek' ? { reasoning: { efforts: [{ id: 'off' }, { id: 'high' }] } } : {}
+      },
+    },
+  }
+  const rt = {
+    ctx,
+    state: { bots: {} },
+    live: new Map(),
+    isBotSession: id => id === 'bot-off',
+    chatOf: id => id,
+    groupSessionsOf: () => [],
+    save: async () => {},
+    warn: () => {},
+  }
+  install(rt)
+
+  const preStep = handlers.get('agent/pre-step')[0]
+  await preStep({
+    agent,
+    turn: 1,
+    step: 1,
+    signal: new AbortController().signal,
+    messages: [],
+    modelSelection: { ...current },
+  }, async () => ({ kind: 'enter', messages: [] }))
+
+  const onError = handlers.get('agent/error')[0]
+  onError({
+    agent,
+    turn: 1,
+    step: 1,
+    error: {
+      code: 'INVALID_REQUEST',
+      status: 400,
+      message: 'model requires adaptive thinking; omit thinking or use thinking.type=adaptive',
+    },
+  })
+
+  const deadline = Date.now() + 2000
+  while (modelWrites.length < 2 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.ok(rt.state.effortRefusals?.['deepseek/v4-flash'] !== undefined, 'refusal must be keyed by decoded provider')
+  assert.equal(rt.state.effortRefusals?.['dk-bots:deepseek/v4-flash'], undefined)
+  assert.deepEqual(resolveCalls, ['deepseek'])
+  assert.deepEqual(modelWrites, [
+    { provider: 'deepseek', model: 'v4-flash' },
+    { provider: 'deepseek', model: 'v4-flash', reasoningEffort: 'high' },
+  ])
+})
+
+test('late-registered native local-* provider clears checkedWireSessions on llm/adapters-updated', async () => {
+  let nativeLocalRegistered = false
+  const records = { b1: { selection: { provider: 'dk-bots:local-proxy', model: 'm1' } } }
+  const services = storedSessions(records)
+  const { rt, selected, listeners } = bench({
+    providers: { 'local-proxy': ['m1'] },
+    fallback: { provider: 'local-proxy', model: 'm1' },
+    services,
+  })
+  rt.botModelServices = {
+    encodeSelection: route => {
+      if (!route?.provider) return route
+      const plain = route.provider.startsWith('dk-bots:') ? route.provider.slice('dk-bots:'.length) : route.provider
+      const keepPrefix = plain.startsWith('local-') && !nativeLocalRegistered
+      return { ...route, provider: keepPrefix ? `dk-bots:${plain}` : plain }
+    },
+    decodeSelection: route => route?.provider?.startsWith('dk-bots:') ? { ...route, provider: route.provider.slice('dk-bots:'.length) } : route,
+  }
+  rt.ctx.llm.resolveCallConfig = async config => config
+  rt.resolveAgent = async id => ({
+    id,
+    session: { id },
+    model: {
+      select: (next) => {
+        selected.push(`${id}:${next.provider}/${next.model}${next.reasoningEffort === undefined ? '' : `:${next.reasoningEffort}`}`)
+        records[id].selection = { ...next }
+      },
+    },
+  })
+  const bot = { id: 'b1', model: 'local-proxy/m1', appliedModel: 'local-proxy/m1' }
+  rt.state.bots = { b1: bot }
+  rt.state.sessionModelSelections = { b1: { requested: { provider: 'local-proxy', model: 'm1' }, resolved: { provider: 'local-proxy', model: 'm1' } } }
+
+  // Before native local-proxy registers, dk-bots:local-proxy is treated as prefixed and must NOT be cached as permanently clean.
+  await rt.applyModel(bot)
+  assert.deepEqual(selected, [])
+
+  nativeLocalRegistered = true
+  await listeners.get('llm/adapters-updated')?.()
+  await rt.applyModel(bot)
+  assert.deepEqual(selected, ['b1:local-proxy/m1'])
+  assert.deepEqual(records.b1.selection, { provider: 'local-proxy', model: 'm1' })
+})
+
+test('failed selectSessionModel does not suppress later applyModel legacy rewrite, and live applyModel avoids listSessions', async () => {
+  let listCalls = 0
+  let failOnce = true
+  const records = { b1: { selection: { provider: 'dk-bots:deepseek', model: 'v4-flash' } } }
+  const services = storedSessions(records)
+  const origList = services.sessionQuery.listSessions
+  services.sessionQuery.listSessions = async () => { listCalls += 1; return origList() }
+  const { rt, selected } = bench({ services })
+  const bot = { id: 'b1', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' }
+  rt.state.bots = { b1: bot }
+  rt.state.sessionModelSelections = { b1: { requested: { provider: 'deepseek', model: 'v4-flash' }, resolved: { provider: 'deepseek', model: 'v4-flash' } } }
+  const baseSelect = rt.ctx.sessionController.selectModel
+  rt.ctx.sessionController.selectModel = async (req) => {
+    if (failOnce) { failOnce = false; throw new Error('transient failure') }
+    await baseSelect(req)
+    records.b1.selection = { provider: req.provider, model: req.model }
+  }
+
+  await assert.rejects(rt.selectSessionModel('b1', { provider: 'deepseek', model: 'v4-flash' }), /transient failure/)
+  await rt.applyModel(bot)
+  assert.deepEqual(selected, ['b1:deepseek/v4-flash'])
+  assert.deepEqual(records.b1.selection, { provider: 'deepseek', model: 'v4-flash' })
+
+  // Live session with stale prefix rewrites without calling listSessions().
+  const liveListBefore = listCalls
+  let liveCurrent = { provider: 'dk-bots:deepseek', model: 'v4-flash' }
+  rt.ctx.agents.get = id => (id === 'b1' ? { id: 'b1', model: { current: () => ({ ...liveCurrent }) } } : undefined)
+  selected.length = 0
+  await rt.applyModel(bot)
+  assert.equal(listCalls, liveListBefore, 'live session must not trigger listSessions()')
+  assert.deepEqual(selected, ['b1:deepseek/v4-flash'])
+  liveCurrent = { provider: 'deepseek', model: 'v4-flash' }
+})
+
+test('onAdopted normalizes surviving live agents while skipping archived sessions, and selectRoomSession rewrites legacy room', async () => {
+  let adoptHandler
+  const flushed = []
+  const makeAgent = (id, provider, model = 'v4-flash') => {
+    let current = { provider, model }
+    const calls = []
+    return {
+      id,
+      session: { id, header: { id } },
+      model: { current: () => ({ ...current }), select: (next) => { calls.push(next); current = { ...next } } },
+      calls,
+    }
+  }
+  const activeBot = makeAgent('active-bot', 'dk-bots:deepseek')
+  const archivedBot = makeAgent('archived-bot', 'dk-bots:deepseek')
+  const roomSelected = []
+  const ctx = {
+    on: () => () => {},
+    get: name => {
+      if (name === 'agents') return { list: () => [activeBot, archivedBot], get: () => undefined }
+      if (name === 'sessions') return { flush: async s => { flushed.push(s.id) }, get: () => undefined }
+      if (name === 'workspaceRegistry') return { archivedSessionIds: ['archived-bot'] }
+      if (name === 'sessionQuery') return { listSessions: async () => [{ header: { id: 'r1' }, persisted: true, live: false }] }
+      if (name === 'sessionProjectionCache') return {
+        cachedSnapshot: ({ id }) => (id === 'r1' ? { values: { modelSelection: { lastUsed: { provider: 'dk-bots:deepseek', model: 'v4-flash' } } } } : undefined),
+      }
+      return undefined
+    },
+    llm: {
+      listProviders: () => [{ id: 'deepseek' }],
+      listModels: async () => [{ id: 'v4-flash' }],
+      resolveModelInfo: async () => ({ inputModalities: ['text', 'image'] }),
+    },
+    sessionController: {
+      selectModel: async ({ sessionId, provider, model }) => { roomSelected.push(`${sessionId}:${provider}/${model}`) },
+    },
+  }
+  const rt = {
+    ctx,
+    state: { bots: {}, rooms: { r1: { id: 'r1', members: [] } }, prefs: { defaultBotModel: 'deepseek/v4-flash' } },
+    hasLoaded: () => false,
+    onAdopted: (fn) => { adoptHandler = fn; return () => { adoptHandler = undefined } },
+    isTeamSession: id => id === 'active-bot' || id === 'archived-bot',
+    roomOf: id => (id === 'r1' ? rt.state.rooms.r1 : undefined),
+    sessionOfRoom: room => room.id,
+    chatOf: id => id,
+    groupSessionsOf: () => [],
+    save: async () => {},
+    warn: () => {},
+  }
+  install(rt)
+  assert.ok(typeof adoptHandler === 'function')
+  adoptHandler()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.deepEqual(activeBot.calls, [{ provider: 'deepseek', model: 'v4-flash' }])
+  assert.deepEqual(flushed, ['active-bot'])
+  assert.deepEqual(archivedBot.calls, [])
+
+  // First selectRoomSession applies clean route; simulate stale projection and confirm it rewrites rather than returning early.
+  await rt.selectRoomSession('r1', rt.state.rooms.r1)
+  assert.deepEqual(roomSelected, ['r1:deepseek/v4-flash'])
+  roomSelected.length = 0
+  rt.ctx.agents = undefined
+  const origGet = ctx.get
+  ctx.get = name => (name === 'agents' ? { list: () => [], get: id => (id === 'r1' ? { id: 'r1', model: { current: () => ({ provider: 'dk-bots:deepseek', model: 'v4-flash' }) } } : undefined) } : origGet(name))
+  await rt.selectRoomSession('r1', rt.state.rooms.r1)
+  assert.deepEqual(roomSelected, ['r1:deepseek/v4-flash'])
+})

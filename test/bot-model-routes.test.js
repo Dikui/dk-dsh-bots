@@ -35,19 +35,22 @@ test('encodeSelection prefixes only local-* routes and leaves plain DSH models u
     assert.deepEqual(decodeSelection(out), route)
   }
 
-  // Already prefixed routes are idempotent (never double-prefixed).
+  // Already prefixed local-* routes are idempotent (never double-prefixed),
+  // while legacy dk-bots:<api> routes normalize back to unprefixed DSH routes.
   const alreadyLocal = { provider: 'dk-bots:local-codex-cli', model: 'default' }
   assert.deepEqual(encodeSelection(alreadyLocal), alreadyLocal)
-  const alreadyLegacy = { provider: 'dk-bots:deepseek', model: 'deepseek-chat' }
-  assert.deepEqual(encodeSelection(alreadyLegacy), alreadyLegacy)
+  const alreadyLegacy = { provider: 'dk-bots:deepseek', model: 'deepseek-chat', reasoningEffort: 'high' }
+  assert.deepEqual(encodeSelection(alreadyLegacy), { provider: 'deepseek', model: 'deepseek-chat', reasoningEffort: 'high' })
 
-  // Missing or falsy inputs pass through safely.
+  // Missing, empty, or prefix-only inputs pass through safely.
   assert.equal(encodeSelection(undefined), undefined)
   assert.equal(encodeSelection(null), null)
   const missing = { model: 'deepseek-chat' }
   assert.equal(encodeSelection(missing), missing)
   const empty = { provider: '', model: 'deepseek-chat' }
   assert.equal(encodeSelection(empty), empty)
+  const prefixOnly = { provider: 'dk-bots:', model: 'deepseek-chat' }
+  assert.equal(encodeSelection(prefixOnly), prefixOnly)
 })
 
 test('decodeSelection and botHeader decode legacy dk-bots:* records and preserve unprefixed ones', () => {

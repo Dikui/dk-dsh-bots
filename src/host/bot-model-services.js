@@ -32,6 +32,8 @@ function auxiliaryKeys(rt, host) {
 function modelDirectory(host, scope, cli) {
   const native = () => serviceOf(host, 'llm')
   const owns = provider => cli.listProviders().some(entry => entry.id === provider)
+  const nativeOnlyLocal = provider => isLocalProvider(provider) && !owns(provider) && (native()?.listProviders?.()?.some(entry => entry.id === provider) === true)
+  const isPrivateLocalRoute = provider => isLocalProvider(provider) && !nativeOnlyLocal(provider)
   const registry = provider => owns(provider) ? cli : native()
   const forwarding = new WeakSet()
   const llm = {
@@ -44,7 +46,7 @@ function modelDirectory(host, scope, cli) {
     resolveCallConfig: (config, signal) => registry(config.provider).resolveCallConfig(config, signal),
     prepareCall: (config, signal) => registry(config.provider).prepareCall(config, signal),
     stream(options) {
-      if (owns(options.provider) || isLocalProvider(options.provider)) return cli.stream(options)
+      if (owns(options.provider) || isPrivateLocalRoute(options.provider)) return cli.stream(options)
       // Run the Bot middleware once, then use the host's normal stream (including
       // its adapter and authentication). Only this re-entry may use a plain route.
       return scope.waterfall(cli, 'llm/stream', options, () => {
@@ -57,7 +59,7 @@ function modelDirectory(host, scope, cli) {
   for (const name of ['listModels', 'isModelInCatalog', 'resolveModelInfo', 'providerRetryPolicy', 'imageRequestPricing', 'imageRequestTarget']) {
     llm[name] = (provider, ...args) => registry(provider)[name](provider, ...args)
   }
-  return { llm, forwarding }
+  return { llm, forwarding, isPrivateLocalRoute }
 }
 
 // Keep steer overrides on our own target. Even unwrapService() cannot obtain or
@@ -172,7 +174,8 @@ export function installBotModelServices(rt, host = rt.ctx) {
   const scope = new Context()
   host.effect(() => () => scope.fiber.dispose(), 'Bots: local agent registry')
   const cliLlm = new LlmRuntime(scope)
-  const { llm, forwarding } = modelDirectory(host, scope, cliLlm)
+  const { llm, forwarding, isPrivateLocalRoute } = modelDirectory(host, scope, cliLlm)
+  const encodeRoute = route => encodeSelection(route, isPrivateLocalRoute)
   for (const name of ['fs', 'attachments']) {
     const service = host.get?.(name)
     if (service) scope.provide(name, service)
@@ -218,7 +221,7 @@ export function installBotModelServices(rt, host = rt.ctx) {
   }
   const auxCreds = auxiliaryKeys(rt, host)
   rt.ctx = new Proxy(host, { get: (target, key) => Object.hasOwn(overrides, key) ? overrides[key] : Reflect.get(target, key, target) })
-  rt.botModelServices = { native: true, llm, cliLlm, credentials: auxCreds, ocrCredentials: ocrCredentials(rt, host, auxCreds), agentDefaultModel, encodeSelection, decodeSelection, listeners }
+  rt.botModelServices = { native: true, llm, cliLlm, credentials: auxCreds, ocrCredentials: ocrCredentials(rt, host, auxCreds), agentDefaultModel, encodeSelection: encodeRoute, decodeSelection, listeners }
   rt.finishBotModelServices = () => {
     const workerSession = id => typeof id === 'string' && id.startsWith('session-dk-worker-')
     // Preserve prompt-prefix identity for immutable Session snapshots only.
@@ -250,9 +253,9 @@ export function installBotModelServices(rt, host = rt.ctx) {
       const provider = options?.provider
       if (!owned) return encoded(provider) ? unavailable() : next()
       if (typeof provider !== 'string' || provider.trim() === '') return unavailable()
-      if (!encoded(provider) && isLocalProvider(provider)) return unavailable()
+      if (!encoded(provider) && isPrivateLocalRoute(provider)) return unavailable()
       const decoded = decodeSelection(options)
-      if (worker && isLocalProvider(decoded.provider)) return unavailable()
+      if (worker && isPrivateLocalRoute(decoded.provider)) return unavailable()
       if (typeof decoded.provider !== 'string' || decoded.provider.trim() === '') return unavailable()
       // Assistant replay metadata also carries the durable namespaced provider.
       const messages = Array.isArray(decoded.messages) ? decoded.messages.map(decodeMessage) : decoded.messages

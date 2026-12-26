@@ -6,6 +6,7 @@ import { ALWAYS_AUX_RETRY_MAX, ALWAYS_RETRY_MAX } from './constants.js'
 import { normalize, splitRef } from './text.js'
 import { serviceOf } from './services.js'
 import { isPrefixReusableCompaction, markPrefixReusableCompaction } from './cache-prefix.js'
+import { decodeSelection, encodeSelection, encoded } from './bot-model-routes.js'
 import { isMissingSessionError, ownChatSessions, taskOfSession } from './threads.js'
 import { isOverloadFailure } from './turns.js'
 import { INPUT_CONTENT_BLOCKED, normalizeFailureCode, offEffortRefusalOf, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
@@ -210,6 +211,15 @@ export async function assembleLlmStream(ctx, options, { signal, backoff, random 
 export function install(rt) {
   const { ctx, state } = rt
   const lifetime = new AbortController()
+  const wireEncode = route => (rt.botModelServices?.encodeSelection ?? encodeSelection)(route)
+  const wireDecode = route => (rt.botModelServices?.decodeSelection ?? decodeSelection)(route)
+  const hasStaleEncodedProvider = selection => encoded(selection?.provider) && wireEncode(selection).provider !== selection.provider
+  const sameWireProvider = (recorded, route) => {
+    if (recorded === undefined || route === undefined) return false
+    if (rt.botModelServices) return recorded.provider === wireEncode(route).provider
+    return !hasStaleEncodedProvider(recorded) && wireDecode(recorded).provider === wireDecode(route).provider
+  }
+  const pickModelSelection = projection => projection?.next ?? projection?.pending ?? projection?.lastUsed ?? undefined
 
   const malformedRetries = new WeakMap()
   const alwaysRetries = new WeakMap()
@@ -517,10 +527,12 @@ export function install(rt) {
     effortSteps.delete(id)
     const current = agent.model.current()
     if (current === undefined || !sameSelection(current, attempt.selection)) return
-    const route = { provider: current.provider, model: current.model }
+    const rawRoute = { provider: current.provider, model: current.model }
+    const normalizedRoute = wireEncode(rawRoute)
+    const selected = wireDecode(normalizedRoute)
     const offWireRefusal = code === 'INVALID_REQUEST' && attempt.selection?.reasoningEffort === 'off'
     if (attempt.selection?.reasoningEffort === 'off') {
-      noteOffRefusal(route.provider, route.model, { adaptive: evidence.adaptive })
+      noteOffRefusal(selected.provider, selected.model, { adaptive: evidence.adaptive })
     }
     const entry = rt.live?.get(id)
     const unadmitted = attempt.admitted ? [] : attempt.messages
@@ -530,9 +542,8 @@ export function install(rt) {
     try {
       // This event precedes turn/end, whose Session publication cannot be re-entered.
       // Clearing the explicit effort also removes the condition for another repair.
-      agent.model.select(route)
+      agent.model.select(normalizedRoute)
       if (unadmitted.length > 0) rt.restoreStepInput(agent, unadmitted)
-      const selected = rt.botModelServices?.decodeSelection(route) ?? route
       recordSelection(id, selected)
       sessionSelections.set(id, selected)
       // Keep the delivery and group waiter bound to the replayed input.
@@ -550,16 +561,15 @@ export function install(rt) {
     void (async () => {
       if (offWireRefusal && !readOnly()) {
         try {
-          const reasoning = await reasoningOf(`${route.provider}/${route.model}`)
+          const reasoning = await reasoningOf(`${selected.provider}/${selected.model}`)
           const positive = reasoning?.efforts?.find(effort => effort.id !== 'off')?.id
           const live = agent.model.current()
           const writeGeneration = writeGenerationOf(id)
-          if (positive !== undefined && live !== undefined && sameSelection(live, route) && writeGeneration === generationAfterClear) {
-            const stepped = { ...route, reasoningEffort: positive }
-            agent.model.select(rt.botModelServices?.encodeSelection(stepped) ?? stepped)
-            const decoded = rt.botModelServices?.decodeSelection(stepped) ?? stepped
-            recordSelection(id, decoded)
-            sessionSelections.set(id, decoded)
+          if (positive !== undefined && live !== undefined && sameSelection(live, normalizedRoute) && writeGeneration === generationAfterClear) {
+            const stepped = { ...selected, reasoningEffort: positive }
+            agent.model.select(wireEncode(stepped))
+            recordSelection(id, stepped)
+            sessionSelections.set(id, stepped)
           }
         } catch (error) {
           rt.warn('ds-bot: could not step %s up from the refused off thinking level: %s', id, error)
@@ -808,6 +818,7 @@ export function install(rt) {
       rt.contextRuntime?.clearLearnedCeiling?.()
     }
     syncedKey = undefined
+    checkedWireSessions.clear()
     await forgetChangedRefusals()
     syncAfterAdapters()
   })
@@ -1155,6 +1166,83 @@ export function install(rt) {
   // prove that an older group Session received the member's thinking level.
   const sessionSelections = new Map()
   const selectedSessions = new Set()
+  const checkedWireSessions = new Set()
+
+  function liveModelSelection(sessionId) {
+    const liveAgent = serviceOf(ctx, 'agents')?.get?.(sessionId)
+    const current = liveAgent?.model?.current?.()
+    if (current !== undefined) return { live: true, selection: current }
+    const liveSession = liveAgent?.session ?? serviceOf(ctx, 'sessions')?.get?.(sessionId)
+    if (liveSession !== undefined) {
+      const attached = serviceOf(ctx, 'sessionProjections')?.snapshot?.(liveSession, ['modelSelection'])?.values?.modelSelection
+      return { live: true, selection: pickModelSelection(attached) }
+    }
+    return { live: liveAgent !== undefined, selection: undefined }
+  }
+
+  function normalizeLegacyAgentModel(agent) {
+    if (readOnly()) return false
+    const id = agent?.id ?? agent?.session?.id
+    if (typeof id !== 'string' || id === '') return false
+    if (agent?.session?.header?.origin === 'subagent') return false
+    const archivedIds = serviceOf(ctx, 'workspaceRegistry')?.archivedSessionIds
+    if (Array.isArray(archivedIds) && archivedIds.includes(id)) return false
+    const owned = typeof rt.isTeamSession === 'function'
+      ? rt.isTeamSession(id) === true
+      : (rt.isBotSession?.(id) === true || rt.roomOf?.(id) !== undefined)
+    if (!owned && !rt.workerOf?.(id)) return false
+    if (typeof agent?.model?.current !== 'function' || typeof agent?.model?.select !== 'function') return false
+    const current = agent.model.current()
+    if (!encoded(current?.provider)) return false
+    const normalized = wireEncode(current)
+    if (!normalized?.provider || normalized.provider === current.provider) return false
+    agent.model.select(normalized)
+    sessionSelections.set(id, wireDecode(normalized))
+    selectedSessions.add(id)
+    checkedWireSessions.add(id)
+    advanceWriteGeneration(id)
+    return true
+  }
+
+  async function normalizeLiveAgents() {
+    if (readOnly()) return
+    let agents
+    try {
+      agents = serviceOf(ctx, 'agents')?.list?.() ?? []
+    } catch (error) {
+      rt.warn?.('ds-bot: could not list live agents for legacy model normalization: %s', error)
+      return
+    }
+    for (const agent of agents) {
+      try {
+        if (normalizeLegacyAgentModel(agent)) {
+          await serviceOf(ctx, 'sessions')?.flush?.(agent.session)
+        }
+      } catch (error) {
+        rt.warn?.('ds-bot: could not normalize or flush legacy model for %s: %s', agent?.id ?? agent?.session?.id, error)
+      }
+    }
+  }
+
+  async function needsLegacyPrefixRewrite(sessionId) {
+    const { live, selection: liveSelection } = liveModelSelection(sessionId)
+    if (liveSelection !== undefined) return hasStaleEncodedProvider(liveSelection)
+    if (live) return false
+    if (checkedWireSessions.has(sessionId)) return false
+    const cache = serviceOf(ctx, 'sessionProjectionCache')
+    if (cache?.cachedSnapshot === undefined) return false
+    try {
+      const record = (await listedSessions())?.get(sessionId)
+      if (record === undefined || !record.persisted || record.live) return false
+      const persisted = pickModelSelection(cache.cachedSnapshot(record.header, ['modelSelection'])?.values?.modelSelection)
+      if (persisted === undefined) return false
+      if (hasStaleEncodedProvider(persisted)) return true
+      if (!encoded(persisted.provider)) checkedWireSessions.add(sessionId)
+      return false
+    } catch {
+      return false
+    }
+  }
 
   // Cold Sessions avoid replay only when the checkpoint and our durable selection
   // agree. A composer change lost before a crash flushed the checkpoint remains
@@ -1208,11 +1296,11 @@ export function install(rt) {
       const cache = serviceOf(ctx, 'sessionProjectionCache')
       if (cache?.cachedSnapshot !== undefined) {
         const selection = cache.cachedSnapshot(record.header, ['modelSelection'])?.values?.modelSelection
-        if (selection !== undefined) return selection?.next ?? selection?.pending ?? selection?.lastUsed ?? undefined
+        if (selection !== undefined) return pickModelSelection(selection)
       }
       if (typeof rt.observeSession === 'function') {
         const selection = await rt.observeSession(sessionId, observed => observed.projections?.values?.modelSelection, { projectionMode: 'all' })
-        if (selection !== undefined) return selection?.next ?? selection?.pending ?? selection?.lastUsed ?? undefined
+        if (selection !== undefined) return pickModelSelection(selection)
       }
       return undefined
     } catch (error) {
@@ -1252,14 +1340,7 @@ export function install(rt) {
 
   async function needsEffortReset(sessionId, ref, modelScope) {
     if (!isLocal(ref)) return false
-    const agent = serviceOf(ctx, 'agents')?.get?.(sessionId)
-    let current = agent?.model?.current?.()
-    if (current === undefined) {
-      const session = agent?.session ?? serviceOf(ctx, 'sessions')?.get?.(sessionId)
-      const attached = session === undefined ? undefined
-        : serviceOf(ctx, 'sessionProjections')?.snapshot?.(session, ['modelSelection'])?.values?.modelSelection
-      current = attached?.next ?? attached?.pending ?? attached?.lastUsed ?? await recordedSelection(sessionId)
-    }
+    const current = liveModelSelection(sessionId).selection ?? await recordedSelection(sessionId)
     if (current?.reasoningEffort === undefined) return false
     const reasoning = await reasoningOf(ref, modelScope)
     return !reasoning?.efforts?.some(effort => effort.id === current.reasoningEffort)
@@ -1305,7 +1386,7 @@ export function install(rt) {
       }
       if (llm() === undefined || readOnly()) return { selected: { ...selected } }
       advanceWriteGeneration(sessionId)
-      agent.model.select(rt.botModelServices?.encodeSelection(selected) ?? selected)
+      agent.model.select(wireEncode(selected))
       const sessions = serviceOf(ctx, 'sessions')
       if (agent.session !== undefined && typeof sessions?.flush === 'function') {
         await sessions.flush(agent.session)
@@ -1326,9 +1407,12 @@ export function install(rt) {
         const resolved = witnessed?.resolved ?? witnessed
         if (requested !== undefined && sameSelection(requested, route)) {
           const recorded = selectedSessions.has(sessionId) ? undefined : await recordedSelection(sessionId)
-          const actual = rt.botModelServices?.decodeSelection(recorded) ?? recorded
-          if (actual !== undefined && (sameSelection(actual, resolved) || sameSelection(actual, route))) {
+          const actual = wireDecode(recorded)
+          const matchesResolved = actual !== undefined && sameSelection(actual, resolved) && sameWireProvider(recorded, resolved)
+          const matchesRoute = actual !== undefined && sameSelection(actual, route) && sameWireProvider(recorded, route)
+          if (matchesResolved || matchesRoute) {
             sessionSelections.set(sessionId, route)
+            checkedWireSessions.add(sessionId)
             advanceWriteGeneration(sessionId)
             return { selected: route }
           }
@@ -1374,6 +1458,7 @@ export function install(rt) {
       await rt.save().catch(error => rt.warn?.('ds-bot: the model selection of %s was not saved: %s', sessionId, error))
       if (llm() === undefined) return result
       sessionSelections.set(sessionId, { provider, model, reasoningEffort })
+      checkedWireSessions.add(sessionId)
       return result
     })
     selecting = run.catch(() => {})
@@ -1513,7 +1598,7 @@ export function install(rt) {
           && (fallback.cwd ?? rt.teamFolder?.()) !== destination.cwd
         const picked = sessionId === currentChat ? foreground : await botSessionRoute(bot, ref, sessionId, fallback, destination, fixedFolder)
         if (picked === undefined) continue
-        sessionForced ||= await needsEffortReset(sessionId, ref, picked.modelScope)
+        sessionForced ||= await needsEffortReset(sessionId, ref, picked.modelScope) || await needsLegacyPrefixRewrite(sessionId)
         if (!sessionForced && !owesWrite(sessionId, picked.route)) continue
         await selectSessionModel(sessionId, picked.route, { force: sessionForced, modelScope: picked.modelScope })
         if (llm() === undefined || readOnly()) return
@@ -1550,7 +1635,7 @@ export function install(rt) {
         const fallback = owner === undefined ? modelScope : { cwd: rt.workDirOf?.(owner) }
         const picked = await botSessionRoute(bot, ref, sessionId, fallback, destination)
         if (picked === undefined) continue
-        sessionForced ||= await needsEffortReset(sessionId, ref, picked.modelScope)
+        sessionForced ||= await needsEffortReset(sessionId, ref, picked.modelScope) || await needsLegacyPrefixRewrite(sessionId)
         const applied = sessionSelections.get(sessionId)
         if (!sessionForced && applied !== undefined && sameSelection(applied, picked.route)) { settleSessionRetry(sessionId, false); continue }
         await selectSessionModel(sessionId, picked.route, { force: sessionForced, modelScope: picked.modelScope })
@@ -1634,7 +1719,7 @@ export function install(rt) {
       if (ref === undefined) return
       const route = splitRef(ref)
       const applied = sessionSelections.get(sessionId)
-      if (!forced && applied !== undefined && sameSelection(applied, route)) { roomRetry.delete(sessionId); return }
+      if (!forced && applied !== undefined && sameSelection(applied, route) && !await needsLegacyPrefixRewrite(sessionId)) { roomRetry.delete(sessionId); return }
       const modelScope = await sessionModelScope(sessionId, { cwd: room?.workDir }, ref)
       await selectSessionModel(sessionId, route, { force: forced, modelScope })
       if (llm() === undefined || readOnly()) return
@@ -1780,6 +1865,7 @@ export function install(rt) {
     .catch(error => rt.warn('ds-bot: model for %s not applied: %s', bot.name, error))
   async function syncAll() {
     if (readOnly()) return
+    await normalizeLiveAgents()
     pruneOrphanBotRetries()
     const { healedBots, healedParts } = await healMissingSessions({ force: true }).catch(() => ({ healedBots: new Set(), healedParts: new Map() }))
     for (const bot of Object.values(state.bots)) {
@@ -1886,6 +1972,7 @@ export function install(rt) {
     sessionWriteGenerations.delete(sessionId)
     sessionSelections.delete(sessionId)
     selectedSessions.delete(sessionId)
+    checkedWireSessions.delete(sessionId)
     sessionRetry.delete(sessionId)
     roomRetry.delete(sessionId)
     missingRoomSessions.delete(sessionId)
@@ -1905,10 +1992,31 @@ export function install(rt) {
     effortSteps.delete(id)
     sessionSelections.delete(id)
     selectedSessions.delete(id)
+    checkedWireSessions.delete(id)
   })
   rt.onSessionReleased?.(forgetSessionModelRuntime)
 
+  ctx.on?.('agent/created', async ({ agent, signal } = {}) => {
+    if (agent === undefined || signal?.aborted || readOnly()) return
+    if (agent?.session?.header?.origin === 'subagent') return
+    if (!encoded(agent?.model?.current?.()?.provider)) return
+    try {
+      if (rt.hasLoaded?.() === false) await rt.load?.()
+      if (signal?.aborted || readOnly()) return
+      if (normalizeLegacyAgentModel(agent)) {
+        await serviceOf(ctx, 'sessions')?.flush?.(agent.session)
+      }
+    } catch (error) {
+      rt.warn?.('ds-bot: could not normalize legacy model selection for %s: %s', agent?.id ?? agent?.session?.id, error)
+    }
+  })
+
+  const offAdopted = rt.onAdopted?.(() => {
+    void normalizeLiveAgents().catch(error => rt.warn?.('ds-bot: could not normalize live agent models after adoption: %s', error))
+  })
+
   ctx.effect?.(() => () => {
+    offAdopted?.()
     closing = true
     lifetime.abort()
     for (const replay of effortReplays.values()) finishEffortReplay(replay)
@@ -1925,6 +2033,7 @@ export function install(rt) {
     reasoningCache.clear()
     sessionSelections.clear()
     selectedSessions.clear()
+    checkedWireSessions.clear()
     sessionRetry.clear()
     roomRetry.clear()
     missingRoomSessions.clear()
@@ -1940,4 +2049,7 @@ export function install(rt) {
     defaultRef, defaultModel, defaultBotModel, defaultEffort, isUsable, resolveModel, desiredModel, reasoningOf, resolveEffort, desiredEffort,
     sessionModelScope, withSessionModelScope, selectSessionModel, applyModel, selectRoomSession, syncRoomSessions, waitForModel, syncModels, retryModel, reapplyModel, routeRefused, dropCatalog, assembleLlm, forgetSessionModel, noteProviderStreamDispatch,
   })
+  if (rt.hasLoaded?.() !== false) {
+    void normalizeLiveAgents().catch(error => rt.warn?.('ds-bot: could not normalize live agent models on install: %s', error))
+  }
 }

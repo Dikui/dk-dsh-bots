@@ -333,3 +333,64 @@ test('pluginInventory is exposed strictly read-only while pluginManager and muta
   assert.throws(() => { ro.extra = 1 }, TypeError)
   assert.throws(() => { delete ro.list }, TypeError)
 })
+
+test('encodeSelection strips legacy dk-bots: from plain DSH routes and preserves native local-* providers', async (t) => {
+  const { rt, native } = fixture(t)
+  const nativeDispatches = []
+  const cliDispatches = []
+  class NativeLocalMock extends LlmAdapter {
+    providerInfo(id) { return { id, name: id } }
+    async listModels(provider) { return [{ provider, id: 'm1', name: 'm1' }] }
+    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text', 'image'], context: { contextWindow: 8192 } } }
+    async *stream(options) { nativeDispatches.push(options.provider); yield { type: 'finish', reason: { kind: 'stop' } } }
+  }
+  class CliMock extends LlmAdapter {
+    providerInfo(id) { return { id, name: id } }
+    async listModels(provider) { return [{ provider, id: 'cli-m1', name: 'cli-m1' }] }
+    async resolveModel(provider, id) { return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 8192 } } }
+    async *stream(options) { cliDispatches.push(options.provider); yield { type: 'finish', reason: { kind: 'stop' } } }
+  }
+  native.registerAdapter(['deepseek', 'local-proxy'], new NativeLocalMock())
+  rt.botModelServices.cliLlm.registerAdapter(['local-private-cli'], new CliMock())
+
+  const encode = rt.botModelServices.encodeSelection
+  assert.deepEqual(encode({ provider: 'dk-bots:deepseek', model: 'm1' }), { provider: 'deepseek', model: 'm1' })
+  assert.deepEqual(encode({ provider: 'local-proxy', model: 'm1' }), { provider: 'local-proxy', model: 'm1' })
+  assert.deepEqual(encode({ provider: 'dk-bots:local-proxy', model: 'm1' }), { provider: 'local-proxy', model: 'm1' })
+  assert.deepEqual(encode({ provider: 'local-private-cli', model: 'cli-m1' }), { provider: 'dk-bots:local-private-cli', model: 'cli-m1' })
+  assert.deepEqual(encode({ provider: 'dk-bots:local-private-cli', model: 'cli-m1' }), { provider: 'dk-bots:local-private-cli', model: 'cli-m1' })
+
+  const run = async (sessionId, provider, model = 'm1') => {
+    const chunks = await Array.fromAsync(native.stream({ sessionId, provider, model, messages: [] }))
+    return chunks.at(-1)?.reason
+  }
+  // Native local-proxy streams unprefixed through DSH while cliLlm local-private-cli stays fail-closed.
+  assert.equal((await run('owned', 'local-proxy')).kind, 'stop')
+  assert.equal((await run('owned', 'dk-bots:local-proxy')).kind, 'stop')
+  assert.equal((await run('owned', 'local-private-cli', 'cli-m1')).kind, 'error')
+  assert.equal((await run('owned', 'local-private-cli', 'cli-m1')).failure?.code, 'NO_ADAPTER')
+  assert.equal((await run('owned', 'dk-bots:local-private-cli', 'cli-m1')).kind, 'stop')
+  assert.equal((await run('owned', 'local-missing')).kind, 'error')
+  assert.equal((await run('owned', 'local-missing')).failure?.code, 'NO_ADAPTER')
+  assert.deepEqual(nativeDispatches, ['local-proxy', 'local-proxy'])
+  assert.deepEqual(cliDispatches, ['local-private-cli'])
+
+  // Worker sessions may stream native local-proxy (unprefixed), but not cliLlm or missing local-* routes.
+  rt.workerOf = id => (id === 'session-dk-worker-1' ? { id: 'w1' } : undefined)
+  assert.equal((await run('session-dk-worker-1', 'local-proxy')).kind, 'stop')
+  assert.equal((await run('session-dk-worker-1', 'local-private-cli', 'cli-m1')).kind, 'error')
+  assert.equal((await run('session-dk-worker-1', 'dk-bots:local-private-cli', 'cli-m1')).kind, 'error')
+  assert.equal((await run('session-dk-worker-1', 'local-missing')).kind, 'error')
+  assert.equal((await run('session-dk-worker-1', 'dk-bots:local-missing')).kind, 'error')
+
+  // Unowned native sessions always fail closed on dk-bots:* routes.
+  assert.equal((await run('not-a-bot', 'dk-bots:local-proxy')).kind, 'error')
+  assert.equal((await run('not-a-bot', 'dk-bots:local-missing')).kind, 'error')
+
+  // When both cliLlm and native register the same local-* id, cliLlm wins and stays prefixed.
+  native.registerAdapter(['local-dual'], new NativeLocalMock())
+  rt.botModelServices.cliLlm.registerAdapter(['local-dual'], new CliMock())
+  assert.deepEqual(encode({ provider: 'local-dual', model: 'cli-m1' }), { provider: 'dk-bots:local-dual', model: 'cli-m1' })
+  assert.equal((await run('owned', 'local-dual', 'cli-m1')).kind, 'error')
+  assert.equal((await run('owned', 'dk-bots:local-dual', 'cli-m1')).kind, 'stop')
+})

@@ -9,6 +9,7 @@ import { mkdir } from 'node:fs/promises'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { SESSION_IDLE_SWEEP_MS, SESSION_IDLE_UNLOAD_MS } from './constants.js'
+import { encodeSelection, encoded } from './bot-model-routes.js'
 import { rootOf, serviceOf, unwrapService } from './services.js'
 
 const DSH_AGENT_PKG = '@deepseek-ai/dsh-agent'
@@ -295,17 +296,39 @@ export function install(rt) {
     return buildForkSeedPromise
   }
 
+  const wireEncode = route => (rt.botModelServices?.encodeSelection ?? encodeSelection)(route)
+
   function agentOptions(recorded) {
     const defaults = service('agentDefaultModel')
     return {
       get provider() {
         const route = recorded ?? defaults.currentSelection()
-        return rt.botModelServices?.encodeSelection(route).provider ?? route.provider
+        return wireEncode(route).provider ?? route.provider
       },
       get model() { return recorded?.model ?? defaults.currentSelection().model },
       get reasoningEffort() {
         return recorded === undefined ? defaults.currentSelection().reasoningEffort : recorded.reasoningEffort
       },
+    }
+  }
+
+  function normalizeOwnedAgentModel(agent, { allowReadOnly = false } = {}) {
+    if (!allowReadOnly && rt.readOnly?.() !== undefined) return false
+    if (agent?.session?.header?.origin === 'subagent') return false
+    const id = agent?.id ?? agent?.session?.id
+    if (!allowReadOnly && isArchivedSession(id)) return false
+    if (typeof agent?.model?.current !== 'function' || typeof agent?.model?.select !== 'function') return false
+    const current = agent.model.current()
+    if (!encoded(current?.provider)) return false
+    const normalized = wireEncode(current)
+    if (!normalized?.provider || normalized.provider === current.provider) return false
+    agent.model.select(normalized)
+    return true
+  }
+
+  async function ensureNormalizedLiveAgent(sessionId, agent) {
+    if ((rt.isTeamSession?.(sessionId) || rt.workerOf?.(sessionId)) && normalizeOwnedAgentModel(agent)) {
+      await service('sessions')?.flush?.(agent.session).catch(() => {})
     }
   }
 
@@ -719,6 +742,7 @@ export function install(rt) {
       // runtime stopped mid-resume, so the replacement runtime never loses it.
       owned.set(sessionId, handle)
       resumedCount += 1
+      await ensureNormalizedLiveAgent(sessionId, handle.agent)
       // Keep the replayed selection aligned with the mounted Bot composition.
       if (rt.isTeamSession?.(sessionId) && composition.agentPreset !== undefined && presetId !== composition.agentPreset) {
         handle.agent.session.append?.('agent-preset/selected', { agentPreset: composition.agentPreset })
@@ -746,6 +770,7 @@ export function install(rt) {
           throw Object.assign(new Error(`session "${sessionId}" is a subagent session; use subagent delivery`), { code: 'session/subagent-owned' })
         }
         if (!stopped) touchSession(sessionId)
+        await ensureNormalizedLiveAgent(sessionId, raced)
         return raced
       }
       const racedSession = service('sessions')?.get?.(sessionId)
@@ -795,6 +820,7 @@ export function install(rt) {
         }
         touchSession(sessionId)
         rt.hideBotUnusedTools?.(resolved.agent)
+        await ensureNormalizedLiveAgent(sessionId, resolved.agent)
         return resolved.agent
       }
 
@@ -821,6 +847,7 @@ export function install(rt) {
         }
         touchSession(sessionId)
         rt.hideBotUnusedTools?.(live)
+        await ensureNormalizedLiveAgent(sessionId, live)
         return live
       }
 
@@ -1062,6 +1089,7 @@ export function install(rt) {
           && service('agentPresets')?.presetForSession?.(handle.agent.session) !== composition.agentPreset) {
           handle.agent.session.append?.('agent-preset/selected', { agentPreset: composition.agentPreset })
         }
+        normalizeOwnedAgentModel(handle.agent, { allowReadOnly: true })
         await service('sessions')?.flush?.(handle.agent.session)
       } catch (error) {
         await handle.dispose().catch(() => {})

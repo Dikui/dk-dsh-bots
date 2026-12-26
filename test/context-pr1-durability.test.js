@@ -317,7 +317,8 @@ for (const kind of ['chat', 'group', 'persistent provider failure']) {
     await target.whenIdle()
     assert.equal(await waitFor(() => calls.some(call => call.kind === 'turn')), true, 'one repaired attempt reaches the adapter')
     await target.whenIdle()
-    assert.deepEqual(target.model.current(), route)
+    // Effort-refusal recovery also normalizes legacy non-local dk-bots:* back to unprefixed provider.
+    assert.deepEqual(target.model.current(), { provider: 'mock', model: 'm' })
     const events = target.session.snapshotEvents().slice(initialEventCount)
     const ends = events.filter(event => event.type === 'turn/end').map(event => event.data.reason)
     assert.deepEqual(ends.map(reason => reason.kind), ['error', persistent ? 'error' : 'completed'])
@@ -339,7 +340,7 @@ for (const kind of ['chat', 'group', 'persistent provider failure']) {
     const disk = await root.sessionPersistence.open(target.id, 'read')
     try {
       const { events: recorded } = await disk.read()
-      assert.deepEqual(recorded.findLast(event => event.type === 'model/selection').data, route)
+      assert.deepEqual(recorded.findLast(event => event.type === 'model/selection').data, { provider: 'mock', model: 'm' })
     } finally {
       await disk.close()
     }

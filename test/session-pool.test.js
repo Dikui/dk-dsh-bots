@@ -59,6 +59,7 @@ async function createRealDshHost(t, {
   existingHome,
   existingRootDir,
   extraProviders = [],
+  inputModalities = ['text'],
   workingDirectory = false,
   beforeMount,
   afterRuntime,
@@ -98,10 +99,10 @@ async function createRealDshHost(t, {
       this.runtime = runtime
     }
     async listModels(provider) {
-      return [{ provider, id: 'm1', name: 'm1', inputModalities: ['text'], context: { contextWindow: 128_000 } }]
+      return [{ provider, id: 'm1', name: 'm1', inputModalities, context: { contextWindow: 128_000 } }]
     }
     async resolveModel(provider, id) {
-      return { provider, id, name: id, inputModalities: ['text'], context: { contextWindow: 128_000 } }
+      return { provider, id, name: id, inputModalities, context: { contextWindow: 128_000 } }
     }
     async *stream(options) {
       const logicalId = this.runtime?.originalSessionId(options)
@@ -1833,4 +1834,120 @@ test('real DSH SessionPool distinguishes archived sessions (archived: true), ret
     'queued input from archived source must be cold-read and forwarded to successor',
   )
   assert.ok(reopened.root.agents.get(oldPartId) === undefined, 'handoff must leave the archived source cold')
+})
+
+test('real DSH SessionController: legacy dk-bots:<api> session normalizes on resume and accepts native image prompt', async (t) => {
+  const { root, rt, baseDir, home, seenPrompts } = await createRealDshHost(t, {
+    inputModalities: ['text', 'image'],
+    idleUnloadMs: 60_000,
+    sessionIdleSweepMs: 60_000,
+  })
+  await rt.load()
+  const bot = await rt.createBot({ name: 'LegacyImg', role: 'Tester', model: 'pool-test/m1' })
+  const sid = rt.chatOf(bot.id)
+  await waitKickoffs(root, rt, seenPrompts, [sid])
+
+  // Let startup adapter sync settle before injecting the legacy pre-Dec-18 selection,
+  // so host1 actually persists dk-bots:pool-test to disk for host2's cold resume test.
+  await delay(150)
+  await rt.syncModels()
+  const agent = await rt.resolveAgent(sid)
+  agent.session.append('model/selection', { provider: 'dk-bots:pool-test', model: 'm1' })
+  await root.sessions.flush(agent.session)
+  assert.equal(agent.model.current().provider, 'dk-bots:pool-test')
+
+  await root.fiber.dispose()
+
+  const restarted = await createRealDshHost(t, {
+    existingHome: home,
+    existingRootDir: baseDir,
+    inputModalities: ['text', 'image'],
+    idleUnloadMs: 60_000,
+    sessionIdleSweepMs: 60_000,
+  })
+  await restarted.rt.load()
+
+  // Submit directly through native DSH root.sessionController.prompt (bypassing privateController).
+  const onePixelPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const res = await restarted.root.sessionController.prompt({
+    sessionId: sid,
+    requestId: `img-legacy-${++nextReqId}`,
+    mode: 'queue',
+    content: [
+      { type: 'image', mediaType: 'image/png', data: onePixelPng },
+      { type: 'text', text: 'check image after legacy resume' },
+    ],
+  }, new AbortController().signal)
+  assert.deepEqual(res, { accepted: true })
+
+  const resumed = restarted.root.agents.get(sid)
+  assert.ok(resumed !== undefined)
+  assert.equal(resumed.model.current().provider, 'pool-test', 'legacy dk-bots: prefix must be normalized to plain provider on resume')
+
+  await settle(
+    () => (restarted.seenPrompts.get(sid) ?? []).some(history => history.some(m => m.text.includes('check image after legacy resume')))
+      && restarted.root.agents.get(sid)?.status === 'idle',
+    SETTLE_MS,
+    'image prompt on resumed legacy session did not complete',
+  )
+})
+
+test('real DSH SessionController: in-place hot reload normalizes surviving legacy live agent for native image prompt and forkManagedSession strips legacy prefix in read-only mode', async (t) => {
+  const { root, fiber, rt, mountPlugin, seenPrompts } = await createRealDshHost(t, {
+    inputModalities: ['text', 'image'],
+    idleUnloadMs: 60_000,
+    sessionIdleSweepMs: 60_000,
+  })
+  await rt.load()
+  const bot = await rt.createBot({ name: 'ReloadImg', role: 'Tester', model: 'pool-test/m1' })
+  const sid = rt.chatOf(bot.id)
+  await waitKickoffs(root, rt, seenPrompts, [sid])
+
+  await delay(150)
+  await rt.syncModels()
+  const liveAgent = await rt.resolveAgent(sid)
+  liveAgent.session.append('model/selection', { provider: 'dk-bots:pool-test', model: 'm1' })
+  await root.sessions.flush(liveAgent.session)
+  assert.equal(liveAgent.model.current().provider, 'dk-bots:pool-test')
+
+  // In-place plugin reload: keep liveAgent alive on root.agents, never call syncModels().
+  await fiber.dispose()
+  assert.equal(root.agents.get(sid), liveAgent)
+  const reloaded = await mountPlugin()
+  await reloaded.rt.load()
+
+  const onePixelPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const res = await root.sessionController.prompt({
+    sessionId: sid,
+    requestId: `img-reload-${++nextReqId}`,
+    mode: 'queue',
+    content: [
+      { type: 'image', mediaType: 'image/png', data: onePixelPng },
+      { type: 'text', text: 'check image after hot reload' },
+    ],
+  }, new AbortController().signal)
+  assert.deepEqual(res, { accepted: true })
+  assert.equal(root.agents.get(sid).model.current().provider, 'pool-test')
+  await settle(
+    () => promptHistory(seenPrompts).some(history => history.some(m => m.text.includes('check image after hot reload')))
+      && root.agents.get(sid)?.status === 'idle',
+    SETTLE_MS,
+    () => `image prompt after in-place hot reload did not complete: status=${root.agents.get(sid)?.status} seenKeys=${JSON.stringify([...seenPrompts.keys()])}`,
+  )
+  const lastHeader = liveAgent.session.snapshotEvents().findLast(e => e.type === 'request/header')
+  assert.equal(lastHeader?.data?.header?.config?.provider, 'pool-test')
+
+  // Fork from a legacy dk-bots:pool-test session while readOnly() returns a reason: child must still strip dk-bots:.
+  liveAgent.session.append('model/selection', { provider: 'dk-bots:pool-test', model: 'm1' })
+  await root.sessions.flush(liveAgent.session)
+  const origReadOnly = reloaded.rt.readOnly
+  reloaded.rt.readOnly = () => 'secondary window'
+  try {
+    const forked = await reloaded.rt.forkManagedSession({ sessionId: sid })
+    const child = root.agents.get(forked.sessionId)
+    assert.ok(child !== undefined)
+    assert.equal(child.model.current().provider, 'pool-test')
+  } finally {
+    reloaded.rt.readOnly = origReadOnly
+  }
 })
