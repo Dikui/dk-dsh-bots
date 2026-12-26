@@ -2719,6 +2719,7 @@ export function install(rt) {
 
   const secretsApi = {
     issueRef: opts => secretRefs.issueRef(opts),
+    validateRefs: (refs, opts) => secretRefs.validateRefs(refs, opts),
     consumeRef: (ref, opts) => secretRefs.consumeRef(ref, opts),
     consumeRefs: (refs, opts) => secretRefs.consumeRefs(refs, opts),
     rekeyRefs: opts => secretRefs.rekeyRefs(opts),

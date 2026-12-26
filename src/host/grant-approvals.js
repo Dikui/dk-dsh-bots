@@ -16,7 +16,7 @@
 //     per owning Bot), never executed while waiting.
 import { randomUUID } from 'node:crypto'
 import { foregroundAddress } from './threads.js'
-import { isDisallowedDshToolGrantName } from './grant-id.js'
+import { isDisallowedDshToolGrantName, parseSharedCapabilityId, parseSharedSaveId, sharedSaveId } from './grant-id.js'
 import { LEGACY_SHA256_RE, liveGrantIdentity, parseGrantId } from './grant-records.js'
 import {
   globalToolIds,
@@ -167,11 +167,67 @@ function itemState(proposal, item) {
   return item.state
 }
 
+function makeSharedUseItem(meta) {
+  return {
+    id: `ai_${randomUUID().slice(0, 8)}`,
+    capability: meta.parsed.raw,
+    label: meta.item.name,
+    kind: meta.parsed.kind,
+    sharedKind: meta.parsed.sharedKind,
+    mode: meta.effectiveMode,
+    source: meta.preview.source,
+    scope: meta.preview.scope,
+    identity: meta.identity,
+    state: 'pending',
+  }
+}
+
+function makeSharedSaveItem(entry) {
+  const { capability, validated, attach, mode, requestedBy, body } = entry
+  return {
+    id: `ai_${randomUUID().slice(0, 8)}`,
+    capability,
+    label: validated.item.name,
+    kind: 'shared-save',
+    sharedKind: validated.item.kind,
+    attach: Boolean(attach),
+    mode: mode === 'catalog' ? 'catalog' : 'always',
+    source: validated.preview.source,
+    scope: validated.preview.scope,
+    identity: validated.identity,
+    saveDraft: {
+      body: structuredClone(body),
+      attach: Boolean(attach),
+      mode: mode === 'catalog' ? 'catalog' : 'always',
+      requestedBy,
+    },
+    state: 'pending',
+  }
+}
+
+function scrubSaveDrafts(items) {
+  for (const item of Array.isArray(items) ? items : []) {
+    if (item && item.state !== 'pending' && Object.hasOwn(item, 'saveDraft')) {
+      delete item.saveDraft
+    }
+  }
+}
+
+function riskKeysForItems(items) {
+  const list = Array.isArray(items) ? items : []
+  const hasDsh = list.some(item => Boolean(parseGrantId(item?.capability)))
+  const hasShared = list.some(item => Boolean(parseSharedCapabilityId(item?.capability) || parseSharedSaveId(item?.capability)))
+  const keys = []
+  if (hasDsh || !hasShared) keys.push('Updates DSH tool, skill, and plugin access restrictions.')
+  if (hasShared) keys.push('Updates shared team capabilities (including local stdio MCP approval and tool grants).')
+  return keys
+}
+
 function isReopenable(proposal) {
   if (!proposal || proposal.kind !== CARD_KIND_ACCESS) return false
   if (isActiveCard(proposal)) return false
   const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
-  return items.some(item => item.state === 'rejected' || item.state === 'expired')
+  return items.some(item => (item.state === 'rejected' || item.state === 'expired') && !parseSharedSaveId(item.capability))
 }
 
 /** Build a safe public view of one stored access proposal. */
@@ -224,7 +280,7 @@ export function publicAccessProposal(proposal) {
     version: cardVersion(proposal),
     revision: cardRevision(proposal),
     expiresAt: Number.isInteger(proposal.expiresAt) ? proposal.expiresAt : (proposal.createdAt ?? 0) + ACCESS_CARD_TTL_MS,
-    accessItems: items.map(({ identity: _identity, ...item }) => ({ ...item, state: itemState(proposal, item) })),
+    accessItems: items.map(({ identity: _identity, saveDraft: _saveDraft, ...item }) => ({ ...item, state: itemState(proposal, item) })),
     decisions,
     canReopen: isReopenable(proposal),
     ...(isTaskProposal(proposal) ? { task: true } : {}),
@@ -284,6 +340,7 @@ function expireProposal(proposal, now = Date.now()) {
   for (const item of proposal.accessItems ?? []) {
     if (item.state === 'pending') item.state = 'expired'
   }
+  scrubSaveDrafts(proposal.accessItems)
   proposal.status = 'expired'
   proposal.settledAt = now
   touch(proposal)
@@ -301,8 +358,14 @@ function snapshotProposal(proposal) {
     expiresAt: proposal.expiresAt,
     settledAt: proposal.settledAt,
     hasSettledAt: Object.hasOwn(proposal, 'settledAt'),
+    riskKeys: Array.isArray(proposal.riskKeys) ? [...proposal.riskKeys] : undefined,
+    riskNote: proposal.riskNote,
     accessItems: Array.isArray(proposal.accessItems)
-      ? proposal.accessItems.map(item => ({ ...item, ...(Array.isArray(item?.identity) ? { identity: [...item.identity] } : {}) }))
+      ? proposal.accessItems.map(item => ({
+        ...item,
+        ...(Array.isArray(item?.identity) ? { identity: [...item.identity] } : {}),
+        ...(item?.saveDraft !== undefined ? { saveDraft: structuredClone(item.saveDraft) } : {}),
+      }))
       : undefined,
   }
 }
@@ -317,6 +380,10 @@ function restoreProposal(proposal, snapshot) {
   else proposal.expiresAt = snapshot.expiresAt
   if (snapshot.hasSettledAt) proposal.settledAt = snapshot.settledAt
   else delete proposal.settledAt
+  if (snapshot.riskKeys === undefined) delete proposal.riskKeys
+  else proposal.riskKeys = snapshot.riskKeys
+  if (snapshot.riskNote === undefined) delete proposal.riskNote
+  else proposal.riskNote = snapshot.riskNote
   if (snapshot.accessItems === undefined) delete proposal.accessItems
   else proposal.accessItems = snapshot.accessItems
 }
@@ -369,10 +436,7 @@ export function publicAccessProposalLive(proposal, now = Date.now()) {
       status: 'expired',
       accessItems: (proposal.accessItems ?? []).map(item => (item.state === 'pending' ? { ...item, state: 'expired' } : item)),
     }
-    const out = publicAccessProposal(lazy)
-    // An expired card can always be reopened (its pending items just expired).
-    out.canReopen = true
-    return out
+    return publicAccessProposal(lazy)
   }
   return publicAccessProposal(proposal)
 }
@@ -395,7 +459,7 @@ export function publicProposalsView(state, publicizeLegacy, now = Date.now()) {
   ]))
 }
 
-function blockedCards(state, botId, missing, botName, requestedBy, sessionId) {
+function blockedCards(state, botId, missing, botName, requestedBy, sessionId, saveEntries = []) {
   for (const list of Object.values(proposalMapOf(state))) {
     if (!Array.isArray(list)) continue
     for (const proposal of list) {
@@ -408,15 +472,31 @@ function blockedCards(state, botId, missing, botName, requestedBy, sessionId) {
       const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
       const settledPartially = proposal.status === 'partially_approved' && !hasPendingItems(proposal)
       if (status !== 'rejected' && status !== 'expired' && !settledPartially) continue
-      const settledIds = items
-        .filter(item => status === 'expired' ? (item.state === 'rejected' || item.state === 'pending' || item.state === 'expired') : item.state === 'rejected')
-        .map(item => item.capability)
-      if (settledIds.length === 0 || !sameSet(settledIds, missing)) continue
-      return {
-        ok: false,
-        message: status === 'rejected'
-          ? `The user already rejected this request for ${botName}. Do not ask again automatically; wait for the user to reopen the card or ask differently with the user.`
-          : `This request for ${botName} is no longer pending (${status}). Do not ask again automatically; wait for the user to reopen the card.`,
+      if (missing.length > 0 && saveEntries.length === 0) {
+        const settledIds = items
+          .filter(item => status === 'expired' ? (item.state === 'rejected' || item.state === 'pending' || item.state === 'expired') : item.state === 'rejected')
+          .map(item => item.capability)
+        if (settledIds.length === 0 || !sameSet(settledIds, missing)) continue
+        return {
+          ok: false,
+          message: status === 'rejected'
+            ? `The user already rejected this request for ${botName}. Do not ask again automatically; wait for the user to reopen the card or ask differently with the user.`
+            : `This request for ${botName} is no longer pending (${status}). Do not ask again automatically; wait for the user to reopen the card.`,
+        }
+      }
+      if (saveEntries.length > 0) {
+        const settledSave = items.filter(item => (status === 'expired' ? (item.state === 'rejected' || item.state === 'pending' || item.state === 'expired') : item.state === 'rejected')
+          && parseSharedSaveId(item.capability))
+        const match = saveEntries.length === settledSave.length && saveEntries.every(entry =>
+          settledSave.some(item => item.capability === entry.capability && item.identity === entry.validated.identity))
+        if (match && missing.length === 0) {
+          return {
+            ok: false,
+            message: status === 'rejected'
+              ? `The user already rejected this capability change for ${botName}. Do not ask again automatically unless you change the definition.`
+              : `This capability change for ${botName} is no longer pending (${status}). Do not ask again automatically.`,
+          }
+        }
       }
     }
   }
@@ -450,31 +530,98 @@ export async function proposeAccessApproval(rt, input) {
   const target = input.target
   const requestedBy = input.requestedBy
   const sessionId = input.sessionId
+  const sharedModes = input.sharedModes instanceof Map ? input.sharedModes : new Map()
+  const rawSaveItems = Array.isArray(input.saveItems) ? input.saveItems : []
   const wanted = [...new Set((input.requested ?? []).map(item => (typeof item === 'string' ? item.trim() : '')))]
-  if (wanted.length === 0) return { ok: false, message: 'Could not propose config change: name at least one capability to request in changes.dshAccess.selected.' }
+  if (wanted.length === 0 && rawSaveItems.length === 0) {
+    return { ok: false, message: 'Could not propose config change: name at least one capability to request.' }
+  }
+  const dshWanted = []
+  const sharedWanted = []
+  const unknownWanted = []
+  for (const id of wanted) {
+    if (parseGrantId(id)) dshWanted.push(id)
+    else if (parseSharedCapabilityId(id)) sharedWanted.push(id)
+    else unknownWanted.push(id)
+  }
+  if (unknownWanted.length > 0) {
+    return { ok: false, message: `Could not propose config change: unsupported capability id(s): ${unknownWanted.join(', ')}.` }
+  }
   // New requests only list the difference: IDs already effectively selected or inherited
   // from the team allowlist (when not denied for this Bot) need no request.
   const current = currentSelected(target)
   const globalSet = new Set(globalToolIds(rt))
-  const missing = wanted.filter(id => !current.includes(id) && !(globalSet.has(id) && !deniedByAccess(rt, target, id)))
-  if (missing.length === 0) {
-    return { ok: false, message: `Could not propose config change: ${target.name} already has these exact DSH selections; nothing new to request.` }
-  }
+  const dshMissing = dshWanted.filter(id => !current.includes(id) && !(globalSet.has(id) && !deniedByAccess(rt, target, id)))
   const rejectedReasons = []
-  for (const id of missing) {
+  for (const id of dshMissing) {
     const reason = ineligibleReason(rt, target, id)
     if (reason !== undefined) rejectedReasons.push(reason)
   }
   if (rejectedReasons.length > 0) return { ok: false, message: `Could not propose config change: ${rejectedReasons.join(' ')}` }
+
+  // Validate shared capability use items via `rt.sharedCapabilityMeta`.
+  const sharedMissing = []
+  const sharedMetas = new Map()
+  for (const id of sharedWanted) {
+    const meta = rt.sharedCapabilityMeta?.(id, { targetBot: target, mode: sharedModes.get(id) ?? 'always' })
+    if (!meta) {
+      const parsed = parseSharedCapabilityId(id)
+      return { ok: false, message: `No capability named ${parsed?.name ?? id}.` }
+    }
+    if (meta.blocked) {
+      return { ok: false, message: `${meta.item.name} is disabled or denied for ${target.name} and cannot be requested.` }
+    }
+    if (!meta.alreadyReady) {
+      sharedMissing.push(id)
+      sharedMetas.set(id, meta)
+    }
+  }
+
+  // Validate shared capability save items (does NOT consume one-time secret-ref handles).
+  const saveEntries = []
+  for (const rawEntry of rawSaveItems) {
+    if (typeof rt.validateSharedCapabilitySave !== 'function') {
+      return { ok: false, message: 'Shared capability management is unavailable on this host.' }
+    }
+    let validated
+    try {
+      validated = await rt.validateSharedCapabilitySave(rawEntry.body, {
+        botId: rawEntry.requestedBy ?? requestedBy,
+        targetBotId: target.id,
+        attach: rawEntry.attach === true,
+        mode: rawEntry.mode ?? 'always',
+      })
+    } catch (error) {
+      return { ok: false, message: error.message }
+    }
+    const capability = rawEntry.capability ?? sharedSaveId(validated.item.kind, validated.item.name)
+    if (!capability) return { ok: false, message: 'Invalid capability name.' }
+    saveEntries.push({
+      capability,
+      validated,
+      attach: rawEntry.attach === true,
+      mode: rawEntry.mode === 'catalog' ? 'catalog' : 'always',
+      requestedBy: rawEntry.requestedBy ?? requestedBy,
+      body: rawEntry.body,
+    })
+  }
+
+  const missing = [...dshMissing, ...sharedMissing]
+  if (missing.length === 0 && saveEntries.length === 0) {
+    const detail = sharedWanted.length === 0 && rawSaveItems.length === 0
+      ? 'already has these exact DSH selections'
+      : 'already has these capabilities enabled and authorized'
+    return { ok: false, message: `Could not propose config change: ${target.name} ${detail}; nothing new to request.` }
+  }
   const ownerBotId = input.ownerBotId && rt.botOf?.(input.ownerBotId) !== undefined ? input.ownerBotId : requestedBy
   // A settled (rejected/expired) card that already covers this exact set blocks automatic
   // re-prompting (the user must reopen it). Checked before persisted lazy expiry so a
   // refused request has no side effect on other cards.
-  const blockedNow = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId)
+  const blockedNow = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId, saveEntries)
   if (blockedNow !== undefined) return blockedNow
-  // Validate each added ID is grantable and currently live on this host.
+  // Validate each added DSH ID is grantable and currently live on this host.
   const identities = new Map()
-  for (const id of missing) {
+  for (const id of dshMissing) {
     const identity = itemIdentity(rt, id)
     if (identity === undefined) {
       return { ok: false, message: `Could not propose config change: the source or scope of ${id} cannot be verified right now.` }
@@ -485,16 +632,18 @@ export async function proposeAccessApproval(rt, input) {
     identities.set(id, identity)
   }
   const reason = String(input.reason ?? '').trim().slice(0, 500)
-  return withBotLockNs(rt, target.id, () => proposeAccessApprovalLocked(rt, { ...input, target, requestedBy, sessionId, wanted, missing, identities, ownerBotId, reason }))
+  return withBotLockNs(rt, target.id, () => proposeAccessApprovalLocked(rt, {
+    ...input, target, requestedBy, sessionId, wanted, dshMissing, sharedMissing, sharedMetas, saveEntries, missing, identities, ownerBotId, reason,
+  }))
 }
 
-async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId, missing, identities, ownerBotId, reason, callId, taskId, onCreate, callDelta }) {
+async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId, dshMissing, sharedMissing, sharedMetas, saveEntries, missing, identities, ownerBotId, reason, callId, taskId, onCreate, callDelta }) {
   const state = rt.state
   await rt.load()
   // Re-check settled-card blocking after taking the lock (another request may have settled a
   // card meanwhile); this runs before persisting any lazy expiry, so refused requests have
   // no side effects.
-  const blockedInLock = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId)
+  const blockedInLock = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId, saveEntries)
   if (blockedInLock !== undefined) return blockedInLock
   // Expiry is evaluated lazily before any merge check (so an expired card never absorbs
   // a new request and the user must reopen it). Persist the expiry first; a failed save
@@ -530,10 +679,35 @@ async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId,
     && proposal.requestedBy === requestedBy && proposal.sessionId === sessionId)
   if (sameSession !== undefined && cardRevision(sameSession) === revisionOf(target)) {
     snap(sameSession)
-    const existingIds = (sameSession.accessItems ?? []).map(item => item.capability)
-    const toAdd = missing.filter(id => !existingIds.includes(id) && !(sameSession.accessItems ?? []).some(item => item.state === 'pending' && item.capability === id))
-    const stillPending = (sameSession.accessItems ?? []).some(item => item.state === 'pending')
-    if (toAdd.length === 0 && stillPending) {
+    const existingItems = sameSession.accessItems ?? []
+    const existingIds = existingItems.map(item => item.capability)
+    const toAddDsh = dshMissing.filter(id => !existingIds.includes(id) && !existingItems.some(item => item.state === 'pending' && item.capability === id))
+    const toAddShared = sharedMissing.filter(id => !existingIds.includes(id) && !existingItems.some(item => item.state === 'pending' && item.capability === id))
+    let updatedSave = false
+    const toAddSave = []
+    for (const entry of saveEntries) {
+      const existingPendingSave = existingItems.find(item => item.state === 'pending' && item.capability === entry.capability)
+      if (existingPendingSave) {
+        if (existingPendingSave.identity !== entry.validated.identity) {
+          existingPendingSave.source = entry.validated.preview.source
+          existingPendingSave.scope = entry.validated.preview.scope
+          existingPendingSave.identity = entry.validated.identity
+          existingPendingSave.attach = entry.attach
+          existingPendingSave.mode = entry.mode
+          existingPendingSave.saveDraft = {
+            body: structuredClone(entry.body),
+            attach: entry.attach,
+            mode: entry.mode,
+            requestedBy: entry.requestedBy,
+          }
+          updatedSave = true
+        }
+      } else {
+        toAddSave.push(entry)
+      }
+    }
+    const stillPending = existingItems.some(item => item.state === 'pending')
+    if (toAddDsh.length === 0 && toAddShared.length === 0 && toAddSave.length === 0 && !updatedSave && stillPending) {
       if (reason !== '' && sameSession.reason !== reason) {
         sameSession.reason = reason
         touch(sameSession)
@@ -541,17 +715,28 @@ async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId,
       }
       return { ok: true, proposal: sameSession, merged: true, message: `The config change proposal for ${target.name} is already on screen awaiting user approval. No settings have been changed yet.` }
     }
-    if (toAdd.length > 0) {
-      for (const id of toAdd) {
+    if (toAddDsh.length > 0 || toAddShared.length > 0 || toAddSave.length > 0 || updatedSave) {
+      for (const id of toAddDsh) {
         const item = makeItem(rt, id, 'pending')
         item.identity = identities.get(id)
         sameSession.accessItems.push(item)
       }
+      for (const id of toAddShared) {
+        sameSession.accessItems.push(makeSharedUseItem(sharedMetas.get(id)))
+      }
+      for (const entry of toAddSave) {
+        sameSession.accessItems.push(makeSharedSaveItem(entry))
+      }
+      const nextRiskKeys = riskKeysForItems(sameSession.accessItems)
+      sameSession.riskKeys = nextRiskKeys
+      sameSession.riskNote = nextRiskKeys.join(' ')
+      if (reason !== '') sameSession.reason = reason
       touch(sameSession)
       await saveOrRollback()
       return { ok: true, proposal: sameSession, merged: true, message: `The config change proposal for ${target.name} is already on screen awaiting user approval. No settings have been changed yet.` }
     }
     // Everything on that card was already granted: settle it and continue to a fresh card.
+    scrubSaveDrafts(sameSession.accessItems)
     sameSession.status = 'approved'
     sameSession.settledAt = Date.now()
     touch(sameSession)
@@ -562,14 +747,24 @@ async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId,
     // card from the live state that asks only the new difference.
     snap(sameSession)
     for (const item of sameSession.accessItems ?? []) if (item.state === 'pending') item.state = 'expired'
+    scrubSaveDrafts(sameSession.accessItems)
     sameSession.status = 'cancelled'
     sameSession.settledAt = Date.now()
     touch(sameSession)
     await saveOrRollback()
   }
   const now = Date.now()
-  const items = missing.map(id => makeItem(rt, id, 'pending'))
+  const items = [
+    ...dshMissing.map(id => {
+      const item = makeItem(rt, id, 'pending')
+      item.identity = identities.get(id)
+      return item
+    }),
+    ...sharedMissing.map(id => makeSharedUseItem(sharedMetas.get(id))),
+    ...saveEntries.map(entry => makeSharedSaveItem(entry)),
+  ]
   const snapshotSelected = currentSelected(target)
+  const riskKeys = riskKeysForItems(items)
   const proposal = {
     id: randomUUID(),
     kind: CARD_KIND_ACCESS,
@@ -587,12 +782,11 @@ async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId,
     revision: revisionOf(target),
     expiresAt: now + ACCESS_CARD_TTL_MS,
     changes: [{ key: 'dshAccess', before: snapshotSelected, after: snapshotSelected }],
-    riskKeys: ['Updates DSH tool, skill, and plugin access restrictions.'],
-    riskNote: 'Updates DSH tool, skill, and plugin access restrictions.',
+    riskKeys,
+    riskNote: riskKeys.join(' '),
     reason,
     createdAt: now,
   }
-  for (const item of items) item.identity = identities.get(item.capability)
   storeProposal(state, ownerBotId, proposal)
   created = proposal
   try {
@@ -618,13 +812,16 @@ function pendingCapabilities(proposal) {
   return pendingItemsOf(proposal).map(item => item.capability)
 }
 
-function buildAnswerText({ approve, accepted, rejected, remaining, targetName }) {
+function buildAnswerText({ approve, accepted, rejected, remaining, targetName, grantedTools = [], grantedSkills = [], mountErrors = [] }) {
   if (!approve) {
     if (remaining.length > 0) return `The user rejected some requested permissions (${rejected.join(', ')}) for ${targetName}. Still pending on the card: ${remaining.join(', ')}.`
     if (accepted.length > 0) return `The user rejected (${rejected.join(', ')}) for ${targetName}. Already approved on this card: ${accepted.join(', ')}. Do not ask again for the rejected items automatically.`
     return `The user rejected the requested permissions (${rejected.join(', ')}) for ${targetName}. No access was granted. Do not ask again automatically; the user can reopen the request.`
   }
   const parts = [`The user approved and applied the requested permissions (${accepted.join(', ')}) for ${targetName}.`]
+  if (grantedTools.length > 0) parts.push(`Ready tools: ${grantedTools.join(', ')}.`)
+  if (grantedSkills.length > 0) parts.push(`Ready skills: ${grantedSkills.join(', ')}.`)
+  if (mountErrors.length > 0) parts.push(`Mount errors: ${mountErrors.join('; ')}.`)
   if (remaining.length > 0) parts.push(`Still waiting on the card: ${remaining.join(', ')}.`)
   if (rejected.length > 0) parts.push(`Not approved: ${rejected.join(', ')}.`)
   parts.push('Continue the pending task if you were waiting on this approval.')
@@ -748,9 +945,42 @@ function itemIdentity(rt, capability) {
 }
 
 async function verifyApprovalItems(rt, proposal, decided) {
+  const targetBot = rt.botOf(proposal.botId)
   for (const item of decided) {
     if (item.sourceUnavailable === true) throw fail(`The source or scope of ${item.capability} cannot be verified; it cannot be approved.`, 'bot/forbidden', 403)
-    const reason = ineligibleReason(rt, rt.botOf(proposal.botId), item.capability)
+    if (parseSharedSaveId(item.capability)) {
+      if (!item.saveDraft?.body) {
+        throw fail(`The draft for ${item.capability} is no longer available; ask the Bot to propose it again.`, 'bot/stale', 409)
+      }
+      if (typeof rt.validateSharedCapabilitySave !== 'function') {
+        throw fail('Shared capability management is unavailable on this host.', 'bot/forbidden', 403)
+      }
+      let validated
+      try {
+        validated = await rt.validateSharedCapabilitySave(item.saveDraft.body, {
+          botId: item.saveDraft.requestedBy ?? proposal.requestedBy,
+          targetBotId: proposal.botId,
+          attach: item.saveDraft.attach === true,
+          mode: item.saveDraft.mode ?? 'always',
+        })
+      } catch (error) {
+        throw fail(error.message, 'bot/forbidden', 403)
+      }
+      if (item.identity !== undefined && validated.identity !== item.identity) {
+        throw fail(`${item.capability} changed since the card was shown; it cannot be approved with the old card.`, 'bot/stale', 409)
+      }
+      continue
+    }
+    if (parseSharedCapabilityId(item.capability)) {
+      const meta = rt.sharedCapabilityMeta?.(item.capability, { targetBot, mode: item.mode ?? 'always' })
+      if (!meta) throw fail(`${item.capability} is no longer available on this host; it cannot be approved.`, 'bot/forbidden', 403)
+      if (meta.blocked) throw fail(`${meta.item.name} is disabled or denied for this Bot; it cannot be approved.`, 'bot/forbidden', 403)
+      if (item.identity !== undefined && meta.identity !== item.identity) {
+        throw fail(`The source or scope of ${item.capability} changed since the card was shown; it cannot be approved with the old card.`, 'bot/stale', 409)
+      }
+      continue
+    }
+    const reason = ineligibleReason(rt, targetBot, item.capability)
     if (reason !== undefined) throw fail(`${reason} It cannot be approved through this card.`, 'bot/forbidden', 403)
     const identity = itemIdentity(rt, item.capability)
     const identityMatches = item.identity === undefined
@@ -783,6 +1013,9 @@ export async function answerProposal(rt, { body, answerLegacy }) {
       }
     }
     return answerLegacy({ ownerBotId, proposal, body })
+  }
+  if (body?.channel !== undefined && body.channel !== 'desktop' && body.channel !== 'local') {
+    throw fail('Permission approvals can only be decided locally on the desktop.', 'bot/refused', 403)
   }
   const lockBotId = proposal.botId
   const rejectExpired = async (live) => {
@@ -827,15 +1060,20 @@ export async function answerProposal(rt, { body, answerLegacy }) {
     if (decided.some(item => item.state !== 'pending')) {
       throw fail('Some selected items were already decided. Reload the card and try again.', 'bot/stale', 409)
     }
-    // The card's view of the Bot's access must still match the live Bot: never
-    // overwrite a later revoke or a concurrent decision, only approve the delta.
-    if (cardRevision(live) !== revisionOf(target)) {
+    const dshDecided = decided.filter(item => Boolean(parseGrantId(item.capability)))
+    const sharedUseDecided = decided.filter(item => Boolean(parseSharedCapabilityId(item.capability)))
+    const sharedSaveDecided = decided.filter(item => Boolean(parseSharedSaveId(item.capability)))
+    // The card's view of the Bot's access must still match the live Bot whenever any
+    // DSH selection is present: never overwrite a later revoke or a concurrent decision.
+    const cardHasDsh = items.some(item => Boolean(parseGrantId(item.capability)))
+    if (cardHasDsh && cardRevision(live) !== revisionOf(target)) {
       throw fail('DSH access changed since this card was shown; reload and review it again.', 'bot/stale', 409)
     }
     if (body.approve !== true) {
       const before = snapshotProposal(live)
       try {
         for (const item of decided) item.state = 'rejected'
+        scrubSaveDrafts(items)
         const remaining = items.filter(item => item.state === 'pending')
         const approved = items.filter(item => item.state === 'approved')
         if (remaining.length > 0) live.status = 'partially_approved'
@@ -870,13 +1108,49 @@ export async function answerProposal(rt, { body, answerLegacy }) {
     await verifyApprovalItems(rt, live, decided)
     const acceptCaps = decided.map(item => item.capability)
     const before = snapshotProposal(live)
-    // The Bot update commits the access delta first (updateBotUnlocked persists it). If the
-    // card settlement save below fails, the committed Bot access is rolled back by
-    // reverting this exact delta with a revision CAS — never leaving a partially applied
-    // decision (access granted but card pending, or access reverted with card approved).
-    const { added } = await applyDelta(rt, live, target, acceptCaps)
+    // Apply DSH delta first (with revision CAS), then shared save/use delta (with
+    // synchronous mount + extensionGrants snapshot). If settling the card fails,
+    // revert both exact deltas so no partial decision is left behind.
+    let dshAdded = []
+    if (dshDecided.length > 0) {
+      const dshResult = await applyDelta(rt, live, target, dshDecided.map(item => item.capability))
+      dshAdded = dshResult.added
+    }
+    let sharedResult
+    if (sharedSaveDecided.length > 0 || sharedUseDecided.length > 0) {
+      const lease = rt.teamWriteLease?.()
+      if (lease !== undefined && typeof rt.assertTeamWriteLease === 'function') {
+        rt.assertTeamWriteLease(lease, 'access-proposal-apply')
+      }
+      try {
+        sharedResult = await rt.applyApprovedSharedDelta({
+          targetBotId: target.id,
+          sessionId: live.sessionId,
+          requestedBy: live.requestedBy,
+          saveItems: sharedSaveDecided,
+          useItems: sharedUseDecided,
+        })
+      } catch (error) {
+        if (dshAdded.length > 0) {
+          const stillSelected = currentSelected(target)
+          const toRevert = dshAdded.filter(id => stillSelected.includes(id))
+          if (toRevert.length > 0) {
+            try {
+              await updateBotFn(rt)(target.id, {
+                dshAccess: accessWithSelected(target, stillSelected.filter(id => !toRevert.includes(id))),
+                dshAccessExpectedRevision: revisionOf(target),
+              })
+            } catch (revertError) {
+              rt.warn?.('ds-bot: access approval rollback failed for %s: %s', target.id, revertError?.message ?? revertError)
+            }
+          }
+        }
+        throw error
+      }
+    }
     try {
       for (const item of decided) item.state = 'approved'
+      scrubSaveDrafts(items)
       live.revision = revisionOf(target)
       const remaining = items.filter(item => item.state === 'pending')
       const approved = items.filter(item => item.state === 'approved')
@@ -888,18 +1162,25 @@ export async function answerProposal(rt, { body, answerLegacy }) {
     } catch (error) {
       restoreProposal(live, before)
       // Revert only the exact IDs this decision added (approved items before this answer stay).
-      const stillSelected = currentSelected(target)
-      const toRevert = added.filter(id => stillSelected.includes(id))
-      if (toRevert.length > 0) {
-        const reverted = stillSelected.filter(id => !toRevert.includes(id))
-        try {
-          await updateBotFn(rt)(target.id, {
-            dshAccess: accessWithSelected(target, reverted),
-            dshAccessExpectedRevision: revisionOf(target),
-          })
-        } catch (revertError) {
-          rt.warn?.('ds-bot: access approval rollback failed for %s: %s', target.id, revertError?.message ?? revertError)
+      if (dshAdded.length > 0) {
+        const stillSelected = currentSelected(target)
+        const toRevert = dshAdded.filter(id => stillSelected.includes(id))
+        if (toRevert.length > 0) {
+          const reverted = stillSelected.filter(id => !toRevert.includes(id))
+          try {
+            await updateBotFn(rt)(target.id, {
+              dshAccess: accessWithSelected(target, reverted),
+              dshAccessExpectedRevision: revisionOf(target),
+            })
+          } catch (revertError) {
+            rt.warn?.('ds-bot: access approval rollback failed for %s: %s', target.id, revertError?.message ?? revertError)
+          }
         }
+      }
+      if (typeof sharedResult?.rollback === 'function') {
+        await sharedResult.rollback().catch((revertError) => {
+          rt.warn?.('ds-bot: shared capability approval rollback failed for %s: %s', target.id, revertError?.message ?? revertError)
+        })
       }
       throw error
     }
@@ -911,6 +1192,9 @@ export async function answerProposal(rt, { body, answerLegacy }) {
       rejected: rejected.map(item => item.capability),
       remaining: remaining.map(item => item.capability),
       targetName: target.name ?? target.id,
+      grantedTools: sharedResult?.grantedTools ?? [],
+      grantedSkills: sharedResult?.grantedSkills ?? [],
+      mountErrors: sharedResult?.mountErrors ?? [],
     })
     notifyRequester(rt, { proposal: live, ownerBotId, text, remainingCount: remaining.length, approve: true })
     return {
@@ -918,6 +1202,9 @@ export async function answerProposal(rt, { body, answerLegacy }) {
       alreadySettled: false,
       applied: true,
       accepted: acceptCaps,
+      ...(sharedResult?.grantedTools?.length ? { grantedTools: sharedResult.grantedTools } : {}),
+      ...(sharedResult?.grantedSkills?.length ? { grantedSkills: sharedResult.grantedSkills } : {}),
+      ...(sharedResult?.mountErrors?.length ? { mountErrors: sharedResult.mountErrors } : {}),
       ...(remaining.length > 0 ? { remaining: remaining.map(item => item.capability) } : {}),
       ...(rejected.length > 0 ? { rejected: rejected.map(item => item.capability) } : {}),
     }
@@ -965,6 +1252,26 @@ async function reopenLocked(rt, { live, target }) {
   const reopened = []
   for (const item of items) {
     if (item.state !== 'rejected' && item.state !== 'expired') continue
+    if (parseSharedSaveId(item.capability)) continue
+    if (parseSharedCapabilityId(item.capability)) {
+      const meta = rt.sharedCapabilityMeta?.(item.capability, { targetBot: target, mode: item.mode ?? 'always' })
+      if (meta?.alreadyReady) {
+        item.state = 'approved'
+        continue
+      }
+      item.state = 'pending'
+      if (!meta || meta.blocked) {
+        item.sourceUnavailable = true
+      } else {
+        delete item.sourceUnavailable
+        item.identity = meta.identity
+        item.source = meta.preview.source
+        item.scope = meta.preview.scope
+        item.mode = meta.effectiveMode
+      }
+      reopened.push(item.capability)
+      continue
+    }
     if (current.includes(item.capability)) {
       // Already granted since: it drops out of the reopened request.
       item.state = 'approved'

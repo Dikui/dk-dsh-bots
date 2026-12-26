@@ -61,13 +61,14 @@ import { resolveViewInput, showViewDescription, showViewParameters, viewCardText
 import { BUILTIN_PACKS, install as installBuiltinPacks } from './builtin-packs.js'
 import { serviceOf } from './services.js'
 import { deniedByAccess, publicAccessProposal, proposeAccessApproval } from './grant-approvals.js'
+import { parseSharedCapabilityId, sharedCapabilityId, sharedSaveId } from './grant-id.js'
 import { parseGrantId } from './grant-records.js'
 import { executionBoundaryRefusal, isExecutionCandidate } from './execution-boundary.js'
 
 export const output = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] }
 export const GROUP_REF = { type: 'string', required: true, description: 'Exact group chat name from list_bots' }
 
-export const CONFIG_PROPOSAL_KEYS = new Set(['permission', 'workDir', 'extraDirs', 'dshAccess', 'secrets'])
+export const CONFIG_PROPOSAL_KEYS = new Set(['permission', 'workDir', 'extraDirs', 'dshAccess', 'secrets', 'capabilities'])
 const CONFIG_PROPOSAL_TOP_KEYS = new Set(['bot', 'reason', 'changes'])
 const CONFIG_PROPOSAL_SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
 const CONFIG_PROPOSAL_SETTLED_KEEP = 50
@@ -2502,9 +2503,96 @@ export function install(rt) {
     },
   }))
 
+  const resolveProposalScope = (exec, toolLabel) => {
+    const sessionId = exec.agent?.id
+    if (rt.externalPastOwners?.has?.(sessionId) === true) {
+      return { error: 'This external session segment is archived and cannot propose config changes.' }
+    }
+    const extOwner = rt.externalOwners?.get?.(sessionId)
+    if (extOwner !== undefined && extOwner.role !== 'root') {
+      return { error: 'Sub-delegated external sessions cannot show config approval cards directly. Report back to your parent session.' }
+    }
+    const taskOwner = rt.taskOwners?.get?.(sessionId)
+    if (taskOwner?.roomId !== undefined) {
+      return { error: 'Group background tasks cannot show config approval cards directly. Report back to your own chat so it can call propose_bot_config for the user.' }
+    }
+    if (rt.groupOwners.get(sessionId) !== undefined) {
+      return { error: 'Config approval cards only work in your own chat.' }
+    }
+    if (!extOwner && !rt.chatOwners.has(sessionId)) {
+      return { error: `Only Bots on the team can use ${toolLabel}.` }
+    }
+    const self = rt.selfOf(sessionId)
+    const caller = (taskOwner !== undefined ? rt.botOf(taskOwner.botId) : undefined) ?? rt.botOf(self)
+    if (caller === undefined) return { error: `Only Bots on the team can use ${toolLabel}.` }
+    const readOnly = rt.readOnly?.()
+    if (readOnly !== undefined) return { error: `No card can be shown now. ${readOnly}` }
+    return { sessionId, self, caller, extOwner, taskOwner }
+  }
+
+  const buildExternalProposalBridge = (exec, caller, target, sessionId, extOwner) => {
+    const extCtx = extOwner !== undefined ? executionContextOf(exec) : undefined
+    const extRootWork = extCtx?.rootWorkId && hasCoordDb() ? rt.coordDb.getWork?.(extCtx.rootWorkId) : undefined
+    const extRunId = extRootWork?.externalRunId ?? extRootWork?.external_run_id ?? rt.state?.externalSessions?.[extCtx?.threadId]?.runId ?? null
+    const externalMeta = extCtx !== undefined
+      ? {
+          runId: extRunId,
+          rootWorkId: extCtx.rootWorkId,
+          workId: extCtx.workId ?? extCtx.rootWorkId,
+          threadId: extCtx.threadId,
+          sessionEpoch: extCtx.sessionEpoch,
+          logicalAddress: extCtx.logicalAddress,
+          externalContext: {
+            runId: extRunId,
+            rootWorkId: extCtx.rootWorkId,
+            rootBotId: extRootWork?.botId ?? caller.id,
+            callerName: extCtx.callerId ?? '',
+            threadId: extCtx.threadId,
+            threadKey: extCtx.threadKey ?? '',
+            isSubDelegation: false,
+          },
+        }
+      : undefined
+    if (extCtx !== undefined && (!writableCoordDb() || !extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true)) {
+      return { error: 'Could not propose config change: this external run is stopping or coordination storage is unavailable.' }
+    }
+    const ensureExternalConfigWait = (waitProposalId, createdAt) => {
+      if (extCtx === undefined || !writableCoordDb()) return
+      const waitId = `wt_cfg_${waitProposalId}`
+      if (rt.coordDb.getWait?.(waitId)) return
+      rt.coordDb.addWait({
+        waitId,
+        workId: extCtx.workId ?? extCtx.rootWorkId,
+        kind: 'approval',
+        targetId: `config_proposal:${waitProposalId}`,
+        required: true,
+        meta: {
+          kind: 'config_proposal',
+          proposalId: waitProposalId,
+          botId: target.id,
+          requestedBy: caller.id,
+          sessionId,
+          sessionEpoch: extCtx.sessionEpoch,
+          runId: extRunId,
+          rootWorkId: extCtx.rootWorkId,
+          workId: extCtx.workId ?? extCtx.rootWorkId,
+          threadId: extCtx.threadId,
+          logicalAddress: extCtx.logicalAddress,
+          externalContext: externalMeta.externalContext,
+          decision: null,
+          targetRevision: rt.state?.revision ?? 0,
+          applyProgress: 'pending',
+          at: createdAt,
+        },
+      })
+      notifyExternalTransition(extCtx.rootWorkId)
+    }
+    return { externalMeta, ensureExternalConfigWait }
+  }
+
   rt.teamTools.push(defineTool({
     name: 'propose_bot_config',
-    description: 'Propose high-risk configuration changes (permission, workDir, extraDirs, dshAccess, or secrets access) for user approval on an inline confirmation card. Never modifies settings directly: BOTH Normal and Main Bots must wait for the user to approve the card.',
+    description: 'Propose high-risk configuration or capability changes (permission, workDir, extraDirs, dshAccess, capabilities, or secrets access) for user approval on an inline confirmation card. Never modifies settings directly: BOTH Normal and Main Bots must wait for the user to approve the card.',
     parameters: {
       bot: { type: 'string', description: 'Current name or id of the target Bot; leave out to propose changes for yourself (Main Bot only for other Bots)' },
       reason: { type: 'string', required: true, description: 'Short explanation of why these configuration changes are needed' },
@@ -2527,10 +2615,15 @@ export function install(rt) {
               selected: {
                 type: 'array',
                 items: { type: 'string' },
-                description: 'Explicit per-item DSH allowlist using canonical IDs from list_capabilities (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>, or dsh:mcp:<server>:<runtimeToolName>). Pass the full list including any existing selected IDs you want to keep.',
+                description: 'Explicit per-item allowlist using canonical IDs from list_capabilities (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>, dsh:mcp:<server>:<runtimeToolName>, or shared:mcp|skill|pack:<name>). Pass the full list including any existing selected IDs you want to keep.',
               },
             },
             description: 'DSH tool/skill/plugin access policy (mode, skills, deny, allow, selected). For Bots using explicit selection, pass mode: "restrict" and the full selected array.',
+          },
+          capabilities: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Shared team capability IDs from list_capabilities (shared:mcp:<name>, shared:skill:<name>, shared:pack:<name>) to approve, attach, mount, and authorize in the same approval card.',
           },
           secrets: {
             type: 'object',
@@ -2547,36 +2640,14 @@ export function install(rt) {
     output,
     async execute(args, exec) {
       await rt.load()
-      const sessionId = exec.agent?.id
-      if (rt.externalPastOwners?.has?.(sessionId) === true) {
-        return 'This external session segment is archived and cannot propose config changes.'
-      }
-      const extOwner = rt.externalOwners?.get?.(sessionId)
-      if (extOwner !== undefined && extOwner.role !== 'root') {
-        return 'Sub-delegated external sessions cannot show config approval cards directly. Report back to your parent session.'
-      }
-      const taskOwner = rt.taskOwners?.get?.(sessionId)
-      if (taskOwner?.roomId !== undefined) {
-        return 'Group background tasks cannot show config approval cards directly. Report back to your own chat so it can call propose_bot_config for the user.'
-      }
-      if (rt.groupOwners.get(sessionId) !== undefined) {
-        return 'Config approval cards only work in your own chat.'
-      }
-      if (!extOwner && !rt.chatOwners.has(sessionId)) {
-        return 'Only Bots on the team can use propose_bot_config.'
-      }
-      // A background task session proposes on behalf of its owning Bot: its access
-      // approvals are delivered to the owning Bot's approval entry.
-      const self = rt.selfOf(sessionId)
-      const caller = (taskOwner !== undefined ? rt.botOf(taskOwner.botId) : undefined) ?? rt.botOf(self)
-      if (caller === undefined) return 'Only Bots on the team can use propose_bot_config.'
+      const scope = resolveProposalScope(exec, 'propose_bot_config')
+      if (scope.error) return scope.error
+      const { sessionId, self, caller, extOwner, taskOwner } = scope
       const target = args?.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
       if (target === undefined) return `No Bot named ${args.bot}.`
       if (target.id !== caller.id && !rt.isMain(self)) {
         return 'Only a Main Bot can propose config changes for another Bot. Leave out bot to propose changes for yourself.'
       }
-      const readOnly = rt.readOnly?.()
-      if (readOnly !== undefined) return `No card can be shown now. ${readOnly}`
       if (!isPlainObject(args)) {
         return 'Could not propose config change: arguments must be an object.'
       }
@@ -2588,15 +2659,15 @@ export function install(rt) {
       if (reason === '') return 'Could not propose config change: provide a short reason for the user.'
       const rawChanges = args?.changes
       if (!isPlainObject(rawChanges)) {
-        return 'Could not propose config change: changes must be an object containing at least one allowed key (permission, workDir, extraDirs, dshAccess, secrets).'
+        return 'Could not propose config change: changes must be an object containing at least one allowed key (permission, workDir, extraDirs, dshAccess, capabilities, secrets).'
       }
       const changeKeys = Object.keys(rawChanges).filter(key => rawChanges[key] !== undefined)
       const unknownKeys = changeKeys.filter(key => !CONFIG_PROPOSAL_KEYS.has(key))
       if (unknownKeys.length > 0) {
-        return `Could not propose config change: unsupported config keys (${unknownKeys.join(', ')}). Allowed keys: permission, workDir, extraDirs, dshAccess, secrets.`
+        return `Could not propose config change: unsupported config keys (${unknownKeys.join(', ')}). Allowed keys: permission, workDir, extraDirs, dshAccess, capabilities, secrets.`
       }
       if (changeKeys.length === 0) {
-        return 'Could not propose config change: specify at least one of permission, workDir, extraDirs, dshAccess, or secrets.'
+        return 'Could not propose config change: specify at least one of permission, workDir, extraDirs, dshAccess, capabilities, or secrets.'
       }
       try {
         const diff = []
@@ -2643,108 +2714,75 @@ export function install(rt) {
             after: cleaned,
           })
         }
-        const extCtx = extOwner !== undefined ? executionContextOf(exec) : undefined
-        const extRootWork = extCtx?.rootWorkId && hasCoordDb() ? rt.coordDb.getWork?.(extCtx.rootWorkId) : undefined
-        const extRunId = extRootWork?.externalRunId ?? extRootWork?.external_run_id ?? rt.state?.externalSessions?.[extCtx?.threadId]?.runId ?? null
-        const externalMeta = extCtx !== undefined
-          ? {
-              runId: extRunId,
-              rootWorkId: extCtx.rootWorkId,
-              workId: extCtx.workId ?? extCtx.rootWorkId,
-              threadId: extCtx.threadId,
-              sessionEpoch: extCtx.sessionEpoch,
-              logicalAddress: extCtx.logicalAddress,
-              externalContext: {
-                runId: extRunId,
-                rootWorkId: extCtx.rootWorkId,
-                rootBotId: extRootWork?.botId ?? caller.id,
-                callerName: extCtx.callerId ?? '',
-                threadId: extCtx.threadId,
-                threadKey: extCtx.threadKey ?? '',
-                isSubDelegation: false,
-              },
+        const bridge = buildExternalProposalBridge(exec, caller, target, sessionId, extOwner)
+        if (bridge.error) return bridge.error
+        const { externalMeta, ensureExternalConfigWait } = bridge
+        // Permission v1: a request that only asks for explicit DSH selections and/or
+        // shared capability IDs becomes a merged, per-item access card.
+        const onlyAccessKeys = changeKeys.every(key => key === 'dshAccess' || key === 'capabilities')
+        if (onlyAccessKeys) {
+          const hasDshKey = Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined
+          const hasCapKey = Object.hasOwn(rawChanges, 'capabilities') && rawChanges.capabilities !== undefined
+          const dshRequested = []
+          const sharedRequested = []
+          if (hasCapKey) {
+            if (!Array.isArray(rawChanges.capabilities) || rawChanges.capabilities.some(item => typeof item !== 'string')) {
+              return 'Could not propose config change: capabilities must be an array of shared capability IDs (shared:mcp:<name>, shared:skill:<name>, shared:pack:<name>).'
             }
-          : undefined
-        if (extCtx !== undefined && (!writableCoordDb() || !extCtx.rootWorkId || rt.coordDb.isExternalRootStoppingOrTerminal?.(extCtx.rootWorkId) === true)) {
-          return 'Could not propose config change: this external run is stopping or coordination storage is unavailable.'
-        }
-        const ensureExternalConfigWait = (waitProposalId, createdAt) => {
-          if (extCtx === undefined || !writableCoordDb()) return
-          const waitId = `wt_cfg_${waitProposalId}`
-          if (rt.coordDb.getWait?.(waitId)) return
-          rt.coordDb.addWait({
-            waitId,
-            workId: extCtx.workId ?? extCtx.rootWorkId,
-            kind: 'approval',
-            targetId: `config_proposal:${waitProposalId}`,
-            required: true,
-            meta: {
-              kind: 'config_proposal',
-              proposalId: waitProposalId,
-              botId: target.id,
-              requestedBy: caller.id,
-              sessionId,
-              sessionEpoch: extCtx.sessionEpoch,
-              runId: extRunId,
-              rootWorkId: extCtx.rootWorkId,
-              workId: extCtx.workId ?? extCtx.rootWorkId,
-              threadId: extCtx.threadId,
-              logicalAddress: extCtx.logicalAddress,
-              externalContext: externalMeta.externalContext,
-              decision: null,
-              targetRevision: rt.state?.revision ?? 0,
-              applyProgress: 'pending',
-              at: createdAt,
-            },
-          })
-          notifyExternalTransition(extCtx.rootWorkId)
-        }
-        // Permission v1: a request that only asks for explicit DSH selections (and adds
-        // only new IDs) becomes a merged, per-item access card. Full legacy dshAccess
-        // rewrites (inherit/null/reset/allow rules) are refused here and by the answer route.
-        if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined && changeKeys.length === 1) {
-          const rawAccess = rawChanges.dshAccess
-          const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
-          const currentSelected = Array.isArray(currentAccess.selected) ? currentAccess.selected : []
-          const shapeOk = isPlainObject(rawAccess) && Object.keys(rawAccess).every(key => key === 'selected' || key === 'mode')
-          if (!shapeOk || (rawAccess.mode !== undefined && rawAccess.mode !== 'restrict') || !Array.isArray(rawAccess.selected)) {
-            return 'Could not propose config change: DSH access changes must request explicit permissions. Pass changes.dshAccess.selected with the canonical IDs you need (mode "restrict"); inheritance or reset cannot be requested.'
+            const badCaps = rawChanges.capabilities.filter(item => !parseSharedCapabilityId(item))
+            if (badCaps.length > 0) {
+              return `Could not propose config change: capabilities must contain canonical shared IDs (shared:mcp:<name>, shared:skill:<name>, shared:pack:<name>). Unsupported: ${badCaps.join(', ')}.`
+            }
+            for (const raw of rawChanges.capabilities) sharedRequested.push(parseSharedCapabilityId(raw).raw)
           }
-          const unknownRequested = rawAccess.selected.filter(item => !parseGrantId(item))
-          if (unknownRequested.length > 0) {
-            return `Could not propose config change: dshAccess.selected must contain exact DSH selections (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>). Unsupported: ${unknownRequested.join(', ')}.`
-          }
-          const mcpToolDefs = hasMcpServerShorthand(rawAccess.selected) ? await readBotToolDefs(rt) : undefined
-          const expandedIds = []
-          const seenExpanded = new Set()
-          for (const raw of rawAccess.selected) {
-            const parsed = parseGrantId(raw)
-            if (parsed.kind === 'mcp' && parsed.tool === undefined) {
-              const expanded = normalizeDshAccess({ mode: 'restrict', selected: [parsed.raw] }, { rt, ...(mcpToolDefs === undefined ? {} : { toolDefs: mcpToolDefs }) }).selected
-              if (!Array.isArray(expanded) || expanded.length === 0) {
-                return `Could not propose config change: MCP server "${parsed.name}" has no live runtime tools available to approve right now.`
+          if (hasDshKey) {
+            const rawAccess = rawChanges.dshAccess
+            const currentAccess = target.dshAccess === undefined ? normalizeDshAccess(undefined) : normalizeDshAccess(target.dshAccess)
+            const currentSelected = Array.isArray(currentAccess.selected) ? currentAccess.selected : []
+            const shapeOk = isPlainObject(rawAccess) && Object.keys(rawAccess).every(key => key === 'selected' || key === 'mode')
+            if (!shapeOk || (rawAccess.mode !== undefined && rawAccess.mode !== 'restrict') || !Array.isArray(rawAccess.selected)) {
+              return 'Could not propose config change: DSH access changes must request explicit permissions. Pass changes.dshAccess.selected with the canonical IDs you need (mode "restrict"); inheritance or reset cannot be requested.'
+            }
+            const unknownRequested = rawAccess.selected.filter(item => !parseGrantId(item) && !parseSharedCapabilityId(item))
+            if (unknownRequested.length > 0) {
+              return `Could not propose config change: dshAccess.selected must contain exact selections (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>:<tool>, or shared:mcp|skill|pack:<name>). Unsupported: ${unknownRequested.join(', ')}.`
+            }
+            const dshRaw = rawAccess.selected.filter(item => Boolean(parseGrantId(item)))
+            for (const item of rawAccess.selected) {
+              const parsedShared = parseSharedCapabilityId(item)
+              if (parsedShared) sharedRequested.push(parsedShared.raw)
+            }
+            const mcpToolDefs = hasMcpServerShorthand(dshRaw) ? await readBotToolDefs(rt) : undefined
+            const seenExpanded = new Set()
+            for (const raw of dshRaw) {
+              const parsed = parseGrantId(raw)
+              if (parsed.kind === 'mcp' && parsed.tool === undefined) {
+                const expanded = normalizeDshAccess({ mode: 'restrict', selected: [parsed.raw] }, { rt, ...(mcpToolDefs === undefined ? {} : { toolDefs: mcpToolDefs }) }).selected
+                if (!Array.isArray(expanded) || expanded.length === 0) {
+                  return `Could not propose config change: MCP server "${parsed.name}" has no live runtime tools available to approve right now.`
+                }
+                for (const toolId of expanded) {
+                  if (!seenExpanded.has(toolId)) { seenExpanded.add(toolId); dshRequested.push(toolId) }
+                }
+              } else if (!seenExpanded.has(parsed.raw)) {
+                seenExpanded.add(parsed.raw)
+                dshRequested.push(parsed.raw)
               }
-              for (const toolId of expanded) {
-                if (!seenExpanded.has(toolId)) { seenExpanded.add(toolId); expandedIds.push(toolId) }
-              }
-            } else if (!seenExpanded.has(parsed.raw)) {
-              seenExpanded.add(parsed.raw)
-              expandedIds.push(parsed.raw)
+            }
+            // Refuse requests that would silently drop existing selections: only additions are allowed.
+            const dropped = currentSelected.filter(id => !dshRequested.includes(id))
+            if (dropped.length > 0) {
+              return 'Could not propose config change: include your existing dshAccess.selected IDs; this tool only asks for additional permissions (it never revokes).'
+            }
+            // Check deny rules only on newly added IDs so pre-existing team-paused
+            // selections (e.g. a paused default tool) never block requesting another tool.
+            const addedIds = dshRequested.filter(id => !currentSelected.includes(id))
+            const deniedRequested = addedIds.filter(item => deniedByAccess(rt, target, item))
+            if (deniedRequested.length > 0) {
+              return `Could not propose config change: ${deniedRequested.join(', ')} is denied for this Bot and cannot be requested.`
             }
           }
-          const requestedIds = expandedIds
-          // Refuse requests that would silently drop existing selections: only additions are allowed.
-          const dropped = currentSelected.filter(id => !requestedIds.includes(id))
-          if (dropped.length > 0) {
-            return 'Could not propose config change: include your existing dshAccess.selected IDs; this tool only asks for additional permissions (it never revokes).'
-          }
-          // Check deny rules only on newly added IDs so pre-existing team-paused
-          // selections (e.g. a paused default tool) never block requesting another tool.
-          const addedIds = requestedIds.filter(id => !currentSelected.includes(id))
-          const deniedRequested = addedIds.filter(item => deniedByAccess(rt, target, item))
-          if (deniedRequested.length > 0) {
-            return `Could not propose config change: ${deniedRequested.join(', ')} is denied for this Bot and cannot be requested.`
-          }
+          const requestedIds = [...new Set([...dshRequested, ...sharedRequested])]
           const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
           const result = await proposeAccessApproval(rt, {
             target,
@@ -2765,8 +2803,11 @@ export function install(rt) {
           yieldTurn(exec, 'waiting_config_approval')
           return result.message
         }
+        if (Object.hasOwn(rawChanges, 'capabilities') && rawChanges.capabilities !== undefined) {
+          return 'Could not propose config change: request shared capabilities separately or together with dshAccess.selected only.'
+        }
         if (taskOwner !== undefined) {
-          return 'Background tasks can only request additional DSH permissions via changes.dshAccess.selected.'
+          return 'Background tasks can only request additional permissions via changes.dshAccess.selected or changes.capabilities.'
         }
         if (Object.hasOwn(rawChanges, 'dshAccess') && rawChanges.dshAccess !== undefined) {
           // A multi-field legacy proposal may still carry dshAccess for display and
@@ -5009,14 +5050,18 @@ export function install(rt) {
         sharedSection = 'No shared capabilities are saved yet.'
       } else {
         const statuses = rt.capabilityStatusesView()[bot.id] ?? {}
+        const pendingGrants = rt.extensionGrantSummary?.(bot.id)?.pending ?? []
+        const pendingCaps = new Set(pendingGrants.map(entry => entry.capability).filter(Boolean))
         const lines = items.map((item) => {
+          const id = sharedCapabilityId(item.kind, item.name)
           const extra = item.kind === 'pack' ? `; includes ${(item.items ?? []).join(', ') || 'nothing'}`
             : item.kind === 'mcp' && item.transport === 'stdio' ? `; ${item.approved ? 'allowed' : 'needs user approval'}` : ''
           const itemStatus = statuses[item.name]
           const st = itemStatus ? ` (${itemStatus.state}${itemStatus.error ? `: ${itemStatus.error}` : ''})` : ''
+          const memberPending = pendingCaps.has(item.name) ? '; pending member authorization' : ''
           const status = bot.capabilities?.includes(item.name) ? `; attached to you${st}` : bot.packs?.includes(item.name) ? '; in your catalog' : ''
           const builtin = item.builtin ? '; built in, catalog only' : ''
-          return `- ${item.name} (${item.kind})${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${status}`
+          return `- ${item.name} (${item.kind})${id ? ` [${id}]` : ''}${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${status}${memberPending}`
         })
         sharedSection = ['Shared capabilities:', ...lines].join('\n')
       }
@@ -5096,14 +5141,17 @@ export function install(rt) {
         ...mcpLines,
         'DSH global skills:',
         ...skillLines,
-        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain). In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text.',
+        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain). To request shared capabilities (including unapproved or pending shared MCPs, skills, or packs), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
       ].join('\n')
       return `${sharedSection}\n\n${dshSection}`
     },
   }))
+  const saveAllowedFields = new Set([...capabilityFields.save_capability, 'attach', 'mode', 'bot', 'reason'])
+  const attachAllowedFields = new Set([...capabilityFields.attach_capability, 'reason'])
+
   rt.teamTools.push(defineTool({
     name: 'save_capability',
-    description: 'Create or update a shared MCP server, skill, or pack. Changes apply from your next message.',
+    description: 'Create or update a shared MCP server, skill, or pack through a single desktop approval card. Pass attach: true to approve, mount, and authorize it for yourself in the same card.',
     parameters: {
       name: { type: 'string', required: true, description: 'Lowercase letters, digits, and single hyphens, up to 32 characters; "github" is reserved' },
       kind: { type: 'string', required: true, enum: ['mcp', 'skill', 'pack'] },
@@ -5116,23 +5164,68 @@ export function install(rt) {
       headers: { type: 'object', additionalProperties: true, description: 'HTTP headers; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle to insert a secret instead of the value' },
       content: { type: 'string', description: 'Skill instructions' },
       items: { type: 'array', items: { type: 'string' }, description: 'MCP server and skill names in the pack' },
+      attach: { type: 'boolean', description: 'Set true to attach, mount, and authorize this capability in the same approval card' },
+      mode: { type: 'string', enum: ['always', 'catalog'], description: 'When attach is true: always on (default) or available through use_pack' },
+      bot: { type: 'string', description: 'Optional target Bot when attach is true; only a Main Bot may attach to another Bot' },
+      reason: { type: 'string', description: 'Short explanation shown on the approval card' },
     },
     output,
     async execute(args, exec) {
       await rt.load()
-      const self = rt.selfOf(exec.agent?.id)
-      const caller = rt.botOf(self)
-      if (!caller) return 'Only Bots on the team can use save_capability.'
+      if (!isPlainObject(args) || Object.keys(args).some(key => !saveAllowedFields.has(key))) {
+        return 'Unexpected capability arguments. Nothing changed.'
+      }
+      const scope = resolveProposalScope(exec, 'save_capability')
+      if (scope.error) return scope.error
+      const { sessionId, self, caller, extOwner, taskOwner } = scope
       args = structuredClone(args)
-      const gate = await confirmCapabilityChange('save_capability', args, exec, caller)
-      if (gate !== undefined) return gate
-      try {
-        const item = await rt.capabilitySave(args, { botId: self })
-        const approval = item.kind === 'mcp' && item.transport === 'stdio' && !item.approved
-          ? ' The user must allow this MCP server in DK Bots settings before it can work.'
-          : ''
-        return `Saved ${item.name}. Bots with it attached use the change from their next message.${approval}`
-      } catch (error) { return error.message }
+      if (typeof args.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(args.name)) return 'Invalid capability name.'
+      if (!['mcp', 'skill', 'pack'].includes(args.kind)) return 'Invalid capability type.'
+      if (args.attach !== undefined && typeof args.attach !== 'boolean') return 'attach must be true or false.'
+      if (args.mode !== undefined && !['always', 'catalog'].includes(args.mode)) return 'Capability mode must be always or catalog.'
+      const target = args.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
+      if (!target) return 'Unknown target Bot.'
+      if (target.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot’s capabilities.'
+      const saveBody = {}
+      for (const field of capabilityFields.save_capability) {
+        if (Object.hasOwn(args, field) && args[field] !== undefined) saveBody[field] = args[field]
+      }
+      const bridge = buildExternalProposalBridge(exec, caller, target, sessionId, extOwner)
+      if (bridge.error) return bridge.error
+      const { externalMeta, ensureExternalConfigWait } = bridge
+      const previous = rt.own(state.capabilities?.items, args.name)
+      const saveId = sharedSaveId(args.kind, args.name)
+      if (!saveId) return 'Invalid capability name.'
+      const reason = String(args.reason ?? '').trim().slice(0, CONFIG_PROPOSAL_REASON_MAX)
+        || `${previous ? 'Update' : 'Create'} shared ${args.kind} “${args.name}”${args.attach ? ` and attach to ${sanitizeInlineText(target.name)}` : ''}.`
+      const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
+      const result = await proposeAccessApproval(rt, {
+        target,
+        requestedBy: caller.id,
+        sessionId,
+        callId: exec.callId,
+        reason,
+        requested: [],
+        saveItems: [{
+          capability: saveId,
+          name: args.name,
+          sharedKind: args.kind,
+          body: saveBody,
+          attach: args.attach === true,
+          mode: args.mode ?? 'always',
+          requestedBy: caller.id,
+        }],
+        ownerBotId,
+        ...(taskOwner !== undefined ? { taskId: taskOwner.taskId } : {}),
+        ...(externalMeta !== undefined ? { callDelta: { externalMeta }, onCreate: created => ensureExternalConfigWait(created.id, created.createdAt) } : {}),
+        isMain: rt.isMain(caller.id) === true,
+      })
+      if (!result.ok) return result.message
+      if (externalMeta !== undefined && result.proposal?.id) {
+        ensureExternalConfigWait(result.proposal.id, result.proposal.createdAt ?? Date.now())
+      }
+      yieldTurn(exec, 'waiting_config_approval')
+      return result.message
     },
   }))
   rt.teamTools.push(defineTool({
@@ -5154,63 +5247,105 @@ export function install(rt) {
       } catch (error) { return error.message }
     },
   }))
-  for (const [name, endpoint, verb] of [['attach_capability', 'attach', 'Attached'], ['detach_capability', 'detach', 'Detached']]) {
-    rt.teamTools.push(defineTool({
-      name,
-      description: `${verb} a shared capability to yourself, or to another Bot if you are a Main Bot.`,
-      parameters: {
-        name: { type: 'string', required: true, description: 'Capability name from list_capabilities' },
-        bot: { type: 'string', description: 'Optional Bot name; only a Main Bot may change another Bot' },
-        ...(endpoint === 'attach' ? { mode: { type: 'string', enum: ['always', 'catalog'], description: 'Always on (default), or available through use_pack' } } : {}),
-      },
-      output,
-      async execute(args, exec) {
-        await rt.load()
-        const self = rt.selfOf(exec.agent?.id)
-        const caller = rt.botOf(self)
-        if (!caller) return `Only Bots on the team can use ${name}.`
-        args = structuredClone(args)
-        const gate = await confirmCapabilityChange(name, args, exec, caller)
-        if (gate !== undefined) return gate
-        try {
-          const result = await rt.changeCapabilityAttachment(endpoint, args, self)
-          const attached = rt.own(state.capabilities.items, args.name)
-          const members = attached?.kind === 'pack'
-            ? (attached.items ?? []).map(child => rt.own(state.capabilities.items, child)).filter(Boolean)
-            : attached ? [attached] : []
-          const approvals = members
-            .filter(item => item.kind === 'mcp' && item.transport === 'stdio' && item.approved !== true)
-            .map(item => ` The user must allow ${item.name} in DK Bots settings before it can work.`)
-            .join('')
-          if (endpoint === 'detach') {
-            // An honest answer (#2576): a no-op detach or a capability that stays
-            // mounted through an attached pack must never read as a plain success.
-            const whom = args.bot ? `from ${result.bot}` : 'from yourself'
-            if (result.changed !== true && result.inheritedVia.length > 0) {
-              return `Nothing detached: ${args.name} is not directly attached to ${result.bot}, but it stays mounted through ${result.inheritedVia.join(', ')}. Detach ${result.inheritedVia.length === 1 ? `${result.inheritedVia[0]} itself` : 'those packs'} to remove it.`
-            }
-            // Catalog-only inheritance means nothing is mounted: use_pack would
-            // load it on demand, so a no-op detach must not call it mounted.
-            if (result.changed !== true && (result.inheritedViaCatalog ?? []).length > 0) {
-              return `${args.name} is not attached to ${result.bot}; it is available through ${result.inheritedViaCatalog.join(', ')} in the catalog when loaded with use_pack. Nothing changed.`
-            }
-            if (result.changed !== true) return `${args.name} was not attached to ${result.bot}; nothing changed.`
-            // A pack in the catalog (attached with use_pack-on-demand mode) does
-            // not mount the capability — it only keeps it available; saying
-            // "still mounted" there reads as a failed detach (#2576).
-            const inheritedMounted = result.inheritedVia.length > 0
-              ? ` It is still mounted through ${result.inheritedVia.join(', ')}; detach ${result.inheritedVia.length === 1 ? `${result.inheritedVia[0]} itself` : 'those packs'} to remove it fully.`
-              : ''
-            const inheritedCatalog = (result.inheritedViaCatalog ?? []).length > 0
-              ? ` It stays available through ${result.inheritedViaCatalog.join(', ')} in the catalog when loaded with use_pack.`
-              : ''
-            return `Detached ${args.name} ${whom}. Changes apply from ${result.bot}'s next message.${inheritedMounted}${inheritedCatalog}`
-          }
-          return `${verb} ${args.name} ${args.bot ? `to ${result.bot}` : 'to yourself'}. Changes apply from ${result.bot}'s next message.${approvals}`
-        } catch (error) { return error.message }
-      },
-    }))
-  }
+  rt.teamTools.push(defineTool({
+    name: 'attach_capability',
+    description: 'Request and attach a shared capability (approving local stdio MCPs, mounting, and granting tools in one desktop approval card). Leave out bot to attach to yourself; only a Main Bot may change another Bot.',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Capability name from list_capabilities' },
+      bot: { type: 'string', description: 'Optional Bot name; only a Main Bot may change another Bot' },
+      mode: { type: 'string', enum: ['always', 'catalog'], description: 'Always on (default), or available through use_pack' },
+      reason: { type: 'string', description: 'Short explanation shown on the approval card' },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      if (!isPlainObject(args) || Object.keys(args).some(key => !attachAllowedFields.has(key))) {
+        return 'Unexpected capability arguments. Nothing changed.'
+      }
+      const scope = resolveProposalScope(exec, 'attach_capability')
+      if (scope.error) return scope.error
+      const { sessionId, self, caller, extOwner, taskOwner } = scope
+      args = structuredClone(args)
+      if (typeof args.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(args.name)) return 'Invalid capability name.'
+      if (args.mode !== undefined && !['always', 'catalog'].includes(args.mode)) return 'Capability mode must be always or catalog.'
+      const target = args.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
+      if (!target) return 'Unknown target Bot.'
+      if (target.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot’s capabilities.'
+      const item = rt.capabilityLibraryView().find(entry => entry.name === args.name)
+      if (!item) return `No capability named ${args.name}.`
+      const capId = sharedCapabilityId(item.kind, item.name)
+      if (!capId) return 'Invalid capability name.'
+      const bridge = buildExternalProposalBridge(exec, caller, target, sessionId, extOwner)
+      if (bridge.error) return bridge.error
+      const { externalMeta, ensureExternalConfigWait } = bridge
+      const reason = String(args.reason ?? '').trim().slice(0, CONFIG_PROPOSAL_REASON_MAX)
+        || `Enable shared ${item.kind} “${item.name}” for ${sanitizeInlineText(target.name)}.`
+      const sharedModes = new Map([[capId, args.mode ?? 'always']])
+      const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
+      const result = await proposeAccessApproval(rt, {
+        target,
+        requestedBy: caller.id,
+        sessionId,
+        callId: exec.callId,
+        reason,
+        requested: [capId],
+        sharedModes,
+        ownerBotId,
+        ...(taskOwner !== undefined ? { taskId: taskOwner.taskId } : {}),
+        ...(externalMeta !== undefined ? { callDelta: { externalMeta }, onCreate: created => ensureExternalConfigWait(created.id, created.createdAt) } : {}),
+        isMain: rt.isMain(caller.id) === true,
+      })
+      if (!result.ok) return result.message
+      if (externalMeta !== undefined && result.proposal?.id) {
+        ensureExternalConfigWait(result.proposal.id, result.proposal.createdAt ?? Date.now())
+      }
+      yieldTurn(exec, 'waiting_config_approval')
+      return result.message
+    },
+  }))
+  rt.teamTools.push(defineTool({
+    name: 'detach_capability',
+    description: 'Detached a shared capability from yourself, or from another Bot if you are a Main Bot.',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Capability name from list_capabilities' },
+      bot: { type: 'string', description: 'Optional Bot name; only a Main Bot may change another Bot' },
+    },
+    output,
+    async execute(args, exec) {
+      await rt.load()
+      const self = rt.selfOf(exec.agent?.id)
+      const caller = rt.botOf(self)
+      if (!caller) return 'Only Bots on the team can use detach_capability.'
+      args = structuredClone(args)
+      const gate = await confirmCapabilityChange('detach_capability', args, exec, caller)
+      if (gate !== undefined) return gate
+      try {
+        const result = await rt.changeCapabilityAttachment('detach', args, self)
+        // An honest answer (#2576): a no-op detach or a capability that stays
+        // mounted through an attached pack must never read as a plain success.
+        const whom = args.bot ? `from ${result.bot}` : 'from yourself'
+        if (result.changed !== true && result.inheritedVia.length > 0) {
+          return `Nothing detached: ${args.name} is not directly attached to ${result.bot}, but it stays mounted through ${result.inheritedVia.join(', ')}. Detach ${result.inheritedVia.length === 1 ? `${result.inheritedVia[0]} itself` : 'those packs'} to remove it.`
+        }
+        // Catalog-only inheritance means nothing is mounted: use_pack would
+        // load it on demand, so a no-op detach must not call it mounted.
+        if (result.changed !== true && (result.inheritedViaCatalog ?? []).length > 0) {
+          return `${args.name} is not attached to ${result.bot}; it is available through ${result.inheritedViaCatalog.join(', ')} in the catalog when loaded with use_pack. Nothing changed.`
+        }
+        if (result.changed !== true) return `${args.name} was not attached to ${result.bot}; nothing changed.`
+        // A pack in the catalog (attached with use_pack-on-demand mode) does
+        // not mount the capability — it only keeps it available; saying
+        // "still mounted" there reads as a failed detach (#2576).
+        const inheritedMounted = result.inheritedVia.length > 0
+          ? ` It is still mounted through ${result.inheritedVia.join(', ')}; detach ${result.inheritedVia.length === 1 ? `${result.inheritedVia[0]} itself` : 'those packs'} to remove it fully.`
+          : ''
+        const inheritedCatalog = (result.inheritedViaCatalog ?? []).length > 0
+          ? ` It stays available through ${result.inheritedViaCatalog.join(', ')} in the catalog when loaded with use_pack.`
+          : ''
+        return `Detached ${args.name} ${whom}. Changes apply from ${result.bot}'s next message.${inheritedMounted}${inheritedCatalog}`
+      } catch (error) { return error.message }
+    },
+  }))
 
   for (const name of ['use_pack', 'drop_pack']) {
     rt.teamTools.push(defineTool({

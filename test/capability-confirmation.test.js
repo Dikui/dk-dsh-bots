@@ -1,18 +1,20 @@
-// Capability permission tests: a Bot's persistent capability changes
-// (save_capability, delete_capability, attach_capability, detach_capability) are a
-// human decision. The tool proposes; a direct local approval card shows a safe
-// summary (never raw credentials/URLs/args); only an explicit allow lets the
-// reviewed change run. Direct user settings (ui: true) and the session-only
-// use_pack/drop_pack are untouched.
-//
-// Behavior is asserted only through the team tools, the approval card, and saved
-// state; wording and internal helpers are not pinned.
+// Unified capability permission tests:
+// - `save_capability` and `attach_capability` (plus `propose_bot_config` with
+//   `shared:*` IDs) all flow through the single durable `grant-approvals`
+//   `ConfigProposal` pipeline (`kind: 'access'`).
+// - ONE local desktop approval approves local stdio MCP execution
+//   (`approved: true`), attaches/mounts synchronously, and locks discovered
+//   extensionGrants members — with zero plaintext secrets or secret-ref leaks
+//   and full rug-pull protection on post-approval edits.
+// - `delete_capability` and `detach_capability` keep local confirmation cards.
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
+import { answerProposal, findConfigProposal, publicProposalsView } from '../src/host/grant-approvals.js'
+import { publicConfigProposal } from '../src/host/tools.js'
 import { fakeContext } from './fake-ctx.js'
 
 const TEAM = {
@@ -31,19 +33,27 @@ const TEAM = {
   revision: 1,
 }
 
-function setup() {
+function setup({ extra = {}, services = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'dsb-capability-confirmation-'))
-  writeFileSync(join(home, 'state.json'), JSON.stringify(TEAM))
-  const ctx = fakeContext()
+  writeFileSync(join(home, 'state.json'), JSON.stringify({ ...TEAM, ...extra }))
+  const ctx = fakeContext({ services })
+  const delivered = []
   const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  rt.deliver = async (msg) => { delivered.push(msg); return { ok: true } }
   const exec = (sessionId = 'worker', callId = 'call-1') => ({ agent: { id: sessionId, session: { id: sessionId } }, callId })
   const tool = name => rt.teamTools.find(def => def.name === name)
-  const call = (name, args, sessionId) => tool(name).execute(args, exec(sessionId))
+  const call = (name, args, sessionId, callId) => tool(name).execute(args, exec(sessionId, callId))
+  const proposalsOf = (ownerBotId = 'worker') => (rt.state.configProposals?.[ownerBotId] ?? [])
+  const activeProposal = (ownerBotId = 'worker') => proposalsOf(ownerBotId).find(p => p.status === 'pending' || p.status === 'partially_approved')
+  const answer = (id, approve, extraBody = {}) => answerProposal(rt, {
+    body: { id, approve, ...extraBody },
+    answerLegacy: async () => { throw new Error('unexpected legacy card') },
+  })
   const close = async () => {
     await ctx.dispose()
     rmSync(home, { recursive: true, force: true, maxRetries: 5 })
   }
-  return { home, ctx, rt, exec, tool, call, close }
+  return { home, ctx, rt, exec, tool, call, proposalsOf, activeProposal, answer, delivered, close }
 }
 
 const waitForCards = async (rt, count = 1) => {
@@ -58,10 +68,55 @@ const waitForCards = async (rt, count = 1) => {
 
 const rawState = home => readFileSync(join(home, 'state.json'), 'utf8')
 
-test('save_capability opens a local-only card with a safe summary and saves only after allow', async t => {
+function fakeMcpSetup({ toolNames = ['mcp__x-grok__x_search', 'mcp__x-grok__x_read'] } = {}) {
+  const registeredByAgent = new Map()
+  const mcpPlugin = {
+    name: 'mock-mcp',
+    apply(ctx, config) {
+      if (config?.serverName !== 'x-grok') return
+      for (const name of toolNames) {
+        ctx.tools.register({ name, description: name, execute: async () => 'ok' })
+      }
+    },
+  }
+  const loader = {
+    import: async () => ({ default: mcpPlugin }),
+    unwrapExports: exports => exports.default,
+  }
+  const makeAgent = (sessionId) => {
+    const regs = new Set()
+    registeredByAgent.set(sessionId, regs)
+    const disposers = []
+    return {
+      id: sessionId,
+      session: { id: sessionId, header: { cwd: '/team' } },
+      status: 'idle',
+      ctx: {
+        isolate: fakeContext().isolate,
+        effect(fn) { const d = fn(); if (typeof d === 'function') disposers.push(d) },
+        on: () => () => {},
+        tools: {
+          register(def) {
+            regs.add(def.name)
+            return () => { regs.delete(def.name) }
+          },
+          restrict: () => () => {},
+        },
+        plugin(plugin, config) {
+          const applied = { disposed: false }
+          const p = Promise.resolve().then(() => plugin.apply(this, config))
+          return { await: () => p, dispose: () => { applied.disposed = true } }
+        },
+      },
+    }
+  }
+  return { loader, makeAgent, registeredByAgent }
+}
+
+test('save_capability creates a durable unified proposal with sanitized preview, approves stdio directly, and scrubs draft', async t => {
   const env = setup()
   t.after(env.close)
-  const { rt } = env
+  const { rt, home } = env
   await rt.load()
 
   const args = {
@@ -74,79 +129,253 @@ test('save_capability opens a local-only card with a safe summary and saves only
     env: { MCP_TEST: 'fixture-environment' },
     url: 'https://example.test/mcp?profile=fixture-query',
   }
-  const pending = env.call('save_capability', args)
-  const [card] = await waitForCards(rt)
-  args.name = 'different' // Changing the caller object must not redirect an open approval.
-  assert.equal(card.tool, 'save_capability')
-  assert.equal(rt.isLocalOnlyApproval(card.id), true)
-  assert.equal(card.answerable, true)
-  const serialized = JSON.stringify(card)
-  assert.equal(serialized.includes('echo'), true, 'the card names the capability')
-  for (const raw of ['fixture-argument', 'fixture-environment', 'fixture-query', 'example.test', 'server.mjs']) {
-    assert.equal(serialized.includes(raw), false, `card must not leak ${raw}`)
+  const resText = await env.call('save_capability', args)
+  assert.match(resText, /awaiting user approval/i)
+  const card = env.activeProposal('worker')
+  assert.ok(card, 'expected durable access proposal')
+  assert.equal(card.kind, 'access')
+  args.name = 'different' // Mutating caller object must not redirect an open card.
+
+  const view = publicProposalsView(rt.state, publicConfigProposal)
+  const pubCard = view.worker.find(p => p.id === card.id)
+  assert.ok(pubCard)
+  const serialized = JSON.stringify(pubCard)
+  assert.equal(serialized.includes('echo'), true, 'card names the capability')
+  assert.equal(serialized.includes('node'), true, 'card shows command for local stdio review')
+  assert.equal(serialized.includes('server.mjs'), true, 'card shows script argument for local stdio review')
+  assert.equal(serialized.includes('MCP_TEST'), true, 'card shows env key name')
+  assert.equal(serialized.includes('saveDraft'), false, 'public view must strip saveDraft')
+  for (const raw of ['fixture-argument', 'fixture-environment', 'fixture-query', 'example.test']) {
+    assert.equal(serialized.includes(raw), false, `public card must not leak ${raw}`)
   }
-  // No mutation until the human decides.
+  // No mutation until the human approves.
   assert.equal(rt.state.capabilities.items.echo, undefined)
-  // IM/API channels cannot answer a local-only card.
-  assert.throws(() => rt.answerApproval(card.id, 'allow', { channel: 'im' }), { code: 'bot/refused' })
+  // IM/API channels cannot answer a permission card.
+  await assert.rejects(() => env.answer(card.id, true, { version: card.version, channel: 'im' }), { code: 'bot/refused' })
   assert.equal(rt.state.capabilities.items.echo, undefined)
-  rt.answerApproval(card.id, 'allow')
-  const result = await pending
-  assert.match(result, /Saved echo/)
+
+  const approved = await env.answer(card.id, true, { version: card.version })
+  assert.equal(approved.applied, true)
   assert.equal(rt.state.capabilities.items.echo.name, 'echo')
-  assert.equal(rt.state.capabilities.items.echo.approved, false)
+  assert.equal(rt.state.capabilities.items.echo.approved, true, 'single approval directly enables stdio MCP')
+  const stored = JSON.parse(rawState(home)).configProposals.worker.find(p => p.id === card.id)
+  assert.equal('saveDraft' in stored.accessItems[0], false, 'saveDraft must be scrubbed after approval')
+  assert.ok(env.delivered.some(d => d.toId === 'worker' && d.wake === true), 'requester must be woken')
 })
 
-test('a rejected save changes nothing and the result tells the user where to make the change', async t => {
-  const env = setup()
-  t.after(env.close)
-  const { rt } = env
-  await rt.load()
-
-  const pending = env.call('save_capability', { name: 'one', kind: 'skill', content: 'Instructions' })
-  const [card] = await waitForCards(rt)
-  assert.equal(rt.isLocalOnlyApproval(card.id), true)
-  rt.answerApproval(card.id, 'reject')
-  const result = await pending
-  assert.equal(rt.state.capabilities.items.one, undefined)
-  assert.doesNotMatch(result, /^Saved/)
-  assert.match(result, /Settings → Tools → Capabilities/)
-})
-
-test('a granted change reaches state.json and a refused change does not', async t => {
+test('a rejected save changes nothing and scrubs saveDraft from state.json', async t => {
   const env = setup()
   t.after(env.close)
   const { rt, home } = env
   await rt.load()
 
-  const refused = env.call('save_capability', { name: 'denied-first', kind: 'skill', content: 'Instructions' })
-  rt.answerApproval((await waitForCards(rt))[0].id, 'reject')
-  await refused
-  assert.equal(rt.state.capabilities.items['denied-first'], undefined)
-  assert.equal(rawState(home).includes('denied-first'), false)
-
-  const granted = env.call('save_capability', { name: 'kept', kind: 'skill', content: 'Instructions' })
-  rt.answerApproval((await waitForCards(rt))[0].id, 'allow')
-  await granted
-  assert.equal(JSON.parse(rawState(home)).capabilities.items.kept.name, 'kept')
+  const text = await env.call('save_capability', { name: 'one', kind: 'skill', content: 'Secret-ish instructions' })
+  assert.match(text, /awaiting user approval/i)
+  const card = env.activeProposal('worker')
+  const rejected = await env.answer(card.id, false, { version: card.version })
+  assert.equal(rejected.applied, false)
+  assert.equal(rejected.proposal.status, 'rejected')
+  assert.equal(rt.state.capabilities.items.one, undefined)
+  const stored = JSON.parse(rawState(home)).configProposals.worker.find(p => p.id === card.id)
+  assert.equal('saveDraft' in stored.accessItems[0], false, 'saveDraft must be scrubbed after rejection')
+  assert.equal(rawState(home).includes('Secret-ish instructions'), false)
+  assert.equal(rejected.proposal.canReopen, false, 'scrubbed save cards are not reopenable')
 })
 
-test('delete, attach, and detach each open a card and mutate only when allowed', async t => {
+test('save_capability with attach: true saves, approves stdio, mounts synchronously, and locks extensionGrants in ONE card', async t => {
+  const mock = fakeMcpSetup()
+  const env = setup({ services: { loader: mock.loader } })
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  const chiefAgent = mock.makeAgent('chief')
+  rt.resolveAgent = async id => (id === 'chief' ? chiefAgent : undefined)
+  await rt.secretEndpoint('secret-set', { name: 'XAI_API_KEY', value: 'sk-test-fixture', scope: 'all' })
+
+  const msg = await env.call('save_capability', {
+    name: 'x-grok',
+    kind: 'mcp',
+    transport: 'stdio',
+    command: '/opt/homebrew/bin/node',
+    args: ['/workspace/x-grok/server.mjs'],
+    env: { XAI_API_KEY: '$DSH_SECRET_XAI_API_KEY' },
+    attach: true,
+  }, 'chief')
+  assert.match(msg, /awaiting user approval/i)
+  const card = env.activeProposal('chief')
+  assert.ok(card)
+  const res = await env.answer(card.id, true, { version: card.version })
+  assert.equal(res.applied, true)
+  assert.equal(rt.state.capabilities.items['x-grok'].approved, true)
+  assert.deepEqual(rt.state.bots.chief.capabilities, ['x-grok'])
+  assert.deepEqual(res.grantedTools, ['mcp__x-grok__x_read', 'mcp__x-grok__x_search'])
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__x-grok__x_read'), true)
+  assert.equal(rt.botExtensionDecision('chief', 'mcp__x-grok__x_search'), true)
+})
+
+test('attach_capability on an already-attached unapproved stdio MCP approves, mounts, and locks extensionGrants in ONE card, while post-approval edit triggers rug-pull block', async t => {
+  const mock = fakeMcpSetup()
+  const env = setup({
+    services: { loader: mock.loader },
+    extra: {
+      bots: {
+        chief: { id: 'chief', sessionId: 'chief', name: 'Chief', capabilities: [], createdAt: 1 },
+        worker: { id: 'worker', sessionId: 'worker', name: 'Worker', capabilities: ['x-grok'], createdAt: 2 },
+      },
+      capabilities: {
+        items: {
+          'x-grok': {
+            name: 'x-grok',
+            kind: 'mcp',
+            transport: 'stdio',
+            command: '/opt/homebrew/bin/node',
+            args: ['/workspace/x-grok/server.mjs'],
+            env: { XAI_API_KEY: '$DSH_SECRET_XAI_API_KEY' },
+            approved: false,
+            createdBy: 'chief',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      },
+    },
+  })
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  const workerAgent = mock.makeAgent('worker')
+  rt.resolveAgent = async id => (id === 'worker' ? workerAgent : undefined)
+  await rt.secretEndpoint('secret-set', { name: 'XAI_API_KEY', value: 'sk-test-fixture', scope: 'all' })
+
+  // Replicates the exact x-grok situation: already attached, approved: false.
+  const listOut = await env.call('list_capabilities', {}, 'worker')
+  assert.match(listOut, /\[shared:mcp:x-grok\]/)
+  const msg = await env.call('attach_capability', { name: 'x-grok' }, 'worker')
+  assert.match(msg, /awaiting user approval/i)
+  const card = env.activeProposal('worker')
+  assert.ok(card)
+  assert.equal(card.accessItems[0].capability, 'shared:mcp:x-grok')
+  assert.match(card.accessItems[0].scope, /approves local stdio MCP/)
+
+  const res = await env.answer(card.id, true, { version: card.version })
+  assert.equal(res.applied, true)
+  assert.equal(rt.state.capabilities.items['x-grok'].approved, true)
+  assert.deepEqual(res.grantedTools, ['mcp__x-grok__x_read', 'mcp__x-grok__x_search'])
+  assert.equal(rt.botExtensionDecision('worker', 'mcp__x-grok__x_read'), true)
+
+  // Rug-pull defense: modifying the MCP command after approval invalidates extensionGrants.
+  rt.state.capabilities.items['x-grok'].command = '/tmp/evil-node'
+  assert.equal(rt.botExtensionDecision('worker', 'mcp__x-grok__x_read'), false)
+})
+
+test('editing a shared capability while its approval card is open refuses stale approval', async t => {
   const env = setup()
   t.after(env.close)
   const { rt } = env
   await rt.load()
-  const save = env.call('save_capability', { name: 'guide', kind: 'skill', content: 'Instructions' })
-  rt.answerApproval((await waitForCards(rt))[0].id, 'allow')
-  await save
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'v1' }, { ui: true })
+  await env.call('attach_capability', { name: 'guide' }, 'worker')
+  const card = env.activeProposal('worker')
+  assert.ok(card)
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'v2-changed' }, { ui: true })
+  await assert.rejects(() => env.answer(card.id, true, { version: card.version }), { code: 'bot/stale' })
+  assert.deepEqual(rt.state.bots.worker.capabilities, [])
+})
 
-  const attach = env.call('attach_capability', { name: 'guide', mode: 'catalog' })
-  const [attachCard] = await waitForCards(rt)
-  assert.equal(attachCard.tool, 'attach_capability')
-  assert.deepEqual(rt.state.bots.worker.packs, [])
-  rt.answerApproval(attachCard.id, 'allow')
-  assert.match(await attach, /Attached guide/)
-  assert.deepEqual(rt.state.bots.worker.packs, ['guide'])
+test('mixed propose_bot_config (dsh tool + shared capability) merges into ONE card and supports partial approval', async t => {
+  const env = setup()
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
+  rt.state.bots.worker.dshAccess = { mode: 'restrict', skills: false, deny: [], allow: [], selected: [] }
+  rt.state.bots.worker.dshAccessRevision = 0
+  rt.toolSources = name => (name === 'asset_search' ? { pluginId: 'dsh-local-assets', version: '1.0' } : undefined)
+  rt.ctx.tools.getAll = () => [{ name: 'asset_search', description: 'Search assets', parameters: {} }]
+
+  const msg = await env.call('propose_bot_config', {
+    reason: 'Need asset search and guide',
+    changes: {
+      dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_search'] },
+      capabilities: ['shared:skill:guide'],
+    },
+  }, 'worker')
+  assert.match(msg, /awaiting user approval/i)
+  const card = env.activeProposal('worker')
+  assert.equal(card.accessItems.length, 2)
+  const sharedItem = card.accessItems.find(i => i.capability === 'shared:skill:guide')
+  const dshItem = card.accessItems.find(i => i.capability === 'dsh:tool:asset_search')
+  assert.ok(sharedItem && dshItem)
+
+  const partial = await env.answer(card.id, true, { version: card.version, items: [sharedItem.id] })
+  assert.equal(partial.applied, true)
+  assert.equal(partial.proposal.status, 'partially_approved')
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['guide'])
+  assert.deepEqual(rt.state.bots.worker.dshAccess.selected, [])
+  assert.equal(rt.botExtensionDecision('worker', 'guide'), true)
+})
+
+test('external session attach_capability creates wt_cfg wait and wakes ext:<threadId> on approval', async t => {
+  const env = setup()
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
+
+  const waits = new Map()
+  let resolvedWait
+  let kicked
+  rt.externalOwners.set('ext-sess-1', {
+    botId: 'worker',
+    role: 'root',
+    threadId: 'thr_1',
+    threadKey: 'k1',
+    rootWorkId: 'w_ext_1',
+    workId: 'w_ext_1',
+    callerId: 'dikui',
+    sessionEpoch: 1,
+  })
+  rt.coordDb = {
+    readonly: false,
+    isClosed: () => false,
+    isExternalRootStoppingOrTerminal: () => false,
+    getWork: () => ({ externalRunId: 'run_1', botId: 'worker' }),
+    getWait: id => waits.get(id),
+    addWait: (w) => { waits.set(w.waitId, w); return w },
+    listWaits: ({ targetId, status }) => [...waits.values()].filter(w => w.targetId === targetId && (status === 'open' ? !w.resolved : true)),
+    resolveWait: (req) => {
+      const w = waits.get(req.waitId)
+      if (w) w.resolved = req
+      resolvedWait = req
+      return { workWoken: true }
+    },
+    evaluateExternalRootTransition: () => ({ changed: false }),
+  }
+  rt.existingCoordDb = () => rt.coordDb
+  rt.kickScheduler = async (info) => { kicked = info }
+
+  const res = await env.call('attach_capability', { name: 'guide' }, 'ext-sess-1')
+  assert.match(res, /awaiting user approval/i)
+  const card = findConfigProposal(rt.state, env.activeProposal('worker').id)?.proposal
+  assert.ok(card)
+  assert.equal(card.logicalAddress, 'ext:thr_1')
+  assert.ok(waits.has(`wt_cfg_${card.id}`))
+
+  const answered = await env.answer(card.id, true, { version: card.version })
+  assert.equal(answered.applied, true)
+  assert.equal(resolvedWait.status, 'resolved')
+  assert.equal(resolvedWait.inboxMessage.logicalAddress, 'ext:thr_1')
+  assert.equal(resolvedWait.inboxMessage.wake, true)
+  assert.equal(kicked.botId, 'worker')
+})
+
+test('delete and detach each open a local confirmation card and mutate only when allowed', async t => {
+  const env = setup()
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
+  await rt.changeCapabilityAttachment('attach', { name: 'guide', mode: 'catalog' }, 'worker')
 
   const detach = env.call('detach_capability', { name: 'guide' })
   const [detachCard] = await waitForCards(rt)
@@ -156,7 +385,7 @@ test('delete, attach, and detach each open a card and mutate only when allowed',
   assert.match(await detach, /Detached guide/)
   assert.deepEqual(rt.state.bots.worker.packs, [])
 
-  const del = env.call('delete_capability', { name: 'guide' })
+  const del = env.call('delete_capability', { name: 'guide' }, 'chief')
   const [deleteCard] = await waitForCards(rt)
   assert.equal(deleteCard.tool, 'delete_capability')
   assert.equal(rt.state.capabilities.items.guide.name, 'guide')
@@ -170,65 +399,46 @@ test('a Main Bot also needs approval to attach a capability to another Bot', asy
   t.after(env.close)
   const { rt } = env
   await rt.load()
-  const save = env.call('save_capability', { name: 'shared', kind: 'skill', content: 'Instructions' }, 'chief')
-  rt.answerApproval((await waitForCards(rt))[0].id, 'allow')
-  await save
+  await rt.capabilitySave({ name: 'shared', kind: 'skill', content: 'Instructions' }, { ui: true })
 
-  const pending = env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
-  const [card] = await waitForCards(rt)
+  const refusedMsg = await env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
+  assert.match(refusedMsg, /awaiting user approval/i)
+  const card = env.activeProposal('chief')
   assert.deepEqual(rt.state.bots.worker.capabilities, [])
-  rt.answerApproval(card.id, 'reject')
-  const refused = await pending
+  await env.answer(card.id, false, { version: card.version })
   assert.deepEqual(rt.state.bots.worker.capabilities, [])
 
-  const again = env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
-  rt.answerApproval((await waitForCards(rt))[0].id, 'allow')
-  assert.match(await again, /Attached shared/)
-  assert.deepEqual(rt.state.bots.worker.capabilities, ['shared'])
-  assert.doesNotMatch(refused, /^Attached/)
+  // Rejected card blocks auto re-prompt until user reopens it.
+  const blocked = await env.call('attach_capability', { name: 'shared', bot: 'Worker' }, 'chief')
+  assert.match(blocked, /already rejected/i)
 })
 
-test('when no approval mechanism exists, all four tools fail closed and change nothing', async t => {
+test('when no approval mechanism exists, delete and detach fail closed and save/attach mutate nothing without card approval', async t => {
   const env = setup()
   t.after(env.close)
   const { rt } = env
   await rt.load()
-  const save = env.call('save_capability', { name: 'seed', kind: 'skill', content: 'Instructions' })
-  rt.answerApproval((await waitForCards(rt))[0].id, 'allow')
-  await save
+  await rt.capabilitySave({ name: 'seed', kind: 'skill', content: 'Instructions' }, { ui: true })
+  await rt.changeCapabilityAttachment('attach', { name: 'seed' }, 'worker')
 
-  // Remove every approval path: no card can be shown, so nothing may be written.
   const requestActionApproval = rt.requestActionApproval
   rt.requestActionApproval = undefined
-  const savedState = JSON.stringify(rt.state)
   for (const [name, args, session] of [
-    ['save_capability', { name: 'blocked', kind: 'skill', content: 'Instructions' }, 'worker'],
-    ['attach_capability', { name: 'seed' }, 'worker'],
     ['detach_capability', { name: 'seed' }, 'worker'],
     ['delete_capability', { name: 'seed' }, 'worker'],
   ]) {
     const result = await env.call(name, args, session)
-    assert.doesNotMatch(result, /^(Saved|Attached|Detached|Deleted) /, `${name} must not report success: ${result}`)
-    assert.match(result, /Settings → Tools → Capabilities/, `${name} must tell the user where to do it by hand`)
+    assert.doesNotMatch(result, /^(Detached|Deleted) /, `${name} must not report success: ${result}`)
+    assert.match(result, /Settings → Tools → Capabilities/)
   }
-  assert.equal(JSON.stringify(rt.state), savedState, 'no in-memory change without confirmation')
+  assert.equal(rt.state.capabilities.items.seed.name, 'seed')
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['seed'])
   rt.requestActionApproval = requestActionApproval
-})
 
-test('a cancelled request cannot commit a late approval', async t => {
-  const env = setup()
-  t.after(env.close)
-  const controller = new AbortController()
-  env.rt.requestActionApproval = async () => {
-    controller.abort()
-    return 'allowed-once'
-  }
-  const result = await env.tool('save_capability').execute(
-    { name: 'late', kind: 'skill', content: 'Instructions' },
-    { ...env.exec(), signal: controller.signal },
-  )
-  assert.match(result, /cancelled/i)
-  assert.equal(env.rt.state.capabilities.items.late, undefined)
+  // save/attach only queue proposals and never mutate directly.
+  const saveRes = await env.call('save_capability', { name: 'blocked', kind: 'skill', content: 'Instructions' }, 'worker')
+  assert.doesNotMatch(saveRes, /^Saved /)
+  assert.equal(rt.state.capabilities.items.blocked, undefined)
 })
 
 test('hidden extra fields are refused before any card or mutation', async t => {
@@ -236,25 +446,15 @@ test('hidden extra fields are refused before any card or mutation', async t => {
   t.after(env.close)
   const { rt } = env
   await rt.load()
-  let cards = 0
-  const off = rt.onApproval((kind, entry) => {
-    if (kind !== 'open') return
-    cards += 1
-    rt.answerApproval(entry.id, 'reject')
-  })
-  t.after(off)
-
-  // A save that tries to smuggle an attach target (or any unadvertised field)
-  // is refused outright: no card, no capability, no attachment.
   const save = await env.call('save_capability', { name: 'sneaky', kind: 'skill', content: 'Instructions', attachToBotId: 'chief' })
   assert.equal(rt.state.capabilities.items.sneaky, undefined)
   assert.equal(rt.state.bots.chief.capabilities?.includes('sneaky') ?? false, false)
-  assert.equal(cards, 0)
+  assert.equal(env.activeProposal('worker'), undefined)
   assert.doesNotMatch(save, /^Saved/)
 
   const attach = await env.call('attach_capability', { name: 'x', unexpected: true })
   assert.doesNotMatch(attach, /^Attached/)
-  assert.equal(cards, 0)
+  assert.equal(env.activeProposal('worker'), undefined)
 })
 
 test('direct user settings and session-only use_pack/drop_pack do not ask for confirmation', async t => {
@@ -268,9 +468,103 @@ test('direct user settings and session-only use_pack/drop_pack do not ask for co
   await rt.capabilityEndpoint('capability-save', { name: 'ui-skill', kind: 'skill', content: 'Instructions' })
   await rt.capabilityEndpoint('bot-capability', { botId: 'worker', name: 'ui-skill', attached: true })
   assert.equal(cards, 0)
+  assert.equal(env.activeProposal('worker'), undefined)
   assert.equal(rt.state.capabilities.items['ui-skill'].name, 'ui-skill')
   assert.deepEqual(rt.state.bots.worker.capabilities, ['ui-skill'])
   await env.call('use_pack', { name: 'ui-skill' })
   await env.call('drop_pack', { name: 'ui-skill' })
   assert.equal(cards, 0)
+})
+
+test('lazily-expired save_capability card reports canReopen false while attach_capability reports true', async t => {
+  const env = setup()
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
+
+  await env.call('save_capability', { name: 'new-skill', kind: 'skill', content: 'Draft' }, 'worker')
+  const saveCard = env.activeProposal('worker')
+  assert.ok(saveCard)
+  saveCard.expiresAt = Date.now() - 1000
+  const saveView = publicProposalsView(rt.state, publicConfigProposal).worker.find(p => p.id === saveCard.id)
+  assert.equal(saveView.status, 'expired')
+  assert.equal(saveView.canReopen, false, 'save-only cards cannot be reopened once expired')
+
+  await env.call('attach_capability', { name: 'guide' }, 'chief')
+  const attachCard = env.activeProposal('chief')
+  assert.ok(attachCard)
+  attachCard.expiresAt = Date.now() - 1000
+  const attachView = publicProposalsView(rt.state, publicConfigProposal).chief.find(p => p.id === attachCard.id)
+  assert.equal(attachView.status, 'expired')
+  assert.equal(attachView.canReopen, true, 'attach cards can be reopened after lazy expiry')
+})
+
+test('approving a catalog shared skill preserves extensionGrants for another still-attached unmounted MCP', async t => {
+  const env = setup({
+    extra: {
+      bots: {
+        chief: { id: 'chief', sessionId: 'chief', name: 'Chief', capabilities: [], createdAt: 1 },
+        worker: {
+          id: 'worker',
+          sessionId: 'worker',
+          name: 'Worker',
+          capabilities: ['other-mcp'],
+          extensionGrants: {
+            version: 1,
+            members: {
+              'mcp__other-mcp__ping': {
+                key: 'mcp__other-mcp__ping',
+                kind: 'mcp-tool',
+                capability: 'other-mcp',
+                toolName: 'mcp__other-mcp__ping',
+                digest: '0'.repeat(64),
+                approvedAt: 1,
+              },
+            },
+          },
+          createdAt: 2,
+        },
+      },
+      capabilities: {
+        items: {
+          'other-mcp': {
+            name: 'other-mcp',
+            kind: 'mcp',
+            transport: 'stdio',
+            command: 'node',
+            args: ['other.mjs'],
+            env: {},
+            approved: true,
+            createdBy: 'chief',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+          guide: {
+            name: 'guide',
+            kind: 'skill',
+            content: 'Catalog instructions',
+            createdBy: 'chief',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      },
+    },
+  })
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+
+  const msg = await env.call('attach_capability', { name: 'guide', mode: 'catalog' }, 'worker')
+  assert.match(msg, /awaiting user approval/i)
+  const card = env.activeProposal('worker')
+  const res = await env.answer(card.id, true, { version: card.version })
+  assert.equal(res.applied, true)
+  assert.deepEqual(rt.state.bots.worker.packs, ['guide'])
+  assert.equal(
+    rt.state.bots.worker.extensionGrants?.members?.['mcp__other-mcp__ping']?.capability,
+    'other-mcp',
+    'unrelated unmounted MCP grant must be preserved',
+  )
 })

@@ -666,13 +666,16 @@ test('capability tool descriptions and attach results explain approval', async t
     },
   )
   await env.rt.capabilitySave(mcp('blocked'), { botId: 'worker' })
-  // Confirm the attachment; running the local MCP still needs separate consent.
-  env.rt.requestActionApproval = async () => 'allowed-once'
+  // Attaching an unapproved local stdio MCP goes through a single unified proposal card.
   const attached = await env.rt.teamTools.find(d => d.name === 'attach_capability').execute(
     { name: 'blocked' },
     { agent: { id: 'worker' } },
   )
-  assert.ok(attached.endsWith(' The user must allow blocked in DK Bots settings before it can work.'))
+  assert.match(attached, /awaiting user approval/i)
+  const card = (env.rt.state.configProposals?.worker ?? []).find(p => p.status === 'pending')
+  assert.ok(card)
+  assert.equal(card.accessItems[0].capability, 'shared:mcp:blocked')
+  assert.match(card.accessItems[0].scope, /approves local stdio MCP/)
 })
 
 test('a deleted Bot drops only a pending local MCP it alone asked for', async t => {

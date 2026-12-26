@@ -83,6 +83,53 @@ export function parseGrantId(raw) {
   return undefined
 }
 
+const SHARED_CAP_NAME_RE = /^[a-z0-9-]{1,32}$/
+const SHARED_KINDS = new Set(['mcp', 'skill', 'pack'])
+
+/** Parse one canonical shared capability id (`shared:mcp|skill|pack:<name>`) or undefined. */
+export function parseSharedCapabilityId(raw) {
+  if (typeof raw !== 'string') return undefined
+  const id = raw.trim()
+  if (!id.startsWith('shared:')) return undefined
+  const parts = id.split(':')
+  if (parts.length !== 3) return undefined
+  const [, sharedKind, name] = parts
+  if (!SHARED_KINDS.has(sharedKind) || !SHARED_CAP_NAME_RE.test(name)) return undefined
+  return { raw: id, kind: `shared-${sharedKind}`, sharedKind, name }
+}
+
+export function isSharedCapabilityId(raw) {
+  return parseSharedCapabilityId(raw) !== undefined
+}
+
+export function sharedCapabilityId(kind, name) {
+  if (typeof kind !== 'string' || !SHARED_KINDS.has(kind)) return undefined
+  if (typeof name !== 'string' || !SHARED_CAP_NAME_RE.test(name)) return undefined
+  return `shared:${kind}:${name}`
+}
+
+/** Parse one canonical shared save id (`shared:save:<mcp|skill|pack>:<name>`) or undefined. */
+export function parseSharedSaveId(raw) {
+  if (typeof raw !== 'string') return undefined
+  const id = raw.trim()
+  if (!id.startsWith('shared:save:')) return undefined
+  const parts = id.split(':')
+  if (parts.length !== 4) return undefined
+  const [, , sharedKind, name] = parts
+  if (!SHARED_KINDS.has(sharedKind) || !SHARED_CAP_NAME_RE.test(name)) return undefined
+  return { raw: id, kind: 'shared-save', sharedKind, name }
+}
+
+export function sharedSaveId(kind, name) {
+  if (typeof kind !== 'string' || !SHARED_KINDS.has(kind)) return undefined
+  if (typeof name !== 'string' || !SHARED_CAP_NAME_RE.test(name)) return undefined
+  return `shared:save:${kind}:${name}`
+}
+
+export function parseUnifiedCapabilityId(raw) {
+  return parseGrantId(raw) ?? parseSharedCapabilityId(raw) ?? parseSharedSaveId(raw)
+}
+
 /**
  * Deterministic JSON with sorted object keys; returns undefined when not JSON-safe.
  * When `omitUndefined` is true, object keys whose value is `undefined` are skipped;

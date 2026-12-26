@@ -2005,6 +2005,8 @@ function toolActivity(name, arg, findBot, self) {
     case 'ask_user': return null
     case 'request_secret': return null
     case 'propose_bot_config': return null
+    case 'attach_capability': return null
+    case 'save_capability': return null
     case 'list_secrets': return { label: t('Checking the keys'), state: 'searching' }
     case 'ask_user_question': return { label: t('Waiting for your answer'), state: 'alert' }
     case 'group_relay': return { relay: true, state: 'orbit' }
@@ -2458,9 +2460,9 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
 
 // The calls ToolCell draws. A PTC program (`run_code`) dispatches the real tools as
 // its sub-calls, so a call draws by its own name wherever it sits in the tree.
-const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'propose_bot_config', 'ask_user_question', 'show_view', 'browser_handoff', 'read_group_chat', 'memory_write', 'memory_delete', 'bot_remember', 'bot_forget', 'remember', 'forget'])
+const DRAWN = new Set(['message_bot', 'delegate_work', 'ask_back', 'answer_work', 'cancel_work', 'note_bot', 'stop_bot', 'create_bot', 'update_bot', 'group_relay', 'create_group', 'update_group', 'delete_group', 'post_to_group', 'ask_user', 'request_secret', 'propose_bot_config', 'attach_capability', 'save_capability', 'ask_user_question', 'show_view', 'browser_handoff', 'read_group_chat', 'memory_write', 'memory_delete', 'bot_remember', 'bot_forget', 'remember', 'forget'])
 // Calls whose card a dock above the composer carries when the call is not drawn.
-const CARDS = new Set(['ask_user', 'request_secret', 'propose_bot_config', 'show_view', 'browser_handoff'])
+const CARDS = new Set(['ask_user', 'request_secret', 'propose_bot_config', 'attach_capability', 'save_capability', 'show_view', 'browser_handoff'])
 export const isBotTool = name => DRAWN.has(name)
 
 // The root and its sub-calls in dispatch order, each call once.
@@ -2577,6 +2579,8 @@ function renderCall(call, { sessionId, roster, actions, useRoster, useUi, useWor
     case 'request_secret':
       return h(SecretToolCell, { sessionId, callId: call.callId, name: arg('name'), done, content: call.content, roster, actions, heldCards })
     case 'propose_bot_config':
+    case 'attach_capability':
+    case 'save_capability':
       return h(ConfigProposalToolCell, { sessionId, callId: call.callId, done, content: call.content, roster, actions, heldCards })
     case 'browser_handoff':
       return h(HandoffCall, { sessionId, callId: call.callId, roster, actions, heldCards, hooks })

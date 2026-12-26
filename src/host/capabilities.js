@@ -8,6 +8,7 @@ import { botMcpContext } from './bot-mcp.js'
 import { own } from './store.js'
 import { activeTasksOf, isMissingSessionError } from './threads.js'
 import { bumpBotSessionEpochs } from './bot-access-policy.js'
+import { canonicalJson, parseSharedCapabilityId } from './grant-id.js'
 
 const EXTENSION_WRAPPED = Symbol.for('ds-bot.extensionTeamToolWrapped')
 export const INTERNAL_LEARNED_SKILL_SEAL = Symbol('ds-bot.applyLearnedSkill')
@@ -264,7 +265,7 @@ export function install(rt) {
     if (blocker === 'creator') throw new Error(`Only ${item.createdBy ? 'its creator or a Main Bot' : 'a Main Bot'} can ${verb} ${item.name}.`)
     if (blocker === 'shared') throw new Error(`Another Bot uses ${item.name}, so only a Main Bot can ${verb} it.`)
   }
-  const buildItemInput = (body, { botId, ui }) => {
+  const buildItemInput = (body, { botId, ui, humanApproved = false }) => {
     const name = validateCapabilityName(body.name)
     const kind = body.kind
     if (!['mcp', 'skill', 'pack'].includes(kind)) throw new Error('Choose an MCP server, skill, or pack.')
@@ -291,7 +292,7 @@ export function install(rt) {
         const env = stringMap(body.env, 'Environment variables')
         const changed = !previous || previous.kind !== 'mcp' || previous.transport !== 'stdio'
           || previous.command !== command || !same(previous.args ?? [], args) || !same(previous.env ?? {}, env)
-        Object.assign(item, { transport, command, args, env, approved: ui ? true : changed ? false : previous.approved === true })
+        Object.assign(item, { transport, command, args, env, approved: (ui || humanApproved) ? true : changed ? false : previous.approved === true })
       } else {
         const url = String(body.url ?? '').trim()
         try {
@@ -2160,6 +2161,538 @@ export function install(rt) {
       await Promise.all(live.flatMap(agentMounts => [...agentMounts.values()].map(disposeMount)))
     }
   }, 'ds-bot: capabilities')
+  const SECRET_FLAG_RE = /^--?(?:token|api[-_]?key|key|secret|password|auth|bearer)$/i
+  const sanitizeUrlDisplay = (rawUrl) => {
+    const raw = String(rawUrl ?? '').trim()
+    if (!raw) return ''
+    try {
+      const parsed = new URL(raw)
+      return `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+    } catch {
+      return raw.replace(/\?.*$/, '').replace(/#.*$/, '')
+    }
+  }
+  const sanitizeArgToken = (raw, prevRaw) => {
+    let text = String(raw ?? '')
+    if (typeof prevRaw === 'string' && SECRET_FLAG_RE.test(prevRaw.trim())) return '[redacted]'
+    text = text.replace(/secret-ref:[0-9a-f]{32}/gi, '[secret-ref]')
+    const eqMatch = /^(--?[a-z0-9_.-]+=)(.+)$/i.exec(text)
+    if (eqMatch) return `${eqMatch[1]}[redacted]`
+    if (/^https?:\/\//i.test(text)) text = sanitizeUrlDisplay(text)
+    return typeof rt.redactSecrets === 'function' ? rt.redactSecrets(text) : text
+  }
+  const clipPreview = (text, max = 200) => {
+    const clean = String(text ?? '').replace(/[\u0000-\u001F\u007F]+/g, ' ').replace(/\s+/g, ' ').trim()
+    return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean
+  }
+  const buildSharedCapabilityPreview = (item, { mode = 'always', attach = false, action = 'use', existingTools = [], willApproveStdio = false } = {}) => {
+    const scopeParts = []
+    if (item.kind === 'mcp' && item.transport === 'stdio') {
+      const safeArgs = (Array.isArray(item.args) ? item.args : []).map((arg, idx, arr) => sanitizeArgToken(arg, idx > 0 ? arr[idx - 1] : undefined))
+      const cmdLine = [String(item.command ?? '').trim(), ...safeArgs].filter(Boolean).join(' ')
+      const envKeys = Object.keys(item.env ?? {})
+      if (envKeys.length > 0) scopeParts.push(`env keys: ${envKeys.join(', ')} (values hidden)`)
+      if (existingTools.length > 0) scopeParts.push(`tools: ${existingTools.join(', ')}`)
+      if (willApproveStdio) scopeParts.push('approves local stdio MCP')
+      if (action === 'save') scopeParts.push(attach ? `saves & attaches (${mode})` : 'saves to shared library')
+      else if (mode === 'catalog') scopeParts.push('catalog (on demand)')
+      return {
+        source: clipPreview(`stdio: ${cmdLine}`),
+        scope: clipPreview(scopeParts.join(' · ') || (action === 'save' ? 'saves to shared library' : 'always on')),
+      }
+    }
+    if (item.kind === 'mcp') {
+      const headerKeys = Object.keys(item.headers ?? {})
+      if (headerKeys.length > 0) scopeParts.push(`header keys: ${headerKeys.join(', ')} (values hidden)`)
+      if (existingTools.length > 0) scopeParts.push(`tools: ${existingTools.join(', ')}`)
+      if (action === 'save') scopeParts.push(attach ? `saves & attaches (${mode})` : 'saves to shared library')
+      else if (mode === 'catalog') scopeParts.push('catalog (on demand)')
+      return {
+        source: clipPreview(`http: ${sanitizeUrlDisplay(item.url)}`),
+        scope: clipPreview(scopeParts.join(' · ') || (action === 'save' ? 'saves to shared library' : 'always on')),
+      }
+    }
+    if (item.kind === 'skill') {
+      if (item.description) scopeParts.push(clipPreview(item.description, 120))
+      if (action === 'save') scopeParts.push(attach ? `saves & attaches (${mode})` : 'saves to shared library')
+      else if (mode === 'catalog') scopeParts.push('catalog (on demand)')
+      return {
+        source: 'shared skill',
+        scope: clipPreview(scopeParts.join(' · ') || 'always on'),
+      }
+    }
+    const children = Array.isArray(item.items) ? item.items : []
+    scopeParts.push(`includes ${children.join(', ') || 'none'}`)
+    if (willApproveStdio) scopeParts.push('approves local stdio MCP')
+    if (action === 'save') scopeParts.push(attach ? `saves & attaches (${mode})` : 'saves to shared library')
+    else if (mode === 'catalog') scopeParts.push('catalog (on demand)')
+    return {
+      source: 'shared pack',
+      scope: clipPreview(scopeParts.join(' · ')),
+    }
+  }
+  const sharedItemShape = item => ({
+    name: item.name,
+    kind: item.kind,
+    transport: item.transport ?? null,
+    command: item.command ?? null,
+    args: Array.isArray(item.args) ? item.args : null,
+    env: item.env && typeof item.env === 'object' ? item.env : null,
+    url: item.url ?? null,
+    headers: item.headers && typeof item.headers === 'object' ? item.headers : null,
+    content: typeof item.content === 'string' ? item.content : null,
+    items: Array.isArray(item.items) ? item.items : null,
+  })
+  const sharedCapabilityDigest = (item, extra = {}) => {
+    const text = canonicalJson({ v: 1, ...sharedItemShape(item), ...extra }, { omitUndefined: true })
+    if (text === undefined) return undefined
+    return createHash('sha256').update(text).digest('hex')
+  }
+  const collectSecretRefsInBody = (body) => {
+    const refs = new Set()
+    const scan = (raw) => {
+      if (typeof raw !== 'string') return
+      for (const [ref] of matchSecretRefs(raw)) refs.add(ref)
+    }
+    if (!body || body.kind !== 'mcp') return []
+    const transport = body.transport === 'streamable-http' ? 'streamable-http' : 'stdio'
+    if (transport === 'stdio') {
+      if (Array.isArray(body.args)) for (const arg of body.args) scan(arg)
+      if (body.env && typeof body.env === 'object' && !Array.isArray(body.env)) {
+        for (const val of Object.values(body.env)) scan(val)
+      }
+    } else {
+      scan(body.url)
+      if (body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers)) {
+        for (const val of Object.values(body.headers)) scan(val)
+      }
+    }
+    return [...refs]
+  }
+  const existingToolsForCapability = (botId, leafNames) => {
+    const names = new Set()
+    for (const mount of activeMountsForBot(botId)) {
+      if (!leafNames.includes(mount.name)) continue
+      for (const toolName of mount.tools ?? []) names.add(toolName)
+    }
+    if (botId) {
+      for (const member of extensionMembersForGrants(botId)) {
+        if (member.kind === 'mcp-tool' && leafNames.includes(member.capability)) names.add(member.toolName)
+      }
+    }
+    return [...names].sort()
+  }
+  const sharedCapabilityMeta = (capabilityId, { targetBot, mode = 'always' } = {}) => {
+    const parsed = parseSharedCapabilityId(capabilityId)
+    if (!parsed) return undefined
+    const lib = library()
+    const item = own(lib, parsed.name)
+    if (!item || item.kind !== parsed.sharedKind) return undefined
+    const leafNames = item.kind === 'pack'
+      ? [...expandCapabilityNames([item.name], lib)]
+      : [item.name]
+    const blockedSet = blockedNamesFor(targetBot)
+    const blocked = blockedSet.has(item.name) || leafNames.some(leaf => blockedSet.has(leaf))
+    const forcedCatalog = builtinOnly(item.name) || catalogOnlyIn(leafNames).length > 0
+    const effectiveMode = forcedCatalog ? 'catalog' : (mode === 'catalog' ? 'catalog' : 'always')
+    const willApproveStdio = leafNames.some((leafName) => {
+      const leaf = own(lib, leafName)
+      return leaf?.kind === 'mcp' && leaf.transport === 'stdio' && leaf.approved !== true
+    })
+    const botId = targetBot?.id
+    const hasTier = effectiveMode === 'catalog'
+      ? (Array.isArray(targetBot?.packs) && targetBot.packs.includes(item.name))
+      : (Array.isArray(targetBot?.capabilities) && targetBot.capabilities.includes(item.name))
+    let alreadyReady = Boolean(hasTier && !willApproveStdio && !blocked)
+    if (alreadyReady && effectiveMode !== 'catalog' && botId) {
+      const byItem = sessionStatuses.get(botId)
+      if (leafNames.some(leaf => [...(byItem?.get(leaf)?.values() ?? [])].some(st => st.state === 'needs-approval'))) {
+        alreadyReady = false
+      }
+      if (alreadyReady) {
+        const summary = extensionGrantSummary(extensionGrantRt(), botId)
+        if ((summary?.pending ?? []).some(entry => leafNames.includes(entry.capability))) {
+          alreadyReady = false
+        }
+      }
+      if (alreadyReady) {
+        const members = extensionMembersForGrants(botId).filter(member => leafNames.includes(member.capability))
+        if (members.some(member => decideExtensionMember(targetBot, member) !== true)) {
+          alreadyReady = false
+        }
+        const grantedMembers = targetBot?.extensionGrants?.members ?? {}
+        for (const leafName of leafNames) {
+          const leaf = own(lib, leafName)
+          if (leaf?.kind !== 'mcp') continue
+          const hasGrant = Object.values(grantedMembers).some(entry => entry?.capability === leafName && entry?.kind === 'mcp-tool')
+          const isReady = [...(byItem?.get(leafName)?.values() ?? [])].some(st => st.state === 'ready')
+          if (!hasGrant && !isReady) {
+            alreadyReady = false
+            break
+          }
+        }
+      }
+    }
+    const existingTools = existingToolsForCapability(botId, leafNames)
+    const childDigests = item.kind === 'pack'
+      ? Object.fromEntries(leafNames.sort().map((leafName) => {
+          const leaf = own(lib, leafName)
+          return [leafName, leaf ? sharedCapabilityDigest(leaf) : null]
+        }))
+      : undefined
+    const identity = sharedCapabilityDigest(item, {
+      action: 'use',
+      mode: effectiveMode,
+      ...(childDigests ? { children: childDigests } : {}),
+    })
+    const preview = buildSharedCapabilityPreview(item, {
+      mode: effectiveMode,
+      action: 'use',
+      existingTools,
+      willApproveStdio,
+    })
+    return {
+      item,
+      parsed,
+      leafNames,
+      effectiveMode,
+      blocked,
+      alreadyReady,
+      willApproveStdio,
+      preview,
+      identity,
+    }
+  }
+  const validateSharedCapabilitySave = async (body, { botId, targetBotId, attach = false, mode = 'always' } = {}) => {
+    await rt.load()
+    const input = structuredClone(body ?? {})
+    const { item, previous } = buildItemInput(input, { botId, ui: false, humanApproved: false })
+    if (attach) {
+      const attachTargetId = targetBotId || botId
+      const { targetBot, attachMode } = resolveAttachTarget({ attachToBotId: attachTargetId, mode }, { botId, ui: false })
+      validateAttachModeForItem(item, targetBot, attachMode)
+    } else if (mode !== undefined && !['always', 'catalog'].includes(mode)) {
+      throw new Error('Capability mode must be always or catalog.')
+    }
+    const uniqueRefs = collectSecretRefsInBody(input)
+    if (uniqueRefs.length > 0) {
+      if (typeof rt.secrets?.validateRefs !== 'function') {
+        throw new Error('Secret references can only be validated by a Bot.')
+      }
+      if (rt.secretStoreStatus?.().locked) {
+        throw new Error('The secrets store is locked. Unlock it to use secret references.')
+      }
+      await rt.secrets.validateRefs(uniqueRefs, { botId })
+    }
+    const effectiveMode = mode === 'catalog' ? 'catalog' : 'always'
+    const previousUpdatedAt = previous?.updatedAt ?? null
+    const willApproveStdio = item.kind === 'mcp' && item.transport === 'stdio'
+    return {
+      item,
+      previous,
+      previousUpdatedAt,
+      preview: buildSharedCapabilityPreview(item, {
+        mode: effectiveMode,
+        attach: Boolean(attach),
+        action: 'save',
+        willApproveStdio,
+      }),
+      identity: sharedCapabilityDigest(item, {
+        action: 'save',
+        attach: Boolean(attach),
+        mode: effectiveMode,
+        previousUpdatedAt,
+      }),
+    }
+  }
+  const applyApprovedSharedDelta = async ({ targetBotId, sessionId, requestedBy, saveItems = [], useItems = [] } = {}) => {
+    await rt.load()
+    const targetBot = rt.botOf(targetBotId) ?? state.bots?.[targetBotId]
+    if (!targetBot) throw new Error(`Unknown Bot: ${targetBotId}`)
+    const botSnap = {
+      hadCapabilities: Object.hasOwn(targetBot, 'capabilities'),
+      prevCapabilities: Array.isArray(targetBot.capabilities) ? [...targetBot.capabilities] : targetBot.capabilities,
+      hadPacks: Object.hasOwn(targetBot, 'packs'),
+      prevPacks: Array.isArray(targetBot.packs) ? [...targetBot.packs] : targetBot.packs,
+      hadGrants: Object.hasOwn(targetBot, 'extensionGrants'),
+      prevGrants: targetBot.extensionGrants ? structuredClone(targetBot.extensionGrants) : targetBot.extensionGrants,
+      hadPending: Object.hasOwn(targetBot, 'pendingExtensionGrants'),
+      prevPending: targetBot.pendingExtensionGrants ? structuredClone(targetBot.pendingExtensionGrants) : targetBot.pendingExtensionGrants,
+    }
+    const itemSnapshots = new Map()
+    const snapItem = (name) => {
+      if (itemSnapshots.has(name)) return
+      const lib = ensureLibrary()
+      const had = Object.hasOwn(lib, name)
+      const value = had ? structuredClone(lib[name]) : undefined
+      itemSnapshots.set(name, { had, value })
+    }
+    const createdSecrets = []
+    const mountedCapNames = new Set()
+    const grantCapNames = new Set()
+    const leafStdioSet = new Set()
+    let rolledBack = false
+
+    const restoreBotSnap = () => {
+      if (botSnap.hadCapabilities) targetBot.capabilities = botSnap.prevCapabilities
+      else delete targetBot.capabilities
+      if (botSnap.hadPacks) targetBot.packs = botSnap.prevPacks
+      else delete targetBot.packs
+      if (botSnap.hadGrants) targetBot.extensionGrants = botSnap.prevGrants
+      else delete targetBot.extensionGrants
+      if (botSnap.hadPending) targetBot.pendingExtensionGrants = botSnap.prevPending
+      else delete targetBot.pendingExtensionGrants
+    }
+    const rollback = async () => {
+      if (rolledBack) return
+      rolledBack = true
+      await serializeMutation(async () => {
+        const currentSnapshots = [...itemSnapshots.entries()]
+        const restoreAll = () => {
+          const lib = ensureLibrary()
+          for (const [name, snap] of currentSnapshots) {
+            if (snap.had) lib[name] = structuredClone(snap.value)
+            else delete lib[name]
+          }
+          restoreBotSnap()
+        }
+        try {
+          await commitMutation({ apply: restoreAll, rollback: () => {} })
+        } catch (error) {
+          rt.warn?.('ds-bot: shared capability approval rollback failed: %s', error?.message ?? error)
+        }
+      })
+      for (const secretName of createdSecrets) {
+        await rt.secretEndpoint('secret-delete', { name: secretName }).catch(() => {})
+      }
+      rt.syncScopedSession?.(sessionId)
+      rt.syncScopedSession?.(rt.chatOf?.(targetBot.id))
+      rt.reapplyToolMasks?.()
+    }
+
+    try {
+      // Stage 1: apply save_capability items (with humanApproved=true so stdio MCPs are immediately runnable).
+      for (const entry of saveItems) {
+        const draft = entry?.saveDraft
+        if (!draft || !draft.body) throw new Error(`Missing save draft for ${entry?.capability ?? 'capability'}.`)
+        const saveName = String(draft.body.name ?? '').trim()
+        snapItem(saveName)
+        const prevOwned = Array.isArray(own(ensureLibrary(), saveName)?.ownedSecrets)
+          ? [...own(ensureLibrary(), saveName).ownedSecrets]
+          : []
+        const attach = draft.attach === true
+        const mode = draft.mode === 'catalog' ? 'catalog' : 'always'
+        const saveBody = {
+          ...structuredClone(draft.body),
+          ...(attach ? { attachToBotId: targetBot.id, mode } : {}),
+        }
+        const savedItem = await capabilitySave(saveBody, {
+          botId: draft.requestedBy ?? requestedBy,
+          humanApproved: true,
+        })
+        for (const secretName of savedItem?.ownedSecrets ?? []) {
+          if (!prevOwned.includes(secretName)) createdSecrets.push(secretName)
+        }
+        if (attach) {
+          const leaves = savedItem.kind === 'pack'
+            ? [...expandCapabilityNames([savedItem.name], library())]
+            : [savedItem.name]
+          for (const leaf of leaves) {
+            grantCapNames.add(leaf)
+            if (mode !== 'catalog') mountedCapNames.add(leaf)
+          }
+        }
+      }
+
+      // Stage 2: atomically flip approved=true on leaf stdio MCPs and attach use items.
+      if (useItems.length > 0) {
+        await serializeMutation(async () => {
+          await rt.load()
+          writeCheck()
+          const lib = library()
+          const savedLib = ensureLibrary()
+          const resolvedUse = []
+          for (const entry of useItems) {
+            const parsed = parseSharedCapabilityId(entry.capability)
+            if (!parsed) throw new Error(`Invalid shared capability id: ${entry.capability}`)
+            const item = own(lib, parsed.name)
+            if (!item || item.kind !== parsed.sharedKind) throw new Error(`No capability named ${parsed.name}.`)
+            const leaves = item.kind === 'pack' ? [...expandCapabilityNames([item.name], lib)] : [item.name]
+            const forcedCatalog = builtinOnly(item.name) || catalogOnlyIn(leaves).length > 0
+            const effectiveMode = forcedCatalog ? 'catalog' : (entry.mode === 'catalog' ? 'catalog' : 'always')
+            for (const leaf of leaves) {
+              const savedLeaf = own(savedLib, leaf)
+              if (savedLeaf?.kind === 'mcp' && savedLeaf.transport === 'stdio' && savedLeaf.approved !== true) {
+                snapItem(leaf)
+                leafStdioSet.add(leaf)
+              }
+              grantCapNames.add(leaf)
+              if (effectiveMode !== 'catalog') mountedCapNames.add(leaf)
+            }
+            resolvedUse.push({ item, effectiveMode })
+          }
+          const now = Date.now()
+          const prevCaps = Array.isArray(targetBot.capabilities) ? [...targetBot.capabilities] : []
+          const prevPacks = Array.isArray(targetBot.packs) ? [...targetBot.packs] : []
+          const hadCaps = Object.hasOwn(targetBot, 'capabilities')
+          const hadPacks = Object.hasOwn(targetBot, 'packs')
+          const nextCaps = [...prevCaps]
+          const nextPacks = [...prevPacks]
+          for (const { item, effectiveMode } of resolvedUse) {
+            const ci = nextCaps.indexOf(item.name)
+            if (ci !== -1) nextCaps.splice(ci, 1)
+            const pi = nextPacks.indexOf(item.name)
+            if (pi !== -1) nextPacks.splice(pi, 1)
+            ;(effectiveMode === 'catalog' ? nextPacks : nextCaps).push(item.name)
+          }
+          const leafBefore = [...leafStdioSet].map((leaf) => {
+            const row = own(savedLib, leaf)
+            return { row, approved: row?.approved, updatedAt: row?.updatedAt }
+          })
+          await commitMutation({
+            apply: () => {
+              for (const { row } of leafBefore) {
+                if (!row) continue
+                row.approved = true
+                row.updatedAt = now
+              }
+              targetBot.capabilities = nextCaps
+              targetBot.packs = nextPacks
+            },
+            rollback: () => {
+              for (const snap of leafBefore) {
+                if (!snap.row) continue
+                snap.row.approved = snap.approved
+                snap.row.updatedAt = snap.updatedAt
+              }
+              if (hadCaps) targetBot.capabilities = prevCaps
+              else delete targetBot.capabilities
+              if (hadPacks) targetBot.packs = prevPacks
+              else delete targetBot.packs
+            },
+          })
+        })
+      }
+
+      // Stage 3: synchronously mount & discover tools on the calling session (and foreground if needed).
+      if (mountedCapNames.size > 0) {
+        await trackBotAgents(targetBot, { liveOnly: true })
+        const targetAgents = new Map()
+        const tryAddAgent = async (sid, allowResolve) => {
+          if (typeof sid !== 'string' || sid === '') return
+          if (botOfSession(sid)?.id !== targetBot.id) return
+          if (rt.externalPastOwners?.has?.(sid) === true || rt.pastOwners?.has?.(sid) === true) return
+          const live = liveAgentsService()?.get(sid)
+          if (live) {
+            targetAgents.set(sid, live)
+            return
+          }
+          if (allowResolve && typeof rt.resolveAgent === 'function') {
+            const resolved = await rt.resolveAgent(sid).catch(() => undefined)
+            if (resolved) targetAgents.set(sid, resolved)
+          }
+        }
+        await tryAddAgent(sessionId, true)
+        const fgId = typeof rt.chatOf === 'function' ? rt.chatOf(targetBot.id) : undefined
+        if (fgId && fgId !== sessionId) {
+          await tryAddAgent(fgId, targetAgents.size === 0)
+        }
+        const timeoutMs = rt.capabilityEnsureTimeoutMs ?? ENSURE_TIMEOUT_MS
+        for (const agent of targetAgents.values()) {
+          trackAgent(agent)
+          let timer
+          await Promise.race([
+            reconcileOne(agent).then(() => true),
+            new Promise(resolve => { timer = setTimeout(resolve, timeoutMs, false) }),
+          ]).finally(() => clearTimeout(timer))
+        }
+      }
+
+      // Stage 4: auto-grant extensionGrants ONLY for newly approved leaf capabilities.
+      const grantedTools = []
+      const grantedSkills = []
+      if (grantCapNames.size > 0) {
+        await serializeMutation(async () => {
+          await rt.load()
+          writeCheck()
+          const candidates = extensionMembersForGrants(targetBot.id)
+            .filter(member => grantCapNames.has(member.capability))
+          const approveEntries = []
+          for (const member of candidates) {
+            const key = extensionMemberKey(member)
+            const digest = extensionSourceDigest(member)
+            if (!key || !digest) continue
+            approveEntries.push({
+              key,
+              kind: member.kind,
+              capability: member.capability,
+              ...(member.kind === 'skill' ? { name: member.name } : { toolName: member.toolName }),
+              digest,
+            })
+            if (member.kind === 'mcp-tool') grantedTools.push(key)
+            else if (member.kind === 'skill') grantedSkills.push(key)
+          }
+          const hadGrants = Object.hasOwn(targetBot, 'extensionGrants')
+          const prevGrants = targetBot.extensionGrants
+          const hadPending = Object.hasOwn(targetBot, 'pendingExtensionGrants')
+          const prevPending = targetBot.pendingExtensionGrants
+          let nextGrants = targetBot.extensionGrants
+          if (approveEntries.length > 0) {
+            const computed = applyExtensionGrantDecision(extensionDecisionRt(), targetBot.id, { approve: approveEntries })
+            const attachedLeaves = expandCapabilityNames([...(targetBot.capabilities ?? []), ...(targetBot.packs ?? [])], library())
+            const prevMembers = prevGrants && typeof prevGrants.members === 'object' ? prevGrants.members : {}
+            const mergedMembers = { ...computed.members }
+            for (const [k, v] of Object.entries(prevMembers)) {
+              if (!Object.hasOwn(mergedMembers, k) && v && !grantCapNames.has(v.capability) && attachedLeaves.has(v.capability)) {
+                mergedMembers[k] = v
+              }
+            }
+            nextGrants = { version: computed.version, members: mergedMembers }
+          }
+          await commitMutation({
+            apply: () => {
+              if (approveEntries.length > 0) targetBot.extensionGrants = nextGrants
+              const fresh = pendingRecordFor(targetBot.id) ?? {}
+              if (Object.keys(fresh).length > 0) targetBot.pendingExtensionGrants = fresh
+              else if (Object.hasOwn(targetBot, 'pendingExtensionGrants')) delete targetBot.pendingExtensionGrants
+            },
+            rollback: () => {
+              if (hadGrants) targetBot.extensionGrants = prevGrants
+              else delete targetBot.extensionGrants
+              if (hadPending) targetBot.pendingExtensionGrants = prevPending
+              else delete targetBot.pendingExtensionGrants
+            },
+          })
+        })
+      }
+
+      const mountErrors = []
+      const byItem = sessionStatuses.get(targetBot.id)
+      for (const leaf of mountedCapNames) {
+        const err = [...(byItem?.get(leaf)?.values() ?? [])].find(st => st.state === 'error')
+        if (err) mountErrors.push(`${leaf}: ${err.error || 'error'}`)
+      }
+      if (typeof sessionId === 'string' && sessionId !== '') {
+        rt.syncScopedSession?.(sessionId)
+        rt.onBotSkillsChanged?.(sessionId)
+      }
+      const fgId = typeof rt.chatOf === 'function' ? rt.chatOf(targetBot.id) : undefined
+      if (fgId && fgId !== sessionId) {
+        rt.syncScopedSession?.(fgId)
+      }
+      notifyExtensionGrantChange(targetBot)
+      return {
+        grantedTools: [...new Set(grantedTools)].sort(),
+        grantedSkills: [...new Set(grantedSkills)].sort(),
+        mountErrors,
+        rollback,
+      }
+    } catch (error) {
+      await rollback()
+      throw error
+    }
+  }
+
   Object.assign(rt, {
     commitTeamAvailability: fn => serializeMutation(async () => {
       await rt.load()
@@ -2178,6 +2711,9 @@ export function install(rt) {
     ensureCapabilities,
     expandCapabilities: names => expandCapabilityNames(names, library()),
     changeCapabilityAttachment: changeAttachment,
+    sharedCapabilityMeta,
+    validateSharedCapabilitySave,
+    applyApprovedSharedDelta,
     usePack,
     dropPack,
     hasLoadedPacks: sessionId => (loaded.get(sessionId)?.size ?? 0) > 0,

@@ -20,6 +20,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createRuntime } from '../index.js'
 import { toolSchemasByName, toolSchemasOf } from '../src/host/tools.js'
+import { answerProposal, reopenProposal } from '../src/host/grant-approvals.js'
 import { fakeContext } from './fake-ctx.js'
 
 function patchFsp(method, replace) {
@@ -351,17 +352,24 @@ test('a Bot can discover a skill but only a local user can approve adding it to 
   assert.equal(hidden.has('list_capabilities'), false)
   assert.match(await call('list_capabilities', {}), /guide \(skill\)/)
   assert.equal(rt.approvalsView().length, 0)
-  for (const choice of ['reject', 'allow']) {
-    const result = call('attach_capability', { name: 'guide', mode: 'catalog' })
-    await new Promise(resolve => setImmediate(resolve))
-    const [card] = rt.approvalsView()
-    assert.ok(card)
-    assert.deepEqual(rt.botOf('worker').packs ?? [], [])
-    assert.throws(() => rt.answerApproval(card.id, 'allow', { channel: 'im' }), { code: 'bot/refused' })
-    rt.answerApproval(card.id, choice)
-    await result
-    assert.deepEqual(rt.botOf('worker').packs ?? [], choice === 'allow' ? ['guide'] : [])
-  }
+  // Reject first (and verify non-local channels are refused).
+  const firstMsg = await call('attach_capability', { name: 'guide', mode: 'catalog' })
+  assert.match(firstMsg, /awaiting user approval/i)
+  const card = (rt.state.configProposals?.worker ?? []).find(p => p.status === 'pending')
+  assert.ok(card)
+  assert.deepEqual(rt.botOf('worker').packs ?? [], [])
+  await assert.rejects(
+    () => answerProposal(rt, { body: { id: card.id, approve: true, version: card.version, channel: 'im' }, answerLegacy: async () => {} }),
+    { code: 'bot/refused' },
+  )
+  const rejected = await answerProposal(rt, { body: { id: card.id, approve: false, version: card.version }, answerLegacy: async () => {} })
+  assert.equal(rejected.proposal.status, 'rejected')
+  assert.deepEqual(rt.botOf('worker').packs ?? [], [])
+  // Reopen and approve locally -> added to catalog.
+  const reopened = await reopenProposal(rt, { id: card.id, version: rejected.proposal.version })
+  const approved = await answerProposal(rt, { body: { id: card.id, approve: true, version: reopened.proposal.version }, answerLegacy: async () => {} })
+  assert.equal(approved.applied, true)
+  assert.deepEqual(rt.botOf('worker').packs ?? [], ['guide'])
 })
 
 test('#2576 the detach tool output is honest about no-ops and pack inheritance', async t => {

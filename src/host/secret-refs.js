@@ -313,6 +313,23 @@ export function createSecretRefs({
     })
   }
 
+  // Non-consuming validation of a batch of secret-ref handles inside the single
+  // serialized queue so callers can reject stolen, invalid, or expired handles before
+  // creating an approval card without burning valid handles on disk.
+  function validateRefs(refs, { botId } = {}) {
+    return serialize(async () => {
+      if (typeof botId !== 'string' || botId === '') {
+        throw codedError('SECRET_REF_FORBIDDEN', 'A Bot id is required to use a secret reference.')
+      }
+      const uniqueRefs = [...new Set(refs ?? [])]
+      if (uniqueRefs.length === 0) return true
+      for (const ref of uniqueRefs) {
+        await readAndValidateRef(ref, botId, { unlinkExpired: false })
+      }
+      return true
+    })
+  }
+
   // Atomically validates and consumes a batch of secret-ref handles inside the single
   // serialized queue using two-phase reversible staging. If any handle is invalid, missing,
   // expired, locked, belongs to another Bot, or cannot be staged (e.g. Windows EBUSY),
@@ -755,6 +772,7 @@ export function createSecretRefs({
     refsDir,
     filesDir,
     issueRef,
+    validateRefs,
     consumeRef,
     consumeRefs,
     rekeyRefs,

@@ -62,6 +62,8 @@ export interface HostRuntime {
   answerView: any
   /** @owner src/host/handoffs.js */
   answerWork: any
+  /** @owner src/host/capabilities.js */
+  applyApprovedSharedDelta: any
   /** @owner src/host/parts.js */
   applyBotPreset: any
   /** @owner src/host/capabilities.js */
@@ -1452,6 +1454,8 @@ export interface HostRuntime {
   setWorkTargetSession: any
   /** @owner src/host/steer.js */
   shadowShells: any
+  /** @owner src/host/capabilities.js */
+  sharedCapabilityMeta: any
   /** @owner src/host/bot-tasks.js */
   shouldMoveForeground: any
   /** @owner src/host/bot-tasks.js */
@@ -1624,6 +1628,8 @@ export interface HostRuntime {
   userQuestionsView: any
   /** @owner src/host/roster.js */
   userWrote: any
+  /** @owner src/host/capabilities.js */
+  validateSharedCapabilitySave: any
   /** @owner src/host/parts.js */
   waitForGroupNewPart: any
   /** @owner src/host/models.js */

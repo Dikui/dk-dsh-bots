@@ -22,6 +22,7 @@ const RISK_NOTE_KEYS = [
   'Changes additional folders this Bot is allowed to edit without escalation prompts.',
   'Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).',
   'Updates DSH tool, skill, and plugin access restrictions.',
+  'Updates shared team capabilities (including local stdio MCP approval and tool grants).',
   'Grants or updates access to saved secrets (values are never shown to the Bot).',
   'Revokes access to saved secrets for this Bot.',
 ]
@@ -162,6 +163,10 @@ function accessItemKindLabel(kind) {
   if (kind === 'tool') return t('Tool')
   if (kind === 'skill') return t('Skill')
   if (kind === 'mcp') return t('MCP')
+  if (kind === 'shared-mcp') return t('Shared MCP')
+  if (kind === 'shared-skill') return t('Shared skill')
+  if (kind === 'shared-pack') return t('Shared pack')
+  if (kind === 'shared-save') return t('Save capability')
   return String(kind)
 }
 

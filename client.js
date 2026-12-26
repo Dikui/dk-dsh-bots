@@ -183,6 +183,11 @@ var init_zh = __esm({
       "Changes additional folders this Bot is allowed to edit without escalation prompts.": "更改允许此 Bot 无需提权提示即可编辑的额外文件夹。",
       "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).": "更新 DSH 工具、技能和插件访问权限（继承无冲突的 DSH 工具）。",
       "Updates DSH tool, skill, and plugin access restrictions.": "更新 DSH 工具、技能和插件访问限制。",
+      "Updates shared team capabilities (including local stdio MCP approval and tool grants).": "更新团队共享能力（含本地 stdio MCP 批准与工具授权）。",
+      "Shared MCP": "共享 MCP",
+      "Shared skill": "共享技能",
+      "Shared pack": "共享能力包",
+      "Save capability": "保存能力",
       "Grants or updates access to saved secrets (values are never shown to the Bot).": "授予或更新已保存密钥的访问权限（密钥值绝不会显示给 Bot）。",
       "Revokes access to saved secrets for this Bot.": "撤销此 Bot 对已保存密钥的访问权限。",
       "Decline": "拒绝",
@@ -2621,6 +2626,11 @@ var init_ja = __esm({
       "Changes additional folders this Bot is allowed to edit without escalation prompts.": "確認プロンプトなしで編集できる追加フォルダーを変更します。",
       "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).": "DSH のツール、スキル、プラグインへのアクセスを更新します（競合しない DSH ツールを継承）。",
       "Updates DSH tool, skill, and plugin access restrictions.": "DSH のツール、スキル、プラグインのアクセス制限を更新します。",
+      "Updates shared team capabilities (including local stdio MCP approval and tool grants).": "チームの共有機能（ローカル stdio MCP の承認とツール権限を含む）を更新します。",
+      "Shared MCP": "共有 MCP",
+      "Shared skill": "共有スキル",
+      "Shared pack": "共有パック",
+      "Save capability": "機能を保存",
       "Grants or updates access to saved secrets (values are never shown to the Bot).": "保存済みシークレットへのアクセスを付与または更新します（値は Bot に表示されません）。",
       "Revokes access to saved secrets for this Bot.": "この Bot の保存済みシークレットへのアクセスを取り消します。",
       "Decline": "却下",
@@ -5392,6 +5402,11 @@ var init_ko = __esm({
       "Changes additional folders this Bot is allowed to edit without escalation prompts.": "권한 상승 확인 없이 편집할 수 있는 추가 폴더를 변경합니다.",
       "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).": "DSH 도구, 스킬 및 플러그인 접근 권한을 업데이트합니다(충돌하지 않는 DSH 도구 상속).",
       "Updates DSH tool, skill, and plugin access restrictions.": "DSH 도구, 스킬 및 플러그인 접근 제한을 업데이트합니다.",
+      "Updates shared team capabilities (including local stdio MCP approval and tool grants).": "팀 공유 기능(로컬 stdio MCP 승인 및 도구 권한 포함)을 업데이트합니다.",
+      "Shared MCP": "공유 MCP",
+      "Shared skill": "공유 스킬",
+      "Shared pack": "공유 팩",
+      "Save capability": "기능 저장",
       "Grants or updates access to saved secrets (values are never shown to the Bot).": "저장된 시크릿 접근 권한을 부여하거나 업데이트합니다(값은 Bot에 표시되지 않음).",
       "Revokes access to saved secrets for this Bot.": "이 Bot의 저장된 시크릿 접근 권한을 취소합니다.",
       "Decline": "거절",
@@ -8208,6 +8223,11 @@ var init_es = __esm({
       "Changes additional folders this Bot is allowed to edit without escalation prompts.": "Cambia las carpetas adicionales que este Bot puede editar sin pedir permisos adicionales.",
       "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).": "Actualiza el acceso a herramientas, habilidades y complementos de DSH (hereda herramientas sin conflicto).",
       "Updates DSH tool, skill, and plugin access restrictions.": "Actualiza las restricciones de acceso a herramientas, habilidades y complementos de DSH.",
+      "Updates shared team capabilities (including local stdio MCP approval and tool grants).": "Actualiza las capacidades compartidas del equipo (incluida la aprobación de MCP stdio local y los permisos de herramientas).",
+      "Shared MCP": "MCP compartido",
+      "Shared skill": "Habilidad compartida",
+      "Shared pack": "Paquete compartido",
+      "Save capability": "Guardar capacidad",
       "Grants or updates access to saved secrets (values are never shown to the Bot).": "Concede o actualiza el acceso a secretos guardados (los valores nunca se muestran al Bot).",
       "Revokes access to saved secrets for this Bot.": "Revoca el acceso a los secretos guardados para este Bot.",
       "Decline": "Rechazar",
@@ -11024,6 +11044,11 @@ var init_fr = __esm({
       "Changes additional folders this Bot is allowed to edit without escalation prompts.": "Modifie les dossiers supplémentaires que ce Bot peut modifier sans demande d’élévation.",
       "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).": "Met à jour l’accès aux outils, compétences et extensions DSH (hérite des outils DSH sans conflit).",
       "Updates DSH tool, skill, and plugin access restrictions.": "Met à jour les restrictions d’accès aux outils, compétences et extensions DSH.",
+      "Updates shared team capabilities (including local stdio MCP approval and tool grants).": "Met à jour les capacités partagées de l’équipe (y compris l’approbation MCP stdio locale et les autorisations d’outils).",
+      "Shared MCP": "MCP partagé",
+      "Shared skill": "Compétence partagée",
+      "Shared pack": "Pack partagé",
+      "Save capability": "Enregistrer la capacité",
       "Grants or updates access to saved secrets (values are never shown to the Bot).": "Accorde ou met à jour l’accès aux secrets enregistrés (les valeurs ne sont jamais montrées au Bot).",
       "Revokes access to saved secrets for this Bot.": "Révoque l’accès aux secrets enregistrés pour ce Bot.",
       "Decline": "Refuser",
@@ -13795,6 +13820,11 @@ var init_de = __esm({
       "Changes additional folders this Bot is allowed to edit without escalation prompts.": "Ändert zusätzliche Ordner, die dieser Bot ohne Rückfrage bearbeiten darf.",
       "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).": "Aktualisiert den Zugriff auf DSH-Werkzeuge, -Skills und -Plugins (erbt konfliktfreie DSH-Werkzeuge).",
       "Updates DSH tool, skill, and plugin access restrictions.": "Aktualisiert die Zugriffsbeschränkungen für DSH-Werkzeuge, -Skills und -Plugins.",
+      "Updates shared team capabilities (including local stdio MCP approval and tool grants).": "Aktualisiert geteilte Teamfähigkeiten (einschließlich lokaler stdio-MCP-Freigabe und Werkzeugrechten).",
+      "Shared MCP": "Geteilter MCP",
+      "Shared skill": "Geteilter Skill",
+      "Shared pack": "Geteiltes Paket",
+      "Save capability": "Fähigkeit speichern",
       "Grants or updates access to saved secrets (values are never shown to the Bot).": "Gewährt oder aktualisiert den Zugriff auf gespeicherte Secrets (Werte werden dem Bot niemals angezeigt).",
       "Revokes access to saved secrets for this Bot.": "Entzieht diesem Bot den Zugriff auf gespeicherte Secrets.",
       "Decline": "Ablehnen",
@@ -54031,6 +54061,7 @@ var RISK_NOTE_KEYS = [
   "Changes additional folders this Bot is allowed to edit without escalation prompts.",
   "Updates DSH tool, skill, and plugin access (inherits non-conflicting DSH tools).",
   "Updates DSH tool, skill, and plugin access restrictions.",
+  "Updates shared team capabilities (including local stdio MCP approval and tool grants).",
   "Grants or updates access to saved secrets (values are never shown to the Bot).",
   "Revokes access to saved secrets for this Bot."
 ];
@@ -54186,6 +54217,10 @@ function accessItemKindLabel(kind) {
   if (kind === "tool") return t("Tool");
   if (kind === "skill") return t("Skill");
   if (kind === "mcp") return t("MCP");
+  if (kind === "shared-mcp") return t("Shared MCP");
+  if (kind === "shared-skill") return t("Shared skill");
+  if (kind === "shared-pack") return t("Shared pack");
+  if (kind === "shared-save") return t("Save capability");
   return String(kind);
 }
 function countPending(items) {
@@ -59603,6 +59638,10 @@ function toolActivity(name, arg, findBot, self) {
       return null;
     case "propose_bot_config":
       return null;
+    case "attach_capability":
+      return null;
+    case "save_capability":
+      return null;
     case "list_secrets":
       return { label: t("Checking the keys"), state: "searching" };
     case "ask_user_question":
@@ -60109,8 +60148,8 @@ function GroupReplies({ sessionId, callId, done, content, roster, actions, useRo
     })
   );
 }
-var DRAWN = /* @__PURE__ */ new Set(["message_bot", "delegate_work", "ask_back", "answer_work", "cancel_work", "note_bot", "stop_bot", "create_bot", "update_bot", "group_relay", "create_group", "update_group", "delete_group", "post_to_group", "ask_user", "request_secret", "propose_bot_config", "ask_user_question", "show_view", "browser_handoff", "read_group_chat", "memory_write", "memory_delete", "bot_remember", "bot_forget", "remember", "forget"]);
-var CARDS = /* @__PURE__ */ new Set(["ask_user", "request_secret", "propose_bot_config", "show_view", "browser_handoff"]);
+var DRAWN = /* @__PURE__ */ new Set(["message_bot", "delegate_work", "ask_back", "answer_work", "cancel_work", "note_bot", "stop_bot", "create_bot", "update_bot", "group_relay", "create_group", "update_group", "delete_group", "post_to_group", "ask_user", "request_secret", "propose_bot_config", "attach_capability", "save_capability", "ask_user_question", "show_view", "browser_handoff", "read_group_chat", "memory_write", "memory_delete", "bot_remember", "bot_forget", "remember", "forget"]);
+var CARDS = /* @__PURE__ */ new Set(["ask_user", "request_secret", "propose_bot_config", "attach_capability", "save_capability", "show_view", "browser_handoff"]);
 var isBotTool = (name) => DRAWN.has(name);
 function callTree(root) {
   if (!root || typeof root !== "object") return [];
@@ -60220,6 +60259,8 @@ function renderCall(call2, { sessionId, roster, actions, useRoster, useUi, useWo
     case "request_secret":
       return (0, import_react45.createElement)(SecretToolCell, { sessionId, callId: call2.callId, name: arg("name"), done, content: call2.content, roster, actions, heldCards });
     case "propose_bot_config":
+    case "attach_capability":
+    case "save_capability":
       return (0, import_react45.createElement)(ConfigProposalToolCell, { sessionId, callId: call2.callId, done, content: call2.content, roster, actions, heldCards });
     case "browser_handoff":
       return (0, import_react45.createElement)(HandoffCall, { sessionId, callId: call2.callId, roster, actions, heldCards, hooks });

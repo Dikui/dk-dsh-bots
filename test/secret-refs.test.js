@@ -230,8 +230,7 @@ test('request_secret delivery=ref issues a one-time handle consumed by save_capa
   assert.ok(match, `expected secret-ref handle in note: ${note}`)
   const handle = match[0]
 
-  // Another Bot cannot consume b2's handle via save_capability.
-  bench.rt.requestActionApproval = async () => 'allowed-once' // Approval does not transfer secret ownership.
+  // Another Bot cannot consume b2's handle via save_capability (rejected before any card is created).
   const stolen = await bench.tool('save_capability', {
     name: 'stolen-mcp',
     kind: 'mcp',
@@ -240,8 +239,9 @@ test('request_secret delivery=ref issues a one-time handle consumed by save_capa
     headers: { Authorization: `Bearer ${handle}` },
   }, 'c3')
   assert.match(stolen.text, /another Bot/i)
+  assert.equal((await bench.view()).configProposals?.c3?.length ?? 0, 0)
 
-  // Owner Bot consumes the handle via save_capability.
+  // Owner Bot proposes the capability via save_capability; card hides both plaintext and handle.
   const savedCap = await bench.tool('save_capability', {
     name: 'my-mcp',
     kind: 'mcp',
@@ -249,7 +249,16 @@ test('request_secret delivery=ref issues a one-time handle consumed by save_capa
     url: 'https://example.test/mcp',
     headers: { Authorization: `Bearer ${handle}` },
   }, 'b2')
-  assert.match(savedCap.text, /Saved my-mcp/)
+  assert.match(savedCap.text, /awaiting user approval/i)
+  const pendingView = await bench.view()
+  const card = (pendingView.configProposals?.b2 ?? []).find(p => p.status === 'pending')
+  assert.ok(card, 'expected unified save_capability proposal card')
+  assert.equal(JSON.stringify(card).includes(secret), false)
+  assert.equal(JSON.stringify(card).includes(handle), false)
+
+  // Approve the durable card: consumes the handle, saves ${DSH_SECRET_...}, and scrubs saveDraft.
+  const approved = await bench.call('bot-config-proposal-answer', { id: card.id, approve: true, version: card.version })
+  assert.equal(approved.ok, true, JSON.stringify(approved.error))
 
   // state.json stores ${DSH_SECRET_...}, never plaintext or stale handle.
   const stateRaw = readFileSync(join(bench.home, 'state.json'), 'utf8')

@@ -621,6 +621,8 @@ test('client ConfigProposalCard renders diff, risk note, Approve & Apply / Rejec
   })
   const { ConfigProposalCard, formatConfigValue, isBotTool } = mod.exports
   assert.equal(isBotTool('propose_bot_config'), true)
+  assert.equal(isBotTool('attach_capability'), true)
+  assert.equal(isBotTool('save_capability'), true)
   assert.equal(formatConfigValue('workDir', null), 'Team workspace')
   assert.equal(formatConfigValue('secrets', { GITHUB_TOKEN: 'allowed' }), 'GITHUB_TOKEN: Allowed')
   assert.equal(formatConfigValue('dshAccess', { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }), 'restrict · selected: none')
