@@ -10,7 +10,7 @@ import { EmptyState, MiddleEllipsis, SearchInput, StatusAlert, splitMiddleEllips
 import { IslandPanel } from './ui/island.js'
 import { PopoverMenu, useAnchoredMenu } from './ui/popover.js'
 import { MarkdownText } from './dsh-primitives.js'
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, RefreshIcon } from './icons.js'
+import { ArrowUpIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, PaperclipIcon, RefreshIcon } from './icons.js'
 import { BotAvatar } from './mark.js'
 import { ToolApprovalCard } from './approval-card.js'
 import { externalThreadApprovalsOf } from './approval-match.js'
@@ -108,6 +108,28 @@ export function summarizeBotExternalThreads(botId, { roster, extIndex = null, ap
 
 const POLL_INTERVAL_MS = 3000
 const PAGE_LIMIT = 50
+const MAX_EXTERNAL_ATTACHMENTS = 10
+
+function formatBytes(bytes) {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n < 1024) return `${n} B`
+  if (n < 1024 * 1024) return `${Math.round((n / 1024) * 10) / 10} KB`
+  return `${Math.round((n / (1024 * 1024)) * 10) / 10} MB`
+}
+
+function revokePreviewUrl(url) {
+  if (url && typeof URL?.revokeObjectURL === 'function') {
+    try { URL.revokeObjectURL(url) } catch { /* ignore */ }
+  }
+}
+
+function externalComposerErrorText(failure) {
+  if (failure?.code === 'bot/refused' && typeof failure?.message === 'string' && failure.message.trim() !== '') {
+    return failure.message
+  }
+  return accessErrorText(failure)
+}
 
 const useEmptyWork = selector => selector({ approvals: [] })
 
@@ -680,6 +702,184 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   const hasThreadExtReqs = (extIndex.byExternalThread[threadId]?.length ?? 0) > 0
   const threadQuestion = roster?.externalQuestions?.[threadId] ?? null
 
+  const [draft, setDraft] = useState('')
+  const [attachments, setAttachments] = useState([])
+  const [sending, setSending] = useState(false)
+  const [composeError, setComposeError] = useState('')
+  const [dragOver, setDragOver] = useState(false)
+  const textareaRef = useRef(null)
+  const fileInputRef = useRef(null)
+  const attachmentsRef = useRef(attachments)
+  attachmentsRef.current = attachments
+  const activeThreadRef = useRef(threadId)
+  activeThreadRef.current = threadId
+  const attSeqRef = useRef(0)
+  const uploadControllersRef = useRef(new Map())
+
+  const clearAttachments = useCallback((list) => {
+    for (const item of Array.isArray(list) ? list : []) revokePreviewUrl(item?.previewUrl)
+  }, [])
+
+  const abortAllUploads = useCallback(() => {
+    for (const controller of uploadControllersRef.current.values()) {
+      try { controller.abort() } catch { /* ignore */ }
+    }
+    uploadControllersRef.current.clear()
+  }, [])
+
+  useEffect(() => () => {
+    abortAllUploads()
+    clearAttachments(attachmentsRef.current)
+    attachmentsRef.current = []
+  }, [abortAllUploads, clearAttachments])
+
+  useEffect(() => {
+    abortAllUploads()
+    clearAttachments(attachmentsRef.current)
+    attachmentsRef.current = []
+    setAttachments([])
+    setDraft('')
+    setComposeError('')
+    setSending(false)
+    setDragOver(false)
+    if (textareaRef.current?.style) textareaRef.current.style.height = ''
+  }, [threadId, bot?.id, abortAllUploads, clearAttachments])
+
+  const resizeTextarea = useCallback((el) => {
+    if (!el?.style) return
+    el.style.height = 'auto'
+    const nextH = Math.min(160, Math.max(24, el.scrollHeight || 24))
+    el.style.height = `${nextH}px`
+  }, [])
+
+  const canUpload = typeof actions?.uploadExternalAttachment === 'function'
+  const enqueueFiles = useCallback((rawFiles) => {
+    const incoming = Array.from(rawFiles ?? []).filter(Boolean)
+    if (incoming.length === 0 || !canUpload || sending) return
+    const currentCount = attachmentsRef.current.length
+    const room = MAX_EXTERNAL_ATTACHMENTS - currentCount
+    if (room <= 0) {
+      setComposeError(t('Too many attachments (max 10)'))
+      return
+    }
+    const accepted = incoming.slice(0, room)
+    setComposeError(incoming.length > room ? t('Too many attachments (max 10)') : '')
+    const ownerThreadId = threadId
+    const newItems = accepted.map((file) => {
+      const localId = `ext-att-${++attSeqRef.current}`
+      const isImage = typeof file?.type === 'string' && file.type.startsWith('image/')
+      const previewUrl = isImage && typeof URL?.createObjectURL === 'function'
+        ? (() => { try { return URL.createObjectURL(file) } catch { return null } })()
+        : null
+      return {
+        localId,
+        name: file?.name || (isImage ? 'image.png' : 'file'),
+        size: Number(file?.size ?? 0),
+        isImage,
+        previewUrl,
+        status: 'uploading',
+        serverId: null,
+        kind: isImage ? 'image' : 'file',
+        error: '',
+        file,
+      }
+    })
+    const addedEntries = newItems.map(({ file: _file, ...rest }) => rest)
+    const nextList = [...attachmentsRef.current, ...addedEntries]
+    attachmentsRef.current = nextList
+    setAttachments(nextList)
+    for (const item of newItems) {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      if (controller) uploadControllersRef.current.set(item.localId, controller)
+      void Promise.resolve(actions.uploadExternalAttachment(item.file, controller?.signal))
+        .then((res) => {
+          if (controller?.signal?.aborted || activeThreadRef.current !== ownerThreadId) return
+          const serverId = typeof res === 'string' ? res : res?.id
+          const resolvedKind = res && typeof res === 'object' && res.kind === 'image' ? 'image' : (res && typeof res === 'object' && res.kind === 'file' ? 'file' : item.kind)
+          if (!serverId) throw new Error(t('Upload failed'))
+          const updated = attachmentsRef.current.map(entry => (entry.localId === item.localId
+            ? { ...entry, status: 'ready', serverId, kind: resolvedKind, error: '' }
+            : entry))
+          attachmentsRef.current = updated
+          setAttachments(updated)
+        })
+        .catch((failure) => {
+          if (failure?.name === 'AbortError' || controller?.signal?.aborted || activeThreadRef.current !== ownerThreadId) return
+          const updated = attachmentsRef.current.map(entry => (entry.localId === item.localId
+            ? { ...entry, status: 'error', error: externalComposerErrorText(failure) || t('Upload failed') }
+            : entry))
+          attachmentsRef.current = updated
+          setAttachments(updated)
+        })
+        .finally(() => {
+          if (controller && uploadControllersRef.current.get(item.localId) === controller) {
+            uploadControllersRef.current.delete(item.localId)
+          }
+        })
+    }
+  }, [actions, canUpload, sending, threadId])
+
+  const removeAttachment = useCallback((localId) => {
+    const controller = uploadControllersRef.current.get(localId)
+    if (controller) {
+      uploadControllersRef.current.delete(localId)
+      try { controller.abort() } catch { /* ignore */ }
+    }
+    const prev = attachmentsRef.current
+    const target = prev.find(entry => entry.localId === localId)
+    if (target) revokePreviewUrl(target.previewUrl)
+    const next = prev.filter(entry => entry.localId !== localId)
+    attachmentsRef.current = next
+    setAttachments(next)
+    setComposeError('')
+  }, [])
+
+  const canCompose = Boolean(
+    bot
+    && threadId
+    && !readOnly
+    && threadMeta?.archivedAt == null
+    && bot.externalAccess === true
+    && typeof actions?.sendExternalThreadMessage === 'function',
+  )
+  const hasUploading = attachments.some(entry => entry.status === 'uploading')
+  const hasUploadError = attachments.some(entry => entry.status === 'error')
+  const readyAttachments = attachments.filter(entry => entry.status === 'ready' && entry.serverId)
+  const enterToSend = sendsOnEnter(roster?.prefs)
+  const canSubmit = canCompose && !threadQuestion && !isLive && !sending && !hasUploading && !hasUploadError && (draft.trim() !== '' || readyAttachments.length > 0)
+
+  const submitFollowup = useCallback(async () => {
+    if (!canSubmit) return
+    const textToSend = draft.trim()
+    const imageIds = readyAttachments.filter(entry => entry.kind === 'image').map(entry => entry.serverId)
+    const fileIds = readyAttachments.filter(entry => entry.kind !== 'image').map(entry => entry.serverId)
+    const ownerThreadId = threadId
+    setSending(true)
+    setComposeError('')
+    try {
+      await actions.sendExternalThreadMessage({
+        botId: bot.id,
+        threadId,
+        text: textToSend,
+        images: imageIds,
+        files: fileIds,
+      })
+      if (activeThreadRef.current !== ownerThreadId) return
+      clearAttachments(attachmentsRef.current)
+      attachmentsRef.current = []
+      setAttachments([])
+      setDraft('')
+      if (textareaRef.current?.style) textareaRef.current.style.height = ''
+      setRunning(true)
+      void refresh()
+    } catch (failure) {
+      if (activeThreadRef.current !== ownerThreadId) return
+      setComposeError(externalComposerErrorText(failure))
+    } finally {
+      if (activeThreadRef.current === ownerThreadId) setSending(false)
+    }
+  }, [canSubmit, draft, readyAttachments, actions, bot?.id, threadId, clearAttachments, refresh])
+
   if (!bot || !threadId) return null
 
   const caller = threadMeta?.callerName || threadMeta?.callerId || ''
@@ -748,7 +948,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
         }),
         h('div', { className: 'bt-ext-pane-tags' },
           h('span', { className: 'bt-tag bt-tag-external' }, t('External')),
-          h('span', { className: 'bt-tag' }, t('Read-only')),
+          !canCompose ? h('span', { className: 'bt-tag' }, t('Read-only')) : null,
           statusKey ? h('span', {
             className: 'bt-tag',
             'data-tone': WARN_STATUS_SET.has(statusKey) ? 'warn' : undefined,
@@ -814,8 +1014,135 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
           })) : null,
         h(ExternalThreadExtensionRequests, { threadId, roster, readOnly }))),
     h('div', { className: 'bt-ext-pane-foot' },
-      h('div', { className: 'bt-ext-ro-bar' },
-        t('Read-only external session · Replies go directly to the caller.')))))
+      !canCompose
+        ? h('div', { className: 'bt-ext-ro-bar' },
+            t('Read-only external session · Replies go directly to the caller.'))
+        : threadQuestion
+          ? h('div', { className: 'bt-ext-ro-bar' },
+              t('Answer the open question above to continue.'))
+          : h('div', {
+              className: 'bt-ext-composer',
+              'data-ext-composer': '',
+              'data-drag-over': dragOver || undefined,
+              onDragOver: (event) => {
+                if (!canUpload || sending) return
+                const types = Array.from(event.dataTransfer?.types ?? [])
+                if (types.includes('Files')) {
+                  event.preventDefault()
+                  setDragOver(true)
+                }
+              },
+              onDragLeave: (event) => {
+                if (!event.currentTarget?.contains?.(event.relatedTarget)) setDragOver(false)
+              },
+              onDrop: (event) => {
+                if (!canUpload || sending) return
+                const dropped = event.dataTransfer?.files
+                if (dropped && dropped.length > 0) {
+                  event.preventDefault()
+                  setDragOver(false)
+                  enqueueFiles(dropped)
+                } else {
+                  setDragOver(false)
+                }
+              },
+            },
+            composeError ? h(StatusAlert, { error: composeError }) : null,
+            attachments.length > 0
+              ? h('div', { className: 'bt-ext-attach-list', 'data-ext-attach-list': '' },
+                  attachments.map(entry => h('div', {
+                    key: entry.localId,
+                    className: 'bt-ext-attach-chip',
+                    'data-status': entry.status,
+                  },
+                  entry.previewUrl
+                    ? h('img', { className: 'bt-ext-attach-thumb', src: entry.previewUrl, alt: entry.name })
+                    : h('span', { className: 'bt-ext-attach-icon', 'aria-hidden': true }, h(PaperclipIcon)),
+                  h('span', { className: 'bt-ext-attach-meta' },
+                    h('span', { className: 'bt-ext-attach-name', title: entry.name }, entry.name),
+                    h('span', { className: 'bt-ext-attach-sub' },
+                      entry.status === 'uploading'
+                        ? t('Uploading…')
+                        : entry.status === 'error'
+                          ? (entry.error || t('Upload failed'))
+                          : formatBytes(entry.size))),
+                  h('button', {
+                    type: 'button',
+                    className: 'bt-ext-attach-rm',
+                    'aria-label': t('Remove attachment'),
+                    onClick: () => removeAttachment(entry.localId),
+                  }, h(CloseIcon)))))
+              : null,
+            h('div', { className: 'bt-ext-composer-row' },
+              canUpload
+                ? h(Fragment, null,
+                    h('input', {
+                      ref: fileInputRef,
+                      type: 'file',
+                      multiple: true,
+                      hidden: true,
+                      'data-ext-file-input': '',
+                      onChange: (event) => {
+                        const picked = event.target?.files
+                        if (picked && picked.length > 0) enqueueFiles(picked)
+                        if (event.target) event.target.value = ''
+                      },
+                    }),
+                    h('button', {
+                      type: 'button',
+                      className: 'bt-ext-composer-btn',
+                      'data-ext-attach-btn': '',
+                      'aria-label': t('Add files'),
+                      title: t('Add files'),
+                      disabled: sending || attachments.length >= MAX_EXTERNAL_ATTACHMENTS,
+                      onClick: () => fileInputRef.current?.click?.(),
+                    }, h(PaperclipIcon)))
+                : null,
+              h('textarea', {
+                ref: textareaRef,
+                className: 'bt-ext-composer-input',
+                'data-ext-composer-input': '',
+                rows: 1,
+                value: draft,
+                placeholder: isLive ? t('Waiting for reply…') : t('Reply to continue this conversation…'),
+                onChange: (event) => {
+                  setDraft(event.target.value)
+                  if (composeError) setComposeError('')
+                  resizeTextarea(event.target)
+                },
+                onPaste: (event) => {
+                  if (!canUpload || sending) return
+                  const items = Array.from(event.clipboardData?.items ?? [])
+                  const fromItems = items
+                    .filter(item => item?.kind === 'file')
+                    .map(item => item.getAsFile?.())
+                    .filter(Boolean)
+                  const fallbackFiles = Array.from(event.clipboardData?.files ?? []).filter(Boolean)
+                  const pasted = fromItems.length > 0 ? fromItems : fallbackFiles
+                  if (pasted.length > 0) {
+                    event.preventDefault()
+                    enqueueFiles(pasted)
+                  }
+                },
+                onKeyDown: (event) => {
+                  if (event.nativeEvent?.isComposing || event.keyCode === 229) return
+                  if (event.key !== 'Enter') return
+                  const accel = event.metaKey || event.ctrlKey
+                  if ((enterToSend && !event.shiftKey) || (!enterToSend && accel)) {
+                    event.preventDefault()
+                    if (canSubmit) void submitFollowup()
+                  }
+                },
+              }),
+              h('button', {
+                type: 'button',
+                className: 'bt-ext-send-btn',
+                'data-ext-send-btn': '',
+                'aria-label': t('Send'),
+                title: t('Send'),
+                disabled: !canSubmit,
+                onClick: () => void submitFollowup(),
+              }, h(ArrowUpIcon)))))))
 }
 
 function renderExternalMessageItem(item, { key, caller, botName, stamp }) {
@@ -839,9 +1166,13 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp }) {
         : null)
   }
   if (item.kind === 'user') {
-    const fileNames = Array.isArray(item.fileRefs)
-      ? item.fileRefs.map(f => f?.name).filter(Boolean)
+    const imageNames = Array.isArray(item.imageRefs)
+      ? item.imageRefs.map(f => f?.name).filter(Boolean)
       : []
+    const fileNames = [
+      ...imageNames,
+      ...(Array.isArray(item.fileRefs) ? item.fileRefs.map(f => f?.name).filter(Boolean) : []),
+    ]
     return h('div', { key, className: 'bt-ext-msg bt-ext-msg-user', 'data-ext-msg': 'user' },
       h('div', { className: 'bt-ext-msg-head' },
         h('span', { className: 'bt-ext-msg-role' }, item.answeredBy === 'desktop' ? t('You') : (caller || t('Caller'))),
@@ -1397,5 +1728,30 @@ export const EXTERNAL_THREADS_CSS = `
 .bt-ext-tool .dsb-tool-sum{color:var(--bt-ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
 .bt-ext-tool .dsb-tool-meta{color:var(--bt-ink-3);font-size:11px;flex:none}
 .bt-ext-pane-foot{display:flex;justify-content:center;padding:10px 18px 16px;flex:none;background:var(--bt-main)}
-.bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:17px;box-sizing:border-box}
+.bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:18px;box-sizing:border-box}
+.bt-ext-composer{width:100%;max-width:var(--bt-chat-w,748px);display:flex;flex-direction:column;gap:8px;padding:10px 10px 10px 12px;border-radius:16px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transition:border-color .14s ease,box-shadow .14s ease}
+.bt-ext-composer:focus-within{border-color:var(--bt-line-2);box-shadow:0 2px 10px rgba(0,0,0,.04)}
+.bt-ext-composer[data-drag-over]{border-color:var(--bt-accent);background:color-mix(in srgb,var(--bt-accent) 4%,var(--bt-card))}
+.bt-ext-attach-list{display:flex;flex-wrap:wrap;gap:6px}
+.bt-ext-attach-chip{display:inline-flex;align-items:center;gap:8px;max-width:240px;padding:5px 6px 5px 5px;border-radius:10px;background:var(--bt-hover);box-sizing:border-box}
+.bt-ext-attach-chip[data-status="error"]{background:color-mix(in srgb,var(--bt-danger) 10%,var(--bt-hover))}
+.bt-ext-attach-thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;flex:none}
+.bt-ext-attach-icon{width:28px;height:28px;border-radius:6px;background:var(--bt-main);color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.bt-ext-attach-icon svg{width:14px;height:14px}
+.bt-ext-attach-meta{display:flex;flex-direction:column;min-width:0;gap:1px}
+.bt-ext-attach-name{font-size:12px;line-height:17px;font-weight:500;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ext-attach-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ext-attach-chip[data-status="error"] .bt-ext-attach-sub{color:var(--bt-danger)}
+.bt-ext-attach-rm{appearance:none;border:0;background:transparent;color:var(--bt-ink-3);width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.bt-ext-attach-rm:hover{background:color-mix(in srgb,var(--bt-ink) 8%,transparent);color:var(--bt-ink)}
+.bt-ext-attach-rm svg{width:12px;height:12px}
+.bt-ext-composer-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.bt-ext-composer-btn{appearance:none;border:0;background:transparent;color:var(--bt-ink-2);width:32px;height:32px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0;transition:background-color .12s ease,color .12s ease}
+.bt-ext-composer-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-ext-composer-btn:disabled{opacity:.4;cursor:default}
+.bt-ext-composer-input{flex:1 1 auto;min-width:0;min-height:24px;max-height:160px;padding:5px 2px;margin:0;border:0;outline:0;resize:none;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box;overflow-y:auto}
+.bt-ext-composer-input::placeholder{color:var(--bt-ink-3)}
+.bt-ext-send-btn{appearance:none;border:0;background:var(--bt-ink);color:var(--bt-main);width:32px;height:32px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0;transition:opacity .12s ease,transform .12s ease}
+.bt-ext-send-btn:disabled{opacity:.3;cursor:default}
+.bt-ext-send-btn:hover:not(:disabled){opacity:.88}
 `

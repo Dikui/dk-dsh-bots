@@ -835,7 +835,7 @@ export function createGatewayStore(dbPath) {
     `),
     countRunsByUserSince: db.prepare(`
       SELECT COUNT(*) AS cnt FROM runs
-      WHERE user_id = ? AND ${NON_LEGACY_RUN_FILTER} AND created_at >= ?
+      WHERE user_id = ? AND ${NON_LEGACY_RUN_FILTER} AND request_id NOT LIKE 'ext-admin:%' AND created_at >= ?
     `),
     updateRun: db.prepare(`
       UPDATE runs

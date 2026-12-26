@@ -1060,6 +1060,8 @@ export interface HostRuntime {
   partLines: any
   /** @owner src/host/parts.js */
   partsOf: any
+  /** @owner src/host/chat-index.js */
+  partsOfExternalThread: any
   /** @owner src/host/chat-index.js, src/host/parts.js (legacy overwrite) */
   partsOfTask: any
   /** @owner src/host/parts.js */
@@ -1404,6 +1406,8 @@ export interface HostRuntime {
   selfOf: any
   /** @owner src/host/dsh-adapter.js */
   sendDirectContinuation: any
+  /** @owner src/host/bots-service.js */
+  sendExternalMessage: any
   /** @owner src/host/channel.js */
   sendUser: any
   /** @owner src/host/session-follow.js */

@@ -10,6 +10,7 @@ import { constants as fsConstants, copyFileSync, existsSync, lstatSync, mkdirSyn
 import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { homeLock, processStartDefault } from './home-lock.js'
+import { formatExternalAttachmentPreview } from './external-preview.js'
 import { terminalWorkResultText } from './work-result.js'
 
 const activeRecoveryLocks = new Set()
@@ -6001,6 +6002,7 @@ export function openCoordinationDb({
     text,
     images,
     files,
+    answeredBy,
     mode = 'chat',
   }) {
     nonEmptyString(runId, 'runId')
@@ -6046,6 +6048,9 @@ export function openCoordinationDb({
           { status: 409, activeWorkId: activeOnAddress.work_id, activeRunId: activeOnAddress.external_run_id },
         )
       }
+      const normalizedAnsweredBy = answeredBy === 'desktop' || answeredBy === 'external' ? answeredBy : undefined
+      const cleanText = typeof text === 'string' ? text : ''
+      const fallbackAttPreview = formatExternalAttachmentPreview({ images, files })
       const ts = now()
       const created = createWork({
         workId: rootWorkId,
@@ -6063,7 +6068,16 @@ export function openCoordinationDb({
         sessionId: sessionId ?? null,
         meta: {
           sessionEpoch: 0,
-          external: { runId, rootWorkId, botId, threadId, callerId, requestId, mode },
+          external: {
+            runId,
+            rootWorkId,
+            botId,
+            threadId,
+            callerId,
+            requestId,
+            mode,
+            ...(normalizedAnsweredBy ? { answeredBy: normalizedAnsweredBy } : {}),
+          },
         },
       })
       receiveMessage({
@@ -6071,12 +6085,13 @@ export function openCoordinationDb({
         kind: 'request',
         dedupKey: `ext:${runId}:request`,
         senderAddress: effectiveAddress,
-        bodyPreview: typeof text === 'string' ? text.slice(0, 400) : '',
+        bodyPreview: cleanText.trim() !== '' ? cleanText.slice(0, 400) : fallbackAttPreview,
         payload: {
           role: 'request',
-          text: typeof text === 'string' ? text : '',
+          text: cleanText,
           ...(Array.isArray(images) && images.length > 0 ? { images } : {}),
           ...(Array.isArray(files) && files.length > 0 ? { files } : {}),
+          ...(normalizedAnsweredBy ? { answeredBy: normalizedAnsweredBy } : {}),
           callerId,
           requestId,
           runId,

@@ -15,26 +15,20 @@ const REFUSALS = new Set([
 ])
 const GATEWAY_TRANSPORT_CODES = new Set(['gateway/internal', 'gateway/timeout', 'gateway/unavailable'])
 
-export const call = async (endpoint, payload, signal) => {
+const fetchEnvelope = async (label, url, init, { validateResult, fallbackMessage = 'Request failed' } = {}) => {
   // Capture offline state before fetch() starts so a network drop after the request left
   // the browser is never downgraded to `not-delivered`.
   const offlineBeforeSend = typeof navigator !== 'undefined' && navigator.onLine === false
   let response
   try {
     // Document-relative so the Web UI keeps working under a mounted base path.
-    response = await fetch(ROUTE, {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ endpoint, payload: payload ?? null }),
-      signal,
-    })
+    response = await fetch(url, init)
   } catch (error) {
     if (error?.name === 'AbortError') throw error
     const phase = offlineBeforeSend
       ? DELIVERY_PHASE.NOT_DELIVERED
       : DELIVERY_PHASE.DELIVERED_UNKNOWN
-    noteClientError(endpoint, Object.assign(new Error(`network error: ${error?.message ?? error}`), { code: 'NETWORK', transport: true, phase }))
+    noteClientError(label, Object.assign(new Error(`network error: ${error?.message ?? error}`), { code: 'NETWORK', transport: true, phase }))
     // The browser's own text ("Failed to fetch", "Load failed") does not say what failed.
     throw markNoted(Object.assign(new Error(t('Could not reach DSH. Check that it is still running.')), { code: 'NETWORK', transport: true, phase, cause: error }))
   }
@@ -49,7 +43,7 @@ export const call = async (endpoint, payload, signal) => {
       transport,
       phase,
     })
-    noteClientError(endpoint, error)
+    noteClientError(label, error)
     throw error
   }
   let result
@@ -58,7 +52,7 @@ export const call = async (endpoint, payload, signal) => {
   } catch (error) {
     if (error?.name === 'AbortError') throw error
     const phase = DELIVERY_PHASE.DELIVERED_UNKNOWN
-    noteClientError(endpoint, Object.assign(new Error(`invalid response: ${error?.message ?? error}`), { code: 'NETWORK', transport: true, phase }))
+    noteClientError(label, Object.assign(new Error(`invalid response: ${error?.message ?? error}`), { code: 'NETWORK', transport: true, phase }))
     throw markNoted(Object.assign(new Error(t('Lost connection while waiting for a response.')), { code: 'NETWORK', transport: true, phase, cause: error }))
   }
   const hasStructuredError = result?.error !== null
@@ -72,16 +66,16 @@ export const call = async (endpoint, payload, signal) => {
     || Array.isArray(result)
     || typeof result.ok !== 'boolean'
     || (result.ok === false && !hasStructuredError)
-    || (result.ok === true && endpoint === 'send' && result.value !== true)
+    || (typeof validateResult === 'function' && !validateResult(result))
   ) {
     const phase = DELIVERY_PHASE.DELIVERED_UNKNOWN
     const error = Object.assign(new Error(t('Lost connection while waiting for a response.')), { code: 'NETWORK', transport: true, phase })
-    noteClientError(endpoint, error)
+    noteClientError(label, error)
     throw markNoted(error)
   }
   if (!result.ok) {
     const code = result.error.code
-    const message = hostText(result.error.message ?? 'Request failed')
+    const message = hostText(result.error.message ?? fallbackMessage)
     const transport = GATEWAY_TRANSPORT_CODES.has(code)
     const phase = REFUSALS.has(code)
       ? DELIVERY_PHASE.NOT_DELIVERED
@@ -96,13 +90,29 @@ export const call = async (endpoint, payload, signal) => {
       },
     )
     if (!REFUSALS.has(code)) {
-      noteClientError(endpoint, Object.assign(new Error(result.error.message ?? 'Request failed'), { code }))
+      noteClientError(label, Object.assign(new Error(result.error.message ?? fallbackMessage), { code }))
       markNoted(error)
     }
     throw error
   }
   return result.value
 }
+
+export const call = (endpoint, payload, signal) => fetchEnvelope(
+  endpoint,
+  ROUTE,
+  {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ endpoint, payload: payload ?? null }),
+    signal,
+  },
+  {
+    validateResult: result => !(result.ok === true && endpoint === 'send' && result.value !== true),
+    fallbackMessage: 'Request failed',
+  },
+)
 
 // Best-effort fire-and-forget call for pagehide/beforeunload cleanup where
 // reading the response or noting client diagnostics is neither useful nor safe.
@@ -117,4 +127,27 @@ export function callKeepalive(endpoint, payload) {
       keepalive: true,
     }).catch(() => {})
   } catch { /* unload best-effort */ }
+}
+
+// Streams a raw image or file directly to POST api/bot/upload without base64 bloat.
+export const uploadBinary = (file, { kind = 'file', target = 'external', signal } = {}) => {
+  const fileName = String(file?.name || (kind === 'image' ? 'image.png' : 'upload.bin'))
+  const mediaType = String(file?.type || 'application/octet-stream')
+  return fetchEnvelope(
+    'upload',
+    `${ROUTE}/upload`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'x-upload-kind': kind,
+        'x-upload-target': target,
+        'x-file-name': encodeURIComponent(fileName),
+        'x-media-type': mediaType,
+      },
+      body: file,
+      signal,
+    },
+    { fallbackMessage: 'Upload failed' },
+  )
 }

@@ -29,13 +29,22 @@ export const PERSISTENT_TERMINAL_TOOLS = Object.freeze([
   'terminal_close',
 ])
 
+export const SESSION_HISTORY_TOOLS = Object.freeze([
+  'session_search',
+  'session_event_search',
+  'session_trace',
+  'session_event_trace',
+  'session_event_read',
+])
+
 export const HARD_CONFLICT_TOOL_GROUPS = Object.freeze([
   Object.freeze([BLOCKING_QUESTION_TOOL, PLAN_MODE_TOOL, ...GOAL_TOOLS]),
   DELEGATION_TOOLS,
   DSH_IM_TOOLS,
   PERSISTENT_TERMINAL_TOOLS,
+  SESSION_HISTORY_TOOLS,
   Object.freeze([
-    'session_search', 'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
+    'timeline_tree', 'timeline_tasks', 'timeline_pull', 'timeline_read', 'timeline_reply',
     'acp_cache', 'acp_status', 'compress', 'decompress', 'search_context', 'user_terminal_list', 'user_terminal_read',
   ]),
 ])

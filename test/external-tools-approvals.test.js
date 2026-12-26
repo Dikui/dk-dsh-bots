@@ -903,3 +903,137 @@ test('external needs_input appears in live externalQuestions + inbox.items and e
     assert.equal(pausedRes.body.value.inbox?.items?.some(item => item.ref === 'wt_q_paused'), false, `${st} must hide question from inbox`)
   }
 })
+
+test('desktop main chat read_own_chat inspects own root external threads read-only while preserving isolation', async (t) => {
+  const { install: installChatIndex } = await import('../src/host/chat-index.js')
+  const { historyEntry } = await import('../src/host/parts.js')
+  const home = mkdtempSync(join(tmpdir(), 'ext-roc-'))
+  const ctx = fakeContext()
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const now = Date.now()
+  const sessions = new Map([
+    ['alpha', [{ event: { seq: 0, time: now - 5000, type: 'user/message', data: { content: [{ type: 'text', text: 'check backlog' }], source: { kind: 'user' } } } }]],
+    ['ses-ext-1', [
+      { event: { seq: 0, time: now - 4000, type: 'user/message', data: { content: [{ type: 'text', text: 'import link alpha-item' }], source: { kind: 'bot', role: 'request', coordWorkId: 'w_ext_1' } } } },
+      { event: { seq: 1, time: now - 3500, type: 'tool/call', data: { callId: 'call_ext_1', name: 'asset_check', arguments: JSON.stringify({ url: 'https://example.com/a' }) } } },
+      { event: { seq: 2, time: now - 3400, type: 'tool/result', data: { message: { toolCallId: 'call_ext_1', toolName: 'asset_check', content: [{ type: 'text', text: 'unique-asset-output' }] } } } },
+      { event: { seq: 3, time: now - 3000, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'need full post text' }] } } } },
+    ]],
+    ['ses-ext-2', [
+      { event: { seq: 0, time: now - 2000, type: 'user/message', data: { content: [{ type: 'image', attachment: { attachmentId: 'att_1', name: 'shot.png', mediaType: 'image/png' } }], source: { kind: 'bot', role: 'request', coordWorkId: 'w_ext_2' } } } },
+    ]],
+    ['ses-ext-3', [
+      { event: { seq: 0, time: now - 1000, type: 'user/message', data: { content: [{ type: 'text', text: 'bob default msg' }], source: { kind: 'bot', role: 'request', coordWorkId: 'w_ext_3' } } } },
+    ]],
+  ])
+  ctx.sessionController = {
+    ...(ctx.sessionController ?? {}),
+    page: async ({ address, beforeSeq, throughSeq, maxMessages = 100 }) => {
+      const all = sessions.get(address.sessionId) ?? []
+      const upper = throughSeq === undefined ? all : all.filter(r => r.event.seq <= throughSeq)
+      const filtered = beforeSeq === undefined ? upper : upper.filter(r => r.event.seq < beforeSeq)
+      const start = Math.max(0, filtered.length - maxMessages)
+      return { records: filtered.slice(start), hasMore: start > 0 }
+    },
+  }
+  const rt = makeBaseRuntime(home, ctx)
+  await rt.load()
+  rt.ctx.sessionController = ctx.sessionController
+  rt.historyEntry = historyEntry
+  rt.partsOfThread = (botId, sid) => [{ sessionId: sid ?? botId, number: 1, startedAt: now - 10000 }]
+  rt.partsOf = () => []
+  rt.clock = ms => new Date(ms).toISOString().slice(11, 16)
+  rt.state.externalSessions = {
+    thr_1: { threadId: 'thr_1', botId: 'alpha', callerId: 'alice', callerName: 'Alice', threadKey: 'ios-20261225', role: 'root', rootWorkId: 'w_ext_1', sessionId: 'ses-ext-1', sessionEpoch: 1, segments: [], createdAt: now - 4000, updatedAt: now - 3000, preview: 'import link alpha-item' },
+    thr_2: { threadId: 'thr_2', botId: 'alpha', callerId: 'alice', callerName: 'Alice', threadKey: 'default', role: 'root', rootWorkId: 'w_ext_2', sessionId: 'ses-ext-2', sessionEpoch: 1, segments: [], createdAt: now - 2000, updatedAt: now - 2000 },
+    thr_3: { threadId: 'thr_3', botId: 'alpha', callerId: 'bob', callerName: '', threadKey: 'default', role: 'root', rootWorkId: 'w_ext_3', sessionId: 'ses-ext-3', sessionEpoch: 1, segments: [], createdAt: now - 1000, updatedAt: now - 1000 },
+    'sub:w_sub': { threadId: 'sub:w_sub', botId: 'alpha', callerId: 'alice', threadKey: 'sub:w_sub', role: 'sub', rootWorkId: 'w_ext_1', sessionId: 'ses-sub', sessionEpoch: 1, segments: [], createdAt: now - 900, updatedAt: now - 900 },
+    thr_other: { threadId: 'thr_other', botId: 'beta', callerId: 'carol', threadKey: 'other', role: 'root', rootWorkId: 'w_ext_other', sessionId: 'ses-other', sessionEpoch: 1, segments: [], createdAt: now - 800, updatedAt: now - 800 },
+  }
+  rt.state.bots.alpha.tasks = [{ id: 'task_alpha_1', title: 'Alpha task', status: 'running', sessionId: 'task-alpha', startedAt: now - 5000 }]
+  rt.state.rooms.room1 = { id: 'room1', name: 'Ops Room', members: ['alpha'], sessions: { alpha: 'grp-alpha' } }
+  rt.externalOwners ??= new Map()
+  rt.externalOwners.set('ses-ext-1', { threadId: 'thr_1', botId: 'alpha', callerId: 'alice', threadKey: 'ios-20261225', role: 'root', rootWorkId: 'w_ext_1', sessionEpoch: 1 })
+  rt.groupOwners.set('grp-alpha', { botId: 'alpha', roomId: 'room1' })
+  rt.taskOwners ??= new Map()
+  rt.taskOwners.set('task-alpha', { botId: 'alpha', taskId: 't1' })
+  rt.existingCoordDb = () => ({
+    isClosed: () => false,
+    getWork: id => (id === 'w_ext_1'
+      ? { workId: id, status: 'done', resultSummary: 'need full post text', updatedAt: now - 2900 }
+      : id === 'w_ext_3'
+        ? { workId: id, status: 'done', meta: { callerName: 'Robert' }, updatedAt: now - 900 }
+        : null),
+    listWaits: () => [],
+    latestInboxPreview: () => '',
+  })
+  installChatIndex(rt)
+
+  // Attachment-only external user/message synthesizes a compact preview for indexing.
+  const attEntry = historyEntry(sessions.get('ses-ext-2')[0].event, false)
+  assert.equal(attEntry.text, '[attachment: shot.png]')
+
+  const readOwnChat = rt.teamTools.find(t => t.name === 'read_own_chat')
+  const mainExec = { agent: { id: 'alpha', session: { id: 'alpha' } } }
+
+  // Overview lists own root external threads only (excludes sub and other Bot).
+  const ov = await readOwnChat.execute({ view: 'overview' }, mainExec)
+  assert.match(ov, /External threads \(3 active/)
+  assert.match(ov, /thr_1/)
+  assert.match(ov, /Alice · ios-20261225/)
+  assert.match(ov, /completed/)
+  assert.match(ov, /need full post text/)
+  assert.doesNotMatch(ov, /sub:w_sub/)
+  assert.doesNotMatch(ov, /thr_other/)
+
+  // Inspect by threadId, unique threadKey, and caller · threadKey label.
+  const byId = await readOwnChat.execute({ external_thread: 'thr_1', view: 'browse', include_tools: true }, mainExec)
+  assert.match(byId, /import link alpha-item/)
+  assert.match(byId, /need full post text/)
+  assert.match(byId, /asset_check/)
+
+  const byKey = await readOwnChat.execute({ external_thread: 'ios-20261225', query: 'alpha-item' }, mainExec)
+  assert.match(byKey, /import link alpha-item/)
+
+  const byLabel = await readOwnChat.execute({ external_thread: 'Alice · ios-20261225', view: 'tools', tool: 'asset_check' }, mainExec)
+  assert.match(byLabel, /call_ext_1/)
+  assert.match(byLabel, /unique-asset-output/)
+
+  const recalled = await readOwnChat.execute({ external_thread: 'thr_1', call_id: 'call_ext_1' }, mainExec)
+  assert.match(recalled, /unique-asset-output/)
+
+  const byAround = await readOwnChat.execute({ external_thread: 'thr_1', around: '#0' }, mainExec)
+  assert.match(byAround, /import link alpha-item/)
+
+  const attBrowse = await readOwnChat.execute({ external_thread: 'thr_2', view: 'browse' }, mainExec)
+  assert.match(attBrowse, /\[attachment: shot\.png\]/)
+
+  const byWorkCallerLabel = await readOwnChat.execute({ external_thread: 'Robert · default', view: 'browse' }, mainExec)
+  assert.match(byWorkCallerLabel, /bob default msg/)
+  assert.match(byWorkCallerLabel, /Robert · default/)
+
+  // Duplicate threadKey across callers asks for disambiguation.
+  const dup = await readOwnChat.execute({ external_thread: 'default' }, mainExec)
+  assert.match(dup, /Several external threads share threadKey "default"/)
+  assert.match(dup, /thr_2/)
+  assert.match(dup, /thr_3/)
+  assert.match(dup, /Robert · default/)
+
+  // Isolation preserved: external, group, and task sessions cannot list or inspect external threads,
+  // while group and task sessions keep their own tasks and groups in overview.
+  const extOv = await readOwnChat.execute({ view: 'overview' }, { agent: { id: 'ses-ext-1' } })
+  assert.doesNotMatch(extOv, /External threads/)
+  assert.match(await readOwnChat.execute({ external_thread: 'thr_2' }, { agent: { id: 'ses-ext-1' } }), /External sessions cannot query other external threads/)
+  const grpOv = await readOwnChat.execute({ view: 'overview' }, { agent: { id: 'grp-alpha' } })
+  assert.doesNotMatch(grpOv, /External threads/)
+  assert.match(grpOv, /Background tasks/)
+  assert.match(grpOv, /Alpha task/)
+  assert.match(grpOv, /Ops Room/)
+  assert.match(await readOwnChat.execute({ external_thread: 'thr_1' }, { agent: { id: 'grp-alpha' } }), /desktop main chat/)
+  const taskOv = await readOwnChat.execute({ view: 'overview' }, { agent: { id: 'task-alpha' } })
+  assert.doesNotMatch(taskOv, /External threads/)
+  assert.match(taskOv, /Background tasks/)
+  assert.match(taskOv, /Alpha task/)
+  assert.match(taskOv, /Ops Room/)
+  assert.match(await readOwnChat.execute({ external_thread: 'thr_1' }, { agent: { id: 'task-alpha' } }), /desktop main chat/)
+})

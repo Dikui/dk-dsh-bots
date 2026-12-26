@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -408,4 +408,198 @@ test('external-thread-messages reads caller/bot/question items, paginates cleanl
   // Default externalView without includeQuestions (used by MCP read_messages) omits ask_user items.
   const mcpView = await dkBots.listMessagesAfter('b1', { threadId: 'thr_root_1', limit: 20 })
   assert.equal(mcpView.items.some(i => i.kind === 'question'), false)
+})
+
+test('external-thread-send is owner-gated, uploads external images/files without fileUploads, prefers edgeAdminController, and enforces busy/question/archive/failure recovery', async (t) => {
+  const { fakeAttachments } = await import('./fake-ctx.js')
+  const { openCoordinationDb } = await import('../src/host/coordination-db.js')
+  const dir = mkdtempSync(join(tmpdir(), 'dsb-ext-send-'))
+  const db = openCoordinationDb({ path: join(dir, 'coordination.sqlite') })
+  const attStore = fakeAttachments(dir)
+  const PNG_1X1 = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+    'hex',
+  )
+  t.after(() => {
+    db.close()
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
+  })
+
+  const home2 = mkdtempSync(join(tmpdir(), 'dsb-ext-send-rt-'))
+  const extDirsBefore = new Set(readdirSync(tmpdir()).filter(n => n.startsWith(`ds-bot-ext-staged-${process.pid}-`)))
+  const ctx2 = fakeContext()
+  const routes = new Map()
+  const origReg2 = ctx2.connection.fetch.register
+  ctx2.connection.fetch.register = (options) => {
+    routes.set(options.path, options)
+    return origReg2(options)
+  }
+  const origGet2 = ctx2.get?.bind(ctx2)
+  let onlyFileUploads = false
+  ctx2.get = (key) => {
+    if (onlyFileUploads) {
+      if (key === 'fileUploads') return { uploadStream: async () => ({ receiptId: 'rcpt_1' }) }
+      if (key === 'attachments') return undefined
+    }
+    return key === 'attachments' ? attStore : key === 'fileUploads' ? undefined : origGet2?.(key)
+  }
+  writeFileSync(join(home2, 'state.json'), JSON.stringify(baseState()))
+  const rt2 = createRuntime(ctx2, { home: home2, memory: false })
+  let ctx2Disposed = false
+  t.after(async () => {
+    if (!ctx2Disposed) await ctx2.dispose()
+    rmSync(home2, { recursive: true, force: true, maxRetries: 5 })
+  })
+  await rt2.load()
+  const activeDb = rt2.coordDb ?? db
+  rt2.coordDb = activeDb
+  const apiRoute = routes.get('/api/bot')
+  const uploadRoute = routes.get('/api/bot/upload')
+  const callApi = async (endpoint, payload) => {
+    const res = await apiRoute.fetch(new Request('http://dsh.internal/api/bot', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ endpoint, payload }),
+    }))
+    return res.json()
+  }
+  const uploadRaw = async (bytes, { kind, name, mime }) => {
+    const res = await uploadRoute.fetch(new Request('http://dsh.internal/api/bot/upload', {
+      method: 'POST',
+      headers: {
+        'x-upload-kind': kind,
+        'x-upload-target': 'external',
+        'x-file-name': encodeURIComponent(name),
+        'x-media-type': mime,
+      },
+      body: bytes,
+    }))
+    return res.json()
+  }
+
+  // channelCall refuses external-thread-send even with localDesktop: true
+  const denied = await rt2.channelCall('external-thread-send', { threadId: 'thr_root_1', text: 'hi' }, undefined, { requestOrigin: 'http://dsh.internal', localDesktop: true })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.error?.code, 'bot/refused')
+
+  // Upload image and file with fileUploads absent (attachments service only)
+  const imgUp = await uploadRaw(PNG_1X1, { kind: 'image', name: 'clip.png', mime: 'image/png' })
+  assert.equal(imgUp.ok, true, JSON.stringify(imgUp.error))
+  const fileUp = await uploadRaw(Buffer.from('%PDF-1.4\nhi\n'), { kind: 'file', name: 'spec.pdf', mime: 'application/pdf' })
+  assert.equal(fileUp.ok, true, JSON.stringify(fileUp.error))
+
+  // Prefer edgeAdminController.sendThreadMessage when present
+  const adminCalls = []
+  rt2.edgeAdminController = {
+    sendThreadMessage: async (req) => {
+      adminCalls.push(req)
+      return { ok: true, runId: 'run_admin_1', rootWorkId: 'w_ext_run_admin_1', threadId: req.threadId, status: 'queued' }
+    },
+  }
+  const sentViaAdmin = await callApi('external-thread-send', {
+    botId: 'b1',
+    threadId: 'thr_root_1',
+    text: 'Here is the screenshot',
+    images: [imgUp.value.id],
+    files: [fileUp.value.id],
+  })
+  assert.equal(sentViaAdmin.ok, true, JSON.stringify(sentViaAdmin.error))
+  assert.equal(adminCalls.length, 1)
+  assert.equal(adminCalls[0].answeredBy, 'desktop')
+  assert.equal(adminCalls[0].attachments.length, 2)
+  assert.equal(adminCalls[0].attachments[0].kind, 'image')
+  assert.equal(adminCalls[0].attachments[1].kind, 'file')
+
+  // Fallback to rt.sendExternalMessage when edgeAdminController returns 404 (thread not in gateway DB)
+  const imgUp2 = await uploadRaw(PNG_1X1, { kind: 'image', name: 'clip2.png', mime: 'image/png' })
+  const fileUp2 = await uploadRaw(Buffer.from('hello world'), { kind: 'file', name: 'notes.txt', mime: 'text/plain' })
+  rt2.edgeAdminController = {
+    sendThreadMessage: async () => { throw Object.assign(new Error('External thread not found.'), { code: 'edge/not-found', status: 404 }) },
+  }
+  const sentFallback = await callApi('external-thread-send', {
+    botId: 'b1',
+    threadId: 'thr_root_1',
+    text: '',
+    images: [imgUp2.value.id],
+    files: [fileUp2.value.id],
+  })
+  assert.equal(sentFallback.ok, true, JSON.stringify(sentFallback.error))
+  const createdWork = activeDb.getWork(sentFallback.value.rootWorkId)
+  assert.equal(createdWork.meta.external.answeredBy, 'desktop')
+  const inboxRows = activeDb.listInbox(sentFallback.value.rootWorkId)
+  assert.equal(inboxRows[0].payload.answeredBy, 'desktop')
+  assert.equal(inboxRows[0].payload.images.length, 1)
+  assert.equal(inboxRows[0].payload.files.length, 1)
+  assert.match(inboxRows[0].bodyPreview, /clip2\.png/)
+
+  // Busy thread returns 409 bot/stale
+  const busyRes = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_root_1', text: 'second while running' })
+  assert.equal(busyRes.ok, false)
+  assert.equal(busyRes.error?.code, 'bot/stale')
+
+  // Open user_question returns specific prompt refusal
+  activeDb.addWait({ waitId: 'wt_open_q', workId: sentFallback.value.rootWorkId, kind: 'user_question', targetId: 'question:1', required: true, meta: { question: 'Choose?' } })
+  const qRes = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_root_1', text: 'bypass q' })
+  assert.equal(qRes.ok, false)
+  assert.match(qRes.error?.message, /open question/i)
+
+  // Archived thread returns not-found
+  const archRes = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_archived', text: 'hi' })
+  assert.equal(archRes.ok, false)
+  assert.equal(archRes.error?.code, 'bot/not-found')
+
+  // Disabled externalAccess returns bot/refused
+  rt2.state.bots.b1.externalAccess = false
+  const disRes = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_root_1', text: 'hi' })
+  assert.equal(disRes.ok, false)
+  assert.equal(disRes.error?.code, 'bot/refused')
+  rt2.state.bots.b1.externalAccess = true
+
+  // Failure restores claimed staged image so retry succeeds
+  activeDb.resolveWait({ waitId: 'wt_open_q', status: 'resolved', resolution: { answer: 'ok' } })
+  activeDb.stopWork(sentFallback.value.rootWorkId, { reason: 'done' })
+  const imgUp3 = await uploadRaw(PNG_1X1, { kind: 'image', name: 'retry.png', mime: 'image/png' })
+  let failOnce = true
+  rt2.edgeAdminController = {
+    sendThreadMessage: async (req) => {
+      if (failOnce) {
+        failOnce = false
+        throw Object.assign(new Error('transient'), { code: 'bot/unavailable', status: 503 })
+      }
+      return { ok: true, runId: 'run_retry_ok', rootWorkId: 'w_ext_run_retry_ok', threadId: req.threadId, status: 'queued' }
+    },
+  }
+  const failedSend = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_root_1', text: 'retry me', images: [imgUp3.value.id] })
+  assert.equal(failedSend.ok, false)
+  const retriedSend = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_root_1', text: 'retry me', images: [imgUp3.value.id] })
+  assert.equal(retriedSend.ok, true, JSON.stringify(retriedSend.error))
+
+  // External upload rejects when only fileUploads exists (without attachments service).
+  onlyFileUploads = true
+  const noAttUp = await uploadRaw(Buffer.from('no attachments'), { kind: 'file', name: 'x.txt', mime: 'text/plain' })
+  assert.equal(noAttUp.ok, false)
+  assert.equal(noAttUp.error?.code, 'bot/refused')
+  onlyFileUploads = false
+
+  // Fallback rt.sendExternalMessage 409 coordination/thread_busy maps to bot/stale.
+  const origAdmin = rt2.edgeAdminController
+  const origSendExternal = rt2.sendExternalMessage
+  rt2.edgeAdminController = undefined
+  rt2.sendExternalMessage = async () => {
+    throw Object.assign(new Error('External thread ext:thr_root_1 already has an active run'), { code: 'coordination/thread_busy', status: 409 })
+  }
+  const fallbackBusy = await callApi('external-thread-send', { botId: 'b1', threadId: 'thr_root_1', text: 'race' })
+  assert.equal(fallbackBusy.ok, false)
+  assert.equal(fallbackBusy.error?.code, 'bot/stale')
+  assert.equal(fallbackBusy.error?.message, 'This external conversation is already running.')
+  rt2.edgeAdminController = origAdmin
+  rt2.sendExternalMessage = origSendExternal
+
+  // extUploadDir created during external uploads is removed on dispose.
+  const createdExtDirs = readdirSync(tmpdir()).filter(n => n.startsWith(`ds-bot-ext-staged-${process.pid}-`) && !extDirsBefore.has(n))
+  assert.equal(createdExtDirs.length, 1)
+  ctx2Disposed = true
+  await ctx2.dispose()
+  const remainingExtDirs = readdirSync(tmpdir()).filter(n => createdExtDirs.includes(n))
+  assert.deepEqual(remainingExtDirs, [])
 })

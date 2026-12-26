@@ -2388,3 +2388,198 @@ test('review regressions: ExternalThreadDialog labels desktop answer as You, cal
     assert.equal(afterCalls, 1)
   })
 })
+
+test('ExternalThreadPane follow-up composer supports text + image/file uploads, hides during open question, and falls back to read-only bar', async (t) => {
+  const code = await loadBundle(`
+    export { ExternalThreadPane } from './src/client/external-threads-viewer.js'
+  `)
+  const { React, render, unmount } = makeStatefulReact()
+  t.after(() => unmount())
+  const mod = evalBundle(code, React)
+  const flush = async (el) => {
+    let tree = render(el)
+    await new Promise(resolve => setImmediate(resolve))
+    tree = render(el)
+    return tree
+  }
+  await withDom(async () => {
+    const bot = { id: 'entry_1', name: '资产入口', color: 'green', sessionId: 'ses_entry_1', externalAccess: true }
+    const baseRoster = {
+      bots: [bot],
+      rooms: [],
+      byId: { entry_1: bot, ses_entry_1: bot },
+      roomsById: {},
+      externalThreads: [
+        { threadId: 'thr_comp', botId: 'entry_1', callerName: 'Alice', threadKey: 'ios-1', status: 'completed', updatedAt: 200 },
+        { threadId: 'thr_arch', botId: 'entry_1', callerName: 'Alice', threadKey: 'old', status: 'completed', archivedAt: 150, updatedAt: 150 },
+      ],
+      externalQuestions: {},
+      sessionOwners: {},
+      inbox: { count: 0, items: [] },
+      prefs: {},
+    }
+    const sent = []
+    const uploaded = []
+    const baseActions = {
+      readExternalThreadMessages: async () => ({
+        items: [{ id: 'b1', sessionId: 'ses_c', kind: 'bot', seq: 1, text: 'Please send screenshot', time: 1_700_000_001_000 }],
+        cursor: 'c1',
+        olderCursor: null,
+        hasOlder: false,
+        running: false,
+      }),
+      uploadExternalAttachment: async (file) => {
+        uploaded.push(file.name)
+        return { id: `up_${uploaded.length}`, kind: file.type.startsWith('image/') ? 'image' : 'file' }
+      },
+      sendExternalThreadMessage: async (payload) => {
+        sent.push(payload)
+        return { ok: true, runId: 'run_1', rootWorkId: 'w_ext_1', status: 'queued' }
+      },
+    }
+
+    const paneEl = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_comp',
+      paneLeft: 0,
+      roster: baseRoster,
+      actions: baseActions,
+      useWork: sel => sel({ approvals: [] }),
+    })
+    let tree = await flush(paneEl)
+    assert.equal(findAll(tree, n => n.props?.['data-ext-composer'] !== undefined).length, 1)
+    assert.equal(findAll(tree, n => n.props?.className?.split?.(/\s+/).includes('bt-tag') && textOf(n).includes('Read-only')).length, 0)
+
+    // Attach image + file, type draft, remove image? No, send both!
+    const fileInput = findAll(tree, n => n.props?.['data-ext-file-input'] !== undefined)[0]
+    assert.ok(fileInput)
+    fileInput.props.onChange({
+      target: {
+        files: [
+          { name: 'shot.png', size: 1200, type: 'image/png' },
+          { name: 'doc.pdf', size: 2400, type: 'application/pdf' },
+        ],
+        value: 'x',
+      },
+    })
+    tree = await flush(paneEl)
+    assert.deepEqual(uploaded, ['shot.png', 'doc.pdf'])
+    assert.equal(findAll(tree, n => n.props?.className?.split?.(/\s+/).includes('bt-ext-attach-chip')).length, 2)
+
+    // Type text and send
+    const ta = findAll(tree, n => n.props?.['data-ext-composer-input'] !== undefined)[0]
+    ta.props.onChange({ target: { value: 'Here is the content', style: {}, scrollHeight: 36 } })
+    tree = await flush(paneEl)
+    const sendBtn = findAll(tree, n => n.props?.['data-ext-send-btn'] !== undefined)[0]
+    assert.equal(sendBtn.props.disabled, false)
+    sendBtn.props.onClick()
+    tree = await flush(paneEl)
+    assert.deepEqual(sent, [{
+      botId: 'entry_1',
+      threadId: 'thr_comp',
+      text: 'Here is the content',
+      images: ['up_1'],
+      files: ['up_2'],
+    }])
+    assert.equal(findAll(tree, n => n.props?.className?.split?.(/\s+/).includes('bt-ext-attach-chip')).length, 0)
+
+    // Open question replaces composer with guidance bar
+    const qTree = await flush(React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_comp',
+      paneLeft: 0,
+      roster: {
+        ...baseRoster,
+        externalQuestions: {
+          thr_comp: { waitId: 'wt_q1', version: 1, question: 'Confirm?', options: [{ label: 'Yes' }] },
+        },
+      },
+      actions: baseActions,
+      useWork: sel => sel({ approvals: [] }),
+    }))
+    assert.equal(findAll(qTree, n => n.props?.['data-ext-composer'] !== undefined).length, 0)
+    assert.ok(textOf(qTree).includes('Answer the open question above to continue.'))
+
+    // Read-only, archived, and externalAccess=false fall back to read-only bar
+    for (const [label, props] of [
+      ['readOnly', { bot, threadId: 'thr_comp', readOnly: true, roster: baseRoster, actions: baseActions }],
+      ['archived', { bot, threadId: 'thr_arch', roster: baseRoster, actions: baseActions }],
+      ['disabled', { bot: { ...bot, externalAccess: false }, threadId: 'thr_comp', roster: { ...baseRoster, byId: { entry_1: { ...bot, externalAccess: false } } }, actions: baseActions }],
+    ]) {
+      const roTree = await flush(React.createElement(mod.ExternalThreadPane, { ...props, paneLeft: 0, useWork: sel => sel({ approvals: [] }) }))
+      assert.equal(findAll(roTree, n => n.props?.['data-ext-composer'] !== undefined).length, 0, `${label} must hide composer`)
+      assert.ok(textOf(roTree).includes('Read-only external session'), `${label} must show read-only bar`)
+    }
+
+    // bot/refused upload and send errors display the concrete message instead of owner sign-in copy.
+    const refusedUploads = []
+    let resolveSend
+    const refusedActions = {
+      ...baseActions,
+      uploadExternalAttachment: async (file) => {
+        refusedUploads.push(file.name)
+        throw Object.assign(new Error('This file is too large to send (max 5 MB)'), { code: 'bot/refused' })
+      },
+      sendExternalThreadMessage: () => new Promise((resolve) => {
+        resolveSend = resolve
+      }),
+    }
+    const errEl = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_comp',
+      paneLeft: 0,
+      roster: baseRoster,
+      actions: refusedActions,
+      useWork: sel => sel({ approvals: [] }),
+    })
+    let errTree = await flush(errEl)
+    const errInput = findAll(errTree, n => n.props?.['data-ext-file-input'] !== undefined)[0]
+    errInput.props.onChange({ target: { files: [{ name: 'huge.png', size: 6_000_000, type: 'image/png' }], value: 'x' } })
+    errTree = await flush(errEl)
+    assert.ok(textOf(errTree).includes('This file is too large to send (max 5 MB)'))
+    assert.equal(textOf(errTree).includes('Sign in as the DSH owner'), false)
+
+    // Remove errored chip, start sending, and confirm drop/paste are blocked while sending.
+    const rmBtn = findAll(errTree, n => n.props?.className?.split?.(/\s+/).includes('bt-ext-attach-rm'))[0]
+    rmBtn.props.onClick()
+    errTree = await flush(errEl)
+    const errTa = findAll(errTree, n => n.props?.['data-ext-composer-input'] !== undefined)[0]
+    errTa.props.onChange({ target: { value: 'Sending now', style: {}, scrollHeight: 36 } })
+    errTree = await flush(errEl)
+    const errSendBtn = findAll(errTree, n => n.props?.['data-ext-send-btn'] !== undefined)[0]
+    errSendBtn.props.onClick()
+    errTree = await flush(errEl)
+    const uploadsBeforeBlocked = refusedUploads.length
+    const composerNode = findAll(errTree, n => n.props?.['data-ext-composer'] !== undefined)[0]
+    composerNode.props.onDrop({ dataTransfer: { files: [{ name: 'late.pdf', size: 100, type: 'application/pdf' }] }, preventDefault: () => {} })
+    const taWhileSending = findAll(errTree, n => n.props?.['data-ext-composer-input'] !== undefined)[0]
+    taWhileSending.props.onPaste({ clipboardData: { items: [], files: [{ name: 'paste.pdf', size: 100, type: 'application/pdf' }] }, preventDefault: () => {} })
+    errTree = await flush(errEl)
+    assert.equal(refusedUploads.length, uploadsBeforeBlocked)
+    resolveSend?.({ ok: true, runId: 'run_2', rootWorkId: 'w_ext_2', status: 'queued' })
+    errTree = await flush(errEl)
+
+    // bot/refused send error also shows the concrete message instead of owner sign-in copy.
+    const sendErrEl = React.createElement(mod.ExternalThreadPane, {
+      bot,
+      threadId: 'thr_comp',
+      paneLeft: 0,
+      roster: baseRoster,
+      actions: {
+        ...baseActions,
+        sendExternalThreadMessage: async () => {
+          throw Object.assign(new Error('External access is disabled for this Bot'), { code: 'bot/refused' })
+        },
+      },
+      useWork: sel => sel({ approvals: [] }),
+    })
+    let sendErrTree = await flush(sendErrEl)
+    const sendErrTa = findAll(sendErrTree, n => n.props?.['data-ext-composer-input'] !== undefined)[0]
+    sendErrTa.props.onChange({ target: { value: 'Hi', style: {}, scrollHeight: 36 } })
+    sendErrTree = await flush(sendErrEl)
+    findAll(sendErrTree, n => n.props?.['data-ext-send-btn'] !== undefined)[0].props.onClick()
+    sendErrTree = await flush(sendErrEl)
+    assert.ok(textOf(sendErrTree).includes('External access is disabled for this Bot'))
+    assert.equal(textOf(sendErrTree).includes('Sign in as the DSH owner'), false)
+  })
+})

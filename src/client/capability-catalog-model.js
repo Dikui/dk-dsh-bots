@@ -46,7 +46,7 @@ const CONFLICT_GROUPS = [
     key: 'sessions-terminals',
     title: 'Sessions & user terminals',
     note: 'Protects other host conversations, context caches, and your personal terminals.',
-    exact: new Set(['session_search', 'compress', 'decompress', 'search_context']),
+    exact: new Set(['session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read', 'compress', 'decompress', 'search_context']),
     prefixes: ['timeline_', 'acp_', 'user_terminal_'],
   },
   {

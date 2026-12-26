@@ -9,6 +9,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createRuntime } from '../index.js'
 import {
+  DEFAULT_NEW_BOT_DSH_TOOLS,
   POLICY_BUCKETS,
   POLICY_PROFILES,
   DSH_IM_TOOLS,
@@ -38,6 +39,10 @@ const HARD_CONFLICT_SAMPLE = [
   'ralph',
   'spawn_teammate',
   'session_search',
+  'session_event_search',
+  'session_trace',
+  'session_event_trace',
+  'session_event_read',
   'ask_user_question',
   'exit_plan_mode',
   'create_goal',
@@ -164,6 +169,15 @@ test('BotAccessPolicy exports expected buckets, profiles, IM conflict set, and n
   assert.equal(DSH_IM_TOOLS.length, 8)
   for (const name of HARD_CONFLICT_SAMPLE) {
     assert.equal(HARD_CONFLICT_TOOLS.has(name), true, `${name} must be in HARD_CONFLICT_TOOLS`)
+  }
+  const sessionFixture = makeFixtureRuntime()
+  for (const toolName of ['session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read']) {
+    const decision = evaluateTool(sessionFixture, 'std-chat', toolName)
+    assert.equal(decision.allow, false, `${toolName} must be refused in Bot sessions`)
+    assert.match(decision.reason, /read_own_chat/, `${toolName} refusal should redirect to read_own_chat`)
+  }
+  for (const toolName of ['session_event_read', 'session_event_search', 'session_event_trace']) {
+    assert.equal(DEFAULT_NEW_BOT_DSH_TOOLS.includes(toolName), false, `${toolName} must not remain in DEFAULT_NEW_BOT_DSH_TOOLS`)
   }
   assert.deepEqual(normalizeDshAccess(undefined), { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.deepEqual(normalizeDshAccess({

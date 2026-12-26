@@ -14,6 +14,7 @@ import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOO
 import { effectiveGrantIds, pendingLegacyGrantIds } from './grant-records.js'
 import { HANDOFF_ACK, HISTORY_TIMEOUT_MS, shouldHideSilentText, SOURCE_KIND } from './constants.js'
 import { isUnreadableHistoryPartError } from './media.js'
+import { formatExternalAttachmentPreview } from './external-preview.js'
 import { textOf } from './text.js'
 import {
   CHARACTERS,
@@ -960,7 +961,7 @@ export function createRtBackend(rt) {
     return { ok: true, threadId: id, archivedAt }
   }
 
-  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], mode = 'queue', lease } = {}) {
+  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], answeredBy, mode = 'queue', lease } = {}) {
     await ensureLoaded()
     requireWritableForExternal(lease, 'sendExternalMessage')
     const bot = requireExternalEligibleBot(botId)
@@ -983,6 +984,7 @@ export function createRtBackend(rt) {
     }
     const admitted = await ingestExternalAttachments(ctx, attachments, images, files)
     const logicalAddress = rt.externalAddress?.(cleanThreadId) ?? `ext:${cleanThreadId}`
+    const normalizedAnsweredBy = answeredBy === 'desktop' || answeredBy === 'external' ? answeredBy : undefined
     const opened = db.openExternalRootWork({
       runId: cleanRunId,
       rootWorkId: cleanRootWorkId,
@@ -995,6 +997,7 @@ export function createRtBackend(rt) {
       text: String(text ?? ''),
       images: admitted.images,
       files: admitted.files,
+      ...(normalizedAnsweredBy ? { answeredBy: normalizedAnsweredBy } : {}),
       mode: mode === 'steer' ? 'steer' : 'queue',
     })
     if (opened?.accepted === false || opened?.cancelled === true || opened?.tombstoned === true) {
@@ -1002,7 +1005,14 @@ export function createRtBackend(rt) {
     }
     entry.rootWorkId = cleanRootWorkId
     entry.updatedAt = Date.now()
-    const preview = compactExternalPreview(text)
+    const rawPreview = compactExternalPreview(text)
+    const preview = rawPreview !== ''
+      ? rawPreview
+      : compactExternalPreview(formatExternalAttachmentPreview({
+          images: admitted.images,
+          files: admitted.files,
+          prefix: '',
+        }))
     if (preview !== '') entry.preview = preview
     if (entry.sessionId && rt.externalOwners?.has?.(entry.sessionId)) {
       const owner = rt.externalOwners.get(entry.sessionId)
@@ -2685,6 +2695,7 @@ export function install(rt) {
   const backend = createRtBackend(rt)
   rt.listExternalThreads = backend.listExternalThreads
   rt.readExternalThreadMessages = backend.listMessagesAfter
+  rt.sendExternalMessage = (opts = {}) => backend.sendExternalMessage({ ...opts, lease: opts.lease ?? rt.teamWriteLease?.() })
   const disposeProvide = typeof ctx?.provide === 'function' ? ctx.provide('dkBots', backend) : undefined
   const edgeAddon = loadOptionalEdgeGatewayAddon(rt, backend)
   if (Array.isArray(rt.config?.botPlugins) && rt.config.botPlugins.length > 0) {

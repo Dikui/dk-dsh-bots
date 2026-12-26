@@ -1,5 +1,9 @@
 // Client channel: the team view the browser renders, and the POST /api/bot endpoints.
 import { createHash, randomUUID } from 'node:crypto'
+import { createWriteStream, rmSync } from 'node:fs'
+import { mkdir, rm, unlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installSide } from './side.js'
 import { partsRoutes, questionReply, viewReply } from './parts.js'
@@ -10,7 +14,7 @@ import { BACKGROUND_AFTER_MAX_SEC, COLORS, EXTRA_COLORS, MAX_USAGE_MODEL_COLORS,
 import { presentedFileName } from '../shared/group-replies.js'
 import { ownsBotJournal } from './services.js'
 import { errorCode } from './errors.js'
-import { createStagedUploads } from './staged-uploads.js'
+import { STAGE_DISK_QUOTA_BYTES, createStagedUploads } from './staged-uploads.js'
 import { createChannelRegistry } from './channel-registry.js'
 import { diagnosticsRoutes } from './diagnostics.js'
 import { scheduleScriptRoutes } from './script-schedules.js'
@@ -170,6 +174,7 @@ const OWNER_ENDPOINTS = new Set([
   'external-threads-list',
   'external-thread-messages',
   'external-thread-answer-question',
+  'external-thread-send',
 ])
 
 function requiresOwnerRoute(endpoint, payload) {
@@ -338,6 +343,52 @@ export function install(rt) {
   // Photos and files staged by `stage-image` / `stage-file` / `stage-upload-*`, kept until the message that names them is sent.
   const staged = new Map()
   const stagedFiles = new Map()
+  const extUploadDir = join(tmpdir(), `ds-bot-ext-staged-${process.pid}-${randomUUID().slice(0, 8)}`)
+  let extUploadDirReady = null
+  let extInFlightBytes = 0
+  const ensureExtUploadDir = async () => {
+    if (extUploadDirReady === null) {
+      extUploadDirReady = mkdir(extUploadDir, { recursive: true, mode: 0o700 }).catch((err) => {
+        extUploadDirReady = null
+        throw err
+      })
+    }
+    await extUploadDirReady
+    return extUploadDir
+  }
+  const hasExternalFileStorage = () => typeof ctx.get?.('attachments')?.saveFile === 'function'
+    || typeof ctx.get?.('attachments')?.saveFileStream === 'function'
+  const stagedDiskBytes = () => {
+    let total = extInFlightBytes
+    for (const entry of staged.values()) if (entry.path) total += entry.byteLength ?? 0
+    for (const entry of stagedFiles.values()) if (entry.path) total += entry.byteLength ?? 0
+    return total
+  }
+  const evictOldestDiskStaged = () => {
+    let oldestMap = null
+    let oldestKey = null
+    let oldestAt = Infinity
+    for (const map of [staged, stagedFiles]) {
+      for (const [key, entry] of map) {
+        if (!entry.path) continue
+        if (entry.at < oldestAt) {
+          oldestAt = entry.at
+          oldestMap = map
+          oldestKey = key
+        }
+      }
+    }
+    if (oldestMap === null) return false
+    const victim = oldestMap.get(oldestKey)
+    oldestMap.delete(oldestKey)
+    victim?.dispose?.()
+    return true
+  }
+  const ensureDiskQuota = (incomingBytes, now = Date.now()) => {
+    sweepStaged(now)
+    while (stagedDiskBytes() + incomingBytes > STAGE_DISK_QUOTA_BYTES && evictOldestDiskStaged()) { /* evict oldest disk entry */ }
+    return stagedDiskBytes() + incomingBytes <= STAGE_DISK_QUOTA_BYTES
+  }
   const stagedTotalBytes = () => {
     let total = 0
     for (const entry of staged.values()) if (!entry.path) total += entry.byteLength ?? 0
@@ -1731,6 +1782,182 @@ export function install(rt) {
         }
       },
     },
+    'external-thread-send': {
+      readOnly: false,
+      handler: async ({ body, meta }) => {
+        await rt.load()
+        const threadId = typeof body?.threadId === 'string' ? body.threadId.trim() : ''
+        const botId = typeof body?.botId === 'string' && body.botId.trim() !== '' ? body.botId.trim() : undefined
+        const text = String(body?.text ?? '').trim()
+        const imageIds = Array.isArray(body?.images) ? body.images.map(String) : []
+        const fileIds = Array.isArray(body?.files) ? body.files.map(String) : []
+        if (!threadId) throw invalid('threadId is required')
+        if (text === '' && imageIds.length === 0 && fileIds.length === 0) throw invalid('Nothing to send')
+        if (new Set(imageIds).size !== imageIds.length || new Set(fileIds).size !== fileIds.length) {
+          throw invalid('Duplicate attachment reference')
+        }
+        if (imageIds.length + fileIds.length > 10) {
+          throw invalid('Too many attachments (max 10)')
+        }
+        const entry = rt.own(state.externalSessions, threadId)
+        if (!entry || (entry.role ?? 'root') !== 'root' || entry.archivedAt != null) {
+          throw Object.assign(new Error('External thread not found'), { code: 'bot/not-found', status: 404 })
+        }
+        if (botId !== undefined && botId !== entry.botId) {
+          throw Object.assign(new Error('External thread not found'), { code: 'bot/not-found', status: 404 })
+        }
+        const bot = rt.botOf?.(entry.botId)
+        if (!bot) {
+          throw Object.assign(new Error('Unknown Bot'), { code: 'bot/not-found', status: 404 })
+        }
+        if (bot.externalAccess !== true || rt.isMain?.(bot.id) === true) {
+          throw Object.assign(new Error('External access is disabled for this Bot'), { code: 'bot/refused', status: 403 })
+        }
+        const db = rt.coordDb
+        if (!db || db.readonly || db.isClosed?.() || typeof db.openExternalRootWork !== 'function') {
+          throw Object.assign(new Error('Coordination database is unavailable'), { code: 'bot/unavailable', status: 503 })
+        }
+        const activeWork = (() => {
+          const byRoot = entry.rootWorkId && typeof db.getWork === 'function' ? db.getWork(entry.rootWorkId) : undefined
+          if (byRoot && !['done', 'failed', 'stopped'].includes(byRoot.status)) return byRoot
+          if (typeof db.listWorks === 'function') {
+            const addr = rt.externalAddress?.(threadId) ?? `ext:${threadId}`
+            return db.listWorks({ botId: bot.id, activeOnly: true }).find(w => w?.originKind === 'external' && w.logicalAddress === addr)
+          }
+          return undefined
+        })()
+        if (activeWork) {
+          const openWaits = typeof db.listWaits === 'function' ? (db.listWaits({ workId: activeWork.workId, status: 'open' }) ?? []) : []
+          if (openWaits.some(w => w?.kind === 'user_question')) {
+            throw Object.assign(new Error('Answer the open question above first.'), { code: 'bot/stale', status: 409 })
+          }
+          throw Object.assign(new Error('This external conversation is already running.'), { code: 'bot/stale', status: 409 })
+        }
+        const ownerId = stagedUploads.resolveOwner(meta)
+        stagedUploads.sweep(Date.now())
+        const images = imageIds.map((id) => {
+          const item = staged.get(id)
+          return item !== undefined && stagedUploads.ownerMatches(item, ownerId) ? item : undefined
+        })
+        const files = fileIds.map((id) => {
+          const item = stagedFiles.get(id)
+          return item !== undefined && stagedUploads.ownerMatches(item, ownerId) ? item : undefined
+        })
+        if (images.some(item => item === undefined)) {
+          throw Object.assign(new Error('A photo did not arrive. Send it again.'), { code: 'bot/stale', status: 409 })
+        }
+        if (files.some(item => item === undefined || (!item.path && !(item.bytes instanceof Uint8Array)))) {
+          throw Object.assign(new Error('A file did not arrive. Send it again.'), { code: 'bot/stale', status: 409 })
+        }
+        const claimedImages = imageIds.map((id, i) => [id, images[i]])
+        const claimedFiles = fileIds.map((id, i) => [id, files[i]])
+        for (const id of imageIds) staged.delete(id)
+        for (const id of fileIds) stagedFiles.delete(id)
+        const disposeClaimed = () => {
+          for (const [, item] of claimedImages) item.dispose?.()
+          for (const [, item] of claimedFiles) item.dispose?.()
+        }
+        const restoreClaimed = () => {
+          const now = Date.now()
+          for (const [id, item] of claimedImages) {
+            if (item.at >= now - STAGED_MS && !staged.has(id)) {
+              pruneStaged(staged, item.path ? 0 : (item.byteLength ?? item.data?.length ?? 0), now)
+              staged.set(id, item)
+            } else {
+              item.dispose?.()
+            }
+          }
+          for (const [id, item] of claimedFiles) {
+            if (item.at >= now - STAGED_MS && !stagedFiles.has(id)) {
+              pruneStaged(stagedFiles, item.path ? 0 : (item.byteLength ?? item.bytes?.length ?? 0), now)
+              stagedFiles.set(id, item)
+            } else {
+              item.dispose?.()
+            }
+          }
+        }
+        const descriptors = [
+          ...claimedImages.map(([, img]) => ({
+            kind: 'image',
+            name: img.name || 'image',
+            mime: img.mediaType,
+            ...(img.path ? { path: img.path } : { data: img.data }),
+          })),
+          ...claimedFiles.map(([, file]) => ({
+            kind: 'file',
+            name: file.name || 'upload.bin',
+            ...(file.mediaType ? { mime: file.mediaType } : {}),
+            ...(file.path ? { path: file.path } : { data: file.bytes }),
+          })),
+        ]
+        try {
+          let result = null
+          if (typeof rt.edgeAdminController?.sendThreadMessage === 'function') {
+            try {
+              result = await rt.edgeAdminController.sendThreadMessage({
+                threadId: entry.threadId,
+                text,
+                attachments: descriptors,
+                answeredBy: 'desktop',
+              })
+            } catch (err) {
+              const isMissingInGateway = err?.code === 'edge/not-found' || err?.status === 404
+              if (!isMissingInGateway) {
+                if (err?.code === 'edge/thread-busy' || err?.status === 409) {
+                  throw Object.assign(new Error(err?.message || 'This external conversation is already running.'), { code: 'bot/stale', status: 409 })
+                }
+                if (err?.code === 'ELOCKLOST' || err?.code === 'bot/read-only') {
+                  throw Object.assign(new Error(err?.message || 'Read-only host'), { code: 'bot/read-only', status: 409 })
+                }
+                throw err
+              }
+            }
+          }
+          if (result === null) {
+            if (typeof rt.sendExternalMessage !== 'function') {
+              throw Object.assign(new Error('External sender unavailable'), { code: 'bot/unavailable', status: 503 })
+            }
+            const runId = `run_${randomUUID().replace(/-/g, '').slice(0, 16)}`
+            const rootWorkId = `w_ext_${runId}`
+            const requestId = `ext:${entry.threadId}:${rootWorkId}`
+            try {
+              result = await rt.sendExternalMessage({
+                runId,
+                rootWorkId,
+                threadId: entry.threadId,
+                botId: entry.botId,
+                callerId: entry.callerId,
+                requestId,
+                text,
+                attachments: descriptors,
+                answeredBy: 'desktop',
+                mode: 'queue',
+              })
+            } catch (err) {
+              if (err?.code === 'coordination/thread_busy' || err?.status === 409) {
+                throw Object.assign(new Error('This external conversation is already running.'), { code: 'bot/stale', status: 409 })
+              }
+              if (err?.code === 'ELOCKLOST' || err?.code === 'bot/read-only') {
+                throw Object.assign(new Error(err?.message || 'Read-only host'), { code: 'bot/read-only', status: 409 })
+              }
+              throw err
+            }
+          }
+          disposeClaimed()
+          rt.inboxChanged?.()
+          return {
+            ok: true,
+            runId: result?.runId ?? null,
+            rootWorkId: result?.rootWorkId ?? null,
+            threadId: entry.threadId,
+            status: result?.status ?? 'queued',
+          }
+        } catch (err) {
+          restoreClaimed()
+          throw err
+        }
+      },
+    },
   })
 
   const modelRequests = {
@@ -2648,6 +2875,7 @@ export function install(rt) {
           }
           const name = sanitizeFileName(body.name)
           const data = typeof body.data === 'string' ? body.data : null
+          const mediaType = typeof body.mediaType === 'string' ? body.mediaType.split(';')[0].trim().toLowerCase() : ''
           if (name === '' || data === null) {
             return fail('This is not a file DK Bots can send', 'bot/invalid')
           }
@@ -2657,7 +2885,14 @@ export function install(rt) {
           const now = Date.now()
           pruneStaged(stagedFiles, decoded.bytes.length, now)
           const id = randomUUID()
-          stagedFiles.set(id, { name, bytes: decoded.bytes, byteLength: decoded.bytes.length, at: now, ownerId: stagedUploads.resolveOwner(meta) })
+          stagedFiles.set(id, {
+            name,
+            bytes: decoded.bytes,
+            byteLength: decoded.bytes.length,
+            ...(mediaType ? { mediaType } : {}),
+            at: now,
+            ownerId: stagedUploads.resolveOwner(meta),
+          })
           return ok({ id })
         }
         case 'send': {
@@ -3953,6 +4188,7 @@ export function install(rt) {
         return jsonRes(fail(readOnlyReason, 'bot/read-only'), 200)
       }
       const kind = String(request.headers.get('x-upload-kind') ?? 'file').trim().toLowerCase()
+      const uploadTarget = String(request.headers.get('x-upload-target') ?? '').trim().toLowerCase()
       const name = decodeHeaderFileName(request.headers.get('x-file-name') ?? '')
       const rawMediaType = String(request.headers.get('x-media-type') ?? request.headers.get('content-type') ?? '')
         .split(';')[0]
@@ -3987,8 +4223,9 @@ export function install(rt) {
         return jsonRes(ok({ id }), 200)
       }
 
+      const isExternalTarget = uploadTarget === 'external'
       const uploads = ctx.get?.('fileUploads')
-      if (typeof uploads?.uploadStream !== 'function') {
+      if (isExternalTarget ? !hasExternalFileStorage() : typeof uploads?.uploadStream !== 'function') {
         return jsonRes(fail('File uploads are not available on this host', 'bot/refused'), 200)
       }
       if (name === '') {
@@ -3998,6 +4235,112 @@ export function install(rt) {
       if (Number.isFinite(declaredLength) && declaredLength > UPLOAD_FILE_MAX) {
         const label = `${Math.round((UPLOAD_FILE_MAX / (1024 * 1024)) * 10) / 10} MB`
         return jsonRes(fail(`This file is too large to send (max ${label})`, 'bot/refused'), 200)
+      }
+
+      if (isExternalTarget) {
+        if (Number.isFinite(declaredLength) && declaredLength > 0 && !ensureDiskQuota(declaredLength, Date.now())) {
+          return jsonRes(fail('Too many uploads in progress. Try again shortly.', 'bot/refused'), 200)
+        }
+        const dir = await ensureExtUploadDir()
+        const tempPath = join(dir, `${randomUUID()}.bin`)
+        const ws = createWriteStream(tempPath, { mode: 0o600 })
+        let streamErr = null
+        ws.on('error', (err) => { streamErr = err })
+        const waitWriteEvent = (eventName) => new Promise((resolve, reject) => {
+          const cleanup = () => {
+            ws.off(eventName, onDone)
+            ws.off('error', onError)
+            ws.off('close', onClose)
+            request.signal?.removeEventListener?.('abort', onAbort)
+          }
+          const onDone = () => { cleanup(); resolve() }
+          const onError = (err) => { cleanup(); reject(err) }
+          const onClose = () => {
+            cleanup()
+            if (eventName === 'finish' && ws.writableFinished) resolve()
+            else reject(streamErr ?? new Error('Upload stream closed unexpectedly'))
+          }
+          const onAbort = () => {
+            cleanup()
+            reject(request.signal.reason ?? Object.assign(new Error('Upload aborted'), { name: 'AbortError' }))
+          }
+          if (streamErr) { reject(streamErr); return }
+          if (request.signal?.aborted) { onAbort(); return }
+          ws.once(eventName, onDone)
+          ws.once('error', onError)
+          ws.once('close', onClose)
+          request.signal?.addEventListener?.('abort', onAbort, { once: true })
+        })
+        let totalBytes = 0
+        let reservedBytes = 0
+        let tooLarge = false
+        let quotaExceeded = false
+        try {
+          if (request.body) {
+            const reader = request.body.getReader()
+            try {
+              for (;;) {
+                request.signal?.throwIfAborted?.()
+                if (streamErr) throw streamErr
+                const { value, done } = await reader.read()
+                if (done) break
+                if (!value || value.byteLength === 0) continue
+                totalBytes += value.byteLength
+                if (totalBytes > UPLOAD_FILE_MAX) {
+                  tooLarge = true
+                  await reader.cancel().catch(() => {})
+                  break
+                }
+                if (!ensureDiskQuota(value.byteLength, Date.now())) {
+                  quotaExceeded = true
+                  await reader.cancel().catch(() => {})
+                  break
+                }
+                reservedBytes += value.byteLength
+                extInFlightBytes += value.byteLength
+                if (streamErr) throw streamErr
+                if (!ws.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength))) {
+                  await waitWriteEvent('drain')
+                }
+              }
+            } finally {
+              try { reader.releaseLock() } catch { /* already released */ }
+            }
+          }
+          if (tooLarge || quotaExceeded) {
+            ws.destroy()
+            void unlink(tempPath).catch(() => {})
+            if (tooLarge) {
+              const label = `${Math.round((UPLOAD_FILE_MAX / (1024 * 1024)) * 10) / 10} MB`
+              return jsonRes(fail(`This file is too large to send (max ${label})`, 'bot/refused'), 200)
+            }
+            return jsonRes(fail('Too many uploads in progress. Try again shortly.', 'bot/refused'), 200)
+          }
+          if (streamErr) throw streamErr
+          const finished = waitWriteEvent('finish')
+          ws.end()
+          await finished
+          const now = Date.now()
+          pruneStaged(stagedFiles, 0, now)
+          const id = randomUUID()
+          stagedFiles.set(id, {
+            name,
+            path: tempPath,
+            byteLength: totalBytes,
+            fileSize: totalBytes,
+            ...(rawMediaType ? { mediaType: rawMediaType } : {}),
+            at: now,
+            ownerId: 'local',
+            dispose: () => { void unlink(tempPath).catch(() => {}) },
+          })
+          return jsonRes(ok({ id }), 200)
+        } catch (error) {
+          ws.destroy()
+          void unlink(tempPath).catch(() => {})
+          throw error
+        } finally {
+          extInFlightBytes = Math.max(0, extInFlightBytes - reservedBytes)
+        }
       }
 
       let targetSessionId = null
@@ -4108,8 +4451,14 @@ export function install(rt) {
     return () => {
       clearInterval(timer)
       void stagedUploads.dispose()
+      for (const entry of staged.values()) entry.dispose?.()
+      for (const entry of stagedFiles.values()) entry.dispose?.()
       staged.clear()
       stagedFiles.clear()
+      if (extUploadDirReady !== null) {
+        extUploadDirReady = null
+        void rm(extUploadDir, { recursive: true, force: true }).catch(() => {})
+      }
       stopRoute?.()
       stopUploadRoute?.()
     }
@@ -4124,8 +4473,14 @@ export function install(rt) {
       disposed = true
       for (const finish of Array.from(activeHandoffWaiters)) finish()
       stagedUploads.disposeSync()
+      for (const entry of staged.values()) entry.dispose?.()
+      for (const entry of stagedFiles.values()) entry.dispose?.()
       staged.clear()
       stagedFiles.clear()
+      if (extUploadDirReady !== null) {
+        extUploadDirReady = null
+        try { rmSync(extUploadDir, { recursive: true, force: true }) } catch { /* ignore */ }
+      }
       return rt.sideDispose?.()
     }
   }, 'ds-bot: load state')

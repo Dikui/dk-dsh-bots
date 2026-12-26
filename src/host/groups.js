@@ -9488,7 +9488,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'read_own_chat',
-    description: 'Explore your own saved history archive (private chat parts, your own background tasks via `task`, or your own earlier parts in a joined group via `group`), including earlier parts and condensed messages. Supports: `view: "overview"` (catalog of all parts, counts, handoff notes, background tasks, and groups), `query` (full-text search across messages and/or tool calls via `scope`), `view: "tools"` or `tool`/`file`/`only_errors` (search past tool calls, file history, and errors to find `call_id`s), `view: "browse"` or `before_seq`/`after_seq` (sequential pagination through any part, optionally with `include_tools: true`), `around` + `offset` (read around an anchor and paginate past long messages), `part` alone (closing handoff note of that part), and `call_id` + `offset` (full saved output of any tool call). In a group chat, looking outside that group is visible to the group, so share only what the group needs.',
+    description: 'Explore your own saved history archive (private chat parts, your own background tasks via `task`, your own earlier parts in a joined group via `group`, or — from your desktop main chat only — your own root external threads via `external_thread`), including earlier parts and condensed messages. Supports: `view: "overview"` (catalog of all parts, counts, handoff notes, background tasks, groups, and external threads), `query` (full-text search across messages and/or tool calls via `scope`), `view: "tools"` or `tool`/`file`/`only_errors` (search past tool calls, file history, and errors to find `call_id`s), `view: "browse"` or `before_seq`/`after_seq` (sequential pagination through any part, optionally with `include_tools: true`), `around` + `offset` (read around an anchor and paginate past long messages), `part` alone (closing handoff note of that part), and `call_id` + `offset` (full saved output of any tool call). In a group chat, looking outside that group is visible to the group, so share only what the group needs.',
     parameters: {
       view: { type: 'string', enum: ['overview', 'browse', 'tools'], description: '"overview": catalog of parts (counts, notes), background tasks, and groups; "browse": paginate sequentially through a part; "tools": search or list past tool calls and outputs' },
       query: { type: 'string', description: 'Words to look for, separated by spaces. Matches all words first, then best partial matches. Omit to read latest messages or list filtered tool calls' },
@@ -9506,6 +9506,7 @@ export function install(rt) {
       offset: { type: 'integer', description: 'Character offset for reading long messages via `around` or long tool outputs via `call_id`' },
       group: { type: 'string', description: 'Optional group id or name you belong to: query your own conversation parts in that group instead of your private chat' },
       task: { type: 'string', description: 'Optional id of a legacy archived background task (from `view: "overview"`): query that task\'s conversation and tool history' },
+      external_thread: { type: 'string', description: 'Optional threadId, threadKey, or "<caller> · <threadKey>" of one of your own root external threads (from `view: "overview"`), read-only from your desktop main chat' },
     },
     output,
     async execute(args, exec) {
@@ -9535,8 +9536,18 @@ export function install(rt) {
       const offset = Number.isInteger(args.offset) && args.offset > 0 ? args.offset : 0
       const groupRef = args.group !== undefined && args.group !== null ? String(args.group).trim() : ''
       const taskRef = args.task !== undefined && args.task !== null ? String(args.task).trim() : ''
+      const extThreadRef = args.external_thread !== undefined && args.external_thread !== null ? String(args.external_thread).trim() : ''
       if (extOwner !== undefined && (groupRef !== '' || taskRef !== '')) {
         return 'External sessions cannot query group chats or background tasks with read_own_chat.'
+      }
+      if (extOwner !== undefined && extThreadRef !== '') {
+        return 'External sessions cannot query other external threads with read_own_chat.'
+      }
+      if (extThreadRef !== '' && (owner !== undefined || taskOwner !== undefined)) {
+        return 'External threads can only be inspected from your own desktop main chat.'
+      }
+      if (extThreadRef !== '' && (groupRef !== '' || taskRef !== '')) {
+        return 'Cannot combine external_thread with group or task.'
       }
 
       let targetRoom
@@ -9567,23 +9578,80 @@ export function install(rt) {
         }
       }
 
-      const targetRoomId = targetTask === undefined ? targetRoom?.id : undefined
+      let targetExtThread
+      let targetExtCaller = ''
+      if (extThreadRef !== '') {
+        const ownExtThreads = Object.values(rt.state?.externalSessions ?? {})
+          .filter(entry => entry && (entry.role ?? 'root') === 'root' && entry.botId === botId && typeof entry.threadId === 'string' && entry.threadId.trim() !== '')
+        const extDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+        const extDbReady = Boolean(extDb && !extDb.isClosed?.() && typeof extDb.getWork === 'function')
+        const workCallerNameOf = (entry) => {
+          if (!extDbReady || !entry?.rootWorkId) return ''
+          try {
+            return String(extDb.getWork(entry.rootWorkId)?.meta?.callerName ?? '').trim()
+          } catch {
+            return ''
+          }
+        }
+        const displayCallerOf = entry => String(entry.callerName || workCallerNameOf(entry) || entry.callerId || '').trim()
+        const formatCandidate = entry => `- "${entry.threadId}" (${displayCallerOf(entry) || 'caller'} · ${entry.threadKey || entry.threadId})`
+        const byId = ownExtThreads.filter(entry => entry.threadId === extThreadRef)
+        if (byId.length === 1) {
+          targetExtThread = byId[0]
+        } else {
+          const byKey = ownExtThreads.filter(entry => entry.threadKey === extThreadRef)
+          if (byKey.length === 1) {
+            targetExtThread = byKey[0]
+          } else if (byKey.length > 1) {
+            return `Several external threads share threadKey "${extThreadRef}". Pass the exact threadId:\n${byKey.map(formatCandidate).join('\n')}`
+          } else {
+            const needle = extThreadRef.toLowerCase().replace(/\s+/g, ' ').trim()
+            const byLabel = ownExtThreads.filter((entry) => {
+              const key = String(entry.threadKey || entry.threadId).trim()
+              const callers = [...new Set([entry.callerName, workCallerNameOf(entry), entry.callerId].map(v => String(v ?? '').trim()).filter(Boolean))]
+              return callers.some(caller => [
+                `${caller} · ${key}`,
+                `${caller}/${key}`,
+                `${caller} / ${key}`,
+                `${caller}:${key}`,
+              ].some(label => label.toLowerCase().replace(/\s+/g, ' ').trim() === needle))
+            })
+            if (byLabel.length === 1) {
+              targetExtThread = byLabel[0]
+            } else if (byLabel.length > 1) {
+              return `Several external threads match "${extThreadRef}". Pass the exact threadId:\n${byLabel.map(formatCandidate).join('\n')}`
+            } else {
+              return `You have no external thread "${extThreadRef}". Call read_own_chat with view "overview" to list your external threads.`
+            }
+          }
+        }
+        targetExtCaller = displayCallerOf(targetExtThread)
+      }
+
+      const targetRoomId = targetTask === undefined && targetExtThread === undefined ? targetRoom?.id : undefined
       const targetTaskId = targetTask?.id
-      const scopeLabel = targetTask !== undefined
-        ? `Background task "${targetTask.title || targetTask.id}" (${targetTask.id})`
-        : targetRoom !== undefined
-          ? `Your parts in group "${targetRoom.name}"`
-          : 'Your own chat'
-      const askingSession = targetTaskId !== undefined
-        ? (id === targetTask.sessionId ? id : undefined)
-        : targetRoomId !== undefined
-          ? (owner?.roomId === targetRoomId ? id : undefined)
-          : (taskOwner?.roomId !== undefined ? rt.chatOf(botId) : id)
-      const parts = targetTaskId !== undefined
-        ? (rt.partsOfTask?.(botId, targetTaskId) ?? [])
-        : targetRoomId !== undefined
-          ? rt.partsOf(botId, targetRoomId)
-          : rt.partsOfThread(botId, askingSession)
+      const effectiveExternalThreadId = targetExtThread?.threadId ?? extOwner?.threadId
+      const scopeLabel = targetExtThread !== undefined
+        ? `External thread "${targetExtCaller || 'caller'} · ${targetExtThread.threadKey || targetExtThread.threadId}" (${targetExtThread.threadId})`
+        : targetTask !== undefined
+          ? `Background task "${targetTask.title || targetTask.id}" (${targetTask.id})`
+          : targetRoom !== undefined
+            ? `Your parts in group "${targetRoom.name}"`
+            : 'Your own chat'
+      const askingSession = targetExtThread !== undefined
+        ? undefined
+        : targetTaskId !== undefined
+          ? (id === targetTask.sessionId ? id : undefined)
+          : targetRoomId !== undefined
+            ? (owner?.roomId === targetRoomId ? id : undefined)
+            : (taskOwner?.roomId !== undefined ? rt.chatOf(botId) : id)
+      const parts = targetExtThread !== undefined
+        ? (rt.partsOfExternalThread?.(botId, targetExtThread.threadId) ?? [])
+        : targetTaskId !== undefined
+          ? (rt.partsOfTask?.(botId, targetTaskId) ?? [])
+          : targetRoomId !== undefined
+            ? rt.partsOf(botId, targetRoomId)
+            : rt.partsOfThread(botId, askingSession)
       const number = Number.isInteger(args.part) ? args.part : undefined
       const lookupRoomId = targetTask?.roomId ?? targetRoomId
       if (room !== undefined && member !== undefined && lookupRoomId !== room.id) {
@@ -9602,12 +9670,13 @@ export function install(rt) {
       const warnSuffix = (failedParts) => (Array.isArray(failedParts) && failedParts.length > 0
         ? `\n(Warning: ${failedParts.length === 1 ? `part ${failedParts[0]}` : `parts ${failedParts.join(', ')}`} could not be read right now, so results from ${failedParts.length === 1 ? 'that part' : 'those parts'} may be incomplete.)`
         : '')
-      const partsNote = parts.length > 1 ? `\n\n${scopeLabel} has ${parts.length} parts: ${rt.partIndex(parts)}. Call read_own_chat with part N for the note that closed an earlier part, view "overview" for counts and tasks, or words/filters to search all parts.` : ''
-      const scopeOpts = { askingId: askingSession, roomId: targetRoomId, taskId: targetTaskId, ...(extOwner !== undefined ? { externalThreadId: extOwner.threadId } : {}) }
+      const scopeOpts = { askingId: askingSession, roomId: targetRoomId, taskId: targetTaskId, ...(effectiveExternalThreadId !== undefined ? { externalThreadId: effectiveExternalThreadId } : {}) }
       const extraHint = [
         targetRoomId !== undefined ? `, group: ${JSON.stringify(targetRoom.name)}` : '',
         targetTaskId !== undefined ? `, task: ${JSON.stringify(targetTaskId)}` : '',
+        targetExtThread !== undefined ? `, external_thread: ${JSON.stringify(targetExtThread.threadId)}` : '',
       ].join('')
+      const partsNote = parts.length > 1 ? `\n\n${scopeLabel} has ${parts.length} parts: ${rt.partIndex(parts)}. Call read_own_chat with part N${extraHint} for the note that closed an earlier part, view "overview"${extraHint} for counts and tasks, or words/filters to search all parts.` : ''
 
       // 1) Recall full saved tool output by call_id.
       if (callId !== '') {
@@ -9643,6 +9712,31 @@ export function install(rt) {
           lines.push('', `Groups you belong to (${summary.groups.length}; pass group: "<name>" to inspect your own parts there):`)
           for (const g of summary.groups) {
             lines.push(`- "${g.name}" (${g.parts} ${g.parts === 1 ? 'part' : 'parts'})`)
+          }
+        }
+        if (extOwner === undefined && owner === undefined && taskOwner === undefined && targetExtThread === undefined && Array.isArray(summary.externalThreads) && summary.externalThreads.length > 0) {
+          const activeThreads = summary.externalThreads.filter(item => !item.archived)
+          const archivedCount = summary.externalThreads.length - activeThreads.length
+          const shown = activeThreads.slice(0, 30)
+          lines.push('', `External threads (${activeThreads.length} active${archivedCount > 0 ? `, ${archivedCount} archived` : ''}; pass external_thread: "<threadId>" to inspect read-only):`)
+          for (const item of shown) {
+            const label = [item.caller, item.threadKey].filter(Boolean).join(' · ') || item.threadId
+            const stamp = item.updatedAt ? rt.clock(item.updatedAt) : 'unknown'
+            const partNote = `${item.parts} ${item.parts === 1 ? 'part' : 'parts'}`
+            const preview = item.preview ? ` — ${item.preview}` : ''
+            lines.push(`- "${item.threadId}" · ${label} (${item.status}, ${stamp}, ${partNote})${preview}`)
+          }
+          if (activeThreads.length > shown.length) {
+            lines.push(`- … ${activeThreads.length - shown.length} more active external threads`)
+          }
+          if (activeThreads.length === 0 && archivedCount > 0) {
+            const recentArch = summary.externalThreads.slice(0, 10)
+            for (const item of recentArch) {
+              const label = [item.caller, item.threadKey].filter(Boolean).join(' · ') || item.threadId
+              const stamp = item.updatedAt ? rt.clock(item.updatedAt) : 'unknown'
+              const preview = item.preview ? ` — ${item.preview}` : ''
+              lines.push(`- "${item.threadId}" · ${label} (archived, ${stamp})${preview}`)
+            }
           }
         }
         lines.push('', 'Tip: pass part N for a closing handoff note, view "browse" (with part / before_seq / after_seq / include_tools) to read sequentially, or view "tools" / scope "all" (with query / tool / file / only_errors) to search tool history.')
@@ -9681,7 +9775,7 @@ export function install(rt) {
 
       // 4) Around an anchor (or paginated continuation of a long message via offset).
       if (query === '' && around !== '') {
-        const found = await rt.aroundOwnChat(botId, around, askingSession, { roomId: targetRoomId, taskId: targetTaskId, offset })
+        const found = await rt.aroundOwnChat(botId, around, askingSession, { roomId: targetRoomId, taskId: targetTaskId, ...(effectiveExternalThreadId !== undefined ? { externalThreadId: effectiveExternalThreadId } : {}), offset })
         const warn = warnSuffix(found.failedParts)
         if (found.error) return `${found.error}${warn}${partsNote}`
         if (found.lines.length === 0) return `Nothing was said around ${around}.${warn}${partsNote}`

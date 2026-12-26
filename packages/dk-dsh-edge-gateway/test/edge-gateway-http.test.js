@@ -632,4 +632,39 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   assert.equal(syncedRace.status, 'running')
   assert.equal(syncedRace.stateVersion, 3)
   assert.equal(syncedRace.needsInput, null)
+
+  // 16. Admin sendThreadMessage bypasses quotas, unpacks nested snapshot, excludes admin sends from caller dailyQuota, enforces single-flight 409, and forwards answeredBy/attachments.
+  const adminThr = gw.store.createThread({ threadId: 'thr_admin_send', userId: 'alice', botId: 'b1', threadKey: 'admin-followup' })
+  gw.store.updateUserQuotas('alice', { dailyQuota: 1, maxConcurrentRuns: 1 })
+  const countBeforeAdmin = gw.store.countRunsByUserSince('alice', 0)
+  const sentBefore = fake.sent.length
+  const origSendExternalMessage = fake.backend.sendExternalMessage
+  fake.backend.sendExternalMessage = async (req) => {
+    const snap = await origSendExternalMessage(req)
+    return { ok: true, runId: req.runId, rootWorkId: req.rootWorkId, snapshot: snap }
+  }
+  const adminSent = await admin.sendThreadMessage({
+    threadId: adminThr.threadId,
+    text: 'Follow up with screenshot',
+    attachments: [{ kind: 'image', name: 'shot.png', mime: 'image/png', data: 'aGVsbG8=' }],
+    answeredBy: 'desktop',
+  })
+  fake.backend.sendExternalMessage = origSendExternalMessage
+  assert.equal(adminSent.ok, true)
+  assert.equal(adminSent.status, 'running')
+  assert.equal(fake.sent.length, sentBefore + 1)
+  assert.equal(fake.sent.at(-1).answeredBy, 'desktop')
+  assert.equal(fake.sent.at(-1).attachments[0].name, 'shot.png')
+  assert.equal(gw.store.getRun(adminSent.runId).status, 'running')
+
+  // Concurrent admin send on the same busy thread fails with 409 edge/thread-busy.
+  await assert.rejects(
+    () => admin.sendThreadMessage({ threadId: adminThr.threadId, text: 'overlap' }),
+    err => err?.status === 409 && err?.code === 'edge/thread-busy',
+  )
+
+  // Admin desktop follow-ups do not count against the external caller's dailyQuota.
+  assert.equal(gw.store.countRunsByUserSince('alice', 0), countBeforeAdmin)
+  gw.store.updateRun(adminSent.runId, { status: 'completed', stateVersion: 2 })
+  assert.equal(gw.store.countRunsByUserSince('alice', 0), countBeforeAdmin)
 })

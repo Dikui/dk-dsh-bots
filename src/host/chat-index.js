@@ -920,9 +920,10 @@ export function install(rt) {
     return snippet === '' ? header : `${header}\n  ${snippet}`
   }
 
-  const scopeHintSuffix = ({ roomId, taskId } = {}) => [
+  const scopeHintSuffix = ({ roomId, taskId, externalThreadId } = {}) => [
     roomId !== undefined ? `, group: ${JSON.stringify(roomId)}` : '',
     taskId !== undefined ? `, task: ${JSON.stringify(taskId)}` : '',
+    externalThreadId !== undefined ? `, external_thread: ${JSON.stringify(externalThreadId)}` : '',
   ].join('')
 
   const isGroupScope = (botId, roomId, taskId) => roomId !== undefined
@@ -1088,10 +1089,32 @@ export function install(rt) {
   }
 
   // Structured archive overview: every part with message/tool/error counts and handoff note
-  // status, plus the Bot's own background tasks and joined groups when inspecting own chat.
+  // status, plus the Bot's own background tasks, joined groups, and root external threads
+  // when inspecting own desktop main chat.
+  const compactExternalPreview = raw => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 140)
+  const deriveExternalOverviewStatus = (entry, work, openWaits) => {
+    if (entry.archivedAt != null) return 'archived'
+    const turnLive = Boolean(entry.sessionId && rt.live?.get?.(entry.sessionId)?.turn !== undefined)
+    if (!work) return turnLive ? 'running' : 'idle'
+    if (work.status === 'done') return 'completed'
+    if (work.status === 'failed') return 'failed'
+    if (work.status === 'stopped') return 'stopped'
+    if (work.status === 'stopping') return 'stopping'
+    if (work.status === 'paused' || work.status === 'needs_verification') return 'paused_verification'
+    if (openWaits.some(w => w?.kind === 'user_question')) return 'needs_input'
+    if (openWaits.some(w => w?.kind === 'approval' || w?.kind === 'secret')) return 'waiting_approval'
+    if (openWaits.some(w => w?.kind === 'call' || w?.kind === 'ask')) return 'delegating'
+    if (work.status === 'running' || turnLive) return 'running'
+    return 'queued'
+  }
   async function overviewOwnChat(botId, { askingId, roomId, taskId, externalThreadId } = {}) {
     const isExternal = externalThreadId !== undefined
       || (askingId !== undefined && (rt.externalOwners?.has?.(askingId) === true || rt.externalPastOwners?.has?.(askingId) === true))
+    const isDesktopMain = roomId === undefined
+      && taskId === undefined
+      && externalThreadId === undefined
+      && !isExternal
+      && !(askingId !== undefined && (rt.groupOwners?.has?.(askingId) === true || rt.taskOwners?.has?.(askingId) === true))
     const { index, parts: indexed, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId, includeTools: true })
     const parts = indexed ?? resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     const failedSet = new Set(failedParts)
@@ -1128,6 +1151,7 @@ export function install(rt) {
     })
     let tasks = []
     let groups = []
+    let externalThreads = []
     if (roomId === undefined && taskId === undefined && !isExternal) {
       const bot = rt.botOf?.(botId)
       if (bot !== undefined) {
@@ -1151,20 +1175,79 @@ export function install(rt) {
           parts: rt.partsOf(botId, room.id).length,
         }))
     }
-    return { parts: partSummaries, tasks, groups, failedParts }
+    if (isDesktopMain) {
+      const extSessions = rt.state?.externalSessions
+      if (extSessions && typeof extSessions === 'object') {
+        const db = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
+        const dbReady = Boolean(db && !db.isClosed?.())
+        for (const entry of Object.values(extSessions)) {
+          if (!entry || (entry.role ?? 'root') !== 'root' || entry.botId !== botId) continue
+          const threadId = typeof entry.threadId === 'string' ? entry.threadId.trim() : ''
+          if (!threadId) continue
+          let work = null
+          let openWaits = []
+          let requestPreview = ''
+          if (dbReady && entry.rootWorkId) {
+            try {
+              if (typeof db.getWork === 'function') work = db.getWork(entry.rootWorkId) ?? null
+              if (work && typeof db.listWaits === 'function') openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
+              if (work
+                && !compactExternalPreview(entry.preview)
+                && !compactExternalPreview(work.resultSummary || work.externalReplyMeta?.replyText)
+                && typeof db.latestInboxPreview === 'function') {
+                requestPreview = db.latestInboxPreview(entry.rootWorkId) ?? ''
+              }
+            } catch {
+              work = null
+              openWaits = []
+              requestPreview = ''
+            }
+          }
+          const status = deriveExternalOverviewStatus(entry, work, openWaits)
+          const qWait = openWaits.find(w => w?.kind === 'user_question')
+          const qText = compactExternalPreview(qWait?.meta?.question || qWait?.meta?.prompt)
+          const errText = status === 'failed'
+            ? compactExternalPreview(work?.error?.message ?? (typeof work?.error === 'string' ? work.error : ''))
+            : ''
+          const sumText = status === 'completed'
+            ? compactExternalPreview(work?.resultSummary || work?.externalReplyMeta?.replyText)
+            : ''
+          const preview = qText || errText || sumText || compactExternalPreview(
+            entry.preview || requestPreview || work?.resultSummary || work?.externalReplyMeta?.replyText,
+          )
+          externalThreads.push({
+            threadId,
+            caller: entry.callerName || work?.meta?.callerName || entry.callerId || '',
+            callerId: entry.callerId ?? '',
+            threadKey: entry.threadKey || threadId,
+            status,
+            archived: entry.archivedAt != null,
+            updatedAt: Math.max(entry.updatedAt ?? 0, work?.updatedAt ?? 0),
+            parts: externalPartsOf(threadId, undefined).length,
+            preview,
+          })
+        }
+        externalThreads.sort((a, b) => {
+          if (a.archived !== b.archived) return a.archived ? 1 : -1
+          if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
+          return a.threadId < b.threadId ? -1 : a.threadId > b.threadId ? 1 : 0
+        })
+      }
+    }
+    return { parts: partSummaries, tasks, groups, externalThreads, failedParts }
   }
 
-  // Sequential pagination through a single part (or task/group part), oldest first.
-  async function browseOwnChat(botId, { askingId, roomId, taskId, partNumber, beforeSeq, afterSeq, limit = BROWSE_DEFAULT_LIMIT, includeTools = false } = {}) {
+  // Sequential pagination through a single part (or task/group/external-thread part), oldest first.
+  async function browseOwnChat(botId, { askingId, roomId, taskId, externalThreadId, partNumber, beforeSeq, afterSeq, limit = BROWSE_DEFAULT_LIMIT, includeTools = false } = {}) {
     const cappedLimit = clampLimit(limit, BROWSE_DEFAULT_LIMIT)
-    const parts = resolveParts(botId, askingId, { roomId, taskId })
+    const parts = resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     if (parts.length === 0) return { part: undefined, totalParts: 0, lines: [], hasEarlier: false, hasLater: false, failedParts: [] }
     const targetNumber = Number.isInteger(partNumber) ? partNumber : parts.length
     const part = parts[targetNumber - 1]
     if (part === undefined) {
-      return { error: `${taskId !== undefined ? `Background task "${taskId}"` : roomId !== undefined ? 'Your history in that group' : 'Your own chat'} has no part ${targetNumber}.`, failedParts: [] }
+      return { error: `${externalThreadId !== undefined ? `External thread "${externalThreadId}"` : taskId !== undefined ? `Background task "${taskId}"` : roomId !== undefined ? 'Your history in that group' : 'Your own chat'} has no part ${targetNumber}.`, failedParts: [] }
     }
-    const { index, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, includeTools, partNumber: targetNumber })
+    const { index, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId, includeTools, partNumber: targetNumber })
     const maxSeq = maxVisibleSeqOf(part, hidden)
     if (maxSeq < 0) return { part, totalParts: parts.length, lines: [], hasEarlier: false, hasLater: false, failedParts }
 
@@ -1387,14 +1470,14 @@ export function install(rt) {
 
   // Messages with all the words, best first; with none of them having all, those with
   // the most of them. Shown oldest first.
-  async function searchOwnChat(botId, query, { askingId, limit = OWN_CHAT_SEARCH, roomId, taskId, partNumber } = {}) {
+  async function searchOwnChat(botId, query, { askingId, limit = OWN_CHAT_SEARCH, roomId, taskId, externalThreadId, partNumber } = {}) {
     const cappedLimit = clampLimit(limit, OWN_CHAT_SEARCH)
     const rawTerms = cleanTerms([...new Set(String(query ?? '').split(/\s+/).filter(Boolean))]).slice(0, SEARCH_TERMS_MAX)
     const terms = [...new Set(rawTerms.map(t => t.toLowerCase()))]
     if (terms.length === 0) return { lines: [], every: true, failedParts: [] }
-    const { index, parts, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, partNumber })
+    const { index, parts, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId, partNumber })
     if (index === null || disposed || index !== chatIndex) {
-      const scanned = await scanOwnChat(botId, query, cappedLimit, askingId, { roomId, taskId, partNumber })
+      const scanned = await scanOwnChat(botId, query, cappedLimit, askingId, { roomId, taskId, externalThreadId, partNumber })
       return { lines: scanned.lines, every: true, failedParts: [...new Set([...failedParts, ...scanned.failedParts])] }
     }
     if (parts.length === 0) return { lines: [], every: true, failedParts }
@@ -1403,7 +1486,7 @@ export function install(rt) {
     const sessions = scopedParts.map(part => part.sessionId)
     await backfillSessionsImVia(index, sessions)
     if (disposed || index !== chatIndex) {
-      const scanned = await scanOwnChat(botId, query, cappedLimit, askingId, { roomId, taskId, partNumber })
+      const scanned = await scanOwnChat(botId, query, cappedLimit, askingId, { roomId, taskId, externalThreadId, partNumber })
       return { lines: scanned.lines, every: true, failedParts: [...new Set([...failedParts, ...scanned.failedParts])] }
     }
     const bounds = scopedParts
@@ -1465,13 +1548,13 @@ export function install(rt) {
 
   // Searches or filters historical tool calls and outputs across authorized parts,
   // supporting full-text query, tool name filter, file path history, and error-only filter.
-  async function searchToolsOwnChat(botId, { query = '', tool = '', file = '', onlyErrors = false, partNumber, askingId, limit = OWN_CHAT_SEARCH, roomId, taskId } = {}) {
+  async function searchToolsOwnChat(botId, { query = '', tool = '', file = '', onlyErrors = false, partNumber, askingId, limit = OWN_CHAT_SEARCH, roomId, taskId, externalThreadId } = {}) {
     const cappedLimit = clampLimit(limit, OWN_CHAT_SEARCH)
     const rawTerms = cleanTerms([...new Set(String(query ?? '').split(/\s+/).filter(Boolean))]).slice(0, SEARCH_TERMS_MAX)
     const terms = [...new Set(rawTerms.map(t => t.toLowerCase()))]
-    const { index, parts, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, includeTools: true, partNumber })
+    const { index, parts, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId, includeTools: true, partNumber })
     if (index === null || disposed || index !== chatIndex) {
-      const scanned = await scanToolCalls(botId, { query, tool, file, onlyErrors, partNumber, askingId, limit: cappedLimit, roomId, taskId })
+      const scanned = await scanToolCalls(botId, { query, tool, file, onlyErrors, partNumber, askingId, limit: cappedLimit, roomId, taskId, externalThreadId })
       return { lines: scanned.lines, every: scanned.every, failedParts: [...new Set([...failedParts, ...scanned.failedParts])] }
     }
     if (parts.length === 0) return { lines: [], every: true, failedParts }
@@ -1534,8 +1617,8 @@ export function install(rt) {
     return { lines: rows.sort(byTime).map(row => toolLine(parts, row, highlight)), every, failedParts }
   }
 
-  async function scanToolCalls(botId, { query = '', tool = '', file = '', onlyErrors = false, partNumber, askingId, limit = OWN_CHAT_SEARCH, roomId, taskId } = {}) {
-    const parts = resolveParts(botId, askingId, { roomId, taskId })
+  async function scanToolCalls(botId, { query = '', tool = '', file = '', onlyErrors = false, partNumber, askingId, limit = OWN_CHAT_SEARCH, roomId, taskId, externalThreadId } = {}) {
+    const parts = resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     const scoped = Number.isInteger(partNumber) ? parts.filter(part => part.number === partNumber) : parts
     const rawTerms = cleanTerms([...new Set(String(query ?? '').split(/\s+/).filter(Boolean))]).slice(0, SEARCH_TERMS_MAX)
     const terms = [...new Set(rawTerms.map(t => t.toLowerCase()))]
@@ -1627,10 +1710,10 @@ export function install(rt) {
   }
 
   // The latest messages across all parts, oldest first.
-  async function latestOwnChat(botId, { askingId, limit = OWN_CHAT_READ, roomId, taskId, failedParts: outFailed } = {}) {
-    const { index, parts, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId })
+  async function latestOwnChat(botId, { askingId, limit = OWN_CHAT_READ, roomId, taskId, externalThreadId, failedParts: outFailed } = {}) {
+    const { index, parts, hidden, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId })
     if (index === null || disposed || index !== chatIndex) {
-      const scanned = await scanOwnChat(botId, '', limit, askingId, { roomId, taskId })
+      const scanned = await scanOwnChat(botId, '', limit, askingId, { roomId, taskId, externalThreadId })
       if (Array.isArray(outFailed)) {
         for (const n of new Set([...failedParts, ...scanned.failedParts])) {
           if (!outFailed.includes(n)) outFailed.push(n)
@@ -1657,25 +1740,25 @@ export function install(rt) {
 
   // The messages around an anchor, in its part. Supports character `offset` pagination
   // so arbitrarily long messages can be read in full past ANCHOR_LINE_MAX.
-  async function aroundOwnChat(botId, anchor, askingId, { roomId, taskId, offset = 0 } = {}) {
+  async function aroundOwnChat(botId, anchor, askingId, { roomId, taskId, externalThreadId, offset = 0 } = {}) {
     const found = /(?:part\s*)?(\d+)?\s*#\s*(\d+)/i.exec(anchor)
-    const partsPreview = resolveParts(botId, askingId, { roomId, taskId })
+    const partsPreview = resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     const targetNumber = found !== null
       ? (found[1] === undefined ? partsPreview.length : Number(found[1]))
       : undefined
-    const { index, parts, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, partNumber: targetNumber })
+    const { index, parts, failedParts } = await indexedParts(botId, askingId, { roomId, taskId, externalThreadId, partNumber: targetNumber })
     if (index === null || disposed || index !== chatIndex) return { error: 'Anchors need the chat index, which is unavailable here. Search with words instead.', failedParts }
     if (found === null) return { error: `"${anchor}" is not an anchor. Anchors look like "part 2 #1234", or "#1234" in the current part.`, failedParts }
     const number = found[1] === undefined ? parts.length : Number(found[1])
     const part = parts[number - 1]
     if (part === undefined) {
-      return { error: `${taskId !== undefined ? `Background task "${taskId}"` : roomId !== undefined ? 'Your history in that group' : 'Your own chat'} has no part ${number}.`, failedParts }
+      return { error: `${externalThreadId !== undefined ? `External thread "${externalThreadId}"` : taskId !== undefined ? `Background task "${taskId}"` : roomId !== undefined ? 'Your history in that group' : 'Your own chat'} has no part ${number}.`, failedParts }
     }
     const seq = Number(found[2])
     const maxSeq = Number.isInteger(part.throughSeq) ? part.throughSeq : undefined
     if (maxSeq !== undefined && maxSeq < 0) return { part, exact: false, lines: [], failedParts }
     const start = Number.isInteger(offset) && offset > 0 ? offset : 0
-    const hintSuffix = scopeHintSuffix({ roomId, taskId })
+    const hintSuffix = scopeHintSuffix({ roomId, taskId, externalThreadId })
     const exactAnchor = `${parts.length > 1 ? `part ${part.number} ` : ''}#${seq}`
 
     // Paginated continuation of a single long anchored message.
@@ -1728,11 +1811,11 @@ export function install(rt) {
   // Supports optional character `offset` pagination and an optional `around` anchor
   // (`part N #seq` or `#seq`) to pin multi-page reads to the exact event even if a
   // later turn reuses the same short call_id.
-  async function recallToolOutput(botId, callId, { askingId, roomId, taskId, around = '', offset = 0, maxChars = TOOL_OUTPUT_RECALL_MAX } = {}) {
+  async function recallToolOutput(botId, callId, { askingId, roomId, taskId, externalThreadId, around = '', offset = 0, maxChars = TOOL_OUTPUT_RECALL_MAX } = {}) {
     const id = String(callId ?? '').trim()
     if (id === '') return { found: false }
     const start = Number.isInteger(offset) && offset > 0 ? offset : 0
-    const hintSuffix = scopeHintSuffix({ roomId, taskId })
+    const hintSuffix = scopeHintSuffix({ roomId, taskId, externalThreadId })
     const formatHit = (parts, row) => {
       const part = parts.find(item => item.sessionId === row.session)
       const partNumber = part?.number ?? 1
@@ -1781,7 +1864,7 @@ export function install(rt) {
         truncated: hasMore,
       }
     }
-    const previewParts = resolveParts(botId, askingId, { roomId, taskId })
+    const previewParts = resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     if (previewParts.length === 0) return { found: false, failedParts: [] }
     let pinnedNumber
     let pinnedSeq
@@ -1798,6 +1881,7 @@ export function install(rt) {
     const { index, parts: indexed, failedParts } = await indexedParts(botId, askingId, {
       roomId,
       taskId,
+      externalThreadId,
       includeTools: true,
       ...(pinnedNumber !== undefined ? { partNumber: pinnedNumber } : {}),
     })
@@ -1879,9 +1963,9 @@ export function install(rt) {
 
   // Without the index: what the user, other Bots, and the Bot itself said, across all
   // parts, oldest first, by reading the logs.
-  async function scanOwnChat(botId, query, limit, askingId, { roomId, taskId, partNumber } = {}) {
+  async function scanOwnChat(botId, query, limit, askingId, { roomId, taskId, externalThreadId, partNumber } = {}) {
     const wanted = query.toLowerCase()
-    const allParts = resolveParts(botId, askingId, { roomId, taskId })
+    const allParts = resolveParts(botId, askingId, { roomId, taskId, externalThreadId })
     const parts = Number.isInteger(partNumber) ? allParts.filter(part => part.number === partNumber) : allParts
     const group = isGroupScope(botId, roomId, taskId)
     const signal = AbortSignal.timeout(HISTORY_TIMEOUT_MS)
@@ -1939,6 +2023,7 @@ export function install(rt) {
   Object.assign(rt, {
     eventsBackwards,
     ...(typeof rt.partsOfTask === 'function' ? {} : { partsOfTask: fallbackPartsOfTask }),
+    partsOfExternalThread: (botId, externalThreadId) => resolveParts(botId, undefined, { externalThreadId }),
     overviewOwnChat,
     browseOwnChat,
     searchOwnChat,

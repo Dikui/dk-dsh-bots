@@ -2370,7 +2370,16 @@ var init_zh = __esm({
       "Other sessions": "其他会话",
       "No matching external conversations.": "没有匹配的外部会话。",
       "{shown} of {total}": "{shown} / {total} 条",
-      "Switch external conversation": "切换外部会话"
+      "Switch external conversation": "切换外部会话",
+      "Answer the open question above to continue.": "请先回答上方未处理的问题后再继续。",
+      "Reply to continue this conversation…": "输入消息继续这段对话…",
+      "Waiting for reply…": "等待回复中…",
+      "Uploading…": "上传中…",
+      "Remove attachment": "移除附件",
+      "Too many attachments (max 10)": "附件数量过多（最多 10 个）",
+      "External access is disabled for this Bot": "该 Bot 未开启对外访问",
+      "Answer the open question above first.": "请先回答上方未处理的问题。",
+      "This external conversation is already running.": "该外部会话正在运行中。"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -4534,7 +4543,16 @@ var init_ja = __esm({
       "Other sessions": "その他のセッション",
       "No matching external conversations.": "一致する外部会話がありません。",
       "{shown} of {total}": "{shown} / {total} 件",
-      "Switch external conversation": "外部会話を切り替え"
+      "Switch external conversation": "外部会話を切り替え",
+      "Answer the open question above to continue.": "続行するには上の未回答の質問に答えてください。",
+      "Reply to continue this conversation…": "この会話を続ける返信を入力…",
+      "Waiting for reply…": "返信を待機中…",
+      "Uploading…": "アップロード中…",
+      "Remove attachment": "添付ファイルを削除",
+      "Too many attachments (max 10)": "添付ファイルが多すぎます（最大 10 件）",
+      "External access is disabled for this Bot": "この Bot の外部アクセスは無効です",
+      "Answer the open question above first.": "先に上の未回答の質問に答えてください。",
+      "This external conversation is already running.": "この外部会話はすでに実行中です。"
     };
     HOST_ERRORS_JA = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "作業ディレクトリがこの Bot の許可範囲外です：$1"],
@@ -7363,7 +7381,16 @@ var init_ko = __esm({
       "Other sessions": "기타 세션",
       "No matching external conversations.": "일치하는 외부 대화가 없습니다.",
       "{shown} of {total}": "{shown} / {total}",
-      "Switch external conversation": "외부 대화 전환"
+      "Switch external conversation": "외부 대화 전환",
+      "Answer the open question above to continue.": "계속하려면 위의 미답변 질문에 먼저 답하세요.",
+      "Reply to continue this conversation…": "이 대화를 계속할 메시지 입력…",
+      "Waiting for reply…": "응답 대기 중…",
+      "Uploading…": "업로드 중…",
+      "Remove attachment": "첨부 파일 제거",
+      "Too many attachments (max 10)": "첨부 파일이 너무 많습니다 (최대 10개)",
+      "External access is disabled for this Bot": "이 Bot의 외부 접근이 비활성화되어 있습니다",
+      "Answer the open question above first.": "먼저 위의 미답변 질문에 답하세요.",
+      "This external conversation is already running.": "이 외부 대화는 이미 실행 중입니다."
     };
     HOST_ERRORS_KO = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "작업 폴더가 이 Bot에 허용된 범위를 벗어납니다: $1"],
@@ -10193,7 +10220,16 @@ var init_es = __esm({
       "Other sessions": "Otras sesiones",
       "No matching external conversations.": "No hay conversaciones externas coincidentes.",
       "{shown} of {total}": "{shown} de {total}",
-      "Switch external conversation": "Cambiar conversación externa"
+      "Switch external conversation": "Cambiar conversación externa",
+      "Answer the open question above to continue.": "Responde a la pregunta abierta de arriba para continuar.",
+      "Reply to continue this conversation…": "Escribe un mensaje para continuar…",
+      "Waiting for reply…": "Esperando respuesta…",
+      "Uploading…": "Subiendo…",
+      "Remove attachment": "Quitar archivo adjunto",
+      "Too many attachments (max 10)": "Demasiados archivos adjuntos (máx. 10)",
+      "External access is disabled for this Bot": "El acceso externo está desactivado para este Bot",
+      "Answer the open question above first.": "Responde primero a la pregunta abierta de arriba.",
+      "This external conversation is already running.": "Esta conversación externa ya está en curso."
     };
     HOST_ERRORS_ES = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "El directorio de trabajo está fuera de las carpetas permitidas para este Bot: $1"],
@@ -12979,7 +13015,16 @@ var init_fr = __esm({
       "Other sessions": "Autres sessions",
       "No matching external conversations.": "Aucune conversation externe correspondante.",
       "{shown} of {total}": "{shown} sur {total}",
-      "Switch external conversation": "Changer de conversation externe"
+      "Switch external conversation": "Changer de conversation externe",
+      "Answer the open question above to continue.": "Répondez à la question ouverte ci-dessus pour continuer.",
+      "Reply to continue this conversation…": "Écrivez pour poursuivre cette conversation…",
+      "Waiting for reply…": "En attente de réponse…",
+      "Uploading…": "Téléversement…",
+      "Remove attachment": "Retirer la pièce jointe",
+      "Too many attachments (max 10)": "Trop de pièces jointes (max. 10)",
+      "External access is disabled for this Bot": "L’accès externe est désactivé pour ce Bot",
+      "Answer the open question above first.": "Répondez d’abord à la question ouverte ci-dessus.",
+      "This external conversation is already running.": "Cette conversation externe est déjà en cours."
     };
     HOST_ERRORS_FR = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Le répertoire de travail est hors des dossiers autorisés pour ce Bot : $1"],
@@ -15808,7 +15853,16 @@ var init_de = __esm({
       "Other sessions": "Weitere Sitzungen",
       "No matching external conversations.": "Keine passenden externen Unterhaltungen.",
       "{shown} of {total}": "{shown} von {total}",
-      "Switch external conversation": "Externe Unterhaltung wechseln"
+      "Switch external conversation": "Externe Unterhaltung wechseln",
+      "Answer the open question above to continue.": "Beantworte zuerst die offene Frage oben, um fortzufahren.",
+      "Reply to continue this conversation…": "Nachricht eingeben, um fortzufahren…",
+      "Waiting for reply…": "Warte auf Antwort…",
+      "Uploading…": "Wird hochgeladen…",
+      "Remove attachment": "Anhang entfernen",
+      "Too many attachments (max 10)": "Zu viele Anhänge (max. 10)",
+      "External access is disabled for this Bot": "Der externe Zugriff ist für diesen Bot deaktiviert",
+      "Answer the open question above first.": "Beantworte zuerst die offene Frage oben.",
+      "This external conversation is already running.": "Diese externe Unterhaltung läuft bereits."
     };
     HOST_ERRORS_DE = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Das Arbeitsverzeichnis liegt außerhalb der für diesen Bot zugelassenen Ordner: $1"],
@@ -18193,21 +18247,15 @@ var REFUSALS = /* @__PURE__ */ new Set([
   "bot/forbidden"
 ]);
 var GATEWAY_TRANSPORT_CODES = /* @__PURE__ */ new Set(["gateway/internal", "gateway/timeout", "gateway/unavailable"]);
-var call = async (endpoint, payload, signal) => {
+var fetchEnvelope = async (label, url, init, { validateResult, fallbackMessage = "Request failed" } = {}) => {
   const offlineBeforeSend = typeof navigator !== "undefined" && navigator.onLine === false;
   let response;
   try {
-    response = await fetch(ROUTE, {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ endpoint, payload: payload ?? null }),
-      signal
-    });
+    response = await fetch(url, init);
   } catch (error) {
     if (error?.name === "AbortError") throw error;
     const phase = offlineBeforeSend ? DELIVERY_PHASE.NOT_DELIVERED : DELIVERY_PHASE.DELIVERED_UNKNOWN;
-    noteClientError(endpoint, Object.assign(new Error(`network error: ${error?.message ?? error}`), { code: "NETWORK", transport: true, phase }));
+    noteClientError(label, Object.assign(new Error(`network error: ${error?.message ?? error}`), { code: "NETWORK", transport: true, phase }));
     throw markNoted(Object.assign(new Error(t("Could not reach DSH. Check that it is still running.")), { code: "NETWORK", transport: true, phase, cause: error }));
   }
   if (!response.ok) {
@@ -18220,7 +18268,7 @@ var call = async (endpoint, payload, signal) => {
       transport,
       phase
     });
-    noteClientError(endpoint, error);
+    noteClientError(label, error);
     throw error;
   }
   let result;
@@ -18229,19 +18277,19 @@ var call = async (endpoint, payload, signal) => {
   } catch (error) {
     if (error?.name === "AbortError") throw error;
     const phase = DELIVERY_PHASE.DELIVERED_UNKNOWN;
-    noteClientError(endpoint, Object.assign(new Error(`invalid response: ${error?.message ?? error}`), { code: "NETWORK", transport: true, phase }));
+    noteClientError(label, Object.assign(new Error(`invalid response: ${error?.message ?? error}`), { code: "NETWORK", transport: true, phase }));
     throw markNoted(Object.assign(new Error(t("Lost connection while waiting for a response.")), { code: "NETWORK", transport: true, phase, cause: error }));
   }
   const hasStructuredError = result?.error !== null && typeof result?.error === "object" && !Array.isArray(result.error) && typeof result.error.code === "string" && result.error.code !== "";
-  if (result === null || typeof result !== "object" || Array.isArray(result) || typeof result.ok !== "boolean" || result.ok === false && !hasStructuredError || result.ok === true && endpoint === "send" && result.value !== true) {
+  if (result === null || typeof result !== "object" || Array.isArray(result) || typeof result.ok !== "boolean" || result.ok === false && !hasStructuredError || typeof validateResult === "function" && !validateResult(result)) {
     const phase = DELIVERY_PHASE.DELIVERED_UNKNOWN;
     const error = Object.assign(new Error(t("Lost connection while waiting for a response.")), { code: "NETWORK", transport: true, phase });
-    noteClientError(endpoint, error);
+    noteClientError(label, error);
     throw markNoted(error);
   }
   if (!result.ok) {
     const code = result.error.code;
-    const message = hostText(result.error.message ?? "Request failed");
+    const message = hostText(result.error.message ?? fallbackMessage);
     const transport = GATEWAY_TRANSPORT_CODES.has(code);
     const phase = REFUSALS.has(code) ? DELIVERY_PHASE.NOT_DELIVERED : DELIVERY_PHASE.DELIVERED_UNKNOWN;
     const error = Object.assign(
@@ -18254,13 +18302,28 @@ var call = async (endpoint, payload, signal) => {
       }
     );
     if (!REFUSALS.has(code)) {
-      noteClientError(endpoint, Object.assign(new Error(result.error.message ?? "Request failed"), { code }));
+      noteClientError(label, Object.assign(new Error(result.error.message ?? fallbackMessage), { code }));
       markNoted(error);
     }
     throw error;
   }
   return result.value;
 };
+var call = (endpoint, payload, signal) => fetchEnvelope(
+  endpoint,
+  ROUTE,
+  {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ endpoint, payload: payload ?? null }),
+    signal
+  },
+  {
+    validateResult: (result) => !(result.ok === true && endpoint === "send" && result.value !== true),
+    fallbackMessage: "Request failed"
+  }
+);
 function callKeepalive(endpoint, payload) {
   try {
     if (typeof fetch !== "function") return;
@@ -18275,6 +18338,27 @@ function callKeepalive(endpoint, payload) {
   } catch {
   }
 }
+var uploadBinary = (file, { kind = "file", target = "external", signal } = {}) => {
+  const fileName = String(file?.name || (kind === "image" ? "image.png" : "upload.bin"));
+  const mediaType = String(file?.type || "application/octet-stream");
+  return fetchEnvelope(
+    "upload",
+    `${ROUTE}/upload`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "x-upload-kind": kind,
+        "x-upload-target": target,
+        "x-file-name": encodeURIComponent(fileName),
+        "x-media-type": mediaType
+      },
+      body: file,
+      signal
+    },
+    { fallbackMessage: "Upload failed" }
+  );
+};
 
 // src/shared/inks.js
 var INKS = {
@@ -27714,6 +27798,8 @@ async function sendDraft(send, draft, sessionId, text) {
 // src/client/team-core/actions.js
 init_i18n();
 init_text();
+var IMAGE_UPLOAD_TYPES = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+var MAX_INLINE_IMAGE_BYTES = 16 * 1024 * 1024;
 function sectionFoldWrites() {
   const saved = /* @__PURE__ */ new Map();
   return {
@@ -27979,6 +28065,33 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
       waitId,
       ...Number.isInteger(version3) ? { version: version3 } : {},
       answer
+    }).then(
+      async (value) => {
+        await after(Promise.resolve()).catch(() => {
+        });
+        return value;
+      },
+      async (failure) => {
+        if (failure?.code === "bot/stale" || failure?.code === "bot/not-found") {
+          await after(Promise.resolve()).catch(() => {
+          });
+        }
+        throw failure;
+      }
+    ),
+    uploadExternalAttachment: async (file, signal) => {
+      const hostImageMax = roster?.getSnapshot?.()?.imageLimits?.maxImageBytes;
+      const imageMax = Number.isFinite(hostImageMax) && hostImageMax > 0 ? Math.min(hostImageMax, MAX_INLINE_IMAGE_BYTES) : MAX_INLINE_IMAGE_BYTES;
+      const kind = IMAGE_UPLOAD_TYPES.has(file?.type) && Number(file?.size ?? 0) <= imageMax ? "image" : "file";
+      const res = await uploadBinary(file, { kind, target: "external", signal });
+      return { id: res?.id, kind };
+    },
+    sendExternalThreadMessage: ({ botId, threadId, text = "", images = [], files = [] }) => call2("external-thread-send", {
+      ...botId ? { botId } : {},
+      threadId,
+      text,
+      ...Array.isArray(images) && images.length > 0 ? { images } : {},
+      ...Array.isArray(files) && files.length > 0 ? { files } : {}
     }).then(
       async (value) => {
         await after(Promise.resolve()).catch(() => {
@@ -61277,6 +61390,28 @@ function summarizeBotExternalThreads(botId, { roster, extIndex = null, approvalT
 }
 var POLL_INTERVAL_MS = 3e3;
 var PAGE_LIMIT = 50;
+var MAX_EXTERNAL_ATTACHMENTS = 10;
+function formatBytes(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024 * 10) / 10} KB`;
+  return `${Math.round(n / (1024 * 1024) * 10) / 10} MB`;
+}
+function revokePreviewUrl(url) {
+  if (url && typeof URL?.revokeObjectURL === "function") {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+    }
+  }
+}
+function externalComposerErrorText(failure) {
+  if (failure?.code === "bot/refused" && typeof failure?.message === "string" && failure.message.trim() !== "") {
+    return failure.message;
+  }
+  return accessErrorText(failure);
+}
 var useEmptyWork = (selector) => selector({ approvals: [] });
 var normalizePreview = (raw) => String(raw ?? "").replace(/\s+/g, " ").trim();
 var queryTermsOf = (query) => [...new Set(String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean))];
@@ -61849,6 +61984,172 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
   const extIndex = useExtensionRequestIndex(roster);
   const hasThreadExtReqs = (extIndex.byExternalThread[threadId]?.length ?? 0) > 0;
   const threadQuestion = roster?.externalQuestions?.[threadId] ?? null;
+  const [draft, setDraft] = (0, import_react49.useState)("");
+  const [attachments, setAttachments] = (0, import_react49.useState)([]);
+  const [sending, setSending] = (0, import_react49.useState)(false);
+  const [composeError, setComposeError] = (0, import_react49.useState)("");
+  const [dragOver, setDragOver] = (0, import_react49.useState)(false);
+  const textareaRef = (0, import_react49.useRef)(null);
+  const fileInputRef = (0, import_react49.useRef)(null);
+  const attachmentsRef = (0, import_react49.useRef)(attachments);
+  attachmentsRef.current = attachments;
+  const activeThreadRef = (0, import_react49.useRef)(threadId);
+  activeThreadRef.current = threadId;
+  const attSeqRef = (0, import_react49.useRef)(0);
+  const uploadControllersRef = (0, import_react49.useRef)(/* @__PURE__ */ new Map());
+  const clearAttachments = (0, import_react49.useCallback)((list) => {
+    for (const item of Array.isArray(list) ? list : []) revokePreviewUrl(item?.previewUrl);
+  }, []);
+  const abortAllUploads = (0, import_react49.useCallback)(() => {
+    for (const controller of uploadControllersRef.current.values()) {
+      try {
+        controller.abort();
+      } catch {
+      }
+    }
+    uploadControllersRef.current.clear();
+  }, []);
+  (0, import_react49.useEffect)(() => () => {
+    abortAllUploads();
+    clearAttachments(attachmentsRef.current);
+    attachmentsRef.current = [];
+  }, [abortAllUploads, clearAttachments]);
+  (0, import_react49.useEffect)(() => {
+    abortAllUploads();
+    clearAttachments(attachmentsRef.current);
+    attachmentsRef.current = [];
+    setAttachments([]);
+    setDraft("");
+    setComposeError("");
+    setSending(false);
+    setDragOver(false);
+    if (textareaRef.current?.style) textareaRef.current.style.height = "";
+  }, [threadId, bot?.id, abortAllUploads, clearAttachments]);
+  const resizeTextarea = (0, import_react49.useCallback)((el) => {
+    if (!el?.style) return;
+    el.style.height = "auto";
+    const nextH = Math.min(160, Math.max(24, el.scrollHeight || 24));
+    el.style.height = `${nextH}px`;
+  }, []);
+  const canUpload = typeof actions?.uploadExternalAttachment === "function";
+  const enqueueFiles = (0, import_react49.useCallback)((rawFiles) => {
+    const incoming = Array.from(rawFiles ?? []).filter(Boolean);
+    if (incoming.length === 0 || !canUpload || sending) return;
+    const currentCount = attachmentsRef.current.length;
+    const room2 = MAX_EXTERNAL_ATTACHMENTS - currentCount;
+    if (room2 <= 0) {
+      setComposeError(t("Too many attachments (max 10)"));
+      return;
+    }
+    const accepted = incoming.slice(0, room2);
+    setComposeError(incoming.length > room2 ? t("Too many attachments (max 10)") : "");
+    const ownerThreadId = threadId;
+    const newItems = accepted.map((file) => {
+      const localId = `ext-att-${++attSeqRef.current}`;
+      const isImage = typeof file?.type === "string" && file.type.startsWith("image/");
+      const previewUrl = isImage && typeof URL?.createObjectURL === "function" ? (() => {
+        try {
+          return URL.createObjectURL(file);
+        } catch {
+          return null;
+        }
+      })() : null;
+      return {
+        localId,
+        name: file?.name || (isImage ? "image.png" : "file"),
+        size: Number(file?.size ?? 0),
+        isImage,
+        previewUrl,
+        status: "uploading",
+        serverId: null,
+        kind: isImage ? "image" : "file",
+        error: "",
+        file
+      };
+    });
+    const addedEntries = newItems.map(({ file: _file, ...rest }) => rest);
+    const nextList = [...attachmentsRef.current, ...addedEntries];
+    attachmentsRef.current = nextList;
+    setAttachments(nextList);
+    for (const item of newItems) {
+      const controller = typeof AbortController === "function" ? new AbortController() : null;
+      if (controller) uploadControllersRef.current.set(item.localId, controller);
+      void Promise.resolve(actions.uploadExternalAttachment(item.file, controller?.signal)).then((res) => {
+        if (controller?.signal?.aborted || activeThreadRef.current !== ownerThreadId) return;
+        const serverId = typeof res === "string" ? res : res?.id;
+        const resolvedKind = res && typeof res === "object" && res.kind === "image" ? "image" : res && typeof res === "object" && res.kind === "file" ? "file" : item.kind;
+        if (!serverId) throw new Error(t("Upload failed"));
+        const updated = attachmentsRef.current.map((entry) => entry.localId === item.localId ? { ...entry, status: "ready", serverId, kind: resolvedKind, error: "" } : entry);
+        attachmentsRef.current = updated;
+        setAttachments(updated);
+      }).catch((failure) => {
+        if (failure?.name === "AbortError" || controller?.signal?.aborted || activeThreadRef.current !== ownerThreadId) return;
+        const updated = attachmentsRef.current.map((entry) => entry.localId === item.localId ? { ...entry, status: "error", error: externalComposerErrorText(failure) || t("Upload failed") } : entry);
+        attachmentsRef.current = updated;
+        setAttachments(updated);
+      }).finally(() => {
+        if (controller && uploadControllersRef.current.get(item.localId) === controller) {
+          uploadControllersRef.current.delete(item.localId);
+        }
+      });
+    }
+  }, [actions, canUpload, sending, threadId]);
+  const removeAttachment = (0, import_react49.useCallback)((localId) => {
+    const controller = uploadControllersRef.current.get(localId);
+    if (controller) {
+      uploadControllersRef.current.delete(localId);
+      try {
+        controller.abort();
+      } catch {
+      }
+    }
+    const prev = attachmentsRef.current;
+    const target = prev.find((entry) => entry.localId === localId);
+    if (target) revokePreviewUrl(target.previewUrl);
+    const next = prev.filter((entry) => entry.localId !== localId);
+    attachmentsRef.current = next;
+    setAttachments(next);
+    setComposeError("");
+  }, []);
+  const canCompose = Boolean(
+    bot && threadId && !readOnly && threadMeta?.archivedAt == null && bot.externalAccess === true && typeof actions?.sendExternalThreadMessage === "function"
+  );
+  const hasUploading = attachments.some((entry) => entry.status === "uploading");
+  const hasUploadError = attachments.some((entry) => entry.status === "error");
+  const readyAttachments = attachments.filter((entry) => entry.status === "ready" && entry.serverId);
+  const enterToSend = sendsOnEnter(roster?.prefs);
+  const canSubmit = canCompose && !threadQuestion && !isLive && !sending && !hasUploading && !hasUploadError && (draft.trim() !== "" || readyAttachments.length > 0);
+  const submitFollowup = (0, import_react49.useCallback)(async () => {
+    if (!canSubmit) return;
+    const textToSend = draft.trim();
+    const imageIds = readyAttachments.filter((entry) => entry.kind === "image").map((entry) => entry.serverId);
+    const fileIds = readyAttachments.filter((entry) => entry.kind !== "image").map((entry) => entry.serverId);
+    const ownerThreadId = threadId;
+    setSending(true);
+    setComposeError("");
+    try {
+      await actions.sendExternalThreadMessage({
+        botId: bot.id,
+        threadId,
+        text: textToSend,
+        images: imageIds,
+        files: fileIds
+      });
+      if (activeThreadRef.current !== ownerThreadId) return;
+      clearAttachments(attachmentsRef.current);
+      attachmentsRef.current = [];
+      setAttachments([]);
+      setDraft("");
+      if (textareaRef.current?.style) textareaRef.current.style.height = "";
+      setRunning(true);
+      void refresh();
+    } catch (failure) {
+      if (activeThreadRef.current !== ownerThreadId) return;
+      setComposeError(externalComposerErrorText(failure));
+    } finally {
+      if (activeThreadRef.current === ownerThreadId) setSending(false);
+    }
+  }, [canSubmit, draft, readyAttachments, actions, bot?.id, threadId, clearAttachments, refresh]);
   if (!bot || !threadId) return null;
   const caller = threadMeta?.callerName || threadMeta?.callerId || "";
   const threadKey = threadMeta?.threadKey || threadId;
@@ -61925,7 +62226,7 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
             "div",
             { className: "bt-ext-pane-tags" },
             (0, import_react49.createElement)("span", { className: "bt-tag bt-tag-external" }, t("External")),
-            (0, import_react49.createElement)("span", { className: "bt-tag" }, t("Read-only")),
+            !canCompose ? (0, import_react49.createElement)("span", { className: "bt-tag" }, t("Read-only")) : null,
             statusKey ? (0, import_react49.createElement)("span", {
               className: "bt-tag",
               "data-tone": WARN_STATUS_SET.has(statusKey) ? "warn" : void 0
@@ -62020,10 +62321,144 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
       (0, import_react49.createElement)(
         "div",
         { className: "bt-ext-pane-foot" },
-        (0, import_react49.createElement)(
+        !canCompose ? (0, import_react49.createElement)(
           "div",
           { className: "bt-ext-ro-bar" },
           t("Read-only external session · Replies go directly to the caller.")
+        ) : threadQuestion ? (0, import_react49.createElement)(
+          "div",
+          { className: "bt-ext-ro-bar" },
+          t("Answer the open question above to continue.")
+        ) : (0, import_react49.createElement)(
+          "div",
+          {
+            className: "bt-ext-composer",
+            "data-ext-composer": "",
+            "data-drag-over": dragOver || void 0,
+            onDragOver: (event) => {
+              if (!canUpload || sending) return;
+              const types = Array.from(event.dataTransfer?.types ?? []);
+              if (types.includes("Files")) {
+                event.preventDefault();
+                setDragOver(true);
+              }
+            },
+            onDragLeave: (event) => {
+              if (!event.currentTarget?.contains?.(event.relatedTarget)) setDragOver(false);
+            },
+            onDrop: (event) => {
+              if (!canUpload || sending) return;
+              const dropped = event.dataTransfer?.files;
+              if (dropped && dropped.length > 0) {
+                event.preventDefault();
+                setDragOver(false);
+                enqueueFiles(dropped);
+              } else {
+                setDragOver(false);
+              }
+            }
+          },
+          composeError ? (0, import_react49.createElement)(StatusAlert, { error: composeError }) : null,
+          attachments.length > 0 ? (0, import_react49.createElement)(
+            "div",
+            { className: "bt-ext-attach-list", "data-ext-attach-list": "" },
+            attachments.map((entry) => (0, import_react49.createElement)(
+              "div",
+              {
+                key: entry.localId,
+                className: "bt-ext-attach-chip",
+                "data-status": entry.status
+              },
+              entry.previewUrl ? (0, import_react49.createElement)("img", { className: "bt-ext-attach-thumb", src: entry.previewUrl, alt: entry.name }) : (0, import_react49.createElement)("span", { className: "bt-ext-attach-icon", "aria-hidden": true }, (0, import_react49.createElement)(PaperclipIcon)),
+              (0, import_react49.createElement)(
+                "span",
+                { className: "bt-ext-attach-meta" },
+                (0, import_react49.createElement)("span", { className: "bt-ext-attach-name", title: entry.name }, entry.name),
+                (0, import_react49.createElement)(
+                  "span",
+                  { className: "bt-ext-attach-sub" },
+                  entry.status === "uploading" ? t("Uploading…") : entry.status === "error" ? entry.error || t("Upload failed") : formatBytes(entry.size)
+                )
+              ),
+              (0, import_react49.createElement)("button", {
+                type: "button",
+                className: "bt-ext-attach-rm",
+                "aria-label": t("Remove attachment"),
+                onClick: () => removeAttachment(entry.localId)
+              }, (0, import_react49.createElement)(CloseIcon))
+            ))
+          ) : null,
+          (0, import_react49.createElement)(
+            "div",
+            { className: "bt-ext-composer-row" },
+            canUpload ? (0, import_react49.createElement)(
+              import_react49.Fragment,
+              null,
+              (0, import_react49.createElement)("input", {
+                ref: fileInputRef,
+                type: "file",
+                multiple: true,
+                hidden: true,
+                "data-ext-file-input": "",
+                onChange: (event) => {
+                  const picked = event.target?.files;
+                  if (picked && picked.length > 0) enqueueFiles(picked);
+                  if (event.target) event.target.value = "";
+                }
+              }),
+              (0, import_react49.createElement)("button", {
+                type: "button",
+                className: "bt-ext-composer-btn",
+                "data-ext-attach-btn": "",
+                "aria-label": t("Add files"),
+                title: t("Add files"),
+                disabled: sending || attachments.length >= MAX_EXTERNAL_ATTACHMENTS,
+                onClick: () => fileInputRef.current?.click?.()
+              }, (0, import_react49.createElement)(PaperclipIcon))
+            ) : null,
+            (0, import_react49.createElement)("textarea", {
+              ref: textareaRef,
+              className: "bt-ext-composer-input",
+              "data-ext-composer-input": "",
+              rows: 1,
+              value: draft,
+              placeholder: isLive ? t("Waiting for reply…") : t("Reply to continue this conversation…"),
+              onChange: (event) => {
+                setDraft(event.target.value);
+                if (composeError) setComposeError("");
+                resizeTextarea(event.target);
+              },
+              onPaste: (event) => {
+                if (!canUpload || sending) return;
+                const items2 = Array.from(event.clipboardData?.items ?? []);
+                const fromItems = items2.filter((item) => item?.kind === "file").map((item) => item.getAsFile?.()).filter(Boolean);
+                const fallbackFiles = Array.from(event.clipboardData?.files ?? []).filter(Boolean);
+                const pasted = fromItems.length > 0 ? fromItems : fallbackFiles;
+                if (pasted.length > 0) {
+                  event.preventDefault();
+                  enqueueFiles(pasted);
+                }
+              },
+              onKeyDown: (event) => {
+                if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
+                if (event.key !== "Enter") return;
+                const accel = event.metaKey || event.ctrlKey;
+                if (enterToSend && !event.shiftKey || !enterToSend && accel) {
+                  event.preventDefault();
+                  if (canSubmit) void submitFollowup();
+                }
+              }
+            }),
+            (0, import_react49.createElement)("button", {
+              type: "button",
+              className: "bt-ext-send-btn",
+              "data-ext-send-btn": "",
+              "aria-label": t("Send"),
+              title: t("Send"),
+              disabled: !canSubmit,
+              onClick: () => void submitFollowup()
+            }, (0, import_react49.createElement)(ArrowUpIcon))
+          )
         )
       )
     )
@@ -62063,7 +62498,11 @@ function renderExternalMessageItem(item, { key, caller, botName, stamp: stamp2 }
     );
   }
   if (item.kind === "user") {
-    const fileNames = Array.isArray(item.fileRefs) ? item.fileRefs.map((f) => f?.name).filter(Boolean) : [];
+    const imageNames = Array.isArray(item.imageRefs) ? item.imageRefs.map((f) => f?.name).filter(Boolean) : [];
+    const fileNames = [
+      ...imageNames,
+      ...Array.isArray(item.fileRefs) ? item.fileRefs.map((f) => f?.name).filter(Boolean) : []
+    ];
     return (0, import_react49.createElement)(
       "div",
       { key, className: "bt-ext-msg bt-ext-msg-user", "data-ext-msg": "user" },
@@ -62631,7 +63070,32 @@ var EXTERNAL_THREADS_CSS = `
 .bt-ext-tool .dsb-tool-sum{color:var(--bt-ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
 .bt-ext-tool .dsb-tool-meta{color:var(--bt-ink-3);font-size:11px;flex:none}
 .bt-ext-pane-foot{display:flex;justify-content:center;padding:10px 18px 16px;flex:none;background:var(--bt-main)}
-.bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:17px;box-sizing:border-box}
+.bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:18px;box-sizing:border-box}
+.bt-ext-composer{width:100%;max-width:var(--bt-chat-w,748px);display:flex;flex-direction:column;gap:8px;padding:10px 10px 10px 12px;border-radius:16px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transition:border-color .14s ease,box-shadow .14s ease}
+.bt-ext-composer:focus-within{border-color:var(--bt-line-2);box-shadow:0 2px 10px rgba(0,0,0,.04)}
+.bt-ext-composer[data-drag-over]{border-color:var(--bt-accent);background:color-mix(in srgb,var(--bt-accent) 4%,var(--bt-card))}
+.bt-ext-attach-list{display:flex;flex-wrap:wrap;gap:6px}
+.bt-ext-attach-chip{display:inline-flex;align-items:center;gap:8px;max-width:240px;padding:5px 6px 5px 5px;border-radius:10px;background:var(--bt-hover);box-sizing:border-box}
+.bt-ext-attach-chip[data-status="error"]{background:color-mix(in srgb,var(--bt-danger) 10%,var(--bt-hover))}
+.bt-ext-attach-thumb{width:32px;height:32px;border-radius:6px;object-fit:cover;flex:none}
+.bt-ext-attach-icon{width:28px;height:28px;border-radius:6px;background:var(--bt-main);color:var(--bt-ink-2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.bt-ext-attach-icon svg{width:14px;height:14px}
+.bt-ext-attach-meta{display:flex;flex-direction:column;min-width:0;gap:1px}
+.bt-ext-attach-name{font-size:12px;line-height:17px;font-weight:500;color:var(--bt-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ext-attach-sub{font-size:12px;line-height:16px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ext-attach-chip[data-status="error"] .bt-ext-attach-sub{color:var(--bt-danger)}
+.bt-ext-attach-rm{appearance:none;border:0;background:transparent;color:var(--bt-ink-3);width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0}
+.bt-ext-attach-rm:hover{background:color-mix(in srgb,var(--bt-ink) 8%,transparent);color:var(--bt-ink)}
+.bt-ext-attach-rm svg{width:12px;height:12px}
+.bt-ext-composer-row{display:flex;align-items:flex-end;gap:8px;min-width:0}
+.bt-ext-composer-btn{appearance:none;border:0;background:transparent;color:var(--bt-ink-2);width:32px;height:32px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0;transition:background-color .12s ease,color .12s ease}
+.bt-ext-composer-btn:hover:not(:disabled){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-ext-composer-btn:disabled{opacity:.4;cursor:default}
+.bt-ext-composer-input{flex:1 1 auto;min-width:0;min-height:24px;max-height:160px;padding:5px 2px;margin:0;border:0;outline:0;resize:none;background:transparent;color:var(--bt-ink);font:inherit;font-size:13px;line-height:1.6;box-sizing:border-box;overflow-y:auto}
+.bt-ext-composer-input::placeholder{color:var(--bt-ink-3)}
+.bt-ext-send-btn{appearance:none;border:0;background:var(--bt-ink);color:var(--bt-main);width:32px;height:32px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;padding:0;transition:opacity .12s ease,transform .12s ease}
+.bt-ext-send-btn:disabled{opacity:.3;cursor:default}
+.bt-ext-send-btn:hover:not(:disabled){opacity:.88}
 `;
 
 // src/client/worker-panel.js
@@ -74346,9 +74810,6 @@ var DEFAULT_NEW_BOT_DSH_TOOLS = Object.freeze([
   "document_convert",
   "document_recalculate",
   "document_render",
-  "session_event_read",
-  "session_event_search",
-  "session_event_trace",
   "cordis_inspect",
   "load_workspace_dependencies",
   "list_host",
@@ -74402,7 +74863,7 @@ var CONFLICT_GROUPS = [
     key: "sessions-terminals",
     title: "Sessions & user terminals",
     note: "Protects other host conversations, context caches, and your personal terminals.",
-    exact: /* @__PURE__ */ new Set(["session_search", "compress", "decompress", "search_context"]),
+    exact: /* @__PURE__ */ new Set(["session_search", "session_event_search", "session_trace", "session_event_trace", "session_event_read", "compress", "decompress", "search_context"]),
     prefixes: ["timeline_", "acp_", "user_terminal_"]
   },
   {

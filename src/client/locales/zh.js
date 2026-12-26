@@ -2338,5 +2338,14 @@ const HOST_ZH = {
   'No matching external conversations.': '没有匹配的外部会话。',
   '{shown} of {total}': '{shown} / {total} 条',
   'Switch external conversation': '切换外部会话',
+  'Answer the open question above to continue.': '请先回答上方未处理的问题后再继续。',
+  'Reply to continue this conversation…': '输入消息继续这段对话…',
+  'Waiting for reply…': '等待回复中…',
+  'Uploading…': '上传中…',
+  'Remove attachment': '移除附件',
+  'Too many attachments (max 10)': '附件数量过多（最多 10 个）',
+  'External access is disabled for this Bot': '该 Bot 未开启对外访问',
+  'Answer the open question above first.': '请先回答上方未处理的问题。',
+  'This external conversation is already running.': '该外部会话正在运行中。',
 }
 Object.assign(ZH, HOST_ZH)

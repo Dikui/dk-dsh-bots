@@ -2094,6 +2094,15 @@ export const ES = {
   "No matching external conversations.": "No hay conversaciones externas coincidentes.",
   "{shown} of {total}": "{shown} de {total}",
   "Switch external conversation": "Cambiar conversación externa",
+  "Answer the open question above to continue.": "Responde a la pregunta abierta de arriba para continuar.",
+  "Reply to continue this conversation…": "Escribe un mensaje para continuar…",
+  "Waiting for reply…": "Esperando respuesta…",
+  "Uploading…": "Subiendo…",
+  "Remove attachment": "Quitar archivo adjunto",
+  "Too many attachments (max 10)": "Demasiados archivos adjuntos (máx. 10)",
+  "External access is disabled for this Bot": "El acceso externo está desactivado para este Bot",
+  "Answer the open question above first.": "Responde primero a la pregunta abierta de arriba.",
+  "This external conversation is already running.": "Esta conversación externa ya está en curso.",
 }
 
 export const HOST_ERRORS_ES = [

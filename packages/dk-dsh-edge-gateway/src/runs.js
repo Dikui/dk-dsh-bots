@@ -1063,6 +1063,105 @@ export function createRunCoordinator({
     return { isBusinessError: false, status: 200, body: formatRunBody(updated ?? run) }
   }
 
+  async function adminSendMessage({ threadId, text = '', attachments = [], answeredBy = 'desktop' } = {}) {
+    const cleanThreadId = typeof threadId === 'string' ? threadId.trim() : ''
+    if (!cleanThreadId) {
+      throw gatewayError(400, 'edge/invalid-thread-id', 'threadId is required.')
+    }
+    const cleanText = typeof text === 'string' ? text.trim() : ''
+    const cleanAttachments = Array.isArray(attachments) ? attachments : []
+    if (cleanText === '' && cleanAttachments.length === 0) {
+      throw gatewayError(400, 'edge/empty-message', 'Provide non-empty text or attachments.')
+    }
+    assertLease('admin-send-external')
+    const thread = store.getThread(cleanThreadId)
+    if (!thread) {
+      throw gatewayError(404, 'edge/not-found', 'External thread not found.')
+    }
+    if (thread.archivedAt !== null) {
+      throw gatewayError(409, 'edge/thread-archived', 'External thread is archived.')
+    }
+    const bot = await backend.getBot(thread.botId)
+    if (!bot || bot.isMain === true || bot.externalAccess !== true) {
+      throw gatewayError(403, 'edge/bot-unavailable', 'External access is disabled for this Bot.')
+    }
+    const runId = newRunId()
+    const rootWorkId = makeRootWorkId(runId)
+    const requestId = `ext-admin:${thread.threadId}:${rootWorkId}`
+    const normalizedAnsweredBy = answeredBy === 'desktop' || answeredBy === 'external' ? answeredBy : 'desktop'
+    assertLease('admin-create-run-atomic')
+    const created = store.createRunAtomic({
+      userId: thread.userId,
+      scope: 'admin_send',
+      idempotencyKey: null,
+      dailyQuota: 0,
+      maxConcurrentRuns: 0,
+      nowMs: now(),
+      run: {
+        runId,
+        botId: bot.id,
+        botName: bot.name ?? '',
+        threadId: thread.threadId,
+        rootWorkId,
+        sessionId: thread.sessionId ?? null,
+        sessionEpoch: thread.sessionEpoch ?? 0,
+        requestId,
+        status: 'queued',
+      },
+    })
+    if (created.threadBusy) {
+      throw gatewayError(409, created.code, created.message)
+    }
+    if (created.conflict || created.quotaExceeded) {
+      throw gatewayError(409, created.code, created.message)
+    }
+    inFlightDispatch.add(runId)
+    try {
+      assertLease('admin-send-dispatch')
+      const dispatched = await backend.sendExternalMessage({
+        runId,
+        rootWorkId,
+        threadId: thread.threadId,
+        botId: bot.id,
+        callerId: thread.userId,
+        requestId,
+        text: cleanText,
+        ...(cleanAttachments.length > 0 ? { attachments: cleanAttachments } : {}),
+        answeredBy: normalizedAnsweredBy,
+        mode: 'queue',
+        lease,
+      })
+      const updated = dispatched && typeof dispatched === 'object'
+        ? (applyHostUpdate({
+            runId,
+            rootWorkId,
+            ...dispatched,
+            ...(dispatched.snapshot && typeof dispatched.snapshot === 'object' ? dispatched.snapshot : {}),
+          }) ?? store.getRun(runId))
+        : store.getRun(runId)
+      return {
+        ok: true,
+        runId,
+        rootWorkId,
+        threadId: thread.threadId,
+        status: updated?.status ?? 'queued',
+      }
+    } catch (err) {
+      if (err?.code === 'ELOCKLOST' || err?.code === 'bot/read-only' || err?.status === 503 || disposed || !isActive()) {
+        throw leaseLostError(err?.message ?? 'Gateway write lease lost during dispatch.')
+      }
+      store.updateRun(runId, {
+        status: 'failed',
+        needsInput: null,
+        approvalSummary: null,
+        error: { code: err?.code ?? 'edge/dispatch-failed', message: err?.message ?? 'Failed to dispatch message.' },
+      })
+      throw err
+    } finally {
+      inFlightDispatch.delete(runId)
+    }
+  }
+
   async function adminCancelRun({ runId, rootWorkId }) {
     if (typeof runId !== 'string' || runId.trim() === '') {
       throw gatewayError(400, 'edge/invalid-run-id', 'runId is required.')
@@ -1114,6 +1213,7 @@ export function createRunCoordinator({
     readMessages,
     listFiles,
     cancelRun,
+    adminSendMessage,
     adminCancelRun,
     dispose,
   }

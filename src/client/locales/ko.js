@@ -2094,6 +2094,15 @@ export const KO = {
   "No matching external conversations.": "일치하는 외부 대화가 없습니다.",
   "{shown} of {total}": "{shown} / {total}",
   "Switch external conversation": "외부 대화 전환",
+  "Answer the open question above to continue.": "계속하려면 위의 미답변 질문에 먼저 답하세요.",
+  "Reply to continue this conversation…": "이 대화를 계속할 메시지 입력…",
+  "Waiting for reply…": "응답 대기 중…",
+  "Uploading…": "업로드 중…",
+  "Remove attachment": "첨부 파일 제거",
+  "Too many attachments (max 10)": "첨부 파일이 너무 많습니다 (최대 10개)",
+  "External access is disabled for this Bot": "이 Bot의 외부 접근이 비활성화되어 있습니다",
+  "Answer the open question above first.": "먼저 위의 미답변 질문에 답하세요.",
+  "This external conversation is already running.": "이 외부 대화는 이미 실행 중입니다.",
 }
 
 export const HOST_ERRORS_KO = [

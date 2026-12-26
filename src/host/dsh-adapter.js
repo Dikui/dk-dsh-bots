@@ -1318,8 +1318,14 @@ export function install(rt) {
   function formatInboxBatch(work, unreadMessages) {
     const parts = []
     for (const msg of unreadMessages) {
+      const hasPayloadAttachments = (Array.isArray(msg.payload?.images) && msg.payload.images.length > 0)
+        || (Array.isArray(msg.payload?.files) && msg.payload.files.length > 0)
+      const isAttachmentOnlyRequest = msg.kind === 'request'
+        && typeof msg.payload?.text === 'string'
+        && msg.payload.text === ''
+        && hasPayloadAttachments
       const payloadText = typeof msg.payload?.text === 'string' && msg.payload.text !== '' ? msg.payload.text : undefined
-      const fallbackText = payloadText ?? msg.bodyPreview ?? msg.bodyRef ?? ''
+      const fallbackText = isAttachmentOnlyRequest ? '' : (payloadText ?? msg.bodyPreview ?? msg.bodyRef ?? '')
       if (typeof msg.payload?.renderedText === 'string' && msg.payload.renderedText !== '') {
         parts.push(msg.payload.renderedText)
       } else if (msg.kind === 'revise') {
@@ -3953,7 +3959,7 @@ export function install(rt) {
             .filter(entry => entry.text !== '')
         : []
       const allSameAnsweredBy = dispatchMessages.length > 0
-        && dispatchMessages.every(m => m?.kind === 'answer' && !m.senderBotId && m.payload?.answeredBy === msgPayload.answeredBy)
+        && dispatchMessages.every(m => (m?.kind === 'answer' || m?.kind === 'request') && !m.senderBotId && m.payload?.answeredBy === msgPayload.answeredBy)
         && (msgPayload.answeredBy === 'desktop' || msgPayload.answeredBy === 'external')
       const images = dispatchMessages.flatMap(m => (Array.isArray(m.payload?.images) ? m.payload.images : []))
       const files = dispatchMessages.flatMap(m => [

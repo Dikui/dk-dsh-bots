@@ -1,4 +1,5 @@
 // Shared team action orchestration, update polling, and navigation helpers.
+import { uploadBinary } from '../api.js'
 import { noteClientError } from '../diagnostics.js'
 import { chatOfSession } from '../draft-keep.js'
 import { t } from '../i18n.js'
@@ -7,6 +8,9 @@ import { newSendRequestId, updateSendRequest } from '../send-request.js'
 import { getSideApp, isSideApp } from '../side-apps.js'
 import { countCards, heldCardKey } from '../sources.js'
 import { currentPart } from '../text.js'
+
+const IMAGE_UPLOAD_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+const MAX_INLINE_IMAGE_BYTES = 16 * 1024 * 1024
 
 export function sectionFoldWrites() {
   const saved = new Map()
@@ -257,6 +261,32 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       waitId,
       ...(Number.isInteger(version) ? { version } : {}),
       answer,
+    }).then(
+      async (value) => { await after(Promise.resolve()).catch(() => {}); return value },
+      async (failure) => {
+        if (failure?.code === 'bot/stale' || failure?.code === 'bot/not-found') {
+          await after(Promise.resolve()).catch(() => {})
+        }
+        throw failure
+      },
+    ),
+    uploadExternalAttachment: async (file, signal) => {
+      const hostImageMax = roster?.getSnapshot?.()?.imageLimits?.maxImageBytes
+      const imageMax = Number.isFinite(hostImageMax) && hostImageMax > 0
+        ? Math.min(hostImageMax, MAX_INLINE_IMAGE_BYTES)
+        : MAX_INLINE_IMAGE_BYTES
+      const kind = IMAGE_UPLOAD_TYPES.has(file?.type) && Number(file?.size ?? 0) <= imageMax
+        ? 'image'
+        : 'file'
+      const res = await uploadBinary(file, { kind, target: 'external', signal })
+      return { id: res?.id, kind }
+    },
+    sendExternalThreadMessage: ({ botId, threadId, text = '', images = [], files = [] }) => call('external-thread-send', {
+      ...(botId ? { botId } : {}),
+      threadId,
+      text,
+      ...(Array.isArray(images) && images.length > 0 ? { images } : {}),
+      ...(Array.isArray(files) && files.length > 0 ? { files } : {}),
     }).then(
       async (value) => { await after(Promise.resolve()).catch(() => {}); return value },
       async (failure) => {

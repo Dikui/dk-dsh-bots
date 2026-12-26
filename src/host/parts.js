@@ -28,6 +28,7 @@ import { BLOCKING_CODES, PAUSED_CODES } from './turns.js'
 import { INPUT_CONTENT_BLOCKED, isContentModerationFailure, isContextOverflowMessage, isOffEffortRefusal, isOutputConfigLimitMessage, isRequestTooLargeMessage, normalizeFailureCode, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
 import { isConsecutiveRecoverableCode } from '../shared/failure-recovery.js'
 import { DEFAULT_BYTES_PER_TOKEN, computeHandoffBudget, countMessageAttachments, fitHandoffHistory, measureMessagesBytes, utf8Bytes } from './handoff-budget.js'
+import { formatExternalAttachmentPreview } from './external-preview.js'
 import { FORWARDED_UNKNOWN_SOURCE_KIND, imChannelNameOfSource, isContextOnlyMessage, isContextOnlySource, isSilentBotSource } from './context-messages.js'
 import { buildCheckpointPack, clipHeadTail as packClipHeadTail, extractToolTrail, toolArgSummary as summarizeToolArg } from './context-pack.js'
 import { install as ensureContextRuntime } from './context-runtime.js'
@@ -195,10 +196,22 @@ export function historyEntry(event, group) {
   if (event.type !== 'user/message' || (source?.kind !== 'user' && source?.kind !== SOURCE_KIND)) return undefined
   const text = textOf(event.data.content)
   const ours = source.kind === SOURCE_KIND
-  const skipped = (ours && (source.handoff === true || source.role === 'kickoff' || source.role === 'goal' || source.role === 'task-handoff')) || (!group && text.startsWith('[Group chat'))
+  const isExternalAttachmentOnly = ours
+    && text === ''
+    && typeof source.coordWorkId === 'string'
+    && source.coordWorkId.startsWith('w_ext_')
+    && Array.isArray(event.data.content)
+    && event.data.content.some(block => block?.type === 'image' || block?.type === 'file')
+  const attachmentText = isExternalAttachmentOnly
+    ? formatExternalAttachmentPreview({
+        images: event.data.content.filter(block => block?.type === 'image').map(block => block?.attachment),
+        files: event.data.content.filter(block => block?.type === 'file').map(block => block?.attachment),
+      })
+    : text
+  const skipped = (ours && (source.handoff === true || source.role === 'kickoff' || source.role === 'goal' || source.role === 'task-handoff')) || (!group && attachmentText.startsWith('[Group chat'))
   // A turn that went on after a handoff did real work, so its answers stay.
   const via = ours ? undefined : imChannelNameOfSource(source)
-  return { answer: false, who: ours ? 'bot' : 'user', text: skipped ? '' : text, keepAnswers: !skipped || (ours && source.resume === true), ...(via === undefined ? {} : { via }) }
+  return { answer: false, who: ours ? 'bot' : 'user', text: skipped ? '' : attachmentText, keepAnswers: !skipped || (ours && source.resume === true), ...(via === undefined ? {} : { via }) }
 }
 
 // Iterates Markdown lines outside CommonMark fenced code blocks (` ``` ` / `~~~`).

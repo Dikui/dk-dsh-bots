@@ -2043,6 +2043,15 @@ export const JA = {
   "No matching external conversations.": "一致する外部会話がありません。",
   "{shown} of {total}": "{shown} / {total} 件",
   "Switch external conversation": "外部会話を切り替え",
+  "Answer the open question above to continue.": "続行するには上の未回答の質問に答えてください。",
+  "Reply to continue this conversation…": "この会話を続ける返信を入力…",
+  "Waiting for reply…": "返信を待機中…",
+  "Uploading…": "アップロード中…",
+  "Remove attachment": "添付ファイルを削除",
+  "Too many attachments (max 10)": "添付ファイルが多すぎます（最大 10 件）",
+  "External access is disabled for this Bot": "この Bot の外部アクセスは無効です",
+  "Answer the open question above first.": "先に上の未回答の質問に答えてください。",
+  "This external conversation is already running.": "この外部会話はすでに実行中です。",
 }
 
 export const HOST_ERRORS_JA = [

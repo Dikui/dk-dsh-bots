@@ -11,6 +11,7 @@ import {
   HARD_CONFLICT_TOOLS,
   PERSISTENT_TERMINAL_TOOLS,
   PLAN_MODE_TOOL,
+  SESSION_HISTORY_TOOLS,
   UNOWNED_CONFLICT_TOOLS,
   isDisallowedDshToolGrantName,
   isSubagentConflict,
@@ -58,6 +59,7 @@ export const WORKSPACE_TOOLS = new Set([
 const DSH_IM_TOOL_SET = new Set(DSH_IM_TOOLS)
 const DELEGATION_TOOL_SET = new Set(DELEGATION_TOOLS)
 const PERSISTENT_TERMINAL_TOOL_SET = new Set(PERSISTENT_TERMINAL_TOOLS)
+const SESSION_HISTORY_TOOL_SET = new Set(SESSION_HISTORY_TOOLS)
 
 export const TASK_HIDDEN_GLOBAL_TOOLS = Object.freeze([
   'plugin_manager',
@@ -899,8 +901,8 @@ function conflictReasonFor(toolName) {
   if (PERSISTENT_TERMINAL_TOOL_SET.has(toolName)) {
     return `Tool "${toolName}" is disabled in DK Bots sessions: Bots do not use persistent terminals. Use bash or pwsh instead.`
   }
-  if (toolName === 'session_search') {
-    return 'Tool "session_search" is disabled in DK Bots sessions. Use read_own_chat instead.'
+  if (SESSION_HISTORY_TOOL_SET.has(toolName)) {
+    return `Tool "${toolName}" is disabled in DK Bots sessions. Use read_own_chat instead.`
   }
   return `Tool "${toolName}" is not available in this Bot session.`
 }
