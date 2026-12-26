@@ -721,6 +721,48 @@ export function install(rt) {
   }
 
   const calledInPosts = new Map()
+  const inFlightDelegations = new Map()
+  const nameList = value => (Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，、]/) : [])
+    .map(item => String(item ?? '').trim()).filter(Boolean)
+  const reserveDelegation = (botId) => {
+    inFlightDelegations.set(botId, (inFlightDelegations.get(botId) ?? 0) + 1)
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      const next = (inFlightDelegations.get(botId) ?? 1) - 1
+      if (next <= 0) inFlightDelegations.delete(botId)
+      else inFlightDelegations.set(botId, next)
+    }
+  }
+  const pickDelegationTarget = (candidates, extCtx) => {
+    if (candidates.length <= 1) {
+      const chosen = candidates[0]
+      return { chosen, switchedFrom: undefined, release: reserveDelegation(chosen.id) }
+    }
+    const loadOpts = extCtx?.isExternal ? { isExternal: true, externalRootWorkId: extCtx.rootWorkId } : undefined
+    const scored = candidates.map((bot, index) => {
+      const load = rt.botLoadOf?.(bot.id, loadOpts) ?? { idle: true, blocked: false, activeCount: 0 }
+      const effectiveActive = (load.activeCount ?? 0) + (inFlightDelegations.get(bot.id) ?? 0)
+      const effectiveIdle = !load.blocked && effectiveActive === 0
+      return { bot, index, blocked: Boolean(load.blocked), effectiveActive, effectiveIdle }
+    })
+    const picked = scored.find(entry => entry.effectiveIdle) ?? [...scored].sort((a, b) => (
+      Number(a.blocked) - Number(b.blocked)
+      || a.effectiveActive - b.effectiveActive
+      || a.index - b.index
+    ))[0]
+    const chosen = picked.bot
+    let switchedFrom
+    if (chosen.id !== candidates[0].id) {
+      const primaryStatus = !extCtx?.isExternal ? rt.statusOf?.(candidates[0].id) : undefined
+      switchedFrom = {
+        name: candidates[0].name,
+        status: primaryStatus && primaryStatus !== 'idle' ? primaryStatus : 'busy',
+      }
+    }
+    return { chosen, switchedFrom, release: reserveDelegation(chosen.id) }
+  }
   const keptUp = new Map()
   const turnOf = exec => rt.live.get(exec.agent?.id)?.turn
 
@@ -924,9 +966,10 @@ export function install(rt) {
   }
 
   // Dispatches a delegated work request in a single atomic SQLite transaction + `rt.kickScheduler()`.
-  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request, externalContext }) {
+  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request, externalContext, switchedFrom }) {
     const isExternal = externalContext?.isExternal === true
     const status = isExternal ? 'idle' : rt.statusOf(target.id)
+    const switchedNote = switchedFrom ? ` Switched from ${switchedFrom.name} (${switchedFrom.status}).` : ''
     const long = await rt.attachLong(text, `Work from ${sender.name}.txt`)
     if (long === undefined) {
       if (request !== undefined) request.unsent = true
@@ -1059,14 +1102,14 @@ export function install(rt) {
         const userIoLabel = userDispatchError?.code === 'EIO' ? 'an I/O error' : 'a delivery error'
         const userRetryReason = userDispatchError?.code === 'coordination/dispatch-timeout' || userDispatchError?.code === 'session/activation-timeout' ? 'delivery timed out before it reached the session' : 'a transient I/O error'
         if (finalFgStatus === 'needs_verification' || finalFgStatus === 'paused') {
-          return userDispatchError !== undefined
+          return (userDispatchError !== undefined
             ? `Delivery to ${target.name} hit ${userIoLabel} and could not be verified, so its chat is paused waiting for verification (the user can continue or cancel it from the paused work card once storage recovers). Do not re-send it (to avoid duplicate execution), and do not point the user to ${target.name}'s chat as if it already started.`
-            : `Queued for ${target.name}, whose chat is currently paused waiting for verification (the user must continue or cancel it from the paused work card before it runs). Do not re-send it; tell the user to check ${target.name}'s paused card.`
+            : `Queued for ${target.name}, whose chat is currently paused waiting for verification (the user must continue or cancel it from the paused work card before it runs). Do not re-send it; tell the user to check ${target.name}'s paused card.`) + switchedNote
         }
         if (transientUserIo && finalFgStatus === 'queued') {
-          return `Delegated to ${target.name} (queued for retry after ${userRetryReason}; not delivered yet). Once delivered, it will answer the user in its own chat and nothing comes back to you; do not re-send it.`
+          return `Delegated to ${target.name} (queued for retry after ${userRetryReason}; not delivered yet). Once delivered, it will answer the user in its own chat and nothing comes back to you; do not re-send it.${switchedNote}`
         }
-        return `Delegated to ${target.name}. It will answer the user in its own chat; nothing comes back to you, so point the user to ${target.name}'s chat instead of relaying.`
+        return `Delegated to ${target.name}. It will answer the user in its own chat; nothing comes back to you, so point the user to ${target.name}'s chat instead of relaying.${switchedNote}`
       }
 
       const targetChat = isExternal ? undefined : rt.chatOf(target.id)
@@ -1272,6 +1315,7 @@ export function install(rt) {
       }
       const sent = receipts[receiptState]
       const notes = [
+        switchedFrom ? `Switched from ${switchedFrom.name} (${switchedFrom.status}).` : '',
         status === 'idle' ? '' : `${target.name} now: ${status}.`,
         asker ? `When you have handed on everything, end your turn: each completed sub-work brings you back, and your answer goes to ${asker} once all of it is back.` : '',
       ].filter(Boolean)
@@ -1302,8 +1346,8 @@ export function install(rt) {
       ...(toUser ? { audience: 'user' } : {}),
     })
     return toUser
-      ? `Delegated to ${target.name}. It will answer the user in its own chat; nothing comes back to you.`
-      : `Delegated${workRef ? ` work #${workRef}` : ''} to ${target.name}. Its result returns automatically when done; do not wait or poll.`
+      ? `Delegated to ${target.name}. It will answer the user in its own chat; nothing comes back to you.${switchedNote}`
+      : `Delegated${workRef ? ` work #${workRef}` : ''} to ${target.name}. Its result returns automatically when done; do not wait or poll.${switchedNote}`
   }
 
   // Prevents concurrent resume-work clicks from double-resuming the same paused work.
@@ -1365,6 +1409,11 @@ export function install(rt) {
     description: 'Delegate a concrete task or specific question to another Bot on the team. By default, the final reply returns to the caller and closes the tracked work. Do not delegate back to a Bot already waiting on your work. In a group chat, set the "to" parameter to the exact name of one group member. Mentions in your group replies are for display only. In your own chat, use note_bot for silent updates, or cancel_work to stop open work. Never delegate thanks, acknowledgements, wrap-ups, or "收工/待命".',
     parameters: {
       to: { type: 'string', required: true, description: 'Exact Bot name from list_bots' },
+      fallback_to: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional exact Bot names from list_bots to use when "to" is currently busy (working, queued, waiting, or paused). Use only for independent tasks that do not rely on the primary Bot\'s prior conversation context; picks the first idle Bot or, if all are busy, the least loaded one.',
+      },
       goal: { type: 'string', required: true, description: 'Self-contained task to execute or specific question to answer; the other Bot cannot see this conversation' },
       follow_up_to: { type: 'string', description: 'For a distinct task prompted by a completed result, cite the reference in this turn (e.g. W7 in chat, G12 in a group). Acknowledgements are not follow-ups.' },
       deliver_to: {
@@ -1395,6 +1444,17 @@ export function install(rt) {
       }
       if (target === undefined) return `No Bot named ${args.to}. Team: ${teamNames(sender.id, extCtx)}`
       if (target.id === sender.id) return 'You cannot delegate work to yourself.'
+      const rawFallbackNames = nameList(args.fallback_to)
+      const fallbackFingerprint = rawFallbackNames.map(item => item.toLowerCase())
+      const seenFallbackIds = new Set([target.id, sender.id])
+      const fallbackTargets = []
+      for (const fallbackName of rawFallbackNames) {
+        const candidate = rt.findBot(fallbackName)
+        if (candidate === undefined || seenFallbackIds.has(candidate.id)) continue
+        if (!isDelegationCandidateVisible(rt, sender.id, candidate, extCtx)) continue
+        seenFallbackIds.add(candidate.id)
+        fallbackTargets.push(candidate)
+      }
       const rawGoal = String(args.goal ?? args.message ?? '')
       if (rawGoal.trim() === '') return 'Specify a concrete goal or question to delegate.'
       const name = typeof args.request_id === 'string' ? args.request_id.trim() : ''
@@ -1431,6 +1491,7 @@ export function install(rt) {
           goal: rawGoal.replace(/\r\n?/g, '\n').trim(),
           deliver_to: deliverTo,
           when,
+          ...(fallbackFingerprint.length > 0 ? { fallback_to: fallbackFingerprint } : {}),
           ...(followUp ? { followUp } : {}),
         },
       })
@@ -1474,18 +1535,39 @@ export function install(rt) {
         if (groupDelegationRefusal !== undefined) refuse(`Not sent: ${groupDelegationRefusal}`)
         const retAddr = rt.returnAddress?.({ sessionId: exec.agent?.id, botId: sender.id, roomId: room.id, workId: parentWorkId })
         const send = async () => {
-          const outcome = await callInGroup(room, sender, target, text.trim(), followUp, {
-            worked: callerWorked,
-            callerExchangeId: trigger?.exchangeId,
-            callerId: trigger?.askedBy,
-            ...(parentBatchKey ? { parentBatchKey } : {}),
-            ...(parentWorkId ? { parentWorkId } : {}),
-            ...(retAddr ? { returnAddress: retAddr } : {}),
-          })
+          const upstreamSet = rt.upstreamOf(activeWorks)
+          const eligibleFallbacks = fallbackTargets.filter(candidate => (
+            groupRefusal(room, sender, candidate) === undefined
+            && !waitsOnMember(rt.coordDb ?? state.roomBatches, room.id, sender.id, candidate.id, { callerWorkId: parentWorkId })
+            && !upstreamSet.has(candidate.id)
+            && delegationAdmissionRefusal(rt, exec, sender, candidate, {
+              parentWorkId,
+              roomId: room.id,
+              sessionId: exec.agent?.id,
+            }) === undefined
+          ))
+          const { chosen, switchedFrom, release } = pickDelegationTarget([target, ...eligibleFallbacks], extCtx)
+          let outcome
+          try {
+            outcome = await callInGroup(room, sender, chosen, text.trim(), followUp, {
+              worked: callerWorked,
+              callerExchangeId: trigger?.exchangeId,
+              callerId: trigger?.askedBy,
+              ...(parentBatchKey ? { parentBatchKey } : {}),
+              ...(parentWorkId ? { parentWorkId } : {}),
+              ...(retAddr ? { returnAddress: retAddr } : {}),
+            })
+          } finally {
+            release()
+          }
           // A duplicate woke nobody and opened no call: it is never recorded as an
           // explicit delegation of this turn.
-          if (outcome?.duplicate !== true) rt.markExplicitRoomCall?.(trigger?.exchangeId, target.id)
-          return outcome?.receipt ?? outcome
+          if (outcome?.duplicate !== true) rt.markExplicitRoomCall?.(trigger?.exchangeId, chosen.id)
+          const receipt = outcome?.receipt ?? outcome
+          if (switchedFrom && typeof receipt === 'string' && outcome?.duplicate !== true && outcome?.paused !== true) {
+            return `${receipt} Switched from ${switchedFrom.name} (${switchedFrom.status}).`
+          }
+          return receipt
         }
         return request === undefined ? await send() : answer(await rt.admitRequest(request, send))
       }
@@ -1506,22 +1588,36 @@ export function install(rt) {
         // before creating any work row or inbox item (including deliver_to='user' and external hops).
         const refusal = delegationAdmissionRefusal(rt, exec, sender, target, { parentWorkId, isExternal: extCtx.isExternal })
         if (refusal !== undefined) refuse(`Not sent: ${refusal}`)
+        const upstreamSet = rt.upstreamOf(works)
+        const postedCalls = posted !== undefined && posted.turn === turnOf(exec) ? posted.calls : undefined
+        const eligibleFallbacks = fallbackTargets.filter(candidate => (
+          !postedCalls?.has(candidate.id)
+          && !upstreamSet.has(candidate.id)
+          && !(extCtx.isExternal && rt.isMain?.(candidate.id) === true)
+          && delegationAdmissionRefusal(rt, exec, sender, candidate, { parentWorkId, isExternal: extCtx.isExternal }) === undefined
+        ))
+        const { chosen, switchedFrom, release } = pickDelegationTarget([target, ...eligibleFallbacks], extCtx)
         const imOrigin = !toUser && !extCtx.isExternal ? callerImOrigin(exec) : undefined
         const fromPart = extCtx.isExternal ? undefined : callerPart(exec).fromPart
-        return dispatchDelegation({
-          sender,
-          target,
-          text,
-          fromSessionId: exec.agent?.id,
-          fromPart,
-          parentWorkId,
-          imOrigin,
-          follows: followUp || undefined,
-          toUser,
-          when,
-          request,
-          ...(extCtx.isExternal ? { externalContext: extCtx } : {}),
-        })
+        try {
+          return await dispatchDelegation({
+            sender,
+            target: chosen,
+            switchedFrom,
+            text,
+            fromSessionId: exec.agent?.id,
+            fromPart,
+            parentWorkId,
+            imOrigin,
+            follows: followUp || undefined,
+            toUser,
+            when,
+            request,
+            ...(extCtx.isExternal ? { externalContext: extCtx } : {}),
+          })
+        } finally {
+          release()
+        }
       }
       return request === undefined ? await send() : answer(await rt.admitRequest(request, send))
     },
@@ -2138,8 +2234,6 @@ export function install(rt) {
     },
   }))
 
-  const nameList = value => (Array.isArray(value) ? value : typeof value === 'string' ? value.split(/[,，、]/) : [])
-    .map(item => String(item ?? '').trim()).filter(Boolean)
   const resolveBots = (refs) => {
     const bots = []
     const unknown = []

@@ -60410,6 +60410,31 @@ function useShownCards(actions, sessionId, callIds) {
     return () => actions.noteCards(sessionId, ids, -1);
   }, [sessionId, key]);
 }
+function normalizeDelegationRef(raw) {
+  return String(raw ?? "").trim().replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, "").replace(/^@/, "").trim();
+}
+function delegatedTargetName(arg, argValue, result, findBot) {
+  const primaryRaw = arg("to");
+  if (!result) return primaryRaw;
+  const raw = argValue("fallback_to");
+  const fallbacks = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,，、]/) : []).map((item) => String(item ?? "").trim()).filter(Boolean);
+  if (fallbacks.length === 0) return primaryRaw;
+  const resolveName = (ref) => {
+    const cleaned = normalizeDelegationRef(ref);
+    if (!cleaned) return "";
+    return findBot?.(cleaned)?.name ?? findBot?.(ref)?.name ?? cleaned;
+  };
+  const headLower = result.replace(/^(Delegated|Queued|Delivery of)\s+work(?:\s+#\S+)?\s+/, "$1 ").toLowerCase();
+  const resultLower = result.toLowerCase();
+  const candidates = [...new Set([resolveName(primaryRaw), ...fallbacks.map(resolveName)].filter(Boolean))].sort((a, b2) => b2.length - a.length);
+  for (const name of candidates) {
+    const n = name.toLowerCase();
+    if (headLower.startsWith(`delegated to ${n}.`) || headLower.startsWith(`delegated to ${n} (`) || headLower.startsWith(`queued for ${n}:`) || headLower.startsWith(`queued for ${n},`) || headLower.startsWith(`queued for ${n} (`) || headLower.startsWith(`delivery of to ${n} `) || headLower.startsWith(`delivery to ${n} `) || headLower.startsWith(`called ${n} in "`) || resultLower.startsWith('paused in "') && resultLower.includes(`the call to ${n} waits `) || resultLower.startsWith(`not sent again: ${n} is already executing `)) {
+      return name;
+    }
+  }
+  return primaryRaw;
+}
 function renderCall(call2, { sessionId, roster, actions, useRoster, useUi, useWork, findBot, heldCards, hooks, openFile }) {
   const tool = toolName(call2);
   const done = call2.kind === "tool-result";
@@ -60422,9 +60447,10 @@ function renderCall(call2, { sessionId, roster, actions, useRoster, useUi, useWo
       return (0, import_react45.createElement)(EventLine, { prefix: t("Messaged"), bots: [target], onOpen: (bot) => bot.id && actions.openExchange(self?.id ?? sessionId, bot.id), whole: true });
     }
     case "delegate_work": {
-      const target = findBot(arg("to")) ?? { name: arg("to") ?? "…", color: "gray" };
-      if (done && call2.isError) return (0, import_react45.createElement)("div", { className: "bt-event" }, t("Couldn't delegate to {name}", { name: target.name }));
       const result = done ? contentText(call2.content) : "";
+      const resolvedName = done && !call2.isError ? delegatedTargetName(arg, argValue, result, findBot) : arg("to");
+      const target = findBot(resolvedName) ?? { name: resolvedName ?? "…", color: "gray" };
+      if (done && call2.isError) return (0, import_react45.createElement)("div", { className: "bt-event" }, t("Couldn't delegate to {name}", { name: target.name }));
       const paused = /^Paused work\b/.test(result);
       return (0, import_react45.createElement)(EventLine, { prefix: paused ? t("Paused delegation to") : t("Delegated to"), bots: [target], onOpen: (bot) => bot.id && actions.openExchange(self?.id ?? sessionId, bot.id), whole: true });
     }

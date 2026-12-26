@@ -108,6 +108,17 @@ test('Main Bot gets coordination rules with direct-work escape hatches and no re
   assert.equal(groupWorker, worker)
 })
 
+test('shared team prompt guides passing interchangeable Bots in fallback_to for independent tasks', (t) => {
+  const { ctx, prompt } = start()
+  t.after(() => ctx.dispose())
+  const rule = 'For an independent task when multiple Bots share that role, pass interchangeable Bot names in fallback_to so the host automatically routes to an idle one when "to" is busy (omit fallback_to when the task depends on the primary Bot\'s prior chat context).'
+  for (const id of ['main', 'worker']) {
+    const teamRules = ctx.sections.get('bot-team-rules').text({ agent: { id } })
+    assert.equal(teamRules.split(rule).length - 1, 1)
+  }
+  assert.equal(prompt('group-worker'), prompt('worker'))
+})
+
 test('ordinary Bot prompts never direct calls to team-admin tools', (t) => {
   const { ctx, prompt } = start()
   t.after(() => ctx.dispose())

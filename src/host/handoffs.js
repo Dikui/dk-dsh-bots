@@ -2432,6 +2432,120 @@ export function install(rt) {
     return lines.join('; ')
   }
 
+  function botLoadOf(botId, { isExternal = false, externalRootWorkId } = {}) {
+    const chat = rt.chatOf(botId)
+    const bot = rt.botOf(botId)
+    const own = bot === undefined ? [chat] : ownChatSessions(bot)
+    const sessions = isExternal
+      ? [...(rt.liveExternalSessionIds?.(botId) ?? [])].filter(sid => {
+          const ext = rt.externalOwners?.get?.(sid)
+          return ext !== undefined && externalRootWorkId !== undefined && ext.rootWorkId === externalRootWorkId
+        })
+      : [...new Set([...own, ...(rt.groupSessionsOf?.(botId) ?? [])])]
+    const liveTurns = sessions.filter(sessionId => sessionId !== undefined && rt.live.get(sessionId)?.turn !== undefined).length
+    const runningJobs = sessions.reduce((sum, sessionId) => sum + (sessionId !== undefined ? (rt.runningJobs?.(sessionId)?.length ?? 0) : 0), 0)
+    const activeSubagents = sessions.filter(sessionId => sessionId !== undefined && rt.hasSubagents?.(sessionId) === true).length
+    const hasApproval = isExternal
+      ? (rt.approvalsView?.() ?? []).some(entry => entry.botId === botId && entry.externalContext?.rootWorkId === externalRootWorkId)
+      : (rt.approvalsView?.() ?? []).some(entry => entry.botId === botId && entry.externalContext === undefined)
+    const isSwitching = !isExternal && [...(rt.switchJobs?.() ?? [])].some(job => job.botId === botId)
+    const hasUserCard = !isExternal && (state.questions?.[chat] !== undefined || state.views?.[chat] !== undefined)
+    let speakingRoomSlots = 0
+    let waitingRoomSlots = 0
+    if (!isExternal) {
+      for (const round of rt.roomProgress?.values?.() ?? []) {
+        for (const slot of round?.slots ?? []) {
+          if (slot?.id !== botId) continue
+          if (slot.status === 'speaking') speakingRoomSlots += 1
+          else if (slot.status === 'waiting') waitingRoomSlots += 1
+        }
+      }
+    }
+    let runningWorks = 0
+    let queuedWorks = 0
+    let fgQueued = 0
+    let waitingWorks = 0
+    let pausedWorks = 0
+    let stoppingWorks = 0
+    let unreadInbox = 0
+    const db = existingCoordDb()
+    if (db !== null) {
+      const activeWorks = db.listWorks({ botId, activeOnly: true, limit: 100 })
+      for (const work of activeWorks) {
+        if (work.originKind === 'request_dedup') continue
+        if (isExternal) {
+          if (work.originKind !== 'external' || !externalRootWorkId || workRootId(work) !== externalRootWorkId) continue
+        } else if (work.originKind === 'external') {
+          continue
+        }
+        if (work.status === 'paused' || work.status === 'needs_verification') {
+          pausedWorks += 1
+          continue
+        }
+        if (work.status === 'stopping') {
+          stoppingWorks += 1
+          continue
+        }
+        if (work.status === 'running') {
+          runningWorks += 1
+          continue
+        }
+        const openWaits = db.listWaits({ workId: work.workId, status: 'open', limit: 20 })
+        const askWaits = openWaits.filter(w => w.kind === 'ask')
+        const callWaits = openWaits.filter((w) => {
+          if (w.kind !== 'call') return false
+          if (typeof w.targetId === 'string' && w.targetId !== '') {
+            const callRow = db.getCall?.(w.targetId)
+            if (callRow !== undefined && TERMINAL_STATUSES.has(callRow.status)) return false
+          }
+          return true
+        })
+        if (askWaits.length > 0 || callWaits.length > 0) {
+          waitingWorks += 1
+          continue
+        }
+        if (work.status === 'queued' && work.apiRunId === null && !(work.kind === 'room_work' && work.originKind === 'group')) {
+          if (work.kind === 'foreground') fgQueued = 1
+          else queuedWorks += 1
+        }
+      }
+      if (!isExternal) {
+        const fg = db.getForegroundWork(botId)
+        unreadInbox = fg
+          ? db.listInbox(fg.workId, { unreadOnly: true, includeNotes: false, limit: 100 }).length
+          : 0
+      }
+    }
+    const blocked = hasApproval || hasUserCard || pausedWorks > 0 || stoppingWorks > 0
+    const activeCount = Math.max(liveTurns, runningWorks, speakingRoomSlots)
+      + queuedWorks
+      + waitingWorks
+      + waitingRoomSlots
+      + runningJobs
+      + activeSubagents
+      + stoppingWorks
+      + Math.max(fgQueued, unreadInbox)
+      + (isSwitching ? 1 : 0)
+    const idle = !blocked && activeCount === 0
+    return {
+      idle,
+      blocked,
+      activeCount,
+      liveTurns,
+      runningJobs,
+      activeSubagents,
+      runningWorks,
+      queuedWorks,
+      waitingWorks,
+      pausedWorks,
+      stoppingWorks,
+      unreadInbox,
+      hasApproval,
+      hasUserCard,
+      isSwitching,
+    }
+  }
+
   // Records a Bot-to-Bot message in `pair-*.jsonl` (consumed by `exchangesOf` / UI history)
   // when messages flow directly through `rt.coordDb` + `rt.kickScheduler()` instead of `rt.deliver()`.
   // Callers pass `delivered: false` when enqueuing through `coordDb`; `dsh-adapter.js` appends the
@@ -2749,6 +2863,7 @@ export function install(rt) {
     sameWork,
     forgetBotWork: forgetBot,
     statusOf,
+    botLoadOf,
     waitingView,
     pausedWorksView,
     settleSubWork,

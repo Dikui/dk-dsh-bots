@@ -144,6 +144,8 @@ export interface HostRuntime {
   botCapabilityToolMember: any
   /** @owner src/host/capabilities.js */
   botExtensionDecision: any
+  /** @owner src/host/handoffs.js */
+  botLoadOf: any
   /** @owner src/host/bot-model-services.js */
   botModelServices: any
   /** @owner src/host/store.js */
