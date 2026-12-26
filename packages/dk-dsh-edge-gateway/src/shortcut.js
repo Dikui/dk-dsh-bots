@@ -921,7 +921,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
       },
     },
     {
-      WFWorkflowActionIdentifier: 'is.workflow.actions.gettype',
+      WFWorkflowActionIdentifier: 'is.workflow.actions.getitemtype',
       WFWorkflowActionParameters: {
         UUID: U_ITEM_TYPE,
         CustomOutputName: '内容类型',

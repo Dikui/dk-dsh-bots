@@ -192,6 +192,42 @@ test('edge-cli manages enable/disable, users, tokens, grants, threads, connect-i
   assert.equal(unsignedXml.includes('WFGenericFileContentItem'), true)
   assert.equal(unsignedXml.includes('https://bot.example.com'), true)
   assert.equal(unsignedXml.includes('dke_live_'), false)
+  assert.equal(unsignedXml.includes('is.workflow.actions.getitemtype'), true)
+  assert.equal(unsignedXml.includes('is.workflow.actions.gettype'), false)
+  const actionIds = [...unsignedXml.matchAll(/<key>WFWorkflowActionIdentifier<\/key>\s*<string>([^<]+)<\/string>/g)].map(m => m[1])
+  assert.equal(actionIds.length, unsignedRes.actionCount)
+  const allowedActionIds = new Set([
+    'is.workflow.actions.appendvariable',
+    'is.workflow.actions.ask',
+    'is.workflow.actions.choosefromlist',
+    'is.workflow.actions.conditional',
+    'is.workflow.actions.count',
+    'is.workflow.actions.delay',
+    'is.workflow.actions.detect.dictionary',
+    'is.workflow.actions.dictionary',
+    'is.workflow.actions.documentpicker.open',
+    'is.workflow.actions.documentpicker.save',
+    'is.workflow.actions.downloadurl',
+    'is.workflow.actions.exit',
+    'is.workflow.actions.format.date',
+    'is.workflow.actions.getdevicedetails',
+    'is.workflow.actions.getitemfromlist',
+    'is.workflow.actions.getitemtype',
+    'is.workflow.actions.gettext',
+    'is.workflow.actions.getvalueforkey',
+    'is.workflow.actions.list',
+    'is.workflow.actions.notification',
+    'is.workflow.actions.properties.files',
+    'is.workflow.actions.repeat.count',
+    'is.workflow.actions.repeat.each',
+    'is.workflow.actions.setvalueforkey',
+    'is.workflow.actions.setvariable',
+    'is.workflow.actions.text.combine',
+    'is.workflow.actions.text.match',
+    'is.workflow.actions.urlencode',
+  ])
+  const unknownActionIds = [...new Set(actionIds)].filter(id => !allowedActionIds.has(id))
+  assert.deepEqual(unknownActionIds, [])
 
   if (process.platform === 'darwin' && existsSync('/usr/bin/shortcuts')) {
     const signedOut = join(dir, '导入DKBot.shortcut')
