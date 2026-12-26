@@ -1230,6 +1230,7 @@ export function openCoordinationDb({
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     getInboxRow: db.prepare('SELECT * FROM inbox WHERE work_id = ? AND seq = ?'),
+    latestExternalRequestPreview: db.prepare("SELECT body_preview FROM inbox WHERE work_id = ? AND kind = 'request' AND body_preview IS NOT NULL AND body_preview != '' ORDER BY seq DESC LIMIT 1"),
     unreadInbox: db.prepare('SELECT * FROM inbox WHERE work_id = ? AND read_at IS NULL ORDER BY seq ASC'),
     // #3975-R2: unread, unarchived report-back result rows parked on a work's inbox. When that
     // work settles terminal, every such row is a zombie — the terminal work can never consume
@@ -6573,6 +6574,12 @@ export function openCoordinationDb({
     if (bounded) args.push(limit)
     return prepareCached(sql).all(...args).map(mapInbox)
   }
+  function latestInboxPreview(workId) {
+    ensureOpen()
+    if (!workId) return ''
+    const row = stmt.latestExternalRequestPreview.get(workId)
+    return typeof row?.body_preview === 'string' ? row.body_preview : ''
+  }
   function listWaits({ workId, kind, status, targetId, targetWorkId, limit = 200 } = {}) {
     ensureOpen()
     const where = []
@@ -6753,6 +6760,7 @@ export function openCoordinationDb({
     getCall,
     listCalls,
     listInbox,
+    latestInboxPreview,
     replaceInboxDeliveryKey,
     listWaits,
     findUserQuestionWaitsByCard,

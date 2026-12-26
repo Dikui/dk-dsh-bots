@@ -2085,6 +2085,15 @@ export const DE = {
   "{count} external threads running…": "{count} externe Threads laufen…",
   "1 pending request": "1 ausstehende Anfrage",
   "{count} pending requests": "{count} ausstehende Anfragen",
+  "External · {count}": "Extern · {count}",
+  "{wait} waiting · {total}": "{wait} wartend · {total}",
+  "{running} running · {total}": "{running} aktiv · {total}",
+  "Search caller, key, status, or preview…": "Aufrufer, Schlüssel, Status oder Vorschau suchen…",
+  "All callers": "Alle Aufrufer",
+  "Other sessions": "Weitere Sitzungen",
+  "No matching external conversations.": "Keine passenden externen Unterhaltungen.",
+  "{shown} of {total}": "{shown} von {total}",
+  "Switch external conversation": "Externe Unterhaltung wechseln",
 }
 
 export const HOST_ERRORS_DE = [

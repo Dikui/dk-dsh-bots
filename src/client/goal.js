@@ -187,7 +187,7 @@ export function GoalIslandPod({ room, goal, view, open, composing, roomWork, ros
 }
 
 // Backward-compatible wrapper delegating to the single canonical `DynamicIsland` carrier.
-export function GoalIsland({ room, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
+export function GoalIsland({ room, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, topAction = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
   const hasApprovals = approvalPod !== null
   const hasTasks = taskPod !== null
   const apvExpanded = approvalOpen && hasApprovals && !extraOpen
@@ -212,6 +212,7 @@ export function GoalIsland({ room, goal, view, open, composing, approvalPod = nu
   }
   return h(DynamicIsland, {
     pill,
+    topAction,
     pods,
     compactBadge: taskBadge,
     hoverReveal: taskHoverReveal && hasTasks && !hasGoalRow && !hasApprovals && extraPods.length === 0,
@@ -240,11 +241,11 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island{background:v
 body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{display:none}
 .bt-island[data-open]{width:min(560px,calc(100% - 48px));border-radius:22px}
 .bt-island[data-open][data-tasks-open]{width:min(450px,calc(100% - 48px))}
-.bt-island[data-compact]{width:auto;max-width:min(380px,calc(100% - 120px));border-radius:20px}
+.bt-island[data-compact]{width:auto;max-width:min(440px,calc(100% - 96px));border-radius:20px}
 .bt-island-top{flex:none;display:flex;align-items:center;min-width:0;height:40px;white-space:nowrap}
 .bt-island[data-morph]{overflow:hidden}
-.bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px 20px 0 0}
-.bt-island[data-compact] .bt-pill{width:auto;border-radius:20px;padding-right:10px}
+.bt-island .bt-pill{flex:1 1 auto;width:auto;min-width:0;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px 20px 0 0}
+.bt-island[data-compact] .bt-pill{flex:0 1 auto;width:auto;border-radius:20px;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
 .bt-island-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;margin-right:8px;padding:0 9px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent);font:inherit;font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .14s ease,${spring(SPRING_TAP, 'scale')}}
 .bt-island-chip:hover{background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}

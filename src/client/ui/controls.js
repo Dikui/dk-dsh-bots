@@ -236,10 +236,11 @@ export function EmptyState({ children, className = '' }) {
   return h('div', { className: className ? `bt-empty ${className}` : 'bt-empty' }, children)
 }
 
-export function SearchInput({ value, onChange, placeholder = '', label = '', className = '', autoFocus = false }) {
+export function SearchInput({ value, onChange, placeholder = '', label = '', className = '', autoFocus = false, onKeyDown = undefined, inputRef = undefined }) {
   return h('div', { className: className ? `bt-ui-search ${className}` : 'bt-ui-search' },
     h('span', { className: 'bt-ui-search-ico', 'aria-hidden': true }, h(SearchIcon)),
     h('input', {
+      ref: inputRef,
       type: 'search',
       className: 'bt-ui-search-input',
       value,
@@ -248,6 +249,7 @@ export function SearchInput({ value, onChange, placeholder = '', label = '', cla
       autoFocus,
       spellCheck: false,
       onChange: event => onChange(event.target.value),
+      onKeyDown,
     }),
     value ? h('button', {
       type: 'button',

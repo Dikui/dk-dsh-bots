@@ -2085,6 +2085,15 @@ export const KO = {
   "{count} external threads running…": "실행 중인 외부 스레드 {count}개…",
   "1 pending request": "확인 대기 중인 요청 1건",
   "{count} pending requests": "확인 대기 중인 요청 {count}건",
+  "External · {count}": "외부 · {count}",
+  "{wait} waiting · {total}": "{wait} 대기 · {total}",
+  "{running} running · {total}": "{running} 실행 중 · {total}",
+  "Search caller, key, status, or preview…": "호출자, 키, 상태 또는 요약 검색…",
+  "All callers": "모든 호출자",
+  "Other sessions": "기타 세션",
+  "No matching external conversations.": "일치하는 외부 대화가 없습니다.",
+  "{shown} of {total}": "{shown} / {total}",
+  "Switch external conversation": "외부 대화 전환",
 }
 
 export const HOST_ERRORS_KO = [

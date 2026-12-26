@@ -206,6 +206,7 @@ function IslandDismiss({ island, close }) {
 //   { id: string, node: ReactNode, open?: boolean, hoverOnly?: boolean }
 export function DynamicIsland({
   pill,
+  topAction = null,
   pods = [],
   compactBadge = null,
   hoverReveal = false,
@@ -222,7 +223,8 @@ export function DynamicIsland({
   const visiblePods = pods.filter(entry => entry && entry.node !== null && entry.node !== undefined)
   const hasPods = visiblePods.length > 0
   const anyOpen = expanded || visiblePods.some(entry => entry.open === true)
-  const compact = hoverReveal && hasPods && !anyOpen && !hovered
+  const compact = (hoverReveal && hasPods && !anyOpen && !hovered)
+    || (Boolean(topAction) && !hasPods && !anyOpen)
   const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE })
 
@@ -241,7 +243,7 @@ export function DynamicIsland({
   } : undefined
 
   const canDismiss = (anyOpen || dismissible) && typeof onClose === 'function'
-  const hasTop = (pill !== null && pill !== undefined) || Boolean(compact && compactBadge)
+  const hasTop = (pill !== null && pill !== undefined) || Boolean(topAction) || Boolean(compact && compactBadge)
 
   return h('div', {
     ref: island,
@@ -254,7 +256,7 @@ export function DynamicIsland({
     ...dataAttrs,
   },
   canDismiss ? h(IslandDismiss, { island, close: onClose }) : null,
-  hasTop ? h('div', { className: 'bt-island-top' }, pill, compact ? compactBadge : null) : null,
+  hasTop ? h('div', { className: 'bt-island-top' }, pill, topAction, compact ? compactBadge : null) : null,
   compact || !hasPods
     ? null
     : h('div', { className: 'bt-goal-pod' },

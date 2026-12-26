@@ -1,7 +1,7 @@
 import { createElement as h, Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { approvalDisplayBotId, interactionApprovalOf, isApprovalDrawnInAny, isRootExternalThreadApproval } from './approval-match.js'
-import { ExternalTopicBar } from './external-threads-viewer.js'
+import { ExternalThreadsIslandChip, ExternalThreadsIslandPanel } from './external-threads-viewer.js'
 import { currentPart, latestMemoryChange } from './text.js'
 import { ArrowUpIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotAvatar, RoomAvatar } from './mark.js'
@@ -440,6 +440,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const memberWorkItems = away ? 0 : memberWorkCount({ room, bot, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork, roster })
   const showMemberWork = memberWorkItems > 0
   const memberWorkExpandable = memberWorkItems > 1
+  const hasExternalThreads = Boolean(bot && !room && !away && Array.isArray(roster?.externalThreads) && roster.externalThreads.some(tr => tr && tr.botId === bot.id))
   const [openExtraPod, setOpenExtraPod] = useState(null)
   const externalPodOpen = goalOpen || goalCompose || approvalOpen
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null
@@ -450,7 +451,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     if (activeExtraPod === 'todo' && !showTodos) setOpenExtraPod(null)
     else if (activeExtraPod === 'learning' && !showLearning) setOpenExtraPod(null)
     else if (activeExtraPod === 'member-work' && !memberWorkExpandable) setOpenExtraPod(null)
-  }, [activeExtraPod, showTodos, showLearning, memberWorkExpandable])
+    else if (activeExtraPod === 'external-threads' && !hasExternalThreads) setOpenExtraPod(null)
+  }, [activeExtraPod, showTodos, showLearning, memberWorkExpandable, hasExternalThreads])
   useEffect(() => {
     if (externalPodOpen) setOpenExtraPod(null)
   }, [externalPodOpen])
@@ -466,6 +468,8 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const todoOpen = activeExtraPod === 'todo' && showTodos
   const learningOpen = activeExtraPod === 'learning' && showLearning
   const memberWorkOpen = activeExtraPod === 'member-work' && memberWorkExpandable
+  const extThreadsOpen = activeExtraPod === 'external-threads' && hasExternalThreads
+  const persistentExtraPodsCount = (connStatus ? 1 : 0) + (showTodos ? 1 : 0) + (showLearning ? 1 : 0) + (showMemberWork ? 1 : 0)
   const extraPods = [
     connStatus ? { id: 'connection', node: h(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showTodos ? {
@@ -508,17 +512,27 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       open: memberWorkOpen,
       count: memberWorkItems,
     } : null,
+    extThreadsOpen ? {
+      id: 'external-threads',
+      placement: 'after',
+      node: h(ExternalThreadsIslandPanel, {
+        bot,
+        roster,
+        actions,
+        useWork,
+        onClose: () => setOpenExtraPod(null),
+      }),
+      open: true,
+    } : null,
   ].filter(Boolean)
-  const extraOpen = todoOpen || learningOpen || memberWorkOpen
-  const showIsland = showGoal || showApprovals || extraPods.length > 0
+  const extraOpen = todoOpen || learningOpen || memberWorkOpen || extThreadsOpen
+  const showIsland = showGoal || showApprovals || extraPods.length > 0 || hasExternalThreads
   // Once the last approval is answered, reset approvalOpen so future approvals
   // appear as a compact bar rather than popping straight into a 560px panel.
   useEffect(() => {
     if (approvalOpen && !showApprovals) actions.closeApproval?.()
   }, [approvalOpen, showApprovals])
-  const hasExternalThreads = Boolean(bot && !room && !away && Array.isArray(roster?.externalThreads) && roster.externalThreads.some(tr => tr && tr.botId === bot.id))
-  const showTopicBar = hasExternalThreads
-  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length + (showTopicBar ? 1 : 0)
+  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + persistentExtraPodsCount
   // The island pads the transcript so its pod does not cover the first message.
   useEffect(() => {
     if (podRows <= 0) return undefined
@@ -542,14 +556,19 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     h(MemoryNotice, { shown: memoryNotice }),
     h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))
   const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, roster, readOnly: Boolean(roster.readOnly) }) : null
+  const extThreadsChip = hasExternalThreads
+    ? h(ExternalThreadsIslandChip, {
+        bot,
+        roster,
+        open: extThreadsOpen,
+        onToggle: () => toggleExtraPod('external-threads'),
+        useWork,
+      })
+    : null
   const headRef = useRef(null)
-  const pillOrIsland = showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill
+  const pillOrIsland = showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, topAction: extThreadsChip, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill
   return h('div', { ref: headRef, className: 'bt-head' },
-    showTopicBar
-      ? h('div', { className: 'bt-head-stack' },
-          pillOrIsland,
-          h(ExternalTopicBar, { bot, roster, activeThreadId: null, actions, useWork, compact: true }))
-      : pillOrIsland,
+    pillOrIsland,
     cleanHistory ? h(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     h('span', { className: 'bt-sr', role: 'status' }, memoryNotice ? t('Memory updated') : ''),
     room !== undefined && !away
@@ -661,8 +680,7 @@ export function useTranscriptView(headRef, { activeRef, pillRefs, centerRef } = 
       }
       const box = scroller.getBoundingClientRect()
       const headNode = headRef?.current?.isConnected ? headRef.current : null
-      const stackNode = headNode?.querySelector?.('.bt-head-stack')
-      const headerBottom = stackNode?.getBoundingClientRect?.().bottom ?? headNode?.getBoundingClientRect?.().bottom ?? box.top + 50
+      const headerBottom = headNode?.getBoundingClientRect?.().bottom ?? box.top + 50
       const sep = newDividerIn(scroller)
       let divider = null
       if (sep) {

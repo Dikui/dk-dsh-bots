@@ -2,13 +2,15 @@ import { accessErrorText } from './gateway-feedback.js'
 // Read-only viewer and main-column pane for isolated external Bot conversations,
 // shared between Settings -> External Access, each external Bot's Details drawer,
 // the top topic capsule bar, and the main conversation area.
-import { createElement as h, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createElement as h, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOptionKeys as useBlueprintOptionKeys } from '../deep-view/option-keys.js'
 import { Dialog } from './ui/dialog.js'
 import { useOptionKeys } from './ui/deep-view-blocks.js'
-import { EmptyState, StatusAlert } from './ui/controls.js'
+import { EmptyState, MiddleEllipsis, SearchInput, StatusAlert, splitMiddleEllipsis } from './ui/controls.js'
+import { IslandPanel } from './ui/island.js'
+import { PopoverMenu, useAnchoredMenu } from './ui/popover.js'
 import { MarkdownText } from './dsh-primitives.js'
-import { ChevronRightIcon, CloseIcon, RefreshIcon } from './icons.js'
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CloseIcon, RefreshIcon } from './icons.js'
 import { BotAvatar } from './mark.js'
 import { ToolApprovalCard } from './approval-card.js'
 import { externalThreadApprovalsOf } from './approval-match.js'
@@ -109,78 +111,413 @@ const PAGE_LIMIT = 50
 
 const useEmptyWork = selector => selector({ approvals: [] })
 
-export function ExternalTopicBar({ bot, roster, activeThreadId = null, showArchived = false, onToggleArchived, actions, useWork, compact = false }) {
-  const [localShowArchived, setLocalShowArchived] = useState(false)
-  const archOpen = typeof onToggleArchived === 'function' ? showArchived : localShowArchived
-  const toggleArch = () => {
-    if (typeof onToggleArchived === 'function') onToggleArchived()
-    else setLocalShowArchived(v => !v)
+const normalizePreview = raw => String(raw ?? '').replace(/\s+/g, ' ').trim()
+
+const queryTermsOf = query => [...new Set(String(query ?? '').toLowerCase().split(/\s+/).filter(Boolean))]
+
+function highlightMatch(text, terms) {
+  const source = String(text ?? '')
+  if (!terms || terms.length === 0) return source
+  const pattern = new RegExp(`(${terms.map(term => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'giu')
+  const parts = source.split(pattern)
+  if (parts.length === 1) return source
+  return parts.map((part, idx) => (idx % 2 === 1 ? h('mark', { key: idx }, part) : part))
+}
+
+function renderKeyEllipsis(raw, terms) {
+  const text = String(raw ?? '')
+  if (!terms || terms.length === 0) return h(MiddleEllipsis, { text, kind: 'id', title: text })
+  const { head, tail } = splitMiddleEllipsis(text, { kind: 'id' })
+  if (tail === '') return h('span', { className: 'bt-mid-ellipsis', title: text }, highlightMatch(text, terms))
+  return h('span', { className: 'bt-mid-ellipsis', title: text },
+    h('span', { className: 'bt-mid-head' }, highlightMatch(head, terms)),
+    h('span', { className: 'bt-mid-tail' }, highlightMatch(tail, terms)))
+}
+
+export function buildExternalThreadEntries(botId, { roster, approvals = null, extIndex = null } = {}) {
+  const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : []
+  const entries = []
+  let activeTotal = 0
+  let waitCount = 0
+  let runCount = 0
+  let archivedCount = 0
+
+  if (!botId) {
+    return { entries, total: 0, activeTotal: 0, waitCount: 0, runCount: 0, archivedCount: 0, callers: [] }
   }
+
+  for (const tr of list) {
+    if (!tr || tr.botId !== botId) continue
+    const threadId = typeof tr.threadId === 'string' ? tr.threadId.trim() : ''
+    if (!threadId) continue
+    const archived = tr.archivedAt != null
+    const waiting = !archived && isExternalThreadWaiting(tr, { roster, botId, approvals, extIndex })
+    const running = !archived && !waiting && isActiveExternalStatus(tr.status)
+    const statusKey = String(tr.status ?? '').trim()
+    const failed = !archived && !waiting && !running && statusKey === 'failed'
+    const callerId = String(tr.callerId ?? '').trim()
+    const caller = String(tr.callerName || tr.callerId || '').trim()
+    const key = String(tr.threadKey || threadId).trim()
+    const statusLabel = archived
+      ? t('Archived')
+      : (statusKey ? t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey) : '')
+    const preview = normalizePreview(tr.preview || roster?.externalQuestions?.[threadId]?.question || '')
+    const updatedAt = Number.isFinite(tr.updatedAt) ? tr.updatedAt : 0
+    if (archived) {
+      archivedCount += 1
+    } else {
+      activeTotal += 1
+      if (waiting) waitCount += 1
+      else if (running) runCount += 1
+    }
+    entries.push({
+      thread: tr,
+      threadId,
+      caller,
+      callerId,
+      key,
+      statusKey,
+      statusLabel,
+      preview,
+      updatedAt,
+      archived,
+      waiting,
+      running,
+      failed,
+    })
+  }
+
+  const rankOf = entry => (entry.archived ? 3 : entry.waiting ? 0 : entry.running ? 1 : 2)
+  entries.sort((a, b) => {
+    const diff = rankOf(a) - rankOf(b)
+    if (diff !== 0) return diff
+    if (b.updatedAt !== a.updatedAt) return b.updatedAt - a.updatedAt
+    return a.threadId < b.threadId ? -1 : a.threadId > b.threadId ? 1 : 0
+  })
+
+  const callers = []
+  const seenCallers = new Set()
+  for (const entry of entries) {
+    if (!entry.caller || seenCallers.has(entry.caller)) continue
+    seenCallers.add(entry.caller)
+    callers.push(entry.caller)
+  }
+
+  return { entries, total: entries.length, activeTotal, waitCount, runCount, archivedCount, callers }
+}
+
+export function filterExternalThreadEntries(entries, { query = '', statusFilter = 'all', callerFilter = 'all' } = {}) {
+  const list = Array.isArray(entries) ? entries : []
+  const terms = queryTermsOf(query)
+  return list.filter((entry) => {
+    if (statusFilter === 'waiting') {
+      if (entry.archived || !entry.waiting) return false
+    } else if (statusFilter === 'running') {
+      if (entry.archived || !entry.running) return false
+    } else if (statusFilter === 'archived') {
+      if (!entry.archived) return false
+    } else if (terms.length === 0 && entry.archived) {
+      return false
+    }
+    if (callerFilter && callerFilter !== 'all' && entry.caller !== callerFilter) return false
+    if (terms.length > 0) {
+      const hay = [
+        entry.caller,
+        entry.callerId,
+        entry.key,
+        entry.threadId,
+        entry.statusLabel,
+        entry.statusKey,
+        entry.preview,
+      ].join(' ').toLowerCase()
+      if (!terms.every(term => hay.includes(term))) return false
+    }
+    return true
+  })
+}
+
+const dotClassOf = entry => (
+  entry.archived ? 'bt-ext-topic-dot bt-ext-topic-dot-idle'
+    : entry.waiting ? 'bt-ext-topic-dot bt-ext-topic-dot-warn'
+      : entry.running ? 'bt-ext-topic-dot bt-ext-topic-dot-run'
+        : entry.failed ? 'bt-ext-topic-dot bt-ext-topic-dot-fail'
+          : 'bt-ext-topic-dot bt-ext-topic-dot-idle'
+)
+
+export function ExternalThreadsPicker({
+  bot,
+  roster,
+  activeThreadId = null,
+  actions,
+  useWork,
+  onClose = null,
+  initialFilter = null,
+  showMainLink = false,
+}) {
   const useReadWork = useWork ?? useEmptyWork
   const approvals = useReadWork(w => w?.approvals)
   const extIndex = useExtensionRequestIndex(roster)
-  const botThreads = useMemo(() => {
-    const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : []
-    return list.filter(tr => tr && tr.botId === bot?.id)
-  }, [roster?.externalThreads, bot?.id])
-  if (!bot || botThreads.length === 0) return null
+  const summary = useMemo(
+    () => buildExternalThreadEntries(bot?.id, { roster, approvals, extIndex }),
+    [bot?.id, roster, approvals, extIndex],
+  )
+  const activeEntry = useMemo(
+    () => (activeThreadId ? summary.entries.find(e => e.threadId === activeThreadId) ?? null : null),
+    [summary.entries, activeThreadId],
+  )
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState(() => initialFilter ?? (activeEntry?.archived ? 'archived' : 'all'))
+  const [callerFilter, setCallerFilter] = useState('all')
+  const [cursor, setCursor] = useState(0)
 
-  const activeThreads = []
-  const archivedThreads = []
-  for (const tr of botThreads) {
-    if (tr.archivedAt != null) archivedThreads.push(tr)
-    else activeThreads.push(tr)
+  useEffect(() => {
+    if (activeEntry?.archived) setStatusFilter('archived')
+  }, [activeThreadId, activeEntry?.archived])
+
+  const terms = useMemo(() => queryTermsOf(query), [query])
+  const filtered = useMemo(
+    () => filterExternalThreadEntries(summary.entries, { query, statusFilter, callerFilter }),
+    [summary.entries, query, statusFilter, callerFilter],
+  )
+  const groups = useMemo(() => [
+    { key: 'waiting', label: t('Waiting'), items: filtered.filter(e => !e.archived && e.waiting) },
+    { key: 'running', label: t('Running'), items: filtered.filter(e => !e.archived && e.running) },
+    { key: 'other', label: t('Other sessions'), items: filtered.filter(e => !e.archived && !e.waiting && !e.running) },
+    { key: 'archived', label: t('Archived'), items: filtered.filter(e => e.archived) },
+  ].filter(g => g.items.length > 0), [filtered])
+  const flatItems = useMemo(() => groups.flatMap(g => g.items), [groups])
+  const clampedCursor = flatItems.length > 0 ? Math.min(cursor, flatItems.length - 1) : 0
+
+  if (!bot || summary.entries.length === 0) return null
+
+  const openEntry = (entry) => {
+    actions?.openExternalThread?.(bot.id, entry.threadId)
+    onClose?.()
   }
-  const isWaiting = tr => isExternalThreadWaiting(tr, { roster, botId: bot.id, approvals, extIndex })
-  activeThreads.sort((a, b) => {
-    const aw = isWaiting(a) ? 0 : (isActiveExternalStatus(a.status) ? 1 : 2)
-    const bw = isWaiting(b) ? 0 : (isActiveExternalStatus(b.status) ? 1 : 2)
-    if (aw !== bw) return aw - bw
-    return (b.updatedAt ?? 0) - (a.updatedAt ?? 0)
-  })
-  const renderChip = (tr, archived = false) => {
-    const waiting = !archived && isWaiting(tr)
-    const running = !archived && !waiting && isActiveExternalStatus(tr.status)
-    const label = [tr.callerName || tr.callerId, tr.threadKey || tr.threadId].filter(Boolean).join(' · ')
-    return h('button', {
-      key: tr.threadId,
-      type: 'button',
-      className: `bt-ext-topic${archived ? ' bt-ext-topic-archived' : ''}`,
-      'data-ext-topic': tr.threadId,
-      'aria-pressed': activeThreadId === tr.threadId,
-      onClick: () => actions?.openExternalThread?.(bot.id, tr.threadId),
-    },
-    waiting ? h('span', { className: 'bt-ext-topic-dot bt-ext-topic-dot-warn', 'aria-hidden': true })
-      : running ? h('span', { className: 'bt-ext-topic-dot bt-ext-topic-dot-run', 'aria-hidden': true })
+  const openMain = () => {
+    actions?.closeExternalThread?.()
+    actions?.openSession?.(bot.id)
+    onClose?.()
+  }
+  const onSearchKeyDown = (event) => {
+    if (event.nativeEvent?.isComposing || event.keyCode === 229) return
+    if (event.key === 'ArrowDown' && flatItems.length > 0) {
+      event.preventDefault()
+      setCursor((clampedCursor + 1) % flatItems.length)
+    } else if (event.key === 'ArrowUp' && flatItems.length > 0) {
+      event.preventDefault()
+      setCursor((clampedCursor - 1 + flatItems.length) % flatItems.length)
+    } else if (event.key === 'Enter' && flatItems[clampedCursor]) {
+      event.preventDefault()
+      openEntry(flatItems[clampedCursor])
+    }
+  }
+
+  const filterPills = [
+    { id: 'all', label: t('All'), count: summary.activeTotal, show: true },
+    { id: 'waiting', label: t('Waiting'), count: summary.waitCount, show: summary.waitCount > 0 || statusFilter === 'waiting' },
+    { id: 'running', label: t('Running'), count: summary.runCount, show: summary.runCount > 0 || statusFilter === 'running' },
+    { id: 'archived', label: t('Archived'), count: summary.archivedCount, show: summary.archivedCount > 0 || statusFilter === 'archived' },
+  ].filter(pill => pill.show)
+
+  let renderIndex = 0
+  return h('div', { className: 'bt-ext-picker', 'data-ext-picker': '' },
+    h('div', { className: 'bt-ext-picker-head' },
+      h(SearchInput, {
+        value: query,
+        onChange: (value) => { setQuery(value); setCursor(0) },
+        onKeyDown: onSearchKeyDown,
+        placeholder: t('Search caller, key, status, or preview…'),
+        label: t('External conversations'),
+        className: 'bt-ext-picker-search',
+        autoFocus: true,
+      }),
+      h('div', { className: 'bt-ext-filters', role: 'group', 'aria-label': t('External conversations') },
+        filterPills.map(pill => h('button', {
+          key: pill.id,
+          type: 'button',
+          className: 'bt-ext-filter',
+          'data-ext-filter': pill.id,
+          'aria-pressed': statusFilter === pill.id,
+          onClick: () => { setStatusFilter(pill.id); setCursor(0) },
+        }, `${pill.label} ${pill.count}`))),
+      summary.callers.length > 1
+        ? h('div', { className: 'bt-ext-callers', role: 'group', 'aria-label': t('All callers') },
+            h('button', {
+              type: 'button',
+              className: 'bt-ext-caller-pill',
+              'data-ext-caller': 'all',
+              'aria-pressed': callerFilter === 'all',
+              onClick: () => { setCallerFilter('all'); setCursor(0) },
+            }, t('All callers')),
+            summary.callers.map(caller => h('button', {
+              key: caller,
+              type: 'button',
+              className: 'bt-ext-caller-pill',
+              'data-ext-caller': caller,
+              'aria-pressed': callerFilter === caller,
+              onClick: () => { setCallerFilter(prev => (prev === caller ? 'all' : caller)); setCursor(0) },
+            }, caller)))
+        : null),
+    h('div', { className: 'bt-ext-picker-list' },
+      showMainLink
+        ? h('button', {
+            type: 'button',
+            className: 'bt-ext-item bt-ext-item-main',
+            'data-ext-topic': 'main',
+            'aria-pressed': activeThreadId === null,
+            onClick: openMain,
+          },
+          h('span', { className: 'bt-ext-item-main-label' }, t('Main chat')))
         : null,
-    h('span', { className: 'bt-ext-topic-label' }, label))
-  }
+      groups.length === 0
+        ? h(EmptyState, { className: 'bt-ext-picker-empty' }, t('No matching external conversations.'))
+        : groups.map(group => h('div', { key: group.key, className: 'bt-ext-group' },
+            groups.length >= 2
+              ? h('div', { className: 'bt-ext-group-label' }, `${group.label} · ${group.items.length}`)
+              : null,
+            group.items.map((entry) => {
+              const idx = renderIndex++
+              const stamp = formatTimestamp(entry.updatedAt)
+              const statusTone = entry.waiting ? 'warn' : entry.running ? 'run' : entry.failed ? 'fail' : undefined
+              return h('button', {
+                key: entry.threadId,
+                type: 'button',
+                className: 'bt-ext-item',
+                'data-ext-topic': entry.threadId,
+                'aria-pressed': activeThreadId === entry.threadId,
+                'data-cursor': idx === clampedCursor || undefined,
+                'data-archived': entry.archived || undefined,
+                onClick: () => openEntry(entry),
+              },
+              h('span', { className: 'bt-ext-item-top' },
+                h('span', { className: dotClassOf(entry), 'aria-hidden': true }),
+                entry.caller ? h('span', { className: 'bt-ext-item-caller' }, highlightMatch(entry.caller, terms)) : null,
+                entry.caller ? h('span', { className: 'bt-ext-item-sep', 'aria-hidden': true }, '·') : null,
+                h('span', { className: 'bt-ext-item-key' }, renderKeyEllipsis(entry.key, terms)),
+                stamp ? h('span', { className: 'bt-ext-item-time' }, stamp) : null),
+              entry.preview
+                ? h('span', { className: 'bt-ext-item-preview' }, highlightMatch(entry.preview, terms))
+                : null,
+              entry.statusLabel
+                ? h('span', { className: 'bt-ext-item-meta' },
+                    h('span', { className: 'bt-ext-item-status', 'data-tone': statusTone }, highlightMatch(entry.statusLabel, terms)))
+                : null)
+            })))),
+    h('div', { className: 'bt-ext-picker-foot' },
+      h('span', null, t('{shown} of {total}', { shown: filtered.length, total: summary.total }))))
+}
 
-  return h('div', {
-    className: `bt-ext-topics${compact ? ' bt-ext-topics-float' : ''}`,
-    role: 'navigation',
-    'aria-label': t('External conversations'),
-  },
-  h('button', {
-    type: 'button',
-    className: 'bt-ext-topic',
-    'data-ext-topic': 'main',
-    'aria-pressed': activeThreadId === null,
-    onClick: () => {
-      actions?.closeExternalThread?.()
-      actions?.openSession?.(bot.id)
+export function ExternalThreadsIslandChip({ bot, roster, open = false, onToggle, useWork }) {
+  const useReadWork = useWork ?? useEmptyWork
+  const approvals = useReadWork(w => w?.approvals)
+  const extIndex = useExtensionRequestIndex(roster)
+  const summary = useMemo(
+    () => buildExternalThreadEntries(bot?.id, { roster, approvals, extIndex }),
+    [bot?.id, roster, approvals, extIndex],
+  )
+  if (!bot || summary.total === 0) return null
+  const displayTotal = summary.activeTotal > 0 ? summary.activeTotal : summary.archivedCount
+  const tone = summary.waitCount > 0 ? 'warn' : summary.runCount > 0 ? 'run' : 'idle'
+  const label = summary.waitCount > 0
+    ? t('{wait} waiting · {total}', { wait: summary.waitCount, total: displayTotal })
+    : summary.runCount > 0
+      ? t('{running} running · {total}', { running: summary.runCount, total: displayTotal })
+      : t('External · {count}', { count: displayTotal })
+  return h(Fragment, null,
+    h('span', { className: 'bt-ext-chip-sep', 'aria-hidden': true }),
+    h('button', {
+      type: 'button',
+      className: 'bt-island-chip bt-ext-island-chip',
+      'data-ext-threads-trigger': '',
+      'data-tone': tone,
+      'aria-expanded': open,
+      'aria-label': `${t('External conversations')}: ${label}`,
+      onClick: onToggle,
     },
-  }, t('Main chat')),
-  activeThreads.map(tr => renderChip(tr, false)),
-  archOpen ? archivedThreads.map(tr => renderChip(tr, true)) : null,
-  archivedThreads.length > 0
-    ? h('button', {
-        type: 'button',
-        className: 'bt-ext-topic bt-ext-topic-toggle',
-        'aria-expanded': archOpen,
-        onClick: toggleArch,
-      }, `${t('Archived')} (${archivedThreads.length}) ${archOpen ? '▴' : '▾'}`)
-    : null)
+    tone === 'warn' || tone === 'run'
+      ? h('span', { className: 'bt-island-chip-dot', 'aria-hidden': true })
+      : null,
+    h('span', { className: 'bt-ext-island-chip-lbl' }, label),
+    h('span', { className: 'bt-ext-chev', 'aria-hidden': true }, h(ChevronDownIcon))))
+}
+
+export function ExternalThreadsIslandPanel({ bot, roster, actions, useWork, onClose }) {
+  return h(IslandPanel, {
+    label: t('External conversations'),
+    className: 'bt-ext-island-panel',
+  },
+  h(ExternalThreadsPicker, {
+    bot,
+    roster,
+    activeThreadId: null,
+    actions,
+    useWork,
+    onClose,
+  }))
+}
+
+export function ExternalThreadSwitcher({ bot, roster, activeThreadId = null, actions, useWork }) {
+  const useReadWork = useWork ?? useEmptyWork
+  const approvals = useReadWork(w => w?.approvals)
+  const extIndex = useExtensionRequestIndex(roster)
+  const menu = useAnchoredMenu(420, 'left')
+  const summary = useMemo(
+    () => buildExternalThreadEntries(bot?.id, { roster, approvals, extIndex }),
+    [bot?.id, roster, approvals, extIndex],
+  )
+  if (!bot || summary.total === 0) return null
+  const activeEntry = activeThreadId ? summary.entries.find(e => e.threadId === activeThreadId) ?? null : null
+  const displayTotal = summary.activeTotal > 0 ? summary.activeTotal : summary.archivedCount
+  const summaryDot = summary.waitCount > 0 ? 'bt-ext-topic-dot bt-ext-topic-dot-warn'
+    : summary.runCount > 0 ? 'bt-ext-topic-dot bt-ext-topic-dot-run'
+      : null
+  return h(Fragment, null,
+    h('button', {
+      ref: menu.button,
+      type: 'button',
+      className: 'bt-ext-switcher',
+      'data-ext-threads-trigger': '',
+      'aria-haspopup': 'true',
+      'aria-expanded': menu.isOpen,
+      'aria-label': t('Switch external conversation'),
+      onClick: () => (menu.isOpen ? menu.close() : menu.open()),
+    },
+    h(BotAvatar, { bot, size: 22, badge: false, live: false }),
+    activeEntry
+      ? h('span', { className: dotClassOf(activeEntry), 'aria-hidden': true })
+      : summaryDot ? h('span', { className: summaryDot, 'aria-hidden': true }) : null,
+    activeEntry
+      ? h('span', { className: 'bt-ext-switcher-copy' },
+          activeEntry.caller ? h('span', { className: 'bt-ext-switcher-caller' }, activeEntry.caller) : null,
+          activeEntry.caller ? h('span', { className: 'bt-ext-item-sep', 'aria-hidden': true }, '·') : null,
+          h('span', { className: 'bt-ext-switcher-key' }, h(MiddleEllipsis, { text: activeEntry.key, kind: 'id', title: activeEntry.key })))
+      : h('span', { className: 'bt-ext-switcher-caller' }, t('External · {count}', { count: displayTotal })),
+    summary.total > 1 ? h('span', { className: 'bt-ext-switcher-count' }, String(displayTotal)) : null,
+    h('span', { className: 'bt-ext-chev', 'aria-hidden': true }, h(ChevronDownIcon))),
+    menu.shownPlace
+      ? h(PopoverMenu, {
+          menuRef: menu.menu,
+          place: menu.shownPlace,
+          leaving: menu.leaving,
+          label: t('External conversations'),
+          role: 'region',
+          className: 'bt-ext-popover',
+        },
+        h(ExternalThreadsPicker, {
+          bot,
+          roster,
+          activeThreadId,
+          actions,
+          useWork,
+          showMainLink: true,
+          onClose: menu.close,
+        }))
+      : null)
+}
+
+export function ExternalTopicBar({ bot, roster, activeThreadId = null, actions, useWork }) {
+  return h(ExternalThreadSwitcher, { bot, roster, activeThreadId, actions, useWork })
 }
 
 export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster, actions, useWork, readOnly = false }) {
@@ -197,7 +534,6 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const [showArchived, setShowArchived] = useState(() => threadMeta?.archivedAt != null)
   const reqSeq = useRef(0)
   const cursorRef = useRef(null)
   cursorRef.current = cursor
@@ -394,16 +730,30 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
   },
     h('div', { className: 'bt-ext-pane-head' },
       h('div', { className: 'bt-ext-pane-title-wrap' },
-        h(BotAvatar, { bot, size: 28, badge: false, live: false }),
-        h('div', { className: 'bt-ext-pane-titles' },
-          h('div', { className: 'bt-ext-pane-title-row' },
-            h('span', { className: 'bt-ext-pane-title' }, titleLabel),
-            h('span', { className: 'bt-tag bt-tag-external' }, t('External')),
-            h('span', { className: 'bt-tag' }, t('Read-only')),
-            statusKey ? h('span', {
-              className: 'bt-tag',
-              'data-tone': WARN_STATUS_SET.has(statusKey) ? 'warn' : undefined,
-            }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey)) : null))),
+        h('button', {
+          type: 'button',
+          className: 'bt-ext-back',
+          'data-ext-topic': 'main',
+          onClick: () => {
+            actions?.closeExternalThread?.()
+            actions?.openSession?.(bot.id)
+          },
+        }, h(ChevronLeftIcon), h('span', null, t('Main chat'))),
+        h(ExternalThreadSwitcher, {
+          bot,
+          roster,
+          activeThreadId: threadId,
+          actions,
+          useWork,
+        }),
+        h('div', { className: 'bt-ext-pane-tags' },
+          h('span', { className: 'bt-tag bt-tag-external' }, t('External')),
+          h('span', { className: 'bt-tag' }, t('Read-only')),
+          statusKey ? h('span', {
+            className: 'bt-tag',
+            'data-tone': WARN_STATUS_SET.has(statusKey) ? 'warn' : undefined,
+          }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey)) : null,
+          threadMeta?.archivedAt != null ? h('span', { className: 'bt-tag' }, t('Archived')) : null)),
       h('div', { className: 'bt-ext-dialog-actions' },
         h('button', {
           type: 'button',
@@ -417,15 +767,6 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
           'aria-label': t('Close'),
           onClick: () => actions?.closeExternalThread?.(),
         }, h(CloseIcon)))),
-    h(ExternalTopicBar, {
-      bot,
-      roster,
-      activeThreadId: threadId,
-      showArchived,
-      onToggleArchived: () => setShowArchived(v => !v),
-      actions,
-      useWork,
-    }),
     h('div', { className: 'bt-dialog-log bt-ext-pane-log', 'data-ext-thread-messages': '' },
       h(StatusAlert, { error }),
       hasOlder ? h('div', { className: 'bt-ext-load-more' },
@@ -808,6 +1149,7 @@ export function ExternalThreadDialog({ thread, botName, actions, onClose }) {
 
 export function BotExternalThreadsSection({ bot, actions, isMainBot }) {
   const [threads, setThreads] = useState([])
+  const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [viewing, setViewing] = useState(null)
@@ -840,11 +1182,31 @@ export function BotExternalThreadsSection({ bot, actions, isMainBot }) {
 
   useEffect(() => {
     setViewing(null)
+    setQuery('')
     void loadThreads()
   }, [bot?.id, bot?.externalAccess, loadThreads])
 
   if (!canList) return null
   if (!bot.externalAccess && threads.length === 0 && !loading && !error) return null
+
+  const terms = queryTermsOf(query)
+  const shownThreads = terms.length === 0
+    ? threads
+    : threads.filter((entry) => {
+        const tid = entry.threadId ?? entry.thread_id ?? ''
+        const statusKey = String(entry?.activeRun?.status ?? '').trim()
+        const statusLabel = statusKey ? t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey) : ''
+        const hay = [
+          entry.userName,
+          entry.callerId,
+          entry.threadKey,
+          tid,
+          statusLabel,
+          statusKey,
+          entry.preview,
+        ].join(' ').toLowerCase()
+        return terms.every(term => hay.includes(term))
+      })
 
   return h('section', { className: 'bt-ext-section', 'data-ext-threads-section': '' },
     h('div', { className: 'bt-ext-section-head' },
@@ -859,39 +1221,54 @@ export function BotExternalThreadsSection({ bot, actions, isMainBot }) {
         onClick: () => void loadThreads(),
       }, h(RefreshIcon), t('Refresh'))),
     error ? h(StatusAlert, { error }) : null,
+    threads.length > 4
+      ? h(SearchInput, {
+          value: query,
+          onChange: setQuery,
+          placeholder: t('Search caller, key, status, or preview…'),
+          label: t('External conversations'),
+        })
+      : null,
     loading && threads.length === 0
       ? h('div', { className: 'bt-set-hint' }, t('Loading…'))
       : threads.length === 0
         ? h('div', { className: 'bt-set-hint' }, t('No external conversations yet.'))
-        : h('div', { className: 'bt-ext-list' },
-            threads.map((entry) => {
-              const tid = entry.threadId ?? entry.thread_id ?? ''
-              const statusKey = String(entry?.activeRun?.status ?? '').trim()
-              const caller = entry.userName ?? entry.callerId ?? ''
-              const label = [caller, entry.threadKey || tid].filter(Boolean).join(' · ')
-              const updated = formatTimestamp(entry.updatedAt)
-              return h('button', {
-                key: tid,
-                type: 'button',
-                className: 'bt-ext-row',
-                'data-ext-thread-row': tid,
-                onClick: () => {
-                  if (typeof actions?.openExternalThread === 'function') actions.openExternalThread(bot.id, tid)
-                  else setViewing(entry)
+        : shownThreads.length === 0
+          ? h('div', { className: 'bt-set-hint' }, t('No matching external conversations.'))
+          : h('div', { className: 'bt-ext-list' },
+              shownThreads.map((entry) => {
+                const tid = entry.threadId ?? entry.thread_id ?? ''
+                const statusKey = String(entry?.activeRun?.status ?? '').trim()
+                const caller = entry.userName ?? entry.callerId ?? ''
+                const key = entry.threadKey || tid
+                const preview = normalizePreview(entry.preview)
+                const updated = formatTimestamp(entry.updatedAt)
+                return h('button', {
+                  key: tid,
+                  type: 'button',
+                  className: 'bt-ext-row',
+                  'data-ext-thread-row': tid,
+                  onClick: () => {
+                    if (typeof actions?.openExternalThread === 'function') actions.openExternalThread(bot.id, tid)
+                    else setViewing(entry)
+                  },
                 },
-              },
-              h('span', { className: 'bt-ext-row-copy' },
-                h('span', { className: 'bt-ext-row-title' }, label),
-                updated ? h('span', { className: 'bt-set-hint' }, updated) : null),
-              h('span', { className: 'bt-ext-row-side' },
-                statusKey
-                  ? h('span', {
-                      className: 'bt-tag',
-                      'data-tone': WARN_STATUS_SET.has(statusKey) ? 'warn' : undefined,
-                    }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey))
-                  : null,
-                h('span', { className: 'bt-ext-row-go' }, t('View chat'), h(ChevronRightIcon))))
-            })),
+                h('span', { className: 'bt-ext-row-copy' },
+                  h('span', { className: 'bt-ext-row-title' },
+                    caller ? h('span', { className: 'bt-ext-row-caller' }, caller) : null,
+                    caller && key ? h('span', { className: 'bt-ext-item-sep', 'aria-hidden': true }, '·') : null,
+                    key ? h(MiddleEllipsis, { text: key, kind: 'id', title: key }) : null),
+                  preview ? h('span', { className: 'bt-ext-row-preview' }, preview) : null,
+                  updated ? h('span', { className: 'bt-set-hint' }, updated) : null),
+                h('span', { className: 'bt-ext-row-side' },
+                  statusKey
+                    ? h('span', {
+                        className: 'bt-tag',
+                        'data-tone': WARN_STATUS_SET.has(statusKey) ? 'warn' : undefined,
+                      }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey))
+                    : null,
+                  h('span', { className: 'bt-ext-row-go' }, t('View chat'), h(ChevronRightIcon))))
+              })),
     viewing
       ? h(ExternalThreadDialog, {
           thread: viewing,
@@ -934,25 +1311,86 @@ export const EXTERNAL_THREADS_CSS = `
 .bt-ext-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border-radius:10px;border:.5px solid var(--bt-line);background:var(--bt-hover);color:inherit;text-align:left;font:inherit;cursor:pointer}
 .bt-ext-row:hover{border-color:var(--bt-line-2)}
 .bt-ext-row-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
-.bt-ext-row-title{font-size:12.5px;line-height:17px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-ext-row-title{display:flex;align-items:baseline;gap:5px;min-width:0;font-size:12.5px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;white-space:nowrap}
+.bt-ext-row-caller{flex:none;font-weight:600}
+.bt-ext-row-preview{font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-ext-row-side{display:inline-flex;align-items:center;gap:6px;flex:none}
 .bt-ext-row-go{display:inline-flex;align-items:center;gap:2px;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
-.bt-head-stack{display:flex;flex-direction:column;align-items:center;gap:6px;align-self:flex-start;max-width:calc(100% - 96px);min-width:0;pointer-events:none;z-index:6}
-.bt-ext-topics{display:flex;align-items:center;gap:6px;padding:8px 18px;border-bottom:.5px solid var(--bt-line);background:color-mix(in srgb,var(--bt-main) 92%,var(--bt-hover));overflow-x:auto;flex:none;pointer-events:auto}
-.bt-ext-topics-float{position:relative;max-width:100%;padding:5px 10px;border:1px solid var(--bt-line);border-radius:999px;background:var(--bt-glass-bg,var(--bt-main));-webkit-backdrop-filter:blur(16px) saturate(180%);backdrop-filter:blur(16px) saturate(180%);box-shadow:var(--bt-glass-shadow,0 4px 14px rgba(0,0,0,.08));pointer-events:auto}
-.bt-ext-topic{appearance:none;border:1px solid var(--bt-line);background:var(--bt-card);color:var(--bt-ink-2);border-radius:999px;padding:4px 10px;font:inherit;font-size:11.5px;line-height:16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
-.bt-ext-topic:hover{border-color:var(--bt-line-2);color:var(--bt-ink)}
-.bt-ext-topic[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main);border-color:var(--bt-ink);font-weight:600}
-.bt-ext-topic-archived{opacity:.78}
-.bt-ext-topic-toggle{background:transparent;border-style:dashed;color:var(--bt-ink-3)}
-.bt-ext-topic-dot{width:6px;height:6px;border-radius:50%;flex:none}
+.bt-ext-chip-sep{flex:none;width:1px;height:16px;background:var(--bt-line);margin:0 4px 0 2px}
+.bt-ext-island-chip{height:26px;margin-right:7px;padding:0 9px;gap:5px;border:0;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bt-ext-island-chip[data-tone="warn"]{background:color-mix(in srgb,var(--bt-star) 16%,transparent);color:var(--bt-warn)}
+.bt-ext-island-chip[data-tone="warn"]:hover{background:color-mix(in srgb,var(--bt-star) 24%,transparent)}
+.bt-ext-island-chip[data-tone="run"]{background:color-mix(in srgb,var(--bt-green) 14%,transparent);color:color-mix(in srgb,var(--bt-green) 80%,var(--bt-ink))}
+.bt-ext-island-chip[data-tone="run"]:hover{background:color-mix(in srgb,var(--bt-green) 22%,transparent)}
+.bt-ext-island-chip[data-tone="idle"]{background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-ext-island-chip[data-tone="idle"]:hover{background:color-mix(in srgb,var(--bt-ink) 9%,transparent);color:var(--bt-ink)}
+.bt-ext-island-chip[aria-expanded="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 36%,transparent)}
+.bt-ext-island-chip-lbl{line-height:18px}
+.bt-ext-chev{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;flex:none;transition:transform .14s ease}
+.bt-ext-chev svg{width:13px;height:13px}
+.bt-ext-island-chip[aria-expanded="true"] .bt-ext-chev,.bt-ext-switcher[aria-expanded="true"] .bt-ext-chev{transform:rotate(180deg)}
+.bt-ext-island-panel .bt-island-panel-body{padding:0;gap:0;max-height:none;overflow:visible}
+.bt-ext-picker{display:flex;flex-direction:column;min-height:0;width:100%}
+.bt-ext-picker-head{display:flex;flex-direction:column;gap:8px;padding:12px 12px 8px;flex:none}
+.bt-ext-picker-search{height:34px;border-radius:9px;background:var(--bt-main)}
+.bt-ext-filters,.bt-ext-callers{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.bt-ext-filter,.bt-ext-caller-pill{appearance:none;width:auto;min-height:0;border:0;border-radius:999px;padding:3px 9px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:18px;font-weight:500;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums;transition:background-color .12s ease,color .12s ease}
+.bt-ext-filter:hover,.bt-ext-caller-pill:hover{color:var(--bt-ink);background:color-mix(in srgb,var(--bt-ink) 9%,transparent)}
+.bt-ext-filter[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main)}
+.bt-ext-caller-pill{background:transparent;padding:2px 8px}
+.bt-ext-caller-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent)}
+.bt-ext-picker-list{flex:1 1 auto;min-height:0;max-height:min(360px,52vh);overflow-y:auto;overscroll-behavior:contain;padding:4px 8px 10px;display:flex;flex-direction:column;gap:12px}
+.bt-ext-picker-empty{padding:24px 12px;font-size:13px;line-height:20px}
+.bt-ext-group{display:flex;flex-direction:column;gap:2px}
+.bt-ext-group-label{padding:4px 10px 2px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-ext-item{appearance:none;border:0;background:transparent;color:inherit;font:inherit;text-align:left;width:100%;padding:8px 10px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;align-items:stretch;gap:3px;box-sizing:border-box;transition:background-color .1s ease}
+.bt-ext-item:hover,.bt-ext-item[data-cursor]{background:var(--bt-hover)}
+.bt-ext-item[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 11%,transparent)}
+.bt-ext-item[data-archived]{opacity:.82}
+.bt-ext-item-main{padding:7px 10px}
+.bt-ext-item-main-label{font-size:13px;line-height:20px;font-weight:600;color:var(--bt-ink)}
+.bt-ext-item-top{display:flex;align-items:center;gap:6px;min-width:0;width:100%}
+.bt-ext-item-caller{flex:none;font-size:13px;line-height:20px;font-weight:600;color:var(--bt-ink)}
+.bt-ext-item-sep{flex:none;color:var(--bt-ink-3)}
+.bt-ext-item-key{flex:1 1 auto;min-width:0;overflow:hidden;font-family:var(--bt-mono);font-size:12px;line-height:20px;color:var(--bt-ink-2)}
+.bt-ext-item-time{flex:none;font-size:12px;line-height:18px;color:var(--bt-ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bt-ext-item-preview{padding-left:13px;font-size:12px;line-height:18px;color:var(--bt-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ext-item-meta{padding-left:13px;display:flex;align-items:center;gap:6px}
+.bt-ext-item-status{font-size:12px;line-height:17px;color:var(--bt-ink-3)}
+.bt-ext-item-status[data-tone="warn"]{color:var(--bt-warn);font-weight:500}
+.bt-ext-item-status[data-tone="run"]{color:color-mix(in srgb,var(--bt-green) 80%,var(--bt-ink));font-weight:500}
+.bt-ext-item-status[data-tone="fail"]{color:var(--bt-danger);font-weight:500}
+.bt-ext-picker mark{background:color-mix(in srgb,var(--bt-star) 32%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.bt-ext-picker-foot{flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-top:.5px solid var(--bt-line);font-size:12px;line-height:18px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--bt-hover) 55%,var(--bt-card))}
+.bt-ext-topic-dot{width:7px;height:7px;border-radius:50%;flex:none}
 .bt-ext-topic-dot-run{background:var(--bt-green)}
 .bt-ext-topic-dot-warn{background:var(--bt-star)}
-.bt-ext-pane-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main);flex:none;min-height:54px;box-sizing:border-box}
-.bt-ext-pane-title-wrap{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
-.bt-ext-pane-titles{min-width:0;flex:1 1 auto}
-.bt-ext-pane-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.bt-ext-pane-title{font-size:14px;line-height:20px;font-weight:650;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-ext-topic-dot-fail{background:var(--bt-danger)}
+.bt-ext-topic-dot-idle{background:var(--bt-ink-3);opacity:.45}
+.bt-ext-back{appearance:none;border:0;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12.5px;line-height:18px;font-weight:500;padding:5px 8px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;flex:none;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
+.bt-ext-back:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-ext-back svg{width:14px;height:14px}
+.bt-ext-switcher{appearance:none;border:1px solid var(--bt-line);background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;line-height:20px;font-weight:500;padding:4px 9px 4px 6px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:min(420px,52vw);box-sizing:border-box;transition:background-color .12s ease,border-color .12s ease}
+.bt-ext-switcher:hover{background:var(--bt-hover);border-color:var(--bt-line-2)}
+.bt-ext-switcher[aria-expanded="true"]{border-color:var(--bt-accent)}
+.bt-ext-switcher-copy{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.bt-ext-switcher-caller{flex:none;font-size:13px;line-height:20px;font-weight:600;color:var(--bt-ink);white-space:nowrap}
+.bt-ext-switcher-key{flex:0 1 auto;min-width:0;overflow:hidden;font-family:var(--bt-mono);font-size:12px;line-height:20px;color:var(--bt-ink-2)}
+.bt-ext-switcher-count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11.5px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.bt-menu.bt-ext-popover{width:min(440px,calc(100vw - 16px));padding:0;overflow:hidden;border-radius:14px}
+.bt-menu.bt-ext-popover .bt-menu-scroll{padding:0;gap:0;overflow:hidden;display:flex;flex-direction:column}
+.bt-menu.bt-ext-popover .bt-ext-filter,.bt-menu.bt-ext-popover .bt-ext-caller-pill,.bt-menu.bt-ext-popover .bt-ui-search-clear{width:auto;min-height:0}
+.bt-menu.bt-ext-popover .bt-ext-filter{padding:3px 9px;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-menu.bt-ext-popover .bt-ext-filter[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main)}
+.bt-menu.bt-ext-popover .bt-ext-caller-pill{padding:2px 8px;border-radius:999px;background:transparent;color:var(--bt-ink-2)}
+.bt-menu.bt-ext-popover .bt-ext-caller-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent)}
+.bt-menu.bt-ext-popover .bt-ext-item{width:100%;flex-direction:column;align-items:stretch;gap:3px;padding:8px 10px;border-radius:10px}
+.bt-menu.bt-ext-popover .bt-ext-item[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 11%,transparent)}
+.bt-menu.bt-ext-popover .bt-ext-item:hover,.bt-menu.bt-ext-popover .bt-ext-item[data-cursor]{background:var(--bt-hover)}
+.bt-menu.bt-ext-popover .bt-ui-search-clear svg{width:12px;height:12px;margin:0}
+.bt-ext-pane-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main);flex:none;min-height:54px;box-sizing:border-box}
+.bt-ext-pane-title-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;flex-wrap:wrap}
+.bt-ext-pane-tags{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
 .bt-ext-pane-log{display:flex;flex-direction:column;gap:10px;padding-top:16px}
 .bt-ext-tool{display:flex;align-items:center;gap:8px;padding:6px 10px;align-self:flex-start}
 .bt-ext-tool .dsb-tool-name{font-weight:600;font-family:var(--bt-mono);font-size:11.5px;color:var(--bt-ink)}

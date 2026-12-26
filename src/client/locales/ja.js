@@ -2034,6 +2034,15 @@ export const JA = {
   "{count} external threads running…": "実行中の外部スレッド {count} 件…",
   "1 pending request": "確認待ちのリクエスト 1 件",
   "{count} pending requests": "確認待ちのリクエスト {count} 件",
+  "External · {count}": "外部 · {count}",
+  "{wait} waiting · {total}": "{wait} 件待ち · {total}",
+  "{running} running · {total}": "{running} 件実行中 · {total}",
+  "Search caller, key, status, or preview…": "呼び出し元・キー・状態・概要を検索…",
+  "All callers": "すべての呼び出し元",
+  "Other sessions": "その他のセッション",
+  "No matching external conversations.": "一致する外部会話がありません。",
+  "{shown} of {total}": "{shown} / {total} 件",
+  "Switch external conversation": "外部会話を切り替え",
 }
 
 export const HOST_ERRORS_JA = [

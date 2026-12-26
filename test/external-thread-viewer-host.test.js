@@ -241,6 +241,38 @@ test('external-threads-list filters by botId, excludes sub sessions, respects in
   assert.deepEqual(withArchived.body.value.threads.map(x => x.threadId), ['thr_root_1', 'thr_archived'])
 })
 
+test('external-threads-list and live projection expose compact preview from session or inbox fallback', async (t) => {
+  const initial = baseState()
+  initial.externalSessions.thr_other_bot.preview = '  Weekly   summary\nfor product sync  '
+  const { rt, callFetch } = setupRuntime(t, { initialState: initial })
+  await rt.load()
+  rt.edgeAdminController = undefined
+
+  rt.coordDb.openExternalRootWork({
+    runId: 'run_preview_1',
+    rootWorkId: 'w_ext_1',
+    botId: 'b1',
+    threadId: 'thr_root_1',
+    logicalAddress: 'ext:thr_root_1',
+    sessionId: 'ses_ext_1',
+    callerId: 'alice',
+    requestId: 'req_preview_1',
+    text: 'Import batch 12 assets from iOS export',
+  })
+
+  const listRes = await callFetch('external-threads-list', {})
+  assert.equal(listRes.status, 200)
+  const byId = Object.fromEntries(listRes.body.value.threads.map(x => [x.threadId, x]))
+  assert.equal(byId.thr_other_bot.preview, 'Weekly summary for product sync')
+  assert.equal(byId.thr_root_1.preview, 'Import batch 12 assets from iOS export')
+
+  const stateRes = await callFetch('state', {})
+  assert.equal(stateRes.status, 200)
+  const liveById = Object.fromEntries((stateRes.body.value.externalThreads ?? []).map(x => [x.threadId, x]))
+  assert.equal(liveById.thr_other_bot?.preview, 'Weekly summary for product sync')
+  assert.equal(liveById.thr_root_1?.preview, 'Import batch 12 assets from iOS export')
+})
+
 test('external-thread-messages reads caller/bot/question items, paginates cleanly, enforces validation, and isolates main-chat cache', async (t) => {
   const sessions = new Map([
     ['b1', makeSessionEvents([

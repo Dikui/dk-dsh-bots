@@ -820,20 +820,26 @@ export function createRtBackend(rt) {
     return st.externalSessions
   }
 
-  const publicThreadView = entry => ({
-    threadId: entry.threadId,
-    botId: entry.botId,
-    callerId: entry.callerId,
-    threadKey: entry.threadKey,
-    role: entry.role ?? 'root',
-    rootWorkId: entry.rootWorkId ?? null,
-    sessionId: entry.sessionId ?? null,
-    sessionEpoch: entry.sessionEpoch ?? 0,
-    logicalAddress: rt.externalAddress?.(entry.threadId) ?? `ext:${entry.threadId}`,
-    createdAt: entry.createdAt ?? 0,
-    updatedAt: entry.updatedAt ?? 0,
-    ...(entry.archivedAt !== undefined ? { archivedAt: entry.archivedAt } : {}),
-  })
+  const compactExternalPreview = raw => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 140)
+
+  const publicThreadView = (entry) => {
+    const preview = compactExternalPreview(entry.preview)
+    return {
+      threadId: entry.threadId,
+      botId: entry.botId,
+      callerId: entry.callerId,
+      threadKey: entry.threadKey,
+      role: entry.role ?? 'root',
+      rootWorkId: entry.rootWorkId ?? null,
+      sessionId: entry.sessionId ?? null,
+      sessionEpoch: entry.sessionEpoch ?? 0,
+      logicalAddress: rt.externalAddress?.(entry.threadId) ?? `ext:${entry.threadId}`,
+      createdAt: entry.createdAt ?? 0,
+      updatedAt: entry.updatedAt ?? 0,
+      ...(entry.archivedAt !== undefined ? { archivedAt: entry.archivedAt } : {}),
+      ...(preview !== '' ? { preview } : {}),
+    }
+  }
 
   async function ensureExternalThread({ threadId, botId, callerId, threadKey = 'default', lease } = {}) {
     await ensureLoaded()
@@ -996,6 +1002,8 @@ export function createRtBackend(rt) {
     }
     entry.rootWorkId = cleanRootWorkId
     entry.updatedAt = Date.now()
+    const preview = compactExternalPreview(text)
+    if (preview !== '') entry.preview = preview
     if (entry.sessionId && rt.externalOwners?.has?.(entry.sessionId)) {
       const owner = rt.externalOwners.get(entry.sessionId)
       if (owner) owner.rootWorkId = cleanRootWorkId

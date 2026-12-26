@@ -1517,10 +1517,10 @@ test('TeamSidebar hides external sub-rows, shows aggregated running line and gen
   })
 })
 
-test('TeamSidebar aggregates waiting/running external threads onto parent BotRow and ExternalTopicBar highlights externalQuestions', async (t) => {
+test('TeamSidebar aggregates waiting/running external threads onto parent BotRow and ExternalThreadsPicker highlights externalQuestions', async (t) => {
   const code = await loadBundle(`
     export { TeamSidebar } from './src/client/sidebar.js'
-    export { ExternalTopicBar } from './src/client/external-threads-viewer.js'
+    export { ExternalThreadsPicker } from './src/client/external-threads-viewer.js'
   `)
   const { React, render, unmount } = makeStatefulReact()
   const mod = evalBundle(code, React)
@@ -1618,13 +1618,13 @@ test('TeamSidebar aggregates waiting/running external threads onto parent BotRow
     assert.ok(!textOf(idleRow).includes('external thread'))
     assert.equal(findAll(idleRow, n => hasClass(n, 'bt-unread-wait')).length, 0)
 
-    // 4. ExternalTopicBar renders amber warn dot for open externalQuestions even when status is 'running'.
-    const barTree = render(React.createElement(mod.ExternalTopicBar, {
+    // 4. ExternalThreadsPicker renders amber warn dot for open externalQuestions even when status is 'running'.
+    const pickerTree = render(React.createElement(mod.ExternalThreadsPicker, {
       bot: waitingRoster.byId.entry_1,
       roster: waitingRoster,
       actions: {},
     }))
-    const qChip = findAll(barTree, n => n.props?.['data-ext-topic'] === 'thr_q1')[0]
+    const qChip = findAll(pickerTree, n => n.props?.['data-ext-topic'] === 'thr_q1')[0]
     assert.ok(qChip)
     assert.equal(findAll(qChip, n => hasClass(n, 'bt-ext-topic-dot-warn')).length, 1)
   })
@@ -1843,14 +1843,25 @@ test('TeamSidebar handles hidden Bot external threads, live work.approvals fallb
       useWork: sel => sel({ approvals: [] }),
     })
     let archTree = await flush(paneEl)
-    const archToggle = findAll(archTree, n => hasClass(n, 'bt-ext-topic-toggle'))[0]
-    assert.equal(archToggle.props['aria-expanded'], true)
+    assert.equal(findAll(archTree, n => hasClass(n, 'bt-ext-topics')).length, 0)
+    const archTrigger = findAll(archTree, n => n.props?.['data-ext-threads-trigger'] !== undefined)[0]
+    assert.ok(archTrigger)
+    archTrigger.props.ref.current = { getBoundingClientRect: () => ({ left: 120, right: 320, top: 12, bottom: 44, width: 200, height: 32 }) }
+    globalThis.window.innerWidth = 1280
+    globalThis.window.innerHeight = 800
+    archTrigger.props.onClick()
+    archTree = await flush(paneEl)
+    const archFilter = findAll(archTree, n => n.props?.['data-ext-filter'] === 'archived')[0]
+    assert.ok(archFilter)
+    assert.equal(archFilter.props['aria-pressed'], true)
     const archChip = findAll(archTree, n => n.props?.['data-ext-topic'] === 'thr_arch')[0]
     assert.ok(archChip)
     assert.equal(archChip.props['aria-pressed'], true)
-    archToggle.props.onClick()
+    const allFilter = findAll(archTree, n => n.props?.['data-ext-filter'] === 'all')[0]
+    assert.ok(allFilter)
+    allFilter.props.onClick()
     archTree = await flush(paneEl)
-    assert.equal(findAll(archTree, n => hasClass(n, 'bt-ext-topic-toggle'))[0].props['aria-expanded'], false)
+    assert.ok(findAll(archTree, n => n.props?.['data-ext-topic'] === 'thr_live')[0])
   })
 })
 
@@ -1976,6 +1987,128 @@ test('ExternalTopicBar, ExternalThreadPane (Dialog/mergeItems), and Overlays del
     assert.ok(mainBtn)
     mainBtn.props.onClick()
     assert.deepEqual(navCalls, [['close'], ['main', 'entry_1']])
+  })
+})
+
+test('HeaderPill uses compact DynamicIsland chip + searchable ExternalThreadsPicker with status/caller filters and keyboard navigation', async (t) => {
+  const code = await loadBundle(`
+    export { HeaderPill } from './src/client/header.js'
+  `)
+  const { React, flush, unmount } = makeStatefulReact()
+  const mod = evalBundle(code, React)
+  t.after(() => unmount())
+
+  const bot = { id: 'entry_1', name: 'Asset Entry', sessionId: 'ses_entry_1', externalAccess: true }
+  const roster = {
+    bots: [bot],
+    byId: { entry_1: bot, ses_entry_1: bot },
+    roomsById: {},
+    exchangeTurns: {},
+    questions: {},
+    externalThreads: [
+      { threadId: 'thr_wait', botId: 'entry_1', callerId: 'alice', callerName: 'alice', threadKey: 'ios-20260101000001', status: 'waiting_approval', preview: 'Import batch 12 assets', updatedAt: 400 },
+      { threadId: 'thr_run', botId: 'entry_1', callerId: 'bob', callerName: 'bob', threadKey: 'mac-aaaa1111-bbbb-2222', status: 'running', preview: 'Verify Figma manifest dimensions', updatedAt: 300 },
+      { threadId: 'thr_done', botId: 'entry_1', callerId: 'alice', callerName: 'alice', threadKey: 'asset-import-demo-20260101', status: 'completed', preview: 'NFT bundle verified', updatedAt: 200 },
+      { threadId: 'thr_arch', botId: 'entry_1', callerId: 'carol', callerName: 'carol', threadKey: 'web-20260101000002', status: 'completed', preview: 'Legacy banner dimensions archived', archivedAt: 150, updatedAt: 100 },
+    ],
+    externalQuestions: {},
+    inbox: { count: 0, items: [] },
+  }
+  const hasClass = (node, cls) => String(node?.props?.className ?? '').split(/\s+/).includes(cls)
+
+  await withDom(async () => {
+    const calls = []
+    const el = React.createElement(mod.HeaderPill, {
+      sessionId: 'ses_entry_1',
+      useRoster: sel => sel(roster),
+      useSessions: sel => sel({ byId: {}, projectionsBySession: {} }),
+      useSessionStatus: sel => sel(new Map()),
+      useSession: sel => sel({}),
+      useActivity: sel => sel({}),
+      useMemoryNews: sel => sel({}),
+      useTurnClock: sel => sel({}),
+      useUi: sel => sel({}),
+      useLive: sel => sel({}),
+      useWork: sel => sel({ rooms: {}, bots: {}, approvals: [] }),
+      useComputer: sel => sel({ asks: {} }),
+      actions: {
+        beginVisit() {},
+        endVisit() {},
+        clearLive() {},
+        openExternalThread: (bid, tid) => calls.push(['openExternalThread', bid, tid]),
+      },
+    })
+
+    // 1. Collapsed idle state: compact DynamicIsland with single chip, no floating horizontal bar, no btGoal transcript shift.
+    let tree = await flush(el)
+    assert.equal(findAll(tree, n => hasClass(n, 'bt-head-stack')).length, 0)
+    assert.equal(findAll(tree, n => hasClass(n, 'bt-ext-topics-float')).length, 0)
+    assert.equal(globalThis.document.body.dataset.btGoal, undefined)
+    const island = findAll(tree, n => hasClass(n, 'bt-island'))[0]
+    assert.ok(island)
+    assert.equal(island.props['data-compact'], true)
+    const trigger = findAll(tree, n => n.props?.['data-ext-threads-trigger'] !== undefined)[0]
+    assert.ok(trigger)
+    assert.equal(trigger.props['data-tone'], 'warn')
+    assert.ok(textOf(trigger).includes('1 waiting · 3'))
+
+    // 2. Click chip to open searchable picker inside DynamicIsland; archived is hidden by default when query is empty.
+    trigger.props.onClick()
+    tree = await flush(el)
+    assert.equal(findAll(tree, n => n.props?.['data-ext-picker'] !== undefined).length, 1)
+    assert.equal(findAll(tree, n => n.props?.['data-ext-topic'] === 'thr_arch').length, 0)
+    assert.equal(findAll(tree, n => n.props?.['data-ext-topic'] === 'thr_wait').length, 1)
+
+    // 3. Search matches caller, threadKey, status, and preview — and includes archived threads when query is non-empty.
+    const getInput = t => findAll(t, n => n.type === 'input' && hasClass(n, 'bt-ui-search-input'))[0]
+    getInput(tree).props.onChange({ target: { value: 'bob' } })
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_run'])
+
+    getInput(tree).props.onChange({ target: { value: 'asset-import' } })
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_done'])
+
+    getInput(tree).props.onChange({ target: { value: 'banner' } })
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_arch'])
+
+    getInput(tree).props.onChange({ target: { value: 'running' } })
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_run'])
+
+    // Clear search and test status & caller filter pills.
+    getInput(tree).props.onChange({ target: { value: '' } })
+    tree = await flush(el)
+    findAll(tree, n => n.props?.['data-ext-filter'] === 'waiting')[0].props.onClick()
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_wait'])
+
+    findAll(tree, n => n.props?.['data-ext-filter'] === 'running')[0].props.onClick()
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_run'])
+
+    findAll(tree, n => n.props?.['data-ext-filter'] === 'archived')[0].props.onClick()
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_arch'])
+
+    findAll(tree, n => n.props?.['data-ext-filter'] === 'all')[0].props.onClick()
+    tree = await flush(el)
+    findAll(tree, n => n.props?.['data-ext-caller'] === 'alice')[0].props.onClick()
+    tree = await flush(el)
+    assert.deepEqual(findAll(tree, n => n.props?.['data-ext-topic'] !== undefined).map(n => n.props['data-ext-topic']), ['thr_wait', 'thr_done'])
+
+    // 4. ArrowDown + Enter opens the highlighted thread and closes the island picker.
+    let prevented = 0
+    getInput(tree).props.onKeyDown({ key: 'ArrowDown', preventDefault: () => { prevented += 1 } })
+    tree = await flush(el)
+    assert.equal(prevented, 1)
+    assert.equal(findAll(tree, n => n.props?.['data-ext-topic'] === 'thr_done')[0].props['data-cursor'], true)
+    getInput(tree).props.onKeyDown({ key: 'Enter', preventDefault: () => { prevented += 1 } })
+    tree = await flush(el)
+    assert.equal(prevented, 2)
+    assert.deepEqual(calls, [['openExternalThread', 'entry_1', 'thr_done']])
+    assert.equal(findAll(tree, n => n.props?.['data-ext-picker'] !== undefined).length, 0)
   })
 })
 

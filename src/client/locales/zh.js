@@ -2329,5 +2329,14 @@ const HOST_ZH = {
   '{count} external threads running…': '{count} 条外部会话运行中…',
   '1 pending request': '1 条待确认请求',
   '{count} pending requests': '{count} 条待确认请求',
+  'External · {count}': '外部 · {count}',
+  '{wait} waiting · {total}': '{wait} 待处理 · {total}',
+  '{running} running · {total}': '{running} 运行中 · {total}',
+  'Search caller, key, status, or preview…': '搜索调用方、key、状态或摘要…',
+  'All callers': '全部成员',
+  'Other sessions': '其他会话',
+  'No matching external conversations.': '没有匹配的外部会话。',
+  '{shown} of {total}': '{shown} / {total} 条',
+  'Switch external conversation': '切换外部会话',
 }
 Object.assign(ZH, HOST_ZH)

@@ -2361,7 +2361,16 @@ var init_zh = __esm({
       "1 external thread running…": "1 条外部会话运行中…",
       "{count} external threads running…": "{count} 条外部会话运行中…",
       "1 pending request": "1 条待确认请求",
-      "{count} pending requests": "{count} 条待确认请求"
+      "{count} pending requests": "{count} 条待确认请求",
+      "External · {count}": "外部 · {count}",
+      "{wait} waiting · {total}": "{wait} 待处理 · {total}",
+      "{running} running · {total}": "{running} 运行中 · {total}",
+      "Search caller, key, status, or preview…": "搜索调用方、key、状态或摘要…",
+      "All callers": "全部成员",
+      "Other sessions": "其他会话",
+      "No matching external conversations.": "没有匹配的外部会话。",
+      "{shown} of {total}": "{shown} / {total} 条",
+      "Switch external conversation": "切换外部会话"
     };
     Object.assign(ZH, HOST_ZH);
   }
@@ -4516,7 +4525,16 @@ var init_ja = __esm({
       "1 external thread running…": "実行中の外部スレッド 1 件…",
       "{count} external threads running…": "実行中の外部スレッド {count} 件…",
       "1 pending request": "確認待ちのリクエスト 1 件",
-      "{count} pending requests": "確認待ちのリクエスト {count} 件"
+      "{count} pending requests": "確認待ちのリクエスト {count} 件",
+      "External · {count}": "外部 · {count}",
+      "{wait} waiting · {total}": "{wait} 件待ち · {total}",
+      "{running} running · {total}": "{running} 件実行中 · {total}",
+      "Search caller, key, status, or preview…": "呼び出し元・キー・状態・概要を検索…",
+      "All callers": "すべての呼び出し元",
+      "Other sessions": "その他のセッション",
+      "No matching external conversations.": "一致する外部会話がありません。",
+      "{shown} of {total}": "{shown} / {total} 件",
+      "Switch external conversation": "外部会話を切り替え"
     };
     HOST_ERRORS_JA = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "作業ディレクトリがこの Bot の許可範囲外です：$1"],
@@ -7336,7 +7354,16 @@ var init_ko = __esm({
       "1 external thread running…": "실행 중인 외부 스레드 1개…",
       "{count} external threads running…": "실행 중인 외부 스레드 {count}개…",
       "1 pending request": "확인 대기 중인 요청 1건",
-      "{count} pending requests": "확인 대기 중인 요청 {count}건"
+      "{count} pending requests": "확인 대기 중인 요청 {count}건",
+      "External · {count}": "외부 · {count}",
+      "{wait} waiting · {total}": "{wait} 대기 · {total}",
+      "{running} running · {total}": "{running} 실행 중 · {total}",
+      "Search caller, key, status, or preview…": "호출자, 키, 상태 또는 요약 검색…",
+      "All callers": "모든 호출자",
+      "Other sessions": "기타 세션",
+      "No matching external conversations.": "일치하는 외부 대화가 없습니다.",
+      "{shown} of {total}": "{shown} / {total}",
+      "Switch external conversation": "외부 대화 전환"
     };
     HOST_ERRORS_KO = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "작업 폴더가 이 Bot에 허용된 범위를 벗어납니다: $1"],
@@ -10157,7 +10184,16 @@ var init_es = __esm({
       "1 external thread running…": "1 hilo externo en ejecución…",
       "{count} external threads running…": "{count} hilos externos en ejecución…",
       "1 pending request": "1 solicitud pendiente",
-      "{count} pending requests": "{count} solicitudes pendientes"
+      "{count} pending requests": "{count} solicitudes pendientes",
+      "External · {count}": "Externas · {count}",
+      "{wait} waiting · {total}": "{wait} en espera · {total}",
+      "{running} running · {total}": "{running} en curso · {total}",
+      "Search caller, key, status, or preview…": "Buscar solicitante, clave, estado o resumen…",
+      "All callers": "Todos",
+      "Other sessions": "Otras sesiones",
+      "No matching external conversations.": "No hay conversaciones externas coincidentes.",
+      "{shown} of {total}": "{shown} de {total}",
+      "Switch external conversation": "Cambiar conversación externa"
     };
     HOST_ERRORS_ES = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "El directorio de trabajo está fuera de las carpetas permitidas para este Bot: $1"],
@@ -12934,7 +12970,16 @@ var init_fr = __esm({
       "1 external thread running…": "1 fil externe en cours…",
       "{count} external threads running…": "{count} fils externes en cours…",
       "1 pending request": "1 demande en attente",
-      "{count} pending requests": "{count} demandes en attente"
+      "{count} pending requests": "{count} demandes en attente",
+      "External · {count}": "Externes · {count}",
+      "{wait} waiting · {total}": "{wait} en attente · {total}",
+      "{running} running · {total}": "{running} en cours · {total}",
+      "Search caller, key, status, or preview…": "Rechercher appelant, clé, statut ou aperçu…",
+      "All callers": "Tous",
+      "Other sessions": "Autres sessions",
+      "No matching external conversations.": "Aucune conversation externe correspondante.",
+      "{shown} of {total}": "{shown} sur {total}",
+      "Switch external conversation": "Changer de conversation externe"
     };
     HOST_ERRORS_FR = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Le répertoire de travail est hors des dossiers autorisés pour ce Bot : $1"],
@@ -15754,7 +15799,16 @@ var init_de = __esm({
       "1 external thread running…": "1 externer Thread läuft…",
       "{count} external threads running…": "{count} externe Threads laufen…",
       "1 pending request": "1 ausstehende Anfrage",
-      "{count} pending requests": "{count} ausstehende Anfragen"
+      "{count} pending requests": "{count} ausstehende Anfragen",
+      "External · {count}": "Extern · {count}",
+      "{wait} waiting · {total}": "{wait} wartend · {total}",
+      "{running} running · {total}": "{running} aktiv · {total}",
+      "Search caller, key, status, or preview…": "Aufrufer, Schlüssel, Status oder Vorschau suchen…",
+      "All callers": "Alle Aufrufer",
+      "Other sessions": "Weitere Sitzungen",
+      "No matching external conversations.": "Keine passenden externen Unterhaltungen.",
+      "{shown} of {total}": "{shown} von {total}",
+      "Switch external conversation": "Externe Unterhaltung wechseln"
     };
     HOST_ERRORS_DE = [
       [/^Worker directory is outside this Bot's allowed folders: (.+)$/, "Das Arbeitsverzeichnis liegt außerhalb der für diesen Bot zugelassenen Ordner: $1"],
@@ -34535,12 +34589,13 @@ function StatusAlert({ error = "", notice = "", className = "" }) {
 function EmptyState({ children, className = "" }) {
   return (0, import_react8.createElement)("div", { className: className ? `bt-empty ${className}` : "bt-empty" }, children);
 }
-function SearchInput({ value, onChange, placeholder = "", label = "", className = "", autoFocus = false }) {
+function SearchInput({ value, onChange, placeholder = "", label = "", className = "", autoFocus = false, onKeyDown = void 0, inputRef = void 0 }) {
   return (0, import_react8.createElement)(
     "div",
     { className: className ? `bt-ui-search ${className}` : "bt-ui-search" },
     (0, import_react8.createElement)("span", { className: "bt-ui-search-ico", "aria-hidden": true }, (0, import_react8.createElement)(SearchIcon)),
     (0, import_react8.createElement)("input", {
+      ref: inputRef,
       type: "search",
       className: "bt-ui-search-input",
       value,
@@ -34548,7 +34603,8 @@ function SearchInput({ value, onChange, placeholder = "", label = "", className 
       "aria-label": label || placeholder || t("Search"),
       autoFocus,
       spellCheck: false,
-      onChange: (event) => onChange(event.target.value)
+      onChange: (event) => onChange(event.target.value),
+      onKeyDown
     }),
     value ? (0, import_react8.createElement)("button", {
       type: "button",
@@ -35662,6 +35718,7 @@ function IslandDismiss({ island, close }) {
 }
 function DynamicIsland({
   pill,
+  topAction = null,
   pods = [],
   compactBadge = null,
   hoverReveal = false,
@@ -35678,7 +35735,7 @@ function DynamicIsland({
   const visiblePods = pods.filter((entry) => entry && entry.node !== null && entry.node !== void 0);
   const hasPods = visiblePods.length > 0;
   const anyOpen = expanded || visiblePods.some((entry) => entry.open === true);
-  const compact = hoverReveal && hasPods && !anyOpen && !hovered;
+  const compact = hoverReveal && hasPods && !anyOpen && !hovered || Boolean(topAction) && !hasPods && !anyOpen;
   const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey;
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE });
   (0, import_react11.useEffect)(() => () => {
@@ -35702,7 +35759,7 @@ function DynamicIsland({
     }, 180);
   } : void 0;
   const canDismiss = (anyOpen || dismissible) && typeof onClose === "function";
-  const hasTop = pill !== null && pill !== void 0 || Boolean(compact && compactBadge);
+  const hasTop = pill !== null && pill !== void 0 || Boolean(topAction) || Boolean(compact && compactBadge);
   return (0, import_react11.createElement)(
     "div",
     {
@@ -35716,7 +35773,7 @@ function DynamicIsland({
       ...dataAttrs
     },
     canDismiss ? (0, import_react11.createElement)(IslandDismiss, { island, close: onClose }) : null,
-    hasTop ? (0, import_react11.createElement)("div", { className: "bt-island-top" }, pill, compact ? compactBadge : null) : null,
+    hasTop ? (0, import_react11.createElement)("div", { className: "bt-island-top" }, pill, topAction, compact ? compactBadge : null) : null,
     compact || !hasPods ? null : (0, import_react11.createElement)(
       "div",
       { className: "bt-goal-pod" },
@@ -61221,78 +61278,426 @@ function summarizeBotExternalThreads(botId, { roster, extIndex = null, approvalT
 var POLL_INTERVAL_MS = 3e3;
 var PAGE_LIMIT = 50;
 var useEmptyWork = (selector) => selector({ approvals: [] });
-function ExternalTopicBar({ bot, roster, activeThreadId = null, showArchived = false, onToggleArchived, actions, useWork, compact = false }) {
-  const [localShowArchived, setLocalShowArchived] = (0, import_react49.useState)(false);
-  const archOpen = typeof onToggleArchived === "function" ? showArchived : localShowArchived;
-  const toggleArch = () => {
-    if (typeof onToggleArchived === "function") onToggleArchived();
-    else setLocalShowArchived((v) => !v);
-  };
+var normalizePreview = (raw) => String(raw ?? "").replace(/\s+/g, " ").trim();
+var queryTermsOf = (query) => [...new Set(String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean))];
+function highlightMatch(text, terms) {
+  const source = String(text ?? "");
+  if (!terms || terms.length === 0) return source;
+  const pattern = new RegExp(`(${terms.map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "giu");
+  const parts = source.split(pattern);
+  if (parts.length === 1) return source;
+  return parts.map((part, idx) => idx % 2 === 1 ? (0, import_react49.createElement)("mark", { key: idx }, part) : part);
+}
+function renderKeyEllipsis(raw, terms) {
+  const text = String(raw ?? "");
+  if (!terms || terms.length === 0) return (0, import_react49.createElement)(MiddleEllipsis, { text, kind: "id", title: text });
+  const { head, tail } = splitMiddleEllipsis(text, { kind: "id" });
+  if (tail === "") return (0, import_react49.createElement)("span", { className: "bt-mid-ellipsis", title: text }, highlightMatch(text, terms));
+  return (0, import_react49.createElement)(
+    "span",
+    { className: "bt-mid-ellipsis", title: text },
+    (0, import_react49.createElement)("span", { className: "bt-mid-head" }, highlightMatch(head, terms)),
+    (0, import_react49.createElement)("span", { className: "bt-mid-tail" }, highlightMatch(tail, terms))
+  );
+}
+function buildExternalThreadEntries(botId, { roster, approvals = null, extIndex = null } = {}) {
+  const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : [];
+  const entries3 = [];
+  let activeTotal = 0;
+  let waitCount = 0;
+  let runCount = 0;
+  let archivedCount = 0;
+  if (!botId) {
+    return { entries: entries3, total: 0, activeTotal: 0, waitCount: 0, runCount: 0, archivedCount: 0, callers: [] };
+  }
+  for (const tr3 of list) {
+    if (!tr3 || tr3.botId !== botId) continue;
+    const threadId = typeof tr3.threadId === "string" ? tr3.threadId.trim() : "";
+    if (!threadId) continue;
+    const archived = tr3.archivedAt != null;
+    const waiting = !archived && isExternalThreadWaiting(tr3, { roster, botId, approvals, extIndex });
+    const running = !archived && !waiting && isActiveExternalStatus(tr3.status);
+    const statusKey = String(tr3.status ?? "").trim();
+    const failed = !archived && !waiting && !running && statusKey === "failed";
+    const callerId = String(tr3.callerId ?? "").trim();
+    const caller = String(tr3.callerName || tr3.callerId || "").trim();
+    const key = String(tr3.threadKey || threadId).trim();
+    const statusLabel2 = archived ? t("Archived") : statusKey ? t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey) : "";
+    const preview = normalizePreview(tr3.preview || roster?.externalQuestions?.[threadId]?.question || "");
+    const updatedAt = Number.isFinite(tr3.updatedAt) ? tr3.updatedAt : 0;
+    if (archived) {
+      archivedCount += 1;
+    } else {
+      activeTotal += 1;
+      if (waiting) waitCount += 1;
+      else if (running) runCount += 1;
+    }
+    entries3.push({
+      thread: tr3,
+      threadId,
+      caller,
+      callerId,
+      key,
+      statusKey,
+      statusLabel: statusLabel2,
+      preview,
+      updatedAt,
+      archived,
+      waiting,
+      running,
+      failed
+    });
+  }
+  const rankOf = (entry) => entry.archived ? 3 : entry.waiting ? 0 : entry.running ? 1 : 2;
+  entries3.sort((a, b2) => {
+    const diff = rankOf(a) - rankOf(b2);
+    if (diff !== 0) return diff;
+    if (b2.updatedAt !== a.updatedAt) return b2.updatedAt - a.updatedAt;
+    return a.threadId < b2.threadId ? -1 : a.threadId > b2.threadId ? 1 : 0;
+  });
+  const callers = [];
+  const seenCallers = /* @__PURE__ */ new Set();
+  for (const entry of entries3) {
+    if (!entry.caller || seenCallers.has(entry.caller)) continue;
+    seenCallers.add(entry.caller);
+    callers.push(entry.caller);
+  }
+  return { entries: entries3, total: entries3.length, activeTotal, waitCount, runCount, archivedCount, callers };
+}
+function filterExternalThreadEntries(entries3, { query = "", statusFilter = "all", callerFilter = "all" } = {}) {
+  const list = Array.isArray(entries3) ? entries3 : [];
+  const terms = queryTermsOf(query);
+  return list.filter((entry) => {
+    if (statusFilter === "waiting") {
+      if (entry.archived || !entry.waiting) return false;
+    } else if (statusFilter === "running") {
+      if (entry.archived || !entry.running) return false;
+    } else if (statusFilter === "archived") {
+      if (!entry.archived) return false;
+    } else if (terms.length === 0 && entry.archived) {
+      return false;
+    }
+    if (callerFilter && callerFilter !== "all" && entry.caller !== callerFilter) return false;
+    if (terms.length > 0) {
+      const hay = [
+        entry.caller,
+        entry.callerId,
+        entry.key,
+        entry.threadId,
+        entry.statusLabel,
+        entry.statusKey,
+        entry.preview
+      ].join(" ").toLowerCase();
+      if (!terms.every((term) => hay.includes(term))) return false;
+    }
+    return true;
+  });
+}
+var dotClassOf = (entry) => entry.archived ? "bt-ext-topic-dot bt-ext-topic-dot-idle" : entry.waiting ? "bt-ext-topic-dot bt-ext-topic-dot-warn" : entry.running ? "bt-ext-topic-dot bt-ext-topic-dot-run" : entry.failed ? "bt-ext-topic-dot bt-ext-topic-dot-fail" : "bt-ext-topic-dot bt-ext-topic-dot-idle";
+function ExternalThreadsPicker({
+  bot,
+  roster,
+  activeThreadId = null,
+  actions,
+  useWork,
+  onClose = null,
+  initialFilter = null,
+  showMainLink = false
+}) {
   const useReadWork = useWork ?? useEmptyWork;
   const approvals = useReadWork((w) => w?.approvals);
   const extIndex = useExtensionRequestIndex(roster);
-  const botThreads = (0, import_react49.useMemo)(() => {
-    const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : [];
-    return list.filter((tr3) => tr3 && tr3.botId === bot?.id);
-  }, [roster?.externalThreads, bot?.id]);
-  if (!bot || botThreads.length === 0) return null;
-  const activeThreads = [];
-  const archivedThreads = [];
-  for (const tr3 of botThreads) {
-    if (tr3.archivedAt != null) archivedThreads.push(tr3);
-    else activeThreads.push(tr3);
-  }
-  const isWaiting = (tr3) => isExternalThreadWaiting(tr3, { roster, botId: bot.id, approvals, extIndex });
-  activeThreads.sort((a, b2) => {
-    const aw = isWaiting(a) ? 0 : isActiveExternalStatus(a.status) ? 1 : 2;
-    const bw = isWaiting(b2) ? 0 : isActiveExternalStatus(b2.status) ? 1 : 2;
-    if (aw !== bw) return aw - bw;
-    return (b2.updatedAt ?? 0) - (a.updatedAt ?? 0);
-  });
-  const renderChip = (tr3, archived = false) => {
-    const waiting = !archived && isWaiting(tr3);
-    const running = !archived && !waiting && isActiveExternalStatus(tr3.status);
-    const label = [tr3.callerName || tr3.callerId, tr3.threadKey || tr3.threadId].filter(Boolean).join(" · ");
-    return (0, import_react49.createElement)(
-      "button",
-      {
-        key: tr3.threadId,
-        type: "button",
-        className: `bt-ext-topic${archived ? " bt-ext-topic-archived" : ""}`,
-        "data-ext-topic": tr3.threadId,
-        "aria-pressed": activeThreadId === tr3.threadId,
-        onClick: () => actions?.openExternalThread?.(bot.id, tr3.threadId)
-      },
-      waiting ? (0, import_react49.createElement)("span", { className: "bt-ext-topic-dot bt-ext-topic-dot-warn", "aria-hidden": true }) : running ? (0, import_react49.createElement)("span", { className: "bt-ext-topic-dot bt-ext-topic-dot-run", "aria-hidden": true }) : null,
-      (0, import_react49.createElement)("span", { className: "bt-ext-topic-label" }, label)
-    );
+  const summary = (0, import_react49.useMemo)(
+    () => buildExternalThreadEntries(bot?.id, { roster, approvals, extIndex }),
+    [bot?.id, roster, approvals, extIndex]
+  );
+  const activeEntry = (0, import_react49.useMemo)(
+    () => activeThreadId ? summary.entries.find((e) => e.threadId === activeThreadId) ?? null : null,
+    [summary.entries, activeThreadId]
+  );
+  const [query, setQuery] = (0, import_react49.useState)("");
+  const [statusFilter, setStatusFilter] = (0, import_react49.useState)(() => initialFilter ?? (activeEntry?.archived ? "archived" : "all"));
+  const [callerFilter, setCallerFilter] = (0, import_react49.useState)("all");
+  const [cursor, setCursor] = (0, import_react49.useState)(0);
+  (0, import_react49.useEffect)(() => {
+    if (activeEntry?.archived) setStatusFilter("archived");
+  }, [activeThreadId, activeEntry?.archived]);
+  const terms = (0, import_react49.useMemo)(() => queryTermsOf(query), [query]);
+  const filtered = (0, import_react49.useMemo)(
+    () => filterExternalThreadEntries(summary.entries, { query, statusFilter, callerFilter }),
+    [summary.entries, query, statusFilter, callerFilter]
+  );
+  const groups = (0, import_react49.useMemo)(() => [
+    { key: "waiting", label: t("Waiting"), items: filtered.filter((e) => !e.archived && e.waiting) },
+    { key: "running", label: t("Running"), items: filtered.filter((e) => !e.archived && e.running) },
+    { key: "other", label: t("Other sessions"), items: filtered.filter((e) => !e.archived && !e.waiting && !e.running) },
+    { key: "archived", label: t("Archived"), items: filtered.filter((e) => e.archived) }
+  ].filter((g) => g.items.length > 0), [filtered]);
+  const flatItems = (0, import_react49.useMemo)(() => groups.flatMap((g) => g.items), [groups]);
+  const clampedCursor = flatItems.length > 0 ? Math.min(cursor, flatItems.length - 1) : 0;
+  if (!bot || summary.entries.length === 0) return null;
+  const openEntry = (entry) => {
+    actions?.openExternalThread?.(bot.id, entry.threadId);
+    onClose?.();
   };
+  const openMain = () => {
+    actions?.closeExternalThread?.();
+    actions?.openSession?.(bot.id);
+    onClose?.();
+  };
+  const onSearchKeyDown = (event) => {
+    if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
+    if (event.key === "ArrowDown" && flatItems.length > 0) {
+      event.preventDefault();
+      setCursor((clampedCursor + 1) % flatItems.length);
+    } else if (event.key === "ArrowUp" && flatItems.length > 0) {
+      event.preventDefault();
+      setCursor((clampedCursor - 1 + flatItems.length) % flatItems.length);
+    } else if (event.key === "Enter" && flatItems[clampedCursor]) {
+      event.preventDefault();
+      openEntry(flatItems[clampedCursor]);
+    }
+  };
+  const filterPills = [
+    { id: "all", label: t("All"), count: summary.activeTotal, show: true },
+    { id: "waiting", label: t("Waiting"), count: summary.waitCount, show: summary.waitCount > 0 || statusFilter === "waiting" },
+    { id: "running", label: t("Running"), count: summary.runCount, show: summary.runCount > 0 || statusFilter === "running" },
+    { id: "archived", label: t("Archived"), count: summary.archivedCount, show: summary.archivedCount > 0 || statusFilter === "archived" }
+  ].filter((pill) => pill.show);
+  let renderIndex = 0;
   return (0, import_react49.createElement)(
     "div",
-    {
-      className: `bt-ext-topics${compact ? " bt-ext-topics-float" : ""}`,
-      role: "navigation",
-      "aria-label": t("External conversations")
-    },
-    (0, import_react49.createElement)("button", {
-      type: "button",
-      className: "bt-ext-topic",
-      "data-ext-topic": "main",
-      "aria-pressed": activeThreadId === null,
-      onClick: () => {
-        actions?.closeExternalThread?.();
-        actions?.openSession?.(bot.id);
-      }
-    }, t("Main chat")),
-    activeThreads.map((tr3) => renderChip(tr3, false)),
-    archOpen ? archivedThreads.map((tr3) => renderChip(tr3, true)) : null,
-    archivedThreads.length > 0 ? (0, import_react49.createElement)("button", {
-      type: "button",
-      className: "bt-ext-topic bt-ext-topic-toggle",
-      "aria-expanded": archOpen,
-      onClick: toggleArch
-    }, `${t("Archived")} (${archivedThreads.length}) ${archOpen ? "▴" : "▾"}`) : null
+    { className: "bt-ext-picker", "data-ext-picker": "" },
+    (0, import_react49.createElement)(
+      "div",
+      { className: "bt-ext-picker-head" },
+      (0, import_react49.createElement)(SearchInput, {
+        value: query,
+        onChange: (value) => {
+          setQuery(value);
+          setCursor(0);
+        },
+        onKeyDown: onSearchKeyDown,
+        placeholder: t("Search caller, key, status, or preview…"),
+        label: t("External conversations"),
+        className: "bt-ext-picker-search",
+        autoFocus: true
+      }),
+      (0, import_react49.createElement)(
+        "div",
+        { className: "bt-ext-filters", role: "group", "aria-label": t("External conversations") },
+        filterPills.map((pill) => (0, import_react49.createElement)("button", {
+          key: pill.id,
+          type: "button",
+          className: "bt-ext-filter",
+          "data-ext-filter": pill.id,
+          "aria-pressed": statusFilter === pill.id,
+          onClick: () => {
+            setStatusFilter(pill.id);
+            setCursor(0);
+          }
+        }, `${pill.label} ${pill.count}`))
+      ),
+      summary.callers.length > 1 ? (0, import_react49.createElement)(
+        "div",
+        { className: "bt-ext-callers", role: "group", "aria-label": t("All callers") },
+        (0, import_react49.createElement)("button", {
+          type: "button",
+          className: "bt-ext-caller-pill",
+          "data-ext-caller": "all",
+          "aria-pressed": callerFilter === "all",
+          onClick: () => {
+            setCallerFilter("all");
+            setCursor(0);
+          }
+        }, t("All callers")),
+        summary.callers.map((caller) => (0, import_react49.createElement)("button", {
+          key: caller,
+          type: "button",
+          className: "bt-ext-caller-pill",
+          "data-ext-caller": caller,
+          "aria-pressed": callerFilter === caller,
+          onClick: () => {
+            setCallerFilter((prev) => prev === caller ? "all" : caller);
+            setCursor(0);
+          }
+        }, caller))
+      ) : null
+    ),
+    (0, import_react49.createElement)(
+      "div",
+      { className: "bt-ext-picker-list" },
+      showMainLink ? (0, import_react49.createElement)(
+        "button",
+        {
+          type: "button",
+          className: "bt-ext-item bt-ext-item-main",
+          "data-ext-topic": "main",
+          "aria-pressed": activeThreadId === null,
+          onClick: openMain
+        },
+        (0, import_react49.createElement)("span", { className: "bt-ext-item-main-label" }, t("Main chat"))
+      ) : null,
+      groups.length === 0 ? (0, import_react49.createElement)(EmptyState, { className: "bt-ext-picker-empty" }, t("No matching external conversations.")) : groups.map((group) => (0, import_react49.createElement)(
+        "div",
+        { key: group.key, className: "bt-ext-group" },
+        groups.length >= 2 ? (0, import_react49.createElement)("div", { className: "bt-ext-group-label" }, `${group.label} · ${group.items.length}`) : null,
+        group.items.map((entry) => {
+          const idx = renderIndex++;
+          const stamp2 = formatTimestamp(entry.updatedAt);
+          const statusTone = entry.waiting ? "warn" : entry.running ? "run" : entry.failed ? "fail" : void 0;
+          return (0, import_react49.createElement)(
+            "button",
+            {
+              key: entry.threadId,
+              type: "button",
+              className: "bt-ext-item",
+              "data-ext-topic": entry.threadId,
+              "aria-pressed": activeThreadId === entry.threadId,
+              "data-cursor": idx === clampedCursor || void 0,
+              "data-archived": entry.archived || void 0,
+              onClick: () => openEntry(entry)
+            },
+            (0, import_react49.createElement)(
+              "span",
+              { className: "bt-ext-item-top" },
+              (0, import_react49.createElement)("span", { className: dotClassOf(entry), "aria-hidden": true }),
+              entry.caller ? (0, import_react49.createElement)("span", { className: "bt-ext-item-caller" }, highlightMatch(entry.caller, terms)) : null,
+              entry.caller ? (0, import_react49.createElement)("span", { className: "bt-ext-item-sep", "aria-hidden": true }, "·") : null,
+              (0, import_react49.createElement)("span", { className: "bt-ext-item-key" }, renderKeyEllipsis(entry.key, terms)),
+              stamp2 ? (0, import_react49.createElement)("span", { className: "bt-ext-item-time" }, stamp2) : null
+            ),
+            entry.preview ? (0, import_react49.createElement)("span", { className: "bt-ext-item-preview" }, highlightMatch(entry.preview, terms)) : null,
+            entry.statusLabel ? (0, import_react49.createElement)(
+              "span",
+              { className: "bt-ext-item-meta" },
+              (0, import_react49.createElement)("span", { className: "bt-ext-item-status", "data-tone": statusTone }, highlightMatch(entry.statusLabel, terms))
+            ) : null
+          );
+        })
+      ))
+    ),
+    (0, import_react49.createElement)(
+      "div",
+      { className: "bt-ext-picker-foot" },
+      (0, import_react49.createElement)("span", null, t("{shown} of {total}", { shown: filtered.length, total: summary.total }))
+    )
   );
+}
+function ExternalThreadsIslandChip({ bot, roster, open = false, onToggle, useWork }) {
+  const useReadWork = useWork ?? useEmptyWork;
+  const approvals = useReadWork((w) => w?.approvals);
+  const extIndex = useExtensionRequestIndex(roster);
+  const summary = (0, import_react49.useMemo)(
+    () => buildExternalThreadEntries(bot?.id, { roster, approvals, extIndex }),
+    [bot?.id, roster, approvals, extIndex]
+  );
+  if (!bot || summary.total === 0) return null;
+  const displayTotal = summary.activeTotal > 0 ? summary.activeTotal : summary.archivedCount;
+  const tone = summary.waitCount > 0 ? "warn" : summary.runCount > 0 ? "run" : "idle";
+  const label = summary.waitCount > 0 ? t("{wait} waiting · {total}", { wait: summary.waitCount, total: displayTotal }) : summary.runCount > 0 ? t("{running} running · {total}", { running: summary.runCount, total: displayTotal }) : t("External · {count}", { count: displayTotal });
+  return (0, import_react49.createElement)(
+    import_react49.Fragment,
+    null,
+    (0, import_react49.createElement)("span", { className: "bt-ext-chip-sep", "aria-hidden": true }),
+    (0, import_react49.createElement)(
+      "button",
+      {
+        type: "button",
+        className: "bt-island-chip bt-ext-island-chip",
+        "data-ext-threads-trigger": "",
+        "data-tone": tone,
+        "aria-expanded": open,
+        "aria-label": `${t("External conversations")}: ${label}`,
+        onClick: onToggle
+      },
+      tone === "warn" || tone === "run" ? (0, import_react49.createElement)("span", { className: "bt-island-chip-dot", "aria-hidden": true }) : null,
+      (0, import_react49.createElement)("span", { className: "bt-ext-island-chip-lbl" }, label),
+      (0, import_react49.createElement)("span", { className: "bt-ext-chev", "aria-hidden": true }, (0, import_react49.createElement)(ChevronDownIcon))
+    )
+  );
+}
+function ExternalThreadsIslandPanel({ bot, roster, actions, useWork, onClose }) {
+  return (0, import_react49.createElement)(
+    IslandPanel,
+    {
+      label: t("External conversations"),
+      className: "bt-ext-island-panel"
+    },
+    (0, import_react49.createElement)(ExternalThreadsPicker, {
+      bot,
+      roster,
+      activeThreadId: null,
+      actions,
+      useWork,
+      onClose
+    })
+  );
+}
+function ExternalThreadSwitcher({ bot, roster, activeThreadId = null, actions, useWork }) {
+  const useReadWork = useWork ?? useEmptyWork;
+  const approvals = useReadWork((w) => w?.approvals);
+  const extIndex = useExtensionRequestIndex(roster);
+  const menu = useAnchoredMenu(420, "left");
+  const summary = (0, import_react49.useMemo)(
+    () => buildExternalThreadEntries(bot?.id, { roster, approvals, extIndex }),
+    [bot?.id, roster, approvals, extIndex]
+  );
+  if (!bot || summary.total === 0) return null;
+  const activeEntry = activeThreadId ? summary.entries.find((e) => e.threadId === activeThreadId) ?? null : null;
+  const displayTotal = summary.activeTotal > 0 ? summary.activeTotal : summary.archivedCount;
+  const summaryDot = summary.waitCount > 0 ? "bt-ext-topic-dot bt-ext-topic-dot-warn" : summary.runCount > 0 ? "bt-ext-topic-dot bt-ext-topic-dot-run" : null;
+  return (0, import_react49.createElement)(
+    import_react49.Fragment,
+    null,
+    (0, import_react49.createElement)(
+      "button",
+      {
+        ref: menu.button,
+        type: "button",
+        className: "bt-ext-switcher",
+        "data-ext-threads-trigger": "",
+        "aria-haspopup": "true",
+        "aria-expanded": menu.isOpen,
+        "aria-label": t("Switch external conversation"),
+        onClick: () => menu.isOpen ? menu.close() : menu.open()
+      },
+      (0, import_react49.createElement)(BotAvatar, { bot, size: 22, badge: false, live: false }),
+      activeEntry ? (0, import_react49.createElement)("span", { className: dotClassOf(activeEntry), "aria-hidden": true }) : summaryDot ? (0, import_react49.createElement)("span", { className: summaryDot, "aria-hidden": true }) : null,
+      activeEntry ? (0, import_react49.createElement)(
+        "span",
+        { className: "bt-ext-switcher-copy" },
+        activeEntry.caller ? (0, import_react49.createElement)("span", { className: "bt-ext-switcher-caller" }, activeEntry.caller) : null,
+        activeEntry.caller ? (0, import_react49.createElement)("span", { className: "bt-ext-item-sep", "aria-hidden": true }, "·") : null,
+        (0, import_react49.createElement)("span", { className: "bt-ext-switcher-key" }, (0, import_react49.createElement)(MiddleEllipsis, { text: activeEntry.key, kind: "id", title: activeEntry.key }))
+      ) : (0, import_react49.createElement)("span", { className: "bt-ext-switcher-caller" }, t("External · {count}", { count: displayTotal })),
+      summary.total > 1 ? (0, import_react49.createElement)("span", { className: "bt-ext-switcher-count" }, String(displayTotal)) : null,
+      (0, import_react49.createElement)("span", { className: "bt-ext-chev", "aria-hidden": true }, (0, import_react49.createElement)(ChevronDownIcon))
+    ),
+    menu.shownPlace ? (0, import_react49.createElement)(
+      PopoverMenu,
+      {
+        menuRef: menu.menu,
+        place: menu.shownPlace,
+        leaving: menu.leaving,
+        label: t("External conversations"),
+        role: "region",
+        className: "bt-ext-popover"
+      },
+      (0, import_react49.createElement)(ExternalThreadsPicker, {
+        bot,
+        roster,
+        activeThreadId,
+        actions,
+        useWork,
+        showMainLink: true,
+        onClose: menu.close
+      })
+    ) : null
+  );
+}
+function ExternalTopicBar({ bot, roster, activeThreadId = null, actions, useWork }) {
+  return (0, import_react49.createElement)(ExternalThreadSwitcher, { bot, roster, activeThreadId, actions, useWork });
 }
 function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster, actions, useWork, readOnly = false }) {
   const threadMeta = (0, import_react49.useMemo)(() => {
@@ -61308,7 +61713,6 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
   const [loadingOlder, setLoadingOlder] = (0, import_react49.useState)(false);
   const [refreshing, setRefreshing] = (0, import_react49.useState)(false);
   const [error, setError] = (0, import_react49.useState)("");
-  const [showArchived, setShowArchived] = (0, import_react49.useState)(() => threadMeta?.archivedAt != null);
   const reqSeq = (0, import_react49.useRef)(0);
   const cursorRef = (0, import_react49.useRef)(null);
   cursorRef.current = cursor;
@@ -61501,21 +61905,32 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
         (0, import_react49.createElement)(
           "div",
           { className: "bt-ext-pane-title-wrap" },
-          (0, import_react49.createElement)(BotAvatar, { bot, size: 28, badge: false, live: false }),
+          (0, import_react49.createElement)("button", {
+            type: "button",
+            className: "bt-ext-back",
+            "data-ext-topic": "main",
+            onClick: () => {
+              actions?.closeExternalThread?.();
+              actions?.openSession?.(bot.id);
+            }
+          }, (0, import_react49.createElement)(ChevronLeftIcon), (0, import_react49.createElement)("span", null, t("Main chat"))),
+          (0, import_react49.createElement)(ExternalThreadSwitcher, {
+            bot,
+            roster,
+            activeThreadId: threadId,
+            actions,
+            useWork
+          }),
           (0, import_react49.createElement)(
             "div",
-            { className: "bt-ext-pane-titles" },
-            (0, import_react49.createElement)(
-              "div",
-              { className: "bt-ext-pane-title-row" },
-              (0, import_react49.createElement)("span", { className: "bt-ext-pane-title" }, titleLabel),
-              (0, import_react49.createElement)("span", { className: "bt-tag bt-tag-external" }, t("External")),
-              (0, import_react49.createElement)("span", { className: "bt-tag" }, t("Read-only")),
-              statusKey ? (0, import_react49.createElement)("span", {
-                className: "bt-tag",
-                "data-tone": WARN_STATUS_SET.has(statusKey) ? "warn" : void 0
-              }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey)) : null
-            )
+            { className: "bt-ext-pane-tags" },
+            (0, import_react49.createElement)("span", { className: "bt-tag bt-tag-external" }, t("External")),
+            (0, import_react49.createElement)("span", { className: "bt-tag" }, t("Read-only")),
+            statusKey ? (0, import_react49.createElement)("span", {
+              className: "bt-tag",
+              "data-tone": WARN_STATUS_SET.has(statusKey) ? "warn" : void 0
+            }, t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey)) : null,
+            threadMeta?.archivedAt != null ? (0, import_react49.createElement)("span", { className: "bt-tag" }, t("Archived")) : null
           )
         ),
         (0, import_react49.createElement)(
@@ -61535,15 +61950,6 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
           }, (0, import_react49.createElement)(CloseIcon))
         )
       ),
-      (0, import_react49.createElement)(ExternalTopicBar, {
-        bot,
-        roster,
-        activeThreadId: threadId,
-        showArchived,
-        onToggleArchived: () => setShowArchived((v) => !v),
-        actions,
-        useWork
-      }),
       (0, import_react49.createElement)(
         "div",
         { className: "bt-dialog-log bt-ext-pane-log", "data-ext-thread-messages": "" },
@@ -61976,6 +62382,7 @@ function ExternalThreadDialog({ thread, botName, actions, onClose }) {
 }
 function BotExternalThreadsSection({ bot, actions, isMainBot }) {
   const [threads, setThreads] = (0, import_react49.useState)([]);
+  const [query, setQuery] = (0, import_react49.useState)("");
   const [loading, setLoading] = (0, import_react49.useState)(false);
   const [error, setError] = (0, import_react49.useState)("");
   const [viewing, setViewing] = (0, import_react49.useState)(null);
@@ -62005,10 +62412,27 @@ function BotExternalThreadsSection({ bot, actions, isMainBot }) {
   }, [canList, bot?.id, actions]);
   (0, import_react49.useEffect)(() => {
     setViewing(null);
+    setQuery("");
     void loadThreads();
   }, [bot?.id, bot?.externalAccess, loadThreads]);
   if (!canList) return null;
   if (!bot.externalAccess && threads.length === 0 && !loading && !error) return null;
+  const terms = queryTermsOf(query);
+  const shownThreads = terms.length === 0 ? threads : threads.filter((entry) => {
+    const tid = entry.threadId ?? entry.thread_id ?? "";
+    const statusKey = String(entry?.activeRun?.status ?? "").trim();
+    const statusLabel2 = statusKey ? t(EXTERNAL_THREAD_STATUS_LABELS[statusKey] ?? statusKey) : "";
+    const hay = [
+      entry.userName,
+      entry.callerId,
+      entry.threadKey,
+      tid,
+      statusLabel2,
+      statusKey,
+      entry.preview
+    ].join(" ").toLowerCase();
+    return terms.every((term) => hay.includes(term));
+  });
   return (0, import_react49.createElement)(
     "section",
     { className: "bt-ext-section", "data-ext-threads-section": "" },
@@ -62028,14 +62452,21 @@ function BotExternalThreadsSection({ bot, actions, isMainBot }) {
       }, (0, import_react49.createElement)(RefreshIcon), t("Refresh"))
     ),
     error ? (0, import_react49.createElement)(StatusAlert, { error }) : null,
-    loading && threads.length === 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint" }, t("Loading…")) : threads.length === 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint" }, t("No external conversations yet.")) : (0, import_react49.createElement)(
+    threads.length > 4 ? (0, import_react49.createElement)(SearchInput, {
+      value: query,
+      onChange: setQuery,
+      placeholder: t("Search caller, key, status, or preview…"),
+      label: t("External conversations")
+    }) : null,
+    loading && threads.length === 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint" }, t("Loading…")) : threads.length === 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint" }, t("No external conversations yet.")) : shownThreads.length === 0 ? (0, import_react49.createElement)("div", { className: "bt-set-hint" }, t("No matching external conversations.")) : (0, import_react49.createElement)(
       "div",
       { className: "bt-ext-list" },
-      threads.map((entry) => {
+      shownThreads.map((entry) => {
         const tid = entry.threadId ?? entry.thread_id ?? "";
         const statusKey = String(entry?.activeRun?.status ?? "").trim();
         const caller = entry.userName ?? entry.callerId ?? "";
-        const label = [caller, entry.threadKey || tid].filter(Boolean).join(" · ");
+        const key = entry.threadKey || tid;
+        const preview = normalizePreview(entry.preview);
         const updated = formatTimestamp(entry.updatedAt);
         return (0, import_react49.createElement)(
           "button",
@@ -62052,7 +62483,14 @@ function BotExternalThreadsSection({ bot, actions, isMainBot }) {
           (0, import_react49.createElement)(
             "span",
             { className: "bt-ext-row-copy" },
-            (0, import_react49.createElement)("span", { className: "bt-ext-row-title" }, label),
+            (0, import_react49.createElement)(
+              "span",
+              { className: "bt-ext-row-title" },
+              caller ? (0, import_react49.createElement)("span", { className: "bt-ext-row-caller" }, caller) : null,
+              caller && key ? (0, import_react49.createElement)("span", { className: "bt-ext-item-sep", "aria-hidden": true }, "·") : null,
+              key ? (0, import_react49.createElement)(MiddleEllipsis, { text: key, kind: "id", title: key }) : null
+            ),
+            preview ? (0, import_react49.createElement)("span", { className: "bt-ext-row-preview" }, preview) : null,
             updated ? (0, import_react49.createElement)("span", { className: "bt-set-hint" }, updated) : null
           ),
           (0, import_react49.createElement)(
@@ -62107,25 +62545,86 @@ var EXTERNAL_THREADS_CSS = `
 .bt-ext-row{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border-radius:10px;border:.5px solid var(--bt-line);background:var(--bt-hover);color:inherit;text-align:left;font:inherit;cursor:pointer}
 .bt-ext-row:hover{border-color:var(--bt-line-2)}
 .bt-ext-row-copy{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
-.bt-ext-row-title{font-size:12.5px;line-height:17px;font-weight:500;color:var(--bt-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-ext-row-title{display:flex;align-items:baseline;gap:5px;min-width:0;font-size:12.5px;line-height:18px;font-weight:500;color:var(--bt-ink);overflow:hidden;white-space:nowrap}
+.bt-ext-row-caller{flex:none;font-weight:600}
+.bt-ext-row-preview{font-size:12px;line-height:17px;color:var(--bt-ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-ext-row-side{display:inline-flex;align-items:center;gap:6px;flex:none}
 .bt-ext-row-go{display:inline-flex;align-items:center;gap:2px;font-size:12px;line-height:16px;color:var(--bt-ink-3);white-space:nowrap}
-.bt-head-stack{display:flex;flex-direction:column;align-items:center;gap:6px;align-self:flex-start;max-width:calc(100% - 96px);min-width:0;pointer-events:none;z-index:6}
-.bt-ext-topics{display:flex;align-items:center;gap:6px;padding:8px 18px;border-bottom:.5px solid var(--bt-line);background:color-mix(in srgb,var(--bt-main) 92%,var(--bt-hover));overflow-x:auto;flex:none;pointer-events:auto}
-.bt-ext-topics-float{position:relative;max-width:100%;padding:5px 10px;border:1px solid var(--bt-line);border-radius:999px;background:var(--bt-glass-bg,var(--bt-main));-webkit-backdrop-filter:blur(16px) saturate(180%);backdrop-filter:blur(16px) saturate(180%);box-shadow:var(--bt-glass-shadow,0 4px 14px rgba(0,0,0,.08));pointer-events:auto}
-.bt-ext-topic{appearance:none;border:1px solid var(--bt-line);background:var(--bt-card);color:var(--bt-ink-2);border-radius:999px;padding:4px 10px;font:inherit;font-size:11.5px;line-height:16px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;flex:none;transition:background-color .12s ease,color .12s ease,border-color .12s ease}
-.bt-ext-topic:hover{border-color:var(--bt-line-2);color:var(--bt-ink)}
-.bt-ext-topic[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main);border-color:var(--bt-ink);font-weight:600}
-.bt-ext-topic-archived{opacity:.78}
-.bt-ext-topic-toggle{background:transparent;border-style:dashed;color:var(--bt-ink-3)}
-.bt-ext-topic-dot{width:6px;height:6px;border-radius:50%;flex:none}
+.bt-ext-chip-sep{flex:none;width:1px;height:16px;background:var(--bt-line);margin:0 4px 0 2px}
+.bt-ext-island-chip{height:26px;margin-right:7px;padding:0 9px;gap:5px;border:0;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bt-ext-island-chip[data-tone="warn"]{background:color-mix(in srgb,var(--bt-star) 16%,transparent);color:var(--bt-warn)}
+.bt-ext-island-chip[data-tone="warn"]:hover{background:color-mix(in srgb,var(--bt-star) 24%,transparent)}
+.bt-ext-island-chip[data-tone="run"]{background:color-mix(in srgb,var(--bt-green) 14%,transparent);color:color-mix(in srgb,var(--bt-green) 80%,var(--bt-ink))}
+.bt-ext-island-chip[data-tone="run"]:hover{background:color-mix(in srgb,var(--bt-green) 22%,transparent)}
+.bt-ext-island-chip[data-tone="idle"]{background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-ext-island-chip[data-tone="idle"]:hover{background:color-mix(in srgb,var(--bt-ink) 9%,transparent);color:var(--bt-ink)}
+.bt-ext-island-chip[aria-expanded="true"]{box-shadow:0 0 0 2px color-mix(in srgb,var(--bt-accent) 36%,transparent)}
+.bt-ext-island-chip-lbl{line-height:18px}
+.bt-ext-chev{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;flex:none;transition:transform .14s ease}
+.bt-ext-chev svg{width:13px;height:13px}
+.bt-ext-island-chip[aria-expanded="true"] .bt-ext-chev,.bt-ext-switcher[aria-expanded="true"] .bt-ext-chev{transform:rotate(180deg)}
+.bt-ext-island-panel .bt-island-panel-body{padding:0;gap:0;max-height:none;overflow:visible}
+.bt-ext-picker{display:flex;flex-direction:column;min-height:0;width:100%}
+.bt-ext-picker-head{display:flex;flex-direction:column;gap:8px;padding:12px 12px 8px;flex:none}
+.bt-ext-picker-search{height:34px;border-radius:9px;background:var(--bt-main)}
+.bt-ext-filters,.bt-ext-callers{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.bt-ext-filter,.bt-ext-caller-pill{appearance:none;width:auto;min-height:0;border:0;border-radius:999px;padding:3px 9px;background:var(--bt-hover);color:var(--bt-ink-2);font:inherit;font-size:12px;line-height:18px;font-weight:500;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums;transition:background-color .12s ease,color .12s ease}
+.bt-ext-filter:hover,.bt-ext-caller-pill:hover{color:var(--bt-ink);background:color-mix(in srgb,var(--bt-ink) 9%,transparent)}
+.bt-ext-filter[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main)}
+.bt-ext-caller-pill{background:transparent;padding:2px 8px}
+.bt-ext-caller-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent)}
+.bt-ext-picker-list{flex:1 1 auto;min-height:0;max-height:min(360px,52vh);overflow-y:auto;overscroll-behavior:contain;padding:4px 8px 10px;display:flex;flex-direction:column;gap:12px}
+.bt-ext-picker-empty{padding:24px 12px;font-size:13px;line-height:20px}
+.bt-ext-group{display:flex;flex-direction:column;gap:2px}
+.bt-ext-group-label{padding:4px 10px 2px;font-size:12px;line-height:16px;font-weight:600;color:var(--bt-ink-3);font-variant-numeric:tabular-nums}
+.bt-ext-item{appearance:none;border:0;background:transparent;color:inherit;font:inherit;text-align:left;width:100%;padding:8px 10px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;align-items:stretch;gap:3px;box-sizing:border-box;transition:background-color .1s ease}
+.bt-ext-item:hover,.bt-ext-item[data-cursor]{background:var(--bt-hover)}
+.bt-ext-item[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 11%,transparent)}
+.bt-ext-item[data-archived]{opacity:.82}
+.bt-ext-item-main{padding:7px 10px}
+.bt-ext-item-main-label{font-size:13px;line-height:20px;font-weight:600;color:var(--bt-ink)}
+.bt-ext-item-top{display:flex;align-items:center;gap:6px;min-width:0;width:100%}
+.bt-ext-item-caller{flex:none;font-size:13px;line-height:20px;font-weight:600;color:var(--bt-ink)}
+.bt-ext-item-sep{flex:none;color:var(--bt-ink-3)}
+.bt-ext-item-key{flex:1 1 auto;min-width:0;overflow:hidden;font-family:var(--bt-mono);font-size:12px;line-height:20px;color:var(--bt-ink-2)}
+.bt-ext-item-time{flex:none;font-size:12px;line-height:18px;color:var(--bt-ink-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.bt-ext-item-preview{padding-left:13px;font-size:12px;line-height:18px;color:var(--bt-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-ext-item-meta{padding-left:13px;display:flex;align-items:center;gap:6px}
+.bt-ext-item-status{font-size:12px;line-height:17px;color:var(--bt-ink-3)}
+.bt-ext-item-status[data-tone="warn"]{color:var(--bt-warn);font-weight:500}
+.bt-ext-item-status[data-tone="run"]{color:color-mix(in srgb,var(--bt-green) 80%,var(--bt-ink));font-weight:500}
+.bt-ext-item-status[data-tone="fail"]{color:var(--bt-danger);font-weight:500}
+.bt-ext-picker mark{background:color-mix(in srgb,var(--bt-star) 32%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.bt-ext-picker-foot{flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-top:.5px solid var(--bt-line);font-size:12px;line-height:18px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--bt-hover) 55%,var(--bt-card))}
+.bt-ext-topic-dot{width:7px;height:7px;border-radius:50%;flex:none}
 .bt-ext-topic-dot-run{background:var(--bt-green)}
 .bt-ext-topic-dot-warn{background:var(--bt-star)}
-.bt-ext-pane-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main);flex:none;min-height:54px;box-sizing:border-box}
-.bt-ext-pane-title-wrap{display:flex;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
-.bt-ext-pane-titles{min-width:0;flex:1 1 auto}
-.bt-ext-pane-title-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
-.bt-ext-pane-title{font-size:14px;line-height:20px;font-weight:650;color:var(--bt-ink);overflow-wrap:anywhere}
+.bt-ext-topic-dot-fail{background:var(--bt-danger)}
+.bt-ext-topic-dot-idle{background:var(--bt-ink-3);opacity:.45}
+.bt-ext-back{appearance:none;border:0;background:transparent;color:var(--bt-ink-2);font:inherit;font-size:12.5px;line-height:18px;font-weight:500;padding:5px 8px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:3px;flex:none;white-space:nowrap;transition:background-color .12s ease,color .12s ease}
+.bt-ext-back:hover{background:var(--bt-hover);color:var(--bt-ink)}
+.bt-ext-back svg{width:14px;height:14px}
+.bt-ext-switcher{appearance:none;border:1px solid var(--bt-line);background:var(--bt-card);color:var(--bt-ink);font:inherit;font-size:13px;line-height:20px;font-weight:500;padding:4px 9px 4px 6px;border-radius:999px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:min(420px,52vw);box-sizing:border-box;transition:background-color .12s ease,border-color .12s ease}
+.bt-ext-switcher:hover{background:var(--bt-hover);border-color:var(--bt-line-2)}
+.bt-ext-switcher[aria-expanded="true"]{border-color:var(--bt-accent)}
+.bt-ext-switcher-copy{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden}
+.bt-ext-switcher-caller{flex:none;font-size:13px;line-height:20px;font-weight:600;color:var(--bt-ink);white-space:nowrap}
+.bt-ext-switcher-key{flex:0 1 auto;min-width:0;overflow:hidden;font-family:var(--bt-mono);font-size:12px;line-height:20px;color:var(--bt-ink-2)}
+.bt-ext-switcher-count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2);font-size:11.5px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.bt-menu.bt-ext-popover{width:min(440px,calc(100vw - 16px));padding:0;overflow:hidden;border-radius:14px}
+.bt-menu.bt-ext-popover .bt-menu-scroll{padding:0;gap:0;overflow:hidden;display:flex;flex-direction:column}
+.bt-menu.bt-ext-popover .bt-ext-filter,.bt-menu.bt-ext-popover .bt-ext-caller-pill,.bt-menu.bt-ext-popover .bt-ui-search-clear{width:auto;min-height:0}
+.bt-menu.bt-ext-popover .bt-ext-filter{padding:3px 9px;border-radius:999px;background:var(--bt-hover);color:var(--bt-ink-2)}
+.bt-menu.bt-ext-popover .bt-ext-filter[aria-pressed="true"]{background:var(--bt-ink);color:var(--bt-main)}
+.bt-menu.bt-ext-popover .bt-ext-caller-pill{padding:2px 8px;border-radius:999px;background:transparent;color:var(--bt-ink-2)}
+.bt-menu.bt-ext-popover .bt-ext-caller-pill[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent)}
+.bt-menu.bt-ext-popover .bt-ext-item{width:100%;flex-direction:column;align-items:stretch;gap:3px;padding:8px 10px;border-radius:10px}
+.bt-menu.bt-ext-popover .bt-ext-item[aria-pressed="true"]{background:color-mix(in srgb,var(--bt-accent) 11%,transparent)}
+.bt-menu.bt-ext-popover .bt-ext-item:hover,.bt-menu.bt-ext-popover .bt-ext-item[data-cursor]{background:var(--bt-hover)}
+.bt-menu.bt-ext-popover .bt-ui-search-clear svg{width:12px;height:12px;margin:0}
+.bt-ext-pane-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:.5px solid var(--bt-line);background:var(--bt-main);flex:none;min-height:54px;box-sizing:border-box}
+.bt-ext-pane-title-wrap{display:flex;align-items:center;gap:8px;min-width:0;flex:1 1 auto;flex-wrap:wrap}
+.bt-ext-pane-tags{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
 .bt-ext-pane-log{display:flex;flex-direction:column;gap:10px;padding-top:16px}
 .bt-ext-tool{display:flex;align-items:center;gap:8px;padding:6px 10px;align-self:flex-start}
 .bt-ext-tool .dsb-tool-name{font-weight:600;font-family:var(--bt-mono);font-size:11.5px;color:var(--bt-ink)}
@@ -65945,7 +66444,7 @@ function GoalIslandPod({ room: room2, goal, view, open, composing, roomWork, ros
     panelSlot
   );
 }
-function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
+function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = null, approvalOpen = false, approvalsCount = 0, taskPod = null, taskOpen = false, taskCount = 0, taskHoverReveal = false, taskBadge = null, topAction = null, extraPods = [], extraOpen = false, onCloseExtra = null, roomWork, roster, actions, pill }) {
   const hasApprovals = approvalPod !== null;
   const hasTasks = taskPod !== null;
   const apvExpanded = approvalOpen && hasApprovals && !extraOpen;
@@ -65970,6 +66469,7 @@ function GoalIsland({ room: room2, goal, view, open, composing, approvalPod = nu
   };
   return (0, import_react53.createElement)(DynamicIsland, {
     pill,
+    topAction,
     pods,
     compactBadge: taskBadge,
     hoverReveal: taskHoverReveal && hasTasks && !hasGoalRow && !hasApprovals && extraPods.length === 0,
@@ -65997,11 +66497,11 @@ body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island{background:v
 body:is([data-bt-effects=reduced],[data-bt-effects=off]) .bt-island::before{display:none}
 .bt-island[data-open]{width:min(560px,calc(100% - 48px));border-radius:22px}
 .bt-island[data-open][data-tasks-open]{width:min(450px,calc(100% - 48px))}
-.bt-island[data-compact]{width:auto;max-width:min(380px,calc(100% - 120px));border-radius:20px}
+.bt-island[data-compact]{width:auto;max-width:min(440px,calc(100% - 96px));border-radius:20px}
 .bt-island-top{flex:none;display:flex;align-items:center;min-width:0;height:40px;white-space:nowrap}
 .bt-island[data-morph]{overflow:hidden}
-.bt-island .bt-pill{width:100%;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px 20px 0 0}
-.bt-island[data-compact] .bt-pill{width:auto;border-radius:20px;padding-right:10px}
+.bt-island .bt-pill{flex:1 1 auto;width:auto;min-width:0;max-width:none;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;box-shadow:none;border-radius:20px 20px 0 0}
+.bt-island[data-compact] .bt-pill{flex:0 1 auto;width:auto;border-radius:20px;padding-right:10px}
 .bt-island[data-compact] .bt-pill-go{display:none}
 .bt-island-chip{flex:none;display:inline-flex;align-items:center;gap:5px;height:24px;margin-right:8px;padding:0 9px;border:0;border-radius:999px;background:color-mix(in srgb,var(--bt-accent) 13%,transparent);color:var(--bt-accent);font:inherit;font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color .14s ease,${spring(SPRING_TAP, "scale")}}
 .bt-island-chip:hover{background:color-mix(in srgb,var(--bt-accent) 22%,transparent)}
@@ -67406,6 +67906,7 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   const memberWorkItems = away ? 0 : memberWorkCount({ room: room2, bot, roomWork, roomApprovalsRaw, roomComputerAsksRaw, botAwayWork, roster });
   const showMemberWork = memberWorkItems > 0;
   const memberWorkExpandable = memberWorkItems > 1;
+  const hasExternalThreads = Boolean(bot && !room2 && !away && Array.isArray(roster?.externalThreads) && roster.externalThreads.some((tr3) => tr3 && tr3.botId === bot.id));
   const [openExtraPod, setOpenExtraPod] = (0, import_react58.useState)(null);
   const externalPodOpen = goalOpen || goalCompose || approvalOpen;
   const activeExtraPod = !externalPodOpen && openExtraPod?.sessionId === sessionId ? openExtraPod.id : null;
@@ -67416,7 +67917,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     if (activeExtraPod === "todo" && !showTodos) setOpenExtraPod(null);
     else if (activeExtraPod === "learning" && !showLearning) setOpenExtraPod(null);
     else if (activeExtraPod === "member-work" && !memberWorkExpandable) setOpenExtraPod(null);
-  }, [activeExtraPod, showTodos, showLearning, memberWorkExpandable]);
+    else if (activeExtraPod === "external-threads" && !hasExternalThreads) setOpenExtraPod(null);
+  }, [activeExtraPod, showTodos, showLearning, memberWorkExpandable, hasExternalThreads]);
   (0, import_react58.useEffect)(() => {
     if (externalPodOpen) setOpenExtraPod(null);
   }, [externalPodOpen]);
@@ -67432,6 +67934,8 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
   const todoOpen = activeExtraPod === "todo" && showTodos;
   const learningOpen = activeExtraPod === "learning" && showLearning;
   const memberWorkOpen = activeExtraPod === "member-work" && memberWorkExpandable;
+  const extThreadsOpen = activeExtraPod === "external-threads" && hasExternalThreads;
+  const persistentExtraPodsCount = (connStatus ? 1 : 0) + (showTodos ? 1 : 0) + (showLearning ? 1 : 0) + (showMemberWork ? 1 : 0);
   const extraPods = [
     connStatus ? { id: "connection", node: (0, import_react58.createElement)(ConnectionIslandPod, { status: connStatus, onReconnect }), open: false } : null,
     showTodos ? {
@@ -67473,16 +67977,26 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
       }),
       open: memberWorkOpen,
       count: memberWorkItems
+    } : null,
+    extThreadsOpen ? {
+      id: "external-threads",
+      placement: "after",
+      node: (0, import_react58.createElement)(ExternalThreadsIslandPanel, {
+        bot,
+        roster,
+        actions,
+        useWork,
+        onClose: () => setOpenExtraPod(null)
+      }),
+      open: true
     } : null
   ].filter(Boolean);
-  const extraOpen = todoOpen || learningOpen || memberWorkOpen;
-  const showIsland = showGoal || showApprovals || extraPods.length > 0;
+  const extraOpen = todoOpen || learningOpen || memberWorkOpen || extThreadsOpen;
+  const showIsland = showGoal || showApprovals || extraPods.length > 0 || hasExternalThreads;
   (0, import_react58.useEffect)(() => {
     if (approvalOpen && !showApprovals) actions.closeApproval?.();
   }, [approvalOpen, showApprovals]);
-  const hasExternalThreads = Boolean(bot && !room2 && !away && Array.isArray(roster?.externalThreads) && roster.externalThreads.some((tr3) => tr3 && tr3.botId === bot.id));
-  const showTopicBar = hasExternalThreads;
-  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + extraPods.length + (showTopicBar ? 1 : 0);
+  const podRows = (showGoal ? 1 : 0) + (showApprovals ? 1 : 0) + persistentExtraPodsCount;
   (0, import_react58.useEffect)(() => {
     if (podRows <= 0) return void 0;
     document.body.dataset.btGoal = podRows > 1 ? "2" : "";
@@ -67514,17 +68028,19 @@ function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSe
     (0, import_react58.createElement)("span", { className: "bt-pill-go", "aria-hidden": true }, (0, import_react58.createElement)(GoArrow))
   );
   const approvalPod = showApprovals ? (0, import_react58.createElement)(ApprovalIslandPod, { approvals, open: approvalOpen, room: room2, targetId: approvalTargetId, actions, roster, readOnly: Boolean(roster.readOnly) }) : null;
+  const extThreadsChip = hasExternalThreads ? (0, import_react58.createElement)(ExternalThreadsIslandChip, {
+    bot,
+    roster,
+    open: extThreadsOpen,
+    onToggle: () => toggleExtraPod("external-threads"),
+    useWork
+  }) : null;
   const headRef = (0, import_react58.useRef)(null);
-  const pillOrIsland = showIsland ? (0, import_react58.createElement)(GoalIsland, { room: room2, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill;
+  const pillOrIsland = showIsland ? (0, import_react58.createElement)(GoalIsland, { room: room2, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, topAction: extThreadsChip, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill;
   return (0, import_react58.createElement)(
     "div",
     { ref: headRef, className: "bt-head" },
-    showTopicBar ? (0, import_react58.createElement)(
-      "div",
-      { className: "bt-head-stack" },
-      pillOrIsland,
-      (0, import_react58.createElement)(ExternalTopicBar, { bot, roster, activeThreadId: null, actions, useWork, compact: true })
-    ) : pillOrIsland,
+    pillOrIsland,
     cleanHistory ? (0, import_react58.createElement)(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     (0, import_react58.createElement)("span", { className: "bt-sr", role: "status" }, memoryNotice ? t("Memory updated") : ""),
     room2 !== void 0 && !away ? (0, import_react58.createElement)("button", {
@@ -67627,8 +68143,7 @@ function useTranscriptView(headRef, { activeRef, pillRefs, centerRef } = {}) {
       }
       const box = scroller.getBoundingClientRect();
       const headNode = headRef?.current?.isConnected ? headRef.current : null;
-      const stackNode = headNode?.querySelector?.(".bt-head-stack");
-      const headerBottom = stackNode?.getBoundingClientRect?.().bottom ?? headNode?.getBoundingClientRect?.().bottom ?? box.top + 50;
+      const headerBottom = headNode?.getBoundingClientRect?.().bottom ?? box.top + 50;
       const sep = newDividerIn(scroller);
       let divider = null;
       if (sep) {

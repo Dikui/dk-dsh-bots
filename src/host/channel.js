@@ -760,6 +760,28 @@ export function install(rt) {
       && p.accessItems.some(item => item?.state === 'pending')
   }
 
+  const compactExternalPreview = raw => String(raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 140)
+
+  const deriveExternalThreadPreview = (entry, { status = '', work = null, openWaits = [], requestPreview = '' } = {}) => {
+    const qWait = Array.isArray(openWaits) ? openWaits.find(w => w?.kind === 'user_question') : null
+    const qText = compactExternalPreview(qWait?.meta?.question || qWait?.meta?.prompt)
+    if (qText) return qText
+    if (status === 'failed') {
+      const errText = compactExternalPreview(work?.error?.message ?? (typeof work?.error === 'string' ? work.error : ''))
+      if (errText) return errText
+    }
+    if (status === 'completed') {
+      const sumText = compactExternalPreview(work?.resultSummary || work?.externalReplyMeta?.replyText)
+      if (sumText) return sumText
+    }
+    return compactExternalPreview(
+      entry?.preview
+      || requestPreview
+      || work?.resultSummary
+      || work?.externalReplyMeta?.replyText,
+    )
+  }
+
   const loadExternalRootRuntimeMap = () => {
     const map = new Map()
     const extSessions = state.externalSessions
@@ -771,6 +793,7 @@ export function install(rt) {
       if (typeof entry.threadId !== 'string' || entry.threadId === '' || !rt.botOf?.(entry.botId)) continue
       let work = null
       let openWaits = []
+      let requestPreview = ''
       try {
         if (entry.rootWorkId && typeof db.getWork === 'function') {
           work = db.getWork(entry.rootWorkId) ?? null
@@ -778,11 +801,18 @@ export function install(rt) {
         if (work && typeof db.listWaits === 'function') {
           openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
         }
+        if (work
+          && !compactExternalPreview(entry.preview)
+          && !compactExternalPreview(work.resultSummary || work.externalReplyMeta?.replyText)
+          && typeof db.latestInboxPreview === 'function') {
+          requestPreview = db.latestInboxPreview(entry.rootWorkId) ?? ''
+        }
       } catch {
         work = null
         openWaits = []
+        requestPreview = ''
       }
-      map.set(entry.threadId, { work, openWaits })
+      map.set(entry.threadId, { work, openWaits, requestPreview })
     }
     return map
   }
@@ -859,6 +889,19 @@ export function install(rt) {
         && a.externalContext.threadId === entry.threadId)
       const hasThreadCfg = (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId, nowMs))
       const status = deriveExternalThreadUiStatus(entry, { hasThreadApproval, hasThreadCfg, ...(extMap ? { cached: cached ?? { work: null, openWaits: [] } } : {}) })
+      const openWaits = cached?.openWaits ?? []
+      let requestPreview = cached?.requestPreview ?? ''
+      if (!extMap && work && !requestPreview && !compactExternalPreview(entry.preview) && !compactExternalPreview(work.resultSummary || work.externalReplyMeta?.replyText)) {
+        try {
+          const db = existingCoord()
+          if (db && typeof db.latestInboxPreview === 'function') {
+            requestPreview = db.latestInboxPreview(entry.rootWorkId) ?? ''
+          }
+        } catch {
+          requestPreview = ''
+        }
+      }
+      const preview = deriveExternalThreadPreview(entry, { status, work, openWaits, requestPreview })
       out.push({
         threadId: entry.threadId,
         botId: entry.botId,
@@ -872,6 +915,7 @@ export function install(rt) {
         updatedAt: Math.max(entry.updatedAt ?? 0, work?.updatedAt ?? 0),
         ...(entry.archivedAt != null ? { archivedAt: entry.archivedAt } : {}),
         ...(status ? { status } : {}),
+        ...(preview ? { preview } : {}),
       })
     }
     out.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0) || (a.threadId < b.threadId ? -1 : a.threadId > b.threadId ? 1 : 0))
@@ -1511,13 +1555,24 @@ export function install(rt) {
         const threads = liveBase.map((entry) => {
           const gw = gwByThreadId.get(entry.threadId)
           let work = null
+          let openWaits = []
+          let requestPreview = ''
           try {
             const db = existingCoord()
             if (db && entry.rootWorkId && typeof db.getWork === 'function') work = db.getWork(entry.rootWorkId) ?? null
-          } catch { work = null }
+            if (work && db && typeof db.listWaits === 'function') openWaits = db.listWaits({ workId: entry.rootWorkId, status: 'open' }) ?? []
+            if (work && db
+              && !compactExternalPreview(entry.preview)
+              && !compactExternalPreview(work.resultSummary || work.externalReplyMeta?.replyText)
+              && typeof db.latestInboxPreview === 'function') {
+              requestPreview = db.latestInboxPreview(entry.rootWorkId) ?? ''
+            }
+          } catch { work = null; openWaits = []; requestPreview = '' }
           const derivedStatus = deriveExternalThreadUiStatus(entry, {
             hasThreadCfg: (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId)),
+            cached: { work, openWaits },
           })
+          const preview = deriveExternalThreadPreview(entry, { status: derivedStatus || work?.status || '', work, openWaits, requestPreview })
           const fallbackActiveRun = work
             ? {
                 runId: work.externalRunId ?? work.external_run_id ?? null,
@@ -1545,6 +1600,7 @@ export function install(rt) {
             createdAt: entry.createdAt ?? 0,
             updatedAt: Math.max(entry.updatedAt ?? 0, gw?.updatedAt ?? gw?.updated_at ?? 0),
             ...(entry.archivedAt != null ? { archivedAt: entry.archivedAt } : {}),
+            ...(preview ? { preview } : {}),
             activeRun: gw?.activeRun ?? fallbackActiveRun,
           }
         })
