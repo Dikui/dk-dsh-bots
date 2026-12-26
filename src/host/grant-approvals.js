@@ -8,8 +8,8 @@
 //   * approving an item appends exactly that ID to `bot.dshAccess.selected` (permanent),
 //     committed through `patch.dshAccess` + `patch.dshAccessExpectedRevision` so a later
 //     revoke/other decision can never be overwritten by a stale card;
-//   * reject/expire never auto re-prompts; only an explicit user reopen creates a fresh
-//     pending state;
+//   * access cards never expire by time; only explicit reject blocks auto re-prompting
+//     until the user reopens the card;
 //   * legacy full-config cards (stored without `kind: 'access'`) can never grant
 //     `dshAccess` again — approve is refused, reject is still honored;
 //   * background task requests are routed to the owning Bot's approval entry (one card
@@ -32,7 +32,6 @@ import {
 export const CARD_KIND_ACCESS = 'access'
 export const CARD_KIND_CONFIG = 'config'
 export const CARD_KIND_LEGACY = 'legacy'
-export const ACCESS_CARD_TTL_MS = 10 * 60 * 1000
 const SETTLED_KEEP = 50
 
 function hasPendingItems(proposal) {
@@ -279,7 +278,6 @@ export function publicAccessProposal(proposal) {
     kind: CARD_KIND_ACCESS,
     version: cardVersion(proposal),
     revision: cardRevision(proposal),
-    expiresAt: Number.isInteger(proposal.expiresAt) ? proposal.expiresAt : (proposal.createdAt ?? 0) + ACCESS_CARD_TTL_MS,
     accessItems: items.map(({ identity: _identity, saveDraft: _saveDraft, ...item }) => ({ ...item, state: itemState(proposal, item) })),
     decisions,
     canReopen: isReopenable(proposal),
@@ -321,33 +319,8 @@ function removeProposal(state, ownerBotId, id) {
   if (idx >= 0) list.splice(idx, 1)
 }
 
-function activePendingCards(state) {
-  const out = []
-  for (const [ownerBotId, list] of Object.entries(proposalMapOf(state))) {
-    if (!Array.isArray(list)) continue
-    for (const proposal of list) if (isActiveCard(proposal)) out.push({ ownerBotId, proposal })
-  }
-  return out
-}
-
-function isExpired(proposal, now = Date.now()) {
-  if (proposal?.kind !== CARD_KIND_ACCESS) return false
-  if (!Number.isInteger(proposal.expiresAt)) return false
-  return now > proposal.expiresAt
-}
-
-function expireProposal(proposal, now = Date.now()) {
-  for (const item of proposal.accessItems ?? []) {
-    if (item.state === 'pending') item.state = 'expired'
-  }
-  scrubSaveDrafts(proposal.accessItems)
-  proposal.status = 'expired'
-  proposal.settledAt = now
-  touch(proposal)
-}
-
 /**
- * Snapshot the fields of a proposal that any decision (expiry, accept, reject, reopen)
+ * Snapshot the fields of a proposal that any decision (accept, reject, reopen)
  * may mutate, so a failed persist can restore them in memory exactly.
  */
 function snapshotProposal(proposal) {
@@ -388,73 +361,20 @@ function restoreProposal(proposal, snapshot) {
   else proposal.accessItems = snapshot.accessItems
 }
 
-/**
- * Lazily expire access cards and persist the expiry. Returns true when the expiry was
- * durably saved (or there was nothing to expire). On save failure the in-memory lazy
- * state is discarded and the error is rethrown — no partial expiry is left behind.
- */
-export async function expireAccessCardsPersisted(rt) {
-  const snapshot = activePendingCards(rt.state)
-    .filter(({ proposal }) => proposal.kind === CARD_KIND_ACCESS && isExpired(proposal))
-    .map(({ proposal }) => ({ proposal, before: snapshotProposal(proposal) }))
-  if (snapshot.length === 0) return true
-  expireAccessCards(rt.state)
-  try {
-    await rt.save()
-    return true
-  } catch (error) {
-    for (const { proposal, before } of snapshot) restoreProposal(proposal, before)
-    throw error
-  }
-}
-
-/**
- * Mark expired pending access cards as expired (no auto re-prompt: they stay settled
- * until the user explicitly reopens them). Returns the number changed.
- */
-export function expireAccessCards(state, now = Date.now()) {
-  let changed = 0
-  for (const { proposal } of activePendingCards(state)) {
-    if (proposal.kind !== CARD_KIND_ACCESS) continue
-    if (!isExpired(proposal, now)) continue
-    expireProposal(proposal, now)
-    changed += 1
-  }
-  return changed
-}
-
-/**
- * View of one access proposal with lazy expiry: a card past `expiresAt` is shown as
- * expired (per-item state derived) even before the first decision or next propose has
- * persisted the change.
- */
-export function publicAccessProposalLive(proposal, now = Date.now()) {
-  if (!proposal || proposal.kind !== CARD_KIND_ACCESS) return publicAccessProposal(proposal)
-  if ((proposal.status === 'pending' || proposal.status === 'partially_approved') && isExpired(proposal, now)) {
-    const lazy = {
-      ...proposal,
-      status: 'expired',
-      accessItems: (proposal.accessItems ?? []).map(item => (item.state === 'pending' ? { ...item, state: 'expired' } : item)),
-    }
-    return publicAccessProposal(lazy)
-  }
-  return publicAccessProposal(proposal)
-}
-
-/** Read a stored proposal as the user should see it now (lazy expiry applied). */
-export function viewProposal(proposal, now = Date.now(), publicizeLegacy = null) {
+/** Read a stored proposal as the user should see it now. */
+export function viewProposal(proposal, _now = Date.now(), publicizeLegacy = null) {
   if (!proposal || typeof proposal !== 'object') return null
-  if (isAccessCard(proposal)) return publicAccessProposalLive(proposal, now)
+  if (isAccessCard(proposal)) return publicAccessProposal(proposal)
   if (typeof publicizeLegacy === 'function') return publicizeLegacy(proposal)
   return publicAccessProposal({ ...proposal, kind: CARD_KIND_LEGACY })
 }
 
-/** Public view of all proposals for the roster state (lazy expiry, no writes). */
-export function publicProposalsView(state, publicizeLegacy, now = Date.now()) {
+/** Public view of all proposals for the roster state (no writes). */
+export function publicProposalsView(state, publicizeLegacy, _now = Date.now()) {
   return Object.fromEntries(Object.entries(proposalMapOf(state)).map(([botId, list]) => [
     botId,
     Array.isArray(list)
-      ? list.map(entry => (isAccessCard(entry) ? publicAccessProposalLive(entry, now) : publicizeLegacy(entry))).filter(Boolean)
+      ? list.map(entry => (isAccessCard(entry) ? publicAccessProposal(entry) : publicizeLegacy(entry))).filter(Boolean)
       : [],
   ]))
 }
@@ -468,33 +388,28 @@ function blockedCards(state, botId, missing, botName, requestedBy, sessionId, sa
       // must not block an unrelated Bot's legitimate request for the same grant.
       if (requestedBy !== undefined && proposal.requestedBy !== requestedBy) continue
       if (sessionId !== undefined && proposal.sessionId !== sessionId) continue
-      const status = isActiveCard(proposal) && isExpired(proposal) ? 'expired' : proposal.status
+      const status = proposal.status
       const items = Array.isArray(proposal.accessItems) ? proposal.accessItems : []
       const settledPartially = proposal.status === 'partially_approved' && !hasPendingItems(proposal)
-      if (status !== 'rejected' && status !== 'expired' && !settledPartially) continue
+      if (status !== 'rejected' && !settledPartially) continue
       if (missing.length > 0 && saveEntries.length === 0) {
         const settledIds = items
-          .filter(item => status === 'expired' ? (item.state === 'rejected' || item.state === 'pending' || item.state === 'expired') : item.state === 'rejected')
+          .filter(item => item.state === 'rejected')
           .map(item => item.capability)
         if (settledIds.length === 0 || !sameSet(settledIds, missing)) continue
         return {
           ok: false,
-          message: status === 'rejected'
-            ? `The user already rejected this request for ${botName}. Do not ask again automatically; wait for the user to reopen the card or ask differently with the user.`
-            : `This request for ${botName} is no longer pending (${status}). Do not ask again automatically; wait for the user to reopen the card.`,
+          message: `The user already rejected this request for ${botName}. Do not ask again automatically; wait for the user to reopen the card or ask differently with the user.`,
         }
       }
       if (saveEntries.length > 0) {
-        const settledSave = items.filter(item => (status === 'expired' ? (item.state === 'rejected' || item.state === 'pending' || item.state === 'expired') : item.state === 'rejected')
-          && parseSharedSaveId(item.capability))
+        const settledSave = items.filter(item => item.state === 'rejected' && parseSharedSaveId(item.capability))
         const match = saveEntries.length === settledSave.length && saveEntries.every(entry =>
           settledSave.some(item => item.capability === entry.capability && item.identity === entry.validated.identity))
         if (match && missing.length === 0) {
           return {
             ok: false,
-            message: status === 'rejected'
-              ? `The user already rejected this capability change for ${botName}. Do not ask again automatically unless you change the definition.`
-              : `This capability change for ${botName} is no longer pending (${status}). Do not ask again automatically.`,
+            message: `The user already rejected this capability change for ${botName}. Do not ask again automatically unless you change the definition.`,
           }
         }
       }
@@ -612,9 +527,8 @@ export async function proposeAccessApproval(rt, input) {
     return { ok: false, message: `Could not propose config change: ${target.name} ${detail}; nothing new to request.` }
   }
   const ownerBotId = input.ownerBotId && rt.botOf?.(input.ownerBotId) !== undefined ? input.ownerBotId : requestedBy
-  // A settled (rejected/expired) card that already covers this exact set blocks automatic
-  // re-prompting (the user must reopen it). Checked before persisted lazy expiry so a
-  // refused request has no side effect on other cards.
+  // A rejected card that already covers this exact set blocks automatic re-prompting
+  // (the user must reopen it).
   const blockedNow = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId, saveEntries)
   if (blockedNow !== undefined) return blockedNow
   // Validate each added DSH ID is grantable and currently live on this host.
@@ -638,17 +552,12 @@ export async function proposeAccessApproval(rt, input) {
 async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId, dshMissing, sharedMissing, sharedMetas, saveEntries, missing, identities, ownerBotId, reason, callId, taskId, onCreate, callDelta }) {
   const state = rt.state
   await rt.load()
-  // Re-check settled-card blocking after taking the lock (another request may have settled a
-  // card meanwhile); this runs before persisting any lazy expiry, so refused requests have
-  // no side effects.
+  // Re-check rejected-card blocking after taking the lock (another request may have
+  // settled a card meanwhile).
   const blockedInLock = blockedCards(rt.state, target.id, missing, target.name, requestedBy, sessionId, saveEntries)
   if (blockedInLock !== undefined) return blockedInLock
-  // Expiry is evaluated lazily before any merge check (so an expired card never absorbs
-  // a new request and the user must reopen it). Persist the expiry first; a failed save
-  // leaves the cards pending in memory (no partial expiry).
-  await expireAccessCardsPersisted(rt)
-  // Everything mutated below is restored on a failed save: lazy expiries, merges,
-  // cancels and the new card itself.
+  // Everything mutated below is restored on a failed save: merges, cancels, and the
+  // new card itself.
   const listOwner = Array.isArray(proposalMapOf(state)[ownerBotId]) ? [...proposalMapOf(state)[ownerBotId]] : []
   const snapshots = new Map()
   const snap = (proposal) => {
@@ -778,7 +687,6 @@ async function proposeAccessApprovalLocked(rt, { target, requestedBy, sessionId,
     status: 'pending',
     version: 1,
     revision: revisionOf(target),
-    expiresAt: now + ACCESS_CARD_TTL_MS,
     changes: [{ key: 'dshAccess', before: snapshotSelected, after: snapshotSelected }],
     riskKeys,
     riskNote: riskKeys.join(' '),
@@ -1015,12 +923,6 @@ export async function answerProposal(rt, { body, answerLegacy }) {
     throw fail('Permission approvals can only be decided locally on the desktop.', 'bot/refused', 403)
   }
   const lockBotId = proposal.botId
-  const rejectExpired = async (live) => {
-    // Persist the expiry before refusing, so a retry cannot observe a different state
-    // than the error said. A failed save leaves the card pending in memory (no partial).
-    await expireAccessCardsPersisted(rt)
-    throw fail('This approval card has expired. Reopen it to request access again.', 'bot/expired', 409)
-  }
   const runWithLock = async () => {
     await rt.load()
     const found = findConfigProposal(rt.state, proposal.id)
@@ -1029,9 +931,6 @@ export async function answerProposal(rt, { body, answerLegacy }) {
     if (target === undefined) throw fail('Unknown Bot', 'bot/not-found', 404)
     if (!isActiveCard(live)) {
       return { proposal: publicAccessProposal(live), alreadySettled: true, applied: false, accepted: [], remaining: [] }
-    }
-    if (isExpired(live)) {
-      await rejectExpired(live)
     }
     if (body.version !== undefined && body.version !== cardVersion(live)) {
       throw fail('This approval card is outdated. Reload and review it again.', 'bot/stale', 409)
@@ -1220,7 +1119,7 @@ export async function reopenProposal(rt, body) {
     const live = findConfigProposal(rt.state, body.id)?.proposal ?? proposal
     const target = rt.botOf(live.botId)
     if (target === undefined) throw fail('Unknown Bot', 'bot/not-found', 404)
-    if (isActiveCard(live) && !isExpired(live)) {
+    if (isActiveCard(live)) {
       return { proposal: publicAccessProposal(live), reopened: false }
     }
     if (body?.version !== undefined && body.version !== cardVersion(live)) {
@@ -1240,10 +1139,6 @@ export async function reopenProposal(rt, body) {
 }
 
 async function reopenLocked(rt, { live, target }) {
-  if (isExpired(live) && isActiveCard(live)) {
-    // Lazily expired: mark the pending items expired before reopening them below.
-    for (const item of live.accessItems ?? []) if (item.state === 'pending') item.state = 'expired'
-  }
   const current = currentSelected(target)
   const items = Array.isArray(live.accessItems) ? live.accessItems : []
   const reopened = []
@@ -1310,7 +1205,7 @@ async function reopenLocked(rt, { live, target }) {
   }
   live.status = 'pending'
   live.revision = revisionOf(target)
-  live.expiresAt = Date.now() + ACCESS_CARD_TTL_MS
+  delete live.expiresAt
   delete live.settledAt
   touch(live)
   await rt.save()
@@ -1344,4 +1239,4 @@ export function deniedByAccess(rt, bot, idOrName) {
 }
 
 export { fail as approvalError }
-export const permissionApprovalInternals = { isExpired, cardRevision, cardVersion, currentSelected, accessWithSelected, revisionOf, expireAccessCardsPersisted, snapshotProposal, restoreProposal }
+export const permissionApprovalInternals = { cardRevision, cardVersion, currentSelected, accessWithSelected, revisionOf, snapshotProposal, restoreProposal }

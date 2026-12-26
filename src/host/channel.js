@@ -800,10 +800,9 @@ export function install(rt) {
   // running; `work`: per Bot, the turn it runs and its tool; per group, the members whose
   // turn there runs; the approvals waiting; per Bot, who it waits for to hand back work;
   // and per Session, when its running turn began.
-  const isActiveThreadConfigProposal = (p, threadId, now = Date.now()) => {
+  const isActiveThreadConfigProposal = (p, threadId) => {
     if (!p || !p.externalContext || p.externalContext.isSubDelegation) return false
     if (p.externalContext.threadId !== threadId) return false
-    if (Number.isFinite(p.expiresAt) && p.expiresAt <= now) return false
     if (p.status === 'pending') return true
     return p.kind === 'access'
       && p.status === 'partially_approved'
@@ -909,7 +908,6 @@ export function install(rt) {
     const extSessions = state.externalSessions
     if (!extSessions || typeof extSessions !== 'object') return []
     const pendingApprovals = Array.isArray(approvals) ? approvals : []
-    const nowMs = Date.now()
     const out = []
     for (const entry of Object.values(extSessions)) {
       if (!entry || (entry.role ?? 'root') !== 'root') continue
@@ -938,7 +936,7 @@ export function install(rt) {
         && a.externalContext
         && !a.externalContext.isSubDelegation
         && a.externalContext.threadId === entry.threadId)
-      const hasThreadCfg = (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId, nowMs))
+      const hasThreadCfg = (state.configProposals?.[entry.botId] ?? []).some(p => isActiveThreadConfigProposal(p, entry.threadId))
       const status = deriveExternalThreadUiStatus(entry, { hasThreadApproval, hasThreadCfg, ...(extMap ? { cached: cached ?? { work: null, openWaits: [] } } : {}) })
       const openWaits = cached?.openWaits ?? []
       let requestPreview = cached?.requestPreview ?? ''

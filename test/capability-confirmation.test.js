@@ -475,7 +475,7 @@ test('direct user settings do not ask for confirmation', async t => {
   assert.deepEqual(rt.state.bots.worker.capabilities, ['ui-skill'])
 })
 
-test('lazily-expired save_capability card reports canReopen false while attach_capability reports true', async t => {
+test('save_capability and attach_capability stay pending past legacy expiresAt; historical expired save card does not block resubmit', async t => {
   const env = setup()
   t.after(env.close)
   const { rt } = env
@@ -487,16 +487,37 @@ test('lazily-expired save_capability card reports canReopen false while attach_c
   assert.ok(saveCard)
   saveCard.expiresAt = Date.now() - 1000
   const saveView = publicProposalsView(rt.state, publicConfigProposal).worker.find(p => p.id === saveCard.id)
-  assert.equal(saveView.status, 'expired')
-  assert.equal(saveView.canReopen, false, 'save-only cards cannot be reopened once expired')
+  assert.equal(saveView.status, 'pending')
+  assert.equal(saveView.expiresAt, undefined)
+
+  // Simulate a historically persisted expired save_capability card: not reopenable, yet does not block resubmit.
+  saveCard.status = 'expired'
+  saveCard.accessItems[0].state = 'expired'
+  delete saveCard.accessItems[0].saveDraft
+  await rt.save()
+  const expiredSaveView = publicProposalsView(rt.state, publicConfigProposal).worker.find(p => p.id === saveCard.id)
+  assert.equal(expiredSaveView.status, 'expired')
+  assert.equal(expiredSaveView.canReopen, false, 'scrubbed historical expired save cards are not reopenable')
+
+  const resubmit = await env.call('save_capability', { name: 'new-skill', kind: 'skill', content: 'Draft' }, 'worker')
+  assert.match(resubmit, /awaiting user approval/i)
+  const freshSaveCard = env.activeProposal('worker')
+  assert.ok(freshSaveCard && freshSaveCard.id !== saveCard.id)
+  assert.equal(freshSaveCard.status, 'pending')
 
   await env.call('attach_capability', { name: 'guide' }, 'chief')
   const attachCard = env.activeProposal('chief')
   assert.ok(attachCard)
   attachCard.expiresAt = Date.now() - 1000
   const attachView = publicProposalsView(rt.state, publicConfigProposal).chief.find(p => p.id === attachCard.id)
-  assert.equal(attachView.status, 'expired')
-  assert.equal(attachView.canReopen, true, 'attach cards can be reopened after lazy expiry')
+  assert.equal(attachView.status, 'pending')
+  assert.equal(attachView.expiresAt, undefined)
+
+  attachCard.status = 'expired'
+  attachCard.accessItems[0].state = 'expired'
+  const expiredAttachView = publicProposalsView(rt.state, publicConfigProposal).chief.find(p => p.id === attachCard.id)
+  assert.equal(expiredAttachView.status, 'expired')
+  assert.equal(expiredAttachView.canReopen, true, 'historical expired attach cards can still be reopened')
 })
 
 test('approving a catalog shared skill preserves extensionGrants for another still-attached unmounted MCP', async t => {

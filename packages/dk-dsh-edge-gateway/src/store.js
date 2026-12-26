@@ -690,7 +690,7 @@ function sanitizeOAuthRequest(row) {
     issuedTokenId: row.issued_token_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    expiresAt: row.expires_at,
+    expiresAt: row.expires_at > 0 ? row.expires_at : null,
   }
 }
 
@@ -979,6 +979,18 @@ export function createGatewayStore(dbPath) {
     if (closed) {
       throw Object.assign(new Error('edge-gateway store is closed'), { code: 'ELOCKLOST' })
     }
+  }
+
+  const runExpireOAuthRequests = (nowMs) => {
+    db.prepare(`
+      UPDATE oauth_requests
+      SET status = 'expired', updated_at = ?
+      WHERE (status = 'pending' AND expires_at > 0 AND expires_at <= ?)
+         OR (status = 'approved' AND (
+           (code_hash IS NULL AND expires_at > 0 AND expires_at <= ?)
+           OR (code_expires_at IS NOT NULL AND code_expires_at > 0 AND code_expires_at <= ?)
+         ))
+    `).run(nowMs, nowMs, nowMs, nowMs)
   }
 
   return {
@@ -1413,20 +1425,22 @@ export function createGatewayStore(dbPath) {
 
     expireOAuthRequests(nowMs = Date.now()) {
       assertOpen()
-      db.prepare(`
+      runExpireOAuthRequests(nowMs)
+    },
+
+    clearPendingOAuthExpiry(nowMs = Date.now()) {
+      assertOpen()
+      return db.prepare(`
         UPDATE oauth_requests
-        SET status = 'expired', updated_at = ?
-        WHERE (status = 'pending' AND expires_at <= ?)
-           OR (status = 'approved' AND (
-             (code_hash IS NULL AND expires_at <= ?)
-             OR (code_expires_at IS NOT NULL AND code_expires_at <= ?)
-           ))
-      `).run(nowMs, nowMs, nowMs, nowMs)
+        SET expires_at = 0, updated_at = ?
+        WHERE expires_at > 0
+          AND (status = 'pending' OR (status = 'approved' AND code_hash IS NULL))
+      `).run(nowMs).changes
     },
 
     countPendingOAuthRequests(nowMs = Date.now()) {
       assertOpen()
-      return db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND expires_at > ?`).get(nowMs).cnt
+      return db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND (expires_at <= 0 OR expires_at > ?)`).get(nowMs).cnt
     },
 
     createOAuthRequest({
@@ -1446,9 +1460,10 @@ export function createGatewayStore(dbPath) {
       clientIp = null,
       pollSecretHash,
       nowMs = Date.now(),
-      expiresAt,
+      expiresAt = null,
     }) {
       assertOpen()
+      const storedExpiresAt = Number.isFinite(expiresAt) && expiresAt > 0 ? Math.trunc(expiresAt) : 0
       const resolvedFlow = flowType === 'device' ? 'device' : 'oauth_code'
       const resolvedClientId = clientId || (resolvedFlow === 'device' ? 'dko_device_builtin' : '')
       const resolvedRedirect = redirectUri || (resolvedFlow === 'device' ? 'shortcuts://device' : '')
@@ -1471,7 +1486,7 @@ export function createGatewayStore(dbPath) {
           requestId, resolvedClientId, clientName, resolvedRedirect, state ?? null, resolvedChallenge,
           resolvedFlow, pendingPinSalt ?? null, pendingPinHash ?? null,
           scope, resource ?? null, applicantName, note, clientIp, pollSecretHash,
-          nowMs, nowMs, expiresAt,
+          nowMs, nowMs, storedExpiresAt,
         )
         return sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId))
       })
@@ -1481,7 +1496,7 @@ export function createGatewayStore(dbPath) {
       assertOpen()
       const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
       if (!row) return null
-      if (row.status === 'pending' && row.expires_at <= nowMs) {
+      if (row.status === 'pending' && row.expires_at > 0 && row.expires_at <= nowMs) {
         db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ? AND status = 'pending'`).run(nowMs, requestId)
         return sanitizeOAuthRequest(db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId))
       }
@@ -1492,15 +1507,7 @@ export function createGatewayStore(dbPath) {
       assertOpen()
       const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 200) : 50
       const rows = inTx(() => {
-        db.prepare(`
-          UPDATE oauth_requests
-          SET status = 'expired', updated_at = ?
-          WHERE (status = 'pending' AND expires_at <= ?)
-             OR (status = 'approved' AND (
-               (code_hash IS NULL AND expires_at <= ?)
-               OR (code_expires_at IS NOT NULL AND code_expires_at <= ?)
-             ))
-        `).run(nowMs, nowMs, nowMs, nowMs)
+        runExpireOAuthRequests(nowMs)
         return db.prepare(`
           SELECT * FROM oauth_requests
           ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, created_at DESC
@@ -1515,7 +1522,7 @@ export function createGatewayStore(dbPath) {
       return inTx(() => {
         const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
         if (!row) return { ok: false, status: 404, code: 'edge/not-found', message: 'Access request not found.' }
-        if (row.status === 'pending' && row.expires_at <= nowMs) {
+        if (row.status === 'pending' && row.expires_at > 0 && row.expires_at <= nowMs) {
           db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
           return { ok: false, status: 409, code: 'edge/request-expired', message: 'Access request has expired.' }
         }
@@ -1526,7 +1533,9 @@ export function createGatewayStore(dbPath) {
           db.prepare('UPDATE users SET pin_salt = ?, pin_hash = ?, updated_at = ? WHERE id = ?')
             .run(row.pending_pin_salt, row.pending_pin_hash, nowMs, userId)
         }
-        const nextExpires = Math.max(row.expires_at, nowMs + approvalGraceMs)
+        const nextExpires = row.expires_at > 0
+          ? Math.max(row.expires_at, nowMs + (Number.isFinite(approvalGraceMs) && approvalGraceMs > 0 ? approvalGraceMs : 0))
+          : 0
         db.prepare(`
           UPDATE oauth_requests
           SET status = 'approved', approved_user_id = ?, approved_bot_ids_json = ?,
@@ -1542,7 +1551,7 @@ export function createGatewayStore(dbPath) {
       return inTx(() => {
         const row = db.prepare('SELECT * FROM oauth_requests WHERE request_id = ?').get(requestId)
         if (!row) return { ok: false, status: 404, code: 'edge/not-found', message: 'Access request not found.' }
-        if (row.status === 'pending' && row.expires_at <= nowMs) {
+        if (row.status === 'pending' && row.expires_at > 0 && row.expires_at <= nowMs) {
           db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
           return { ok: false, status: 409, code: 'edge/request-expired', message: 'Access request has expired.' }
         }
@@ -1569,13 +1578,17 @@ export function createGatewayStore(dbPath) {
         if ((row.flow_type || 'oauth_code') !== 'oauth_code') {
           return { ok: false, status: 400, error: 'invalid_grant', message: 'Request does not use authorization_code flow.' }
         }
-        if ((row.status === 'pending' && row.expires_at <= nowMs)
-          || (row.status === 'approved' && ((row.code_hash === null && row.expires_at <= nowMs) || (row.code_expires_at !== null && row.code_expires_at <= nowMs)))) {
+        if ((row.status === 'pending' && row.expires_at > 0 && row.expires_at <= nowMs)
+          || (row.status === 'approved' && ((row.code_hash === null && row.expires_at > 0 && row.expires_at <= nowMs) || (row.code_expires_at !== null && row.code_expires_at > 0 && row.code_expires_at <= nowMs)))) {
           db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
           return { ok: true, status: 'expired' }
         }
         if (row.status === 'pending') {
-          return { ok: true, status: 'pending', expiresIn: Math.max(0, Math.ceil((row.expires_at - nowMs) / 1000)) }
+          return {
+            ok: true,
+            status: 'pending',
+            ...(row.expires_at > 0 ? { expiresIn: Math.max(0, Math.ceil((row.expires_at - nowMs) / 1000)) } : {}),
+          }
         }
         if (row.status === 'denied') {
           return { ok: true, status: 'denied', reason: row.deny_reason ?? '' }
@@ -1674,12 +1687,16 @@ export function createGatewayStore(dbPath) {
         if (!row || row.flow_type !== 'device' || !safeHexEqual(pollSecretHash, row.poll_secret_hash)) {
           return { ok: false, status: 401, code: 'edge/unauthorized' }
         }
-        if ((row.status === 'pending' || row.status === 'approved') && row.expires_at <= nowMs) {
+        if ((row.status === 'pending' || row.status === 'approved') && row.expires_at > 0 && row.expires_at <= nowMs) {
           db.prepare(`UPDATE oauth_requests SET status = 'expired', updated_at = ? WHERE request_id = ?`).run(nowMs, requestId)
           return { ok: true, status: 'expired' }
         }
         if (row.status === 'pending') {
-          return { ok: true, status: 'pending', expiresIn: Math.max(0, Math.ceil((row.expires_at - nowMs) / 1000)) }
+          return {
+            ok: true,
+            status: 'pending',
+            ...(row.expires_at > 0 ? { expiresIn: Math.max(0, Math.ceil((row.expires_at - nowMs) / 1000)) } : {}),
+          }
         }
         if (row.status === 'denied') {
           return { ok: true, status: 'denied', reason: row.deny_reason ?? '' }
@@ -1719,7 +1736,7 @@ export function createGatewayStore(dbPath) {
       const grants = db.prepare('SELECT COUNT(*) AS cnt FROM bot_grants').get().cnt
       const threads = db.prepare('SELECT COUNT(*) AS cnt FROM threads WHERE archived_at IS NULL').get().cnt
       const activeRuns = db.prepare(`SELECT COUNT(*) AS cnt FROM runs WHERE ${NON_LEGACY_RUN_FILTER} AND status IN (${ACTIVE_STATUS_SQL})`).get().cnt
-      const pendingAccessRequests = db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND expires_at > ?`).get(nowMs).cnt
+      const pendingAccessRequests = db.prepare(`SELECT COUNT(*) AS cnt FROM oauth_requests WHERE status = 'pending' AND (expires_at <= 0 OR expires_at > ?)`).get(nowMs).cnt
       return { users, tokens, grants, threads, activeRuns, pendingAccessRequests }
     },
     createUpload({

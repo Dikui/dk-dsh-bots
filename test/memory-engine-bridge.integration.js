@@ -709,13 +709,21 @@ test('10. two-phase memory-dream dry-run filters selected indices with 0 extra L
   assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'note_one.md')))
   assert.ok(existsSync(join(home, 'memory', 'bots', 'b2', 'engine', 'note_two.md')))
 
-  // Apply only index 0 (note_one.md), keeping note_two.md — zero extra LLM calls.
-  const applyRes = await call('memory-dream', {
-    botId: 'b2',
-    planId: dry.value.planId,
-    selectedIndices: [0],
-    allowMassDelete: false,
-  })
+  // Apply only index 0 (note_one.md), keeping note_two.md — zero extra LLM calls,
+  // even after 24 hours (previews never expire by time).
+  const realDateNow = Date.now
+  let applyRes
+  try {
+    Date.now = () => realDateNow() + 24 * 60 * 60 * 1000
+    applyRes = await call('memory-dream', {
+      botId: 'b2',
+      planId: dry.value.planId,
+      selectedIndices: [0],
+      allowMassDelete: false,
+    })
+  } finally {
+    Date.now = realDateNow
+  }
   assert.equal(applyRes.ok, true)
   assert.equal(applyRes.value.ran, true)
   assert.equal(applyRes.value.deleted, 1)

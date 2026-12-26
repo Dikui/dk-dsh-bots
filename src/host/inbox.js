@@ -286,14 +286,12 @@ export function install(rt) {
 
     // Active config & permission proposals, attributed strictly to their target `botId`
     // (preserving `externalContext` for origin badges and root external-thread routing).
-    const nowMs = Date.now()
     for (const [ownerBotId, list] of Object.entries(state.configProposals ?? {})) {
       for (const proposal of Array.isArray(list) ? list : []) {
         if (!proposal || typeof proposal.id !== 'string' || proposal.id.trim() === '') continue
         const activePending = proposal.status === 'pending'
           || (proposal.kind === 'access' && proposal.status === 'partially_approved' && Array.isArray(proposal.accessItems) && proposal.accessItems.some(i => i?.state === 'pending'))
         if (!activePending) continue
-        if (Number.isFinite(proposal.expiresAt) && proposal.expiresAt <= nowMs) continue
         if (typeof proposal.sessionId === 'string' && proposal.sessionId !== '' && archived(proposal.sessionId)) continue
         const botId = typeof proposal.botId === 'string' && proposal.botId !== '' ? proposal.botId : ownerBotId
         add('config', proposal.id, proposal.createdAt, { botId, ...(typeof proposal.sessionId === 'string' ? { sessionId: proposal.sessionId } : {}) }, {

@@ -583,3 +583,147 @@ test('member PIN enables single-user multi-client auto-approval across browser O
   assert.equal(blankRes.status, 200)
   assert.equal((await blankRes.json()).status, 'pending')
 })
+
+test('default OAuth and device requests have no expiry before or after admin approval', async (t) => {
+  const { base, admin, gw, advance } = await startGateway(t, { accessPasscode: null })
+  const redirectUri = 'http://127.0.0.1:41234/cb'
+  const client = await registerClient(base, redirectUri, 'Async Client')
+  const pkce = makePkcePair()
+
+  const g = await openAuthorize(base, { clientId: client.client_id, redirectUri, challenge: pkce.challenge })
+  const submit = await fetch(`${base}/oauth/authorize`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '203.0.113.30', cookie: g.cookie },
+    body: new URLSearchParams({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: pkce.challenge,
+      code_challenge_method: 'S256',
+      csrf_token: g.csrf,
+      applicant_name: 'AsyncBrowser',
+    }),
+  })
+  assert.equal(submit.status, 200)
+  const waitHtml = await submit.text()
+  assert.match(waitHtml, /长期有效/)
+  assert.doesNotMatch(waitHtml, /分钟内有效/)
+  const oauthPoll = extractPollBody(waitHtml)
+
+  const devRes = await fetch(`${base}/oauth/device`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.31' },
+    body: JSON.stringify({ applicant_name: 'AsyncDevice', client_name: 'Shortcut Async' }),
+  })
+  assert.equal(devRes.status, 200)
+  const devBody = await devRes.json()
+  assert.equal(devBody.status, 'pending')
+  assert.equal('expires_in' in devBody, false)
+
+  // Advance 24 hours: both requests stay pending in list and stats.
+  advance(24 * 60 * 60_000)
+  const listed = await admin.accessRequestsList()
+  const byId = new Map(listed.requests.map(r => [r.requestId, r]))
+  assert.equal(byId.get(oauthPoll.request_id)?.status, 'pending')
+  assert.equal(byId.get(oauthPoll.request_id)?.expiresAt, null)
+  assert.equal(byId.get(devBody.request_id)?.status, 'pending')
+  assert.equal(byId.get(devBody.request_id)?.expiresAt, null)
+  assert.equal(gw.store.stats().pendingAccessRequests, 2)
+
+  // Admin approves both after 24h.
+  const apprOAuth = await admin.accessRequestApprove({ requestId: oauthPoll.request_id, botIds: ['front'] })
+  assert.equal(apprOAuth.ok, true)
+  assert.equal(apprOAuth.request.expiresAt, null)
+  const apprDev = await admin.accessRequestApprove({ requestId: devBody.request_id, botIds: ['front'] })
+  assert.equal(apprDev.ok, true)
+  assert.equal(apprDev.request.expiresAt, null)
+
+  // Advance another 24 hours before clients poll: both still claim cleanly.
+  advance(24 * 60 * 60_000)
+  const { request_id, poll_secret } = devBody
+  const devClaim = await (await fetch(`${base}/oauth/device/poll`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ request_id, poll_secret }),
+  })).json()
+  assert.equal(devClaim.status, 'approved')
+  assert.ok(devClaim.access_token.startsWith('dke_live_'))
+
+  const statusPayload = await (await fetch(`${base}/oauth/status`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(oauthPoll),
+  })).json()
+  assert.equal(statusPayload.status, 'approved')
+  const code = new URL(statusPayload.redirect_url).searchParams.get('code')
+  assert.ok(code)
+
+  const tokRes = await fetch(`${base}/oauth/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      code_verifier: pkce.verifier,
+    }),
+  })
+  assert.equal(tokRes.status, 200)
+  const tok = await tokRes.json()
+  assert.ok(tok.access_token.startsWith('dke_live_'))
+})
+
+test('startup clears legacy positive expires_at on pending OAuth/device requests when requestTtlMs is disabled', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dke-oauth-legacy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const dbPath = join(dir, 'gateway.sqlite')
+  const configPath = join(dir, 'config.json')
+  const fake = makeFakeBackend()
+  const clock = 1_700_000_100_000
+
+  const gw1 = createEdgeGatewayServer({
+    dbPath,
+    configPath,
+    backend: fake.backend,
+    host: '127.0.0.1',
+    port: 0,
+    publicBaseUrl: 'https://bot.example.com',
+    oauthOptions: { now: () => clock, requestTtlMs: 60_000 },
+  })
+  await gw1.start(fake.backend.getWriteLease())
+  const req = gw1.store.createOAuthRequest({
+    requestId: 'req_legacy_pending',
+    flowType: 'device',
+    clientName: 'Legacy Shortcut',
+    applicantName: 'LegacyUser',
+    pollSecretHash: createHash('sha256').update('legacy-secret').digest('hex'),
+    nowMs: clock - 120_000,
+    expiresAt: clock - 60_000,
+  })
+  assert.equal(req.expiresAt, clock - 60_000)
+  await gw1.close()
+
+  const fake2 = makeFakeBackend()
+  const gw2 = createEdgeGatewayServer({
+    dbPath,
+    configPath,
+    backend: fake2.backend,
+    host: '127.0.0.1',
+    port: 0,
+    publicBaseUrl: 'https://bot.example.com',
+    oauthOptions: { now: () => clock },
+  })
+  await gw2.start(fake2.backend.getWriteLease())
+  t.after(() => gw2.close())
+
+  const listed = await fake2.getAdmin().accessRequestsList()
+  const legacy = listed.requests.find(r => r.requestId === 'req_legacy_pending')
+  assert.ok(legacy)
+  assert.equal(legacy.status, 'pending')
+  assert.equal(legacy.expiresAt, null)
+
+  const approved = await fake2.getAdmin().accessRequestApprove({ requestId: 'req_legacy_pending', botIds: ['front'] })
+  assert.equal(approved.ok, true)
+  assert.equal(approved.request.expiresAt, null)
+})

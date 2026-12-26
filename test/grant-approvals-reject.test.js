@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { makeApprovalHarness } from './grant-approvals-helpers.js'
-import { ACCESS_CARD_TTL_MS } from '../src/host/grant-approvals.js'
 
 const propose = (h, selected, opts = {}) => h.execTool({
   reason: opts.reason ?? 'Need tools',
@@ -52,46 +51,52 @@ test('reject settles the card; asking again never auto re-prompts; explicit user
   assert.equal(noop.value.reopened, false)
 })
 
-test('expired cards refuse approval, show expired, block auto re-prompt, and can be reopened', async (t) => {
+test('access cards have no expiry time limit and remain approvable even with legacy past expiresAt', async (t) => {
   const h = makeApprovalHarness(t)
   await h.rt.load()
   await propose(h, ['dsh:tool:asset_catalog'])
   const card = h.allProposals('b1')[0]
-  // Force expiry in the past.
-  card.expiresAt = Date.now() - 1
+  assert.equal(card.expiresAt, undefined)
+  const initialView = await h.proposalsView()
+  assert.equal(initialView.b1[0].expiresAt, undefined)
+  // Legacy persisted expiresAt in the past must not expire or block approval.
+  card.expiresAt = Date.now() - 24 * 60 * 60 * 1000
   const view = await h.proposalsView()
-  assert.equal(view.b1[0].status, 'expired')
-  assert.deepEqual(view.b1[0].accessItems.map(i => i.state), ['expired'])
-  assert.equal(view.b1[0].canReopen, true)
-  const late = await h.answer(card.id, true, { version: card.version })
-  assert.equal(late.ok, false)
-  assert.match(JSON.stringify(late), /bot\/expired/)
-  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, [])
-  // Auto task re-ask of the same set: blocked.
-  const again = await propose(h, ['dsh:tool:asset_catalog'], { callId: 'c2', reason: 'retry' })
-  assert.match(again, /no longer pending|Do not ask again/i)
-  assert.equal(h.allProposals('b1').length, 1)
-  // User reopen.
-  const reopened = await h.reopen(card.id, card.version)
-  assert.equal(reopened.ok, true, JSON.stringify(reopened))
-  assert.equal(reopened.value.proposal.status, 'pending')
-  assert.ok(reopened.value.proposal.expiresAt > Date.now())
-  const ok = await h.answer(card.id, true, { version: reopened.value.proposal.version })
+  assert.equal(view.b1[0].status, 'pending')
+  assert.deepEqual(view.b1[0].accessItems.map(i => i.state), ['pending'])
+  assert.equal(view.b1[0].expiresAt, undefined)
+  const ok = await h.answer(card.id, true, { version: card.version })
   assert.equal(ok.ok, true, JSON.stringify(ok))
   assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
 })
 
-test('expiry TTL is enforced on the answer without a prior view refresh', async (t) => {
+test('historically expired cards do not block re-proposing and can still be reopened', async (t) => {
   const h = makeApprovalHarness(t)
   await h.rt.load()
   await propose(h, ['dsh:tool:asset_catalog'])
   const card = h.allProposals('b1')[0]
-  assert.ok(card.expiresAt - card.createdAt === ACCESS_CARD_TTL_MS)
-  card.expiresAt = Date.now() - 5
-  const res = await h.answer(card.id, true, { version: 1 })
-  assert.equal(res.ok, false)
-  assert.match(JSON.stringify(res), /bot\/expired/)
-  assert.equal((await h.proposalsView()).b1[0].status, 'expired')
+  card.status = 'expired'
+  card.expiresAt = Date.now() - 1000
+  card.accessItems[0].state = 'expired'
+  await h.rt.save()
+  // Historical expired card must not deadlock automatic re-proposal.
+  const again = await propose(h, ['dsh:tool:asset_catalog'], { callId: 'c2', reason: 'retry' })
+  assert.match(again, /awaiting user approval/i)
+  assert.equal(h.allProposals('b1').length, 2)
+  const fresh = h.allProposals('b1').find(c => c.id !== card.id)
+  assert.equal(fresh.status, 'pending')
+  assert.equal(fresh.expiresAt, undefined)
+  // Rejecting/removing the fresh card lets us verify reopening a historical expired card strips legacy expiresAt.
+  const rej = await h.answer(fresh.id, false, { version: fresh.version })
+  assert.equal(rej.ok, true, JSON.stringify(rej))
+  const reopened = await h.reopen(card.id, card.version)
+  assert.equal(reopened.ok, true, JSON.stringify(reopened))
+  assert.equal(reopened.value.proposal.status, 'pending')
+  assert.equal(reopened.value.proposal.expiresAt, undefined)
+  assert.equal(card.expiresAt, undefined)
+  const ok = await h.answer(card.id, true, { version: reopened.value.proposal.version })
+  assert.equal(ok.ok, true, JSON.stringify(ok))
+  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
 })
 
 test('hard-conflict, unowned conflict, MCP aliases, and unregistered tools cannot be requested; team-paused existing selections do not block adding new tools; legacy SHA cards approve', async (t) => {

@@ -3,7 +3,6 @@ import { test } from 'node:test'
 import { makeApprovalHarness } from './grant-approvals-helpers.js'
 import { grantIdentity } from '../src/host/grant-records.js'
 import { publicConfigProposal } from '../src/host/tools.js'
-import { ACCESS_CARD_TTL_MS } from '../src/host/grant-approvals.js'
 
 const propose = (h, selected, opts = {}) => h.execTool({
   reason: opts.reason ?? 'Need tools to finish the task',

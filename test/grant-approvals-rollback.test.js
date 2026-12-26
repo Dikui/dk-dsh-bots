@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { makeApprovalHarness } from './grant-approvals-helpers.js'
-import { expireAccessCardsPersisted as expirePersisted, permissionApprovalInternals } from '../src/host/grant-approvals.js'
 
 const propose = (h, selected, opts = {}) => h.execTool({
   reason: opts.reason ?? 'Need tools',
@@ -172,14 +171,12 @@ test('reject and reopen save failures restore the card exactly (no partial settl
   assert.equal(reopened.value.proposal.accessItems[0].state, 'pending')
 })
 
-test('failed lazy-expiry persistence leaves the card pending in memory and retry behaves consistently', async (t) => {
+test('legacy past expiresAt does not expire card on answer; save failure keeps card pending', async (t) => {
   const h = makeApprovalHarness(t)
   await h.rt.load()
   await propose(h, ['dsh:tool:asset_catalog'])
   const card = h.allProposals('b1')[0]
   card.expiresAt = Date.now() - 1
-  // Answering an expired card persists the expiry first; if that save fails the card
-  // must not be left as a half-expired in-memory state and the request fails without grant.
   const sv = failNextSave(h)
   try {
     const res = await h.answer(card.id, true, { version: 1 })
@@ -190,17 +187,12 @@ test('failed lazy-expiry persistence leaves the card pending in memory and retry
   assert.equal(card.status, 'pending')
   assert.equal(card.accessItems[0].state, 'pending')
   assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, [])
-  // The card is still expired by time: the next answer persists the expiry and refuses.
+  // Retry succeeds and grants the permission despite legacy past expiresAt.
   const res2 = await h.answer(card.id, true, { version: 1 })
-  assert.equal(res2.ok, false)
-  assert.match(JSON.stringify(res2), /bot\/expired/)
-  assert.equal(card.status, 'expired')
-  assert.equal(card.accessItems[0].state, 'expired')
-  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, [])
-  // Reopen afterwards works.
-  const reopened = await h.reopen(card.id, card.version)
-  assert.equal(reopened.ok, true, JSON.stringify(reopened))
-  assert.equal(card.status, 'pending')
+  assert.equal(res2.ok, true, JSON.stringify(res2))
+  assert.equal(card.status, 'approved')
+  assert.equal(card.accessItems[0].state, 'approved')
+  assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
 })
 
 test('propose save failure leaves no card, no merge and no cancel behind', async (t) => {
@@ -263,7 +255,7 @@ test('stale-revision card re-proposal save failure keeps the old card pending (n
   assert.ok(fresh && fresh.id !== old.id)
 })
 
-test('answer while expiry-persist fails leaves every pending card un-expired and grants nothing', async (t) => {
+test('answer ignores legacy past expiresAt across all pending cards and preserves rollback on save failure', async (t) => {
   const h = makeApprovalHarness(t)
   await h.rt.load()
   await propose(h, ['dsh:tool:asset_catalog'])
@@ -275,9 +267,7 @@ test('answer while expiry-persist fails leaves every pending card un-expired and
   await h.execTool({ reason: 'need search', changes: { dshAccess: { mode: 'restrict', selected: ['dsh:tool:asset_search'] } } }, { sessionId: 'b1s2', callId: 'c3' })
   const sibling = h.allProposals('b1').find(c => c.status === 'pending' && c.id !== card.id)
   assert.ok(other && sibling)
-  // Expire every pending card lazily in memory (no write yet).
   for (const c of [card, other, sibling]) c.expiresAt = Date.now() - 1
-  // Answering card persists lazy expiry for all expired cards; fail that save.
   const sv = failNextSave(h)
   try {
     const res = await h.answer(card.id, true, { version: 1 })
@@ -285,7 +275,6 @@ test('answer while expiry-persist fails leaves every pending card un-expired and
   } finally {
     sv.restore()
   }
-  // All cards are back to pending/pending (no half-expired in-memory state) and nothing granted.
   for (const c of [card, other, sibling]) {
     assert.equal(c.status, 'pending')
     assert.equal(c.accessItems[0].state, 'pending')
@@ -293,37 +282,13 @@ test('answer while expiry-persist fails leaves every pending card un-expired and
     assert.equal(c.settledAt, undefined)
   }
   assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, [])
-  // Retry succeeds in persisting expiry and refuses with bot/expired.
+  // Retry approves card and leaves other pending cards untouched.
   const res2 = await h.answer(card.id, true, { version: 1 })
-  assert.equal(res2.ok, false)
-  assert.match(JSON.stringify(res2), /bot\/expired/)
-  assert.equal(card.status, 'expired')
-  assert.equal(other.status, 'expired')
-  assert.equal(sibling.status, 'expired')
-  for (const c of [card, other, sibling]) assert.equal(h.persisted().configProposals[c.ownerBotId].find(x => x.id === c.id).status, 'expired')
-})
-
-test('expireAccessCardsPersisted returns true when nothing is expired and restores on failure', async (t) => {
-  const h = makeApprovalHarness(t)
-  await h.rt.load()
-  await propose(h, ['dsh:tool:asset_catalog'])
-  const card = h.allProposals('b1')[0]
-  assert.equal(await expirePersisted(h.rt), true)
-  assert.equal(card.status, 'pending')
-  card.expiresAt = Date.now() - 1
-  const before = permissionApprovalInternals.snapshotProposal(card)
-  const sv = failNextSave(h)
-  try {
-    await assert.rejects(() => expirePersisted(h.rt), /simulated disk write failure/)
-  } finally {
-    sv.restore()
-  }
-  // In-memory card matches the pre-expiry snapshot exactly; a direct restore gives the same state.
-  assert.equal(card.status, 'pending')
-  assert.equal(card.accessItems[0].state, 'pending')
-  assert.equal(card.version, before.version)
-  const copy = permissionApprovalInternals.snapshotProposal(card)
-  assert.deepEqual(copy.accessItems.map(i => i.state), before.accessItems.map(i => i.state))
-  assert.equal(await expirePersisted(h.rt), true)
-  assert.equal(card.status, 'expired')
+  assert.equal(res2.ok, true, JSON.stringify(res2))
+  assert.equal(card.status, 'approved')
+  assert.equal(other.status, 'pending')
+  assert.equal(sibling.status, 'pending')
+  assert.equal(h.persisted().configProposals[card.ownerBotId].find(x => x.id === card.id).status, 'approved')
+  assert.equal(h.persisted().configProposals[other.ownerBotId].find(x => x.id === other.id).status, 'pending')
+  assert.equal(h.persisted().configProposals[sibling.ownerBotId].find(x => x.id === sibling.id).status, 'pending')
 })

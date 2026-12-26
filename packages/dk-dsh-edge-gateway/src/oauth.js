@@ -281,12 +281,15 @@ ${passcodeField}
 
 function renderWaitingPage({ requestId, pollSecret, applicantName, clientName, expiresAt, nowMs = Date.now() }) {
   const payloadJson = JSON.stringify({ request_id: requestId, poll_secret: pollSecret }).replace(/</g, '\\u003c')
-  const remainMin = Math.max(1, Math.ceil((expiresAt - nowMs) / 60_000))
+  const hasExpiry = Number.isFinite(expiresAt) && expiresAt > 0
+  const validityText = hasExpiry
+    ? `约 ${Math.max(1, Math.ceil((expiresAt - nowMs) / 60_000))} 分钟内有效`
+    : '长期有效，直到管理员批准或拒绝'
   return renderPageShell('等待管理员批准', `
 <div class="center">
   <div id="spinner" class="spin" aria-hidden="true"></div>
   <h1 id="title">等待管理员批准</h1>
-  <p class="sub" id="desc">已为 <strong>${escapeHtml(applicantName)}</strong>（${escapeHtml(clientName || 'MCP Client')}）提交接入申请，请等待管理员在 DSH 中审批（约 ${remainMin} 分钟内有效）。</p>
+  <p class="sub" id="desc">已为 <strong>${escapeHtml(applicantName)}</strong>（${escapeHtml(clientName || 'MCP Client')}）提交接入申请，请等待管理员在 DSH 中审批（${validityText}）。</p>
   <div id="box" class="hidden"></div>
   <a id="fallback" class="btn hidden" href="#">返回客户端</a>
 </div>
@@ -379,10 +382,15 @@ export function createOAuthHandler({
   passcodeLockoutMs = 10 * 60_000,
   pinFailureLimit = 5,
   pinLockoutMs = 10 * 60_000,
-  maxPendingRequests = 20,
-  requestTtlMs = 10 * 60_000,
+  maxPendingRequests = 100,
+  requestTtlMs = null,
   codeTtlMs = 60_000,
 } = {}) {
+  const hasRequestTtl = Number.isFinite(requestTtlMs) && requestTtlMs > 0
+  const nextRequestExpiresAt = ts => (hasRequestTtl ? ts + requestTtlMs : null)
+  if (!hasRequestTtl && typeof store.clearPendingOAuthExpiry === 'function') {
+    store.clearPendingOAuthExpiry(now())
+  }
   const registerBuckets = new Map() // ip -> timestamps[]
   const requestBuckets = new Map() // ip -> timestamps[]
   const passcodeFailures = new Map() // ip -> { timestamps[], lockedUntil }
@@ -817,7 +825,7 @@ export function createOAuthHandler({
         clientIp: ip,
         pollSecretHash: hashToken(pollSecret),
         nowMs: ts,
-        expiresAt: ts + requestTtlMs,
+        expiresAt: nextRequestExpiresAt(ts),
       })
       store.approveOAuthRequest({ requestId, userId: pinRes.user.id, botIds: pinRes.botIds, nowMs: ts })
       const issued = store.issueOAuthCode({
@@ -860,7 +868,7 @@ export function createOAuthHandler({
 
     const requestId = `req_${randomBytes(12).toString('hex')}`
     const pollSecret = randomBytes(24).toString('hex')
-    const expiresAt = ts + requestTtlMs
+    const expiresAt = nextRequestExpiresAt(ts)
     store.touchOAuthClient(check.client.clientId, ts)
     store.createOAuthRequest({
       requestId,
@@ -1027,7 +1035,7 @@ export function createOAuthHandler({
         clientIp: ip,
         pollSecretHash: hashToken(pollSecret),
         nowMs: ts,
-        expiresAt: ts + requestTtlMs,
+        expiresAt: nextRequestExpiresAt(ts),
       })
       store.approveOAuthRequest({ requestId, userId: pinRes.user.id, botIds: pinRes.botIds, nowMs: ts })
       const result = store.claimDeviceToken({
@@ -1068,14 +1076,14 @@ export function createOAuthHandler({
       clientIp: ip,
       pollSecretHash: hashToken(pollSecret),
       nowMs: ts,
-      expiresAt: ts + requestTtlMs,
+      expiresAt: nextRequestExpiresAt(ts),
     })
     return sendJson(res, 200, {
       status: 'pending',
       request_id: requestId,
       poll_secret: pollSecret,
       poll_interval_sec: 2,
-      expires_in: Math.ceil(requestTtlMs / 1000),
+      ...(hasRequestTtl ? { expires_in: Math.ceil(requestTtlMs / 1000) } : {}),
     })
   }
 

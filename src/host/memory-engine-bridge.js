@@ -66,7 +66,6 @@ const EMBEDDED_ENGINE_ID = 'dk-dsh-mem'
 const EMBEDDED_MARKER = '.embedded-engine.json'
 const REGISTRY_FILE = 'registry.json'
 const MAX_PENDING_DREAM_PLANS = 32
-const DREAM_PLAN_TTL_MS = 30 * 60 * 1000
 const MAX_WORKSPACE_TAG_CACHE = 256
 const WORKSPACE_TAG_CACHE_TTL_MS = 60_000
 const WORKTREE_GITDIR_RE = /^gitdir:\s*(.+)$/m
@@ -1072,12 +1071,8 @@ function mountEngine(rt, candidate) {
   const pendingDreamPlans = new Map()
   const workspaceTagCache = new Map()
 
-  const pruneDreamPlans = () => {
-    const now = Date.now()
-    for (const [id, entry] of pendingDreamPlans) {
-      if (now - entry.createdAt > DREAM_PLAN_TTL_MS) pendingDreamPlans.delete(id)
-    }
-    while (pendingDreamPlans.size >= MAX_PENDING_DREAM_PLANS) {
+  const pruneDreamPlans = (maxSize = MAX_PENDING_DREAM_PLANS) => {
+    while (pendingDreamPlans.size > maxSize) {
       const oldest = pendingDreamPlans.keys().next().value
       if (oldest === undefined) break
       pendingDreamPlans.delete(oldest)
@@ -1817,7 +1812,7 @@ function mountEngine(rt, candidate) {
       const rawItems = res?.plan?.items ?? []
       let planId = null
       if (rawItems.length > 0 && res?.plan) {
-        pruneDreamPlans()
+        pruneDreamPlans(MAX_PENDING_DREAM_PLANS - 1)
         planId = randomUUID()
         pendingDreamPlans.set(planId, {
           scopeKey: scopeDesc.scopeKey,
@@ -1851,10 +1846,9 @@ function mountEngine(rt, candidate) {
     }
 
     if (typeof body.planId === 'string' && body.planId !== '') {
-      pruneDreamPlans()
       const saved = pendingDreamPlans.get(body.planId)
       if (!saved || saved.scopeKey !== scopeDesc.scopeKey) {
-        throw Object.assign(new Error('This preview expired. Run consolidation again.'), { code: 'bot/invalid' })
+        throw Object.assign(new Error('This preview is no longer available. Run consolidation again.'), { code: 'bot/invalid' })
       }
       let operations = saved.plan.operations
       let deselectedFiles = []
