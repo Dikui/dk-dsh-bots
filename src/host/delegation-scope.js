@@ -114,17 +114,14 @@ function addScope(set, rt, bot, access) {
 function attached(rt, bot, items) {
   const out = []
   const seen = new Set()
-  const blocked = new Set([...(Array.isArray(rt.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : []),
-    ...(Array.isArray(bot?.capabilityDeny) ? bot.capabilityDeny : [])])
-  const visit = (name, depth) => {
-    if (depth > 4 || !text(name) || seen.has(name) || blocked.has(name)) return
+  const blocked = new Set(Array.isArray(rt.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : [])
+  for (const name of Array.isArray(bot?.capabilities) ? bot.capabilities : []) {
+    if (!text(name) || seen.has(name) || blocked.has(name)) continue
     const item = Object.hasOwn(items, name) ? items[name] : undefined
-    if (!plain(item)) return
+    if (!plain(item) || item.kind === 'pack') continue
     seen.add(name)
-    if (item.kind === 'pack' && Array.isArray(item.items)) return item.items.forEach(child => visit(child, depth + 1))
     out.push({ name, item })
   }
-  for (const root of [...(Array.isArray(bot?.capabilities) ? bot.capabilities : []), ...(Array.isArray(bot?.packs) ? bot.packs : [])]) visit(root, 0)
   return out
 }
 

@@ -31,7 +31,7 @@ function uniqueStrings(list) {
 
 // A chosen model is always sent: the host fixes it on the Bot at creation.
 // Blueprint/template references are never forwarded — drafts detach completely on creation.
-export function createPayload({ name, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, main, externalAccess, permission, dshAccess, capabilities, packs }) {
+export function createPayload({ name, look, image, model, effort, brief, role, instructions, workDir, extraDirs, ownLook = false, sectionId, main, externalAccess, permission, dshAccess, capabilities }) {
   // An abot with no character of its own starts with its engine's badge.
   const badge = !image && !ownLook && isLocalRoute(model) ? agentAvatar(String(model).split('/')[0]) : undefined
   const payload = { name, color: look.color, avatar: image ? { shape: look.shape, image } : badge !== undefined ? { shape: look.shape, image: badge.image } : { shape: look.shape } }
@@ -59,21 +59,16 @@ export function createPayload({ name, look, image, model, effort, brief, role, i
   const cleanPermission = typeof permission === 'string' ? permission.trim() : ''
   if (cleanPermission) payload.permission = cleanPermission
   if (dshAccess && typeof dshAccess === 'object' && !Array.isArray(dshAccess)) {
-    const normalized = {
-      mode: dshAccess.mode === 'restrict' ? 'restrict' : 'inherit',
-      skills: dshAccess.skills !== false,
+    payload.dshAccess = {
+      mode: 'restrict',
+      skills: true,
       deny: uniqueStrings(dshAccess.deny),
-      allow: uniqueStrings(dshAccess.allow),
-    }
-    if (Array.isArray(dshAccess.selected)) normalized.selected = uniqueStrings(dshAccess.selected)
-    if (normalized.selected || normalized.mode === 'restrict' || normalized.skills === false || normalized.deny.length > 0 || normalized.allow.length > 0) {
-      payload.dshAccess = normalized
+      allow: [],
+      selected: uniqueStrings(dshAccess.selected),
     }
   }
   const cleanCapabilities = uniqueStrings(capabilities)
-  const cleanPacks = uniqueStrings(packs).filter(entry => !cleanCapabilities.includes(entry))
   if (cleanCapabilities.length > 0) payload.capabilities = cleanCapabilities
-  if (cleanPacks.length > 0) payload.packs = cleanPacks
   return payload
 }
 

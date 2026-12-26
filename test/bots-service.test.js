@@ -25,7 +25,7 @@ test('Edge creation restricts host tools and ignores caller-supplied privileges'
   const backend = createRtBackend(rt)
   const fields = { name: 'Helper', role: '研究', instructions: '简洁回答' }
   assert.deepEqual(await backend.createEdgeBot({ ...fields, main: true, workDir: '/', permission: 'full' }), { id: 'b1' })
-  assert.deepEqual(options, { ...fields, dshAccess: { mode: 'restrict', skills: false, deny: ['*'] } })
+  assert.deepEqual(options, { ...fields, dshAccess: { mode: 'restrict', skills: true, deny: ['*'], allow: [], selected: [] } })
   rt.readOnly = () => 'read-only'
   await assert.rejects(backend.createEdgeBot(fields), { status: 503 })
   backend.dispose()
@@ -481,7 +481,7 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
   assert.deepEqual(await backend.copyEdgeBot('b2', 'Copy'), { id: 'b3' })
   assert.deepEqual(createCalls, [{
     name: 'Copy', role: 'Writer', instructions: 'Be clear',
-    dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+    dshAccess: { mode: 'restrict', skills: true, deny: ['*'], allow: [], selected: [] },
   }])
   assert.equal(JSON.stringify(createCalls).includes('MUST_NOT_COPY'), false)
   assert.equal(Object.hasOwn(state.bots.b3, 'permission'), false)
@@ -513,7 +513,7 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
     permission: 'ask',
     workDir: '/srv/new-work',
     extraDirs: ['/srv/new-extra'],
-    dshAccess: { mode: 'restrict', skills: true, deny: ['mcp:x'] },
+    dshAccess: { mode: 'restrict', skills: true, deny: ['web_search'] },
     isMain: true,
   }
   const adminSettings = await backend.updateEdgeAdminSettings('b1', adminPatch)
@@ -530,7 +530,7 @@ test('Edge copy, delete, admin settings, and hidden flags stay on safe roster AP
   assert.equal(adminSettings.bot.permission, 'ask')
   assert.equal(adminSettings.bot.workDir, '/srv/new-work')
   assert.deepEqual(adminSettings.bot.extraDirs, ['/srv/new-extra'])
-  assert.deepEqual(adminSettings.bot.dshAccess, { mode: 'restrict', skills: true, deny: ['mcp:x'], allow: [], selected: [] })
+  assert.deepEqual(adminSettings.bot.dshAccess, { mode: 'restrict', skills: true, deny: ['web_search'], allow: [], selected: [] })
   assert.equal(adminSettings.bot.isMain, true)
 
   const updatesBefore = updateCalls.length
@@ -631,10 +631,6 @@ test('Edge local-agent models cannot bypass deny-all access and capability attac
   }])
   await assert.rejects(
     () => backend.setBotCapability('open', { name: 'mcp-a', attached: 'yes' }),
-    err => err.code === 'bot/invalid' && err.status === 400,
-  )
-  await assert.rejects(
-    () => backend.setBotCapability('open', { name: 'mcp-a', attached: true, mode: 'sometimes' }),
     err => err.code === 'bot/invalid' && err.status === 400,
   )
 
@@ -1029,8 +1025,8 @@ test('bots-service v2 facade exposes lease transitions by (access, epoch, serial
   backend.dispose()
 })
 
-test('createRtBackend exposes Bot deny lists and forwards explicit capability deny or legacy attachment calls', async () => {
-  const bot = { id: 'b1', name: 'Chief', role: 'Lead', capabilities: ['guide', 'echo'], packs: [], capabilityDeny: ['echo'] }
+test('createRtBackend exposes flat capabilities and forwards single-switch attachment calls', async () => {
+  const bot = { id: 'b1', name: 'Chief', role: 'Lead', capabilities: ['guide', 'echo'] }
   const calls = []
   const rt = {
     ctx: { on: () => () => {} },
@@ -1059,29 +1055,24 @@ test('createRtBackend exposes Bot deny lists and forwards explicit capability de
   const backend = createRtBackend(rt)
   try {
     const settings = await backend.getBotSettings('b1')
-    assert.deepEqual(settings.bot.capabilityDeny, ['echo'])
+    assert.equal('capabilityDeny' in settings.bot, false)
+    assert.equal('packs' in settings.bot, false)
     assert.deepEqual(settings.capabilities, [
       { name: 'guide', kind: 'skill', description: 'Guide', builtin: false },
       { name: 'echo', kind: 'mcp', description: 'Echo', builtin: false, disabled: true },
     ])
 
-    await backend.setBotCapability('b1', { name: 'guide', denied: true })
-    await backend.setBotCapability('b1', { name: 'guide', denied: false })
-    await backend.setBotCapability('b1', { name: 'guide', attached: true, mode: 'catalog' })
+    await backend.setBotCapability('b1', { name: 'guide', attached: true })
     await backend.setBotCapability('b1', { name: 'guide', attached: false })
-    await backend.setBotCapability('b1', { name: 'guide', attached: true, denied: false })
     assert.deepEqual(calls, [
-      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', denied: true } },
-      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', denied: false } },
-      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: true, mode: 'catalog' } },
+      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: true } },
       { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: false } },
-      { endpoint: 'bot-capability', body: { botId: 'b1', name: 'guide', attached: true, denied: false } },
     ])
     await assert.rejects(
-      () => backend.setBotCapability('b1', { name: 'guide', denied: 'yes' }),
+      () => backend.setBotCapability('b1', { name: 'guide', attached: 'yes' }),
       err => err.code === 'bot/invalid' && err.status === 400,
     )
-    assert.equal(calls.length, 5)
+    assert.equal(calls.length, 2)
   } finally {
     backend.dispose()
   }

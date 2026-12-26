@@ -3,7 +3,6 @@
 // so each Settings page loads on demand when navigated to.
 export { BotModelsPage } from './bot-models-page.js'
 export { BotSettingsForm } from './bot-settings.js'
-export { CapabilitiesPage } from './capability-settings.js'
 export { TeamCapabilitiesPage } from './team-capabilities.js'
 export { CreateBot } from './create-bot.js'
 export { GroupSettingsForm, NewGroupForm } from './group-settings.js'

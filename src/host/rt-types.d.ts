@@ -104,6 +104,8 @@ export interface HostRuntime {
   assistantMentionRefs: any
   /** @owner src/host/delivery.js */
   attachLong: any
+  /** @owner src/host/capabilities.js */
+  autoApproveInitialCapabilities: any
   /** @owner src/host/memory-facade.js */
   autoDreamEnabled: any
   /** @owner src/host/roster.js */
@@ -394,8 +396,6 @@ export interface HostRuntime {
   dropGroupSession: any
   /** @owner src/host/capabilities.js */
   dropOrphanCapabilities: any
-  /** @owner src/host/capabilities.js */
-  dropPack: any
   /** @owner src/host/room-reports.js */
   dropRoomReport: any
   /** @owner src/host/groups.js */
@@ -644,8 +644,6 @@ export interface HostRuntime {
   hasHeldWork: any
   /** @owner src/host/store.js */
   hasLoaded: any
-  /** @owner src/host/capabilities.js */
-  hasLoadedPacks: any
   /** @owner src/host/approvals.js */
   hasPendingApproval: any
   /** @owner src/host/turns.js */
@@ -846,8 +844,6 @@ export interface HostRuntime {
   liveRoomActivityJobTurn: any
   /** @owner src/host/side.js, src/host/store.js (legacy overwrite) */
   load: any
-  /** @owner src/host/capabilities.js */
-  loadedPacksOf: any
   /** @owner src/host/secrets.js */
   loadSecrets: any
   /** @owner src/host/legacy-routes.js */
@@ -1624,8 +1620,6 @@ export interface HostRuntime {
   updateRoom: any
   /** @owner src/host/handoffs.js */
   upstreamOf: any
-  /** @owner src/host/capabilities.js */
-  usePack: any
   /** @owner src/host/roster.js */
   userAnswered: any
   /** @owner src/host/session-controls.js */

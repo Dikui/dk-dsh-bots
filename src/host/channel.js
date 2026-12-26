@@ -2529,7 +2529,6 @@ export function install(rt) {
             ...(Object.hasOwn(body, 'externalAccess') ? { externalAccess: body.externalAccess } : {}),
             permission: body.permission,
             capabilities: body.capabilities,
-            packs: body.packs,
             dshAccess: body.dshAccess,
           })
           return ok(bot)

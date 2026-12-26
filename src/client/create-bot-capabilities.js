@@ -19,7 +19,6 @@ const KIND_PILLS = [
   ['tool', 'Tools'],
   ['skill', 'Skills'],
   ['mcp', 'MCP'],
-  ['pack', 'Packs'],
 ]
 
 const SOURCE_OPTIONS = [
@@ -35,9 +34,8 @@ function isSelectableRow(row) {
 }
 
 function quickAddRank(row) {
-  if (row.kind === 'pack') return 0
-  if (row.source === 'custom' && (row.kind === 'skill' || row.kind === 'mcp')) return 1
-  if (row.kind === 'skill' || row.kind === 'mcp') return 2
+  if (row.source === 'custom' && (row.kind === 'skill' || row.kind === 'mcp')) return 0
+  if (row.kind === 'skill' || row.kind === 'mcp') return 1
   return 9
 }
 
@@ -215,7 +213,7 @@ export function TeamCapabilityDraftPicker({ value = [], onChange, roster, catalo
             const selectable = isSelectableRow(row)
             const checked = selected.has(row.id)
             const description = row.description || row.meta?.description || ''
-            const globalHint = globalIncluded ? (checked ? t('From team allowlist') : t('Blocked for this Bot')) : ''
+            const globalHint = globalIncluded ? (checked ? t('From team allowlist') : t('Disabled for this Bot')) : ''
             return h('div', {
               key: row.id,
               className: globalIncluded && !checked ? 'bt-tc-row bt-tc-pick-row bt-tc-row-denied' : 'bt-tc-row bt-tc-pick-row',

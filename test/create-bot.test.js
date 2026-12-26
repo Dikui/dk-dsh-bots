@@ -83,7 +83,7 @@ test('the payload carries trimmed working folders and deduplicated extra folders
   assert.deepEqual(extraOnly.extraDirs, ['/repo/docs'])
 })
 
-test('createPayload forwards initial main, permission, dshAccess, capabilities, and packs, omitting defaults and blueprint refs', () => {
+test('createPayload forwards initial main, permission, dshAccess, and flat capabilities, omitting defaults and blueprint refs', () => {
   const look = { shape: 'star', color: 'blue' }
   const full = createPayload({
     name: 'Reviewer',
@@ -91,9 +91,8 @@ test('createPayload forwards initial main, permission, dshAccess, capabilities, 
     model: 'cloud/qwen-max',
     main: true,
     permission: ' read-only ',
-    dshAccess: { mode: 'restrict', skills: false, deny: ['mcp:secret', ' mcp:secret '], allow: ['web_search'] },
+    dshAccess: { mode: 'restrict', skills: true, deny: ['bash', ' bash '], allow: [], selected: ['dsh:tool:read'] },
     capabilities: [' custom-lint ', 'custom-lint'],
-    packs: ['blast-radius', 'custom-lint', ' blast-radius '],
     blueprint: 'reviewer',
     blueprintId: 'reviewer',
     template: 'reviewer',
@@ -105,10 +104,10 @@ test('createPayload forwards initial main, permission, dshAccess, capabilities, 
     model: 'cloud/qwen-max',
     main: true,
     permission: 'read-only',
-    dshAccess: { mode: 'restrict', skills: false, deny: ['mcp:secret'], allow: ['web_search'] },
+    dshAccess: { mode: 'restrict', skills: true, deny: ['bash'], allow: [], selected: ['dsh:tool:read'] },
     capabilities: ['custom-lint'],
-    packs: ['blast-radius'],
   })
+  assert.equal('packs' in full, false)
   assert.equal('blueprint' in full, false)
   assert.equal('blueprintId' in full, false)
   assert.equal('template' in full, false)
@@ -119,9 +118,7 @@ test('createPayload forwards initial main, permission, dshAccess, capabilities, 
     model: 'cloud/qwen-max',
     main: false,
     permission: '  ',
-    dshAccess: { mode: 'inherit', skills: true, deny: [], allow: [] },
     capabilities: [],
-    packs: [],
   })
   assert.equal('main' in defaults, false)
   assert.equal('permission' in defaults, false)
@@ -260,12 +257,12 @@ const waitFor = async (check, timeoutMs = 4000) => {
   throw new Error('Timed out waiting for condition')
 }
 
-test('create-bot applies read-only permission, restrict dshAccess, capabilities, and packs before first kickoff and detaches blueprint', async (t) => {
+test('create-bot applies read-only permission, restrict dshAccess, and flat capabilities before first kickoff and detaches blueprint', async (t) => {
   const env = startCreateHost({
     version: 1,
     mainBotIds: ['m1'],
     bots: {
-      m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Lead', instructions: '', model: 'deepseek/v4', createdAt: 1, capabilities: [], packs: [] },
+      m1: { id: 'm1', sessionId: 'm1', name: 'Chief', role: 'Lead', instructions: '', model: 'deepseek/v4', createdAt: 1, capabilities: [] },
     },
     capabilities: {
       items: {
@@ -282,17 +279,16 @@ test('create-bot applies read-only permission, restrict dshAccess, capabilities,
     model: 'deepseek/v4',
     permission: 'read-only',
     dshAccess: { mode: 'restrict', skills: false, deny: ['mcp:secret'], allow: ['web_search'] },
-    capabilities: ['custom-guide'],
-    packs: ['blast-radius', 'custom-guide'],
+    capabilities: ['custom-guide', 'blast-radius'],
     blueprint: 'reviewer',
     template: 'reviewer',
   })
   assert.equal(res.ok, true, res.error?.message)
   const bot = res.value
   assert.equal(bot.permission, 'read-only')
-  assert.deepEqual(bot.dshAccess, { mode: 'restrict', skills: false, deny: ['mcp:secret'], allow: ['web_search'] })
-  assert.deepEqual(bot.capabilities, ['custom-guide'])
-  assert.deepEqual(bot.packs, ['blast-radius'])
+  assert.deepEqual(bot.dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
+  assert.deepEqual(bot.capabilities, ['custom-guide', 'blast-radius'])
+  assert.equal(Object.hasOwn(bot, 'packs'), false)
   assert.equal(Object.hasOwn(bot, 'blueprint'), false)
   assert.equal(Object.hasOwn(bot, 'blueprintId'), false)
   assert.equal(Object.hasOwn(bot, 'template'), false)
@@ -308,7 +304,7 @@ test('create-bot applies read-only permission, restrict dshAccess, capabilities,
 
   assert.ok(permIdx >= 0, 'permission must be applied')
   assert.ok(hideIdx >= 0, 'hideBotUnusedTools must run')
-  assert.ok(ensureIdx >= 0, 'ensureCapabilities must run for always-on capability')
+  assert.ok(ensureIdx >= 0, 'ensureCapabilities must run for attached capability')
   assert.ok(maskIdx >= 0, 'reapplyToolMasks must run for dshAccess')
   assert.ok(permIdx < kickIdx, 'permission must be set before kickoff')
   assert.ok(hideIdx < kickIdx, 'tool masking must run before kickoff')
@@ -319,8 +315,7 @@ test('create-bot applies read-only permission, restrict dshAccess, capabilities,
   assert.equal(kickoff.preset, 'read-only')
   assert.equal(kickoff.botPermission, 'read-only')
   assert.equal(kickoff.dshMode, 'restrict')
-  assert.deepEqual(kickoff.capabilities, ['custom-guide'])
-  assert.deepEqual(kickoff.packs, ['blast-radius'])
+  assert.deepEqual(kickoff.capabilities, ['custom-guide', 'blast-radius'])
   assert.equal(env.sessionPresets.get(bot.id), 'read-only')
 })
 
@@ -376,8 +371,7 @@ test('create-bot rejects invalid initial fields before creating a Session', asyn
     { name: 'BadCap1', capabilities: 'blast-radius' },
     { name: 'BadCap2', capabilities: [''] },
     { name: 'BadCap3', capabilities: ['no-such-cap'] },
-    { name: 'BadCap4', capabilities: ['blast-radius'] },
-    { name: 'BadPack1', packs: ['no-such-pack'] },
+    { name: 'BadCap4', capabilities: [123] },
   ]
   for (const payload of cases) {
     const res = await env.call('create-bot', { model: 'deepseek/v4', ...payload })

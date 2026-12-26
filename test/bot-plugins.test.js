@@ -373,8 +373,14 @@ test('config.botPlugins loads inline and file-specifier plugins, skips disabled,
 })
 
 test('mountPlugin tools.guard only fires for Bot sessions and never blocks ordinary DSH sessions', async (t) => {
+  const { grantIdentity } = await import('../src/host/grant-records.js')
   const env = await createRealHarness()
   t.after(env.cleanup)
+
+  env.rt.toolSources = name => (name === 'guarded_sample_tool' ? [{ pluginId: 'test-guard', version: '1.0.0', tool: name }] : undefined)
+  env.rt.state.bots.b1.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:guarded_sample_tool'] }
+  env.rt.state.bots.b1.grantRecords = [{ id: 'dsh:tool:guarded_sample_tool', kind: 'tool', identity: grantIdentity(env.rt, 'dsh:tool:guarded_sample_tool') }]
+  env.rt.state.bots.b1.pendingLegacyIds = []
 
   const nativeAgent = await env.createAgent('native-s')
   const bot1 = await env.createAgent('b1-s')

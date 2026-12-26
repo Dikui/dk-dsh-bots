@@ -361,7 +361,7 @@ test('creation ignores legacy templates and saves independent role fields', asyn
   }
 })
 
-test('Main Bot switch and expandable Capabilities & Permissions section forward initial config without <details>', async () => {
+test('Main Bot switch and expandable Capabilities & Permissions section forward initial config without <details> or legacy DSH rules', async () => {
   const created = []
   permissionPickerProps = null
   render({ models: MODELS, permissions: PERMISSIONS, capabilities: CAPABILITIES })
@@ -381,32 +381,8 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   assert.ok(permissionPickerProps)
 
   permissionPickerProps.onPick('read-only')
-  const modeGroup = collect(n => n.props?.role === 'group' && n.props['aria-label'] === 'DSH tools & plugins')[0]
-  assert.ok(modeGroup)
-  collect(n => n.type === 'button' && flatten(n).join('') === 'Restrict')[0].props.onClick()
-
-  const skillsSwitch = collect(n => n.type === 'button' && n.props.role === 'switch' && n.props['aria-label'] === 'Inherit DSH skills')[0]
-  assert.ok(skillsSwitch)
-  skillsSwitch.props.onClick()
-
-  // Built-in skill offers only Off / In catalog; custom skill and MCP offer Off / In catalog / Always on.
-  const capRow = name => collect(n => n.props?.['data-cap'] === name)[0]
-  const capBtn = (name, label) => {
-    const row = capRow(name)
-    const found = []
-    const walk = (node) => {
-      if (!node || typeof node !== 'object') return
-      if (Array.isArray(node)) { node.forEach(walk); return }
-      if (node.type === 'button' && flatten(node).join('') === label) found.push(node)
-      walk(node.props?.children)
-    }
-    walk(row)
-    return found[0]
-  }
-  assert.equal(capBtn('blast-radius', 'Always on'), undefined)
-  capBtn('blast-radius', 'In catalog').props.onClick()
-  capBtn('custom-lint', 'Always on').props.onClick()
-  capBtn('docs-mcp', 'Always on').props.onClick()
+  assert.equal(collect(n => n.props?.role === 'group' && n.props['aria-label'] === 'DSH tools & plugins').length, 0)
+  assert.equal(collect(n => n.type === 'button' && n.props.role === 'switch' && n.props['aria-label'] === 'Inherit DSH skills').length, 0)
   editField('Label', 'Researcher')
 
   button('Create').props.onClick()
@@ -414,9 +390,8 @@ test('Main Bot switch and expandable Capabilities & Permissions section forward 
   assert.equal(created.length, 1)
   assert.equal(created[0].main, true)
   assert.equal(created[0].permission, 'read-only')
-  assert.deepEqual({ ...created[0].dshAccess, deny: [...created[0].dshAccess.deny], allow: [...created[0].dshAccess.allow] }, { mode: 'restrict', skills: false, deny: [], allow: [] })
-  assert.deepEqual([...created[0].capabilities], ['custom-lint', 'docs-mcp'])
-  assert.deepEqual([...created[0].packs], ['blast-radius'])
+  assert.equal('dshAccess' in created[0], false)
+  assert.equal('packs' in created[0], false)
 })
 
 test('team picker creates an explicit subset, including the empty selection', async () => {
@@ -436,25 +411,12 @@ test('team picker creates an explicit subset, including the empty selection', as
     await button('Create').props.onClick()
     assert.equal(payload.dshAccess.mode, 'restrict')
     assert.deepEqual([...payload.dshAccess.selected], selected.slice(2))
-    assert.deepEqual([...(payload.capabilities ?? [])], selected.length ? ['custom-lint'] : [])
-    assert.deepEqual([...(payload.packs ?? [])], selected.length ? ['blast-radius'] : [])
+    assert.deepEqual([...(payload.capabilities ?? [])], selected.length ? ['blast-radius', 'custom-lint'] : [])
+    assert.equal('packs' in payload, false)
   }
 })
 
 const legacyLabel = 'Use legacy rules instead of individual grants'
-const unknownEndpoint = () => { throw Object.assign(new Error('Unknown endpoint list-team-capabilities'), { code: 'bot/not-found' }) }
-
-test('unsupported catalogue requires consent even when collapsed and starts with restricted legacy rules', async () => {
-  let payload
-  render({ models: MODELS }, { actions: { listTeamCapabilities: unknownEndpoint, createBot: async data => { payload = data } } })
-  await settleCatalog()
-  button('Create').props.onClick()
-  assert.equal(payload, undefined)
-  button(legacyLabel).props.onClick()
-  assert.equal(button('Create').props.disabled, false)
-  button('Create').props.onClick()
-  assert.deepEqual(JSON.parse(JSON.stringify(payload.dshAccess)), { mode: 'restrict', skills: false, allow: [], deny: [] })
-})
 
 test('network, malformed and unrelated failures never permit legacy creation', async () => {
   for (const listTeamCapabilities of [() => { throw new Error('offline') }, () => ({}),
@@ -465,23 +427,6 @@ test('network, malformed and unrelated failures never permit legacy creation', a
     assert.equal(button(legacyLabel), undefined)
     assert.ok(button('Retry'))
   }
-})
-
-test('retry after a host upgrade restores explicit empty grants instead of submitting legacy rules', async () => {
-  let upgraded = false
-  let payload
-  render({ models: MODELS }, { actions: {
-    listTeamCapabilities: () => upgraded ? { items: [] } : unknownEndpoint(),
-    createBot: async data => { payload = data },
-  } })
-  await settleCatalog()
-  button(legacyLabel).props.onClick()
-  upgraded = true
-  button('Retry').props.onClick()
-  assert.equal(button('Create').props.disabled, true)
-  await settleCatalog()
-  button('Create').props.onClick()
-  assert.deepEqual([...payload.dshAccess.selected], [])
 })
 
 test('team picker pre-selects live default DSH tools only and respects user unchecking all', async () => {

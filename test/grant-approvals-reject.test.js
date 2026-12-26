@@ -155,7 +155,7 @@ test('single-item requests stay permanent with no per-use or session option; inh
   // Simulate restart: fresh harness over the same state file.
   const persisted = h.persisted()
   assert.deepEqual(persisted.bots.b1.dshAccess, {
-    mode: 'restrict', skills: false, deny: [], allow: [], selected: ['dsh:tool:asset_catalog'],
+    mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:asset_catalog'],
   })
   assert.equal(persisted.bots.b1.dshAccessRevision, 1)
   // Already selected: nothing new is requested.
@@ -223,7 +223,7 @@ test('legacy full-config cards can never grant dshAccess again; reject still set
   await h.rt.load()
   const view = await h.proposalsView()
   assert.equal(view.b1[0].kind, 'legacy')
-  assert.equal(view.b1[1].kind, 'legacy')
+  assert.equal(view.b1[1].kind, 'config')
   // Approving the historical dshAccess card is refused with bot/legacy-card.
   const refused = await h.answer('legacy-1', true)
   assert.equal(refused.ok, false)
@@ -302,7 +302,7 @@ test('deny rules block only the denied item; a hard conflict cannot be approved,
   await propose(h, ['dsh:tool:asset_catalog', 'dsh:tool:asset_search'], { callId: 'c2' })
   const card = h.allProposals('b1')[0]
   const [catalog, search] = card.accessItems
-  h.rt.isHardConflictTool = (_u, name) => name === 'asset_search'
+  search.capability = 'dsh:tool:subagent'
   const refused = await h.answer(card.id, true, { version: 1, items: [search.id] })
   assert.equal(refused.ok, false)
   assert.match(JSON.stringify(refused), /bot\/forbidden/)
@@ -312,7 +312,8 @@ test('deny rules block only the denied item; a hard conflict cannot be approved,
   assert.equal(ok.ok, true, JSON.stringify(ok))
   assert.deepEqual(h.rt.botOf('b1').dshAccess.selected, ['dsh:tool:asset_catalog'])
   // Deny rule added after card creation: the denied item cannot be approved either.
-  await h.rt.updateBot('b1', { dshAccess: { mode: 'restrict', skills: false, deny: ['asset_search'], allow: [], selected: ['dsh:tool:asset_catalog'] }, dshAccessExpectedRevision: h.rt.botOf('b1').dshAccessRevision })
+  search.capability = 'dsh:tool:asset_search'
+  await h.rt.updateBot('b1', { dshAccess: { mode: 'restrict', skills: true, deny: ['asset_search'], allow: [], selected: ['dsh:tool:asset_catalog'] }, dshAccessExpectedRevision: h.rt.botOf('b1').dshAccessRevision })
   const ok2 = await h.answer(card.id, true, { version: card.version })
   assert.equal(ok2.ok, false)
   assert.match(JSON.stringify(ok2), /bot\/forbidden|bot\/stale/)

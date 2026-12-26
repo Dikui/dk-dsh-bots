@@ -113,14 +113,11 @@ export function decideExtensionMember(bot, member, options = {}) {
   return stored.digest === live
 }
 
-function blockedNamesFor(rt, bot) {
+function blockedNamesFor(rt) {
   const team = Array.isArray(rt?.state?.capabilities?.disabledNames)
     ? rt.state.capabilities.disabledNames.filter(name => typeof name === 'string' && name !== '')
     : []
-  const ownList = Array.isArray(bot?.capabilityDeny)
-    ? bot.capabilityDeny.filter(name => typeof name === 'string' && name !== '')
-    : []
-  return new Set([...team, ...ownList])
+  return new Set(team)
 }
 
 /**
@@ -135,7 +132,7 @@ export function extensionGrantCandidates(rt, botId) {
     : undefined
   if (!bot) return undefined
   const listed = typeof rt?.extensionMembersOf === 'function' ? rt.extensionMembersOf(botId) : []
-  const blocked = blockedNamesFor(rt, bot)
+  const blocked = blockedNamesFor(rt)
   const members = Array.isArray(listed) ? listed.filter(member => member && !blocked.has(member.capability)) : []
   const pending = []
   const current = []
@@ -244,10 +241,7 @@ export function applyExtensionGrantDecision(rt, botId, { approve = [], deny = []
     ? (rt?.state?.bots?.[botId] ?? rt?.botOf?.(botId))
     : undefined
   if (!bot) throw Object.assign(new Error(`Bot not found: ${botId}`), { code: 'extension/bot-not-found' })
-  const blocked = new Set([
-    ...(Array.isArray(rt?.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : []),
-    ...(Array.isArray(bot?.capabilityDeny) ? bot.capabilityDeny : []),
-  ])
+  const blocked = new Set(Array.isArray(rt?.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : [])
   const listed = typeof rt?.extensionMembersOf === 'function' ? rt.extensionMembersOf(botId) : []
   const members = (Array.isArray(listed) ? listed : []).filter(member => !member?.capability || !blocked.has(member.capability))
   const byKey = new Map()

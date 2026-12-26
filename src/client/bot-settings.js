@@ -9,9 +9,7 @@ import { MODEL_SOURCES, ModelMenu, modelOf } from './model-menu.js'
 import { botEngineOf } from './agent-routes.js'
 import { WorkingFolders } from './folder-menu.js'
 import { BotSchedules } from './schedules.js'
-import { BotCapabilitiesCard } from './capability-settings.js'
-import { BotDshAccessCard } from './bot-dsh-access.js'
-import { CapabilityNotice, TeamCapabilityPicker, isRowAssignedToBot, isRowDeniedForBot, isSystemHiddenRow, useCapabilityMode } from './team-capabilities.js'
+import { CatalogError, TeamCapabilityPicker, isRowAssignedToBot, isRowDeniedForBot, isSystemHiddenRow, useTeamCatalog } from './team-capabilities.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
 import { useMemoryCount } from './memory-panel.js'
 import { SPRING_SHAPE, SPRING_TAP, spring, useGlide, useLinger } from './motion.js'
@@ -324,9 +322,10 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
   const duplicate = () => (readOnly ? undefined : run(actions.duplicateBot(bot.id).then(copy => actions.openSession(copy.id))))
   const remove = () => { if (readOnly) return; if (confirming) void run(actions.deleteBot(bot.id)); else setConfirming(true) }
   const modelNote = modelHint(bot, roster)
-  const mode = useCapabilityMode(actions, roster.revision, bot)
-  const assigned = onOpenCapabilities && mode.ready
-    ? mode.catalog.rows.filter(row => !isSystemHiddenRow(row) && !row.teamDisabled && !isRowDeniedForBot(row, bot.id) && isRowAssignedToBot(row, bot.id)).length
+  const catalog = useTeamCatalog(actions, roster.revision)
+  const ready = Boolean(catalog.data) && !catalog.loading
+  const assigned = onOpenCapabilities && ready
+    ? catalog.rows.filter(row => !isSystemHiddenRow(row) && !row.teamDisabled && !isRowDeniedForBot(row, bot.id) && isRowAssignedToBot(row, bot.id)).length
     : null
   // DSH settings can change the model list at any time; the hint should match it.
   useEffect(() => { void actions.refreshModels?.() }, [bot.id])
@@ -357,16 +356,15 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
         onChange: patch => save(patch),
       })),
     h(ApprovalSettings, { target: bot, roster, Card }),
-    h(CapabilityNotice, { mode }),
+    h(CatalogError, { error: catalog.error, onRetry: catalog.reload }),
     onOpenCapabilities ? h(Card, null,
       h('button', { type: 'button', className: 'bt-set-row bt-bs-row', onClick: onOpenCapabilities },
         h('span', { className: 'bt-set-copy' }, h('span', { className: 'bt-bs-label' }, t('Capabilities')),
           assigned === null ? null : h('span', { className: 'bt-set-hint' }, `${t('Assigned')} (${assigned})`)),
         h('span', { className: 'bt-mem-row-go' }, readOnly ? null : t('Manage'), h(ChevronRightIcon))))
-      : mode.catalog.data
-        ? h(TeamCapabilityPicker, { bot, roster, actions, run, disabled: readOnly || !mode.ready, drawer, catalog: mode.catalog })
-        : mode.legacy ? h(BotCapabilitiesCard, { bot, roster, actions, run, Card, disabled: readOnly, drawer }) : null,
-    mode.legacy ? h(BotDshAccessCard, { bot, roster, actions, run, Card, disabled: readOnly, legacyOnly: !mode.catalog.standalone }) : null,
+      : catalog.data
+        ? h(TeamCapabilityPicker, { bot, roster, actions, run, disabled: readOnly || !ready, drawer, catalog })
+        : null,
     roster.memory === false ? null : h(MemoryCard, { bot, actions }),
     h(BotSchedules, { bot, roster, actions }),
     h(Card, null,

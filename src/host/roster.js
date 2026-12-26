@@ -12,7 +12,6 @@ import { nameProblem } from '../shared/mentions.js'
 import { bumpBotSessionEpochs, defaultNewBotDshAccess, hasMcpServerShorthand, normalizeDshAccess, readBotToolDefs, validateDshAccessInput } from './bot-access-policy.js'
 import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
-import { BUILTIN_CAPABILITIES } from './catalog-skills.js'
 
 const TERMINAL_COORD_STATUSES = new Set(['done', 'failed', 'stopped'])
 
@@ -414,7 +413,7 @@ export function install(rt) {
     return holdName('bot', cleanName, () => buildBot(cleanName, options))
   }
 
-  function cleanCapabilitySelections(capabilities, packs) {
+  function cleanCapabilitySelections(capabilities) {
     const parseList = (raw, label) => {
       if (raw === undefined) return []
       if (!Array.isArray(raw)) throw new Error(`${label} must be an array of capability names`)
@@ -431,26 +430,14 @@ export function install(rt) {
       return out
     }
     const cleanCaps = parseList(capabilities, 'capabilities')
-    const cleanPacks = parseList(packs, 'packs').filter(name => !cleanCaps.includes(name))
-    if (cleanCaps.length === 0 && cleanPacks.length === 0) return { capabilities: [], packs: [] }
+    if (cleanCaps.length === 0) return []
     const savedItems = state.capabilities?.items ?? {}
     const lib = mergeCapabilityLibrary(savedItems)
-    const isBuiltinOnly = name => Object.hasOwn(BUILTIN_CAPABILITIES, name) && !Object.hasOwn(savedItems, name)
-    for (const name of cleanCaps) {
-      const expanded = expandCapabilityNames([name], lib)
-      if (isBuiltinOnly(name)) {
-        throw new Error(`${name} is a built-in Catalog capability: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
-      }
-      const builtins = [...expanded].filter(isBuiltinOnly)
-      if (builtins.length > 0) {
-        throw new Error(`${name} includes the built-in Catalog skill ${builtins.join(', ')}: attach it with mode catalog, and the Bot loads it with use_pack when a task needs it.`)
-      }
-    }
-    expandCapabilityNames(cleanPacks, lib)
-    return { capabilities: cleanCaps, packs: cleanPacks }
+    expandCapabilityNames(cleanCaps, lib)
+    return cleanCaps
   }
 
-  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, packs, dshAccess }) {
+  async function buildBot(cleanName, { role = '', instructions = '', color, brief = '', createdBy, main, isMain, externalAccess, avatar, model, effort, workDir, extraDirs, copyOf, pickModel = false, section, sectionId, fallbackModels, permission, capabilities, dshAccess }) {
     if (main !== undefined && typeof main !== 'boolean') throw new Error('main must be a boolean')
     if (isMain !== undefined && typeof isMain !== 'boolean') throw new Error('isMain must be a boolean')
     if (main !== undefined && isMain !== undefined && main !== isMain) throw new Error('main and isMain must match when both are provided')
@@ -473,7 +460,7 @@ export function install(rt) {
       if (rt.cleanBotPermission === undefined) throw new Error('Permissions are not available in this DeepSeek Harness')
       validatedPermission = rt.cleanBotPermission(permission) ?? undefined
     }
-    const initialCapabilities = cleanCapabilitySelections(capabilities, packs)
+    const initialCapabilities = cleanCapabilitySelections(capabilities)
     async function cleanFolders() {
       const dir = workDir === undefined || workDir === null ? undefined : await rt.cleanWorkDir(workDir)
       const extras = extraDirs === undefined ? [] : await rt.cleanExtraDirs(extraDirs)
@@ -534,8 +521,7 @@ export function install(rt) {
         instructions: String(instructions).trim(),
         createdAt: Date.now(),
         createdBy: createdBy ?? null,
-        capabilities: initialCapabilities.capabilities,
-        packs: initialCapabilities.packs,
+        capabilities: initialCapabilities,
       }
       if (asMain && !state.mainBotIds.includes(id)) state.mainBotIds.push(id)
       const creator = rt.botOf(createdBy)
@@ -566,7 +552,10 @@ export function install(rt) {
           await rt.applyPermission(bot, id)
         }
         await scopeTools()
-        if (initialCapabilities.capabilities.length > 0 && rt.ensureCapabilities !== undefined) {
+        if (initialCapabilities.length > 0 && createdBy === undefined && typeof rt.autoApproveInitialCapabilities === 'function') {
+          await rt.autoApproveInitialCapabilities(bot)
+        }
+        if (initialCapabilities.length > 0 && rt.ensureCapabilities !== undefined) {
           await rt.ensureCapabilities(id)
         }
         if (normalizedDshAccess !== undefined) {

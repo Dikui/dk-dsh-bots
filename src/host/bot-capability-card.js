@@ -68,68 +68,29 @@ function libraryItemOf(savedItems, name) {
   return undefined
 }
 
-function extractSharedItems(rt, bot, field) {
-  const rawList = Array.isArray(bot?.[field]) ? bot[field] : []
+function extractSharedItems(rt, bot) {
+  const rawList = Array.isArray(bot?.capabilities) ? bot.capabilities : []
   if (rawList.length === 0) return []
   const disabledNames = new Set(
     Array.isArray(rt?.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : [],
   )
-  const capDeny = new Set(Array.isArray(bot?.capabilityDeny) ? bot.capabilityDeny : [])
   const savedItems = plain(rt?.state?.capabilities?.items) ? rt.state.capabilities.items : {}
   const seen = new Set()
   const out = []
   for (const raw of rawList) {
     if (typeof raw !== 'string') continue
     const name = raw.trim()
-    if (name === '' || seen.has(name) || disabledNames.has(name) || capDeny.has(name)) continue
+    if (name === '' || seen.has(name) || disabledNames.has(name)) continue
     seen.add(name)
     const item = libraryItemOf(savedItems, name)
+    if (item?.kind === 'pack') continue
     out.push({
       name,
-      kind: typeof item?.kind === 'string' ? item.kind : (field === 'packs' ? 'pack' : 'capability'),
+      kind: typeof item?.kind === 'string' ? item.kind : 'capability',
       description: cleanInline(item?.description, CAPABILITY_DESC_MAX),
     })
   }
   return out
-}
-
-function expandPackSearchTexts(rt, bot) {
-  const savedItems = plain(rt?.state?.capabilities?.items) ? rt.state.capabilities.items : {}
-  const disabledNames = new Set(
-    Array.isArray(rt?.state?.capabilities?.disabledNames) ? rt.state.capabilities.disabledNames : [],
-  )
-  const capDeny = new Set(Array.isArray(bot?.capabilityDeny) ? bot.capabilityDeny : [])
-  const seen = new Set()
-  const names = []
-  const descriptions = []
-  const visit = (rawName, depth) => {
-    if (depth > 4 || typeof rawName !== 'string') return
-    const name = rawName.trim()
-    if (name === '' || seen.has(name) || disabledNames.has(name) || capDeny.has(name)) return
-    seen.add(name)
-    const item = libraryItemOf(savedItems, name)
-    if (!item) return
-    if (depth > 0) {
-      names.push(name)
-      const desc = cleanInline(item.description, 200)
-      if (desc) descriptions.push(desc)
-    }
-    if (item.kind === 'pack' && Array.isArray(item.items)) {
-      const savedHasPack = plain(savedItems) && Object.hasOwn(savedItems, name)
-      for (const child of item.items) {
-        if (savedHasPack || !plain(savedItems) || !Object.hasOwn(savedItems, child)) {
-          visit(child, depth + 1)
-        }
-      }
-    }
-  }
-  for (const root of [
-    ...(Array.isArray(bot?.capabilities) ? bot.capabilities : []),
-    ...(Array.isArray(bot?.packs) ? bot.packs : []),
-  ]) {
-    visit(root, 0)
-  }
-  return { names, descriptions }
 }
 
 /**
@@ -188,8 +149,7 @@ export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRo
     }
   }
 
-  const capabilities = extractSharedItems(rt, bot, 'capabilities')
-  const packs = extractSharedItems(rt, bot, 'packs')
+  const capabilities = extractSharedItems(rt, bot)
   const permission = typeof bot?.permission === 'string' && bot.permission.trim() !== ''
     ? bot.permission.trim()
     : undefined
@@ -224,7 +184,6 @@ export function buildBotCapabilityCard(rt, bot, { selfId, isExternal, externalRo
       tools: [...entry.tools],
     })),
     capabilities,
-    packs,
     workDir,
     extraDirs,
     instructionsSummary: instructionsSummary || undefined,
@@ -268,9 +227,6 @@ export function formatBotCardLines(card) {
   }
   if (Array.isArray(card.capabilities) && card.capabilities.length > 0) {
     capParts.push(`shared: ${formatNamedItems(card.capabilities).join(', ')}`)
-  }
-  if (Array.isArray(card.packs) && card.packs.length > 0) {
-    capParts.push(`packs: ${formatNamedItems(card.packs).join(', ')}`)
   }
   if (capParts.length > 0) lines.push(`  capabilities: ${capParts.join('; ')}`)
   if (card.instructionsSummary) lines.push(`  summary: ${card.instructionsSummary}`)
@@ -501,23 +457,14 @@ export function rankBotsForQuery(rt, candidates, rawQuery, opts = {}) {
   for (const bot of candidates) {
     if (!plain(bot)) continue
     const card = buildBotCapabilityCard(rt, bot, opts)
-    const expanded = expandPackSearchTexts(rt, bot)
 
     const dshNames = [
       ...card.tools,
       ...card.skills,
       ...card.mcp.flatMap(entry => [entry.server, `mcp:${entry.server}`, ...entry.tools]),
     ].join(' ')
-    const sharedNames = [
-      ...card.capabilities.map(item => item.name),
-      ...card.packs.map(item => item.name),
-      ...expanded.names,
-    ].join(' ')
-    const sharedDescs = [
-      ...card.capabilities.map(item => item.description),
-      ...card.packs.map(item => item.description),
-      ...expanded.descriptions,
-    ].filter(Boolean).join(' ')
+    const sharedNames = card.capabilities.map(item => item.name).join(' ')
+    const sharedDescs = card.capabilities.map(item => item.description).filter(Boolean).join(' ')
     const folders = [card.workDir, ...card.extraDirs].filter(Boolean).join(' ')
     const goalText = (recentGoals.get(bot.id) ?? []).join(' ')
 

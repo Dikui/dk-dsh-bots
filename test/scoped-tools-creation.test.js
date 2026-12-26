@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { z } from 'zod'
 import { createRuntime } from '../index.js'
-import { CATALOG_PACK_TOOLS, GROUP_ONLY_TOOLS, TASK_HIDDEN_TEAM_TOOLS, TEAM_TOOLS as CORE_TOOLS, VAULT_SHELL_TOOL } from '../src/host/constants.js'
+import { GROUP_ONLY_TOOLS, TASK_HIDDEN_TEAM_TOOLS, TEAM_TOOLS as CORE_TOOLS, VAULT_SHELL_TOOL } from '../src/host/constants.js'
 import { fakeContext } from './fake-ctx.js'
 import { BUILTIN_PACKS } from '../src/host/builtin-packs.js'
 
@@ -419,7 +419,7 @@ test('team tools retry without a step, without registering successful tools twic
     return register(tool)
   }
   await until(() => scopedNames(host, 'a').includes('list_bots'), 5000)
-  const mainExpected = TEAM_TOOLS.filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name))
+  const mainExpected = TEAM_TOOLS.filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL].includes(name))
   for (const name of mainExpected) assert.equal(scopedNames(host, 'a').filter(n => n === name).length, 1)
 })
 
@@ -492,7 +492,7 @@ test('a Bot Session gets its eligible team tools in its own scope', async (t) =>
   t.after(host.stop)
   await host.call('state', {})
   await host.agentCreated('a')
-  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
+  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL].includes(name)).sort()
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
 })
 
@@ -685,7 +685,7 @@ test("a Bot's own Session the creation path missed gets the whole scope at the a
   await host.call('state', {})
   const agent = host.agentOf('a')
   const assembled = await assemble(host, agent, { tools: [{ name: 'read' }], sections: [] })
-  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL, ...CATALOG_PACK_TOOLS].includes(name)).sort()
+  const expected = [...TEAM_TOOLS, 'private_worker'].filter(name => !['read_browser', 'open_browser', 'web_search', 'web_fetch', 'group_relay', 'group_schedule_create', 'schedule_script', VAULT_SHELL_TOOL].includes(name)).sort()
   assert.deepEqual(scopedNames(host, 'a').sort(), expected)
   assert.deepEqual(assembled.tools.map(tool => tool.name).sort(), expected.filter(name => name !== 'skill'))
   // The hidden DSH tools are masked and filtered as on the creation path: none
@@ -950,7 +950,7 @@ test('role and context tool pruning adapts across groupless/group, Main/Worker, 
   for (const keep of ['create_group', 'create_bot', 'stop_bot', 'update_bot', 'save_capability', 'delete_capability']) {
     assert.equal(mainZero.includes(keep), true, `Main Bot must keep ${keep}`)
   }
-  for (const drop of ['group_relay', 'delete_group', ...GROUP_ONLY_TOOLS, ...CATALOG_PACK_TOOLS]) {
+  for (const drop of ['group_relay', 'delete_group', ...GROUP_ONLY_TOOLS]) {
     assert.equal(mainZero.includes(drop), false, `0-group Main Bot must prune ${drop}`)
   }
 
@@ -960,7 +960,7 @@ test('role and context tool pruning adapts across groupless/group, Main/Worker, 
   for (const keep of ['update_bot', 'save_capability', 'delete_capability', 'list_bot_models', 'delegate_work']) {
     assert.equal(workerZero.includes(keep), true, `Worker must keep ${keep}`)
   }
-  for (const drop of ['group_relay', ...BUILTIN_PACKS['team-admin'].tools, ...GROUP_ONLY_TOOLS, ...CATALOG_PACK_TOOLS]) {
+  for (const drop of ['group_relay', ...BUILTIN_PACKS['team-admin'].tools, ...GROUP_ONLY_TOOLS]) {
     assert.equal(workerZero.includes(drop), false, `Groupless Worker must prune ${drop}`)
   }
 
@@ -996,16 +996,12 @@ test('role and context tool pruning adapts across groupless/group, Main/Worker, 
     assert.equal(scopedNames(host, 'a').includes(name), false, `Main Bot must prune ${name} when zero groups remain`)
   }
 
-  // 6) Attaching a catalog pack unlocks use_pack/drop_pack; detaching prunes them again.
+  // 6) Catalog pack tools (use_pack/drop_pack) were removed; flat skills attach directly.
   await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Docs' }, { ui: true })
-  await rt.changeCapabilityAttachment('attach', { name: 'guide', mode: 'catalog' }, 'b')
-  for (const name of CATALOG_PACK_TOOLS) {
-    assert.equal(scopedNames(host, 'b').includes(name), true, `Bot with catalog pack must get ${name}`)
-  }
+  await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'b')
+  assert.equal(scopedNames(host, 'b').includes('use_pack'), false)
+  assert.equal(scopedNames(host, 'b').includes('drop_pack'), false)
   await rt.changeCapabilityAttachment('detach', { name: 'guide' }, 'b')
-  for (const name of CATALOG_PACK_TOOLS) {
-    assert.equal(scopedNames(host, 'b').includes(name), false, `Bot detaching last catalog pack must prune ${name}`)
-  }
 
   // 7) Promoting Worker to Main Bot via set-main unlocks team-admin tools cleanly.
   assert.equal((await host.call('set-main', { id: 'b', main: true })).ok, true)
@@ -1095,7 +1091,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   const handoffTaskTools = seenBySession.get('b-handoff-task')[0]
   const peerTaskTools = seenBySession.get('b-peer-task')[0]
   const rotatedTaskTools = seenBySession.get('b-fork-seg2')[0]
-  for (const blocked of [...TASK_HIDDEN_TEAM_TOOLS, 'schedule_create', 'schedule_edit', 'group_relay', ...CATALOG_PACK_TOOLS]) {
+  for (const blocked of [...TASK_HIDDEN_TEAM_TOOLS, 'schedule_create', 'schedule_edit', 'group_relay']) {
     assert.equal(ownTaskTools.includes(blocked), false, `own-chat task must prune ${blocked}`)
     assert.equal(grpTaskTools.includes(blocked), false, `group task must prune ${blocked}`)
     assert.equal(peerTaskTools.includes(blocked), false, `fresh non-fork bot-handoff task must prune ${blocked}`)
@@ -1167,7 +1163,7 @@ test('real DSH ReactLoopAgent: background tasks prune task-blocked tools (team +
   assert.equal(workerSteps[0].includes('post_to_group'), false)
   assert.equal(workerSteps[0].includes('use_pack'), false)
   assert.equal(workerSteps[2].includes('post_to_group'), true, 'Turn 2 must unlock group tools after turn/end sync')
-  assert.equal(workerSteps[2].includes('use_pack'), true, 'Turn 2 must unlock catalog pack tools after turn/end sync')
+  assert.equal(workerSteps[2].includes('use_pack'), false, 'use_pack is permanently removed')
 
   // 3) Main Bot creating the very first group mid-turn immediately unlocks post_to_group on Step 2!
   delete rt.state.rooms.r9

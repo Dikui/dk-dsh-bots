@@ -25,7 +25,6 @@ import { isImeComposing } from './enter-key.js'
 import {
   BotModelsPage,
   BotSettingsForm,
-  CapabilitiesPage,
   TeamCapabilitiesPage,
   CreateBot,
   ExternalAccessPage,
@@ -1070,9 +1069,7 @@ export function SettingsDialog({ page, id, roster, actions: hostActions, leaving
       case 'bots': return h(BotsPage, { roster, actions, run })
       case 'groups': return h(GroupsPage, { roster, actions, run })
       case 'schedules': return h(SchedulesPage, { key: request('schedules')?.key ?? 'schedules', roster, actions, start: request('schedules')?.id })
-      case 'capabilities': return typeof actions?.listTeamCapabilities === 'function'
-        ? h(TeamCapabilitiesPage, { roster, actions, run })
-        : h(CapabilitiesPage, { roster, actions, run })
+      case 'capabilities': return h(TeamCapabilitiesPage, { roster, actions, run })
       case 'secrets': return h(SecretsPage, { roster, actions, run, Section: SetSection })
       case 'external-access': return h(ExternalAccessPage, { roster, actions, run })
       default: return null

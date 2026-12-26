@@ -430,7 +430,7 @@ test('#3000 shared per-agent served reader avoids duplicate reads across overlap
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*', 'acme_*', 'danger_op'] }
+  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__search', 'acme_ping', 'danger_op'] }
   host.rt.taskOwners.set('b0', { botId: 'b0' })
 
   host.resetSchemaReads()
@@ -440,7 +440,7 @@ test('#3000 shared per-agent served reader avoids duplicate reads across overlap
   const deniedForB0 = new Set(host.restricted.filter(e => e.sessionId === 'b0').flatMap(e => e.deny))
   assert.equal(deniedForB0.has('ask_user_question'), true)
   assert.equal(deniedForB0.has('cua_run_code'), true)
-  assert.equal(deniedForB0.has('mcp__notion__search'), true)
+  assert.equal(deniedForB0.has('mcp__notion__search'), false, 'non-exact mcp__* deny is dropped by canonical normalization')
   assert.equal(deniedForB0.has('acme_ping'), true)
   assert.equal(deniedForB0.has('danger_op'), true)
 
@@ -468,7 +468,7 @@ test('#3000 explicit reapplyToolMasks cancels pending microtask, cleans inactive
   let notifyCalls = 0
   host.rt.refreshShellShadows = () => { shellRefreshCalls += 1 }
   host.rt.notifyLocalAgentToolsChanged = () => { notifyCalls += 1 }
-  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
+  host.rt.state.bots.b0.dshAccess = { deny: ['*'] }
 
   const a0 = host.agentOf('b0')
   const a1 = host.agentOf('b1')
@@ -696,7 +696,7 @@ test('#3000 re-entrant reapplyToolMasks inside notifyLocalAgentToolsChanged runs
     notifyCount += 1
     if (!triggered) {
       triggered = true
-      host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
+      host.rt.state.bots.b0.dshAccess = { deny: ['*'] }
       // Multiple synchronous re-entrant requests from inside notify must coalesce and run!
       host.rt.reapplyToolMasks()
       host.rt.reapplyToolMasks()
@@ -886,7 +886,7 @@ test('#3000 newly registered global tool is denied synchronously at sync return 
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
+  host.rt.state.bots.b0.dshAccess = { deny: ['*'] }
   host.rt.hideBotUnusedTools(host.agentOf('b0'))
   host.rt.hideBotUnusedTools(host.agentOf('b1'))
   await Promise.resolve()
@@ -925,7 +925,7 @@ test('#3000 assemble, pre-step, llm/stream, and agent/created flush deferred rea
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
+  host.rt.state.bots.b0.dshAccess = { deny: ['*'] }
   const a0 = host.agentOf('b0')
   const a1 = host.agentOf('b1')
   host.rt.hideBotUnusedTools(a0)
@@ -978,7 +978,7 @@ test('#3000 external tools/change during reapply loops until clean and notifies 
   t.after(host.stop)
   await host.rt.load()
 
-  host.rt.state.bots.b0.dshAccess = { deny: ['mcp__notion__*'] }
+  host.rt.state.bots.b0.dshAccess = { deny: ['*'] }
   host.rt.hideBotUnusedTools(host.agentOf('b0'))
   host.rt.hideBotUnusedTools(host.agentOf('b1'))
   await Promise.resolve()

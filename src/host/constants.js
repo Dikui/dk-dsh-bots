@@ -86,7 +86,7 @@ export const TEAM_TOOLS = [
   'propose_bot_config',
   'read_group_chat', 'memory_list', 'memory_read', 'memory_write', 'memory_delete',
   'list_capabilities', 'save_capability', 'delete_capability',
-  'attach_capability', 'detach_capability', 'use_pack', 'drop_pack', 'group_goal', 'group_task',
+  'attach_capability', 'detach_capability', 'group_goal', 'group_task',
 ]
 // Team-meta, memory, and status-inspection tools do not count as external work progress
 // when checking Bot-to-Bot or group ping-pong loops.
@@ -109,7 +109,6 @@ export const INSTANT_WORK_TOOLS = new Set([
   'group_todo', 'group_goal', 'group_task', 'ask_user', 'show_view',
   'request_secret', 'propose_bot_config',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
-  'use_pack', 'drop_pack',
 ])
 
 // Pure silent/pass/stage-direction text produced on a Bot-triggered own-chat turn when
@@ -177,10 +176,6 @@ export const TASK_FORK_MAX_EVENTS = 600
 export const GROUP_ONLY_TOOLS = [
   'read_group_chat', 'post_to_group', 'group_todo', 'group_goal', 'group_task', 'update_group', 'group_schedule_create',
 ]
-
-// Catalog feature-pack tools: hidden when a Bot has no catalog packs attached and no
-// packs currently loaded in the session.
-export const CATALOG_PACK_TOOLS = ['use_pack', 'drop_pack']
 
 // Team tools unconditionally refused inside legacy background task sessions.
 // `propose_bot_config` is allowed in non-group background tasks (routed to the

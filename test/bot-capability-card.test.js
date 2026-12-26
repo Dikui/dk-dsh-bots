@@ -81,7 +81,6 @@ test('bare Bot renders zero capability card lines for byte-for-byte backward com
   assert.deepEqual(card.skills, [])
   assert.deepEqual(card.mcp, [])
   assert.deepEqual(card.capabilities, [])
-  assert.deepEqual(card.packs, [])
   assert.equal(card.permission, undefined)
   assert.equal('handles' in card, false)
   assert.equal('excludes' in card, false)
@@ -102,7 +101,7 @@ test('capability card aggregates live DSH tools, MCP, skills, shared capabilitie
     dshAccess: {
       mode: 'restrict',
       skills: true,
-      deny: ['web_search', 'mcp__secret__read'],
+      deny: ['web_search'],
       selected: [
         'dsh:tool:asset_put',
         'dsh:tool:web_search',
@@ -115,13 +114,10 @@ test('capability card aggregates live DSH tools, MCP, skills, shared capabilitie
         'dsh:mcp:vault:mcp__vault__list',
         'dsh:mcp:vault:mcp__vault__delete',
         'dsh:mcp:vault:mcp__vault__stats',
-        'dsh:mcp:secret:mcp__secret__read',
         'dsh:mcp:paused:mcp__paused__ping',
       ],
     },
-    capabilities: ['taxonomy-guide', 'denied-cap', 'global-disabled-cap'],
-    packs: ['ops-pack'],
-    capabilityDeny: ['denied-cap'],
+    capabilities: ['taxonomy-guide', 'global-disabled-cap'],
     instructions: 'Line 1 summary\nLine 2 full capability description',
   }
   const multiLineBot = {
@@ -155,7 +151,6 @@ test('capability card aggregates live DSH tools, MCP, skills, shared capabilitie
   assert.deepEqual(card.skills, ['asset-taxonomy'])
   assert.deepEqual(card.mcp, [{ server: 'vault', tools: ['put', 'get', 'list', 'delete', 'stats'] }])
   assert.deepEqual(card.capabilities.map(item => item.name), ['taxonomy-guide'])
-  assert.deepEqual(card.packs.map(item => item.name), ['ops-pack'])
   assert.equal(card.permission, 'workspace')
   assert.equal('handles' in card, false)
   assert.equal('excludes' in card, false)
@@ -164,7 +159,7 @@ test('capability card aggregates live DSH tools, MCP, skills, shared capabilitie
 
   const lines = formatBotCardLines(card)
   assert.deepEqual(lines, [
-    '  capabilities: permission workspace; tools: asset_put; mcp:vault(put, get, list, delete, +1); skills: asset-taxonomy; shared: taxonomy-guide (Classify durable assets cleanly); packs: ops-pack (Standard ops bundle)',
+    '  capabilities: permission workspace; tools: asset_put; mcp:vault(put, get, list, delete, +1); skills: asset-taxonomy; shared: taxonomy-guide (Classify durable assets cleanly)',
     '  summary: Line 1 summary Line 2 full capability description',
     '  affinity: previously handled work in this thread',
   ])

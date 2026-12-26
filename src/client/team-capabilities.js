@@ -80,7 +80,6 @@ export const TEAM_CAPABILITIES_CSS = `
 .bt-tc-bot-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .bt-tc-switch { display: inline-flex; align-items: center; gap: 6px; }
 .bt-tc-switch-label { color: var(--bt-ink-2); font-size: 0.86em; white-space: nowrap; }
-.bt-tc-switch-deny .bt-tc-switch-label { color: var(--bt-danger); }
 .bt-tc-switch-right { justify-content: flex-end; }
 .bt-tc-mode-select { min-width: 112px; }
 

@@ -148,7 +148,8 @@ export function installBotSkills(rt) {
     // Host skills are off, but Bot-owned capability skills stay callable when
     // the Bot actually holds one and the skill tool itself is not denied.
     if (hasDenyPattern(botAccessOf(id).deny, 'skill')) return false
-    return (rt.botCapabilitySkills?.(id) ?? []).length > 0
+    if ((rt.botCapabilitySkills?.(id) ?? []).length > 0) return true
+    return providers.some(provider => !provider.disposed && provider.pluginLayer === true)
   }
   const hasDenyPattern = (deny, name) => (Array.isArray(deny) ? deny : []).some(pattern => (
     typeof pattern === 'string' && (pattern === name || pattern === '*' || (pattern.endsWith('*') && name.startsWith(pattern.slice(0, -1))))
@@ -300,7 +301,12 @@ export function installBotSkills(rt) {
     } catch { /* keep fallback catalog on transient listing errors */ }
   }
 
-  const syncBotSkillsScope = async (agent, { awaitReady = false } = {}) => {
+  const syncBotSkillsScope = async (agent, opts = {}, thirdArg) => {
+    if (typeof agent === 'string' && opts && typeof opts === 'object' && ('ctx' in opts || 'session' in opts)) {
+      agent = opts
+      opts = thirdArg ?? {}
+    }
+    const { awaitReady = false } = opts
     const id = agent?.session?.id ?? agent?.id
     const wantMount = Boolean(id && rt.isBotSession?.(id) && isSkillsEnabled(id) && hasSkillsRegistry(rt.ctx) && typeof agent?.ctx?.plugin === 'function')
     const existing = id === undefined ? undefined : scopes.get(id)
@@ -386,6 +392,7 @@ export function installBotSkills(rt) {
       invalidators,
       scopeDisposers,
       disposed: false,
+      pluginLayer: withControl,
       provider: undefined,
       providerName: fallbackName,
       ready: undefined,
@@ -425,6 +432,16 @@ export function installBotSkills(rt) {
     for (const scope of scopes.values()) {
       if (!scope.disposed && typeof scope.childSkills?.registerProvider === 'function') {
         try { mountProviderIntoScope(scope, scope.childSkills, entry) } catch { /* ignore late mount failure */ }
+      }
+    }
+    if (entry.pluginLayer) {
+      const agentsSvc = serviceOf(rt.ctx, 'agents')
+      const liveAgents = typeof agentsSvc?.list === 'function' ? agentsSvc.list() : []
+      for (const agent of Array.isArray(liveAgents) ? liveAgents : []) {
+        const sid = agent?.session?.id ?? agent?.id
+        if (sid && !scopes.has(sid) && rt.isBotSession?.(sid)) {
+          void syncBotSkillsScope(agent)
+        }
       }
     }
     let disposed = false

@@ -32,7 +32,6 @@ import {
 } from './bot-access-policy.js'
 import { carryPrefixReusableCompaction, createSystemPromptPinner } from './cache-prefix.js'
 import {
-  CATALOG_PACK_TOOLS,
   COLORS,
   EXTRA_COLORS,
   GROUP_ONLY_TOOLS,
@@ -2615,15 +2614,15 @@ export function install(rt) {
               selected: {
                 type: 'array',
                 items: { type: 'string' },
-                description: 'Explicit per-item allowlist using canonical IDs from list_capabilities (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>, dsh:mcp:<server>:<runtimeToolName>, or shared:mcp|skill|pack:<name>). Pass the full list including any existing selected IDs you want to keep.',
+                description: 'Explicit per-item allowlist using canonical IDs from list_capabilities (dsh:tool:<name>, dsh:skill:<name>, dsh:mcp:<server>, dsh:mcp:<server>:<runtimeToolName>, or shared:mcp|skill:<name>). Pass the full list including any existing selected IDs you want to keep.',
               },
             },
-            description: 'DSH tool/skill/plugin access policy (mode, skills, deny, allow, selected). For Bots using explicit selection, pass mode: "restrict" and the full selected array.',
+            description: 'DSH tool/skill/MCP access policy (deny exact global tool names, selected allowlist).',
           },
           capabilities: {
             type: 'array',
             items: { type: 'string' },
-            description: 'Shared team capability IDs from list_capabilities (shared:mcp:<name>, shared:skill:<name>, shared:pack:<name>) to approve, attach, mount, and authorize in the same approval card.',
+            description: 'Shared team capability IDs from list_capabilities (shared:mcp:<name>, shared:skill:<name>) to approve, attach, mount, and authorize in the same approval card.',
           },
           secrets: {
             type: 'object',
@@ -3146,7 +3145,6 @@ export function install(rt) {
     isTask: rt.taskOwners?.has(id) === true,
     hasTaskRoom: rt.taskOwners?.get(id)?.roomId !== undefined,
     preserveTaskPrefix: rt.taskOwners?.get(id)?.preservePrefix === true,
-    hasPacks: (rt.botOf(rt.selfOf(id))?.packs?.length ?? 0) > 0 || rt.hasLoadedPacks?.(id) === true,
   }
   // Codex caches tools/list and does not listen for the MCP list_changed notification.
   const mainGroupToolsAvailable = (id, scope) => {
@@ -3159,7 +3157,7 @@ export function install(rt) {
     const hideTaskTools = s.isTask && !s.preserveTaskPrefix
     const canScheduleInGroup = rt.canScheduleInGroup?.(id)
     const canScriptSchedule = rt.canScriptSchedule?.(id)
-    return `${s.main ? 1 : 0}:${s.main && mainGroupToolsAvailable(id, s) ? 1 : 0}:${s.inRoom ? 1 : 0}:${(s.isGroup || s.hasTaskRoom) ? 1 : 0}:${hideTaskTools ? 1 : 0}:${hideTaskTools && s.hasTaskRoom ? 1 : 0}:${s.hasPacks ? 1 : 0}:${groupVaultShell(id) ? 1 : 0}:${canScheduleInGroup ? 1 : 0}:${canScriptSchedule ? 1 : 0}`
+    return `${s.main ? 1 : 0}:${s.main && mainGroupToolsAvailable(id, s) ? 1 : 0}:${s.inRoom ? 1 : 0}:${(s.isGroup || s.hasTaskRoom) ? 1 : 0}:${hideTaskTools ? 1 : 0}:${hideTaskTools && s.hasTaskRoom ? 1 : 0}:${groupVaultShell(id) ? 1 : 0}:${canScheduleInGroup ? 1 : 0}:${canScriptSchedule ? 1 : 0}`
   }
 
   const groupVaultShell = id => rt.groupOwners.has(id) && rt.isLocalAgentSession?.(id) !== true
@@ -3184,9 +3182,6 @@ export function install(rt) {
       for (const name of TASK_HIDDEN_TEAM_TOOLS) hidden.add(name)
       for (const name of TASK_HIDDEN_GLOBAL_TOOLS) hidden.add(name)
       if (s.hasTaskRoom) hidden.add('delegate_work')
-    }
-    if (!s.hasPacks) {
-      for (const name of CATALOG_PACK_TOOLS) hidden.add(name)
     }
     return hidden
   }
@@ -4987,14 +4982,14 @@ export function install(rt) {
   // Only Bot-initiated persistent changes require this extra local decision.
   // Keep MCP credentials, commands and skill bodies out of approval evidence.
   const capabilityFields = {
-    save_capability: ['name', 'kind', 'description', 'transport', 'command', 'args', 'env', 'url', 'headers', 'content', 'items'],
+    save_capability: ['name', 'kind', 'description', 'transport', 'command', 'args', 'env', 'url', 'headers', 'content'],
     delete_capability: ['name'],
-    attach_capability: ['name', 'bot', 'mode'],
+    attach_capability: ['name', 'bot'],
     detach_capability: ['name', 'bot'],
   }
   const confirmCapabilityChange = async (tool, args, exec, caller) => {
     if (Object.keys(args).some(key => !capabilityFields[tool].includes(key))) return 'Unexpected capability arguments. Nothing changed.'
-    const { name, kind, mode } = args
+    const { name, kind } = args
     if (typeof name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(name)) return 'Invalid capability name.'
     const target = args.bot ? rt.findBot(args.bot) : caller
     if (!target) return 'Unknown target Bot.'
@@ -5003,16 +4998,16 @@ export function install(rt) {
     const previous = rt.own(state.capabilities.items, name)
     let en, zh
     if (tool === 'save_capability') {
-      if (!['mcp', 'skill', 'pack'].includes(kind)) return 'Invalid capability type.'
+      if (!['mcp', 'skill'].includes(kind)) return 'Invalid capability type.'
       const type = kind === 'mcp' ? (args.transport === 'streamable-http' ? 'MCP (HTTP)' : 'MCP (stdio)') : kind
       en = `${previous ? 'Update' : 'Create'} shared ${type} “${name}”? This affects all Bots using it.`
-      zh = `是否${previous ? '更新' : '创建'}共享${({ skill: '技能', pack: '能力包' })[kind] ?? type}“${name}”？此操作会影响所有使用它的 Bot。`
+      zh = `是否${previous ? '更新' : '创建'}共享${kind === 'skill' ? '技能' : type}“${name}”？此操作会影响所有使用它的 Bot。`
     } else if (tool === 'delete_capability') {
-      en = `Delete “${name}” and remove it from all Bots and packs?`
-      zh = `是否删除“${name}”并从所有 Bot 和能力包中移除？`
+      en = `Delete “${name}” and remove it from all Bots?`
+      zh = `是否删除“${name}”并从所有 Bot 中移除？`
     } else if (tool === 'attach_capability') {
-      en = `Attach “${name}” to ${who} (${mode === 'catalog' ? 'on demand' : 'always on'})?`
-      zh = `是否为 ${who} 挂载“${name}”（${mode === 'catalog' ? '按需加载' : '始终启用'}）？`
+      en = `Attach “${name}” to ${who}?`
+      zh = `是否为 ${who} 挂载“${name}”？`
     } else {
       en = `Detach “${name}” from ${who}?`
       zh = `是否从 ${who} 移除“${name}”？`
@@ -5058,7 +5053,7 @@ export function install(rt) {
 
   rt.teamTools.push(defineTool({
     name: 'list_capabilities',
-    description: 'List shared MCP servers, skills, and packs attached to Bots, plus read-only DSH host metadata (installed plugins, assignable DSH tools, global MCP servers, global skills, their canonical dshAccess.selected IDs, and their effective status for you).',
+    description: 'List shared MCP servers and skills attached to Bots, plus read-only DSH host metadata (installed plugins, assignable DSH tools, global MCP servers, global skills, their canonical dshAccess.selected IDs, and their effective status for you).',
     parameters: {},
     output,
     isConcurrencySafe: () => true,
@@ -5077,13 +5072,12 @@ export function install(rt) {
         const pendingCaps = new Set(pendingGrants.map(entry => entry.capability).filter(Boolean))
         const lines = items.map((item) => {
           const id = sharedCapabilityId(item.kind, item.name)
-          const extra = item.kind === 'pack' ? `; includes ${(item.items ?? []).join(', ') || 'nothing'}`
-            : item.kind === 'mcp' && item.transport === 'stdio' ? `; ${item.approved ? 'allowed' : 'needs user approval'}` : ''
+          const extra = item.kind === 'mcp' && item.transport === 'stdio' ? `; ${item.approved ? 'allowed' : 'needs user approval'}` : ''
           const itemStatus = statuses[item.name]
           const st = itemStatus ? ` (${itemStatus.state}${itemStatus.error ? `: ${itemStatus.error}` : ''})` : ''
           const memberPending = pendingCaps.has(item.name) ? '; pending member authorization' : ''
-          const status = bot.capabilities?.includes(item.name) ? `; attached to you${st}` : bot.packs?.includes(item.name) ? '; in your catalog' : ''
-          const builtin = item.builtin ? '; built in, catalog only' : ''
+          const status = bot.capabilities?.includes(item.name) ? `; attached to you${st}` : ''
+          const builtin = item.builtin ? '; built in' : ''
           return `- ${item.name} (${item.kind})${id ? ` [${id}]` : ''}${item.description ? ` — ${item.description}` : ''}${extra}${builtin}${status}${memberPending}`
         })
         sharedSection = ['Shared capabilities:', ...lines].join('\n')
@@ -5164,20 +5158,20 @@ export function install(rt) {
         ...mcpLines,
         'DSH global skills:',
         ...skillLines,
-        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain). To request shared capabilities (including unapproved or pending shared MCPs, skills, or packs), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
+        'To request DSH tools, skills, or MCP servers, call propose_bot_config with changes.dshAccess.selected using the [dsh:...] IDs above (keep existing selected IDs you want to retain). To request shared capabilities (including unapproved or pending shared MCPs or skills), pass their [shared:...] IDs to propose_bot_config or call attach_capability — one desktop approval card handles approval, mounting, and member authorization together. In your own chat, call propose_bot_config directly to show an inline approval card instead of only asking in text (or attach_capability / save_capability for shared capabilities).',
       ].join('\n')
       return `${sharedSection}\n\n${dshSection}`
     },
   }))
-  const saveAllowedFields = new Set([...capabilityFields.save_capability, 'attach', 'mode', 'bot', 'reason'])
+  const saveAllowedFields = new Set([...capabilityFields.save_capability, 'attach', 'bot', 'reason'])
   const attachAllowedFields = new Set([...capabilityFields.attach_capability, 'reason'])
 
   rt.teamTools.push(defineTool({
     name: 'save_capability',
-    description: 'Create or update a shared MCP server, skill, or pack through a single desktop approval card. Pass attach: true to approve, mount, and authorize it for yourself in the same card.',
+    description: 'Create or update a shared MCP server or skill through a single desktop approval card. Pass attach: true to approve, mount, and authorize it for yourself in the same card.',
     parameters: {
       name: { type: 'string', required: true, description: 'Lowercase letters, digits, and single hyphens, up to 32 characters; "github" is reserved' },
-      kind: { type: 'string', required: true, enum: ['mcp', 'skill', 'pack'] },
+      kind: { type: 'string', required: true, enum: ['mcp', 'skill'] },
       description: { type: 'string', description: 'What this capability provides' },
       transport: { type: 'string', enum: ['stdio', 'streamable-http'], description: 'How to reach an MCP server: a local command or an HTTP URL' },
       command: { type: 'string', description: 'Program that starts a local MCP server' },
@@ -5186,9 +5180,7 @@ export function install(rt) {
       url: { type: 'string', description: 'MCP server URL; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle in the path or query to insert a secret, URL-encoded. Prefer headers for keys' },
       headers: { type: 'object', additionalProperties: true, description: 'HTTP headers; write $DSH_SECRET_<NAME> or a one-time secret-ref:<32hex> handle to insert a secret instead of the value' },
       content: { type: 'string', description: 'Skill instructions' },
-      items: { type: 'array', items: { type: 'string' }, description: 'MCP server and skill names in the pack' },
       attach: { type: 'boolean', description: 'Set true to attach, mount, and authorize this capability in the same approval card' },
-      mode: { type: 'string', enum: ['always', 'catalog'], description: 'When attach is true: always on (default) or available through use_pack' },
       bot: { type: 'string', description: 'Optional target Bot when attach is true; only a Main Bot may attach to another Bot' },
       reason: { type: 'string', description: 'Short explanation shown on the approval card' },
     },
@@ -5203,9 +5195,8 @@ export function install(rt) {
       const { sessionId, self, caller, extOwner, taskOwner } = scope
       args = structuredClone(args)
       if (typeof args.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(args.name)) return 'Invalid capability name.'
-      if (!['mcp', 'skill', 'pack'].includes(args.kind)) return 'Invalid capability type.'
+      if (!['mcp', 'skill'].includes(args.kind)) return 'Invalid capability type.'
       if (args.attach !== undefined && typeof args.attach !== 'boolean') return 'attach must be true or false.'
-      if (args.mode !== undefined && !['always', 'catalog'].includes(args.mode)) return 'Capability mode must be always or catalog.'
       const target = args.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
       if (!target) return 'Unknown target Bot.'
       if (target.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot’s capabilities.'
@@ -5235,7 +5226,7 @@ export function install(rt) {
           sharedKind: args.kind,
           body: saveBody,
           attach: args.attach === true,
-          mode: args.mode ?? 'always',
+          mode: 'always',
           requestedBy: caller.id,
         }],
         ownerBotId,
@@ -5253,7 +5244,7 @@ export function install(rt) {
   }))
   rt.teamTools.push(defineTool({
     name: 'delete_capability',
-    description: 'Remove a shared capability and detach it from every Bot and pack.',
+    description: 'Remove a shared capability and detach it from every Bot.',
     parameters: { name: { type: 'string', required: true } },
     output,
     async execute(args, exec) {
@@ -5266,7 +5257,7 @@ export function install(rt) {
       if (gate !== undefined) return gate
       try {
         await rt.capabilityDelete(args.name, { botId: self })
-        return `Deleted ${args.name}; it was removed from every Bot and pack. The change applies from their next message.`
+        return `Deleted ${args.name}; it was removed from every Bot. The change applies from their next message.`
       } catch (error) { return error.message }
     },
   }))
@@ -5276,7 +5267,6 @@ export function install(rt) {
     parameters: {
       name: { type: 'string', required: true, description: 'Capability name from list_capabilities' },
       bot: { type: 'string', description: 'Optional Bot name; only a Main Bot may change another Bot' },
-      mode: { type: 'string', enum: ['always', 'catalog'], description: 'Always on (default), or available through use_pack' },
       reason: { type: 'string', description: 'Short explanation shown on the approval card' },
     },
     output,
@@ -5290,7 +5280,6 @@ export function install(rt) {
       const { sessionId, self, caller, extOwner, taskOwner } = scope
       args = structuredClone(args)
       if (typeof args.name !== 'string' || !/^[a-z0-9-]{1,32}$/.test(args.name)) return 'Invalid capability name.'
-      if (args.mode !== undefined && !['always', 'catalog'].includes(args.mode)) return 'Capability mode must be always or catalog.'
       const target = args.bot ? (rt.findBot(args.bot) ?? rt.botOf(args.bot)) : caller
       if (!target) return 'Unknown target Bot.'
       if (target.id !== caller.id && !rt.isMain(self)) return 'Only a Main Bot can change another Bot’s capabilities.'
@@ -5303,7 +5292,6 @@ export function install(rt) {
       const { externalMeta, ensureExternalConfigWait } = bridge
       const reason = String(args.reason ?? '').trim().slice(0, CONFIG_PROPOSAL_REASON_MAX)
         || `Enable shared ${item.kind} “${item.name}” for ${sanitizeInlineText(target.name)}.`
-      const sharedModes = new Map([[capId, args.mode ?? 'always']])
       const ownerBotId = taskOwner?.botId !== undefined && rt.botOf(taskOwner.botId) !== undefined ? taskOwner.botId : caller.id
       const result = await proposeAccessApproval(rt, {
         target,
@@ -5312,7 +5300,6 @@ export function install(rt) {
         callId: exec.callId,
         reason,
         requested: [capId],
-        sharedModes,
         ownerBotId,
         ...(taskOwner !== undefined ? { taskId: taskOwner.taskId } : {}),
         ...(externalMeta !== undefined ? { callDelta: { externalMeta }, onCreate: created => ensureExternalConfigWait(created.id, created.createdAt) } : {}),
@@ -5328,7 +5315,7 @@ export function install(rt) {
   }))
   rt.teamTools.push(defineTool({
     name: 'detach_capability',
-    description: 'Detached a shared capability from yourself, or from another Bot if you are a Main Bot.',
+    description: 'Detach a shared capability from yourself, or from another Bot if you are a Main Bot.',
     parameters: {
       name: { type: 'string', required: true, description: 'Capability name from list_capabilities' },
       bot: { type: 'string', description: 'Optional Bot name; only a Main Bot may change another Bot' },
@@ -5344,49 +5331,12 @@ export function install(rt) {
       if (gate !== undefined) return gate
       try {
         const result = await rt.changeCapabilityAttachment('detach', args, self)
-        // An honest answer (#2576): a no-op detach or a capability that stays
-        // mounted through an attached pack must never read as a plain success.
         const whom = args.bot ? `from ${result.bot}` : 'from yourself'
-        if (result.changed !== true && result.inheritedVia.length > 0) {
-          return `Nothing detached: ${args.name} is not directly attached to ${result.bot}, but it stays mounted through ${result.inheritedVia.join(', ')}. Detach ${result.inheritedVia.length === 1 ? `${result.inheritedVia[0]} itself` : 'those packs'} to remove it.`
-        }
-        // Catalog-only inheritance means nothing is mounted: use_pack would
-        // load it on demand, so a no-op detach must not call it mounted.
-        if (result.changed !== true && (result.inheritedViaCatalog ?? []).length > 0) {
-          return `${args.name} is not attached to ${result.bot}; it is available through ${result.inheritedViaCatalog.join(', ')} in the catalog when loaded with use_pack. Nothing changed.`
-        }
         if (result.changed !== true) return `${args.name} was not attached to ${result.bot}; nothing changed.`
-        // A pack in the catalog (attached with use_pack-on-demand mode) does
-        // not mount the capability — it only keeps it available; saying
-        // "still mounted" there reads as a failed detach (#2576).
-        const inheritedMounted = result.inheritedVia.length > 0
-          ? ` It is still mounted through ${result.inheritedVia.join(', ')}; detach ${result.inheritedVia.length === 1 ? `${result.inheritedVia[0]} itself` : 'those packs'} to remove it fully.`
-          : ''
-        const inheritedCatalog = (result.inheritedViaCatalog ?? []).length > 0
-          ? ` It stays available through ${result.inheritedViaCatalog.join(', ')} in the catalog when loaded with use_pack.`
-          : ''
-        return `Detached ${args.name} ${whom}. Changes apply from ${result.bot}'s next message.${inheritedMounted}${inheritedCatalog}`
+        return `Detached ${args.name} ${whom}. Changes apply from ${result.bot}'s next message.`
       } catch (error) { return error.message }
     },
   }))
-
-  for (const name of ['use_pack', 'drop_pack']) {
-    rt.teamTools.push(defineTool({
-      name,
-      description: name === 'use_pack' ? 'Load a feature pack from your catalog for this session. Waits for mounting; ready tools are available at the next step.' : 'Drop a session-loaded feature pack at the end of this turn.',
-      parameters: {
-        name: { type: 'string', required: true },
-        ...(name === 'use_pack' ? { reason: { type: 'string', description: 'Why this task needs the pack' } } : {}),
-      },
-      output,
-      async execute(args, exec) {
-        try {
-          const runPackAction = name === 'use_pack' ? rt.usePack : rt.dropPack
-          return await runPackAction(exec.agent?.session?.id ?? exec.agent?.id, args.name)
-        } catch (error) { return error.message }
-      },
-    }))
-  }
 
   const hiddenToolsFor = id => new Set([...HIDDEN_TOOLS, ...hiddenSessionTools(id)])
   const scopedToolsOf = (id) => {

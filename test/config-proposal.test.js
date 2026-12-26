@@ -346,7 +346,7 @@ test('both Normal and Main Bots create pending proposals with structured diffs a
   assert.equal(rt.botOf('b1').permission, 'read-only')
   assert.equal(rt.botOf('b1').workDir, undefined)
   assert.equal(rt.botOf('b1').extraDirs, undefined)
-  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
   assert.equal(secrets.get('SHARED_KEY').scope, 'all')
 
@@ -394,7 +394,7 @@ test('both Normal and Main Bots create pending proposals with structured diffs a
     changes: { dshAccess: { mode: 'inherit', skills: true } },
   }, { sessionId: 'm1', callId: 'c-main-self' })
   assert.match(mainSelfReply, /explicit permissions/i)
-  assert.deepEqual(rt.botOf('m1').dshAccess, { mode: 'restrict', skills: false, deny: ['bash'], allow: [] })
+  assert.deepEqual(rt.botOf('m1').dshAccess, { mode: 'restrict', skills: true, deny: ['bash'], allow: [], selected: [] })
 
   // Normal Bot cannot propose changes for another Bot.
   const crossBot = await execTool({
@@ -464,7 +464,7 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(refused.ok, false)
   assert.equal(refused.error.code, 'bot/legacy-card')
   assert.equal(rt.botOf('b1').permission, 'read-only')
-  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.equal(proposal.status, 'pending')
   const rejectedLegacy = await callChannel('bot-config-proposal-answer', { id: proposal.id, approve: false })
   assert.equal(rejectedLegacy.ok, true)
@@ -493,7 +493,7 @@ test('approving persists changes, refreshes masks/epochs/folder/secrets, and rep
   assert.equal(b1.permission, 'workspace-write')
   assert.equal(b1.workDir, altDir)
   assert.deepEqual(b1.extraDirs, [extraDir])
-  assert.deepEqual(b1.dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(b1.dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1', 'b1'])
   assert.deepEqual(secrets.get('SHARED_KEY').scope, ['m1'])
 
@@ -565,9 +565,10 @@ test('pure helpers validate dshAccess, secrets, scopes, and risk notes accuratel
   assert.equal(validateConfigProposalDshAccess(null), null)
   assert.deepEqual(validateConfigProposalDshAccess({ mode: 'restrict', skills: false, deny: ['bash', 'bash'] }), {
     mode: 'restrict',
-    skills: false,
+    skills: true,
     deny: ['bash'],
     allow: [],
+    selected: [],
   })
   assert.throws(() => validateConfigProposalDshAccess([]), /object or null/)
   assert.throws(() => validateConfigProposalDshAccess(new Date()), /object or null/)
@@ -840,7 +841,7 @@ test('P1: secret failure and save failure roll back prior Bot config and keep pr
   assert.equal(rt.botOf('b1').permission, 'read-only')
   assert.equal(rt.botOf('b1').workDir, undefined)
   assert.equal(rt.botOf('b1').extraDirs, undefined)
-  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
   assert.equal(rt.state.configProposals.b1[0].status, 'pending')
 
@@ -861,7 +862,7 @@ test('P1: secret failure and save failure roll back prior Bot config and keep pr
   assert.equal(rt.botOf('b1').permission, 'read-only')
   assert.equal(rt.botOf('b1').workDir, undefined)
   assert.equal(rt.botOf('b1').extraDirs, undefined)
-  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: false, deny: [], allow: [] })
+  assert.deepEqual(rt.botOf('b1').dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
   assert.deepEqual(secrets.get('GITHUB_TOKEN').scope, ['m1'])
   assert.equal(rt.state.configProposals.b1[0].status, 'pending')
   assert.equal(rt.state.configProposals.b1[0].settledAt, undefined)
@@ -1513,12 +1514,12 @@ test('validateConfigProposalDshAccess supports selected, blocks legacy downgrade
   )
   assert.deepEqual(
     validateConfigProposalDshAccess({ mode: 'inherit', skills: true }, { rt, current: explicitCurrent }),
-    { mode: 'inherit', skills: true, deny: [], allow: [] },
+    { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
   )
   const legacyCurrent = { mode: 'restrict', skills: true, deny: [], allow: [] }
   assert.deepEqual(
     validateConfigProposalDshAccess({ mode: 'restrict', allow: ['asset_catalog'] }, { rt, current: legacyCurrent }),
-    { mode: 'restrict', skills: true, deny: [], allow: ['asset_catalog'] },
+    { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
   )
   const note = buildConfigRiskNote([{
     key: 'dshAccess',

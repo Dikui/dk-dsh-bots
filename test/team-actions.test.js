@@ -71,17 +71,15 @@ test('Bots refresh the DSH catalog without exposing provider management', async 
   assert.equal(pulls(), 1)
 })
 
-test('capability choices send the channel mode and refresh the roster after saving', async () => {
+test('capability choices send attached boolean without mode and refresh the roster after saving', async () => {
   const { actions, sent, pulls } = bench()
   await actions.setBotCapability('chief', 'echo', true)
-  await actions.setBotCapability('chief', 'echo', true, 'catalog')
   await actions.setBotCapability('chief', 'echo', false)
   assert.deepEqual(sent, [
-    ['bot-capability', { botId: 'chief', name: 'echo', attached: true, mode: 'always' }],
-    ['bot-capability', { botId: 'chief', name: 'echo', attached: true, mode: 'catalog' }],
-    ['bot-capability', { botId: 'chief', name: 'echo', attached: false, mode: 'always' }],
+    ['bot-capability', { botId: 'chief', name: 'echo', attached: true }],
+    ['bot-capability', { botId: 'chief', name: 'echo', attached: false }],
   ])
-  assert.equal(pulls(), 3)
+  assert.equal(pulls(), 2)
 })
 
 test('Retry after a failed turn asks the host to resume the Bot, with nothing but its id', async () => {

@@ -873,15 +873,14 @@ test('concurrent double-answer returns bot/busy and declined/settled archives st
   assert.equal(archivedCount, LEARNING_LIMITS.settledArchiveMax)
 })
 
-test('pack-shared skill cannot be updated by non-main private Bot', async (t) => {
+test('shared skill cannot be updated by non-main private Bot', async (t) => {
   const h = createHarness(t, {
     bots: {
       priv: { id: 'priv', name: 'Priv', sessionId: 'chat-priv', private: true, capabilities: ['my-skill'] },
-      other: { id: 'other', name: 'Other', sessionId: 'chat-other', packs: ['team-pack'] },
+      other: { id: 'other', name: 'Other', sessionId: 'chat-other', capabilities: ['my-skill'] },
     },
     capabilities: {
       'my-skill': { name: 'my-skill', kind: 'skill', description: 'old', content: 'old', createdBy: 'priv' },
-      'team-pack': { name: 'team-pack', kind: 'pack', description: 'pack', items: ['my-skill'] },
     },
     botShot: () => JSON.stringify({ action: 'update', name: 'my-skill', description: 'new', content: 'new', why: 'ok' }),
   })

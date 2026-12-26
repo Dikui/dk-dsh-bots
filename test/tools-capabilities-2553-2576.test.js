@@ -317,29 +317,19 @@ test('#2576 detach of a never-attached capability does not claim success', async
   assert.equal(result.attached, false)
 })
 
-test('#2576 detach of a pack-inherited skill reports the inheritance instead of success', async t => {
+test('#2576 saving kind pack is rejected under the flat capability model', async t => {
   const env = setup()
   t.after(env.stop)
   const { rt } = env
   await rt.load()
   await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
-  await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true })
-  // The pack is attached always-on: guide is mounted only through the pack.
-  await rt.changeCapabilityAttachment('attach', { name: 'bundle' }, 'chief')
-  const result = await rt.changeCapabilityAttachment('detach', { name: 'guide' }, 'chief')
-  assert.equal(result.changed, false, 'guide was never directly attached')
-  assert.deepEqual(result.inheritedVia, ['bundle'], 'the inheritance is reported')
-  assert.deepEqual(rt.state.bots.chief.capabilities, ['bundle'], 'the pack stays attached')
-
-  // Even when the direct attachment really existed, detaching it must disclose the rest.
-  await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'chief')
-  const direct = await rt.changeCapabilityAttachment('detach', { name: 'guide' }, 'chief')
-  assert.equal(direct.changed, true)
-  assert.deepEqual(direct.inheritedVia, ['bundle'], 'still mounted through the pack after the direct detach')
-  assert.deepEqual(rt.state.bots.chief.capabilities, ['bundle'])
+  await assert.rejects(
+    () => rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true }),
+    /Choose an MCP server or skill\./,
+  )
 })
 
-test('a Bot can discover a skill but only a local user can approve adding it to its catalog', async t => {
+test('a Bot can discover a skill but only a local user can approve attaching it', async t => {
   const env = setup()
   t.after(env.stop)
   const { rt } = env
@@ -348,38 +338,36 @@ test('a Bot can discover a skill but only a local user can approve adding it to 
   const exec = { agent: env.agentOf('worker') }
   const call = (name, args) => rt.teamTools.find(tool => tool.name === name).execute(args, exec)
   const hidden = rt.hiddenSessionTools('worker')
-  assert.equal(hidden.has('use_pack'), true)
   assert.equal(hidden.has('list_capabilities'), false)
   assert.match(await call('list_capabilities', {}), /guide \(skill\)/)
   assert.equal(rt.approvalsView().length, 0)
   // Reject first (and verify non-local channels are refused).
-  const firstMsg = await call('attach_capability', { name: 'guide', mode: 'catalog' })
+  const firstMsg = await call('attach_capability', { name: 'guide' })
   assert.match(firstMsg, /awaiting user approval/i)
   const card = (rt.state.configProposals?.worker ?? []).find(p => p.status === 'pending')
   assert.ok(card)
-  assert.deepEqual(rt.botOf('worker').packs ?? [], [])
+  assert.deepEqual(rt.botOf('worker').capabilities ?? [], [])
   await assert.rejects(
     () => answerProposal(rt, { body: { id: card.id, approve: true, version: card.version, channel: 'im' }, answerLegacy: async () => {} }),
     { code: 'bot/refused' },
   )
   const rejected = await answerProposal(rt, { body: { id: card.id, approve: false, version: card.version }, answerLegacy: async () => {} })
   assert.equal(rejected.proposal.status, 'rejected')
-  assert.deepEqual(rt.botOf('worker').packs ?? [], [])
-  // Reopen and approve locally -> added to catalog.
+  assert.deepEqual(rt.botOf('worker').capabilities ?? [], [])
+  // Reopen and approve locally -> attached directly to bot.capabilities.
   const reopened = await reopenProposal(rt, { id: card.id, version: rejected.proposal.version })
   const approved = await answerProposal(rt, { body: { id: card.id, approve: true, version: reopened.proposal.version }, answerLegacy: async () => {} })
   assert.equal(approved.applied, true)
-  assert.deepEqual(rt.botOf('worker').packs ?? [], ['guide'])
+  assert.deepEqual(rt.botOf('worker').capabilities ?? [], ['guide'])
 })
 
-test('#2576 the detach tool output is honest about no-ops and pack inheritance', async t => {
+test('#2576 the detach tool output is honest about no-ops and direct detach', async t => {
   const env = setup()
   t.after(env.stop)
   const { rt } = env
   rt.requestActionApproval = async () => 'allowed-once'
   await rt.load()
   await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
-  await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true })
   const tool = rt.teamTools.find(def => def.name === 'detach_capability')
   const exec = { agent: { id: 'chief' } }
 
@@ -391,13 +379,6 @@ test('#2576 the detach tool output is honest about no-ops and pack inheritance',
   await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'chief')
   const detached = await tool.execute({ name: 'guide' }, exec)
   assert.match(String(detached), /Detached guide/)
-
-  // Inherited through an always-on pack: the inheritance is disclosed.
-  await rt.changeCapabilityAttachment('attach', { name: 'bundle' }, 'chief')
-  await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'chief')
-  const inherited = await tool.execute({ name: 'guide' }, exec)
-  assert.match(String(inherited), /bundle/, `pack inheritance disclosed, got: ${inherited}`)
-  assert.match(String(inherited), /still/)
 })
 
 test('#2576 read-only hosts refuse the detach instead of reporting success', async t => {
@@ -551,71 +532,11 @@ test('#2576 concurrent attach/detach mutations serialize and roll back independe
   assert.equal(detached.status, 'rejected', 'the failing detach rejects')
   assert.equal(attached.status, 'rejected', 'the failing attach rejects')
   assert.deepEqual(rt.state.bots.chief.capabilities, ['guide'], 'both rollbacks restore the committed state')
-  assert.deepEqual(rt.state.bots.chief.packs ?? [], [], 'no pack half-applies')
 
   // The queue survives rejections: once writes land again, mutations succeed.
   rt.save = realSave
   await rt.changeCapabilityAttachment('attach', { name: 'extra' }, 'chief')
   assert.deepEqual(rt.state.bots.chief.capabilities, ['guide', 'extra'])
-})
-
-test('#2576 a failed catalog detach never drops bot.packs in memory so scoped pack tools stay served', async t => {
-  const env = setup()
-  t.after(env.stop)
-  const { rt } = env
-  await rt.load()
-  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
-  await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true })
-  await rt.changeCapabilityAttachment('attach', { name: 'bundle', mode: 'catalog' }, 'chief')
-  assert.deepEqual(rt.state.bots.chief.packs, ['bundle'])
-
-  const statePath = join(env.home, 'state.json')
-  let packsDuringWrite
-  const restore = patchFsp('writeFile', original => async (path, ...args) => {
-    if (String(path).startsWith(`${statePath}.`)) {
-      packsDuringWrite = [...(rt.state.bots.chief.packs ?? [])]
-      throw Object.assign(new Error('disk write failed'), { code: 'EIO' })
-    }
-    return original(path, ...args)
-  })
-  t.after(restore)
-
-  await assert.rejects(rt.changeCapabilityAttachment('detach', { name: 'bundle' }, 'chief'), /disk write failed/)
-  assert.deepEqual(packsDuringWrite, ['bundle'], 'bot.packs stays committed during async I/O so use_pack/drop_pack are never transiently dropped')
-  assert.deepEqual(rt.state.bots.chief.packs, ['bundle'], 'the catalog pack remains intact after failure')
-  assert.deepEqual(stateFile(env.home).bots.chief.packs, ['bundle'], 'disk keeps the catalog pack')
-})
-
-test('#2576 a catalog-only pack reads as available, not mounted, after a detach', async t => {
-  const env = setup()
-  t.after(env.stop)
-  const { rt } = env
-  rt.requestActionApproval = async () => 'allowed-once'
-  await rt.load()
-  await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
-  await rt.capabilitySave({ name: 'bundle', kind: 'pack', items: ['guide'] }, { ui: true })
-  const tool = rt.teamTools.find(def => def.name === 'detach_capability')
-  const exec = { agent: { id: 'chief' } }
-
-  // Catalog attachment plus direct attachment: detaching the direct one must
-  // not claim the skill is still mounted — use_pack would only load it on demand.
-  await rt.changeCapabilityAttachment('attach', { name: 'bundle', mode: 'catalog' }, 'chief')
-  await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'chief')
-  const detached = await tool.execute({ name: 'guide' }, exec)
-  assert.match(String(detached), /Detached guide/)
-  assert.doesNotMatch(String(detached), /still mounted/, `a catalog-only pack is not mounted, got: ${detached}`)
-  assert.match(String(detached), /available/, `the catalog availability is disclosed, got: ${detached}`)
-
-  // A no-op detach with catalog-only inheritance does not call it mounted either.
-  const noop = await tool.execute({ name: 'guide' }, exec)
-  assert.doesNotMatch(String(noop), /mounted/, `no-op detach stays honest about catalog-only packs, got: ${noop}`)
-  assert.match(String(noop), /available/, `the catalog is disclosed, got: ${noop}`)
-
-  // An always-on pack, by contrast, really keeps it mounted.
-  await rt.changeCapabilityAttachment('attach', { name: 'bundle' }, 'chief')
-  await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'chief')
-  const mounted = await tool.execute({ name: 'guide' }, exec)
-  assert.match(String(mounted), /still mounted/, `an always-on pack keeps it mounted, got: ${mounted}`)
 })
 
 // ---------------------------------------------------------------------------

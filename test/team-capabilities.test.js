@@ -5,7 +5,7 @@ import { grantIdentity } from '../src/host/grant-records.js'
 
 const SECRET = `${crypto.randomUUID()}`
 const order = rows => {
-  const kinds = { tool: 0, skill: 1, mcp: 2, plugin: 3, pack: 4 }
+  const kinds = { tool: 0, skill: 1, mcp: 2, plugin: 3 }
   const sources = { builtin: 0, custom: 1, dsh: 2 }
   for (let i = 1; i < rows.length; i++) {
     const a = rows[i - 1]
@@ -60,16 +60,16 @@ function fixture(overrides = {}) {
     mainBotIds: ['legacy-inherit'],
     bots: {
       'legacy-inherit': {
-        id: 'legacy-inherit', name: 'Legacy Inherit', packs: ['verified-work', 'team-pack'],
+        id: 'legacy-inherit', name: 'Legacy Inherit', capabilities: ['prove-it-works', 'custom-skill', 'test-first'],
       },
       'legacy-partial': {
         id: 'legacy-partial', name: 'Legacy Partial', capabilities: ['custom-mcp', 'pending-mcp'],
         dshAccess: { mode: 'restrict', skills: true, deny: [], allow: ['lookup', 'mcp__partial__one'] },
       },
       'selected': {
-        id: 'selected', name: 'Selected Bot', capabilities: ['team-pack'],
+        id: 'selected', name: 'Selected Bot', capabilities: ['custom-skill', 'test-first'],
         dshAccess: {
-          mode: 'restrict', skills: true, deny: ['mcp__off__one'], allow: ['lookup', 'mcp__off__two'],
+          mode: 'restrict', skills: true, deny: ['lookup'], allow: ['lookup', 'mcp__off__two'],
           selected: [
             'dsh:tool:lookup', 'dsh:tool:schedule_create', 'dsh:tool:gone_tool',
             'dsh:skill:guide', 'dsh:skill:gone-skill', 'dsh:skill:hidden',
@@ -101,12 +101,8 @@ function fixture(overrides = {}) {
           name: 'test-first', kind: 'skill', description: 'Saved override', content: SECRET,
           createdBy: 'selected', createdAt: 1, updatedAt: 1,
         },
-        'team-pack': {
-          name: 'team-pack', kind: 'pack', description: 'Team pack', items: ['custom-skill', 'test-first'],
-          createdBy: 'selected', createdAt: 1, updatedAt: 1,
-        },
       },
-      disabledNames: ['custom-skill', 'custom-mcp', 'verified-work'],
+      disabledNames: ['custom-skill', 'custom-mcp'],
       disabledTools: ['lookup', 'write'],
       disabledSkills: ['guide'],
       disabledMcpServers: ['docs'],
@@ -150,7 +146,7 @@ test('team catalog returns a stable, sanitized read-only projection with shared 
   for (const row of rows) {
     assert.equal(typeof row.id, 'string')
     assert.equal(typeof row.name, 'string')
-    assert.ok(['tool', 'skill', 'mcp', 'plugin', 'pack'].includes(row.kind))
+    assert.ok(['tool', 'skill', 'mcp', 'plugin'].includes(row.kind))
     assert.ok(['builtin', 'custom', 'dsh'].includes(row.source))
     assert.ok(['team', 'host'].includes(row.scope))
     assert.ok(['active', 'pending', 'blocked', 'disabled', 'missing'].includes(row.status))
@@ -164,7 +160,7 @@ test('team catalog returns a stable, sanitized read-only projection with shared 
   }
 })
 
-test('shared library: built-ins, saved shadows, MCP approval, packs and pause states', async () => {
+test('shared library: built-ins, saved shadows, MCP approval, and pause states', async () => {
   const { rt } = fixture()
   const rows = (await buildTeamCapabilities(rt)).items
   const byId = new Map(rows.map(row => [row.id, row]))
@@ -174,39 +170,20 @@ test('shared library: built-ins, saved shadows, MCP approval, packs and pause st
   assert.equal(builtinSkill.isolatable, true)
   assert.equal(builtinSkill.teamKind, 'shared')
   assert.ok(builtinSkill.description)
-  assert.equal(builtinSkill.assignedBotIds.includes('legacy-inherit'), false, 'paused pack does not credit its children')
+  assert.equal(builtinSkill.assignedBotIds.includes('legacy-inherit'), true)
 
   const saved = byId.get('custom:test-first')
   assert.equal(saved.source, 'custom')
   assert.equal(saved.readOnly, false)
   assert.equal(byId.has('builtin:test-first'), false, 'saved item shadows built-in')
-
-  const customPack = byId.get('custom:team-pack')
-  assert.equal(customPack.readOnly, false)
-  assert.deepEqual(customPack.meta.members, ['custom-skill', 'test-first'])
-  assert.deepEqual(customPack.meta.blockedMembers, ['custom-skill'])
-  assert.equal(customPack.status, 'active')
-  assert.deepEqual(customPack.assignedBots.map(bot => bot.id), ['legacy-inherit', 'selected'])
-  const legacyPack = customPack.assignedBots.find(bot => bot.id === 'legacy-inherit')
-  assert.equal(legacyPack.mode, 'catalog')
-  assert.equal(legacyPack.effective, true)
-  assert.deepEqual(legacyPack.blockedMembers, ['custom-skill'])
-
-  const builtinPack = byId.get('builtin:verified-work')
-  assert.equal(builtinPack.status, 'blocked')
-  assert.equal(builtinPack.teamDisabled, true)
-  assert.equal(builtinPack.teamKind, 'shared')
-  assert.equal(builtinPack.meta.assignable, true, 'paused library items stay configurable')
-  assert.deepEqual(builtinPack.meta.reasons, ['team-disabled'])
-  assert.deepEqual(builtinPack.meta.members, ['prove-it-works', 'verification-skill', 'bug-fix-goal', 'blast-radius', 'sharpen-ask'])
-  assert.equal(builtinPack.assignedBots.find(bot => bot.id === 'legacy-inherit').effective, false)
-  // legacy-inherit holds both team-pack (contains the saved override) and verified-work.
+  assert.equal(byId.has('builtin:verified-work'), false, 'built-in pack is removed')
+  assert.equal(byId.has('custom:team-pack'), false, 'custom packs are removed')
   assert.equal(byId.get('custom:test-first').assignedBots.find(bot => bot.id === 'legacy-inherit').effective, true)
 
   const pausedLeaf = byId.get('custom:custom-skill')
   assert.equal(pausedLeaf.teamDisabled, true)
   assert.equal(pausedLeaf.status, 'blocked')
-  assert.ok(pausedLeaf.assignedBotIds.includes('legacy-inherit'), 'paused leaf stays configured through an active pack')
+  assert.ok(pausedLeaf.assignedBotIds.includes('legacy-inherit'))
   assert.deepEqual(pausedLeaf.assignedBots.find(bot => bot.id === 'legacy-inherit').blockedReasons, ['team-disabled'])
 
   const pausedMcp = byId.get('custom:custom-mcp')
@@ -257,7 +234,7 @@ test('DSH tools, skills, plugins and pause controls reflect isolation boundaries
   const lookupSelected = lookup.assignedBots.find(bot => bot.id === 'selected')
   assert.equal(lookupSelected.mode, 'selected')
   assert.equal(lookupSelected.effective, false)
-  assert.deepEqual(lookupSelected.blockedReasons, ['team-disabled'])
+  assert.deepEqual(lookupSelected.blockedReasons, ['team-disabled', 'bot-denied'])
   assert.equal(lookup.assignedBotIds.includes('legacy-partial'), false, 'legacy allow alone cannot grant')
   assert.equal(byId.get('dsh:tool:plugin_manager').assignedBotIds.includes('legacy-inherit'), false)
   assert.equal(byId.get('dsh:tool:schedule_create').assignedBotIds.includes('legacy-inherit'), false, 'restricted legacy tools are not inherited')
@@ -342,11 +319,9 @@ test('DSH MCP: legacy partial grants yield exact snapshots, selection and team p
 
   const off = byId.get('dsh:mcp:off')
   assert.equal(off.assignedBotIds.includes('legacy-inherit'), false)
-  // The selected Bot explicitly selected only off__one, which its deny blocks.
-  // The legacy allow off__two must not leak into an explicit selection.
+  // Wildcard/prefix MCP deny patterns are dropped by canonical exact-only normalization.
   const offSelected = off.assignedBots.find(bot => bot.id === 'selected')
-  assert.equal(offSelected.effective, false)
-  assert.deepEqual(offSelected.blockedReasons, ['bot-denied'])
+  assert.equal(offSelected.effective, true)
   assert.deepEqual(offSelected.selectedIds, ['dsh:mcp:off:mcp__off__one'])
   assert.equal(partial.assignedBotIds.includes('legacy-partial'), false)
   assert.equal(off.assignedBotIds.includes('legacy-partial'), false)

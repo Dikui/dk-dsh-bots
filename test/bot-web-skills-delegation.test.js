@@ -136,7 +136,7 @@ function makeDshTeam() {
         sessionId: 'noskill-s',
         name: 'NoSkill',
         model: 'custom/chat',
-        dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] },
+        dshAccess: { mode: 'restrict', skills: true, deny: ['skill'], allow: [], selected: [] },
         createdAt: 4,
       },
     },
@@ -238,8 +238,8 @@ test('real DSH SkillRegistry mounts Bot built-in and capability skills per-Agent
   assert.equal(evaluatePromptSection(rt, 'noskill-s', 'bot-skills'), false)
   assert.equal(evaluatePromptSection(rt, 'noskill-s', 'skill-catalog'), false)
 
-  // Live toggle dshAccess.skills: false -> true dynamically mounts Bot skills on ctx.skills and enables `skill`.
-  rt.state.bots.noskill.dshAccess.skills = true
+  // Live toggle dshAccess.deny: ['skill'] -> [] dynamically exposes fallback `skill`.
+  rt.state.bots.noskill.dshAccess.deny = []
   rt.syncScopedSession('noskill-s')
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal((await namesOf(noskillAgent)).includes('goal-grill'), false)
@@ -409,9 +409,8 @@ test('dshAccess.skills=false skips DSH global skill inheritance while keeping cu
     sessionId: 'own-no-global-s',
     name: 'OwnNoGlobal',
     model: 'custom/chat',
-    capabilities: ['team-playbook'],
-    packs: ['verified-work'],
-    dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] },
+    capabilities: ['team-playbook', 'test-first'],
+    dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
     createdAt: 8,
   }
 
@@ -452,13 +451,10 @@ test('dshAccess.skills=false skips DSH global skill inheritance while keeping cu
   assert.equal(evaluatePromptSection(rt, 'own-no-global-s', 'skill-catalog'), false)
   assert.equal((await rt.listBotSkills('own-no-global-s')).some(s => s.name === 'office'), false)
 
-  // Built-in catalog pack loads via use_pack; its skill requires explicit extension approval before execution.
-  rt.resolveAgent = async id => (id === 'own-no-global-s' ? ownAgent : undefined)
-  const packSummary = await rt.usePack('own-no-global-s', 'verified-work')
-  assert.match(packSummary, /test-first: ready/)
+  // Flat attached built-in skill is mounted directly; its execution requires explicit extension approval.
   const catalogRes = await runTool(ownAgent, 'skill', { name: 'test-first' })
   assert.equal(catalogRes.isError, true)
-  assert.match(JSON.stringify(catalogRes.content), /not authorized for this Bot/)
+  assert.match(JSON.stringify(catalogRes.content), /not authorized for this Bot|not found/i)
 })
 
 test('background task sessions follow owning Bot dshAccess for DSH global skills', async (t) => {

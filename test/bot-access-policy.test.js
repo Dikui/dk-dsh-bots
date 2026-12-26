@@ -183,16 +183,17 @@ test('BotAccessPolicy exports expected buckets, profiles, IM conflict set, and n
   assert.deepEqual(normalizeDshAccess({
     mode: 'bogus',
     skills: false,
-    deny: [' mcp__a* ', '', 123, 'mcp__a*', 'bash'],
+    deny: [' mcp__a* ', '', 123, 'mcp__a*', 'bash', '*'],
     allow: [' web_search ', null, 'web_search'],
   }), {
-    mode: 'inherit',
-    skills: false,
-    deny: ['mcp__a*', 'bash'],
-    allow: ['web_search'],
+    mode: 'restrict',
+    skills: true,
+    deny: ['bash', '*'],
+    allow: [],
+    selected: [],
   })
-  // 'bogus' normalizes to 'inherit' (historical marker); valid 'restrict' stays 'restrict'.
-  assert.equal(normalizeDshAccess({ mode: 'bogus' }).mode, 'inherit')
+  // Canonical normalization always returns mode: 'restrict', skills: true, allow: [], and exact tool names or '*'.
+  assert.equal(normalizeDshAccess({ mode: 'bogus' }).mode, 'restrict')
   assert.equal(normalizeDshAccess({ mode: 'restrict' }).mode, 'restrict')
 })
 
@@ -301,7 +302,7 @@ test('describeBot, evaluatePromptSection, and evaluateCommand report accurate po
     botType: 'standard',
     profile: 'standard',
     isMain: true,
-    dshAccess: { mode: 'restrict', skills: true, deny: ['mcp__blocked_*'], allow: [], selected: [] },
+    dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
     dshAccessRevision: 0,
     pendingLegacyIds: [],
     globalToolIds: [],
@@ -381,7 +382,14 @@ test('store adopt() normalizes bot.dshAccess, drops corrupt shapes, and leaves u
         sessionId: 'dirty-s',
         name: 'Dirty',
         createdAt: 2,
-        dshAccess: { mode: 'restrict', skills: false, deny: [' mcp__x ', '', 'mcp__x'], allow: [42, ' web_search '], extra: true },
+        dshAccess: { mode: 'restrict', skills: false, deny: [' mcp__x ', '', 'mcp__x', 'web_*'], allow: [42, ' web_search '], extra: true },
+      },
+      edge: {
+        id: 'edge',
+        sessionId: 'edge-s',
+        name: 'Edge',
+        createdAt: 4,
+        dshAccess: { mode: 'restrict', skills: false, deny: ['*'], allow: [], selected: [] },
       },
       corrupt: {
         id: 'corrupt',
@@ -415,9 +423,17 @@ test('store adopt() normalizes bot.dshAccess, drops corrupt shapes, and leaves u
   assert.equal('dshAccess' in rt.state.bots.clean, false, 'Bots without dshAccess must not gain an extra field')
   assert.deepEqual(rt.state.bots.dirty.dshAccess, {
     mode: 'restrict',
-    skills: false,
-    deny: ['mcp__x'],
-    allow: ['web_search'],
+    skills: true,
+    deny: ['web_search', 'web_fetch'],
+    allow: [],
+    selected: [],
+  })
+  assert.deepEqual(rt.state.bots.edge.dshAccess, {
+    mode: 'restrict',
+    skills: true,
+    deny: ['*'],
+    allow: [],
+    selected: [],
   })
   assert.equal('dshAccess' in rt.state.bots.corrupt, false, 'corrupt array dshAccess must be removed')
 
@@ -425,9 +441,17 @@ test('store adopt() normalizes bot.dshAccess, drops corrupt shapes, and leaves u
   assert.equal('dshAccess' in saved.bots.clean, false)
   assert.deepEqual(saved.bots.dirty.dshAccess, {
     mode: 'restrict',
-    skills: false,
-    deny: ['mcp__x'],
-    allow: ['web_search'],
+    skills: true,
+    deny: ['web_search', 'web_fetch'],
+    allow: [],
+    selected: [],
+  })
+  assert.deepEqual(saved.bots.edge.dshAccess, {
+    mode: 'restrict',
+    skills: true,
+    deny: ['*'],
+    allow: [],
+    selected: [],
   })
 })
 
@@ -641,7 +665,7 @@ test('real DSH ToolsService + full runtime wires all 6 enforcement seams + agent
   // dshAccess.deny matches block on-demand registrations even on standard Bots, and restrict mode blocks agent_direct_secret too.
   const directBlockedMcp = await runTool(stdAgent, 'mcp__blocked_on_demand')
   assert.equal(directBlockedMcp.isError, true)
-  assert.match(JSON.stringify(directBlockedMcp.content), /denied for this Bot/)
+  assert.match(JSON.stringify(directBlockedMcp.content), /not available in this Bot session/)
   const directOptionalStd = await runTool(stdAgent, 'agent_direct_secret')
   assert.equal(directOptionalStd.isError, true, 'unselected agent-scoped optional tool is denied under v0.0.78')
   rt.state.bots.std.dshAccess = { mode: 'restrict', skills: false, deny: ['delegate_work', 'mcp__blocked_*'], allow: ['mcp__allowed__tool'] }
@@ -932,7 +956,7 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   const customSkill = desc.value.equipment.skills.find(s => s.name === 'custom-guide')
   assert.deepEqual(customSkill, { id: 'custom-guide', name: 'custom-guide', source: 'custom', mode: 'always', effective: true })
   const builtinSkill = desc.value.equipment.skills.find(s => s.name === 'test-first')
-  assert.deepEqual(builtinSkill, { id: 'test-first', name: 'test-first', source: 'builtin', mode: 'catalog', effective: true })
+  assert.deepEqual(builtinSkill, { id: 'test-first', name: 'test-first', source: 'builtin', mode: 'always', effective: true })
   assert.deepEqual(desc.value.equipment.tools.find(tool => tool.id === 'mcp:notion'), {
     id: 'mcp:notion', name: 'notion', kind: 'mcp', source: 'dsh', enabled: false,
   })
@@ -988,21 +1012,21 @@ test('Phase 5 describe-bot RPC exposes sanitized pluginInventory, native DSH MCP
   const descAfter = await callRpc('describe-bot', { botId: 'std' })
   assert.deepEqual(descAfter.value.dshAccess, {
     mode: 'restrict',
-    skills: false,
+    skills: true,
     deny: ['web_search'],
     allow: [],
     selected: [],
   })
-  assert.equal(descAfter.value.equipment.dshSkillsInherited, false)
+  assert.equal(descAfter.value.equipment.dshSkillsInherited, true)
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'office').effective, false)
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'custom-guide').effective, true)
   assert.equal(descAfter.value.equipment.skills.find(s => s.name === 'test-first').effective, true)
   assert.equal(descAfter.value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, false)
 
   const listedAfter = await listCapabilities.execute({}, { agent: { id: 'std-s' } })
-  assert.match(listedAfter, /Access policy: mode=restrict, global skills=off; deny=web_search; selected=\(none\)/)
+  assert.match(listedAfter, /Access policy: mode=restrict, global skills=on; deny=web_search; selected=\(none\)/)
   assert.match(listedAfter, /- notion — disabled \[dsh:mcp:notion\]/)
-  assert.match(listedAfter, /- office — disabled \(dshAccess\.skills is disabled\) \[dsh:skill:office\]/)
+  assert.match(listedAfter, /- office — disabled \(Skill is not selected for this Bot\) \[dsh:skill:office\]/)
 
   // Read-only computer mode allows describe-bot while refusing update-bot.
   rt.readOnly = () => 'Locked elsewhere'
@@ -1020,10 +1044,10 @@ test('dshAccess.skills=false blocks DSH global skill inheritance while preservin
       'own-mcp': { name: 'own-mcp', kind: 'mcp', transport: 'streamable-http', url: 'https://example.test/mcp' },
     },
   }
-  rt.state.bots.noOwn = { id: 'noOwn', sessionId: 'no-own-s', name: 'NoOwn', capabilities: ['own-mcp'], dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] } }
-  rt.state.bots.withCustom = { id: 'withCustom', sessionId: 'with-custom-s', name: 'WithCustom', capabilities: ['own-skill'], dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] } }
-  rt.state.bots.withPack = { id: 'withPack', sessionId: 'with-pack-s', name: 'WithPack', packs: ['verified-work'], dshAccess: { mode: 'inherit', skills: false, deny: [], allow: [] } }
-  rt.state.bots.withDeny = { id: 'withDeny', sessionId: 'with-deny-s', name: 'WithDeny', capabilities: ['own-skill'], dshAccess: { mode: 'inherit', skills: false, deny: ['skill'], allow: [] } }
+  rt.state.bots.noOwn = { id: 'noOwn', sessionId: 'no-own-s', name: 'NoOwn', capabilities: ['own-mcp'], dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } }
+  rt.state.bots.withCustom = { id: 'withCustom', sessionId: 'with-custom-s', name: 'WithCustom', capabilities: ['own-skill'], dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } }
+  rt.state.bots.withPack = { id: 'withPack', sessionId: 'with-pack-s', name: 'WithPack', capabilities: ['test-first'], dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] } }
+  rt.state.bots.withDeny = { id: 'withDeny', sessionId: 'with-deny-s', name: 'WithDeny', capabilities: ['own-skill'], dshAccess: { mode: 'restrict', skills: true, deny: ['skill'], allow: [], selected: [] } }
   rt.chatOwners.set('no-own-s', 'noOwn')
   rt.chatOwners.set('with-custom-s', 'withCustom')
   rt.chatOwners.set('with-pack-s', 'withPack')
@@ -1347,8 +1371,8 @@ test('describe-bot and list_capabilities evaluate actual MCP tools, hide modelIn
   assert.match(listed1, /- office — active/)
   assert.doesNotMatch(listed1, /slash-only/)
 
-  // Denying the actual registered tool reports notion disabled.
-  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: true, deny: ['mcp__notion__native_search'], allow: [], selected: ['dsh:mcp:notion:mcp__notion__native_search', 'dsh:skill:office'] }
+  // Removing the registered tool from selected reports notion disabled.
+  rt.state.bots.std.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:skill:office'] }
   assert.equal((await callRpc('describe-bot', { botId: 'std' })).value.equipment.tools.find(tool => tool.id === 'mcp:notion').enabled, false)
 
   // In restrict mode, selecting a non-existent tool keeps notion disabled; selecting the actual tool enables it.

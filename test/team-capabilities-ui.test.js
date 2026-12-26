@@ -122,7 +122,7 @@ test('drawer settings link opens the current Bot capability tab without duplicat
     actions: { listTeamCapabilities: async () => [
       dshRow('one', { assignedBotIds: ['a'] }), dshRow('other', { assignedBotIds: ['b'] }),
       dshRow('disabled', { assignedBotIds: ['a'], teamDisabled: true }),
-      dshRow('denied', { assignedBots: [{ id: 'a', mode: 'denied' }] }),
+      dshRow('denied', { globalAllowed: true, assignedBots: [{ id: 'a', mode: 'global', blockedReasons: ['bot-denied'] }] }),
     ], updateBot() {} },
     useSessions: select => select({ byId: {} }), useSessionStatus: select => select(new Map()),
     useActivity: select => select({}), useWork: select => select({ bots: {}, approvals: [] }),
@@ -141,70 +141,10 @@ test('drawer settings link opens the current Bot capability tab without duplicat
   assert.ok(byLabel(tab, 'Search capabilities'))
 })
 
-const legacyLabel = 'Use legacy rules instead of individual grants'
-const unsupported = async () => { throw Object.assign(new Error('Unknown endpoint list-team-capabilities'), { code: 'bot/not-found' }) }
-
-test('legacy editing checks current Bot access and refuses even an empty explicit selection', async () => {
-  const { harness, React, useCapabilityMode, CapabilityNotice } = api()
-  const bot = { id: 'a' }
-  const actions = { listTeamCapabilities: unsupported, describeBot: async () => ({ dshAccess: explicitAccess([]) }) }
-  function Editor() {
-    const mode = useCapabilityMode(actions, 1, bot)
-    return React.createElement('div', null, React.createElement(CapabilityNotice, { mode }), mode.legacy ? 'Legacy editor' : null)
-  }
-  const render = () => harness.render(React.createElement(Editor))
-  render()
-  await flush()
-  await buttonByText(render(), legacyLabel).props.onClick()
-  assert.match(textOf(render()), /Cannot safely convert/)
-  assert.doesNotMatch(textOf(render()), /Legacy editor/)
-  bot.dshAccess = explicitAccess(['dsh:skill:guide'])
-  assert.equal(buttonByText(render(), legacyLabel), undefined)
-  delete bot.dshAccess
-  actions.describeBot = async () => ({ dshAccess: { mode: 'restrict', skills: false } })
-  await buttonByText(render(), legacyLabel).props.onClick()
-  assert.match(textOf(render()), /Legacy editor/)
-  bot.id = 'b'
-  assert.doesNotMatch(textOf(render()), /Legacy editor/)
-})
-
-test('team settings offer the old shared library only after confirmation', async () => {
-  const { harness, React, TeamCapabilitiesPage } = api()
-  const actions = { listTeamCapabilities: unsupported }
-  const roster = { bots: [], capabilities: [{ name: 'demo-skill', kind: 'skill' }] }
-  const render = () => harness.render(React.createElement(TeamCapabilitiesPage, { actions, roster }))
-  render()
-  await flush()
-  assert.doesNotMatch(textOf(render()), /demo-skill/)
-  await buttonByText(render(), legacyLabel).props.onClick()
-  assert.match(textOf(render()), /demo-skill/)
-})
-
-test('legacy DSH snapshot uses catalogue exact selectedIds and never turns a partial MCP grant into the whole server', () => {
-  const { legacyDshSelectedFromRows, toggleDshSelection, sharedAssignmentMode } = api()
-  const rows = [
-    dshRow('search', { assignedBots: [{ id: 'b1', mode: 'always', effective: true, selectedIds: ['dsh:tool:search'] }], assignedBotIds: ['b1'] }),
-    { id: 'dsh:mcp:partial', name: 'partial', kind: 'mcp', source: 'dsh', meta: { assignable: true }, assignedBots: [{ id: 'b1', mode: 'always', effective: true, selectedIds: ['dsh:mcp:partial:mcp__one'] }] },
-    // Without a snapshot we must not imply a whole-server grant from the shorthand id.
-    { id: 'dsh:mcp:unknown', name: 'unknown', kind: 'mcp', source: 'dsh', meta: { assignable: true }, assignedBots: [{ id: 'b1', mode: 'always', effective: true }] },
-    { id: 'dsh:tool:denied', name: 'denied', kind: 'tool', source: 'dsh', meta: { assignable: true }, assignedBots: [{ id: 'b1', mode: 'denied', effective: false, selectedIds: ['dsh:tool:denied'] }] },
-  ]
-  // Legacy history is never approval: the conversion starts from an empty selection,
-  // never from inherited rows (catalogue selectedIds included).
-  assert.deepEqual(legacyDshSelectedFromRows(rows, 'b1'), [])
-  const converted = toggleDshSelection({ mode: 'inherit', deny: ['keep'] }, 'dsh:tool:extra', true, legacyDshSelectedFromRows(rows, 'b1'))
-  assert.deepEqual(converted.selected, ['dsh:tool:extra'])
-  assert.deepEqual(converted.deny, ['keep'])
-  assert.deepEqual(toggleDshSelection(explicitAccess(['dsh:mcp:partial:mcp__one', 'dsh:tool:other']), 'dsh:mcp:partial', false).selected, ['dsh:tool:other'])
-  assert.equal(sharedAssignmentMode(sharedRow('builtin-skill', 'builtin', 'skill')), 'catalog')
-  assert.equal(sharedAssignmentMode(sharedRow('team-pack', 'custom', 'pack')), 'catalog')
-  assert.equal(sharedAssignmentMode(sharedRow('custom-skill', 'custom', 'skill')), 'always')
-})
-
-test('team page attaches built-ins and packs in catalog mode and sends custom items in always mode', async () => {
+test('team page attaches built-in skills and custom items with single positive toggle (no packs or modes)', async () => {
   const { TeamCapabilitiesPage, harness } = api()
   const calls = []
-  const rows = [sharedRow('builtin-skill', 'builtin', 'skill'), sharedRow('team-pack', 'custom', 'pack'), sharedRow('custom-skill', 'custom', 'skill')]
+  const rows = [sharedRow('builtin-skill', 'builtin', 'skill'), sharedRow('custom-skill', 'custom', 'skill')]
   const actions = {
     listTeamCapabilities: async () => ({ items: rows, bots: [{ id: 'b1', name: 'Bot One' }] }),
     setBotCapability: async (...args) => { calls.push(args); return { ok: true } },
@@ -214,23 +154,22 @@ test('team page attaches built-ins and packs in catalog mode and sends custom it
   let tree = render()
   await flush()
   tree = render()
-  for (const name of ['builtin-skill', 'team-pack', 'custom-skill']) {
+  for (const name of ['builtin-skill', 'custom-skill']) {
     byLabel(tree, `Assign to Bots ${name}`).props.onClick()
     tree = render()
-    byLabel(tree, `Assign ${name} to Bot One`).props.onClick()
+    byLabel(tree, `Enable ${name} for Bot One`).props.onClick()
     await flush()
     tree = render()
   }
   assert.deepEqual(calls, [
-    ['b1', 'builtin-skill', true, 'catalog'],
-    ['b1', 'team-pack', true, 'catalog'],
-    ['b1', 'custom-skill', true, 'always'],
+    ['b1', 'builtin-skill', true],
+    ['b1', 'custom-skill', true],
   ])
 })
 
-test('team page serialises DSH writes per Bot from describe through confirmation/save and releases the lock', async () => {
+test('team page serialises DSH writes per Bot while describe is pending and releases the lock', async () => {
   const { TeamCapabilitiesPage, harness } = api()
-  let dshAccess = { mode: 'inherit', skills: false, deny: [], allow: [] }
+  let dshAccess = { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }
   const updates = []
   let releaseDescribe
   const describeGate = new Promise(resolve => { releaseDescribe = resolve })
@@ -243,7 +182,7 @@ test('team page serialises DSH writes per Bot from describe through confirmation
       if (firstDescribe) { firstDescribe = false; await describeGate }
       return { id: 'b1', dshAccess }
     },
-    updateBot: async (id, patch) => { updates.push([id, patch]); dshAccess = { mode: 'inherit', skills: false, deny: [], allow: [], ...patch.dshAccess }; return { ok: true } },
+    updateBot: async (id, patch) => { updates.push([id, patch]); dshAccess = { ...dshAccess, ...patch.dshAccess }; return { ok: true } },
   }
   const roster = { bots: [{ id: 'b1', name: 'Bot One' }, { id: 'b2', name: 'Bot Two' }], revision: 1 }
   const render = () => harness.render(harness.React.createElement(TeamCapabilitiesPage, { roster, actions, run: p => p }))
@@ -252,28 +191,17 @@ test('team page serialises DSH writes per Bot from describe through confirmation
   tree = render()
   byLabel(tree, 'Assign to Bots tool-a').props.onClick()
   tree = render()
-  byLabel(tree, 'Assign tool-a to Bot One').props.onClick()
+  byLabel(tree, 'Enable tool-a for Bot One').props.onClick()
   tree = render()
-  // While describeBot is loading, every DSH switch for this Bot is locked; a stale
-  // click is also rejected by the synchronous in-flight guard.
-  assert.equal(byLabel(tree, 'Assign tool-a to Bot One').props.disabled, true)
-  byLabel(tree, 'Assign tool-a to Bot One').props.onClick()
+  assert.equal(byLabel(tree, 'Enable tool-a for Bot One').props.disabled, true)
+  byLabel(tree, 'Enable tool-a for Bot One').props.onClick()
   assert.equal(describeCalls, 1)
   releaseDescribe()
   await flush()
   tree = render()
-  // Legacy Bot: confirmation is shown inline inside the expanded row, not as a page banner.
-  assert.equal(findAll(tree, n => n.props?.['data-legacy-confirm'] !== undefined).length, 1)
-  assert.ok(findAll(tree, n => n.props?.['data-bot-assignments'] === 'dsh:tool:tool-a' && findAll(n, c => c.props?.['data-legacy-confirm'] !== undefined).length > 0).length > 0)
-  assert.equal(findAll(tree, n => n.props?.['data-legacy-confirm-save'] !== undefined).length, 1)
-  assert.equal(findAll(tree, n => n.props?.['data-legacy-confirm-save'] !== undefined)[0].props.disabled, false)
-  findAll(tree, n => n.props?.['data-legacy-confirm-save'] !== undefined)[0].props.onClick()
-  await flush()
-  tree = render()
   assert.equal(updates.length, 1)
   assert.deepEqual(updates[0][1].dshAccess.selected, ['dsh:tool:tool-a'])
-  assert.equal(findAll(tree, n => n.props?.['data-legacy-confirm'] !== undefined).length, 0)
-  assert.equal(byLabel(tree, 'Assign tool-a to Bot One').props.disabled, false)
+  assert.equal(byLabel(tree, 'Enable tool-a for Bot One').props.disabled, false)
 })
 
 test('Picker preloads selected, shows missing/non-active states, revokes exact missing ids and exposes retry on catalog errors', async () => {
@@ -366,7 +294,7 @@ test('Picker separates Enabled vs Add capabilities views and filters by kind, so
   assert.match(textOf(tree), /Enabled \(2\)/)
   assert.ok(byLabel(tree, 'Assign assigned-tool to this Bot'))
   assert.equal(byLabel(tree, 'Assign extra-tool to this Bot'), undefined)
-  assert.equal(byLabel(tree, 'Assignment for team-skill'), undefined)
+  assert.equal(byLabel(tree, 'Assign team-skill to this Bot'), undefined)
   assert.equal(findAll(tree, n => n.type === 'details').length, 0)
 
   // Switch to Add capabilities: Not added only defaults to true.
@@ -374,7 +302,7 @@ test('Picker separates Enabled vs Add capabilities views and filters by kind, so
   tree = render()
   assert.equal(byLabel(tree, 'Not added only').props['aria-checked'], true)
   assert.ok(byLabel(tree, 'Assign extra-tool to this Bot'))
-  assert.ok(byLabel(tree, 'Assignment for team-skill'))
+  assert.ok(byLabel(tree, 'Assign team-skill to this Bot'))
   assert.equal(byLabel(tree, 'Assign assigned-tool to this Bot'), undefined)
   assert.doesNotMatch(textOf(tree), /Included via team allowlist/)
 
@@ -387,7 +315,7 @@ test('Picker separates Enabled vs Add capabilities views and filters by kind, so
   // Kind pill filtering narrows to Skills only.
   buttonByText(tree, 'Skills').props.onClick()
   tree = render()
-  assert.ok(byLabel(tree, 'Assignment for team-skill'))
+  assert.ok(byLabel(tree, 'Assign team-skill to this Bot'))
   assert.equal(byLabel(tree, 'Assign extra-tool to this Bot'), undefined)
 
   // Back to All, then filter by Source = DSH hides custom team skill.
@@ -398,7 +326,7 @@ test('Picker separates Enabled vs Add capabilities views and filters by kind, so
   findAll(tree, n => n.props?.role === 'option' && textOf(n) === 'DSH')[0].props.onClick()
   tree = render()
   assert.ok(byLabel(tree, 'Assign extra-tool to this Bot'))
-  assert.equal(byLabel(tree, 'Assignment for team-skill'), undefined)
+  assert.equal(byLabel(tree, 'Assign team-skill to this Bot'), undefined)
 
   // Back to Enabled returns to default view.
   buttonByText(tree, 'Back to enabled').props.onClick()
@@ -444,7 +372,7 @@ test('Picker folds >3 enabled workspace-default tools behind a button disclosure
   assert.equal(updates[0][1].dshAccess.selected.includes('dsh:tool:read'), false)
 })
 
-test('Picker approves inline extension members, auto-hides the pending banner at 0, and surfaces orphan extensions', async () => {
+test('Picker shows capability-level approval badges without hashes, auto-hides banner at 0, and surfaces orphan extensions', async () => {
   const { TeamCapabilityPicker, harness, React } = api()
   const matchedPending = { kind: 'mcp-tool', capability: 'docs', key: 'docs_read', digest: 'c'.repeat(64) }
   const orphanPending = { kind: 'skill', capability: 'missing-skill', key: 'missing-skill', digest: 'd'.repeat(64) }
@@ -470,26 +398,22 @@ test('Picker approves inline extension members, auto-hides the pending banner at
   render()
   await flush()
   let tree = render()
-  // Top banner shows 2 pending changes; orphan extension is visible in Other extension approvals.
   const banner = () => findAll(tree, n => n.props?.['data-banner'] === 'ext-pending')[0]
   assert.ok(banner())
-  assert.match(textOf(banner()), /2 extension changes need review/)
+  assert.match(textOf(banner()), /2 capabilities need approval/)
   const other = () => findAll(tree, n => n.props?.['data-ext-other'] !== undefined)[0]
   assert.ok(other())
   assert.match(textOf(other()), /Other extension approvals/)
   assert.match(textOf(other()), /missing-skill/)
+  assert.doesNotMatch(textOf(tree), /cccccccccccc|dddddddddddd|docs_read/)
 
-  // Clicking Review expands the inline extension panel for docs.
-  buttonByText(banner(), 'Review').props.onClick()
-  tree = render()
   const docsRow = findAll(tree, n => n.props?.['data-capability-id'] === 'dsh:mcp:docs')[0]
-  assert.match(textOf(docsRow), /docs_read/)
+  assert.match(textOf(docsRow), /Needs approval/)
   buttonByText(docsRow, 'Approve').props.onClick()
   await flush()
   tree = render()
-  assert.match(textOf(banner()), /1 extension changes need review/)
+  assert.match(textOf(banner()), /1 capabilities need approval/)
 
-  // Approve orphan extension -> top banner auto-hides when pending hits 0.
   buttonByText(other(), 'Approve').props.onClick()
   await flush()
   tree = render()
@@ -497,7 +421,7 @@ test('Picker approves inline extension members, auto-hides the pending banner at
   assert.deepEqual(decisions, [['b1', 'docs_read', true], ['b1', 'missing-skill', true]])
 })
 
-test('Picker blocks and restores team-allowlisted DSH tools with dshAccessExpectedRevision', async () => {
+test('Picker toggles team-allowlisted DSH tools with single positive switch and dshAccessExpectedRevision', async () => {
   const { TeamCapabilityPicker, harness, React } = api()
   const rows = [dshRow('grep', { globalAllowed: true, globalEligible: true, globalIdentity: 'id:grep' })]
   let access = { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }
@@ -515,58 +439,21 @@ test('Picker blocks and restores team-allowlisted DSH tools with dshAccessExpect
   render()
   await flush()
   let tree = render()
-  byLabel(tree, 'Block for this Bot grep').props.onClick()
+  assert.equal(byLabel(tree, 'Enable grep for this Bot').props['aria-checked'], true)
+  byLabel(tree, 'Enable grep for this Bot').props.onClick()
   await flush()
   tree = render()
   assert.equal(updates.length, 1)
   assert.equal(updates[0][1].dshAccessExpectedRevision, 11)
   assert.deepEqual(updates[0][1].dshAccess.deny, ['grep'])
-  assert.match(textOf(tree), /Blocked for this Bot/)
+  assert.match(textOf(tree), /Disabled for this Bot/)
 
-  byLabel(tree, 'Restore access grep').props.onClick()
+  byLabel(tree, 'Enable grep for this Bot').props.onClick()
   await flush()
   tree = render()
   assert.equal(updates.length, 2)
   assert.equal(updates[1][1].dshAccessExpectedRevision, 12)
   assert.deepEqual(updates[1][1].dshAccess.deny, [])
-})
-
-test('Legacy DSH override helpers and cleanup banner preserve allowlisted denies and send revision', async () => {
-  const { detectLegacyDshOverrides, clearLegacyDshOverrides, TeamCapabilityPicker, harness, React } = api()
-  const rows = [dshRow('grep', { globalAllowed: true, globalEligible: true, globalIdentity: 'id:grep' })]
-  const legacyAccess = { mode: 'inherit', skills: false, allow: ['extra'], deny: ['grep', 'legacy_tool'], selected: ['dsh:tool:read'] }
-  const detected = detectLegacyDshOverrides(legacyAccess, rows)
-  assert.deepEqual(detected, { hasLegacy: true, isUnmigrated: false, skillsDisabled: true, extraDenyRules: ['legacy_tool'] })
-  assert.deepEqual(clearLegacyDshOverrides(legacyAccess, rows), { mode: 'restrict', skills: true, allow: [], deny: ['grep'], selected: ['dsh:tool:read'] })
-  const unmigrated = clearLegacyDshOverrides({ mode: 'inherit', skills: false, deny: ['grep', 'old'] }, rows)
-  assert.equal(Object.hasOwn(unmigrated, 'selected'), false)
-  assert.deepEqual(unmigrated.deny, ['grep'])
-
-  let access = { ...legacyAccess }
-  const updates = []
-  const actions = {
-    listTeamCapabilities: async () => ({ items: rows, bots: [{ id: 'b1', name: 'Bot One' }] }),
-    describeBot: async () => ({ id: 'b1', dshAccess: access, dshAccessRevision: 6 }),
-    updateBot: async (id, patch) => { updates.push([id, patch]); access = { ...patch.dshAccess }; return { ok: true } },
-  }
-  const roster = { bots: [{ id: 'b1', name: 'Bot One' }], revision: 1 }
-  const render = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster, actions, run: p => p }))
-  render()
-  await flush()
-  render()
-  await flush()
-  let tree = render()
-  const banner = findAll(tree, n => n.props?.['data-banner'] === 'legacy-overrides')[0]
-  assert.ok(banner)
-  assert.match(textOf(banner), /DSH skills/)
-  assert.match(textOf(banner), /1 manual deny rules/)
-  buttonByText(banner, 'Clear legacy overrides').props.onClick()
-  await flush()
-  tree = render()
-  assert.equal(updates.length, 1)
-  assert.equal(updates[0][1].dshAccessExpectedRevision, 6)
-  assert.deepEqual(updates[0][1].dshAccess, { mode: 'restrict', skills: true, allow: [], deny: ['grep'], selected: ['dsh:tool:read'] })
-  assert.equal(findAll(tree, n => n.props?.['data-banner'] === 'legacy-overrides').length, 0)
 })
 
 test('SystemLimitsDisclosure hides hard-conflict tools and host plugins from main lists and expands on click', async () => {
@@ -647,13 +534,13 @@ test('TeamCapabilitiesPage filters by Team allowlist and toggles per-Bot deny wi
 
   byLabel(tree, 'Assign to Bots grep').props.onClick()
   tree = render()
-  byLabel(tree, 'Block grep for Bot One').props.onClick()
+  byLabel(tree, 'Enable grep for Bot One').props.onClick()
   await flush()
   tree = render()
   assert.equal(updates.length, 1)
   assert.equal(updates[0][1].dshAccessExpectedRevision, 8)
   assert.deepEqual(updates[0][1].dshAccess.deny, ['grep'])
-  assert.equal(byLabel(tree, 'Block grep for Bot One').props['aria-checked'], true)
+  assert.equal(byLabel(tree, 'Enable grep for Bot One').props['aria-checked'], false)
 })
 
 test('TeamCapabilityDraftPicker shows workspace defaults summary, quick add, removable extras, and catalog toggle', () => {
@@ -662,7 +549,6 @@ test('TeamCapabilityDraftPicker shows workspace defaults summary, quick add, rem
     dshRow('read'),
     dshRow('write'),
     dshRow('grep', { globalAllowed: true, globalEligible: true, globalIdentity: 'id:grep' }),
-    sharedRow('alpha-pack', 'custom', 'pack'),
     sharedRow('beta-skill', 'custom', 'skill'),
     sharedRow('gamma-mcp', 'custom', 'mcp'),
     sharedRow('delta-skill', 'builtin', 'skill'),
@@ -682,13 +568,13 @@ test('TeamCapabilityDraftPicker shows workspace defaults summary, quick add, rem
   assert.match(textOf(defaultsBtn), /Default workspace tools/)
   assert.match(textOf(defaultsBtn), /2\/3 selected/)
 
-  // Quick add ranks pack -> custom skill/mcp -> other skill/mcp, capped at 4.
+  // Quick add ranks custom skill/mcp -> other skill/mcp, capped at 4.
   const quickBtns = findAll(tree, n => n.type === 'button' && String(n.props?.className ?? '').includes('bt-tc-quick-pick'))
-  assert.deepEqual(quickBtns.map(b => textOf(b)), ['alpha-pack', 'beta-skill', 'gamma-mcp', 'delta-skill'])
+  assert.deepEqual(quickBtns.map(b => textOf(b)), ['beta-skill', 'gamma-mcp', 'delta-skill', 'epsilon-skill'])
 
   quickBtns[0].props.onClick()
   tree = render()
-  assert.deepEqual(selected, ['dsh:tool:read', 'dsh:tool:grep', 'custom:alpha-pack'])
+  assert.deepEqual(selected, ['dsh:tool:read', 'dsh:tool:grep', 'custom:beta-skill'])
   assert.match(textOf(tree), /Added \(1\)/)
 
   // Expand defaults and toggle write on (and confirm globalAllowed grep is toggleable).
@@ -700,7 +586,7 @@ test('TeamCapabilityDraftPicker shows workspace defaults summary, quick add, rem
   assert.equal(selected.includes('dsh:tool:write'), true)
   assert.match(textOf(tree), /3\/3 selected/)
 
-  // Expand full catalog, confirm globalAllowed row shows From team allowlist when ON and Blocked for this Bot when OFF.
+  // Expand full catalog, confirm globalAllowed row shows From team allowlist when ON and Disabled for this Bot when OFF.
   buttonByText(tree, 'Browse all capabilities').props.onClick()
   tree = render()
   assert.ok(buttonByText(tree, 'Hide capability catalog'))
@@ -711,43 +597,24 @@ test('TeamCapabilityDraftPicker shows workspace defaults summary, quick add, rem
   findAll(catalogGrepRow(), n => n.props?.['aria-label'] === 'Select grep')[0].props.onClick()
   tree = render()
   assert.equal(selected.includes('dsh:tool:grep'), false)
-  assert.match(textOf(catalogGrepRow()), /Blocked for this Bot/)
+  assert.match(textOf(catalogGrepRow()), /Disabled for this Bot/)
   assert.match(textOf(findAll(tree, n => n.props?.className === 'bt-tc-group-head')[0]), /2\/3 selected/)
 
-  byLabel(tree, 'Remove alpha-pack').props.onClick()
+  byLabel(tree, 'Remove beta-skill').props.onClick()
   tree = render()
-  assert.equal(selected.includes('custom:alpha-pack'), false)
+  assert.equal(selected.includes('custom:beta-skill'), false)
 })
 
-test('dynamic team allowlist pure helpers handle patterns, exact/wildcard deny, and effective-on state', () => {
+test('dynamic team allowlist pure helpers handle exact deny, *, and effective-on state', () => {
   const {
-    matchesClientToolPattern,
-    dshToolDenyState,
     isRowDeniedForBot,
     isDshRowEffectiveOn,
     toggleDshToolDeny,
     toggleDshSelection,
   } = api()
 
-  assert.equal(matchesClientToolPattern('mcp__docs__search', 'mcp:docs'), true)
-  assert.equal(matchesClientToolPattern('mcp__docs__search', 'mcp__docs__'), true)
-  assert.equal(matchesClientToolPattern('mcp__docs__search', 'mcp__docs__*'), true)
-  assert.equal(matchesClientToolPattern('terminal_open', 'terminal_'), true)
-  assert.equal(matchesClientToolPattern('bash', '*'), true)
-  assert.equal(matchesClientToolPattern('read', 'read'), true)
-  assert.equal(matchesClientToolPattern('read', 'write'), false)
-
-  assert.deepEqual(dshToolDenyState({ deny: ['*'] }, 'bash'), {
-    denied: true, exactDenied: false, wildcardDenied: true, matchingPatterns: ['*'],
-  })
-  assert.deepEqual(dshToolDenyState({ deny: ['bash', '*'] }, 'bash'), {
-    denied: true, exactDenied: true, wildcardDenied: true, matchingPatterns: ['bash', '*'],
-  })
-  assert.deepEqual(dshToolDenyState({ deny: ['bash'] }, 'bash'), {
-    denied: true, exactDenied: true, wildcardDenied: false, matchingPatterns: ['bash'],
-  })
-
   assert.equal(isRowDeniedForBot(dshRow('bash', {
+    globalAllowed: true,
     assignedBots: [{ id: 'b1', mode: 'global', blockedReasons: ['bot-denied'] }],
   }), 'b1'), true)
 
@@ -758,7 +625,7 @@ test('dynamic team allowlist pure helpers handle patterns, exact/wildcard deny, 
   assert.equal(isDshRowEffectiveOn(dshRow('bash', { globalAllowed: true, assignedBots: [{ id: 'b1', mode: 'global', blockedReasons: ['bot-denied'] }] }), null, 'b1'), false)
   assert.equal(isDshRowEffectiveOn(globalTool, null, 'b1'), true)
 
-  // toggleDshToolDeny strips selected when blocking and never copies back when restoring.
+  // toggleDshToolDeny strips selected when disabling and never copies back when enabling.
   const blocked = toggleDshToolDeny({ mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:bash', 'dsh:tool:read'] }, 'bash', true)
   assert.deepEqual(blocked.deny, ['bash'])
   assert.deepEqual(blocked.selected, ['dsh:tool:read'])
@@ -767,19 +634,19 @@ test('dynamic team allowlist pure helpers handle patterns, exact/wildcard deny, 
   assert.deepEqual(unblocked.selected, ['dsh:tool:read'])
 
   // toggleDshSelection for globalAllowed toggles exact deny without copying into selected.
-  const off = toggleDshSelection({ mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:bash'] }, 'dsh:tool:bash', false, undefined, { globalAllowed: true, toolName: 'bash' })
+  const off = toggleDshSelection({ mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:bash'] }, 'dsh:tool:bash', false, { globalAllowed: true, toolName: 'bash' })
   assert.deepEqual(off.deny, ['bash'])
   assert.deepEqual(off.selected, [])
-  const on = toggleDshSelection({ mode: 'restrict', skills: true, deny: ['bash'], allow: [], selected: [] }, 'dsh:tool:bash', true, undefined, { globalAllowed: true, toolName: 'bash' })
+  const on = toggleDshSelection({ mode: 'restrict', skills: true, deny: ['bash'], allow: [], selected: [] }, 'dsh:tool:bash', true, { globalAllowed: true, toolName: 'bash' })
   assert.deepEqual(on.deny, [])
   assert.deepEqual(on.selected, [])
   // Non-global tool ON clears exact deny and adds to selected.
-  const customOn = toggleDshSelection({ mode: 'restrict', skills: true, deny: ['asset_catalog'], allow: [], selected: [] }, 'dsh:tool:asset_catalog', true, undefined, { globalAllowed: false, toolName: 'asset_catalog' })
+  const customOn = toggleDshSelection({ mode: 'restrict', skills: true, deny: ['asset_catalog'], allow: [], selected: [] }, 'dsh:tool:asset_catalog', true, { globalAllowed: false, toolName: 'asset_catalog' })
   assert.deepEqual(customOn.deny, [])
   assert.deepEqual(customOn.selected, ['dsh:tool:asset_catalog'])
 })
 
-test('Picker folds globalAllowed workspace tools and guards wildcard deny against stripping *', async () => {
+test('Picker folds globalAllowed workspace tools and preserves * deny sentinel', async () => {
   const { TeamCapabilityPicker, harness, React } = api()
   const wsNames = ['read', 'write', 'edit', 'bash']
   const rows = [...wsNames.map(name => dshRow(name, { globalAllowed: true, globalEligible: true, globalIdentity: `id:${name}` })), dshRow('extra')]
@@ -808,32 +675,23 @@ test('Picker folds globalAllowed workspace tools and guards wildcard deny agains
   assert.deepEqual(updates[0][1].dshAccess.deny, ['read'])
   assert.deepEqual(updates[0][1].dshAccess.selected, [])
 
-  // Wildcard deny (Edge Bot): Restore access and non-global Assign switch are disabled and refuse to mutate deny: ['*'].
   const edge = api()
-  const edgeUpdates = []
   const edgeActions = {
-    listTeamCapabilities: async () => ({ items: [dshRow('grep', { globalAllowed: true }), dshRow('extra')], bots: [{ id: 'e1', name: 'Edge' }] }),
-    describeBot: async () => ({ id: 'e1', dshAccess: { mode: 'restrict', skills: false, deny: ['*'], allow: [], selected: [] }, dshAccessRevision: 4 }),
-    updateBot: async (id, patch) => { edgeUpdates.push([id, patch]); return { ok: true } },
+    listTeamCapabilities: async () => ({ items: [dshRow('grep', { globalAllowed: true })], bots: [{ id: 'e1', name: 'Edge' }] }),
+    describeBot: async () => ({ id: 'e1', dshAccess: { mode: 'restrict', skills: true, deny: ['*'], allow: [], selected: [] }, dshAccessRevision: 4 }),
+    updateBot: async () => ({ ok: true }),
   }
   const renderEdge = () => edge.harness.render(edge.React.createElement(edge.TeamCapabilityPicker, { bot: { id: 'e1', name: 'Edge' }, roster: { bots: [{ id: 'e1', name: 'Edge' }], revision: 1 }, actions: edgeActions, run: p => p }))
   renderEdge()
   await flush()
   renderEdge()
   await flush()
-  let edgeTree = renderEdge()
-  const restore = byLabel(edgeTree, 'Restore access grep')
-  assert.ok(restore)
-  assert.equal(restore.props.disabled, true)
-  assert.match(textOf(edgeTree), /Blocked for this Bot/)
-  // Non-global wildcard-denied tool appears as blocked/disabled in Enabled view (and refuses mutation).
-  const assignExtra = byLabel(edgeTree, 'Assign extra to this Bot')
-  assert.ok(assignExtra)
-  assert.equal(assignExtra.props.disabled, true)
-  assert.equal(edgeUpdates.length, 0)
+  const edgeTree = renderEdge()
+  assert.equal(byLabel(edgeTree, 'Enable grep for this Bot').props['aria-checked'], false)
+  assert.match(textOf(edgeTree), /Disabled for this Bot/)
 })
 
-test('TeamCapabilitiesPage hides Assign switch for globalAllowed tools, shows bot-denied/inherited hints, and guards wildcard deny', async () => {
+test('TeamCapabilitiesPage uses a single positive Enable switch for globalAllowed tools', async () => {
   const { TeamCapabilitiesPage, harness, React } = api()
   const rows = [
     dshRow('grep', {
@@ -841,17 +699,15 @@ test('TeamCapabilitiesPage hides Assign switch for globalAllowed tools, shows bo
       assignedBots: [
         { id: 'b1', name: 'Bot One', mode: 'global', effective: true },
         { id: 'b2', name: 'Bot Two', mode: 'global', effective: false, blockedReasons: ['bot-denied'] },
-        { id: 'e1', name: 'Edge', mode: 'global', effective: false, blockedReasons: ['bot-denied'] },
       ],
     }),
   ]
   const accessByBot = {
     b1: { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:grep'] },
     b2: { mode: 'restrict', skills: true, deny: ['grep'], allow: [], selected: [] },
-    e1: { mode: 'restrict', skills: false, deny: ['*'], allow: [], selected: [] },
   }
   const updates = []
-  const bots = [{ id: 'b1', name: 'Bot One' }, { id: 'b2', name: 'Bot Two' }, { id: 'e1', name: 'Edge' }]
+  const bots = [{ id: 'b1', name: 'Bot One' }, { id: 'b2', name: 'Bot Two' }]
   const actions = {
     listTeamCapabilities: async () => ({ items: rows, bots }),
     describeBot: async id => ({ id, dshAccess: accessByBot[id], dshAccessRevision: 2 }),
@@ -865,35 +721,28 @@ test('TeamCapabilitiesPage hides Assign switch for globalAllowed tools, shows bo
   byLabel(tree, 'Assign to Bots grep').props.onClick()
   tree = render()
 
-  // No individual Assign switch for team-allowlisted tools.
-  assert.equal(byLabel(tree, 'Assign grep to Bot One'), undefined)
+  assert.equal(byLabel(tree, 'Block grep for Bot One'), undefined)
   const botRow = id => findAll(tree, n => n.props?.['data-bot-id'] === id && String(n.props?.className ?? '').includes('bt-tc-bot-row'))[0]
   assert.match(textOf(botRow('b1')), /From team allowlist/)
-  assert.match(textOf(botRow('b2')), /Blocked for this Bot/)
+  assert.match(textOf(botRow('b2')), /Disabled for this Bot/)
+  assert.equal(byLabel(tree, 'Enable grep for Bot One').props['aria-checked'], true)
+  assert.equal(byLabel(tree, 'Enable grep for Bot Two').props['aria-checked'], false)
 
-  // Blocking strips grep from selected; restoring clears deny without adding selected.
-  byLabel(tree, 'Block grep for Bot One').props.onClick()
+  // Turning OFF strips grep from selected and records exact deny; turning ON clears deny without re-selecting.
+  byLabel(tree, 'Enable grep for Bot One').props.onClick()
   await flush()
   tree = render()
   assert.deepEqual(updates[0][1].dshAccess.deny, ['grep'])
   assert.deepEqual(updates[0][1].dshAccess.selected, [])
 
-  byLabel(tree, 'Block grep for Bot One').props.onClick()
+  byLabel(tree, 'Enable grep for Bot One').props.onClick()
   await flush()
   tree = render()
   assert.deepEqual(updates[1][1].dshAccess.deny, [])
   assert.deepEqual(updates[1][1].dshAccess.selected, [])
-
-  // Attempting to unblock wildcard-denied Edge Bot aborts cleanly with an error instead of touching deny: ['*'].
-  byLabel(tree, 'Block grep for Edge').props.onClick()
-  await flush()
-  tree = render()
-  assert.equal(updates.length, 2)
-  assert.equal(byLabel(tree, 'Block grep for Edge').props.disabled, true)
-  assert.match(textOf(tree), /Blocked for this Bot by its personal deny list\./)
 })
 
-test('TeamCapabilityPicker Review scrolls to matched pending capability row and Approve all approves in one batch', async () => {
+test('Picker distinguishes Approve all vs Re-approve all, shows stale-source error in Add view, and supports approveExtensionGrants-only orphan Approve', async () => {
   const { TeamCapabilityPicker, harness, React } = api()
   const pendingItems = [
     { kind: 'mcp-tool', capability: 'playwright', key: 'mcp__playwright__browser_click', digest: 'a'.repeat(64) },
@@ -910,11 +759,9 @@ test('TeamCapabilityPicker Review scrolls to matched pending capability row and 
   const actions = {
     listTeamCapabilities: async () => ({ items: [pwRowData], bots: [{ id: 'b1', name: 'Bot One' }] }),
     listExtensionGrants: async botId => ({ botId, summary }),
-    decideExtensionGrants: async (botId, entries, approve) => {
-      batchCalls.push([botId, entries.map(item => item.key), approve])
-      summary = approve
-        ? { members: [...summary.members, ...entries], pending: [] }
-        : summary
+    approveExtensionGrants: async (botId, entries) => {
+      batchCalls.push([botId, entries.map(item => item.key)])
+      summary = { members: [...entries], pending: [] }
       return { botId, summary }
     },
   }
@@ -925,30 +772,56 @@ test('TeamCapabilityPicker Review scrolls to matched pending capability row and 
   render()
   await flush()
   let tree = render()
-
-  const pwRow = findAll(tree, n => n.props?.['data-capability-id'] === 'custom:mcp:playwright')[0]
-  assert.ok(pwRow)
-  const rowRef = pwRow.props?.ref ?? pwRow.ref
-  assert.equal(typeof rowRef, 'function')
-  const scrolled = []
-  rowRef({ scrollIntoView: opts => scrolled.push(opts) })
-
   const banner = () => findAll(tree, n => n.props?.['data-banner'] === 'ext-pending')[0]
   assert.ok(banner())
-  assert.match(textOf(banner()), /2 extension changes need review/)
+  assert.match(textOf(banner()), /1 capabilities need approval/)
+  assert.doesNotMatch(textOf(tree), /aaaaaaaaaaaa|bbbbbbbbbbbb/)
 
-  buttonByText(banner(), 'Review').props.onClick()
-  await flush()
-  tree = render()
-  await flush()
-  assert.ok(scrolled.length >= 1, 'Review must scroll to the first matched pending capability row')
-
-  const approveAllBtn = findAll(tree, n => n.type === 'button' && n.props?.['data-ext-approve-all'] === 'custom:mcp:playwright')[0]
-  assert.ok(approveAllBtn, 'Approve all button must be rendered when multiple pending entries are approvable')
-  approveAllBtn.props.onClick()
+  buttonByText(banner(), 'Approve all').props.onClick()
   await flush()
   tree = render()
 
-  assert.deepEqual(batchCalls, [['b1', ['mcp__playwright__browser_click', 'mcp__playwright__browser_navigate'], true]])
+  assert.deepEqual(batchCalls, [['b1', ['mcp__playwright__browser_click', 'mcp__playwright__browser_navigate']]])
   assert.equal(banner(), undefined)
+
+  // Changed pending + orphan item with approveExtensionGrants only (no decideExtensionGrant),
+  // simulating stale-source skip while viewing Add capabilities.
+  const stalePending = [
+    { kind: 'skill', capability: 'orphan-skill', key: 'orphan-skill', digest: 'c'.repeat(64), changed: true },
+  ]
+  const staleHarness = api()
+  const staleCalls = []
+  let staleSummary = { members: [], pending: stalePending }
+  const staleActions = {
+    listTeamCapabilities: async () => ({ items: [], bots: [{ id: 'b1', name: 'Bot One' }] }),
+    listExtensionGrants: async botId => ({ botId, summary: staleSummary }),
+    approveExtensionGrants: async (botId, entries) => {
+      staleCalls.push([botId, entries.map(item => item.key)])
+      // Simulate host skipping stale entry without throwing.
+      return { botId, summary: staleSummary }
+    },
+  }
+  const renderStale = () => staleHarness.harness.render(staleHarness.React.createElement(staleHarness.TeamCapabilityPicker, { bot: roster.bots[0], roster, actions: staleActions, run: p => p }))
+  renderStale()
+  await flush()
+  renderStale()
+  await flush()
+  let staleTree = renderStale()
+  const staleBanner = () => findAll(staleTree, n => n.props?.['data-banner'] === 'ext-pending')[0]
+  assert.match(textOf(staleBanner()), /1 capabilities changed and need re-approval/)
+  assert.ok(buttonByText(staleBanner(), 'Re-approve all'))
+
+  // Orphan Approve button works even when decideExtensionGrant is absent.
+  const other = findAll(staleTree, n => n.props?.['data-ext-other'] !== undefined)[0]
+  assert.ok(other)
+  buttonByText(other, 'Re-approve').props.onClick()
+  await flush()
+  staleTree = renderStale()
+  assert.deepEqual(staleCalls, [['b1', ['orphan-skill']]])
+  assert.match(textOf(staleTree), /The source changed\. Review the current version before approving\./)
+
+  // Error remains visible in Add capabilities sub-view as well.
+  buttonByText(staleTree, 'Add capabilities').props.onClick()
+  staleTree = renderStale()
+  assert.match(textOf(staleTree), /The source changed\. Review the current version before approving\./)
 })

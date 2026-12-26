@@ -125,10 +125,9 @@ const ownBot = {
   dshAccess: { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] },
 }
 
-test('normalize/validate: selected is explicit, legacy Bots stay four-field, invalid ids are rejected', () => {
-  assert.deepEqual(normalizeDshAccess(legacyBot.dshAccess), { mode: 'inherit', skills: true, deny: [], allow: ['*', 'mcp__extra_*'] })
-  assert.equal('selected' in normalizeDshAccess(legacyBot.dshAccess), false)
-  assert.equal(hasExplicitDshSelection(legacyBot.dshAccess), false)
+test('normalize/validate: selected is canonical and invalid ids are rejected', () => {
+  assert.deepEqual(normalizeDshAccess(legacyBot.dshAccess), { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
+  assert.equal(hasExplicitDshSelection(normalizeDshAccess(legacyBot.dshAccess)), true)
   assert.equal(hasExplicitDshSelection(selectedBot.dshAccess), true)
 
   const normalized = validateDshAccessInput({
@@ -232,11 +231,10 @@ test('matchesDshSelection: selected grants host optionals, legacy allow never ad
   assert.equal(evaluateTool(rt, 'selected-s', 'ask_user').allow, true)
   assert.equal(evaluateTool(rt, 'selected-s', 'ask_user_question').allow, false)
 
-  // Explicit selection with skills:false never grants the skill tool.
-  const noSkills = { ...selectedBot, id: 'noskills', sessionId: 'noskills-s', dshAccess: { ...selectedBot.dshAccess, skills: false } }
+  // Explicit deny of the skill tool blocks skill while keeping selected tools allowed.
+  const noSkills = { ...selectedBot, id: 'noskills', sessionId: 'noskills-s', dshAccess: { ...selectedBot.dshAccess, deny: ['skill'] } }
   const rt2 = makeRt({ noskills: noSkills })
   assert.equal(evaluateTool(rt2, 'noskills-s', 'skill').allow, false)
-  assert.equal(matchesDshSelection('skill', noSkills.dshAccess), false)
   assert.equal(evaluateTool(rt2, 'noskills-s', 'document_render').allow, true)
 })
 

@@ -135,31 +135,16 @@ function capabilityEntryOf(savedItems, name) {
   return own(BUILTIN_CAPABILITIES, name)
 }
 
-function isBuiltinOnlySkill(savedItems, name) {
-  return Object.hasOwn(BUILTIN_CAPABILITIES, name)
-    && !Object.hasOwn(savedItems ?? {}, name)
-    && BUILTIN_CAPABILITIES[name]?.kind === 'skill'
-}
-
 function libraryHasSkillEntry(savedItems, name, seen = new Set()) {
   if (typeof name !== 'string' || name === '' || seen.has(name)) return false
   seen.add(name)
   const item = capabilityEntryOf(savedItems, name)
-  if (!item) return false
-  if (item.kind === 'skill') return true
-  if (item.kind === 'pack' && Array.isArray(item.items)) {
-    const savedHasPack = own(savedItems, name) !== undefined
-    return item.items.some(child => (
-      (savedHasPack || own(savedItems, child) === undefined)
-      && libraryHasSkillEntry(savedItems, child, seen)
-    ))
-  }
-  return false
+  return item?.kind === 'skill'
 }
 
 /**
  * Whether `sessionId`'s Bot owns any skill via live mounted capability skills
- * or attached capabilities/packs/built-in catalog skills.
+ * or attached capabilities/built-in skills.
  */
 export function hasBotOwnSkills(rt, sessionId, opts = {}) {
   if (!rt || typeof sessionId !== 'string' || sessionId === '') return false
@@ -170,21 +155,30 @@ export function hasBotOwnSkills(rt, sessionId, opts = {}) {
   const bot = botRecordOf(rt, resolved.botId)
   if (!bot) return false
   const savedItems = rt?.state?.capabilities?.items
-  const attached = [
-    ...(Array.isArray(bot.capabilities) ? bot.capabilities : []),
-    ...(Array.isArray(bot.packs) ? bot.packs : []),
-  ]
+  const attached = Array.isArray(bot.capabilities) ? bot.capabilities : []
   return attached.some(name => libraryHasSkillEntry(savedItems, name))
 }
 
-function cleanToolPatternList(list) {
+function isExactToolDenyName(pattern) {
+  if (pattern === '*') return true
+  return typeof pattern === 'string'
+    && pattern !== ''
+    && !pattern.includes('*')
+    && !pattern.startsWith('mcp:')
+    && !pattern.startsWith('plugin:')
+    && !pattern.startsWith('connector:')
+    && !pattern.startsWith('mcp__')
+    && !pattern.endsWith('_')
+}
+
+function cleanExactDenyList(list) {
   if (!Array.isArray(list)) return []
   const out = []
   const seen = new Set()
   for (const item of list) {
     if (typeof item !== 'string') continue
     const clean = item.trim()
-    if (clean === '' || seen.has(clean)) continue
+    if (!isExactToolDenyName(clean) || seen.has(clean)) continue
     seen.add(clean)
     out.push(clean)
   }
@@ -549,17 +543,13 @@ export function normalizeDshAccess(raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }
   }
-  const normalized = {
-    mode: raw.mode === 'restrict' ? 'restrict' : 'inherit',
-    skills: raw.skills !== false,
-    deny: cleanToolPatternList(raw.deny),
-    allow: cleanToolPatternList(raw.allow),
+  return {
+    mode: 'restrict',
+    skills: true,
+    deny: cleanExactDenyList(raw.deny),
+    allow: [],
+    selected: cleanSelectedList(raw.selected ?? [], opts),
   }
-  // Preserve absent keys when reading historical input for migration.
-  if (raw.selected !== undefined) {
-    normalized.selected = cleanSelectedList(raw.selected, opts)
-  }
-  return normalized
 }
 
 /** Whether `dshAccess` carries an explicit per-item selection allowlist. */
@@ -949,13 +939,10 @@ function botOwnsCapabilitySkill(rt, sessionId) {
   const bot = botId ? botRecordOf(rt, botId) : undefined
   if (!bot) return false
   const savedItems = rt?.state?.capabilities?.items
-  const attached = [
-    ...(Array.isArray(bot.capabilities) ? bot.capabilities : []),
-    ...(Array.isArray(bot.packs) ? bot.packs : []),
-  ]
+  const attached = Array.isArray(bot.capabilities) ? bot.capabilities : []
   // `botCapabilitySkills` is the live mounted list; without it (tests and cold
   // sessions) fall back to the attached capability items.
-  if (Array.isArray(bot.capabilities) && bot.capabilities.length > 0) {
+  if (attached.length > 0) {
     const live0 = rt?.botCapabilitySkills?.(sessionId)
     if (Array.isArray(live0) && live0.length > 0) return true
   }
@@ -965,12 +952,6 @@ function botOwnsCapabilitySkill(rt, sessionId) {
   for (const name of attached) {
     const item = capabilityEntryOf(savedItems, name)
     if (item?.kind === 'skill') names.add(item.name)
-    else if (item?.kind === 'pack' && Array.isArray(item.items)) {
-      for (const child of item.items) {
-        const entry = capabilityEntryOf(savedItems, child)
-        if (entry?.kind === 'skill') names.add(entry.name)
-      }
-    }
   }
   // A live Bot-owned capability skill with an approved grant keeps the skill
   // tool callable even when host skills are off or not selected.
@@ -1349,38 +1330,21 @@ export function evaluateCommand(rt, sessionId, commandName, opts = {}) {
 
 function attachmentModeMap(bot, savedItems) {
   const modes = new Map()
-  const setMode = (name, mode) => {
-    if (typeof name !== 'string' || name === '') return
-    if (modes.get(name) === 'always') return
-    modes.set(name, mode)
-  }
-  const visit = (name, tier, seen = new Set()) => {
-    if (typeof name !== 'string' || name === '' || seen.has(name)) return
-    seen.add(name)
+  for (const name of Array.isArray(bot?.capabilities) ? bot.capabilities : []) {
+    if (typeof name !== 'string' || name === '') continue
     const item = capabilityEntryOf(savedItems, name)
-    if (!item) return
-    setMode(name, tier)
-    if (item.kind === 'pack' && Array.isArray(item.items)) {
-      const savedHasPack = own(savedItems, name) !== undefined
-      for (const child of item.items) {
-        if (!savedHasPack && own(savedItems, child) !== undefined) continue
-        const childTier = tier === 'always' && isBuiltinOnlySkill(savedItems, child) ? 'catalog' : tier
-        visit(child, childTier, seen)
-      }
-    }
+    if (!item || item.kind === 'pack') continue
+    modes.set(name, 'always')
   }
-  for (const name of Array.isArray(bot?.capabilities) ? bot.capabilities : []) visit(name, 'always')
-  for (const name of Array.isArray(bot?.packs) ? bot.packs : []) visit(name, 'catalog')
   return modes
 }
 
 function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServerTools, pluginInventory, dshSkills }) {
   const savedItems = rt?.state?.capabilities?.items ?? {}
   const modeByName = attachmentModeMap(bot, savedItems)
-  const explicitSelection = Array.isArray(dshAccess.selected)
-  const selection = explicitSelection ? selectedSetsOf(dshAccess) : undefined
+  const selection = selectedSetsOf(dshAccess)
   const teamDisabledSkills = teamDisabledSkillsOf(rt)
-  const dshSkillsInherited = dshAccess.skills !== false
+  const dshSkillsInherited = true
   const explicitSkillDeny = matchesDshDeny(rt, 'skill', dshAccess, { isBotConnector: false, isOwnedTool: true })
   const globalSkillDeny = matchesDshDeny(rt, 'skill', dshAccess, { isBotConnector: false, isOwnedTool: false })
 
@@ -1397,10 +1361,8 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
       skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'off', effective: false })
     } else if (explicitSkillDeny) {
       skills.push({ id: item.name, name: item.name, source: 'builtin', mode, effective: false, blockedReason: 'skill tool is denied by dshAccess.deny' })
-    } else if (mode === 'always') {
-      skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'always', effective: false, blockedReason: 'Built-in catalog skills require catalog mode' })
     } else {
-      skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'catalog', effective: true })
+      skills.push({ id: item.name, name: item.name, source: 'builtin', mode: 'always', effective: true })
     }
   }
 
@@ -1415,17 +1377,13 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
     } else if (explicitSkillDeny) {
       skills.push({ id: item.name, name: item.name, source: 'custom', mode, effective: false, blockedReason: 'skill tool is denied by dshAccess.deny' })
     } else {
-      skills.push({ id: item.name, name: item.name, source: 'custom', mode, effective: true })
+      skills.push({ id: item.name, name: item.name, source: 'custom', mode: 'always', effective: true })
     }
   }
 
   let dshSkillBlockedReason
-  if (!dshSkillsInherited) {
-    dshSkillBlockedReason = 'dshAccess.skills is disabled'
-  } else if (globalSkillDeny) {
+  if (globalSkillDeny) {
     dshSkillBlockedReason = 'skill tool is denied by dshAccess.deny'
-  } else if (dshAccess.mode !== 'inherit') {
-    dshSkillBlockedReason = 'dshAccess.mode is restrict'
   }
 
   const seenDshSkills = new Set()
@@ -1438,16 +1396,12 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
     if (seenDshSkills.has(name)) continue
     seenDshSkills.add(name)
     let blockedReason = dshSkillBlockedReason
-    if (!dshSkillsInherited) {
-      blockedReason = 'dshAccess.skills is disabled'
-    } else if (globalSkillDeny) {
+    if (globalSkillDeny) {
       blockedReason = 'skill tool is denied by dshAccess.deny'
     } else if (teamDisabledSkills.has(name)) {
       blockedReason = 'Skill is disabled by the team'
-    } else if (explicitSelection) {
+    } else {
       blockedReason = selection.skills.has(name) ? undefined : 'Skill is not selected for this Bot'
-    } else if (dshAccess.mode !== 'inherit') {
-      blockedReason = 'dshAccess.mode is restrict'
     }
     skills.push({
       id: ownedSkillNames.has(name) ? `dsh:${name}` : name,
@@ -1460,7 +1414,6 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
   }
 
   const excludedServers = excludedMcpServersOf(dshAccess)
-  const allowList = Array.isArray(dshAccess.allow) ? dshAccess.allow : []
   const deniedPluginIds = new Set(
     (Array.isArray(dshAccess.deny) ? dshAccess.deny : [])
       .map(parsePluginExcludeId)
@@ -1478,24 +1431,16 @@ function buildEquipment(rt, bot, { isMain, dshAccess, dshMcpServers, dshMcpServe
   for (const server of mcpServers) {
     if (typeof server !== 'string' || server === '') continue
     const actualTools = resolvedMcpServerTools?.get?.(server)
-    const hasSelectedServerTool = explicitSelection
-      && [...selection.mcpTools].some(toolName => toolName.startsWith(`mcp__${server}__`))
+    const hasSelectedServerTool = [...selection.mcpTools].some(toolName => toolName.startsWith(`mcp__${server}__`))
     let enabled
     if (Array.isArray(actualTools) && actualTools.length > 0) {
       enabled = actualTools.some(toolName => (
         !matchesDshDeny(rt, toolName, dshAccess, { isBotConnector: false })
-        && (explicitSelection
-          ? selection.mcpTools.has(toolName)
-          : (dshAccess.mode === 'inherit' || matchesPatternList(toolName, allowList)))
+        && selection.mcpTools.has(toolName)
       ))
     } else {
-      const legacyAllow = allowList.some(pattern => (
-        pattern === `mcp:${server}`
-        || parseMcpExcludeServer(pattern) === server
-        || (typeof pattern === 'string' && pattern.startsWith(`mcp__${server}__`))
-      ))
       const denied = excludedServers.has(server) || teamDisabledMcpServersOf(rt).has(server)
-      enabled = !denied && (explicitSelection ? hasSelectedServerTool : (dshAccess.mode === 'inherit' || legacyAllow))
+      enabled = !denied && hasSelectedServerTool
     }
     tools.push({ id: `mcp:${server}`, name: server, kind: 'mcp', source: 'dsh', enabled })
   }

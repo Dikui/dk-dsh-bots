@@ -377,15 +377,15 @@ test('delete and detach each open a local confirmation card and mutate only when
   const { rt } = env
   await rt.load()
   await rt.capabilitySave({ name: 'guide', kind: 'skill', content: 'Instructions' }, { ui: true })
-  await rt.changeCapabilityAttachment('attach', { name: 'guide', mode: 'catalog' }, 'worker')
+  await rt.changeCapabilityAttachment('attach', { name: 'guide' }, 'worker')
 
   const detach = env.call('detach_capability', { name: 'guide' })
   const [detachCard] = await waitForCards(rt)
   assert.equal(detachCard.tool, 'detach_capability')
-  assert.deepEqual(rt.state.bots.worker.packs, ['guide'], 'detaching waits for the decision')
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['guide'], 'detaching waits for the decision')
   rt.answerApproval(detachCard.id, 'allow')
   assert.match(await detach, /Detached guide/)
-  assert.deepEqual(rt.state.bots.worker.packs, [])
+  assert.deepEqual(rt.state.bots.worker.capabilities, [])
 
   const del = env.call('delete_capability', { name: 'guide' }, 'chief')
   const [deleteCard] = await waitForCards(rt)
@@ -459,7 +459,7 @@ test('hidden extra fields are refused before any card or mutation', async t => {
   assert.equal(env.activeProposal('worker'), undefined)
 })
 
-test('direct user settings and session-only use_pack/drop_pack do not ask for confirmation', async t => {
+test('direct user settings do not ask for confirmation', async t => {
   const env = setup()
   t.after(env.close)
   const { rt } = env
@@ -473,9 +473,6 @@ test('direct user settings and session-only use_pack/drop_pack do not ask for co
   assert.equal(env.activeProposal('worker'), undefined)
   assert.equal(rt.state.capabilities.items['ui-skill'].name, 'ui-skill')
   assert.deepEqual(rt.state.bots.worker.capabilities, ['ui-skill'])
-  await env.call('use_pack', { name: 'ui-skill' })
-  await env.call('drop_pack', { name: 'ui-skill' })
-  assert.equal(cards, 0)
 })
 
 test('lazily-expired save_capability card reports canReopen false while attach_capability reports true', async t => {
@@ -558,12 +555,12 @@ test('approving a catalog shared skill preserves extensionGrants for another sti
   const { rt } = env
   await rt.load()
 
-  const msg = await env.call('attach_capability', { name: 'guide', mode: 'catalog' }, 'worker')
+  const msg = await env.call('attach_capability', { name: 'guide' }, 'worker')
   assert.match(msg, /awaiting user approval/i)
   const card = env.activeProposal('worker')
   const res = await env.answer(card.id, true, { version: card.version })
   assert.equal(res.applied, true)
-  assert.deepEqual(rt.state.bots.worker.packs, ['guide'])
+  assert.deepEqual(rt.state.bots.worker.capabilities, ['other-mcp', 'guide'])
   assert.equal(
     rt.state.bots.worker.extensionGrants?.members?.['mcp__other-mcp__ping']?.capability,
     'other-mcp',
@@ -678,6 +675,84 @@ test('mountBotConnector waits for real Cordis createScope activation and async i
   t.after(() => mounted.dispose())
   await mounted.await()
   assert.deepEqual(teamTools.map(tool => tool.name), ['mcp__demo-conn__ping'])
+})
+
+test('bot-capability attach on an empty cold Bot does not deadlock serializeMutation during autoGrantMountedMcp', async t => {
+  const registered = new Set()
+  const toolNames = ['mcp__playwright__browser_navigate', 'mcp__playwright__browser_click']
+  const asyncMcpPlugin = {
+    name: 'mock-cold-mcp',
+    inject: ['tools'],
+    async apply(ctx, config) {
+      if (config?.serverName !== 'playwright') return
+      await new Promise(resolve => setTimeout(resolve, 30))
+      for (const name of toolNames) {
+        const dispose = ctx.tools.register({ name, description: name, execute: async () => 'ok' })
+        ctx.effect(() => dispose)
+      }
+    },
+  }
+  const loader = {
+    import: async () => ({ default: asyncMcpPlugin }),
+    unwrapExports: exports => exports.default,
+  }
+  const env = setup({
+    services: { loader },
+    extra: {
+      bots: {
+        chief: { id: 'chief', sessionId: 'chief', name: 'Chief', capabilities: [], createdAt: 1 },
+        worker: { id: 'worker', sessionId: 'worker', name: 'Worker', capabilities: [], createdAt: 2 },
+      },
+      capabilities: {
+        items: {
+          playwright: {
+            name: 'playwright',
+            kind: 'mcp',
+            transport: 'stdio',
+            command: 'node',
+            args: ['playwright.mjs'],
+            env: {},
+            approved: true,
+            createdBy: 'chief',
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        },
+      },
+    },
+  })
+  t.after(env.close)
+  const { rt } = env
+  await rt.load()
+  rt.capabilityEnsureTimeoutMs = 500
+
+  const realRoot = new Context()
+  realRoot.provide('tools', {
+    register(def) {
+      registered.add(def.name)
+      return () => { registered.delete(def.name) }
+    },
+  })
+  const workerAgent = {
+    id: 'worker',
+    session: { id: 'worker', header: { cwd: '/team' } },
+    status: 'idle',
+    ctx: realRoot,
+  }
+  rt.resolveAgent = async id => {
+    if (id !== 'worker') return undefined
+    await env.ctx.emitAsync('agent/created', { agent: workerAgent, signal: new AbortController().signal })
+    return workerAgent
+  }
+
+  const startedAt = Date.now()
+  await rt.capabilityEndpoint('bot-capability', { botId: 'worker', name: 'playwright', attached: true })
+  assert.ok(Date.now() - startedAt < 450, 'cold UI attach must not deadlock until capabilityEnsureTimeoutMs')
+  assert.deepEqual(rt.extensionGrantSummary('worker').pending, [])
+  assert.equal(rt.botExtensionDecision('worker', 'mcp__playwright__browser_navigate'), true)
+  assert.equal(rt.botExtensionDecision('worker', 'mcp__playwright__browser_click'), true)
+  assert.equal(registered.has('mcp__playwright__browser_navigate'), true)
+  assert.equal(registered.has('mcp__playwright__browser_click'), true)
 })
 
 test('attach_capability reports still connecting in mountErrors when Stage 3 times out before MCP discovery', async t => {

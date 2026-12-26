@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { BUILTIN_CAPABILITIES, CATALOG_PACK, CATALOG_SKILLS } from '../src/host/catalog-skills.js'
+import { BUILTIN_CAPABILITIES, CATALOG_SKILLS, LEGACY_CATALOG_PACK } from '../src/host/catalog-skills.js'
 import { validateCapabilityName } from '../src/host/capabilities.js'
 
 test('built-in Catalog skills have valid names, short summaries and their own instructions', () => {
-  assert.deepEqual(Object.keys(BUILTIN_CAPABILITIES).sort(), [...CATALOG_SKILLS, CATALOG_PACK].sort())
+  assert.equal(LEGACY_CATALOG_PACK, 'verified-work')
+  assert.deepEqual(Object.keys(BUILTIN_CAPABILITIES).sort(), [...CATALOG_SKILLS].sort())
   for (const name of CATALOG_SKILLS) {
     const item = BUILTIN_CAPABILITIES[name]
     assert.equal(validateCapabilityName(name), name)
@@ -16,7 +17,6 @@ test('built-in Catalog skills have valid names, short summaries and their own in
     assert.doesNotMatch(item.content, /^---/)
     assert.throws(() => { item.content = '' })
   }
-  assert.deepEqual([...BUILTIN_CAPABILITIES[CATALOG_PACK].items], CATALOG_SKILLS)
 })
 
 test('the bug-fix goal playbook uses only existing group tools and sharpen-ask defers group goals to goal-grill', () => {

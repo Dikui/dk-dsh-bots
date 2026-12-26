@@ -44,7 +44,7 @@ test('capability guidance orders enabled/catalog inspection before queries and r
   const { ctx, full } = start()
   t.after(() => ctx.dispose())
   const line = discoveryLine(full('worker'))[0]
-  assert.match(line, /enabled capabilities.*own catalog.*use_pack.*empty catalog.*list_capabilities/)
+  assert.match(line, /enabled capabilities.*list_capabilities/)
   assert.match(line, /visible, allowed, unmounted capabilities.*required permissions/)
   assert.match(line, /propose_bot_config with changes\.dshAccess\.selected/)
   assert.match(line, /\[dsh:\.\.\.\] IDs/)

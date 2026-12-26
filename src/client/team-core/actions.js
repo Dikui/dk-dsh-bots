@@ -566,22 +566,18 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
     saveCapability: capability => after(call('capability-save', capability)),
     deleteCapability: name => after(call('capability-delete', { name })),
     approveCapability: name => after(call('capability-approve', { name })),
-    setBotCapability: (botId, name, attached, mode = 'always', options = undefined) => after(call('bot-capability', {
-      botId, name, attached, mode,
-      ...(options && options.denied !== undefined ? { denied: options.denied } : {}),
-    })),
-    setBotCapabilityDenied: (botId, name, denied = true) => after(call('bot-capability', { botId, name, denied })),
+    setBotCapability: (botId, name, attached) => after(call('bot-capability', { botId, name, attached })),
     listTeamCapabilities: () => call('list-team-capabilities'),
     setTeamCapabilityAvailability: ({ kind, name, enabled }) => after(call('team-capability-availability', { kind, name, enabled })),
     // Team-wide allowlist: every Bot inherits the tool by default. User-only on the host.
     setTeamCapabilityAllowlist: ({ id, enabled, identity, confirmed = true }) => after(call('team-capability-allowlist', { id, enabled, identity, confirmed })),
     listExtensionGrants: botId => call('extension-grants-decide', { botId, action: 'summary' }),
+    approveExtensionGrants: (botId, entries) => after(call('extension-grants-decide', {
+      botId,
+      approve: (Array.isArray(entries) ? entries : []).map(extGrantPayload),
+    })),
     decideExtensionGrant: (botId, row, approve) => after(call('extension-grants-decide', {
       botId, ...(approve ? { approve: [extGrantPayload(row)] } : { deny: [row.key] }),
-    })),
-    decideExtensionGrants: (botId, rows, approve) => after(call('extension-grants-decide', {
-      botId,
-      ...(approve ? { approve: rows.map(extGrantPayload) } : { deny: rows.map(row => row.key) }),
     })),
     schedules: () => call('schedules'),
     scheduleEnable: () => call('schedule-enable'),

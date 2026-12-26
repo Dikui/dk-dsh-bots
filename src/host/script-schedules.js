@@ -55,7 +55,6 @@ const DISALLOWED_SCRIPT_TOOLS = new Set([
   'ask_user', 'show_view', 'present',
   'request_secret', 'propose_bot_config',
   'save_capability', 'delete_capability', 'attach_capability', 'detach_capability',
-  'use_pack', 'drop_pack',
   'subagent', 'subagent_fork',
   'install_plugin', 'uninstall_plugin', 'plugin_manager',
   'memory_write', 'memory_delete',

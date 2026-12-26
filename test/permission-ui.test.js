@@ -130,7 +130,7 @@ function actionsWith(catalog, extra = {}) {
 }
 const roster = { bots: [{ id: 'b1', name: 'Bot One' }, { id: 'b2', name: 'Bot Two' }], revision: 1 }
 
-test('Bot picker reviews the pinned extension snapshot and revokes an approval', async () => {
+test('Bot picker approves pending extension snapshot without showing hashes or healthy approved members', async () => {
   const { TeamCapabilityPicker, harness, React } = api()
   const row = { kind: 'skill', key: 'my-skill', digest: 'a'.repeat(64) }
   const calls = []
@@ -138,14 +138,22 @@ test('Bot picker reviews the pinned extension snapshot and revokes an approval',
     listExtensionGrants: async botId => ({ botId, summary: { members: [], pending: [row] } }),
     decideExtensionGrant: async (botId, item, approve) => {
       calls.push([botId, item.key, item.digest, approve])
-      return { botId, summary: { members: approve ? [row] : [], pending: approve ? [] : [row] } }
+      return { botId, summary: { members: approve ? [row] : [], pending: [] } }
     },
   })
   const render = () => harness.render(React.createElement(TeamCapabilityPicker, { bot: roster.bots[0], roster, actions }))
   render()
   await flush()
-  for (const label of ['Refresh', 'Approve', 'Revoke']) await buttonByText(render(), label).props.onClick()
-  assert.deepEqual(calls, [true, false].map(on => ['b1', row.key, row.digest, on]))
+  let tree = render()
+  assert.doesNotMatch(textOf(tree), /aaaaaaaaaaaa/)
+  await buttonByText(tree, 'Refresh').props.onClick()
+  await flush()
+  tree = render()
+  await buttonByText(tree, 'Approve').props.onClick()
+  await flush()
+  tree = render()
+  assert.deepEqual(calls, [['b1', row.key, row.digest, true]])
+  assert.doesNotMatch(textOf(tree), /my-skill/)
 })
 
 test('04: team allowlist toggle requires a second confirmation, sends identity and confirmed:true, and shows the source', async () => {
@@ -219,15 +227,14 @@ test('allowlist toggle is hidden on non-tool rows', async () => {
   assert.equal(findAll(tree, n => n.props?.['data-allowlist-switch'] === 'dsh:mcp:docs').length, 0)
 })
 
-test('03: a legacy Bot conversion starts empty (never pre-filled from inherited rows) and carries the revision', async () => {
+test('03: toggling a DSH tool on a normalized Bot writes canonical dshAccess immediately and carries the revision', async () => {
   const { TeamCapabilitiesPage, harness } = api()
   const updates = []
   const rows = [
-    // Inherited legacy row (switch shows on); converting must not carry it over.
-    dshRow('tool-a', { assignedBots: [{ id: 'b1', mode: 'always' }], assignedBotIds: ['b1'] }),
+    dshRow('tool-a'),
     dshRow('tool-b'),
   ]
-  let current = { mode: 'inherit', skills: true, deny: [], allow: [] }
+  let current = { mode: 'restrict', skills: true, deny: [], allow: [], selected: [] }
   const actions = actionsWith({ items: rows, bots: [{ id: 'b1', name: 'Bot One' }] }, {
     describeBot: async () => ({ id: 'b1', dshAccess: current, dshAccessRevision: 7 }),
     updateBot: async (id, patch) => { updates.push([id, patch]); current = { ...current, ...patch.dshAccess }; return { ok: true } },
@@ -239,17 +246,10 @@ test('03: a legacy Bot conversion starts empty (never pre-filled from inherited 
   tree = render()
   byLabel(tree, 'Assign to Bots tool-b').props.onClick()
   tree = render()
-  byLabel(tree, 'Assign tool-b to Bot One').props.onClick()
-  await flush()
-  tree = render()
-  const save = findAll(tree, n => n.type === 'button' && textOf(n) === 'Convert and save')[0]
-  assert.ok(save)
-  assert.match(textOf(tree), /starts empty/)
-  save.props.onClick()
+  byLabel(tree, 'Enable tool-b for Bot One').props.onClick()
   await flush()
   assert.equal(updates.length, 1)
-  // Only the toggled row is granted; the inherited row is not carried over.
-  assert.deepEqual(updates[0][1].dshAccess.selected, ['dsh:tool:tool-b'])
+  assert.deepEqual(updates[0][1].dshAccess, { mode: 'restrict', skills: true, deny: [], allow: [], selected: ['dsh:tool:tool-b'] })
   assert.equal(updates[0][1].dshAccessExpectedRevision, 7)
 })
 
@@ -269,7 +269,7 @@ test('01: DSH grant writes send dshAccessExpectedRevision from the describe snap
   tree = render()
   byLabel(tree, 'Assign to Bots tool-a').props.onClick()
   tree = render()
-  byLabel(tree, 'Assign tool-a to Bot One').props.onClick()
+  byLabel(tree, 'Enable tool-a for Bot One').props.onClick()
   await flush()
   assert.equal(updates.length, 1)
   assert.equal(updates[0][1].dshAccessExpectedRevision, 3)

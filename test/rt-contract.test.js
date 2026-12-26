@@ -68,11 +68,6 @@ test('committed src/host/rt-types.d.ts matches generated HostRuntime ownership m
   assert.match(committed, /\/\*\* @owner /)
 })
 
-test('production pack tools register rt.usePack and rt.dropPack as consumed members', () => {
-  assert.ok(scan.consumes.usePack?.includes('src/host/tools.js'), 'expected src/host/tools.js to consume rt.usePack')
-  assert.ok(scan.consumes.dropPack?.includes('src/host/tools.js'), 'expected src/host/tools.js to consume rt.dropPack')
-})
-
 test('rt-contract AST scanner handles assignments, Object.assign, spreads, defineProperty, destructuring, static computed keys, and reads', () => {
   const sample = scanSourceRtUsage('src/host/sample.js', `
     export function install(rt, cond) {

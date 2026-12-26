@@ -2,14 +2,13 @@ import { createElement as h, Fragment, useEffect, useState } from 'react'
 import { t } from './i18n.js'
 import { ChevronDownIcon, ChevronRightIcon, SearchIcon } from './icons.js'
 import { SelectMenu, Switch } from './ui/controls.js'
-import { normalizeClientDshAccess } from './bot-dsh-access.js'
 import { DEFAULT_NEW_BOT_DSH_TOOL_SET } from '../shared/default-dsh-tools.js'
 
 // Shared model helpers and UI primitives for the unified team capability catalogue,
 // Bot capability views, and create-Bot draft picker.
 
 const SOURCE_LABELS = { builtin: 'Built-in', custom: 'Custom', dsh: 'DSH' }
-const KIND_LABELS = { tool: 'Tool', skill: 'Skill', mcp: 'MCP server', plugin: 'DSH plugin', pack: 'Pack' }
+const KIND_LABELS = { tool: 'Tool', skill: 'Skill', mcp: 'MCP server', plugin: 'DSH plugin' }
 const STATUS_LABELS = { active: 'Active', inactive: 'Inactive', disabled: 'Disabled', blocked: 'Blocked', pending: 'Pending', missing: 'Missing' }
 
 const KIND_PILLS = [
@@ -17,8 +16,22 @@ const KIND_PILLS = [
   ['tool', 'Tools'],
   ['skill', 'Skills'],
   ['mcp', 'MCP'],
-  ['pack', 'Packs'],
 ]
+
+/**
+ * Normalize a `bot.dshAccess` object into the canonical explicit-selection shape:
+ * `{ mode: 'restrict', skills: true, deny: string[], allow: [], selected: string[] }`.
+ */
+export function normalizeClientDshAccess(raw) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  return {
+    mode: 'restrict',
+    skills: true,
+    deny: uniqueStrings(src.deny),
+    allow: [],
+    selected: uniqueStrings(src.selected),
+  }
+}
 
 const CONFLICT_GROUPS = [
   {
@@ -68,12 +81,6 @@ export function capabilityKindLabel(kind) { return t(KIND_LABELS[kind] ?? kind) 
 export function capabilitySourceLabel(source) { return t(SOURCE_LABELS[source] ?? source) }
 export function capabilityStatusLabel(status) { return t(STATUS_LABELS[status] ?? status) }
 
-// Built-in capabilities and packs must be attached in catalog mode; the host rejects
-// "always" for them. Custom standalone items default to always-on when switched on.
-export function sharedAssignmentMode(row) {
-  return row?.source === 'builtin' || row?.kind === 'pack' || row?.meta?.catalogOnly === true ? 'catalog' : 'always'
-}
-
 function uniqueStrings(list) {
   if (!Array.isArray(list)) return []
   const seen = new Set()
@@ -86,16 +93,6 @@ function uniqueStrings(list) {
     out.push(value)
   }
   return out
-}
-
-function globalAllowedDshToolNames(catalogRows) {
-  const names = new Set()
-  for (const row of Array.isArray(catalogRows) ? catalogRows : []) {
-    if (row?.source === 'dsh' && row?.kind === 'tool' && row?.globalAllowed === true && typeof row.name === 'string' && row.name) {
-      names.add(row.name)
-    }
-  }
-  return names
 }
 
 export function normalizeCapabilityRow(row) {
@@ -169,23 +166,16 @@ export function assignedEntryFor(row, botId) {
 }
 
 export function isRowDeniedForBot(row, botId) {
-  if ((row?.meta?.deniedBotIds ?? []).includes(botId)) return true
+  if (!isDshRow(row) || row?.globalAllowed !== true) return false
   const entry = assignedEntryFor(row, botId)
-  return entry?.mode === 'denied' || (Array.isArray(entry?.blockedReasons) && entry.blockedReasons.includes('bot-denied'))
+  return Array.isArray(entry?.blockedReasons) && entry.blockedReasons.includes('bot-denied')
 }
 
 export function isRowAssignedToBot(row, botId) {
-  if (isRowDeniedForBot(row, botId)) return (row?.assignedBots ?? []).some(bot => bot.id === botId) || (row?.assignedBotIds ?? []).includes(botId)
+  if (isRowDeniedForBot(row, botId)) return false
   const entry = assignedEntryFor(row, botId)
-  if (entry) return entry.mode !== 'denied'
+  if (entry) return true
   return (row?.assignedBotIds ?? []).includes(botId)
-}
-
-export function capabilityModeForBot(row, botId) {
-  const entry = assignedEntryFor(row, botId)
-  if (entry) return entry.mode === 'denied' ? 'off' : (entry.mode ?? 'always')
-  if (isRowDeniedForBot(row, botId)) return 'off'
-  return isRowAssignedToBot(row, botId) ? 'always' : 'off'
 }
 
 export function isDshRow(row) { return row?.source === 'dsh' }
@@ -193,7 +183,7 @@ export function isDshAssignableRow(row) {
   return isDshRow(row) && ['tool', 'skill', 'mcp'].includes(row.kind) && row.meta?.assignable !== false && row.isolatable !== false
 }
 export function isSharedAssignableRow(row) {
-  return Boolean(row) && !isDshRow(row) && ['skill', 'mcp', 'pack'].includes(row.kind) && row.meta?.assignable !== false && row.isolatable !== false
+  return Boolean(row) && !isDshRow(row) && ['skill', 'mcp'].includes(row.kind) && row.meta?.assignable !== false && row.isolatable !== false
 }
 
 export function isHardConflictRow(row) {
@@ -220,62 +210,32 @@ export function isDshSelected(selected, rowId) {
   return list.some(id => id === rowId || (String(rowId).startsWith('dsh:mcp:') && String(id).startsWith(`${rowId}:`)))
 }
 
-/**
- * Mirror host `matchesToolPattern` so client UI accurately detects exact and
- * wildcard deny patterns (including `*`, `mcp:<server>`, `mcp__<s>__`, and `_` prefixes).
- */
-export function matchesClientToolPattern(toolName, pattern) {
-  if (typeof toolName !== 'string' || typeof pattern !== 'string' || pattern === '') return false
-  if (pattern.startsWith('mcp:')) {
-    const server = pattern.slice(4)
-    return server !== '' && toolName.startsWith(`mcp__${server}__`)
-  }
-  if (pattern.endsWith('*')) return toolName.startsWith(pattern.slice(0, -1))
-  if (pattern.startsWith('mcp__') && pattern.endsWith('__')) return toolName.startsWith(pattern)
-  if (pattern.endsWith('_')) return toolName.startsWith(pattern)
-  return toolName === pattern
-}
-
-/**
- * Inspect `dshAccess.deny` for exact and wildcard patterns matching a DSH tool name.
- */
-export function dshToolDenyState(access, toolName) {
-  const deny = normalizeClientDshAccess(access).deny
-  if (typeof toolName !== 'string' || !toolName) {
-    return { denied: false, exactDenied: false, wildcardDenied: false, matchingPatterns: [] }
-  }
-  const matchingPatterns = deny.filter(pattern => matchesClientToolPattern(toolName, pattern))
-  const exactDenied = deny.includes(toolName)
-  const wildcardDenied = matchingPatterns.some(pattern => pattern !== toolName)
-  return { denied: matchingPatterns.length > 0, exactDenied, wildcardDenied, matchingPatterns }
-}
-
 /** Whether a DSH row is effectively enabled for a Bot given loaded `dshAccess` (or catalog fallback). */
 export function isDshRowEffectiveOn(row, access, botId) {
   if (row?.kind === 'tool') {
     if (access && typeof access === 'object') {
-      if (dshToolDenyState(access, row.name).denied) return false
+      if (isDshToolDeniedInAccess(access, row.name)) return false
       if (row.globalAllowed === true) return true
-      if (Array.isArray(access.selected)) return isDshSelected(access.selected, row.id)
+      return isDshSelected(access.selected, row.id)
     }
     if (isRowDeniedForBot(row, botId)) return false
     if (row.globalAllowed === true) return true
     return isRowAssignedToBot(row, botId)
   }
-  if (Array.isArray(access?.selected)) return isDshSelected(access.selected, row.id)
+  if (access && typeof access === 'object' && Array.isArray(access.selected)) {
+    return isDshSelected(access.selected, row.id)
+  }
   return isRowAssignedToBot(row, botId)
 }
 
 /**
- * Toggle one DSH host row inside the full `dshAccess` object. The merged object keeps
- * mode/skills/deny/allow untouched unless toggling a tool row: global-allowlisted tools
- * toggle via exact `deny` (never copying into `selected`), while turning on a non-global
- * tool also clears an exact `deny` entry. When `selected` is absent (a legacy Bot), the
- * returned object creates an explicit whitelist from `initialSelected`.
+ * Toggle one DSH host row inside the canonical `dshAccess` object. Team-allowlisted
+ * tools toggle via exact `deny` (never copying into `selected`), while turning on a
+ * non-global tool also clears an exact `deny` entry.
  */
-export function toggleDshSelection(access, rowId, on, initialSelected = undefined, options = {}) {
+export function toggleDshSelection(access, rowId, on, options = {}) {
   const base = normalizeClientDshAccess(access)
-  const current = Array.isArray(base.selected) ? base.selected : (Array.isArray(initialSelected) ? uniqueStrings(initialSelected) : [])
+  const current = base.selected
   const isTool = typeof rowId === 'string' && rowId.startsWith('dsh:tool:')
   const toolName = options?.toolName || (isTool ? rowId.slice('dsh:tool:'.length) : '')
   if (isTool && options?.globalAllowed === true) {
@@ -296,26 +256,25 @@ export function toggleDshSelection(access, rowId, on, initialSelected = undefine
     const next = current.filter(id => id !== rowId)
     return { ...base, selected: uniqueStrings(next) }
   }
-  let next
-  if (on) {
-    next = isDshSelected(current, rowId) ? current : [...current, rowId]
-  } else {
-    next = current.filter(id => !(id === rowId || (String(rowId).startsWith('dsh:mcp:') && String(id).startsWith(`${rowId}:`))))
-  }
+  const next = on
+    ? (isDshSelected(current, rowId) ? current : [...current, rowId])
+    : current.filter(id => !(id === rowId || (String(rowId).startsWith('dsh:mcp:') && String(id).startsWith(`${rowId}:`))))
   return { ...base, selected: uniqueStrings(next) }
 }
 
 /**
- * Whether a DSH tool name is currently denied in `dshAccess.deny` (exact or wildcard).
+ * Whether an exact DSH tool name is excluded in `dshAccess.deny`.
  */
 export function isDshToolDeniedInAccess(access, rowName) {
-  return dshToolDenyState(access, rowName).denied
+  const name = typeof rowName === 'string' ? rowName.trim() : ''
+  if (!name) return false
+  const deny = normalizeClientDshAccess(access).deny
+  return deny.includes('*') || deny.includes(name)
 }
 
 /**
- * Add or remove an exact DSH tool name in `dshAccess.deny` while preserving `mode`,
- * `skills`, and `allow`. Blocking also strips `dsh:tool:<name>` from `selected` when
- * present; unblocking never copies the tool into `selected`.
+ * Add or remove an exact DSH tool name in `dshAccess.deny` while keeping canonical
+ * `{ mode: 'restrict', skills: true, allow: [], deny, selected }`.
  */
 export function toggleDshToolDeny(access, rowName, denied) {
   const base = normalizeClientDshAccess(access)
@@ -325,54 +284,10 @@ export function toggleDshToolDeny(access, rowName, denied) {
   const deny = denied
     ? uniqueStrings([...base.deny, name])
     : base.deny.filter(entry => entry !== name)
-  if (!Array.isArray(base.selected)) return { ...base, deny }
   const selected = denied
     ? base.selected.filter(id => id !== rowId)
     : base.selected
   return { ...base, deny, selected: uniqueStrings(selected) }
-}
-
-/**
- * Inspect loaded `dshAccess` for legacy overrides outside team-allowlisted DSH tool denies.
- */
-export function detectLegacyDshOverrides(access, catalogRows) {
-  const normalized = normalizeClientDshAccess(access)
-  const isUnmigrated = !Array.isArray(access?.selected)
-  const skillsDisabled = access?.skills === false
-  const allowlisted = globalAllowedDshToolNames(catalogRows)
-  const extraDenyRules = normalized.deny.filter(entry => !allowlisted.has(entry))
-  return {
-    hasLegacy: skillsDisabled || extraDenyRules.length > 0,
-    isUnmigrated,
-    skillsDisabled,
-    extraDenyRules,
-  }
-}
-
-/**
- * Clear legacy DSH overrides while keeping deny entries that target currently global-allowed
- * DSH tools. Preserves unique `selected` strings only when `access.selected` was present.
- */
-export function clearLegacyDshOverrides(access, catalogRows) {
-  const normalized = normalizeClientDshAccess(access)
-  const allowlisted = globalAllowedDshToolNames(catalogRows)
-  const next = {
-    mode: 'restrict',
-    skills: true,
-    allow: [],
-    deny: normalized.deny.filter(entry => allowlisted.has(entry)),
-  }
-  if (Array.isArray(access?.selected)) next.selected = normalized.selected
-  return next
-}
-
-/**
- * A legacy Bot's first switch never pre-selects anything from inherited rows: history and
- * visibility are not approval. The returned list is always empty; the explicit selection
- * starts from only the row the user switched on (or the row removed, if switching off).
- */
-export function legacyDshSelectedFromRows(_rows, _botId) {
-  return []
 }
 
 function conflictGroupKeyFor(name) {
@@ -470,64 +385,6 @@ export function useTeamCatalog(actions, revision) {
   return { loading, standalone, unsupported: !loading && !standalone && state.unsupported, error: loading || standalone ? '' : state.error, data, rows, bots: data?.bots ?? [], reload }
 }
 
-// A missing action identifies an embedded legacy form. The bundled client always
-// supplies the action, so only its actual RPC response can enable a downgrade.
-export function useCapabilityMode(actions, revision, bot, protectSelection = false) {
-  const catalog = useTeamCatalog(actions, revision)
-  const [consent, setConsent] = useState(null)
-  const [failure, setFailure] = useState('')
-  const [checking, setChecking] = useState(false)
-  const protectedAccess = protectSelection || Array.isArray(bot?.dshAccess?.selected)
-  const legacy = !protectedAccess && (catalog.standalone || Boolean(catalog.unsupported && consent?.id === bot?.id && consent?.loader === actions?.listTeamCapabilities && consent?.revision === revision))
-  const reload = () => { setConsent(null); setFailure(''); catalog.reload() }
-  const accept = async () => {
-    if (!catalog.unsupported || protectedAccess || checking) return
-    setFailure('')
-    if (bot) {
-      setChecking(true)
-      try {
-        const current = unwrapDescribe(await actions.describeBot?.(bot.id))?.dshAccess
-        if (!current || !['inherit', 'restrict'].includes(current.mode) || current.selected !== undefined) {
-          setFailure(t('Cannot safely convert this access policy. Upgrade the Bot host first.'))
-          return
-        }
-      } catch (error) {
-        setFailure(error?.message || String(error))
-        return
-      } finally { setChecking(false) }
-    }
-    setConsent({ id: bot?.id, loader: actions.listTeamCapabilities, revision })
-  }
-  return { catalog, legacy, ready: Boolean(catalog.data) && !catalog.loading, protectedAccess, accept, reload, failure, checking }
-}
-
-export function CapabilityNotice({ mode, onAccept, disabled = false }) {
-  const { catalog, legacy, protectedAccess, accept, reload, failure, checking } = mode
-  if (catalog.loading) return h('span', { className: 'bt-set-hint', role: 'status' }, t('Loading…'))
-  if (!catalog.error) return null
-  return h('div', { className: 'bt-tc' },
-    h(CatalogError, { error: catalog.error, onRetry: reload, disabled: checking || disabled }),
-    catalog.unsupported && !legacy && !protectedAccess ? h('button', {
-      type: 'button', className: 'bt-soft', disabled: checking || disabled, onClick: onAccept ?? accept,
-    }, t('Use legacy rules instead of individual grants')) : null,
-    h(ErrorLine, { error: protectedAccess && catalog.unsupported ? t('Cannot safely convert this access policy. Upgrade the Bot host first.') : failure }))
-}
-
-/**
- * Explicit confirmation shown before the first DSH change on a Bot that still uses the
- * legacy rule format. Converting starts from an empty explicit selection list and
- * applies only the requested toggle; previously inherited items are not carried over.
- */
-export function LegacyDshConfirm({ botName = '', busy = false, onConfirm, onCancel }) {
-  return h('div', { className: 'bt-tc-confirm', role: 'alert', 'aria-label': t('Confirm DSH access conversion'), 'data-legacy-confirm': '' },
-    h('p', { className: 'bt-tc-confirm-text' }, botName
-      ? t('{bot} still uses legacy DSH rules. Saving converts it to an explicit DSH selection list that starts empty: only the items you switch on are granted. Previously inherited items are not carried over. Hard limits and required items are unaffected.', { bot: botName })
-      : t('This Bot still uses legacy DSH rules. Saving converts it to an explicit DSH selection list that starts empty: only the items you switch on are granted. Previously inherited items are not carried over. Hard limits and required items are unaffected.')),
-    h('div', { className: 'bt-tc-confirm-actions' },
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm', disabled: busy, onClick: onCancel }, t('Cancel')),
-      h('button', { type: 'button', className: 'bt-soft bt-soft-sm bt-tc-confirm-save', disabled: busy, onClick: onConfirm, 'data-legacy-confirm-save': '' }, t('Convert and save'))))
-}
-
 export function RosterBots(catalogBots, roster) {
   if (catalogBots.length > 0) return catalogBots
   const bots = Array.isArray(roster?.bots) ? roster.bots.filter(bot => bot && typeof bot === 'object') : []
@@ -561,7 +418,7 @@ export function blockedHint(row) {
   if (row.teamDisabled || reasons.includes('team-disabled')) return t('Paused by team. Restore it before Bots can use it again.')
   if (reasons.includes('source-disabled')) return t('Off because the source is disabled.')
   if (reasons.includes('grant-unverified')) return t('Source changed or cannot be verified. Approve it again to re-enable.')
-  if (reasons.includes('bot-denied')) return t('Blocked for at least one Bot by its personal deny list.')
+  if (reasons.includes('bot-denied')) return t('Disabled for at least one Bot.')
   return ''
 }
 
@@ -603,15 +460,25 @@ export function AssignedSummary({ row, bots }) {
   const globalChip = row.globalAllowed
     ? h('span', { className: 'bt-tag bt-tc-bot-chip bt-tc-bot-chip-global', 'data-global-chip': 'true' }, t('All Bots'))
     : null
-  if (assigned.length === 0) return globalChip ?? h('span', { className: 'bt-set-hint bt-tc-assigned-empty' }, t('Not assigned to any Bot'))
+  if (row.globalAllowed) {
+    const disabledBots = assigned.filter(bot => isRowDeniedForBot(row, bot.id))
+    if (disabledBots.length === 0) return globalChip
+    return h('span', { className: 'bt-tc-assigned' },
+      globalChip,
+      disabledBots.map(bot => h('span', {
+        key: bot.id,
+        className: 'bt-tag bt-tc-bot-chip bt-tc-bot-chip-denied',
+        'data-bot-id': bot.id,
+      }, `${bot.name} · ${t('Off')}`)))
+  }
+  if (assigned.length === 0) return h('span', { className: 'bt-set-hint bt-tc-assigned-empty' }, t('Not assigned to any Bot'))
   return h('span', { className: 'bt-tc-assigned' },
-    globalChip,
     h('span', { className: 'bt-set-hint' }, t('Assigned to')),
     assigned.map(bot => h('span', {
       key: bot.id,
-      className: isRowDeniedForBot(row, bot.id) ? 'bt-tag bt-tc-bot-chip bt-tc-bot-chip-denied' : 'bt-tag bt-tc-bot-chip',
+      className: 'bt-tag bt-tc-bot-chip',
       'data-bot-id': bot.id,
-    }, bot.name, isRowDeniedForBot(row, bot.id) ? ` · ${t('Blocked')}` : '')))
+    }, bot.name)))
 }
 
 export function Toolbar({ q, setQ, source, setSource, status, setStatus, kind, setKind, statusOptions, kindPills = false, sourceOptions = undefined }) {
@@ -648,7 +515,7 @@ export function Toolbar({ q, setQ, source, setSource, status, setStatus, kind, s
       ? h(SelectMenu, { className: 'bt-tc-select', 'aria-label': t('Status'), value: status, onChange: setStatus, options: statusOptions.map(([value, label]) => ({ value, label })) })
       : null,
     kind === undefined || kindPills ? null : h(SelectMenu, { className: 'bt-tc-select', 'aria-label': t('Type'), value: kind, onChange: setKind, options: [
-      { value: 'all', label: t('All types') }, { value: 'tool', label: t('Tool') }, { value: 'skill', label: t('Skill') }, { value: 'mcp', label: t('MCP server') }, { value: 'plugin', label: t('DSH plugin') }, { value: 'pack', label: t('Pack') },
+      { value: 'all', label: t('All types') }, { value: 'tool', label: t('Tool') }, { value: 'skill', label: t('Skill') }, { value: 'mcp', label: t('MCP server') }, { value: 'plugin', label: t('DSH plugin') },
     ] }))
 }
 

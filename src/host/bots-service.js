@@ -1973,7 +1973,7 @@ export function createRtBackend(rt) {
     try {
       bot = await rt.createBot({
         name, role, instructions,
-        dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
+        dshAccess: { mode: 'restrict', skills: true, deny: ['*'], allow: [], selected: [] },
       })
     } catch (error) {
       if (error?.message?.includes('already exists')) throw backendError('名称已被使用，请换一个名称。', 'bot/name-taken', 409)
@@ -2107,8 +2107,6 @@ export function createRtBackend(rt) {
         pinned: bot.pinned === true,
         hidden: bot.hidden === true,
         capabilities: Array.isArray(bot.capabilities) ? [...bot.capabilities] : [],
-        packs: Array.isArray(bot.packs) ? [...bot.packs] : [],
-        capabilityDeny: Array.isArray(bot.capabilityDeny) ? [...bot.capabilityDeny] : [],
         dshAccess,
         // Visible grant state only: which selected IDs are effective right now and
         // which legacy IDs still need a human decision. Storage credentials stay here.
@@ -2235,31 +2233,21 @@ export function createRtBackend(rt) {
     if (typeof rt.capabilityEndpoint !== 'function') {
       throw backendError('Capabilities are unavailable on this host.', 'bot/not-found', 501)
     }
-    const hasDenied = body.denied !== undefined
-    if (hasDenied && typeof body.denied !== 'boolean') {
-      throw backendError('denied must be true or false.', 'bot/invalid', 400)
-    }
-    if ((!hasDenied || body.attached !== undefined) && typeof body.attached !== 'boolean') {
+    if (typeof body.attached !== 'boolean') {
       throw backendError('attached must be a boolean.', 'bot/invalid', 400)
-    }
-    if (body.mode !== undefined && body.mode !== 'always' && body.mode !== 'catalog') {
-      throw backendError('Capability mode must be always or catalog.', 'bot/invalid', 400)
     }
     const name = String(body.name ?? '')
     if (name.trim() === '') throw backendError('请选择要变更的能力。', 'bot/invalid', 400)
     // A fully denied Bot has no use for a capability; mounting one would still
     // launch MCP processes and grow the attack surface behind deny: ['*'].
-    if ((body.attached || body.denied === false) && botDeniesAllTools(bot)) {
+    if (body.attached && botDeniesAllTools(bot)) {
       throw backendError('此 Bot 禁止了全部工具，不能附加能力。', 'bot/refused', 403)
     }
-    const mode = body.mode
     try {
       await rt.capabilityEndpoint('bot-capability', {
         botId: id,
         name,
-        ...(body.attached === undefined ? {} : { attached: body.attached }),
-        ...(hasDenied ? { denied: body.denied } : {}),
-        ...(mode ? { mode } : {}),
+        attached: body.attached,
       })
     } catch (error) {
       throw wrapBackendActionError(error)

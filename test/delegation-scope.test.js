@@ -69,10 +69,15 @@ test('dsh:tool grants: the exact selected id is kept; unverified, denied, team-p
   assert.equal(denied.has('dsh:tool:fuga_query'), false)
   assert.ok(denied.has('dsh:tool:other_tool'))
 
-  // a deny pattern over dsh ids removes the matching exact ids
-  w.rt.state.bots.a.dshAccess.deny = ['dsh:tool:*']
+  // a deny-all sentinel '*' removes every grant
+  w.rt.state.bots.a.dshAccess.deny = ['*']
   assert.equal(botPermissionSet(w.rt, 'a').has('dsh:tool:fuga_query'), false)
   assert.equal(botPermissionSet(w.rt, 'a').has('dsh:tool:other_tool'), false)
+
+  // wildcard patterns other than '*' are stripped by canonical exact-only normalization
+  w.rt.state.bots.a.dshAccess.deny = ['dsh:tool:*']
+  assert.equal(botPermissionSet(w.rt, 'a').has('dsh:tool:fuga_query'), true)
+  assert.equal(botPermissionSet(w.rt, 'a').has('dsh:tool:other_tool'), true)
 
   // a legacy allow pattern is not a grant
   w.rt.state.bots.b.dshAccess = { mode: 'restrict', skills: true, deny: [], allow: ['web_search'], selected: [] }

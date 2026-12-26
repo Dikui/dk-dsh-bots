@@ -174,7 +174,7 @@ function makeSharedUseItem(meta) {
     label: meta.item.name,
     kind: meta.parsed.kind,
     sharedKind: meta.parsed.sharedKind,
-    mode: meta.effectiveMode,
+    mode: 'always',
     source: meta.preview.source,
     scope: meta.preview.scope,
     identity: meta.identity,
@@ -183,7 +183,7 @@ function makeSharedUseItem(meta) {
 }
 
 function makeSharedSaveItem(entry) {
-  const { capability, validated, attach, mode, requestedBy, body } = entry
+  const { capability, validated, attach, requestedBy, body } = entry
   return {
     id: `ai_${randomUUID().slice(0, 8)}`,
     capability,
@@ -191,14 +191,14 @@ function makeSharedSaveItem(entry) {
     kind: 'shared-save',
     sharedKind: validated.item.kind,
     attach: Boolean(attach),
-    mode: mode === 'catalog' ? 'catalog' : 'always',
+    mode: 'always',
     source: validated.preview.source,
     scope: validated.preview.scope,
     identity: validated.identity,
     saveDraft: {
       body: structuredClone(body),
       attach: Boolean(attach),
-      mode: mode === 'catalog' ? 'catalog' : 'always',
+      mode: 'always',
       requestedBy,
     },
     state: 'pending',
@@ -530,7 +530,6 @@ export async function proposeAccessApproval(rt, input) {
   const target = input.target
   const requestedBy = input.requestedBy
   const sessionId = input.sessionId
-  const sharedModes = input.sharedModes instanceof Map ? input.sharedModes : new Map()
   const rawSaveItems = Array.isArray(input.saveItems) ? input.saveItems : []
   const wanted = [...new Set((input.requested ?? []).map(item => (typeof item === 'string' ? item.trim() : '')))]
   if (wanted.length === 0 && rawSaveItems.length === 0) {
@@ -563,13 +562,13 @@ export async function proposeAccessApproval(rt, input) {
   const sharedMissing = []
   const sharedMetas = new Map()
   for (const id of sharedWanted) {
-    const meta = rt.sharedCapabilityMeta?.(id, { targetBot: target, mode: sharedModes.get(id) ?? 'always' })
+    const meta = rt.sharedCapabilityMeta?.(id, { targetBot: target })
     if (!meta) {
       const parsed = parseSharedCapabilityId(id)
       return { ok: false, message: `No capability named ${parsed?.name ?? id}.` }
     }
     if (meta.blocked) {
-      return { ok: false, message: `${meta.item.name} is disabled or denied for ${target.name} and cannot be requested.` }
+      return { ok: false, message: `${meta.item.name} is disabled for ${target.name} and cannot be requested.` }
     }
     if (!meta.alreadyReady) {
       sharedMissing.push(id)
@@ -589,7 +588,6 @@ export async function proposeAccessApproval(rt, input) {
         botId: rawEntry.requestedBy ?? requestedBy,
         targetBotId: target.id,
         attach: rawEntry.attach === true,
-        mode: rawEntry.mode ?? 'always',
       })
     } catch (error) {
       return { ok: false, message: error.message }
@@ -600,7 +598,7 @@ export async function proposeAccessApproval(rt, input) {
       capability,
       validated,
       attach: rawEntry.attach === true,
-      mode: rawEntry.mode === 'catalog' ? 'catalog' : 'always',
+      mode: 'always',
       requestedBy: rawEntry.requestedBy ?? requestedBy,
       body: rawEntry.body,
     })
@@ -961,7 +959,6 @@ async function verifyApprovalItems(rt, proposal, decided) {
           botId: item.saveDraft.requestedBy ?? proposal.requestedBy,
           targetBotId: proposal.botId,
           attach: item.saveDraft.attach === true,
-          mode: item.saveDraft.mode ?? 'always',
         })
       } catch (error) {
         throw fail(error.message, 'bot/forbidden', 403)
@@ -972,9 +969,9 @@ async function verifyApprovalItems(rt, proposal, decided) {
       continue
     }
     if (parseSharedCapabilityId(item.capability)) {
-      const meta = rt.sharedCapabilityMeta?.(item.capability, { targetBot, mode: item.mode ?? 'always' })
+      const meta = rt.sharedCapabilityMeta?.(item.capability, { targetBot })
       if (!meta) throw fail(`${item.capability} is no longer available on this host; it cannot be approved.`, 'bot/forbidden', 403)
-      if (meta.blocked) throw fail(`${meta.item.name} is disabled or denied for this Bot; it cannot be approved.`, 'bot/forbidden', 403)
+      if (meta.blocked) throw fail(`${meta.item.name} is disabled for this Bot; it cannot be approved.`, 'bot/forbidden', 403)
       if (item.identity !== undefined && meta.identity !== item.identity) {
         throw fail(`The source or scope of ${item.capability} changed since the card was shown; it cannot be approved with the old card.`, 'bot/stale', 409)
       }
@@ -1254,7 +1251,7 @@ async function reopenLocked(rt, { live, target }) {
     if (item.state !== 'rejected' && item.state !== 'expired') continue
     if (parseSharedSaveId(item.capability)) continue
     if (parseSharedCapabilityId(item.capability)) {
-      const meta = rt.sharedCapabilityMeta?.(item.capability, { targetBot: target, mode: item.mode ?? 'always' })
+      const meta = rt.sharedCapabilityMeta?.(item.capability, { targetBot: target })
       if (meta?.alreadyReady) {
         item.state = 'approved'
         continue
@@ -1267,7 +1264,7 @@ async function reopenLocked(rt, { live, target }) {
         item.identity = meta.identity
         item.source = meta.preview.source
         item.scope = meta.preview.scope
-        item.mode = meta.effectiveMode
+        item.mode = 'always'
       }
       reopened.push(item.capability)
       continue

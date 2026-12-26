@@ -425,7 +425,7 @@ test('createBot leaves per-Bot selected empty while inheriting live team default
     model: 'deepseek/v4',
     dshAccess: { mode: 'restrict', skills: false, deny: ['*'] },
   })
-  assert.equal(botEdge.dshAccess.selected, undefined)
+  assert.deepEqual(botEdge.dshAccess.selected, [])
   assert.deepEqual(effectiveGrantIds(rt, botEdge), [])
   assert.deepEqual(botEdge.dshAccess.deny, ['*'])
   assert.equal(evaluateTool(rt, botEdge.id, 'read').allow, false)
@@ -541,7 +541,7 @@ test('one-time upgrade migration seeds globalToolGrants for pre-v0.0.81 and v0.0
 
   const edge = first.rt.botOf('edge')
   assert.deepEqual(edge.dshAccess.deny, ['*'])
-  assert.equal(edge.dshAccess.selected, undefined)
+  assert.deepEqual(edge.dshAccess.selected, [])
   assert.deepEqual(effectiveGrantIds(first.rt, edge), [])
   assert.equal(evaluateTool(first.rt, 'edge', 'read').allow, false)
 
@@ -615,7 +615,7 @@ test('late tools/change registration seeds globalToolGrants once tools appear', 
   await run.rt.load()
   assert.equal(run.rt.state.globalToolGrantsSeeded, undefined)
   assert.equal(run.rt.state.defaultDshToolsSeeded, undefined)
-  assert.equal(run.rt.botOf('m1').dshAccess.selected, undefined)
+  assert.deepEqual(run.rt.botOf('m1').dshAccess.selected, [])
 
   run.setLiveTools([{ name: 'read', description: 'Read' }])
   await run.emitToolsChange()
@@ -804,7 +804,7 @@ test('late default migration bumps dshAccessRevision and serializes with concurr
   await runB.emitToolsChange()
   await updatePromise
   await t.waitFor(() => assert.equal(runB.rt.state.capabilities.globalToolGrants?.['dsh:tool:bash'], 'dsh:tool:bash'))
-  assert.equal(runB.rt.botOf('m1').dshAccess.skills, false)
+  assert.equal(runB.rt.botOf('m1').dshAccess.skills, true)
   assert.ok(runB.rt.botOf('m1').dshAccess.deny.includes('grep'))
   assert.ok(runB.rt.botOf('m1').dshAccess.deny.includes('bash'))
   assert.equal(runB.rt.botOf('m1').dshAccessRevision, 2)

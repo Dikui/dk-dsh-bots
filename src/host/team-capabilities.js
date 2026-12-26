@@ -1,14 +1,14 @@
 import { mergeCapabilityLibrary } from './capabilities.js'
 import { isBotConnectorTool, parseMcpToolServer } from './bot-mcp.js'
-import { effectiveDshAccess, globalToolIds } from './bot-access-policy.js'
+import { effectiveDshAccess, globalToolIds, normalizeDshAccess } from './bot-access-policy.js'
 import { effectiveGrantIds } from './grant-records.js'
 import { UNOWNED_CONFLICT_TOOLS } from './grant-id.js'
 
 // A catalog entry is a read-only projection. Never spread library items, Bot
 // records, DSH tool definitions or plugin inventory rows into the response:
 // they carry content, config, environment, headers and owner metadata.
-const KINDS = ['mcp', 'skill', 'pack']
-const KIND_ORDER = new Map([['tool', 0], ['skill', 1], ['mcp', 2], ['plugin', 3], ['pack', 4]])
+const KINDS = ['mcp', 'skill']
+const KIND_ORDER = new Map([['tool', 0], ['skill', 1], ['mcp', 2], ['plugin', 3]])
 const SOURCE_ORDER = new Map([['builtin', 0], ['custom', 1], ['dsh', 2]])
 
 const oneLine = (value, max) => {
@@ -68,29 +68,17 @@ function rosterOf(rt) {
 }
 
 function botPolicy(rt, bot) {
-  const raw = bot.dshAccess && typeof bot.dshAccess === 'object' && !Array.isArray(bot.dshAccess) ? bot.dshAccess : {}
-  const deny = strings(raw.deny, true)
-  const allow = strings(raw.allow, true)
-  const selectedPresent = Array.isArray(raw.selected)
-  const access = {
-    mode: raw.mode === 'restrict' ? 'restrict' : 'inherit',
-    skills: raw.skills !== false,
-    deny,
-    allow,
-    ...(selectedPresent ? { selected: strings(raw.selected) } : {}),
-  }
+  const access = normalizeDshAccess(bot?.dshAccess)
   const effective = effectiveDshAccess(rt, bot)
   const selected = new Set(effectiveGrantIds(rt, bot))
-  const recorded = new Set(selectedPresent ? strings(raw.selected) : [])
+  const recorded = new Set(access.selected)
   const global = new Set(globalToolIds(rt))
-  return { access, effective, selected, recorded, global, deny, allow, selectedPresent, bot }
+  return { access, effective, selected, recorded, global, deny: access.deny, allow: [], selectedPresent: true, bot }
 }
 
 function attachmentsOf(bot) {
   return {
     always: strings(bot.capabilities),
-    catalog: strings(bot.packs),
-    denied: new Set(strings(bot.capabilityDeny)),
   }
 }
 
@@ -175,7 +163,7 @@ export async function buildTeamCapabilities(rt) {
     }
   }
 
-  // ── Shared capability library: built-in and custom tools, skills, MCP, packs.
+  // ── Shared capability library: built-in and custom skills and MCP servers.
   const savedItems = team.items && typeof team.items === 'object' && !Array.isArray(team.items) ? team.items : {}
   let view
   try { view = typeof rt?.capabilityLibraryView === 'function' ? rt.capabilityLibraryView() : undefined } catch { view = undefined }
@@ -192,7 +180,6 @@ export async function buildTeamCapabilities(rt) {
     const transport = item.kind === 'mcp' ? (item.transport === 'streamable-http' ? 'streamable-http' : 'stdio') : undefined
     const approved = item.kind === 'mcp' ? (transport === 'streamable-http' || item.approved === true) : undefined
     const paused = sharedDisabled.has(item.name) || item.disabled === true
-    const members = item.kind === 'pack' ? strings(item.items) : undefined
     library.set(item.name, {
       id: `${source}:${item.name}`,
       name: item.name,
@@ -203,7 +190,6 @@ export async function buildTeamCapabilities(rt) {
       transport,
       approved,
       paused,
-      members,
     })
   }
   const memberBlockers = name => {
@@ -216,9 +202,6 @@ export async function buildTeamCapabilities(rt) {
   }
   for (const item of library.values()) {
     const reasons = memberBlockers(item.name)
-    const blockedMembers = item.kind === 'pack'
-      ? (item.members ?? []).filter(name => memberBlockers(name).length > 0)
-      : undefined
     const status = item.kind === 'mcp' && item.approved === false
       ? (item.paused ? 'blocked' : 'pending')
       : (item.paused ? 'blocked' : 'active')
@@ -239,59 +222,24 @@ export async function buildTeamCapabilities(rt) {
         assignable: true,
         equipmentId: item.name,
         ...(item.transport ? { transport: item.transport, approved: item.approved } : {}),
-        ...(item.kind === 'pack' ? { members: [...(item.members ?? [])], blockedMembers } : {}),
         reasons,
       },
-      ...(item.kind === 'skill' || item.kind === 'mcp' || item.kind === 'pack' ? { teamKind: 'shared', teamName: item.name } : {}),
+      teamKind: 'shared',
+      teamName: item.name,
     })
   }
 
-  const isBuiltinOnlySkill = name => {
-    const item = library.get(name)
-    return item?.kind === 'skill' && item.source === 'builtin'
-  }
-  // Per-Bot shared assignments. A denied/paused pack is an isolated node: its
-  // own state is recorded, but its members are not credited to that pack.
+  // Per-Bot shared assignments (flat capabilities list only).
   for (const bot of bots) {
     const att = attachments.get(bot.id)
-    const checkMemberBlocked = name => {
+    for (const name of att.always) {
       const item = library.get(name)
-      if (!item) return true
-      if (item.paused || att.denied.has(name)) return true
-      if (item.kind === 'mcp' && !item.approved) return true
-      if (item.kind === 'pack') return (item.members ?? []).some(checkMemberBlocked)
-      return false
-    }
-    const visit = (name, tier, fromPack, stack) => {
-      const item = library.get(name)
-      if (!item || stack.has(name)) return
-      const botDenied = att.denied.has(name)
+      if (!item) continue
       const blockers = []
       if (item.paused) blockers.push('team-disabled')
-      if (botDenied) blockers.push('bot-denied')
       if (item.kind === 'mcp' && !item.approved) blockers.push('not-approved')
-      if (item.kind === 'pack') {
-        if (blockers.length > 0) {
-          remember(item, relation(bot, botDenied ? 'denied' : tier, blockers))
-          return
-        }
-        const blockedMembers = (item.members ?? []).filter(checkMemberBlocked)
-        remember(item, relation(bot, tier, [], blockedMembers.length ? { blockedMembers } : undefined))
-        const nextStack = new Set(stack)
-        nextStack.add(name)
-        for (const childName of item.members ?? []) {
-          const child = library.get(childName)
-          if (!child) continue
-          const childTier = tier === 'always' && isBuiltinOnlySkill(childName) ? 'catalog' : tier
-          visit(childName, childTier, true, nextStack)
-        }
-        return
-      }
-      if (!fromPack && tier === 'always' && isBuiltinOnlySkill(name)) blockers.push('catalog-only')
-      remember(item, relation(bot, botDenied ? 'denied' : tier, blockers))
+      remember(item, relation(bot, 'always', blockers))
     }
-    for (const name of att.always) visit(name, 'always', false, new Set())
-    for (const name of att.catalog) visit(name, 'catalog', false, new Set())
   }
 
   // ── DSH host inventory. Loaded dynamically: policy imports/describes DSH

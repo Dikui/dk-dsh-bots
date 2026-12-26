@@ -1,9 +1,9 @@
 import { createElement as h, useRef, useState } from 'react'
 import { BotMark } from './mark.js'
 import { CharacterGrid } from './bot-settings.js'
-import { CapabilityNotice, TeamCapabilityDraftPicker, useCapabilityMode } from './team-capabilities.js'
+import { CatalogError, TeamCapabilityDraftPicker, useTeamCatalog } from './team-capabilities.js'
 import { PermissionPicker, presetName } from './permission-picker.js'
-import { Choice, SwitchRow } from './ui/controls.js'
+import { SwitchRow } from './ui/controls.js'
 import { AvatarLibraryPanel, avatarImage } from './avatar-library.js'
 import { DEFAULT_SHAPES, DEFAULT_COLORS } from './characters.js'
 import { ChevronLeftIcon, CloseIcon } from './icons.js'
@@ -16,13 +16,6 @@ import { hostText, t } from './i18n.js'
 import { nameProblem } from '../shared/mentions.js'
 
 const DEFAULT_DSH_ACCESS = () => ({ mode: 'restrict', skills: true, deny: [], allow: [], selected: [] })
-const cloneDshAccess = raw => ({
-  mode: raw?.mode === 'restrict' ? 'restrict' : 'inherit',
-  skills: raw?.skills !== false,
-  deny: [...(raw?.deny ?? [])],
-  allow: [...(raw?.allow ?? [])],
-  ...(Array.isArray(raw?.selected) ? { selected: [...raw.selected] } : {}),
-})
 
 const ReadingModels = () => h('span', { className: 'bt-loading' },
   h('i', { className: 'bt-loading-spin', 'aria-hidden': true }), t('Reading models…'))
@@ -61,61 +54,43 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [permission, setPermission] = useState(undefined)
   const [selection, setSelection] = useState(null)
-  const [rules, setRules] = useState(() => cloneDshAccess())
-  const mode = useCapabilityMode(actions, roster.revision, null, Boolean(selection && (selection.selected.length > 0 || selection.deny.length > 0)))
-  const globalToolRows = mode.catalog.data
-    ? mode.catalog.rows.filter(row => row.source === 'dsh' && row.kind === 'tool' && row.globalAllowed === true && row.meta?.assignable !== false && row.isolatable !== false)
+  const catalog = useTeamCatalog(actions, roster.revision)
+  const catalogReady = catalog.standalone || (Boolean(catalog.data) && !catalog.loading)
+  const globalToolRows = catalog.data
+    ? catalog.rows.filter(row => row.source === 'dsh' && row.kind === 'tool' && row.globalAllowed === true && row.meta?.assignable !== false && row.isolatable !== false)
     : []
   const globalToolIdSet = new Set(globalToolRows.map(row => row.id))
   const effectiveSelection = selection ?? DEFAULT_DSH_ACCESS()
-  const unified = Boolean(mode.catalog.data)
-  const dshAccess = mode.legacy ? rules : effectiveSelection
-  const useLegacy = () => {
-    setRules({ mode: 'restrict', skills: false, deny: [], allow: [] })
-    setAdvancedOpen(true)
-    void mode.accept()
-  }
+  const dshAccess = catalog.standalone && selection === null ? undefined : effectiveSelection
   const [capabilities, setCapabilities] = useState([])
-  const [packs, setPacks] = useState([])
   const local = isLocalRoute(model)
   const permCatalog = roster.permissions
-  const availableCaps = [...(roster.capabilities ?? [])].sort((a, b) => a.name.localeCompare(b.name))
-  const skillPackItems = availableCaps.filter(item => item.kind === 'skill' || item.kind === 'pack')
-  const mcpItems = availableCaps.filter(item => item.kind === 'mcp')
-  const capabilityModeOf = (capName) => (capabilities.includes(capName) ? 'always' : packs.includes(capName) ? 'catalog' : 'off')
-  const setCapabilityMode = (capName, mode) => {
-    setCapabilities(prev => (mode === 'always' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
-    setPacks(prev => (mode === 'catalog' ? (prev.includes(capName) ? prev : [...prev, capName]) : prev.filter(entry => entry !== capName)))
-  }
+  const availableCaps = [...(roster.capabilities ?? [])].filter(item => item.kind !== 'pack').sort((a, b) => a.name.localeCompare(b.name))
   const sharedId = item => `${item.builtin ? 'builtin' : 'custom'}:${item.name}`
   const inheritedGlobalIds = globalToolRows
     .filter(row => !(effectiveSelection.deny ?? []).includes(row.name))
     .map(row => row.id)
   const extraSelectedDshIds = (effectiveSelection.selected ?? []).filter(id => !globalToolIdSet.has(id))
-  const draftIds = [...inheritedGlobalIds, ...extraSelectedDshIds, ...availableCaps.filter(item => capabilityModeOf(item.name) !== 'off').map(sharedId)]
+  const draftIds = [...inheritedGlobalIds, ...extraSelectedDshIds, ...availableCaps.filter(item => capabilities.includes(item.name)).map(sharedId)]
   const changeDraft = ids => {
     const chosen = new Set(ids)
     const shared = availableCaps.filter(item => chosen.has(sharedId(item)))
-    const onDemand = item => item.builtin || item.kind === 'pack' || packs.includes(item.name)
-    setPacks(shared.filter(onDemand).map(item => item.name))
-    setCapabilities(shared.filter(item => !onDemand(item)).map(item => item.name))
+    setCapabilities(shared.map(item => item.name))
     const nextSelected = ids.filter(id => id.startsWith('dsh:') && !globalToolIdSet.has(id))
     const nextDeny = globalToolRows.filter(row => !chosen.has(row.id)).map(row => row.name)
     setSelection({ ...DEFAULT_DSH_ACCESS(), selected: nextSelected, deny: nextDeny })
   }
-  const selectedCapCount = capabilities.length + packs.length + inheritedGlobalIds.length + extraSelectedDshIds.length
+  const selectedCapCount = capabilities.length + inheritedGlobalIds.length + extraSelectedDshIds.length
   const effectivePermission = permCatalog === null ? undefined : permission
   const configSummary = [
     effectivePermission ? presetName(effectivePermission, permCatalog) : '',
-    !unified && dshAccess.mode === 'restrict' ? t('Restrict') : '',
-    dshAccess.skills === false ? t('DSH skills off') : '',
-    unified || selectedCapCount > 0 ? t('{count} capabilities', { count: selectedCapCount }) : '',
+    t('{count} capabilities', { count: selectedCapCount }),
   ].filter(Boolean).join(' · ')
   const fallbackName = freshBotName(roster, t('New Bot'))
   const finalName = name.trim() || fallbackName
   const clash = roster.bots.some(bot => bot.name.toLowerCase() === finalName.toLowerCase())
   const problem = nameProblem(finalName)
-  const blocked = busy || clash || Boolean(problem) || (!mode.ready && !mode.legacy)
+  const blocked = busy || clash || Boolean(problem) || !catalogReady
   const runFolder = task => Promise.resolve(task).catch((failure) => {
     setError(failure?.message ?? String(failure))
     return false
@@ -143,10 +118,7 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
         permission: effectivePermission,
         dshAccess,
         capabilities,
-        packs,
       })
-      // createPayload omits default inheritance; keep the user's explicit legacy choice.
-      if (mode.legacy && !mode.catalog.standalone) payload.dshAccess = rules
       const bot = await actions.createBot(payload)
       onCreated(bot)
     } catch (failure) {
@@ -271,54 +243,8 @@ export function CreateBot({ roster, actions, start, brief = '', onBack, canGoBac
             disabled: busy,
             onPick: (value) => { setPermission(value); return true },
           })) : null,
-        unified ? h(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, catalog: mode.catalog, disabled: busy || !mode.ready })
-          : !mode.legacy ? null : h('div', { className: 'bt-create-advanced-body' },
-        h('div', { className: 'bt-field' },
-          h('span', { className: 'bt-field-label' }, t('DSH tools & plugins')),
-          h(Choice, {
-            label: t('DSH tools & plugins'),
-            value: dshAccess.mode,
-            disabled: busy,
-            options: [['inherit', 'Inherit'], ['restrict', 'Restrict']],
-            pick: mode => setRules(prev => ({ ...prev, mode })),
-          })),
-        h(SwitchRow, {
-          className: 'bt-create-switch',
-          label: t('Inherit DSH skills'),
-          on: dshAccess.skills !== false,
-          disabled: busy,
-          onChange: skills => setRules(prev => ({ ...prev, skills })),
-        }),
-        skillPackItems.length > 0 ? h('div', { className: 'bt-field' },
-          h('span', { className: 'bt-field-label' }, t('Skills & packs')),
-          h('div', { className: 'bt-create-caps' },
-            skillPackItems.map(item => h('div', { key: item.name, className: 'bt-create-cap-row', 'data-cap': item.name },
-              h('span', { className: 'bt-create-cap-name' }, item.name),
-              h(Choice, {
-                label: item.name,
-                value: capabilityModeOf(item.name),
-                disabled: busy,
-                options: item.builtin
-                  ? [['off', 'Off'], ['catalog', 'In catalog']]
-                  : [['off', 'Off'], ['catalog', 'In catalog'], ['always', 'Always on']],
-                pick: mode => setCapabilityMode(item.name, mode),
-              }))))) : null,
-        mcpItems.length > 0 ? h('div', { className: 'bt-field' },
-          h('span', { className: 'bt-field-label' }, t('MCP servers')),
-          h('div', { className: 'bt-create-caps' },
-            mcpItems.map(item => h('div', { key: item.name, className: 'bt-create-cap-row', 'data-cap': item.name },
-              h('span', { className: 'bt-create-cap-name' }, item.name),
-              h(Choice, {
-                label: item.name,
-                value: capabilityModeOf(item.name),
-                disabled: busy,
-                options: [['off', 'Off'], ['catalog', 'In catalog'], ['always', 'Always on']],
-                pick: mode => setCapabilityMode(item.name, mode),
-              }))))) : null,
-        skillPackItems.length === 0 && mcpItems.length === 0
-          ? h('span', { className: 'bt-note' }, t('No shared capabilities available yet.'))
-          : null)) : null),
-    h(CapabilityNotice, { mode, onAccept: useLegacy, disabled: busy }),
+        catalog.data ? h(TeamCapabilityDraftPicker, { value: draftIds, onChange: changeDraft, roster, catalog, disabled: busy || !catalogReady }) : null) : null),
+    h(CatalogError, { error: catalog.error, onRetry: catalog.reload, disabled: busy }),
     error ? h('div', { className: 'bt-error', role: 'alert', style: { padding: 0 } }, error) : null,
     h('div', { className: 'bt-create-foot' },
       h('button', { type: 'button', className: 'bt-soft', onClick: onBack }, canGoBack ? t('Back') : t('Cancel')),

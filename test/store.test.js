@@ -1086,19 +1086,20 @@ test('migrates legacy connectors.offFor and non-slot plugins.offFor into bot.dsh
   assert.equal(fs.existsSync(bakPath), true, 'state.json.pre-restructure.bak created on first migration')
   assert.equal(fs.readFileSync(bakPath, 'utf8'), rawBefore)
 
-  // Migrated rules respect bot-mcp connector vs DSH MCP namespace separation and skip slot plugins.
+  // Migrated rules normalize to canonical exact-only dshAccess (wildcard/prefix patterns dropped).
   assert.deepEqual(rt.state.bots.b1.dshAccess, {
     mode: 'restrict',
     skills: true,
     allow: [],
-    deny: ['connector:notion', 'connector:mail', 'p1_*'],
+    deny: [],
     selected: [],
   })
   assert.deepEqual(rt.state.bots.b2.dshAccess, {
     mode: 'restrict',
     skills: true,
-    allow: ['web_fetch'],
-    deny: ['custom_x', 'connector:notion'],
+    allow: [],
+    deny: ['custom_x'],
+    selected: [],
   })
   assert.equal(rt.state.dshAccessMigrated, true)
   // Legacy offFor fields remain intact for read-only compatibility.

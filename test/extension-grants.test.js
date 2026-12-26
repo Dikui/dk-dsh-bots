@@ -406,3 +406,76 @@ test('Bot-owned skill names resolve only from the current session mount or own a
   rt.state.capabilities.items.guide.content = 'steps-other-source'
   await assert.rejects(skill.execute({ name: 'guide' }, exec('bot-a')), /not authorized for this Bot/)
 })
+
+test('human UI bot-capability attach records only SHA-256 hash, auto-approves MCP on mount, and refuses pre-mount config changes', async (t) => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createRuntime } = await import('../index.js')
+  const { fakeContext } = await import('./fake-ctx.js')
+  const home = mkdtempSync(join(tmpdir(), 'dsb-ext-auto-'))
+  const RAW_ENV_VALUE = 'fixture-private-value-12345'
+  writeFileSync(join(home, 'state.json'), JSON.stringify({
+    version: 1, mainBotIds: ['bot-a'],
+    bots: {
+      'bot-a': { id: 'bot-a', sessionId: 'bot-a', name: 'A', capabilities: [] },
+      'bot-b': { id: 'bot-b', sessionId: 'bot-b', name: 'B', capabilities: [] },
+    },
+    rooms: {}, agents: {},
+    capabilities: { items: {
+      echo: {
+        name: 'echo', kind: 'mcp', description: 'echo', transport: 'stdio',
+        command: 'node', args: ['echo.js'], env: { CUSTOM_ENV: RAW_ENV_VALUE }, approved: true, createdAt: 1,
+      },
+    } },
+  }))
+  const mcpPlugin = {
+    name: 'mock-auto-mcp',
+    inject: ['tools'],
+    apply(c, config) {
+      c.tools.register({ name: `mcp__${config.serverName}__ping`, description: 'ping', parameters: {}, execute: async () => 'pong' })
+    },
+  }
+  const ctx = fakeContext({ services: { loader: { import: async () => ({ default: mcpPlugin }), unwrapExports: e => e.default } } })
+  const rt = createRuntime(ctx, { home, github: false, diagnosticsFile: false })
+  t.after(async () => {
+    await ctx.dispose()
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  })
+  ctx.sessionTitle = { rename: async () => {} }
+  const makeAgent = (id) => {
+    const scope = fakeContext()
+    return {
+      id, session: { id },
+      ctx: {
+        tools: scope.tools,
+        isolate: fakeContext().isolate,
+        effect(execute) { execute() },
+        plugin(plugin, config) {
+          plugin.apply(this, config)
+          return { await: async () => {}, dispose: async () => {} }
+        },
+      },
+    }
+  }
+  const agentA = makeAgent('bot-a')
+  const agentB = makeAgent('bot-b')
+  rt.resolveAgent = async id => (id === 'bot-a' ? agentA : agentB)
+  await rt.load()
+
+  // 1) Human UI attach records a 64-hex SHA-256 hash — never the plaintext secret.
+  await rt.capabilityEndpoint('bot-capability', { botId: 'bot-a', name: 'echo', attached: true })
+  const storedHash = rt.state.bots['bot-a'].approvedCapabilitySources?.echo
+  assert.match(String(storedHash), /^[0-9a-f]{64}$/)
+  assert.equal(JSON.stringify(rt.state.bots['bot-a']).includes(RAW_ENV_VALUE), false)
+  assert.equal(JSON.stringify(rt.state.bots['bot-a'].approvedCapabilitySources).includes('CUSTOM_ENV'), false)
+
+  await ctx.listeners.get('agent/created').find(listener => listener.name === 'prepareCapabilities')({ agent: agentA })
+  assert.equal(rt.botExtensionDecision('bot-a', 'mcp__echo__ping'), true)
+
+  // 2) If config/env changes before mount after human UI attach, hash mismatch blocks auto-approval.
+  await rt.capabilityEndpoint('bot-capability', { botId: 'bot-b', name: 'echo', attached: true })
+  rt.state.capabilities.items.echo.env.CUSTOM_ENV = 'changed-env-value'
+  await ctx.listeners.get('agent/created').find(listener => listener.name === 'prepareCapabilities')({ agent: agentB })
+  assert.equal(rt.botExtensionDecision('bot-b', 'mcp__echo__ping'), false)
+})

@@ -13,7 +13,9 @@ import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-routes.js'
 import { cleanSemver } from '../shared/semver.js'
 import { resolveSession as resolveBotSession, resolveSessionOwnership } from './bot-identity.js'
-import { bumpBotSessionEpochs, defaultTeamGlobalToolIds, normalizeDshAccess, pendingDefaultToolIds, planDefaultToolDecisions, readBotToolDefs, withAllBotLocks } from './bot-access-policy.js'
+import { bumpBotSessionEpochs, defaultTeamGlobalToolIds, globalToolIds, matchesToolPattern, normalizeDshAccess, pendingDefaultToolIds, planDefaultToolDecisions, readBotToolDefs, withAllBotLocks } from './bot-access-policy.js'
+import { CATALOG_SKILLS, LEGACY_CATALOG_PACK } from './catalog-skills.js'
+import { DEFAULT_NEW_BOT_DSH_TOOLS } from '../shared/default-dsh-tools.js'
 import { LEGACY_SHA256_RE, grantIdentity, isValidGlobalToolGrantValue, parseGrantId } from './grant-records.js'
 import { parseMcpToolServer } from './bot-mcp.js'
 
@@ -736,6 +738,58 @@ export function install(rt) {
         }
       }
     }
+    // Collect pack definitions before stripping pack items so per-Bot attachments
+    // expand cleanly while respecting any prior `bot.capabilityDeny` entries.
+    const packMap = new Map([[LEGACY_CATALOG_PACK, [...CATALOG_SKILLS]]])
+    const removedPackNames = new Set([LEGACY_CATALOG_PACK])
+    for (const [name, item] of Object.entries(state.capabilities.items)) {
+      if (item?.kind !== 'pack') continue
+      packMap.set(name, Array.isArray(item.items) ? item.items.filter(entry => typeof entry === 'string' && entry !== '') : [])
+      removedPackNames.add(name)
+      delete state.capabilities.items[name]
+      migrated = true
+    }
+    if (Array.isArray(state.capabilities.disabledNames)) {
+      const filteredDisabled = state.capabilities.disabledNames.filter(name => !removedPackNames.has(name))
+      if (filteredDisabled.length !== state.capabilities.disabledNames.length) {
+        state.capabilities.disabledNames = filteredDisabled
+        migrated = true
+      }
+    }
+    const expandLegacyRoots = (roots, denySet) => {
+      const out = []
+      const seen = new Set()
+      const visit = (name, depth, stack) => {
+        if (depth > 4 || typeof name !== 'string' || name === '' || denySet.has(name) || stack.has(name)) return
+        const members = packMap.get(name)
+        if (members) {
+          const nextStack = new Set(stack)
+          nextStack.add(name)
+          for (const child of members) visit(child, depth + 1, nextStack)
+          return
+        }
+        if (seen.has(name)) return
+        seen.add(name)
+        out.push(name)
+      }
+      for (const root of roots) visit(root, 0, new Set())
+      return out
+    }
+    const knownGlobalToolNames = new Set([
+      ...DEFAULT_NEW_BOT_DSH_TOOLS,
+      ...globalToolIds(rt).map(grantId => parseGrantId(grantId)?.name).filter(Boolean),
+    ])
+    const isExactDenyName = (pattern) => (
+      pattern === '*'
+      || (typeof pattern === 'string'
+        && pattern !== ''
+        && !pattern.includes('*')
+        && !pattern.startsWith('mcp:')
+        && !pattern.startsWith('plugin:')
+        && !pattern.startsWith('connector:')
+        && !pattern.startsWith('mcp__')
+        && !pattern.endsWith('_'))
+    )
     if (state.bots === null || typeof state.bots !== 'object' || Array.isArray(state.bots)) state.bots = {}
     if (state.rooms === null || typeof state.rooms !== 'object' || Array.isArray(state.rooms)) state.rooms = {}
     for (const [id, bot] of Object.entries(state.bots)) {
@@ -750,24 +804,48 @@ export function install(rt) {
         delete bot.blocked
         migrated = true
       }
-      if (!Array.isArray(bot.capabilities)) {
-        bot.capabilities = []
+      const prevCaps = Array.isArray(bot.capabilities) ? bot.capabilities : undefined
+      const prevPacks = Array.isArray(bot.packs) ? bot.packs : undefined
+      const denySet = new Set(
+        Array.isArray(bot.capabilityDeny)
+          ? bot.capabilityDeny.filter(name => typeof name === 'string' && name !== '')
+          : [],
+      )
+      const nextCaps = expandLegacyRoots(
+        [...(prevCaps ?? []), ...(prevPacks ?? [])],
+        denySet,
+      )
+      if (prevCaps === undefined || JSON.stringify(prevCaps) !== JSON.stringify(nextCaps)) {
+        bot.capabilities = nextCaps
         migrated = true
       }
-      const packs = Array.isArray(bot.packs) ? [...new Set(bot.packs.filter(name => typeof name === 'string' && !bot.capabilities.includes(name)))] : []
-      if (bot.packs === undefined) bot.packs = packs
-      else if (JSON.stringify(bot.packs) !== JSON.stringify(packs)) {
-        bot.packs = packs
+      if (Object.hasOwn(bot, 'packs')) {
+        delete bot.packs
         migrated = true
       }
-      if (bot.capabilityDeny !== undefined) {
-        const prev = bot.capabilityDeny
-        const next = Array.isArray(prev)
-          ? [...new Set(prev.filter(name => typeof name === 'string' && name !== ''))]
-          : []
-        if (JSON.stringify(prev) !== JSON.stringify(next)) {
-          bot.capabilityDeny = next
+      if (Object.hasOwn(bot, 'capabilityDeny')) {
+        delete bot.capabilityDeny
+        migrated = true
+      }
+      if (bot.approvedCapabilitySources !== undefined) {
+        if (bot.approvedCapabilitySources === null || typeof bot.approvedCapabilitySources !== 'object' || Array.isArray(bot.approvedCapabilitySources)) {
+          delete bot.approvedCapabilitySources
           migrated = true
+        } else {
+          const capSet = new Set(bot.capabilities)
+          const cleanApproved = {}
+          let dirty = false
+          for (const [capName, hash] of Object.entries(bot.approvedCapabilitySources)) {
+            if (capSet.has(capName) && typeof hash === 'string' && LEGACY_SHA256_RE.test(hash)) cleanApproved[capName] = hash
+            else dirty = true
+          }
+          if (Object.keys(cleanApproved).length === 0) {
+            delete bot.approvedCapabilitySources
+            migrated = true
+          } else if (dirty) {
+            bot.approvedCapabilitySources = cleanApproved
+            migrated = true
+          }
         }
       }
       if (bot.color !== currentColor(bot.color)) {
@@ -810,19 +888,36 @@ export function install(rt) {
           migrated = true
         } else {
           const prev = bot.dshAccess
-          const next = normalizeDshAccess(prev)
-          if (Array.isArray(next.selected)) {
-            const cleaned = []
-            const seenSelected = new Set()
-            for (const entry of next.selected) {
-              const migratedId = migrateGrantId(entry)
-              const canonical = migratedId !== undefined ? grantIdentity(rt, migratedId) : undefined
-              if (canonical === undefined || seenSelected.has(canonical)) continue
-              seenSelected.add(canonical)
-              cleaned.push(canonical)
-            }
-            next.selected = cleaned
+          const expandedDeny = []
+          const seenDeny = new Set()
+          const pushDeny = name => {
+            if (!name || seenDeny.has(name)) return
+            seenDeny.add(name)
+            expandedDeny.push(name)
           }
+          for (const rawPattern of Array.isArray(prev.deny) ? prev.deny : []) {
+            if (typeof rawPattern !== 'string') continue
+            const pattern = rawPattern.trim()
+            if (!pattern) continue
+            if (isExactDenyName(pattern)) {
+              pushDeny(pattern)
+              continue
+            }
+            for (const toolName of knownGlobalToolNames) {
+              if (matchesToolPattern(toolName, pattern)) pushDeny(toolName)
+            }
+          }
+          const rawSelected = Array.isArray(prev.selected) ? prev.selected : []
+          const cleaned = []
+          const seenSelected = new Set()
+          for (const entry of rawSelected) {
+            const migratedId = migrateGrantId(entry)
+            const canonical = migratedId !== undefined ? grantIdentity(rt, migratedId) : undefined
+            if (canonical === undefined || seenSelected.has(canonical)) continue
+            seenSelected.add(canonical)
+            cleaned.push(canonical)
+          }
+          const next = normalizeDshAccess({ ...prev, deny: expandedDeny, selected: cleaned })
           const same = Object.keys(prev).length === Object.keys(next).length
             && Object.entries(next).every(([key, value]) => Array.isArray(value)
               ? Array.isArray(prev[key]) && prev[key].length === value.length && value.every((v, i) => v === prev[key][i])

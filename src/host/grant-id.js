@@ -93,9 +93,9 @@ export function parseGrantId(raw) {
 }
 
 const SHARED_CAP_NAME_RE = /^[a-z0-9-]{1,32}$/
-const SHARED_KINDS = new Set(['mcp', 'skill', 'pack'])
+const SHARED_KINDS = new Set(['mcp', 'skill'])
 
-/** Parse one canonical shared capability id (`shared:mcp|skill|pack:<name>`) or undefined. */
+/** Parse one canonical shared capability id (`shared:mcp|skill:<name>`) or undefined. */
 export function parseSharedCapabilityId(raw) {
   if (typeof raw !== 'string') return undefined
   const id = raw.trim()
@@ -117,7 +117,7 @@ export function sharedCapabilityId(kind, name) {
   return `shared:${kind}:${name}`
 }
 
-/** Parse one canonical shared save id (`shared:save:<mcp|skill|pack>:<name>`) or undefined. */
+/** Parse one canonical shared save id (`shared:save:<mcp|skill>:<name>`) or undefined. */
 export function parseSharedSaveId(raw) {
   if (typeof raw !== 'string') return undefined
   const id = raw.trim()
