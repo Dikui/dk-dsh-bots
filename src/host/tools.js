@@ -6,6 +6,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { readAvatar } from './avatar.js'
 import { installBotSkills } from './bot-skills.js'
+import { installAssetShares, reproductionWorker } from './asset-share.js'
 import { botToolAllowed, restrictBotTools } from './bot-tool-policy.js'
 import { isBotConnectorTool } from './bot-mcp.js'
 import {
@@ -461,6 +462,8 @@ export function install(rt) {
       }
     } catch { /* best-effort */ }
   }
+
+  installAssetShares(rt, { dispatchDelegation, notifyExternalTransition })
 
   const yieldTurn = (exec, reason) => {
     if (typeof rt.yieldToolTurn === 'function') rt.yieldToolTurn(exec, reason)
@@ -966,7 +969,7 @@ export function install(rt) {
   }
 
   // Dispatches a delegated work request in a single atomic SQLite transaction + `rt.kickScheduler()`.
-  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request, externalContext, switchedFrom }) {
+  async function dispatchDelegation({ sender, target, text, fromSessionId, fromPart, parentWorkId, imOrigin, follows, toUser = false, when = 'now', request, externalContext, switchedFrom, assetReproduction }) {
     const isExternal = externalContext?.isExternal === true
     const status = isExternal ? 'idle' : rt.statusOf(target.id)
     const switchedNote = switchedFrom ? ` Switched from ${switchedFrom.name} (${switchedFrom.status}).` : ''
@@ -975,7 +978,7 @@ export function install(rt) {
       if (request !== undefined) request.unsent = true
       return tooLong(text)
     }
-    const exchangeId = randomUUID()
+    const exchangeId = assetReproduction?.childId ?? randomUUID()
     const senderReturn = isExternal
       ? externalContext.logicalAddress
       : (rt.returnAddress?.({ sessionId: fromSessionId, fromPart, botId: sender.id, workId: parentWorkId }) ?? foregroundAddress(sender.id))
@@ -989,6 +992,10 @@ export function install(rt) {
     const transientDispatchError = error => error?.code === 'EIO' || error?.code === 'coordination/dispatch-timeout' || error?.code === 'session/activation-timeout'
 
     if (isExternal) {
+      if (assetReproduction && (reproductionWorker(rt, sender)?.id !== target.id
+        || rt.coordDb?.getWait(assetReproduction.waitId)?.status !== 'open')) {
+        throw markUnsent(new Error('Asset reproduction is no longer available'))
+      }
       if (toUser) throw markUnsent(new Error('External sessions cannot delegate with deliver_to="user".'))
       if (!writableCoordDb() || typeof rt.kickScheduler !== 'function') {
         throw markUnsent(new Error('Coordination database is unavailable; refusing external delegation.'))
@@ -1113,6 +1120,7 @@ export function install(rt) {
       }
 
       const targetChat = isExternal ? undefined : rt.chatOf(target.id)
+      const trial = assetReproduction && rt.coordDb.getWait(assetReproduction.waitId)?.meta
       let created
       try {
         created = rt.openCall({
@@ -1121,7 +1129,7 @@ export function install(rt) {
           callerBotId: sender.id,
           calleeBotId: target.id,
           returnAddr: senderReturn,
-          title: text,
+          title: assetReproduction ? '复现资产 ' + assetReproduction.id : text,
           imOrigin: isExternal ? undefined : imOrigin,
           sessionId: targetChat,
           callerSessionId: fromSessionId,
@@ -1146,7 +1154,8 @@ export function install(rt) {
                 ...(fromPart ? { senderPart: fromPart } : {}),
                 ...(follows ? { follows } : {}),
               },
-              ...(long.files?.length ? { files: long.files } : {}),
+              ...(trial?.images?.length ? { images: trial.images } : {}),
+              ...(trial?.files?.length ? { files: [...trial.files, ...(long.files ?? [])] } : long.files?.length ? { files: long.files } : {}),
               ...(long.length !== undefined ? { length: long.length, ...(Number.isFinite(long.displayLength) ? { displayLength: long.displayLength } : {}) } : {}),
               ...(follows ? { follows } : {}),
               when,
@@ -1154,7 +1163,7 @@ export function install(rt) {
               pairExchange: { id: exchangeId, from: sender.id, to: target.id, work: exchangeId },
             },
           },
-          meta: { ...(fromPart ? { fromPart } : {}), when },
+          meta: { ...(fromPart ? { fromPart } : {}), when, ...(assetReproduction ? { assetReproduction } : {}) },
         })
       } catch (error) {
         if (error?.code === 'coordination/external_main_forbidden') {

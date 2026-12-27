@@ -2167,6 +2167,26 @@ var init_zh = __esm({
       "Main Bots cannot be exposed externally.": "主 Bot 不能对外透出。",
       "Allow authorized external members to talk to this Bot in isolated parallel sessions.": "允许已授权的外部成员在独立并行会话中与此 Bot 对话。",
       "External access": "对外访问",
+      "Share actions": "分享操作",
+      "Offer “Reproduce”": "提供「复现」",
+      "Set up an internal Bot first. Shares only save assets for now.": "请先配置内部复现专员。当前只提供入库。",
+      "Choose for each share. Saving only is the default.": "分享时选择，只对本次生效。默认只入库。",
+      "Reproduction Bot": "复现执行方",
+      "Proposal submitted. Check Local Assets.": "已提交提案，请到本地资产中心查看",
+      "Asset saved": "已入库",
+      "Reproduction passed. Not saved.": "复现通过，尚未入库",
+      "Reproduction did not pass. Not saved.": "复现未通过，尚未入库",
+      "Reproduction blocked. Check the assigned Bot.": "复现受阻，未入库。请检查复现执行方。",
+      "Reproduction did not finish. Not saved.": "复现未完成，未入库",
+      "Reproduction finished. Not saved.": "复现已结束，尚未入库",
+      "Skipped saving": "已选择不入库",
+      "Submitting asset": "正在提交入库",
+      "Reproduction in progress": "正在复现",
+      "Save to assets": "入库",
+      "Do not save": "不入库",
+      "Retry reproduction only": "仅重试复现",
+      "Select an internal Bot to enable reproduction.": "请先指定可执行复现的内部 Bot。当前只提供入库。",
+      "Reproduce without saving. Decide whether to save after reviewing the report.": "复现不会自动入库。查看报告后，由你决定是否入库。",
       "External Access": "对外访问",
       "External access gateway is unavailable or read-only ({reason}).": "对外访问网关不可用或当前只读（{reason}）。",
       "Member access": "成员授权",
@@ -28212,10 +28232,11 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
       const res = await uploadBinary(file, { kind, target: "external", signal });
       return { id: res?.id, kind };
     },
-    sendExternalThreadMessage: ({ botId, threadId, text = "", images = [], files = [] }) => call2("external-thread-send", {
+    sendExternalThreadMessage: ({ botId, threadId, text = "", images = [], files = [], assetDecision }) => call2("external-thread-send", {
       ...botId ? { botId } : {},
       threadId,
       text,
+      ...assetDecision ? { assetDecision } : {},
       ...Array.isArray(images) && images.length > 0 ? { images } : {},
       ...Array.isArray(files) && files.length > 0 ? { files } : {}
     }).then(
@@ -62019,6 +62040,31 @@ function ExternalThreadSwitcher({ bot, roster, activeThreadId = null, actions, u
 function ExternalTopicBar({ bot, roster, activeThreadId = null, actions, useWork }) {
   return (0, import_react49.createElement)(ExternalThreadSwitcher, { bot, roster, activeThreadId, actions, useWork });
 }
+function intakeStatus(stage) {
+  switch (stage) {
+    case "submitted":
+      return t("Proposal submitted. Check Local Assets.");
+    case "saved":
+      return t("Asset saved");
+    case "passed":
+      return t("Reproduction passed. Not saved.");
+    case "not_passed":
+      return t("Reproduction did not pass. Not saved.");
+    case "blocked":
+      return t("Reproduction blocked. Check the assigned Bot.");
+    case "failed":
+    case "stopped":
+      return t("Reproduction did not finish. Not saved.");
+    case "done":
+      return t("Reproduction finished. Not saved.");
+    case "skipped":
+      return t("Skipped saving");
+    case "saving":
+      return t("Submitting asset");
+    default:
+      return t("Reproduction in progress");
+  }
+}
 function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster, actions, useWork, readOnly = false }) {
   const threadMeta = (0, import_react49.useMemo)(() => {
     const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : [];
@@ -62304,9 +62350,9 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
   const readyAttachments = attachments.filter((entry) => entry.status === "ready" && entry.serverId);
   const enterToSend = sendsOnEnter(roster?.prefs);
   const canSubmit = canCompose && !threadQuestion && !isLive && !sending && !hasUploading && !hasUploadError && (draft.trim() !== "" || readyAttachments.length > 0);
-  const submitFollowup = (0, import_react49.useCallback)(async () => {
-    if (!canSubmit) return;
-    const textToSend = draft.trim();
+  const submitFollowup = (0, import_react49.useCallback)(async (row, choice) => {
+    if (row ? !canCompose || isLive || sending || threadQuestion : !canSubmit) return;
+    const textToSend = row ? (choice === "save" ? t("Save to assets") : choice === "skip" ? t("Do not save") : t("Retry reproduction only")) + " · " + row.name : draft.trim();
     const imageIds = readyAttachments.filter((entry) => entry.kind === "image").map((entry) => entry.serverId);
     const fileIds = readyAttachments.filter((entry) => entry.kind !== "image").map((entry) => entry.serverId);
     const ownerThreadId = threadId;
@@ -62317,16 +62363,17 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
         botId: bot.id,
         threadId,
         text: textToSend,
-        images: imageIds,
-        files: fileIds
+        ...row ? { assetDecision: { choice, waitId: row.waitId } } : { images: imageIds, files: fileIds }
       });
       if (activeThreadRef.current !== ownerThreadId) return;
-      clearAttachments(attachmentsRef.current);
-      attachmentsRef.current = [];
-      setAttachments([]);
-      setDraft("");
-      if (textareaRef.current?.style) textareaRef.current.style.height = "";
-      setRunning(true);
+      if (!row) {
+        clearAttachments(attachmentsRef.current);
+        attachmentsRef.current = [];
+        setAttachments([]);
+        setDraft("");
+        if (textareaRef.current?.style) textareaRef.current.style.height = "";
+      }
+      if (choice !== "skip") setRunning(true);
       void refresh();
     } catch (failure) {
       if (activeThreadRef.current !== ownerThreadId) return;
@@ -62334,7 +62381,7 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
     } finally {
       if (activeThreadRef.current === ownerThreadId) setSending(false);
     }
-  }, [canSubmit, draft, readyAttachments, actions, bot?.id, threadId, clearAttachments, refresh]);
+  }, [canSubmit, canCompose, isLive, sending, threadQuestion, draft, readyAttachments, actions, bot?.id, threadId, clearAttachments, refresh]);
   if (!bot || !threadId) return null;
   const caller = threadMeta?.callerName || threadMeta?.callerId || "";
   const threadKey = threadMeta?.threadKey || threadId;
@@ -62500,7 +62547,24 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
               }
             })
           ) : null,
-          (0, import_react49.createElement)(ExternalThreadExtensionRequests, { threadId, roster, readOnly })
+          (0, import_react49.createElement)(ExternalThreadExtensionRequests, { threadId, roster, readOnly }),
+          threadMeta?.assetIntakes?.map((row) => {
+            const button = (choice, label) => (0, import_react49.createElement)("button", {
+              type: "button",
+              className: "bt-soft bt-soft-sm",
+              disabled: sending,
+              onClick: () => void submitFollowup(row, choice)
+            }, label);
+            const enabled = canCompose && !isLive && !threadQuestion;
+            return (0, import_react49.createElement)(
+              "div",
+              { className: "bt-ext-asset", key: row.id },
+              (0, import_react49.createElement)("span", null, (row.name || row.id) + " · " + intakeStatus(row.stage)),
+              enabled && row.canDecide && button("save", t("Save to assets")),
+              enabled && row.canDecide && button("skip", t("Do not save")),
+              enabled && row.retryable && button("retry", t("Retry reproduction only"))
+            );
+          })
         )
       ),
       (0, import_react49.createElement)(
@@ -63255,6 +63319,9 @@ var EXTERNAL_THREADS_CSS = `
 .bt-ext-tool .dsb-tool-sum{color:var(--bt-ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
 .bt-ext-tool .dsb-tool-meta{color:var(--bt-ink-3);font-size:11px;flex:none}
 .bt-ext-pane-foot{display:flex;justify-content:center;padding:10px 18px 16px;flex:none;background:var(--bt-main)}
+.bt-ext-asset{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;color:var(--bt-ink-2);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.bt-ext-asset>span{flex:1 1 180px}
+.bt-ext-asset>button{flex:none}
 .bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:18px;box-sizing:border-box}
 .bt-ext-composer{width:100%;max-width:var(--bt-chat-w,748px);display:flex;flex-direction:column;gap:8px;padding:10px 10px 10px 12px;border-radius:16px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transition:border-color .14s ease,box-shadow .14s ease}
 .bt-ext-composer:focus-within{border-color:var(--bt-line-2);box-shadow:0 2px 10px rgba(0,0,0,.04)}
@@ -78246,6 +78313,38 @@ function AvatarEditor({ bot, room: room2, actions, run: run2, onClose, leaving =
     }) : null
   );
 }
+function AssetShareCard({ bot, roster, save, readOnly }) {
+  const workers = (roster.bots ?? []).filter((other) => other.id !== bot.id && !isMainOf(roster, other.id) && !other.externalAccess && !other.blocked);
+  const enabled = bot.assetShare?.enabled === true;
+  const workerId = workers.find((other) => other.id === bot.assetShare?.workerId)?.id ?? "";
+  return (0, import_react78.createElement)(
+    SettingCard,
+    { title: t("Share actions") },
+    (0, import_react78.createElement)(SwitchRow, {
+      settingId: "asset-share",
+      label: t("Offer “Reproduce”"),
+      hint: !workers.length ? t("Set up an internal Bot first. Shares only save assets for now.") : t("Choose for each share. Saving only is the default."),
+      on: enabled,
+      disabled: readOnly || !enabled && !workers.length,
+      onChange: (on2) => save({ assetShare: { enabled: on2, workerId } })
+    }),
+    enabled && (0, import_react78.createElement)(Row, {
+      label: t("Reproduction Bot"),
+      hint: !workerId ? t("Select an internal Bot to enable reproduction.") : t("Reproduce without saving. Decide whether to save after reviewing the report.")
+    }, (0, import_react78.createElement)(
+      "select",
+      {
+        className: "bt-select",
+        value: workerId,
+        disabled: readOnly || !workers.length,
+        "aria-label": t("Reproduction Bot"),
+        onChange: (event) => save({ assetShare: { enabled, workerId: event.target.value } })
+      },
+      (0, import_react78.createElement)("option", { value: "" }, t("Not assigned")),
+      ...workers.map((other) => (0, import_react78.createElement)("option", { key: other.id, value: other.id }, other.name))
+    ))
+  );
+}
 function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
   const enabled = !isMainBot && bot.externalAccess === true;
   const canQuery = enabled && typeof actions?.edgeAdminStatus === "function";
@@ -78519,6 +78618,7 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
       })
     ),
     (0, import_react78.createElement)(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
+    !isMainBot && bot.externalAccess === true && (0, import_react78.createElement)(AssetShareCard, { bot, roster, save, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : (0, import_react78.createElement)(
       SettingCard,
@@ -78557,6 +78657,7 @@ var BOT_SETTINGS_CSS = `
 .bt-bs-sub{font-size:13px;line-height:18px;color:var(--bt-ink-2)}
 .bt-bs .bt-avedit{left:-4px;transform:none;width:min(304px,100cqi,calc(100vw - 32px))}
 .bt-bs-row{min-height:48px}
+.bt-bs [data-setting="asset-share"]+.bt-bs-row{border-top:0;padding-top:8px}
 label.bt-bs-row{cursor:text}
 .bt-bs-row>.bt-set-copy{flex:1 1 auto;min-width:0}
 .bt-bs-label{font-size:13px;line-height:18px;font-weight:500}

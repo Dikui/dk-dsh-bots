@@ -133,6 +133,55 @@ function gid(n) {
   return `50000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 }
 
+function step(name, params = {}) {
+  return { WFWorkflowActionIdentifier: `is.workflow.actions.${name}`, WFWorkflowActionParameters: params }
+}
+
+function valueStep(id, input, key) {
+  return step('getvalueforkey', {
+    UUID: uid(id), WFGetDictionaryValueType: 'Value', WFDictionaryKey: key, WFInput: attachmentParam(input),
+  })
+}
+
+function countStep(id, input) {
+  return step('count', { UUID: uid(id), WFCountType: 'Items', Input: attachmentParam(input) })
+}
+
+function whenCount(group, id, op, value, ...steps) {
+  return [
+    step('conditional', { GroupingIdentifier: gid(group), WFControlFlowMode: 0, WFConditions: condParam(uid(id), 'Count', op, value) }),
+    ...steps,
+    step('conditional', { GroupingIdentifier: gid(group), WFControlFlowMode: 2, UUID: uid(100 + group) }),
+  ]
+}
+
+// One selection per invocation, before reading/uploading any attachment. Never
+// interpolate the selected label (or the user's text) into the JSON template.
+function sharePicker(content, target) {
+  const setAction = (id, action) => [
+    step('gettext', { UUID: uid(id), WFTextActionText: action }),
+    step('setvariable', { WFVariableName: 'AssetAction', WFInput: attachmentParam(actionOutputAtt(uid(id), 'Text')) }),
+  ]
+  const choice = actionOutputAtt(uid(93), 'Selected Item')
+  return [
+    ...setAction(89, 'store'),
+    valueStep(90, content, 'share_actions'),
+    valueStep(91, actionOutputAtt(uid(90), 'Dictionary Value'), varTokenStr('', target)),
+    countStep(92, actionOutputAtt(uid(91), 'Dictionary Value')),
+    ...whenCount(15, 92, 2, '1',
+      step('choosefromlist', {
+        UUID: uid(93), WFChooseFromListActionPrompt: varTokenStr('', variableAtt('SelectedBotName'), ' · 如何处理这次分享？\n复现每次最多 10 条不同链接'),
+        WFChooseFromListActionSelectMultiple: false, WFInput: attachmentParam(actionOutputAtt(uid(91), 'Dictionary Value')),
+      }),
+      countStep(94, choice),
+      ...whenCount(16, 94, 0, '1', step('exit')),
+      step('text.match', { UUID: uid(95), WFMatchTextPattern: '^复现$', text: varTokenStr('', choice) }),
+      countStep(96, actionOutputAtt(uid(95), 'Matches')),
+      ...whenCount(17, 96, 2, '0', ...setAction(97, 'reproduce')),
+    ),
+  ]
+}
+
 export function canSignShortcut() {
   return process.platform === 'darwin' && existsSync('/usr/bin/shortcuts')
 }
@@ -664,7 +713,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
           dictItem(0, 'method', plainTokenStr('tools/call')),
           dictItem(1, 'params', dictFieldValue([
             dictItem(0, 'name', plainTokenStr('list_bots')),
-            dictItem(1, 'arguments', dictFieldValue([])),
+            dictItem(1, 'arguments', dictFieldValue([dictItem(0, 'view', plainTokenStr('share_trial'))])),
           ])),
         ]),
       },
@@ -874,6 +923,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         WFInput: attachmentParam(variableAtt('BotMap')),
       },
     },
+    ...sharePicker(actionOutputAtt(U_SC, 'Dictionary Value'), actionOutputAtt(U_TARGET_ID, '目标SessionID')),
     {
       WFWorkflowActionIdentifier: 'is.workflow.actions.format.date',
       WFWorkflowActionParameters: {
@@ -881,7 +931,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         CustomOutputName: '时间戳',
         WFDate: varTokenStr('', { Type: 'CurrentDate' }),
         WFDateFormatStyle: 'Custom',
-        WFDateFormat: 'yyyyMMddHHmmss',
+        WFDateFormat: 'yyyyMMddHHmmssSSS',
       },
     },
     {
@@ -1179,7 +1229,11 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
       WFWorkflowActionParameters: {
         UUID: U_ARGS_JSON,
         CustomOutputName: '参数模板JSON',
-        WFTextActionText: varTokenStr('{"wait_ms":1000,"attachment_ids":[', actionOutputAtt(U_JOINED_ATTS, '附件ID序列'), ']}'),
+        WFTextActionText: multiTokenStr([
+          '{"wait_ms":1000,"idempotency_key":"ios-', actionOutputAtt(U_TS, '时间戳'),
+          '","asset_action":"', variableAtt('AssetAction'),
+          '","attachment_ids":[', actionOutputAtt(U_JOINED_ATTS, '附件ID序列'), ']}',
+        ]),
       },
     },
     {
@@ -1241,11 +1295,23 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         WFRequestVariable: attachmentParam(actionOutputAtt(U_RPC_JSON, '请求体')),
       },
     },
+    valueStep(98, actionOutputAtt(U_SEND_HTTP, '发送响应'), 'result'),
+    valueStep(99, actionOutputAtt(uid(98), 'Dictionary Value'), 'structuredContent'),
+    valueStep(100, actionOutputAtt(uid(99), 'Dictionary Value'), 'run_id'),
+    countStep(101, actionOutputAtt(uid(100), 'Dictionary Value')),
+    ...whenCount(18, 101, 0, '1',
+      step('notification', {
+        WFNotificationActionTitle: '没有收到发送确认',
+        WFNotificationActionBody: '请在桌面端核对外部对话、入口设置和授权。',
+        WFNotificationActionSound: false,
+      }),
+      step('exit'),
+    ),
     {
       WFWorkflowActionIdentifier: 'is.workflow.actions.notification',
       WFWorkflowActionParameters: {
         UUID: U_NOTIFY,
-        WFNotificationActionTitle: varTokenStr('已导入到 ', variableAtt('SelectedBotName')),
+        WFNotificationActionTitle: varTokenStr('已发送到', variableAtt('SelectedBotName')),
         WFNotificationActionBody: varTokenStr('会话 ios-', actionOutputAtt(U_TS, '时间戳')),
         WFNotificationActionSound: false,
       },

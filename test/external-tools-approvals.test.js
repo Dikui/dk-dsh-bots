@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { assetRows } from '../src/host/asset-share.js'
 import { createRuntime } from '../index.js'
 import { fakeContext } from './fake-ctx.js'
 import { install as installInbox } from '../src/host/inbox.js'
@@ -48,6 +49,76 @@ function makeBaseRuntime(home, ctx, stateOverrides = {}) {
   }))
   return createRuntime(ctx, { home, memory: false })
 }
+
+test('asset reproduction requires an explicit desktop decision before saving', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'ext-asset-'))
+  const services = {}
+  const ctx = fakeContext({ services })
+  ctx.provide = (name, service) => { services[name] = service; return () => { delete services[name] } }
+  t.after(async () => { await ctx.dispose(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) })
+  const rt = makeBaseRuntime(home, ctx, { rooms: {} })
+  let done = Promise.withResolvers()
+  let serial = 0
+  rt.createSession = async () => 'asset-' + ++serial
+  rt.kickScheduler = async ({ workId } = {}) => {
+    if (rt.coordDb.listWaits({ workId, kind: 'approval', status: 'resolved' }).length) done.resolve()
+  }
+  await rt.load()
+  const setting = { assetShare: { enabled: true, workerId: 'beta' } }
+  await assert.rejects(rt.updateBot('alpha', setting, 'gamma'), /Only the user/)
+  await assert.rejects(rt.updateBot('alpha', { assetShare: { enabled: true, workerId: 'main' } }), /internal reproduction/)
+  await rt.updateBot('alpha', setting)
+  const backend = services.dkBots
+  const view = await backend.getBot('alpha')
+  assert.equal(view.canReproduce, true)
+  assert.equal(view.assetShare, undefined)
+  const { threadId, sessionId } = await backend.ensureExternalThread({ botId: 'alpha', callerId: 'alice' })
+  const { rootWorkId } = await backend.sendExternalMessage({
+    threadId, botId: 'alpha', callerId: 'alice', runId: 'share', text: '[示例](https://example.org/demo(v1))', assetAction: 'reproduce',
+  })
+  await done.promise
+  const db = rt.coordDb
+  const [child] = db.listWorks({ rootWorkId, botId: 'beta' })
+  assert.equal(child.originKind, 'external')
+  const plan = { op: 'create', patch: { lifecycle: 'active', source: 'https://example.org/demo(v1)' } }
+  const execute = (sid, args, name = 'asset_plan') => {
+    const exec = { name, arguments: args, agent: { id: sid, session: { id: sid } } }
+    const value = name === 'asset_receipt' ? { id: 'asset_1' }
+      : { op: 'create', after: { id: 'asset_1', name: 'Demo', lifecycle: 'active' } }
+    const chain = ctx.listeners.get('tools/execute').reduceRight(
+      (next, listener) => () => listener(exec, next), async () => ({ value }))
+    return chain()
+  }
+  await assert.rejects(execute(sessionId, plan), /未授权入库/)
+  await assert.rejects(execute(child.sessionId, plan), /未授权入库/)
+  db.settleWork({ workId: child.workId, outcome: 'done', summary: '复现通过\n示例运行成功', force: true })
+  assert.ok(db.evaluateExternalRootTransition(rootWorkId, { replyText: '复现通过', ackThroughSeq: 200 }).settled)
+  const [row] = assetRows(db, db.getWork(rootWorkId))
+  assert.equal(row.name, plan.patch.source)
+  assert.equal(row.stage, 'passed')
+  assert.equal(row.canDecide, true)
+  await assert.rejects(execute(sessionId, plan), /未授权入库/)
+  const send = (runId, text, options) => backend.sendExternalMessage({
+    threadId, botId: 'alpha', callerId: 'alice', runId, text, ...options,
+  })
+  done = Promise.withResolvers()
+  const next = await send('next', 'https://example.org/next', { assetAction: 'reproduce' })
+  await done.promise
+  const [second] = db.listWorks({ rootWorkId: next.rootWorkId, botId: 'beta' })
+  db.settleWork({ workId: second.workId, outcome: 'done', summary: '复现通过', force: true })
+  assert.ok(db.evaluateExternalRootTransition(next.rootWorkId, { replyText: '复现通过', ackThroughSeq: 200 }).settled)
+  const save = runId => send(runId, '入库', { answeredBy: 'desktop', assetDecision: { choice: 'save', waitId: row.waitId } })
+  const failed = await save('no-plan')
+  assert.ok(db.evaluateExternalRootTransition(failed.rootWorkId, { replyText: '无法获取链接', ackThroughSeq: 200 }).settled)
+  const saved = await save('save')
+  await assert.rejects(execute(sessionId, { ...plan, patch: { ...plan.patch, source: 'https://example.org/other' } }), /原始链接/)
+  await execute(sessionId, plan)
+  const stages = () => assetRows(db, db.getWork(saved.rootWorkId)).map(item => item.stage)
+  assert.deepEqual(stages(), ['submitted', 'passed'])
+  await execute(sessionId, {}, 'asset_receipt')
+  assert.deepEqual(stages(), ['saved', 'passed'])
+  assert.equal(db.listWorks({ rootWorkId: saved.rootWorkId, botId: 'beta' }).length, 0)
+})
 
 test('roster enforces externalAccess invariants, duplicateBot resets flag, serial lock prevents stale overwrite, and gate closes before cancel', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'ext-roster-'))

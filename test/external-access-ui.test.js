@@ -672,6 +672,17 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
     assert.equal(getSwitch(extSettings, 'Allow external access (parallel sessions)').props.disabled, false)
     assert.equal(getSwitch(extSettings, 'Allow external access (parallel sessions)').props['aria-checked'], true)
     assert.ok(textOf(extSettings).includes('not installed or not running'))
+    assert.equal(getSwitch(extSettings, 'Offer “Reproduce”').props.disabled, true)
+    const saved = []
+    const shareSettings = render(React.createElement(mod.BotSettingsForm, {
+      bot: { ...baseRoster.bots[1], assetShare: { enabled: true, workerId: '' } },
+      roster: { ...baseRoster, bots: [...baseRoster.bots, { id: 'worker', name: 'Worker' }] },
+      actions: { updateBot: async (id, patch) => saved.push({ id, patch }) }, run: p => p,
+    }))
+    const picker = findAll(shareSettings, n => n.type === 'select' && n.props['aria-label'] === 'Reproduction Bot')[0]
+    assert.deepEqual(picker.children.map(item => item.props.value), ['', 'worker'])
+    picker.props.onChange({ target: { value: 'worker' } })
+    assert.deepEqual(saved, [{ id: 'b1', patch: { assetShare: { enabled: true, workerId: 'worker' } } }])
     const manageLink = findAll(extSettings, n => n.type === 'button' && textOf(n).includes('Manage external access'))[0]
     assert.ok(manageLink)
     manageLink.props.onClick()

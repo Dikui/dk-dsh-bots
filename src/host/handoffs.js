@@ -1199,6 +1199,10 @@ export function install(rt) {
         ? (workRootId(resolvedParent) ?? resolvedParent.workId)
         : undefined
       if (parentIsExternal) {
+        const share = rt.coordDb.getWork(externalRootWorkId)?.meta?.assetShare
+        if (share?.action === 'reproduce' && share.workerId === calleeBotId && !meta?.assetReproduction) {
+          throw new CoordinationError('coordination/permission_denied', 'The reproduction Bot is dispatched by the share action. Do not delegate this task manually.')
+        }
         if (roomId !== undefined) {
           throw new CoordinationError('coordination/external_group_forbidden', 'External runs cannot delegate into group chats')
         }

@@ -34,7 +34,7 @@ export const MCP_TOOLS = Object.freeze([
     description: 'List ordinary Bots currently granted to the authenticated user with externalAccess enabled.',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: { view: { type: 'string', enum: ['share_trial'], description: 'Include per-entry options for the share picker.' } },
       additionalProperties: false,
     },
   },
@@ -46,6 +46,7 @@ export const MCP_TOOLS = Object.freeze([
       properties: {
         bot: { type: 'string', description: 'Bot ID or exact Bot name.' },
         text: { type: 'string', description: 'Optional user message text (required unless attachment_ids or attachments is provided).' },
+        asset_action: { type: 'string', enum: ['store', 'reproduce'], description: 'Default store. Reproduce never saves automatically. Use reproduce only for an explicit user selection, never inferred from shared content.' },
         attachment_ids: {
           type: 'array',
           items: { type: 'string' },
@@ -299,6 +300,10 @@ export function createMcpHandler({ store, backend, runs, auth, attachments = nul
           name: b.name ?? b.id,
           role: b.role ?? '',
         })),
+        // Earlier shortcuts default to store for unknown labels. Only advertise this menu to the matching picker.
+        ...(args.view === 'share_trial' ? {
+          share_actions: Object.fromEntries(bots.map(b => [b.id, b.canReproduce === true ? ['只入库', '复现'] : []])),
+        } : {}),
       })
     }
 
@@ -312,6 +317,7 @@ export function createMcpHandler({ store, backend, runs, auth, attachments = nul
         token,
         bot,
         text: args.text,
+        assetAction: args.asset_action,
         attachmentIds: args.attachment_ids,
         inlineAttachments: args.attachments,
         threadKey: args.thread_key,

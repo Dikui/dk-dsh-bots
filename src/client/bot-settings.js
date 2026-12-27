@@ -159,6 +159,30 @@ export function AvatarEditor({ bot, room, actions, run, onClose, leaving = false
     }) : null)
 }
 
+function AssetShareCard({ bot, roster, save, readOnly }) {
+  const workers = (roster.bots ?? []).filter(other => other.id !== bot.id && !isMainOf(roster, other.id) && !other.externalAccess && !other.blocked)
+  const enabled = bot.assetShare?.enabled === true
+  const workerId = workers.find(other => other.id === bot.assetShare?.workerId)?.id ?? ''
+  return h(Card, { title: t('Share actions') },
+    h(SwitchRow, {
+      settingId: 'asset-share',
+      label: t('Offer “Reproduce”'),
+      hint: !workers.length ? t('Set up an internal Bot first. Shares only save assets for now.') : t('Choose for each share. Saving only is the default.'),
+      on: enabled,
+      disabled: readOnly || (!enabled && !workers.length),
+      onChange: on => save({ assetShare: { enabled: on, workerId } }),
+    }),
+    enabled && h(Row, {
+      label: t('Reproduction Bot'),
+      hint: !workerId ? t('Select an internal Bot to enable reproduction.') : t('Reproduce without saving. Decide whether to save after reviewing the report.'),
+    }, h('select', {
+      className: 'bt-select', value: workerId, disabled: readOnly || !workers.length,
+      'aria-label': t('Reproduction Bot'),
+      onChange: event => save({ assetShare: { enabled, workerId: event.target.value } }),
+    }, h('option', { value: '' }, t('Not assigned')),
+    ...workers.map(other => h('option', { key: other.id, value: other.id }, other.name)))))
+}
+
 function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
   const enabled = !isMainBot && bot.externalAccess === true
   const canQuery = enabled && typeof actions?.edgeAdminStatus === 'function'
@@ -382,6 +406,7 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
           onChange: on => run(actions.setMain(bot.id, on)),
         })),
     h(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
+    !isMainBot && bot.externalAccess === true && h(AssetShareCard, { bot, roster, save, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : h(Card, { title: t('Sidebar') },
       h(SwitchRow, { label: t('Pin'), on: bot.pinned === true, disabled: readOnly, onChange: pinned => run(actions.setFlags(bot.id, { pinned })) }),
@@ -405,6 +430,7 @@ export const BOT_SETTINGS_CSS = `
 .bt-bs-sub{font-size:13px;line-height:18px;color:var(--bt-ink-2)}
 .bt-bs .bt-avedit{left:-4px;transform:none;width:min(304px,100cqi,calc(100vw - 32px))}
 .bt-bs-row{min-height:48px}
+.bt-bs [data-setting="asset-share"]+.bt-bs-row{border-top:0;padding-top:8px}
 label.bt-bs-row{cursor:text}
 .bt-bs-row>.bt-set-copy{flex:1 1 auto;min-width:0}
 .bt-bs-label{font-size:13px;line-height:18px;font-weight:500}

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installSide } from './side.js'
+import { assetDecisionFor, assetRows } from './asset-share.js'
 import { partsRoutes, questionReply, viewReply } from './parts.js'
 import { threadCurrentOfPart, threadOfPart, foregroundAddress } from './threads.js'
 import { validateViewAnswer } from '../deep-view/core.js'
@@ -960,6 +961,7 @@ export function install(rt) {
         threadKey: entry.threadKey ?? '',
         sessionId: entry.sessionId ?? null,
         ...(uniqueSegs.length > 0 ? { segmentSessionIds: uniqueSegs } : {}),
+        ...(work?.meta?.assetShare ? { assetIntakes: assetRows(existingCoord(), work) } : {}),
         rootWorkId: entry.rootWorkId ?? null,
         createdAt: entry.createdAt ?? 0,
         updatedAt: Math.max(entry.updatedAt ?? 0, work?.updatedAt ?? 0),
@@ -1832,6 +1834,12 @@ export function install(rt) {
           }
           throw Object.assign(new Error('This external conversation is already running.'), { code: 'bot/stale', status: 409 })
         }
+        if (body.assetDecision?.choice === 'skip') {
+          if (imageIds.length || fileIds.length) throw invalid('Unexpected attachments')
+          assetDecisionFor(db, entry, body.assetDecision)
+          await rt.save()
+          return { ok: true, threadId, skipped: true }
+        }
         const ownerId = stagedUploads.resolveOwner(meta)
         stagedUploads.sweep(Date.now())
         const images = imageIds.map((id) => {
@@ -1896,6 +1904,7 @@ export function install(rt) {
               result = await rt.edgeAdminController.sendThreadMessage({
                 threadId: entry.threadId,
                 text,
+                ...(body.assetDecision !== undefined ? { assetDecision: body.assetDecision } : {}),
                 attachments: descriptors,
                 answeredBy: 'desktop',
               })
@@ -1928,6 +1937,7 @@ export function install(rt) {
                 callerId: entry.callerId,
                 requestId,
                 text,
+                ...(body.assetDecision !== undefined ? { assetDecision: body.assetDecision } : {}),
                 attachments: descriptors,
                 answeredBy: 'desktop',
                 mode: 'queue',
