@@ -189,8 +189,8 @@ export function canSignShortcut() {
   return process.platform === 'darwin' && existsSync('/usr/bin/shortcuts')
 }
 
-export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
-  const { publicBaseUrl: baseUrl } = normalizeConnectBaseUrl(publicBaseUrl)
+export function buildZeroTokenShortcutWorkflow({ publicBaseUrl, generic = false } = {}) {
+  const baseUrl = generic ? '' : normalizeConnectBaseUrl(publicBaseUrl).publicBaseUrl
 
   const U_BASE = uid(1)
   const U_SHARED = uid(2)
@@ -295,16 +295,45 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
   const G_UPLOAD_CHK = gid(14)
 
   const baseAtt = actionOutputAtt(U_BASE, '服务地址')
+  // Public imports must never read the desktop export's token or another gateway's token.
+  const tokenPath = generic
+    ? varTokenStr('dk-bots-', actionOutputAtt(uid(108), '服务标识'), '.txt')
+    : 'dk-bots-token.txt'
 
   const actions = [
     {
       WFWorkflowActionIdentifier: 'is.workflow.actions.gettext',
       WFWorkflowActionParameters: {
-        UUID: U_BASE,
-        CustomOutputName: '服务地址',
+        UUID: generic ? uid(106) : U_BASE,
+        CustomOutputName: generic ? '网关地址' : '服务地址',
         WFTextActionText: baseUrl,
       },
     },
+    ...(generic ? [
+      // Keep the HTTPS base, dropping a trailing slash or the MCP endpoint suffix.
+      step('text.match', {
+        UUID: uid(109), CustomOutputName: '地址匹配',
+        WFMatchTextPattern: '^https://(?:[a-zA-Z0-9.-]+|\\[[a-fA-F0-9:]+\\])(?::[0-9]{1,5})?(?:/(?!mcp/*$)[a-zA-Z0-9._~-]+)*(?=(?:/mcp)?/*$)',
+        WFMatchTextCaseSensitive: true,
+        text: varTokenStr('', actionOutputAtt(uid(106), '网关地址')),
+      }),
+      countStep(107, actionOutputAtt(uid(109), '地址匹配')),
+      ...whenCount(19, 107, 0, '1',
+        step('notification', {
+          WFNotificationActionTitle: '请设置 DK Bots 网关地址',
+          WFNotificationActionBody: '编辑快捷指令，在第一项「文本」中填写管理员提供的 HTTPS 地址。',
+        }),
+        step('exit'),
+      ),
+      step('gettext', {
+        UUID: U_BASE, CustomOutputName: '服务地址',
+        WFTextActionText: varTokenStr('', actionOutputAtt(uid(109), '地址匹配')),
+      }),
+      step('hash', {
+        UUID: uid(108), CustomOutputName: '服务标识',
+        WFHashType: 'SHA256', WFInput: attachmentParam(baseAtt),
+      }),
+    ] : []),
     {
       WFWorkflowActionIdentifier: 'is.workflow.actions.documentpicker.open',
       WFWorkflowActionParameters: {
@@ -312,7 +341,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         WFFileErrorIfNotFound: false,
         WFGetFolderContents: false,
         WFFile: SHORTCUTS_DIR_PARAM,
-        WFGetFilePath: 'dk-bots-token.txt',
+        WFGetFilePath: tokenPath,
       },
     },
     {
@@ -430,7 +459,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         WFInput: attachmentParam(actionOutputAtt(U_DIRECT_TXT, 'Text')),
         WFFolder: SHORTCUTS_DIR_PARAM,
         WFAskWhereToSave: false,
-        WFFileDestinationPath: 'dk-bots-token.txt',
+        WFFileDestinationPath: tokenPath,
         WFSaveFileOverwrite: true,
       },
     },
@@ -596,7 +625,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         WFInput: attachmentParam(actionOutputAtt(U_POLL_TOK_TXT, 'Text')),
         WFFolder: SHORTCUTS_DIR_PARAM,
         WFAskWhereToSave: false,
-        WFFileDestinationPath: 'dk-bots-token.txt',
+        WFFileDestinationPath: tokenPath,
         WFSaveFileOverwrite: true,
       },
     },
@@ -771,7 +800,9 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
       WFWorkflowActionParameters: {
         UUID: U_ZERO_NOTIFY,
         WFNotificationActionTitle: '导入DKBot：暂无可用入口',
-        WFNotificationActionBody: '请检查网络、授权，或删除 iCloud/Shortcuts/dk-bots-token.txt 后重新配对',
+        WFNotificationActionBody: generic
+          ? '请核对网关地址、网络和管理员分配的 Bot 权限。'
+          : '请检查网络、授权，或删除 iCloud/Shortcuts/dk-bots-token.txt 后重新配对',
         WFNotificationActionSound: false,
       },
     },
@@ -1355,7 +1386,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         ActionIndex: 0,
         Category: 'Parameter',
         ParameterKey: 'WFTextActionText',
-        Text: 'DKBot 服务公网地址（默认无需修改）：',
+        Text: generic ? '请输入管理员提供的 DK Bots 网关地址（以 https:// 开头）' : 'DKBot 服务公网地址（默认无需修改）：',
       },
     ],
     WFWorkflowActions: actions,
@@ -1412,16 +1443,16 @@ export function toShortcutPlistXml(workflow) {
   return xml
 }
 
-export function buildShortcutFile({ publicBaseUrl, sign = true } = {}) {
-  const { publicBaseUrl: baseUrl } = normalizeConnectBaseUrl(publicBaseUrl)
-  const workflow = buildZeroTokenShortcutWorkflow({ publicBaseUrl: baseUrl })
+export function buildShortcutFile({ publicBaseUrl, generic = false, sign = true } = {}) {
+  const workflow = buildZeroTokenShortcutWorkflow({ publicBaseUrl, generic })
+  const baseUrl = generic ? null : normalizeConnectBaseUrl(publicBaseUrl).publicBaseUrl
   const xml = toShortcutPlistXml(workflow)
   const actionCount = workflow.WFWorkflowActions.length
 
   if (!sign) {
     return {
       signed: false,
-      filename: '导入DKBot-unsigned.shortcut',
+      filename: generic ? 'DK-Bots-unsigned.shortcut' : '导入DKBot-unsigned.shortcut',
       publicBaseUrl: baseUrl,
       actionCount,
       bytes: Buffer.from(xml, 'utf8'),
@@ -1461,7 +1492,7 @@ export function buildShortcutFile({ publicBaseUrl, sign = true } = {}) {
     }
     return {
       signed: true,
-      filename: '导入DKBot.shortcut',
+      filename: generic ? 'DK-Bots.shortcut' : '导入DKBot.shortcut',
       publicBaseUrl: baseUrl,
       actionCount,
       bytes,

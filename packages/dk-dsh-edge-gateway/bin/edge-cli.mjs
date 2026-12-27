@@ -109,7 +109,7 @@ Commands:
   request list
   request approve --id <reqId> --bot <botId[,botId2]> [--user <id>] [--name <name>] [--rate <n>] [--daily <n>] [--concurrent <n>]
   request deny --id <reqId> [--reason <text>]
-  shortcut --out <path> [--url <https://...>] [--unsigned]
+  shortcut --out <path> [--generic | --url <https://...>] [--unsigned]
   connect-info --user <userId> [--url <https://...>] [--lang <zh|en>] [--format <json|prompt|skill>]`)
 }
 
@@ -183,11 +183,17 @@ async function main() {
 
   if (group === 'shortcut') {
     const outPath = resolve(required(flags, 'out'))
-    const diskCfg = readGatewayConfig(configPath)
-    const publicBaseUrl = flags.url !== undefined
-      ? (validateHttpsPublicBaseUrl(flags.url === true ? '' : String(flags.url)) || 'https://bot.example.com')
-      : (diskCfg.publicBaseUrl ?? 'https://bot.example.com')
-    const built = buildShortcutFile({ publicBaseUrl, sign: flags.unsigned !== true })
+    const generic = flags.generic === true
+    if (flags.generic !== undefined && (!generic || flags.url !== undefined)) {
+      throw new Error('Use --generic without a value or --url.')
+    }
+    let publicBaseUrl
+    if (!generic) {
+      publicBaseUrl = flags.url !== undefined
+        ? validateHttpsPublicBaseUrl(flags.url === true ? '' : String(flags.url))
+        : readGatewayConfig(configPath).publicBaseUrl
+    }
+    const built = buildShortcutFile({ publicBaseUrl, generic, sign: flags.unsigned !== true })
     writeFileSync(outPath, built.bytes, { mode: 0o600 })
     print(JSON.stringify({
       ok: true,

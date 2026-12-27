@@ -8,6 +8,16 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 开发前请阅读 [DK Bots 开发边界](AGENTS.md)，判断需求应通过 Bot 配置、团队能力、独立扩展还是核心代码实现。
 
+## iPhone 快捷指令
+
+**[下载 DK Bots 通用版快捷指令](https://github.com/Dikui/dk-dsh-bots/raw/refs/heads/main/shortcuts/DK-Bots.shortcut)**
+
+1. 用 iPhone 的 Safari 下载文件，在「文件 → 下载项」打开 `DK-Bots.shortcut`，按提示添加快捷指令。
+2. 填写管理员提供的 HTTPS 网关地址。若跳过这一步，可在「快捷指令」中编辑 DK-Bots 的第一项「文本」。
+3. 在 Safari、照片或「文件」中选择「分享 → DK-Bots」。首次连接时输入用户名，按提示完成配对，再选择有权访问的 Bot。
+
+通用版按网关地址单独保存凭证。从桌面导出版切换过来需要重新配对。管理员可查看[网关配置与授权说明](docs/edge-mobile-guide.md)。
+
 ## 团队能力集
 
 在 **Bots → 设置 → 工具 → 能力** 中按名称或来源查找 DSH 提供、Bots 内置和团队自定义的能力。展开可分配项即可选择 Bot，也可在单个 Bot 的设置中选择。DSH 插件信息仅供查看；这里的分配与暂停只影响 Bots，不会安装、卸载或停用宿主插件。

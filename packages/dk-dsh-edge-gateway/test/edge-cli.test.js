@@ -233,6 +233,17 @@ test('edge-cli manages enable/disable, users, tokens, grants, threads, connect-i
   const unknownActionIds = [...new Set(actionIds)].filter(id => !allowedActionIds.has(id))
   assert.deepEqual(unknownActionIds, [])
 
+  const genericOut = join(dir, 'generic.shortcut')
+  const generic = run('shortcut', '--generic', '--unsigned', '--out', genericOut)
+  const genericXml = readFileSync(genericOut, 'utf8')
+  assert.equal(generic.publicBaseUrl, null)
+  assert.doesNotMatch(genericXml, /bot\.example\.com|dk-bots-token\.txt|dke_live_/)
+  assert.match(genericXml, /请输入管理员提供的 DK Bots 网关地址/)
+  assert.ok(genericXml.indexOf('is.workflow.actions.hash') > 0 &&
+    genericXml.indexOf('is.workflow.actions.hash') < genericXml.indexOf('WFGetFilePath'))
+  assert.equal(genericXml.match(/dk-bots-\uFFFC\.txt/g)?.length, 3)
+  assert.throws(() => runRaw('shortcut', '--generic', '--url', 'https://bot.example.com', '--out', genericOut))
+
   if (process.platform === 'darwin' && existsSync('/usr/bin/shortcuts')) {
     const signedOut = join(dir, '导入DKBot.shortcut')
     const signedRes = run('shortcut', '--out', signedOut, '--url', 'https://bot.example.com')
