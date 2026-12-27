@@ -197,13 +197,16 @@ test('goal state opened for one group does not open another group after a move',
   assert.equal(find(elsewhere, 'bt-goal-input'), null)
 })
 
-test('a group without a goal renders today\'s pill with no island', () => {
-  const roster = team()
-  roster.roomsById.r1.goal = undefined
-  const node = renderHeader(roster)
-  assert.equal(find(node, 'bt-island'), null)
-  assert.ok(find(node, 'bt-pill'))
-  assert.equal(find(node, 'bt-goal-pod'), null)
+test('idle bot and group headers keep the details button in a compact island', () => {
+  for (const sessionId of ['a', 'r1']) {
+    let opened
+    const node = renderHeader(team(), {}, {}, { toggleDetails: id => { opened = id } }, sessionId)
+    const island = find(node, 'bt-island')
+    assert.equal(island.props['data-compact'], true)
+    assert.equal(find(island, 'bt-goal-pod'), null)
+    find(island, 'bt-pill').props.onClick()
+    assert.equal(opened, sessionId)
+  }
 })
 
 test('an active goal wraps the pill in the island: title, count and the stage bar', () => {

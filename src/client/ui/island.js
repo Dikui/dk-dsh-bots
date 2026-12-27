@@ -223,9 +223,8 @@ export function DynamicIsland({
   const visiblePods = pods.filter(entry => entry && entry.node !== null && entry.node !== undefined)
   const hasPods = visiblePods.length > 0
   const anyOpen = expanded || visiblePods.some(entry => entry.open === true)
-  const compact = (hoverReveal && hasPods && !anyOpen && !hovered)
-    || (Boolean(topAction) && !hasPods && !anyOpen)
-  const resolvedMorphKey = compact ? `compact:${morphKey}` : morphKey
+  const compact = !anyOpen && (!hasPods || (hoverReveal && !hovered))
+  const resolvedMorphKey = compact ? `compact:${Boolean(topAction)}:${morphKey}` : morphKey
   useMorph(island, resolvedMorphKey, { width: true, curve: anyOpen ? SPRING_SHAPE : SPRING_SLIDE })
 
   useEffect(() => () => { if (leaveTimer.current) clearTimeout(leaveTimer.current) }, [])

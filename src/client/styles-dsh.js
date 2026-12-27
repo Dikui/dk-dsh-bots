@@ -104,7 +104,6 @@ header[class*="_header"]:has(.bt-head){position:absolute!important;top:0;left:0;
 header[class*="_header"]:has(.bt-head)::before{content:"";position:absolute;inset:0 0 auto;height:calc(56px + env(safe-area-inset-top,0px));background:linear-gradient(to bottom,var(--bt-main) 48px,transparent);pointer-events:none;z-index:-1}
 header[class*="_header"]:has(.bt-head)>[class*="_headerLeading"]{position:absolute;left:12px;top:10px;z-index:1;pointer-events:auto}
 header[class*="_header"] .bt-head{flex:1 1 auto;width:100%}
-body:has(>.bt-leftcol[data-left=open]) header .bt-head:has(>button.bt-pill){justify-content:flex-start;padding-inline:16px;box-sizing:border-box}
 /* The phone host already insets the root vertically. Its floating buttons
    need a seat in the same row, not a second top inset. */
 :root[data-dsh-app-layout="drawer"] header[class*="_header"]:has(.bt-head){padding-left:max(0px,calc(var(--dsh-app-lead,0px) - var(--bt-chat-left,0px)))!important}

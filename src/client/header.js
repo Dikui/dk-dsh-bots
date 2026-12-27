@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { approvalDisplayBotId, interactionApprovalOf, isApprovalDrawnInAny, isRootExternalThreadApproval } from './approval-match.js'
 import { ExternalThreadsIslandChip, ExternalThreadsIslandPanel } from './external-threads-viewer.js'
 import { currentPart, latestMemoryChange } from './text.js'
-import { ArrowUpIcon, ChevronRightIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
+import { ArrowUpIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotAvatar, RoomAvatar } from './mark.js'
 import { ActivityIndicator } from './activity-row.js'
 import { clockLabel, EarlierParts, newDividerIn, openingTurn, unseenSince } from './cells.js'
@@ -527,7 +527,6 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     } : null,
   ].filter(Boolean)
   const extraOpen = todoOpen || learningOpen || memberWorkOpen || extThreadsOpen
-  const showIsland = showGoal || showApprovals || extraPods.length > 0 || hasExternalThreads
   // Once the last approval is answered, reset approvalOpen so future approvals
   // appear as a compact bar rather than popping straight into a 560px panel.
   useEffect(() => {
@@ -540,15 +539,14 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     document.body.dataset.btGoal = podRows > 1 ? '2' : ''
     return () => { delete document.body.dataset.btGoal }
   }, [podRows])
-  const avatarSize = showIsland ? 24 : 30
   const pill = h('button', {
     type: 'button', className: 'bt-pill', 'data-panel-opener': '', 'aria-expanded': away ? undefined : detailsOpen, 'data-memory': memoryNotice ? 'updated' : undefined,
     'aria-label': away ? t('Back to chat') : memoryNotice ? t('Memory updated. Open {name}\'s memory', { name: roster.byId[changed]?.name ?? name }) : t('View conversation details'),
     title: away ? name : bot?.role || undefined,
     onClick: () => (away ? selectView('chat') : memoryNotice ? actions.openMemory(changed) : actions.toggleDetails(sessionId)),
   },
-    bot ? h(BotAvatar, { bot, size: avatarSize, state: botMarkState, badge: false })
-      : room ? h(RoomAvatar, { room, roster, size: avatarSize }) : null,
+    bot ? h(BotAvatar, { bot, size: 24, state: botMarkState, badge: false })
+      : room ? h(RoomAvatar, { room, roster, size: 24 }) : null,
     goalShown
       ? h('span', { className: 'bt-pill-swap' },
         h('span', { className: 'bt-pill-goal' }, h('span', { className: 'bt-pill-ico', 'aria-hidden': true }, h(GoalIcon)), h('span', { className: 'bt-pill-title' }, view.title)),
@@ -556,7 +554,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       : h('span', { className: 'bt-pill-name' }, away ? t('Back to chat') : name || title || t('New chat')),
     goalShown && view?.number !== undefined ? h('span', { className: 'bt-pill-count' }, `${view.number}/${view.count}`) : null,
     h(MemoryNotice, { shown: memoryNotice }),
-    h('span', { className: 'bt-pill-go', 'aria-hidden': true }, showIsland ? h(GoArrow) : h(ChevronRightIcon)))
+    h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))
   const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, roster, readOnly: Boolean(roster.readOnly) }) : null
   const extThreadsChip = hasExternalThreads
     ? h(ExternalThreadsIslandChip, {
@@ -568,9 +566,12 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
       })
     : null
   const headRef = useRef(null)
-  const pillOrIsland = showIsland ? h(GoalIsland, { room, goal, view, open: goalOpen, composing: goalCompose, approvalPod, approvalOpen, approvalsCount: approvals.length, topAction: extThreadsChip, extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill }) : pill
   return h('div', { ref: headRef, className: 'bt-head' },
-    pillOrIsland,
+    h(GoalIsland, {
+      room, goal, view: showGoal ? view : null, open: showGoal && goalOpen, composing: showGoal && goalCompose,
+      approvalPod, approvalOpen, approvalsCount: approvals.length, topAction: extThreadsChip,
+      extraPods, extraOpen, onCloseExtra: () => setOpenExtraPod(null), roomWork, roster, actions, pill,
+    }),
     cleanHistory ? h(InlineCleanHistory, { key: `clean-history:${sessionId}`, sessionId, headRef, roster, actions, useUi, onMountedChange: setCleanHistoryMounted }) : null,
     h('span', { className: 'bt-sr', role: 'status' }, memoryNotice ? t('Memory updated') : ''),
     room !== undefined && !away

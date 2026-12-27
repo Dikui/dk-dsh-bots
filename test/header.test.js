@@ -51,6 +51,7 @@ const header = (actions, navigation = {}) => HeaderPill({
   actions,
   ...navigation,
 })
+const headerButton = (actions, navigation) => header(actions, navigation).children[0].props.pill
 const sideButton = (node) => {
   if (node === null || typeof node !== 'object') return null
   if (node.props?.['data-bt-right-sidebar'] !== undefined) return node
@@ -77,7 +78,7 @@ test('a Bot in another Conversation View can return to chat without changing its
     selectView: view => { state.view = view },
   }
   const actions = { toggleDetails: () => { details += 1 } }
-  const pill = header(actions, navigation).children[0]
+  const pill = headerButton(actions, navigation)
   assert.equal(pill.props['aria-label'], 'Back to chat')
   assert.equal(pill.props['aria-expanded'], undefined)
   assert.equal(pill.props.title, 'Chief')
@@ -85,7 +86,7 @@ test('a Bot in another Conversation View can return to chat without changing its
   assert.equal(state.view, 'chat')
   assert.equal(state.draft, 'Keep this draft')
   assert.equal(details, 0)
-  const restored = header(actions, navigation).children[0]
+  const restored = headerButton(actions, navigation)
   assert.equal(restored.props['aria-label'], 'View conversation details')
   restored.props.onClick()
   assert.equal(details, 1)
@@ -94,10 +95,10 @@ test('a Bot in another Conversation View can return to chat without changing its
 test('a missing View or navigation face keeps the ordinary Bot header', () => {
   const views = [{ id: 'chat' }, { id: 'trajectory' }]
   for (const view of [null, 'chat', 'uninstalled-plugin']) {
-    const pill = header({}, { useStore: hook({ view }), useConversationViews: hook(views), selectView() {} }).children[0]
+    const pill = headerButton({}, { useStore: hook({ view }), useConversationViews: hook(views), selectView() {} })
     assert.equal(pill.props['aria-label'], 'View conversation details')
   }
-  assert.equal(header({}).children[0].props['aria-label'], 'View conversation details')
+  assert.equal(headerButton({}).props['aria-label'], 'View conversation details')
 })
 
 test('stock DSH inlines clean-part history in the chat panel instead of mounting a button beside the header pill', () => {

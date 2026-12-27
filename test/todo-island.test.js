@@ -159,10 +159,11 @@ test('HeaderPill mounts active Bot DM todos inside DynamicIsland and expands/col
   assert.equal(expandedIsland.props['data-open'], true, 'DynamicIsland enters expanded state')
   assert.equal(findAll(tree, n => n.type === 'li').length, 3, 'renders all 3 todo items inside IslandPanel')
 
-  // Completing all todos hides DynamicIsland and falls back to plain HeaderPill.
+  // Completing all todos returns the island to its compact title.
   const doneProps = { ...props, todos: todos.map(item => ({ ...item, status: 'completed' })) }
   tree = expand({ type: HeaderPill, props: doneProps, children: [] })
-  assert.equal(findAll(tree, isIslandRoot).length, 0)
+  assert.equal(findAll(tree, isIslandRoot)[0].props['data-compact'], true)
+  assert.equal(findAll(tree, n => n.props?.['data-todo-island'] !== undefined).length, 0)
 })
 
 test('HeaderPill falls back to session projection todos when no explicit todos prop is passed', () => {
