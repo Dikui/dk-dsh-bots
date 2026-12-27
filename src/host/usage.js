@@ -827,7 +827,7 @@ export function install(rt) {
     let beforeSeq
     for (let reached = false; !reached;) {
       if (disposed || book !== ledger) return
-      const page = await ctx.sessionController.page({
+      const page = await ctx.sessionController.events({
         address,
         throughSeq: through,
         ...(beforeSeq === undefined ? {} : { beforeSeq }),
@@ -1388,7 +1388,7 @@ export function install(rt) {
   const scheduleTurnSync = (sessionId) => {
     if (disposed || rt.readOnly?.() !== undefined || typeof sessionId !== 'string' || sessionId === '') return
     const hasReader = typeof optionalService('sessionQuery')?.observeSession === 'function'
-      || (typeof ctx.sessionController?.projections === 'function' && typeof ctx.sessionController?.page === 'function')
+      || (typeof ctx.sessionController?.projections === 'function' && typeof ctx.sessionController?.events === 'function')
     if (!hasReader) return
     if (unreadable.has(sessionId)) return
     if (turnSyncing.has(sessionId)) {

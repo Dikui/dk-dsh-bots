@@ -26,6 +26,17 @@ const matchesIdempotency = (source, key) => {
   return source.idempotencyKey === key || source.rpcId === key || source.exchangeId === key
 }
 
+const matchesPartResume = (source, key, workId, claimToken, continuationToken) => (
+  source?.resume === true
+  && (continuationToken === undefined
+    ? source.kind === SOURCE_KIND
+    : source.kind === REPLY_KIND && source.coordDirectContinuation === true
+      && !!continuationToken && source.coordContinuationToken === continuationToken)
+  && !!key && source.idempotencyKey === key && source.coordDeliveryKey === key
+  && !!workId && source.coordWorkId === workId
+  && !!claimToken && source.coordClaimToken === claimToken
+)
+
 const isNotFoundSessionError = (error) => (
   error?.code === 'session/not-found'
   || error?.code === 'SESSION_QUERY_SESSION_NOT_FOUND'
@@ -89,6 +100,12 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
   let openTools = new Map()
   let explicitInterruptedTools = []
   let boundTurnSummary
+  let consumedSource
+  let pendingResume
+  let interruptedResume
+  const resumesBlockedTurn = source => boundTurnSummary?.turnEndKind === 'blocked'
+    && boundTurnSummary.error === undefined && boundTurnSummary.interruptedTools.length === 0
+    && matchesPartResume(source, wantedKey, consumedSource?.coordWorkId, consumedSource?.coordClaimToken, consumedSource?.coordContinuationToken)
 
   const collectInterruptedTools = () => [...explicitInterruptedTools, ...openTools.values()]
 
@@ -151,6 +168,8 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
     const ownEvent = index >= inheritedCount
 
     if (event.type === 'session/end-seed' && event.data?.inherited === true) {
+      pendingResume = undefined
+      interruptedResume = undefined
       queues.note.length = 0
       continue
     }
@@ -169,6 +188,15 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
         // Check `removed` before `inserted` so an in-place `inbox.replace` with the same key ends as `queued`.
         for (const msg of removed) {
           if (matchesIdempotency(msg?.source, wantedKey) || (matchedMessageId !== undefined && msg?.id === matchedMessageId)) {
+            // DSH restores a claim interrupted before step/start, even though
+            // the original delivery in the preceding part was already consumed.
+            if (targetName !== 'note' && resumesBlockedTurn(msg?.source)) {
+              if (event.data?.outcome === undefined && currentTurn !== undefined) pendingResume = msg
+              else if (!inserted.some(item => item.id === msg.id)) {
+                if (pendingResume?.id === msg.id) pendingResume = undefined
+                if (interruptedResume?.id === msg.id) interruptedResume = undefined
+              }
+            }
             matchedMessageId ??= msg.id
             if (!consumed) {
               if (event.data?.outcome === 'canceled' || event.data?.outcome === 'cancelled') {
@@ -202,6 +230,7 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
 
     if (!ownEvent) continue
 
+    if (event.type === 'step/start') pendingResume = undefined
     if (event.type === 'turn/start') {
       currentTurn = event.data?.turn
       currentTurnStartSeq = event.seq
@@ -219,6 +248,9 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
     if (event.type === 'user/message') {
       const src = event.data?.source
       if (wantedKey !== undefined && matchesIdempotency(src, wantedKey)) {
+        // A resumed turn can still be running when the host restarts again.
+        if (resumesBlockedTurn(src)) boundTurnSummary = undefined
+        consumedSource = src
         consumed = true
         state = 'running'
         if (currentTurn !== undefined) targetTurn = currentTurn
@@ -249,6 +281,8 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
     }
 
     if (event.type === 'turn/end') {
+      interruptedResume = event.data?.reason?.kind === 'interrupted' ? pendingResume : undefined
+      pendingResume = undefined
       if (targetTurn !== undefined && currentTurn === targetTurn) {
         finalizeBoundTurn(event.data?.reason, event.seq)
       }
@@ -256,6 +290,23 @@ export function inspectDeliveryStatusFromEvents(events, query, options = {}) {
     }
   }
 
+  // A mid-turn part switch parks a continuation and rejects the old step.
+  // Only the final inbox counts: wake may remove and reinsert it many times.
+  if (boundTurnSummary?.turnEndKind === 'blocked') {
+    const pending = liveInbox
+      ? [liveInbox.nextStep, liveInbox.nextTurn]
+      : [queues['next-step'], queues['next-turn'], [interruptedResume]]
+    for (const bucket of pending) {
+      const resume = bucket?.find(msg => resumesBlockedTurn(msg?.source))
+      if (resume) {
+        return {
+          status: 'queued', consumed: true, partResume: true,
+          messageId: resume.id, idempotencyKey: wantedKey,
+          toolCalls: boundTurnSummary.toolCalls, interruptedTools: [],
+        }
+      }
+    }
+  }
   if (boundTurnSummary !== undefined) return boundTurnSummary
 
   if (currentTurn !== undefined && (targetTurn === currentTurn || wantedTurn === currentTurn)) {
@@ -1658,6 +1709,15 @@ export function install(rt) {
     isSessionSamePartStalled(s) || rt.isSwitchingPart?.(s) === true
   )
 
+  // Startup may reconcile before the parts service drains a persisted switch.
+  // Only one of those paths should remove and re-send the parked message.
+  const switchOwnsResume = (sessionId) => {
+    if (isSessionDispatchBlockedBySwitch(sessionId)) return true
+    const owner = rt.state?.switching?.[sessionId]
+    return !!owner && !owner.archiveOnly && !owner.orphanOnly && !owner.woken
+      && !owner.contentBlocked && !owner.missing && !!rt.heldBack
+  }
+
   const collectBusySessions = () => {
     const busy = new Set()
     for (const sid of [...activeClaims.keys()]) {
@@ -1671,8 +1731,9 @@ export function install(rt) {
 
   // Startup reconciliation and the part retry can run in either order. Reattach
   // the parked original before forwarding, including when the successor refuses again.
-  function restoreHeldPartClaim(sessionId, source) {
-    if (source?.kind !== SOURCE_KIND || !source.coordWorkId || !source.idempotencyKey
+  function restoreHeldPartClaim(sessionId, source, target) {
+    const direct = source?.kind === REPLY_KIND && source.coordDirectContinuation === true
+    if ((!direct && source?.kind !== SOURCE_KIND) || !source.coordWorkId || !source.idempotencyKey
       || activeWorkClaims.has(source.coordWorkId)) return
     const coordDb = typeof rt.existingCoordDb === 'function' ? rt.existingCoordDb() : rt.coordDb
     if (isStopped(coordDb)) return
@@ -1680,7 +1741,11 @@ export function install(rt) {
     if (work?.status !== 'running' || work.activeDeliveryKey !== source.idempotencyKey
       || work.claimToken !== source.coordClaimToken || work.activeDeliveryKey !== source.coordDeliveryKey
       || pruneStaleActiveClaim(sessionId) !== undefined) return
-    activeClaims.set(sessionId, claimFromWork(work))
+    const claim = claimFromWork(work)
+    if (sessionId === target && work.sessionId && work.sessionId !== sessionId) return
+    if (direct && (!claim.continuationToken || claim.continuationToken !== source.coordContinuationToken
+      || (work.sessionId && work.sessionId !== sessionId && work.sessionId !== target))) return
+    activeClaims.set(sessionId, claim)
     activeWorkClaims.set(work.workId, sessionId)
   }
 
@@ -1691,16 +1756,20 @@ export function install(rt) {
     const source = message.source
     const direct = source?.kind === REPLY_KIND && source.coordDirectContinuation === true
     if ((!direct && source?.kind !== SOURCE_KIND) || !source.coordWorkId || !source.idempotencyKey) return
-    if (heldSessionId !== undefined) restoreHeldPartClaim(heldSessionId, source)
+    if (heldSessionId !== undefined) restoreHeldPartClaim(heldSessionId, source, target)
     const from = activeWorkClaims.get(source.coordWorkId)
-    if (from === undefined || from === target) return
+    if (from === undefined || (heldSessionId === target && from !== target)) return
     const claim = activeClaims.get(from)
     if (claim?.workId !== source.coordWorkId || claim.deliveryKey !== source.idempotencyKey) return
     if (!matchesActiveRetryDelivery(source, claim) || (direct && claim.continuationToken !== source.coordContinuationToken)) return
-    if (pruneStaleActiveClaim(target) !== undefined) {
+    // A same-part retry also needs one admission after the original card
+    // answer retired its pending row. Bind only this exact resumed message.
+    if (from === target && (!direct || !claim.continuationToken || source.resume !== true)) return
+    if (from !== target && pruneStaleActiveClaim(target) !== undefined) {
       throw new Error(`Cannot hand on delivery to part ${target} while it is handling another delivery`)
     }
     const move = (oldId, newId) => {
+      if (oldId === newId) return
       activeClaims.delete(oldId)
       activeClaims.set(newId, claim)
       activeWorkClaims.set(claim.workId, newId)
@@ -2451,7 +2520,9 @@ export function install(rt) {
     const isCoordMessage = message => message?.source?.coordDirectContinuation === true
       && typeof message?.source?.coordWorkId === 'string'
       && message.source.coordWorkId !== ''
-    const isCoordRetryMessage = message => message?.source?.retried === true
+    // A parked part resume can outlive a stopped task or a replacement claim.
+    const isCoordRetryMessage = message => (message?.source?.retried === true
+      || (message?.source?.kind === SOURCE_KIND && message.source.resume === true))
       && typeof message?.source?.coordWorkId === 'string'
       && message.source.coordWorkId !== ''
       && typeof message?.source?.coordClaimToken === 'string'
@@ -5072,6 +5143,11 @@ export function install(rt) {
     }
     seedAdoptedLiveTurnEvidence(sessionId, work.activeDeliveryKey, deliveryStatus, work.activeTurn)
 
+    // Keep ownership, but leave the wake to the switch or its explicit Retry.
+    if (deliveryStatus?.partResume && switchOwnsResume(sessionId)) {
+      return { adopted: true, woken: false }
+    }
+
     if (deliveryStatus?.status !== 'queued') {
       markWorkDeliveredPairs(work, claimRecord.throughSeq, sessionId, { consumesInbox: claimRecord.consumesInbox })
       return { adopted: true, woken: false }
@@ -5109,8 +5185,14 @@ export function install(rt) {
         return { adopted: true, woken: false }
       }
 
-      const nextStepHit = (agent.inbox?.nextStep ?? []).find(m => matchesIdempotency(m?.source, key))
-      const nextTurnHit = nextStepHit ? undefined : (agent.inbox?.nextTurn ?? []).find(m => matchesIdempotency(m?.source, key))
+      if (deliveryStatus?.partResume && switchOwnsResume(sessionId)) {
+        return { adopted: true, woken: false }
+      }
+      const matchesParked = m => deliveryStatus?.partResume
+        ? matchesPartResume(m?.source, key, work.workId, work.claimToken, claimRecord.continuationToken)
+        : matchesIdempotency(m?.source, key)
+      const nextStepHit = (agent.inbox?.nextStep ?? []).find(matchesParked)
+      const nextTurnHit = nextStepHit ? undefined : (agent.inbox?.nextTurn ?? []).find(matchesParked)
       const parked = nextStepHit ?? nextTurnHit
       const target = nextStepHit ? 'next-step' : 'next-turn'
 
@@ -5124,7 +5206,12 @@ export function install(rt) {
           return { adopted: false, woken: false }
         }
         const msg = createUserMessage({ content: parked.content, source: parked.source })
-        agent.inbox?.remove?.(parked.id)
+        if (claimRecord.continuationToken && (deliveryStatus?.partResume || msg.source?.handoff)
+          && matchesPartResume(msg.source, key, work.workId, work.claimToken, claimRecord.continuationToken)) {
+          claimRecord.transferredMessageId = msg.id
+        }
+        if (deliveryStatus?.partResume && rt.removeInboxMessageForMove) rt.removeInboxMessageForMove(agent, parked)
+        else agent.inbox?.remove?.(parked.id)
         if (target === 'next-step' && typeof agent.steer === 'function') agent.steer(msg)
         else agent.followup(msg)
         wakeEnqueued = true

@@ -1575,12 +1575,16 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
     id: 's1',
     status: 'idle',
     session: { id: 's1', seq: 0, header: { cwd: teamDir }, requestHeader: () => ({ config: {} }), deriveMessages: () => [] },
-    inbox: { nextStep: [], nextTurn: [], remove() {}, prepend() {} },
+    inbox: {
+      nextStep: [], nextTurn: [],
+      remove(id) { this.nextTurn = this.nextTurn.filter(m => m.id !== id) },
+      prepend(target, msg) { this.nextTurn.unshift(msg) },
+    },
     whenIdle: async () => {},
     runMaintenance: async fn => fn(AbortSignal.timeout(5_000)),
     followup: msg => forwarded.push(msg),
     inject: msg => forwarded.push(msg),
-    send: () => {},
+    send: msg => forwarded.push(msg),
   }
 
   ctx = fakeContext()
@@ -1614,7 +1618,10 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
 
   // Simulate an in-flight mid-turn step 2 joining the active switch job -> promotes job.resume = true.
   const entry = rt.liveOf('s1')
-  entry.info = { kind: SOURCE_KIND, form: 'relay', role: 'ask', exchangeId: 'ex-join-fail', senderName: 'Peer' }
+  entry.info = {
+    kind: SOURCE_KIND, form: 'relay', role: 'ask', exchangeId: 'ex-join-fail', senderName: 'Peer',
+    coordWorkId: 'work', coordDeliveryKey: 'key', idempotencyKey: 'key', coordClaimToken: 'claim',
+  }
   entry.joined = ['ex-joined-1']
   const preStep = ctx.listeners.get('agent/pre-step').find(fn => /joinSwitch/.test(String(fn)))
   assert.ok(preStep, 'parts agent/pre-step listener must exist')
@@ -1626,11 +1633,16 @@ test('joinSwitch-promoted mid-turn job restores PAUSE_NOTE and routing metadata 
   }, async () => ({ kind: 'enter', messages: [] }))
   assert.equal(decision.kind, 'reject')
 
+  const [parked] = s1.inbox.nextTurn
+  assert.equal(parked?.source?.resume, true, 'resume must be durable before DSH can log blocked')
+  assert.equal(parked.source.coordClaimToken, 'claim')
+
   // Fail create() so !job.moved: .finally() must check job.resume (not stale closure resume) and restore PAUSE_NOTE.
   failCreate(new Error('disk full'))
   await switchPromise
   assert.equal(await waitFor(() => forwarded.length > 0), true, 'failed promoted switch must forward PAUSE_NOTE back to session')
   const pause = forwarded.find(m => (m.content?.[0]?.text ?? '').includes('DK Bots paused your turn for a context check'))
+  assert.deepEqual(forwarded.map(msg => msg.id), [parked.id])
   assert.ok(pause, 'PAUSE_NOTE must be forwarded for joinSwitch-promoted job')
   assert.equal(pause.source?.exchangeId, 'ex-join-fail')
   assert.deepEqual(pause.source?.joined, ['ex-joined-1'])

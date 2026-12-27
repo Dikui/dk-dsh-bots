@@ -9,8 +9,9 @@ import { install as installCoordDb } from '../src/host/coordination-db.js'
 import { install as installStore } from '../src/host/store.js'
 import { install as installAdapter, inspectDeliveryStatusFromEvents, createPersistedSessionFileProbe } from '../src/host/dsh-adapter.js'
 import { install as installResume } from '../src/host/resume.js'
+import { install as installParts } from '../src/host/parts.js'
 import { install as installDelivery } from '../src/host/delivery.js'
-import { SOURCE_KIND } from '../src/host/constants.js'
+import { REPLY_KIND, SOURCE_KIND } from '../src/host/constants.js'
 
 const tempDirs = []
 function makeHome() {
@@ -868,6 +869,98 @@ describe('W2-A dsh-adapter + delivery + resume', () => {
     }
     assert.equal(db.getForegroundWork('chat').meta?.directTurn, undefined)
     ctx.dispose()
+  })
+
+  it('keeps a consumed task through a stalled part switch and resumes only the parked continuation', () =>
+    verifyPartResume(false))
+
+  it('recovers a card answer across interruption between inbox claim and step start', () =>
+    verifyPartResume(true))
+
+  async function verifyPartResume(card) {
+    const events = []
+    const agent = makeFakeAgent('part')
+    agent.send = (msg, target, wake) => { if (wake) agent.followup(msg) }
+    const ctx = makeFakeCtx({ sessionEvents: new Map([['part', events]]) })
+    const bot = { id: 'dev', sessionId: 'part' }
+    const rt = {
+      ctx, home: makeHome(), config: {}, state: { bots: { dev: bot }, rooms: {}, switching: card ? {} : { part: { botId: 'dev', stalled: true } } },
+      save: async () => {}, botOf: () => bot, chatOf: () => 'part',
+      pastOwners: new Map(), chatOwners: new Map(), groupOwners: new Map(), roomOwners: new Map(),
+      load: async () => {}, readOnly: () => undefined, warn: () => {}, resolveAgent: async () => agent,
+    }
+    installCoordDb(rt)
+    installAdapter(rt)
+    installResume(rt)
+    installParts(rt)
+    const db = rt.coordDb
+    const { work } = db.createWork({ kind: 'task', botId: 'dev', sessionId: 'part' })
+    const { workId } = work
+    const idempotencyKey = card ? 'coord-direct:answer' : 'delivery'
+    const replyId = 'card-1'
+    if (!card) db.receiveMessage({ workId, kind: 'request', bodyPreview: 'original request', wake: true })
+    const { claimToken: token, claimedInboxSeq } = card
+      ? db.claimDirectContinuation({ workId, sessionId: 'part', idempotencyKey, continuationToken: replyId, owner: 'user-card-reply' })
+      : db.claimReady({ workId })
+    if (!card) {
+      db.beginDeliveryAttempt({ workId, claimToken: token, throughSeq: claimedInboxSeq, sessionId: 'part', idempotencyKey })
+    }
+    const source = {
+      kind: card ? REPLY_KIND : SOURCE_KIND, coordWorkId: workId, coordClaimToken: token,
+      coordDeliveryKey: idempotencyKey, idempotencyKey,
+      ...(card ? { coordDirectContinuation: true, coordContinuationToken: replyId } : {}),
+    }
+    const resume = { id: 'paused', source: { ...source, resume: true }, content: [{ type: 'text', text: 'continue from here' }] }
+    agent.inbox.nextTurn.push(resume)
+    const park = { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, inserted: [resume] } }
+    events.push(
+      { type: 'turn/start', data: { turn: 5 } },
+      { type: 'user/message', data: { source } },
+      { type: 'tool/call', data: { name: 'write', callId: 'write1' } },
+      { type: 'tool/result', data: { callId: 'write1' } },
+      park,
+      { type: 'turn/end', data: { reason: { kind: 'blocked' } } },
+      { type: 'turn/start', data: { turn: 6 } },
+      { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } },
+      ...(card ? [] : [park]),
+      { type: 'turn/end', data: { reason: { kind: card ? 'interrupted' : 'completed' } } },
+    )
+    await rt.adoptLiveWork()
+    assert.equal(db.getWork(workId).status, 'running')
+    assert.equal(db.getWork(workId).lastConsumedSeq, card ? 0 : 1)
+    if (!card) {
+      assert.equal(agent.followups.length, 0, 'retry is manual once the switch has stalled')
+      assert.equal((await rt.retryStalledPartSwitches({ botId: 'dev', sessionId: 'part' })).wokeSession, true)
+    }
+    assert.deepEqual(agent.followups.map(({ msg }) => msg.content), [resume.content])
+    assert.equal(agent.inbox.nextTurn.length, 0)
+    const [{ msg }] = agent.followups
+    const admit = (input = msg) => ctx.runHook('agent/pre-step', { agent, step: 1, messages: [input] }, () => ({ kind: 'enter', messages: [input] }))
+    if (card) {
+      const stale = { ...msg, source: { ...msg.source, coordContinuationToken: 'stale' } }
+      assert.deepEqual((await admit(stale)).messages, [])
+    }
+    assert.deepEqual((await admit()).messages, [msg])
+    rt.notifyTurnLifecycle({ type: 'turn/user-message', sessionId: 'part', turn: 7, source: resume.source })
+    rt.notifyTurnLifecycle({ type: 'turn/ended', sessionId: 'part', turn: 7, reasonKind: 'completed', text: 'finished' })
+    assert.equal(db.getWork(workId).status, 'done')
+    assert.deepEqual((await admit()).messages, [], 'a duplicate after settlement cannot run again')
+    ctx.dispose()
+  }
+
+  it('does not revive a different claim, a canceled resume, or a real model failure', () => {
+    const source = { kind: SOURCE_KIND, idempotencyKey: 'key', coordDeliveryKey: 'key', coordWorkId: 'task', coordClaimToken: 'claim' }
+    const inspect = (reason, override = {}, ...tail) => inspectDeliveryStatusFromEvents([
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'user/message', data: { source } },
+      { type: 'turn/end', data: { reason } },
+      { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, inserted: [{ id: 'resume', source: { ...source, resume: true, ...override } }] } },
+      ...tail,
+    ], { idempotencyKey: 'key' })
+    assert.equal(inspect({ kind: 'blocked' }, { coordClaimToken: 'stale' }).status, 'failed')
+    assert.equal(inspect({ kind: 'blocked' }, {}, { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount: 1, outcome: 'canceled' } }).status, 'failed')
+    const error = { code: 'TRANSPORT', message: 'stream interrupted' }
+    assert.deepEqual(inspect({ kind: 'error', error }).error, error)
   })
 
   it('B2a adoptLiveWork wakes parked queued delivery without duplicating and settles on turn/ended', async () => {

@@ -73,6 +73,19 @@ test('isolated usage refolds billed retries once, retaining metered calls and in
   assert.deepEqual(reads.sort(), ['b', 'current', 'past', workerId])
 })
 
+test('usage reads DSH 0.4 event pages without a local session query service', async t => {
+  const { rt, view } = fixture(t, { b: [] })
+  const get = rt.ctx.get
+  rt.ctx.get = name => name === 'sessionQuery' ? undefined : get(name)
+  rt.ctx.sessionController = {
+    projections: async () => ({ asOfSeq: 0 }),
+    events: async () => ({ records: [{ event: { ...message(17), seq: 0 } }], hasMore: false }),
+  }
+  const result = await view()
+  assert.equal(result.incomplete, false)
+  assert.equal(result.rows[0][4], 17)
+})
+
 test('usage reports repeated unreadable sessions until recovery', async t => {
   const logs = { b: null }
   const { rt, view } = fixture(t, logs)

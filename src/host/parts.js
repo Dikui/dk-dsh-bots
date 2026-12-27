@@ -3528,7 +3528,14 @@ export function install(rt) {
     active.sort((a, b) => rank(b) - rank(a))
     for (const message of silent) agent.send(message, 'next-step', false)
     for (let i = 0; i < active.length; i += 1) {
-      agent.send(active[i], inboxTargetOf(active[i]), i === 0)
+      const message = active[i]
+      const undo = message.source?.resume && message.source.coordWorkId
+        ? rt.movePartDeliveryClaim?.(message, agent.id, agent.id)
+        : undefined
+      try { agent.send(message, inboxTargetOf(message), i === 0) } catch (error) {
+        undo?.()
+        throw error
+      }
     }
     return active.length > 0
   }
@@ -4882,6 +4889,7 @@ export function install(rt) {
             }
           }
           for (const msg of entry.held) {
+            if (entry.owner.replacedPauseId && msg.id === entry.owner.replacedPauseId) continue
             const explicitTransfer = msg.source?.transferId
             const key = transferKeyOf(msg)
             const ex = msg.source?.exchangeId
@@ -5251,12 +5259,18 @@ export function install(rt) {
           }
           return
         }
+        const pauseMessage = job.resume && !findPause(agent, job) ? makePause(job) : undefined
         if (preCommitExhausted && rollbackTarget === agent.id) {
           // Repeated pre-commit rollover failures (e.g. createSession failing on an overflowed
           // part) must stop silently looping: keep parked input safe in the inbox without
           // re-waking the broken rollover loop, mark state.switching stalled, and surface
           // a user-visible recovery item.
           const toPark = job.carry.splice(0)
+          // The last attempt may itself have stopped a consumed task mid-turn.
+          // Park its continuation for Retry without waking the failed switch.
+          if (pauseMessage && job.info?.coordWorkId && !toPark.some(message => textOf(message.content) === PAUSE_NOTE)) {
+            toPark.unshift(pauseMessage)
+          }
           job.carriedIds.clear()
           try { restore(agent, toPark) } catch {}
           try { await ctx.sessions.flush(agent.session) } catch {}
@@ -5278,19 +5292,6 @@ export function install(rt) {
           if (job.roomId !== undefined) void rt.settleRoomReports?.(job.roomId).catch(error => rt.warn('ds-bot: settling reports after part switch failed: %s', error))
           return
         }
-        const noted = [...agent.inbox.nextStep, ...agent.inbox.nextTurn].some(message => textOf(message.content) === PAUSE_NOTE)
-        const pauseMessage = job.resume && !noted
-          ? createUserMessage({
-              content: [{ type: 'text', text: PAUSE_NOTE }],
-              source: {
-                ...carryOriginSource(job, job.info
-                  ? { ...job.info, ...(job.joined?.length ? { joined: job.joined } : {}) }
-                  : { kind: SOURCE_KIND, form: 'relay', role: 'resume', exchangeId: randomUUID(), senderName: 'DK Bots', ...(job.joined?.length ? { joined: job.joined } : {}) }),
-                resume: true,
-                transferId: randomUUID(),
-              },
-            })
-          : undefined
         if (rollbackTarget === agent.id) {
           // Handle same-part rollback in place: parked messages stay at the head of
           // agent.inbox and later queued prompts stay behind them without ever being
@@ -5786,6 +5787,8 @@ export function install(rt) {
           ...(job.resumeOrigin !== undefined ? { resumeOrigin: job.resumeOrigin } : {}),
         }
       }
+      // The handoff replaces only this backup, including after a restart.
+      if (handoffResume && job.pauseId) switching.replacedPauseId = job.pauseId
       switching.handoffPending = true
       switching.handoffMeta = {
         resume,
@@ -6277,6 +6280,7 @@ export function install(rt) {
         ? unreadRequestsForRuntimeLost(session, agent.id, job, { markOriginSent: true })
         : []
       const toForward = [...runtimeLostUnread, ...carry, ...held]
+        .filter(msg => !handoffResume || !job.pauseId || msg.id !== job.pauseId)
       if (job.toolHistoryRepair === true) {
         registerToolHistoryRecoveryMessages(freshId, toForward)
       }
@@ -6315,18 +6319,47 @@ export function install(rt) {
     }
   }
 
+  const findPause = (agent, job) => [...agent.inbox.nextStep, ...agent.inbox.nextTurn].find(message =>
+    textOf(message.content) === PAUSE_NOTE && (!job.info?.coordWorkId || (
+      message.source?.coordWorkId === job.info.coordWorkId
+      && message.source.coordClaimToken === job.info.coordClaimToken
+      && message.source.coordDeliveryKey === job.info.coordDeliveryKey
+      && message.source.coordContinuationToken === job.info.coordContinuationToken
+    )))
+
+  function makePause(job) {
+    const info = job.info ?? { kind: SOURCE_KIND, form: 'relay', role: 'resume', exchangeId: randomUUID(), senderName: 'DK Bots' }
+    return createUserMessage({
+      content: [{ type: 'text', text: PAUSE_NOTE }],
+      source: {
+        ...carryOriginSource(job, info),
+        ...(job.joined?.length ? { joined: job.joined } : {}),
+        resume: true,
+        transferId: randomUUID(),
+      },
+    })
+  }
+
   // Ends a step DS Bot takes over. Marks the live turn as switched so turns.js never
   // settles a hijacked turn as a real user/group/Bot completion. Before a turn's first
   // step an empty batch ends the turn as completed, where a reject ends it as blocked,
   // which other listeners read as a failure. Later in a turn an empty batch would run
   // another model step, and a turn carried through a steer cut keeps its reject, since
   // a completed turn reads as answered.
-  const takeOverStep = (agent, payload) => {
+  const takeOverStep = async (agent, payload) => {
     const entry = rt.live?.get(agent.id)
     if (entry !== undefined) entry.switched = true
-    return payload.step === 1 && entry?.carried !== true
-      ? { kind: 'enter', messages: [] }
-      : { kind: 'reject' }
+    if (payload.step === 1 && entry?.carried !== true) return { kind: 'enter', messages: [] }
+    const job = switches.get(agent.id)
+    // Persist the continuation before DSH records the blocked turn. A crash
+    // while writing the handoff must leave the original part recoverable.
+    if (job?.resume && !job.moved && !job.manualClean && !job.contentBlocked && job.info?.coordWorkId && job.info.coordClaimToken && !job.pauseId) {
+      const existing = findPause(agent, job)
+      const pause = existing ?? makePause(job)
+      job.pauseId = pause.id
+      if (!existing) await parkClaimedMessages(agent, [pause], job.carriedIds, job.carry)
+    }
+    return { kind: 'reject' }
   }
 
   // Durably parks claimed step messages back into the old part's inbox and flushes
