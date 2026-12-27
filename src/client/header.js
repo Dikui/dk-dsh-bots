@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { approvalDisplayBotId, interactionApprovalOf, isApprovalDrawnInAny, isRootExternalThreadApproval } from './approval-match.js'
 import { ExternalThreadsIslandChip, ExternalThreadsIslandPanel } from './external-threads-viewer.js'
 import { currentPart, latestMemoryChange } from './text.js'
-import { ArrowUpIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
+import { ArrowUpIcon, ChevronRightIcon, CloseIcon, ArrowDownIcon, GoalIcon, MemoryIcon, SearchIcon } from './icons.js'
 import { botPendingOf, dmMarkState, lastTurnFailed, latestTurnOf, useBotApprovals, useBotHandoff, BotAvatar, RoomAvatar } from './mark.js'
 import { ActivityIndicator } from './activity-row.js'
 import { clockLabel, EarlierParts, newDividerIn, openingTurn, unseenSince } from './cells.js'
@@ -194,7 +194,7 @@ function followsCleanPart(owner, parts, sessionId) {
   return index > 0 && owner.cleanParts.includes(parts[index - 1])
 }
 
-export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive, useWork, useCards, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, todos, dockOwnsForegroundApprovals = false, inlineCleanHistory = false }) {
+export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus, useSession, useActivity, useMemoryNews, useTurnClock, useUi, useLive, useWork, useCards, useBrowserHolds, useComputer, useStore, useConversationViews, useConnection, onReconnect, selectView, actions, todos, dockOwnsForegroundApprovals = false, inlineCleanHistory = false, activateHistory }) {
   const roster = useRoster(value => value)
   const selectedView = useStore?.(state => state.view)
   const away = useConversationViews?.(views => views.some(view => view.id === selectedView && view.id !== 'chat')) === true
@@ -211,9 +211,10 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const cleanHistory = inlineCleanHistory && !away && typeof actions.earlier === 'function'
     && (followsCleanPart(bot, bot?.parts, sessionId) || followsCleanPart(room, room?.ownParts, sessionId))
   const [cleanHistoryMounted, setCleanHistoryMounted] = useState(false)
-  useEffect(() => {
-    if (!cleanHistory) setCleanHistoryMounted(false)
-  }, [cleanHistory])
+  useLayoutEffect(() => {
+    if (cleanHistory) activateHistory?.(sessionId)
+    else setCleanHistoryMounted(false)
+  }, [cleanHistory, sessionId, activateHistory])
   // The opening separator has no turn before it, so the transcript column draws it,
   // unless the opening is unread or inline clean-part history is actually mounted above it.
   const opening = useTurnClock((state) => {
@@ -390,7 +391,7 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
   const changed = useNews(map => latestMemoryChange(map, memoryIds))
   // The composer placeholder is not localizable per Session, so DSH plugin CSS reads it from here.
   // Desktop mode sets the native textarea placeholder attribute directly and skips mutating `document.body.style`.
-  const placeholderText = name ? t('Message {name}', { name }) : t('Message')
+  const placeholderText = t('Message')
   useEffect(() => {
     if (typeof document === 'undefined' || document.documentElement?.hasAttribute?.('data-dsb-desktop')) return
     const style = document.body?.style
@@ -539,22 +540,23 @@ export function HeaderPill({ sessionId, useRoster, useSessions, useSessionStatus
     document.body.dataset.btGoal = podRows > 1 ? '2' : ''
     return () => { delete document.body.dataset.btGoal }
   }, [podRows])
+  const avatarSize = showIsland ? 24 : 30
   const pill = h('button', {
     type: 'button', className: 'bt-pill', 'data-panel-opener': '', 'aria-expanded': away ? undefined : detailsOpen, 'data-memory': memoryNotice ? 'updated' : undefined,
     'aria-label': away ? t('Back to chat') : memoryNotice ? t('Memory updated. Open {name}\'s memory', { name: roster.byId[changed]?.name ?? name }) : t('View conversation details'),
-    title: away ? name : undefined,
+    title: away ? name : bot?.role || undefined,
     onClick: () => (away ? selectView('chat') : memoryNotice ? actions.openMemory(changed) : actions.toggleDetails(sessionId)),
   },
-    bot ? h(BotAvatar, { bot, size: 24, state: botMarkState, badge: false })
-      : room ? h(RoomAvatar, { room, roster, size: 24 }) : null,
+    bot ? h(BotAvatar, { bot, size: avatarSize, state: botMarkState, badge: false })
+      : room ? h(RoomAvatar, { room, roster, size: avatarSize }) : null,
     goalShown
       ? h('span', { className: 'bt-pill-swap' },
         h('span', { className: 'bt-pill-goal' }, h('span', { className: 'bt-pill-ico', 'aria-hidden': true }, h(GoalIcon)), h('span', { className: 'bt-pill-title' }, view.title)),
         h('span', { className: 'bt-pill-name' }, name))
-      : h('span', { className: 'bt-pill-name' }, away ? t('Back to chat') : bot?.name ?? room?.name ?? (title || t('New chat'))),
+      : h('span', { className: 'bt-pill-name' }, away ? t('Back to chat') : name || title || t('New chat')),
     goalShown && view?.number !== undefined ? h('span', { className: 'bt-pill-count' }, `${view.number}/${view.count}`) : null,
     h(MemoryNotice, { shown: memoryNotice }),
-    h('span', { className: 'bt-pill-go', 'aria-hidden': true }, h(GoArrow)))
+    h('span', { className: 'bt-pill-go', 'aria-hidden': true }, showIsland ? h(GoArrow) : h(ChevronRightIcon)))
   const approvalPod = showApprovals ? h(ApprovalIslandPod, { approvals, open: approvalOpen, room, targetId: approvalTargetId, actions, roster, readOnly: Boolean(roster.readOnly) }) : null
   const extThreadsChip = hasExternalThreads
     ? h(ExternalThreadsIslandChip, {

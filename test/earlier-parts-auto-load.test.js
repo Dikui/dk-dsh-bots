@@ -56,6 +56,7 @@ const react = {
     return [cell.value, (next) => { cell.value = typeof next === 'function' ? next(cell.value) : next }]
   },
   useRef: initial => slot(() => ({ current: initial })),
+  useId: () => 'earlier-tip',
   useEffect: registerEffect,
   useLayoutEffect: registerEffect,
   useMemo: (make, deps) => {
@@ -90,6 +91,7 @@ class FakeIO {
 
 const moduleObj = { exports: {} }
 const sandbox = {
+  window: {},
   module: moduleObj,
   exports: moduleObj.exports,
   require: (id) => {

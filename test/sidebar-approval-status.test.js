@@ -174,7 +174,7 @@ test('only a visible completion sets the Bot row unread dot', () => {
     assert.ok(row)
     return {
       dot: walk(row, node => node.props?.className === 'bt-unread').length === 1,
-      preview: textOf(walk(row, node => classes(node).includes('bt-row-preview'))[0]),
+      preview: row.props['aria-description'] ?? '',
     }
   }
   assert.deepEqual(rowState([hidden]), { dot: false, preview: '' })
@@ -350,18 +350,45 @@ test('a Bot running a new turn while a non-blocking learning proposal waits keep
   assert.equal(walk(row, node => classes(node).includes('bt-unread-wait')).length, 1)
 })
 
+test('a long task title keeps the approval tool visible without exposing the command', () => {
+  const bot = { id: 'coder', name: 'Coder', createdAt: 1 }
+  const approval = { botId: bot.id, taskId: 't1', taskTitle: '长'.repeat(90), tool: 'write_file', text: 'command-body' }
+  const tree = renderSidebar({ bots: [bot], rosterExtra: waiting(['approval', 'a1', approval]), wide: false })
+  const [row] = walk(tree, node => node.props?.['data-bot-id'] === bot.id)
+  const detail = 'write_file · ' + '长'.repeat(80) + '…'
+  assert.equal(row.props.title, 'Coder\nWaiting for your approval\n' + detail)
+  assert.equal(row.props['aria-description'], detail)
+})
+
+test('a background access proposal keeps its own duration ahead of older deferred work', () => {
+  const bot = { id: 'coder', name: 'Coder', createdAt: 1 }
+  const proposal = { id: 'p1', botId: bot.id, taskId: 't1', kind: 'access', status: 'pending', createdAt: START - 5.5 * 60_000 }
+  const rosterExtra = {
+    configProposals: { coder: [proposal] },
+    ...waiting(
+      ['question', 'q1', { botId: bot.id, taskId: 't2', at: START - 10 * 60_000, text: 'Other task' }],
+      ['config', proposal.id, { botId: bot.id, taskId: proposal.taskId, at: proposal.createdAt }],
+    ),
+  }
+  const row = wide => walk(renderSidebar({ bots: [bot], rosterExtra, wide }), node => node.props?.['data-bot-id'] === bot.id)[0]
+  assert.equal(textOf(walk(row(true), node => classes(node).includes('bt-row-time'))), '5m')
+  assert.equal(row(false).props.title, 'Coder\nWaiting for your approval · 5m')
+})
+
 test('a running Bot paused on a tool approval shows "Waiting for your approval", never "On it…"', () => {
   const bot = { id: 'coder', name: 'Coder', createdAt: 1 }
   const tree = renderSidebar({
     bots: [bot],
     activity: { coder: 'alert' },
     statusMap: new Map([['coder', { running: true }]]),
-    rosterExtra: waiting(['approval', 'a1', { botId: 'coder', sessionId: 'coder', tool: 'bash' }]),
+    rosterExtra: waiting(['approval', 'a1', { botId: 'coder', sessionId: 'coder', tool: 'bash', text: 'echo command-body' }]),
   })
   const [row] = walk(tree, node => node.props?.['data-bot-id'] === 'coder')
   assert.equal(walk(row, node => classes(node).includes('bt-badge-alert')).length, 1)
   const [preview] = walk(row, node => classes(node).includes('bt-row-preview-wait'))
   assert.equal(textOf(preview), 'Waiting for your approval')
+  assert.equal(row.props.title, 'Coder\nWaiting for your approval\nbash')
+  assert.equal(row.props['aria-description'], 'bash')
 
   // Unanswerable approvals are not the user's (the inbox leaves them out), so nothing marks
   // the Bot, Room, or collapsed Section, even when host activityView() reports 'alert'.
@@ -860,7 +887,7 @@ test('an idle Bot row says whom it waits for to hand back, whatever its avatar s
   const [time] = walk(line, node => classes(node).includes('bt-row-time'))
   assert.match(textOf(time), /^5m$/)
   assert.match(idle.props['aria-label'], /Waiting for Coder and Launch to hand back/)
-  assert.equal(idle.props['data-status'], 'Waiting for Coder and Launch to hand back · 5m')
+  assert.equal(idle.props.title, 'Lead\nWaiting for Coder and Launch to hand back · 5m')
 
   // Waits without their own time show no duration.
   const untimed = rowOf({ work: { waiting: { lead: { ...waitingFor.lead, waits: waitingFor.lead.waits.map(({ at, ...wait }) => wait) } }, rooms: {}, approvals: [] } })
@@ -874,10 +901,10 @@ test('an idle Bot row says whom it waits for to hand back, whatever its avatar s
   assert.equal(textOf(walk(lineOf(away), node => classes(node).includes('bt-row-time'))), '2m')
 })
 
-test('an approval line keeps its duration apart from the cut text, and the rail title carries every status line', () => {
+test('a pending question keeps its prompt in the tooltip and its duration on the status line', () => {
   const lead = { id: 'lead', name: 'Lead', createdAt: 1 }
   const coder = { id: 'coder', name: 'Coder', createdAt: 2 }
-  const rosterExtra = waiting(['question', 'q1', { botId: 'lead', at: START - 65.5 * 60_000 }])
+  const rosterExtra = waiting(['question', 'q1', { botId: 'lead', text: 'Which **report**\nshould I use?', at: START - 65.5 * 60_000 }])
   const work = { waiting: { lead: { bots: ['coder'], rooms: [], for: [], waits: [{ id: 'w1', to: 'coder', name: 'Coder' }] } }, rooms: {}, approvals: [] }
   const [row] = walk(renderSidebar({ bots: [lead, coder], rosterExtra, work }), node => node.props?.['data-bot-id'] === 'lead' && classes(node).includes('bt-row'))
   const [line] = walk(row, node => classes(node).includes('bt-row-preview-wait'))
@@ -885,29 +912,20 @@ test('an approval line keeps its duration apart from the cut text, and the rail 
   assert.equal(textOf(walk(line, node => classes(node).includes('bt-row-time'))), '1h 5m')
 
   const [rail] = walk(renderSidebar({ bots: [lead, coder], rosterExtra, work, wide: false }), node => node.props?.['data-bot-id'] === 'lead' && classes(node).includes('bt-row'))
-  assert.equal(rail.props.title, 'Lead\nWaiting for your answer · 1h 5m\nWaiting for Coder to hand back')
-
-  // A cut name on the wide list shows the name and the same status lines.
-  const status = row.props['data-status']
-  const fake = {
-    title: '', removed: false,
-    getAttribute: name => (name === 'data-status' ? status : null),
-    querySelector: () => ({ textContent: 'Lead', scrollWidth: 200, clientWidth: 80 }),
-    removeAttribute() { this.removed = true },
-  }
-  row.props.onMouseEnter({ currentTarget: fake })
-  assert.equal(fake.title, 'Lead\nWaiting for your answer · 1h 5m\nWaiting for Coder to hand back')
+  assert.equal(rail.props.title, 'Lead\nWaiting for your answer · 1h 5m\nWhich report should I use?\nWaiting for Coder to hand back')
+  assert.equal(row.props['aria-description'], 'Which report should I use?')
+  assert.equal(row.props.title, rail.props.title)
 })
 
-test('a Bot row shows its role beside the name and in the accessible label, and a Bot without a role shows neither', () => {
+test('an idle Bot keeps its role in the accessible label without a second line', () => {
   const rowOf = bot => walk(renderSidebar({ bots: [bot] }), node => node.props?.['data-bot-id'] === bot.id && classes(node).includes('bt-row'))[0]
-  const tagsOf = row => walk(row, node => classes(node).includes('bt-tag'))
+  const previewsOf = row => walk(row, node => classes(node).includes('bt-row-preview'))
 
   const withRole = rowOf({ id: 'writer', name: 'Writer', role: 'Researcher', createdAt: 1 })
-  assert.deepEqual(tagsOf(withRole).map(textOf), ['Researcher'])
+  assert.deepEqual(previewsOf(withRole), [])
   assert.equal(withRole.props['aria-label'], 'Writer, Researcher')
 
   const without = rowOf({ id: 'writer', name: 'Writer', createdAt: 1 })
-  assert.deepEqual(tagsOf(without), [])
+  assert.deepEqual(previewsOf(without), [])
   assert.equal(without.props['aria-label'], 'Writer', 'an unset role leaves the label as it was')
 })

@@ -300,6 +300,8 @@ test('HeaderPill + InlineCleanHistory real DOM lifecycle: isolates centers, trac
   const flush = async () => {
     await act(async () => { await delay(25) })
   }
+  const historySessions = []
+  const activateHistory = sessionId => historySessions.push(sessionId)
   const renderSession = async (sessionId) => {
     await act(async () => {
       root.render(h(RealHeaderPill, {
@@ -315,6 +317,7 @@ test('HeaderPill + InlineCleanHistory real DOM lifecycle: isolates centers, trac
         useLive: hook({}),
         actions,
         inlineCleanHistory: true,
+        activateHistory,
       }))
     })
   }
@@ -431,6 +434,7 @@ test('HeaderPill + InlineCleanHistory real DOM lifecycle: isolates centers, trac
   // 6. Switching to another session without clean parts unmounts inline history and restores `--bt-first-sep`.
   await renderSession('other-bot')
   await flush()
+  assert.deepEqual(historySessions, ['p2', 'p3', 'p4'], 'only the sessions following clean parts activate the history view')
   assert.equal(replacementCenter.querySelector('[data-bt-clean-earlier]'), null)
   assert.notEqual(document.body.style.getPropertyValue('--bt-first-sep'), '')
 

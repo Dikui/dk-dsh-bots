@@ -7,13 +7,15 @@ import { botOwnedSessionIds, hasBotRelatedAncestor, isBotRelatedSession, isMainO
 import { currentPart, previewOf } from './text.js'
 import { activityTime, reorderIdList } from '../shared/conversation-order.js'
 import { orderedTeamEntries } from './sidebar-order.js'
-import { PlusIcon, SearchIcon, SidebarIcon, ClockIcon, GearIcon, PinMarkIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
+import { PlusIcon, SearchIcon, SidebarIcon, ClockIcon, GearIcon, GlobeIcon, PinMarkIcon, SwitchIcon, SignOutIcon, SlidersIcon, ChevronRightIcon, DotsIcon, FolderIcon } from './icons.js'
 import { MAIN_LOOK } from './characters.js'
 import { botState, lastTurnFailed, latestTurnOf, BotMark, BotAvatar, RoomAvatar } from './mark.js'
 export { botPendingOf } from './mark.js'
 import { resumeLiveMarks, suspendLiveMarks } from './avatar/live.js'
 import { reducedMotion } from './activity-row.js'
 import { Shimmer, workPhrase } from './cells.js'
+import { HoverTip, createHoverGroup } from './ui/hover.js'
+import { plainMarkdownText } from '../shared/text-count.js'
 import { SPRING_GLIDE, SPRING_POP, SPRING_SLIDE, SPRING_TAP, liveSprings, stepMenuFocus, useAutoHideScrollbar, useViewport, viewBottom } from './motion.js'
 import { hostText, t } from './i18n.js'
 import { clientErrors } from './diagnostics.js'
@@ -45,18 +47,33 @@ function useMarkedUnread(id, active, marked, actions) {
 
 const PinMark = () => h('span', { className: 'bt-pin', 'aria-hidden': true }, h(PinMarkIcon))
 
-// The rail shows a row's name only on hover; the wide list does so when the name is
-// cut, which only the laid-out row can tell, so it is measured as the pointer enters.
-// A Bot row keeps its status lines on data-status, for the title to carry them too.
-const nameIfCut = (event) => {
+const sidebarTips = createHoverGroup()
+const sideTip = (label, child, side = 'bottom') => h(HoverTip, { label, side, group: sidebarTips }, child)
+
+const previewText = text => plainMarkdownText(text).replace(/\s+/g, ' ').trim().replace(/^(.{80}).+$/u, '$1…')
+
+// A question carries the prompt in text. For approvals that field can contain
+// the full command, so only show the task and tool names outside the inbox.
+function waitDetail(item) {
+  if (item?.kind === 'question' || item?.kind === 'view') return previewText(item.text)
+  if (item?.kind === 'approval') return [item.tool, previewText(item.taskTitle)].filter(Boolean).join(' · ')
+  return ''
+}
+
+const showClippedName = (event) => {
   const row = event.currentTarget
   const name = row.querySelector('.bt-row-title')
-  const role = name?.parentElement?.querySelector('.bt-row-role')
-  const status = row.getAttribute('data-status')
-  const roleCut = role && (role.scrollWidth > role.clientWidth || role.parentElement.scrollHeight > role.parentElement.clientHeight)
-  if (name && (name.scrollWidth > name.clientWidth || roleCut)) {
-    row.title = [name.textContent, role?.textContent, status].filter(Boolean).join('\n')
-  } else row.removeAttribute('title')
+  if (name && name.scrollWidth > name.clientWidth) row.title = name.textContent
+  else row.removeAttribute('title')
+}
+
+// Let React replace a resolved prompt even when the pointer stays on the row.
+// Only a name without any other details needs a layout check on hover.
+function rowTooltip(wide, name, ...lines) {
+  const details = lines.filter(Boolean)
+  return wide && !details.length
+    ? { onMouseEnter: showClippedName }
+    : { title: [name, ...details].join('\n') }
 }
 
 const useFalse = () => false
@@ -148,7 +165,8 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   const id = bot.id
   const part = currentPart(bot)
   const livePreview = useSessions(list => previewOf(list, part, roster.exchangeTurns[part]))
-  const preview = livePreview || roster.botTails?.[id]?.preview
+  const latest = livePreview || roster.botTails?.[id]?.preview
+  const preview = useMemo(() => previewText(latest), [latest])
   const completionUnread = useBotCompletions(unread => unread[part] === true)
   const running = useSessionStatus(map => map.get(part)?.running === true)
   const active = useSessionRetainInfo(part, info => (info?.retainedBy?.mainView ?? 0) > 0)
@@ -202,7 +220,8 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
     background: false,
     replied: finished,
   })
-  const waitLine = waitLineOf(asks.blocking) ?? (hasDmCfg ? t('Waiting for your approval') : null) ?? (extProposalCount > 0 ? extIndex.waitLabelFor(extBotItems) : null)
+  const primaryAsk = asks.blocking ?? (hasDmCfg ? asks.config : undefined)
+  const waitLine = waitLineOf(primaryAsk) ?? (hasDmCfg ? t('Waiting for your approval') : null) ?? (extProposalCount > 0 ? extIndex.waitLabelFor(extBotItems) : null)
   const deferredWaitLine = waitLineOf(asks.deferred)
   const extThreadWaitLine = extThreadWaitText(extThreadSummary.waitCount)
   const extThreadRunningLine = extThreadRunningText(extThreadSummary.runningCount)
@@ -221,17 +240,21 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   const waitsFor = waitText(waitFacts.map(fact => fact.name))
   const waitsAt = Math.min(...waitFacts.map(fact => fact.at ?? Infinity))
   const now = useMinuteNow()
-  const askTime = minutesLabel((asks.blocking ?? asks.deferred)?.at, now)
+  const ask = primaryAsk ?? (waitLine ? undefined : asks.deferred)
+  const askTime = minutesLabel(ask?.at, now)
+  const detail = waitDetail(ask)
   const awayTime = away ? minutesLabel(groups[0].since, now) : ''
   const waitsTime = minutesLabel(waitsAt, now)
   const statusLines = [
     waitLine || deferredWaitLine ? withTime(waitLine || deferredWaitLine, askTime) : '',
+    detail,
     runningLine ? `${workPhrase(dmDoing ?? 'working')}…` : '',
     awayLine ? withTime(awayLine, awayTime) : '',
     extThreadWaitLine || '',
     waitsFor ? withTime(waitsFor, waitsTime) : '',
     !extThreadWaitLine && extThreadRunningLine ? extThreadRunningLine : '',
   ].filter(Boolean)
+  const excerpt = wide && !statusLines.length ? preview : ''
   const rowSelected = activeExtThreadId != null || (active && !hasOpenExtThread)
   if (bot.hidden && !rowSelected && !main) return null
   const onContextMenu = (event) => {
@@ -244,20 +267,19 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   if (tile && wide) {
     return h('div', { className: 'bt-tile-wrap' }, h('button', {
       type: 'button', className: 'bt-tile', 'aria-label': label, 'aria-current': active && !hasOpenExtThread ? 'page' : undefined,
-      'data-bot-id': id, title: [bot.name, bot.role, ...(statusLines.length > 0 ? statusLines : [preview])].filter(Boolean).join('\n'), onClick: () => actions.openSession(id), onContextMenu,
+      'aria-description': detail || excerpt || undefined,
+      'data-bot-id': id, title: [bot.name, bot.role, ...statusLines, excerpt].filter(Boolean).join('\n'), onClick: () => actions.openSession(id), onContextMenu,
     },
-    h(BotAvatar, { bot, size: 34, state, main: true }),
+    h(BotAvatar, { bot, size: 32, state, main: true }),
     alert && !active && state !== 'alert' ? h('span', { className: 'bt-dot bt-dot-wait', 'aria-hidden': true }) : null,
-    h('span', { className: 'bt-row-body' },
-      h('span', { className: 'bt-tile-name' }, bot.name),
-      bot.role ? h('span', { className: 'bt-tile-role' }, bot.role) : null)))
+    h('span', { className: 'bt-tile-name' }, bot.name)))
   }
   const draggable = wide && !tile && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart)
   const canDropPin = wide && !tile && pinned && Boolean(onDragOverRow && onDropRow)
   return h('button', {
     type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': rowSelected ? 'page' : undefined,
-    'data-bot-id': id, title: wide ? undefined : [bot.name, ...statusLines].join('\n'),
-    'data-status': wide && statusLines.length > 0 ? statusLines.join('\n') : undefined,
+    'data-bot-id': id, 'aria-description': detail || excerpt || undefined,
+    ...rowTooltip(wide, bot.name, wide && bot.role, ...statusLines, excerpt),
     'data-dragging': dragging ? 'true' : undefined,
     'data-drop-pos': dropPos || undefined,
     draggable: draggable ? true : undefined,
@@ -265,24 +287,21 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
     onDragOver: canDropPin ? event => onDragOverRow(event, id) : undefined,
     onDrop: canDropPin ? event => onDropRow(event, id) : undefined,
     onKeyDown: canDropPin && onKeyDownRow ? event => onKeyDownRow(event, id) : undefined,
-    onMouseEnter: wide ? nameIfCut : undefined, onClick: () => actions.openSession(id), onContextMenu,
+    onClick: () => actions.openSession(id), onContextMenu,
   },
-  h(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
+  h(BotAvatar, { bot, size: wide ? 32 : 44, state, main }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
     h('span', { className: 'bt-row-name' },
-      h('span', { className: 'bt-row-identity' },
-        h('span', { className: 'bt-row-title' }, bot.name),
-        bot.role ? h('span', { className: 'bt-tag bt-row-role' }, bot.role) : null),
-      external ? h('span', { className: 'bt-tag bt-tag-external', 'data-external-badge': '' }, t('External')) : null, pinned ? h(PinMark) : null),
+      h('span', { className: 'bt-row-title' }, bot.name),
+      external ? h('span', { className: 'bt-row-external', 'data-external-badge': '', 'aria-hidden': true, title: t('External') }, h(GlobeIcon)) : null, pinned ? h(PinMark) : null),
     waitLine ? previewLine('bt-row-preview bt-row-preview-wait', waitLine, askTime)
       : runningLine ? h('span', { className: 'bt-row-preview' }, runningLine)
         : awayLine ? previewLine('bt-row-preview', h(Shimmer, null, awayLine), awayTime)
           : deferredWaitLine ? previewLine('bt-row-preview bt-row-preview-wait', deferredWaitLine, askTime)
             : extThreadWaitLine ? previewLine('bt-row-preview bt-row-preview-wait', extThreadWaitLine, '')
               : waitsFor ? previewLine('bt-row-preview', waitsFor, waitsTime)
-                : extThreadRunningLine ? h('span', { className: 'bt-row-preview' }, h(Shimmer, null, extThreadRunningLine))
-                  : preview ? h('span', { className: 'bt-row-preview' }, preview) : null) : null,
+                : extThreadRunningLine ? h('span', { className: 'bt-row-preview' }, h(Shimmer, null, extThreadRunningLine)) : null) : null,
   wide && alert && !rowSelected ? h('span', { className: 'bt-unread bt-unread-wait', 'aria-hidden': true })
     : wide && unread && !rowSelected ? h('span', { className: 'bt-unread', 'aria-hidden': true })
       : !wide && !rowSelected && (alert || unread) ? h('span', { className: `bt-dot${alert ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)
@@ -313,7 +332,7 @@ const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useU
   // The group's own Session is a chain of parts; the row shows the current one.
   const sessionId = room.sessionId ?? id
   const fallback = useSessions(list => previewOf(list, sessionId))
-  const preview = room.preview?.replace(/\s+/g, ' ').trim() || fallback
+  const preview = useMemo(() => previewText(room.preview) || previewText(fallback), [room.preview, fallback])
   const active = useSessionRetainInfo(sessionId, info => (info?.retainedBy?.mainView ?? 0) > 0)
   const hasOpenExtThread = (useUi ?? useNull)(state => state?.externalThread != null)
   const unread = useSessionStatus(map => map.get(sessionId)?.completionUnread === true) || (marked && !active)
@@ -323,18 +342,22 @@ const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useU
   const extRoomItems = extIndex.byRoom[id] ?? EMPTY_LIST
   const waits = waitsOf(roster, { roomId: id })
   const approval = waits.any || extRoomItems.length > 0
-  const waitLine = waitLineOf(waits.blocking ?? waits.deferred) ?? (extRoomItems.length > 0 ? extIndex.waitLabelFor(extRoomItems) : null)
+  const ask = waits.blocking ?? waits.deferred
+  const waitLine = waitLineOf(ask) ?? (extRoomItems.length > 0 ? extIndex.waitLabelFor(extRoomItems) : null)
+  const detail = waitDetail(ask)
   const members = useGroupWork(useWork, rooms => (rooms[id] ?? []).filter(entry => entry.botId !== undefined).map(entry => ({ id: entry.botId, ...doingOf(entry) })))
   const first = roster.byId[members[0]?.id]
   const workingLine = first ? workLine(first.name, members[0], members.length - 1) : null
   if (room.hidden && !active) return null
   const pinned = room.pinned === true
+  const excerpt = wide && !approval && !workingLine ? preview : ''
   const label = [room.name, pinned ? t('Pinned') : '', members.length > 0 ? t('Working') : '', waitLine ?? ''].filter(Boolean).join(', ')
   const draggable = wide && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart)
   const canDropPin = wide && pinned && Boolean(onDragOverRow && onDropRow)
   return h('button', {
     type: 'button', className: 'bt-row', 'aria-label': label, 'aria-current': active && !hasOpenExtThread ? 'page' : undefined,
-    'data-room-id': id, title: wide ? undefined : room.name,
+    'data-room-id': id, 'aria-description': detail || excerpt || undefined,
+    ...rowTooltip(wide, room.name, waitLine, detail, excerpt),
     'data-dragging': dragging ? 'true' : undefined,
     'data-drop-pos': dropPos || undefined,
     draggable: draggable ? true : undefined,
@@ -342,16 +365,15 @@ const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useU
     onDragOver: canDropPin ? event => onDragOverRow(event, id) : undefined,
     onDrop: canDropPin ? event => onDropRow(event, id) : undefined,
     onKeyDown: canDropPin && onKeyDownRow ? event => onKeyDownRow(event, id) : undefined,
-    onMouseEnter: wide ? nameIfCut : undefined, onClick: () => actions.openSession(id),
+    onClick: () => actions.openSession(id),
     onContextMenu: (event) => { event.preventDefault(); actions.openMenu({ kind: 'room', id, x: event.clientX, y: event.clientY }) },
   },
-  h(RoomAvatar, { room, roster, size: wide ? 36 : 44 }),
+  h(RoomAvatar, { room, roster, size: wide ? 32 : 44 }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
     h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, room.name), pinned ? h(PinMark) : null),
     approval ? h('span', { className: 'bt-row-preview bt-row-preview-wait' }, waitLine)
-      : workingLine ? h('span', { className: 'bt-row-preview' }, workingLine)
-        : preview ? h('span', { className: 'bt-row-preview' }, preview) : null) : null,
+      : workingLine ? h('span', { className: 'bt-row-preview' }, workingLine) : null) : null,
   wide && approval && !active ? h('span', { className: 'bt-unread bt-unread-wait', 'aria-hidden': true })
     : wide && unread && !active ? h('span', { className: 'bt-unread', 'aria-hidden': true })
       : !wide && !active && (approval || unread) ? h('span', { className: `bt-dot${approval ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)
@@ -1702,27 +1724,29 @@ export function TeamSidebar(props) {
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
   }, [])
+  const workerLabel = typeof window !== 'undefined' && !window.dshDesktop ? [t('Work items'), t('Desktop')].join(' · ') : t('Work items')
   const top = wideContent
-    ? h('div', { className: 'bt-side-top' },
-        h('span', { className: 'bt-brand' }, h(BrandName)),
-        h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Search'), title: t('Search'), onClick: () => actions.openPalette() }, h(SearchIcon)),
-        h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), title: t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon)),
-        h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)))
+    ? h('div', { className: 'bt-side-top', role: 'group', 'aria-label': 'DK Bots' },
+        sideTip(t('Inbox'), h(InboxEntry, { roster, open: inboxOpen, actions: rowActions })),
+        sideTip(workerLabel, h(WorkerEntry, { open: workersOpen, onClick: toggleWorkers })),
+        sideTip(t('Search'), h('button', { type: 'button', className: 'bt-round', 'aria-label': t('Search'), onClick: () => actions.openPalette() }, h(SearchIcon))),
+        sideTip(t('New…'), h('button', { type: 'button', className: 'bt-round', 'aria-label': t('New…'), onClick: () => actions.openNewChat('new') }, h(PlusIcon))),
+        sideTip(t('Collapse sidebar'), h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon))))
     : h('div', { className: 'bt-rail-top' },
         h('button', { type: 'button', className: 'bt-round bt-side-collapse', 'aria-label': t('Collapse sidebar'), title: t('Collapse sidebar'), onClick: onToggle }, h(SidebarIcon)),
         main ? h(BotRow, { ...rowProps, bot: main, marked: markedUnread[main.id] === true }) : roster.ready ? null : bootFailed ? h(BootFailed, { actions }) : h('div', { className: 'bt-hint' }, t('Setting up your Main Bot…')),
         h('span', { className: 'bt-rail-sep', 'aria-hidden': true }))
-  // The foot stands in for the shell's hidden footer: the account avatar, and on
-  // the rail the inbox and new-chat buttons above it.
   const returnToAgent = typeof actions.setSurface === 'function'
     ? h('button', {
-        type: 'button', className: 'bt-return bt-return-agent', title: agentLabel,
+        type: 'button', className: 'bt-return bt-return-agent', title: wideContent ? undefined : agentLabel,
         'aria-label': agentLabel, onClick: event => props.switchFromIcon ? props.switchFromIcon('agent', event.currentTarget) : actions.setSurface('agent'),
-      }, h(FishLogo, { size: 24 }), switchBadge(agentCount), wideContent ? h('span', { className: 'bt-side-label' }, t('Switch to Agent')) : null)
+      }, h(FishLogo, { size: 24 }), switchBadge(agentCount))
     : null
   const foot = wideContent
-    ? h(Fragment, null, returnToAgent,
-        h('div', { className: 'bt-leftcol-foot' }, h(AccountLauncher, { seat: false, roster, actions, labeled: true }), props.renderFooterActions?.(wideContent)))
+    ? h('div', { className: 'bt-leftcol-foot' },
+        returnToAgent && sideTip(agentLabel, returnToAgent, 'top'),
+        sideTip(t('Settings and more'), h(AccountLauncher, { seat: false, roster, actions, label: t('Settings and more') }), 'top'),
+        props.renderFooterActions?.(wideContent))
     : h('div', { className: 'bt-leftcol-foot bt-leftcol-foot-rail' },
         h(InboxEntry, { roster, open: inboxOpen, rail: true, actions: rowActions }),
         h(WorkerEntry, { open: workersOpen, rail: true, onClick: toggleWorkers }),
@@ -1749,9 +1773,6 @@ export function TeamSidebar(props) {
   const canDragSection = wideContent && !roster.readOnly && sections.length > 1
   const content = h('div', { className: wideContent ? 'bt-side' : 'bt-side bt-rail', onKeyDown: typeToSearch },
     top,
-    wideContent ? h('div', { className: 'bt-side-shortcuts' },
-      h(InboxEntry, { roster, open: inboxOpen, actions: rowActions }),
-      h(WorkerEntry, { open: workersOpen, onClick: toggleWorkers })) : null,
     wideContent && roster.readOnly ? h('div', { className: 'bt-hint bt-read-only', role: 'status' }, hostText(roster.readOnly)) : null,
     h('div', {
       ref: listRef, className: 'bt-list', role: 'region', 'aria-label': t('Bot list'),
@@ -1830,7 +1851,7 @@ const NO_SNAPSHOT = () => null
 // `seat` is the shell's settings.launcher seat: at priority -10 the whale wins it
 // over a shell account plugin's own launcher (the Desktop's "··· More"), which comes
 // back in Agent mode; FooterAccount stands in while no seat exists at all.
-export function AccountLauncher({ seat = true, labeled = false, settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
+export function AccountLauncher({ seat = true, label = t('Account'), settingsOpen, openSettings: seatOpenSettings, actions: rawActions }) {
   const actions = rawActions && typeof rawActions.openSettings === 'function'
     ? rawActions
     : {
@@ -1924,9 +1945,8 @@ export function AccountLauncher({ seat = true, labeled = false, settingsOpen, op
   const confirmLabel = accountT('signOut')
   const confirmText = accountT(confirm === 'running' ? 'signOutRunningDescription' : confirm === 'unknown' ? 'signOutUnknownDescription' : 'signOutDescription')
   return h(Fragment, null,
-    h('button', { ref: button, type: 'button', className: 'bt-account', 'aria-label': labeled ? t('Settings and more') : t('Account'), 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: toggle },
-      h('span', { className: 'bt-you', 'aria-hidden': true }, h(GearIcon)),
-      labeled ? h('span', { className: 'bt-side-label' }, t('Settings and more')) : null),
+    h('button', { ref: button, type: 'button', className: 'bt-account', 'aria-label': label, 'aria-haspopup': 'menu', 'aria-expanded': open, onClick: toggle },
+      h('span', { className: 'bt-you', 'aria-hidden': true }, h(GearIcon))),
     open && box ? createPortal(h('div', { ref: menuRef, className: 'bt-menu bt-menu-up bt-account-menu', role: 'menu', 'aria-label': t('Account'), style: box },
       confirm !== null ? h(Dialog, { variant: 'inline', role: 'alertdialog', label: confirmLabel, className: 'bt-confirm', dismiss: 'none' },
         h('p', { className: 'bt-confirm-text' }, confirmText),
@@ -2058,12 +2078,11 @@ export const RETURN_CSS = `
 .bt-return{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}
 .bt-return{position:relative;overflow:visible}
 .bt-return-dot{position:absolute;z-index:1;top:calc(50% - 14px);right:calc(50% - 14px);width:5px;height:5px;border-radius:50%;background:var(--bt-return-badge,#e53945);pointer-events:none}
-.bt-side>.bt-return-agent,.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account{width:auto;min-width:0;justify-content:flex-start;align-items:center;gap:6px;padding:0 6px;border-radius:8px;font:inherit;font-size:13px;color:var(--bt-ink-2)}
-.bt-side>.bt-return-agent:hover,.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account:hover{background:var(--bt-hover);color:var(--bt-ink)}
-.bt-side>.bt-return-agent .bt-return-dot{left:25px;right:auto}
-.bt-side:not(.bt-rail) .bt-leftcol-foot{padding-top:2px}
-.bt-side:not(.bt-rail) .bt-leftcol-foot>.bt-account{flex:1}
-.bt-side:not(.bt-rail) .bt-leftcol-foot .bt-you{flex:none;width:24px;height:24px;background:none;box-shadow:none}
+.bt-side:not(.bt-rail) .bt-leftcol-foot{padding:8px 2px 0;gap:6px}
+.bt-side:not(.bt-rail) .bt-leftcol-foot :is(.bt-return-agent,.bt-account){color:var(--bt-ink-2);border-radius:10px}
+.bt-side:not(.bt-rail) .bt-leftcol-foot :is(.bt-return-agent,.bt-account):is(:hover,[aria-expanded=true]){background:var(--bt-hover);color:var(--bt-ink)}
+.bt-side:not(.bt-rail) .bt-leftcol-foot .bt-you{background:none;box-shadow:none;color:inherit}
+.bt-side:not(.bt-rail) .bt-leftcol-foot .bt-you svg{width:20px;height:20px}
 .bt-return-agent svg{width:24px;height:24px}
 .bt-return:focus-visible{outline:2px solid currentColor;outline-offset:1px}
 .bt-return:active{transform:scale(.96)}
@@ -2099,9 +2118,6 @@ export const SIDEBAR_CSS = `
 .bt-confirm-go{height:28px;padding:0 14px;border:0;border-radius:999px;background:var(--bt-accent);color:var(--bt-accent-ink);font:inherit;font-size:13px;font-weight:500;cursor:pointer;transition:opacity .12s ease}
 .bt-confirm-go:hover:not(:disabled){opacity:.9}
 .bt-confirm-go:disabled{opacity:.6;cursor:default}
-.bt-side-top .bt-brand{cursor:default;padding-left:6px}
-.bt-side-top .bt-brand:hover{background:none}
-.bt-brand .bt-mark{flex:none}
 .bt-pin{flex:none;display:inline-flex;color:var(--bt-ink-3)}
 .bt-rail .bt-row{position:relative}
 .bt-rail .bt-pin{position:absolute;top:1px;left:calc(50% + 14px)}

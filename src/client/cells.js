@@ -4,7 +4,7 @@ import { MarkdownText, writeClipboard } from './dsh-primitives.js'
 import { inkText } from './inks.js'
 import { linkMentions, normalizeFileLinks, mentionTarget, dayLabel, contentText, stripHeader, stripToolCallTags, isHiddenTurn, isRelayContext, relaysBefore, relayPart, commRunOf, toolName, toolArgs, reminderPrompts, isScheduleChangeText, elapsedLabel, clockLabel, messageClock } from './text.js'
 import { messageAnchor, sessionEventMessageId } from './message-jump.js'
-import { SmileIcon, ReplyIcon, DotsIcon, CheckIcon, DownloadIcon, CopyIcon, EyeIcon, HideIcon, GoalIcon, MemoryIcon } from './icons.js'
+import { SmileIcon, ReplyIcon, DotsIcon, CheckIcon, DownloadIcon, CopyIcon, EyeIcon, HideIcon, GoalIcon, MemoryIcon, ChevronUpIcon, RefreshIcon } from './icons.js'
 import { detectSecrets, projectSecretsToSlice } from '../shared/secret-mask.js'
 import { ChangesCard } from './changes-card.js'
 import { goalEventText } from './goal-model.js'
@@ -1242,8 +1242,12 @@ export function EarlierParts({ sessionId, roster, actions, openFile, useUi, scro
   return h('div', { className: 'bt-earlier', role: 'feed', 'aria-label': t('Earlier messages'), 'aria-busy': view.loading },
     h('div', { ref: top, className: 'bt-earlier-top' },
       view.loading ? h(Shimmer, null, t('Loading earlier messages…'))
-        : view.failed ? h('button', { type: 'button', className: 'bt-soft', onClick: () => load(view.cursor) }, t('Couldn’t load earlier messages · Retry'))
-          : view.cursor ? h('button', { type: 'button', className: 'bt-soft', onClick: () => load(view.cursor) }, t('Load earlier')) : null),
+        : view.failed ? h('div', { className: 'bt-history-error', role: 'status' },
+          t('Could not load earlier messages'),
+          h(HoverTip, { label: t('Retry') },
+            h('button', { type: 'button', className: 'bt-soft', 'aria-label': t('Retry'), onClick: () => load(view.cursor) }, h(RefreshIcon))))
+          : view.cursor ? h(HoverTip, { label: t('Load earlier') },
+            h('button', { type: 'button', className: 'bt-soft', 'aria-label': t('Load earlier'), onClick: () => load(view.cursor) }, h(ChevronUpIcon))) : null),
     h(ChatRows, { items, sessionId, roster, actions, useUi, openFile, renderUserAttachments, renderUserText, renderDeliverables, wrapBotReply }),
     hasContent ? h(PartLine, { time: view.startedAt }) : null)
 }

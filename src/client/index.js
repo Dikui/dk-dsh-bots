@@ -977,7 +977,15 @@ export function apply(ctx) {
   const shadow = (name, options, component) => ctx.slots.inject(name, () => ctx.slots.register({
     name, ...options, ...(options.priority === undefined ? {} : { priority: freePriority(ctx.slots.entries(name), options) }),
   }, options.inject === undefined ? component : pinActions(component)))
-  const installHeader = () => ctx.slots.inject('conversation.session.header', () => installHeaderNavigation(ctx.slots, () => ({ ...face(), inlineCleanHistory: true }), pinActions(HeaderPill), BOT_PRIORITY))
+  // A clean part has visible history but no event in the new session yet. Tell
+  // DSH to keep its chat and composer mounted instead of the workspace picker.
+  const historyView = {
+    target: 'dk-bots-history',
+    create: () => ({ empty: null, replace: () => null, apply: () => null }),
+    isActive: () => true,
+  }
+  const activateHistory = ctx.uiConversation.views && (sessionId => ctx.uiConversation.binding(sessionId).activate(historyView.target))
+  const installHeader = () => ctx.slots.inject('conversation.session.header', () => installHeaderNavigation(ctx.slots, () => ({ ...face(), inlineCleanHistory: true, activateHistory }), pinActions(HeaderPill), BOT_PRIORITY))
 
   // The "@" menu's Bot group and the chats "+" references. The composer's controller
   // for a Session is the shell's own, so the chats open at its caret.
@@ -1098,6 +1106,7 @@ export function apply(ctx) {
     () => installCompiledStyles(ANNOTATION_CSS, 'text-annotation'),
     () => installMentions(),
     () => installAtMenu(),
+    () => ctx.uiConversation.views?.register(historyView),
     installHeader,
     () => shadow('conversation.chat.text-interaction', { key: 'quote', priority: BOT_PRIORITY, locale: 'messageQuotes', inject: face }, TextSelectionAction),
     () => shadow('conversation.chat.node', { key: 'assistant-step', priority: BOT_PRIORITY, locale: 'chat', inject: assistantFace }, AssistantCell),

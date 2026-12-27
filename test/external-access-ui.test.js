@@ -1608,13 +1608,14 @@ test('TeamSidebar aggregates waiting/running external threads onto parent BotRow
     assert.ok(!textOf(dmRunRow).includes('external threads waiting'))
     assert.equal(findAll(dmRunRow, n => hasClass(n, 'bt-unread-wait')).length, 1)
 
-    // 3. Idle/completed external threads show normal DM preview with no amber dot.
+    // 3. Completed external threads leave the DM preview in the tooltip with no amber dot.
     const idleRoster = makeRoster([
       { threadId: 'thr_done', botId: 'entry_1', callerName: 'Eve', threadKey: 'k3', status: 'completed', updatedAt: 100 },
     ])
     const idleTree = renderBar({ roster: idleRoster })
     const idleRow = findAll(idleTree, n => n.props?.['data-bot-id'] === 'entry_1')[0]
-    assert.ok(textOf(idleRow).includes('Idle DM preview'))
+    assert.ok(!textOf(idleRow).includes('Idle DM preview'))
+    assert.ok(idleRow.props.title.includes('Idle DM preview'))
     assert.ok(!textOf(idleRow).includes('external thread'))
     assert.equal(findAll(idleRow, n => hasClass(n, 'bt-unread-wait')).length, 0)
 

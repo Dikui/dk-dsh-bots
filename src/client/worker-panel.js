@@ -381,12 +381,10 @@ function WorkerRow({
 export function WorkerEntry({ open = false, rail = false, onClick }) {
   const label = t('Work items')
   return h('button', {
-    type: 'button', className: 'bt-round bt-wk-trigger', 'aria-label': label, title: label,
+    type: 'button', className: 'bt-round bt-wk-trigger', 'aria-label': label, title: rail ? label : undefined,
     'aria-current': open ? 'page' : undefined, 'data-rail': rail || undefined,
     onClick: () => onClick?.(),
-  }, h(WorkerIcon),
-  !rail ? h('span', { className: 'bt-side-label' }, label) : null,
-  !rail && typeof window !== 'undefined' && !window.dshDesktop ? h('span', { className: 'bt-wk-hint' }, t('Desktop')) : null)
+  }, h(WorkerIcon))
 }
 
 export function WorkerPane({ paneLeft, modal = false, roster, actions, initialBotId = null }) {

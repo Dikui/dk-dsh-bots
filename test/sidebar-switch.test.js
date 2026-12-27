@@ -179,7 +179,7 @@ test('sidebar and shortcuts order unopened chats by their saved activity', () =>
 })
 
 // A Bot working in its own chat previews what it is doing, the way a group row does
-// for members at work; an idle Bot keeps the last message preview.
+// for members at work. Idle Bots keep their last message in a tooltip.
 test('a running Bot\'s sidebar row shows what it is doing', () => {
   viewport.innerWidth = 1280
   const bot = { id: 'writer', name: 'Writer', createdAt: 1 }
@@ -231,12 +231,12 @@ test('a running Bot\'s sidebar row shows what it is doing', () => {
   assert.doesNotMatch(textOf(previews[0]), /^Writer ·/)
 })
 
-test('an idle Bot shows its saved preview before the chat is opened', () => {
+test('an idle Bot keeps its plain-text message preview off the row and available on hover', () => {
   viewport.innerWidth = 1280
   const bot = { id: 'writer', name: 'Writer', createdAt: 1 }
   const roster = {
     bots: [bot], rooms: [], agents: [], byId: { writer: bot }, ready: true, exchangeTurns: {},
-    botTails: { writer: { lastAt: 100, preview: 'Saved reply' } },
+    botTails: { writer: { lastAt: 100, preview: '**Saved** reply' } },
   }
   const rows = []
   const walk = (node) => {
@@ -256,22 +256,9 @@ test('an idle Bot shows its saved preview before the chat is opened', () => {
     useWork: pick => pick({ waiting: {}, rooms: {}, approvals: [] }),
   })
   walk(tree)
-  const expand = (node) => {
-    if (Array.isArray(node)) return node.map(expand)
-    if (!node || typeof node !== 'object') return node
-    if (typeof node.type === 'function') return expand(node.type(node.props))
-    return { ...node, props: { ...node.props, children: expand(node.props.children) } }
-  }
-  const previews = []
-  const collect = (node) => {
-    if (Array.isArray(node)) { node.forEach(collect); return }
-    if (!node || typeof node !== 'object') return
-    if (node.props?.className === 'bt-row-preview') previews.push(node)
-    collect(node.props?.children)
-  }
-  collect(expand(rows[0].type(rows[0].props)))
-  assert.equal(previews.length, 1)
-  assert.equal(previews[0].props.children[0], 'Saved reply')
+  const row = rows[0].type(rows[0].props)
+  assert.equal(row.props['aria-description'], 'Saved reply')
+  assert.equal(row.props.title, 'Writer\nSaved reply')
 })
 
 // The rail shows avatars only, and a group's name can be 60 characters long: a row whose

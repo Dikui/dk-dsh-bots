@@ -39,7 +39,13 @@ export function waitsOf(roster, { botId, roomId, externalThreadId }) {
     if (isRootExternalThreadItem(item)) return false
     return !isInboxOnlySecret(roster, item)
   })
-  return { blocking: items.find(blocks), deferred: items.find(item => !blocks(item)), any: items.length > 0 }
+  return {
+    blocking: items.find(blocks),
+    deferred: items.find(item => !blocks(item)),
+    // The sidebar can show a permission proposal ahead of older background work.
+    config: items.find(item => item.kind === 'config'),
+    any: items.length > 0,
+  }
 }
 
 export function externalThreadWaitsOf(roster, botId, threadId) {
@@ -70,18 +76,14 @@ export function useInboxCount(roster) {
   return (roster?.inbox?.count ?? 0) + extIndex.totalCount
 }
 
-/**
- * Keep the count badge in both the labeled sidebar and the icon rail.
- */
 export function InboxEntry({ roster, open, rail, actions }) {
   const count = useInboxCount(roster)
   const label = count > 0 ? t('Inbox, {count} waiting for you', { count }) : t('Inbox')
   const toggle = () => (open ? actions.closeInbox?.() : actions.openInbox?.())
   return h('button', {
-    type: 'button', className: 'bt-round bt-ib-trigger', 'aria-label': label, title: label,
+    type: 'button', className: 'bt-round bt-ib-trigger', 'aria-label': label, title: rail ? label : undefined,
     'aria-current': open ? 'page' : undefined, 'data-has': count > 0 || undefined, 'data-rail': rail || undefined, onClick: toggle,
   },
   h(InboxIcon, { size: 16 }),
-  !rail ? h('span', { className: 'bt-side-label' }, t('Inbox')) : null,
   count > 0 ? h('span', { className: 'bt-ib-badge', 'aria-hidden': true }, count > 99 ? '99+' : String(count)) : null)
 }

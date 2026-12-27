@@ -383,7 +383,7 @@ test('sidebar top stays a single clean row with New section moved to CommandPale
   const palette = readFileSync(new URL('../src/client/palette.js', import.meta.url), 'utf8')
   assert.match(css, /\.bt-side-top\{[^}]*flex-wrap:nowrap/)
   assert.doesNotMatch(css, /@container bt-side-top/)
-  assert.match(css, /\.bt-side-top \.bt-round\{width:30px;height:30px;border:0;background:transparent;color:var\(--bt-ink-2\)\}/)
+  assert.match(css, /\.bt-side-top \.bt-round\{width:36px;[^}]*height:36px;[^}]*background:transparent/)
   assert.equal(sidebar.includes("t('New section')"), false)
   assert.match(palette, /key:\s*'cmd:section'[\s\S]*t\('New section'\)/)
 })
@@ -463,7 +463,7 @@ test('full-window modal layers keep a top drag strip in frameless windows while 
   assert.match(css, /:is\(html\[data-windows-titlebar\],html\[data-platform=darwin\]\):not\(\[data-fullscreen\]\) \.bt-ui-dialog-mask\[data-variant="console"\]\[data-leaving\] \.bt-mem::before\{-webkit-app-region:initial;app-region:initial\}/)
 })
 
-test('the horizontal main-Bot tile allows long names and roles to shrink without overflowing', () => {
+test('the single-line main-Bot tile allows long names to shrink without overflowing', () => {
   const { window, module } = bench([])
   const style = window.document.createElement('style')
   style.textContent = module.exports.SHELL_CSS
@@ -474,13 +474,11 @@ test('the horizontal main-Bot tile allows long names and roles to shrink without
   assert.equal(tile.style.getPropertyValue('min-width'), '0px')
   assert.equal(tile.style.getPropertyValue('min-height'), '56px')
   assert.equal(tile.style.getPropertyValue('box-sizing'), 'border-box')
-  window.document.body.innerHTML = '<button class="bt-tile"><span class="bt-row-body"><span class="bt-tile-name"></span><span class="bt-tile-role"></span></span></button>'
-  assert.equal(window.getComputedStyle(window.document.querySelector('.bt-tile .bt-row-body')).minWidth, '0px')
-  for (const line of window.document.querySelectorAll('.bt-tile-name,.bt-tile-role')) {
-    const css = window.getComputedStyle(line)
-    assert.equal(css.overflow, 'hidden')
-    assert.equal(css.textOverflow, 'ellipsis')
-  }
+  window.document.body.innerHTML = '<button class="bt-tile"><span class="bt-tile-name"></span></button>'
+  const css = window.getComputedStyle(window.document.querySelector('.bt-tile-name'))
+  assert.equal(css.minWidth, '0px')
+  assert.equal(css.overflow, 'hidden')
+  assert.equal(css.textOverflow, 'ellipsis')
 })
 
 test('plugin mode reserves the Windows DSH caption-menu band above the sidebar top row (#2901, #2896)', () => {
