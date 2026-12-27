@@ -1,5 +1,8 @@
 // Fixed values shared by the host modules: colors, OCR settings, the client route, and
 // the limits on messages, group chats, and chat reads.
+import { isPassSentinelText } from '../shared/assistant-text.js'
+
+export { isPassSentinelText }
 
 export const BOT_AGENT_PRESET = 'standard'
 
@@ -118,14 +121,6 @@ export const isSilentTurnText = text => {
   const trimmed = String(text ?? '').trim()
   return trimmed === '' || SILENT_TURN_TEXT.test(trimmed)
 }
-
-// The bracket spelling of the internal silent protocol (`[PASS]` / `【PASS】`). In a
-// Bot's own (non-Classic) chat this token is never user-facing prose on any turn —
-// human, mixed, multi-step or retry — so renderers drop it unconditionally there.
-// The bare word `pass` stays context-sensitive via `isSilentTurnText`: a human asking
-// "测试过了吗？" may legitimately be answered "pass".
-const PASS_SENTINEL_TEXT = /^\s*[[【]\s*pass\s*[\]】]\s*$/i
-export const isPassSentinelText = text => PASS_SENTINEL_TEXT.test(String(text ?? '').trim())
 
 // Hide the bracket sentinel on every own-chat Bot turn, and the wider silent vocabulary
 // only on Bot-triggered turns. `botTriggered` must already exclude human turns.

@@ -231,7 +231,7 @@ test('a running Bot\'s sidebar row shows what it is doing', () => {
   assert.doesNotMatch(textOf(previews[0]), /^Writer ·/)
 })
 
-test('an idle Bot keeps its plain-text message preview off the row and available on hover', () => {
+test('an idle Bot shows its plain-text message preview on the row and on hover', () => {
   viewport.innerWidth = 1280
   const bot = { id: 'writer', name: 'Writer', createdAt: 1 }
   const roster = {
@@ -257,6 +257,9 @@ test('an idle Bot keeps its plain-text message preview off the row and available
   })
   walk(tree)
   const row = rows[0].type(rows[0].props)
+  const body = row.props.children.find(child => child?.props?.className === 'bt-row-body')
+  const preview = body.props.children.find(child => child?.props?.className === 'bt-row-preview')
+  assert.equal(preview.props.children[0], 'Saved reply')
   assert.equal(row.props['aria-description'], 'Saved reply')
   assert.equal(row.props.title, 'Writer\nSaved reply')
 })

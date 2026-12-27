@@ -2,7 +2,7 @@
 // Text helpers
 import { dateLocale, t } from './i18n.js'
 import { resolvedMentionSpans } from '../shared/mentions.js'
-import { stripToolCallTags } from '../shared/assistant-text.js'
+import { isPassSentinelText, stripToolCallTags } from '../shared/assistant-text.js'
 
 export { stripToolCallTags }
 
@@ -490,8 +490,9 @@ export function previewOf(list, id, hiddenTurns = []) {
   for (let index = outline.length - 1; index >= 0; index -= 1) {
     const entry = outline[index]
     if (hiddenTurns.includes(entry.turn)) continue
-    const text = entry.response || entry.prompt || ''
-    if (text !== '') return stripHeader(text).replace(/\s+/g, ' ').trim()
+    const response = isPassSentinelText(entry.response) ? '' : entry.response
+    const text = stripHeader(response || entry.prompt || '').replace(/\s+/g, ' ').trim()
+    if (text) return text
   }
   return ''
 }

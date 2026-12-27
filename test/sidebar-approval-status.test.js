@@ -156,6 +156,22 @@ test('a sidebar section folds before the save finishes and opens again if saving
   assert.deepEqual(errors, [['save failed', 'section']])
 })
 
+test('sidebar skips silent Bot replies but keeps a plain pass answer', () => {
+  const bot = { id: 'writer', name: 'Writer', createdAt: 1 }
+  const rowOf = turnOutline => {
+    const tree = renderSidebar({
+      bots: [bot],
+      projectionsBySession: { writer: { values: { turnOutline } } },
+      rosterExtra: { botTails: { writer: { preview: '【PASS】' } } },
+    })
+    return walk(tree, node => node.props?.['data-bot-id'] === bot.id)[0]
+  }
+  const row = rowOf([{ turn: 1, response: 'pass' }, { turn: 2, response: '[PASS]' }])
+  assert.equal(textOf(walk(row, node => classes(node).includes('bt-row-preview'))), 'pass')
+  assert.equal(row.props.title, 'Writer\npass')
+  assert.equal(rowOf([]).props['aria-description'], undefined)
+})
+
 test('only a visible completion sets the Bot row unread dot', () => {
   const part = 'writer-p2'
   const bot = { id: 'writer', sessionId: part, name: 'Writer', createdAt: 1 }

@@ -1,3 +1,8 @@
+// A standalone [PASS] or 【PASS】 is an internal silent reply. Bare "pass" can
+// be a real answer to a user and needs turn context to classify.
+const PASS_SENTINEL_TEXT = /^\s*[[【]\s*pass\s*[\]】]\s*$/i
+export const isPassSentinelText = text => PASS_SENTINEL_TEXT.test(String(text ?? '').trim())
+
 // A model can leak the closing tags of its DSML tool-call format into visible text.
 // Some providers escape the format name with fullwidth bars (`</｜｜DSML｜｜ invoke>`),
 // so both that spelling and the plain `</DSML invoke>` one are matched.

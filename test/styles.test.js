@@ -463,22 +463,30 @@ test('full-window modal layers keep a top drag strip in frameless windows while 
   assert.match(css, /:is\(html\[data-windows-titlebar\],html\[data-platform=darwin\]\):not\(\[data-fullscreen\]\) \.bt-ui-dialog-mask\[data-variant="console"\]\[data-leaving\] \.bt-mem::before\{-webkit-app-region:initial;app-region:initial\}/)
 })
 
-test('the single-line main-Bot tile allows long names to shrink without overflowing', () => {
+test('main-Bot tile grows to fit its name and role chip without overflowing', () => {
   const { window, module } = bench([])
   const style = window.document.createElement('style')
   style.textContent = module.exports.SHELL_CSS
   window.document.head.appendChild(style)
   const ruleOf = selector => [...style.sheet.cssRules].find(rule => rule.selectorText === selector)
   const tile = ruleOf('.bt-tile')
-  assert.equal(tile.style.getPropertyValue('display'), 'flex')
-  assert.equal(tile.style.getPropertyValue('min-width'), '0px')
-  assert.equal(tile.style.getPropertyValue('min-height'), '56px')
+  const name = ruleOf('.bt-tile-name')
+  const chip = ruleOf('.bt-chip')
+  assert.ok(tile && name && chip)
+  assert.equal(tile.style.getPropertyValue('width'), '')
+  assert.equal(tile.style.getPropertyValue('min-width'), '95px')
+  assert.equal(tile.style.getPropertyValue('max-width'), '100%')
   assert.equal(tile.style.getPropertyValue('box-sizing'), 'border-box')
-  window.document.body.innerHTML = '<button class="bt-tile"><span class="bt-tile-name"></span></button>'
-  const css = window.getComputedStyle(window.document.querySelector('.bt-tile-name'))
-  assert.equal(css.minWidth, '0px')
-  assert.equal(css.overflow, 'hidden')
-  assert.equal(css.textOverflow, 'ellipsis')
+  assert.equal(name.style.getPropertyValue('max-width'), '100%')
+  assert.equal(name.style.getPropertyValue('box-sizing'), 'border-box')
+  assert.equal(chip.style.getPropertyValue('display'), 'inline-block')
+  assert.equal(chip.style.getPropertyValue('max-width'), '100%')
+  assert.equal(chip.style.getPropertyValue('box-sizing'), 'border-box')
+  for (const rule of [name, chip]) {
+    assert.equal(rule.style.getPropertyValue('white-space'), 'nowrap')
+    assert.equal(rule.style.getPropertyValue('overflow'), 'hidden')
+    assert.equal(rule.style.getPropertyValue('text-overflow'), 'ellipsis')
+  }
 })
 
 test('plugin mode reserves the Windows DSH caption-menu band above the sidebar top row (#2901, #2896)', () => {

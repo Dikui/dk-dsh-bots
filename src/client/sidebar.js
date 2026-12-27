@@ -16,6 +16,7 @@ import { reducedMotion } from './activity-row.js'
 import { Shimmer, workPhrase } from './cells.js'
 import { HoverTip, createHoverGroup } from './ui/hover.js'
 import { plainMarkdownText } from '../shared/text-count.js'
+import { isPassSentinelText } from '../shared/assistant-text.js'
 import { SPRING_GLIDE, SPRING_POP, SPRING_SLIDE, SPRING_TAP, liveSprings, stepMenuFocus, useAutoHideScrollbar, useViewport, viewBottom } from './motion.js'
 import { hostText, t } from './i18n.js'
 import { clientErrors } from './diagnostics.js'
@@ -165,7 +166,8 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
   const id = bot.id
   const part = currentPart(bot)
   const livePreview = useSessions(list => previewOf(list, part, roster.exchangeTurns[part]))
-  const latest = livePreview || roster.botTails?.[id]?.preview
+  const savedPreview = roster.botTails?.[id]?.preview
+  const latest = livePreview || (isPassSentinelText(savedPreview) ? '' : savedPreview)
   const preview = useMemo(() => previewText(latest), [latest])
   const completionUnread = useBotCompletions(unread => unread[part] === true)
   const running = useSessionStatus(map => map.get(part)?.running === true)
@@ -270,9 +272,10 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
       'aria-description': detail || excerpt || undefined,
       'data-bot-id': id, title: [bot.name, bot.role, ...statusLines, excerpt].filter(Boolean).join('\n'), onClick: () => actions.openSession(id), onContextMenu,
     },
-    h(BotAvatar, { bot, size: 32, state, main: true }),
+    h(BotAvatar, { bot, size: 60, state, main: true }),
     alert && !active && state !== 'alert' ? h('span', { className: 'bt-dot bt-dot-wait', 'aria-hidden': true }) : null,
-    h('span', { className: 'bt-tile-name' }, bot.name)))
+    h('span', { className: 'bt-tile-name' }, bot.name),
+    bot.role ? h('span', { className: 'bt-chip' }, bot.role) : null))
   }
   const draggable = wide && !tile && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart)
   const canDropPin = wide && !tile && pinned && Boolean(onDragOverRow && onDropRow)
@@ -289,7 +292,7 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
     onKeyDown: canDropPin && onKeyDownRow ? event => onKeyDownRow(event, id) : undefined,
     onClick: () => actions.openSession(id), onContextMenu,
   },
-  h(BotAvatar, { bot, size: wide ? 32 : 44, state, main }),
+  h(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
     h('span', { className: 'bt-row-name' },
@@ -301,7 +304,8 @@ const BotRow = memo(function BotRow({ bot, roster, actions, useSessions, useUi, 
           : deferredWaitLine ? previewLine('bt-row-preview bt-row-preview-wait', deferredWaitLine, askTime)
             : extThreadWaitLine ? previewLine('bt-row-preview bt-row-preview-wait', extThreadWaitLine, '')
               : waitsFor ? previewLine('bt-row-preview', waitsFor, waitsTime)
-                : extThreadRunningLine ? h('span', { className: 'bt-row-preview' }, h(Shimmer, null, extThreadRunningLine)) : null) : null,
+                : extThreadRunningLine ? h('span', { className: 'bt-row-preview' }, h(Shimmer, null, extThreadRunningLine))
+                  : excerpt ? h('span', { className: 'bt-row-preview' }, excerpt) : null) : null,
   wide && alert && !rowSelected ? h('span', { className: 'bt-unread bt-unread-wait', 'aria-hidden': true })
     : wide && unread && !rowSelected ? h('span', { className: 'bt-unread', 'aria-hidden': true })
       : !wide && !rowSelected && (alert || unread) ? h('span', { className: `bt-dot${alert ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)
@@ -368,12 +372,13 @@ const RoomRow = memo(function RoomRow({ room, roster, actions, useSessions, useU
     onClick: () => actions.openSession(id),
     onContextMenu: (event) => { event.preventDefault(); actions.openMenu({ kind: 'room', id, x: event.clientX, y: event.clientY }) },
   },
-  h(RoomAvatar, { room, roster, size: wide ? 32 : 44 }),
+  h(RoomAvatar, { room, roster, size: wide ? 36 : 44 }),
   pinned && !wide ? h(PinMark) : null,
   wide ? h('span', { className: 'bt-row-body' },
     h('span', { className: 'bt-row-name' }, h('span', { className: 'bt-row-title' }, room.name), pinned ? h(PinMark) : null),
     approval ? h('span', { className: 'bt-row-preview bt-row-preview-wait' }, waitLine)
-      : workingLine ? h('span', { className: 'bt-row-preview' }, workingLine) : null) : null,
+      : workingLine ? h('span', { className: 'bt-row-preview' }, workingLine)
+        : excerpt ? h('span', { className: 'bt-row-preview' }, excerpt) : null) : null,
   wide && approval && !active ? h('span', { className: 'bt-unread bt-unread-wait', 'aria-hidden': true })
     : wide && unread && !active ? h('span', { className: 'bt-unread', 'aria-hidden': true })
       : !wide && !active && (approval || unread) ? h('span', { className: `bt-dot${approval ? ' bt-dot-wait' : ''}`, 'aria-hidden': true }) : null)

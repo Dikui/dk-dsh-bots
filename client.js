@@ -17654,9 +17654,11 @@ var init_mentions = __esm({
 });
 
 // src/shared/assistant-text.js
-var DSML_NAME, DSML_CLOSING_TAG, DSML_EDGE_TOP, DSML_EDGE_END, DSML_TAG_LINE, DSML_TAG_INLINE, stripLongNote, stripToolCallTags;
+var PASS_SENTINEL_TEXT, isPassSentinelText, DSML_NAME, DSML_CLOSING_TAG, DSML_EDGE_TOP, DSML_EDGE_END, DSML_TAG_LINE, DSML_TAG_INLINE, stripLongNote, stripToolCallTags;
 var init_assistant_text = __esm({
   "src/shared/assistant-text.js"() {
+    PASS_SENTINEL_TEXT = /^\s*[[【]\s*pass\s*[\]】]\s*$/i;
+    isPassSentinelText = (text) => PASS_SENTINEL_TEXT.test(String(text ?? "").trim());
     DSML_NAME = "(?:\\uFF5C\\uFF5C)?DSML(?:\\uFF5C\\uFF5C)?";
     DSML_CLOSING_TAG = new RegExp(`<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>`, "i");
     DSML_EDGE_TOP = new RegExp(`^(?:[ \\t]*<\\/\\s*${DSML_NAME}\\s+(?:invoke|calls)\\s*>[ \\t]*(?:\\r?\\n|$))+`, "i");
@@ -18034,8 +18036,9 @@ function previewOf(list, id, hiddenTurns = []) {
   for (let index = outline2.length - 1; index >= 0; index -= 1) {
     const entry = outline2[index];
     if (hiddenTurns.includes(entry.turn)) continue;
-    const text = entry.response || entry.prompt || "";
-    if (text !== "") return stripHeader(text).replace(/\s+/g, " ").trim();
+    const response = isPassSentinelText(entry.response) ? "" : entry.response;
+    const text = stripHeader(response || entry.prompt || "").replace(/\s+/g, " ").trim();
+    if (text) return text;
   }
   return "";
 }
@@ -31054,25 +31057,27 @@ body[data-bt-motion=lively] :is(.bt-row,.bt-tile)>.bt-mark:hover .bt-badge-alert
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb{border:4px solid transparent;border-radius:6px;background:color-mix(in srgb,var(--bt-ink) calc(var(--bt-sb-alpha) * 100%),transparent) padding-box}
 .bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:hover,.bt-side:not(.bt-rail)>.bt-list::-webkit-scrollbar-thumb:active{background:color-mix(in srgb,var(--bt-ink) 32%,transparent) padding-box}
 @media (prefers-reduced-motion:reduce){.bt-side:not(.bt-rail)>.bt-list{transition:none}}
-.bt-tile-wrap{display:flex;padding:0 0 6px}
-.bt-tile{position:relative;display:flex;flex:1 1 auto;align-items:center;gap:10px;min-width:0;min-height:56px;text-align:left;box-sizing:border-box;padding:10px;border-radius:10px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
+.bt-tile-wrap{display:flex;justify-content:center;padding:8px 0 14px}
+.bt-tile{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:95px;max-width:100%;box-sizing:border-box;padding:10px 10px 4px;border-radius:16px;border:0;background:transparent;color:var(--bt-ink);cursor:pointer;font-family:inherit;transition:background-color .12s ease}
 .bt-tile:hover{background:var(--bt-hover)}
 .bt-tile:active{background:var(--bt-active)}
-.bt-side :is(.bt-tile,.bt-row)[aria-current=page]{background:color-mix(in srgb,var(--bt-accent) 11%,var(--bt-card))}
-.bt-side :is(.bt-tile,.bt-row)[aria-current=page] :is(.bt-tile-name,.bt-row-name){color:color-mix(in srgb,var(--bt-accent) 65%,var(--bt-ink));font-weight:600}
-.bt-tile-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;font-weight:550}
-.bt-row{display:flex;align-items:center;gap:10px;min-height:54px;padding:7px 10px;border:0;border-radius:10px;background:transparent;color:var(--bt-ink);text-align:left;cursor:pointer;width:100%;box-sizing:border-box;font-family:inherit;transition:background-color .12s ease}
+.bt-tile[aria-current=page]{background:var(--bt-active)}
+.bt-tile-name{font-size:13px;line-height:18px;font-weight:500;max-width:100%;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bt-chip{display:inline-block;box-sizing:border-box;font-size:12px;line-height:16px;padding:1px 7px;border-radius:999px;background:var(--bt-tag-bg);border:.5px solid var(--bt-line);color:var(--bt-ink-2);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.bt-row{display:flex;align-items:center;gap:8px;min-height:54px;padding:8px;border:0;border-radius:12px;background:transparent;color:var(--bt-ink);text-align:left;cursor:pointer;width:100%;box-sizing:border-box;font-family:inherit;transition:background-color .12s ease}
 .bt-row:hover{background:var(--bt-hover)}
 .bt-row:active{background:var(--bt-active)}
+.bt-row[aria-current=page]{background:var(--bt-active)}
 /* Inset: the .bt-list scroll box clips anything drawn outside the row. */
 .bt-row:focus-visible{outline:2px solid var(--bt-accent);outline-offset:-2px}
-.bt-row-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto}
-.bt-row-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;line-height:20px;font-weight:500}
+.bt-row[aria-current=page] .bt-row-name{font-weight:500}
+.bt-row-body{display:flex;flex-direction:column;min-width:0;flex:1 1 auto}
+.bt-row-name{display:flex;align-items:center;gap:6px;min-width:0;font-size:14px;line-height:20px;font-weight:400}
 .bt-row-title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-row-external{display:inline-flex;flex:none;margin-left:auto;color:var(--bt-ink-2)}
 .bt-row-external svg{width:16px;height:16px}
 .bt-tag{flex:none;max-width:96px;font-size:12px;line-height:16px;font-weight:400;padding:1px 6px;border-radius:4px;background:var(--bt-tag-bg);color:var(--bt-tag-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bt-row-preview{font-size:12px;line-height:18px;font-weight:400;color:color-mix(in srgb,var(--bt-ink) 68%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-row-preview{font-size:13px;line-height:18px;color:var(--bt-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bt-row-line{display:flex;min-width:0}
 .bt-row-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bt-row-time{flex:none;margin-left:4px;color:var(--bt-ink-3);font-variant-numeric:tabular-nums;font-weight:400}
@@ -65054,6 +65059,7 @@ function statusFacts(bot, work, roster, { running = false } = {}) {
 var import_react52 = require("react");
 var import_react_dom11 = require("react-dom");
 init_text();
+init_assistant_text();
 init_i18n();
 var MAX_COLLAPSE_RETRIES = 3;
 function useMarkedUnread(id, active, marked2, actions) {
@@ -65115,7 +65121,8 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useUi, u
   const id = bot.id;
   const part = currentPart(bot);
   const livePreview = useSessions((list) => previewOf(list, part, roster.exchangeTurns[part]));
-  const latest = livePreview || roster.botTails?.[id]?.preview;
+  const savedPreview = roster.botTails?.[id]?.preview;
+  const latest = livePreview || (isPassSentinelText(savedPreview) ? "" : savedPreview);
   const preview = (0, import_react52.useMemo)(() => previewText(latest), [latest]);
   const completionUnread = useBotCompletions((unread2) => unread2[part] === true);
   const running = useSessionStatus((map) => map.get(part)?.running === true);
@@ -65215,9 +65222,10 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useUi, u
         onClick: () => actions.openSession(id),
         onContextMenu
       },
-      (0, import_react52.createElement)(BotAvatar, { bot, size: 32, state, main: true }),
+      (0, import_react52.createElement)(BotAvatar, { bot, size: 60, state, main: true }),
       alert && !active && state !== "alert" ? (0, import_react52.createElement)("span", { className: "bt-dot bt-dot-wait", "aria-hidden": true }) : null,
-      (0, import_react52.createElement)("span", { className: "bt-tile-name" }, bot.name)
+      (0, import_react52.createElement)("span", { className: "bt-tile-name" }, bot.name),
+      bot.role ? (0, import_react52.createElement)("span", { className: "bt-chip" }, bot.role) : null
     ));
   }
   const draggable = wide && !tile && (canDrag ?? Boolean(onDragStart)) && Boolean(onDragStart);
@@ -65242,7 +65250,7 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useUi, u
       onClick: () => actions.openSession(id),
       onContextMenu
     },
-    (0, import_react52.createElement)(BotAvatar, { bot, size: wide ? 32 : 44, state, main }),
+    (0, import_react52.createElement)(BotAvatar, { bot, size: wide ? 36 : 44, state, main }),
     pinned && !wide ? (0, import_react52.createElement)(PinMark) : null,
     wide ? (0, import_react52.createElement)(
       "span",
@@ -65254,7 +65262,7 @@ var BotRow = memo(function BotRow2({ bot, roster, actions, useSessions, useUi, u
         external ? (0, import_react52.createElement)("span", { className: "bt-row-external", "data-external-badge": "", "aria-hidden": true, title: t("External") }, (0, import_react52.createElement)(GlobeIcon)) : null,
         pinned ? (0, import_react52.createElement)(PinMark) : null
       ),
-      waitLine ? previewLine("bt-row-preview bt-row-preview-wait", waitLine, askTime) : runningLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, runningLine) : awayLine ? previewLine("bt-row-preview", (0, import_react52.createElement)(Shimmer, null, awayLine), awayTime) : deferredWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", deferredWaitLine, askTime) : extThreadWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", extThreadWaitLine, "") : waitsFor ? previewLine("bt-row-preview", waitsFor, waitsTime) : extThreadRunningLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, (0, import_react52.createElement)(Shimmer, null, extThreadRunningLine)) : null
+      waitLine ? previewLine("bt-row-preview bt-row-preview-wait", waitLine, askTime) : runningLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, runningLine) : awayLine ? previewLine("bt-row-preview", (0, import_react52.createElement)(Shimmer, null, awayLine), awayTime) : deferredWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", deferredWaitLine, askTime) : extThreadWaitLine ? previewLine("bt-row-preview bt-row-preview-wait", extThreadWaitLine, "") : waitsFor ? previewLine("bt-row-preview", waitsFor, waitsTime) : extThreadRunningLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, (0, import_react52.createElement)(Shimmer, null, extThreadRunningLine)) : excerpt ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, excerpt) : null
     ) : null,
     wide && alert && !rowSelected ? (0, import_react52.createElement)("span", { className: "bt-unread bt-unread-wait", "aria-hidden": true }) : wide && unread && !rowSelected ? (0, import_react52.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && !rowSelected && (alert || unread) ? (0, import_react52.createElement)("span", { className: `bt-dot${alert ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
   );
@@ -65308,13 +65316,13 @@ var RoomRow = memo(function RoomRow2({ room: room2, roster, actions, useSessions
         actions.openMenu({ kind: "room", id, x: event.clientX, y: event.clientY });
       }
     },
-    (0, import_react52.createElement)(RoomAvatar, { room: room2, roster, size: wide ? 32 : 44 }),
+    (0, import_react52.createElement)(RoomAvatar, { room: room2, roster, size: wide ? 36 : 44 }),
     pinned && !wide ? (0, import_react52.createElement)(PinMark) : null,
     wide ? (0, import_react52.createElement)(
       "span",
       { className: "bt-row-body" },
       (0, import_react52.createElement)("span", { className: "bt-row-name" }, (0, import_react52.createElement)("span", { className: "bt-row-title" }, room2.name), pinned ? (0, import_react52.createElement)(PinMark) : null),
-      approval ? (0, import_react52.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, waitLine) : workingLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, workingLine) : null
+      approval ? (0, import_react52.createElement)("span", { className: "bt-row-preview bt-row-preview-wait" }, waitLine) : workingLine ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, workingLine) : excerpt ? (0, import_react52.createElement)("span", { className: "bt-row-preview" }, excerpt) : null
     ) : null,
     wide && approval && !active ? (0, import_react52.createElement)("span", { className: "bt-unread bt-unread-wait", "aria-hidden": true }) : wide && unread && !active ? (0, import_react52.createElement)("span", { className: "bt-unread", "aria-hidden": true }) : !wide && !active && (approval || unread) ? (0, import_react52.createElement)("span", { className: `bt-dot${approval ? " bt-dot-wait" : ""}`, "aria-hidden": true }) : null
   );
