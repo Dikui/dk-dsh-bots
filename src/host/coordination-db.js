@@ -1264,8 +1264,7 @@ export function openCoordinationDb({
     listReadyBotUnbounded: db.prepare('SELECT * FROM ready WHERE bot_id = ? ORDER BY priority_rank ASC, enqueued_at ASC, work_id ASC'),
     countOpenRequiredWaits: db.prepare("SELECT COUNT(*) AS n FROM waits WHERE work_id = ? AND status = 'open' AND required = 1"),
     // Counts only required waits whose target can still progress on its own:
-    // dead/missing targets and held (`paused`/`needs_verification`/`stopping`) call children
-    // must not starve sibling results on non-group works.
+    // a child waiting for this parent's answer may need a sibling result to proceed.
     countBlockingRequiredWaits: db.prepare(`
       SELECT COUNT(*) AS n
       FROM waits w
@@ -1279,6 +1278,11 @@ export function openCoordinationDb({
             w.target_work_id IS NOT NULL
             AND t.work_id IS NOT NULL
             AND t.status NOT IN ('done', 'failed', 'stopped', 'paused', 'needs_verification', 'stopping')
+            AND NOT EXISTS (
+              SELECT 1 FROM waits ask
+              WHERE ask.work_id = t.work_id AND ask.target_work_id = w.work_id
+                AND ask.kind = 'ask' AND ask.status = 'open' AND ask.required = 1
+            )
           )
         )
     `),
@@ -1519,8 +1523,7 @@ export function openCoordinationDb({
   // so they count every open required wait; foreground chats NEVER block incoming results or
   // answers behind required waits (`call`, `ask`, `approval`, `user_question`, `secret`) —
   // active live turns/approvals are gated at session dispatch by `dsh-adapter.js` (#2808);
-  // other non-group works exclude held/dead call children so a paused or needs_verification
-  // wait never starves sibling results.
+  // other non-group works exclude dead, held, or parent-dependent call children.
   const blockingRequiredWaitsFor = workRow => {
     if (isGroupRelayWork(workRow)) return stmt.countOpenRequiredWaits.get(workRow.work_id).n
     if (workRow?.kind === 'foreground') return 0

@@ -121,6 +121,45 @@ test('held child wait (paused / needs_verification) does not starve sibling resu
   }
 })
 
+test('external parent can answer a child ask with a sibling result while the original call stays open', (t) => {
+  const db = makeDb(t)
+  const entry = db.createWork({
+    workId: 'entry', rootWorkId: 'entry', botId: 'a', kind: 'task', logicalAddress: 'task:entry',
+    originKind: 'external', externalRunId: 'run-1', status: 'waiting',
+  }).work
+  function delegate(workId, botId) {
+    db.createWork({
+      workId, botId, kind: 'task', logicalAddress: `task:${workId}`, originKind: 'external',
+      rootWorkId: entry.workId, parentWorkId: entry.workId, status: 'running',
+    })
+    db.createCall({
+      callId: `call-${workId}`, parentWorkId: entry.workId, childWorkId: workId,
+      callerBotId: entry.botId, calleeBotId: botId, returnAddress: entry.logicalAddress,
+    })
+  }
+
+  delegate('assets', 'b')
+  const { wait } = db.askBack({ askerWorkId: 'assets', targetWorkId: entry.workId, bodyPreview: 'Send the text' })
+  db.parkWaiting('assets')
+  const { claimToken, claimedInboxSeq, unreadMessages } = db.claimReady({ workId: entry.workId })
+  assert.equal(unreadMessages[0].kind, 'ask')
+  delegate('info', 'c')
+  db.yieldWork({ workId: entry.workId, claimToken, ackThroughSeq: claimedInboxSeq })
+  assert.equal(db.getWork(entry.workId).status, 'waiting')
+
+  const settled = db.settleWork({ workId: 'info', outcome: 'done', force: true, summary: 'Article text' })
+  assert.deepEqual(settled.wokenParents, [entry.workId])
+  const result = db.claimReady({ workId: entry.workId })
+  assert.deepEqual(result.unreadMessages.map(m => m.bodyPreview), ['Article text'])
+  assert.equal(db.getWait(wait.waitId).status, 'open')
+  db.resolveWait({
+    waitId: wait.waitId,
+    inboxMessage: { kind: 'answer', senderBotId: entry.botId, bodyPreview: result.unreadMessages[0].bodyPreview },
+  })
+  assert.equal(db.claimReady({ workId: 'assets' }).unreadMessages[0].bodyPreview, 'Article text')
+  assert.equal(db.getCall('call-assets').status, 'open')
+})
+
 test('pausing the last live child immediately unblocks a waiting parent holding finished sibling results', (t) => {
   const db = makeDb(t)
   const parent = db.createWork({ workId: 'task:parent-1', botId: 'a', kind: 'task', logicalAddress: 'task:parent-1', status: 'waiting' }).work
