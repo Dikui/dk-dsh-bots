@@ -57,8 +57,8 @@ export function normalizeIdempotencyKey(raw) {
   return trimmed
 }
 
-export function sendPayloadHash({ botId, threadKey, text, assetAction, attachmentIds = [], inlineAttachments = [] }) {
-  const action = assetAction === undefined ? {} : { assetAction }
+export function sendPayloadHash({ botId, threadKey, text, shareAction, attachmentIds = [], inlineAttachments = [] }) {
+  const action = shareAction === undefined ? {} : { shareAction }
   const hasAtts = (Array.isArray(attachmentIds) && attachmentIds.length > 0)
     || (Array.isArray(inlineAttachments) && inlineAttachments.length > 0)
   if (!hasAtts) {
@@ -455,7 +455,7 @@ export function createRunCoordinator({
     token,
     bot,
     text = '',
-    assetAction,
+    shareAction,
     attachmentIds = [],
     inlineAttachments = [],
     threadKey = 'default',
@@ -469,8 +469,8 @@ export function createRunCoordinator({
     if (cleanText === '' && cleanAttIds.length === 0 && cleanInlines.length === 0) {
       throw gatewayError(400, 'edge/empty-message', 'Provide non-empty text, attachment_ids, or attachments.')
     }
-    if (assetAction !== undefined && assetAction !== 'store' && assetAction !== 'reproduce') {
-      throw gatewayError(400, 'edge/invalid-asset-action', 'Unsupported asset_action.')
+    if (shareAction !== undefined && (typeof shareAction !== 'string' || !shareAction || shareAction.length > 80)) {
+      throw gatewayError(400, 'edge/invalid-share-action', 'Unsupported share_action.')
     }
     const normalizedKey = normalizeThreadKey(threadKey)
     const cleanIdem = normalizeIdempotencyKey(idempotencyKey)
@@ -478,7 +478,7 @@ export function createRunCoordinator({
       botId: bot.id,
       threadKey: normalizedKey,
       text: cleanText,
-      assetAction,
+      shareAction,
       attachmentIds: cleanAttIds,
       inlineAttachments: cleanInlines,
     })
@@ -517,8 +517,9 @@ export function createRunCoordinator({
       }
     }
 
-    if (assetAction === 'reproduce' && verified.bot.canReproduce !== true) {
-      throw gatewayError(409, 'edge/reproduction-unavailable', '复现配置已变更或不可用，请重新选择分享操作。')
+    if (shareAction !== undefined && !(shareAction === 'none' && !verified.bot.shareOptions?.length)
+      && !verified.bot.shareOptions?.some(o => o.id === shareAction)) {
+      throw gatewayError(409, 'edge/share-unavailable', '分享配置已变更或不可用，请重新选择分享操作。')
     }
 
     // 2b. Validate staged attachment_ids and decode inline attachments (if any).
@@ -647,7 +648,7 @@ export function createRunCoordinator({
         callerId: verified.user.id,
         requestId,
         text: cleanText,
-        ...(assetAction !== undefined ? { assetAction } : {}),
+        ...(shareAction !== undefined ? { shareAction } : {}),
         ...(resolvedAttachments.descriptors.length > 0 ? { attachments: resolvedAttachments.descriptors } : {}),
         mode: mode === 'steer' ? 'steer' : 'queue',
         lease,
@@ -1075,7 +1076,7 @@ export function createRunCoordinator({
     return { isBusinessError: false, status: 200, body: formatRunBody(updated ?? run) }
   }
 
-  async function adminSendMessage({ threadId, text = '', attachments = [], answeredBy = 'desktop', assetDecision } = {}) {
+  async function adminSendMessage({ threadId, text = '', attachments = [], answeredBy = 'desktop', shareDecision } = {}) {
     const cleanThreadId = typeof threadId === 'string' ? threadId.trim() : ''
     if (!cleanThreadId) {
       throw gatewayError(400, 'edge/invalid-thread-id', 'threadId is required.')
@@ -1140,7 +1141,7 @@ export function createRunCoordinator({
         text: cleanText,
         ...(cleanAttachments.length > 0 ? { attachments: cleanAttachments } : {}),
         answeredBy: normalizedAnsweredBy,
-        ...(assetDecision !== undefined ? { assetDecision } : {}),
+        ...(shareDecision !== undefined ? { shareDecision } : {}),
         mode: 'queue',
         lease,
       })

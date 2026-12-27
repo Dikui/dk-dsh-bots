@@ -6,6 +6,8 @@ Tested with dsh `0.2.2-rc.5` (Web and Desktop).
 
 > For LLM/automated operations, diagnostics, upgrade playbooks, and recovery, see [Self-Maintenance & Operations Reference](../docs/self-maintenance.md) and the bundled [`ds-bot-maintenance`](src/host/skills/ds-bot-maintenance/SKILL.md) skill. For capabilities, connectors, standalone DSH plugins, local ACP CLIs, and `ds-bot` extension development, see [Plugin & Extension Development Reference](../docs/plugin-development.md) and the bundled [`ds-bot-plugin-dev`](src/host/skills/ds-bot-plugin-dev/SKILL.md) skill.
 
+开发前请阅读 [DK Bots 开发边界](AGENTS.md)，判断需求应通过 Bot 配置、团队能力、独立扩展还是核心代码实现。
+
 ## 团队能力集
 
 在 **Bots → 设置 → 工具 → 能力** 中按名称或来源查找 DSH 提供、Bots 内置和团队自定义的能力。展开可分配项即可选择 Bot，也可在单个 Bot 的设置中选择。DSH 插件信息仅供查看；这里的分配与暂停只影响 Bots，不会安装、卸载或停用宿主插件。

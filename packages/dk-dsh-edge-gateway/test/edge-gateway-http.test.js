@@ -334,10 +334,10 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
   // 5. list_bots only exposes granted external non-Main bots.
   const listBots = await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_bots', arguments: {} } })
   assert.deepEqual(listBots.json.result.structuredContent.bots, [{ id: 'b1', name: 'Researcher', role: 'Research' }])
-  const shareMenu = async () => (await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_bots', arguments: { view: 'share_trial' } } })).json.result.structuredContent.share_actions
+  const shareMenu = async () => (await rpc(base, tokObj.token, { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_bots', arguments: { view: 'share' } } })).json.result.structuredContent.share_actions
   assert.deepEqual(await shareMenu(), { b1: [] })
-  fake.bots[1].canReproduce = true
-  assert.deepEqual(await shareMenu(), { b1: ['只入库', '复现'] })
+  fake.bots[1].shareOptions = [{ label: '处理', id: 'direct-a' }, { label: '核对', id: 'review-a' }]
+  assert.deepEqual(await shareMenu(), { b1: ['处理', '核对'] })
 
   // 6. send_message -> needs_input short-wait, subActor separation, and 409 thread-busy business error.
   const send1 = await rpc(base, tokObj.token, {
@@ -346,12 +346,12 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
     method: 'tools/call',
     params: {
       name: 'send_message',
-      arguments: { bot: 'b1', text: 'hi', asset_action: 'reproduce', thread_key: 't1', wait_ms: 50, idempotency_key: 'idem_1' },
+      arguments: { bot: 'b1', text: 'hi', share_action: 'review-a', thread_key: 't1', wait_ms: 50, idempotency_key: 'idem_1' },
     },
   })
   assert.equal(send1.status, 200)
-  assert.equal(fake.sent[0].assetAction, 'reproduce')
-  delete fake.bots[1].canReproduce
+  assert.equal(fake.sent[0].shareAction, 'review-a')
+  delete fake.bots[1].shareOptions
   const run1 = send1.json.result.structuredContent
   assert.equal(run1.status, 'running')
   assert.equal(run1.root_work_id, `w_ext_${run1.run_id}`)
@@ -497,9 +497,9 @@ test('strict 2-endpoint allowlist, MCP 2025-11-25 contract, 6 tools, 409 busines
     jsonrpc: '2.0',
     id: 11,
     method: 'tools/call',
-    params: { name: 'send_message', arguments: { bot: 'b1', text: 'cancel me', asset_action: 'store', thread_key: 't3', wait_ms: 0 } },
+    params: { name: 'send_message', arguments: { bot: 'b1', text: 'cancel me', share_action: 'none', thread_key: 't3', wait_ms: 0 } },
   })
-  assert.equal(fake.sent.at(-1).assetAction, 'store')
+  assert.equal(fake.sent.at(-1).shareAction, 'none')
   const r3 = s3.json.result.structuredContent
   const adminCanceled = await admin.runCancel({ runId: r3.run_id, rootWorkId: r3.root_work_id })
   assert.equal(adminCanceled.status, 'stopping')

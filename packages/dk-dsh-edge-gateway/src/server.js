@@ -408,9 +408,9 @@ export function createEdgeGatewayServer({
       return runs.adminCancelRun({ runId, rootWorkId })
     },
 
-    async sendThreadMessage({ threadId, text, attachments, answeredBy, assetDecision } = {}) {
+    async sendThreadMessage({ threadId, text, attachments, answeredBy, shareDecision } = {}) {
       assertLeaseForAdmin(gen, lease, 'edge-admin-send-thread-message')
-      return runs.adminSendMessage({ threadId, text, attachments, answeredBy, assetDecision })
+      return runs.adminSendMessage({ threadId, text, attachments, answeredBy, shareDecision })
     },
   })
 

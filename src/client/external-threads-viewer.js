@@ -542,18 +542,14 @@ export function ExternalTopicBar({ bot, roster, activeThreadId = null, actions, 
   return h(ExternalThreadSwitcher, { bot, roster, activeThreadId, actions, useWork })
 }
 
-function intakeStatus(stage) {
+function shareStatus(stage) {
   switch (stage) {
-    case 'submitted': return t('Proposal submitted. Check Local Assets.')
-    case 'saved': return t('Asset saved')
-    case 'passed': return t('Reproduction passed. Not saved.')
-    case 'not_passed': return t('Reproduction did not pass. Not saved.')
-    case 'blocked': return t('Reproduction blocked. Check the assigned Bot.')
-    case 'failed': case 'stopped': return t('Reproduction did not finish. Not saved.')
-    case 'done': return t('Reproduction finished. Not saved.')
-    case 'skipped': return t('Skipped saving')
-    case 'saving': return t('Submitting asset')
-    default: return t('Reproduction in progress')
+    case 'delegated': return t('Delegated. See the handler’s reply for the result.')
+    case 'blocked': return t('Dispatch failed. Check the selected Bot and Skill.')
+    case 'failed': case 'stopped': return t('Check incomplete')
+    case 'done': return t('Check finished. Awaiting your decision.')
+    case 'skipped': return t('Action skipped')
+    default: return t('Processing…')
   }
 }
 
@@ -865,7 +861,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
 
   const submitFollowup = useCallback(async (row, choice) => {
     if (row ? !canCompose || isLive || sending || threadQuestion : !canSubmit) return
-    const textToSend = row ? (choice === 'save' ? t('Save to assets') : choice === 'skip' ? t('Do not save') : t('Retry reproduction only')) + ' · ' + row.name : draft.trim()
+    const textToSend = row ? (choice === 'confirm' ? row.confirm : choice === 'skip' ? row.skip : t('Retry check')) + ' · ' + row.name : draft.trim()
     const imageIds = readyAttachments.filter(entry => entry.kind === 'image').map(entry => entry.serverId)
     const fileIds = readyAttachments.filter(entry => entry.kind !== 'image').map(entry => entry.serverId)
     const ownerThreadId = threadId
@@ -876,7 +872,7 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
         botId: bot.id,
         threadId,
         text: textToSend,
-        ...(row ? { assetDecision: { choice, waitId: row.waitId } } : { images: imageIds, files: fileIds }),
+        ...(row ? { shareDecision: { choice, waitId: row.waitId } } : { images: imageIds, files: fileIds }),
       })
       if (activeThreadRef.current !== ownerThreadId) return
       if (!row) {
@@ -1029,16 +1025,16 @@ export function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, 
             onStale: () => { void refresh({ full: true }) },
           })) : null,
         h(ExternalThreadExtensionRequests, { threadId, roster, readOnly }),
-        threadMeta?.assetIntakes?.map(row => {
+        threadMeta?.shareItems?.map(row => {
           const button = (choice, label) => h('button', {
             type: 'button', className: 'bt-soft bt-soft-sm', disabled: sending, onClick: () => void submitFollowup(row, choice),
           }, label)
           const enabled = canCompose && !isLive && !threadQuestion
-          return h('div', { className: 'bt-ext-asset', key: row.id },
-            h('span', null, (row.name || row.id) + ' · ' + intakeStatus(row.stage)),
-            enabled && row.canDecide && button('save', t('Save to assets')),
-            enabled && row.canDecide && button('skip', t('Do not save')),
-            enabled && row.retryable && button('retry', t('Retry reproduction only')))
+          return h('div', { className: 'bt-ext-share', key: row.id },
+            h('span', null, (row.name || row.id) + ' · ' + shareStatus(row.stage)),
+            enabled && row.canDecide && button('confirm', row.confirm),
+            enabled && row.canDecide && button('skip', row.skip),
+            enabled && row.retryable && button('retry', t('Retry check')))
         }))),
     h('div', { className: 'bt-ext-pane-foot' },
       !canCompose
@@ -1755,9 +1751,9 @@ export const EXTERNAL_THREADS_CSS = `
 .bt-ext-tool .dsb-tool-sum{color:var(--bt-ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
 .bt-ext-tool .dsb-tool-meta{color:var(--bt-ink-3);font-size:11px;flex:none}
 .bt-ext-pane-foot{display:flex;justify-content:center;padding:10px 18px 16px;flex:none;background:var(--bt-main)}
-.bt-ext-asset{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;color:var(--bt-ink-2);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
-.bt-ext-asset>span{flex:1 1 180px}
-.bt-ext-asset>button{flex:none}
+.bt-ext-share{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;color:var(--bt-ink-2);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.bt-ext-share>span{flex:1 1 180px}
+.bt-ext-share>button{flex:none}
 .bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:18px;box-sizing:border-box}
 .bt-ext-composer{width:100%;max-width:var(--bt-chat-w,748px);display:flex;flex-direction:column;gap:8px;padding:10px 10px 10px 12px;border-radius:16px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transition:border-color .14s ease,box-shadow .14s ease}
 .bt-ext-composer:focus-within{border-color:var(--bt-line-2);box-shadow:0 2px 10px rgba(0,0,0,.04)}

@@ -158,27 +158,30 @@ function whenCount(group, id, op, value, ...steps) {
 // One selection per invocation, before reading/uploading any attachment. Never
 // interpolate the selected label (or the user's text) into the JSON template.
 function sharePicker(content, target) {
-  const setAction = (id, action) => [
-    step('gettext', { UUID: uid(id), WFTextActionText: action }),
-    step('setvariable', { WFVariableName: 'AssetAction', WFInput: attachmentParam(actionOutputAtt(uid(id), 'Text')) }),
-  ]
+  const value = id => actionOutputAtt(uid(id), 'Dictionary Value')
+  const setAction = id => step('setvariable', { WFVariableName: 'ShareAction', WFInput: attachmentParam(value(id)) })
   const choice = actionOutputAtt(uid(93), 'Selected Item')
   return [
-    ...setAction(89, 'store'),
+    valueStep(105, content, 'share_defaults'),
+    valueStep(89, value(105), varTokenStr('', target)),
+    setAction(89),
     valueStep(90, content, 'share_actions'),
-    valueStep(91, actionOutputAtt(uid(90), 'Dictionary Value'), varTokenStr('', target)),
-    countStep(92, actionOutputAtt(uid(91), 'Dictionary Value')),
+    valueStep(91, value(90), varTokenStr('', target)),
+    countStep(92, value(91)),
     ...whenCount(15, 92, 2, '1',
       step('choosefromlist', {
-        UUID: uid(93), WFChooseFromListActionPrompt: varTokenStr('', variableAtt('SelectedBotName'), ' · 如何处理这次分享？\n复现每次最多 10 条不同链接'),
-        WFChooseFromListActionSelectMultiple: false, WFInput: attachmentParam(actionOutputAtt(uid(91), 'Dictionary Value')),
+        UUID: uid(93), WFChooseFromListActionPrompt: varTokenStr('', variableAtt('SelectedBotName'), ' · 如何处理这次分享？'),
+        WFChooseFromListActionSelectMultiple: false, WFInput: attachmentParam(value(91)),
       }),
       countStep(94, choice),
       ...whenCount(16, 94, 0, '1', step('exit')),
-      step('text.match', { UUID: uid(95), WFMatchTextPattern: '^复现$', text: varTokenStr('', choice) }),
-      countStep(96, actionOutputAtt(uid(95), 'Matches')),
-      ...whenCount(17, 96, 2, '0', ...setAction(97, 'reproduce')),
+      valueStep(95, content, 'share_ids'),
+      valueStep(96, value(95), varTokenStr('', target)),
+      valueStep(97, value(96), varTokenStr('', choice)),
+      setAction(97),
     ),
+    countStep(104, variableAtt('ShareAction')),
+    ...whenCount(17, 104, 0, '1', step('exit')),
   ]
 }
 
@@ -713,7 +716,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
           dictItem(0, 'method', plainTokenStr('tools/call')),
           dictItem(1, 'params', dictFieldValue([
             dictItem(0, 'name', plainTokenStr('list_bots')),
-            dictItem(1, 'arguments', dictFieldValue([dictItem(0, 'view', plainTokenStr('share_trial'))])),
+            dictItem(1, 'arguments', dictFieldValue([dictItem(0, 'view', plainTokenStr('share'))])),
           ])),
         ]),
       },
@@ -1231,7 +1234,7 @@ export function buildZeroTokenShortcutWorkflow({ publicBaseUrl } = {}) {
         CustomOutputName: '参数模板JSON',
         WFTextActionText: multiTokenStr([
           '{"wait_ms":1000,"idempotency_key":"ios-', actionOutputAtt(U_TS, '时间戳'),
-          '","asset_action":"', variableAtt('AssetAction'),
+          '","share_action":"', variableAtt('ShareAction'),
           '","attachment_ids":[', actionOutputAtt(U_JOINED_ATTS, '附件ID序列'), ']}',
         ]),
       },

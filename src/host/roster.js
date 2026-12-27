@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { agentAvatar } from '../shared/agent-routes.js'
 import { cleanAvatarImage } from './avatar.js'
-import { eligibleWorker } from './asset-share.js'
+import { normalizeShareFlow } from './share-flow.js'
 import { BOT_AGENT_PRESET, ROOM_MAX_MEMBERS, ROOM_MODES, ROOM_NAME_MAX, ROOM_NOTICE_MAX, ROOM_TODO_MAX, ROOM_TODO_TEXT_MAX, ROLE_MAX, SECTION_COLORS, SECTION_NAME_MAX } from './constants.js'
 import { currentColor, isColor, normalize, unquote } from './text.js'
 import { comparePinOrder, reorderIdList } from '../shared/conversation-order.js'
@@ -733,14 +733,13 @@ export function install(rt) {
       if (typeof patch.externalAccess !== 'boolean') throw new Error('externalAccess must be a boolean')
       if (patch.externalAccess === true && rt.isMain(id)) throw new Error('A Main Bot cannot enable externalAccess')
     }
-    if (patch.assetShare !== undefined) {
-      if (actorId !== undefined) throw new Error('Only the user can change asset sharing settings')
-      const { enabled, workerId } = patch.assetShare ?? {}
-      if (rt.isMain(id) || (patch.externalAccess ?? bot.externalAccess) !== true
-        || typeof enabled !== 'boolean' || typeof workerId !== 'string'
-        || (workerId && !eligibleWorker(rt, bot, liveBot(workerId)))) {
-        throw new Error('Choose an internal reproduction Bot for an external entry')
+    let shareFlow
+    if (patch.shareFlow !== undefined) {
+      if (actorId !== undefined) throw new Error('Only the user can change share settings')
+      if (patch.shareFlow !== null && (rt.isMain(id) || (patch.externalAccess ?? bot.externalAccess) !== true)) {
+        throw new Error('Share actions require an external entry')
       }
+      shareFlow = normalizeShareFlow(rt, bot, patch.shareFlow)
     }
     if (patch.dshAccess !== undefined && actorId !== undefined) {
       throw new Error('Only the user can change DSH tool and plugin access settings')
@@ -886,7 +885,7 @@ export function install(rt) {
         'name', 'mentionNames', 'role', 'instructions', 'color', 'avatar',
         'permission', 'model', 'appliedModel', 'effort', 'sectionId',
         'workDir', 'extraDirs', 'dshAccess', 'grantRecords', 'pendingLegacyIds', 'dshAccessRevision',
-        'externalAccess', 'assetShare', 'pinned', 'pinOrder', 'blocked',
+        'externalAccess', 'shareFlow', 'pinned', 'pinOrder', 'blocked',
       ]
       const botSnapshot = {}
       const writtenSnapshot = {}
@@ -1034,9 +1033,7 @@ export function install(rt) {
           bot.externalAccess = patch.externalAccess
           externalAccessClosed = externalAccessBefore && patch.externalAccess === false
         }
-        if (patch.assetShare !== undefined) {
-          bot.assetShare = { enabled: patch.assetShare.enabled, workerId: patch.assetShare.workerId }
-        }
+        if (shareFlow !== undefined) bot.shareFlow = shareFlow
         if (nextName !== undefined) {
           const memberRooms = Object.values(state.rooms).filter(room => room.members.includes(id))
           roomNamesBefore = memberRooms.map(room => [room, room.name])

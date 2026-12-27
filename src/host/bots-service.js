@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
-import { assetDecisionFor, assetLinks, reproductionWorker } from './asset-share.js'
+import { prepareShare, shareOptions } from './share-flow.js'
 import { dispatchExternalQuestionAnswer } from './coordination-db.js'
 import { createBotPluginLayer } from './bot-plugins.js'
 import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
@@ -570,7 +570,7 @@ function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
     avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
     isMain,
     externalAccess: bot.externalAccess === true,
-    ...(reproductionWorker(rt, bot) ? { canReproduce: true } : {}),
+    ...(bot.shareFlow ? { shareOptions: shareOptions(rt, bot) } : {}),
     pinned: bot.pinned === true,
     hidden: bot.hidden === true,
     capabilities,
@@ -963,7 +963,7 @@ export function createRtBackend(rt) {
     return { ok: true, threadId: id, archivedAt }
   }
 
-  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], answeredBy, assetAction, assetDecision, mode = 'queue', lease } = {}) {
+  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], answeredBy, shareAction, shareDecision, assetAction, assetDecision, mode = 'queue', lease } = {}) {
     await ensureLoaded()
     requireWritableForExternal(lease, 'sendExternalMessage')
     const bot = requireExternalEligibleBot(botId)
@@ -984,32 +984,15 @@ export function createRtBackend(rt) {
     if (!db || db.readonly || db.isClosed?.() || typeof db.openExternalRootWork !== 'function') {
       throw backendError('Coordination database is unavailable', 'bot/unavailable', 503)
     }
-    if (assetAction !== undefined && assetAction !== 'store' && assetAction !== 'reproduce') throw backendError('Invalid asset action', 'bot/invalid', 400)
+    // Older gateways must not turn an unknown explicit choice into a default.
+    if (assetAction !== undefined || assetDecision !== undefined) throw backendError('请升级网关和快捷指令。', 'bot/stale-picker', 409)
+    if (shareDecision !== undefined && (attachments.length || images.length || files.length)) {
+      throw backendError('Unexpected attachments', 'bot/invalid', 400)
+    }
     const admitted = await ingestExternalAttachments(ctx, attachments, images, files)
-    const previous = entry.rootWorkId && db.getWork?.(entry.rootWorkId)?.meta?.assetShare
-    const hasTrials = previous?.action === 'reproduce' || Boolean(previous?.previousWorkId)
-    let assetShare
-    if (assetDecision !== undefined) {
-      if (answeredBy !== 'desktop' || !['retry', 'save'].includes(assetDecision?.choice)
-        || attachments.length || images.length || files.length) {
-        throw backendError('Invalid asset decision', 'bot/refused', 403)
-      }
-      assetShare = assetDecisionFor(db, entry, assetDecision)
-    } else if (assetAction === 'reproduce') {
-      assetShare = { action: 'reproduce' }
-    } else if (bot.assetShare && !answeredBy && (!entry.rootWorkId || assetAction === 'store')) {
-      assetShare = { action: 'store' }
-      // A new share in a trial thread never authorizes earlier links.
-      if (hasTrials) assetShare.links = assetLinks(String(text ?? ''))
-    } else if (hasTrials) {
-      assetShare = { action: 'discuss' }
-    }
-    if (hasTrials) assetShare.previousWorkId = previous.action === 'discuss' ? previous.previousWorkId : entry.rootWorkId
-    if (assetShare?.action === 'reproduce') {
-      const worker = reproductionWorker(rt, bot)
-      if (!worker) throw backendError('复现执行方或本地资产中心不可用', 'bot/reproduction-unavailable', 409)
-      assetShare.workerId = worker.id
-    }
+    const prepared = prepareShare(rt, db, bot, entry, {
+      shareAction, shareDecision, answeredBy, text: String(text ?? ''), images: admitted.images, files: admitted.files,
+    })
     const logicalAddress = rt.externalAddress?.(cleanThreadId) ?? `ext:${cleanThreadId}`
     const normalizedAnsweredBy = answeredBy === 'desktop' || answeredBy === 'external' ? answeredBy : undefined
     const opened = db.openExternalRootWork({
@@ -1022,9 +1005,9 @@ export function createRtBackend(rt) {
       callerId: cleanCallerId,
       requestId: cleanRequestId,
       text: String(text ?? ''),
-      assetShare,
-      images: assetShare?.selection?.images ?? admitted.images,
-      files: assetShare?.selection?.files ?? admitted.files,
+      ...prepared,
+      images: admitted.images,
+      files: admitted.files,
       ...(normalizedAnsweredBy ? { answeredBy: normalizedAnsweredBy } : {}),
       mode: mode === 'steer' ? 'steer' : 'queue',
     })
@@ -1047,7 +1030,7 @@ export function createRtBackend(rt) {
       if (owner) owner.rootWorkId = cleanRootWorkId
     }
     await rt.save?.()
-    if (assetShare?.action === 'reproduce') ctx.emit?.('dk-bots/check-intakes')
+    if (prepared.initialWaits) ctx.emit?.('dk-bots/check-shares')
     if (typeof rt.kickScheduler === 'function') {
       void Promise.resolve(rt.kickScheduler({ botId: bot.id, workId: cleanRootWorkId })).catch(() => {})
     }
