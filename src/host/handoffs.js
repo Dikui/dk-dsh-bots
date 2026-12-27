@@ -1199,10 +1199,6 @@ export function install(rt) {
         ? (workRootId(resolvedParent) ?? resolvedParent.workId)
         : undefined
       if (parentIsExternal) {
-        const share = rt.coordDb.getWork(externalRootWorkId)?.meta?.shareRun
-        if (share?.targetId === calleeBotId && !meta?.shareDispatch) {
-          throw new CoordinationError('coordination/permission_denied', 'This Bot is dispatched by the share action. Do not delegate this task manually.')
-        }
         if (roomId !== undefined) {
           throw new CoordinationError('coordination/external_group_forbidden', 'External runs cannot delegate into group chats')
         }

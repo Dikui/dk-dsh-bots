@@ -841,8 +841,6 @@ export function install(rt) {
               // Persistent proposal waits survive host restart; never cancel them
               // in transient tool-approval orphan cleanup.
               if (wait.meta?.kind === 'config_proposal'
-                || wait.meta?.internalDispatch
-                || wait.meta?.kind === 'asset_intake'
                 || (typeof wait.targetId === 'string' && wait.targetId.startsWith('config_proposal:'))) {
                 continue
               }

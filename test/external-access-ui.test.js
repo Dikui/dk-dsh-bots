@@ -672,22 +672,6 @@ test('Main Bot <-> externalAccess exclusion in createPayload, CreateBot, BotSett
     assert.equal(getSwitch(extSettings, 'Allow external access (parallel sessions)').props.disabled, false)
     assert.equal(getSwitch(extSettings, 'Allow external access (parallel sessions)').props['aria-checked'], true)
     assert.ok(textOf(extSettings).includes('not installed or not running'))
-    const configure = getSwitch(extSettings, 'Configure share actions')
-    assert.equal(configure.props['aria-checked'], false)
-    configure.props.onClick()
-    const saved = []
-    const settings = React.createElement(mod.BotSettingsForm, {
-      bot: baseRoster.bots[1],
-      roster: { ...baseRoster, bots: [...baseRoster.bots, { id: 'worker', name: 'Worker' }] },
-      actions: { updateBot: async (id, patch) => saved.push({ id, patch }) }, run: p => p,
-    })
-    const picker = label => findAll(render(settings), n => n.props?.['aria-label'] === label && n.props.onChange)[0]
-    assert.deepEqual(picker('Default handler').children.map(item => item.props.value), ['', 'worker'])
-    picker('Default handler').props.onChange({ target: { value: 'worker' } })
-    picker('Shared Skill name').props.onChange({ target: { value: 'example' } })
-    findAll(render(settings), n => n.type === 'button' && textOf(n) === 'Save share actions')[0].props.onClick()
-    assert.equal(saved[0].patch.shareFlow.handlerId, 'worker')
-    assert.equal(saved[0].patch.shareFlow.reviewerId, '')
     const manageLink = findAll(extSettings, n => n.type === 'button' && textOf(n).includes('Manage external access'))[0]
     assert.ok(manageLink)
     manageLink.props.onClick()

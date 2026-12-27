@@ -997,7 +997,6 @@ export function install(rt) {
       return db.listWaits({ kind: 'approval', status: 'open', limit: 200 })
         .filter((wait) => {
           const meta = wait.meta ?? {}
-          if (meta.internalDispatch) return false
           if (meta.kind === 'config_proposal') return false
           if (typeof wait.targetId === 'string' && wait.targetId.startsWith('config_proposal:')) return false
           return true

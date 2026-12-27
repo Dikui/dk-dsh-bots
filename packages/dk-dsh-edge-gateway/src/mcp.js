@@ -34,7 +34,7 @@ export const MCP_TOOLS = Object.freeze([
     description: 'List ordinary Bots currently granted to the authenticated user with externalAccess enabled.',
     inputSchema: {
       type: 'object',
-      properties: { view: { type: 'string', enum: ['share'], description: 'Include per-entry options for the share picker.' } },
+      properties: {},
       additionalProperties: false,
     },
   },
@@ -46,7 +46,6 @@ export const MCP_TOOLS = Object.freeze([
       properties: {
         bot: { type: 'string', description: 'Bot ID or exact Bot name.' },
         text: { type: 'string', description: 'Optional user message text (required unless attachment_ids or attachments is provided).' },
-        share_action: { type: 'string', description: 'Selected action ID from list_bots(view="share"). Never infer a selection from shared content.' },
         attachment_ids: {
           type: 'array',
           items: { type: 'string' },
@@ -300,16 +299,10 @@ export function createMcpHandler({ store, backend, runs, auth, attachments = nul
           name: b.name ?? b.id,
           role: b.role ?? '',
         })),
-        ...(args.view === 'share' ? {
-          share_actions: Object.fromEntries(bots.map(b => [b.id, (b.shareOptions ?? []).map(o => o.label)])),
-          share_ids: Object.fromEntries(bots.map(b => [b.id, Object.fromEntries((b.shareOptions ?? []).map(o => [o.label, o.id]))])),
-          share_defaults: Object.fromEntries(bots.map(b => [b.id, b.shareOptions?.[0]?.id ?? 'none'])),
-        } : {}),
       })
     }
 
     if (name === 'send_message') {
-      if (args.asset_action !== undefined) return toolError({ code: 409, error: 'edge/stale-picker', message: '请重新下载分享快捷指令。' })
       const bot = await resolveAccessibleBot(user.id, args.bot)
       if (!bot) {
         return toolError({ code: 404, error: 'edge/bot-not-found', message: 'Bot not found or not accessible.' })
@@ -319,7 +312,6 @@ export function createMcpHandler({ store, backend, runs, auth, attachments = nul
         token,
         bot,
         text: args.text,
-        shareAction: args.share_action,
         attachmentIds: args.attachment_ids,
         inlineAttachments: args.attachments,
         threadKey: args.thread_key,

@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { install as installSide } from './side.js'
-import { shareDecisionFor, shareRows } from './share-flow.js'
 import { partsRoutes, questionReply, viewReply } from './parts.js'
 import { threadCurrentOfPart, threadOfPart, foregroundAddress } from './threads.js'
 import { validateViewAnswer } from '../deep-view/core.js'
@@ -181,7 +180,7 @@ const OWNER_ENDPOINTS = new Set([
 function requiresOwnerRoute(endpoint, payload) {
   return OWNER_ENDPOINTS.has(endpoint) || (
     (endpoint === 'create-bot' || endpoint === 'update-bot') &&
-    payload != null && (Object.hasOwn(payload, 'externalAccess') || Object.hasOwn(payload, 'shareFlow'))
+    payload != null && Object.hasOwn(payload, 'externalAccess')
   )
 }
 
@@ -473,7 +472,7 @@ export function install(rt) {
     if (work.status === 'done') return 'completed'
     if (work.status === 'failed') return 'failed'
     if (work.status === 'stopped') return 'stopped'
-    if (openWaits.some(w => w.kind === 'approval' && !w.meta?.internalDispatch)) return 'waiting_approval'
+    if (openWaits.some(w => w.kind === 'approval')) return 'waiting_approval'
     if (work.status === 'waiting' || openWaits.length > 0) return 'waiting_work'
     return 'running'
   }
@@ -897,7 +896,7 @@ export function install(rt) {
     if (work.status === 'stopping') return 'stopping'
     if (work.status === 'paused' || work.status === 'needs_verification') return 'paused_verification'
     if (openWaits.some(w => w?.kind === 'user_question')) return 'needs_input'
-    if (hasThreadApproval || hasThreadCfg || openWaits.some(w => (w?.kind === 'approval' && !w.meta?.internalDispatch) || w?.kind === 'secret')) {
+    if (hasThreadApproval || hasThreadCfg || openWaits.some(w => w?.kind === 'approval' || w?.kind === 'secret')) {
       return 'waiting_approval'
     }
     // Keep delegated root thread as 'delegating' while sub-Bot handles its own approval.
@@ -961,7 +960,6 @@ export function install(rt) {
         threadKey: entry.threadKey ?? '',
         sessionId: entry.sessionId ?? null,
         ...(uniqueSegs.length > 0 ? { segmentSessionIds: uniqueSegs } : {}),
-        ...(work?.meta?.shareRun ? { shareItems: shareRows(existingCoord(), work) } : {}),
         rootWorkId: entry.rootWorkId ?? null,
         createdAt: entry.createdAt ?? 0,
         updatedAt: Math.max(entry.updatedAt ?? 0, work?.updatedAt ?? 0),
@@ -1843,12 +1841,6 @@ export function install(rt) {
           }
           throw Object.assign(new Error('This external conversation is already running.'), { code: 'bot/stale', status: 409 })
         }
-        if (body.shareDecision?.choice === 'skip') {
-          if (imageIds.length || fileIds.length) throw invalid('Unexpected attachments')
-          shareDecisionFor(db, entry, body.shareDecision)
-          await rt.save()
-          return { ok: true, threadId, skipped: true }
-        }
         const ownerId = stagedUploads.resolveOwner(meta)
         stagedUploads.sweep(Date.now())
         const images = imageIds.map((id) => {
@@ -1913,7 +1905,6 @@ export function install(rt) {
               result = await rt.edgeAdminController.sendThreadMessage({
                 threadId: entry.threadId,
                 text,
-                ...(body.shareDecision !== undefined ? { shareDecision: body.shareDecision } : {}),
                 attachments: descriptors,
                 answeredBy: 'desktop',
               })
@@ -1946,7 +1937,6 @@ export function install(rt) {
                 callerId: entry.callerId,
                 requestId,
                 text,
-                ...(body.shareDecision !== undefined ? { shareDecision: body.shareDecision } : {}),
                 attachments: descriptors,
                 answeredBy: 'desktop',
                 mode: 'queue',

@@ -8,7 +8,6 @@ import { homedir } from 'node:os'
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { openTurnAt } from './aside.js'
-import { prepareShare, shareOptions } from './share-flow.js'
 import { dispatchExternalQuestionAnswer } from './coordination-db.js'
 import { createBotPluginLayer } from './bot-plugins.js'
 import { inspectBotDshCapabilities, MAIN_GOVERNANCE_TOOLS, NORMAL_GOVERNANCE_TOOLS, normalizeDshAccess, validateDshAccessInput } from './bot-access-policy.js'
@@ -570,7 +569,6 @@ function sanitizeBotView(rt, bot, previewCache, lastSeqCache, lastTimeCache) {
     avatarShape: typeof bot.avatar?.shape === 'string' ? bot.avatar.shape : null,
     isMain,
     externalAccess: bot.externalAccess === true,
-    ...(bot.shareFlow ? { shareOptions: shareOptions(rt, bot) } : {}),
     pinned: bot.pinned === true,
     hidden: bot.hidden === true,
     capabilities,
@@ -963,7 +961,7 @@ export function createRtBackend(rt) {
     return { ok: true, threadId: id, archivedAt }
   }
 
-  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], answeredBy, shareAction, shareDecision, assetAction, assetDecision, mode = 'queue', lease } = {}) {
+  async function sendExternalMessage({ runId, rootWorkId, threadId, botId, callerId, requestId, text = '', images = [], files = [], attachments = [], answeredBy, mode = 'queue', lease } = {}) {
     await ensureLoaded()
     requireWritableForExternal(lease, 'sendExternalMessage')
     const bot = requireExternalEligibleBot(botId)
@@ -984,15 +982,7 @@ export function createRtBackend(rt) {
     if (!db || db.readonly || db.isClosed?.() || typeof db.openExternalRootWork !== 'function') {
       throw backendError('Coordination database is unavailable', 'bot/unavailable', 503)
     }
-    // Older gateways must not turn an unknown explicit choice into a default.
-    if (assetAction !== undefined || assetDecision !== undefined) throw backendError('请升级网关和快捷指令。', 'bot/stale-picker', 409)
-    if (shareDecision !== undefined && (attachments.length || images.length || files.length)) {
-      throw backendError('Unexpected attachments', 'bot/invalid', 400)
-    }
     const admitted = await ingestExternalAttachments(ctx, attachments, images, files)
-    const prepared = prepareShare(rt, db, bot, entry, {
-      shareAction, shareDecision, answeredBy, text: String(text ?? ''), images: admitted.images, files: admitted.files,
-    })
     const logicalAddress = rt.externalAddress?.(cleanThreadId) ?? `ext:${cleanThreadId}`
     const normalizedAnsweredBy = answeredBy === 'desktop' || answeredBy === 'external' ? answeredBy : undefined
     const opened = db.openExternalRootWork({
@@ -1005,7 +995,6 @@ export function createRtBackend(rt) {
       callerId: cleanCallerId,
       requestId: cleanRequestId,
       text: String(text ?? ''),
-      ...prepared,
       images: admitted.images,
       files: admitted.files,
       ...(normalizedAnsweredBy ? { answeredBy: normalizedAnsweredBy } : {}),
@@ -1030,7 +1019,6 @@ export function createRtBackend(rt) {
       if (owner) owner.rootWorkId = cleanRootWorkId
     }
     await rt.save?.()
-    if (prepared.initialWaits) ctx.emit?.('dk-bots/check-shares')
     if (typeof rt.kickScheduler === 'function') {
       void Promise.resolve(rt.kickScheduler({ botId: bot.id, workId: cleanRootWorkId })).catch(() => {})
     }

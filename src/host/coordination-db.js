@@ -1556,7 +1556,7 @@ export function openCoordinationDb({
     if (rootWaits.some(w => w.status === 'open' && w.kind === 'user_question')) return 'needs_input'
     if (
       hasPendingApproval
-      || rootWaits.some(w => w.status === 'open' && (w.kind === 'approval' || w.kind === 'secret') && !fromJson(w.meta_json)?.internalDispatch)
+      || rootWaits.some(w => w.status === 'open' && (w.kind === 'approval' || w.kind === 'secret'))
       || childApprovals.length > 0
     ) return 'waiting_approval'
     const nonTerminalChildren = treeWorks.filter(w => w.work_id !== root.work_id && !TERMINAL_WORK_STATUSES.has(w.status))
@@ -6006,9 +6006,6 @@ export function openCoordinationDb({
     images,
     files,
     answeredBy,
-    shareRun,
-    initialWaits,
-    renderedText,
     mode = 'chat',
   }) {
     nonEmptyString(runId, 'runId')
@@ -6074,7 +6071,6 @@ export function openCoordinationDb({
         sessionId: sessionId ?? null,
         meta: {
           sessionEpoch: 0,
-          ...(shareRun ? { shareRun } : {}),
           external: {
             runId,
             rootWorkId,
@@ -6096,7 +6092,6 @@ export function openCoordinationDb({
         payload: {
           role: 'request',
           text: cleanText,
-          ...(renderedText ? { renderedText } : {}),
           ...(Array.isArray(images) && images.length > 0 ? { images } : {}),
           ...(Array.isArray(files) && files.length > 0 ? { files } : {}),
           ...(normalizedAnsweredBy ? { answeredBy: normalizedAnsweredBy } : {}),
@@ -6109,7 +6104,6 @@ export function openCoordinationDb({
         },
         priority: 'interactive',
       })
-      for (const wait of initialWaits ?? []) addWait({ ...wait, workId: rootWorkId })
       const row = stmt.getWork.get(rootWorkId)
       const snapshot = buildExternalSnapshotInternal(row)
       db.prepare('UPDATE works SET meta_json = ?, updated_at = ? WHERE work_id = ?')

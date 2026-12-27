@@ -282,11 +282,10 @@ export function teamActions({ call, after, partFor, roster, ui, live, cards, hel
       const res = await uploadBinary(file, { kind, target: 'external', signal })
       return { id: res?.id, kind }
     },
-    sendExternalThreadMessage: ({ botId, threadId, text = '', images = [], files = [], shareDecision }) => call('external-thread-send', {
+    sendExternalThreadMessage: ({ botId, threadId, text = '', images = [], files = [] }) => call('external-thread-send', {
       ...(botId ? { botId } : {}),
       threadId,
       text,
-      ...(shareDecision ? { shareDecision } : {}),
       ...(Array.isArray(images) && images.length > 0 ? { images } : {}),
       ...(Array.isArray(files) && files.length > 0 ? { files } : {}),
     }).then(

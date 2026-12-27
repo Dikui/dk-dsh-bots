@@ -159,58 +159,6 @@ export function AvatarEditor({ bot, room, actions, run, onClose, leaving = false
     }) : null)
 }
 
-function ShareActionsCard({ bot, roster, save, readOnly }) {
-  const flow = bot.shareFlow
-  const [open, setOpen] = useState(Boolean(flow))
-  const [draft, setDraft] = useState(() => ({
-    handlerId: flow?.handlerId ?? '', reviewerId: flow?.reviewerId ?? '', skill: flow?.skill ?? '',
-    direct: flow?.direct ?? t('Handle directly'), review: flow?.review ?? t('Check first'),
-    confirm: flow?.confirm ?? t('Continue'), skip: flow?.skip ?? t('Skip'),
-    guard: flow?.guard ? JSON.stringify(flow.guard) : '',
-  }))
-  const [error, setError] = useState('')
-  const workers = (roster.bots ?? []).filter(other => other.id !== bot.id && !isMainOf(roster, other.id) && !other.externalAccess && !other.blocked)
-  const props = (key, label) => ({
-    'aria-label': t(label), disabled: readOnly, value: draft[key],
-    onChange: event => { setError(''); setDraft({ ...draft, [key]: event.target.value }) },
-  })
-  const picker = (key, label) => h(Row, { label: t(label) },
-    h('select', { className: 'bt-select', ...props(key, label) },
-      h('option', { value: '' }, t('Not assigned')),
-      ...workers.map(other => h('option', { key: other.id, value: other.id }, other.name))))
-  const field = (key, label) => h(Row, { label: t(label) },
-    h('input', { className: 'bt-bs-input', maxLength: 32, ...props(key, label) }))
-  const submit = () => {
-    let guard
-    try {
-      if (draft.guard.trim()) guard = JSON.parse(draft.guard)
-    } catch { setError(t('Enter a valid JSON object.')); return }
-    void save({ shareFlow: { ...draft, guard } })
-  }
-  return h(Card, { title: t('Share actions') },
-    h(SwitchRow, {
-      settingId: 'share-actions', label: t('Configure share actions'),
-      hint: t('Assign the same Skill to the entry and its handlers. Without a reviewer only the default action runs.'),
-      on: open, disabled: readOnly,
-      onChange: on => { if (!on && flow) void save({ shareFlow: null }); else setOpen(on) },
-    }),
-    open && h('div', { className: 'bt-share-form' },
-      field('skill', 'Shared Skill name'),
-      picker('handlerId', 'Default handler'),
-      picker('reviewerId', 'Reviewer (optional)'),
-      field('direct', 'Default action'),
-      field('review', 'Review action'),
-      field('confirm', 'Confirm button'),
-      field('skip', 'Skip button'),
-      h(Row, { label: t('Restricted tool (JSON)'), stack: true, hint: draft.guard.trim() ? t('Limits an existing tool to the assigned handler and selected links. Grants no new access.') : t('No tool restriction configured. Set a rule for workflows that write data.') },
-        h('textarea', { className: 'bt-input bt-input-area', rows: 3, spellCheck: false, ...props('guard', 'Restricted tool (JSON)') })),
-      error && h('span', { className: 'bt-set-hint bt-danger', role: 'alert' }, error),
-      h('button', {
-        type: 'button', className: 'bt-soft', disabled: readOnly || !draft.handlerId || !draft.skill.trim(),
-        onClick: submit,
-      }, t('Save share actions'))))
-}
-
 function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
   const enabled = !isMainBot && bot.externalAccess === true
   const canQuery = enabled && typeof actions?.edgeAdminStatus === 'function'
@@ -434,7 +382,6 @@ export function BotSettingsForm({ bot, roster, actions, run, drawer = false, onO
           onChange: on => run(actions.setMain(bot.id, on)),
         })),
     h(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
-    !isMainBot && bot.externalAccess === true && h(ShareActionsCard, { key: bot.id + (bot.shareFlow?.revision ?? ''), bot, roster, save, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : h(Card, { title: t('Sidebar') },
       h(SwitchRow, { label: t('Pin'), on: bot.pinned === true, disabled: readOnly, onChange: pinned => run(actions.setFlags(bot.id, { pinned })) }),
@@ -458,9 +405,6 @@ export const BOT_SETTINGS_CSS = `
 .bt-bs-sub{font-size:13px;line-height:18px;color:var(--bt-ink-2)}
 .bt-bs .bt-avedit{left:-4px;transform:none;width:min(304px,100cqi,calc(100vw - 32px))}
 .bt-bs-row{min-height:48px}
-.bt-share-form{display:grid;gap:8px;padding:8px 0 4px}
-.bt-share-form .bt-bs-row{border:0;min-height:36px}
-.bt-share-form>button{justify-self:end;margin:8px 12px}
 label.bt-bs-row{cursor:text}
 .bt-bs-row>.bt-set-copy{flex:1 1 auto;min-width:0}
 .bt-bs-label{font-size:13px;line-height:18px;font-weight:500}

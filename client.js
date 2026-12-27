@@ -2235,30 +2235,6 @@ var init_zh = __esm({
       "Main Bots cannot be exposed externally.": "主 Bot 不能对外透出。",
       "Allow authorized external members to talk to this Bot in isolated parallel sessions.": "允许已授权的外部成员在独立并行会话中与此 Bot 对话。",
       "External access": "对外访问",
-      "Share actions": "分享操作",
-      "Configure share actions": "配置分享操作",
-      "Assign the same Skill to the entry and its handlers. Without a reviewer only the default action runs.": "请给入口和执行方分配同一项技能。未指定检查方时，仅执行默认操作。",
-      "Handle directly": "直接处理",
-      "Check first": "先检查",
-      "Shared Skill name": "共享技能名称",
-      "Default handler": "默认处理方",
-      "Reviewer (optional)": "检查方（可选）",
-      "Default action": "默认操作",
-      "Review action": "检查操作",
-      "Confirm button": "确认按钮",
-      "Skip button": "跳过按钮",
-      "Restricted tool (JSON)": "受限工具（JSON）",
-      "Limits an existing tool to the assigned handler and selected links. Grants no new access.": "仅允许指定处理方对所选链接使用该工具。此设置不会授予新权限。",
-      "No tool restriction configured. Set a rule for workflows that write data.": "当前未限制工具。涉及写入时，请先配置规则。",
-      "Processing…": "处理中…",
-      "Enter a valid JSON object.": "请输入有效的 JSON 对象。",
-      "Save share actions": "保存分享操作",
-      "Delegated. See the handler’s reply for the result.": "已派发，结果见处理方回复",
-      "Dispatch failed. Check the selected Bot and Skill.": "派发失败，请检查执行方和技能授权",
-      "Check incomplete": "检查未完成",
-      "Check finished. Awaiting your decision.": "检查完成，等待选择",
-      "Action skipped": "已跳过",
-      "Retry check": "重新检查",
       "External Access": "对外访问",
       "External access gateway is unavailable or read-only ({reason}).": "对外访问网关不可用或当前只读（{reason}）。",
       "Member access": "成员授权",
@@ -28642,11 +28618,10 @@ function teamActions({ call: call2, after, partFor, roster, ui, live: live2, car
       const res = await uploadBinary(file, { kind, target: "external", signal });
       return { id: res?.id, kind };
     },
-    sendExternalThreadMessage: ({ botId, threadId, text = "", images = [], files = [], shareDecision }) => call2("external-thread-send", {
+    sendExternalThreadMessage: ({ botId, threadId, text = "", images = [], files = [] }) => call2("external-thread-send", {
       ...botId ? { botId } : {},
       threadId,
       text,
-      ...shareDecision ? { shareDecision } : {},
       ...Array.isArray(images) && images.length > 0 ? { images } : {},
       ...Array.isArray(files) && files.length > 0 ? { files } : {}
     }).then(
@@ -62332,23 +62307,6 @@ function ExternalThreadSwitcher({ bot, roster, activeThreadId = null, actions, u
 function ExternalTopicBar({ bot, roster, activeThreadId = null, actions, useWork }) {
   return (0, import_react49.createElement)(ExternalThreadSwitcher, { bot, roster, activeThreadId, actions, useWork });
 }
-function shareStatus(stage) {
-  switch (stage) {
-    case "delegated":
-      return t("Delegated. See the handler’s reply for the result.");
-    case "blocked":
-      return t("Dispatch failed. Check the selected Bot and Skill.");
-    case "failed":
-    case "stopped":
-      return t("Check incomplete");
-    case "done":
-      return t("Check finished. Awaiting your decision.");
-    case "skipped":
-      return t("Action skipped");
-    default:
-      return t("Processing…");
-  }
-}
 function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster, actions, useWork, readOnly = false }) {
   const threadMeta = (0, import_react49.useMemo)(() => {
     const list = Array.isArray(roster?.externalThreads) ? roster.externalThreads : [];
@@ -62634,9 +62592,9 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
   const readyAttachments = attachments.filter((entry) => entry.status === "ready" && entry.serverId);
   const enterToSend = sendsOnEnter(roster?.prefs);
   const canSubmit = canCompose && !threadQuestion && !isLive && !sending && !hasUploading && !hasUploadError && (draft.trim() !== "" || readyAttachments.length > 0);
-  const submitFollowup = (0, import_react49.useCallback)(async (row, choice) => {
-    if (row ? !canCompose || isLive || sending || threadQuestion : !canSubmit) return;
-    const textToSend = row ? (choice === "confirm" ? row.confirm : choice === "skip" ? row.skip : t("Retry check")) + " · " + row.name : draft.trim();
+  const submitFollowup = (0, import_react49.useCallback)(async () => {
+    if (!canSubmit) return;
+    const textToSend = draft.trim();
     const imageIds = readyAttachments.filter((entry) => entry.kind === "image").map((entry) => entry.serverId);
     const fileIds = readyAttachments.filter((entry) => entry.kind !== "image").map((entry) => entry.serverId);
     const ownerThreadId = threadId;
@@ -62647,17 +62605,16 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
         botId: bot.id,
         threadId,
         text: textToSend,
-        ...row ? { shareDecision: { choice, waitId: row.waitId } } : { images: imageIds, files: fileIds }
+        images: imageIds,
+        files: fileIds
       });
       if (activeThreadRef.current !== ownerThreadId) return;
-      if (!row) {
-        clearAttachments(attachmentsRef.current);
-        attachmentsRef.current = [];
-        setAttachments([]);
-        setDraft("");
-        if (textareaRef.current?.style) textareaRef.current.style.height = "";
-      }
-      if (choice !== "skip") setRunning(true);
+      clearAttachments(attachmentsRef.current);
+      attachmentsRef.current = [];
+      setAttachments([]);
+      setDraft("");
+      if (textareaRef.current?.style) textareaRef.current.style.height = "";
+      setRunning(true);
       void refresh();
     } catch (failure) {
       if (activeThreadRef.current !== ownerThreadId) return;
@@ -62665,7 +62622,7 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
     } finally {
       if (activeThreadRef.current === ownerThreadId) setSending(false);
     }
-  }, [canSubmit, canCompose, isLive, sending, threadQuestion, draft, readyAttachments, actions, bot?.id, threadId, clearAttachments, refresh]);
+  }, [canSubmit, draft, readyAttachments, actions, bot?.id, threadId, clearAttachments, refresh]);
   if (!bot || !threadId) return null;
   const caller = threadMeta?.callerName || threadMeta?.callerId || "";
   const threadKey = threadMeta?.threadKey || threadId;
@@ -62831,24 +62788,7 @@ function ExternalThreadPane({ bot, threadId, paneLeft = 0, modal = true, roster,
               }
             })
           ) : null,
-          (0, import_react49.createElement)(ExternalThreadExtensionRequests, { threadId, roster, readOnly }),
-          threadMeta?.shareItems?.map((row) => {
-            const button = (choice, label) => (0, import_react49.createElement)("button", {
-              type: "button",
-              className: "bt-soft bt-soft-sm",
-              disabled: sending,
-              onClick: () => void submitFollowup(row, choice)
-            }, label);
-            const enabled = canCompose && !isLive && !threadQuestion;
-            return (0, import_react49.createElement)(
-              "div",
-              { className: "bt-ext-share", key: row.id },
-              (0, import_react49.createElement)("span", null, (row.name || row.id) + " · " + shareStatus(row.stage)),
-              enabled && row.canDecide && button("confirm", row.confirm),
-              enabled && row.canDecide && button("skip", row.skip),
-              enabled && row.retryable && button("retry", t("Retry check"))
-            );
-          })
+          (0, import_react49.createElement)(ExternalThreadExtensionRequests, { threadId, roster, readOnly })
         )
       ),
       (0, import_react49.createElement)(
@@ -63603,9 +63543,6 @@ var EXTERNAL_THREADS_CSS = `
 .bt-ext-tool .dsb-tool-sum{color:var(--bt-ink-2);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto;min-width:0}
 .bt-ext-tool .dsb-tool-meta{color:var(--bt-ink-3);font-size:11px;flex:none}
 .bt-ext-pane-foot{display:flex;justify-content:center;padding:10px 18px 16px;flex:none;background:var(--bt-main)}
-.bt-ext-share{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px;color:var(--bt-ink-2);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
-.bt-ext-share>span{flex:1 1 180px}
-.bt-ext-share>button{flex:none}
 .bt-ext-ro-bar{width:100%;max-width:var(--bt-chat-w,748px);padding:9px 14px;border-radius:12px;background:var(--bt-hover);border:.5px solid var(--bt-line);color:var(--bt-ink-2);font-size:12px;line-height:18px;box-sizing:border-box}
 .bt-ext-composer{width:100%;max-width:var(--bt-chat-w,748px);display:flex;flex-direction:column;gap:8px;padding:10px 10px 10px 12px;border-radius:16px;background:var(--bt-card);border:1px solid var(--bt-line);box-sizing:border-box;transition:border-color .14s ease,box-shadow .14s ease}
 .bt-ext-composer:focus-within{border-color:var(--bt-line-2);box-shadow:0 2px 10px rgba(0,0,0,.04)}
@@ -78615,94 +78552,6 @@ function AvatarEditor({ bot, room: room2, actions, run: run2, onClose, leaving =
     }) : null
   );
 }
-function ShareActionsCard({ bot, roster, save, readOnly }) {
-  const flow = bot.shareFlow;
-  const [open, setOpen] = (0, import_react78.useState)(Boolean(flow));
-  const [draft, setDraft] = (0, import_react78.useState)(() => ({
-    handlerId: flow?.handlerId ?? "",
-    reviewerId: flow?.reviewerId ?? "",
-    skill: flow?.skill ?? "",
-    direct: flow?.direct ?? t("Handle directly"),
-    review: flow?.review ?? t("Check first"),
-    confirm: flow?.confirm ?? t("Continue"),
-    skip: flow?.skip ?? t("Skip"),
-    guard: flow?.guard ? JSON.stringify(flow.guard) : ""
-  }));
-  const [error, setError] = (0, import_react78.useState)("");
-  const workers = (roster.bots ?? []).filter((other) => other.id !== bot.id && !isMainOf(roster, other.id) && !other.externalAccess && !other.blocked);
-  const props = (key, label) => ({
-    "aria-label": t(label),
-    disabled: readOnly,
-    value: draft[key],
-    onChange: (event) => {
-      setError("");
-      setDraft({ ...draft, [key]: event.target.value });
-    }
-  });
-  const picker = (key, label) => (0, import_react78.createElement)(
-    Row,
-    { label: t(label) },
-    (0, import_react78.createElement)(
-      "select",
-      { className: "bt-select", ...props(key, label) },
-      (0, import_react78.createElement)("option", { value: "" }, t("Not assigned")),
-      ...workers.map((other) => (0, import_react78.createElement)("option", { key: other.id, value: other.id }, other.name))
-    )
-  );
-  const field = (key, label) => (0, import_react78.createElement)(
-    Row,
-    { label: t(label) },
-    (0, import_react78.createElement)("input", { className: "bt-bs-input", maxLength: 32, ...props(key, label) })
-  );
-  const submit = () => {
-    let guard;
-    try {
-      if (draft.guard.trim()) guard = JSON.parse(draft.guard);
-    } catch {
-      setError(t("Enter a valid JSON object."));
-      return;
-    }
-    void save({ shareFlow: { ...draft, guard } });
-  };
-  return (0, import_react78.createElement)(
-    SettingCard,
-    { title: t("Share actions") },
-    (0, import_react78.createElement)(SwitchRow, {
-      settingId: "share-actions",
-      label: t("Configure share actions"),
-      hint: t("Assign the same Skill to the entry and its handlers. Without a reviewer only the default action runs."),
-      on: open,
-      disabled: readOnly,
-      onChange: (on2) => {
-        if (!on2 && flow) void save({ shareFlow: null });
-        else setOpen(on2);
-      }
-    }),
-    open && (0, import_react78.createElement)(
-      "div",
-      { className: "bt-share-form" },
-      field("skill", "Shared Skill name"),
-      picker("handlerId", "Default handler"),
-      picker("reviewerId", "Reviewer (optional)"),
-      field("direct", "Default action"),
-      field("review", "Review action"),
-      field("confirm", "Confirm button"),
-      field("skip", "Skip button"),
-      (0, import_react78.createElement)(
-        Row,
-        { label: t("Restricted tool (JSON)"), stack: true, hint: draft.guard.trim() ? t("Limits an existing tool to the assigned handler and selected links. Grants no new access.") : t("No tool restriction configured. Set a rule for workflows that write data.") },
-        (0, import_react78.createElement)("textarea", { className: "bt-input bt-input-area", rows: 3, spellCheck: false, ...props("guard", "Restricted tool (JSON)") })
-      ),
-      error && (0, import_react78.createElement)("span", { className: "bt-set-hint bt-danger", role: "alert" }, error),
-      (0, import_react78.createElement)("button", {
-        type: "button",
-        className: "bt-soft",
-        disabled: readOnly || !draft.handlerId || !draft.skill.trim(),
-        onClick: submit
-      }, t("Save share actions"))
-    )
-  );
-}
 function ExternalAccessCard({ bot, actions, save, isMainBot, readOnly }) {
   const enabled = !isMainBot && bot.externalAccess === true;
   const canQuery = enabled && typeof actions?.edgeAdminStatus === "function";
@@ -78976,7 +78825,6 @@ function BotSettingsForm({ bot, roster, actions, run: run2, drawer = false, onOp
       })
     ),
     (0, import_react78.createElement)(ExternalAccessCard, { bot, actions, save, isMainBot, readOnly }),
-    !isMainBot && bot.externalAccess === true && (0, import_react78.createElement)(ShareActionsCard, { key: bot.id + (bot.shareFlow?.revision ?? ""), bot, roster, save, readOnly }),
     // The Main Bot tile is always first and always shown, like in the context menu.
     isTile ? null : (0, import_react78.createElement)(
       SettingCard,
@@ -79015,9 +78863,6 @@ var BOT_SETTINGS_CSS = `
 .bt-bs-sub{font-size:13px;line-height:18px;color:var(--bt-ink-2)}
 .bt-bs .bt-avedit{left:-4px;transform:none;width:min(304px,100cqi,calc(100vw - 32px))}
 .bt-bs-row{min-height:48px}
-.bt-share-form{display:grid;gap:8px;padding:8px 0 4px}
-.bt-share-form .bt-bs-row{border:0;min-height:36px}
-.bt-share-form>button{justify-self:end;margin:8px 12px}
 label.bt-bs-row{cursor:text}
 .bt-bs-row>.bt-set-copy{flex:1 1 auto;min-width:0}
 .bt-bs-label{font-size:13px;line-height:18px;font-weight:500}
