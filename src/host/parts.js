@@ -33,6 +33,7 @@ import { FORWARDED_UNKNOWN_SOURCE_KIND, imChannelNameOfSource, isContextOnlyMess
 import { buildCheckpointPack, clipHeadTail as packClipHeadTail, extractToolTrail, toolArgSummary as summarizeToolArg } from './context-pack.js'
 import { install as ensureContextRuntime } from './context-runtime.js'
 import { assembleLlmStream } from './models.js'
+import { onRequestFailure } from './dsh-request-compat.js'
 import { isImageUrlRejection } from './overload.js'
 import {
   assessPruneCacheImpact,
@@ -6780,7 +6781,7 @@ export function install(rt) {
     }
   }
 
-  ctx.on('agent/request-error', async (payload, next) => {
+  onRequestFailure(ctx, async (payload, next) => {
     const failure = payload.failure
     if (!STUCK_CODES.includes(failure?.code)) return next()
     const decided = await next()
@@ -6814,7 +6815,7 @@ export function install(rt) {
     return lines !== undefined && tokens !== undefined && tokens >= lines.hard
   }
 
-  ctx.on('agent/request-error', async (payload, next) => {
+  onRequestFailure(ctx, async (payload, next) => {
     if (payload.signal?.aborted) return next()
     const code = payload.failure?.code
     if (code === 'LOCAL_AGENT_SESSION_LOST') {
@@ -7203,15 +7204,30 @@ export function install(rt) {
   }, 'ds-bot: hand on input kept in earlier parts')
 
   // An archive from DSH's own Session list while the team runs: DSH asks for the
-  // Session's activity (plain archive) or stops it (stopActivity) inside the archive,
-  // so an unarchive started here queues behind that archive and undoes it. The team's
-  // own archives drop the Session from its owner first.
-  const keepCurrent = ({ sessionId }) => {
-    if (readOnly() || !(rt.isBotSession(sessionId) || rt.roomOwners.has(sessionId))) return
-    void ctx.workspaceRegistry.unarchiveSession(sessionId)
+  // Session's activity (plain archive) or stops it (stopActivity, delivered as the
+  // `{ sessionIds }` workspace/session-stop shape in 0.4) inside the archive, then
+  // announces the new archive with `workspace/session-archived`. Start the unarchive
+  // from that archive announcement (and the activity query), never from the stop
+  // event, which 0.4 also dispatches to permanently delete Sessions. The team's own
+  // archives drop the Session from its owner first.
+  const revivingCurrent = new Set()
+  const keepCurrent = ({ sessionId } = {}) => {
+    if (typeof sessionId !== 'string' || readOnly() || revivingCurrent.has(sessionId)
+      || !(rt.isBotSession(sessionId) || rt.roomOwners.has(sessionId))) return
+    // DSH asks for activity and then announces the archive for the same archive
+    // operation; one pending unarchive covers both notifications.
+    revivingCurrent.add(sessionId)
+    let pending
+    try {
+      pending = ctx.workspaceRegistry.unarchiveSession(sessionId)
+    } catch (error) {
+      pending = Promise.reject(error)
+    }
+    void Promise.resolve(pending)
       .catch(error => rt.warn('ds-bot: current Session %s is archived in DSH and could not be taken out: %s', sessionId, error))
+      .finally(() => revivingCurrent.delete(sessionId))
   }
-  ctx.on('workspace/session-stop', keepCurrent)
+  ctx.on('workspace/session-archived', keepCurrent)
   ctx.on('workspace/session-activity', (request, next) => {
     if (rt.isCheckingIdleActivity?.(request?.sessionId) !== true) keepCurrent(request)
     return next()

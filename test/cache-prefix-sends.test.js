@@ -121,6 +121,24 @@ test('the session release and deletion hooks drop everything for permanent remov
   assert.deepEqual(sentRequestFootprint(), before)
 })
 
+test('workspace/session-deleted releases every listed Session id and ignores malformed batches', (t) => {
+  const { ctx } = wiredHarness(t)
+  const before = sentRequestFootprint()
+  for (const id of ['sends-batch-a', 'sends-batch-b', 'sends-batch-keep']) {
+    noteSentRequest(id, request('p', 'm', 2), { now: 1_000 })
+  }
+  ctx.emit('workspace/session-deleted', { sessionIds: ['sends-batch-a', 'sends-batch-b', 'sends-batch-a', '', null, 'sends-missing'] })
+  const after = sentRequestFootprint()
+  assert.equal(after.sends - before.sends, 1, 'only the unlisted live session keeps its send')
+  assert.equal(after.bytes - before.bytes, ENTRY_BYTES + SEND_BYTES(2))
+  ctx.emit('workspace/session-deleted', {})
+  ctx.emit('workspace/session-deleted', { sessionIds: 'not-an-array' })
+  ctx.emit('workspace/session-deleted')
+  assert.equal(sentRequestFootprint().sends - before.sends, 1)
+  releaseSentRequests('sends-batch-keep')
+  assert.deepEqual(sentRequestFootprint(), before)
+})
+
 test('a recoverable unload clears only pending sends and keeps the answered baseline', (t) => {
   const { ctx, releaseListeners } = wiredHarness(t)
   const before = sentRequestFootprint()

@@ -522,6 +522,38 @@ test('real DSH SessionController: workspace/session-archived yields outside regi
   assert.deepEqual(events.slice(removedIdx), [{ type: 'removed', id: sid }], 'archived unload does NOT re-emit api-session/added after api-session/removed')
 })
 
+test('real DSH SessionPool: workspace/session-stop { sessionIds } releases every owned Session while the 0.3 { sessionId } shape is ignored', { timeout: 45_000 }, async (t) => {
+  const { root, rt, teamDir } = await createRealDshHost(t, {
+    idleUnloadMs: 60_000,
+    beforeMount: host => host.provide('schedule', { catalog: async () => [], list: async () => [] }),
+  })
+  await rt.load()
+  const { sessionId: first } = await rt.createManagedSession({ cwd: teamDir })
+  const { sessionId: second } = await rt.createManagedSession({ cwd: teamDir })
+  await settle(
+    () => root.agents.get(first)?.status === 'idle' && root.agents.get(second)?.status === 'idle'
+      && rt.sessionPoolStats().ownedIds.includes(first) && rt.sessionPoolStats().ownedIds.includes(second),
+    SETTLE_MS,
+    'both managed Sessions live and owned',
+  )
+  // DSH 0.3 archives with stopActivity deliver this legacy single-id shape. It must
+  // stay untouched so an archive does not dispose a current Session before revival.
+  await root.parallel('workspace/session-stop', { sessionId: first })
+  await delay(25)
+  assert.ok(root.agents.get(first), 'legacy stop shape does not release a live owned Agent')
+  assert.ok(rt.sessionPoolStats().ownedIds.includes(first))
+
+  await root.parallel('workspace/session-stop', {
+    sessionIds: [first, second, first, '', null, 'not-owned'],
+  })
+  await settle(
+    () => root.agents.get(first) === undefined && root.agents.get(second) === undefined
+      && !rt.sessionPoolStats().ownedIds.includes(first) && !rt.sessionPoolStats().ownedIds.includes(second),
+    SETTLE_MS,
+    '0.4 multi-id stop released both owned Agents',
+  )
+})
+
 test('real DSH SessionController: active holds (running turn, lease, DSH job/subagent, UI follow) block eviction including forceIds unless allowFollowed, while dormant schedule allows it', async (t) => {
   const { root, rt, seenPrompts, holdGate, holdStarted, dshFallthrough } = await createRealDshHost(t, {
     idleUnloadMs: 60_000,

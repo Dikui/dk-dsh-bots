@@ -12,6 +12,7 @@ import { nameProblem } from '../shared/mentions.js'
 import { bumpBotSessionEpochs, defaultNewBotDshAccess, hasMcpServerShorthand, normalizeDshAccess, readBotToolDefs, validateDshAccessInput } from './bot-access-policy.js'
 import { liveGrantIdentity, parseGrantId, prepareGrantUpdate } from './grant-records.js'
 import { expandCapabilityNames, mergeCapabilityLibrary } from './capabilities.js'
+import { resolveWorkspaceByPath } from './dsh-workspace-compat.js'
 
 const TERMINAL_COORD_STATUSES = new Set(['done', 'failed', 'stopped'])
 
@@ -203,7 +204,8 @@ export function install(rt) {
     }
     const path = rt.defaultTeamFolder()
     await mkdir(path, { recursive: true })
-    const workspace = await ctx.workspaceRegistry.resolveByPath(path) ?? await ctx.workspaceRegistry.create(path, 'DK Bots')
+    const workspace = await resolveWorkspaceByPath(ctx.workspaceRegistry, path, { preferredId: state.workspaceId })
+      ?? await ctx.workspaceRegistry.create(path, 'DK Bots')
     state.workspaceId = workspace.id
     await rt.save()
     return workspace.id
@@ -290,7 +292,7 @@ export function install(rt) {
     const usable = dir !== undefined && await rt.isFolder(dir)
     if (dir !== undefined && !usable) rt.warn('ds-bot: the working folder %s is gone; %s starts in the team workspace', dir, title)
     const workspaceId = usable
-      ? rt.isolatedHost ? undefined : (await ctx.workspaceRegistry.resolveByPath(dir))?.id
+      ? rt.isolatedHost ? undefined : (await resolveWorkspaceByPath(ctx.workspaceRegistry, dir, { preferredId: state.workspaceId }))?.id
       : await ensureWorkspace()
     const place = workspaceId === undefined ? { cwd: usable ? dir : rt.teamFolder() } : { workspaceId }
     const { sessionId } = await (rt.createManagedSession ?? ctx.sessionController.create.bind(ctx.sessionController))({ ...place, ...preset })

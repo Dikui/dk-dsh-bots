@@ -11,10 +11,13 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { SESSION_IDLE_SWEEP_MS, SESSION_IDLE_UNLOAD_MS } from './constants.js'
 import { encodeSelection, encoded } from './bot-model-routes.js'
 import { rootOf, serviceOf, unwrapService } from './services.js'
+import { workspaceMainDirectory } from './dsh-workspace-compat.js'
+import { findBuildForkSeed } from './dsh-fork-compat.js'
 
 const DSH_AGENT_PKG = '@deepseek-ai/dsh-agent'
-const DSH_FORK_PKG = '@deepseek-ai/dsh-session/fork'
 const ARCHIVED_IDLE_WAIT_MS = 10_000
+// Bounded below DSH's default 3 s delete-release wait so disposal can complete first.
+const SESSION_STOP_IDLE_WAIT_MS = 2_000
 const OWNED_HANDLES = Symbol.for('ds-bot:session-pool-handles')
 const ACTIVE_FOLLOWERS = Symbol.for('ds-bot:session-pool-followers')
 const CANCELLING_ACTIVATIONS = Symbol.for('ds-bot:session-pool-cancelling')
@@ -289,9 +292,7 @@ export function install(rt) {
 
   function loadBuildForkSeed() {
     if (buildForkSeedPromise === undefined) {
-      buildForkSeedPromise = importOptional(DSH_FORK_PKG).then(mod => (
-        typeof mod?.buildForkSeed === 'function' ? mod.buildForkSeed : undefined
-      ))
+      buildForkSeedPromise = findBuildForkSeed(importOptional)
     }
     return buildForkSeedPromise
   }
@@ -933,7 +934,7 @@ export function install(rt) {
         throw Object.assign(new Error(`workspace "${workspaceId}" not found`), { code: 'workspace/not-found' })
       }
     }
-    const targetCwd = workspace?.path ?? cwd
+    const targetCwd = workspaceMainDirectory(ctx.workspaceRegistry, workspace) ?? cwd
     if (typeof targetCwd !== 'string' || targetCwd === '') {
       return ctx.sessionController.create(request)
     }
@@ -1370,6 +1371,41 @@ export function install(rt) {
 
   ctx.on?.('workspace/session-archived', ({ sessionId }) => {
     scheduleArchivedDispose(sessionId)
+  })
+
+  // 0.4 sends every Workspace session stop as `{ sessionIds }`: an archive's
+  // stopActivity (for an already archived Session, release it on
+  // `session-archived`), or a permanent deletion. Only deletion needs this
+  // release; stop waiting for the canceled turn to become idle, then close the
+  // owned handle before the registry takes its write lock.
+  async function releaseStoppedSession(sessionId) {
+    if (stopped || typeof sessionId !== 'string' || sessionId === '' || isArchivedSession(sessionId)) return
+    // disposeOwned removes the owned entry before publishing its disposal promise.
+    if (disposing.has(sessionId)) {
+      await disposing.get(sessionId)
+      return
+    }
+    const current = owned.get(sessionId)
+    if (current === undefined) return
+    if (current.agent?.status === 'running' && typeof current.agent.whenIdle === 'function') {
+      let timer
+      await Promise.race([
+        Promise.resolve(current.agent.whenIdle()).catch(() => {}),
+        new Promise((resolve) => {
+          timer = setTimeout(resolve, SESSION_STOP_IDLE_WAIT_MS)
+          timer.unref?.()
+        }),
+      ]).finally(() => clearTimeout(timer))
+    }
+    if (stopped || isArchivedSession(sessionId)) return
+    const latest = owned.get(sessionId)
+    if (latest !== undefined) await disposeOwned(sessionId, latest, { archived: true, allowFollowed: true })
+  }
+
+  ctx.on?.('workspace/session-stop', ({ sessionIds } = {}) => {
+    if (!Array.isArray(sessionIds)) return
+    const pending = [...new Set(sessionIds)].map(releaseStoppedSession)
+    return pending.length === 0 ? undefined : Promise.all(pending)
   })
 
   ctx.effect?.(() => {

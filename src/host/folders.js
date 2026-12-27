@@ -8,6 +8,7 @@ import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path'
 import { unquote } from './text.js'
+import { resolveWorkspaceByPath, workspaceMainDirectory } from './dsh-workspace-compat.js'
 
 const PICK_TIMEOUT_MS = 10 * 60_000
 const FOLDER_LIST_MAX = 500
@@ -79,7 +80,7 @@ export function install(rt) {
 
   const teamFolder = () => rt.isolatedHost
     ? state.teamWorkDir
-    : state.workspaceId ? ctx.workspaceRegistry?.get?.(state.workspaceId)?.path : undefined
+    : state.workspaceId ? workspaceMainDirectory(ctx.workspaceRegistry, ctx.workspaceRegistry?.get?.(state.workspaceId)) : undefined
   // The desktop app names the folder the user chose for the Bots' files.
   const defaultTeamFolder = () => rt.isolatedHost
     ? join(rt.home, 'workspace')
@@ -217,7 +218,8 @@ export function install(rt) {
     if (rt.isolatedHost) {
       state.teamWorkDir = path
     } else {
-      const workspace = await ctx.workspaceRegistry.resolveByPath(path) ?? await ctx.workspaceRegistry.create(path, 'DK Bots')
+      const workspace = await resolveWorkspaceByPath(ctx.workspaceRegistry, path, { preferredId: state.workspaceId })
+        ?? await ctx.workspaceRegistry.create(path, 'DK Bots')
       state.workspaceId = workspace.id
     }
     await rt.save()
@@ -423,7 +425,8 @@ export function install(rt) {
         const team = teamFolder() ?? resolve(defaultTeamFolder())
         const known = new Map()
         for (const workspace of rt.isolatedHost ? [] : ctx.workspaceRegistry.list?.() ?? []) {
-          if (workspace.path !== team) known.set(workspace.path, workspace.title)
+          const path = workspaceMainDirectory(ctx.workspaceRegistry, workspace)
+          if (path !== undefined && path !== team) known.set(path, workspace.title)
         }
         for (const entry of [...Object.values(state.bots), ...Object.values(state.rooms)]) {
           for (const dir of [entry.workDir, ...(entry.extraDirs ?? [])]) {

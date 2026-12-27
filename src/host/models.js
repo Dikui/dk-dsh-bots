@@ -11,6 +11,7 @@ import { isMissingSessionError, ownChatSessions, taskOfSession } from './threads
 import { isOverloadFailure } from './turns.js'
 import { INPUT_CONTENT_BLOCKED, normalizeFailureCode, offEffortRefusalOf, REQUEST_TOO_LARGE, TOOL_HISTORY_INVALID } from './overload.js'
 import { displayNameOf } from './provider-presets.js'
+import { onRequestFailure } from './dsh-request-compat.js'
 
 const CATALOG_TTL_MS = 10_000
 // Populated catalogs are already invalidated via dropCatalog() on settings, credential,
@@ -619,7 +620,7 @@ export function install(rt) {
       singleToolRetries.set(signal, agent.id)
     }
   }
-  ctx.on?.('agent/request-error', async (payload, next) => {
+  onRequestFailure(ctx, async (payload, next) => {
     const { agent, turn, step, signal, failure } = payload
     const code = failureCode(failure)
     // LOCAL_AGENT_QUOTA only surfaces after LocalAgentAdapter has exhausted every

@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { BOT_AGENT_PRESET, LEGACY_THEMES, MAX_EXCHANGES, ROOM_MODES, SECTION_COLORS, SECTION_NAME_MAX, TEXT_KEPT } from './constants.js'
 import { replaceFile, syncDir, syncDirRequired } from './files.js'
 import { homeLock } from './home-lock.js'
+import { workspaceMainDirectory } from './dsh-workspace-compat.js'
 import { currentColor, headOf, normalize, unquote } from './text.js'
 import { isActiveTask } from './threads.js'
 import { AMBIGUOUS_OLD_ROUTES, isLocalAgentRoute, legacyRoute } from './legacy-routes.js'
@@ -652,7 +653,7 @@ export function install(rt) {
     }
     if (rt.isolatedHost) {
       // Keep a legacy folder choice without retaining a native project binding.
-      const path = state.teamWorkDir ?? (state.workspaceId && ctx.workspaceRegistry?.get?.(state.workspaceId)?.path)
+      const path = state.teamWorkDir ?? workspaceMainDirectory(ctx.workspaceRegistry, state.workspaceId ? ctx.workspaceRegistry?.get?.(state.workspaceId) : undefined)
       if (typeof path === 'string' && isAbsolute(path)) state.teamWorkDir = path
       else delete state.teamWorkDir
       if (state.workspaceId !== undefined) {
